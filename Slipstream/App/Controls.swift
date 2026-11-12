@@ -3,7 +3,10 @@ import Foundation
 
 /// Everything a player can do, each with one keyboard-or-mouse input and one controller input.
 enum GameAction: String, CaseIterable, Codable {
-    case forward, back, left, right, jump, crouch, walk, fire, scope, reload, use, drop, sidearm, primary, fragSlot, flashSlot, swap, grenade, flash, buy, scores, spectateView, chat, talk
+    case forward, back, left, right, jump, crouch
+    /// Saved as "walk", the name it had in Strike, so bindings people chose carry over.
+    case sprint = "walk"
+    case fire, scope, reload, use, drop, sidearm, primary, fragSlot, flashSlot, swap, grenade, flash, buy, scores, spectateView, chat, talk
 
     var title: String {
         switch self {
@@ -13,7 +16,7 @@ enum GameAction: String, CaseIterable, Codable {
         case .right: return "Move right"
         case .jump: return "Jump"
         case .crouch: return "Crouch"
-        case .walk: return "Walk quietly"
+        case .sprint: return "Sprint"
         case .fire: return "Fire"
         case .scope: return "Scope"
         case .reload: return "Reload"
@@ -114,6 +117,10 @@ struct ControlSettings: Codable, Equatable {
     /// 0 off, 1 low, 2 normal, 3 strong.
     var aimAssistLevel = 2
     var invertY = false
+    /// Sprint stays on after a press, until they stop moving forward, crouch or press it again. Optional so that
+    /// settings saved before it existed still load.
+    var toggleSprintOn: Bool?
+    var toggleSprint: Bool { toggleSprintOn == true }
 
     static let defaultKeyboard: [String: Int] = [
         "forward": kVK_ANSI_W, "back": kVK_ANSI_S, "left": kVK_ANSI_A, "right": kVK_ANSI_D,

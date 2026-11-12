@@ -294,7 +294,8 @@ struct UserCmd {
     var pitch: Float = 0
     var jump = false
     var crouch = false
-    var walk = false
+    /// Run flat out (hold, or toggled by the player's settings). Only forward.
+    var sprint = false
     var fire = false
     var firePressed = false
     var reload = false
@@ -367,6 +368,8 @@ final class Soldier {
     var crouch: Float = 0
     var wantsCrouch = false
     var moveStepAccum: Float = 0
+    /// Sliding, mantling, ziplines, skydiving and the rest: see Movement.swift.
+    var motion = Motion()
 
     var health: Float = 100
     var armor: Float = 0
@@ -550,7 +553,7 @@ final class Soldier {
     var height: Float { lerp(Body.standHeight, Body.crouchHeight, crouch) }
     /// Where the camera sits in first person.
     var viewEye: float3 { eye + visualOffset }
-    var eye: float3 { pos + float3(0, lerp(Body.standEye, Body.crouchEye, crouch), 0) }
+    var eye: float3 { pos + float3(0, lerp(Body.standEye, Body.crouchEye, crouch) - motion.eyeDrop, 0) }
     /// The middle of the head and of the chest: where they're drawn, while something draws the soldier, so that bots aim
     /// at what they'd hit; otherwise where they'd be standing straight or crouched.
     var headCenter: float3 { anim.headPoint.map(placed) ?? pos + float3(0, height - 0.14, 0) }
@@ -598,6 +601,7 @@ final class Soldier {
         pitch = 0
         crouch = 0
         wantsCrouch = false
+        motion = Motion()
         if !alive {
             // Dead soldiers lose their kit.
             primary = nil

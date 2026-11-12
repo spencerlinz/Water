@@ -860,7 +860,7 @@ extension UserCmd {
         pitch = n.pitch
         jump = b.contains(.jump)
         crouch = b.contains(.crouch)
-        walk = b.contains(.walk)
+        sprint = b.contains(.walk)
         fire = b.contains(.fire)
         firePressed = fire
         reload = b.contains(.reload)
@@ -886,7 +886,7 @@ extension NetCommand {
         var b: Buttons = []
         if c.jump { b.insert(.jump) }
         if c.crouch { b.insert(.crouch) }
-        if c.walk { b.insert(.walk) }
+        if c.sprint { b.insert(.walk) }
         if c.fire { b.insert(.fire) }
         if c.reload { b.insert(.reload) }
         if c.use { b.insert(.use) }

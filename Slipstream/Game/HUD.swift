@@ -288,7 +288,7 @@ final class HUD {
             // Controllers have no button for moving, just the stick.
             let fly = inputName(.forward) == "-" ? "Left stick"
                 : "\(inputName(.forward))/\(inputName(.left))/\(inputName(.back))/\(inputName(.right))"
-            help = "\(fly): fly    \(inputName(.jump)): up    \(inputName(.crouch)): down    \(inputName(.walk)): faster    \(change)"
+            help = "\(fly): fly    \(inputName(.jump)): up    \(inputName(.crouch)): down    \(inputName(.sprint)): faster    \(change)"
         } else if let s = spectate.subject {
             title = "WATCHING \(s.name.uppercased())  -  \(Int(ceil(s.health))) HP"
             let c = s.team.color

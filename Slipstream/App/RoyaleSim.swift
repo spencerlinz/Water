@@ -41,6 +41,8 @@ enum RoyaleSim {
         let size = arg("--size").flatMap(Int.init) ?? 3
         let pace = arg("--pace").flatMap(Float.init) ?? 1
         let seed = arg("--seed").flatMap(UInt64.init) ?? 1
+        // The bots' own dice too, so a run can be repeated exactly.
+        simRandom.state = seed &* 7919
         game.setupRoyale(player: CharacterRoster.fallback, squads: squads, size: size, seed: seed, pace: pace)
         guard let r = game.royale else {
             print("no royale")
@@ -54,6 +56,8 @@ enum RoyaleSim {
         let dt: Float = 1 / 60
         var steps = 0
         var worst = 0.0, total = 0.0
+        var worstAt: Float = 0
+        var slowSteps = 0
         var nextReport: Float = 0
         var landed = 0
         while r.phase != .ended && r.time < 2400 {
@@ -61,7 +65,9 @@ enum RoyaleSim {
             game.update(dt: dt, playerCmd: nil)
             let b = CACurrentMediaTime() - a
             total += b
+            if b > worst { worstAt = r.time }
             worst = Swift.max(worst, b)
+            if b > 0.004 { slowSteps += 1 }
             steps += 1
             let nowLanded = game.soldiers.filter { !$0.kit.aboard && $0.onGround }.count
             if landed < nowLanded && nowLanded == game.soldiers.filter(\.alive).count && r.phase == .live && landed != -1 {
@@ -98,9 +104,41 @@ enum RoyaleSim {
         let ringDeaths = game.soldiers.filter { $0.kit.ringDamageTaken > 0 && !$0.alive }.count
         print(String(format: "match: %.0f s, winner squad %@, %d kills, %d with ring damage among the dead, stuck events %d",
                      r.time, r.winnerSquad.map { String($0 + 1) } ?? "none", game.statsKills, ringDeaths, game.statsStuckEvents))
+        // How long after landing each bot got a long gun and a plate (the dead count for as long as they lived).
+        func spread(_ v: [Float]) -> String {
+            guard !v.isEmpty else { return "-" }
+            let s = v.sorted()
+            return String(format: "median %.0f s, 75%% %.0f s", s[s.count / 2], s[s.count * 3 / 4])
+        }
+        let minds = game.soldiers.compactMap { $0.brain?.royaleMind }.filter { $0.landedAt != nil }
+        let gunT = minds.compactMap { m in m.armedAt.map { $0 - m.landedAt! } }
+        let plateT = minds.compactMap { m in m.platedAt.map { $0 - m.landedAt! } }
+        let armed60 = minds.filter { m in m.armedAt.map { $0 - m.landedAt! <= 60 } ?? false }.count
+        let plated180 = minds.filter { m in m.platedAt.map { $0 - m.landedAt! <= 180 } ?? false }.count
+        // Of those still alive a minute after landing (three minutes, for plates).
+        func diedAt(_ s: Soldier) -> Float { r.deaths.first { $0.id == s.id }?.time ?? .greatestFiniteMagnitude }
+        let lived60 = game.soldiers.filter { s in s.brain?.royaleMind.landedAt.map { diedAt(s) > $0 + 60 } ?? false }
+        let lived180 = game.soldiers.filter { s in s.brain?.royaleMind.landedAt.map { diedAt(s) > $0 + 180 } ?? false }
+        let gun60 = lived60.filter { s in let m = s.brain!.royaleMind; return m.armedAt.map { $0 - m.landedAt! <= 60 } ?? false }.count
+        let plate180 = lived180.filter { s in let m = s.brain!.royaleMind; return m.platedAt.map { $0 - m.landedAt! <= 180 } ?? false }.count
+        print("of those alive then: long gun within 60 s \(gun60)/\(lived60.count), plate within 180 s \(plate180)/\(lived180.count)")
+        print("after landing: long gun \(gunT.count)/\(minds.count) (\(armed60) within 60 s; \(spread(gunT))), plate \(plateT.count)/\(minds.count) (\(plated180) within 180 s; \(spread(plateT)))")
         print("bot loot trips \(r.statsLootTrips), given up \(r.statsLootGiveUps)")
-        print("shots \(game.statsShots), hits \(game.statsHits), mean shot distance \(game.statsShots > 0 ? game.statsShotDist / Float(game.statsShots) : 0)")
+        print(String(format: "shots %d, hits %d (%.1f%%), mean shot distance %.0f, mean distance to target %.0f", game.statsShots, game.statsHits,
+                     Float(game.statsHits) * 100 / Float(Swift.max(game.statsShots, 1)), game.statsShots > 0 ? game.statsShotDist / Float(game.statsShots) : 0,
+                     game.statsTargetDist / Float(Swift.max(game.statsTargetShots, 1))))
+        if BotBrain.debugLoot {
+            print("bot time: " + BotBrain.modeTime.sorted { $0.key < $1.key }.map { String(format: "%@ %.0f", $0.key, $0.value) }.joined(separator: ", "))
+            print("loot checks \(BotBrain.lootChecks)")
+            for (k, v) in game.statsShotTable.sorted(by: { $0.key < $1.key }) where v.x >= 20 {
+                print(String(format: "  shots %@: %d, hit %.0f%%", k, v.x, Float(v.y) * 100 / Float(v.x)))
+            }
+        }
+        print(String(format: "fine map builds %d (%.2f ms each, worst %.2f), searches %d; city grid searches %d (%.2f ms each, worst %.2f), squares expanded %d",
+                     r.local.builds, r.local.buildTotal * 1000 / Double(Swift.max(r.local.builds, 1)), r.local.buildWorst * 1000, r.local.searches,
+                     r.nav?.searches ?? 0, (r.nav?.searchTotal ?? 0) * 1000 / Double(Swift.max(r.nav?.searches ?? 0, 1)), (r.nav?.searchWorst ?? 0) * 1000, r.nav?.expanded ?? 0))
         print(String(format: "simulation: %.3f ms per step on average, worst %.2f ms, %d soldiers", total / Double(steps) * 1000, worst * 1000, game.soldiers.count))
+        print(String(format: "worst step at %.1f s; %d steps over 4 ms", worstAt, slowSteps))
         return r.winnerSquad != nil
     }
 }
@@ -112,6 +150,26 @@ enum NavProbe {
               let x = Float(CommandLine.arguments[i + 1]), let z = Float(CommandLine.arguments[i + 2]) else { return }
         let map = GameMap(id: .austin)
         guard let L = map.royale else { return }
+        if CommandLine.arguments.count > i + 3, let y = Float(CommandLine.arguments[i + 3]) {
+            // With a height too: the fine map round a bot standing there.
+            let local = LocalNav()
+            var centre = float2(x, z)
+            var to: float3?
+            if CommandLine.arguments.count > i + 5, let tx = Float(CommandLine.arguments[i + 4]), let tz = Float(CommandLine.arguments[i + 5]) {
+                to = float3(tx, y, tz)
+                if CommandLine.arguments.count > i + 6, let ty = Float(CommandLine.arguments[i + 6]) { to!.y = ty }
+                centre = (centre + float2(tx, tz)) * 0.5
+            }
+            local.build(world: map.world, centre: centre, low: Swift.min(y, to?.y ?? y) - 2, high: Swift.max(y, to?.y ?? y) + 2)
+            print(local.describe(around: float3(x, y, z), radius: Int(ProcessInfo.processInfo.environment["PROBE_R"] ?? "16") ?? 16))
+            if let t = to, let p = local.findPath(from: float3(x, y, z), to: t, anyLevel: CommandLine.arguments.count <= i + 6) {
+                print("path reached \(p.reached): " + p.steps.map { String(format: "(%.2f %.2f %.2f%@)", $0.pos.x, $0.pos.y, $0.pos.z, $0.climb ? "^" : "") }.joined(separator: " "))
+            }
+            map.world.eachSolid(x0: x - 1, x1: x + 1, z0: z - 1, z1: z + 1) { s in
+                if s.max.y > y - 4 && s.min.y < y + 3 { print("solid \(s.min) \(s.max)") }
+            }
+            return
+        }
         let nav = RoyaleNav(world: map.world, area: L.playable)
         let (ci, cj) = nav.index(float3(x, 0, z))
         print("terrain \(map.world.terrain?.height(x, z) ?? 0), water \(String(describing: map.world.waterLevel(x, z)))")

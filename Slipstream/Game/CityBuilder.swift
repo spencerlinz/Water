@@ -385,8 +385,11 @@ final class CityBuilder {
             }
             if depth >= 10.5 && A1 - A0 >= 12 {
                 let bm = (B0 + B1) * 0.5
-                let start = hasStairs ? stairZone.a1 + 1.2 : A0 + t
-                let end = A1 - t
+                // Clear of a door in either end wall: the dividing wall runs down the middle, which is where an end
+                // wall's door is, and meeting it would split the doorway into two gaps too narrow to get through.
+                let doorAtA0 = s.doors.contains(alongX ? .west : .north), doorAtA1 = s.doors.contains(alongX ? .east : .south)
+                let start = hasStairs ? stairZone.a1 + 1.2 : A0 + t + (doorAtA0 ? 1.4 : 0)
+                let end = A1 - t - (doorAtA1 ? 1.4 : 0)
                 if end - start > 5 {
                     let d1 = start + (end - start) * 0.25, d2 = start + (end - start) * 0.72
                     let ops: [(Float, Float, Float, Float)] = [(d1 - 0.75, d1 + 0.75, y - 0.01, y + 2.2), (d2 - 0.75, d2 + 0.75, y - 0.01, y + 2.2)]

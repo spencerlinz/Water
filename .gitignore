@@ -2,3 +2,6 @@ build/
 *.xcodeproj/
 __pycache__/
 .DS_Store
+
+# Raw generated art: only imported assets are kept
+art/*/out/

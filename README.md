@@ -103,11 +103,78 @@ flat ground, 20° and 30° slopes, walls from 1 to 4 m, a wall-kick corridor, a 
 
 ## The map: Austin
 
-MAP_SECTION
+`MapID.austin`, built by `Game/Maps/AustinMap.swift`, `Game/City.swift` and `Game/CityBuilder.swift` from a fixed
+seed in about half a second, collision included. It is a compressed, stylized Austin about 4 km a side (6 km of
+terrain including scenery beyond the play area), laid out roughly as the real city is:
+
+- **Lady Bird Lake** runs west to east across the middle, real water you can swim, with the Congress Avenue, South
+  First, Lamar, MoPac and pedestrian bridges, among others.
+- **Downtown** north of the river: a grid of towers 40–200 m tall with stepped, spired and slanted crowns, Sixth
+  Street, Republic Square, and **Congress Avenue** running up to the domed **Capitol** on its hill.
+- **UT** north of the Capitol, with its clock tower, the South Mall and the stadium bowl; **Hyde Park** beyond.
+- **I-35**, elevated and double-decked along the east side of downtown (up its embankments at the north ends);
+  **East Austin**, **Rainey Street** and **Riverside**.
+- **South Congress**, **Travis Heights** and **Auditorium Shores** south of the river; **Zilker Park**, **Barton
+  Springs** pool and the **Barton Creek Greenbelt** canyon to the southwest.
+- **Mount Bonnell**, **West Lake Hills** and **Tarrytown** to the west: the high, hilly part, up to about 120 m above
+  the river.
+- **Mueller** in the northeast: the old airport's apron, a hangar and the control tower.
+
+Mid-rises, shops, houses, the Capitol, the UT Main Building and the Mueller hangar can be entered: floors,
+switchback stairs, door and window openings, inner walls with doorways, furniture, and loot on every floor and on
+roofs. Downtown towers are solid apart from their roofs, which 11 zip lines and 10 jump towers reach (tower to tower,
+down from Mount Bonnell and the UT tower, across the lake, along the greenbelt). There are 20 named places for the
+map screen and the bots' drop choices, and about 16,600 loot spots, more and better at the hot places; the generator
+drops any spot that would be blocked, floating or under a floor. Logos and brand names are left off buildings.
 
 ## Rendering at city scale
 
-RENDER_SECTION
+The big map does not go through Strike's one-mesh map path. `Engine/WorldStream.swift` and `Engine/CityMesh.swift`
+stream it:
+
+- **Chunks.** The city is cut into 128 m chunks, each meshed at three levels of detail: **full** (interiors,
+  windows, furniture) under 210 m, an exterior **shell** with painted-on windows under 1.1 km, and **far** boxes merged
+  into one draw per 512 m region beyond that. The far level stays resident (about 45 MB); the rest is built by up to
+  four background workers and evicted least-recently-used under a 768 MB budget.
+- **Never waiting.** Each frame picks the level it wants for every chunk; anything not built yet is drawn at the
+  coarser level that is. The render thread never waits on streaming (`--frame-bench` counts waits: always 0).
+- **Terrain** is an instanced quadtree: fine near the eye, coarse far away, one draw call.
+- **Trees and props** are instanced, drawn under 250 m and 150 m.
+- **Culling.** Frustum culling of chunks and regions against the view planes.
+- **Shadows** follow the camera: a 34 m cascade round the eye and a wide one that grows with height above the
+  ground (380–1700 m). Only chunks inside the light's rectangle are drawn into them.
+- **Lighting** is cheap per-vertex sky occlusion instead of Strike's raycast bake, which would take minutes for a city.
+- **Bots** cross the city on a 2 m navigation grid built from the collision world in under 0.1 s and searched with
+  A*, one search per simulation step.
+
+### Frame times
+
+Apple M3 Ultra, Release build, offscreen. `--frame-bench` flies a scripted path with no soldiers. p50 / p95 / p99 /
+max, in milliseconds:
+
+| 1920×1080 | CPU | GPU |
+| --- | --- | --- |
+| Dropship line at 420 m | 0.19 / 0.22 / 0.25 / 0.34 | 0.73 / 1.13 / 1.88 / 2.52 |
+| Skydive into downtown | 0.19 / 0.22 / 0.24 / 0.33 | 0.84 / 1.15 / 1.33 / 1.46 |
+| Street level | 0.21 / 0.26 / 0.29 / 0.38 | 1.40 / 1.86 / 2.01 / 2.20 |
+| Rooftop view | 0.20 / 0.25 / 0.27 / 0.31 | 1.12 / 1.60 / 1.70 / 1.81 |
+
+At 2560×1440 the GPU p99 is 2.0–2.8 ms. Up to 2.9 million triangles and 360 draw calls a frame; resident chunk
+meshes peak around 240 MB.
+
+`--match-bench` renders a whole match on Austin, every frame, with all 36 soldiers, the HUD and the bot simulation:
+the camera is the player's (on autopilot) and then whoever it spectates. Per frame, in milliseconds, at 1920×1080.
+The CPU column is simulation, building the frame and encoding it.
+
+| Stage | Frames | CPU p50 / p95 / p99 | GPU p50 / p95 / p99 | Whole frame p50 / p99 |
+| --- | --- | --- | --- | --- |
+| Dropship | 3153 | 0.77 / 6.69 / 7.13 | 1.14 / 1.43 / 1.70 | 2.40 / 8.95 |
+| Skydive | 1011 | 0.63 / 5.17 / 5.35 | 1.38 / 1.79 / 2.04 | 2.43 / 8.00 |
+| On the ground | 28730 | 0.55 / 5.30 / 6.29 | 1.22 / 2.07 / 2.32 | 2.31 / 8.57 |
+| Spectating | 1664 | 0.33 / 5.38 / 5.45 | 1.09 / 1.34 / 1.68 | 1.85 / 7.73 |
+
+All 34,558 frames: p50 2.3 ms, p99 8.6 ms, p99.9 11.0 ms; one frame over 16.7 ms (the first, 50 ms, while the
+stream warms up). The CPU spikes to 5–7 ms are the bots' path searches, one per simulation step.
 
 ## Headless checks
 
@@ -119,8 +186,10 @@ None of these opens a window.
 | `Slipstream --move-shots <dir>` | First-person frame strips of each move, and third-person strips of the body poses |
 | `Slipstream --royale-sim [--map austin] [--squads N] [--size N] [--pace x] [--seed n]` | A whole match between bots, printed every 30 s: ring, squads and soldiers left, how many are armed and plated, kills; then the winner and the simulation cost per step |
 | `Slipstream --royale-shots <dir> [--map austin]` | Pictures of a match with the HUD: on the ship, skydiving, landed, looting, the full map, first contact, the end |
+| `Slipstream --match-bench [--width w --height h]` | Renders a whole royale match on Austin, every frame, with all 36 soldiers, the HUD and the simulation, and reports frame times by stage (dropship, skydive, early and late rings, spectating) |
 | `Slipstream --frame-bench` | Frame times on the full Austin map along a scripted path: the dropship line, a skydive into downtown, street level, rooftops |
 | `Slipstream --austin-shots <dir>` | The city from a dozen vantage points |
+| `Slipstream --nav-probe <x> <z>` | The bots' navigation grid around a point, as text |
 
 The Strike checks (`--feature-test`, `--sim`, `--bench`, `--fp-shots`, …) still work on Strike's maps.
 

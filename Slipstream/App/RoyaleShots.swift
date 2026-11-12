@@ -67,3 +67,73 @@ enum RoyaleShots {
         snap("results")
     }
 }
+
+/// `--match-bench [--width w --height h] [--seed n]`: renders a whole royale match on Austin, every frame, with all the
+/// soldiers, the HUD and the simulation, and reports frame times by stage of the match. The camera is the player's
+/// (an autopilot bot), then whoever it spectates once it is dead.
+enum MatchBench {
+    static func run() {
+        guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
+        let w = RoyaleSim.arg("--width").flatMap(Int.init) ?? 1920, h = RoyaleSim.arg("--height").flatMap(Int.init) ?? 1080
+        let map = GameMap(id: .austin)
+        let items = MapBuilder.buildGeometry(map: map, renderer: renderer)
+        let game = Game(map: map)
+        game.playerAutopilot = true
+        game.setupRoyale(player: CharacterRoster.fallback, squads: 12, size: 3, seed: RoyaleSim.arg("--seed").flatMap(UInt64.init) ?? 5)
+        let presenter = Presenter(game: game, renderer: renderer, staticItems: items)
+        let hud = HUD(game: game)
+        let frame = RenderFrame()
+        let r = game.royale!
+        var stats: [String: (cpu: [Double], gpu: [Double], frame: [Double])] = [:]
+        var order: [String] = []
+        let start = CACurrentMediaTime()
+        var last = start
+        var watched: Soldier?
+        while r.phase != .ended && r.time < 1500 {
+            let p = game.player!
+            let stage: String
+            if p.kit.aboard { stage = "dropship" }
+            else if !p.alive { stage = "spectating" }
+            else if !p.onGround && p.pos.y - map.world.groundHeight(at: p.pos) > 10 { stage = "skydive" }
+            else { stage = r.stage < 3 ? "ground, early rings" : "ground, late rings" }
+            let t0 = CACurrentMediaTime()
+            game.update(dt: 1 / 60, playerCmd: nil)
+            if !p.alive && (watched == nil || !watched!.alive) { watched = game.soldiers.first { $0.alive } }
+            presenter.buildFrame(frame, dt: 1 / 60, cameraSoldierOverride: p.alive ? nil : watched)
+            renderer.ui.begin(size: float2(1600, 900))
+            hud.draw(renderer.ui, dt: 1 / 60, cameraYaw: frame.yaw)
+            guard let cb = renderer.render(frame: frame, width: w, height: h) else { continue }
+            let t1 = CACurrentMediaTime()
+            cb.commit()
+            cb.waitUntilCompleted()
+            let t2 = CACurrentMediaTime()
+            if stats[stage] == nil {
+                stats[stage] = ([], [], [])
+                order.append(stage)
+            }
+            stats[stage]!.cpu.append((t1 - t0) * 1000)
+            stats[stage]!.gpu.append((cb.gpuEndTime - cb.gpuStartTime) * 1000)
+            stats[stage]!.frame.append((t2 - t0) * 1000)
+            if t2 - last > 15 {
+                last = t2
+                print(String(format: "  %.0f s of match rendered (%@), %d alive", r.time, stage, game.soldiers.filter(\.alive).count))
+            }
+        }
+        func pct(_ a: [Double], _ q: Double) -> Double {
+            let s = a.sorted()
+            return s.isEmpty ? 0 : s[Swift.min(s.count - 1, Int(Double(s.count) * q))]
+        }
+        print(String(format: "GPU %@, %dx%d, %d soldiers, match %.0f s, rendered in %.0f s", device.name, w, h, game.soldiers.count, r.time, CACurrentMediaTime() - start))
+        print("stage                 frames   CPU (sim+frame+encode) p50/p95/p99/max   GPU p50/p95/p99/max      whole frame p50/p99/max")
+        var all: [Double] = []
+        for k in order {
+            let s = stats[k]!
+            all += s.frame
+            print(String(format: "%-20@ %7d   %5.2f/%5.2f/%5.2f/%6.2f            %5.2f/%5.2f/%5.2f/%6.2f    %5.2f/%5.2f/%6.2f",
+                         k as NSString, s.cpu.count, pct(s.cpu, 0.5), pct(s.cpu, 0.95), pct(s.cpu, 0.99), s.cpu.max() ?? 0,
+                         pct(s.gpu, 0.5), pct(s.gpu, 0.95), pct(s.gpu, 0.99), s.gpu.max() ?? 0, pct(s.frame, 0.5), pct(s.frame, 0.99), s.frame.max() ?? 0))
+        }
+        let over = all.filter { $0 > 16.67 }.count
+        print(String(format: "all %d frames: p50 %.2f ms, p99 %.2f ms, p99.9 %.2f ms, max %.2f ms; %d over 16.7 ms", all.count, pct(all, 0.5), pct(all, 0.99), pct(all, 0.999), all.max() ?? 0, over))
+    }
+}

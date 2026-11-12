@@ -27,6 +27,10 @@ if arguments.contains("--nav-probe") {
     NavProbe.run()
     exit(0)
 }
+if arguments.contains("--match-bench") {
+    MatchBench.run()
+    exit(0)
+}
 if arguments.contains("--royale-sim") {
     exit(RoyaleSim.run() ? 0 : 1)
 }

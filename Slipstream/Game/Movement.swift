@@ -546,6 +546,9 @@ extension Game {
             let column = AABB(min: float3(s.pos.x - hw + 0.03, feet + 0.2, s.pos.z - hw + 0.03),
                               max: float3(s.pos.x + hw - 0.03, top + Body.crouchHeight, s.pos.z + hw - 0.03))
             guard !world.overlaps(column) else { continue }
+            // Nor across the top, from over where they are to where they'll stand.
+            let across = AABB(min: simd_min(s.pos, dest) + float3(-hw + 0.03, 0, -hw + 0.03), max: simd_max(s.pos, dest) + float3(hw - 0.03, 0, hw - 0.03))
+            guard !world.overlaps(AABB(min: float3(across.min.x, top + 0.03, across.min.z), max: float3(across.max.x, top + Body.crouchHeight, across.max.z))) else { continue }
             return dest
         }
         return nil

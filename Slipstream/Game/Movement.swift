@@ -751,15 +751,15 @@ extension Game {
                     s.vel.y = 0
                 } else if s.pos.y <= ground + 0.001 || followed {
                     s.pos.y = ground
-                    s.vel.y = 0
                     let n = terrain.normal(s.pos.x, s.pos.z)
                     if n.y < Terrain.slideBelow {
-                        // Too steep to stand on: no footing to jump from, and down it they go. Jumping at a bank
-                        // gets nobody up it.
+                        // Too steep to stand on: no footing to jump from, and down it they go, along its face with
+                        // gravity's pull down the slope. Jumping at a bank gets nobody up it.
                         s.onGround = false
-                        s.vel.x += n.x * n.y * Body.gravity * dt
-                        s.vel.z += n.z * n.y * Body.gravity * dt
+                        // (Gravity has already been added this step: what of it isn't into the face is along it.)
+                        s.vel -= n * Swift.min(dot(s.vel, n), 0)
                     } else {
+                        s.vel.y = 0
                         s.onGround = true
                     }
                 }

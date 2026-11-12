@@ -46,8 +46,20 @@ struct SoldierAnim {
     /// when nothing is drawing them (`Soldier.headCenter`).
     var headPoint: float3?
     var chestPoint: float3?
+    /// How far into each of the movement poses the body is, eased: sliding, mantling, hanging from a zipline,
+    /// skydiving, swimming.
+    var slideW: Float = 0
+    var mantleW: Float = 0
+    var zipW: Float = 0
+    var skyW: Float = 0
+    var swimW: Float = 0
 
     mutating func reset() {
+        slideW = 0
+        mantleW = 0
+        zipW = 0
+        skyW = 0
+        swimW = 0
         deathT = 0
         deathW = 0
         airW = 0
@@ -110,6 +122,17 @@ final class Presenter {
     }
     /// The field of view the gun and arms are drawn with.
     static let viewModelFov: Float = 52
+    /// How much the field of view opens up with speed in first person: 1 as designed (up to about 6° more at a sprint
+    /// slide and beyond, 3° more while sliding), 0 for none.
+    var speedFovScale: Float = 1
+    /// The first-person eye's height, eased over steps and stance changes; and the speed widening as it is now.
+    private var smoothEyeY: Float?
+    private var speedFov: Float = 0
+    /// The sprint pose of the gun in first person, eased in and out, and how far it is put away (mantling, ziplines,
+    /// skydiving, swimming).
+    private var sprintPose: Float = 0
+    private var stowPose: Float = 0
+    private var slidePose: Float = 0
 
     // View model state
     private var vmPose: Pose
@@ -431,6 +454,16 @@ final class Presenter {
             return
         }
 
+        // The movement poses (Movement.swift): how far into each the body is.
+        let state = s.moveState
+        s.anim.slideW = damp(s.anim.slideW, state == .slide ? 1 : 0, 12, dt)
+        s.anim.mantleW = damp(s.anim.mantleW, state == .mantle ? 1 : 0, 16, dt)
+        s.anim.zipW = damp(s.anim.zipW, state == .zipline ? 1 : 0, 14, dt)
+        s.anim.skyW = damp(s.anim.skyW, state == .skydive && !s.motion.launching ? 1 : 0, 3, dt)
+        s.anim.swimW = damp(s.anim.swimW, state == .swim ? 1 : 0, 6, dt)
+        let slideW = s.anim.slideW, mantleW = s.anim.mantleW, zipW = s.anim.zipW, skyW = s.anim.skyW, swimW = s.anim.swimW
+        let mantleU = s.motion.mantleTime > 0 ? saturate(s.motion.mantleT / s.motion.mantleTime) : 1
+
         // Rotate the pelvis into the travel direction and counter-rotate the spine so the chest stays on target.
         let up = float3(0, 1, 0)
         if abs(hipYaw) > 0.001 {
@@ -455,6 +488,26 @@ final class Presenter {
             return p - walkDir * stride + turnRest.act(walkDir * (stride * stretch))
         }
         var footL = target(a.lFoot), footR = target(a.rFoot)
+        // Sliding: the left leg out straight ahead, the right folded under with its knee up, sitting low.
+        let walkRight = simd_quatf(angle: -hipYaw, axis: up).act(float3(0, 0, 1))
+        if slideW > 0.01 {
+            let base = float3(hipsAt.x, ankleHeight + 0.05, hipsAt.z)
+            footL = simd_mix(footL, base + walkDir * 0.88 - walkRight * 0.08, float3(repeating: slideW))
+            footR = simd_mix(footR, base + walkDir * 0.32 + walkRight * 0.24, float3(repeating: slideW))
+        }
+        // Mantling: a knee up against the wall, then a foot onto the top while the other trails.
+        if mantleW > 0.01 {
+            let over = smoothstep(0.5, 0.9, mantleU)
+            let climbR = float3(0.16, 0.55, 0.13), climbL = float3(0.02, 0.12, -0.12)
+            let overR = float3(0.35, ankleHeight, 0.12), overL = float3(-0.15, 0.3, -0.12)
+            footR = simd_mix(footR, simd_mix(climbR, overR, float3(repeating: over)), float3(repeating: mantleW))
+            footL = simd_mix(footL, simd_mix(climbL, overL, float3(repeating: over)), float3(repeating: mantleW))
+        }
+        // Hanging from a zipline: feet together a little ahead, knees a little bent.
+        if zipW > 0.01 {
+            footL = simd_mix(footL, float3(0.12, 0.12, -0.1), float3(repeating: zipW))
+            footR = simd_mix(footR, float3(0.18, 0.18, 0.1), float3(repeating: zipW))
+        }
         var groundDrop: Float = 0
         if s.onGround && s.alive && length_squared(s.pos - shownEye) < 30 * 30 {
             let root = rootMatrix(s)
@@ -472,11 +525,17 @@ final class Presenter {
         let accel = (horizontal - s.anim.lastVel) / Swift.max(dt, 1e-3)
         s.anim.lastVel = horizontal
         s.anim.accel += (simd_clamp(accel, float3(repeating: -40), float3(repeating: 40)) - s.anim.accel) * (1 - exp(-6 * dt))
-        let leanForward = simd_clamp(dot(s.anim.accel, fwd) * 0.006, -0.08, 0.1) + runW * 0.07 + landing * 0.9
-        let leanSide = simd_clamp(dot(s.anim.accel, rgt) * 0.006, -0.09, 0.09)
+        var leanForward = simd_clamp(dot(s.anim.accel, fwd) * 0.006, -0.08, 0.1) + runW * 0.07 + landing * 0.9
+        let leanSide = simd_clamp(dot(s.anim.accel, rgt) * 0.006, -0.09, 0.09) * (1 - skyW)
+        // Leaning back into a slide, in over a ledge, flat out face down in a skydive, forward to swim.
+        leanForward = leanForward * (1 - skyW) - slideW * 0.55 + mantleW * (0.25 + 0.3 * smoothstep(0.4, 0.8, mantleU)) + skyW * 1.35 + swimW * 0.7
 
         // Drop the hips for a crouch, a landing or a lower foot, lean, and fold the legs back onto their targets.
-        let drop = Swift.max(0, s.crouch * 0.46 - crouchedBy) + landing + groundDrop
+        var drop = Swift.max(0, s.crouch * 0.46 - crouchedBy) + landing + groundDrop
+        // A slide sits low, its hips nearly on the ground.
+        drop += slideW * Swift.max(0, pose.t[a.hips].y - drop - 0.44)
+        // A skydiver lies level about the middle of their box.
+        drop -= skyW * 0.05
         pose.t[a.hips].y -= drop
         let lean = simd_quatf(angle: -leanForward, axis: float3(0, 0, 1)) * simd_quatf(angle: leanSide, axis: float3(1, 0, 0))
         pose.q[a.hips] = simd_normalize(lean * pose.q[a.hips])
@@ -496,8 +555,25 @@ final class Presenter {
             a.globals(from: pose, into: &s.anim.globals)
         }
         let knee = { (side: Float) in simd_quatf(angle: -hipYaw, axis: up).act(float3(1, 0, 0.1 * side)) }
-        a.solveTwoBone(upper: a.lUp, lower: a.lLeg, end: a.lFoot, target: footL, pole: knee(-1), pose: &pose, globals: &s.anim.globals)
-        a.solveTwoBone(upper: a.rUp, lower: a.rLeg, end: a.rFoot, target: footR, pole: knee(1), pose: &pose, globals: &s.anim.globals)
+        var poleL = knee(-1), poleR = knee(1)
+        if slideW > 0.01 {
+            // The folded leg's knee points up and out.
+            poleR = simd_mix(poleR, walkDir * 0.4 + up + walkRight * 0.5, float3(repeating: slideW))
+            poleL = simd_mix(poleL, walkDir * 0.2 + up, float3(repeating: slideW))
+        }
+        if skyW > 0.01 {
+            // Face down, legs apart with the knees a little bent toward the ground, feet lifted behind.
+            let tilt = simd_quatf(angle: -leanForward, axis: float3(0, 0, 1))
+            let along = tilt.act(float3(0, -1, 0)), down = tilt.act(float3(1, 0, 0)), side = tilt.act(float3(0, 0, 1))
+            let hipL = s.anim.globals[a.lUp].translation, hipR = s.anim.globals[a.rUp].translation
+            let k = float3(repeating: skyW)
+            footL = simd_mix(footL, hipL + along * 0.72 - side * 0.22 - down * 0.28, k)
+            footR = simd_mix(footR, hipR + along * 0.72 + side * 0.22 - down * 0.28, k)
+            poleL = simd_mix(poleL, down + along * 0.3, k)
+            poleR = simd_mix(poleR, down + along * 0.3, k)
+        }
+        a.solveTwoBone(upper: a.lUp, lower: a.lLeg, end: a.lFoot, target: footL, pole: poleL, pose: &pose, globals: &s.anim.globals)
+        a.solveTwoBone(upper: a.rUp, lower: a.rLeg, end: a.rFoot, target: footR, pole: poleR, pose: &pose, globals: &s.anim.globals)
 
         // Lean the upper body toward the aim pitch, and add a small kick when firing. With a long gun the chest turns
         // as in a rifle stance, the left shoulder forward, so the left hand reaches the handguard; the head turns back
@@ -520,8 +596,28 @@ final class Presenter {
         // Arms: the gun is held out from the shoulders along the aim line, hands solved onto it.
         let gun = gunModelSpace(s, globals: s.anim.globals)
         let w = s.heldWeapon
-        holdWeapon(w, gun: gun, leftPole: float3(-0.3, -1, -0.8), rightPole: float3(-0.3, -1, 0.8),
-                   grasp: length_squared(s.pos - shownEye) < 30 * 30, pose: &pose, globals: &s.anim.globals)
+        if skyW < 0.5 {
+            holdWeapon(w, gun: gun, leftPole: float3(-0.3, -1, -0.8), rightPole: float3(-0.3, -1, 0.8),
+                       grasp: length_squared(s.pos - shownEye) < 30 * 30, pose: &pose, globals: &s.anim.globals)
+        } else {
+            // Skydiving: the gun is put away and the arms spread, elbows bent, hands up by the head.
+            let tilt = simd_quatf(angle: -leanForward, axis: float3(0, 0, 1))
+            let head = tilt.act(float3(0, 1, 0)), down = tilt.act(float3(1, 0, 0)), side = tilt.act(float3(0, 0, 1))
+            for (upper, lower, hand, sign) in [(a.lArm, a.lFore, a.lHand, Float(-1)), (a.rArm, a.rFore, a.rHand, Float(1))] {
+                let shoulder = s.anim.globals[upper].translation
+                let target = shoulder + side * (sign * 0.42) + head * 0.2 - down * 0.1
+                a.solveTwoBone(upper: upper, lower: lower, end: hand, target: target, pole: side * sign - head * 0.6 - down * 0.3, pose: &pose, globals: &s.anim.globals)
+            }
+        }
+        // The off hand: on the ledge while mantling, up on the cable on a zipline.
+        if mantleW > 0.3 {
+            let ledge = s.motion.mantleTo.y - s.pos.y
+            let target = float3(0.42 - 0.3 * smoothstep(0.6, 1, mantleU), Swift.max(ledge + 0.05, 0.75), -0.22)
+            a.solveTwoBone(upper: a.lArm, lower: a.lFore, end: a.lHand, target: target, pole: float3(-0.4, -0.6, -1), pose: &pose, globals: &s.anim.globals)
+        }
+        if zipW > 0.3 {
+            a.solveTwoBone(upper: a.lArm, lower: a.lFore, end: a.lHand, target: float3(0.02, Zipline.hang - 0.02, -0.06), pole: float3(0.2, 0, -1), pose: &pose, globals: &s.anim.globals)
+        }
         s.anim.supportMiss = lastSupportMiss
 
         a.palette(from: s.anim.globals, into: &s.anim.palette)
@@ -1206,6 +1302,26 @@ final class Presenter {
             eye = v.viewEye + ((v.anim.drawnPos ?? v.pos) - v.pos)
             yaw = (v.anim.drawnPos == nil ? v.yaw : v.anim.drawnYaw) + v.recoil.x
             pitch = (v.anim.drawnPos == nil ? v.pitch : v.anim.drawnPitch) + v.recoil.y
+            // The eye eases up a step or onto a ledge rather than jumping, and follows exactly in the air and in big
+            // moves (a teleport, a respawn).
+            if let y = smoothEyeY, abs(eye.y - y) < 0.8, v.onGround || v.moveState == .slide {
+                smoothEyeY = y + (eye.y - y) * (1 - exp(-18 * dt))
+                eye.y = smoothEyeY!
+            } else {
+                smoothEyeY = eye.y
+            }
+            // A wall kick tips the head away from the wall, and back.
+            let k = v.motion.kickT
+            if k < 0.6 {
+                let env = k < 0.07 ? k / 0.07 : 1 - smoothstep(0.07, 0.6, k)
+                roll += v.motion.kickSide * 0.055 * env
+            }
+            // A slide tips it a touch toward the way it is steered.
+            roll -= slidePose * simd_clamp(dot(float2(v.vel.x, v.vel.z), float2(cos(v.yaw), -sin(v.yaw))) / 6, -1, 1) * 0.03
+            // Speed opens the view a little, and a slide a little more.
+            let fast = saturate((length(v.vel) - 5) / 12) * 6 + (v.moveState == .slide ? 3 : 0)
+            speedFov = damp(speedFov, v.scoped ? 0 : fast * speedFovScale, 5, dt)
+            targetFov += speedFov
             if v.scoped { targetFov = 17 }
         } else if !player.alive && cameraSoldierOverride == nil && deathCamT < Presenter.deathOrbitTime, let fallen = fallenEyes(player) {
             // Just killed: the view stays in their head and goes down with it, turning and tipping as it does. They
@@ -1309,7 +1425,7 @@ final class Presenter {
                 let head = root * (s.anim.globals[rig.head] * rig.invBind[rig.head])
                 f.items.append(DrawItem(model: band.model, matrix: head * band.place, baked: baked, visibleInScene: !isViewer))
             }
-            if s.alive {
+            if s.alive && s.anim.skyW < 0.5 {
                 let w = s.heldWeapon
                 let gunMS = gunModelSpace(s, globals: s.anim.globals)
                 let held = inHand(s, w)
@@ -1421,9 +1537,18 @@ final class Presenter {
         let speed = length(horizontal)
 
         // Walking: the gun bobs in a figure of eight and rolls a little with each step. Standing, it breathes.
-        bobAmount = damp(bobAmount, s.onGround ? saturate(speed / 5.5) : 0, 10, dt)
-        bobPhase += dt * (5.2 + speed * 1.15)
+        // Only on their feet: a slide glides, and nothing bobs in the air or the water.
+        let footing = s.onGround && s.moveState == .ground
+        bobAmount = damp(bobAmount, footing ? saturate(speed / 5.5) : 0, 10, dt)
+        bobPhase += dt * (5.2 + Swift.min(speed, Move.sprintSpeed) * 1.05)
         let bob = float3(sin(bobPhase) * 0.012, -abs(cos(bobPhase)) * 0.014, 0) * bobAmount
+        // Sprinting carries the gun low and canted in; a slide cants it the other way; climbing, mantling, skydiving
+        // and swimming put it away below the view. On a zipline it stays up, held one-handed, to shoot from.
+        let state = s.moveState
+        sprintPose = damp(sprintPose, s.motion.sprinting && footing && speed > Move.jogSpeed + 0.5 && s.reloadT <= 0 && s.anim.fireKick <= 0 ? 1 : 0, 9, dt)
+        slidePose = damp(slidePose, state == .slide ? 1 : 0, 10, dt)
+        let stowed = state == .mantle || state == .skydive || state == .swim || s.motion.climbing
+        stowPose = damp(stowPose, stowed ? 1 : 0, stowed ? 10 : 8, dt)
         let bobRoll = sin(bobPhase) * 0.035 * bobAmount
         breathT += dt
         let breath = sin(breathT * 1.7) * (1 - bobAmount)
@@ -1492,8 +1617,25 @@ final class Presenter {
             pitchTilt -= 0.5 * k * k
             rollTilt += 0.3 * k * k
         }
+        if sprintPose > 0.001 {
+            let k = sprintPose * (w.isHandgun ? 0.6 : 1)
+            off += float3(-0.02, -0.035, 0.03) * k
+            pitchTilt -= 0.32 * k
+            yawTilt += 0.42 * k
+            rollTilt += 0.38 * k
+        }
+        if slidePose > 0.001 {
+            off += float3(0.01, -0.01, 0.0) * slidePose
+            rollTilt -= 0.22 * slidePose
+        }
+        if stowPose > 0.001 {
+            let k = stowPose * stowPose
+            off.y -= 0.32 * k
+            pitchTilt -= 0.7 * k
+            rollTilt += 0.3 * k
+        }
 
-        let cam = float4x4(translation: s.viewEye) * float4x4(rotationY: f.yaw) * float4x4(rotationX: f.pitch)
+        let cam = float4x4(translation: f.eye) * float4x4(rotationY: f.yaw) * float4x4(rotationX: f.pitch)
         let local = float4x4(translation: off)
             * float4x4(rotationY: .pi / 2 + yawTilt)
             * float4x4(rotationZ: pitchTilt)

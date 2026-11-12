@@ -7,7 +7,7 @@ import simd
 /// - Flat ground round the origin, and a long flat lane south of it for sprints and slides.
 /// - East: two hills rising along +X from x = 40 to a plateau 14 m up: 20° in the band z -30...-12, 30° in z 12...30.
 /// - North: a row of walls 4 m wide and 2 m deep, their south faces on z = -60, heights 1.0 to 4.0 m.
-/// - North-west: a corridor of two 10 m walls 4 m apart (x -45...-41), z -45...-15, for wall kicks.
+/// - North-west: a corridor of two 8 m walls 4 m apart (x -45...-41), z -45...-15, for wall kicks.
 /// - South: a level zipline along z at x = 10, 3.8 m up, from z = 40 to z = 100.
 /// - South-east: a jump tower pad at (40, 0, 45).
 /// - South-west: a pool, x -30...-10, z 60...80, its water 1.7 m deep inside a 2 m rim, with 0.4 m steps up to it.
@@ -19,7 +19,7 @@ enum ProvingGround {
     static let wallHeights: [Float] = [1.0, 1.6, 2.0, 2.6, 3.2, 4.0]
     static let wallFace: Float = -60
     static func wallX(_ i: Int) -> Float { -30 + Float(i) * 8 }
-    static let corridor = (x0: Float(-45), x1: Float(-41), z0: Float(-45), z1: Float(-15), height: Float(10))
+    static let corridor = (x0: Float(-45), x1: Float(-41), z0: Float(-45), z1: Float(-15), height: Float(8))
     static let zipline = Zipline(a: float3(10, 3.8, 40), b: float3(10, 3.8, 100))
     static let tower = JumpTower(base: float3(40, 0.05, 45), launchHeight: 140)
     static let pool = (x0: Float(-30), x1: Float(-10), z0: Float(60), z1: Float(80), level: Float(1.7), rim: Float(2.0))
@@ -38,9 +38,15 @@ extension GameMap {
         navCeiling = 4
         environment.fogDensity = 0.0012
         let g = ProvingGround.self
-        let hills = Terrain(area: AABB(min: float3(-80, 0, -100), max: float3(130, 0, 130)), cell: 1) { g.height($0, $1) }
+        // Wide, so there is ground under a skydive off the tower; coarse, since its slopes are planes.
+        let hills = Terrain(area: AABB(min: float3(-300, 0, -300), max: float3(300, 0, 300)), cell: 2) { g.height($0, $1) }
         terrain = hills
-        groundCover = { x, z in hills.normal(x, z).y < 0.99 ? .dirt : .pavers }
+        // Paving near the course; outside it a 20 m checker of grass and earth, to judge speed and height by from the air.
+        groundCover = { x, z in
+            if hills.normal(x, z).y < 0.99 { return .dirt }
+            if abs(x - 20) < 90 && abs(z - 10) < 110 { return .pavers }
+            return (Int((x + 1000) / 20) + Int((z + 1000) / 20)) % 2 == 0 ? .lawn : .dirt
+        }
 
         siteA = AABB(min: float3(-6, -1, -26), max: float3(6, 4, -14))
         siteB = AABB(min: float3(-6, -1, 24), max: float3(6, 4, 36))
@@ -67,15 +73,16 @@ extension GameMap {
         }
         // The corridor.
         let c = g.corridor
-        b(c.x0 - 1, c.x0, c.z0, c.z1, 0, c.height, .brick)
-        b(c.x1, c.x1 + 1, c.z0, c.z1, 0, c.height, .brick)
+        b(c.x0 - 1, c.x0, c.z0, c.z1, 0, c.height, .plaster)
+        b(c.x1, c.x1 + 1, c.z0, c.z1, 0, c.height, .plaster)
 
         // The zipline: a post at each end and the cable between.
         let z = g.zipline
         for end in [z.a, z.b] {
             b(end.x - 0.15, end.x + 0.15, end.z - 0.15, end.z + 0.15, 0, end.y + 0.4, .steel)
         }
-        b(z.a.x - 0.03, z.a.x + 0.03, z.a.z, z.b.z, z.a.y - 0.03, z.a.y + 0.03, .iron, solid: false)
+        boxes.append(MapBox(box: AABB(min: float3(z.a.x - 0.012, z.a.y - 0.012, z.a.z), max: float3(z.a.x + 0.012, z.a.y + 0.012, z.b.z)),
+                            mat: .metal, solid: false, skipBottom: false))
         world.ziplines = [z]
 
         // The jump tower: a pad on the ground.

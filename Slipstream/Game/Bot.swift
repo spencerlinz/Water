@@ -183,6 +183,10 @@ final class BotBrain {
         var desiredMove = float2.zero
         if engaged {
             combat(game, cmd: &cmd, dt: dt, desiredMove: &desiredMove)
+            // In a royale match the ring outranks the fight: run for safety and shoot on the way.
+            if game.mode == .royale && royaleMind.ringUrgent, let g = moveGoal {
+                desiredMove = followPath(to: g, game: game, dt: dt)
+            }
             // Attackers can't win a long-range standoff on the clock: keep closing while shooting.
             if me.team == .attackers && game.mode != .royale, let t = target, length(t.pos - me.pos) > 26, let g = moveGoal, !shouldStop {
                 desiredMove = followPath(to: g, game: game, dt: dt)
@@ -224,6 +228,10 @@ final class BotBrain {
             unstickT -= dt
             desiredMove = unstickDir
             if unstickT > 0.4 { cmd.jump = true }
+        } else if game.mode == .royale && royaleMind.hop {
+            royaleMind.hop = false
+            cmd.jump = true
+            checkStuck(desiredMove: desiredMove, game: game, dt: dt)
         } else {
             checkStuck(desiredMove: desiredMove, game: game, dt: dt)
         }
@@ -487,6 +495,22 @@ final class BotBrain {
         } else {
             desiredMove = right * strafe * (burstOn ? skillAim.moveWhileFiring : 1)
         }
+        // Royale: no spraying at what a gun can't hit. Out of its range, close in instead.
+        if g.mode == .royale {
+            let range: Float
+            switch w.kind {
+            case .marksman: range = 160
+            case .rifle, .carbine, .machineGun: range = 75
+            case .smg: range = 38
+            default: range = 30
+            }
+            if dist > range {
+                cmd.fire = false
+                cmd.firePressed = false
+                cmd.crouch = false
+                desiredMove = followPath(to: t.pos, game: g, dt: dt)
+            }
+        }
     }
 
     /// Which way to run from the nearest grenade close enough to matter, once it has had a moment to notice it.
@@ -591,6 +615,7 @@ final class BotBrain {
                 unstickDir = float2(cos(a), sin(a))
                 unstickT = 0.7
                 repathT = 0
+                royaleMind.repathT = 0
             }
             stuckT = 0
             stuckCheck = me.pos

@@ -162,6 +162,8 @@ final class RoyaleState {
     /// Loot by 16 m square, so nearby items are found without looking at all of them.
     var lootGrid: [SIMD2<Int32>: [Int32]] = [:]
     static let lootCell: Float = 16
+    /// The fastest the ring's edge moves, in metres a second.
+    static let edgeSpeed: Float = 5.5
 
     var squadCount = 0
     var squadSize = 3
@@ -169,6 +171,15 @@ final class RoyaleState {
     var winnerSquad: Int?
     var endedAt: Float = 0
     var log: [String] = []
+    /// Where bots can go: built once per map and kept across matches.
+    var nav: RoyaleNav?
+    weak var navWorld: World?
+    /// Path searches left this step: they're the dearest thing bots do.
+    var searchesLeft = 1
+    var statsLootGiveUps = 0
+    var statsLootTrips = 0
+    /// Who died when, how, and where: for the headless report.
+    var deaths: [(id: Int, time: Float, cause: String, at: float3)] = []
 
     init(layout: RoyaleLayout, seed: UInt64) {
         self.layout = layout
@@ -227,6 +238,17 @@ extension Game {
         state.squadCount = squads
         state.squadSize = size
         state.pace = pace
+        if let old = royale, old.layout.playable.min == layout.playable.min, old.layout.playable.max == layout.playable.max, old.nav != nil, old.navWorld === world {
+            state.nav = old.nav
+        } else {
+            let t0 = Date()
+            var area = layout.playable
+            area.min -= float3(200, 0, 200)
+            area.max += float3(200, 0, 200)
+            state.nav = RoyaleNav(world: world, area: area)
+            state.log.append(String(format: "navigation grid built in %.2f s", Date().timeIntervalSince(t0)))
+        }
+        state.navWorld = world
         royale = state
         let looks = CharacterRoster.all
         var names = BotNames.attackers + BotNames.defenders
@@ -274,7 +296,8 @@ extension Game {
         let lo = float2(L.playable.min.x, L.playable.min.z), hi = float2(L.playable.max.x, L.playable.max.z)
         let half = (hi - lo) * 0.5
         r.center = lo + half
-        r.radius = length(half) + 40
+        // Round the playable square's sides: its far corners are wild hills, outside from the start.
+        r.radius = Swift.max(half.x, half.y) * 1.03
         r.fromCenter = r.center
         r.fromRadius = r.radius
         let side = Swift.min(half.x, half.y) * 2
@@ -432,6 +455,7 @@ extension Game {
     func updateRoyale(dt: Float) {
         guard let r = royale else { return }
         r.time += dt
+        r.searchesLeft = 1
         switch r.phase {
         case .dropship:
             r.shipT += dt * r.shipSpeed / r.shipLength
@@ -497,6 +521,10 @@ extension Game {
                 r.stageT = 0
                 r.fromCenter = r.center
                 r.fromRadius = r.radius
+                // The edge never moves faster than a soldier can run (sprint is 7.2 m/s): a ring that has further to
+                // go takes longer about it.
+                let travel = r.fromRadius - r.nextRadius + length(r.nextCenter - r.fromCenter)
+                r.stages[r.stage].shrink = Swift.max(s.shrink, travel / (RoyaleState.edgeSpeed * r.pace))
                 r.log.append(String(format: "%.0fs: ring %d closing to %.0f m", r.time, r.stage + 1, r.nextRadius))
             }
         } else {
@@ -525,8 +553,11 @@ extension Game {
     /// After a death: has a squad been wiped out, and is it over?
     func royaleDeath(_ v: Soldier) {
         guard let r = royale, r.phase != .ended else { return }
+        let ringTaken = v.kit.ringDamageTaken
+        r.deaths.append((v.id, r.time, ringTaken > 0 && r.outside(v.pos) ? "ring" : "shot", v.pos))
         // Their kit spills where they fell.
         dropKit(v, r)
+        v.kit.ringDamageTaken = ringTaken
         let squad = v.squad
         if !soldiers.contains(where: { $0.squad == squad && $0.alive }) {
             let place = r.squadsLeft

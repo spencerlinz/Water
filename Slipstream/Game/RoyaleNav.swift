@@ -1,0 +1,257 @@
+import Foundation
+import simd
+
+/// A coarse map of where a soldier can go on a big map, for bots crossing it: 2 m squares, each with a cost to cross
+/// (0 for no way through). Walls and buildings block; low things that can be mantled, deep water and steep ground cost
+/// more. Built once from the collision world, in well under a second, and searched with A*.
+final class RoyaleNav {
+    let cell: Float = 2
+    let minX: Float, minZ: Float
+    let nx: Int, nz: Int
+    /// 0 blocked, otherwise the cost to step into the square (10 is plain ground).
+    private(set) var cost: [UInt8]
+
+    private let g: UnsafeMutablePointer<Float>
+    private let from: UnsafeMutablePointer<Int32>
+    private let stamp: UnsafeMutablePointer<UInt32>
+    private let closed: UnsafeMutablePointer<UInt32>
+    private var search: UInt32 = 0
+    private var heap: [(f: Float, i: Int32)] = []
+    private(set) var searches = 0
+    private(set) var expanded = 0
+
+    init(world: World, area: AABB) {
+        let tStart = Date()
+        minX = area.min.x
+        minZ = area.min.z
+        nx = Int(((area.max.x - area.min.x) / cell).rounded(.up))
+        nz = Int(((area.max.z - area.min.z) / cell).rounded(.up))
+        let n = nx * nz
+        var c = [UInt8](repeating: 10, count: n)
+        var ground = [Float](repeating: 0, count: n)
+        let nxL = nx, nzL = nz, cellL = cell, mx = minX, mz = minZ
+        // The ground: its height, how steep it is, and water. One thread: shared objects touched from many threads
+        // at once cost more in reference counting than the work itself.
+        let terrain = world.terrain
+        let waters = world.water
+        for j in 0..<nzL {
+            for i in 0..<nxL {
+                let x = mx + (Float(i) + 0.5) * cellL, z = mz + (Float(j) + 0.5) * cellL
+                ground[j * nxL + i] = terrain?.height(x, z) ?? 0
+            }
+        }
+        // Steepness from the heights either side; standable needs an up-normal of at least `Terrain.standable`.
+        let maxRise = cellL * 2 * (1 / (Terrain.standable * Terrain.standable) - 1).squareRoot()
+        for j in 1..<(nzL - 1) {
+            for i in 1..<(nxL - 1) {
+                let k = j * nxL + i
+                let dx = ground[k + 1] - ground[k - 1], dz = ground[k + nxL] - ground[k - nxL]
+                if (dx * dx + dz * dz).squareRoot() > maxRise { c[k] = 0 }
+            }
+        }
+        if !waters.isEmpty {
+            for j in 0..<nzL {
+                for i in 0..<nxL {
+                    let x = mx + (Float(i) + 0.5) * cellL, z = mz + (Float(j) + 0.5) * cellL
+                    let k = j * nxL + i
+                    if let w = waters.first(where: { $0.contains(x, z) }), w.level - ground[k] > 1.1 { c[k] = 40 }
+                }
+            }
+        }
+        let tGround = Date()
+        // Solids standing in the way at body height block; low ones can be climbed over at a price.
+        func block(_ b: AABB) {
+            let i0 = Swift.max(0, Int((b.min.x - mx) / cellL)), i1 = Swift.min(nxL - 1, Int((b.max.x - mx) / cellL))
+            let j0 = Swift.max(0, Int((b.min.z - mz) / cellL)), j1 = Swift.min(nzL - 1, Int((b.max.z - mz) / cellL))
+            guard i0 <= i1 && j0 <= j1 else { return }
+            // Most boxes are upper floors and roofs, well above anyone's head wherever they stand: skip them whole.
+            var lo = Float.greatestFiniteMagnitude, hi = -lo
+            for (a, b2) in [(i0, j0), (i1, j0), (i0, j1), (i1, j1), ((i0 + i1) / 2, (j0 + j1) / 2)] {
+                let h = ground[b2 * nxL + a]
+                lo = Swift.min(lo, h)
+                hi = Swift.max(hi, h)
+            }
+            if b.min.y >= hi + 1.9 || b.max.y <= lo + 0.46 { return }
+            // Thin walls still block the squares they cross, but only squares mostly covered count for small boxes.
+            for j in j0...j1 {
+                for i in i0...i1 {
+                    let k = j * nxL + i
+                    let h = ground[k]
+                    if b.max.y <= h + 0.46 || b.min.y >= h + 1.9 { continue }
+                    if b.max.y <= h + 1.45 {
+                        c[k] = c[k] == 0 ? 0 : Swift.max(c[k], 25)
+                    } else {
+                        c[k] = 0
+                    }
+                }
+            }
+        }
+        for s in world.solids { block(s) }
+        for p in world.prisms where p.bounds.size.x > 0.3 || p.bounds.size.z > 0.3 { block(p.bounds) }
+        cost = c
+        print(String(format: "royale nav: ground %.2f s, solids %.2f s", tGround.timeIntervalSince(tStart), Date().timeIntervalSince(tGround)))
+        g = .allocate(capacity: n)
+        from = .allocate(capacity: n)
+        self.stamp = .allocate(capacity: n)
+        closed = .allocate(capacity: n)
+        self.stamp.initialize(repeating: 0, count: n)
+        closed.initialize(repeating: 0, count: n)
+        heap.reserveCapacity(1 << 16)
+    }
+
+    deinit {
+        g.deallocate()
+        from.deallocate()
+        stamp.deallocate()
+        closed.deallocate()
+    }
+
+    @inline(__always) func index(_ p: float3) -> (Int, Int) {
+        (Swift.min(Swift.max(Int((p.x - minX) / cell), 0), nx - 1), Swift.min(Swift.max(Int((p.z - minZ) / cell), 0), nz - 1))
+    }
+
+    @inline(__always) func center(_ i: Int, _ j: Int) -> float3 {
+        float3(minX + (Float(i) + 0.5) * cell, 0, minZ + (Float(j) + 0.5) * cell)
+    }
+
+    func passable(_ p: float3) -> Bool {
+        let (i, j) = index(p)
+        return cost[j * nx + i] != 0
+    }
+
+    /// The nearest open square to a point, searching outward a few squares.
+    private func open(near i: Int, _ j: Int) -> Int? {
+        if cost[j * nx + i] != 0 { return j * nx + i }
+        for r in 1...6 {
+            for dj in -r...r {
+                for di in -r...r where abs(di) == r || abs(dj) == r {
+                    let a = i + di, b = j + dj
+                    if a >= 0 && a < nx && b >= 0 && b < nz && cost[b * nx + a] != 0 { return b * nx + a }
+                }
+            }
+        }
+        return nil
+    }
+
+    /// A path of points from `a` toward `b`. When `b` can't be reached within the search budget, the path goes to the
+    /// square that got closest. Points are thinned to the corners that matter.
+    func findPath(from a: float3, to b: float3, budget: Int = 40000) -> [float3]? {
+        let (ai, aj) = index(a), (bi, bj) = index(b)
+        guard let start = open(near: ai, aj), let goal = open(near: bi, bj) else { return nil }
+        searches += 1
+        search &+= 1
+        let s = search
+        let gi = goal % nx, gj = goal / nx
+        @inline(__always) func h(_ k: Int) -> Float {
+            let dx = Float(abs(k % nx - gi)), dz = Float(abs(k / nx - gj))
+            return (dx + dz + (1.4142 - 2) * Swift.min(dx, dz)) * 10
+        }
+        heap.removeAll(keepingCapacity: true)
+        func push(_ f: Float, _ i: Int32) {
+            heap.append((f, i))
+            var c = heap.count - 1
+            while c > 0 {
+                let p = (c - 1) / 2
+                if heap[p].f <= heap[c].f { break }
+                heap.swapAt(p, c)
+                c = p
+            }
+        }
+        func pop() -> Int32 {
+            let top = heap[0].i
+            let last = heap.removeLast()
+            if !heap.isEmpty {
+                heap[0] = last
+                var c = 0
+                while true {
+                    let l = 2 * c + 1, r = l + 1
+                    var m = c
+                    if l < heap.count && heap[l].f < heap[m].f { m = l }
+                    if r < heap.count && heap[r].f < heap[m].f { m = r }
+                    if m == c { break }
+                    heap.swapAt(m, c)
+                    c = m
+                }
+            }
+            return top
+        }
+        g[start] = 0
+        from[start] = -1
+        stamp[start] = s
+        push(h(start), Int32(start))
+        var best = start, bestH = h(start)
+        var count = 0
+        let dirs: [(Int, Int, Float)] = [(1, 0, 1), (-1, 0, 1), (0, 1, 1), (0, -1, 1), (1, 1, 1.4142), (1, -1, 1.4142), (-1, 1, 1.4142), (-1, -1, 1.4142)]
+        while !heap.isEmpty && count < budget {
+            let cur = Int(pop())
+            if closed[cur] == s { continue }
+            closed[cur] = s
+            count += 1
+            if cur == goal {
+                best = goal
+                break
+            }
+            let hc = h(cur)
+            if hc < bestH {
+                bestH = hc
+                best = cur
+            }
+            let ci = cur % nx, cj = cur / nx
+            for (di, dj, len) in dirs {
+                let ni = ci + di, nj = cj + dj
+                guard ni >= 0 && ni < nx && nj >= 0 && nj < nz else { continue }
+                let k = nj * nx + ni
+                let c = cost[k]
+                guard c != 0, closed[k] != s else { continue }
+                // No cutting a corner between two blocked squares.
+                if di != 0 && dj != 0 && (cost[cj * nx + ni] == 0 || cost[nj * nx + ci] == 0) { continue }
+                let ng = g[cur] + Float(c) * len
+                if stamp[k] != s || ng < g[k] {
+                    stamp[k] = s
+                    g[k] = ng
+                    from[k] = Int32(cur)
+                    push(ng + h(k), Int32(k))
+                }
+            }
+        }
+        expanded += count
+        var cells: [Int] = []
+        var k = best
+        while k >= 0 {
+            cells.append(k)
+            k = Int(from[k])
+            if cells.count > 100000 { break }
+        }
+        cells.reverse()
+        // Keep only the squares where a straight line from the last kept one would stop being clear.
+        var out: [float3] = []
+        var anchor = 0
+        var i = 1
+        while i < cells.count {
+            if !straight(cells[anchor], cells[i]) {
+                anchor = i - 1
+                out.append(center(cells[anchor] % nx, cells[anchor] / nx))
+            }
+            i += 1
+        }
+        if let last = cells.last { out.append(best == goal ? b : center(last % nx, last / nx)) }
+        return out
+    }
+
+    /// Whether every square on the line between two is open and no dearer than plain ground.
+    private func straight(_ a: Int, _ b: Int) -> Bool {
+        var x0 = a % nx, z0 = a / nx
+        let x1 = b % nx, z1 = b / nx
+        let dx = abs(x1 - x0), dz = -abs(z1 - z0)
+        let sx = x0 < x1 ? 1 : -1, sz = z0 < z1 ? 1 : -1
+        var err = dx + dz
+        while true {
+            let c = cost[z0 * nx + x0]
+            if c == 0 || c > 10 { return false }
+            if x0 == x1 && z0 == z1 { return true }
+            let e2 = 2 * err
+            if e2 >= dz { err += dz; x0 += sx }
+            if e2 <= dx { err += dx; z0 += sz }
+        }
+    }
+}

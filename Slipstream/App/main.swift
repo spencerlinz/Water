@@ -23,6 +23,10 @@ if let i = arguments.firstIndex(of: "--royale-shots"), i + 1 < arguments.count {
     RoyaleShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if arguments.contains("--nav-probe") {
+    NavProbe.run()
+    exit(0)
+}
 if arguments.contains("--royale-sim") {
     exit(RoyaleSim.run() ? 0 : 1)
 }

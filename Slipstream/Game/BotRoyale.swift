@@ -12,6 +12,18 @@ struct RoyaleMind {
     var healT: Float = 0
     /// Recently blocked loot it should not go back for.
     var skipped: Set<Int> = []
+    /// The long way round: a path from the navigation grid, and where it leads.
+    var path: [float3] = []
+    var pathIndex = 0
+    var pathGoal: float3?
+    var repathT: Float = 0
+    /// The ring is coming: keep moving even while fighting.
+    var ringUrgent = false
+    /// Closest it has got to its loot, and when that last improved.
+    var lootBest: Float = .greatestFiniteMagnitude
+    var lootProgressT: Float = 0
+    /// Asked the feelers to hop something low.
+    var hop = false
 }
 
 extension BotBrain {
@@ -74,7 +86,10 @@ extension BotBrain {
         let me2 = float2(me.pos.x, me.pos.z)
         let safeCenter = r.nextCenter, safeR = r.nextRadius
         let outsideNext = length(me2 - safeCenter) > safeR * 0.85
-        let urgent = r.outside(me.pos) || (outsideNext && (r.shrinking || r.timeToNextEvent() < 35))
+        // Time it would take to run inside the next circle, against the time before it starts closing.
+        let runTime = Swift.max(0, length(me2 - safeCenter) - safeR * 0.85) / 6.5
+        let urgent = r.outside(me.pos) || (outsideNext && (r.shrinking || runTime + 20 > r.timeToNextEvent()))
+        mind.ringUrgent = urgent
         if urgent {
             mind.lootTarget = nil
             let dir = normalize(safeCenter - me2 + float2(0.001, 0))
@@ -85,21 +100,37 @@ extension BotBrain {
         // Loot within reach that's worth having.
         if !engaged {
             if let t = mind.lootTarget, (t >= r.loot.count || r.loot[t].taken || mind.lootGiveUp <= 0) {
-                if mind.lootGiveUp <= 0 { mind.skipped.insert(t) }
+                if mind.lootGiveUp <= 0 {
+                    mind.skipped.insert(t)
+                    r.statsLootGiveUps += 1
+                }
                 mind.lootTarget = nil
             }
             if mind.lootTarget == nil && mind.lootScanT <= 0 {
                 mind.lootScanT = randf(0.6, 1.2)
                 mind.lootTarget = bestLoot(g, r, skipping: mind.skipped)
-                mind.lootGiveUp = 14
+                if mind.lootTarget != nil { r.statsLootTrips += 1 }
+                mind.lootGiveUp = 40
+                mind.lootBest = .greatestFiniteMagnitude
+                mind.lootProgressT = 0
             }
             if let t = mind.lootTarget {
                 let item = r.loot[t]
                 let d = length(float2(item.pos.x - me.pos.x, item.pos.z - me.pos.z))
-                if d < 1.6 && abs(item.pos.y - me.pos.y) < 1.5 {
+                // No closer for four seconds: it can't be got at from here.
+                if d < mind.lootBest - 0.7 {
+                    mind.lootBest = d
+                    mind.lootProgressT = 0
+                } else {
+                    mind.lootProgressT += dt
+                    if mind.lootProgressT > 4 { mind.lootGiveUp = 0 }
+                }
+                let reach: Float = item.type.walkOver ? 0.5 : 1.0
+                if d < reach && abs(item.pos.y - me.pos.y) < 1.5 {
                     if !item.type.walkOver { cmd.use = mind.usePulse }
                     return (nil, item.pos + float3(0, 0.2, 0), true)
                 }
+                if d < 3 { cmd.sprint = false }
                 return (item.pos, nil, false)
             }
         }
@@ -129,6 +160,7 @@ extension BotBrain {
         r.eachLoot(near: me.pos, within: 45) { i in
             guard !skipping.contains(i) else { return }
             let item = r.loot[i]
+            if let nav = r.nav, !nav.passable(item.pos) { return }
             // Bots don't climb stairs to upper floors: only loot near the ground or the floor they're on.
             let itemGround = g.world.terrain?.height(item.pos.x, item.pos.z) ?? 0
             guard abs(item.pos.y - itemGround) < 1.6 || abs(item.pos.y - me.pos.y) < 0.8 else { return }
@@ -180,6 +212,29 @@ extension BotBrain {
 
     /// Straight for the goal, feeling ahead for walls and turning along them; low things are jumped or climbed.
     func royaleSteer(to goal: float3, game g: Game, dt: Float) -> float2 {
+        var target = goal
+        if let nav = g.royale?.nav, length(float2(goal.x - me.pos.x, goal.z - me.pos.z)) > 6 {
+            var m = royaleMind
+            m.repathT -= dt
+            let moved = m.pathGoal.map { length($0 - goal) > 8 } ?? true
+            if (moved || m.repathT <= 0 || m.pathIndex >= m.path.count), let r = g.royale, r.searchesLeft > 0 {
+                r.searchesLeft -= 1
+                m.path = nav.findPath(from: me.pos, to: goal, budget: 30000) ?? []
+                m.pathIndex = 0
+                m.pathGoal = goal
+                m.repathT = randf(4, 7)
+            }
+            while m.pathIndex < m.path.count - 1 && length(float2(m.path[m.pathIndex].x - me.pos.x, m.path[m.pathIndex].z - me.pos.z)) < 2.2 {
+                m.pathIndex += 1
+            }
+            if m.pathIndex < m.path.count { target = m.path[m.pathIndex] }
+            royaleMind = m
+        }
+        return royaleFeel(to: target, game: g)
+    }
+
+    /// Straight at a nearby point, feeling ahead for walls and turning along them.
+    private func royaleFeel(to goal: float3, game g: Game) -> float2 {
         var d = float2(goal.x - me.pos.x, goal.z - me.pos.z)
         let l = length(d)
         if l < 0.4 { return .zero }
@@ -190,6 +245,9 @@ extension BotBrain {
             return w.raycast(origin: o, dir: float3(dir.x, 0, dir.y), maxT: reach) == nil
         }
         let reach = Swift.min(3.0, l)
+        // Something knee-high ahead with room above it: jump, and the mantle takes it from there.
+        let knee = me.pos + float3(0, 0.6, 0)
+        royaleMind.hop = w.raycast(origin: knee, dir: float3(d.x, 0, d.y), maxT: 1.2) != nil && clear(d, 1.4)
         if !clear(d, reach) {
             // Turn toward whichever side opens up first, keeping that side for a while.
             let side: Float = me.id % 2 == 0 ? 1 : -1

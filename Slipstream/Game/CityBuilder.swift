@@ -30,6 +30,8 @@ struct BuildingSpec {
     var lootPerFloor: ClosedRange<Int> = 1...3
     var glass: UInt8 = 0
     var furnish = true
+    /// What it is, when the map knows better than the facade does ("bar", "school", "garage"...). Decorators read it.
+    var tag = ""
 }
 
 /// Puts a city together: boxes, buildings, trees and loot, checked against the ground and each other.
@@ -38,6 +40,8 @@ final class CityBuilder {
     let terrain: Terrain
     var rng: SplitMix
     var loot: [LootSpot] = []
+    /// Every building with insides, as built: what the decorating pass (`Decor/`) furnishes.
+    var records: [BuildingRecord] = []
     /// What each square metre of the city is taken by: 0 free, 1 road, 2 building, 3 kept open (park, water, plaza).
     var occ: [UInt8]
     let occSize: Int
@@ -247,6 +251,7 @@ final class CityBuilder {
         }
 
         // Outer walls, a floor at a time, with the windows of the facade and the doors cut out.
+        var doorPoints: [(Side, Float)] = []
         let windowTop = Float(n) * fh + 1.0
         for side in Side.allCases {
             let xWall = side == .north || side == .south
@@ -263,6 +268,7 @@ final class CityBuilder {
             let centres = style.windowCentres(halfWidth: hw)
             // The door goes where the middle window would, unless the stairs are there: then the nearest window past them.
             var doorAt: Float?
+            defer { if let d = doorAt { doorPoints.append((side, mid + d)) } }
             if s.doors.contains(side) {
                 var candidates = centres.isEmpty ? [Float(0)] : centres.sorted { abs($0) < abs($1) }
                 if !candidates.contains(0) { candidates.insert(0, at: 0) }
@@ -326,6 +332,12 @@ final class CityBuilder {
             facade: s.facade.rawValue | (s.glass << 4), facadeTop: windowTop)
 
         // Roof
+        var roofLoot: [float3] = []
+        var roofUnits: [WRect] = []
+        defer {
+            records.last?.roofLoot = roofLoot
+            records.last?.roofObstacles = roofUnits
+        }
         if s.roof == .gable {
             let over: Float = 0.5
             let span = alongX ? s.z1 - s.z0 : s.x1 - s.x0
@@ -353,6 +365,7 @@ final class CityBuilder {
                 if hasStairs && la > stairZone.a0 - w - 1 && la < stairZone.a1 + w + 1 && lb > stairZone.b0 - d - 1 && lb < stairZone.b1 + d + 1 { continue }
                 box(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5, roofY, roofY + rng.range(0.9, 1.6), .metal, tint: CityTint.lightConcrete,
                     flags: CityBox.solid | CityBox.small)
+                roofUnits.append(WRect(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5))
             }
             if s.roofAccess {
                 // Loot up there, clear of the units and the hole.
@@ -360,6 +373,7 @@ final class CityBuilder {
                     if let p = freeSpot(alongX: alongX, A0: A0 + t + 0.8, A1: A1 - t - 0.8, B0: B0 + t + 0.8, B1: B1 - t - 0.8, y: roofY,
                                         avoid: hasStairs ? [(stairZone.a0, stairZone.a1, stairZone.b0, stairZone.b1)] : []) {
                         addLoot(p, tier: s.lootTier + 1)
+                        roofLoot.append(p)
                     }
                 }
             }
@@ -367,9 +381,25 @@ final class CityBuilder {
 
         // Inside: a dividing wall with doorways, furniture to hide behind, and loot on the floors.
         let depth = B1 - B0
+        let roofY = base + Float(n) * fh
+        var roofKeep: [DRect] = []
+        if hasStairs && s.roof == .flat && s.roofAccess { roofKeep.append(DRect(stairZone.a0 - 0.6, stairZone.a1 + 0.6, stairZone.b0 - 0.8, stairZone.b1 + 0.8)) }
+        let record = BuildingRecord(id: records.count, spec: s, base: base, fh: fh, alongX: alongX,
+                                    inner: DRect(A0 + t, A1 - t, B0 + t, B1 - t), roofY: roofY, roofKeepClear: roofKeep,
+                                    stairZone: hasStairs ? DRect(stairZone.a0, stairZone.a1, stairZone.b0, stairZone.b1) : nil,
+                                    doors: doorPoints.map { side, at in
+                                        switch side {
+                                        case .north: return float3(at, base, s.z0)
+                                        case .south: return float3(at, base, s.z1)
+                                        case .west: return float3(s.x0, base, at)
+                                        case .east: return float3(s.x1, base, at)
+                                        }
+                                    })
+        records.append(record)
         for f in 0..<n {
             let y = base + Float(f) * fh + (f == 0 ? 0.02 : 0)
             var avoid: [(Float, Float, Float, Float)] = []
+            var floor = DecorFloor(index: f, y: y, ceiling: base + Float(f + 1) * fh - 0.3)
             if hasStairs { avoid.append((stairZone.a0 - 0.6, stairZone.a1 + 0.6, stairZone.b0 - 0.8, stairZone.b1 + 0.8)) }
             // In front of the doors.
             for side in s.doors {
@@ -399,8 +429,10 @@ final class CityBuilder {
                     avoid.append((start, end, bm - 0.8, bm + 0.8))
                     avoid.append((d1 - 1.2, d1 + 1.2, bm - 2, bm + 2))
                     avoid.append((d2 - 1.2, d2 + 1.2, bm - 2, bm + 2))
+                    floor.divider = DecorDivider(b: bm, start: start, end: end, doorways: [d1, d2])
                 }
             }
+            floor.keepClear = avoid.map { DRect($0.0, $0.1, $0.2, $0.3) }
             if s.furnish {
                 let count = 2 + rng.int(3) + Int((A1 - A0) * depth / 120)
                 for _ in 0..<count {
@@ -408,8 +440,10 @@ final class CityBuilder {
                     let ca = rng.range(A0 + t + 0.6 + w * 0.5, A1 - t - 0.6 - w * 0.5), cb = rng.range(B0 + t + 0.6 + d * 0.5, B1 - t - 0.6 - d * 0.5)
                     let r = (ca - w * 0.5, ca + w * 0.5, cb - d * 0.5, cb + d * 0.5)
                     if avoid.contains(where: { r.0 < $0.1 + 0.6 && r.1 > $0.0 - 0.6 && r.2 < $0.3 + 0.6 && r.3 > $0.2 - 0.6 }) { continue }
-                    let mat: CityMat = rng.chance(0.5) ? .wood : .metal
-                    lbox(r.0, r.1, r.2, r.3, y, y + h, mat, tint: mat == .metal ? CityTint.lightConcrete : 0, flags: solidDetail | CityBox.interior)
+                    let metal = rng.chance(0.5)
+                    // Furnishing waits for the decorating pass, which falls back to just this. The dice are thrown
+                    // here either way, so the rest of the city comes out the same.
+                    floor.legacy.append(DecorLegacy(rect: DRect(r.0, r.1, r.2, r.3), height: h, metal: metal))
                     avoid.append(r)
                 }
             }
@@ -417,9 +451,11 @@ final class CityBuilder {
             for _ in 0..<spots {
                 if let p = freeSpot(alongX: alongX, A0: A0 + t + 0.7, A1: A1 - t - 0.7, B0: B0 + t + 0.7, B1: B1 - t - 0.7, y: y, avoid: avoid) {
                     addLoot(p, tier: s.lootTier)
+                    floor.loot.append(p)
                     avoid.append(((alongX ? p.x : p.z) - 0.5, (alongX ? p.x : p.z) + 0.5, (alongX ? p.z : p.x) - 0.5, (alongX ? p.z : p.x) + 0.5))
                 }
             }
+            record.floors.append(floor)
         }
         take(s.x0 - 1, s.x1 + 1, s.z0 - 1, s.z1 + 1, 2)
         city.shadeRect(s.x0, s.x1, s.z0, s.z1, to: 0.55, feather: 3)

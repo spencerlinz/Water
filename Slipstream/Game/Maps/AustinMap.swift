@@ -188,6 +188,9 @@ final class AustinGenerator {
         railway()
         neighborhoods()
         mountBonnell()
+        // Furnishing and decorating, section by section (`Decor/`), before the forests fill what's left.
+        DecorPass.run(b)
+        DecorGallery.build(b)
         let t4 = Date()
         forests()
         riversideTrees()

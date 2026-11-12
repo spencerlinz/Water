@@ -6,7 +6,9 @@ import simd
 /// Locates runtime assets inside the app bundle.
 enum AssetPath {
     static var root: URL {
-        Bundle.main.resourceURL!.appendingPathComponent("Assets")
+        // A checkout without the assets (a decorating worktree) points at another's.
+        if let dir = ProcessInfo.processInfo.environment["SLIPSTREAM_ASSETS"], !dir.isEmpty { return URL(fileURLWithPath: dir) }
+        return Bundle.main.resourceURL!.appendingPathComponent("Assets")
     }
 }
 

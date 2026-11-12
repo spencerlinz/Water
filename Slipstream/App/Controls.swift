@@ -121,6 +121,10 @@ struct ControlSettings: Codable, Equatable {
     /// settings saved before it existed still load.
     var toggleSprintOn: Bool?
     var toggleSprint: Bool { toggleSprintOn == true }
+    /// Sprint whenever moving forward; holding the sprint key jogs instead. Optional for the same reason, and wins
+    /// over toggle sprint.
+    var autoSprintOn: Bool?
+    var autoSprint: Bool { autoSprintOn == true }
 
     static let defaultKeyboard: [String: Int] = [
         "forward": kVK_ANSI_W, "back": kVK_ANSI_S, "left": kVK_ANSI_A, "right": kVK_ANSI_D,

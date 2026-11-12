@@ -32,7 +32,7 @@ bundle id (`com.spencerlinz.Slipstream`), separate from Strike's. LAN games use 
 | Move | Keyboard / mouse | Controller |
 | --- | --- | --- |
 | Move / look | WASD / mouse | Left stick / right stick |
-| Sprint (hold, or toggle under Controls) | Shift | L3 |
+| Sprint (hold, toggle or auto: Settings → SPRINT) | Shift (on auto, hold it to jog) | L3 |
 | Jump | Space | A |
 | Crouch; while sprinting, **slide** | Ctrl or C | B |
 

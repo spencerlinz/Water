@@ -881,6 +881,11 @@ final class GameView: MTKView, MTKViewDelegate {
     private func sprintHeld() -> Bool {
         let down = isHeld(.sprint)
         defer { sprintWasHeld = down }
+        // Auto: always sprinting (movement only sprints going forward, standing and unscoped); the key holds them to a jog.
+        if controls.autoSprint {
+            sprintToggled = false
+            return !down
+        }
         guard controls.toggleSprint else { return down }
         if down && !sprintWasHeld { sprintToggled.toggle() }
         let forward = isHeld(.forward) || padMove.y > 0.3
@@ -1898,11 +1903,24 @@ final class GameView: MTKView, MTKViewDelegate {
             controls.invertY.toggle()
             saveControls()
         }
-        if button(ui, "TOGGLE SPRINT: \(controls.toggleSprint ? "ON" : "OFF")", x: leftX + halfRow + 8, y: y, w: halfRow, h: 36, size: 15) {
-            controls.toggleSprintOn = !controls.toggleSprint
+        // Hold, toggle or auto, in turn.
+        let sprintMode = controls.autoSprint ? "AUTO" : controls.toggleSprint ? "TOGGLE" : "HOLD"
+        if button(ui, "SPRINT: \(sprintMode)", x: leftX + halfRow + 8, y: y, w: halfRow, h: 36, size: 15) {
+            if controls.autoSprint {
+                controls.autoSprintOn = false
+                controls.toggleSprintOn = false
+            } else if controls.toggleSprint {
+                controls.toggleSprintOn = false
+                controls.autoSprintOn = true
+            } else {
+                controls.toggleSprintOn = true
+            }
             saveControls()
         }
-        y += 50
+        if controls.autoSprint {
+            ui.text("Sprints whenever you move forward. Hold sprint to jog.", leftX + halfRow + 8, y + 39, size: 13, color: float4(1, 1, 1, 0.5))
+        }
+        y += controls.autoSprint ? 64 : 50
         let padName = controller.connectedName
         ui.text(padName.map { "Controller connected: \($0)" } ?? "No controller connected", leftX, y, size: 15,
                 color: padName == nil ? float4(1, 1, 1, 0.5) : float4(0.55, 0.95, 0.55, 1))
@@ -1916,6 +1934,7 @@ final class GameView: MTKView, MTKViewDelegate {
             controls.aimAssistLevel = kept.aimAssistLevel
             controls.invertY = kept.invertY
             controls.toggleSprintOn = kept.toggleSprintOn
+            controls.autoSprintOn = kept.autoSprintOn
             capturing = nil
             saveControls()
         }

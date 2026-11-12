@@ -121,6 +121,15 @@ enum RoyaleSim {
         let lived180 = game.soldiers.filter { s in s.brain?.royaleMind.landedAt.map { diedAt(s) > $0 + 180 } ?? false }
         let gun60 = lived60.filter { s in let m = s.brain!.royaleMind; return m.armedAt.map { $0 - m.landedAt! <= 60 } ?? false }.count
         let plate180 = lived180.filter { s in let m = s.brain!.royaleMind; return m.platedAt.map { $0 - m.landedAt! <= 180 } ?? false }.count
+        if BotBrain.debugLoot {
+            for s in game.soldiers {
+                guard let m = s.brain?.royaleMind, let l = m.landedAt else { continue }
+                let died = diedAt(s)
+                print(String(format: "bot %d squad %d landed %.0f gun %@ plate %@ died %@ dropGun %d", s.id, s.squad, l,
+                             m.armedAt.map { String(format: "+%.0f", $0 - l) } ?? "-", m.platedAt.map { String(format: "+%.0f", $0 - l) } ?? "-",
+                             died < 1e9 ? String(format: "+%.0f", died - l) : "-", m.dropGun ?? -2))
+            }
+        }
         print("of those alive then: long gun within 60 s \(gun60)/\(lived60.count), plate within 180 s \(plate180)/\(lived180.count)")
         print("after landing: long gun \(gunT.count)/\(minds.count) (\(armed60) within 60 s; \(spread(gunT))), plate \(plateT.count)/\(minds.count) (\(plated180) within 180 s; \(spread(plateT)))")
         print("bot loot trips \(r.statsLootTrips), given up \(r.statsLootGiveUps)")

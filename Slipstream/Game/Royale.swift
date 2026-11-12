@@ -440,13 +440,24 @@ extension Game {
     private func planDrops(_ r: RoyaleState) {
         let pois = r.layout.pois
         guard !pois.isEmpty else { return }
+        // How many long guns lie about each place: a place with next to none isn't worth landing at.
+        var guns = [Float](repeating: 0, count: pois.count)
+        for (i, p) in pois.enumerated() {
+            let c = float3(p.center.x, world.terrain?.height(p.center.x, p.center.z) ?? p.center.y, p.center.z)
+            r.eachLoot(near: c, within: p.radius + 40) { j in
+                let it = r.loot[j]
+                if it.type == .gun && !WeaponDef.def(it.gun).isHandgun { guns[i] += 1 }
+            }
+        }
+        var squadsAt = [Int](repeating: 0, count: pois.count)
         for sq in 0..<r.squadCount where !(sq == 0 && player.isPlayer && !playerAutopilot) {
-            // Weighted by how hot a place is, and only places the ship passes within gliding reach of.
+            // Weighted by how hot a place is, and only places the ship passes within gliding reach of; less for one
+            // with few guns, and for one other squads are already going to.
             var choices: [(Int, Float)] = []
             for (i, p) in pois.enumerated() {
                 let d = distanceFromShipLine(r, p.center)
                 guard d < 1300 else { continue }
-                choices.append((i, Float(1 + p.tier * 2)))
+                choices.append((i, Float(1 + p.tier * 2) * (Swift.min(1, guns[i] / 10) + 0.1) / Float(1 + 2 * squadsAt[i])))
             }
             if choices.isEmpty { choices = pois.indices.map { ($0, 1) } }
             let total = choices.reduce(0) { $0 + $1.1 }
@@ -460,6 +471,7 @@ extension Game {
                 }
             }
             let poi = pois[chosen]
+            squadsAt[chosen] += 1
             let a = r.rng.range(0, 2 * .pi)
             let at = poi.center + float3(cos(a), 0, sin(a)) * r.rng.range(0, poi.radius * 0.6)
             for s in soldiers where s.squad == sq {

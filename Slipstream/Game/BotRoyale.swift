@@ -40,8 +40,9 @@ struct RoyaleMind {
     var why = ""
     /// When it touched down, first had a long gun, and first had a plate (match time), for `--royale-sim`.
     var landedAt: Float?
-    /// The gun it's coming down on (-1: none found).
+    /// The gun it's coming down by (-1: none found), and the middle of where its squad is landing.
     var dropGun: Int?
+    var dropArea: float3?
     var armedAt: Float?
     var platedAt: Float?
     /// The goal is a thing at a height (loot, a soldier), not just a place on the map.
@@ -78,28 +79,28 @@ extension BotBrain {
             target = lead.pos + float3(Float(me.id % 3) - 1, 0, 1) * 6
             if !lead.onGround && lead.vel.y < -1 { target = lead.pos + lead.vel * 3 }
         }
-        // Lower down: a long gun lying in the open near the spot, that no squadmate is going for, to land right by.
-        if let t = target, height < 220, royaleMind.dropGun == nil, let r = g.royale {
-            var best: Int?
-            var bestD: Float = 70
-            r.eachLoot(near: float3(t.x, g.world.terrain?.height(t.x, t.z) ?? t.y, t.z), within: 75) { i in
-                let it = r.loot[i]
-                guard it.type == .gun, !WeaponDef.def(it.gun).isHandgun else { return }
-                let d = length(float2(it.pos.x - t.x, it.pos.z - t.z))
-                guard d < bestD else { return }
-                guard !g.soldiers.contains(where: { $0 !== me && $0.squad == me.squad && $0.brain?.royaleMind.dropGun == i }) else { return }
-                guard g.world.raycast(origin: it.pos + float3(0, 0.5, 0), dir: float3(0, 1, 0), maxT: 100) == nil else { return }
-                best = i
-                bestD = d
-            }
-            royaleMind.dropGun = best ?? -1
-            if let b = best {
-                me.kit.dropTarget = r.loot[b].pos
-                royaleMind.lootTarget = b
-                royaleMind.lootGiveUp = 40
-                royaleMind.lootBest = .greatestFiniteMagnitude
-                royaleMind.lootProgressT = 0
-                r.statsLootTrips += 1
+        // Off the ship: pick where exactly to come down. The squad's leader looks round the planned spot for the
+        // place with the most guns lying about; the rest each take a gun of their own near it. Each lands on open
+        // ground beside its gun (or right on it, out in the open), not on a roof it may not get down from.
+        if me.kit.dropTarget != nil, royaleMind.dropGun == nil, let r = g.royale {
+            let lead = g.soldiers.first { $0.squad == me.squad && $0.alive && ($0.isPlayer || $0.id <= me.id) } ?? me
+            let leadMind = lead.brain?.royaleMind
+            if (lead === me || leadMind?.dropGun != nil) && r.localLeft >= 2 {
+                r.localLeft = 0
+                let centre = lead === me ? me.kit.dropTarget! : (leadMind?.dropArea ?? lead.kit.dropTarget ?? me.pos)
+                if let pick = pickLanding(g, r, around: centre, radius: lead === me ? 220 : 45) {
+                    royaleMind.dropGun = pick.gun
+                    royaleMind.dropArea = lead === me ? r.loot[pick.gun].pos : leadMind?.dropArea
+                    me.kit.dropTarget = pick.spot
+                    royaleMind.lootTarget = pick.gun
+                    royaleMind.lootGiveUp = 60
+                    royaleMind.lootBest = .greatestFiniteMagnitude
+                    royaleMind.lootProgressT = -30
+                    r.statsLootTrips += 1
+                } else {
+                    royaleMind.dropGun = -1
+                    royaleMind.dropArea = lead === me ? me.kit.dropTarget : leadMind?.dropArea
+                }
             }
         }
         guard let t = me.kit.dropTarget ?? target else {
@@ -117,6 +118,47 @@ extension BotBrain {
         cmd.pitch = aimPitch
         cmd.forward = dist > 8 ? 1 : 0
         return cmd
+    }
+
+    /// A long gun near `centre` worth landing by (the most guns and plates round it, the fewest other squads heading
+    /// there), not one a squadmate has taken, and the open ground to land on beside it.
+    private func pickLanding(_ g: Game, _ r: RoyaleState, around centre: float3, radius: Float) -> (gun: Int, spot: float3)? {
+        let w = g.world
+        let others = g.soldiers.filter { $0.squad != me.squad && $0.alive }.compactMap { $0.kit.dropTarget }
+        let taken = Set(g.soldiers.filter { $0 !== me && $0.squad == me.squad }.compactMap { $0.brain?.royaleMind.dropGun })
+        var cands: [(i: Int, score: Float)] = []
+        let c0 = float3(centre.x, w.terrain?.height(centre.x, centre.z) ?? centre.y, centre.z)
+        r.eachLoot(near: c0, within: radius + 20) { i in
+            let it = r.loot[i]
+            guard it.type == .gun, !WeaponDef.def(it.gun).isHandgun, !taken.contains(i), !r.unreachable.contains(i) else { return }
+            let d = length(float2(it.pos.x - centre.x, it.pos.z - centre.z))
+            guard d < radius else { return }
+            let ground = w.terrain?.height(it.pos.x, it.pos.z) ?? 0
+            guard it.pos.y - ground < 1.6 else { return }
+            var near: Float = 0
+            r.eachLoot(near: it.pos, within: 35) { j in
+                let o = r.loot[j]
+                if o.type == .gun && !WeaponDef.def(o.gun).isHandgun { near += 1 } else if o.type == .plate1 || o.type == .plate2 || o.type == .plate3 { near += 0.6 }
+            }
+            let crowd = Float(others.filter { length(float2($0.x - it.pos.x, $0.z - it.pos.z)) < 60 }.count)
+            cands.append((i, near - crowd * 1.5 - d / 80))
+        }
+        for c in cands.sorted(by: { $0.score > $1.score }).prefix(6) {
+            let p = r.loot[c.i].pos
+            if w.raycast(origin: p + float3(0, 0.5, 0), dir: float3(0, 1, 0), maxT: 150) == nil { return (c.i, p) }
+            // Open ground beside it: not a roof, nothing overhead.
+            for dist in [Float(4), 7, 10, 14] {
+                for k in 0..<12 {
+                    let a = Float(k) / 12 * 2 * .pi
+                    let q = p + float3(cos(a), 0, sin(a)) * dist
+                    let terrain = w.terrain?.height(q.x, q.z) ?? 0
+                    let top = w.groundHeight(at: float3(q.x, terrain + 150, q.z))
+                    guard top - terrain < 0.6, w.waterLevel(q.x, q.z) == nil else { continue }
+                    if w.raycast(origin: float3(q.x, top + 0.5, q.z), dir: float3(0, 1, 0), maxT: 150) == nil { return (c.i, float3(q.x, top, q.z)) }
+                }
+            }
+        }
+        return nil
     }
 
     /// How far off this bot takes on someone with the gun it has out (or would switch to).

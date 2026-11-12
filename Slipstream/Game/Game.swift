@@ -51,6 +51,8 @@ enum GameSound {
     /// Someone reached level 100.
     case fanfare
     case pickup
+    /// Jumps, landings, slides and the rest (`Movement.swift`).
+    case move(MoveSound, float3, own: Bool)
 }
 
 enum NetRole {
@@ -783,6 +785,12 @@ final class Game {
             cmd.grenade = false
         }
         if mode == .royale {
+            // Aboard the dropship (someone playing over the network, or a client predicting): Jump leaves it, and
+            // only the host decides that.
+            if s.kit.aboard {
+                if cmd.jump && role != .client, let r = royale, r.phase == .dropship { leaveShip(s, r) }
+                return
+            }
             let before = royaleBefore(s, cmd: &cmd, dt: dt)
             if let h = cmd.heal, h >= 0 && h < Consumable.allCases.count { startUsing(s, Consumable.allCases[h]) }
             move(s, cmd: cmd, dt: dt)

@@ -132,7 +132,10 @@ final class RoyaleState {
     var phase = RoyalePhase.dropship
     var time: Float = 0
     var rng: SeededRandom
+    let seed: UInt64
     let layout: RoyaleLayout
+    /// Online, on the host: told of every change to the loot after the start, to pass on to everyone.
+    var notify: ((NetEvent) -> Void)?
 
     // The ship: a straight run across the map at a constant height.
     var shipStart = float3.zero
@@ -188,6 +191,7 @@ final class RoyaleState {
 
     init(layout: RoyaleLayout, seed: UInt64) {
         self.layout = layout
+        self.seed = seed
         rng = SeededRandom(seed: seed)
     }
 
@@ -201,6 +205,7 @@ final class RoyaleState {
         let i = Int32(loot.count)
         loot.append(item)
         lootGrid[RoyaleState.key(item.pos), default: []].append(i)
+        notify?(.lootAdd(index: UInt32(i), type: UInt8(item.type.rawValue), gun: UInt8(item.gun.rawValue), count: UInt16(clamping: item.count), pos: item.pos))
     }
 
     static func key(_ p: float3) -> SIMD2<Int32> {
@@ -244,6 +249,9 @@ final class RoyaleState {
 
 extension Game {
     var isRoyale: Bool { mode == .royale }
+
+    /// Someone playing, here or over the network, rather than a bot.
+    func isHuman(_ s: Soldier) -> Bool { (s.isPlayer && !playerAutopilot) || s.remoteControlled }
 
     /// Whether two soldiers are on opposite sides: other squads in a royale match, the other team otherwise.
     @inline(__always) func isEnemy(_ a: Soldier, _ b: Soldier) -> Bool {
@@ -450,7 +458,7 @@ extension Game {
             }
         }
         var squadsAt = [Int](repeating: 0, count: pois.count)
-        for sq in 0..<r.squadCount where !(sq == 0 && player.isPlayer && !playerAutopilot) {
+        for sq in 0..<r.squadCount where !soldiers.contains(where: { $0.squad == sq && isHuman($0) }) {
             // Weighted by how hot a place is, and only places the ship passes within gliding reach of; less for one
             // with few guns, and for one other squads are already going to.
             var choices: [(Int, Float)] = []
@@ -522,8 +530,9 @@ extension Game {
     }
 
     private func shouldBotJump(_ s: Soldier, _ r: RoyaleState) -> Bool {
-        // The player's squadmates jump with the player.
-        if s.squad == player.squad && player.isPlayer && !playerAutopilot { return !player.kit.aboard }
+        // A person's squadmates jump with them.
+        let people = soldiers.filter { $0.squad == s.squad && isHuman($0) }
+        if !people.isEmpty { return people.contains { !$0.kit.aboard } }
         guard let t = s.kit.dropTarget else { return r.shipT > 0.5 }
         let ahead = dot(float2(t.x - s.pos.x, t.z - s.pos.z), float2(r.shipDir.x, r.shipDir.z))
         return ahead < 60 + Float(s.id % 3) * 4
@@ -535,7 +544,7 @@ extension Game {
         s.kit.aboard = false
         s.pos = r.shipPos - float3(0, 4, 0) + float3(Float(s.id % 3) - 1, 0, 0) * 2
         beginSkydive(s, velocity: r.shipDir * r.shipSpeed * 0.6)
-        if s === player {
+        if isHuman(s) {
             // Squadmates follow the player down.
             for m in soldiers where m.squad == s.squad && m !== s {
                 m.kit.dropTarget = nil
@@ -741,6 +750,8 @@ extension Game {
 
     @discardableResult
     private func take(_ i: Int, by s: Soldier, _ r: RoyaleState) -> Bool {
+        // Only the host hands out loot; a client hears of it.
+        guard role != .client else { return false }
         var item = r.loot[i]
         guard !item.taken else { return false }
         switch item.type {
@@ -788,7 +799,9 @@ extension Game {
             item.taken = item.count <= 0
         }
         r.loot[i] = item
+        r.notify?(.lootSet(index: UInt32(i), count: UInt16(clamping: item.count), taken: item.taken))
         if s === player { onSound?(.pickup) }
+        if s.remoteControlled { onNetEvent?(.pickup(soldier: UInt8(clamping: s.id))) }
         return true
     }
 

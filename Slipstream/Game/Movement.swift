@@ -8,6 +8,11 @@ import simd
 // same way. `--move-test` measures all of it on the Proving Ground; `--move-shots` films it.
 
 /// What a soldier's body is doing, which decides what their input does.
+/// Sounds movement makes, for the audio and the network (raw values go on the wire).
+enum MoveSound: UInt8 {
+    case jump, land, hardLand, slide, kick, mantle, zip, launch, splash
+}
+
 enum MoveState: UInt8 {
     /// Feet on something: running, sprinting, crouch walking.
     case ground
@@ -118,7 +123,7 @@ enum Move {
 }
 
 /// Movement state kept per soldier (`Soldier.motion`).
-struct Motion {
+struct Motion: Equatable {
     var state = MoveState.ground
     var sprinting = false
     /// Buttons as they were last command, to see presses.
@@ -215,8 +220,27 @@ extension Game {
     }
 
     private func setState(_ s: Soldier, _ state: MoveState) {
-        if s.motion.state != state { s.motion.stateT = 0 }
+        let was = s.motion.state
+        if was != state { s.motion.stateT = 0 }
         s.motion.state = state
+        guard was != state else { return }
+        switch state {
+        case .slide: moveSound(s, .slide)
+        case .mantle: moveSound(s, .mantle)
+        case .zipline: moveSound(s, .zip)
+        case .swim: moveSound(s, .splash)
+        case .ground where was == .air || was == .skydive:
+            let fall = s.motion.landSpeed
+            if was == .skydive || fall > Move.hardLanding { moveSound(s, .hardLand) } else if fall > 2.5 { moveSound(s, .land) }
+        default: break
+        }
+    }
+
+    /// A movement sound: heard here, and by everyone else through the host.
+    func moveSound(_ s: Soldier, _ k: MoveSound) {
+        guard !replayingPrediction else { return }
+        onSound?(.move(k, s.pos, own: s === player))
+        onNetEvent?(.moveSound(soldier: UInt8(clamping: s.id), kind: k.rawValue))
     }
 
     // MARK: one slice
@@ -257,6 +281,7 @@ extension Game {
             s.crouch = 0
             setState(s, .skydive)
             s.motion.launching = true
+            moveSound(s, .launch)
             return
         }
 
@@ -438,6 +463,7 @@ extension Game {
         s.motion.climbing = false
         s.motion.lastKickNormal = .zero
         setState(s, .air)
+        moveSound(s, .jump)
     }
 
     private func startSlide(_ s: Soldier, horizontal: inout float3) {
@@ -515,6 +541,7 @@ extension Game {
         s.vel.y = Swift.max(s.vel.y, Move.wallKickUp)
         s.motion.jumpBuffer = 0
         s.motion.wallKicks += 1
+        moveSound(s, .kick)
         s.motion.lastKickNormal = n
         s.motion.kickT = 0
         s.motion.climbing = false

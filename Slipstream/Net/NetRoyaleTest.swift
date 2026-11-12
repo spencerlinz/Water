@@ -1,0 +1,156 @@
+import Foundation
+import QuartzCore
+import simd
+
+/// `Slipstream --net-royale`: a whole battle royale on Austin between two copies of the game in one process, talking
+/// over real UDP on loopback (port 0, so never the game's own) through a simulated bad link. The client's player is
+/// driven by a bot brain through the same path a person's input takes. Checks that the two agree on the loot, the
+/// ring, everyone's kit and the end, that the client's movement is predicted well, and that movement sounds arrive.
+enum NetRoyaleTest {
+    static func run() -> Bool {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+            print("\(ok ? "PASS" : "FAIL")  \(name) \(detail)")
+            if !ok { failures += 1 }
+        }
+        let t0 = CACurrentMediaTime()
+        let hostGame = Game(map: GameMap(id: .austin)), clientGame = Game(map: GameMap(id: .austin))
+        print(String(format: "two Austins built in %.1f s", CACurrentMediaTime() - t0))
+        hostGame.playerAutopilot = true
+
+        let host = NetHost(game: hostGame, hostName: "Host", hostCharacter: "rook")
+        host.start(port: 0, advertise: false)
+        func wait(_ seconds: Double, _ body: () -> Bool) -> Bool {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end {
+                if body() { return true }
+                Thread.sleep(forTimeInterval: 0.002)
+            }
+            return false
+        }
+        check("host opens a port", wait(3) { host.server.boundPort != 0 })
+        let delay = 0.03, loss = 0.05
+        host.server.simulatedDelay = delay
+        host.server.simulatedLoss = loss
+        let socket = NetClient(host: "127.0.0.1", port: host.server.boundPort)!
+        socket.simulatedDelay = delay
+        socket.simulatedLoss = loss
+        let client = NetGameClient(client: socket, game: clientGame, name: "Kid", characterId: "osei")
+        client.onMapChange = { print("unexpected map change to \($0)") }
+        client.start()
+
+        let dt: Float = 1 / 60
+        var cmd: UserCmd?
+        func step() {
+            host.pump()
+            if host.started { hostGame.update(dt: dt, playerCmd: nil) }
+            host.flush(dt: dt)
+            client.tick(dt: dt, cmd: cmd)
+        }
+        check("client reaches the lobby", wait(5) {
+            step()
+            return client.state == .lobby && client.lobby.players.count == 2
+        })
+
+        host.beginMatch()
+        check("client enters the match", wait(8) {
+            step()
+            return client.state == .playing
+        })
+        guard let hr = hostGame.royale, let cr = clientGame.royale, let you = clientGame.player else {
+            check("both sides have a royale", false)
+            return false
+        }
+        check("the client built the same match", cr.seed == hr.seed && cr.loot.count == hr.loot.count,
+              "seed \(cr.seed == hr.seed ? "same" : "differs"), loot \(cr.loot.count) / \(hr.loot.count)")
+        let lootSame = zip(hr.loot, cr.loot).allSatisfy { $0.type == $1.type && $0.gun == $1.gun && $0.count == $1.count && length($0.pos - $1.pos) < 0.01 }
+        check("item for item", lootSame)
+        let remote = hostGame.soldiers[you.id]
+        check("the client plays a soldier in the first squad", you.squad == 0 && remote.remoteControlled && remote.name == "Kid", "id \(you.id) squad \(you.squad)")
+        check("rosters agree", hostGame.soldiers.map(\.name) == clientGame.soldiers.map(\.name))
+        check("squads agree", hostGame.soldiers.map(\.squad) == clientGame.soldiers.map(\.squad))
+        you.brain?.reset()
+
+        var otherStates = Set<MoveState>(), ownStates = Set<MoveState>()
+        var heardMoves = 0
+        clientGame.onSound = { s in
+            if case .move(_, _, own: false) = s { heardMoves += 1 }
+        }
+        var hostSawHeal = false, hostSawUse = false
+        var ringError: Float = 0, ringSamples = 0
+        var lootMismatch = 0, lootSamples = 0
+        var groundError: Float = 0, groundSamples = 0
+        var frames = 0
+        var jumpedAt: Float?
+        let start = CACurrentMediaTime()
+        while hr.phase != .ended && hr.time < 1500 && CACurrentMediaTime() - start < 400 {
+            // The client's player: jumps a little way along the ship's line, then plays as a bot would.
+            if you.kit.aboard {
+                var c = UserCmd(yaw: you.yaw, pitch: you.pitch)
+                c.jump = cr.shipT > 0.3 && frames % 2 == 0
+                cmd = c
+            } else if you.alive, let brain = you.brain {
+                cmd = brain.think(game: clientGame, dt: dt)
+            } else {
+                cmd = UserCmd(yaw: you.yaw, pitch: you.pitch)
+            }
+            if jumpedAt == nil && !remote.kit.aboard { jumpedAt = hr.time }
+            if cmd?.heal != nil || remote.kit.using != nil { hostSawHeal = hostSawHeal || remote.kit.using != nil }
+            step()
+            frames += 1
+            if you.alive && !you.kit.aboard { ownStates.insert(you.moveState) }
+            for s in clientGame.soldiers where s !== you && s.alive && !s.kit.aboard { otherStates.insert(s.moveState) }
+            if remote.primary != nil || remote.kit.plate > 0 { hostSawUse = true }
+            if you.alive && remote.alive && !you.kit.aboard && !remote.kit.aboard && you.moveState == .ground && remote.moveState == .ground {
+                groundError += length(you.pos - remote.pos)
+                groundSamples += 1
+            }
+            if frames % 60 == 0 {
+                ringError += abs(cr.radius - hr.radius) + length(cr.center - hr.center)
+                ringSamples += 1
+                lootSamples += 1
+                if cr.loot.count != hr.loot.count || zip(hr.loot, cr.loot).contains(where: { $0.taken != $1.taken || $0.count != $1.count }) { lootMismatch += 1 }
+            }
+            Thread.sleep(forTimeInterval: 0.0012)
+        }
+        // Let the last of it arrive.
+        cmd = nil
+        _ = wait(1.5) {
+            step()
+            return false
+        }
+        print(String(format: "match: %.0f s of play, %d frames, in %.0f s; the client jumped at %.0f s", hr.time, frames, CACurrentMediaTime() - start, jumpedAt ?? -1))
+        check("the match ends with a winner", hr.phase == .ended && hr.winnerSquad != nil, "\(hr.phase)")
+        check("the client hears it's over", cr.phase == .ended && clientGame.matchOver && cr.winnerSquad == hr.winnerSquad && !clientGame.banner.isEmpty, "\(cr.phase) \"\(clientGame.banner)\"")
+        check("the client's jump from the ship reached the host", jumpedAt != nil && (jumpedAt ?? 999) < 200)
+        check("the client picked things up through the host", hostSawUse, "gun \(remote.primary.map { "\($0)" } ?? "none"), plate \(remote.kit.plate)")
+        let finalLoot = cr.loot.count == hr.loot.count && zip(hr.loot, cr.loot).allSatisfy { $0.taken == $1.taken && $0.count == $1.count && $0.type == $1.type }
+        check("the loot agrees at the end", finalLoot, "\(cr.loot.count) / \(hr.loot.count) items")
+        check("and rarely lags", lootMismatch * 4 <= lootSamples, "\(lootMismatch) of \(lootSamples) samples differed")
+        let meanRing = ringSamples > 0 ? ringError / Float(ringSamples) : 99
+        check("the ring agrees", meanRing < 2, String(format: "mean %.2f m", meanRing))
+        let kitsSame = zip(hostGame.soldiers, clientGame.soldiers).allSatisfy {
+            $0.kit.ammo == $1.kit.ammo && $0.kit.consumables == $1.kit.consumables && $0.kit.plate == $1.kit.plate && $0.alive == $1.alive && $0.kit.placement == $1.kit.placement
+        }
+        check("everyone's kit and placing agree", kitsSame)
+        check("the client sees others skydive, run and more", otherStates.isSuperset(of: [.skydive, .ground, .air]), otherStates.map { "\($0)" }.sorted().joined(separator: " "))
+        check("the client's own movement goes through the new states", ownStates.isSuperset(of: [.skydive, .ground]), ownStates.map { "\($0)" }.sorted().joined(separator: " "))
+        check("movement sounds arrive from others", heardMoves > 20, "\(heardMoves)")
+        let meanGround = groundSamples > 0 ? groundError / Float(groundSamples) : 99
+        // The client is ahead of the host by the link's delay, and this test runs several times faster than real time,
+        // so that delay spans far more game time than it would in play. What prediction gets wrong is the correction.
+        print(String(format: "on foot the client is ahead of the host by %.2f m on average (%d frames)", meanGround, groundSamples))
+        check("prediction corrections stay small", client.averageCorrection < 0.25, String(format: "mean %.3f m, largest %.2f m", client.averageCorrection, client.largestCorrection))
+        print("host heals seen: \(hostSawHeal)")
+
+        host.endMatch(result: "done")
+        check("back to the lobby", wait(5) {
+            step()
+            return client.state == .lobby
+        }, "\(client.state)")
+        client.stop()
+        host.stop()
+        print(failures == 0 ? "ALL ONLINE ROYALE CHECKS PASSED" : "\(failures) FAILED")
+        return failures == 0
+    }
+}

@@ -66,7 +66,8 @@ enum NetSelfTest {
         snap.you = 3
         snap.ackCommand = 991
         snap.full = true
-        snap.totalSoldiers = 10
+        // As many as one part of a real snapshot carries (`NetHost.flush` splits the rest across more packets).
+        snap.totalSoldiers = 6
         snap.phase = 2
         snap.phaseTime = 1.5
         snap.timeLeft = 88
@@ -77,7 +78,7 @@ enum NetSelfTest {
         snap.bombPos = float3(35, 1.2, -19)
         snap.bombTimer = 12
         snap.bombSite = 1
-        snap.soldiers = (0..<10).map(soldier)
+        snap.soldiers = (0..<6).map(soldier)
         snap.firstEvent = 100
         snap.events = allEvents
         do {
@@ -332,8 +333,8 @@ enum NetSelfTest {
             s.you = 0
             s.ackCommand = hostLastApplied
             s.full = !hostSentFull
-            s.totalSoldiers = 10
-            s.soldiers = (0..<10).map(soldier)
+            s.totalSoldiers = 6
+            s.soldiers = (0..<6).map(soldier)
             let (first, events) = log.unacknowledged(after: hostAckEvent)
             s.firstEvent = first
             s.events = Array(events)

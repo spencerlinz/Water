@@ -1167,6 +1167,16 @@ final class GameView: MTKView, MTKViewDelegate {
         // A flashbang close by leaves the player all but deaf for a few seconds.
         audio.deafness = screen == .playing && game.player.alive ? saturate(game.player.deaf / 2.5) : 0
         audio.setListener(position: f.eye, forward: viewForward(yaw: f.yaw, pitch: f.pitch), dt: dt)
+        // Wind, cable and grit under the player's own movement.
+        if (screen == .playing || screen == .paused), let p = game.player, p.alive, !p.kit.aboard {
+            let speed = length(p.vel)
+            let state = p.moveState
+            audio.setMovementLoops(wind: state == .skydive ? saturate((speed - 8) / 45) : (state == .air ? saturate((speed - 16) / 30) : 0),
+                                   zip: state == .zipline ? saturate(speed / 11) : 0,
+                                   slide: state == .slide ? saturate((speed - 2) / 10) : 0, dt: dt)
+        } else {
+            audio.setMovementLoops(wind: 0, zip: 0, slide: 0, dt: dt)
+        }
 
         let sizePx = view.drawableSize
         let w = Int(sizePx.width), h = Int(sizePx.height)

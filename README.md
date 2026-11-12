@@ -76,6 +76,20 @@ Over Austin matches with seeds 5, 7, 11, 13, 17 and 23, about 9 in 10 bots still
 a plate, about 1 death in 70 is to the ring, bots hit about 20% of their shots, and every match ends with a winner
 (about 13 minutes).
 
+### Playing together
+
+**MULTIPLAYER → HOST A GAME** on one Mac, pick **Austin** in the lobby; on the other Mac, **MULTIPLAYER** shows the
+game under **JOIN** when both are on the same network (or type the host's address). When the host presses START
+MATCH, the people in the lobby take the first places in the twelve squads, so two or three people play in squad one
+together, with bots filling the rest; voice goes to your own squad. Someone who arrives after the start waits in the
+lobby for the next match.
+
+The host runs the match. Each joiner builds the same loot from the host's seed and is then kept in step by the host:
+every snapshot (30 a second) carries the ring and the ship, everyone's kit and how they're moving; each change to
+the loot goes as an event that's repeated until it's acknowledged. A joiner's own movement is predicted from all of
+the host's movement state, so jumps, slides, wall kicks, mantles and zip lines feel immediate. Both Macs need the
+same build.
+
 ## Movement
 
 All movement is in `Slipstream/Game/Movement.swift` and is tuned by the numbers in its `Move` table. Every move is
@@ -102,6 +116,11 @@ In first person the eye drops into a slide and eases between heights, a wall kic
 view widens slightly with speed, and the gun drops while sprinting and is lowered while climbing, skydiving and
 swimming. Other soldiers are drawn sliding (leaning back, lead leg out), mantling, hanging from a zip line and
 spread out in free fall. Bots sprint to anything more than 10 m away and mantle what's in their way.
+
+Movement has its own sounds, made in code like the rest: a scuff for a jump, a thump for a landing (heavier from a
+long fall or a skydive), grit as a slide starts, a slap for a wall kick, hands and a scrape for a mantle, the clack
+of a zip line, a whoomp from a jump pad and a splash. Other people's are heard where they are. Your own wind in free
+fall, the cable's whine on a zip line and the scrape under a slide rise and fall with your speed.
 
 `--move-test` checks all of it on the **Proving Ground**, a test course (`--map proving`) that isn't in the menus:
 flat ground, 20° and 30° slopes, walls from 1 to 4 m, a wall-kick corridor, a zip line, a jump tower and a pool.
@@ -197,14 +216,17 @@ None of these opens a window.
 | `Slipstream --frame-bench` | Frame times on the full Austin map along a scripted path: the dropship line, a skydive into downtown, street level, rooftops |
 | `Slipstream --austin-shots <dir>` | The city from a dozen vantage points |
 | `Slipstream --nav-probe <x> <z>` | The bots' navigation grid around a point, as text |
+| `Slipstream --net-royale` | A whole online royale on Austin: a host and a joiner in one process over UDP on loopback (port 0), with 30 ms of delay and 5% loss each way, the joiner played by a bot brain through the normal input path. Checks the loot item for item, the ring, everyone's kit and placing, the end, the joiner's pickups and jump, movement states and sounds arriving, and prediction (mean correction about 0.01 m) |
 
 The Strike checks (`--feature-test`, `--sim`, `--bench`, `--fp-shots`, …) still work on Strike's maps.
 
 ## Not done yet
 
-- Battle royale is offline (you and bots). LAN and online play still work for Strike's 5v5 modes on Strike's maps.
+- Someone can't join a royale already under way; they wait in the lobby for the next one.
+- Leaving the dropship isn't predicted: the joiner's jump waits for the host, and the first moment of the fall
+  snaps to where the host put them (a few metres on a home network).
+- Strike's `--net-test` loss exchange fails some runs (two checks); it did before these changes too.
 - Bots still bump at doorways and on stairs and block each other now and then (a few hundred short stuck moments a
   match, each sorted out by stepping back and trying again), and about a quarter die in pistol fights before
   finding a gun.
 - Bots don't use ziplines or jump towers.
-- Movement state isn't sent over the network, and there are no movement sounds yet.

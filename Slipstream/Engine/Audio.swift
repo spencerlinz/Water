@@ -95,7 +95,8 @@ final class AudioSystem {
             try engine.start()
             running = true
             // Voices play for as long as the engine runs, and are only ever given new sounds. See `start(_:_:)`.
-            (spatial + flat + ownShots).forEach { $0.play() }
+            startLoops()
+            (spatial + flat + ownShots + loops).forEach { $0.play() }
         } catch {
             running = false
             print("audio disabled: \(error)")
@@ -242,6 +243,52 @@ final class AudioSystem {
             play2D(buffers["fanfare"]!, volume: 0.6)
         case .pickup:
             play2D(buffers["dry"]!, volume: 0.6)
+        case let .move(kind, pos, own):
+            let (name, volume, range): (String, Float, Float) = {
+                switch kind {
+                case .jump: return ("m.jump", 0.35, 25)
+                case .land: return ("m.land", 0.45, 30)
+                case .hardLand: return ("m.hardland", 0.7, 45)
+                case .slide: return ("m.slide", 0.55, 35)
+                case .kick: return ("m.kick", 0.6, 35)
+                case .mantle: return ("m.mantle", 0.45, 25)
+                case .zip: return ("m.zip", 0.6, 45)
+                case .launch: return ("m.launch", 0.8, 80)
+                case .splash: return ("m.splash", 0.7, 45)
+                }
+            }()
+            guard let b = buffers[name] else { return }
+            if own { play2D(b, volume: volume * 0.6) } else if inEarshot(pos, range) { play3D(b, at: pos + float3(0, 0.5, 0), volume: volume) }
+        }
+    }
+
+    // MARK: movement loops
+
+    /// Wind in free fall, the cable's whine on a zipline, and the grit under a slide: always playing, at a volume set
+    /// every frame from what the viewed soldier is doing, 0 to 1 each.
+    private var loops: [AVAudioPlayerNode] = []
+    private var loopLevels: [Float] = [0, 0, 0]
+
+    func setMovementLoops(wind: Float, zip: Float, slide: Float, dt: Float) {
+        guard running, loops.count == 3 else { return }
+        for (i, target) in [wind, zip, slide].enumerated() {
+            // Quick to come in, a little slower to die away, so nothing clicks.
+            let rate: Float = target > loopLevels[i] ? 10 : 5
+            loopLevels[i] += (target - loopLevels[i]) * Swift.min(1, rate * dt)
+            loops[i].volume = loopLevels[i] * [0.5, 0.32, 0.4][i]
+        }
+    }
+
+    private func startLoops() {
+        guard loops.isEmpty else { return }
+        for name in ["m.wind", "m.zipwhine", "m.scrape"] {
+            guard let b = buffers[name] else { continue }
+            let n = AVAudioPlayerNode()
+            engine.attach(n)
+            engine.connect(n, to: engine.mainMixerNode, format: format)
+            n.volume = 0
+            n.scheduleBuffer(b, at: nil, options: .loops, completionHandler: nil)
+            loops.append(n)
         }
     }
 
@@ -459,6 +506,94 @@ final class AudioSystem {
             blp2 += (n - blp2) * 0.012
             let sub = Float(sin(2 * .pi * (58 * t - 7 * t * t)) * exp(-t * 3.2))
             return Swift.max(-1, Swift.min(1, blp * 3.6 * Float(exp(-t * 3.4)) + blp2 * 9 * Float(exp(-t * 1.5)) + sub * 0.85))
+        }
+        buildMovementSounds()
+    }
+
+    /// Filtered noise shaped by an envelope: the base of nearly every movement sound.
+    private func noisy(_ seconds: Double, cutoff: Float, _ envelope: @escaping (Double) -> Float) -> AVAudioPCMBuffer {
+        var lp: Float = 0
+        return make(seconds) { t, _ in
+            lp += (Float.random(in: -1...1) - lp) * cutoff
+            return lp * envelope(t)
+        }
+    }
+
+    private func buildMovementSounds() {
+        // A jump: a scuff of the shoes and a breath of cloth.
+        var cloth: Float = 0
+        buffers["m.jump"] = make(0.22) { t, _ in
+            let n = Float.random(in: -1...1)
+            cloth += (n - cloth) * 0.25
+            let scuff = n * 0.35 * Float(exp(-t * 70))
+            return scuff + cloth * 0.9 * Float(sin(.pi * Swift.min(t / 0.22, 1)))
+        }
+        // Landing: a low thump of both feet, harder with a scrape after it from a long fall.
+        buffers["m.land"] = noisy(0.25, cutoff: 0.08) { t in Float(exp(-t * 26)) * 2.2 + Float(sin(2 * .pi * 90 * t) * exp(-t * 30)) * 0.5 }
+        var grit: Float = 0
+        buffers["m.hardland"] = make(0.55) { t, _ in
+            let n = Float.random(in: -1...1)
+            grit += (n - grit) * 0.06
+            let thump = Float(sin(2 * .pi * (70 - 30 * Swift.min(t, 0.2)) * t) * exp(-t * 14))
+            return Swift.max(-1, Swift.min(1, thump * 0.9 + grit * 3 * Float(exp(-t * 12)) + n * 0.15 * Float(exp(-t * 40))))
+        }
+        // A slide starting: a rush of grit that settles into the loop below.
+        buffers["m.slide"] = noisy(0.45, cutoff: 0.3) { t in Float(Swift.min(t * 40, 1) * exp(-t * 6)) * 0.9 }
+        // A wall kick: a flat-footed slap off the wall.
+        buffers["m.kick"] = make(0.2) { t, _ in
+            let n = Float.random(in: -1...1)
+            return n * 0.6 * Float(exp(-t * 55)) + Float(sin(2 * .pi * 140 * t) * exp(-t * 35)) * 0.7
+        }
+        // Pulling up onto a ledge: hands slap the top, then a scrape of the body over it.
+        buffers["m.mantle"] = make(0.4) { t, _ in
+            let n = Float.random(in: -1...1)
+            let slap = n * 0.5 * Float(exp(-t * 60))
+            let over = t > 0.12 ? n * 0.18 * Float(sin(.pi * Swift.min((t - 0.12) / 0.28, 1))) : 0
+            return slap + over
+        }
+        // Grabbing a zipline: the trolley's clack on the cable, ringing a moment.
+        buffers["m.zip"] = make(0.5) { t, _ in
+            let clack = Float.random(in: -1...1) * 0.5 * Float(exp(-t * 90))
+            let ring = Float((sin(2 * .pi * 1320 * t) + 0.5 * sin(2 * .pi * 2290 * t)) * exp(-t * 9)) * 0.25
+            return clack + ring
+        }
+        // A jump pad: a deep whoomp and the air rushing past on the way up.
+        var rush: Float = 0
+        buffers["m.launch"] = make(1.4) { t, _ in
+            let n = Float.random(in: -1...1)
+            rush += (n - rush) * Float(0.05 + 0.25 * Swift.min(t / 1.2, 1))
+            let whoomp = Float(sin(2 * .pi * (55 + 60 * t) * t) * exp(-t * 6))
+            return Swift.max(-1, Swift.min(1, whoomp * 0.9 + rush * 1.6 * Float(Swift.min(t * 6, 1) * exp(-t * 1.6))))
+        }
+        // Into deep water.
+        var spl: Float = 0
+        buffers["m.splash"] = make(0.8) { t, _ in
+            let n = Float.random(in: -1...1)
+            spl += (n - spl) * 0.35
+            let bubbles = Float(sin(2 * .pi * (600 + 400 * sin(t * 40)) * t)) * 0.08 * Float(exp(-t * 5))
+            return spl * 1.1 * Float(exp(-t * 7)) + bubbles
+        }
+        // Loops, each a whole number of slow wobbles long so the seam doesn't show, and faded at both ends by `make`
+        // only over its last few milliseconds (unnoticeable at these levels).
+        var wind: Float = 0, wind2: Float = 0
+        buffers["m.wind"] = make(4.0) { t, _ in
+            let n = Float.random(in: -1...1)
+            let gust = Float(0.75 + 0.25 * sin(2 * .pi * 0.5 * t) + 0.12 * sin(2 * .pi * 1.75 * t))
+            wind += (n - wind) * 0.04 * gust
+            wind2 += (wind - wind2) * 0.3
+            return wind2 * 5 * gust
+        }
+        var whine: Float = 0
+        buffers["m.zipwhine"] = make(2.0) { t, _ in
+            whine += (Float.random(in: -1...1) - whine) * 0.5
+            let tone = Float(sin(2 * .pi * 880 * t) + 0.4 * sin(2 * .pi * 1760 * t)) * 0.18 * Float(0.85 + 0.15 * sin(2 * .pi * 6 * t))
+            return tone + whine * 0.12
+        }
+        var scrape: Float = 0
+        buffers["m.scrape"] = make(2.0) { t, _ in
+            let n = Float.random(in: -1...1)
+            scrape += (n - scrape) * 0.22
+            return scrape * Float(0.8 + 0.2 * sin(2 * .pi * 11 * t)) * 1.1
         }
     }
 }

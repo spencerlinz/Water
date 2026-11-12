@@ -119,11 +119,16 @@ final class NetHost {
             clients[k]?.ackSnapshot = 0
             clients[k]?.ackEvent = log.nextSeq &- 1
         }
-        let assignment = game.setupTeams(humans: humans)
+        let assignment = game.map.royale != nil ? game.setupRoyaleOnline(humans: humans) : game.setupTeams(humans: humans)
         for (peer, soldier) in assignment { clients[peer]?.soldier = soldier }
         game.role = .host
         game.onNetEvent = { [weak self] e in self?.log.append(e) }
-        game.startMatch()
+        if game.royale != nil {
+            // Loot from here on is told to everyone; what was scattered at the start they build from the seed.
+            game.royale?.notify = { [weak self] e in self?.log.append(e) }
+        } else {
+            game.startMatch()
+        }
         started = true
         lobbyAccum = 1
     }
@@ -203,7 +208,8 @@ final class NetHost {
                 let look = placed(peer, wanted: hello.characterId)
                 clients[peer]?.characterId = look
             }
-            if started && clients[peer]?.soldier == nil { assignLateJoiner(peer) }
+            // A royale can't be joined part way: their loot would be wrong. They wait in the lobby for the next.
+            if started && clients[peer]?.soldier == nil && game.royale == nil { assignLateJoiner(peer) }
         case .input:
             guard let input = InputPacket(&r), var c = clients[peer] else { return }
             c.ackEvent = max(c.ackEvent, input.ackEvent)
@@ -253,14 +259,21 @@ final class NetHost {
         relayVoice(p, from: nil)
     }
 
-    /// The team of the host (nil) or of a player, once a match is on. In the lobby nobody has one yet.
-    private func voiceTeam(_ peer: Int?) -> Team? {
+    /// Who hears whom in a match: the host's (nil) or a player's side. Their squad in a royale, their team otherwise.
+    /// In the lobby nobody has one yet.
+    private func voiceTeam(_ peer: Int?) -> Int? {
         guard started else { return nil }
-        guard let peer = peer else { return game.player?.team }
-        return clients[peer]?.soldier.flatMap { $0 < game.soldiers.count ? game.soldiers[$0].team : nil }
+        let s: Soldier?
+        if let peer = peer {
+            s = clients[peer]?.soldier.flatMap { $0 < game.soldiers.count ? game.soldiers[$0] : nil }
+        } else {
+            s = game.player
+        }
+        guard let soldier = s else { return nil }
+        return game.royale != nil ? 100 + soldier.squad : soldier.team.rawValue
     }
 
-    /// Passes someone's voice on: to their own team in a match, to everyone in the lobby. Never back to them.
+    /// Passes someone's voice on: to their own side in a match, to everyone in the lobby. Never back to them.
     private func relayVoice(_ p: VoicePacket, from: Int?) {
         let team = voiceTeam(from)
         func hears(_ listener: Int?) -> Bool {
@@ -374,6 +387,8 @@ final class NetHost {
         base.totalSoldiers = UInt8(states.count)
         base.map = UInt8(MapID.allCases.firstIndex(of: game.map.id) ?? 0)
         game.fillNetState(&base)
+        base.royale = game.royaleNet()
+        let royale = base.royale != nil
         for (peer, c) in clients where c.hasSaidHello {
             guard let id = c.soldier else { continue }
             // Names can change mid-match. Until a client confirms it has everyone, it gets full snapshots.
@@ -388,7 +403,8 @@ final class NetHost {
                 p.full = full
                 p.firstSoldier = UInt8(index)
                 // The first packet leaves room for events; the rest are all soldiers.
-                let budget = first ? 700 : 1300
+                // Each part also carries the royale's state and, in the player's own part, all of how they move.
+                let budget = royale ? (first ? 450 : 1000) : (first ? 600 : 1100)
                 var size = 0
                 var chunk: [SoldierState] = []
                 while index < states.count {
@@ -399,6 +415,9 @@ final class NetHost {
                     index += 1
                 }
                 p.soldiers = chunk
+                if id >= Int(p.firstSoldier) && id < index && id < game.soldiers.count {
+                    p.yourMotion = game.soldiers[id].motion
+                }
                 if first {
                     let (firstSeq, events) = log.unacknowledged(after: c.ackEvent)
                     p.firstEvent = firstSeq
@@ -528,6 +547,8 @@ final class NetGameClient {
     private var you = -1
     private var identitiesSeen = Set<Int>()
     private var lastWeaponRevision: UInt32 = 0
+    /// The match and seed the royale here was built for.
+    private var royaleBuilt: (match: UInt16, seed: UInt64)?
 
     // Statistics for tests and the network display
     private(set) var snapshotsReceived = 0
@@ -536,6 +557,7 @@ final class NetGameClient {
     private(set) var largestCorrection: Float = 0
 
     static let timeout: Double = 5
+    static var traceCorrections = ProcessInfo.processInfo.environment["NR_CORR"] != nil
     /// Other soldiers are drawn this far in the past, so there are always two snapshots to blend between.
 
     init(client: NetClient, game: Game, name: String, characterId: String) {
@@ -714,6 +736,7 @@ final class NetGameClient {
         lastTick = 0
         lastWeaponRevision = 0
         nomination = 0
+        royaleBuilt = nil
     }
 
     /// Can this player move to `team`, as far as they can tell? The host has the last word.
@@ -730,6 +753,16 @@ final class NetGameClient {
         snapshotsReceived += 1
         if Int(s.map) < MapID.allCases.count, MapID.allCases[Int(s.map)] != game.map.id {
             onMapChange?(MapID.allCases[Int(s.map)])
+        }
+        // A royale's loot is built here from the host's seed, before any event changes it.
+        if let rn = s.royale {
+            if royaleBuilt?.match != s.matchId || royaleBuilt?.seed != rn.seed || game.royale == nil {
+                game.buildClientRoyale(rn)
+                royaleBuilt = (s.matchId, rn.seed)
+            }
+        } else if game.royale != nil {
+            game.royale = nil
+            royaleBuilt = nil
         }
         // Events in order, once each, even when this snapshot is older than the state we already have.
         for (i, e) in s.events.enumerated() {
@@ -769,6 +802,7 @@ final class NetGameClient {
         }
         pending.removeAll { $0.net.seq <= s.ackCommand }
         game.applyNetGameState(s)
+        if let rn = s.royale { game.applyRoyaleNet(rn) }
         let unsure = pending.contains {
             $0.cmd.reload || $0.cmd.selectSlot != nil || $0.cmd.scopeToggle || $0.cmd.drop || $0.cmd.grenade || $0.cmd.flash
         }
@@ -776,7 +810,7 @@ final class NetGameClient {
             let i = Int(s.firstSoldier) + offset
             guard i < game.soldiers.count else { continue }
             game.soldiers[i].applyNetState(st, isYou: i == you, keepWeaponState: i == you && unsure, firstOfRound: newRound)
-            if i == you { reconcile(st) }
+            if i == you { reconcile(st, motion: s.yourMotion) }
         }
         // The last part of a tick completes the picture other soldiers are blended from.
         if Int(s.firstSoldier) + s.soldiers.count == Int(s.totalSoldiers) {
@@ -786,14 +820,23 @@ final class NetGameClient {
     }
 
     /// Takes the host's position for the local soldier, then replays input the host hasn't seen yet.
-    private func reconcile(_ st: SoldierState) {
+    private func reconcile(_ st: SoldierState, motion: Motion?) {
         guard let me = game.player, me.alive else { return }
+        // Aboard the dropship there's nothing to predict: the player rides the ship, which flies on here by itself.
+        if me.kit.aboard, let r = game.royale {
+            me.pos = r.shipPos
+            me.vel = r.shipDir * r.shipSpeed
+            me.visualOffset = .zero
+            if let m = motion { me.motion = m }
+            return
+        }
         let predicted = me.pos
         let yaw = me.yaw, pitch = me.pitch
         me.pos = st.pos
         me.vel = st.vel
         me.crouch = st.crouch
         me.onGround = st.flags & SoldierState.flagOnGround != 0
+        if let m = motion { me.motion = m }
         game.replayingPrediction = true
         for p in pending { game.replayMove(me, cmd: p.cmd, dt: p.net.dt) }
         game.replayingPrediction = false
@@ -801,6 +844,9 @@ final class NetGameClient {
         me.pitch = pitch
         let error = predicted - me.pos
         let size = length(error)
+        if NetGameClient.traceCorrections && size > 0.5 {
+            print(String(format: "correction %.2f m: state %@ host %@ pending %d vel %.1f pos (%.1f %.1f %.1f)", size, "\(me.moveState)", "\(MoveState(rawValue: st.moveState) ?? .ground)", pending.count, length(me.vel), me.pos.x, me.pos.y, me.pos.z))
+        }
         correctionTotal += size
         correctionCount += 1
         largestCorrection = Swift.max(largestCorrection, size)
@@ -870,6 +916,7 @@ extension UserCmd {
         grenade = b.contains(.grenade)
         flash = b.contains(.flash)
         selectSlot = n.selectSlot >= 0 ? Int(n.selectSlot) : nil
+        heal = n.heal >= 0 ? Int(n.heal) : nil
     }
 }
 
@@ -896,6 +943,7 @@ extension NetCommand {
         if c.flash { b.insert(.flash) }
         buttons = b.rawValue
         selectSlot = Int8(c.selectSlot ?? -1)
+        heal = Int8(clamping: c.heal ?? -1)
     }
 
     var forwardValue: Float { Float(forward) / 127 }
@@ -947,6 +995,25 @@ extension Soldier {
         st.level0 = UInt8(clamping: gunLevel[0])
         st.level1 = UInt8(clamping: gunLevel[1])
         st.throwT = throwT
+        st.squad = UInt8(clamping: squad)
+        st.moveState = motion.state.rawValue
+        var mb: UInt8 = 0
+        if motion.sprinting { mb |= SoldierState.moveSprinting }
+        if motion.launching { mb |= SoldierState.moveLaunching }
+        if motion.climbing { mb |= SoldierState.moveClimbing }
+        if kit.aboard { mb |= SoldierState.moveAboard }
+        st.moveBits = mb
+        st.mantleT = motion.mantleT
+        st.mantleTime = motion.mantleTime
+        st.mantleToY = motion.mantleTo.y
+        st.eyeDrop = motion.eyeDrop
+        st.ammo = kit.ammo.map { UInt16(clamping: $0) }
+        st.consumables = kit.consumables.map { UInt8(clamping: $0) }
+        st.plate = UInt8(clamping: kit.plate)
+        st.shield = kit.shield
+        st.using = Int8(kit.using?.rawValue ?? -1)
+        st.useT = kit.useT
+        st.placement = UInt8(clamping: kit.placement)
         return st
     }
 
@@ -991,6 +1058,27 @@ extension Soldier {
             reloadT = st.reloadT
             drawT = st.drawT
             throwT = st.throwT
+        }
+        // Royale: the kit is the host's, and so is how the others are moving. The player's own movement is
+        // reconciled separately, from the whole of it.
+        squad = Int(st.squad)
+        kit.ammo = st.ammo.map { Int($0) }
+        kit.consumables = st.consumables.map { Int($0) }
+        kit.plate = Int(st.plate)
+        kit.shield = st.shield
+        kit.using = st.using >= 0 ? Consumable(rawValue: Int(st.using)) : nil
+        kit.useT = st.useT
+        kit.placement = Int(st.placement)
+        kit.aboard = st.moveBits & SoldierState.moveAboard != 0
+        if !isYou {
+            motion.state = MoveState(rawValue: st.moveState) ?? .ground
+            motion.sprinting = st.moveBits & SoldierState.moveSprinting != 0
+            motion.launching = st.moveBits & SoldierState.moveLaunching != 0
+            motion.climbing = st.moveBits & SoldierState.moveClimbing != 0
+            motion.mantleT = st.mantleT
+            motion.mantleTime = st.mantleTime
+            motion.mantleTo.y = st.mantleToY
+            motion.eyeDrop = st.eyeDrop
         }
         if isYou && firstOfRound {
             pos = st.pos
@@ -1161,6 +1249,16 @@ extension Game {
     /// Timers and effects between snapshots.
     func clientStep(dt: Float) {
         time += dt
+        // A bot brain driving this player (tests) gets its path searches here, as the host's `updateRoyale` gives them.
+        if let r = royale {
+            r.searchesLeft = 1
+            r.localLeft = 3
+            // The ship flies on smoothly between snapshots (`applyRoyaleNet` keeps it near the host's), and
+            // whoever is aboard rides with it.
+            r.time += dt
+            if r.shipT < 1 && r.shipLength > 0 { r.shipT = Swift.min(1, r.shipT + dt * r.shipSpeed / r.shipLength) }
+            for s in soldiers where s.kit.aboard { s.pos = r.shipPos }
+        }
         resultsTime = matchResultsShowing ? resultsTime + dt : 0
         effects.update(dt: dt)
         updateGrenades(dt: dt)
@@ -1206,6 +1304,7 @@ extension Game {
 
     /// Replays one command's movement during reconciliation: no sounds and no weapon logic.
     func replayMove(_ s: Soldier, cmd: UserCmd, dt: Float) {
+        if s.kit.aboard { return }
         s.yaw = cmd.yaw
         s.pitch = cmd.pitch
         move(s, cmd: cmd, dt: dt)
@@ -1319,6 +1418,20 @@ extension Game {
                 s.wantedClass = SoldierClass(rawValue: Int(wanted)) ?? s.wantedClass
                 s.spawnChoice = Int(spawn)
             }
+        case let .lootSet(index, count, taken):
+            guard let r = royale, Int(index) < r.loot.count else { return }
+            r.loot[Int(index)].count = Int(count)
+            r.loot[Int(index)].taken = taken
+        case let .lootAdd(index, type, gun, count, pos):
+            guard let r = royale, let t = LootType(rawValue: Int(type)) else { return }
+            let item = LootItem(type: t, gun: WeaponKind(rawValue: Int(gun)) ?? .pistol, count: Int(count), pos: pos)
+            if Int(index) == r.loot.count {
+                r.addLoot(item)
+            } else if Int(index) < r.loot.count {
+                r.loot[Int(index)] = item
+            }
+        case let .moveSound(id, kind):
+            if Int(id) != you, let s = soldier(id), let k = MoveSound(rawValue: kind) { onSound?(.move(k, s.pos, own: false)) }
         case let .areaTaken(area, team):
             if let t = Team(rawValue: Int(team)), map.areas.indices.contains(Int(area)) {
                 killFeed.append(KillEntry(killer: t.name, killerTeam: t, victim: map.areas[Int(area)].name, victimTeam: t, weapon: "took", headshot: false))

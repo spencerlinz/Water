@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 22
+    static let version: UInt8 = 23
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -179,6 +179,8 @@ struct NetCommand: Equatable {
     var buttons: UInt16 = 0
     var selectSlot: Int8 = -1
     var buy: UInt8 = 0
+    /// Royale: a heal to start (`Consumable`), or -1.
+    var heal: Int8 = -1
 
     func encode(_ w: inout ByteWriter) {
         w.u32(seq)
@@ -190,6 +192,7 @@ struct NetCommand: Equatable {
         w.u16(buttons)
         w.i8(selectSlot)
         w.u8(buy)
+        w.i8(heal)
     }
 
     init() {}
@@ -204,6 +207,7 @@ struct NetCommand: Equatable {
         buttons = r.u16()
         selectSlot = r.i8()
         buy = r.u8()
+        heal = r.i8()
     }
 }
 
@@ -361,6 +365,26 @@ struct SoldierState: Equatable {
     /// How many times they have reached level 100. Sent with the names.
     var stars: UInt8 = 0
     var bandanas: UInt8 = 0
+    // Battle royale, and the new movement.
+    var squad: UInt8 = 0
+    var moveState: UInt8 = 0
+    var moveBits: UInt8 = 0
+    var mantleT: Float = 0
+    var mantleTime: Float = 0
+    var mantleToY: Float = 0
+    var eyeDrop: Float = 0
+    var ammo: [UInt16] = [0, 0, 0]
+    var consumables: [UInt8] = [0, 0, 0, 0]
+    var plate: UInt8 = 0
+    var shield: Float = 0
+    var using: Int8 = -1
+    var useT: Float = 0
+    var placement: UInt8 = 0
+
+    static let moveSprinting: UInt8 = 1
+    static let moveLaunching: UInt8 = 2
+    static let moveClimbing: UInt8 = 4
+    static let moveAboard: UInt8 = 8
 
     static let flagAlive: UInt8 = 1
     static let flagOnGround: UInt8 = 2
@@ -373,7 +397,7 @@ struct SoldierState: Equatable {
     static let flagFlashInHand: UInt8 = 128
 
     func encodedSize(full: Bool) -> Int {
-        77 + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
+        111 + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
     }
 
     /// Names and outfits never change mid-round, so they are only sent in `full` snapshots.
@@ -413,6 +437,20 @@ struct SoldierState: Equatable {
         w.f32(throwT)
         w.u8(level0)
         w.u8(level1)
+        w.u8(squad)
+        w.u8(moveState)
+        w.u8(moveBits)
+        w.f32(mantleT)
+        w.f32(mantleTime)
+        w.f32(mantleToY)
+        w.u8(UInt8(simd_clamp(eyeDrop, 0, 0.5) * 500))
+        for i in 0..<3 { w.u16(i < ammo.count ? ammo[i] : 0) }
+        for i in 0..<4 { w.u8(i < consumables.count ? consumables[i] : 0) }
+        w.u8(plate)
+        w.u8(UInt8(simd_clamp(shield, 0, 255)))
+        w.i8(using)
+        w.f32(useT)
+        w.u8(placement)
     }
 
     /// `previous` supplies the identity fields when the snapshot isn't a full one.
@@ -459,6 +497,20 @@ struct SoldierState: Equatable {
         throwT = r.f32()
         level0 = r.u8()
         level1 = r.u8()
+        squad = r.u8()
+        moveState = r.u8()
+        moveBits = r.u8()
+        mantleT = r.f32()
+        mantleTime = r.f32()
+        mantleToY = r.f32()
+        eyeDrop = Float(r.u8()) / 500
+        ammo = (0..<3).map { _ in r.u16() }
+        consumables = (0..<4).map { _ in r.u8() }
+        plate = r.u8()
+        shield = Float(r.u8())
+        using = r.i8()
+        useT = r.f32()
+        placement = r.u8()
     }
 
     init() {}
@@ -498,6 +550,12 @@ enum NetEvent: Equatable {
     case underdog(team: UInt8)
     /// This player reached level 100, and has this many stars now.
     case topReached(soldier: UInt8, stars: UInt8)
+    /// Royale loot: an item's count changed (taken whole when `taken`), or a new one was put down. Both keep the
+    /// client's list in step with the host's, index for index.
+    case lootSet(index: UInt32, count: UInt16, taken: Bool)
+    case lootAdd(index: UInt32, type: UInt8, gun: UInt8, count: UInt16, pos: float3)
+    /// A jump, landing, slide and so on (`MoveSound`).
+    case moveSound(soldier: UInt8, kind: UInt8)
 
     func encode(_ w: inout ByteWriter) {
         switch self {
@@ -560,6 +618,12 @@ enum NetEvent: Equatable {
             w.u8(26); w.u8(team)
         case let .topReached(s, stars):
             w.u8(27); w.u8(s); w.u8(stars)
+        case let .lootSet(i, count, taken):
+            w.u8(28); w.u32(i); w.u16(count); w.bool(taken)
+        case let .lootAdd(i, type, gun, count, pos):
+            w.u8(29); w.u32(i); w.u8(type); w.u8(gun); w.u16(count); w.vec(pos)
+        case let .moveSound(s, kind):
+            w.u8(30); w.u8(s); w.u8(kind)
         }
     }
 
@@ -628,6 +692,13 @@ enum NetEvent: Equatable {
         case 25: self = .flashEarned(soldier: r.u8())
         case 26: self = .underdog(team: r.u8())
         case 27: self = .topReached(soldier: r.u8(), stars: r.u8())
+        case 28:
+            let i = r.u32(), c = r.u16(), t = r.bool()
+            self = .lootSet(index: i, count: c, taken: t)
+        case 29:
+            let i = r.u32(), t = r.u8(), g = r.u8(), c = r.u16(), p = r.vec()
+            self = .lootAdd(index: i, type: t, gun: g, count: c, pos: p)
+        case 30: self = .moveSound(soldier: r.u8(), kind: r.u8())
         default: return nil
         }
         if !r.ok { return nil }
@@ -668,6 +739,11 @@ struct SnapshotPacket: Equatable {
     var ticketsA: UInt16 = 0
     var ticketsD: UInt16 = 0
     var soldiers: [SoldierState] = []
+    /// The battle royale's shared state, in a royale match.
+    var royale: RoyaleNet?
+    /// Everything about how the receiving player is moving, when their soldier is in this part: what prediction
+    /// replays their unacknowledged input from.
+    var yourMotion: Motion?
     /// Sequence number of events[0]; later events follow in order.
     var firstEvent: UInt32 = 0
     var events: [NetEvent] = []
@@ -701,6 +777,10 @@ struct SnapshotPacket: Equatable {
         w.u16(ticketsD)
         w.u8(UInt8(soldiers.count))
         for s in soldiers { s.encode(&w, full: full) }
+        w.bool(royale != nil)
+        royale?.encode(&w)
+        w.bool(yourMotion != nil)
+        yourMotion?.encode(&w)
         w.u32(firstEvent)
         // Whatever doesn't fit stays unacknowledged and goes out with the next snapshot.
         var body = Data()
@@ -760,6 +840,8 @@ struct SnapshotPacket: Equatable {
             let index = Int(firstSoldier) + i
             soldiers.append(SoldierState(&r, full: full, previous: index < previous.count ? previous[index] : nil))
         }
+        if r.bool() { royale = RoyaleNet(&r) }
+        if r.bool() { yourMotion = Motion(&r) }
         firstEvent = r.u32()
         let m = Int(r.u8())
         for _ in 0..<m {
@@ -837,3 +919,87 @@ struct EventLog {
         return (start, events[offset...])
     }
 }
+
+/// The battle royale's state as the host sends it in every snapshot: enough for a client, which has built the same
+/// loot from the same seed, to show the ship, the ring and the standings.
+struct RoyaleNet: Equatable {
+    var seed: UInt64 = 0
+    var squads: UInt8 = 0
+    var size: UInt8 = 0
+    var phase: UInt8 = 0
+    var time: Float = 0
+    var shipT: Float = 0
+    var shipStart = float3.zero
+    var shipEnd = float3.zero
+    var stage: UInt8 = 0
+    var stageT: Float = 0
+    var shrinking = false
+    var stageShrink: Float = 0
+    var center = float2.zero
+    var radius: Float = 0
+    var fromCenter = float2.zero
+    var fromRadius: Float = 0
+    var nextCenter = float2.zero
+    var nextRadius: Float = 0
+    var damage: Float = 0
+    var squadsLeft: UInt8 = 0
+    var winner: Int8 = -1
+
+    func encode(_ w: inout ByteWriter) {
+        w.u32(UInt32(truncatingIfNeeded: seed))
+        w.u32(UInt32(truncatingIfNeeded: seed >> 32))
+        w.u8(squads); w.u8(size); w.u8(phase)
+        w.f32(time); w.f32(shipT); w.vec(shipStart); w.vec(shipEnd)
+        w.u8(stage); w.f32(stageT); w.bool(shrinking); w.f32(stageShrink)
+        w.f32(center.x); w.f32(center.y); w.f32(radius)
+        w.f32(fromCenter.x); w.f32(fromCenter.y); w.f32(fromRadius)
+        w.f32(nextCenter.x); w.f32(nextCenter.y); w.f32(nextRadius)
+        w.f32(damage); w.u8(squadsLeft); w.i8(winner)
+    }
+
+    init() {}
+
+    init(_ r: inout ByteReader) {
+        seed = UInt64(r.u32()) | UInt64(r.u32()) << 32
+        squads = r.u8(); size = r.u8(); phase = r.u8()
+        time = r.f32(); shipT = r.f32(); shipStart = r.vec(); shipEnd = r.vec()
+        stage = r.u8(); stageT = r.f32(); shrinking = r.bool(); stageShrink = r.f32()
+        center = float2(r.f32(), r.f32()); radius = r.f32()
+        fromCenter = float2(r.f32(), r.f32()); fromRadius = r.f32()
+        nextCenter = float2(r.f32(), r.f32()); nextRadius = r.f32()
+        damage = r.f32(); squadsLeft = r.u8(); winner = r.i8()
+    }
+}
+
+extension Motion {
+    /// Every field, for prediction on the client to start from exactly where the host's movement was.
+    func encode(_ w: inout ByteWriter) {
+        w.u8(state.rawValue)
+        var bits: UInt8 = 0
+        for (i, b) in [sprinting, jumpHeld, crouchHeld, useHeld, jumped, climbing, climbUsed, launching].enumerated() where b { bits |= 1 << UInt8(i) }
+        w.u8(bits)
+        for f in [jumpBuffer, airT, slideT, slideCooldown, wallT, kickT, kickSide, climbT, mantleT, mantleTime,
+                  zipAlong, zipDir, zipSpeed, zipCooldown, landPenalty, landSpeed, landT, eyeDrop, stateT] { w.f32(f) }
+        for v in [wallNormal, wallApproach, lastKickNormal, mantleFrom, mantleTo, mantleExit] { w.vec(v) }
+        w.u8(UInt8(clamping: wallKicks))
+        w.i16(Int16(clamping: zip))
+    }
+
+    init(_ r: inout ByteReader) {
+        self.init()
+        state = MoveState(rawValue: r.u8()) ?? .ground
+        let bits = r.u8()
+        func bit(_ i: UInt8) -> Bool { bits & (1 << i) != 0 }
+        sprinting = bit(0); jumpHeld = bit(1); crouchHeld = bit(2); useHeld = bit(3)
+        jumped = bit(4); climbing = bit(5); climbUsed = bit(6); launching = bit(7)
+        jumpBuffer = r.f32(); airT = r.f32(); slideT = r.f32(); slideCooldown = r.f32(); wallT = r.f32()
+        kickT = r.f32(); kickSide = r.f32(); climbT = r.f32(); mantleT = r.f32(); mantleTime = r.f32()
+        zipAlong = r.f32(); zipDir = r.f32(); zipSpeed = r.f32(); zipCooldown = r.f32(); landPenalty = r.f32()
+        landSpeed = r.f32(); landT = r.f32(); eyeDrop = r.f32(); stateT = r.f32()
+        wallNormal = r.vec(); wallApproach = r.vec(); lastKickNormal = r.vec()
+        mantleFrom = r.vec(); mantleTo = r.vec(); mantleExit = r.vec()
+        wallKicks = Int(r.u8())
+        zip = Int(r.i16())
+    }
+}
+

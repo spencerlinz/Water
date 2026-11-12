@@ -81,6 +81,9 @@ if let i = arguments.firstIndex(of: "--move-shots"), i + 1 < arguments.count {
 if arguments.contains("--feature-test") {
     exit(FeatureTest.run() ? 0 : 1)
 }
+if arguments.contains("--net-royale") {
+    exit(NetRoyaleTest.run() ? 0 : 1)
+}
 if arguments.contains("--net-match") {
     exit(NetMatchTest.run() ? 0 : 1)
 }

@@ -67,9 +67,14 @@ The ring starts around the whole city and closes seven times. Each ring waits (i
 minimap), then shrinks to it; outside it you lose health every second, straight through shields, faster each ring
 (2, 4, 6, 10, 15, 22 and 30 a second). The last squad with anyone standing wins.
 
-Bots drop on a place the ship passes within gliding reach of, weighted toward hot places; loot what they land on
-(guns first, then plates, ammo for their guns, heals); heal between fights; stay near their squad; and head for the
-next circle with room to spare before it closes.
+Bots drop on a place the ship passes within gliding reach of, weighted toward places with guns nearby, and squads
+spread out over the map. They loot what they land on, upstairs and on roofs too (guns first, then plates, ammo for
+their guns, heals); heal between fights; stay near their squad and join a squadmate's fight; only shoot within
+their gun's range; and leave for the next circle when its closing edge would otherwise catch them.
+
+Over Austin matches with seeds 5, 7, 11, 13, 17 and 23, about 9 in 10 bots still alive at 210 s carry a long gun and
+a plate, about 1 death in 70 is to the ring, bots hit about 20% of their shots, and every match ends with a winner
+(about 13 minutes).
 
 ## Movement
 
@@ -145,7 +150,8 @@ stream it:
   ground (380–1700 m). Only chunks inside the light's rectangle are drawn into them.
 - **Lighting** is cheap per-vertex sky occlusion instead of Strike's raycast bake, which would take minutes for a city.
 - **Bots** cross the city on a 2 m navigation grid built from the collision world in under 0.1 s and searched with
-  A*, one search per simulation step.
+  A*, one search per simulation step. For the last stretch of each trip, indoors and up stairs, they build a finer
+  map (half-metre squares, about 48 m across, one layer per floor, stair tread, sill and roof) in about 0.1 ms.
 
 ### Frame times
 
@@ -168,13 +174,14 @@ The CPU column is simulation, building the frame and encoding it.
 
 | Stage | Frames | CPU p50 / p95 / p99 | GPU p50 / p95 / p99 | Whole frame p50 / p99 |
 | --- | --- | --- | --- | --- |
-| Dropship | 3153 | 0.77 / 6.69 / 7.13 | 1.14 / 1.43 / 1.70 | 2.40 / 8.95 |
-| Skydive | 1011 | 0.63 / 5.17 / 5.35 | 1.38 / 1.79 / 2.04 | 2.43 / 8.00 |
-| On the ground | 28730 | 0.55 / 5.30 / 6.29 | 1.22 / 2.07 / 2.32 | 2.31 / 8.57 |
-| Spectating | 1664 | 0.33 / 5.38 / 5.45 | 1.09 / 1.34 / 1.68 | 1.85 / 7.73 |
+| Dropship | 1167 | 1.15 / 1.62 / 1.99 | 1.15 / 1.38 / 1.68 | 2.96 / 3.92 |
+| Skydive | 1201 | 0.92 / 1.68 / 1.98 | 1.23 / 1.43 / 1.56 | 2.68 / 3.92 |
+| On the ground | 32869 | 0.62 / 1.87 / 2.95 | 1.16 / 1.32 / 1.45 | 2.23 / 4.55 |
+| Spectating | 15081 | 0.43 / 0.96 / 1.63 | 1.23 / 1.65 / 2.00 | 2.11 / 3.93 |
 
-All 34,558 frames: p50 2.3 ms, p99 8.6 ms, p99.9 11.0 ms; one frame over 16.7 ms (the first, 50 ms, while the
-stream warms up). The CPU spikes to 5–7 ms are the bots' path searches, one per simulation step.
+All 50,318 frames of a 14-minute match: p50 2.2 ms, p99 4.4 ms, p99.9 6.7 ms. Three frames went over 16.7 ms, all
+in the dropship stage while the map stream warms up (the worst, 59 ms). Bot path searches cost at most about 6 ms in
+one simulation step, and only a few dozen steps a match go over 4 ms.
 
 ## Headless checks
 
@@ -196,5 +203,8 @@ The Strike checks (`--feature-test`, `--sim`, `--bench`, `--fp-shots`, …) stil
 ## Not done yet
 
 - Battle royale is offline (you and bots). LAN and online play still work for Strike's 5v5 modes on Strike's maps.
-- Bots don't climb stairs to loot upper floors, and on the big map they steer with feelers rather than a navigation
-  grid.
+- Bots still bump at doorways and on stairs and block each other now and then (a few hundred short stuck moments a
+  match, each sorted out by stepping back and trying again), and about a quarter die in pistol fights before
+  finding a gun.
+- Bots don't use ziplines or jump towers.
+- Movement state isn't sent over the network, and there are no movement sounds yet.

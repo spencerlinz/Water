@@ -1010,6 +1010,7 @@ extension Game {
     /// defenders. Returns each remote player's soldier id.
     @discardableResult
     func setupTeams(humans: [NetHuman]) -> [Int: Int] {
+        royale = nil
         soldiers.removeAll()
         characterIDs.removeAll()
         var teams: [[NetHuman]] = [[], []]

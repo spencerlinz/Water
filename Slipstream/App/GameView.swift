@@ -215,6 +215,8 @@ final class GameView: MTKView, MTKViewDelegate {
     private var sliderTrack = (x: Float(0), y: Float(0), w: Float(0))
     private var sensitivityToast: Float = 0
     private var slotRequest: Int?
+    /// Royale: a heal asked for with 5-8, sent with the next command.
+    private var healRequest: Int?
     private var mouseUI = float2.zero
     private var clicked = false
     private var fpsAccum: Float = 0
@@ -458,6 +460,10 @@ final class GameView: MTKView, MTKViewDelegate {
             case kVK_ANSI_9: game.buy(9)
             default: break
             }
+            return
+        }
+        if game.isRoyale, let n = [kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8].firstIndex(of: Int(code)) {
+            healRequest = n
             return
         }
         switch action {
@@ -843,6 +849,16 @@ final class GameView: MTKView, MTKViewDelegate {
 
     private func beginPlaying() {
         game.settings = settings
+        if game.map.royale != nil {
+            // The big map is always a battle royale: twelve squads of three, the player leading the first.
+            game.setupRoyale(player: character, name: playerName, squads: 12, size: 3)
+            aimAssist.reset()
+            presenter.showMenuCamera = false
+            screen = .playing
+            setCapture(true)
+            return
+        }
+        game.royale = nil
         game.setupTeams(player: character, name: playerName)
         aimAssist.reset()
         presenter.showMenuCamera = false
@@ -919,6 +935,8 @@ final class GameView: MTKView, MTKViewDelegate {
         grenadePressed = false
         cmd.flash = flashPressed
         flashPressed = false
+        cmd.heal = healRequest
+        healRequest = nil
         return cmd
     }
 

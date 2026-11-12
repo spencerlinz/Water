@@ -110,6 +110,12 @@ final class Presenter {
     private let bombModel: Model
     var weaponModels: [Model] = []
     lazy var lootBox = renderer.models.model("ammo_box")
+    lazy var unitCube: Model = {
+        let m = Material(albedo: renderer.textures.white, normal: renderer.textures.flatNormal, arm: renderer.textures.defaultARM)
+        m.metallic = 0.3
+        m.roughness = 0.6
+        return BoxModel.make(renderer.device, material: m, name: "unit cube", boxes: [AABB(min: float3(-0.5, -0.5, 0), max: float3(0.5, 0.5, 1))])
+    }()
     lazy var dropshipModel: Model = {
         let t = renderer.textures, dir = AssetPath.root.appendingPathComponent("textures")
         let m = Material(albedo: t.load(dir.appendingPathComponent("steel_diff.jpg"), srgb: true), normal: t.load(dir.appendingPathComponent("steel_nor.jpg"), srgb: false),

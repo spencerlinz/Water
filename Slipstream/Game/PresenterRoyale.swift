@@ -4,7 +4,51 @@ import simd
 
 /// What a royale match adds to the picture: loot on the ground, the ring's wall, and the dropship.
 extension Presenter {
+    /// Zip line cables and jump tower pads, on any map that has them.
+    func addCourseFeatures(_ f: RenderFrame) {
+        let eye = f.eye
+        for z in game.world.ziplines {
+            // Skip cables whose nearest point is far off.
+            let ab = z.b - z.a
+            let t = simd_clamp(dot(eye - z.a, ab) / Swift.max(length_squared(ab), 1e-4), 0, 1)
+            guard length(z.a + ab * t - eye) < 700 else { continue }
+            let len = length(ab)
+            let fwd = ab / len
+            let side = normalize(cross(fwd, abs(fwd.y) > 0.95 ? float3(1, 0, 0) : float3(0, 1, 0)))
+            let up = cross(side, fwd)
+            let thick: Float = 0.035
+            let basis = float4x4(columns: (float4(side * thick, 0), float4(up * thick, 0), float4(fwd * len, 0), float4(z.a, 1)))
+            f.items.append(DrawItem(model: unitCube, matrix: basis, baked: float4(0, 0, 0, 0.9), tint: float4(0.15, 0.15, 0.17, 1), castsShadow: false))
+            // A post at each end.
+            for p in [z.a, z.b] {
+                let post = float4x4(translation: p - float3(0, 3, 0)) * float4x4(scale: float3(0.25, 3.2, 0.25)) * float4x4(translation: float3(0, 0.5, 0))
+                f.items.append(DrawItem(model: unitCube, matrix: post, baked: float4(0, 0, 0, 0.9), tint: float4(0.95, 0.75, 0.2, 1)))
+            }
+        }
+        for tower in game.world.jumpTowers where length(tower.base - eye) < 500 {
+            // A ring of light on the pad, and a beam above it so it can be found from a distance.
+            let n = 24
+            let c = float3(0.3, 0.9, 1.0) * 0.6
+            for k in 0..<n {
+                let a0 = Float(k) / Float(n) * 2 * .pi, a1 = Float(k + 1) / Float(n) * 2 * .pi
+                let r0 = JumpTower.padRadius, r1 = JumpTower.padRadius - 0.25
+                func v(_ a: Float, _ r: Float) -> ParticleVertex {
+                    let p = tower.base + float3(cos(a) * r, 0.05, sin(a) * r)
+                    return ParticleVertex(px: p.x, py: p.y, pz: p.z, u: 0.5, v: 0.5, mode: 3, r: c.x, g: c.y, b: c.z, a: 0)
+                }
+                f.particles.append(contentsOf: [v(a0, r0), v(a1, r0), v(a1, r1), v(a0, r0), v(a1, r1), v(a0, r1)])
+            }
+            let right = float3(cos(f.yaw), 0, -sin(f.yaw)) * 0.6
+            let lo = tower.base, hi = tower.base + float3(0, 40, 0)
+            func b(_ p: float3, _ a: Float) -> ParticleVertex {
+                ParticleVertex(px: p.x, py: p.y, pz: p.z, u: 0.5, v: 0.5, mode: 3, r: c.x * a * 0.4, g: c.y * a * 0.4, b: c.z * a * 0.4, a: 0)
+            }
+            f.particles.append(contentsOf: [b(lo - right, 1), b(lo + right, 1), b(hi + right, 0), b(lo - right, 1), b(hi + right, 0), b(hi - right, 0)])
+        }
+    }
+
     func addRoyale(_ f: RenderFrame) {
+        addCourseFeatures(f)
         guard let r = game.royale else { return }
         let eye = f.eye
         let right = float3(cos(f.yaw), 0, -sin(f.yaw))

@@ -29,7 +29,12 @@ bundle id (`com.spencerlinz.Slipstream`), separate from Strike's. LAN games use 
 
 ## Controls
 
-MOVEMENT_CONTROLS
+| Move | Keyboard / mouse | Controller |
+| --- | --- | --- |
+| Move / look | WASD / mouse | Left stick / right stick |
+| Sprint (hold, or toggle under Controls) | Shift | L3 |
+| Jump | Space | A |
+| Crouch; while sprinting, **slide** | Ctrl or C | B |
 
 | Action | Keyboard / mouse |
 | --- | --- |
@@ -68,7 +73,33 @@ next circle with room to spare before it closes.
 
 ## Movement
 
-MOVEMENT_SECTION
+All movement is in `Slipstream/Game/Movement.swift` and is tuned by the numbers in its `Move` table. Every move is
+the same at any frame rate: `--move-test` runs each one at 30, 60 and 144 Hz, and the results agree within 2.4%.
+
+| Move | How | Numbers |
+| --- | --- | --- |
+| Jog / sprint / crouch walk | Hold Shift while moving forward to sprint | 4.6 / 7.2 / 2.2 m/s; 95% of sprint speed in 0.32 s |
+| **Slide** | Crouch while sprinting (6 m/s or more) | Boost to about 9.7 m/s, then 1.1 s and 6.6 m on the flat. 2 s cooldown on the boost, so spamming it on flat ground doesn't chain speed |
+| **Downhill slide** | Slide down a slope | Gravity pulls you along it: 14.2 m/s peak on a 20° slope, 15.5 m/s on 30°, capped at 17 m/s. Uphill it dies within 4 m |
+| **Slide-jump** | Jump out of a slide | Keeps the slide's speed in the air |
+| **Bunny slide** | Hold Crouch as you land with speed | Straight back into a slide with no friction frame; a three-hop chain stays at about 9.7 m/s |
+| **Air strafing** | Steer with WASD and the mouse in the air | Momentum is kept. Air control turns you (100° in a second) but never adds speed; holding back brakes gently |
+| **Wall kick** | Jump within 0.2 s of touching a wall in the air | Bounces you off at 6.6 m/s or more with an upward kick (+0.8 m); keeps 92% of your speed along the wall; up to 3 per jump, never the same wall twice |
+| **Mantle** | Hold Forward into a ledge in the air | Pulls up onto ledges up to 1.5 m above your feet (a 2 m wall from a standing jump), in 0.22 + 0.14 s per metre |
+| **Wall climb** | Jump at a wall and hold Forward | Climbs at 2.5 m/s for 0.42 s, then mantles: 2.6 m and 3.2 m walls can be climbed, 4 m can't |
+| **Falls** | — | No fall damage, ever. A landing over 12 m/s slows you to 55% for 0.35 s, unless you hold Crouch and roll into a slide |
+| **Zip lines** | E near a cable (or Jump into one in the air) | Ride at 11 m/s the way you're looking. Jump to leave with the ride's speed and a hop; Crouch drops off |
+| **Jump towers** | E on a glowing pad | Launch to 140 m above it, then skydive |
+| **Skydive** | Look down to dive, level (holding W) to glide; WASD steers, S brakes | Glide 24 m/s forward while sinking 8 m/s, so 1.24 km of reach from the 420 m dropship (52 s); a straight dive reaches the ground in 11 s |
+| **Swimming** | Water deeper than 1.1 m | 3.5 m/s at the surface; mantle out at a bank or edge |
+
+In first person the eye drops into a slide and eases between heights, a wall kick rolls the view a little, the field of
+view widens slightly with speed, and the gun drops while sprinting and is lowered while climbing, skydiving and
+swimming. Other soldiers are drawn sliding (leaning back, lead leg out), mantling, hanging from a zip line and
+spread out in free fall. Bots sprint to anything more than 10 m away and mantle what's in their way.
+
+`--move-test` checks all of it on the **Proving Ground**, a test course (`--map proving`) that isn't in the menus:
+flat ground, 20° and 30° slopes, walls from 1 to 4 m, a wall-kick corridor, a zip line, a jump tower and a pool.
 
 ## The map: Austin
 

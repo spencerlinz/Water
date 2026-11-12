@@ -1,0 +1,723 @@
+import Foundation
+import simd
+
+// Battle royale rules: squads drop from a ship crossing the map, loot what they land on, and fight while a ring
+// closes in. The last squad with anyone standing wins. Movement (skydive included) lives in Movement.swift; the map
+// supplies a `RoyaleLayout`.
+
+/// A small deterministic random source, so a match laid out from one seed is the same on every machine.
+struct SeededRandom {
+    var state: UInt64
+    init(seed: UInt64) { state = seed &+ 0x9E37_79B9_7F4A_7C15 }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+    mutating func float() -> Float { Float(next() >> 40) / Float(1 << 24) }
+    mutating func range(_ a: Float, _ b: Float) -> Float { a + (b - a) * float() }
+    mutating func int(_ n: Int) -> Int { n <= 0 ? 0 : Int(next() % UInt64(n)) }
+}
+
+enum LootType: Int, CaseIterable {
+    case gun, lightAmmo, heavyAmmo, marksmanAmmo, plate1, plate2, plate3, patch, medpack, cell, battery, frag
+
+    var name: String {
+        switch self {
+        case .gun: return "Gun"
+        case .lightAmmo: return "Light rounds"
+        case .heavyAmmo: return "Heavy rounds"
+        case .marksmanAmmo: return "Marksman rounds"
+        case .plate1: return "Shield plate I"
+        case .plate2: return "Shield plate II"
+        case .plate3: return "Shield plate III"
+        case .patch: return "Patch kit"
+        case .medpack: return "Med pack"
+        case .cell: return "Shield cell"
+        case .battery: return "Shield pack"
+        case .frag: return "Frag grenade"
+        }
+    }
+
+    var color: float4 {
+        switch self {
+        case .gun: return float4(0.9, 0.9, 0.9, 1)
+        case .lightAmmo: return float4(0.95, 0.75, 0.3, 1)
+        case .heavyAmmo: return float4(0.35, 0.85, 0.65, 1)
+        case .marksmanAmmo: return float4(0.45, 0.55, 1, 1)
+        case .plate1: return float4(0.85, 0.85, 0.85, 1)
+        case .plate2: return float4(0.35, 0.65, 1, 1)
+        case .plate3: return float4(0.75, 0.4, 1, 1)
+        case .patch, .medpack: return float4(0.4, 1, 0.45, 1)
+        case .cell, .battery: return float4(0.35, 0.7, 1, 1)
+        case .frag: return float4(1, 0.5, 0.3, 1)
+        }
+    }
+
+    /// Picked up just by walking over it. Guns and plates need Use, so nobody swaps by accident.
+    var walkOver: Bool { self != .gun && self != .plate1 && self != .plate2 && self != .plate3 }
+}
+
+enum AmmoType: Int {
+    case light = 0, heavy, marksman
+
+    static func of(_ k: WeaponKind) -> AmmoType {
+        switch k {
+        case .pistol, .smg, .heavyPistol, .frag: return .light
+        case .rifle, .carbine, .machineGun: return .heavy
+        case .marksman: return .marksman
+        }
+    }
+    var loot: LootType { [LootType.lightAmmo, .heavyAmmo, .marksmanAmmo][rawValue] }
+    /// How much one box holds, and the most that can be carried.
+    var perBox: Int { [40, 36, 12][rawValue] }
+    var carryMax: Int { [240, 220, 60][rawValue] }
+}
+
+/// The medical side of a soldier's kit: what they carry and what they're using.
+enum Consumable: Int, CaseIterable {
+    case patch = 0, medpack, cell, battery
+
+    var loot: LootType { [LootType.patch, .medpack, .cell, .battery][rawValue] }
+    var useTime: Float { [3.5, 7, 3, 5][rawValue] }
+    var heals: Float { [25, 100, 0, 0][rawValue] }
+    var shields: Float { [0, 0, 25, 100][rawValue] }
+    var carryMax: Int { [6, 2, 6, 2][rawValue] }
+    var name: String { loot.name }
+}
+
+/// What a soldier carries in a royale match, on top of their guns.
+struct RoyaleKit {
+    var ammo = [0, 0, 0]
+    var consumables = [0, 0, 0, 0]
+    /// The best shield plate worn: 0 none, 1 to 3. The shield holds 25 points a level.
+    var plate = 0
+    var shield: Float = 0
+    var maxShield: Float { Float(plate) * 25 }
+    /// Healing under way: which, and how long it has been going.
+    var using: Consumable?
+    var useT: Float = 0
+    /// Still aboard the dropship.
+    var aboard = false
+    /// Where they mean to land (bots), or nil.
+    var dropTarget: float3?
+    /// 1 for the last squad standing, and so on; 0 while still in it.
+    var placement = 0
+    var ringDamageTaken: Float = 0
+}
+
+/// One thing lying on the ground.
+struct LootItem {
+    var type: LootType
+    var gun: WeaponKind = .pistol
+    var count = 1
+    var pos: float3
+    var taken = false
+}
+
+struct RingStage {
+    var wait: Float
+    var shrink: Float
+    var radius: Float
+    var damage: Float
+}
+
+enum RoyalePhase {
+    case dropship, live, ended
+}
+
+final class RoyaleState {
+    var phase = RoyalePhase.dropship
+    var time: Float = 0
+    var rng: SeededRandom
+    let layout: RoyaleLayout
+
+    // The ship: a straight run across the map at a constant height.
+    var shipStart = float3.zero
+    var shipEnd = float3.zero
+    var shipSpeed: Float = 80
+    var shipT: Float = 0
+    var shipPos: float3 { shipStart + (shipEnd - shipStart) * Swift.min(shipT, 1) }
+    var shipDir: float3 { normalize(shipEnd - shipStart) }
+    var shipLength: Float { length(shipEnd - shipStart) }
+
+    // The ring: it waits, then shrinks from (center, radius) to (nextCenter, nextRadius).
+    var stages: [RingStage] = []
+    var stage = 0
+    var stageT: Float = 0
+    var shrinking = false
+    var center = float2.zero
+    var radius: Float = 0
+    var fromCenter = float2.zero
+    var fromRadius: Float = 0
+    var nextCenter = float2.zero
+    var nextRadius: Float = 0
+    var damage: Float = 1
+    /// Multiplies every ring time: a quick match for tests.
+    var pace: Float = 1
+
+    var loot: [LootItem] = []
+    /// Loot by 16 m square, so nearby items are found without looking at all of them.
+    var lootGrid: [SIMD2<Int32>: [Int32]] = [:]
+    static let lootCell: Float = 16
+
+    var squadCount = 0
+    var squadSize = 3
+    var squadsLeft = 0
+    var winnerSquad: Int?
+    var endedAt: Float = 0
+    var log: [String] = []
+
+    init(layout: RoyaleLayout, seed: UInt64) {
+        self.layout = layout
+        rng = SeededRandom(seed: seed)
+    }
+
+    func timeToNextEvent() -> Float {
+        guard stage < stages.count else { return 0 }
+        let s = stages[stage]
+        return (shrinking ? s.shrink : s.wait) * pace - stageT
+    }
+
+    func addLoot(_ item: LootItem) {
+        let i = Int32(loot.count)
+        loot.append(item)
+        lootGrid[RoyaleState.key(item.pos), default: []].append(i)
+    }
+
+    static func key(_ p: float3) -> SIMD2<Int32> {
+        SIMD2(Int32((p.x / lootCell).rounded(.down)), Int32((p.z / lootCell).rounded(.down)))
+    }
+
+    /// Every item still lying within `r` of `p`.
+    func eachLoot(near p: float3, within r: Float, _ body: (Int) -> Void) {
+        let a = RoyaleState.key(p - float3(r, 0, r)), b = RoyaleState.key(p + float3(r, 0, r))
+        for z in a.y...b.y {
+            for x in a.x...b.x {
+                guard let list = lootGrid[SIMD2(x, z)] else { continue }
+                for i in list where !loot[Int(i)].taken && length_squared(loot[Int(i)].pos - p) <= r * r { body(Int(i)) }
+            }
+        }
+    }
+
+    /// Whether a point is outside the ring (in x/z).
+    func outside(_ p: float3) -> Bool { length(float2(p.x, p.z) - center) > radius }
+}
+
+extension Game {
+    var isRoyale: Bool { mode == .royale }
+
+    /// Whether two soldiers are on opposite sides: other squads in a royale match, the other team otherwise.
+    @inline(__always) func isEnemy(_ a: Soldier, _ b: Soldier) -> Bool {
+        mode == .royale ? a.squad != b.squad : a.team != b.team
+    }
+
+    // MARK: setup
+
+    /// Fills the map with squads of bots and the player, `squads` squads of `size`. The player leads squad 0.
+    func setupRoyale(player character: PlayableCharacter, name: String = "You", squads: Int = 10, size: Int = 3,
+                     seed: UInt64 = UInt64(Date().timeIntervalSince1970), pace: Float = 1, skill botSkill: Float = 0.6) {
+        guard let layout = map.royale else { return }
+
+        soldiers.removeAll()
+        characterIDs.removeAll()
+        let state = RoyaleState(layout: layout, seed: seed)
+        state.squadCount = squads
+        state.squadSize = size
+        state.pace = pace
+        royale = state
+        let looks = CharacterRoster.all
+        var names = BotNames.attackers + BotNames.defenders
+        for i in names.indices.reversed() {
+            let j = state.rng.int(i + 1)
+            names.swapAt(i, j)
+        }
+        var nameIndex = 0
+        for sq in 0..<squads {
+            for m in 0..<size {
+                let isPlayer = sq == 0 && m == 0
+                let look: PlayableCharacter = isPlayer ? character : looks[(sq * size + m + 3) % looks.count]
+                var botName = names[nameIndex % names.count]
+                if nameIndex >= names.count { botName += " \(nameIndex / names.count + 1)" }
+                if !isPlayer { nameIndex += 1 }
+                let s = Soldier(id: soldiers.count, name: isPlayer ? name : botName, team: look.team, isPlayer: isPlayer)
+                s.squad = sq
+                s.skill = Swift.min(1, Swift.max(0.15, botSkill + state.rng.range(-0.2, 0.2)))
+                s.brain = BotBrain(soldier: s)
+                if isPlayer {
+                    player = s
+                    s.weaponSkins = Game.cleanSkins(playerSkins)
+                }
+                soldiers.append(s)
+                characterIDs.append(look.id)
+            }
+        }
+        startRoyale()
+    }
+
+    func startRoyale() {
+        guard let r = royale else { return }
+        let L = r.layout
+        r.phase = .dropship
+        r.time = 0
+        matchOver = false
+        resultsTime = 0
+        phase = .live
+        killFeed.removeAll()
+        worldWeapons.removeAll()
+        worldWeaponRevision &+= 1
+        thrownGrenades.removeAll()
+
+        // The ring starts round the whole playable square.
+        let lo = float2(L.playable.min.x, L.playable.min.z), hi = float2(L.playable.max.x, L.playable.max.z)
+        let half = (hi - lo) * 0.5
+        r.center = lo + half
+        r.radius = length(half) + 40
+        r.fromCenter = r.center
+        r.fromRadius = r.radius
+        let side = Swift.min(half.x, half.y) * 2
+        // Radii as fractions of the map's side, so a smaller test map gets a proportionate ring.
+        let plan: [(Float, Float, Float, Float)] = [
+            (95, 70, 0.42, 2), (60, 55, 0.26, 4), (50, 45, 0.16, 6), (40, 40, 0.095, 10),
+            (35, 35, 0.05, 15), (30, 30, 0.022, 22), (25, 30, 0, 30),
+        ]
+        r.stages = plan.map { RingStage(wait: $0.0, shrink: $0.1, radius: $0.2 * side, damage: $0.3) }
+        r.stage = 0
+        r.stageT = 0
+        r.shrinking = false
+        r.damage = 1
+        pickNextRing(r)
+
+        // The ship crosses at a random heading, off-centre by up to a quarter of the map.
+        let a = r.rng.range(0, 2 * .pi)
+        let dir = float2(cos(a), sin(a))
+        let off = float2(-dir.y, dir.x) * r.rng.range(-0.25, 0.25) * side
+        let reach = length(half) + 150
+        let mid = r.center + off
+        r.shipStart = float3(mid.x - dir.x * reach, L.dropHeight, mid.y - dir.y * reach)
+        r.shipEnd = float3(mid.x + dir.x * reach, L.dropHeight, mid.y + dir.y * reach)
+        r.shipT = 0
+
+        scatterLoot(r)
+
+        // Everyone boards with a sidearm and one magazine.
+        r.squadsLeft = r.squadCount
+        r.winnerSquad = nil
+        for s in soldiers {
+            s.alive = true
+            s.health = 100
+            s.armor = 0
+            s.kills = 0
+            s.deaths = 0
+            s.matchKills = 0
+            s.matchDamage = 0
+            s.matchHeadshots = 0
+            s.primary = nil
+            s.gunLevel = [0, 0]
+            s.grenades = 0
+            s.flashbangs = 0
+            s.sidearm = .pistol
+            s.hasSidearm = true
+            s.slot = 1
+            s.mag = [0, WeaponDef.pistol.magazine]
+            s.reserve = [0, 0]
+            s.kit = RoyaleKit()
+            s.kit.ammo[AmmoType.light.rawValue] = 24
+            s.kit.aboard = true
+            s.pos = r.shipPos
+            s.vel = .zero
+            s.yaw = atan2(-r.shipDir.x, -r.shipDir.z)
+            s.pitch = -0.3
+            s.brain?.reset()
+        }
+        planDrops(r)
+        r.log.append("ship from (\(Int(r.shipStart.x)), \(Int(r.shipStart.z))) to (\(Int(r.shipEnd.x)), \(Int(r.shipEnd.z))), \(r.loot.count) loot")
+    }
+
+    private func pickNextRing(_ r: RoyaleState) {
+        guard r.stage < r.stages.count else { return }
+        let next = r.stages[r.stage].radius
+        let room = Swift.max(0, r.radius - next)
+        // The next circle lies wholly inside this one, and on land inside the playable square.
+        let L = r.layout.playable
+        for _ in 0..<12 {
+            let a = r.rng.range(0, 2 * .pi)
+            let d = sqrt(r.rng.float()) * room * 0.85
+            let c = r.center + float2(cos(a), sin(a)) * d
+            let inside = c.x > L.min.x + next * 0.3 && c.x < L.max.x - next * 0.3 && c.y > L.min.z + next * 0.3 && c.y < L.max.z - next * 0.3
+            let dry = world.waterLevel(c.x, c.y) == nil
+            r.nextCenter = c
+            if inside && (dry || next > 400) { break }
+        }
+        r.nextRadius = next
+    }
+
+    /// Puts loot on the map's spots: better and more of it at hot places.
+    private func scatterLoot(_ r: RoyaleState) {
+        r.loot.removeAll()
+        r.lootGrid.removeAll()
+        let longGuns: [WeaponKind] = [.smg, .rifle, .carbine, .smg, .rifle, .carbine, .marksman, .machineGun]
+        let handguns: [WeaponKind] = [.pistol, .heavyPistol, .heavyPistol]
+        for spot in r.layout.loot {
+            // Not every spot has something on it.
+            if r.rng.float() > 0.55 + 0.12 * Float(spot.tier) { continue }
+            let roll = r.rng.float()
+            var item = LootItem(type: .patch, pos: spot.position)
+            switch roll {
+            case ..<0.24:
+                item.type = .gun
+                item.gun = r.rng.float() < 0.82 ? longGuns[r.rng.int(longGuns.count)] : handguns[r.rng.int(handguns.count)]
+                // A gun comes with a box of its rounds beside it.
+                let ammo = AmmoType.of(item.gun)
+                r.addLoot(LootItem(type: ammo.loot, count: ammo.perBox, pos: spot.position + float3(0.45, 0, 0.2)))
+            case ..<0.50:
+                let t = [AmmoType.light, .heavy, .heavy, .light, .marksman][r.rng.int(5)]
+                item.type = t.loot
+                item.count = t.perBox
+            case ..<0.62:
+                let tierRoll = r.rng.float() + Float(spot.tier) * 0.18
+                item.type = tierRoll > 1.0 ? .plate3 : tierRoll > 0.62 ? .plate2 : .plate1
+            case ..<0.92:
+                item.type = [LootType.patch, .cell, .patch, .cell, .medpack, .battery][r.rng.int(6)]
+            default:
+                item.type = .frag
+            }
+            r.addLoot(item)
+        }
+    }
+
+    /// Each bot squad picks a place to land; the player's squadmates go wherever the player goes.
+    private func planDrops(_ r: RoyaleState) {
+        let pois = r.layout.pois
+        guard !pois.isEmpty else { return }
+        for sq in 0..<r.squadCount where !(sq == 0 && player.isPlayer && !playerAutopilot) {
+            // Weighted by how hot a place is, and only places the ship passes within gliding reach of.
+            var choices: [(Int, Float)] = []
+            for (i, p) in pois.enumerated() {
+                let d = distanceFromShipLine(r, p.center)
+                guard d < 1300 else { continue }
+                choices.append((i, Float(1 + p.tier * 2)))
+            }
+            if choices.isEmpty { choices = pois.indices.map { ($0, 1) } }
+            let total = choices.reduce(0) { $0 + $1.1 }
+            var pick = r.rng.range(0, total)
+            var chosen = choices[0].0
+            for c in choices {
+                pick -= c.1
+                if pick <= 0 {
+                    chosen = c.0
+                    break
+                }
+            }
+            let poi = pois[chosen]
+            let a = r.rng.range(0, 2 * .pi)
+            let at = poi.center + float3(cos(a), 0, sin(a)) * r.rng.range(0, poi.radius * 0.6)
+            for s in soldiers where s.squad == sq {
+                let spread = float3(Float(s.id % 3) - 1, 0, Float((s.id / 3) % 3) - 1) * 9
+                s.kit.dropTarget = at + spread
+            }
+        }
+    }
+
+    private func distanceFromShipLine(_ r: RoyaleState, _ p: float3) -> Float {
+        let a = float2(r.shipStart.x, r.shipStart.z), b = float2(r.shipEnd.x, r.shipEnd.z), q = float2(p.x, p.z)
+        let t = simd_clamp(dot(q - a, b - a) / length_squared(b - a), 0, 1)
+        return length(q - (a + (b - a) * t))
+    }
+
+    // MARK: each frame
+
+    func updateRoyale(dt: Float) {
+        guard let r = royale else { return }
+        r.time += dt
+        switch r.phase {
+        case .dropship:
+            r.shipT += dt * r.shipSpeed / r.shipLength
+            let aboard = soldiers.filter { $0.kit.aboard }
+            for s in aboard {
+                s.pos = r.shipPos
+                s.vel = r.shipDir * r.shipSpeed
+            }
+            // Bots leave when the ship is as close to their target as it will get.
+            for s in aboard where !s.isPlayer || playerAutopilot {
+                if shouldBotJump(s, r) { leaveShip(s, r) }
+            }
+            if r.shipT >= 1 {
+                for s in soldiers where s.kit.aboard { leaveShip(s, r) }
+            }
+            if !soldiers.contains(where: { $0.kit.aboard }) { r.phase = .live }
+            advanceRing(r, dt: dt)
+        case .live:
+            if r.shipT < 1 { r.shipT += dt * r.shipSpeed / r.shipLength }
+            advanceRing(r, dt: dt)
+            ringDamage(r, dt: dt)
+        case .ended:
+            if r.shipT < 1 { r.shipT += dt * r.shipSpeed / r.shipLength }
+            resultsTime += 0
+        }
+    }
+
+    private func shouldBotJump(_ s: Soldier, _ r: RoyaleState) -> Bool {
+        // The player's squadmates jump with the player.
+        if s.squad == player.squad && player.isPlayer && !playerAutopilot { return !player.kit.aboard }
+        guard let t = s.kit.dropTarget else { return r.shipT > 0.5 }
+        let ahead = dot(float2(t.x - s.pos.x, t.z - s.pos.z), float2(r.shipDir.x, r.shipDir.z))
+        return ahead < 60 + Float(s.id % 3) * 4
+    }
+
+    /// Off the ship and into a skydive, with the ship's speed.
+    func leaveShip(_ s: Soldier, _ r: RoyaleState) {
+        guard s.kit.aboard else { return }
+        s.kit.aboard = false
+        s.pos = r.shipPos - float3(0, 4, 0) + float3(Float(s.id % 3) - 1, 0, 0) * 2
+        beginSkydive(s, velocity: r.shipDir * r.shipSpeed * 0.6)
+        if s === player {
+            // Squadmates follow the player down.
+            for m in soldiers where m.squad == s.squad && m !== s {
+                m.kit.dropTarget = nil
+            }
+        }
+    }
+
+    /// The player asked to jump out.
+    func playerJump() {
+        guard let r = royale, r.phase == .dropship, player.kit.aboard else { return }
+        leaveShip(player, r)
+    }
+
+    private func advanceRing(_ r: RoyaleState, dt: Float) {
+        guard r.stage < r.stages.count else { return }
+        r.stageT += dt
+        let s = r.stages[r.stage]
+        if !r.shrinking {
+            if r.stageT >= s.wait * r.pace {
+                r.shrinking = true
+                r.stageT = 0
+                r.fromCenter = r.center
+                r.fromRadius = r.radius
+                r.log.append(String(format: "%.0fs: ring %d closing to %.0f m", r.time, r.stage + 1, r.nextRadius))
+            }
+        } else {
+            let t = saturate(r.stageT / (s.shrink * r.pace))
+            r.center = r.fromCenter + (r.nextCenter - r.fromCenter) * t
+            r.radius = r.fromRadius + (r.nextRadius - r.fromRadius) * t
+            r.damage = s.damage
+            if t >= 1 {
+                r.shrinking = false
+                r.stageT = 0
+                r.stage += 1
+                pickNextRing(r)
+            }
+        }
+    }
+
+    private func ringDamage(_ r: RoyaleState, dt: Float) {
+        for s in soldiers where s.alive && !s.kit.aboard && r.outside(s.pos) {
+            // The ring burns health straight through shields.
+            s.health -= r.damage * dt
+            s.kit.ringDamageTaken += r.damage * dt
+            if s.health <= 0 { kill(s, by: nil, weapon: "Ring", headshot: false) }
+        }
+    }
+
+    /// After a death: has a squad been wiped out, and is it over?
+    func royaleDeath(_ v: Soldier) {
+        guard let r = royale, r.phase != .ended else { return }
+        // Their kit spills where they fell.
+        dropKit(v, r)
+        let squad = v.squad
+        if !soldiers.contains(where: { $0.squad == squad && $0.alive }) {
+            let place = r.squadsLeft
+            for s in soldiers where s.squad == squad { s.kit.placement = place }
+            r.squadsLeft -= 1
+            r.log.append(String(format: "%.0fs: squad %d out, #%d (%d left)", r.time, squad, place, r.squadsLeft))
+        }
+        if r.squadsLeft <= 1 {
+            let winner = soldiers.first { $0.alive }?.squad ?? squad
+            r.winnerSquad = winner
+            for s in soldiers where s.squad == winner { s.kit.placement = 1 }
+            r.phase = .ended
+            r.endedAt = r.time
+            matchOver = true
+            phase = .ended
+            let mine = winner == player.squad
+            banner = mine ? "LAST SQUAD STANDING" : "SQUAD \(winner + 1) WINS"
+            bannerSub = mine ? "Your squad won the match" : "Your squad finished #\(player.kit.placement)"
+            bannerColor = mine ? float4(1, 0.85, 0.3, 1) : float4(0.9, 0.9, 0.9, 1)
+            r.log.append(String(format: "%.0fs: squad %d wins", r.time, winner))
+        }
+    }
+
+    private func dropKit(_ v: Soldier, _ r: RoyaleState) {
+        var spot = 0
+        func put(_ item: LootItem) {
+            var it = item
+            let a = Float(spot) * 2.4
+            it.pos = v.pos + float3(cos(a), 0, sin(a)) * (0.5 + Float(spot) * 0.08)
+            it.pos.y = world.groundHeight(at: it.pos + float3(0, 1, 0))
+            r.addLoot(it)
+            spot += 1
+        }
+        for t in [AmmoType.light, .heavy, .marksman] where v.kit.ammo[t.rawValue] > 0 {
+            put(LootItem(type: t.loot, count: v.kit.ammo[t.rawValue], pos: v.pos))
+        }
+        for c in Consumable.allCases where v.kit.consumables[c.rawValue] > 0 {
+            put(LootItem(type: c.loot, count: v.kit.consumables[c.rawValue], pos: v.pos))
+        }
+        if v.kit.plate > 0 { put(LootItem(type: [.plate1, .plate2, .plate3][v.kit.plate - 1], pos: v.pos)) }
+        if v.grenades > 0 { put(LootItem(type: .frag, count: v.grenades, pos: v.pos)) }
+        if let p = v.primary { put(LootItem(type: .gun, gun: p, pos: v.pos)) }
+        if v.hasSidearm && v.sidearm != .pistol { put(LootItem(type: .gun, gun: v.sidearm, pos: v.pos)) }
+        v.kit = RoyaleKit()
+    }
+
+    // MARK: per soldier, around each simulated command
+
+    /// Ammunition lives in the kit; the guns' `reserve` is a view of it for the duration of a command.
+    func royaleBefore(_ s: Soldier, cmd: inout UserCmd, dt: Float) -> [Int] {
+        for i in 0..<2 {
+            let k: WeaponKind? = i == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)
+            s.reserve[i] = k.map { s.kit.ammo[AmmoType.of($0).rawValue] } ?? 0
+        }
+        // Using a heal: slow and no shooting, and anything else that takes the hands stops it.
+        if let c = s.kit.using {
+            if cmd.fire || cmd.reload || cmd.selectSlot != nil || cmd.grenade {
+                s.kit.using = nil
+            } else {
+                cmd.fire = false
+                cmd.firePressed = false
+                cmd.forward *= 0.45
+                cmd.strafe *= 0.45
+                s.kit.useT += dt
+                if s.kit.useT >= c.useTime { finishUsing(s, c) }
+            }
+        }
+        return s.reserve
+    }
+
+    func royaleAfter(_ s: Soldier, before: [Int]) {
+        for i in 0..<2 {
+            let k: WeaponKind? = i == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)
+            guard let kind = k else { continue }
+            let spent = before[i] - s.reserve[i]
+            if spent > 0 {
+                let a = AmmoType.of(kind).rawValue
+                s.kit.ammo[a] = Swift.max(0, s.kit.ammo[a] - spent)
+            }
+        }
+        guard s.alive, let r = royale else { return }
+        // Walking over ammo, heals and grenades takes them, while there's room.
+        r.eachLoot(near: s.pos + float3(0, 0.4, 0), within: 1.3) { i in
+            let item = r.loot[i]
+            guard item.type.walkOver, abs(item.pos.y - s.pos.y) < 1.4 else { return }
+            take(i, by: s, r)
+        }
+    }
+
+    func startUsing(_ s: Soldier, _ c: Consumable) {
+        guard s.kit.consumables[c.rawValue] > 0, s.kit.using == nil, s.alive else { return }
+        if c.heals > 0 && s.health >= 100 { return }
+        if c.shields > 0 && (s.kit.plate == 0 || s.kit.shield >= s.kit.maxShield) { return }
+        s.kit.using = c
+        s.kit.useT = 0
+        s.reloadT = 0
+        s.scoped = false
+    }
+
+    private func finishUsing(_ s: Soldier, _ c: Consumable) {
+        s.kit.using = nil
+        s.kit.consumables[c.rawValue] -= 1
+        s.health = Swift.min(100, s.health + c.heals)
+        s.kit.shield = Swift.min(s.kit.maxShield, s.kit.shield + c.shields)
+        if s === player { onSound?(.pickup) }
+    }
+
+    /// What Use would pick up: the nearest gun or plate in reach and roughly in view.
+    func royaleUseTarget(_ s: Soldier) -> Int? {
+        guard let r = royale else { return nil }
+        var best: Int?
+        var bestScore = Float.greatestFiniteMagnitude
+        let eye = s.eye, fwd = s.forward
+        r.eachLoot(near: s.pos, within: 2.4) { i in
+            let item = r.loot[i]
+            let to = item.pos + float3(0, 0.15, 0) - eye
+            let d = length(to)
+            let facing = dot(to / Swift.max(d, 0.01), fwd)
+            guard facing > 0.55 || d < 1.1 else { return }
+            let score = d * (2 - facing)
+            if score < bestScore {
+                bestScore = score
+                best = i
+            }
+        }
+        return best
+    }
+
+    func royaleUse(_ s: Soldier) -> Bool {
+        guard let r = royale, let i = royaleUseTarget(s) else { return false }
+        return take(i, by: s, r)
+    }
+
+    @discardableResult
+    private func take(_ i: Int, by s: Soldier, _ r: RoyaleState) -> Bool {
+        var item = r.loot[i]
+        guard !item.taken else { return false }
+        switch item.type {
+        case .gun:
+            let def = WeaponDef.def(item.gun)
+            let slotIndex = def.isHandgun ? 1 : 0
+            let had: WeaponKind? = slotIndex == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)
+            if let old = had {
+                // Swapped: the old gun goes down where the new one was, keeping its magazine as rounds.
+                let a = AmmoType.of(old)
+                s.kit.ammo[a.rawValue] = Swift.min(a.carryMax, s.kit.ammo[a.rawValue] + s.mag[slotIndex])
+                r.addLoot(LootItem(type: .gun, gun: old, pos: item.pos + float3(0.3, 0, -0.3)))
+            }
+            s.equip(item.gun, mag: def.magazine, reserve: s.kit.ammo[AmmoType.of(item.gun).rawValue])
+            item.taken = true
+        case .lightAmmo, .heavyAmmo, .marksmanAmmo:
+            let a = [LootType.lightAmmo: AmmoType.light, .heavyAmmo: .heavy, .marksmanAmmo: .marksman][item.type]!
+            let room = a.carryMax - s.kit.ammo[a.rawValue]
+            guard room > 0 else { return false }
+            let got = Swift.min(room, item.count)
+            s.kit.ammo[a.rawValue] += got
+            item.count -= got
+            item.taken = item.count <= 0
+        case .plate1, .plate2, .plate3:
+            let level = item.type == .plate1 ? 1 : item.type == .plate2 ? 2 : 3
+            guard level > s.kit.plate else { return false }
+            if s.kit.plate > 0 { r.addLoot(LootItem(type: [.plate1, .plate2, .plate3][s.kit.plate - 1], pos: item.pos + float3(0.3, 0, 0.3))) }
+            // A new plate comes charged as far as the old one was, and a fresh one with a little.
+            s.kit.plate = level
+            s.kit.shield = Swift.max(s.kit.shield, 25)
+            item.taken = true
+        case .patch, .medpack, .cell, .battery:
+            let c = [LootType.patch: Consumable.patch, .medpack: .medpack, .cell: .cell, .battery: .battery][item.type]!
+            let room = c.carryMax - s.kit.consumables[c.rawValue]
+            guard room > 0 else { return false }
+            let got = Swift.min(room, item.count)
+            s.kit.consumables[c.rawValue] += got
+            item.count -= got
+            item.taken = item.count <= 0
+        case .frag:
+            guard s.grenades < 3 else { return false }
+            let got = Swift.min(3 - s.grenades, item.count)
+            s.grenades += got
+            item.count -= got
+            item.taken = item.count <= 0
+        }
+        r.loot[i] = item
+        if s === player { onSound?(.pickup) }
+        return true
+    }
+
+    /// Damage to a soldier in a royale match comes off the shield first.
+    func royaleAbsorb(_ v: Soldier, _ dmg: Float) -> Float {
+        guard v.kit.shield > 0 else { return dmg }
+        let soaked = Swift.min(v.kit.shield, dmg)
+        v.kit.shield -= soaked
+        return dmg - soaked
+    }
+}

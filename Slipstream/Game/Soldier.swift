@@ -305,6 +305,8 @@ struct UserCmd {
     var grenade = false
     /// Throw a flashbang. The grenade button throws one too, once there is no frag left to throw.
     var flash = false
+    /// Royale: start using a heal (a `Consumable` raw value).
+    var heal: Int? = nil
 }
 
 /// A piece of a soldier that bullets hit: a capsule, or a ball where the ends meet, in the soldier's own space (x
@@ -358,6 +360,9 @@ final class Soldier {
     /// Eases the camera after a prediction correction, so small fixes aren't visible as a jump.
     var visualOffset = float3.zero
     var brain: BotBrain?
+    /// Royale: the squad they fight for, and what they carry.
+    var squad = 0
+    var kit = RoyaleKit()
 
     var pos = float3.zero
     var vel = float3.zero

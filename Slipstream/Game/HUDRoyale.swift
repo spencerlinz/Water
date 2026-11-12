@@ -1,0 +1,260 @@
+import Foundation
+import simd
+
+/// The royale screen: ring and squad counts at the top, a minimap, your squad and your own health and shield at the
+/// bottom left, guns and heals at the bottom right, and the full map on demand.
+extension HUD {
+    func drawRoyale(_ ui: UIBatch, dt: Float, cameraYaw: Float, showMap: Bool) {
+        guard let r = game.royale, let p = game.player else { return }
+        let W = ui.size.x, H = ui.size.y
+
+        if p.alive && !p.kit.aboard {
+            if p.scoped { drawScope(ui) } else { drawCrosshair(ui, for: p) }
+        } else if !p.alive {
+            drawSpectating(ui, dt: dt)
+        }
+
+        // Top: the ring's clock and how many are left.
+        let stageText: String
+        if r.stage >= r.stages.count {
+            stageText = "FINAL RING"
+        } else if r.shrinking {
+            stageText = "RING \(r.stage + 1) CLOSING  \(clock(r.timeToNextEvent()))"
+        } else {
+            stageText = "RING \(r.stage + 1) CLOSES IN  \(clock(r.timeToNextEvent()))"
+        }
+        let alive = game.soldiers.filter(\.alive).count
+        ui.rect(W * 0.5 - 230, 14, 460, 58, dim)
+        ui.text(stageText, W * 0.5, 20, size: 22, color: r.shrinking ? float4(1, 0.55, 0.35, 1) : white, align: .center)
+        ui.text("SQUADS \(r.squadsLeft)    ALIVE \(alive)    KILLS \(p.kills)", W * 0.5, 47, size: 16, color: float4(1, 1, 1, 0.75), align: .center)
+
+        if p.alive && r.outside(p.pos) && !p.kit.aboard {
+            let a = 0.55 + 0.45 * sin(pulse * 6)
+            ui.text("OUTSIDE THE RING  -\(Int(r.damage)) HP/s", W * 0.5, H * 0.3, size: 26, color: float4(0.5, 0.75, 1, a), align: .center)
+            ui.gradient(0, 0, W, H * 0.12, top: float4(0.1, 0.3, 0.9, 0.35), bottom: float4(0, 0, 0, 0))
+            ui.gradient(0, H * 0.88, W, H * 0.12, top: float4(0, 0, 0, 0), bottom: float4(0.1, 0.3, 0.9, 0.35))
+        }
+
+        if p.kit.aboard {
+            ui.rect(W * 0.5 - 260, H * 0.72, 520, 64, dim)
+            ui.text("\(inputName(.jump))  JUMP", W * 0.5, H * 0.72 + 6, size: 30, color: float4(1, 0.85, 0.35, 1), align: .center)
+            let left = (1 - r.shipT) * r.shipLength / r.shipSpeed
+            ui.text("The ship leaves the map in \(clock(left)). Look down to dive, level to glide.", W * 0.5, H * 0.72 + 40, size: 15, color: float4(1, 1, 1, 0.8), align: .center)
+        }
+
+        drawRoyaleMinimap(ui, r, p)
+        drawKillFeedBelowMap(ui)
+        if p.alive && !p.kit.aboard {
+            drawSquadAndVitals(ui, r, p)
+            drawRoyaleKit(ui, p)
+            drawLootPrompt(ui, r, p)
+        }
+        drawBanner(ui)
+        if game.hitMarker > 0 { drawHitMarker(ui) }
+        if let from = p.lastHitFrom, p.hurtFlash > 0.02, p.alive { drawDamageArrow(ui, from: from, yaw: cameraYaw) }
+        if showMap || p.kit.aboard || r.phase == .ended { drawFullMap(ui, r, p, small: p.kit.aboard && !showMap) }
+        if game.matchOver { drawResults(ui, r, p) }
+        drawGameChat(ui, dt: dt)
+        drawVoice(ui)
+    }
+
+    private func drawKillFeedBelowMap(_ ui: UIBatch) {
+        // The feed sits under the minimap on the right.
+        ui.setTransform(scale: float2(1, 1), about: .zero, offset: float2(0, 250))
+        drawKillFeed(ui)
+        ui.clearTransform()
+    }
+
+    // MARK: minimap
+
+    private func drawRoyaleMinimap(_ ui: UIBatch, _ r: RoyaleState, _ p: Soldier) {
+        let size: Float = 230, span: Float = 700
+        let ox = ui.size.x - size - 20, oy: Float = 20
+        let center = p.kit.aboard ? r.shipPos : p.pos
+        let scale = size / span
+        func at(_ q: float2) -> float2 { float2(ox + size * 0.5 + (q.x - center.x) * scale, oy + size * 0.5 + (q.y - center.z) * scale) }
+        ui.rect(ox, oy, size, size, float4(0.05, 0.07, 0.09, 0.72))
+        ui.frame(ox, oy, size, size, 1.5, float4(1, 1, 1, 0.25))
+        drawRings(ui, r, at: at, scale: scale, clip: (ox, oy, size, size))
+        for poi in r.layout.pois {
+            let q = at(float2(poi.center.x, poi.center.z))
+            guard q.x > ox + 10 && q.x < ox + size - 10 && q.y > oy + 8 && q.y < oy + size - 16 else { continue }
+            ui.text(poi.name.uppercased(), q.x, q.y - 7, size: 11, color: float4(1, 1, 1, 0.6), align: .center)
+        }
+        for s in game.soldiers where s.squad == p.squad && s.alive && s !== p && !s.kit.aboard {
+            let q = at(float2(s.pos.x, s.pos.z))
+            guard q.x > ox && q.x < ox + size && q.y > oy && q.y < oy + size else { continue }
+            ui.disc(q, 4, squadColor(s))
+        }
+        let q = at(float2(center.x, center.z))
+        let d = float2(-sin(p.yaw), -cos(p.yaw))
+        let rr = float2(-d.y, d.x)
+        ui.quad(q + d * 9, q + d * 9, q - d * 5 + rr * 5, q - d * 5 - rr * 5, color: white)
+    }
+
+    /// The current ring (solid) and the next one (thin), as polylines clipped to a panel.
+    private func drawRings(_ ui: UIBatch, _ r: RoyaleState, at: (float2) -> float2, scale: Float, clip: (Float, Float, Float, Float)) {
+        func circle(_ c: float2, _ radius: Float, _ width: Float, _ color: float4) {
+            let n = 96
+            for k in 0..<n {
+                let a0 = Float(k) / Float(n) * 2 * .pi, a1 = Float(k + 1) / Float(n) * 2 * .pi
+                let p0 = at(c + float2(cos(a0), sin(a0)) * radius), p1 = at(c + float2(cos(a1), sin(a1)) * radius)
+                let inside = { (q: float2) in q.x >= clip.0 && q.x <= clip.0 + clip.2 && q.y >= clip.1 && q.y <= clip.1 + clip.3 }
+                if inside(p0) && inside(p1) { ui.line(p0, p1, width, color) }
+            }
+        }
+        circle(r.center, r.radius, 2.5, float4(0.35, 0.65, 1, 0.95))
+        if r.stage < r.stages.count { circle(r.nextCenter, r.nextRadius, 1.5, float4(1, 1, 1, 0.85)) }
+    }
+
+    func squadColor(_ s: Soldier) -> float4 {
+        [float4(1, 0.82, 0.3, 1), float4(0.45, 0.85, 1, 1), float4(0.6, 1, 0.55, 1), float4(1, 0.55, 0.8, 1)][s.id % 4]
+    }
+
+    // MARK: full map
+
+    private func drawFullMap(_ ui: UIBatch, _ r: RoyaleState, _ p: Soldier, small: Bool) {
+        let L = r.layout.playable
+        let side = small ? Swift.min(ui.size.y * 0.42, 420) : Swift.min(ui.size.y * 0.8, ui.size.x * 0.6)
+        let ox = small ? 20 : (ui.size.x - side) * 0.5, oy = small ? 20 : (ui.size.y - side) * 0.5
+        let span = Swift.max(L.max.x - L.min.x, L.max.z - L.min.z)
+        let scale = side / span
+        func at(_ q: float2) -> float2 { float2(ox + (q.x - L.min.x) * scale, oy + (q.y - L.min.z) * scale) }
+        ui.rect(ox, oy, side, side, float4(0.06, 0.08, 0.1, 0.86))
+        // The ground, coarsely: water blue, high ground lighter.
+        let n = small ? 40 : 64
+        let cell = side / Float(n)
+        for j in 0..<n {
+            for i in 0..<n {
+                let x = L.min.x + (Float(i) + 0.5) / Float(n) * span, z = L.min.z + (Float(j) + 0.5) / Float(n) * span
+                if game.world.waterLevel(x, z) != nil {
+                    ui.rect(ox + Float(i) * cell, oy + Float(j) * cell, cell + 0.5, cell + 0.5, float4(0.12, 0.3, 0.45, 0.9))
+                } else if let t = game.world.terrain {
+                    let h = saturate(t.height(x, z) / Swift.max(t.maxHeight, 1))
+                    ui.rect(ox + Float(i) * cell, oy + Float(j) * cell, cell + 0.5, cell + 0.5, float4(0.2 + h * 0.25, 0.24 + h * 0.22, 0.18 + h * 0.15, 0.85))
+                }
+            }
+        }
+        ui.frame(ox, oy, side, side, 2, float4(1, 1, 1, 0.3))
+        // The ship's line.
+        if r.shipT < 1 {
+            ui.line(at(float2(r.shipStart.x, r.shipStart.z)), at(float2(r.shipEnd.x, r.shipEnd.z)), 2, float4(1, 0.85, 0.35, 0.7))
+            ui.disc(at(float2(r.shipPos.x, r.shipPos.z)), 5, float4(1, 0.85, 0.35, 1))
+        }
+        drawRings(ui, r, at: at, scale: scale, clip: (ox, oy, side, side))
+        for poi in r.layout.pois {
+            let q = at(float2(poi.center.x, poi.center.z))
+            ui.text(poi.name.uppercased(), q.x, q.y - 8, size: small ? 11 : 15, color: poi.tier >= 2 ? float4(1, 0.8, 0.45, 0.95) : float4(1, 1, 1, 0.8), align: .center)
+        }
+        for s in game.soldiers where s.squad == p.squad && s.alive && !s.kit.aboard {
+            ui.disc(at(float2(s.pos.x, s.pos.z)), s === p ? 6 : 4.5, squadColor(s))
+        }
+        if !small { ui.text("MAP", ox + side * 0.5, oy - 30, size: 22, align: .center) }
+    }
+
+    // MARK: squad and vitals
+
+    private func drawSquadAndVitals(_ ui: UIBatch, _ r: RoyaleState, _ p: Soldier) {
+        let H = ui.size.y
+        var y = H - 150
+        for s in game.soldiers where s.squad == p.squad && s !== p {
+            ui.rect(24, y, 250, 30, dim)
+            ui.disc(float2(36, y + 15), 5, s.alive ? squadColor(s) : float4(0.5, 0.5, 0.5, 1))
+            ui.text(s.name, 48, y + 2, size: 14, color: s.alive ? white : float4(1, 1, 1, 0.4))
+            if s.alive {
+                bar(ui, 150, y + 7, 110, 6, s.kit.shield / 100, shieldColor(s.kit.plate), s.kit.maxShield / 100)
+                bar(ui, 150, y + 16, 110, 6, s.health / 100, float4(0.92, 0.92, 0.92, 1), 1)
+            }
+            y -= 34
+        }
+        let by = H - 74
+        ui.rect(24, by, 330, 54, dim)
+        ui.text(p.name, 36, by + 4, size: 15, color: float4(1, 1, 1, 0.8))
+        ui.text(p.kit.plate > 0 ? "PLATE \(["I", "II", "III"][p.kit.plate - 1])" : "NO PLATE", 340, by + 4, size: 13, color: shieldColor(p.kit.plate), align: .right)
+        bar(ui, 36, by + 24, 306, 9, p.kit.shield / 100, shieldColor(p.kit.plate), p.kit.maxShield / 100)
+        let hpColor = p.health < 30 ? float4(1, 0.35, 0.3, 1) : float4(0.95, 0.95, 0.95, 1)
+        bar(ui, 36, by + 37, 306, 9, p.health / 100, hpColor, 1)
+    }
+
+    private func shieldColor(_ plate: Int) -> float4 {
+        [float4(0.5, 0.5, 0.5, 1), float4(0.92, 0.92, 0.92, 1), float4(0.35, 0.65, 1, 1), float4(0.75, 0.4, 1, 1)][Swift.min(Swift.max(plate, 0), 3)]
+    }
+
+    /// A bar in segments of 25, with `cap` of it available (the rest shown hollow).
+    private func bar(_ ui: UIBatch, _ x: Float, _ y: Float, _ w: Float, _ h: Float, _ frac: Float, _ color: float4, _ cap: Float) {
+        ui.rect(x, y, w * saturate(cap), h, float4(1, 1, 1, 0.12))
+        ui.rect(x, y, w * saturate(frac), h, color)
+        for k in 1..<4 { ui.rect(x + w * Float(k) / 4 - 1, y, 2, h, float4(0, 0, 0, 0.5)) }
+    }
+
+    // MARK: guns and heals
+
+    private func drawRoyaleKit(_ ui: UIBatch, _ p: Soldier) {
+        let W = ui.size.x, H = ui.size.y
+        let y = H - 74
+        ui.rect(W - 324, y, 300, 54, dim)
+        let w = p.weapon
+        ui.text(w.name, W - 312, y + 16, size: 17, color: float4(1, 1, 1, 0.8))
+        let mag = p.mag[p.slot]
+        ui.text("\(mag)", W - 104, y + 4, size: 40, color: mag <= p.magazineSize / 4 ? float4(1, 0.45, 0.35, 1) : white, align: .right)
+        ui.text("/ \(p.kit.ammo[AmmoType.of(w.kind).rawValue])", W - 96, y + 19, size: 20, color: float4(1, 1, 1, 0.65))
+        var iy = y - 26
+        if p.grenades > 0 {
+            ui.text("\(inputName(.fragSlot))  FRAG x\(p.grenades)", W - 28, iy, size: 14, color: float4(1, 1, 1, 0.6), align: .right)
+            iy -= 21
+        }
+        if p.hasSidearm {
+            ui.text("\(inputName(.sidearm))  \(WeaponDef.def(p.sidearm).name)", W - 28, iy, size: 14, color: float4(1, 1, 1, p.slot == 1 ? 0.95 : 0.45), align: .right)
+            iy -= 21
+        }
+        if let prim = p.primary {
+            ui.text("\(inputName(.primary))  \(WeaponDef.def(prim).name)", W - 28, iy, size: 14, color: float4(1, 1, 1, p.slot == 0 ? 0.95 : 0.45), align: .right)
+            iy -= 21
+        }
+        // Heals, each with its key.
+        let keys = ["5", "6", "7", "8"]
+        var hx = W * 0.5 - 220
+        for c in Consumable.allCases {
+            let n = p.kit.consumables[c.rawValue]
+            let col = c.heals > 0 ? float4(0.45, 1, 0.5, n > 0 ? 1 : 0.35) : float4(0.4, 0.7, 1, n > 0 ? 1 : 0.35)
+            ui.rect(hx, H - 52, 104, 34, dim)
+            ui.text("\(keys[c.rawValue])", hx + 8, H - 46, size: 13, color: float4(1, 1, 1, 0.55))
+            ui.text("\(c.name.uppercased())", hx + 24, H - 47, size: 11, color: col)
+            ui.text("x\(n)", hx + 24, H - 34, size: 13, color: float4(1, 1, 1, n > 0 ? 0.9 : 0.4))
+            hx += 110
+        }
+        if let c = p.kit.using {
+            let cx = W * 0.5, by = H * 0.62
+            ui.text("USING \(c.name.uppercased())", cx, by - 26, size: 18, align: .center)
+            ui.rect(cx - 130, by, 260, 10, dim)
+            ui.rect(cx - 128, by + 2, 256 * saturate(p.kit.useT / c.useTime), 6, c.heals > 0 ? float4(0.45, 1, 0.5, 1) : float4(0.4, 0.7, 1, 1))
+        }
+    }
+
+    private func drawLootPrompt(_ ui: UIBatch, _ r: RoyaleState, _ p: Soldier) {
+        guard let i = game.royaleUseTarget(p) else { return }
+        let item = r.loot[i]
+        let name = item.type == .gun ? WeaponDef.def(item.gun).name : item.type.name + (item.count > 1 ? " x\(item.count)" : "")
+        let cx = ui.size.x * 0.5, y = ui.size.y * 0.58
+        let text = "\(inputName(.use))  PICK UP  \(name.uppercased())"
+        let w = ui.measure(text, size: 18) + 30
+        ui.rect(cx - w * 0.5, y, w, 32, dim)
+        ui.rect(cx - w * 0.5, y, 4, 32, item.type.color)
+        ui.text(text, cx, y + 6, size: 18, align: .center)
+    }
+
+    // MARK: results
+
+    private func drawResults(_ ui: UIBatch, _ r: RoyaleState, _ p: Soldier) {
+        let W = ui.size.x, H = ui.size.y
+        let w: Float = 520, x = (W - w) * 0.5, y = H * 0.58
+        ui.rect(x, y, w, 150, float4(0.03, 0.04, 0.05, 0.85))
+        ui.text("PLACED #\(Swift.max(p.kit.placement, 1)) OF \(r.squadCount)", W * 0.5, y + 12, size: 26, color: float4(1, 0.85, 0.4, 1), align: .center)
+        var ly = y + 52
+        for s in game.soldiers where s.squad == p.squad {
+            ui.text(s.name, x + 30, ly, size: 17)
+            ui.text("\(s.kills) kills   \(Int(s.matchDamage)) damage", x + w - 30, ly, size: 17, color: float4(1, 1, 1, 0.75), align: .right)
+            ly += 28
+        }
+    }
+}

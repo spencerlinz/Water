@@ -3,7 +3,7 @@ import simd
 
 /// What a match is about. A map with capture areas is fought over as territory; one without is the charge game.
 enum GameMode {
-    case charge, territory
+    case charge, territory, royale
 }
 
 /// A piece of ground a team takes by standing in it with no enemy there, and can then come back to life in.
@@ -50,7 +50,7 @@ enum SoldierClass: Int, CaseIterable {
 }
 
 extension Game {
-    var mode: GameMode { map.areas.isEmpty ? .charge : .territory }
+    var mode: GameMode { royale != nil ? .royale : map.areas.isEmpty ? .charge : .territory }
 
     /// Each team starts a territory match with a hundred points for every point the lobby's POINTS TO WIN is set to:
     /// 500 at 5, 1000 at 10.

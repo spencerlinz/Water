@@ -182,6 +182,8 @@ final class Game {
     var hitMarkerHead = false
     var shake: Float = 0
     var playerAutopilot = false
+    /// The battle royale in progress, in a royale match.
+    var royale: RoyaleState?
 
     // Stats for the headless simulation check
     var statsShots = 0
@@ -664,6 +666,9 @@ final class Game {
         for i in killFeed.indices { killFeed[i].age += dt }
         killFeed.removeAll { $0.age > 7 }
 
+        if mode == .royale {
+            updateRoyale(dt: dt)
+        } else {
         switch phase {
         case .freeze:
             phaseTime -= dt
@@ -686,6 +691,7 @@ final class Game {
             if phaseTime <= 0 && !matchOver { startRound() }
         }
 
+        }
         if phase == .ended && bombPlanted && bombTimer > 0 {
             bombTimer = 0
         }
@@ -712,6 +718,13 @@ final class Game {
             s.hurtFlash = Swift.max(0, s.hurtFlash - dt * 2)
             if !s.alive {
                 s.vel = .zero
+                continue
+            }
+            // Aboard the dropship nobody moves: Jump leaves it.
+            if s.kit.aboard {
+                s.yaw = cmd.yaw
+                s.pitch = cmd.pitch
+                if s.isPlayer && !playerAutopilot && cmd.jump { playerJump() }
                 continue
             }
             simulate(s, cmd: &cmd, dt: dt)
@@ -764,6 +777,17 @@ final class Game {
             cmd.firePressed = false
             cmd.use = false
             cmd.grenade = false
+        }
+        if mode == .royale {
+            let before = royaleBefore(s, cmd: &cmd, dt: dt)
+            if let h = cmd.heal, h >= 0 && h < Consumable.allCases.count { startUsing(s, Consumable.allCases[h]) }
+            move(s, cmd: cmd, dt: dt)
+            if s.kit.using == nil { weaponLogic(s, cmd: cmd, dt: dt) }
+            let pressedUse = cmd.use && !s.useWasHeld
+            s.useWasHeld = cmd.use
+            if pressedUse { _ = royaleUse(s) }
+            royaleAfter(s, before: before)
+            return
         }
         move(s, cmd: cmd, dt: dt)
         weaponLogic(s, cmd: cmd, dt: dt)
@@ -1163,7 +1187,7 @@ final class Game {
         var best = wall?.t ?? maxRange
         var victim: Soldier?
         var zone = 0
-        for t in soldiers where t.alive && t.team != s.team {
+        for t in soldiers where t.alive && isEnemy(t, s) && !t.kit.aboard {
             if let (d, z) = hitTest(t, origin: origin, dir: dir, maxT: best) {
                 best = d
                 victim = t
@@ -1230,13 +1254,15 @@ final class Game {
         case 2: dmg *= 0.75
         default: break
         }
-        if v.armor > 0 {
+        if mode == .royale {
+            dmg = royaleAbsorb(v, dmg)
+        } else if v.armor > 0 {
             let reduced = dmg * w.armorPen
             v.armor = Swift.max(0, v.armor - (dmg - reduced) * 0.5)
             dmg = reduced
         }
         if zone == 0 && w.headshotKills { dmg = Swift.max(dmg, v.health) }
-        if v.team != s.team { s.credit(damage: Swift.min(dmg, Swift.max(v.health, 0)), headshot: zone == 0) }
+        if isEnemy(v, s) { s.credit(damage: Swift.min(dmg, Swift.max(v.health, 0)), headshot: zone == 0) }
         v.health -= dmg
         v.lastHitFrom = s.pos
         v.hurtFlash = 1
@@ -1271,24 +1297,24 @@ final class Game {
         v.reloadT = 0
         statsKills += 1
         // In a territory match everyone carries their class's kit: none of it is left lying about to pick up.
-        if mode != .territory { dropOnDeath(v) }
+        if mode == .charge { dropOnDeath(v) }
         onNetEvent?(.kill(killer: s.map { Int8($0.id) } ?? -1, victim: UInt8(v.id), weapon: weapon, headshot: headshot))
         if let s = s, s !== v {
             s.kills += 1
-            if s.team != v.team { s.creditKill() }
-            if s.team != v.team && mode == .territory {
+            if isEnemy(s, v) { s.creditKill() }
+            if isEnemy(s, v) && mode == .territory {
                 earn(s, Game.killPoints)
                 resupply(s)
             }
-            if s.team != v.team {
+            if isEnemy(s, v) {
                 award(s, .kill)
                 if headshot { award(s, .headshot) }
             }
-            if s.team != v.team { pay(s, reward ?? s.weapon.killReward, .kill) }
+            if isEnemy(s, v) { pay(s, reward ?? s.weapon.killReward, .kill) }
             if s === player { onSound?(.kill) }
             killFeed.append(KillEntry(killer: s.name, killerTeam: s.team, victim: v.name, victimTeam: v.team, weapon: weapon, headshot: headshot))
             // Ten in a row without dying, in a territory match, earns a flashbang: said after the kill that did it.
-            if s.team != v.team {
+            if isEnemy(s, v) {
                 s.streak += 1
                 if mode == .territory && s.streak % Game.streakForFlash == 0 { earnFlash(s) }
             }
@@ -1302,6 +1328,7 @@ final class Game {
             bombPos = float3(v.pos.x, world.groundHeight(at: v.pos + float3(0, 0.5, 0)), v.pos.z)
         }
         if defuser === v { defuser = nil }
+        if mode == .royale { royaleDeath(v) }
     }
 
     // MARK: objective

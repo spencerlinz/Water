@@ -19,6 +19,13 @@ if arguments.contains("--sign-build") {
         exit(1)
     }
 }
+if let i = arguments.firstIndex(of: "--royale-shots"), i + 1 < arguments.count {
+    RoyaleShots.run(directory: arguments[i + 1])
+    exit(0)
+}
+if arguments.contains("--royale-sim") {
+    exit(RoyaleSim.run() ? 0 : 1)
+}
 if arguments.contains("--update-test") {
     exit(UpdateTest.run() ? 0 : 1)
 }

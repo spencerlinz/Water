@@ -96,7 +96,14 @@ final class Presenter {
     var staticItems: [DrawItem]
     private var worldWeaponLight: [UInt16: float4] = [:]
     private let bombModel: Model
-    private var weaponModels: [Model] = []
+    var weaponModels: [Model] = []
+    lazy var lootBox = renderer.models.model("ammo_box")
+    lazy var dropshipModel: Model = {
+        let m = Material(albedo: renderer.textures.white, normal: renderer.textures.flatNormal, arm: renderer.textures.defaultARM)
+        m.metallic = 0.6
+        m.roughness = 0.5
+        return BoxModel.make(renderer.device, material: m, name: "dropship", boxes: BoxModel.dropshipBoxes())
+    }()
     private let lightSamples = hemisphereSamples(14)
 
     /// The camera's field of view in first person and while spectating, in degrees from the top of the screen to the
@@ -1150,7 +1157,7 @@ final class Presenter {
         if let c = cameraSoldierOverride { viewer = c; firstPerson = c.alive }
 
         if showLineUp && !lineUpPosesManual { updateLineUp(dt: dt) }
-        let shownSoldiers = showLineUp ? lineUpSoldiers : game.soldiers
+        let shownSoldiers = showLineUp ? lineUpSoldiers : game.soldiers.filter { !$0.kit.aboard }
         for s in shownSoldiers {
             followRemote(s, dt: dt)
             updatePose(s, dt: dt)
@@ -1389,6 +1396,7 @@ final class Presenter {
             let white = pow(Swift.min(1, eyes.blind / 1.3), 0.7) * 0.985
             if white > f.flash.w { f.flash = float4(1, 1, 1, white) }
         }
+        addRoyale(f)
     }
 
     private func addFlash(to list: inout [ParticleVertex], at p: float3, size: Float, right: float3, up: float3,

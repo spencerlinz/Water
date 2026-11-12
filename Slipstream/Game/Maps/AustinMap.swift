@@ -1571,7 +1571,13 @@ final class AustinGenerator {
             WaterBody(level: p.level, contains: { x, z in x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1 && t.height(x, z) < p.level }),
             WaterBody(level: level, contains: { x, z in t.height(x, z) < level }),
         ]
-        map.royale = RoyaleLayout(pois: pois, loot: b.loot, ziplines: ziplines, jumpTowers: jumpTowers,
+        // Drop the few loot spots that ended up inside something (a crate on a roof, a step): every one left can be
+        // stood at.
+        let loot = b.loot.filter { l in
+            !map.world.overlaps(AABB(min: l.position + float3(-0.3, 0.12, -0.3), max: l.position + float3(0.3, 1.0, 0.3)))
+                && l.position.y - map.world.groundHeight(at: l.position + float3(0, 0.3, 0), radius: 0.2) < 0.25
+        }
+        map.royale = RoyaleLayout(pois: pois, loot: loot, ziplines: ziplines, jumpTowers: jumpTowers,
                                   playable: AABB(min: float3(-1900, 0, -1900), max: float3(1900, 0, 1900)), dropHeight: 420)
         map.environment.skyFile = "sky.jpg"
         map.environment.fogColor = float3(0.70, 0.75, 0.82)

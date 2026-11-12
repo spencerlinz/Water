@@ -1,0 +1,43 @@
+name: Slipstream
+options:
+  bundleIdPrefix: com.spencerlinz
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    ENABLE_HARDENED_RUNTIME: NO
+    # The game logic is numeric; unoptimized Swift is far too slow to playtest.
+    SWIFT_OPTIMIZATION_LEVEL: "-O"
+    SWIFT_COMPILATION_MODE: wholemodule
+targets:
+  Slipstream:
+    type: application
+    platform: macOS
+    sources:
+      - path: Slipstream
+        excludes:
+          - "Engine/ShaderTypes.h"
+      - path: Slipstream/Engine/ShaderTypes.h
+        buildPhase: resources
+      - path: Shaders/Shaders.msl
+        buildPhase: resources
+      - path: Assets
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.spencerlinz.Slipstream
+        # build.sh sets this to the time of the build.
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_OBJC_BRIDGING_HEADER: Slipstream/Engine/ShaderTypes.h
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Config/Info-Additions.plist
+        INFOPLIST_KEY_NSPrincipalClass: NSApplication
+        INFOPLIST_KEY_CFBundleDisplayName: Slipstream
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.action-games

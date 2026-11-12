@@ -1,0 +1,647 @@
+import Foundation
+import simd
+
+enum Team: Int {
+    case attackers = 0, defenders = 1
+    var other: Team { self == .attackers ? .defenders : .attackers }
+    var name: String { self == .attackers ? "ATTACKERS" : "DEFENDERS" }
+    var color: float4 { self == .attackers ? float4(0.95, 0.62, 0.22, 1) : float4(0.40, 0.68, 1.0, 1) }
+}
+
+enum WeaponKind: Int, CaseIterable {
+    /// The raw value indexes `WeaponDef.all`. `rifle` is the attackers' AK, `carbine` the defenders' M4.
+    case pistol = 0, rifle, marksman, carbine, smg, heavyPistol, machineGun, frag
+}
+
+struct WeaponDef {
+    var kind: WeaponKind
+    var name: String
+    var model: String
+    var damage: Float
+    var headMultiplier: Float
+    var rangeFalloff: Float  // damage fraction lost per 10 m
+    var interval: Float
+    var automatic: Bool
+    var magazine: Int
+    var reserve: Int
+    var reloadTime: Float
+    var drawTime: Float
+    var price: Int
+    var spreadBase: Float
+    var spreadMove: Float
+    var heatPerShot: Float
+    var heatMax: Float
+    var kick: Float
+    var moveScale: Float
+    var killReward: Int
+    var armorPen: Float = 0.55  // fraction of the damage that gets through armor
+    /// A headshot kills outright, through a helmet and at any range.
+    var headshotKills = false
+
+    // Asset fit: the transform taking model space to weapon space (+X muzzle, +Y up, origin at grip)
+    var modelScale: Float
+    var modelRotation: float4x4
+    var gripOffset: float3     // grip position in rotated + scaled model space
+    var muzzle: float3         // muzzle tip in weapon space
+    var support: float3        // where the off hand closes, in weapon space
+    var viewOffset: float3     // grip position in view space while hip firing
+    var viewYaw: Float         // toe-in toward the crosshair
+    var viewPitch: Float = 0   // and muzzle up: a gun held below the eye still points at what it looks at
+    // The first-person arms. The middle of the shoulder line: forward, up and right of the eye; how far the body is
+    // turned, negative bringing the left shoulder forward; how much longer than life the upper arms are; and which way
+    // each elbow points, in the body's own space (forward, up, right).
+    var viewShoulders = float3(0.0, -0.21, 0.02)
+    var viewBlade: Float = -0.5
+    var viewReach: Float = 1.12
+    var viewLeftElbow = float3(-0.15, -1, -0.45)
+    var viewRightElbow = float3(-0.5, -0.8, 0.6)
+
+    /// How a hand closes around what it holds. Curls are degrees at each knuckle, base first. Each thumb
+    /// segment aims along the hand's own axes: (along the fingers, toward the thumb side, out of the palm).
+    /// `reach` and `depth` say where the middle of the closed fingers ends up: that far from the wrist along
+    /// the hand, and that far out of the palm.
+    struct HandShape {
+        var index: float3
+        var fingers: float3
+        var thumb: (float3, float3, float3)
+        var reach: Float
+        var depth: Float
+
+        /// Three fingers around a pistol grip, the index free for the trigger, the thumb lying forward along the far
+        /// side of the frame rather than wrapped over the top of it.
+        static let onGrip = HandShape(
+            index: float3(-24, 40, 26), fingers: float3(40, 54, 30),
+            thumb: (float3(0.3, 0.05, 0.95), float3(0.8, -0.05, 0.6), float3(0.96, -0.1, 0.25)), reach: 0.100, depth: 0.027)
+        /// The same around a thick grip that the fingers can't close as far on.
+        static let onThickGrip = HandShape(
+            index: float3(-24, 40, 26), fingers: float3(34, 48, 26),
+            thumb: (float3(0.3, 0.05, 0.95), float3(0.8, -0.05, 0.62), float3(0.96, -0.1, 0.28)), reach: 0.104, depth: 0.031)
+        /// Resting under a handguard: the gun lies along the open palm, the fingers reach forward under it with only
+        /// a slight curl, and the thumb runs forward and up the near side.
+        static let underHandguard = HandShape(
+            index: float3(4, 8, 5), fingers: float3(7, 11, 7),
+            thumb: (float3(0.5, 0.62, 0.6), float3(0.62, 0.58, 0.5), float3(0.72, 0.55, 0.4)), reach: 0.075, depth: 0.025)
+        /// Cupped under the other hand on a pistol: the fingers close up round the outside of its lower fingers, and
+        /// the thumb lies forward and in under the front of its fist, out of sight from behind the gun.
+        static let cupping = HandShape(
+            index: float3(36, 46, 26), fingers: float3(40, 50, 30),
+            thumb: (float3(0.3, 0.88, 0.36), float3(0.38, 0.85, 0.36), float3(0.45, 0.8, 0.4)), reach: 0.095, depth: 0.03)
+    }
+
+    /// One hand on the weapon. Where the wrist goes follows from the shape: the closed fingers wrap `center`.
+    struct Hold {
+        var center: float3     // weapon space; the left hand's is relative to `support`
+        var fingers: float3    // wrist toward the knuckles
+        var thumb: float3      // along the knuckles, little finger toward the index
+        var shape: HandShape
+
+        func wrist(leftHand: Bool) -> float3 {
+            let f = normalize(fingers)
+            let out = normalize(cross(f, thumb))   // left palm faces along this, right palm against it
+            return center - f * shape.reach + out * (leftHand ? -shape.depth : shape.depth)
+        }
+    }
+
+    /// Right hand: wrapped on the grip with the knuckle line along it, leaning with the grip. Left hand: on a long gun,
+    /// resting under the handguard with the gun along the open palm; on a pistol, cupped round the right.
+    struct Grip {
+        var right: Hold
+        var left: Hold
+    }
+
+    /// One-handed in first person. A grenade counts: it is only ever held for the moment of a throw.
+    var isHandgun: Bool { kind == .pistol || kind == .heavyPistol || kind == .frag }
+
+    /// The most the right wrist bends off the line of the hand in first person, in radians. A pistol's firing grip
+    /// keeps it straight, the gun carrying on the line of the forearm.
+    var viewWristBend: Float { isHandgun ? 0 : 0.35 }
+
+    /// A handgun's off hand: under the grip hand, palm up below the trigger guard, its fingers curled up round the
+    /// grip hand's lower fingers and its thumb forward along the frame. From behind the gun the grip hand hides most of
+    /// it. Relative to `support`, which sits to the left of the grip.
+    private static let cuppedHand = Hold(
+        center: float3(0.04, -0.045, 0.035), fingers: float3(0.0, 0.35, 0.94), thumb: float3(0.95, 0.1, -0.05), shape: .cupping)
+
+    /// The off hand under a long gun's handguard, centred where the handguard's bottom is. The game then fits it to
+    /// the gun's real shape so no finger sinks in (Presenter.holdWeapon).
+    private static func underneath(_ drop: Float, across: Float = 0) -> Hold {
+        Hold(center: float3(0, -drop, across), fingers: float3(0.85, 0.2, 0.48), thumb: float3(0.48, 0, -0.85), shape: .underHandguard)
+    }
+
+    var grip: Grip {
+        switch kind {
+        case .pistol:
+            return Grip(right: Hold(center: float3(-0.004, 0, 0), fingers: float3(0.99, -0.14, -0.06), thumb: float3(0.14, 0.99, 0), shape: .onGrip),
+                        left: WeaponDef.cuppedHand)
+        case .heavyPistol:
+            return Grip(right: Hold(center: float3(-0.008, -0.003, 0), fingers: float3(1.0, -0.035, -0.06), thumb: float3(0.035, 1.0, 0), shape: .onThickGrip),
+                        left: WeaponDef.cuppedHand)
+        case .rifle:
+            return Grip(right: Hold(center: float3(0, 0.02, 0), fingers: float3(0.966, -0.259, -0.18), thumb: float3(0.259, 0.966, 0), shape: .onGrip),
+                        left: WeaponDef.underneath(0.025))
+        case .carbine:
+            return Grip(right: Hold(center: float3(0.002, 0, 0), fingers: float3(0.866, -0.5, -0.18), thumb: float3(0.5, 0.866, 0), shape: .onGrip),
+                        left: WeaponDef.underneath(0.027))
+        case .smg:
+            return Grip(right: Hold(center: float3(-0.005, 0, 0), fingers: float3(0.951, -0.309, -0.18), thumb: float3(0.309, 0.951, 0), shape: .onGrip),
+                        left: WeaponDef.underneath(0.027))
+        case .frag:
+            return Grip(right: Hold(center: float3(-0.008, -0.004, 0), fingers: float3(0.98, -0.08, -0.06), thumb: float3(0.18, 0.98, 0), shape: .onThickGrip),
+                        left: WeaponDef.cuppedHand)
+        case .machineGun:
+            return Grip(right: Hold(center: float3(-0.005, 0, 0), fingers: float3(0.951, -0.309, -0.18), thumb: float3(0.309, 0.951, 0), shape: .onGrip),
+                        left: WeaponDef.underneath(0.032, across: -0.013))
+        case .marksman:
+            // No pistol grip: the hand takes the narrow wrist of the stock, thumb over the top.
+            return Grip(right: Hold(center: float3(-0.115, 0.006, -0.006), fingers: float3(0.95, -0.22, -0.2), thumb: float3(0.34, 0.94, 0), shape: .onGrip),
+                        left: WeaponDef.underneath(0.013, across: 0.006))
+        }
+    }
+
+    var align: float4x4 {
+        float4x4(translation: -gripOffset) * modelRotation * float4x4(scale: float3(repeating: modelScale))
+    }
+
+    static let all: [WeaponDef] = [pistol, rifle, marksman, carbine, smg, heavyPistol, machineGun, frag]
+    static func def(_ k: WeaponKind) -> WeaponDef { all[k.rawValue] }
+
+    /// Each team's assault rifle: the AK for attackers, the M4 for defenders.
+    static func teamRifle(_ team: Team) -> WeaponKind { team == .attackers ? .rifle : .carbine }
+
+    static let pistol = WeaponDef(
+        kind: .pistol, name: "P9 SIDEARM", model: "service_pistol",
+        damage: 31, headMultiplier: 3.6, rangeFalloff: 0.09,
+        interval: 0.16, automatic: false, magazine: 12, reserve: 48,
+        reloadTime: 2.0, drawTime: 0.45, price: 0,
+        spreadBase: 0.0055, spreadMove: 0.018, heatPerShot: 0.008, heatMax: 0.03, kick: 0.011,
+        moveScale: 1.0, killReward: 300,
+        modelScale: 1.0,
+        modelRotation: .identity,
+        gripOffset: float3(-0.066, 0.049, 0),
+        muzzle: float3(0.176, 0.067, 0),
+        support: float3(0.0, -0.01, -0.035),
+        viewOffset: float3(0.1, -0.085, -0.32), viewYaw: 0.05, viewPitch: 0.04)
+
+    static let rifle = WeaponDef(
+        kind: .rifle, name: "AKM RIFLE", model: "ak_rifle",
+        damage: 35, headMultiplier: 4, rangeFalloff: 0.04,
+        interval: 0.105, automatic: true, magazine: 30, reserve: 90,
+        reloadTime: 2.5, drawTime: 0.7, price: 2700,
+        spreadBase: 0.0034, spreadMove: 0.055, heatPerShot: 0.005, heatMax: 0.04, kick: 0.0115,
+        moveScale: 0.9, killReward: 300, armorPen: 0.6, headshotKills: true,
+        modelScale: 1.0,
+        modelRotation: .identity,
+        gripOffset: float3(-0.178, 0.107, -0.009),
+        muzzle: float3(0.618, 0.096, 0),
+        support: float3(0.295, 0.096, 0),
+        viewOffset: float3(0.165, -0.115, -0.33), viewYaw: 0.08, viewPitch: 0.02)
+
+    static let carbine = WeaponDef(
+        kind: .carbine, name: "M4 CARBINE", model: "m4_carbine",
+        // A headshot through a helmet leaves about 8 health up close: close, but not the AK's one shot.
+        damage: 31, headMultiplier: 5.4, rangeFalloff: 0.02,
+        interval: 0.09, automatic: true, magazine: 30, reserve: 90,
+        reloadTime: 2.3, drawTime: 0.65, price: 2900,
+        spreadBase: 0.0018, spreadMove: 0.048, heatPerShot: 0.0029, heatMax: 0.028, kick: 0.0068,
+        moveScale: 0.92, killReward: 300,
+        modelScale: 1.0,
+        modelRotation: .identity,
+        gripOffset: float3(-0.201, 0.103, 0),
+        muzzle: float3(0.631, 0.095, 0),
+        support: float3(0.28, 0.095, 0),
+        viewOffset: float3(0.165, -0.12, -0.33), viewYaw: 0.08, viewPitch: 0.02)
+
+    static let smg = WeaponDef(
+        kind: .smg, name: "MP5 SMG", model: "mp5_smg",
+        damage: 25, headMultiplier: 3.2, rangeFalloff: 0.1,
+        interval: 0.075, automatic: true, magazine: 30, reserve: 120,
+        reloadTime: 2.2, drawTime: 0.45, price: 1500,
+        // Sprayed, it stays close to a line: about a third of the scatter, climb and wander it used to have.
+        spreadBase: 0.0012, spreadMove: 0.0085, heatPerShot: 0.0009, heatMax: 0.0095, kick: 0.0016,
+        moveScale: 0.98, killReward: 600, armorPen: 0.45,
+        modelScale: 1.0,
+        modelRotation: .identity,
+        gripOffset: float3(-0.204, 0.136, 0.004),
+        muzzle: float3(0.495, 0.085, 0),
+        support: float3(0.26, 0.085, 0),
+        viewOffset: float3(0.16, -0.11, -0.34), viewYaw: 0.08, viewPitch: 0.02)
+
+    static let heavyPistol = WeaponDef(
+        kind: .heavyPistol, name: "DESERT EAGLE", model: "desert_eagle",
+        damage: 56, headMultiplier: 3.2, rangeFalloff: 0.06,
+        interval: 0.36, automatic: false, magazine: 7, reserve: 35,
+        reloadTime: 2.2, drawTime: 0.6, price: 700,
+        spreadBase: 0.0045, spreadMove: 0.032, heatPerShot: 0.016, heatMax: 0.04, kick: 0.03,
+        moveScale: 0.97, killReward: 300, armorPen: 0.78, headshotKills: true,
+        modelScale: 1.0,
+        modelRotation: .identity,
+        gripOffset: float3(-0.075, 0.056, 0),
+        muzzle: float3(0.212, 0.084, 0),
+        support: float3(0, -0.01, -0.035),
+        viewOffset: float3(0.1, -0.09, -0.33), viewYaw: 0.05, viewPitch: 0.04)
+
+    /// A hundred rounds and a fast cyclic rate, paid for in a long reload, a slow walk and poor accuracy on the move.
+    static let machineGun = WeaponDef(
+        kind: .machineGun, name: "M249 SAW", model: "m249_lmg",
+        // Like the M4, a headshot through a helmet leaves about 8 health up close.
+        damage: 30, headMultiplier: 5.1, rangeFalloff: 0.025,
+        interval: 0.08, automatic: true, magazine: 100, reserve: 200,
+        reloadTime: 5.2, drawTime: 1.05, price: 5200,
+        spreadBase: 0.006, spreadMove: 0.085, heatPerShot: 0.0034, heatMax: 0.055, kick: 0.0066,
+        moveScale: 0.78, killReward: 200, armorPen: 0.6,
+        modelScale: 1.0,
+        modelRotation: .identity,
+        gripOffset: float3(-0.139, 0.111, 0.018),
+        muzzle: float3(0.663, 0.085, 0),
+        support: float3(0.37, 0.04, 0),
+        viewOffset: float3(0.19, -0.14, -0.38), viewYaw: 0.08, viewPitch: 0.02)
+
+    /// Never carried in a slot. Only here so that the hand and the renderer can treat it like anything else held.
+    /// Its fuze points along the model's +X, so it stands upright through the rotation.
+    static let frag = WeaponDef(
+        kind: .frag, name: "FRAG", model: "frag_grenade",
+        damage: 0, headMultiplier: 1, rangeFalloff: 0,
+        interval: 1, automatic: false, magazine: 1, reserve: 0,
+        reloadTime: 1, drawTime: 0.3, price: 300,
+        spreadBase: 0, spreadMove: 0, heatPerShot: 0, heatMax: 0, kick: 0,
+        moveScale: 1, killReward: 300,
+        modelScale: 1.0,
+        modelRotation: float4x4(rotationZ: .pi / 2),
+        gripOffset: float3(-0.032, -0.013, 0.006),
+        muzzle: float3(0, 0.06, 0),
+        support: float3(0, -0.01, -0.035),
+        viewOffset: float3(0.12, -0.11, -0.40), viewYaw: 0.1)
+
+    static let marksman = WeaponDef(
+        kind: .marksman, name: "M62 MARKSMAN", model: "bolt_action_rifle_7_62",
+        damage: 118, headMultiplier: 3, rangeFalloff: 0.005,
+        interval: 1.35, automatic: false, magazine: 5, reserve: 25,
+        reloadTime: 3.4, drawTime: 0.95, price: 4750,
+        spreadBase: 0.06, spreadMove: 0.12, heatPerShot: 0, heatMax: 0.0, kick: 0.03,
+        moveScale: 0.82, killReward: 150, headshotKills: true,
+        modelScale: 0.85,
+        modelRotation: .identity,
+        gripOffset: float3(-0.148, 0.078, 0),
+        muzzle: float3(0.675, 0.052, 0),
+        support: float3(0.28, 0.05, -0.006),
+        viewOffset: float3(0.16, -0.105, -0.36), viewYaw: 0.08, viewPitch: 0.017)
+}
+
+struct UserCmd {
+    var forward: Float = 0
+    var strafe: Float = 0
+    var yaw: Float = 0
+    var pitch: Float = 0
+    var jump = false
+    var crouch = false
+    var walk = false
+    var fire = false
+    var firePressed = false
+    var reload = false
+    var use = false
+    var scopeToggle = false
+    var selectSlot: Int? = nil
+    var drop = false
+    var grenade = false
+    /// Throw a flashbang. The grenade button throws one too, once there is no frag left to throw.
+    var flash = false
+}
+
+/// A piece of a soldier that bullets hit: a capsule, or a ball where the ends meet, in the soldier's own space (x
+/// forward, y up, z right). Zone 0 is the head, 1 the body and arms, 2 the legs.
+struct HitCapsule {
+    var a: float3
+    var b: float3
+    var radius: Float
+    var zone: Int
+}
+
+/// Bullet-relevant proportions; soldiers have one stance-dependent standing height.
+enum Body {
+    static let standHeight: Float = 1.8
+    static let crouchHeight: Float = 1.22
+    static let standEye: Float = 1.65
+    static let crouchEye: Float = 1.08
+    static let halfWidth: Float = 0.3
+    /// Soldiers are athletes: a jump lifts the feet a metre, enough to land on a table (0.75 m) with time to
+    /// spare, though not on a 1.1 m crate without a step up.
+    static let gravity: Float = 17
+    static let jumpHeight: Float = 1.0
+    static let jumpSpeed: Float = (2 * gravity * jumpHeight).squareRoot()
+}
+
+final class Soldier {
+    let id: Int
+    var name: String
+    let team: Team
+    var isPlayer: Bool
+    /// How good this soldier is when a bot plays them: 0 a beginner, 1 sharp reactions and tight aim.
+    var skill: Float = 0.65
+    /// Played by someone on another machine: their input arrives over the network (host only).
+    var remoteControlled = false
+    /// The finish on each of their guns, by the gun's kind: 0 as it comes, otherwise a `WeaponSkin` id. Theirs to
+    /// choose, and what everyone sees them carrying.
+    var weaponSkins = [UInt8](repeating: 0, count: WeaponKind.allCases.count)
+    /// How many times this player has reached level 100. One or more, and they reload a little faster.
+    var stars = 0
+    /// The characters this player has given a red bandana (`Career.bandanaMask`). They wear it when they play as one.
+    var bandanas: UInt8 = 0
+    var veteran: Bool { stars > 0 }
+    /// How long this soldier takes to reload the gun in hand.
+    var reloadTime: Float { weapon.reloadTime * (veteran ? Career.veteranReload : 1) }
+    /// Their input as it arrived, each with the time it covered on their machine and its number.
+    var pendingCommands: [(cmd: UserCmd, dt: Float, seq: UInt32)] = []
+    /// The newest of their commands the host has played, which is what it tells them it has.
+    var appliedCommand: UInt32 = 0
+    /// Time the host owes their input: what has passed here that none of their commands has been played for yet.
+    var inputCredit: Float = 0
+    /// Eases the camera after a prediction correction, so small fixes aren't visible as a jump.
+    var visualOffset = float3.zero
+    var brain: BotBrain?
+
+    var pos = float3.zero
+    var vel = float3.zero
+    var yaw: Float = 0
+    var pitch: Float = 0
+    var onGround = true
+    var crouch: Float = 0
+    var wantsCrouch = false
+    var moveStepAccum: Float = 0
+
+    var health: Float = 100
+    var armor: Float = 0
+    var alive = true
+    var money = 800
+    var kills = 0
+    var deaths = 0
+    /// This round only, for the cards shown after it. Damage is what actually came off the enemy's health.
+    var roundKills = 0
+    var roundDamage: Float = 0
+    var roundHeadshots = 0
+    /// The same over the whole match, for the cards at its end. Unlike `kills`, a teammate killed doesn't count.
+    var matchKills = 0
+    var matchDamage: Float = 0
+    var matchHeadshots = 0
+
+    /// Counts damage done to an enemy toward this round's cards and the match's.
+    func credit(damage: Float, headshot: Bool = false) {
+        roundDamage += damage
+        matchDamage += damage
+        if headshot {
+            roundHeadshots += 1
+            matchHeadshots += 1
+        }
+    }
+
+    /// Counts an enemy killed toward this round's cards and the match's.
+    func creditKill() {
+        roundKills += 1
+        matchKills += 1
+    }
+
+    var primary: WeaponKind? = nil
+    var sidearm: WeaponKind = .pistol
+    /// Territory matches: the class they are, the one they will be the next time they come back, and whether that
+    /// is to be at their team's own end rather than the front.
+    var soldierClass = SoldierClass.rifleman
+    var wantedClass = SoldierClass.rifleman
+    /// The area they asked to come back in, or -1 for wherever is nearest the fighting.
+    var spawnChoice = -1
+    /// Territory progress, for one match: which classes they have opened (a bit each), how far each is upgraded
+    /// (0 to 4), points earned and not yet spent, and how many advances they have taken, which sets the next one's price.
+    var classUnlocked: UInt8 = 0
+    var classLevel = [0, 0, 0, 0]
+    var xp = 0
+    var advancesTaken = 0
+    /// A bigger magazine for the primary, from upgrades. 0 leaves it as the gun comes.
+    var bigMagazine = 0
+    /// How many times each gun has been upgraded in a charge match, by slot: the main gun, then the sidearm. It is
+    /// the gun's, and goes where the gun goes (`Game.upgradeGun`).
+    var gunLevel = [0, 0]
+    var magazineSize: Int { magazineSize(of: slot) }
+    /// What the magazine of the gun in a slot holds, whichever is in hand.
+    func magazineSize(of slot: Int) -> Int {
+        if slot == 0 {
+            if bigMagazine > 0 { return bigMagazine }
+            return Game.upgradedMagazine(primary.map { WeaponDef.def($0).magazine } ?? 0, level: gunLevel[0])
+        }
+        return Game.upgradedMagazine(WeaponDef.def(sidearm).magazine, level: gunLevel[1])
+    }
+    /// Seconds since they died, and whether a wave of the returning dead went without them: see `Game.deathWatch`.
+    var deadFor: Float = 0
+    var missedWave = false
+    var grenades = 0
+    /// A grenade taken in hand to throw with the trigger, like a gun: 0 none, 1 a frag, 2 a flashbang.
+    var grenadeInHand: UInt8 = 0
+    /// Flashbangs carried, and whether the grenade leaving the hand just now is one.
+    var flashbangs = 0
+    var throwingFlash = false
+    /// Seconds of blindness and of deafness left, from a flashbang.
+    var blind: Float = 0
+    var deaf: Float = 0
+    /// Enemies killed since they last died.
+    var streak = 0
+    /// Their own money, put by while their team has the underdog bonus and they have the most there is to spend.
+    /// What they earn in that round goes here, and it is theirs again when the round ends.
+    var bank: Int?
+    /// Time left in a throw: pin out, arm back. The grenade leaves the hand when this runs out.
+    var throwT: Float = 0
+    /// Where a bot means its next throw to land. A person's goes where they are looking.
+    var grenadeTarget: float3?
+    /// A soldier can drop their sidearm while they have a primary. `sidearm` then only remembers the last one.
+    var hasSidearm = true
+    var useWasHeld = false
+    var slot = 1 // 0 primary, 1 sidearm
+    var mag = [0, WeaponDef.pistol.magazine]
+    var reserve = [0, WeaponDef.pistol.reserve]
+    var cooldown: Float = 0
+    var reloadT: Float = 0
+    var drawT: Float = 0
+    var heat: Float = 0
+    var recoil = float2.zero
+    var shotIndex = 0
+    var scoped = false
+    var triggerHeld = false
+
+    var hasBomb = false
+    var plantT: Float = 0
+    var defuseT: Float = 0
+
+    // Presentation
+    var anim = SoldierAnim()
+    var skyVis: Float = 1
+    var lampLight = float3.zero
+    var lightTimer: Float = 0
+    var lastHitFrom: float3? = nil
+    var hurtFlash: Float = 0
+
+    init(id: Int, name: String, team: Team, isPlayer: Bool) {
+        self.id = id
+        self.name = name
+        self.team = team
+        self.isPlayer = isPlayer
+    }
+
+    var hasPrimary: Bool { primary != nil }
+
+    /// Empties a slot and puts the other weapon in hand.
+    func remove(slot removed: Int) {
+        if removed == 0 { primary = nil } else { hasSidearm = false }
+        gunLevel[removed] = 0
+        mag[removed] = 0
+        reserve[removed] = 0
+        reloadT = 0
+        scoped = false
+        heat = 0
+        shotIndex = 0
+        if slot == removed {
+            slot = removed == 0 ? 1 : 0
+            drawT = alive && (slot == 0 ? hasPrimary : hasSidearm) ? weapon.drawTime : 0
+        }
+    }
+
+    /// Takes a specific gun, with the ammunition it was found with, and readies it.
+    func equip(_ k: WeaponKind, mag newMag: Int, reserve newReserve: Int, level: Int = 0) {
+        let d = WeaponDef.def(k)
+        let newSlot = d.isHandgun ? 1 : 0
+        gunLevel[newSlot] = level
+        if d.isHandgun {
+            sidearm = k
+            hasSidearm = true
+        } else {
+            primary = k
+        }
+        mag[newSlot] = newMag
+        reserve[newSlot] = newReserve
+        slot = newSlot
+        reloadT = 0
+        scoped = false
+        heat = 0
+        shotIndex = 0
+        drawT = d.drawTime
+    }
+
+    var weapon: WeaponDef {
+        if slot == 0, let p = primary { return WeaponDef.def(p) }
+        return WeaponDef.def(sidearm)
+    }
+
+    /// What is in the hand right now, which for the moment of a throw isn't either weapon.
+    var heldWeapon: WeaponDef { throwT > 0 || grenadeInHand != 0 ? WeaponDef.frag : weapon }
+    /// Whether the grenade in their hand, held or being thrown, is a flashbang.
+    var flashInHand: Bool { grenadeInHand == 2 || (throwT > 0 && throwingFlash) }
+    /// What is in their hands, as the number keys count it: 0 the main gun, 1 the sidearm, 2 a frag, 3 a flashbang.
+    var holding: Int { grenadeInHand == 0 ? slot : Int(grenadeInHand) + 1 }
+
+    /// What the quick swap takes in hand: whatever was there before, grenades included. If that has gone (thrown,
+    /// dropped) or is what they are holding, the other gun.
+    func swapTarget(before: Int) -> Int {
+        let have: Bool
+        switch before {
+        case 0: have = hasPrimary
+        case 1: have = hasSidearm
+        case 2: have = grenades > 0
+        default: have = flashbangs > 0
+        }
+        if before != holding && have { return before }
+        return slot == 0 || !hasPrimary ? 1 : 0
+    }
+
+    var height: Float { lerp(Body.standHeight, Body.crouchHeight, crouch) }
+    /// Where the camera sits in first person.
+    var viewEye: float3 { eye + visualOffset }
+    var eye: float3 { pos + float3(0, lerp(Body.standEye, Body.crouchEye, crouch), 0) }
+    /// The middle of the head and of the chest: where they're drawn, while something draws the soldier, so that bots aim
+    /// at what they'd hit; otherwise where they'd be standing straight or crouched.
+    var headCenter: float3 { anim.headPoint.map(placed) ?? pos + float3(0, height - 0.14, 0) }
+    var chest: float3 { anim.chestPoint.map(placed) ?? pos + float3(0, height * 0.72, 0) }
+
+    /// A point in the soldier's own space as drawn (x forward, y up, z right), where it is in the world.
+    func placed(_ p: float3) -> float3 {
+        (float4x4(translation: pos) * float4x4(rotationY: yaw + .pi / 2)).transformPoint(p)
+    }
+
+    var box: AABB {
+        AABB(min: pos - float3(Body.halfWidth, 0, Body.halfWidth),
+             max: pos + float3(Body.halfWidth, height, Body.halfWidth))
+    }
+
+    var forward: float3 { viewForward(yaw: yaw, pitch: pitch) }
+
+    /// Hands over a weapon. Handguns replace the sidearm and everything else the primary. With `draw` the
+    /// soldier also switches to it.
+    func give(_ k: WeaponKind, draw: Bool = true) {
+        let d = WeaponDef.def(k)
+        let newSlot = d.isHandgun ? 1 : 0
+        if d.isHandgun {
+            sidearm = k
+            hasSidearm = true
+        } else {
+            primary = k
+        }
+        gunLevel[newSlot] = 0
+        mag[newSlot] = d.magazine
+        reserve[newSlot] = d.reserve
+        guard draw else { return }
+        slot = newSlot
+        reloadT = 0
+        drawT = d.drawTime
+    }
+
+    func resetForRound(at spawn: float3, facing: Float) {
+        roundKills = 0
+        roundDamage = 0
+        roundHeadshots = 0
+        pos = spawn
+        vel = .zero
+        yaw = facing
+        pitch = 0
+        crouch = 0
+        wantsCrouch = false
+        if !alive {
+            // Dead soldiers lose their kit.
+            primary = nil
+            sidearm = .pistol
+            gunLevel = [0, 0]
+            armor = 0
+            grenades = 0
+            flashbangs = 0
+        }
+        blind = 0
+        deaf = 0
+        grenadeInHand = 0
+        // Everyone starts a round with at least a sidearm, even one who threw theirs away.
+        if !hasSidearm {
+            sidearm = .pistol
+            hasSidearm = true
+        }
+        useWasHeld = false
+        alive = true
+        health = 100
+        hasBomb = false
+        plantT = 0
+        defuseT = 0
+        cooldown = 0
+        reloadT = 0
+        drawT = 0
+        heat = 0
+        recoil = .zero
+        shotIndex = 0
+        scoped = false
+        triggerHeld = false
+        lastHitFrom = nil
+        hurtFlash = 0
+        throwT = 0
+        grenadeTarget = nil
+        slot = primary != nil ? 0 : 1
+        let side = WeaponDef.def(sidearm)
+        mag[1] = magazineSize(of: 1)
+        reserve[1] = side.reserve
+        if let p = primary {
+            let d = WeaponDef.def(p)
+            mag[0] = magazineSize(of: 0)
+            reserve[0] = d.reserve
+        }
+        anim.reset()
+    }
+}

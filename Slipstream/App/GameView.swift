@@ -1,0 +1,3568 @@
+import AppKit
+import Carbon.HIToolbox
+import MetalKit
+import simd
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private var window: NSWindow!
+    private var view: GameView!
+    var selfTestDirectory: String?
+    var netWindowRole: String?
+    var uiTest = false
+    var fullScreenTest = false
+
+    /// An invitation opened before the window was up.
+    private var pendingInvite: String?
+
+    /// A `strike://join/address:port` link, or an invitation file holding one: straight into that game.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let url = urls.first else { return }
+        let text = url.isFileURL ? ((try? String(contentsOf: url, encoding: .utf8)) ?? "") : url.absoluteString
+        guard let address = AppDelegate.inviteAddress(in: text) else { return }
+        if view != nil { view.openInvite(address) } else { pendingInvite = address }
+    }
+
+    /// The host and port in an invitation, if that is what the text is. Only what an address can be made of gets through.
+    static func inviteAddress(in text: String) -> String? {
+        guard let range = text.range(of: "strike://join/") else { return nil }
+        let rest = text[range.upperBound...].prefix { $0.isASCII && ($0.isNumber || $0.isLetter || $0 == "." || $0 == ":" || $0 == "-") }
+        return rest.isEmpty || rest.count > 48 ? nil : String(rest)
+    }
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        guard let device = MTLCreateSystemDefaultDevice() else {
+            fatalError("Metal is not available on this Mac")
+        }
+        let rect = NSRect(x: 0, y: 0, width: 1600, height: 900)
+        window = NSWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window.title = "Slipstream"
+        window.collectionBehavior = [.fullScreenPrimary]
+        window.delegate = self
+        view = GameView(frame: rect, device: device)
+        window.contentView = view
+        window.center()
+        if selfTestDirectory == nil { window.makeKeyAndOrderFront(nil) }
+        window.makeFirstResponder(view)
+        buildMenu()
+        if let dir = selfTestDirectory {
+            // A self test must not take focus away from whatever the person at the Mac is doing.
+            window.orderBack(nil)
+            if let role = netWindowRole {
+                view.runNetWindowTest(role: role, directory: dir)
+            } else if uiTest {
+                view.runUITest(directory: dir)
+            } else {
+                view.runSelfTest(directory: dir)
+            }
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            // The game fills the screen unless the player has chosen to have it in a window.
+            if fullScreenTest { view.startFightForMeasuring() }
+            // Started again after updating from a host: straight back to that game.
+            if let i = CommandLine.arguments.firstIndex(of: "--join-after-update"), i + 1 < CommandLine.arguments.count {
+                pendingInvite = AppDelegate.inviteAddress(in: "strike://join/" + CommandLine.arguments[i + 1]) ?? pendingInvite
+            }
+            if let address = pendingInvite { view.openInvite(address) }
+            if fullScreenTest || UserDefaults.standard.object(forKey: AppDelegate.fullScreenKey) as? Bool ?? true {
+                DispatchQueue.main.async { [self] in window.toggleFullScreen(nil) }
+            }
+            if fullScreenTest {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
+                    print("FAIL  never reached full screen")
+                    exit(1)
+                }
+            }
+        }
+    }
+
+    private static let fullScreenKey = "fullScreen"
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        guard fullScreenTest else {
+            UserDefaults.standard.set(true, forKey: AppDelegate.fullScreenKey)
+            return
+        }
+        // Once the animation has settled: ten seconds of a real fight, on the real display, in the real window.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
+            view.frameTimes.removeAll()
+            view.recordFrameTimes = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [self] in
+                let times = view.frameTimes.sorted()
+                let total = times.reduce(0, +)
+                let fps = Float(times.count) / Swift.max(total, 0.001)
+                let p99 = times.isEmpty ? 0 : times[times.count * 99 / 100] * 1000
+                let worst = (times.last ?? 0) * 1000
+                let slow = times.filter { $0 > 0.0334 }.count
+                let ok = window.styleMask.contains(.fullScreen) && fps >= 50
+                print("\(ok ? "PASS" : "FAIL")  full screen: window \(window.frame.size), drawable \(view.drawableSize)")
+                print(String(format: "%d frames: %.0f FPS, p99 %.1f ms, worst %.1f ms, %d over 33 ms", times.count, fps, p99, worst, slow))
+                exit(ok ? 0 : 1)
+            }
+        }
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        if !fullScreenTest { UserDefaults.standard.set(false, forKey: AppDelegate.fullScreenKey) }
+    }
+
+    private func buildMenu() {
+        let main = NSMenu()
+        let appItem = NSMenuItem()
+        main.addItem(appItem)
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit Slipstream", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        let viewItem = NSMenuItem()
+        main.addItem(viewItem)
+        let viewMenu = NSMenu(title: "View")
+        viewMenu.addItem(withTitle: "Toggle Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+        viewItem.submenu = viewMenu
+        NSApp.mainMenu = main
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    func windowDidResignKey(_ notification: Notification) {
+        view?.windowLostFocus()
+    }
+}
+
+/// Owns the window's Metal view, the mouse capture and the frame loop.
+final class GameView: MTKView, MTKViewDelegate {
+    private enum Screen { case menu, characters, playing, paused, multiplayer, lobby, bots, settings, locker }
+
+    private let renderer: Renderer
+    private let game: Game
+    private let presenter: Presenter
+    private let hud: HUD
+    private let audio = AudioSystem()
+    /// Voice chat with whoever else is in the game. It opens the microphone only while the talk key is held.
+    private lazy var voice = VoiceChat(audio: audio)
+    /// Who is talking, by their place in the lobby's list.
+    private var talking: [Int] = []
+    private let renderFrameData = RenderFrame()
+
+    private var screen = Screen.menu {
+        didSet {
+            if screen != oldValue { focus = 0 }
+            // A message being typed carries on from the lobby into the match, but not into any other menu.
+            if screen != .lobby && screen != .playing { chatInput = nil }
+        }
+    }
+    /// What the player is typing to everyone, while they are.
+    private var chatInput: String?
+    /// The key that opened chat, whose key repeats mustn't type anything.
+    private var chatOpenKey: Int?
+    private static let chatKey = "chatVisible"
+    private var chatVisible = UserDefaults.standard.object(forKey: GameView.chatKey) as? Bool ?? true
+    /// Every input being held right now, as InputCode numbers.
+    private var held = Set<Int>()
+    private var controls = ControlSettings.load()
+    private var settings = MatchSettings.load()
+    private let controller = ControllerInput()
+    private let aimAssist = AimAssist()
+    private var usingController = false
+    private var padState = PadState()
+    private var padMove = float2.zero
+    private var padLook = float2.zero
+    private var lookBoost: Float = 0
+    private var navCooldown: Float = 0
+    private var padActivate = false
+    private var buyCursor = 0
+    /// Seven things to buy, or in a territory match four classes and two places to come back.
+    private var buyRows: Int { game.mode == .territory ? 5 : 9 }
+    /// The class list opens by itself when a territory match starts, once.
+    private var classMenuOffered = false
+    private var menuItems: [float4] = []
+    private var previousMenuItems: [float4] = []
+    private var focus = 0
+    private var dropPressed = false
+    private var grenadePressed = false
+    private var flashPressed = false
+    /// What the player has in hand and what they had before it, for the quick swap: 0 the main gun, 1 the sidearm,
+    /// 2 a frag, 3 a flashbang.
+    private var heldNow = 1
+    private var heldBefore = 0
+
+    /// Follows what is in the player's hands, however it changed.
+    private func noteHeld() {
+        let held = game.player.holding
+        if held != heldNow {
+            heldBefore = heldNow
+            heldNow = held
+        }
+    }
+
+    private var usePressed = false
+    private var editingName = false
+    private var capturing: GameAction?
+    private var capturingPad = false
+    private static let nameKey = "playerName"
+    private var savedName: String = UserDefaults.standard.string(forKey: GameView.nameKey) ?? ""
+    private var mouseDelta = float2.zero
+    private var scopePressed = false
+    private var reloadPressed = false
+    private var lastTime = CACurrentMediaTime()
+    private var captured = false
+    private static let sensitivityKey = "mouseSensitivity"
+    private static let sensitivityRange: ClosedRange<Float> = 0.0005...0.006
+    private var sensitivity: Float = {
+        let saved = UserDefaults.standard.float(forKey: GameView.sensitivityKey)
+        return saved > 0 ? saved : 0.0021
+    }()
+    private var mouseHeld = false
+    private var draggingSlider = false
+    private var sliderTrack = (x: Float(0), y: Float(0), w: Float(0))
+    private var sensitivityToast: Float = 0
+    private var slotRequest: Int?
+    private var mouseUI = float2.zero
+    private var clicked = false
+    private var fpsAccum: Float = 0
+    private var fpsCount = 0
+    private var fps: Float = 0
+    private static let characterKey = "playerCharacter"
+    private var character = CharacterRoster.fallback
+    private var characterButton = (x: Float(0), y: Float(0), w: Float(0), h: Float(0))
+    private var characterCards: [(x: Float, y: Float, w: Float, h: Float)] = []
+    private var backButton = (x: Float(0), y: Float(0), w: Float(0), h: Float(0))
+    private var mainMenuButton = (x: Float(0), y: Float(0), w: Float(0), h: Float(0))
+
+    // Multiplayer
+    private var netHost: NetHost?
+    private var netClient: NetGameClient?
+    private var browser: NetBrowser?
+    private var typedAddress = ""
+    /// The address of the game being joined, when it was typed or came in an invitation: where to go back to after
+    /// updating from its host.
+    private var joinedAddress: String?
+    /// This Mac's address as the internet sees it, once the host has asked for it: what a friend elsewhere types.
+    private var internetAddress = ""
+    private var internetAddressNote = ""
+    private var netMessage = ""
+    private var returnTo = Screen.menu
+    private var lanAddresses: [String] = []
+    private var lastSimulation = CACurrentMediaTime()
+    private var networkClock: Timer?
+    private var isOnline: Bool { netHost != nil || netClient != nil }
+    /// How the last match in this lobby ended, for the host or someone playing alone. Clients hear it from the host.
+    private var lastResult: (text: String, winner: Team?) = ("", nil)
+    /// Why the player isn't on the team they asked for.
+    private var lobbyNotice = ""
+    /// What this player has earned across every match: kept on this Mac, beside the app.
+    private var career = Career.load()
+    /// The locker: the gun being looked at, the finish shown on it, how long it has been open, and a finish just
+    /// out of a pack, while it is being shown off.
+    private var lockerGun = WeaponKind.rifle
+    private var lockerSkin: UInt8 = 0
+    private var lockerTime: Float = 0
+    private var packReveal: (skin: WeaponSkin, age: Float)?
+    /// Updating from a host: the player said not now; the swap has begun; why it didn't work.
+    private var updateDeclined = false
+    private var updateStarted = false
+    private var updateTrouble = ""
+    /// A full room to look at in automated screenshots.
+    private var lobbyPreview: [LobbyPacket.Player]?
+    private var playerName: String {
+        if let i = CommandLine.arguments.firstIndex(of: "--name"), i + 1 < CommandLine.arguments.count { return CommandLine.arguments[i + 1] }
+        if !savedName.isEmpty { return savedName }
+        // The on-screen font only has plain ASCII.
+        let full = NSFullUserName().split(separator: " ").first.map { String($0.filter { $0.isASCII }) } ?? ""
+        return full.isEmpty ? "Player" : full
+    }
+
+    init(frame: NSRect, device: MTLDevice) {
+        guard let r = Renderer(device: device) else { fatalError("Renderer failed to initialize") }
+        renderer = r
+        settings = MatchSettings.load()
+        let map = GameMap(id: settings.map)
+        // Geometry first: it registers the prop colliders that the nav grid must know about.
+        let staticItems = MapBuilder.buildGeometry(map: map, renderer: r)
+        game = Game(map: map)
+        game.settings = settings
+        character = CharacterRoster.character(id: UserDefaults.standard.string(forKey: GameView.characterKey)) ?? CharacterRoster.fallback
+        game.setupTeams(player: character, name: "You")
+        presenter = Presenter(game: game, renderer: r, staticItems: staticItems)
+        hud = HUD(game: game)
+        super.init(frame: frame, device: device)
+        hud.portrait = { [unowned self] id in self.renderer.portraitTexture(id) }
+        hud.inputName = { [unowned self] action in
+            InputCode.label(self.usingController ? self.controls.padCode(action) : self.controls.keyboardCode(action))
+        }
+        colorPixelFormat = .bgra8Unorm
+        framebufferOnly = false
+        depthStencilPixelFormat = .invalid
+        preferredFramesPerSecond = 120
+        isPaused = false
+        delegate = self
+        presenter.showMenuCamera = true
+        presenter.spectateMode = SpectateMode(rawValue: UserDefaults.standard.integer(forKey: GameView.spectateKey)) ?? .firstPerson
+        let savedFov = UserDefaults.standard.float(forKey: GameView.fieldOfViewKey)
+        if Presenter.fieldOfViewRange.contains(savedFov) { presenter.fieldOfView = savedFov }
+        presenter.lineUpSelected = CharacterRoster.all.firstIndex { $0.id == character.id } ?? 0
+        idleMatch()
+        game.onSound = { [weak self] s in self?.audio.handle(s) }
+        game.onCareer = { [weak self] reason in self?.earned(reason) }
+        game.onTopReached = { [weak self] s in
+            guard let self, s !== self.game.player else { return }
+            self.hud.showTopReached(name: s.name)
+            self.audio.handle(.fanfare)
+        }
+        applyCareer()
+        window?.acceptsMouseMovedEvents = true
+    }
+
+    required init(coder: NSCoder) { fatalError("unused") }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.acceptsMouseMovedEvents = true
+        updateTrackingAreas()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    // MARK: input events
+
+    /// During a self test only the test's own synthetic events count.
+    private var ignoringRealInput: Bool { selfTesting && !injecting }
+    private var injecting = false
+
+    override func keyDown(with e: NSEvent) {
+        if ignoringRealInput { return }
+        usingController = false
+        let code = Int(e.keyCode)
+        if editingName {
+            typeName(e)
+            return
+        }
+        if chatInput != nil {
+            typeChat(e)
+            return
+        }
+        if e.isARepeat { return }
+        if capturing != nil {
+            if code == kVK_Escape {
+                capturing = nil
+            } else if !capturingPad {
+                finishCapture(code)
+            }
+            return
+        }
+        held.insert(code)
+        if code == kVK_Escape {
+            handleEscape()
+            return
+        }
+        if screen == .multiplayer {
+            typeAddress(e)
+            return
+        }
+        guard screen == .playing else {
+            if code == kVK_Return && (screen == .menu || (screen == .characters && returnTo == .menu)) { openSoloLobby() }
+            if screen == .lobby {
+                if !isOnline {
+                    if code == kVK_Return { startFromLobby() }
+                } else if code == kVK_Return || controls.action(for: code) == .chat {
+                    openChat(key: code)
+                }
+            }
+            return
+        }
+        if game.matchOver && code == kVK_Return {
+            // In an online match only the host can send everyone back.
+            if game.role != .client && game.matchResultsShowing { returnToLobby() }
+            return
+        }
+        if code == kVK_Return && chatAvailable {
+            openChat(key: code)
+            return
+        }
+        if code == kVK_ANSI_LeftBracket && controls.action(for: code) == nil {
+            setSensitivity(sensitivity - 0.0002)
+        } else if code == kVK_ANSI_RightBracket && controls.action(for: code) == nil {
+            setSensitivity(sensitivity + 0.0002)
+        } else {
+            inputPressed(code)
+        }
+    }
+
+    /// Back out of whatever is open. Esc on a keyboard; Menu on a controller.
+    private func handleEscape() {
+        switch screen {
+        case .playing:
+            if hud.showBuy {
+                hud.showBuy = false
+            } else {
+                screen = .paused
+                setCapture(false)
+            }
+        case .paused:
+            screen = .playing
+            setCapture(true)
+        case .characters, .bots, .settings, .locker:
+            packReveal = nil
+            editingName = false
+            capturing = nil
+            screen = returnTo
+        case .multiplayer:
+            leaveMultiplayerMenu()
+        case .lobby:
+            leaveLobby()
+        case .menu:
+            break
+        }
+    }
+
+    /// An input went down during play. Inputs that act once per press are handled here; held ones in playerCmd.
+    private func inputPressed(_ code: Int) {
+        if chatInput != nil { return }
+        let action = controls.action(for: code)
+        if action == .chat {
+            openChat(key: code)
+            return
+        }
+        if action == .buy {
+            hud.showBuy = game.canBuy ? !hud.showBuy : false
+            buyCursor = 0
+            return
+        }
+        // Territory, dead: the map is up, and a number picks where to come back.
+        if game.mode == .territory, !hud.showBuy, game.player?.alive == false, game.phase == .live,
+           let n = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9].firstIndex(of: Int(code)) {
+            game.buy(11 + n)
+            return
+        }
+        if hud.showBuy && game.mode == .territory {
+            if let n = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5].firstIndex(of: Int(code)) {
+                // Choosing a class closes the list; an upgrade leaves it open to see what it did.
+                if game.buy(n + 1) && n < 4 { hud.showBuy = false }
+            }
+            return
+        }
+        if hud.showBuy {
+            switch Int(code) {
+            case kVK_ANSI_1: game.buy(1)
+            case kVK_ANSI_2: game.buy(2)
+            case kVK_ANSI_3: game.buy(3)
+            case kVK_ANSI_4: game.buy(4)
+            case kVK_ANSI_5: game.buy(5)
+            case kVK_ANSI_6: game.buy(6)
+            case kVK_ANSI_7: game.buy(7)
+            case kVK_ANSI_8: game.buy(8)
+            case kVK_ANSI_9: game.buy(9)
+            default: break
+            }
+            return
+        }
+        switch action {
+        case .reload: reloadPressed = true
+        case .primary: slotRequest = 0
+        case .sidearm: slotRequest = 1
+        case .fragSlot: slotRequest = 2
+        case .flashSlot: slotRequest = 3
+        case .swap: slotRequest = game.player.swapTarget(before: heldBefore)
+        case .scope:
+            if game.player.alive { scopePressed = true } else if !presenter.falling { presenter.spectateNext(-1) }
+        case .drop: dropPressed = true
+        case .grenade: grenadePressed = true
+        case .flash: flashPressed = true
+        case .use: usePressed = true
+        // Not while they are still falling: whoever dies shooting is still clicking.
+        case .fire: if !game.player.alive && !presenter.falling { presenter.spectateNext() }
+        case .spectateView:
+            if !game.player.alive {
+                presenter.cycleSpectateMode()
+                saveSpectateMode()
+            }
+        default: break
+        }
+    }
+
+    private func finishCapture(_ code: Int) {
+        guard let action = capturing else { return }
+        controls.bind(action, to: code)
+        capturing = nil
+        saveControls()
+    }
+
+    private func saveControls() {
+        if !selfTesting { controls.save() }
+    }
+
+    private func typeName(_ e: NSEvent) {
+        let code = Int(e.keyCode)
+        if code == kVK_Return || code == kVK_Escape {
+            editingName = false
+        } else if code == kVK_Delete {
+            if !savedName.isEmpty { savedName.removeLast() }
+        } else if let c = e.characters, savedName.count < 16 {
+            // The on-screen font only has plain ASCII.
+            savedName += c.filter { $0.isASCII && !$0.isNewline && $0.asciiValue.map { $0 >= 32 && $0 < 127 } == true }
+        }
+        if !selfTesting { UserDefaults.standard.set(savedName, forKey: GameView.nameKey) }
+        netHost?.hostName = playerName
+        netClient?.name = playerName
+    }
+
+    // MARK: chat
+
+    /// There's someone to talk to, and the player wants to see it.
+    private var chatAvailable: Bool { isOnline && chatVisible && netClient?.state != .connecting }
+
+    private func openChat(key: Int) {
+        guard chatAvailable, chatInput == nil else { return }
+        chatInput = ""
+        chatOpenKey = key
+        // Whatever was held would otherwise carry on with no way of noticing its release.
+        held.removeAll()
+    }
+
+    private func typeChat(_ e: NSEvent) {
+        let code = Int(e.keyCode)
+        if e.isARepeat && code == chatOpenKey { return }
+        if !e.isARepeat { chatOpenKey = nil }
+        switch code {
+        case kVK_Escape:
+            chatInput = nil
+        case kVK_Return, kVK_ANSI_KeypadEnter:
+            guard !e.isARepeat else { return }
+            if let text = chatInput {
+                netHost?.say(text)
+                netClient?.say(text)
+            }
+            chatInput = nil
+        case kVK_Delete:
+            if chatInput?.isEmpty == false { chatInput?.removeLast() }
+        default:
+            guard !e.modifierFlags.contains(.command), !e.modifierFlags.contains(.control), let c = e.characters else { return }
+            let printable = c.filter { $0.asciiValue.map { $0 >= 32 && $0 < 127 } == true }
+            chatInput = String(((chatInput ?? "") + printable).prefix(ChatLine.maxLength))
+        }
+    }
+
+    private func setChatVisible(_ on: Bool) {
+        chatVisible = on
+        if !on { chatInput = nil }
+        if !selfTesting { UserDefaults.standard.set(on, forKey: GameView.chatKey) }
+    }
+
+    override func keyUp(with e: NSEvent) {
+        if ignoringRealInput { return }
+        held.remove(Int(e.keyCode))
+    }
+
+    override func flagsChanged(with e: NSEvent) {
+        if ignoringRealInput { return }
+        let code = Int(e.keyCode)
+        let flags = e.modifierFlags
+        func set(_ on: Bool) {
+            if on {
+                if capturing != nil && !capturingPad {
+                    finishCapture(code)
+                    return
+                }
+                usingController = false
+                held.insert(code)
+                if screen == .playing { inputPressed(code) }
+            } else {
+                held.remove(code)
+            }
+        }
+        switch code {
+        case kVK_Shift, kVK_RightShift: set(flags.contains(.shift))
+        case kVK_Control, kVK_RightControl: set(flags.contains(.control))
+        case kVK_Option, kVK_RightOption: set(flags.contains(.option))
+        case kVK_CapsLock: set(flags.contains(.capsLock))
+        default: break
+        }
+    }
+
+    private static let fieldOfViewKey = "fieldOfView"
+
+    /// The camera's field of view, top to bottom, in steps of two degrees.
+    private func setFieldOfView(_ value: Float) {
+        let r = Presenter.fieldOfViewRange
+        presenter.fieldOfView = Swift.min(Swift.max((value / 2).rounded() * 2, r.lowerBound), r.upperBound)
+        if !selfTesting { UserDefaults.standard.set(presenter.fieldOfView, forKey: GameView.fieldOfViewKey) }
+    }
+
+    private func setSensitivity(_ value: Float) {
+        let r = GameView.sensitivityRange
+        sensitivity = Swift.min(Swift.max(value, r.lowerBound), r.upperBound)
+        sensitivityToast = 1.6
+        // The self test must not overwrite the player's saved setting.
+        if !selfTesting { UserDefaults.standard.set(sensitivity, forKey: GameView.sensitivityKey) }
+    }
+
+    private func addMouse(_ e: NSEvent) {
+        if ignoringRealInput { return }
+        if captured {
+            mouseDelta += float2(Float(e.deltaX), Float(e.deltaY))
+            if abs(e.deltaX) + abs(e.deltaY) > 1 { usingController = false }
+        } else {
+            let p = convert(e.locationInWindow, from: nil)
+            mouseUI = float2(Float(p.x / bounds.width), Float(1 - p.y / bounds.height))
+            usingController = false
+        }
+    }
+
+    override func mouseMoved(with e: NSEvent) { addMouse(e) }
+    override func mouseDragged(with e: NSEvent) { addMouse(e) }
+    override func rightMouseDragged(with e: NSEvent) { addMouse(e) }
+    override func otherMouseDragged(with e: NSEvent) { addMouse(e) }
+
+    /// A mouse button during play, or being assigned on the controls screen.
+    private func mouseButton(_ button: Int) -> Bool {
+        let code = InputCode.mouse(button)
+        if capturing != nil && !capturingPad {
+            finishCapture(code)
+            return true
+        }
+        guard captured else { return false }
+        usingController = false
+        held.insert(code)
+        inputPressed(code)
+        return true
+    }
+
+    override func mouseDown(with e: NSEvent) {
+        if ignoringRealInput { return }
+        addMouse(e)
+        if !mouseButton(0) {
+            clicked = true
+            mouseHeld = true
+        }
+    }
+
+    override func mouseUp(with e: NSEvent) {
+        if ignoringRealInput { return }
+        addMouse(e)
+        held.remove(InputCode.mouse(0))
+        mouseHeld = false
+        draggingSlider = false
+    }
+
+    override func rightMouseDown(with e: NSEvent) {
+        if ignoringRealInput { return }
+        _ = mouseButton(1)
+    }
+
+    override func rightMouseUp(with e: NSEvent) {
+        if ignoringRealInput { return }
+        held.remove(InputCode.mouse(1))
+    }
+
+    override func otherMouseDown(with e: NSEvent) {
+        if ignoringRealInput { return }
+        _ = mouseButton(e.buttonNumber)
+    }
+
+    override func otherMouseUp(with e: NSEvent) {
+        if ignoringRealInput { return }
+        held.remove(InputCode.mouse(e.buttonNumber))
+    }
+
+    // MARK: controller
+
+    /// Reads the controller once a frame and turns changes into the same presses a keyboard makes.
+    private func pollController(dt: Float) {
+        let state = controller.read()
+        padMove = applyDeadZone(state.move)
+        padLook = applyDeadZone(state.look)
+        let pressedNow = state.pressed.subtracting(padState.pressed)
+        let releasedNow = padState.pressed.subtracting(state.pressed)
+        let stickInput = length(padMove) > 0 || length(padLook) > 0
+        if !pressedNow.isEmpty || stickInput { usingController = true }
+        for b in releasedNow { held.remove(InputCode.pad(b)) }
+        padState = state
+        for b in pressedNow { padPressed(b) }
+
+        // The left stick also moves around menus, repeating while held.
+        navCooldown = Swift.max(0, navCooldown - dt)
+        if screen != .playing && navCooldown == 0 && length(state.move) > 0.6 {
+            navCooldown = 0.22
+            if abs(state.move.x) > abs(state.move.y) {
+                moveFocus(dx: state.move.x > 0 ? 1 : -1, dy: 0)
+            } else {
+                moveFocus(dx: 0, dy: state.move.y > 0 ? -1 : 1)
+            }
+        }
+    }
+
+    private func padPressed(_ b: PadButton) {
+        let code = InputCode.pad(b)
+        if capturing != nil {
+            if capturingPad {
+                finishCapture(code)
+            } else if b == .b {
+                capturing = nil
+            }
+            return
+        }
+        if b == .menu {
+            handleEscape()
+            return
+        }
+        guard screen == .playing else {
+            switch b {
+            case .a: padActivate = true
+            case .b: handleEscape()
+            case .dpadUp: moveFocus(dx: 0, dy: -1)
+            case .dpadDown: moveFocus(dx: 0, dy: 1)
+            case .dpadLeft: moveFocus(dx: -1, dy: 0)
+            case .dpadRight: moveFocus(dx: 1, dy: 0)
+            default: break
+            }
+            return
+        }
+        held.insert(code)
+        if game.matchOver && b == .a {
+            if game.role != .client && game.matchResultsShowing { returnToLobby() }
+            return
+        }
+        if hud.showBuy {
+            switch b {
+            case .dpadUp: buyCursor = (buyCursor + buyRows - 1) % buyRows
+            case .dpadDown: buyCursor = (buyCursor + 1) % buyRows
+            case .a:
+                let chosen = game.buy(buyCursor + 1)
+                if game.mode == .territory && chosen && buyCursor < 4 { hud.showBuy = false }
+            case .b: hud.showBuy = false
+            default: break
+            }
+            return
+        }
+        inputPressed(code)
+        if b == .a && !game.player.alive && !presenter.falling { presenter.spectateNext() }
+    }
+
+    /// Moves to the nearest menu item in a direction.
+    private func moveFocus(dx: Float, dy: Float) {
+        let items = previousMenuItems
+        guard focus < items.count else {
+            focus = 0
+            return
+        }
+        let cur = items[focus]
+        let from = float2(cur.x + cur.z * 0.5, cur.y + cur.w * 0.5)
+        let dir = float2(dx, dy)
+        var best = -1
+        var bestScore = Float.greatestFiniteMagnitude
+        for (i, r) in items.enumerated() where i != focus {
+            let to = float2(r.x + r.z * 0.5, r.y + r.w * 0.5) - from
+            let along = dot(to, dir)
+            guard along > 1 else { continue }
+            let across = length(to - dir * along)
+            let score = along + across * 2.5
+            if score < bestScore {
+                bestScore = score
+                best = i
+            }
+        }
+        if best >= 0 { focus = best }
+    }
+
+    func windowLostFocus() {
+        if selfTesting { return }
+        held.removeAll()
+        if screen == .playing {
+            screen = .paused
+            setCapture(false)
+        }
+    }
+
+    private func setCapture(_ on: Bool) {
+        guard on != captured else { return }
+        captured = on
+        if selfTesting {
+            // Synthetic events only: the real cursor belongs to whoever is at the Mac.
+        } else if on {
+            // Park the frozen cursor over the window so clicks always land on the game.
+            if let w = window, let screen = NSScreen.screens.first {
+                let f = w.frame
+                CGWarpMouseCursorPosition(CGPoint(x: f.midX, y: screen.frame.height - f.midY))
+            }
+            NSCursor.hide()
+            CGAssociateMouseAndMouseCursorPosition(0)
+        } else {
+            NSCursor.unhide()
+            CGAssociateMouseAndMouseCursorPosition(1)
+            held.remove(InputCode.mouse(0))
+        }
+        mouseDelta = .zero
+    }
+
+    /// A quiet match standing still behind the menus.
+    private func idleMatch() {
+        let sound = game.onSound
+        game.onSound = nil
+        game.startMatch()
+        game.phase = .freeze
+        game.phaseTime = 9999
+        game.onSound = sound
+    }
+
+    /// Puts the player on this character's team, and remembers the choice.
+    private func choose(_ c: PlayableCharacter) {
+        character = c
+        presenter.lineUpSelected = CharacterRoster.all.firstIndex { $0.id == c.id } ?? 0
+        netHost?.hostCharacter = c.id
+        netClient?.characterId = c.id
+        lobbyNotice = ""
+        // The stock teams keep the player's side a soldier short, so 5v5 stays 5v5 whichever side they pick.
+        let counts = settings.bots.map(\.count)
+        if counts == [4, 5] && c.team == .defenders || counts == [5, 4] && c.team == .attackers {
+            settings.setBotCount(counts[1], team: .attackers)
+            settings.setBotCount(counts[0], team: .defenders)
+            saveSettings()
+        }
+        game.setupTeams(player: c, name: playerName)
+        idleMatch()
+        // The self test must not overwrite the player's saved setting.
+        if !selfTesting { UserDefaults.standard.set(c.id, forKey: GameView.characterKey) }
+    }
+
+    private func saveSettings() {
+        game.settings = settings
+        if !selfTesting { settings.save() }
+    }
+
+    /// Switches the whole game to another map.
+    private func loadMap(_ id: MapID) {
+        guard id != game.map.id else { return }
+        let map = GameMap(id: id)
+        presenter.staticItems = MapBuilder.buildGeometry(map: map, renderer: renderer)
+        game.load(map: map)
+    }
+
+    private func beginPlaying() {
+        game.settings = settings
+        game.setupTeams(player: character, name: playerName)
+        aimAssist.reset()
+        presenter.showMenuCamera = false
+        game.startMatch()
+        screen = .playing
+        setCapture(true)
+    }
+
+    // MARK: frame loop
+
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+
+    private func isHeld(_ action: GameAction) -> Bool {
+        held.contains(controls.keyboardCode(action)) || held.contains(controls.padCode(action))
+    }
+
+    private func playerCmd(dt: Float) -> UserCmd {
+        let p = game.player!
+        var cmd = UserCmd()
+        let scale = p.scoped ? sensitivity * 0.28 : sensitivity
+        var yaw = p.yaw
+        var pitch = p.pitch
+        let firing = isHeld(.fire) && !hud.showBuy
+        if !hud.showBuy {
+            yaw = wrapAngle(yaw - mouseDelta.x * scale)
+            pitch = pitch - mouseDelta.y * scale
+
+            // Right stick: the base speed over nearly all of its travel, with only a gentle curve near the centre for
+            // fine aim, so it answers at once; and the boost on top when it is held right over, there almost
+            // immediately rather than after a wind-up.
+            let magnitude = length(padLook)
+            var look = padLook * pow(magnitude, 0.4)
+            lookBoost = magnitude > 0.9 ? Swift.min(1, lookBoost + dt / 0.1) : Swift.max(0, lookBoost - dt * 8)
+            let rate = 3.6 * controls.padSensitivity * (p.scoped ? 0.32 : 1 + controls.fullStickBoost * lookBoost)
+            if usingController {
+                let assist = aimAssist.update(game: game, me: p, strength: controls.aimAssistStrength, stickActive: magnitude > 0,
+                                              moving: length(padMove) > 0.1, firing: firing, dt: dt)
+                look *= assist.lookScale
+                yaw = wrapAngle(yaw + assist.yaw)
+                pitch += assist.pitch
+            } else {
+                aimAssist.reset()
+            }
+            yaw = wrapAngle(yaw - look.x * rate * dt)
+            pitch += (controls.invertY ? -look.y : look.y) * rate * dt
+            pitch = Swift.min(Swift.max(pitch, -1.5), 1.5)
+        }
+        mouseDelta = .zero
+        cmd.yaw = yaw
+        cmd.pitch = pitch
+        if isHeld(.forward) { cmd.forward += 1 }
+        if isHeld(.back) { cmd.forward -= 1 }
+        if isHeld(.right) { cmd.strafe += 1 }
+        if isHeld(.left) { cmd.strafe -= 1 }
+        cmd.forward = Swift.min(Swift.max(cmd.forward + padMove.y, -1), 1)
+        cmd.strafe = Swift.min(Swift.max(cmd.strafe + padMove.x, -1), 1)
+        cmd.jump = isHeld(.jump)
+        // C has always crouched too, unless it's been given another job.
+        cmd.crouch = isHeld(.crouch) || (held.contains(kVK_ANSI_C) && controls.action(for: kVK_ANSI_C) == nil)
+        cmd.walk = isHeld(.walk)
+        cmd.fire = firing
+        cmd.reload = reloadPressed || isHeld(.reload)
+        reloadPressed = false
+        cmd.use = usePressed || isHeld(.use)
+        usePressed = false
+        cmd.scopeToggle = scopePressed
+        scopePressed = false
+        noteHeld()
+        cmd.selectSlot = slotRequest
+        slotRequest = nil
+        cmd.drop = dropPressed
+        dropPressed = false
+        cmd.grenade = grenadePressed
+        grenadePressed = false
+        cmd.flash = flashPressed
+        flashPressed = false
+        return cmd
+    }
+
+    private var drawCount = 0
+    var recordFrameTimes = false
+    var frameTimes: [Float] = []
+
+    /// `--fullscreen-test`: a muted 32v32 fight already under way, playing itself. Saves nothing and ignores the keyboard.
+    func startFightForMeasuring() {
+        selfTesting = true
+        audio.muted = true
+        settings = MatchSettings()
+        settings.map = .foundry
+        settings.setBotCount(32, team: .attackers)
+        settings.setBotCount(32, team: .defenders)
+        loadMap(settings.map)
+        game.settings = settings
+        game.playerAutopilot = true
+        game.setupTeams(player: character, name: playerName)
+        game.startMatch()
+        game.phaseTime = 0
+        for _ in 0..<(60 * 15) { game.update(dt: 1 / 60, playerCmd: nil) }
+        presenter.showMenuCamera = false
+        screen = .playing
+    }
+
+    /// Advances the game by one step. Online, this keeps running when the window is hidden or the menu is open,
+    /// because other people are still playing.
+    private func simulate(dt: Float) {
+        lastSimulation = CACurrentMediaTime()
+        pollController(dt: dt)
+        switch screen {
+        case .playing:
+            flyFreeCamera(dt: dt)
+            var cmd = playerCmd(dt: dt)
+            // The player stands still with their last aim while the cards are up, like everyone else.
+            // Likewise while they're typing.
+            if game.highlightAge != nil || chatInput != nil { cmd = UserCmd(yaw: cmd.yaw, pitch: cmd.pitch) }
+            stepGame(dt: dt, cmd: cmd)
+            hud.showScoreboard = isHeld(.scores)
+            if !game.canBuy { hud.showBuy = false }
+            // Joining a territory match starts with choosing a class.
+            if game.mode == .territory && game.phase == .freeze {
+                if !classMenuOffered {
+                    classMenuOffered = true
+                    hud.showBuy = true
+                    buyCursor = 0
+                }
+            } else if game.phase != .freeze || game.mode != .territory {
+                classMenuOffered = false
+            }
+            hud.buyCursor = usingController ? buyCursor : nil
+        case .paused:
+            mouseDelta = .zero
+            if isOnline {
+                // The soldier stands still with their last aim while this player is in the menu.
+                let p = game.player!
+                stepGame(dt: dt, cmd: UserCmd(yaw: p.yaw, pitch: p.pitch))
+            }
+        case .lobby, .characters, .multiplayer, .menu, .bots, .settings, .locker:
+            mouseDelta = .zero
+            if isOnline { stepGame(dt: dt, cmd: nil) }
+        }
+        stepVoice()
+        checkOnlineState()
+        // The host decides when it's over. A client follows when the host says so.
+        if netClient == nil && inMatch && game.resultsTime >= Game.resultsHoldTime { returnToLobby() }
+    }
+
+    /// Voice: the microphone is open only while the talk key is held in a game with other people in it. What it hears
+    /// goes to the host, who passes it to the speaker's team (or to everyone, in the lobby).
+    private func stepVoice() {
+        let now = CACurrentMediaTime()
+        guard isOnline else {
+            if voice.mic != .idle || !talking.isEmpty { voice.stop() }
+            talking = []
+            hud.talkers = []
+            hud.micNote = ""
+            hud.talking = false
+            return
+        }
+        voice.enabled = controls.voiceOn
+        let wants = controls.voiceOn && isHeld(.talk) && chatInput == nil && !editingName && capturing == nil
+        voice.setTalking(wants, now: now)
+        for p in voice.takeOutgoing() {
+            netHost?.sendVoice(p)
+            netClient?.sendVoice(p)
+        }
+        voice.update(now: now)
+        talking = voice.talkers(now: now).map { Int($0) }
+        let players = lobbyPlayers
+        hud.talkers = talking.map { $0 < players.count ? players[$0].name : "Someone" }
+        hud.talking = voice.mic == .live
+        switch voice.mic {
+        case .blocked: hud.micNote = "Slipstream isn't allowed the microphone: System Settings > Privacy & Security > Microphone"
+        case .missing: hud.micNote = "No microphone found"
+        default: hud.micNote = ""
+        }
+    }
+
+    /// The match is going on, whatever menus are open over it.
+    private var inMatch: Bool {
+        screen == .playing || screen == .paused || (screen == .settings && returnTo == .paused)
+    }
+
+    /// While the player is dead, the free camera takes the same inputs that would have moved and aimed them.
+    private func flyFreeCamera(dt: Float) {
+        guard !game.player.alive, presenter.spectateMode == .free else { return }
+        var move = float3(padMove.x, 0, padMove.y)
+        if isHeld(.forward) { move.z += 1 }
+        if isHeld(.back) { move.z -= 1 }
+        if isHeld(.right) { move.x += 1 }
+        if isHeld(.left) { move.x -= 1 }
+        if isHeld(.jump) { move.y += 1 }
+        if isHeld(.crouch) { move.y -= 1 }
+        let magnitude = length(padLook)
+        let stick = padLook * pow(magnitude, 0.4) * 3.6 * controls.padSensitivity * dt
+        let look = float2(-mouseDelta.x * sensitivity - stick.x, -mouseDelta.y * sensitivity + (controls.invertY ? -stick.y : stick.y))
+        presenter.flyFreeCamera(look: look, move: simd_clamp(move, float3(repeating: -1), float3(repeating: 1)), fast: isHeld(.walk), dt: dt)
+    }
+
+    private static let spectateKey = "spectateMode"
+
+    private func saveSpectateMode() {
+        if !selfTesting { UserDefaults.standard.set(presenter.spectateMode.rawValue, forKey: GameView.spectateKey) }
+    }
+
+    private func stepGame(dt: Float, cmd: UserCmd?) {
+        if let host = netHost {
+            host.pump()
+            if host.started { game.update(dt: dt, playerCmd: cmd) }
+            host.flush(dt: dt)
+        } else if let client = netClient {
+            client.tick(dt: dt, cmd: cmd)
+        } else if cmd != nil {
+            game.update(dt: dt, playerCmd: cmd)
+        }
+    }
+
+    private func checkOnlineState() {
+        guard let client = netClient else { return }
+        switch client.state {
+        case .disconnected(let why):
+            leaveOnlineGame(message: why)
+        case .playing:
+            // The host started: everyone in the lobby goes in together.
+            if screen == .lobby || ([.characters, .bots, .settings].contains(screen) && returnTo == .lobby) {
+                presenter.showMenuCamera = false
+                screen = .playing
+                setCapture(true)
+            }
+        case .lobby:
+            if inMatch { enterLobbyScreen() }
+            // The host put this player somewhere other than where they asked to be.
+            if client.characterId != character.id, let c = CharacterRoster.character(id: client.characterId) {
+                lobbyNotice = "\(character.team.name) was full, so you're playing for the \(c.team.name)."
+                character = c
+                presenter.lineUpSelected = CharacterRoster.all.firstIndex { $0.id == c.id } ?? 0
+            }
+        case .connecting:
+            break
+        }
+    }
+
+    /// The display link stops for hidden windows. A match with other people in it can't stop with it.
+    private func startNetworkClock() {
+        guard networkClock == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            guard let self = self, self.isOnline else { return }
+            let now = CACurrentMediaTime()
+            let idle = now - self.lastSimulation
+            if idle > 0.1 {
+                self.lastTime = now
+                self.simulate(dt: Swift.min(Float(idle), 0.05))
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        networkClock = timer
+    }
+
+    func draw(in view: MTKView) {
+        drawCount += 1
+        let now = CACurrentMediaTime()
+        let raw = Float(now - lastTime)
+        lastTime = now
+        let dt = Swift.min(raw, 0.05)
+        if recordFrameTimes { frameTimes.append(raw) }
+
+        fpsAccum += raw
+        fpsCount += 1
+        if fpsAccum > 0.5 {
+            fps = Float(fpsCount) / fpsAccum
+            fpsAccum = 0
+            fpsCount = 0
+        }
+
+        simulate(dt: dt)
+
+        game.ageChat(dt: dt)
+        hud.chatShown = isOnline && chatVisible
+        hud.chatDraft = chatInput
+        presenter.showLineUp = screen == .characters
+        if view.drawableSize.height > 0 { presenter.lineUpAspect = Float(view.drawableSize.width / view.drawableSize.height) }
+
+        // The locker's gun, drawn by itself: the one being looked at, or the one just out of a pack.
+        if screen == .locker {
+            let shown = packReveal.map { ($0.skin.kind, $0.skin.id) } ?? (lockerGun, lockerSkin)
+            presenter.showcases = [("locker", shown.0, shown.1, 0.3 + sin(lockerTime * 0.7) * 0.45)]
+        } else {
+            presenter.showcases = []
+        }
+        let f = renderFrameData
+        presenter.buildFrame(f, dt: screen == .paused ? 0 : dt)
+        hud.spectate = presenter.spectateStatus
+        // A flashbang close by leaves the player all but deaf for a few seconds.
+        audio.deafness = screen == .playing && game.player.alive ? saturate(game.player.deaf / 2.5) : 0
+        audio.setListener(position: f.eye, forward: viewForward(yaw: f.yaw, pitch: f.pitch), dt: dt)
+
+        let sizePx = view.drawableSize
+        let w = Int(sizePx.width), h = Int(sizePx.height)
+        guard w > 0, h > 0 else { return }
+        let ui = renderer.ui
+        let virtualH: Float = 900
+        let virtual = float2(virtualH * Float(w) / Float(h), virtualH)
+        ui.begin(size: virtual)
+        previousMenuItems = menuItems
+        menuItems.removeAll(keepingCapacity: true)
+        switch screen {
+        case .menu:
+            drawMainMenu(ui)
+        case .characters:
+            drawCharacterSelect(ui)
+        case .multiplayer:
+            drawMultiplayerMenu(ui)
+        case .lobby:
+            drawLobby(ui)
+        case .bots:
+            drawBotsMenu(ui)
+        case .settings:
+            drawSettings(ui)
+        case .locker:
+            drawLocker(ui, dt: dt)
+        case .playing:
+            hud.draw(ui, dt: dt, cameraYaw: f.yaw)
+            if sensitivityToast > 0 {
+                sensitivityToast -= dt
+                ui.text(String(format: "Mouse sensitivity %.1f", sensitivity * 1000), ui.size.x * 0.5, ui.size.y * 0.72, size: 22,
+                        color: float4(1, 1, 1, saturate(sensitivityToast * 2)), align: .center)
+            }
+        case .paused:
+            hud.draw(ui, dt: 0, cameraYaw: f.yaw)
+            drawPauseMenu(ui)
+        }
+        clicked = false
+        padActivate = false
+
+        guard let cb = renderer.render(frame: f, width: w, height: h) else { return }
+        if let d = currentDrawable {
+            renderer.present(cb, to: d)
+        }
+        cb.commit()
+    }
+
+    // MARK: self test
+
+    /// Tests play with a career of their own, started from nothing, and never save it.
+    private var selfTesting = false {
+        didSet {
+            guard selfTesting, !oldValue else { return }
+            career = Career()
+            applyCareer()
+        }
+    }
+    /// Tests host here, never on the real port: a copy on that port may be someone's real game, and a test client
+    /// connecting to this Mac would walk straight into it.
+    private var testPort: UInt16?
+
+    /// Drives the real input handlers with synthetic events and reports what the game did.
+    func runSelfTest(directory: String) {
+        selfTesting = true
+        controls = ControlSettings()
+        settings = MatchSettings()
+        loadMap(settings.map)
+        game.settings = settings
+        sensitivity = 0.0021   // a known start, whatever the player has saved
+        // Report whether macOS is driving this window, then decide how to run frames.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [self] in
+            let visible = window?.occlusionState.contains(.visible) ?? false
+            print("after 1 s: \(drawCount) display-link frames, window visible: \(visible), key: \(window?.isKeyWindow ?? false), on screen: \(window?.isOnActiveSpace ?? false)")
+            if drawCount == 0 {
+                print("display link idle: driving frames with a timer")
+                isPaused = true
+                enableSetNeedsDisplay = false
+                Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.draw() }
+            }
+        }
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        var failures = 0
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+            print("\(ok ? "PASS" : "FAIL")  \(name) \(detail)")
+            if !ok { failures += 1 }
+        }
+        func key(_ code: Int, down: Bool) {
+            guard let e = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: [], timestamp: 0,
+                                           windowNumber: window?.windowNumber ?? 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                                           isARepeat: false, keyCode: UInt16(code)) else { return }
+            self.injecting = true
+            if down { keyDown(with: e) } else { keyUp(with: e) }
+            self.injecting = false
+        }
+        func mouse(_ type: NSEvent.EventType, at p: NSPoint) {
+            guard let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 0, windowNumber: window?.windowNumber ?? 0,
+                                             context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+            self.injecting = true
+            if type == .leftMouseDown { mouseDown(with: e) } else if type == .leftMouseUp { mouseUp(with: e) } else { mouseMoved(with: e) }
+            self.injecting = false
+        }
+        func shot(_ name: String) {
+            // Wait out frames still in flight so the read-back can't catch a half-written texture.
+            if let cb = renderer.queue.makeCommandBuffer() {
+                cb.commit()
+                cb.waitUntilCompleted()
+            }
+            renderer.savePNG(to: "\(directory)/\(name).png")
+        }
+        // Steps run in time order, each waiting its gap after the previous one finishes. PNG saves block this
+        // thread, and steps on a fixed clock would then fire together with no frames drawn between them.
+        var steps: [(t: TimeInterval, run: () -> Void)] = []
+        func at(_ t: TimeInterval, _ f: @escaping () -> Void) { steps.append((t, f)) }
+        /// Clicks a point given in the UI's own coordinates.
+        func clickUI(_ x: Float, _ y: Float) {
+            let ui = self.renderer.ui.size
+            let p = self.convert(NSPoint(x: CGFloat(x / ui.x) * self.bounds.width, y: CGFloat(1 - y / ui.y) * self.bounds.height), to: nil)
+            mouse(.mouseMoved, at: p)
+            mouse(.leftMouseDown, at: p)
+            mouse(.leftMouseUp, at: p)
+        }
+        func outfitOf(_ s: Soldier) -> String { self.game.characterIDs[s.id] }
+
+        // The picker takes 0.6 s a character from 3 s in; the match that follows is timed from `playStart`.
+        let playStart = 1.9 + Double(CharacterRoster.all.count) * 0.6
+        // The character picker first, driven with the mouse. Every choice must put the player on the right
+        // team in the right outfit, with the bots wearing the rest.
+        let savedChoice = UserDefaults.standard.string(forKey: GameView.characterKey)
+        at(2) {
+            check("menu is showing", self.screen == .menu)
+            self.choose(CharacterRoster.fallback)   // a known start, whatever the player has saved
+            shot("selftest_menu")
+            let b = self.characterButton
+            clickUI(b.x + b.w * 0.5, b.y + b.h * 0.5)
+        }
+        at(2.5) {
+            check("CHARACTER opens the picker", self.screen == .characters)
+            check("picker shows everyone", self.characterCards.count == CharacterRoster.all.count)
+        }
+        for i in CharacterRoster.all.indices {
+            let t = 3.0 + Double(i) * 0.6
+            at(t) {
+                // Starting on the first character, click the others; then return to it at the end.
+                let card = self.characterCards[(i + 1) % CharacterRoster.all.count]
+                clickUI(card.x + card.w * 0.5, card.y + card.h * 0.5)
+            }
+            at(t + 0.4) {
+                let want = CharacterRoster.all[(i + 1) % CharacterRoster.all.count]
+                let p = self.game.player!
+                let mine = self.game.soldiers.filter { $0.team == want.team }
+                let theirs = self.game.soldiers.filter { $0.team != want.team }
+                let bots = mine.filter { !$0.isPlayer }.map(outfitOf)
+                let friendlyLooks = Set(CharacterRoster.all.filter { $0.team == want.team && $0.id != want.id }.map(\.id))
+                check("clicking \(want.name) chooses them", self.character.id == want.id && self.presenter.lineUpSelected == (i + 1) % CharacterRoster.all.count)
+                check("\(want.name) is on team \(want.team.name)", p.team == want.team && p.isPlayer && p.name == self.playerName && self.game.soldiers.filter(\.isPlayer).count == 1)
+                check("\(want.name)'s outfit is worn", outfitOf(p) == want.id)
+                check("\(want.name)'s team bots wear the other looks", Set(bots) == friendlyLooks && bots.count == 4)
+                check("the enemy team shows all its looks", Set(theirs.map(outfitOf)).count == CharacterRoster.all.filter { $0.team != want.team }.count && theirs.count == 5)
+                check("every outfit has a mesh", self.game.soldiers.allSatisfy { self.renderer.rig.outfit(id: outfitOf($0)) != nil })
+                if (i + 1) % CharacterRoster.all.count == CharacterRoster.all.count - 1 { shot("selftest_characters") }
+            }
+        }
+        at(playStart + 1.3) {
+            check("self test leaves the saved choice alone", UserDefaults.standard.string(forKey: GameView.characterKey) == savedChoice)
+            let b = self.backButton
+            clickUI(b.x + b.w * 0.5, b.y + b.h * 0.5)
+        }
+        at(playStart + 1.7) {
+            check("BACK returns to the menu", self.screen == .menu)
+            check("back on the first character", self.character.id == CharacterRoster.fallback.id && self.game.player.team == .attackers)
+        }
+        // The rest of the test plays a match, so it starts after the picker.
+        func after(_ t: TimeInterval, _ f: @escaping () -> Void) { at(t + playStart, f) }
+        var start = float3.zero
+        var yaw0: Float = 0
+        var mag0 = 0
+        after(2) {
+            check("still on the menu", self.screen == .menu)
+            // Click the PLAY button where the menu draws it (centre of the window, 44% down).
+            let b = self.bounds
+            let p = NSPoint(x: b.midX, y: b.height * (1 - 0.47))
+            mouse(.mouseMoved, at: self.convert(p, to: nil))
+            mouse(.leftMouseDown, at: self.convert(p, to: nil))
+            mouse(.leftMouseUp, at: self.convert(p, to: nil))
+        }
+        after(2.3) {
+            check("PLAY opens the lobby", self.screen == .lobby)
+            self.startFromLobby()
+        }
+        after(2.6) {
+            check("START MATCH starts the match", self.screen == .playing)
+            shot("selftest_freeze")
+            key(kVK_ANSI_B, down: true); key(kVK_ANSI_B, down: false)
+            check("B opens buy menu", self.hud.showBuy)
+        }
+        after(3.0) {
+            shot("selftest_buy")
+            let p = self.game.player!
+            p.money = 3500
+            key(kVK_ANSI_1, down: true); key(kVK_ANSI_1, down: false)
+            check("1 buys the rifle", p.primary == .rifle && p.money == 800, "money \(p.money)")
+            key(kVK_ANSI_B, down: true); key(kVK_ANSI_B, down: false)
+            self.game.phaseTime = 0.05
+        }
+        after(3.6) {
+            let p = self.game.player!
+            start = p.pos
+            yaw0 = p.yaw
+            key(kVK_ANSI_W, down: true)
+            self.mouseDelta += float2(120, 0)
+        }
+        after(3.7) {
+            key(kVK_ANSI_Q, down: true); key(kVK_ANSI_Q, down: false)
+        }
+        after(4.0) {
+            check("Q swaps to the sidearm", self.game.player.slot == 1)
+            key(kVK_ANSI_Q, down: true); key(kVK_ANSI_Q, down: false)
+        }
+        after(4.4) {
+            check("Q swaps back to the rifle", self.game.player.slot == 0)
+            self.game.player.drawT = 0
+        }
+        after(4.6) {
+            let p = self.game.player!
+            key(kVK_ANSI_W, down: false)
+            let moved = length(p.pos - start)
+            check("W walks forward", moved > 2, String(format: "moved %.2f m", moved))
+            check("mouse turns the view", abs(wrapAngle(p.yaw - yaw0)) > 0.1, String(format: "yaw change %.3f", wrapAngle(p.yaw - yaw0)))
+            mag0 = p.mag[p.slot]
+            self.held.insert(InputCode.mouse(0))
+        }
+        after(5.2) {
+            let p = self.game.player!
+            self.held.remove(InputCode.mouse(0))
+            shot("selftest_firing")
+            check("holding fire shoots", p.mag[p.slot] < mag0 - 2, "magazine \(mag0) -> \(p.mag[p.slot])")
+            key(kVK_ANSI_R, down: true); key(kVK_ANSI_R, down: false)
+        }
+        // Well after the PNG save above, which blocks this thread: frames must run in between.
+        after(6.4) {
+            let p = self.game.player!
+            check("R starts a reload", p.reloadT > 0 || !p.alive, "reload timer \(p.reloadT)")
+            key(kVK_Escape, down: true); key(kVK_Escape, down: false)
+            check("Esc pauses", self.screen == .paused)
+        }
+        var sens0: Float = 0
+        after(6.8) {
+            shot("selftest_pause")
+            sens0 = self.sensitivity
+            // Press on the slider's right end and drag: the value should follow the pointer.
+            let t = self.sliderTrack
+            let ui = self.renderer.ui.size
+            let px = (t.x + t.w * 0.9) / ui.x * Float(self.bounds.width)
+            let py = (1 - (t.y + 4) / ui.y) * Float(self.bounds.height)
+            let p = self.convert(NSPoint(x: CGFloat(px), y: CGFloat(py)), to: nil)
+            mouse(.mouseMoved, at: p)
+            mouse(.leftMouseDown, at: p)
+        }
+        after(7.3) {
+            mouse(.leftMouseUp, at: self.convert(NSPoint(x: 10, y: 10), to: nil))
+            let expect: Float = 0.0005 + 0.9 * 0.0055
+            check("slider sets sensitivity", abs(self.sensitivity - expect) < 0.0002, String(format: "%.2f -> %.2f", sens0 * 1000, self.sensitivity * 1000))
+            // Back to the menu to play the other side.
+            let b = self.mainMenuButton
+            clickUI(b.x + b.w * 0.5, b.y + b.h * 0.5)
+        }
+        after(9.0) {
+            check("MAIN MENU leaves the match", self.screen == .menu, "button \(self.mainMenuButton)")
+            let b = self.characterButton
+            clickUI(b.x + b.w * 0.5, b.y + b.h * 0.5)
+        }
+        after(9.6) {
+            let card = self.characterCards[3]
+            clickUI(card.x + card.w * 0.5, card.y + card.h * 0.5)
+        }
+        after(10.2) {
+            check("picked a defender", self.character.id == "hale" && self.game.player.team == .defenders)
+            let b = self.backButton
+            clickUI(b.x + b.w * 0.5, b.y + b.h * 0.5)
+        }
+        after(10.8) {
+            let b = self.bounds
+            let p = self.convert(NSPoint(x: b.midX, y: b.height * (1 - 0.47)), to: nil)
+            mouse(.mouseMoved, at: p)
+            mouse(.leftMouseDown, at: p)
+            mouse(.leftMouseUp, at: p)
+        }
+        after(11.2) { self.startFromLobby() }
+        after(11.6) {
+            let p = self.game.player!
+            check("PLAY starts as a defender", self.screen == .playing && p.team == .defenders && p.isPlayer)
+            check("defender spawns in the defenders' buy zone", self.game.canBuy && self.game.map.defenderBuy.contains(p.pos))
+            check("defender does not carry the charge", !p.hasBomb)
+            check("an attacker bot carries the charge", self.game.soldiers.contains { $0.team == .attackers && $0.hasBomb && !$0.isPlayer })
+            shot("selftest_defender")
+            // Stage a planted charge at the player's feet and hold E for the whole defuse, from nothing. Only
+            // the plant is staged. The attackers are across the map, and this checks the defuse, not the fight.
+            p.health = 100000
+            for s in self.game.soldiers where s.team == .attackers { s.hasBomb = false }
+            self.game.phase = .planted
+            self.game.bombPlanted = true
+            self.game.bombPos = p.pos
+            self.game.bombTimer = Game.bombTime
+            p.defuseT = 0
+            key(kVK_ANSI_E, down: true)
+        }
+        after(13.0) {
+            check("holding E makes defuse progress", self.game.player.defuseT > 0.5 && self.game.phase == .planted, "defuse timer \(self.game.player.defuseT)")
+            shot("selftest_defusing")
+        }
+        after(19.6) {
+            key(kVK_ANSI_E, down: false)
+            check("a defending player can defuse", self.game.phase == .ended && !self.game.bombPlanted && self.game.scores[Team.defenders.rawValue] == 1,
+                  "phase \(self.game.phase), scores \(self.game.scores)")
+            shot("selftest_defused")
+            print(String(format: "frame rate: %.0f FPS at %.0fx%.0f", self.fps, self.drawableSize.width, self.drawableSize.height))
+            print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
+            exit(failures == 0 ? 0 : 1)
+        }
+        let ordered = steps.enumerated().sorted { ($0.element.t, $0.offset) < ($1.element.t, $1.offset) }.map(\.element)
+        // Each step also waits for frames, because input only takes effect when one is drawn.
+        func whenFramesDrawn(after frame: Int, _ f: @escaping () -> Void) {
+            if self.drawCount >= frame + 3 {
+                f()
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { whenFramesDrawn(after: frame, f) }
+            }
+        }
+        func runStep(_ i: Int) {
+            ordered[i].run()
+            guard i + 1 < ordered.count else { return }
+            let frame = self.drawCount
+            DispatchQueue.main.asyncAfter(deadline: .now() + ordered[i + 1].t - ordered[i].t) {
+                whenFramesDrawn(after: frame) { runStep(i + 1) }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + ordered[0].t) { runStep(0) }
+    }
+
+    // MARK: menus
+
+    private func button(_ ui: UIBatch, _ label: String, x: Float, y: Float, w: Float, h: Float, selected: Bool = false, size: Float = 26) -> Bool {
+        let m = mouseUI * ui.size
+        let hover = m.x >= x && m.x <= x + w && m.y >= y && m.y <= y + h
+        if selfTesting { buttonRects[label] = float4(x, y, w, h) }
+        let focused = usingController && menuItems.count == focus
+        menuItems.append(float4(x, y, w, h))
+        let bg: float4 = selected ? float4(0.9, 0.6, 0.18, 0.95) : hover && !usingController ? float4(1, 1, 1, 0.22) : float4(1, 1, 1, 0.09)
+        ui.rect(x, y, w, h, bg)
+        if focused { ui.frame(x - 2, y - 2, w + 4, h + 4, 2.5, float4(1, 1, 1, 0.95)) }
+        ui.text(label, x + w * 0.5, y + (h - size * 1.15) * 0.5, size: size, align: .center)
+        return (hover && clicked) || (focused && padActivate)
+    }
+
+    /// Label, draggable track and value for mouse sensitivity.
+    private func sensitivitySlider(_ ui: UIBatch, x: Float, y: Float, w: Float) {
+        let r = GameView.sensitivityRange
+        let m = mouseUI * ui.size
+        let trackY = y + 34, h: Float = 8
+        sliderTrack = (x, trackY, w)
+        let over = m.x >= x - 8 && m.x <= x + w + 8 && m.y >= trackY - 14 && m.y <= trackY + h + 14
+        if clicked && over { draggingSlider = true }
+        if draggingSlider && mouseHeld {
+            let t = saturate((m.x - x) / w)
+            setSensitivity(r.lowerBound + (r.upperBound - r.lowerBound) * t)
+        }
+        let t = (sensitivity - r.lowerBound) / (r.upperBound - r.lowerBound)
+        ui.text("MOUSE SENSITIVITY", x, y, size: 16, color: float4(1, 1, 1, 0.7))
+        ui.text(String(format: "%.1f", sensitivity * 1000), x + w, y - 2, size: 19, align: .right)
+        ui.rect(x, trackY, w, h, float4(1, 1, 1, 0.16))
+        ui.rect(x, trackY, w * t, h, float4(0.9, 0.6, 0.18, 0.95))
+        let knob = x + w * t
+        ui.rect(knob - 7, trackY - 7, 14, h + 14, draggingSlider || over ? float4(1, 1, 1, 1) : float4(0.88, 0.88, 0.88, 1))
+    }
+
+    private func openSubmenu(_ s: Screen, from: Screen) {
+        returnTo = from
+        screen = s
+    }
+
+    private func drawMainMenu(_ ui: UIBatch) {
+        let W = ui.size.x, H = ui.size.y
+        ui.rect(0, 0, W, H, float4(0.02, 0.03, 0.04, 0.42))
+        ui.text("STRIKE", W * 0.5, H * 0.14, size: 130, color: float4(1, 0.96, 0.9, 1), align: .center)
+        ui.text("ROUND-BASED TACTICAL SHOOTER", W * 0.5, H * 0.14 + 138, size: 20, color: float4(1, 0.78, 0.35, 1), align: .center)
+        let bw: Float = 360, x = W * 0.5 - bw * 0.5
+        var y = H * 0.44
+        if button(ui, "PLAY", x: x, y: y, w: bw, h: 62, selected: true, size: 34) { openSoloLobby() }
+        y += 70
+        if button(ui, "MULTIPLAYER", x: x, y: y, w: bw, h: 44, size: 20) { openMultiplayerMenu() }
+        y += 52
+        characterButton = (x, y, bw, 44)
+        if button(ui, "CHARACTER: \(character.name.uppercased())", x: x, y: y, w: bw, h: 44, size: 20) { openSubmenu(.characters, from: .menu) }
+        ui.text("\(character.role) - plays for the \(character.team.name.lowercased())", W * 0.5, y + 46, size: 14, color: character.team.color, align: .center)
+        y += 72
+        let packs = career.packsWaiting
+        if button(ui, packs > 0 ? "LOCKER: \(packs) PACK\(packs == 1 ? "" : "S") TO OPEN" : "LOCKER", x: x, y: y, w: bw, h: 44, selected: packs > 0, size: 20) { openLocker() }
+        y += 52
+        drawLevel(ui, x: W - 330, y: 26, w: 300)
+        if button(ui, "SETTINGS AND CONTROLS", x: x, y: y, w: bw, h: 44, size: 20) { openSubmenu(.settings, from: .menu) }
+        y += 52
+        if button(ui, "QUIT", x: x, y: y, w: bw, h: 40, size: 18) { NSApp.terminate(nil) }
+    }
+
+    // MARK: career
+
+    /// Experience from the match: counted toward the level, shown, and kept.
+    private func earned(_ reason: CareerReason) {
+        let got = career.add(reason.points)
+        hud.showCareer(reason)
+        if got.top {
+            reachedTop()
+        } else if let level = got.reached.last {
+            let note: String
+            if got.golds > 0 {
+                note = "GOLD PACK EARNED, AND A COMMON ONE. OPEN THEM IN THE LOCKER."
+            } else if got.packs > 0 {
+                note = "COMMON PACK EARNED. OPEN IT IN THE LOCKER."
+            } else {
+                note = career.nextGoldLevel.map { "Next gold pack at level \($0)" } ?? ""
+            }
+            hud.showLevel(level, note: note)
+            audio.handle(.buy)
+        }
+        saveCareer()
+        applyCareer()
+    }
+
+    /// Level 100. The whole screen says so, everyone in the match is told, and the bandana goes on at once.
+    private func reachedTop() {
+        hud.showTop(stars: career.stars)
+        audio.handle(.fanfare)
+        game.playerStars = career.stars
+        // The host, or someone playing alone, says so themselves. Anyone else's host hears it with their level.
+        if netClient == nil, let p = game.player { game.reachedTop(p, stars: career.stars) }
+    }
+
+    private func saveCareer() {
+        if !selfTesting { career.save() }
+    }
+
+    /// Passes the player's level and the finishes on their guns to everything that shows them.
+    private func applyCareer() {
+        game.playerSkins = career.equipped
+        game.playerStars = career.stars
+        game.playerBandanas = career.bandanaMask
+        // The row of characters to choose from wears what this player has given them.
+        for s in presenter.lineUpSoldiers { s.bandanas = career.bandanaMask }
+        // Their own soldier changes at once, when no host has the say over it.
+        if netClient == nil, let p = game.player {
+            p.weaponSkins = Game.cleanSkins(career.equipped)
+            p.stars = career.stars
+            p.bandanas = career.bandanaMask
+        }
+        netClient?.bandanas = career.bandanaMask
+        netClient?.level = career.rank
+        netClient?.skins = career.equipped
+        netHost?.hostLevel = career.rank
+    }
+
+    /// What there is to open, in words.
+    private var packsNote: String? {
+        let golds = career.packsWaiting(.gold), commons = career.packsWaiting(.common)
+        var parts: [String] = []
+        if golds > 0 { parts.append("\(golds) gold pack\(golds == 1 ? "" : "s")") }
+        if commons > 0 { parts.append("\(commons) common pack\(commons == 1 ? "" : "s")") }
+        return parts.isEmpty ? nil : parts.joined(separator: " and ") + " to open"
+    }
+
+    /// The player's level and how far through it they are.
+    private func drawLevel(_ ui: UIBatch, x: Float, y: Float, w: Float) {
+        let gold = float4(1, 0.8, 0.45, 1)
+        let p = career.progress
+        ui.rect(x - 14, y - 10, w + 28, career.veteran ? 112 : 92, float4(0.03, 0.04, 0.05, 0.6))
+        let stars = career.stars > 0 ? "  " + String(repeating: FontAtlas.starText, count: Swift.min(career.stars, 5)) : ""
+        ui.text("LEVEL \(career.level)" + stars, x, y, size: 30, color: gold)
+        ui.text("\(p.into) / \(p.of) XP", x + w, y + 10, size: 15, color: float4(1, 1, 1, 0.75), align: .right)
+        ui.rect(x, y + 40, w, 8, float4(1, 1, 1, 0.14))
+        ui.rect(x, y + 40, w * Float(p.into) / Float(Swift.max(p.of, 1)), 8, gold)
+        let note = packsNote ?? career.nextGoldLevel.map { "A pack every level. Next gold pack at level \($0)" } ?? "A pack every level, while there are finishes left"
+        ui.text(note, x, y + 56, size: 14, color: packsNote != nil ? gold : float4(1, 1, 1, 0.6))
+        if career.veteran {
+            let give = career.bandanasToGive
+            ui.text(give > 0 ? "A red bandana to give: choose who in CHARACTER" : "Reached level 100: faster reloads, \(career.bandanas.count) red bandana\(career.bandanas.count == 1 ? "" : "s") given",
+                    x, y + 76, size: 14, color: float4(1, 0.35, 0.3, 0.95))
+        }
+    }
+
+    private func openLocker() {
+        lockerTime = 0
+        lockerSkin = career.equipped[lockerGun.rawValue]
+        packReveal = nil
+        openSubmenu(.locker, from: .menu)
+    }
+
+    /// The locker: every gun with its finishes, to look at and put on, and packs to open.
+    private func drawLocker(_ ui: UIBatch, dt: Float) {
+        let W = ui.size.x, H = ui.size.y
+        let gold = float4(1, 0.8, 0.45, 1), label = float4(1, 1, 1, 0.7)
+        lockerTime += dt
+        ui.rect(0, 0, W, H, float4(0.02, 0.03, 0.04, 0.86))
+        let picture = renderer.showcaseTexture("locker")
+
+        // A finish just out of a pack has the screen to itself.
+        if var reveal = packReveal {
+            reveal.age += dt
+            packReveal = reveal
+            let a = saturate(reveal.age * 1.6)
+            ui.text("\(reveal.skin.rarity.title) PACK", W * 0.5, 70, size: 30, color: float4(gold.x, gold.y, gold.z, a), align: .center)
+            ui.text(reveal.skin.title, W * 0.5, 108, size: 64, color: float4(1, 1, 1, a), align: .center)
+            let w = Swift.min(W - 200, 1100), h = w / 2
+            ui.image(picture, W * 0.5 - w / 2, 190, w, h, tint: float4(1, 1, 1, a))
+            guard reveal.age > 0.8 else { return }
+            if button(ui, "PUT IT ON", x: W * 0.5 - 330, y: H - 120, w: 320, h: 56, selected: true, size: 24) {
+                career.equip(reveal.skin.id, on: reveal.skin.kind)
+                saveCareer()
+                applyCareer()
+                lockerGun = reveal.skin.kind
+                lockerSkin = reveal.skin.id
+                packReveal = nil
+            }
+            if button(ui, "KEEP IT FOR LATER", x: W * 0.5 + 10, y: H - 120, w: 320, h: 56, size: 20) {
+                lockerGun = reveal.skin.kind
+                lockerSkin = reveal.skin.id
+                packReveal = nil
+            }
+            return
+        }
+
+        ui.text("LOCKER", 60, 26, size: 46)
+        drawLevel(ui, x: W - 330, y: 26, w: 300)
+
+        // The guns, down the left.
+        var y: Float = 130
+        for kind in WeaponSkin.guns {
+            let on = career.equipped[kind.rawValue]
+            let finish = WeaponSkin.skin(on)?.name ?? "Standard"
+            if button(ui, WeaponDef.def(kind).name, x: 60, y: y, w: 330, h: 46, selected: kind == lockerGun, size: 20) {
+                lockerGun = kind
+                lockerSkin = on
+            }
+            ui.text(finish, 60 + 330 + 14, y + 14, size: 15, color: on == 0 ? label : gold)
+            y += 54
+        }
+        var packY = y + 16
+        for rarity in [Rarity.gold, .common] {
+            let packs = career.packsWaiting(rarity)
+            guard packs > 0 else { continue }
+            if button(ui, "OPEN A \(rarity.title) PACK  (\(packs))", x: 60, y: packY, w: 330, h: 52, selected: true, size: 20) {
+                if let got = career.openPack(rarity) {
+                    saveCareer()
+                    packReveal = (got, 0)
+                    lockerGun = got.kind
+                    lockerSkin = got.id
+                    audio.handle(rarity == .gold ? .roundWin : .buy)
+                }
+            }
+            packY += 60
+        }
+        if career.packsWaiting == 0 {
+            let next = career.commonsLeft ? "A common pack comes with every level." : "You have every common finish."
+            ui.text(next + (career.nextGoldLevel.map { " A gold one at level \($0)." } ?? ""), 60, y + 30, size: 15, color: label)
+        }
+
+        // The gun being looked at, and its finishes under it.
+        let left: Float = 560
+        let w = Swift.min(W - left - 40, 1000), h = w / 2
+        let shown = WeaponSkin.skin(lockerSkin)
+        ui.text(shown?.title ?? WeaponDef.def(lockerGun).name, left + w / 2, 122, size: 38, align: .center)
+        ui.image(picture, left, 170, w, h)
+        // Standard and the eight finishes, in two rows of five and four.
+        let by = 170 + h + 16
+        let bw = (w - 4 * 10) / 5
+        if button(ui, "STANDARD", x: left, y: by, w: bw, h: 42, selected: lockerSkin == 0, size: 16) {
+            lockerSkin = 0
+            career.equip(0, on: lockerGun)
+            saveCareer()
+            applyCareer()
+        }
+        for (k, skin) in WeaponSkin.skins(for: lockerGun).enumerated() {
+            let place = k + 1
+            let bx = left + Float(place % 5) * (bw + 10), rowY = by + Float(place / 5) * 50
+            let has = career.owned.contains(skin.id)
+            if button(ui, skin.name.uppercased() + (has ? "" : " (LOCKED)"), x: bx, y: rowY, w: bw, h: 42, selected: lockerSkin == skin.id, size: has ? 16 : 13) {
+                lockerSkin = skin.id
+                if has {
+                    career.equip(skin.id, on: lockerGun)
+                    saveCareer()
+                    applyCareer()
+                }
+            }
+        }
+        let wearing = career.equipped[lockerGun.rawValue]
+        let note: String
+        if let shown, !career.owned.contains(shown.id) {
+            note = shown.rarity == .gold
+                ? "You don't have this one yet. Gold comes in a gold pack: at levels \(Career.goldLevels.map(String.init).joined(separator: ", "))."
+                : "You don't have this one yet. It comes in a common pack: there is one for every level you reach."
+        } else if lockerSkin == wearing {
+            note = "This is what you carry, and what everyone you play with sees."
+        } else {
+            note = ""
+        }
+        ui.text(note, left, by + 108, size: 15, color: label)
+        if button(ui, "BACK", x: 60, y: H - 64, w: 330, h: 44, size: 19) { handleEscape() }
+    }
+
+    private func drawBotsMenu(_ ui: UIBatch) {
+        let W = ui.size.x, H = ui.size.y
+        ui.rect(0, 0, W, H, float4(0.02, 0.03, 0.04, 0.72))
+        ui.text("BOTS", W * 0.5, 14, size: 40, align: .center)
+        let readOnly = netClient != nil
+        ui.text("Up to \(MatchSettings.maxBotsPerTeam) on each team, in addition to the human players. Click a bot to change its difficulty.", W * 0.5, 62, size: 15, color: float4(1, 1, 1, 0.7), align: .center)
+        let panelW: Float = 460
+        for team in [Team.attackers, .defenders] {
+            let px = team == .attackers ? W * 0.5 - panelW - 16 : W * 0.5 + 16
+            var y: Float = 90
+            let count = settings.bots[team.rawValue].count
+            ui.text(team.name, px, y, size: 22, color: team.color)
+            ui.text("\(count)", px + 180, y - 2, size: 28, align: .center)
+            for (i, step) in [-5, -1, 1, 5].enumerated() {
+                let label = "\(team == .attackers ? "" : " ")\(step > 0 ? "+" : "")\(step)"
+                if button(ui, label, x: px + 220 + Float(i) * 60, y: y - 2, w: 54, h: 30, size: 16), !readOnly {
+                    settings.setBotCount(count + step, team: team)
+                    saveSettings()
+                }
+            }
+            y += 34
+            ui.text("ALL:", px, y + 4, size: 15, color: float4(1, 1, 1, 0.7))
+            for (i, d) in BotDifficulty.allCases.enumerated() {
+                let label = team == .attackers ? d.label : " \(d.label) "
+                if button(ui, label, x: px + 40 + Float(i) * 106, y: y, w: 100, h: 26, size: 14), !readOnly {
+                    settings.bots[team.rawValue] = settings.bots[team.rawValue].map { _ in d }
+                    saveSettings()
+                }
+            }
+            y += 32
+            // Two columns of up to sixteen, so a full team fits without scrolling.
+            let names = team == .attackers ? BotNames.attackers : BotNames.defenders
+            let rowH: Float = 39, colW = (panelW - 8) / 2
+            for (i, d) in settings.bots[team.rawValue].enumerated() {
+                let cx = px + Float(i % 2) * (colW + 8)
+                let cy = y + Float(i / 2) * rowH * 0.8
+                let label = "\(names[i % names.count])  -  \(d.label)"
+                if button(ui, label, x: cx, y: cy, w: colW, h: rowH * 0.74, size: 14), !readOnly {
+                    settings.bots[team.rawValue][i] = d.next
+                    saveSettings()
+                }
+            }
+        }
+        if button(ui, "BACK", x: W * 0.5 - 150, y: H - 44, w: 300, h: 36, size: 19) { handleEscape() }
+    }
+
+    private func drawSettings(_ ui: UIBatch) {
+        let W = ui.size.x, H = ui.size.y
+        ui.rect(0, 0, W, H, float4(0.02, 0.03, 0.04, 0.72))
+        ui.text("SETTINGS AND CONTROLS", W * 0.5, 14, size: 40, align: .center)
+        let leftX = W * 0.5 - 560, leftW: Float = 400
+        var y: Float = 78
+
+        ui.text("YOUR NAME", leftX, y, size: 16, color: float4(1, 1, 1, 0.7))
+        y += 22
+        let shown = editingName ? savedName + (Int(CACurrentMediaTime() * 2) % 2 == 0 ? "|" : " ") : playerName
+        if button(ui, shown, x: leftX, y: y, w: leftW, h: 44, selected: editingName, size: 22) { editingName.toggle() }
+        ui.text(editingName ? "Type a name, then press Return" : "Click to change", leftX, y + 47, size: 13, color: float4(1, 1, 1, 0.5))
+        y += 80
+
+        sensitivitySlider(ui, x: leftX, y: y, w: leftW)
+        y += 66
+
+        let fov = presenter.fieldOfView
+        ui.text(String(format: "FIELD OF VIEW  %.0f", fov), leftX, y, size: 16, color: float4(1, 1, 1, 0.7))
+        ui.text(String(format: "%.0f across a widescreen", Presenter.wideFieldOfView(fov)), leftX + leftW, y + 1, size: 14,
+                color: float4(1, 1, 1, 0.5), align: .right)
+        y += 22
+        let halfFov = (leftW - 8) / 2
+        if button(ui, "NARROWER", x: leftX, y: y, w: halfFov, h: 36, size: 17) { setFieldOfView(fov - 2) }
+        if button(ui, "WIDER", x: leftX + halfFov + 8, y: y, w: halfFov, h: 36, size: 17) { setFieldOfView(fov + 2) }
+        y += 56
+
+        ui.text(String(format: "CONTROLLER TURN BOOST AT FULL STICK  +%.0f%%", controls.fullStickBoost * 100), leftX, y, size: 16, color: float4(1, 1, 1, 0.7))
+        y += 22
+        if button(ui, "LESS BOOST", x: leftX, y: y, w: (leftW - 8) / 2, h: 36, size: 17) {
+            controls.padBoost = Swift.max(0, controls.fullStickBoost - 0.1)
+            saveControls()
+        }
+        if button(ui, "MORE BOOST", x: leftX + (leftW - 8) / 2 + 8, y: y, w: (leftW - 8) / 2, h: 36, size: 17) {
+            controls.padBoost = Swift.min(2, controls.fullStickBoost + 0.1)
+            saveControls()
+        }
+        y += 50
+
+        ui.text(String(format: "CONTROLLER BASE AIM SPEED  %.1f", controls.padSensitivity), leftX, y, size: 16, color: float4(1, 1, 1, 0.7))
+        y += 22
+        let half = (leftW - 8) / 2
+        if button(ui, "SLOWER", x: leftX, y: y, w: half, h: 36, size: 17) {
+            controls.padSensitivity = Swift.max(0.3, controls.padSensitivity - 0.1)
+            saveControls()
+        }
+        if button(ui, "FASTER", x: leftX + half + 8, y: y, w: half, h: 36, size: 17) {
+            controls.padSensitivity = Swift.min(2.5, controls.padSensitivity + 0.1)
+            saveControls()
+        }
+        y += 56
+
+        ui.text("CONTROLLER AIM ASSIST", leftX, y, size: 16, color: float4(1, 1, 1, 0.7))
+        y += 22
+        let quarter = (leftW - 24) / 4
+        for (i, label) in ["OFF", "LOW", "NORMAL", "STRONG"].enumerated() {
+            if button(ui, label, x: leftX + Float(i) * (quarter + 8), y: y, w: quarter, h: 36, selected: controls.aimAssistLevel == i, size: 15) {
+                controls.aimAssistLevel = i
+                saveControls()
+            }
+        }
+        ui.text("Helps only while you play on a controller, never on a mouse.", leftX, y + 39, size: 13, color: float4(1, 1, 1, 0.5))
+        y += 72
+
+        if button(ui, "INVERT CONTROLLER LOOK: \(controls.invertY ? "ON" : "OFF")", x: leftX, y: y, w: leftW, h: 36, size: 17) {
+            controls.invertY.toggle()
+            saveControls()
+        }
+        y += 50
+        let padName = controller.connectedName
+        ui.text(padName.map { "Controller connected: \($0)" } ?? "No controller connected", leftX, y, size: 15,
+                color: padName == nil ? float4(1, 1, 1, 0.5) : float4(0.55, 0.95, 0.55, 1))
+        y += 34
+        if button(ui, "RESET CONTROLS", x: leftX, y: y, w: leftW, h: 36, size: 17) {
+            let kept = controls
+            controls = ControlSettings()
+            controls.padSensitivity = kept.padSensitivity
+            controls.padBoost = kept.padBoost
+            controls.voiceOff = kept.voiceOff
+            controls.aimAssistLevel = kept.aimAssistLevel
+            controls.invertY = kept.invertY
+            capturing = nil
+            saveControls()
+        }
+        y += 44
+        let isFullScreen = window?.styleMask.contains(.fullScreen) ?? false
+        if button(ui, "FULL SCREEN: \(isFullScreen ? "ON" : "OFF")", x: leftX, y: y, w: leftW, h: 36, size: 17) {
+            window?.toggleFullScreen(nil)
+        }
+        y += 44
+        if button(ui, "SPECTATE VIEW: \(presenter.spectateMode.title.uppercased())", x: leftX, y: y, w: leftW, h: 36, size: 17) {
+            presenter.cycleSpectateMode()
+            saveSpectateMode()
+        }
+        y += 44
+        if button(ui, "CHAT: \(chatVisible ? "ON" : "OFF")", x: leftX, y: y, w: half, h: 36, size: 17) { setChatVisible(!chatVisible) }
+        if button(ui, "VOICE: \(controls.voiceOn ? "ON" : "OFF")", x: leftX + half + 8, y: y, w: half, h: 36, size: 17) {
+            controls.voiceOff = controls.voiceOn
+            saveControls()
+        }
+        ui.text("With other people: typed chat at the bottom left; voice while you hold the talk key.", leftX, y + 39, size: 13, color: float4(1, 1, 1, 0.5))
+        ui.text("Sticks always move and aim. Numbers 1-9 always buy in the armory.", leftX, y + 58, size: 13, color: float4(1, 1, 1, 0.5))
+        // Which key this copy takes updates from: the same on every copy from the same maker.
+        ui.text("Build \(BuildInfo.number). Updates are taken only if signed with key \(BuildInfo.keyFingerprint).", leftX, y + 77, size: 13, color: float4(1, 1, 1, 0.5))
+
+        // The bindings table
+        let tableX = leftX + leftW + 40
+        let actionW: Float = 220, keyW: Float = 190, padW: Float = 130
+        var ty: Float = 78
+        ui.text("ACTION", tableX, ty, size: 15, color: float4(1, 1, 1, 0.6))
+        ui.text("KEYBOARD / MOUSE", tableX + actionW, ty, size: 15, color: float4(1, 1, 1, 0.6))
+        ui.text("CONTROLLER", tableX + actionW + keyW + 8, ty, size: 15, color: float4(1, 1, 1, 0.6))
+        ty += 24
+        // Twenty-four of them, in the room there is above BACK.
+        let row: Float = 31
+        for action in GameAction.allCases {
+            ui.text(action.title, tableX, ty + 5, size: 16)
+            let waitingKey = capturing == action && !capturingPad
+            let waitingPad = capturing == action && capturingPad
+            let keyLabel = waitingKey ? "Press a key..." : InputCode.label(controls.keyboardCode(action))
+            if button(ui, keyLabel, x: tableX + actionW, y: ty, w: keyW, h: row - 3, selected: waitingKey, size: 15) {
+                capturing = action
+                capturingPad = false
+            }
+            let padLabel = waitingPad ? "Press..." : InputCode.label(controls.padCode(action))
+            if button(ui, "\(padLabel) ", x: tableX + actionW + keyW + 8, y: ty, w: padW, h: row - 3, selected: waitingPad, size: 15) {
+                capturing = action
+                capturingPad = true
+            }
+            ty += row
+        }
+        if button(ui, "BACK", x: W * 0.5 - 150, y: H - 44, w: 300, h: 36, size: 19) { handleEscape() }
+    }
+
+    /// The character the player has been asked to confirm giving a bandana to.
+    private var bandanaAsked: String?
+
+    private func drawCharacterSelect(_ ui: UIBatch) {
+        let W = ui.size.x, H = ui.size.y
+        let m = mouseUI * ui.size
+        ui.text("CHOOSE YOUR CHARACTER", W * 0.5, H * 0.035, size: 44, align: .center, shadow: true)
+        let columnW = presenter.lineUpColumnWidth * W
+        let cardW = columnW * 0.94
+        let top = H * 0.70, cardH: Float = 104
+        var hovered: Int?
+        characterCards.removeAll()
+        for (i, c) in CharacterRoster.all.enumerated() {
+            let cx = presenter.lineUpScreenX(i) * W
+            let x = cx - cardW * 0.5
+            characterCards.append((x, top, cardW, cardH))
+            // The figure above a card is part of the target, not just the card.
+            let over = m.x >= x && m.x <= x + cardW && m.y >= H * 0.14 && m.y <= top + cardH
+            if over { hovered = i }
+            let open = teamOpen(c.team)
+            if over && clicked && c.id != character.id && open { choose(c) }
+            let selected = c.id == character.id
+            let team = c.team.color
+            ui.rect(x, top, cardW, cardH, selected ? float4(team.x * 0.42, team.y * 0.42, team.z * 0.42, 0.95) : over ? float4(0.16, 0.17, 0.19, 0.92) : float4(0.04, 0.05, 0.06, 0.82))
+            if selected { ui.frame(x, top, cardW, cardH, 3, team) }
+            ui.rect(x, top, cardW, 5, team)
+            ui.text(c.name.uppercased(), cx, top + 12, size: 30, align: .center)
+            ui.text(c.role, cx, top + 48, size: 17, color: team, align: .center)
+            ui.text(open ? c.blurb : "TEAM FULL", cx, top + 72, size: Swift.min(14, cardW / 15), color: open ? float4(1, 1, 1, 0.78) : float4(1, 0.5, 0.4, 1), align: .center)
+            if career.bandanas.contains(c.id) {
+                ui.text("RED BANDANA", cx, top - 24, size: 15, color: float4(1, 0.3, 0.25, 1), align: .center, shadow: true)
+            }
+        }
+        presenter.lineUpHovered = hovered
+        // Team headings over each half of the row.
+        for team in [Team.attackers, .defenders] {
+            let members = CharacterRoster.all.indices.filter { CharacterRoster.all[$0].team == team }
+            let cx = members.map { presenter.lineUpScreenX($0) * W }.reduce(0, +) / Float(members.count)
+            ui.text(team.name, cx, H * 0.11, size: 22, color: team.color, align: .center, shadow: true)
+        }
+        let anyFull = !teamOpen(.attackers) || !teamOpen(.defenders)
+        ui.text(anyFull ? "A team is full: the host's Uneven Distribution Allowance keeps it from getting any further ahead." : "You play for the team of the character you choose. Bots wear the others.",
+                W * 0.5, top + cardH + 12, size: 16, color: float4(1, 1, 1, 0.75), align: .center, shadow: true)
+        let bw: Float = 190, by = H - 66
+        backButton = (W * 0.5 - bw - 8, by, bw, 48)
+        // A red bandana to give, for each time at level 100: to the character chosen, for good. Asked twice.
+        if career.bandanasToGive > 0 {
+            let has = career.bandanas.contains(character.id)
+            let asking = bandanaAsked == character.id
+            if !asking { bandanaAsked = nil }
+            let label = has ? "\(character.name.uppercased()) HAS ONE: CHOOSE ANOTHER" : asking ? "SURE? IT STAYS WITH \(character.name.uppercased()) FOR GOOD" : "GIVE \(character.name.uppercased()) THE RED BANDANA"
+            if button(ui, label, x: W * 0.5 + bw + 28, y: by, w: 400, h: 48, selected: !has, size: 17), !has {
+                if asking {
+                    career.giveBandana(to: character.id)
+                    bandanaAsked = nil
+                    saveCareer()
+                    applyCareer()
+                    audio.handle(.roundWin)
+                } else {
+                    bandanaAsked = character.id
+                }
+            }
+            ui.text("You reached level 100: one character of yours wears the red bandana from now on.", W * 0.5 + bw + 28, by - 22, size: 14, color: float4(1, 0.35, 0.3, 1), shadow: true)
+        }
+        if returnTo == .menu {
+            if button(ui, "BACK", x: W * 0.5 - bw - 8, y: by, w: bw, h: 48, size: 22) { screen = returnTo }
+            if button(ui, "PLAY", x: W * 0.5 + 8, y: by, w: bw, h: 48, selected: true, size: 24) { openSoloLobby() }
+        } else {
+            if button(ui, "DONE", x: W * 0.5 - bw * 0.5, y: by, w: bw, h: 48, selected: true, size: 24) { screen = returnTo }
+        }
+    }
+
+    // MARK: two-window network test
+
+    private var buttonRects: [String: float4] = [:]
+
+    /// `--net-window host|join DIR`: this real app clicks through the real menus and plays, against a second copy
+    /// of itself. Steps wait for conditions and frames rather than for clock times, so a busy machine can't fake a
+    /// failure. The window stays in the background and real input is ignored.
+    func runNetWindowTest(role: String, directory: String) {
+        testPort = 27799
+        let testAddress = "127.0.0.1:27799"
+        selfTesting = true
+        chatVisible = true
+        controls = ControlSettings()
+        settings = MatchSettings()
+        // `--map` is the host's choice. The joining copy must discover it, not be told it here.
+        if role == "host" { settings.map = Headless.mapArgument }
+        loadMap(settings.map)
+        game.settings = settings
+        sensitivity = 0.0021   // a known start, whatever the player has saved
+        isPaused = true
+        enableSetNeedsDisplay = false
+        Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.draw() }
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        if let i = CommandLine.arguments.firstIndex(of: "--character"), i + 1 < CommandLine.arguments.count,
+           let c = CharacterRoster.character(id: CommandLine.arguments[i + 1]) {
+            choose(c)
+        }
+        var failures = 0
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+            print("[\(role)] \(ok ? "PASS" : "FAIL")  \(name) \(detail)")
+            if !ok { failures += 1 }
+        }
+        func inject(_ body: () -> Void) {
+            injecting = true
+            body()
+            injecting = false
+        }
+        func key(_ code: Int, down: Bool, characters: String = "") {
+            guard let e = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: [], timestamp: 0,
+                                           windowNumber: window?.windowNumber ?? 0, context: nil, characters: characters,
+                                           charactersIgnoringModifiers: characters, isARepeat: false, keyCode: UInt16(code)) else { return }
+            inject { if down { keyDown(with: e) } else { keyUp(with: e) } }
+        }
+        func press(_ code: Int) {
+            key(code, down: true)
+            key(code, down: false)
+        }
+        func click(_ label: String) -> Bool {
+            guard let r = buttonRects[label] else { return false }
+            let ui = renderer.ui.size
+            let px = (r.x + r.z * 0.5) / ui.x * Float(bounds.width)
+            let py = (1 - (r.y + r.w * 0.5) / ui.y) * Float(bounds.height)
+            let p = convert(NSPoint(x: CGFloat(px), y: CGFloat(py)), to: nil)
+            for (type, handler) in [(NSEvent.EventType.mouseMoved, mouseMoved), (.leftMouseDown, mouseDown), (.leftMouseUp, mouseUp)] as [(NSEvent.EventType, (NSEvent) -> Void)] {
+                guard let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 0, windowNumber: window?.windowNumber ?? 0,
+                                                 context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { continue }
+                inject { handler(e) }
+            }
+            return true
+        }
+        func shot(_ name: String) {
+            if let cb = renderer.queue.makeCommandBuffer() {
+                cb.commit()
+                cb.waitUntilCompleted()
+            }
+            renderer.savePNG(to: "\(directory)/\(role)_\(name).png")
+        }
+
+        struct Step {
+            var name: String
+            var timeout: Double
+            var ready: () -> Bool
+            var action: () -> Void
+        }
+        var steps: [Step] = []
+        func step(_ name: String, timeout: Double = 30, ready: @escaping () -> Bool = { true }, _ action: @escaping () -> Void = {}) {
+            steps.append(Step(name: name, timeout: timeout, ready: ready, action: action))
+        }
+        var startPos = float3.zero
+        var startMag = 0
+        var startYaw: Float = 0
+        var moneyBefore = 0
+
+        step("the menu has a MULTIPLAYER button", ready: { self.buttonRects["MULTIPLAYER"] != nil }) { _ = click("MULTIPLAYER") }
+        step("the multiplayer screen opens", ready: { self.screen == .multiplayer }) {}
+        if role == "host" {
+            step("HOST A GAME is offered", ready: { self.buttonRects["HOST A GAME"] != nil }) { _ = click("HOST A GAME") }
+            step("the lobby opens", ready: { self.screen == .lobby && self.netHost != nil }) { shot("lobby_empty") }
+            step("the other player arrives in the lobby", timeout: 60, ready: { (self.netHost?.playerCount ?? 0) >= 2 }) { print("[host] players: \(self.netHost?.lobbyPlayers.map(\.name) ?? [])") }
+            step("frames settle", ready: { self.buttonRects["START MATCH"] != nil }) {
+                shot("lobby_full")
+                var crowd = (0..<5).map { LobbyPacket.Player(name: "Attacker \($0)", characterId: "rook", isHost: $0 == 0, nomination: $0 == 1 ? MapPick.map(.cloister).code : 0) }
+                crowd += (0..<15).map { LobbyPacket.Player(name: "Defender \($0)", characterId: $0 % 2 == 0 ? "hale" : "osei", isHost: false, nomination: $0 < 5 ? MapPick.random.code : 0) }
+                self.lobbyPreview = crowd
+            }
+            step("a lopsided room shows its problem", ready: { !self.teamsFit }) {
+                self.settings.teamAllowance = 10
+                self.game.settings = self.settings
+            }
+            step("lopsided teams can be shown", ready: { self.teamsFit }) {
+                shot("lobby_5v15")
+                self.settings.teamAllowance = 2
+                self.game.settings = self.settings
+                self.lobbyPreview = nil
+            }
+            step("START MATCH begins the game", ready: { self.buttonRects["START MATCH"] != nil }) { _ = click("START MATCH") }
+        } else {
+            if CommandLine.arguments.contains("--discover") {
+                step("the host appears in the games list", timeout: 40, ready: { self.buttonRects["JOIN  AliceHost"] != nil }) {
+                    print("[join] found: \(self.browser?.games.map(\.name) ?? [])")
+                    shot("games_list")
+                    _ = click("JOIN  AliceHost")
+                }
+            } else {
+            step("the address box appears", ready: { self.buttonRects["JOIN"] != nil }) {
+                for c in testAddress {
+                    let s = String(c)
+                    key(c == "." ? kVK_ANSI_Period : kVK_ANSI_1, down: true, characters: s)
+                    key(c == "." ? kVK_ANSI_Period : kVK_ANSI_1, down: false, characters: s)
+                }
+            }
+            step("the typed address is what was typed", ready: { self.typedAddress == testAddress }) { _ = click("JOIN") }
+            }
+            // Still loading the host's map when they press Start, this goes straight past the lobby. That's right too.
+            step("the lobby opens and finds the host", timeout: 60, ready: { self.screen == .playing || (self.screen == .lobby && (self.netClient?.lobby.players.count ?? 0) >= 2) }) {
+                print("[join] players: \(self.netClient?.lobby.players.map(\.name) ?? [])")
+                shot("lobby")
+            }
+        }
+        step("the match starts on this machine", timeout: 90, ready: { self.screen == .playing && self.game.role != .offline }) { shot("freeze") }
+        step("this machine is on the host's map", ready: { self.game.map.id == Headless.mapArgument }) { print("[\(role)] map \(self.game.map.id.rawValue)") }
+        step("the buy menu opens", ready: { self.game.canBuy && self.game.player.money >= 650 }) {
+            moneyBefore = self.game.player.money
+            press(kVK_ANSI_B)
+            press(kVK_ANSI_5)   // armor
+            press(kVK_ANSI_B)
+        }
+        step("the purchase comes back from the game", timeout: 10, ready: { self.game.player.armor >= 100 }) {
+            check("buying armor costs money", self.game.player.money == moneyBefore - Game.armorPrice, "\(moneyBefore) -> \(self.game.player.money)")
+        }
+        step("the round goes live", timeout: 20, ready: { self.game.phase == .live }) {
+            startPos = self.game.player.pos
+            startYaw = self.game.player.yaw
+            key(kVK_ANSI_W, down: true)
+            self.mouseDelta += float2(240, 0)
+        }
+        step("W moves the soldier", timeout: 8, ready: { length(self.game.player.pos - startPos) > 3 }) {
+            key(kVK_ANSI_W, down: false)
+            check("mouse turns the view", abs(wrapAngle(self.game.player.yaw - startYaw)) > 0.2)
+            startMag = self.game.player.mag[self.game.player.slot]
+            self.held.insert(InputCode.mouse(0))
+        }
+        step("firing uses ammunition, as counted by the host", timeout: 6, ready: { !self.game.player.alive || self.game.player.mag[self.game.player.slot] < startMag }) {
+            self.held.remove(InputCode.mouse(0))
+            shot("firing")
+            print("[\(role)] magazine \(startMag) -> \(self.game.player.mag[self.game.player.slot]), alive \(self.game.player.alive)")
+        }
+        step("the two games keep running a while", timeout: 25, ready: { self.game.roundNumber >= 2 || self.game.timeLeft < 95 }) {
+            shot("later")
+            let g = self.game
+            print("[\(role)] \(g.player.name) \(g.player.team.name) round \(g.roundNumber) score \(g.scores) role \(g.role) roster \(g.soldiers.map(\.name))")
+            let humans = g.soldiers.filter { $0.name == "AliceHost" || $0.name == "BobJoin" }
+            check("both people are in the game", humans.count == 2, "\(humans.map(\.name))")
+            if let c = self.netClient {
+                print(String(format: "[join] snapshots %d, mean prediction correction %.3f m, largest %.3f m", c.snapshotsReceived, c.averageCorrection, c.largestCorrection))
+            }
+        }
+        // Played to the end, everyone goes back to the lobby and on to another match.
+        var nominated = MapPick.random
+        func type(_ s: String) {
+            for c in s {
+                key(kVK_ANSI_A, down: true, characters: String(c))
+                key(kVK_ANSI_A, down: false, characters: String(c))
+            }
+        }
+        func heard(_ text: String) -> Bool { self.game.chatLines.contains { $0.text == text } }
+        if role == "host" {
+            step("the host's match can end", ready: { self.netHost?.started == true }) {
+                self.game.scores = [0, self.game.pointsToWin - 1]
+                self.game.endRound(.timeUp)
+            }
+        }
+        step("everyone is back in the lobby", timeout: 120, ready: { self.screen == .lobby }) {
+            shot("lobby_after_match")
+            if role == "join" {
+                let other = MapID.allCases.first { $0 != self.game.map.id } ?? .foundry
+                nominated = .map(other)
+                _ = click(other.title.uppercased())
+            }
+        }
+        if role == "host" {
+            var nominatedAt = 0.0
+            step("a nomination reaches the host", timeout: 30, ready: { self.netHost?.lobbyPlayers.contains { $0.nomination != 0 } == true }) {
+                shot("lobby_nomination")
+                check("a nomination doesn't change the map", self.game.map.id == Headless.mapArgument && self.settings.map == Headless.mapArgument)
+                nominatedAt = CACurrentMediaTime()
+            }
+            step("the other player's chat arrives in the lobby", timeout: 30, ready: { heard("hello from bob") }) { press(kVK_Return) }
+            step("Return opens chat", ready: { self.chatInput != nil }) {
+                type("hi bob")
+                shot("chat_typing")
+                press(kVK_Return)
+            }
+            step("the host hears itself", ready: { heard("hi bob") }) {
+                check("sending closes the box", self.chatInput == nil)
+                nominatedAt = CACurrentMediaTime()
+            }
+            // Long enough for the other side to look at its own lobby.
+            step("the host takes a moment over it", ready: { CACurrentMediaTime() - nominatedAt > 6 }) { _ = click("START MATCH") }
+        } else {
+            step("the host sees it come back", timeout: 30, ready: { self.netClient?.lobby.players.contains { $0.nomination == nominated.code } == true }) {
+                shot("lobby_nominated")
+                press(kVK_ANSI_Y)
+            }
+            step("the chat key opens chat in the lobby", ready: { self.chatInput != nil }) {
+                check("the key that opened it isn't typed", self.chatInput == "", self.chatInput ?? "")
+                type("hello from bob")
+                press(kVK_Return)
+            }
+            step("a message comes back from the host", ready: { heard("hello from bob") }) {}
+            step("the host's reply arrives", timeout: 30, ready: { heard("hi bob") }) {
+                shot("chat_lobby")
+                _ = click("HIDE CHAT")
+            }
+            step("chat can be hidden in the lobby", ready: { !self.chatVisible }) {
+                shot("chat_hidden")
+                press(kVK_ANSI_Y)
+            }
+            step("frames pass", ready: { self.buttonRects["SHOW CHAT"] != nil }) {
+                check("hidden chat can't be typed into", self.chatInput == nil)
+                _ = click("SHOW CHAT")
+            }
+            step("and shown again", ready: { self.chatVisible }) {}
+        }
+        step("the next match starts on this machine", timeout: 60, ready: { self.screen == .playing && !self.game.matchOver && self.game.scores == [0, 0] && self.game.soldiers.contains { $0.name == "BobJoin" } && self.game.soldiers.contains { $0.name == "AliceHost" } }) {
+            shot("second_match")
+            print("[\(role)] second match, roster \(self.game.soldiers.map(\.name))")
+        }
+        if role == "join" {
+            step("the chat key works in a match", ready: { self.screen == .playing }) { press(kVK_ANSI_Y) }
+            step("chat opens in a match", ready: { self.chatInput != nil }) {
+                key(kVK_ANSI_W, down: true, characters: "w")
+                check("typing doesn't move you", self.chatInput == "w" && !self.held.contains(kVK_ANSI_W), self.chatInput ?? "")
+                key(kVK_ANSI_W, down: false, characters: "w")
+                press(kVK_Delete)
+                check("delete takes a letter back", self.chatInput == "")
+                press(kVK_Escape)
+            }
+            step("Esc closes chat", ready: { self.chatInput == nil }) {
+                check("without opening the pause menu", self.screen == .playing)
+                press(kVK_ANSI_Y)
+            }
+            step("chat opens again", ready: { self.chatInput != nil }) {
+                type("gg wp")
+                shot("chat_typing_match")
+                press(kVK_Return)
+            }
+            step("a message comes back in a match", ready: { heard("gg wp") }) {}
+            step("the host's answer arrives in the match", timeout: 30, ready: { heard("nice") }) { shot("chat_match") }
+        } else {
+            step("the other player's chat arrives in the match", timeout: 60, ready: { heard("gg wp") }) { press(kVK_Return) }
+            step("Return opens chat in a match", ready: { self.chatInput != nil }) {
+                type("nice")
+                press(kVK_Return)
+            }
+            step("the host's answer is sent", ready: { heard("nice") }) { shot("chat_match") }
+        }
+        if role == "host" {
+            // Stay up until the other side is finished and gone, so its checks all run against a live host.
+            step("the other player leaves and a bot takes over", timeout: 60, ready: { self.game.soldiers.contains { $0.name == "BobJoin (bot)" } }) {}
+        }
+
+        var index = 0
+        var frameMark = drawCount
+        var started = CACurrentMediaTime()
+        Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
+            guard let self = self else { return }
+            guard index < steps.count else {
+                timer.invalidate()
+                print("[\(role)] \(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")")
+                self.leaveOnlineGame(message: "")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { exit(failures == 0 ? 0 : 1) }
+                return
+            }
+            let s = steps[index]
+            // A few frames between steps: menus only learn of a click, or draw a button, inside a frame.
+            guard self.drawCount - frameMark >= 3 else { return }
+            if s.ready() {
+                check(s.name, true)
+                s.action()
+                index += 1
+                frameMark = self.drawCount
+                started = CACurrentMediaTime()
+            } else if CACurrentMediaTime() - started > s.timeout {
+                check(s.name, false, "timed out on screen \(self.screen)")
+                print("[\(role)] \(failures) FAILED")
+                exit(1)
+            }
+        }
+    }
+
+    // MARK: menu, controls and controller test
+
+    /// `--ui-test DIR`: drives the real menus and input handlers: name, rebinding, bots, maps, weapons on the
+    /// ground, and a simulated controller. Steps wait for frames, never for clock times. Nothing it changes is saved.
+    func runUITest(directory: String) {
+        selfTesting = true
+        controls = ControlSettings()
+        settings = MatchSettings()
+        savedName = ""
+        character = CharacterRoster.fallback
+        sensitivity = 0.0021
+        loadMap(.saltline)
+        game.settings = settings
+        game.setupTeams(player: character, name: playerName)
+        isPaused = true
+        enableSetNeedsDisplay = false
+        Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.draw() }
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        var failures = 0
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+            print("\(ok ? "PASS" : "FAIL")  \(name) \(detail)")
+            if !ok { failures += 1 }
+        }
+        func inject(_ body: () -> Void) {
+            injecting = true
+            body()
+            injecting = false
+        }
+        func key(_ code: Int, down: Bool, characters: String = "") {
+            guard let e = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: [], timestamp: 0,
+                                           windowNumber: window?.windowNumber ?? 0, context: nil, characters: characters,
+                                           charactersIgnoringModifiers: characters, isARepeat: false, keyCode: UInt16(code)) else { return }
+            inject { if down { keyDown(with: e) } else { keyUp(with: e) } }
+        }
+        func press(_ code: Int, characters: String = "") {
+            key(code, down: true, characters: characters)
+            key(code, down: false, characters: characters)
+        }
+        func click(_ label: String) {
+            guard let r = buttonRects[label] else {
+                check("button exists: \(label)", false, "have \(buttonRects.keys.sorted().prefix(12))")
+                return
+            }
+            let ui = renderer.ui.size
+            let px = (r.x + r.z * 0.5) / ui.x * Float(bounds.width)
+            let py = (1 - (r.y + r.w * 0.5) / ui.y) * Float(bounds.height)
+            let p = convert(NSPoint(x: CGFloat(px), y: CGFloat(py)), to: nil)
+            for (type, handler) in [(NSEvent.EventType.mouseMoved, mouseMoved), (.leftMouseDown, mouseDown), (.leftMouseUp, mouseUp)] as [(NSEvent.EventType, (NSEvent) -> Void)] {
+                guard let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 0, windowNumber: window?.windowNumber ?? 0,
+                                                 context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { continue }
+                inject { handler(e) }
+            }
+        }
+        func leftClick() {
+            for (type, handler) in [(NSEvent.EventType.leftMouseDown, mouseDown), (.leftMouseUp, mouseUp)] as [(NSEvent.EventType, (NSEvent) -> Void)] {
+                guard let e = NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window?.windowNumber ?? 0,
+                                                 context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { continue }
+                inject { handler(e) }
+            }
+        }
+        func mouseFire(down: Bool) {
+            guard let e = NSEvent.mouseEvent(with: down ? .leftMouseDown : .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window?.windowNumber ?? 0,
+                                             context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+            inject { if down { mouseDown(with: e) } else { mouseUp(with: e) } }
+        }
+        func shot(_ name: String) {
+            if let cb = renderer.queue.makeCommandBuffer() {
+                cb.commit()
+                cb.waitUntilCompleted()
+            }
+            renderer.savePNG(to: "\(directory)/ui_\(name).png")
+        }
+        func padDown(_ b: PadButton) {
+            var s = controller.simulated ?? PadState()
+            s.pressed.insert(b)
+            controller.simulated = s
+        }
+        func padUp(_ b: PadButton) {
+            var s = controller.simulated ?? PadState()
+            s.pressed.remove(b)
+            controller.simulated = s
+        }
+
+        // One closure per frame-separated step; each sees the result of the last.
+        var steps: [() -> Void] = []
+        func step(_ body: @escaping () -> Void) { steps.append(body) }
+
+        // The locker ---------------------------------------------------------------------------------
+        step {
+            check("a new player starts at level 1 with nothing to open", self.career.level == 1 && self.career.packsWaiting == 0 && self.buttonRects["LOCKER"] != nil)
+            shot("menu")
+            // Enough for level 10: a common pack for each of nine levels, and the first gold one.
+            self.career.xp = Career.experience(for: 10)
+            self.applyCareer()
+        }
+        step {}
+        step {
+            check("at level 10 the menu says there are packs to open", self.career.level == 10 && self.career.packsWaiting == 10 && self.buttonRects["LOCKER: 10 PACKS TO OPEN"] != nil, "level \(self.career.level)")
+            click("LOCKER: 10 PACKS TO OPEN")
+        }
+        for _ in 0..<4 { step {} }
+        step {
+            check("the locker opens", self.screen == .locker)
+            shot("locker")
+            click("OPEN A GOLD PACK  (1)")
+        }
+        // The finish comes up over most of a second, and the buttons after it.
+        for _ in 0..<80 { step {} }
+        step {
+            check("a pack has a finish in it", self.packReveal != nil && self.career.owned.count == 1 && self.career.ownedCount(.gold) == 1 && self.career.packsWaiting == 9)
+            shot("pack")
+            click("PUT IT ON")
+        }
+        for _ in 0..<4 { step {} }
+        step {
+            let got = self.career.owned.first.flatMap(WeaponSkin.skin)
+            check("putting it on puts it on that gun, for the player's own soldier too",
+                  got.map { self.career.equipped[$0.kind.rawValue] == $0.id && self.game.player.weaponSkins[$0.kind.rawValue] == $0.id } ?? false && self.packReveal == nil)
+            shot("locker_wearing")
+            click("STANDARD")
+        }
+        step {
+            check("STANDARD takes it off again", self.career.equipped.allSatisfy { $0 == 0 } && self.game.player.weaponSkins.allSatisfy { $0 == 0 })
+            click("BACK")
+        }
+        step { check("and BACK goes back to the main menu", self.screen == .menu) }
+
+        // Name -------------------------------------------------------------------------------------
+        step { click("SETTINGS AND CONTROLS") }
+        step {
+            check("settings open from the main menu", self.screen == .settings)
+            shot("settings")
+            click(self.playerName)
+        }
+        step {
+            check("clicking the name starts editing", self.editingName)
+            for c in "Alex 9" { press(kVK_ANSI_A, characters: String(c)) }
+            press(kVK_ANSI_A, characters: "\u{00E9}")
+            press(kVK_Delete)
+            press(kVK_Return)
+        }
+        step {
+            check("typing changes the name, without unsupported letters", self.savedName == "Alex " && !self.editingName, "'\(self.savedName)'")
+            click(self.playerName)
+        }
+        step {
+            press(kVK_ANSI_Z, characters: "Z")
+            press(kVK_Return)
+        }
+        // Rebinding -----------------------------------------------------------------------------------
+        step {
+            check("the scope shows F", InputCode.label(self.controls.keyboardCode(.scope)) == "F")
+            click("F")
+        }
+        step {
+            check("clicking a binding waits for input", self.capturing == .scope && !self.capturingPad)
+            shot("capturing")
+            press(kVK_ANSI_T, characters: "t")
+        }
+        step {
+            check("a key can be assigned", self.controls.keyboardCode(.scope) == kVK_ANSI_T && self.capturing == nil)
+            click("T")
+        }
+        step {
+            guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: self.window?.windowNumber ?? 0,
+                                             context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+            inject { self.rightMouseDown(with: e) }
+        }
+        step {
+            check("a mouse button can be assigned", self.controls.keyboardCode(.scope) == InputCode.mouse(1))
+            click("Right click")
+        }
+        step { press(kVK_Escape) }
+        step {
+            check("Esc cancels without changing it", self.controls.keyboardCode(.scope) == InputCode.mouse(1) && self.capturing == nil && self.screen == .settings)
+            click("RESET CONTROLS")
+        }
+        step {
+            check("reset restores F", self.controls.keyboardCode(.scope) == kVK_ANSI_F)
+            click("STRONG")
+        }
+        step {
+            check("aim assist level changes", self.controls.aimAssistLevel == 3)
+            click("NORMAL")
+        }
+        step { click("FASTER") }
+        step {
+            check("controller aim speed changes", self.controls.padSensitivity > 1)
+            self.presenter.fieldOfView = Presenter.defaultFieldOfView   // a known start, whatever the player has saved
+        }
+        step { click("WIDER") }
+        step {
+            check("WIDER widens the field of view", self.presenter.fieldOfView == Presenter.defaultFieldOfView + 2,
+                  String(format: "%.0f", self.presenter.fieldOfView))
+            shot("settings_fov")
+            click("NARROWER")
+        }
+        step { click("NARROWER") }
+        step {
+            check("NARROWER narrows it", self.presenter.fieldOfView == Presenter.defaultFieldOfView - 2, String(format: "%.0f", self.presenter.fieldOfView))
+            self.presenter.fieldOfView = Presenter.fieldOfViewRange.upperBound
+        }
+        step { click("WIDER") }
+        step {
+            check("it stops at the widest", self.presenter.fieldOfView == Presenter.fieldOfViewRange.upperBound)
+            check("the test didn't save it", UserDefaults.standard.object(forKey: GameView.fieldOfViewKey) == nil
+                  || UserDefaults.standard.float(forKey: GameView.fieldOfViewKey) != Presenter.fieldOfViewRange.upperBound)
+            self.presenter.fieldOfView = Presenter.defaultFieldOfView
+            self.chatVisible = true   // a known start, whatever the player has saved
+        }
+        step { click("CHAT: ON") }
+        step {
+            check("chat can be turned off in settings", !self.chatVisible)
+            shot("settings_chat_off")
+            click("CHAT: OFF")
+        }
+        step {
+            check("and on again", self.chatVisible)
+            click("BACK")
+        }
+        // Bots ----------------------------------------------------------------------------------------
+        step {
+            check("back returns to the main menu", self.screen == .menu)
+            shot("menu")
+            click("PLAY")
+        }
+        step {
+            check("PLAY opens the lobby", self.screen == .lobby && !self.isOnline)
+            shot("lobby_solo")
+            click("BOTS: 4 + 5")
+        }
+        step {
+            check("the bots screen opens", self.screen == .bots)
+            click("+5")
+        }
+        step {
+            check("attackers go up", self.settings.bots[0].count == 9)
+            click(" +5")
+        }
+        step {
+            check("defenders go up", self.settings.bots[1].count == 10)
+            click("Marlow  -  NORMAL")
+        }
+        step {
+            check("clicking a bot changes its difficulty", self.settings.bots[0][0] == .hard && self.settings.bots[0][1] == .normal)
+            click(" EASY ")
+        }
+        step {
+            check("a whole team can be set at once", self.settings.bots[1].allSatisfy { $0 == .easy })
+            self.settings.setBotCount(32, team: .attackers)
+            self.settings.setBotCount(32, team: .defenders)
+        }
+        step { shot("bots_full") }
+        step {
+            for _ in 0..<8 { click("+5") }
+        }
+        step {
+            check("attackers stop at 32", self.settings.bots[0].count == 32)
+            self.settings.setBotCount(9, team: .attackers)
+            self.settings.setBotCount(10, team: .defenders)
+        }
+        step { click("BACK") }
+        // Maps -----------------------------------------------------------------------------------------
+        step {
+            check("back to the lobby from the bots", self.screen == .lobby)
+            click("FOUNDRY")
+        }
+        step {
+            check("choosing a map loads it", self.game.map.id == .foundry && self.settings.map == .foundry)
+            click("CLOISTER")
+        }
+        step {
+            check("and another", self.game.map.id == .cloister)
+            click("SALTLINE")
+        }
+        step {
+            check("and back", self.game.map.id == .saltline)
+            click("+")
+        }
+        step {
+            check("more points to win", self.settings.pointsToWin == 9, "\(self.settings.pointsToWin)")
+            self.settings.pointsToWin = MatchSettings.pointsRange.upperBound
+            click("+")
+        }
+        step {
+            check("points stop at the top", self.settings.pointsToWin == MatchSettings.pointsRange.upperBound, "\(self.settings.pointsToWin)")
+            self.settings.pointsToWin = 2
+            click("-")
+        }
+        step {
+            check("fewer points to win", self.settings.pointsToWin == 1)
+            click("-")
+        }
+        step {
+            check("points stop at one", self.settings.pointsToWin == 1)
+            self.settings.pointsToWin = 3
+            check("there's no allowance on your own", self.buttonRects[" + "] == nil)
+            click("CHARACTER: \(self.character.name.uppercased()) - \(self.character.team.name)")
+        }
+        step {
+            check("the lobby offers the character picker", self.screen == .characters && self.returnTo == .lobby)
+            click("DONE")
+        }
+        step {
+            check("and it comes back to the lobby", self.screen == .lobby)
+            click("RANDOM")
+        }
+        step {
+            check("random can be picked", self.settings.randomMap && self.settings.mapPick == .random)
+            click("START MATCH")
+        }
+        step {
+            check("random plays another map", self.screen == .playing && self.game.map.id != .saltline, self.game.map.id.rawValue)
+            // Random may land on a territory map, which is one long round whatever the lobby said.
+            check("the points reach the match", self.game.pointsToWin == (self.game.mode == .territory ? Game.territoryRoundsToWin : 3), "\(self.game.pointsToWin) on \(self.game.map.id.rawValue)")
+            self.game.scores = [2, 0]
+            self.game.endRound(.bombExploded)
+            self.game.highlights.removeAll()
+            self.game.phaseTime = 0
+            check("the chosen number of points ends it", self.game.matchOver)
+        }
+        step {
+            shot("final_scoreboard")
+            check("the final scoreboard shows", self.game.matchResultsShowing && self.screen == .playing)
+            press(kVK_Return)
+        }
+        step {
+            check("Enter goes back to the lobby", self.screen == .lobby && !self.game.matchOver)
+            check("the lobby says how it went", self.lastResult.text == "ATTACKERS WON 3 - 0", self.lastResult.text)
+            shot("lobby_after_match")
+            click("SALTLINE")
+        }
+        step {
+            check("a map can be picked again", self.game.map.id == .saltline && !self.settings.randomMap)
+            self.settings.pointsToWin = 8
+            click("START MATCH")
+        }
+        step {
+            self.game.scores = [0, 7]
+            self.game.endRound(.timeUp)
+            self.game.highlights.removeAll()
+            self.game.phaseTime = 0
+            self.game.resultsTime = Game.resultsHoldTime - 0.05
+        }
+        step {}
+        step {}
+        step {
+            check("left alone, the scoreboard goes back to the lobby", self.screen == .lobby, "\(self.screen)")
+            check("whoever won", self.lastResult.text == "DEFENDERS WON 0 - 8", self.lastResult.text)
+            click("START MATCH")
+        }
+        step {
+            press(kVK_Escape)
+        }
+        step {
+            check("the pause menu is up", self.screen == .paused)
+            click("BACK TO THE LOBBY")
+        }
+        step {
+            check("a match can be called off", self.screen == .lobby && self.lastResult.text.isEmpty, self.lastResult.text)
+        }
+        // Playing ----------------------------------------------------------------------------------------
+        step { press(kVK_ANSI_Y, characters: "y") }
+        step {
+            check("no chat in a lobby on your own", self.chatInput == nil && self.screen == .lobby)
+            click("START MATCH")
+        }
+        step { press(kVK_ANSI_Y, characters: "y") }
+        step { check("no chat in a game on your own", self.chatInput == nil && self.screen == .playing) }
+        step {
+            check("the match starts with the chosen numbers", self.game.soldiers.count == 20, "\(self.game.soldiers.count) soldiers")
+            check("the player has their name", self.game.player.name == "Alex Z", self.game.player.name)
+            check("difficulty reaches the bots", self.game.soldiers.first { !$0.isPlayer && $0.team == .attackers }?.skill == BotDifficulty.hard.skill)
+            // A quiet range: only the player moves.
+            for s in self.game.soldiers where !s.isPlayer {
+                s.brain = nil
+                s.pos = float3(s.team == .attackers ? -40 : 40, 0, 35)
+            }
+            self.game.phaseTime = 0.01
+            let p = self.game.player!
+            p.give(.marksman)
+            p.drawT = 0
+        }
+        step {
+            check("the round is live", self.game.phase == .live)
+            press(kVK_ANSI_F, characters: "f")
+        }
+        step {
+            check("F scopes in", self.game.player.scoped)
+            shot("scoped")
+            press(kVK_ANSI_F, characters: "f")
+        }
+        step { check("F scopes out", !self.game.player.scoped) }
+        step {
+            guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: self.window?.windowNumber ?? 0,
+                                             context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+            inject { self.rightMouseDown(with: e) }
+        }
+        step {
+            check("right click no longer scopes", !self.game.player.scoped)
+            self.held.remove(InputCode.mouse(1))
+            press(kVK_ANSI_G, characters: "g")
+        }
+        step {
+            check("G drops the gun", !self.game.player.hasPrimary && self.game.worldWeapons.count == 1 && self.game.player.slot == 1)
+            shot("dropped")
+        }
+        step {
+            // Standing over it, for the on-screen prompt and the pick-up key.
+            let p = self.game.player!
+            if let w = self.game.worldWeapons.first { p.pos = w.pos + float3(0, 0, 0.8) }
+        }
+        // A gun you just threw down can't be grabbed for a moment, so let that pass.
+        for _ in 0..<25 { step {} }
+        step {
+            shot("pickup_prompt")
+            press(kVK_ANSI_E, characters: "e")
+        }
+        step {
+            check("a quick tap of E picks it back up", self.game.player.primary == .marksman && self.game.worldWeapons.isEmpty)
+        }
+        // The controller --------------------------------------------------------------------------------
+        var startPos = float3.zero, startYaw: Float = 0, startMag = 0
+        step {
+            let p = self.game.player!
+            p.give(.rifle)
+            p.drawT = 0
+            p.pos = float3(0, 0, 28)
+            p.yaw = 0
+            p.pitch = 0
+            startPos = p.pos
+            self.controller.simulated = PadState(pressed: [], move: float2(0, 1), look: float2(0.7, 0))
+        }
+        for _ in 0..<12 { step {} }
+        step {
+            let p = self.game.player!
+            check("the game notices the controller", self.usingController)
+            check("the left stick walks", length(p.pos - startPos) > 0.2, String(format: "%.2f m", length(p.pos - startPos)))
+            check("the right stick turns", abs(wrapAngle(p.yaw)) > 0.01, "\(p.yaw)")
+            check("prompts name controller buttons", self.hud.inputName(.reload) == "X")
+            self.controller.simulated = PadState()
+            startMag = p.mag[p.slot]
+            startYaw = p.yaw
+            _ = startYaw
+            padDown(.rightTrigger)
+        }
+        for _ in 0..<10 { step {} }
+        step {
+            padUp(.rightTrigger)
+            check("the right trigger fires", self.game.player.mag[self.game.player.slot] < startMag, "\(startMag) -> \(self.game.player.mag[self.game.player.slot])")
+            padDown(.y)
+        }
+        step { padUp(.y) }
+        step {
+            check("Y swaps weapon", self.game.player.slot == 1)
+            padDown(.y)
+        }
+        step { padUp(.y) }
+        step {
+            self.game.player.give(.marksman)
+            self.game.player.drawT = 0
+            padDown(.leftTrigger)
+        }
+        step { padUp(.leftTrigger) }
+        step {
+            check("the left trigger scopes", self.game.player.scoped)
+            padDown(.leftTrigger)
+        }
+        step { padUp(.leftTrigger) }
+        step {
+            // Aim assist through the real path: the same stick turns less with an enemy under the crosshair.
+            let p = self.game.player!
+            p.pos = float3(0, 0, 28)
+            let enemy = self.game.soldiers.first { $0.team != p.team }!
+            enemy.pos = float3(0, 0, 16)
+            let to = enemy.chest - p.eye
+            p.yaw = atan2(-to.x, -to.z)
+            p.pitch = asin(to.y / length(to))
+            startYaw = p.yaw
+            self.controls.aimAssistLevel = 0
+            self.controller.simulated = PadState(pressed: [], move: .zero, look: float2(0.3, 0))
+        }
+        var withoutAssist: Float = 0
+        for _ in 0..<6 { step {} }
+        step {
+            let p = self.game.player!
+            withoutAssist = abs(wrapAngle(p.yaw - startYaw))
+            let enemy = self.game.soldiers.first { $0.team != p.team }!
+            let to = enemy.chest - p.eye
+            p.yaw = atan2(-to.x, -to.z)
+            startYaw = p.yaw
+            self.controls.aimAssistLevel = 2
+        }
+        for _ in 0..<6 { step {} }
+        step {
+            let p = self.game.player!
+            let withAssist = abs(wrapAngle(p.yaw - startYaw))
+            check("aim assist holds the view on an enemy", withAssist < withoutAssist * 0.8, "\(withAssist) vs \(withoutAssist) radians")
+            self.controller.simulated = PadState()
+            self.mouseDelta = .zero
+        }
+        // Mouse input hands control back and turns assist off.
+        step {
+            guard let cg = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: .zero, mouseButton: .left) else { return }
+            cg.setDoubleValueField(.mouseEventDeltaX, value: 20)
+            guard let e = NSEvent(cgEvent: cg) else { return }
+            inject { self.mouseMoved(with: e) }
+        }
+        step {
+            check("using the mouse switches back from the controller", !self.usingController && self.hud.inputName(.reload) == "R")
+            padDown(.menu)
+        }
+        // Menus on the controller ---------------------------------------------------------------------------
+        step { padUp(.menu) }
+        step {
+            check("the Menu button pauses", self.screen == .paused)
+            shot("pause_pad")
+            padDown(.a)
+        }
+        step { padUp(.a) }
+        step {
+            check("A presses the focused button (Resume)", self.screen == .playing)
+            padDown(.menu)
+        }
+        step { padUp(.menu) }
+        step { padDown(.dpadDown) }
+        step { padUp(.dpadDown) }
+        step {
+            check("the d-pad moves through a menu", self.focus == 1, "focus \(self.focus)")
+            padDown(.b)
+        }
+        step { padUp(.b) }
+        step {
+            check("B backs out", self.screen == .playing)
+            self.controller.simulated = nil
+            // Spectating, through the real keys --------------------------------------------------------
+            self.game.player.alive = false
+            self.presenter.spectateMode = .firstPerson
+            self.presenter.endFall()
+            press(kVK_ANSI_V)
+        }
+        step {
+            check("V changes the spectate view", self.presenter.spectateMode == .thirdPerson)
+            press(kVK_ANSI_V)
+        }
+        var flyStart = float3.zero
+        step {
+            check("V again gives the free camera", self.presenter.spectateMode == .free)
+            flyStart = self.renderFrameData.eye
+            key(kVK_ANSI_W, down: true)
+        }
+        for _ in 0..<6 { step {} }
+        step {
+            check("W flies the free camera", length(self.renderFrameData.eye - flyStart) > 0.3, "\(length(self.renderFrameData.eye - flyStart)) m")
+            key(kVK_ANSI_W, down: false)
+            shot("spectate_free")
+            press(kVK_ANSI_V)
+        }
+        step {
+            check("V comes back round to first person", self.presenter.spectateMode == .firstPerson)
+            press(kVK_ANSI_F)
+        }
+        var watched: Soldier?
+        step {
+            watched = self.presenter.spectateStatus.subject
+            check("F picks someone to watch", watched != nil)
+            shot("spectate_first")
+            press(kVK_ANSI_F)
+        }
+        step {
+            check("F again moves to someone else", self.presenter.spectateStatus.subject !== watched)
+            watched = self.presenter.spectateStatus.subject
+            leftClick()
+        }
+        step {
+            check("a left click moves to someone else in first person", self.presenter.spectateStatus.subject !== watched,
+                  "\(watched?.name ?? "nobody") -> \(self.presenter.spectateStatus.subject?.name ?? "nobody")")
+            self.presenter.spectateMode = .thirdPerson
+        }
+        step {
+            watched = self.presenter.spectateStatus.subject
+            leftClick()
+        }
+        step {
+            check("a left click moves to someone else in third person", self.presenter.spectateStatus.subject !== watched,
+                  "\(watched?.name ?? "nobody") -> \(self.presenter.spectateStatus.subject?.name ?? "nobody")")
+            self.presenter.spectateMode = .firstPerson
+            // The cards between rounds, in the real window ---------------------------------------------------
+            let p = self.game.player!
+            p.alive = true
+            p.health = 100
+            p.roundKills = 3
+            p.roundDamage = 250
+            p.roundHeadshots = 2
+            self.game.phase = .live
+            self.game.endRound(.timeUp)
+            self.game.phaseTime = Game.highlightTime - 3
+        }
+        var ammoBehindCards = 0
+        step {
+            check("the cards come up after the round", self.game.highlightAge != nil && !self.game.highlights.isEmpty, "\(self.game.highlights.count) cards")
+            ammoBehindCards = self.game.player.mag[self.game.player.slot]
+            mouseFire(down: true)
+        }
+        for _ in 0..<4 { step {} }
+        step {
+            check("firing does nothing behind the cards", self.game.player.mag[self.game.player.slot] == ammoBehindCards)
+            mouseFire(down: false)
+            shot("highlights")
+            self.game.phaseTime = 0.02
+        }
+        for _ in 0..<3 { step {} }
+        step {
+            check("the next round's buy time follows the cards", self.game.phase == .freeze && self.game.highlightAge == nil)
+            self.leaveTest()
+        }
+
+        var index = 0
+        var frameMark = drawCount
+        Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
+            guard let self = self else { return }
+            guard index < steps.count else {
+                timer.invalidate()
+                print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
+                exit(failures == 0 ? 0 : 1)
+            }
+            // Input is read and menus are drawn inside a frame, so each step waits for a few to pass.
+            guard self.drawCount - frameMark >= 2 else { return }
+            steps[index]()
+            index += 1
+            frameMark = self.drawCount
+        }
+    }
+
+    private func leaveTest() {
+        screen = .menu
+        setCapture(false)
+    }
+
+    // MARK: multiplayer menus
+
+    private func openMultiplayerMenu() {
+        netMessage = ""
+        browser = NetBrowser()
+        browser?.start()
+        screen = .multiplayer
+    }
+
+    private func leaveMultiplayerMenu() {
+        browser?.stop()
+        browser = nil
+        screen = .menu
+    }
+
+    private func typeAddress(_ e: NSEvent) {
+        let code = Int(e.keyCode)
+        if code == kVK_Delete {
+            if !typedAddress.isEmpty { typedAddress.removeLast() }
+        } else if code == kVK_Return {
+            joinTyped()
+        } else if let c = e.characters, c.count == 1, c.allSatisfy({ $0.isASCII && ($0.isNumber || $0.isLetter || $0 == "." || $0 == ":" || $0 == "-") }), typedAddress.count < 48 {
+            typedAddress += c
+        }
+    }
+
+    /// Asks a public service what address this Mac's connection shows the world. Only when the host presses the
+    /// button: nothing is sent but the request itself.
+    private func findInternetAddress() {
+        guard let url = URL(string: "https://api.ipify.org") else { return }
+        internetAddressNote = "Asking..."
+        var request = URLRequest(url: url, timeoutInterval: 6)
+        request.setValue("Slipstream", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
+            let text = data.flatMap { String(data: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let ok = !text.isEmpty && text.count < 46 && text.allSatisfy { $0.isHexDigit || $0 == "." || $0 == ":" }
+            DispatchQueue.main.async {
+                self?.internetAddress = ok ? text : ""
+                self?.internetAddressNote = ok ? "" : "Couldn't find it: search the web for \"what is my IP\" instead"
+            }
+        }.resume()
+    }
+
+    /// Someone opened an invitation. From the menus it joins at once; in the middle of a game it waits to be asked.
+    func openInvite(_ address: String) {
+        typedAddress = address
+        guard screen == .menu || screen == .multiplayer, netHost == nil, netClient == nil else {
+            lobbyNotice = "Invitation to \(address): leave this game, then JOIN from the multiplayer menu"
+            return
+        }
+        joinTyped()
+    }
+
+    /// Where a friend gets the game: the shared iCloud Drive folder.
+    static let downloadLink = "https://www.icloud.com/iclouddrive/0d2mzx66YH7pcLqVV-otNjmhg#App"
+
+    /// What an invitation says: how to join for someone who has the game, what to do if theirs is out of date, and
+    /// how to get it for someone who hasn't. Short enough to read in a message, in the order it is needed.
+    static func inviteText(link: String) -> String {
+        """
+        Come play Slipstream with me.
+
+        Already have Slipstream? Open the invitation attached to this message. It starts the game and puts you in my match.
+        - If it says my game is newer than yours, press UPDATE FROM HOST. It fetches what has changed from me, restarts and rejoins. It takes a minute and you don't download anything yourself.
+        - If it can't reach my game at all, your copy is from before that worked: get it again from the link below, once.
+
+        New to it?
+        1. Download it here: \(link)
+        2. Unzip it if your Mac hasn't already, and drag Slipstream into your Applications folder. It has to be in Applications, or it can't update itself later.
+        3. Open it. The first time, your Mac will refuse: go to System Settings > Privacy & Security, scroll down and click Open Anyway.
+        4. Then open the invitation attached to this message.
+        """
+    }
+
+    /// Opens a message with an invitation attached: a small file that opens Slipstream on the friend's Mac and joins
+    /// this game. It carries the internet address if the host has looked it up, and the local one otherwise.
+    private func inviteByMessage() {
+        let port = netHost?.server.boundPort ?? NetConfig.defaultPort
+        guard let host = internetAddress.isEmpty ? lanAddresses.first : internetAddress else {
+            internetAddressNote = "No address to invite anyone to"
+            return
+        }
+        let address = host.contains(":") ? host : host + (port == NetConfig.defaultPort ? "" : ":\(port)")
+        let safeName = playerName.filter { $0.isLetter || $0.isNumber || $0 == " " }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Join \(safeName.isEmpty ? "my" : safeName + "'s") Slipstream game.slipinvite")
+        try? "strike://join/\(address)\n".write(to: file, atomically: true, encoding: .utf8)
+        // The download link can be changed without a rebuild: `defaults write com.spencerlinz.Slipstream downloadLink <url>`.
+        let text = GameView.inviteText(link: UserDefaults.standard.string(forKey: "downloadLink") ?? GameView.downloadLink)
+        if let service = NSSharingService(named: .composeMessage), service.canPerform(withItems: [text, file]) {
+            if window?.styleMask.contains(.fullScreen) == true { window?.toggleFullScreen(nil) }
+            service.perform(withItems: [text, file])
+        } else {
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+        }
+    }
+
+    private func joinTyped() {
+        let parts = typedAddress.split(separator: ":")
+        guard let host = parts.first.map(String.init), !host.isEmpty else { return }
+        let port = parts.count > 1 ? UInt16(parts[1]) ?? NetConfig.defaultPort : NetConfig.defaultPort
+        guard let c = NetClient(host: host, port: port) else { return }
+        join(c)
+        joinedAddress = typedAddress
+    }
+
+    private func join(_ connection: NetClient) {
+        browser?.stop()
+        browser = nil
+        netMessage = ""
+        let c = NetGameClient(client: connection, game: game, name: playerName, characterId: character.id)
+        c.level = career.rank
+        c.skins = career.equipped
+        updateDeclined = false
+        updateTrouble = ""
+        joinedAddress = nil
+        c.onMapChange = { [weak self] id in self?.loadMap(id) }
+        c.onVoice = { [weak self] p in self?.voice.receive(p, now: CACurrentMediaTime()) }
+        aimAssist.reset()
+        c.start()
+        netClient = c
+        lobbyNotice = ""
+        game.chatLines.removeAll()
+        screen = .lobby
+        startNetworkClock()
+    }
+
+    private func hostGame() {
+        browser?.stop()
+        browser = nil
+        netMessage = ""
+        let h = NetHost(game: game, hostName: playerName, hostCharacter: character.id)
+        h.hostLevel = career.rank
+        // `--no-advertise` keeps automated runs off Bonjour.
+        h.start(port: testPort ?? NetConfig.defaultPort, advertise: !CommandLine.arguments.contains("--no-advertise"))
+        h.onVoice = { [weak self] p in self?.voice.receive(p, now: CACurrentMediaTime()) }
+        netHost = h
+        game.settings = settings
+        lastResult = ("", nil)
+        lobbyNotice = ""
+        game.chatLines.removeAll()
+        lanAddresses = localIPv4Addresses()
+        screen = .lobby
+        startNetworkClock()
+    }
+
+    private func startOnlineMatch() {
+        guard let h = netHost else { return }
+        game.settings = settings
+        aimAssist.reset()
+        h.hostName = playerName
+        h.beginMatch()
+        presenter.showMenuCamera = false
+        screen = .playing
+        setCapture(true)
+    }
+
+    // MARK: the lobby
+
+    /// Playing alone goes through the same lobby as playing with others, with one person in it.
+    private func openSoloLobby() {
+        game.settings = settings
+        lobbyNotice = ""
+        screen = .lobby
+    }
+
+    private func leaveLobby() {
+        lastResult = ("", nil)
+        if isOnline {
+            leaveOnlineGame(message: "")
+        } else {
+            screen = .menu
+        }
+    }
+
+    /// The team is open to this player, as far as they can tell. Only a person's own team can't fill up on them.
+    private func teamOpen(_ team: Team) -> Bool {
+        if team == character.team { return true }
+        if let h = netHost { return h.canChoose(team) }
+        if let c = netClient { return c.canChoose(team) }
+        return true
+    }
+
+    /// Everyone in the lobby.
+    private var lobbyPlayers: [LobbyPacket.Player] {
+        lobbyPreview ?? netHost?.lobbyPlayers ?? netClient?.lobby.players ?? [LobbyPacket.Player(name: playerName, characterId: character.id, isHost: true, level: career.rank)]
+    }
+
+    /// Everyone's teams are within the allowance.
+    private var teamsFit: Bool {
+        guard netHost != nil else { return true }
+        return settings.teamsFit(people: LobbyPacket.people(lobbyPlayers))
+    }
+
+    private func startFromLobby() {
+        guard teamsFit else { return }
+        // Random never repeats the map on show, so it's always a change.
+        if settings.randomMap, let id = MapID.allCases.filter({ $0 != game.map.id }).randomElement() { loadMap(id) }
+        if netHost != nil {
+            startOnlineMatch()
+        } else {
+            beginPlaying()
+        }
+    }
+
+    /// The match is over or called off: the host sends everyone back and goes back too.
+    private func returnToLobby() {
+        lastResult = ("", nil)
+        if game.matchOver {
+            let winner: Team = game.scores[0] > game.scores[1] ? .attackers : .defenders
+            lastResult = ("\(winner.name) WON \(game.scores[0]) - \(game.scores[1])", winner)
+        }
+        netHost?.endMatch(result: lastResult.text, winner: lastResult.winner)
+        enterLobbyScreen()
+    }
+
+    private func enterLobbyScreen() {
+        hud.showBuy = false
+        hud.showScoreboard = false
+        setCapture(false)
+        presenter.showMenuCamera = true
+        game.settings.bots = settings.bots
+        game.setupTeams(player: character, name: playerName)
+        idleMatch()
+        screen = .lobby
+    }
+
+    private func pickMap(_ pick: MapPick) {
+        switch pick {
+        case .random:
+            settings.randomMap = true
+            saveSettings()
+        case .map(let id):
+            settings.randomMap = false
+            settings.map = id
+            saveSettings()
+            loadMap(id)
+            if netHost == nil {
+                game.setupTeams(player: character, name: playerName)
+                idleMatch()
+            }
+        }
+    }
+
+    private func leaveOnlineGame(message: String) {
+        netHost?.stop()
+        netHost = nil
+        netClient?.stop()
+        netClient = nil
+        voice.stop()
+        networkClock?.invalidate()
+        networkClock = nil
+        game.role = .offline
+        game.onNetEvent = nil
+        game.chatLines.removeAll()
+        chatInput = nil
+        game.pendingBuy = 0
+        game.settings = settings
+        loadMap(settings.map)
+        game.setupTeams(player: character, name: playerName)
+        idleMatch()
+        hud.showBuy = false
+        setCapture(false)
+        presenter.showMenuCamera = true
+        netMessage = message
+        screen = message.isEmpty ? .menu : .multiplayer
+        if !message.isEmpty {
+            browser = NetBrowser()
+            browser?.start()
+        }
+    }
+
+    private func drawMultiplayerMenu(_ ui: UIBatch) {
+        let W = ui.size.x, H = ui.size.y
+        ui.rect(0, 0, W, H, float4(0.02, 0.03, 0.04, 0.55))
+        ui.text("MULTIPLAYER", W * 0.5, H * 0.09, size: 62, align: .center)
+        let bw: Float = 460, x = W * 0.5 - bw * 0.5
+        var y = H * 0.21
+        if !netMessage.isEmpty {
+            ui.text(netMessage, W * 0.5, y - 26, size: 18, color: float4(1, 0.55, 0.4, 1), align: .center)
+        }
+        if button(ui, "HOST A GAME", x: x, y: y, w: bw, h: 58, selected: true, size: 28) { hostGame() }
+        y += 80
+        ui.text("GAMES ON YOUR NETWORK", x, y, size: 16, color: float4(1, 1, 1, 0.7))
+        y += 26
+        let games = browser?.games ?? []
+        if games.isEmpty {
+            ui.rect(x, y, bw, 46, float4(1, 1, 1, 0.05))
+            let blocked = browser?.trouble != nil
+            ui.text(blocked ? "Can't search: allow Slipstream in System Settings > Privacy > Local Network" : "Looking for games...",
+                    W * 0.5, y + 12, size: blocked ? 15 : 18, color: blocked ? float4(1, 0.6, 0.4, 1) : float4(1, 1, 1, 0.55), align: .center)
+            y += 54
+        }
+        for g in games.prefix(5) {
+            if button(ui, "JOIN  \(g.name)", x: x, y: y, w: bw, h: 46, size: 21) {
+                join(NetClient(endpoint: g.endpoint))
+            }
+            y += 54
+        }
+        y += 20
+        ui.text("OR TYPE THE HOST'S ADDRESS: THIS WORKS OVER THE INTERNET TOO", x, y, size: 16, color: float4(1, 1, 1, 0.7))
+        y += 26
+        ui.rect(x, y, bw - 110, 46, float4(1, 1, 1, 0.1))
+        let cursor = Int(CACurrentMediaTime() * 2) % 2 == 0 ? "|" : ""
+        ui.text(typedAddress.isEmpty && cursor.isEmpty ? "" : typedAddress + cursor, x + 12, y + 11, size: 21)
+        if button(ui, "JOIN", x: x + bw - 100, y: y, w: 100, h: 46, size: 20) { joinTyped() }
+        y += 70
+        let half = (bw - 8) / 2
+        if button(ui, "CHARACTER: \(character.name.uppercased())", x: x, y: y, w: half, h: 44, size: 17) { openSubmenu(.characters, from: .multiplayer) }
+        if button(ui, "NAME: \(playerName.uppercased())", x: x + half + 8, y: y, w: half, h: 44, size: 17) { openSubmenu(.settings, from: .multiplayer) }
+        y += 56
+        if button(ui, "BACK", x: x, y: y, w: bw, h: 44, size: 19) { leaveMultiplayerMenu() }
+    }
+
+    /// The host is on a newer build: asks whether to take it, shows it arriving, and starts the game again with it.
+    /// True while it has the screen.
+    private func drawUpdate(_ ui: UIBatch, _ client: NetGameClient) -> Bool {
+        let W = ui.size.x, H = ui.size.y
+        let label = float4(1, 1, 1, 0.75)
+        let x = W * 0.5 - 170, y = H * 0.3
+        func megabytes(_ n: UInt64) -> String { String(format: "%.1f MB", Double(n) / 1_000_000) }
+        switch client.update.state {
+        case .none:
+            return false
+        case let .offered(_, needed):
+            if !needed && updateDeclined { return false }
+            ui.text(needed ? "UPDATE NEEDED" : "UPDATE AVAILABLE", W * 0.5, y, size: 54, align: .center)
+            ui.text(needed ? "The host's game is newer than yours, and the two can't play together as they are."
+                           : "The host's game is newer than yours. You can play as you are, but things may not match.", W * 0.5, y + 70, size: 19, color: label, align: .center)
+            ui.text("Updating fetches what has changed from the host, checks it is signed with the maker's key (\(BuildInfo.keyFingerprint)), and starts the game again.", W * 0.5, y + 98, size: 16, color: label, align: .center)
+            if button(ui, "UPDATE FROM HOST", x: x, y: y + 146, w: 340, h: 56, selected: true, size: 24) { client.update.accept() }
+            if button(ui, needed ? "LEAVE" : "NOT NOW", x: x, y: y + 212, w: 340, h: 44, size: 19) {
+                if needed { leaveLobby() } else { updateDeclined = true }
+            }
+        case let .working(what, done, of):
+            ui.text("UPDATING", W * 0.5, y, size: 54, align: .center)
+            ui.text(of > 0 ? "\(what): \(megabytes(done)) of \(megabytes(of))" : what, W * 0.5, y + 70, size: 19, color: label, align: .center)
+            ui.rect(W * 0.5 - 260, y + 110, 520, 14, float4(1, 1, 1, 0.12))
+            if of > 0 { ui.rect(W * 0.5 - 260, y + 110, 520 * Float(Double(done) / Double(of)), 14, float4(1, 0.8, 0.45, 1)) }
+            if button(ui, "CANCEL", x: x, y: y + 150, w: 340, h: 44, size: 19) { leaveLobby() }
+        case .ready:
+            ui.text("STARTING AGAIN", W * 0.5, y, size: 54, align: .center)
+            ui.text(updateTrouble.isEmpty ? "The update is in. Slipstream is restarting." : updateTrouble, W * 0.5, y + 70, size: 19, color: label, align: .center)
+            if updateTrouble.isEmpty { finishUpdate(client) } else if button(ui, "LEAVE", x: x, y: y + 120, w: 340, h: 44, size: 19) { leaveLobby() }
+        case let .refused(why), let .failed(why):
+            // Said only while there is no game to be in: someone who is in the lobby can carry on.
+            guard client.state == .connecting || client.update.state != .refused(why) else { return false }
+            ui.text("CAN'T UPDATE", W * 0.5, y, size: 54, align: .center)
+            ui.text(why, W * 0.5, y + 70, size: 18, color: label, align: .center)
+            if button(ui, "LEAVE", x: x, y: y + 120, w: 340, h: 44, size: 19) { leaveLobby() }
+        }
+        return true
+    }
+
+    /// Swaps the checked update in for this app and starts it, rejoining the host if its address is known.
+    private func finishUpdate(_ client: NetGameClient) {
+        guard !updateStarted else { return }
+        updateStarted = true
+        let app = Bundle.main.bundleURL
+        do {
+            try UpdateClient.install(staged: client.update.staged, over: app, keeping: UpdateStore.directory.appendingPathComponent("Previous/\(app.lastPathComponent)"))
+        } catch {
+            updateTrouble = "The update couldn't be put in place: \(error.localizedDescription)"
+            return
+        }
+        UpdateClient.relaunch(app, joining: joinedAddress)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { NSApp.terminate(nil) }
+    }
+
+    private func drawLobby(_ ui: UIBatch) {
+        let W = ui.size.x, H = ui.size.y
+        ui.rect(0, 0, W, H, float4(0.02, 0.03, 0.04, 0.66))
+        let client = netClient
+        let label = float4(1, 1, 1, 0.7)
+        let gold = float4(1, 0.8, 0.45, 1)
+        if let client, drawUpdate(ui, client) { return }
+        if client?.state == .connecting {
+            ui.text("CONNECTING...", W * 0.5, H * 0.3, size: 54, align: .center)
+            ui.text("Waiting for an answer from the host", W * 0.5, H * 0.3 + 66, size: 19, color: label, align: .center)
+            if button(ui, "LEAVE", x: W * 0.5 - 150, y: H * 0.3 + 120, w: 300, h: 44, size: 19) { leaveLobby() }
+            return
+        }
+        // The host decides everything here, as does someone playing alone. Anyone else can only suggest.
+        let decides = client == nil
+        let l = client?.lobby
+        let players = lobbyPlayers
+        let you = client == nil ? 0 : Int(l?.yourIndex ?? 0)
+        let bots = decides ? settings.bots.map(\.count) : [Int(l?.botsAttackers ?? 0), Int(l?.botsDefenders ?? 0)]
+        let people = LobbyPacket.people(players)
+
+        let title = !isOnline ? "NEW GAME" : decides ? "YOUR GAME" : "\(l?.hostName ?? "")'S GAME"
+        ui.text(title.uppercased(), W * 0.5, 18, size: 46, align: .center)
+        if netHost?.updates.isSending(now: CACurrentMediaTime()) == true {
+            ui.text("Sending this build to someone who is joining with an older one", W * 0.5, 96, size: 15, color: gold, align: .center)
+        }
+        let result = decides ? lastResult.text : l?.lastResult ?? ""
+        if !result.isEmpty {
+            let winner = decides ? lastResult.winner : l.flatMap { Team(rawValue: Int($0.lastWinner)) }
+            ui.text("LAST GAME: \(result)", W * 0.5, 72, size: 20, color: winner?.color ?? float4(1, 1, 1, 1), align: .center)
+        }
+
+        let contentW = Swift.min(W - 48, 1280), left = (W - contentW) * 0.5
+        let rightW = Swift.min(470, contentW * 0.42), rightX = left + contentW - rightW
+        let leftW = contentW - rightW - 28, colW = (leftW - 16) * 0.5
+        let top: Float = 108
+
+        // Both teams side by side, however lopsided they are.
+        let chatH: Float = 196, chatBottom = H - 24
+        let chatTop = !isOnline ? chatBottom : chatVisible ? chatBottom - chatH : chatBottom - 34
+        let listTop = top + 58, listBottom = chatTop - (netHost != nil ? 56 : 8)
+        let rowH = Swift.min(40, (listBottom - listTop) / Float(Swift.max(people.max() ?? 1, 1)))
+        let textSize = Swift.min(20, rowH * 0.62)
+        for team in [Team.attackers, .defenders] {
+            let x = left + Float(team.rawValue) * (colW + 16)
+            let c = team.color
+            ui.rect(x, top, colW, 4, float4(c.x, c.y, c.z, 1))
+            ui.text(team.name, x, top + 10, size: 22, color: float4(c.x, c.y, c.z, 1))
+            let count = people[team.rawValue], botCount = bots[team.rawValue]
+            ui.text("\(count) \(count == 1 ? "person" : "people") + \(botCount) \(botCount == 1 ? "bot" : "bots")", x, top + 36, size: 14, color: label)
+            var y = listTop
+            for (i, p) in players.enumerated() where (CharacterRoster.character(id: p.characterId)?.team ?? .attackers) == team {
+                ui.rect(x, y, colW, rowH - 2, i == you ? float4(c.x * 0.4, c.y * 0.4, c.z * 0.4, 0.9) : float4(1, 1, 1, 0.08))
+                ui.text(p.name + (p.isHost && isOnline ? "  (host)" : ""), x + 10, y + (rowH - 2 - textSize * 1.15) * 0.5, size: textSize)
+                // Their level, in the middle of the row.
+                ui.text(Career.label(p.level), x + colW * 0.56, y + (rowH - 2 - textSize * 0.9) * 0.5, size: textSize * 0.76, color: float4(1, 0.8, 0.45, 0.9))
+                // A green dot beside whoever is talking.
+                if talking.contains(i) || (i == you && hud.talking) {
+                    ui.disc(float2(x - 9, y + (rowH - 2) * 0.5), 5, float4(0.45, 1, 0.5, 1))
+                }
+                let look = CharacterRoster.character(id: p.characterId)?.name ?? ""
+                ui.text(look, x + colW - 10, y + (rowH - 2 - textSize * 0.9) * 0.5, size: textSize * 0.76, color: float4(c.x, c.y, c.z, 1), align: .right)
+                y += rowH
+            }
+        }
+
+        // Under the teams
+        if netHost != nil {
+            let port = netHost?.server.boundPort ?? 0
+            let shown = port == NetConfig.defaultPort ? "" : ":\(port)"
+            let addr = lanAddresses.prefix(2).map { $0 + shown }.joined(separator: "  or  ")
+            if button(ui, "INVITE BY MESSAGE", x: left + leftW - 190, y: chatTop - 52, w: 186, h: 24, size: 13) { inviteByMessage() }
+            ui.text("On your network, friends can find this game in their list, or type \(addr.isEmpty ? "(no network found)" : addr)", left, chatTop - 48, size: 14, color: gold)
+            // Further away, they need the address the internet sees, and the router has to pass the game's port on.
+            if internetAddress.isEmpty {
+                if button(ui, "SHOW MY INTERNET ADDRESS", x: left, y: chatTop - 28, w: 230, h: 24, size: 13) { findInternetAddress() }
+                ui.text(internetAddressNote.isEmpty ? "for a friend somewhere else" : internetAddressNote, left + 240, chatTop - 24, size: 13, color: label)
+            } else {
+                ui.text("Over the internet they type \(internetAddress)\(shown), once your router forwards UDP port \(port) to this Mac", left, chatTop - 24, size: 14, color: gold)
+            }
+        }
+        if isOnline {
+            if chatVisible {
+                ui.rect(left, chatTop, leftW, chatH, float4(0.04, 0.05, 0.06, 0.72))
+                ui.text("CHAT", left + 10, chatTop + 7, size: 15, color: label)
+                if controls.voiceOn {
+                    ui.text(hud.micNote.isEmpty ? "Hold \(InputCode.label(controls.keyboardCode(.talk))) to talk" : hud.micNote, left + 64, chatTop + 8, size: 13,
+                            color: hud.micNote.isEmpty ? float4(0.6, 1, 0.65, 0.8) : float4(1, 0.6, 0.4, 1))
+                }
+                if button(ui, "HIDE CHAT", x: left + leftW - 100, y: chatTop + 4, w: 96, h: 24, size: 13) { setChatVisible(false) }
+                let inputY = chatBottom - 36
+                hud.drawChatLines(ui, x: left + 10, bottom: inputY - 4, width: leftW - 20, maxRows: 6, everything: true, backing: false)
+                if let draft = chatInput {
+                    hud.drawChatInput(ui, draft, x: left + 4, y: inputY, w: leftW - 8, h: 32)
+                } else {
+                    let key = InputCode.label(controls.keyboardCode(.chat))
+                    if button(ui, "Press \(key == "-" ? "Return" : key) to chat", x: left + 4, y: inputY, w: leftW - 8, h: 32, size: 15) { openChat(key: -1) }
+                }
+            } else if button(ui, "SHOW CHAT", x: left, y: chatTop, w: 130, h: 34, size: 14) {
+                setChatVisible(true)
+            }
+        }
+
+        // The map
+        var ry = top
+        ui.text("MAP", rightX, ry, size: 22)
+        let hint = !isOnline ? "" : decides ? "Nominations help you decide. The choice is yours." : "Click to nominate. The host decides."
+        ui.text(hint, rightX + rightW, ry + 6, size: 14, color: label, align: .right)
+        ry += 30
+        let shownPick: MapPick
+        if decides {
+            shownPick = settings.mapPick
+        } else if l?.randomMap == true {
+            shownPick = .random
+        } else {
+            shownPick = .map(game.map.id)
+        }
+        let picks: [MapPick] = MapID.allCases.map { .map($0) } + [.random]
+        for pick in picks {
+            var name = "RANDOM", blurb = "Any other map, chosen when the match starts"
+            if case .map(let id) = pick {
+                name = id.title.uppercased()
+                blurb = id.blurb
+            }
+            if button(ui, name, x: rightX, y: ry, w: rightW, h: 37, selected: pick == shownPick, size: 20) {
+                if decides {
+                    pickMap(pick)
+                } else if let c = client {
+                    c.nomination = c.nomination == pick.code ? 0 : pick.code
+                }
+            }
+            let mine = client?.nomination == pick.code
+            if mine { ui.frame(rightX, ry, rightW, 37, 2.5, gold) }
+            if !decides && pick == shownPick {
+                ui.text("HOST'S PICK", rightX + rightW - 10, ry + 12, size: 13, align: .right)
+            } else if mine {
+                ui.text("YOUR NOMINATION", rightX + rightW - 10, ry + 12, size: 13, color: gold, align: .right)
+            }
+            let names = players.filter { $0.nomination == pick.code }.map(\.name)
+            if names.isEmpty {
+                ui.text(blurb, rightX + 2, ry + 39, size: 13, color: float4(1, 1, 1, 0.55))
+            } else {
+                let few = names.prefix(3).joined(separator: ", ") + (names.count > 3 ? " and \(names.count - 3) more" : "")
+                ui.text("Nominated by \(few)", rightX + 2, ry + 39, size: 13, color: gold)
+            }
+            // Six rows, and a row more of rules under them: close together, to leave the buttons below their room.
+            ry += 55
+        }
+
+        // The rules
+        ry += 6
+        func stepper(_ title: String, value: Int, shown: String? = nil, minus: String, plus: String, set: (Int) -> Void) {
+            ui.text(title, rightX, ry + 8, size: 15, color: label)
+            let right = rightX + rightW
+            ui.text(shown ?? "\(value)", decides ? right - 65 : right, ry + 2, size: 26, align: decides ? .center : .right)
+            if decides {
+                if button(ui, minus, x: right - 130, y: ry, w: 34, h: 34, size: 20) { set(value - 1) }
+                if button(ui, plus, x: right - 34, y: ry, w: 34, h: 34, size: 20) { set(value + 1) }
+            }
+            ry += 40
+        }
+        // One setting for both kinds of map: rounds to win where a charge is planted, and a hundred points to start
+        // with for each of them where territory is fought over.
+        let points = decides ? settings.pointsToWin : Int(l?.pointsToWin ?? 8)
+        var pointsTitle = "POINTS TO WIN", pointsShown: String?
+        if case .map(let id) = shownPick, id.isTerritory {
+            pointsTitle = "POINTS EACH TEAM STARTS WITH"
+            pointsShown = "\(points * Game.ticketsPerPoint)"
+        }
+        stepper(pointsTitle, value: points, shown: pointsShown, minus: "-", plus: "+") { v in
+            settings.pointsToWin = Swift.min(Swift.max(v, MatchSettings.pointsRange.lowerBound), MatchSettings.pointsRange.upperBound)
+            saveSettings()
+        }
+        if shownPick == .random {
+            ui.text("On a territory map each team starts with \(points * Game.ticketsPerPoint).", rightX, ry - 6, size: 13, color: float4(1, 1, 1, 0.55))
+            ry += 14
+        }
+        if isOnline {
+            stepper("UNEVEN DISTRIBUTION ALLOWANCE", value: decides ? settings.teamAllowance : Int(l?.teamAllowance ?? 2), minus: " - ", plus: " + ") { v in
+                settings.teamAllowance = Swift.min(Swift.max(v, MatchSettings.allowanceRange.lowerBound), MatchSettings.allowanceRange.upperBound)
+                saveSettings()
+            }
+            ui.text("The most people one team can have over the other. 10 lets 5 play 15.", rightX, ry - 4, size: 13, color: float4(1, 1, 1, 0.55))
+            ry += 20
+        }
+        // The underdog bonus: the host's to turn on.
+        let underdog = decides ? settings.underdogBonus : l?.underdog ?? false
+        if decides {
+            if button(ui, "UNDERDOG BONUS: \(underdog ? "ON" : "OFF")", x: rightX, y: ry, w: 200, h: 32, selected: underdog, size: 15) {
+                settings.underdogBonus.toggle()
+                saveSettings()
+            }
+        } else {
+            ui.text("UNDERDOG BONUS: \(underdog ? "ON" : "OFF")", rightX, ry + 8, size: 15, color: underdog ? gold : label)
+        }
+        ui.text("Lose 3 rounds in a row: $\(Game.maxMoney) each for a round.", rightX + 210, ry + 9, size: 13, color: float4(1, 1, 1, 0.55))
+        ry += 38
+        if decides {
+            if button(ui, "BOTS: \(bots[0]) + \(bots[1])", x: rightX, y: ry, w: rightW, h: 40, size: 18) { openSubmenu(.bots, from: .lobby) }
+        } else {
+            ui.text("BOTS", rightX, ry + 8, size: 15, color: label)
+            ui.text("\(bots[0]) + \(bots[1])", rightX + rightW, ry + 4, size: 20, align: .right)
+        }
+
+        // Choosing a character, leaving and starting
+        let startY = H - 94
+        if !lobbyNotice.isEmpty { ui.text(lobbyNotice, rightX + rightW, startY - 128, size: 14, color: gold, align: .right) }
+        if decides && !teamsFit {
+            ui.text("Teams are \(people[0]) v \(people[1]): raise the allowance to \(abs(people[0] - people[1])), or someone must switch.",
+                    rightX + rightW, startY - 128, size: 14, color: float4(1, 0.55, 0.4, 1), align: .right)
+        }
+        if button(ui, "CHARACTER: \(character.name.uppercased()) - \(character.team.name)", x: rightX, y: startY - 104, w: rightW, h: 46, size: 19) {
+            openSubmenu(.characters, from: .lobby)
+        }
+        if button(ui, isOnline ? "LEAVE" : "BACK", x: rightX, y: startY - 52, w: rightW, h: 44, size: 19) { leaveLobby() }
+        if decides {
+            if button(ui, "START MATCH", x: rightX, y: startY, w: rightW, h: 68, selected: teamsFit, size: 30) { startFromLobby() }
+        } else {
+            ui.text("Waiting for the host to start the match", rightX + rightW * 0.5, startY + 24, size: 19, color: float4(1, 1, 1, 0.75), align: .center)
+        }
+    }
+
+    private func drawPauseMenu(_ ui: UIBatch) {
+        let W = ui.size.x, H = ui.size.y
+        ui.rect(0, 0, W, H, float4(0, 0, 0, 0.55))
+        ui.text("PAUSED", W * 0.5, H * 0.28, size: 70, align: .center)
+        let bw: Float = 320, x = W * 0.5 - bw * 0.5
+        var y = H * (game.role == .client ? 0.45 : 0.4)
+        if button(ui, "RESUME", x: x, y: y, w: bw, h: 54, selected: true, size: 26) {
+            screen = .playing
+            setCapture(true)
+        }
+        y += 66
+        if game.role != .client {
+            if button(ui, "RESTART MATCH", x: x, y: y, w: bw, h: 44, size: 20) {
+                game.startMatch()
+                screen = .playing
+                setCapture(true)
+            }
+            y += 56
+            if button(ui, "BACK TO THE LOBBY", x: x, y: y, w: bw, h: 44, size: 20) { returnToLobby() }
+            y += 56
+        }
+        mainMenuButton = (x, y, bw, 44)
+        if button(ui, "MAIN MENU", x: x, y: y, w: bw, h: 44, size: 20) {
+            hud.showBuy = false
+            if isOnline {
+                leaveOnlineGame(message: "")
+            } else {
+                idleMatch()
+                presenter.showMenuCamera = true
+                screen = .menu
+            }
+        }
+        y += 56
+        if button(ui, "SETTINGS AND CONTROLS", x: x, y: y, w: bw, h: 44, size: 20) { openSubmenu(.settings, from: .paused) }
+        y += 56
+        if button(ui, "QUIT", x: x, y: y, w: bw, h: 44, size: 20) { NSApp.terminate(nil) }
+        y += 62
+        sensitivitySlider(ui, x: x, y: y, w: bw)
+        ui.text("Also [ and ] while playing", W * 0.5, y + 56, size: 14, color: float4(1, 1, 1, 0.5), align: .center)
+        ui.text(String(format: "%.0f FPS", fps), W * 0.5, y + 78, size: 14, color: float4(1, 1, 1, 0.45), align: .center)
+    }
+}

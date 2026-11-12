@@ -1,0 +1,140 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Strike Tools/blender/build_weapons.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "m4_carbine",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "m4_carbine",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "main",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 0.5,
+    "roughnessFactor": 1.35
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "uri": "m4_albedo.jpg"
+  },
+  {
+   "uri": "m4_orm.jpg"
+  },
+  {
+   "uri": "m4_normal.jpg"
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "m4_carbine.bin",
+   "byteLength": 445968
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 125676
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 125676,
+   "byteLength": 125676
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 251352,
+   "byteLength": 83784
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 335136,
+   "byteLength": 110832
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 10473,
+   "type": "VEC3",
+   "min": [
+    -0.3229754567146301,
+    -0.17827579379081726,
+    -0.03164729103446007
+   ],
+   "max": [
+    0.5358676910400391,
+    0.08804404735565186,
+    0.031957995146512985
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 10473,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 10473,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 27708,
+   "type": "SCALAR"
+  }
+ ]
+}

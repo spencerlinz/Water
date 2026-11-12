@@ -1,0 +1,839 @@
+import Foundation
+import simd
+
+/// The wire format. Everything is little-endian. Hosts and clients of different versions refuse each other.
+///
+/// There is no separate reliable channel. Clients resend their recent commands in every packet; the host sends
+/// a full state snapshot about 30 times a second, and each snapshot repeats every event the client hasn't yet
+/// acknowledged. A lost packet costs nothing: the next one carries the same information, with none of the
+/// stalls TCP suffers on Wi-Fi.
+enum NetProtocol {
+    static let magic: UInt32 = 0x4B525453 // "STRK"
+    static let version: UInt8 = 22
+    static let maxPlayers = 32
+
+    enum Kind: UInt8 {
+        case hello = 1, input, bye, chatSay   // client to host
+        case lobby = 10, snapshot, weapons, chatLog // host to client
+        case voice = 20                             // both ways: the host passes each one on
+        case none = 255
+    }
+}
+
+struct ByteWriter {
+    private(set) var data = Data()
+
+    init(kind: NetProtocol.Kind) {
+        data.reserveCapacity(1024)
+        u32(NetProtocol.magic)
+        u8(NetProtocol.version)
+        u8(kind.rawValue)
+    }
+
+    mutating func u8(_ v: UInt8) { data.append(v) }
+    mutating func i8(_ v: Int8) { data.append(UInt8(bitPattern: v)) }
+    mutating func bool(_ v: Bool) { data.append(v ? 1 : 0) }
+    mutating func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+    mutating func i16(_ v: Int16) { u16(UInt16(bitPattern: v)) }
+    mutating func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+    mutating func f32(_ v: Float) { u32(v.bitPattern) }
+    mutating func vec(_ v: float3) {
+        f32(v.x)
+        f32(v.y)
+        f32(v.z)
+    }
+    mutating func string(_ s: String) {
+        let bytes = Array(s.utf8.prefix(255))
+        u8(UInt8(bytes.count))
+        data.append(contentsOf: bytes)
+    }
+    var count: Int { data.count }
+    mutating func append(_ other: Data) { data.append(other) }
+}
+
+/// Bounds-checked: a truncated or corrupt packet makes `ok` false instead of crashing.
+struct ByteReader {
+    private let bytes: [UInt8]
+    private var at = 0
+    private(set) var ok = true
+
+    init(_ data: Data) {
+        bytes = [UInt8](data)
+    }
+
+    private mutating func take(_ n: Int) -> ArraySlice<UInt8>? {
+        guard ok, at + n <= bytes.count else {
+            ok = false
+            return nil
+        }
+        defer { at += n }
+        return bytes[at..<(at + n)]
+    }
+
+    mutating func u8() -> UInt8 { take(1)?.first ?? 0 }
+    mutating func i8() -> Int8 { Int8(bitPattern: u8()) }
+    mutating func bool() -> Bool { u8() != 0 }
+    mutating func u16() -> UInt16 {
+        guard let s = take(2) else { return 0 }
+        return UInt16(s[s.startIndex]) | UInt16(s[s.startIndex + 1]) << 8
+    }
+    mutating func i16() -> Int16 { Int16(bitPattern: u16()) }
+    mutating func u32() -> UInt32 {
+        guard let s = take(4) else { return 0 }
+        var v: UInt32 = 0
+        for (i, b) in s.enumerated() { v |= UInt32(b) << UInt32(8 * i) }
+        return v
+    }
+    mutating func f32() -> Float { Float(bitPattern: u32()) }
+    mutating func vec() -> float3 {
+        let x = f32(), y = f32(), z = f32()
+        return float3(x, y, z)
+    }
+    mutating func string() -> String {
+        let n = Int(u8())
+        guard let s = take(n) else { return "" }
+        return String(decoding: s, as: UTF8.self)
+    }
+    var remaining: Int { bytes.count - at }
+    mutating func data(_ n: Int) -> Data {
+        guard let s = take(n) else { return Data() }
+        return Data(s)
+    }
+
+    /// Validates the header and returns the packet's kind.
+    mutating func header() -> NetProtocol.Kind? {
+        guard u32() == NetProtocol.magic, u8() == NetProtocol.version else { return nil }
+        return NetProtocol.Kind(rawValue: u8())
+    }
+}
+
+// MARK: client to host
+
+struct HelloPacket: Equatable {
+    var name: String
+    var characterId: String
+    /// A `MapPick` code for the map they'd like, or 0. Only a suggestion: the host decides.
+    var nomination: UInt8
+    /// Their level and stars as one number (`Career.rank`), for the others to see, and the finish on each of their
+    /// guns.
+    var level: UInt16
+    var skins: [UInt8]
+    /// The characters they have given a red bandana (`Career.bandanaMask`).
+    var bandanas: UInt8 = 0
+
+    func encode() -> Data {
+        var w = ByteWriter(kind: .hello)
+        w.string(name)
+        w.string(characterId)
+        w.u8(nomination)
+        w.u16(level)
+        for i in 0..<WeaponKind.allCases.count { w.u8(i < skins.count ? skins[i] : 0) }
+        w.u8(bandanas)
+        return w.data
+    }
+
+    init(name: String, characterId: String, nomination: UInt8 = 0, level: UInt16 = 1, skins: [UInt8] = [], bandanas: UInt8 = 0) {
+        self.bandanas = bandanas
+        self.name = name
+        self.characterId = characterId
+        self.nomination = nomination
+        self.level = level
+        self.skins = Game.cleanSkins(skins)
+    }
+
+    init?(_ r: inout ByteReader) {
+        name = r.string()
+        characterId = r.string()
+        nomination = r.u8()
+        level = r.u16()
+        skins = Game.cleanSkins((0..<WeaponKind.allCases.count).map { _ in r.u8() })
+        bandanas = r.u8()
+        // No more bandanas than times at the top.
+        if bandanas.nonzeroBitCount > Int(level >> 8) { bandanas = 0 }
+        if !r.ok { return nil }
+    }
+}
+
+/// One frame of a player's input. Mirrors UserCmd, with the time it covers so the host can replay it exactly.
+struct NetCommand: Equatable {
+    struct Buttons: OptionSet {
+        let rawValue: UInt16
+        static let jump = Buttons(rawValue: 1)
+        static let crouch = Buttons(rawValue: 2)
+        static let walk = Buttons(rawValue: 4)
+        static let fire = Buttons(rawValue: 8)
+        static let reload = Buttons(rawValue: 16)
+        static let use = Buttons(rawValue: 32)
+        static let scope = Buttons(rawValue: 64)
+        static let drop = Buttons(rawValue: 128)
+        static let grenade = Buttons(rawValue: 256)
+        static let flash = Buttons(rawValue: 512)
+    }
+
+    var seq: UInt32 = 0
+    var dt: Float = 0
+    var forward: Int8 = 0
+    var strafe: Int8 = 0
+    var yaw: Float = 0
+    var pitch: Float = 0
+    var buttons: UInt16 = 0
+    var selectSlot: Int8 = -1
+    var buy: UInt8 = 0
+
+    func encode(_ w: inout ByteWriter) {
+        w.u32(seq)
+        w.f32(dt)
+        w.i8(forward)
+        w.i8(strafe)
+        w.f32(yaw)
+        w.f32(pitch)
+        w.u16(buttons)
+        w.i8(selectSlot)
+        w.u8(buy)
+    }
+
+    init() {}
+
+    init(_ r: inout ByteReader) {
+        seq = r.u32()
+        dt = r.f32()
+        forward = r.i8()
+        strafe = r.i8()
+        yaw = r.f32()
+        pitch = r.f32()
+        buttons = r.u16()
+        selectSlot = r.i8()
+        buy = r.u8()
+    }
+}
+
+struct InputPacket: Equatable {
+    var ackEvent: UInt32 = 0
+    var ackSnapshot: UInt32 = 0
+    /// Oldest first; each packet repeats recent commands in case earlier packets were lost.
+    var commands: [NetCommand] = []
+
+    func encode() -> Data {
+        var w = ByteWriter(kind: .input)
+        w.u32(ackEvent)
+        w.u32(ackSnapshot)
+        w.u8(UInt8(min(commands.count, 255)))
+        for c in commands.suffix(255) { c.encode(&w) }
+        return w.data
+    }
+
+    init() {}
+
+    init?(_ r: inout ByteReader) {
+        ackEvent = r.u32()
+        ackSnapshot = r.u32()
+        let n = Int(r.u8())
+        commands.reserveCapacity(n)
+        for _ in 0..<n { commands.append(NetCommand(&r)) }
+        if !r.ok { return nil }
+    }
+}
+
+// MARK: host to client
+
+struct LobbyPacket: Equatable {
+    struct Player: Equatable {
+        var name: String
+        var characterId: String
+        var isHost: Bool
+        var nomination: UInt8 = 0
+        var level: UInt16 = 1
+    }
+
+    var hostName = ""
+    var started = false
+    /// Counts up with each match, so a late packet can't be mistaken for the current state.
+    var matchId: UInt16 = 0
+    var yourIndex: UInt8 = 0
+    var mapIndex: UInt8 = 0
+    var randomMap = false
+    var pointsToWin: UInt8 = 8
+    var teamAllowance: UInt8 = 2
+    /// The host has the underdog bonus on.
+    var underdog = false
+    var botsAttackers: UInt8 = 0
+    var botsDefenders: UInt8 = 0
+    /// How the last match ended, or empty. The winner is a Team, or 255.
+    var lastResult = ""
+    var lastWinner: UInt8 = 255
+    var players: [Player] = []
+
+    /// People on each team, optionally leaving one of them out.
+    static func people(_ players: [Player], excluding index: Int? = nil) -> [Int] {
+        var counts = [0, 0]
+        for (i, p) in players.enumerated() where i != index {
+            counts[(CharacterRoster.character(id: p.characterId)?.team ?? .attackers).rawValue] += 1
+        }
+        return counts
+    }
+
+    func encode() -> Data {
+        var w = ByteWriter(kind: .lobby)
+        w.string(hostName)
+        w.bool(started)
+        w.u16(matchId)
+        w.u8(yourIndex)
+        w.u8(mapIndex)
+        w.bool(randomMap)
+        w.u8(pointsToWin)
+        w.u8(teamAllowance)
+        w.bool(underdog)
+        w.u8(botsAttackers)
+        w.u8(botsDefenders)
+        w.string(lastResult)
+        w.u8(lastWinner)
+        w.u8(UInt8(players.count))
+        for p in players {
+            w.string(p.name)
+            w.string(p.characterId)
+            w.bool(p.isHost)
+            w.u8(p.nomination)
+            w.u16(p.level)
+        }
+        return w.data
+    }
+
+    init() {}
+
+    init?(_ r: inout ByteReader) {
+        hostName = r.string()
+        started = r.bool()
+        matchId = r.u16()
+        yourIndex = r.u8()
+        mapIndex = r.u8()
+        randomMap = r.bool()
+        pointsToWin = r.u8()
+        teamAllowance = r.u8()
+        underdog = r.bool()
+        botsAttackers = r.u8()
+        botsDefenders = r.u8()
+        lastResult = r.string()
+        lastWinner = r.u8()
+        let n = Int(r.u8())
+        for _ in 0..<n {
+            let name = r.string(), id = r.string(), host = r.bool(), nomination = r.u8(), level = r.u16()
+            players.append(Player(name: name, characterId: id, isHost: host, nomination: nomination, level: level))
+        }
+        if !r.ok { return nil }
+    }
+}
+
+/// One soldier's state, as sent in every snapshot.
+struct SoldierState: Equatable {
+    var name = ""
+    var outfit = ""
+    var team: UInt8 = 0
+    var pos = float3.zero
+    var vel = float3.zero
+    var yaw: Float = 0
+    var pitch: Float = 0
+    var crouch: Float = 0
+    var flags: UInt8 = 0
+    var health: Float = 0
+    var armor: Float = 0
+    var money: UInt16 = 0
+    var kills: UInt16 = 0
+    var deaths: UInt16 = 0
+    var slot: UInt8 = 1
+    var primary: Int8 = -1
+    var sidearm: Int8 = 0
+    var mag0: UInt8 = 0
+    var mag1: UInt8 = 0
+    var reserve0: UInt16 = 0
+    var reserve1: UInt16 = 0
+    var reloadT: Float = 0
+    var drawT: Float = 0
+    var plantT: Float = 0
+    var defuseT: Float = 0
+    var grenades: UInt8 = 0
+    var flashbangs: UInt8 = 0
+    var throwT: Float = 0
+    /// How many times the main gun and the sidearm have been upgraded.
+    var level0: UInt8 = 0
+    var level1: UInt8 = 0
+    /// The finish on each of their guns, by the gun's kind. Sent with the names.
+    var skins = [UInt8](repeating: 0, count: WeaponKind.allCases.count)
+    /// How many times they have reached level 100. Sent with the names.
+    var stars: UInt8 = 0
+    var bandanas: UInt8 = 0
+
+    static let flagAlive: UInt8 = 1
+    static let flagOnGround: UInt8 = 2
+    static let flagScoped: UInt8 = 4
+    static let flagBomb: UInt8 = 8
+    static let flagHuman: UInt8 = 16
+    static let flagNoSidearm: UInt8 = 32
+    /// A grenade in hand to throw with the trigger: a frag, or a flashbang.
+    static let flagFragInHand: UInt8 = 64
+    static let flagFlashInHand: UInt8 = 128
+
+    func encodedSize(full: Bool) -> Int {
+        77 + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
+    }
+
+    /// Names and outfits never change mid-round, so they are only sent in `full` snapshots.
+    func encode(_ w: inout ByteWriter, full: Bool) {
+        if full {
+            w.string(name)
+            w.string(outfit)
+            w.u8(team)
+            for i in 0..<WeaponKind.allCases.count { w.u8(i < skins.count ? skins[i] : 0) }
+            w.u8(stars)
+            w.u8(bandanas)
+        }
+        w.vec(pos)
+        w.vec(vel)
+        w.f32(yaw)
+        w.f32(pitch)
+        w.u8(UInt8(simd_clamp(crouch, 0, 1) * 255))
+        w.u8(flags)
+        w.i16(Int16(simd_clamp(health, -1000, 1000) * 10))
+        w.i16(Int16(simd_clamp(armor, -1000, 1000) * 10))
+        w.u16(money)
+        w.u16(kills)
+        w.u16(deaths)
+        w.u8(slot)
+        w.i8(primary)
+        w.i8(sidearm)
+        w.u8(mag0)
+        w.u8(mag1)
+        w.u16(reserve0)
+        w.u16(reserve1)
+        w.f32(reloadT)
+        w.f32(drawT)
+        w.f32(plantT)
+        w.f32(defuseT)
+        w.u8(grenades)
+        w.u8(flashbangs)
+        w.f32(throwT)
+        w.u8(level0)
+        w.u8(level1)
+    }
+
+    /// `previous` supplies the identity fields when the snapshot isn't a full one.
+    init(_ r: inout ByteReader, full: Bool, previous: SoldierState?) {
+        if full {
+            name = r.string()
+            outfit = r.string()
+            team = r.u8()
+            skins = (0..<WeaponKind.allCases.count).map { _ in r.u8() }
+            stars = r.u8()
+            bandanas = r.u8()
+        } else if let p = previous {
+            name = p.name
+            outfit = p.outfit
+            team = p.team
+            skins = p.skins
+            stars = p.stars
+            bandanas = p.bandanas
+        }
+        pos = r.vec()
+        vel = r.vec()
+        yaw = r.f32()
+        pitch = r.f32()
+        crouch = Float(r.u8()) / 255
+        flags = r.u8()
+        health = Float(r.i16()) / 10
+        armor = Float(r.i16()) / 10
+        money = r.u16()
+        kills = r.u16()
+        deaths = r.u16()
+        slot = r.u8()
+        primary = r.i8()
+        sidearm = r.i8()
+        mag0 = r.u8()
+        mag1 = r.u8()
+        reserve0 = r.u16()
+        reserve1 = r.u16()
+        reloadT = r.f32()
+        drawT = r.f32()
+        plantT = r.f32()
+        defuseT = r.f32()
+        grenades = r.u8()
+        flashbangs = r.u8()
+        throwT = r.f32()
+        level0 = r.u8()
+        level1 = r.u8()
+    }
+
+    init() {}
+}
+
+/// Something that happened at one moment, as opposed to state that persists.
+enum NetEvent: Equatable {
+    case shot(soldier: UInt8, weapon: UInt8, muzzle: float3, end: float3)
+    case impact(pos: float3, normal: float3, metal: Bool)
+    case hitSmoke(pos: float3, dir: float3, headshot: Bool)
+    case kill(killer: Int8, victim: UInt8, weapon: String, headshot: Bool)
+    case hurt(victim: UInt8, from: float3)
+    case hitConfirm(shooter: UInt8, headshot: Bool)
+    case step(soldier: UInt8)
+    case reload(soldier: UInt8)
+    case planted
+    case defused
+    case explosion(pos: float3)
+    case roundStart
+    case roundEnd(winner: UInt8, banner: String, sub: String, matchOver: Bool, highlights: [RoundHighlight])
+    case buy(soldier: UInt8)
+    case pickup(soldier: UInt8)
+    case grenadeThrown(id: UInt16, owner: UInt8, pos: float3, vel: float3, flash: Bool)
+    case grenadeBlast(id: UInt16, pos: float3, flash: Bool)
+    case money(soldier: UInt8, amount: UInt16, reason: UInt8)
+    case respawn(soldier: UInt8)
+    case areaTaken(area: UInt8, team: UInt8)
+    case progress(soldier: UInt8, xp: UInt16, taken: UInt8, unlocked: UInt8, levels: [UInt8])
+    case classChosen(soldier: UInt8, wanted: UInt8, spawn: Int8)
+    /// Experience for a player's career: a `CareerReason`.
+    case career(soldier: UInt8, reason: UInt8)
+    /// A flashbang caught them: how long they can't see, in tenths of a second.
+    case blinded(soldier: UInt8, tenths: UInt8)
+    /// Ten kills without dying, in a territory match, earned them a flashbang.
+    case flashEarned(soldier: UInt8)
+    /// This team lost three rounds in a row and has the underdog bonus for the round now starting.
+    case underdog(team: UInt8)
+    /// This player reached level 100, and has this many stars now.
+    case topReached(soldier: UInt8, stars: UInt8)
+
+    func encode(_ w: inout ByteWriter) {
+        switch self {
+        case let .shot(s, weapon, muzzle, end):
+            w.u8(1); w.u8(s); w.u8(weapon); w.vec(muzzle); w.vec(end)
+        case let .impact(pos, normal, metal):
+            w.u8(2); w.vec(pos); w.vec(normal); w.bool(metal)
+        case let .hitSmoke(pos, dir, headshot):
+            w.u8(3); w.vec(pos); w.vec(dir); w.bool(headshot)
+        case let .kill(killer, victim, weapon, headshot):
+            w.u8(4); w.i8(killer); w.u8(victim); w.string(weapon); w.bool(headshot)
+        case let .hurt(victim, from):
+            w.u8(5); w.u8(victim); w.vec(from)
+        case let .hitConfirm(shooter, headshot):
+            w.u8(6); w.u8(shooter); w.bool(headshot)
+        case let .step(s):
+            w.u8(7); w.u8(s)
+        case let .reload(s):
+            w.u8(8); w.u8(s)
+        case .planted:
+            w.u8(9)
+        case .defused:
+            w.u8(10)
+        case let .explosion(pos):
+            w.u8(11); w.vec(pos)
+        case .roundStart:
+            w.u8(12)
+        case let .roundEnd(winner, banner, sub, matchOver, highlights):
+            w.u8(13); w.u8(winner); w.string(banner); w.string(sub); w.bool(matchOver)
+            w.u8(UInt8(clamping: highlights.count))
+            for h in highlights {
+                w.u8(h.kind.rawValue); w.u8(h.soldier); w.u16(h.kills); w.u16(h.damage); w.u16(h.headshots); w.u16(h.deaths)
+            }
+        case let .buy(s):
+            w.u8(14); w.u8(s)
+        case let .pickup(s):
+            w.u8(15); w.u8(s)
+        case let .grenadeThrown(id, owner, pos, vel, flash):
+            w.u8(16); w.u16(id); w.u8(owner); w.vec(pos); w.vec(vel); w.bool(flash)
+        case let .grenadeBlast(id, pos, flash):
+            w.u8(17); w.u16(id); w.vec(pos); w.bool(flash)
+        case let .money(s, amount, reason):
+            w.u8(18); w.u8(s); w.u16(amount); w.u8(reason)
+        case let .respawn(s):
+            w.u8(19); w.u8(s)
+        case let .areaTaken(area, team):
+            w.u8(20); w.u8(area); w.u8(team)
+        case let .progress(s, xp, taken, unlocked, levels):
+            w.u8(21); w.u8(s); w.u16(xp); w.u8(taken); w.u8(unlocked)
+            for i in 0..<4 { w.u8(i < levels.count ? levels[i] : 0) }
+        case let .classChosen(s, wanted, spawn):
+            w.u8(22); w.u8(s); w.u8(wanted); w.i8(spawn)
+        case let .career(s, reason):
+            w.u8(23); w.u8(s); w.u8(reason)
+        case let .blinded(s, tenths):
+            w.u8(24); w.u8(s); w.u8(tenths)
+        case let .flashEarned(s):
+            w.u8(25); w.u8(s)
+        case let .underdog(team):
+            w.u8(26); w.u8(team)
+        case let .topReached(s, stars):
+            w.u8(27); w.u8(s); w.u8(stars)
+        }
+    }
+
+    init?(_ r: inout ByteReader) {
+        switch r.u8() {
+        case 1:
+            let s = r.u8(), wp = r.u8(), m = r.vec(), e = r.vec()
+            self = .shot(soldier: s, weapon: wp, muzzle: m, end: e)
+        case 2:
+            let p = r.vec(), n = r.vec(), mt = r.bool()
+            self = .impact(pos: p, normal: n, metal: mt)
+        case 3:
+            let p = r.vec(), d = r.vec(), h = r.bool()
+            self = .hitSmoke(pos: p, dir: d, headshot: h)
+        case 4:
+            let k = r.i8(), v = r.u8(), wp = r.string(), h = r.bool()
+            self = .kill(killer: k, victim: v, weapon: wp, headshot: h)
+        case 5:
+            let v = r.u8(), f = r.vec()
+            self = .hurt(victim: v, from: f)
+        case 6:
+            let s = r.u8(), h = r.bool()
+            self = .hitConfirm(shooter: s, headshot: h)
+        case 7: self = .step(soldier: r.u8())
+        case 8: self = .reload(soldier: r.u8())
+        case 9: self = .planted
+        case 10: self = .defused
+        case 11: self = .explosion(pos: r.vec())
+        case 12: self = .roundStart
+        case 13:
+            let wn = r.u8(), b = r.string(), s = r.string(), m = r.bool()
+            var cards: [RoundHighlight] = []
+            for _ in 0..<Int(r.u8()) {
+                let kind = r.u8(), soldier = r.u8(), kills = r.u16(), damage = r.u16(), headshots = r.u16(), deaths = r.u16()
+                guard let k = RoundHighlight.Kind(rawValue: kind) else { return nil }
+                cards.append(RoundHighlight(kind: k, soldier: soldier, kills: kills, damage: damage, headshots: headshots, deaths: deaths))
+            }
+            self = .roundEnd(winner: wn, banner: b, sub: s, matchOver: m, highlights: cards)
+        case 14: self = .buy(soldier: r.u8())
+        case 15: self = .pickup(soldier: r.u8())
+        case 16:
+            let id = r.u16(), o = r.u8(), p = r.vec(), v = r.vec(), flash = r.bool()
+            self = .grenadeThrown(id: id, owner: o, pos: p, vel: v, flash: flash)
+        case 17:
+            let id = r.u16(), p = r.vec(), flash = r.bool()
+            self = .grenadeBlast(id: id, pos: p, flash: flash)
+        case 18:
+            let s = r.u8(), a = r.u16(), why = r.u8()
+            self = .money(soldier: s, amount: a, reason: why)
+        case 19: self = .respawn(soldier: r.u8())
+        case 20:
+            let a = r.u8(), t = r.u8()
+            self = .areaTaken(area: a, team: t)
+        case 21:
+            let s = r.u8(), xp = r.u16(), taken = r.u8(), unlocked = r.u8()
+            self = .progress(soldier: s, xp: xp, taken: taken, unlocked: unlocked, levels: (0..<4).map { _ in r.u8() })
+        case 22:
+            let s = r.u8(), wanted = r.u8(), spawn = r.i8()
+            self = .classChosen(soldier: s, wanted: wanted, spawn: spawn)
+        case 23:
+            let s = r.u8(), reason = r.u8()
+            self = .career(soldier: s, reason: reason)
+        case 24:
+            let s = r.u8(), tenths = r.u8()
+            self = .blinded(soldier: s, tenths: tenths)
+        case 25: self = .flashEarned(soldier: r.u8())
+        case 26: self = .underdog(team: r.u8())
+        case 27: self = .topReached(soldier: r.u8(), stars: r.u8())
+        default: return nil
+        }
+        if !r.ok { return nil }
+    }
+}
+
+struct SnapshotPacket: Equatable {
+    var tick: UInt32 = 0
+    /// When the host took this, in milliseconds on its own clock: what a client times the others' movement by.
+    var hostTime: UInt32 = 0
+    /// Which match this belongs to. A late one from a match that has ended must not restart it.
+    var matchId: UInt16 = 0
+    /// Which soldier this client controls.
+    var you: UInt8 = 0
+    /// The newest of the client's commands the host has applied; prediction replays anything later.
+    var ackCommand: UInt32 = 0
+    var full = false
+    /// Big teams don't fit one datagram, so a snapshot's soldiers may be spread across several packets.
+    var map: UInt8 = 0
+    var firstSoldier: UInt8 = 0
+    var totalSoldiers: UInt8 = 0
+    var phase: UInt8 = 0
+    var phaseTime: Float = 0
+    var timeLeft: Float = 0
+    var roundNumber: UInt16 = 0
+    var scoreA: UInt8 = 0
+    var scoreD: UInt8 = 0
+    var matchOver = false
+    var bombPlanted = false
+    var bombDropped = false
+    var bombPos = float3.zero
+    var bombTimer: Float = 0
+    var bombSite: UInt8 = 0
+    /// Territory: each area's owner and whoever is taking it (0 nobody, 1 attackers, 2 defenders) and how far along.
+    struct Area: Equatable { var owner: UInt8, capturer: UInt8, progress: UInt8 }
+    var areas: [Area] = []
+    var waveTimer: Float = 0
+    var ticketsA: UInt16 = 0
+    var ticketsD: UInt16 = 0
+    var soldiers: [SoldierState] = []
+    /// Sequence number of events[0]; later events follow in order.
+    var firstEvent: UInt32 = 0
+    var events: [NetEvent] = []
+
+    /// Writes the state, then as many unacknowledged events as fit in one datagram.
+    func encode(limit: Int = NetConfig.maxPacket) -> Data {
+        var w = ByteWriter(kind: .snapshot)
+        w.u32(tick)
+        w.u32(hostTime)
+        w.u16(matchId)
+        w.u8(you)
+        w.u32(ackCommand)
+        w.bool(full)
+        w.u8(map)
+        w.u8(firstSoldier)
+        w.u8(totalSoldiers)
+        w.u8(phase)
+        w.f32(phaseTime)
+        w.f32(timeLeft)
+        w.u16(roundNumber)
+        w.u8(scoreA)
+        w.u8(scoreD)
+        w.u8((matchOver ? 1 : 0) | (bombPlanted ? 2 : 0) | (bombDropped ? 4 : 0))
+        w.vec(bombPos)
+        w.f32(bombTimer)
+        w.u8(bombSite)
+        w.u8(UInt8(areas.count))
+        for a in areas { w.u8(a.owner); w.u8(a.capturer); w.u8(a.progress) }
+        w.f32(waveTimer)
+        w.u16(ticketsA)
+        w.u16(ticketsD)
+        w.u8(UInt8(soldiers.count))
+        for s in soldiers { s.encode(&w, full: full) }
+        w.u32(firstEvent)
+        // Whatever doesn't fit stays unacknowledged and goes out with the next snapshot.
+        var body = Data()
+        var fitted: UInt8 = 0
+        for e in events where fitted < 255 {
+            var one = ByteWriter(kind: .snapshot)
+            let headerSize = one.count
+            e.encode(&one)
+            let payload = one.data.dropFirst(headerSize)
+            if w.count + 1 + body.count + payload.count > limit { break }
+            body.append(payload)
+            fitted += 1
+        }
+        w.u8(fitted)
+        w.append(body)
+        return w.data
+    }
+
+    init() {}
+
+    init?(_ r: inout ByteReader, previous: [SoldierState]) {
+        tick = r.u32()
+        hostTime = r.u32()
+        matchId = r.u16()
+        you = r.u8()
+        ackCommand = r.u32()
+        full = r.bool()
+        map = r.u8()
+        firstSoldier = r.u8()
+        totalSoldiers = r.u8()
+        phase = r.u8()
+        phaseTime = r.f32()
+        timeLeft = r.f32()
+        roundNumber = r.u16()
+        scoreA = r.u8()
+        scoreD = r.u8()
+        let bits = r.u8()
+        matchOver = bits & 1 != 0
+        bombPlanted = bits & 2 != 0
+        bombDropped = bits & 4 != 0
+        bombPos = r.vec()
+        bombTimer = r.f32()
+        bombSite = r.u8()
+        for _ in 0..<Int(r.u8()) {
+            let o = r.u8(), c = r.u8(), p = r.u8()
+            areas.append(Area(owner: o, capturer: c, progress: p))
+        }
+        waveTimer = r.f32()
+        ticketsA = r.u16()
+        ticketsD = r.u16()
+        let n = Int(r.u8())
+        // A delta snapshot can't be read without a full one to supply names first.
+        if !full && previous.count != Int(totalSoldiers) { return nil }
+        if Int(firstSoldier) + n > Int(totalSoldiers) { return nil }
+        soldiers.reserveCapacity(n)
+        for i in 0..<n {
+            let index = Int(firstSoldier) + i
+            soldiers.append(SoldierState(&r, full: full, previous: index < previous.count ? previous[index] : nil))
+        }
+        firstEvent = r.u32()
+        let m = Int(r.u8())
+        for _ in 0..<m {
+            guard let e = NetEvent(&r) else { return nil }
+            events.append(e)
+        }
+        if !r.ok { return nil }
+    }
+}
+
+/// The guns lying on the ground. Sent whole whenever it changes and a few times a second anyway, so a lost
+/// packet or a late joiner catches up by itself.
+struct WeaponsPacket: Equatable {
+    struct Item: Equatable {
+        var id: UInt16
+        var kind: UInt8
+        var pos: float3
+        var yaw: Float
+        var level: UInt8 = 0
+    }
+
+    var revision: UInt32 = 0
+    var items: [Item] = []
+
+    func encode() -> Data {
+        var w = ByteWriter(kind: .weapons)
+        w.u32(revision)
+        w.u8(UInt8(min(items.count, 70)))
+        for i in items.prefix(70) {
+            w.u16(i.id)
+            w.u8(i.kind)
+            w.vec(i.pos)
+            w.f32(i.yaw)
+            w.u8(i.level)
+        }
+        return w.data
+    }
+
+    init() {}
+
+    init?(_ r: inout ByteReader) {
+        revision = r.u32()
+        let n = Int(r.u8())
+        for _ in 0..<n {
+            let id = r.u16(), kind = r.u8(), pos = r.vec(), yaw = r.f32(), level = r.u8()
+            items.append(Item(id: id, kind: kind, pos: pos, yaw: yaw, level: level))
+        }
+        if !r.ok { return nil }
+    }
+}
+
+/// Decides which events a client hasn't seen yet. The host keeps a rolling log; each snapshot repeats everything
+/// past the client's acknowledgement.
+struct EventLog {
+    private(set) var events: [NetEvent] = []
+    private(set) var firstSeq: UInt32 = 1
+    private let capacity = 512
+
+    var nextSeq: UInt32 { firstSeq + UInt32(events.count) }
+
+    mutating func append(_ e: NetEvent) {
+        events.append(e)
+        if events.count > capacity {
+            let extra = events.count - capacity
+            events.removeFirst(extra)
+            firstSeq += UInt32(extra)
+        }
+    }
+
+    /// Events after `ack`, with the sequence number of the first.
+    func unacknowledged(after ack: UInt32) -> (first: UInt32, events: ArraySlice<NetEvent>) {
+        let start = max(ack + 1, firstSeq)
+        let offset = Int(start - firstSeq)
+        guard offset < events.count else { return (nextSeq, []) }
+        return (start, events[offset...])
+    }
+}

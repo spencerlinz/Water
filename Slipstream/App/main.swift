@@ -1,0 +1,128 @@
+import AppKit
+import Metal
+
+let arguments = CommandLine.arguments
+
+// Headless modes are used for automated checks: they need no window and exit when done.
+if arguments.contains("--sign-build") {
+    // Run by build.sh on the build it has just made: signs it with this Mac's update key.
+    do {
+        let signed = try UpdateStore.sign(Bundle.main.bundleURL, build: BuildInfo.number)
+        guard signed.isValid(publicKey: BuildInfo.publicKey) else {
+            print("The key on this Mac is not the one this game trusts: delete Strike/Net/UpdatePublicKey.swift and build again to start over with it.")
+            exit(1)
+        }
+        print("Signed build \(signed.build), listing \(signed.digest.prefix(6).map { String(format: "%02x", $0) }.joined())")
+        exit(0)
+    } catch {
+        print("Couldn't sign the build: \(error.localizedDescription)")
+        exit(1)
+    }
+}
+if arguments.contains("--update-test") {
+    exit(UpdateTest.run() ? 0 : 1)
+}
+if let i = arguments.firstIndex(of: "--sim") {
+    let rounds = i + 1 < arguments.count ? Int(arguments[i + 1]) ?? 10 : 10
+    let side = arguments.firstIndex(of: "--as").flatMap { $0 + 1 < arguments.count ? CharacterRoster.character(id: arguments[$0 + 1]) : nil }
+    Headless.simulate(rounds: rounds, as: side ?? CharacterRoster.fallback)
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--anim-shots"), i + 1 < arguments.count {
+    Headless.animShots(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--skin-shots"), i + 1 < arguments.count {
+    Headless.skinShots(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--fp-shots"), i + 1 < arguments.count {
+    Headless.fpShots(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--capture"), i + 1 < arguments.count {
+    Headless.capture(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--character-shots"), i + 1 < arguments.count {
+    Headless.characterShots(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--face-shots"), i + 1 < arguments.count {
+    Headless.faceShots(directory: arguments[i + 1])
+    exit(0)
+}
+
+if let i = arguments.firstIndex(of: "--map-report"), i + 1 < arguments.count {
+    Headless.mapReport(directory: arguments[i + 1])
+    exit(0)
+}
+if arguments.contains("--feature-test") {
+    exit(FeatureTest.run() ? 0 : 1)
+}
+if arguments.contains("--net-match") {
+    exit(NetMatchTest.run() ? 0 : 1)
+}
+if arguments.contains("--net-test") {
+    exit(NetSelfTest.run() ? 0 : 1)
+}
+if arguments.contains("--check-map") {
+    Headless.checkMap()
+    exit(0)
+}
+if arguments.contains("--zfight-report") {
+    exit(Headless.zFightReport() == 0 ? 0 : 1)
+}
+if let i = arguments.firstIndex(of: "--flicker"), i + 1 < arguments.count {
+    Headless.flicker(directory: arguments[i + 1])
+    exit(0)
+}
+if arguments.contains("--audio-report") {
+    Headless.audioReport()
+    exit(0)
+}
+if arguments.contains("--duel-report") {
+    Headless.duelReport()
+    exit(0)
+}
+if arguments.contains("--spread-report") {
+    Headless.spreadReport()
+    exit(0)
+}
+if arguments.contains("--collision-report") {
+    Headless.collisionReport()
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--highlight-shots"), i + 1 < arguments.count {
+    Headless.highlightShots(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--spectate-shots"), i + 1 < arguments.count {
+    Headless.spectateShots(directory: arguments[i + 1])
+    exit(0)
+}
+if arguments.contains("--bench-fight") {
+    Headless.fightBench()
+    exit(0)
+}
+if arguments.contains("--bench") {
+    Headless.benchmark()
+    exit(0)
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+if arguments.contains("--fullscreen-test") {
+    delegate.fullScreenTest = true
+} else if let i = arguments.firstIndex(of: "--ui-test"), i + 1 < arguments.count {
+    delegate.uiTest = true
+    delegate.selfTestDirectory = arguments[i + 1]
+} else if let i = arguments.firstIndex(of: "--net-window"), i + 2 < arguments.count {
+    delegate.netWindowRole = arguments[i + 1]
+    delegate.selfTestDirectory = arguments[i + 2]
+} else if let i = arguments.firstIndex(of: "--selftest"), i + 1 < arguments.count {
+    delegate.selfTestDirectory = arguments[i + 1]
+}
+app.delegate = delegate
+app.setActivationPolicy(.regular)
+app.run()

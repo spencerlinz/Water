@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Slipstream looks for and hosts multiplayer games on your local network.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Slipstream sends your voice to your team while you hold the talk key in a multiplayer game.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_slipstream._udp</string>
+	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.spencerlinz.Slipstream.join</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>strike</string>
+			</array>
+		</dict>
+	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.spencerlinz.strike.invite</string>
+			<key>UTTypeDescription</key>
+			<string>Slipstream game invitation</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>slipinvite</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Slipstream game invitation</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.spencerlinz.strike.invite</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

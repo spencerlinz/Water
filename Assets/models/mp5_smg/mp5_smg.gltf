@@ -1,0 +1,140 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Strike Tools/blender/build_weapons.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "mp5_smg",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "mp5_smg",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "main",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 0.5,
+    "roughnessFactor": 1.25
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "uri": "mp5_albedo.jpg"
+  },
+  {
+   "uri": "mp5_orm.jpg"
+  },
+  {
+   "uri": "mp5_normal.jpg"
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "mp5_smg.bin",
+   "byteLength": 397456
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 109356
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 109356,
+   "byteLength": 109356
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 218712,
+   "byteLength": 72904
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 291616,
+   "byteLength": 105840
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 9113,
+   "type": "VEC3",
+   "min": [
+    -0.052703119814395905,
+    -0.22077250480651855,
+    -0.04076539725065231
+   ],
+   "max": [
+    0.5299999713897705,
+    0.07620000094175339,
+    0.0319635309278965
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 9113,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 9113,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 26460,
+   "type": "SCALAR"
+  }
+ ]
+}

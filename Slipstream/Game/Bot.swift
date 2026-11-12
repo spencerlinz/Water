@@ -1,0 +1,588 @@
+import Foundation
+import simd
+
+/// How well a bot aims at each difficulty. Hard's numbers are the yardstick, tuned against `--duel-report`.
+struct BotAim: Equatable {
+    /// Seconds before the first shot at someone newly seen: `reaction`, up to `reactionSpread` more, and a little per metre.
+    var reaction: Float
+    var reactionSpread: Float
+    var reactionPerMetre: Float
+    /// The same when shot by someone it hadn't noticed.
+    var whenShot: ClosedRange<Float>
+    var sightingError: Float
+    /// Aim error in radians, which matters at range: it's tiny on someone a few metres away.
+    var drift: Float
+    /// Aim error in metres at the target, which is what makes a bot miss up close.
+    var missAtTarget: Float
+    /// How much of the gun's climb it pulls down: the bullets go to 1.6 times the recoil.
+    var recoilControl: Float
+    var turnRate: Float
+    /// Aims for the head one stretch in this many; never at 0.
+    var headshotEvery: Int
+    /// Fraction of full speed it sidesteps at while firing. Faster is less accurate, as it is for a player.
+    var moveWhileFiring: Float
+    var closeBurst: ClosedRange<Float>
+    var closePause: ClosedRange<Float>
+
+    static let easy = BotAim(reaction: 0.45, reactionSpread: 0.25, reactionPerMetre: 0.002, whenShot: 0.35...0.6,
+                             sightingError: 0.17, drift: 0.048, missAtTarget: 0.6, recoilControl: 0.6, turnRate: 7,
+                             headshotEvery: 0, moveWhileFiring: 0.8, closeBurst: 0.3...0.55, closePause: 0.15...0.3)
+    static let normal = BotAim(reaction: 0.30, reactionSpread: 0.15, reactionPerMetre: 0.0015, whenShot: 0.18...0.32,
+                               sightingError: 0.122, drift: 0.0288, missAtTarget: 0.36, recoilControl: 1.0, turnRate: 11,
+                               headshotEvery: 12, moveWhileFiring: 0.6, closeBurst: 0.45...0.8, closePause: 0.1...0.22)
+    static let hard = BotAim(reaction: 0.135, reactionSpread: 0.115, reactionPerMetre: 0.00115, whenShot: 0.069...0.173,
+                             sightingError: 0.08, drift: 0.012, missAtTarget: 0, recoilControl: 1.5, turnRate: 18,
+                             headshotEvery: 4, moveWhileFiring: 0.45, closeBurst: 0.6...1.2, closePause: 0.05...0.15)
+
+    static func forSkill(_ skill: Float) -> BotAim {
+        if skill >= BotDifficulty.hard.skill { return hard }
+        return skill >= BotDifficulty.normal.skill ? normal : easy
+    }
+}
+
+/// Per-soldier AI. It produces a UserCmd, so bots obey exactly the same movement and weapon rules
+/// as the human player.
+final class BotBrain {
+    unowned let me: Soldier
+
+    var lane = 1
+    var holdSpot: GameMap.HoldSpot?
+    var holdSite = 0
+
+    private var path: [float3] = []
+    private var pathIndex = 0
+    private var goal: float3?
+    private var repathT: Float = 0
+    private var searchWait: Float = 0
+
+    /// This bot's place in the line: within its lane for attackers, at its site for defenders.
+    var queueIndex = 0
+    var teamIndex = 0
+    var teamSize = 1
+    /// Seconds into the round before it sets off.
+    var departDelay: Float = 0
+    private var aim: BotAim { BotAim.forSkill(me.skill) }
+
+    private var target: Soldier?
+    private var reaction: Float = 0
+    private var lastSeenPos: float3?
+    private var lastSeenAge: Float = 0
+    private var visionT = Float.random(in: 0...0.1)
+    private var hasLOS = false
+
+    private var aimYaw: Float = 0
+    private var aimPitch: Float = 0
+    private var aimErr = float2.zero
+    private var aimErrT: Float = 0
+    private var yawVel: Float = 0
+    private var pitchVel: Float = 0
+
+    private var strafe: Float = 0
+    private var strafeT: Float = 0
+    private var grenadeT = randf(1, 5)
+    private var burstT: Float = 0
+    private var burstOn = true
+
+    private var stuckT: Float = 0
+    private var stuckCheck = float3.zero
+    private var unstickT: Float = 0
+    private var unstickDir = float2.zero
+
+    private var waypointStage = 0
+    private var lookAround: Float = 0
+    private var heardPos: float3?
+    private var heardAge: Float = 99
+    private var wantsScope = false
+    private var previousSlotRequest: Int?
+    private var settleTimer: Float = 0
+    private var wanderOffset = float3.zero
+
+    init(soldier: Soldier) {
+        me = soldier
+    }
+
+    func reset() {
+        path = []
+        pathIndex = 0
+        goal = nil
+        searchWait = 0
+        target = nil
+        reaction = 0
+        lastSeenPos = nil
+        lastSeenAge = 0
+        aimYaw = me.yaw
+        aimPitch = 0
+        yawVel = 0
+        pitchVel = 0
+        waypointStage = 0
+        heardPos = nil
+        heardAge = 99
+        stuckT = 0
+        unstickT = 0
+        stuckCheck = me.pos
+        settleTimer = 0
+        areaGoal = nil
+        wanderOffset = float3(randf(-2.5, 2.5), 0, randf(-2.5, 2.5))
+    }
+
+    func notifyHit(by s: Soldier) {
+        // Getting shot draws attention immediately, but still takes a moment to react.
+        if target == nil || target?.alive == false {
+            target = s
+            let delay = aim.whenShot
+            reaction = randf(delay.lowerBound, delay.upperBound)
+        }
+        heardPos = s.pos
+        heardAge = 0
+    }
+
+    // MARK: think
+
+    func think(game: Game, dt: Float) -> UserCmd {
+        var cmd = UserCmd(yaw: aimYaw, pitch: aimPitch)
+        guard me.alive else { return cmd }
+        // Nobody fights on behind the cards shown between rounds.
+        if game.phase == .ended && (game.matchOver || game.highlightAge != nil) {
+            cmd.yaw = me.yaw
+            cmd.pitch = me.pitch
+            return cmd
+        }
+
+        perceive(game, dt: dt)
+        let engaged = target != nil && hasLOS
+
+        var moveGoal: float3? = nil
+        var lookPoint: float3? = nil
+        var shouldStop = false
+
+        if game.phase != .freeze {
+            (moveGoal, lookPoint, shouldStop) = objective(game, cmd: &cmd, engaged: engaged, dt: dt)
+        }
+        // Caught with only a sidearm: a gun lying nearby is worth the walk.
+        if game.phase != .freeze, game.mode == .charge, !me.hasPrimary, !engaged, !me.hasBomb, let gun = game.nearestLongGun(to: me.pos, within: 14) {
+            moveGoal = gun.pos
+            shouldStop = false
+        }
+        if let t = target, !hasLOS, let last = lastSeenPos, lastSeenAge < 3.5 {
+            // Lost sight: keep the angle covered and push the last known spot a little.
+            lookPoint = last + float3(0, 1.4, 0)
+            if me.team == .defenders || game.phase == .live || lastSeenAge > 1 {
+                if t.alive && lastSeenAge < 2.5 { moveGoal = last }
+            }
+        } else if !engaged, heardAge < 2.5, let h = heardPos {
+            lookPoint = h + float3(0, 1.4, 0)
+        }
+
+        var desiredMove = float2.zero
+        if engaged {
+            combat(game, cmd: &cmd, dt: dt, desiredMove: &desiredMove)
+            // Attackers can't win a long-range standoff on the clock: keep closing while shooting.
+            if me.team == .attackers, let t = target, length(t.pos - me.pos) > 26, let g = moveGoal, !shouldStop {
+                desiredMove = followPath(to: g, game: game, dt: dt)
+            }
+        } else {
+            me.scoped = me.scoped && lastSeenAge < 2
+            if let g = moveGoal, !shouldStop {
+                desiredMove = followPath(to: g, game: game, dt: dt)
+            }
+            if let l = lookPoint {
+                lookAt(l, dt: dt, rate: 7)
+            } else if length_squared(desiredMove) > 0.01 {
+                // Look where we're walking, with a little head movement.
+                let dir = normalize(float3(desiredMove.x, 0, desiredMove.y))
+                let y = atan2(-dir.x, -dir.z) + sin(game.time * 0.9 + Float(me.id)) * 0.25
+                turn(toYaw: y, toPitch: 0, dt: dt, rate: 6)
+            } else {
+                let y = aimYaw + sin(game.time * 0.5 + Float(me.id) * 1.7) * dt * 0.7
+                turn(toYaw: y, toPitch: 0, dt: dt, rate: 3)
+            }
+            // Top up the magazine in quiet moments.
+            if me.mag[me.slot] < me.magazineSize / 2 && me.reserve[me.slot] > 0 { cmd.reload = true }
+            if me.slot == 1 && me.primary != nil && me.mag[0] + me.reserve[0] > 0 { cmd.selectSlot = 0 }
+        }
+
+        // Nothing matters more than getting away from a grenade it can see.
+        if let away = grenadeEscape(game) { desiredMove = away }
+
+        // Whatever else it's doing, a bot doesn't stand on a teammate.
+        let apart = stepApart(game)
+        if length_squared(apart) > 0 {
+            desiredMove = normalize(desiredMove + apart * 1.5) * Swift.max(length(desiredMove), 0.6)
+        }
+
+        // Convert the desired world-space velocity direction into forward/strafe input.
+        if unstickT > 0 {
+            unstickT -= dt
+            desiredMove = unstickDir
+            if unstickT > 0.4 { cmd.jump = true }
+        } else {
+            checkStuck(desiredMove: desiredMove, game: game, dt: dt)
+        }
+        if length_squared(desiredMove) > 1e-4 {
+            let f = float3(-sin(aimYaw), 0, -cos(aimYaw))
+            let r = float3(cos(aimYaw), 0, -sin(aimYaw))
+            let d = float3(desiredMove.x, 0, desiredMove.y)
+            cmd.forward = dot(d, f)
+            cmd.strafe = dot(d, r)
+        }
+        cmd.yaw = aimYaw
+        cmd.pitch = aimPitch
+        return cmd
+    }
+
+    // MARK: perception
+
+    private func perceive(_ game: Game, dt: Float) {
+        heardAge += dt
+        if target == nil || !hasLOS { lastSeenAge += dt }
+        visionT -= dt
+        if let t = target, !t.alive {
+            target = nil
+            hasLOS = false
+            lastSeenPos = nil
+        }
+        // Hearing
+        for n in game.noiseEvents where n.team != me.team && n.age < 0.1 {
+            let d = length(n.pos - me.pos)
+            if d < 35 && heardAge > 0.4 {
+                heardPos = n.pos
+                heardAge = 0
+            }
+        }
+        if reaction > 0 && hasLOS { reaction -= dt }
+        guard visionT <= 0 else { return }
+        visionT = 0.09
+
+        let eye = me.eye
+        let fwd = viewForward(yaw: aimYaw, pitch: 0)
+        var best: Soldier?
+        var bestScore = Float.greatestFiniteMagnitude
+        // Blinded by a flashbang, it sees nobody until the worst of it has passed.
+        for e in game.soldiers where e.alive && e.team != me.team && me.blind < 0.6 {
+            let to = e.chest - eye
+            let dist = length(to)
+            if dist > 52 { continue }
+            let facing = dot(to / dist, fwd)
+            let isCurrent = e === target
+            // Fairly wide vision cone; awareness beyond it only at very short range.
+            if !isCurrent && facing < 0.28 && dist > 3.5 { continue }
+            if world(game).lineOfSight(eye, e.headCenter) || world(game).lineOfSight(eye, e.chest) {
+                let score = dist - (isCurrent ? 12 : 0) - facing * 6
+                if score < bestScore {
+                    bestScore = score
+                    best = e
+                }
+            }
+        }
+        if let b = best {
+            if b !== target || !hasLOS {
+                // Fresh sighting: reaction time scales with skill and distance.
+                let aim = self.aim
+                let dist = length(b.pos - me.pos)
+                reaction = aim.reaction + randf(0, aim.reactionSpread) + dist * aim.reactionPerMetre
+                // Surprised from the side takes longer to turn too.
+                aimErr = float2(randf(-1, 1), randf(-0.5, 0.5)) * aim.sightingError
+            }
+            target = b
+            hasLOS = true
+            lastSeenPos = b.pos
+            lastSeenAge = 0
+        } else {
+            hasLOS = false
+            if lastSeenAge > 5 { target = nil }
+        }
+    }
+
+    private func world(_ g: Game) -> World { g.world }
+
+    // MARK: objective logic
+
+    private var areaGoal: Int?
+    private var areaGoalT: Float = 0
+
+    /// Territory: get to the area the team needs this bot in, find a place of its own there and watch the way the
+    /// enemy comes from.
+    private func territoryObjective(_ g: Game, dt: Float) -> (float3?, float3?, Bool) {
+        areaGoalT -= dt
+        if areaGoalT <= 0 || areaGoal == nil {
+            areaGoal = g.areaGoal(for: me)
+            areaGoalT = randf(2.5, 5)
+        }
+        guard let area = areaGoal, g.areaPlaces.indices.contains(area) else { return (nil, nil, true) }
+        let places = g.areaPlaces[area]
+        let centre = g.map.areas[area].box.center
+        let dest = places.isEmpty ? float3(centre.x, 0, centre.z) : places[(teamIndex * 7 + me.id) % places.count]
+        let close = length(float2(me.pos.x - dest.x, me.pos.z - dest.z)) < 1.3
+        var look: float3?
+        if close, let front = g.nextArea(for: me.team) ?? g.spawnArea(for: me.team.other) {
+            let c = g.map.areas[front].box.center
+            look = front == area ? me.eye + viewForward(yaw: aimYaw + sin(g.time * 0.4 + Float(me.id)) * 1.2, pitch: 0) * 8 : float3(c.x, 1.4, c.z)
+        }
+        return (dest, look, close)
+    }
+
+    private func objective(_ g: Game, cmd: inout UserCmd, engaged: Bool, dt: Float) -> (float3?, float3?, Bool) {
+        if g.mode == .territory { return territoryObjective(g, dt: dt) }
+        if !g.bombPlanted && Game.roundTime - g.timeLeft < departDelay { return (nil, nil, true) }
+        if me.team == .attackers {
+            if g.bombPlanted {
+                // Guard the charge from a spread-out ring.
+                let hold = g.sharedPlace(g.placesAroundBomb(), index: teamIndex, of: teamSize) ?? g.bombPos + wanderOffset * 1.8
+                let close = length(me.pos - hold) < 1.5
+                return (hold, close ? g.bombPos + float3(wanderOffset.x * -4, 1.4, wanderOffset.z * -4) : nil, close)
+            }
+            if g.bombDropped {
+                if let carrierCandidate = nearestToDropped(g), carrierCandidate === me {
+                    return (g.bombPos, nil, false)
+                }
+            }
+            let siteBox = g.attackSiteIndex == 0 ? g.map.siteA : g.map.siteB
+            let plantPoint = float3(siteBox.center.x, 0, siteBox.center.z)
+            // Early round: walk a lane before heading for the site.
+            let laneWay = g.map.lanes.isEmpty ? [] : g.map.lanes[lane % g.map.lanes.count]
+            if waypointStage < laneWay.count {
+                let w = laneWay[waypointStage]
+                if length(float2(me.pos.x - w.x, me.pos.z - w.z)) < 4 {
+                    waypointStage += 1
+                }
+                // Each bot aims a little to one side, or the whole lane walks the same line.
+                return (w + wanderOffset, nil, false)
+            }
+            // Hold at the end of the lane until the team commits, unless a teammate is already fighting.
+            if Game.roundTime - g.timeLeft < g.attackPushTime && lastSeenAge > 4 {
+                let places = g.laneEndPlaces.indices.contains(lane) ? g.laneEndPlaces[lane] : []
+                guard !places.isEmpty else { return (nil, nil, true) }
+                let place = places[queueIndex % places.count]
+                return (place, nil, length(float2(me.pos.x - place.x, me.pos.z - place.z)) < 1.2)
+            }
+            if me.hasBomb {
+                if g.map.isInSite(me.pos) == (g.attackSiteIndex == 0 ? 0 : 1) && !engaged {
+                    // Far enough in: stop and plant.
+                    cmd.use = true
+                    if me.primary != nil && me.slot == 0 { /* keep weapon out */ }
+                    return (nil, me.eye + viewForward(yaw: aimYaw, pitch: 0) * 8, true)
+                }
+                return (plantPoint, nil, false)
+            }
+            let sitePlaces = g.sitePlaces.indices.contains(g.attackSiteIndex) ? g.sitePlaces[g.attackSiteIndex] : []
+            let dest = g.sharedPlace(sitePlaces, index: teamIndex, of: teamSize) ?? plantPoint + wanderOffset * 2
+            let close = length(float2(me.pos.x - dest.x, me.pos.z - dest.z)) < 1.5
+            return (dest, nil, close)
+        }
+
+        // Defenders
+        if g.bombPlanted {
+            let nearest = g.soldiers.filter { $0.team == .defenders && $0.alive }
+                .min { length($0.pos - g.bombPos) < length($1.pos - g.bombPos) }
+            let dist = length(me.pos - g.bombPos)
+            if nearest === me || dist < 2.2 {
+                if dist < 1.3 && !engaged {
+                    cmd.use = true
+                    return (nil, g.bombPos, true)
+                }
+                return (g.bombPos, nil, false)
+            }
+            // Everyone else closes in from their own direction instead of stopping in a bunch at the first spot in range.
+            let retake = g.sharedPlace(g.placesAroundBomb(), index: teamIndex, of: teamSize) ?? g.bombPos + wanderOffset * 2
+            return (retake, nil, length(float2(me.pos.x - retake.x, me.pos.z - retake.z)) < 1.5)
+        }
+        if let h = holdSpot {
+            let close = length(float2(me.pos.x - h.position.x, me.pos.z - h.position.z)) < 1.2
+            return (h.position, close ? h.look : nil, close)
+        }
+        return (nil, nil, true)
+    }
+
+    private func nearestToDropped(_ g: Game) -> Soldier? {
+        g.soldiers.filter { $0.team == .attackers && $0.alive && (!$0.isPlayer || g.playerAutopilot) }
+            .min { length($0.pos - g.bombPos) < length($1.pos - g.bombPos) }
+    }
+
+    // MARK: combat
+
+    private func combat(_ g: Game, cmd: inout UserCmd, dt: Float, desiredMove: inout float2) {
+        guard let t = target else { return }
+        let dist = length(t.pos - me.pos)
+        let w = me.weapon
+        let skillAim = aim
+
+        if me.slot == 1 && me.primary != nil && me.mag[0] > 0 && dist > 4 && me.reloadT <= 0 {
+            cmd.selectSlot = 0
+        }
+        if me.mag[me.slot] == 0 && me.reserve[me.slot] == 0 && me.slot == 0 { cmd.selectSlot = 1 }
+
+        // Now and then, a grenade at someone it can see from a safe distance.
+        grenadeT -= dt
+        if grenadeT <= 0 && (me.grenades > 0 || me.flashbangs > 0) && me.throwT <= 0 && me.reloadT <= 0 && dist > 9 && dist < 22 {
+            grenadeT = randf(3, 7)
+            let landing = t.pos + float3(randf(-1.5, 1.5), 0, randf(-1.5, 1.5))
+            if Int.random(in: 0..<3) == 0 && g.canLob(me, at: landing) {
+                me.grenadeTarget = landing
+                cmd.grenade = true
+            }
+        }
+
+        // Aim drift shrinks while tracking; on hard skill it almost disappears.
+        aimErrT -= dt
+        if aimErrT <= 0 {
+            aimErrT = randf(0.08, 0.25)
+            let amt = Swift.max(skillAim.drift * Swift.min(1 + dist / 25, 2), skillAim.missAtTarget / Swift.max(dist, 1.5))
+            aimErr = aimErr * 0.5 + float2(randf(-amt, amt), randf(-amt, amt) * 0.6)
+        }
+
+        // Aim for the upper chest; better bots favour the head sometimes.
+        let head = skillAim.headshotEvery > 0 && (me.id + Int(g.time * 0.5)) % skillAim.headshotEvery == 0
+        let aimPoint = head ? t.headCenter : t.chest
+        let to = aimPoint - me.eye
+        let d = length(to)
+        let wantYaw = atan2(-to.x, -to.z) + aimErr.x
+        let wantPitch = asin(to.y / d) + aimErr.y - me.recoil.y * skillAim.recoilControl
+        let turnRate = skillAim.turnRate
+        turn(toYaw: wantYaw, toPitch: wantPitch, dt: dt, rate: turnRate)
+
+        if w.kind == .marksman && reaction < 0.15 && dist > 6 { wantsScope = !me.scoped; cmd.scopeToggle = wantsScope }
+
+        // Fire control: wait for reaction, be on target, keep bursts controlled at range.
+        let yawDelta = abs(wrapAngle(wantYaw - aimYaw))
+        let pitchDelta = abs(wantPitch - aimPitch)
+        let tolerance = Swift.max(0.03, 0.75 / Swift.max(d, 1))
+        if reaction <= 0 && yawDelta < tolerance && pitchDelta < tolerance {
+            burstT -= dt
+            if burstT <= 0 {
+                burstOn.toggle()
+                if burstOn {
+                    burstT = dist < 12 ? randf(skillAim.closeBurst.lowerBound, skillAim.closeBurst.upperBound) : randf(0.2, 0.45)
+                } else {
+                    burstT = dist < 12 ? randf(skillAim.closePause.lowerBound, skillAim.closePause.upperBound) : randf(0.2, 0.4)
+                }
+            }
+            if !w.automatic {
+                cmd.fire = burstOn && me.cooldown <= 0 && !me.triggerHeld
+            } else {
+                cmd.fire = burstOn
+            }
+            cmd.firePressed = cmd.fire
+        }
+
+        // Footwork: stutter-strafe at close range, plant feet for long shots.
+        strafeT -= dt
+        if strafeT <= 0 {
+            strafeT = randf(0.25, 0.7)
+            strafe = [-1, 0, 1].randomElement()! as Float
+        }
+        let right = float2(cos(aimYaw), -sin(aimYaw))
+        if w.kind == .marksman || dist > 28 {
+            if me.health < 40 && Int(g.time) % 3 == 0 { desiredMove = right * strafe * 0.8 }
+            if dist > 28 && w.kind != .marksman { cmd.crouch = Int(g.time * 0.7 + Float(me.id)) % 2 == 0 }
+        } else {
+            desiredMove = right * strafe * (burstOn ? skillAim.moveWhileFiring : 1)
+        }
+    }
+
+    /// Which way to run from the nearest grenade close enough to matter, once it has had a moment to notice it.
+    private func grenadeEscape(_ game: Game) -> float2? {
+        for g in game.thrownGrenades where g.fuse < Game.grenadeFuse - 0.4 {
+            let from = me.pos - g.pos
+            let flat = float2(from.x, from.z)
+            let d = length(flat)
+            guard d < 7, game.world.lineOfSight(g.pos + float3(0, 0.15, 0), me.chest) else { continue }
+            return d > 0.01 ? flat / d : float2(1, 0)
+        }
+        return nil
+    }
+
+    // MARK: motion helpers
+
+    private func lookAt(_ p: float3, dt: Float, rate: Float) {
+        let to = p - me.eye
+        let d = length(to)
+        guard d > 0.01 else { return }
+        turn(toYaw: atan2(-to.x, -to.z), toPitch: asin(saturate((to.y / d + 1) * 0.5) * 2 - 1), dt: dt, rate: rate)
+    }
+
+    private func turn(toYaw y: Float, toPitch p: Float, dt: Float, rate: Float) {
+        let dy = wrapAngle(y - aimYaw)
+        let k = 1 - exp(-rate * dt)
+        aimYaw = wrapAngle(aimYaw + dy * k)
+        aimPitch = simd_clamp(aimPitch + (p - aimPitch) * k, -1.4, 1.4)
+    }
+
+    /// Which way to step to get clear of teammates standing right on top of this one.
+    private func stepApart(_ game: Game) -> float2 {
+        let radius: Float = 1.1
+        var push = float2.zero
+        for o in game.soldiers where o !== me && o.alive && o.team == me.team {
+            let off = float2(me.pos.x - o.pos.x, me.pos.z - o.pos.z)
+            let dist = length(off)
+            guard dist < radius else { continue }
+            // Exactly on top of each other: each bot picks its own way out.
+            let away = dist > 0.01 ? off / dist : float2(cos(Float(me.id)), sin(Float(me.id)))
+            push += away * (radius - dist)
+        }
+        return length_squared(push) > 1e-6 ? normalize(push) : .zero
+    }
+
+    private func followPath(to g: float3, game: Game, dt: Float) -> float2 {
+        repathT -= dt
+        searchWait -= dt
+        let goalMoved = goal == nil || length(goal! - g) > 1.5
+        // However much it wants a new path, a bot waits its turn and doesn't ask again straight away. Until it gets one
+        // it carries on along the old path. Without this, a goal that kept moving or had no route searched every frame.
+        if goalMoved || repathT <= 0 || pathIndex >= path.count, searchWait <= 0, game.takePathSearch() {
+            let found = game.nav.findPath(from: me.pos, to: g)
+            path = found ?? []
+            pathIndex = 0
+            goal = g
+            repathT = randf(1.5, 3)
+            searchWait = found == nil ? randf(0.8, 1.2) : randf(0.25, 0.4)
+        }
+        guard pathIndex < path.count else { return .zero }
+        var wp = path[pathIndex]
+        while pathIndex < path.count - 1 && length(float2(wp.x - me.pos.x, wp.z - me.pos.z)) < 0.7 {
+            pathIndex += 1
+            wp = path[pathIndex]
+        }
+        var d = float2(wp.x - me.pos.x, wp.z - me.pos.z)
+        let l = length(d)
+        if l < 0.35 && pathIndex == path.count - 1 { return .zero }
+        d /= Swift.max(l, 0.001)
+        // Keep some distance from teammates so they don't bunch up in doorways.
+        var push = float2.zero
+        var inTheWay: Float = 0
+        for o in game.soldiers where o !== me && o.alive {
+            let off = float2(me.pos.x - o.pos.x, me.pos.z - o.pos.z)
+            let dist = length(off)
+            if dist < 1.6 && dist > 0.01 {
+                push += off / dist * (1.6 - dist)
+                if dot(off, d) < 0 { inTheWay += 1.6 - dist }
+            }
+        }
+        // Someone ahead: go round them, each bot keeping to its own side, rather than walking up their back.
+        let side: Float = me.id % 2 == 0 ? 1 : -1
+        let out = d + push * 0.9 + float2(-d.y, d.x) * side * inTheWay * 0.9
+        return length(out) > 0.01 ? normalize(out) : d
+    }
+
+    private func checkStuck(desiredMove: float2, game: Game, dt: Float) {
+        guard length_squared(desiredMove) > 0.1 else {
+            stuckT = 0
+            stuckCheck = me.pos
+            return
+        }
+        stuckT += dt
+        if stuckT > 0.8 {
+            if length(me.pos - stuckCheck) < 0.5 {
+                game.statsStuckEvents += 1
+                game.statsStuckPlaces[SIMD2(Int32((me.pos.x / 2).rounded()) * 2, Int32((me.pos.z / 2).rounded()) * 2), default: 0] += 1
+                if hasLOS { game.statsStuckFighting += 1 }
+                // Sidestep and jump, then re-plan.
+                let a = randf(0, 2 * .pi)
+                unstickDir = float2(cos(a), sin(a))
+                unstickT = 0.7
+                repathT = 0
+            }
+            stuckT = 0
+            stuckCheck = me.pos
+        }
+    }
+}

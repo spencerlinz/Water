@@ -1,0 +1,140 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Strike Tools/blender/build_weapons.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "ak_rifle",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "ak_rifle",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "main",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 0.5,
+    "roughnessFactor": 1.7
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "uri": "ak_albedo.jpg"
+  },
+  {
+   "uri": "ak_orm.jpg"
+  },
+  {
+   "uri": "ak_normal.jpg"
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "ak_rifle.bin",
+   "byteLength": 195576
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 49392
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 49392,
+   "byteLength": 49392
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 98784,
+   "byteLength": 32928
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 131712,
+   "byteLength": 63864
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 4116,
+   "type": "VEC3",
+   "min": [
+    -0.4366590678691864,
+    -0.20196613669395447,
+    -0.015937907621264458
+   ],
+   "max": [
+    0.4427386522293091,
+    0.0456913597881794,
+    0.03295021876692772
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 4116,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 4116,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 15966,
+   "type": "SCALAR"
+  }
+ ]
+}

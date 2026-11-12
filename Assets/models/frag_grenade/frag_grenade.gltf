@@ -1,0 +1,140 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Strike Tools/blender/build_weapons.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "frag_grenade",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "frag_grenade",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "main",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 0.5,
+    "roughnessFactor": 1.25
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "uri": "frag_albedo.jpg"
+  },
+  {
+   "uri": "frag_orm.jpg"
+  },
+  {
+   "uri": "frag_normal.jpg"
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "frag_grenade.bin",
+   "byteLength": 90896
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 25680
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 25680,
+   "byteLength": 25680
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 51360,
+   "byteLength": 17120
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 68480,
+   "byteLength": 22416
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2140,
+   "type": "VEC3",
+   "min": [
+    -0.03220000118017197,
+    -0.03200000151991844,
+    -0.044039346277713776
+   ],
+   "max": [
+    0.057999998331069946,
+    0.03693762421607971,
+    0.03200000151991844
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2140,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2140,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 5604,
+   "type": "SCALAR"
+  }
+ ]
+}

@@ -1,0 +1,1008 @@
+import Foundation
+import Metal
+import MetalKit
+import ImageIO
+import simd
+
+struct DrawItem {
+    var model: Model
+    var matrix: float4x4
+    var baked: float4 = float4(0, 0, 0, 1)
+    var tint: float4 = float4(1, 1, 1, 1)
+    var castsShadow = true
+    var visibleInScene = true
+}
+
+struct SkinItem {
+    var matrix: float4x4
+    var palette: [float4x4]
+    var outfit: Outfit
+    var baked: float4
+    var castsShadow = true
+    var visibleInScene = true
+    /// Skinned with dual quaternions, which keep a twisting forearm round. Needs a palette of rigid transforms.
+    var dualQuaternion = false
+}
+
+/// A character posed for a card, drawn on nothing into its own picture. They stand at the world origin.
+struct PortraitRequest {
+    var id: String
+    var skin: SkinItem
+    var gun: DrawItem
+    var rim: float3
+    /// How bright the sun and the sky on them are, from 1 for full light.
+    var light: Float = 1
+}
+
+/// One thing drawn by itself into a picture for the menus: a gun in the locker. Its matrix puts it at the origin,
+/// about one unit long, facing the camera side on.
+struct ShowcaseRequest {
+    var id: String
+    var item: DrawItem
+}
+
+struct DynamicLight {
+    var position: float3
+    var radius: Float
+    var color: float3
+}
+
+struct StencilDecal {
+    var texture: MTLTexture
+    var vertices: [ParticleVertex]
+}
+
+/// Everything the renderer needs to draw one frame.
+final class RenderFrame {
+    var eye = float3(0, 2, 0)
+    var yaw: Float = 0
+    var pitch: Float = 0
+    var roll: Float = 0
+    var fovY: Float = 74 * .pi / 180
+    var vmFovY: Float = 56 * .pi / 180
+    var items: [DrawItem] = []
+    var skins: [SkinItem] = []
+    var vmItems: [DrawItem] = []
+    var vmSkins: [SkinItem] = []
+    var particles: [ParticleVertex] = []
+    var vmParticles: [ParticleVertex] = []
+    var lights: [DynamicLight] = []
+    var portraits: [PortraitRequest] = []
+    var showcases: [ShowcaseRequest] = []
+    var exposure: Float = 1
+    var flash = float4(0, 0, 0, 0)
+    var damage: Float = 0
+    var time: Float = 0
+    var aoStrength: Float = 0.8
+
+    func reset() {
+        items.removeAll(keepingCapacity: true)
+        skins.removeAll(keepingCapacity: true)
+        vmItems.removeAll(keepingCapacity: true)
+        vmSkins.removeAll(keepingCapacity: true)
+        particles.removeAll(keepingCapacity: true)
+        vmParticles.removeAll(keepingCapacity: true)
+        lights.removeAll(keepingCapacity: true)
+        portraits.removeAll(keepingCapacity: true)
+        showcases.removeAll(keepingCapacity: true)
+    }
+}
+
+struct MapChunk {
+    var material: Material
+    var indexStart: Int
+    var indexCount: Int
+}
+
+final class Renderer {
+    let device: MTLDevice
+    let queue: MTLCommandQueue
+    let textures: TextureLibrary
+    let models: ModelLibrary
+    let atlas: FontAtlas
+    let ui: UIBatch
+    let rig: HumanRig
+
+    private let shadowSize = 4096
+    private let shadowTexture: MTLTexture
+    /// The first-person gun and arms' own shadow map: a little over a metre across, so the gun shades the hands.
+    private let vmShadowSize = 2048
+    private let vmShadowTexture: MTLTexture
+    private var skyTexture: MTLTexture
+
+    private var pScene, pSkin, pSkinDQ, pSky, pParticle, pShadow, pShadowSkin, pShadowSkinDQ: MTLRenderPipelineState!
+    private var pSSAO, pSSAOBlur, pBloomDown, pBloomUp, pComposite, pFXAA, pUI, pUIImage: MTLRenderPipelineState!
+    private let dsWrite, dsSky, dsRead, dsShadow: MTLDepthStencilState
+
+    private var hdr: MTLTexture!
+    private var depth: MTLTexture!
+    private var ldr: MTLTexture!
+    private(set) var final: MTLTexture!
+    private var aoRaw: MTLTexture!
+    private var aoBlur: MTLTexture!
+    private var bloom: [MTLTexture] = []
+    private var targetSize = (w: 0, h: 0)
+    private static let portraitSize = 1200
+    private var portraitTextures: [String: MTLTexture] = [:]
+    private var portraitDepth: MTLTexture?
+    private var showcaseTextures: [String: MTLTexture] = [:]
+    private var showcaseDepth: MTLTexture?
+    private static let showcaseSize = (width: 1280, height: 640)
+
+    private var ring: [MTLBuffer] = []
+    private var ringIndex = 0
+    private var ringOffset = 0
+    private let ringSize = 48 * 1024 * 1024
+    private let inflight = DispatchSemaphore(value: 3)
+
+    private var mapVB: MTLBuffer?
+    private var mapIB: MTLBuffer?
+    private var mapChunks: [MapChunk] = []
+    var stencils: [StencilDecal] = []
+    var sunDirection = normalize(float3(0.673, 0.504, -0.545))
+    private var environment = MapEnvironment()
+    var mapCenter = float3(0, 0, 0)
+    var mapRadius: Float = 90
+
+    init?(device: MTLDevice) {
+        self.device = device
+        guard let q = device.makeCommandQueue() else { return nil }
+        queue = q
+        textures = TextureLibrary(device: device)
+        models = ModelLibrary(device: device, textures: textures)
+        atlas = FontAtlas(device: device, queue: q)
+        ui = UIBatch(atlas: atlas)
+        guard let r = HumanRig(device: device, textures: textures) else { return nil }
+        rig = r
+        skyTexture = textures.load(AssetPath.root.appendingPathComponent("textures/sky.jpg"), srgb: true)
+
+        let sd = MTLTextureDescriptor()
+        sd.textureType = .type2DArray
+        sd.pixelFormat = .depth32Float
+        sd.width = shadowSize
+        sd.height = shadowSize
+        sd.arrayLength = 2
+        sd.usage = [.renderTarget, .shaderRead]
+        sd.storageMode = .private
+        shadowTexture = device.makeTexture(descriptor: sd)!
+        let vd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: vmShadowSize, height: vmShadowSize, mipmapped: false)
+        vd.usage = [.renderTarget, .shaderRead]
+        vd.storageMode = .private
+        vmShadowTexture = device.makeTexture(descriptor: vd)!
+
+        func depthState(_ cmp: MTLCompareFunction, _ write: Bool) -> MTLDepthStencilState {
+            let d = MTLDepthStencilDescriptor()
+            d.depthCompareFunction = cmp
+            d.isDepthWriteEnabled = write
+            return device.makeDepthStencilState(descriptor: d)!
+        }
+        dsWrite = depthState(.greaterEqual, true)
+        dsSky = depthState(.equal, false)
+        dsRead = depthState(.greaterEqual, false)
+        dsShadow = depthState(.lessEqual, true)
+
+        for _ in 0..<3 {
+            ring.append(device.makeBuffer(length: ringSize, options: .storageModeShared)!)
+        }
+        guard buildPipelines() else { return nil }
+    }
+
+    private func buildPipelines() -> Bool {
+        // Shaders are compiled from source at launch, so building the app does not require
+        // Xcode's optional Metal toolchain component.
+        guard let shaderURL = Bundle.main.url(forResource: "Shaders", withExtension: "msl"),
+              let headerURL = Bundle.main.url(forResource: "ShaderTypes", withExtension: "h"),
+              let shaderSource = try? String(contentsOf: shaderURL, encoding: .utf8),
+              let headerSource = try? String(contentsOf: headerURL, encoding: .utf8) else {
+            print("Shader sources missing from the app bundle")
+            return false
+        }
+        let source = shaderSource.replacingOccurrences(of: "#include \"ShaderTypes.h\"", with: headerSource)
+        let lib: MTLLibrary
+        do {
+            lib = try device.makeLibrary(source: source, options: nil)
+        } catch {
+            print("Shader compile failed: \(error)")
+            return false
+        }
+        func fn(_ n: String) -> MTLFunction { lib.makeFunction(name: n)! }
+        func make(_ vs: String, _ fs: String?, color: MTLPixelFormat?, depth: Bool, blend: Bool = false) -> MTLRenderPipelineState? {
+            let d = MTLRenderPipelineDescriptor()
+            d.vertexFunction = fn(vs)
+            if let fs = fs { d.fragmentFunction = fn(fs) }
+            if let color = color {
+                d.colorAttachments[0].pixelFormat = color
+                if blend {
+                    let a = d.colorAttachments[0]!
+                    a.isBlendingEnabled = true
+                    a.rgbBlendOperation = .add
+                    a.alphaBlendOperation = .add
+                    a.sourceRGBBlendFactor = .one
+                    a.sourceAlphaBlendFactor = .one
+                    a.destinationRGBBlendFactor = .oneMinusSourceAlpha
+                    a.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+                }
+            }
+            if depth { d.depthAttachmentPixelFormat = .depth32Float }
+            do {
+                return try device.makeRenderPipelineState(descriptor: d)
+            } catch {
+                print("Pipeline \(vs)/\(fs ?? "-") failed: \(error)")
+                return nil
+            }
+        }
+        pScene = make("scene_vs", "scene_fs", color: .rgba16Float, depth: true)
+        pSkin = make("skin_vs", "scene_fs", color: .rgba16Float, depth: true)
+        pSkinDQ = make("skin_dq_vs", "scene_fs", color: .rgba16Float, depth: true)
+        pSky = make("fullscreen_vs", "sky_fs", color: .rgba16Float, depth: true)
+        pParticle = make("particle_vs", "particle_fs", color: .rgba16Float, depth: true, blend: true)
+        pShadow = make("shadow_vs", nil, color: nil, depth: true)
+        pShadowSkin = make("shadow_skin_vs", nil, color: nil, depth: true)
+        pShadowSkinDQ = make("shadow_skin_dq_vs", nil, color: nil, depth: true)
+        pSSAO = make("fullscreen_vs", "ssao_fs", color: .r8Unorm, depth: false)
+        pSSAOBlur = make("fullscreen_vs", "ssao_blur_fs", color: .r8Unorm, depth: false)
+        pBloomDown = make("fullscreen_vs", "bloom_down_fs", color: .rg11b10Float, depth: false)
+        // Upsampling accumulates additively into the next larger mip.
+        do {
+            let d = MTLRenderPipelineDescriptor()
+            d.vertexFunction = fn("fullscreen_vs")
+            d.fragmentFunction = fn("bloom_up_fs")
+            d.colorAttachments[0].pixelFormat = .rg11b10Float
+            d.colorAttachments[0].isBlendingEnabled = true
+            d.colorAttachments[0].sourceRGBBlendFactor = .one
+            d.colorAttachments[0].destinationRGBBlendFactor = .one
+            pBloomUp = try? device.makeRenderPipelineState(descriptor: d)
+        }
+        pComposite = make("fullscreen_vs", "composite_fs", color: .rgba8Unorm, depth: false)
+        pFXAA = make("fullscreen_vs", "fxaa_fs", color: .bgra8Unorm, depth: false)
+        pUI = make("ui_vs", "ui_fs", color: .bgra8Unorm, depth: false, blend: true)
+        pUIImage = make("ui_vs", "ui_image_fs", color: .bgra8Unorm, depth: false, blend: true)
+        return pUIImage != nil && pScene != nil && pSkin != nil && pSkinDQ != nil && pShadowSkinDQ != nil && pSky != nil && pParticle != nil && pShadow != nil && pShadowSkin != nil
+            && pSSAO != nil && pSSAOBlur != nil && pBloomDown != nil && pBloomUp != nil && pComposite != nil && pFXAA != nil && pUI != nil
+    }
+
+    /// Lighting for the current map, and how much of the world the wide shadow cascade must cover.
+    func apply(environment e: MapEnvironment, area: AABB) {
+        environment = e
+        sunDirection = normalize(e.sunDirection)
+        skyTexture = textures.load(AssetPath.root.appendingPathComponent("textures/\(e.skyFile)"), srgb: true)
+        mapCenter = float3((area.min.x + area.max.x) * 0.5, 0, (area.min.z + area.max.z) * 0.5)
+        mapRadius = length(float2(area.max.x - area.min.x, area.max.z - area.min.z)) * 0.5 + 8
+    }
+
+    func setMap(vertices: [Vertex], indices: [UInt32], chunks: [MapChunk]) {
+        mapVB = device.makeBuffer(bytes: vertices, length: vertices.count * MemoryLayout<Vertex>.stride, options: .storageModeShared)
+        mapIB = device.makeBuffer(bytes: indices, length: indices.count * 4, options: .storageModeShared)
+        mapChunks = chunks
+    }
+
+    private func ensureTargets(width: Int, height: Int) {
+        if targetSize.w == width && targetSize.h == height { return }
+        targetSize = (width, height)
+        let scale: Float = width > 2880 ? 2560 / Float(width) : 1
+        let w = Swift.max(Int(Float(width) * scale), 16), h = Swift.max(Int(Float(height) * scale), 16)
+
+        func tex(_ f: MTLPixelFormat, _ w: Int, _ h: Int, shared: Bool = false) -> MTLTexture {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: f, width: w, height: h, mipmapped: false)
+            d.usage = [.renderTarget, .shaderRead]
+            d.storageMode = shared ? .shared : .private
+            return device.makeTexture(descriptor: d)!
+        }
+        hdr = tex(.rgba16Float, w, h)
+        depth = tex(.depth32Float, w, h)
+        ldr = tex(.rgba8Unorm, w, h)
+        final = tex(.bgra8Unorm, width, height, shared: true)
+        aoRaw = tex(.r8Unorm, w / 2, h / 2)
+        aoBlur = tex(.r8Unorm, w / 2, h / 2)
+        bloom.removeAll()
+        var bw = w / 2, bh = h / 2
+        for _ in 0..<5 {
+            bloom.append(tex(.rg11b10Float, Swift.max(bw, 2), Swift.max(bh, 2)))
+            bw /= 2
+            bh /= 2
+        }
+    }
+
+    // MARK: portraits
+
+    /// The picture a character's portrait is drawn into. It is made once and redrawn on the frames that ask for it.
+    func portraitTexture(_ id: String) -> MTLTexture {
+        if let t = portraitTextures[id] { return t }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: Renderer.portraitSize, height: Renderer.portraitSize, mipmapped: true)
+        d.usage = [.renderTarget, .shaderRead]
+        d.storageMode = .private
+        let t = device.makeTexture(descriptor: d)!
+        portraitTextures[id] = t
+        return t
+    }
+
+    private func renderPortraits(_ list: [PortraitRequest], into cb: MTLCommandBuffer) {
+        guard !list.isEmpty else { return }
+        if portraitDepth == nil {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: Renderer.portraitSize, height: Renderer.portraitSize, mipmapped: false)
+            d.usage = .renderTarget
+            d.storageMode = .private
+            portraitDepth = device.makeTexture(descriptor: d)
+        }
+        let eye = float3(0, 1.42, 2.0)
+        let view = float4x4.lookAt(eye: eye, target: float3(0.03, 1.36, 0), up: float3(0, 1, 0))
+        let proj = float4x4.perspective(fovY: 30 * .pi / 180, aspect: 1, near: 0.05)
+        // Moves everything far outside the shadow map, which the shader takes as fully lit.
+        let noShadow = float4x4(translation: float3(1000, 0, 0))
+        for p in list {
+            var uniforms = FrameUniforms()
+            uniforms.viewProj = proj * view
+            uniforms.view = view
+            uniforms.invViewProj = (proj * view).inverse
+            uniforms.shadow = (noShadow, noShadow)
+            uniforms.cameraPos = eye
+            uniforms.sunDir = normalize(float3(-0.45, 0.75, 0.8))
+            uniforms.sunColor = float3(2.7, 2.55, 2.35) * p.light
+            uniforms.ambient = 0.62 * (0.6 + 0.4 * p.light)
+            uniforms.fogDensity = 0
+            // Light in the team's colour from behind on one side, white on the other, to lift them off the card.
+            var lightPos = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
+            var lightCol = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
+            lightPos[0] = float4(-1.5, 1.8, -1.1, 7)
+            lightCol[0] = float4(p.rim.x * 34, p.rim.y * 34, p.rim.z * 34, 0)
+            lightPos[1] = float4(1.6, 1.5, -1.0, 7)
+            lightCol[1] = float4(p.rim.x * 20 + 5, p.rim.y * 20 + 5, p.rim.z * 20 + 5, 0)
+            uniforms.lightCount = 2
+            withUnsafeMutableBytes(of: &uniforms.lightPos) { $0.copyBytes(from: lightPos.withUnsafeBytes { Array($0) }) }
+            withUnsafeMutableBytes(of: &uniforms.lightColor) { $0.copyBytes(from: lightCol.withUnsafeBytes { Array($0) }) }
+
+            let target = portraitTexture(p.id)
+            let rp = MTLRenderPassDescriptor()
+            rp.colorAttachments[0].texture = target
+            rp.colorAttachments[0].loadAction = .clear
+            rp.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            rp.colorAttachments[0].storeAction = .store
+            rp.depthAttachment.texture = portraitDepth
+            rp.depthAttachment.loadAction = .clear
+            rp.depthAttachment.clearDepth = 0
+            rp.depthAttachment.storeAction = .dontCare
+            guard let enc = cb.makeRenderCommandEncoder(descriptor: rp) else { continue }
+            enc.label = "portrait"
+            enc.setFrontFacing(.counterClockwise)
+            enc.setDepthStencilState(dsWrite)
+            enc.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+            enc.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+            enc.setFragmentTexture(skyTexture, index: 3)
+            enc.setFragmentTexture(shadowTexture, index: 4)
+            enc.setFragmentTexture(vmShadowTexture, index: 5)
+
+            enc.setRenderPipelineState(p.skin.dualQuaternion ? pSkinDQ : pSkin)
+            let (pb, po) = p.skin.dualQuaternion ? upload(Renderer.dualQuaternions(p.skin.palette)) : upload(p.skin.palette)
+            enc.setVertexBuffer(p.skin.outfit.vertexBuffer, offset: 0, index: 0)
+            enc.setVertexBuffer(p.skin.outfit.skinBuffer, offset: 0, index: 3)
+            enc.setVertexBuffer(pb, offset: po, index: 4)
+            for part in p.skin.outfit.parts {
+                var u = DrawUniforms(model: p.skin.matrix, tint: part.tint, baked: p.skin.baked,
+                                     metallic: part.material.metallic, roughness: part.material.roughness,
+                                     useBaked: 1, normalStrength: part.material.normalStrength, alphaCut: part.alphaCut,
+                                     specular: part.material.specular, viewModel: 0, subsurface: part.material.subsurface)
+                enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                enc.setFragmentTexture(part.material.albedo, index: 0)
+                enc.setFragmentTexture(part.material.normal, index: 1)
+                enc.setFragmentTexture(part.material.arm, index: 2)
+                enc.setCullMode(part.twoSided ? .none : .back)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: part.count, indexType: .uint32,
+                                          indexBuffer: p.skin.outfit.indexBuffer, indexBufferOffset: part.start * 4)
+            }
+
+            enc.setRenderPipelineState(pScene)
+            enc.setCullMode(.back)
+            enc.setVertexBuffer(p.gun.model.vertexBuffer, offset: 0, index: 0)
+            for sub in p.gun.model.submeshes {
+                var u = DrawUniforms(model: p.gun.matrix, tint: p.gun.tint, baked: p.gun.baked,
+                                     metallic: sub.material.metallic, roughness: sub.material.roughness,
+                                     useBaked: 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
+                                     specular: sub.material.specular, viewModel: 0, subsurface: 0)
+                enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                enc.setFragmentTexture(sub.material.albedo, index: 0)
+                enc.setFragmentTexture(sub.material.normal, index: 1)
+                enc.setFragmentTexture(sub.material.arm, index: 2)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: sub.indexCount, indexType: .uint32,
+                                          indexBuffer: p.gun.model.indexBuffer, indexBufferOffset: sub.indexStart * 4)
+            }
+            enc.endEncoding()
+            // The smaller levels smooth the edges when the picture is shown smaller than it was drawn.
+            if let blit = cb.makeBlitCommandEncoder() {
+                blit.generateMipmaps(for: target)
+                blit.endEncoding()
+            }
+        }
+    }
+
+    // MARK: showcases
+
+    /// The picture a showcase is drawn into, twice as wide as tall. Made once, redrawn on the frames that ask.
+    func showcaseTexture(_ id: String) -> MTLTexture {
+        if let t = showcaseTextures[id] { return t }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: Renderer.showcaseSize.width, height: Renderer.showcaseSize.height, mipmapped: true)
+        d.usage = [.renderTarget, .shaderRead]
+        d.storageMode = .private
+        let t = device.makeTexture(descriptor: d)!
+        showcaseTextures[id] = t
+        return t
+    }
+
+    /// Each showcase by itself on nothing, lit from in front and above with a light behind to pick out its edge.
+    private func renderShowcases(_ list: [ShowcaseRequest], into cb: MTLCommandBuffer) {
+        guard !list.isEmpty else { return }
+        if showcaseDepth == nil {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: Renderer.showcaseSize.width, height: Renderer.showcaseSize.height, mipmapped: false)
+            d.usage = .renderTarget
+            d.storageMode = .private
+            showcaseDepth = device.makeTexture(descriptor: d)
+        }
+        let eye = float3(0, 0.12, 1.78)
+        let view = float4x4.lookAt(eye: eye, target: .zero, up: float3(0, 1, 0))
+        let proj = float4x4.perspective(fovY: 20 * .pi / 180, aspect: Float(Renderer.showcaseSize.width) / Float(Renderer.showcaseSize.height), near: 0.05)
+        let noShadow = float4x4(translation: float3(1000, 0, 0))
+        for s in list {
+            var uniforms = FrameUniforms()
+            uniforms.viewProj = proj * view
+            uniforms.view = view
+            uniforms.invViewProj = (proj * view).inverse
+            uniforms.shadow = (noShadow, noShadow)
+            uniforms.cameraPos = eye
+            uniforms.sunDir = normalize(float3(-0.35, 0.8, 0.75))
+            uniforms.sunColor = float3(2.9, 2.75, 2.5)
+            uniforms.ambient = 0.85
+            uniforms.fogDensity = 0
+            var lightPos = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
+            var lightCol = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
+            lightPos[0] = float4(-1.2, 0.7, -1.0, 6)
+            lightCol[0] = float4(14, 15, 18, 0)
+            lightPos[1] = float4(1.3, -0.5, 0.9, 6)
+            lightCol[1] = float4(6, 5.5, 5, 0)
+            uniforms.lightCount = 2
+            withUnsafeMutableBytes(of: &uniforms.lightPos) { $0.copyBytes(from: lightPos.withUnsafeBytes { Array($0) }) }
+            withUnsafeMutableBytes(of: &uniforms.lightColor) { $0.copyBytes(from: lightCol.withUnsafeBytes { Array($0) }) }
+
+            let target = showcaseTexture(s.id)
+            let rp = MTLRenderPassDescriptor()
+            rp.colorAttachments[0].texture = target
+            rp.colorAttachments[0].loadAction = .clear
+            rp.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            rp.colorAttachments[0].storeAction = .store
+            rp.depthAttachment.texture = showcaseDepth
+            rp.depthAttachment.loadAction = .clear
+            rp.depthAttachment.clearDepth = 0
+            rp.depthAttachment.storeAction = .dontCare
+            guard let enc = cb.makeRenderCommandEncoder(descriptor: rp) else { continue }
+            enc.label = "showcase"
+            enc.setFrontFacing(.counterClockwise)
+            enc.setDepthStencilState(dsWrite)
+            enc.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+            enc.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+            enc.setFragmentTexture(skyTexture, index: 3)
+            enc.setFragmentTexture(shadowTexture, index: 4)
+            enc.setFragmentTexture(vmShadowTexture, index: 5)
+            enc.setRenderPipelineState(pScene)
+            enc.setCullMode(.back)
+            enc.setVertexBuffer(s.item.model.vertexBuffer, offset: 0, index: 0)
+            for sub in s.item.model.submeshes {
+                var u = DrawUniforms(model: s.item.matrix, tint: s.item.tint, baked: s.item.baked,
+                                     metallic: sub.material.metallic, roughness: sub.material.roughness,
+                                     useBaked: 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
+                                     specular: sub.material.specular, viewModel: 0, subsurface: 0)
+                enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                enc.setFragmentTexture(sub.material.albedo, index: 0)
+                enc.setFragmentTexture(sub.material.normal, index: 1)
+                enc.setFragmentTexture(sub.material.arm, index: 2)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: sub.indexCount, indexType: .uint32,
+                                          indexBuffer: s.item.model.indexBuffer, indexBufferOffset: sub.indexStart * 4)
+            }
+            enc.endEncoding()
+            if let blit = cb.makeBlitCommandEncoder() {
+                blit.generateMipmaps(for: target)
+                blit.endEncoding()
+            }
+        }
+    }
+
+    // MARK: dynamic data ring
+
+    private func alloc(_ bytes: Int) -> (MTLBuffer, Int) {
+        let aligned = (ringOffset + 255) & ~255
+        precondition(aligned + bytes <= ringSize, "per-frame ring buffer exhausted")
+        ringOffset = aligned + bytes
+        return (ring[ringIndex], aligned)
+    }
+
+    private func upload<T>(_ array: [T]) -> (MTLBuffer, Int) {
+        let n = array.count * MemoryLayout<T>.stride
+        let (b, o) = alloc(n)
+        array.withUnsafeBytes { src in
+            if let base = src.baseAddress { (b.contents() + o).copyMemory(from: base, byteCount: n) }
+        }
+        return (b, o)
+    }
+
+    // MARK: frame
+
+    private func cascadeMatrix(center: float3, radius: Float) -> float4x4 {
+        let view = float4x4.lookAt(eye: center + sunDirection * 180, target: center, up: float3(0, 1, 0))
+        // Snap to whole shadow-map texels so edges do not crawl as the camera moves.
+        let texelWorld = radius * 2 / Float(shadowSize)
+        var c = view.transformPoint(center)
+        c.x = (c.x / texelWorld).rounded() * texelWorld
+        c.y = (c.y / texelWorld).rounded() * texelWorld
+        let proj = float4x4.ortho(left: c.x - radius, right: c.x + radius, bottom: c.y - radius, top: c.y + radius, near: 1, far: 400)
+        return proj * view
+    }
+
+    private func visible(_ item: DrawItem, view: float4x4, cosCone: Float) -> Bool {
+        let bb = item.model.bounds
+        let s = length(item.matrix.columns.0)
+        return sphereVisible(item.matrix.transformPoint(bb.center), radius: length(bb.size) * 0.5 * Swift.max(s, 1), view: view, cosCone: cosCone)
+    }
+
+    private func sphereVisible(_ center: float3, radius r: Float, view: float4x4, cosCone: Float) -> Bool {
+        let c = view.transformPoint(center)
+        let d = length(c)
+        if d <= r { return true }
+        // Forward is -Z in view space; widen the cone by the sphere's angular radius.
+        let sinR = r / d
+        let cosAngle = -c.z / d
+        let sinCone = sqrt(1 - cosCone * cosCone)
+        let cosR = sqrt(Swift.max(0, 1 - sinR * sinR))
+        return cosAngle > cosCone * cosR - sinCone * sinR
+    }
+
+    private func drawMesh(_ enc: MTLRenderCommandEncoder, model: Model, depthOnly: Bool) {
+        enc.setVertexBuffer(model.vertexBuffer, offset: 0, index: 0)
+        for sub in model.submeshes {
+            if !depthOnly {
+                enc.setFragmentTexture(sub.material.albedo, index: 0)
+                enc.setFragmentTexture(sub.material.normal, index: 1)
+                enc.setFragmentTexture(sub.material.arm, index: 2)
+            }
+            enc.drawIndexedPrimitives(type: .triangle, indexCount: sub.indexCount, indexType: .uint32,
+                                      indexBuffer: model.indexBuffer, indexBufferOffset: sub.indexStart * 4)
+        }
+    }
+
+    private func drawUniforms(_ item: DrawItem) -> DrawUniforms {
+        DrawUniforms(model: item.matrix, tint: item.tint, baked: item.baked, metallic: 1, roughness: 1, useBaked: 1, normalStrength: 1, alphaCut: 0,
+                     specular: 1, viewModel: 0, subsurface: 0)
+    }
+
+    /// Each joint's skinning transform as a dual quaternion, two float4 per joint: the rotation, then the dual part,
+    /// which carries the translation. Only right for rigid transforms.
+    static func dualQuaternions(_ palette: [float4x4]) -> [float4] {
+        var out: [float4] = []
+        out.reserveCapacity(palette.count * 2)
+        for m in palette {
+            let r = simd_normalize(simd_quatf(m))
+            let t = m.translation
+            let d = simd_quatf(ix: t.x, iy: t.y, iz: t.z, r: 0) * r
+            out.append(float4(r.imag, r.real))
+            out.append(float4(d.imag * 0.5, d.real * 0.5))
+        }
+        return out
+    }
+
+    /// The sun's view of the first-person gun and arms: a box a little over a metre across, centred where they are
+    /// held, below and ahead of the eye.
+    private func viewModelShadowMatrix(_ f: RenderFrame, forward: float3) -> float4x4 {
+        let right = normalize(cross(forward, float3(0, 1, 0)))
+        let up = cross(right, forward)
+        let center = f.eye + forward * 0.42 + right * 0.08 - up * 0.13
+        let view = float4x4.lookAt(eye: center + sunDirection * 2, target: center, up: abs(sunDirection.y) > 0.95 ? forward : float3(0, 1, 0))
+        let r: Float = 0.62
+        return float4x4.ortho(left: -r, right: r, bottom: -r, top: r, near: 0.4, far: 3.6) * view
+    }
+
+    func render(frame f: RenderFrame, width: Int, height: Int) -> MTLCommandBuffer? {
+        inflight.wait()
+        ensureTargets(width: width, height: height)
+        guard let cb = queue.makeCommandBuffer() else {
+            inflight.signal()
+            return nil
+        }
+        let sem = inflight
+        cb.addCompletedHandler { _ in sem.signal() }
+        ringIndex = (ringIndex + 1) % ring.count
+        ringOffset = 0
+
+        // Camera ---------------------------------------------------------------------
+        let aspect = Float(hdr.width) / Float(hdr.height)
+        let forward = viewForward(yaw: f.yaw, pitch: f.pitch)
+        var up = float3(0, 1, 0)
+        if f.roll != 0 {
+            let right = normalize(cross(forward, up))
+            up = up * cos(f.roll) + right * sin(f.roll)
+        }
+        let view = float4x4.lookAt(eye: f.eye, target: f.eye + forward, up: up)
+        let near: Float = 0.05
+        let proj = float4x4.perspective(fovY: f.fovY, aspect: aspect, near: near)
+        let viewProj = proj * view
+
+        let c0 = cascadeMatrix(center: f.eye + float3(forward.x, 0, forward.z) * 12, radius: 30)
+        let c1 = cascadeMatrix(center: mapCenter, radius: mapRadius)
+        let hasViewModel = !f.vmItems.isEmpty || !f.vmSkins.isEmpty
+        let vmShadow = viewModelShadowMatrix(f, forward: forward)
+
+        var uniforms = FrameUniforms()
+        uniforms.viewProj = viewProj
+        uniforms.view = view
+        uniforms.invViewProj = viewProj.inverse
+        uniforms.shadow = (c0, c1)
+        uniforms.vmShadow = vmShadow
+        uniforms.cameraPos = f.eye
+        uniforms.sunDir = sunDirection
+        uniforms.sunColor = environment.sunColor
+        uniforms.fogColor = environment.fogColor
+        uniforms.fogDensity = environment.fogDensity
+        uniforms.ambient = environment.ambient
+        uniforms.time = f.time
+        var lightPos = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
+        var lightCol = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
+        var nLights = 0
+        for l in f.lights.prefix(Int(MAX_DYNAMIC_LIGHTS)) {
+            lightPos[nLights] = float4(l.position.x, l.position.y, l.position.z, l.radius)
+            lightCol[nLights] = float4(l.color.x, l.color.y, l.color.z, 0)
+            nLights += 1
+        }
+        uniforms.lightCount = Int32(nLights)
+        withUnsafeMutableBytes(of: &uniforms.lightPos) { $0.copyBytes(from: lightPos.withUnsafeBytes { Array($0) }) }
+        withUnsafeMutableBytes(of: &uniforms.lightColor) { $0.copyBytes(from: lightCol.withUnsafeBytes { Array($0) }) }
+
+        // Palettes uploaded once, shared between shadow and scene passes
+        var skinBuffers: [(MTLBuffer, Int)] = []
+        for s in f.skins { skinBuffers.append(s.dualQuaternion ? upload(Renderer.dualQuaternions(s.palette)) : upload(s.palette)) }
+        var vmSkinBuffers: [(MTLBuffer, Int)] = []
+        for s in f.vmSkins { vmSkinBuffers.append(s.dualQuaternion ? upload(Renderer.dualQuaternions(s.palette)) : upload(s.palette)) }
+
+        // Shadow cascades ------------------------------------------------------------
+        for (slice, matrix) in [c0, c1].enumerated() {
+            let rp = MTLRenderPassDescriptor()
+            rp.depthAttachment.texture = shadowTexture
+            rp.depthAttachment.slice = slice
+            rp.depthAttachment.loadAction = .clear
+            rp.depthAttachment.clearDepth = 1
+            rp.depthAttachment.storeAction = .store
+            guard let enc = cb.makeRenderCommandEncoder(descriptor: rp) else { continue }
+            enc.label = "shadow\(slice)"
+            enc.setDepthStencilState(dsShadow)
+            enc.setDepthBias(1.0, slopeScale: 1.5, clamp: 0.01)
+            enc.setDepthClipMode(.clamp)
+            enc.setCullMode(.none)
+            var lightVP = matrix
+            enc.setVertexBytes(&lightVP, length: MemoryLayout<float4x4>.stride, index: 1)
+            enc.setRenderPipelineState(pShadow)
+            var identityDraw = DrawUniforms(model: .identity, tint: .one, baked: .zero, metallic: 1, roughness: 1, useBaked: 0, normalStrength: 1, alphaCut: 0,
+                                            specular: 1, viewModel: 0, subsurface: 0)
+            if let vb = mapVB, let ib = mapIB {
+                enc.setVertexBytes(&identityDraw, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                enc.setVertexBuffer(vb, offset: 0, index: 0)
+                for c in mapChunks {
+                    enc.drawIndexedPrimitives(type: .triangle, indexCount: c.indexCount, indexType: .uint32,
+                                              indexBuffer: ib, indexBufferOffset: c.indexStart * 4)
+                }
+            }
+            for item in f.items where item.castsShadow {
+                var u = drawUniforms(item)
+                enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                drawMesh(enc, model: item.model, depthOnly: true)
+            }
+            // The close-up cascade only reaches so far, and a far-off soldier's shadow can't be seen in the wide one.
+            let shadowReach: Float = slice == 0 ? 50 : 75
+            for (i, s) in f.skins.enumerated() where s.castsShadow && length(s.matrix.translation - f.eye) < shadowReach {
+                enc.setRenderPipelineState(s.dualQuaternion ? pShadowSkinDQ : pShadowSkin)
+                var u = DrawUniforms(model: s.matrix, tint: .one, baked: .zero, metallic: 1, roughness: 1, useBaked: 1, normalStrength: 0, alphaCut: 0,
+                                     specular: 1, viewModel: 0, subsurface: 0)
+                enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                enc.setVertexBuffer(s.outfit.vertexBuffer, offset: 0, index: 0)
+                enc.setVertexBuffer(s.outfit.skinBuffer, offset: 0, index: 3)
+                enc.setVertexBuffer(skinBuffers[i].0, offset: skinBuffers[i].1, index: 4)
+                for part in s.outfit.parts where part.castsShadow {
+                    enc.drawIndexedPrimitives(type: .triangle, indexCount: part.count, indexType: .uint32,
+                                              indexBuffer: s.outfit.indexBuffer, indexBufferOffset: part.start * 4)
+                }
+            }
+            enc.endEncoding()
+        }
+
+        // The first-person gun and arms, from the sun, into their own map ---------------
+        do {
+            let rp = MTLRenderPassDescriptor()
+            rp.depthAttachment.texture = vmShadowTexture
+            rp.depthAttachment.loadAction = .clear
+            rp.depthAttachment.clearDepth = 1
+            rp.depthAttachment.storeAction = .store
+            if let enc = cb.makeRenderCommandEncoder(descriptor: rp) {
+                enc.label = "vmShadow"
+                if hasViewModel {
+                    enc.setDepthStencilState(dsShadow)
+                    enc.setDepthBias(0.5, slopeScale: 1.2, clamp: 0.002)
+                    enc.setDepthClipMode(.clamp)
+                    enc.setCullMode(.none)
+                    var lightVP = vmShadow
+                    enc.setVertexBytes(&lightVP, length: MemoryLayout<float4x4>.stride, index: 1)
+                    enc.setRenderPipelineState(pShadow)
+                    for item in f.vmItems {
+                        var u = drawUniforms(item)
+                        enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                        drawMesh(enc, model: item.model, depthOnly: true)
+                    }
+                    for (i, s) in f.vmSkins.enumerated() {
+                        enc.setRenderPipelineState(s.dualQuaternion ? pShadowSkinDQ : pShadowSkin)
+                        var u = DrawUniforms(model: s.matrix, tint: .one, baked: .zero, metallic: 1, roughness: 1, useBaked: 1, normalStrength: 0, alphaCut: 0,
+                                             specular: 1, viewModel: 1, subsurface: 0)
+                        enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                        enc.setVertexBuffer(s.outfit.vertexBuffer, offset: 0, index: 0)
+                        enc.setVertexBuffer(s.outfit.skinBuffer, offset: 0, index: 3)
+                        enc.setVertexBuffer(vmSkinBuffers[i].0, offset: vmSkinBuffers[i].1, index: 4)
+                        for part in s.outfit.parts {
+                            enc.drawIndexedPrimitives(type: .triangle, indexCount: part.count, indexType: .uint32,
+                                                      indexBuffer: s.outfit.indexBuffer, indexBufferOffset: part.start * 4)
+                        }
+                    }
+                }
+                enc.endEncoding()
+            }
+        }
+
+        // Scene ----------------------------------------------------------------------
+        let rp = MTLRenderPassDescriptor()
+        rp.colorAttachments[0].texture = hdr
+        rp.colorAttachments[0].loadAction = .clear
+        rp.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+        rp.colorAttachments[0].storeAction = .store
+        rp.depthAttachment.texture = depth
+        rp.depthAttachment.loadAction = .clear
+        rp.depthAttachment.clearDepth = 0
+        rp.depthAttachment.storeAction = .store
+        guard let enc = cb.makeRenderCommandEncoder(descriptor: rp) else { return cb }
+        enc.label = "scene"
+        enc.setFrontFacing(.counterClockwise)
+        enc.setCullMode(.back)
+        enc.setDepthStencilState(dsWrite)
+        enc.setRenderPipelineState(pScene)
+        enc.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+        enc.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+        enc.setFragmentTexture(skyTexture, index: 3)
+        enc.setFragmentTexture(shadowTexture, index: 4)
+        enc.setFragmentTexture(vmShadowTexture, index: 5)
+
+        if let vb = mapVB, let ib = mapIB {
+            var u = DrawUniforms(model: .identity, tint: .one, baked: .zero, metallic: 1, roughness: 1, useBaked: 0, normalStrength: 1, alphaCut: 0,
+                                 specular: 1, viewModel: 0, subsurface: 0)
+            enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+            enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+            enc.setVertexBuffer(vb, offset: 0, index: 0)
+            for c in mapChunks {
+                enc.setFragmentTexture(c.material.albedo, index: 0)
+                enc.setFragmentTexture(c.material.normal, index: 1)
+                enc.setFragmentTexture(c.material.arm, index: 2)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: c.indexCount, indexType: .uint32,
+                                          indexBuffer: ib, indexBufferOffset: c.indexStart * 4)
+            }
+        }
+
+        let halfH = f.fovY * 0.5
+        let halfW = atan(tan(halfH) * aspect)
+        let cone = atan(sqrt(tan(halfH) * tan(halfH) + tan(halfW) * tan(halfW)))
+        let cosCone = cos(cone)
+        func drawItems(_ list: [DrawItem], cull: Bool, viewModel: Bool = false) {
+            for item in list {
+                if !item.visibleInScene || (cull && !visible(item, view: view, cosCone: cosCone)) { continue }
+                for sub in item.model.submeshes {
+                    var u = DrawUniforms(model: item.matrix, tint: item.tint, baked: item.baked,
+                                         metallic: sub.material.metallic, roughness: sub.material.roughness,
+                                         useBaked: 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
+                                         specular: sub.material.specular, viewModel: viewModel ? 1 : 0, subsurface: 0)
+                    enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                    enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                    enc.setVertexBuffer(item.model.vertexBuffer, offset: 0, index: 0)
+                    enc.setFragmentTexture(sub.material.albedo, index: 0)
+                    enc.setFragmentTexture(sub.material.normal, index: 1)
+                    enc.setFragmentTexture(sub.material.arm, index: 2)
+                    enc.drawIndexedPrimitives(type: .triangle, indexCount: sub.indexCount, indexType: .uint32,
+                                              indexBuffer: item.model.indexBuffer, indexBufferOffset: sub.indexStart * 4)
+                }
+            }
+        }
+        func drawSkins(_ list: [SkinItem], _ buffers: [(MTLBuffer, Int)], cull: Bool, viewModel: Bool = false) {
+            for (i, s) in list.enumerated() where s.visibleInScene {
+                enc.setRenderPipelineState(s.dualQuaternion ? pSkinDQ : pSkin)
+                // Soldiers off screen cost nothing. (The view model's arms are always in view: `cull` is false.)
+                if cull && !sphereVisible(s.matrix.translation + float3(0, 0.9, 0), radius: 1.6, view: view, cosCone: cosCone) { continue }
+                enc.setVertexBuffer(s.outfit.vertexBuffer, offset: 0, index: 0)
+                enc.setVertexBuffer(s.outfit.skinBuffer, offset: 0, index: 3)
+                enc.setVertexBuffer(buffers[i].0, offset: buffers[i].1, index: 4)
+                for part in s.outfit.parts {
+                    var u = DrawUniforms(model: s.matrix, tint: part.tint, baked: s.baked,
+                                         metallic: part.material.metallic, roughness: part.material.roughness,
+                                         useBaked: 1, normalStrength: part.material.normalStrength, alphaCut: part.alphaCut,
+                                         specular: part.material.specular, viewModel: viewModel ? 1 : 0, subsurface: part.material.subsurface)
+                    enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                    enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                    enc.setFragmentTexture(part.material.albedo, index: 0)
+                    enc.setFragmentTexture(part.material.normal, index: 1)
+                    enc.setFragmentTexture(part.material.arm, index: 2)
+                    enc.setCullMode(part.twoSided ? .none : .back)
+                    enc.drawIndexedPrimitives(type: .triangle, indexCount: part.count, indexType: .uint32,
+                                              indexBuffer: s.outfit.indexBuffer, indexBufferOffset: part.start * 4)
+                }
+            }
+            enc.setCullMode(.back)
+            enc.setRenderPipelineState(pScene)
+        }
+        drawItems(f.items, cull: true)
+        drawSkins(f.skins, skinBuffers, cull: true)
+
+        // Sky fills whatever is still at the far plane.
+        enc.setRenderPipelineState(pSky)
+        enc.setDepthStencilState(dsSky)
+        enc.setCullMode(.none)
+        enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+
+        // Painted decals and transparent particles
+        enc.setRenderPipelineState(pParticle)
+        enc.setDepthStencilState(dsRead)
+        for s in stencils {
+            let (b, o) = upload(s.vertices)
+            enc.setVertexBuffer(b, offset: o, index: 0)
+            enc.setFragmentTexture(s.texture, index: 0)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: s.vertices.count)
+        }
+        if !f.particles.isEmpty {
+            let (b, o) = upload(f.particles)
+            enc.setVertexBuffer(b, offset: o, index: 0)
+            enc.setFragmentTexture(textures.white, index: 0)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: f.particles.count)
+        }
+
+        // First-person weapon: its own FOV, with depth squeezed in front of the world.
+        var vmUniforms = uniforms
+        let vmProj = float4x4.perspective(fovY: f.vmFovY, aspect: aspect, near: 0.02)
+        // z' = 0.45 z + 0.55 w, so everything lands in the depth range [0.55, 1].
+        let squeeze = float4x4(columns: (float4(1, 0, 0, 0), float4(0, 1, 0, 0), float4(0, 0, 0.45, 0), float4(0, 0, 0.55, 1)))
+        vmUniforms.viewProj = squeeze * vmProj * view
+        enc.setVertexBytes(&vmUniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+        enc.setFragmentBytes(&vmUniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+        enc.setDepthStencilState(dsWrite)
+        enc.setCullMode(.back)
+        enc.setRenderPipelineState(pScene)
+        drawItems(f.vmItems, cull: false, viewModel: true)
+        drawSkins(f.vmSkins, vmSkinBuffers, cull: false, viewModel: true)
+        if !f.vmParticles.isEmpty {
+            enc.setRenderPipelineState(pParticle)
+            enc.setDepthStencilState(dsRead)
+            enc.setCullMode(.none)
+            let (b, o) = upload(f.vmParticles)
+            enc.setVertexBuffer(b, offset: o, index: 0)
+            enc.setFragmentTexture(textures.white, index: 0)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: f.vmParticles.count)
+        }
+        enc.endEncoding()
+
+        // Post -----------------------------------------------------------------------
+        var post = PostUniforms()
+        post.proj = proj
+        post.invProj = proj.inverse
+        post.vmProj = vmProj
+        post.vmInvProj = vmProj.inverse
+        post.exposure = f.exposure
+        post.vignette = 0.45
+        post.flash = f.flash
+        post.bloomStrength = 0.32
+        post.aoStrength = f.aoStrength
+        post.damage = f.damage
+
+        func fullscreen(_ target: MTLTexture, _ pipeline: MTLRenderPipelineState, load: MTLLoadAction = .dontCare,
+                        texel: float2, setup: (MTLRenderCommandEncoder) -> Void) {
+            let rp = MTLRenderPassDescriptor()
+            rp.colorAttachments[0].texture = target
+            rp.colorAttachments[0].loadAction = load
+            rp.colorAttachments[0].storeAction = .store
+            guard let e = cb.makeRenderCommandEncoder(descriptor: rp) else { return }
+            e.setRenderPipelineState(pipeline)
+            post.texel = texel
+            e.setFragmentBytes(&post, length: MemoryLayout<PostUniforms>.stride, index: 0)
+            setup(e)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            e.endEncoding()
+        }
+
+        fullscreen(aoRaw, pSSAO, texel: float2(1 / Float(depth.width), 1 / Float(depth.height))) { $0.setFragmentTexture(depth, index: 0) }
+        fullscreen(aoBlur, pSSAOBlur, texel: float2(1 / Float(aoRaw.width), 1 / Float(aoRaw.height))) { $0.setFragmentTexture(aoRaw, index: 0) }
+
+        var source: MTLTexture = hdr
+        for (i, level) in bloom.enumerated() {
+            var threshold: Float = i == 0 ? 1.2 : 0
+            let src = source
+            fullscreen(level, pBloomDown, texel: float2(1 / Float(src.width), 1 / Float(src.height))) {
+                $0.setFragmentBytes(&threshold, length: 4, index: 1)
+                $0.setFragmentTexture(src, index: 0)
+            }
+            source = level
+        }
+        for i in stride(from: bloom.count - 1, to: 0, by: -1) {
+            let src = bloom[i]
+            fullscreen(bloom[i - 1], pBloomUp, load: .load, texel: float2(1 / Float(src.width), 1 / Float(src.height))) {
+                $0.setFragmentTexture(src, index: 0)
+            }
+        }
+        fullscreen(ldr, pComposite, texel: float2(1 / Float(hdr.width), 1 / Float(hdr.height))) {
+            $0.setFragmentTexture(hdr, index: 0)
+            $0.setFragmentTexture(aoBlur, index: 1)
+            $0.setFragmentTexture(bloom[0], index: 2)
+        }
+        fullscreen(final, pFXAA, texel: float2(1 / Float(ldr.width), 1 / Float(ldr.height))) {
+            $0.setFragmentTexture(ldr, index: 0)
+        }
+
+        renderPortraits(f.portraits, into: cb)
+        renderShowcases(f.showcases, into: cb)
+
+        // UI -------------------------------------------------------------------------
+        if !ui.vertices.isEmpty {
+            let urp = MTLRenderPassDescriptor()
+            urp.colorAttachments[0].texture = final
+            urp.colorAttachments[0].loadAction = .load
+            urp.colorAttachments[0].storeAction = .store
+            if let e = cb.makeRenderCommandEncoder(descriptor: urp) {
+                e.setRenderPipelineState(pUI)
+                let (b, o) = upload(ui.vertices)
+                e.setVertexBuffer(b, offset: o, index: 0)
+                var vp = ui.size
+                e.setVertexBytes(&vp, length: MemoryLayout<float2>.stride, index: 1)
+                // Pictures are drawn in their place among the rest, so text can sit on top of them.
+                var drawn = 0
+                func drawGlyphs(upTo end: Int) {
+                    guard end > drawn else { return }
+                    e.setRenderPipelineState(pUI)
+                    e.setFragmentTexture(atlas.texture, index: 0)
+                    e.drawPrimitives(type: .triangle, vertexStart: drawn, vertexCount: end - drawn)
+                }
+                for run in ui.imageRuns {
+                    drawGlyphs(upTo: run.start)
+                    e.setRenderPipelineState(pUIImage)
+                    e.setFragmentTexture(run.texture, index: 0)
+                    e.drawPrimitives(type: .triangle, vertexStart: run.start, vertexCount: run.count)
+                    drawn = run.start + run.count
+                }
+                drawGlyphs(upTo: ui.vertices.count)
+                e.endEncoding()
+            }
+        }
+        return cb
+    }
+
+    /// Copies the finished frame into a drawable.
+    func present(_ cb: MTLCommandBuffer, to drawable: CAMetalDrawable) {
+        if let blit = cb.makeBlitCommandEncoder() {
+            if drawable.texture.width == final.width && drawable.texture.height == final.height {
+                blit.copy(from: final, to: drawable.texture)
+            }
+            blit.endEncoding()
+        }
+        cb.present(drawable)
+    }
+
+    /// Writes the last rendered frame to a PNG (debug captures and automated checks).
+    func savePNG(to path: String) {
+        guard let t = final else { return }
+        let w = t.width, h = t.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        t.getBytes(&px, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+        px.withUnsafeMutableBytes { raw in
+            guard let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                  let img = ctx.makeImage(),
+                  let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, "public.png" as CFString, 1, nil) else { return }
+            CGImageDestinationAddImage(dest, img, nil)
+            CGImageDestinationFinalize(dest)
+        }
+    }
+}

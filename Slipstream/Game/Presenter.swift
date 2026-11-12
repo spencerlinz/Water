@@ -1,0 +1,1585 @@
+import Foundation
+import QuartzCore
+import Metal
+import simd
+
+/// Animation state kept per soldier.
+struct SoldierAnim {
+    var idleT = Float.random(in: 0...8)
+    var phase = Float.random(in: 0...1)
+    var speed: Float = 0
+    /// Which way the legs walk, relative to facing: positive to the right, folded into the front half when backing up.
+    var travel: Float = 0
+    var airW: Float = 0
+    /// Coming down this fast at the last moment in the air, and how long since touching down.
+    var fallSpeed: Float = 0
+    var landT: Float = 10
+    var landDepth: Float = 0
+    /// Time in the air, and whether it began with a jump rather than a step off an edge.
+    var airT: Float = 0
+    var jumped = false
+    /// Time since last hit, for the flinch, and the health it is measured against.
+    var hitT: Float = 10
+    var lastHealth: Float = 100
+    /// How far the off hand fell short of the gun this frame (the arm couldn't reach): for the movement checks.
+    var supportMiss: Float = 0
+    var scratch2: Pose?
+    var wasOnGround = true
+    var lastVel = float3.zero
+    var accel = float3.zero
+    var deathT: Float = 0
+    var deathW: Float = 0
+    /// Where and which way a soldier played from another machine is drawn on the host: see `Presenter.followRemote`.
+    var drawnPos: float3?
+    var drawnYaw: Float = 0
+    var drawnPitch: Float = 0
+    var fireKick: Float = 0
+    var muzzleFlash: Float = 0
+    var pose: Pose?
+    var scratch: Pose?
+    var globals: [float4x4] = []
+    var palette: [float4x4] = []
+    /// What bullets hit, from the last pose (`Presenter.hitShapes`), and the game time it was made.
+    var hitShapes: [HitCapsule] = []
+    var posedAt: Float = -.infinity
+    /// The middle of the head and of the chest as drawn, in the soldier's own space, for aiming at and seeing: nil
+    /// when nothing is drawing them (`Soldier.headCenter`).
+    var headPoint: float3?
+    var chestPoint: float3?
+
+    mutating func reset() {
+        deathT = 0
+        deathW = 0
+        airW = 0
+        fireKick = 0
+        muzzleFlash = 0
+        landT = 10
+        travel = 0
+        accel = .zero
+        wasOnGround = true
+        hitT = 10
+        lastHealth = 100
+    }
+}
+
+/// Turns game state into a RenderFrame: soldier poses, guns, effects and the first-person view.
+/// How a dead player watches the rest of the round.
+enum SpectateMode: Int, CaseIterable {
+    case firstPerson, thirdPerson, free
+
+    var title: String {
+        switch self {
+        case .firstPerson: return "First person"
+        case .thirdPerson: return "Third person"
+        case .free: return "Free camera"
+        }
+    }
+
+    var next: SpectateMode { SpectateMode(rawValue: (rawValue + 1) % SpectateMode.allCases.count) ?? .firstPerson }
+}
+
+/// What the overlay needs to know about the spectator camera.
+struct SpectateStatus {
+    var mode = SpectateMode.firstPerson
+    /// Who is being watched, once the camera has finished circling the player's body.
+    var subject: Soldier?
+    /// Whether there is anyone else to move to.
+    var canSwitch = false
+    /// Still falling: looking out of their own eyes, with nothing to choose yet.
+    var falling = false
+}
+
+final class Presenter {
+    let game: Game
+    let renderer: Renderer
+    private let rig: HumanRig
+    var staticItems: [DrawItem]
+    private var worldWeaponLight: [UInt16: float4] = [:]
+    private let bombModel: Model
+    private var weaponModels: [Model] = []
+    private let lightSamples = hemisphereSamples(14)
+
+    /// The camera's field of view in first person and while spectating, in degrees from the top of the screen to the
+    /// bottom, the way Battlefield measures it. The gun in hand has its own, so it stays the same size whatever this is.
+    var fieldOfView: Float = Presenter.defaultFieldOfView
+    static let defaultFieldOfView: Float = 64
+    static let fieldOfViewRange: ClosedRange<Float> = 50...90
+    /// The same, measured across a 16:9 screen.
+    static func wideFieldOfView(_ vertical: Float) -> Float {
+        2 * atan(tan(vertical * .pi / 360) * 16 / 9) * 180 / .pi
+    }
+    /// The field of view the gun and arms are drawn with.
+    static let viewModelFov: Float = 52
+
+    // View model state
+    private var vmPose: Pose
+    private var vmGlobals: [float4x4]
+    private var vmPalette: [float4x4]
+    private var vmSoldier: Soldier?
+    private var bobPhase: Float = 0
+    private var bobAmount: Float = 0
+    private var breathT: Float = 0
+    private var lastYaw: Float = 0
+    private var lastPitch: Float = 0
+    private var lastFireKick: Float = 0
+    private var landDip: Float = 0
+    private var wasOnGround = true
+    /// The gun lags behind the view when it turns and springs back: yaw, pitch and roll.
+    private var sway = Spring3()
+    /// Firing pushes the gun back and its muzzle up; these spring back to rest.
+    private var kickMove = Spring3()
+    private var kickTurn = Spring3()
+    private var strafeRoll: Float = 0
+    private var scopeFov: Float = 0
+    /// The last first-person frame's gun (weapon space to world), arms (rig space to world) and joints, for checks.
+    private(set) var viewModelHands: (gun: float4x4, rig: float4x4, joints: [float4x4])?
+
+    // Spectating
+    var spectateMode = SpectateMode.firstPerson {
+        didSet { if spectateMode != oldValue { freeCameraPlaced = false } }
+    }
+    private(set) var spectateStatus = SpectateStatus()
+    private var spectated: Soldier?
+    /// How long the dead look out of their own eyes as they fall, before anything else can be watched.
+    static let deathOrbitTime: Float = Game.deathWatch
+    private var deathCamT: Float = 0
+    private var freeCameraPlaced = false
+    private var freeEye = float3.zero
+    private var freeYaw: Float = 0
+    private var freePitch: Float = 0
+    // Where the camera was last frame, so that the free camera can take off from there.
+    private var shownEye = float3.zero
+    private var shownYaw: Float = 0
+    private var shownPitch: Float = 0
+    var menuOrbit: Float = 0
+    var showMenuCamera = false
+    /// When set, the camera follows this soldier in first person even if the game is on autopilot.
+    var viewedFirstPerson = true
+
+    // Character select: everyone stands in a row in the world with their weapons, instead of the match's soldiers.
+    var showLineUp = false
+    var lineUpSelected = 0
+    var lineUpHovered: Int?
+    /// The capture mode poses them itself.
+    var lineUpPosesManual = false
+    /// And can ask for the version of an outfit drawn from this far away, to look at it up close.
+    var lineUpDetail: Float?
+    /// Window width over height, so the whole row always fits.
+    var lineUpAspect: Float = 16.0 / 9.0
+    static let lineUpIDBase = 100
+    /// Where each stands along the row, in the roster's order: the attackers, a gap, the defenders.
+    private static let lineUpX: [Float] = [-4.25, -3.2, -2.15, -1.1, 1.1, 2.15, 3.2, 4.25]
+    private var lineUpOrigin: float3 { game.map.lineUpOrigin }
+    private static let lineUpDistance: Float = 6.4
+    private var lineUpTime: Float = 0
+    private(set) lazy var lineUpSoldiers: [Soldier] = CharacterRoster.all.enumerated().map { i, c in
+        let s = Soldier(id: Presenter.lineUpIDBase + i, name: c.name, team: c.team, isPlayer: false)
+        s.give(.rifle)
+        s.slot = 0
+        // Nothing plays a line-up soldier's draw out, so they'd hold the gun low for good.
+        s.drawT = 0
+        s.pos = self.lineUpOrigin + float3(Presenter.lineUpX[i], 0, 0)
+        s.yaw = .pi
+        return s
+    }
+
+    /// Where a line-up character stands on screen, as a fraction of the window's width.
+    func lineUpScreenX(_ i: Int) -> Float {
+        0.5 + Presenter.lineUpX[i] / (Presenter.lineUpDistance * lineUpTanHalfFov * lineUpAspect) * 0.5
+    }
+
+    /// Spacing between neighbours on screen, as a fraction of the window's width.
+    var lineUpColumnWidth: Float {
+        lineUpScreenX(1) - lineUpScreenX(0)
+    }
+
+    /// Wide enough for the whole row with room to spare at each end, however many are in it: the two on the ends
+    /// have their cards under them, and each steps forward when chosen.
+    private var lineUpTanHalfFov: Float {
+        let halfRow = (Presenter.lineUpX.map(abs).max() ?? 4) + 0.8
+        return Swift.max(0.375, halfRow / (Presenter.lineUpDistance * lineUpAspect))
+    }
+
+    init(game: Game, renderer: Renderer, staticItems: [DrawItem]) {
+        self.game = game
+        self.renderer = renderer
+        rig = renderer.rig
+        self.staticItems = staticItems
+        bombModel = renderer.models.model("ammo_box")
+        for k in WeaponKind.allCases {
+            weaponModels.append(renderer.models.model(WeaponDef.def(k).model))
+        }
+        vmPose = rig.restPose
+        vmGlobals = [float4x4](repeating: .identity, count: rig.jointCount)
+        vmPalette = vmGlobals
+        rig.sample(rig.clip("Idle"), time: 0, into: &vmPose)
+    }
+
+    // MARK: soldier pose
+
+    /// The clips soldiers move with: Quaternius's Universal Animation Library (CC0) where it was built in, else the
+    /// original five. Speeds are metres a second; the stretches draw a clip's stride out so a quick walk or crouch
+    /// doesn't patter, the feet still planted, or in, for the run. The library's jog bounds along at 2.6 m a step,
+    /// which at full speed is only 2.2 steps a second; a soldier moving with a rifle takes quick, low steps instead, so
+    /// the run's stride is cut to about 1.6 m a step (3.5 a second), its feet lifted less and its hips bob a quarter as
+    /// much. The jog also swings the chest through some 75° of twist and 35° of pitch every cycle, as a runner does with
+    /// the arms free; holding a rifle the chest stays square to it, so the run keeps only `runSwing` of that and the
+    /// walk `walkSwing` of its own (see `steadied`).
+    private struct Locomotion {
+        let idle, walk, run, death: Clip
+        let crouchIdle, crouchWalk, jumpStart, jumpLoop, jumpLand, hit: Clip?
+        let walkTop, runStart, walkStretch, runStretch, crouchStretch, deathSpeed: Float
+        /// How much of the run clip's foot lift and hip bob are kept.
+        let runLift, runBob: Float
+    }
+
+    private lazy var locomotion: Locomotion = {
+        let a = rig
+        if let walk = a.clipIfPresent("UAL_Walk"), let jog = a.clipIfPresent("UAL_Jog"), let idle = a.clipIfPresent("UAL_Idle"),
+           let death = a.clipIfPresent("UAL_Death") {
+            return Locomotion(idle: idle, walk: a.steadied(walk, keep: Presenter.walkSwing), run: a.steadied(jog, keep: Presenter.runSwing), death: death,
+                              crouchIdle: a.clipIfPresent("UAL_CrouchIdle"), crouchWalk: a.clipIfPresent("UAL_CrouchWalk"),
+                              jumpStart: a.clipIfPresent("UAL_JumpStart"), jumpLoop: a.clipIfPresent("UAL_JumpLoop"),
+                              jumpLand: a.clipIfPresent("UAL_JumpLand"), hit: a.clipIfPresent("UAL_HitChest"),
+                              walkTop: 1.6, runStart: 3.8, walkStretch: 1.35, runStretch: 0.62, crouchStretch: 1.5, deathSpeed: 1,
+                              runLift: 0.6, runBob: 0.25)
+        }
+        return Locomotion(idle: a.clip("Idle"), walk: a.clip("Walk"), run: a.clip("Run"), death: a.clip("Death"),
+                          crouchIdle: nil, crouchWalk: nil, jumpStart: nil, jumpLoop: nil, jumpLand: nil, hit: nil,
+                          walkTop: 2.6, runStart: 4.4, walkStretch: 1, runStretch: 1, crouchStretch: 1, deathSpeed: 1.5,
+                          runLift: 1, runBob: 1)
+    }()
+
+    /// How much of the jog's swing of the chest, head and collarbones the run keeps, and of the walk's the walk.
+    static let runSwing: Float = 0.15, walkSwing: Float = 0.4
+
+    /// The run clip's hips, averaged over its cycle: its bob is measured from here.
+    private lazy var runHipsHeight: Float = {
+        var pose = rig.restPose
+        let clip = locomotion.run
+        let samples = (0..<16).map { k -> Float in
+            rig.sample(clip, time: Float(k) / 16 * clip.duration, into: &pose)
+            return pose.t[rig.hips].y
+        }
+        return samples.reduce(0, +) / Float(samples.count)
+    }()
+
+    /// How high a foot joint sits off the ground with the foot flat, as bound.
+    private lazy var ankleHeight: Float = (rig.bindGlobal[rig.lFoot].translation.y + rig.bindGlobal[rig.rFoot].translation.y) * 0.5
+
+    /// How far a leg reaches from the hip to the ankle with the knee still bent 15° off straight.
+    private lazy var legReach: Float = {
+        let thigh = length(rig.bindGlobal[rig.lLeg].translation - rig.bindGlobal[rig.lUp].translation)
+        let shin = length(rig.bindGlobal[rig.lFoot].translation - rig.bindGlobal[rig.lLeg].translation)
+        return (thigh * thigh + shin * shin + 2 * thigh * shin * cos(15 * Float.pi / 180)).squareRoot()
+    }()
+
+    /// The joints a hit flinch moves: the trunk, neck and head. The arms stay on the gun.
+    private lazy var flinchJoints: [Int] = [rig.spine, rig.spine1, rig.spine2, rig.neck, rig.head]
+
+    private func updatePose(_ s: Soldier, dt: Float) {
+        if s.anim.pose == nil {
+            s.anim.pose = rig.restPose
+            s.anim.scratch = rig.restPose
+            s.anim.scratch2 = rig.restPose
+            s.anim.globals = [float4x4](repeating: .identity, count: rig.jointCount)
+            s.anim.palette = s.anim.globals
+        }
+        var pose = s.anim.pose!
+        var scratch = s.anim.scratch!
+        var scratch2 = s.anim.scratch2 ?? rig.restPose
+        let a = rig
+        let clips = locomotion
+
+        let horizontal = float3(s.vel.x, 0, s.vel.z)
+        let speedNow = length(horizontal)
+        s.anim.speed = damp(s.anim.speed, speedNow, 12, dt)
+        s.anim.idleT += dt
+        s.anim.fireKick = Swift.max(0, s.anim.fireKick - dt * 9)
+        s.anim.muzzleFlash = Swift.max(0, s.anim.muzzleFlash - dt)
+
+        // Direction of travel relative to facing. Moving backward plays the cycle in reverse, so the legs only ever walk
+        // somewhere in the front half.
+        let fwd = float3(-sin(s.yaw), 0, -cos(s.yaw))
+        let rgt = float3(cos(s.yaw), 0, -sin(s.yaw))
+        var travel: Float = 0
+        var direction: Float = 1
+        if speedNow > 0.4 {
+            let f = dot(horizontal, fwd), r = dot(horizontal, rgt)
+            var ang = atan2(r, f)
+            if abs(ang) > .pi * 0.55 {
+                direction = -1
+                ang = wrapAngle(ang + .pi)
+            }
+            travel = ang
+        }
+        s.anim.travel = damp(s.anim.travel, travel, 10, dt)
+        // The pelvis turns part of the way toward it and the feet's paths the rest, so strafing doesn't wring the body
+        // round, and the feet still go where the body goes.
+        let hipYaw = simd_clamp(s.anim.travel * 0.55, -0.7, 0.7)
+        let residual = s.anim.travel - hipYaw
+
+        let walkClip = clips.walk, runClip = clips.run
+        let runW = saturate((s.anim.speed - clips.walkTop) / (clips.runStart - clips.walkTop))
+        let walkW = saturate(s.anim.speed / 0.8)
+        let crouchW = clips.crouchWalk != nil && clips.crouchIdle != nil ? saturate(s.crouch) : 0
+        // Stride-matched: at any speed the planted foot moves back exactly as fast as the body moves on. Standing and
+        // crouched cycles share the phase, so moving between them keeps the feet in step.
+        // Blending the two clips blends how far their feet travel, so the stride is the blend of theirs, stretched.
+        let standStretch = lerp(clips.walkStretch, clips.runStretch, runW)
+        let standStride = lerp(a.stride(walkClip), a.stride(runClip), runW) * standStretch
+        let crouchStride = clips.crouchWalk.map { a.stride($0) * clips.crouchStretch } ?? standStride
+        let stretch = lerp(standStretch, clips.crouchStretch, crouchW)
+        s.anim.phase += s.anim.speed / lerp(standStride, crouchStride, crouchW) * dt * direction
+        s.anim.phase -= floor(s.anim.phase)
+
+        a.sample(clips.idle, time: s.anim.idleT, into: &pose)
+        let standingHips = pose.t[a.hips].y
+        if walkW > 0.001 {
+            a.sample(walkClip, time: s.anim.phase * walkClip.duration, into: &scratch)
+            pose.blend(with: scratch, weight: walkW)
+        }
+        // The run's hips bob less than the clip's; the feet hang from the hips, so how far that moved them is kept, to
+        // put them back where the clip has them against the ground (the knees take up the difference).
+        var bobShift: Float = 0
+        if runW > 0.001 {
+            a.sample(runClip, time: s.anim.phase * runClip.duration, into: &scratch)
+            let clipHips = scratch.t[a.hips].y
+            scratch.t[a.hips].y = runHipsHeight + (clipHips - runHipsHeight) * clips.runBob
+            bobShift = (scratch.t[a.hips].y - clipHips) * runW
+            pose.blend(with: scratch, weight: runW)
+        }
+        // How much of the crouch the clips already give, so the hips aren't lowered twice.
+        var crouchedBy: Float = 0
+        if crouchW > 0.001, let crouchIdle = clips.crouchIdle, let crouchWalk = clips.crouchWalk {
+            a.sample(crouchIdle, time: s.anim.idleT, into: &scratch2)
+            if walkW > 0.001 {
+                a.sample(crouchWalk, time: s.anim.phase * crouchWalk.duration, into: &scratch)
+                scratch2.blend(with: scratch, weight: walkW)
+            }
+            crouchedBy = crouchW * Swift.max(0, standingHips - scratch2.t[a.hips].y)
+            pose.blend(with: scratch2, weight: crouchW)
+            bobShift *= 1 - crouchW
+        }
+
+        // In the air: the moment after a jump leaves the ground, then the airborne loop (or, with only the old clips,
+        // legs tucking while rising and reaching for the ground while falling). The clips' own height is taken out:
+        // how high the body is in the air is the game's business.
+        if !s.onGround && s.anim.wasOnGround {
+            s.anim.airT = 0
+            s.anim.jumped = s.vel.y > 2.5
+        }
+        if !s.onGround { s.anim.airT += dt }
+        s.anim.airW = damp(s.anim.airW, s.onGround ? 0 : 1, 14, dt)
+        if s.anim.airW > 0.01 {
+            if let loop = clips.jumpLoop {
+                a.sample(loop, time: s.anim.airT, into: &scratch)
+                if s.anim.jumped, let start = clips.jumpStart {
+                    let k = saturate(s.anim.airT / 0.32)
+                    a.sample(start, time: (4 + k * 12) / start.fps, into: &scratch2)
+                    scratch.blend(with: scratch2, weight: 1 - smoothstep(0.65, 1, k))
+                }
+            } else {
+                let fall = saturate((Body.jumpSpeed - s.vel.y) / (2 * Body.jumpSpeed))
+                a.sample(a.clip("Jump"), time: (6 + fall * 12) / 30, into: &scratch)
+            }
+            scratch.t[a.hips].y = standingHips
+            pose.blend(with: scratch, weight: s.anim.airW * 0.9)
+            bobShift *= 1 - s.anim.airW * 0.9
+        }
+        // Landing: the knees take it, more after a longer fall.
+        if !s.onGround { s.anim.fallSpeed = Swift.max(0, -s.vel.y) }
+        if s.onGround && !s.anim.wasOnGround && s.anim.fallSpeed > 1.5 {
+            s.anim.landT = 0
+            s.anim.landDepth = clips.jumpLand != nil ? Swift.min(0.7, 0.15 + (s.anim.fallSpeed - 1.5) * 0.06)
+                                                     : Swift.min(0.17, 0.05 + (s.anim.fallSpeed - 1.5) * 0.025)
+        }
+        s.anim.wasOnGround = s.onGround
+        s.anim.landT += dt
+        var landing: Float = 0
+        if let land = clips.jumpLand {
+            if s.anim.landT < 0.6 {
+                let w = s.anim.landDepth * (1 - smoothstep(0.3, 0.6, s.anim.landT))
+                a.sample(land, time: s.anim.landT * 1.4, into: &scratch)
+                pose.blend(with: scratch, weight: w)
+                landing = w * 0.12
+            }
+        } else if s.anim.landT < 0.42 {
+            landing = (s.anim.landT < 0.07 ? s.anim.landT / 0.07 : 1 - smoothstep(0.07, 0.42, s.anim.landT)) * s.anim.landDepth
+        }
+
+        // Shot: a flinch through the trunk and head.
+        if s.alive && s.health < s.anim.lastHealth - 0.5 { s.anim.hitT = 0 }
+        s.anim.lastHealth = s.health
+        s.anim.hitT += dt
+        if let hit = clips.hit, s.alive, s.anim.hitT < hit.duration {
+            a.sample(hit, time: s.anim.hitT, into: &scratch)
+            let w = 0.85 * (1 - smoothstep(0.55, 1, s.anim.hitT / hit.duration))
+            for j in flinchJoints { pose.q[j] = simd_slerp(pose.q[j], scratch.q[j], w) }
+        }
+        s.anim.scratch2 = scratch2
+
+        if !s.alive {
+            s.anim.deathT += dt
+            s.anim.deathW = Swift.min(1, s.anim.deathW + dt * 9)
+            a.sample(clips.death, time: s.anim.deathT * clips.deathSpeed, into: &scratch)
+            pose.blend(with: scratch, weight: s.anim.deathW)
+            a.globals(from: pose, into: &s.anim.globals)
+            a.palette(from: s.anim.globals, into: &s.anim.palette)
+            s.anim.pose = pose
+            s.anim.scratch = scratch
+            return
+        }
+
+        // Rotate the pelvis into the travel direction and counter-rotate the spine so the chest stays on target.
+        let up = float3(0, 1, 0)
+        if abs(hipYaw) > 0.001 {
+            let delta = simd_quatf(angle: -hipYaw, axis: up)
+            pose.q[a.hips] = simd_normalize(delta * pose.q[a.hips])
+            let hipRot = simd_quatf(float4x4(q: pose.q[a.hips], t: .zero))
+            let counter = simd_quatf(angle: hipYaw, axis: up)
+            pose.q[a.spine] = simd_normalize(hipRot.inverse * counter * hipRot * pose.q[a.spine])
+        }
+        a.globals(from: pose, into: &s.anim.globals)
+
+        // Where each foot should be: as the clip has it, its stride turned the rest of the way to the travel direction,
+        // and down or up onto whatever is under it.
+        let walkDir = simd_quatf(angle: -hipYaw, axis: up).act(float3(1, 0, 0))
+        let turnRest = simd_quatf(angle: -residual, axis: up)
+        let hipsAt = s.anim.globals[a.hips].translation
+        let lift = lerp(1, clips.runLift, runW * (1 - crouchW))
+        func target(_ foot: Int) -> float3 {
+            var p = s.anim.globals[foot].translation
+            p.y = ankleHeight + (p.y - bobShift - ankleHeight) * lift
+            let stride = dot(p - hipsAt, walkDir)
+            return p - walkDir * stride + turnRest.act(walkDir * (stride * stretch))
+        }
+        var footL = target(a.lFoot), footR = target(a.rFoot)
+        var groundDrop: Float = 0
+        if s.onGround && s.alive && length_squared(s.pos - shownEye) < 30 * 30 {
+            let root = rootMatrix(s)
+            func ground(_ p: float3) -> Float {
+                let w = root.transformPoint(p)
+                return simd_clamp(game.world.groundHeight(at: float3(w.x, s.pos.y + 0.45, w.z)) - s.pos.y, -0.35, 0.35)
+            }
+            let gL = ground(footL), gR = ground(footR)
+            footL.y += gL
+            footR.y += gR
+            groundDrop = Swift.max(0, -Swift.min(gL, gR))
+        }
+
+        // Lean into speeding up, slowing down and turning, and forward when running.
+        let accel = (horizontal - s.anim.lastVel) / Swift.max(dt, 1e-3)
+        s.anim.lastVel = horizontal
+        s.anim.accel += (simd_clamp(accel, float3(repeating: -40), float3(repeating: 40)) - s.anim.accel) * (1 - exp(-6 * dt))
+        let leanForward = simd_clamp(dot(s.anim.accel, fwd) * 0.006, -0.08, 0.1) + runW * 0.07 + landing * 0.9
+        let leanSide = simd_clamp(dot(s.anim.accel, rgt) * 0.006, -0.09, 0.09)
+
+        // Drop the hips for a crouch, a landing or a lower foot, lean, and fold the legs back onto their targets.
+        let drop = Swift.max(0, s.crouch * 0.46 - crouchedBy) + landing + groundDrop
+        pose.t[a.hips].y -= drop
+        let lean = simd_quatf(angle: -leanForward, axis: float3(0, 0, 1)) * simd_quatf(angle: leanSide, axis: float3(1, 0, 0))
+        pose.q[a.hips] = simd_normalize(lean * pose.q[a.hips])
+        a.globals(from: pose, into: &s.anim.globals)
+        // A foot the leg can't reach from where the hips are brings the hips down to it, so the knee keeps a little bend
+        // rather than locking straight with the foot hanging short of the ground (the run's feet are spread widest just
+        // as one leaves the ground and the other reaches for it).
+        func shortfall(_ upper: Int, _ foot: float3) -> Float {
+            let d = foot - s.anim.globals[upper].translation
+            let across = d.x * d.x + d.z * d.z
+            guard across < legReach * legReach else { return 0 }
+            return Swift.max(0, -d.y - (legReach * legReach - across).squareRoot())
+        }
+        let reachDrop = Swift.min(Swift.max(shortfall(a.lUp, footL), shortfall(a.rUp, footR)), 0.12)
+        if reachDrop > 0 {
+            pose.t[a.hips].y -= reachDrop
+            a.globals(from: pose, into: &s.anim.globals)
+        }
+        let knee = { (side: Float) in simd_quatf(angle: -hipYaw, axis: up).act(float3(1, 0, 0.1 * side)) }
+        a.solveTwoBone(upper: a.lUp, lower: a.lLeg, end: a.lFoot, target: footL, pole: knee(-1), pose: &pose, globals: &s.anim.globals)
+        a.solveTwoBone(upper: a.rUp, lower: a.rLeg, end: a.rFoot, target: footR, pole: knee(1), pose: &pose, globals: &s.anim.globals)
+
+        // Lean the upper body toward the aim pitch, and add a small kick when firing. With a long gun the chest turns
+        // as in a rifle stance, the left shoulder forward, so the left hand reaches the handguard; the head turns back
+        // to look where the gun points.
+        let kickAngle = s.anim.fireKick * 0.05
+        let aimPitch = s.pitch + kickAngle
+        let blade = Presenter.stanceBlade(s.heldWeapon)
+        for j in [a.spine1, a.spine2] {
+            let parent = simd_quatf(s.anim.globals[a.parents[j]])
+            let lean = simd_quatf(angle: aimPitch * 0.35, axis: float3(0, 0, 1)) * simd_quatf(angle: blade * 0.5, axis: up)
+            pose.q[j] = simd_normalize(parent.inverse * lean * parent * pose.q[j])
+            a.globals(from: pose, into: &s.anim.globals)
+        }
+        if blade != 0 {
+            let parent = simd_quatf(s.anim.globals[a.parents[a.neck]])
+            pose.q[a.neck] = simd_normalize(parent.inverse * simd_quatf(angle: -blade, axis: up) * parent * pose.q[a.neck])
+            a.globals(from: pose, into: &s.anim.globals)
+        }
+
+        // Arms: the gun is held out from the shoulders along the aim line, hands solved onto it.
+        let gun = gunModelSpace(s, globals: s.anim.globals)
+        let w = s.heldWeapon
+        holdWeapon(w, gun: gun, leftPole: float3(-0.3, -1, -0.8), rightPole: float3(-0.3, -1, 0.8),
+                   grasp: length_squared(s.pos - shownEye) < 30 * 30, pose: &pose, globals: &s.anim.globals)
+        s.anim.supportMiss = lastSupportMiss
+
+        a.palette(from: s.anim.globals, into: &s.anim.palette)
+        s.anim.pose = pose
+        s.anim.scratch = scratch
+        let shapes = hitShapes(s.anim.globals)
+        s.anim.hitShapes = shapes
+        s.anim.headPoint = shapes[0].a
+        s.anim.chestPoint = shapes[1].a + (shapes[1].b - shapes[1].a) * 0.75
+        s.anim.posedAt = game.time
+    }
+
+    /// The middle of the skull in the bind pose, from the meshes: chin 1.55 m, crown 1.80.
+    static let skullCentre = float3(0.03, 1.68, 0)
+
+    /// The pieces of a soldier that bullets hit, from a pose, in the soldier's own space: a ball round the skull, the
+    /// trunk and a bar across the shoulders, then each arm and leg in three pieces down to the fingertips and toes.
+    /// Their sizes are measured from the outfits; `--anim-shots` reports how much of the body as drawn they cover.
+    func hitShapes(_ g: [float4x4]) -> [HitCapsule] {
+        let a = rig
+        func at(_ j: Int) -> float3 { g[j].translation }
+        /// A point fixed to a joint, given where it is in the bind pose.
+        func carried(_ j: Int, _ bindPoint: float3) -> float3 { (g[j] * a.invBind[j]).transformPoint(bindPoint) }
+        let skull = carried(a.head, Presenter.skullCentre)
+        var shapes = [
+            HitCapsule(a: skull, b: skull, radius: 0.145, zone: 0),
+            HitCapsule(a: at(a.hips), b: at(a.spine2), radius: 0.17, zone: 1),
+            HitCapsule(a: at(a.lArm), b: at(a.rArm), radius: 0.11, zone: 1),
+        ]
+        for (arm, fore, hand, middle) in [(a.lArm, a.lFore, a.lHand, a.lMiddle), (a.rArm, a.rFore, a.rHand, a.rMiddle)] {
+            shapes.append(HitCapsule(a: at(arm), b: at(fore), radius: 0.085, zone: 1))
+            shapes.append(HitCapsule(a: at(fore), b: at(hand), radius: 0.06, zone: 1))
+            shapes.append(HitCapsule(a: at(hand), b: at(middle) * 2 - at(hand), radius: 0.06, zone: 1))
+        }
+        for (up, leg, foot, toe) in [(a.lUp, a.lLeg, a.lFoot, a.lToe), (a.rUp, a.rLeg, a.rFoot, a.rToe)] {
+            shapes.append(HitCapsule(a: at(up), b: at(leg), radius: 0.11, zone: 2))
+            shapes.append(HitCapsule(a: at(leg), b: at(foot), radius: 0.08, zone: 2))
+            shapes.append(HitCapsule(a: at(foot), b: carried(toe, a.bindGlobal[toe].translation + float3(0.09, 0, 0)), radius: 0.06, zone: 2))
+        }
+        return shapes
+    }
+
+    /// Solves both arms onto the weapon and closes the hands around it. `gun` maps weapon space to rig space.
+    /// How far the off hand's wrist ended up from where it was going, the last time a soldier's arms were solved:
+    /// more than a centimetre or so means the arm couldn't reach the gun.
+    private(set) var lastSupportMiss: Float = 0
+
+    /// `grasp` closes the off hand's fingers round a long gun's handguard one by one; worth it only up close.
+    private func holdWeapon(_ w: WeaponDef, gun: float4x4, leftPole: float3, rightPole: float3, firstPerson: Bool = false,
+                            grasp: Bool = true, pose: inout Pose, globals g: inout [float4x4]) {
+        let a = rig
+        let grip = w.grip
+        for f in closedHands[w.kind.rawValue] { pose.q[f.joint] = f.q }
+        var leftWrist = gun.transformPoint(w.support + grip.left.wrist(leftHand: true))
+        let rightWrist = gun.transformPoint(grip.right.wrist(leftHand: false))
+        let rightFingers = gun.transformDir(grip.right.fingers), rightThumb = gun.transformDir(grip.right.thumb)
+        a.solveTwoBone(upper: a.rArm, lower: a.rFore, end: a.rHand, target: rightWrist, pole: rightPole, pose: &pose, globals: &g)
+        // In first person the wrist bends no more than the gun allows off the hand's own line: the elbow goes where that
+        // puts it, and the shoulder, out of sight behind the eye, moves to wherever the upper arm then reaches from. (Seen
+        // from outside, a shoulder can't move, so other soldiers keep the plain solve.)
+        let straight = a.straightForearm(hand: a.rHand, middle: a.rMiddle, index: a.rIndex, pinky: a.rPinky, fingers: rightFingers, thumbSide: rightThumb)
+        let natural = normalize(g[a.rHand].translation - g[a.rFore].translation)
+        if firstPerson && acos(simd_clamp(dot(straight, natural), -1, 1)) > w.viewWristBend + 0.01 {
+            let axis = cross(straight, natural)
+            let forearm = length_squared(axis) > 1e-10 ? simd_quatf(angle: w.viewWristBend, axis: normalize(axis)).act(straight) : straight
+            let upperLength = length(g[a.rFore].translation - g[a.rArm].translation)
+            let elbow = rightWrist - forearm * length(g[a.rHand].translation - g[a.rFore].translation)
+            let shoulder = elbow + normalize(g[a.rArm].translation - elbow) * upperLength
+            pose.t[a.rArm] = g[a.parents[a.rArm]].inverse.transformPoint(shoulder)
+            a.globals(from: pose, into: &g)
+            a.solveTwoBone(upper: a.rArm, lower: a.rFore, end: a.rHand, target: rightWrist, pole: elbow - shoulder, pose: &pose, globals: &g)
+        }
+        a.orientHand(hand: a.rHand, middle: a.rMiddle, index: a.rIndex, pinky: a.rPinky, fingers: rightFingers,
+                     thumbSide: rightThumb, pose: &pose, globals: &g)
+        func solveLeft() {
+            a.solveTwoBone(upper: a.lArm, lower: a.lFore, end: a.lHand, target: leftWrist, pole: leftPole, pose: &pose, globals: &g)
+            a.orientHand(hand: a.lHand, middle: a.lMiddle, index: a.lIndex, pinky: a.lPinky, fingers: gun.transformDir(grip.left.fingers),
+                         thumbSide: gun.transformDir(grip.left.thumb), pose: &pose, globals: &g)
+            lastSupportMiss = length(g[a.lHand].translation - leftWrist)
+        }
+        solveLeft()
+        // On a pistol the off hand goes directly under the middle of the grip hand's fist, its palm up against the
+        // fist's underside, so from behind the gun the grip hand hides it.
+        if w.kind == .pistol || w.kind == .heavyPistol {
+            let toWeapon = gun.inverse
+            func palmCentre(_ hand: Int, _ middle: Int) -> float3 {
+                toWeapon.transformPoint(g[hand].translation + (g[middle].translation - g[hand].translation) * 0.55)
+            }
+            let fist = rightFingerJoints.map { toWeapon.transformPoint(g[$0].translation) } + [palmCentre(a.rHand, a.rMiddle)]
+            let middle = fist.reduce(float3.zero, +) / Float(fist.count)
+            // Finger joints are a finger's thickness inside the skin, and a palm's middle half a hand's.
+            let want = float3(middle.x, fist.map(\.y).min()! - Presenter.underFistDrop, middle.z)
+            for _ in 0..<3 {
+                let off = want - palmCentre(a.lHand, a.lMiddle)
+                if length(off) < 0.0005 { break }
+                leftWrist += gun.transformDir(off)
+                solveLeft()
+            }
+        }
+        // Under a handguard, fit the off hand to the gun's real shape: slide it along its palm until the nearest
+        // finger or the palm just touches, so none sinks in and none hangs off in the air.
+        guard !w.isHandgun, !handguards[w.kind.rawValue].isEmpty else { return }
+        let palmToGun = gun.transformDir(normalize(cross(normalize(grip.left.fingers), grip.left.thumb)))
+        let toWeapon = gun.inverse
+        for _ in 0..<3 {
+            let gap = supportHandGap(w, toWeapon: toWeapon, globals: g)
+            // Nowhere near the handguard (the arm couldn't reach it): nothing to fit.
+            if (gap > 0.001 && gap < 0.0045) || abs(gap) > 0.05 { break }
+            leftWrist -= palmToGun * (0.0025 - gap)
+            solveLeft()
+        }
+        if grasp { graspHandguard(w, toWeapon: toWeapon, pose: &pose, globals: &g) }
+    }
+
+    /// How far the off hand's nearest finger joint or palm is from the handguard's surface, less its own thickness:
+    /// negative when it sinks in.
+    private func supportHandGap(_ w: WeaponDef, toWeapon: float4x4, globals g: [float4x4]) -> Float {
+        let guard_ = handguards[w.kind.rawValue]
+        var worst = Float.greatestFiniteMagnitude
+        func test(_ p: float3, _ radius: Float) {
+            let q = toWeapon.transformPoint(p)
+            guard let s = guard_.min(by: { abs($0.x - q.x) < abs($1.x - q.x) }), abs(s.x - q.x) < 0.012 else { return }
+            worst = Swift.min(worst, Presenter.ellipseDistance(float2(q.y, q.z) - s.center, s.radius) - radius)
+        }
+        let palm = g[rig.lHand].translation + (g[rig.lMiddle].translation - g[rig.lHand].translation) * 0.55
+        test(palm, 0.014)
+        for j in leftFingerJoints { test(g[j].translation, 0.0095) }
+        return worst
+    }
+
+    private lazy var leftFingerJoints: [Int] = ["Index", "Middle", "Ring", "Pinky", "Thumb"].flatMap { f in
+        (1...3).compactMap { rig.names.firstIndex(of: "LeftHand\(f)\($0)") }
+    }
+
+    /// The grip hand's four fingers, which make its fist.
+    private lazy var rightFingerJoints: [Int] = ["Index", "Middle", "Ring", "Pinky"].flatMap { f in
+        (1...3).compactMap { rig.names.firstIndex(of: "RightHand\(f)\($0)") }
+    }
+
+    /// How far below the grip hand's lowest finger joint the middle of the off hand's palm sits, cupped under a pistol:
+    /// a finger's half thickness, half a palm's, and a few millimetres between.
+    static let underFistDrop: Float = 0.029
+
+    /// Each long gun's cross-section, a centimetre at a time for a hand's width either side of where the off hand
+    /// goes: the ellipse that bounds the gun there, in weapon space (y, z). Handguns have none.
+    private lazy var handguards: [[(x: Float, center: float2, radius: float2)]] = WeaponDef.all.map { w in
+        guard !w.isHandgun else { return [] }
+        let tris = Presenter.weaponTriangles(w, models: renderer.models)
+        return stride(from: w.support.x - 0.07, through: w.support.x + 0.07, by: 0.01).compactMap { x in
+            Presenter.section(tris, at: x).map { (x: x, center: ($0.lo + $0.hi) * 0.5, radius: simd_max(($0.hi - $0.lo) * 0.5, float2(repeating: 0.004))) }
+        }
+    }
+
+    /// Roughly how far a point is outside an ellipse centred on the origin (negative inside): exact along its axes.
+    static func ellipseDistance(_ p: float2, _ r: float2) -> Float {
+        let k = length(p / r)
+        let g = length(p / (r * r))
+        return g > 1e-6 ? (k - 1) * k / g : -Swift.min(r.x, r.y)
+    }
+
+    /// A weapon model's triangles in weapon space, three points each.
+    static func weaponTriangles(_ w: WeaponDef, models: ModelLibrary) -> [float3] {
+        let model = models.model(w.model)
+        let n = model.vertexBuffer.length / MemoryLayout<Vertex>.stride
+        let v = model.vertexBuffer.contents().bindMemory(to: Vertex.self, capacity: n)
+        let ni = model.indexBuffer.length / 4
+        let idx = model.indexBuffer.contents().bindMemory(to: UInt32.self, capacity: ni)
+        return (0..<ni).map { i in
+            let p = v[Int(idx[i])]
+            return w.align.transformPoint(float3(p.px, p.py, p.pz))
+        }
+    }
+
+    /// Where triangles cross the plane at `x`, as the bounds of the crossing in (y, z).
+    static func section(_ tris: [float3], at x: Float) -> (lo: float2, hi: float2)? {
+        var lo = float2(repeating: .greatestFiniteMagnitude), hi = -lo
+        var t = 0
+        while t + 2 < tris.count {
+            for (a, b) in [(tris[t], tris[t + 1]), (tris[t + 1], tris[t + 2]), (tris[t + 2], tris[t])] where (a.x - x) * (b.x - x) <= 0 && a.x != b.x {
+                let p = a + (b - a) * ((x - a.x) / (b.x - a.x))
+                lo = simd_min(lo, float2(p.y, p.z))
+                hi = simd_max(hi, float2(p.y, p.z))
+            }
+            t += 3
+        }
+        return lo.x < hi.x ? (lo, hi) : nil
+    }
+
+    /// The fingers' local rotations for each weapon's two holds, worked out once from the bind pose.
+    private lazy var closedHands: [[(joint: Int, q: simd_quatf)]] = WeaponDef.all.map { w in
+        closedHand("Left", shape: w.grip.left.shape) + closedHand("Right", shape: w.grip.right.shape)
+    }
+
+    private func closedHand(_ side: String, shape: WeaponDef.HandShape) -> [(joint: Int, q: simd_quatf)] {
+        let a = rig
+        let joint = { (name: String) in a.names.firstIndex(of: "\(side)Hand\(name)")! }
+        let position = { (j: Int) in a.bindGlobal[j].translation }
+        let bind = { (j: Int) in simd_quatf(a.bindGlobal[j]) }
+        let hand = a.names.firstIndex(of: "\(side)Hand")!
+        // The hand's axes, as in orientHand; the fingers then close about the thumb-side axis.
+        let along = normalize(position(joint("Middle1")) - position(hand))
+        let across = normalize(cross(along, position(joint("Index1")) - position(joint("Pinky1"))))
+        let palm = side == "Left" ? across : -across
+        let thumbSide = cross(across, along)
+
+        var out: [(joint: Int, q: simd_quatf)] = []
+        func append(_ chain: [Int], _ turns: [simd_quatf]) {
+            var parent = bind(hand)
+            for (j, turn) in zip(chain, turns) {
+                let world = turn * bind(j)
+                out.append((j, simd_normalize(parent.inverse * world)))
+                parent = world
+            }
+        }
+        let none = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+        for (name, curl) in [("Index", shape.index), ("Middle", shape.fingers), ("Ring", shape.fingers), ("Pinky", shape.fingers)] {
+            out += fingerTurns(side, name, curl: curl)
+        }
+        // The thumb doesn't hinge like the fingers: each segment turns by the least that aims it.
+        let thumb = (1...3).map { joint("Thumb\($0)") }
+        let rest = [normalize(position(thumb[1]) - position(thumb[0])), normalize(position(thumb[2]) - position(thumb[1])),
+                    bind(thumb[2]).act(float3(0, 1, 0))]
+        let aims = [shape.thumb.0, shape.thumb.1, shape.thumb.2]
+        var turn = none
+        let turns = (0..<3).map { k -> simd_quatf in
+            let aim = normalize(along * aims[k].x + thumbSide * aims[k].y + palm * aims[k].z)
+            turn = simd_quatf(from: turn.act(rest[k]), to: aim) * turn
+            return turn
+        }
+        append(thumb, turns)
+        return out
+    }
+
+    /// One finger's local joint rotations, base first, closed by `curl` degrees at each knuckle. Spread in the bind
+    /// pose, the fingers lie together when closed: each swings toward its neighbours first.
+    private func fingerTurns(_ side: String, _ name: String, curl: float3) -> [(joint: Int, q: simd_quatf)] {
+        let a = rig
+        let joint = { (n: String) in a.names.firstIndex(of: "\(side)Hand\(n)")! }
+        let position = { (j: Int) in a.bindGlobal[j].translation }
+        let bind = { (j: Int) in simd_quatf(a.bindGlobal[j]) }
+        let hand = a.names.firstIndex(of: "\(side)Hand")!
+        let along = normalize(position(joint("Middle1")) - position(hand))
+        let across = normalize(cross(along, position(joint("Index1")) - position(joint("Pinky1"))))
+        let palm = side == "Left" ? across : -across
+        let curlAxis = cross(along, palm)
+        let inward: Float = ["Index": -6, "Middle": 5, "Ring": 12, "Pinky": 12][name] ?? 0
+        var turn = simd_quatf(angle: inward * .pi / 180, axis: across)
+        var parent = bind(hand)
+        return (1...3).map { k -> (joint: Int, q: simd_quatf) in
+            let j = joint("\(name)\(k)")
+            turn = simd_quatf(angle: curl[k - 1] * .pi / 180, axis: curlAxis) * turn
+            let world = turn * bind(j)
+            defer { parent = world }
+            return (j, simd_normalize(parent.inverse * world))
+        }
+    }
+
+    /// Under a handguard, each finger of the off hand closes from the hold's own shape toward a full wrap, as far as
+    /// the gun lets it: for each long gun and finger, the joint rotations at each step of the way.
+    private static let graspSteps = 8
+    private lazy var graspTable: [[[[(joint: Int, q: simd_quatf)]]]] = WeaponDef.all.map { w in
+        guard !w.isHandgun else { return [] }
+        let open = w.grip.left.shape
+        return ["Index", "Middle", "Ring", "Pinky"].map { name in
+            let from = name == "Index" ? open.index : open.fingers
+            let wrap = name == "Index" ? float3(48, 62, 40) : float3(56, 72, 46)
+            return (0...Presenter.graspSteps).map { k in fingerTurns("Left", name, curl: from + (wrap - from) * (Float(k) / Float(Presenter.graspSteps))) }
+        }
+    }
+
+    /// Closes each finger of the off hand round a long gun's handguard until it touches.
+    private func graspHandguard(_ w: WeaponDef, toWeapon: float4x4, pose: inout Pose, globals g: inout [float4x4]) {
+        let fingers = graspTable[w.kind.rawValue], guard_ = handguards[w.kind.rawValue]
+        guard !fingers.isEmpty, !guard_.isEmpty else { return }
+        func clearance(_ p: float3, _ radius: Float) -> Float {
+            let q = toWeapon.transformPoint(p)
+            guard let s = guard_.min(by: { abs($0.x - q.x) < abs($1.x - q.x) }), abs(s.x - q.x) < 0.012 else { return .greatestFiniteMagnitude }
+            return Presenter.ellipseDistance(float2(q.y, q.z) - s.center, s.radius) - radius
+        }
+        for steps in fingers {
+            // From the most closed back toward open, the first that keeps every joint and the tip off the gun.
+            var chosen = 0
+            for k in stride(from: steps.count - 1, through: 0, by: -1) {
+                var parent = g[rig.parents[steps[k][0].joint]]
+                var worst = Float.greatestFiniteMagnitude
+                var last = parent
+                for (j, q) in steps[k] {
+                    let world = parent * float4x4(q: q, t: pose.t[j])
+                    worst = Swift.min(worst, clearance(world.translation, 0.0095))
+                    last = parent
+                    parent = world
+                }
+                // The fingertip, a pad's length on past the last knuckle.
+                let tipDir = normalize(parent.translation - last.translation)
+                worst = Swift.min(worst, clearance(parent.translation + tipDir * 0.02, 0.008))
+                if worst > 0.0015 {
+                    chosen = k
+                    break
+                }
+            }
+            for (j, q) in steps[chosen] { pose.q[j] = q }
+        }
+        rig.globals(from: pose, into: &g)
+    }
+
+    private func characterID(of s: Soldier) -> String {
+        s.id >= Presenter.lineUpIDBase ? CharacterRoster.all[s.id - Presenter.lineUpIDBase].id : game.characterIDs[s.id]
+    }
+
+    /// `distance` from the camera picks a lighter version of an outfit that has them (`HumanRig.outfit(id:distance:)`);
+    /// nil is the full one, for the line-up, the cards and the first-person view.
+    private func outfit(for s: Soldier, distance: Float? = nil) -> Outfit {
+        if let o = rig.outfit(id: characterID(of: s), distance: distance) { return o }
+        let list = rig.outfits[s.team.rawValue]
+        return list[s.id % list.count]
+    }
+
+    /// The selected character steps out of the row and turns to show their gear.
+    private func updateLineUp(dt: Float) {
+        lineUpTime += dt
+        for (i, s) in lineUpSoldiers.enumerated() {
+            let front: Float = i == lineUpSelected ? 0.55 : i == lineUpHovered ? 0.2 : 0
+            s.pos.x = lineUpOrigin.x + Presenter.lineUpX[i]
+            s.pos.y = lineUpOrigin.y
+            s.pos.z = damp(s.pos.z, lineUpOrigin.z + front, 7, dt)
+            let turned = i == lineUpSelected ? sin(lineUpTime * 0.9) * 0.75 : -Presenter.lineUpX[i] * 0.06
+            s.yaw = damp(s.yaw, .pi + turned, 5, dt)
+        }
+    }
+
+    /// How far the chest turns for a weapon, about the vertical, negative bringing the left shoulder forward: a rifle
+    /// stance for long guns, square on behind a pistol held out in both hands.
+    static func stanceBlade(_ w: WeaponDef) -> Float { w.isHandgun ? 0 : -0.55 }
+
+    /// Where a soldier holds their gun, from the middle of the shoulders, in the body's own space (forward, up, right):
+    /// a long gun's grip just below the shoulder with its stock in the right shoulder; a pistol out in front at
+    /// shoulder height.
+    static func heldGunOffset(_ w: WeaponDef) -> float3 { w.isHandgun ? float3(0.42, -0.07, 0.04) : float3(0.25, -0.075, 0.085) }
+
+    /// Weapon-space-to-model-space. Weapon +X = model +X (forward), origin at the firing grip.
+    private func gunModelSpace(_ s: Soldier, globals g: [float4x4]) -> float4x4 {
+        let la = g[rig.lArm].translation, ra = g[rig.rArm].translation
+        let mid = (la + ra) * 0.5
+        let aim = float4x4(rotationZ: s.pitch + s.anim.fireKick * 0.06)
+        let w = s.heldWeapon
+        var local = Presenter.heldGunOffset(w)
+        if s.reloadT > 0 {
+            local += float3(-0.08, -0.12, 0)
+        } else if s.drawT > 0 {
+            local += float3(-0.1, -0.18, 0)
+        }
+        local.x -= s.anim.fireKick * 0.035
+        return float4x4(translation: mid + aim.transformDir(local)) * aim
+    }
+
+    /// A gun's model in a finish: the plain one for 0, or for a finish that isn't that gun's.
+    func weaponModel(_ kind: WeaponKind, skin: UInt8) -> Model {
+        guard skin != 0, let finish = WeaponSkin.skin(skin), finish.kind == kind else { return weaponModels[kind.rawValue] }
+        if let made = skinnedWeaponModels[skin] { return made }
+        let made = renderer.models.model(WeaponDef.def(kind).model, skin: finish.folder)
+        skinnedWeaponModels[skin] = made
+        return made
+    }
+    private var skinnedWeaponModels: [UInt8: Model] = [:]
+    private var lastSkinLoad = 0.0
+
+    /// The flashbang: long and slender where the frag is round. It lies along its own +X as the frag does, and is
+    /// held about its middle.
+    private lazy var flashModel = renderer.models.model("flashbang")
+    static let flashAlign = float4x4(translation: float3(0.0205, 0.004, -0.005)) * float4x4(rotationZ: .pi / 2)
+
+    /// What is drawn in a soldier's hand for the weapon they hold, and how it sits there.
+    private func inHand(_ s: Soldier, _ w: WeaponDef) -> (model: Model, align: float4x4) {
+        if w.kind == .frag && s.flashInHand { return (flashModel, Presenter.flashAlign) }
+        return (weaponModel(w.kind, skin: s.weaponSkins[w.kind.rawValue]), w.align)
+    }
+
+    /// Loads the finishes a soldier has on their guns before any is in hand, one at a time and not many a second,
+    /// so that the first sight of one doesn't hitch. There are too many to keep them all loaded.
+    private func readyFinishes(of s: Soldier) {
+        guard s.weaponSkins.contains(where: { $0 != 0 && skinnedWeaponModels[$0] == nil }) else { return }
+        let now = CACurrentMediaTime()
+        guard now - lastSkinLoad > 0.05 else { return }
+        lastSkinLoad = now
+        if let id = s.weaponSkins.first(where: { $0 != 0 && skinnedWeaponModels[$0] == nil }), let skin = WeaponSkin.skin(id) {
+            _ = weaponModel(skin.kind, skin: id)
+        }
+    }
+
+    /// The red bandana of someone who has reached level 100, fitted to their character's head, and where on the
+    /// body it goes: a model is stood on the middle of its base when it is loaded.
+    private var bandanas: [String: (model: Model, place: float4x4)] = [:]
+    private lazy var bandanaPlaces: [String: [Float]] = {
+        let file = AssetPath.root.appendingPathComponent("human/bandana.json")
+        return (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String: [Float]].self, from: $0) } ?? [:]
+    }()
+    private func bandana(for s: Soldier) -> (model: Model, place: float4x4)? {
+        let id = characterID(of: s)
+        if let made = bandanas[id] { return made }
+        let name = "bandana_" + id
+        guard let at = bandanaPlaces[id], at.count == 3,
+              FileManager.default.fileExists(atPath: AssetPath.root.appendingPathComponent("models/\(name)/\(name).gltf").path) else { return nil }
+        let made = (renderer.models.model(name), float4x4(translation: float3(at[0], at[1], at[2])))
+        bandanas[id] = made
+        return made
+    }
+
+    /// Guns to draw by themselves for the menus this frame: each a name for its picture, the gun, its finish, and
+    /// how far it is turned from side on.
+    var showcases: [(id: String, kind: WeaponKind, skin: UInt8, turn: Float)] = []
+
+    /// Puts a gun at the origin, about one unit long with its muzzle to the right, turned about the upright.
+    private func showcaseMatrix(_ w: WeaponDef, _ model: Model, turn: Float) -> float4x4 {
+        var low = float3(repeating: .greatestFiniteMagnitude), high = -low
+        for x in [model.bounds.min.x, model.bounds.max.x] {
+            for y in [model.bounds.min.y, model.bounds.max.y] {
+                for z in [model.bounds.min.z, model.bounds.max.z] {
+                    let p = w.align.transformPoint(float3(x, y, z))
+                    low = simd_min(low, p)
+                    high = simd_max(high, p)
+                }
+            }
+        }
+        let size = high - low
+        // Long guns fill the width; a pistol is as tall as it is long, and is fitted by its height.
+        let scale = 1 / Swift.max(size.x, size.y * 2.1, 0.001)
+        return float4x4(rotationY: turn) * float4x4(scale: float3(repeating: scale)) * float4x4(translation: -(low + high) * 0.5) * w.align
+    }
+
+    private func rootMatrix(_ s: Soldier) -> float4x4 {
+        if let at = s.anim.drawnPos { return float4x4(translation: at) * float4x4(rotationY: s.anim.drawnYaw + .pi / 2) }
+        return float4x4(translation: s.pos) * float4x4(rotationY: s.yaw + .pi / 2)
+    }
+
+    /// On the host, someone playing from another machine moves a command at a time: at their frame rate, not this
+    /// screen's, so at 60 a second on a screen drawing 120, or less evenly than that. Their body is drawn carried
+    /// along at the speed they are going and drawn back toward where they really are, which is never more than a
+    /// step away. Where they really are is still what is shot at.
+    private func followRemote(_ s: Soldier, dt: Float) {
+        guard game.role == .host, s.remoteControlled, s.alive, dt > 0 else {
+            s.anim.drawnPos = nil
+            return
+        }
+        guard var at = s.anim.drawnPos, length(at - s.pos) < 1.5 else {
+            s.anim.drawnPos = s.pos
+            s.anim.drawnYaw = s.yaw
+            s.anim.drawnPitch = s.pitch
+            return
+        }
+        at += float3(s.vel.x, 0, s.vel.z) * dt
+        let along = 1 - exp(-dt * 18), up = 1 - exp(-dt * 40), turn = 1 - exp(-dt * 45)
+        at.x += (s.pos.x - at.x) * along
+        at.z += (s.pos.z - at.z) * along
+        at.y += (s.pos.y - at.y) * up
+        s.anim.drawnPos = at
+        s.anim.drawnYaw = wrapAngle(s.anim.drawnYaw + wrapAngle(s.yaw - s.anim.drawnYaw) * turn)
+        s.anim.drawnPitch += (s.pitch - s.anim.drawnPitch) * turn
+    }
+
+    /// Between the eyes in the bind pose, in the soldier's own space (x forward, y up): the skull's middle is at
+    /// (0.03, 1.68, 0).
+    static let eyesInBind = float3(0.1, 1.7, 0)
+
+    /// Where a soldier's eyes are as their body is drawn, which way they look and which way is up for them: the view
+    /// from inside a head that is falling.
+    private func fallenEyes(_ s: Soldier) -> (eye: float3, forward: float3, up: float3)? {
+        guard s.anim.globals.count > rig.head else { return nil }
+        let head = rootMatrix(s) * (s.anim.globals[rig.head] * rig.invBind[rig.head])
+        let eye = head.transformPoint(Presenter.eyesInBind)
+        let ahead = head.transformPoint(Presenter.eyesInBind + float3(1, 0, 0)) - eye
+        let above = head.transformPoint(Presenter.eyesInBind + float3(0, 1, 0)) - eye
+        guard length(ahead) > 0.01, length(above) > 0.01 else { return nil }
+        return (eye, normalize(ahead), normalize(above))
+    }
+
+    // MARK: highlight cards
+
+    /// A stand-in for each character on the cards, kept away from the match so it can stand still and breathe.
+    private var portraitSoldiers: [String: Soldier] = [:]
+    private var portraitTime: Float = 0
+
+    /// `sad` is for the worst card: looking at the floor with the gun hanging down, turned a little further away.
+    private func portraitSoldier(_ id: String, outfit: String, sad: Bool) -> Soldier? {
+        if let s = portraitSoldiers[id] { return s }
+        guard let index = CharacterRoster.all.firstIndex(where: { $0.id == outfit }) else { return nil }
+        let c = CharacterRoster.all[index]
+        let s = Soldier(id: Presenter.lineUpIDBase + index, name: c.name, team: c.team, isPlayer: false)
+        s.give(WeaponDef.teamRifle(c.team))
+        s.slot = 0
+        s.drawT = 0
+        s.pos = .zero
+        s.yaw = .pi + (sad ? 0.75 : 0.5)
+        s.pitch = sad ? Presenter.sadPitch : 0
+        // Settle into the stance before anyone sees it.
+        for _ in 0..<30 { updatePose(s, dt: 1 / 30) }
+        portraitSoldiers[id] = s
+        return s
+    }
+
+    static let sadPitch: Float = -0.75
+
+    private func addPortraits(_ f: RenderFrame, dt: Float) {
+        guard !showLineUp, !showMenuCamera, game.highlightAge != nil else { return }
+        portraitTime += dt
+        // Only the cards on the screen: the best, then at the end of a match the worst on its own.
+        let shown = game.worstAge == nil ? game.bestCards : game.worstCard.map { [$0] } ?? []
+        var done = Set<String>()
+        for h in shown {
+            let id = game.portraitID(of: h)
+            let sad = h.kind == .worstKD
+            guard done.insert(id).inserted, let s = portraitSoldier(id, outfit: game.portraitOutfit(of: h), sad: sad) else { continue }
+            // Breathing, and for the worst card more slowly.
+            s.yaw = .pi + (sad ? 0.75 : 0.5) + sin(portraitTime * (sad ? 0.35 : 0.7) + Float(s.id)) * 0.09
+            updatePose(s, dt: dt)
+            let root = rootMatrix(s)
+            let baked = float4(0.03, 0.03, 0.03, 1)
+            let gun = s.heldWeapon
+            let gunMatrix = root * gunModelSpace(s, globals: s.anim.globals) * gun.align
+            let color = sad ? float4(0.3, 0.4, 0.58, 1) : s.team.color
+            f.portraits.append(PortraitRequest(
+                id: id,
+                skin: SkinItem(matrix: root, palette: s.anim.palette, outfit: outfit(for: s), baked: baked, dualQuaternion: true),
+                gun: DrawItem(model: weaponModels[gun.kind.rawValue], matrix: gunMatrix, baked: baked),
+                rim: float3(color.x, color.y, color.z),
+                light: sad ? 0.55 : 1))
+        }
+    }
+
+    // MARK: spectating
+
+    /// Living teammates, or anyone still alive if the whole team is down.
+    private var teammatesFirst: [Soldier] {
+        let team = game.player.team
+        let mates = game.soldiers.filter { $0.alive && $0.team == team }
+        return mates.isEmpty ? game.soldiers.filter { $0.alive } : mates
+    }
+
+    /// Who the next and previous keys go through. Against bots that carries on to the other team once it has been
+    /// through the teammates, so there's always someone to switch to. Online a dead player could tell their team what
+    /// they see, so it stays with teammates while any are alive.
+    private var spectateCandidates: [Soldier] {
+        let first = teammatesFirst
+        guard game.role == .offline else { return first }
+        return first + game.soldiers.filter { s in s.alive && !first.contains { $0 === s } }
+    }
+
+    /// Moves to the next or previous person to watch, cutting short the look at the player's own body.
+    func spectateNext(_ step: Int = 1) {
+        let list = spectateCandidates
+        guard !list.isEmpty else { return }
+        if let current = list.firstIndex(where: { $0 === spectated }) {
+            spectated = list[(current + step + list.count) % list.count]
+        } else {
+            spectated = step > 0 ? list.first : list.last
+        }
+        deathCamT = Swift.max(deathCamT, Presenter.deathOrbitTime)
+    }
+
+    /// Changes how the dead watch. It doesn't cut the fall short: the new view is what comes after it.
+    func cycleSpectateMode() {
+        spectateMode = spectateMode.next
+    }
+
+    /// The player has just died and is still looking out of their own eyes as they fall. Nothing they press moves
+    /// the view on until that is over: they are usually mid-click when they die.
+    var falling: Bool {
+        !game.player.alive && !showLineUp && !showMenuCamera && deathCamT < Presenter.deathOrbitTime
+    }
+
+    /// Ends the fall at once, for tests that go straight to spectating.
+    func endFall() {
+        deathCamT = Swift.max(deathCamT, Presenter.deathOrbitTime)
+    }
+
+    /// `look` is yaw and pitch to add; `move` is right, up and forward, each from -1 to 1. It goes through walls.
+    func flyFreeCamera(look: float2, move: float3, fast: Bool, dt: Float) {
+        guard freeCameraPlaced else { return }
+        freeYaw = wrapAngle(freeYaw + look.x)
+        freePitch = simd_clamp(freePitch + look.y, -1.5, 1.5)
+        let forward = viewForward(yaw: freeYaw, pitch: freePitch)
+        let right = float3(cos(freeYaw), 0, -sin(freeYaw))
+        freeEye += (right * move.x + float3(0, 1, 0) * move.y + forward * move.z) * (fast ? 24 : 10) * dt
+        let area = game.map.playArea
+        freeEye.x = simd_clamp(freeEye.x, area.min.x - 15, area.max.x + 15)
+        freeEye.y = simd_clamp(freeEye.y, 0.3, 45)
+        freeEye.z = simd_clamp(freeEye.z, area.min.z - 15, area.max.z + 15)
+    }
+
+    /// Who to watch this frame. When someone being watched dies, it moves to whoever is closest to them.
+    private func spectateSubject() -> Soldier? {
+        if let s = spectated, s.alive, game.soldiers.contains(where: { $0 === s }) { return s }
+        let from = spectated?.pos ?? game.player.pos
+        spectated = teammatesFirst.min { length_squared($0.pos - from) < length_squared($1.pos - from) }
+        return spectated
+    }
+
+    private func updateLightProbe(_ s: Soldier, dt: Float) {
+        s.lightTimer -= dt
+        guard s.lightTimer <= 0 else { return }
+        s.lightTimer = 0.2 + Float(s.id) * 0.01
+        let p = s.pos + float3(0, 1.9, 0)
+        let vis = game.world.skyVisibility(at: p, samples: lightSamples)
+        var lamp = float3.zero
+        for l in game.map.lamps {
+            let d = length(l.position - p)
+            if d < l.radius && game.world.lineOfSight(p, l.position) {
+                let f = saturate(1 - d / l.radius)
+                lamp += l.color * f * f * 0.55
+            }
+        }
+        s.skyVis = vis * 0.9 + 0.05
+        s.lampLight = lamp
+    }
+
+    // MARK: frame
+
+    func buildFrame(_ f: RenderFrame, dt: Float, cameraSoldierOverride: Soldier? = nil) {
+        f.reset()
+        f.time = game.time
+        f.items.append(contentsOf: staticItems)
+        addPortraits(f, dt: dt)
+
+        let player = game.player!
+        var viewer: Soldier? = player
+        var firstPerson = player.alive
+        if let c = cameraSoldierOverride { viewer = c; firstPerson = c.alive }
+
+        if showLineUp && !lineUpPosesManual { updateLineUp(dt: dt) }
+        let shownSoldiers = showLineUp ? lineUpSoldiers : game.soldiers
+        for s in shownSoldiers {
+            followRemote(s, dt: dt)
+            updatePose(s, dt: dt)
+            updateLightProbe(s, dt: dt)
+        }
+
+        // Camera ------------------------------------------------------------------------
+        var watching: Soldier?
+        if player.alive {
+            deathCamT = 0
+            spectated = nil
+            freeCameraPlaced = false
+        } else if cameraSoldierOverride == nil && !showLineUp && !showMenuCamera {
+            deathCamT += dt
+            let orbiting = deathCamT < Presenter.deathOrbitTime
+            if spectateMode != .free {
+                let s = spectateSubject()
+                watching = orbiting ? nil : s
+                if spectateMode == .firstPerson, let s = watching {
+                    viewer = s
+                    firstPerson = true
+                }
+            }
+        }
+        spectateStatus = SpectateStatus(mode: spectateMode, subject: watching, canSwitch: !player.alive && spectateCandidates.count > 1, falling: falling && cameraSoldierOverride == nil)
+        var eye: float3
+        var yaw: Float
+        var pitch: Float
+        var roll: Float = 0
+        /// Looking out of the player's own head as they fall: their body is not drawn, as in life.
+        var ownEyes = false
+        var targetFov = fieldOfView
+        if showLineUp {
+            eye = lineUpOrigin + float3(0, 1.35, Presenter.lineUpDistance)
+            yaw = 0
+            pitch = -0.11
+            targetFov = 2 * atan(lineUpTanHalfFov) * 180 / .pi
+            scopeFov = targetFov
+            firstPerson = false
+            viewer = nil
+        } else if showMenuCamera {
+            menuOrbit += dt * 0.05
+            let c = game.map.menuCenter
+            let radius = game.map.menuRadius
+            eye = c + float3(cos(menuOrbit) * radius, game.map.menuHeight, sin(menuOrbit) * radius)
+            let to = normalize(c + float3(0, 1, 0) - eye)
+            yaw = atan2(-to.x, -to.z)
+            pitch = asin(to.y)
+            firstPerson = false
+            viewer = nil
+        } else if let v = viewer, firstPerson {
+            // Watching through a remote player's eyes on the host goes by where they are drawn, like their body.
+            eye = v.viewEye + ((v.anim.drawnPos ?? v.pos) - v.pos)
+            yaw = (v.anim.drawnPos == nil ? v.yaw : v.anim.drawnYaw) + v.recoil.x
+            pitch = (v.anim.drawnPos == nil ? v.pitch : v.anim.drawnPitch) + v.recoil.y
+            if v.scoped { targetFov = 17 }
+        } else if !player.alive && cameraSoldierOverride == nil && deathCamT < Presenter.deathOrbitTime, let fallen = fallenEyes(player) {
+            // Just killed: the view stays in their head and goes down with it, turning and tipping as it does. They
+            // have no say in it and no gun in front of them. It leaves where they were looking over a quarter of a
+            // second, so the first thing seen is the lurch of being hit.
+            let w = float3(repeating: smoothstep(0, 0.25, deathCamT))
+            var forward = simd_mix(viewForward(yaw: player.yaw, pitch: player.pitch), fallen.forward, w)
+            forward = length(forward) > 0.01 ? normalize(forward) : fallen.forward
+            let up = simd_mix(float3(0, 1, 0), fallen.up, w)
+            var at = simd_mix(player.viewEye, fallen.eye, w)
+            // Not through a wall the body has fallen against, nor into the ground it lies on.
+            let from = player.eye
+            let reach = at - from
+            let far = length(reach)
+            if far > 0.01, let hit = game.world.raycast(origin: from, dir: reach / far, maxT: far + 0.15) {
+                at = from + reach / far * Swift.max(hit.t - 0.15, 0)
+            }
+            at.y = Swift.max(at.y, game.world.groundHeight(at: at + float3(0, 0.5, 0)) + 0.12)
+            eye = at
+            pitch = asin(simd_clamp(forward.y, -0.985, 0.985))
+            yaw = atan2(-forward.x, -forward.z)
+            // How far the head is tipped over to one side, as the renderer takes it: a turn of its level "up" toward
+            // the right, which looking up or down makes more of.
+            let level = viewForward(yaw: yaw, pitch: pitch)
+            let right = normalize(cross(level, float3(0, 1, 0)))
+            let tilt = atan2(dot(up, right), dot(up, cross(right, level)))
+            roll = atan2(sin(tilt) * cos(pitch), cos(tilt))
+            viewer = player
+            firstPerson = false
+            ownEyes = true
+        } else if !player.alive && spectateMode == .free && cameraSoldierOverride == nil {
+            if !freeCameraPlaced {
+                freeEye = shownEye
+                freeYaw = shownYaw
+                freePitch = shownPitch
+                freeCameraPlaced = true
+            }
+            eye = freeEye
+            yaw = freeYaw
+            pitch = freePitch
+            viewer = nil
+            firstPerson = false
+        } else {
+            // Dead, and done falling: watch someone over the shoulder, or the body from above if there is no one.
+            let subject = watching ?? player
+            let centre = (subject.anim.drawnPos ?? subject.pos) + float3(0, subject.alive ? 1.5 : 0.8, 0)
+            let dir: float3
+            if subject.alive {
+                dir = viewForward(yaw: subject.yaw, pitch: Swift.max(subject.pitch - 0.22, -0.7))
+            } else {
+                let a = deathCamT * 0.55
+                dir = normalize(float3(cos(a), -0.55, sin(a)))
+            }
+            let want: Float = subject.alive ? 3.2 : 3.6
+            var d = want
+            if let h = game.world.raycast(origin: centre, dir: -dir, maxT: want + 0.2) { d = Swift.max(h.t - 0.2, 0.3) }
+            eye = centre - dir * d
+            yaw = atan2(-dir.x, -dir.z)
+            pitch = asin(dir.y)
+            viewer = nil
+            firstPerson = false
+        }
+        // Screen shake
+        if game.shake > 0 {
+            let k = game.shake * 0.045
+            yaw += sin(game.time * 47) * k
+            pitch += cos(game.time * 39) * k
+        }
+        scopeFov = damp(scopeFov == 0 ? targetFov : scopeFov, targetFov, 22, dt)
+        shownEye = eye
+        shownYaw = yaw
+        shownPitch = pitch
+        f.eye = eye
+        f.yaw = yaw
+        f.pitch = pitch
+        f.roll = roll
+        f.fovY = scopeFov * .pi / 180
+        f.vmFovY = Presenter.viewModelFov * .pi / 180
+        for s in showcases {
+            let w = WeaponDef.def(s.kind), model = weaponModel(s.kind, skin: s.skin)
+            f.showcases.append(ShowcaseRequest(id: s.id, item: DrawItem(model: model, matrix: showcaseMatrix(w, model, turn: s.turn), baked: float4(0.04, 0.04, 0.04, 1))))
+        }
+        f.exposure = game.map.environment.exposure
+
+        // Soldiers --------------------------------------------------------------------------
+        for s in shownSoldiers {
+            // Soldiers walk through each other, and in a crowd the camera ends up inside a teammate's head. Enemies stay
+            // visible however close they are: nobody should get shot by someone they can't see.
+            let onTopOfCamera = firstPerson && s.team == viewer?.team && length(float2(s.pos.x - eye.x, s.pos.z - eye.z)) < 0.75
+            let isViewer = (firstPerson && (s === viewer || onTopOfCamera)) || (ownEyes && s === player)
+            let root = rootMatrix(s)
+            let baked = float4(s.lampLight.x, s.lampLight.y, s.lampLight.z, s.skyVis)
+            // The viewer's own body only casts a shadow: the lightest version does. Through a scope a soldier is as
+            // large as one that much nearer, and gets the version that one would.
+            let zoom = tan(scopeFov * .pi / 360) / tan(Presenter.defaultFieldOfView * .pi / 360)
+            let distance: Float? = showLineUp ? lineUpDetail : isViewer ? .greatestFiniteMagnitude : length(s.pos - eye) * Swift.min(zoom, 1)
+            f.skins.append(SkinItem(matrix: root, palette: s.anim.palette, outfit: outfit(for: s, distance: distance),
+                                    baked: baked, visibleInScene: !isViewer, dualQuaternion: true))
+            readyFinishes(of: s)
+            if s.bandanas != 0, Career.wears(s.bandanas, character: characterID(of: s)), s.anim.globals.count > rig.head, let band = bandana(for: s) {
+                let head = root * (s.anim.globals[rig.head] * rig.invBind[rig.head])
+                f.items.append(DrawItem(model: band.model, matrix: head * band.place, baked: baked, visibleInScene: !isViewer))
+            }
+            if s.alive {
+                let w = s.heldWeapon
+                let gunMS = gunModelSpace(s, globals: s.anim.globals)
+                let held = inHand(s, w)
+                let m = root * gunMS * held.align
+                f.items.append(DrawItem(model: held.model, matrix: m, baked: baked, visibleInScene: !isViewer))
+                if s.anim.muzzleFlash > 0 && !isViewer {
+                    let tip = (root * gunMS).transformPoint(w.muzzle)
+                    addFlash(to: &f.particles, at: tip, size: 0.14, right: float3(view: yaw, axis: 0, pitch: pitch), up: float3(view: yaw, axis: 1, pitch: pitch))
+                    f.lights.append(DynamicLight(position: tip, radius: 7, color: float3(9, 6, 3)))
+                }
+            }
+        }
+
+        // Guns on the ground. Lighting is sampled once per gun, the moment it lands.
+        for w in game.worldWeapons {
+            var light = worldWeaponLight[w.id]
+            if light == nil {
+                let vis = game.world.skyVisibility(at: w.pos + float3(0, 0.5, 0), samples: lightSamples)
+                light = float4(0.08, 0.08, 0.08, vis * 0.9 + 0.05)
+                worldWeaponLight[w.id] = light
+            }
+            let def = WeaponDef.def(w.kind)
+            // A short drop as it lands, and it lies on its side.
+            let fall = Swift.max(0, 1 - (game.time - w.bornAt) * 5)
+            let m = float4x4(translation: w.pos + float3(0, 0.045 + fall * fall * 0.7, 0)) * float4x4(rotationY: w.yaw) * float4x4(rotationX: .pi / 2) * def.align
+            f.items.append(DrawItem(model: weaponModels[w.kind.rawValue], matrix: m, baked: light!))
+        }
+        if worldWeaponLight.count > Game.maxWorldWeapons * 2 { worldWeaponLight.removeAll() }
+
+        // Grenades, tumbling until they stop.
+        for g in game.thrownGrenades {
+            let vis = game.world.skyVisibility(at: g.pos + float3(0, 0.3, 0), samples: lightSamples)
+            let spin = float4x4(rotationX: g.spin * 2.3) * float4x4(rotationZ: g.spin * 1.4)
+            // A flashbang is the long, slender one.
+            let m = float4x4(translation: g.pos) * spin * (g.flash ? Presenter.flashAlign : WeaponDef.frag.align)
+            f.items.append(DrawItem(model: g.flash ? flashModel : weaponModels[WeaponKind.frag.rawValue], matrix: m, baked: float4(0.08, 0.08, 0.08, vis * 0.9 + 0.05)))
+        }
+
+        // Charge ---------------------------------------------------------------------------
+        if !showLineUp && (game.bombPlanted || game.bombDropped) {
+            let m = float4x4(translation: game.bombPos) * float4x4(rotationY: 0.5) * float4x4(scale: float3(repeating: 1.5))
+            let vis = game.world.skyVisibility(at: game.bombPos + float3(0, 1.0, 0), samples: lightSamples)
+            f.items.append(DrawItem(model: bombModel, matrix: m, baked: float4(0.2, 0.2, 0.2, vis * 0.9 + 0.05)))
+            if game.bombPlanted {
+                let blink = fmod(game.bombBeep, 0.6) > 0.3 ? Float(1) : 0.15
+                let lp = game.bombPos + float3(0, 0.45, 0)
+                let r = float3(view: yaw, axis: 0, pitch: pitch), u = float3(view: yaw, axis: 1, pitch: pitch)
+                addFlash(to: &f.particles, at: lp, size: 0.14 + blink * 0.12, right: r, up: u, color: float4(5 * blink, 0.2, 0.1, 0))
+                f.lights.append(DynamicLight(position: lp, radius: 2 + blink * 2, color: float3(2.5, 0.2, 0.1) * blink))
+            }
+        }
+
+        // First-person weapon --------------------------------------------------------------
+        if firstPerson, let v = viewer {
+            addViewModel(f, soldier: v, dt: dt)
+        }
+
+        // Glow around the interior lamps
+        do {
+            let r = float3(view: yaw, axis: 0, pitch: pitch), u = float3(view: yaw, axis: 1, pitch: pitch)
+            for l in game.map.lamps {
+                addFlash(to: &f.particles, at: l.position, size: 0.55, right: r, up: u, color: float4(1.5, 1.2, 0.8, 0))
+            }
+        }
+
+        // Effects
+        let view = float4x4.lookAt(eye: eye, target: eye + viewForward(yaw: yaw, pitch: pitch), up: float3(0, 1, 0))
+        let right = float3(view.columns.0.x, view.columns.1.x, view.columns.2.x)
+        let up = float3(view.columns.0.y, view.columns.1.y, view.columns.2.y)
+        game.effects.build(into: f, eye: eye, right: right, up: up)
+        f.damage = saturate(player.hurtFlash) * 0.4 + (player.alive && player.health < 30 ? 0.12 + 0.05 * sin(game.time * 4) : 0)
+        f.flash = game.shake > 0.9 ? float4(1, 0.9, 0.7, (game.shake - 0.9) * 1.8) : .zero
+        // Blinded by a flashbang: white, for as long as it lasts, clearing over the last second or so. It is whoever's
+        // eyes the view is through that counts.
+        let eyes = cameraSoldierOverride ?? (player.alive ? player : nil)
+        if let eyes, eyes.alive, eyes.blind > 0 {
+            let white = pow(Swift.min(1, eyes.blind / 1.3), 0.7) * 0.985
+            if white > f.flash.w { f.flash = float4(1, 1, 1, white) }
+        }
+    }
+
+    private func addFlash(to list: inout [ParticleVertex], at p: float3, size: Float, right: float3, up: float3,
+                          color: float4 = float4(7, 4.4, 1.8, 0)) {
+        let r = right * size, u = up * size
+        func v(_ x: float3, _ a: Float, _ b: Float) -> ParticleVertex {
+            ParticleVertex(px: x.x, py: x.y, pz: x.z, u: a, v: b, mode: 0, r: color.x, g: color.y, b: color.z, a: color.w)
+        }
+        let a = v(p - r + u, 0, 0), b = v(p + r + u, 1, 0), c = v(p + r - u, 1, 1), d = v(p - r - u, 0, 1)
+        list.append(contentsOf: [a, b, c, a, c, d])
+    }
+
+    private func addViewModel(_ f: RenderFrame, soldier s: Soldier, dt frameDt: Float) {
+        guard !s.scoped else { return }
+        let w = s.heldWeapon
+        let dt = Swift.min(frameDt, 1 / 20)
+        if s !== vmSoldier {
+            // Someone new in view: start from rest, not from whatever the last one was doing.
+            vmSoldier = s
+            lastYaw = s.yaw
+            lastPitch = s.pitch
+            lastFireKick = s.anim.fireKick
+            sway = Spring3()
+            kickMove = Spring3()
+            kickTurn = Spring3()
+            strafeRoll = 0
+            wasOnGround = s.onGround
+        }
+        let horizontal = float2(s.vel.x, s.vel.z)
+        let speed = length(horizontal)
+
+        // Walking: the gun bobs in a figure of eight and rolls a little with each step. Standing, it breathes.
+        bobAmount = damp(bobAmount, s.onGround ? saturate(speed / 5.5) : 0, 10, dt)
+        bobPhase += dt * (5.2 + speed * 1.15)
+        let bob = float3(sin(bobPhase) * 0.012, -abs(cos(bobPhase)) * 0.014, 0) * bobAmount
+        let bobRoll = sin(bobPhase) * 0.035 * bobAmount
+        breathT += dt
+        let breath = sin(breathT * 1.7) * (1 - bobAmount)
+
+        // Strafing cants the gun toward the way the soldier moves.
+        let rightward = float2(cos(s.yaw), -sin(s.yaw))
+        strafeRoll = damp(strafeRoll, simd_clamp(dot(horizontal, rightward) / 5.5, -1, 1), 6, dt)
+
+        // Turning: the gun trails the view, then catches up.
+        let dYaw = wrapAngle(s.yaw - lastYaw)
+        let dPitch = s.pitch - lastPitch
+        lastYaw = s.yaw
+        lastPitch = s.pitch
+        let rate = float2(dYaw, dPitch) / Swift.max(frameDt, 1e-3)
+        let trail = simd_clamp(-rate * 0.014, float2(-0.075, -0.055), float2(0.075, 0.055))
+        sway.step(target: float3(trail.x, trail.y, trail.x * 0.7), stiffness: 160, damping: 18, dt: dt)
+
+        // Landing: down and back up.
+        if !wasOnGround && s.onGround { landDip = 1 }
+        wasOnGround = s.onGround
+        landDip = Swift.max(0, landDip - dt * 3.5)
+        let landing = sin(landDip * .pi)
+
+        // Firing: a shove back and the muzzle thrown up, each shot adding to what's left of the last.
+        if s.anim.fireKick > lastFireKick + 0.01 {
+            let heavy: Float = w.kind == .marksman ? 2.4 : w.kind == .heavyPistol ? 2.0 : w.isHandgun ? 1.3 : w.kind == .machineGun ? 0.85 : 1
+            kickMove.v += float3(randf(-0.15, 0.15), 0.2, 1.3) * heavy
+            kickTurn.v += float3(randf(-0.5, 0.5), 1.7, randf(-1.2, 1.2)) * heavy
+        }
+        lastFireKick = s.anim.fireKick
+        kickMove.step(target: .zero, stiffness: 420, damping: 30, dt: dt)
+        kickTurn.step(target: .zero, stiffness: 360, damping: 25, dt: dt)
+
+        var off = w.viewOffset + bob + kickMove.x
+        off += float3(-sway.x.x * 0.32, sway.x.y * 0.3 - landing * 0.025 + breath * 0.0018, 0)
+        var yawTilt = w.viewYaw + sway.x.x + kickTurn.x.x
+        var pitchTilt = w.viewPitch + sway.x.y + kickTurn.x.y + breath * 0.004 - landing * 0.03
+        var rollTilt = bobRoll + strafeRoll * 0.07 + sway.x.z + kickTurn.x.z * 0.6
+        // Reload: lower and tilt the weapon, draw: raise from below.
+        if s.reloadT > 0 {
+            let total = s.reloadTime
+            let t = 1 - s.reloadT / total
+            let k = smoothstep(0, 0.15, t) * (1 - smoothstep(0.85, 1, t))
+            off.y -= 0.07 * k
+            off.x -= 0.04 * k
+            off.z += 0.03 * k
+            pitchTilt += 0.3 * k
+            rollTilt += 0.55 * k
+            yawTilt += 0.15 * k
+        }
+        // The throw: comes up from below to behind the ear, then drives forward out of the hand.
+        if s.throwT > 0 {
+            let t = 1 - s.throwT / Game.throwTime
+            let raise = smoothstep(0, 0.6, t)
+            let thrust = smoothstep(0.62, 1, t)
+            // One already in hand is where it is: it only has to come up to the ear.
+            let from: Float = s.grenadeInHand != 0 ? 0 : -0.2
+            off.y += from * (1 - raise) + 0.04 * raise + 0.03 * thrust
+            off.z += 0.06 * raise - 0.16 * thrust
+            off.x += 0.02 * raise - 0.06 * thrust
+            pitchTilt += 0.35 * raise - 0.7 * thrust
+        }
+        if s.drawT > 0 {
+            let k = s.drawT / w.drawTime
+            off.y -= 0.2 * k * k
+            pitchTilt -= 0.5 * k * k
+            rollTilt += 0.3 * k * k
+        }
+
+        let cam = float4x4(translation: s.viewEye) * float4x4(rotationY: f.yaw) * float4x4(rotationX: f.pitch)
+        let local = float4x4(translation: off)
+            * float4x4(rotationY: .pi / 2 + yawTilt)
+            * float4x4(rotationZ: pitchTilt)
+            * float4x4(rotationX: rollTilt)
+        let gunWorld = cam * local
+        let baked = float4(s.lampLight.x, s.lampLight.y, s.lampLight.z, s.skyVis)
+        let held = inHand(s, w)
+        f.vmItems.append(DrawItem(model: held.model, matrix: gunWorld * held.align, baked: baked))
+
+        // Arms: the soldier's own mesh, with everything but the arms collapsed out of sight. The shoulders are put
+        // about where a real body's are, below and just behind the eye, and turned as in a rifle stance, the left
+        // one forward. The elbows hang down and out, below the frame, so the forearms come up from there.
+        rig.sample(rig.clip("Idle"), time: 0, into: &vmPose)
+        // The upper arms are mostly out of sight, and a little longer than life so the off hand reaches the handguard.
+        vmPose.t[rig.lFore] *= w.viewReach
+        vmPose.t[rig.rFore] *= w.viewReach
+        rig.globals(from: vmPose, into: &vmGlobals)
+        let shoulderMid = (vmGlobals[rig.lArm].translation + vmGlobals[rig.rArm].translation) * 0.5
+        let rigRoot = cam * float4x4(rotationY: .pi / 2) * float4x4(translation: w.viewShoulders)
+            * float4x4(rotationY: w.viewBlade) * float4x4(translation: -shoulderMid)
+        holdWeapon(w, gun: rigRoot.inverse * gunWorld, leftPole: w.viewLeftElbow,
+                   rightPole: w.viewRightElbow, firstPerson: true, pose: &vmPose, globals: &vmGlobals)
+        viewModelHands = (gunWorld, rigRoot, vmGlobals)
+        // Pistols are held in both hands, the left cupped under the grip. A grenade is thrown with the right alone.
+        let id = characterID(of: s)
+        if let arms = w.kind == .frag ? rig.rightArm(id: id) : rig.arms(id: id) {
+            // The character's own detailed arms: nothing else to hide, so every joint keeps its real place, and the
+            // palette stays rigid for dual-quaternion skinning.
+            for j in 0..<rig.jointCount { vmPalette[j] = vmGlobals[j] * rig.invBind[j] }
+            f.vmSkins.append(SkinItem(matrix: rigRoot, palette: vmPalette, outfit: arms, baked: baked, castsShadow: false, dualQuaternion: true))
+        } else {
+            // The body's own mesh, with everything but the arms collapsed out of sight.
+            let hidden = float4x4(translation: vmGlobals[rig.spine2].translation + float3(-0.2, -0.3, 0)) * float4x4(scale: float3(repeating: 0.0001))
+            let visibleArms = w.isHandgun ? rightArmMask : armMask
+            for j in 0..<rig.jointCount {
+                vmPalette[j] = visibleArms[j] ? vmGlobals[j] * rig.invBind[j] : hidden * rig.invBind[j]
+            }
+            f.vmSkins.append(SkinItem(matrix: rigRoot, palette: vmPalette, outfit: outfit(for: s), baked: baked, castsShadow: false))
+        }
+
+        if s.anim.muzzleFlash > 0 {
+            let tip = gunWorld.transformPoint(w.muzzle)
+            let view = float4x4.lookAt(eye: f.eye, target: f.eye + viewForward(yaw: f.yaw, pitch: f.pitch), up: float3(0, 1, 0))
+            let right = float3(view.columns.0.x, view.columns.1.x, view.columns.2.x)
+            let up = float3(view.columns.0.y, view.columns.1.y, view.columns.2.y)
+            let size: Float = w.isHandgun ? 0.028 : 0.042
+            addFlash(to: &f.vmParticles, at: tip, size: size * randf(0.8, 1.3), right: right, up: up, color: float4(3.2, 2.2, 1.0, 0))
+            f.lights.append(DynamicLight(position: s.eye + s.forward * 1.2, radius: 7, color: float3(6, 4, 2)))
+        }
+    }
+
+    private func subtreeMask(_ roots: [Int]) -> [Bool] {
+        (0..<rig.jointCount).map { j in
+            var c = j
+            while c >= 0 {
+                if roots.contains(c) { return true }
+                c = rig.parents[c]
+            }
+            return false
+        }
+    }
+    private lazy var armMask: [Bool] = subtreeMask([rig.lArm, rig.rArm])
+    private lazy var rightArmMask: [Bool] = subtreeMask([rig.rArm])
+}
+
+/// A damped spring on three numbers at once, stepped in small fixed slices so any frame time stays stable.
+struct Spring3 {
+    var x = float3.zero
+    var v = float3.zero
+
+    mutating func step(target: float3, stiffness k: Float, damping c: Float, dt: Float) {
+        var left = dt
+        while left > 0 {
+            let h = Swift.min(left, 1 / 240)
+            v += (k * (target - x) - c * v) * h
+            x += v * h
+            left -= h
+        }
+    }
+}
+
+private extension float3 {
+    /// World axis of a yaw/pitch camera: 0 = right, 1 = up.
+    init(view yaw: Float, axis: Int, pitch: Float) {
+        let f = viewForward(yaw: yaw, pitch: pitch)
+        let r = normalize(cross(f, float3(0, 1, 0)))
+        self = axis == 0 ? r : cross(r, f)
+    }
+}

@@ -1,0 +1,270 @@
+import Foundation
+import simd
+
+/// A frag grenade in flight or lying on the ground. The host decides when it goes off. Clients fly their own copy
+/// from the throw it told them about, purely to draw it, and remove it when told about the blast.
+struct ThrownGrenade {
+    var id: UInt16
+    var owner: Int
+    var pos: float3
+    var vel: float3
+    var fuse: Float = Game.grenadeFuse
+    var spin: Float = 0
+    var resting = false
+    /// A flashbang: it blinds and deafens, and hurts nobody.
+    var flash = false
+}
+
+extension Game {
+    static let grenadePrice = 300
+    static let maxGrenades = 2
+    /// A flashbang costs most of a round's money, and only one can be bought. In a territory match nothing is
+    /// bought: one is given for every `streakForFlash` enemies killed without dying, and two can be held.
+    static let flashPrice = 2000
+    static let maxFlashbangs = 1
+    static let maxFlashbangsEarned = 2
+    static let streakForFlash = 10
+    static let flashFuse: Float = 1.5
+    /// How far away it still blinds, how long it blinds someone looking straight at it from close by, and how far
+    /// and how long it deafens.
+    static let flashRadius: Float = 30
+    static let flashBlindTime: Float = 5
+    static let flashDeafRadius: Float = 16
+    static let flashDeafTime: Float = 5
+    /// Pulling the pin and winding up. The grenade leaves the hand at the end of this.
+    static let throwTime: Float = 0.5
+    static let grenadeFuse: Float = 2.4
+    static let throwSpeed: Float = 17
+    static let grenadeGravity: Float = 12
+    static let grenadeRadius: Float = 0.032
+    static let blastRadius: Float = 9
+    static let blastDamage: Float = 130
+    /// The same fraction through armor as a rifle round.
+    static let blastArmorPen: Float = 0.6
+
+    /// Runs the throw for one soldier. Returns true while their hands are busy with it.
+    func updateThrow(_ s: Soldier, cmd: UserCmd, dt: Float) -> Bool {
+        // The flashbang has its own button, and the grenade button throws one when there is no frag left to throw.
+        let flash = (cmd.flash || (cmd.grenade && s.grenades == 0)) && s.flashbangs > 0
+        if (flash || (cmd.grenade && s.grenades > 0)) && s.throwT <= 0 && s.alive {
+            s.throwingFlash = flash
+            s.throwT = Game.throwTime
+            s.reloadT = 0
+            s.scoped = false
+            s.drawT = 0
+            if s === player { onSound?(.grenadePin) }
+        }
+        guard s.throwT > 0 else { return false }
+        s.throwT -= dt
+        if s.throwT <= 0 {
+            s.throwT = 0
+            if role != .client { launchGrenade(s) }
+            // With none of that kind left the hands go back to the gun, which comes up a little quicker than drawing
+            // it from scratch. With another, the next is in hand.
+            if s.grenadeInHand != 0, role != .client, (s.grenadeInHand == 1 ? s.grenades : s.flashbangs) == 0 { s.grenadeInHand = 0 }
+            s.drawT = s.weapon.drawTime * 0.6
+        }
+        return true
+    }
+
+    private func launchGrenade(_ s: Soldier) {
+        let flash = s.throwingFlash
+        s.throwingFlash = false
+        if flash {
+            guard s.flashbangs > 0 else { return }
+            s.flashbangs -= 1
+        } else {
+            guard s.grenades > 0 else { return }
+            s.grenades -= 1
+            statsGrenades += 1
+        }
+        let dir = viewForward(yaw: s.yaw, pitch: s.pitch + 0.16)
+        let right = float3(cos(s.yaw), 0, -sin(s.yaw))
+        var start = s.eye + dir * 0.3 + right * 0.12 + float3(0, -0.05, 0)
+        // Standing against a wall: let go from the eye, so it can't start on the far side.
+        if !world.lineOfSight(s.eye, start) { start = s.eye }
+        var vel = dir * Game.throwSpeed + s.vel * 0.4
+        if let target = s.grenadeTarget {
+            vel = Game.lobVelocity(from: start, to: target)
+            s.grenadeTarget = nil
+        }
+        nextGrenadeId &+= 1
+        thrownGrenades.append(ThrownGrenade(id: nextGrenadeId, owner: s.id, pos: start, vel: vel, fuse: flash ? Game.flashFuse : Game.grenadeFuse, flash: flash))
+        onNetEvent?(.grenadeThrown(id: nextGrenadeId, owner: UInt8(s.id), pos: start, vel: vel, flash: flash))
+    }
+
+    /// The launch velocity on the low arc that lands on `b`, or the longest throw there is if it's out of range.
+    static func lobVelocity(from a: float3, to b: float3) -> float3 {
+        let to = b - a
+        let flat = float3(to.x, 0, to.z)
+        let d = Swift.max(length(flat), 0.1)
+        let v = throwSpeed, g = grenadeGravity
+        let disc = v * v * v * v - g * (g * d * d + 2 * to.y * v * v)
+        let angle = disc >= 0 ? atan((v * v - sqrt(disc)) / (g * d)) : Float.pi / 4
+        return flat / d * cos(angle) * v + float3(0, sin(angle) * v, 0)
+    }
+
+    /// Is the way out clear? A bot won't bounce one off the wall in front of its own face.
+    func canLob(_ s: Soldier, at target: float3) -> Bool {
+        let dir = normalize(Game.lobVelocity(from: s.eye, to: target))
+        return world.raycast(origin: s.eye, dir: dir, maxT: 4) == nil
+    }
+
+    func updateGrenades(dt: Float) {
+        guard !thrownGrenades.isEmpty else { return }
+        var expired: [ThrownGrenade] = []
+        for i in thrownGrenades.indices {
+            thrownGrenades[i].fuse -= dt
+            if !thrownGrenades[i].resting { fly(&thrownGrenades[i], dt: dt) }
+            if thrownGrenades[i].fuse <= 0 { expired.append(thrownGrenades[i]) }
+        }
+        if role == .client {
+            // The host's blast event normally removes it first. This only catches one that went missing.
+            thrownGrenades.removeAll { $0.fuse < -2 }
+            return
+        }
+        guard !expired.isEmpty else { return }
+        thrownGrenades.removeAll { $0.fuse <= 0 }
+        for g in expired { detonate(g) }
+    }
+
+    private func fly(_ g: inout ThrownGrenade, dt: Float) {
+        g.vel.y -= Game.grenadeGravity * dt
+        g.spin += length(g.vel) * dt * 2.5
+        let travel = g.vel * dt
+        let distance = length(travel)
+        guard distance > 1e-5 else { return }
+        let dir = travel / distance
+        guard let hit = world.raycast(origin: g.pos, dir: dir, maxT: distance + Game.grenadeRadius) else {
+            g.pos += travel
+            if g.pos.y < world.bounds.min.y { g.fuse = Swift.min(g.fuse, 0) }
+            return
+        }
+        g.pos = hit.position + hit.normal * Game.grenadeRadius
+        let into = -dot(g.vel, hit.normal)
+        guard into > 0 else { return }
+        if into > 1.4 {
+            g.vel += hit.normal * into * 1.42
+            g.vel *= 0.78
+            onSound?(.impact(g.pos, metal: true))
+        } else {
+            // Rolling to a stop.
+            g.vel += hit.normal * into
+            g.vel *= exp(-5 * dt)
+            if length(g.vel) < 0.35 && hit.normal.y > 0.5 {
+                g.vel = .zero
+                g.resting = true
+            }
+        }
+    }
+
+    /// How long a flash at `from` blinds a soldier. Nothing if a wall is between it and their eyes or it is too far
+    /// off. Most for someone looking at it from close by. Someone looking away is caught by the light off everything
+    /// round them, for about a fifth as long.
+    func blindness(of v: Soldier, from: float3) -> Float {
+        let eye = v.eye
+        let d = length(from - eye)
+        guard d < Game.flashRadius, world.lineOfSight(from, eye) else { return 0 }
+        let facing = d > 0.01 ? dot(viewForward(yaw: v.yaw, pitch: v.pitch), (from - eye) / d) : 1
+        let looking = Swift.max(smoothstep(-0.3, 0.5, facing), 0.22)
+        let near = 1 - smoothstep(10, Game.flashRadius, d)
+        return Game.flashBlindTime * looking * near
+    }
+
+    /// A flashbang goes off: everyone who can see it is blinded, whichever side they are on, the thrower included.
+    private func flashBang(_ g: ThrownGrenade) {
+        presentFlash(at: g.pos)
+        onNetEvent?(.grenadeBlast(id: g.id, pos: g.pos, flash: true))
+        if let owner = soldiers.first(where: { $0.id == g.owner }) { noiseEvents.append((g.pos, owner.team, 0)) }
+        let from = g.pos + float3(0, 0.15, 0)
+        for v in soldiers where v.alive {
+            let seconds = blindness(of: v, from: from)
+            guard seconds > 0.2 else { continue }
+            v.blind = Swift.max(v.blind, seconds)
+            statsFlashed += 1
+            // Someone playing from another Mac is told, so that their own screen goes white.
+            if v.remoteControlled { onNetEvent?(.blinded(soldier: UInt8(v.id), tenths: UInt8(clamping: Int(seconds * 10)))) }
+        }
+    }
+
+    /// Everything you see and hear of a flashbang, on the host and on clients alike: the bang, the light, and for
+    /// the player the ringing in their ears if it was close.
+    func presentFlash(at p: float3) {
+        onSound?(.flashBang(p))
+        effects.addLight(p + float3(0, 0.3, 0), color: float3(60, 60, 64), radius: 34, life: 0.22)
+        effects.addImpact(at: p, normal: float3(0, 1, 0), metal: true)
+        if let me = player, me.alive {
+            let d = length(me.eye - p)
+            let seconds = Game.flashDeafTime * saturate(1 - d / Game.flashDeafRadius)
+            if seconds > me.deaf {
+                me.deaf = seconds
+                onSound?(.earsRinging(saturate(seconds / Game.flashDeafTime)))
+            }
+            shake = Swift.max(shake, 0.5 * saturate(1 - d / 12))
+        }
+    }
+
+    /// Ten enemies killed without dying, in a territory match: a flashbang, if there is room for one.
+    func earnFlash(_ s: Soldier) {
+        guard s.flashbangs < Game.maxFlashbangsEarned else { return }
+        s.flashbangs += 1
+        killFeed.append(KillEntry(killer: s.name, killerTeam: s.team, victim: "A FLASHBANG", victimTeam: s.team, weapon: "earned", headshot: false))
+        onNetEvent?(.flashEarned(soldier: UInt8(s.id)))
+    }
+
+    private func detonate(_ g: ThrownGrenade) {
+        if g.flash { return flashBang(g) }
+        presentGrenadeBlast(at: g.pos)
+        onNetEvent?(.grenadeBlast(id: g.id, pos: g.pos, flash: false))
+        guard let owner = soldiers.first(where: { $0.id == g.owner }) else { return }
+        noiseEvents.append((g.pos, owner.team, 0))
+        let from = g.pos + float3(0, 0.15, 0)
+        // It hurts enemies and whoever threw it. Teammates are safe, as they are from bullets.
+        for v in soldiers where v.alive && (v === owner || v.team != owner.team) {
+            let exposed = [v.chest, v.headCenter, v.pos + float3(0, 0.3, 0)].filter { world.lineOfSight(from, $0) }
+            guard let d = exposed.map({ length($0 - from) }).min(), d < Game.blastRadius else { continue }
+            var damage = Game.blastDamage * pow(1 - d / Game.blastRadius, 1.3)
+            if v.armor > 0 {
+                let reduced = damage * Game.blastArmorPen
+                v.armor = Swift.max(0, v.armor - (damage - reduced) * 0.5)
+                damage = reduced
+            }
+            if v !== owner { owner.credit(damage: Swift.min(damage, Swift.max(v.health, 0))) }
+            v.health -= damage
+            if v !== owner { statsGrenadeHits += 1 }
+            v.lastHitFrom = g.pos
+            v.hurtFlash = 1
+            onNetEvent?(.hurt(victim: UInt8(v.id), from: g.pos))
+            if v !== owner {
+                onNetEvent?(.hitConfirm(shooter: UInt8(owner.id), headshot: false))
+                v.brain?.notifyHit(by: owner)
+                if owner === player {
+                    hitMarker = 0.22
+                    hitMarkerHead = false
+                    onSound?(.hitConfirm(headshot: false))
+                }
+            }
+            if v.health <= 0 {
+                if v !== owner { statsGrenadeKills += 1 }
+                kill(v, by: owner, weapon: "FRAG", headshot: false, reward: WeaponDef.frag.killReward)
+            }
+        }
+    }
+
+    /// Everything you see and hear of a blast, on the host and on clients alike.
+    func presentGrenadeBlast(at p: float3) {
+        onSound?(.grenadeBlast(p))
+        effects.addGrenadeBlast(at: p)
+        if let ground = world.raycast(origin: p, dir: float3(0, -1, 0), maxT: 0.5) {
+            effects.addScorch(at: ground.position, normal: ground.normal)
+        }
+        if let me = player, me.alive {
+            shake = Swift.max(shake, 0.85 * saturate(1 - length(me.pos - p) / 16))
+        }
+    }
+
+    /// A live grenade close enough to worry the player, and with a clear path to them.
+    func grenadeThreat(to s: Soldier) -> ThrownGrenade? {
+        thrownGrenades.first { !$0.flash && length($0.pos - s.chest) < Game.blastRadius * 0.7 && world.lineOfSight($0.pos + float3(0, 0.15, 0), s.chest) }
+    }
+}

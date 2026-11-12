@@ -116,14 +116,10 @@ final class Presenter {
         m.roughness = 0.6
         return BoxModel.make(renderer.device, material: m, name: "unit cube", boxes: [AABB(min: float3(-0.5, -0.5, 0), max: float3(0.5, 0.5, 1))])
     }()
-    lazy var dropshipModel: Model = {
-        let t = renderer.textures, dir = AssetPath.root.appendingPathComponent("textures")
-        let m = Material(albedo: t.load(dir.appendingPathComponent("steel_diff.jpg"), srgb: true), normal: t.load(dir.appendingPathComponent("steel_nor.jpg"), srgb: false),
-                         arm: t.load(dir.appendingPathComponent("steel_arm.jpg"), srgb: false))
-        m.metallic = 0.6
-        m.roughness = 0.5
-        return BoxModel.make(renderer.device, material: m, name: "dropship", boxes: BoxModel.dropshipBoxes())
-    }()
+    /// The royale's transport and one of its propellers, made by Tools/blender/build_dropship.py. Each is centred on
+    /// its bounds: the airframe on its fuselage axis, the propeller on its hub.
+    lazy var dropshipModel = renderer.models.model("dropship")
+    lazy var dropshipProp = renderer.models.model("dropship_prop")
     private let lightSamples = hemisphereSamples(14)
 
     /// The camera's field of view in first person and while spectating, in degrees from the top of the screen to the

@@ -252,6 +252,8 @@ enum GLTFLoader {
                     let pos = readFloats(posA, components: 3)
                     let nor = attrs["NORMAL"].map { readFloats($0, components: 3) }
                     let uv = attrs["TEXCOORD_0"].map { readFloats($0, components: 2) }
+                    // Sky visibility baked into each vertex by the model's own build script, if it has any.
+                    let skyVis = attrs["_AO"].map { readFloats($0, components: 1) }
                     let count = pos.count / 3
                     let mat = prim["material"] as? Int ?? 0
                     var bucket = perMaterial[mat] ?? ([], [])
@@ -265,7 +267,7 @@ enum GLTFLoader {
                         }
                         let u = uv?[i * 2] ?? 0
                         let v = uv?[i * 2 + 1] ?? 0
-                        bucket.verts.append(Vertex(px: p.x, py: p.y, pz: p.z, nx: nn.x, ny: nn.y, nz: nn.z, u: u, v: v, lr: 0, lg: 0, lb: 0, ao: 1))
+                        bucket.verts.append(Vertex(px: p.x, py: p.y, pz: p.z, nx: nn.x, ny: nn.y, nz: nn.z, u: u, v: v, lr: 0, lg: 0, lb: 0, ao: skyVis?[i] ?? 1))
                     }
                     if let ia = prim["indices"] as? Int {
                         bucket.indices.append(contentsOf: readIndices(ia).map { $0 + base })

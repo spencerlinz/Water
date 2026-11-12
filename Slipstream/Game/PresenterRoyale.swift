@@ -104,25 +104,80 @@ extension Presenter {
             }
         }
 
-        // The ship, while it is still over the map.
-        if r.shipT < 1 {
-            let dir = r.shipDir
-            let m = float4x4(translation: r.shipPos) * float4x4(rotationY: atan2(-dir.x, -dir.z))
-            f.items.append(DrawItem(model: dropshipModel, matrix: m, baked: float4(0, 0, 0, 1)))
-            // Engine glow at the back.
-            let back = r.shipPos - dir * 34 + float3(0, 2, 0)
-            f.lights.append(DynamicLight(position: back, radius: 30, color: float3(6, 3, 1)))
+        // The ship, while it is still over the map: the airframe, its four propellers turning, and its lights.
+        let ship = r.shipT < 1 ? dropshipTransform(r) : nil
+        if let ship {
+            f.items.append(DrawItem(model: dropshipModel, matrix: ship * float4x4(translation: -dropshipModel.bounds.center), vertexLight: true))
+            let spin = r.time * Presenter.propTurnsPerSecond * 2 * .pi
+            let hubToProp = float4x4(rotationX: -.pi / 2)
+            let centred = float4x4(translation: -dropshipProp.bounds.center)
+            for (k, hub) in Presenter.dropshipHubs.enumerated() {
+                let m = ship * float4x4(translation: hub) * hubToProp * float4x4(rotationY: spin + Float(k) * 0.37) * centred
+                f.items.append(DrawItem(model: dropshipProp, matrix: m, vertexLight: true))
+            }
+            // A dim red lamp in the hold, over the lowered ramp.
+            f.lights.append(DynamicLight(position: ship.transformPoint(float3(0, 0.8, 6.5)), radius: 9, color: float3(2.4, 0.35, 0.25)))
         }
 
         // Aboard: the camera rides behind and above the ship, looking where the player looks.
         if let p = game.player, p.kit.aboard {
             let fwd = viewForward(yaw: p.yaw, pitch: p.pitch)
-            f.eye = r.shipPos - fwd * 70 + float3(0, 14, 0)
+            f.eye = r.shipPos - fwd * Presenter.chaseDistance + float3(0, Presenter.chaseHeight, 0)
             f.yaw = p.yaw
             f.pitch = p.pitch
             f.vmItems.removeAll()
             f.vmSkins.removeAll()
             f.vmParticles.removeAll()
+        }
+        if let ship { addDropshipLights(f, ship: ship, time: r.time) }
+    }
+
+    /// Where the dropship's propeller hubs are on the airframe (fuselage axis at the origin, nose toward -Z), as
+    /// Tools/blender/build_dropship.py prints them.
+    static let dropshipHubs: [float3] = [
+        float3(-11.600, 2.802, -6.828), float3(-6.200, 2.708, -7.071), float3(6.200, 2.708, -7.071), float3(11.600, 2.802, -6.828),
+    ]
+    /// Fast enough to read as spinning without the six blades strobing backwards at 60 or 120 frames a second.
+    static let propTurnsPerSecond: Float = 3.6
+    /// The chase camera aboard: how far behind the ship it sits, along the player's view, and how far above.
+    static let chaseDistance: Float = 44
+    static let chaseHeight: Float = 8
+
+    /// The ship's place and heading, with a slow, slight sway so it doesn't sit in the sky like a picture.
+    func dropshipTransform(_ r: RoyaleState) -> float4x4 {
+        let dir = r.shipDir
+        let t = r.time
+        let roll = sin(t * 0.83) * 0.012 + sin(t * 0.31) * 0.008
+        let pitch = sin(t * 0.57 + 1.3) * 0.006
+        return float4x4(translation: r.shipPos + float3(0, sin(t * 0.45) * 0.6, 0)) * float4x4(rotationY: atan2(-dir.x, -dir.z))
+            * float4x4(rotationX: pitch) * float4x4(rotationZ: roll)
+    }
+
+    /// Navigation lights: red to port, green to starboard and white on the tail, a red beacon flashing top and bottom,
+    /// and white strobes on the wingtips. Glows that face the camera.
+    private func addDropshipLights(_ f: RenderFrame, ship: float4x4, time t: Float) {
+        let right = float3(cos(f.yaw), 0, -sin(f.yaw))
+        let up = cross(right, viewForward(yaw: f.yaw, pitch: f.pitch))
+        func glow(_ local: float3, _ c: float3, _ size: Float) {
+            let p = ship.transformPoint(local)
+            let w = right * size, h = up * size
+            func v(_ q: float3, _ a: Float, _ b: Float) -> ParticleVertex {
+                ParticleVertex(px: q.x, py: q.y, pz: q.z, u: a, v: b, mode: 0, r: c.x, g: c.y, b: c.z, a: 0)
+            }
+            let a = v(p - w + h, 0, 0), b = v(p + w + h, 1, 0), cc = v(p + w - h, 1, 1), d = v(p - w - h, 0, 1)
+            f.particles.append(contentsOf: [a, b, cc, a, cc, d])
+        }
+        glow(float3(-20.05, 3.65, -3.2), float3(1.0, 0.08, 0.05), 0.7)
+        glow(float3(20.05, 3.65, -3.2), float3(0.1, 1.0, 0.25), 0.7)
+        glow(float3(0, 2.08, 17.15), float3(0.9, 0.9, 0.85), 0.55)
+        if t.truncatingRemainder(dividingBy: 1.3) < 0.14 {
+            glow(float3(0, 3.25, 0.6), float3(1.4, 0.1, 0.05), 0.9)
+            glow(float3(0, -2.7, -2.0), float3(1.4, 0.1, 0.05), 0.9)
+        }
+        let strobe = t.truncatingRemainder(dividingBy: 1.6)
+        if strobe < 0.05 || (strobe > 0.16 && strobe < 0.21) {
+            glow(float3(-20.0, 3.68, -2.6), float3(2.2, 2.2, 2.4), 1.3)
+            glow(float3(20.0, 3.68, -2.6), float3(2.2, 2.2, 2.4), 1.3)
         }
     }
 
@@ -134,7 +189,7 @@ extension Presenter {
     }
 }
 
-/// A plain model built from boxes, with one material: the dropship.
+/// A plain model built from boxes, with one material: the unit cube.
 enum BoxModel {
     static func make(_ device: MTLDevice, material: Material, name: String, boxes: [AABB]) -> Model {
         var verts: [Vertex] = []
@@ -166,20 +221,5 @@ enum BoxModel {
         let ib = device.makeBuffer(bytes: idx, length: idx.count * 4, options: .storageModeShared)!
         return Model(name: name, vertexBuffer: vb, indexBuffer: ib, submeshes: [Submesh(indexStart: 0, indexCount: idx.count, material: material)],
                      bounds: AABB(min: lo, max: hi))
-    }
-
-    /// An original heavy-lift ship: a long hull, swept wings, twin tail booms and four engine pods. Nose toward -Z.
-    static func dropshipBoxes() -> [AABB] {
-        func b(_ x0: Float, _ x1: Float, _ y0: Float, _ y1: Float, _ z0: Float, _ z1: Float) -> AABB {
-            AABB(min: float3(x0, y0, z0), max: float3(x1, y1, z1))
-        }
-        return [
-            b(-5, 5, -3, 4, -30, 30), b(-3.5, 3.5, -2, 3, -38, -30), b(-2, 2, -1, 2, -42, -38),   // hull and nose
-            b(-26, 26, 0.5, 1.5, -6, 8), b(-34, -26, 0.8, 1.4, 0, 8), b(26, 34, 0.8, 1.4, 0, 8),   // wings
-            b(-20, -14, -1.5, 2.5, -10, 10), b(14, 20, -1.5, 2.5, -10, 10),                         // engine pods
-            b(-31, -27, -1, 2, -4, 9), b(27, 31, -1, 2, -4, 9),
-            b(-9, -7, 0, 9, 24, 40), b(7, 9, 0, 9, 24, 40), b(-12, 12, 8, 9.5, 32, 40),            // tail booms and plane
-            b(-4, 4, -4.5, -3, 0, 26),                                                              // open ramp bay
-        ]
     }
 }

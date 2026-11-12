@@ -12,6 +12,8 @@ struct DrawItem {
     var tint: float4 = float4(1, 1, 1, 1)
     var castsShadow = true
     var visibleInScene = true
+    /// Lit by the sky visibility in its own vertices (a model that carries `_AO`) instead of by `baked`.
+    var vertexLight = false
 }
 
 struct SkinItem {
@@ -605,7 +607,7 @@ final class Renderer {
     }
 
     private func drawUniforms(_ item: DrawItem) -> DrawUniforms {
-        DrawUniforms(model: item.matrix, tint: item.tint, baked: item.baked, metallic: 1, roughness: 1, useBaked: 1, normalStrength: 1, alphaCut: 0,
+        DrawUniforms(model: item.matrix, tint: item.tint, baked: item.baked, metallic: 1, roughness: 1, useBaked: item.vertexLight ? 0 : 1, normalStrength: 1, alphaCut: 0,
                      specular: 1, viewModel: 0, subsurface: 0)
     }
 
@@ -873,7 +875,7 @@ final class Renderer {
                 for sub in item.model.submeshes {
                     var u = DrawUniforms(model: item.matrix, tint: item.tint, baked: item.baked,
                                          metallic: sub.material.metallic, roughness: sub.material.roughness,
-                                         useBaked: 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
+                                         useBaked: item.vertexLight ? 0 : 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
                                          specular: sub.material.specular, viewModel: viewModel ? 1 : 0, subsurface: 0)
                     enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)

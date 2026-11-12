@@ -560,7 +560,9 @@ extension Game {
     func leaveShip(_ s: Soldier, _ r: RoyaleState) {
         guard s.kit.aboard else { return }
         s.kit.aboard = false
-        s.pos = r.shipPos - float3(0, 4, 0) + float3(Float(s.id % 3) - 1, 0, 0) * 2
+        // Off the end of the lowered ramp: behind the hold and well under the tail, clear of the airframe.
+        let right = float3(-r.shipDir.z, 0, r.shipDir.x)
+        s.pos = r.shipPos - r.shipDir * 11 - float3(0, 3.6, 0) + right * (Float(s.id % 3) - 1) * 1.2
         beginSkydive(s, velocity: r.shipDir * r.shipSpeed * 0.6)
         if isHuman(s) {
             // Squadmates follow the player down.

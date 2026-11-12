@@ -137,3 +137,71 @@ enum MatchBench {
         print(String(format: "all %d frames: p50 %.2f ms, p99 %.2f ms, p99.9 %.2f ms, max %.2f ms; %d over 16.7 ms", all.count, pct(all, 0.5), pct(all, 0.99), pct(all, 0.999), all.max() ?? 0, over))
     }
 }
+
+/// `--dropship-shots <dir>`: the royale's dropship over Austin from the chase camera aboard, then from round about it
+/// (side, below, ahead, above, under the ramp, the cockpit), and from a skydiver just after jumping. No window.
+enum DropshipShots {
+    static func run(directory: String) {
+        guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        let map = GameMap(id: .austin)
+        let items = MapBuilder.buildGeometry(map: map, renderer: renderer)
+        let game = Game(map: map)
+        game.playerAutopilot = false
+        game.setupRoyale(player: CharacterRoster.fallback, squads: 4, size: 3, seed: 5, pace: 0.6)
+        let presenter = Presenter(game: game, renderer: renderer, staticItems: items)
+        let frame = RenderFrame()
+        let r = game.royale!
+        let p = game.player!
+        func step(_ seconds: Float) {
+            var t: Float = 0
+            while t < seconds {
+                game.update(dt: 1 / 60, playerCmd: nil)
+                t += 1 / 60
+            }
+        }
+        func snap(_ name: String, eye: ((float3, float3, float3) -> (float3, float3))? = nil) {
+            presenter.buildFrame(frame, dt: 1 / 60)
+            if let eye {
+                let fwd = r.shipDir, right = float3(-fwd.z, 0, fwd.x), up = float3(0, 1, 0)
+                let (at, look) = eye(fwd, right, up)
+                let o = r.shipPos + at
+                let d = normalize(r.shipPos + look - o)
+                frame.eye = o
+                frame.yaw = atan2(-d.x, -d.z)
+                frame.pitch = asin(d.y)
+                frame.vmItems.removeAll()
+                frame.vmSkins.removeAll()
+                frame.vmParticles.removeAll()
+            }
+            if let cb = renderer.render(frame: frame, width: 1600, height: 900) {
+                cb.commit()
+                cb.waitUntilCompleted()
+            }
+            let path = "\(directory)/\(name).png"
+            renderer.savePNG(to: path)
+            print("saved \(path)")
+        }
+        step(3)
+        p.yaw = atan2(-r.shipDir.x, -r.shipDir.z)
+        p.pitch = -0.12
+        snap("01_chase")
+        p.yaw += 0.9
+        p.pitch = -0.3
+        snap("02_chase_turned")
+        // Further on, over the city.
+        step(12)
+        snap("03_side", eye: { f, r, u in (r * 48 + u * 3, f * 1) })
+        snap("03b_side_close", eye: { f, r, u in (r * 26 + u * 4 - f * 3, -f * 3) })
+        snap("04_below_behind", eye: { f, r, u in (-f * 40 - u * 26 + r * 12, f * 2) })
+        snap("05_front_quarter", eye: { f, r, u in (f * 42 + r * 28 + u * 8, .zero) })
+        snap("06_above_rear", eye: { f, r, u in (-f * 30 - r * 26 + u * 22, .zero) })
+        snap("07_ramp", eye: { f, r, u in (-f * 24 - u * 9 + r * 3, f * 6 - u * 1) })
+        snap("08_below", eye: { f, r, u in (-u * 30 + f * 4 + r * 3, f * 0.5) })
+        snap("09_cockpit_close", eye: { f, r, u in (f * 24 + r * 9 + u * 4, f * 13) })
+        game.playerJump()
+        step(0.8)
+        // Where the skydiver is, looking back up at the ship.
+        snap("10_after_jump", eye: { _, _, _ in (p.pos + float3(0, 1.5, 0) - r.shipPos, .zero) })
+    }
+}

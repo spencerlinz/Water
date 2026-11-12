@@ -267,7 +267,7 @@ enum GroundType: UInt8 {
         }
     }
     /// Soil and plants: bare rock shows through where it is too steep.
-    var natural: Bool { self == .grass || self == .dryGrass || self == .forest || self == .dirt }
+    var natural: Bool { self == .grass || self == .dryGrass || self == .forest || self == .dirt || self == .gravel || self == .sand || self == .mud }
 }
 
 /// Deterministic random numbers.

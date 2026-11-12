@@ -144,8 +144,8 @@ static float2 equirect(float3 d) {
 
 static float shadowAt(float3 world, float3 n, float3 sunDir, float camDist,
                       constant FrameUniforms &frame, depth2d_array<float> map) {
-    int cascade = camDist < 26.0 ? 0 : 1;
-    float bias = cascade == 0 ? 0.02 : 0.06;
+    int cascade = camDist < frame.shadowParams.x ? 0 : 1;
+    float bias = cascade == 0 ? frame.shadowParams.y : frame.shadowParams.z;
     float3 p = world + n * bias;
     float4 lp = frame.shadow[cascade] * float4(p, 1.0);
     float3 s = lp.xyz / lp.w;
@@ -153,12 +153,35 @@ static float shadowAt(float3 world, float3 n, float3 sunDir, float camDist,
     if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
     float texel = 1.0 / float(map.get_width());
     float sum = 0.0;
+    float depthBias = frame.shadowDepthBias[cascade];
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
-            sum += map.sample_compare(shadowSampler, uv + float2(x, y) * texel * 1.25, cascade, s.z - 0.0004);
+            sum += map.sample_compare(shadowSampler, uv + float2(x, y) * texel * 1.25, cascade, s.z - depthBias);
         }
     }
-    return sum / 9.0;
+    float result = sum / 9.0;
+    // On the big map the wide cascade ends somewhere in view: fade it out toward its edge rather than cut it off.
+    if (frame.heightFog.z > 0.5 && cascade == 1) {
+        float2 e = abs(uv * 2.0 - 1.0);
+        result = mix(result, 1.0, smoothstep(0.75, 0.98, max(e.x, e.y)));
+    }
+    return result;
+}
+
+// Distance haze. On the big map it thins with height, so the city below the dropship isn't lost in it.
+static float3 applyFog(float3 color, float3 world, float camDist, constant FrameUniforms &frame) {
+    float fog;
+    if (frame.heightFog.z > 0.5) {
+        float k = frame.heightFog.y;
+        float y0 = frame.cameraPos.y, y1 = world.y;
+        float dy = y1 - y0;
+        float e0 = exp(-k * y0);
+        float avg = abs(dy) > 0.5 ? (e0 - exp(-k * y1)) / (k * dy) : e0;
+        fog = 1.0 - exp(-camDist * frame.heightFog.x * max(avg, 0.0));
+    } else {
+        fog = 1.0 - exp(-camDist * frame.fogDensity);
+    }
+    return mix(color, frame.fogColor, fog);
 }
 
 // The first-person gun and arms shade each other: their own small, sharp shadow map from the sun.
@@ -308,8 +331,7 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     }
 
     // Distance haze
-    float fog = 1.0 - exp(-camDist * frame.fogDensity);
-    color = mix(color, frame.fogColor, fog);
+    color = applyFog(color, in.world, camDist, frame);
     return float4(color, 1.0);
 }
 
@@ -614,4 +636,377 @@ fragment float4 ui_image_fs(UIOut in [[stage_in]], texture2d<float> image [[text
     if (c.a <= 0.001) return float4(0.0);
     float3 rgb = pow(aces(c.rgb / c.a), float3(1.0 / 2.2)) * in.color.rgb;
     return float4(rgb, 1.0) * saturate(c.a) * in.color.a;
+}
+
+// ============================================================ streamed world (the big map)
+
+// Light for the big map's surfaces: the sun with its shadow, the sky and a little reflection, then the haze.
+static float3 shadeWorld(float3 albedo, float rough, float metal, float specular, float occl, float skyVis,
+                         float3 N, float3 geomN, float3 world, constant FrameUniforms &frame,
+                         texture2d<float> sky, depth2d_array<float> shadowMap) {
+    float3 toCam = frame.cameraPos - world;
+    float camDist = length(toCam);
+    float3 V = toCam / max(camDist, 1e-4);
+    float NoV = clamp(dot(N, V), 1e-3, 1.0);
+    float3 F0 = mix(float3(0.04 * specular), albedo, metal);
+    float3 diffuseColor = albedo * (1.0 - metal);
+    float spec = mix(specular, 1.0, metal);
+    float shadow = shadowAt(world, geomN, frame.sunDir, camDist, frame, shadowMap);
+    float3 color = brdf(frame.sunDir, frame.sunColor, N, V, NoV, rough, F0, diffuseColor, spec) * shadow;
+    float3 ambient = skyAmbient(N, sky) * frame.ambient;
+    color += diffuseColor * ambient * skyVis * occl;
+    float3 R = reflect(-V, N);
+    float3 env = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) * 0.8 + 0.2, R.z))), level(rough * 8.0)).rgb;
+    env = mix(env, float3(dot(env, float3(0.3, 0.6, 0.1))), 0.45);
+    float below = smoothstep(0.04 + rough * 0.15, -0.2 - rough * 0.35, R.y);
+    env = mix(env, skyAmbient(float3(0.0, -1.0, 0.0), sky) * 0.55, below);
+    float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
+    float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
+    float4 r = rough * c0 + c1;
+    float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
+    float2 ab = float2(-1.04, 1.04) * a004 + r.zw;
+    color += env * (F0 * ab.x + ab.y * spec) * frame.ambient * max(skyVis, 0.35) * occl;
+    return applyFog(color, world, camDist, frame);
+}
+
+// A normal map applied with a tangent frame from screen derivatives (there are no tangents in the vertices).
+static float3 perturb(float3 N, float3 world, float2 uv, float3 ts, float strength) {
+    float3 dp1 = dfdx(world), dp2 = dfdy(world);
+    float2 duv1 = dfdx(uv), duv2 = dfdy(uv);
+    float3 dp2perp = cross(dp2, N), dp1perp = cross(N, dp1);
+    float3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+    float3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+    float invmax = 1.0 / sqrt(max(max(dot(T, T), dot(B, B)), 1e-12));
+    ts.xy *= strength;
+    return normalize(T * invmax * ts.x + B * invmax * ts.y + N * ts.z);
+}
+
+static float hash21(float2 p) {
+    return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
+}
+
+struct CityOut {
+    float4 position [[position]];
+    float3 world;
+    float3 normal;
+    float2 uv;
+    float ao;
+    uint info [[flat]];
+    float2 facade [[flat]];
+};
+
+vertex CityOut city_vs(uint vid [[vertex_id]],
+                       constant CityVertex *verts [[buffer(0)]],
+                       constant FrameUniforms &frame [[buffer(1)]]) {
+    constant CityVertex &v = verts[vid];
+    CityOut o;
+    float4 world = float4(v.px, v.py, v.pz, 1.0);
+    o.position = frame.viewProj * world;
+    o.world = world.xyz;
+    o.normal = float3(v.nx, v.ny, v.nz);
+    o.uv = float2(v.u, v.v);
+    o.ao = v.ao;
+    o.info = v.info;
+    o.facade = float2(v.fw, v.fh);
+    return o;
+}
+
+vertex float4 city_shadow_vs(uint vid [[vertex_id]],
+                             constant CityVertex *verts [[buffer(0)]],
+                             constant matrix_float4x4 &lightVP [[buffer(1)]]) {
+    constant CityVertex &v = verts[vid];
+    return lightVP * float4(v.px, v.py, v.pz, 1.0);
+}
+
+fragment float4 city_fs(CityOut in [[stage_in]],
+                        constant FrameUniforms &frame [[buffer(1)]],
+                        constant CityUniforms &city [[buffer(3)]],
+                        texture2d_array<float> albedoArr [[texture(0)]],
+                        texture2d_array<float> normalArr [[texture(1)]],
+                        texture2d_array<float> armArr [[texture(2)]],
+                        texture2d<float> sky [[texture(3)]],
+                        depth2d_array<float> shadowMap [[texture(4)]]) {
+    uint mat = in.info & 0xFFu;
+    uint tint = (in.info >> 8) & 0xFFu;
+    uint fac = (in.info >> 16) & 0xFFu;
+    float3 Ng = normalize(in.normal);
+    bool side = abs(Ng.y) < 0.5;
+    float4 mp = city.mat[mat];
+    float2 tuv = (side ? float2(in.uv.x, -in.uv.y) : in.uv) * mp.x;
+    float3 albedo = albedoArr.sample(linearRepeat, tuv, mat).rgb * city.tint[tint].rgb;
+    float3 arm = armArr.sample(linearRepeat, tuv, mat).rgb;
+    float3 ts = normalArr.sample(linearRepeat, tuv, mat).xyz * 2.0 - 1.0;
+    float3 N = perturb(Ng, in.world, tuv, ts, mp.z);
+    float occl = arm.r;
+    float rough = clamp(arm.g * mp.y, 0.06, 1.0);
+    float metal = clamp(arm.b, 0.0, 1.0);
+    float specular = mp.w;
+
+    uint style = fac & 15u;
+    if (style != 0u && side) {
+        float4 fa = city.facadeA[style];
+        float4 fb = city.facadeB[style];
+        float fh = fa.x, sp = fa.y, ww = fa.z, sill = fa.w, head = fb.x;
+        float u = in.uv.x, v = in.uv.y, hw = in.facade.x, H = in.facade.y;
+        float k = round(u / sp);
+        float du = u - k * sp;
+        float f = floor(v / fh);
+        float dv = v - f * fh;
+        bool inX = abs(du) < ww * 0.5 && abs(k * sp) + ww * 0.5 <= hw - fb.z;
+        bool inY = dv > sill && dv < head && f * fh + head <= H - fb.w && f >= 0.0;
+        if (inX && inY) {
+            float h = hash21(float2(k, f) + floor(in.world.xz / 37.0));
+            float3 glass = city.tint[48u + (fac >> 4)].rgb;
+            float edge = min(min(ww * 0.5 - abs(du), dv - sill), head - dv);
+            N = Ng;
+            occl = 1.0;
+            if (fb.y > 0.5) {
+                // Reflective glass, a little different pane to pane.
+                albedo = glass * (0.8 + 0.4 * h);
+                metal = 0.85;
+                rough = 0.05 + 0.1 * h;
+                specular = 1.0;
+            } else {
+                // A window into a dim room.
+                albedo = glass * (0.18 + 0.35 * h);
+                metal = 0.4;
+                rough = 0.12;
+                specular = 1.0;
+            }
+            if (edge < 0.06) {
+                albedo = float3(0.10, 0.10, 0.11);
+                metal = 0.6;
+                rough = 0.4;
+            }
+        }
+    }
+    return float4(shadeWorld(albedo, rough, metal, specular, occl, in.ao, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+}
+
+// ------------------------------------------------------------------- terrain
+
+struct TerrainOut {
+    float4 position [[position]];
+    float3 world;
+    float3 normal;
+};
+
+static float terrainHeightAt(texture2d<float> heights, int2 t) {
+    int2 maxT = int2(int(heights.get_width()) - 1, int(heights.get_height()) - 1);
+    return heights.read(uint2(clamp(t, int2(0), maxT))).r;
+}
+
+static float3 terrainPoint(float3 g, TerrainNode n, constant CityUniforms &city, texture2d<float> heights, thread float3 &normal) {
+    float cell = n.size / 32.0;
+    float2 xz = float2(n.ox, n.oz) + g.xy * cell;
+    int2 t = int2(round((xz - city.heightOrigin) / city.heightCell));
+    int step = max(1, int(round(cell / city.heightCell)));
+    float h = terrainHeightAt(heights, t);
+    float hl = terrainHeightAt(heights, t - int2(step, 0)), hr = terrainHeightAt(heights, t + int2(step, 0));
+    float hd = terrainHeightAt(heights, t - int2(0, step)), hu = terrainHeightAt(heights, t + int2(0, step));
+    normal = normalize(float3(hl - hr, 2.0 * cell, hd - hu));
+    return float3(xz.x, h - g.z * n.skirt, xz.y);
+}
+
+vertex TerrainOut terrain_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                             constant packed_float3 *grid [[buffer(0)]],
+                             constant FrameUniforms &frame [[buffer(1)]],
+                             constant TerrainNode *nodes [[buffer(2)]],
+                             constant CityUniforms &city [[buffer(3)]],
+                             texture2d<float> heights [[texture(0)]]) {
+    float3 nrm;
+    float3 p = terrainPoint(float3(grid[vid]), nodes[iid], city, heights, nrm);
+    TerrainOut o;
+    o.position = frame.viewProj * float4(p, 1.0);
+    o.world = p;
+    o.normal = nrm;
+    return o;
+}
+
+vertex float4 terrain_shadow_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                                constant packed_float3 *grid [[buffer(0)]],
+                                constant matrix_float4x4 &lightVP [[buffer(1)]],
+                                constant TerrainNode *nodes [[buffer(2)]],
+                                constant CityUniforms &city [[buffer(3)]],
+                                texture2d<float> heights [[texture(0)]]) {
+    float3 nrm;
+    float3 p = terrainPoint(float3(grid[vid]), nodes[iid], city, heights, nrm);
+    return lightVP * float4(p, 1.0);
+}
+
+struct GroundSample {
+    float3 albedo;
+    float3 arm;
+    float3 ts;
+};
+
+static GroundSample groundSample(uint type, float2 xz, bool steep, float rockMix, constant CityUniforms &city,
+                                 texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d_array<float> armArr) {
+    float4 gt = city.ground[min(type, 15u)];
+    uint mat = uint(gt.x);
+    uint tint = uint(gt.y);
+    float2 uv = xz * city.mat[mat].x;
+    GroundSample s;
+    s.albedo = albedoArr.sample(linearRepeat, uv, mat).rgb * city.tint[tint].rgb;
+    s.arm = armArr.sample(linearRepeat, uv, mat).rgb;
+    s.ts = normalArr.sample(linearRepeat, uv, mat).xyz * 2.0 - 1.0;
+    if (gt.z > 0.5 && rockMix > 0.0) {
+        uint rm = uint(city.rockMaterial);
+        float2 ruv = xz * city.mat[rm].x;
+        float3 ra = albedoArr.sample(linearRepeat, ruv, rm).rgb * city.tint[4].rgb;
+        s.albedo = mix(s.albedo, ra, rockMix);
+        s.arm = mix(s.arm, armArr.sample(linearRepeat, ruv, rm).rgb, rockMix);
+        s.ts = mix(s.ts, normalArr.sample(linearRepeat, ruv, rm).xyz * 2.0 - 1.0, rockMix);
+    }
+    return s;
+}
+
+fragment float4 terrain_fs(TerrainOut in [[stage_in]],
+                           constant FrameUniforms &frame [[buffer(1)]],
+                           constant CityUniforms &city [[buffer(3)]],
+                           texture2d_array<float> albedoArr [[texture(0)]],
+                           texture2d_array<float> normalArr [[texture(1)]],
+                           texture2d_array<float> armArr [[texture(2)]],
+                           texture2d<float> sky [[texture(3)]],
+                           depth2d_array<float> shadowMap [[texture(4)]],
+                           texture2d<float> cover [[texture(6)]]) {
+    float3 Ng = normalize(in.normal);
+    float rockMix = smoothstep(0.80, 0.68, Ng.y);
+    float2 c = (in.world.xz - city.coverOrigin) / city.coverCell - 0.5;
+    float2 fl = floor(c);
+    float2 f = c - fl;
+    int2 i0 = int2(fl);
+    int size = int(cover.get_width());
+    uint ids[4];
+    float vis = 1.0;
+    if (i0.x >= 0 && i0.y >= 0 && i0.x + 1 < size && i0.y + 1 < size) {
+        float2 a = cover.read(uint2(i0)).rg, b = cover.read(uint2(i0 + int2(1, 0))).rg;
+        float2 cc = cover.read(uint2(i0 + int2(0, 1))).rg, d = cover.read(uint2(i0 + int2(1, 1))).rg;
+        ids[0] = uint(a.r * 255.0 + 0.5); ids[1] = uint(b.r * 255.0 + 0.5);
+        ids[2] = uint(cc.r * 255.0 + 0.5); ids[3] = uint(d.r * 255.0 + 0.5);
+        vis = mix(mix(a.g, b.g, f.x), mix(cc.g, d.g, f.x), f.y);
+    } else {
+        // Past the edge of the map: cedar and dry grass.
+        float n = hash21(floor(in.world.xz / 90.0));
+        uint t = n > 0.45 ? 2u : 1u;
+        ids[0] = t; ids[1] = t; ids[2] = t; ids[3] = t;
+    }
+    GroundSample s;
+    if (ids[0] == ids[1] && ids[0] == ids[2] && ids[0] == ids[3]) {
+        s = groundSample(ids[0], in.world.xz, true, rockMix, city, albedoArr, normalArr, armArr);
+    } else {
+        float w[4] = {(1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y};
+        // Sharper than bilinear: edges a few tens of centimetres wide, not a metre.
+        float total = 0.0;
+        s.albedo = 0.0; s.arm = 0.0; s.ts = 0.0;
+        for (int k = 0; k < 4; ++k) {
+            float wk = pow(w[k], 4.0);
+            GroundSample q = groundSample(ids[k], in.world.xz, true, rockMix, city, albedoArr, normalArr, armArr);
+            s.albedo += q.albedo * wk; s.arm += q.arm * wk; s.ts += q.ts * wk;
+            total += wk;
+        }
+        s.albedo /= total; s.arm /= total; s.ts /= total;
+    }
+    float2 tuv = in.world.xz / 4.0;
+    float3 N = perturb(Ng, in.world, tuv, normalize(s.ts), 0.8);
+    float rough = clamp(s.arm.g, 0.3, 1.0);
+    return float4(shadeWorld(s.albedo, rough, 0.0, 0.6, s.arm.r, vis, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+}
+
+// --------------------------------------------------------------------- water
+
+struct WaterOut {
+    float4 position [[position]];
+    float3 world;
+};
+
+vertex WaterOut water_vs(uint vid [[vertex_id]],
+                         constant FrameUniforms &frame [[buffer(1)]],
+                         constant WaterQuad &q [[buffer(2)]]) {
+    float2 corners[6] = {float2(q.x0, q.z0), float2(q.x0, q.z1), float2(q.x1, q.z1), float2(q.x0, q.z0), float2(q.x1, q.z1), float2(q.x1, q.z0)};
+    float2 p = corners[vid];
+    WaterOut o;
+    o.world = float3(p.x, q.level, p.y);
+    o.position = frame.viewProj * float4(o.world, 1.0);
+    return o;
+}
+
+fragment float4 water_fs(WaterOut in [[stage_in]],
+                         constant FrameUniforms &frame [[buffer(1)]],
+                         constant WaterQuad &q [[buffer(2)]],
+                         constant CityUniforms &city [[buffer(3)]],
+                         texture2d<float> sky [[texture(3)]],
+                         depth2d_array<float> shadowMap [[texture(4)]],
+                         texture2d<float> heights [[texture(0)]]) {
+    // How deep it is here: the bed is the terrain.
+    float2 t = (in.world.xz - city.heightOrigin) / city.heightCell;
+    int2 i0 = int2(floor(t));
+    float2 f = t - floor(t);
+    float bed = mix(mix(terrainHeightAt(heights, i0), terrainHeightAt(heights, i0 + int2(1, 0)), f.x),
+                    mix(terrainHeightAt(heights, i0 + int2(0, 1)), terrainHeightAt(heights, i0 + int2(1, 1)), f.x), f.y);
+    float depth = q.level - bed;
+    if (depth <= 0.0) discard_fragment();
+    // Ripples.
+    float time = frame.time;
+    float2 p = in.world.xz;
+    float2 slope = float2(0.0);
+    slope += float2(cos(p.x * 0.23 + time * 1.1), cos(p.y * 0.19 - time * 0.9)) * 0.018;
+    slope += float2(cos(p.x * 0.71 + p.y * 0.4 + time * 1.7), cos(p.y * 0.83 - p.x * 0.3 - time * 1.5)) * 0.010;
+    slope += float2(cos(p.x * 1.9 - p.y * 1.3 + time * 2.6), cos(p.y * 2.3 + p.x * 1.1 + time * 2.2)) * 0.005;
+    float3 N = normalize(float3(-slope.x, 1.0, -slope.y));
+    float3 toCam = frame.cameraPos - in.world;
+    float camDist = length(toCam);
+    float3 V = toCam / max(camDist, 1e-4);
+    float NoV = clamp(dot(N, V), 0.0, 1.0);
+    float fresnel = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
+    float3 R = reflect(-V, N);
+    float3 env = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) + 0.02, R.z))), level(1.5)).rgb;
+    float shadow = shadowAt(in.world, float3(0, 1, 0), frame.sunDir, camDist, frame, shadowMap);
+    float3 H = normalize(frame.sunDir + V);
+    float sunSpec = pow(saturate(dot(N, H)), 400.0) * 60.0 * shadow;
+    float3 body = city.waterColor.rgb * (frame.ambient * 0.9 + 0.35 * shadow * saturate(frame.sunDir.y));
+    float alpha = saturate(0.25 + depth * 0.35);
+    float3 color = body * alpha * (1.0 - fresnel) + env * fresnel + frame.sunColor * sunSpec * 0.02;
+    float a = saturate(alpha * (1.0 - fresnel) + fresnel);
+    // Haze over it like over everything else.
+    float3 fogged = applyFog(color / max(a, 1e-3), in.world, camDist, frame);
+    return float4(fogged * a, a);
+}
+
+// ---------------------------------------------------------- instanced models
+
+vertex SceneOut inst_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                        constant Vertex *verts [[buffer(0)]],
+                        constant FrameUniforms &frame [[buffer(1)]],
+                        constant ModelInstance *inst [[buffer(4)]]) {
+    constant Vertex &v = verts[vid];
+    ModelInstance m = inst[iid];
+    float4 p = float4(v.px, v.py, v.pz, 1.0);
+    float3 world = float3(dot(m.r0, p), dot(m.r1, p), dot(m.r2, p));
+    float3 n = float3(v.nx, v.ny, v.nz);
+    SceneOut o;
+    o.position = frame.viewProj * float4(world, 1.0);
+    o.world = world;
+    o.normal = float3(dot(m.r0.xyz, n), dot(m.r1.xyz, n), dot(m.r2.xyz, n));
+    o.uv = float2(v.u, v.v);
+    o.light = m.light;
+    return o;
+}
+
+vertex float4 inst_shadow_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                             constant Vertex *verts [[buffer(0)]],
+                             constant matrix_float4x4 &lightVP [[buffer(1)]],
+                             constant ModelInstance *inst [[buffer(4)]]) {
+    constant Vertex &v = verts[vid];
+    ModelInstance m = inst[iid];
+    float4 p = float4(v.px, v.py, v.pz, 1.0);
+    return lightVP * float4(dot(m.r0, p), dot(m.r1, p), dot(m.r2, p), 1.0);
+}
+
+// Copies a texture into one slice of an array at another size (the city's material arrays).
+fragment float4 resample_fs(SkyOut in [[stage_in]],
+                            texture2d<float> src [[texture(0)]],
+                            constant float &lod [[buffer(0)]]) {
+    float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
+    return src.sample(linearClamp, uv, level(lod));
 }

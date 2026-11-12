@@ -1,0 +1,376 @@
+import Foundation
+import simd
+
+/// How much of a chunk is drawn.
+enum CityLOD: Int {
+    /// Everything: insides, furniture, window holes. Trees are drawn as their models by `WorldStream`, not here.
+    case full = 0
+    /// The outsides of buildings with their windows drawn on, things on roofs, and trees as simple shapes.
+    case shell = 1
+    /// Only the big shapes, for far off.
+    case far = 2
+}
+
+/// Geometry for one chunk at one level of detail, on the CPU.
+struct CityMeshData {
+    var vertices: [CityVertex] = []
+    var indices: [UInt32] = []
+    /// Indices before this are buildings; from here on, the simple trees (left out when the real trees are drawn).
+    var treeStart = 0
+}
+
+extension CityModel {
+    /// The ground's height anywhere, from the render heights (the same values the collision has).
+    func heightAt(_ x: Float, _ z: Float) -> Float {
+        let fx = simd_clamp((x - heightOrigin.x) / heightCell, 0, Float(heightSize - 1) - 0.001)
+        let fz = simd_clamp((z - heightOrigin.y) / heightCell, 0, Float(heightSize - 1) - 0.001)
+        let ix = Int(fx), iz = Int(fz)
+        let tx = fx - Float(ix), tz = fz - Float(iz)
+        let i = iz * heightSize + ix
+        let a = heights[i], b = heights[i + 1], c = heights[i + heightSize], d = heights[i + heightSize + 1]
+        return (a + (b - a) * tx) * (1 - tz) + (c + (d - c) * tx) * tz
+    }
+}
+
+/// Turns a chunk of the city into triangles.
+struct CityMesher {
+    let city: CityModel
+
+    func build(chunk: Int, lod: CityLOD) -> CityMeshData {
+        var m = CityMeshData()
+        let c = city.chunks[chunk]
+        m.vertices.reserveCapacity(c.boxes.count * (lod == .full ? 24 : 12))
+        for i in c.boxes {
+            let b = city.boxes[i]
+            if b.flags & CityBox.hidden != 0 { continue }
+            switch lod {
+            case .full:
+                if b.flags & CityBox.shell != 0 { continue }
+            case .shell:
+                if b.flags & CityBox.detail != 0 { continue }
+            case .far:
+                if b.flags & (CityBox.detail | CityBox.small) != 0 { continue }
+                let s = b.max - b.min
+                if Swift.max(s.x, s.y, s.z) < 2.5 { continue }
+            }
+            emit(b, into: &m, lod: lod)
+        }
+        if lod != .far {
+            for i in c.beams {
+                let bm = city.beams[i]
+                emitBeam(bm, into: &m)
+            }
+        }
+        m.treeStart = m.indices.count
+        if lod != .full {
+            for i in c.trees {
+                let t = city.trees[i]
+                if lod == .far && t.kind == 4 { continue }
+                emitTree(t, into: &m, lod: lod)
+            }
+        }
+        return m
+    }
+
+    // MARK: primitives
+
+    @inline(__always) private func info(_ mat: CityMat, _ tint: UInt8, _ facade: UInt8 = 0) -> UInt32 {
+        UInt32(mat.rawValue) | UInt32(tint) << 8 | UInt32(facade) << 16
+    }
+
+    @inline(__always) private func v(_ p: float3, _ n: float3, _ uv: float2, ao: Float, info: UInt32, fw: Float = 0, fh: Float = 0) -> CityVertex {
+        CityVertex(px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, u: uv.x, v: uv.y, ao: ao, info: info, fw: fw, fh: fh)
+    }
+
+    private func quad(_ m: inout CityMeshData, _ a: CityVertex, _ b: CityVertex, _ c: CityVertex, _ d: CityVertex) {
+        let base = UInt32(m.vertices.count)
+        m.vertices.append(contentsOf: [a, b, c, d])
+        m.indices.append(contentsOf: [base, base + 1, base + 2, base, base + 2, base + 3])
+    }
+
+    private func tri(_ m: inout CityMeshData, _ a: CityVertex, _ b: CityVertex, _ c: CityVertex) {
+        let base = UInt32(m.vertices.count)
+        m.vertices.append(contentsOf: [a, b, c])
+        m.indices.append(contentsOf: [base, base + 1, base + 2])
+    }
+
+    /// A planar polygon's normal from its first three corners (counter-clockwise seen from outside).
+    @inline(__always) private func normal(_ a: float3, _ b: float3, _ c: float3) -> float3 { normalize(cross(b - a, c - a)) }
+
+    private func emit(_ b: CityBox, into m: inout CityMeshData, lod: CityLOD) {
+        let mn = b.min, mx = b.max
+        let interior = b.flags & CityBox.interior != 0
+        let groundY = city.heightAt((mn.x + mx.x) * 0.5, (mn.z + mx.z) * 0.5)
+        let onGround = mn.y < groundY + 0.8
+        let aoTop: Float = interior ? 0.42 : 1
+        let aoBottom: Float = interior ? 0.3 : (onGround ? 0.62 : 0.85)
+        let fac = b.facade
+        let infoAll = info(b.mat, b.tint, fac)
+        let H = b.facadeTop > 0 ? b.facadeTop : mx.y - mn.y
+
+        switch b.shape {
+        case .box:
+            let skipTop = b.flags & CityBox.noTop != 0
+            let skipBottom = b.flags & CityBox.noBottom != 0 || (onGround && mn.y < groundY - 0.05)
+            if !skipTop {
+                let n = float3(0, 1, 0)
+                quad(&m, v(float3(mn.x, mx.y, mx.z), n, float2(mn.x, mx.z), ao: aoTop, info: infoAll),
+                     v(float3(mx.x, mx.y, mx.z), n, float2(mx.x, mx.z), ao: aoTop, info: infoAll),
+                     v(float3(mx.x, mx.y, mn.z), n, float2(mx.x, mn.z), ao: aoTop, info: infoAll),
+                     v(float3(mn.x, mx.y, mn.z), n, float2(mn.x, mn.z), ao: aoTop, info: infoAll))
+            }
+            if !skipBottom {
+                let n = float3(0, -1, 0)
+                quad(&m, v(float3(mn.x, mn.y, mn.z), n, float2(mn.x, mn.z), ao: aoBottom, info: infoAll),
+                     v(float3(mx.x, mn.y, mn.z), n, float2(mx.x, mn.z), ao: aoBottom, info: infoAll),
+                     v(float3(mx.x, mn.y, mx.z), n, float2(mx.x, mx.z), ao: aoBottom, info: infoAll),
+                     v(float3(mn.x, mn.y, mx.z), n, float2(mn.x, mx.z), ao: aoBottom, info: infoAll))
+            }
+            sides(b, &m, heights: (mx.y, mx.y, mx.y, mx.y), aoTop: aoTop, aoBottom: aoBottom, info: infoAll, facadeHeight: H)
+        case .wedgePX, .wedgeNX, .wedgePZ, .wedgeNZ:
+            // Heights at the corners (x0z0, x1z0, x1z1, x0z1).
+            let low = mn.y + (mx.y - mn.y) * 0.12
+            let hs: (Float, Float, Float, Float)
+            switch b.shape {
+            case .wedgePX: hs = (low, mx.y, mx.y, low)
+            case .wedgeNX: hs = (mx.y, low, low, mx.y)
+            case .wedgePZ: hs = (low, low, mx.y, mx.y)
+            default: hs = (mx.y, mx.y, low, low)
+            }
+            let p0 = float3(mn.x, hs.0, mn.z), p1 = float3(mx.x, hs.1, mn.z), p2 = float3(mx.x, hs.2, mx.z), p3 = float3(mn.x, hs.3, mx.z)
+            let n = normal(p3, p2, p1)
+            quad(&m, v(p3, n, float2(p3.x, p3.z), ao: 1, info: info(.steel, 6)), v(p2, n, float2(p2.x, p2.z), ao: 1, info: info(.steel, 6)),
+                 v(p1, n, float2(p1.x, p1.z), ao: 1, info: info(.steel, 6)), v(p0, n, float2(p0.x, p0.z), ao: 1, info: info(.steel, 6)))
+            sides(b, &m, heights: hs, aoTop: 1, aoBottom: aoBottom, info: infoAll, facadeHeight: H)
+        case .gableX, .gableZ:
+            let wallInfo = fac > 0 ? info(CityMat(rawValue: fac - 1) ?? b.mat, UInt8(b.facadeTop)) : info(b.mat, b.tint)
+            let roofInfo = info(b.mat, b.tint)
+            let alongX = b.shape == .gableX
+            if alongX {
+                let zm = (mn.z + mx.z) * 0.5
+                let a = float3(mn.x, mn.y, mn.z), bb = float3(mx.x, mn.y, mn.z), c = float3(mx.x, mx.y, zm), d = float3(mn.x, mx.y, zm)
+                let n1 = normal(a, d, c)
+                quad(&m, v(a, n1, float2(a.x, a.z), ao: 0.9, info: roofInfo), v(d, n1, float2(d.x, d.z), ao: 1, info: roofInfo),
+                     v(c, n1, float2(c.x, c.z), ao: 1, info: roofInfo), v(bb, n1, float2(bb.x, bb.z), ao: 0.9, info: roofInfo))
+                let e = float3(mn.x, mn.y, mx.z), f = float3(mx.x, mn.y, mx.z)
+                let n2 = normal(e, f, c)
+                quad(&m, v(e, n2, float2(e.x, e.z), ao: 0.9, info: roofInfo), v(f, n2, float2(f.x, f.z), ao: 0.9, info: roofInfo),
+                     v(c, n2, float2(c.x, c.z), ao: 1, info: roofInfo), v(d, n2, float2(d.x, d.z), ao: 1, info: roofInfo))
+                // Gable ends, in the walls' material.
+                let nw = float3(-1, 0, 0), ne = float3(1, 0, 0)
+                tri(&m, v(a, nw, float2(a.z, 0), ao: 0.9, info: wallInfo), v(e, nw, float2(e.z, 0), ao: 0.9, info: wallInfo),
+                    v(d, nw, float2(d.z, mx.y - mn.y), ao: 1, info: wallInfo))
+                tri(&m, v(f, ne, float2(f.z, 0), ao: 0.9, info: wallInfo), v(bb, ne, float2(bb.z, 0), ao: 0.9, info: wallInfo),
+                    v(c, ne, float2(c.z, mx.y - mn.y), ao: 1, info: wallInfo))
+            } else {
+                let xm = (mn.x + mx.x) * 0.5
+                let a = float3(mn.x, mn.y, mx.z), bb = float3(mn.x, mn.y, mn.z), c = float3(xm, mx.y, mn.z), d = float3(xm, mx.y, mx.z)
+                let n1 = normal(a, d, c)
+                quad(&m, v(a, n1, float2(a.x, a.z), ao: 0.9, info: roofInfo), v(d, n1, float2(d.x, d.z), ao: 1, info: roofInfo),
+                     v(c, n1, float2(c.x, c.z), ao: 1, info: roofInfo), v(bb, n1, float2(bb.x, bb.z), ao: 0.9, info: roofInfo))
+                let e = float3(mx.x, mn.y, mn.z), f = float3(mx.x, mn.y, mx.z)
+                let n2 = normal(e, c, d)
+                quad(&m, v(e, n2, float2(e.x, e.z), ao: 0.9, info: roofInfo), v(c, n2, float2(c.x, c.z), ao: 1, info: roofInfo),
+                     v(d, n2, float2(d.x, d.z), ao: 1, info: roofInfo), v(f, n2, float2(f.x, f.z), ao: 0.9, info: roofInfo))
+                let nn = float3(0, 0, -1), ns = float3(0, 0, 1)
+                tri(&m, v(e, nn, float2(e.x, 0), ao: 0.9, info: wallInfo), v(bb, nn, float2(bb.x, 0), ao: 0.9, info: wallInfo),
+                    v(c, nn, float2(c.x, mx.y - mn.y), ao: 1, info: wallInfo))
+                tri(&m, v(a, ns, float2(a.x, 0), ao: 0.9, info: wallInfo), v(f, ns, float2(f.x, 0), ao: 0.9, info: wallInfo),
+                    v(d, ns, float2(d.x, mx.y - mn.y), ao: 1, info: wallInfo))
+            }
+            if b.flags & CityBox.noBottom == 0 {
+                let n = float3(0, -1, 0)
+                quad(&m, v(float3(mn.x, mn.y, mn.z), n, float2(mn.x, mn.z), ao: 0.5, info: wallInfo),
+                     v(float3(mx.x, mn.y, mn.z), n, float2(mx.x, mn.z), ao: 0.5, info: wallInfo),
+                     v(float3(mx.x, mn.y, mx.z), n, float2(mx.x, mx.z), ao: 0.5, info: wallInfo),
+                     v(float3(mn.x, mn.y, mx.z), n, float2(mn.x, mx.z), ao: 0.5, info: wallInfo))
+            }
+        case .pyramid, .cone:
+            let apex = float3((mn.x + mx.x) * 0.5, mx.y, (mn.z + mx.z) * 0.5)
+            let segs = b.shape == .pyramid ? 4 : (lod == .far ? 6 : 12)
+            let ring = ringPoints(b, segs: segs, y: mn.y, square: b.shape == .pyramid)
+            for k in 0..<segs {
+                let p = ring[k], q = ring[(k + 1) % segs]
+                let n = normal(p, q, apex)
+                tri(&m, v(p, n, float2(p.x + p.z, 0), ao: 0.9, info: infoAll), v(q, n, float2(q.x + q.z, 0), ao: 0.9, info: infoAll),
+                    v(apex, n, float2(apex.x + apex.z, mx.y - mn.y), ao: 1, info: infoAll))
+            }
+        case .cylinder:
+            let segs = lod == .far ? 8 : 16
+            let lo = ringPoints(b, segs: segs, y: mn.y, square: false)
+            let hi = ringPoints(b, segs: segs, y: mx.y, square: false)
+            let c = float3((mn.x + mx.x) * 0.5, 0, (mn.z + mx.z) * 0.5)
+            let circ = Float.pi * (mx.x - mn.x)
+            for k in 0..<segs {
+                let k1 = (k + 1) % segs
+                let n0 = normalize(float3(lo[k].x - c.x, 0, lo[k].z - c.z)), n1 = normalize(float3(lo[k1].x - c.x, 0, lo[k1].z - c.z))
+                let u0 = circ * Float(k) / Float(segs), u1 = circ * Float(k + 1) / Float(segs)
+                quad(&m, v(lo[k], n0, float2(u0, 0), ao: aoBottom, info: infoAll), v(lo[k1], n1, float2(u1, 0), ao: aoBottom, info: infoAll),
+                     v(hi[k1], n1, float2(u1, mx.y - mn.y), ao: aoTop, info: infoAll), v(hi[k], n0, float2(u0, mx.y - mn.y), ao: aoTop, info: infoAll))
+            }
+            let top = float3(c.x, mx.y, c.z)
+            for k in 0..<segs {
+                let n = float3(0, 1, 0)
+                tri(&m, v(top, n, float2(top.x, top.z), ao: 1, info: infoAll), v(hi[k], n, float2(hi[k].x, hi[k].z), ao: 1, info: infoAll),
+                    v(hi[(k + 1) % segs], n, float2(hi[(k + 1) % segs].x, hi[(k + 1) % segs].z), ao: 1, info: infoAll))
+            }
+        case .dome:
+            let segs = lod == .far ? 8 : 20, rings = lod == .far ? 3 : 8
+            let c = float3((mn.x + mx.x) * 0.5, mn.y, (mn.z + mx.z) * 0.5)
+            let r = float3((mx.x - mn.x) * 0.5, mx.y - mn.y, (mx.z - mn.z) * 0.5)
+            func point(_ ring: Int, _ seg: Int) -> (float3, float3) {
+                let phi = Float(ring) / Float(rings) * .pi * 0.5
+                let th = Float(seg) / Float(segs) * 2 * .pi
+                let dir = float3(cos(phi) * cos(th), sin(phi), cos(phi) * sin(th))
+                return (c + dir * r, normalize(dir / (r * r)))
+            }
+            for ri in 0..<rings {
+                for k in 0..<segs {
+                    let (a, na) = point(ri, k), (bb, nb) = point(ri, k + 1), (cc, nc) = point(ri + 1, k + 1), (d, nd) = point(ri + 1, k)
+                    quad(&m, v(a, na, float2(Float(k) * 2, Float(ri) * 2), ao: 1, info: infoAll), v(d, nd, float2(Float(k) * 2, Float(ri + 1) * 2), ao: 1, info: infoAll),
+                         v(cc, nc, float2(Float(k + 1) * 2, Float(ri + 1) * 2), ao: 1, info: infoAll), v(bb, nb, float2(Float(k + 1) * 2, Float(ri) * 2), ao: 1, info: infoAll))
+                }
+            }
+        }
+    }
+
+    private func ringPoints(_ b: CityBox, segs: Int, y: Float, square: Bool) -> [float3] {
+        if square {
+            return [float3(b.min.x, y, b.min.z), float3(b.min.x, y, b.max.z), float3(b.max.x, y, b.max.z), float3(b.max.x, y, b.min.z)]
+        }
+        let c = float2((b.min.x + b.max.x) * 0.5, (b.min.z + b.max.z) * 0.5)
+        let r = float2((b.max.x - b.min.x) * 0.5, (b.max.z - b.min.z) * 0.5)
+        // Clockwise seen from above in x/z, which with -Z north is counter-clockwise seen from outside the sides.
+        return (0..<segs).map { k in
+            let a = -Float(k) / Float(segs) * 2 * .pi
+            return float3(c.x + cos(a) * r.x, y, c.y + sin(a) * r.y)
+        }
+    }
+
+    /// The four side faces of a box (or of a wedge, whose top corners are at the given heights).
+    private func sides(_ b: CityBox, _ m: inout CityMeshData, heights h: (Float, Float, Float, Float), aoTop: Float, aoBottom: Float,
+                       info inf: UInt32, facadeHeight H: Float) {
+        let mn = b.min, mx = b.max
+        let facade = b.facade & 15 != 0
+        let y0 = mn.y
+        // North (-Z): from x1 to x0 seen from outside.
+        do {
+            let n = float3(0, 0, -1)
+            let hw = (mx.x - mn.x) * 0.5, cx = (mn.x + mx.x) * 0.5
+            func uv(_ x: Float, _ y: Float) -> float2 { facade ? float2(cx - x, y - y0) : float2(-x, y) }
+            quad(&m, v(float3(mx.x, y0, mn.z), n, uv(mx.x, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
+                 v(float3(mn.x, y0, mn.z), n, uv(mn.x, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
+                 v(float3(mn.x, h.0, mn.z), n, uv(mn.x, h.0), ao: aoTop, info: inf, fw: hw, fh: H),
+                 v(float3(mx.x, h.1, mn.z), n, uv(mx.x, h.1), ao: aoTop, info: inf, fw: hw, fh: H))
+        }
+        // South (+Z)
+        do {
+            let n = float3(0, 0, 1)
+            let hw = (mx.x - mn.x) * 0.5, cx = (mn.x + mx.x) * 0.5
+            func uv(_ x: Float, _ y: Float) -> float2 { facade ? float2(x - cx, y - y0) : float2(x, y) }
+            quad(&m, v(float3(mn.x, y0, mx.z), n, uv(mn.x, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
+                 v(float3(mx.x, y0, mx.z), n, uv(mx.x, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
+                 v(float3(mx.x, h.2, mx.z), n, uv(mx.x, h.2), ao: aoTop, info: inf, fw: hw, fh: H),
+                 v(float3(mn.x, h.3, mx.z), n, uv(mn.x, h.3), ao: aoTop, info: inf, fw: hw, fh: H))
+        }
+        // West (-X)
+        do {
+            let n = float3(-1, 0, 0)
+            let hw = (mx.z - mn.z) * 0.5, cz = (mn.z + mx.z) * 0.5
+            func uv(_ z: Float, _ y: Float) -> float2 { facade ? float2(z - cz, y - y0) : float2(z, y) }
+            quad(&m, v(float3(mn.x, y0, mn.z), n, uv(mn.z, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
+                 v(float3(mn.x, y0, mx.z), n, uv(mx.z, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
+                 v(float3(mn.x, h.3, mx.z), n, uv(mx.z, h.3), ao: aoTop, info: inf, fw: hw, fh: H),
+                 v(float3(mn.x, h.0, mn.z), n, uv(mn.z, h.0), ao: aoTop, info: inf, fw: hw, fh: H))
+        }
+        // East (+X)
+        do {
+            let n = float3(1, 0, 0)
+            let hw = (mx.z - mn.z) * 0.5, cz = (mn.z + mx.z) * 0.5
+            func uv(_ z: Float, _ y: Float) -> float2 { facade ? float2(cz - z, y - y0) : float2(-z, y) }
+            quad(&m, v(float3(mx.x, y0, mx.z), n, uv(mx.z, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
+                 v(float3(mx.x, y0, mn.z), n, uv(mn.z, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
+                 v(float3(mx.x, h.1, mn.z), n, uv(mn.z, h.1), ao: aoTop, info: inf, fw: hw, fh: H),
+                 v(float3(mx.x, h.2, mx.z), n, uv(mx.z, h.2), ao: aoTop, info: inf, fw: hw, fh: H))
+        }
+    }
+
+    private func emitBeam(_ bm: CityBeam, into m: inout CityMeshData) {
+        let d = bm.b - bm.a
+        let len = length(d)
+        guard len > 0.01 else { return }
+        let dir = d / len
+        let up = abs(dir.y) > 0.9 ? float3(1, 0, 0) : float3(0, 1, 0)
+        let s = normalize(cross(dir, up)) * bm.radius, t = normalize(cross(s, dir)) * bm.radius
+        let corners = [s + t, -s + t, -s - t, s - t]
+        let inf = info(bm.mat, bm.tint)
+        for k in 0..<4 {
+            let p = corners[k], q = corners[(k + 1) % 4]
+            let n = normalize(p + q)
+            quad(&m, v(bm.a + p, n, float2(0, 0), ao: 0.9, info: inf), v(bm.b + p, n, float2(len, 0), ao: 0.9, info: inf),
+                 v(bm.b + q, n, float2(len, 0.3), ao: 0.9, info: inf), v(bm.a + q, n, float2(0, 0.3), ao: 0.9, info: inf))
+        }
+    }
+
+    // MARK: simple trees
+
+    private static let ico: ([float3], [Int]) = {
+        let t: Float = (1 + Float(5).squareRoot()) / 2
+        var p: [float3] = [float3(-1, t, 0), float3(1, t, 0), float3(-1, -t, 0), float3(1, -t, 0), float3(0, -1, t), float3(0, 1, t),
+                           float3(0, -1, -t), float3(0, 1, -t), float3(t, 0, -1), float3(t, 0, 1), float3(-t, 0, -1), float3(-t, 0, 1)]
+        p = p.map { normalize($0) }
+        let f = [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+                 3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1]
+        return (p, f)
+    }()
+
+    private func blob(_ m: inout CityMeshData, center: float3, radius r: float3, info inf: UInt32, seed: Float) {
+        let (pts, faces) = CityMesher.ico
+        let base = UInt32(m.vertices.count)
+        for (i, p) in pts.enumerated() {
+            // A little lumpy, the same each time.
+            let wob = 1 + 0.16 * sin(seed * 12.9 + Float(i) * 2.1)
+            let q = center + p * r * wob
+            m.vertices.append(v(q, normalize(p + float3(0, 0.25, 0)), float2(q.x + q.y, q.z + q.y), ao: 0.55 + 0.45 * (p.y * 0.5 + 0.5), info: inf))
+        }
+        for k in stride(from: 0, to: faces.count, by: 3) {
+            m.indices.append(contentsOf: [base + UInt32(faces[k]), base + UInt32(faces[k + 1]), base + UInt32(faces[k + 2])])
+        }
+    }
+
+    private func emitTree(_ t: CityTree, into m: inout CityMeshData, lod: CityLOD) {
+        let h = CityModel.treeHeight(t), r = CityModel.treeRadius(t)
+        let p = t.position
+        let leafTint: UInt8 = t.kind == 1 || t.kind == 2 ? CityTint.cedar : CityTint.oak
+        let leaf = info(.lawn, leafTint)
+        let seed = p.x * 0.37 + p.z * 0.11
+        switch t.kind {
+        case 1, 2:
+            // A cone of a cedar, or a tall thin cypress.
+            let ring = 6
+            let y0 = p.y + h * 0.15
+            let rr = t.kind == 2 ? r * 1.1 : r * 0.95
+            let apex = float3(p.x, p.y + h, p.z)
+            var pts: [float3] = []
+            for k in 0..<ring {
+                let a = -Float(k) / Float(ring) * 2 * .pi + seed
+                pts.append(float3(p.x + cos(a) * rr, y0, p.z + sin(a) * rr))
+            }
+            for k in 0..<ring {
+                let a = pts[k], b = pts[(k + 1) % ring]
+                let n = normal(a, b, apex)
+                tri(&m, v(a, n, float2(a.x, a.z), ao: 0.6, info: leaf), v(b, n, float2(b.x, b.z), ao: 0.6, info: leaf), v(apex, n, float2(apex.x, apex.z + 3), ao: 1, info: leaf))
+            }
+        default:
+            let crownY = p.y + h * (t.kind == 4 ? 0.5 : 0.62)
+            let rad = t.kind == 4 ? float3(r * 0.8, h * 0.5, r * 0.8) : float3(r * 0.95, h * 0.38, r * 0.95)
+            blob(&m, center: float3(p.x, crownY, p.z), radius: rad, info: leaf, seed: seed)
+        }
+        if lod == .shell && t.kind < 4 {
+            // A trunk under it.
+            let w = Swift.max(0.15, r * 0.06)
+            let tb = CityBox(min: float3(p.x - w, p.y, p.z - w), max: float3(p.x + w, p.y + h * 0.4, p.z + w), mat: .wood, tint: 6, flags: CityBox.noBottom)
+            sides(tb, &m, heights: (tb.max.y, tb.max.y, tb.max.y, tb.max.y), aoTop: 0.6, aoBottom: 0.5, info: info(.wood, 6), facadeHeight: 0)
+        }
+    }
+}

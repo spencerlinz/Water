@@ -1,6 +1,7 @@
 import Foundation
 import Metal
 import MetalKit
+import QuartzCore
 import ImageIO
 import simd
 
@@ -143,6 +144,9 @@ final class Renderer {
     private var environment = MapEnvironment()
     var mapCenter = float3(0, 0, 0)
     var mapRadius: Float = 90
+    /// The big map, drawn in streamed chunks (`WorldStream`) instead of one static buffer.
+    private(set) var worldStream: WorldStream?
+    private var library: MTLLibrary?
 
     init?(device: MTLDevice) {
         self.device = device
@@ -205,6 +209,7 @@ final class Renderer {
             print("Shader compile failed: \(error)")
             return false
         }
+        library = lib
         func fn(_ n: String) -> MTLFunction { lib.makeFunction(name: n)! }
         func make(_ vs: String, _ fs: String?, color: MTLPixelFormat?, depth: Bool, blend: Bool = false) -> MTLRenderPipelineState? {
             let d = MTLRenderPipelineDescriptor()
@@ -268,6 +273,22 @@ final class Renderer {
         skyTexture = textures.load(AssetPath.root.appendingPathComponent("textures/\(e.skyFile)"), srgb: true)
         mapCenter = float3((area.min.x + area.max.x) * 0.5, 0, (area.min.z + area.max.z) * 0.5)
         mapRadius = length(float2(area.max.x - area.min.x, area.max.z - area.min.z)) * 0.5 + 8
+    }
+
+    /// Starts drawing a streamed city in place of a static map.
+    func attach(city: CityModel) {
+        guard let lib = library else { return }
+        worldStream = WorldStream(device: device, queue: queue, library: lib, textures: textures, models: models, city: city)
+    }
+
+    func detachCity() {
+        worldStream = nil
+    }
+
+    func clearMap() {
+        mapVB = nil
+        mapIB = nil
+        mapChunks = []
     }
 
     func setMap(vertices: [Vertex], indices: [UInt32], chunks: [MapChunk]) {
@@ -537,6 +558,21 @@ final class Renderer {
         return proj * view
     }
 
+    /// A shadow cascade for the big map: `radius` round `center`, its light `back` metres up toward the sun, deep
+    /// enough for the tallest tower.
+    private func streamCascade(center: float3, radius: Float, back: Float) -> float4x4 {
+        // The light's orientation doesn't move with the camera, so the map's texels can be snapped to a fixed grid
+        // and its edges don't crawl.
+        let view = float4x4.lookAt(eye: sunDirection, target: .zero, up: abs(sunDirection.y) > 0.95 ? float3(1, 0, 0) : float3(0, 1, 0))
+        let texelWorld = radius * 2 / Float(shadowSize)
+        var c = view.transformPoint(center)
+        c.x = (c.x / texelWorld).rounded() * texelWorld
+        c.y = (c.y / texelWorld).rounded() * texelWorld
+        let depth = -c.z
+        let proj = float4x4.ortho(left: c.x - radius, right: c.x + radius, bottom: c.y - radius, top: c.y + radius, near: depth - back, far: depth + back)
+        return proj * view
+    }
+
     private func visible(_ item: DrawItem, view: float4x4, cosCone: Float) -> Bool {
         let bb = item.model.bounds
         let s = length(item.matrix.columns.0)
@@ -599,8 +635,12 @@ final class Renderer {
         return float4x4.ortho(left: -r, right: r, bottom: -r, top: r, near: 0.4, far: 3.6) * view
     }
 
+    /// When the last frame's work on the CPU began, after waiting for a free frame slot (for frame timing).
+    private(set) var frameBuildStart: CFTimeInterval = 0
+
     func render(frame f: RenderFrame, width: Int, height: Int) -> MTLCommandBuffer? {
         inflight.wait()
+        frameBuildStart = CACurrentMediaTime()
         ensureTargets(width: width, height: height)
         guard let cb = queue.makeCommandBuffer() else {
             inflight.signal()
@@ -624,8 +664,26 @@ final class Renderer {
         let proj = float4x4.perspective(fovY: f.fovY, aspect: aspect, near: near)
         let viewProj = proj * view
 
-        let c0 = cascadeMatrix(center: f.eye + float3(forward.x, 0, forward.z) * 12, radius: 30)
-        let c1 = cascadeMatrix(center: mapCenter, radius: mapRadius)
+        var c0 = cascadeMatrix(center: f.eye + float3(forward.x, 0, forward.z) * 12, radius: 30)
+        var c1 = cascadeMatrix(center: mapCenter, radius: mapRadius)
+        var shadowParams = float4(26, 0.02, 0.06, 0)
+        var shadowDepthBias = float2(0.0004, 0.0004)
+        var cascadeReach: [Float] = [60, 400]
+        if let ws = worldStream {
+            // Cascades that follow the camera: a sharp one for the first thirty metres, a wide one past it that
+            // reaches further the higher the eye is above the ground.
+            let groundBelow = ws.city.heightAt(f.eye.x, f.eye.z)
+            let far1 = simd_clamp((f.eye.y - groundBelow) * 2.2 + 320, 380, 1700)
+            let r0: Float = 34, r1 = far1 * 0.62
+            let back0: Float = 260, back1 = r1 + 450
+            c0 = streamCascade(center: f.eye + forward * 15, radius: r0, back: back0)
+            c1 = streamCascade(center: f.eye + forward * far1 * 0.48, radius: r1, back: back1)
+            let texel1 = r1 * 2 / Float(shadowSize)
+            shadowParams = float4(29, 0.03, texel1 * 1.6, 0)
+            shadowDepthBias = float2(0.06 / (back0 * 2), (0.25 + texel1) / (back1 * 2))
+            cascadeReach = [r0 + 40, r1 + 200]
+            ws.prepare(eye: f.eye, viewProj: viewProj, cascades: [c0, c1], cascadeReach: cascadeReach)
+        }
         let hasViewModel = !f.vmItems.isEmpty || !f.vmSkins.isEmpty
         let vmShadow = viewModelShadowMatrix(f, forward: forward)
 
@@ -642,6 +700,12 @@ final class Renderer {
         uniforms.fogDensity = environment.fogDensity
         uniforms.ambient = environment.ambient
         uniforms.time = f.time
+        uniforms.shadowParams = shadowParams
+        uniforms.shadowDepthBias = shadowDepthBias
+        if worldStream != nil {
+            // Thinning with height: about the map's haze at the river, half that 170 m up.
+            uniforms.heightFog = float4(environment.fogDensity * 1.1, 0.004, 1, 0)
+        }
         var lightPos = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
         var lightCol = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
         var nLights = 0
@@ -686,6 +750,11 @@ final class Renderer {
                     enc.drawIndexedPrimitives(type: .triangle, indexCount: c.indexCount, indexType: .uint32,
                                               indexBuffer: ib, indexBufferOffset: c.indexStart * 4)
                 }
+            }
+            if let ws = worldStream {
+                ws.encodeShadow(enc, cascade: slice, lightVP: matrix)
+                enc.setRenderPipelineState(pShadow)
+                enc.setVertexBytes(&lightVP, length: MemoryLayout<float4x4>.stride, index: 1)
             }
             for item in f.items where item.castsShadow {
                 var u = drawUniforms(item)
@@ -787,6 +856,13 @@ final class Renderer {
             }
         }
 
+        if let ws = worldStream {
+            ws.encodeScene(enc)
+            enc.setRenderPipelineState(pScene)
+            enc.setCullMode(.back)
+            enc.setDepthStencilState(dsWrite)
+        }
+
         let halfH = f.fovY * 0.5
         let halfW = atan(tan(halfH) * aspect)
         let cone = atan(sqrt(tan(halfH) * tan(halfH) + tan(halfW) * tan(halfW)))
@@ -844,6 +920,11 @@ final class Renderer {
         enc.setDepthStencilState(dsSky)
         enc.setCullMode(.none)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+
+        if let ws = worldStream {
+            enc.setDepthStencilState(dsRead)
+            ws.encodeWater(enc)
+        }
 
         // Painted decals and transparent particles
         enc.setRenderPipelineState(pParticle)

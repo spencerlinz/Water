@@ -5,6 +5,11 @@ import simd
 /// Every map in the game. Layouts live in Strike/Game/Maps/, one file each.
 enum MapID: String, CaseIterable, Codable {
     case saltline, foundry, cloister, zarichne, timberfall
+    /// The battle royale map. Not one of the 5v5 maps: it is left out of `allCases`, which the map picker, the
+    /// network's map numbers and the tests go through.
+    case austin
+
+    static var allCases: [MapID] { [.saltline, .foundry, .cloister, .zarichne, .timberfall] }
 
     var title: String {
         switch self {
@@ -13,6 +18,7 @@ enum MapID: String, CaseIterable, Codable {
         case .cloister: return "Cloister"
         case .zarichne: return "Zarichne"
         case .timberfall: return "Timberfall"
+        case .austin: return "Austin"
         }
     }
 
@@ -26,6 +32,7 @@ enum MapID: String, CaseIterable, Codable {
         case .cloister: return "A stone hill monastery: terraces, alleys, cloister and chapel"
         case .zarichne: return "Territory: a Ukrainian village from the grain depot to the apartment blocks"
         case .timberfall: return "Territory: a big forest of hills, a creek, cabins and a fire tower"
+        case .austin: return "Battle royale: the city of Austin, from the Capitol to Lady Bird Lake"
         }
     }
 }
@@ -110,6 +117,9 @@ final class GameMap {
     var menuHeight: Float = 11
     /// Battle royale data (POIs, loot spots, ziplines, jump towers): only the big map has it.
     var royale: RoyaleLayout?
+    /// The big map's city: drawn by `WorldStream` in chunks rather than as one static buffer. Its collision is in
+    /// `world` already.
+    var city: CityModel?
 
     init(id: MapID = .saltline) {
         self.id = id
@@ -119,6 +129,7 @@ final class GameMap {
         case .cloister: buildCloister()
         case .zarichne: buildZarichne()
         case .timberfall: buildTimberfall()
+        case .austin: buildAustin()
         }
     }
 
@@ -318,6 +329,14 @@ final class MapBuilder {
     /// `inspect`, if given, receives the static map buffer as uploaded.
     static func buildGeometry(map: GameMap, renderer: Renderer, inspect: ((Uploaded) -> Void)? = nil) -> [DrawItem] {
         renderer.apply(environment: map.environment, area: map.playArea)
+        if let city = map.city {
+            // The big map streams: nothing static to upload, no props as draw items.
+            renderer.clearMap()
+            renderer.stencils = []
+            renderer.attach(city: city)
+            return []
+        }
+        renderer.detachCity()
         // Props first: their colliders also shadow the bake.
         var items: [DrawItem] = []
         let samples = hemisphereSamples(32)

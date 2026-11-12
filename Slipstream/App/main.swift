@@ -105,6 +105,18 @@ if arguments.contains("--bench-fight") {
     Headless.fightBench()
     exit(0)
 }
+if arguments.contains("--frame-bench") {
+    FrameBench.run()
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--austin-shots"), i + 1 < arguments.count {
+    FrameBench.shots(directory: arguments[i + 1])
+    exit(0)
+}
+if arguments.contains("--austin-check") {
+    FrameBench.check()
+    exit(0)
+}
 if arguments.contains("--bench") {
     Headless.benchmark()
     exit(0)

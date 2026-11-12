@@ -46,7 +46,66 @@ typedef struct {
     float ambient;
     float fogDensity;
     int lightCount;
+    // x: the distance from the eye where the wide shadow cascade takes over from the close one; y, z: how far each
+    // cascade pushes a point out along its normal before looking it up; w: unused.
+    vector_float4 shadowParams;
+    // How much nearer the sun a surface must be than the shadow map says, per cascade, in the map's depth units.
+    vector_float2 shadowDepthBias;
+    // Height fog for big maps: x density at sea level, y how fast it thins with height (per metre), z: 1 if used.
+    vector_float4 heightFog;
 } FrameUniforms;
+
+// ---------------------------------------------------------------- streamed world (WorldStream)
+
+// A vertex of a streamed chunk of the big map. Positions are in world metres. `u, v` are metres too: the material's
+// scale is applied in the shader, and on a facade face they are the distance from the middle of the wall and the
+// height above its foot, which the window pattern is worked out from.
+typedef struct {
+    float px, py, pz;
+    float nx, ny, nz;
+    float u, v;
+    float ao;            // sky visibility, 0..1
+    uint32_t info;       // material | tint << 8 | facade << 16 | flags << 24
+    float fw, fh;        // facade: half the wall's width and the wall's height, metres
+} CityVertex;
+
+// One square of ground drawn from the height map: its corner and size in metres.
+typedef struct {
+    float ox, oz;
+    float size;
+    float skirt;
+} TerrainNode;
+
+// One copy of a model: the rows of its 3x4 transform and its light.
+typedef struct {
+    vector_float4 r0, r1, r2;
+    vector_float4 light;   // rgb unused (0), a sky visibility
+} ModelInstance;
+
+#define CITY_MATERIALS 32
+#define CITY_TINTS 64
+#define GROUND_TYPES 16
+
+typedef struct {
+    vector_float4 mat[CITY_MATERIALS];     // x 1/metres per repeat, y roughness scale, z normal strength, w specular
+    vector_float4 tint[CITY_TINTS];        // rgb multiply, a unused
+    vector_float4 ground[GROUND_TYPES];    // x material, y tint, z 1 if natural (rock on steep slopes), w unused
+    vector_float2 heightOrigin;            // world x, z of height texel (0, 0)
+    float heightCell;                      // metres between height texels
+    float waterLevel;
+    vector_float2 coverOrigin;             // world x, z of the cover map's corner
+    float coverCell;
+    float rockMaterial;                    // material used where the ground is too steep to hold soil
+    vector_float4 waterColor;              // rgb deep colour, a unused
+    vector_float4 facadeA[16];             // per facade style: floor height, window spacing, window width, sill
+    vector_float4 facadeB[16];             // head, kind (1 reflective glass), corner margin, top margin
+} CityUniforms;
+
+typedef struct {
+    float x0, z0, x1, z1;
+    float level;
+    float pad0, pad1, pad2;
+} WaterQuad;
 
 typedef struct {
     matrix_float4x4 model;

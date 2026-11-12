@@ -37,6 +37,17 @@ final class Terrain {
         maxHeight = h.max() ?? 0
     }
 
+    /// Heights already worked out (the big map computes them in parallel): `nx` by `nz`, row by row from `minZ`.
+    init(precomputed p: (minX: Float, minZ: Float, cell: Float, nx: Int, nz: Int, heights: [Float])) {
+        minX = p.minX
+        minZ = p.minZ
+        cell = p.cell
+        nx = p.nx
+        nz = p.nz
+        heights = p.heights
+        maxHeight = p.heights.max() ?? 0
+    }
+
     /// The height at one of the grid's own points.
     @inline(__always) func corner(_ ix: Int, _ iz: Int) -> Float {
         heights[Swift.min(Swift.max(iz, 0), nz - 1) * nx + Swift.min(Swift.max(ix, 0), nx - 1)]

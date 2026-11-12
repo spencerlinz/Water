@@ -24,9 +24,47 @@ struct RoyaleMind {
     var lootProgressT: Float = 0
     /// Asked the feelers to hop something low.
     var hop = false
+    /// The fine path for the next stretch (LocalNav), where it leads, and whether it gets right there.
+    var local: [LocalStep] = []
+    var localIndex = 0
+    var localGoal: float3?
+    var localFor: float3?
+    var localT: Float = 0
+    var localAge: Float = 99
+    var localReached = false
+    /// The last fine path was to the goal itself and doesn't get there.
+    var localUnreachable = false
+    /// Seconds since last hit counted down from 3.
+    var hurt: Float = 0
+    var mode = ""
+    var following = false
+    var why = ""
+    /// When it touched down, first had a long gun, and first had a plate (match time), for `--royale-sim`.
+    var landedAt: Float?
+    /// The gun it's coming down by (-1: none found), and the middle of where its squad is landing.
+    var dropGun: Int?
+    var dropArea: float3?
+    var armedAt: Float?
+    var platedAt: Float?
+    /// The goal is a thing at a height (loot, a soldier), not just a place on the map.
+    var exactGoal = true
 }
 
 extension BotBrain {
+    static let debugLoot = ProcessInfo.processInfo.environment["BOT_DEBUG_LOOT"] != nil
+    static let traceID = ProcessInfo.processInfo.environment["BOT_TRACE"].flatMap(Int.init) ?? -1
+    /// Seconds bots spent on each kind of thing, for `--royale-sim`.
+    static var modeTime: [String: Float] = [:]
+    static var lootChecks = [0, 0, 0, 0]
+    static var debugNow: Float = 0
+    func note(_ mode: String, _ dt: Float) {
+        royaleMind.mode = mode
+        if BotBrain.debugLoot {
+            BotBrain.modeTime[mode, default: 0] += dt
+            if me.primary == nil, let l = royaleMind.landedAt, let t = Optional(BotBrain.debugNow), t - l < 60 { BotBrain.modeTime["early " + mode, default: 0] += dt }
+        }
+    }
+
     // MARK: skydive
 
     /// Steering in free fall: glide toward the landing spot, dive once over it. Nil when on the ground.
@@ -42,7 +80,31 @@ extension BotBrain {
             target = lead.pos + float3(Float(me.id % 3) - 1, 0, 1) * 6
             if !lead.onGround && lead.vel.y < -1 { target = lead.pos + lead.vel * 3 }
         }
-        guard let t = target else {
+        // Off the ship: pick where exactly to come down. The squad's leader looks round the planned spot for the
+        // place with the most guns lying about; the rest each take a gun of their own near it. Each lands on open
+        // ground beside its gun (or right on it, out in the open), not on a roof it may not get down from.
+        if me.kit.dropTarget != nil, royaleMind.dropGun == nil, let r = g.royale {
+            let lead = g.soldiers.first { $0.squad == me.squad && $0.alive && ($0.isPlayer || $0.id <= me.id) } ?? me
+            let leadMind = lead.brain?.royaleMind
+            if (lead === me || leadMind?.dropGun != nil) && r.localLeft >= 2 {
+                r.localLeft = 0
+                let centre = lead === me ? me.kit.dropTarget! : (leadMind?.dropArea ?? lead.kit.dropTarget ?? me.pos)
+                if let pick = pickLanding(g, r, around: centre, radius: lead === me ? 220 : 45) {
+                    royaleMind.dropGun = pick.gun
+                    royaleMind.dropArea = lead === me ? r.loot[pick.gun].pos : leadMind?.dropArea
+                    me.kit.dropTarget = pick.spot
+                    royaleMind.lootTarget = pick.gun
+                    royaleMind.lootGiveUp = 60
+                    royaleMind.lootBest = .greatestFiniteMagnitude
+                    royaleMind.lootProgressT = -30
+                    r.statsLootTrips += 1
+                } else {
+                    royaleMind.dropGun = -1
+                    royaleMind.dropArea = lead === me ? me.kit.dropTarget : leadMind?.dropArea
+                }
+            }
+        }
+        guard let t = me.kit.dropTarget ?? target else {
             cmd.forward = 1
             return cmd
         }
@@ -59,16 +121,76 @@ extension BotBrain {
         return cmd
     }
 
+    /// A long gun near `centre` worth landing by (the most guns and plates round it, the fewest other squads heading
+    /// there), not one a squadmate has taken, and the open ground to land on beside it.
+    private func pickLanding(_ g: Game, _ r: RoyaleState, around centre: float3, radius: Float) -> (gun: Int, spot: float3)? {
+        let w = g.world
+        let others = g.soldiers.filter { $0.squad != me.squad && $0.alive }.compactMap { $0.kit.dropTarget }
+        let taken = Set(g.soldiers.filter { $0 !== me && $0.squad == me.squad }.compactMap { $0.brain?.royaleMind.dropGun })
+        var cands: [(i: Int, score: Float)] = []
+        let c0 = float3(centre.x, w.terrain?.height(centre.x, centre.z) ?? centre.y, centre.z)
+        r.eachLoot(near: c0, within: radius + 20) { i in
+            let it = r.loot[i]
+            guard it.type == .gun, !WeaponDef.def(it.gun).isHandgun, !taken.contains(i), !r.unreachable.contains(i) else { return }
+            let d = length(float2(it.pos.x - centre.x, it.pos.z - centre.z))
+            guard d < radius else { return }
+            let ground = w.terrain?.height(it.pos.x, it.pos.z) ?? 0
+            guard it.pos.y - ground < 1.6 else { return }
+            var near: Float = 0
+            r.eachLoot(near: it.pos, within: 35) { j in
+                let o = r.loot[j]
+                if o.type == .gun && !WeaponDef.def(o.gun).isHandgun { near += 1 } else if o.type == .plate1 || o.type == .plate2 || o.type == .plate3 { near += 0.6 }
+            }
+            let crowd = Float(others.filter { length(float2($0.x - it.pos.x, $0.z - it.pos.z)) < 60 }.count)
+            cands.append((i, near - crowd * 1.5 - d / 80))
+        }
+        for c in cands.sorted(by: { $0.score > $1.score }).prefix(6) {
+            let p = r.loot[c.i].pos
+            if w.raycast(origin: p + float3(0, 0.5, 0), dir: float3(0, 1, 0), maxT: 150) == nil { return (c.i, p) }
+            // Open ground beside it: not a roof, nothing overhead.
+            for dist in [Float(4), 7, 10, 14] {
+                for k in 0..<12 {
+                    let a = Float(k) / 12 * 2 * .pi
+                    let q = p + float3(cos(a), 0, sin(a)) * dist
+                    let terrain = w.terrain?.height(q.x, q.z) ?? 0
+                    let top = w.groundHeight(at: float3(q.x, terrain + 150, q.z))
+                    guard top - terrain < 0.6, w.waterLevel(q.x, q.z) == nil else { continue }
+                    if w.raycast(origin: float3(q.x, top + 0.5, q.z), dir: float3(0, 1, 0), maxT: 150) == nil { return (c.i, float3(q.x, top, q.z)) }
+                }
+            }
+        }
+        return nil
+    }
+
+    /// How far off this bot takes on someone with the gun it has out (or would switch to).
+    func royaleFightRange() -> Float {
+        switch (me.primary != nil && me.mag[0] + me.kit.ammo[AmmoType.of(me.primary!).rawValue] > 0 ? me.primary! : me.weapon.kind) {
+        case .marksman: return 110
+        case .rifle, .carbine, .machineGun: return 55
+        case .smg: return 32
+        default: return 22
+        }
+    }
+
     // MARK: objective
 
     func royaleObjective(_ g: Game, cmd: inout UserCmd, engaged: Bool, dt: Float) -> (float3?, float3?, Bool) {
         guard let r = g.royale else { return (nil, nil, true) }
         var mind = royaleMind
-        defer { royaleMind = mind }
+        let lootBefore = mind.lootTarget
+        defer {
+            if me.id == BotBrain.traceID && mind.lootTarget != lootBefore {
+                print(String(format: "loot t=%.2f %d -> %d mode %@ why %@", r.time, lootBefore ?? -1, mind.lootTarget ?? -1, royaleMind.mode, mind.why))
+            }
+            royaleMind = mind
+        }
         mind.lootGiveUp -= dt
         mind.lootScanT -= dt
         mind.wanderT -= dt
         mind.healT -= dt
+        mind.hurt -= dt
+        BotBrain.debugNow = r.time
+        mind.exactGoal = true
         mind.usePulse.toggle()
 
         // Heal up between fights.
@@ -80,21 +202,49 @@ extension BotBrain {
             else if me.kit.plate > 0 && me.kit.shield < me.kit.maxShield - 40 && c[Consumable.battery.rawValue] > 0 { cmd.heal = Consumable.battery.rawValue }
             else if me.kit.plate > 0 && me.kit.shield < me.kit.maxShield - 10 && c[Consumable.cell.rawValue] > 0 { cmd.heal = Consumable.cell.rawValue }
         }
-        if me.kit.using != nil && !engaged { return (nil, nil, true) }
+        if me.kit.aboard || !me.onGround && me.pos.y - g.world.groundHeight(at: me.pos) > 12 { return (nil, nil, true) }
+        if mind.landedAt == nil && me.onGround { mind.landedAt = r.time }
+        if mind.armedAt == nil && me.primary != nil { mind.armedAt = r.time }
+        if mind.platedAt == nil && me.kit.plate > 0 { mind.platedAt = r.time }
+        if engaged { note("engaged", dt) }
+        if me.kit.using != nil && !engaged { note("healing", dt); return (nil, nil, true) }
 
         // The ring comes first: get inside the next circle with room to spare.
         let me2 = float2(me.pos.x, me.pos.z)
         let safeCenter = r.nextCenter, safeR = r.nextRadius
-        let outsideNext = length(me2 - safeCenter) > safeR * 0.85
-        // Time it would take to run inside the next circle, against the time before it starts closing.
-        let runTime = Swift.max(0, length(me2 - safeCenter) - safeR * 0.85) / 6.5
-        let urgent = r.outside(me.pos) || (outsideNext && (r.shrinking || runTime + 20 > r.timeToNextEvent()))
+        // Time it would take to run well inside the next circle, against the time before the edge gets here.
+        let runTime = Swift.max(0, length(me2 - safeCenter) - safeR * 0.9) / 5.0
+        let arrival = r.edgeArrival(me2)
+        // Once on the move it keeps going until well inside, rather than turning back for loot at the margin.
+        let urgent = runTime > 0 && (arrival < 1 || runTime + 18 > arrival || (mind.ringUrgent && runTime + 30 > arrival))
         mind.ringUrgent = urgent
         if urgent {
             mind.lootTarget = nil
             let dir = normalize(safeCenter - me2 + float2(0.001, 0))
             let goal = safeCenter - dir * safeR * 0.5
+            note("ring", dt)
+            mind.exactGoal = false
             return (float3(goal.x, me.pos.y, goal.y), nil, false)
+        }
+
+        // Armed: close on an enemy in sight but out of range, or on the one a squadmate is fighting.
+        if !engaged && me.primary != nil && me.mag[0] + me.kit.ammo[AmmoType.of(me.primary!).rawValue] > 0 {
+            let range = royaleFightRange()
+            var foe: Soldier?
+            if let t = target, t.alive, hasLOS, length(t.pos - me.pos) < range * 1.8 { foe = t }
+            if foe == nil {
+                for m in g.soldiers where m.squad == me.squad && m !== me && m.alive && length(m.pos - me.pos) < 110 {
+                    if let b = m.brain, let t = b.target, t.alive, b.hasLOS, length(t.pos - me.pos) < 130 {
+                        foe = t
+                        break
+                    }
+                }
+            }
+            if let f = foe {
+                mind.lootTarget = nil
+                note("assist", dt)
+                return (f.pos, nil, false)
+            }
         }
 
         // Loot within reach that's worth having.
@@ -103,97 +253,172 @@ extension BotBrain {
                 if mind.lootGiveUp <= 0 {
                     mind.skipped.insert(t)
                     r.statsLootGiveUps += 1
+                    if BotBrain.debugLoot, t < r.loot.count {
+                        let it = r.loot[t]
+                        let tg = g.world.terrain?.height(it.pos.x, it.pos.z) ?? 0
+                        print(String(format: "giveup %@ %d t=%.0f bot (%.1f %.1f %.1f) item %@ (%.1f %.1f %.1f) above-terrain %.2f best %.1f dy %.2f navItem %d navBot %d path %d/%d",
+                                     mind.why, me.id, r.time, me.pos.x, me.pos.y, me.pos.z, it.type.name, it.pos.x, it.pos.y, it.pos.z, it.pos.y - tg, mind.lootBest, it.pos.y - me.pos.y,
+                                     r.nav?.passable(it.pos) == true ? 1 : 0, r.nav?.passable(me.pos) == true ? 1 : 0, mind.pathIndex, mind.path.count))
+                    }
                 }
                 mind.lootTarget = nil
             }
-            if mind.lootTarget == nil && mind.lootScanT <= 0 {
+            let airborne = !me.onGround && me.pos.y - g.world.groundHeight(at: me.pos) > 1.2
+            if mind.lootTarget == nil && mind.lootScanT <= 0 && r.localLeft > 0 && !airborne {
                 mind.lootScanT = randf(0.6, 1.2)
-                mind.lootTarget = bestLoot(g, r, skipping: mind.skipped)
+                mind.lootTarget = bestLoot(g, r, skipping: &mind.skipped)
                 if mind.lootTarget != nil { r.statsLootTrips += 1 }
                 mind.lootGiveUp = 40
+                mind.why = "timeout"
                 mind.lootBest = .greatestFiniteMagnitude
                 mind.lootProgressT = 0
             }
             if let t = mind.lootTarget {
                 let item = r.loot[t]
                 let d = length(float2(item.pos.x - me.pos.x, item.pos.z - me.pos.z))
-                // No closer for four seconds: it can't be got at from here.
+                // No closer for a while (the way round to a door can lead away first): it can't be got at from here.
                 if d < mind.lootBest - 0.7 {
                     mind.lootBest = d
                     mind.lootProgressT = 0
                 } else {
                     mind.lootProgressT += dt
-                    if mind.lootProgressT > 4 { mind.lootGiveUp = 0 }
+                    if mind.lootProgressT > 7 { mind.lootGiveUp = 0; mind.why = "progress" }
                 }
-                let reach: Float = item.type.walkOver ? 0.5 : 1.0
+                // The fine map says there's no way to it from here.
+                if mind.localUnreachable, let lg = mind.localFor, length(lg - item.pos) < 0.5 {
+                    mind.lootGiveUp = 0
+                    mind.why = "unreachable"
+                    // From the ground there's no way to it for anyone (on a roof with no stairs, say).
+                    if me.onGround && me.pos.y - (g.world.terrain?.height(me.pos.x, me.pos.z) ?? 0) < 1 { r.unreachable.insert(t) }
+                }
+                let reach: Float = item.type.walkOver ? 0.5 : 1.3
                 if d < reach && abs(item.pos.y - me.pos.y) < 1.5 {
                     if !item.type.walkOver { cmd.use = mind.usePulse }
+                    note("loot-pick", dt)
+                    if me.id == BotBrain.traceID, Int(r.time * 60) % 30 == 0 {
+                        let ut = g.royaleUseTarget(me)
+                        print(String(format: "pick t=%.1f item %d %@ %@ useTarget %d yaw %.2f aimYaw %.2f pitch %.2f primary %@ d %.2f", r.time, t, item.type.name, item.type == .gun ? WeaponDef.def(item.gun).name : "", ut ?? -1, me.yaw, aimYaw, me.pitch, me.primary.map { WeaponDef.def($0).name } ?? "-", d))
+                    }
                     return (nil, item.pos + float3(0, 0.2, 0), true)
                 }
                 if d < 3 { cmd.sprint = false }
+                note(me.primary == nil ? "loot-walk-unarmed" : "loot-walk", dt)
                 return (item.pos, nil, false)
             }
         }
 
         // Otherwise stay with the squad, and drift toward the middle of the next ring.
         if let lead = g.soldiers.first(where: { $0.squad == me.squad && $0.alive && $0 !== me && ($0.isPlayer || $0.id < me.id) }),
-           length(lead.pos - me.pos) > 18 {
+           length(lead.pos - me.pos) > (mind.following ? 9 : 20) {
+            mind.following = true
+            note(me.primary == nil ? "follow-unarmed" : "follow", dt)
             return (lead.pos, nil, false)
         }
+        mind.following = false
         if mind.wander == nil || mind.wanderT <= 0 || length(float2(mind.wander!.x, mind.wander!.z) - me2) < 4 {
             mind.wanderT = randf(20, 40)
             let a = randf(0, 2 * .pi)
             let c = safeCenter + float2(cos(a), sin(a)) * randf(0, safeR * 0.6)
             mind.wander = float3(c.x, 0, c.y)
             // Toward a nearby named place if there is one in the ring.
-            if let poi = r.layout.pois.filter({ length(float2($0.center.x, $0.center.z) - safeCenter) < safeR * 0.8 }).randomElement(), randf(0, 1) < 0.5 {
+            if let poi = r.layout.pois.filter({ length(float2($0.center.x, $0.center.z) - safeCenter) < safeR * 0.8 }).randomElement(using: &simRandom), randf(0, 1) < 0.5 {
                 mind.wander = poi.center + float3(randf(-1, 1), 0, randf(-1, 1)) * poi.radius * 0.5
             }
         }
+        note(me.primary == nil ? "wander-unarmed" : "wander", dt)
+        mind.exactGoal = false
         return (mind.wander, nil, false)
     }
 
-    private func bestLoot(_ g: Game, _ r: RoyaleState, skipping: Set<Int>) -> Int? {
+    /// The item most worth the walk: value against distance on foot. The nearest few are checked on the fine map round
+    /// the bot, and any that can't be got at from here are passed over for good.
+    private func bestLoot(_ g: Game, _ r: RoyaleState, skipping: inout Set<Int>) -> Int? {
+        var cands: [(i: Int, value: Float, d: Float)] = []
+        r.eachLoot(near: me.pos, within: 45) { i in
+            guard !skipping.contains(i) && !r.unreachable.contains(i) else { return }
+            let item = r.loot[i]
+            // Up to three floors up the stairs, or on the floor it's on.
+            let itemGround = g.world.terrain?.height(item.pos.x, item.pos.z) ?? 0
+            guard item.pos.y - itemGround < 11.5 || abs(item.pos.y - me.pos.y) < 0.8 else { return }
+            let value = lootValue(item)
+            guard value > 0 else { return }
+            cands.append((i, value, length(item.pos - me.pos)))
+        }
+        // Nothing near and no gun or plate yet: look further for one.
+        if cands.isEmpty && (me.primary == nil || me.kit.plate == 0) {
+            r.eachLoot(near: me.pos, within: 130) { i in
+                guard !skipping.contains(i) && !r.unreachable.contains(i) else { return }
+                let item = r.loot[i]
+                guard item.type == .gun || item.type == .plate1 || item.type == .plate2 || item.type == .plate3 else { return }
+                let itemGround = g.world.terrain?.height(item.pos.x, item.pos.z) ?? 0
+                guard item.pos.y - itemGround < 11.5 else { return }
+                let value = lootValue(item)
+                guard value > 0 else { return }
+                cands.append((i, value, length(item.pos - me.pos)))
+            }
+        }
+        guard !cands.isEmpty else { return nil }
+        cands.sort { $0.value / (1 + $0.d * 0.08) > $1.value / (1 + $1.d * 0.08) }
+        let local = r.local
+        var checked = false
+        if r.localLeft > 0 {
+            r.localLeft -= 1
+            local.build(world: g.world, centre: float2(me.pos.x, me.pos.z), low: me.pos.y - 2, high: me.pos.y + 12)
+            checked = local.spread(from: me.pos)
+            if !checked { BotBrain.lootChecks[2] += 1 }
+        }
         var best: Int?
         var bestScore: Float = 0
-        let ground = g.world.terrain?.height(me.pos.x, me.pos.z) ?? 0
-        r.eachLoot(near: me.pos, within: 45) { i in
-            guard !skipping.contains(i) else { return }
-            let item = r.loot[i]
-            if let nav = r.nav, !nav.passable(item.pos) { return }
-            // Bots don't climb stairs to upper floors: only loot near the ground or the floor they're on.
-            let itemGround = g.world.terrain?.height(item.pos.x, item.pos.z) ?? 0
-            guard abs(item.pos.y - itemGround) < 1.6 || abs(item.pos.y - me.pos.y) < 0.8 else { return }
-            _ = ground
-            var value: Float = 0
-            switch item.type {
-            case .gun:
-                let def = WeaponDef.def(item.gun)
-                if def.isHandgun { value = me.sidearm == .pistol && item.gun != .pistol ? 4 : 0 }
-                else if me.primary == nil { value = 10 }
-                else if let p = me.primary, gunRank(item.gun) > gunRank(p) { value = 5 }
-            case .lightAmmo, .heavyAmmo, .marksmanAmmo:
-                let a = item.type == .lightAmmo ? AmmoType.light : item.type == .heavyAmmo ? .heavy : .marksman
-                let uses = [me.primary, me.hasSidearm ? me.sidearm : nil].contains { $0.map(AmmoType.of) == a }
-                if uses && me.kit.ammo[a.rawValue] < a.carryMax / 2 { value = 6 } else if uses && me.kit.ammo[a.rawValue] < a.carryMax { value = 2 }
-            case .plate1, .plate2, .plate3:
-                let level = item.type == .plate1 ? 1 : item.type == .plate2 ? 2 : 3
-                if level > me.kit.plate { value = 7 + Float(level) }
-            case .patch, .medpack, .cell, .battery:
-                let c = [LootType.patch: Consumable.patch, .medpack: .medpack, .cell: .cell, .battery: .battery][item.type]!
-                if me.kit.consumables[c.rawValue] < c.carryMax { value = 3 }
-            case .frag:
-                if me.grenades < 2 { value = 1.5 }
+        for c in cands.prefix(8) {
+            let item = r.loot[c.i]
+            var walk = c.d * 1.3
+            if checked && local.contains(item.pos, margin: 0.6) {
+                BotBrain.lootChecks[0] += 1
+                guard let w = local.walkDistance(to: item.pos) else {
+                    BotBrain.lootChecks[1] += 1
+                    skipping.insert(c.i)
+                    continue
+                }
+                walk = w
+            } else if let nav = r.nav, !nav.passable(item.pos) {
+                continue
             }
-            guard value > 0 else { return }
-            let d = length(item.pos - me.pos)
-            let score = value / (1 + d * 0.08)
+            let score = c.value / (1 + walk * 0.08)
             if score > bestScore {
                 bestScore = score
-                best = i
+                best = c.i
             }
         }
         return best
+    }
+
+    private func lootValue(_ item: LootItem) -> Float {
+        switch item.type {
+        case .gun:
+            let def = WeaponDef.def(item.gun)
+            if def.isHandgun { return me.sidearm == .pistol && item.gun != .pistol ? 4 : 0 }
+            if me.primary == nil { return 10 }
+            if let p = me.primary, gunRank(item.gun) > gunRank(p) { return 5 }
+            return 0
+        case .lightAmmo, .heavyAmmo, .marksmanAmmo:
+            let a = item.type == .lightAmmo ? AmmoType.light : item.type == .heavyAmmo ? .heavy : .marksman
+            let uses = [me.primary, me.hasSidearm ? me.sidearm : nil].contains { $0.map(AmmoType.of) == a }
+            // For the sidearm alone it's hardly worth a detour: a long gun comes first.
+            if me.primary == nil { return uses && me.kit.ammo[a.rawValue] < 48 ? 1 : 0 }
+            if uses && me.kit.ammo[a.rawValue] < a.carryMax / 2 { return 6 }
+            if uses && me.kit.ammo[a.rawValue] < a.carryMax { return 2 }
+            return 0
+        case .plate1, .plate2, .plate3:
+            let level = item.type == .plate1 ? 1 : item.type == .plate2 ? 2 : 3
+            return level > me.kit.plate ? 7 + Float(level) : 0
+        case .patch, .medpack, .cell, .battery:
+            let c = [LootType.patch: Consumable.patch, .medpack: .medpack, .cell: .cell, .battery: .battery][item.type]!
+            // Shield cells are no use without a plate.
+            if (c == .cell || c == .battery) && me.kit.plate == 0 && me.kit.consumables[c.rawValue] >= 2 { return 0 }
+            return me.kit.consumables[c.rawValue] < c.carryMax ? (me.primary == nil ? 1.5 : 3) : 0
+        case .frag:
+            return me.grenades < 2 ? 1.5 : 0
+        }
     }
 
     private func gunRank(_ k: WeaponKind) -> Int {
@@ -208,28 +433,117 @@ extension BotBrain {
         }
     }
 
-    // MARK: getting about a city with no navigation grid
+    // MARK: getting about the city
 
-    /// Straight for the goal, feeling ahead for walls and turning along them; low things are jumped or climbed.
+    /// The way to a goal: the coarse grid's path across the city, and the fine map round the bot for the next stretch
+    /// of it (doorways, steps, furniture). Feelers only when there's no fine path.
     func royaleSteer(to goal: float3, game g: Game, dt: Float) -> float2 {
+        guard let r = g.royale else { return royaleFeel(to: goal, game: g) }
+        var m = royaleMind
+        m.repathT -= dt
+        m.localT -= dt
+        m.localAge += dt
+        let me2 = float2(me.pos.x, me.pos.z)
+        // The fine map takes in both ends when they're up to ~45 m apart (it's laid round the middle): goals nearer
+        // than this go to it straight, and once going there it holds on a little further, so it doesn't flip between.
+        let reach: Float = 36
+        let holding = m.localGoal.map { length($0 - goal) < 2 } ?? false
         var target = goal
-        if let nav = g.royale?.nav, length(float2(goal.x - me.pos.x, goal.z - me.pos.z)) > 6 {
-            var m = royaleMind
-            m.repathT -= dt
+        if length(float2(goal.x, goal.z) - me2) > (holding ? 42 : reach), let nav = r.nav {
             let moved = m.pathGoal.map { length($0 - goal) > 8 } ?? true
-            if (moved || m.repathT <= 0 || m.pathIndex >= m.path.count), let r = g.royale, r.searchesLeft > 0 {
+            if (moved || m.repathT <= 0 || m.pathIndex >= m.path.count), r.searchesLeft > 0 {
                 r.searchesLeft -= 1
-                m.path = nav.findPath(from: me.pos, to: goal, budget: 30000) ?? []
+                // A long search leaves less of the frame for the fine map.
+                r.localLeft = Swift.min(r.localLeft, 1)
+                m.path = nav.findPath(from: me.pos, to: goal, budget: 20000) ?? []
                 m.pathIndex = 0
                 m.pathGoal = goal
-                m.repathT = randf(4, 7)
+                m.repathT = randf(5, 8)
             }
-            while m.pathIndex < m.path.count - 1 && length(float2(m.path[m.pathIndex].x - me.pos.x, m.path[m.pathIndex].z - me.pos.z)) < 2.2 {
+            while m.pathIndex < m.path.count - 1 && length(float2(m.path[m.pathIndex].x, m.path[m.pathIndex].z) - me2) < 3 {
                 m.pathIndex += 1
             }
-            if m.pathIndex < m.path.count { target = m.path[m.pathIndex] }
-            royaleMind = m
+            // The furthest point along the coarse path that the fine map round the bot still takes in.
+            if m.pathIndex < m.path.count {
+                var k = m.pathIndex
+                while k + 1 < m.path.count && length(float2(m.path[k + 1].x, m.path[k + 1].z) - me2) < reach { k += 1 }
+                target = m.path[k]
+                let t2 = float2(target.x, target.z) - me2
+                if length(t2) > reach { target = me.pos + float3(t2.x, 0, t2.y) / length(t2) * reach }
+            } else {
+                let t2 = float2(goal.x, goal.z) - me2
+                target = me.pos + float3(t2.x, 0, t2.y) / length(t2) * reach
+            }
         }
+        let final = length(target - goal) < 0.01
+        let forGoal = m.localFor.map { length($0 - goal) < (final ? 2 : 6) } ?? false
+        let atEnd = m.localIndex >= m.local.count - 1 && !m.localReached &&
+            (m.local.last.map { length(float2($0.pos.x, $0.pos.z) - me2) < 4 } ?? true)
+        let off = m.localIndex < m.local.count && length(float2(m.local[m.localIndex].pos.x, m.local[m.localIndex].pos.z) - me2) > 6
+        let jumped = m.localFor.map { length($0 - goal) > 10 } ?? true
+        let want = m.localT <= 0 || (m.localAge > 0.7 && (!forGoal || m.local.isEmpty || atEnd || off)) || (jumped && m.localAge > 0.15)
+        if want, r.localLeft > 0 {
+            m.localAge = 0
+            r.localLeft -= 1
+            let t2 = float2(target.x, target.z)
+            let exact = final && m.exactGoal
+            let ty = exact ? target.y : me.pos.y
+            r.local.build(world: g.world, centre: (me2 + t2) * 0.5, low: Swift.min(me.pos.y, ty) - 2, high: Swift.max(me.pos.y, ty) + 2)
+            let found = r.local.findPath(from: me.pos, to: target, anyLevel: !exact)
+            m.local = found?.steps ?? []
+            m.localReached = found?.reached ?? false
+            m.localUnreachable = final && found != nil && found?.reached != true
+            m.localIndex = 0
+            m.localGoal = target
+            m.localFor = goal
+            m.localT = randf(2.5, 3.5)
+        }
+        if me.id == BotBrain.traceID || (BotBrain.debugLoot && (r.outside(me.pos) || m.lootProgressT > 4)), Int(r.time * 60) % 60 == 0 {
+            let rt = r.time
+            print(String(format: "trace t=%.1f pos (%.2f %.2f %.2f) ground %d mode %@ goal (%.1f %.1f %.1f) target (%.1f %.1f %.1f) idx %d steps %@", rt, me.pos.x, me.pos.y, me.pos.z,
+                         me.onGround ? 1 : 0, m.mode, goal.x, goal.y, goal.z, target.x, target.y, target.z, m.localIndex,
+                         m.local.map { String(format: "(%.1f %.1f %.1f%@)", $0.pos.x, $0.pos.y, $0.pos.z, $0.climb ? "^" : "") }.joined(separator: " ")))
+        }
+        // Along the fine path: on to the next point once at this one (and up on it, after a climb), or past it if
+        // already at one further on.
+        @inline(__always) func at(_ s: LocalStep) -> Bool {
+            length(float2(s.pos.x, s.pos.z) - me2) < (s.climb ? 0.45 : s.tight ? 0.3 : 0.55) && abs(me.pos.y - s.pos.y) < (s.climb ? 0.3 : 1.2)
+        }
+        var j = Swift.min(m.local.count - 2, m.localIndex + 3)
+        while j >= m.localIndex {
+            if at(m.local[j]) {
+                m.localIndex = j + 1
+                break
+            }
+            j -= 1
+        }
+        if m.localIndex < m.local.count {
+            let s = m.local[m.localIndex]
+            var d = float2(s.pos.x, s.pos.z) - me2
+            var l = length(d)
+            // Knocked off the path (off a stair, say): the next point is overhead with no climb to it. Plan again.
+            if !s.climb && s.pos.y > me.pos.y + 1.0 && l < 2 && me.onGround { m.localT = Swift.min(m.localT, 0.3) }
+            // A drop to it: walk out over it (a stair hole may be only a little wider than a body), and if the floor's
+            // edge still holds the body there, a little further on.
+            if s.pos.y < me.pos.y - 0.6 && l < 0.2 {
+                // The way the path comes into it, else where it goes on from it.
+                let prev = m.localIndex > 0 ? m.local[m.localIndex - 1].pos : me.pos
+                var w = float2(s.pos.x - prev.x, s.pos.z - prev.z)
+                if length(w) < 0.05, m.localIndex + 1 < m.local.count {
+                    let ahead = m.local[m.localIndex + 1].pos
+                    w = float2(ahead.x - s.pos.x, ahead.z - s.pos.z)
+                }
+                if length(w) > 0.05 {
+                    d = float2(s.pos.x, s.pos.z) + normalize(w) * 0.45 - me2
+                    l = Swift.max(length(d), 0.3)
+                }
+            }
+            if s.climb && l < 1.3 && me.pos.y < s.pos.y - 0.3 && me.onGround { m.hop = true }
+            royaleMind = m
+            if l < 0.12 { return .zero }
+            return normalize(d)
+        }
+        royaleMind = m
         return royaleFeel(to: target, game: g)
     }
 

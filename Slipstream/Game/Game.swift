@@ -189,6 +189,10 @@ final class Game {
     var statsShots = 0
     var statsHits = 0
     var statsShotDist: Float = 0
+    /// How far bots' targets were when they fired (the shot distance above is where the bullet stopped).
+    var statsTargetDist: Float = 0
+    var statsTargetShots = 0
+    var statsShotTable: [String: SIMD2<Int>] = [:]
     var statsKills = 0
     var statsStuckEvents = 0
     /// Those among them during a fight, where a bot sidestepping back and forth can look stuck when it isn't.
@@ -975,6 +979,19 @@ final class Game {
         }
         let end = origin + dir * best
         statsShotDist += best
+        if let t = s.brain?.target {
+            let d = length(t.pos - s.pos)
+            statsTargetDist += d
+            statsTargetShots += 1
+            if BotBrain.debugLoot {
+                let speed = length(float2(s.vel.x, s.vel.z))
+                let key = String(format: "%@ %3d-%3dm %@%@", w.name, Int(d / 15) * 15, Int(d / 15) * 15 + 15, s.onGround ? "" : "\(s.motion.state) ", speed > 3 ? "moving" : "still")
+                if !s.onGround && statsShotTable[key]?.x ?? 0 == 100 {
+                    print(String(format: "air shot %d t=%.0f at (%.1f %.2f %.1f) state %@ target (%.1f %.1f %.1f)", s.id, royale?.time ?? 0, s.pos.x, s.pos.y, s.pos.z, "\(s.motion.state)", t.pos.x, t.pos.y, t.pos.z))
+                }
+                statsShotTable[key, default: .zero] &+= SIMD2(1, victim === t ? 1 : 0)
+            }
+        }
         if victim != nil { statsHits += 1 }
         // The tracer starts at the muzzle, not the eye.
         let muzzle = s === player && !playerAutopilot

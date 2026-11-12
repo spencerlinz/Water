@@ -176,6 +176,11 @@ final class RoyaleState {
     weak var navWorld: World?
     /// Path searches left this step: they're the dearest thing bots do.
     var searchesLeft = 1
+    /// The fine map round a bot, shared: each bot lays it out afresh when it needs it, a few a frame at most.
+    let local = LocalNav()
+    /// Loot no bot can get to from the ground, found out by one of them.
+    var unreachable: Set<Int> = []
+    var localLeft = 2
     var statsLootGiveUps = 0
     var statsLootTrips = 0
     /// Who died when, how, and where: for the headless report.
@@ -211,6 +216,26 @@ final class RoyaleState {
                 for i in list where !loot[Int(i)].taken && length_squared(loot[Int(i)].pos - p) <= r * r { body(Int(i)) }
             }
         }
+    }
+
+    /// Seconds until the closing ring's edge reaches a point, for someone standing there: 0 if outside already, and
+    /// infinity if it never will this stage (the point is inside the circle it's closing to).
+    func edgeArrival(_ p: float2) -> Float {
+        guard stage < stages.count else { return outside(float3(p.x, 0, p.y)) ? 0 : .infinity }
+        let s = stages[stage]
+        let c0 = shrinking ? fromCenter : center, r0 = shrinking ? fromRadius : radius
+        let travel = r0 - nextRadius + length(nextCenter - c0)
+        let dur = (shrinking ? s.shrink : Swift.max(s.shrink, travel / RoyaleState.edgeSpeed)) * pace
+        let waitLeft = shrinking ? 0 : Swift.max(0, s.wait * pace - stageT)
+        let t0 = shrinking ? Swift.min(1, stageT / Swift.max(dur, 0.01)) : 0
+        if length(p - center) > radius { return 0 }
+        var t = t0
+        while t < 1 {
+            t = Swift.min(1, t + 0.02)
+            let c = c0 + (nextCenter - c0) * t, r = r0 + (nextRadius - r0) * t
+            if length(p - c) > r { return waitLeft + (t - t0) * dur }
+        }
+        return .infinity
     }
 
     /// Whether a point is outside the ring (in x/z).
@@ -415,13 +440,24 @@ extension Game {
     private func planDrops(_ r: RoyaleState) {
         let pois = r.layout.pois
         guard !pois.isEmpty else { return }
+        // How many long guns lie about each place: a place with next to none isn't worth landing at.
+        var guns = [Float](repeating: 0, count: pois.count)
+        for (i, p) in pois.enumerated() {
+            let c = float3(p.center.x, world.terrain?.height(p.center.x, p.center.z) ?? p.center.y, p.center.z)
+            r.eachLoot(near: c, within: p.radius + 40) { j in
+                let it = r.loot[j]
+                if it.type == .gun && !WeaponDef.def(it.gun).isHandgun { guns[i] += 1 }
+            }
+        }
+        var squadsAt = [Int](repeating: 0, count: pois.count)
         for sq in 0..<r.squadCount where !(sq == 0 && player.isPlayer && !playerAutopilot) {
-            // Weighted by how hot a place is, and only places the ship passes within gliding reach of.
+            // Weighted by how hot a place is, and only places the ship passes within gliding reach of; less for one
+            // with few guns, and for one other squads are already going to.
             var choices: [(Int, Float)] = []
             for (i, p) in pois.enumerated() {
                 let d = distanceFromShipLine(r, p.center)
                 guard d < 1300 else { continue }
-                choices.append((i, Float(1 + p.tier * 2)))
+                choices.append((i, Float(1 + p.tier * 2) * (Swift.min(1, guns[i] / 10) + 0.1) / Float(1 + 2 * squadsAt[i])))
             }
             if choices.isEmpty { choices = pois.indices.map { ($0, 1) } }
             let total = choices.reduce(0) { $0 + $1.1 }
@@ -435,6 +471,7 @@ extension Game {
                 }
             }
             let poi = pois[chosen]
+            squadsAt[chosen] += 1
             let a = r.rng.range(0, 2 * .pi)
             let at = poi.center + float3(cos(a), 0, sin(a)) * r.rng.range(0, poi.radius * 0.6)
             for s in soldiers where s.squad == sq {
@@ -456,6 +493,7 @@ extension Game {
         guard let r = royale else { return }
         r.time += dt
         r.searchesLeft = 1
+        r.localLeft = 3
         switch r.phase {
         case .dropship:
             r.shipT += dt * r.shipSpeed / r.shipLength
@@ -555,6 +593,13 @@ extension Game {
         guard let r = royale, r.phase != .ended else { return }
         let ringTaken = v.kit.ringDamageTaken
         r.deaths.append((v.id, r.time, ringTaken > 0 && r.outside(v.pos) ? "ring" : "shot", v.pos))
+        if BotBrain.debugLoot, let b = v.brain {
+            let m = b.royaleMind
+            print(String(format: "death %d t=%.0f %@ at (%.1f %.1f %.1f) mode %@ urgent %d ringdmg %.0f local %d/%d reached %d goal %@ edge %.0f m",
+                         v.id, r.time, ringTaken > 0 && r.outside(v.pos) ? "ring" : "shot", v.pos.x, v.pos.y, v.pos.z, m.mode, m.ringUrgent ? 1 : 0, ringTaken,
+                         m.localIndex, m.local.count, m.localReached ? 1 : 0, m.localFor.map { String(format: "(%.0f %.0f %.0f)", $0.x, $0.y, $0.z) } ?? "-",
+                         length(float2(v.pos.x, v.pos.z) - r.center) - r.radius))
+        }
         // Their kit spills where they fell.
         dropKit(v, r)
         v.kit.ringDamageTaken = ringTaken
@@ -673,6 +718,9 @@ extension Game {
         let eye = s.eye, fwd = s.forward
         r.eachLoot(near: s.pos, within: 2.4) { i in
             let item = r.loot[i]
+            // Ammo, heals and grenades are walked over; a plate no better than the one worn can't be taken.
+            guard !item.type.walkOver else { return }
+            if item.type != .gun && [LootType.plate1, .plate2, .plate3].firstIndex(of: item.type)! + 1 <= s.kit.plate { return }
             let to = item.pos + float3(0, 0.15, 0) - eye
             let d = length(to)
             let facing = dot(to / Swift.max(d, 0.01), fwd)

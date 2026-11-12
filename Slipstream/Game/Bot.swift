@@ -67,7 +67,7 @@ final class BotBrain {
     private var reaction: Float = 0
     private var lastSeenPos: float3?
     var lastSeenAge: Float = 0
-    private var visionT = Float.random(in: 0...0.1)
+    private var visionT = randf(0, 0.1)
     var hasLOS = false
 
     var aimYaw: Float = 0
@@ -138,6 +138,7 @@ final class BotBrain {
         }
         heardPos = s.pos
         heardAge = 0
+        royaleMind.hurt = 3
     }
 
     // MARK: think
@@ -153,7 +154,16 @@ final class BotBrain {
         }
 
         perceive(game, dt: dt)
-        let engaged = target != nil && hasLOS
+        var engaged = target != nil && hasLOS
+        // Royale: someone seen too far off for the gun in hand is watched, not fought, unless they're shooting at this
+        // bot and it has a gun that can answer.
+        if game.mode == .royale && engaged, let t = target {
+            let d = length(t.pos - me.pos)
+            let range = royaleFightRange()
+            if d > range && !(royaleMind.hurt > 0 && me.primary != nil && d < range * 1.6) { engaged = false }
+            // In the water nobody hits anything: get out first.
+            if me.motion.state == .swim { engaged = false }
+        }
 
         var moveGoal: float3? = nil
         var lookPoint: float3? = nil
@@ -176,7 +186,7 @@ final class BotBrain {
             if game.mode == .royale || me.team == .defenders || game.phase == .live || lastSeenAge > 1 {
                 if t.alive && lastSeenAge < 2.5 { moveGoal = last }
             }
-        } else if !engaged, heardAge < 2.5, let h = heardPos {
+        } else if !engaged, heardAge < 2.5, let h = heardPos, game.mode != .royale || lookPoint == nil {
             lookPoint = h + float3(0, 1.4, 0)
         }
 
@@ -434,7 +444,7 @@ final class BotBrain {
         if grenadeT <= 0 && (me.grenades > 0 || me.flashbangs > 0) && me.throwT <= 0 && me.reloadT <= 0 && dist > 9 && dist < 22 {
             grenadeT = randf(3, 7)
             let landing = t.pos + float3(randf(-1.5, 1.5), 0, randf(-1.5, 1.5))
-            if Int.random(in: 0..<3) == 0 && g.canLob(me, at: landing) {
+            if Int.random(in: 0..<3, using: &simRandom) == 0 && g.canLob(me, at: landing) {
                 me.grenadeTarget = landing
                 cmd.grenade = true
             }
@@ -444,7 +454,9 @@ final class BotBrain {
         aimErrT -= dt
         if aimErrT <= 0 {
             aimErrT = randf(0.08, 0.25)
-            let amt = Swift.max(skillAim.drift * Swift.min(1 + dist / 25, 2), skillAim.missAtTarget / Swift.max(dist, 1.5))
+            var amt = Swift.max(skillAim.drift * Swift.min(1 + dist / 25, 2), skillAim.missAtTarget / Swift.max(dist, 1.5))
+            // Royale fights run long: at range a bot plants its feet and takes its time, so its aim settles.
+            if g.mode == .royale && dist > 25 { amt = Swift.max(skillAim.drift * 0.4, skillAim.missAtTarget / dist) }
             aimErr = aimErr * 0.5 + float2(randf(-amt, amt), randf(-amt, amt) * 0.6)
         }
 
@@ -463,15 +475,18 @@ final class BotBrain {
         // Fire control: wait for reaction, be on target, keep bursts controlled at range.
         let yawDelta = abs(wrapAngle(wantYaw - aimYaw))
         let pitchDelta = abs(wantPitch - aimPitch)
-        let tolerance = Swift.max(0.03, 0.75 / Swift.max(d, 1))
+        let tolerance = g.mode == .royale ? Swift.max(0.01, 0.6 / Swift.max(d, 1)) : Swift.max(0.03, 0.75 / Swift.max(d, 1))
         if reaction <= 0 && yawDelta < tolerance && pitchDelta < tolerance {
             burstT -= dt
             if burstT <= 0 {
                 burstOn.toggle()
                 if burstOn {
                     burstT = dist < 12 ? randf(skillAim.closeBurst.lowerBound, skillAim.closeBurst.upperBound) : randf(0.2, 0.45)
+                    // Royale, at range: short bursts, so the gun stays on target.
+                    if g.mode == .royale && dist > 25 { burstT = randf(0.1, 0.22) }
                 } else {
                     burstT = dist < 12 ? randf(skillAim.closePause.lowerBound, skillAim.closePause.upperBound) : randf(0.2, 0.4)
+                    if g.mode == .royale && dist > 25 { burstT = randf(0.3, 0.55) }
                 }
             }
             if !w.automatic {
@@ -486,7 +501,7 @@ final class BotBrain {
         strafeT -= dt
         if strafeT <= 0 {
             strafeT = randf(0.25, 0.7)
-            strafe = [-1, 0, 1].randomElement()! as Float
+            strafe = [-1, 0, 1].randomElement(using: &simRandom)! as Float
         }
         let right = float2(cos(aimYaw), -sin(aimYaw))
         if w.kind == .marksman || dist > 28 {
@@ -497,6 +512,11 @@ final class BotBrain {
         }
         // Royale: no spraying at what a gun can't hit. Out of its range, close in instead.
         if g.mode == .royale {
+            // Nor from the air, where the spread is wide.
+            if !me.onGround {
+                cmd.fire = false
+                cmd.firePressed = false
+            }
             let range: Float
             switch w.kind {
             case .marksman: range = 160
@@ -610,12 +630,23 @@ final class BotBrain {
                 game.statsStuckEvents += 1
                 game.statsStuckPlaces[SIMD2(Int32((me.pos.x / 2).rounded()) * 2, Int32((me.pos.z / 2).rounded()) * 2), default: 0] += 1
                 if hasLOS { game.statsStuckFighting += 1 }
+                if BotBrain.debugLoot && game.mode == .royale {
+                    let m = royaleMind
+                    let nxt = m.localIndex < m.local.count ? m.local[m.localIndex] : nil
+                    print(String(format: "stuck %d t=%.0f at (%.1f %.2f %.1f) goal %@ local %d/%d next %@ climb %d reached %d ground %d move (%.2f %.2f) engaged %d",
+                                 me.id, game.royale?.time ?? 0, me.pos.x, me.pos.y, me.pos.z,
+                                 m.localFor.map { String(format: "(%.1f %.1f %.1f)", $0.x, $0.y, $0.z) } ?? "-", m.localIndex, m.local.count,
+                                 nxt.map { String(format: "(%.1f %.2f %.1f)", $0.pos.x, $0.pos.y, $0.pos.z) } ?? "-", nxt?.climb == true ? 1 : 0,
+                                 m.localReached ? 1 : 0, me.onGround ? 1 : 0, desiredMove.x, desiredMove.y, hasLOS ? 1 : 0)
+                          + String(format: " nearest %.1f", game.soldiers.filter { $0 !== me && $0.alive && !$0.kit.aboard }.map { length($0.pos - me.pos) }.min() ?? 99))
+                }
                 // Sidestep and jump, then re-plan.
                 let a = randf(0, 2 * .pi)
                 unstickDir = float2(cos(a), sin(a))
                 unstickT = 0.7
                 repathT = 0
                 royaleMind.repathT = 0
+                royaleMind.localT = 0
             }
             stuckT = 0
             stuckCheck = me.pos

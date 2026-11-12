@@ -344,6 +344,18 @@ final class World {
         }
     }
 
+    /// The index of every solid that might touch a rectangle of the map (into `solids`); one lying across several
+    /// squares may come up more than once.
+    @inline(__always) func eachSolidIndex(x0: Float, x1: Float, z0: Float, z1: Float, _ body: (Int) -> Void) {
+        let g = currentGrid()
+        guard g.nx > 0 else { return }
+        for z in g.row(z0)...g.row(z1) {
+            for x in g.column(x0)...g.column(x1) {
+                for i in g.cells[z * g.nx + x] { body(Int(i)) }
+            }
+        }
+    }
+
     /// Goes through the squares a ray crosses, nearest first, handing over each one's solids and how far along the
     /// ray it leaves that square. `visit` returns true to stop.
     @inline(__always) private func walk(_ g: Grid, origin o: float3, dir d: float3, maxT: Float, _ visit: ([Int32], Float) -> Bool) {

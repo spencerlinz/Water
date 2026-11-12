@@ -121,7 +121,24 @@ func wrapAngle(_ a: Float) -> Float {
     lerp(a, b, 1 - exp(-rate * dt))
 }
 
-func randf(_ a: Float, _ b: Float) -> Float { Float.random(in: a...b) }
+/// Where `randf` gets its numbers: the system's, unless a headless tool seeds it so a run can be repeated.
+struct SimRandom: RandomNumberGenerator {
+    var state: UInt64?
+    mutating func next() -> UInt64 {
+        guard var z = state else {
+            var sys = SystemRandomNumberGenerator()
+            return sys.next()
+        }
+        z &+= 0x9E37_79B9_7F4A_7C15
+        state = z
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+var simRandom = SimRandom()
+
+func randf(_ a: Float, _ b: Float) -> Float { Float.random(in: a...b, using: &simRandom) }
 
 struct AABB {
     var min: float3

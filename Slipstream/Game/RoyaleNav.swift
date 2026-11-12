@@ -1,4 +1,5 @@
 import Foundation
+import QuartzCore
 import simd
 
 /// A coarse map of where a soldier can go on a big map, for bots crossing it: 2 m squares, each with a cost to cross
@@ -9,14 +10,17 @@ final class RoyaleNav {
     let minX: Float, minZ: Float
     let nx: Int, nz: Int
     /// 0 blocked, otherwise the cost to step into the square (10 is plain ground).
-    private(set) var cost: [UInt8]
+    let cost: UnsafeMutablePointer<UInt8>
 
     private let g: UnsafeMutablePointer<Float>
     private let from: UnsafeMutablePointer<Int32>
     private let stamp: UnsafeMutablePointer<UInt32>
     private let closed: UnsafeMutablePointer<UInt32>
     private var search: UInt32 = 0
-    private var heap: [(f: Float, i: Int32)] = []
+    /// The open list, a binary heap, kept outside Swift arrays so pushing and popping costs no access checks.
+    private let heapF: UnsafeMutablePointer<Float>
+    private let heapI: UnsafeMutablePointer<Int32>
+    private let heapCap = 1 << 19
     private(set) var searches = 0
     private(set) var expanded = 0
 
@@ -72,9 +76,13 @@ final class RoyaleNav {
                 hi = Swift.max(hi, h)
             }
             if b.min.y >= hi + 1.9 || b.max.y <= lo + 0.46 { return }
-            // Thin walls still block the squares they cross, but only squares mostly covered count for small boxes.
+            // A square is blocked only by a box that runs most of the way across it: a doorway (1.5 m or more) always
+            // leaves one square along a wall open, and the fine grid round a bot (LocalNav) finds the way through.
             for j in j0...j1 {
+                let oz = Swift.min(b.max.z, mz + Float(j + 1) * cellL) - Swift.max(b.min.z, mz + Float(j) * cellL)
                 for i in i0...i1 {
+                    let ox = Swift.min(b.max.x, mx + Float(i + 1) * cellL) - Swift.max(b.min.x, mx + Float(i) * cellL)
+                    if Swift.max(ox, oz) < cellL * 0.68 && ox * oz < cellL * cellL * 0.4 { continue }
                     let k = j * nxL + i
                     let h = ground[k]
                     if b.max.y <= h + 0.46 || b.min.y >= h + 1.9 { continue }
@@ -88,7 +96,8 @@ final class RoyaleNav {
         }
         for s in world.solids { block(s) }
         for p in world.prisms where p.bounds.size.x > 0.3 || p.bounds.size.z > 0.3 { block(p.bounds) }
-        cost = c
+        cost = .allocate(capacity: n)
+        cost.initialize(from: c, count: n)
         print(String(format: "royale nav: ground %.2f s, solids %.2f s", tGround.timeIntervalSince(tStart), Date().timeIntervalSince(tGround)))
         g = .allocate(capacity: n)
         from = .allocate(capacity: n)
@@ -96,7 +105,8 @@ final class RoyaleNav {
         closed = .allocate(capacity: n)
         self.stamp.initialize(repeating: 0, count: n)
         closed.initialize(repeating: 0, count: n)
-        heap.reserveCapacity(1 << 16)
+        heapF = .allocate(capacity: heapCap)
+        heapI = .allocate(capacity: heapCap)
     }
 
     deinit {
@@ -104,6 +114,9 @@ final class RoyaleNav {
         from.deallocate()
         stamp.deallocate()
         closed.deallocate()
+        heapF.deallocate()
+        heapI.deallocate()
+        cost.deallocate()
     }
 
     @inline(__always) func index(_ p: float3) -> (Int, Int) {
@@ -135,43 +148,62 @@ final class RoyaleNav {
 
     /// A path of points from `a` toward `b`. When `b` can't be reached within the search budget, the path goes to the
     /// square that got closest. Points are thinned to the corners that matter.
+    private(set) var searchWorst: Double = 0
+    private(set) var searchTotal: Double = 0
+
     func findPath(from a: float3, to b: float3, budget: Int = 40000) -> [float3]? {
+        let t0 = CACurrentMediaTime()
+        defer {
+            let dt = CACurrentMediaTime() - t0
+            searchWorst = Swift.max(searchWorst, dt)
+            searchTotal += dt
+        }
         let (ai, aj) = index(a), (bi, bj) = index(b)
         guard let start = open(near: ai, aj), let goal = open(near: bi, bj) else { return nil }
         searches += 1
         search &+= 1
         let s = search
+        let cost = self.cost, g = self.g, from = self.from, stamp = self.stamp, closed = self.closed, nx = self.nx, nz = self.nz
         let gi = goal % nx, gj = goal / nx
         @inline(__always) func h(_ k: Int) -> Float {
             let dx = Float(abs(k % nx - gi)), dz = Float(abs(k / nx - gj))
             return (dx + dz + (1.4142 - 2) * Swift.min(dx, dz)) * 10
         }
-        heap.removeAll(keepingCapacity: true)
-        func push(_ f: Float, _ i: Int32) {
-            heap.append((f, i))
-            var c = heap.count - 1
+        let hf = heapF, hi = heapI, cap = heapCap
+        var count0 = 0
+        @inline(__always) func push(_ f: Float, _ i: Int32) {
+            guard count0 < cap else { return }
+            var c = count0
+            count0 += 1
             while c > 0 {
-                let p = (c - 1) / 2
-                if heap[p].f <= heap[c].f { break }
-                heap.swapAt(p, c)
+                let p = (c - 1) >> 1
+                if hf[p] <= f { break }
+                hf[c] = hf[p]
+                hi[c] = hi[p]
                 c = p
             }
+            hf[c] = f
+            hi[c] = i
         }
-        func pop() -> Int32 {
-            let top = heap[0].i
-            let last = heap.removeLast()
-            if !heap.isEmpty {
-                heap[0] = last
+        @inline(__always) func pop() -> Int32 {
+            let top = hi[0]
+            count0 -= 1
+            let n = count0
+            if n > 0 {
+                let lf = hf[n], li = hi[n]
                 var c = 0
                 while true {
-                    let l = 2 * c + 1, r = l + 1
-                    var m = c
-                    if l < heap.count && heap[l].f < heap[m].f { m = l }
-                    if r < heap.count && heap[r].f < heap[m].f { m = r }
-                    if m == c { break }
-                    heap.swapAt(m, c)
+                    let l = 2 * c + 1
+                    if l >= n { break }
+                    var m = l
+                    if l + 1 < n && hf[l + 1] < hf[l] { m = l + 1 }
+                    if hf[m] >= lf { break }
+                    hf[c] = hf[m]
+                    hi[c] = hi[m]
                     c = m
                 }
+                hf[c] = lf
+                hi[c] = li
             }
             return top
         }
@@ -182,7 +214,7 @@ final class RoyaleNav {
         var best = start, bestH = h(start)
         var count = 0
         let dirs: [(Int, Int, Float)] = [(1, 0, 1), (-1, 0, 1), (0, 1, 1), (0, -1, 1), (1, 1, 1.4142), (1, -1, 1.4142), (-1, 1, 1.4142), (-1, -1, 1.4142)]
-        while !heap.isEmpty && count < budget {
+        while count0 > 0 && count < budget {
             let cur = Int(pop())
             if closed[cur] == s { continue }
             closed[cur] = s

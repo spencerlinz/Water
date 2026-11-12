@@ -59,9 +59,12 @@ enum DecorTools {
         }
         for (i, s) in slots.enumerated() {
             let size = Swift.max(s.width, s.depth)
-            let eye = float3(s.center.x + size * 0.25, DecorGallery.y + 1.6 + size * 0.18, s.center.z + s.depth * 0.5 + size * 0.7 + 2.2)
+            // Pieces from in front and a little above; rooms and big arrangements from high up, looking down into them.
+            let eye = size > 5
+                ? float3(s.center.x + size * 0.15, DecorGallery.y + 2 + size * 0.75, s.center.z + s.depth * 0.5 + size * 0.45)
+                : float3(s.center.x + size * 0.25, DecorGallery.y + 1.6 + size * 0.18, s.center.z + s.depth * 0.5 + size * 0.7 + 2.2)
             let file = String(format: "%02d_%@.png", i + 1, s.name.replacingOccurrences(of: " ", with: "_").replacingOccurrences(of: "/", with: "-"))
-            render(renderer, eye: eye, target: s.center + float3(0, 0.7, 0), to: "\(dir)/\(file)")
+            render(renderer, eye: eye, target: s.center + float3(0, size > 5 ? 0 : 0.7, size > 5 ? -s.depth * 0.1 : 0), to: "\(dir)/\(file)")
             print("\(file): \(s.kit) / \(s.name)")
         }
     }

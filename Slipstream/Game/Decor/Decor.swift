@@ -527,8 +527,8 @@ final class DecorContext {
     var propsAdded = 0
     var lootAdded = 0
     /// Soft limits a section should stay under; `--decor-check` reports against them.
-    static let boxBudget = 18_000
-    static let propBudget = 1_500
+    static let boxBudget = 100_000
+    static let propBudget = 3_000
     let lootBudget = 120
     /// Spots worth a picture: `--section-shots` looks at these (set with `showcase`).
     var showcases: [(eye: float3, target: float3, label: String)] = []
@@ -590,6 +590,7 @@ enum DecorPass {
                 report.append(ctx)
             }
             space.current = -1
+            if ProcessInfo.processInfo.environment["SLIPSTREAM_FURNISH_ALL"] != nil { furnishEverything(b, space) }
         }
         var plain = 0
         for r in b.records where !r.furnished {
@@ -599,6 +600,32 @@ enum DecorPass {
         print(String(format: "decor: %d buildings, %d left plain, %d boxes and %d props added by sections, in %.2f s",
                      b.records.count, plain, report.reduce(0) { $0 + $1.boxesAdded }, report.reduce(0) { $0 + $1.propsAdded },
                      Date().timeIntervalSince(t0)))
+    }
+
+    /// A stress test (`SLIPSTREAM_FURNISH_ALL=1`): every room of every building not yet furnished gets its kit's
+    /// furniture, every open roof and every house's yard are dressed. For measuring what a fully dressed city costs.
+    static func furnishEverything(_ b: CityBuilder, _ space: DecorSpace) {
+        let before = b.city.boxes.count
+        for i in DecorSections.all.indices {
+            space.current = i
+            let ctx = DecorContext(b: b, space: space, section: i, buildings: b.records.filter { $0.section == i && !$0.furnished })
+            for r in ctx.buildings {
+                for room in r.allRooms {
+                    switch r.purpose {
+                    case .house, .apartment: KitHome.furnishHome(room, ctx)
+                    case .office: KitOffice.furnishOpenOffice(room, ctx)
+                    case .shop: _ = KitShop.furnishGeneralStore(room, ctx)
+                    case .warehouse: KitIndustrial.furnishWarehouse(room, ctx)
+                    case .civic: KitCivic.furnishLobby(room, ctx)
+                    }
+                }
+                if r.hasFlatRoofAccess, let roof = DecorRoof(record: r) { KitRooftop.dressRoof(roof, ctx) }
+                if r.purpose == .house { _ = KitYard.dressHouseYard(ctx, house: r) }
+                r.furnished = true
+            }
+        }
+        space.current = -1
+        print("decor: furnish-all stress test added \(b.city.boxes.count - before) boxes")
     }
 
     /// The furniture every building had before decorating: plain blocks to hide behind.

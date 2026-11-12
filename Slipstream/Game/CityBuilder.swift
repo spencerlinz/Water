@@ -457,6 +457,19 @@ final class CityBuilder {
             }
             record.floors.append(floor)
         }
+        // The doors' own lanes, where they really are (a door can sit off the middle of its wall, past the stairs),
+        // for the decorators to keep clear. Added after the loot so the city comes out the same.
+        if !record.floors.isEmpty {
+            for d in record.doors {
+                let l = record.local(d)
+                let lane: DRect
+                if abs(l.y - B0) < 0.5 { lane = DRect(l.x - 1.2, l.x + 1.2, B0, B0 + 3) }
+                else if abs(l.y - B1) < 0.5 { lane = DRect(l.x - 1.2, l.x + 1.2, B1 - 3, B1) }
+                else if abs(l.x - A0) < 0.5 { lane = DRect(A0, A0 + 3, l.y - 1.2, l.y + 1.2) }
+                else { lane = DRect(A1 - 3, A1, l.y - 1.2, l.y + 1.2) }
+                record.floors[0].keepClear.append(lane)
+            }
+        }
         take(s.x0 - 1, s.x1 + 1, s.z0 - 1, s.z1 + 1, 2)
         city.shadeRect(s.x0, s.x1, s.z0, s.z1, to: 0.55, feather: 3)
         return base

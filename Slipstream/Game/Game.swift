@@ -1052,9 +1052,11 @@ final class Game {
     }
 
     func applyDamage(_ v: Soldier, from s: Soldier, weapon w: WeaponDef, zone: Int, distance: Float, dir: float3) {
-        var dmg = w.damage * Game.damageScale(level: gunLevel(of: s, firing: w)) * Swift.max(0.4, 1 - w.rangeFalloff * distance / 10)
+        // A royale has its own numbers: fights there are against health and a shield, and last longer.
+        let royaleStats = mode == .royale ? w.royale : nil
+        var dmg = (royaleStats?.damage ?? w.damage) * Game.damageScale(level: gunLevel(of: s, firing: w)) * Swift.max(0.4, 1 - w.rangeFalloff * distance / 10)
         switch zone {
-        case 0: dmg *= w.headMultiplier
+        case 0: dmg *= royaleStats?.head ?? w.headMultiplier
         case 2: dmg *= 0.75
         default: break
         }
@@ -1065,7 +1067,7 @@ final class Game {
             v.armor = Swift.max(0, v.armor - (dmg - reduced) * 0.5)
             dmg = reduced
         }
-        if zone == 0 && w.headshotKills { dmg = Swift.max(dmg, v.health) }
+        if zone == 0 && w.headshotKills && mode != .royale { dmg = Swift.max(dmg, v.health) }
         if isEnemy(v, s) { s.credit(damage: Swift.min(dmg, Swift.max(v.health, 0)), headshot: zone == 0) }
         v.health -= dmg
         v.lastHitFrom = s.pos

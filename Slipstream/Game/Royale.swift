@@ -108,6 +108,24 @@ struct RoyaleKit {
     var ringDamageTaken: Float = 0
 }
 
+extension WeaponDef {
+    /// Damage to the body and the head's multiplier in a battle royale. Against full health and a full shield (175)
+    /// a long gun takes about a second of steady hits, the SMG a little more up close; the marksman rifle takes three
+    /// body shots. No gun kills with any one headshot. Strike's own modes keep `damage` and `headMultiplier`.
+    var royale: (damage: Float, head: Float) {
+        switch kind {
+        case .pistol: return (11, 1.5)
+        case .rifle: return (16, 1.75)
+        case .carbine: return (14, 1.75)
+        case .smg: return (11, 1.5)
+        case .heavyPistol: return (36, 1.75)
+        case .machineGun: return (15, 1.5)
+        case .marksman: return (65, 1.75)
+        case .frag: return (damage, headMultiplier)
+        }
+    }
+}
+
 /// One thing lying on the ground.
 struct LootItem {
     var type: LootType

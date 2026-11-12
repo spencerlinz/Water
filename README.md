@@ -63,6 +63,10 @@ ammo, heals and grenades picks them up; guns and plates need E, so nobody swaps 
 seconds, slows you, and stops if you shoot, reload or switch weapons. Damage comes off the shield before health. A
 fallen soldier's kit spills on the ground where they fell.
 
+Guns hit softer than in Strike's 5v5 modes: against full health and a full shield (175) a rifle, carbine or machine
+gun takes about a second of steady hits, the SMG a little more, the marksman rifle three body shots, and no gun kills
+with any one headshot (heads take 1.5–1.75 times the damage).
+
 The ring starts around the whole city and closes seven times. Each ring waits (its next circle shown on the map and
 minimap), then shrinks to it; outside it you lose health every second, straight through shields, faster each ring
 (2, 4, 6, 10, 15, 22 and 30 a second). The last squad with anyone standing wins.

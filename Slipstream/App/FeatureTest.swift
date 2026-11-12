@@ -756,7 +756,8 @@ enum FeatureTest {
 
         // Jumping -------------------------------------------------------------------------------------
         // Soldiers are athletes. Standing against it and jumping with forward held lands them on a table, on
-        // Foundry's timber cases and on Cloister's market counters, but a 1.1 m crate still needs a step up.
+        // Foundry's timber cases and on Cloister's market counters, and in Slipstream they mantle onto a 1.1 m crate
+        // too (--move-test checks walls up to 4 m).
         do {
             p = freshRound()
             step(frames: 2)
@@ -786,7 +787,7 @@ enum FeatureTest {
 
             let kept = game.world.solids.count
             for (name, height, lands) in [("a table", Float(0.75), true), ("a timber case", 0.84, true),
-                                          ("a market counter", 0.92, true), ("a 1.1 m crate", 1.1, false)] {
+                                          ("a market counter", 0.92, true), ("a 1.1 m crate", 1.1, true)] {
                 p = freshRound()
                 let edge = p.pos.z - Body.halfWidth - 0.4
                 game.world.addSolid(AABB(min: float3(-1, 0, edge - 0.8), max: float3(1, height, edge)))

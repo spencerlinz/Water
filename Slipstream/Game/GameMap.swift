@@ -5,6 +5,11 @@ import simd
 /// Every map in the game. Layouts live in Strike/Game/Maps/, one file each.
 enum MapID: String, CaseIterable, Codable {
     case saltline, foundry, cloister, zarichne, timberfall
+    /// The movement test course (`ProvingMap.swift`). Not a map to play a match on, so not among `allCases`, which
+    /// is what the map choice, the rotation and the network go by.
+    case proving
+
+    static var allCases: [MapID] { [.saltline, .foundry, .cloister, .zarichne, .timberfall] }
 
     var title: String {
         switch self {
@@ -13,6 +18,7 @@ enum MapID: String, CaseIterable, Codable {
         case .cloister: return "Cloister"
         case .zarichne: return "Zarichne"
         case .timberfall: return "Timberfall"
+        case .proving: return "Proving Ground"
         }
     }
 
@@ -26,6 +32,7 @@ enum MapID: String, CaseIterable, Codable {
         case .cloister: return "A stone hill monastery: terraces, alleys, cloister and chapel"
         case .zarichne: return "Territory: a Ukrainian village from the grain depot to the apartment blocks"
         case .timberfall: return "Territory: a big forest of hills, a creek, cabins and a fire tower"
+        case .proving: return "A movement test course: hills, walls, a wall-kick corridor, a zipline, a jump tower and a pool"
         }
     }
 }
@@ -119,6 +126,7 @@ final class GameMap {
         case .cloister: buildCloister()
         case .zarichne: buildZarichne()
         case .timberfall: buildTimberfall()
+        case .proving: buildProving()
         }
     }
 

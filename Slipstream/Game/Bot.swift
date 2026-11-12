@@ -191,6 +191,8 @@ final class BotBrain {
             me.scoped = me.scoped && lastSeenAge < 2
             if let g = moveGoal, !shouldStop {
                 desiredMove = followPath(to: g, game: game, dt: dt)
+                // Far to go and nobody in sight: run flat out.
+                cmd.sprint = length(float2(g.x - me.pos.x, g.z - me.pos.z)) > 10
             }
             if let l = lookPoint {
                 lookAt(l, dt: dt, rate: 7)

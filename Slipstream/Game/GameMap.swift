@@ -108,6 +108,8 @@ final class GameMap {
     var menuCenter = float3.zero
     var menuRadius: Float = 26
     var menuHeight: Float = 11
+    /// Battle royale data (POIs, loot spots, ziplines, jump towers): only the big map has it.
+    var royale: RoyaleLayout?
 
     init(id: MapID = .saltline) {
         self.id = id

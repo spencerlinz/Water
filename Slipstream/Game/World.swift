@@ -243,6 +243,12 @@ final class World {
     var bounds = AABB(min: float3(-200, -2, -200), max: float3(200, 40, 200))
     /// Hills, on a map that has them. Without it the ground is level at zero.
     var terrain: Terrain?
+    /// Movement features the big map places: cables to ride and pads that launch soldiers into the sky.
+    var ziplines: [Zipline] = []
+    var jumpTowers: [JumpTower] = []
+    /// Lakes and rivers: deep water is swum, not walked.
+    var water: [WaterBody] = []
+    func waterLevel(_ x: Float, _ z: Float) -> Float? { water.first { $0.contains(x, z) }?.level }
 
     /// Which solids are near where: the map cut into squares, each with the solids whose footprint touches it. A ray
     /// or a soldier looks only at the squares it passes through, so a forest of tree trunks costs no more than a yard.

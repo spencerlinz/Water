@@ -69,6 +69,17 @@ enum DecorTools {
         }
     }
 
+    /// `--art-shots <dir>`: a few of each kind of wall art where the art pass put it.
+    static func artShots() {
+        guard let dir = arg("--art-shots") else { return }
+        guard let (renderer, _) = FrameBench.setUp() else { return }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        for s in DecorArt.spots {
+            render(renderer, eye: s.eye, target: s.target, to: "\(dir)/\(s.label).png")
+            print("\(s.label).png: eye (\(Int(s.eye.x)), \(Int(s.eye.y)), \(Int(s.eye.z)))")
+        }
+    }
+
     static func sectionShots() {
         guard let name = arg("--section-shots"), let dir = arg("--section-shots", after: 2), let si = DecorSections.find(name) else {
             print("usage: --section-shots <1-14 or name> <dir>; sections: \(DecorSections.all.enumerated().map { "\($0.offset + 1) \($0.element.name)" }.joined(separator: ", "))")

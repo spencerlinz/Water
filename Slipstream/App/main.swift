@@ -93,6 +93,10 @@ if arguments.contains("--section-shots") {
     DecorTools.sectionShots()
     exit(0)
 }
+if arguments.contains("--art-shots") {
+    DecorTools.artShots()
+    exit(0)
+}
 if arguments.contains("--decor-check") {
     DecorTools.check()
     exit(0)

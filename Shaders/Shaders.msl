@@ -725,7 +725,8 @@ fragment float4 city_fs(CityOut in [[stage_in]],
                         texture2d_array<float> normalArr [[texture(1)]],
                         texture2d_array<float> armArr [[texture(2)]],
                         texture2d<float> sky [[texture(3)]],
-                        depth2d_array<float> shadowMap [[texture(4)]]) {
+                        depth2d_array<float> shadowMap [[texture(4)]],
+                        texture2d_array<float> artArr [[texture(7)]]) {
     uint mat = in.info & 0xFFu;
     uint tint = (in.info >> 8) & 0xFFu;
     uint fac = (in.info >> 16) & 0xFFu;
@@ -743,7 +744,19 @@ fragment float4 city_fs(CityOut in [[stage_in]],
     float specular = mp.w;
 
     uint style = fac & 15u;
-    if (style != 0u && side) {
+    if (style == 15u && side) {
+        // A picture panel: the faces in its mask (north, south, west, east = 1, 2, 4, 8; none set means all) show it.
+        uint mask = fac >> 4;
+        uint face = Ng.z < -0.5 ? 1u : (Ng.z > 0.5 ? 2u : (Ng.x < -0.5 ? 4u : 8u));
+        if (mask == 0u || (mask & face) != 0u) {
+            albedo = artArr.sample(linearClamp, saturate(in.uv), tint).rgb;
+            N = Ng;
+            occl = 1.0;
+            rough = 0.8;
+            metal = 0.0;
+            specular = 0.5;
+        }
+    } else if (style != 0u && side) {
         float4 fa = city.facadeA[style];
         float4 fb = city.facadeB[style];
         float fh = fa.x, sp = fa.y, ww = fa.z, sill = fa.w, head = fb.x;

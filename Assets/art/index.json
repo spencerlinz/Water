@@ -1,0 +1,292 @@
+[
+ {
+  "id": "mural_01_bats_bridge",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_02_guitar_sun",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_03_bluebonnets",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_04_grackles",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_05_armadillo",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_06_spring_pool",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_07_hill_country",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_08_food_trucks",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_09_longhorn",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_10_kayaks",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_11_jalapenos",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_12_prickly_pear_moon",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_13_hummingbird",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_14_vinyl_record",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_15_pink_dome",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_16_boots_flowers",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_17_skyline_river",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_18_monarchs",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_19_flower_bicycle",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "mural_20_tile_pattern",
+  "kind": "mural",
+  "aspect": 1.778
+ },
+ {
+  "id": "poster_01_lightning_guitar",
+  "kind": "poster",
+  "aspect": 0.75
+ },
+ {
+  "id": "poster_02_starry_microphone",
+  "kind": "poster",
+  "aspect": 0.75
+ },
+ {
+  "id": "poster_03_neon_drums",
+  "kind": "poster",
+  "aspect": 0.75
+ },
+ {
+  "id": "poster_04_fiddle",
+  "kind": "poster",
+  "aspect": 0.75
+ },
+ {
+  "id": "poster_05_saxophone",
+  "kind": "poster",
+  "aspect": 0.75
+ },
+ {
+  "id": "poster_06_flower_skull",
+  "kind": "poster",
+  "aspect": 0.75
+ },
+ {
+  "id": "poster_07_desert_rocket",
+  "kind": "poster",
+  "aspect": 0.75
+ },
+ {
+  "id": "poster_08_octopus_band",
+  "kind": "poster",
+  "aspect": 0.75
+ },
+ {
+  "id": "poster_09_two_step",
+  "kind": "poster",
+  "aspect": 0.75
+ },
+ {
+  "id": "poster_10_accordion",
+  "kind": "poster",
+  "aspect": 0.75
+ },
+ {
+  "id": "poster_11_melting_tape",
+  "kind": "poster",
+  "aspect": 0.75
+ },
+ {
+  "id": "poster_12_neon_cactus",
+  "kind": "poster",
+  "aspect": 0.75
+ },
+ {
+  "id": "poster_13_hot_sauce",
+  "kind": "poster",
+  "aspect": 0.75
+ },
+ {
+  "id": "poster_14_bat_headphones",
+  "kind": "poster",
+  "aspect": 0.75
+ },
+ {
+  "id": "billboard_01_iced_tea",
+  "kind": "billboard",
+  "aspect": 1.778
+ },
+ {
+  "id": "billboard_02_burger",
+  "kind": "billboard",
+  "aspect": 1.778
+ },
+ {
+  "id": "billboard_03_sunglasses",
+  "kind": "billboard",
+  "aspect": 1.778
+ },
+ {
+  "id": "billboard_04_pickup",
+  "kind": "billboard",
+  "aspect": 1.778
+ },
+ {
+  "id": "billboard_05_soda_splash",
+  "kind": "billboard",
+  "aspect": 1.778
+ },
+ {
+  "id": "billboard_06_balloon",
+  "kind": "billboard",
+  "aspect": 1.778
+ },
+ {
+  "id": "billboard_07_running_shoe",
+  "kind": "billboard",
+  "aspect": 1.778
+ },
+ {
+  "id": "billboard_08_watermelon",
+  "kind": "billboard",
+  "aspect": 1.778
+ },
+ {
+  "id": "sign_01_coffee",
+  "kind": "sign",
+  "aspect": 1.0
+ },
+ {
+  "id": "sign_02_taco",
+  "kind": "sign",
+  "aspect": 1.0
+ },
+ {
+  "id": "sign_03_guitar",
+  "kind": "sign",
+  "aspect": 1.0
+ },
+ {
+  "id": "sign_04_boot",
+  "kind": "sign",
+  "aspect": 1.0
+ },
+ {
+  "id": "sign_05_beer",
+  "kind": "sign",
+  "aspect": 1.0
+ },
+ {
+  "id": "sign_06_barber",
+  "kind": "sign",
+  "aspect": 1.0
+ },
+ {
+  "id": "sign_07_book",
+  "kind": "sign",
+  "aspect": 1.0
+ },
+ {
+  "id": "sign_08_record",
+  "kind": "sign",
+  "aspect": 1.0
+ },
+ {
+  "id": "sign_09_ice_cream",
+  "kind": "sign",
+  "aspect": 1.0
+ },
+ {
+  "id": "sign_10_pizza",
+  "kind": "sign",
+  "aspect": 1.0
+ },
+ {
+  "id": "sign_11_donut",
+  "kind": "sign",
+  "aspect": 1.0
+ },
+ {
+  "id": "sign_12_bicycle",
+  "kind": "sign",
+  "aspect": 1.0
+ },
+ {
+  "id": "sign_13_tools",
+  "kind": "sign",
+  "aspect": 1.0
+ },
+ {
+  "id": "sign_14_flowers",
+  "kind": "sign",
+  "aspect": 1.0
+ },
+ {
+  "id": "sign_15_shirt",
+  "kind": "sign",
+  "aspect": 1.0
+ },
+ {
+  "id": "sign_16_plant",
+  "kind": "sign",
+  "aspect": 1.0
+ }
+]

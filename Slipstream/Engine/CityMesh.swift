@@ -251,13 +251,17 @@ struct CityMesher {
     private func sides(_ b: CityBox, _ m: inout CityMeshData, heights h: (Float, Float, Float, Float), aoTop: Float, aoBottom: Float,
                        info inf: UInt32, facadeHeight H: Float) {
         let mn = b.min, mx = b.max
-        let facade = b.facade & 15 != 0
+        // A picture panel (`CityArt`): each face runs 0 to 1 across, left to right as seen from outside, top to bottom.
+        let art = b.facade & 15 == CityArt.style
+        let facade = b.facade & 15 != 0 && !art
         let y0 = mn.y
+        let w = Swift.max(mx.x - mn.x, 1e-4), d = Swift.max(mx.z - mn.z, 1e-4), hgt = Swift.max(mx.y - mn.y, 1e-4)
+        func artUV(_ along: Float, _ y: Float) -> float2 { float2(along, (mx.y - y) / hgt) }
         // North (-Z): from x1 to x0 seen from outside.
         do {
             let n = float3(0, 0, -1)
             let hw = (mx.x - mn.x) * 0.5, cx = (mn.x + mx.x) * 0.5
-            func uv(_ x: Float, _ y: Float) -> float2 { facade ? float2(cx - x, y - y0) : float2(-x, y) }
+            func uv(_ x: Float, _ y: Float) -> float2 { art ? artUV((mx.x - x) / w, y) : facade ? float2(cx - x, y - y0) : float2(-x, y) }
             quad(&m, v(float3(mx.x, y0, mn.z), n, uv(mx.x, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
                  v(float3(mn.x, y0, mn.z), n, uv(mn.x, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
                  v(float3(mn.x, h.0, mn.z), n, uv(mn.x, h.0), ao: aoTop, info: inf, fw: hw, fh: H),
@@ -267,7 +271,7 @@ struct CityMesher {
         do {
             let n = float3(0, 0, 1)
             let hw = (mx.x - mn.x) * 0.5, cx = (mn.x + mx.x) * 0.5
-            func uv(_ x: Float, _ y: Float) -> float2 { facade ? float2(x - cx, y - y0) : float2(x, y) }
+            func uv(_ x: Float, _ y: Float) -> float2 { art ? artUV((x - mn.x) / w, y) : facade ? float2(x - cx, y - y0) : float2(x, y) }
             quad(&m, v(float3(mn.x, y0, mx.z), n, uv(mn.x, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
                  v(float3(mx.x, y0, mx.z), n, uv(mx.x, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
                  v(float3(mx.x, h.2, mx.z), n, uv(mx.x, h.2), ao: aoTop, info: inf, fw: hw, fh: H),
@@ -277,7 +281,7 @@ struct CityMesher {
         do {
             let n = float3(-1, 0, 0)
             let hw = (mx.z - mn.z) * 0.5, cz = (mn.z + mx.z) * 0.5
-            func uv(_ z: Float, _ y: Float) -> float2 { facade ? float2(z - cz, y - y0) : float2(z, y) }
+            func uv(_ z: Float, _ y: Float) -> float2 { art ? artUV((z - mn.z) / d, y) : facade ? float2(z - cz, y - y0) : float2(z, y) }
             quad(&m, v(float3(mn.x, y0, mn.z), n, uv(mn.z, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
                  v(float3(mn.x, y0, mx.z), n, uv(mx.z, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
                  v(float3(mn.x, h.3, mx.z), n, uv(mx.z, h.3), ao: aoTop, info: inf, fw: hw, fh: H),
@@ -287,7 +291,7 @@ struct CityMesher {
         do {
             let n = float3(1, 0, 0)
             let hw = (mx.z - mn.z) * 0.5, cz = (mn.z + mx.z) * 0.5
-            func uv(_ z: Float, _ y: Float) -> float2 { facade ? float2(cz - z, y - y0) : float2(-z, y) }
+            func uv(_ z: Float, _ y: Float) -> float2 { art ? artUV((mx.z - z) / d, y) : facade ? float2(cz - z, y - y0) : float2(-z, y) }
             quad(&m, v(float3(mx.x, y0, mx.z), n, uv(mx.z, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
                  v(float3(mx.x, y0, mn.z), n, uv(mn.z, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
                  v(float3(mx.x, h.1, mn.z), n, uv(mn.z, h.1), ao: aoTop, info: inf, fw: hw, fh: H),

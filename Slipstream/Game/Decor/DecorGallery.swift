@@ -13,7 +13,7 @@ protocol DecorKit {
 enum DecorKits {
     static let all: [DecorKit.Type] = [
         KitOffice.self, KitHome.self, KitKitchen.self, KitShop.self, KitNightlife.self, KitIndustrial.self, KitCivic.self,
-        KitStreet.self, KitPark.self, KitRooftop.self, KitCover.self, KitVehicles.self, KitYard.self, KitWaterfront.self,
+        KitStreet.self, KitPark.self, KitRooftop.self, KitCover.self, KitVehicles.self, KitYard.self, KitWaterfront.self, KitArt.self,
     ]
 
     static func find(_ name: String) -> DecorKit.Type? { all.first { $0.name.lowercased() == name.lowercased() } }

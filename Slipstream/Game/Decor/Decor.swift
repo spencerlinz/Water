@@ -580,6 +580,7 @@ enum DecorPass {
         report = []
         records = b.records
         for r in b.records { r.section = DecorSections.index(r.center.x, r.center.y) }
+        let firstDecorBox = b.city.boxes.count
         if !skipAll {
             let space = DecorSpace(b)
             for (i, section) in DecorSections.all.enumerated() {
@@ -591,6 +592,7 @@ enum DecorPass {
             }
             space.current = -1
             if ProcessInfo.processInfo.environment["SLIPSTREAM_FURNISH_ALL"] != nil { furnishEverything(b, space) }
+            DecorArt.run(b, space: space, firstDecorBox: firstDecorBox)
         }
         var plain = 0
         for r in b.records where !r.furnished {

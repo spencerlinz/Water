@@ -60,6 +60,8 @@ final class WorldStream {
     private var heightTex: MTLTexture!
     private var coverTex: MTLTexture!
     private var albedoArr: MTLTexture!
+    /// The wall art (`CityArt`), one picture per layer.
+    private var artArr: MTLTexture!
     private var normalArr: MTLTexture!
     private var armArr: MTLTexture!
     private var uniforms: MTLBuffer!
@@ -273,7 +275,41 @@ final class WorldStream {
                 enc.endEncoding()
             }
         }
+        // The wall art: each picture squeezed into a 768 x 384 layer; the panel it's drawn on gives it back its shape.
+        let pics = CityArt.all
+        let ad = MTLTextureDescriptor()
+        ad.textureType = .type2DArray
+        ad.pixelFormat = .rgba8Unorm_srgb
+        ad.width = 768
+        ad.height = 384
+        ad.arrayLength = Swift.max(1, pics.count)
+        ad.mipmapLevelCount = 10
+        ad.usage = [.shaderRead, .renderTarget]
+        ad.storageMode = .private
+        artArr = device.makeTexture(descriptor: ad)
+        let artDir = AssetPath.root.appendingPathComponent("art")
+        for (i, p) in pics.enumerated() {
+            let opts: [MTKTextureLoader.Option: Any] = [
+                .SRGB: true, .generateMipmaps: true, .allocateMipmaps: true, .origin: MTKTextureLoader.Origin.topLeft,
+                .textureUsage: MTLTextureUsage.shaderRead.rawValue, .textureStorageMode: MTLStorageMode.private.rawValue,
+            ]
+            guard let src = try? loader.newTexture(URL: artDir.appendingPathComponent("\(p.id).jpg"), options: opts) else { continue }
+            let rp = MTLRenderPassDescriptor()
+            rp.colorAttachments[0].texture = artArr
+            rp.colorAttachments[0].slice = i
+            rp.colorAttachments[0].loadAction = .clear
+            rp.colorAttachments[0].clearColor = MTLClearColor(red: 1, green: 0, blue: 1, alpha: 1)
+            rp.colorAttachments[0].storeAction = .store
+            guard let enc = cb.makeRenderCommandEncoder(descriptor: rp) else { continue }
+            enc.setRenderPipelineState(pSRGB)
+            var lod = Float(Swift.max(0, log2(Double(src.width) / 768)))
+            enc.setFragmentBytes(&lod, length: 4, index: 0)
+            enc.setFragmentTexture(src, index: 0)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            enc.endEncoding()
+        }
         if let blit = cb.makeBlitCommandEncoder() {
+            blit.generateMipmaps(for: artArr)
             blit.generateMipmaps(for: albedoArr)
             blit.generateMipmaps(for: normalArr)
             blit.generateMipmaps(for: armArr)
@@ -825,6 +861,7 @@ final class WorldStream {
         enc.setFragmentTexture(albedoArr, index: 0)
         enc.setFragmentTexture(normalArr, index: 1)
         enc.setFragmentTexture(armArr, index: 2)
+        enc.setFragmentTexture(artArr, index: 7)
         if let (nb, no) = nodeBuffer, !nodes.isEmpty {
             enc.setRenderPipelineState(pTerrain)
             enc.setCullMode(.none)

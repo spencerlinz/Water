@@ -49,11 +49,11 @@ final class BotBrain {
     var holdSpot: GameMap.HoldSpot?
     var holdSite = 0
 
-    private var path: [float3] = []
-    private var pathIndex = 0
-    private var goal: float3?
-    private var repathT: Float = 0
-    private var searchWait: Float = 0
+    var path: [float3] = []
+    var pathIndex = 0
+    var goal: float3?
+    var repathT: Float = 0
+    var searchWait: Float = 0
 
     /// This bot's place in the line: within its lane for attackers, at its site for defenders.
     var queueIndex = 0
@@ -63,15 +63,15 @@ final class BotBrain {
     var departDelay: Float = 0
     private var aim: BotAim { BotAim.forSkill(me.skill) }
 
-    private var target: Soldier?
+    var target: Soldier?
     private var reaction: Float = 0
     private var lastSeenPos: float3?
-    private var lastSeenAge: Float = 0
+    var lastSeenAge: Float = 0
     private var visionT = Float.random(in: 0...0.1)
-    private var hasLOS = false
+    var hasLOS = false
 
-    private var aimYaw: Float = 0
-    private var aimPitch: Float = 0
+    var aimYaw: Float = 0
+    var aimPitch: Float = 0
     private var aimErr = float2.zero
     private var aimErrT: Float = 0
     private var yawVel: Float = 0
@@ -83,10 +83,10 @@ final class BotBrain {
     private var burstT: Float = 0
     private var burstOn = true
 
-    private var stuckT: Float = 0
+    var stuckT: Float = 0
     private var stuckCheck = float3.zero
-    private var unstickT: Float = 0
-    private var unstickDir = float2.zero
+    var unstickT: Float = 0
+    var unstickDir = float2.zero
 
     private var waypointStage = 0
     private var lookAround: Float = 0
@@ -96,6 +96,9 @@ final class BotBrain {
     private var previousSlotRequest: Int?
     private var settleTimer: Float = 0
     private var wanderOffset = float3.zero
+
+    /// Royale-only plans (BotRoyale.swift).
+    var royaleMind = RoyaleMind()
 
     init(soldier: Soldier) {
         me = soldier
@@ -123,6 +126,7 @@ final class BotBrain {
         settleTimer = 0
         areaGoal = nil
         wanderOffset = float3(randf(-2.5, 2.5), 0, randf(-2.5, 2.5))
+        royaleMind = RoyaleMind()
     }
 
     func notifyHit(by s: Soldier) {
@@ -155,7 +159,10 @@ final class BotBrain {
         var lookPoint: float3? = nil
         var shouldStop = false
 
-        if game.phase != .freeze {
+        if game.mode == .royale {
+            if let sky = royaleSkydive(game, dt: dt) { return sky }
+            (moveGoal, lookPoint, shouldStop) = royaleObjective(game, cmd: &cmd, engaged: engaged, dt: dt)
+        } else if game.phase != .freeze {
             (moveGoal, lookPoint, shouldStop) = objective(game, cmd: &cmd, engaged: engaged, dt: dt)
         }
         // Caught with only a sidearm: a gun lying nearby is worth the walk.
@@ -166,7 +173,7 @@ final class BotBrain {
         if let t = target, !hasLOS, let last = lastSeenPos, lastSeenAge < 3.5 {
             // Lost sight: keep the angle covered and push the last known spot a little.
             lookPoint = last + float3(0, 1.4, 0)
-            if me.team == .defenders || game.phase == .live || lastSeenAge > 1 {
+            if game.mode == .royale || me.team == .defenders || game.phase == .live || lastSeenAge > 1 {
                 if t.alive && lastSeenAge < 2.5 { moveGoal = last }
             }
         } else if !engaged, heardAge < 2.5, let h = heardPos {
@@ -177,13 +184,15 @@ final class BotBrain {
         if engaged {
             combat(game, cmd: &cmd, dt: dt, desiredMove: &desiredMove)
             // Attackers can't win a long-range standoff on the clock: keep closing while shooting.
-            if me.team == .attackers, let t = target, length(t.pos - me.pos) > 26, let g = moveGoal, !shouldStop {
+            if me.team == .attackers && game.mode != .royale, let t = target, length(t.pos - me.pos) > 26, let g = moveGoal, !shouldStop {
                 desiredMove = followPath(to: g, game: game, dt: dt)
             }
         } else {
             me.scoped = me.scoped && lastSeenAge < 2
             if let g = moveGoal, !shouldStop {
                 desiredMove = followPath(to: g, game: game, dt: dt)
+                // Far to go and nobody in sight: run flat out.
+                cmd.sprint = length(float2(g.x - me.pos.x, g.z - me.pos.z)) > 10
             }
             if let l = lookPoint {
                 lookAt(l, dt: dt, rate: 7)
@@ -242,7 +251,7 @@ final class BotBrain {
             lastSeenPos = nil
         }
         // Hearing
-        for n in game.noiseEvents where n.team != me.team && n.age < 0.1 {
+        for n in game.noiseEvents where n.age < 0.1 && (game.mode == .royale ? !game.soldiers.contains { $0.squad == me.squad && length($0.pos - n.pos) < 2.5 } : n.team != me.team) {
             let d = length(n.pos - me.pos)
             if d < 35 && heardAge > 0.4 {
                 heardPos = n.pos
@@ -258,10 +267,11 @@ final class BotBrain {
         var best: Soldier?
         var bestScore = Float.greatestFiniteMagnitude
         // Blinded by a flashbang, it sees nobody until the worst of it has passed.
-        for e in game.soldiers where e.alive && e.team != me.team && me.blind < 0.6 {
+        let sightRange: Float = game.mode == .royale ? 150 : 52
+        for e in game.soldiers where e.alive && game.isEnemy(e, me) && !e.kit.aboard && me.blind < 0.6 {
             let to = e.chest - eye
             let dist = length(to)
-            if dist > 52 { continue }
+            if dist > sightRange { continue }
             let facing = dot(to / dist, fwd)
             let isCurrent = e === target
             // Fairly wide vision cone; awareness beyond it only at very short range.
@@ -493,14 +503,14 @@ final class BotBrain {
 
     // MARK: motion helpers
 
-    private func lookAt(_ p: float3, dt: Float, rate: Float) {
+    func lookAt(_ p: float3, dt: Float, rate: Float) {
         let to = p - me.eye
         let d = length(to)
         guard d > 0.01 else { return }
         turn(toYaw: atan2(-to.x, -to.z), toPitch: asin(saturate((to.y / d + 1) * 0.5) * 2 - 1), dt: dt, rate: rate)
     }
 
-    private func turn(toYaw y: Float, toPitch p: Float, dt: Float, rate: Float) {
+    func turn(toYaw y: Float, toPitch p: Float, dt: Float, rate: Float) {
         let dy = wrapAngle(y - aimYaw)
         let k = 1 - exp(-rate * dt)
         aimYaw = wrapAngle(aimYaw + dy * k)
@@ -511,7 +521,7 @@ final class BotBrain {
     private func stepApart(_ game: Game) -> float2 {
         let radius: Float = 1.1
         var push = float2.zero
-        for o in game.soldiers where o !== me && o.alive && o.team == me.team {
+        for o in game.soldiers where o !== me && o.alive && !game.isEnemy(o, me) && !o.kit.aboard {
             let off = float2(me.pos.x - o.pos.x, me.pos.z - o.pos.z)
             let dist = length(off)
             guard dist < radius else { continue }
@@ -523,6 +533,7 @@ final class BotBrain {
     }
 
     private func followPath(to g: float3, game: Game, dt: Float) -> float2 {
+        if game.mode == .royale { return royaleSteer(to: g, game: game, dt: dt) }
         repathT -= dt
         searchWait -= dt
         let goalMoved = goal == nil || length(goal! - g) > 1.5

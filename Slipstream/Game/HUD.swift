@@ -26,9 +26,9 @@ final class HUD {
     private var cueSubject: Soldier?
     private var cueTime: Float = 0
     private var dropMessage: (text: String, time: Float) = ("", 0)
-    private let white = float4(1, 1, 1, 1)
-    private let dim = float4(0.04, 0.05, 0.06, 0.55)
-    private var pulse: Float = 0
+    let white = float4(1, 1, 1, 1)
+    let dim = float4(0.04, 0.05, 0.06, 0.55)
+    var pulse: Float = 0
     /// Seconds the player has been dead, counted here so that it is the same on a host and on a client.
     private var deadFor: Float = 0
     /// The sad trombone has played for the worst card on the screen.
@@ -38,7 +38,7 @@ final class HUD {
         self.game = game
     }
 
-    private func clock(_ t: Float) -> String {
+    func clock(_ t: Float) -> String {
         let s = Swift.max(Int(ceil(t)), 0)
         return String(format: "%d:%02d", s / 60, s % 60)
     }
@@ -109,7 +109,7 @@ final class HUD {
     private var flashbangsHeld = 0
 
     /// What was just earned, up the right-hand side, and a reached level across the top. Over everything else.
-    private func drawCareer(_ ui: UIBatch, dt: Float) {
+    func drawCareer(_ ui: UIBatch, dt: Float) {
         let W = ui.size.x, H = ui.size.y
         let gold = float3(1, 0.8, 0.45)
         for i in careerLines.indices { careerLines[i].age += dt }
@@ -153,6 +153,10 @@ final class HUD {
             return
         }
 
+        if game.isRoyale {
+            drawRoyale(ui, dt: dt, cameraYaw: cameraYaw, showMap: showScoreboard)
+            return
+        }
         if p.alive {
             cueSubject = nil
             if p.scoped {
@@ -183,7 +187,7 @@ final class HUD {
     // MARK: voice
 
     /// Under the radar: a green dot and a name for everyone talking, this player first.
-    private func drawVoice(_ ui: UIBatch) {
+    func drawVoice(_ ui: UIBatch) {
         let area = game.map.playArea
         let span = area.max - area.min
         let scale: Float = 212 / Swift.max(span.x + 4, span.z + 4)
@@ -203,7 +207,7 @@ final class HUD {
     // MARK: chat
 
     /// Bottom left, just above your money and whatever you've just earned.
-    private func drawGameChat(_ ui: UIBatch, dt: Float) {
+    func drawGameChat(_ ui: UIBatch, dt: Float) {
         guard chatShown else { return }
         chatRaise += (Float(game.moneyToasts.count) * 31 - chatRaise) * saturate(dt * 10)
         let w = Swift.min(480, ui.size.x * 0.4)
@@ -261,7 +265,7 @@ final class HUD {
 
     // MARK: spectating
 
-    private func drawSpectating(_ ui: UIBatch, dt: Float) {
+    func drawSpectating(_ ui: UIBatch, dt: Float) {
         let W = ui.size.x, H = ui.size.y
         if spectate.mode == .firstPerson, let s = spectate.subject {
             if s.scoped { drawScope(ui) } else { drawCrosshair(ui, for: s) }
@@ -288,7 +292,7 @@ final class HUD {
             // Controllers have no button for moving, just the stick.
             let fly = inputName(.forward) == "-" ? "Left stick"
                 : "\(inputName(.forward))/\(inputName(.left))/\(inputName(.back))/\(inputName(.right))"
-            help = "\(fly): fly    \(inputName(.jump)): up    \(inputName(.crouch)): down    \(inputName(.walk)): faster    \(change)"
+            help = "\(fly): fly    \(inputName(.jump)): up    \(inputName(.crouch)): down    \(inputName(.sprint)): faster    \(change)"
         } else if let s = spectate.subject {
             title = "WATCHING \(s.name.uppercased())  -  \(Int(ceil(s.health))) HP"
             let c = s.team.color
@@ -614,7 +618,7 @@ final class HUD {
 
     // MARK: crosshair
 
-    private func drawCrosshair(_ ui: UIBatch, for p: Soldier) {
+    func drawCrosshair(_ ui: UIBatch, for p: Soldier) {
         let cx = ui.size.x * 0.5, cy = ui.size.y * 0.5
         let spread = game.currentSpread(p)
         let gap = 4 + spread * 620
@@ -632,7 +636,7 @@ final class HUD {
         }
     }
 
-    private func drawScope(_ ui: UIBatch) {
+    func drawScope(_ ui: UIBatch) {
         let W = ui.size.x, H = ui.size.y
         let cx = W * 0.5, cy = H * 0.5
         let r = H * 0.47
@@ -653,7 +657,7 @@ final class HUD {
         ui.rect(cx - 0.75, cy - r, 1.5, r * 2, float4(0, 0, 0, 0.9))
     }
 
-    private func drawHitMarker(_ ui: UIBatch) {
+    func drawHitMarker(_ ui: UIBatch) {
         let cx = ui.size.x * 0.5, cy = ui.size.y * 0.5
         let a = saturate(game.hitMarker / 0.22)
         let col = game.hitMarkerHead ? float4(1, 0.25, 0.2, a) : float4(1, 1, 1, a)
@@ -663,7 +667,7 @@ final class HUD {
         }
     }
 
-    private func drawDamageArrow(_ ui: UIBatch, from: float3, yaw: Float) {
+    func drawDamageArrow(_ ui: UIBatch, from: float3, yaw: Float) {
         let p = game.player!
         let to = from - p.pos
         let world = atan2(-to.x, -to.z)
@@ -986,7 +990,7 @@ final class HUD {
 
     // MARK: feed + banner
 
-    private func drawKillFeed(_ ui: UIBatch) {
+    func drawKillFeed(_ ui: UIBatch) {
         var y: Float = 20
         let right = ui.size.x - 20
         for e in game.killFeed {
@@ -1008,7 +1012,7 @@ final class HUD {
         }
     }
 
-    private func drawBanner(_ ui: UIBatch) {
+    func drawBanner(_ ui: UIBatch) {
         guard !game.banner.isEmpty else { return }
         let cx = ui.size.x * 0.5, y = ui.size.y * 0.24
         ui.rect(0, y - 8, ui.size.x, 84, float4(0, 0, 0, 0.45))
@@ -1159,7 +1163,7 @@ final class HUD {
         return ("UPGRADE \(name) TO +\(level + 1)", t.price, "The gun in hand: 5% more damage, bigger magazine. Lost with the gun.", false)
     }
 
-    private func drawScoreboard(_ ui: UIBatch) {
+    func drawScoreboard(_ ui: UIBatch) {
         let cx = ui.size.x * 0.5
         // Side by side, and rows shrink so the biggest teams still fit on screen.
         let most = Swift.max(game.soldiers.filter { $0.team == .attackers }.count, game.soldiers.filter { $0.team == .defenders }.count, 5)

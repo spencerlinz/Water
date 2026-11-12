@@ -860,7 +860,7 @@ extension UserCmd {
         pitch = n.pitch
         jump = b.contains(.jump)
         crouch = b.contains(.crouch)
-        walk = b.contains(.walk)
+        sprint = b.contains(.walk)
         fire = b.contains(.fire)
         firePressed = fire
         reload = b.contains(.reload)
@@ -886,7 +886,7 @@ extension NetCommand {
         var b: Buttons = []
         if c.jump { b.insert(.jump) }
         if c.crouch { b.insert(.crouch) }
-        if c.walk { b.insert(.walk) }
+        if c.sprint { b.insert(.walk) }
         if c.fire { b.insert(.fire) }
         if c.reload { b.insert(.reload) }
         if c.use { b.insert(.use) }
@@ -1010,6 +1010,7 @@ extension Game {
     /// defenders. Returns each remote player's soldier id.
     @discardableResult
     func setupTeams(humans: [NetHuman]) -> [Int: Int] {
+        royale = nil
         soldiers.removeAll()
         characterIDs.removeAll()
         var teams: [[NetHuman]] = [[], []]

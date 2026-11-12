@@ -19,6 +19,13 @@ if arguments.contains("--sign-build") {
         exit(1)
     }
 }
+if let i = arguments.firstIndex(of: "--royale-shots"), i + 1 < arguments.count {
+    RoyaleShots.run(directory: arguments[i + 1])
+    exit(0)
+}
+if arguments.contains("--royale-sim") {
+    exit(RoyaleSim.run() ? 0 : 1)
+}
 if arguments.contains("--update-test") {
     exit(UpdateTest.run() ? 0 : 1)
 }
@@ -56,6 +63,12 @@ if let i = arguments.firstIndex(of: "--face-shots"), i + 1 < arguments.count {
 if let i = arguments.firstIndex(of: "--map-report"), i + 1 < arguments.count {
     Headless.mapReport(directory: arguments[i + 1])
     exit(0)
+}
+if arguments.contains("--move-test") {
+    exit(MoveTest.run() ? 0 : 1)
+}
+if let i = arguments.firstIndex(of: "--move-shots"), i + 1 < arguments.count {
+    exit(MoveShots.run(directory: arguments[i + 1]) ? 0 : 1)
 }
 if arguments.contains("--feature-test") {
     exit(FeatureTest.run() ? 0 : 1)

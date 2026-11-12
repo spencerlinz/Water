@@ -182,6 +182,8 @@ final class Game {
     var hitMarkerHead = false
     var shake: Float = 0
     var playerAutopilot = false
+    /// The battle royale in progress, in a royale match.
+    var royale: RoyaleState?
 
     // Stats for the headless simulation check
     var statsShots = 0
@@ -664,6 +666,9 @@ final class Game {
         for i in killFeed.indices { killFeed[i].age += dt }
         killFeed.removeAll { $0.age > 7 }
 
+        if mode == .royale {
+            updateRoyale(dt: dt)
+        } else {
         switch phase {
         case .freeze:
             phaseTime -= dt
@@ -686,6 +691,7 @@ final class Game {
             if phaseTime <= 0 && !matchOver { startRound() }
         }
 
+        }
         if phase == .ended && bombPlanted && bombTimer > 0 {
             bombTimer = 0
         }
@@ -712,6 +718,13 @@ final class Game {
             s.hurtFlash = Swift.max(0, s.hurtFlash - dt * 2)
             if !s.alive {
                 s.vel = .zero
+                continue
+            }
+            // Aboard the dropship nobody moves: Jump leaves it.
+            if s.kit.aboard {
+                s.yaw = cmd.yaw
+                s.pitch = cmd.pitch
+                if s.isPlayer && !playerAutopilot && cmd.jump { playerJump() }
                 continue
             }
             simulate(s, cmd: &cmd, dt: dt)
@@ -765,6 +778,17 @@ final class Game {
             cmd.use = false
             cmd.grenade = false
         }
+        if mode == .royale {
+            let before = royaleBefore(s, cmd: &cmd, dt: dt)
+            if let h = cmd.heal, h >= 0 && h < Consumable.allCases.count { startUsing(s, Consumable.allCases[h]) }
+            move(s, cmd: cmd, dt: dt)
+            if s.kit.using == nil { weaponLogic(s, cmd: cmd, dt: dt) }
+            let pressedUse = cmd.use && !s.useWasHeld
+            s.useWasHeld = cmd.use
+            if pressedUse { _ = royaleUse(s) }
+            royaleAfter(s, before: before)
+            return
+        }
         move(s, cmd: cmd, dt: dt)
         weaponLogic(s, cmd: cmd, dt: dt)
         if role != .client {
@@ -787,228 +811,7 @@ final class Game {
         }
     }
 
-    // MARK: movement
-
-    private func sweep(_ s: Soldier, axis: Int, amount: Float) -> (moved: Float, hit: Bool) {
-        guard amount != 0 else { return (0, false) }
-        let skin: Float = 0.001
-        let box = s.box
-        let a1 = (axis + 1) % 3, a2 = (axis + 2) % 3
-        var allowed = amount
-        var hit = false
-        /// Something in the way from `lo` to `hi` along the axis.
-        func block(_ lo: Float, _ hi: Float) {
-            if amount > 0 {
-                let gap = lo - box.max[axis]
-                if gap >= -0.002 && gap - skin < allowed {
-                    allowed = Swift.max(gap - skin, 0)
-                    hit = true
-                }
-            } else {
-                let gap = hi - box.min[axis]
-                if gap <= 0.002 && gap + skin > allowed {
-                    allowed = Swift.min(gap + skin, 0)
-                    hit = true
-                }
-            }
-        }
-        // Only what lies along the way: the box, stretched by how far it is going.
-        var x0 = box.min.x, x1 = box.max.x, z0 = box.min.z, z1 = box.max.z
-        if axis == 0 {
-            x0 += Swift.min(amount, 0) - 0.01
-            x1 += Swift.max(amount, 0) + 0.01
-        } else if axis == 2 {
-            z0 += Swift.min(amount, 0) - 0.01
-            z1 += Swift.max(amount, 0) + 0.01
-        }
-        world.eachSolid(x0: x0, x1: x1, z0: z0, z1: z1) { o in
-            if o.max[a1] <= box.min[a1] || o.min[a1] >= box.max[a1] { return }
-            if o.max[a2] <= box.min[a2] || o.min[a2] >= box.max[a2] { return }
-            block(o.min[axis], o.max[axis])
-        }
-        // A prop's prism is in the way where its outline crosses the band the soldier moves through.
-        func across(_ o: AABB) -> Bool {
-            !(o.max[a1] <= box.min[a1] || o.min[a1] >= box.max[a1] || o.max[a2] <= box.min[a2] || o.min[a2] >= box.max[a2])
-        }
-        world.eachPrism(where: across) { i in
-            let p = world.prisms[i]
-            guard across(p.bounds) else { return }
-            if axis == 1 {
-                if p.footprintOverlaps(x0: box.min.x, x1: box.max.x, z0: box.min.z, z1: box.max.z) { block(p.y0, p.y1) }
-            } else {
-                let other = axis == 0 ? 2 : 0
-                if let (lo, hi) = p.extent(along: axis, from: box.min[other], to: box.max[other]) { block(lo, hi) }
-            }
-        }
-        s.pos[axis] += allowed
-        return (allowed, hit)
-    }
-
-    private func moveHorizontal(_ s: Soldier, delta: float3) -> float3 {
-        let mx = sweep(s, axis: 0, amount: delta.x)
-        let mz = sweep(s, axis: 2, amount: delta.z)
-        return float3(mx.moved, 0, mz.moved)
-    }
-
-    func move(_ s: Soldier, cmd: UserCmd, dt: Float) {
-        // Stance
-        s.wantsCrouch = cmd.crouch
-        let target: Float = s.wantsCrouch ? 1 : 0
-        if target < s.crouch {
-            // Standing up needs headroom.
-            let test = AABB(min: s.pos - float3(Body.halfWidth, -0.1, Body.halfWidth),
-                            max: s.pos + float3(Body.halfWidth, Body.standHeight, Body.halfWidth))
-            if !world.overlaps(test) {
-                s.crouch = Swift.max(target, s.crouch - dt * 7)
-            }
-        } else if target > s.crouch {
-            s.crouch = Swift.min(target, s.crouch + dt * 7)
-        }
-
-        let yawF = float3(-sin(s.yaw), 0, -cos(s.yaw))
-        let yawR = float3(cos(s.yaw), 0, -sin(s.yaw))
-        var wish = yawF * cmd.forward + yawR * cmd.strafe
-        let wl = length(wish)
-        if wl > 1 { wish /= wl }
-        let wishLen = length(wish)
-        var maxSpeed: Float = 5.7 * s.weapon.moveScale
-        if s.scoped { maxSpeed *= 0.55 }
-        if cmd.crouch { maxSpeed *= 0.38 } else if cmd.walk { maxSpeed *= 0.5 }
-        let wishSpeed = wishLen * maxSpeed
-        let wishDir = wishLen > 1e-4 ? wish / wishLen : float3.zero
-
-        var horizontal = float3(s.vel.x, 0, s.vel.z)
-        if s.onGround {
-            let speed = length(horizontal)
-            if speed > 1e-3 {
-                let drop = Swift.max(speed, 2.5) * 7.5 * dt
-                horizontal *= Swift.max(speed - drop, 0) / speed
-            }
-            let cur = dot(horizontal, wishDir)
-            let add = wishSpeed - cur
-            if add > 0 {
-                horizontal += wishDir * Swift.min(add, 80 * dt * Swift.max(wishSpeed, 0.1) / Swift.max(maxSpeed, 0.1))
-            }
-            if cmd.jump {
-                s.vel.y = Body.jumpSpeed
-                s.onGround = false
-            }
-        } else {
-            let cur = dot(horizontal, wishDir)
-            let capped = Swift.min(wishSpeed, 0.8)
-            let add = capped - cur
-            if add > 0 { horizontal += wishDir * Swift.min(add, 50 * dt) }
-        }
-        s.vel.x = horizontal.x
-        s.vel.z = horizontal.z
-        let rise = s.vel.y
-        if !s.onGround { s.vel.y -= Body.gravity * dt } else { s.vel.y = Swift.min(s.vel.y, s.vel.y > 0 ? s.vel.y : 0) }
-
-        let delta = float3(s.vel.x, 0, s.vel.z) * dt
-        let start = s.pos
-        var moved = moveHorizontal(s, delta: delta)
-        // Step up: retry the move from a raised position and keep whichever got further.
-        if s.onGround && length_squared(moved) + 1e-7 < length_squared(delta) {
-            let flat = s.pos
-            s.pos = start
-            let up = sweep(s, axis: 1, amount: 0.46)
-            let raisedMoved = moveHorizontal(s, delta: delta)
-            if length_squared(raisedMoved) > length_squared(moved) + 1e-6 {
-                _ = sweep(s, axis: 1, amount: -up.moved)
-                moved = raisedMoved
-            } else {
-                s.pos = flat
-            }
-        }
-        // Hills: a slope is walked up and a bank too steep for that is a wall, which they slide along if either
-        // way along it can be walked.
-        if let terrain = world.terrain, s.pos.y < terrain.height(s.pos.x, s.pos.z) {
-            let wanted = s.pos
-            // Up onto the ground where they have got to, unless something solid overhangs the slope there: a boulder
-            // is wider at its waist than at its foot.
-            func climb() -> Bool {
-                let rise = terrain.height(s.pos.x, s.pos.z) - s.pos.y
-                return rise <= 0 || !sweep(s, axis: 1, amount: rise).hit
-            }
-            if !terrain.walkable(from: start, to: wanted) || !climb() {
-                s.pos = start
-                moved = .zero
-                for axis in abs(wanted.x - start.x) > abs(wanted.z - start.z) ? [0, 2] : [2, 0] {
-                    var along = start
-                    along[axis] = wanted[axis]
-                    guard along[axis] != start[axis], terrain.walkable(from: start, to: along) else { continue }
-                    var step = float3.zero
-                    step[axis] = along[axis] - start[axis]
-                    let got = moveHorizontal(s, delta: step)
-                    if climb() {
-                        moved = got
-                        break
-                    }
-                    s.pos = start
-                }
-            }
-        }
-        if delta.x != 0 && abs(moved.x) < abs(delta.x) * 0.5 { s.vel.x = 0 }
-        if delta.z != 0 && abs(moved.z) < abs(delta.z) * 0.5 { s.vel.z = 0 }
-
-        // Vertical. The distance is the mean of the speeds at the start and end of the step, which is exact under
-        // constant gravity: a jump peaks at the same height at any frame rate.
-        let wasGround = s.onGround
-        let dy = (rise + s.vel.y) * 0.5 * dt
-        if s.vel.y > 0 {
-            let r = sweep(s, axis: 1, amount: dy)
-            if r.hit { s.vel.y = 0 }
-            s.onGround = false
-        } else {
-            let probe = dy - 0.03
-            let r = sweep(s, axis: 1, amount: probe)
-            if r.hit {
-                s.onGround = true
-                s.vel.y = 0
-            } else {
-                // Walking off small drops stays glued; bigger ones become falls.
-                s.onGround = false
-                if wasGround { s.vel.y = -0.5 }
-            }
-            // On a hill: down onto the ground, or walking down a slope, which falls away a little under every step.
-            if let terrain = world.terrain {
-                let ground = terrain.height(s.pos.x, s.pos.z)
-                // Down a slope goes through the same sweep as any fall, so a low wall at the foot of one is landed on.
-                let followed = wasGround && !r.hit && s.pos.y - ground < 0.35 && s.pos.y > ground + 0.001
-                if followed && sweep(s, axis: 1, amount: ground - s.pos.y).hit {
-                    s.onGround = true
-                    s.vel.y = 0
-                } else if s.pos.y <= ground + 0.001 || followed {
-                    s.pos.y = ground
-                    s.vel.y = 0
-                    let n = terrain.normal(s.pos.x, s.pos.z)
-                    if n.y < Terrain.slideBelow {
-                        // Too steep to stand on: no footing to jump from, and down it they go. Jumping at a bank
-                        // gets nobody up it.
-                        s.onGround = false
-                        s.vel.x += n.x * n.y * Body.gravity * dt
-                        s.vel.z += n.z * n.y * Body.gravity * dt
-                    } else {
-                        s.onGround = true
-                    }
-                }
-            }
-        }
-        // Stay in the playable bounds no matter what.
-        s.pos.y = Swift.max(s.pos.y, world.terrain?.height(s.pos.x, s.pos.z) ?? 0)
-
-        // Footsteps
-        let speed = length(float3(s.vel.x, 0, s.vel.z))
-        if s.onGround && speed > 3.2 && !replayingPrediction {
-            s.moveStepAccum += speed * dt
-            if s.moveStepAccum > 2.3 {
-                s.moveStepAccum = 0
-                onSound?(.step(s.pos, own: s === player))
-                onNetEvent?(.step(soldier: UInt8(s.id)))
-                noiseEvents.append((s.pos, s.team, 2.2))
-            }
-        }
-    }
+    // Movement is in Movement.swift.
 
     // MARK: weapons
 
@@ -1163,7 +966,7 @@ final class Game {
         var best = wall?.t ?? maxRange
         var victim: Soldier?
         var zone = 0
-        for t in soldiers where t.alive && t.team != s.team {
+        for t in soldiers where t.alive && isEnemy(t, s) && !t.kit.aboard {
             if let (d, z) = hitTest(t, origin: origin, dir: dir, maxT: best) {
                 best = d
                 victim = t
@@ -1230,13 +1033,15 @@ final class Game {
         case 2: dmg *= 0.75
         default: break
         }
-        if v.armor > 0 {
+        if mode == .royale {
+            dmg = royaleAbsorb(v, dmg)
+        } else if v.armor > 0 {
             let reduced = dmg * w.armorPen
             v.armor = Swift.max(0, v.armor - (dmg - reduced) * 0.5)
             dmg = reduced
         }
         if zone == 0 && w.headshotKills { dmg = Swift.max(dmg, v.health) }
-        if v.team != s.team { s.credit(damage: Swift.min(dmg, Swift.max(v.health, 0)), headshot: zone == 0) }
+        if isEnemy(v, s) { s.credit(damage: Swift.min(dmg, Swift.max(v.health, 0)), headshot: zone == 0) }
         v.health -= dmg
         v.lastHitFrom = s.pos
         v.hurtFlash = 1
@@ -1271,24 +1076,24 @@ final class Game {
         v.reloadT = 0
         statsKills += 1
         // In a territory match everyone carries their class's kit: none of it is left lying about to pick up.
-        if mode != .territory { dropOnDeath(v) }
+        if mode == .charge { dropOnDeath(v) }
         onNetEvent?(.kill(killer: s.map { Int8($0.id) } ?? -1, victim: UInt8(v.id), weapon: weapon, headshot: headshot))
         if let s = s, s !== v {
             s.kills += 1
-            if s.team != v.team { s.creditKill() }
-            if s.team != v.team && mode == .territory {
+            if isEnemy(s, v) { s.creditKill() }
+            if isEnemy(s, v) && mode == .territory {
                 earn(s, Game.killPoints)
                 resupply(s)
             }
-            if s.team != v.team {
+            if isEnemy(s, v) {
                 award(s, .kill)
                 if headshot { award(s, .headshot) }
             }
-            if s.team != v.team { pay(s, reward ?? s.weapon.killReward, .kill) }
+            if isEnemy(s, v) { pay(s, reward ?? s.weapon.killReward, .kill) }
             if s === player { onSound?(.kill) }
             killFeed.append(KillEntry(killer: s.name, killerTeam: s.team, victim: v.name, victimTeam: v.team, weapon: weapon, headshot: headshot))
             // Ten in a row without dying, in a territory match, earns a flashbang: said after the kill that did it.
-            if s.team != v.team {
+            if isEnemy(s, v) {
                 s.streak += 1
                 if mode == .territory && s.streak % Game.streakForFlash == 0 { earnFlash(s) }
             }
@@ -1302,6 +1107,7 @@ final class Game {
             bombPos = float3(v.pos.x, world.groundHeight(at: v.pos + float3(0, 0.5, 0)), v.pos.z)
         }
         if defuser === v { defuser = nil }
+        if mode == .royale { royaleDeath(v) }
     }
 
     // MARK: objective

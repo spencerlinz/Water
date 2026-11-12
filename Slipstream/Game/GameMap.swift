@@ -5,11 +5,14 @@ import simd
 /// Every map in the game. Layouts live in Strike/Game/Maps/, one file each.
 enum MapID: String, CaseIterable, Codable {
     case saltline, foundry, cloister, zarichne, timberfall
-    /// The battle royale map. Not one of the 5v5 maps: it is left out of `allCases`, which the map picker, the
-    /// network's map numbers and the tests go through.
+    /// The battle royale map (`AustinMap.swift`), drawn by `WorldStream`. Last in `allCases`, so the other maps'
+    /// network numbers stay as they were.
     case austin
+    /// The movement test course (`ProvingMap.swift`). Not a map to play a match on, so not among `allCases`, which
+    /// is what the map choice, the rotation and the network go by.
+    case proving
 
-    static var allCases: [MapID] { [.saltline, .foundry, .cloister, .zarichne, .timberfall] }
+    static var allCases: [MapID] { [.saltline, .foundry, .cloister, .zarichne, .timberfall, .austin] }
 
     var title: String {
         switch self {
@@ -19,6 +22,7 @@ enum MapID: String, CaseIterable, Codable {
         case .zarichne: return "Zarichne"
         case .timberfall: return "Timberfall"
         case .austin: return "Austin"
+        case .proving: return "Proving Ground"
         }
     }
 
@@ -33,6 +37,7 @@ enum MapID: String, CaseIterable, Codable {
         case .zarichne: return "Territory: a Ukrainian village from the grain depot to the apartment blocks"
         case .timberfall: return "Territory: a big forest of hills, a creek, cabins and a fire tower"
         case .austin: return "Battle royale: the city of Austin, from the Capitol to Lady Bird Lake"
+        case .proving: return "A movement test course: hills, walls, a wall-kick corridor, a zipline, a jump tower and a pool"
         }
     }
 }
@@ -130,6 +135,7 @@ final class GameMap {
         case .zarichne: buildZarichne()
         case .timberfall: buildTimberfall()
         case .austin: buildAustin()
+        case .proving: buildProving()
         }
     }
 

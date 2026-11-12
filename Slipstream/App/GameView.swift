@@ -215,6 +215,8 @@ final class GameView: MTKView, MTKViewDelegate {
     private var sliderTrack = (x: Float(0), y: Float(0), w: Float(0))
     private var sensitivityToast: Float = 0
     private var slotRequest: Int?
+    /// Royale: a heal asked for with 5-8, sent with the next command.
+    private var healRequest: Int?
     private var mouseUI = float2.zero
     private var clicked = false
     private var fpsAccum: Float = 0
@@ -458,6 +460,10 @@ final class GameView: MTKView, MTKViewDelegate {
             case kVK_ANSI_9: game.buy(9)
             default: break
             }
+            return
+        }
+        if game.isRoyale, let n = [kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8].firstIndex(of: Int(code)) {
+            healRequest = n
             return
         }
         switch action {
@@ -843,6 +849,16 @@ final class GameView: MTKView, MTKViewDelegate {
 
     private func beginPlaying() {
         game.settings = settings
+        if game.map.royale != nil {
+            // The big map is always a battle royale: twelve squads of three, the player leading the first.
+            game.setupRoyale(player: character, name: playerName, squads: 12, size: 3)
+            aimAssist.reset()
+            presenter.showMenuCamera = false
+            screen = .playing
+            setCapture(true)
+            return
+        }
+        game.royale = nil
         game.setupTeams(player: character, name: playerName)
         aimAssist.reset()
         presenter.showMenuCamera = false
@@ -857,6 +873,19 @@ final class GameView: MTKView, MTKViewDelegate {
 
     private func isHeld(_ action: GameAction) -> Bool {
         held.contains(controls.keyboardCode(action)) || held.contains(controls.padCode(action))
+    }
+
+    /// Sprint on toggle: a press turns it on and it stays on until they stop going forward, crouch or press it again.
+    private var sprintToggled = false
+    private var sprintWasHeld = false
+    private func sprintHeld() -> Bool {
+        let down = isHeld(.sprint)
+        defer { sprintWasHeld = down }
+        guard controls.toggleSprint else { return down }
+        if down && !sprintWasHeld { sprintToggled.toggle() }
+        let forward = isHeld(.forward) || padMove.y > 0.3
+        if !forward || isHeld(.crouch) { sprintToggled = false }
+        return sprintToggled
     }
 
     private func playerCmd(dt: Float) -> UserCmd {
@@ -902,7 +931,7 @@ final class GameView: MTKView, MTKViewDelegate {
         cmd.jump = isHeld(.jump)
         // C has always crouched too, unless it's been given another job.
         cmd.crouch = isHeld(.crouch) || (held.contains(kVK_ANSI_C) && controls.action(for: kVK_ANSI_C) == nil)
-        cmd.walk = isHeld(.walk)
+        cmd.sprint = sprintHeld()
         cmd.fire = firing
         cmd.reload = reloadPressed || isHeld(.reload)
         reloadPressed = false
@@ -919,6 +948,8 @@ final class GameView: MTKView, MTKViewDelegate {
         grenadePressed = false
         cmd.flash = flashPressed
         flashPressed = false
+        cmd.heal = healRequest
+        healRequest = nil
         return cmd
     }
 
@@ -1037,7 +1068,7 @@ final class GameView: MTKView, MTKViewDelegate {
         let magnitude = length(padLook)
         let stick = padLook * pow(magnitude, 0.4) * 3.6 * controls.padSensitivity * dt
         let look = float2(-mouseDelta.x * sensitivity - stick.x, -mouseDelta.y * sensitivity + (controls.invertY ? -stick.y : stick.y))
-        presenter.flyFreeCamera(look: look, move: simd_clamp(move, float3(repeating: -1), float3(repeating: 1)), fast: isHeld(.walk), dt: dt)
+        presenter.flyFreeCamera(look: look, move: simd_clamp(move, float3(repeating: -1), float3(repeating: 1)), fast: isHeld(.sprint), dt: dt)
     }
 
     private static let spectateKey = "spectateMode"
@@ -1852,8 +1883,13 @@ final class GameView: MTKView, MTKViewDelegate {
         ui.text("Helps only while you play on a controller, never on a mouse.", leftX, y + 39, size: 13, color: float4(1, 1, 1, 0.5))
         y += 72
 
-        if button(ui, "INVERT CONTROLLER LOOK: \(controls.invertY ? "ON" : "OFF")", x: leftX, y: y, w: leftW, h: 36, size: 17) {
+        let halfRow = (leftW - 8) / 2
+        if button(ui, "INVERT PAD LOOK: \(controls.invertY ? "ON" : "OFF")", x: leftX, y: y, w: halfRow, h: 36, size: 15) {
             controls.invertY.toggle()
+            saveControls()
+        }
+        if button(ui, "TOGGLE SPRINT: \(controls.toggleSprint ? "ON" : "OFF")", x: leftX + halfRow + 8, y: y, w: halfRow, h: 36, size: 15) {
+            controls.toggleSprintOn = !controls.toggleSprint
             saveControls()
         }
         y += 50
@@ -1869,6 +1905,7 @@ final class GameView: MTKView, MTKViewDelegate {
             controls.voiceOff = kept.voiceOff
             controls.aimAssistLevel = kept.aimAssistLevel
             controls.invertY = kept.invertY
+            controls.toggleSprintOn = kept.toggleSprintOn
             capturing = nil
             saveControls()
         }

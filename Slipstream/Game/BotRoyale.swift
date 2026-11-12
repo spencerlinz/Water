@@ -37,6 +37,7 @@ struct RoyaleMind {
     /// Seconds since last hit counted down from 3.
     var hurt: Float = 0
     var mode = ""
+    var following = false
     var why = ""
     /// When it touched down, first had a long gun, and first had a plate (match time), for `--royale-sim`.
     var landedAt: Float?
@@ -176,7 +177,13 @@ extension BotBrain {
     func royaleObjective(_ g: Game, cmd: inout UserCmd, engaged: Bool, dt: Float) -> (float3?, float3?, Bool) {
         guard let r = g.royale else { return (nil, nil, true) }
         var mind = royaleMind
-        defer { royaleMind = mind }
+        let lootBefore = mind.lootTarget
+        defer {
+            if me.id == BotBrain.traceID && mind.lootTarget != lootBefore {
+                print(String(format: "loot t=%.2f %d -> %d mode %@ why %@", r.time, lootBefore ?? -1, mind.lootTarget ?? -1, royaleMind.mode, mind.why))
+            }
+            royaleMind = mind
+        }
         mind.lootGiveUp -= dt
         mind.lootScanT -= dt
         mind.wanderT -= dt
@@ -208,7 +215,8 @@ extension BotBrain {
         // Time it would take to run well inside the next circle, against the time before the edge gets here.
         let runTime = Swift.max(0, length(me2 - safeCenter) - safeR * 0.9) / 5.0
         let arrival = r.edgeArrival(me2)
-        let urgent = runTime > 0 && (arrival < 1 || runTime + 18 > arrival)
+        // Once on the move it keeps going until well inside, rather than turning back for loot at the margin.
+        let urgent = runTime > 0 && (arrival < 1 || runTime + 18 > arrival || (mind.ringUrgent && runTime + 30 > arrival))
         mind.ringUrgent = urgent
         if urgent {
             mind.lootTarget = nil
@@ -301,10 +309,12 @@ extension BotBrain {
 
         // Otherwise stay with the squad, and drift toward the middle of the next ring.
         if let lead = g.soldiers.first(where: { $0.squad == me.squad && $0.alive && $0 !== me && ($0.isPlayer || $0.id < me.id) }),
-           length(lead.pos - me.pos) > 18 {
+           length(lead.pos - me.pos) > (mind.following ? 9 : 20) {
+            mind.following = true
             note(me.primary == nil ? "follow-unarmed" : "follow", dt)
             return (lead.pos, nil, false)
         }
+        mind.following = false
         if mind.wander == nil || mind.wanderT <= 0 || length(float2(mind.wander!.x, mind.wander!.z) - me2) < 4 {
             mind.wanderT = randf(20, 40)
             let a = randf(0, 2 * .pi)
@@ -443,7 +453,9 @@ extension BotBrain {
             let moved = m.pathGoal.map { length($0 - goal) > 8 } ?? true
             if (moved || m.repathT <= 0 || m.pathIndex >= m.path.count), r.searchesLeft > 0 {
                 r.searchesLeft -= 1
-                m.path = nav.findPath(from: me.pos, to: goal, budget: 30000) ?? []
+                // A long search leaves less of the frame for the fine map.
+                r.localLeft = Swift.min(r.localLeft, 1)
+                m.path = nav.findPath(from: me.pos, to: goal, budget: 20000) ?? []
                 m.pathIndex = 0
                 m.pathGoal = goal
                 m.repathT = randf(5, 8)
@@ -511,9 +523,10 @@ extension BotBrain {
             var l = length(d)
             // Knocked off the path (off a stair, say): the next point is overhead with no climb to it. Plan again.
             if !s.climb && s.pos.y > me.pos.y + 1.0 && l < 2 && me.onGround { m.localT = Swift.min(m.localT, 0.3) }
-            // A drop to it: the floor's edge holds a body until its middle is well past, so aim on past the point
-            // the way the path comes into it (or goes on from it).
-            if s.pos.y < me.pos.y - 0.6 && l < 1.2 {
+            // A drop to it: walk out over it (a stair hole may be only a little wider than a body), and if the floor's
+            // edge still holds the body there, a little further on.
+            if s.pos.y < me.pos.y - 0.6 && l < 0.2 {
+                // The way the path comes into it, else where it goes on from it.
                 let prev = m.localIndex > 0 ? m.local[m.localIndex - 1].pos : me.pos
                 var w = float2(s.pos.x - prev.x, s.pos.z - prev.z)
                 if length(w) < 0.05, m.localIndex + 1 < m.local.count {
@@ -521,8 +534,8 @@ extension BotBrain {
                     w = float2(ahead.x - s.pos.x, ahead.z - s.pos.z)
                 }
                 if length(w) > 0.05 {
-                    d = float2(s.pos.x, s.pos.z) + normalize(w) * 1.0 - me2
-                    l = Swift.max(length(d), 0.5)
+                    d = float2(s.pos.x, s.pos.z) + normalize(w) * 0.45 - me2
+                    l = Swift.max(length(d), 0.3)
                 }
             }
             if s.climb && l < 1.3 && me.pos.y < s.pos.y - 0.3 && me.onGround { m.hop = true }

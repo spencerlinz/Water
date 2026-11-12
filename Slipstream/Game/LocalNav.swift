@@ -321,7 +321,13 @@ final class LocalNav {
         // Climbing needs room over the climber; dropping, a clear fall from standing height at the top.
         if up >= 0 && columnFree(a, y + 0.02, height[up] + LocalNav.headroom) { return (up, 3) }
         // Dropping is awkward (a body hangs on an edge until well past it): only worth it to save a fair walk.
-        if down >= 0 && columnFree(k, height[down] + 0.02, y + LocalNav.headroom) { return (down, y - height[down] > 1.5 ? 8 : 1.5) }
+        // Indoors that's no shortcut down a stairwell (a hole hardly wider than a body, that bots hang on the edge
+        // of): only short drops, or off a roof or ledge out in the open.
+        if down >= 0 && columnFree(k, height[down] + 0.02, y + LocalNav.headroom) {
+            let fall = y - height[down]
+            if fall <= 1.2 { return (down, 1.5) }
+            if columnFree(k, y + LocalNav.headroom, y + 60) { return (down, 8) }
+        }
         return (-1, 0)
     }
 

@@ -229,20 +229,20 @@ max, in milliseconds:
 At 2560×1440 the GPU p99 is 3.0–5.0 ms. Up to 10 million triangles and 365 draw calls a frame; resident chunk
 meshes peak around 2.1 GB on this machine (the bare city: 240 MB).
 
-`--match-bench` renders a whole match on Austin, every frame, with all 100 soldiers, the HUD and the bot simulation
-(the table below is from before matches had 100 players, with 36; to be measured again):
+`--match-bench` renders a whole match on Austin, every frame, with all 100 soldiers, the HUD and the bot simulation:
 the camera is the player's (on autopilot) and then whoever it spectates. Per frame, in milliseconds, at 1920×1080.
 The CPU column is simulation, building the frame and encoding it.
 
 | Stage | Frames | CPU p50 / p95 / p99 | GPU p50 / p95 / p99 | Whole frame p50 / p99 |
 | --- | --- | --- | --- | --- |
-| Dropship | 1998 | 0.49 / 1.11 / 1.41 | 1.45 / 2.10 / 2.29 | 2.61 / 3.97 |
-| Skydive | 2786 | 0.58 / 2.52 / 3.29 | 1.05 / 1.35 / 1.63 | 2.13 / 4.85 |
-| On the ground | 32819 | 0.58 / 1.88 / 3.18 | 1.95 / 2.29 / 2.37 | 3.03 / 5.61 |
-| Spectating | 9743 | 0.40 / 0.61 / 1.22 | 1.86 / 2.18 / 2.72 | 2.70 / 3.99 |
+| Dropship | 2797 | 1.14 / 1.84 / 3.04 | 1.78 / 2.48 / 3.11 | 3.40 / 5.73 |
+| Skydive | 1962 | 1.93 / 3.62 / 4.43 | 1.32 / 1.96 / 2.13 | 3.77 / 6.83 |
+| On the ground | 31874 | 1.36 / 3.07 / 4.27 | 2.01 / 2.43 / 3.05 | 3.83 / 7.44 |
+| Spectating | 15113 | 0.79 / 1.50 / 2.19 | 2.03 / 2.68 / 3.26 | 3.33 / 5.55 |
 
-All 47,346 frames of a 13-minute match on the decorated city: p50 2.9 ms, p99 5.4 ms, p99.9 8.1 ms. Five frames went
-over 16.7 ms, in the dropship stage while the map stream warms up (the worst, 65 ms). The process uses about 3 GB. Bot path searches cost at most about 6 ms in
+All 51,746 frames of a 14-minute, 100-player match on the decorated city: p50 3.6 ms, p99 7.0 ms, p99.9 9.1 ms.
+Five frames went over 16.7 ms, the worst (63 ms) in the dropship stage while the map stream warms up. With 36
+players the same match ran at p50 2.9 ms, p99 5.4 ms. The process uses about 3 GB. Bot path searches cost at most about 6 ms in
 one simulation step, and only a few dozen steps a match go over 4 ms.
 
 ## Headless checks

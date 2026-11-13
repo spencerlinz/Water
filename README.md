@@ -155,6 +155,31 @@ down from Mount Bonnell and the UT tower, across the lake, along the greenbelt).
 map screen and the bots' drop choices, and about 16,600 loot spots, more and better at the hot places; the generator
 drops any spot that would be blocked, floating or under a floor. Logos and brand names are left off buildings.
 
+### Decoration and wall art
+
+Every one of the 5,604 buildings is furnished, and the streets, parks, lots and roofs are dressed, in two layers
+(`Game/Decor/`, documented in `Docs/decor/`):
+
+- **Kits** (`Decor/Kits/Kit*.swift`): about 480 pieces built from the city's boxes, beams and props — offices, homes,
+  kitchens, shops, bars and venues, industrial, civic, street furniture, parks, rooftops, cover, vehicles, yards,
+  waterfront, and wall art. `--decor-gallery <kit|all> <dir>` lays a kit out on a platform and photographs it.
+- **Sections** (`Decor/Sections/S01Downtown.swift` … `S14Greenbelt.swift`): the map in fourteen parts, each
+  decorating its own buildings and ground with the kits. Downtown has a grocer, the library, City Hall's council
+  chamber and parking garages; Sixth Street has a different bar, venue, club or pool hall in every shop, a festival
+  stage and food trucks; Zilker has Barton Springs' pool deck and bathhouse, the festival lawn and ball fields;
+  and so on. Each section stays under 100,000 boxes and 3,000 props.
+- **Wall art** (`Decor/CityArt.swift`, `Decor/DecorArt.swift`): 58 original pictures drawn by Grok Imagine
+  (`art/austin-wall-art/`, imported by `Tools/import_wall_art.py`): murals on warehouse walls, gig posters between
+  shop windows, picture signs over shop doors and billboards on roofs facing the roads — about 580 placed.
+
+Decorating adds about 1.26 million boxes to the city and 0.5 s to building it. It is checked so it never gets in the
+way: from every door, people must still reach the stairs, every doorway of the dividing wall and every loot spot
+(`--decor-check`: 0 blocked on all 8,400 floors), and over four 10-minute bot matches bots get stuck no more often
+than on the bare city (1,033 times against 1,067). `SLIPSTREAM_NODECOR=1` builds the city without it.
+
+The dropship is a model built in Blender by script (`Tools/blender/build_dropship.py`): a high-wing transport with four
+turboprops whose propellers turn, and its rear cargo ramp lowered for the jump.
+
 ## Rendering at city scale
 
 The big map does not go through Strike's one-mesh map path. `Engine/WorldStream.swift` and `Engine/CityMesh.swift`
@@ -163,7 +188,8 @@ stream it:
 - **Chunks.** The city is cut into 128 m chunks, each meshed at three levels of detail: **full** (interiors,
   windows, furniture) under 210 m, an exterior **shell** with painted-on windows under 1.1 km, and **far** boxes merged
   into one draw per 512 m region beyond that. The far level stays resident (about 45 MB); the rest is built by up to
-  four background workers and evicted least-recently-used under a 768 MB budget.
+  four background workers and evicted least-recently-used under a budget of an eighth of the GPU's memory, between
+  768 MB and 2 GB (the decorated city needs about 1 GB round the player at street level).
 - **Never waiting.** Each frame picks the level it wants for every chunk; anything not built yet is drawn at the
   coarser level that is. The render thread never waits on streaming (`--frame-bench` counts waits: always 0).
 - **Terrain** is an instanced quadtree: fine near the eye, coarse far away, one draw call.
@@ -181,15 +207,15 @@ stream it:
 Apple M3 Ultra, Release build, offscreen. `--frame-bench` flies a scripted path with no soldiers. p50 / p95 / p99 /
 max, in milliseconds:
 
-| 1920×1080 | CPU | GPU |
+| 1920×1080, decorated city | CPU | GPU |
 | --- | --- | --- |
-| Dropship line at 420 m | 0.19 / 0.22 / 0.25 / 0.34 | 0.73 / 1.13 / 1.88 / 2.52 |
-| Skydive into downtown | 0.19 / 0.22 / 0.24 / 0.33 | 0.84 / 1.15 / 1.33 / 1.46 |
-| Street level | 0.21 / 0.26 / 0.29 / 0.38 | 1.40 / 1.86 / 2.01 / 2.20 |
-| Rooftop view | 0.20 / 0.25 / 0.27 / 0.31 | 1.12 / 1.60 / 1.70 / 1.81 |
+| Dropship line at 420 m | 0.17 / 0.26 / 0.31 / 1.03 | 1.80 / 3.44 / 3.87 / 4.43 |
+| Skydive into downtown | 0.18 / 0.26 / 0.31 / 0.35 | 2.07 / 3.75 / 4.22 / 4.36 |
+| Street level | 0.17 / 0.20 / 0.26 / 0.32 | 1.73 / 2.33 / 2.44 / 2.55 |
+| Rooftop view | 0.16 / 0.17 / 0.19 / 0.26 | 2.37 / 3.91 / 4.28 / 4.49 |
 
-At 2560×1440 the GPU p99 is 2.0–2.8 ms. Up to 2.9 million triangles and 360 draw calls a frame; resident chunk
-meshes peak around 240 MB.
+At 2560×1440 the GPU p99 is 3.0–5.0 ms. Up to 10 million triangles and 365 draw calls a frame; resident chunk
+meshes peak around 2.1 GB on this machine (the bare city: 240 MB).
 
 `--match-bench` renders a whole match on Austin, every frame, with all 36 soldiers, the HUD and the bot simulation:
 the camera is the player's (on autopilot) and then whoever it spectates. Per frame, in milliseconds, at 1920×1080.
@@ -197,13 +223,13 @@ The CPU column is simulation, building the frame and encoding it.
 
 | Stage | Frames | CPU p50 / p95 / p99 | GPU p50 / p95 / p99 | Whole frame p50 / p99 |
 | --- | --- | --- | --- | --- |
-| Dropship | 1167 | 1.15 / 1.62 / 1.99 | 1.15 / 1.38 / 1.68 | 2.96 / 3.92 |
-| Skydive | 1201 | 0.92 / 1.68 / 1.98 | 1.23 / 1.43 / 1.56 | 2.68 / 3.92 |
-| On the ground | 32869 | 0.62 / 1.87 / 2.95 | 1.16 / 1.32 / 1.45 | 2.23 / 4.55 |
-| Spectating | 15081 | 0.43 / 0.96 / 1.63 | 1.23 / 1.65 / 2.00 | 2.11 / 3.93 |
+| Dropship | 1998 | 0.49 / 1.11 / 1.41 | 1.45 / 2.10 / 2.29 | 2.61 / 3.97 |
+| Skydive | 2786 | 0.58 / 2.52 / 3.29 | 1.05 / 1.35 / 1.63 | 2.13 / 4.85 |
+| On the ground | 32819 | 0.58 / 1.88 / 3.18 | 1.95 / 2.29 / 2.37 | 3.03 / 5.61 |
+| Spectating | 9743 | 0.40 / 0.61 / 1.22 | 1.86 / 2.18 / 2.72 | 2.70 / 3.99 |
 
-All 50,318 frames of a 14-minute match: p50 2.2 ms, p99 4.4 ms, p99.9 6.7 ms. Three frames went over 16.7 ms, all
-in the dropship stage while the map stream warms up (the worst, 59 ms). Bot path searches cost at most about 6 ms in
+All 47,346 frames of a 13-minute match on the decorated city: p50 2.9 ms, p99 5.4 ms, p99.9 8.1 ms. Five frames went
+over 16.7 ms, in the dropship stage while the map stream warms up (the worst, 65 ms). The process uses about 3 GB. Bot path searches cost at most about 6 ms in
 one simulation step, and only a few dozen steps a match go over 4 ms.
 
 ## Headless checks
@@ -220,6 +246,10 @@ None of these opens a window.
 | `Slipstream --frame-bench` | Frame times on the full Austin map along a scripted path: the dropship line, a skydive into downtown, street level, rooftops |
 | `Slipstream --austin-shots <dir>` | The city from a dozen vantage points |
 | `Slipstream --nav-probe <x> <z>` | The bots' navigation grid around a point, as text |
+| `Slipstream --decor-check [section] [--bots secs [--seeds n] [--near]]` | Per section: buildings furnished, boxes, props and loot against the budget, and floors where decoration blocks the way from the doors (must be 0). With `--bots`, bot matches on the decorated map and where bots got stuck, by section; `--near` lists the decoration by each worst spot. Compare with `SLIPSTREAM_NODECOR=1` |
+| `Slipstream --decor-gallery <kit\|all> <dir>` | A kit's pieces on a platform off the map, photographed row by row and piece by piece |
+| `Slipstream --section-shots <1-14\|name> <dir>` | Pictures of one section: from the air, its showcase spots, inside furnished buildings, its streets |
+| `Slipstream --art-shots <dir>` | Close-ups of the wall art placed in the city |
 | `Slipstream --net-royale` | A whole online royale on Austin: a host and a joiner in one process over UDP on loopback (port 0), with 30 ms of delay and 5% loss each way, the joiner played by a bot brain through the normal input path. Checks the loot item for item, the ring, everyone's kit and placing, the end, the joiner's pickups and jump, movement states and sounds arriving, and prediction (mean correction about 0.01 m) |
 
 The Strike checks (`--feature-test`, `--sim`, `--bench`, `--fp-shots`, …) still work on Strike's maps.

@@ -154,6 +154,7 @@ final class BotBrain {
         }
 
         perceive(game, dt: dt)
+        if game.mode == .royale && me.kit.downed { return downedThink(game, dt: dt) }
         var engaged = target != nil && hasLOS
         // Royale: someone seen too far off for the gun in hand is watched, not fought, unless they're shooting at this
         // bot and it has a gun that can answer.
@@ -295,7 +296,8 @@ final class BotBrain {
             // Fairly wide vision cone; awareness beyond it only at very short range.
             if !isCurrent && facing < 0.28 && dist > 3.5 { continue }
             if world(game).lineOfSight(eye, e.headCenter) || world(game).lineOfSight(eye, e.chest) {
-                let score = dist - (isCurrent ? 12 : 0) - facing * 6
+                // Someone still on their feet is the danger; a downed enemy is finished off when nobody else is about.
+                let score = dist - (isCurrent ? 12 : 0) - facing * 6 + (e.kit.downed ? 40 : 0)
                 if score < bestScore {
                     bestScore = score
                     best = e
@@ -565,7 +567,7 @@ final class BotBrain {
     private func stepApart(_ game: Game) -> float2 {
         let radius: Float = 1.1
         var push = float2.zero
-        for o in game.soldiers where o !== me && o.alive && !game.isEnemy(o, me) && !o.kit.aboard {
+        for o in game.soldiers where o !== me && o.alive && !o.kit.downed && !game.isEnemy(o, me) && !o.kit.aboard {
             let off = float2(me.pos.x - o.pos.x, me.pos.z - o.pos.z)
             let dist = length(off)
             guard dist < radius else { continue }
@@ -576,7 +578,7 @@ final class BotBrain {
         return length_squared(push) > 1e-6 ? normalize(push) : .zero
     }
 
-    private func followPath(to g: float3, game: Game, dt: Float) -> float2 {
+    func followPath(to g: float3, game: Game, dt: Float) -> float2 {
         if game.mode == .royale { return royaleSteer(to: g, game: game, dt: dt) }
         repathT -= dt
         searchWait -= dt

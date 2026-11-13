@@ -6,12 +6,15 @@ import simd
 // host's seed, then follows the host's snapshots (the ship, the ring, everyone's kit) and loot events.
 
 extension Game {
-    /// On the host: twelve squads of three, the people here taking the first places (the host first). Returns each
+    /// How many play in a royale match, people and bots together.
+    static let royalePlayers = 100
+
+    /// On the host: `players` in squads of three, the people here taking the first places (the host first). Returns each
     /// remote player's soldier id.
-    func setupRoyaleOnline(humans: [NetHuman], squads: Int = 12, size: Int = 3) -> [Int: Int] {
+    func setupRoyaleOnline(humans: [NetHuman], players: Int = Game.royalePlayers, size: Int = 3) -> [Int: Int] {
         let local = humans.first { $0.isLocal }
         let look = CharacterRoster.character(id: local?.characterId) ?? CharacterRoster.fallback
-        setupRoyale(player: look, name: local?.name ?? "Host", squads: squads, size: size,
+        setupRoyale(player: look, name: local?.name ?? "Host", size: size, players: players,
                     seed: UInt64.random(in: 1...(UInt64.max >> 1)))
         var assignment: [Int: Int] = [:]
         var next = local == nil ? 0 : 1
@@ -39,6 +42,7 @@ extension Game {
         n.seed = r.seed
         n.squads = UInt8(clamping: r.squadCount)
         n.size = UInt8(clamping: r.squadSize)
+        n.players = UInt8(clamping: r.players)
         n.phase = r.phase == .dropship ? 0 : r.phase == .live ? 1 : 2
         n.time = r.time
         n.shipT = r.shipT
@@ -64,7 +68,8 @@ extension Game {
     /// roster that follows.
     func buildClientRoyale(_ n: RoyaleNet) {
         guard map.royale != nil, n.squads > 0, n.size > 0 else { return }
-        setupRoyale(player: CharacterRoster.fallback, name: "", squads: Int(n.squads), size: Int(n.size), seed: n.seed)
+        setupRoyale(player: CharacterRoster.fallback, name: "", squads: Int(n.squads), size: Int(n.size),
+                    players: n.players > 0 ? Int(n.players) : nil, seed: n.seed)
         role = .client
         banner = ""
     }

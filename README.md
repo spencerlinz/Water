@@ -51,7 +51,8 @@ Everything can be rebound under Settings and Controls, on keyboard and controlle
 
 ## A match
 
-Pick **Austin** as the map and press Play. Twelve squads of three (you lead squad one, with two bots) board a dropship
+Pick **Austin** as the map and press Play. A hundred players — 32 squads of three and 2 duos (you lead squad one, with
+two bots) — board a dropship
 that crosses the city on a random line at 420 m. Press Space to jump; your squadmates jump with you and follow you down.
 Look down to dive, level to glide.
 
@@ -71,6 +72,17 @@ The ring starts around the whole city and closes seven times. Each ring waits (i
 minimap), then shrinks to it; outside it you lose health every second, straight through shields, faster each ring
 (2, 4, 6, 10, 15, 22 and 30 a second). The last squad with anyone standing wins.
 
+**Knocked down, and revives.** Everyone has 100 health (plus up to 100 shield from a plate). Running out while a
+squadmate is still on their feet knocks you down instead of killing you: you kneel and crawl (about 1 m/s), and can't
+shoot, heal or pick anything up. Down, you have 100 health of your own that bleeds away over 90 seconds and that enemy
+fire, grenades and the ring take off (shields don't help); at zero you're out. A squadmate who stands over you and
+holds E (Use) for 5 seconds gets you back up with 30 health; the bleeding pauses while they do, and letting go starts
+the revive over. When nobody in a squad is left standing, everyone in it who is down is out too. The kill feed shows
+knocks as DOWN; the squad list shows who is down, how long they have left, which way they are and how far, and the
+revive's progress. Bots revive their squadmates (you included) when they aren't in a fight, crawl toward help when
+they're down, and shoot standing enemies before finishing downed ones. In a 100-player bot match about 80 soldiers
+are knocked down; about 15 get revived.
+
 Bots drop on a place the ship passes within gliding reach of, weighted toward places with guns nearby, and squads
 spread out over the map. They loot what they land on, upstairs and on roofs too (guns first, then plates, ammo for
 their guns, heals); heal between fights; stay near their squad and join a squadmate's fight; only shoot within
@@ -84,7 +96,7 @@ a plate, about 1 death in 70 is to the ring, bots hit about 20% of their shots, 
 
 **MULTIPLAYER → HOST A GAME** on one Mac, pick **Austin** in the lobby; on the other Mac, **MULTIPLAYER** shows the
 game under **JOIN** when both are on the same network (or type the host's address). When the host presses START
-MATCH, the people in the lobby take the first places in the twelve squads, so two or three people play in squad one
+MATCH, the people in the lobby take the first places in the squads, so two or three people play in squad one
 together, with bots filling the rest; voice goes to your own squad. Someone who arrives after the start waits in the
 lobby for the next match.
 
@@ -217,7 +229,8 @@ max, in milliseconds:
 At 2560×1440 the GPU p99 is 3.0–5.0 ms. Up to 10 million triangles and 365 draw calls a frame; resident chunk
 meshes peak around 2.1 GB on this machine (the bare city: 240 MB).
 
-`--match-bench` renders a whole match on Austin, every frame, with all 36 soldiers, the HUD and the bot simulation:
+`--match-bench` renders a whole match on Austin, every frame, with all 100 soldiers, the HUD and the bot simulation
+(the table below is from before matches had 100 players, with 36; to be measured again):
 the camera is the player's (on autopilot) and then whoever it spectates. Per frame, in milliseconds, at 1920×1080.
 The CPU column is simulation, building the frame and encoding it.
 
@@ -238,11 +251,12 @@ None of these opens a window.
 
 | Command | What it does |
 | --- | --- |
+| `Slipstream --revive-test` | Knockdowns and revives: knocked down rather than killed while a squadmate stands, crawling, no shooting, bleeding and being shot while down, a revive that takes 5 s of Use and restarts if let go, bleeding out, the squad going out with its last one standing, and the 100-player squad layout |
 | `Slipstream --move-test` | Scripted movement on the Proving Ground: measures speeds, distances and heights for every move at 30, 60 and 144 Hz, and fails if any is out of range |
 | `Slipstream --move-shots <dir>` | First-person frame strips of each move, and third-person strips of the body poses |
 | `Slipstream --royale-sim [--map austin] [--squads N] [--size N] [--pace x] [--seed n]` | A whole match between bots, printed every 30 s: ring, squads and soldiers left, how many are armed and plated, kills; then the winner and the simulation cost per step |
 | `Slipstream --royale-shots <dir> [--map austin]` | Pictures of a match with the HUD: on the ship, skydiving, landed, looting, the full map, first contact, the end |
-| `Slipstream --match-bench [--width w --height h]` | Renders a whole royale match on Austin, every frame, with all 36 soldiers, the HUD and the simulation, and reports frame times by stage (dropship, skydive, early and late rings, spectating) |
+| `Slipstream --match-bench [--width w --height h]` | Renders a whole royale match on Austin, every frame, with all 100 soldiers, the HUD and the simulation, and reports frame times by stage (dropship, skydive, early and late rings, spectating) |
 | `Slipstream --frame-bench` | Frame times on the full Austin map along a scripted path: the dropship line, a skydive into downtown, street level, rooftops |
 | `Slipstream --austin-shots <dir>` | The city from a dozen vantage points |
 | `Slipstream --nav-probe <x> <z>` | The bots' navigation grid around a point, as text |
@@ -264,3 +278,7 @@ The Strike checks (`--feature-test`, `--sim`, `--bench`, `--fp-shots`, …) stil
   match, each sorted out by stepping back and trying again), and about a quarter die in pistol fights before
   finding a gun.
 - Bots don't use ziplines or jump towers.
+- With 100 players a snapshot to each joiner is about 11 KB (around 2.7 Mbps from the host per joiner): fine at home,
+  heavy over a slow internet upload. Far-off soldiers aren't yet sent less often.
+- The knocked-down pose is posed by inverse kinematics (the animation library has no crawl); the reviver just
+  crouches beside them.

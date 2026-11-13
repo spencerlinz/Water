@@ -243,6 +243,12 @@ final class AudioSystem {
             play2D(buffers["fanfare"]!, volume: 0.6)
         case .pickup:
             play2D(buffers["dry"]!, volume: 0.6)
+        case .knock:
+            play2D(buffers["knock"]!, volume: 0.5)
+        case .knockedDown:
+            play2D(buffers["knockedDown"]!, volume: 0.7)
+        case .revived:
+            play2D(buffers["revived"]!, volume: 0.55)
         case let .move(kind, pos, own):
             let (name, volume, range): (String, Float, Float) = {
                 switch kind {
@@ -385,6 +391,23 @@ final class AudioSystem {
             let thump = Float(sin(2 * .pi * (95 - 40 * Swift.min(t, 0.25)) * t) * exp(-t * 13)) * 0.75
             let ring = Float(sin(2 * .pi * 5900 * t) * Swift.min(t * 12, 1) * exp(-t * 2.6)) * 0.07
             return crack + snap + thump + ring
+        }
+        // Knocking someone down: two low notes, a step down. Being knocked down: a heavy thud and a falling tone.
+        // Getting back up: three notes rising.
+        buffers["knock"] = make(0.3) { t, _ in
+            let f = t < 0.1 ? 880.0 : 660.0
+            return Float(sin(2 * .pi * f * t) * exp(-(t < 0.1 ? t : t - 0.1) * 18)) * 0.5
+        }
+        buffers["knockedDown"] = make(1.1) { t, _ in
+            let thump = Float(sin(2 * .pi * (80 - 30 * Swift.min(t, 0.3)) * t) * exp(-t * 9)) * 0.8
+            let fall = Float(sin(2 * .pi * (520 - 300 * t) * t) * Swift.min(t * 20, 1) * exp(-t * 3)) * 0.18
+            return thump + fall
+        }
+        buffers["revived"] = make(0.55) { t, _ in
+            let i = Swift.min(2, Int(t / 0.13))
+            let f = [523.25, 659.25, 783.99][i]
+            let x = t - Double(i) * 0.13
+            return Float(sin(2 * .pi * f * t) * exp(-x * (i == 2 ? 6 : 14))) * 0.4
         }
         buffers["kill"] = make(0.22) { t, _ in
             let f = t < 0.08 ? 1400.0 : 2100.0

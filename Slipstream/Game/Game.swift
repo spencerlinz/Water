@@ -18,6 +18,8 @@ struct KillEntry {
     var victimTeam: Team
     var weapon: String
     var headshot: Bool
+    /// Knocked down rather than killed (royale).
+    var knock = false
     var age: Float = 0
 }
 
@@ -53,6 +55,10 @@ enum GameSound {
     case pickup
     /// Jumps, landings, slides and the rest (`Movement.swift`).
     case move(MoveSound, float3, own: Bool)
+    /// Royale: the player knocked someone down; the player was knocked down; someone got back up.
+    case knock
+    case knockedDown
+    case revived
 }
 
 enum NetRole {
@@ -792,11 +798,20 @@ final class Game {
                 return
             }
             let before = royaleBefore(s, cmd: &cmd, dt: dt)
+            if s.kit.downed {
+                downedCommand(&cmd)
+                s.useWasHeld = true
+                move(s, cmd: cmd, dt: dt)
+                royaleAfter(s, before: before)
+                return
+            }
             if let h = cmd.heal, h >= 0 && h < Consumable.allCases.count { startUsing(s, Consumable.allCases[h]) }
+            let heldUse = cmd.use
+            let reviving = reviveStep(s, cmd: &cmd, dt: dt)
             move(s, cmd: cmd, dt: dt)
-            if s.kit.using == nil { weaponLogic(s, cmd: cmd, dt: dt) }
-            let pressedUse = cmd.use && !s.useWasHeld
-            s.useWasHeld = cmd.use
+            if s.kit.using == nil && !reviving { weaponLogic(s, cmd: cmd, dt: dt) }
+            let pressedUse = heldUse && !s.useWasHeld && !reviving
+            s.useWasHeld = heldUse
             if pressedUse { _ = royaleUse(s) }
             royaleAfter(s, before: before)
             return
@@ -1060,6 +1075,19 @@ final class Game {
         case 2: dmg *= 0.75
         default: break
         }
+        if mode == .royale && v.kit.downed {
+            v.lastHitFrom = s.pos
+            v.hurtFlash = 1
+            onNetEvent?(.hurt(victim: UInt8(v.id), from: s.pos))
+            onNetEvent?(.hitConfirm(shooter: UInt8(s.id), headshot: zone == 0))
+            if s === player {
+                hitMarker = 0.22
+                hitMarkerHead = zone == 0
+                onSound?(.hitConfirm(headshot: zone == 0))
+            }
+            hurtDowned(v, dmg, by: s, weapon: w.name, headshot: zone == 0)
+            return
+        }
         if mode == .royale {
             dmg = royaleAbsorb(v, dmg)
         } else if v.armor > 0 {
@@ -1081,7 +1109,7 @@ final class Game {
             onSound?(.hitConfirm(headshot: zone == 0))
         }
         if v.health <= 0 {
-            kill(v, by: s, weapon: w.name, headshot: zone == 0)
+            fall(v, by: s, weapon: w.name, headshot: zone == 0)
         }
     }
 

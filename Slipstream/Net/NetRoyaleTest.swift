@@ -73,6 +73,7 @@ enum NetRoyaleTest {
 
         var otherStates = Set<MoveState>(), ownStates = Set<MoveState>()
         var heardMoves = 0
+        var downedSeen = Set<Int>(), revivesSeen = Set<Int>()
         clientGame.onSound = { s in
             if case .move(_, _, own: false) = s { heardMoves += 1 }
         }
@@ -100,6 +101,8 @@ enum NetRoyaleTest {
             frames += 1
             if you.alive && !you.kit.aboard { ownStates.insert(you.moveState) }
             for s in clientGame.soldiers where s !== you && s.alive && !s.kit.aboard { otherStates.insert(s.moveState) }
+            for s in clientGame.soldiers where s.alive && s.kit.downed { downedSeen.insert(s.id) }
+            for s in clientGame.soldiers where s.kit.reviver >= 0 { revivesSeen.insert(s.id) }
             if remote.primary != nil || remote.kit.plate > 0 { hostSawUse = true }
             if you.alive && remote.alive && !you.kit.aboard && !remote.kit.aboard && you.moveState == .ground && remote.moveState == .ground {
                 groundError += length(you.pos - remote.pos)
@@ -136,6 +139,9 @@ enum NetRoyaleTest {
         check("the client sees others skydive, run and more", otherStates.isSuperset(of: [.skydive, .ground, .air]), otherStates.map { "\($0)" }.sorted().joined(separator: " "))
         check("the client's own movement goes through the new states", ownStates.isSuperset(of: [.skydive, .ground]), ownStates.map { "\($0)" }.sorted().joined(separator: " "))
         check("movement sounds arrive from others", heardMoves > 20, "\(heardMoves)")
+        let knocksInFeed = clientGame.killFeed.filter(\.knock).count
+        check("the client sees soldiers knocked down", downedSeen.count > 5, "\(downedSeen.count) seen down, \(hr.statsKnocks) knocks on the host, \(knocksInFeed) in the feed now")
+        check("and revives under way", !revivesSeen.isEmpty, "\(revivesSeen.count) soldiers revived or being revived; \(hr.statsRevives) revives on the host")
         let meanGround = groundSamples > 0 ? groundError / Float(groundSamples) : 99
         // The client is ahead of the host by the link's delay, and this test runs several times faster than real time,
         // so that delay spans far more game time than it would in play. What prediction gets wrong is the correction.

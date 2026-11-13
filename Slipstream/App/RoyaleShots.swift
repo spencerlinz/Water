@@ -79,7 +79,7 @@ enum MatchBench {
         let items = MapBuilder.buildGeometry(map: map, renderer: renderer)
         let game = Game(map: map)
         game.playerAutopilot = true
-        game.setupRoyale(player: CharacterRoster.fallback, squads: 12, size: 3, seed: RoyaleSim.arg("--seed").flatMap(UInt64.init) ?? 5)
+        game.setupRoyale(player: CharacterRoster.fallback, size: 3, players: Game.royalePlayers, seed: RoyaleSim.arg("--seed").flatMap(UInt64.init) ?? 5)
         let presenter = Presenter(game: game, renderer: renderer, staticItems: items)
         let hud = HUD(game: game)
         let frame = RenderFrame()

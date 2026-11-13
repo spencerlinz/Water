@@ -680,7 +680,7 @@ final class GameView: MTKView, MTKViewDelegate {
     private func pollController(dt: Float) {
         let state = controller.read()
         padMove = applyDeadZone(state.move)
-        padLook = applyDeadZone(state.look)
+        padLook = applyDeadZone(state.look, 0.08)
         let pressedNow = state.pressed.subtracting(padState.pressed)
         let releasedNow = padState.pressed.subtracting(state.pressed)
         let stickInput = length(padMove) > 0 || length(padLook) > 0
@@ -850,8 +850,8 @@ final class GameView: MTKView, MTKViewDelegate {
     private func beginPlaying() {
         game.settings = settings
         if game.map.royale != nil {
-            // The big map is always a battle royale: twelve squads of three, the player leading the first.
-            game.setupRoyale(player: character, name: playerName, squads: 12, size: 3)
+            // The big map is always a battle royale: 100 players in squads of three (two duos), the player leading the first.
+            game.setupRoyale(player: character, name: playerName, size: 3, players: Game.royalePlayers)
             aimAssist.reset()
             presenter.showMenuCamera = false
             screen = .playing
@@ -908,7 +908,7 @@ final class GameView: MTKView, MTKViewDelegate {
             // fine aim, so it answers at once; and the boost on top when it is held right over, there almost
             // immediately rather than after a wind-up.
             let magnitude = length(padLook)
-            var look = padLook * pow(magnitude, 0.4)
+            var look = lookResponse(padLook)
             lookBoost = magnitude > 0.9 ? Swift.min(1, lookBoost + dt / 0.1) : Swift.max(0, lookBoost - dt * 8)
             let rate = 3.6 * controls.padSensitivity * (p.scoped ? 0.32 : 1 + controls.fullStickBoost * lookBoost)
             if usingController {
@@ -1070,8 +1070,7 @@ final class GameView: MTKView, MTKViewDelegate {
         if isHeld(.left) { move.x -= 1 }
         if isHeld(.jump) { move.y += 1 }
         if isHeld(.crouch) { move.y -= 1 }
-        let magnitude = length(padLook)
-        let stick = padLook * pow(magnitude, 0.4) * 3.6 * controls.padSensitivity * dt
+        let stick = lookResponse(padLook) * 3.6 * controls.padSensitivity * dt
         let look = float2(-mouseDelta.x * sensitivity - stick.x, -mouseDelta.y * sensitivity + (controls.invertY ? -stick.y : stick.y))
         presenter.flyFreeCamera(look: look, move: simd_clamp(move, float3(repeating: -1), float3(repeating: 1)), fast: isHeld(.sprint), dt: dt)
     }

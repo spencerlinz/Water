@@ -47,6 +47,16 @@ final class ControllerInput {
 }
 
 /// A stick's raw value with a dead zone removed, rescaled so it still reaches full travel.
+/// How fast the right stick turns the view, as a share of full speed, from the stick past its (small, 8%) dead zone:
+/// it starts at a floor, so the smallest push turns the view a little at once, and curves up to full.
+func lookResponse(_ v: float2) -> float2 {
+    let m = length(v)
+    guard m > 0 else { return .zero }
+    return v / m * (lookFloor + (1 - lookFloor) * pow(m, 1.4))
+}
+/// The turn speed just past the dead zone, as a share of full speed.
+let lookFloor: Float = 0.08
+
 func applyDeadZone(_ v: float2, _ zone: Float = 0.14) -> float2 {
     let m = length(v)
     guard m > zone else { return .zero }

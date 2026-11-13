@@ -1002,7 +1002,11 @@ extension Soldier {
         if motion.launching { mb |= SoldierState.moveLaunching }
         if motion.climbing { mb |= SoldierState.moveClimbing }
         if kit.aboard { mb |= SoldierState.moveAboard }
+        if kit.downed { mb |= SoldierState.moveDowned }
         st.moveBits = mb
+        st.bleed = UInt8(simd_clamp(kit.bleed, 0, 100).rounded(.up))
+        st.revive = UInt8(simd_clamp(kit.reviveT / Royale.reviveTime, 0, 1) * 255)
+        st.reviver = kit.reviver >= 0 ? UInt8(clamping: kit.reviver) : 255
         st.mantleT = motion.mantleT
         st.mantleTime = motion.mantleTime
         st.mantleToY = motion.mantleTo.y
@@ -1070,6 +1074,13 @@ extension Soldier {
         kit.useT = st.useT
         kit.placement = Int(st.placement)
         kit.aboard = st.moveBits & SoldierState.moveAboard != 0
+        let wasDowned = kit.downed
+        kit.downed = st.moveBits & SoldierState.moveDowned != 0
+        // Just knocked: crouch counts as held, so the prediction doesn't take it as a press and slide.
+        if kit.downed && !wasDowned { motion.crouchHeld = true }
+        kit.bleed = Float(st.bleed)
+        kit.reviveT = Float(st.revive) / 255 * Royale.reviveTime
+        kit.reviver = st.reviver == 255 ? -1 : Int(st.reviver)
         if !isYou {
             motion.state = MoveState(rawValue: st.moveState) ?? .ground
             motion.sprinting = st.moveBits & SoldierState.moveSprinting != 0
@@ -1432,6 +1443,16 @@ extension Game {
             }
         case let .moveSound(id, kind):
             if Int(id) != you, let s = soldier(id), let k = MoveSound(rawValue: kind) { onSound?(.move(k, s.pos, own: false)) }
+        case let .knock(knocker, victim, weapon, headshot):
+            guard let v = soldier(victim) else { return }
+            let k = knocker >= 0 ? soldier(UInt8(knocker)) : nil
+            if Int(knocker) == you && knocker >= 0 && Int(victim) != you { onSound?(.knock) }
+            if Int(victim) == you { onSound?(.knockedDown) }
+            killFeed.append(KillEntry(killer: k?.name ?? "", killerTeam: k?.team ?? v.team, victim: v.name, victimTeam: v.team,
+                                      weapon: weapon, headshot: headshot, knock: true))
+            if killFeed.count > 6 { killFeed.removeFirst() }
+        case let .revive(reviver, victim):
+            if Int(reviver) == you || Int(victim) == you { onSound?(.revived) }
         case let .areaTaken(area, team):
             if let t = Team(rawValue: Int(team)), map.areas.indices.contains(Int(area)) {
                 killFeed.append(KillEntry(killer: t.name, killerTeam: t, victim: map.areas[Int(area)].name, victimTeam: t, weapon: "took", headshot: false))

@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 23
+    static let version: UInt8 = 24
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -380,11 +380,17 @@ struct SoldierState: Equatable {
     var using: Int8 = -1
     var useT: Float = 0
     var placement: UInt8 = 0
+    /// Knocked down: what's left of their bleed, how far the revive has got (0 to 255 of `Royale.reviveTime`), and
+    /// who is reviving them (255 nobody). `moveDowned` says they're down.
+    var bleed: UInt8 = 0
+    var revive: UInt8 = 0
+    var reviver: UInt8 = 255
 
     static let moveSprinting: UInt8 = 1
     static let moveLaunching: UInt8 = 2
     static let moveClimbing: UInt8 = 4
     static let moveAboard: UInt8 = 8
+    static let moveDowned: UInt8 = 16
 
     static let flagAlive: UInt8 = 1
     static let flagOnGround: UInt8 = 2
@@ -397,7 +403,7 @@ struct SoldierState: Equatable {
     static let flagFlashInHand: UInt8 = 128
 
     func encodedSize(full: Bool) -> Int {
-        111 + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
+        114 + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
     }
 
     /// Names and outfits never change mid-round, so they are only sent in `full` snapshots.
@@ -451,6 +457,9 @@ struct SoldierState: Equatable {
         w.i8(using)
         w.f32(useT)
         w.u8(placement)
+        w.u8(bleed)
+        w.u8(revive)
+        w.u8(reviver)
     }
 
     /// `previous` supplies the identity fields when the snapshot isn't a full one.
@@ -511,6 +520,9 @@ struct SoldierState: Equatable {
         using = r.i8()
         useT = r.f32()
         placement = r.u8()
+        bleed = r.u8()
+        revive = r.u8()
+        reviver = r.u8()
     }
 
     init() {}
@@ -556,6 +568,9 @@ enum NetEvent: Equatable {
     case lootAdd(index: UInt32, type: UInt8, gun: UInt8, count: UInt16, pos: float3)
     /// A jump, landing, slide and so on (`MoveSound`).
     case moveSound(soldier: UInt8, kind: UInt8)
+    /// Royale: knocked down (not killed), and back on their feet.
+    case knock(knocker: Int8, victim: UInt8, weapon: String, headshot: Bool)
+    case revive(reviver: UInt8, victim: UInt8)
 
     func encode(_ w: inout ByteWriter) {
         switch self {
@@ -624,6 +639,10 @@ enum NetEvent: Equatable {
             w.u8(29); w.u32(i); w.u8(type); w.u8(gun); w.u16(count); w.vec(pos)
         case let .moveSound(s, kind):
             w.u8(30); w.u8(s); w.u8(kind)
+        case let .knock(k, v, weapon, headshot):
+            w.u8(31); w.i8(k); w.u8(v); w.string(weapon); w.bool(headshot)
+        case let .revive(m, v):
+            w.u8(32); w.u8(m); w.u8(v)
         }
     }
 
@@ -699,6 +718,10 @@ enum NetEvent: Equatable {
             let i = r.u32(), t = r.u8(), g = r.u8(), c = r.u16(), p = r.vec()
             self = .lootAdd(index: i, type: t, gun: g, count: c, pos: p)
         case 30: self = .moveSound(soldier: r.u8(), kind: r.u8())
+        case 31:
+            let k = r.i8(), v = r.u8(), wp = r.string(), h = r.bool()
+            self = .knock(knocker: k, victim: v, weapon: wp, headshot: h)
+        case 32: self = .revive(reviver: r.u8(), victim: r.u8())
         default: return nil
         }
         if !r.ok { return nil }
@@ -926,6 +949,7 @@ struct RoyaleNet: Equatable {
     var seed: UInt64 = 0
     var squads: UInt8 = 0
     var size: UInt8 = 0
+    var players: UInt8 = 0
     var phase: UInt8 = 0
     var time: Float = 0
     var shipT: Float = 0
@@ -954,7 +978,7 @@ struct RoyaleNet: Equatable {
         w.f32(center.x); w.f32(center.y); w.f32(radius)
         w.f32(fromCenter.x); w.f32(fromCenter.y); w.f32(fromRadius)
         w.f32(nextCenter.x); w.f32(nextCenter.y); w.f32(nextRadius)
-        w.f32(damage); w.u8(squadsLeft); w.i8(winner)
+        w.f32(damage); w.u8(squadsLeft); w.i8(winner); w.u8(players)
     }
 
     init() {}
@@ -967,7 +991,7 @@ struct RoyaleNet: Equatable {
         center = float2(r.f32(), r.f32()); radius = r.f32()
         fromCenter = float2(r.f32(), r.f32()); fromRadius = r.f32()
         nextCenter = float2(r.f32(), r.f32()); nextRadius = r.f32()
-        damage = r.f32(); squadsLeft = r.u8(); winner = r.i8()
+        damage = r.f32(); squadsLeft = r.u8(); winner = r.i8(); players = r.u8()
     }
 }
 

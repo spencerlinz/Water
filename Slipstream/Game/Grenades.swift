@@ -229,6 +229,14 @@ extension Game {
                 v.armor = Swift.max(0, v.armor - (damage - reduced) * 0.5)
                 damage = reduced
             }
+            if mode == .royale && v.kit.downed {
+                v.lastHitFrom = g.pos
+                v.hurtFlash = 1
+                onNetEvent?(.hurt(victim: UInt8(v.id), from: g.pos))
+                hurtDowned(v, damage, by: owner, weapon: "FRAG", headshot: false, reward: WeaponDef.frag.killReward)
+                continue
+            }
+            if mode == .royale { damage = royaleAbsorb(v, damage) }
             if v !== owner { owner.credit(damage: Swift.min(damage, Swift.max(v.health, 0))) }
             v.health -= damage
             if v !== owner { statsGrenadeHits += 1 }
@@ -246,7 +254,7 @@ extension Game {
             }
             if v.health <= 0 {
                 if v !== owner { statsGrenadeKills += 1 }
-                kill(v, by: owner, weapon: "FRAG", headshot: false, reward: WeaponDef.frag.killReward)
+                fall(v, by: owner, weapon: "FRAG", headshot: false, reward: WeaponDef.frag.killReward)
             }
         }
     }

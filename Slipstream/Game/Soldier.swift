@@ -325,6 +325,8 @@ enum Body {
     static let crouchHeight: Float = 1.22
     static let standEye: Float = 1.65
     static let crouchEye: Float = 1.08
+    /// Knocked down, kneeling and bowed: the eye this far below the crouching one.
+    static let downedDrop: Float = 0.22
     static let halfWidth: Float = 0.3
     /// Soldiers are athletes: a jump lifts the feet a metre, enough to land on a table (0.75 m) with time to
     /// spare, though not on a 1.1 m crate without a step up.
@@ -558,7 +560,7 @@ final class Soldier {
     var height: Float { lerp(Body.standHeight, Body.crouchHeight, crouch) }
     /// Where the camera sits in first person.
     var viewEye: float3 { eye + visualOffset }
-    var eye: float3 { pos + float3(0, lerp(Body.standEye, Body.crouchEye, crouch) - motion.eyeDrop, 0) }
+    var eye: float3 { pos + float3(0, lerp(Body.standEye, Body.crouchEye, crouch) - motion.eyeDrop - (kit.downed ? Body.downedDrop : 0), 0) }
     /// The middle of the head and of the chest: where they're drawn, while something draws the soldier, so that bots aim
     /// at what they'd hit; otherwise where they'd be standing straight or crouched.
     var headCenter: float3 { anim.headPoint.map(placed) ?? pos + float3(0, height - 0.14, 0) }

@@ -227,6 +227,20 @@ extension BotBrain {
             return (float3(goal.x, me.pos.y, goal.y), nil, false)
         }
 
+        // A squadmate down: get them up, unless someone else already is.
+        if !engaged, let mate = downedMateToRevive(g) {
+            mind.lootTarget = nil
+            let d = length(float2(mate.pos.x - me.pos.x, mate.pos.z - me.pos.z))
+            if d < Royale.reviveReach * 0.7 && abs(mate.pos.y - me.pos.y) < 1.2 {
+                cmd.use = true
+                note("revive", dt)
+                return (nil, mate.pos + float3(0, 0.3, 0), true)
+            }
+            if d < 6 { cmd.sprint = false }
+            note("revive-walk", dt)
+            return (mate.pos, nil, false)
+        }
+
         // Armed: close on an enemy in sight but out of range, or on the one a squadmate is fighting.
         if !engaged && me.primary != nil && me.mag[0] + me.kit.ammo[AmmoType.of(me.primary!).rawValue] > 0 {
             let range = royaleFightRange()
@@ -328,6 +342,54 @@ extension BotBrain {
         note(me.primary == nil ? "wander-unarmed" : "wander", dt)
         mind.exactGoal = false
         return (mind.wander, nil, false)
+    }
+
+    /// The nearest downed squadmate within reach of a run that nobody else is reviving.
+    func downedMateToRevive(_ g: Game) -> Soldier? {
+        var best: Soldier?
+        var bestD: Float = 150
+        for m in g.soldiers where m !== me && m.alive && m.kit.downed && m.squad == me.squad {
+            if m.kit.reviver >= 0 && m.kit.reviver != me.id { continue }
+            // Another standing squadmate nearer to them goes instead.
+            let d = length(m.pos - me.pos)
+            if g.soldiers.contains(where: { closerHelper($0, for: m, than: d, g) }) { continue }
+            if d < bestD {
+                bestD = d
+                best = m
+            }
+        }
+        return best
+    }
+
+    /// Another bot of this squad, on its feet and not fighting, that is nearer the downed one.
+    private func closerHelper(_ o: Soldier, for m: Soldier, than d: Float, _ g: Game) -> Bool {
+        if o === me || o === m || !o.alive || o.kit.downed || o.squad != me.squad || g.isHuman(o) { return false }
+        let busy = o.brain?.target != nil && o.brain?.hasLOS == true
+        return !busy && length(m.pos - o.pos) < d - 2
+    }
+
+    /// Down: crawl to the nearest squadmate still standing (toward help, and away from whoever did it), looking
+    /// at them. Nothing else can be done.
+    func downedThink(_ g: Game, dt: Float) -> UserCmd {
+        var cmd = UserCmd(yaw: aimYaw, pitch: aimPitch)
+        note("downed", dt)
+        let mates = g.soldiers.filter { $0 !== me && $0.alive && !$0.kit.downed && $0.squad == me.squad }
+        guard let help = mates.min(by: { length($0.pos - me.pos) < length($1.pos - me.pos) }) else { return cmd }
+        if me.kit.reviver >= 0 { return cmd }
+        if length(float2(help.pos.x - me.pos.x, help.pos.z - me.pos.z)) > 2.5 {
+            let move = followPath(to: help.pos, game: g, dt: dt)
+            if length_squared(move) > 1e-4 {
+                let dir = normalize(float3(move.x, 0, move.y))
+                turn(toYaw: atan2(-dir.x, -dir.z), toPitch: 0, dt: dt, rate: 5)
+                let f = float3(-sin(aimYaw), 0, -cos(aimYaw)), r = float3(cos(aimYaw), 0, -sin(aimYaw))
+                cmd.forward = dot(dir, f)
+                cmd.strafe = dot(dir, r)
+            }
+        }
+        cmd.crouch = true
+        cmd.yaw = aimYaw
+        cmd.pitch = aimPitch
+        return cmd
     }
 
     /// The item most worth the walk: value against distance on foot. The nearest few are checked on the fine map round

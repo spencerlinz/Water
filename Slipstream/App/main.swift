@@ -35,6 +35,9 @@ if arguments.contains("--match-bench") {
     MatchBench.run()
     exit(0)
 }
+if arguments.contains("--revive-test") {
+    exit(ReviveTest.run() ? 0 : 1)
+}
 if arguments.contains("--royale-sim") {
     exit(RoyaleSim.run() ? 0 : 1)
 }

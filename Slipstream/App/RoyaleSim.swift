@@ -43,7 +43,7 @@ enum RoyaleSim {
         let seed = arg("--seed").flatMap(UInt64.init) ?? 1
         // The bots' own dice too, so a run can be repeated exactly.
         simRandom.state = seed &* 7919
-        game.setupRoyale(player: CharacterRoster.fallback, squads: squads, size: size, seed: seed, pace: pace)
+        game.setupRoyale(player: CharacterRoster.fallback, squads: squads, size: size, players: arg("--players").flatMap(Int.init), seed: seed, pace: pace)
         guard let r = game.royale else {
             print("no royale")
             return false
@@ -82,12 +82,13 @@ enum RoyaleSim {
             if r.time >= nextReport {
                 nextReport += 30
                 let alive = game.soldiers.filter(\.alive)
+                let downed = alive.filter { $0.kit.downed }.count
                 let armed = alive.filter { $0.primary != nil }.count
                 let plated = alive.filter { $0.kit.plate > 0 }.count
                 let outside = alive.filter { r.outside($0.pos) && !$0.kit.aboard }.count
                 let taken = r.loot.filter(\.taken).count
-                print(String(format: "%5.0fs  ring %d%@ r=%4.0f  squads %2d  alive %2d  armed %2d  plated %2d  outside %d  loot taken %d  kills %d",
-                             r.time, r.stage + 1, r.shrinking ? "v" : " ", r.radius, r.squadsLeft, alive.count, armed, plated, outside, taken, game.statsKills))
+                print(String(format: "%5.0fs  ring %d%@ r=%4.0f  squads %2d  alive %2d  armed %2d  plated %2d  outside %d  loot taken %d  kills %d  down %d",
+                             r.time, r.stage + 1, r.shrinking ? "v" : " ", r.radius, r.squadsLeft, alive.count, armed, plated, outside, taken, game.statsKills, downed))
             }
         }
         for line in r.log { print("  " + line) }
@@ -133,6 +134,7 @@ enum RoyaleSim {
         print("of those alive then: long gun within 60 s \(gun60)/\(lived60.count), plate within 180 s \(plate180)/\(lived180.count)")
         print("after landing: long gun \(gunT.count)/\(minds.count) (\(armed60) within 60 s; \(spread(gunT))), plate \(plateT.count)/\(minds.count) (\(plated180) within 180 s; \(spread(plateT)))")
         print("bot loot trips \(r.statsLootTrips), given up \(r.statsLootGiveUps)")
+        print("knocked down \(r.statsKnocks), revived \(r.statsRevives), bled out \(r.statsBledOut)")
         print(String(format: "shots %d, hits %d (%.1f%%), mean shot distance %.0f, mean distance to target %.0f", game.statsShots, game.statsHits,
                      Float(game.statsHits) * 100 / Float(Swift.max(game.statsShots, 1)), game.statsShots > 0 ? game.statsShotDist / Float(game.statsShots) : 0,
                      game.statsTargetDist / Float(Swift.max(game.statsTargetShots, 1))))

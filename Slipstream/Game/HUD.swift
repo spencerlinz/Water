@@ -995,7 +995,7 @@ final class HUD {
         let right = ui.size.x - 20
         for e in game.killFeed {
             let a = saturate((7 - e.age) * 2)
-            let tag = e.headshot ? "  ^HS^ " : "  > "
+            let tag = e.knock ? (e.headshot ? "  ^HS^ DOWN  " : "  DOWN  ") : e.headshot ? "  ^HS^ " : "  > "
             let weapon = e.killer.isEmpty ? "\(e.weapon)  > " : "\(e.weapon)\(tag)"
             let totalW = ui.measure(e.killer + " ", size: 18) + ui.measure(weapon, size: 15) + ui.measure(e.victim, size: 18)
             let x = right - totalW

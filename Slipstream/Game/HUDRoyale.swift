@@ -8,7 +8,7 @@ extension HUD {
         guard let r = game.royale, let p = game.player else { return }
         let W = ui.size.x, H = ui.size.y
 
-        if p.alive && !p.kit.aboard {
+        if p.alive && !p.kit.aboard && !p.kit.downed {
             if p.scoped { drawScope(ui) } else { drawCrosshair(ui, for: p) }
         } else if !p.alive {
             drawSpectating(ui, dt: dt)
@@ -45,9 +45,13 @@ extension HUD {
         drawRoyaleMinimap(ui, r, p)
         drawKillFeedBelowMap(ui)
         if p.alive && !p.kit.aboard {
-            drawSquadAndVitals(ui, r, p)
-            drawRoyaleKit(ui, p)
-            drawLootPrompt(ui, r, p)
+            drawSquadAndVitals(ui, r, p, cameraYaw: cameraYaw)
+            if p.kit.downed {
+                drawDowned(ui, p)
+            } else {
+                drawRoyaleKit(ui, p)
+                if !drawRevivePrompt(ui, p) { drawLootPrompt(ui, r, p) }
+            }
         }
         drawBanner(ui)
         if game.hitMarker > 0 { drawHitMarker(ui) }
@@ -154,14 +158,29 @@ extension HUD {
 
     // MARK: squad and vitals
 
-    private func drawSquadAndVitals(_ ui: UIBatch, _ r: RoyaleState, _ p: Soldier) {
+    private func drawSquadAndVitals(_ ui: UIBatch, _ r: RoyaleState, _ p: Soldier, cameraYaw: Float) {
         let H = ui.size.y
         var y = H - 150
         for s in game.soldiers where s.squad == p.squad && s !== p {
             ui.rect(24, y, 250, 30, dim)
             ui.disc(float2(36, y + 15), 5, s.alive ? squadColor(s) : float4(0.5, 0.5, 0.5, 1))
             ui.text(s.name, 48, y + 2, size: 14, color: s.alive ? white : float4(1, 1, 1, 0.4))
-            if s.alive {
+            if s.alive && s.kit.downed {
+                // Down: what's left of their bleed, a revive under way, and which way and how far they are.
+                let reviving = s.kit.reviver >= 0
+                let blink: Float = 0.6 + 0.4 * sin(pulse * 7)
+                let a: Float = reviving ? 1 : blink
+                ui.text(reviving ? "REVIVING" : "DOWN", 48, y + 16, size: 11, color: float4(1, 0.35, 0.3, a))
+                bar(ui, 150, y + 7, 110, 6, s.kit.bleed / 100, float4(1, 0.3, 0.25, 1), 1)
+                if reviving { ui.rect(150, y + 16, 110 * saturate(s.kit.reviveT / Royale.reviveTime), 6, float4(0.45, 1, 0.5, 1)) }
+                let d = s.pos - p.pos
+                let dist = length(float2(d.x, d.z))
+                let ang = wrapAngle(atan2(-d.x, -d.z) - cameraYaw)
+                let arrows = ["^", "^>", ">", "v>", "v", "<v", "<", "<^"]
+                let eighth: Float = -ang / (Float.pi / 4)
+                let k: Int = (Int(eighth.rounded()) % 8 + 8) % 8
+                ui.text("\(arrows[k]) \(Int(dist)) m", 282, y + 7, size: 14, color: float4(1, 0.45, 0.4, 1))
+            } else if s.alive {
                 bar(ui, 150, y + 7, 110, 6, s.kit.shield / 100, shieldColor(s.kit.plate), s.kit.maxShield / 100)
                 bar(ui, 150, y + 16, 110, 6, s.health / 100, float4(0.92, 0.92, 0.92, 1), 1)
             }
@@ -172,8 +191,52 @@ extension HUD {
         ui.text(p.name, 36, by + 4, size: 15, color: float4(1, 1, 1, 0.8))
         ui.text(p.kit.plate > 0 ? "PLATE \(["I", "II", "III"][p.kit.plate - 1])" : "NO PLATE", 340, by + 4, size: 13, color: shieldColor(p.kit.plate), align: .right)
         bar(ui, 36, by + 24, 306, 9, p.kit.shield / 100, shieldColor(p.kit.plate), p.kit.maxShield / 100)
-        let hpColor = p.health < 30 ? float4(1, 0.35, 0.3, 1) : float4(0.95, 0.95, 0.95, 1)
-        bar(ui, 36, by + 37, 306, 9, p.health / 100, hpColor, 1)
+        if p.kit.downed {
+            bar(ui, 36, by + 37, 306, 9, p.kit.bleed / 100, float4(1, 0.3, 0.25, 1), 1)
+        } else {
+            let hpColor = p.health < 30 ? float4(1, 0.35, 0.3, 1) : float4(0.95, 0.95, 0.95, 1)
+            bar(ui, 36, by + 37, 306, 9, p.health / 100, hpColor, 1)
+        }
+    }
+
+    /// Knocked down: the screen edges red, how long is left, and whether help is coming.
+    private func drawDowned(_ ui: UIBatch, _ p: Soldier) {
+        let W = ui.size.x, H = ui.size.y
+        let edge = float4(0.6, 0, 0, 0.5)
+        ui.gradient(0, 0, W, H * 0.2, top: edge, bottom: float4(0, 0, 0, 0))
+        ui.gradient(0, H * 0.8, W, H * 0.2, top: float4(0, 0, 0, 0), bottom: edge)
+        let cx = W * 0.5, y = H * 0.6
+        ui.rect(cx - 220, y - 8, 440, 88, dim)
+        ui.text("KNOCKED DOWN", cx, y, size: 30, color: float4(1, 0.4, 0.35, 1), align: .center)
+        if p.kit.reviver >= 0, let m = game.soldier(p.kit.reviver) {
+            ui.text("\(m.name.uppercased()) IS GETTING YOU UP", cx, y + 38, size: 16, color: float4(0.6, 1, 0.65, 1), align: .center)
+            ui.rect(cx - 160, y + 60, 320, 10, float4(1, 1, 1, 0.15))
+            ui.rect(cx - 160, y + 60, 320 * saturate(p.kit.reviveT / Royale.reviveTime), 10, float4(0.45, 1, 0.5, 1))
+        } else {
+            let left = p.kit.bleed / 100 * Royale.bleedTime
+            ui.text("Crawl to your squad. Bleeding out in \(clock(left))", cx, y + 38, size: 16, color: float4(1, 1, 1, 0.85), align: .center)
+            ui.rect(cx - 160, y + 60, 320, 10, float4(1, 1, 1, 0.15))
+            ui.rect(cx - 160, y + 60, 320 * saturate(p.kit.bleed / 100), 10, float4(1, 0.3, 0.25, 1))
+        }
+    }
+
+    /// Over a downed squadmate: hold Use to get them up, and how far it has got. Returns whether it showed.
+    private func drawRevivePrompt(_ ui: UIBatch, _ p: Soldier) -> Bool {
+        guard let t = game.reviveTarget(p) else { return false }
+        let cx = ui.size.x * 0.5, y = ui.size.y * 0.58
+        let busy = t.kit.reviver >= 0 && t.kit.reviver != p.id
+        let mine = t.kit.reviver == p.id
+        let text = mine ? "REVIVING \(t.name.uppercased())" : busy ? "\(t.name.uppercased()) IS BEING REVIVED" : "HOLD \(inputName(.use))  REVIVE \(t.name.uppercased())"
+        let w: Float = Swift.max(ui.measure(text, size: 18) + 30, 280)
+        let h: Float = mine ? 44 : 32
+        ui.rect(cx - w * 0.5, y, w, h, dim)
+        ui.rect(cx - w * 0.5, y, 4, h, float4(0.45, 1, 0.5, 1))
+        ui.text(text, cx, y + 6, size: 18, align: .center)
+        if mine {
+            ui.rect(cx - w * 0.5 + 14, y + 32, w - 28, 6, float4(1, 1, 1, 0.15))
+            ui.rect(cx - w * 0.5 + 14, y + 32, (w - 28) * saturate(t.kit.reviveT / Royale.reviveTime), 6, float4(0.45, 1, 0.5, 1))
+        }
+        return true
     }
 
     private func shieldColor(_ plate: Int) -> float4 {

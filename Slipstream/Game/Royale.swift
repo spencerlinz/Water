@@ -106,6 +106,31 @@ struct RoyaleKit {
     /// 1 for the last squad standing, and so on; 0 while still in it.
     var placement = 0
     var ringDamageTaken: Float = 0
+    /// Knocked down: on the ground, crawling, no gun, until a squadmate gets them up or `bleed` runs out.
+    var downed = false
+    /// A downed soldier's own health: it drains by itself (`Royale.bleedTime` from full) and takes enemy fire.
+    var bleed: Float = 0
+    /// How far a squadmate has got reviving them, in seconds (`Royale.reviveTime` to finish), and who.
+    var reviveT: Float = 0
+    var reviver = -1
+    /// Match time a squadmate last worked on the revive: it stops counting when they let go.
+    var reviveTouched: Float = -1
+    /// Who knocked them down, for the kill if they're finished off by the ring or bleeding out.
+    var knockedBy = -1
+    /// The downed squadmate this soldier is reviving, if any.
+    var reviving = -1
+}
+
+/// Knockdowns and revives.
+enum Royale {
+    static let bleedTime: Float = 90
+    static let reviveTime: Float = 5
+    /// Health on getting back up.
+    static let revivedHealth: Float = 30
+    /// How close a squadmate must be to revive.
+    static let reviveReach: Float = 2.2
+    /// A downed soldier crawls at this share of crouch speed.
+    static let crawl: Float = 0.5
 }
 
 extension WeaponDef {
@@ -188,6 +213,8 @@ final class RoyaleState {
 
     var squadCount = 0
     var squadSize = 3
+    /// Everyone in the match: `squadCount * squadSize`, less one for each of the last squads that is a duo.
+    var players = 0
     var squadsLeft = 0
     var winnerSquad: Int?
     var endedAt: Float = 0
@@ -203,6 +230,9 @@ final class RoyaleState {
     var unreachable: Set<Int> = []
     var localLeft = 2
     var statsLootGiveUps = 0
+    var statsKnocks = 0
+    var statsRevives = 0
+    var statsBledOut = 0
     var statsLootTrips = 0
     /// Who died when, how, and where: for the headless report.
     var deaths: [(id: Int, time: Float, cause: String, at: float3)] = []
@@ -279,15 +309,21 @@ extension Game {
     // MARK: setup
 
     /// Fills the map with squads of bots and the player, `squads` squads of `size`. The player leads squad 0.
-    func setupRoyale(player character: PlayableCharacter, name: String = "You", squads: Int = 10, size: Int = 3,
-                     seed: UInt64 = UInt64(Date().timeIntervalSince1970), pace: Float = 1, skill botSkill: Float = 0.6) {
+    /// With `players`, as many squads as that takes instead, the last few one short so the count comes out exact
+    /// (100 in threes: 32 squads of three and 2 duos).
+    func setupRoyale(player character: PlayableCharacter, name: String = "You", squads squadsAsked: Int = 10, size: Int = 3,
+                     players: Int? = nil, seed: UInt64 = UInt64(Date().timeIntervalSince1970), pace: Float = 1, skill botSkill: Float = 0.6) {
         guard let layout = map.royale else { return }
+        let squads = players.map { ($0 + size - 1) / size } ?? squadsAsked
+        let total = players ?? squads * size
+        let short = squads * size - total
 
         soldiers.removeAll()
         characterIDs.removeAll()
         let state = RoyaleState(layout: layout, seed: seed)
         state.squadCount = squads
         state.squadSize = size
+        state.players = total
         state.pace = pace
         if let old = royale, old.layout.playable.min == layout.playable.min, old.layout.playable.max == layout.playable.max, old.nav != nil, old.navWorld === world {
             state.nav = old.nav
@@ -309,7 +345,7 @@ extension Game {
         }
         var nameIndex = 0
         for sq in 0..<squads {
-            for m in 0..<size {
+            for m in 0..<(sq >= squads - short ? size - 1 : size) {
                 let isPlayer = sq == 0 && m == 0
                 let look: PlayableCharacter = isPlayer ? character : looks[(sq * size + m + 3) % looks.count]
                 var botName = names[nameIndex % names.count]
@@ -541,6 +577,7 @@ extension Game {
             if r.shipT < 1 { r.shipT += dt * r.shipSpeed / r.shipLength }
             advanceRing(r, dt: dt)
             ringDamage(r, dt: dt)
+            updateDowned(r, dt: dt)
         case .ended:
             if r.shipT < 1 { r.shipT += dt * r.shipSpeed / r.shipLength }
             resultsTime += 0
@@ -611,9 +648,14 @@ extension Game {
     private func ringDamage(_ r: RoyaleState, dt: Float) {
         for s in soldiers where s.alive && !s.kit.aboard && r.outside(s.pos) {
             // The ring burns health straight through shields.
-            s.health -= r.damage * dt
             s.kit.ringDamageTaken += r.damage * dt
-            if s.health <= 0 { kill(s, by: nil, weapon: "Ring", headshot: false) }
+            if s.kit.downed {
+                s.kit.bleed -= r.damage * dt
+                if s.kit.bleed <= 0 { kill(s, by: soldier(s.kit.knockedBy), weapon: "Ring", headshot: false) }
+                continue
+            }
+            s.health -= r.damage * dt
+            if s.health <= 0 { fall(s, by: nil, weapon: "Ring", headshot: false) }
         }
     }
 
@@ -629,10 +671,19 @@ extension Game {
                          m.localIndex, m.local.count, m.localReached ? 1 : 0, m.localFor.map { String(format: "(%.0f %.0f %.0f)", $0.x, $0.y, $0.z) } ?? "-",
                          length(float2(v.pos.x, v.pos.z) - r.center) - r.radius))
         }
+        // Whoever they were reviving is on their own now.
+        if v.kit.reviving >= 0, let t = soldier(v.kit.reviving), t.kit.reviver == v.id { t.kit.reviveT = 0; t.kit.reviver = -1 }
         // Their kit spills where they fell.
         dropKit(v, r)
         v.kit.ringDamageTaken = ringTaken
         let squad = v.squad
+        // Nobody left standing to get the downed ones up: they're out too, credited to whoever knocked them.
+        let downedMates = soldiers.filter { $0.squad == squad && $0.alive && $0.kit.downed }
+        if !downedMates.isEmpty && !soldiers.contains(where: { $0.squad == squad && $0.alive && !$0.kit.downed }) {
+            // Each of these deaths comes back through here; the last one settles the squad's place.
+            for m in downedMates { kill(m, by: soldier(m.kit.knockedBy), weapon: "Squad wiped", headshot: false) }
+            return
+        }
         if !soldiers.contains(where: { $0.squad == squad && $0.alive }) {
             let place = r.squadsLeft
             for s in soldiers where s.squad == squad { s.kit.placement = place }
@@ -712,7 +763,7 @@ extension Game {
                 s.kit.ammo[a] = Swift.max(0, s.kit.ammo[a] - spent)
             }
         }
-        guard s.alive, let r = royale else { return }
+        guard s.alive, !s.kit.downed, let r = royale else { return }
         // Walking over ammo, heals and grenades takes them, while there's room.
         r.eachLoot(near: s.pos + float3(0, 0.4, 0), within: 1.3) { i in
             let item = r.loot[i]

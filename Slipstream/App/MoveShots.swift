@@ -181,11 +181,13 @@ enum MoveShots {
                 let g = model.anim.globals
                 let root = float4x4(translation: model.pos) * float4x4(rotationY: model.yaw + .pi / 2)
                 var low = Float.greatestFiniteMagnitude
+                var lowJoint = 0
                 for j in g.indices {
                     let w = root.transformPoint(g[j].translation)
                     let ground = game.world.groundHeight(at: w + float3(0, 0.3, 0))
-                    low = Swift.min(low, w.y - ground)
+                    if w.y - ground < low { low = w.y - ground; lowJoint = j }
                 }
+                if low < -0.04 { notes.append("(\(renderer.rig.names[lowJoint]))") }
                 lowest = Swift.min(lowest, low)
                 notes.append(String(format: "%@ low %.2f", "\(model.moveState)", low))
             }
@@ -213,6 +215,21 @@ enum MoveShots {
                     captures: [1.0, 2.0], side: -.pi / 2 - 0.4, height: 1.2, distance: 4.4) { t in
             command(west, forward: t > 0.5 ? 1 : 0)
         }
+        // Royale knockdowns: the death clip (to choose the moment the downed pose is held at), then down and crawling.
+        if ProcessInfo.processInfo.environment["DEATH_STRIP"] != nil {
+            thirdPerson("death", setup: { place(model, float3(0, 0, 60), yaw: north); model.anim.reset(); model.alive = false },
+                        seconds: 2.2, captures: [0.3, 0.5, 0.65, 0.8, 0.95, 1.1, 1.3, 1.6], side: -.pi / 2, height: 0.7) { _ in command(north) }
+            model.alive = true
+        }
+        thirdPerson("downed", setup: { place(model, float3(0, 0, 60), yaw: north); model.kit.downed = true },
+                    seconds: 3, captures: [0.2, 0.6, 1.2, 1.6, 2.0, 2.4], side: -.pi / 2 - 0.5, height: 0.6) { t in
+            command(north, forward: t > 1 ? 0.5 : 0, crouch: true)
+        }
+        thirdPerson("downed_front", setup: { place(model, float3(0, 0, 60), yaw: north); model.kit.downed = true },
+                    seconds: 2, captures: [1.0, 1.5], side: 0.3, height: 0.6) { t in
+            command(north, forward: t > 1 ? 0.5 : 0, crouch: true)
+        }
+        model.kit.downed = false
         print(ok ? "move shots: done" : "move shots: PROBLEMS")
         return ok
     }

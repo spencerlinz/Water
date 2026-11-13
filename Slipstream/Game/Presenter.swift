@@ -29,6 +29,8 @@ struct SoldierAnim {
     var accel = float3.zero
     var deathT: Float = 0
     var deathW: Float = 0
+    /// How far into the knocked-down pose (royale), eased.
+    var downW: Float = 0
     /// Where and which way a soldier played from another machine is drawn on the host: see `Presenter.followRemote`.
     var drawnPos: float3?
     var drawnYaw: Float = 0
@@ -62,6 +64,7 @@ struct SoldierAnim {
         swimW = 0
         deathT = 0
         deathW = 0
+        downW = 0
         airW = 0
         fireKick = 0
         muzzleFlash = 0
@@ -453,6 +456,27 @@ final class Presenter {
         }
         s.anim.scratch2 = scratch2
 
+        // Knocked down (royale): on both knees, slumped forward, a hand on the ground and an arm across the stomach;
+        // no gun. Crawling, the knees and the hand shuffle forward in turn (`downedPose`).
+        s.anim.downW = damp(s.anim.downW, s.alive && s.kit.downed ? 1 : 0, 7, dt)
+        if s.alive && s.anim.downW > 0.01 {
+            var down = scratch
+            downedPose(s, into: &down)
+            pose.blend(with: down, weight: s.anim.downW)
+            if s.anim.downW > 0.97 {
+                a.globals(from: pose, into: &s.anim.globals)
+                a.palette(from: s.anim.globals, into: &s.anim.palette)
+                s.anim.pose = pose
+                s.anim.scratch = scratch
+                let shapes = hitShapes(s.anim.globals)
+                s.anim.hitShapes = shapes
+                s.anim.headPoint = shapes[0].a
+                s.anim.chestPoint = shapes[1].a + (shapes[1].b - shapes[1].a) * 0.75
+                s.anim.posedAt = game.time
+                return
+            }
+        }
+
         if !s.alive {
             s.anim.deathT += dt
             s.anim.deathW = Swift.min(1, s.anim.deathW + dt * 9)
@@ -639,6 +663,53 @@ final class Presenter {
         s.anim.headPoint = shapes[0].a
         s.anim.chestPoint = shapes[1].a + (shapes[1].b - shapes[1].a) * 0.75
         s.anim.posedAt = game.time
+    }
+
+    /// The knocked-down pose, in the soldier's own space (x forward, y up, z right): kneeling on both knees with the
+    /// shins flat behind, the trunk leaning forward, the left hand planted ahead and the right arm across the stomach.
+    /// While they crawl (`anim.phase` runs with their speed) one side then the other reaches forward.
+    private func downedPose(_ s: Soldier, into pose: inout Pose) {
+        let a = rig
+        a.sample(locomotion.crouchIdle ?? locomotion.idle, time: s.anim.idleT, into: &pose)
+        var g = s.anim.globals
+        let thigh = length(a.bindGlobal[a.lLeg].translation - a.bindGlobal[a.lUp].translation)
+        let shin = length(a.bindGlobal[a.lFoot].translation - a.bindGlobal[a.lLeg].translation)
+        let kneeY: Float = 0.12, lean: Float = 0.42
+        let crawl = saturate(s.anim.speed / 0.5)
+        let step = sin(s.anim.phase * 2 * .pi) * crawl
+        // Hips over the knees, the thighs leaning a little forward.
+        pose.t[a.hips] = float3(-0.06, kneeY + thigh * cos(lean), 0)
+        pose.q[a.hips] = simd_normalize(simd_quatf(angle: step * 0.07, axis: float3(1, 0, 0)) * pose.q[a.hips])
+        a.globals(from: pose, into: &g)
+        // The trunk bowed forward, the head lifted to look ahead.
+        func turnJoint(_ j: Int, _ angle: Float, _ axis: float3) {
+            let parent = simd_quatf(g[a.parents[j]])
+            pose.q[j] = simd_normalize(parent.inverse * simd_quatf(angle: angle, axis: axis) * parent * pose.q[j])
+            a.globals(from: pose, into: &g)
+        }
+        turnJoint(a.spine, -0.3, float3(0, 0, 1))
+        turnJoint(a.spine1, -0.25, float3(0, 0, 1))
+        turnJoint(a.neck, 0.45, float3(0, 0, 1))
+        // Knees on the floor in front of the hips, shins flat behind them; crawling, one knee then the other forward.
+        let ankle: Float = ankleHeight
+        func kneel(_ up: Int, _ low: Int, _ foot: Int, side: Float, reach: Float) {
+            let hip: float3 = g[up].translation
+            let knee = float3(hip.x + thigh * sin(lean) + reach * 0.09, kneeY, hip.z + side * 0.04)
+            let target: float3 = knee + float3(-shin * 0.95, ankle - kneeY + 0.05, side * 0.03)
+            let pole = float3(1, -0.3, side * 0.1)
+            a.solveTwoBone(upper: up, lower: low, end: foot, target: target, pole: pole, pose: &pose, globals: &g)
+        }
+        kneel(a.lUp, a.lLeg, a.lFoot, side: -1, reach: step)
+        kneel(a.rUp, a.rLeg, a.rFoot, side: 1, reach: -step)
+        // Feet stretched out behind along the shins, as people kneel, not pointing down into the floor.
+        turnJoint(a.lFoot, -1.25, float3(0, 0, 1))
+        turnJoint(a.rFoot, -1.25, float3(0, 0, 1))
+        // Left hand flat on the ground ahead, right arm across the stomach.
+        let hips = g[a.hips].translation
+        let hand = float3(hips.x + 0.5 - step * Float(0.1), 0.06, -0.24)
+        a.solveTwoBone(upper: a.lArm, lower: a.lFore, end: a.lHand, target: hand, pole: float3(-0.4, 0.2, -1), pose: &pose, globals: &g)
+        let belly = float3(hips.x + 0.2, hips.y + 0.22, 0.02)
+        a.solveTwoBone(upper: a.rArm, lower: a.rFore, end: a.rHand, target: belly, pole: float3(-0.3, -1, 0.9), pose: &pose, globals: &g)
     }
 
     /// The middle of the skull in the bind pose, from the meshes: chin 1.55 m, crown 1.80.
@@ -1436,7 +1507,7 @@ final class Presenter {
                 let head = root * (s.anim.globals[rig.head] * rig.invBind[rig.head])
                 f.items.append(DrawItem(model: band.model, matrix: head * band.place, baked: baked, visibleInScene: !isViewer))
             }
-            if s.alive && s.anim.skyW < 0.5 {
+            if s.alive && s.anim.skyW < 0.5 && s.anim.downW < 0.5 {
                 let w = s.heldWeapon
                 let gunMS = gunModelSpace(s, globals: s.anim.globals)
                 let held = inHand(s, w)
@@ -1530,7 +1601,8 @@ final class Presenter {
     }
 
     private func addViewModel(_ f: RenderFrame, soldier s: Soldier, dt frameDt: Float) {
-        guard !s.scoped else { return }
+        // Knocked down there's no gun in hand.
+        guard !s.scoped, !s.kit.downed else { return }
         let w = s.heldWeapon
         let dt = Swift.min(frameDt, 1 / 20)
         if s !== vmSoldier {

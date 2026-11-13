@@ -474,7 +474,17 @@ enum KitPark: DecorKit {
                 p.box(u - 0.06, u + 0.06, 0.04, 0.07, 0, top, .white, tint: t, solid: false)
             }
         case .chainLink:
-            p.box(-hl, hl, vc - 0.015, vc + 0.015, 0.05, top, .white, tint: pale)
+            // The mesh: a see-through grid of wires, with an invisible panel for collision.
+            p.box(-hl, hl, vc - 0.015, vc + 0.015, 0.05, top, .white, tint: pale, flags: CityBox.solid | CityBox.hidden)
+            let nu = Swift.max(2, Int(l / 0.45)), nv = Swift.max(2, Int(top / 0.45))
+            for i in 1..<nu {
+                let u = -hl + l * Float(i) / Float(nu)
+                p.box(u - 0.01, u + 0.01, vc - 0.01, vc + 0.01, 0.05, top, .steel, tint: steelGrey, solid: false)
+            }
+            for j in 1..<nv {
+                let y = top * Float(j) / Float(nv)
+                p.box(-hl, hl, vc - 0.01, vc + 0.01, y - 0.01, y + 0.01, .steel, tint: steelGrey, solid: false)
+            }
             p.box(-hl, hl, vc - 0.04, vc + 0.04, top - 0.04, top + 0.04, .white, tint: t, solid: false)
             p.box(-hl, hl, vc - 0.03, vc + 0.03, 0.0, 0.06, .white, tint: t, solid: false)
         case .iron:

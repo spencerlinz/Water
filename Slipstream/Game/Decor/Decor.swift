@@ -573,6 +573,8 @@ enum DecorPass {
     static var report: [DecorContext] = []
     /// Every building, for the tools.
     static var records: [BuildingRecord] = []
+    /// The city's boxes the sections and the art pass added (for tools that ask what's decoration).
+    static var decorBoxes: Range<Int> = 0..<0
 
     /// Furnishes and decorates the whole city. Runs after every building is up, before the forests fill what's left.
     static func run(_ b: CityBuilder) {
@@ -594,6 +596,7 @@ enum DecorPass {
             if ProcessInfo.processInfo.environment["SLIPSTREAM_FURNISH_ALL"] != nil { furnishEverything(b, space) }
             DecorArt.run(b, space: space, firstDecorBox: firstDecorBox)
         }
+        decorBoxes = firstDecorBox..<b.city.boxes.count
         var plain = 0
         for r in b.records where !r.furnished {
             DecorPass.plain(r, b)

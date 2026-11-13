@@ -78,6 +78,7 @@ final class RoyaleNav {
             if b.min.y >= hi + 1.9 || b.max.y <= lo + 0.46 { return }
             // A square is blocked only by a box that runs most of the way across it: a doorway (1.5 m or more) always
             // leaves one square along a wall open, and the fine grid round a bot (LocalNav) finds the way through.
+            let thin = Swift.min(b.max.x - b.min.x, b.max.z - b.min.z) < 0.3
             for j in j0...j1 {
                 let oz = Swift.min(b.max.z, mz + Float(j + 1) * cellL) - Swift.max(b.min.z, mz + Float(j) * cellL)
                 for i in i0...i1 {
@@ -86,7 +87,9 @@ final class RoyaleNav {
                     let k = j * nxL + i
                     let h = ground[k]
                     if b.max.y <= h + 0.46 || b.min.y >= h + 1.9 { continue }
-                    if b.max.y <= h + 1.45 {
+                    // Low enough to climb, unless it's too thin to stand on (a fence, a rail): then only a jump
+                    // (about 1 m) gets over it.
+                    if b.max.y <= h + (thin ? 1.0 : 1.45) {
                         c[k] = c[k] == 0 ? 0 : Swift.max(c[k], 25)
                     } else {
                         c[k] = 0

@@ -40,6 +40,13 @@ enum KitCover: DecorKit {
 
     /// How far below the ground outdoor boxes start.
     private static let sink: Float = 0.45
+    /// Where a piece's lowest box starts: sunk into the ground outdoors, but on a floor, roof or deck from its surface
+    /// (sunk there, it would show through the ceiling below).
+    private static func base(_ p: Placer) -> Float {
+        if p.interior { return 0 }
+        if let a = p.area, !(a is DecorSpace) { return 0 }
+        return -sink
+    }
 
     // MARK: helpers
 
@@ -49,13 +56,13 @@ enum KitCover: DecorKit {
         if p.interior {
             p.box(u0, u1, v0, v1, 0, y1, mat, tint: tint, solid: solid, shape: shape)
         } else {
-            p.box(u0, u1, v0, v1, -sink, y1, mat, tint: tint, solid: solid, flags: p.defaultFlags | CityBox.noBottom, shape: shape)
+            p.box(u0, u1, v0, v1, base(p), y1, mat, tint: tint, solid: solid, flags: p.defaultFlags | CityBox.noBottom, shape: shape)
         }
     }
 
     /// An invisible collision box (stands in for a stack of visual boxes).
     private static func core(_ p: Placer, _ u0: Float, _ u1: Float, _ v0: Float, _ v1: Float, _ y1: Float) {
-        p.box(u0, u1, v0, v1, p.interior ? 0 : -sink, y1, .concrete, flags: CityBox.solid | CityBox.hidden)
+        p.box(u0, u1, v0, v1, base(p), y1, .concrete, flags: CityBox.solid | CityBox.hidden)
     }
 
     private static func rng(_ variant: Int, _ salt: UInt64 = 0) -> SplitMix {
@@ -75,7 +82,7 @@ enum KitCover: DecorKit {
         for i in 0..<courses {
             let f = Float(i) / Float(courses - 1)
             let hh = thick * 0.5 * (1 - 0.30 * f)
-            let y0 = i == 0 ? (p.interior ? 0 : -sink) : Float(i) * ch
+            let y0 = i == 0 ? base(p) : Float(i) * ch
             let y1 = Float(i + 1) * ch
             var a = a0
             var seg: Float = i % 2 == 0 ? 1.1 : 0.55
@@ -124,7 +131,7 @@ enum KitCover: DecorKit {
         core(p, -0.7, 0.7, 0.1, 0.8, 0.5)
         for i in 0..<5 {
             let u = -0.55 + Float(i) * 0.28 + r.range(-0.04, 0.04)
-            p.box(u - 0.28, u + 0.28, 0.1 + r.range(0, 0.04), 0.7, -sink, 0.2, .linen, tint: t[i % 2], solid: false)
+            p.box(u - 0.28, u + 0.28, 0.1 + r.range(0, 0.04), 0.7, base(p), 0.2, .linen, tint: t[i % 2], solid: false)
         }
         for i in 0..<3 {
             let u = -0.4 + Float(i) * 0.4 + r.range(-0.05, 0.05)
@@ -189,7 +196,7 @@ enum KitCover: DecorKit {
             while a < hw - 0.01 {
                 var e = min(hw, a + seg)
                 if hw - e < 0.3 { e = hw }
-                let y0 = c == 0 ? (p.interior ? 0 : -sink) : Float(c) * 0.6
+                let y0 = c == 0 ? base(p) : Float(c) * 0.6
                 // A block missing from the top course of a long wall looks lived in.
                 let skip = c == n - 1 && n > 1 && e - a > 1.1 && r.chance(0.18)
                 if !skip { p.box(a + 0.005, e - 0.005, 0, 0.6, y0, Float(c + 1) * 0.6, .concrete, tint: tints[r.int(3)]) }
@@ -207,7 +214,7 @@ enum KitCover: DecorKit {
         guard p.reserve(-hw, hw, 0, 1.07, gap: gap) else { return false }
         let tiers = double ? 2 : 1, ch: Float = 1.37
         for t in 0..<tiers {
-            let y0 = t == 0 ? (p.interior ? 0 : -sink) : Float(t) * ch, y1 = Float(t + 1) * ch
+            let y0 = t == 0 ? base(p) : Float(t) * ch, y1 = Float(t + 1) * ch
             for i in 0..<n {
                 let a = -hw + Float(i) * cw
                 p.box(a + 0.03, a + cw - 0.03, 0.03, 1.04, y0, y1, .linen, tint: Paint.dryGrass)
@@ -253,7 +260,7 @@ enum KitCover: DecorKit {
         for a in arms {
             p.beam(float3(c.x + a.x, cy + a.z, c.y + a.y), float3(c.x - a.x, cy - a.z, c.y - a.y), radius: 0.07, .iron)
         }
-        p.box(-0.3, 0.3, 0.4, 1.0, p.interior ? 0 : -sink, 1.15, .iron, flags: CityBox.solid | CityBox.hidden)
+        p.box(-0.3, 0.3, 0.4, 1.0, base(p), 1.15, .iron, flags: CityBox.solid | CityBox.hidden)
         return true
     }
 
@@ -349,7 +356,7 @@ enum KitCover: DecorKit {
     private static func containerBody(_ p: Placer, _ u0: Float, _ u1: Float, y0: Float, colour: Colour) {
         let (m, t) = colour.look
         let ground = y0 == 0
-        let lo = ground ? (p.interior ? 0 : -sink) : y0
+        let lo = ground ? base(p) : y0
         let frame: UInt8 = Paint.grey
         // body, and the frame around it (top rail, bottom rail, corner posts) which stands 3 cm proud
         p.box(u0, u1 - 0.0, 0.03, cW - 0.03, lo, y0 + cH - 0.1, m, tint: t, flags: p.defaultFlags | (ground ? CityBox.noBottom : 0))
@@ -404,7 +411,7 @@ enum KitCover: DecorKit {
         let L: Float = length >= 9 ? 12.19 : 6.06
         guard p.reserve(-1.3, 1.3, 0, L + 1.25, gap: gap) else { return false }
         let (m, t) = colour.look
-        let lo = p.interior ? Float(0) : -sink, nb = p.defaultFlags | (p.interior ? 0 : CityBox.noBottom)
+        let lo = base(p), nb = p.defaultFlags | (p.interior ? 0 : CityBox.noBottom)
         p.box(-1.22, 1.22, 0, L, lo, 0.1, .wood, tint: 0, flags: nb)
         p.box(-1.22, -1.15, 0, L, lo, cH - 0.1, m, tint: t, flags: nb)
         p.box(1.15, 1.22, 0, L, lo, cH - 0.1, m, tint: t, flags: nb)
@@ -479,7 +486,7 @@ enum KitCover: DecorKit {
     static func skip(_ p: Placer, colour: Colour = .orange, filled: Bool = true, variant: Int = 0, gap: Float = 0.45) -> Bool {
         guard p.reserve(-1.85, 1.85, 0, 1.85, gap: gap) else { return false }
         let (m, t) = colour.look
-        let lo: Float = p.interior ? 0 : -sink, nb = p.defaultFlags | (p.interior ? 0 : CityBox.noBottom)
+        let lo: Float = base(p), nb = p.defaultFlags | (p.interior ? 0 : CityBox.noBottom)
         p.box(-1.8, 1.8, 0.0, 1.8, lo, 0.16, .steel, tint: Paint.grey, flags: nb)
         p.box(-1.8, 1.8, 0.0, 0.07, 0.16, 1.2, m, tint: t)
         p.box(-1.8, 1.8, 1.73, 1.8, 0.16, 1.2, m, tint: t)
@@ -528,7 +535,7 @@ enum KitCover: DecorKit {
 
     /// One freight crate: a pale body with four darker corner posts standing 1.5 cm proud.
     private static func crate(_ p: Placer, _ u0: Float, _ u1: Float, _ v0: Float, _ v1: Float, y0: Float, y1: Float, tint: UInt8, ground: Bool) {
-        let lo = ground ? (p.interior ? Float(0) : -sink) : y0
+        let lo = ground ? base(p) : y0
         p.box(u0 + 0.015, u1 - 0.015, v0 + 0.015, v1 - 0.015, lo, y1, .plaster, tint: tint, flags: p.defaultFlags | (ground && !p.interior ? CityBox.noBottom : 0))
         for (u, v) in [(u0, v0), (u1 - 0.09, v0), (u0, v1 - 0.09), (u1 - 0.09, v1 - 0.09)] {
             p.box(u, u + 0.09, v, v + 0.09, y0, y1, .wood, tint: 0, solid: false)
@@ -581,7 +588,7 @@ enum KitCover: DecorKit {
             while a < hw - 0.01 {
                 var e = min(hw, a + seg)
                 if hw - e < 0.3 { e = hw }
-                let y0 = c == 0 ? (p.interior ? 0 : -sink) : Float(c) * 0.6
+                let y0 = c == 0 ? base(p) : Float(c) * 0.6
                 p.box(a + 0.005, e - 0.005, 0, 0.8, y0, Float(c + 1) * 0.6, .linen, tint: k % 2 == 0 ? Paint.dryGrass : Paint.sand)
                 // twine on the face
                 var s = a + 0.35
@@ -624,7 +631,7 @@ enum KitCover: DecorKit {
         let n = max(1, min(count, 6))
         core(p, u - 0.3, u + 0.3, v - 0.3, v + 0.3, Float(n) * 0.2)
         for i in 0..<n {
-            let y0 = i == 0 ? (p.interior ? 0 : -sink) : Float(i) * 0.2
+            let y0 = i == 0 ? base(p) : Float(i) * 0.2
             p.box(u - 0.325, u + 0.325, v - 0.325, v + 0.325, y0, Float(i + 1) * 0.2, .asphalt, tint: Paint.tar, solid: false, shape: .cylinder)
         }
         p.box(u - 0.17, u + 0.17, v - 0.17, v + 0.17, Float(n) * 0.2, Float(n) * 0.2 + 0.012, .metal, tint: Paint.grey, solid: false, shape: .cylinder)
@@ -952,7 +959,7 @@ enum KitCover: DecorKit {
         let yel: UInt8 = Paint.yellow
         // Built with the arm along w and x to the right, then turned: u = w - 2.2, v = 1.1 - x.
         func B(_ x0: Float, _ x1: Float, _ w0: Float, _ w1: Float, _ y0: Float, _ y1: Float, _ mat: CityMat, _ tint: UInt8 = 0, solid: Bool = true, sunk: Bool = false) {
-            p.box(w0 - 2.2, w1 - 2.2, 1.1 - x1, 1.1 - x0, sunk ? (p.interior ? 0 : -sink) : y0, y1, mat, tint: tint, solid: solid,
+            p.box(w0 - 2.2, w1 - 2.2, 1.1 - x1, 1.1 - x0, sunk ? base(p) : y0, y1, mat, tint: tint, solid: solid,
                   flags: sunk && !p.interior ? p.defaultFlags | CityBox.noBottom : nil)
         }
         func M(_ x: Float, _ y: Float, _ w: Float) -> float3 { float3(w - 2.2, y, 1.1 - x) }

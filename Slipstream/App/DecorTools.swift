@@ -279,24 +279,46 @@ enum DecorTools {
 
     /// A bot match on the decorated map: where they got stuck, by section.
     static func botMatch(map: GameMap, seconds: Float, only: Int?) {
-        let game = Game(map: map)
-        game.playerAutopilot = true
-        simRandom.state = 12345
-        game.setupRoyale(player: CharacterRoster.fallback, squads: 12, size: 3, seed: 5)
-        guard let r = game.royale else { return }
-        while r.phase != .ended && r.time < seconds { game.update(dt: 1 / 60, playerCmd: nil) }
+        // One match is chaotic (a box moved changes every fight after it), so several seeds are summed.
+        let seeds = arg("--seeds").flatMap(Int.init) ?? 1
         var bySection = [Int](repeating: 0, count: DecorSections.all.count)
+        var totals: [SIMD2<Int32>: Int] = [:]
+        var trips = 0, gaveUp = 0, alive = 0, time: Float = 0
+        for seed in 0..<seeds {
+            let game = Game(map: map)
+            game.playerAutopilot = true
+            simRandom.state = 12345 &+ UInt64(seed) &* 7919
+            game.setupRoyale(player: CharacterRoster.fallback, squads: 12, size: 3, seed: UInt64(5 + seed))
+            guard let r = game.royale else { return }
+            while r.phase != .ended && r.time < seconds { game.update(dt: 1 / 60, playerCmd: nil) }
+            for (k, n) in game.statsStuckPlaces { totals[k, default: 0] += n }
+            trips += r.statsLootTrips; gaveUp += r.statsLootGiveUps
+            alive += game.soldiers.filter(\.alive).count; time += r.time
+        }
         var places = [[(SIMD2<Int32>, Int)]](repeating: [], count: DecorSections.all.count)
-        for (k, n) in game.statsStuckPlaces {
+        for (k, n) in totals {
             let s = DecorSections.index(Float(k.x), Float(k.y))
             bySection[s] += n
             places[s].append((k, n))
         }
-        let trips = r.statsLootTrips, gaveUp = r.statsLootGiveUps
-        print(String(format: "bots: %.0f s of match, %d alive, %d loot trips, %d given up, stuck events by section:", r.time, game.soldiers.filter(\.alive).count, trips, gaveUp))
+        print(String(format: "bots: %d match(es), %.0f s, %d alive, %d loot trips, %d given up, stuck events by section:", seeds, time, alive, trips, gaveUp))
+        let near = CommandLine.arguments.contains("--near")
         for (i, s) in DecorSections.all.enumerated() where (only == nil || only == i) && bySection[i] > 0 {
-            let worst = places[i].sorted { $0.1 > $1.1 }.prefix(5).map { "(\($0.0.x), \($0.0.y)) x\($0.1)" }.joined(separator: ", ")
+            let top = places[i].sorted { $0.1 > $1.1 }.prefix(5)
+            let worst = top.map { "(\($0.0.x), \($0.0.y)) x\($0.1)" }.joined(separator: ", ")
             print(String(format: "  %2d %@ %4d   %@", i + 1, s.name.padding(toLength: 18, withPad: " ", startingAt: 0) as NSString, bySection[i], worst))
+            guard near, let city = map.city else { continue }
+            // What decoration stands within 1.5 m of each worst spot.
+            for (k, _) in top {
+                let x = Float(k.x), z = Float(k.y)
+                var found: [String] = []
+                for j in DecorPass.decorBoxes {
+                    let bx = city.boxes[j]
+                    guard bx.flags & CityBox.solid != 0, bx.min.x < x + 1.5, bx.max.x > x - 1.5, bx.min.z < z + 1.5, bx.max.z > z - 1.5 else { continue }
+                    found.append(String(format: "%@ %.1fx%.1fx%.1f y%.1f", "\(bx.mat)", bx.max.x - bx.min.x, bx.max.y - bx.min.y, bx.max.z - bx.min.z, bx.min.y))
+                }
+                print("       (\(k.x), \(k.y)): " + (found.isEmpty ? "no decoration" : found.prefix(4).joined(separator: "; ") + (found.count > 4 ? " +\(found.count - 4)" : "")))
+            }
         }
     }
 }

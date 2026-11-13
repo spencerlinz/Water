@@ -31,7 +31,12 @@ final class WorldStream {
     /// Trees within this are drawn as their models, props within that.
     static let treeModelRange: Float = 250
     static let propRange: Float = 150
-    static let budgetBytes = 768 << 20
+    /// Memory for chunk meshes: an eighth of what the GPU may use, between 768 MB and 2 GB. The decorated city needs
+    /// about 1 GB around the player at street level; at 768 MB it evicts and rebuilds chunks it is still drawing.
+    static let budgetBytes: Int = {
+        let gpu = Int(MTLCreateSystemDefaultDevice()?.recommendedMaxWorkingSetSize ?? 0)
+        return Swift.min(2048 << 20, Swift.max(768 << 20, gpu / 8))
+    }()
     static let regionSize = 4
 
     struct Stats {

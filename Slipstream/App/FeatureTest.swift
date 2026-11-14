@@ -1870,15 +1870,15 @@ enum FeatureTest {
             }
         }
 
-        check("an invitation link gives the address to join", AppDelegate.inviteAddress(in: "strike://join/203.0.113.7:27778\n") == "203.0.113.7:27778"
-              && AppDelegate.inviteAddress(in: "strike://join/my-mac.example.net") == "my-mac.example.net")
+        check("an invitation link gives the address to join", AppDelegate.inviteAddress(in: "slipstream://join/203.0.113.7:27778\n") == "203.0.113.7:27778"
+              && AppDelegate.inviteAddress(in: "slipstream://join/my-mac.example.net") == "my-mac.example.net")
         let said = GameView.inviteText(link: "https://example.com/strike")
         check("the invitation says how to join, how to update and how to install, in that order",
               said.contains("https://example.com/strike") && said.contains("UPDATE FROM HOST") && said.contains("Applications") && said.contains("Open Anyway")
               && (said.range(of: "Open the invitation")?.lowerBound ?? said.endIndex) < (said.range(of: "UPDATE FROM HOST")?.lowerBound ?? said.startIndex)
               && (said.range(of: "UPDATE FROM HOST")?.lowerBound ?? said.endIndex) < (said.range(of: "Download it here")?.lowerBound ?? said.startIndex), "\(said.count) characters")
-        check("and nothing else gets through it", AppDelegate.inviteAddress(in: "strike://join/") == nil && AppDelegate.inviteAddress(in: "http://example.com") == nil
-              && AppDelegate.inviteAddress(in: "strike://join/1.2.3.4/../x; rm") == "1.2.3.4")
+        check("and nothing else gets through it", AppDelegate.inviteAddress(in: "slipstream://join/") == nil && AppDelegate.inviteAddress(in: "http://example.com") == nil
+              && AppDelegate.inviteAddress(in: "slipstream://join/1.2.3.4/../x; rm") == "1.2.3.4")
 
         print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
         return failures == 0

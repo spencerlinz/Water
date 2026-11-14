@@ -928,9 +928,11 @@ final class Renderer {
             ws.encodeWater(enc)
         }
 
-        // Painted decals and transparent particles
+        // Painted decals and transparent particles, seen from either side: glows, the ring's wall and the rest face
+        // every which way (with the pass before's back-face culling they vanished when facing away).
         enc.setRenderPipelineState(pParticle)
         enc.setDepthStencilState(dsRead)
+        enc.setCullMode(.none)
         for s in stencils {
             let (b, o) = upload(s.vertices)
             enc.setVertexBuffer(b, offset: o, index: 0)

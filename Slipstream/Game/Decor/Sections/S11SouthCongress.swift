@@ -33,7 +33,7 @@ private final class SouthCongressPlan {
     var rng: SplitMix { get { ctx.rng } set { ctx.rng = newValue } }
 
     /// Total boxes this plan allows itself (the hard budget is `DecorContext.boxBudget`).
-    let cap = 97_000
+    let cap = 106_000
     var spent: Int { ctx.boxesAdded }
 
     struct Shop {

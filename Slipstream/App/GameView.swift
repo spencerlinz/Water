@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// An invitation opened before the window was up.
     private var pendingInvite: String?
 
-    /// A `strike://join/address:port` link, or an invitation file holding one: straight into that game.
+    /// A `slipstream://join/address:port` link, or an invitation file holding one: straight into that game.
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let url = urls.first else { return }
         let text = url.isFileURL ? ((try? String(contentsOf: url, encoding: .utf8)) ?? "") : url.absoluteString
@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// The host and port in an invitation, if that is what the text is. Only what an address can be made of gets through.
     static func inviteAddress(in text: String) -> String? {
-        guard let range = text.range(of: "strike://join/") else { return nil }
+        guard let range = text.range(of: "slipstream://join/") else { return nil }
         let rest = text[range.upperBound...].prefix { $0.isASCII && ($0.isNumber || $0.isLetter || $0 == "." || $0 == ":" || $0 == "-") }
         return rest.isEmpty || rest.count > 48 ? nil : String(rest)
     }
@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if fullScreenTest { view.startFightForMeasuring() }
             // Started again after updating from a host: straight back to that game.
             if let i = CommandLine.arguments.firstIndex(of: "--join-after-update"), i + 1 < CommandLine.arguments.count {
-                pendingInvite = AppDelegate.inviteAddress(in: "strike://join/" + CommandLine.arguments[i + 1]) ?? pendingInvite
+                pendingInvite = AppDelegate.inviteAddress(in: "slipstream://join/" + CommandLine.arguments[i + 1]) ?? pendingInvite
             }
             if let address = pendingInvite { view.openInvite(address) }
             if fullScreenTest || UserDefaults.standard.object(forKey: AppDelegate.fullScreenKey) as? Bool ?? true {
@@ -287,6 +287,7 @@ final class GameView: MTKView, MTKViewDelegate {
         hud = HUD(game: game)
         super.init(frame: frame, device: device)
         hud.portrait = { [unowned self] id in self.renderer.portraitTexture(id) }
+        hud.mapPicture = { [unowned self] in self.royaleMapPicture() }
         hud.inputName = { [unowned self] action in
             InputCode.label(self.usingController ? self.controls.padCode(action) : self.controls.keyboardCode(action))
         }
@@ -845,6 +846,16 @@ final class GameView: MTKView, MTKViewDelegate {
         let map = GameMap(id: id)
         presenter.staticItems = MapBuilder.buildGeometry(map: map, renderer: renderer)
         game.load(map: map)
+    }
+
+    /// The royale map from above, made the first time it's wanted on each map.
+    private var mapPictures: [MapID: MTLTexture] = [:]
+    private func royaleMapPicture() -> MTLTexture? {
+        guard game.royale != nil else { return nil }
+        if let t = mapPictures[game.map.id] { return t }
+        let t = MapPicture.make(device: renderer.device, game: game)
+        mapPictures[game.map.id] = t
+        return t
     }
 
     private func beginPlaying() {
@@ -1581,7 +1592,7 @@ final class GameView: MTKView, MTKViewDelegate {
         drawLevel(ui, x: W - 330, y: 26, w: 300)
         if button(ui, "SETTINGS AND CONTROLS", x: x, y: y, w: bw, h: 44, size: 20) { openSubmenu(.settings, from: .menu) }
         y += 52
-        if button(ui, "QUIT", x: x, y: y, w: bw, h: 40, size: 18) { NSApp.terminate(nil) }
+        if button(ui, "QUIT GAME", x: x, y: y, w: bw, h: 40, size: 18) { NSApp.terminate(nil) }
     }
 
     // MARK: career
@@ -3052,8 +3063,10 @@ final class GameView: MTKView, MTKViewDelegate {
         joinTyped()
     }
 
-    /// Where a friend gets the game: the shared iCloud Drive folder.
-    static let downloadLink = "https://www.icloud.com/iclouddrive/0d2mzx66YH7pcLqVV-otNjmhg#App"
+    /// Where a friend gets the game. Empty until there is a shared download of Slipstream (Strike's link was here, which
+    /// sent friends to the wrong game); set one without a rebuild with
+    /// `defaults write com.spencerlinz.Slipstream downloadLink <url>`.
+    static let downloadLink = ""
 
     /// What an invitation says: how to join for someone who has the game, what to do if theirs is out of date, and
     /// how to get it for someone who hasn't. Short enough to read in a message, in the order it is needed.
@@ -3066,7 +3079,7 @@ final class GameView: MTKView, MTKViewDelegate {
         - If it can't reach my game at all, your copy is from before that worked: get it again from the link below, once.
 
         New to it?
-        1. Download it here: \(link)
+        1. \(link.isEmpty ? "Ask me for the game: I'll send it to you." : "Download it here: \(link)")
         2. Unzip it if your Mac hasn't already, and drag Slipstream into your Applications folder. It has to be in Applications, or it can't update itself later.
         3. Open it. The first time, your Mac will refuse: go to System Settings > Privacy & Security, scroll down and click Open Anyway.
         4. Then open the invitation attached to this message.
@@ -3084,7 +3097,7 @@ final class GameView: MTKView, MTKViewDelegate {
         let address = host.contains(":") ? host : host + (port == NetConfig.defaultPort ? "" : ":\(port)")
         let safeName = playerName.filter { $0.isLetter || $0.isNumber || $0 == " " }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("Join \(safeName.isEmpty ? "my" : safeName + "'s") Slipstream game.slipinvite")
-        try? "strike://join/\(address)\n".write(to: file, atomically: true, encoding: .utf8)
+        try? "slipstream://join/\(address)\n".write(to: file, atomically: true, encoding: .utf8)
         // The download link can be changed without a rebuild: `defaults write com.spencerlinz.Slipstream downloadLink <url>`.
         let text = GameView.inviteText(link: UserDefaults.standard.string(forKey: "downloadLink") ?? GameView.downloadLink)
         if let service = NSSharingService(named: .composeMessage), service.canPerform(withItems: [text, file]) {
@@ -3602,9 +3615,9 @@ final class GameView: MTKView, MTKViewDelegate {
         y += 66
         if game.role != .client {
             if button(ui, "RESTART MATCH", x: x, y: y, w: bw, h: 44, size: 20) {
-                game.startMatch()
-                screen = .playing
-                setCapture(true)
+                // A fresh match of the same kind: on Austin a new royale (dropship, loot, ring), never the team
+                // mode's start, which put everyone at one spawn in a frozen round.
+                if netHost != nil { startOnlineMatch() } else { beginPlaying() }
             }
             y += 56
             if button(ui, "BACK TO THE LOBBY", x: x, y: y, w: bw, h: 44, size: 20) { returnToLobby() }
@@ -3623,8 +3636,6 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         y += 56
         if button(ui, "SETTINGS AND CONTROLS", x: x, y: y, w: bw, h: 44, size: 20) { openSubmenu(.settings, from: .paused) }
-        y += 56
-        if button(ui, "QUIT", x: x, y: y, w: bw, h: 44, size: 20) { NSApp.terminate(nil) }
         y += 62
         sensitivitySlider(ui, x: x, y: y, w: bw)
         ui.text("Also [ and ] while playing", W * 0.5, y + 56, size: 14, color: float4(1, 1, 1, 0.5), align: .center)

@@ -18,6 +18,8 @@ final class HUD {
     var spectate = SpectateStatus()
     /// The picture of a character's portrait, for the cards between rounds.
     var portrait: (String) -> MTLTexture? = { _ in nil }
+    /// The royale map from above (`MapPicture`), for the minimap and the full map.
+    var mapPicture: () -> MTLTexture? = { nil }
     /// There's a chat to show: playing online, with it switched on.
     var chatShown = false
     /// What the player is typing, while they are.

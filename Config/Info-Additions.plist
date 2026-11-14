@@ -17,7 +17,7 @@
 			<string>com.spencerlinz.Slipstream.join</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>strike</string>
+				<string>slipstream</string>
 			</array>
 		</dict>
 	</array>
@@ -25,7 +25,7 @@
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key>
-			<string>com.spencerlinz.strike.invite</string>
+			<string>com.spencerlinz.slipstream.invite</string>
 			<key>UTTypeDescription</key>
 			<string>Slipstream game invitation</string>
 			<key>UTTypeConformsTo</key>
@@ -52,7 +52,7 @@
 			<string>Owner</string>
 			<key>LSItemContentTypes</key>
 			<array>
-				<string>com.spencerlinz.strike.invite</string>
+				<string>com.spencerlinz.slipstream.invite</string>
 			</array>
 		</dict>
 	</array>

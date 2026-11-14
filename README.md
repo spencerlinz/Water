@@ -22,8 +22,10 @@ Strike.
 open build/dd/Build/Products/Release/Slipstream.app
 ```
 
-Needs Xcode and `xcodegen` (`brew install xcodegen`). Unlike Strike, builds are not signed for in-game updates and the
-in-game updater trusts no key: Slipstream has no update channel. Settings and career are stored under Slipstream's own
+Needs Xcode and `xcodegen` (`brew install xcodegen`). `build.sh` signs every build with Slipstream's own update key,
+`~/Library/Application Support/Slipstream/update-signing.key`, made by `Tools/update_key.swift` on the first build
+(Strike's key is never used); its public half is in `Slipstream/Net/UpdatePublicKey.swift`. Keep a copy of the key:
+without it, friends' copies can no longer take your builds from inside the game. Settings and career are stored under Slipstream's own
 bundle id (`com.spencerlinz.Slipstream`), separate from Strike's. LAN games use UDP port 27787 and the Bonjour type
 `_slipstream._udp`, so Slipstream and Strike never see each other's games.
 
@@ -55,6 +57,11 @@ Pick **Austin** as the map and press Play. A hundred players — 32 squads of th
 two bots) — board a dropship
 that crosses the city on a random line at 420 m. Press Space to jump; your squadmates jump with you and follow you down.
 Look down to dive, level to glide.
+
+Loot glows so it can be found: a glow round it and a pool of light under it, and guns, plates II and III, med packs
+and shield packs send up a soft column of light seen from 90 m. Guns glow in the colour of their rounds. The minimap
+and the full map (M) show the city from above: roads, the river, parks, woods and every building, drawn from the
+map itself (`Game/MapPicture.swift`).
 
 Everyone lands with a sidearm and one magazine. Loot lies on floors, rooftops, streets and yards — more of it, and
 better, at the hot places (Downtown, the Capitol, UT, Mueller): guns with a box of their rounds beside them, three kinds
@@ -105,6 +112,18 @@ every snapshot (30 a second) carries the ring and the ship, everyone's kit and h
 the loot goes as an event that's repeated until it's acknowledged. A joiner's own movement is predicted from all of
 the host's movement state, so jumps, slides, wall kicks, mantles and zip lines feel immediate. Both Macs need the
 same build.
+
+**Inviting friends** works as in Strike. In the host's lobby, SHOW MY INTERNET ADDRESS looks up the address to send
+to a friend off your network (forward UDP port 27787 on the router, or use Tailscale or ZeroTier), and INVITE BY
+MESSAGE opens a message with a `.slipinvite` invitation attached: a `slipstream://join/address` link (Slipstream's
+own; Strike keeps `strike://`) that opens the game and joins. The message also says what to do if their copy is
+older, and how to install it if they don't have it. Where to download it goes in that message once there is a
+shared download: `defaults write com.spencerlinz.Slipstream downloadLink <url>`, or `GameView.downloadLink`. Until
+then it says to ask you for the game. Someone who joins with an older build is offered **UPDATE FROM HOST**, which
+fetches only what has changed from the host over the game's own connection, checks it is signed with your key,
+swaps it in, restarts and rejoins (Strike's README, "Updating a friend's game from the host's", explains the safety
+checks; Slipstream's are the same with its own key). Friends need one copy from this version on, installed by hand,
+before updates can reach them.
 
 ## Movement
 

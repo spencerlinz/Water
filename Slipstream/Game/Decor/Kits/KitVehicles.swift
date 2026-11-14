@@ -271,7 +271,9 @@ enum KitVehicles: DecorKit {
     fileprivate static func wheels(_ p: Placer, hw: Float, axles: [Float], dia: Float, width: Float = 0.24, sink s0: Float) {
         let r = dia * 0.5
         for v in axles {
-            p.sym(hw - width, hw, v - r, v + r, s0, dia, .tire)
+            // Two boxes crossed make an eight-sided tyre, round enough from a few metres off.
+            p.sym(hw - width, hw, v - r * 0.72, v + r * 0.72, s0, dia, .tire)
+            p.sym(hw - width, hw, v - r, v + r, r * 0.28, dia - r * 0.28, .tire)
             p.sym(hw, hw + 0.012, v - r * 0.42, v + r * 0.42, r * 0.58, r * 1.42, .hub, solid: false)
         }
     }
@@ -300,7 +302,27 @@ enum KitVehicles: DecorKit {
         let s0 = sink(p), body = Sf(paint)
         wheels(p, hw: hw, axles: [s.axleRear, s.axleFront], dia: s.dia, sink: s0)
         p.vb(-(bw - 0.12), bw - 0.12, 0.15, L - 0.15, s0, s.belly + 0.06, .black)
-        p.vb(-bw, bw, 0.06, L - 0.06, s.belly, s.bodyTop, body)
+        // The body: full height under the cabin, the bonnet and the boot lid sloping down toward the ends.
+        let shoulder = s.bodyTop - 0.14
+        let capFront = Swift.min(s.c1 + s.windshield, L - 0.5), capRear = Swift.max(s.c0 - 0.1, 0.4)
+        p.vb(-bw, bw, 0.06, L - 0.06, s.belly, shoulder, body)
+        p.vb(-bw, bw, capRear, capFront, shoulder, s.bodyTop, body)
+        p.vb(-bw, bw, capFront, L - 0.06, shoulder, s.bodyTop, body, shape: .wedgeNZ)
+        p.vb(-bw, bw, 0.06, capRear, shoulder, s.bodyTop, body, shape: .wedgePZ)
+        // Dark wheel arches behind the tyres, a sill between them, trim along the window line, the door seams,
+        // mirrors and number plates: the details that make a box read as a car.
+        let r = s.dia * 0.5
+        for axle in [s.axleRear, s.axleFront] {
+            p.sym(bw, bw + 0.012, axle - r - 0.07, axle + r + 0.07, r, Swift.min(s.dia + 0.07, shoulder - 0.04), .black, solid: false)
+        }
+        p.sym(bw - 0.02, bw + 0.01, s.axleRear + r + 0.07, s.axleFront - r - 0.07, s.belly - 0.02, s.belly + 0.09, .black, solid: false)
+        p.sym(bw, bw + 0.01, capRear, capFront, s.bodyTop - 0.035, s.bodyTop + 0.01, .black, solid: false)
+        for seam in [s.c1 + 0.02, (s.c0 + s.c1) * 0.5] {
+            p.sym(bw, bw + 0.008, seam - 0.008, seam + 0.008, s.belly + 0.1, s.bodyTop - 0.04, .black, solid: false)
+        }
+        p.sym(bw, bw + 0.15, s.c1 + 0.04, s.c1 + 0.2, s.bodyTop + 0.03, s.bodyTop + 0.15, body, solid: false)
+        p.vb(-0.26, 0.26, L, L + 0.012, s.belly + 0.04, s.belly + 0.17, .white, solid: false)
+        p.vb(-0.26, 0.26, -0.012, 0, s.belly + 0.04, s.belly + 0.17, .white, solid: false)
         p.vb(-(bw + 0.02), bw + 0.02, 0, 0.16, s.belly - 0.02, s.belly + 0.26, .bumper)
         p.vb(-(bw + 0.02), bw + 0.02, L - 0.16, L, s.belly - 0.02, s.belly + 0.26, .bumper)
         // Glasshouse, roof, pillar, windscreen and rear window.

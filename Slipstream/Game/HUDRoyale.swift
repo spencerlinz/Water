@@ -78,6 +78,14 @@ extension HUD {
         let scale = size / span
         func at(_ q: float2) -> float2 { float2(ox + size * 0.5 + (q.x - center.x) * scale, oy + size * 0.5 + (q.y - center.z) * scale) }
         ui.rect(ox, oy, size, size, float4(0.05, 0.07, 0.09, 0.72))
+        if let pic = mapPicture() {
+            // The 700 m round the player, cut from the map picture.
+            let L = r.layout.playable
+            let mapSpan = Swift.max(L.max.x - L.min.x, L.max.z - L.min.z)
+            let u0 = float2((center.x - span * 0.5 - L.min.x) / mapSpan, (center.z - span * 0.5 - L.min.z) / mapSpan)
+            let u1 = u0 + float2(repeating: span / mapSpan)
+            ui.image(pic, ox, oy, size, size, tint: float4(1, 1, 1, 0.92), uv0: u0, uv1: u1)
+        }
         ui.frame(ox, oy, size, size, 1.5, float4(1, 1, 1, 0.25))
         drawRings(ui, r, at: at, scale: scale, clip: (ox, oy, size, size))
         for poi in r.layout.pois {
@@ -125,19 +133,10 @@ extension HUD {
         let scale = side / span
         func at(_ q: float2) -> float2 { float2(ox + (q.x - L.min.x) * scale, oy + (q.y - L.min.z) * scale) }
         ui.rect(ox, oy, side, side, float4(0.06, 0.08, 0.1, 0.86))
-        // The ground, coarsely: water blue, high ground lighter.
-        let n = small ? 40 : 64
-        let cell = side / Float(n)
-        for j in 0..<n {
-            for i in 0..<n {
-                let x = L.min.x + (Float(i) + 0.5) / Float(n) * span, z = L.min.z + (Float(j) + 0.5) / Float(n) * span
-                if game.world.waterLevel(x, z) != nil {
-                    ui.rect(ox + Float(i) * cell, oy + Float(j) * cell, cell + 0.5, cell + 0.5, float4(0.12, 0.3, 0.45, 0.9))
-                } else if let t = game.world.terrain {
-                    let h = saturate(t.height(x, z) / Swift.max(t.maxHeight, 1))
-                    ui.rect(ox + Float(i) * cell, oy + Float(j) * cell, cell + 0.5, cell + 0.5, float4(0.2 + h * 0.25, 0.24 + h * 0.22, 0.18 + h * 0.15, 0.85))
-                }
-            }
+        if let pic = mapPicture() {
+            ui.image(pic, ox, oy, side, side)
+        } else {
+            drawCoarseGround(ui, L, ox: ox, oy: oy, side: side, span: span, small: small)
         }
         ui.frame(ox, oy, side, side, 2, float4(1, 1, 1, 0.3))
         // The ship's line.
@@ -154,6 +153,23 @@ extension HUD {
             ui.disc(at(float2(s.pos.x, s.pos.z)), s === p ? 6 : 4.5, squadColor(s))
         }
         if !small { ui.text("MAP", ox + side * 0.5, oy - 30, size: 22, align: .center) }
+    }
+
+    /// Without the picture: the ground coarsely, water blue and high ground lighter.
+    private func drawCoarseGround(_ ui: UIBatch, _ L: AABB, ox: Float, oy: Float, side: Float, span: Float, small: Bool) {
+        let n = small ? 40 : 64
+        let cell = side / Float(n)
+        for j in 0..<n {
+            for i in 0..<n {
+                let x = L.min.x + (Float(i) + 0.5) / Float(n) * span, z = L.min.z + (Float(j) + 0.5) / Float(n) * span
+                if game.world.waterLevel(x, z) != nil {
+                    ui.rect(ox + Float(i) * cell, oy + Float(j) * cell, cell + 0.5, cell + 0.5, float4(0.12, 0.3, 0.45, 0.9))
+                } else if let t = game.world.terrain {
+                    let h = saturate(t.height(x, z) / Swift.max(t.maxHeight, 1))
+                    ui.rect(ox + Float(i) * cell, oy + Float(j) * cell, cell + 0.5, cell + 0.5, float4(0.2 + h * 0.25, 0.24 + h * 0.22, 0.18 + h * 0.15, 0.85))
+                }
+            }
+        }
     }
 
     // MARK: squad and vitals

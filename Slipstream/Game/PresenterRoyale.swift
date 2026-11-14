@@ -53,33 +53,51 @@ extension Presenter {
         let eye = f.eye
         let right = float3(cos(f.yaw), 0, -sin(f.yaw))
 
-        // Loot near enough to matter, each with a small glow in its colour so it reads from across a room.
-        r.eachLoot(near: eye, within: 45) { i in
+        // Loot: the thing itself within 45 m, and light that makes it read from further: a glow round it, a pool of
+        // light on the ground under it, and for the things worth a detour (guns, plates, big heals) a soft column of
+        // light standing up from it, seen from 90 m. Guns glow in the colour of the rounds they take.
+        let up = float3(0, 1, 0)
+        let pulse = 0.85 + 0.15 * sin(game.time * 3)
+        r.eachLoot(near: eye, within: 90) { i in
             let item = r.loot[i]
-            let light = float4(0.06, 0.06, 0.06, 0.85)
-            let lift = float3(0, 0.03, 0)
-            let spin = Float(i % 16) * 0.4
-            if item.type == .gun {
-                let def = WeaponDef.def(item.gun)
-                let m = float4x4(translation: item.pos + float3(0, 0.05, 0)) * float4x4(rotationY: spin) * float4x4(rotationX: .pi / 2) * def.align
-                f.items.append(DrawItem(model: weaponModels[item.gun.rawValue], matrix: m, baked: light, castsShadow: false))
-            } else {
-                let plate = item.type == .plate1 || item.type == .plate2 || item.type == .plate3
-                let s: Float = plate ? 0.55 : 0.32
-                let m = float4x4(translation: item.pos + lift) * float4x4(rotationY: spin) * float4x4(scale: float3(s, plate ? 0.25 : s, s)) * lootBoxAlign
-                f.items.append(DrawItem(model: lootBox, matrix: m, baked: light, tint: item.type.color, castsShadow: false))
-            }
-            let c = item.type.color
             let d = length(item.pos - eye)
-            let glow = 0.5 * saturate(1 - d / 45)
-            let up = float3(0, 1, 0)
-            let base = item.pos + float3(0, 0.25, 0)
-            let w = right * 0.22, h = up * 0.5
-            func v(_ p: float3, _ a: Float, _ b: Float) -> ParticleVertex {
-                ParticleVertex(px: p.x, py: p.y, pz: p.z, u: a, v: b, mode: 0, r: c.x * glow, g: c.y * glow, b: c.z * glow, a: 0)
+            if d < 45 {
+                let light = float4(0.06, 0.06, 0.06, 0.85)
+                let spin = Float(i % 16) * 0.4
+                if item.type == .gun {
+                    let def = WeaponDef.def(item.gun)
+                    let m = float4x4(translation: item.pos + float3(0, 0.06, 0)) * float4x4(rotationY: spin) * float4x4(rotationX: .pi / 2) * float4x4(scale: float3(repeating: 1.12)) * def.align
+                    f.items.append(DrawItem(model: weaponModels[item.gun.rawValue], matrix: m, baked: light, castsShadow: false))
+                } else {
+                    let plate = item.type == .plate1 || item.type == .plate2 || item.type == .plate3
+                    let sc: Float = plate ? 0.62 : 0.4
+                    let m = float4x4(translation: item.pos + float3(0, 0.03, 0)) * float4x4(rotationY: spin) * float4x4(scale: float3(sc, plate ? 0.28 : sc, sc)) * lootBoxAlign
+                    f.items.append(DrawItem(model: lootBox, matrix: m, baked: light, tint: item.type.color, castsShadow: false))
+                }
             }
-            let a = v(base - w + h, 0, 0), b = v(base + w + h, 1, 0), cc = v(base + w - h, 1, 1), dd = v(base - w - h, 0, 1)
-            f.particles.append(contentsOf: [a, b, cc, a, cc, dd])
+            let c = item.type == .gun ? AmmoType.of(item.gun).loot.color : item.type.color
+            let near = saturate(1 - d / 90)
+            func quad(_ center: float3, _ ax: float3, _ ay: float3, mode: Float, _ k: Float, u0: Float = 0, u1: Float = 1) {
+                func v(_ p: float3, _ u: Float, _ vv: Float) -> ParticleVertex {
+                    ParticleVertex(px: p.x, py: p.y, pz: p.z, u: u, v: vv, mode: mode, r: c.x * k, g: c.y * k, b: c.z * k, a: 0)
+                }
+                let a = v(center - ax + ay, u0, 0), b = v(center + ax + ay, u0, 1), cc = v(center + ax - ay, u1, 1), dd = v(center - ax - ay, u1, 0)
+                f.particles.append(contentsOf: [a, b, cc, a, cc, dd])
+            }
+            // Glow round it, a little larger as it gets further so it stays a few pixels across.
+            let g = (0.55 + 0.25 * saturate(d / 40)) * pulse
+            if d < 60 { quad(item.pos + float3(0, 0.22, 0), right * g * 0.5, up * g * 0.5, mode: 0, 3.2 * saturate(1 - d / 60)) }
+            // A pool of light on the ground.
+            if d < 35 { quad(item.pos + float3(0, 0.03, 0), float3(0.7, 0, 0), float3(0, 0, 0.7), mode: 0, 1.6 * saturate(1 - d / 35)) }
+            // The column, for what's worth a detour: soft across, fading out toward the top.
+            let worth = item.type == .gun || item.type == .plate2 || item.type == .plate3 || item.type == .medpack || item.type == .battery
+            if worth {
+                let hgt: Float = 2.6
+                let w = right * (0.12 + 0.004 * d)
+                let mid = item.pos + up * (hgt * 0.5)
+                // Mode 1: soft across its width (v), fading in from the top end (u = 0 there).
+                quad(mid, w, up * (hgt * 0.5), mode: 1, 3.0 * (0.35 + 0.65 * near) * pulse, u0: 0, u1: 1)
+            }
         }
 
         // The ring's wall, where it passes near: a glowing curtain from below the ground to high in the sky.
@@ -89,18 +107,33 @@ extension Presenter {
         if distToWall < 600 && rad > 1 {
             let facing = atan2(toEye.y, toEye.x)
             let span = Swift.min(Float.pi, 900 / rad)
-            let n = 48
-            let col = float3(0.25, 0.55, 1.0) * 0.18
+            // An energy field rather than a flat sheet: brightest along the ground and fading out high up, with slow bands
+            // of light rising through it and drifting along, and a bright seam where it meets the ground.
+            let n = 96
+            let col = float3(0.25, 0.55, 1.0) * 0.22
+            let t = game.time
+            let rows: [Float] = [-20, 0, 1.2, 6, 18, 45, 110, 260, 600]
+            let fade: [Float] = [1.0, 1.0, 1.0, 0.8, 0.55, 0.36, 0.2, 0.08, 0]
+            func shimmer(_ arc: Float, _ y: Float) -> Float {
+                0.72 + 0.18 * sin(arc * 0.11 + t * 0.9) + 0.14 * sin(y * 0.09 - t * 1.6 + arc * 0.02)
+            }
             for k in 0..<n {
                 let a0 = facing - span + 2 * span * Float(k) / Float(n)
                 let a1 = facing - span + 2 * span * Float(k + 1) / Float(n)
                 let p0 = c + float2(cos(a0), sin(a0)) * rad, p1 = c + float2(cos(a1), sin(a1)) * rad
-                let lo: Float = -20, hi: Float = 600
-                func v(_ p: float2, _ y: Float) -> ParticleVertex {
-                    ParticleVertex(px: p.x, py: y, pz: p.y, u: 0.5, v: 0.5, mode: 3, r: col.x, g: col.y, b: col.z, a: 0)
+                let g0 = game.world.terrain?.height(p0.x, p0.y) ?? 0, g1 = game.world.terrain?.height(p1.x, p1.y) ?? 0
+                func v(_ p: float2, _ y: Float, _ k: Float) -> ParticleVertex {
+                    ParticleVertex(px: p.x, py: y, pz: p.y, u: 0.5, v: 0.5, mode: 3, r: col.x * k, g: col.y * k, b: col.z * k, a: 0)
                 }
-                let a = v(p0, lo), b = v(p1, lo), cc = v(p1, hi), dd = v(p0, hi)
-                f.particles.append(contentsOf: [a, b, cc, a, cc, dd])
+                for row in 0..<(rows.count - 1) {
+                    let y0 = rows[row], y1 = rows[row + 1]
+                    let k00 = fade[row] * shimmer(a0 * rad, y0), k10 = fade[row] * shimmer(a1 * rad, y0)
+                    let k01 = fade[row + 1] * shimmer(a0 * rad, y1), k11 = fade[row + 1] * shimmer(a1 * rad, y1)
+                    // The seam: the first metre above the ground glows twice as bright.
+                    let seam: Float = row == 1 ? 2.2 : 1
+                    let a = v(p0, g0 + y0, k00 * seam), b = v(p1, g1 + y0, k10 * seam), cc = v(p1, g1 + y1, k11 * seam), dd = v(p0, g0 + y1, k01 * seam)
+                    f.particles.append(contentsOf: [a, b, cc, a, cc, dd])
+                }
             }
         }
 

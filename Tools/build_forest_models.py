@@ -166,6 +166,46 @@ def broadleaf(name, seed, h, spread, fork, girth, clumps, tint, bark, tall=0.62,
     finish(m, spread * 1.5, tint, gamma)
 
 
+def live_oak(name, seed, h, spread, fork, girth, tint):
+    """A Texas live oak: a short, thick trunk that splits low into long limbs reaching out and up, and a broad dome of
+    many clumps over them, wider than it is tall, its underside ragged rather than cut flat, so it reads as a tree
+    and not an umbrella."""
+    m = cl.Mesh(name)
+    m.images["leaf"], m.images["bark"] = LEAF, BARK
+    rng = random.Random(seed)
+    lean = rng.uniform(0, 6.28)
+    lx, lz = math.cos(lean), math.sin(lean)
+    t = [v(0, 0, 0), v(0.05 * lx, fork * 0.5, 0.05 * lz), v(0.12 * lx, fork, 0.12 * lz)]
+    cl.trunk(m, "bark", t, girth, girth * 0.7, sides=10)
+    tips = []
+    for k in range(7):
+        a = lean + k * 0.9 + rng.uniform(-0.25, 0.25)
+        reach = spread * rng.uniform(0.55, 0.8)
+        rise = (h - fork) * rng.uniform(0.25, 0.5)
+        mid = t[-1] + v(math.cos(a) * reach * 0.45, rise * 0.35, math.sin(a) * reach * 0.45)
+        tip = t[-1] + v(math.cos(a) * reach, rise, math.sin(a) * reach)
+        cl.trunk(m, "bark", [t[-1], mid, tip], girth * 0.45, girth * 0.1, sides=7)
+        tips.append(tip)
+    # The dome: clumps spread by the golden angle, higher toward the middle, a few hanging lower at the rim.
+    n = 46
+    for k in range(n):
+        a = lean + k * 2.39996
+        d = spread * (0.1 + 0.9 * math.sqrt((k + 0.5) / n))
+        dome = 1 - (d / spread) ** 2
+        y = fork + (h - fork) * (0.38 + 0.55 * dome) + rng.uniform(-0.45, 0.45)
+        if d > spread * 0.75 and rng.random() < 0.35:
+            y -= rng.uniform(0.5, 1.2)
+        rad = spread * rng.uniform(0.19, 0.3)
+        cl.foliage_blob(m, "leaf", (math.cos(a) * d, y, math.sin(a) * d), (rad, rad * rng.uniform(0.55, 0.8), rad), seed + 10 + k,
+                        stacks=6, slices=9, bump=0.45, tex=(4.0, 2.4), fine=1.0)
+    # Clumps round the limbs' ends fill the crown out from inside, so you don't see through it to the sky.
+    for k, tip in enumerate(tips):
+        rad = spread * 0.26
+        cl.foliage_blob(m, "leaf", (float(tip[0]), float(tip[1]) + rad * 0.3, float(tip[2])), (rad, rad * 0.6, rad), seed + 90 + k,
+                        stacks=6, slices=9, bump=0.45, tex=(4.0, 2.4), fine=1.0)
+    finish(m, spread * 1.5, tint, 0.7)
+
+
 def bush(name, seed, spread, tint):
     m = cl.Mesh(name)
     m.images["leaf"] = LEAF
@@ -311,6 +351,11 @@ def dirt():
 
 
 def main():
+    # ONLY=fr_oak_a remakes just that one.
+    only = os.environ.get("ONLY")
+    if only == "fr_oak_a":
+        live_oak("fr_oak_a", 23, 9.0, 6.0, 2.3, 0.45, (0.30, 0.42, 0.19))
+        return
     forest_floor()
     gravel()
     dirt()
@@ -321,7 +366,7 @@ def main():
     pine("fr_pine_b", 12, 12.5, 2.9, (0.30, 0.42, 0.21))
     broadleaf("fr_birch_a", 7, 11.0, 2.6, 4.2, 0.15, 11, (0.56, 0.68, 0.28), BIRCH, tall=0.8, gamma=0.62)
     broadleaf("fr_birch_b", 19, 9.0, 2.2, 3.4, 0.13, 9, (0.60, 0.70, 0.26), BIRCH, tall=0.8, gamma=0.62)
-    broadleaf("fr_oak_a", 23, 10.5, 4.6, 2.6, 0.42, 16, (0.36, 0.50, 0.21), BARK)
+    live_oak("fr_oak_a", 23, 9.0, 6.0, 2.3, 0.45, (0.30, 0.42, 0.19))
     bush("fr_bush_a", 2, 1.25, (0.33, 0.48, 0.21))
     bush("fr_bush_b", 9, 0.9, (0.40, 0.52, 0.22))
     boulder("fr_rock_a", 4, (1.5, 1.2, 1.1))

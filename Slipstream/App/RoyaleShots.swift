@@ -18,6 +18,9 @@ enum RoyaleShots {
         game.setupRoyale(player: CharacterRoster.fallback, squads: 8, size: 3, seed: 3, pace: 0.6)
         let presenter = Presenter(game: game, renderer: renderer, staticItems: items)
         let hud = HUD(game: game)
+        hud.inputName = { InputCode.label(ControlSettings().keyboardCode($0)) }
+        let mapPicture = MapPicture.make(device: renderer.device, game: game)
+        hud.mapPicture = { mapPicture }
         let frame = RenderFrame()
         var shot = 0
         func snap(_ name: String, map showMap: Bool = false) {
@@ -58,6 +61,26 @@ enum RoyaleShots {
         run(20)
         snap("looting")
         snap("full_map", map: true)
+        // Loot on open ground, from near, middling and far: how well it stands out.
+        if let gun = r.loot.indices.filter({ i in
+            let it = r.loot[i]
+            let ground = game.world.terrain?.height(it.pos.x, it.pos.z) ?? 0
+            return !it.taken && it.type == .gun && abs(it.pos.y - ground) < 0.4
+        }).min(by: { length(r.loot[$0].pos - p.pos) < length(r.loot[$1].pos - p.pos) }) {
+            let target = r.loot[gun].pos
+            let saved = (p.pos, p.yaw, p.pitch)
+            for (name, d) in [("loot_near", Float(5)), ("loot_mid", 18), ("loot_far", 45)] {
+                var at = target + float3(d * 0.8, 0, d * 0.6)
+                at.y = game.world.groundHeight(at: at + float3(0, 3, 0))
+                p.pos = at
+                let to = target - p.eye
+                p.yaw = atan2(-to.x, -to.z)
+                p.pitch = atan2(to.y, length(float2(to.x, to.z)))
+                presenter.buildFrame(frame, dt: 1 / 60)
+                snap(name)
+            }
+            (p.pos, p.yaw, p.pitch) = saved
+        }
         run(600, until: { game.soldiers.contains { $0.alive && $0 !== p && game.isEnemy($0, p) && length($0.pos - p.pos) < 40 } })
         snap("contact")
         run(1500, until: { r.phase == .ended || !p.alive })
@@ -82,6 +105,7 @@ enum MatchBench {
         game.setupRoyale(player: CharacterRoster.fallback, size: 3, players: Game.royalePlayers, seed: RoyaleSim.arg("--seed").flatMap(UInt64.init) ?? 5)
         let presenter = Presenter(game: game, renderer: renderer, staticItems: items)
         let hud = HUD(game: game)
+        hud.inputName = { InputCode.label(ControlSettings().keyboardCode($0)) }
         let frame = RenderFrame()
         let r = game.royale!
         var stats: [String: (cpu: [Double], gpu: [Double], frame: [Double])] = [:]

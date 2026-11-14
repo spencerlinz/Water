@@ -527,7 +527,7 @@ final class DecorContext {
     var propsAdded = 0
     var lootAdded = 0
     /// Soft limits a section should stay under; `--decor-check` reports against them.
-    static let boxBudget = 100_000
+    static let boxBudget = 110_000
     static let propBudget = 3_000
     let lootBudget = 120
     /// Spots worth a picture: `--section-shots` looks at these (set with `showcase`).

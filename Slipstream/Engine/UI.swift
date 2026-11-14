@@ -182,9 +182,11 @@ final class UIBatch {
     }
 
     /// A whole picture, tone mapped from the renderer's linear colour. Whatever is drawn after it lands on top.
-    func image(_ texture: MTLTexture, _ x: Float, _ y: Float, _ w: Float, _ h: Float, tint: float4 = float4(1, 1, 1, 1)) {
+    /// `uv0` to `uv1` is the part of the picture shown (all of it by default).
+    func image(_ texture: MTLTexture, _ x: Float, _ y: Float, _ w: Float, _ h: Float, tint: float4 = float4(1, 1, 1, 1),
+               uv0: float2 = float2(0, 0), uv1: float2 = float2(1, 1)) {
         let start = vertices.count
-        quad(float2(x, y), float2(x + w, y), float2(x + w, y + h), float2(x, y + h), color: tint, uv0: float2(0, 0), uv1: float2(1, 1))
+        quad(float2(x, y), float2(x + w, y), float2(x + w, y + h), float2(x, y + h), color: tint, uv0: uv0, uv1: uv1)
         imageRuns.append((start, vertices.count - start, texture))
     }
 

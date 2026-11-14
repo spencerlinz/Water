@@ -109,6 +109,25 @@ enum ReviveTest {
         shoot(a, times: 30)
         check("alone: killed outright", !a.alive)
 
+        // Shields found are full; one dropped for a better one keeps what it had left.
+        reset()
+        a.kit.plate = 0
+        a.kit.shield = 0
+        // Clear what the earlier checks left lying here (the dead drop their kit), so Use finds the plate.
+        r.eachLoot(near: a.pos, within: 4) { r.loot[$0].taken = true }
+        r.addLoot(LootItem(type: .plate3, pos: a.pos))
+        _ = game.royaleUse(a)
+        check("a purple plate found is full: all three bars", a.kit.plate == 3 && a.kit.shield == 75, String(format: "level %d, %.0f", a.kit.plate, a.kit.shield))
+        a.kit.plate = 1
+        a.kit.shield = 10
+        let before = r.loot.count
+        r.eachLoot(near: a.pos, within: 4) { r.loot[$0].taken = true }
+        r.addLoot(LootItem(type: .plate2, pos: a.pos))
+        _ = game.royaleUse(a)
+        let dropped = r.loot.count > before + 1 ? r.loot[r.loot.count - 1] : nil
+        check("a blue plate found is full", a.kit.plate == 2 && a.kit.shield == 50, String(format: "level %d, %.0f", a.kit.plate, a.kit.shield))
+        check("the plate swapped out keeps its 10", dropped?.type == .plate1 && dropped?.plateCharge == 10, "\(dropped?.plateCharge ?? -1)")
+
         print(failures == 0 ? "ALL REVIVE CHECKS PASSED" : "\(failures) FAILED")
         return failures == 0
     }

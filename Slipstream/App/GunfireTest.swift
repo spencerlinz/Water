@@ -1,0 +1,165 @@
+import Foundation
+import simd
+
+/// `--gunfire-test [--wav <dir>]`: how gunfire sounds in a busy royale, rendered offline (nothing reaches the speakers).
+///
+/// - Direction: one AK shot 12 m to the right, then to the left, then with the listener turned to face it. The ear on
+///   the shot's side has to be clearly louder over its first 60 ms, the part of a shot you place it by.
+/// - Wash: ten seconds of a royale's worth of fights at 20, 60, 200, 450, 900 and 2000 m. Gunfire should come in
+///   distinct shots with gaps between them, not a constant roar: the spread between loud and quiet moments, and how
+///   much of the time is near the top.
+/// - Distance: the fights 200 m and further off, together, against one burst 25 m away. Far fights should sit well
+///   under a near one, not pile up to match it.
+/// With `--wav`, writes the renders as stereo WAVs to listen to.
+enum GunfireTest {
+    static func run(wavDirectory: String?) -> Bool {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool, _ detail: String) {
+            print("\(ok ? "PASS" : "FAIL")  \(name)  \(detail)")
+            if !ok { failures += 1 }
+        }
+        func db(_ v: Double) -> Double { 10 * log10(Swift.max(v, 1e-14)) }
+        let frame = 1.0 / 60
+
+        /// A scene played a frame at a time: `events(frameIndex, audio)` makes its sounds.
+        func render(seconds: Double, facing: float3 = float3(0, 0, -1), _ events: (Int, AudioSystem) -> Void) -> (l: [Float], r: [Float]) {
+            let audio = AudioSystem(offline: true)
+            var l: [Float] = [], r: [Float] = []
+            for f in 0..<Int(seconds / frame) {
+                audio.setListener(position: .zero, forward: facing, dt: Float(frame))
+                events(f, audio)
+                let out = audio.renderStereo(seconds: frame)
+                l += out.left
+                r += out.right
+            }
+            return (l, r)
+        }
+        func energy(_ a: ArraySlice<Float>) -> Double { a.reduce(0) { $0 + Double($1 * $1) } / Double(Swift.max(a.count, 1)) }
+        func onset(_ s: (l: [Float], r: [Float])) -> Int? {
+            s.l.indices.first { abs(s.l[$0]) > 1e-3 || abs(s.r[$0]) > 1e-3 }
+        }
+        func write(_ name: String, _ s: (l: [Float], r: [Float])) {
+            guard let dir = wavDirectory else { return }
+            AudioSystem.writeWAV(left: s.l, right: s.r, to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".wav"))
+        }
+
+        // Direction: how the two ears differ over the first 60 ms of a shot. The ear nearer it hears it first (by up
+        // to about 0.7 ms) and, in its highs, louder: the head shadows the far ear.
+        func ears(_ at: float3, facing: float3 = float3(0, 0, -1)) -> (level: Double, highs: Double, lead: Double) {
+            let s = render(seconds: 0.8, facing: facing) { f, a in if f == 3 { a.handle(.shot(.rifle, at - float3(0, 1.4, 0), own: false)) } }
+            guard let o = onset(s) else { return (0, 0, 0) }
+            let n = Int(0.06 * AudioSystem.sampleRate)
+            let a = Swift.max(o - 64, 1), e = Swift.min(o + n, s.l.count)
+            let level = db(energy(s.r[a..<e])) - db(energy(s.l[a..<e]))
+            let hl = (a..<e).map { s.l[$0] - s.l[$0 - 1] }, hr = (a..<e).map { s.r[$0] - s.r[$0 - 1] }
+            let highs = db(energy(hr[...])) - db(energy(hl[...]))
+            // The lag (in samples, within 1 ms) that best lines the left ear up with the right: positive when the
+            // right hears it first.
+            var best = 0, bestSum = -Double.infinity
+            let maxLag = Int(0.001 * AudioSystem.sampleRate)
+            for lag in -maxLag...maxLag {
+                var sum = 0.0
+                for i in Swift.max(0, -lag)..<Swift.min(hl.count, hl.count - lag) { sum += Double(hr[i] * hl[i + lag]) }
+                if sum > bestSum { bestSum = sum; best = lag }
+            }
+            return (level, highs, Double(best) / AudioSystem.sampleRate * 1000)
+        }
+        let right = ears(float3(12, 1.4, 0)), left = ears(float3(-12, 1.4, 0)), ahead = ears(float3(12, 1.4, 0), facing: float3(1, 0, 0))
+        for (name, e) in [("right", right), ("left", left), ("ahead", ahead)] {
+            print(String(format: "      shot %@: right ear %+.1f dB overall, %+.1f dB in the highs, heard %+.2f ms sooner", name, e.level, e.highs, e.lead))
+        }
+        check("a shot to the right: the right ear hears it first and its highs louder", right.lead > 0.3 && right.highs > 6, String(format: "%+.2f ms, %+.1f dB", right.lead, right.highs))
+        check("a shot to the left: the left ear hears it first and its highs louder", left.lead < -0.3 && left.highs < -6, String(format: "%+.2f ms, %+.1f dB", left.lead, left.highs))
+        check("turned to face it, it's in the middle", abs(ahead.highs) < 3 && abs(ahead.lead) < 0.15, String(format: "%+.2f ms, %+.1f dB", ahead.lead, ahead.highs))
+
+        // A royale's fights: two shooters each, in bursts, from all round. A fixed sequence, the same every run.
+        var seed: UInt64 = 12345
+        func rnd() -> Float {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Float(seed >> 40) / Float(1 << 24)
+        }
+        struct Shooter { var pos: float3; var kind: WeaponKind; var interval: Float; var burstLeft: Float; var pause: Float; var next: Float }
+        func fights(_ distances: [Float]) -> [Shooter] {
+            let kinds: [WeaponKind] = [.rifle, .carbine, .smg, .machineGun, .marksman, .heavyPistol]
+            let intervals: [Float] = [0.1, 0.085, 0.075, 0.09, 0.45, 0.35]
+            var out: [Shooter] = []
+            for (k, d) in distances.enumerated() {
+                let a = Float(k) * 2.1 + 0.4
+                for side in 0..<2 {
+                    let p = float3(cos(a), 0, sin(a)) * d + float3(Float(side) * 18 - 9, 1.4, Float(side) * 7)
+                    let w = (k * 2 + side) % kinds.count
+                    out.append(Shooter(pos: p, kind: kinds[w], interval: intervals[w], burstLeft: 0, pause: rnd() * 1.2, next: 0))
+                }
+            }
+            return out
+        }
+        func battle(_ distances: [Float], seconds: Double = 10, extra: ((Int, AudioSystem) -> Void)? = nil) -> (l: [Float], r: [Float]) {
+            seed = 12345
+            var shooters = fights(distances)
+            return render(seconds: seconds) { f, audio in
+                let t = Float(Double(f) * frame)
+                for i in shooters.indices {
+                    if shooters[i].pause > 0 {
+                        shooters[i].pause -= Float(frame)
+                        if shooters[i].pause <= 0 { shooters[i].burstLeft = 0.3 + rnd() * 0.9 }
+                        continue
+                    }
+                    if t >= shooters[i].next {
+                        audio.handle(.shot(shooters[i].kind, shooters[i].pos - float3(0, 1.4, 0), own: false))
+                        shooters[i].next = t + shooters[i].interval
+                    }
+                    shooters[i].burstLeft -= Float(frame)
+                    if shooters[i].burstLeft <= 0 { shooters[i].pause = 0.4 + rnd() * 1.4 }
+                }
+                extra?(f, audio)
+            }
+        }
+        func windows(_ s: (l: [Float], r: [Float])) -> [Double] {
+            let n = Int(0.01 * AudioSystem.sampleRate)
+            return stride(from: 0, to: s.l.count - n, by: n).map { db((energy(s.l[$0..<($0 + n)]) + energy(s.r[$0..<($0 + n)])) / 2) }
+        }
+        func percentile(_ v: [Double], _ p: Double) -> Double {
+            let s = v.sorted()
+            return s[Swift.min(s.count - 1, Int(Double(s.count) * p))]
+        }
+
+        let all = battle([20, 60, 200, 450, 900, 2000])
+        write("battle", all)
+        let w = Array(windows(all).dropFirst(100))   // after the first second, once every fight has started
+        let p95 = percentile(w, 0.95), p10 = percentile(w, 0.1)
+        let nearTop = Double(w.filter { $0 > p95 - 10 }.count) / Double(w.count)
+        print(String(format: "      battle: loud moments %.1f dB, quiet moments %.1f dB, %.0f%% of the time within 10 dB of the loud ones", p95, p10, nearTop * 100))
+        // Before the overhaul this was 5.5 dB: a roar that never let up.
+        check("gunfire comes in distinct shots, not a roar", p95 - p10 > 18, String(format: "%.1f dB between loud and quiet", p95 - p10))
+
+        // One shot every half second from 15 m to the right, in the middle of all that: over the 110 ms after each is
+        // fired, are its highs still clearly louder in the right ear? Before the overhaul the battle buried them.
+        let target = float3(15, 0, 0)
+        let shotFrames = Array(stride(from: 90, to: 570, by: 30))
+        let marked = battle([20, 60, 200, 450, 900, 2000], extra: { f, a in if shotFrames.contains(f) { a.handle(.shot(.rifle, target, own: false)) } })
+        write("battle_with_shot_to_the_right", marked)
+        let span = Int(0.11 * AudioSystem.sampleRate), perFrame = Int(frame * AudioSystem.sampleRate)
+        var lr = 0.0, ll = 0.0
+        for f in shotFrames {
+            let a = f * perFrame + 1, e = Swift.min(a + span, marked.l.count)
+            for i in a..<e {
+                let dl = Double(marked.l[i] - marked.l[i - 1]), dr = Double(marked.r[i] - marked.r[i - 1])
+                ll += dl * dl
+                lr += dr * dr
+            }
+        }
+        let inBattle = db(lr) - db(ll)
+        check("in the battle, the shot to the right still sounds from the right", inBattle > 6, String(format: "right ear %+.1f dB in the highs", inBattle))
+
+        let far = battle([200, 450, 900, 2000], seconds: 6)
+        write("far_fights", far)
+        let near = render(seconds: 1.5) { f, a in if f % 6 == 0 && f < 36 { a.handle(.shot(.rifle, float3(25, 0, 0), own: false)) } }
+        write("one_burst_25m", near)
+        let farLevel = db(energy(far.l[...]) + energy(far.r[...]))
+        let nearLevel = db(energy(near.l[0..<Int(0.6 * AudioSystem.sampleRate)]) + energy(near.r[0..<Int(0.6 * AudioSystem.sampleRate)]))
+        check("far fights together sit well under one burst 25 m away", nearLevel - farLevel > 12, String(format: "burst %.1f dB, far fights %.1f dB", nearLevel, farLevel))
+
+        print(failures == 0 ? "ALL GUNFIRE CHECKS PASSED" : "\(failures) FAILED")
+        return failures == 0
+    }
+}

@@ -57,7 +57,7 @@ extension Presenter {
         // light on the ground under it, and for the things worth a detour (guns, plates, big heals) a soft column of
         // light standing up from it, seen from 90 m. Guns glow in the colour of the rounds they take.
         let up = float3(0, 1, 0)
-        let pulse = 0.85 + 0.15 * sin(game.time * 3)
+        let pulse = 0.92 + 0.08 * sin(game.time * 3)
         r.eachLoot(near: eye, within: 90) { i in
             let item = r.loot[i]
             let d = length(item.pos - eye)
@@ -76,7 +76,6 @@ extension Presenter {
                 }
             }
             let c = item.type == .gun ? AmmoType.of(item.gun).loot.color : item.type.color
-            let near = saturate(1 - d / 90)
             func quad(_ center: float3, _ ax: float3, _ ay: float3, mode: Float, _ k: Float, u0: Float = 0, u1: Float = 1) {
                 func v(_ p: float3, _ u: Float, _ vv: Float) -> ParticleVertex {
                     ParticleVertex(px: p.x, py: p.y, pz: p.z, u: u, v: vv, mode: mode, r: c.x * k, g: c.y * k, b: c.z * k, a: 0)
@@ -85,18 +84,19 @@ extension Presenter {
                 f.particles.append(contentsOf: [a, b, cc, a, cc, dd])
             }
             // Glow round it, a little larger as it gets further so it stays a few pixels across.
-            let g = (0.55 + 0.25 * saturate(d / 40)) * pulse
-            if d < 60 { quad(item.pos + float3(0, 0.22, 0), right * g * 0.5, up * g * 0.5, mode: 0, 3.2 * saturate(1 - d / 60)) }
+            let g = (0.45 + 0.2 * saturate(d / 40)) * pulse
+            if d < 60 { quad(item.pos + float3(0, 0.22, 0), right * g * 0.5, up * g * 0.5, mode: 0, 0.9 * saturate(1 - d / 60)) }
             // A pool of light on the ground.
-            if d < 35 { quad(item.pos + float3(0, 0.03, 0), float3(0.7, 0, 0), float3(0, 0, 0.7), mode: 0, 1.6 * saturate(1 - d / 35)) }
-            // The column, for what's worth a detour: soft across, fading out toward the top.
+            if d < 35 { quad(item.pos + float3(0, 0.03, 0), float3(0.55, 0, 0), float3(0, 0, 0.55), mode: 0, 0.45 * saturate(1 - d / 35)) }
+            // The column, for what's worth a detour: soft across, fading out toward the top. It's for finding things from
+            // a distance, so it dims as you come up to the item itself.
             let worth = item.type == .gun || item.type == .plate2 || item.type == .plate3 || item.type == .medpack || item.type == .battery
             if worth {
-                let hgt: Float = 2.6
-                let w = right * (0.12 + 0.004 * d)
+                let hgt: Float = 2.0
+                let w = right * (0.1 + 0.003 * d)
                 let mid = item.pos + up * (hgt * 0.5)
                 // Mode 1: soft across its width (v), fading in from the top end (u = 0 there).
-                quad(mid, w, up * (hgt * 0.5), mode: 1, 3.0 * (0.35 + 0.65 * near) * pulse, u0: 0, u1: 1)
+                quad(mid, w, up * (hgt * 0.5), mode: 1, 0.55 * (0.35 + 0.65 * saturate(d / 25)) * saturate((90 - d) / 30) * pulse, u0: 0, u1: 1)
             }
         }
 

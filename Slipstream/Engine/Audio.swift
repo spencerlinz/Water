@@ -42,17 +42,27 @@ final class AudioSystem {
         environment.distanceAttenuationParameters.distanceAttenuationModel = .inverse
         environment.distanceAttenuationParameters.referenceDistance = 3
         environment.distanceAttenuationParameters.rolloffFactor = 1.1
-        environment.distanceAttenuationParameters.maximumDistance = 160
+        // Sound keeps getting quieter right out to the far side of the map: past this it would stop falling, and every
+        // distant fight would play as loud as one at this range.
+        environment.distanceAttenuationParameters.maximumDistance = 2000
+        // Outdoors among buildings: a short, quiet room rather than a concert hall, so nothing hangs in the air.
         environment.reverbParameters.enable = true
-        environment.reverbParameters.level = -8
-        environment.reverbParameters.loadFactoryReverbPreset(.mediumHall)
-        for _ in 0..<28 {
+        environment.reverbParameters.level = -12
+        environment.reverbParameters.loadFactoryReverbPreset(.largeRoom)
+        for _ in 0..<20 {
             let n = AVAudioPlayerNode()
             engine.attach(n)
             engine.connect(n, to: environment, format: format)
             n.renderingAlgorithm = .HRTFHQ
-            n.reverbBlend = 0.28
+            n.reverbBlend = 0.15
             spatial.append(n)
+        }
+        for _ in 0..<AudioSystem.shotVoiceCount {
+            let n = AVAudioPlayerNode()
+            engine.attach(n)
+            engine.connect(n, to: environment, format: format)
+            n.renderingAlgorithm = .HRTFHQ
+            shotVoices.append(ShotVoice(node: n))
         }
         for _ in 0..<12 {
             let n = AVAudioPlayerNode()
@@ -96,7 +106,7 @@ final class AudioSystem {
             running = true
             // Voices play for as long as the engine runs, and are only ever given new sounds. See `start(_:_:)`.
             startLoops()
-            (spatial + flat + ownShots + loops).forEach { $0.play() }
+            (spatial + flat + ownShots + loops + shotVoices.map(\.node)).forEach { $0.play() }
         } catch {
             running = false
             print("audio disabled: \(error)")
@@ -127,6 +137,9 @@ final class AudioSystem {
 
     func setListener(position: float3, forward: float3, dt: Float) {
         listener = position
+        clock += Double(dt)
+        hdrTop -= 15 * dt
+        playDueShots()
         if duck > 0 || deafness > 0 || wasDeaf {
             duck = Swift.max(0, duck - dt / duckRecovery)
             // Deafened by a flashbang, the world is all but silent and comes back as the ringing fades.
@@ -134,9 +147,12 @@ final class AudioSystem {
             wasDeaf = deafness > 0
         }
         environment.listenerPosition = AVAudio3DPoint(x: position.x, y: position.y, z: position.z)
+        // Up square to the view, so looking up or down doesn't skew where things sound.
+        let side = cross(forward, float3(0, 1, 0))
+        let up = length_squared(side) > 1e-6 ? normalize(cross(normalize(side), forward)) : float3(0, 0, 1)
         environment.listenerVectorOrientation = AVAudio3DVectorOrientation(
             forward: AVAudio3DVector(x: forward.x, y: forward.y, z: forward.z),
-            up: AVAudio3DVector(x: 0, y: 1, z: 0))
+            up: AVAudio3DVector(x: up.x, y: up.y, z: up.z))
     }
 
     private func play3D(_ b: AVAudioPCMBuffer, at p: float3, volume: Float = 1) {
@@ -180,6 +196,36 @@ final class AudioSystem {
         return (Float(sqrt(sum / Swift.max(count, 1))), peak)
     }
 
+    /// Renders `seconds` of the mix in stereo, for tests.
+    func renderStereo(seconds: Double) -> (left: [Float], right: [Float]) {
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: engine.manualRenderingMaximumFrameCount) else { return ([], []) }
+        var left: [Float] = [], right: [Float] = []
+        var remaining = AVAudioFrameCount((seconds * AudioSystem.sampleRate).rounded())
+        while remaining > 0 {
+            let frames = Swift.min(remaining, buffer.frameCapacity)
+            guard (try? engine.renderOffline(frames, to: buffer)) == .success, let data = buffer.floatChannelData else { break }
+            let n = Int(buffer.frameLength)
+            left += UnsafeBufferPointer(start: data[0], count: n)
+            right += UnsafeBufferPointer(start: data[buffer.format.channelCount > 1 ? 1 : 0], count: n)
+            remaining -= frames
+        }
+        return (left, right)
+    }
+
+    /// A stereo 16-bit WAV, to listen to a test's render.
+    static func writeWAV(left: [Float], right: [Float], to url: URL) {
+        guard let f = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2),
+              let b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: AVAudioFrameCount(left.count)) else { return }
+        b.frameLength = AVAudioFrameCount(left.count)
+        for i in 0..<left.count {
+            b.floatChannelData![0][i] = left[i]
+            b.floatChannelData![1][i] = right[i]
+        }
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 16]
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let file = try? AVAudioFile(forWriting: url, settings: settings) { try? file.write(from: b) }
+    }
+
     private func play2D(_ b: AVAudioPCMBuffer, volume: Float = 1) {
         guard running else { return }
         let n = flat[nextFlat]
@@ -192,14 +238,14 @@ final class AudioSystem {
         switch e {
         case let .shot(kind, pos, own):
             let b = shotSounds[kind.rawValue]
-            if own { playOwnShot(b) } else { play3D(b, at: pos + float3(0, 1.4, 0), volume: 1.0) }
+            if own { playOwnShot(b) } else { queueShot(kind, at: pos + float3(0, 1.4, 0)) }
         case let .step(pos, own):
             let b = steps.randomElement()!
             if own { play2D(b, volume: AudioSystem.ownStepVolume) } else if inEarshot(pos, 25) { play3D(b, at: pos, volume: AudioSystem.otherStepVolume) }
         case let .impact(pos, metal):
             if inEarshot(pos, 40) { play3D(buffers[metal ? "ping" : "tick"]!, at: pos, volume: 0.45) }
         case let .hit(pos):
-            play3D(buffers["thud"]!, at: pos, volume: 0.7)
+            if inEarshot(pos, 60) { play3D(buffers["thud"]!, at: pos, volume: 0.7) }
         case let .hitConfirm(headshot):
             play2D(buffers[headshot ? "ding" : "confirm"]!, volume: headshot ? 0.6 : 0.3)
         case .kill:
@@ -266,6 +312,155 @@ final class AudioSystem {
             guard let b = buffers[name] else { return }
             if own { play2D(b, volume: volume * 0.6) } else if inEarshot(pos, range) { play3D(b, at: pos + float3(0, 0.5, 0), volume: volume) }
         }
+    }
+
+    // MARK: other people's gunfire
+
+    // What makes a busy match readable, as the big battle royales do it:
+    // - Each gun has four sounds by distance. Close, the full crack, body and a short tail; then the crack dulls and
+    //   the body thins; far off, only a low thump with an echo off the city behind it. No long rumbles: those are what
+    //   piled up into a constant roar.
+    // - Sound takes time to arrive (343 m/s), so a distant fight is heard a beat after its flashes.
+    // - Only so many shots at once, and the quietest give way: a shooter has two voices at most (a long burst
+    //   replaces its own oldest shot rather than stacking), and a shot 30 dB under the loudest one just heard isn't
+    //   played, so far fights drop out while one is close and come back as it quietens.
+    // - Little reverb close, none far: reverb has no direction, and on every shot it fills the air with a wash.
+
+    private struct ShotVoice {
+        let node: AVAudioPlayerNode
+        var started: Double = -10
+        var ends: Double = -10
+        var level: Float = -200
+        var pos = float3.zero
+    }
+    private enum ShotBand: Int, CaseIterable { case close, mid, far, distant }
+    static let shotVoiceCount = 20
+    /// Beyond this a shot isn't heard at all.
+    static let shotRange: Float = 1300
+    static let speedOfSound: Float = 343
+    private var shotVoices: [ShotVoice] = []
+    /// By weapon, band and variant.
+    private var shotBank: [[[AVAudioPCMBuffer]]] = []
+    private static let bandGain: [Float] = [1.0, 0.9, 1.3, 1.6]
+    private static let bandReverb: [Float] = [0.1, 0.05, 0, 0]
+    private var pendingShots: [(at: Double, kind: WeaponKind, pos: float3)] = []
+    private var clock: Double = 0
+    /// The level of the loudest shot heard lately, in dB, falling 15 dB a second.
+    private var hdrTop: Float = -200
+
+    private static func band(_ d: Float) -> ShotBand { d < 35 ? .close : d < 110 ? .mid : d < 350 ? .far : .distant }
+
+    /// How loud a shot arrives, in dB: the environment's own fall-off (inverse, 3 m reference) and the band's level.
+    private func arrivingLevel(_ d: Float, _ band: ShotBand) -> Float {
+        let p = environment.distanceAttenuationParameters
+        let ref = p.referenceDistance, roll = p.rolloffFactor
+        let gain = ref / (ref + roll * (Swift.max(d, ref) - ref))
+        return 20 * log10(Swift.max(gain * AudioSystem.bandGain[band.rawValue], 1e-6))
+    }
+
+    private func queueShot(_ kind: WeaponKind, at p: float3) {
+        guard running, kind.rawValue < shotBank.count else { return }
+        let d = length(p - listener)
+        guard d < AudioSystem.shotRange else { return }
+        pendingShots.append((clock + Double(d / AudioSystem.speedOfSound), kind, p))
+        if d < 20 { playDueShots() }
+    }
+
+    private func playDueShots() {
+        guard !pendingShots.isEmpty else { return }
+        var i = 0
+        while i < pendingShots.count {
+            if pendingShots[i].at <= clock + 0.004 {
+                let s = pendingShots.remove(at: i)
+                startShot(s.kind, at: s.pos)
+            } else {
+                i += 1
+            }
+        }
+    }
+
+    private func startShot(_ kind: WeaponKind, at p: float3) {
+        let d = length(p - listener)
+        let band = AudioSystem.band(d)
+        let level = arrivingLevel(d, band)
+        // Drowned out by something much louder just now: not worth a voice.
+        guard level > hdrTop - 30 else { return }
+        func remaining(_ v: ShotVoice) -> Float {
+            // A voice's claim fades as its sound does.
+            let life = Swift.max(v.ends - v.started, 0.01)
+            return v.level - 30 * Float(Swift.max(0, clock - v.started) / life)
+        }
+        var pick: Int?
+        // The same shooter (or one right beside them) already has two shots ringing: replace the older.
+        let mine = shotVoices.indices.filter { shotVoices[$0].ends > clock && length_squared(shotVoices[$0].pos - p) < 9 }
+        if mine.count >= 2 {
+            pick = mine.min { shotVoices[$0].started < shotVoices[$1].started }
+        } else if let free = shotVoices.indices.first(where: { shotVoices[$0].ends <= clock }) {
+            pick = free
+        } else if let weakest = shotVoices.indices.min(by: { remaining(shotVoices[$0]) < remaining(shotVoices[$1]) }),
+                  remaining(shotVoices[weakest]) < level {
+            pick = weakest
+        }
+        guard let k = pick else { return }
+        let variants = shotBank[kind.rawValue][band.rawValue]
+        let b = variants[Int.random(in: 0..<variants.count)]
+        let n = shotVoices[k].node
+        n.position = AVAudio3DPoint(x: p.x, y: p.y, z: p.z)
+        n.reverbBlend = AudioSystem.bandReverb[band.rawValue]
+        n.volume = AudioSystem.bandGain[band.rawValue] * Float.random(in: 0.88...1.0)
+        start(n, b)
+        shotVoices[k].started = clock
+        shotVoices[k].ends = clock + Double(b.frameLength) / AudioSystem.sampleRate
+        shotVoices[k].level = level
+        shotVoices[k].pos = p
+        hdrTop = Swift.max(hdrTop, level)
+    }
+
+    /// A gun's character: the same numbers its own close-up sound is made from.
+    private struct GunVoice { var crack: Float; var body: Float; var bodyFreq: Double; var tail: Float; var tailDecay: Double; var brightness: Float; var length: Double }
+
+    /// One shot of a gun as heard from a distance band. Each call is a fresh take (its own noise, pitch a little off),
+    /// so overlapping shots don't line up into a flanging whoosh.
+    private func gunshot(_ g: GunVoice, band: ShotBand) -> AVAudioPCMBuffer {
+        let pitch = Double.random(in: 0.96...1.04)
+        switch band {
+        case .close:
+            return gunshot(duration: Swift.min(g.length, 0.5), crack: g.crack, body: g.body, bodyFreq: g.bodyFreq * pitch,
+                           tail: g.tail * 0.45, tailDecay: g.tailDecay * 1.8, brightness: g.brightness)
+        case .mid:
+            return gunshot(duration: 0.38, crack: g.crack * 0.7, body: g.body * 0.65, bodyFreq: g.bodyFreq * pitch,
+                           tail: g.tail * 0.25, tailDecay: g.tailDecay * 2.4, brightness: g.brightness * 0.45)
+        case .far, .distant:
+            // A dull report and, a moment later, its echo off the buildings: the crack's highs don't carry.
+            let far = band == .far
+            let cutoff: Float = far ? 0.07 : 0.035
+            let echoAt = far ? Double.random(in: 0.11...0.2) : Double.random(in: 0.22...0.36)
+            let echoGain: Float = far ? 0.32 : 0.45
+            let decay = far ? 30.0 : 22.0
+            var lp1: Float = 0, lp2: Float = 0, lpe: Float = 0
+            let freq = g.bodyFreq * pitch * (far ? 0.9 : 0.75)
+            return make(far ? 0.48 : 0.62) { t, _ in
+                let noise = Float.random(in: -1...1)
+                // Two poles, so it really is dull.
+                lp1 += (noise - lp1) * cutoff * 2
+                lp2 += (lp1 - lp2) * cutoff * 2
+                let attack = Float(Swift.min(1, t / 0.002))
+                let thump = (lp2 * 6 + Float(sin(2 * Double.pi * freq * t)) * 0.5) * Float(exp(-t * decay)) * attack
+                // A first edge of mid frequencies, short, so the ear still has something to place it by.
+                let edge = (noise - lp1) * 0.25 * Float(exp(-t * (far ? 260 : 400))) * g.crack
+                var echo: Float = 0
+                if t > echoAt {
+                    let te = t - echoAt
+                    lpe += (noise - lpe) * cutoff
+                    echo = lpe * 5 * echoGain * Float(exp(-te * decay * 0.8)) * Float(Swift.min(1, te / 0.01))
+                }
+                return Swift.max(-1, Swift.min(1, (thump * g.body.squareRoot() + edge + echo) * 0.9))
+            }
+        }
+    }
+
+    private func buildShotBank(_ guns: [GunVoice]) {
+        shotBank = guns.map { g in ShotBand.allCases.map { band in (0..<3).map { _ in gunshot(g, band: band) } } }
     }
 
     // MARK: movement loops
@@ -336,22 +531,25 @@ final class AudioSystem {
     }
 
     private func buildSounds() {
-        shotSounds = [
-            gunshot(duration: 0.55, crack: 0.75, body: 0.5, bodyFreq: 170, tail: 0.3, tailDecay: 11, brightness: 0.55),
+        let guns = [
+            GunVoice(crack: 0.75, body: 0.5, bodyFreq: 170, tail: 0.3, tailDecay: 11, brightness: 0.55, length: 0.55),
             // AKM: a deep, chesty bark
-            gunshot(duration: 0.85, crack: 0.8, body: 1.0, bodyFreq: 98, tail: 0.55, tailDecay: 7.5, brightness: 0.5),
-            gunshot(duration: 1.5, crack: 1.0, body: 1.0, bodyFreq: 74, tail: 0.85, tailDecay: 4.2, brightness: 0.75),
+            GunVoice(crack: 0.8, body: 1.0, bodyFreq: 98, tail: 0.55, tailDecay: 7.5, brightness: 0.5, length: 0.85),
+            GunVoice(crack: 1.0, body: 1.0, bodyFreq: 74, tail: 0.85, tailDecay: 4.2, brightness: 0.75, length: 1.5),
             // M4: a sharper, brighter crack with less low end
-            gunshot(duration: 0.7, crack: 1.0, body: 0.62, bodyFreq: 148, tail: 0.42, tailDecay: 9, brightness: 0.82),
+            GunVoice(crack: 1.0, body: 0.62, bodyFreq: 148, tail: 0.42, tailDecay: 9, brightness: 0.82, length: 0.7),
             // MP5: 9 mm from a short barrel, a quick high snap with almost no tail
-            gunshot(duration: 0.34, crack: 0.5, body: 0.5, bodyFreq: 235, tail: 0.14, tailDecay: 17, brightness: 0.38),
+            GunVoice(crack: 0.5, body: 0.5, bodyFreq: 235, tail: 0.14, tailDecay: 17, brightness: 0.38, length: 0.34),
             // Desert Eagle: a heavy boom, close to the marksman rifle but shorter
-            gunshot(duration: 1.1, crack: 1.0, body: 1.0, bodyFreq: 86, tail: 0.7, tailDecay: 5.5, brightness: 0.6),
+            GunVoice(crack: 1.0, body: 1.0, bodyFreq: 86, tail: 0.7, tailDecay: 5.5, brightness: 0.6, length: 1.1),
             // M249: the M4's round from a heavier gun, with more thump and a tail that stacks up in a long burst
-            gunshot(duration: 0.8, crack: 0.95, body: 0.85, bodyFreq: 118, tail: 0.5, tailDecay: 7.5, brightness: 0.68),
+            GunVoice(crack: 0.95, body: 0.85, bodyFreq: 118, tail: 0.5, tailDecay: 7.5, brightness: 0.68, length: 0.8),
             // Grenades aren't fired, but the list is indexed by weapon kind.
-            gunshot(duration: 0.1, crack: 0, body: 0, bodyFreq: 100, tail: 0, tailDecay: 10, brightness: 0.5),
+            GunVoice(crack: 0, body: 0, bodyFreq: 100, tail: 0, tailDecay: 10, brightness: 0.5, length: 0.1),
         ]
+        // Your own gun, close up and in full.
+        shotSounds = guns.map { gunshot(duration: $0.length, crack: $0.crack, body: $0.body, bodyFreq: $0.bodyFreq, tail: $0.tail, tailDecay: $0.tailDecay, brightness: $0.brightness) }
+        buildShotBank(guns)
         for v in 0..<4 {
             var lp: Float = 0
             let f = Float(0.08 + 0.03 * Double(v))

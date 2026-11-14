@@ -270,6 +270,34 @@ def wing_y(x):
     return WING_Y + abs(x) * math.tan(math.radians(1.0))
 
 
+def fuselage_top_at(x, z):
+    """The height of the fuselage's upper skin at (x, z), or None beyond its sides."""
+    w = float(f_w(z))
+    if abs(x) >= w:
+        return None
+    phi = math.asin(min(1.0, (abs(x) / w) ** (1 / P_SIDE)))
+    top, bot = float(f_top(z)), float(f_bot(z))
+    return (top + bot) * 0.5 + (top - bot) * 0.5 * math.cos(phi) ** P_TOP
+
+
+def inside_fuselage(p, margin=0.02):
+    t = fuselage_top_at(p[0], p[2])
+    return t is not None and p[1] < t - margin and p[1] > float(f_bot(p[2])) + margin
+
+
+ROOT_THICK, ROOT_CAMBER = 0.17, 0.02
+
+
+def wing_root_lower(z):
+    """The underside of the wing where it crosses the fuselage, at z, or None off its chord."""
+    le, te = wing_le(0.0), wing_te(0.0)
+    if not le <= z <= te:
+        return None
+    s = naca(29, ROOT_THICK, ROOT_CAMBER)
+    lower = s[len(s) // 2:]            # nose to trailing edge, under the wing
+    return WING_Y + float(np.interp((z - le) / (te - le), lower[:, 0], lower[:, 1])) * (te - le)
+
+
 ENGINES = [6.2, 11.6]
 PROP_AHEAD = 2.75   # propeller plane ahead of the wing's leading edge
 PROP_R = 2.05
@@ -402,8 +430,8 @@ def build_airframe():
         return Q - mid
 
     def wing_mat(i, j, c, n):
-        if abs(c[0]) < 1.6:
-            return None   # inside the fuselage hump
+        if inside_fuselage(c):
+            return None   # buried in the fuselage: the wing runs right across the top of it
         cf = 0.5 * (chord_frac[j] + chord_frac[j + 1])
         if cf < 0.045 and abs(c[0]) > 2.6:
             return "boot"
@@ -413,6 +441,45 @@ def build_airframe():
     for side in (0, -1):
         ring = W[side]
         b.fan("hull", list(ring), ring.mean(axis=0), (np.sign(ring[0, 0]), 0, 0))
+
+    # The wing-root fairing: the skin swept up from the fuselage's shoulders to the underside of the wing along its
+    # root, and faired down onto the hump ahead of and behind it, so the wing is plainly built into the airframe
+    # rather than resting on it.
+    le0, te0 = wing_le(0.0), wing_te(0.0)
+    FRONT, BACK, HALF = 1.8, 2.6, 2.35
+    zs_f = np.linspace(le0 - FRONT, te0 + BACK, 44)
+    us = np.linspace(-1, 1, 41)
+
+    def fair_height(z):
+        low = wing_root_lower(z)
+        if low is not None:
+            return low + 0.05
+        if z < le0:
+            k = smoothstep(le0 - FRONT, le0, z)
+            return float(f_top(z)) + (WING_Y - 0.1 - float(f_top(z))) * float(k)
+        k = smoothstep(te0, te0 + BACK, z)
+        end = wing_root_lower(te0) + 0.05
+        return end + (float(f_top(z)) - end) * float(k)
+
+    FP = np.zeros((len(zs_f), len(us), 3))
+    for i, z in enumerate(zs_f):
+        target = fair_height(z)
+        for j, u in enumerate(us):
+            x = u * HALF
+            skin = fuselage_top_at(x, z)
+            k = 1 - float(smoothstep(1.3, HALF, abs(x)))
+            FP[i, j] = (x, max(skin, skin + (target - skin) * k), z)
+
+    def fair_out(Q):
+        z = Q[..., 2]
+        return Q - np.stack([np.zeros_like(z), (f_top(z) + f_bot(z)) * 0.5, z], axis=-1)
+
+    def fair_mat(i, j, c, n):
+        # Only where it stands proud of the fuselage: elsewhere the fuselage's own skin shows.
+        skin = fuselage_top_at(c[0], c[2])
+        return "hull" if skin is not None and c[1] > skin + 0.015 else None
+
+    b.grid(FP, arc_uv(FP, zs_f), fair_mat, outward=fair_out)
 
     # Fin, with its swept leading edge, and a dorsal fillet blending it into the spine.
     sym = naca(25, 1.0)

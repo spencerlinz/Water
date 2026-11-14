@@ -124,6 +124,10 @@ if let i = arguments.firstIndex(of: "--flicker"), i + 1 < arguments.count {
     Headless.flicker(directory: arguments[i + 1])
     exit(0)
 }
+if arguments.contains("--gunfire-test") {
+    let wav = arguments.firstIndex(of: "--wav").flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
+    exit(GunfireTest.run(wavDirectory: wav) ? 0 : 1)
+}
 if arguments.contains("--audio-report") {
     Headless.audioReport()
     exit(0)

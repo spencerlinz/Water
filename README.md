@@ -58,14 +58,16 @@ two bots) — board a dropship
 that crosses the city on a random line at 420 m. Press Space to jump; your squadmates jump with you and follow you down.
 Look down to dive, level to glide.
 
-Loot glows so it can be found: a glow round it and a pool of light under it, and guns, plates II and III, med packs
-and shield packs send up a soft column of light seen from 90 m. Guns glow in the colour of their rounds. The minimap
+Loot glows softly so it can be found: a faint glow round it and a pool of light under it, and guns, plates II and III,
+med packs and shield packs send up a thin column of light seen from 90 m, which dims as you walk up to the item. Guns
+glow in the colour of their rounds. The minimap
 and the full map (M) show the city from above: roads, the river, parks, woods and every building, drawn from the
 map itself (`Game/MapPicture.swift`).
 
 Everyone lands with a sidearm and one magazine. Loot lies on floors, rooftops, streets and yards — more of it, and
 better, at the hot places (Downtown, the Capitol, UT, Mueller): guns with a box of their rounds beside them, three kinds
-of ammunition (light, heavy, marksman), shield plates I–III (25 / 50 / 75 / 100 shield), patch kits (+25 health),
+of ammunition (light, heavy, marksman), shield plates I–III (25 / 50 / 75 shield: one, two or all three bars; a plate is full when found, and one dropped
+for a better plate keeps whatever charge it had), patch kits (+25 health),
 med packs (full health), shield cells (+25 shield) and shield packs (full shield), and frag grenades. Walking over
 ammo, heals and grenades picks them up; guns and plates need E, so nobody swaps by accident. Healing takes a few
 seconds, slows you, and stops if you shoot, reload or switch weapons. Damage comes off the shield before health. A
@@ -98,6 +100,29 @@ their gun's range; and leave for the next circle when its closing edge would oth
 Over Austin matches with seeds 5, 7, 11, 13, 17 and 23, about 9 in 10 bots still alive at 210 s carry a long gun and
 a plate, about 1 death in 70 is to the ring, bots hit about 20% of their shots, and every match ends with a winner
 (about 13 minutes).
+
+### Hearing a fight
+
+Gunfire is mixed the way the big battle royales do it, so a busy match stays readable (`Engine/Audio.swift`):
+
+- Every gun has four sounds by distance: up close the full crack, body and a short tail; then a duller crack and
+  thinner body; far off a low report with an echo off the city; very far, a distant thump. There are no long rumbling
+  tails, which used to pile up into a constant roar.
+- Sound travels at 343 m/s, so a fight 300 m away is heard about a second after its muzzle flashes.
+- Twenty voices for other people's shots, and the quietest give way. One shooter has two at most, so a long burst
+  replaces its own oldest shot rather than stacking up. A shot 30 dB under the loudest one just heard isn't played:
+  far fights drop out while one is close, and come back as it dies down.
+- A little reverb close, none far, and a short room rather than a concert hall: reverb has no direction.
+- Shots fade with distance right across the map (they used to stop getting quieter at 160 m) and aren't heard past
+  1.3 km.
+
+Measured by `--gunfire-test`, before and after:
+
+| | Before | After |
+| --- | --- | --- |
+| A shot 15 m to the right, in the middle of six fights: how much louder the right ear hears its highs | +2.7 dB | +12 dB |
+| A busy battle: loud moments against quiet ones | 5.3 dB | 24 dB |
+| Fights 200 m to 2 km away together, against one burst 25 m away | 5 dB louder | 20 dB quieter |
 
 ### Playing together
 
@@ -270,7 +295,8 @@ None of these opens a window.
 
 | Command | What it does |
 | --- | --- |
-| `Slipstream --revive-test` | Knockdowns and revives: knocked down rather than killed while a squadmate stands, crawling, no shooting, bleeding and being shot while down, a revive that takes 5 s of Use and restarts if let go, bleeding out, the squad going out with its last one standing, and the 100-player squad layout |
+| `Slipstream --revive-test` | Knockdowns and revives: knocked down rather than killed while a squadmate stands, crawling, no shooting, bleeding and being shot while down, a revive that takes 5 s of Use and restarts if let go, bleeding out, the squad going out with its last one standing, and the 100-player squad layout. Also that plates are full when found and a swapped-out plate keeps its charge |
+| `Slipstream --gunfire-test [--wav <dir>]` | Gunfire in a busy royale, rendered offline: that a shot is heard first and louder (in its highs) by the ear nearer it, alone and in the middle of fights at 20 m to 2 km; that the battle comes in distinct shots rather than a roar; and that far fights sit well under a near one. `--wav` writes the renders to listen to |
 | `Slipstream --move-test` | Scripted movement on the Proving Ground: measures speeds, distances and heights for every move at 30, 60 and 144 Hz, and fails if any is out of range |
 | `Slipstream --move-shots <dir>` | First-person frame strips of each move, and third-person strips of the body poses |
 | `Slipstream --royale-sim [--map austin] [--squads N] [--size N] [--pace x] [--seed n]` | A whole match between bots, printed every 30 s: ring, squads and soldiers left, how many are armed and plated, kills; then the winner and the simulation cost per step |

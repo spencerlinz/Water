@@ -313,7 +313,9 @@ extension HUD {
     private func drawLootPrompt(_ ui: UIBatch, _ r: RoyaleState, _ p: Soldier) {
         guard let i = game.royaleUseTarget(p) else { return }
         let item = r.loot[i]
-        let name = item.type == .gun ? WeaponDef.def(item.gun).name : item.type.name + (item.count > 1 ? " x\(item.count)" : "")
+        let name = item.type == .gun ? WeaponDef.def(item.gun).name
+            : item.plateLevel > 0 ? item.type.name + (item.count >= 2 ? " \(Int(item.plateCharge))/\(item.plateLevel * 25)" : "")
+            : item.type.name + (item.count > 1 ? " x\(item.count)" : "")
         let cx = ui.size.x * 0.5, y = ui.size.y * 0.58
         let text = "\(inputName(.use))  PICK UP  \(name.uppercased())"
         let w = ui.measure(text, size: 18) + 30

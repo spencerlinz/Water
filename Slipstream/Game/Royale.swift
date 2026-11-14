@@ -155,9 +155,16 @@ extension WeaponDef {
 struct LootItem {
     var type: LootType
     var gun: WeaponKind = .pistol
+    /// How many, for ammo, heals and grenades. For a shield plate, its charge: 1 (the default) is full, as plates
+    /// are found on the ground and in what the fallen leave; a plate dropped for a better one keeps what it had.
     var count = 1
     var pos: float3
     var taken = false
+
+    /// A shield plate's level, 1 to 3, or 0 for anything else.
+    var plateLevel: Int { type == .plate1 ? 1 : type == .plate2 ? 2 : type == .plate3 ? 3 : 0 }
+    /// The shield a plate gives whoever takes it.
+    var plateCharge: Float { count >= 2 ? Swift.min(Float(count), Float(plateLevel) * 25) : Float(plateLevel) * 25 }
 }
 
 struct RingStage {
@@ -849,10 +856,14 @@ extension Game {
         case .plate1, .plate2, .plate3:
             let level = item.type == .plate1 ? 1 : item.type == .plate2 ? 2 : 3
             guard level > s.kit.plate else { return false }
-            if s.kit.plate > 0 { r.addLoot(LootItem(type: [.plate1, .plate2, .plate3][s.kit.plate - 1], pos: item.pos + float3(0.3, 0, 0.3))) }
-            // A new plate comes charged as far as the old one was, and a fresh one with a little.
+            // The old plate goes down with the charge it had left (so swapping back and forth fills nothing), and the
+            // new one is worn with its own: full, unless someone dropped it part used.
+            if s.kit.plate > 0 {
+                let left = Swift.max(2, Int(s.kit.shield.rounded()))
+                r.addLoot(LootItem(type: [.plate1, .plate2, .plate3][s.kit.plate - 1], count: left, pos: item.pos + float3(0.3, 0, 0.3)))
+            }
             s.kit.plate = level
-            s.kit.shield = Swift.max(s.kit.shield, 25)
+            s.kit.shield = item.plateCharge
             item.taken = true
         case .patch, .medpack, .cell, .battery:
             let c = [LootType.patch: Consumable.patch, .medpack: .medpack, .cell: .cell, .battery: .battery][item.type]!

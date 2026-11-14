@@ -55,8 +55,8 @@ enum VegShots {
             views.append(("05_cedar_brake", float3(p.x, g(p.x, p.z) + 1.7, p.z), float3(p.x - 40, g(p.x - 40, p.z - 30) + 3, p.z - 30)))
         }
         // Limestone ledges: one on Mount Bonnell, one in the greenbelt.
-        let ledgeIndex = city.propModels.firstIndex(of: "ls_ledge_a").map { UInt8($0) }
-        let ledgeNames = Set(["ls_ledge_a", "ls_ledge_b", "ls_ledge_c"].compactMap { city.propModels.firstIndex(of: $0).map { UInt8($0) } })
+        let ledgeIndex = city.propModels.firstIndex(of: "ls_ledge_a").map { UInt16($0) }
+        let ledgeNames = Set(["ls_ledge_a", "ls_ledge_b", "ls_ledge_c"].compactMap { city.propModels.firstIndex(of: $0).map { UInt16($0) } })
         _ = ledgeIndex
         let ledges = city.props.filter { ledgeNames.contains($0.model) }
         if let bonnell = map.royale?.pois.first(where: { $0.name == "Mount Bonnell" }),

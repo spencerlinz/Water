@@ -809,7 +809,7 @@ final class WorldStream {
                 if dot(d, d) > r2 { continue }
                 let h = CityModel.treeHeight(t)
                 if let f = frustum, !f.test(sphere: t.position + float3(0, h * 0.5, 0), Swift.max(h, CityModel.treeRadius(t))) { continue }
-                perTree[Int(t.kind)].append(instance(CityModel.treeMatrix(t), ao: 0.85))
+                perTree[Swift.min(Int(t.kind), treeModels.count - 1) == Int(t.kind) ? Int(t.kind) : (t.kind == TreeSpecies.palm.rawValue ? 3 : 0)].append(instance(CityModel.treeMatrix(t), ao: 0.85))
             }
         }
         let p2 = WorldStream.propRange * WorldStream.propRange

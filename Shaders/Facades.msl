@@ -1,0 +1,471 @@
+// ============================================================ facades (FacadeStream, Game/Facades.swift)
+//
+// Appended to Shaders.msl when the library is compiled: it uses its helpers (shadeWorld, perturb, shadowAt, brdf,
+// skyAmbient, equirect, applyFog, hash21) and the city's uniforms.
+//
+// Three things live here:
+//  - the kit's window units, door surrounds, cornices, fire escapes and the rest, drawn solid (facade_fs);
+//  - glass and weathering, blended over everything solid (facade_glass_fs);
+//  - the windows painted on buildings seen from further off and on towers (facadeSurface, called by city_fs): a
+//    recess with a sill and a lintel, glass that reflects the sky and a street of buildings, and a room behind it.
+
+struct FacadeVertex {
+    float px, py, pz;
+    uint nrm;     // snorm8 x, y, z; unorm8 sky visibility
+    float u, v;
+    uint info;
+};
+
+struct FacadeOut {
+    float4 position [[position]];
+    float3 world;
+    float3 normal;
+    float2 uv;
+    float ao;
+    uint info [[flat]];
+};
+
+static float3 facadeNormal(uint n) {
+    return float3(float(as_type<char>(uchar(n & 0xFFu))), float(as_type<char>(uchar((n >> 8) & 0xFFu))),
+                  float(as_type<char>(uchar((n >> 16) & 0xFFu)))) / 127.0;
+}
+
+vertex FacadeOut facade_vs(uint vid [[vertex_id]],
+                           constant FacadeVertex *verts [[buffer(0)]],
+                           constant FrameUniforms &frame [[buffer(1)]]) {
+    constant FacadeVertex &v = verts[vid];
+    FacadeOut o;
+    o.world = float3(v.px, v.py, v.pz);
+    o.position = frame.viewProj * float4(o.world, 1.0);
+    o.normal = facadeNormal(v.nrm);
+    o.uv = float2(v.u, v.v);
+    o.ao = float((v.nrm >> 24) & 0xFFu) / 255.0;
+    o.info = v.info;
+    return o;
+}
+
+vertex float4 facade_shadow_vs(uint vid [[vertex_id]],
+                               constant FacadeVertex *verts [[buffer(0)]],
+                               constant matrix_float4x4 &lightVP [[buffer(1)]]) {
+    constant FacadeVertex &v = verts[vid];
+    return lightVP * float4(v.px, v.py, v.pz, 1.0);
+}
+
+// A screen-space threshold for dithered crossfades (interleaved gradient noise).
+static float facadeDither(float2 p) {
+    return fract(52.9829189 * fract(dot(p, float2(0.06711056, 0.00583715))));
+}
+
+static float facadeLum(float3 c) { return dot(c, float3(0.3, 0.6, 0.1)); }
+
+static float facadeHash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+
+static float facadeNoise1(float x) {
+    float i = floor(x), f = fract(x);
+    float u = f * f * (3.0 - 2.0 * f);
+    return mix(facadeHash(i), facadeHash(i + 1.0), u);
+}
+
+static float facadeNoise2(float2 p) {
+    float2 i = floor(p), f = fract(p);
+    float2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i), b = hash21(i + float2(1, 0)), c = hash21(i + float2(0, 1)), d = hash21(i + float2(1, 1));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+// `uniforms`: paint colours [0, 16), each kit layer's mean brightness [16, 32) in x.
+fragment float4 facade_fs(FacadeOut in [[stage_in]],
+                          constant FrameUniforms &frame [[buffer(1)]],
+                          constant CityUniforms &city [[buffer(3)]],
+                          constant float4 &fade [[buffer(5)]],
+                          constant float4 *uniforms [[buffer(6)]],
+                          texture2d_array<float> albedoArr [[texture(0)]],
+                          texture2d_array<float> normalArr [[texture(1)]],
+                          texture2d_array<float> armArr [[texture(2)]],
+                          texture2d<float> sky [[texture(3)]],
+                          depth2d_array<float> shadowMap [[texture(4)]],
+                          texture2d_array<float> kitAlbedo [[texture(8)]],
+                          texture2d_array<float> kitNormal [[texture(9)]],
+                          texture2d_array<float> kitArm [[texture(10)]]) {
+    float camDist = length(frame.cameraPos - in.world);
+    if (fade.z > 0.5) {
+        // Near and far versions crossfade: one drops out where the other comes in.
+        float t = smoothstep(fade.x, fade.y, camDist);
+        float n = facadeDither(in.position.xy);
+        if (fade.z < 1.5 ? n < t : n >= t) discard_fragment();
+    }
+    float3 Ng = normalize(in.normal);
+    uint layer = in.info & 0xFFu;
+    uint paint = (in.info >> 8) & 0xFFu;
+    bool kit = ((in.info >> 16) & 1u) != 0u;
+    float3 albedo, arm, ts, N;
+    if (kit) {
+        float2 uv = in.uv;
+        albedo = kitAlbedo.sample(linearRepeat, uv, layer).rgb;
+        arm = kitArm.sample(linearRepeat, uv, layer).rgb;
+        ts = kitNormal.sample(linearRepeat, uv, layer).xyz * 2.0 - 1.0;
+        // The kit's normal maps are OpenGL's (green up the picture), its UVs glTF's (v down it).
+        ts.y = -ts.y;
+        N = perturb(Ng, in.world, uv, ts, 1.0);
+        if (paint > 0u) {
+            // Repainted: the paint's colour, with the picture's wear and shading.
+            float rel = facadeLum(albedo) / max(uniforms[16 + layer].x, 0.01);
+            albedo = uniforms[paint].rgb * clamp(rel, 0.4, 1.25);
+        }
+    } else {
+        // The city's materials, as on its own boxes.
+        bool side = abs(Ng.y) < 0.5;
+        float4 mp = city.mat[layer];
+        float2 tuv = (side ? float2(in.uv.x, -in.uv.y) : in.uv) * mp.x;
+        albedo = albedoArr.sample(linearRepeat, tuv, layer).rgb * city.tint[paint].rgb;
+        arm = armArr.sample(linearRepeat, tuv, layer).rgb;
+        ts = normalArr.sample(linearRepeat, tuv, layer).xyz * 2.0 - 1.0;
+        N = perturb(Ng, in.world, tuv, ts, mp.z);
+        arm.g *= mp.y;
+    }
+    float rough = clamp(arm.g, 0.08, 1.0);
+    float metal = clamp(arm.b, 0.0, 1.0);
+    return float4(shadeWorld(albedo, rough, metal, 1.0, arm.r, in.ao, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+}
+
+// ------------------------------------------------------------------ glass
+
+// What a window reflects: the sky above, and below the horizon a street of buildings and the ground, which the sky map
+// doesn't have. `seed` varies the skyline between buildings.
+static float3 facadeReflection(float3 R, float rough, float seed, texture2d<float> sky) {
+    float3 env = sky.sample(linearClamp, equirect(normalize(float3(R.x, max(R.y, 0.02), R.z))), level(rough * 8.0)).rgb;
+    float az = atan2(R.x, R.z);
+    // The skyline across the street: blocks of buildings, their tops at varying heights.
+    float block = floor(az * 9.0 + seed * 7.0);
+    float top = 0.06 + 0.32 * facadeHash(block + seed * 13.0) * facadeHash(block * 0.37 + 2.0);
+    float3 ground = skyAmbient(float3(0.0, -1.0, 0.0), sky) * 0.32;
+    if (R.y < top) {
+        float3 skyLow = sky.sample(linearClamp, equirect(normalize(float3(R.x, 0.15, R.z))), level(6.0)).rgb;
+        float tone = 0.18 + 0.22 * facadeHash(block * 1.7 + 5.0);
+        // Rows of windows on the buildings over the street, darker than their walls.
+        float rows = step(0.55, fract(R.y * 38.0 + facadeHash(block) * 3.0)) * step(0.3, fract(az * 60.0));
+        // Grey-blue, as buildings across a street are seen in tinted glass.
+        float3 bldg = facadeLum(skyLow) * float3(0.82, 0.88, 1.0) * tone * (1.0 - 0.45 * rows);
+        env = mix(bldg, ground, smoothstep(0.0, -0.25, R.y));
+    }
+    return env;
+}
+
+// The room behind a window (interior mapping): a box `room` wide, `ceil` high and `depth` deep, the window's bottom
+// `sillH` above its floor and `offX` from its middle. `p` is the point on the glass in the window's frame (x right of
+// the room's middle, y up from the sill), `d` the view direction in that frame (z out of the wall).
+static float3 facadeRoom(float2 p, float3 d, float room, float ceil, float depth, float sillH, float seed, float light) {
+    float3 o = float3(p.x, p.y + sillH, 0.0);
+    float3 dir = -d;   // into the building
+    dir.z = min(dir.z, -0.02);
+    float tx = dir.x > 0.0 ? (room * 0.5 - o.x) / dir.x : (-room * 0.5 - o.x) / min(dir.x, -1e-4);
+    float ty = dir.y > 0.0 ? (ceil - o.y) / dir.y : (0.0 - o.y) / min(dir.y, -1e-4);
+    float tz = (-depth - o.z) / dir.z;
+    float t = min(min(tx, ty), tz);
+    float3 h = o + dir * t;
+    float3 wall = float3(0.55, 0.52, 0.47) * (0.7 + 0.5 * facadeHash(seed * 3.1));
+    float3 c;
+    if (t == ty && dir.y > 0.0) {
+        // Ceiling, with a light in the middle of the room.
+        c = float3(0.62, 0.62, 0.60);
+        float2 q = abs(float2(h.x, h.z + depth * 0.5));
+        c += light * float3(2.4, 2.3, 2.1) * step(q.x, 0.5) * step(q.y, 0.3);
+    } else if (t == ty) {
+        c = float3(0.20, 0.16, 0.12) * (0.7 + 0.6 * facadeHash(seed * 7.7));   // floor
+    } else if (t == tz) {
+        c = wall * 0.85;
+        // Something against the back wall: a shelf or a cabinet's dark mass.
+        float fx = h.x / room + 0.5;
+        if (h.y < 1.0 + 0.8 * facadeHash(seed) && abs(fx - facadeHash(seed * 2.3)) < 0.22) c *= 0.35;
+    } else {
+        c = wall;
+    }
+    // Daylight falls off into the room; the lights add their own.
+    float day = exp(-t * 0.22) * 0.85 + 0.15;
+    return c * (day + light * 0.6);
+}
+
+// Glass: a reflection that rises at grazing angles (Fresnel), the sun's glint, and what is behind it (the room seen
+// through, or nothing: the city's real rooms are behind its near windows). Returns premultiplied colour and alpha.
+static float4 facadeGlass(float3 N, float3 V, float3 world, float3 tint, float coat, float rough, float seed,
+                          constant FrameUniforms &frame, texture2d<float> sky, depth2d_array<float> shadowMap) {
+    float NoV = clamp(abs(dot(N, V)), 1e-3, 1.0);
+    if (dot(N, V) < 0.0) N = -N;
+    float3 F0 = mix(float3(0.045), tint * 0.55 + 0.05, coat);
+    float3 F = F0 + (1.0 - F0) * pow(1.0 - NoV, 5.0);
+    float3 R = reflect(-V, N);
+    float3 env = facadeReflection(R, rough, seed, sky);
+    float camDist = length(frame.cameraPos - world);
+    // Past a few hundred metres the glint's shadow isn't worth its nine taps.
+    float shadow = camDist < 350.0 ? shadowAt(world, N, frame.sunDir, camDist, frame, shadowMap) : 1.0;
+    float3 glint = brdf(frame.sunDir, frame.sunColor, N, V, NoV, max(rough, 0.04), F0, float3(0.0), 1.0) * shadow;
+    float3 color = env * F * frame.ambient * 1.25 + glint;
+    float a = clamp(max(max(F.r, F.g), F.b), 0.0, 1.0);
+    return float4(color, a);
+}
+
+fragment float4 facade_glass_fs(FacadeOut in [[stage_in]],
+                                constant FrameUniforms &frame [[buffer(1)]],
+                                constant CityUniforms &city [[buffer(3)]],
+                                texture2d<float> sky [[texture(3)]],
+                                depth2d_array<float> shadowMap [[texture(4)]]) {
+    uint kind = in.info & 0xFFu;
+    uint glassIdx = (in.info >> 8) & 7u;
+    uint look = (in.info >> 16) & 0xFFu;
+    float seed = float((in.info >> 24) & 0xFFu);
+    float3 toCam = frame.cameraPos - in.world;
+    float camDist = length(toCam);
+    float3 V = toCam / max(camDist, 1e-4);
+    float3 Ng = normalize(in.normal);
+    // How much of what's drawn here the haze has already swallowed.
+    float fogged = 1.0 - saturate(length(applyFog(float3(0.0), in.world, camDist, frame)) / max(length(frame.fogColor), 1e-4));
+
+    if (kind != 0u) {
+        // Weathering: darkens the wall under it.
+        float2 uv = in.uv;   // x metres across, y 0...1 up
+        float h = max(float(look) / 40.0, 0.2);
+        float dark = 0.0;
+        if (kind == 1u) {
+            // Under a sill: a shadow line right under it, then streaks run down from its ends and middle.
+            float y = 1.0 - uv.y;   // down from the sill
+            float shade = (1.0 - smoothstep(0.0, 0.18 / h, y)) * 0.38;
+            float col = facadeNoise1(uv.x * 7.0 + seed) * 0.6 + facadeNoise1(uv.x * 19.0 + seed * 3.0) * 0.4;
+            float len = 0.35 + 0.65 * facadeNoise1(uv.x * 3.0 + seed * 0.7);
+            float streak = smoothstep(0.42, 0.85, col) * (1.0 - smoothstep(len * 0.6, len, y));
+            dark = max(shade, streak * 0.22);
+        } else if (kind == 2u) {
+            // The foot of a wall: splashed dirt and damp rising, ragged at the top.
+            float y = uv.y * h;
+            float edge = 0.45 + 0.35 * facadeNoise2(float2(uv.x * 1.3, seed)) + 0.15 * facadeNoise2(float2(uv.x * 6.0, seed + 3.0));
+            float damp = 1.0 - smoothstep(edge - 0.25, edge, y);
+            float splash = 1.0 - smoothstep(0.0, 0.45, y);
+            dark = damp * 0.22 + splash * 0.16 * (0.6 + 0.4 * facadeNoise2(float2(uv.x * 9.0, y * 9.0)));
+        } else {
+            // Under a parapet: rain carries dirt down the wall in streaks of every length.
+            float y = (1.0 - uv.y) * h;
+            float col = facadeNoise1(uv.x * 4.0 + seed) * 0.55 + facadeNoise1(uv.x * 13.0 + seed * 2.0) * 0.45;
+            float len = 0.15 + 0.95 * facadeNoise1(uv.x * 2.2 + seed * 1.3);
+            dark = smoothstep(0.35, 0.8, col) * (1.0 - smoothstep(len * 0.5, len, y)) * 0.26 + (1.0 - smoothstep(0.0, 0.12, y)) * 0.12;
+        }
+        dark *= fogged;
+        return float4(0.0, 0.0, 0.0, saturate(dark));
+    }
+
+    float3 tint = city.tint[48u + glassIdx].rgb;
+    // Panes are never quite flat: a slight tilt each, so neighbours reflect a little differently.
+    float h1 = facadeHash(seed * 1.31 + floor(in.uv.x * 2.0) * 7.0 + floor(in.uv.y * 2.0) * 3.0);
+    float3 right = float3(Ng.z, 0.0, -Ng.x);
+    float3 N = normalize(Ng + right * (h1 - 0.5) * 0.012 + float3(0.0, (facadeHash(h1 * 9.0) - 0.5) * 0.012, 0.0));
+    bool shop = (look & 8u) != 0u;
+    float4 g = facadeGlass(N, V, in.world, normalize(tint + 0.3) * 0.9, 0.0, shop ? 0.02 : 0.05, seed, frame, sky, shadowMap);
+    float3 color = g.rgb;
+    float alpha = g.a;
+    // A film of dirt: the glass is never quite clear.
+    float dirt = 0.03 + 0.05 * facadeNoise2(in.uv * float2(5.0, 3.0) + seed) + 0.06 * smoothstep(0.75, 1.0, 1.0 - in.uv.y);
+    if (shop) dirt *= 0.4;
+    float3 dirtCol = skyAmbient(Ng, sky) * frame.ambient * 0.35 * float3(0.95, 0.9, 0.82);
+    color += dirtCol * dirt * (1.0 - alpha);
+    alpha += dirt * (1.0 - alpha);
+
+    // What hangs behind the glass.
+    bool outside = dot(Ng, V) > 0.0;
+    float3 inLight = skyAmbient(Ng, sky) * frame.ambient * 0.55 + frame.sunColor * saturate(dot(Ng, frame.sunDir)) * 0.18;
+    float cover = 0.0;
+    float3 cloth = float3(0.0);
+    if ((look & 1u) != 0u) {
+        // Venetian blinds let down part way.
+        float drop = float((look >> 4) & 7u) / 8.0;
+        if (1.0 - in.uv.y < drop) {
+            float slat = 0.75 + 0.25 * smoothstep(0.2, 0.5, fract(in.uv.y * 34.0));
+            cloth = float3(0.78, 0.74, 0.66) * slat;
+            cover = 0.97;
+        }
+    } else if ((look & 2u) != 0u) {
+        // Curtains drawn to the sides, gathered in folds.
+        float w = 0.16 + 0.22 * facadeHash(seed * 0.71);
+        float x = in.uv.x;
+        if (x < w || x > 1.0 - w) {
+            float fold = 0.72 + 0.28 * sin((x < w ? x : 1.0 - x) * 70.0 + seed);
+            float3 cols[6] = {float3(0.62, 0.55, 0.42), float3(0.45, 0.12, 0.10), float3(0.18, 0.25, 0.38),
+                              float3(0.70, 0.68, 0.62), float3(0.30, 0.38, 0.26), float3(0.55, 0.42, 0.30)};
+            cloth = cols[int(seed) % 6] * fold;
+            cover = 0.98;
+        }
+    } else if ((look & 4u) != 0u) {
+        // Net curtains: a pale veil over the lower part.
+        if (in.uv.y < 0.72) {
+            float weave = 0.85 + 0.15 * sin(in.uv.x * 220.0) * sin(in.uv.y * 160.0);
+            cloth = float3(0.80, 0.80, 0.77) * weave;
+            cover = 0.55;
+        }
+    }
+    if (cover > 0.0) {
+        // Behind the glass: seen through what the glass reflects.
+        color += cloth * inLight * (outside ? 1.0 : 0.8) * cover * (1.0 - alpha);
+        alpha += cover * (1.0 - alpha);
+    }
+    float3 fogC = applyFog(color / max(alpha, 1e-3), in.world, camDist, frame);
+    return float4(fogC * alpha, alpha);
+}
+
+// ------------------------------------------------------------------ painted windows (city_fs)
+
+// The window pattern of a wall seen from further off, and of the towers, drawn with depth: the opening's reveal moving
+// with the eye, a sill and a lintel, a frame and its bars, glass reflecting the sky and the street, and the room behind.
+// Weathering on the wall round them: grime at the foot, streaks under sills and parapets.
+//
+// It only changes the surface city_fs then lights (glass is a smooth reflector: tinted metal for a tower's coated
+// glass, plain 4% for a window's), and returns in `emit` what is seen through and in the glass that the sky lighting
+// doesn't give: the room behind, and the street of buildings reflected below the skyline. Kept small on purpose: it is
+// inlined into the shader every wall of the city is drawn with.
+void facadeSurface(float3 world, float3 Ng, float2 uv, float2 facade, uint fac, uint mat,
+                   constant FrameUniforms &frame, constant CityUniforms &city, texture2d<float> sky,
+                   thread float3 &albedo, thread float3 &N, thread float &rough, thread float &metal, thread float &specular,
+                   thread float &occl, thread float3 &emit) {
+    uint style = fac & 15u;
+    float4 fa = city.facadeA[style];
+    float4 fb = city.facadeB[style];
+    float fh = fa.x, sp = fa.y, ww = fa.z, sill = fa.w, head = fb.x;
+    bool glassy = fb.y > 0.5;
+    float u = uv.x, v = uv.y, hw = facade.x, H = facade.y;
+    float k = round(u / sp);
+    float du = u - k * sp;
+    float f = floor(v / fh);
+    float dv = v - f * fh;
+    bool colOK = abs(k * sp) + ww * 0.5 <= hw - fb.z;
+    bool rowOK = f * fh + head <= H - fb.w && f >= 0.0;
+    float3 right = float3(Ng.z, 0.0, -Ng.x);
+    float3 up = float3(0.0, 1.0, 0.0);
+    float3 toCam = frame.cameraPos - world;
+    float camDist = length(toCam);
+    float3 V = toCam / max(camDist, 1e-4);
+    bool near = camDist < 320.0;
+    // Per building: the wall's material and glass colour seed the frames' paint and the rooms; per window, the rest.
+    float bseed = float(mat) * 17.0 + float((fac >> 4) & 15u) * 5.0;
+    float cellSeed = k * 13.1 + f * 7.3 + floor(world.x / 61.0) * 3.7 + floor(world.z / 59.0) * 1.9;
+    float h = facadeHash(cellSeed);
+    float3 glassTint = city.tint[48u + (fac >> 4)].rgb;
+
+    // Weathering on the wall: grime at the foot, streaks from the parapet, dirt run off the sills.
+    float grime = (1.0 - smoothstep(0.0, 1.4 + (near ? 0.5 * facadeNoise1(u * 0.9) : 0.2), v)) * 0.22;
+    float fromTop = H - v;
+    if (near && fromTop > 0.0 && fromTop < 2.0) {
+        float col = facadeNoise1(u * 4.0 + bseed) * 0.55 + facadeNoise1(u * 13.0) * 0.45;
+        grime = max(grime, smoothstep(0.4, 0.8, col) * (1.0 - smoothstep(0.2, 1.6 * facadeNoise1(u * 2.0 + 7.0) + 0.3, fromTop)) * 0.2);
+    }
+
+    // Where the eye meets the glass: set back in the wall's depth in a punched window, flush on a curtain wall.
+    float3 Vt = float3(dot(V, right), dot(V, up), dot(V, Ng));
+    float2 p = float2(du, dv - sill);
+    float wh = head - sill;
+    bool inWin = abs(du) < ww * 0.5 && colOK && rowOK && dv > sill && dv < head;
+    float coat;
+    if (glassy) {
+        if (!colOK || !rowOK) {
+            albedo *= 1.0 - grime;
+            return;
+        }
+        float mull = min(ww * 0.5 - abs(du), min(abs(dv - sill), abs(dv - head)));
+        if (abs(du) >= ww * 0.5 || mull < 0.045 || dv < 0.05) {
+            // Mullions and transoms: anodised aluminium.
+            albedo = float3(0.16, 0.17, 0.18) + 0.25 * glassTint;
+            metal = 0.9;
+            rough = 0.35;
+            N = Ng;
+            occl = 1.0;
+            return;
+        }
+        coat = 0.55 + 0.35 * facadeHash(bseed * 1.7);
+    } else {
+        bool painted = facadeHash(bseed * 0.37) > 0.45;
+        if (near && colOK && rowOK && abs(du) < ww * 0.5 + 0.09) {
+            // The sill: a stone ledge under the opening, its shadow and the dirt it sheds.
+            if (dv > sill - 0.08 && dv <= sill) {
+                albedo = float3(0.55, 0.53, 0.49);
+                N = normalize(Ng + up * 0.5);
+                rough = 0.85;
+                metal = 0.0;
+                occl = 1.0;
+                return;
+            }
+            if (dv > sill - 0.95 && dv <= sill - 0.08 && abs(du) < ww * 0.5 + 0.05) {
+                float y = sill - 0.08 - dv;
+                float streak = smoothstep(0.45, 0.85, facadeNoise1(du * 8.0 + cellSeed)) * (1.0 - smoothstep(0.2, 0.85, y)) * 0.25;
+                grime = max(grime, max((1.0 - smoothstep(0.0, 0.16, y)) * 0.45, streak));
+            }
+            // A stone lintel over it in brick walls.
+            if ((mat == 13u || mat == 14u) && dv >= head && dv < head + 0.16 && abs(du) < ww * 0.5 + 0.12) {
+                albedo = float3(0.50, 0.47, 0.42) * (0.9 + 0.2 * facadeHash(cellSeed * 0.5));
+                rough = 0.9;
+                metal = 0.0;
+            }
+        }
+        if (!inWin) {
+            albedo *= 1.0 - grime;
+            return;
+        }
+        if (near) {
+            p -= Vt.xy / max(Vt.z, 0.08) * 0.18;
+            if (abs(p.x) > ww * 0.5 || p.y < 0.0 || p.y > wh) {
+                // The reveal: the wall's own thickness, in the opening's shade.
+                occl *= p.y > wh ? 0.45 : (p.y < 0.0 ? 0.9 : 0.6);
+                N = normalize((p.y > wh ? -up : (p.y < 0.0 ? up : (p.x > 0.0 ? -right : right))) * 0.7 + Ng * 0.3);
+                return;
+            }
+            // The frame, a sash's meeting rail, a bar down the middle of a wide one.
+            float edge = min(min(ww * 0.5 - abs(p.x), p.y), wh - p.y);
+            if (edge < 0.055 || abs(p.y - wh * 0.52) < 0.03 || (ww > 1.5 && abs(p.x) < 0.025)) {
+                albedo = painted ? float3(0.70, 0.69, 0.66) : float3(0.06, 0.065, 0.07);
+                rough = 0.5;
+                metal = 0.0;
+                occl = 0.9;
+                N = Ng;
+                return;
+            }
+        }
+        coat = 0.1;
+    }
+    if (!inWin && !glassy) return;
+
+    // Glass. Panes are never quite flat: a slight bow and tilt each, so reflections ripple across a building.
+    float2 c = float2(du / (ww * 0.5), (dv - (sill + head) * 0.5) / max((head - sill) * 0.5, 0.1));
+    float bow = glassy ? 0.012 + 0.02 * facadeHash(bseed) : 0.0;
+    N = normalize(Ng + right * (c.x * bow + (h - 0.5) * 0.02) + up * (c.y * bow * float(inWin) + (facadeHash(h * 3.0) - 0.5) * 0.02));
+    float3 F0 = mix(float3(0.045), glassTint * (0.85 + 0.3 * h) * 0.55 + 0.05, coat);
+    albedo = F0;
+    metal = 1.0;
+    rough = glassy ? 0.03 : 0.05;
+    specular = 1.0;
+    occl = 1.0;
+    float NoV = clamp(dot(N, V), 1e-3, 1.0);
+    float3 F = F0 + (1.0 - F0) * pow(1.0 - NoV, 5.0);
+    float3 ambient = skyAmbient(Ng, sky) * frame.ambient;
+    float3 inside;
+    if (!inWin) {
+        // A spandrel: fritted glass over the slab, dark.
+        inside = glassTint * 0.06 * frame.ambient;
+    } else if (near) {
+        // The room behind, as dim as rooms are from outside by day; a few with their lights on.
+        float light = glassy ? step(0.82, facadeHash(cellSeed * 1.9)) : step(0.9, facadeHash(cellSeed * 2.9));
+        inside = facadeRoom(p, Vt, sp * 0.95, fh - 0.35, 4.0 + 5.0 * h, sill, cellSeed, light) * ambient * (glassy ? 0.4 * glassTint * 1.6 : 0.32);
+        // Blinds part way down, or curtains drawn to the sides.
+        float look = facadeHash(cellSeed * 4.1);
+        float qx = p.x / ww + 0.5, qy = p.y / wh;
+        if (look < 0.28 && 1.0 - qy < 0.15 + 0.6 * facadeHash(cellSeed * 6.3)) {
+            inside = float3(0.72, 0.69, 0.62) * ambient * 0.7 * (0.85 + 0.15 * step(0.5, fract(qy * 30.0)));
+        } else if (!glassy && look < 0.45 && (qx < 0.25 || qx > 0.75)) {
+            float3 cloth = mix(float3(0.62, 0.54, 0.40), float3(0.40, 0.12, 0.10), step(0.5, h)) * mix(1.0, 0.55, step(0.75, h));
+            inside = cloth * ambient * 0.6 * (0.75 + 0.25 * sin(qx * 60.0));
+        }
+    } else {
+        inside = glassTint * (0.25 + 0.2 * h) * frame.ambient * (glassy ? 0.5 : 0.35);
+    }
+    emit = inside * (1.0 - F);
+    // Below the skyline the glass shows the buildings across the street, not the sky city_fs reflects.
+    float3 R = reflect(-V, N);
+    if (near && R.y < 0.4) {
+        float3 street = facadeReflection(R, rough, bseed, sky);
+        float3 skyEnv = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) * 0.8 + 0.2, R.z))), level(rough * 8.0)).rgb;
+        emit += max(street - skyEnv, float3(-1.0)) * F * frame.ambient;
+    }
+}

@@ -346,6 +346,8 @@ final class CityModel {
     var beams: [CityBeam] = []
     var trees: [CityTree] = []
     var props: [CityProp] = []
+    /// The buildings' outsides, dressed (`Facades.swift`): window units, trim, glass and weathering. Decoration only.
+    var facades: FacadeSet?
     /// Model names for `CityProp.model`, and for each tree kind.
     var propModels: [String] = []
     static let treeModels = ["fr_oak_a", "fr_spruce_a", "cl_cypress_a", "cl_olive_a", "fr_bush_a"]

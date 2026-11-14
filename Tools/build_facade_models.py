@@ -78,21 +78,21 @@ def P(**kw):
 # name: kit, source node, role, triangle budgets (near, far), and what else the role needs.
 MODULES = {
     # Sash windows with a moulded head and a sill: apartments, Sixth Street, the stone buildings.
-    "win_sash": P(kit="apt", node="window_centered_small_02", role="window", tris=(420, 70)),
-    "win_sash_pair": P(kit="apt", node="window_centered_large_02", role="window", tris=(560, 90)),
+    "win_sash": P(kit="apt", node="window_centered_small_02", role="window", tris=(320, 70)),
+    "win_sash_pair": P(kit="apt", node="window_centered_large_02", role="window", tris=(420, 90)),
     # The same in a plain frame: houses.
-    "win_plain": P(kit="apt", node="window_centered_small_03", role="window", tris=(300, 60)),
-    "win_plain_pair": P(kit="apt", node="window_centered_large_03", role="window", tris=(420, 70)),
+    "win_plain": P(kit="apt", node="window_centered_small_03", role="window", tris=(220, 60)),
+    "win_plain_pair": P(kit="apt", node="window_centered_large_03", role="window", tris=(300, 70)),
     # Steel factory windows with a concrete lintel and sill: offices and warehouses.
-    "win_steel": P(kit="fac", node="window_centered_medium_01", role="window", tris=(520, 80)),
-    "win_steel_wide": P(kit="fac", node="window_centered_large_01", role="window", tris=(640, 90)),
+    "win_steel": P(kit="fac", node="window_centered_medium_01", role="window", tris=(360, 80)),
+    "win_steel_wide": P(kit="fac", node="window_centered_large_01", role="window", tris=(420, 90)),
     # Door surrounds, their leaves taken out: a classical one with a transom, and a factory one in a concrete reveal.
-    "door_classic": P(kit="apt", node="door_centered_large_01", role="door", tris=(700, 110),
+    "door_classic": P(kit="apt", node="door_centered_large_01", role="door", tris=(500, 110),
                       open=(-2.30, -0.70, 0.0, 2.52), leaf=dict(x=(-2.28, -0.72), y=(-1, 2.135))),
     "door_steel": P(kit="fac", node="door_recessed_large_01", role="door", tris=(500, 90),
                     open=(-2.30, -0.70, 0.0, 2.20), dropMaterials=["modular_factory_facade_brick_doors"]),
     # Runs along walls: the dentil cornice under a parapet's top, a thin string course, the plinth course at the foot.
-    "crown": P(kit="apt", node="crown_standard_standard_01", role="strip", tris=(420, 60)),
+    "crown": P(kit="apt", node="crown_standard_standard_01", role="strip", tris=(300, 60)),
     "cornice": P(kit="apt", node="cornice_standard_standard_01", role="strip", tris=(18, 18)),
     "plinth": P(kit="apt", node="base_standard_01", role="strip", tris=(8, 8)),
     "coping": P(kit="fac", node="crown_standard_standard_01", role="strip", tris=(32, 32)),
@@ -105,7 +105,7 @@ MODULES = {
     "fe_railing": P(kit="fe", node="modular_fire_escape_railing_middle", role="part", tris=(560, 140), anchor=(0.0, 5.12, -0.77)),
     "fe_railing_low": P(kit="fe", node="modular_fire_escape_railing_bottom", role="part", tris=(600, 150), anchor=(0.0, -1.88, -0.77)),
     "fe_hatch_rail": P(kit="fe", node="modular_fire_escape_platform_railing", role="part", tris=(400, 100), anchor=(0.0, 5.12, -0.77)),
-    "fe_stairs": P(kit="fe", node="modular_fire_escape_stairs", role="part", tris=(1600, 260), anchor=(0.0, -0.9, -0.77)),
+    "fe_stairs": P(kit="fe", node="modular_fire_escape_stairs", role="part", tris=(1000, 260), anchor=(0.0, -0.9, -0.77)),
     # The ladder's top 2.4 m, its top at y = 0.
     "fe_ladder": P(kit="fe", node="modular_fire_escape_ladder_bottom", role="part", tris=(200, 40), anchor=(3.87, 4.33, 0.57),
                    keepY=(1.93, 4.40)),

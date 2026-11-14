@@ -105,7 +105,8 @@ enum FacadeShots {
                 renderer.savePNG(to: "\(directory)/\(name).png")
             }
             let s = renderer.worldStream?.stats
-            print("\(name): eye \(eye) target \(target), \(s?.drawCalls ?? 0) draws, \((s?.triangles ?? 0) / 1000) k triangles")
+            let f = renderer.worldStream?.facades?.stats
+            print("\(name): eye \(eye) target \(target), \(s?.drawCalls ?? 0) draws, \((s?.triangles ?? 0) / 1000) k triangles; facades \(f?.drawCalls ?? 0) draws, \((f?.triangles ?? 0) / 1000) k triangles, \(f?.meshes ?? 0) meshes, \((f?.bytes ?? 0) >> 20) MB")
         }
     }
 }

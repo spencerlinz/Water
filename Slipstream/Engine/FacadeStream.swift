@@ -218,17 +218,31 @@ struct FacadeMesher {
         return s8(n.x) | s8(n.y) << 8 | s8(n.z) << 16 | a << 24
     }
 
-    func build(chunk: Int, kind: Kind) -> Data {
+    /// Near meshes are built a 32 m cell of a chunk at a time (4 x 4 to a chunk), so only what is really near is drawn
+    /// in full detail.
+    static let cells = 4
+
+    static func cell(_ city: CityModel, _ chunk: Int, _ x: Float, _ z: Float) -> Int {
+        let o = city.chunkOrigin(chunk)
+        let size = CityModel.chunkSize / Float(cells)
+        let cx = Swift.min(Swift.max(Int((x - o.x) / size), 0), cells - 1), cz = Swift.min(Swift.max(Int((z - o.y) / size), 0), cells - 1)
+        return cz * cells + cx
+    }
+
+    /// `cell` picks one cell of the chunk for a near mesh.
+    func build(chunk: Int, kind: Kind, cell: Int = -1) -> Data {
         var d = Data()
         switch kind {
         case .near, .far:
             let lod = kind == .near ? 0 : 1
             for p in set.pieces[set.pieceRanges[chunk]] {
                 if lod == 1 && p.flags & FacadePiece.nearOnly != 0 { continue }
+                if cell >= 0 && FacadeMesher.cell(city, chunk, p.origin.x, p.origin.z) != cell { continue }
                 emit(piece: p, lod: lod, into: &d)
             }
             for b in set.boxes[set.boxRanges[chunk]] {
                 if lod == 1 && b.nearOnly { continue }
+                if cell >= 0 && FacadeMesher.cell(city, chunk, (b.min.x + b.max.x) * 0.5, (b.min.z + b.max.z) * 0.5) != cell { continue }
                 emit(box: b, into: &d)
             }
         case .glass:
@@ -427,7 +441,7 @@ final class FacadeStream {
 
     /// Detailed pieces are drawn out to `nearFade.y`, crossfading with the decimated ones from `nearFade.x`.
     static let nearFade = float2(46, 62)
-    static let budgetBytes = 384 << 20
+    static let budgetBytes = 256 << 20
 
     struct Stats {
         var meshes = 0
@@ -446,8 +460,12 @@ final class FacadeStream {
     private var pOpaque, pShadow, pGlass: MTLRenderPipelineState!
     private var uniforms: MTLBuffer!
 
+    /// Per chunk: [unused, far, glass]; near meshes are per cell, in `cellMeshes`.
     private var meshes: [[Mesh?]]
     private var built: [[Bool]]
+    private var cellMeshes: [Mesh?]
+    private var cellBuilt: [Bool]
+    private var cellBounds: [AABB]
     private var lastUsed: [Int]
     private var residentBytes = 0
     private var frame = 0
@@ -479,6 +497,25 @@ final class FacadeStream {
         meshes = [[Mesh?]](repeating: [nil, nil, nil], count: n)
         built = [[Bool]](repeating: [false, false, false], count: n)
         lastUsed = [Int](repeating: 0, count: n)
+        let cells = FacadeMesher.cells * FacadeMesher.cells
+        cellMeshes = [Mesh?](repeating: nil, count: n * cells)
+        cellBuilt = [Bool](repeating: false, count: n * cells)
+        let empty = AABB(min: float3(repeating: .greatestFiniteMagnitude), max: float3(repeating: -.greatestFiniteMagnitude))
+        var cb = [AABB](repeating: empty, count: n * cells)
+        func grow(_ i: Int, _ lo: float3, _ hi: float3) {
+            cb[i].min = simd_min(cb[i].min, lo)
+            cb[i].max = simd_max(cb[i].max, hi)
+        }
+        for c in 0..<n where !set.isEmpty(chunk: c) {
+            for p in set.pieces[set.pieceRanges[c]] {
+                let reach = Swift.max(p.scale.x, 1) * 3.2 + 4.5
+                grow(c * cells + FacadeMesher.cell(city, c, p.origin.x, p.origin.z), p.origin - float3(reach, 3, reach), p.origin + float3(reach, reach + 2, reach))
+            }
+            for b in set.boxes[set.boxRanges[c]] {
+                grow(c * cells + FacadeMesher.cell(city, c, (b.min.x + b.max.x) * 0.5, (b.min.z + b.max.z) * 0.5), b.min, b.max)
+            }
+        }
+        cellBounds = cb
         func make(_ vs: String, _ fs: String?, blend: Bool) -> MTLRenderPipelineState? {
             let d = MTLRenderPipelineDescriptor()
             guard let v = library.makeFunction(name: vs) else { return nil }
@@ -521,6 +558,8 @@ final class FacadeStream {
     // MARK: building
 
     private func key(_ chunk: Int, _ kind: FacadeMesher.Kind) -> Int { chunk * 3 + kind.rawValue }
+    private static let cellKeys = 1 << 30
+    private func cellKey(_ index: Int) -> Int { FacadeStream.cellKeys + index }
 
     private func startWorkers() {
         lock.lock()
@@ -541,7 +580,13 @@ final class FacadeStream {
             pending.removeValue(forKey: k)
             inFlight.insert(k)
             lock.unlock()
-            let data = mesher.build(chunk: k / 3, kind: FacadeMesher.Kind(rawValue: k % 3)!)
+            let cells = FacadeMesher.cells * FacadeMesher.cells
+            let data = k >= FacadeStream.cellKeys
+                ? mesher.build(chunk: (k - FacadeStream.cellKeys) / cells, kind: .near, cell: (k - FacadeStream.cellKeys) % cells)
+                : mesher.build(chunk: k / 3, kind: FacadeMesher.Kind(rawValue: k % 3)!)
+            if FacadePlanner.debug && data.indices.count > 600_000 {
+                print("facades: chunk \(k / 3) kind \(k % 3): \(data.indices.count / 3) triangles, \((data.vertices.count * 28 + data.indices.count * 4) >> 20) MB")
+            }
             var mesh: Mesh?
             if !data.indices.isEmpty,
                let vb = device.makeBuffer(bytes: data.vertices, length: data.vertices.count * MemoryLayout<FacadeVertex>.stride, options: .storageModeShared),
@@ -582,7 +627,17 @@ final class FacadeStream {
         let done = completed
         completed.removeAll()
         lock.unlock()
+        let cellsPer = FacadeMesher.cells * FacadeMesher.cells
         for (k, mesh) in done {
+            if k >= FacadeStream.cellKeys {
+                let i = k - FacadeStream.cellKeys
+                if let old = cellMeshes[i] { residentBytes -= old.bytes }
+                cellMeshes[i] = mesh
+                cellBuilt[i] = true
+                lastUsed[i / cellsPer] = frame
+                if let mesh { residentBytes += mesh.bytes }
+                continue
+            }
             let c = k / 3, kind = k % 3
             if let old = meshes[c][kind] { residentBytes -= old.bytes }
             meshes[c][kind] = mesh
@@ -606,18 +661,34 @@ final class FacadeStream {
             let d = distance(eye, b)
             let far = length(simd_max(abs(b.min - eye), abs(b.max - eye)))
             let inView = visible(b, planes)
-            let wantNear = d < nf.y, wantFar = far > nf.x
-            if wantNear { if !built[c][0] { wants[key(c, .near)] = d } }
             if !built[c][2] { wants[key(c, .glass)] = d + 20 }
-            // The far version is what's drawn until the near one is ready, so it's always wanted.
-            if !built[c][1] { wants[key(c, .far)] = d + (wantFar ? 10 : 60) }
+            // The far version is drawn wherever the near cells aren't (and until they're ready), so it's always wanted.
+            if !built[c][1] { wants[key(c, .far)] = d + 10 }
             lastUsed[c] = frame
-            if d < shadowReach, built[c][0], let mesh = meshes[c][0] { shadowDraws.append(mesh) }
+            // The cells near enough for the detailed pieces.
+            var nearCells: [Mesh] = []
+            var nearReady = true
+            if d < nf.y {
+                for cell in 0..<cellsPer {
+                    let i = c * cellsPer + cell
+                    let cbox = cellBounds[i]
+                    guard cbox.min.x <= cbox.max.x else { continue }
+                    let dc = distance(eye, cbox)
+                    guard dc < nf.y else { continue }
+                    if !cellBuilt[i] {
+                        wants[cellKey(i)] = dc
+                        nearReady = false
+                        continue
+                    }
+                    guard let mesh = cellMeshes[i] else { continue }
+                    if dc < shadowReach { shadowDraws.append(mesh) }
+                    if visible(cbox, planes) { nearCells.append(mesh) }
+                }
+            }
             guard inView else { continue }
-            let nearReady = built[c][0]
-            if wantNear && nearReady {
-                if let mesh = meshes[c][0] { opaqueDraws.append(Draw(mesh: mesh, fade: SIMD4(nf.x, nf.y, 1, 0))) }
-                if wantFar, let mesh = meshes[c][1] { opaqueDraws.append(Draw(mesh: mesh, fade: SIMD4(nf.x, nf.y, 2, 0))) }
+            if nearReady && !nearCells.isEmpty {
+                for mesh in nearCells { opaqueDraws.append(Draw(mesh: mesh, fade: SIMD4(nf.x, nf.y, 1, 0))) }
+                if far > nf.x, let mesh = meshes[c][1] { opaqueDraws.append(Draw(mesh: mesh, fade: SIMD4(nf.x, nf.y, 2, 0))) }
             } else if let mesh = meshes[c][1] {
                 opaqueDraws.append(Draw(mesh: mesh, fade: SIMD4(0, 1, 0, 0)))
             }
@@ -630,15 +701,24 @@ final class FacadeStream {
         startWorkers()
         evict()
         stats.bytes = residentBytes
-        stats.meshes = meshes.reduce(0) { $0 + $1.reduce(0) { $0 + ($1 != nil ? 1 : 0) } }
+        stats.meshes = meshes.reduce(0) { $0 + $1.reduce(0) { $0 + ($1 != nil ? 1 : 0) } } + cellMeshes.reduce(0) { $0 + ($1 != nil ? 1 : 0) }
     }
 
     private func evict() {
         guard residentBytes > FacadeStream.budgetBytes else { return }
-        let order = meshes.indices.filter { lastUsed[$0] < frame && (meshes[$0][0] != nil || meshes[$0][1] != nil || meshes[$0][2] != nil) }
-            .sorted { lastUsed[$0] < lastUsed[$1] }
+        let cellsPer = FacadeMesher.cells * FacadeMesher.cells
+        let order = meshes.indices.filter { lastUsed[$0] < frame }.sorted { lastUsed[$0] < lastUsed[$1] }
         for c in order {
-            for kind in [0, 2, 1] {
+            // The detailed cells first, then the glass, the far version last.
+            for i in (c * cellsPer)..<((c + 1) * cellsPer) {
+                if let m = cellMeshes[i] {
+                    residentBytes -= m.bytes
+                    cellMeshes[i] = nil
+                    cellBuilt[i] = false
+                }
+            }
+            if residentBytes < FacadeStream.budgetBytes * 9 / 10 { return }
+            for kind in [2, 1] {
                 if let m = meshes[c][kind] {
                     residentBytes -= m.bytes
                     meshes[c][kind] = nil

@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "metal_tool_chest",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "metal_tool_chest_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "metal_tool_chest_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "metal_tool_chest_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "metal_tool_chest_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/metal_tool_chest_diff_d_b8a4d5c5.ktx"
+  },
+  {
+   "uri": "../prop_textures/metal_tool_chest_arm_arm_0ad9be03.ktx"
+  },
+  {
+   "uri": "../prop_textures/metal_tool_chest_nor_gl_n_777e2238.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "metal_tool_chest.bin",
+   "byteLength": 278708
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 56544,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 56544,
+   "byteLength": 56544,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 113088,
+   "byteLength": 37696,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 150784,
+   "byteLength": 47964,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 198748,
+   "byteLength": 18156,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 216904,
+   "byteLength": 18156,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 235060,
+   "byteLength": 12104,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 247164,
+   "byteLength": 11940,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 259104,
+   "byteLength": 6096,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 265200,
+   "byteLength": 6096,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 271296,
+   "byteLength": 4064,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 275360,
+   "byteLength": 3348,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 4712,
+   "type": "VEC3",
+   "min": [
+    -0.3427109122276306,
+    0.0,
+    -0.20397616922855377
+   ],
+   "max": [
+    0.3427109122276306,
+    0.651835560798645,
+    0.20397616922855377
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 4712,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 4712,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 11991,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1513,
+   "type": "VEC3",
+   "min": [
+    -0.345131516456604,
+    1.4901161193847656e-08,
+    -0.20274391770362854
+   ],
+   "max": [
+    0.3451315760612488,
+    0.651835560798645,
+    0.20468175411224365
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 1513,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1513,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 2985,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 508,
+   "type": "VEC3",
+   "min": [
+    -0.3365699052810669,
+    1.4901161193847656e-08,
+    -0.20083822309970856
+   ],
+   "max": [
+    0.3365699350833893,
+    0.651835560798645,
+    0.20198775827884674
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 508,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 508,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 837,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.6854,
+   0.6518,
+   0.408
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3997,
+   995,
+   279
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "metal_tool_chest",
+   "url": "https://polyhaven.com/a/metal_tool_chest",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

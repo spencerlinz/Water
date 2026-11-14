@@ -1,0 +1,546 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "wooden_picnic_table",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "wooden_picnic_table_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "wooden_picnic_table_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 12,
+      "NORMAL": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 15,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "wooden_picnic_table_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 16,
+      "NORMAL": 17,
+      "TEXCOORD_0": 18
+     },
+     "indices": 19,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 20,
+      "NORMAL": 21,
+      "TEXCOORD_0": 22
+     },
+     "indices": 23,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "wooden_picnic_table_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  },
+  {
+   "name": "wooden_picnic_table_1",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicRoughnessTexture": {
+     "index": 4
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 5
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/wooden_picnic_table_bottom_diff_d_63b9f1c1.ktx"
+  },
+  {
+   "uri": "../prop_textures/wooden_picnic_table_bottom_arm_arm_1a97c533.ktx"
+  },
+  {
+   "uri": "../prop_textures/wooden_picnic_table_bottom_nor_gl_n_66d76c26.ktx"
+  },
+  {
+   "uri": "../prop_textures/wooden_picnic_table_top_diff_d_59a425ef.ktx"
+  },
+  {
+   "uri": "../prop_textures/wooden_picnic_table_top_arm_arm_9c90f424.ktx"
+  },
+  {
+   "uri": "../prop_textures/wooden_picnic_table_top_nor_gl_n_520166f9.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  },
+  {
+   "source": 3
+  },
+  {
+   "source": 4
+  },
+  {
+   "source": 5
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "wooden_picnic_table.bin",
+   "byteLength": 272404
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 17736,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 17736,
+   "byteLength": 17736,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 35472,
+   "byteLength": 11824,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 47296,
+   "byteLength": 18456,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 65752,
+   "byteLength": 27768,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 93520,
+   "byteLength": 27768,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 121288,
+   "byteLength": 18512,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 139800,
+   "byteLength": 41544,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 181344,
+   "byteLength": 12012,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 193356,
+   "byteLength": 12012,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 205368,
+   "byteLength": 8008,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 213376,
+   "byteLength": 7368,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 220744,
+   "byteLength": 7284,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 228028,
+   "byteLength": 7284,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 235312,
+   "byteLength": 4856,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 240168,
+   "byteLength": 7632,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 247800,
+   "byteLength": 5448,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 253248,
+   "byteLength": 5448,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 258696,
+   "byteLength": 3632,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 262328,
+   "byteLength": 2664,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 264992,
+   "byteLength": 2172,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 267164,
+   "byteLength": 2172,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 269336,
+   "byteLength": 1448,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 270784,
+   "byteLength": 1620,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1478,
+   "type": "VEC3",
+   "min": [
+    -1.120487928390503,
+    0.0,
+    -1.5111647844314575
+   ],
+   "max": [
+    1.120487928390503,
+    0.7039915323257446,
+    1.5111647844314575
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1478,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1478,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 4614,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 2314,
+   "type": "VEC3",
+   "min": [
+    -0.6275120377540588,
+    0.6978970766067505,
+    -1.4751713275909424
+   ],
+   "max": [
+    0.6179794073104858,
+    0.7459660768508911,
+    1.4471505880355835
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 2314,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 2314,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 10386,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 1001,
+   "type": "VEC3",
+   "min": [
+    -1.12149977684021,
+    -0.000639915990177542,
+    -1.5111647844314575
+   ],
+   "max": [
+    1.12149977684021,
+    0.7038921117782593,
+    1.5111647844314575
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 1001,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 1001,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 1842,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 12,
+   "componentType": 5126,
+   "count": 607,
+   "type": "VEC3",
+   "min": [
+    -0.6257895231246948,
+    0.6989145278930664,
+    -1.473648190498352
+   ],
+   "max": [
+    0.6166092753410339,
+    0.745574951171875,
+    1.4471505880355835
+   ]
+  },
+  {
+   "bufferView": 13,
+   "componentType": 5126,
+   "count": 607,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 14,
+   "componentType": 5126,
+   "count": 607,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 15,
+   "componentType": 5125,
+   "count": 1908,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 16,
+   "componentType": 5126,
+   "count": 454,
+   "type": "VEC3",
+   "min": [
+    -1.1192429065704346,
+    -0.00023731283727101982,
+    -1.5111647844314575
+   ],
+   "max": [
+    1.1192431449890137,
+    0.7032808065414429,
+    1.5110894441604614
+   ]
+  },
+  {
+   "bufferView": 17,
+   "componentType": 5126,
+   "count": 454,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 18,
+   "componentType": 5126,
+   "count": 454,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 19,
+   "componentType": 5125,
+   "count": 666,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 20,
+   "componentType": 5126,
+   "count": 181,
+   "type": "VEC3",
+   "min": [
+    -0.6259579062461853,
+    0.7001281976699829,
+    -1.4718050956726074
+   ],
+   "max": [
+    0.6162914633750916,
+    0.741723895072937,
+    1.442801833152771
+   ]
+  },
+  {
+   "bufferView": 21,
+   "componentType": 5126,
+   "count": 181,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 22,
+   "componentType": 5126,
+   "count": 181,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 23,
+   "componentType": 5125,
+   "count": 405,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   2.241,
+   0.746,
+   3.0223
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   5000,
+   1250,
+   357
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "wooden_picnic_table",
+   "url": "https://polyhaven.com/a/wooden_picnic_table",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

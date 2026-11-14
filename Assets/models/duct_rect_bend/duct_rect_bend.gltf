@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "duct_rect_bend",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "duct_rect_bend_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "duct_rect_bend_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "duct_rect_bend_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "duct_rect_bend_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/modular_airduct_rectangular_01_parts01_d_d_70538a26.ktx"
+  },
+  {
+   "uri": "../prop_textures/modular_airduct_rectangular_01_parts01_a_arm_65485e3b.ktx"
+  },
+  {
+   "uri": "../prop_textures/modular_airduct_rectangular_01_parts01_n_n_a62194c8.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "duct_rect_bend.bin",
+   "byteLength": 111976
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 22752,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 22752,
+   "byteLength": 22752,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 45504,
+   "byteLength": 15168,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 60672,
+   "byteLength": 18000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 78672,
+   "byteLength": 7836,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 86508,
+   "byteLength": 7836,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 94344,
+   "byteLength": 5224,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 99568,
+   "byteLength": 4500,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 104068,
+   "byteLength": 2484,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 106552,
+   "byteLength": 2484,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 109036,
+   "byteLength": 1656,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 110692,
+   "byteLength": 1284,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1896,
+   "type": "VEC3",
+   "min": [
+    -0.33153122663497925,
+    0.0,
+    -0.3155843913555145
+   ],
+   "max": [
+    0.33153122663497925,
+    0.6311686038970947,
+    0.3155843913555145
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1896,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1896,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 4500,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 653,
+   "type": "VEC3",
+   "min": [
+    -0.3322979807853699,
+    -0.0007667243480682373,
+    -0.3155842423439026
+   ],
+   "max": [
+    0.3322978913784027,
+    0.63116854429245,
+    0.31635114550590515
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 653,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 653,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 1125,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 207,
+   "type": "VEC3",
+   "min": [
+    -0.3322979807853699,
+    -0.0007667243480682373,
+    -0.3155842125415802
+   ],
+   "max": [
+    0.3322978913784027,
+    0.6311684846878052,
+    0.31635114550590515
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 207,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 207,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 321,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.6631,
+   0.6312,
+   0.6312
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   1500,
+   375,
+   107
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modular_airduct_rectangular_01",
+   "url": "https://polyhaven.com/a/modular_airduct_rectangular_01",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

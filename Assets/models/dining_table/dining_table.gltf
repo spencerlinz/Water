@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "dining_table",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "dining_table_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "dining_table_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "dining_table_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "dining_table_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/dining_table_diff_d_d756e320.ktx"
+  },
+  {
+   "uri": "../prop_textures/dining_table_arm_arm_f6f0561e.ktx"
+  },
+  {
+   "uri": "../prop_textures/dining_table_nor_gl_n_93379454.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "dining_table.bin",
+   "byteLength": 50840
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 9264,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 9264,
+   "byteLength": 9264,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 18528,
+   "byteLength": 6176,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 24704,
+   "byteLength": 12576,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 37280,
+   "byteLength": 2556,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 39836,
+   "byteLength": 2556,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 42392,
+   "byteLength": 1704,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 44096,
+   "byteLength": 3288,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 47384,
+   "byteLength": 900,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 48284,
+   "byteLength": 900,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 49184,
+   "byteLength": 600,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 49784,
+   "byteLength": 1056,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 772,
+   "type": "VEC3",
+   "min": [
+    -1.1279480457305908,
+    0.0,
+    -0.6951180100440979
+   ],
+   "max": [
+    1.1279480457305908,
+    0.8769892454147339,
+    0.6951180100440979
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 772,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 772,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 3144,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 213,
+   "type": "VEC3",
+   "min": [
+    -1.128812551498413,
+    -0.001107197254896164,
+    -0.6904013156890869
+   ],
+   "max": [
+    1.1252551078796387,
+    0.94643235206604,
+    0.6951180100440979
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 213,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 213,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 822,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 75,
+   "type": "VEC3",
+   "min": [
+    -1.1357448101043701,
+    0.39685672521591187,
+    -0.6693991422653198
+   ],
+   "max": [
+    1.1407444477081299,
+    0.8710567355155945,
+    0.7059019804000854
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 75,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 75,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 264,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   2.2559,
+   0.877,
+   1.3902
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   1048,
+   274,
+   88
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "dining_table",
+   "url": "https://polyhaven.com/a/dining_table",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

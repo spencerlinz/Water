@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "wooden_display_shelves_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "wooden_display_shelves_01_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "wooden_display_shelves_01_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "wooden_display_shelves_01_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "wooden_display_shelves_01_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/wooden_display_shelves_01_diff_d_c025d7cf.ktx"
+  },
+  {
+   "uri": "../prop_textures/wooden_display_shelves_01_arm_arm_36e81259.ktx"
+  },
+  {
+   "uri": "../prop_textures/wooden_display_shelves_01_nor_gl_n_05202cbf.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "wooden_display_shelves_01.bin",
+   "byteLength": 190088
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 32604,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 32604,
+   "byteLength": 32604,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 65208,
+   "byteLength": 21736,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 86944,
+   "byteLength": 38088,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 125032,
+   "byteLength": 14592,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 139624,
+   "byteLength": 14592,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 154216,
+   "byteLength": 9728,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 163944,
+   "byteLength": 9564,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 173508,
+   "byteLength": 5196,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 178704,
+   "byteLength": 5196,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 183900,
+   "byteLength": 3464,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 187364,
+   "byteLength": 2724,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2717,
+   "type": "VEC3",
+   "min": [
+    -0.538880467414856,
+    0.0,
+    -0.18575482070446014
+   ],
+   "max": [
+    0.538880467414856,
+    1.5561838150024414,
+    0.18575482070446014
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2717,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2717,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 9522,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1216,
+   "type": "VEC3",
+   "min": [
+    -0.5384244918823242,
+    0.001261077355593443,
+    -0.18442542850971222
+   ],
+   "max": [
+    0.5384244918823242,
+    1.5548934936523438,
+    0.18441155552864075
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 1216,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1216,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 2391,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 433,
+   "type": "VEC3",
+   "min": [
+    -0.5380547046661377,
+    0.001261077355593443,
+    -0.18442542850971222
+   ],
+   "max": [
+    0.5380577445030212,
+    1.5548934936523438,
+    0.1843836009502411
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 433,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 433,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 681,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   1.0778,
+   1.5562,
+   0.3715
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3174,
+   797,
+   227
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "wooden_display_shelves_01",
+   "url": "https://polyhaven.com/a/wooden_display_shelves_01",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

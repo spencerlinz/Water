@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "tool_cart",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "tool_cart_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "tool_cart_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "tool_cart_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "tool_cart_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/tool_cart_diff_d_16e6568b.ktx"
+  },
+  {
+   "uri": "../prop_textures/tool_cart_arm_arm_c505ef14.ktx"
+  },
+  {
+   "uri": "../prop_textures/tool_cart_nor_gl_n_d51d6178.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "tool_cart.bin",
+   "byteLength": 351816
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 73680,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 73680,
+   "byteLength": 73680,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 147360,
+   "byteLength": 49120,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 196480,
+   "byteLength": 60000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 256480,
+   "byteLength": 20856,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 277336,
+   "byteLength": 20856,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 298192,
+   "byteLength": 13904,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 312096,
+   "byteLength": 14988,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 327084,
+   "byteLength": 7668,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 334752,
+   "byteLength": 7668,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 342420,
+   "byteLength": 5112,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 347532,
+   "byteLength": 4284,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 6140,
+   "type": "VEC3",
+   "min": [
+    -0.6377526521682739,
+    0.0,
+    -0.37736940383911133
+   ],
+   "max": [
+    0.6377526521682739,
+    0.9647446870803833,
+    0.37736940383911133
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 6140,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 6140,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 15000,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1738,
+   "type": "VEC3",
+   "min": [
+    -0.6347606182098389,
+    -0.002372050890699029,
+    -0.3835987448692322
+   ],
+   "max": [
+    0.6321585178375244,
+    0.9647446870803833,
+    0.37646597623825073
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 1738,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1738,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 3747,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 639,
+   "type": "VEC3",
+   "min": [
+    -0.6227341890335083,
+    -0.0027858519461005926,
+    -0.3722093999385834
+   ],
+   "max": [
+    0.6321585178375244,
+    0.965502917766571,
+    0.3677314817905426
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 639,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 639,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 1071,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   1.2755,
+   0.9647,
+   0.7547
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   5000,
+   1249,
+   357
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "tool_cart",
+   "url": "https://polyhaven.com/a/tool_cart",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

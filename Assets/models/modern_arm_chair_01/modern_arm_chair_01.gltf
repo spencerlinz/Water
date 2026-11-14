@@ -1,0 +1,546 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "modern_arm_chair_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "modern_arm_chair_01_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "modern_arm_chair_01_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 12,
+      "NORMAL": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 15,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "modern_arm_chair_01_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 16,
+      "NORMAL": 17,
+      "TEXCOORD_0": 18
+     },
+     "indices": 19,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 20,
+      "NORMAL": 21,
+      "TEXCOORD_0": 22
+     },
+     "indices": 23,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "modern_arm_chair_01_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  },
+  {
+   "name": "modern_arm_chair_01_1",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicRoughnessTexture": {
+     "index": 4
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 5
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/modern_arm_chair_01_legs_diff_d_f4b1c500.ktx"
+  },
+  {
+   "uri": "../prop_textures/modern_arm_chair_01_legs_arm_arm_279c4a9d.ktx"
+  },
+  {
+   "uri": "../prop_textures/modern_arm_chair_01_legs_nor_gl_n_844002d4.ktx"
+  },
+  {
+   "uri": "../prop_textures/modern_arm_chair_01_pillow_diff_d_f8fe7986.ktx"
+  },
+  {
+   "uri": "../prop_textures/modern_arm_chair_01_pillow_arm_arm_5bdae7c8.ktx"
+  },
+  {
+   "uri": "../prop_textures/modern_arm_chair_01_pillow_nor_gl_n_366f7e01.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  },
+  {
+   "source": 3
+  },
+  {
+   "source": 4
+  },
+  {
+   "source": 5
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "modern_arm_chair_01.bin",
+   "byteLength": 252552
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 24120,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 24120,
+   "byteLength": 24120,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 48240,
+   "byteLength": 16080,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 64320,
+   "byteLength": 26916,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 91236,
+   "byteLength": 20196,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 111432,
+   "byteLength": 20196,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 131628,
+   "byteLength": 13464,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 145092,
+   "byteLength": 33084,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 178176,
+   "byteLength": 8940,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 187116,
+   "byteLength": 8940,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 196056,
+   "byteLength": 5960,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 202016,
+   "byteLength": 6612,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 208628,
+   "byteLength": 6228,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 214856,
+   "byteLength": 6228,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 221084,
+   "byteLength": 4152,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 225236,
+   "byteLength": 8376,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 233612,
+   "byteLength": 3516,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 237128,
+   "byteLength": 3516,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 240644,
+   "byteLength": 2344,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 242988,
+   "byteLength": 2148,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 245136,
+   "byteLength": 1980,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 247116,
+   "byteLength": 1980,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 249096,
+   "byteLength": 1320,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 250416,
+   "byteLength": 2136,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2010,
+   "type": "VEC3",
+   "min": [
+    -0.4101797342300415,
+    0.0,
+    -0.47831130027770996
+   ],
+   "max": [
+    0.4101797342300415,
+    0.8695560097694397,
+    0.493280827999115
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2010,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2010,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 6729,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1683,
+   "type": "VEC3",
+   "min": [
+    -0.35829874873161316,
+    0.3472331166267395,
+    -0.493280827999115
+   ],
+   "max": [
+    0.3549896478652954,
+    1.0229803323745728,
+    0.4663441777229309
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 1683,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1683,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 8271,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 745,
+   "type": "VEC3",
+   "min": [
+    -0.40964630246162415,
+    0.00018640203052200377,
+    -0.4784696698188782
+   ],
+   "max": [
+    0.4101369380950928,
+    0.8695560097694397,
+    0.4940500855445862
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 745,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 745,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 1653,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 12,
+   "componentType": 5126,
+   "count": 519,
+   "type": "VEC3",
+   "min": [
+    -0.3592585325241089,
+    0.3453068137168884,
+    -0.49323904514312744
+   ],
+   "max": [
+    0.3549896478652954,
+    1.024490237236023,
+    0.46682578325271606
+   ]
+  },
+  {
+   "bufferView": 13,
+   "componentType": 5126,
+   "count": 519,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 14,
+   "componentType": 5126,
+   "count": 519,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 15,
+   "componentType": 5125,
+   "count": 2094,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 16,
+   "componentType": 5126,
+   "count": 293,
+   "type": "VEC3",
+   "min": [
+    -0.41248273849487305,
+    0.0018445646855980158,
+    -0.47993600368499756
+   ],
+   "max": [
+    0.4124739170074463,
+    0.8676367998123169,
+    0.4938904643058777
+   ]
+  },
+  {
+   "bufferView": 17,
+   "componentType": 5126,
+   "count": 293,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 18,
+   "componentType": 5126,
+   "count": 293,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 19,
+   "componentType": 5125,
+   "count": 537,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 20,
+   "componentType": 5126,
+   "count": 165,
+   "type": "VEC3",
+   "min": [
+    -0.35823217034339905,
+    0.3447577655315399,
+    -0.4965030550956726
+   ],
+   "max": [
+    0.3563779294490814,
+    1.0239261388778687,
+    0.4679754376411438
+   ]
+  },
+  {
+   "bufferView": 21,
+   "componentType": 5126,
+   "count": 165,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 22,
+   "componentType": 5126,
+   "count": 165,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 23,
+   "componentType": 5125,
+   "count": 534,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.8204,
+   1.023,
+   0.9866
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   5000,
+   1249,
+   357
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modern_arm_chair_01",
+   "url": "https://polyhaven.com/a/modern_arm_chair_01",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

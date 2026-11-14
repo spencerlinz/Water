@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "ClassicNightstand_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "ClassicNightstand_01_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "ClassicNightstand_01_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "ClassicNightstand_01_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "ClassicNightstand_01_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/ClassicNightstand_01_diff_d_a141fbd6.ktx"
+  },
+  {
+   "uri": "../prop_textures/ClassicNightstand_01_arm_arm_7c4355dc.ktx"
+  },
+  {
+   "uri": "../prop_textures/ClassicNightstand_01_nor_gl_n_415337cb.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "ClassicNightstand_01.bin",
+   "byteLength": 115052
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 21108,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 21108,
+   "byteLength": 21108,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 42216,
+   "byteLength": 14072,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 56288,
+   "byteLength": 24000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 80288,
+   "byteLength": 7512,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 87800,
+   "byteLength": 7512,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 95312,
+   "byteLength": 5008,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 100320,
+   "byteLength": 5988,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 106308,
+   "byteLength": 2640,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 108948,
+   "byteLength": 2640,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 111588,
+   "byteLength": 1760,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 113348,
+   "byteLength": 1704,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1759,
+   "type": "VEC3",
+   "min": [
+    -0.28387612104415894,
+    0.0,
+    -0.2120964378118515
+   ],
+   "max": [
+    0.28387612104415894,
+    0.6999650001525879,
+    0.2120964378118515
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1759,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1759,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 6000,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 626,
+   "type": "VEC3",
+   "min": [
+    -0.28550851345062256,
+    -0.00017353292787447572,
+    -0.21372368931770325
+   ],
+   "max": [
+    0.28465473651885986,
+    0.701201319694519,
+    0.21372371912002563
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 626,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 626,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 1497,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 220,
+   "type": "VEC3",
+   "min": [
+    -0.2814100384712219,
+    -0.0004546792188193649,
+    -0.20751704275608063
+   ],
+   "max": [
+    0.2814100980758667,
+    0.6999650001525879,
+    0.21810650825500488
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 220,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 220,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 426,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.5678,
+   0.7,
+   0.4242
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2000,
+   499,
+   142
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "ClassicNightstand_01",
+   "url": "https://polyhaven.com/a/ClassicNightstand_01",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "wooden_bookshelf_worn",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "wooden_bookshelf_worn_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "wooden_bookshelf_worn_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "wooden_bookshelf_worn_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "wooden_bookshelf_worn_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/wooden_bookshelf_worn_diff_d_e3bb8b50.ktx"
+  },
+  {
+   "uri": "../prop_textures/wooden_bookshelf_worn_arm_arm_17b5a590.ktx"
+  },
+  {
+   "uri": "../prop_textures/wooden_bookshelf_worn_nor_gl_n_139d405a.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "wooden_bookshelf_worn.bin",
+   "byteLength": 252308
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 43620,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 43620,
+   "byteLength": 43620,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 87240,
+   "byteLength": 29080,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 116320,
+   "byteLength": 60000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 176320,
+   "byteLength": 14988,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 191308,
+   "byteLength": 14988,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 206296,
+   "byteLength": 9992,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 216288,
+   "byteLength": 15000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 231288,
+   "byteLength": 6276,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 237564,
+   "byteLength": 6276,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 243840,
+   "byteLength": 4184,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 248024,
+   "byteLength": 4284,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 3635,
+   "type": "VEC3",
+   "min": [
+    -0.68697589635849,
+    0.0,
+    -0.29065102338790894
+   ],
+   "max": [
+    0.68697589635849,
+    2.0634419918060303,
+    0.29065102338790894
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 3635,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 3635,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 15000,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1249,
+   "type": "VEC3",
+   "min": [
+    -0.6868165135383606,
+    -0.0001676256360951811,
+    -0.2895476222038269
+   ],
+   "max": [
+    0.6867552399635315,
+    2.0631563663482666,
+    0.2895476818084717
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 1249,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1249,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 3750,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 523,
+   "type": "VEC3",
+   "min": [
+    -0.6849963068962097,
+    3.186897856721771e-09,
+    -0.28797590732574463
+   ],
+   "max": [
+    0.6849963068962097,
+    2.0631563663482666,
+    0.2891700863838196
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 523,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 523,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 1071,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   1.374,
+   2.0634,
+   0.5813
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   5000,
+   1250,
+   357
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "wooden_bookshelf_worn",
+   "url": "https://polyhaven.com/a/wooden_bookshelf_worn",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

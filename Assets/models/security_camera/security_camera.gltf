@@ -1,0 +1,546 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "security_camera",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "security_camera_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "security_camera_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 12,
+      "NORMAL": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 15,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "security_camera_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 16,
+      "NORMAL": 17,
+      "TEXCOORD_0": 18
+     },
+     "indices": 19,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 20,
+      "NORMAL": 21,
+      "TEXCOORD_0": 22
+     },
+     "indices": 23,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "security_camera_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  },
+  {
+   "name": "security_camera_1",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicRoughnessTexture": {
+     "index": 4
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 5
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/security_camera_01_diff_d_bef86915.ktx"
+  },
+  {
+   "uri": "../prop_textures/security_camera_01_arm_arm_e2673310.ktx"
+  },
+  {
+   "uri": "../prop_textures/security_camera_01_nor_gl_n_586ab0ab.ktx"
+  },
+  {
+   "uri": "../prop_textures/security_camera_01_diff_d_bef86915.ktx"
+  },
+  {
+   "uri": "../prop_textures/security_camera_01_arm_arm_e2673310.ktx"
+  },
+  {
+   "uri": "../prop_textures/security_camera_01_nor_gl_n_586ab0ab.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  },
+  {
+   "source": 3
+  },
+  {
+   "source": 4
+  },
+  {
+   "source": 5
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "security_camera.bin",
+   "byteLength": 112284
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 22668,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 22668,
+   "byteLength": 22668,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 45336,
+   "byteLength": 15112,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 60448,
+   "byteLength": 17976,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 78424,
+   "byteLength": 48,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 78472,
+   "byteLength": 48,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 78520,
+   "byteLength": 32,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 78552,
+   "byteLength": 24,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 78576,
+   "byteLength": 7584,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 86160,
+   "byteLength": 7584,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 93744,
+   "byteLength": 5056,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 98800,
+   "byteLength": 4464,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 103264,
+   "byteLength": 48,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 103312,
+   "byteLength": 48,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 103360,
+   "byteLength": 32,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 103392,
+   "byteLength": 24,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 103416,
+   "byteLength": 2796,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 106212,
+   "byteLength": 2796,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 109008,
+   "byteLength": 1864,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 110872,
+   "byteLength": 1260,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 112132,
+   "byteLength": 48,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 112180,
+   "byteLength": 48,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 112228,
+   "byteLength": 32,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 112260,
+   "byteLength": 24,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1889,
+   "type": "VEC3",
+   "min": [
+    -0.08573634922504425,
+    0.0,
+    -0.2768471837043762
+   ],
+   "max": [
+    0.08573634922504425,
+    0.28563061356544495,
+    0.2768471837043762
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1889,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1889,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 4494,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 4,
+   "type": "VEC3",
+   "min": [
+    -0.04558402672410011,
+    0.16527384519577026,
+    0.225393608212471
+   ],
+   "max": [
+    0.047160565853118896,
+    0.25996699929237366,
+    0.2253936380147934
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 4,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 4,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 6,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 632,
+   "type": "VEC3",
+   "min": [
+    -0.08573634922504425,
+    0.0005817841738462448,
+    -0.2776239514350891
+   ],
+   "max": [
+    0.08573634922504425,
+    0.2913846969604492,
+    0.2767864465713501
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 632,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 632,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 1116,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 12,
+   "componentType": 5126,
+   "count": 4,
+   "type": "VEC3",
+   "min": [
+    -0.04558402672410011,
+    0.16527384519577026,
+    0.225393608212471
+   ],
+   "max": [
+    0.047160565853118896,
+    0.25996699929237366,
+    0.2253936380147934
+   ]
+  },
+  {
+   "bufferView": 13,
+   "componentType": 5126,
+   "count": 4,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 14,
+   "componentType": 5126,
+   "count": 4,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 15,
+   "componentType": 5125,
+   "count": 6,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 16,
+   "componentType": 5126,
+   "count": 233,
+   "type": "VEC3",
+   "min": [
+    -0.08573634922504425,
+    0.005769709125161171,
+    -0.2844352126121521
+   ],
+   "max": [
+    0.08573634922504425,
+    0.3022926151752472,
+    0.2797398567199707
+   ]
+  },
+  {
+   "bufferView": 17,
+   "componentType": 5126,
+   "count": 233,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 18,
+   "componentType": 5126,
+   "count": 233,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 19,
+   "componentType": 5125,
+   "count": 315,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 20,
+   "componentType": 5126,
+   "count": 4,
+   "type": "VEC3",
+   "min": [
+    -0.04558402672410011,
+    0.16527384519577026,
+    0.225393608212471
+   ],
+   "max": [
+    0.047160565853118896,
+    0.25996699929237366,
+    0.2253936380147934
+   ]
+  },
+  {
+   "bufferView": 21,
+   "componentType": 5126,
+   "count": 4,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 22,
+   "componentType": 5126,
+   "count": 4,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 23,
+   "componentType": 5125,
+   "count": 6,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.1715,
+   0.2856,
+   0.5537
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   1500,
+   374,
+   107
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "security_camera_01",
+   "url": "https://polyhaven.com/a/security_camera_01",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

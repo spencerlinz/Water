@@ -9,6 +9,7 @@ or no-redistribution license is used.
 | --- | --- | --- | --- |
 | [Poly Haven](https://polyhaven.com) | 22 scanned 3D models (service pistol, bolt-action rifle, crates, barrels, barriers, covered car, ...) | `Assets/models/` | CC0 |
 | [Poly Haven](https://polyhaven.com) | 12 PBR ground and wall texture sets | `Assets/textures/` | CC0 |
+| [Poly Haven](https://polyhaven.com) and Sketchfab (CC BY 4.0) | The scanned props that replace the decor kits' box pieces (furniture, street furniture, cover, vehicles...): every source, author, link and licence is in [Docs/credits/props.md](Docs/credits/props.md) | `Assets/models/` (`props.json`) | CC0 / CC BY 4.0 |
 | [Poly Haven](https://polyhaven.com) | Austin's ground: [withered grass](https://polyhaven.com/a/withered_grass) (`drygrass`), [aerial asphalt 01](https://polyhaven.com/a/aerial_asphalt_01) (`asphalt`), [concrete pavement](https://polyhaven.com/a/concrete_pavement) (`sidewalk`) | `Assets/textures/` | CC0 |
 | [ambientCG](https://ambientcg.com) | Austin's ground: [Grass004](https://ambientcg.com/view?id=Grass004) (`turf`), [Ground105](https://ambientcg.com/view?id=Ground105) (`caliche`); AO and roughness packed into the ARM map by `Tools/fetch_assets.py` | `Assets/textures/` | CC0 |
 | [Poly Haven](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) | Kloofendal 48d Partly Cloudy sky (tonemapped) | `Assets/textures/sky.jpg` | CC0 |

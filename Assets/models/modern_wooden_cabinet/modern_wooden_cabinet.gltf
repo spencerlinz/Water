@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "modern_wooden_cabinet",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "modern_wooden_cabinet_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "modern_wooden_cabinet_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "modern_wooden_cabinet_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "modern_wooden_cabinet_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/modern_wooden_cabinet_diff_d_999a8dd6.ktx"
+  },
+  {
+   "uri": "../prop_textures/modern_wooden_cabinet_arm_arm_17968dfa.ktx"
+  },
+  {
+   "uri": "../prop_textures/modern_wooden_cabinet_nor_gl_n_1a7e7234.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "modern_wooden_cabinet.bin",
+   "byteLength": 477932
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 102000,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 102000,
+   "byteLength": 102000,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 204000,
+   "byteLength": 68000,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 272000,
+   "byteLength": 59976,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 331976,
+   "byteLength": 33468,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 365444,
+   "byteLength": 33468,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 398912,
+   "byteLength": 22312,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 421224,
+   "byteLength": 14976,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 436200,
+   "byteLength": 13620,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 449820,
+   "byteLength": 13620,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 463440,
+   "byteLength": 9080,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 472520,
+   "byteLength": 5412,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 8500,
+   "type": "VEC3",
+   "min": [
+    -1.2200000286102295,
+    0.0,
+    -0.26019197702407837
+   ],
+   "max": [
+    1.2200000286102295,
+    0.6801425218582153,
+    0.26019197702407837
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 8500,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 8500,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 14994,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 2789,
+   "type": "VEC3",
+   "min": [
+    -1.2200000286102295,
+    0.009672187268733978,
+    -0.26019197702407837
+   ],
+   "max": [
+    1.2200000286102295,
+    0.6801425218582153,
+    0.26014444231987
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 2789,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 2789,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 3744,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 1135,
+   "type": "VEC3",
+   "min": [
+    -1.219578742980957,
+    0.1332893967628479,
+    -0.28368157148361206
+   ],
+   "max": [
+    1.2195788621902466,
+    0.7036880850791931,
+    0.2597566246986389
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 1135,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 1135,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 1353,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   2.44,
+   0.6801,
+   0.5204
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4998,
+   1248,
+   451
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modern_wooden_cabinet",
+   "url": "https://polyhaven.com/a/modern_wooden_cabinet",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

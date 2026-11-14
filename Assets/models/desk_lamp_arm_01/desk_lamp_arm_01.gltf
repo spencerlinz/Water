@@ -1,0 +1,546 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "desk_lamp_arm_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "desk_lamp_arm_01_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "desk_lamp_arm_01_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 12,
+      "NORMAL": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 15,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "desk_lamp_arm_01_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 16,
+      "NORMAL": 17,
+      "TEXCOORD_0": 18
+     },
+     "indices": 19,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 20,
+      "NORMAL": 21,
+      "TEXCOORD_0": 22
+     },
+     "indices": 23,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "desk_lamp_arm_01_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  },
+  {
+   "name": "desk_lamp_arm_01_1",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicRoughnessTexture": {
+     "index": 4
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 5
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/desk_lamp_arm_01_diff_d_77c3ba35.ktx"
+  },
+  {
+   "uri": "../prop_textures/desk_lamp_arm_01_arm_arm_7e8e525d.ktx"
+  },
+  {
+   "uri": "../prop_textures/desk_lamp_arm_01_nor_gl_n_9d08e618.ktx"
+  },
+  {
+   "uri": "../prop_textures/desk_lamp_arm_01_diff_d_77c3ba35.ktx"
+  },
+  {
+   "uri": "../prop_textures/desk_lamp_arm_01_arm_arm_7e8e525d.ktx"
+  },
+  {
+   "uri": "../prop_textures/desk_lamp_arm_01_nor_gl_n_9d08e618.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  },
+  {
+   "source": 3
+  },
+  {
+   "source": 4
+  },
+  {
+   "source": 5
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "desk_lamp_arm_01.bin",
+   "byteLength": 270964
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 44112,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 44112,
+   "byteLength": 44112,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 88224,
+   "byteLength": 29408,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 117632,
+   "byteLength": 32976,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 150608,
+   "byteLength": 3288,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 153896,
+   "byteLength": 3288,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 157184,
+   "byteLength": 2192,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 159376,
+   "byteLength": 3024,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 162400,
+   "byteLength": 15264,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 177664,
+   "byteLength": 15264,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 192928,
+   "byteLength": 10176,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 203104,
+   "byteLength": 7740,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 210844,
+   "byteLength": 2076,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 212920,
+   "byteLength": 2076,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 214996,
+   "byteLength": 1384,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 216380,
+   "byteLength": 1260,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 217640,
+   "byteLength": 14700,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 232340,
+   "byteLength": 14700,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 247040,
+   "byteLength": 9800,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 256840,
+   "byteLength": 7440,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 264280,
+   "byteLength": 2052,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 266332,
+   "byteLength": 2052,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 268384,
+   "byteLength": 1368,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 269752,
+   "byteLength": 1212,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 3676,
+   "type": "VEC3",
+   "min": [
+    -0.10084351897239685,
+    0.0,
+    -0.30786725878715515
+   ],
+   "max": [
+    0.10084351897239685,
+    0.8927286863327026,
+    0.30786725878715515
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 3676,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 3676,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 8244,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 274,
+   "type": "VEC3",
+   "min": [
+    -0.02077970653772354,
+    0.7370121479034424,
+    -0.22313344478607178
+   ],
+   "max": [
+    0.04515013098716736,
+    0.8301281929016113,
+    -0.15175844728946686
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 274,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 274,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 756,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 1272,
+   "type": "VEC3",
+   "min": [
+    -0.1001417338848114,
+    0.012170426547527313,
+    -0.30786725878715515
+   ],
+   "max": [
+    0.10084351897239685,
+    0.8930219411849976,
+    0.30785566568374634
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 1272,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 1272,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 1935,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 12,
+   "componentType": 5126,
+   "count": 173,
+   "type": "VEC3",
+   "min": [
+    -0.019580360502004623,
+    0.7365167140960693,
+    -0.22276312112808228
+   ],
+   "max": [
+    0.04515013098716736,
+    0.8292237520217896,
+    -0.15175844728946686
+   ]
+  },
+  {
+   "bufferView": 13,
+   "componentType": 5126,
+   "count": 173,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 14,
+   "componentType": 5126,
+   "count": 173,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 15,
+   "componentType": 5125,
+   "count": 315,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 16,
+   "componentType": 5126,
+   "count": 1225,
+   "type": "VEC3",
+   "min": [
+    -0.1001417338848114,
+    0.012170426547527313,
+    -0.30786725878715515
+   ],
+   "max": [
+    0.10084351897239685,
+    0.8930219411849976,
+    0.29420095682144165
+   ]
+  },
+  {
+   "bufferView": 17,
+   "componentType": 5126,
+   "count": 1225,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 18,
+   "componentType": 5126,
+   "count": 1225,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 19,
+   "componentType": 5125,
+   "count": 1860,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 20,
+   "componentType": 5126,
+   "count": 171,
+   "type": "VEC3",
+   "min": [
+    -0.019580360502004623,
+    0.7365167140960693,
+    -0.22276312112808228
+   ],
+   "max": [
+    0.04515013098716736,
+    0.8292237520217896,
+    -0.15175844728946686
+   ]
+  },
+  {
+   "bufferView": 21,
+   "componentType": 5126,
+   "count": 171,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 22,
+   "componentType": 5126,
+   "count": 171,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 23,
+   "componentType": 5125,
+   "count": 303,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.2017,
+   0.8927,
+   0.6157
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3000,
+   750,
+   721
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "desk_lamp_arm_01",
+   "url": "https://polyhaven.com/a/desk_lamp_arm_01",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

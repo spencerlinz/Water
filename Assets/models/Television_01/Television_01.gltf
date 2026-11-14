@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "Television_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Television_01_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "Television_01_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "Television_01_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "Television_01_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/Television_01_diff_d_93ecd68d.ktx"
+  },
+  {
+   "uri": "../prop_textures/Television_01_arm_arm_c9277529.ktx"
+  },
+  {
+   "uri": "../prop_textures/Television_01_nor_gl_n_4b37c683.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "Television_01.bin",
+   "byteLength": 120904
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 23496,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 23496,
+   "byteLength": 23496,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 46992,
+   "byteLength": 15664,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 62656,
+   "byteLength": 22800,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 85456,
+   "byteLength": 8160,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 93616,
+   "byteLength": 8160,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 101776,
+   "byteLength": 5440,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 107216,
+   "byteLength": 5700,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 112916,
+   "byteLength": 2388,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 115304,
+   "byteLength": 2388,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 117692,
+   "byteLength": 1592,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 119284,
+   "byteLength": 1620,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1958,
+   "type": "VEC3",
+   "min": [
+    -0.29999998211860657,
+    0.0,
+    -0.2354053407907486
+   ],
+   "max": [
+    0.29999998211860657,
+    0.4568489193916321,
+    0.2354053407907486
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1958,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1958,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 5700,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 680,
+   "type": "VEC3",
+   "min": [
+    -0.30000069737434387,
+    8.549250196665525e-11,
+    -0.23538468778133392
+   ],
+   "max": [
+    0.30000007152557373,
+    0.4568489193916321,
+    0.23505505919456482
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 680,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 680,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 1425,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 199,
+   "type": "VEC3",
+   "min": [
+    -0.30002596974372864,
+    5.475158104673028e-10,
+    -0.2353845089673996
+   ],
+   "max": [
+    0.3000023663043976,
+    0.4568489193916321,
+    0.22300946712493896
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 199,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 199,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 405,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.6,
+   0.4568,
+   0.4708
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   1900,
+   475,
+   135
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "Television_01",
+   "url": "https://polyhaven.com/a/Television_01",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

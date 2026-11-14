@@ -1,0 +1,1497 @@
+{
+ "ArmChair_01": {
+  "size": [
+   0.8493,
+   1.0657,
+   0.7656
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4000,
+   1000,
+   284
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "ArmChair_01",
+   "url": "https://polyhaven.com/a/ArmChair_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "CashRegister_01": {
+  "size": [
+   0.599,
+   0.6219,
+   0.6229
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2999,
+   748,
+   212
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "CashRegister_01",
+   "url": "https://polyhaven.com/a/CashRegister_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "ClassicNightstand_01": {
+  "size": [
+   0.5678,
+   0.7,
+   0.4242
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2000,
+   499,
+   142
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "ClassicNightstand_01",
+   "url": "https://polyhaven.com/a/ClassicNightstand_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "CoffeeTable_01": {
+  "size": [
+   1.5412,
+   0.5234,
+   0.974
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4000,
+   999,
+   284
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "CoffeeTable_01",
+   "url": "https://polyhaven.com/a/CoffeeTable_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "Ottoman_01": {
+  "size": [
+   0.8846,
+   0.6243,
+   0.6211
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3000,
+   749,
+   214
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "Ottoman_01",
+   "url": "https://polyhaven.com/a/Ottoman_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "Television_01": {
+  "size": [
+   0.6,
+   0.4568,
+   0.4708
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   1900,
+   475,
+   135
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "Television_01",
+   "url": "https://polyhaven.com/a/Television_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "bar_chair_round_01": {
+  "size": [
+   0.4832,
+   0.7493,
+   0.486
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4000,
+   1000,
+   285
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "bar_chair_round_01",
+   "url": "https://polyhaven.com/a/bar_chair_round_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "boombox": {
+  "size": [
+   0.7232,
+   0.4701,
+   0.1865
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2500,
+   624,
+   178
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "boombox",
+   "url": "https://polyhaven.com/a/boombox",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "chainlink_gate": {
+  "size": [
+   1.9111,
+   2.5219,
+   0.1579
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4999,
+   1248,
+   352
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modular_chainlink_fence",
+   "url": "https://polyhaven.com/a/modular_chainlink_fence",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "chainlink_panel": {
+  "size": [
+   1.9141,
+   2.37,
+   0.0486
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3054,
+   1000,
+   285
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modular_chainlink_fence",
+   "url": "https://polyhaven.com/a/modular_chainlink_fence",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "chainlink_post": {
+  "size": [
+   0.1514,
+   2.5242,
+   0.1501
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   1200,
+   299,
+   90
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modular_chainlink_fence",
+   "url": "https://polyhaven.com/a/modular_chainlink_fence",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "classic_laptop": {
+  "size": [
+   0.6532,
+   0.5453,
+   0.4859
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2499,
+   651,
+   558
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "classic_laptop",
+   "url": "https://polyhaven.com/a/classic_laptop",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "desk_lamp_arm_01": {
+  "size": [
+   0.2017,
+   0.8927,
+   0.6157
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3000,
+   750,
+   721
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "desk_lamp_arm_01",
+   "url": "https://polyhaven.com/a/desk_lamp_arm_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "dining_chair_02": {
+  "size": [
+   0.4332,
+   0.9732,
+   0.5768
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4000,
+   1000,
+   285
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "dining_chair_02",
+   "url": "https://polyhaven.com/a/dining_chair_02",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "dining_table": {
+  "size": [
+   2.2559,
+   0.877,
+   1.3902
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   1048,
+   274,
+   88
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "dining_table",
+   "url": "https://polyhaven.com/a/dining_table",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "drawer_cabinet": {
+  "size": [
+   1.1411,
+   1.8812,
+   0.4901
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4995,
+   1635,
+   1635
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "drawer_cabinet",
+   "url": "https://polyhaven.com/a/drawer_cabinet",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "duct_rect_bend": {
+  "size": [
+   0.6631,
+   0.6312,
+   0.6312
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   1500,
+   375,
+   107
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modular_airduct_rectangular_01",
+   "url": "https://polyhaven.com/a/modular_airduct_rectangular_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "duct_rect_straight": {
+  "size": [
+   0.6629,
+   0.5122,
+   1.8
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   1500,
+   375,
+   106
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modular_airduct_rectangular_01",
+   "url": "https://polyhaven.com/a/modular_airduct_rectangular_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "duct_round_straight": {
+  "size": [
+   0.3704,
+   0.3707,
+   1.4221
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   512,
+   240,
+   90
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modular_airduct_circular_01",
+   "url": "https://polyhaven.com/a/modular_airduct_circular_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "electric_stove": {
+  "size": [
+   0.5026,
+   0.8586,
+   0.6476
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4987,
+   1242,
+   348
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "electric_stove",
+   "url": "https://polyhaven.com/a/electric_stove",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "fire_hydrant": {
+  "size": [
+   0.2742,
+   0.8008,
+   0.3177
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3996,
+   997,
+   293
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "fire_hydrant",
+   "url": "https://polyhaven.com/a/fire_hydrant",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "fire_hydrant_aged": {
+  "size": [
+   0.2742,
+   0.8008,
+   0.3177
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3996,
+   997,
+   293
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "fire_hydrant",
+   "url": "https://polyhaven.com/a/fire_hydrant",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "hand_truck": {
+  "size": [
+   0.5933,
+   1.4077,
+   0.6932
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2999,
+   750,
+   214
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "hand_truck",
+   "url": "https://polyhaven.com/a/hand_truck",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "jersey_barrier": {
+  "size": [
+   1.5641,
+   1.1102,
+   0.438
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2998,
+   748,
+   213
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "concrete_road_barrier_02",
+   "url": "https://polyhaven.com/a/concrete_road_barrier_02",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "life_jacket": {
+  "size": [
+   0.6967,
+   0.9942,
+   0.1842
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2500,
+   625,
+   178
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "life_jacket",
+   "url": "https://polyhaven.com/a/life_jacket",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "lifebuoy": {
+  "size": [
+   0.783,
+   0.8395,
+   0.1553
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2499,
+   625,
+   177
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "lifebuoy",
+   "url": "https://polyhaven.com/a/lifebuoy",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "manhole_cover": {
+  "size": [
+   0.746,
+   0.0681,
+   0.746
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   799,
+   239,
+   89
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "water_manhole_cover",
+   "url": "https://polyhaven.com/a/water_manhole_cover",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "metal_office_desk": {
+  "size": [
+   2.0,
+   0.7875,
+   0.9472
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4994,
+   1244,
+   356
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "metal_office_desk",
+   "url": "https://polyhaven.com/a/metal_office_desk",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "metal_stool_01": {
+  "size": [
+   0.352,
+   0.8825,
+   0.3546
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2500,
+   625,
+   178
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "metal_stool_01",
+   "url": "https://polyhaven.com/a/metal_stool_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "metal_tool_chest": {
+  "size": [
+   0.6854,
+   0.6518,
+   0.408
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3997,
+   995,
+   279
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "metal_tool_chest",
+   "url": "https://polyhaven.com/a/metal_tool_chest",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "modern_arm_chair_01": {
+  "size": [
+   0.8204,
+   1.023,
+   0.9866
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   5000,
+   1249,
+   357
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modern_arm_chair_01",
+   "url": "https://polyhaven.com/a/modern_arm_chair_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "modern_ceiling_lamp_01": {
+  "size": [
+   0.4316,
+   0.952,
+   0.4317
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3000,
+   750,
+   214
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modern_ceiling_lamp_01",
+   "url": "https://polyhaven.com/a/modern_ceiling_lamp_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "modern_coffee_table_01": {
+  "size": [
+   0.6,
+   0.39,
+   1.2018
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3000,
+   750,
+   214
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modern_coffee_table_01",
+   "url": "https://polyhaven.com/a/modern_coffee_table_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "modern_wooden_cabinet": {
+  "size": [
+   2.44,
+   0.6801,
+   0.5204
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4998,
+   1248,
+   451
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modern_wooden_cabinet",
+   "url": "https://polyhaven.com/a/modern_wooden_cabinet",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "ocean_buoy": {
+  "size": [
+   1.0639,
+   2.6548,
+   0.955
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4000,
+   1000,
+   284
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "ocean_buoy",
+   "url": "https://polyhaven.com/a/ocean_buoy",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "old_drill_press": {
+  "size": [
+   0.5289,
+   1.0503,
+   0.6103
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4998,
+   1249,
+   355
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "old_drill_press",
+   "url": "https://polyhaven.com/a/old_drill_press",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "outdoor_table_chair_set_01": {
+  "size": [
+   0.742,
+   0.8586,
+   1.7178
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4998,
+   1247,
+   356
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "outdoor_table_chair_set_01",
+   "url": "https://polyhaven.com/a/outdoor_table_chair_set_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "pier_section": {
+  "size": [
+   2.507,
+   3.8377,
+   3.392
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   6000,
+   1500,
+   400
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modular_wooden_pier",
+   "url": "https://polyhaven.com/a/modular_wooden_pier",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "pier_section_b": {
+  "size": [
+   2.507,
+   3.8379,
+   3.392
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   6000,
+   1500,
+   400
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modular_wooden_pier",
+   "url": "https://polyhaven.com/a/modular_wooden_pier",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "planter_box_01": {
+  "size": [
+   0.9132,
+   0.4255,
+   0.4141
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3000,
+   749,
+   214
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "planter_box_01",
+   "url": "https://polyhaven.com/a/planter_box_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "planter_box_02": {
+  "size": [
+   1.2518,
+   0.4536,
+   0.469
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3000,
+   750,
+   214
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "planter_box_02",
+   "url": "https://polyhaven.com/a/planter_box_02",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "planter_box_03": {
+  "size": [
+   0.9151,
+   0.8573,
+   0.6557
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3999,
+   999,
+   285
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "planter_box_03",
+   "url": "https://polyhaven.com/a/planter_box_03",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "portable_generator": {
+  "size": [
+   0.8193,
+   0.5768,
+   0.5636
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4998,
+   1248,
+   354
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "portable_generator",
+   "url": "https://polyhaven.com/a/portable_generator",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "portable_welding_cart": {
+  "size": [
+   0.8375,
+   1.563,
+   0.6552
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   5000,
+   1250,
+   357
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "portable_welding_cart",
+   "url": "https://polyhaven.com/a/portable_welding_cart",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "power_pole_a": {
+  "size": [
+   1.8793,
+   9.6,
+   3.0632
+  ],
+  "offset": [
+   0.0,
+   -0.8643
+  ],
+  "lods": [
+   5980,
+   1484,
+   415
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modular_electricity_poles",
+   "url": "https://polyhaven.com/a/modular_electricity_poles",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "power_pole_b": {
+  "size": [
+   1.8793,
+   9.6,
+   1.3347
+  ],
+  "offset": [
+   0.0,
+   -0.0
+  ],
+  "lods": [
+   5994,
+   1493,
+   394
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modular_electricity_poles",
+   "url": "https://polyhaven.com/a/modular_electricity_poles",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "power_pole_c": {
+  "size": [
+   2.0255,
+   9.6,
+   1.3347
+  ],
+  "offset": [
+   -0.3184,
+   -0.0
+  ],
+  "lods": [
+   5987,
+   1488,
+   411
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modular_electricity_poles",
+   "url": "https://polyhaven.com/a/modular_electricity_poles",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "projector_screen": {
+  "size": [
+   1.0936,
+   1.7995,
+   0.9158
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3998,
+   998,
+   284
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "projector_screen",
+   "url": "https://polyhaven.com/a/projector_screen",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "security_camera": {
+  "size": [
+   0.1715,
+   0.2856,
+   0.5537
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   1500,
+   374,
+   107
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "security_camera_01",
+   "url": "https://polyhaven.com/a/security_camera_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "side_table_01": {
+  "size": [
+   0.55,
+   0.5507,
+   0.45
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2000,
+   500,
+   142
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "side_table_01",
+   "url": "https://polyhaven.com/a/side_table_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "sofa_02": {
+  "size": [
+   1.8072,
+   0.7095,
+   0.8178
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2728,
+   748,
+   213
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "sofa_02",
+   "url": "https://polyhaven.com/a/sofa_02",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "sofa_03": {
+  "size": [
+   2.7312,
+   1.1183,
+   0.9254
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   6000,
+   1499,
+   400
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "sofa_03",
+   "url": "https://polyhaven.com/a/sofa_03",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "standing_chalkboard_01": {
+  "size": [
+   0.9195,
+   1.509,
+   0.7587
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2372,
+   600,
+   391
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "standing_chalkboard_01",
+   "url": "https://polyhaven.com/a/standing_chalkboard_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "steel_frame_shelves_01": {
+  "size": [
+   1.0972,
+   2.14,
+   0.502
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4348,
+   1099,
+   314
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "steel_frame_shelves_01",
+   "url": "https://polyhaven.com/a/steel_frame_shelves_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "steel_frame_shelves_02": {
+  "size": [
+   0.5933,
+   2.1416,
+   0.5024
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4348,
+   1100,
+   314
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "steel_frame_shelves_02",
+   "url": "https://polyhaven.com/a/steel_frame_shelves_02",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "steel_frame_shelves_03": {
+  "size": [
+   2.3511,
+   2.3118,
+   0.7212
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   5998,
+   1499,
+   397
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "steel_frame_shelves_03",
+   "url": "https://polyhaven.com/a/steel_frame_shelves_03",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "street_bench": {
+  "size": [
+   2.4527,
+   0.8669,
+   0.6711
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4994,
+   1245,
+   350
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modular_street_seating",
+   "url": "https://polyhaven.com/a/modular_street_seating",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "street_lamp_02": {
+  "size": [
+   0.3856,
+   1.6746,
+   0.8063
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4999,
+   1250,
+   357
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "street_lamp_02",
+   "url": "https://polyhaven.com/a/street_lamp_02",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "television_02": {
+  "size": [
+   0.3997,
+   0.4114,
+   0.3502
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2300,
+   575,
+   164
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "television_02",
+   "url": "https://polyhaven.com/a/television_02",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "tool_cart": {
+  "size": [
+   1.2755,
+   0.9647,
+   0.7547
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   5000,
+   1249,
+   357
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "tool_cart",
+   "url": "https://polyhaven.com/a/tool_cart",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "vintage_day_bed": {
+  "size": [
+   1.9726,
+   1.1273,
+   0.8548
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2699,
+   675,
+   191
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "vintage_day_bed",
+   "url": "https://polyhaven.com/a/vintage_day_bed",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "vintage_microwave": {
+  "size": [
+   0.6944,
+   0.3401,
+   0.4825
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3000,
+   750,
+   214
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "vintage_microwave",
+   "url": "https://polyhaven.com/a/vintage_microwave",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "wooden_bookshelf_worn": {
+  "size": [
+   1.374,
+   2.0634,
+   0.5813
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   5000,
+   1250,
+   357
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "wooden_bookshelf_worn",
+   "url": "https://polyhaven.com/a/wooden_bookshelf_worn",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "wooden_display_shelves_01": {
+  "size": [
+   1.0778,
+   1.5562,
+   0.3715
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3174,
+   797,
+   227
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "wooden_display_shelves_01",
+   "url": "https://polyhaven.com/a/wooden_display_shelves_01",
+   "license": "CC0"
+  },
+  "paint": false
+ },
+ "wooden_picnic_table": {
+  "size": [
+   2.241,
+   0.746,
+   3.0223
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   5000,
+   1250,
+   357
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "wooden_picnic_table",
+   "url": "https://polyhaven.com/a/wooden_picnic_table",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

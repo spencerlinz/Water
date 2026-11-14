@@ -1,0 +1,546 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "projector_screen",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "projector_screen_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "projector_screen_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 12,
+      "NORMAL": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 15,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "projector_screen_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 16,
+      "NORMAL": 17,
+      "TEXCOORD_0": 18
+     },
+     "indices": 19,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 20,
+      "NORMAL": 21,
+      "TEXCOORD_0": 22
+     },
+     "indices": 23,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "projector_screen_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  },
+  {
+   "name": "projector_screen_1",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicRoughnessTexture": {
+     "index": 4
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 5
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/projector_screen_frame_diff_d_e405a35c.ktx"
+  },
+  {
+   "uri": "../prop_textures/projector_screen_frame_arm_arm_1992e86e.ktx"
+  },
+  {
+   "uri": "../prop_textures/projector_screen_frame_nor_gl_n_da71e3ec.ktx"
+  },
+  {
+   "uri": "../prop_textures/projector_screen_diff_d_a7054f27.ktx"
+  },
+  {
+   "uri": "../prop_textures/projector_screen_arm_arm_3c0d828f.ktx"
+  },
+  {
+   "uri": "../prop_textures/projector_screen_nor_gl_n_4c174da8.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  },
+  {
+   "source": 3
+  },
+  {
+   "source": 4
+  },
+  {
+   "source": 5
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "projector_screen.bin",
+   "byteLength": 241152
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 38844,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 38844,
+   "byteLength": 38844,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 77688,
+   "byteLength": 25896,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 103584,
+   "byteLength": 39288,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 142872,
+   "byteLength": 5916,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 148788,
+   "byteLength": 5916,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 154704,
+   "byteLength": 3944,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 158648,
+   "byteLength": 8688,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 167336,
+   "byteLength": 13836,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 181172,
+   "byteLength": 13836,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 195008,
+   "byteLength": 9224,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 204232,
+   "byteLength": 9516,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 213748,
+   "byteLength": 2088,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 215836,
+   "byteLength": 2088,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 217924,
+   "byteLength": 1392,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 219316,
+   "byteLength": 2460,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 221776,
+   "byteLength": 5112,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 226888,
+   "byteLength": 5112,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 232000,
+   "byteLength": 3408,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 235408,
+   "byteLength": 2712,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 238120,
+   "byteLength": 876,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 238996,
+   "byteLength": 876,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 239872,
+   "byteLength": 584,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 240456,
+   "byteLength": 696,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 3237,
+   "type": "VEC3",
+   "min": [
+    -0.5467824339866638,
+    0.0,
+    -0.45790040493011475
+   ],
+   "max": [
+    0.5467824339866638,
+    1.7995487451553345,
+    0.45790040493011475
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 3237,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 3237,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 9822,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 493,
+   "type": "VEC3",
+   "min": [
+    -0.5121605396270752,
+    0.7248615026473999,
+    0.18039441108703613
+   ],
+   "max": [
+    0.5122910737991333,
+    1.7413579225540161,
+    0.2175958752632141
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 493,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 493,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 2172,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 1153,
+   "type": "VEC3",
+   "min": [
+    -0.5471672415733337,
+    0.0007211812189780176,
+    -0.4576922655105591
+   ],
+   "max": [
+    0.5473883152008057,
+    1.7993371486663818,
+    0.458135724067688
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 1153,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 1153,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 2379,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 12,
+   "componentType": 5126,
+   "count": 174,
+   "type": "VEC3",
+   "min": [
+    -0.5115125775337219,
+    0.7248615026473999,
+    0.17962919175624847
+   ],
+   "max": [
+    0.5145085453987122,
+    1.7412840127944946,
+    0.21832123398780823
+   ]
+  },
+  {
+   "bufferView": 13,
+   "componentType": 5126,
+   "count": 174,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 14,
+   "componentType": 5126,
+   "count": 174,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 15,
+   "componentType": 5125,
+   "count": 615,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 16,
+   "componentType": 5126,
+   "count": 426,
+   "type": "VEC3",
+   "min": [
+    -0.5460346341133118,
+    0.0009574555442668498,
+    -0.4576922655105591
+   ],
+   "max": [
+    0.5473077893257141,
+    1.7988765239715576,
+    0.458077609539032
+   ]
+  },
+  {
+   "bufferView": 17,
+   "componentType": 5126,
+   "count": 426,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 18,
+   "componentType": 5126,
+   "count": 426,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 19,
+   "componentType": 5125,
+   "count": 678,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 20,
+   "componentType": 5126,
+   "count": 73,
+   "type": "VEC3",
+   "min": [
+    -0.5150092244148254,
+    0.7119694948196411,
+    0.1801009178161621
+   ],
+   "max": [
+    0.5145431756973267,
+    1.741225242614746,
+    0.21496321260929108
+   ]
+  },
+  {
+   "bufferView": 21,
+   "componentType": 5126,
+   "count": 73,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 22,
+   "componentType": 5126,
+   "count": 73,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 23,
+   "componentType": 5125,
+   "count": 174,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   1.0936,
+   1.7995,
+   0.9158
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3998,
+   998,
+   284
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "projector_screen",
+   "url": "https://polyhaven.com/a/projector_screen",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

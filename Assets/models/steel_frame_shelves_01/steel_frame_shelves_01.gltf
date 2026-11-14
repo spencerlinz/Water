@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "steel_frame_shelves_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "steel_frame_shelves_01_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "steel_frame_shelves_01_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "steel_frame_shelves_01_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "steel_frame_shelves_01_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/steel_frame_shelves_01_diff_d_631a6d35.ktx"
+  },
+  {
+   "uri": "../prop_textures/steel_frame_shelves_01_arm_arm_75fba30a.ktx"
+  },
+  {
+   "uri": "../prop_textures/steel_frame_shelves_01_nor_gl_n_3a49f54a.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "steel_frame_shelves_01.bin",
+   "byteLength": 248012
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 43584,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 43584,
+   "byteLength": 43584,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 87168,
+   "byteLength": 29056,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 116224,
+   "byteLength": 52176,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 168400,
+   "byteLength": 16872,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 185272,
+   "byteLength": 16872,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 202144,
+   "byteLength": 11248,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 213392,
+   "byteLength": 13188,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 226580,
+   "byteLength": 6624,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 233204,
+   "byteLength": 6624,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 239828,
+   "byteLength": 4416,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 244244,
+   "byteLength": 3768,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 3632,
+   "type": "VEC3",
+   "min": [
+    -0.5485789179801941,
+    0.0,
+    -0.2510000467300415
+   ],
+   "max": [
+    0.5485789179801941,
+    2.140000104904175,
+    0.2510000467300415
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 3632,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 3632,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 13044,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1406,
+   "type": "VEC3",
+   "min": [
+    -0.5487393140792847,
+    -0.001372017664834857,
+    -0.25035256147384644
+   ],
+   "max": [
+    0.5487393736839294,
+    2.1391894817352295,
+    0.2503608465194702
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 1406,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1406,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 3297,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 552,
+   "type": "VEC3",
+   "min": [
+    -0.5524291396141052,
+    -0.0023599157575517893,
+    -0.25035256147384644
+   ],
+   "max": [
+    0.5523870587348938,
+    2.1391894817352295,
+    0.2503608465194702
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 552,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 552,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 942,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   1.0972,
+   2.14,
+   0.502
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4348,
+   1099,
+   314
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "steel_frame_shelves_01",
+   "url": "https://polyhaven.com/a/steel_frame_shelves_01",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

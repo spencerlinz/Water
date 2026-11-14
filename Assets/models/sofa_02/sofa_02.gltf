@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "sofa_02",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "sofa_02_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "sofa_02_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "sofa_02_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "sofa_02_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/sofa_02_diff_d_ab0322fc.ktx"
+  },
+  {
+   "uri": "../prop_textures/sofa_02_arm_arm_21dff549.ktx"
+  },
+  {
+   "uri": "../prop_textures/sofa_02_nor_gl_n_6a49e771.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "sofa_02.bin",
+   "byteLength": 129196
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 21900,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 21900,
+   "byteLength": 21900,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 43800,
+   "byteLength": 14600,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 58400,
+   "byteLength": 32736,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 91136,
+   "byteLength": 7428,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 98564,
+   "byteLength": 7428,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 105992,
+   "byteLength": 4952,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 110944,
+   "byteLength": 8976,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 119920,
+   "byteLength": 2520,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 122440,
+   "byteLength": 2520,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 124960,
+   "byteLength": 1680,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 126640,
+   "byteLength": 2556,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1825,
+   "type": "VEC3",
+   "min": [
+    -0.9035836458206177,
+    0.0,
+    -0.4088757038116455
+   ],
+   "max": [
+    0.9035836458206177,
+    0.7094889283180237,
+    0.4088757038116455
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1825,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1825,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 8184,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 619,
+   "type": "VEC3",
+   "min": [
+    -0.9064093828201294,
+    -0.0012828554026782513,
+    -0.40847980976104736
+   ],
+   "max": [
+    0.906409502029419,
+    0.7063919901847839,
+    0.4071148633956909
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 619,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 619,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 2244,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 210,
+   "type": "VEC3",
+   "min": [
+    -0.8936595916748047,
+    -0.014931237325072289,
+    -0.393963098526001
+   ],
+   "max": [
+    0.8943524360656738,
+    0.7185631394386292,
+    0.41766029596328735
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 210,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 210,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 639,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   1.8072,
+   0.7095,
+   0.8178
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2728,
+   748,
+   213
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "sofa_02",
+   "url": "https://polyhaven.com/a/sofa_02",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

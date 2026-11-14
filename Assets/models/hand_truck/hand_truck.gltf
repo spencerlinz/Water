@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "hand_truck",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "hand_truck_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "hand_truck_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "hand_truck_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "hand_truck_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/hand_truck_diff_d_fdd18a3e.ktx"
+  },
+  {
+   "uri": "../prop_textures/hand_truck_arm_arm_2be2e155.ktx"
+  },
+  {
+   "uri": "../prop_textures/hand_truck_nor_gl_n_e4da73f4.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "hand_truck.bin",
+   "byteLength": 242212
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 48576,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 48576,
+   "byteLength": 48576,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 97152,
+   "byteLength": 32384,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 129536,
+   "byteLength": 35988,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 165524,
+   "byteLength": 17652,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 183176,
+   "byteLength": 17652,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 200828,
+   "byteLength": 11768,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 212596,
+   "byteLength": 9000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 221596,
+   "byteLength": 6768,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 228364,
+   "byteLength": 6768,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 235132,
+   "byteLength": 4512,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 239644,
+   "byteLength": 2568,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 4048,
+   "type": "VEC3",
+   "min": [
+    -0.2966264486312866,
+    0.0,
+    -0.34661731123924255
+   ],
+   "max": [
+    0.2966264486312866,
+    1.4076515436172485,
+    0.34661731123924255
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 4048,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 4048,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 8997,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1471,
+   "type": "VEC3",
+   "min": [
+    -0.2966264486312866,
+    0.0009034844115376472,
+    -0.3508428931236267
+   ],
+   "max": [
+    0.2966264486312866,
+    1.4066168069839478,
+    0.3457668125629425
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 1471,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1471,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 2250,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 564,
+   "type": "VEC3",
+   "min": [
+    -0.289459764957428,
+    0.015986155718564987,
+    -0.3550003468990326
+   ],
+   "max": [
+    0.2847917079925537,
+    1.4066168069839478,
+    0.34090808033943176
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 564,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 564,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 642,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.5933,
+   1.4077,
+   0.6932
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2999,
+   750,
+   214
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "hand_truck",
+   "url": "https://polyhaven.com/a/hand_truck",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

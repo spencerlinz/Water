@@ -1,0 +1,546 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "outdoor_table_chair_set_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "outdoor_table_chair_set_01_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "outdoor_table_chair_set_01_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 12,
+      "NORMAL": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 15,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "outdoor_table_chair_set_01_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 16,
+      "NORMAL": 17,
+      "TEXCOORD_0": 18
+     },
+     "indices": 19,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 20,
+      "NORMAL": 21,
+      "TEXCOORD_0": 22
+     },
+     "indices": 23,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "outdoor_table_chair_set_01_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  },
+  {
+   "name": "outdoor_table_chair_set_01_1",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicRoughnessTexture": {
+     "index": 4
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 5
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/outdoor_table_chair_set_01_chair_diff_d_3af32809.ktx"
+  },
+  {
+   "uri": "../prop_textures/outdoor_table_chair_set_01_chair_arm_arm_850e871a.ktx"
+  },
+  {
+   "uri": "../prop_textures/outdoor_table_chair_set_01_chair_nor_gl_n_e0eb1bbb.ktx"
+  },
+  {
+   "uri": "../prop_textures/outdoor_table_chair_set_01_table_diff_d_ad70fc4a.ktx"
+  },
+  {
+   "uri": "../prop_textures/outdoor_table_chair_set_01_table_arm_arm_8966a211.ktx"
+  },
+  {
+   "uri": "../prop_textures/outdoor_table_chair_set_01_table_nor_gl_n_daa6bc97.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  },
+  {
+   "source": 3
+  },
+  {
+   "source": 4
+  },
+  {
+   "source": 5
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "outdoor_table_chair_set_01.bin",
+   "byteLength": 430572
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 72144,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 72144,
+   "byteLength": 72144,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 144288,
+   "byteLength": 48096,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 192384,
+   "byteLength": 45792,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 238176,
+   "byteLength": 24708,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 262884,
+   "byteLength": 24708,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 287592,
+   "byteLength": 16472,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 304064,
+   "byteLength": 14184,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 318248,
+   "byteLength": 20292,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 338540,
+   "byteLength": 20292,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 358832,
+   "byteLength": 13528,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 372360,
+   "byteLength": 11436,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 383796,
+   "byteLength": 6648,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 390444,
+   "byteLength": 6648,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 397092,
+   "byteLength": 4432,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 401524,
+   "byteLength": 3528,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 405052,
+   "byteLength": 5856,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 410908,
+   "byteLength": 5856,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 416764,
+   "byteLength": 3904,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 420668,
+   "byteLength": 3264,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 423932,
+   "byteLength": 2112,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 426044,
+   "byteLength": 2112,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 428156,
+   "byteLength": 1408,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 429564,
+   "byteLength": 1008,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 6012,
+   "type": "VEC3",
+   "min": [
+    -0.25879764556884766,
+    0.0,
+    -0.8589228987693787
+   ],
+   "max": [
+    0.37101978063583374,
+    0.8586145043373108,
+    0.8589228987693787
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 6012,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 6012,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 11448,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 2059,
+   "type": "VEC3",
+   "min": [
+    -0.37101978063583374,
+    0.006689710542559624,
+    -0.32244133949279785
+   ],
+   "max": [
+    0.3206632733345032,
+    0.7326115965843201,
+    0.3694092929363251
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 2059,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 2059,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 3546,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 1691,
+   "type": "VEC3",
+   "min": [
+    -0.257919579744339,
+    0.0033691441640257835,
+    -0.8602828979492188
+   ],
+   "max": [
+    0.37032532691955566,
+    0.858704686164856,
+    0.8590847253799438
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 1691,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 1691,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 2859,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 12,
+   "componentType": 5126,
+   "count": 554,
+   "type": "VEC3",
+   "min": [
+    -0.37101978063583374,
+    0.006689710542559624,
+    -0.32244133949279785
+   ],
+   "max": [
+    0.3206632733345032,
+    0.7326115965843201,
+    0.3694092929363251
+   ]
+  },
+  {
+   "bufferView": 13,
+   "componentType": 5126,
+   "count": 554,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 14,
+   "componentType": 5126,
+   "count": 554,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 15,
+   "componentType": 5125,
+   "count": 882,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 16,
+   "componentType": 5126,
+   "count": 488,
+   "type": "VEC3",
+   "min": [
+    -0.2512495517730713,
+    0.0033691441640257835,
+    -0.8526188731193542
+   ],
+   "max": [
+    0.363185316324234,
+    0.8542957305908203,
+    0.8520589470863342
+   ]
+  },
+  {
+   "bufferView": 17,
+   "componentType": 5126,
+   "count": 488,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 18,
+   "componentType": 5126,
+   "count": 488,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 19,
+   "componentType": 5125,
+   "count": 816,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 20,
+   "componentType": 5126,
+   "count": 176,
+   "type": "VEC3",
+   "min": [
+    -0.3655766546726227,
+    0.012383587658405304,
+    -0.3217593729496002
+   ],
+   "max": [
+    0.3152201175689697,
+    0.7326115965843201,
+    0.3687276840209961
+   ]
+  },
+  {
+   "bufferView": 21,
+   "componentType": 5126,
+   "count": 176,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 22,
+   "componentType": 5126,
+   "count": 176,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 23,
+   "componentType": 5125,
+   "count": 252,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.742,
+   0.8586,
+   1.7178
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4998,
+   1247,
+   356
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "outdoor_table_chair_set_01",
+   "url": "https://polyhaven.com/a/outdoor_table_chair_set_01",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

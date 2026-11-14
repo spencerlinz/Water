@@ -1,0 +1,546 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "vintage_microwave",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "vintage_microwave_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "vintage_microwave_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 12,
+      "NORMAL": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 15,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "vintage_microwave_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 16,
+      "NORMAL": 17,
+      "TEXCOORD_0": 18
+     },
+     "indices": 19,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 20,
+      "NORMAL": 21,
+      "TEXCOORD_0": 22
+     },
+     "indices": 23,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "vintage_microwave_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  },
+  {
+   "name": "vintage_microwave_1",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicRoughnessTexture": {
+     "index": 4
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 5
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/vintage_microwave_diff_d_13fe61a3.ktx"
+  },
+  {
+   "uri": "../prop_textures/vintage_microwave_arm_arm_511ee08a.ktx"
+  },
+  {
+   "uri": "../prop_textures/vintage_microwave_nor_gl_n_36731d4b.ktx"
+  },
+  {
+   "uri": "../prop_textures/vintage_microwave_diff_d_13fe61a3.ktx"
+  },
+  {
+   "uri": "../prop_textures/vintage_microwave_arm_arm_511ee08a.ktx"
+  },
+  {
+   "uri": "../prop_textures/vintage_microwave_nor_gl_n_36731d4b.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  },
+  {
+   "source": 3
+  },
+  {
+   "source": 4
+  },
+  {
+   "source": 5
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "vintage_microwave.bin",
+   "byteLength": 174160
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 31848,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 31848,
+   "byteLength": 31848,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 63696,
+   "byteLength": 21232,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 84928,
+   "byteLength": 35640,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 120568,
+   "byteLength": 432,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 121000,
+   "byteLength": 432,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 121432,
+   "byteLength": 288,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 121720,
+   "byteLength": 360,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 122080,
+   "byteLength": 10716,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 132796,
+   "byteLength": 10716,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 143512,
+   "byteLength": 7144,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 150656,
+   "byteLength": 8880,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 159536,
+   "byteLength": 192,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 159728,
+   "byteLength": 192,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 159920,
+   "byteLength": 128,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 160048,
+   "byteLength": 120,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 160168,
+   "byteLength": 4140,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 164308,
+   "byteLength": 4140,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 168448,
+   "byteLength": 2760,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 171208,
+   "byteLength": 2496,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 173704,
+   "byteLength": 144,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 173848,
+   "byteLength": 144,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 173992,
+   "byteLength": 96,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 174088,
+   "byteLength": 72,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2654,
+   "type": "VEC3",
+   "min": [
+    -0.34718650579452515,
+    0.0,
+    -0.24123816192150116
+   ],
+   "max": [
+    0.34718650579452515,
+    0.34008583426475525,
+    0.24123816192150116
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2654,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2654,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 8910,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 36,
+   "type": "VEC3",
+   "min": [
+    -0.2705809772014618,
+    0.08975086361169815,
+    0.21338945627212524
+   ],
+   "max": [
+    0.28328609466552734,
+    0.2964109778404236,
+    0.21520033478736877
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 36,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 36,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 90,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 893,
+   "type": "VEC3",
+   "min": [
+    -0.3465147912502289,
+    3.697603112584602e-09,
+    -0.2397647649049759
+   ],
+   "max": [
+    0.34650275111198425,
+    0.3397369682788849,
+    0.23971959948539734
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 893,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 893,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 2220,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 12,
+   "componentType": 5126,
+   "count": 16,
+   "type": "VEC3",
+   "min": [
+    -0.26985687017440796,
+    0.09006351977586746,
+    0.21338945627212524
+   ],
+   "max": [
+    0.28307628631591797,
+    0.2962011396884918,
+    0.21520033478736877
+   ]
+  },
+  {
+   "bufferView": 13,
+   "componentType": 5126,
+   "count": 16,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 14,
+   "componentType": 5126,
+   "count": 16,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 15,
+   "componentType": 5125,
+   "count": 30,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 16,
+   "componentType": 5126,
+   "count": 345,
+   "type": "VEC3",
+   "min": [
+    -0.3465147912502289,
+    -0.0018978373846039176,
+    -0.23397348821163177
+   ],
+   "max": [
+    0.33498525619506836,
+    0.33670690655708313,
+    0.23971959948539734
+   ]
+  },
+  {
+   "bufferView": 17,
+   "componentType": 5126,
+   "count": 345,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 18,
+   "componentType": 5126,
+   "count": 345,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 19,
+   "componentType": 5125,
+   "count": 624,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 20,
+   "componentType": 5126,
+   "count": 12,
+   "type": "VEC3",
+   "min": [
+    -0.26864099502563477,
+    0.09170743077993393,
+    0.21338945627212524
+   ],
+   "max": [
+    0.28307628631591797,
+    0.2962011396884918,
+    0.21520033478736877
+   ]
+  },
+  {
+   "bufferView": 21,
+   "componentType": 5126,
+   "count": 12,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 22,
+   "componentType": 5126,
+   "count": 12,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 23,
+   "componentType": 5125,
+   "count": 18,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.6944,
+   0.3401,
+   0.4825
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3000,
+   750,
+   214
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "vintage_microwave",
+   "url": "https://polyhaven.com/a/vintage_microwave",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

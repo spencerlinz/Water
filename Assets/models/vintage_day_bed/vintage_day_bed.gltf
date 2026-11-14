@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "vintage_day_bed",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "vintage_day_bed_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "vintage_day_bed_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "vintage_day_bed_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "vintage_day_bed_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/vintage_day_bed_diff_d_9b67aadf.ktx"
+  },
+  {
+   "uri": "../prop_textures/vintage_day_bed_arm_arm_c3318dcc.ktx"
+  },
+  {
+   "uri": "../prop_textures/vintage_day_bed_nor_gl_n_ac071c5b.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "vintage_day_bed.bin",
+   "byteLength": 140188
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 23988,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 23988,
+   "byteLength": 23988,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 47976,
+   "byteLength": 15992,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 63968,
+   "byteLength": 32388,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 96356,
+   "byteLength": 9636,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 105992,
+   "byteLength": 9636,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 115628,
+   "byteLength": 6424,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 122052,
+   "byteLength": 8100,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 130152,
+   "byteLength": 2904,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 133056,
+   "byteLength": 2904,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 135960,
+   "byteLength": 1936,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 137896,
+   "byteLength": 2292,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1999,
+   "type": "VEC3",
+   "min": [
+    -0.9862775802612305,
+    0.0,
+    -0.427388072013855
+   ],
+   "max": [
+    0.9862775802612305,
+    1.1273465156555176,
+    0.427388072013855
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1999,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1999,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 8097,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 803,
+   "type": "VEC3",
+   "min": [
+    -0.9896913766860962,
+    -2.9563167117885314e-05,
+    -0.4232395887374878
+   ],
+   "max": [
+    0.9862775802612305,
+    1.126587152481079,
+    0.43883585929870605
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 803,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 803,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 2025,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 242,
+   "type": "VEC3",
+   "min": [
+    -0.9896913766860962,
+    0.24797996878623962,
+    -0.4232395887374878
+   ],
+   "max": [
+    0.9862775802612305,
+    1.143937110900879,
+    0.40790891647338867
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 242,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 242,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 573,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   1.9726,
+   1.1273,
+   0.8548
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2699,
+   675,
+   191
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "vintage_day_bed",
+   "url": "https://polyhaven.com/a/vintage_day_bed",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

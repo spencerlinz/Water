@@ -9,6 +9,8 @@ import simd
 enum CityMat: UInt8, CaseIterable {
     case concrete, asphalt, lawn, dirt, forest, rock, pavers, flagstone, ashlar, dressed, plaster, linen, wood, brick
     case sootbrick, roof, cinder, steel, metal, wagon, iron, sandstone, white, limewash, floor
+    /// Austin's ground, scanned (CC0): lawn, sun-bleached grass, pale caliche, scored sidewalk and crack-sealed asphalt.
+    case turf, drygrass, caliche, sidewalk, road
 
     /// The texture set it is drawn with.
     var file: String {
@@ -38,6 +40,11 @@ enum CityMat: UInt8, CaseIterable {
         case .white: return "white"
         case .limewash: return "limewash"
         case .floor: return "floor"
+        case .turf: return "turf"
+        case .drygrass: return "drygrass"
+        case .caliche: return "caliche"
+        case .sidewalk: return "sidewalk"
+        case .road: return "asphalt"
         }
     }
 
@@ -54,12 +61,19 @@ enum CityMat: UInt8, CaseIterable {
         case .concrete: return 4
         case .roof: return 3
         case .cinder: return 4
+        // The scans cover 2 m (grass), 1.8 m (sidewalk) and 30 m (asphalt) of the real thing: stretched a little, so
+        // the sidewalk's slabs come out about a metre and a half, and the road's sealed cracks repeat less.
+        case .turf: return 3
+        case .drygrass: return 4
+        case .caliche: return 4
+        case .sidewalk: return 6
+        case .road: return 14
         default: return 3
         }
     }
 
     var roughness: Float { self == .steel || self == .metal ? 0.9 : 1 }
-    var specular: Float { self == .lawn || self == .forest || self == .dirt ? 0.5 : 1 }
+    var specular: Float { self == .lawn || self == .forest || self == .dirt || self == .turf || self == .drygrass || self == .caliche ? 0.5 : 1 }
     var isMetal: Bool { self == .iron || self == .metal || self == .steel || self == .wagon }
 }
 
@@ -81,6 +95,7 @@ enum CityTint {
         p[12] = float3(1.0, 0.86, 0.62)          // sand
         p[13] = float3(0.75, 0.62, 0.48)         // river mud
         p[14] = float3(0.62, 0.95, 0.45)         // turf
+        p[15] = float3(0.80, 0.70, 0.48)         // Texas dry grass, on the pale scanned withered grass
         // Walls: warm whites, beige, tan, terracotta, sage, greys
         let walls: [float3] = [
             float3(1.10, 1.06, 0.98), float3(1.05, 0.96, 0.82), float3(0.98, 0.86, 0.70), float3(1.10, 0.80, 0.62),
@@ -238,29 +253,32 @@ enum GroundType: UInt8 {
 
     var material: CityMat {
         switch self {
-        case .grass, .dryGrass, .turf: return .lawn
+        case .grass, .turf: return .turf
+        case .dryGrass: return .drygrass
         case .forest: return .forest
-        case .dirt, .mud, .track: return .dirt
-        case .asphalt, .parking: return .asphalt
-        case .sidewalk, .runway: return .concrete
+        case .dirt, .track: return .caliche
+        case .mud: return .dirt
+        case .asphalt, .parking: return .road
+        case .sidewalk: return .sidewalk
+        case .runway: return .concrete
         case .plaza: return .pavers
         case .rock: return .rock
         case .gravel: return .asphalt
-        case .sand: return .dirt
+        case .sand: return .caliche
         case .flagstone: return .flagstone
         }
     }
     var tint: UInt8 {
         switch self {
-        case .grass: return CityTint.lawn
-        case .dryGrass: return CityTint.dryGrass
-        case .asphalt: return CityTint.asphalt
+        // The scanned ground textures carry their own colour: grass, dry grass and asphalt untinted.
+        case .grass, .asphalt: return CityTint.plain
+        case .dryGrass: return 15
         case .parking: return 6
         case .rock: return CityTint.limestone
         case .sand: return CityTint.sand
         case .mud: return CityTint.mud
         case .runway: return CityTint.lightConcrete
-        case .turf: return CityTint.turf
+        case .turf: return CityTint.plain
         case .track: return CityTint.burntOrange
         case .gravel: return CityTint.lightConcrete
         default: return CityTint.plain

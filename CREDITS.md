@@ -1,12 +1,16 @@
 # Asset credits
 
-Every third-party asset in this game is public domain (CC0 1.0). No attribution is legally
-required; it is listed here so the sources stay traceable.
+Third-party assets are public domain (CC0 1.0) unless a row says otherwise. CC0 needs no attribution;
+it is listed here so the sources stay traceable. CC BY 4.0 assets are allowed too: each one is credited
+here by author, title and link, as that license requires. Nothing under a non-commercial, no-derivatives
+or no-redistribution license is used.
 
 | Source | What | Where it is used | License |
 | --- | --- | --- | --- |
 | [Poly Haven](https://polyhaven.com) | 22 scanned 3D models (service pistol, bolt-action rifle, crates, barrels, barriers, covered car, ...) | `Assets/models/` | CC0 |
 | [Poly Haven](https://polyhaven.com) | 12 PBR ground and wall texture sets | `Assets/textures/` | CC0 |
+| [Poly Haven](https://polyhaven.com) | Austin's ground: [withered grass](https://polyhaven.com/a/withered_grass) (`drygrass`), [aerial asphalt 01](https://polyhaven.com/a/aerial_asphalt_01) (`asphalt`), [concrete pavement](https://polyhaven.com/a/concrete_pavement) (`sidewalk`) | `Assets/textures/` | CC0 |
+| [ambientCG](https://ambientcg.com) | Austin's ground: [Grass004](https://ambientcg.com/view?id=Grass004) (`turf`), [Ground105](https://ambientcg.com/view?id=Ground105) (`caliche`); AO and roughness packed into the ARM map by `Tools/fetch_assets.py` | `Assets/textures/` | CC0 |
 | [Poly Haven](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) | Kloofendal 48d Partly Cloudy sky (tonemapped) | `Assets/textures/sky.jpg` | CC0 |
 | [Poly Haven](https://polyhaven.com/a/qwantani_dusk_2_puresky) | Qwantani Dusk 2 sky (tonemapped, downscaled): the Foundry map | `Assets/textures/sky_foundry.jpg` | CC0 |
 | [Poly Haven](https://polyhaven.com) | Foundry map models: [overhead crane](https://polyhaven.com/a/overhead_crane), [hanging industrial lamp](https://polyhaven.com/a/hanging_industrial_lamp) | `Assets/models/` | CC0 |

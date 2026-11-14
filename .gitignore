@@ -5,3 +5,6 @@ __pycache__/
 
 # Raw generated art: only imported assets are kept
 art/*/out/
+
+# Downloaded source packs: Tools/fetch_assets.py fetches them again
+Tools/raw/

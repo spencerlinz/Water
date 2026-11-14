@@ -310,19 +310,19 @@ extension HUD {
         ui.text("$", q.x, q.y - h + 1, size: h * 1.7, color: float4(0.7, 1, 0.7, 1), align: .center)
     }
 
-    /// Your money, over the gun panel, and what you were just paid for above it.
+    /// Your money, under the minimap, and what you were just paid for below it.
     private func drawMoney(_ ui: UIBatch, _ p: Soldier) {
-        let W = ui.size.x, y = ui.size.y - 140
+        let W = ui.size.x, y: Float = 260
         let green = float3(0.55, 0.95, 0.55)
         ui.text("$\(p.money)", W - 26, y, size: 26, color: float4(green, 1), align: .right)
-        var ty = y - 30
+        var ty = y + 34
         for t in game.moneyToasts.reversed() {
             let a = saturate((Game.moneyToastTime - t.age) * 3) * saturate(t.age * 10)
             let label = "+$\(t.amount)  \(t.reason.text)"
             let w = ui.measure(label, size: 15) + 20
             ui.rect(W - 24 - w, ty - 3, w, 24, float4(dim.x, dim.y, dim.z, dim.w * a))
             ui.text(label, W - 34, ty, size: 15, color: float4(green, a), align: .right)
-            ty -= 27
+            ty += 27
         }
     }
 

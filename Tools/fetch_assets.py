@@ -60,6 +60,19 @@ TEXTURES = {
     "cinder": "worn_asphalt",
 }
 
+# Austin's ground (the city maps only): file prefix in Assets/textures -> Poly Haven id.
+AUSTIN_GROUND = {
+    "drygrass": "withered_grass",
+    "asphalt": "aerial_asphalt_01",
+    "sidewalk": "concrete_pavement",
+}
+# The same from ambientCG (CC0): file prefix -> asset id. Its 2K zip holds Color, NormalGL, Roughness and
+# AmbientOcclusion maps; the AO, roughness and (no) metal are packed into the game's ARM map here.
+AMBIENTCG = {
+    "turf": "Grass004",
+    "caliche": "Ground105",
+}
+
 SKY = "kloofendal_48d_partly_cloudy_puresky"
 
 # Skies for other maps: file in Assets/textures -> Poly Haven puresky id. Downscaled to 4096x2048 after download.
@@ -127,6 +140,40 @@ def jobs():
     return out
 
 
+def ground_jobs():
+    out = []
+    for mat, tid in AUSTIN_GROUND.items():
+        info = json.loads(fetch(f"https://api.polyhaven.com/files/{tid}"))
+        for key, suffix in (("Diffuse", "diff"), ("nor_gl", "nor"), ("arm", "arm")):
+            f = info[key]["2k"]["jpg"]
+            out.append((f["url"], os.path.join(ASSETS, "textures", f"{mat}_{suffix}.jpg")))
+    for mat, aid in AMBIENTCG.items():
+        out.append((f"https://ambientcg.com/get?file={aid}_2K-JPG.zip", os.path.join(RAW, "ambientcg", f"{aid}_2K-JPG.zip")))
+    return out
+
+
+def unpack_ambientcg():
+    """Each ambientCG zip into the game's three maps: colour, OpenGL normal, and AO/roughness/metal."""
+    from PIL import Image  # Pillow
+    for mat, aid in AMBIENTCG.items():
+        out = os.path.join(ASSETS, "textures", f"{mat}_arm.jpg")
+        if os.path.exists(out):
+            continue
+        z = zipfile.ZipFile(os.path.join(RAW, "ambientcg", f"{aid}_2K-JPG.zip"))
+        names = z.namelist()
+        def part(tag):
+            hit = [n for n in names if n.endswith(f"_{tag}.jpg")]
+            return Image.open(z.open(hit[0])) if hit else None
+        color, normal, rough, ao = part("Color"), part("NormalGL"), part("Roughness"), part("AmbientOcclusion")
+        size = color.size
+        color.convert("RGB").save(os.path.join(ASSETS, "textures", f"{mat}_diff.jpg"), quality=92)
+        normal.convert("RGB").save(os.path.join(ASSETS, "textures", f"{mat}_nor.jpg"), quality=92)
+        r = ao.convert("L") if ao else Image.new("L", size, 255)
+        g = rough.convert("L")
+        b = Image.new("L", size, 0)
+        Image.merge("RGB", (r, g, b)).save(out, quality=92)
+
+
 def soften_foundry_steel():
     """Baked lamps only light diffuse surfaces, so a fully metallic plate is black indoors. Keep a quarter of it."""
     from PIL import Image  # Pillow
@@ -137,7 +184,16 @@ def soften_foundry_steel():
 
 
 def main():
-    all_jobs = jobs()
+    if "--austin-ground" in sys.argv:
+        # Only Austin's ground textures, nothing else.
+        all_jobs = ground_jobs()
+        total = 0
+        for u, p in all_jobs:
+            total += save(u, p)
+        unpack_ambientcg()
+        print(f"{len(all_jobs)} files checked, {total / 1e6:.1f} MB downloaded")
+        return
+    all_jobs = jobs() + ground_jobs()
     total = 0
     with cf.ThreadPoolExecutor(8) as ex:
         futs = {ex.submit(save, u, p): (u, p) for u, p in all_jobs}
@@ -152,6 +208,7 @@ def main():
         if os.path.getsize(path) > 8_000_000:
             subprocess.run(["sips", "-z", "2048", "4096", "-s", "formatOptions", "90", path], check=True, stdout=subprocess.DEVNULL)
     soften_foundry_steel()
+    unpack_ambientcg()
     for fname in PACKS:
         if not fname.endswith(".zip"):
             continue

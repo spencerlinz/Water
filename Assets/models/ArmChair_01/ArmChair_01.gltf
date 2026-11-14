@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "ArmChair_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "ArmChair_01_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "ArmChair_01_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "ArmChair_01_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "ArmChair_01_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/Armchair_01_diff_d_5c37072b.ktx"
+  },
+  {
+   "uri": "../prop_textures/Armchair_01_arm_arm_238f795b.ktx"
+  },
+  {
+   "uri": "../prop_textures/Armchair_01_nor_gl_n_5d5ad73a.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "ArmChair_01.bin",
+   "byteLength": 195696
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 34296,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 34296,
+   "byteLength": 34296,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 68592,
+   "byteLength": 22864,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 91456,
+   "byteLength": 48000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 139456,
+   "byteLength": 11256,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 150712,
+   "byteLength": 11256,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 161968,
+   "byteLength": 7504,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 169472,
+   "byteLength": 12000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 181472,
+   "byteLength": 4056,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 185528,
+   "byteLength": 4056,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 189584,
+   "byteLength": 2704,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 192288,
+   "byteLength": 3408,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2858,
+   "type": "VEC3",
+   "min": [
+    -0.42463254928588867,
+    0.0,
+    -0.38279128074645996
+   ],
+   "max": [
+    0.42463254928588867,
+    1.065698504447937,
+    0.38279128074645996
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2858,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2858,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 12000,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 938,
+   "type": "VEC3",
+   "min": [
+    -0.4229501485824585,
+    0.0006161287310533226,
+    -0.38213664293289185
+   ],
+   "max": [
+    0.422932505607605,
+    1.0655690431594849,
+    0.386074960231781
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 938,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 938,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 3000,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 338,
+   "type": "VEC3",
+   "min": [
+    -0.42854148149490356,
+    0.002965584397315979,
+    -0.37230223417282104
+   ],
+   "max": [
+    0.42854297161102295,
+    1.0680547952651978,
+    0.3874301314353943
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 338,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 338,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 852,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.8493,
+   1.0657,
+   0.7656
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4000,
+   1000,
+   284
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "ArmChair_01",
+   "url": "https://polyhaven.com/a/ArmChair_01",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

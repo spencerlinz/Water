@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "lifebuoy",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "lifebuoy_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "lifebuoy_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "lifebuoy_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "lifebuoy_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/lifebuoy_diff_d_49ae0bf5.ktx"
+  },
+  {
+   "uri": "../prop_textures/lifebuoy_arm_arm_b16ce0a1.ktx"
+  },
+  {
+   "uri": "../prop_textures/lifebuoy_nor_gl_n_7afbefd4.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "lifebuoy.bin",
+   "byteLength": 111324
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 18900,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 18900,
+   "byteLength": 18900,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 37800,
+   "byteLength": 12600,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 50400,
+   "byteLength": 29988,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 80388,
+   "byteLength": 5868,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 86256,
+   "byteLength": 5868,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 92124,
+   "byteLength": 3912,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 96036,
+   "byteLength": 7500,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 103536,
+   "byteLength": 2124,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 105660,
+   "byteLength": 2124,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 107784,
+   "byteLength": 1416,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 109200,
+   "byteLength": 2124,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1575,
+   "type": "VEC3",
+   "min": [
+    -0.39149487018585205,
+    0.0,
+    -0.07767249643802643
+   ],
+   "max": [
+    0.39149487018585205,
+    0.8394562005996704,
+    0.07767249643802643
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1575,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1575,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 7497,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 489,
+   "type": "VEC3",
+   "min": [
+    -0.39354366064071655,
+    -0.000820159912109375,
+    -0.07761768996715546
+   ],
+   "max": [
+    0.3923880457878113,
+    0.8436376452445984,
+    0.07498327642679214
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 489,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 489,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 1875,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 177,
+   "type": "VEC3",
+   "min": [
+    -0.38958048820495605,
+    0.018982231616973877,
+    -0.08531687408685684
+   ],
+   "max": [
+    0.38436782360076904,
+    0.8449716567993164,
+    0.07304197549819946
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 177,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 177,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 531,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.783,
+   0.8395,
+   0.1553
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2499,
+   625,
+   177
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "lifebuoy",
+   "url": "https://polyhaven.com/a/lifebuoy",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

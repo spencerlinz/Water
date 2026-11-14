@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "planter_box_03",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "planter_box_03_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "planter_box_03_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "planter_box_03_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "planter_box_03_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/planter_box_03_diff_d_74192fdb.ktx"
+  },
+  {
+   "uri": "../prop_textures/planter_box_03_arm_arm_5446ef19.ktx"
+  },
+  {
+   "uri": "../prop_textures/planter_box_03_nor_gl_n_81cb7564.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "planter_box_03.bin",
+   "byteLength": 260932
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 50436,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 50436,
+   "byteLength": 50436,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 100872,
+   "byteLength": 33624,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 134496,
+   "byteLength": 47988,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 182484,
+   "byteLength": 17676,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 200160,
+   "byteLength": 17676,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 217836,
+   "byteLength": 11784,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 229620,
+   "byteLength": 11988,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 241608,
+   "byteLength": 5964,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 247572,
+   "byteLength": 5964,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 253536,
+   "byteLength": 3976,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 257512,
+   "byteLength": 3420,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 4203,
+   "type": "VEC3",
+   "min": [
+    -0.4575599431991577,
+    0.0,
+    -0.3278281092643738
+   ],
+   "max": [
+    0.4575599431991577,
+    0.8573305010795593,
+    0.3278281092643738
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 4203,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 4203,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 11997,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1473,
+   "type": "VEC3",
+   "min": [
+    -0.4580979347229004,
+    -0.0005581279983744025,
+    -0.33102327585220337
+   ],
+   "max": [
+    0.45771050453186035,
+    0.8585991859436035,
+    0.33154159784317017
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 1473,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1473,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 2997,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 497,
+   "type": "VEC3",
+   "min": [
+    -0.45569556951522827,
+    -0.0015349602326750755,
+    -0.3201584219932556
+   ],
+   "max": [
+    0.4566231966018677,
+    0.8585991859436035,
+    0.3216538429260254
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 497,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 497,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 855,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.9151,
+   0.8573,
+   0.6557
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3999,
+   999,
+   285
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "planter_box_03",
+   "url": "https://polyhaven.com/a/planter_box_03",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

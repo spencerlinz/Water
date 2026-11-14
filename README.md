@@ -260,7 +260,17 @@ Every one of the 5,604 buildings is furnished, and the streets, parks, lots and 
   decorating its own buildings and ground with the kits. Downtown has a grocer, the library, City Hall's council
   chamber and parking garages; Sixth Street has a different bar, venue, club or pool hall in every shop, a festival
   stage and food trucks; Zilker has Barton Springs' pool deck and bathhouse, the festival lawn and ball fields;
-  and so on. Each section stays under 100,000 boxes and 3,000 props.
+  and so on. Each section stays under 110,000 boxes and 8,000 props.
+- **Scanned props** (`Decor/DecorModels.swift`, `Engine/PropField.swift`): where a kit has a real model for a piece,
+  it stands that in the space the box piece reserved instead: Poly Haven scans of sofas, armchairs, coffee and side
+  tables, nightstands, bookcases, chests of drawers, a day bed, dining tables and chairs, bar stools, bistro sets,
+  steel desks, steel shelving, a cooker, microwaves, a picnic table, street benches, fire hydrants, utility poles,
+  chain-link fencing, precast barriers, ducts, a drill press, a welding cart, a tool chest, planters, an A-frame
+  board and life rings. `Tools/blender/build_props.py` builds them (and, once `Tools/fetch_sketchfab.py` has
+  downloaded them, the CC BY vehicle, street, cover and interior packs, each vehicle kind in its own paint colours):
+  real size, three levels of detail in one glTF, block-compressed pictures. A piece with no model keeps its boxes,
+  so a pack plugs in by being built. `SLIPSTREAM_BOX_PROPS=1` builds the city with the boxes only. Sources and
+  licences: `Docs/credits/props.md`.
 - **Wall art** (`Decor/CityArt.swift`, `Decor/DecorArt.swift`): 58 original pictures drawn by Grok Imagine
   (`art/austin-wall-art/`, imported by `Tools/import_wall_art.py`): murals on warehouse walls, gig posters between
   shop windows, picture signs over shop doors and billboards on roofs facing the roads — about 580 placed.
@@ -278,6 +288,10 @@ turboprops whose propellers turn, and its rear cargo ramp lowered for the jump.
 The big map does not go through Strike's one-mesh map path. `Engine/WorldStream.swift` and `Engine/CityMesh.swift`
 stream it:
 
+- **Props.** Every model prop (`CityModel.props`, about 54,000 on Austin) is drawn instanced by `PropField`, culled
+  by 32 m cells and one by one against the view, at one of three levels of detail chosen by distance over size, out
+  to a range set by its size (indoors shorter). Levels cross-fade and props fade out at the end of their range with an
+  ordered dither, so nothing pops. Props within 45 m (16 m indoors) cast shadows into the close cascade.
 - **Chunks.** The city is cut into 128 m chunks, each meshed at three levels of detail: **full** (interiors,
   windows, furniture) under 210 m, an exterior **shell** with painted-on windows under 1.1 km, and **far** boxes merged
   into one draw per 512 m region beyond that. The far level stays resident (about 45 MB); the rest is built by up to
@@ -347,6 +361,7 @@ None of these opens a window.
 | `Slipstream --decor-check [section] [--bots secs [--seeds n] [--near]] [--map austin-compact]` | Per section: buildings furnished, boxes, props and loot against the budget, and floors where decoration blocks the way from the doors (must be 0). With `--bots`, bot matches on the decorated map and where bots got stuck, by section; `--near` lists the decoration by each worst spot. Compare with `SLIPSTREAM_NODECOR=1` |
 | `Slipstream --decor-gallery <kit\|all> <dir>` | A kit's pieces on a platform off the map, photographed row by row and piece by piece |
 | `Slipstream --section-shots <1-14\|name> <dir>` | Pictures of one section: from the air, its showcase spots, inside furnished buildings, its streets |
+| `Slipstream --prop-shots <dir> [--views <file>] [names...]` | Close-ups of each scanned prop model where the city put it; the views go to `<dir>/views.txt`, and `SLIPSTREAM_BOX_PROPS=1 ... --views <file>` photographs the same spots with the box-built pieces (before and after) |
 | `Slipstream --art-shots <dir>` | Close-ups of the wall art placed in the city |
 | `Slipstream --net-royale` | A whole online royale on Austin: a host and a joiner in one process over UDP on loopback (port 0), with 30 ms of delay and 5% loss each way, the joiner played by a bot brain through the normal input path. Checks the loot item for item, the ring, everyone's kit and placing, the end, the joiner's pickups and jump, movement states and sounds arriving, and prediction (mean correction about 0.01 m) |
 

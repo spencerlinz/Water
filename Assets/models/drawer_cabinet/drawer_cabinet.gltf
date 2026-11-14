@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "drawer_cabinet",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "drawer_cabinet_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "drawer_cabinet_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "drawer_cabinet_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "drawer_cabinet_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/drawer_cabinet_diff_d_fe5900eb.ktx"
+  },
+  {
+   "uri": "../prop_textures/drawer_cabinet_arm_arm_503a80ec.ktx"
+  },
+  {
+   "uri": "../prop_textures/drawer_cabinet_nor_gl_n_3cda5a61.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "drawer_cabinet.bin",
+   "byteLength": 429452
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 71700,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 71700,
+   "byteLength": 71700,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 143400,
+   "byteLength": 47800,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 191200,
+   "byteLength": 59940,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 251140,
+   "byteLength": 26076,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 277216,
+   "byteLength": 26076,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 303292,
+   "byteLength": 17384,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 320676,
+   "byteLength": 19620,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 340296,
+   "byteLength": 26076,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 366372,
+   "byteLength": 26076,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 392448,
+   "byteLength": 17384,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 409832,
+   "byteLength": 19620,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 5975,
+   "type": "VEC3",
+   "min": [
+    -0.5705389380455017,
+    0.0,
+    -0.2450566291809082
+   ],
+   "max": [
+    0.5705389380455017,
+    1.8811575174331665,
+    0.2450566291809082
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 5975,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 5975,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 14985,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 2173,
+   "type": "VEC3",
+   "min": [
+    -0.5653865933418274,
+    0.42199984192848206,
+    -0.19096702337265015
+   ],
+   "max": [
+    0.5636566281318665,
+    1.7588087320327759,
+    0.2450566291809082
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 2173,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 2173,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 4905,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 2173,
+   "type": "VEC3",
+   "min": [
+    -0.5653865933418274,
+    0.42199984192848206,
+    -0.19096702337265015
+   ],
+   "max": [
+    0.5636566281318665,
+    1.7588087320327759,
+    0.2450566291809082
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 2173,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 2173,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 4905,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   1.1411,
+   1.8812,
+   0.4901
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4995,
+   1635,
+   1635
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "drawer_cabinet",
+   "url": "https://polyhaven.com/a/drawer_cabinet",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

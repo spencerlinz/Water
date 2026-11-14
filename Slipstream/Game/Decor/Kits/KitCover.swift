@@ -144,6 +144,18 @@ enum KitCover: DecorKit {
     // MARK: concrete barriers
 
     private static func jerseyBody(_ p: Placer, _ a: Float, _ b: Float, v0: Float, tall: Bool, tint: UInt8) {
+        if let size = PropCatalog.size("jersey_barrier") {
+            // Scanned precast barriers, end to end along the run; one hidden block collides as the boxes did.
+            let H: Float = tall ? 1.07 : 0.82
+            let n = Swift.max(1, Int(((b - a) / (size.x * H / size.y)).rounded()))
+            let pl = (b - a) / Float(n)
+            for i in 0..<n {
+                let u = a + Float(i) * pl
+                p.model("jersey_barrier", u + 0.01, u + pl - 0.01, v0 + 0.02, v0 + 0.58, height: H, stretch: true, solid: false)
+            }
+            p.box(a, b, v0 + 0.03, v0 + 0.57, 0, H, .concrete, flags: CityBox.solid | CityBox.hidden)
+            return
+        }
         gb(p, a, b, v0, v0 + 0.6, 0.25, .concrete, tint)
         p.box(a, b, v0 + 0.11, v0 + 0.49, 0.25, 0.55, .concrete, tint: tint)
         if tall {

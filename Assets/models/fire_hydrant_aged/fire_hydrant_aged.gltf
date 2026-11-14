@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "fire_hydrant_aged",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "fire_hydrant_aged_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "fire_hydrant_aged_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "fire_hydrant_aged_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "fire_hydrant_aged_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/fire_hydrant_aged_diff_d_64ba60c0.ktx"
+  },
+  {
+   "uri": "../prop_textures/fire_hydrant_aged_arm_arm_cacadc2f.ktx"
+  },
+  {
+   "uri": "../prop_textures/fire_hydrant_aged_nor_gl_n_51711548.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "fire_hydrant_aged.bin",
+   "byteLength": 248904
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 44796,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 44796,
+   "byteLength": 44796,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 89592,
+   "byteLength": 29864,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 119456,
+   "byteLength": 47952,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 167408,
+   "byteLength": 17316,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 184724,
+   "byteLength": 17316,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 202040,
+   "byteLength": 11544,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 213584,
+   "byteLength": 11964,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 225548,
+   "byteLength": 7440,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 232988,
+   "byteLength": 7440,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 240428,
+   "byteLength": 4960,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 245388,
+   "byteLength": 3516,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 3733,
+   "type": "VEC3",
+   "min": [
+    -0.1370927393436432,
+    0.0,
+    -0.15886346995830536
+   ],
+   "max": [
+    0.1370927393436432,
+    0.8007959723472595,
+    0.15886346995830536
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 3733,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 3733,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 11988,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1443,
+   "type": "VEC3",
+   "min": [
+    -0.1406402885913849,
+    -0.00037508091190829873,
+    -0.15842564404010773
+   ],
+   "max": [
+    0.1370927393436432,
+    0.8003072738647461,
+    0.15886346995830536
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 1443,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1443,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 2991,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 620,
+   "type": "VEC3",
+   "min": [
+    -0.14197558164596558,
+    -0.004615957383066416,
+    -0.15842564404010773
+   ],
+   "max": [
+    0.1370927393436432,
+    0.7837176322937012,
+    0.15886346995830536
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 620,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 620,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 879,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.2742,
+   0.8008,
+   0.3177
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3996,
+   997,
+   293
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "fire_hydrant",
+   "url": "https://polyhaven.com/a/fire_hydrant",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

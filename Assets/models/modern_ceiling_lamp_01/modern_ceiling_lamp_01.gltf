@@ -1,0 +1,781 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "modern_ceiling_lamp_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "modern_ceiling_lamp_01_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    },
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 2
+    }
+   ]
+  },
+  {
+   "name": "modern_ceiling_lamp_01_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 12,
+      "NORMAL": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 15,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 16,
+      "NORMAL": 17,
+      "TEXCOORD_0": 18
+     },
+     "indices": 19,
+     "material": 1
+    },
+    {
+     "attributes": {
+      "POSITION": 20,
+      "NORMAL": 21,
+      "TEXCOORD_0": 22
+     },
+     "indices": 23,
+     "material": 2
+    }
+   ]
+  },
+  {
+   "name": "modern_ceiling_lamp_01_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 24,
+      "NORMAL": 25,
+      "TEXCOORD_0": 26
+     },
+     "indices": 27,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 28,
+      "NORMAL": 29,
+      "TEXCOORD_0": 30
+     },
+     "indices": 31,
+     "material": 1
+    },
+    {
+     "attributes": {
+      "POSITION": 32,
+      "NORMAL": 33,
+      "TEXCOORD_0": 34
+     },
+     "indices": 35,
+     "material": 2
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "modern_ceiling_lamp_01_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  },
+  {
+   "name": "modern_ceiling_lamp_01_1",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicRoughnessTexture": {
+     "index": 4
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 5
+   }
+  },
+  {
+   "name": "modern_ceiling_lamp_01_2",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 6
+    },
+    "metallicRoughnessTexture": {
+     "index": 7
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 8
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/modern_ceiling_lamp_01_diff_d_1f69ba41.ktx"
+  },
+  {
+   "uri": "../prop_textures/modern_ceiling_lamp_01_arm_arm_968e97cd.ktx"
+  },
+  {
+   "uri": "../prop_textures/modern_ceiling_lamp_01_nor_gl_n_d97693f9.ktx"
+  },
+  {
+   "uri": "../prop_textures/modern_ceiling_lamp_01_diff_d_1f69ba41.ktx"
+  },
+  {
+   "uri": "../prop_textures/modern_ceiling_lamp_01_arm_arm_968e97cd.ktx"
+  },
+  {
+   "uri": "../prop_textures/modern_ceiling_lamp_01_nor_gl_n_d97693f9.ktx"
+  },
+  {
+   "uri": "../prop_textures/modern_ceiling_lamp_01_diff_d_1f69ba41.ktx"
+  },
+  {
+   "uri": "../prop_textures/modern_ceiling_lamp_01_arm_arm_968e97cd.ktx"
+  },
+  {
+   "uri": "../prop_textures/modern_ceiling_lamp_01_nor_gl_n_d97693f9.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  },
+  {
+   "source": 3
+  },
+  {
+   "source": 4
+  },
+  {
+   "source": 5
+  },
+  {
+   "source": 6
+  },
+  {
+   "source": 7
+  },
+  {
+   "source": 8
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "modern_ceiling_lamp_01.bin",
+   "byteLength": 143536
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 12060,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 12060,
+   "byteLength": 12060,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 24120,
+   "byteLength": 8040,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 32160,
+   "byteLength": 20364,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 52524,
+   "byteLength": 12108,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 64632,
+   "byteLength": 12108,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 76740,
+   "byteLength": 8072,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 84812,
+   "byteLength": 13644,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 98456,
+   "byteLength": 1296,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 99752,
+   "byteLength": 1296,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 101048,
+   "byteLength": 864,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 101912,
+   "byteLength": 1992,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 103904,
+   "byteLength": 3228,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 107132,
+   "byteLength": 3228,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 110360,
+   "byteLength": 2152,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 112512,
+   "byteLength": 4824,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 117336,
+   "byteLength": 4188,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 121524,
+   "byteLength": 4188,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 125712,
+   "byteLength": 2792,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 128504,
+   "byteLength": 3720,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 132224,
+   "byteLength": 360,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 132584,
+   "byteLength": 360,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 132944,
+   "byteLength": 240,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 133184,
+   "byteLength": 456,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 133640,
+   "byteLength": 1152,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 134792,
+   "byteLength": 1152,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 135944,
+   "byteLength": 768,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 136712,
+   "byteLength": 1488,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 138200,
+   "byteLength": 1476,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 139676,
+   "byteLength": 1476,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 141152,
+   "byteLength": 984,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 142136,
+   "byteLength": 984,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 143120,
+   "byteLength": 120,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 143240,
+   "byteLength": 120,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 143360,
+   "byteLength": 80,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 143440,
+   "byteLength": 96,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1005,
+   "type": "VEC3",
+   "min": [
+    -0.21582117676734924,
+    0.0,
+    -0.2158675491809845
+   ],
+   "max": [
+    0.21582117676734924,
+    0.30765628814697266,
+    0.2158675491809845
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1005,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1005,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 5091,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1009,
+   "type": "VEC3",
+   "min": [
+    -0.14736413955688477,
+    0.23735398054122925,
+    -0.14740869402885437
+   ],
+   "max": [
+    0.14736413955688477,
+    0.9520127773284912,
+    0.14732736349105835
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 1009,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1009,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 3411,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 108,
+   "type": "VEC3",
+   "min": [
+    -0.035539738833904266,
+    0.15627852082252502,
+    -0.03559943288564682
+   ],
+   "max": [
+    0.03553994745016098,
+    0.24192458391189575,
+    0.03549922630190849
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 108,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 108,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 498,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 12,
+   "componentType": 5126,
+   "count": 269,
+   "type": "VEC3",
+   "min": [
+    -0.21592238545417786,
+    -0.0002003312110900879,
+    -0.21616102755069733
+   ],
+   "max": [
+    0.21484166383743286,
+    0.31168341636657715,
+    0.21803142130374908
+   ]
+  },
+  {
+   "bufferView": 13,
+   "componentType": 5126,
+   "count": 269,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 14,
+   "componentType": 5126,
+   "count": 269,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 15,
+   "componentType": 5125,
+   "count": 1206,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 16,
+   "componentType": 5126,
+   "count": 349,
+   "type": "VEC3",
+   "min": [
+    -0.14816224575042725,
+    0.23735398054122925,
+    -0.14826108515262604
+   ],
+   "max": [
+    0.1476936638355255,
+    0.9520127773284912,
+    0.14696960151195526
+   ]
+  },
+  {
+   "bufferView": 17,
+   "componentType": 5126,
+   "count": 349,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 18,
+   "componentType": 5126,
+   "count": 349,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 19,
+   "componentType": 5125,
+   "count": 930,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 20,
+   "componentType": 5126,
+   "count": 30,
+   "type": "VEC3",
+   "min": [
+    -0.037852004170417786,
+    0.15309545397758484,
+    -0.03697194159030914
+   ],
+   "max": [
+    0.03268220275640488,
+    0.24192458391189575,
+    0.03403254970908165
+   ]
+  },
+  {
+   "bufferView": 21,
+   "componentType": 5126,
+   "count": 30,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 22,
+   "componentType": 5126,
+   "count": 30,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 23,
+   "componentType": 5125,
+   "count": 114,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 24,
+   "componentType": 5126,
+   "count": 96,
+   "type": "VEC3",
+   "min": [
+    -0.21650400757789612,
+    -0.0113077312707901,
+    -0.21004410088062286
+   ],
+   "max": [
+    0.2168373465538025,
+    0.31482309103012085,
+    0.22490686178207397
+   ]
+  },
+  {
+   "bufferView": 25,
+   "componentType": 5126,
+   "count": 96,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 26,
+   "componentType": 5126,
+   "count": 96,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 27,
+   "componentType": 5125,
+   "count": 372,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 28,
+   "componentType": 5126,
+   "count": 123,
+   "type": "VEC3",
+   "min": [
+    -0.14486587047576904,
+    0.23735398054122925,
+    -0.14879263937473297
+   ],
+   "max": [
+    0.14805671572685242,
+    0.9520127773284912,
+    0.14887814223766327
+   ]
+  },
+  {
+   "bufferView": 29,
+   "componentType": 5126,
+   "count": 123,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 30,
+   "componentType": 5126,
+   "count": 123,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 31,
+   "componentType": 5125,
+   "count": 246,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 32,
+   "componentType": 5126,
+   "count": 10,
+   "type": "VEC3",
+   "min": [
+    -0.03693411126732826,
+    0.15212491154670715,
+    -0.04167299345135689
+   ],
+   "max": [
+    0.04316342622041702,
+    0.2420606017112732,
+    0.02273533307015896
+   ]
+  },
+  {
+   "bufferView": 33,
+   "componentType": 5126,
+   "count": 10,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 34,
+   "componentType": 5126,
+   "count": 10,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 35,
+   "componentType": 5125,
+   "count": 24,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.4316,
+   0.952,
+   0.4317
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3000,
+   750,
+   214
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modern_ceiling_lamp_01",
+   "url": "https://polyhaven.com/a/modern_ceiling_lamp_01",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

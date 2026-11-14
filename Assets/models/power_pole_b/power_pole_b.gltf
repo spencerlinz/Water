@@ -1,0 +1,546 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "power_pole_b",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "power_pole_b_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "power_pole_b_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 12,
+      "NORMAL": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 15,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "power_pole_b_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 16,
+      "NORMAL": 17,
+      "TEXCOORD_0": 18
+     },
+     "indices": 19,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 20,
+      "NORMAL": 21,
+      "TEXCOORD_0": 22
+     },
+     "indices": 23,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "power_pole_b_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  },
+  {
+   "name": "power_pole_b_1",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicRoughnessTexture": {
+     "index": 4
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 5
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/modular_electricity_poles_pieces_diff_d_b26e60bf.ktx"
+  },
+  {
+   "uri": "../prop_textures/modular_electricity_poles_pieces_arm_arm_50b4585b.ktx"
+  },
+  {
+   "uri": "../prop_textures/modular_electricity_poles_pieces_nor_gl_n_1c03b37b.ktx"
+  },
+  {
+   "uri": "../prop_textures/modular_electricity_poles_diff_d_d8e7c7d3.ktx"
+  },
+  {
+   "uri": "../prop_textures/modular_electricity_poles_arm_arm_a627029c.ktx"
+  },
+  {
+   "uri": "../prop_textures/modular_electricity_poles_nor_gl_n_fe888764.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  },
+  {
+   "source": 3
+  },
+  {
+   "source": 4
+  },
+  {
+   "source": 5
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "power_pole_b.bin",
+   "byteLength": 478924
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 100044,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 100044,
+   "byteLength": 100044,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 200088,
+   "byteLength": 66696,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 266784,
+   "byteLength": 70956,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 337740,
+   "byteLength": 1284,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 339024,
+   "byteLength": 1284,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 340308,
+   "byteLength": 856,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 341164,
+   "byteLength": 972,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 342136,
+   "byteLength": 30732,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 372868,
+   "byteLength": 30732,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 403600,
+   "byteLength": 20488,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 424088,
+   "byteLength": 17676,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 441764,
+   "byteLength": 480,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 442244,
+   "byteLength": 480,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 442724,
+   "byteLength": 320,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 443044,
+   "byteLength": 240,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 443284,
+   "byteLength": 11436,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 454720,
+   "byteLength": 11436,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 466156,
+   "byteLength": 7624,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 473780,
+   "byteLength": 4668,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 478448,
+   "byteLength": 156,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 478604,
+   "byteLength": 156,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 478760,
+   "byteLength": 104,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 478864,
+   "byteLength": 60,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 8337,
+   "type": "VEC3",
+   "min": [
+    -0.9396410584449768,
+    -1.341833666401726e-07,
+    -0.6673351526260376
+   ],
+   "max": [
+    0.9396410584449768,
+    9.600000381469727,
+    0.6673344373703003
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 8337,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 8337,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 17739,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 107,
+   "type": "VEC3",
+   "min": [
+    -0.11944527924060822,
+    4.4047146730008535e-07,
+    -0.11944527924060822
+   ],
+   "max": [
+    0.12077416479587555,
+    9.396410942077637,
+    0.12394767999649048
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 107,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 107,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 243,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 2561,
+   "type": "VEC3",
+   "min": [
+    -0.9396410584449768,
+    -1.341833666401726e-07,
+    -0.6673398613929749
+   ],
+   "max": [
+    0.9396410584449768,
+    9.600000381469727,
+    0.6673396229743958
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 2561,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 2561,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 4419,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 12,
+   "componentType": 5126,
+   "count": 40,
+   "type": "VEC3",
+   "min": [
+    -0.10178292542695999,
+    4.4047146730008535e-07,
+    -0.10209329426288605
+   ],
+   "max": [
+    0.12077416479587555,
+    9.396410942077637,
+    0.08594725281000137
+   ]
+  },
+  {
+   "bufferView": 13,
+   "componentType": 5126,
+   "count": 40,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 14,
+   "componentType": 5126,
+   "count": 40,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 15,
+   "componentType": 5125,
+   "count": 60,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 16,
+   "componentType": 5126,
+   "count": 953,
+   "type": "VEC3",
+   "min": [
+    -0.7461109161376953,
+    -1.341833666401726e-07,
+    -0.664438009262085
+   ],
+   "max": [
+    0.7684520483016968,
+    9.600000381469727,
+    0.6644375920295715
+   ]
+  },
+  {
+   "bufferView": 17,
+   "componentType": 5126,
+   "count": 953,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 18,
+   "componentType": 5126,
+   "count": 953,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 19,
+   "componentType": 5125,
+   "count": 1167,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 20,
+   "componentType": 5126,
+   "count": 13,
+   "type": "VEC3",
+   "min": [
+    -0.09429730474948883,
+    4.4047146730008535e-07,
+    -0.11971797794103622
+   ],
+   "max": [
+    0.10568532347679138,
+    9.396410942077637,
+    0.08594725281000137
+   ]
+  },
+  {
+   "bufferView": 21,
+   "componentType": 5126,
+   "count": 13,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 22,
+   "componentType": 5126,
+   "count": 13,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 23,
+   "componentType": 5125,
+   "count": 15,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   1.8793,
+   9.6,
+   1.3347
+  ],
+  "offset": [
+   0.0,
+   -0.0
+  ],
+  "lods": [
+   5994,
+   1493,
+   394
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modular_electricity_poles",
+   "url": "https://polyhaven.com/a/modular_electricity_poles",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

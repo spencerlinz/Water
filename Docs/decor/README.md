@@ -37,7 +37,14 @@ The framework is `Slipstream/Game/Decor/Decor.swift` (read its header comment an
   wooden_crate_02 wooden_lantern_01 wooden_military_crate gothic_statue fr_rock_a fr_rock_b fr_rock_c fr_log
   fr_logpile fr_stump fr_bush_a fr_bush_b`. Their sizes vary: look at one in the gallery before relying on it. Give
   `solid:` a size to make one collide (it adds a hidden box).
-- Do **not** add new asset files or download anything. Build from boxes, beams, shapes and the props above.
+- **Scanned models** in place of box pieces (`Decor/DecorModels.swift`): `p.fitModel([(name, turns)], u0, u1, v0, v1, ...)`
+  fits a model built by `Tools/blender/build_props.py` (listed with its size in `Assets/models/props.json`) into a
+  footprint the piece has already reserved, never larger, adds one hidden collision box, and returns its top height;
+  it returns nil when the model isn't there, and the piece then builds its boxes. `p.model(...)` is the same with one
+  name, `p.placeModel(...)` stands one by its origin (poles). The kits already use them for sofas, armchairs, tables,
+  chairs, stools, desks, shelving, cookers, benches, hydrants, power poles, chain-link, jersey barriers and more;
+  vehicles use `veh_<kind>_<a, b...>` models whenever the Sketchfab packs have been converted.
+- Do **not** download anything. Build from boxes, beams, shapes, the props above and the scanned models.
 
 ## Placing things
 
@@ -71,7 +78,7 @@ if q.reserve(-0.8, 0.8, -0.3, 0.3) { KitStreet.bench(q) }
   of sight. Don't fill open ground solid; leave lanes to move through.
 - Indoors, don't put anything solid in front of windows above about 1 m (people shoot out of them), or under the stair
   hole.
-- Budget per section: about 18 000 boxes and 1 500 props (`DecorContext.boxBudget`, `propBudget`). Prefer a few large
+- Budget per section: 110 000 boxes and 8 000 props (`DecorContext.boxBudget`, `propBudget`). Prefer a few large
   boxes to many tiny ones; skip pieces under 5 cm unless they matter.
 - Same seed, same city: use `ctx.rng` (a `SplitMix`) for randomness, never `Float.random`.
 

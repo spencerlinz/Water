@@ -85,7 +85,12 @@ final class TextureLibrary {
         lock.lock()
         if let t = cache[key] { lock.unlock(); return t }
         lock.unlock()
-        let opts: [MTKTextureLoader.Option: Any] = [
+        // Block-compressed KTX (the props' pictures) carries its own mips and colour space, stored top row first.
+        let ktx = url.pathExtension == "ktx"
+        let opts: [MTKTextureLoader.Option: Any] = ktx ? [
+            .textureUsage: MTLTextureUsage.shaderRead.rawValue,
+            .textureStorageMode: MTLStorageMode.private.rawValue,
+        ] : [
             .SRGB: srgb,
             .generateMipmaps: true,
             .allocateMipmaps: true,

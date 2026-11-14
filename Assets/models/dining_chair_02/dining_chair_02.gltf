@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "dining_chair_02",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "dining_chair_02_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "dining_chair_02_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "dining_chair_02_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "dining_chair_02_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/dining_chair_02_diff_d_53cdde97.ktx"
+  },
+  {
+   "uri": "../prop_textures/dining_chair_02_arm_arm_3b7d9f20.ktx"
+  },
+  {
+   "uri": "../prop_textures/dining_chair_02_nor_gl_n_ab28a397.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "dining_chair_02.bin",
+   "byteLength": 196284
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 34464,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 34464,
+   "byteLength": 34464,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 68928,
+   "byteLength": 22976,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 91904,
+   "byteLength": 48000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 139904,
+   "byteLength": 11100,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 151004,
+   "byteLength": 11100,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 162104,
+   "byteLength": 7400,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 169504,
+   "byteLength": 12000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 181504,
+   "byteLength": 4260,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 185764,
+   "byteLength": 4260,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 190024,
+   "byteLength": 2840,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 192864,
+   "byteLength": 3420,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2872,
+   "type": "VEC3",
+   "min": [
+    -0.21661947667598724,
+    0.0,
+    -0.2883784770965576
+   ],
+   "max": [
+    0.21661947667598724,
+    0.9732042551040649,
+    0.2883784770965576
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2872,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2872,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 12000,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 925,
+   "type": "VEC3",
+   "min": [
+    -0.21871261298656464,
+    0.0,
+    -0.2874281406402588
+   ],
+   "max": [
+    0.21871262788772583,
+    0.9742120504379272,
+    0.2887139618396759
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 925,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 925,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 3000,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 355,
+   "type": "VEC3",
+   "min": [
+    -0.2132386565208435,
+    3.2218522392213345e-05,
+    -0.29116007685661316
+   ],
+   "max": [
+    0.2132386863231659,
+    0.9721834063529968,
+    0.291334331035614
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 355,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 355,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 855,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.4332,
+   0.9732,
+   0.5768
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4000,
+   1000,
+   285
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "dining_chair_02",
+   "url": "https://polyhaven.com/a/dining_chair_02",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

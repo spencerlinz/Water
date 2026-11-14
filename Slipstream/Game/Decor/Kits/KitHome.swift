@@ -94,6 +94,13 @@ enum KitHome: DecorKit {
         }
     }
 
+    /// The scanned arm lamp on a surface at `y` (not solid), or the box lamp when it isn't there.
+    private static func deskLamp(_ p: Placer, _ u: Float, _ v: Float, _ y: Float) {
+        if !p.model("desk_lamp_arm_01", u - 0.1, u + 0.1, v - 0.2, v + 0.2, y: y, height: 0.5, grow: 1, minScale: 0.4, centred: true, solid: false) {
+            lampB(p, u, v, y)
+        }
+    }
+
     private static func tvB(_ p: Placer, _ u: Float, _ v: Float, _ y: Float, _ w: Float) {
         let h = w * 0.56
         p.box(u - 0.17, u + 0.17, v, v + 0.2, y, y + 0.05, .metal, tint: 11)
@@ -113,6 +120,12 @@ enum KitHome: DecorKit {
 
     private static func sofaB(_ p: Placer, seats n: Int, seatW: Float, dep: Float, backH: Float, arm: Float, armH: Float, tint: UInt8, accent: UInt8?, wing: Bool = false) {
         let w = Float(n) * seatW + 2 * arm, h = w / 2
+        // The scanned sofas and armchairs: the classic wing chair for a wing chair, either for an armchair.
+        let real: [(String, Int)] = n == 1
+            ? (wing ? [("ArmChair_01", 0)] : [("modern_arm_chair_01", 0), ("ArmChair_01", 0)])
+            : (n >= 3 ? [("sofa_03", 0)] : [("sofa_02", 0)])
+        if p.fitModel(real, -h, h, 0, dep, grow: 1.12, seed: p.modelSeed) != nil { return }
+        if n >= 2, p.fitModel([("sofa_02", 0), ("sofa_03", 0)], -h, h, 0, dep, grow: 1.12) != nil { return }
         legs4(p, -h + 0.04, h - 0.04, 0.04, dep - 0.04, 0.1, 0.06, .wood, 11)
         p.box(-h, h, 0, dep, 0.1, 0.3, .linen, tint: tint)
         p.box(-h + arm, h - arm, 0, 0.22, 0.3, backH, .linen, tint: tint)
@@ -193,6 +206,7 @@ enum KitHome: DecorKit {
     @discardableResult
     static func ottoman(_ p: Placer, width w: Float = 0.7, depth d: Float = 0.5, tint: UInt8 = rust, gap: Float = 0.45) -> Bool {
         guard p.reserve(-w / 2, w / 2, 0, d, gap: gap) else { return false }
+        if p.fitModel([("Ottoman_01", 0), ("Ottoman_01", 1)], -w / 2, w / 2, 0, d, centred: true) != nil { return true }
         p.box(-w / 2 + 0.04, w / 2 - 0.04, 0.04, d - 0.04, 0, 0.06, .wood, tint: 11)
         p.box(-w / 2, w / 2, 0, d, 0.06, 0.36, .linen, tint: tint)
         p.box(-w / 2 + 0.03, w / 2 - 0.03, 0.03, d - 0.03, 0.36, 0.43, .linen, tint: tint)
@@ -219,6 +233,8 @@ enum KitHome: DecorKit {
 
     private static func coffeeTableB(_ p: Placer, _ w: Float, _ d: Float, _ wood: Wood, _ glass: Bool) {
         let hw = w / 2
+        let real: [(String, Int)] = glass ? [("modern_coffee_table_01", 1)] : [("CoffeeTable_01", 0), ("modern_coffee_table_01", 1)]
+        if p.fitModel(real, -hw, hw, 0, d, grow: 1.25, minScale: 0.7, centred: true) != nil { return }
         if glass {
             legs4(p, -hw + 0.03, hw - 0.03, 0.03, d - 0.03, 0.4, 0.04, .steel, 11)
             p.box(-hw, hw, 0, d, 0.38, 0.4, .steel, tint: 11)
@@ -234,6 +250,10 @@ enum KitHome: DecorKit {
     }
 
     private static func sideTableB(_ p: Placer, _ wood: Wood, lamp: Bool) {
+        if let top = p.fitModel([("side_table_01", 0)], 0, 0.5, 0, 0.5, grow: 1.1, minScale: 0.75, centred: true) {
+            if lamp { deskLamp(p, 0.25, 0.3, top) }
+            return
+        }
         legs4(p, 0.02, 0.48, 0.02, 0.48, 0.5, 0.045, wood.mat, wood.tint)
         p.box(0.04, 0.46, 0.04, 0.46, 0.3, 0.33, wood.mat, tint: wood.front)
         p.box(-0.0, 0.5, 0, 0.5, 0.5, 0.55, wood.mat, tint: wood.tint)
@@ -249,6 +269,10 @@ enum KitHome: DecorKit {
     }
 
     private static func nightstandB(_ p: Placer, _ wood: Wood, lamp: Bool) {
+        if let top = p.fitModel([("ClassicNightstand_01", 0)], -0.235, 0.235, 0, 0.44, grow: 1.1, minScale: 0.7) {
+            if lamp { deskLamp(p, 0.04, 0.16, top) }
+            return
+        }
         p.box(-0.21, 0.21, 0.02, 0.38, 0, 0.07, wood.mat, tint: wood.tint)
         p.box(-0.22, 0.22, 0, 0.4, 0.07, 0.52, wood.mat, tint: wood.tint)
         p.box(-0.235, 0.235, 0, 0.42, 0.52, 0.55, wood.mat, tint: wood.tint)
@@ -286,6 +310,10 @@ enum KitHome: DecorKit {
 
     private static func tvStandB(_ p: Placer, _ w: Float, _ wood: Wood, tv: Bool) {
         let hw = w / 2
+        if let top = p.fitModel([("modern_wooden_cabinet", 0)], -hw, hw, 0, 0.46, squash: true) {
+            if tv { tvB(p, 0, 0.12, top, Swift.min(1.2, w - 0.2)) }
+            return
+        }
         legs4(p, -hw + 0.03, hw - 0.03, 0.03, 0.42, 0.12, 0.05, wood.mat, wood.tint)
         p.box(-hw, hw, 0, 0.45, 0.12, 0.5, wood.mat, tint: wood.tint)
         p.box(-hw - 0.01, hw + 0.01, 0, 0.46, 0.5, 0.53, wood.mat, tint: wood.tint)
@@ -348,6 +376,7 @@ enum KitHome: DecorKit {
 
     private static func bookshelfB(_ p: Placer, _ w: Float, _ h: Float, _ wood: Wood, books: Bool, seed: Int) {
         let hw = w / 2, d: Float = 0.32, t: Float = 0.03
+        if h > 1.5, p.fitModel([("wooden_bookshelf_worn", 0)], -hw, hw, 0, 0.34, height: h + 0.1, squash: true) != nil { return }
         p.box(-hw, -hw + t, 0, d, 0, h, wood.mat, tint: wood.tint)
         p.box(hw - t, hw, 0, d, 0, h, wood.mat, tint: wood.tint)
         p.box(-hw + t, hw - t, 0, 0.02, 0, h, wood.mat, tint: wood.front)
@@ -426,6 +455,7 @@ enum KitHome: DecorKit {
     }
 
     private static func tallboyB(_ p: Placer, _ wood: Wood) {
+        if p.fitModel([("drawer_cabinet", 0)], -0.412, 0.412, 0, 0.46, height: 1.5, minScale: 0.7) != nil { return }
         legs4(p, -0.36, 0.36, 0.03, 0.38, 0.08, 0.05, wood.mat, wood.tint)
         p.box(-0.4, 0.4, 0, 0.44, 0.08, 1.22, wood.mat, tint: wood.tint)
         p.box(-0.412, 0.412, 0, 0.46, 1.22, 1.26, wood.mat, tint: wood.tint)
@@ -496,6 +526,8 @@ enum KitHome: DecorKit {
     private static func bedB(_ p: Placer, _ size: BedSize, _ blanket: UInt8, _ wood: Wood) {
         let (w, D) = bedFootprint(size)
         let hw = w / 2
+        // A single: the scanned day bed, its long side along the room.
+        if size == .single, p.fitModel([("vintage_day_bed", 1)], -hw, hw, 0, D, grow: 1.08, centred: true) != nil { return }
         legs4(p, -hw, hw, 0, D, 0.12, 0.07, wood.mat, wood.tint)
         p.box(-hw, hw, 0.07, D - 0.05, 0.12, 0.28, wood.mat, tint: wood.tint)
         p.box(-hw + 0.07, hw - 0.07, 0.08, D - 0.06, 0.28, 0.52, .linen, tint: 0)

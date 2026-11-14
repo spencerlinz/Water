@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "ocean_buoy",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "ocean_buoy_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "ocean_buoy_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "ocean_buoy_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "ocean_buoy_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/ocean_buoy_diff_d_42f4f62b.ktx"
+  },
+  {
+   "uri": "../prop_textures/ocean_buoy_arm_arm_36971df9.ktx"
+  },
+  {
+   "uri": "../prop_textures/ocean_buoy_nor_gl_n_557d198c.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "ocean_buoy.bin",
+   "byteLength": 290384
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 64224,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 64224,
+   "byteLength": 64224,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 128448,
+   "byteLength": 42816,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 171264,
+   "byteLength": 48000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 219264,
+   "byteLength": 15912,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 235176,
+   "byteLength": 15912,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 251088,
+   "byteLength": 10608,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 261696,
+   "byteLength": 12000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 273696,
+   "byteLength": 4980,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 278676,
+   "byteLength": 4980,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 283656,
+   "byteLength": 3320,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 286976,
+   "byteLength": 3408,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 5352,
+   "type": "VEC3",
+   "min": [
+    -0.531938374042511,
+    0.0,
+    -0.4775177836418152
+   ],
+   "max": [
+    0.531938374042511,
+    2.654839038848877,
+    0.4775177836418152
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 5352,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 5352,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 12000,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1326,
+   "type": "VEC3",
+   "min": [
+    -0.5560755133628845,
+    0.00036722421646118164,
+    -0.4929276406764984
+   ],
+   "max": [
+    0.531658411026001,
+    2.654839038848877,
+    0.5010194182395935
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 1326,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1326,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 3000,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 415,
+   "type": "VEC3",
+   "min": [
+    -0.6030952334403992,
+    0.0028716325759887695,
+    -0.5468903183937073
+   ],
+   "max": [
+    0.5138054490089417,
+    2.654839038848877,
+    0.5324376821517944
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 415,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 415,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 852,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   1.0639,
+   2.6548,
+   0.955
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4000,
+   1000,
+   284
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "ocean_buoy",
+   "url": "https://polyhaven.com/a/ocean_buoy",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

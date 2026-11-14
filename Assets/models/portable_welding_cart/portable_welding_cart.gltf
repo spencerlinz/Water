@@ -1,0 +1,479 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "portable_welding_cart",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "portable_welding_cart_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "portable_welding_cart_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 12,
+      "NORMAL": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 15,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "portable_welding_cart_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 16,
+      "NORMAL": 17,
+      "TEXCOORD_0": 18
+     },
+     "indices": 19,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "portable_welding_cart_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  },
+  {
+   "name": "portable_welding_cart_1",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicRoughnessTexture": {
+     "index": 4
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 5
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/portable_welding_cart_diff_d_7461ef8d.ktx"
+  },
+  {
+   "uri": "../prop_textures/portable_welding_cart_arm_arm_660a9c36.ktx"
+  },
+  {
+   "uri": "../prop_textures/portable_welding_cart_nor_gl_n_8f7bdcdd.ktx"
+  },
+  {
+   "uri": "../prop_textures/portable_welding_cart_diff_d_7461ef8d.ktx"
+  },
+  {
+   "uri": "../prop_textures/portable_welding_cart_arm_arm_660a9c36.ktx"
+  },
+  {
+   "uri": "../prop_textures/portable_welding_cart_nor_gl_n_8f7bdcdd.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  },
+  {
+   "source": 3
+  },
+  {
+   "source": 4
+  },
+  {
+   "source": 5
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "portable_welding_cart.bin",
+   "byteLength": 315508
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 61944,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 61944,
+   "byteLength": 61944,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 123888,
+   "byteLength": 41296,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 165184,
+   "byteLength": 59232,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 224416,
+   "byteLength": 960,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 225376,
+   "byteLength": 960,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 226336,
+   "byteLength": 640,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 226976,
+   "byteLength": 768,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 227744,
+   "byteLength": 18696,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 246440,
+   "byteLength": 18696,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 265136,
+   "byteLength": 12464,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 277600,
+   "byteLength": 14808,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 292408,
+   "byteLength": 384,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 292792,
+   "byteLength": 384,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 293176,
+   "byteLength": 256,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 293432,
+   "byteLength": 192,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 293624,
+   "byteLength": 6600,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 300224,
+   "byteLength": 6600,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 306824,
+   "byteLength": 4400,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 311224,
+   "byteLength": 4284,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 5162,
+   "type": "VEC3",
+   "min": [
+    -0.4187327027320862,
+    0.0,
+    -0.32757651805877686
+   ],
+   "max": [
+    0.4187327027320862,
+    1.5629961490631104,
+    0.32757651805877686
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 5162,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 5162,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 14808,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 80,
+   "type": "VEC3",
+   "min": [
+    -0.29941701889038086,
+    1.0644690990447998,
+    0.06209804490208626
+   ],
+   "max": [
+    0.05892293155193329,
+    1.53132963180542,
+    0.08708065748214722
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 80,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 80,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 192,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 1558,
+   "type": "VEC3",
+   "min": [
+    -0.4157155156135559,
+    0.000369085930287838,
+    -0.32784897089004517
+   ],
+   "max": [
+    0.4168194532394409,
+    1.5632987022399902,
+    0.3227663040161133
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 1558,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 1558,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 3702,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 12,
+   "componentType": 5126,
+   "count": 32,
+   "type": "VEC3",
+   "min": [
+    -0.3014388084411621,
+    1.0647200345993042,
+    0.06209804490208626
+   ],
+   "max": [
+    0.0610685832798481,
+    1.528807282447815,
+    0.08708066493272781
+   ]
+  },
+  {
+   "bufferView": 13,
+   "componentType": 5126,
+   "count": 32,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 14,
+   "componentType": 5126,
+   "count": 32,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 15,
+   "componentType": 5125,
+   "count": 48,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 16,
+   "componentType": 5126,
+   "count": 550,
+   "type": "VEC3",
+   "min": [
+    -0.41907042264938354,
+    0.0024723487440496683,
+    -0.35763663053512573
+   ],
+   "max": [
+    0.4234887957572937,
+    1.532017707824707,
+    0.3195146322250366
+   ]
+  },
+  {
+   "bufferView": 17,
+   "componentType": 5126,
+   "count": 550,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 18,
+   "componentType": 5126,
+   "count": 550,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 19,
+   "componentType": 5125,
+   "count": 1071,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.8375,
+   1.563,
+   0.6552
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   5000,
+   1250,
+   357
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "portable_welding_cart",
+   "url": "https://polyhaven.com/a/portable_welding_cart",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

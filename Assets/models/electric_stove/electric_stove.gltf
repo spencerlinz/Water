@@ -1,0 +1,546 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "electric_stove",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "electric_stove_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "electric_stove_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 12,
+      "NORMAL": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 15,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "electric_stove_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 16,
+      "NORMAL": 17,
+      "TEXCOORD_0": 18
+     },
+     "indices": 19,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 20,
+      "NORMAL": 21,
+      "TEXCOORD_0": 22
+     },
+     "indices": 23,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "electric_stove_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  },
+  {
+   "name": "electric_stove_1",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicRoughnessTexture": {
+     "index": 4
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 5
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/electric_stove_diff_d_c74aeb82.ktx"
+  },
+  {
+   "uri": "../prop_textures/electric_stove_arm_arm_913ced99.ktx"
+  },
+  {
+   "uri": "../prop_textures/electric_stove_nor_gl_n_aefe6718.ktx"
+  },
+  {
+   "uri": "../prop_textures/electric_stove_diff_d_c74aeb82.ktx"
+  },
+  {
+   "uri": "../prop_textures/electric_stove_arm_arm_913ced99.ktx"
+  },
+  {
+   "uri": "../prop_textures/electric_stove_nor_gl_n_aefe6718.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  },
+  {
+   "source": 3
+  },
+  {
+   "source": 4
+  },
+  {
+   "source": 5
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "electric_stove.bin",
+   "byteLength": 369868
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 75288,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 75288,
+   "byteLength": 75288,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 150576,
+   "byteLength": 50192,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 200768,
+   "byteLength": 59508,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 260276,
+   "byteLength": 384,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 260660,
+   "byteLength": 384,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 261044,
+   "byteLength": 256,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 261300,
+   "byteLength": 336,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 261636,
+   "byteLength": 25020,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 286656,
+   "byteLength": 25020,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 311676,
+   "byteLength": 16680,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 328356,
+   "byteLength": 14760,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 343116,
+   "byteLength": 192,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 343308,
+   "byteLength": 192,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 343500,
+   "byteLength": 128,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 343628,
+   "byteLength": 144,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 343772,
+   "byteLength": 8124,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 351896,
+   "byteLength": 8124,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 360020,
+   "byteLength": 5416,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 365436,
+   "byteLength": 4128,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 369564,
+   "byteLength": 96,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 369660,
+   "byteLength": 96,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 369756,
+   "byteLength": 64,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 369820,
+   "byteLength": 48,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 6274,
+   "type": "VEC3",
+   "min": [
+    -0.2512974143028259,
+    0.0,
+    -0.3238105773925781
+   ],
+   "max": [
+    0.2512974143028259,
+    0.8586276173591614,
+    0.3238105773925781
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 6274,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 6274,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 14877,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 32,
+   "type": "VEC3",
+   "min": [
+    -0.18411661684513092,
+    0.44740617275238037,
+    0.2414897382259369
+   ],
+   "max": [
+    0.18411670625209808,
+    0.6773803234100342,
+    0.26439082622528076
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 32,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 32,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 84,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 2085,
+   "type": "VEC3",
+   "min": [
+    -0.25294214487075806,
+    0.0,
+    -0.3238105773925781
+   ],
+   "max": [
+    0.25294214487075806,
+    0.8602771759033203,
+    0.3243962526321411
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 2085,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 2085,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 3690,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 12,
+   "componentType": 5126,
+   "count": 16,
+   "type": "VEC3",
+   "min": [
+    -0.1828765720129013,
+    0.4486462473869324,
+    0.2414897382259369
+   ],
+   "max": [
+    0.18287666141986847,
+    0.6761402487754822,
+    0.26439082622528076
+   ]
+  },
+  {
+   "bufferView": 13,
+   "componentType": 5126,
+   "count": 16,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 14,
+   "componentType": 5126,
+   "count": 16,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 15,
+   "componentType": 5125,
+   "count": 36,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 16,
+   "componentType": 5126,
+   "count": 677,
+   "type": "VEC3",
+   "min": [
+    -0.2526499032974243,
+    0.0,
+    -0.32381054759025574
+   ],
+   "max": [
+    0.25127172470092773,
+    0.8629924058914185,
+    0.3232933282852173
+   ]
+  },
+  {
+   "bufferView": 17,
+   "componentType": 5126,
+   "count": 677,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 18,
+   "componentType": 5126,
+   "count": 677,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 19,
+   "componentType": 5125,
+   "count": 1032,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 20,
+   "componentType": 5126,
+   "count": 8,
+   "type": "VEC3",
+   "min": [
+    -0.17935627698898315,
+    0.45216643810272217,
+    0.2414897382259369
+   ],
+   "max": [
+    0.17935636639595032,
+    0.6726200580596924,
+    0.26439082622528076
+   ]
+  },
+  {
+   "bufferView": 21,
+   "componentType": 5126,
+   "count": 8,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 22,
+   "componentType": 5126,
+   "count": 8,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 23,
+   "componentType": 5125,
+   "count": 12,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.5026,
+   0.8586,
+   0.6476
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4987,
+   1242,
+   348
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "electric_stove",
+   "url": "https://polyhaven.com/a/electric_stove",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

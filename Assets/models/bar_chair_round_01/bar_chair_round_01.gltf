@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "bar_chair_round_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "bar_chair_round_01_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "bar_chair_round_01_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "bar_chair_round_01_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "bar_chair_round_01_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/bar_chair_round_01_diff_d_4b54a236.ktx"
+  },
+  {
+   "uri": "../prop_textures/bar_chair_round_01_arm_arm_81682fa1.ktx"
+  },
+  {
+   "uri": "../prop_textures/bar_chair_round_01_nor_gl_n_04df8c51.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "bar_chair_round_01.bin",
+   "byteLength": 301948
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 68400,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 68400,
+   "byteLength": 68400,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 136800,
+   "byteLength": 45600,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 182400,
+   "byteLength": 48000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 230400,
+   "byteLength": 14724,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 245124,
+   "byteLength": 14724,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 259848,
+   "byteLength": 9816,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 269664,
+   "byteLength": 12000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 281664,
+   "byteLength": 6324,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 287988,
+   "byteLength": 6324,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 294312,
+   "byteLength": 4216,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 298528,
+   "byteLength": 3420,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 5700,
+   "type": "VEC3",
+   "min": [
+    -0.24157512187957764,
+    0.0,
+    -0.2429978847503662
+   ],
+   "max": [
+    0.24157512187957764,
+    0.7493393421173096,
+    0.2429978847503662
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 5700,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 5700,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 12000,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1227,
+   "type": "VEC3",
+   "min": [
+    -0.24157512187957764,
+    0.0,
+    -0.2429978847503662
+   ],
+   "max": [
+    0.24157512187957764,
+    0.7482916116714478,
+    0.2429978847503662
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 1227,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1227,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 3000,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 527,
+   "type": "VEC3",
+   "min": [
+    -0.23621834814548492,
+    -4.4490661821328104e-08,
+    -0.23479509353637695
+   ],
+   "max": [
+    0.23621782660484314,
+    0.7482916116714478,
+    0.2376406192779541
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 527,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 527,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 855,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.4832,
+   0.7493,
+   0.486
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4000,
+   1000,
+   285
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "bar_chair_round_01",
+   "url": "https://polyhaven.com/a/bar_chair_round_01",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

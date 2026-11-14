@@ -205,9 +205,9 @@ final class Renderer {
             print("Shader sources missing from the app bundle")
             return false
         }
-        // The facades' shaders build on these (Shaders/Facades.msl): compiled with them, after them.
+        // The facades' shaders build on these (Shaders/Facades.msl): compiled with them, after them; then the props'.
         let facadeSource = Bundle.main.url(forResource: "Facades", withExtension: "msl").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
-        let source = shaderSource.replacingOccurrences(of: "#include \"ShaderTypes.h\"", with: headerSource) + "\n" + facadeSource
+        let source = shaderSource.replacingOccurrences(of: "#include \"ShaderTypes.h\"", with: headerSource) + "\n" + facadeSource + PropShaders.source
         let lib: MTLLibrary
         do {
             lib = try device.makeLibrary(source: source, options: nil)

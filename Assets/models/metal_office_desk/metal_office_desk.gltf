@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "metal_office_desk",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "metal_office_desk_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "metal_office_desk_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "metal_office_desk_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "metal_office_desk_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/metal_office_desk_diff_d_ee7dff4e.ktx"
+  },
+  {
+   "uri": "../prop_textures/metal_office_desk_arm_arm_2632be13.ktx"
+  },
+  {
+   "uri": "../prop_textures/metal_office_desk_nor_gl_n_629644be.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "metal_office_desk.bin",
+   "byteLength": 308216
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 57804,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 57804,
+   "byteLength": 57804,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 115608,
+   "byteLength": 38536,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 154144,
+   "byteLength": 59928,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 214072,
+   "byteLength": 20460,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 234532,
+   "byteLength": 20460,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 254992,
+   "byteLength": 13640,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 268632,
+   "byteLength": 14928,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 283560,
+   "byteLength": 7644,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 291204,
+   "byteLength": 7644,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 298848,
+   "byteLength": 5096,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 303944,
+   "byteLength": 4272,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 4817,
+   "type": "VEC3",
+   "min": [
+    -1.000000238418579,
+    0.0,
+    -0.47360676527023315
+   ],
+   "max": [
+    1.000000238418579,
+    0.7875000238418579,
+    0.47360676527023315
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 4817,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 4817,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 14982,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1705,
+   "type": "VEC3",
+   "min": [
+    -1.0006310939788818,
+    -0.00039798597572371364,
+    -0.4735300540924072
+   ],
+   "max": [
+    1.0006310939788818,
+    0.7875000238418579,
+    0.4745626449584961
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 1705,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1705,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 3732,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 637,
+   "type": "VEC3",
+   "min": [
+    -0.9948393106460571,
+    -0.001855858601629734,
+    -0.47229474782943726
+   ],
+   "max": [
+    0.9948391318321228,
+    0.7875000238418579,
+    0.4745626449584961
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 637,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 637,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 1068,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   2.0,
+   0.7875,
+   0.9472
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4994,
+   1244,
+   356
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "metal_office_desk",
+   "url": "https://polyhaven.com/a/metal_office_desk",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

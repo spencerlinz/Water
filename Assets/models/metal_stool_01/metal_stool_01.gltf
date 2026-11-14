@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "metal_stool_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "metal_stool_01_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "metal_stool_01_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "metal_stool_01_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "metal_stool_01_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/metal_stool_01_diff_d_994b2199.ktx"
+  },
+  {
+   "uri": "../prop_textures/metal_stool_01_arm_arm_09bc7315.ktx"
+  },
+  {
+   "uri": "../prop_textures/metal_stool_01_nor_gl_n_f6f149e7.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "metal_stool_01.bin",
+   "byteLength": 130932
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 23580,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 23580,
+   "byteLength": 23580,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 47160,
+   "byteLength": 15720,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 62880,
+   "byteLength": 30000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 92880,
+   "byteLength": 7464,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 100344,
+   "byteLength": 7464,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 107808,
+   "byteLength": 4976,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 112784,
+   "byteLength": 7500,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 120284,
+   "byteLength": 3192,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 123476,
+   "byteLength": 3192,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 126668,
+   "byteLength": 2128,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 128796,
+   "byteLength": 2136,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1965,
+   "type": "VEC3",
+   "min": [
+    -0.17599543929100037,
+    0.0,
+    -0.1772851049900055
+   ],
+   "max": [
+    0.17599543929100037,
+    0.882480800151825,
+    0.1772851049900055
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1965,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1965,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 7500,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 622,
+   "type": "VEC3",
+   "min": [
+    -0.17596685886383057,
+    0.000256213650573045,
+    -0.1779831051826477
+   ],
+   "max": [
+    0.1759796440601349,
+    0.8821055293083191,
+    0.1779831051826477
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 622,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 622,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 1875,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 266,
+   "type": "VEC3",
+   "min": [
+    -0.17596685886383057,
+    0.0007555459160357714,
+    -0.17735649645328522
+   ],
+   "max": [
+    0.17579856514930725,
+    0.8783639073371887,
+    0.17735649645328522
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 266,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 266,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 534,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.352,
+   0.8825,
+   0.3546
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2500,
+   625,
+   178
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "metal_stool_01",
+   "url": "https://polyhaven.com/a/metal_stool_01",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

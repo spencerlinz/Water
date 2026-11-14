@@ -358,7 +358,18 @@ enum KitRooftop: DecorKit {
         for v in stride(from: Float(0.3), through: l - 0.3, by: max(1.2, (l - 0.6) / 3)) {
             p.box(-0.35, 0.35, v - 0.1, v + 0.1, 0, 0.2, .concrete, tint: dark)
         }
-        p.box(-0.4, 0.4, 0, l, 0.2, 1.15, .limewash, tint: 0)
+        if PropCatalog.has("duct_rect_straight") {
+            // Scanned galvanised duct on its sleepers, in 1.8 m lengths; it collides as the box duct did.
+            let n = Swift.max(1, Int((l / 1.8).rounded()))
+            let sl = l / Float(n)
+            for i in 0..<n {
+                let a = Float(i) * sl
+                p.model("duct_rect_straight", -0.4, 0.4, a, a + sl, y: 0.2, height: 0.95, stretch: true, solid: false)
+            }
+            p.box(-0.4, 0.4, 0, l, 0.2, 1.15, .limewash, flags: CityBox.solid | CityBox.hidden)
+        } else {
+            p.box(-0.4, 0.4, 0, l, 0.2, 1.15, .limewash, tint: 0)
+        }
         var v: Float = 0.8
         while v < l - 0.2 {
             p.box(-0.43, 0.43, v, v + 0.1, 0.18, 1.18, .steel, tint: tar, solid: false)
@@ -434,6 +445,8 @@ enum KitRooftop: DecorKit {
     }
 
     private static func stool(_ p: Placer, _ u: Float, _ v: Float, _ tint: UInt8) {
+        if p.fitModel([("metal_stool_01", 0), ("bar_chair_round_01", 0)], u - 0.22, u + 0.22, v - 0.22, v + 0.22, height: 0.8, minScale: 0.7,
+                      centred: true, seed: p.modelSeed) != nil { return }
         p.box(u - 0.15, u + 0.15, v - 0.15, v + 0.15, 0, 0.04, .steel, tint: tar, shape: .cylinder)
         p.box(u - 0.04, u + 0.04, v - 0.04, v + 0.04, 0.04, 0.62, .limewash, tint: 0)
         p.box(u - 0.2, u + 0.2, v - 0.2, v + 0.2, 0.62, 0.7, .floor, tint: tint, shape: .cylinder)
@@ -576,8 +589,19 @@ enum KitRooftop: DecorKit {
     static func planterBox(_ p: Placer, length: Float = 2.4, hedge: Bool = false) -> Bool {
         let l = max(1.2, min(length, 6))
         guard p.reserve(-l / 2, l / 2, 0, 0.7, gap: hedge ? gapW : 0.5) else { return false }
-        p.box(-l / 2, l / 2, 0, 0.7, 0, 0.6, .floor, tint: CityTint.sand)
-        p.box(-l / 2 - 0.03, l / 2 + 0.03, -0.03, 0.73, 0.6, 0.66, .floor, tint: CityTint.siding(0))
+        if PropCatalog.has("planter_box_02") {
+            // Scanned timber planters end to end; one hidden block collides as the box trough did.
+            let n = Swift.max(1, Int((l / 1.25).rounded()))
+            let pl = l / Float(n)
+            for k in 0..<n {
+                let a = -l / 2 + Float(k) * pl
+                p.model(k % 2 == 0 ? "planter_box_02" : "planter_box_01", a + 0.01, a + pl - 0.01, 0, 0.7, height: 0.68, stretch: true, solid: false)
+            }
+            p.box(-l / 2, l / 2, 0, 0.7, 0, 0.66, .floor, flags: CityBox.solid | CityBox.hidden)
+        } else {
+            p.box(-l / 2, l / 2, 0, 0.7, 0, 0.6, .floor, tint: CityTint.sand)
+            p.box(-l / 2 - 0.03, l / 2 + 0.03, -0.03, 0.73, 0.6, 0.66, .floor, tint: CityTint.siding(0))
+        }
         if hedge {
             p.box(-l / 2 + 0.05, l / 2 - 0.05, 0.1, 0.6, 0.66, 1.5, .lawn, tint: CityTint.oak)
             let n = max(1, Int(l / 0.9))

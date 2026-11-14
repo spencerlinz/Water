@@ -80,6 +80,8 @@ enum KitPark: DecorKit {
 
     private static func rawPicnicTable(_ p: Placer, length l: Float, tint: UInt8) {
         let hl = l * 0.5, wd = timber(tint)
+        // The scanned timber picnic table (long along its z), fitted to the length and the benches' depth.
+        if tint != whitePaint, p.model("wooden_picnic_table", -hl, hl, 0, 1.9, turn: 1, height: 0.77, stretch: true, collideTop: 0.77) { return }
         p.box(-hl, hl, 0.55, 1.35, 0.70, 0.77, wd, tint: tint)
         p.box(-hl, hl, 0.0, 0.28, 0.39, 0.45, wd, tint: tint)
         p.box(-hl, hl, 1.62, 1.90, 0.39, 0.45, wd, tint: tint)

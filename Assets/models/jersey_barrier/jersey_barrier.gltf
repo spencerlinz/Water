@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "jersey_barrier",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "jersey_barrier_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "jersey_barrier_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "jersey_barrier_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "jersey_barrier_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/concrete_road_barrier_02_diff_d_c3e73b70.ktx"
+  },
+  {
+   "uri": "../prop_textures/concrete_road_barrier_02_arm_arm_d9d464b8.ktx"
+  },
+  {
+   "uri": "../prop_textures/concrete_road_barrier_02_nor_gl_n_0f402648.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "jersey_barrier.bin",
+   "byteLength": 129300
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 22068,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 22068,
+   "byteLength": 22068,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 44136,
+   "byteLength": 14712,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 58848,
+   "byteLength": 35976,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 94824,
+   "byteLength": 6468,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 101292,
+   "byteLength": 6468,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 107760,
+   "byteLength": 4312,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 112072,
+   "byteLength": 8976,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 121048,
+   "byteLength": 2136,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 123184,
+   "byteLength": 2136,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 125320,
+   "byteLength": 1424,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 126744,
+   "byteLength": 2556,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1839,
+   "type": "VEC3",
+   "min": [
+    -0.7820570468902588,
+    0.0,
+    -0.2189948558807373
+   ],
+   "max": [
+    0.7820570468902588,
+    1.1102452278137207,
+    0.2189948558807373
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1839,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1839,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 8994,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 539,
+   "type": "VEC3",
+   "min": [
+    -0.7807477712631226,
+    0.0008960220729932189,
+    -0.22008153796195984
+   ],
+   "max": [
+    0.7816598415374756,
+    1.1058039665222168,
+    0.2209022343158722
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 539,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 539,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 2244,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 178,
+   "type": "VEC3",
+   "min": [
+    -0.7825754284858704,
+    -0.015051379799842834,
+    -0.22700589895248413
+   ],
+   "max": [
+    0.7835603356361389,
+    1.1022738218307495,
+    0.22936417162418365
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 178,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 178,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 639,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   1.5641,
+   1.1102,
+   0.438
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2998,
+   748,
+   213
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "concrete_road_barrier_02",
+   "url": "https://polyhaven.com/a/concrete_road_barrier_02",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

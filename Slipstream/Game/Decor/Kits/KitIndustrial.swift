@@ -66,6 +66,7 @@ enum KitIndustrial: DecorKit {
         one("drillPress", 3.0, 2.0) { p in drillPress(p.moved(-0.6, 0.3)); drillPress(p.moved(0.8, 0.3), paint: .green) }
         one("shopPress", 3.5, 2.0) { p in shopPress(p.moved(0, 0.3)) }
         one("compressor", 3.0, 2.0) { p in compressor(p.moved(0, 0.3)) }
+        one("scanned extras", 4.0, 2.0) { p in toolCart(p.moved(-1.2, 0.3)); handTruck(p.moved(0.4, 0.3)); portableGenerator(p.moved(1.4, 0.3)) }
         one("weldingStation", 5.0, 3.0) { p in weldingStation(p.moved(0, 0.3)) }
         one("conveyor", 7.0, 2.5) { p in conveyor(p.moved(0, 0.3), length: 5.0) }
         one("engineStand", 3.5, 2.5) { p in engineStand(p.moved(-0.8, 0.3)); groundPowerUnit(p.moved(1.0, 0.3)) }
@@ -577,7 +578,30 @@ enum KitIndustrial: DecorKit {
             p.k(-0.18, 0.18, 0.525, 0.545, y + 0.05, y + 0.08, steel)
         }
         for u: Float in [-0.32, 0.32] { p.k(u - 0.03, u + 0.03, 0.08, 0.14, 0, 0.1, rubber) }
+        // A scanned steel tool chest on top of the roll cabinet.
+        p.model("metal_tool_chest", -0.39, 0.39, 0.03, 0.54, y: 1.0, minScale: 0.6, solid: false)
         return true
+    }
+
+    /// A scanned steel tool cart on castors, 1.28 x 0.75 m, 0.96 m high. Only where the model is there (else false).
+    @discardableResult
+    static func toolCart(_ p: Placer) -> Bool {
+        guard PropCatalog.has("tool_cart"), p.reserve(-0.65, 0.65, 0, 0.78) else { return false }
+        return p.model("tool_cart", -0.65, 0.65, 0, 0.78, grow: 1.0)
+    }
+
+    /// A scanned hand truck standing on its toe plate, 0.6 x 0.7 m, 1.4 m high. Only where the model is there.
+    @discardableResult
+    static func handTruck(_ p: Placer) -> Bool {
+        guard PropCatalog.has("hand_truck"), p.reserve(-0.32, 0.32, 0, 0.72) else { return false }
+        return p.model("hand_truck", -0.32, 0.32, 0, 0.72, grow: 1.0)
+    }
+
+    /// A scanned portable generator, 0.82 x 0.56 m, 0.58 m high: knee-high cover. Only where the model is there.
+    @discardableResult
+    static func portableGenerator(_ p: Placer) -> Bool {
+        guard PropCatalog.has("portable_generator"), p.reserve(-0.42, 0.42, 0, 0.6) else { return false }
+        return p.model("portable_generator", -0.42, 0.42, 0, 0.6, grow: 1.0)
     }
 
     /// A yellow flammable-liquids cabinet, 1.1 wide, 0.45 deep, 1.65 m high. Tall cover.
@@ -731,6 +755,7 @@ enum KitIndustrial: DecorKit {
     @discardableResult
     static func drillPress(_ p: Placer, paint: Paint = .blue) -> Bool {
         guard p.reserve(-0.3, 0.3, 0, 0.7) else { return false }
+        if p.model("old_drill_press", -0.3, 0.3, 0, 0.7, height: 1.9, grow: 1.6, centred: true) { return true }
         let c = paint.surf
         p.k(-0.26, 0.26, 0.05, 0.62, 0, 0.07, steel)
         p.k(-0.05, 0.05, 0.1, 0.2, 0.07, 1.65, steel)
@@ -787,12 +812,15 @@ enum KitIndustrial: DecorKit {
         for u: Float in [-0.35, -0.05, 0.25] { p.k(u, u + 0.04, 0.37, 1.23, 0.9, 0.92, rubber, solid: false) }
         p.k(-0.4, -0.1, 0.5, 0.75, 0.9, 1.0, rubber)
         p.k(0.15, 0.4, 0.55, 0.75, 0.9, 0.96, Paint.red.surf)
-        p.k(0.8, 1.3, 0.3, 0.9, 0.12, 0.2, steel)
-        p.k(0.85, 1.25, 0.35, 0.85, 0.2, 0.7, Paint.red.surf)
-        p.k(0.95, 1.1, 0.85, 0.9, 0.5, 0.6, Paint.black.surf)
-        p.k(0.82, 0.86, 0.3, 0.34, 0.0, 0.12, rubber)
-        p.k(1.02, 1.28, 0.95, 1.2, 0, 1.25, Paint.green.surf, shape: .cylinder)
-        p.k(1.12, 1.18, 1.03, 1.12, 1.25, 1.35, steel)
+        // The welder and its gas bottle: the scanned welding cart, or boxes.
+        if !p.model("portable_welding_cart", 0.75, 1.38, 0.3, 1.25, turn: 3, height: 1.6, grow: 1.05, minScale: 0.6, collideTop: 1.25) {
+            p.k(0.8, 1.3, 0.3, 0.9, 0.12, 0.2, steel)
+            p.k(0.85, 1.25, 0.35, 0.85, 0.2, 0.7, Paint.red.surf)
+            p.k(0.95, 1.1, 0.85, 0.9, 0.5, 0.6, Paint.black.surf)
+            p.k(0.82, 0.86, 0.3, 0.34, 0.0, 0.12, rubber)
+            p.k(1.02, 1.28, 0.95, 1.2, 0, 1.25, Paint.green.surf, shape: .cylinder)
+            p.k(1.12, 1.18, 1.03, 1.12, 1.25, 1.35, steel)
+        }
         for v: Float in [0.15, 1.5] { p.k(-1.35, -1.3, v - 0.03, v + 0.03, 0, 1.95, steel) }
         p.k(-1.34, -1.31, 0.15, 1.5, 0.2, 1.9, Paint.orange.surf, solid: false)
         return true
@@ -1045,7 +1073,17 @@ enum KitIndustrial: DecorKit {
     static func ductRun(_ p: Placer, length: Float = 6.0, y: Float = 3.2) -> Bool {
         let len = max(1.5, min(length, 20)), hw = len * 0.5
         guard y >= 2.6, inside(p, -hw, hw, 0, 0.7) else { return false }
-        p.k(-hw, hw, 0.15, 0.55, y + 0.05, y + 0.35, Paint.grey.surf, solid: false)
+        if PropCatalog.has("duct_rect_straight") {
+            // Scanned galvanised duct, 1.8 m lengths end to end.
+            let n = Swift.max(1, Int((len / 1.8).rounded()))
+            let sl = len / Float(n)
+            for i in 0..<n {
+                let a = -hw + Float(i) * sl
+                p.model("duct_rect_straight", a, a + sl, 0.12, 0.58, y: y + 0.02, turn: 1, height: 0.36, stretch: true, solid: false)
+            }
+        } else {
+            p.k(-hw, hw, 0.15, 0.55, y + 0.05, y + 0.35, Paint.grey.surf, solid: false)
+        }
         p.k(-hw, hw, 0.04, 0.12, y + 0.1, y + 0.18, Paint.steel.surf, solid: false)
         p.k(-hw, hw, 0.6, 0.66, y + 0.2, y + 0.26, Paint.red.surf, solid: false)
         var u = -hw + 0.4
@@ -1314,8 +1352,11 @@ extension KitIndustrial {
         let bench: [Item] = [item(2.0) { workbench($0, width: 2.0) }, item(2.0) { workbench($0, width: 2.0) }, item(1.6) { workbench($0, width: 1.6) },
                              item(0.8) { toolChest($0) }, item(1.8) { binShelf($0, width: 1.8) }, item(1.1) { flammableCabinet($0) },
                              item(2.6) { workbench($0, width: 2.6) }]
+        // Scanned extras where their models are there: a tool cart, a hand truck, a portable generator.
+        let extras: [Item] = [item(1.3) { toolCart($0) }, item(0.64) { handTruck($0) }, item(0.84) { portableGenerator($0) }]
         var machines: [Item] = [item(1.92) { lathe($0) }, item(1.92) { lathe($0, paint: .blue) }, item(0.6) { drillPress($0) }, item(1.44) { shopPress($0) },
                                 item(0.8) { toolChest($0, paint: .navy) }, item(0.8) { compressor($0) }, item(1.8) { binShelf($0, width: 1.8) }]
+        if PropCatalog.has("tool_cart") { machines += extras }
         if S >= 7.5 { machines.append(item(2.8) { weldingStation($0) }) }
         if S >= 8.5 { machines.append(item(2.5) { cncMachine($0) }); machines.append(item(2.5) { cncMachine($0, paint: .blue) }) }
         if L >= 12 && S >= 5.5 {

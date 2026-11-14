@@ -1,0 +1,311 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "modern_coffee_table_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "modern_coffee_table_01_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "modern_coffee_table_01_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "modern_coffee_table_01_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "modern_coffee_table_01_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/modern_coffee_table_01_diff_d_e79c209b.ktx"
+  },
+  {
+   "uri": "../prop_textures/modern_coffee_table_01_rough_arm_21ac00d5.ktx"
+  },
+  {
+   "uri": "../prop_textures/modern_coffee_table_01_nor_gl_n_1967df64.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "modern_coffee_table_01.bin",
+   "byteLength": 184112
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 33708,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 33708,
+   "byteLength": 33708,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 67416,
+   "byteLength": 22472,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 89888,
+   "byteLength": 36000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 125888,
+   "byteLength": 12072,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 137960,
+   "byteLength": 12072,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 150032,
+   "byteLength": 8048,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 158080,
+   "byteLength": 9000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 167080,
+   "byteLength": 5424,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 172504,
+   "byteLength": 5424,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 177928,
+   "byteLength": 3616,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 181544,
+   "byteLength": 2568,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2809,
+   "type": "VEC3",
+   "min": [
+    -0.30000004172325134,
+    0.0,
+    -0.6009150147438049
+   ],
+   "max": [
+    0.30000004172325134,
+    0.3900059759616852,
+    0.6009150147438049
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2809,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2809,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 9000,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1006,
+   "type": "VEC3",
+   "min": [
+    -0.30013513565063477,
+    -0.00027373048942536116,
+    -0.6007351875305176
+   ],
+   "max": [
+    0.30012181401252747,
+    0.39032885432243347,
+    0.6007351875305176
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 1006,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1006,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 2250,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 452,
+   "type": "VEC3",
+   "min": [
+    -0.30000001192092896,
+    0.0,
+    -0.6002497673034668
+   ],
+   "max": [
+    0.30000001192092896,
+    0.39000001549720764,
+    0.6002497673034668
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 452,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 452,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 642,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   0.6,
+   0.39,
+   1.2018
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3000,
+   750,
+   214
+  ],
+  "source": {
+   "site": "Poly Haven",
+   "id": "modern_coffee_table_01",
+   "url": "https://polyhaven.com/a/modern_coffee_table_01",
+   "license": "CC0"
+  },
+  "paint": false
+ }
+}

@@ -737,6 +737,7 @@ enum KitShop: DecorKit {
     @discardableResult
     static func aFrameSign(_ p: Placer, gap: Float = 0.45) -> Bool {
         guard p.reserve(-0.3, 0.3, 0, 0.5, gap: gap) else { return false }
+        if p.model("standing_chalkboard_01", -0.3, 0.3, 0, 0.5, height: 0.95, minScale: 0.6, centred: true) { return true }
         let sd = seed(p)
         p.box(-0.3, 0.3, 0, 0.5, 0, 0.95, .wood, tint: 0, shape: .gableX)
         for k in 0..<3 {

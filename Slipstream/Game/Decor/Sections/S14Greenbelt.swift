@@ -24,7 +24,7 @@ struct S14Greenbelt: DecorSectionPlan {
         var hot: [Hot] = []
 
         // The Cedar Break trail runs from the MoPac rim south-west into the cedar.
-        let trail: [float2] = [float2(-1135, 1215), float2(-1215, 1285), float2(-1300, 1385), float2(-1385, 1485), float2(-1455, 1565),
+        let trail: [float2] = AustinPlan.current.kind == .compact ? S14Greenbelt.compactTrail : [float2(-1135, 1215), float2(-1215, 1285), float2(-1300, 1385), float2(-1385, 1485), float2(-1455, 1565),
                                float2(-1540, 1655), float2(-1625, 1745), float2(-1700, 1830), float2(-1760, 1905)]
         paintTrail(ctx, trail)
 
@@ -38,6 +38,10 @@ struct S14Greenbelt: DecorSectionPlan {
         fill(ctx)
         showcases(ctx, hot)
     }
+
+    /// On Austin Compact the canyon runs west from MoPac: the trail follows its south rim.
+    static let compactTrail: [float2] = [float2(-785, 708), float2(-815, 705), float2(-845, 700), float2(-875, 695), float2(-905, 690),
+                                         float2(-935, 684), float2(-960, 679), float2(-980, 675), float2(-995, 672)]
 
     // MARK: helpers
 
@@ -116,8 +120,9 @@ struct S14Greenbelt: DecorSectionPlan {
 
     private func trailhead(_ ctx: DecorContext, _ trail: [float2], _ hot: inout [Hot]) {
         // A small lot, a map kiosk, a rest stop and the way in, on the east rim by MoPac.
-        let zone = WRect(-1290, -1100, 1200, 1360)
-        var lotAt = float2(-1180, 1280)
+        let compact = AustinPlan.current.kind == .compact
+        let zone = compact ? WRect(-780, -700, 690, 790) : WRect(-1290, -1100, 1200, 1360)
+        var lotAt = compact ? float2(-740, 735) : float2(-1180, 1280)
         if let lot = flatSpot(ctx, in: zone, w: 18, d: 9) ?? roomySpot(ctx, in: zone, w: 18, d: 10, frac: 0.7) {
             lotAt = lot.center
             KitVehicles.parkingLot(ctx, area: lot, fleet: .everyday, fill: 0.55)
@@ -184,7 +189,7 @@ struct S14Greenbelt: DecorSectionPlan {
         // A deer stand out on the far point, and cover in the cedar between.
         let ds2 = near(ctx, trail[7] + float2(20, -30), 30) { p in deerStand(ctx.outdoors(p.x, p.y, turn: 2), ctx: ctx) }
         if let d = ds2 { hot.append(Hot(p: d, r: 80)) }
-        let wide = WRect(-1960, -1330, 1560, 2030)
+        let wide = AustinPlan.current.kind == .compact ? WRect(-1000, -700, 690, 800) : WRect(-1960, -1330, 1560, 2030)
         for _ in 0..<16 {
             let c = float2(ctx.rng.range(wide.x0, wide.x1), ctx.rng.range(wide.z0, wide.z1))
             guard ctx.inSection(c.x, c.y) else { continue }

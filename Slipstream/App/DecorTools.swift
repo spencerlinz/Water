@@ -234,7 +234,7 @@ enum DecorTools {
     static func check() {
         let only = CommandLine.arguments.count > 2 && !CommandLine.arguments[2].hasPrefix("--") ? DecorSections.find(CommandLine.arguments[2]) : nil
         let t0 = CACurrentMediaTime()
-        let map = GameMap(id: .austin)
+        let map = GameMap(id: RoyaleSim.royaleMap)
         print(String(format: "map built in %.1f s", CACurrentMediaTime() - t0))
         guard let city = map.city else { return }
         // Boxes by 16 m square, to find each building's quickly.

@@ -30,7 +30,7 @@ enum FrameBench {
             return nil
         }
         let t0 = CACurrentMediaTime()
-        let map = GameMap(id: .austin)
+        let map = GameMap(id: RoyaleSim.royaleMap)
         let t1 = CACurrentMediaTime()
         // The collision grid is built on first use: count it as part of loading.
         _ = map.world.raycast(origin: float3(0, 300, 0), dir: float3(0, -1, 0), maxT: 400)
@@ -254,7 +254,7 @@ enum FrameBench {
 
     static func check() {
         let t0 = CACurrentMediaTime()
-        let map = GameMap(id: .austin)
+        let map = GameMap(id: RoyaleSim.royaleMap)
         _ = map.world.raycast(origin: float3(0, 300, 0), dir: float3(0, -1, 0), maxT: 400)
         print(String(format: "map + collision: %.2fs", CACurrentMediaTime() - t0))
         guard let royale = map.royale else { return }

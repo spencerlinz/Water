@@ -156,7 +156,15 @@ private func deckFor(_ ctx: DecorContext, x: Float, width: Float) -> Deck {
 }
 
 private func bridges(_ ctx: DecorContext, _ bank: Riverbank) {
-    let specs: [BridgeSpec] = [
+    let specs: [BridgeSpec] = AustinPlan.current.kind == .compact ? [
+        BridgeSpec(x: 0, width: 30, kind: 0, jam: 0.55, blockade: true, wrecks: 4),        // Congress Avenue
+        BridgeSpec(x: -170, width: 20, kind: 0, jam: 0.4, blockade: false, wrecks: 2),     // South First
+        BridgeSpec(x: -600, width: 26, kind: 0, jam: 0.5, blockade: true, wrecks: 3),      // Lamar
+        BridgeSpec(x: -520, width: 6, kind: 1, jam: 0, blockade: false, wrecks: 0),        // the footbridge
+        BridgeSpec(x: -800, width: 32, kind: 0, jam: 0.4, blockade: true, wrecks: 3),      // MoPac
+        BridgeSpec(x: AustinPlan.current.railX, width: 8, kind: 2, jam: 0, blockade: false, wrecks: 0),  // the railway
+        BridgeSpec(x: 560, width: 40, kind: 0, jam: 0.5, blockade: true, wrecks: 5),       // I-35
+    ] : [
         BridgeSpec(x: 0, width: 30, kind: 0, jam: 0.55, blockade: true, wrecks: 4),        // Congress Avenue
         BridgeSpec(x: -170, width: 20, kind: 0, jam: 0.4, blockade: false, wrecks: 2),     // South First
         BridgeSpec(x: -600, width: 26, kind: 0, jam: 0.5, blockade: true, wrecks: 3),      // Lamar
@@ -358,7 +366,7 @@ private func zilkerLakeside(_ ctx: DecorContext) {
 // MARK: under the bridges
 
 private func underBridges(_ ctx: DecorContext, _ bank: Riverbank) {
-    for x in [Float(0), -170, -600, 560, 1500, -1150] {
+    for x in AustinPlan.current.kind == .compact ? [Float(0), -170, -600, 560, -800] : [Float(0), -170, -600, 560, 1500, -1150] {
         let i = bank.nearest(x: x)
         for side in [Float(1), -1] {
             for (dx, off, k) in [(Float(-8), Float(13), 0), (8, 15, 1)] {

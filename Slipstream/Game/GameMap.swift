@@ -8,11 +8,16 @@ enum MapID: String, CaseIterable, Codable {
     /// The battle royale map (`AustinMap.swift`), drawn by `WorldStream`. Last in `allCases`, so the other maps'
     /// network numbers stay as they were.
     case austin
+    /// Austin in half the side (`AustinCompactMap.swift`): every place worth landing at, closer together.
+    case austinCompact = "austin-compact"
     /// The movement test course (`ProvingMap.swift`). Not a map to play a match on, so not among `allCases`, which
     /// is what the map choice, the rotation and the network go by.
     case proving
 
-    static var allCases: [MapID] { [.saltline, .foundry, .cloister, .zarichne, .timberfall, .austin] }
+    static var allCases: [MapID] { [.saltline, .foundry, .cloister, .zarichne, .timberfall, .austin, .austinCompact] }
+
+    /// The battle royale maps.
+    var isRoyale: Bool { self == .austin || self == .austinCompact }
 
     var title: String {
         switch self {
@@ -22,6 +27,7 @@ enum MapID: String, CaseIterable, Codable {
         case .zarichne: return "Zarichne"
         case .timberfall: return "Timberfall"
         case .austin: return "Austin"
+        case .austinCompact: return "Austin Compact"
         case .proving: return "Proving Ground"
         }
     }
@@ -37,6 +43,7 @@ enum MapID: String, CaseIterable, Codable {
         case .zarichne: return "Territory: a Ukrainian village from the grain depot to the apartment blocks"
         case .timberfall: return "Territory: a big forest of hills, a creek, cabins and a fire tower"
         case .austin: return "Battle royale: the city of Austin, from the Capitol to Lady Bird Lake"
+        case .austinCompact: return "Battle royale: all of Austin's best places in a quarter of the ground"
         case .proving: return "A movement test course: hills, walls, a wall-kick corridor, a zipline, a jump tower and a pool"
         }
     }
@@ -135,6 +142,7 @@ final class GameMap {
         case .zarichne: buildZarichne()
         case .timberfall: buildTimberfall()
         case .austin: buildAustin()
+        case .austinCompact: buildAustinCompact()
         case .proving: buildProving()
         }
     }

@@ -1,6 +1,9 @@
 import Foundation
 import simd
 
+/// How far Mueller moved from where Austin has it (zero on Austin): added to every Austin coordinate here.
+private var ms: float2 { DecorSections.shift(5) }
+
 /// Section 6: Mueller. Mueller's old airfield: hangars, the runway, new apartments.
 /// Decorated with the kits in `Decor/Kits/` (catalog: `Docs/decor/`). See `Docs/decor/SECTIONS.md` for the rules.
 ///
@@ -15,7 +18,7 @@ import simd
 struct S06Mueller: DecorSectionPlan {
     let name = "Mueller"
 
-    static let hub = float2(1360, -1350)
+    static var hub: float2 { float2(1360 + ms.x, -1350 + ms.y) }
     /// What `decorate` may spend before it stops adding the optional extras (the hard limit is 100 000).
     static let softCap = 95_000
 
@@ -87,7 +90,7 @@ private func frontSign(_ r: BuildingRecord, _ ctx: DecorContext) -> Float {
 private func airfieldGround(_ ctx: DecorContext, hangar: BuildingRecord?, tower: BuildingRecord?) {
     // Parked light planes on the apron beside the hangar, each with a ground power unit.
     step("af planes") {
-        let apronPlanes: [(Float, Float)] = [(1272, -1362), (1298, -1366), (1384, -1362), (1408, -1366), (1268, -1262), (1452, -1362)]
+        let apronPlanes: [(Float, Float)] = [(1272, -1362), (1298, -1366), (1384, -1362), (1408, -1366), (1268, -1262), (1452, -1362)].map { ($0.0 + ms.x, $0.1 + ms.y) }
         for (i, (x, z)) in apronPlanes.enumerated() {
             let turn = [0, 2, 0, 2, 3, 1][i]
             let p = ctx.outdoors(x, z, turn: turn)
@@ -99,19 +102,19 @@ private func airfieldGround(_ ctx: DecorContext, hangar: BuildingRecord?, tower:
     // A tie-down row west of the hangar and planes left on the runway edge as cover.
     step("af tie-down") {
         for i in 0..<5 {
-            let x = 1068 + Float(i) * 15
-            if KitIndustrial.lightPlane(ctx.outdoors(x, -1345, turn: 2), stripe: i % 2 == 0 ? .navy : .red) {
-                _ = KitIndustrial.groundPowerUnit(ctx.outdoors(x + 6.5, -1347, turn: 1))
+            let x = 1068 + ms.x + Float(i) * 15
+            if KitIndustrial.lightPlane(ctx.outdoors(x, -1345 + ms.y, turn: 2), stripe: i % 2 == 0 ? .navy : .red) {
+                _ = KitIndustrial.groundPowerUnit(ctx.outdoors(x + 6.5, -1347 + ms.y, turn: 1))
             }
         }
-        for (x, z, t) in [(1135, -1386, 0), (1600, -1388, 2), (1700, -1384, 1), (990, -1392, 3)] as [(Float, Float, Int)] {
+        for (x, z, t) in [(1135 + ms.x, -1386 + ms.y, 0), (1600 + ms.x, -1388 + ms.y, 2), (1700 + ms.x, -1384 + ms.y, 1), (990 + ms.x, -1392 + ms.y, 3)] as [(Float, Float, Int)] {
             _ = KitIndustrial.lightPlane(ctx.outdoors(x, z, turn: t), stripe: .red)
         }
     }
     // Tugs, fuel trucks and vans east of the tower, and a bus line to the terminal.
-    step("af service yard") { KitVehicles.serviceYard(ctx, area: WRect(1440, 1500, -1378, -1254), fill: 0.5) }
-    step("af terminal lot") { KitVehicles.parkingLot(ctx, area: WRect(1524, 1622, -1372, -1292), fill: 0.55, maxVehicles: 30) }
-    step("af bus line") { KitVehicles.busLine(ctx, from: float2(1520, -1262), to: float2(1640, -1262)) }
+    step("af service yard") { KitVehicles.serviceYard(ctx, area: WRect(1440 + ms.x, 1500 + ms.x, -1378 + ms.y, -1254 + ms.y), fill: 0.5) }
+    step("af terminal lot") { KitVehicles.parkingLot(ctx, area: WRect(1524 + ms.x, 1622 + ms.x, -1372 + ms.y, -1292 + ms.y), fill: 0.55, maxVehicles: 30) }
+    step("af bus line") { KitVehicles.busLine(ctx, from: float2(1520 + ms.x, -1262 + ms.y), to: float2(1640 + ms.x, -1262 + ms.y)) }
     // Forklifts and loads working the hangar doors.
     step("af hangar yard") {
         if let h = hangar {
@@ -124,23 +127,23 @@ private func airfieldGround(_ ctx: DecorContext, hangar: BuildingRecord?, tower:
         }
     }
     // Cargo: container yards west of the apron and east of the services.
-    step("af containers W") { KitCover.containerYard(ctx, rect: WRect(975, 1045, -1372, -1322)) }
-    step("af containers E") { KitCover.containerYard(ctx, rect: WRect(1632, 1714, -1372, -1318)) }
+    step("af containers W") { KitCover.containerYard(ctx, rect: WRect(975 + ms.x, 1045 + ms.x, -1372 + ms.y, -1322 + ms.y)) }
+    step("af containers E") { KitCover.containerYard(ctx, rect: WRect(1632 + ms.x, 1714 + ms.x, -1372 + ms.y, -1318 + ms.y)) }
     // The new building site at the east end, a scrapyard at the west end.
-    step("af construction") { KitCover.constructionSite(ctx, rect: WRect(1722, 1818, -1372, -1262)) }
-    step("af wrecks") { KitCover.wreckField(ctx, at: float2(915, -1320), radius: 11) }
+    step("af construction") { KitCover.constructionSite(ctx, rect: WRect(1722 + ms.x, 1818 + ms.x, -1372 + ms.y, -1262 + ms.y)) }
+    step("af wrecks") { KitCover.wreckField(ctx, at: float2(915 + ms.x, -1320 + ms.y), radius: 11) }
     step("af mil cluster") {
-        KitCover.cluster(ctx, at: float2(1190, -1310), radius: 10, style: .military)
-        lootAt(ctx, 1190, -1310, tier: 3)
+        KitCover.cluster(ctx, at: float2(1190 + ms.x, -1310 + ms.y), radius: 10, style: .military)
+        lootAt(ctx, 1190 + ms.x, -1310 + ms.y, tier: 3)
     }
     // Fight pockets down the runway: sandbag nests, blocks and wrecks, with the runway still open between them.
     step("af runway clusters") {
         let styles: [KitCover.ClusterStyle] = [.military, .mixed, .urban, .military, .junk, .urban, .mixed, .military]
-        var x: Float = 935
+        var x: Float = 935 + ms.x
         var n = 0
-        while x < 1805 {
-            if x > 1215 && x < 1545 { x += 30; continue }   // the apron has its own pockets
-            let z: Float = n % 2 == 0 ? -1424 : -1396
+        while x < 1805 + ms.x {
+            if x > 1215 + ms.x && x < 1545 + ms.x { x += 30; continue }   // the apron has its own pockets
+            let z: Float = (n % 2 == 0 ? -1424 : -1396) + ms.y
             let style = styles[n % styles.count]
             KitCover.cluster(ctx, at: float2(x, z), radius: 10, style: style)
             lootAt(ctx, x, z, tier: 2)
@@ -148,43 +151,43 @@ private func airfieldGround(_ ctx: DecorContext, hangar: BuildingRecord?, tower:
             n += 1
         }
         // A few pockets on the apron itself, off the hangar doors' lanes.
-        for (x, z, style) in [(1262, -1294, KitCover.ClusterStyle.urban), (1385, -1396, .military), (1305, -1255, .mixed), (1480, -1262, .urban),
-                                  (1262, -1340, .military), (1470, -1346, .mixed), (1288, -1386, .urban), (1380, -1366, .military)] as [(Float, Float, KitCover.ClusterStyle)] {
+        for (x, z, style) in [(1262 + ms.x, -1294 + ms.y, KitCover.ClusterStyle.urban), (1385 + ms.x, -1396 + ms.y, .military), (1305 + ms.x, -1255 + ms.y, .mixed), (1480 + ms.x, -1262 + ms.y, .urban),
+                                  (1262 + ms.x, -1340 + ms.y, .military), (1470 + ms.x, -1346 + ms.y, .mixed), (1288 + ms.x, -1386 + ms.y, .urban), (1380 + ms.x, -1366 + ms.y, .military)] as [(Float, Float, KitCover.ClusterStyle)] {
             KitCover.cluster(ctx, at: float2(x, z), radius: 8, style: style)
         }
     }
     step("af sandbags") {
-        KitCover.sandbagPosition(ctx, at: float2(1262, -1394), turn: 2)
-        KitCover.sandbagPosition(ctx, at: float2(1492, -1392), turn: 2)
-        KitCover.sandbagPosition(ctx, at: float2(1262, -1254), turn: 0)
+        KitCover.sandbagPosition(ctx, at: float2(1262 + ms.x, -1394 + ms.y), turn: 2)
+        KitCover.sandbagPosition(ctx, at: float2(1492 + ms.x, -1392 + ms.y), turn: 2)
+        KitCover.sandbagPosition(ctx, at: float2(1262 + ms.x, -1254 + ms.y), turn: 0)
     }
     step("af runway barricades") {
         let kinds: [KitCover.BarrierKind] = [.jersey, .sandbag, .hesco, .blocks, .jerseyTall, .mixed]
-        for (n, x) in ([1000, 1085, 1165, 1590, 1670, 1775] as [Float]).enumerated() {
-            KitCover.barricadeLine(ctx, from: float2(x, -1438), to: float2(x, -1382), kind: kinds[n % kinds.count], runLength: 9, gapWidth: 4)
+        for (n, x) in ([1000, 1085, 1165, 1590, 1670, 1775] as [Float]).map({ $0 + ms.x }).enumerated() {
+            KitCover.barricadeLine(ctx, from: float2(x, -1438 + ms.y), to: float2(x, -1382 + ms.y), kind: kinds[n % kinds.count], runLength: 9, gapWidth: 4)
         }
     }
     step("af barricades") {
-        KitCover.barricadeLine(ctx, from: float2(1240, -1396), to: float2(1240, -1256), kind: .jersey, runLength: 12, gapWidth: 3)
-        KitCover.barricadeLine(ctx, from: float2(1510, -1396), to: float2(1510, -1256), kind: .hesco, runLength: 10, gapWidth: 3)
+        KitCover.barricadeLine(ctx, from: float2(1240 + ms.x, -1396 + ms.y), to: float2(1240 + ms.x, -1256 + ms.y), kind: .jersey, runLength: 12, gapWidth: 3)
+        KitCover.barricadeLine(ctx, from: float2(1510 + ms.x, -1396 + ms.y), to: float2(1510 + ms.x, -1256 + ms.y), kind: .hesco, runLength: 10, gapWidth: 3)
     }
     // Around the tower: cover and a few abandoned cars.
     step("af tower yard") {
-        KitCover.cluster(ctx, at: float2(1442, -1296), radius: 8, style: .urban)
-        KitVehicles.carCluster(ctx, at: float2(1450, -1330), radius: 9)
-        KitVehicles.carCluster(ctx, at: float2(1268, -1318), radius: 8)
-        KitVehicles.carCluster(ctx, at: float2(1335, -1392), radius: 8)
+        KitCover.cluster(ctx, at: float2(1442 + ms.x, -1296 + ms.y), radius: 8, style: .urban)
+        KitVehicles.carCluster(ctx, at: float2(1450 + ms.x, -1330 + ms.y), radius: 9)
+        KitVehicles.carCluster(ctx, at: float2(1268 + ms.x, -1318 + ms.y), radius: 8)
+        KitVehicles.carCluster(ctx, at: float2(1335 + ms.x, -1392 + ms.y), radius: 8)
     }
     // Loot in the open: three tiers by how exposed.
     let lootSpots: [(Float, Float, Int)] = [(1335, -1390, 3), (1265, -1345, 2), (1395, -1345, 2), (1470, -1300, 2), (1000, -1290, 2), (1070, -1330, 2),
                                             (1640, -1330, 2), (1770, -1315, 2), (1190, -1395, 2), (1530, -1395, 2), (1335, -1252, 2), (1415, -1252, 2)]
-    for (x, z, tier) in lootSpots { lootAt(ctx, x, z, tier: tier) }
-    scatterLoot(ctx, WRect(1252, 1500, -1380, -1252), count: 10, tier: 2)
-    scatterLoot(ctx, WRect(930, 1240, -1438, -1384), count: 8, tier: 2)
-    scatterLoot(ctx, WRect(1515, 1810, -1438, -1384), count: 8, tier: 2)
-    scatterLoot(ctx, WRect(1722, 1818, -1372, -1262), count: 4, tier: 2)
-    scatterLoot(ctx, WRect(1548, 1702, -1236, -1150), count: 5, tier: 1)
-    scatterLoot(ctx, WRect(1400, 1450, -1345, -1305), count: 3, tier: 3)
+    for (x, z, tier) in lootSpots { lootAt(ctx, x + ms.x, z + ms.y, tier: tier) }
+    scatterLoot(ctx, WRect(1252 + ms.x, 1500 + ms.x, -1380 + ms.y, -1252 + ms.y), count: 10, tier: 2)
+    scatterLoot(ctx, WRect(930 + ms.x, 1240 + ms.x, -1438 + ms.y, -1384 + ms.y), count: 8, tier: 2)
+    scatterLoot(ctx, WRect(1515 + ms.x, 1810 + ms.x, -1438 + ms.y, -1384 + ms.y), count: 8, tier: 2)
+    scatterLoot(ctx, WRect(1722 + ms.x, 1818 + ms.x, -1372 + ms.y, -1262 + ms.y), count: 4, tier: 2)
+    scatterLoot(ctx, WRect(1548 + ms.x, 1702 + ms.x, -1236 + ms.y, -1150 + ms.y), count: 5, tier: 1)
+    scatterLoot(ctx, WRect(1400 + ms.x, 1450 + ms.x, -1345 + ms.y, -1305 + ms.y), count: 3, tier: 3)
 }
 
 /// Loot at random free spots of a rectangle of open ground.
@@ -369,16 +372,16 @@ private func lightDen(_ room: DecorRoom, _ ctx: DecorContext) {
 
 private func streets(_ ctx: DecorContext) {
     // Local streets: east-west rows of the ranch district and the apartments, joined by the north-south ones.
-    let rows: [Float] = [-1952, -1856, -1760, -1664, -1568, -1192, -1096]
-    let cols: [Float] = [1030, 1290, 1550, 1810]
+    let rows: [Float] = [-1952, -1856, -1760, -1664, -1568, -1192, -1096].map { $0 + ms.y }
+    let cols: [Float] = [1030, 1290, 1550, 1810].map { $0 + ms.x }
     for (n, z) in rows.enumerated() {
         guard ctx.boxesAdded < S06Mueller.softCap - 3000 else { break }
         // Poles along the verge, parked cars at the kerb between the cross streets.
-        step("st poles") { KitStreet.utilityLine(ctx, from: float2(900, z + 6.5), to: float2(2040, z + 6.5), spacing: 46) }
+        step("st poles") { KitStreet.utilityLine(ctx, from: float2(900 + ms.x, z + 6.5), to: float2(2040 + ms.x, z + 6.5), spacing: 46) }
         if n == 3 || n == 4 {
             ctx.space.allowRoad = true
-            var x0: Float = 910
-            for cx in cols + [2040] {
+            var x0: Float = 910 + ms.x
+            for cx in cols + [2040 + ms.x] {
                 let x1 = cx - 9
                 if x1 - x0 > 30 {
                     KitVehicles.curbParking(ctx, from: float2(x0, z + 3.3), to: float2(x1, z + 3.3), density: 0.16)
@@ -391,13 +394,13 @@ private func streets(_ ctx: DecorContext) {
     }
     // The main roads: Airport Blvd along the west side and MLK along the south.
     step("st sidewalks") {
-    KitStreet.dressSidewalk(ctx, from: float2(909.5, -1260), to: float2(909.5, -1690), density: 0.5)
-    KitStreet.dressSidewalk(ctx, from: float2(908, -1010), to: float2(2040, -1010), density: 0.25)
-    KitStreet.dressSidewalk(ctx, from: float2(909, -1660), to: float2(2040, -1660), density: 0.2)
+    KitStreet.dressSidewalk(ctx, from: float2(909.5 + ms.x, -1260 + ms.y), to: float2(909.5 + ms.x, -1690 + ms.y), density: 0.5)
+    KitStreet.dressSidewalk(ctx, from: float2(908 + ms.x, -1010 + ms.y), to: float2(2040 + ms.x, -1010 + ms.y), density: 0.25)
+    KitStreet.dressSidewalk(ctx, from: float2(909 + ms.x, -1660 + ms.y), to: float2(2040 + ms.x, -1660 + ms.y), density: 0.2)
     }
     // A bus stop at each end of the apron road, and the lake park south of the apron.
-    KitStreet.busStop(ctx, at: float2(910, -1380), toward: float2(-1, 0))
-    step("st park") { KitPark.dressPark(ctx, rect: WRect(1545, 1705, -1238, -1148), density: 0.8) }
+    KitStreet.busStop(ctx, at: float2(910 + ms.x, -1380 + ms.y), toward: float2(-1, 0))
+    step("st park") { KitPark.dressPark(ctx, rect: WRect(1545 + ms.x, 1705 + ms.x, -1238 + ms.y, -1148 + ms.y), density: 0.8) }
 }
 
 // MARK: pictures
@@ -419,15 +422,15 @@ private func showcases(_ ctx: DecorContext, hangar: BuildingRecord?, tower: Buil
         ctx.showcase(float3(s.x0 + 3, y + 1.7, s.z0 + 4), looking: float3(s.x1 - 10, y + 1, s.z1 - 12), "hangar_floor")
         ctx.showcase(float3(s.x1 - 4, y + 1.7, s.z1 - 4), looking: float3(s.x0 + 20, y + 1.2, s.z0 + 14), "hangar_far_end")
     }
-    ctx.showcase(float3(1330, gy(1330, -1400) + 1.8, -1400), looking: float3(1330, gy(1330, -1350) + 1.5, -1350), "hangar_from_runway")
-    ctx.showcase(float3(1262, gy(1262, -1384) + 1.8, -1384), looking: float3(1400, gy(1400, -1340) + 1.5, -1340), "apron_planes")
-    ctx.showcase(float3(1100, gy(1100, -1400) + 1.8, -1400), looking: float3(1000, gy(1000, -1330) + 1.5, -1330), "runway_west")
-    ctx.showcase(float3(1230, 78, -1485), looking: float3(1170, 24, -1330), "airfield_aerial_west")
-    ctx.showcase(float3(1600, 78, -1485), looking: float3(1620, 24, -1330), "airfield_aerial_east")
-    ctx.showcase(float3(1360, 70, -1215), looking: float3(1360, 24, -1320), "apron_aerial")
-    ctx.showcase(float3(1790, gy(1790, -1390) + 1.8, -1390), looking: float3(1700, gy(1700, -1330) + 1.5, -1330), "building_site")
-    ctx.showcase(float3(1560, gy(1560, -1252) + 1.8, -1252), looking: float3(1620, gy(1620, -1200) + 1, -1200), "lake_park")
-    ctx.showcase(float3(1480, gy(1480, -1270) + 14, -1270), looking: float3(1370, gy(1370, -1340), -1340), "tower_view")
+    ctx.showcase(float3(1330 + ms.x, gy(1330 + ms.x, -1400 + ms.y) + 1.8, -1400 + ms.y), looking: float3(1330 + ms.x, gy(1330 + ms.x, -1350 + ms.y) + 1.5, -1350 + ms.y), "hangar_from_runway")
+    ctx.showcase(float3(1262 + ms.x, gy(1262 + ms.x, -1384 + ms.y) + 1.8, -1384 + ms.y), looking: float3(1400 + ms.x, gy(1400 + ms.x, -1340 + ms.y) + 1.5, -1340 + ms.y), "apron_planes")
+    ctx.showcase(float3(1100 + ms.x, gy(1100 + ms.x, -1400 + ms.y) + 1.8, -1400 + ms.y), looking: float3(1000 + ms.x, gy(1000 + ms.x, -1330 + ms.y) + 1.5, -1330 + ms.y), "runway_west")
+    ctx.showcase(float3(1230 + ms.x, 78, -1485 + ms.y), looking: float3(1170 + ms.x, 24, -1330 + ms.y), "airfield_aerial_west")
+    ctx.showcase(float3(1600 + ms.x, 78, -1485 + ms.y), looking: float3(1620 + ms.x, 24, -1330 + ms.y), "airfield_aerial_east")
+    ctx.showcase(float3(1360 + ms.x, 70, -1215 + ms.y), looking: float3(1360 + ms.x, 24, -1320 + ms.y), "apron_aerial")
+    ctx.showcase(float3(1790 + ms.x, gy(1790 + ms.x, -1390 + ms.y) + 1.8, -1390 + ms.y), looking: float3(1700 + ms.x, gy(1700 + ms.x, -1330 + ms.y) + 1.5, -1330 + ms.y), "building_site")
+    ctx.showcase(float3(1560 + ms.x, gy(1560 + ms.x, -1252 + ms.y) + 1.8, -1252 + ms.y), looking: float3(1620 + ms.x, gy(1620 + ms.x, -1200 + ms.y) + 1, -1200 + ms.y), "lake_park")
+    ctx.showcase(float3(1480 + ms.x, gy(1480 + ms.x, -1270 + ms.y) + 14, -1270 + ms.y), looking: float3(1370 + ms.x, gy(1370 + ms.x, -1340 + ms.y), -1340 + ms.y), "tower_view")
     if let t = tower {
         roomShot(ctx, t, floor: 0, part: 0, "tower_ground")
         roomShot(ctx, t, floor: t.floors.count - 1, part: 0, "tower_top_room")

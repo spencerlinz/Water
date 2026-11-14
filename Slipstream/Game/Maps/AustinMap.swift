@@ -23,16 +23,21 @@ enum AustinLand {
     static let waterLevel: Float = 4
     static let deckTop: Float = 15
 
-    static let river: [float2] = [
+    /// The river, the creek and Barton Springs pool of the map being built (Austin's own, or Austin Compact's).
+    static var river: [float2] { AustinPlan.current.river }
+    static var creek: [float2] { AustinPlan.current.creek }
+    static var pool: (x0: Float, x1: Float, z0: Float, z1: Float, level: Float) { AustinPlan.current.pool }
+
+    static let fullRiver: [float2] = [
         float2(-2600, -1700), float2(-2150, -1350), float2(-1800, -1050), float2(-1715, -800), float2(-1600, -450), float2(-1420, -100),
         float2(-1250, 180), float2(-1050, 320), float2(-700, 345), float2(-300, 335), float2(0, 330), float2(250, 345), float2(480, 400),
         float2(700, 395), float2(1000, 360), float2(1400, 380), float2(1800, 450), float2(2200, 520), float2(2700, 600),
     ]
-    static let creek: [float2] = [
+    static let fullCreek: [float2] = [
         float2(-760, 400), float2(-720, 560), float2(-760, 760), float2(-880, 880), float2(-1000, 960), float2(-1200, 1100),
         float2(-1450, 1350), float2(-1750, 1600), float2(-2100, 1900), float2(-2700, 2300),
     ]
-    static let pool = (x0: Float(-1010), x1: Float(-870), z0: Float(800), z1: Float(830), level: Float(9.2))
+    static let fullPool = (x0: Float(-1010), x1: Float(-870), z0: Float(800), z1: Float(830), level: Float(9.2))
 
     /// Distance from a point to a line through points, and how far along the line the nearest point is.
     @inline(__always) static func distance(_ p: float2, _ line: [float2]) -> (d: Float, along: Float) {
@@ -110,7 +115,7 @@ enum AustinLand {
             if z < -1150 { h = Swift.max(h, 32.5 - (-1150 - z) * 0.07 - side) }
         }
         // Barton Creek: a stony bed in a canyon with limestone walls, shallow through Zilker.
-        let c = distance(float2(x, z), creek)
+        let c = distance(float2(x, z), fullCreek)
         if c.d < 260 {
             let floor = 5.5 + Swift.max(0, c.along - 550) * 0.03
             let exits = Noise.value(c.along / 90, 0, seed: 21) > 0.35
@@ -125,7 +130,7 @@ enum AustinLand {
             h = smin(h, canyon, 2)
         }
         // The river.
-        let r = distance(float2(x, z), river)
+        let r = distance(float2(x, z), fullRiver)
         let w = riverHalfWidth(z)
         if r.d < w + 400 {
             let bed: Float
@@ -137,7 +142,7 @@ enum AustinLand {
             h = smin(h, bed, 3)
         }
         // Barton Springs pool.
-        let p = pool
+        let p = fullPool
         let inPool = rect(x, z, p.x0, p.x1, p.z0, p.z1, 0.01)
         if x > p.x0 - 1 && x < p.x1 + 1 && z > p.z0 - 1 && z < p.z1 + 1 {
             let shallow = smoothstep(p.x1 - 18, p.x1, x)
@@ -159,15 +164,22 @@ final class AustinGenerator {
     var jumpTowers: [JumpTower] = []
     var landmarkPrisms: [Prism] = []
     var rng = SplitMix(0xA0571)
+    /// Which Austin: the whole city, or the compact one (`AustinCompactMap.swift`).
+    let plan: AustinPlan
 
-    init(map: GameMap) { self.map = map }
+    init(map: GameMap, plan: AustinPlan = .full) {
+        self.map = map
+        self.plan = plan
+    }
 
     func build() {
+        AustinPlan.current = plan
         let t0 = Date()
-        city = CityModel(half: 2048, heightCell: 2, heightMargin: 1024)
+        city = CityModel(half: plan.half, heightCell: 2, heightMargin: 1024)
         city.waterLevel = AustinLand.waterLevel
         city.pools = [(AustinLand.pool.x0, AustinLand.pool.x1, AustinLand.pool.z0, AustinLand.pool.z1, AustinLand.pool.level)]
-        city.fillHeights { AustinLand.height($0, $1) }
+        let height = plan.height
+        city.fillHeights { height($0, $1) }
         terrain = city.makeTerrain()
         let t1 = Date()
         b = CityBuilder(city: city, terrain: terrain, seed: 0x5EED_A057)
@@ -199,10 +211,10 @@ final class AustinGenerator {
         let t5 = Date()
         city.finalize()
         finishMap()
-        print(String(format: "austin: heights %.2fs, cover %.2fs, roads %.2fs, buildings %.2fs, trees+layout %.2fs, finish %.2fs",
+        print(String(format: "\(plan.name): heights %.2fs, cover %.2fs, roads %.2fs, buildings %.2fs, trees+layout %.2fs, finish %.2fs",
                      t1.timeIntervalSince(t0), t2.timeIntervalSince(t1), t3.timeIntervalSince(t2), t4.timeIntervalSince(t3),
                      t5.timeIntervalSince(t4), Date().timeIntervalSince(t5)))
-        print("austin: \(city.boxes.count) boxes, \(city.trees.count) trees, \(city.props.count) props, \(b.loot.count) loot spots")
+        print("\(plan.name): \(city.boxes.count) boxes, \(city.trees.count) trees, \(city.props.count) props, \(b.loot.count) loot spots")
     }
 
     func g(_ x: Float, _ z: Float) -> Float { terrain.height(x, z) }
@@ -212,17 +224,22 @@ final class AustinGenerator {
     func baseCover() {
         let c = city!
         let n = c.coverSize
+        let compact = plan.kind == .compact
+        let P = plan.playable
         c.cover.withUnsafeMutableBufferPointer { buf in
             let p = buf.baseAddress!
             DispatchQueue.concurrentPerform(iterations: n) { j in
                 let z = c.coverOrigin.y + Float(j) + 0.5
                 for i in 0..<n {
                     let x = c.coverOrigin.x + Float(i) + 0.5
-                    let wf = smoothstep(-650, -1300, x)
+                    let wf = compact ? smoothstep(-640, -1000, x) : smoothstep(-650, -1300, x)
                     let wild = Noise.fbm(x / 140, z / 140, octaves: 3, seed: 17)
                     var t: GroundType = .grass
                     if wf > 0.4 && wild > -0.15 { t = .forest } else if wf > 0.3 || wild > 0.32 { t = .dryGrass }
-                    if Swift.max(abs(x), abs(z)) > 1900 { t = wild > 0 ? .forest : .dryGrass }
+                    if compact {
+                        // Past the edge: open hills, thinly wooded, so the scenery costs little to draw.
+                        if x < P.min.x - 20 || x > P.max.x + 20 || z < P.min.z - 20 || z > P.max.z + 20 { t = wild > 0.3 ? .forest : .dryGrass }
+                    } else if Swift.max(abs(x), abs(z)) > 1900 { t = wild > 0 ? .forest : .dryGrass }
                     p[j * n + i] = t.rawValue
                 }
             }
@@ -287,6 +304,7 @@ final class AustinGenerator {
 
     func roads() {
         let c = city!
+        if plan.kind == .compact { compactArterials() } else {
         // Arterials, north-south.
         road([float2(-600, -2048), float2(-600, 2048)], width: 24, walk: 3)                  // Lamar
         road([float2(-255, 210), float2(-255, -2048)], width: 18, walk: 3)                  // Guadalupe
@@ -309,6 +327,7 @@ final class AustinGenerator {
         road([float2(-1150, -860), float2(-1460, -860)], width: 10, walk: 0)                // up toward Mount Bonnell
         road([float2(-1150, 560), float2(-1500, 760), float2(-2048, 1080)], width: 16, walk: 0) // Bee Caves
         road([float2(605, -1000), float2(900, -1250), float2(900, -1700)], width: 16, walk: 2) // Airport Blvd
+        }
         // Downtown grid.
         for (x, w) in AustinGenerator.gridX where x != -600 && x != 0 && x != -255 {
             road([float2(x, 210), float2(x, -640)], width: w, walk: 3)
@@ -411,6 +430,10 @@ final class AustinGenerator {
             }
             return best
         }
+        if plan.kind == .compact {
+            compactBridges(pz)
+            return
+        }
         bridge(x: 0, z: pz(0), width: 30)                   // Congress Avenue
         bridge(x: -170, z: pz(-170), width: 20)             // South First
         bridge(x: -600, z: pz(-600), width: 26)             // Lamar
@@ -423,8 +446,8 @@ final class AustinGenerator {
         canyonBridge(x: -1150, width: 32)
     }
 
-    func canyonBridge(x: Float, width: Float) {
-        var z0: Float = 900, z1: Float = 1300
+    func canyonBridge(x: Float, width: Float, from: Float = 900, to: Float = 1300) {
+        var z0: Float = from, z1: Float = to
         // Where the road along x crosses the creek, and how wide the canyon is there.
         var mid: Float = 1100, best = Float.greatestFiniteMagnitude
         for z in stride(from: z0, through: z1, by: 2) {
@@ -799,7 +822,7 @@ final class AustinGenerator {
         // The stadium: stands rising round a field, open at the north end.
         stadium()
         // The rest of the campus: limestone halls under red tile roofs in a loose grid.
-        var z: Float = -1460
+        var z: Float = plan.campusNorth
         while z < -1040 {
             var x: Float = -230
             while x < 230 {
@@ -816,7 +839,7 @@ final class AustinGenerator {
         }
         // Shops along the Drag, facing the campus across Guadalupe.
         var dz: Float = -1040
-        while dz > -1480 {
+        while dz > plan.dragNorth {
             let len = r.range(20, 30)
             b.building(BuildingSpec(x0: -300, x1: -269, z0: dz - len, z1: dz - 0.5, floors: 2, facade: .shop, wallMat: r.chance(0.5) ? .brick : .plaster,
                                     wallTint: CityTint.wall(r.int(12)), floorMat: .wood, roof: .flat, roofAccess: true, doors: [.east], lootTier: 1, lootPerFloor: 1...3,
@@ -825,7 +848,7 @@ final class AustinGenerator {
         }
         // Trees round the campus.
         for _ in 0..<160 {
-            let x = r.range(-240, 240), zz = r.range(-1480, -1030)
+            let x = r.range(-240, 240), zz = r.range(plan.dragNorth, -1030)
             if b.occupancy(x, zz) == 0 && city.groundType(x, zz) == .grass { b.tree(x, zz, kind: 0, scale: r.range(0.7, 1.0)) }
         }
         pois.append(PointOfInterest(name: "UT Tower", center: float3(0, ga, -1200), radius: 260, tier: 2))
@@ -908,7 +931,7 @@ final class AustinGenerator {
         // A strip of low shops either side of the avenue as it climbs south from the river.
         for side: Float in [-1, 1] {
             var z: Float = 520
-            while z < 1880 {
+            while z < plan.socoEnd {
                 let len = r.range(16, 28)
                 let x0 = side < 0 ? -48 + r.range(0, 4) : 23, x1 = side < 0 ? -23 : 48 - r.range(0, 4)
                 if b.isFree(x0, x1, z, z + len) {
@@ -924,13 +947,14 @@ final class AustinGenerator {
             }
         }
         // Behind them, parking and food-truck lots.
-        for _ in 0..<40 {
-            let x = r.chance(0.5) ? r.range(-75, -52) : r.range(52, 75), z = r.range(520, 1880)
+        for _ in 0..<(plan.kind == .full ? 40 : 14) {
+            let x = r.chance(0.5) ? r.range(-75, -52) : r.range(52, 75), z = r.range(520, plan.socoEnd)
             if b.occupancy(x, z) == 0 {
                 b.prop("covered_car", x, z, yaw: r.chance(0.5) ? 0 : .pi / 2, solidSize: float3(1.79, 1.5, 4.38))
             }
         }
-        pois.append(PointOfInterest(name: "South Congress", center: float3(0, g(0, 1150), 1150), radius: 420, tier: 1))
+        let soco: Float = plan.kind == .full ? 1150 : 660
+        pois.append(PointOfInterest(name: "South Congress", center: float3(0, g(0, soco), soco), radius: plan.kind == .full ? 420 : 200, tier: 1))
     }
 
     // MARK: parks
@@ -950,12 +974,15 @@ final class AustinGenerator {
             if g(x, z) > city.waterLevel + 2 { b.tree(x, z, kind: 0, scale: r.range(0.7, 1.0)) }
         }
         // Zilker Park: the great lawn, ringed with trees, Barton Springs at its south-west corner.
-        city.paint(-1130, -640, 480, 990, .grass, unless: { $0 == .gravel || $0 == .rock || $0 == .sidewalk || $0 == .asphalt })
-        b.take(-1130, -640, 480, 990, 4)
-        for _ in 0..<260 {
-            let x = r.range(-1130, -640), z = r.range(480, 990)
+        let zk = plan.zilker, open = plan.zilkerOpen
+        city.paint(zk.x0, zk.x1, zk.z0, zk.z1, .grass, unless: { $0 == .gravel || $0 == .rock || $0 == .sidewalk || $0 == .asphalt })
+        b.take(zk.x0, zk.x1, zk.z0, zk.z1, 4)
+        for _ in 0..<plan.zilkerTrees {
+            let x = r.range(zk.x0, zk.x1), z = r.range(zk.z0, zk.z1)
             // The middle of the lawn stays open.
-            if AustinLand.rect(x, z, -1020, -760, 540, 760, 1) > 0.5 { continue }
+            if AustinLand.rect(x, z, open.x0, open.x1, open.z0, open.z1, 1) > 0.5 { continue }
+            // (On Austin Compact, not in Barton Springs: the park's claim on the ground covers the pool's.)
+            if plan.kind == .compact && x > AustinLand.pool.x0 - 4 && x < AustinLand.pool.x1 + 4 && z > AustinLand.pool.z0 - 4 && z < AustinLand.pool.z1 + 4 { continue }
             if b.occ[Int(z + city.half) * b.occSize + Int(x + city.half)] == 3 { continue }
             if g(x, z) < city.waterLevel + 2 { continue }
             b.tree(x, z, kind: r.chance(0.8) ? 0 : 3, scale: r.range(0.7, 1.05))
@@ -967,11 +994,10 @@ final class AustinGenerator {
         for k in 0..<6 {
             b.addLoot(float3(p.x0 + 10 + Float(k) * 22, g(p.x0 + 10 + Float(k) * 22, p.z0 - 4) + 0.05, p.z0 - 4), tier: 1)
         }
-        pois.append(PointOfInterest(name: "Zilker Park", center: float3(-880, g(-880, 640), 640), radius: 260, tier: 1))
-        pois.append(PointOfInterest(name: "Barton Springs", center: float3(-940, g(-940, 815), 815), radius: 110, tier: 1))
+        for p in plan.parkPOIs { pois.append(PointOfInterest(name: p.name, center: float3(p.at.x, g(p.at.x, p.at.y), p.at.y), radius: p.radius, tier: p.tier)) }
         // A path along both banks of the lake.
         var north: [float2] = [], south: [float2] = []
-        for x in stride(from: Float(-1450), through: 2000, by: 20) {
+        for x in stride(from: plan.bankPaths.0, through: plan.bankPaths.1, by: 20) {
             var zc: Float = 0, best = Float.greatestFiniteMagnitude
             for z in stride(from: Float(-200), through: 700, by: 4) {
                 let d = AustinLand.distance(float2(x, z), AustinLand.river).d
@@ -991,52 +1017,57 @@ final class AustinGenerator {
     func mueller() {
         var r = SplitMix(606)
         let gy: Float = 24
+        // Where Austin has it, plus how far the compact map moves it; the runway's ends in Austin's own x.
+        let o = plan.muellerShift, rw = plan.runway
         // The old runway and apron, kept open, with the control tower and a hangar still standing.
-        city.paint(900, 1820, -1440, -1380, .runway)
-        city.paint(1250, 1500, -1380, -1250, .runway)
-        b.take(900, 1820, -1445, -1245, 4)
-        var x: Float = 920
-        while x < 1800 {
-            b.box(x, x + 9, -1410.4, -1409.6, gy - 0.1, gy + 0.04, .white, tint: CityTint.lightConcrete, flags: CityBox.small | CityBox.noBottom)
+        city.paint(o.x + rw.0, o.x + rw.1, o.y - 1440, o.y - 1380, .runway)
+        city.paint(o.x + 1250, o.x + 1500, o.y - 1380, o.y - 1250, .runway)
+        b.take(o.x + rw.0, o.x + rw.1, o.y - 1445, o.y - 1245, 4)
+        var x: Float = o.x + rw.0 + 20
+        while x < o.x + rw.1 - 20 {
+            b.box(x, x + 9, o.y - 1410.4, o.y - 1409.6, gy - 0.1, gy + 0.04, .white, tint: CityTint.lightConcrete, flags: CityBox.small | CityBox.noBottom)
             x += 24
         }
         // The hangar: one great room, its doors open to the apron.
-        b.building(BuildingSpec(x0: 1290, x1: 1370, z0: -1330, z1: -1272, floors: 1, facade: .warehouse, wallMat: .steel, wallTint: CityTint.wall(6),
+        b.building(BuildingSpec(x0: o.x + 1290, x1: o.x + 1370, z0: o.y - 1330, z1: o.y - 1272, floors: 1, facade: .warehouse, wallMat: .steel, wallTint: CityTint.wall(6),
                                 floorMat: .concrete, roof: .flat, roofMat: .metal, roofTint: 6, roofAccess: true, doors: [.north, .south, .east, .west],
                                 lootTier: 3, lootPerFloor: 5...7))
         // The control tower: a stair core up to a glass cab.
-        let tower = BuildingSpec(x0: 1420, x1: 1430, z0: -1330, z1: -1320, floors: 9, facade: .office, wallMat: .concrete, wallTint: CityTint.wall(4),
+        let tower = BuildingSpec(x0: o.x + 1420, x1: o.x + 1430, z0: o.y - 1330, z1: o.y - 1320, floors: 9, facade: .office, wallMat: .concrete, wallTint: CityTint.wall(4),
                                  floorMat: .concrete, roof: .flat, roofAccess: true, doors: [.north], lootTier: 2, lootPerFloor: 0...1, furnish: false)
         if let tb = b.building(tower) {
             let top = tb + 9 * Facade.office.style.fh
-            b.box(1418.5, 1431.5, -1331.5, -1318.5, top + 1.0, top + 1.3, .steel, tint: 6, flags: CityBox.solid | CityBox.small)
-            muellerTower = float3(1425, top, -1325)
-            b.addLoot(float3(1425, top + 0.05, -1322), tier: 3)
+            b.box(o.x + 1418.5, o.x + 1431.5, o.y - 1331.5, o.y - 1318.5, top + 1.0, top + 1.3, .steel, tint: 6, flags: CityBox.solid | CityBox.small)
+            muellerTower = float3(o.x + 1425, top, o.y - 1325)
+            b.addLoot(float3(o.x + 1425, top + 0.05, o.y - 1322), tier: 3)
         }
         // Containers and parked aircraft tugs on the apron for cover.
-        for _ in 0..<26 {
-            let cx = r.range(1000, 1760), cz = r.range(-1435, -1385)
-            if abs(cx - 1330) < 60 { continue }
+        for _ in 0..<plan.containers.count {
+            let cx = r.range(o.x + plan.containers.x0, o.x + plan.containers.x1), cz = r.range(o.y - 1435, o.y - 1385)
+            if abs(cx - (o.x + 1330)) < 60 { continue }
             let along = r.chance(0.6)
             let (hx, hz): (Float, Float) = along ? (6, 1.25) : (1.25, 6)
             b.box(cx - hx, cx + hx, cz - hz, cz + hz, gy, gy + 2.6, .wagon, tint: CityTint.wall(r.int(12)))
             b.addLoot(float3(cx + (along ? 0 : 2.2), gy + 0.05, cz + (along ? 2.2 : 0)), tier: 2)
         }
         // New streets of houses round the old airfield, and the lake park.
-        city.paint(1550, 1700, -1240, -1150, .grass)
-        b.take(1550, 1700, -1240, -1150, 4)
-        pois.append(PointOfInterest(name: "Mueller", center: float3(1360, gy, -1360), radius: 340, tier: 2))
+        if plan.kind == .full {
+            city.paint(1550, 1700, -1240, -1150, .grass)
+            b.take(1550, 1700, -1240, -1150, 4)
+        }
+        pois.append(PointOfInterest(name: "Mueller", center: float3(o.x + 1360, gy, o.y - 1360), radius: plan.kind == .full ? 340 : 230, tier: 2))
     }
     var muellerTower = float3.zero
 
     // MARK: the railway
 
     func railway() {
-        let x: Float = 1050
-        city.paintLine([float2(x, -2048), float2(x, 2048)], width: 6, .gravel, skip: { xx, zz in self.g(xx, zz) < self.city.waterLevel + 1.5 })
-        b.take(x - 4, x + 4, -2048, 2048, 1)
-        var z: Float = -2040
-        while z < 2040 {
+        let x: Float = plan.railX
+        let half = city.half
+        city.paintLine([float2(x, -half), float2(x, half)], width: 6, .gravel, skip: { xx, zz in self.g(xx, zz) < self.city.waterLevel + 1.5 })
+        b.take(x - 4, x + 4, -half, half, 1)
+        var z: Float = -half + 8
+        while z < half - 8 {
             let gy = g(x, z + 16)
             if gy > city.waterLevel + 1.5 && abs(gy - g(x, z)) < 0.5 && abs(gy - g(x, z + 32)) < 0.5 {
                 for rx in [x - 0.75, x + 0.75] {
@@ -1069,6 +1100,10 @@ final class AustinGenerator {
     }
 
     func neighborhoods() {
+        if plan.kind == .compact {
+            compactNeighborhoods()
+            return
+        }
         let districts: [District] = [
             District(x0: -600, x1: 520, z0: -2000, z1: -1500, kind: .bungalows),      // Hyde Park
             District(x0: -1130, x1: -620, z0: -1950, z1: -1020, kind: .bungalows),    // Rosedale, Tarrytown north
@@ -1253,11 +1288,12 @@ final class AustinGenerator {
 
     func mountBonnell() {
         // The top: a stone pavilion looking out over the river, and the long flight of steps up from the road.
-        var peak = float2(-1560, -820), best: Float = 0
+        let c0 = plan.bonnell
+        var peak = c0, best: Float = 0
         for dz in stride(from: Float(-60), through: 60, by: 4) {
-            for dx in stride(from: Float(-60), through: 60, by: 4) where g(-1560 + dx, -820 + dz) > best {
-                best = g(-1560 + dx, -820 + dz)
-                peak = float2(-1560 + dx, -820 + dz)
+            for dx in stride(from: Float(-60), through: 60, by: 4) where g(c0.x + dx, c0.y + dz) > best {
+                best = g(c0.x + dx, c0.y + dz)
+                peak = float2(c0.x + dx, c0.y + dz)
             }
         }
         let (lo, hi) = b.groundRange(peak.x - 7, peak.x + 7, peak.y - 5, peak.y + 5)
@@ -1280,15 +1316,18 @@ final class AustinGenerator {
         // Steps down the east side to the road.
         var p = peak + float2(9, 0)
         var y = base
-        let road = float2(-1460, -860)
+        let road = plan.bonnellRoad
         let dir = normalize(road - p)
         var stepsLeft = 400
+        // Austin Compact's road is nearer the top: steeper steps, and never on past the road.
+        let rise: Float = plan.kind == .compact ? 0.42 : 0.2
         while stepsLeft > 0 {
             let next = p + dir * 0.9
             let target = g(next.x, next.y)
             if y - target < 0.05 && length(road - next) < 20 { break }
-            // Each step drops at most 0.2 and never floats more than that over the ground.
-            let ny = Swift.max(target, y - 0.2)
+            if plan.kind == .compact && dot(road - next, dir) < 0 { break }
+            // Each step drops at most `rise` and never floats more than that over the ground.
+            let ny = Swift.max(target, y - rise)
             let lo2 = Swift.min(g(p.x, p.y), target) - 0.5
             b.box(Swift.min(p.x, next.x) - 0.9, Swift.max(p.x, next.x) + 0.9, Swift.min(p.y, next.y) - 0.9, Swift.max(p.y, next.y) + 0.9, lo2, ny, .ashlar,
                   tint: CityTint.limestone, flags: CityBox.solid | CityBox.small | CityBox.noBottom)
@@ -1297,17 +1336,19 @@ final class AustinGenerator {
             stepsLeft -= 1
         }
         pois.append(PointOfInterest(name: "Mount Bonnell", center: float3(peak.x, base, peak.y), radius: 170, tier: 2))
-        pois.append(PointOfInterest(name: "Barton Creek Greenbelt", center: float3(-1500, g(-1500, 1380), 1380), radius: 320, tier: 0))
+        let gb = plan.greenbelt
+        pois.append(PointOfInterest(name: "Barton Creek Greenbelt", center: float3(gb.at.x, g(gb.at.x, gb.at.y), gb.at.y), radius: gb.radius, tier: 0))
         // Rocks along the greenbelt's floor.
         var r = SplitMix(909)
-        for _ in 0..<120 {
+        let s0 = plan.canyonFrom
+        for _ in 0..<plan.creekRocks {
             let t = r.range(0, 1)
-            let i = Swift.min(Int(t * Float(AustinLand.creek.count - 2)) + 2, AustinLand.creek.count - 2)
+            let i = Swift.min(Int(t * Float(AustinLand.creek.count - s0)) + s0, AustinLand.creek.count - 2)
             let a = AustinLand.creek[i], bb = AustinLand.creek[i + 1]
             let q = a + (bb - a) * r.float()
             let off = float2(r.range(-12, 12), r.range(-12, 12))
             let rp = q + off
-            if abs(rp.x) > 1950 || abs(rp.y) > 1950 { continue }
+            if !plan.within(rp, 50) { continue }
             b.prop(["fr_rock_a", "fr_rock_b", "fr_rock_c"][r.int(3)], rp.x, rp.y, y: g(rp.x, rp.y) - 0.3, yaw: r.range(0, 6.28), scale: r.range(0.6, 1.3),
                    solidSize: float3(3.0, 1.2, 3.0))
             if r.chance(0.3) { b.addLoot(float3(rp.x + 2.6, g(rp.x + 2.6, rp.y) + 0.05, rp.y), tier: 0) }
@@ -1322,6 +1363,7 @@ final class AustinGenerator {
         var r = SplitMix(1001)
         // Cedar and live oak over the hills, thinning out into the city.
         let step: Float = 9
+        let pools = plan.kind == .compact ? c.pools : []
         var z = -c.half + 4
         while z < c.half - 4 {
             var x = -c.half + 4
@@ -1338,6 +1380,8 @@ final class AustinGenerator {
                 }
                 guard density > 0, r.chance(density) else { continue }
                 guard b.occupancy(px, pz) == 0, g(px, pz) > c.waterLevel + 1.5 else { continue }
+                // (Austin Compact keeps trees out of Barton Springs pool, whose floor is above the river's.)
+                guard !pools.contains(where: { px > $0.x0 - 3 && px < $0.x1 + 3 && pz > $0.z0 - 3 && pz < $0.z1 + 3 }) else { continue }
                 let n = terrain.normal(px, pz)
                 guard n.y > 0.75 else { continue }
                 let cedar = t == .forest ? r.chance(0.65) : r.chance(0.25)
@@ -1354,14 +1398,14 @@ final class AustinGenerator {
 
     func riversideTrees() {
         var r = SplitMix(1101)
-        for _ in 0..<700 {
+        for _ in 0..<(plan.kind == .full ? 700 : 300) {
             let i = r.int(AustinLand.river.count - 1)
             let a = AustinLand.river[i], bb = AustinLand.river[i + 1]
             let q = a + (bb - a) * r.float()
             let side = normalize(float2(-(bb - a).y, (bb - a).x)) * (r.chance(0.5) ? 1 : -1)
             let w = AustinLand.riverHalfWidth(q.y)
             let p = q + side * (w + r.range(6, 30))
-            guard abs(p.x) < 1950, abs(p.y) < 1950 else { continue }
+            guard plan.kind == .full ? abs(p.x) < 1950 && abs(p.y) < 1950 : plan.within(p, 40) else { continue }
             guard g(p.x, p.y) > city.waterLevel + 1.0, b.occupancy(p.x, p.y) != 1, b.occupancy(p.x, p.y) != 2 else { continue }
             if city.groundType(p.x, p.y) == .asphalt || city.groundType(p.x, p.y) == .sidewalk { continue }
             b.tree(p.x, p.y, kind: r.chance(0.8) ? 0 : 2, scale: r.range(0.6, 1.0))
@@ -1460,7 +1504,7 @@ final class AustinGenerator {
                     let ang = Float(k) / 24 * 2 * .pi
                     let q = float2(a0.x, a0.z) + float2(cos(ang), sin(ang)) * r
                     let o = b.occupancy(q.x, q.y)
-                    guard o == 0 || o == 4, g(q.x, q.y) > city.waterLevel + 1, abs(q.x) < 1900, abs(q.y) < 1900 else { continue }
+                    guard o == 0 || o == 4, g(q.x, q.y) > city.waterLevel + 1, plan.inPlayable(q) else { continue }
                     let a = start(q)
                     let aa = groundA ? a + float3(0, 3.4, 0) : a
                     // Not too steep to ride: at most one in two.
@@ -1487,6 +1531,11 @@ final class AustinGenerator {
             }
             return p - float3(dir.x, 0, dir.y) * 0.8
         }
+        if plan.kind == .compact {
+            compactMovement(line: { a, bb, ga, gb in line(a, bb, groundA: ga, groundB: gb) },
+                            lineDown: { a, near, ga, roof in lineDown(a, near: near, groundA: ga, fromRoof: roof) },
+                            mast: mast, roofEnd: roofEnd, groundEnd: groundEnd)
+        } else {
         // Between the two tallest towers.
         if towerRoofs.count >= 2 {
             let ra = roofEnd(towerRoofs[0] + float3(6, 0, 0)), rb = roofEnd(towerRoofs[1] + float3(-4, 0, 0))
@@ -1513,9 +1562,10 @@ final class AustinGenerator {
         lineDown(groundEnd(-1440, 1290), near: float2(-1270, 1470), groundA: true)
         // Zilker's lawn down to the springs.
         line(groundEnd(-760, 600), groundEnd(-880, 790), groundA: true, groundB: true)
+        }
 
         // Jump towers: pads that throw players back up into the sky.
-        let pads: [float2] = [float2(-212, -2), float2(-880, 650), float2(-150, 440), float2(0, -1110), float2(1380, -1410), float2(1250, -300),
+        let pads: [float2] = plan.kind == .compact ? plan.pads : [float2(-212, -2), float2(-880, 650), float2(-150, 440), float2(0, -1110), float2(1380, -1410), float2(1250, -300),
                               float2(30, 1500), float2(470, 900), float2(-1640, 820), float2(-900, -400)]
         for p in pads {
             var q = p
@@ -1542,8 +1592,9 @@ final class AustinGenerator {
         pois.append(PointOfInterest(name: "I-35", center: float3(560, 25, -420), radius: 160, tier: 1))
         // Loot outside: in the parks, along the river, under the bridges. Tiers rise toward hot drops.
         var r = SplitMix(1201)
-        for _ in 0..<900 {
-            let x = r.range(-1900, 1900), z = r.range(-1900, 1900)
+        let P = plan.playable
+        for _ in 0..<plan.outdoorLoot {
+            let x = r.range(P.min.x, P.max.x), z = r.range(P.min.z, P.max.z)
             guard b.occupancy(x, z) == 0 || b.occupancy(x, z) == 4 else { continue }
             guard g(x, z) > city.waterLevel + 0.8 else { continue }
             b.addLoot(float3(x, g(x, z) + 0.05, z), tier: 0)
@@ -1581,7 +1632,7 @@ final class AustinGenerator {
                 && l.position.y - map.world.groundHeight(at: l.position + float3(0, 0.3, 0), radius: 0.2) < 0.25
         }
         map.royale = RoyaleLayout(pois: pois, loot: loot, ziplines: ziplines, jumpTowers: jumpTowers,
-                                  playable: AABB(min: float3(-1900, 0, -1900), max: float3(1900, 0, 1900)), dropHeight: 420)
+                                  playable: plan.playable, dropHeight: 420)
         map.environment.skyFile = "sky.jpg"
         map.environment.fogColor = float3(0.70, 0.75, 0.82)
         map.environment.fogDensity = 0.00042

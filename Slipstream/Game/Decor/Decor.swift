@@ -461,6 +461,18 @@ final class DecorSpace: DecorArea {
         for l in b.loot {
             mark(WRect(l.position.x - 0.7, l.position.x + 0.7, l.position.z - 0.7, l.position.z + 0.7), 2)
         }
+        // On Austin Compact, nothing outdoors past the edge of the playable square: that's open hills.
+        let plan = AustinPlan.current
+        if plan.kind == .compact {
+            let P = plan.playable
+            for j in 0..<size {
+                let z = Float(j) - half + 0.5
+                for i in 0..<size {
+                    let x = Float(i) - half + 0.5
+                    if x < P.min.x + 2 || x > P.max.x - 2 || z < P.min.z + 2 || z > P.max.z - 2 { cell[j * size + i] = 2 }
+                }
+            }
+        }
     }
 
     @inline(__always) private func range(_ r: WRect) -> (Int, Int, Int, Int)? {
@@ -543,6 +555,8 @@ final class DecorContext {
 
     /// The section's own ground, with what's free on it.
     var bounds: WRect { DecorSections.bounds[section] }
+    /// How far this section's place was moved from where Austin has it (zero on Austin): add it to Austin's coordinates.
+    var shift: float2 { DecorSections.shift(section) }
     func inSection(_ x: Float, _ z: Float) -> Bool { space.sectionAt(x, z) == section }
     func ground(_ x: Float, _ z: Float) -> Float { b.terrain.height(x, z) }
 

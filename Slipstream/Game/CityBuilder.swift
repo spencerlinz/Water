@@ -132,7 +132,7 @@ final class CityBuilder {
             index = city.propModels.count - 1
         }
         let py = y ?? ground(x, z)
-        city.props.append(CityProp(model: UInt8(index!), position: float3(x, py, z), yaw: yaw, scale: scale))
+        city.props.append(CityProp(model: UInt16(index!), position: float3(x, py, z), yaw: yaw, scale: scale))
         if let s = solidSize {
             // Turned a quarter turn, the footprint swaps.
             let quarter = Int((yaw / (.pi / 2)).rounded()) & 1 == 1

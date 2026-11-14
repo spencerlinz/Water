@@ -231,10 +231,26 @@ struct CityTree {
 }
 
 struct CityProp {
-    var model: UInt8
+    var model: UInt16
     var position: float3
     var yaw: Float
     var scale: Float
+    /// A further scale per axis of the model (x, y, z before turning): a fence panel stretched to its run.
+    var stretch = float3(1, 1, 1)
+    /// Paint (`CityProp.paints` index + 1) for a model with paintable parts, such as a car body; 0 for none.
+    var paint: UInt8 = 0
+    /// `CityProp.interior` for a prop indoors (less sky light reaches it, drawn only close).
+    var flags: UInt8 = 0
+
+    static let interior: UInt8 = 1
+    /// Car paints, linear RGB: white, silver, graphite, black, red, blue, green, tan, yellow, orange, maroon, sky blue,
+    /// navy, pearl, taxi yellow, police black-and-white (the body is white; the model's own parts paint the rest).
+    static let paints: [float3] = [
+        float3(0.78, 0.78, 0.76), float3(0.50, 0.51, 0.52), float3(0.16, 0.17, 0.18), float3(0.035, 0.035, 0.04),
+        float3(0.52, 0.04, 0.03), float3(0.05, 0.13, 0.38), float3(0.07, 0.20, 0.10), float3(0.48, 0.40, 0.28),
+        float3(0.80, 0.62, 0.10), float3(0.75, 0.27, 0.05), float3(0.24, 0.03, 0.04), float3(0.30, 0.48, 0.66),
+        float3(0.03, 0.05, 0.13), float3(0.70, 0.68, 0.62), float3(0.86, 0.60, 0.04), float3(0.85, 0.85, 0.85),
+    ]
 }
 
 /// What lies in one square of the city: ranges of the city's sorted lists.

@@ -76,6 +76,8 @@ final class WorldStream {
     private var pCity, pCityShadow, pTerrain, pTerrainShadow, pWater, pInst, pInstShadow: MTLRenderPipelineState!
     private var treeModels: [Model] = []
     private var propModels: [Model] = []
+    /// The props, drawn by their own renderer (LODs, fades) rather than as the plain instances below.
+    private(set) var props: PropField?
 
     // Residency, touched only by the render thread.
     private var chunkMeshes: [[GPUMesh?]]
@@ -155,7 +157,7 @@ final class WorldStream {
         buildTerrainGrid()
         buildNodeLevels()
         treeModels = CityModel.treeModels.map { models.model($0) }
-        propModels = city.propModels.map { models.model($0) }
+        props = PropField(device: device, library: library, textures: textures, models: models, city: city)
         writeUniforms()
         print(String(format: "world stream: ground %.2fs, materials %.2fs, rest %.2fs", t1.timeIntervalSince(t0), t2.timeIntervalSince(t1), Date().timeIntervalSince(t2)))
         // Every region's far mesh straight away: they are small, and they are what is drawn until anything better is ready.
@@ -687,7 +689,6 @@ final class WorldStream {
                         lastUsed[chunk] = frameIndex
                         if d < WorldStream.treeModelRange && !c.trees.isEmpty { treeChunks.append(chunk) }
                     }
-                    if d < WorldStream.propRange && !c.props.isEmpty { propChunks.append(chunk) }
                 }
             }
         }
@@ -751,6 +752,7 @@ final class WorldStream {
         // Instances of trees and props.
         sceneInstances = gatherInstances(treeChunks: treeChunks, propChunks: propChunks, eye: eye, frustum: frustum)
         shadowInstances = [0, 1].map { ci in gatherInstances(treeChunks: shadowTreeChunks[ci], propChunks: ci == 0 ? propChunks : [], eye: eye, frustum: nil) }
+        props?.prepare(eye: eye, viewProj: viewProj)
 
         stats.chunksResident = chunkMeshes.reduce(0) { $0 + ($1[0] != nil ? 1 : 0) + ($1[1] != nil ? 1 : 0) }
         stats.regionsResident = regionMeshes.reduce(0) { $0 + ($1 != nil ? 1 : 0) }
@@ -846,6 +848,10 @@ final class WorldStream {
             stats.drawCalls += 1
             stats.triangles += d.count / 3
         }
+        if cascade == 0, let props {
+            enc.setVertexBytes(&vp, length: MemoryLayout<float4x4>.stride, index: 1)
+            props.encodeShadow(enc)
+        }
         enc.setRenderPipelineState(pInstShadow)
         for batch in shadowInstances[cascade] {
             enc.setVertexBuffer(batch.model.vertexBuffer, offset: 0, index: 0)
@@ -906,6 +912,7 @@ final class WorldStream {
                 stats.triangles += sub.indexCount / 3 * batch.count
             }
         }
+        props?.encodeScene(enc)
     }
 
     /// The lake and the pool, over everything opaque. The depth test is the renderer's read-only one.

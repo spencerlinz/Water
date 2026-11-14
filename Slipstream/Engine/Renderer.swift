@@ -205,7 +205,7 @@ final class Renderer {
             print("Shader sources missing from the app bundle")
             return false
         }
-        let source = shaderSource.replacingOccurrences(of: "#include \"ShaderTypes.h\"", with: headerSource)
+        let source = shaderSource.replacingOccurrences(of: "#include \"ShaderTypes.h\"", with: headerSource) + PropShaders.source
         let lib: MTLLibrary
         do {
             lib = try device.makeLibrary(source: source, options: nil)

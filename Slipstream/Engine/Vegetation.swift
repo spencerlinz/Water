@@ -93,7 +93,8 @@ final class Vegetation {
     private var frame = VegFrameGPU()
     private var grassOn = false
     private var grassCellsPerSide = 0
-    private var drawImpostors = true
+    /// For measuring what each part costs: SLIPSTREAM_VEG_OFF=grass,impostors,meshes,shadows leaves those out.
+    private static let off: Set<String> = Set((ProcessInfo.processInfo.environment["SLIPSTREAM_VEG_OFF"] ?? "").split(separator: ",").map(String.init))
 
     struct VegFrameGPU {
         var eyeTime = float4.zero
@@ -115,6 +116,8 @@ final class Vegetation {
     // Distances, metres (for a tree of 12 m; bigger ones switch further out).
     static let lod1From: Float = 38, lod1Band: Float = 8
     static let impFrom: Float = 135, impBand: Float = 20
+    /// In the wide shadow cascade impostors take over much sooner: a tree's shade far off needs no leaves.
+    static let shadowImpFrom: Float = 50
 
     init?(device: MTLDevice, queue: MTLCommandQueue, library: MTLLibrary, textures: TextureLibrary, city: CityModel,
           propNames: [String], propBounds: [AABB]) {
@@ -145,10 +148,37 @@ final class Vegetation {
             self.pendingMask = mask
             self.pendingScatter = sc
             self.lock.unlock()
-            print(String(format: "vegetation: grass mask and %d plants in %.2fs", sc.reduce(0) { $0 + $1.count }, Date().timeIntervalSince(started)))
+            print(String(format: "vegetation: grass mask and %d plants in %.2fs (mask %.0f MB)", sc.reduce(0) { $0 + $1.count },
+                         Date().timeIntervalSince(started), Double(mask.count) / 1e6))
         }
-        print(String(format: "vegetation: %d models, %d impostor views, %d trees, ready in %.2fs", models.count,
-                     (impAlbedo?.arrayLength ?? 0) * Vegetation.frames * Vegetation.frames, impCount, t1.timeIntervalSince(t0)))
+        print(String(format: "vegetation: %d models, %d impostor views, %d trees, ready in %.2fs; %.0f MB", models.count,
+                     (impAlbedo?.arrayLength ?? 0) * Vegetation.frames * Vegetation.frames, impCount, t1.timeIntervalSince(t0),
+                     Double(memoryBytes) / 1e6))
+    }
+
+    /// GPU memory the vegetation holds: meshes, every texture its materials use, the impostors, the grass, the
+    /// instance rings.
+    var memoryBytes: Int {
+        var seen = Set<ObjectIdentifier>()
+        var total = 0
+        func add(_ r: MTLResource?) {
+            guard let r, seen.insert(ObjectIdentifier(r)).inserted else { return }
+            total += r.allocatedSize
+        }
+        for m in models {
+            for mesh in [m.lod0, m.lod1] {
+                add(mesh.vertexBuffer)
+                add(mesh.indexBuffer)
+                for p in mesh.parts {
+                    add(p.albedo)
+                    add(p.normal)
+                }
+            }
+        }
+        [impAlbedo, impNormal, grassCards, grassMask].forEach { add($0) }
+        [impLayers, impInstances].forEach { add($0) }
+        ring.forEach { add($0) }
+        return total
     }
 
     /// Whether the grass and scattered plants are in (for screenshots and benchmarks).
@@ -405,14 +435,22 @@ final class Vegetation {
         var mask = [UInt8](repeating: 0, count: n * n)
         var built = [Bool](repeating: false, count: n * n)
         let water = city.waterLevel + 0.4
-        for j in 0..<n {
-            for i in 0..<n {
-                let k = j * n + i
-                let t = city.cover[k]
-                guard t == GroundType.grass.rawValue || t == GroundType.dryGrass.rawValue || t == GroundType.turf.rawValue else { continue }
-                let x = city.coverOrigin.x + Float(i) + 0.5, z = city.coverOrigin.y + Float(j) + 0.5
-                if city.heightAt(x, z) < water { continue }
-                mask[k] = 255
+        let c = city
+        let grassy: Set<UInt8> = [GroundType.grass.rawValue, GroundType.dryGrass.rawValue, GroundType.turf.rawValue]
+        mask.withUnsafeMutableBufferPointer { buf in
+            let p = buf.baseAddress!
+            DispatchQueue.concurrentPerform(iterations: n) { j in
+                for i in 0..<n {
+                    let k = j * n + i
+                    guard grassy.contains(c.cover[k]) else { continue }
+                    let x = c.coverOrigin.x + Float(i) + 0.5, z = c.coverOrigin.y + Float(j) + 0.5
+                    let h = c.heightAt(x, z)
+                    if h < water { continue }
+                    // Not where the ground is steep enough to be drawn as bare rock.
+                    let dx = c.heightAt(x + 1, z) - c.heightAt(x - 1, z), dz = c.heightAt(x, z + 1) - c.heightAt(x, z - 1)
+                    if 2 / (dx * dx + dz * dz + 4).squareRoot() < 0.8 { continue }
+                    p[k] = 255
+                }
             }
         }
         func clear(_ x0: Float, _ x1: Float, _ z0: Float, _ z1: Float, mark: Bool) {
@@ -602,15 +640,16 @@ final class Vegetation {
                         if f01 < 1 {
                             let i = inst(t.position, t.yaw, t.scale, f01, 2, 1, phase)
                             if inView { scene[mi * 2].append(i); meshCount += 1 }
-                            if dist < reach0 + r { shadow0[mi * 2].append(i) }
                         }
                         if f01 > 0 {
                             let i = inst(t.position, t.yaw, t.scale, far, f01, 1, phase)
                             if inView { scene[mi * 2 + 1].append(i); meshCount += 1 }
-                            if dist < reach0 + r { shadow0[mi * 2 + 1].append(i) }
                         }
-                        // The wide cascade takes the light mesh for every tree short of the impostors.
-                        if dist < reach1 + r { shadow1[mi * 2 + 1].append(inst(t.position, t.yaw, t.scale, far, 2, 1, phase)) }
+                        // Shadows from the light mesh: its leaves throw nearly the same shade as the full one's. In the
+                        // wide cascade, only close by: past that the impostors throw it.
+                        let sFar = isBush ? far : smoothstep(Vegetation.shadowImpFrom, Vegetation.shadowImpFrom + 10, d)
+                        if dist < reach0 + r { shadow0[mi * 2 + 1].append(inst(t.position, t.yaw, t.scale, isBush ? far : 0, 2, 1, phase)) }
+                        if dist < reach1 + r && sFar < 1 { shadow1[mi * 2 + 1].append(inst(t.position, t.yaw, t.scale, sFar, 2, 1, phase)) }
                     }
                     if ready {
                         for s in scatter[ci] {
@@ -721,9 +760,12 @@ final class Vegetation {
         let row2 = float3(lightVP.columns.0.z, lightVP.columns.1.z, lightVP.columns.2.z)
         var vf = frame
         vf.lightDir = float4(-normalize(row2), 1)
+        vf.imp.x = Vegetation.shadowImpFrom
+        vf.imp.y = Vegetation.shadowImpFrom + 10
         enc.setRenderPipelineState(pVegShadow)
         enc.setVertexBytes(&vp, length: MemoryLayout<float4x4>.stride, index: 1)
         enc.setVertexBytes(&vf, length: MemoryLayout<VegFrameGPU>.stride, index: 5)
+        if Vegetation.off.contains("shadows") { return }
         if cascade < shadowBatches.count { drawBatches(enc, shadowBatches[cascade], shadow: true) }
         if cascade == 1, let ib = impInstances, let layers = impLayers, let alb = impAlbedo {
             enc.setRenderPipelineState(pImpShadow)
@@ -744,8 +786,8 @@ final class Vegetation {
         enc.setVertexBytes(&vf, length: MemoryLayout<VegFrameGPU>.stride, index: 5)
         enc.setFragmentBytes(&vf, length: MemoryLayout<VegFrameGPU>.stride, index: 5)
         enc.setRenderPipelineState(pVeg)
-        drawBatches(enc, sceneBatches, shadow: false)
-        if let ib = impInstances, let layers = impLayers, let alb = impAlbedo, let nrm = impNormal {
+        if !Vegetation.off.contains("meshes") { drawBatches(enc, sceneBatches, shadow: false) }
+        if !Vegetation.off.contains("impostors"), let ib = impInstances, let layers = impLayers, let alb = impAlbedo, let nrm = impNormal {
             enc.setRenderPipelineState(pImp)
             enc.setCullMode(.none)
             enc.setVertexBuffer(ib, offset: 0, index: 4)
@@ -756,7 +798,7 @@ final class Vegetation {
             stats.drawCalls += 1
             stats.triangles += impCount * 2
         }
-        if grassOn, let mask = grassMask, let cards = grassCards {
+        if grassOn, !Vegetation.off.contains("grass"), let mask = grassMask, let cards = grassCards {
             enc.setRenderPipelineState(pGrass)
             enc.setCullMode(.none)
             enc.setVertexBuffer(cityUniforms, offset: 0, index: 3)

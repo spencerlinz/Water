@@ -266,6 +266,13 @@ static ImpOut impostorVertex(uint vid, ImpInstance I, constant ImpLayer *layers,
         o.frames = uint4(iXZ, iZ, iX, layer);
         o.weights = float4(f.x + f.y - 1.0, 1.0 - f.x, 1.0 - f.y, 0.0);
     }
+    // Far off, and in the shadow map, the nearest view alone: three cost three times the texture reads.
+    if (useViewFrom || dist > 320.0) {
+        float3 w = o.weights.xyz;
+        uint best = w.x >= w.y && w.x >= w.z ? o.frames.x : (w.y >= w.z ? o.frames.y : o.frames.z);
+        o.frames = uint4(best, best, best, layer);
+        o.weights = float4(1.0, 0.0, 0.0, 0.0);
+    }
     // A card facing the eye, set the views' way up.
     float3 fwd = -D;
     float3 right = normalize(cross(fwd, float3(0.0, 1.0, 0.0)));
@@ -330,6 +337,7 @@ fragment void imp_shadow_fs(ImpOut in [[stage_in]],
     float w[3] = {in.weights.x, in.weights.y, in.weights.z};
     float a = 0.0;
     for (int k = 0; k < 3; ++k) {
+        if (w[k] <= 0.001) continue;
         float2 fr = float2(float(frames[k] % uint(N)), float(frames[k] / uint(N)));
         a += albedoArr.sample(linearClamp, (fr + clamp(in.uv, 0.002, 0.998)) / N, in.frames.w).a * w[k];
     }

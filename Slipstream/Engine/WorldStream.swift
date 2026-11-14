@@ -485,6 +485,12 @@ final class WorldStream {
     }
 
     private func upload(_ data: CityMeshData, ranges: [Int: Range<Int>] = [:]) -> GPUMesh? {
+        // A chunk (or region) with nothing of its own to draw, only trees, which `Vegetation` draws: an empty mesh, so it
+        // counts as built and isn't asked for again every frame.
+        if data.indices.isEmpty, vegetation != nil, let vb = device.makeBuffer(length: 64, options: .storageModeShared),
+           let ib = device.makeBuffer(length: 64, options: .storageModeShared) {
+            return GPUMesh(vb: vb, ib: ib, indexCount: 0, treeStart: 0, bytes: 128, chunkRanges: ranges)
+        }
         guard !data.indices.isEmpty,
               let vb = device.makeBuffer(bytes: data.vertices, length: data.vertices.count * MemoryLayout<CityVertex>.stride, options: .storageModeShared),
               let ib = device.makeBuffer(bytes: data.indices, length: data.indices.count * 4, options: .storageModeShared) else { return nil }

@@ -249,6 +249,9 @@ extension KitNightlife {
 
     /// A stool at the placer: seat centre at v = 0.22 (the backrest, if any, behind it at v 0.04).
     fileprivate static func stool(_ p: Placer, back: Bool, _ up: Upholstery) {
+        // The scanned bar chair (it has a low back) or the steel stool.
+        let real: [(String, Int)] = back ? [("bar_chair_round_01", 0)] : [("bar_chair_round_01", 0), ("metal_stool_01", 0)]
+        if p.fitModel(real, -0.22, 0.22, 0, 0.44, height: back ? 1.1 : 0.9, minScale: 0.7, centred: true, seed: p.modelSeed) != nil { return }
         p.cyl(0, 0.22, 0.34, 0, 0.04, .metal, tint: chrome)
         p.cyl(0, 0.22, 0.07, 0.04, 0.66, .metal, tint: chrome)
         p.cyl(0, 0.22, 0.30, 0.24, 0.27, .metal, tint: chrome, solid: false)

@@ -540,7 +540,10 @@ final class DecorContext {
     var lootAdded = 0
     /// Soft limits a section should stay under; `--decor-check` reports against them.
     static let boxBudget = 110_000
-    static let propBudget = 3_000
+    /// Props are instanced models with levels of detail, drawn only within their range (`PropField`): a sofa costs a
+    /// few hundred triangles past 40 m and nothing past 60 m indoors. The scanned furniture made most rooms' pieces
+    /// props, so a furnished section now has three to six thousand.
+    static let propBudget = 8_000
     let lootBudget = 120
     /// Spots worth a picture: `--section-shots` looks at these (set with `showcase`).
     var showcases: [(eye: float3, target: float3, label: String)] = []

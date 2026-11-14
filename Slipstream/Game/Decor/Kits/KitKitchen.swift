@@ -205,6 +205,20 @@ enum KitKitchen: DecorKit {
     private static func rangeModule(_ p: Placer, _ u0: Float, _ u1: Float, hood: Bool, ceiling: Float, _ l: Look) {
         let d: Float = 0.66
         let c = (u0 + u1) * 0.5, w = u1 - u0
+        // The scanned cooker, centred, with the worktop's carcass and top run in beside it.
+        let real: Float = 0.5 * Swift.min(1.12, d / 0.65)
+        if w >= real, p.model("electric_stove", c - real * 0.5, c + real * 0.5, 0, d, height: counterH + 0.02, grow: 1.12, centred: true) {
+            for (a, b) in [(u0, c - real * 0.5), (c + real * 0.5, u1)] where b - a > 0.01 {
+                p.box(a, b, 0, d - 0.04, 0, counterH - 0.04, l.carcass, tint: l.carcassTint)
+                p.box(a, b, 0, d, counterH - 0.04, counterH, l.top, tint: l.topTint)
+            }
+            if hood {
+                p.box(u0 - 0.04, u1 + 0.04, 0, 0.52, 1.60, 1.76, steel.mat, tint: steelDark.tint, shape: .box)
+                p.box(c - 0.16, c + 0.16, 0, 0.30, 1.76, Swift.max(ceiling, 2.0), steel.mat, tint: steel.tint)
+                p.box(u0 + 0.04, u1 - 0.04, 0.06, 0.48, 1.585, 1.60, blackMetal.mat, tint: blackMetal.tint, solid: false)
+            }
+            return
+        }
         p.box(u0, u1, 0, d, 0, 0.88, steelDark.mat, tint: steelDark.tint)
         p.box(u0 + 0.01, u1 - 0.01, d, d + 0.02, 0.07, 0.87, steel.mat, tint: steel.tint, solid: false)
         p.box(u0 + 0.07, u1 - 0.07, d + 0.02, d + 0.032, 0.14, 0.66, blackMetal.mat, tint: blackMetal.tint, solid: false)
@@ -272,8 +286,10 @@ enum KitKitchen: DecorKit {
             guard u + 0.45 < u1 else { break }
             switch r.int(6) {
             case 0: // microwave
-                p.box(u, u + 0.50, 0.08, 0.46, y, y + 0.28, steelDark.mat, tint: steelDark.tint, solid: false)
-                p.box(u + 0.04, u + 0.34, 0.46, 0.475, y + 0.04, y + 0.24, blackMetal.mat, tint: blackMetal.tint, solid: false)
+                if !p.model("vintage_microwave", u, u + 0.50, 0.08, 0.46, y: y, height: 0.3, minScale: 0.3, solid: false) {
+                    p.box(u, u + 0.50, 0.08, 0.46, y, y + 0.28, steelDark.mat, tint: steelDark.tint, solid: false)
+                    p.box(u + 0.04, u + 0.34, 0.46, 0.475, y + 0.04, y + 0.24, blackMetal.mat, tint: blackMetal.tint, solid: false)
+                }
                 u += 0.62
             case 1: // kettle and toaster
                 p.box(u, u + 0.17, 0.12, 0.29, y, y + 0.22, steel.mat, tint: steel.tint, solid: false, shape: .cylinder)
@@ -479,6 +495,8 @@ extension KitKitchen {
     }
 
     fileprivate static func stoolBuild(_ p: Placer, _ h: Float, _ seat: Skin, _ frame: Skin) {
+        if p.fitModel([("bar_chair_round_01", 0), ("metal_stool_01", 0)], -0.2, 0.2, 0, 0.4, height: h + 0.14, grow: 1.1, minScale: 0.7,
+                      centred: true, seed: p.modelSeed) != nil { return }
         p.bx(-0.18, 0.18, 0.02, 0.38, h - 0.06, h, seat, shape: .cylinder)
         p.bx(-0.15, 0.15, 0.05, 0.35, h - 0.075, h - 0.06, frame, solid: false)
         let c: Float = 0.2
@@ -501,6 +519,7 @@ extension KitKitchen {
 
     /// Only the seat collides (it blocks the footprint as the chair does); legs and back are for the eye.
     fileprivate static func chairBuild(_ p: Placer, _ frame: Skin, _ pad: Skin?) {
+        if p.fitModel([("dining_chair_02", 0)], -0.23, 0.23, 0, 0.48, grow: 1.0, squash: true, collideTop: 0.5) != nil { return }
         p.bx(-0.21, 0.21, 0.03, 0.46, 0.42, 0.46, frame)
         if let pad = pad { p.bx(-0.19, 0.19, 0.06, 0.43, 0.46, 0.50, pad, solid: false) }
         for sx: Float in [-1, 1] {
@@ -519,6 +538,8 @@ extension KitKitchen {
     }
 
     fileprivate static func tableBuild(_ p: Placer, _ l: Float, _ w: Float, _ v0: Float, _ k: Skin, _ centerpiece: Bool) {
+        // The scanned table under its cloth, fitted to the length and width (it is longer than most).
+        if l >= 1.3, w >= 0.8, p.model("dining_table", -l * 0.5, l * 0.5, v0, v0 + w, height: 0.82, stretch: true, collideTop: 0.75) { return }
         p.bx(-l * 0.5, l * 0.5, v0, v0 + w, 0.69, 0.75, k)
         for (sx, sv) in [(-1, 0), (1, 0), (-1, 1), (1, 1)] as [(Float, Float)] {
             let u = sx * (l * 0.5 - 0.09), v = v0 + 0.09 + sv * (w - 0.18)
@@ -552,6 +573,8 @@ extension KitKitchen {
         let four = seats >= 4
         let hu: Float = four ? 0.8 : 0.36, dep: Float = four ? 1.6 : 1.5
         guard p.reserve(-hu, hu, 0, dep) else { return false }
+        // Two seats: the scanned folding bistro set (table and two chairs).
+        if !four, p.model("outdoor_table_chair_set_01", -hu, hu, 0, dep, grow: 1.05, centred: true, collideTop: 0.74) { return true }
         let frame = Skin(.cinder, 0)
         let top = wood(w)
         let r: Float = four ? 0.36 : 0.32
@@ -1039,6 +1062,16 @@ extension KitKitchen {
     static func wireShelving(_ p: Placer, width: Float = 1.2, depth: Float = 0.5, stocked: Bool = true) -> Bool {
         let h = width * 0.5
         guard take(p, -h, h, 0, depth, side: 0.3) else { return false }
+        // Scanned steel shelving, a unit per metre or so.
+        let units = Swift.max(1, Int((width / 1.05).rounded()))
+        let uw = width / Float(units)
+        if PropCatalog.has("steel_frame_shelves_01") && uw > 0.9 {
+            for i in 0..<units {
+                let a = -h + uw * Float(i)
+                p.fitModel([("steel_frame_shelves_01", 0)], a + 0.01, a + uw - 0.01, 0, depth, height: 1.9, minScale: 0.75, squash: true)
+            }
+            return true
+        }
         var r = seed(p)
         let ys: [Float] = [0.18, 0.62, 1.06, 1.5, 1.82]
         for sx: Float in [-1, 1] { for sv: Float in [0, 1] {

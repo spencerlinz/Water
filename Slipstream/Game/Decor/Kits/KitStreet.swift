@@ -52,9 +52,10 @@ fileprivate extension Placer {
         box(u0, u1, v0, v1, y0, y1, c.mat, tint: c.tint, solid: solid, shape: shape)
     }
 
-    /// A vertical cylinder (collides as its bounding box).
-    func stCyl(_ u: Float, _ v: Float, _ r: Float, _ y0: Float, _ y1: Float, _ c: KitStreet.Paint, solid: Bool = true) {
-        box(u - r, u + r, v - r, v + r, y0, y1, c.mat, tint: c.tint, solid: solid, shape: .cylinder)
+    /// A vertical cylinder (collides as its bounding box). `hidden`: collision only, for a model standing there.
+    func stCyl(_ u: Float, _ v: Float, _ r: Float, _ y0: Float, _ y1: Float, _ c: KitStreet.Paint, solid: Bool = true, hidden: Bool = false) {
+        box(u - r, u + r, v - r, v + r, y0, y1, c.mat, tint: c.tint, solid: solid, flags: hidden ? CityBox.solid | CityBox.hidden : nil,
+            shape: .cylinder)
     }
 
     /// A rod between two local points given as (u, y, v).
@@ -81,6 +82,8 @@ extension KitStreet {
     static func bench(_ p: Placer, length l: Float = 1.8, tint: UInt8 = 12) -> Bool {
         let h = l * 0.5
         guard p.reserve(-h, h, 0, 0.62) else { return false }
+        // The scanned steel-and-timber bench, fitted to the length.
+        if p.model("street_bench", -h, h, 0, 0.62, height: 0.87, stretch: true, collideTop: 0.46) { return true }
         let wood = Paint(.floor, tint)
         for s: Float in [-1, 1] {
             let u = s * (h - 0.1)
@@ -405,6 +408,13 @@ extension KitStreet {
     static func utilityPole(_ p: Placer, toward: float2? = nil) -> Bool {
         guard p.reserve(-0.35, 0.35, 0, 0.7) else { return false }
         let c: Float = 0.35
+        // A scanned pole (three fittings: transformer, fuses, plain), its crossarm across the line like the box one's.
+        let kinds = ["power_pole_b", "power_pole_a", "power_pole_c"]
+        if p.placeModel(kinds[p.modelSeed % 3], 0, c, turn: 1) {
+            p.stCyl(0, c, 0.14, 0, 9.5, .wood, solid: true, hidden: true)
+            if let t = toward { poleWires(p, toward: t) }
+            return true
+        }
         p.stCyl(0, c, 0.14, 0, 9.5, .wood)
         p.stBox(-0.06, 0.06, c - 0.9, c + 0.9, 8.8, 8.93, .wood, solid: false)
         p.stBox(-0.06, 0.06, c - 0.6, c + 0.6, 8.15, 8.27, .wood, solid: false)
@@ -477,6 +487,8 @@ extension KitStreet {
     static func hydrant(_ p: Placer) -> Bool {
         guard p.reserve(-0.3, 0.3, 0, 0.6) else { return false }
         let c: Float = 0.25
+        if p.fitModel([("fire_hydrant", 0), ("fire_hydrant_aged", 0)], -0.3, 0.3, c - 0.2, c + 0.2, grow: 1.0, centred: true,
+                      seed: p.modelSeed) != nil { return true }
         p.stCyl(0, c, 0.15, 0, 0.14, .red)
         p.stCyl(0, c, 0.11, 0.14, 0.62, .red)
         p.stBox(-0.12, 0.12, c - 0.12, c + 0.12, 0.62, 0.74, .red, solid: false, shape: .dome)

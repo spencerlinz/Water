@@ -109,6 +109,8 @@ enum KitOffice: DecorKit {
 
     /// A desk, user side at +v. The drawer pedestal (three drawers) stands on one side, a panel leg on the other.
     private static func buildDesk(_ p: Placer, w: Float, d: Float, drawers: Drawers, finish: Finish, fullPanel: Bool = false) {
+        // The scanned steel desk (drawers on the user's side), fitted to the desk's top: 0.75 m high.
+        if w >= 1.4, d >= 0.6, p.model("metal_office_desk", -w / 2, w / 2, 0, d, height: 0.75, stretch: true) { return }
         p.bx(-w / 2, w / 2, 0, d, 0.71, 0.75, finish.mat, finish.tint)
         for s: Float in [-1, 1] {
             let ped = (s < 0 && (drawers == .left || drawers == .both)) || (s > 0 && (drawers == .right || drawers == .both))

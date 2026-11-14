@@ -97,6 +97,26 @@ enum KitYard: DecorKit {
     static func chainLinkFence(_ p: Placer, length: Float = 3, height: Float = 1.8) -> Bool {
         let h = length * 0.5
         guard p.reserve(-h, h, 0, 0.11, gap: 0) else { return false }
+        if PropCatalog.has("chainlink_panel") && PropCatalog.has("chainlink_post") {
+            // Scanned chain-link: posts and mesh panels between them, a panel per 2 m or so. It collides as the box
+            // fence did (posts and rails; bullets pass the mesh).
+            let panels = Swift.max(1, Int((length / 2.0).rounded()))
+            let pw = (length - 0.16) / Float(panels)
+            for i in 0...panels {
+                let u = -h + 0.08 + Float(i) * pw
+                p.model("chainlink_post", u - 0.075, u + 0.075, -0.02, 0.13, y: dig, height: height + 0.1 - dig, stretch: true, solid: false)
+            }
+            for i in 0..<panels {
+                let a = -h + 0.08 + Float(i) * pw
+                p.model("chainlink_panel", a + 0.06, a + pw - 0.06, 0.03, 0.08, height: height, stretch: true, solid: false)
+            }
+            let hide = CityBox.solid | CityBox.hidden
+            p.box(-h, -h + 0.08, 0.015, 0.095, dig, height + 0.05, .steel, flags: hide)
+            p.box(h - 0.08, h, 0.015, 0.095, dig, height + 0.05, .steel, flags: hide)
+            p.box(-h + 0.08, h - 0.08, 0.035, 0.075, height - 0.06, height, .steel, flags: hide)
+            for y: Float in [0.0, 0.6, 1.2] { p.box(-h + 0.08, h - 0.08, 0.045, 0.065, y, y + 0.03, .steel, flags: hide) }
+            return true
+        }
         p.box(-h, -h + 0.08, 0.015, 0.095, dig, height + 0.05, .steel)
         p.box(h - 0.08, h, 0.015, 0.095, dig, height + 0.05, .steel)
         p.box(-h + 0.08, h - 0.08, 0.035, 0.075, height - 0.06, height, .steel)

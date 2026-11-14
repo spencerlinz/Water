@@ -136,6 +136,58 @@ enum KitVehicles: DecorKit {
         return build(k, p, color: color, gap: gap)
     }
 
+    // MARK: scanned vehicles
+
+    /// The scanned models for each kind, by role (`veh_sedan_a`, `veh_sedan_b`... as `Tools/blender/build_props.py` names
+    /// them from the Sketchfab vehicle packs). A kind without any keeps its box build.
+    static func roles(_ k: Kind) -> [String] {
+        switch k {
+        case .sedan: return ["veh_sedan", "veh_hatchback"]
+        case .taxi: return ["veh_taxi"]
+        case .hatchback: return ["veh_hatchback", "veh_sedan"]
+        case .suv: return ["veh_suv"]
+        case .policeCar: return ["veh_police"]
+        case .pickup: return ["veh_pickup"]
+        case .van: return ["veh_van"]
+        case .ambulance: return ["veh_ambulance"]
+        case .boxTruck: return ["veh_boxtruck", "veh_garbage"]
+        case .bus: return ["veh_bus"]
+        case .schoolBus: return ["veh_schoolbus"]
+        default: return []
+        }
+    }
+
+    /// The kit's paint index as a `CityProp.paints` index + 1 (0 white, 1 silver, 2 graphite, 3 red... 10 sky blue).
+    static func scannedPaint(_ k: Kind, _ color: Int) -> UInt8 {
+        switch k {
+        case .taxi: return 15
+        case .policeCar, .ambulance, .bus: return 1
+        case .schoolBus: return 15
+        default:
+            let map: [UInt8] = [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12]
+            return map[((color % map.count) + map.count) % map.count]
+        }
+    }
+
+    /// A scanned vehicle of kind `k` in the kind's footprint (rear at v = 0), if there is one: nil when there is no
+    /// model (build the boxes), else whether it fitted. It collides as one block over the body, as tall as the kind.
+    fileprivate static func scanned(_ k: Kind, _ p: Placer, color: Int, gap: Float) -> Bool? {
+        var names: [String] = []
+        for r in roles(k) where names.isEmpty { names = PropCatalog.variants(r) }
+        guard !names.isEmpty else { return nil }
+        let hw = k.width * 0.5, L = k.length
+        guard p.reserve(-hw, hw, 0, L, gap: gap) else { return false }
+        let name = names[(p.modelSeed / 3) % names.count]
+        let paint: UInt8 = PropCatalog.entries[name]?.paint == true ? scannedPaint(k, color) : 0
+        // Fitted by length (a model a little narrower or lower than the box version is fine), never wider than the space.
+        if p.fitModel([(name, 0)], -hw, hw, 0, L, y: p.area is DecorSpace ? -0.04 : 0, height: k.height * 1.15, grow: 1.25,
+                      minScale: 0.6, centred: true, solid: false, paint: paint) != nil {
+            p.box(-hw + 0.05, hw - 0.05, 0.1, L - 0.1, 0, k.height, .metal, flags: CityBox.solid | CityBox.hidden)
+            return true
+        }
+        return false
+    }
+
     static func forward(_ turn: Int) -> float2 { [float2(0, 1), float2(-1, 0), float2(0, -1), float2(1, 0)][((turn % 4) + 4) % 4] }
 
     // MARK: sites (where arrangements build)
@@ -344,12 +396,14 @@ enum KitVehicles: DecorKit {
     /// A four-door sedan, 4.6 x 1.8 x 1.45 m. Chest high with the glass above it: good cover for a crouched fighter.
     @discardableResult
     static func sedan(_ p: Placer, color: Int = 0, gap: Float = 0.45) -> Bool {
-        passengerCar(p, sedanSpec, paint: paint(color), gap: gap)
+        if let done = scanned(.sedan, p, color: color, gap: gap) { return done }
+        return passengerCar(p, sedanSpec, paint: paint(color), gap: gap)
     }
 
     /// A taxi: a yellow sedan with a roof sign and a checker stripe.
     @discardableResult
     static func taxi(_ p: Placer, gap: Float = 0.45) -> Bool {
+        if let done = scanned(.taxi, p, color: 7, gap: gap) { return done }
         let s = sedanSpec
         guard passengerCar(p, s, paint: paint(7), gap: gap) else { return false }
         let mid = (s.c0 + s.c1) * 0.5
@@ -362,12 +416,14 @@ enum KitVehicles: DecorKit {
     /// A small hatchback, 3.9 x 1.7 x 1.45 m.
     @discardableResult
     static func hatchback(_ p: Placer, color: Int = 0, gap: Float = 0.45) -> Bool {
-        passengerCar(p, hatchSpec, paint: paint(color), gap: gap)
+        if let done = scanned(.hatchback, p, color: color, gap: gap) { return done }
+        return passengerCar(p, hatchSpec, paint: paint(color), gap: gap)
     }
 
     /// An SUV, 4.8 x 1.95 x 1.78 m with a roof rack: tall enough to hide a standing player's torso.
     @discardableResult
     static func suv(_ p: Placer, color: Int = 0, gap: Float = 0.45) -> Bool {
+        if let done = scanned(.suv, p, color: color, gap: gap) { return done }
         let s = suvSpec
         guard passengerCar(p, s, paint: paint(color), gap: gap) else { return false }
         let bw = s.width * 0.5 - 0.1
@@ -380,6 +436,7 @@ enum KitVehicles: DecorKit {
     /// A police car: graphite with white doors and a red and blue roof light bar, 5.0 x 1.9 x 1.6 m.
     @discardableResult
     static func policeCar(_ p: Placer, gap: Float = 0.45) -> Bool {
+        if let done = scanned(.policeCar, p, color: 0, gap: gap) { return done }
         let s = policeSpec
         guard passengerCar(p, s, paint: Paint(mat: .forest, tint: 0), gap: gap) else { return false }
         let bw = s.width * 0.5 - 0.1
@@ -397,6 +454,7 @@ enum KitVehicles: DecorKit {
     /// A pickup truck, 5.4 x 2.0 x 1.75 m, with an open bed (sides 1.12 m, a place to crouch in) and an optional load.
     @discardableResult
     static func pickup(_ p: Placer, color: Int = 0, load: Bool = false, gap: Float = 0.45) -> Bool {
+        if let done = scanned(.pickup, p, color: color, gap: gap) { return done }
         let hw: Float = 1.0, bw: Float = 0.9, L: Float = 5.4
         guard p.reserve(-hw, hw, 0, L, gap: gap) else { return false }
         let s0 = sink(p), body = Sf(paint(color))
@@ -449,6 +507,7 @@ enum KitVehicles: DecorKit {
     /// A cargo van, 5.5 x 2.0 x 2.15 m. `rack` adds a roof ladder rack. A big block: full cover.
     @discardableResult
     static func van(_ p: Placer, color: Int = 0, rack: Bool = false, gap: Float = 0.45) -> Bool {
+        if let done = scanned(.van, p, color: color, gap: gap) { return done }
         guard vanShell(p, paint: paint(color), gap: gap) else { return false }
         if rack {
             p.sym(0.8, 0.88, 0.5, 3.9, 2.15, 2.23, .chrome)
@@ -463,6 +522,7 @@ enum KitVehicles: DecorKit {
     /// An ambulance: a white van with a red stripe and a red and blue roof light bar.
     @discardableResult
     static func ambulance(_ p: Placer, gap: Float = 0.45) -> Bool {
+        if let done = scanned(.ambulance, p, color: 0, gap: gap) { return done }
         guard vanShell(p, paint: paint(0), gap: gap) else { return false }
         p.sym(0.9, 0.915, 0.4, 3.3, 0.9, 1.2, .tail, solid: false)
         p.vb(-0.6, 0, 3.7, 4.1, 2.15, 2.29, .tail)
@@ -507,6 +567,7 @@ enum KitVehicles: DecorKit {
     /// of the cargo box open and hollow (2.2 m inside, a place to fight from).
     @discardableResult
     static func boxTruck(_ p: Placer, color: Int = 0, open: Bool = false, gap: Float = 0.45) -> Bool {
+        if !open, let done = scanned(.boxTruck, p, color: color, gap: gap) { return done }
         guard truckShell(p, paint: paint(color), width: 2.4, length: 7.6, cargoEnd: 5.9, cargoTop: 3.35, open: open, extra: nil, gap: gap) else { return false }
         let bw: Float = 1.1
         p.sym(bw, bw + 0.012, 0.5, 5.4, 1.5, 2.0, .navy, solid: false)
@@ -594,6 +655,7 @@ enum KitVehicles: DecorKit {
     /// biggest block in the kit: cover for a whole squad.
     @discardableResult
     static func bus(_ p: Placer, gap: Float = 0.45) -> Bool {
+        if let done = scanned(.bus, p, color: 0, gap: gap) { return done }
         guard busShell(p, paint: paint(0), accent: .orange, width: 2.55, length: 12, height: 3.2, hood: 0, gap: gap) else { return false }
         p.vb(-0.75, 0.75, 3.0, 8.5, 3.2, 3.5, .hub)
         p.vb(-0.6, 0.6, 11.94, 11.97, 2.85, 3.1, .orange, solid: false)
@@ -603,6 +665,7 @@ enum KitVehicles: DecorKit {
     /// A yellow school bus with a hood and black stripes, 10.6 x 2.45 x 3.0 m.
     @discardableResult
     static func schoolBus(_ p: Placer, gap: Float = 0.45) -> Bool {
+        if let done = scanned(.schoolBus, p, color: 7, gap: gap) { return done }
         guard busShell(p, paint: paint(7), accent: .black, width: 2.45, length: 10.6, height: 3.0, hood: 1.9, gap: gap) else { return false }
         let bodyEnd: Float = 8.7
         p.sym(0.85, 1.0, bodyEnd - 0.03, bodyEnd + 0.04, 2.5, 2.7, .tail, solid: false)

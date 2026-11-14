@@ -803,6 +803,7 @@ enum KitWaterfront: DecorKit {
         guard p.reserve(-0.5, 0.5, 0, 0.6) else { return false }
         p.box(-0.08, 0.08, 0.12, 0.28, 0, 1.7, .wood, tint: wetWood)
         p.box(-0.45, 0.45, 0.28, 0.33, 0.75, 1.5, .wood, tint: CityTint.siding(0), solid: false)
+        if p.model("lifebuoy", -0.36, 0.36, 0.33, 0.5, y: 0.77, height: 0.7, minScale: 0.6, solid: false) { return true }
         let o = CityTint.burntOrange
         p.box(-0.3, 0.3, 0.33, 0.4, 0.9, 1.0, .white, tint: o, solid: false)
         p.box(-0.3, 0.3, 0.33, 0.4, 1.25, 1.35, .white, tint: o, solid: false)

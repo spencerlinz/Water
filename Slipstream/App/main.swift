@@ -164,6 +164,10 @@ if arguments.contains("--frame-bench") {
     FrameBench.run()
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--facade-shots"), i + 1 < arguments.count {
+    FacadeShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--austin-shots"), i + 1 < arguments.count {
     FrameBench.shots(directory: arguments[i + 1])
     exit(0)

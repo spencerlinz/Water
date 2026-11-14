@@ -724,6 +724,12 @@ vertex float4 city_shadow_vs(uint vid [[vertex_id]],
     return lightVP * float4(v.px, v.py, v.pz, 1.0);
 }
 
+// Facades.msl: the windows painted on walls seen from further off and on towers, with depth and weathering.
+void facadeSurface(float3 world, float3 Ng, float2 uv, float2 facade, uint fac, uint mat,
+                   constant FrameUniforms &frame, constant CityUniforms &city, texture2d<float> sky,
+                   thread float3 &albedo, thread float3 &N, thread float &rough, thread float &metal, thread float &specular,
+                   thread float &occl, thread float3 &emit);
+
 fragment float4 city_fs(CityOut in [[stage_in]],
                         constant FrameUniforms &frame [[buffer(1)]],
                         constant CityUniforms &city [[buffer(3)]],
@@ -750,6 +756,7 @@ fragment float4 city_fs(CityOut in [[stage_in]],
     float specular = mp.w;
 
     uint style = fac & 15u;
+    float3 emit = float3(0.0);
     if (style == 15u && side) {
         // A picture panel: the faces in its mask (north, south, west, east = 1, 2, 4, 8; none set means all) show it.
         uint mask = fac >> 4;
@@ -763,43 +770,16 @@ fragment float4 city_fs(CityOut in [[stage_in]],
             specular = 0.5;
         }
     } else if (style != 0u && side) {
-        float4 fa = city.facadeA[style];
-        float4 fb = city.facadeB[style];
-        float fh = fa.x, sp = fa.y, ww = fa.z, sill = fa.w, head = fb.x;
-        float u = in.uv.x, v = in.uv.y, hw = in.facade.x, H = in.facade.y;
-        float k = round(u / sp);
-        float du = u - k * sp;
-        float f = floor(v / fh);
-        float dv = v - f * fh;
-        bool inX = abs(du) < ww * 0.5 && abs(k * sp) + ww * 0.5 <= hw - fb.z;
-        bool inY = dv > sill && dv < head && f * fh + head <= H - fb.w && f >= 0.0;
-        if (inX && inY) {
-            float h = hash21(float2(k, f) + floor(in.world.xz / 37.0));
-            float3 glass = city.tint[48u + (fac >> 4)].rgb;
-            float edge = min(min(ww * 0.5 - abs(du), dv - sill), head - dv);
-            N = Ng;
-            occl = 1.0;
-            if (fb.y > 0.5) {
-                // Reflective glass, a little different pane to pane.
-                albedo = glass * (0.8 + 0.4 * h);
-                metal = 0.85;
-                rough = 0.05 + 0.1 * h;
-                specular = 1.0;
-            } else {
-                // A window into a dim room.
-                albedo = glass * (0.18 + 0.35 * h);
-                metal = 0.4;
-                rough = 0.12;
-                specular = 1.0;
-            }
-            if (edge < 0.06) {
-                albedo = float3(0.10, 0.10, 0.11);
-                metal = 0.6;
-                rough = 0.4;
-            }
-        }
+        facadeSurface(in.world, Ng, in.uv, in.facade, fac, mat, frame, city, sky, albedo, N, rough, metal, specular, occl, emit);
     }
-    return float4(shadeWorld(albedo, rough, metal, specular, occl, in.ao, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+    float3 color = shadeWorld(albedo, rough, metal, specular, occl, in.ao, N, Ng, in.world, frame, sky, shadowMap);
+    if (any(emit != 0.0)) {
+        // What the glass shows besides the sky, hazed like the rest: mix(c + e, fog, f) = mix(c, fog, f) + e (1 - f).
+        float camDist = length(frame.cameraPos - in.world);
+        float keep = 1.0 - saturate(length(applyFog(float3(0.0), in.world, camDist, frame)) / max(length(frame.fogColor), 1e-4));
+        color += emit * keep;
+    }
+    return float4(color, 1.0);
 }
 
 // ------------------------------------------------------------------- terrain

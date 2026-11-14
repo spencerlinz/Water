@@ -76,6 +76,9 @@ final class WorldStream {
     private var pCity, pCityShadow, pTerrain, pTerrainShadow, pWater, pInst, pInstShadow: MTLRenderPipelineState!
     private var treeModels: [Model] = []
     private var propModels: [Model] = []
+    /// The buildings' window units, trim and glass (`FacadeStream`), drawn on the chunks drawn in full.
+    private(set) var facades: FacadeStream?
+    private var fullChunks: [Int] = []
 
     // Residency, touched only by the render thread.
     private var chunkMeshes: [[GPUMesh?]]
@@ -157,6 +160,7 @@ final class WorldStream {
         treeModels = CityModel.treeModels.map { models.model($0) }
         propModels = city.propModels.map { models.model($0) }
         writeUniforms()
+        facades = FacadeStream(device: device, queue: queue, library: library, city: city)
         print(String(format: "world stream: ground %.2fs, materials %.2fs, rest %.2fs", t1.timeIntervalSince(t0), t2.timeIntervalSince(t1), Date().timeIntervalSince(t2)))
         // Every region's far mesh straight away: they are small, and they are what is drawn until anything better is ready.
         lock.lock()
@@ -553,7 +557,7 @@ final class WorldStream {
     var isSettled: Bool {
         lock.lock()
         defer { lock.unlock() }
-        return pending.isEmpty && inFlight.isEmpty && completed.isEmpty
+        return pending.isEmpty && inFlight.isEmpty && completed.isEmpty && (facades?.isSettled ?? true)
     }
 
     // MARK: per frame
@@ -628,6 +632,7 @@ final class WorldStream {
         stats.instances = 0
         sceneDraws.removeAll(keepingCapacity: true)
         shadowDraws = [[], []]
+        fullChunks.removeAll(keepingCapacity: true)
         let frustum = Frustum(viewProj)
         let cps = city.chunksPerSide
         let rps = cps / WorldStream.regionSize
@@ -683,6 +688,7 @@ final class WorldStream {
                     } else {
                         stats.fallbacks += 1
                     }
+                    if drawn == 0 { fullChunks.append(chunk) }
                     if drawn >= 0 {
                         lastUsed[chunk] = frameIndex
                         if d < WorldStream.treeModelRange && !c.trees.isEmpty { treeChunks.append(chunk) }
@@ -747,6 +753,8 @@ final class WorldStream {
         selectNodes(eye: eye, frustum: frustum)
         nodeBuffer = upload(nodes)
         stats.terrainNodes = nodes.count
+
+        facades?.prepare(eye: eye, viewProj: viewProj, full: fullChunks, shadowReach: cascadeReach.first ?? 60)
 
         // Instances of trees and props.
         sceneInstances = gatherInstances(treeChunks: treeChunks, propChunks: propChunks, eye: eye, frustum: frustum)
@@ -846,6 +854,7 @@ final class WorldStream {
             stats.drawCalls += 1
             stats.triangles += d.count / 3
         }
+        facades?.encodeShadow(enc, cascade: cascade, lightVP: lightVP)
         enc.setRenderPipelineState(pInstShadow)
         for batch in shadowInstances[cascade] {
             enc.setVertexBuffer(batch.model.vertexBuffer, offset: 0, index: 0)
@@ -887,6 +896,11 @@ final class WorldStream {
             stats.drawCalls += 1
             stats.triangles += d.count / 3
         }
+        if let f = facades {
+            f.encodeScene(enc)
+            stats.drawCalls += f.stats.drawCalls
+            stats.triangles += f.stats.triangles
+        }
         enc.setRenderPipelineState(pInst)
         for batch in sceneInstances {
             enc.setVertexBuffer(batch.model.vertexBuffer, offset: 0, index: 0)
@@ -910,6 +924,7 @@ final class WorldStream {
 
     /// The lake and the pool, over everything opaque. The depth test is the renderer's read-only one.
     func encodeWater(_ enc: MTLRenderCommandEncoder) {
+        facades?.encodeGlass(enc, cityUniforms: uniforms)
         enc.setRenderPipelineState(pWater)
         enc.setCullMode(.none)
         enc.setFragmentBuffer(uniforms, offset: 0, index: 3)

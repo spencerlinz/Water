@@ -35,6 +35,8 @@ extension CityModel {
 /// Turns a chunk of the city into triangles.
 struct CityMesher {
     let city: CityModel
+    /// Whether chunks carry their trees as simple shapes (only when the vegetation's models are missing).
+    static var simpleTrees = true
 
     func build(chunk: Int, lod: CityLOD) -> CityMeshData {
         var m = CityMeshData()
@@ -62,7 +64,7 @@ struct CityMesher {
             }
         }
         m.treeStart = m.indices.count
-        if lod != .full {
+        if lod != .full && CityMesher.simpleTrees {
             for i in c.trees {
                 let t = city.trees[i]
                 if lod == .far && t.kind == 4 { continue }

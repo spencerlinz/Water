@@ -1,0 +1,166 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream vegetation tools"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "ls_rock_b_lod1"
+  }
+ ],
+ "meshes": [
+  {
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2,
+      "_AO": 3,
+      "_WIND": 4
+     },
+     "indices": 5,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "rock",
+   "doubleSided": false,
+   "pbrMetallicRoughness": {
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.9,
+    "baseColorTexture": {
+     "index": 0
+    }
+   },
+   "extras": {
+    "kind": "solid",
+    "roughness": 0.9,
+    "twoSided": false
+   },
+   "normalTexture": {
+    "index": 1
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  }
+ ],
+ "images": [
+  {
+   "uri": "../textures/limestone_diff.jpg"
+  },
+  {
+   "uri": "../textures/limestone_nor.jpg"
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 124800,
+   "uri": "ls_rock_b_lod1.bin"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 28800,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 28800,
+   "byteLength": 28800,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 57600,
+   "byteLength": 19200,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 76800,
+   "byteLength": 9600,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 86400,
+   "byteLength": 28800,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 115200,
+   "byteLength": 9600,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2400,
+   "type": "VEC3",
+   "min": [
+    -3.3586370944976807,
+    0.0,
+    -3.351228952407837
+   ],
+   "max": [
+    3.3476033210754395,
+    2.5611684322357178,
+    3.3499999046325684
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2400,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2400,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 2400,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 2400,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5125,
+   "count": 2400,
+   "type": "SCALAR"
+  }
+ ]
+}

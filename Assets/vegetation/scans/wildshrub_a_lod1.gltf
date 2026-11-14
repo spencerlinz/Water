@@ -1,0 +1,169 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream vegetation tools"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "wildshrub_a_lod1"
+  }
+ ],
+ "meshes": [
+  {
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2,
+      "_AO": 3,
+      "_WIND": 4
+     },
+     "indices": 5,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "leaf",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.7,
+    "baseColorTexture": {
+     "index": 0
+    }
+   },
+   "extras": {
+    "kind": "leaf",
+    "roughness": 0.7,
+    "translucency": 0.55,
+    "alphaCutoff": 0.45
+   },
+   "normalTexture": {
+    "index": 1
+   },
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.45
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  }
+ ],
+ "images": [
+  {
+   "uri": "../textures/shrub_02_diff.png"
+  },
+  {
+   "uri": "../textures/shrub_02_nor.jpg"
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 126516,
+   "uri": "wildshrub_a_lod1.bin"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 29196,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 29196,
+   "byteLength": 29196,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 58392,
+   "byteLength": 19464,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 77856,
+   "byteLength": 9732,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 87588,
+   "byteLength": 29196,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 116784,
+   "byteLength": 9732,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2433,
+   "type": "VEC3",
+   "min": [
+    -0.6421974897384644,
+    0.0,
+    -0.8147259950637817
+   ],
+   "max": [
+    0.6547821760177612,
+    1.689145803451538,
+    0.8043212890625
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2433,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2433,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 2433,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 2433,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5125,
+   "count": 2433,
+   "type": "SCALAR"
+  }
+ ]
+}

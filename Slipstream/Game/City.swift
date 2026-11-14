@@ -224,7 +224,7 @@ struct CityBeam {
 
 struct CityTree {
     var position: float3
-    /// 0 live oak, 1 cedar, 2 cypress, 3 small tree, 4 bush
+    /// A `TreeSpecies`: 0 live oak, 1 Ashe juniper, 2 bald cypress, 3 crepe myrtle, 4 bush, 5 cedar elm, 6 pecan, 7 palm
     var kind: UInt8
     var scale: Float
     var yaw: Float
@@ -572,29 +572,16 @@ final class CityModel {
     }
 
     static func treeHeight(_ t: CityTree) -> Float {
-        switch t.kind {
-        case 0: return 10 * t.scale * 0.8
-        case 1: return 13.3 * t.scale
-        case 2: return 10.5 * t.scale
-        case 3: return 4.75 * t.scale
-        default: return 1.05 * t.scale
-        }
+        (TreeSpecies(rawValue: t.kind) ?? .liveOak).size.height * t.scale
     }
 
     static func treeRadius(_ t: CityTree) -> Float {
-        switch t.kind {
-        case 0: return 6.9 * t.scale * 1.1
-        case 1: return 4.3 * t.scale
-        case 2: return 1.8 * t.scale
-        case 3: return 3.75 * t.scale
-        default: return 2 * t.scale
-        }
+        (TreeSpecies(rawValue: t.kind) ?? .liveOak).size.radius * t.scale
     }
 
-    /// The transform a tree is drawn with: live oaks are spread wider than they are tall.
+    /// The transform a tree is drawn with.
     static func treeMatrix(_ t: CityTree) -> float4x4 {
-        let s = t.kind == 0 ? float3(t.scale * 1.1, t.scale * 0.8, t.scale * 1.1) : float3(repeating: t.scale)
-        return float4x4(translation: t.position) * float4x4(rotationY: t.yaw) * float4x4(scale: s)
+        float4x4(translation: t.position) * float4x4(rotationY: t.yaw) * float4x4(scale: float3(repeating: t.scale))
     }
 
     /// Registers all collision with a world: every solid box, and a trunk for each tree.
@@ -602,9 +589,9 @@ final class CityModel {
         for b in boxes where b.flags & CityBox.solid != 0 {
             world.addSolid(b.aabb, metal: b.mat.isMetal)
         }
-        for t in trees where t.kind <= 3 {
-            let r: Float = t.kind == 0 ? 0.35 * t.scale : 0.22 * t.scale
-            let h: Float = t.kind == 0 ? 3.2 * t.scale : 2.6 * t.scale
+        for t in trees {
+            guard let trunk = (TreeSpecies(rawValue: t.kind) ?? .liveOak).trunk else { continue }
+            let r = trunk.radius * t.scale, h = trunk.height * t.scale
             world.addSolid(AABB(min: t.position - float3(r, 0.3, r), max: t.position + float3(r, h, r)))
         }
     }

@@ -1,0 +1,772 @@
+import Foundation
+import Metal
+import QuartzCore
+import simd
+
+/// Draws the big map's trees, shrubs, weeds, grass and limestone (`WorldStream` owns one and calls it each frame).
+///
+/// - **Trees** come in three levels: the full mesh (bark and alpha-cut leaf cards) close up, a lighter mesh (the limbs
+///   and a third of the cards, bigger) further out, and an impostor past that: a card facing the eye showing the tree
+///   as seen from that direction, blended from three of 64 views baked from the tree itself at launch. Levels
+///   cross-fade by dithering over a few metres, each pixel drawn by one level or the other, so nothing pops. Every
+///   tree on the map has its impostor in one instanced draw; the GPU drops the ones closer than the impostor range.
+/// - **Shrubs, weeds and flowers** are scattered from the cover map (by hashing where they stand, the same on every
+///   Mac): yard shrubs along house foundations, wild shrubs at park edges, roadsides and under trees, weeds and
+///   dandelions in the grass.
+/// - **Grass** is drawn as cards round the camera, worked out on the GPU from a grid that moves with the eye, only where
+///   the ground is grass, dry grass or turf and nothing stands on it (a mask built from the city's boxes), thinning and
+///   shrinking into the ground from 30 to 45 m.
+/// - **Limestone**: the Hill Country boulders and ledges, drawn in place of their props out to a kilometre.
+/// Wind sways it all in the vertex shaders.
+final class Vegetation {
+    struct Model {
+        let lod0: VegMesh
+        let lod1: VegMesh
+        var impostorLayer: Int = -1
+    }
+    struct Stats {
+        var meshInstances = 0
+        var impostors = 0
+        var grassCells = 0
+        var scatter = 0
+        var drawCalls = 0
+        var triangles = 0
+        var prepareMs: Double = 0
+    }
+    private(set) var stats = Stats()
+
+    let device: MTLDevice
+    let city: CityModel
+    private var models: [Model] = []
+    /// For each `TreeSpecies`, the models it may be drawn with (a missing species falls back to another).
+    private var speciesModels: [[Int]] = []
+    private var yardShrubs: [Int] = [], wildShrubs: [Int] = [], smallPlants: [Int] = []
+    /// Prop model index (the city's) to vegetation model, for the limestone drawn in place of props.
+    private(set) var propModel: [Int: Int] = [:]
+
+    private var pVeg, pVegShadow, pImp, pImpShadow, pGrass: MTLRenderPipelineState!
+    private var dsWrite: MTLDepthStencilState!
+
+    // Impostors.
+    static let frames = 8
+    static let frameSize = 64
+    private var impAlbedo: MTLTexture?
+    private var impNormal: MTLTexture?
+    private var impLayers: MTLBuffer?
+    private var impInstances: MTLBuffer?
+    private var impCount = 0
+
+    // Grass.
+    private var grassCards: MTLTexture?
+    private var grassMask: MTLTexture?
+    static let grassCell: Float = 0.36
+    static let grassFar: Float = 46
+
+    // Scattered plants, by chunk (built in the background).
+    struct Scatter {
+        var position: float3
+        var yaw: Float
+        var scale: Float
+        var model: Int32
+        var range: Float
+    }
+    private var scatter: [[Scatter]] = []
+    private var rocks: [Scatter] = []
+    private var ready = false
+    private let lock = NSLock()
+    private var pendingMask: [UInt8]?
+    private var pendingScatter: [[Scatter]]?
+
+    // Per frame.
+    private var ring: [MTLBuffer] = []
+    private var ringOffset = 0
+    private var frameIndex = 0
+    private let ringSize = 6 << 20
+    private struct Batch {
+        let mesh: VegMesh
+        let buffer: MTLBuffer
+        let offset: Int
+        let count: Int
+    }
+    private var sceneBatches: [Batch] = []
+    private var shadowBatches: [[Batch]] = [[], []]
+    private var frame = VegFrameGPU()
+    private var grassOn = false
+    private var grassCellsPerSide = 0
+    private var drawImpostors = true
+
+    struct VegFrameGPU {
+        var eyeTime = float4.zero
+        var wind = float4(0.8, 0.6, 1, 1)
+        var lightDir = float4.zero
+        var imp = float4(140, 160, Float(Vegetation.frames), 1)
+        var grass = float4.zero
+        var grassOrigin = float4.zero
+    }
+    struct VegInstanceGPU {
+        var r0, r1, r2: float4
+        var p: float4
+    }
+    struct ImpInstanceGPU {
+        var posScale: float4
+        var info: float4
+    }
+
+    // Distances, metres (for a tree of 12 m; bigger ones switch further out).
+    static let lod1From: Float = 38, lod1Band: Float = 8
+    static let impFrom: Float = 135, impBand: Float = 20
+
+    init?(device: MTLDevice, queue: MTLCommandQueue, library: MTLLibrary, textures: TextureLibrary, city: CityModel,
+          propNames: [String], propBounds: [AABB]) {
+        self.device = device
+        self.city = city
+        let t0 = Date()
+        bakeLibrary = library
+        guard buildPipelines(library) else { return nil }
+        loadModels(textures: textures, propNames: propNames)
+        guard !models.isEmpty else {
+            print("vegetation: no models (run Tools/build_austin_trees.py)")
+            return nil
+        }
+        for _ in 0..<3 { ring.append(device.makeBuffer(length: ringSize, options: .storageModeShared)!) }
+        bakeImpostors(queue: queue)
+        buildImpostorInstances()
+        loadGrassCards(textures: textures, queue: queue)
+        collectRocks()
+        scatter = [[Scatter]](repeating: [], count: city.chunksPerSide * city.chunksPerSide)
+        let t1 = Date()
+        // The grass mask and the scattered plants take a moment: built off the render thread.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            let started = Date()
+            let (mask, built) = self.buildGrassMask(propBounds: propBounds)
+            let sc = self.buildScatter(mask: mask, built: built)
+            self.lock.lock()
+            self.pendingMask = mask
+            self.pendingScatter = sc
+            self.lock.unlock()
+            print(String(format: "vegetation: grass mask and %d plants in %.2fs", sc.reduce(0) { $0 + $1.count }, Date().timeIntervalSince(started)))
+        }
+        print(String(format: "vegetation: %d models, %d impostor views, %d trees, ready in %.2fs", models.count,
+                     (impAlbedo?.arrayLength ?? 0) * Vegetation.frames * Vegetation.frames, impCount, t1.timeIntervalSince(t0)))
+    }
+
+    /// Whether the grass and scattered plants are in (for screenshots and benchmarks).
+    var isSettled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return ready || pendingMask != nil
+    }
+
+    // MARK: setup
+
+    private func buildPipelines(_ lib: MTLLibrary) -> Bool {
+        func make(_ vs: String, _ fs: String?, color: Bool, attachments: Int = 1) -> MTLRenderPipelineState? {
+            let d = MTLRenderPipelineDescriptor()
+            guard let v = lib.makeFunction(name: vs) else {
+                print("vegetation: no shader \(vs)")
+                return nil
+            }
+            d.vertexFunction = v
+            if let fs { d.fragmentFunction = lib.makeFunction(name: fs) }
+            if color {
+                for k in 0..<attachments { d.colorAttachments[k].pixelFormat = attachments == 1 ? .rgba16Float : .rgba8Unorm }
+            }
+            d.depthAttachmentPixelFormat = .depth32Float
+            do { return try device.makeRenderPipelineState(descriptor: d) } catch {
+                print("vegetation pipeline \(vs) failed: \(error)")
+                return nil
+            }
+        }
+        pVeg = make("veg_vs", "veg_fs", color: true)
+        pVegShadow = make("veg_shadow_vs", "veg_shadow_fs", color: false)
+        pImp = make("imp_vs", "imp_fs", color: true)
+        pImpShadow = make("imp_shadow_vs", "imp_shadow_fs", color: false)
+        pGrass = make("grass_vs", "grass_fs", color: true)
+        let dd = MTLDepthStencilDescriptor()
+        dd.depthCompareFunction = .lessEqual
+        dd.isDepthWriteEnabled = true
+        dsWrite = device.makeDepthStencilState(descriptor: dd)
+        return pVeg != nil && pVegShadow != nil && pImp != nil && pImpShadow != nil && pGrass != nil
+    }
+
+    private func loadModels(textures: TextureLibrary, propNames: [String]) {
+        let trees = VegetationLoader.manifest("trees.json")?["species"] as? [String: Any] ?? [:]
+        let scans = VegetationLoader.manifest("scans.json") ?? [:]
+        // A species fetched from Sketchfab (scans.json) takes the place of the generated one.
+        var species = trees
+        for (k, v) in scans["species"] as? [String: Any] ?? [:] { species[k] = v }
+        func add(_ entry: [String: Any], wind: Float) -> Int? {
+            guard let l0 = entry["lod0"] as? String, let l1 = entry["lod1"] as? String,
+                  let m0 = VegetationLoader.load(l0, device: device, textures: textures, windAmp: wind),
+                  let m1 = VegetationLoader.load(l1, device: device, textures: textures, windAmp: wind) else { return nil }
+            models.append(Model(lod0: m0, lod1: m1))
+            return models.count - 1
+        }
+        speciesModels = [[Int]](repeating: [], count: TreeSpecies.allCases.count)
+        for s in TreeSpecies.allCases {
+            guard let e = species[s.name] as? [String: Any], let variants = e["variants"] as? [[String: Any]] else { continue }
+            let wind: Float = s == .bush ? 0.05 : s == .palm ? 0.5 : s == .cypress || s == .pecan ? 0.4 : 0.3
+            for v in variants {
+                guard let i = add(v, wind: wind) else { continue }
+                // Sketchfab trees are scaled to the species' height; generated ones are made at it.
+                speciesModels[Int(s.rawValue)].append(i)
+            }
+        }
+        // What stands in for a species that isn't there: palms are crepe myrtles until the Sketchfab palm is fetched.
+        let fallback: [TreeSpecies: [TreeSpecies]] = [.palm: [.crepeMyrtle, .liveOak], .cypress: [.pecan, .liveOak], .cedarElm: [.liveOak],
+                                                      .pecan: [.cedarElm, .liveOak], .crepeMyrtle: [.liveOak], .juniper: [.liveOak],
+                                                      .bush: [.crepeMyrtle], .liveOak: [.cedarElm, .pecan]]
+        for s in TreeSpecies.allCases where speciesModels[Int(s.rawValue)].isEmpty {
+            for f in fallback[s] ?? [] where !speciesModels[Int(f.rawValue)].isEmpty {
+                speciesModels[Int(s.rawValue)] = speciesModels[Int(f.rawValue)]
+                print("vegetation: no \(s.name) models, drawn as \(f.name)")
+                break
+            }
+        }
+        yardShrubs = speciesModels[Int(TreeSpecies.bush.rawValue)]
+        for e in scans["shrubs"] as? [[String: Any]] ?? [] { if let i = add(e, wind: 0.08) { wildShrubs.append(i) } }
+        for e in scans["small"] as? [[String: Any]] ?? [] { if let i = add(e, wind: 0.04) { smallPlants.append(i) } }
+        // Limestone in place of the boulder props (same sizes, so their collision still fits) and the new ledges.
+        let rockEntries = scans["rocks"] as? [String: Any] ?? [:]
+        let replace = ["fr_rock_a": "ls_rock_a", "fr_rock_b": "ls_rock_b", "fr_rock_c": "ls_rock_c"]
+        var rockModel: [String: Int] = [:]
+        for (name, e) in rockEntries {
+            if let e = e as? [String: Any], let i = add(e, wind: 0) { rockModel[name] = i }
+        }
+        for (pi, name) in propNames.enumerated() {
+            if let m = rockModel[replace[name] ?? name] { propModel[pi] = m }
+        }
+    }
+
+    /// Bakes each tree's impostor: 8 x 8 views over the upper half of a sphere round it (hemi-octahedral: the views
+    /// spread evenly from level to straight down), its colour, coverage, normal and sky light in each.
+    private func bakeImpostors(queue: MTLCommandQueue) {
+        var treeModels: [Int] = []
+        for s in TreeSpecies.allCases where s != .bush {
+            for m in speciesModels[Int(s.rawValue)] where !treeModels.contains(m) { treeModels.append(m) }
+        }
+        bakeWith(treeModels, queue: queue)
+    }
+
+    private var bakeLibrary: MTLLibrary?
+
+    private func bakeWith(_ treeModels: [Int], queue: MTLCommandQueue) {
+        guard !treeModels.isEmpty, let lib = bakeLibrary else { return }
+        let N = Vegetation.frames, F = Vegetation.frameSize, S = N * F
+        func array(_ format: MTLPixelFormat) -> MTLTexture {
+            let d = MTLTextureDescriptor()
+            d.textureType = .type2DArray
+            d.pixelFormat = format
+            d.width = S
+            d.height = S
+            d.arrayLength = treeModels.count
+            d.mipmapLevelCount = Int(log2(Double(S))) + 1
+            d.usage = [.shaderRead, .renderTarget]
+            d.storageMode = .private
+            return device.makeTexture(descriptor: d)!
+        }
+        impAlbedo = array(.rgba8Unorm)
+        impNormal = array(.rgba8Unorm)
+        let dd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: S, height: S, mipmapped: false)
+        dd.usage = .renderTarget
+        dd.storageMode = .private
+        let depth = device.makeTexture(descriptor: dd)!
+        let pd = MTLRenderPipelineDescriptor()
+        pd.vertexFunction = lib.makeFunction(name: "veg_bake_vs")
+        pd.fragmentFunction = lib.makeFunction(name: "veg_bake_fs")
+        pd.colorAttachments[0].pixelFormat = .rgba8Unorm
+        pd.colorAttachments[1].pixelFormat = .rgba8Unorm
+        pd.depthAttachmentPixelFormat = .depth32Float
+        guard let pBake = try? device.makeRenderPipelineState(descriptor: pd), let cb = queue.makeCommandBuffer() else { return }
+        var layers: [float4] = []
+        for (layer, mi) in treeModels.enumerated() {
+            let mesh = models[mi].lod0
+            let mid = (mesh.boundsMin.y + mesh.boundsMax.y) * 0.5
+            let R = mesh.viewRadius * 1.02
+            layers.append(float4(mid, R, 0, 0))
+            models[mi].impostorLayer = layer
+            let rp = MTLRenderPassDescriptor()
+            rp.colorAttachments[0].texture = impAlbedo
+            rp.colorAttachments[0].slice = layer
+            rp.colorAttachments[1].texture = impNormal
+            rp.colorAttachments[1].slice = layer
+            for k in 0..<2 {
+                rp.colorAttachments[k].loadAction = .clear
+                rp.colorAttachments[k].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+                rp.colorAttachments[k].storeAction = .store
+            }
+            rp.depthAttachment.texture = depth
+            rp.depthAttachment.loadAction = .clear
+            rp.depthAttachment.clearDepth = 1
+            rp.depthAttachment.storeAction = .dontCare
+            guard let enc = cb.makeRenderCommandEncoder(descriptor: rp) else { continue }
+            enc.setRenderPipelineState(pBake)
+            enc.setDepthStencilState(dsWrite)
+            enc.setCullMode(.none)
+            enc.setVertexBuffer(mesh.vertexBuffer, offset: 0, index: 0)
+            let C = float3(0, mid, 0)
+            for j in 0..<N {
+                for i in 0..<N {
+                    let a = Float(i) / Float(N - 1) * 2 - 1, b = Float(j) / Float(N - 1) * 2 - 1
+                    let px = (a + b) * 0.5, pz = (a - b) * 0.5
+                    let D = normalize(float3(px, Swift.max(0, 1 - abs(px) - abs(pz)), pz))
+                    let view = float4x4.lookAt(eye: C + D * R * 2, target: C, up: float3(0, 1, 0))
+                    var vp = float4x4.ortho(left: -R, right: R, bottom: -R, top: R, near: 0.01, far: R * 4) * view
+                    enc.setViewport(MTLViewport(originX: Double(i * F), originY: Double(j * F), width: Double(F), height: Double(F), znear: 0, zfar: 1))
+                    enc.setScissorRect(MTLScissorRect(x: i * F, y: j * F, width: F, height: F))
+                    enc.setVertexBytes(&vp, length: MemoryLayout<float4x4>.stride, index: 1)
+                    for part in mesh.parts {
+                        var m = part.material
+                        enc.setFragmentBytes(&m, length: MemoryLayout<VegMaterialGPU>.stride, index: 2)
+                        enc.setFragmentTexture(part.albedo, index: 0)
+                        enc.drawIndexedPrimitives(type: .triangle, indexCount: part.count, indexType: .uint32, indexBuffer: mesh.indexBuffer,
+                                                  indexBufferOffset: part.start * 4)
+                    }
+                }
+            }
+            enc.endEncoding()
+        }
+        if let blit = cb.makeBlitCommandEncoder() {
+            blit.generateMipmaps(for: impAlbedo!)
+            blit.generateMipmaps(for: impNormal!)
+            blit.endEncoding()
+        }
+        cb.commit()
+        cb.waitUntilCompleted()
+        impLayers = device.makeBuffer(bytes: layers, length: layers.count * MemoryLayout<float4>.stride, options: .storageModeShared)
+    }
+
+    /// Which of its species' models a tree is drawn with: picked by where it stands.
+    @inline(__always) private func modelIndex(_ t: CityTree) -> Int? {
+        let list = speciesModels[Int(Swift.min(t.kind, UInt8(speciesModels.count - 1)))]
+        guard !list.isEmpty else { return nil }
+        return list[Swift.min(list.count - 1, Int(PlaceHash.unit(t.position.x, t.position.z, 7) * Float(list.count)))]
+    }
+
+    /// How much further out a tree changes level than a 12 m one would.
+    @inline(__always) private func sizeFactor(_ m: Model, _ scale: Float) -> Float {
+        simd_clamp(m.lod0.height * scale / 12, 0.75, 1.7)
+    }
+
+    private func buildImpostorInstances() {
+        var list: [ImpInstanceGPU] = []
+        list.reserveCapacity(city.trees.count)
+        for t in city.trees {
+            guard let mi = modelIndex(t), models[mi].impostorLayer >= 0 else { continue }
+            let m = models[mi]
+            list.append(ImpInstanceGPU(posScale: float4(t.position, t.scale),
+                                       info: float4(Float(m.impostorLayer), t.yaw, 1, 1 / sizeFactor(m, t.scale))))
+        }
+        impCount = list.count
+        if !list.isEmpty {
+            impInstances = device.makeBuffer(bytes: list, length: list.count * MemoryLayout<ImpInstanceGPU>.stride, options: .storageModeShared)
+        }
+    }
+
+    private func loadGrassCards(textures: TextureLibrary, queue: MTLCommandQueue) {
+        let names = VegetationLoader.manifest("trees.json")?["grass"] as? [String] ?? []
+        let srcs = names.map { textures.load(VegetationLoader.root.appendingPathComponent($0), srgb: true) }
+        guard !srcs.isEmpty else { return }
+        let size = srcs[0].width
+        let d = MTLTextureDescriptor()
+        d.textureType = .type2DArray
+        d.pixelFormat = srcs[0].pixelFormat
+        d.width = size
+        d.height = size
+        d.arrayLength = srcs.count
+        d.mipmapLevelCount = Int(log2(Double(size))) + 1
+        d.usage = .shaderRead
+        d.storageMode = .private
+        guard let arr = device.makeTexture(descriptor: d), let cb = queue.makeCommandBuffer(), let blit = cb.makeBlitCommandEncoder() else { return }
+        for (i, s) in srcs.enumerated() where s.width == size {
+            blit.copy(from: s, sourceSlice: 0, sourceLevel: 0, to: arr, destinationSlice: i, destinationLevel: 0, sliceCount: 1,
+                      levelCount: Swift.min(s.mipmapLevelCount, arr.mipmapLevelCount))
+        }
+        blit.endEncoding()
+        cb.commit()
+        cb.waitUntilCompleted()
+        grassCards = arr
+    }
+
+    private func collectRocks() {
+        for p in city.props {
+            guard let m = propModel[Int(p.model)] else { continue }
+            rocks.append(Scatter(position: p.position, yaw: p.yaw, scale: p.scale, model: Int32(m), range: 1000))
+        }
+    }
+
+    // MARK: the grass mask and scattered plants
+
+    /// Where grass may grow, a byte a metre: 0 nowhere (paving, water, under anything built), otherwise how tall it
+    /// stands (a little shorter at its edges). Also where something is built, for the shrubs along foundations.
+    private func buildGrassMask(propBounds: [AABB]) -> ([UInt8], [Bool]) {
+        let n = city.coverSize
+        var mask = [UInt8](repeating: 0, count: n * n)
+        var built = [Bool](repeating: false, count: n * n)
+        let water = city.waterLevel + 0.4
+        for j in 0..<n {
+            for i in 0..<n {
+                let k = j * n + i
+                let t = city.cover[k]
+                guard t == GroundType.grass.rawValue || t == GroundType.dryGrass.rawValue || t == GroundType.turf.rawValue else { continue }
+                let x = city.coverOrigin.x + Float(i) + 0.5, z = city.coverOrigin.y + Float(j) + 0.5
+                if city.heightAt(x, z) < water { continue }
+                mask[k] = 255
+            }
+        }
+        func clear(_ x0: Float, _ x1: Float, _ z0: Float, _ z1: Float, mark: Bool) {
+            let i0 = Swift.max(0, Int((x0 - city.coverOrigin.x).rounded(.down))), i1 = Swift.min(n - 1, Int((x1 - city.coverOrigin.x).rounded(.down)))
+            let j0 = Swift.max(0, Int((z0 - city.coverOrigin.y).rounded(.down))), j1 = Swift.min(n - 1, Int((z1 - city.coverOrigin.y).rounded(.down)))
+            guard i0 <= i1, j0 <= j1 else { return }
+            for j in j0...j1 {
+                for i in i0...i1 {
+                    mask[j * n + i] = 0
+                    if mark { built[j * n + i] = true }
+                }
+            }
+        }
+        // Anything standing on the ground or lying just above it: walls, floors, steps, furniture, collision boxes.
+        for b in city.boxes {
+            let c = b.center
+            let g = city.heightAt(c.x, c.z)
+            guard b.min.y < g + 0.9, b.max.y > g - 0.25 else { continue }
+            clear(b.min.x - 0.25, b.max.x + 0.25, b.min.z - 0.25, b.max.z + 0.25, mark: b.max.y > g + 1.2 && (b.max.x - b.min.x) * (b.max.z - b.min.z) > 4)
+        }
+        for p in city.props {
+            guard Int(p.model) < propBounds.count else { continue }
+            let bb = propBounds[Int(p.model)]
+            let r = Swift.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) * 0.5 * p.scale * 0.85
+            if r < 0.15 { continue }
+            clear(p.position.x - r, p.position.x + r, p.position.z - r, p.position.z + r, mark: false)
+        }
+        // Shorter along the edges of paths, beds and walls.
+        var out = mask
+        for j in 1..<(n - 1) {
+            for i in 1..<(n - 1) {
+                let k = j * n + i
+                guard mask[k] > 0 else { continue }
+                if mask[k - 1] == 0 || mask[k + 1] == 0 || mask[k - n] == 0 || mask[k + n] == 0 { out[k] = 120 }
+            }
+        }
+        return (out, built)
+    }
+
+    private func buildScatter(mask: [UInt8], built: [Bool]) -> [[Scatter]] {
+        let n = city.coverSize
+        var out = [[Scatter]](repeating: [], count: city.chunksPerSide * city.chunksPerSide)
+        func put(_ x: Float, _ z: Float, _ list: [Int], _ salt: UInt64, scale: ClosedRange<Float>, range: Float) {
+            guard !list.isEmpty else { return }
+            let u = PlaceHash.unit(x, z, salt), v = PlaceHash.unit(x, z, salt &+ 1), w = PlaceHash.unit(x, z, salt &+ 2)
+            let m = list[Swift.min(list.count - 1, Int(u * Float(list.count)))]
+            let y = city.heightAt(x, z) - 0.05
+            out[city.chunkIndex(x, z)].append(Scatter(position: float3(x, y, z), yaw: v * 6.2832,
+                                                      scale: scale.lowerBound + (scale.upperBound - scale.lowerBound) * w, model: Int32(m), range: range))
+        }
+        func type(_ k: Int) -> UInt8 { city.cover[k] }
+        let paved: Set<UInt8> = [GroundType.asphalt.rawValue, GroundType.sidewalk.rawValue, GroundType.plaza.rawValue, GroundType.parking.rawValue,
+                                 GroundType.dirt.rawValue, GroundType.track.rawValue]
+        for j in 2..<(n - 2) {
+            for i in 2..<(n - 2) {
+                let k = j * n + i
+                let x = city.coverOrigin.x + Float(i) + 0.5, z = city.coverOrigin.y + Float(j) + 0.5
+                let roll = PlaceHash.unit(x, z, 31)
+                if mask[k] > 0 {
+                    // Beside a building: a foundation planting.
+                    if roll < 0.09 && (built[k - 1] || built[k + 1] || built[k - n] || built[k + n]) {
+                        put(x + PlaceHash.unit(x, z, 41) - 0.5, z + PlaceHash.unit(x, z, 42) - 0.5, yardShrubs, 50, scale: 0.4...0.75, range: 220)
+                        continue
+                    }
+                    // A park's edge or a roadside: wild shrubs, a few.
+                    let edge = paved.contains(type(k - 2)) || paved.contains(type(k + 2)) || paved.contains(type(k - 2 * n)) || paved.contains(type(k + 2 * n))
+                    if edge && roll < 0.012 {
+                        let dry = type(k) == GroundType.dryGrass.rawValue
+                        put(x, z, dry || roll < 0.006 ? wildShrubs : yardShrubs, 60, scale: dry ? 0.8...1.3 : 0.45...0.7, range: 200)
+                        continue
+                    }
+                    // Weeds and dandelions in the grass.
+                    if roll > 0.993 && type(k) != GroundType.turf.rawValue {
+                        put(x, z, smallPlants, 70, scale: 0.8...1.5, range: 45)
+                    }
+                } else if type(k) == GroundType.forest.rawValue && roll > 0.996 {
+                    // The cedar brakes' floor: forbs and sprigs, and a wild shrub now and then.
+                    put(x, z, roll > 0.9993 ? wildShrubs : smallPlants, 80, scale: 0.9...1.6, range: roll > 0.9993 ? 200 : 45)
+                }
+            }
+        }
+        // Under trees in the city: a shrub or two in their shade.
+        for t in city.trees where t.kind != TreeSpecies.bush.rawValue {
+            let r = CityModel.treeRadius(t)
+            for s in 0..<2 {
+                let u = PlaceHash.unit(t.position.x, t.position.z, 90 + UInt64(s))
+                guard u < 0.3 else { continue }
+                let a = PlaceHash.unit(t.position.x, t.position.z, 95 + UInt64(s)) * 6.2832
+                let d = r * (0.35 + 0.35 * PlaceHash.unit(t.position.x, t.position.z, 97 + UInt64(s)))
+                let x = t.position.x + cos(a) * d, z = t.position.z + sin(a) * d
+                guard let k = city.coverIndex(x, z) else { continue }
+                let ty = city.cover[k]
+                if mask[k] > 0 {
+                    put(x, z, ty == GroundType.dryGrass.rawValue ? wildShrubs : yardShrubs, 100 + UInt64(s), scale: 0.45...0.8, range: 200)
+                } else if ty == GroundType.forest.rawValue {
+                    put(x, z, wildShrubs, 110 + UInt64(s), scale: 0.8...1.4, range: 200)
+                }
+            }
+        }
+        return out
+    }
+
+    // MARK: per frame
+
+    private func alloc(_ bytes: Int) -> (MTLBuffer, Int)? {
+        let aligned = (ringOffset + 255) & ~255
+        guard aligned + bytes <= ringSize else { return nil }
+        ringOffset = aligned + bytes
+        return (ring[frameIndex % ring.count], aligned)
+    }
+
+    private func upload<T>(_ a: [T]) -> (MTLBuffer, Int)? {
+        let n = a.count * MemoryLayout<T>.stride
+        guard n > 0, let (b, o) = alloc(n) else { return nil }
+        a.withUnsafeBytes { (b.contents() + o).copyMemory(from: $0.baseAddress!, byteCount: n) }
+        return (b, o)
+    }
+
+    /// Works out what to draw from `eye`: which trees at which level, the shrubs, rocks and grass, and what goes into
+    /// each shadow cascade. `planes` are the view frustum's.
+    func prepare(eye: float3, viewProj: float4x4, planes: [float4], cascadeReach: [Float], time: Float) {
+        let started = CACurrentMediaTime()
+        defer { stats.prepareMs = (CACurrentMediaTime() - started) * 1000 }
+        frameIndex += 1
+        ringOffset = 0
+        lock.lock()
+        if let m = pendingMask, let sc = pendingScatter {
+            pendingMask = nil
+            pendingScatter = nil
+            lock.unlock()
+            scatter = sc
+            uploadMask(m)
+            ready = true
+        } else {
+            lock.unlock()
+        }
+        // Zoomed in (a scope), things change level further out: by how much narrower the view is than usual.
+        let f = length(float3(viewProj.columns.0.y, viewProj.columns.1.y, viewProj.columns.2.y))
+        let zoom = simd_clamp(1.0 / (f * tan(Float(74.0 * .pi / 180) * 0.5)), 0.15, 1.0)
+        frame.eyeTime = float4(eye, time)
+        frame.imp = float4(Vegetation.impFrom, Vegetation.impFrom + Vegetation.impBand, Float(Vegetation.frames), zoom)
+        func visible(_ c: float3, _ r: Float) -> Bool {
+            for p in planes {
+                let l = length(float3(p.x, p.y, p.z))
+                if (p.x * c.x + p.y * c.y + p.z * c.z + p.w) / l < -r { return false }
+            }
+            return true
+        }
+        let count = models.count
+        var scene = [[VegInstanceGPU]](repeating: [], count: count * 2)
+        var shadow0 = [[VegInstanceGPU]](repeating: [], count: count * 2)
+        var shadow1 = [[VegInstanceGPU]](repeating: [], count: count * 2)
+        func inst(_ p: float3, _ yaw: Float, _ s: Float, _ lo: Float, _ hi: Float, _ sky: Float, _ phase: Float) -> VegInstanceGPU {
+            let c = cos(yaw) * s, sn = sin(yaw) * s
+            // rotationY: x' = c x + s z, z' = -s x + c z.
+            return VegInstanceGPU(r0: float4(c, 0, sn, p.x), r1: float4(0, s, 0, p.y), r2: float4(-sn, 0, c, p.z), p: float4(lo, hi, sky, phase))
+        }
+        let reach0 = cascadeReach.first ?? 60
+        let reach1 = cascadeReach.count > 1 ? cascadeReach[1] : 400
+        // Trees.
+        let maxRange = (Vegetation.impFrom + Vegetation.impBand) * 1.7 / zoom
+        let cps = city.chunksPerSide
+        let cx0 = Swift.max(0, Int(((eye.x - maxRange + city.half) / CityModel.chunkSize).rounded(.down)))
+        let cx1 = Swift.min(cps - 1, Int(((eye.x + maxRange + city.half) / CityModel.chunkSize).rounded(.down)))
+        let cz0 = Swift.max(0, Int(((eye.z - maxRange + city.half) / CityModel.chunkSize).rounded(.down)))
+        let cz1 = Swift.min(cps - 1, Int(((eye.z + maxRange + city.half) / CityModel.chunkSize).rounded(.down)))
+        var meshCount = 0
+        if cx0 <= cx1 && cz0 <= cz1 {
+            for cz in cz0...cz1 {
+                for cx in cx0...cx1 {
+                    let ci = cz * cps + cx
+                    let chunk = city.chunks[ci]
+                    for t in city.trees[chunk.trees] {
+                        guard let mi = modelIndex(t) else { continue }
+                        let m = models[mi]
+                        let sf = sizeFactor(m, t.scale)
+                        let d = length(t.position - eye) * zoom / sf
+                        let isBush = m.impostorLayer < 0
+                        let f01 = smoothstep(Vegetation.lod1From, Vegetation.lod1From + Vegetation.lod1Band, d)
+                        let far = isBush ? smoothstep(150, 170, d) : smoothstep(Vegetation.impFrom, Vegetation.impFrom + Vegetation.impBand, d)
+                        if far >= 1 { continue }
+                        let h = m.lod0.height * t.scale
+                        let r = Swift.max(h * 0.6, m.lod0.viewRadius * t.scale)
+                        let phase = PlaceHash.unit(t.position.x, t.position.z, 3) * 6.28
+                        let dist = length(t.position - eye)
+                        let inView = visible(t.position + float3(0, h * 0.5, 0), r)
+                        if f01 < 1 {
+                            let i = inst(t.position, t.yaw, t.scale, f01, 2, 1, phase)
+                            if inView { scene[mi * 2].append(i); meshCount += 1 }
+                            if dist < reach0 + r { shadow0[mi * 2].append(i) }
+                        }
+                        if f01 > 0 {
+                            let i = inst(t.position, t.yaw, t.scale, far, f01, 1, phase)
+                            if inView { scene[mi * 2 + 1].append(i); meshCount += 1 }
+                            if dist < reach0 + r { shadow0[mi * 2 + 1].append(i) }
+                        }
+                        // The wide cascade takes the light mesh for every tree short of the impostors.
+                        if dist < reach1 + r { shadow1[mi * 2 + 1].append(inst(t.position, t.yaw, t.scale, far, 2, 1, phase)) }
+                    }
+                    if ready {
+                        for s in scatter[ci] {
+                            let m = models[Int(s.model)]
+                            let d = length(s.position - eye) * zoom
+                            if d > s.range { continue }
+                            let near: Float = s.range < 60 ? 18 : 30
+                            let f01 = smoothstep(near, near + 6, d)
+                            let far = smoothstep(s.range * 0.85, s.range, d)
+                            let r = m.lod0.viewRadius * s.scale
+                            let inView = visible(s.position + float3(0, r * 0.5, 0), r)
+                            let phase = PlaceHash.unit(s.position.x, s.position.z, 5) * 6.28
+                            let big = s.range > 60
+                            if f01 < 1 {
+                                let i = inst(s.position, s.yaw, s.scale, f01, 2, 1, phase)
+                                if inView { scene[Int(s.model) * 2].append(i); meshCount += 1 }
+                                if big && d < reach0 { shadow0[Int(s.model) * 2].append(i) }
+                            }
+                            if f01 > 0 {
+                                let i = inst(s.position, s.yaw, s.scale, far, f01, 1, phase)
+                                if inView { scene[Int(s.model) * 2 + 1].append(i); meshCount += 1 }
+                                if big && d < reach0 { shadow0[Int(s.model) * 2 + 1].append(i) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Limestone.
+        for s in rocks {
+            let m = models[Int(s.model)]
+            let d = length(s.position - eye) * zoom
+            if d > s.range { continue }
+            let f01 = smoothstep(70, 80, d), far = smoothstep(s.range * 0.9, s.range, d)
+            let r = m.lod0.viewRadius * s.scale
+            let i0 = inst(s.position, s.yaw, s.scale, f01, 2, 1, 0), i1 = inst(s.position, s.yaw, s.scale, far, f01, 1, 0)
+            if visible(s.position + float3(0, r * 0.4, 0), r) {
+                if f01 < 1 { scene[Int(s.model) * 2].append(i0) }
+                if f01 > 0 { scene[Int(s.model) * 2 + 1].append(i1) }
+                meshCount += 1
+            }
+            if d < reach0 + r { shadow0[Int(s.model) * 2 + (f01 < 0.5 ? 0 : 1)].append(inst(s.position, s.yaw, s.scale, 0, 2, 1, 0)) }
+            if d < reach1 + r { shadow1[Int(s.model) * 2 + 1].append(inst(s.position, s.yaw, s.scale, 0, 2, 1, 0)) }
+        }
+        func batches(_ lists: [[VegInstanceGPU]]) -> [Batch] {
+            var out: [Batch] = []
+            for (k, list) in lists.enumerated() where !list.isEmpty {
+                let m = models[k / 2]
+                if let (b, o) = upload(list) { out.append(Batch(mesh: k % 2 == 0 ? m.lod0 : m.lod1, buffer: b, offset: o, count: list.count)) }
+            }
+            return out
+        }
+        sceneBatches = batches(scene)
+        shadowBatches = [batches(shadow0), batches(shadow1)]
+        stats.meshInstances = meshCount
+        // Grass: a grid of cells round the eye, while the eye is near the ground.
+        let ground = city.heightAt(eye.x, eye.z)
+        grassOn = ready && grassMask != nil && grassCards != nil && eye.y - ground < Vegetation.grassFar * 0.8
+        if grassOn {
+            let cell = Vegetation.grassCell
+            let n = Int((Vegetation.grassFar * 2 / cell).rounded(.up))
+            grassCellsPerSide = n
+            let ox = (eye.x / cell).rounded(.down) - Float(n / 2), oz = (eye.z / cell).rounded(.down) - Float(n / 2)
+            frame.grass = float4(cell, Float(n), 16, Vegetation.grassFar)
+            frame.grassOrigin = float4(ox, oz, 1, 1)
+            stats.grassCells = n * n
+        } else {
+            stats.grassCells = 0
+        }
+        stats.impostors = impCount
+    }
+
+    private func uploadMask(_ m: [UInt8]) {
+        let n = city.coverSize
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: n, height: n, mipmapped: false)
+        d.usage = .shaderRead
+        d.storageMode = .shared
+        guard let t = device.makeTexture(descriptor: d) else { return }
+        m.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, n, n), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: n) }
+        grassMask = t
+    }
+
+    // MARK: encoding
+
+    private func drawBatches(_ enc: MTLRenderCommandEncoder, _ list: [Batch], shadow: Bool) {
+        for b in list {
+            enc.setVertexBuffer(b.mesh.vertexBuffer, offset: 0, index: 0)
+            enc.setVertexBuffer(b.buffer, offset: b.offset, index: 4)
+            for part in b.mesh.parts {
+                var m = part.material
+                enc.setVertexBytes(&m, length: MemoryLayout<VegMaterialGPU>.stride, index: 2)
+                enc.setFragmentBytes(&m, length: MemoryLayout<VegMaterialGPU>.stride, index: 2)
+                enc.setFragmentTexture(part.albedo, index: 0)
+                if !shadow { enc.setFragmentTexture(part.normal, index: 1) }
+                enc.setCullMode(part.isLeaf || part.material.twoSided > 0.5 ? .none : .back)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: part.count, indexType: .uint32, indexBuffer: b.mesh.indexBuffer,
+                                          indexBufferOffset: part.start * 4, instanceCount: b.count)
+                stats.drawCalls += 1
+                stats.triangles += part.count / 3 * b.count
+            }
+        }
+    }
+
+    func encodeShadow(_ enc: MTLRenderCommandEncoder, cascade: Int, lightVP: float4x4) {
+        if cascade == 0 { stats.drawCalls = 0; stats.triangles = 0 }
+        var vp = lightVP
+        // Toward the sun: against the direction the light's depth grows.
+        let row2 = float3(lightVP.columns.0.z, lightVP.columns.1.z, lightVP.columns.2.z)
+        var vf = frame
+        vf.lightDir = float4(-normalize(row2), 1)
+        enc.setRenderPipelineState(pVegShadow)
+        enc.setVertexBytes(&vp, length: MemoryLayout<float4x4>.stride, index: 1)
+        enc.setVertexBytes(&vf, length: MemoryLayout<VegFrameGPU>.stride, index: 5)
+        if cascade < shadowBatches.count { drawBatches(enc, shadowBatches[cascade], shadow: true) }
+        if cascade == 1, let ib = impInstances, let layers = impLayers, let alb = impAlbedo {
+            enc.setRenderPipelineState(pImpShadow)
+            enc.setCullMode(.none)
+            enc.setVertexBuffer(ib, offset: 0, index: 4)
+            enc.setVertexBuffer(layers, offset: 0, index: 6)
+            enc.setFragmentBytes(&vf, length: MemoryLayout<VegFrameGPU>.stride, index: 5)
+            enc.setFragmentTexture(alb, index: 0)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: impCount)
+            stats.drawCalls += 1
+        }
+        enc.setCullMode(.none)
+    }
+
+    /// The trees, shrubs, rocks and grass, into the scene pass (frame uniforms at buffer 1, sky and shadow map bound).
+    func encodeScene(_ enc: MTLRenderCommandEncoder, cityUniforms: MTLBuffer, heights: MTLTexture, cover: MTLTexture) {
+        var vf = frame
+        enc.setVertexBytes(&vf, length: MemoryLayout<VegFrameGPU>.stride, index: 5)
+        enc.setFragmentBytes(&vf, length: MemoryLayout<VegFrameGPU>.stride, index: 5)
+        enc.setRenderPipelineState(pVeg)
+        drawBatches(enc, sceneBatches, shadow: false)
+        if let ib = impInstances, let layers = impLayers, let alb = impAlbedo, let nrm = impNormal {
+            enc.setRenderPipelineState(pImp)
+            enc.setCullMode(.none)
+            enc.setVertexBuffer(ib, offset: 0, index: 4)
+            enc.setVertexBuffer(layers, offset: 0, index: 6)
+            enc.setFragmentTexture(alb, index: 0)
+            enc.setFragmentTexture(nrm, index: 1)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: impCount)
+            stats.drawCalls += 1
+            stats.triangles += impCount * 2
+        }
+        if grassOn, let mask = grassMask, let cards = grassCards {
+            enc.setRenderPipelineState(pGrass)
+            enc.setCullMode(.none)
+            enc.setVertexBuffer(cityUniforms, offset: 0, index: 3)
+            enc.setVertexTexture(heights, index: 0)
+            enc.setVertexTexture(cover, index: 6)
+            enc.setVertexTexture(mask, index: 8)
+            enc.setFragmentTexture(cards, index: 9)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 12, instanceCount: grassCellsPerSide * grassCellsPerSide)
+            stats.drawCalls += 1
+        }
+        enc.setCullMode(.back)
+    }
+}

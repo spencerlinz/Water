@@ -206,6 +206,8 @@ final class AustinGenerator {
         let t4 = Date()
         forests()
         riversideTrees()
+        assignSpecies()
+        limestone()
         movement()
         layout()
         let t5 = Date()

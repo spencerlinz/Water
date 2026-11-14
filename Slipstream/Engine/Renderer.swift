@@ -205,9 +205,16 @@ final class Renderer {
             print("Shader sources missing from the app bundle")
             return false
         }
-        // The facades' shaders build on these (Shaders/Facades.msl): compiled with them, after them; then the props'.
-        let facadeSource = Bundle.main.url(forResource: "Facades", withExtension: "msl").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
-        let source = shaderSource.replacingOccurrences(of: "#include \"ShaderTypes.h\"", with: headerSource) + "\n" + facadeSource + PropShaders.source
+        var source = shaderSource.replacingOccurrences(of: "#include \"ShaderTypes.h\"", with: headerSource)
+        // Built on the lighting above, in this order: the facades' (Shaders/Facades.msl), the vegetation's
+        // (Shaders/Vegetation.msl), then the props' (PropShaders).
+        if let url = Bundle.main.url(forResource: "Facades", withExtension: "msl"), let facades = try? String(contentsOf: url, encoding: .utf8) {
+            source += "\n" + facades
+        }
+        if let vegURL = Bundle.main.url(forResource: "Vegetation", withExtension: "msl"), let veg = try? String(contentsOf: vegURL, encoding: .utf8) {
+            source += "\n" + veg
+        }
+        source += PropShaders.source
         let lib: MTLLibrary
         do {
             lib = try device.makeLibrary(source: source, options: nil)
@@ -688,7 +695,7 @@ final class Renderer {
             shadowParams = float4(29, 0.03, texel1 * 1.6, 0)
             shadowDepthBias = float2(0.06 / (back0 * 2), (0.25 + texel1) / (back1 * 2))
             cascadeReach = [r0 + 40, r1 + 200]
-            ws.prepare(eye: f.eye, viewProj: viewProj, cascades: [c0, c1], cascadeReach: cascadeReach)
+            ws.prepare(eye: f.eye, viewProj: viewProj, cascades: [c0, c1], cascadeReach: cascadeReach, time: f.time)
         }
         let hasViewModel = !f.vmItems.isEmpty || !f.vmSkins.isEmpty
         let vmShadow = viewModelShadowMatrix(f, forward: forward)

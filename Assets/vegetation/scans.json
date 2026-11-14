@@ -1,0 +1,170 @@
+{
+ "species": {},
+ "shrubs": [
+  {
+   "name": "wildshrub_a",
+   "lod0": "scans/wildshrub_a_lod0.gltf",
+   "lod1": "scans/wildshrub_a_lod1.gltf",
+   "height": 1.6885335762053728,
+   "radius": 0.8205035030841827,
+   "kind": "plant"
+  },
+  {
+   "name": "wildshrub_b",
+   "lod0": "scans/wildshrub_b_lod0.gltf",
+   "lod1": "scans/wildshrub_b_lod1.gltf",
+   "height": 1.5065443040803075,
+   "radius": 0.63994500041008,
+   "kind": "plant"
+  },
+  {
+   "name": "wildshrub_c",
+   "lod0": "scans/wildshrub_c_lod0.gltf",
+   "lod1": "scans/wildshrub_c_lod1.gltf",
+   "height": 1.3147666081786156,
+   "radius": 1.1425312161445618,
+   "kind": "plant"
+  },
+  {
+   "name": "wildshrub_d",
+   "lod0": "scans/wildshrub_d_lod0.gltf",
+   "lod1": "scans/wildshrub_d_lod1.gltf",
+   "height": 1.2291911728680134,
+   "radius": 0.5489751994609833,
+   "kind": "plant"
+  }
+ ],
+ "small": [
+  {
+   "name": "forb_a",
+   "lod0": "scans/forb_a_lod0.gltf",
+   "lod1": "scans/forb_a_lod1.gltf",
+   "height": 0.40278536453843117,
+   "radius": 0.10031192004680634,
+   "kind": "plant"
+  },
+  {
+   "name": "forb_b",
+   "lod0": "scans/forb_b_lod0.gltf",
+   "lod1": "scans/forb_b_lod1.gltf",
+   "height": 0.35250383109087124,
+   "radius": 0.09215152263641357,
+   "kind": "plant"
+  },
+  {
+   "name": "forb_c",
+   "lod0": "scans/forb_c_lod0.gltf",
+   "lod1": "scans/forb_c_lod1.gltf",
+   "height": 0.3043947910191491,
+   "radius": 0.05657791905105114,
+   "kind": "plant"
+  },
+  {
+   "name": "sprig_a",
+   "lod0": "scans/sprig_a_lod0.gltf",
+   "lod1": "scans/sprig_a_lod1.gltf",
+   "height": 0.2227684911340475,
+   "radius": 0.2916175676509738,
+   "kind": "plant"
+  },
+  {
+   "name": "weed_a",
+   "lod0": "scans/weed_a_lod0.gltf",
+   "lod1": "scans/weed_a_lod1.gltf",
+   "height": 0.07238444220274687,
+   "radius": 0.14545688033103943,
+   "kind": "plant"
+  },
+  {
+   "name": "weed_b",
+   "lod0": "scans/weed_b_lod0.gltf",
+   "lod1": "scans/weed_b_lod1.gltf",
+   "height": 0.06816567259375006,
+   "radius": 0.09926804900169373,
+   "kind": "plant"
+  },
+  {
+   "name": "weed_c",
+   "lod0": "scans/weed_c_lod0.gltf",
+   "lod1": "scans/weed_c_lod1.gltf",
+   "height": 0.054890246712602675,
+   "radius": 0.07170410454273224,
+   "kind": "plant"
+  },
+  {
+   "name": "dandelion_a",
+   "lod0": "scans/dandelion_a_lod0.gltf",
+   "lod1": "scans/dandelion_a_lod1.gltf",
+   "height": 0.10099374875426292,
+   "radius": 0.08498996496200562,
+   "kind": "plant"
+  },
+  {
+   "name": "dandelion_b",
+   "lod0": "scans/dandelion_b_lod0.gltf",
+   "lod1": "scans/dandelion_b_lod1.gltf",
+   "height": 0.055295831873081625,
+   "radius": 0.07180706970393658,
+   "kind": "plant"
+  },
+  {
+   "name": "dandelion_c",
+   "lod0": "scans/dandelion_c_lod0.gltf",
+   "lod1": "scans/dandelion_c_lod1.gltf",
+   "height": 0.16427242662757635,
+   "radius": 0.12874623760581017,
+   "kind": "plant"
+  }
+ ],
+ "rocks": {
+  "ls_ledge_a": {
+   "name": "ls_ledge_a",
+   "lod0": "scans/ls_ledge_a_lod0.gltf",
+   "lod1": "scans/ls_ledge_a_lod1.gltf",
+   "height": 4.301262731372118,
+   "radius": 2.4548965763252526,
+   "kind": "rock"
+  },
+  "ls_ledge_b": {
+   "name": "ls_ledge_b",
+   "lod0": "scans/ls_ledge_b_lod0.gltf",
+   "lod1": "scans/ls_ledge_b_lod1.gltf",
+   "height": 4.301262731372118,
+   "radius": 1.4594696811987822,
+   "kind": "rock"
+  },
+  "ls_ledge_c": {
+   "name": "ls_ledge_c",
+   "lod0": "scans/ls_ledge_c_lod0.gltf",
+   "lod1": "scans/ls_ledge_c_lod1.gltf",
+   "height": 4.281395583084566,
+   "radius": 1.4323473024956523,
+   "kind": "rock"
+  },
+  "ls_rock_a": {
+   "name": "ls_rock_a",
+   "lod0": "scans/ls_rock_a_lod0.gltf",
+   "lod1": "scans/ls_rock_a_lod1.gltf",
+   "height": 1.8300000000000003,
+   "radius": 2.1,
+   "kind": "rock"
+  },
+  "ls_rock_b": {
+   "name": "ls_rock_b",
+   "lod0": "scans/ls_rock_b_lod0.gltf",
+   "lod1": "scans/ls_rock_b_lod1.gltf",
+   "height": 2.56,
+   "radius": 3.35,
+   "kind": "rock"
+  },
+  "ls_rock_c": {
+   "name": "ls_rock_c",
+   "lod0": "scans/ls_rock_c_lod0.gltf",
+   "lod1": "scans/ls_rock_c_lod1.gltf",
+   "height": 0.8899999999999999,
+   "radius": 1.1200000000000003,
+   "kind": "rock"
+  }
+ },
+ "sketchfab": []
+}

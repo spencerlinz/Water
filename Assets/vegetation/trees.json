@@ -1,0 +1,192 @@
+{
+ "species": {
+  "liveoak": {
+   "variants": [
+    {
+     "name": "liveoak_a",
+     "lod0": "trees/liveoak_a_lod0.gltf",
+     "lod1": "trees/liveoak_a_lod1.gltf",
+     "height": 11.875565528869629,
+     "radius": 10.832030296325684
+    },
+    {
+     "name": "liveoak_b",
+     "lod0": "trees/liveoak_b_lod0.gltf",
+     "lod1": "trees/liveoak_b_lod1.gltf",
+     "height": 11.79949951171875,
+     "radius": 10.410462379455566
+    },
+    {
+     "name": "liveoak_c",
+     "lod0": "trees/liveoak_c_lod0.gltf",
+     "lod1": "trees/liveoak_c_lod1.gltf",
+     "height": 11.821951866149902,
+     "radius": 11.045279502868652
+    }
+   ],
+   "source": "generated"
+  },
+  "cedarelm": {
+   "variants": [
+    {
+     "name": "cedarelm_a",
+     "lod0": "trees/cedarelm_a_lod0.gltf",
+     "lod1": "trees/cedarelm_a_lod1.gltf",
+     "height": 14.13001823425293,
+     "radius": 7.411522388458252
+    },
+    {
+     "name": "cedarelm_b",
+     "lod0": "trees/cedarelm_b_lod0.gltf",
+     "lod1": "trees/cedarelm_b_lod1.gltf",
+     "height": 14.254904747009277,
+     "radius": 7.249917507171631
+    },
+    {
+     "name": "cedarelm_c",
+     "lod0": "trees/cedarelm_c_lod0.gltf",
+     "lod1": "trees/cedarelm_c_lod1.gltf",
+     "height": 14.29289436340332,
+     "radius": 7.324381351470947
+    }
+   ],
+   "source": "generated"
+  },
+  "pecan": {
+   "variants": [
+    {
+     "name": "pecan_a",
+     "lod0": "trees/pecan_a_lod0.gltf",
+     "lod1": "trees/pecan_a_lod1.gltf",
+     "height": 20.411619186401367,
+     "radius": 9.277286529541016
+    },
+    {
+     "name": "pecan_b",
+     "lod0": "trees/pecan_b_lod0.gltf",
+     "lod1": "trees/pecan_b_lod1.gltf",
+     "height": 20.412511825561523,
+     "radius": 9.549091339111328
+    },
+    {
+     "name": "pecan_c",
+     "lod0": "trees/pecan_c_lod0.gltf",
+     "lod1": "trees/pecan_c_lod1.gltf",
+     "height": 20.90862274169922,
+     "radius": 9.495088577270508
+    }
+   ],
+   "source": "generated"
+  },
+  "juniper": {
+   "variants": [
+    {
+     "name": "juniper_a",
+     "lod0": "trees/juniper_a_lod0.gltf",
+     "lod1": "trees/juniper_a_lod1.gltf",
+     "height": 9.95721435546875,
+     "radius": 5.3660759925842285
+    },
+    {
+     "name": "juniper_b",
+     "lod0": "trees/juniper_b_lod0.gltf",
+     "lod1": "trees/juniper_b_lod1.gltf",
+     "height": 9.608981132507324,
+     "radius": 5.20100212097168
+    },
+    {
+     "name": "juniper_c",
+     "lod0": "trees/juniper_c_lod0.gltf",
+     "lod1": "trees/juniper_c_lod1.gltf",
+     "height": 9.904898643493652,
+     "radius": 5.072204113006592
+    }
+   ],
+   "source": "generated"
+  },
+  "crepemyrtle": {
+   "variants": [
+    {
+     "name": "crepemyrtle_a",
+     "lod0": "trees/crepemyrtle_a_lod0.gltf",
+     "lod1": "trees/crepemyrtle_a_lod1.gltf",
+     "height": 7.382107257843018,
+     "radius": 3.8574142456054688
+    },
+    {
+     "name": "crepemyrtle_b",
+     "lod0": "trees/crepemyrtle_b_lod0.gltf",
+     "lod1": "trees/crepemyrtle_b_lod1.gltf",
+     "height": 7.405646324157715,
+     "radius": 4.110825538635254
+    },
+    {
+     "name": "crepemyrtle_c",
+     "lod0": "trees/crepemyrtle_c_lod0.gltf",
+     "lod1": "trees/crepemyrtle_c_lod1.gltf",
+     "height": 7.551194667816162,
+     "radius": 4.138832092285156
+    }
+   ],
+   "source": "generated"
+  },
+  "cypress": {
+   "variants": [
+    {
+     "name": "cypress_a",
+     "lod0": "trees/cypress_a_lod0.gltf",
+     "lod1": "trees/cypress_a_lod1.gltf",
+     "height": 22.737167358398438,
+     "radius": 6.519052505493164
+    },
+    {
+     "name": "cypress_b",
+     "lod0": "trees/cypress_b_lod0.gltf",
+     "lod1": "trees/cypress_b_lod1.gltf",
+     "height": 22.392431259155273,
+     "radius": 7.009583950042725
+    },
+    {
+     "name": "cypress_c",
+     "lod0": "trees/cypress_c_lod0.gltf",
+     "lod1": "trees/cypress_c_lod1.gltf",
+     "height": 22.96832847595215,
+     "radius": 6.787806034088135
+    }
+   ],
+   "source": "generated"
+  },
+  "bush": {
+   "variants": [
+    {
+     "name": "bush_a",
+     "lod0": "trees/bush_a_lod0.gltf",
+     "lod1": "trees/bush_a_lod1.gltf",
+     "height": 2.1927084922790527,
+     "radius": 1.6667912006378174
+    },
+    {
+     "name": "bush_b",
+     "lod0": "trees/bush_b_lod0.gltf",
+     "lod1": "trees/bush_b_lod1.gltf",
+     "height": 2.1834371089935303,
+     "radius": 1.7619295120239258
+    },
+    {
+     "name": "bush_c",
+     "lod0": "trees/bush_c_lod0.gltf",
+     "lod1": "trees/bush_c_lod1.gltf",
+     "height": 2.2339560985565186,
+     "radius": 1.6919610500335693
+    }
+   ],
+   "source": "generated"
+  }
+ },
+ "grass": [
+  "textures/grass_0.png",
+  "textures/grass_1.png",
+  "textures/grass_2.png",
+  "textures/grass_3.png"
+ ]
+}

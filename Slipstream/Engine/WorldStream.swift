@@ -81,6 +81,8 @@ final class WorldStream {
     private var fullChunks: [Int] = []
     /// The props, drawn by their own renderer (LODs, fades) rather than as the plain instances below.
     private(set) var props: PropField?
+    /// Trees, shrubs, grass and limestone (`Vegetation.swift`); without its assets, the simple trees below.
+    private(set) var vegetation: Vegetation?
 
     // Residency, touched only by the render thread.
     private var chunkMeshes: [[GPUMesh?]]
@@ -159,8 +161,13 @@ final class WorldStream {
         let t2 = Date()
         buildTerrainGrid()
         buildNodeLevels()
-        treeModels = CityModel.treeModels.map { models.model($0) }
         props = PropField(device: device, library: library, textures: textures, models: models, city: city)
+        // The props are drawn by PropField, so `propModels` stays empty (the plain instances path draws nothing);
+        // the vegetation only needs their sizes, to keep grass and shrubs out from under them.
+        vegetation = Vegetation(device: device, queue: queue, library: library, textures: textures, city: city,
+                                propNames: city.propModels, propBounds: city.propModels.map { models.model($0).bounds })
+        if vegetation == nil { treeModels = CityModel.treeModels.map { models.model($0) } }
+        CityMesher.simpleTrees = vegetation == nil
         writeUniforms()
         facades = FacadeStream(device: device, queue: queue, library: library, city: city)
         print(String(format: "world stream: ground %.2fs, materials %.2fs, rest %.2fs", t1.timeIntervalSince(t0), t2.timeIntervalSince(t1), Date().timeIntervalSince(t2)))
@@ -486,6 +493,12 @@ final class WorldStream {
     }
 
     private func upload(_ data: CityMeshData, ranges: [Int: Range<Int>] = [:]) -> GPUMesh? {
+        // A chunk (or region) with nothing of its own to draw, only trees, which `Vegetation` draws: an empty mesh, so it
+        // counts as built and isn't asked for again every frame.
+        if data.indices.isEmpty, vegetation != nil, let vb = device.makeBuffer(length: 64, options: .storageModeShared),
+           let ib = device.makeBuffer(length: 64, options: .storageModeShared) {
+            return GPUMesh(vb: vb, ib: ib, indexCount: 0, treeStart: 0, bytes: 128, chunkRanges: ranges)
+        }
         guard !data.indices.isEmpty,
               let vb = device.makeBuffer(bytes: data.vertices, length: data.vertices.count * MemoryLayout<CityVertex>.stride, options: .storageModeShared),
               let ib = device.makeBuffer(bytes: data.indices, length: data.indices.count * 4, options: .storageModeShared) else { return nil }
@@ -559,7 +572,7 @@ final class WorldStream {
     var isSettled: Bool {
         lock.lock()
         defer { lock.unlock() }
-        return pending.isEmpty && inFlight.isEmpty && completed.isEmpty && (facades?.isSettled ?? true)
+        return pending.isEmpty && inFlight.isEmpty && completed.isEmpty && (facades?.isSettled ?? true) && (vegetation?.isSettled ?? true)
     }
 
     // MARK: per frame
@@ -622,7 +635,7 @@ final class WorldStream {
 
     /// Works out what to draw this frame from `eye` with `viewProj`, and into each shadow cascade; asks for what is
     /// missing. Never waits.
-    func prepare(eye: float3, viewProj: float4x4, cascades: [float4x4], cascadeReach: [Float]) {
+    func prepare(eye: float3, viewProj: float4x4, cascades: [float4x4], cascadeReach: [Float], time: Float = 0) {
         let started = CACurrentMediaTime()
         defer { stats.prepareMs = (CACurrentMediaTime() - started) * 1000 }
         frameIndex += 1
@@ -761,6 +774,7 @@ final class WorldStream {
         sceneInstances = gatherInstances(treeChunks: treeChunks, propChunks: propChunks, eye: eye, frustum: frustum)
         shadowInstances = [0, 1].map { ci in gatherInstances(treeChunks: shadowTreeChunks[ci], propChunks: ci == 0 ? propChunks : [], eye: eye, frustum: nil) }
         props?.prepare(eye: eye, viewProj: viewProj)
+        vegetation?.prepare(eye: eye, viewProj: viewProj, planes: frustum.planes, cascadeReach: cascadeReach, time: time)
 
         stats.chunksResident = chunkMeshes.reduce(0) { $0 + ($1[0] != nil ? 1 : 0) + ($1[1] != nil ? 1 : 0) }
         stats.regionsResident = regionMeshes.reduce(0) { $0 + ($1 != nil ? 1 : 0) }
@@ -801,13 +815,13 @@ final class WorldStream {
                           light: float4(0, 0, 0, ao))
         }
         let r2 = WorldStream.treeModelRange * WorldStream.treeModelRange
-        for chunk in treeChunks {
+        for chunk in treeChunks where vegetation == nil {
             for t in city.trees[city.chunks[chunk].trees] {
                 let d = t.position - eye
                 if dot(d, d) > r2 { continue }
                 let h = CityModel.treeHeight(t)
                 if let f = frustum, !f.test(sphere: t.position + float3(0, h * 0.5, 0), Swift.max(h, CityModel.treeRadius(t))) { continue }
-                perTree[Int(t.kind)].append(instance(CityModel.treeMatrix(t), ao: 0.85))
+                perTree[Swift.min(Int(t.kind), treeModels.count - 1) == Int(t.kind) ? Int(t.kind) : (t.kind == TreeSpecies.palm.rawValue ? 3 : 0)].append(instance(CityModel.treeMatrix(t), ao: 0.85))
             }
         }
         let p2 = WorldStream.propRange * WorldStream.propRange
@@ -815,6 +829,7 @@ final class WorldStream {
             for p in city.props[city.chunks[chunk].props] {
                 let d = p.position - eye
                 if dot(d, d) > p2 { continue }
+                if let veg = vegetation, veg.propModel[Int(p.model)] != nil { continue }
                 let model = propModels[Int(p.model)]
                 let small = model.bounds.size.y < 1.2
                 if small && dot(d, d) > p2 * 0.25 { continue }
@@ -872,6 +887,7 @@ final class WorldStream {
                 stats.triangles += sub.indexCount / 3 * batch.count
             }
         }
+        vegetation?.encodeShadow(enc, cascade: cascade, lightVP: lightVP)
     }
 
     /// Draws the ground, the city and the near trees and props. The frame uniforms (buffer 1), sky (texture 3) and
@@ -927,6 +943,11 @@ final class WorldStream {
             }
         }
         props?.encodeScene(enc)
+        if let veg = vegetation {
+            veg.encodeScene(enc, cityUniforms: uniforms, heights: heightTex, cover: coverTex)
+            stats.drawCalls += veg.stats.drawCalls
+            stats.triangles += veg.stats.triangles
+        }
     }
 
     /// The lake and the pool, over everything opaque. The depth test is the renderer's read-only one.

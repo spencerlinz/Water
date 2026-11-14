@@ -1,0 +1,491 @@
+// ======================================================================= vegetation (Engine/Vegetation.swift)
+// Appended to Shaders.msl when the library is compiled: it uses that file's lighting (brdf, shadowAt, skyAmbient,
+// applyFog, perturb) and the shared types.
+//
+// Trees, shrubs and rocks are drawn as meshes close up (two levels of detail), trees as impostors further off
+// (baked at launch from the near mesh into 8 x 8 views over the upper half of a sphere), grass as camera-centred
+// cards. Levels cross-fade by dithering: over a few metres, each pixel of the tree is drawn by one level or the
+// other, never both and never neither.
+
+struct VegVertex {
+    packed_float3 pos;
+    packed_float3 nrm;
+    packed_float2 uv;
+    float ao;
+    packed_float3 wind;   // x sway weight, y flutter weight, z phase
+};
+
+struct VegInstance {
+    float4 r0, r1, r2;    // rows of the 3x4 transform
+    float4 p;             // x, y: drawn where fadeLo <= dither < fadeHi; z sky light; w wind phase
+};
+
+struct VegFrame {
+    float4 eyeTime;       // xyz eye, w seconds
+    float4 wind;          // xy direction, z strength, w gustiness
+    float4 lightDir;      // xyz: toward the sun (for impostors in the shadow pass), w 1 in a shadow pass
+    float4 imp;           // x, y: impostors fade in from x to y metres; z frames per side; w lod distance scale
+    float4 grass;         // x cell size, y cells per side, z fade start, w fade end
+    float4 grassOrigin;   // xy world cell index of the grid's corner, z grass height scale, w 1 if grass drawn
+};
+
+struct VegMaterial {
+    float kind;           // 0 bark, 1 leaf card, 2 solid (rock)
+    float translucency;
+    float alphaCut;
+    float windAmp;        // metres of sway at the tips, at scale 1
+    float twoSided;
+    float normalStrength;
+    float pad0, pad1;
+};
+
+struct ImpInstance {
+    float4 posScale;      // xyz foot of the tree, w scale
+    float4 info;          // x layer (variant), y yaw, z sky light, w unused
+};
+
+struct ImpLayer {
+    float4 dims;          // x height of the centre of its views (model units), y their radius, z, w unused
+};
+
+static float ditherAt(float2 px) {
+    // Interleaved gradient noise: even, with no visible pattern at a glance.
+    return fract(52.9829189 * fract(dot(px, float2(0.06711056, 0.00583715))));
+}
+
+static float3 windOffset(float3 world, float3 w, float3 n, float phase, float amp, float scale, constant VegFrame &vf) {
+    float t = vf.eyeTime.w;
+    float ph = w.z * 6.2831 + phase;
+    float gust = 0.6 + vf.wind.w * 0.4 * sin(t * 0.31 + phase * 1.7 + world.x * 0.004) * sin(t * 0.17 + 1.3 + world.z * 0.003);
+    float2 dir = vf.wind.xy;
+    // The whole branch leans downwind a little and rocks about that.
+    float sway = w.x * (0.35 + sin(t * 1.05 + ph) * 0.55 + sin(t * 1.93 + ph * 1.31) * 0.2) * amp * scale * gust * vf.wind.z;
+    float3 off = float3(dir.x, 0.0, dir.y) * sway;
+    off.y -= abs(sway) * 0.15 * w.x;
+    // Leaves flutter on their own, quicker.
+    float flutter = w.y * sin(t * 6.3 + ph * 7.0 + world.x * 0.9 + world.z * 0.7) * 0.03 * gust * vf.wind.z;
+    return off + n * flutter * min(scale, 1.5);
+}
+
+struct VegOut {
+    float4 position [[position]];
+    float3 world;
+    float3 normal;
+    float2 uv;
+    float ao;
+    float2 fade [[flat]];
+};
+
+static VegOut vegTransform(constant VegVertex &v, VegInstance I, constant VegMaterial &mat, constant VegFrame &vf, float4x4 vp) {
+    float4 p = float4(v.pos, 1.0);
+    float3 world = float3(dot(I.r0, p), dot(I.r1, p), dot(I.r2, p));
+    float3 n = float3(dot(I.r0.xyz, float3(v.nrm)), dot(I.r1.xyz, float3(v.nrm)), dot(I.r2.xyz, float3(v.nrm)));
+    float scale = length(I.r0.xyz);
+    n /= max(scale, 1e-4);
+    if (mat.windAmp > 0.0) world += windOffset(world, float3(v.wind), n, I.p.w, mat.windAmp, scale, vf);
+    VegOut o;
+    o.position = vp * float4(world, 1.0);
+    o.world = world;
+    o.normal = n;
+    o.uv = float2(v.uv);
+    o.ao = v.ao * I.p.z;
+    o.fade = I.p.xy;
+    return o;
+}
+
+vertex VegOut veg_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                     constant VegVertex *verts [[buffer(0)]],
+                     constant FrameUniforms &frame [[buffer(1)]],
+                     constant VegMaterial &mat [[buffer(2)]],
+                     constant VegInstance *inst [[buffer(4)]],
+                     constant VegFrame &vf [[buffer(5)]]) {
+    return vegTransform(verts[vid], inst[iid], mat, vf, frame.viewProj);
+}
+
+vertex VegOut veg_shadow_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                            constant VegVertex *verts [[buffer(0)]],
+                            constant float4x4 &lightVP [[buffer(1)]],
+                            constant VegMaterial &mat [[buffer(2)]],
+                            constant VegInstance *inst [[buffer(4)]],
+                            constant VegFrame &vf [[buffer(5)]]) {
+    return vegTransform(verts[vid], inst[iid], mat, vf, lightVP);
+}
+
+// Alpha of a cut-out, kept from thinning away as the texture gets smaller in the distance.
+static float cutoutAlpha(texture2d<float> tex, float2 uv, float a) {
+    float lod = tex.calculate_unclamped_lod(linearRepeat, uv);
+    return a * (1.0 + max(lod, 0.0) * 0.28);
+}
+
+fragment void veg_shadow_fs(VegOut in [[stage_in]],
+                            constant VegMaterial &mat [[buffer(2)]],
+                            texture2d<float> albedo [[texture(0)]]) {
+    float d = ditherAt(in.position.xy);
+    if (d < in.fade.x || d >= in.fade.y) discard_fragment();
+    if (mat.kind == 1.0) {
+        float a = albedo.sample(linearRepeat, in.uv).a;
+        if (cutoutAlpha(albedo, in.uv, a) < mat.alphaCut) discard_fragment();
+    }
+}
+
+// Light on foliage: the sun wrapped a little round the crown, the sun through the leaves when they are between it
+// and the eye, the sky, and the haze.
+static float3 shadeFoliage(float3 albedo, float3 N, float3 world, float ao, float translucency, float rough,
+                           constant FrameUniforms &frame, texture2d<float> sky, depth2d_array<float> shadowMap, float3 shadowPos) {
+    float3 toCam = frame.cameraPos - world;
+    float camDist = length(toCam);
+    float3 V = toCam / max(camDist, 1e-4);
+    float3 L = frame.sunDir;
+    float shadow = shadowAt(shadowPos, N, L, camDist, frame, shadowMap);
+    float NoL = dot(N, L);
+    float wrap = saturate((NoL + 0.35) / 1.35);
+    float3 color = albedo / M_PI_F * frame.sunColor * wrap * shadow;
+    float NoV = clamp(abs(dot(N, V)), 1e-3, 1.0);
+    color += brdf(L, frame.sunColor, N, V, NoV, rough, float3(0.03), float3(0.0), 1.0) * shadow * 0.6;
+    // Through the leaves: strongest looking toward the sun.
+    float back = pow(saturate(dot(-V, L)), 4.0) * 0.9 + saturate(-NoL) * 0.35;
+    color += albedo * albedo * 2.2 * frame.sunColor * back * translucency * shadow * mix(0.4, 1.0, ao) / M_PI_F;
+    float3 ambient = skyAmbient(N, sky) * frame.ambient;
+    color += albedo * ambient * ao;
+    return applyFog(color, world, camDist, frame);
+}
+
+fragment float4 veg_fs(VegOut in [[stage_in]], bool front [[front_facing]],
+                       constant FrameUniforms &frame [[buffer(1)]],
+                       constant VegMaterial &mat [[buffer(2)]],
+                       texture2d<float> albedoTex [[texture(0)]],
+                       texture2d<float> normalTex [[texture(1)]],
+                       texture2d<float> sky [[texture(3)]],
+                       depth2d_array<float> shadowMap [[texture(4)]]) {
+    float d = ditherAt(in.position.xy);
+    if (d < in.fade.x || d >= in.fade.y) discard_fragment();
+    float4 base = albedoTex.sample(linearRepeat, in.uv);
+    float3 Ng = normalize(in.normal);
+    if (mat.kind == 1.0) {
+        if (cutoutAlpha(albedoTex, in.uv, base.a) < mat.alphaCut) discard_fragment();
+        // Crown-shaped normals, with a little of the leaves' own relief.
+        float3 ts = normalTex.sample(linearRepeat, in.uv).xyz * 2.0 - 1.0;
+        float3 N = perturb(Ng, in.world, in.uv, ts, 0.35 * mat.normalStrength);
+        return float4(shadeFoliage(base.rgb, N, in.world, in.ao, mat.translucency, 0.5, frame, sky, shadowMap, in.world + Ng * 0.05), 1.0);
+    }
+    if (mat.twoSided > 0.5 && !front) Ng = -Ng;
+    float3 ts = normalTex.sample(linearRepeat, in.uv).xyz * 2.0 - 1.0;
+    float3 N = perturb(Ng, in.world, in.uv, ts, mat.normalStrength);
+    float rough = mat.kind == 2.0 ? 0.85 : 0.9;
+    return float4(shadeWorld(base.rgb, rough, 0.0, 0.5, 1.0, in.ao, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+}
+
+// ------------------------------------------------------------------------------- impostor baking
+
+struct BakeOut {
+    float4 position [[position]];
+    float3 normal;
+    float2 uv;
+    float ao;
+};
+
+vertex BakeOut veg_bake_vs(uint vid [[vertex_id]],
+                           constant VegVertex *verts [[buffer(0)]],
+                           constant float4x4 &viewProj [[buffer(1)]]) {
+    constant VegVertex &v = verts[vid];
+    BakeOut o;
+    o.position = viewProj * float4(float3(v.pos), 1.0);
+    o.normal = float3(v.nrm);
+    o.uv = float2(v.uv);
+    o.ao = v.ao;
+    return o;
+}
+
+struct BakeTargets {
+    float4 albedo [[color(0)]];
+    float4 normal [[color(1)]];
+};
+
+fragment BakeTargets veg_bake_fs(BakeOut in [[stage_in]], bool front [[front_facing]],
+                                 constant VegMaterial &mat [[buffer(2)]],
+                                 texture2d<float> albedoTex [[texture(0)]]) {
+    float4 base = albedoTex.sample(linearRepeat, in.uv);
+    // The views are small: keep the leaves' coverage as their texture shrinks, or only the branches would be left.
+    if (mat.kind == 1.0 && cutoutAlpha(albedoTex, in.uv, base.a) * 1.15 < mat.alphaCut) discard_fragment();
+    float3 n = normalize(in.normal);
+    BakeTargets t;
+    // Colour and normal are stored premultiplied by coverage (1 here, 0 where nothing was drawn), so their mip levels
+    // stay right; the normal's w is sky light.
+    t.albedo = float4(base.rgb, 1.0);
+    t.normal = float4(n * 0.5 + 0.5, in.ao);
+    return t;
+}
+
+// ------------------------------------------------------------------------------------ impostors
+
+struct ImpOut {
+    float4 position [[position]];
+    float3 world;
+    float2 uv;
+    float3 shadowPos [[flat]];
+    float4 weights [[flat]];          // xyz weights of three views
+    uint4 frames [[flat]];            // xyz frame indices, w layer
+    float2 yawSky [[flat]];
+    float fade [[flat]];
+};
+
+static ImpOut impostorVertex(uint vid, ImpInstance I, constant ImpLayer *layers, float3 eye, float3 viewFrom, bool useViewFrom,
+                             constant VegFrame &vf, float4x4 vp) {
+    ImpOut o;
+    float s = I.posScale.w;
+    uint layer = uint(I.info.x);
+    float4 L = layers[layer].dims;
+    float3 foot = I.posScale.xyz;
+    float3 C = foot + float3(0.0, L.x * s, 0.0);
+    float R = L.y * s;
+    float dist = length(eye - foot) * vf.imp.w;
+    float g = smoothstep(vf.imp.x, vf.imp.y, dist);
+    o.fade = g;
+    if (g <= 0.0) {
+        o.position = float4(0.0, 0.0, -2.0, 1.0);
+        return o;
+    }
+    float3 D = useViewFrom ? viewFrom : normalize(eye - C);
+    // Into the tree's own frame (it was turned by its yaw about y).
+    float yaw = I.info.y;
+    float c = cos(yaw), sn = sin(yaw);
+    float3 Dl = float3(c * D.x - sn * D.z, max(D.y, 0.0), sn * D.x + c * D.z);
+    Dl = normalize(Dl + float3(0.0, 1e-4, 0.0));
+    float2 p = Dl.xz / (abs(Dl.x) + abs(Dl.y) + abs(Dl.z));
+    float2 uv = float2(p.x + p.y, p.x - p.y) * 0.5 + 0.5;
+    float N = vf.imp.z;
+    float2 grid = clamp(uv, 0.0, 1.0) * (N - 1.0);
+    float2 cell = clamp(floor(grid), 0.0, N - 2.0);
+    float2 f = grid - cell;
+    uint i0 = uint(cell.y * N + cell.x);
+    uint iX = i0 + 1, iZ = i0 + uint(N), iXZ = i0 + uint(N) + 1;
+    if (f.x + f.y < 1.0) {
+        o.frames = uint4(i0, iX, iZ, layer);
+        o.weights = float4(1.0 - f.x - f.y, f.x, f.y, 0.0);
+    } else {
+        o.frames = uint4(iXZ, iZ, iX, layer);
+        o.weights = float4(f.x + f.y - 1.0, 1.0 - f.x, 1.0 - f.y, 0.0);
+    }
+    // Far off, and in the shadow map, the nearest view alone: three cost three times the texture reads.
+    if (useViewFrom || dist > 320.0) {
+        float3 w = o.weights.xyz;
+        uint best = w.x >= w.y && w.x >= w.z ? o.frames.x : (w.y >= w.z ? o.frames.y : o.frames.z);
+        o.frames = uint4(best, best, best, layer);
+        o.weights = float4(1.0, 0.0, 0.0, 0.0);
+    }
+    // A card facing the eye, set the views' way up.
+    float3 fwd = -D;
+    float3 right = normalize(cross(fwd, float3(0.0, 1.0, 0.0)));
+    float3 up = cross(right, fwd);
+    float2 corners[6] = {float2(-1, 1), float2(-1, -1), float2(1, -1), float2(-1, 1), float2(1, -1), float2(1, 1)};
+    float2 k = corners[vid];
+    // Brought half the crown's radius toward the eye, so the ground in front doesn't cut its foot.
+    float3 world = C + (right * k.x + up * k.y) * R + D * (useViewFrom ? 0.0 : R * 0.5);
+    o.position = vp * float4(world, 1.0);
+    o.world = world;
+    o.uv = float2(k.x * 0.5 + 0.5, 0.5 - k.y * 0.5);
+    o.shadowPos = C;
+    o.yawSky = float2(yaw, I.info.z);
+    return o;
+}
+
+vertex ImpOut imp_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                     constant FrameUniforms &frame [[buffer(1)]],
+                     constant ImpInstance *inst [[buffer(4)]],
+                     constant VegFrame &vf [[buffer(5)]],
+                     constant ImpLayer *layers [[buffer(6)]]) {
+    return impostorVertex(vid, inst[iid], layers, vf.eyeTime.xyz, float3(0.0), false, vf, frame.viewProj);
+}
+
+vertex ImpOut imp_shadow_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                            constant float4x4 &lightVP [[buffer(1)]],
+                            constant ImpInstance *inst [[buffer(4)]],
+                            constant VegFrame &vf [[buffer(5)]],
+                            constant ImpLayer *layers [[buffer(6)]]) {
+    return impostorVertex(vid, inst[iid], layers, vf.eyeTime.xyz, vf.lightDir.xyz, true, vf, lightVP);
+}
+
+struct ImpSample {
+    float4 albedo;
+    float4 normal;
+};
+
+static ImpSample impSample(ImpOut in, texture2d_array<float> albedoArr, texture2d_array<float> normalArr, float N) {
+    ImpSample s;
+    s.albedo = 0.0;
+    s.normal = 0.0;
+    uint frames[3] = {in.frames.x, in.frames.y, in.frames.z};
+    float w[3] = {in.weights.x, in.weights.y, in.weights.z};
+    float2 uvl = clamp(in.uv, 0.002, 0.998);
+    for (int k = 0; k < 3; ++k) {
+        if (w[k] <= 0.001) continue;
+        float2 fr = float2(float(frames[k] % uint(N)), float(frames[k] / uint(N)));
+        float2 uv = (fr + uvl) / N;
+        s.albedo += albedoArr.sample(linearClamp, uv, in.frames.w) * w[k];
+        s.normal += normalArr.sample(linearClamp, uv, in.frames.w) * w[k];
+    }
+    return s;
+}
+
+fragment void imp_shadow_fs(ImpOut in [[stage_in]],
+                            constant VegFrame &vf [[buffer(5)]],
+                            texture2d_array<float> albedoArr [[texture(0)]]) {
+    float d = ditherAt(in.position.xy);
+    if (d >= in.fade) discard_fragment();
+    float N = vf.imp.z;
+    uint frames[3] = {in.frames.x, in.frames.y, in.frames.z};
+    float w[3] = {in.weights.x, in.weights.y, in.weights.z};
+    float a = 0.0;
+    for (int k = 0; k < 3; ++k) {
+        if (w[k] <= 0.001) continue;
+        float2 fr = float2(float(frames[k] % uint(N)), float(frames[k] / uint(N)));
+        a += albedoArr.sample(linearClamp, (fr + clamp(in.uv, 0.002, 0.998)) / N, in.frames.w).a * w[k];
+    }
+    if (a < 0.45) discard_fragment();
+}
+
+fragment float4 imp_fs(ImpOut in [[stage_in]],
+                       constant FrameUniforms &frame [[buffer(1)]],
+                       constant VegFrame &vf [[buffer(5)]],
+                       texture2d_array<float> albedoArr [[texture(0)]],
+                       texture2d_array<float> normalArr [[texture(1)]],
+                       texture2d<float> sky [[texture(3)]],
+                       depth2d_array<float> shadowMap [[texture(4)]]) {
+    float d = ditherAt(in.position.xy);
+    if (d >= in.fade) discard_fragment();
+    ImpSample s = impSample(in, albedoArr, normalArr, vf.imp.z);
+    float lod = albedoArr.calculate_unclamped_lod(linearClamp, in.uv / vf.imp.z);
+    float a = s.albedo.a * (1.0 + max(lod, 0.0) * 0.3);
+    if (a < 0.5) discard_fragment();
+    float inv = 1.0 / max(s.albedo.a, 1e-3);
+    float3 albedo = s.albedo.rgb * inv;
+    float3 nl = normalize(s.normal.xyz * inv * 2.0 - 1.0);
+    float ao = s.normal.w * inv;
+    float c = cos(in.yawSky.x), sn = sin(in.yawSky.x);
+    float3 N = normalize(float3(c * nl.x + sn * nl.z, nl.y, -sn * nl.x + c * nl.z));
+    float3 sp = in.shadowPos + frame.sunDir * length(in.world - in.shadowPos) * 0.6;
+    return float4(shadeFoliage(albedo, N, in.world, ao * in.yawSky.y, 0.45, 0.55, frame, sky, shadowMap, sp), 1.0);
+}
+
+// ----------------------------------------------------------------------------------------- grass
+
+struct GrassOut {
+    float4 position [[position]];
+    float3 world;
+    float2 uv;
+    float3 tint [[flat]];
+    float layer [[flat]];
+    float sky [[flat]];
+    float3 cardN [[flat]];
+};
+
+static float grassHash(float2 p, float salt) {
+    float3 p3 = fract(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973) + salt * 0.137);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+// The ground's height as its triangles have it (each 2 m square cut corner to corner, as the collision cuts it).
+static float groundHeight(float2 xz, constant CityUniforms &city, texture2d<float> heights) {
+    float2 t = (xz - city.heightOrigin) / city.heightCell;
+    float2 fl = floor(t);
+    float2 f = t - fl;
+    int2 i = int2(fl);
+    float a = terrainHeightAt(heights, i), b = terrainHeightAt(heights, i + int2(1, 0));
+    float c = terrainHeightAt(heights, i + int2(0, 1)), dd = terrainHeightAt(heights, i + int2(1, 1));
+    return f.x > f.y ? a + (b - a) * f.x + (dd - b) * f.y : a + (c - a) * f.y + (dd - c) * f.x;
+}
+
+vertex GrassOut grass_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                         constant FrameUniforms &frame [[buffer(1)]],
+                         constant CityUniforms &city [[buffer(3)]],
+                         constant VegFrame &vf [[buffer(5)]],
+                         texture2d<float> heights [[texture(0)]],
+                         texture2d<float> cover [[texture(6)]],
+                         texture2d<float> mask [[texture(8)]]) {
+    GrassOut o;
+    o.position = float4(0.0, 0.0, -2.0, 1.0);
+    float n = vf.grass.y;
+    float cellSize = vf.grass.x;
+    float2 cellIndex = vf.grassOrigin.xy + float2(float(iid % uint(n)), float(iid / uint(n)));
+    float h1 = grassHash(cellIndex, 1.0), h2 = grassHash(cellIndex, 2.0), h3 = grassHash(cellIndex, 3.0), h4 = grassHash(cellIndex, 4.0);
+    float2 xz = (cellIndex + float2(h1, h2)) * cellSize;
+    float3 eye = vf.eyeTime.xyz;
+    float dist = length(xz - eye.xz);
+    if (dist > vf.grass.w) return o;
+    // Fewer tufts further off, each fading by shrinking into the ground.
+    float keep = mix(1.0, 0.3, smoothstep(vf.grass.z * 0.5, vf.grass.w, dist));
+    if (h3 > keep) return o;
+    float2 c = (xz - city.coverOrigin) / city.coverCell;
+    int size = int(mask.get_width());
+    int2 ci = int2(floor(c));
+    if (ci.x < 0 || ci.y < 0 || ci.x >= size || ci.y >= size) return o;
+    float m = mask.read(uint2(ci)).r;
+    if (m < 0.02) return o;
+    float2 cv = cover.read(uint2(ci)).rg;
+    uint type = uint(cv.r * 255.0 + 0.5);
+    float skyVis = cv.g;
+    // Thinner in deep shade.
+    if (h4 > 0.55 + skyVis * 0.7) return o;
+    float y = groundHeight(xz, city, heights);
+    if (abs(y - eye.y) > vf.grass.w) return o;
+    float fade = smoothstep(vf.grass.w, vf.grass.z, dist);
+    float layer, height, width;
+    float3 tint;
+    float h5 = grassHash(cellIndex, 5.0);
+    if (type == 1u) {           // dry grass: Texas in summer, gone to seed
+        layer = h5 < 0.75 ? 1.0 : 2.0;
+        height = 0.55 + h4 * 0.35;
+        tint = float3(1.0);
+    } else if (type == 12u) {   // turf: a mown field
+        layer = 0.0;
+        height = 0.16 + h4 * 0.06;
+        tint = float3(0.95, 1.0, 0.92);
+    } else {                    // lawn, with weeds and dandelions here and there
+        layer = h5 < 0.86 ? 0.0 : (h5 < 0.94 ? 2.0 : 3.0);
+        height = 0.24 + h4 * 0.14;
+        tint = float3(0.92, 0.95, 0.9);
+    }
+    height *= vf.grassOrigin.z * fade * m;
+    width = height * (1.7 + h1 * 0.6);
+    // Two cards crossed.
+    uint quad = vid / 6u;
+    uint corner = vid % 6u;
+    float2 cc[6] = {float2(-0.5, 0), float2(0.5, 0), float2(0.5, 1), float2(-0.5, 0), float2(0.5, 1), float2(-0.5, 1)};
+    float2 k = cc[corner];
+    float ang = h2 * 3.1416 + float(quad) * 1.5708;
+    float2 axis = float2(cos(ang), sin(ang));
+    float3 base = float3(xz.x, y - 0.04, xz.y);
+    float3 world = base + float3(axis.x, 0.0, axis.y) * k.x * width + float3(0.0, k.y * height, 0.0);
+    // Wind: the tips bend downwind and bob.
+    float t = vf.eyeTime.w;
+    float wave = sin(t * 1.6 + dot(xz, vf.wind.xy) * 0.35 + h1 * 2.0) * 0.6 + sin(t * 3.1 + xz.x * 0.8) * 0.25 + 0.4;
+    float bend = k.y * k.y * height * 0.35 * wave * vf.wind.z;
+    world += float3(vf.wind.x, 0.0, vf.wind.y) * bend;
+    world.y -= abs(bend) * 0.3 * k.y;
+    o.position = frame.viewProj * float4(world, 1.0);
+    o.world = world;
+    o.uv = float2((k.x + 0.5) * 0.98 + 0.01, 1.0 - k.y * 0.98);
+    o.tint = tint;
+    o.layer = layer;
+    o.sky = skyVis;
+    o.cardN = normalize(float3(-axis.y, 0.0, axis.x));
+    return o;
+}
+
+fragment float4 grass_fs(GrassOut in [[stage_in]],
+                         constant FrameUniforms &frame [[buffer(1)]],
+                         texture2d_array<float> cards [[texture(9)]],
+                         texture2d<float> sky [[texture(3)]],
+                         depth2d_array<float> shadowMap [[texture(4)]]) {
+    float4 base = cards.sample(linearClamp, in.uv, uint(in.layer));
+    float lod = cards.calculate_unclamped_lod(linearClamp, in.uv);
+    if (base.a * (1.0 + max(lod, 0.0) * 0.3) < 0.5) discard_fragment();
+    float3 V = normalize(frame.cameraPos - in.world);
+    float3 cn = dot(in.cardN, V) < 0.0 ? -in.cardN : in.cardN;
+    // Mostly up: a lawn is lit as ground, not as a thousand little walls.
+    float3 N = normalize(float3(0.0, 1.0, 0.0) * 0.75 + cn * 0.25);
+    float height = 1.0 - in.uv.y;
+    float ao = mix(0.7, 1.0, height) * mix(0.6, 1.0, in.sky);
+    return float4(shadeFoliage(base.rgb * in.tint, N, in.world, ao, 0.6, 0.6, frame, sky, shadowMap, in.world + float3(0.0, 0.1, 0.0)), 1.0);
+}

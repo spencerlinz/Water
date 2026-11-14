@@ -1,6 +1,9 @@
 import Foundation
 import simd
 
+/// How far West Lake Hills moved from where Austin has it (zero on Austin): added to every Austin coordinate here.
+private var ws: float2 { DecorSections.shift(12) }
+
 /// Section 13: West Lake Hills. West Lake Hills: houses on steep cedar hills in the south-west.
 /// Decorated with the kits in `Decor/Kits/` (catalog: `Docs/decor/`). See `Docs/decor/SECTIONS.md` for the rules.
 ///
@@ -20,7 +23,7 @@ struct S13WestLakeHills: DecorSectionPlan {
 
 private final class WestLakePlan {
     let ctx: DecorContext
-    let hub = float2(-1600, 1000)
+    let hub = float2(-1600 + ws.x, 1000 + ws.y)
     /// Stay under the section budget with room to spare.
     let boxCap = 92_000
     var foot: [WRect] = []
@@ -221,7 +224,7 @@ private final class WestLakePlan {
         }
 
         // New houses going up on cleared lots.
-        let sites: [float2] = [float2(-1700, 1160), float2(-1480, 640), float2(-1850, 1330)]
+        let sites: [float2] = [float2(-1700 + ws.x, 1160 + ws.y), float2(-1480 + ws.x, 640 + ws.y), float2(-1850 + ws.x, 1330 + ws.y)]
         for (i, s) in sites.enumerated() {
             if let r = findFlat(w: 28, d: 24, around: s, radius: 140, sep: 40, score: { p in length(p - s) }) {
                 pick(r)
@@ -232,7 +235,7 @@ private final class WestLakePlan {
         }
 
         // A water tank, a cell mast and a shed on the high ground in the north.
-        if let r = findFlat(w: 16, d: 16, around: float2(-1450, 450), radius: 180, sep: 40, score: highScore) {
+        if let r = findFlat(w: 16, d: 16, around: float2(-1450 + ws.x, 450 + ws.y), radius: 180, sep: 40, score: highScore) {
             pick(r)
             let c = r.center
             KitRooftop.waterTank(ctx.outdoors(c.x - 4, c.y - 4, turn: 0))
@@ -262,7 +265,7 @@ private final class WestLakePlan {
         }
 
         // A trailhead at the south end, where the lanes run out into the greenbelt.
-        let th = float2(-1560, 1480)
+        let th = float2(-1560 + ws.x, 1480 + ws.y)
         if let r = findFlat(w: 18, d: 14, around: th, radius: 160, sep: 30, score: { p in length(p - th) }) {
             pick(r)
             let c = r.center
@@ -278,25 +281,25 @@ private final class WestLakePlan {
 
     func roads() {
         // Utility poles down every lane, cedar-country style.
-        var sz: Float = 375
-        while sz < 1900 {
-            KitStreet.utilityLine(ctx, from: float2(-2030, sz - 5.5), to: float2(-1190, sz - 5.5), spacing: 46)
+        var sz: Float = 375 + ws.y
+        while sz < 1900 + ws.y {
+            KitStreet.utilityLine(ctx, from: float2(-2030 + ws.x, sz - 5.5), to: float2(-1190 + ws.x, sz - 5.5), spacing: 46)
             sz += 150
         }
-        for x in [Float(-1800), -1400] {
-            KitStreet.utilityLine(ctx, from: float2(x + 5.5, 320), to: float2(x + 5.5, 1980), spacing: 52)
+        for x in [Float(-1800) + ws.x, -1400 + ws.x] {
+            KitStreet.utilityLine(ctx, from: float2(x + 5.5, 320 + ws.y), to: float2(x + 5.5, 1980 + ws.y), spacing: 52)
         }
 
         // Cars along the kerb near the middle of the POI.
         ctx.space.allowRoad = true
-        for lane in [Float(825), 975, 1125, 1275, 1425] {
-            KitVehicles.curbParking(ctx, from: float2(-1900, lane + 2.3), to: float2(-1300, lane + 2.3), density: 0.13)
-            KitVehicles.curbParking(ctx, from: float2(-1900, lane - 2.3), to: float2(-1300, lane - 2.3), density: 0.1, reverse: true)
+        for lane in [Float(825) + ws.y, 975 + ws.y, 1125 + ws.y, 1275 + ws.y, 1425 + ws.y] {
+            KitVehicles.curbParking(ctx, from: float2(-1900 + ws.x, lane + 2.3), to: float2(-1300 + ws.x, lane + 2.3), density: 0.13)
+            KitVehicles.curbParking(ctx, from: float2(-1900 + ws.x, lane - 2.3), to: float2(-1300 + ws.x, lane - 2.3), density: 0.1, reverse: true)
         }
         ctx.space.allowRoad = false
 
         // Bee Caves Road: a jam, roadblocks either side of it, bus stops and a roadside market.
-        let b = float2(-1500, 760), cc = float2(-2048, 1080)
+        let b = float2(-1500 + ws.x, 760 + ws.y), cc = float2(-2048 + ws.x, 1080 + ws.y)
         let d = normalize(cc - b)
         let n = float2(-d.y, d.x)
         func road(_ t: Float) -> float2 { b + (cc - b) * t }
@@ -406,7 +409,7 @@ private final class WestLakePlan {
         var made = 0
         while made < 220 && tried < 4000 {
             tried += 1
-            let x = ctx.rng.range(max(b.x0, -2030), min(b.x1, -1190)), z = ctx.rng.range(320, 1990)
+            let x = ctx.rng.range(max(b.x0, -2030 + ws.x), min(b.x1, -1190 + ws.x)), z = ctx.rng.range(320 + ws.y, 1990 + ws.y)
             if !isFree(x, z) { continue }
             // Bias toward the POI: thin out with distance.
             let dist = length(float2(x, z) - hub)

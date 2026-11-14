@@ -232,6 +232,22 @@ down from Mount Bonnell and the UT tower, across the lake, along the greenbelt).
 map screen and the bots' drop choices, and about 16,600 loot spots, more and better at the hot places; the generator
 drops any spot that would be blocked, floating or under a floor. Logos and brand names are left off buildings.
 
+### Austin Compact
+
+`MapID.austinCompact` (`--map austin-compact`; **Austin Compact** in the map list), built by the same generator from
+`Game/Maps/AustinCompactMap.swift`: the same city in about 2 km a side (x −1000…1000, z −1270…800), a quarter of the
+ground, for a closer, quicker royale. Downtown and Sixth Street, the Capitol and Congress Avenue, UT and its stadium,
+I-35's decks, Rainey Street, the lake's middle reach and its bridges, Auditorium Shores and the north end of South
+Congress keep Austin's own coordinates and buildings. The rest is brought in and the empty ground between left out:
+Zilker and Barton Springs sit between Lamar and South First; Barton Creek runs beside Lamar and turns west under the
+MoPac bridge into a short greenbelt canyon; the river bends north past Mount Bonnell on the west edge, with Tarrytown
+between it and Lamar; Mueller's airfield (with a shorter runway) is north-east over I-35 from the stadium; East
+Austin is a strip of warehouses, the railway and bungalows east of I-35; Hyde Park, Riverside, Travis Heights and West
+Lake Hills are a few streets each. 959 buildings, about 7,000 loot spots, the same 20 named places, 11 zip lines and
+11 jump towers. `AustinPlan` holds what differs; the decorating sections whose places moved add the plan's shift for
+them to their coordinates, so on Austin they do exactly what they did. `--map-hash [--map id]` prints a hash of a
+map's city, loot and layout to check a change leaves it as it was.
+
 ### Decoration and wall art
 
 Every one of the 5,604 buildings is furnished, and the streets, parks, lots and roofs are dressed, in two layers
@@ -322,11 +338,12 @@ None of these opens a window.
 | `Slipstream --move-shots <dir>` | First-person frame strips of each move, and third-person strips of the body poses |
 | `Slipstream --royale-sim [--map austin] [--squads N] [--size N] [--pace x] [--seed n]` | A whole match between bots, printed every 30 s: ring, squads and soldiers left, how many are armed and plated, kills; then the winner and the simulation cost per step |
 | `Slipstream --royale-shots <dir> [--map austin]` | Pictures of a match with the HUD: on the ship, skydiving, landed, looting, the full map, first contact, the end |
-| `Slipstream --match-bench [--width w --height h]` | Renders a whole royale match on Austin, every frame, with all 100 soldiers, the HUD and the simulation, and reports frame times by stage (dropship, skydive, early and late rings, spectating) |
-| `Slipstream --frame-bench` | Frame times on the full Austin map along a scripted path: the dropship line, a skydive into downtown, street level, rooftops |
+| `Slipstream --map-hash [--map austin-compact] [--verbose]` | Builds a big map and prints its counts and a hash of its city, loot and layout (with `--verbose`, its zip lines, jump towers and named places) |
+| `Slipstream --match-bench [--width w --height h] [--map austin-compact]` | Renders a whole royale match on Austin (or Austin Compact), every frame, with all 100 soldiers, the HUD and the simulation, and reports frame times by stage (dropship, skydive, early and late rings, spectating) |
+| `Slipstream --frame-bench [--map austin-compact]` | Frame times on the full Austin map (or Austin Compact) along a scripted path: the dropship line, a skydive into downtown, street level, rooftops |
 | `Slipstream --austin-shots <dir>` | The city from a dozen vantage points |
 | `Slipstream --nav-probe <x> <z>` | The bots' navigation grid around a point, as text |
-| `Slipstream --decor-check [section] [--bots secs [--seeds n] [--near]]` | Per section: buildings furnished, boxes, props and loot against the budget, and floors where decoration blocks the way from the doors (must be 0). With `--bots`, bot matches on the decorated map and where bots got stuck, by section; `--near` lists the decoration by each worst spot. Compare with `SLIPSTREAM_NODECOR=1` |
+| `Slipstream --decor-check [section] [--bots secs [--seeds n] [--near]] [--map austin-compact]` | Per section: buildings furnished, boxes, props and loot against the budget, and floors where decoration blocks the way from the doors (must be 0). With `--bots`, bot matches on the decorated map and where bots got stuck, by section; `--near` lists the decoration by each worst spot. Compare with `SLIPSTREAM_NODECOR=1` |
 | `Slipstream --decor-gallery <kit\|all> <dir>` | A kit's pieces on a platform off the map, photographed row by row and piece by piece |
 | `Slipstream --section-shots <1-14\|name> <dir>` | Pictures of one section: from the air, its showcase spots, inside furnished buildings, its streets |
 | `Slipstream --art-shots <dir>` | Close-ups of the wall art placed in the city |

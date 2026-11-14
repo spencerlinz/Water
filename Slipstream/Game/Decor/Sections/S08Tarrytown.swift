@@ -7,7 +7,7 @@ struct S08Tarrytown: DecorSectionPlan {
     let name = "Tarrytown"
 
     /// Tarrytown's heart (the map's point of interest) and the old streets round it.
-    static let heart = float2(-880, -500)
+    static var heart: float2 { AustinPlan.current.kind == .compact ? float2(-690, -420) : float2(-880, -500) }
 
     /// Places worth a picture, noted as the section is decorated.
     final class Notes { var spots: [(label: String, at: float2)] = [] }
@@ -18,7 +18,7 @@ struct S08Tarrytown: DecorSectionPlan {
         let notes = Notes()
         let summit = Self.summit(ctx)
         let hot = hotEstates(ctx, summit: summit)
-        let trailhead = float2(-1460, -860)
+        let trailhead = AustinPlan.current.bonnellRoad
 
         // The hill and the open lots first: they want the open ground.
         decorateSummit(ctx, summit: summit, trailhead: trailhead)
@@ -58,11 +58,12 @@ struct S08Tarrytown: DecorSectionPlan {
 
     /// Where the map put the stone pavilion (the highest spot near the top).
     static func summit(_ ctx: DecorContext) -> float2 {
-        var peak = float2(-1560, -820), best: Float = 0
+        let c0 = AustinPlan.current.bonnell
+        var peak = c0, best: Float = 0
         for dz in stride(from: Float(-60), through: 60, by: 4) {
-            for dx in stride(from: Float(-60), through: 60, by: 4) where ctx.ground(-1560 + dx, -820 + dz) > best {
-                best = ctx.ground(-1560 + dx, -820 + dz)
-                peak = float2(-1560 + dx, -820 + dz)
+            for dx in stride(from: Float(-60), through: 60, by: 4) where ctx.ground(c0.x + dx, c0.y + dz) > best {
+                best = ctx.ground(c0.x + dx, c0.y + dz)
+                peak = float2(c0.x + dx, c0.y + dz)
             }
         }
         return peak

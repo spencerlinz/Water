@@ -154,7 +154,7 @@ enum MatchBench {
     static func run() {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
         let w = RoyaleSim.arg("--width").flatMap(Int.init) ?? 1920, h = RoyaleSim.arg("--height").flatMap(Int.init) ?? 1080
-        let map = GameMap(id: .austin)
+        let map = GameMap(id: RoyaleSim.royaleMap)
         let items = MapBuilder.buildGeometry(map: map, renderer: renderer)
         let game = Game(map: map)
         game.playerAutopilot = true
@@ -224,7 +224,7 @@ enum DropshipShots {
     static func run(directory: String) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        let map = GameMap(id: .austin)
+        let map = GameMap(id: RoyaleSim.royaleMap)
         let items = MapBuilder.buildGeometry(map: map, renderer: renderer)
         let game = Game(map: map)
         game.playerAutopilot = false

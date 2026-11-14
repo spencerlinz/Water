@@ -1,6 +1,9 @@
 import Foundation
 import simd
 
+/// How far East Austin moved from where Austin has it (zero on Austin): added to every Austin coordinate here.
+private var es: float2 { DecorSections.shift(6) }
+
 /// Section 7: East Side. East Austin: warehouses, small shops, homes, the railway.
 /// Decorated with the kits in `Decor/Kits/` (catalog: `Docs/decor/`). See `Docs/decor/SECTIONS.md` for the rules.
 ///
@@ -26,7 +29,7 @@ struct S07EastSide: DecorSectionPlan {
 
 private final class EastSidePlan {
     let ctx: DecorContext
-    let poi = float2(1250, -350)
+    var poi: float2 { float2(1250 + es.x, -350 + es.y) }
 
     init(_ ctx: DecorContext) { self.ctx = ctx }
 
@@ -80,6 +83,8 @@ private final class EastSidePlan {
     }
 
     func rect(_ x0: Float, _ x1: Float, _ z0: Float, _ z1: Float) -> WRect { WRect(x0, x1, z0, z1) }
+    /// A rectangle given in Austin's coordinates, moved with the section.
+    func arect(_ x0: Float, _ x1: Float, _ z0: Float, _ z1: Float) -> WRect { WRect(x0 + es.x, x1 + es.x, z0 + es.y, z1 + es.y) }
 
     /// A loot spot on free ground (checked), outdoors.
     func lootAt(_ x: Float, _ z: Float, tier: Int) {
@@ -104,17 +109,17 @@ private final class EastSidePlan {
         for (id, label) in [(1600, "taproom"), (1612, "music venue"), (1585, "loading dock")] {
             if let r = ctx.buildings.first(where: { $0.id == id }) { showInside(r, floor: 0, part: 0, both: false, label) }
         }
-        look(972, 38, -330, 972, -380, "beer garden")
+        look(972 + es.x, 38, -330 + es.y, 972 + es.x, -380 + es.y, "beer garden")
         if let t = ctx.buildings.first(where: { $0.id == 1600 }) {
             let c = t.center
             ctx.showcase(float3(c.x - 9, t.roofY + 5, c.y - 14), looking: float3(c.x + 3, t.roofY, c.y), "taproom roof")
         }
-        look(1020, 4, -600, 1030, -560, "container corridor")
-        look(1000, 42, -700, 1030, -745, "grain silos")
+        look(1020 + es.x, 4, -600 + es.y, 1030 + es.x, -560 + es.y, "container corridor")
+        look(1000 + es.x, 42, -700 + es.y, 1030 + es.x, -745 + es.y, "grain silos")
         if let c = courts.first {
             ctx.showcase(float3(c.rect.center.x - 14, ctx.ground(c.rect.center.x, c.rect.center.y) + 5, c.rect.z1 + 16), looking: float3(c.rect.center.x, ctx.ground(c.rect.center.x, c.rect.center.y) + 1, c.rect.center.y), "food truck court")
         }
-        look(1250, 110, -150, 1250, -350, "East 7th from the air")
+        look(1250 + es.x, 110, -150 + es.y, 1250 + es.x, -350 + es.y, "East 7th from the air")
     }
 
     // MARK: the warehouse yards
@@ -122,43 +127,43 @@ private final class EastSidePlan {
     /// The big open yards between the warehouse rows, one strip at a time, x 850...1004.
     func warehouseYards() {
         // Y0: building site and a junk lot, north end.
-        _ = KitCover.constructionSite(ctx, rect: rect(860, 912, -896, -846))
-        _ = KitCover.wreckField(ctx, at: float2(950, -870), radius: 16)
-        _ = KitCover.cluster(ctx, at: float2(985, -866), radius: 11, density: 0.8, style: .junk)
+        _ = KitCover.constructionSite(ctx, rect: arect(860, 912, -896, -846))
+        _ = KitCover.wreckField(ctx, at: float2(950 + es.x, -870 + es.y), radius: 16)
+        _ = KitCover.cluster(ctx, at: float2(985 + es.x, -866 + es.y), radius: 11, density: 0.8, style: .junk)
         // Y1: containers, then a service yard of vans and trucks.
-        _ = KitCover.containerYard(ctx, rect: rect(884, 944, -760, -720))
-        _ = KitVehicles.serviceYard(ctx, area: rect(958, 1004, -764, -714), fill: 0.5)
+        _ = KitCover.containerYard(ctx, rect: arect(884, 944, -760, -720))
+        _ = KitVehicles.serviceYard(ctx, area: arect(958, 1004, -764, -714), fill: 0.5)
         // Y2: staging yard by East 12th.
-        _ = KitVehicles.serviceYard(ctx, area: rect(860, 940, -626, -580), fill: 0.45)
-        _ = KitCover.cluster(ctx, at: float2(975, -604), radius: 12, density: 0.9, style: .construction)
+        _ = KitVehicles.serviceYard(ctx, area: arect(860, 940, -626, -580), fill: 0.45)
+        _ = KitCover.cluster(ctx, at: float2(975 + es.x, -604 + es.y), radius: 12, density: 0.9, style: .construction)
         // Y3: the rail-served container yard.
-        _ = KitCover.containerYard(ctx, rect: rect(946, 1004, -502, -462))
-        _ = KitCover.cluster(ctx, at: float2(885, -482), radius: 14, density: 1.0, style: .urban)
+        _ = KitCover.containerYard(ctx, rect: arect(946, 1004, -502, -462))
+        _ = KitCover.cluster(ctx, at: float2(885 + es.x, -482 + es.y), radius: 14, density: 1.0, style: .urban)
         // Y4: the taproom's beer garden, food trucks and a lot.
-        _ = KitNightlife.furnishBeerGarden(ctx, x: 972, z: -378, turn: 0, width: 22, depth: 20)
-        _ = KitVehicles.foodTruckRow(ctx, from: float2(868, -352), to: float2(935, -352), serviceSide: -1)
-        _ = KitVehicles.parkingLot(ctx, area: rect(858, 940, -372, -330), fill: 0.45)
+        _ = KitNightlife.furnishBeerGarden(ctx, x: 972 + es.x, z: -378 + es.y, turn: 0, width: 22, depth: 20)
+        _ = KitVehicles.foodTruckRow(ctx, from: float2(868 + es.x, -352 + es.y), to: float2(935 + es.x, -352 + es.y), serviceSide: -1)
+        _ = KitVehicles.parkingLot(ctx, area: arect(858, 940, -372, -330), fill: 0.45)
         // Y5: the second taproom and the venue's forecourt.
-        _ = KitNightlife.furnishBeerGarden(ctx, x: 973, z: -248, turn: 0, width: 20, depth: 16)
-        _ = KitVehicles.parkingLot(ctx, area: rect(858, 944, -244, -196), fill: 0.5)
+        _ = KitNightlife.furnishBeerGarden(ctx, x: 973 + es.x, z: -248 + es.y, turn: 0, width: 20, depth: 16)
+        _ = KitVehicles.parkingLot(ctx, area: arect(858, 944, -244, -196), fill: 0.5)
         // Y6: the market's lot and stalls.
-        _ = KitVehicles.parkingLot(ctx, area: rect(858, 940, -122, -68), fill: 0.55)
-        _ = KitStreet.cluster(ctx, at: float2(975, -92), radius: 14, theme: 1)
+        _ = KitVehicles.parkingLot(ctx, area: arect(858, 940, -122, -68), fill: 0.55)
+        _ = KitStreet.cluster(ctx, at: float2(975 + es.x, -92 + es.y), radius: 14, theme: 1)
         // Y7: the arts yard.
-        _ = KitStreet.plaza(ctx, rect: rect(870, 995, 18, 72))
+        _ = KitStreet.plaza(ctx, rect: arect(870, 995, 18, 72))
     }
 
     // MARK: the railway
 
     func railway() {
         // Poles along the west side of the line.
-        _ = KitStreet.utilityLine(ctx, from: float2(1038, -880), to: float2(1038, 180), spacing: 42)
+        _ = KitStreet.utilityLine(ctx, from: float2(1038 + es.x, -880 + es.y), to: float2(1038 + es.x, 180 + es.y), spacing: 42)
         // Container yards in the corridor west of the tracks, with the crossings kept clear.
         for (z0, z1) in [(-600.0, -540.0), (-250.0, -190.0)] {
-            _ = KitCover.containerYard(ctx, rect: rect(1016, 1044, Float(z0), Float(z1)))
+            _ = KitCover.containerYard(ctx, rect: arect(1016, 1044, Float(z0), Float(z1)))
         }
         for z in [Float(-820), -740, -440, -380, -110, -60, 40, 120] {
-            _ = KitCover.cluster(ctx, at: float2(1030, z), radius: 9, density: 0.8, style: .junk)
+            _ = KitCover.cluster(ctx, at: float2(1030 + es.x, z + es.y), radius: 9, density: 0.8, style: .junk)
         }
         for z in [Float(-300), -640, 210] { crossing(z) }
     }
@@ -167,7 +172,7 @@ private final class EastSidePlan {
     func crossing(_ z: Float) {
         for sgn: Float in [-1, 1] {
             let zz = z + sgn * 12.5
-            let p = ctx.outdoors(1041.5, zz, turn: sgn > 0 ? 2 : 0)
+            let p = ctx.outdoors(1041.5 + es.x, zz + es.y, turn: sgn > 0 ? 2 : 0)
             guard p.fits(-0.6, 0.6, -0.4, 0.4) else { continue }
             p.reserve(-0.6, 0.6, -0.4, 0.4)
             // The mast, two flashing lamps, the crossbuck and a counterweighted gate arm.
@@ -191,12 +196,12 @@ private final class EastSidePlan {
 
     /// The corners and strips of the East Side where houses have turned into businesses: (centre, radius, how many).
     let hubSpots: [(c: float2, r: Float, n: Int)] = [
-        (float2(1250, -340), 190, 9),   // East 7th, the heart of the POI
-        (float2(1500, -330), 150, 6),   // Pleasant Valley and East 7th
-        (float2(1500, -650), 120, 4),   // Pleasant Valley and East 12th
-        (float2(1190, -640), 120, 3),   // East 12th
-        (float2(1500, 205), 130, 4),    // Pleasant Valley and Cesar Chavez
-        (float2(1250, 205), 120, 3),    // Cesar Chavez
+        (float2(1250 + es.x, -340 + es.y), 190, 9),   // East 7th, the heart of the POI
+        (float2(1500 + es.x, -330 + es.y), 150, 6),   // Pleasant Valley and East 7th
+        (float2(1500 + es.x, -650 + es.y), 120, 4),   // Pleasant Valley and East 12th
+        (float2(1190 + es.x, -640 + es.y), 120, 3),   // East 12th
+        (float2(1500 + es.x, 205 + es.y), 130, 4),    // Pleasant Valley and Cesar Chavez
+        (float2(1250 + es.x, 205 + es.y), 120, 3),    // Cesar Chavez
     ]
     var shops: [(r: BuildingRecord, kind: Shop)] = []
     var courts: [(rect: WRect, label: String)] = []
@@ -320,7 +325,7 @@ private final class EastSidePlan {
     func hubs() {
         shopFronts()
         // Food-truck courts: trucks along one edge of an open lot, tables and carts in front.
-        for (c, label) in [(float2(1250, -345), "court 7th"), (float2(1520, -335), "court PV"), (float2(1500, 190), "court CC")] {
+        for (c, label) in [(float2(1250 + es.x, -345 + es.y), "court 7th"), (float2(1520 + es.x, -335 + es.y), "court PV"), (float2(1500 + es.x, 190 + es.y), "court CC")] {
             if let lot = findLot(46, 24, near: c, radius: 120) {
                 courts.append((lot, label))
                 _ = KitVehicles.foodTruckRow(ctx, from: float2(lot.x0 + 4, lot.z0 + 3), to: float2(lot.x1 - 4, lot.z0 + 3), serviceSide: 1)
@@ -329,11 +334,11 @@ private final class EastSidePlan {
             }
         }
         // A pocket park, a community garden and a building site (the neighbourhood is changing) near the heart.
-        if let lot = findLot(46, 32, near: float2(1330, -430), radius: 170, step: 3) { _ = KitPark.dressPark(ctx, rect: lot, density: 0.7); parks.append(lot) }
-        if let lot = findLot(30, 22, near: float2(1180, -210), radius: 90) { _ = KitYard.backyard(ctx, rect: lot, theme: .garden, density: 1.0) }
-        if let lot = findLot(38, 30, near: float2(1380, -190), radius: 120) { _ = KitCover.constructionSite(ctx, rect: lot); sites.append(lot) }
+        if let lot = findLot(46, 32, near: float2(1330 + es.x, -430 + es.y), radius: 170, step: 3) { _ = KitPark.dressPark(ctx, rect: lot, density: 0.7); parks.append(lot) }
+        if let lot = findLot(30, 22, near: float2(1180 + es.x, -210 + es.y), radius: 90) { _ = KitYard.backyard(ctx, rect: lot, theme: .garden, density: 1.0) }
+        if let lot = findLot(38, 30, near: float2(1380 + es.x, -190 + es.y), radius: 120) { _ = KitCover.constructionSite(ctx, rect: lot); sites.append(lot) }
         // Intersections with a bus stop and corners.
-        for c in [float2(1190, -300), float2(1450, -300), float2(1500, -300), float2(1500, -640), float2(1500, 210)] {
+        for c in [float2(1190 + es.x, -300 + es.y), float2(1450 + es.x, -300 + es.y), float2(1500 + es.x, -300 + es.y), float2(1500 + es.x, -640 + es.y), float2(1500 + es.x, 210 + es.y)] {
             for (dx, dz) in [(1, 1), (-1, 1), (1, -1), (-1, -1)] where ctx.rng.chance(0.6) {
                 _ = KitStreet.streetCorner(ctx, at: c + float2(Float(dx) * 12, Float(dz) * 12), toward: float2(Float(-dx), Float(-dz)))
             }
@@ -345,12 +350,12 @@ private final class EastSidePlan {
 
     func streets() {
         // East 7th, East 12th, Pleasant Valley and Cesar Chavez: both pavements.
-        for z: Float in [-309, -291] { KitStreet.dressSidewalk(ctx, from: float2(1066, z), to: float2(2040, z), density: 0.22) }
-        for z: Float in [-648, -632] { KitStreet.dressSidewalk(ctx, from: float2(1066, z), to: float2(2040, z), density: 0.15) }
-        for x: Float in [1490, 1510] { KitStreet.dressSidewalk(ctx, from: float2(x, -880), to: float2(x, 190), density: 0.2) }
-        for z: Float in [196.5, 223.5] { KitStreet.dressSidewalk(ctx, from: float2(1066, z), to: float2(2040, z), density: 0.25) }
+        for z: Float in [-309, -291] { KitStreet.dressSidewalk(ctx, from: float2(1066 + es.x, z + es.y), to: float2(2040 + es.x, z + es.y), density: 0.22) }
+        for z: Float in [-648, -632] { KitStreet.dressSidewalk(ctx, from: float2(1066 + es.x, z + es.y), to: float2(2040 + es.x, z + es.y), density: 0.15) }
+        for x: Float in [1490, 1510] { KitStreet.dressSidewalk(ctx, from: float2(x + es.x, -880 + es.y), to: float2(x + es.x, 190 + es.y), density: 0.2) }
+        for z: Float in [196.5, 223.5] { KitStreet.dressSidewalk(ctx, from: float2(1066 + es.x, z + es.y), to: float2(2040 + es.x, z + es.y), density: 0.25) }
         // Utility poles down the main residential streets.
-        for sz: Float in [-376, -184, 8] { _ = KitStreet.utilityLine(ctx, from: float2(1066, sz + 7), to: float2(2040, sz + 7), spacing: 52) }
+        for sz: Float in [-376, -184, 8] { _ = KitStreet.utilityLine(ctx, from: float2(1066 + es.x, sz + 7 + es.y), to: float2(2040 + es.x, sz + 7 + es.y), spacing: 52) }
     }
 
     // MARK: houses and blocks
@@ -365,11 +370,11 @@ private final class EastSidePlan {
 
     /// One fight pocket or neighbourhood amenity in the open middle of many of the blocks between the bungalow rows.
     func blockFeatures() {
-        let streetsZ: [Float] = (0..<13).map { -952 + 96 * Float($0) }
-        let segments: [(Float, Float)] = [(1070, 1185), (1195, 1445), (1505, 1705), (1715, 1965), (1975, 2040)]
+        let streetsZ: [Float] = (0..<13).map { -952 + es.y + 96 * Float($0) }
+        let segments: [(Float, Float)] = [(1070, 1185), (1195, 1445), (1505, 1705), (1715, 1965), (1975, 2040)].map { ($0.0 + es.x, $0.1 + es.x) }
         for k in 0..<(streetsZ.count - 1) {
             let zc = (streetsZ[k] + streetsZ[k + 1]) * 0.5
-            if abs(zc + 300) < 45 || abs(zc + 640) < 40 { continue }   // the main roads cut these blocks
+            if abs(zc - es.y + 300) < 45 || abs(zc - es.y + 640) < 40 { continue }   // the main roads cut these blocks
             for (x0, x1) in segments {
                 let nx = x1 - x0 > 200 ? 2 : 1
                 for i in 0..<nx {
@@ -436,7 +441,7 @@ private final class EastSidePlan {
 
     /// A grain elevator beside the tracks: a row of silos and a headhouse, the East Austin skyline's landmark.
     func silos() {
-        guard let lot = findLot(34, 18, near: float2(1030, -745), radius: 70, step: 3) else { return }
+        guard let lot = findLot(34, 18, near: float2(1030 + es.x, -745 + es.y), radius: 70, step: 3) else { return }
         let p = ctx.outdoors(lot.center.x, lot.center.y, turn: 0)
         p.reserve(-17, 17, -9, 9, gap: 0.5)
         let paints: [UInt8] = [CityTint.lightConcrete, CityTint.lightConcrete, CityTint.wall(4)]
@@ -466,16 +471,16 @@ private final class EastSidePlan {
             }
         }
         // Yards (tier 1 where the train is), the corridor, the courts and the shop fronts.
-        scatter(float2(915, -740), 40, 3, tier: 1)
-        scatter(float2(975, -482), 40, 4, tier: 1)
-        scatter(float2(1030, -570), 30, 3, tier: 1)
-        scatter(float2(1030, -220), 30, 3, tier: 1)
-        scatter(float2(1030, -400), 30, 3, tier: 1)
-        scatter(float2(905, -870), 30, 3, tier: 1)
-        scatter(float2(910, -100), 50, 3, tier: 0)
-        scatter(float2(910, -220), 50, 3, tier: 0)
-        scatter(float2(905, -350), 50, 3, tier: 0)
-        scatter(float2(930, 45), 50, 3, tier: 0)
+        scatter(float2(915 + es.x, -740 + es.y), 40, 3, tier: 1)
+        scatter(float2(975 + es.x, -482 + es.y), 40, 4, tier: 1)
+        scatter(float2(1030 + es.x, -570 + es.y), 30, 3, tier: 1)
+        scatter(float2(1030 + es.x, -220 + es.y), 30, 3, tier: 1)
+        scatter(float2(1030 + es.x, -400 + es.y), 30, 3, tier: 1)
+        scatter(float2(905 + es.x, -870 + es.y), 30, 3, tier: 1)
+        scatter(float2(910 + es.x, -100 + es.y), 50, 3, tier: 0)
+        scatter(float2(910 + es.x, -220 + es.y), 50, 3, tier: 0)
+        scatter(float2(905 + es.x, -350 + es.y), 50, 3, tier: 0)
+        scatter(float2(930 + es.x, 45 + es.y), 50, 3, tier: 0)
         for c in courts { scatter(c.rect.center, 18, 3, tier: 0) }
         for (r, _) in shops { scatter(r.center, 20, 1, tier: 0) }
         ctx.rng = rng

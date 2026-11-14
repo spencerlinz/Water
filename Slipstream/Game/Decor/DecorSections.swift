@@ -18,19 +18,24 @@ enum DecorSections {
         S14Greenbelt(),
     ]
 
-    /// Where each section's middle is (nil for the river, which goes by distance from the water).
-    static let anchors: [float2?] = [
-        float2(0, -60), float2(430, -260), float2(0, -790), float2(180, -1220), float2(0, -1800), float2(1400, -1400),
-        float2(1300, -300), float2(-1000, -700), float2(-880, 700), nil, float2(0, 1200), float2(650, 900),
-        float2(-1650, 900), float2(-900, 1700),
-    ]
+    /// Where each section's middle is (nil for the river, which goes by distance from the water), on the map being
+    /// built: Austin's (see `AustinPlan.full`) or Austin Compact's.
+    static var anchors: [float2?] { AustinPlan.current.sectionAnchors }
+
+    /// How far a section's place was moved from where Austin has it (zero on Austin): sections add it to Austin's
+    /// coordinates.
+    static func shift(_ section: Int) -> float2 { AustinPlan.current.sectionShift[section] }
 
     static let river = 9
 
     /// Which section a point is in.
     static func index(_ x: Float, _ z: Float) -> Int {
+        index(x, z, AustinLand.river, anchors)
+    }
+
+    static func index(_ x: Float, _ z: Float, _ riverLine: [float2], _ anchors: [float2?]) -> Int {
         let p = float2(x, z)
-        let (d, _) = AustinLand.distance(p, AustinLand.river)
+        let (d, _) = AustinLand.distance(p, riverLine)
         if d < AustinLand.riverHalfWidth(z) + 60 { return river }
         var best = 0
         var bestD = Float.greatestFiniteMagnitude
@@ -45,15 +50,26 @@ enum DecorSections {
         return best
     }
 
-    /// Each section's bounding rectangle (its ground is the part of that inside the section).
-    static let bounds: [WRect] = {
+    /// Each section's bounding rectangle (its ground is the part of that inside the section), on the map being built.
+    static var bounds: [WRect] {
+        let plan = AustinPlan.current
+        if let b = boundsByMap[plan.name] { return b }
+        let b = makeBounds(plan)
+        boundsByMap[plan.name] = b
+        return b
+    }
+    private static var boundsByMap: [String: [WRect]] = [:]
+
+    private static func makeBounds(_ plan: AustinPlan) -> [WRect] {
+        let riverLine = plan.river, anchors = plan.sectionAnchors
         var lo = [float2](repeating: float2(repeating: .greatestFiniteMagnitude), count: all.count)
         var hi = [float2](repeating: float2(repeating: -.greatestFiniteMagnitude), count: all.count)
-        var z: Float = -2044
-        while z < 2048 {
-            var x: Float = -2044
-            while x < 2048 {
-                let i = index(x, z)
+        let half = plan.half
+        var z: Float = -half + 4
+        while z < half {
+            var x: Float = -half + 4
+            while x < half {
+                let i = index(x, z, riverLine, anchors)
                 lo[i] = simd_min(lo[i], float2(x - 4, z - 4))
                 hi[i] = simd_max(hi[i], float2(x + 4, z + 4))
                 x += 8
@@ -61,7 +77,7 @@ enum DecorSections {
             z += 8
         }
         return (0..<all.count).map { WRect(lo[$0].x, hi[$0].x, lo[$0].y, hi[$0].y) }
-    }()
+    }
 
     /// Finds a section by number (1-14) or by name.
     static func find(_ s: String) -> Int? {

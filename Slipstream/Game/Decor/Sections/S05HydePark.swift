@@ -18,7 +18,7 @@ struct S05HydePark: DecorSectionPlan {
 
 private final class HydeParkDecorator {
     let ctx: DecorContext
-    let village = float2(50, -1760)
+    let village = AustinPlan.current.kind == .compact ? float2(-450, -1150) : float2(50, -1760)
     var shopHouses: [Int: ShopKind] = [:]
 
     enum ShopKind: Int { case grocery, cafe, bar, thrift, books, taproom }

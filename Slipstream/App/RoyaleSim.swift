@@ -10,6 +10,9 @@ enum RoyaleSim {
         return CommandLine.arguments[i + 1]
     }
 
+    /// The battle royale map a tool should use: `--map austin-compact`, or Austin.
+    static var royaleMap: MapID { arg("--map").flatMap(MapID.init(rawValue:)).flatMap { $0.isRoyale ? $0 : nil } ?? .austin }
+
     /// A stand-in layout for a map that has none (the small maps), so the rules can be tried anywhere.
     static func makeTestLayout(_ map: GameMap) -> RoyaleLayout {
         var L = RoyaleLayout()
@@ -159,7 +162,7 @@ enum NavProbe {
     static func run() {
         guard let i = CommandLine.arguments.firstIndex(of: "--nav-probe"), i + 2 < CommandLine.arguments.count,
               let x = Float(CommandLine.arguments[i + 1]), let z = Float(CommandLine.arguments[i + 2]) else { return }
-        let map = GameMap(id: .austin)
+        let map = GameMap(id: RoyaleSim.royaleMap)
         guard let L = map.royale else { return }
         if CommandLine.arguments.count > i + 3, let y = Float(CommandLine.arguments[i + 3]) {
             // With a height too: the fine map round a bot standing there.

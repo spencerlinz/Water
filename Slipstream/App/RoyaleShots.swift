@@ -141,6 +141,8 @@ enum RoyaleShots {
         snap("contact")
         run(1500, until: { r.phase == .ended || !p.alive })
         snap(p.alive ? "end" : "dead")
+        run(1500, until: { r.phase == .ended || game.soldiers.filter { $0.squad == p.squad && !$0.alive }.count >= 2 })
+        snap("map_deaths", map: true)
         run(1500, until: { r.phase == .ended })
         run(1)
         snap("results")

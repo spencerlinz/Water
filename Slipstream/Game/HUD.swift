@@ -20,6 +20,10 @@ final class HUD {
     var portrait: (String) -> MTLTexture? = { _ in nil }
     /// The royale map from above (`MapPicture`), for the minimap and the full map.
     var mapPicture: () -> MTLTexture? = { nil }
+    /// Royale: where squadmates died, and where enemies the squad killed spilled their kit, by soldier.
+    var deathMarks: [Int: DeathMark] = [:]
+    var wasAlive: [Bool] = []
+    var lastRoyaleTime: Float = 0
     /// There's a chat to show: playing online, with it switched on.
     var chatShown = false
     /// What the player is typing, while they are.

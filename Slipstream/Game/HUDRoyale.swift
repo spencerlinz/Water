@@ -42,6 +42,7 @@ extension HUD {
             ui.text("The ship leaves the map in \(clock(left)). Look down to dive, level to glide.", W * 0.5, H * 0.72 + 40, size: 15, color: float4(1, 1, 1, 0.8), align: .center)
         }
 
+        noteDeaths(r, p)
         drawRoyaleMinimap(ui, r, p)
         drawKillFeedBelowMap(ui)
         if p.alive && !p.kit.aboard {
@@ -112,6 +113,7 @@ extension HUD {
             guard q.x > ox + 6 && q.x < ox + size - 6 && q.y > oy + 6 && q.y < oy + size - 6 else { continue }
             stationIcon(ui, q, small: true)
         }
+        drawDeathMarks(ui, r, at: at, clip: (ox, oy, size, size), labels: false)
         for s in game.soldiers where s.squad == p.squad && s.alive && s !== p && !s.kit.aboard {
             let q = at(float2(s.pos.x, s.pos.z))
             guard q.x > ox && q.x < ox + size && q.y > oy && q.y < oy + size else { continue }
@@ -169,6 +171,7 @@ extension HUD {
             ui.text(poi.name.uppercased(), q.x, q.y - (small ? 19 : 26), size: small ? 11 : 15, color: poi.tier >= 2 ? float4(1, 0.8, 0.45, 0.95) : float4(1, 1, 1, 0.8), align: .center)
         }
         for st in r.stations { stationIcon(ui, at(float2(st.pos.x, st.pos.z)), small: small) }
+        drawDeathMarks(ui, r, at: at, clip: (ox, oy, side, side), labels: !small)
         for s in game.soldiers where s.squad == p.squad && s.alive && !s.kit.aboard {
             ui.disc(at(float2(s.pos.x, s.pos.z)), s === p ? 6 : 4.5, squadColor(s))
         }
@@ -257,6 +260,48 @@ extension HUD {
     }
 
     /// Over a downed squadmate: hold Use to get them up, and how far it has got. Returns whether it showed.
+    /// Watches for soldiers dying: a squadmate's death is marked for the rest of the match, and an enemy the squad
+    /// killed is marked where their kit lies for two minutes.
+    private func noteDeaths(_ r: RoyaleState, _ p: Soldier) {
+        if r.time < lastRoyaleTime || wasAlive.count != game.soldiers.count {
+            deathMarks.removeAll()
+            wasAlive = game.soldiers.map(\.alive)
+        }
+        lastRoyaleTime = r.time
+        var squadNames: Set<String>?
+        for (i, s) in game.soldiers.enumerated() {
+            defer { wasAlive[i] = s.alive }
+            guard wasAlive[i], !s.alive else { continue }
+            let mate = s.squad == p.squad && s !== p
+            if squadNames == nil { squadNames = Set(game.soldiers.filter { $0.squad == p.squad }.map(\.name)) }
+            let byUs = !mate && game.killFeed.contains { !$0.knock && $0.victim == s.name && squadNames!.contains($0.killer) }
+            if mate || byUs { deathMarks[i] = DeathMark(pos: s.pos, time: r.time, mate: mate, name: s.name) }
+        }
+    }
+
+    /// Death marks on a map: a grey cross for a fallen squadmate (with their name on the big map), an orange box for
+    /// an enemy's kit, fading out after two minutes.
+    private func drawDeathMarks(_ ui: UIBatch, _ r: RoyaleState, at: (float2) -> float2, clip: (Float, Float, Float, Float), labels: Bool) {
+        for m in deathMarks.values {
+            let age = r.time - m.time
+            if !m.mate && age > DeathMark.enemyLife { continue }
+            let q = at(float2(m.pos.x, m.pos.z))
+            guard q.x > clip.0 + 5 && q.x < clip.0 + clip.2 - 5 && q.y > clip.1 + 5 && q.y < clip.1 + clip.3 - 5 else { continue }
+            if m.mate {
+                let k: Float = 5.5
+                for (a, b) in [(float2(-k, -k), float2(k, k)), (float2(-k, k), float2(k, -k))] {
+                    ui.line(q + a, q + b, 4, float4(0, 0, 0, 0.7))
+                    ui.line(q + a, q + b, 2, float4(0.85, 0.85, 0.85, 1))
+                }
+                if labels { ui.text(m.name, q.x, q.y + 8, size: 12, color: float4(0.9, 0.9, 0.9, 0.9), align: .center) }
+            } else {
+                let a = saturate((DeathMark.enemyLife - age) / 20)
+                ui.rect(q.x - 4.5, q.y - 4.5, 9, 9, float4(0, 0, 0, 0.7 * a))
+                ui.rect(q.x - 3.5, q.y - 3.5, 7, 7, float4(1, 0.55, 0.15, a))
+            }
+        }
+    }
+
     /// A buy station on a map: a green square with a dollar sign.
     private func stationIcon(_ ui: UIBatch, _ q: float2, small: Bool) {
         let h: Float = small ? 6 : 8
@@ -436,4 +481,13 @@ extension HUD {
             ly += 28
         }
     }
+}
+
+/// A death marked on the royale maps.
+struct DeathMark {
+    static let enemyLife: Float = 120
+    var pos: float3
+    var time: Float
+    var mate: Bool
+    var name: String
 }

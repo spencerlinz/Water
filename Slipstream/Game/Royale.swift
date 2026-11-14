@@ -184,6 +184,8 @@ final class RoyaleState {
     var rng: SeededRandom
     let seed: UInt64
     let layout: RoyaleLayout
+    /// Where the buy stations stand, worked out from the map when the match starts.
+    var stations: [BuyStation] = []
     /// Online, on the host: told of every change to the loot after the start, to pass on to everyone.
     var notify: ((NetEvent) -> Void)?
 
@@ -418,6 +420,7 @@ extension Game {
         r.shipT = 0
 
         scatterLoot(r)
+        placeBuyStations(r)
 
         // Everyone boards with a sidearm and one magazine.
         r.squadsLeft = r.squadCount
@@ -430,6 +433,10 @@ extension Game {
             s.deaths = 0
             s.matchKills = 0
             s.matchDamage = 0
+            // Money is earned in the match, from nothing.
+            s.money = 0
+            s.bank = nil
+            s.gunLevel = [0, 0]
             s.matchHeadshots = 0
             s.primary = nil
             s.gunLevel = [0, 0]
@@ -471,37 +478,91 @@ extension Game {
         r.nextRadius = next
     }
 
-    /// Puts loot on the map's spots: better and more of it at hot places.
+    /// Puts loot on the map's spots. Inside, every floor of every building (and a roof you can get onto) has two guns,
+    /// each with a box of its rounds, and plenty besides: heals, shield cells and packs, plates, grenades and ammo,
+    /// with nothing left bare. A floor with too few spots for that has the rest set down beside the ones it has.
+    /// Outdoors, most spots have something. Better gear at hot places.
+    ///
+    /// Clients build the same loot from the same seed, so everything here goes in a fixed order.
     private func scatterLoot(_ r: RoyaleState) {
         r.loot.removeAll()
         r.lootGrid.removeAll()
         let longGuns: [WeaponKind] = [.smg, .rifle, .carbine, .smg, .rifle, .carbine, .marksman, .machineGun]
         let handguns: [WeaponKind] = [.pistol, .heavyPistol, .heavyPistol]
-        for spot in r.layout.loot {
-            // Not every spot has something on it.
-            if r.rng.float() > 0.55 + 0.12 * Float(spot.tier) { continue }
+
+        func gun(at p: float3, tier: Int) {
+            var item = LootItem(type: .gun, pos: p)
+            // Better places have fewer handguns.
+            item.gun = r.rng.float() < 0.8 + 0.05 * Float(tier) ? longGuns[r.rng.int(longGuns.count)] : handguns[r.rng.int(handguns.count)]
+            r.addLoot(item)
+            let ammo = AmmoType.of(item.gun)
+            r.addLoot(LootItem(type: ammo.loot, count: ammo.perBox, pos: p + float3(0.45, 0, 0.2)))
+        }
+        func supplies(at p: float3, tier: Int) {
+            var item = LootItem(type: .patch, pos: p)
             let roll = r.rng.float()
-            var item = LootItem(type: .patch, pos: spot.position)
             switch roll {
-            case ..<0.24:
-                item.type = .gun
-                item.gun = r.rng.float() < 0.82 ? longGuns[r.rng.int(longGuns.count)] : handguns[r.rng.int(handguns.count)]
-                // A gun comes with a box of its rounds beside it.
-                let ammo = AmmoType.of(item.gun)
-                r.addLoot(LootItem(type: ammo.loot, count: ammo.perBox, pos: spot.position + float3(0.45, 0, 0.2)))
-            case ..<0.50:
+            case ..<0.26:
                 let t = [AmmoType.light, .heavy, .heavy, .light, .marksman][r.rng.int(5)]
                 item.type = t.loot
                 item.count = t.perBox
-            case ..<0.62:
-                let tierRoll = r.rng.float() + Float(spot.tier) * 0.18
+            case ..<0.42:
+                let tierRoll = r.rng.float() + Float(tier) * 0.18
                 item.type = tierRoll > 1.0 ? .plate3 : tierRoll > 0.62 ? .plate2 : .plate1
-            case ..<0.92:
-                item.type = [LootType.patch, .cell, .patch, .cell, .medpack, .battery][r.rng.int(6)]
+            case ..<0.84:
+                item.type = [LootType.patch, .cell, .medpack, .cell, .patch, .battery][r.rng.int(6)]
             default:
                 item.type = .frag
+                item.count = 1 + (r.rng.float() < 0.35 ? 1 : 0)
             }
             r.addLoot(item)
+        }
+        /// Somewhere clear beside a spot, on the same floor: tried at a few angles and distances.
+        func beside(_ p: float3) -> float3? {
+            let start = r.rng.range(0, 2 * .pi)
+            for k in 0..<10 {
+                let a = start + Float(k) * 2.4, d: Float = 0.9 + Float(k % 3) * 0.45
+                let q = p + float3(cos(a) * d, 0, sin(a) * d)
+                guard !world.overlaps(AABB(min: q + float3(-0.3, 0.12, -0.3), max: q + float3(0.3, 1.0, 0.3))) else { continue }
+                let ground = world.groundHeight(at: q + float3(0, 0.3, 0), radius: 0.2)
+                guard abs(ground - p.y) < 0.2 else { continue }
+                return float3(q.x, ground + 0.05, q.z)
+            }
+            return nil
+        }
+
+        // Group the indoor spots by building and floor, in the order the city made them.
+        var floors: [[Int]] = []
+        var floorOf: [SIMD2<Int32>: Int] = [:]
+        for (i, spot) in r.layout.loot.enumerated() {
+            if spot.building < 0 {
+                // Outdoors: most spots have something; a gun on about one in four.
+                if r.rng.float() > 0.75 + 0.08 * Float(spot.tier) { continue }
+                if r.rng.float() < 0.25 { gun(at: spot.position, tier: spot.tier) } else { supplies(at: spot.position, tier: spot.tier) }
+                continue
+            }
+            let key = SIMD2(spot.building, Int32(spot.floor))
+            if let f = floorOf[key] {
+                floors[f].append(i)
+            } else {
+                floorOf[key] = floors.count
+                floors.append([i])
+            }
+        }
+        for list in floors {
+            let spots = list.map { r.layout.loot[$0] }
+            let tier = spots.map(\.tier).max() ?? 0
+            // Two guns, then supplies on every other spot; at least two lots of supplies besides, set down next to
+            // the spots there are when there aren't enough.
+            var places = spots.map(\.position)
+            var k = 0
+            while places.count < 4 + (tier >= 2 ? 1 : 0) && k < 12 {
+                if let q = beside(spots[k % spots.count].position) { places.append(q) }
+                k += 1
+            }
+            for (j, p) in places.enumerated() {
+                if j < 2 { gun(at: p, tier: tier) } else { supplies(at: p, tier: tier) }
+            }
         }
     }
 
@@ -667,7 +728,7 @@ extension Game {
     }
 
     /// After a death: has a squad been wiped out, and is it over?
-    func royaleDeath(_ v: Soldier) {
+    func royaleDeath(_ v: Soldier, by killer: Soldier? = nil) {
         guard let r = royale, r.phase != .ended else { return }
         let ringTaken = v.kit.ringDamageTaken
         r.deaths.append((v.id, r.time, ringTaken > 0 && r.outside(v.pos) ? "ring" : "shot", v.pos))
@@ -695,6 +756,7 @@ extension Game {
             let place = r.squadsLeft
             for s in soldiers where s.squad == squad { s.kit.placement = place }
             r.squadsLeft -= 1
+            payWipe(killer, squad: squad)
             r.log.append(String(format: "%.0fs: squad %d out, #%d (%d left)", r.time, squad, place, r.squadsLeft))
         }
         if r.squadsLeft <= 1 {

@@ -81,6 +81,62 @@ enum RoyaleShots {
             }
             (p.pos, p.yaw, p.pitch) = saved
         }
+        func look(from at: float3, to target: float3) {
+            p.pos = at
+            let to = target - p.eye
+            p.yaw = atan2(-to.x, -to.z)
+            p.pitch = atan2(to.y, length(float2(to.x, to.z)))
+        }
+        let saved = (p.pos, p.yaw, p.pitch)
+        // A buy station: from a few metres off, then standing at it with the menu open and some money.
+        if let st = r.stations.min(by: { length($0.pos - p.pos) < length($1.pos - p.pos) }) {
+            let front = float3(sin(st.yaw), 0, cos(st.yaw))
+            var at = st.pos + front * 6 + float3(-front.z, 0, front.x) * 2
+            at.y = game.world.groundHeight(at: at + float3(0, 3, 0))
+            look(from: at, to: st.pos + float3(0, 1.2, 0))
+            snap("station")
+            at = st.pos + front * 1.6
+            at.y = game.world.groundHeight(at: at + float3(0, 3, 0))
+            look(from: at, to: st.pos + float3(0, 1.2, 0))
+            p.money = 1450
+            snap("station_prompt")
+            hud.showBuy = true
+            snap("station_menu")
+            hud.showBuy = false
+        }
+        // A squadmate in the crosshair: their outline and name.
+        if let mate = game.soldiers.first(where: { $0 !== p && $0.squad == p.squad && $0.alive }) {
+            let back = float3(sin(mate.yaw), 0, cos(mate.yaw))
+            // Stand where the mate stands, a few metres behind them, so they're in plain view.
+            mate.pos = p.pos + float3(4, 0, -6)
+            mate.pos.y = game.world.groundHeight(at: mate.pos + float3(0, 3, 0))
+            var at = mate.pos + back * 7 + float3(1, 0, 0)
+            at.y = game.world.groundHeight(at: at + float3(0, 3, 0))
+            look(from: at, to: mate.pos + float3(0, 1.15, 0))
+            snap("teammate")
+        }
+        // Upstairs in a building: the guns and supplies on a floor.
+        if let up = r.loot.indices.first(where: { i in
+            let it = r.loot[i]
+            let ground = game.world.terrain?.height(it.pos.x, it.pos.z) ?? 0
+            return it.type == .gun && it.pos.y - ground > 3 && it.pos.y - ground < 6 && length(it.pos - p.pos) < 400
+        }) {
+            let target = r.loot[up].pos
+            var best: float3?
+            for k in 0..<16 {
+                let a = Float(k) * .pi / 8
+                var at = target + float3(cos(a), 0, sin(a)) * 3.2
+                at.y = target.y - 0.05
+                if !game.world.overlaps(AABB(min: at + float3(-0.3, 0.1, -0.3), max: at + float3(0.3, 1.8, 0.3))),
+                   game.world.lineOfSight(at + float3(0, 1.6, 0), target + float3(0, 0.2, 0)) { best = at; break }
+            }
+            if let at = best {
+                look(from: at, to: target)
+                p.pitch -= 0.15
+                snap("indoor_loot")
+            }
+        }
+        (p.pos, p.yaw, p.pitch) = saved
         run(600, until: { game.soldiers.contains { $0.alive && $0 !== p && game.isEnemy($0, p) && length($0.pos - p.pos) < 40 } })
         snap("contact")
         run(1500, until: { r.phase == .ended || !p.alive })

@@ -330,6 +330,12 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
         if (fall > 0.0) color += brdf(d / max(dist, 1e-3), frame.lightColor[i].rgb * fall, N, V, NoV, rough, F0, diffuseColor, spec);
     }
 
+    // A faint light round the silhouette, brighter where the surface turns away: how a squadmate stands out a little.
+    if (draw.rim.a > 0.0) {
+        float edge = 1.0 - saturate(dot(N, V));
+        color += draw.rim.rgb * (edge * edge * edge);
+    }
+
     // Distance haze
     color = applyFog(color, in.world, camDist, frame);
     return float4(color, 1.0);

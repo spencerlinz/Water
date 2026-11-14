@@ -43,6 +43,7 @@ extension Game {
             killFeed.append(KillEntry(killer: "", killerTeam: v.team, victim: v.name, victimTeam: v.team, weapon: weapon, headshot: false, knock: true))
         }
         if killFeed.count > 6 { killFeed.removeFirst() }
+        payKnock(s, v)
         if s === player && s !== v { onSound?(.knock) }
         if v === player { onSound?(.knockedDown) }
         onNetEvent?(.knock(knocker: s.map { Int8($0.id) } ?? -1, victim: UInt8(v.id), weapon: weapon, headshot: headshot))

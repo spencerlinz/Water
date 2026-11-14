@@ -2,7 +2,7 @@ import Foundation
 
 /// Why someone was paid, for the line that pops up over their money.
 enum MoneyReason: UInt8, CaseIterable {
-    case kill, plant, detonation, defuse, roundWon, roundLost
+    case kill, plant, detonation, defuse, roundWon, roundLost, knock, squadWipe
 
     var text: String {
         switch self {
@@ -12,6 +12,8 @@ enum MoneyReason: UInt8, CaseIterable {
         case .defuse: return "CHARGE DEFUSED"
         case .roundWon: return "ROUND WON"
         case .roundLost: return "ROUND LOST"
+        case .knock: return "KNOCKED DOWN"
+        case .squadWipe: return "SQUAD WIPED"
         }
     }
 }

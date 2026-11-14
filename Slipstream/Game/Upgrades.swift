@@ -26,14 +26,14 @@ extension Game {
 
     /// The level of the gun a soldier is firing.
     func gunLevel(of s: Soldier, firing w: WeaponDef) -> Int {
-        guard mode == .charge, w.kind != .frag else { return 0 }
+        guard mode == .charge || mode == .royale, w.kind != .frag else { return 0 }
         if w.isHandgun { return s.hasSidearm && s.sidearm == w.kind ? s.gunLevel[1] : 0 }
         return s.primary == w.kind ? s.gunLevel[0] : 0
     }
 
     /// The gun an upgrade would go on: the one in hand.
     func upgradeTarget(_ s: Soldier) -> (slot: Int, kind: WeaponKind, price: Int)? {
-        guard mode == .charge else { return nil }
+        guard mode == .charge || mode == .royale else { return nil }
         let slot = s.slot
         guard slot == 0 ? s.hasPrimary : s.hasSidearm, s.gunLevel[slot] < Game.maxGunLevel else { return nil }
         let kind = slot == 0 ? s.primary! : s.sidearm

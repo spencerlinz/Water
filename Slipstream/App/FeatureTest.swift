@@ -456,7 +456,8 @@ enum FeatureTest {
             check("someone killed drops it, upgrades and all", g.worldWeapons.contains { $0.kind == rifle && $0.level == Game.maxGunLevel } && mate.gunLevel[0] == 0)
             g.endRound(.eliminated(enemy.team))
             g.startRound()
-            check("and starts the next round with nothing done to anything", mate.gunLevel == [0, 0] && g.worldWeapons.isEmpty)
+            check("and starts the next round with nothing done to anything", mate.gunLevel == [0, 0] && g.worldWeapons.isEmpty,
+                  "\(mate.gunLevel), \(g.worldWeapons.map { "\($0.kind) level \($0.level)" })")
             var st = p.netState(outfit: "rook")
             st.level0 = 4
             st.level1 = 2

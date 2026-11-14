@@ -119,6 +119,7 @@ typedef struct {
     float specular;       // scales a non-metal's reflection: 1 for most things, less for cloth
     float viewModel;      // 1 for the first-person gun and arms, which also take their own shadow map
     float subsurface;     // 1 for skin: light bleeds a little past the shadow line, reddened by the blood under it
+    vector_float4 rim;    // rgb light round the silhouette (a squadmate's faint outline); zero for none
 } DrawUniforms;
 
 typedef struct {

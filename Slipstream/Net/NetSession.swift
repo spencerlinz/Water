@@ -404,7 +404,10 @@ final class NetHost {
                 p.firstSoldier = UInt8(index)
                 // The first packet leaves room for events; the rest are all soldiers.
                 // Each part also carries the royale's state and, in the player's own part, all of how they move.
-                let budget = royale ? (first ? 450 : 1000) : (first ? 600 : 1100)
+                // In a royale, with events piling up (a landing rush: a hundred people taking loot off every floor while
+                // they shoot), the first packet gives most of its room to them and the soldiers go in the next ones.
+                let backlog = first && royale ? log.unacknowledged(after: c.ackEvent).events.count : 0
+                let budget = royale ? (first ? (backlog > 24 ? 120 : 450) : 1000) : (first ? 600 : 1100)
                 var size = 0
                 var chunk: [SoldierState] = []
                 while index < states.count {

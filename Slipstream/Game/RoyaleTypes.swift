@@ -24,6 +24,10 @@ struct JumpTower {
 struct LootSpot {
     var position: float3
     var tier: Int
+    /// The building it's in (numbered as the city is built), or -1 outdoors; and which floor (the roof is the floor
+    /// above the top one).
+    var building: Int32 = -1
+    var floor: Int16 = 0
 }
 
 /// A named area of the map: shown on the map screen and used by bots to choose where to drop.

@@ -895,7 +895,7 @@ final class WorldStream {
             for sub in batch.model.submeshes {
                 var u = DrawUniforms(model: .identity, tint: .one, baked: .zero, metallic: sub.material.metallic, roughness: sub.material.roughness,
                                      useBaked: 1, normalStrength: sub.material.normalStrength, alphaCut: 0, specular: sub.material.specular,
-                                     viewModel: 0, subsurface: 0)
+                                     viewModel: 0, subsurface: 0, rim: .zero)
                 enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setFragmentTexture(sub.material.albedo, index: 0)
                 enc.setFragmentTexture(sub.material.normal, index: 1)

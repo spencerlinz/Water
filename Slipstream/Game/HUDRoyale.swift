@@ -53,6 +53,20 @@ extension HUD {
                 if !drawRevivePrompt(ui, p) { drawLootPrompt(ui, r, p) }
             }
         }
+        if p.alive && !p.kit.aboard {
+            drawAimedMate(ui, p)
+            drawMoney(ui, p)
+            if showBuy && game.royaleCanBuy(p) {
+                drawShop(ui, p)
+            } else if game.royaleCanBuy(p) {
+                let text = "\(inputName(.buy))  BUY STATION"
+                let w = ui.measure(text, size: 18) + 40
+                let cx = ui.size.x * 0.5, y = ui.size.y * 0.64
+                ui.rect(cx - w * 0.5, y, w, 32, dim)
+                ui.rect(cx - w * 0.5, y, 4, 32, float4(0.55, 0.95, 0.55, 1))
+                ui.text(text, cx, y + 6, size: 18, align: .center)
+            }
+        }
         drawBanner(ui)
         if game.hitMarker > 0 { drawHitMarker(ui) }
         if let from = p.lastHitFrom, p.hurtFlash > 0.02, p.alive { drawDamageArrow(ui, from: from, yaw: cameraYaw) }
@@ -91,7 +105,12 @@ extension HUD {
         for poi in r.layout.pois {
             let q = at(float2(poi.center.x, poi.center.z))
             guard q.x > ox + 10 && q.x < ox + size - 10 && q.y > oy + 8 && q.y < oy + size - 16 else { continue }
-            ui.text(poi.name.uppercased(), q.x, q.y - 7, size: 11, color: float4(1, 1, 1, 0.6), align: .center)
+            ui.text(poi.name.uppercased(), q.x, q.y - 19, size: 11, color: float4(1, 1, 1, 0.6), align: .center)
+        }
+        for st in r.stations {
+            let q = at(float2(st.pos.x, st.pos.z))
+            guard q.x > ox + 6 && q.x < ox + size - 6 && q.y > oy + 6 && q.y < oy + size - 6 else { continue }
+            stationIcon(ui, q, small: true)
         }
         for s in game.soldiers where s.squad == p.squad && s.alive && s !== p && !s.kit.aboard {
             let q = at(float2(s.pos.x, s.pos.z))
@@ -147,8 +166,9 @@ extension HUD {
         drawRings(ui, r, at: at, scale: scale, clip: (ox, oy, side, side))
         for poi in r.layout.pois {
             let q = at(float2(poi.center.x, poi.center.z))
-            ui.text(poi.name.uppercased(), q.x, q.y - 8, size: small ? 11 : 15, color: poi.tier >= 2 ? float4(1, 0.8, 0.45, 0.95) : float4(1, 1, 1, 0.8), align: .center)
+            ui.text(poi.name.uppercased(), q.x, q.y - (small ? 19 : 26), size: small ? 11 : 15, color: poi.tier >= 2 ? float4(1, 0.8, 0.45, 0.95) : float4(1, 1, 1, 0.8), align: .center)
         }
+        for st in r.stations { stationIcon(ui, at(float2(st.pos.x, st.pos.z)), small: small) }
         for s in game.soldiers where s.squad == p.squad && s.alive && !s.kit.aboard {
             ui.disc(at(float2(s.pos.x, s.pos.z)), s === p ? 6 : 4.5, squadColor(s))
         }
@@ -237,6 +257,84 @@ extension HUD {
     }
 
     /// Over a downed squadmate: hold Use to get them up, and how far it has got. Returns whether it showed.
+    /// A buy station on a map: a green square with a dollar sign.
+    private func stationIcon(_ ui: UIBatch, _ q: float2, small: Bool) {
+        let h: Float = small ? 6 : 8
+        ui.rect(q.x - h, q.y - h, h * 2, h * 2, float4(0.08, 0.3, 0.12, 0.9))
+        ui.frame(q.x - h, q.y - h, h * 2, h * 2, 1, float4(0.55, 0.95, 0.55, 0.9))
+        ui.text("$", q.x, q.y - h + 1, size: h * 1.7, color: float4(0.7, 1, 0.7, 1), align: .center)
+    }
+
+    /// Your money, over the gun panel, and what you were just paid for above it.
+    private func drawMoney(_ ui: UIBatch, _ p: Soldier) {
+        let W = ui.size.x, y = ui.size.y - 140
+        let green = float3(0.55, 0.95, 0.55)
+        ui.text("$\(p.money)", W - 26, y, size: 26, color: float4(green, 1), align: .right)
+        var ty = y - 30
+        for t in game.moneyToasts.reversed() {
+            let a = saturate((Game.moneyToastTime - t.age) * 3) * saturate(t.age * 10)
+            let label = "+$\(t.amount)  \(t.reason.text)"
+            let w = ui.measure(label, size: 15) + 20
+            ui.rect(W - 24 - w, ty - 3, w, 24, float4(dim.x, dim.y, dim.z, dim.w * a))
+            ui.text(label, W - 34, ty, size: 15, color: float4(green, a), align: .right)
+            ty -= 27
+        }
+    }
+
+    /// The buy station's menu: what's for sale, the price, and a number key for each.
+    private func drawShop(_ ui: UIBatch, _ p: Soldier) {
+        let rows = game.royaleShop(for: p)
+        let w: Float = 560, rowH: Float = 56
+        let h = 84 + rowH * Float(rows.count) + 34
+        let x = (ui.size.x - w) * 0.5, y = (ui.size.y - h) * 0.5
+        ui.rect(x, y, w, h, float4(0.03, 0.04, 0.05, 0.88))
+        ui.frame(x, y, w, h, 2, float4(1, 1, 1, 0.18))
+        ui.text("BUY STATION", x + 22, y + 16, size: 28)
+        ui.text("$\(p.money)", x + w - 22, y + 20, size: 26, color: float4(0.55, 0.95, 0.55, 1), align: .right)
+        for (i, row) in rows.enumerated() {
+            let ry = y + 70 + rowH * Float(i)
+            let afford = p.money >= row.price
+            let usable = row.available && afford
+            if buyCursor == i { ui.rect(x + 8, ry - 4, w - 16, rowH - 4, float4(1, 1, 1, 0.08)) }
+            let a: Float = usable ? 1 : 0.4
+            ui.text("\(i + 1)", x + 24, ry + 4, size: 22, color: float4(1, 0.85, 0.35, a))
+            ui.text(row.name, x + 58, ry + 2, size: 18, color: float4(1, 1, 1, a))
+            ui.text(row.note, x + 58, ry + 26, size: 13, color: float4(1, 1, 1, 0.6 * a))
+            if row.available {
+                ui.text("$\(row.price)", x + w - 24, ry + 6, size: 20, color: afford ? float4(0.55, 0.95, 0.55, 1) : float4(1, 0.45, 0.4, 0.9), align: .right)
+            }
+        }
+        ui.text("Kills, knockdowns and squad wipes pay.  \(inputName(.buy)) or Esc to close.", x + w * 0.5, y + h - 28, size: 13,
+                color: float4(1, 1, 1, 0.55), align: .center)
+    }
+
+    /// A squadmate under the crosshair: their name, and how far, just above it.
+    private func drawAimedMate(_ ui: UIBatch, _ p: Soldier) {
+        let eye = p.eye, fwd = p.forward
+        var best: (s: Soldier, d: Float, off: Float)?
+        for s in game.soldiers where s !== p && s.alive && s.squad == p.squad && !s.kit.aboard {
+            let chest = s.pos + float3(0, s.kit.downed ? 0.45 : 1.15, 0)
+            let to = chest - eye
+            let d = length(to)
+            guard d > 1, d < 300 else { continue }
+            // Within the body's width of the line of sight, or a degree and a half when far off.
+            let off = acos(simd_clamp(dot(to / d, fwd), -1, 1))
+            let reach = Swift.max(atan(0.55 / d), 0.026)
+            guard off < reach, best.map({ off < $0.off }) ?? true else { continue }
+            guard game.world.lineOfSight(eye, chest) else { continue }
+            best = (s, d, off)
+        }
+        guard let m = best else { return }
+        let cx = ui.size.x * 0.5, cy = ui.size.y * 0.5
+        let teal = float4(0.45, 0.95, 0.9, 1)
+        let label = m.s.name.uppercased()
+        let w = ui.measure(label, size: 17) + 22
+        ui.rect(cx - w * 0.5, cy - 66, w, 26, float4(0, 0, 0, 0.45))
+        ui.text(label, cx, cy - 62, size: 17, color: teal, align: .center)
+        let note = m.s.kit.downed ? "DOWN  \(Int(m.d)) M" : "\(Int(m.d)) M"
+        ui.text(note, cx, cy - 38, size: 12, color: float4(1, 1, 1, 0.75), align: .center)
+    }
+
     private func drawRevivePrompt(_ ui: UIBatch, _ p: Soldier) -> Bool {
         guard let t = game.reviveTarget(p) else { return false }
         let cx = ui.size.x * 0.5, y = ui.size.y * 0.58

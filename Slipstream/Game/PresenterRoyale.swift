@@ -53,12 +53,10 @@ extension Presenter {
         let eye = f.eye
         let right = float3(cos(f.yaw), 0, -sin(f.yaw))
 
-        // Loot: the thing itself within 45 m, and light that makes it read from further: a glow round it, a pool of
-        // light on the ground under it, and for the things worth a detour (guns, plates, big heals) a soft column of
-        // light standing up from it, seen from 90 m. Guns glow in the colour of the rounds they take.
+        // Loot: the thing itself within 45 m, with a faint sheen round it close up, in the colour of the rounds a gun
+        // takes. No columns of light or glowing pools: the player has to look.
         let up = float3(0, 1, 0)
-        let pulse = 0.92 + 0.08 * sin(game.time * 3)
-        r.eachLoot(near: eye, within: 90) { i in
+        r.eachLoot(near: eye, within: 45) { i in
             let item = r.loot[i]
             let d = length(item.pos - eye)
             if d < 45 {
@@ -83,21 +81,23 @@ extension Presenter {
                 let a = v(center - ax + ay, u0, 0), b = v(center + ax + ay, u0, 1), cc = v(center + ax - ay, u1, 1), dd = v(center - ax - ay, u1, 0)
                 f.particles.append(contentsOf: [a, b, cc, a, cc, dd])
             }
-            // Glow round it, a little larger as it gets further so it stays a few pixels across.
-            let g = (0.45 + 0.2 * saturate(d / 40)) * pulse
-            if d < 60 { quad(item.pos + float3(0, 0.22, 0), right * g * 0.5, up * g * 0.5, mode: 0, 0.9 * saturate(1 - d / 60)) }
-            // A pool of light on the ground.
-            if d < 35 { quad(item.pos + float3(0, 0.03, 0), float3(0.55, 0, 0), float3(0, 0, 0.55), mode: 0, 0.45 * saturate(1 - d / 35)) }
-            // The column, for what's worth a detour: soft across, fading out toward the top. It's for finding things from
-            // a distance, so it dims as you come up to the item itself.
-            let worth = item.type == .gun || item.type == .plate2 || item.type == .plate3 || item.type == .medpack || item.type == .battery
-            if worth {
-                let hgt: Float = 2.0
-                let w = right * (0.1 + 0.003 * d)
-                let mid = item.pos + up * (hgt * 0.5)
-                // Mode 1: soft across its width (v), fading in from the top end (u = 0 there).
-                quad(mid, w, up * (hgt * 0.5), mode: 1, 0.55 * (0.35 + 0.65 * saturate(d / 25)) * saturate((90 - d) / 30) * pulse, u0: 0, u1: 1)
+            // Only the faintest sheen round it, close up, steady: enough to catch the eye in a dark corner, not a beacon.
+            if d < 22 { quad(item.pos + float3(0, 0.2, 0), right * 0.22, up * 0.22, mode: 0, 0.22 * saturate(1 - d / 22)) }
+        }
+
+        // Buy stations: a dark kiosk with a lit green screen on its front and a yellow sign on top.
+        for st in r.stations where length(st.pos - eye) < 300 {
+            let base = float4x4(translation: st.pos) * float4x4(rotationY: st.yaw)
+            func block(_ c: float3, _ size: float3, tint: float4, light: float4) {
+                // `c` is the middle of the block's base.
+                let m = base * float4x4(translation: c - float3(0, 0, size.z * 0.5)) * float4x4(scale: size)
+                f.items.append(DrawItem(model: unitCube, matrix: m * float4x4(translation: float3(0, 0.5, 0)), baked: light, tint: tint))
             }
+            let lit = float4(0.25, 0.25, 0.25, 0.9)
+            block(float3(0, 0, 0), float3(1.0, 1.95, 0.75), tint: float4(0.16, 0.18, 0.2, 1), light: lit)
+            block(float3(0, 0.95, 0.38), float3(0.72, 0.62, 0.03), tint: float4(0.25, 0.9, 0.4, 1), light: float4(0.9, 1.2, 0.9, 1))
+            block(float3(0, 1.95, 0), float3(1.15, 0.32, 0.85), tint: float4(0.95, 0.78, 0.2, 1), light: lit)
+            block(float3(0, 0.55, 0.42), float3(0.8, 0.08, 0.2), tint: float4(0.3, 0.32, 0.35, 1), light: lit)
         }
 
         // The ring's wall, where it passes near: a glowing curtain from below the ground to high in the sky.

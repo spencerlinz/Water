@@ -345,6 +345,20 @@ enum MoveTest {
         let sp = sprint(r)
         check("jog speed", abs(sp.jog - Move.jogSpeed) < 0.1, "\(f(sp.jog)) m/s")
         check("sprint top speed", abs(sp.sprint - Move.sprintSpeed) < 0.1, "\(f(sp.sprint)) m/s, 95% in \(f(sp.timeTo95)) s")
+        // Holding the trigger at a sprint drops to a jog; letting go sprints again.
+        r.place(float3(0, 0, 60), yaw: north)
+        r.run(2) { _ in command(yaw: north, forward: 1, sprint: true) }
+        var stillSprinting = false
+        r.run(1.5) { t in
+            if t > 0.05 && r.s.motion.sprinting { stillSprinting = true }
+            var c = command(yaw: north, forward: 1, sprint: true)
+            c.fire = true
+            return c
+        }
+        let firing = r.speed
+        check("firing at a sprint drops to a jog", !stillSprinting && abs(firing - Move.jogSpeed) < 0.15, "\(f(firing)) m/s")
+        r.run(2) { _ in command(yaw: north, forward: 1, sprint: true) }
+        check("and letting go sprints again", abs(r.speed - Move.sprintSpeed) < 0.1, "\(f(r.speed)) m/s")
 
         let flat = slide(r, from: float3(0, 0, 60), yaw: north)
         check("slide boost on flat", flat.peak > 9.4 && flat.peak < 10.3, "entry \(f(flat.entry)), peak \(f(flat.peak)) m/s")

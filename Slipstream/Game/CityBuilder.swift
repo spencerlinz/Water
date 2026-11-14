@@ -40,6 +40,8 @@ final class CityBuilder {
     let terrain: Terrain
     var rng: SplitMix
     var loot: [LootSpot] = []
+    /// How many buildings have been put up: each one's loot spots carry its number.
+    var buildingCount: Int32 = 0
     /// Every building with insides, as built: what the decorating pass (`Decor/`) furnishes.
     var records: [BuildingRecord] = []
     /// What each square metre of the city is taken by: 0 free, 1 road, 2 building, 3 kept open (park, water, plaza).
@@ -139,7 +141,9 @@ final class CityBuilder {
         }
     }
 
-    func addLoot(_ p: float3, tier: Int) { loot.append(LootSpot(position: p, tier: tier)) }
+    func addLoot(_ p: float3, tier: Int, building: Int32 = -1, floor: Int16 = 0) {
+        loot.append(LootSpot(position: p, tier: tier, building: building, floor: floor))
+    }
 
     // MARK: walls with holes
 
@@ -168,6 +172,8 @@ final class CityBuilder {
     /// Builds a building with insides. Returns the height of its ground floor, or nil if the ground is too uneven.
     @discardableResult
     func building(_ s: BuildingSpec) -> Float? {
+        let buildingID = buildingCount
+        buildingCount += 1
         let t = CityBuilder.wall
         let style = s.facade.style
         let fh = style.fh
@@ -372,7 +378,7 @@ final class CityBuilder {
                 for _ in 0..<(1 + rng.int(2)) {
                     if let p = freeSpot(alongX: alongX, A0: A0 + t + 0.8, A1: A1 - t - 0.8, B0: B0 + t + 0.8, B1: B1 - t - 0.8, y: roofY,
                                         avoid: hasStairs ? [(stairZone.a0, stairZone.a1, stairZone.b0, stairZone.b1)] : []) {
-                        addLoot(p, tier: s.lootTier + 1)
+                        addLoot(p, tier: s.lootTier + 1, building: buildingID, floor: Int16(n))
                         roofLoot.append(p)
                     }
                 }
@@ -450,7 +456,7 @@ final class CityBuilder {
             let spots = s.lootPerFloor.lowerBound + rng.int(s.lootPerFloor.count)
             for _ in 0..<spots {
                 if let p = freeSpot(alongX: alongX, A0: A0 + t + 0.7, A1: A1 - t - 0.7, B0: B0 + t + 0.7, B1: B1 - t - 0.7, y: y, avoid: avoid) {
-                    addLoot(p, tier: s.lootTier)
+                    addLoot(p, tier: s.lootTier, building: buildingID, floor: Int16(f))
                     floor.loot.append(p)
                     avoid.append(((alongX ? p.x : p.z) - 0.5, (alongX ? p.x : p.z) + 0.5, (alongX ? p.z : p.x) - 0.5, (alongX ? p.z : p.x) + 0.5))
                 }

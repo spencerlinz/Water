@@ -25,6 +25,8 @@ struct SkinItem {
     var visibleInScene = true
     /// Skinned with dual quaternions, which keep a twisting forearm round. Needs a palette of rigid transforms.
     var dualQuaternion = false
+    /// Light round the silhouette (rgb, and a > 0 to use it): a squadmate's faint outline.
+    var rim: float4 = .zero
 }
 
 /// A character posed for a card, drawn on nothing into its own picture. They stand at the world origin.
@@ -403,7 +405,7 @@ final class Renderer {
                 var u = DrawUniforms(model: p.skin.matrix, tint: part.tint, baked: p.skin.baked,
                                      metallic: part.material.metallic, roughness: part.material.roughness,
                                      useBaked: 1, normalStrength: part.material.normalStrength, alphaCut: part.alphaCut,
-                                     specular: part.material.specular, viewModel: 0, subsurface: part.material.subsurface)
+                                     specular: part.material.specular, viewModel: 0, subsurface: part.material.subsurface, rim: p.skin.rim)
                 enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setFragmentTexture(part.material.albedo, index: 0)
@@ -421,7 +423,7 @@ final class Renderer {
                 var u = DrawUniforms(model: p.gun.matrix, tint: p.gun.tint, baked: p.gun.baked,
                                      metallic: sub.material.metallic, roughness: sub.material.roughness,
                                      useBaked: 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
-                                     specular: sub.material.specular, viewModel: 0, subsurface: 0)
+                                     specular: sub.material.specular, viewModel: 0, subsurface: 0, rim: .zero)
                 enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setFragmentTexture(sub.material.albedo, index: 0)
@@ -512,7 +514,7 @@ final class Renderer {
                 var u = DrawUniforms(model: s.item.matrix, tint: s.item.tint, baked: s.item.baked,
                                      metallic: sub.material.metallic, roughness: sub.material.roughness,
                                      useBaked: 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
-                                     specular: sub.material.specular, viewModel: 0, subsurface: 0)
+                                     specular: sub.material.specular, viewModel: 0, subsurface: 0, rim: .zero)
                 enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setFragmentTexture(sub.material.albedo, index: 0)
@@ -608,7 +610,7 @@ final class Renderer {
 
     private func drawUniforms(_ item: DrawItem) -> DrawUniforms {
         DrawUniforms(model: item.matrix, tint: item.tint, baked: item.baked, metallic: 1, roughness: 1, useBaked: item.vertexLight ? 0 : 1, normalStrength: 1, alphaCut: 0,
-                     specular: 1, viewModel: 0, subsurface: 0)
+                     specular: 1, viewModel: 0, subsurface: 0, rim: .zero)
     }
 
     /// Each joint's skinning transform as a dual quaternion, two float4 per joint: the rotation, then the dual part,
@@ -744,7 +746,7 @@ final class Renderer {
             enc.setVertexBytes(&lightVP, length: MemoryLayout<float4x4>.stride, index: 1)
             enc.setRenderPipelineState(pShadow)
             var identityDraw = DrawUniforms(model: .identity, tint: .one, baked: .zero, metallic: 1, roughness: 1, useBaked: 0, normalStrength: 1, alphaCut: 0,
-                                            specular: 1, viewModel: 0, subsurface: 0)
+                                            specular: 1, viewModel: 0, subsurface: 0, rim: .zero)
             if let vb = mapVB, let ib = mapIB {
                 enc.setVertexBytes(&identityDraw, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setVertexBuffer(vb, offset: 0, index: 0)
@@ -768,7 +770,7 @@ final class Renderer {
             for (i, s) in f.skins.enumerated() where s.castsShadow && length(s.matrix.translation - f.eye) < shadowReach {
                 enc.setRenderPipelineState(s.dualQuaternion ? pShadowSkinDQ : pShadowSkin)
                 var u = DrawUniforms(model: s.matrix, tint: .one, baked: .zero, metallic: 1, roughness: 1, useBaked: 1, normalStrength: 0, alphaCut: 0,
-                                     specular: 1, viewModel: 0, subsurface: 0)
+                                     specular: 1, viewModel: 0, subsurface: 0, rim: .zero)
                 enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setVertexBuffer(s.outfit.vertexBuffer, offset: 0, index: 0)
                 enc.setVertexBuffer(s.outfit.skinBuffer, offset: 0, index: 3)
@@ -806,7 +808,7 @@ final class Renderer {
                     for (i, s) in f.vmSkins.enumerated() {
                         enc.setRenderPipelineState(s.dualQuaternion ? pShadowSkinDQ : pShadowSkin)
                         var u = DrawUniforms(model: s.matrix, tint: .one, baked: .zero, metallic: 1, roughness: 1, useBaked: 1, normalStrength: 0, alphaCut: 0,
-                                             specular: 1, viewModel: 1, subsurface: 0)
+                                             specular: 1, viewModel: 1, subsurface: 0, rim: .zero)
                         enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                         enc.setVertexBuffer(s.outfit.vertexBuffer, offset: 0, index: 0)
                         enc.setVertexBuffer(s.outfit.skinBuffer, offset: 0, index: 3)
@@ -845,7 +847,7 @@ final class Renderer {
 
         if let vb = mapVB, let ib = mapIB {
             var u = DrawUniforms(model: .identity, tint: .one, baked: .zero, metallic: 1, roughness: 1, useBaked: 0, normalStrength: 1, alphaCut: 0,
-                                 specular: 1, viewModel: 0, subsurface: 0)
+                                 specular: 1, viewModel: 0, subsurface: 0, rim: .zero)
             enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
             enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
             enc.setVertexBuffer(vb, offset: 0, index: 0)
@@ -876,7 +878,7 @@ final class Renderer {
                     var u = DrawUniforms(model: item.matrix, tint: item.tint, baked: item.baked,
                                          metallic: sub.material.metallic, roughness: sub.material.roughness,
                                          useBaked: item.vertexLight ? 0 : 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
-                                         specular: sub.material.specular, viewModel: viewModel ? 1 : 0, subsurface: 0)
+                                         specular: sub.material.specular, viewModel: viewModel ? 1 : 0, subsurface: 0, rim: .zero)
                     enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setVertexBuffer(item.model.vertexBuffer, offset: 0, index: 0)
@@ -900,7 +902,7 @@ final class Renderer {
                     var u = DrawUniforms(model: s.matrix, tint: part.tint, baked: s.baked,
                                          metallic: part.material.metallic, roughness: part.material.roughness,
                                          useBaked: 1, normalStrength: part.material.normalStrength, alphaCut: part.alphaCut,
-                                         specular: part.material.specular, viewModel: viewModel ? 1 : 0, subsurface: part.material.subsurface)
+                                         specular: part.material.specular, viewModel: viewModel ? 1 : 0, subsurface: part.material.subsurface, rim: s.rim)
                     enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentTexture(part.material.albedo, index: 0)

@@ -318,7 +318,8 @@ extension Game {
         let crouchTarget: Float = s.motion.state == .slide || cmd.crouch ? 1 : 0
         updateCrouch(s, toward: crouchTarget, rate: s.motion.state == .slide ? 11 : 7, dt: dt)
 
-        s.motion.sprinting = cmd.sprint && cmd.forward > 0.2 && !cmd.crouch && !s.scoped && s.motion.state != .slide
+        // Pulling the trigger drops a sprint to a jog for as long as it's held: nobody shoots at a sprint.
+        s.motion.sprinting = cmd.sprint && cmd.forward > 0.2 && !cmd.crouch && !s.scoped && !cmd.fire && s.motion.state != .slide
         var horizontal = float3(s.vel.x, 0, s.vel.z)
         var speed = length(horizontal)
 

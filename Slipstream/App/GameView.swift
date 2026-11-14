@@ -170,7 +170,7 @@ final class GameView: MTKView, MTKViewDelegate {
     private var padActivate = false
     private var buyCursor = 0
     /// Seven things to buy, or in a territory match four classes and two places to come back.
-    private var buyRows: Int { game.mode == .territory ? 5 : 9 }
+    private var buyRows: Int { game.mode == .territory ? 5 : game.isRoyale ? RoyaleShopItem.allCases.count : 9 }
     /// The class list opens by itself when a territory match starts, once.
     private var classMenuOffered = false
     private var menuItems: [float4] = []
@@ -445,6 +445,13 @@ final class GameView: MTKView, MTKViewDelegate {
             if let n = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5].firstIndex(of: Int(code)) {
                 // Choosing a class closes the list; an upgrade leaves it open to see what it did.
                 if game.buy(n + 1) && n < 4 { hud.showBuy = false }
+            }
+            return
+        }
+        if hud.showBuy && game.isRoyale {
+            // A buy station: 1 to 7 down its list.
+            if let n = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7].firstIndex(of: Int(code)) {
+                game.buy(RoyaleShopItem.upgradeGun.rawValue + n)
             }
             return
         }
@@ -738,7 +745,7 @@ final class GameView: MTKView, MTKViewDelegate {
             case .dpadUp: buyCursor = (buyCursor + buyRows - 1) % buyRows
             case .dpadDown: buyCursor = (buyCursor + 1) % buyRows
             case .a:
-                let chosen = game.buy(buyCursor + 1)
+                let chosen = game.buy(game.isRoyale ? RoyaleShopItem.upgradeGun.rawValue + buyCursor : buyCursor + 1)
                 if game.mode == .territory && chosen && buyCursor < 4 { hud.showBuy = false }
             case .b: hud.showBuy = false
             default: break

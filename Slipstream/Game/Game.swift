@@ -518,6 +518,12 @@ final class Game {
             pendingBuy = item
             return true
         }
+        if mode == .royale {
+            guard royaleBuy(item, p) else { return false }
+            if p === player { onSound?(.buy) }
+            onNetEvent?(.buy(soldier: UInt8(p.id)))
+            return true
+        }
         switch item {
         case 1, 2, 3, 4, 6:
             // Armor keeps 5, so that the keys people already know don't move.
@@ -554,6 +560,7 @@ final class Game {
     var canBuy: Bool { canBuy(player) }
 
     func canBuy(_ p: Soldier) -> Bool {
+        if mode == .royale { return royaleCanBuy(p) }
         // In a territory match the menu is the class list, and it can be changed at any time for the next life.
         if mode == .territory { return !matchOver && highlightAge == nil }
         guard p.alive else { return false }
@@ -1144,7 +1151,7 @@ final class Game {
                 award(s, .kill)
                 if headshot { award(s, .headshot) }
             }
-            if isEnemy(s, v) { pay(s, reward ?? s.weapon.killReward, .kill) }
+            if isEnemy(s, v) { pay(s, mode == .royale ? Royale.killPay : reward ?? s.weapon.killReward, .kill) }
             if s === player { onSound?(.kill) }
             killFeed.append(KillEntry(killer: s.name, killerTeam: s.team, victim: v.name, victimTeam: v.team, weapon: weapon, headshot: headshot))
             // Ten in a row without dying, in a territory match, earns a flashbang: said after the kill that did it.
@@ -1162,7 +1169,7 @@ final class Game {
             bombPos = float3(v.pos.x, world.groundHeight(at: v.pos + float3(0, 0.5, 0)), v.pos.z)
         }
         if defuser === v { defuser = nil }
-        if mode == .royale { royaleDeath(v) }
+        if mode == .royale { royaleDeath(v, by: s) }
     }
 
     // MARK: objective

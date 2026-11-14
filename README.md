@@ -58,14 +58,17 @@ two bots) — board a dropship
 that crosses the city on a random line at 420 m. Press Space to jump; your squadmates jump with you and follow you down.
 Look down to dive, level to glide.
 
-Loot glows softly so it can be found: a faint glow round it and a pool of light under it, and guns, plates II and III,
-med packs and shield packs send up a thin column of light seen from 90 m, which dims as you walk up to the item. Guns
-glow in the colour of their rounds. The minimap
+Loot has only a faint sheen round it within about 20 m (in the colour of a gun's rounds): no beams or glowing pools,
+so you have to look. Your squadmates have a faint teal outline, and with one in your crosshair their name and distance
+show above it. The minimap
 and the full map (M) show the city from above: roads, the river, parks, woods and every building, drawn from the
 map itself (`Game/MapPicture.swift`).
 
-Everyone lands with a sidearm and one magazine. Loot lies on floors, rooftops, streets and yards — more of it, and
-better, at the hot places (Downtown, the Capitol, UT, Mueller): guns with a box of their rounds beside them, three kinds
+Everyone lands with a sidearm and one magazine. Every floor of every building, and every roof you can get onto, has
+two guns, each with a box of its rounds, and at least two more things: heals, shield cells and batteries, plates,
+grenades, ammo. A floor with too few loot spots has the rest set down beside the ones it has, so a two-storey house
+has at least four guns. Most spots outdoors have something too. Better gear at the hot places (Downtown, the Capitol,
+UT, Mueller). Loot: guns with a box of their rounds beside them, three kinds
 of ammunition (light, heavy, marksman), shield plates I–III (25 / 50 / 75 shield: one, two or all three bars; a plate is full when found, and one dropped
 for a better plate keeps whatever charge it had), patch kits (+25 health),
 med packs (full health), shield cells (+25 shield) and shield packs (full shield), and frag grenades. Walking over
@@ -100,6 +103,24 @@ their gun's range; and leave for the next circle when its closing edge would oth
 Over Austin matches with seeds 5, 7, 11, 13, 17 and 23, about 9 in 10 bots still alive at 210 s carry a long gun and
 a plate, about 1 death in 70 is to the ring, bots hit about 20% of their shots, and every match ends with a winner
 (about 13 minutes).
+
+### Money and buy stations
+
+Everyone starts a match with $0. Knocking an enemy down pays $150, finishing one $250, and wiping out a squad pays
+whoever did it $500 and each of their squad still alive $200. A buy station (a grey kiosk with a green screen and a
+yellow top, and a green $ on the maps) stands on open ground at every named place. Stand at one and press Buy (B):
+
+| Key | Item | Price |
+| --- | --- | --- |
+| 1 | Upgrade the gun in hand, up to level 5: +5% damage and a bigger magazine each | from $300, more each level |
+| 2 | The next shield plate up, full | $400 / $900 / $1,600 |
+| 3 | Recharge your shield | $300 |
+| 4 | Med pack | $300 |
+| 5 | Shield battery | $350 |
+| 6 | Frag grenade | $200 |
+| 7 | A box of rounds for the gun in hand | $100 |
+
+Upgrades stay with the gun while you carry it, and are lost if you swap it for another.
 
 ### Hearing a fight
 

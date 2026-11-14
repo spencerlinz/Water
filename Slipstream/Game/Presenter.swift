@@ -1500,8 +1500,13 @@ final class Presenter {
             // large as one that much nearer, and gets the version that one would.
             let zoom = tan(scopeFov * .pi / 360) / tan(Presenter.defaultFieldOfView * .pi / 360)
             let distance: Float? = showLineUp ? lineUpDetail : isViewer ? .greatestFiniteMagnitude : length(s.pos - eye) * Swift.min(zoom, 1)
-            f.skins.append(SkinItem(matrix: root, palette: s.anim.palette, outfit: outfit(for: s, distance: distance),
-                                    baked: baked, visibleInScene: !isViewer, dualQuaternion: true))
+            var skin = SkinItem(matrix: root, palette: s.anim.palette, outfit: outfit(for: s, distance: distance),
+                                baked: baked, visibleInScene: !isViewer, dualQuaternion: true)
+            // In a royale your squadmates have a faint teal outline, so you know them at a glance in a fight.
+            if game.mode == .royale, let v = viewer, s !== v, s.squad == v.squad, s.alive {
+                skin.rim = float4(0.018, 0.055, 0.05, 1)
+            }
+            f.skins.append(skin)
             readyFinishes(of: s)
             if s.bandanas != 0, Career.wears(s.bandanas, character: characterID(of: s)), s.anim.globals.count > rig.head, let band = bandana(for: s) {
                 let head = root * (s.anim.globals[rig.head] * rig.invBind[rig.head])

@@ -455,6 +455,9 @@ enum FeatureTest {
             g.kill(mate, by: enemy, weapon: "test", headshot: false)
             check("someone killed drops it, upgrades and all", g.worldWeapons.contains { $0.kind == rifle && $0.level == Game.maxGunLevel } && mate.gunLevel[0] == 0)
             g.endRound(.eliminated(enemy.team))
+            // Bots shop as the round starts, and one buying a Desert Eagle drops its pistol in the spawn (or upgrades
+            // a gun it just bought): with no money, nothing on the ground or in hand can come from this round.
+            for s in g.soldiers where s !== p { s.money = 0 }
             g.startRound()
             check("and starts the next round with nothing done to anything", mate.gunLevel == [0, 0] && g.worldWeapons.isEmpty,
                   "\(mate.gunLevel), \(g.worldWeapons.map { "\($0.kind) level \($0.level)" })")

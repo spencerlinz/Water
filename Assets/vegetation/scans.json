@@ -1,5 +1,40 @@
 {
- "species": {},
+ "species": {
+  "cypress": {
+   "variants": [
+    {
+     "name": "cypress_sf0",
+     "lod0": "scans/cypress_sf0_lod0.gltf",
+     "lod1": "scans/cypress_sf0_lod1.gltf",
+     "height": 23.0,
+     "radius": 6.2381450131400005,
+     "kind": "tree"
+    },
+    {
+     "name": "cypress_sf1",
+     "lod0": "scans/cypress_sf1_lod0.gltf",
+     "lod1": "scans/cypress_sf1_lod1.gltf",
+     "height": 23.0,
+     "radius": 12.226421874654553,
+     "kind": "tree"
+    }
+   ],
+   "source": "sketchfab"
+  },
+  "palm": {
+   "variants": [
+    {
+     "name": "palm_sf0",
+     "lod0": "scans/palm_sf0_lod0.gltf",
+     "lod1": "scans/palm_sf0_lod1.gltf",
+     "height": 15.0,
+     "radius": 6.397271979037874,
+     "kind": "tree"
+    }
+   ],
+   "source": "sketchfab"
+  }
+ },
  "shrubs": [
   {
    "name": "wildshrub_a",
@@ -166,5 +201,30 @@
    "kind": "rock"
   }
  },
- "sketchfab": []
+ "sketchfab": [
+  {
+   "uid": "feb56a05db3546d390d0957e03cf48a3",
+   "name": "Bald Cypress",
+   "author": "BaptisteBerard",
+   "author_url": "https://sketchfab.com/BaptisteBerard",
+   "url": "https://sketchfab.com/3d-models/bald-cypress-feb56a05db3546d390d0957e03cf48a3",
+   "license": "CC Attribution"
+  },
+  {
+   "uid": "dca97787b1b24fd8a0fb6bb536e383e3",
+   "name": "Great Bald Cypress",
+   "author": "BaptisteBerard",
+   "author_url": "https://sketchfab.com/BaptisteBerard",
+   "url": "https://sketchfab.com/3d-models/great-bald-cypress-dca97787b1b24fd8a0fb6bb536e383e3",
+   "license": "CC Attribution"
+  },
+  {
+   "uid": "94e5b980cb164cc6a8d56a3d5a004580",
+   "name": "Realistic HD Mexican fan palm (6/10)",
+   "author": "PlantCatalog",
+   "author_url": "https://sketchfab.com/PlantCatalog",
+   "url": "https://sketchfab.com/3d-models/realistic-hd-mexican-fan-palm-610-94e5b980cb164cc6a8d56a3d5a004580",
+   "license": "CC Attribution"
+  }
+ ]
 }

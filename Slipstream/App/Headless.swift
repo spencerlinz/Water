@@ -461,6 +461,26 @@ enum Headless {
         print(String(format: "your shots above a firefight, before: %+.1f dB, now: %+.1f dB", decibels(ownOld.rms) - decibels(crowdOld.rms), decibels(ownNew.rms) - decibels(crowdNew.rms)))
         print(String(format: "highest peak with both, full scale is 1: %.2f", bothNew.peak))
         print(String(format: "your footsteps %.1f dB, someone's 5 m away %.1f dB, your shots %.1f dB", decibels(stepOwn.rms), decibels(stepOther.rms), decibels(ownNew.rms)))
+        // Running water: a riffle and a spillway at a few distances, settled for a few seconds first.
+        func water(_ distance: Float, roar: Bool, loudness: Float) -> Float {
+            let audio = AudioSystem(offline: true)
+            var squares: Float = 0, frames: Float = 0
+            for frame in 0..<420 {
+                let dt: Float = 1 / 60
+                audio.setListener(position: .zero, forward: float3(0, 0, -1), dt: dt)
+                let spot = (float3(distance, 0, 0), loudness)
+                audio.setWater(babble: roar ? nil : spot, roar: roar ? spot : nil, dt: dt)
+                let m = audio.measure(seconds: Double(dt))
+                if frame >= 240 {
+                    squares += m.rms * m.rms
+                    frames += 1
+                }
+            }
+            return decibels(sqrt(squares / frames))
+        }
+        print(String(format: "a riffle 5 m away %.1f dB, 20 m %.1f dB, 60 m %.1f dB; a quiet stretch 5 m away %.1f dB; the spillway 15 m away %.1f dB, 60 m %.1f dB",
+                     water(5, roar: false, loudness: 0.9), water(20, roar: false, loudness: 0.9), water(60, roar: false, loudness: 0.9),
+                     water(5, roar: false, loudness: 0.15), water(15, roar: true, loudness: 1), water(60, roar: true, loudness: 1)))
     }
 
     struct DuelResult {

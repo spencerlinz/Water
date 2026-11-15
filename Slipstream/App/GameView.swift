@@ -1221,6 +1221,12 @@ final class GameView: MTKView, MTKViewDelegate {
         } else {
             audio.setMovementLoops(wind: 0, zip: 0, slide: 0, dt: dt)
         }
+        // Running water near the eye: riffles babbling, the spillway roaring.
+        if screen == .playing || screen == .paused, let water = game.map.city?.water {
+            audio.setWater(babble: water.loudest(from: f.eye, roar: false), roar: water.loudest(from: f.eye, roar: true), dt: dt)
+        } else {
+            audio.setWater(babble: nil, roar: nil, dt: dt)
+        }
 
         let sizePx = view.drawableSize
         let w = Int(sizePx.width), h = Int(sizePx.height)

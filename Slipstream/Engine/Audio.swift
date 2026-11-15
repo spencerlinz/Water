@@ -106,7 +106,7 @@ final class AudioSystem {
             running = true
             // Voices play for as long as the engine runs, and are only ever given new sounds. See `start(_:_:)`.
             startLoops()
-            (spatial + flat + ownShots + loops + shotVoices.map(\.node)).forEach { $0.play() }
+            (spatial + flat + ownShots + loops + waterLoops + shotVoices.map(\.node)).forEach { $0.play() }
         } catch {
             running = false
             print("audio disabled: \(error)")
@@ -480,7 +480,45 @@ final class AudioSystem {
         }
     }
 
+    // MARK: running water
+
+    /// Running water: a riffle's babble and a fall's roar, each a loop placed at the nearest loud water and set every
+    /// frame (`setWater`). Still water is silent.
+    private var waterLoops: [AVAudioPlayerNode] = []
+    private var waterLevels: [Float] = [0, 0]
+    private var waterSpots: [float3?] = [nil, nil]
+
+    /// Where each sound is (the loudest spot near the listener) and how loud it is there, 0 to 1; nil for none.
+    func setWater(babble: (float3, Float)?, roar: (float3, Float)?, dt: Float) {
+        guard running, waterLoops.count == 2 else { return }
+        for (i, want) in [babble, roar].enumerated() {
+            let target = want?.1 ?? 0
+            // Slow in and out, so walking along a river it never clicks or jumps from one riffle to the next.
+            waterLevels[i] += (target - waterLevels[i]) * Swift.min(1, 1.5 * dt)
+            if let p = want?.0 {
+                let q = waterSpots[i].map { $0 + (p - $0) * Swift.min(1, 2 * dt) } ?? p
+                waterSpots[i] = q
+                waterLoops[i].position = AVAudio3DPoint(x: q.x, y: q.y, z: q.z)
+            }
+            waterLoops[i].volume = waterLevels[i] * [0.55, 0.7][i]
+        }
+    }
+
     private func startLoops() {
+        if waterLoops.isEmpty {
+            for name in ["w.babble", "w.roar"] {
+                guard let b = buffers[name] else { continue }
+                let n = AVAudioPlayerNode()
+                engine.attach(n)
+                engine.connect(n, to: environment, format: format)
+                n.renderingAlgorithm = .HRTFHQ
+                // Next to no reverb: it doesn't fall away with distance, and water a long way off should.
+                n.reverbBlend = 0.03
+                n.volume = 0
+                n.scheduleBuffer(b, at: nil, options: .loops, completionHandler: nil)
+                waterLoops.append(n)
+            }
+        }
         guard loops.isEmpty else { return }
         for name in ["m.wind", "m.zipwhine", "m.scrape"] {
             guard let b = buffers[name] else { continue }
@@ -731,6 +769,62 @@ final class AudioSystem {
         buildMovementSounds()
     }
 
+    /// A loop with no seam: made a little long, then its overrun faded into its start.
+    private func seamless(_ seconds: Double, _ gen: (Double) -> Float) -> AVAudioPCMBuffer {
+        let n = Int(seconds * AudioSystem.sampleRate), over = Int(0.4 * AudioSystem.sampleRate)
+        var raw = [Float](repeating: 0, count: n + over)
+        for i in raw.indices { raw[i] = gen(Double(i) / AudioSystem.sampleRate) }
+        let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n))!
+        b.frameLength = AVAudioFrameCount(n)
+        let d = b.floatChannelData![0]
+        for i in 0..<n { d[i] = raw[i] }
+        for i in 0..<over {
+            let w = Float(i) / Float(over)
+            d[i] = raw[i] * w + raw[n + i] * (1 - w)
+        }
+        return b
+    }
+
+    private func buildWaterSounds() {
+        // A riffle: the hiss of broken water and, over it, bubbles, each a little rising ring that dies in a few
+        // hundredths of a second.
+        var hiss: Float = 0, hiss2: Float = 0, swell: Float = 0
+        var bubbles: [(start: Double, freq: Double, rise: Double, amp: Float, decay: Double)] = []
+        var next = 0.0
+        while next < 6.4 {
+            bubbles.append((next, Double.random(in: 380...2200), Double.random(in: 1.5...5), Float.random(in: 0.04...0.22), Double.random(in: 25...70)))
+            next += Double.random(in: 0.004...0.03)
+        }
+        var cursor = 0
+        buffers["w.babble"] = seamless(6.0) { t in
+            let n = Float.random(in: -1...1)
+            hiss += (n - hiss) * 0.45
+            hiss2 += (hiss - hiss2) * 0.5
+            swell += (Float.random(in: -1...1) - swell) * 0.0004
+            var b: Float = 0
+            while cursor < bubbles.count && bubbles[cursor].start + 0.12 < t { cursor += 1 }
+            var k = cursor
+            while k < bubbles.count && bubbles[k].start <= t {
+                let e = bubbles[k], a = t - e.start
+                if a < 0.12 { b += e.amp * Float(sin(2 * .pi * e.freq * a * (1 + e.rise * a)) * exp(-a * e.decay)) }
+                k += 1
+            }
+            return (hiss - hiss2) * 0.5 * (0.8 + 6 * swell) + b * 0.8
+        }
+        // A fall: a deep, steady roar with spray hissing over it.
+        var r1: Float = 0, r2: Float = 0, r3: Float = 0, spray: Float = 0, spray2: Float = 0
+        buffers["w.roar"] = seamless(5.0) { t in
+            let n = Float.random(in: -1...1)
+            r1 += (n - r1) * 0.02
+            r2 += (r1 - r2) * 0.05
+            r3 += (n - r3) * 0.12
+            spray += (n - spray) * 0.6
+            spray2 += (spray - spray2) * 0.4
+            let throb = Float(0.85 + 0.15 * sin(2 * .pi * 0.6 * t))
+            return Swift.max(-1, Swift.min(1, r2 * 9 * throb + r3 * 0.9 + (spray - spray2) * 0.35))
+        }
+    }
+
     /// Filtered noise shaped by an envelope: the base of nearly every movement sound.
     private func noisy(_ seconds: Double, cutoff: Float, _ envelope: @escaping (Double) -> Float) -> AVAudioPCMBuffer {
         var lp: Float = 0
@@ -804,6 +898,7 @@ final class AudioSystem {
             wind2 += (wind - wind2) * 0.3
             return wind2 * 5 * gust
         }
+        buildWaterSounds()
         var whine: Float = 0
         buffers["m.zipwhine"] = make(2.0) { t, _ in
             whine += (Float.random(in: -1...1) - whine) * 0.5

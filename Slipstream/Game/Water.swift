@@ -318,6 +318,23 @@ struct RiverProfile {
 }
 
 extension WaterField {
+    /// The loud water that sounds loudest from a point (a riffle's babble, or a fall's roar), and how loud it is where
+    /// it is; nil past earshot.
+    func loudest(from p: float3, roar: Bool) -> (float3, Float)? {
+        var best: (float3, Float)?
+        var bestScore: Float = 0
+        for s in sounds where s.roar == roar {
+            let d2 = length_squared(s.position - p)
+            guard d2 < (roar ? 400 * 400 : 220 * 220) else { continue }
+            let score = s.loudness / (1 + d2 / 400)
+            if score > bestScore {
+                bestScore = score
+                best = (s.position, s.loudness)
+            }
+        }
+        return best
+    }
+
     /// Where the river is loud: a point every 12 m along a channel where it runs white or fast.
     func addSounds(_ ch: Channel) {
         let alongs = ch.alongs

@@ -148,63 +148,66 @@ POLYHAVEN = [
     P("ocean_buoy", lod0=4000, tex=512),
 ]
 
-# Sketchfab packs: uid -> how to take them apart. `role` names the props it makes (role_a, role_b... per object found,
-# or a name per object from `classify`). Vehicles are classified by name and size; their body paint is made grey.
+# Sketchfab packs: uid -> how to take them apart.
+#   vehicles: a pack of vehicles laid out side by side (often round a turntable, each at its own angle). Each body is
+#             one vehicle, with the loose wheels nearest it; it is turned so its length runs along +Z, nose first,
+#             named veh_<kind>_<a, b...> by what its node is called, and its body paint (`paint`) made grey so the
+#             game can paint it.
+#   single:   one prop (`role`); `size` is its real length in metres, to find the pack's units.
+#   pieces:   a pack of separate props; `take` maps prop names to the pack's node names (a regex: every node it
+#             matches goes into that prop, e.g. a swing frame and its two seats), and `ref` is one node with its real
+#             height in metres, which sets the scale for the whole pack. Nodes not taken are left out.
+# Packs not listed (the kitchen, appliance and office interiors, and two street packs: a stylised diorama and an
+# all-black low-poly set) are not converted.
 SKETCHFAB = {
-    "20f9af9b8a404d5cb022ac6fe87f21f5": dict(kind="vehicles", tex=1024, lod0=9000),
-    "8ff2a13f30914932a70c7950cfa58465": dict(kind="vehicles", tex=1024, lod0=9000),
-    "9752f598cc5541acb3de07150d1a4ae4": dict(kind="street", tex=512, lod0=4000),
-    "27a6775c51e44bfda8e1ac8725eb3e9e": dict(kind="street", tex=512, lod0=4000),
-    "f3eb47d02e2e4ab290e66752fa354b48": dict(kind="street", tex=512, lod0=4000),
-    "772f4be391a245f699c54e6cf157c58d": dict(kind="single", role="shipping_container", tex=1024, lod0=4000),
-    "989ea7f01b924859b3484ee27103e8d9": dict(kind="single", role="dumpster", tex=1024, lod0=4000),
-    "ab21217481094e9a84f989e71fd56a59": dict(kind="single", role="hesco", tex=1024, lod0=3000),
-    "ebc5742566c1443183790d43f1b3e324": dict(kind="pieces", role="kitchen_unit", tex=512, lod0=3000),
-    "0b01a398fe1649aaacd6ebdf85bf5d6c": dict(kind="pieces", role="kitchen_appliance", tex=512, lod0=3000),
-    "16c1a779bb0a4055a26367741d39e059": dict(kind="pieces", role="office_item", tex=512, lod0=3000),
-    "e0b938c0c2e74eb794a49ebde2543977": dict(kind="single", role="pool_table", tex=1024, lod0=5000),
-    "8ab650b3982243f8b661142de50f79c9": dict(kind="single", role="forklift", tex=1024, lod0=8000),
-    "0bf1acaa6f1d4a9bb38cfc91fd115f9c": dict(kind="single", role="hvac_unit", tex=1024, lod0=4000),
-    "53535fc3005741758c35a4b7227aaff5": dict(kind="pieces", role="roof_vent", tex=512, lod0=2000),
-    "99f8e23e8d38459eb75a82d5092251af": dict(kind="pieces", role="bbq_grill", tex=512, lod0=3000),
-    "fee40d7bf3e24de5b694d7aa3486066a": dict(kind="pieces", role="playground", tex=1024, lod0=6000),
+    "20f9af9b8a404d5cb022ac6fe87f21f5": dict(kind="vehicles", tex=1024, lod0=9000, paint=r"^body(_\d+)?$", letters="a"),
+    "8ff2a13f30914932a70c7950cfa58465": dict(kind="vehicles", tex=1024, lod0=9000, paint=None, letters="p"),
+    "772f4be391a245f699c54e6cf157c58d": dict(kind="single", role="shipping_container", size=6.06, tex=1024, lod0=3000,
+                                             paint=r"^body$"),
+    "989ea7f01b924859b3484ee27103e8d9": dict(kind="pieces", tex=1024, lod0=3000, ref=("6Y", 1.5),
+                                             take={"dumpster_a": r"^4Y$", "dumpster_b": r"^6Y$"}),
+    "ab21217481094e9a84f989e71fd56a59": dict(kind="single", role="hesco", size=1.1, tex=1024, lod0=2500),
+    "e0b938c0c2e74eb794a49ebde2543977": dict(kind="single", role="pool_table", size=2.54, tex=1024, lod0=6000),
+    "8ab650b3982243f8b661142de50f79c9": dict(kind="single", role="forklift", size=3.2, tex=1024, lod0=6000),
+    "0bf1acaa6f1d4a9bb38cfc91fd115f9c": dict(kind="single", role="hvac_unit", size=1.6, tex=1024, lod0=4000),
+    "f3eb47d02e2e4ab290e66752fa354b48": dict(kind="pieces", tex=512, lod0=3000, ref=("Hydrant", 0.9),
+                                             take={"st_hydrant": r"^Hydrant$", "st_cone": r"^Cone$", "st_stop_sign": r"^stop$",
+                                                   "st_yield_sign": r"^give_way$", "st_no_waiting_sign": r"^no_waiting$",
+                                                   "st_warning_sign": r"^warning$", "st_concrete_barrier": r"^concrete_barrier$",
+                                                   "st_plastic_barrier": r"^red_barrier$", "st_crowd_barrier": r"^metal_barrier1$",
+                                                   "st_wheelie_bin": r"^Bin$", "st_traffic_barrel": r"^Barrel$"}),
+    "53535fc3005741758c35a4b7227aaff5": dict(kind="pieces", tex=1024, lod0=4000, ref=("HVAC_UnitA", 1.76),
+                                             take={"roof_hvac_a": r"^HVAC_UnitA$", "roof_cooling_tower": r"^HVAC_UnitB$",
+                                                   "roof_exhaust_fan": r"^HVAC_Chimney$"}),
+    "99f8e23e8d38459eb75a82d5092251af": dict(kind="pieces", tex=1024, lod0=4000, ref=("Charcoal_Grill", 1.0),
+                                             take={"bbq_kettle": r"^Charcoal_Grill$", "bbq_cart": r"^Propane_Grill$"}),
+    "fee40d7bf3e24de5b694d7aa3486066a": dict(kind="pieces", tex=1024, lod0=5000, ref=("Cylinder006", 2.26),
+                                             take={"play_swings": r"^Cylinder00[678]$", "play_climber": r"^Circle002$",
+                                                   "play_seesaw": r"^Group001$"}),
 }
 
-# Vehicle classes: name keywords first, then length (m) and height (m) if the name says nothing.
-VEHICLE_WORDS = [
-    ("veh_police", r"police|cop|sheriff|patrol"), ("veh_ambulance", r"ambulan|medic|ems"),
-    ("veh_fire", r"fire|engine_?truck"), ("veh_taxi", r"taxi|cab\b"), ("veh_schoolbus", r"school"),
-    ("veh_bus", r"bus|coach"), ("veh_garbage", r"garbage|trash|refuse|dump"),
-    ("veh_boxtruck", r"box_?truck|delivery|lorry|truck_box|cargo"), ("veh_van", r"van|minibus"),
-    ("veh_pickup", r"pick_?up|pickup"), ("veh_suv", r"suv|jeep|4x4|crossover"),
-    ("veh_hatchback", r"hatch|compact|mini\b|smart"), ("veh_sedan", r"sedan|saloon|coupe|car|wagon|estate"),
+# Vehicle kinds from node names, in this order, with the game role each goes to (KitVehicles maps roles to kinds) and
+# its usual length in metres (to find the pack's units).
+VEHICLE_KINDS = [
+    (r"police", "veh_police", 4.9), (r"taxi|cab\b", "veh_taxi", 4.7), (r"ambulan", "veh_ambulance", 6.5),
+    (r"school", "veh_schoolbus", 10.5), (r"bus\b|citybus|coach", "veh_bus", 11.5), (r"garbage|refuse|trash", "veh_truck", 8.0),
+    (r"fire", "veh_truck", 8.5), (r"tow", "veh_truck", 7.0), (r"post|mail", "veh_van", 5.3),
+    (r"serv|utility", "veh_van", 5.3), (r"minivan|van\b", "veh_van", 5.0), (r"pick\s*up|pickup", "veh_pickup", 5.3),
+    (r"suv|offroad|off-road|jeep", "veh_suv", 4.7), (r"hatch|compact", "veh_hatchback", 4.0),
+    (r"sport", "veh_sports", 4.3), (r"coupe", "veh_sedan", 4.4), (r"wagon|estate", "veh_sedan", 4.7), (r"sedan|saloon|car\b", "veh_sedan", 4.6),
 ]
 
+# Vehicles that come out facing backwards (the front is found from where the red tail lamps are, which is checked by
+# eye in `--prop-shots`), by node name: True turns them round.
+VEHICLE_FLIP = {"citybus": True, "postvan": True, "rdservtruck": True, "police_sedan": True}
 
-# Extra half turns for a vehicle that comes out facing backwards (the front is found from lamp and grille names when
-# the pack names them), filled in after looking at `--prop-shots`: {"veh_sedan_a": 2}.
-VEHICLE_TURNS = {}
 
-
-def classify_vehicle(name, size):
-    n = name.lower()
-    for role, rx in VEHICLE_WORDS:
+def vehicle_kind(name):
+    n = name.lower().replace("_", " ")
+    for rx, role, length in VEHICLE_KINDS:
         if re.search(rx, n):
-            return role
-    length, height = max(size[0], size[2]), size[1]
-    if length > 9:
-        return "veh_bus"
-    if length > 6.4:
-        return "veh_boxtruck"
-    if height > 1.95:
-        return "veh_van"
-    if length > 5.0:
-        return "veh_pickup"
-    if height > 1.6:
-        return "veh_suv"
-    if length < 4.1:
-        return "veh_hatchback"
-    return "veh_sedan"
+            return role, length
+    return None, None
 
 
 # ------------------------------------------------------------------------------------------------ helpers
@@ -538,8 +541,10 @@ def lod_parts(objs, src_materials, target):
     return best
 
 
-def transform_parts(parts, turn, scale, shift=None):
-    c, s = math.cos(turn * math.pi / 2), math.sin(turn * math.pi / 2)
+def transform_parts(parts, turn, scale, shift=None, yaw=0.0):
+    """Turned `turn` quarter turns and `yaw` radians about the up axis (z toward x), scaled, and stood on y = 0
+    centred in x and z (or moved by `shift`)."""
+    c, s = math.cos(turn * math.pi / 2 + yaw), math.sin(turn * math.pi / 2 + yaw)
     R = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
     out = {}
     for k, (p, n, t) in parts.items():
@@ -640,6 +645,51 @@ def write_prop(name, lods, mat_files, alpha_mats, meta):
         f.write(w.bin)
 
 
+def vehicle_yaw(name, spec, full, src_materials, gj, src_dir, fix_uv):
+    """The turn that puts a vehicle's length along +Z, nose first. The length is the long axis of its footprint; the
+    nose is the end without red lamps: the lamps' pictures are sampled where each lamp face sits."""
+    allp = np.concatenate([v[0] for v in full.values()])
+    xz = allp[:, [0, 2]]
+    c = (xz.min(0) + xz.max(0)) / 2
+    d = xz - c
+    w, v = np.linalg.eigh(d.T @ d)
+    axis = v[:, np.argmax(w)]
+    proj = d @ axis
+    half = max(abs(proj).max(), 1e-6)
+    tb = TextureBaker(src_dir, gj, 512)
+    red = {+1: [], -1: []}
+    for k, (p, n, t) in fix_uv(full).items():
+        m = src_materials[k] if 0 <= k < len(src_materials) else {}
+        mname = m.get("name", "").lower()
+        if not re.search(r"optic|light|lamp|tex", mname):
+            continue
+        path = tb.image_path(((m.get("pbrMetallicRoughness") or {}).get("baseColorTexture") or {}).get("index"))
+        if not path:
+            continue
+        img = tb.load(path)
+        h, wd = img.shape[:2]
+        px = img[np.clip((t[:, 1] % 1.0) * h, 0, h - 1).astype(int), np.clip((t[:, 0] % 1.0) * wd, 0, wd - 1).astype(int)]
+        r = px[:, 0] - np.maximum(px[:, 1], px[:, 2])
+        # Lamp-coloured: clearly red (tail lamps) faces at either end, low down (not a roof light bar).
+        pj = (p[:, [0, 2]] - c) @ axis
+        low = p[:, 1] < allp[:, 1].min() + (allp[:, 1].max() - allp[:, 1].min()) * 0.7
+        for sgn in (+1, -1):
+            sel = (pj * sgn > half * 0.7) & low
+            if sel.any():
+                red[sgn].append(np.clip(r[sel], 0, 1))
+    score = {sgn: (np.concatenate(red[sgn]).mean() if red[sgn] else 0.0) for sgn in red}
+    if abs(score[+1] - score[-1]) > 0.02:
+        front = +1 if score[+1] < score[-1] else -1
+        how = f"tail lamps at the {'-' if front > 0 else '+'} end ({score[+1]:.2f} / {score[-1]:.2f})"
+    else:
+        front, how = +1, f"no red lamps told ({score[+1]:.2f} / {score[-1]:.2f}): as it came"
+    if VEHICLE_FLIP.get(spec.get("piece", ""), False):
+        front, how = -front, how + ", turned round by hand"
+    dx, dz = axis * front
+    log(f"  {name}: front by {how}")
+    return math.atan2(-dx, dz)
+
+
 def build(spec, src_gltf, credit, objs=None):
     """Builds one prop from the current Blender scene (already imported from `src_gltf`)."""
     name = spec["name"]
@@ -674,26 +724,13 @@ def build(spec, src_gltf, credit, objs=None):
         return out
 
     if spec.get("vehicle"):
-        # Which end is the front: lamps and grilles named as such, the front ones at +Z, the rear at -Z.
-        tp, _ = transform_parts(full, spec["turn"], scale, np.zeros(3))
-        allz = np.concatenate([v[0][:, 2] for v in tp.values()])
-        mid = (allz.min() + allz.max()) / 2
-        vote = 0.0
-        for k, (pp, _, _) in tp.items():
-            mname = (src_materials[k].get("name", "") if 0 <= k < len(src_materials) else "").lower()
-            if re.search(r"head|front|grill|grille|windshield|windscreen", mname):
-                vote += np.sign(pp[:, 2].mean() - mid)
-            if re.search(r"tail|rear|brake|reverse|exhaust|plate_?back", mname):
-                vote -= np.sign(pp[:, 2].mean() - mid)
-        if vote < 0:
-            spec = dict(spec, turn=spec["turn"] + 2)
-        log(f"  {name}: front by its lamps' names: {'+Z' if vote > 0 else ('turned round' if vote < 0 else 'not known, as it came')}")
+        spec = dict(spec, yaw=vehicle_yaw(name, spec, full, src_materials, gj, os.path.dirname(src_gltf), fix_uv))
     shift = None
     if spec.get("anchor"):
         a_objs = [o for o in objs if re.search(spec["anchor"], base(o.name))]
         if a_objs:
-            ap, _ = transform_parts(gather(a_objs, src_materials), spec["turn"], scale, np.zeros(3))
-            allp_t, _ = transform_parts(full, spec["turn"], scale, np.zeros(3))
+            ap, _ = transform_parts(gather(a_objs, src_materials), spec["turn"], scale, np.zeros(3), spec.get("yaw", 0.0))
+            allp_t, _ = transform_parts(full, spec["turn"], scale, np.zeros(3), spec.get("yaw", 0.0))
             pa = np.concatenate([v[0] for v in ap.values()])
             pt = np.concatenate([v[0] for v in allp_t.values()])
             lo, hi = pa.min(0), pa.max(0)
@@ -704,7 +741,7 @@ def build(spec, src_gltf, credit, objs=None):
     for i, tgt in enumerate(targets):
         tgt = min(tgt, n0 if i == 0 else tri_count(lods[-1]) - 1)
         parts = full if (i == 0 and n0 <= tgt) else lod_parts(objs, src_materials, max(tgt, 12))
-        parts, shift = transform_parts(fix_uv(parts), spec["turn"], scale, shift)
+        parts, shift = transform_parts(fix_uv(parts), spec["turn"], scale, shift, spec.get("yaw", 0.0))
         lods.append(parts)
     # Pictures.
     out_dir = os.path.join(MODELS, name)
@@ -755,27 +792,35 @@ def extract_zip(uid):
     return None
 
 
-def top_groups():
-    """Top-level objects with mesh beneath them: each is one piece of a pack."""
-    roots = [o for o in bpy.context.scene.objects if o.parent is None]
+def meshes_under(o):
+    out = [o] if o.type == "MESH" else []
+    for c in o.children:
+        out += meshes_under(c)
+    return out
 
-    def meshes_under(o):
-        out = [o] if o.type == "MESH" else []
-        for c in o.children:
-            out += meshes_under(c)
-        return out
 
-    groups = [(r.name, meshes_under(r)) for r in roots]
-    groups = [g for g in groups if g[1]]
-    # A pack exported under one root: go a level down.
-    while len(groups) == 1:
-        r = [o for o in bpy.context.scene.objects if o.name == groups[0][0]][0]
-        kids = [(c.name, meshes_under(c)) for c in r.children]
-        kids = [k for k in kids if k[1]]
-        if len(kids) <= 1:
-            break
-        groups = kids
-    return groups
+def pack_groups():
+    """The pieces of a pack: the children of the node where the pack branches out (under the importer's chain of
+    single wrappers), each with the meshes beneath it. A flat disc or plane under everything (a turntable, a ground
+    plate) and anything outside the pack's own tree (an environment sphere) are left out."""
+    roots = [o for o in bpy.context.scene.objects if o.parent is None and meshes_under(o)]
+    node = max(roots, key=lambda o: len(meshes_under(o)))
+    while True:
+        kids = [c for c in node.children if meshes_under(c)]
+        if len(kids) == 1 and node.type != "MESH":
+            node = kids[0]
+            continue
+        break
+    groups = [(base(c.name), meshes_under(c)) for c in sorted(kids, key=lambda c: c.name)] or [(base(node.name), meshes_under(node))]
+    out = []
+    for gname, objs in groups:
+        lo, hi = bounds_of(objs)
+        size = hi - lo
+        if size[2] < 0.03 * max(size[0], size[1]) and max(size[0], size[1]) > 1.0:
+            log(f"  leaving out {gname}: flat ({size[0]:.1f} x {size[1]:.1f} x {size[2]:.2f})")
+            continue
+        out.append((gname, objs))
+    return out
 
 
 def bounds_of(objs):
@@ -803,6 +848,38 @@ def sketchfab_credit(uid):
     return {"site": "Sketchfab", "uid": uid, "license": "CC BY 4.0"}
 
 
+def footprint_length(objs):
+    """Length of the objects along the long axis of their footprint (they may stand at any angle)."""
+    deps = bpy.context.evaluated_depsgraph_get()
+    pts = []
+    for o in objs:
+        if o.type != "MESH":
+            continue
+        me = o.evaluated_get(deps).to_mesh()
+        co = np.zeros(len(me.vertices) * 3, np.float32)
+        me.vertices.foreach_get("co", co)
+        M = np.array(o.matrix_world)
+        pts.append((np.c_[co.reshape(-1, 3), np.ones(len(co) // 3)] @ M.T)[:, :2])
+        o.evaluated_get(deps).to_mesh_clear()
+    if not pts:
+        return 0.0
+    xy = np.concatenate(pts)
+    d = xy - xy.mean(0)
+    w, v = np.linalg.eigh(d.T @ d)
+    pj = d @ v[:, np.argmax(w)]
+    return float(pj.max() - pj.min())
+
+
+def snap_units(natural, expected):
+    """The scale that brings a pack to metres: a power of ten (centimetres, millimetres, inches-ish exports land on
+    one) when that comes within a third of what the thing should measure, else the exact ratio."""
+    if natural <= 0:
+        return 1.0
+    want = expected / natural
+    p = 10.0 ** round(math.log10(want))
+    return p if max(p / want, want / p) < 1.34 else want
+
+
 def build_sketchfab(uid, cfg, manifest):
     path = extract_zip(uid)
     if not path:
@@ -811,57 +888,94 @@ def build_sketchfab(uid, cfg, manifest):
     reset()
     import_gltf(path)
     credit = sketchfab_credit(uid)
-    groups = top_groups()
+    groups = pack_groups()
     log(f"sketchfab {uid} ({credit.get('title')}): {len(groups)} pieces")
-    # Real size: Sketchfab exports are often in centimetres or have a scale on the root.
-    def fit_scale(lo, hi, kind):
-        size = hi - lo
-        length, height = max(size[0], size[1]), size[2]
-        expect = {"vehicles": (1.2, 4.5), "single": None}.get(kind)
-        if expect and height > 0:
-            # Most passenger vehicles are 1.3 to 2 m high; a bus 3 m.
-            if height > 20:
-                return 0.01
-            if height < 0.05:
-                return 100.0
-        if height > 50:
-            return 0.01
-        return 1.0
+    # Whatever an earlier run made from this pack goes: names may differ now.
+    for n in [n for n, m in manifest.items() if (m.get("source") or {}).get("uid") == uid]:
+        manifest.pop(n)
+        shutil.rmtree(os.path.join(MODELS, n), ignore_errors=True)
 
-    counts = {}
+    def make(name, objs, scale, **extra):
+        spec = P(name, lod0=cfg["lod0"], tex=cfg["tex"], scale=scale)
+        spec.update(extra)
+        meta = build(spec, path, credit, objs)
+        if meta:
+            meta["piece"] = extra.get("piece", name)
+            manifest[name] = meta
+
     if cfg["kind"] == "single":
         objs = [o for g in groups for o in g[1]]
         lo, hi = bounds_of(objs)
-        spec = P(cfg["role"], lod0=cfg["lod0"], tex=cfg["tex"], scale=fit_scale(lo, hi, "single"))
-        meta = build(spec, path, credit, objs)
-        if meta:
-            manifest[cfg["role"]] = meta
+        make(cfg["role"], objs, snap_units(float(max(hi[0] - lo[0], hi[1] - lo[1])), cfg["size"]),
+             paint=[cfg["paint"]] if cfg.get("paint") else [])
         return
-    for gname, objs in groups:
+
+    if cfg["kind"] == "pieces":
+        by = dict(groups)
+        ref_name, ref_h = cfg["ref"]
+        ref = by.get(ref_name)
+        if not ref:
+            log(f"  no {ref_name} to measure the pack by: skipped")
+            return
+        lo, hi = bounds_of(ref)
+        scale = snap_units(float(hi[2] - lo[2]), ref_h)
+        taken = {name: [o for g, os_ in groups if re.search(rx, g) for o in os_ if o.type == "MESH"] for name, rx in cfg["take"].items()}
+        taken = {k: v for k, v in taken.items() if v}
+        if len(taken) > 1:
+            # A part filed under the wrong node (one grill's wheels under the other) goes to the prop it stands in:
+            # the nearest middle of each prop's parts.
+            def mid(o):
+                lo, hi = bounds_of([o])
+                return (lo + hi) / 2
+            core = {k: np.median(np.array([mid(o) for o in v]), axis=0) for k, v in taken.items()}
+            fixed = {k: [] for k in taken}
+            for v in taken.values():
+                for o in v:
+                    c = mid(o)
+                    fixed[min(core, key=lambda k: float(np.linalg.norm((core[k] - c)[:2])))].append(o)
+            taken = fixed
+        for name, objs in taken.items():
+            if objs:
+                make(name, objs, scale, piece=cfg["take"][name])
+        return
+
+    # Vehicles: bodies and the loose wheels beside them.
+    wheels = [(g, o) for g, o in groups if re.match(r"(?i)wheel", g)]
+    bodies = [(g, list(o)) for g, o in groups if not re.match(r"(?i)wheel", g)]
+    if not bodies:
+        return
+    boxes = [bounds_of(o) for _, o in bodies]
+    for g, objs in wheels:
         lo, hi = bounds_of(objs)
-        s = fit_scale(lo, hi, cfg["kind"])
-        size = (hi - lo) * s
-        gsize = [size[0], size[2], size[1]]
-        if cfg["kind"] == "vehicles":
-            role = classify_vehicle(gname, gsize)
-            # The long axis must run along +Z (front at +Z): turn a vehicle lying along x.
-            turn = 1 if size[0] > size[1] else 0
-            paint = [r"paint|body|car_?paint|carpaint|color|colour|exterior"]
-        else:
-            role = cfg.get("role") or re.sub(r"[^a-z0-9]+", "_", base(gname).lower()).strip("_")[:24]
-            if cfg["kind"] == "street":
-                role = "st_" + re.sub(r"[^a-z0-9]+", "_", base(gname).lower()).strip("_")[:24]
-            turn = 0
-            paint = []
+        c = (lo + hi) / 2
+
+        def gap(b):
+            blo, bhi = b
+            return float(np.linalg.norm(np.maximum(np.maximum(blo[:2] - c[:2], c[:2] - bhi[:2]), 0)) +
+                         0.001 * np.linalg.norm(c[:2] - (blo[:2] + bhi[:2]) / 2))
+        i = min(range(len(bodies)), key=lambda j: gap(boxes[j]))
+        bodies[i][1].extend(objs)
+    # Units, from how long the vehicles are against how long their kinds usually are.
+    ratios = []
+    named = []
+    for (g, objs), (lo, hi) in zip(bodies, boxes):
+        role, length = vehicle_kind(g)
+        if not role:
+            log(f"  {g}: not a vehicle kind the game knows, left out")
+            continue
+        named.append((g, objs, role))
+        natural = footprint_length(objs)  # the length, at whatever angle it stands
+        ratios.append(length / max(natural, 1e-6))
+    if not named:
+        return
+    scale = snap_units(1.0, float(np.median(ratios)))
+    counts = {}
+    for g, objs, role in sorted(named, key=lambda x: (x[2], x[0].lower())):
+        # Each pack has its own run of letters (a... for one, p... for the next), so packs never take each other's names.
         counts[role] = counts.get(role, 0) + 1
-        name = f"{role}_{chr(96 + counts[role])}"
-        turn += VEHICLE_TURNS.get(name, 0)
-        spec = P(name, lod0=cfg["lod0"], tex=cfg["tex"], scale=s, turn=turn, paint=paint)
-        spec["vehicle"] = cfg["kind"] == "vehicles"
-        meta = build(spec, path, credit, objs)
-        if meta:
-            meta["piece"] = base(gname)
-            manifest[name] = meta
+        name = f"{role}_{chr(ord(cfg.get('letters', 'a')) + counts[role] - 1)}"
+        paint = [cfg["paint"]] if cfg.get("paint") else []
+        make(name, objs, scale, vehicle=True, paint=paint, piece=g)
 
 
 # ------------------------------------------------------------------------------------------------ main
@@ -891,8 +1005,15 @@ def main():
                 meta = build(spec, path, credit)
                 if meta:
                     manifest[spec["name"]] = meta
-    if not names:
+    if not names or only_sf:
+        # `--sketchfab [uid prefixes]`: only those packs. Props from packs no longer listed are dropped.
+        for n in [n for n, m in manifest.items() if (m.get("source") or {}).get("site") == "Sketchfab"
+                  and (m.get("source") or {}).get("uid") not in SKETCHFAB]:
+            manifest.pop(n)
+            shutil.rmtree(os.path.join(MODELS, n), ignore_errors=True)
         for uid, cfg in SKETCHFAB.items():
+            if only_sf and names and not any(uid.startswith(x) for x in names):
+                continue
             build_sketchfab(uid, cfg, manifest)
     with open(MANIFEST, "w") as f:
         json.dump(dict(sorted(manifest.items())), f, indent=1)

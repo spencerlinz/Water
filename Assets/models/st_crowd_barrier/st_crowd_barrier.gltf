@@ -1,0 +1,313 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "st_crowd_barrier",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "st_crowd_barrier_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "st_crowd_barrier_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "st_crowd_barrier_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "st_crowd_barrier_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/Metal_Barrier1_baseColor_d_8874baf8.ktx"
+  },
+  {
+   "uri": "../prop_textures/Metal_Barrier1_metallicRoughness_arm_b6f3adff.ktx"
+  },
+  {
+   "uri": "../prop_textures/Metal_Barrier1_normal_n_f0875219.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "st_crowd_barrier.bin",
+   "byteLength": 95808
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 14148,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 14148,
+   "byteLength": 14148,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 28296,
+   "byteLength": 9432,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 37728,
+   "byteLength": 20304,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 58032,
+   "byteLength": 7140,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 65172,
+   "byteLength": 7140,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 72312,
+   "byteLength": 4760,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 77072,
+   "byteLength": 9000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 86072,
+   "byteLength": 2688,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 88760,
+   "byteLength": 2688,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 91448,
+   "byteLength": 1792,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 93240,
+   "byteLength": 2568,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1179,
+   "type": "VEC3",
+   "min": [
+    -0.86150062084198,
+    0.0,
+    -0.3035277724266052
+   ],
+   "max": [
+    0.86150062084198,
+    0.9377384185791016,
+    0.3035277724266052
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1179,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1179,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 5076,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 595,
+   "type": "VEC3",
+   "min": [
+    -0.8609403371810913,
+    -1.1856277737365417e-08,
+    -0.3040624260902405
+   ],
+   "max": [
+    0.8614227771759033,
+    0.9377377033233643,
+    0.30408087372779846
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 595,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 595,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 2250,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 224,
+   "type": "VEC3",
+   "min": [
+    -0.8574150800704956,
+    0.007014709059149027,
+    -0.30401378870010376
+   ],
+   "max": [
+    0.8604843020439148,
+    0.936477541923523,
+    0.30422937870025635
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 224,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 224,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 642,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   1.723,
+   0.9377,
+   0.6071
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   1692,
+   750,
+   214
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "f3eb47d02e2e4ab290e66752fa354b48",
+   "title": "Street Asset Pack",
+   "author": "vmatthew",
+   "url": "https://sketchfab.com/3d-models/street-asset-pack-f3eb47d02e2e4ab290e66752fa354b48",
+   "license": "CC BY 4.0"
+  },
+  "paint": false
+ }
+}

@@ -433,6 +433,7 @@ enum KitYard: DecorKit {
     @discardableResult
     static func grill(_ p: Placer) -> Bool {
         guard p.reserve(-1.2, 1.2, 0, 0.7, gap: 0.4) else { return false }
+        if p.fitModel([("bbq_cart", 0), ("bbq_cart", 1)], -1.2, 1.2, 0, 0.7, grow: 1.1, minScale: 0.7, centred: true) != nil { return true }
         p.box(-0.5, 0.5, 0.05, 0.55, 0, 0.08, .metal, tint: CityTint.tar)
         p.box(-0.6, 0.6, 0.03, 0.57, 0.08, 0.78, .steel, tint: CityTint.darkConcrete)
         p.box(-0.3, 0.3, 0.57, 0.595, 0.4, 0.7, .metal, tint: CityTint.tar, solid: false)
@@ -449,6 +450,7 @@ enum KitYard: DecorKit {
     @discardableResult
     static func kettleGrill(_ p: Placer) -> Bool {
         guard p.reserve(-0.4, 1.1, 0, 0.7, gap: 0.4) else { return false }
+        if p.model("bbq_kettle", -0.4, 0.4, 0, 0.7, height: 1.3, grow: 1.1, minScale: 0.7, centred: true) { return true }
         cyl(p, 0, 0.35, 0.3, 0.72, 0.96, .metal, tint: CityTint.tar)
         p.box(-0.3, 0.3, 0.05, 0.65, 0.96, 1.22, .metal, tint: CityTint.tar, shape: .dome)
         p.box(-0.04, 0.04, 0.31, 0.39, 1.22, 1.27, .metal, tint: CityTint.darkConcrete, solid: false)
@@ -542,6 +544,8 @@ enum KitYard: DecorKit {
     static func swingSet(_ p: Placer, width: Float = 3.6, frame: UInt8 = CityTint.burntOrange) -> Bool {
         let w = width * 0.5
         guard p.reserve(-w - 0.1, w + 0.1, 0, 2.2) else { return false }
+        if p.fitModel([("play_swings", 0), ("play_swings", 1)], -w - 0.1, w + 0.1, 0, 2.2, height: 2.5, grow: 1.25, minScale: 0.7,
+                      centred: true, collideTop: 0.5) != nil { return true }
         p.box(-w, w, 1.0, 1.1, 2.3, 2.4, .metal, tint: frame)
         for s: Float in [-1, 1] {
             let u = s * (w - 0.05)

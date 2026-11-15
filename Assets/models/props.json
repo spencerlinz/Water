@@ -160,6 +160,58 @@
   },
   "paint": false
  },
+ "bbq_cart": {
+  "size": [
+   1.2749,
+   1.3638,
+   0.7508
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2820,
+   991,
+   279
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "99f8e23e8d38459eb75a82d5092251af",
+   "title": "BBQ Grills",
+   "author": "Caboose3d",
+   "url": "https://sketchfab.com/3d-models/bbq-grills-99f8e23e8d38459eb75a82d5092251af",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^Propane_Grill$"
+ },
+ "bbq_kettle": {
+  "size": [
+   0.6927,
+   1.3028,
+   0.6516
+  ],
+  "offset": [
+   -0.0,
+   0.0
+  ],
+  "lods": [
+   3974,
+   960,
+   299
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "99f8e23e8d38459eb75a82d5092251af",
+   "title": "BBQ Grills",
+   "author": "Caboose3d",
+   "url": "https://sketchfab.com/3d-models/bbq-grills-99f8e23e8d38459eb75a82d5092251af",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^Charcoal_Grill$"
+ },
  "boombox": {
   "size": [
    0.7232,
@@ -436,6 +488,58 @@
   },
   "paint": false
  },
+ "dumpster_a": {
+  "size": [
+   1.828,
+   1.213,
+   1.2828
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3000,
+   750,
+   214
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "989ea7f01b924859b3484ee27103e8d9",
+   "title": "dumpster",
+   "author": "YJ_",
+   "url": "https://sketchfab.com/3d-models/dumpster-989ea7f01b924859b3484ee27103e8d9",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^4Y$"
+ },
+ "dumpster_b": {
+  "size": [
+   2.2769,
+   1.4994,
+   1.7024
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2999,
+   749,
+   214
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "989ea7f01b924859b3484ee27103e8d9",
+   "title": "dumpster",
+   "author": "YJ_",
+   "url": "https://sketchfab.com/3d-models/dumpster-989ea7f01b924859b3484ee27103e8d9",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^6Y$"
+ },
  "electric_stove": {
   "size": [
    0.5026,
@@ -505,6 +609,32 @@
   },
   "paint": false
  },
+ "forklift": {
+  "size": [
+   1.1754,
+   2.1225,
+   3.7109
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4426,
+   1500,
+   400
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "8ab650b3982243f8b661142de50f79c9",
+   "title": "Forklift low poly",
+   "author": "Ricardo Sanchez",
+   "url": "https://sketchfab.com/3d-models/forklift-low-poly-8ab650b3982243f8b661142de50f79c9",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "forklift"
+ },
  "hand_truck": {
   "size": [
    0.5933,
@@ -527,6 +657,58 @@
    "license": "CC0"
   },
   "paint": false
+ },
+ "hesco": {
+  "size": [
+   1.0976,
+   0.9951,
+   1.0924
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2500,
+   625,
+   177
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "ab21217481094e9a84f989e71fd56a59",
+   "title": "Hesco Barrier PBR",
+   "author": "polbrainstorm",
+   "url": "https://sketchfab.com/3d-models/hesco-barrier-pbr-ab21217481094e9a84f989e71fd56a59",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "hesco"
+ },
+ "hvac_unit": {
+  "size": [
+   1.6135,
+   0.7414,
+   0.8793
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3999,
+   999,
+   284
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "0bf1acaa6f1d4a9bb38cfc91fd115f9c",
+   "title": "HVAC Unit",
+   "author": "kubassa",
+   "url": "https://sketchfab.com/3d-models/hvac-unit-0bf1acaa6f1d4a9bb38cfc91fd115f9c",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "hvac_unit"
  },
  "jersey_barrier": {
   "size": [
@@ -965,6 +1147,110 @@
   },
   "paint": false
  },
+ "play_climber": {
+  "size": [
+   1.7344,
+   1.2752,
+   2.5439
+  ],
+  "offset": [
+   -0.0,
+   0.0
+  ],
+  "lods": [
+   656,
+   655,
+   357
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "fee40d7bf3e24de5b694d7aa3486066a",
+   "title": "Abandoned Playground",
+   "author": "sergeilihandristov",
+   "url": "https://sketchfab.com/3d-models/abandoned-playground-fee40d7bf3e24de5b694d7aa3486066a",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^Circle002$"
+ },
+ "play_seesaw": {
+  "size": [
+   1.6728,
+   0.915,
+   1.8394
+  ],
+  "offset": [
+   -0.0,
+   0.0
+  ],
+  "lods": [
+   668,
+   664,
+   356
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "fee40d7bf3e24de5b694d7aa3486066a",
+   "title": "Abandoned Playground",
+   "author": "sergeilihandristov",
+   "url": "https://sketchfab.com/3d-models/abandoned-playground-fee40d7bf3e24de5b694d7aa3486066a",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^Group001$"
+ },
+ "play_swings": {
+  "size": [
+   1.4978,
+   1.9474,
+   3.2093
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   1016,
+   1013,
+   355
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "fee40d7bf3e24de5b694d7aa3486066a",
+   "title": "Abandoned Playground",
+   "author": "sergeilihandristov",
+   "url": "https://sketchfab.com/3d-models/abandoned-playground-fee40d7bf3e24de5b694d7aa3486066a",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^Cylinder00[678]$"
+ },
+ "pool_table": {
+  "size": [
+   1.4767,
+   2.2465,
+   2.491
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   5974,
+   1468,
+   395
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "e0b938c0c2e74eb794a49ebde2543977",
+   "title": "Pool Table Traditional",
+   "author": "fizyman",
+   "url": "https://sketchfab.com/3d-models/pool-table-traditional-e0b938c0c2e74eb794a49ebde2543977",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "pool_table"
+ },
  "portable_generator": {
   "size": [
    0.8193,
@@ -1103,6 +1389,84 @@
   },
   "paint": false
  },
+ "roof_cooling_tower": {
+  "size": [
+   3.5111,
+   3.1273,
+   1.6
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3997,
+   995,
+   282
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "53535fc3005741758c35a4b7227aaff5",
+   "title": "Rooftop Ventilation Modular Kit",
+   "author": "D3D",
+   "url": "https://sketchfab.com/3d-models/rooftop-ventilation-modular-kit-53535fc3005741758c35a4b7227aaff5",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^HVAC_UnitB$"
+ },
+ "roof_exhaust_fan": {
+  "size": [
+   1.5,
+   1.0923,
+   1.4
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   1896,
+   1000,
+   285
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "53535fc3005741758c35a4b7227aaff5",
+   "title": "Rooftop Ventilation Modular Kit",
+   "author": "D3D",
+   "url": "https://sketchfab.com/3d-models/rooftop-ventilation-modular-kit-53535fc3005741758c35a4b7227aaff5",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^HVAC_Chimney$"
+ },
+ "roof_hvac_a": {
+  "size": [
+   3.5186,
+   1.7642,
+   2.0193
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3997,
+   998,
+   283
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "53535fc3005741758c35a4b7227aaff5",
+   "title": "Rooftop Ventilation Modular Kit",
+   "author": "D3D",
+   "url": "https://sketchfab.com/3d-models/rooftop-ventilation-modular-kit-53535fc3005741758c35a4b7227aaff5",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^HVAC_UnitA$"
+ },
  "security_camera": {
   "size": [
    0.1715,
@@ -1125,6 +1489,32 @@
    "license": "CC0"
   },
   "paint": false
+ },
+ "shipping_container": {
+  "size": [
+   5.857,
+   2.3401,
+   2.9491
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3000,
+   749,
+   214
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "772f4be391a245f699c54e6cf157c58d",
+   "title": "Classic Shipping Container (Free/Gameready)",
+   "author": "Sebastian Webster",
+   "url": "https://sketchfab.com/3d-models/classic-shipping-container-freegameready-772f4be391a245f699c54e6cf157c58d",
+   "license": "CC BY 4.0"
+  },
+  "paint": true,
+  "piece": "shipping_container"
  },
  "side_table_01": {
   "size": [
@@ -1194,6 +1584,292 @@
    "license": "CC0"
   },
   "paint": false
+ },
+ "st_concrete_barrier": {
+  "size": [
+   1.4997,
+   0.78,
+   0.7727
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   1220,
+   749,
+   212
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "f3eb47d02e2e4ab290e66752fa354b48",
+   "title": "Street Asset Pack",
+   "author": "vmatthew",
+   "url": "https://sketchfab.com/3d-models/street-asset-pack-f3eb47d02e2e4ab290e66752fa354b48",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^concrete_barrier$"
+ },
+ "st_cone": {
+  "size": [
+   0.3943,
+   0.6609,
+   0.3943
+  ],
+  "offset": [
+   -0.0,
+   0.0
+  ],
+  "lods": [
+   1204,
+   748,
+   213
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "f3eb47d02e2e4ab290e66752fa354b48",
+   "title": "Street Asset Pack",
+   "author": "vmatthew",
+   "url": "https://sketchfab.com/3d-models/street-asset-pack-f3eb47d02e2e4ab290e66752fa354b48",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^Cone$"
+ },
+ "st_crowd_barrier": {
+  "size": [
+   1.723,
+   0.9377,
+   0.6071
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   1692,
+   750,
+   214
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "f3eb47d02e2e4ab290e66752fa354b48",
+   "title": "Street Asset Pack",
+   "author": "vmatthew",
+   "url": "https://sketchfab.com/3d-models/street-asset-pack-f3eb47d02e2e4ab290e66752fa354b48",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^metal_barrier1$"
+ },
+ "st_hydrant": {
+  "size": [
+   0.3234,
+   0.8997,
+   0.1714
+  ],
+  "offset": [
+   0.0,
+   -0.0
+  ],
+  "lods": [
+   3000,
+   750,
+   214
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "f3eb47d02e2e4ab290e66752fa354b48",
+   "title": "Street Asset Pack",
+   "author": "vmatthew",
+   "url": "https://sketchfab.com/3d-models/street-asset-pack-f3eb47d02e2e4ab290e66752fa354b48",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^Hydrant$"
+ },
+ "st_no_waiting_sign": {
+  "size": [
+   0.5654,
+   2.4235,
+   0.0701
+  ],
+  "offset": [
+   -0.0,
+   0.0
+  ],
+  "lods": [
+   474,
+   467,
+   212
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "f3eb47d02e2e4ab290e66752fa354b48",
+   "title": "Street Asset Pack",
+   "author": "vmatthew",
+   "url": "https://sketchfab.com/3d-models/street-asset-pack-f3eb47d02e2e4ab290e66752fa354b48",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^no_waiting$"
+ },
+ "st_plastic_barrier": {
+  "size": [
+   1.1292,
+   0.8513,
+   0.7057
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   1172,
+   750,
+   214
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "f3eb47d02e2e4ab290e66752fa354b48",
+   "title": "Street Asset Pack",
+   "author": "vmatthew",
+   "url": "https://sketchfab.com/3d-models/street-asset-pack-f3eb47d02e2e4ab290e66752fa354b48",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^red_barrier$"
+ },
+ "st_stop_sign": {
+  "size": [
+   0.5367,
+   2.411,
+   0.0672
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   426,
+   419,
+   213
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "f3eb47d02e2e4ab290e66752fa354b48",
+   "title": "Street Asset Pack",
+   "author": "vmatthew",
+   "url": "https://sketchfab.com/3d-models/street-asset-pack-f3eb47d02e2e4ab290e66752fa354b48",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^stop$"
+ },
+ "st_traffic_barrel": {
+  "size": [
+   0.6297,
+   0.7909,
+   0.6362
+  ],
+  "offset": [
+   -0.0,
+   0.0
+  ],
+  "lods": [
+   1874,
+   748,
+   213
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "f3eb47d02e2e4ab290e66752fa354b48",
+   "title": "Street Asset Pack",
+   "author": "vmatthew",
+   "url": "https://sketchfab.com/3d-models/street-asset-pack-f3eb47d02e2e4ab290e66752fa354b48",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^Barrel$"
+ },
+ "st_warning_sign": {
+  "size": [
+   0.597,
+   2.4353,
+   0.0668
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   438,
+   431,
+   211
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "f3eb47d02e2e4ab290e66752fa354b48",
+   "title": "Street Asset Pack",
+   "author": "vmatthew",
+   "url": "https://sketchfab.com/3d-models/street-asset-pack-f3eb47d02e2e4ab290e66752fa354b48",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^warning$"
+ },
+ "st_wheelie_bin": {
+  "size": [
+   0.4921,
+   0.794,
+   0.4623
+  ],
+  "offset": [
+   0.0,
+   -0.0
+  ],
+  "lods": [
+   2760,
+   748,
+   212
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "f3eb47d02e2e4ab290e66752fa354b48",
+   "title": "Street Asset Pack",
+   "author": "vmatthew",
+   "url": "https://sketchfab.com/3d-models/street-asset-pack-f3eb47d02e2e4ab290e66752fa354b48",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^Bin$"
+ },
+ "st_yield_sign": {
+  "size": [
+   0.597,
+   2.4353,
+   0.0668
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   438,
+   431,
+   211
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "f3eb47d02e2e4ab290e66752fa354b48",
+   "title": "Street Asset Pack",
+   "author": "vmatthew",
+   "url": "https://sketchfab.com/3d-models/street-asset-pack-f3eb47d02e2e4ab290e66752fa354b48",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "^give_way$"
  },
  "standing_chalkboard_01": {
   "size": [
@@ -1378,6 +2054,526 @@
    "license": "CC0"
   },
   "paint": false
+ },
+ "veh_ambulance_p": {
+  "size": [
+   2.5897,
+   2.5739,
+   6.8958
+  ],
+  "offset": [
+   0.0,
+   -0.0
+  ],
+  "lods": [
+   8996,
+   2248,
+   398
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "8ff2a13f30914932a70c7950cfa58465",
+   "title": "Generic civil service vehicles pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "ambulance"
+ },
+ "veh_bus_p": {
+  "size": [
+   2.5354,
+   2.5159,
+   9.9507
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   8996,
+   2246,
+   397
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "8ff2a13f30914932a70c7950cfa58465",
+   "title": "Generic civil service vehicles pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "citybus"
+ },
+ "veh_hatchback_a": {
+  "size": [
+   1.6074,
+   1.3152,
+   3.2568
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   7257,
+   2244,
+   396
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "20f9af9b8a404d5cb022ac6fe87f21f5",
+   "title": "Generic passenger car pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5",
+   "license": "CC BY 4.0"
+  },
+  "paint": true,
+  "piece": "Compact Body"
+ },
+ "veh_hatchback_b": {
+  "size": [
+   1.7415,
+   1.3522,
+   3.9558
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   6808,
+   2245,
+   395
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "20f9af9b8a404d5cb022ac6fe87f21f5",
+   "title": "Generic passenger car pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5",
+   "license": "CC BY 4.0"
+  },
+  "paint": true,
+  "piece": "Hatchback Body"
+ },
+ "veh_pickup_a": {
+  "size": [
+   2.0676,
+   1.6976,
+   5.1805
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   6917,
+   2242,
+   395
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "20f9af9b8a404d5cb022ac6fe87f21f5",
+   "title": "Generic passenger car pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5",
+   "license": "CC BY 4.0"
+  },
+  "paint": true,
+  "piece": "Pickup Body"
+ },
+ "veh_police_p": {
+  "size": [
+   1.9988,
+   1.8781,
+   5.1719
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   8430,
+   2247,
+   395
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "8ff2a13f30914932a70c7950cfa58465",
+   "title": "Generic civil service vehicles pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "police_sedan"
+ },
+ "veh_schoolbus_p": {
+  "size": [
+   2.5519,
+   2.6697,
+   7.9175
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   8997,
+   2248,
+   398
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "8ff2a13f30914932a70c7950cfa58465",
+   "title": "Generic civil service vehicles pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "school_bus"
+ },
+ "veh_sedan_a": {
+  "size": [
+   1.8842,
+   1.2778,
+   4.2392
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   6022,
+   2245,
+   396
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "20f9af9b8a404d5cb022ac6fe87f21f5",
+   "title": "Generic passenger car pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5",
+   "license": "CC BY 4.0"
+  },
+  "paint": true,
+  "piece": "Coupe Body"
+ },
+ "veh_sedan_b": {
+  "size": [
+   1.9415,
+   1.3422,
+   4.3591
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   7122,
+   2248,
+   397
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "20f9af9b8a404d5cb022ac6fe87f21f5",
+   "title": "Generic passenger car pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5",
+   "license": "CC BY 4.0"
+  },
+  "paint": true,
+  "piece": "Sedan Body"
+ },
+ "veh_sedan_c": {
+  "size": [
+   1.95,
+   1.38,
+   4.3826
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   6982,
+   2243,
+   394
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "20f9af9b8a404d5cb022ac6fe87f21f5",
+   "title": "Generic passenger car pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5",
+   "license": "CC BY 4.0"
+  },
+  "paint": true,
+  "piece": "Wagon Body"
+ },
+ "veh_sports_a": {
+  "size": [
+   1.7684,
+   1.0397,
+   3.9124
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   6268,
+   2247,
+   397
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "20f9af9b8a404d5cb022ac6fe87f21f5",
+   "title": "Generic passenger car pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5",
+   "license": "CC BY 4.0"
+  },
+  "paint": true,
+  "piece": "Sport body"
+ },
+ "veh_suv_a": {
+  "size": [
+   1.9601,
+   1.5696,
+   3.9428
+  ],
+  "offset": [
+   0.0,
+   -0.0
+  ],
+  "lods": [
+   6502,
+   2244,
+   397
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "20f9af9b8a404d5cb022ac6fe87f21f5",
+   "title": "Generic passenger car pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5",
+   "license": "CC BY 4.0"
+  },
+  "paint": true,
+  "piece": "Offroad Body"
+ },
+ "veh_suv_b": {
+  "size": [
+   2.0676,
+   1.7332,
+   4.6113
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   7950,
+   2247,
+   391
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "20f9af9b8a404d5cb022ac6fe87f21f5",
+   "title": "Generic passenger car pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5",
+   "license": "CC BY 4.0"
+  },
+  "paint": true,
+  "piece": "SUV Body"
+ },
+ "veh_taxi_p": {
+  "size": [
+   1.9988,
+   1.5035,
+   5.0853
+  ],
+  "offset": [
+   0.0,
+   -0.0
+  ],
+  "lods": [
+   7282,
+   2249,
+   398
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "8ff2a13f30914932a70c7950cfa58465",
+   "title": "Generic civil service vehicles pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "taxi"
+ },
+ "veh_truck_p": {
+  "size": [
+   2.5904,
+   2.9332,
+   8.3548
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   8998,
+   2248,
+   398
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "8ff2a13f30914932a70c7950cfa58465",
+   "title": "Generic civil service vehicles pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "fire_truck"
+ },
+ "veh_truck_q": {
+  "size": [
+   2.6264,
+   2.8377,
+   7.6572
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   8998,
+   2247,
+   399
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "8ff2a13f30914932a70c7950cfa58465",
+   "title": "Generic civil service vehicles pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "garbage_truck"
+ },
+ "veh_truck_r": {
+  "size": [
+   2.3764,
+   2.3938,
+   6.9464
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   7953,
+   2248,
+   398
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "8ff2a13f30914932a70c7950cfa58465",
+   "title": "Generic civil service vehicles pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "towtruck"
+ },
+ "veh_van_a": {
+  "size": [
+   1.8683,
+   1.7628,
+   4.609
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   7450,
+   2245,
+   393
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "20f9af9b8a404d5cb022ac6fe87f21f5",
+   "title": "Generic passenger car pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5",
+   "license": "CC BY 4.0"
+  },
+  "paint": true,
+  "piece": "minivan body"
+ },
+ "veh_van_p": {
+  "size": [
+   2.1864,
+   1.9781,
+   5.3459
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   6029,
+   2245,
+   398
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "8ff2a13f30914932a70c7950cfa58465",
+   "title": "Generic civil service vehicles pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "postvan"
+ },
+ "veh_van_q": {
+  "size": [
+   2.2619,
+   2.1935,
+   5.3214
+  ],
+  "offset": [
+   0.0,
+   -0.0
+  ],
+  "lods": [
+   8216,
+   2248,
+   397
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "8ff2a13f30914932a70c7950cfa58465",
+   "title": "Generic civil service vehicles pack",
+   "author": "Comrade1280",
+   "url": "https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465",
+   "license": "CC BY 4.0"
+  },
+  "paint": false,
+  "piece": "rdservtruck"
  },
  "vintage_day_bed": {
   "size": [

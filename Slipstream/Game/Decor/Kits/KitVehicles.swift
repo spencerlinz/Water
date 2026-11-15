@@ -150,7 +150,7 @@ enum KitVehicles: DecorKit {
         case .pickup: return ["veh_pickup"]
         case .van: return ["veh_van"]
         case .ambulance: return ["veh_ambulance"]
-        case .boxTruck: return ["veh_boxtruck", "veh_garbage"]
+        case .boxTruck: return ["veh_boxtruck", "veh_truck"]
         case .bus: return ["veh_bus"]
         case .schoolBus: return ["veh_schoolbus"]
         default: return []
@@ -177,11 +177,14 @@ enum KitVehicles: DecorKit {
         guard !names.isEmpty else { return nil }
         let hw = k.width * 0.5, L = k.length
         guard p.reserve(-hw, hw, 0, L, gap: gap) else { return false }
-        let name = names[(p.modelSeed / 3) % names.count]
+        var name = names[(p.modelSeed / 3) % names.count]
+        // Now and then a sports car in a sedan's place.
+        if k == .sedan, p.modelSeed % 11 == 0, let sports = PropCatalog.variants("veh_sports").first { name = sports }
         let paint: UInt8 = PropCatalog.entries[name]?.paint == true ? scannedPaint(k, color) : 0
-        // Fitted by length (a model a little narrower or lower than the box version is fine), never wider than the space.
-        if p.fitModel([(name, 0)], -hw, hw, 0, L, y: p.area is DecorSpace ? -0.04 : 0, height: k.height * 1.15, grow: 1.25,
-                      minScale: 0.6, centred: true, solid: false, paint: paint) != nil {
+        // Fitted by length (a model a little shorter or lower than the box version is fine). Its mirrors may reach a
+        // hand's width past the box version's sides, into the walking gap round it.
+        if p.fitModel([(name, 0)], -hw - 0.12, hw + 0.12, 0, L, y: p.area is DecorSpace ? -0.04 : 0, height: k.height * 1.15,
+                      grow: 1.1, minScale: 0.6, centred: true, solid: false, paint: paint) != nil {
             p.box(-hw + 0.05, hw - 0.05, 0.1, L - 0.1, 0, k.height, .metal, flags: CityBox.solid | CityBox.hidden)
             return true
         }

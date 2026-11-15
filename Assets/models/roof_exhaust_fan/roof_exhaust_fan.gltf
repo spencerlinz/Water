@@ -1,0 +1,313 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "roof_exhaust_fan",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "roof_exhaust_fan_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "roof_exhaust_fan_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "roof_exhaust_fan_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "roof_exhaust_fan_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/HVAC_Chimney_baseColor_d_8c78f4d6.ktx"
+  },
+  {
+   "uri": "../prop_textures/HVAC_Chimney_metallicRoughness_arm_617c4373.ktx"
+  },
+  {
+   "uri": "../prop_textures/HVAC_Chimney_normal_n_50b8a019.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "roof_exhaust_fan.bin",
+   "byteLength": 155580
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 23952,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 23952,
+   "byteLength": 23952,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 47904,
+   "byteLength": 15968,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 63872,
+   "byteLength": 22752,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 86624,
+   "byteLength": 14640,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 101264,
+   "byteLength": 14640,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 115904,
+   "byteLength": 9760,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 125664,
+   "byteLength": 12000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 137664,
+   "byteLength": 5436,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 143100,
+   "byteLength": 5436,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 148536,
+   "byteLength": 3624,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 152160,
+   "byteLength": 3420,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1996,
+   "type": "VEC3",
+   "min": [
+    -0.7500004768371582,
+    0.0,
+    -0.6999998092651367
+   ],
+   "max": [
+    0.7500004768371582,
+    1.092318058013916,
+    0.6999998092651367
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1996,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1996,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 5688,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1220,
+   "type": "VEC3",
+   "min": [
+    -0.750000536441803,
+    0.0,
+    -0.6999998092651367
+   ],
+   "max": [
+    0.7500004768371582,
+    1.092318058013916,
+    0.6999998092651367
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 1220,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1220,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 3000,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 453,
+   "type": "VEC3",
+   "min": [
+    -0.7604233622550964,
+    0.0,
+    -0.7055914998054504
+   ],
+   "max": [
+    0.7604235410690308,
+    1.0923285484313965,
+    0.7055917382240295
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 453,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 453,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 855,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   1.5,
+   1.0923,
+   1.4
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   1896,
+   1000,
+   285
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "53535fc3005741758c35a4b7227aaff5",
+   "title": "Rooftop Ventilation Modular Kit",
+   "author": "D3D",
+   "url": "https://sketchfab.com/3d-models/rooftop-ventilation-modular-kit-53535fc3005741758c35a4b7227aaff5",
+   "license": "CC BY 4.0"
+  },
+  "paint": false
+ }
+}

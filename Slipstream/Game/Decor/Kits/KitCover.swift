@@ -229,10 +229,14 @@ enum KitCover: DecorKit {
             let y0 = t == 0 ? base(p) : Float(t) * ch, y1 = Float(t + 1) * ch
             for i in 0..<n {
                 let a = -hw + Float(i) * cw
-                p.box(a + 0.03, a + cw - 0.03, 0.03, 1.04, y0, y1, .linen, tint: Paint.dryGrass)
+                if p.model("hesco", a + 0.01, a + cw - 0.01, 0.01, 1.06, y: Float(t) * ch, height: ch, stretch: true, solid: false) {
+                    p.box(a + 0.03, a + cw - 0.03, 0.03, 1.04, y0, y1, .linen, flags: CityBox.solid | CityBox.hidden)
+                } else {
+                    p.box(a + 0.03, a + cw - 0.03, 0.03, 1.04, y0, y1, .linen, tint: Paint.dryGrass)
+                }
             }
-            // wire frame posts between and at the ends, front and back
-            for i in 0...n {
+            // wire frame posts between and at the ends, front and back (the scanned cells have their own)
+            for i in 0...n where !PropCatalog.has("hesco") {
                 let a = -hw + Float(i) * cw
                 for v in [Float(0), Float(1.03)] {
                     p.box(a - 0.02, a + 0.02, v, v + 0.04, Float(t) * ch, y1, .iron, solid: false)
@@ -353,6 +357,7 @@ enum KitCover: DecorKit {
         guard p.reserve(-hw, hw, 0, 0.5, gap: gap) else { return false }
         for i in 0..<n {
             let u = -hw + 0.35 + Float(i) * 0.7
+            if p.model("st_cone", u - 0.25, u + 0.25, 0, 0.5, height: 0.7, grow: 1.1, centred: true, solid: false) { continue }
             gb(p, u - 0.19, u + 0.19, 0.06, 0.44, 0.04, .white, Paint.tar, solid: false)
             p.box(u - 0.14, u + 0.14, 0.11, 0.39, 0.04, 0.7, .white, tint: Paint.orange, solid: false, shape: .cone)
             p.box(u - 0.09, u + 0.09, 0.16, 0.34, 0.3, 0.4, .white, tint: 0, solid: false, shape: .cylinder)
@@ -369,6 +374,12 @@ enum KitCover: DecorKit {
         let (m, t) = colour.look
         let ground = y0 == 0
         let lo = ground ? base(p) : y0
+        // The scanned container, in this colour, doors at the +u end; it collides as one block.
+        let paint: [Colour: UInt8] = [.rust: 11, .blue: 6, .green: 7, .orange: 10, .grey: 2, .yellow: 9, .white: 1]
+        if p.model("shipping_container", u0, u1, 0, cW, y: y0, height: cH, stretch: true, solid: false, paint: paint[colour] ?? 0) {
+            p.box(u0, u1, 0, cW, lo, y0 + cH, m, flags: CityBox.solid | CityBox.hidden)
+            return
+        }
         let frame: UInt8 = Paint.grey
         // body, and the frame around it (top rail, bottom rail, corner posts) which stands 3 cm proud
         p.box(u0, u1 - 0.0, 0.03, cW - 0.03, lo, y0 + cH - 0.1, m, tint: t, flags: p.defaultFlags | (ground ? CityBox.noBottom : 0))
@@ -455,6 +466,9 @@ enum KitCover: DecorKit {
     @discardableResult
     static func dumpster(_ p: Placer, colour: Colour = .green, open: Bool = false, gap: Float = 0.45) -> Bool {
         guard p.reserve(-1.0, 1.0, 0, 1.3, gap: gap) else { return false }
+        // The scanned front-loader (its lid shut), or the boxes.
+        if !open, p.fitModel([("dumpster_a", 0), ("dumpster_b", 0)], -1.0, 1.0, 0, 1.3, height: 1.35, grow: 1.1, minScale: 0.7,
+                             centred: true) != nil { return true }
         let (m, t) = colour.look
         let y0: Float = 0.16
         core(p, -0.93, 0.93, 0.04, 1.2, y0)

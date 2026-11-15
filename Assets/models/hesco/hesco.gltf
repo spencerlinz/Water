@@ -1,0 +1,313 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "hesco",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "hesco_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "hesco_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "hesco_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "hesco_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/Material_25_baseColor_d_91075b16.ktx"
+  },
+  {
+   "uri": "../prop_textures/Material_25_metallicRoughness_arm_5f839ec8.ktx"
+  },
+  {
+   "uri": "../prop_textures/Material_25_normal_n_b86e9ede.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "hesco.bin",
+   "byteLength": 196584
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 49044,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 49044,
+   "byteLength": 49044,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 98088,
+   "byteLength": 32696,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 130784,
+   "byteLength": 30000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 160784,
+   "byteLength": 7236,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 168020,
+   "byteLength": 7236,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 175256,
+   "byteLength": 4824,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 180080,
+   "byteLength": 7500,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 187580,
+   "byteLength": 2580,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 190160,
+   "byteLength": 2580,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 192740,
+   "byteLength": 1720,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 194460,
+   "byteLength": 2124,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 4087,
+   "type": "VEC3",
+   "min": [
+    -0.5488089919090271,
+    0.0,
+    -0.5461760759353638
+   ],
+   "max": [
+    0.5488089919090271,
+    0.9950546622276306,
+    0.5461760759353638
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 4087,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 4087,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 7500,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 603,
+   "type": "VEC3",
+   "min": [
+    -0.5478571057319641,
+    0.0,
+    -0.5451709032058716
+   ],
+   "max": [
+    0.5479175448417664,
+    0.9971088767051697,
+    0.5451521873474121
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 603,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 603,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 1875,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 215,
+   "type": "VEC3",
+   "min": [
+    -0.5545053482055664,
+    0.0002726446546148509,
+    -0.5451709032058716
+   ],
+   "max": [
+    0.5479175448417664,
+    0.9996009469032288,
+    0.5451521873474121
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 215,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 215,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 531,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   1.0976,
+   0.9951,
+   1.0924
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   2500,
+   625,
+   177
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "ab21217481094e9a84f989e71fd56a59",
+   "title": "Hesco Barrier PBR",
+   "author": "polbrainstorm",
+   "url": "https://sketchfab.com/3d-models/hesco-barrier-pbr-ab21217481094e9a84f989e71fd56a59",
+   "license": "CC BY 4.0"
+  },
+  "paint": false
+ }
+}

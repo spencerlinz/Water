@@ -266,10 +266,15 @@ Every one of the 5,604 buildings is furnished, and the streets, parks, lots and 
   tables, nightstands, bookcases, chests of drawers, a day bed, dining tables and chairs, bar stools, bistro sets,
   steel desks, steel shelving, a cooker, microwaves, a picnic table, street benches, fire hydrants, utility poles,
   chain-link fencing, precast barriers, ducts, a drill press, a welding cart, a tool chest, planters, an A-frame
-  board and life rings. `Tools/blender/build_props.py` builds them (and, once `Tools/fetch_sketchfab.py` has
-  downloaded them, the CC BY vehicle, street, cover and interior packs, each vehicle kind in its own paint colours):
-  real size, three levels of detail in one glTF, block-compressed pictures. A piece with no model keeps its boxes,
-  so a pack plugs in by being built. `SLIPSTREAM_BOX_PROPS=1` builds the city with the boxes only. Sources and
+  board and life rings. From CC BY Sketchfab packs: every street vehicle (sedans, coupes, wagons, hatchbacks,
+  SUVs, a pickup, a minivan, a sports car, taxi, police car, ambulance, city and school buses, post and service vans,
+  fire, garbage and tow trucks, the private cars in the kit's paint colours), shipping containers in their colours,
+  dumpsters, HESCO cells, a forklift, rooftop condensers, packaged units and cooling towers, a pool table, grills,
+  swings and a seesaw, traffic cones, crowd barriers and stop signs. `Tools/blender/build_props.py` builds them:
+  real size (packs in centimetres or odd units are measured against what they show), packs taken apart into their
+  pieces (a vehicle is its body and the wheels beside it, turned nose first by where its red tail lamps are), three
+  levels of detail in one glTF, block-compressed pictures. A piece with no model keeps its boxes, so a pack plugs in
+  by being built. `SLIPSTREAM_BOX_PROPS=1` builds the city with the boxes only. Sources and
   licences: `Docs/credits/props.md`.
 - **Wall art** (`Decor/CityArt.swift`, `Decor/DecorArt.swift`): 58 original pictures drawn by Grok Imagine
   (`art/austin-wall-art/`, imported by `Tools/import_wall_art.py`): murals on warehouse walls, gig posters between

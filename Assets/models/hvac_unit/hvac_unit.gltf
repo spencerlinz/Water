@@ -1,0 +1,414 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "hvac_unit",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "hvac_unit_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  },
+  {
+   "name": "hvac_unit_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "hvac_unit_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 12,
+      "NORMAL": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 15,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "hvac_unit_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  },
+  {
+   "name": "hvac_unit_1",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicRoughnessTexture": {
+     "index": 4
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 5
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/material39_baseColor_d_b95e5c10.ktx"
+  },
+  {
+   "uri": "../prop_textures/material39_metallicRoughness_arm_f42e4ab5.ktx"
+  },
+  {
+   "uri": "../prop_textures/material39_normal_n_476d0428.ktx"
+  },
+  {
+   "uri": "../prop_textures/texture_3_baseColor_d_bb6134d9.ktx"
+  },
+  {
+   "uri": "../prop_textures/texture_3_metallicRoughness_arm_167811f5.ktx"
+  },
+  {
+   "uri": "../prop_textures/texture_3_normal_n_12561f0b.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  },
+  {
+   "source": 3
+  },
+  {
+   "source": 4
+  },
+  {
+   "source": 5
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "hvac_unit.bin",
+   "byteLength": 288568
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 58476,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 58476,
+   "byteLength": 58476,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 116952,
+   "byteLength": 38984,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 155936,
+   "byteLength": 47976,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 203912,
+   "byteLength": 36,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 203948,
+   "byteLength": 36,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 203984,
+   "byteLength": 24,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 204008,
+   "byteLength": 12,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 204020,
+   "byteLength": 19932,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 223952,
+   "byteLength": 19932,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 243884,
+   "byteLength": 13288,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 257172,
+   "byteLength": 11988,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 269160,
+   "byteLength": 6000,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 275160,
+   "byteLength": 6000,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 281160,
+   "byteLength": 4000,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 285160,
+   "byteLength": 3408,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 4873,
+   "type": "VEC3",
+   "min": [
+    -0.8067366480827332,
+    0.0,
+    -0.4396495819091797
+   ],
+   "max": [
+    0.8067366480827332,
+    0.7413760423660278,
+    0.4396495819091797
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 4873,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 4873,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 11994,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC3",
+   "min": [
+    -0.7715256810188293,
+    0.09955087304115295,
+    -0.36290377378463745
+   ],
+   "max": [
+    -0.3992306590080261,
+    0.6999817490577698,
+    0.3858649432659149
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 3,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 3,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 1661,
+   "type": "VEC3",
+   "min": [
+    -0.8061473369598389,
+    0.0,
+    -0.44083577394485474
+   ],
+   "max": [
+    0.8055865168571472,
+    0.740034818649292,
+    0.4388778507709503
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 1661,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 1661,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 2997,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 12,
+   "componentType": 5126,
+   "count": 500,
+   "type": "VEC3",
+   "min": [
+    -0.804106593132019,
+    0.04236195236444473,
+    -0.44025918841362
+   ],
+   "max": [
+    0.8055865168571472,
+    0.7365180850028992,
+    0.4243215024471283
+   ]
+  },
+  {
+   "bufferView": 13,
+   "componentType": 5126,
+   "count": 500,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 14,
+   "componentType": 5126,
+   "count": 500,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 15,
+   "componentType": 5125,
+   "count": 852,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   1.6135,
+   0.7414,
+   0.8793
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3999,
+   999,
+   284
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "0bf1acaa6f1d4a9bb38cfc91fd115f9c",
+   "title": "HVAC Unit",
+   "author": "kubassa",
+   "url": "https://sketchfab.com/3d-models/hvac-unit-0bf1acaa6f1d4a9bb38cfc91fd115f9c",
+   "license": "CC BY 4.0"
+  },
+  "paint": false
+ }
+}

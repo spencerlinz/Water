@@ -1,0 +1,313 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "play_climber",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "play_climber_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "play_climber_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "play_climber_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "play_climber_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/Scene___Root_baseColor_d_611b0eef.ktx"
+  },
+  {
+   "uri": "../prop_textures/Scene___Root_metallicRoughness_arm_06330f53.ktx"
+  },
+  {
+   "uri": "../prop_textures/Scene___Root_normal_n_f813fa90.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "play_climber.bin",
+   "byteLength": 63120
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 6264,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 6264,
+   "byteLength": 6264,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 12528,
+   "byteLength": 4176,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 16704,
+   "byteLength": 7872,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 24576,
+   "byteLength": 6252,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 30828,
+   "byteLength": 6252,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 37080,
+   "byteLength": 4168,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 41248,
+   "byteLength": 7860,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 49108,
+   "byteLength": 3648,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 52756,
+   "byteLength": 3648,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 56404,
+   "byteLength": 2432,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 58836,
+   "byteLength": 4284,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 522,
+   "type": "VEC3",
+   "min": [
+    -0.8672013878822327,
+    0.0,
+    -1.271925926208496
+   ],
+   "max": [
+    0.8672013878822327,
+    1.275166392326355,
+    1.271925926208496
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 522,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 522,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 1968,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 521,
+   "type": "VEC3",
+   "min": [
+    -0.8672013878822327,
+    0.0,
+    -1.271925926208496
+   ],
+   "max": [
+    0.8672013878822327,
+    1.275166392326355,
+    1.271925926208496
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 521,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 521,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 1965,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 304,
+   "type": "VEC3",
+   "min": [
+    -0.869621217250824,
+    -0.00010184887651121244,
+    -1.270317554473877
+   ],
+   "max": [
+    0.8696211576461792,
+    1.275166392326355,
+    1.270317554473877
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 304,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 304,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 1071,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   1.7344,
+   1.2752,
+   2.5439
+  ],
+  "offset": [
+   -0.0,
+   0.0
+  ],
+  "lods": [
+   656,
+   655,
+   357
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "fee40d7bf3e24de5b694d7aa3486066a",
+   "title": "Abandoned Playground",
+   "author": "sergeilihandristov",
+   "url": "https://sketchfab.com/3d-models/abandoned-playground-fee40d7bf3e24de5b694d7aa3486066a",
+   "license": "CC BY 4.0"
+  },
+  "paint": false
+ }
+}

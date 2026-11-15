@@ -252,6 +252,9 @@ enum KitPark: DecorKit {
         let n = Swift.max(1, Swift.min(swings, 6))
         let hw = Float(n) * 0.375 + 0.45
         guard p.reserve(-hw, hw, 0, 2.6) else { return false }
+        // The scanned A-frame swing (two seats), whichever way round fits the space.
+        if p.fitModel([("play_swings", 0), ("play_swings", 1)], -hw, hw, 0, 2.6, height: 2.6, grow: 1.25, minScale: 0.7, centred: true,
+                      collideTop: 0.5) != nil { return true }
         let vc: Float = 1.3, top: Float = 2.4
         p.box(-hw, hw, vc - 0.06, vc + 0.06, top - 0.12, top, .white, tint: tint, solid: false)
         for s: Float in [-1, 1] {
@@ -277,6 +280,8 @@ enum KitPark: DecorKit {
     @discardableResult
     static func seesaw(_ p: Placer, tint: UInt8 = toyOrange) -> Bool {
         guard p.reserve(-1.4, 1.4, 0, 0.8) else { return false }
+        if p.fitModel([("play_seesaw", 1), ("play_seesaw", 0)], -1.4, 1.4, 0, 0.8, grow: 1.4, minScale: 0.7, centred: true,
+                      collideTop: 0.5) != nil { return true }
         p.box(-0.12, 0.12, 0.2, 0.6, 0, 0.5, .white, tint: steelGrey)
         p.beam(float3(-1.25, 0.28, 0.4), float3(1.25, 0.92, 0.4), radius: 0.09, .wood, tint: tint)
         for (u, y) in [(-1.12 as Float, 0.28 as Float), (1.12, 0.88)] {

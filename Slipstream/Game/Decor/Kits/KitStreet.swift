@@ -549,6 +549,10 @@ extension KitStreet {
     @discardableResult
     static func signPost(_ p: Placer, kind: SignKind = .stop) -> Bool {
         guard p.reserve(-0.3, 0.3, 0, 0.3) else { return false }
+        if kind == .stop, p.model("st_stop_sign", -0.4, 0.4, 0, 0.3, height: 2.5, grow: 1.1, minScale: 0.7, centred: true, solid: false) {
+            p.box(-0.035, 0.035, 0.03, 0.1, 0, 2.5, .steel, flags: CityBox.solid | CityBox.hidden)
+            return true
+        }
         p.stBox(-0.035, 0.035, 0.03, 0.1, 0, 2.5, .silver)
         let f0: Float = 0.105, f1: Float = 0.135
         switch kind {
@@ -663,6 +667,20 @@ extension KitStreet {
     static func crowdBarrier(_ p: Placer, length l: Float = 2.3) -> Bool {
         let h = l * 0.5
         guard p.reserve(-h, h, 0, 0.45) else { return false }
+        if PropCatalog.has("st_crowd_barrier") {
+            // Scanned steel barriers, end to end; they collide as the box one did (posts and rails, not the bars).
+            let n = Swift.max(1, Int((l / 2.2).rounded()))
+            let sl = l / Float(n)
+            for i in 0..<n {
+                let a = -h + Float(i) * sl
+                p.model("st_crowd_barrier", a + 0.01, a + sl - 0.01, 0, 0.45, height: 1.1, stretch: true, solid: false)
+            }
+            let hide = CityBox.solid | CityBox.hidden
+            for s: Float in [-1, 1] { p.box(s * (h - 0.04) - 0.025, s * (h - 0.04) + 0.025, 0.2, 0.25, 0, 1.1, .steel, flags: hide) }
+            p.box(-h, h, 0.19, 0.26, 1.04, 1.1, .steel, flags: hide)
+            p.box(-h, h, 0.2, 0.25, 0.12, 0.16, .steel, flags: hide)
+            return true
+        }
         for s: Float in [-1, 1] {
             let u = s * (h - 0.04)
             p.stBox(u - 0.025, u + 0.025, 0.2, 0.25, 0, 1.1, .silver)

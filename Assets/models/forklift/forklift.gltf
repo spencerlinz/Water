@@ -1,0 +1,313 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "forklift",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "forklift_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "forklift_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "forklift_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "forklift_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/Loader_car_Material_baseColor_d_679cbe2f.ktx"
+  },
+  {
+   "uri": "../prop_textures/Loader_car_Material_metallicRoughness_arm_f29b198b.ktx"
+  },
+  {
+   "uri": "../prop_textures/Loader_car_Material_normal_n_eda5d35f.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "forklift.bin",
+   "byteLength": 375048
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 74436,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 74436,
+   "byteLength": 74436,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 148872,
+   "byteLength": 49624,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 198496,
+   "byteLength": 53112,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 251608,
+   "byteLength": 28824,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 280432,
+   "byteLength": 28824,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 309256,
+   "byteLength": 19216,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 328472,
+   "byteLength": 18000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 346472,
+   "byteLength": 8916,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 355388,
+   "byteLength": 8916,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 364304,
+   "byteLength": 5944,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 370248,
+   "byteLength": 4800,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 6203,
+   "type": "VEC3",
+   "min": [
+    -0.587688684463501,
+    0.0,
+    -1.8554569482803345
+   ],
+   "max": [
+    0.587688684463501,
+    2.1225149631500244,
+    1.8554569482803345
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 6203,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 6203,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 13278,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 2402,
+   "type": "VEC3",
+   "min": [
+    -0.5944740176200867,
+    -0.028514111414551735,
+    -1.855087399482727
+   ],
+   "max": [
+    0.5944740176200867,
+    2.1244161128997803,
+    1.8554569482803345
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 2402,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 2402,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 4500,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 743,
+   "type": "VEC3",
+   "min": [
+    -0.5944740176200867,
+    -0.028514111414551735,
+    -1.8592495918273926
+   ],
+   "max": [
+    0.5944740176200867,
+    2.1244161128997803,
+    0.7333785891532898
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 743,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 743,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 1200,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   1.1754,
+   2.1225,
+   3.7109
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   4426,
+   1500,
+   400
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "8ab650b3982243f8b661142de50f79c9",
+   "title": "Forklift low poly",
+   "author": "Ricardo Sanchez",
+   "url": "https://sketchfab.com/3d-models/forklift-low-poly-8ab650b3982243f8b661142de50f79c9",
+   "license": "CC BY 4.0"
+  },
+  "paint": false
+ }
+}

@@ -1,0 +1,313 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream build_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "dumpster_a",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "dumpster_a_lod0",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "dumpster_a_lod1",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "dumpster_a_lod2",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "dumpster_a_0",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "images": [
+  {
+   "uri": "../prop_textures/4Y_dumpster_tex_baseColor_d_3985b68f.ktx"
+  },
+  {
+   "uri": "../prop_textures/4Y_dumpster_tex_metallicRoughness_arm_e5a430f7.ktx"
+  },
+  {
+   "uri": "../prop_textures/4Y_dumpster_tex_normal_n_aabeb4d3.ktx"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "dumpster_a.bin",
+   "byteLength": 225840
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 46128,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 46128,
+   "byteLength": 46128,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 92256,
+   "byteLength": 30752,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 123008,
+   "byteLength": 36000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 159008,
+   "byteLength": 14868,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 173876,
+   "byteLength": 14868,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 188744,
+   "byteLength": 9912,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 198656,
+   "byteLength": 9000,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 207656,
+   "byteLength": 5856,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 213512,
+   "byteLength": 5856,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 219368,
+   "byteLength": 3904,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 223272,
+   "byteLength": 2568,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 3844,
+   "type": "VEC3",
+   "min": [
+    -0.9139913320541382,
+    0.0,
+    -0.6413796544075012
+   ],
+   "max": [
+    0.9139913320541382,
+    1.213026523590088,
+    0.6413796544075012
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 3844,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 3844,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 9000,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 1239,
+   "type": "VEC3",
+   "min": [
+    -0.9139913320541382,
+    0.0015388706233352423,
+    -0.6396768689155579
+   ],
+   "max": [
+    0.9139913320541382,
+    1.220328450202942,
+    0.6413796544075012
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 1239,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1239,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 2250,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 488,
+   "type": "VEC3",
+   "min": [
+    -0.9117735028266907,
+    0.013353316113352776,
+    -0.6396768689155579
+   ],
+   "max": [
+    0.9117735028266907,
+    1.20972740650177,
+    0.6191942691802979
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 488,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 488,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 642,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "size": [
+   1.828,
+   1.213,
+   1.2828
+  ],
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "lods": [
+   3000,
+   750,
+   214
+  ],
+  "source": {
+   "site": "Sketchfab",
+   "uid": "989ea7f01b924859b3484ee27103e8d9",
+   "title": "dumpster",
+   "author": "YJ_",
+   "url": "https://sketchfab.com/3d-models/dumpster-989ea7f01b924859b3484ee27103e8d9",
+   "license": "CC BY 4.0"
+  },
+  "paint": false
+ }
+}

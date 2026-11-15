@@ -129,6 +129,9 @@ enum KitRooftop: DecorKit {
         case .large: (w, d, h) = (2.4, 1.4, 1.35)
         }
         guard p.reserve(-w / 2, w / 2, 0, d, gap: gapW) else { return false }
+        // The big packaged unit for a large one, the condenser for the rest.
+        if size == .large, p.fitModel([("roof_hvac_a", 0)], -w / 2, w / 2, 0, d, height: h + 0.4, minScale: 0.65, centred: true) != nil { return true }
+        if p.model("hvac_unit", -w / 2, w / 2, 0, d, height: h, grow: 1.5, minScale: 0.6, centred: true) { return true }
         acBody(p, -w / 2, w / 2, 0, d, h, tint)
         return true
     }
@@ -153,6 +156,8 @@ enum KitRooftop: DecorKit {
     static func coolingTower(_ p: Placer) -> Bool {
         let s: Float = 2.6, h: Float = 2.3
         guard p.reserve(-s / 2, s / 2, 0, s, gap: gapW) else { return false }
+        if p.fitModel([("roof_cooling_tower", 0), ("roof_cooling_tower", 1)], -s / 2, s / 2, 0, s, height: h + 0.8, grow: 1.1, minScale: 0.7,
+                      centred: true) != nil { return true }
         p.box(-s / 2, s / 2, 0, s, 0, 0.5, .concrete, tint: dark, flags: far)
         p.box(-s / 2 + 0.1, s / 2 - 0.1, 0.1, s - 0.1, 0.5, h, .limewash, tint: 0, flags: far)
         var y: Float = 0.8

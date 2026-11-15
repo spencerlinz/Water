@@ -43,7 +43,8 @@ The framework is `Slipstream/Game/Decor/Decor.swift` (read its header comment an
   it returns nil when the model isn't there, and the piece then builds its boxes. `p.model(...)` is the same with one
   name, `p.placeModel(...)` stands one by its origin (poles). The kits already use them for sofas, armchairs, tables,
   chairs, stools, desks, shelving, cookers, benches, hydrants, power poles, chain-link, jersey barriers and more;
-  vehicles use `veh_<kind>_<a, b...>` models whenever the Sketchfab packs have been converted.
+  vehicles use the `veh_<kind>_<letter>` models from the Sketchfab vehicle packs (`KitVehicles.roles`), the
+  private cars painted in the kit's colours; food trucks, boats, trailers, motorcycles and golf carts are still boxes.
 - Do **not** download anything. Build from boxes, beams, shapes, the props above and the scanned models.
 
 ## Placing things

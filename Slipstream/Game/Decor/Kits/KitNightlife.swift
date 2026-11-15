@@ -626,6 +626,10 @@ extension KitNightlife {
     @discardableResult
     static func poolTable(_ p: Placer, felt: Felt = .green, lampY: Float? = 1.95, ceiling: Float = 3.0, finish: Finish = .walnut) -> Bool {
         guard p.reserve(-1.4, 1.4, 0, 1.5) else { return false }
+        // The scanned table, its lamp hanging over it (the box lamp only where the room has no ceiling for it).
+        if (lampY == nil || ceiling >= 2.4), p.model("pool_table", -1.4, 1.4, 0, 1.5, turn: 1, grow: 1.1, centred: true, collideTop: 0.87) {
+            return true
+        }
         let f = finish.body, pn = finish.panel
         for sx in [Float(-1), 1] {
             for (v0, v1) in [(Float(0.04), Float(0.22)), (1.28, 1.46)] {

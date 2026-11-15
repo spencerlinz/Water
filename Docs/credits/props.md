@@ -70,6 +70,17 @@ compressed.
 
 ## CC BY 4.0 (attribution required)
 
-None yet: the Sketchfab packs (vehicles, street packs, cover, interiors, industrial and yard) are
-converted when `Tools/fetch_sketchfab.py` has downloaded them; this section then lists each one's
-title, author, link and licence from the `.json` saved beside it.
+| Work | Author | Link | Models in the game | Licence |
+| --- | --- | --- | --- | --- |
+| "HVAC Unit" | kubassa | https://sketchfab.com/3d-models/hvac-unit-0bf1acaa6f1d4a9bb38cfc91fd115f9c | `hvac_unit` | CC BY 4.0, modified |
+| "Generic passenger car pack" | Comrade1280 | https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5 | `veh_hatchback_a`, `veh_hatchback_b`, `veh_pickup_a`, `veh_sedan_a`, `veh_sedan_b`, `veh_sedan_c`, `veh_sports_a`, `veh_suv_a`, `veh_suv_b`, `veh_van_a` | CC BY 4.0, modified |
+| "Rooftop Ventilation Modular Kit" | D3D | https://sketchfab.com/3d-models/rooftop-ventilation-modular-kit-53535fc3005741758c35a4b7227aaff5 | `roof_cooling_tower`, `roof_exhaust_fan`, `roof_hvac_a` | CC BY 4.0, modified |
+| "Classic Shipping Container (Free/Gameready)" | Sebastian Webster | https://sketchfab.com/3d-models/classic-shipping-container-freegameready-772f4be391a245f699c54e6cf157c58d | `shipping_container` | CC BY 4.0, modified |
+| "Forklift low poly" | Ricardo Sanchez | https://sketchfab.com/3d-models/forklift-low-poly-8ab650b3982243f8b661142de50f79c9 | `forklift` | CC BY 4.0, modified |
+| "Generic civil service vehicles pack" | Comrade1280 | https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465 | `veh_ambulance_p`, `veh_bus_p`, `veh_police_p`, `veh_schoolbus_p`, `veh_taxi_p`, `veh_truck_p`, `veh_truck_q`, `veh_truck_r`, `veh_van_p`, `veh_van_q` | CC BY 4.0, modified |
+| "dumpster" | YJ_ | https://sketchfab.com/3d-models/dumpster-989ea7f01b924859b3484ee27103e8d9 | `dumpster_a`, `dumpster_b` | CC BY 4.0, modified |
+| "BBQ Grills" | Caboose3d | https://sketchfab.com/3d-models/bbq-grills-99f8e23e8d38459eb75a82d5092251af | `bbq_cart`, `bbq_kettle` | CC BY 4.0, modified |
+| "Hesco Barrier PBR" | polbrainstorm | https://sketchfab.com/3d-models/hesco-barrier-pbr-ab21217481094e9a84f989e71fd56a59 | `hesco` | CC BY 4.0, modified |
+| "Pool Table Traditional" | fizyman | https://sketchfab.com/3d-models/pool-table-traditional-e0b938c0c2e74eb794a49ebde2543977 | `pool_table` | CC BY 4.0, modified |
+| "Street Asset Pack" | vmatthew | https://sketchfab.com/3d-models/street-asset-pack-f3eb47d02e2e4ab290e66752fa354b48 | `st_concrete_barrier`, `st_cone`, `st_crowd_barrier`, `st_hydrant`, `st_no_waiting_sign`, `st_plastic_barrier`, `st_stop_sign`, `st_traffic_barrel`, `st_warning_sign`, `st_wheelie_bin`, `st_yield_sign` | CC BY 4.0, modified |
+| "Abandoned Playground" | sergeilihandristov | https://sketchfab.com/3d-models/abandoned-playground-fee40d7bf3e24de5b694d7aa3486066a | `play_climber`, `play_seesaw`, `play_swings` | CC BY 4.0, modified |

@@ -336,6 +336,8 @@ enum KitIndustrial: DecorKit {
     @discardableResult
     static func forklift(_ p: Placer, paint: Paint = .yellow, fork: Float = 0.08, loaded: Bool = false) -> Bool {
         guard p.reserve(-0.66, 0.66, 0, 3.6) else { return false }
+        // The scanned forklift (forks toward +v); a loaded one keeps the boxes, which carry the load.
+        if !loaded, p.model("forklift", -0.66, 0.66, 0, 3.6, height: 2.3, grow: 1.05, centred: true, collideTop: 2.1) { return true }
         let c = paint.surf, dk = rubber, st = steel
         let lift = max(0.04, min(fork, 1.5))
         for sgn: Float in [-1, 1] {

@@ -180,6 +180,14 @@ if let i = arguments.firstIndex(of: "--hill-shots"), i + 1 < arguments.count {
     FrameBench.hillShots(directory: arguments[i + 1])
     exit(0)
 }
+if arguments.contains("--water-report") {
+    WaterReport.run()
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--river-shots"), i + 1 < arguments.count {
+    RiverShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--veg-shots"), i + 1 < arguments.count {
     VegShots.run(directory: arguments[i + 1])
     exit(0)

@@ -1203,7 +1203,8 @@ final class HillCountryGenerator {
         map.environment.fogDensity = 0.00036
         map.environment.ambient = 1.0
         // The small square a stand-in navigation grid covers until bots can roam the whole map: the courthouse lawn.
-        map.playArea = AABB(min: float3(-25, 0, 345), max: float3(65, 0, 435))
+        // Roomy enough that 64 bots in a team game spread through the town rather than queue in its streets.
+        map.playArea = AABB(min: float3(-55, 0, 320), max: float3(95, 0, 465))
         map.navCeiling = 3
         let spots: [(Float, Float)] = [(-14, 352), (-10, 352), (-6, 352), (-14, 356), (-10, 356)]
         map.attackerSpawns = spots.map { float3($0.0, g($0.0, $0.1), $0.1) }

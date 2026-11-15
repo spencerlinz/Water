@@ -98,7 +98,7 @@ enum DecorArt {
                 }
             }
             guard r.purpose == .shop else { continue }
-            let live = liveSections.contains(r.section)
+            let live = (DecorSections.custom?.liveSections ?? liveSections).contains(r.section)
             for w in walls {
                 let doors = doorsOn(w.side)
                 guard !doors.isEmpty else { continue }
@@ -135,7 +135,7 @@ enum DecorArt {
         var placed = 0
         var order = Array(b.records.indices)
         for i in order.indices.reversed() { order.swapAt(i, rng.int(i + 1)) }
-        for r in order.map({ b.records[$0] }) where placed < 60 && billboardSections.contains(r.section) && r.spec.roof == .flat && r.spec.floors >= 2 {
+        for r in order.map({ b.records[$0] }) where placed < 60 && (DecorSections.custom?.billboardSections ?? billboardSections).contains(r.section) && r.spec.roof == .flat && r.spec.floors >= 2 {
             guard rng.chance(0.25), !billboards.isEmpty, let roof = DecorRoof(record: r) else { continue }
             let c = r.center
             // The side with a road nearest.

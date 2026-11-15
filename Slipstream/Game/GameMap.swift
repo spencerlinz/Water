@@ -10,14 +10,17 @@ enum MapID: String, CaseIterable, Codable {
     case austin
     /// Austin in half the side (`AustinCompactMap.swift`): every place worth landing at, closer together.
     case austinCompact = "austin-compact"
+    /// The Texas Hill Country west of Austin in 1.3 km (`HillCountryMap.swift`): mesas, a river canyon, a dam and a dozen
+    /// small places. Last in `allCases`, after the Austins.
+    case hillCountry = "hill-country"
     /// The movement test course (`ProvingMap.swift`). Not a map to play a match on, so not among `allCases`, which
     /// is what the map choice, the rotation and the network go by.
     case proving
 
-    static var allCases: [MapID] { [.saltline, .foundry, .cloister, .zarichne, .timberfall, .austin, .austinCompact] }
+    static var allCases: [MapID] { [.saltline, .foundry, .cloister, .zarichne, .timberfall, .austin, .austinCompact, .hillCountry] }
 
     /// The battle royale maps.
-    var isRoyale: Bool { self == .austin || self == .austinCompact }
+    var isRoyale: Bool { self == .austin || self == .austinCompact || self == .hillCountry }
 
     var title: String {
         switch self {
@@ -28,6 +31,7 @@ enum MapID: String, CaseIterable, Codable {
         case .timberfall: return "Timberfall"
         case .austin: return "Austin"
         case .austinCompact: return "Austin Compact"
+        case .hillCountry: return "Hill Country"
         case .proving: return "Proving Ground"
         }
     }
@@ -44,6 +48,7 @@ enum MapID: String, CaseIterable, Codable {
         case .timberfall: return "Territory: a big forest of hills, a creek, cabins and a fire tower"
         case .austin: return "Battle royale: the city of Austin, from the Capitol to Lady Bird Lake"
         case .austinCompact: return "Battle royale: all of Austin's best places in a quarter of the ground"
+        case .hillCountry: return "Battle royale: mesas, a river canyon and a dam in the Hill Country west of Austin"
         case .proving: return "A movement test course: hills, walls, a wall-kick corridor, a zipline, a jump tower and a pool"
         }
     }
@@ -143,6 +148,7 @@ final class GameMap {
         case .timberfall: buildTimberfall()
         case .austin: buildAustin()
         case .austinCompact: buildAustinCompact()
+        case .hillCountry: buildHillCountry()
         case .proving: buildProving()
         }
     }

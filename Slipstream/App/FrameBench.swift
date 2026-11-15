@@ -71,8 +71,10 @@ enum FrameBench {
         let frame = RenderFrame()
         frame.time = 0
 
+        // Hill Country is 1.3 km a side, not 4: its own path over the same kinds of ground.
+        let hill = map.id == .hillCountry
         // (a) The dropship line, south-west to north-east across the whole map at 420 m, looking round.
-        let a0 = float3(-1850, 420, 1750), a1 = float3(1850, 420, -1750)
+        let a0 = hill ? float3(-700, 400, 700) : float3(-1850, 420, 1750), a1 = hill ? float3(700, 400, -700) : float3(1850, 420, -1750)
         let dropship = Segment(name: "dropship 420 m", frames: 1200) { i in
             let t = Float(i) / 1200
             let eye = a0 + (a1 - a0) * t
@@ -81,7 +83,7 @@ enum FrameBench {
             return (eye, yaw, pitch)
         }
         // (b) Out of the dropship, a skydive into downtown.
-        let b0 = float3(-150, 420, 520), b1 = float3(0, g(0, 60) + 25, 60)
+        let b0 = hill ? float3(-100, 400, 600) : float3(-150, 420, 520), b1 = hill ? float3(20, g(20, 360) + 25, 360) : float3(0, g(0, 60) + 25, 60)
         let skydive = Segment(name: "skydive", frames: 480) { i in
             let t = Float(i) / 480
             let e = t * t * (3 - 2 * t)
@@ -91,7 +93,11 @@ enum FrameBench {
             return (eye, yaw, pitch)
         }
         // (c) On foot, fast, with fast turns: up Congress to the Capitol, along the river, up Mount Bonnell.
-        let routes: [[float2]] = [
+        let routes: [[float2]] = hill ? [
+            [float2(-30, 450), float2(-30, 335), float2(76, 335), float2(80, 250), float2(160, 170), float2(205, 100), float2(205, -60), float2(210, -150)],
+            [float2(-262, 30), float2(-262, -20), float2(-282, -60), float2(-340, -112), float2(-460, -190), float2(-385, -262), float2(-400, -290)],
+            [float2(-40, 50), float2(-22, 15), float2(10, -35), float2(60, -85), float2(130, -125)],
+        ] : [
             [float2(-6, 180), float2(-6, -200), float2(80, -215), float2(160, -215), float2(160, -470), float2(10, -560), float2(10, -660), float2(-60, -760)],
             [float2(-80, 225), float2(-300, 238), float2(-520, 245), float2(-600, 300), float2(-600, 420), float2(-760, 470)],
             [float2(-1460, -860), float2(-1500, -840), float2(-1540, -822), float2(-1565, -815), float2(-1600, -790)],
@@ -121,9 +127,10 @@ enum FrameBench {
             return (eye, yaw, 0.05 * sin(Float(i) * 0.05))
         }
         // (d) On top of the stacked tower, looking all the way round the city.
-        let roofTop = map.world.groundHeight(at: float3(-205, 400, 83)) + 1.7
-        let rooftop = Segment(name: "rooftop", frames: 360) { i in
-            (float3(-205, roofTop, 83), Float(i) / 360 * 2 * .pi, -0.12)
+        let roofAt = hill ? float2(-448, -440) : float2(-205, 83)
+        let roofTop = map.world.groundHeight(at: float3(roofAt.x, 400, roofAt.y)) + 1.7
+        let rooftop = Segment(name: hill ? "mesa top" : "rooftop", frames: 360) { i in
+            (float3(roofAt.x, roofTop, roofAt.y), Float(i) / 360 * 2 * .pi, -0.12)
         }
         let segments = [dropship, skydive, street, rooftop]
 
@@ -247,6 +254,61 @@ enum FrameBench {
                 renderer.savePNG(to: "\(directory)/\(name).png")
             }
             print("\(name): eye \(eye), \(renderer.worldStream?.stats.drawCalls ?? 0) draws")
+        }
+    }
+
+    // MARK: --hill-shots
+
+    /// `--hill-shots <dir> [--only <name>]`: Hill Country from the places its generator noted
+    /// (`HillCountryGenerator.views`): from the air, down the canyon, off a mesa, along a zipline, and each named place from
+    /// the ground.
+    static func hillShots(directory: String) {
+        guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
+        let map = GameMap(id: .hillCountry)
+        _ = map.world.raycast(origin: float3(0, 300, 0), dir: float3(0, -1, 0), maxT: 400)
+        _ = MapBuilder.buildGeometry(map: map, renderer: renderer)
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        let frame = RenderFrame()
+        frame.time = 3
+        var views = HillCountryGenerator.views.map { ($0.name, $0.eye, $0.target) }
+        let only = CommandLine.arguments.firstIndex(of: "--only").flatMap { $0 + 1 < CommandLine.arguments.count ? CommandLine.arguments[$0 + 1] : nil }
+        /// Whether a tree's crown is in the first few metres of the view (a trunk in your face hides everything).
+        func leafy(_ eye: float3, _ target: float3) -> Bool {
+            guard let city = map.city else { return false }
+            let d = normalize(target - eye)
+            for t in city.trees {
+                let r = CityModel.treeRadius(t) * 0.8, h = CityModel.treeHeight(t)
+                let rel = t.position - eye
+                guard length_squared(float2(rel.x, rel.z)) < 400 else { continue }
+                for k in stride(from: Float(0.5), through: 16, by: 1.5) {
+                    let p = eye + d * k
+                    let q = p - t.position
+                    if length(float2(q.x, q.z)) < r && q.y > -0.5 && q.y < h { return true }
+                }
+            }
+            return false
+        }
+        for (name, eye0, target) in views where only == nil || name.contains(only!) {
+            // Step aside, back or up from foliage in the way.
+            var eye = eye0
+            let d = normalize(target - eye0), side = normalize(float3(-d.z, 0, d.x))
+            for o in [float3.zero, side * 3, -side * 3, -d * 4, side * 6, -side * 6, float3(0, 3, 0), -d * 8 + float3(0, 2, 0)] where leafy(eye, target) {
+                var e = eye0 + o
+                e.y = Swift.max(e.y + o.y, map.world.groundHeight(at: float3(e.x, e.y + 5, e.z)) + 1.7)
+                eye = e
+            }
+            let (yaw, pitch) = look(from: eye, at: target)
+            frame.eye = eye
+            frame.yaw = yaw
+            frame.pitch = pitch
+            settle(renderer, frame, width: 1920, height: 1080)
+            renderer.ui.begin(size: float2(1920, 1080))
+            if let cb = renderer.render(frame: frame, width: 1920, height: 1080) {
+                cb.commit()
+                cb.waitUntilCompleted()
+                renderer.savePNG(to: "\(directory)/\(name).png")
+            }
+            print("\(name): eye (\(Int(eye.x)), \(Int(eye.y)), \(Int(eye.z))), \(renderer.worldStream?.stats.drawCalls ?? 0) draws")
         }
     }
 

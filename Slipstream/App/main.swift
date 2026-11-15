@@ -176,6 +176,10 @@ if let i = arguments.firstIndex(of: "--austin-shots"), i + 1 < arguments.count {
     FrameBench.shots(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--hill-shots"), i + 1 < arguments.count {
+    FrameBench.hillShots(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--veg-shots"), i + 1 < arguments.count {
     VegShots.run(directory: arguments[i + 1])
     exit(0)

@@ -174,6 +174,7 @@ final class AustinGenerator {
 
     func build() {
         AustinPlan.current = plan
+        DecorSections.custom = nil
         let t0 = Date()
         city = CityModel(half: plan.half, heightCell: 2, heightMargin: 1024)
         city.waterLevel = AustinLand.waterLevel

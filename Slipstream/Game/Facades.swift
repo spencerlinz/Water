@@ -624,7 +624,7 @@ enum FacadePlanner {
             // Some have a roller shutter, some of those half down.
             if rng.chance(0.4) {
                 shutter(w, a: a, top: top, width: width + 0.16, curtain: .rsWindowCurtain, box: .rsWindowBox, kitWidth: 2.1,
-                        drop: rng.chance(0.5) ? rng.range(0.15, 0.6) : 0, graffiti: rng.chance(section == 6 ? 0.55 : 0.2))
+                        drop: rng.chance(0.5) ? rng.range(0.15, 0.6) : 0, graffiti: rng.chance(section == DecorSections.graffitiSection ? 0.55 : 0.2))
             }
         }
 
@@ -651,7 +651,7 @@ enum FacadePlanner {
                 frameBoxes(w, a0: a - 0.8, a1: a + 0.8, y0: y0 - 0.01, y1: y0 + height, member: 0.07, depth: 0.16, mat: metal.0, tint: metal.1)
                 if rng.chance(0.5) {
                     shutter(w, a: a, top: y0 + height + 0.07, width: 1.76, curtain: .rsDoorCurtain, box: .rsDoorBox, kitWidth: 1.08, drop: 0,
-                            graffiti: rng.chance(section == 6 ? 0.5 : 0.15))
+                            graffiti: rng.chance(section == DecorSections.graffitiSection ? 0.5 : 0.15))
                 }
                 return
             }
@@ -669,7 +669,7 @@ enum FacadePlanner {
                 // A loading door: a steel frame and a roller shutter's housing over it, rolled up.
                 frameBoxes(w, a0: a - 0.8, a1: a + 0.8, y0: y0 - 0.01, y1: y0 + height, member: 0.08, depth: 0.25, mat: .steel, tint: 6)
                 shutter(w, a: a, top: y0 + height + 0.08, width: 1.8, curtain: .rsDoorCurtain, box: .rsDoorBox, kitWidth: 1.08, drop: 0,
-                        graffiti: rng.chance(section == 6 ? 0.6 : 0.2))
+                        graffiti: rng.chance(section == DecorSections.graffitiSection ? 0.6 : 0.2))
                 return
             }
             // A plain painted architrave.

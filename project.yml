@@ -29,6 +29,8 @@ targets:
       - path: Shaders/Facades.msl
       - path: Shaders/Vegetation.msl
         buildPhase: resources
+      - path: Shaders/Water.msl
+        buildPhase: resources
       - path: Assets
         type: folder
         buildPhase: resources

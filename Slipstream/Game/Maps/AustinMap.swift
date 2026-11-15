@@ -1628,8 +1628,13 @@ final class AustinGenerator {
         let level = c.waterLevel
         let t = terrain!
         let p = AustinLand.pool
+        // The pool and the lake, flat as ever; Barton Creek between them, following its bed down, as it is drawn.
+        let field = buildWater()
+        c.water = field
         map.world.water = [
             WaterBody(level: p.level, contains: { x, z in x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1 && t.height(x, z) < p.level }),
+            WaterBody(level: level, contains: { x, z in field.wet(x, z, ground: t.height(x, z)) != nil },
+                      surface: { x, z in field.surface(x, z) ?? level }),
             WaterBody(level: level, contains: { x, z in t.height(x, z) < level }),
         ]
         // Drop the few loot spots that ended up inside something (a crate on a roof, a step): every one left can be

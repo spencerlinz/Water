@@ -169,19 +169,20 @@ static float shadowAt(float3 world, float3 n, float3 sunDir, float camDist,
 }
 
 // Distance haze. On the big map it thins with height, so the city below the dropship isn't lost in it.
-static float3 applyFog(float3 color, float3 world, float camDist, constant FrameUniforms &frame) {
-    float fog;
+static float fogAmount(float3 world, float camDist, constant FrameUniforms &frame) {
     if (frame.heightFog.z > 0.5) {
         float k = frame.heightFog.y;
         float y0 = frame.cameraPos.y, y1 = world.y;
         float dy = y1 - y0;
         float e0 = exp(-k * y0);
         float avg = abs(dy) > 0.5 ? (e0 - exp(-k * y1)) / (k * dy) : e0;
-        fog = 1.0 - exp(-camDist * frame.heightFog.x * max(avg, 0.0));
-    } else {
-        fog = 1.0 - exp(-camDist * frame.fogDensity);
+        return 1.0 - exp(-camDist * frame.heightFog.x * max(avg, 0.0));
     }
-    return mix(color, frame.fogColor, fog);
+    return 1.0 - exp(-camDist * frame.fogDensity);
+}
+
+static float3 applyFog(float3 color, float3 world, float camDist, constant FrameUniforms &frame) {
+    return mix(color, frame.fogColor, fogAmount(world, camDist, frame));
 }
 
 // The first-person gun and arms shade each other: their own small, sharp shadow map from the sun.
@@ -691,6 +692,25 @@ static float hash21(float2 p) {
     return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
 }
 
+// Ground and walls darken where the water wets them: under it and a hand or two above it, the line lapping up and down.
+static float wetness(float3 world, constant CityUniforms &city, texture2d<float> levels, float time) {
+    if (city.waterGrid.w < 0.5) return 0.0;
+    float2 size = float2(levels.get_width(), levels.get_height());
+    float2 uv = ((world.xz - city.waterGrid.xy) * city.waterGrid.z + 0.5) / size;
+    if (any(uv < 0.0) || any(uv > 1.0)) return 0.0;
+    float surface = levels.sample(linearClamp, uv, level(0.0)).r;
+    float h = world.y - surface;
+    if (h > 1.0 || surface < -50.0) return 0.0;
+    float lap = 0.05 * sin(time * 1.3 + dot(world.xz, float2(0.31, 0.47))) + 0.06 * hash21(floor(world.xz * 0.5));
+    return 1.0 - smoothstep(0.04, 0.32 + lap, h);
+}
+
+static void wetten(thread float3 &albedo, thread float &rough, float wet) {
+    albedo *= mix(1.0, 0.55, wet);
+    albedo = mix(albedo, albedo * albedo * 2.2, wet * 0.25);
+    rough = mix(rough, 0.22, wet);
+}
+
 struct CityOut {
     float4 position [[position]];
     float3 world;
@@ -738,7 +758,8 @@ fragment float4 city_fs(CityOut in [[stage_in]],
                         texture2d_array<float> armArr [[texture(2)]],
                         texture2d<float> sky [[texture(3)]],
                         depth2d_array<float> shadowMap [[texture(4)]],
-                        texture2d_array<float> artArr [[texture(7)]]) {
+                        texture2d_array<float> artArr [[texture(7)]],
+                        texture2d<float> waterLevels [[texture(8)]]) {
     uint mat = in.info & 0xFFu;
     uint tint = (in.info >> 8) & 0xFFu;
     uint fac = (in.info >> 16) & 0xFFu;
@@ -772,6 +793,7 @@ fragment float4 city_fs(CityOut in [[stage_in]],
     } else if (style != 0u && side) {
         facadeSurface(in.world, Ng, in.uv, in.facade, fac, mat, frame, city, sky, albedo, N, rough, metal, specular, occl, emit);
     }
+    if (style == 0u) wetten(albedo, rough, wetness(in.world, city, waterLevels, frame.time));
     float3 color = shadeWorld(albedo, rough, metal, specular, occl, in.ao, N, Ng, in.world, frame, sky, shadowMap);
     if (any(emit != 0.0)) {
         // What the glass shows besides the sky, hazed like the rest: mix(c + e, fog, f) = mix(c, fog, f) + e (1 - f).
@@ -899,7 +921,8 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
                            texture2d_array<float> armArr [[texture(2)]],
                            texture2d<float> sky [[texture(3)]],
                            depth2d_array<float> shadowMap [[texture(4)]],
-                           texture2d<float> cover [[texture(6)]]) {
+                           texture2d<float> cover [[texture(6)]],
+                           texture2d<float> waterLevels [[texture(8)]]) {
     float3 Ng = normalize(in.normal);
     float rockMix = smoothstep(0.80, 0.68, Ng.y);
     float2 c = (in.world.xz - city.coverOrigin) / city.coverCell - 0.5;
@@ -940,67 +963,8 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
     float2 tuv = in.world.xz / 4.0;
     float3 N = perturb(Ng, in.world, tuv, normalize(s.ts), 0.8);
     float rough = clamp(s.arm.g, 0.3, 1.0);
+    wetten(s.albedo, rough, wetness(in.world, city, waterLevels, frame.time));
     return float4(shadeWorld(s.albedo, rough, 0.0, 0.6, s.arm.r, vis, N, Ng, in.world, frame, sky, shadowMap), 1.0);
-}
-
-// --------------------------------------------------------------------- water
-
-struct WaterOut {
-    float4 position [[position]];
-    float3 world;
-};
-
-vertex WaterOut water_vs(uint vid [[vertex_id]],
-                         constant FrameUniforms &frame [[buffer(1)]],
-                         constant WaterQuad &q [[buffer(2)]]) {
-    float2 corners[6] = {float2(q.x0, q.z0), float2(q.x0, q.z1), float2(q.x1, q.z1), float2(q.x0, q.z0), float2(q.x1, q.z1), float2(q.x1, q.z0)};
-    float2 p = corners[vid];
-    WaterOut o;
-    o.world = float3(p.x, q.level, p.y);
-    o.position = frame.viewProj * float4(o.world, 1.0);
-    return o;
-}
-
-fragment float4 water_fs(WaterOut in [[stage_in]],
-                         constant FrameUniforms &frame [[buffer(1)]],
-                         constant WaterQuad &q [[buffer(2)]],
-                         constant CityUniforms &city [[buffer(3)]],
-                         texture2d<float> sky [[texture(3)]],
-                         depth2d_array<float> shadowMap [[texture(4)]],
-                         texture2d<float> heights [[texture(0)]]) {
-    // How deep it is here: the bed is the terrain.
-    float2 t = (in.world.xz - city.heightOrigin) / city.heightCell;
-    int2 i0 = int2(floor(t));
-    float2 f = t - floor(t);
-    float bed = mix(mix(terrainHeightAt(heights, i0), terrainHeightAt(heights, i0 + int2(1, 0)), f.x),
-                    mix(terrainHeightAt(heights, i0 + int2(0, 1)), terrainHeightAt(heights, i0 + int2(1, 1)), f.x), f.y);
-    float depth = q.level - bed;
-    if (depth <= 0.0) discard_fragment();
-    // Ripples.
-    float time = frame.time;
-    float2 p = in.world.xz;
-    float2 slope = float2(0.0);
-    slope += float2(cos(p.x * 0.23 + time * 1.1), cos(p.y * 0.19 - time * 0.9)) * 0.018;
-    slope += float2(cos(p.x * 0.71 + p.y * 0.4 + time * 1.7), cos(p.y * 0.83 - p.x * 0.3 - time * 1.5)) * 0.010;
-    slope += float2(cos(p.x * 1.9 - p.y * 1.3 + time * 2.6), cos(p.y * 2.3 + p.x * 1.1 + time * 2.2)) * 0.005;
-    float3 N = normalize(float3(-slope.x, 1.0, -slope.y));
-    float3 toCam = frame.cameraPos - in.world;
-    float camDist = length(toCam);
-    float3 V = toCam / max(camDist, 1e-4);
-    float NoV = clamp(dot(N, V), 0.0, 1.0);
-    float fresnel = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
-    float3 R = reflect(-V, N);
-    float3 env = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) + 0.02, R.z))), level(1.5)).rgb;
-    float shadow = shadowAt(in.world, float3(0, 1, 0), frame.sunDir, camDist, frame, shadowMap);
-    float3 H = normalize(frame.sunDir + V);
-    float sunSpec = pow(saturate(dot(N, H)), 400.0) * 60.0 * shadow;
-    float3 body = city.waterColor.rgb * (frame.ambient * 0.9 + 0.35 * shadow * saturate(frame.sunDir.y));
-    float alpha = saturate(0.25 + depth * 0.35);
-    float3 color = body * alpha * (1.0 - fresnel) + env * fresnel + frame.sunColor * sunSpec * 0.02;
-    float a = saturate(alpha * (1.0 - fresnel) + fresnel);
-    // Haze over it like over everything else.
-    float3 fogged = applyFog(color / max(a, 1e-3), in.world, camDist, frame);
-    return float4(fogged * a, a);
 }
 
 // ---------------------------------------------------------- instanced models

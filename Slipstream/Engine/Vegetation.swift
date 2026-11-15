@@ -489,6 +489,8 @@ final class Vegetation {
                     let x = c.coverOrigin.x + Float(i) + 0.5, z = c.coverOrigin.y + Float(j) + 0.5
                     let h = c.heightAt(x, z)
                     if h < water { continue }
+                    // Nor under the river or the creek where they run above the lake.
+                    if let s = c.water?.surface(x, z), h < s + 0.15 { continue }
                     // Not where the ground is steep enough to be drawn as bare rock.
                     let dx = c.heightAt(x + 1, z) - c.heightAt(x - 1, z), dz = c.heightAt(x, z + 1) - c.heightAt(x, z - 1)
                     if 2 / (dx * dx + dz * dz + 4).squareRoot() < 0.8 { continue }

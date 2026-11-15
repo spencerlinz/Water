@@ -193,10 +193,12 @@ enum HillPlan {
                                              float2(-150, 432), float2(-75, 405)], grade: 0.2, startY: 30),
         // The east road from town to the deer camp.
         HillRoute("East road", .road, [float2(110, 400), float2(200, 382), float2(300, 392), float2(420, 402), float2(470, 400)]),
-        // From the deer camp down to the low water crossing, across, and up past the winery to RR 12.
+        // From the deer camp down to the low water crossing, across, and up past the winery to RR 12. Steep, as the
+        // canyon's sides are here: at a road's usual grade it was a causeway thirty metres over the river, damming it.
         HillRoute("Crossing road", .road, [float2(500, 378), float2(490, 300), float2(490, 230), float2(495, 190), float2(495, 150),
                                             float2(500, 110), float2(505, 72), float2(490, 30), float2(468, -10), float2(445, -60),
-                                            float2(430, -110), float2(400, -200), float2(360, -260), float2(330, -290)], lowest: HillLand.water + 0.3),
+                                            float2(430, -110), float2(400, -200), float2(360, -260), float2(330, -290)], grade: 0.32,
+                  lowest: HillLand.water + 0.3),
         // Down from RR 12 into the canyon to Blue Hole.
         HillRoute("Blue Hole road", .road, [float2(215, -160), float2(130, -125), float2(60, -85), float2(10, -35), float2(-22, 15),
                                              float2(-40, 50)], grade: 0.18),

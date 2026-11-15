@@ -27,6 +27,11 @@ final class HillCountryGenerator {
     var ziplines: [Zipline] = []
     var jumpTowers: [JumpTower] = []
     var prisms: [Prism] = []
+    /// The low water crossing's slab (`crossing()`): its rectangle and its top.
+    var ford = (x0: Float(491), x1: Float(499), z0: Float(130), z1: Float(175), top: Float(4.42))
+    /// Bluebonnet Dam's spillway (`dam()`): the dam's upstream face, the downstream edge of the spillway's crest, the
+    /// notch's sides and the crest's height.
+    var spillway = (x0: Float(0), crestX1: Float(0), z0: Float(0), z1: Float(0), crestY: Float(0))
     /// Places worth a picture (`--hill-shots`).
     static var views: [(name: String, eye: float3, target: float3)] = []
     /// Spots the places leave for ziplines to start or end at.
@@ -533,16 +538,37 @@ final class HillCountryGenerator {
         zn -= 3
         zs += 3
         // Layers a metre and a bit tall, each stepping back from the face below it: wide at the foot, 9 m at the crest.
+        // The spillway is a notch in the middle of the crest, its sill just under the lake: the layers above the sill
+        // stop either side of it, and the water skims down the steps below between training walls.
         let up = x - 6
+        let sill: Float = 25.6
+        let s0: Float = -5, s1: Float = 13
+        let pierZ: Float = (s0 + s1) * 0.5
         var y: Float = -2
         var layer = 0
         while y < crest - 0.01 {
             let y1 = Swift.min(crest, y + 1.15)
             let thick = 9 + (crest - y1) * 0.78
-            b.box(up, up + thick, zn, zs, y, y1, .concrete, tint: CityTint.lightConcrete, flags: CityBox.solid | (layer == 0 ? CityBox.noBottom : 0))
+            let flags = CityBox.solid | (layer == 0 ? CityBox.noBottom : 0)
+            if y >= sill - 0.01 {
+                b.box(up, up + thick, zn, s0, y, y1, .concrete, tint: CityTint.lightConcrete, flags: flags)
+                b.box(up, up + thick, s1, zs, y, y1, .concrete, tint: CityTint.lightConcrete, flags: flags)
+            } else {
+                b.box(up, up + thick, zn, zs, y, y1, .concrete, tint: CityTint.lightConcrete, flags: flags)
+                if y1 > HillCountryGenerator.riverTop - 1 && y1 < sill + 0.01 {
+                    // The training walls, stepping down the face on each step's tread.
+                    let back = 9 + (crest - y1 - 1.15) * 0.78
+                    b.box(up + back, up + thick, s0 - 0.5, s0, y1, y1 + 1.3, .concrete, tint: CityTint.lightConcrete, flags: CityBox.solid)
+                    b.box(up + back, up + thick, s1, s1 + 0.5, y1, y1 + 1.3, .concrete, tint: CityTint.lightConcrete, flags: CityBox.solid)
+                }
+            }
             y = y1
             layer += 1
         }
+        // The road's deck over the notch, on a pier between its two bays.
+        b.box(up, up + 9, s0, s1, crest - 0.7, crest, .concrete, tint: CityTint.lightConcrete, flags: CityBox.solid)
+        b.box(up - 0.6, up + 9, pierZ - 0.6, pierZ + 0.6, sill - 0.2, crest - 0.7, .concrete, tint: CityTint.lightConcrete, flags: CityBox.solid)
+        spillway = (up, up + 9 + (crest - sill) * 0.78, s0, s1, sill)
         // The crest road and its parapets, a gap at each end.
         b.box(up, up + 9, zn, zs, crest, crest + 0.03, .asphalt, tint: CityTint.asphalt, flags: CityBox.noBottom)
         b.box(up, up + 0.4, zn + 3, zs - 3, crest, crest + 1.1, .concrete, tint: 7, flags: CityBox.solid)
@@ -766,6 +792,7 @@ final class HillCountryGenerator {
                     let x0 = Swift.min(a.x, c.x) - 3.5, x1 = Swift.max(a.x, c.x) + 3.5
                     b.box(x0, x1, Swift.min(a.y, c.y), Swift.max(a.y, c.y), r.lowest - 1.2, r.lowest + 0.12, .concrete, tint: CityTint.lightConcrete,
                           flags: CityBox.solid | CityBox.noBottom)
+                    ford = (x0, x1, Swift.min(a.y, c.y), Swift.max(a.y, c.y), r.lowest + 0.12)
                     var k = Swift.min(a.y, c.y) + 2
                     while k < Swift.max(a.y, c.y) {
                         for px in [x0 + 0.2, x1 - 0.2] {
@@ -1191,9 +1218,13 @@ final class HillCountryGenerator {
         map.world.jumpTowers = jumpTowers
         let t = terrain!
         let L = HillLand.lakeRect
+        // The lake, flat; the river below the dam, stepping down its course as it is drawn.
+        let field = buildWater()
+        c.water = field
         map.world.water = [
             WaterBody(level: HillLand.lake, contains: { x, z in x > L.x0 && x < L.x1 && z > L.z0 && z < L.z1 && t.height(x, z) < HillLand.lake }),
-            WaterBody(level: HillLand.water, contains: { x, z in t.height(x, z) < HillLand.water }),
+            WaterBody(level: HillCountryGenerator.riverTop, contains: { x, z in field.wet(x, z, ground: t.height(x, z)) != nil },
+                      surface: { x, z in field.surface(x, z) ?? HillCountryGenerator.riverTop }),
         ]
         // Drop the loot spots that ended up inside something or floating: every one left can be stood at.
         let loot = b.loot.filter { l in

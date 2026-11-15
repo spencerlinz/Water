@@ -73,7 +73,14 @@ final class WorldStream {
     private var gridVB: MTLBuffer!
     private var gridIB: MTLBuffer!
     private var gridIndexCount = 0
-    private var pCity, pCityShadow, pTerrain, pTerrainShadow, pWater, pInst, pInstShadow: MTLRenderPipelineState!
+    private var pCity, pCityShadow, pTerrain, pTerrainShadow, pWater, pWaterSheet, pInst, pInstShadow: MTLRenderPipelineState!
+    /// The water (`WaterMesh`), where the map has any, and which of its tiles are in view this frame.
+    private(set) var water: WaterMesh?
+    private var waterRanges: [Range<Int>] = []
+    private var sheetInView = false
+    /// Whether any water is in view: the renderer then keeps a copy of the scene under it for the water to see through
+    /// and reflect.
+    var waterInView: Bool { !waterRanges.isEmpty || sheetInView }
     private var treeModels: [Model] = []
     private var propModels: [Model] = []
     /// The buildings' window units, trim and glass (`FacadeStream`), drawn on the chunks drawn in full.
@@ -175,6 +182,11 @@ final class WorldStream {
                                 propNames: city.propModels, propBounds: city.propModels.map { models.model($0).bounds })
         if vegetation == nil { treeModels = CityModel.treeModels.map { models.model($0) } }
         CityMesher.simpleTrees = vegetation == nil
+        if let field = city.water {
+            let tw = Date()
+            water = WaterMesh(device: device, queue: queue, field: field, ground: { city.heightAt($0, $1) })
+            print(String(format: "water mesh in %.2fs", Date().timeIntervalSince(tw)))
+        }
         writeUniforms()
         facades = FacadeStream(device: device, queue: queue, library: library, city: city)
         print(String(format: "world stream: ground %.2fs, materials %.2fs, rest %.2fs", t1.timeIntervalSince(t0), t2.timeIntervalSince(t1), Date().timeIntervalSince(t2)))
@@ -215,10 +227,12 @@ final class WorldStream {
         pCityShadow = make("city_shadow_vs", nil)
         pTerrain = make("terrain_vs", "terrain_fs")
         pTerrainShadow = make("terrain_shadow_vs", nil)
-        pWater = make("water_vs", "water_fs", blend: true)
+        pWater = make("water_vs", "water_fs")
+        pWaterSheet = make("water_vs", "waterfall_fs", blend: true)
         pInst = make("inst_vs", "scene_fs")
         pInstShadow = make("inst_shadow_vs", nil)
-        return pCity != nil && pCityShadow != nil && pTerrain != nil && pTerrainShadow != nil && pWater != nil && pInst != nil && pInstShadow != nil
+        return pCity != nil && pCityShadow != nil && pTerrain != nil && pTerrainShadow != nil && pWater != nil && pWaterSheet != nil && pInst != nil
+            && pInstShadow != nil
     }
 
     private func uploadGround() {
@@ -376,6 +390,7 @@ final class WorldStream {
         u.coverCell = city.coverCell
         u.rockMaterial = Float(CityMat.rock.rawValue)
         u.waterColor = SIMD4(city.waterColor, 1)
+        if let w = water { u.waterGrid = SIMD4(w.gridOrigin.x, w.gridOrigin.y, 1 / w.gridCell, 1) }
         uniforms = device.makeBuffer(bytes: &u, length: MemoryLayout<CityUniforms>.stride, options: .storageModeShared)
     }
 
@@ -584,7 +599,7 @@ final class WorldStream {
 
     // MARK: per frame
 
-    private struct Frustum {
+    struct Frustum {
         var planes: [float4] = []
         init(_ m: float4x4) {
             let r0 = float4(m.columns.0.x, m.columns.1.x, m.columns.2.x, m.columns.3.x)
@@ -778,6 +793,20 @@ final class WorldStream {
 
         facades?.prepare(eye: eye, viewProj: viewProj, full: fullChunks, shadowReach: cascadeReach.first ?? 60)
 
+        // The water's tiles in view, runs of them drawn together.
+        waterRanges.removeAll(keepingCapacity: true)
+        sheetInView = false
+        if let w = water {
+            for t in w.tiles where frustum.test(t.bounds) {
+                if let last = waterRanges.last, last.upperBound == t.start {
+                    waterRanges[waterRanges.count - 1] = last.lowerBound..<(t.start + t.count)
+                } else {
+                    waterRanges.append(t.start..<(t.start + t.count))
+                }
+            }
+            sheetInView = w.sheetCount > 0 && frustum.test(w.sheetBounds)
+        }
+
         // Instances of trees and props.
         sceneInstances = gatherInstances(treeChunks: treeChunks, propChunks: propChunks, eye: eye, frustum: frustum)
         shadowInstances = [0, 1].map { ci in gatherInstances(treeChunks: shadowTreeChunks[ci], propChunks: ci == 0 ? propChunks : [], eye: eye, frustum: nil) }
@@ -915,6 +944,8 @@ final class WorldStream {
     /// shadow map (texture 4) are already bound.
     func encodeScene(_ enc: MTLRenderCommandEncoder) {
         enc.setFragmentBuffer(uniforms, offset: 0, index: 3)
+        // The water's height, for the wet band on the ground and on what stands in the water.
+        enc.setFragmentTexture(water?.levelTexture ?? heightTex, index: 8)
         enc.setFragmentTexture(albedoArr, index: 0)
         enc.setFragmentTexture(normalArr, index: 1)
         enc.setFragmentTexture(armArr, index: 2)
@@ -972,22 +1003,30 @@ final class WorldStream {
         }
     }
 
-    /// The lake and the pool, over everything opaque. The depth test is the renderer's read-only one.
-    func encodeWater(_ enc: MTLRenderCommandEncoder) {
+    /// The water, over everything opaque. The depth test is the renderer's read-only one; `sceneColor` and `sceneDepth`
+    /// are copies of what is under it, which it is seen through and reflects. The frame uniforms (buffer 1), sky
+    /// (texture 3) and shadow map (texture 4) are already bound.
+    func encodeWater(_ enc: MTLRenderCommandEncoder, sceneColor: MTLTexture?, sceneDepth: MTLTexture?) {
         facades?.encodeGlass(enc, cityUniforms: uniforms)
-        enc.setRenderPipelineState(pWater)
+        guard let w = water, let color = sceneColor, let depth = sceneDepth, waterInView else { return }
         enc.setCullMode(.none)
+        enc.setVertexBuffer(w.vertexBuffer, offset: 0, index: 0)
         enc.setFragmentBuffer(uniforms, offset: 0, index: 3)
         enc.setFragmentTexture(heightTex, index: 0)
-        let e = city.half + 1024
-        var quads = [WaterQuad(x0: -e, z0: -e, x1: e, z1: e, level: city.waterLevel, pad0: 0, pad1: 0, pad2: 0)]
-        for p in city.pools { quads.append(WaterQuad(x0: p.x0, z0: p.z0, x1: p.x1, z1: p.z1, level: p.level, pad0: 0, pad1: 0, pad2: 0)) }
-        for var q in quads {
-            enc.setVertexBytes(&q, length: MemoryLayout<WaterQuad>.stride, index: 2)
-            enc.setFragmentBytes(&q, length: MemoryLayout<WaterQuad>.stride, index: 2)
-            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+        enc.setFragmentTexture(color, index: 5)
+        enc.setFragmentTexture(depth, index: 6)
+        enc.setFragmentTexture(w.detail, index: 7)
+        enc.setRenderPipelineState(pWater)
+        for r in waterRanges {
+            enc.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: .uint32, indexBuffer: w.indexBuffer, indexBufferOffset: r.lowerBound * 4)
             stats.drawCalls += 1
-            stats.triangles += 2
+            stats.triangles += r.count / 3
+        }
+        if sheetInView {
+            enc.setRenderPipelineState(pWaterSheet)
+            enc.drawIndexedPrimitives(type: .triangle, indexCount: w.sheetCount, indexType: .uint32, indexBuffer: w.indexBuffer, indexBufferOffset: w.sheetStart * 4)
+            stats.drawCalls += 1
+            stats.triangles += w.sheetCount / 3
         }
         enc.setCullMode(.back)
     }

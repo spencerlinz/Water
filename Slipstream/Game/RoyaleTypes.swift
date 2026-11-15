@@ -56,4 +56,6 @@ struct WaterBody {
     var level: Float
     /// Whether a point in x/z is over this water (the bed is the terrain under it).
     var contains: (Float, Float) -> Bool
+    /// Where the surface isn't flat (a river stepping down its course): its height at a point, in place of `level`.
+    var surface: ((Float, Float) -> Float)? = nil
 }

@@ -99,13 +99,19 @@ typedef struct {
     vector_float4 waterColor;              // rgb deep colour, a unused
     vector_float4 facadeA[16];             // per facade style: floor height, window spacing, window width, sill
     vector_float4 facadeB[16];             // head, kind (1 reflective glass), corner margin, top margin
+    vector_float4 waterGrid;               // the water's height map (WaterMesh): x, z of its corner, 1 / its spacing, 1 if there is one
 } CityUniforms;
 
+// A point of the water (WaterMesh): its surface, or a sheet of water falling down a face.
 typedef struct {
-    float x0, z0, x1, z1;
-    float level;
-    float pad0, pad1, pad2;
-} WaterQuad;
+    float px, py, pz;
+    float fx, fz;       // the current, m/s; on a falling sheet, metres across it and metres down it
+    float white;        // white water, 0..1
+    float trail;        // foam carried down from white water upstream, 0..1
+    float clarity;      // 0 a silty lake, 1 a spring
+    float kind;         // 0 the surface, 1 a falling sheet
+    float along;        // a falling sheet: seconds the water has taken to fall this far
+} WaterVertex;
 
 typedef struct {
     matrix_float4x4 model;

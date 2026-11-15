@@ -121,12 +121,16 @@ final class Renderer {
 
     private var hdr: MTLTexture!
     private var depth: MTLTexture!
+    /// Copies of the scene under the water, made before the water is drawn, for it to see through and reflect.
+    private var hdrCopy: MTLTexture!
+    private var depthCopy: MTLTexture!
     private var ldr: MTLTexture!
     private(set) var final: MTLTexture!
     private var aoRaw: MTLTexture!
     private var aoBlur: MTLTexture!
     private var bloom: [MTLTexture] = []
     private var targetSize = (w: 0, h: 0)
+    private var waterSpray: [ParticleVertex] = []
     private static let portraitSize = 1200
     private var portraitTextures: [String: MTLTexture] = [:]
     private var portraitDepth: MTLTexture?
@@ -207,12 +211,15 @@ final class Renderer {
         }
         var source = shaderSource.replacingOccurrences(of: "#include \"ShaderTypes.h\"", with: headerSource)
         // Built on the lighting above, in this order: the facades' (Shaders/Facades.msl), the vegetation's
-        // (Shaders/Vegetation.msl), then the props' (PropShaders).
+        // (Shaders/Vegetation.msl), the water's (Shaders/Water.msl), then the props' (PropShaders).
         if let url = Bundle.main.url(forResource: "Facades", withExtension: "msl"), let facades = try? String(contentsOf: url, encoding: .utf8) {
             source += "\n" + facades
         }
         if let vegURL = Bundle.main.url(forResource: "Vegetation", withExtension: "msl"), let veg = try? String(contentsOf: vegURL, encoding: .utf8) {
             source += "\n" + veg
+        }
+        if let url = Bundle.main.url(forResource: "Water", withExtension: "msl"), let water = try? String(contentsOf: url, encoding: .utf8) {
+            source += "\n" + water
         }
         source += PropShaders.source
         let lib: MTLLibrary
@@ -324,6 +331,8 @@ final class Renderer {
         }
         hdr = tex(.rgba16Float, w, h)
         depth = tex(.depth32Float, w, h)
+        hdrCopy = tex(.rgba16Float, w, h)
+        depthCopy = tex(.depth32Float, w, h)
         ldr = tex(.rgba8Unorm, w, h)
         final = tex(.bgra8Unorm, width, height, shared: true)
         aoRaw = tex(.r8Unorm, w / 2, h / 2)
@@ -842,7 +851,7 @@ final class Renderer {
         rp.depthAttachment.loadAction = .clear
         rp.depthAttachment.clearDepth = 0
         rp.depthAttachment.storeAction = .store
-        guard let enc = cb.makeRenderCommandEncoder(descriptor: rp) else { return cb }
+        guard var enc = cb.makeRenderCommandEncoder(descriptor: rp) else { return cb }
         enc.label = "scene"
         enc.setFrontFacing(.counterClockwise)
         enc.setCullMode(.back)
@@ -935,8 +944,44 @@ final class Renderer {
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
 
         if let ws = worldStream {
+            var copied = false
+            if ws.waterInView {
+                // The water sees what is under it and reflects what is round it: copy the scene so far, and go on drawing
+                // over the same picture.
+                enc.endEncoding()
+                if let blit = cb.makeBlitCommandEncoder() {
+                    blit.copy(from: hdr, to: hdrCopy)
+                    blit.copy(from: depth, to: depthCopy)
+                    blit.endEncoding()
+                    copied = true
+                }
+                let again = MTLRenderPassDescriptor()
+                again.colorAttachments[0].texture = hdr
+                again.colorAttachments[0].loadAction = .load
+                again.colorAttachments[0].storeAction = .store
+                again.depthAttachment.texture = depth
+                again.depthAttachment.loadAction = .load
+                again.depthAttachment.storeAction = .store
+                guard let next = cb.makeRenderCommandEncoder(descriptor: again) else { return cb }
+                enc = next
+                enc.label = "water"
+                enc.setFrontFacing(.counterClockwise)
+                enc.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+                enc.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+                enc.setFragmentTexture(skyTexture, index: 3)
+                enc.setFragmentTexture(shadowTexture, index: 4)
+            }
             enc.setDepthStencilState(dsRead)
-            ws.encodeWater(enc)
+            ws.encodeWater(enc, sceneColor: copied ? hdrCopy : nil, sceneDepth: copied ? depthCopy : nil)
+            enc.setFragmentTexture(vmShadowTexture, index: 5)
+            // Spray over white water.
+            let right = normalize(cross(forward, up)), billboardUp = normalize(cross(right, forward))
+            let light = environment.sunColor * Swift.max(sunDirection.y, 0.1) * 0.32 + float3(0.55, 0.6, 0.66) * environment.ambient * 0.5
+            if let spray = ws.water?.spray(eye: f.eye, right: right, up: billboardUp, time: f.time, light: light), !spray.isEmpty {
+                waterSpray = spray
+            } else {
+                waterSpray.removeAll(keepingCapacity: true)
+            }
         }
 
         // Painted decals and transparent particles, seen from either side: glows, the ring's wall and the rest face
@@ -955,6 +1000,12 @@ final class Renderer {
             enc.setVertexBuffer(b, offset: o, index: 0)
             enc.setFragmentTexture(textures.white, index: 0)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: f.particles.count)
+        }
+        if worldStream != nil && !waterSpray.isEmpty {
+            let (b, o) = upload(waterSpray)
+            enc.setVertexBuffer(b, offset: o, index: 0)
+            enc.setFragmentTexture(textures.white, index: 0)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: waterSpray.count)
         }
 
         // First-person weapon: its own FOV, with depth squeezed in front of the world.
@@ -1086,6 +1137,14 @@ final class Renderer {
     }
 
     /// Writes the last rendered frame to a PNG (debug captures and automated checks).
+    /// The last frame's pixels, BGRA, a row after another.
+    func finalPixels() -> [UInt8]? {
+        guard let t = final else { return nil }
+        var px = [UInt8](repeating: 0, count: t.width * t.height * 4)
+        t.getBytes(&px, bytesPerRow: t.width * 4, from: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0)
+        return px
+    }
+
     func savePNG(to path: String) {
         guard let t = final else { return }
         let w = t.width, h = t.height

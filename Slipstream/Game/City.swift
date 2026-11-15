@@ -384,6 +384,8 @@ final class CityModel {
     /// Pools above the river: rectangle in x/z and their surface.
     var pools: [(x0: Float, x1: Float, z0: Float, z1: Float, level: Float)] = []
     var waterColor = float3(0.08, 0.16, 0.13)
+    /// The water as drawn and swum in, where the map has made one (`Water.swift`).
+    var water: WaterField?
 
     private(set) var chunks: [CityChunk] = []
 

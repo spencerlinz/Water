@@ -248,7 +248,10 @@ final class World {
     var jumpTowers: [JumpTower] = []
     /// Lakes and rivers: deep water is swum, not walked.
     var water: [WaterBody] = []
-    func waterLevel(_ x: Float, _ z: Float) -> Float? { water.first { $0.contains(x, z) }?.level }
+    func waterLevel(_ x: Float, _ z: Float) -> Float? {
+        guard let w = water.first(where: { $0.contains(x, z) }) else { return nil }
+        return w.surface?(x, z) ?? w.level
+    }
 
     /// Which solids are near where: the map cut into squares, each with the solids whose footprint touches it. A ray
     /// or a soldier looks only at the squares it passes through, so a forest of tree trunks costs no more than a yard.

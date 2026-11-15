@@ -156,31 +156,31 @@
    "name": "ls_ledge_a",
    "lod0": "scans/ls_ledge_a_lod0.gltf",
    "lod1": "scans/ls_ledge_a_lod1.gltf",
-   "height": 4.301262731372118,
-   "radius": 2.4548965763252526,
+   "height": 2.192172304815871,
+   "radius": 2.6097289343046084,
    "kind": "rock"
   },
   "ls_ledge_b": {
    "name": "ls_ledge_b",
    "lod0": "scans/ls_ledge_b_lod0.gltf",
    "lod1": "scans/ls_ledge_b_lod1.gltf",
-   "height": 4.301262731372118,
-   "radius": 1.4594696811987822,
+   "height": 1.5450952863241014,
+   "radius": 1.8393991503858351,
    "kind": "rock"
   },
   "ls_ledge_c": {
    "name": "ls_ledge_c",
    "lod0": "scans/ls_ledge_c_lod0.gltf",
    "lod1": "scans/ls_ledge_c_lod1.gltf",
-   "height": 4.281395583084566,
-   "radius": 1.4323473024956523,
+   "height": 1.3004333481872825,
+   "radius": 1.5481349383181937,
    "kind": "rock"
   },
   "ls_rock_a": {
    "name": "ls_rock_a",
    "lod0": "scans/ls_rock_a_lod0.gltf",
    "lod1": "scans/ls_rock_a_lod1.gltf",
-   "height": 1.8300000000000003,
+   "height": 1.83,
    "radius": 2.1,
    "kind": "rock"
   },
@@ -189,7 +189,7 @@
    "lod0": "scans/ls_rock_b_lod0.gltf",
    "lod1": "scans/ls_rock_b_lod1.gltf",
    "height": 2.56,
-   "radius": 3.35,
+   "radius": 3.3500000000000005,
    "kind": "rock"
   },
   "ls_rock_c": {

@@ -19,7 +19,8 @@ struct VegMaterialGPU {
     var windAmp: Float
     var twoSided: Float
     var normalStrength: Float
-    var pad0: Float = 0
+    /// 1 / metres per repeat of a tiling texture laid on by position (triplanar), or 0 for none: rocks.
+    var tileScale: Float = 0
     var pad1: Float = 0
 }
 
@@ -31,6 +32,8 @@ final class VegMesh {
         var material: VegMaterialGPU
         let albedo: MTLTexture
         let normal: MTLTexture
+        /// The tiling texture laid on by position, if the material has one.
+        var tile: MTLTexture? = nil
         var isLeaf: Bool { material.kind == 1 }
     }
     let vertexBuffer: MTLBuffer
@@ -138,7 +141,12 @@ enum VegetationLoader {
                                           windAmp: kind == 2 ? 0 : windAmp,
                                           twoSided: (extras["twoSided"] as? Bool ?? false) || kind == 1 ? 1 : 0,
                                           normalStrength: normalURL == nil ? 0 : 1)
-            parts.append(VegMesh.Part(start: start, count: idx.count - start, material: material, albedo: albedo, normal: normal))
+            var part = VegMesh.Part(start: start, count: idx.count - start, material: material, albedo: albedo, normal: normal)
+            if let t = extras["triplanar"] as? String {
+                part.tile = textures.load(dir.appendingPathComponent(t).standardizedFileURL, srgb: true)
+                part.material.tileScale = 1 / Swift.max(0.1, (extras["tileMetres"] as? NSNumber)?.floatValue ?? 2)
+            }
+            parts.append(part)
         }
         guard !verts.isEmpty else { return nil }
         var lo = float3(repeating: .greatestFiniteMagnitude), hi = -lo

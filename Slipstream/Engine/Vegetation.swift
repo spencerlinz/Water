@@ -71,7 +71,15 @@ final class Vegetation {
         var range: Float
     }
     private var scatter: [[Scatter]] = []
-    private var rocks: [Scatter] = []
+    /// The limestone: each rock's transform (rows), where it stands, its model and how far it is drawn.
+    private struct Rock {
+        var r0, r1, r2: float4
+        var position: float3
+        var scale: Float
+        var model: Int32
+        var range: Float
+    }
+    private var rocks: [Rock] = []
     private var ready = false
     private let lock = NSLock()
     private var pendingMask: [UInt8]?
@@ -419,10 +427,45 @@ final class Vegetation {
         grassCards = arr
     }
 
+    /// The limestone as drawn: each rock's mesh and transform, and which prop it stands in for (for `--ground-check`).
+    var rockPlacements: [(mesh: VegMesh, matrix: float4x4, prop: Int)] {
+        var out: [(VegMesh, float4x4, Int)] = []
+        for (i, p) in city.props.enumerated() {
+            guard let m = propModel[Int(p.model)] else { continue }
+            out.append((models[m].lod0, rockMatrix(p), i))
+        }
+        return out
+    }
+
+    /// A rock's transform: placed, turned, and (a ledge) leaned down the slope it faces, as `RockSeat` seated it.
+    func rockMatrix(_ p: CityProp) -> float4x4 {
+        let name = city.propModels[Int(p.model)]
+        let pitch = RockSeat.tilt(name, p.position.x, p.position.z, yaw: p.yaw, scale: p.scale) { self.city.groundAt($0, $1) }
+        return float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(rotationX: pitch) * float4x4(scale: float3(repeating: p.scale))
+    }
+
+    /// The far mesh of the rock drawn for a prop (for `--ground-check`).
+    func rockFarMesh(prop: Int) -> VegMesh? {
+        guard let m = propModel[Int(city.props[prop].model)] else { return nil }
+        return models[m].lod1
+    }
+
+    /// Prop models the vegetation draws as limestone, in place of the props' own (so the props don't draw them too).
+    static func rockPropNames() -> Set<String> {
+        guard let rocks = VegetationLoader.manifest("scans.json")?["rocks"] as? [String: Any] else { return [] }
+        var names = Set(rocks.keys)
+        for (old, new) in ["fr_rock_a": "ls_rock_a", "fr_rock_b": "ls_rock_b", "fr_rock_c": "ls_rock_c"] where names.contains(new) { names.insert(old) }
+        return names
+    }
+
     private func collectRocks() {
         for p in city.props {
             guard let m = propModel[Int(p.model)] else { continue }
-            rocks.append(Scatter(position: p.position, yaw: p.yaw, scale: p.scale, model: Int32(m), range: 1000))
+            let mt = rockMatrix(p)
+            rocks.append(Rock(r0: float4(mt.columns.0.x, mt.columns.1.x, mt.columns.2.x, mt.columns.3.x),
+                              r1: float4(mt.columns.0.y, mt.columns.1.y, mt.columns.2.y, mt.columns.3.y),
+                              r2: float4(mt.columns.0.z, mt.columns.1.z, mt.columns.2.z, mt.columns.3.z),
+                              position: p.position, scale: p.scale, model: Int32(m), range: 1000))
         }
     }
 
@@ -497,7 +540,8 @@ final class Vegetation {
             guard !list.isEmpty else { return }
             let u = PlaceHash.unit(x, z, salt), v = PlaceHash.unit(x, z, salt &+ 1), w = PlaceHash.unit(x, z, salt &+ 2)
             let m = list[Swift.min(list.count - 1, Int(u * Float(list.count)))]
-            let y = city.heightAt(x, z) - 0.05
+            // Down to the lowest ground under it, so on a slope it doesn't stand clear of the downhill side.
+            let y = city.lowestGround(x, z, radius: 0.5) - 0.06
             out[city.chunkIndex(x, z)].append(Scatter(position: float3(x, y, z), yaw: v * 6.2832,
                                                       scale: scale.lowerBound + (scale.upperBound - scale.lowerBound) * w, model: Int32(m), range: range))
         }
@@ -685,14 +729,15 @@ final class Vegetation {
             if d > s.range { continue }
             let f01 = smoothstep(70, 80, d), far = smoothstep(s.range * 0.9, s.range, d)
             let r = m.lod0.viewRadius * s.scale
-            let i0 = inst(s.position, s.yaw, s.scale, f01, 2, 1, 0), i1 = inst(s.position, s.yaw, s.scale, far, f01, 1, 0)
+            func rinst(_ lo: Float, _ hi: Float) -> VegInstanceGPU { VegInstanceGPU(r0: s.r0, r1: s.r1, r2: s.r2, p: float4(lo, hi, 1, 0)) }
+            let i0 = rinst(f01, 2), i1 = rinst(far, f01)
             if visible(s.position + float3(0, r * 0.4, 0), r) {
                 if f01 < 1 { scene[Int(s.model) * 2].append(i0) }
                 if f01 > 0 { scene[Int(s.model) * 2 + 1].append(i1) }
                 meshCount += 1
             }
-            if d < reach0 + r { shadow0[Int(s.model) * 2 + (f01 < 0.5 ? 0 : 1)].append(inst(s.position, s.yaw, s.scale, 0, 2, 1, 0)) }
-            if d < reach1 + r { shadow1[Int(s.model) * 2 + 1].append(inst(s.position, s.yaw, s.scale, 0, 2, 1, 0)) }
+            if d < reach0 + r { shadow0[Int(s.model) * 2 + (f01 < 0.5 ? 0 : 1)].append(rinst(0, 2)) }
+            if d < reach1 + r { shadow1[Int(s.model) * 2 + 1].append(rinst(0, 2)) }
         }
         func batches(_ lists: [[VegInstanceGPU]]) -> [Batch] {
             var out: [Batch] = []
@@ -743,7 +788,10 @@ final class Vegetation {
                 enc.setVertexBytes(&m, length: MemoryLayout<VegMaterialGPU>.stride, index: 2)
                 enc.setFragmentBytes(&m, length: MemoryLayout<VegMaterialGPU>.stride, index: 2)
                 enc.setFragmentTexture(part.albedo, index: 0)
-                if !shadow { enc.setFragmentTexture(part.normal, index: 1) }
+                if !shadow {
+                    enc.setFragmentTexture(part.normal, index: 1)
+                    if let t = part.tile { enc.setFragmentTexture(t, index: 12) }
+                }
                 enc.setCullMode(part.isLeaf || part.material.twoSided > 0.5 ? .none : .back)
                 enc.drawIndexedPrimitives(type: .triangle, indexCount: part.count, indexType: .uint32, indexBuffer: b.mesh.indexBuffer,
                                           indexBufferOffset: part.start * 4, instanceCount: b.count)

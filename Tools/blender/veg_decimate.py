@@ -15,6 +15,7 @@ import sys
 
 import bpy
 import bmesh
+from mathutils import Vector
 import numpy as np
 
 job = json.load(open(sys.argv[sys.argv.index("--") + 1:][0]))
@@ -116,16 +117,20 @@ for out in job["outputs"]:
             bmesh.ops.bisect_plane(bm, geom=geom, plane_co=plane_co, plane_no=plane_no, clear_outer=True)
         bm.to_mesh(o.data)
         bm.free()
+    hull_front = None
     if out.get("hull"):
-        # A boulder: the convex hull of the piece, rounded and roughened, wearing the scan's texture from the nearest
-        # point of the scanned surface.
+        # A closed rock: the convex hull of the piece (no cut face or open back can show), rounded and roughened (and,
+        # with "wrap", its front pulled onto the scanned surface; that leaves overhangs once it is laid down, so the
+        # rocks don't), wearing the scan's texture from the nearest point of it.
         src = o
+        # The way the scanned face looks, from its own normals.
+        front = Vector((0.0, 0.0, 0.0))
+        for poly in src.data.polygons:
+            front += poly.normal * poly.area
+        front = front.normalized() if front.length > 1e-6 else Vector((0.0, -1.0, 0.0))
         bm = bmesh.new()
         bm.from_mesh(src.data)
         hull = bmesh.ops.convex_hull(bm, input=bm.verts[:])
-        keep = set(hull["geom"])
-        for f in [f for f in bm.faces if f not in keep]:
-            pass
         bm2 = bmesh.new()
         vmap = {}
         for f in [g for g in hull["geom"] if isinstance(g, bmesh.types.BMFace)]:
@@ -139,7 +144,7 @@ for out in job["outputs"]:
             except ValueError:
                 pass
         bmesh.ops.triangulate(bm2, faces=bm2.faces[:])
-        bmesh.ops.subdivide_edges(bm2, edges=bm2.edges[:], cuts=3, use_grid_fill=True)
+        bmesh.ops.subdivide_edges(bm2, edges=bm2.edges[:], cuts=4, use_grid_fill=True)
         me = bpy.data.meshes.new("hull")
         bm2.to_mesh(me)
         bm.free()
@@ -149,23 +154,46 @@ for out in job["outputs"]:
         for m in src.data.materials:
             h.data.materials.append(m)
         h.data.uv_layers.new(name="UVMap")
+        size = max(h.dimensions)
+        # Round off the hull's flat facets, then roughen it at two scales.
+        sm = h.modifiers.new("smooth", "SMOOTH")
+        sm.factor = 0.8
+        sm.iterations = 6
         cast = h.modifiers.new("cast", "CAST")
-        cast.factor = 0.35
-        tex = bpy.data.textures.new("rough", "CLOUDS")
-        tex.noise_scale = 0.6
-        disp = h.modifiers.new("disp", "DISPLACE")
-        disp.texture = tex
-        disp.strength = 0.25
+        cast.factor = 0.25
+        for k, (scale, strength) in enumerate(((0.45, 0.07), (0.12, 0.025))):
+            tex = bpy.data.textures.new(f"rough{k}", "CLOUDS")
+            tex.noise_scale = scale * size
+            tex.noise_depth = 2
+            disp = h.modifiers.new(f"disp{k}", "DISPLACE")
+            disp.texture = tex
+            disp.strength = strength * size
+            disp.mid_level = 0.5
+        bpy.context.view_layer.objects.active = h
+        for mname in ["smooth", "cast", "disp0", "disp1"]:
+            bpy.ops.object.modifier_apply(modifier=mname)
+        # The front onto the scan: weighted by how squarely each vertex faces the way the scan does.
+        grp = h.vertex_groups.new(name="front")
+        h.data.update()
+        for v in h.data.vertices:
+            w = max(0.0, min(1.0, (v.normal.dot(front) - 0.15) / 0.45))
+            if w > 0:
+                grp.add([v.index], w, "REPLACE")
+        if out.get("wrap", False):
+            sw = h.modifiers.new("wrap", "SHRINKWRAP")
+            sw.target = src
+            sw.wrap_method = "NEAREST_SURFACEPOINT"
+            sw.vertex_group = "front"
         dt = h.modifiers.new("uv", "DATA_TRANSFER")
         dt.object = src
         dt.use_loop_data = True
         dt.data_types_loops = {"UV"}
         dt.loop_mapping = "POLYINTERP_NEAREST"
-        bpy.context.view_layer.objects.active = h
-        for mname in ("cast", "disp", "uv"):
+        for mname in [m.name for m in h.modifiers]:
             bpy.ops.object.modifier_apply(modifier=mname)
         bpy.data.objects.remove(src)
         o = h
+        hull_front = (front.x, front.z, -front.y)
     if out.get("solidify"):
         mod = o.modifiers.new("solid", "SOLIDIFY")
         mod.thickness = out["solidify"]
@@ -177,6 +205,8 @@ for out in job["outputs"]:
     base_tris = sum(len(p.vertices) - 2 for p in o.data.polygons)
     res = {"images": np.array([i[0] for i in infos] or [""]), "cut": np.array([i[1] for i in infos] or [False]),
            "names": np.array([i[2] for i in infos] or [""])}
+    if hull_front is not None:
+        res["front"] = np.array(hull_front, np.float32)
     for k, target in enumerate(out["tris"]):
         dup = o.copy()
         dup.data = o.data.copy()

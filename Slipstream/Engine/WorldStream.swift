@@ -83,6 +83,9 @@ final class WorldStream {
     private(set) var props: PropField?
     /// Trees, shrubs, grass and limestone (`Vegetation.swift`); without its assets, the simple trees below.
     private(set) var vegetation: Vegetation?
+    /// The size of ground patch drawn over each 64 m square this frame, so what stands on the ground stands on the
+    /// ground as drawn (`GroundLOD.swift`).
+    private(set) var groundLOD: GroundLODMap?
 
     // Residency, touched only by the render thread.
     private var chunkMeshes: [[GPUMesh?]]
@@ -161,6 +164,10 @@ final class WorldStream {
         let t2 = Date()
         buildTerrainGrid()
         buildNodeLevels()
+        groundLOD = GroundLODMap(device: device, count: nodeLevels[0].count, origin: terrainOrigin, finest: WorldStream.finestNode,
+                                 heightCell: city.heightCell)
+        // The limestone is drawn by the vegetation, in place of those props' own models: not by the props as well.
+        PropField.drawnElsewhere = Vegetation.rockPropNames()
         props = PropField(device: device, library: library, textures: textures, models: models, city: city)
         // The props are drawn by PropField, so `propModels` stays empty (the plain instances path draws nothing);
         // the vegetation only needs their sizes, to keep grass and shrubs out from under them.
@@ -767,6 +774,7 @@ final class WorldStream {
         selectNodes(eye: eye, frustum: frustum)
         nodeBuffer = upload(nodes)
         stats.terrainNodes = nodes.count
+        groundLOD?.update(nodes)
 
         facades?.prepare(eye: eye, viewProj: viewProj, full: fullChunks, shadowReach: cascadeReach.first ?? 60)
 
@@ -850,6 +858,18 @@ final class WorldStream {
 
     // MARK: encoding
 
+    /// What the instance shaders need to stand things on the ground as drawn: buffer 7, vertex textures 10 and 11.
+    /// The ground patches drawn this frame (for `--ground-check`).
+    var selectedNodes: [TerrainNode] { nodes }
+
+    func bindGround(_ enc: MTLRenderCommandEncoder) {
+        guard let g = groundLOD, let t = g.current else { return }
+        var u = g.uniforms
+        enc.setVertexBytes(&u, length: MemoryLayout<GroundLODGPU>.stride, index: 7)
+        enc.setVertexTexture(t, index: 10)
+        enc.setVertexTexture(heightTex, index: 11)
+    }
+
     func encodeShadow(_ enc: MTLRenderCommandEncoder, cascade: Int, lightVP: float4x4) {
         var vp = lightVP
         if let (nb, no) = nodeBuffer, !nodes.isEmpty {
@@ -872,6 +892,7 @@ final class WorldStream {
             stats.triangles += d.count / 3
         }
         facades?.encodeShadow(enc, cascade: cascade, lightVP: lightVP)
+        bindGround(enc)
         if cascade == 0, let props {
             enc.setVertexBytes(&vp, length: MemoryLayout<float4x4>.stride, index: 1)
             props.encodeShadow(enc)
@@ -942,6 +963,7 @@ final class WorldStream {
                 stats.triangles += sub.indexCount / 3 * batch.count
             }
         }
+        bindGround(enc)
         props?.encodeScene(enc)
         if let veg = vegetation {
             veg.encodeScene(enc, cityUniforms: uniforms, heights: heightTex, cover: coverTex)

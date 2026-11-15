@@ -1002,6 +1002,8 @@ final class HillCountryGenerator {
                 let above = g(px - n.x / Swift.max(0.2, length(float2(n.x, n.z))) * 4, pz - n.z / Swift.max(0.2, length(float2(n.x, n.z))) * 4)
                 if n.y < 0.48 && n.y > 0.12 && roll < 0.5 && above > g(px, pz) + 2.5 && !wet(px, pz) && g(px, pz) > HillLand.water + 1.5 && b.occupancy(px, pz) != 2 {
                     let big = 1.1 + sc * 0.4
+                    // Only where it can sit in the cliff with its foot in the ground all round (`RockSeat`).
+                    guard b.rockFits(names[pick], px, pz, yaw: atan2(n.x, n.z), scale: big) else { continue }
                     b.prop(names[pick], px, pz, y: g(px, pz) - 1.1 * big, yaw: atan2(n.x, n.z), scale: big, solidSize: nil)
                     cliff += 1
                     continue
@@ -1010,6 +1012,7 @@ final class HillCountryGenerator {
                 guard n.y > 0.5, n.y < 0.86 else { continue }
                 guard b.occupancy(px, pz) == 0, !wet(px, pz), g(px, pz) > HillLand.water + 2.5, clear(px, pz) else { continue }
                 let yaw = atan2(n.x, n.z)
+                guard b.rockFits(names[pick], px, pz, yaw: yaw, scale: sc) else { continue }
                 b.prop(names[pick], px, pz, y: g(px, pz) - 0.7 * sc, yaw: yaw, scale: sc, solidSize: float3(2.6, 1.9, 2.6))
                 placed += 1
             }
@@ -1038,7 +1041,7 @@ final class HillCountryGenerator {
             let half = sizes[k].x * 0.5 * sc
             guard b.isFree(p.x - half, p.x + half, p.y - half, p.y + half) else { continue }
             let (lo, hi) = b.groundRange(p.x - half, p.x + half, p.y - half, p.y + half)
-            guard hi - lo < 2.4 else { continue }
+            guard hi - lo < 2.4, b.rockFits(names[k], p.x, p.y, yaw: yaw, scale: sc) else { continue }
             b.prop(names[k], p.x, p.y, y: lo - 0.35, yaw: yaw, scale: sc, solidSize: sizes[k])
             b.take(p.x - half, p.x + half, p.y - half, p.y + half, 2)
             placed += 1

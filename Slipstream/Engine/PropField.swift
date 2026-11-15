@@ -76,6 +76,8 @@ final class PropField {
         var skyVis: Float
         var paintBits: Float
         var interior: Bool
+        /// Standing on the ground outdoors: moved onto the ground as it is drawn far off (`GroundLOD.swift`).
+        var onGround: Bool
     }
     private var placed: [Placed] = []
 
@@ -97,6 +99,9 @@ final class PropField {
     private var ringOffset = 0
     private var frame = 0
     private let ringSize = 6 << 20
+
+    /// Models drawn by another renderer in place of their props (set before the props are indexed).
+    static var drawnElsewhere: Set<String> = []
 
     /// The longest any prop is drawn, and how far out props cast shadows (outdoors, indoors).
     static let maxReach: Float = 320
@@ -160,6 +165,8 @@ final class PropField {
         placed.reserveCapacity(city.props.count)
         for (i, p) in city.props.enumerated() {
             let k = kinds[Int(p.model)]
+            // Drawn by someone else (the vegetation draws the limestone): kept out of every cell.
+            let elsewhere = PropField.drawnElsewhere.contains(k.name)
             let stretch = p.stretch
             let s3 = stretch * p.scale
             let m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: s3)
@@ -178,17 +185,18 @@ final class PropField {
                                           float4(m.columns.0.y, m.columns.1.y, m.columns.2.y, m.columns.3.y),
                                           float4(m.columns.0.z, m.columns.1.z, m.columns.2.z, m.columns.3.z)),
                                  center: center, reach: reach, scale: smax, kind: Int32(p.model),
-                                 skyVis: interior ? 0.38 : 0.85, paintBits: Float(bitPattern: bits), interior: interior))
+                                 skyVis: interior ? 0.38 : 0.85, paintBits: Float(bitPattern: bits), interior: interior,
+                                 onGround: !interior && abs(p.position.y - city.groundAt(p.position.x, p.position.z)) < 0.8))
             let cx = Swift.min(cellsPerSide - 1, Swift.max(0, Int((p.position.x + half) / PropField.cellSize)))
             let cz = Swift.min(cellsPerSide - 1, Swift.max(0, Int((p.position.z + half) / PropField.cellSize)))
-            cellOf[i] = Int32(cz * cellsPerSide + cx)
-            counts[Int(cellOf[i]) + 1] += 1
+            cellOf[i] = elsewhere ? -1 : Int32(cz * cellsPerSide + cx)
+            if !elsewhere { counts[Int(cellOf[i]) + 1] += 1 }
         }
         for c in 0..<n { counts[c + 1] += counts[c] }
         cellStart = counts
         var fill = counts
-        order = [Int32](repeating: 0, count: city.props.count)
-        for i in 0..<city.props.count {
+        order = [Int32](repeating: 0, count: Int(counts[n]))
+        for i in 0..<city.props.count where cellOf[i] >= 0 {
             let c = Int(cellOf[i])
             order[Int(fill[c])] = Int32(i)
             fill[c] += 1
@@ -288,7 +296,7 @@ final class PropField {
                         let out0 = p.reach * 0.85
                         let keep: Float = d > out0 ? Swift.max(0.02, 1 - (d - out0) / (p.reach - out0)) : 1
                         func inst(_ fade: Float) -> Instance {
-                            Instance(r0: p.matrix.0, r1: p.matrix.1, r2: p.matrix.2, extra: float4(fade, p.skyVis, p.paintBits, 0))
+                            Instance(r0: p.matrix.0, r1: p.matrix.1, r2: p.matrix.2, extra: float4(fade, p.skyVis, p.paintBits, p.onGround ? 1 : 0))
                         }
                         let k = Int(p.kind)
                         if seen {

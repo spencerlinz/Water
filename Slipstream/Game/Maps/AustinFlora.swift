@@ -50,6 +50,8 @@ extension AustinGenerator {
             let f = simd_clamp((t.scale - oldRange.lowerBound) / (oldRange.upperBound - oldRange.lowerBound), 0, 1) * 0.7 + v * 0.3
             t.kind = s.rawValue
             t.scale = s.scales.lowerBound + (s.scales.upperBound - s.scales.lowerBound) * f
+            // Its trunk's foot into the ground all round, for its new size.
+            t.position.y = b.treeFoot(t.position.x, t.position.z, kind: t.kind, scale: t.scale)
             c.trees[i] = t
             counts[Int(s.rawValue)] += 1
         }
@@ -100,6 +102,7 @@ extension AustinGenerator {
                     guard !taken.contains(k) else { continue }
                     taken.insert(k)
                     let yaw = atan2(n.x, n.z)
+                    guard b.rockFits(names[pick], px, pz, yaw: yaw, scale: sc) else { continue }
                     b.prop(names[pick], px, pz, y: g(px, pz) - 0.7 * sc, yaw: yaw, scale: sc, solidSize: float3(2.6, 1.9, 2.6))
                     placed += 1
                 }

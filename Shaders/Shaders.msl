@@ -795,6 +795,37 @@ static float terrainHeightAt(texture2d<float> heights, int2 t) {
     return heights.read(uint2(clamp(t, int2(0), maxT))).r;
 }
 
+// The ground as drawn under a point (GroundLOD.swift): each patch reads the height map at its own spacing and cuts
+// each square corner to corner. Things placed on the exact ground are moved by `groundShift` to stand on it.
+struct GroundLOD {
+    float2 origin;
+    float heightCell;
+    float finest;
+    float count;
+    float enabled;
+    float pad0, pad1;
+};
+
+static float drawnGroundAt(float2 xz, float cell, constant GroundLOD &g, texture2d<float> heights) {
+    int step = max(1, int(round(cell / g.heightCell)));
+    float2 t = (xz - g.origin) / cell;
+    float2 fl = floor(t);
+    float2 f = t - fl;
+    int2 i = int2(fl) * step;
+    float a = terrainHeightAt(heights, i), b = terrainHeightAt(heights, i + int2(step, 0));
+    float c = terrainHeightAt(heights, i + int2(0, step)), d = terrainHeightAt(heights, i + int2(step, step));
+    return f.x > f.y ? a + (b - a) * f.x + (d - b) * f.y : a + (c - a) * f.y + (d - c) * f.x;
+}
+
+static float groundShift(float2 xz, constant GroundLOD &g, texture2d<float> sizes, texture2d<float> heights) {
+    if (g.enabled < 0.5) return 0.0;
+    int2 n = int2(floor((xz - g.origin) / g.finest));
+    if (n.x < 0 || n.y < 0 || n.x >= int(g.count) || n.y >= int(g.count)) return 0.0;
+    float cell = max(sizes.read(uint2(n)).r, g.finest) / 32.0;
+    if (cell <= g.heightCell + 1e-3) return 0.0;
+    return drawnGroundAt(xz, cell, g, heights) - drawnGroundAt(xz, g.heightCell, g, heights);
+}
+
 static float3 terrainPoint(float3 g, TerrainNode n, constant CityUniforms &city, texture2d<float> heights, thread float3 &normal) {
     float cell = n.size / 32.0;
     float2 xz = float2(n.ox, n.oz) + g.xy * cell;

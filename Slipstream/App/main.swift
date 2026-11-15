@@ -184,6 +184,14 @@ if let i = arguments.firstIndex(of: "--veg-shots"), i + 1 < arguments.count {
     VegShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if arguments.contains("--ground-check") {
+    GroundCheck.run()
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--ground-shots"), i + 1 < arguments.count {
+    GroundCheck.shots(directory: arguments[i + 1])
+    exit(0)
+}
 if arguments.contains("--austin-check") {
     FrameBench.check()
     exit(0)

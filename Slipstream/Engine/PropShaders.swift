@@ -5,7 +5,8 @@ enum PropShaders {
 
 // ---------------------------------------------------------------- model props (PropField)
 
-// One copy of a prop: the rows of its 3x4 transform, then x: fade, y: sky visibility, z: paint (RGBA8 bits), w: unused.
+// One copy of a prop: the rows of its 3x4 transform, then x: fade, y: sky visibility, z: paint (RGBA8 bits), w: 1 if
+// it stands on the ground.
 // A fade of 1 is fully drawn; 0 < f < 1 keeps that share of the pixels (fading out), -1 < f < 0 keeps the other share
 // (fading in), so two levels of detail cross-fading at f and f - 1 cover each pixel exactly once.
 struct PropInstance {
@@ -31,11 +32,16 @@ struct PropOut {
 vertex PropOut prop_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
                        constant Vertex *verts [[buffer(0)]],
                        constant FrameUniforms &frame [[buffer(1)]],
-                       constant PropInstance *inst [[buffer(4)]]) {
+                       constant PropInstance *inst [[buffer(4)]],
+                       constant GroundLOD &gl [[buffer(7)]],
+                       texture2d<float> lodSizes [[texture(10)]],
+                       texture2d<float> lodHeights [[texture(11)]]) {
     constant Vertex &v = verts[vid];
     PropInstance m = inst[iid];
     float4 p = float4(v.px, v.py, v.pz, 1.0);
     float3 world = float3(dot(m.r0, p), dot(m.r1, p), dot(m.r2, p));
+    // A prop standing on the ground (extra.w) stands on it as drawn.
+    if (m.extra.w > 0.5) world.y += groundShift(float2(m.r0.w, m.r2.w), gl, lodSizes, lodHeights);
     float3 n = float3(v.nx, v.ny, v.nz);
     // Rows of the inverse transpose for a scale that differs by axis (a stretched fence panel).
     float3 c0 = float3(m.r0.x, m.r1.x, m.r2.x), c1 = float3(m.r0.y, m.r1.y, m.r2.y), c2 = float3(m.r0.z, m.r1.z, m.r2.z);
@@ -113,12 +119,17 @@ struct PropShadowOut {
 vertex PropShadowOut prop_shadow_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
                                     constant Vertex *verts [[buffer(0)]],
                                     constant matrix_float4x4 &lightVP [[buffer(1)]],
-                                    constant PropInstance *inst [[buffer(4)]]) {
+                                    constant PropInstance *inst [[buffer(4)]],
+                                    constant GroundLOD &gl [[buffer(7)]],
+                                    texture2d<float> lodSizes [[texture(10)]],
+                                    texture2d<float> lodHeights [[texture(11)]]) {
     constant Vertex &v = verts[vid];
     PropInstance m = inst[iid];
     float4 p = float4(v.px, v.py, v.pz, 1.0);
+    float3 world = float3(dot(m.r0, p), dot(m.r1, p), dot(m.r2, p));
+    if (m.extra.w > 0.5) world.y += groundShift(float2(m.r0.w, m.r2.w), gl, lodSizes, lodHeights);
     PropShadowOut o;
-    o.position = lightVP * float4(dot(m.r0, p), dot(m.r1, p), dot(m.r2, p), 1.0);
+    o.position = lightVP * float4(world, 1.0);
     o.uv = float2(v.u, v.v);
     return o;
 }

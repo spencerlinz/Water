@@ -36,7 +36,8 @@ struct VegMaterial {
     float windAmp;        // metres of sway at the tips, at scale 1
     float twoSided;
     float normalStrength;
-    float pad0, pad1;
+    float tileScale;      // 1 / metres per repeat of the tiling texture laid on by position (rocks), 0 for none
+    float pad1;
 };
 
 struct ImpInstance {
@@ -76,9 +77,12 @@ struct VegOut {
     float2 fade [[flat]];
 };
 
-static VegOut vegTransform(constant VegVertex &v, VegInstance I, constant VegMaterial &mat, constant VegFrame &vf, float4x4 vp) {
+static VegOut vegTransform(constant VegVertex &v, VegInstance I, constant VegMaterial &mat, constant VegFrame &vf, float4x4 vp,
+                           float lift) {
     float4 p = float4(v.pos, 1.0);
     float3 world = float3(dot(I.r0, p), dot(I.r1, p), dot(I.r2, p));
+    // Onto the ground as it is drawn here (coarser far off).
+    world.y += lift;
     float3 n = float3(dot(I.r0.xyz, float3(v.nrm)), dot(I.r1.xyz, float3(v.nrm)), dot(I.r2.xyz, float3(v.nrm)));
     float scale = length(I.r0.xyz);
     n /= max(scale, 1e-4);
@@ -98,8 +102,12 @@ vertex VegOut veg_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
                      constant FrameUniforms &frame [[buffer(1)]],
                      constant VegMaterial &mat [[buffer(2)]],
                      constant VegInstance *inst [[buffer(4)]],
-                     constant VegFrame &vf [[buffer(5)]]) {
-    return vegTransform(verts[vid], inst[iid], mat, vf, frame.viewProj);
+                     constant VegFrame &vf [[buffer(5)]],
+                     constant GroundLOD &gl [[buffer(7)]],
+                     texture2d<float> lodSizes [[texture(10)]],
+                     texture2d<float> lodHeights [[texture(11)]]) {
+    VegInstance I = inst[iid];
+    return vegTransform(verts[vid], I, mat, vf, frame.viewProj, groundShift(float2(I.r0.w, I.r2.w), gl, lodSizes, lodHeights));
 }
 
 vertex VegOut veg_shadow_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
@@ -107,8 +115,12 @@ vertex VegOut veg_shadow_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
                             constant float4x4 &lightVP [[buffer(1)]],
                             constant VegMaterial &mat [[buffer(2)]],
                             constant VegInstance *inst [[buffer(4)]],
-                            constant VegFrame &vf [[buffer(5)]]) {
-    return vegTransform(verts[vid], inst[iid], mat, vf, lightVP);
+                            constant VegFrame &vf [[buffer(5)]],
+                            constant GroundLOD &gl [[buffer(7)]],
+                            texture2d<float> lodSizes [[texture(10)]],
+                            texture2d<float> lodHeights [[texture(11)]]) {
+    VegInstance I = inst[iid];
+    return vegTransform(verts[vid], I, mat, vf, lightVP, groundShift(float2(I.r0.w, I.r2.w), gl, lodSizes, lodHeights));
 }
 
 // Alpha of a cut-out, kept from thinning away as the texture gets smaller in the distance.
@@ -156,7 +168,8 @@ fragment float4 veg_fs(VegOut in [[stage_in]], bool front [[front_facing]],
                        texture2d<float> albedoTex [[texture(0)]],
                        texture2d<float> normalTex [[texture(1)]],
                        texture2d<float> sky [[texture(3)]],
-                       depth2d_array<float> shadowMap [[texture(4)]]) {
+                       depth2d_array<float> shadowMap [[texture(4)]],
+                       texture2d<float> tileTex [[texture(12)]]) {
     float d = ditherAt(in.position.xy);
     if (d < in.fade.x || d >= in.fade.y) discard_fragment();
     float4 base = albedoTex.sample(linearRepeat, in.uv);
@@ -169,8 +182,19 @@ fragment float4 veg_fs(VegOut in [[stage_in]], bool front [[front_facing]],
         return float4(shadeFoliage(base.rgb, N, in.world, in.ao, mat.translucency, 0.5, frame, sky, shadowMap, in.world + Ng * 0.05), 1.0);
     }
     if (mat.twoSided > 0.5 && !front) Ng = -Ng;
-    float3 ts = normalTex.sample(linearRepeat, in.uv).xyz * 2.0 - 1.0;
-    float3 N = perturb(Ng, in.world, in.uv, ts, mat.normalStrength);
+    float3 N = Ng;
+    if (mat.tileScale > 0.0) {
+        // Rock: a tiling limestone laid on from three sides by position, blended by which way the surface faces (no
+        // UVs to stretch where the scan was closed off).
+        float3 w = pow(abs(Ng), 4.0);
+        w /= (w.x + w.y + w.z);
+        float3 p = in.world * mat.tileScale;
+        base.rgb = tileTex.sample(linearRepeat, p.zy).rgb * w.x + tileTex.sample(linearRepeat, p.xz).rgb * w.y
+                 + tileTex.sample(linearRepeat, p.xy).rgb * w.z;
+    } else {
+        float3 ts = normalTex.sample(linearRepeat, in.uv).xyz * 2.0 - 1.0;
+        N = perturb(Ng, in.world, in.uv, ts, mat.normalStrength);
+    }
     float rough = mat.kind == 2.0 ? 0.85 : 0.9;
     return float4(shadeWorld(base.rgb, rough, 0.0, 0.5, 1.0, in.ao, N, Ng, in.world, frame, sky, shadowMap), 1.0);
 }
@@ -230,12 +254,12 @@ struct ImpOut {
 };
 
 static ImpOut impostorVertex(uint vid, ImpInstance I, constant ImpLayer *layers, float3 eye, float3 viewFrom, bool useViewFrom,
-                             constant VegFrame &vf, float4x4 vp) {
+                             constant VegFrame &vf, float4x4 vp, float lift) {
     ImpOut o;
     float s = I.posScale.w;
     uint layer = uint(I.info.x);
     float4 L = layers[layer].dims;
-    float3 foot = I.posScale.xyz;
+    float3 foot = I.posScale.xyz + float3(0.0, lift, 0.0);
     float3 C = foot + float3(0.0, L.x * s, 0.0);
     float R = L.y * s;
     float dist = length(eye - foot) * vf.imp.w;
@@ -293,16 +317,24 @@ vertex ImpOut imp_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
                      constant FrameUniforms &frame [[buffer(1)]],
                      constant ImpInstance *inst [[buffer(4)]],
                      constant VegFrame &vf [[buffer(5)]],
-                     constant ImpLayer *layers [[buffer(6)]]) {
-    return impostorVertex(vid, inst[iid], layers, vf.eyeTime.xyz, float3(0.0), false, vf, frame.viewProj);
+                     constant ImpLayer *layers [[buffer(6)]],
+                     constant GroundLOD &gl [[buffer(7)]],
+                     texture2d<float> lodSizes [[texture(10)]],
+                     texture2d<float> lodHeights [[texture(11)]]) {
+    ImpInstance I = inst[iid];
+    return impostorVertex(vid, I, layers, vf.eyeTime.xyz, float3(0.0), false, vf, frame.viewProj, groundShift(I.posScale.xz, gl, lodSizes, lodHeights));
 }
 
 vertex ImpOut imp_shadow_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
                             constant float4x4 &lightVP [[buffer(1)]],
                             constant ImpInstance *inst [[buffer(4)]],
                             constant VegFrame &vf [[buffer(5)]],
-                            constant ImpLayer *layers [[buffer(6)]]) {
-    return impostorVertex(vid, inst[iid], layers, vf.eyeTime.xyz, vf.lightDir.xyz, true, vf, lightVP);
+                            constant ImpLayer *layers [[buffer(6)]],
+                            constant GroundLOD &gl [[buffer(7)]],
+                            texture2d<float> lodSizes [[texture(10)]],
+                            texture2d<float> lodHeights [[texture(11)]]) {
+    ImpInstance I = inst[iid];
+    return impostorVertex(vid, I, layers, vf.eyeTime.xyz, vf.lightDir.xyz, true, vf, lightVP, groundShift(I.posScale.xz, gl, lodSizes, lodHeights));
 }
 
 struct ImpSample {

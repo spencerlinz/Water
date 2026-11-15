@@ -93,3 +93,76 @@ extension TreeSpecies {
         return weights.last!.0
     }
 }
+
+// MARK: standing in the ground
+
+extension TreeSpecies {
+    /// How far round its centre a trunk's foot (with its root flare) spreads, at scale 1: a bald cypress's buttress roots
+    /// reach well out.
+    var footRadius: Float { self == .cypress ? 3.0 : (trunk?.radius ?? 0.35) * 1.35 }
+}
+
+/// Where rocks sit: low enough that the ground meets them all round, never with air under one side.
+///
+/// Each rock model's footprint (half its width and depth, at scale 1, as `Tools/build_veg_scans.py` makes them) and
+/// height. A rock is let down until its foot is under the lowest ground across its footprint (and a little more, so the
+/// rounded underside goes in too); one that would have to go most of the way under to do that, on a slope too steep for
+/// it, isn't placed.
+enum RockSeat {
+    static let models: [String: (half: SIMD2<Float>, height: Float)] = [
+        "ls_ledge_a": (SIMD2(2.61, 0.92), 2.19), "ls_ledge_b": (SIMD2(1.84, 0.71), 1.55), "ls_ledge_c": (SIMD2(1.55, 0.47), 1.30),
+        "fr_rock_a": (SIMD2(2.10, 2.10), 1.83), "fr_rock_b": (SIMD2(3.35, 3.35), 2.56), "fr_rock_c": (SIMD2(1.12, 1.12), 0.89),
+        "ls_rock_a": (SIMD2(2.10, 2.10), 1.83), "ls_rock_b": (SIMD2(3.35, 3.35), 2.56), "ls_rock_c": (SIMD2(1.12, 1.12), 0.89),
+    ]
+
+    struct Seat {
+        /// Where the rock's foot goes, and how tall it stands from there.
+        var y: Float
+        var height: Float
+        /// How much of it shows above the highest ground under it, as a share of its height.
+        var showing: Float
+    }
+
+    /// For measuring how it was (`--ground-check`): SLIPSTREAM_NO_SEAT=1 places rocks and trees as they were placed before.
+    static let off = ProcessInfo.processInfo.environment["SLIPSTREAM_NO_SEAT"] == "1"
+
+    /// How far a ledge leans forward, down the slope it faces (radians, about its own x axis): most of the way to lying
+    /// along the hill, as a bed of rock does. Boulders don't lean.
+    static func tilt(_ name: String, _ x: Float, _ z: Float, yaw: Float, scale: Float, ground: (Float, Float) -> Float) -> Float {
+        guard !off, name.hasPrefix("ls_ledge"), let m = models[name] else { return 0 }
+        // Down the slope along the ledge's own +z (its face), across its depth.
+        let d = Swift.max(1, m.half.y * scale * 2)
+        let fx = sin(yaw), fz = cos(yaw)
+        let drop = ground(x - fx * d * 0.5, z - fz * d * 0.5) - ground(x + fx * d * 0.5, z + fz * d * 0.5)
+        return simd_clamp(atan2(drop, d) * 0.85, 0, 0.8)
+    }
+
+    static func seat(_ name: String, _ x: Float, _ z: Float, yaw: Float, scale: Float, ground: (Float, Float) -> Float) -> Seat? {
+        guard !off, let m = models[name] else { return nil }
+        let pitch = tilt(name, x, z, yaw: yaw, scale: scale, ground: ground)
+        let c = cos(yaw), s = sin(yaw), cp = cos(pitch), sp = sin(pitch)
+        // Over its base, turned by its yaw and leaned by its tilt: where each point of the base would be with the rock's foot at 0, and the ground under it.
+        var lo = Float.greatestFiniteMagnitude, hi = -Float.greatestFiniteMagnitude
+        for j in 0...6 {
+            for i in 0...6 {
+                let u = (Float(i) / 3 - 1) * m.half.x * scale, v = (Float(j) / 3 - 1) * m.half.y * scale
+                let lz = v * cp, ly = -v * sp
+                let h = ground(x + c * u + s * lz, z - s * u + c * lz) - ly
+                lo = Swift.min(lo, h)
+                hi = Swift.max(hi, h)
+            }
+        }
+        let height = m.height * scale
+        // Down past the lowest ground by three tenths of its height, so its rounded underside goes in too.
+        let y = lo - (0.3 * height + 0.12)
+        return Seat(y: y, height: height, showing: (y + height * cp - hi) / height)
+    }
+
+    /// Whether a rock can sit there with enough of it showing (the rest is in the ground).
+    static func fits(_ name: String, _ x: Float, _ z: Float, yaw: Float, scale: Float, ground: (Float, Float) -> Float) -> Bool {
+        guard let s = seat(name, x, z, yaw: yaw, scale: scale, ground: ground) else { return true }
+        // A ledge (leaned along the hill) may stand only a little out of the slope above it, a bed of rock coming out of the
+        // hill; a boulder must stand out of the ground by a good part of itself.
+        return s.showing > (name.hasPrefix("ls_ledge") ? 0.1 : 0.25)
+    }
+}

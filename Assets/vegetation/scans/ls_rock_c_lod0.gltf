@@ -48,7 +48,8 @@
    "extras": {
     "kind": "solid",
     "roughness": 0.9,
-    "twoSided": false
+    "triplanar": "../textures/limestone_tile_diff.jpg",
+    "tileMetres": 2.2
    },
    "normalTexture": {
     "index": 1

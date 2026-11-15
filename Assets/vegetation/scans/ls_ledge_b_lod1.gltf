@@ -48,7 +48,8 @@
    "extras": {
     "kind": "solid",
     "roughness": 0.9,
-    "twoSided": true
+    "triplanar": "../textures/limestone_tile_diff.jpg",
+    "tileMetres": 2.2
    },
    "normalTexture": {
     "index": 1
@@ -73,7 +74,7 @@
  ],
  "buffers": [
   {
-   "byteLength": 124644,
+   "byteLength": 140400,
    "uri": "ls_ledge_b_lod1.bin"
   }
  ],
@@ -81,37 +82,37 @@
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 28764,
+   "byteLength": 32400,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 28764,
-   "byteLength": 28764,
+   "byteOffset": 32400,
+   "byteLength": 32400,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 57528,
-   "byteLength": 19176,
+   "byteOffset": 64800,
+   "byteLength": 21600,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 76704,
-   "byteLength": 9588,
+   "byteOffset": 86400,
+   "byteLength": 10800,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 86292,
-   "byteLength": 28764,
+   "byteOffset": 97200,
+   "byteLength": 32400,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 115056,
-   "byteLength": 9588,
+   "byteOffset": 129600,
+   "byteLength": 10800,
    "target": 34963
   }
  ],
@@ -119,47 +120,47 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 2397,
+   "count": 2700,
    "type": "VEC3",
    "min": [
-    -1.4579864740371704,
-    0.006678626872599125,
-    -1.4368903636932373
+    -1.84308660030365,
+    0.0,
+    -0.7100731730461121
    ],
    "max": [
-    1.4592024087905884,
-    4.298373699188232,
-    1.445624828338623
+    1.827208161354065,
+    1.5464327335357666,
+    0.7121316194534302
    ]
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 2397,
+   "count": 2700,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 2397,
+   "count": 2700,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5126,
-   "count": 2397,
+   "count": 2700,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 2397,
+   "count": 2700,
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5125,
-   "count": 2397,
+   "count": 2700,
    "type": "SCALAR"
   }
  ]

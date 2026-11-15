@@ -122,7 +122,25 @@ final class CityBuilder {
     }
 
     func tree(_ x: Float, _ z: Float, kind: UInt8, scale: Float) {
-        city.trees.append(CityTree(position: float3(x, ground(x, z) - 0.15, z), kind: kind, scale: scale, yaw: rng.range(0, 2 * .pi)))
+        city.trees.append(CityTree(position: float3(x, treeFoot(x, z, kind: kind, scale: scale), z), kind: kind, scale: scale, yaw: rng.range(0, 2 * .pi)))
+    }
+
+    /// Where a tree's trunk stands: a little under the lowest ground round its foot, so on a slope the downhill side of
+    /// the trunk and its roots go into the hill too.
+    func treeFoot(_ x: Float, _ z: Float, kind: UInt8, scale: Float) -> Float {
+        if RockSeat.off { return ground(x, z) - 0.15 }
+        let r = (TreeSpecies(rawValue: kind) ?? .liveOak).footRadius * scale
+        var lo = ground(x, z)
+        for k in 0..<8 {
+            let a = Float(k) * .pi / 4
+            lo = Swift.min(lo, ground(x + cos(a) * r, z + sin(a) * r))
+        }
+        return lo - 0.12
+    }
+
+    /// Whether a rock model can sit at a place with enough of it above ground (`RockSeat`).
+    func rockFits(_ name: String, _ x: Float, _ z: Float, yaw: Float, scale: Float) -> Bool {
+        RockSeat.fits(name, x, z, yaw: yaw, scale: scale) { self.ground($0, $1) }
     }
 
     func prop(_ name: String, _ x: Float, _ z: Float, y: Float? = nil, yaw: Float = 0, scale: Float = 1, solidSize: float3? = nil) {
@@ -131,7 +149,18 @@ final class CityBuilder {
             city.propModels.append(name)
             index = city.propModels.count - 1
         }
-        let py = y ?? ground(x, z)
+        var py = y ?? ground(x, z)
+        var solidSize = solidSize
+        // Rocks are let down into the ground until it meets them all round, whatever height they were asked for; their
+        // collision goes from there to most of their height.
+        if let seat = RockSeat.seat(name, x, z, yaw: yaw, scale: scale, ground: { self.ground($0, $1) }) {
+            py = seat.y
+            if var s = solidSize {
+                s.y = seat.height * 0.85 / scale
+                if let m = RockSeat.models[name], name.hasPrefix("ls_ledge") { s.x = m.half.x * 1.6; s.z = m.half.y * 1.6 }
+                solidSize = s
+            }
+        }
         city.props.append(CityProp(model: UInt16(index!), position: float3(x, py, z), yaw: yaw, scale: scale))
         if let s = solidSize {
             // Turned a quarter turn, the footprint swaps.

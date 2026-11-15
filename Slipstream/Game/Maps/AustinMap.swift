@@ -1353,8 +1353,11 @@ final class AustinGenerator {
             let off = float2(r.range(-12, 12), r.range(-12, 12))
             let rp = q + off
             if !plan.within(rp, 50) { continue }
-            b.prop(["fr_rock_a", "fr_rock_b", "fr_rock_c"][r.int(3)], rp.x, rp.y, y: g(rp.x, rp.y) - 0.3, yaw: r.range(0, 6.28), scale: r.range(0.6, 1.3),
-                   solidSize: float3(3.0, 1.2, 3.0))
+            let name = ["fr_rock_a", "fr_rock_b", "fr_rock_c"][r.int(3)], yaw = r.range(0, 6.28), sc = r.range(0.6, 1.3)
+            // (Not where the bank is too steep for it to sit in: it would have to go most of the way under.)
+            if b.rockFits(name, rp.x, rp.y, yaw: yaw, scale: sc) {
+                b.prop(name, rp.x, rp.y, y: g(rp.x, rp.y) - 0.3, yaw: yaw, scale: sc, solidSize: float3(3.0, 1.2, 3.0))
+            }
             if r.chance(0.3) { b.addLoot(float3(rp.x + 2.6, g(rp.x + 2.6, rp.y) + 0.05, rp.y), tier: 0) }
         }
     }

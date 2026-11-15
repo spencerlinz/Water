@@ -111,6 +111,60 @@ def limestone_texture():
     return "../textures/limestone_diff.jpg", "../textures/limestone_nor.jpg"
 
 
+def limestone_tile():
+    """A tiling limestone picture for the rocks' sides, laid on by position (triplanar) rather than by the scan's UVs, which
+    stretch and smear where a rock was closed off past the scanned face: the cleanest square of the scan (the most of
+    it real surface, not the padding round its islands), made to repeat by blending it with itself shifted half a tile."""
+    src = os.path.join(PH, "rock_face_01", "textures", "rock_face_01_diff_2k.jpg")
+    c = vl.to_f(Image.open(src).convert("RGB"))
+    real = vl.recover_alpha(c, open_r=4)
+    win = 512
+    best, at = -1e9, (0, 0)
+    cs = np.cumsum(np.cumsum(np.pad(real, ((1, 0), (1, 0))), 0), 1)
+    L = c.mean(-1)
+    gx, gy = np.abs(np.diff(L, axis=1)), np.abs(np.diff(L, axis=0))
+    for y in range(0, c.shape[0] - win, 32):
+        for x in range(0, c.shape[1] - win, 32):
+            v = (cs[y + win, x + win] - cs[y, x + win] - cs[y + win, x] + cs[y, x]) / (win * win)
+            if v < 0.97:
+                continue
+            # A seam between the scan's islands is a straight line of sharp change right across: count against it.
+            col = gx[y:y + win, x:x + win - 1].mean(0)
+            row = gy[y:y + win - 1, x:x + win].mean(1)
+            line = max(col.max() / max(col.mean(), 1e-4), row.max() / max(row.mean(), 1e-4))
+            score = v - 0.05 * line
+            if score > best:
+                best, at = score, (y, x)
+    y, x = at
+    tile = c[y:y + win, x:x + win]
+    # What padding is left in it (smeared streaks), filled in from the real surface round it.
+    keep = vl.recover_alpha(tile, open_r=6, threshold=3.0)
+    tile = vl.dilate_rgb(tile, keep, passes=8)
+    lum = tile @ np.array([0.3, 0.59, 0.11])
+    mean = float(lum.mean())
+    detail = ((lum - mean) * 1.2 + mean) / mean
+    cream = np.array([0.5, 0.48, 0.43])
+    tile = np.clip(cream * detail[..., None] * 0.85 + tile * 0.15 * cream / np.maximum(tile.reshape(-1, 3).mean(0), 1e-3), 0, 1)
+    shifted = np.roll(tile, (win // 2, win // 2), (0, 1))
+    yy, xx = np.mgrid[0:win, 0:win] / win
+    # Weight of the shifted copy: 1 at the tile's edges (where the original would show its seam), 0 in the middle.
+    # A soft, ragged boundary (no straight seam), and the blend's lost contrast put back.
+    rng = np.random.default_rng(3)
+    noise = vl.blur(rng.random((win, win)), 24)
+    noise = (noise - noise.mean()) / max(noise.std(), 1e-6)
+    d = np.maximum(np.abs(xx - 0.5), np.abs(yy - 0.5))
+    # Fully the shifted copy from 0.38 out (so the edges match up), the ragged boundary inside that.
+    w = np.clip((d + noise * 0.04 * np.clip((0.38 - d) / 0.1, 0, 1) - 0.18) / 0.2, 0, 1)
+    w = (w * w * (3 - 2 * w))[..., None]
+    out = tile * (1 - w) + shifted * w
+    k = 1 / np.sqrt((1 - w) ** 2 + w ** 2)
+    m = out.reshape(-1, 3).mean(0)
+    out = np.clip(m + (out - m) * k, 0, 1)
+    vl.to_img(out).resize((512, 512), Image.LANCZOS).save(os.path.join(TEX, "limestone_tile_diff.jpg"), quality=90)
+    print(f"  limestone tile from ({x}, {y}), score {best:.2f}")
+    return "../textures/limestone_tile_diff.jpg"
+
+
 # ------------------------------------------------------------------------------------------------ meshes
 
 def run_blender(outputs):
@@ -134,6 +188,36 @@ def rotation_between(a, b):
         return np.diag([1.0, -1.0, -1.0])
     vx = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
     return np.eye(3) + vx + vx @ vx / (1 + c)
+
+
+def bottom_unevenness(P, cell=0.3):
+    """How far a rock's underside rises above its lowest point, over its footprint: the median, over 0.3 m columns, of
+    the lowest point in each above the lowest of all. A rock resting on its broad flat side scores near 0; one balanced
+    on an edge with its underside slanting up, high."""
+    ij = np.floor(P[:, [0, 2]] / cell).astype(np.int64)
+    key = ij[:, 0] * 100003 + ij[:, 1]
+    order = np.argsort(key)
+    k, y = key[order], P[order, 1]
+    starts = np.r_[0, np.nonzero(np.diff(k))[0] + 1]
+    mins = np.minimum.reduceat(y, starts)
+    # Mostly the worst of it: an overhanging lobe shows air under it however flat the rest is.
+    d = mins - y.min()
+    return (0.4 * float(np.median(d)) + 0.6 * float(np.percentile(d, 92))) / max(float(np.ptp(P[:, 1])), 1e-6)
+
+
+def settle(P, pitch_roll_deg):
+    """The turn (about x, then z) within the given range that lets the rock lie most flatly on its underside."""
+    best, bestR = 1e9, np.eye(3)
+    for ax in pitch_roll_deg:
+        for az in pitch_roll_deg:
+            a, b = np.radians(ax), np.radians(az)
+            Rx = np.array([[1, 0, 0], [0, np.cos(a), -np.sin(a)], [0, np.sin(a), np.cos(a)]])
+            Rz = np.array([[np.cos(b), -np.sin(b), 0], [np.sin(b), np.cos(b), 0], [0, 0, 1]])
+            R = Rz @ Rx
+            score = bottom_unevenness(P @ R.T) + 0.002 * (abs(ax) + abs(az))
+            if score < best:
+                best, bestR = score, R
+    return bestR
 
 
 def lens(z, front):
@@ -168,13 +252,17 @@ def lens(z, front):
     return out
 
 
-def finish(npz, name, mats, kind, scale_to=None, turn=None, size=None, ao_mode="plant", sway=1.0, wood_mats=(), close=None):
+def finish(npz, name, mats, kind, scale_to=None, turn=None, size=None, ao_mode="plant", sway=1.0, wood_mats=(), close=None,
+           flatten=None, settle_range=None, flat_base=False):
     """Normalises a decimated piece (foot at 0, centred), adds wind and sky light, writes both levels."""
     z = np.load(npz)
     if close is not None:
         z = lens(z, close)
     info = {}
     R = np.eye(3) if turn is None else turn
+    if settle_range is not None:
+        # Turned (a little, for a ledge; freely, for a boulder) to lie on its flattest side.
+        R = settle(z["P0"] @ R.T, settle_range) @ R
     allP = np.concatenate([z["P0"]]) @ R.T
     lo, hi = allP.min(0), allP.max(0)
     shift = np.array([-(lo[0] + hi[0]) / 2, -lo[1], -(lo[2] + hi[2]) / 2])
@@ -183,9 +271,20 @@ def finish(npz, name, mats, kind, scale_to=None, turn=None, size=None, ao_mode="
         S = np.asarray(size) / np.maximum(hi - lo, 1e-6)
     elif scale_to is not None:
         S = np.full(3, scale_to / max(hi[1] - lo[1], 1e-6))
+    if flatten is not None:
+        # No taller than `flatten` times its width: a ledge lies in its bed, it doesn't stand like a slab.
+        ext = hi - lo
+        S = S * np.array([1.0, min(1.0, flatten * max(ext[0], ext[2]) / max(ext[1], 1e-6)), 1.0])
     for k in (0, 1):
         P = (z[f"P{k}"] @ R.T + shift) * S
         N = vl.normalize((z[f"N{k}"] @ R.T) / S).astype(np.float32)
+        if flat_base:
+            # The underside pressed nearly flat: it is always in the ground, and a flat base lets the rock sit down
+            # into it without its underside rising out of the far side.
+            h = float(P[:, 1].max())
+            low = (P[:, 1] < 0.45 * h) & (N[:, 1] < -0.2)
+            P[low, 1] *= 0.25
+            N[low] = vl.normalize(N[low] * np.array([0.5, 1.0, 0.5])).astype(np.float32)
         T, I, M = z[f"UV{k}"], z[f"I{k}"], z[f"M{k}"]
         H = max(float(P[:, 1].max()), 1e-3)
         h = np.clip(P[:, 1] / H, 0, 1)
@@ -307,10 +406,11 @@ def main():
     for name, src, nodes, tris in plan:
         jobs.append({"src": ph(src), "nodes": nodes, "out": os.path.join(WORK, f"{name}.npz"), "tris": tris, "planar": 4})
     rocks = [
-        # Ledges: the whole face, and two overlapping halves, closed into slabs.
+        # Ledges: slabs of the face, closed (hull) so no cut or open back shows, then laid lower and longer: limestone
+        # weathers out in level beds.
         ("ls_ledge_a", [0.0, 1.0], 0.9, [5000, 1100]),
-        ("ls_ledge_b", [0.0, 0.58], 0.8, [3200, 800]),
-        ("ls_ledge_c", [0.42, 1.0], 0.8, [3200, 800]),
+        ("ls_ledge_b", [0.0, 0.58], 0.8, [3600, 900]),
+        ("ls_ledge_c", [0.42, 1.0], 0.8, [3600, 900]),
         # Boulders: thick narrow pieces.
         ("ls_rock_a", [0.05, 0.42], 1.6, [2600, 600]),
         ("ls_rock_b", [0.35, 0.95], 1.8, [3400, 800]),
@@ -318,7 +418,7 @@ def main():
     ]
     for name, cut, thick, tris in rocks:
         jobs.append({"src": ph("rock_face_01"), "nodes": [], "out": os.path.join(WORK, f"{name}.npz"), "tris": tris, "cut": cut,
-                     "hull": name.startswith("ls_rock")})
+                     "hull": True})
     run_blender(jobs)
 
     print("textures")
@@ -331,6 +431,7 @@ def main():
         "dandelion_01": cutout_texture("dandelion_01", 512, black_bg=True),
     }
     lime = limestone_texture()
+    lime_tile = limestone_tile()
 
     manifest = {"species": {}, "shrubs": [], "small": [], "rocks": {}}
     print("meshes")
@@ -339,21 +440,22 @@ def main():
         mats = {"leaf": {"kind": "leaf", "color": t[0], "normal": t[1], "roughness": 0.7, "translucency": 0.55, "alphaCutoff": 0.45}}
         info = finish(os.path.join(WORK, f"{name}.npz"), name, mats, "plant", sway=1.0 if name.startswith("wild") else 0.4)
         (manifest["shrubs"] if name.startswith("wild") else manifest["small"]).append(info)
-    # The rock face's front looks along this (glTF axes), worked out from its own normals.
-    z = np.load(os.path.join(WORK, "ls_ledge_a.npz"))
-    front = vl.normalize(z["N0"][z["N0"][:, 2] > 0.2].mean(0)) if (z["N0"][:, 2] > 0.2).any() else np.array([0, 0.7, 0.7])
     for name, cut, thick, tris in rocks:
-        mats = {"rock": {"kind": "solid", "color": lime[0], "normal": lime[1], "roughness": 0.9, "twoSided": name.startswith("ls_ledge")}}
+        # The way the scanned face looked, before it was closed (glTF axes).
+        front = np.load(os.path.join(WORK, f"{name}.npz"))["front"]
+        mats = {"rock": {"kind": "solid", "color": lime[0], "normal": lime[1], "roughness": 0.9, "triplanar": lime_tile, "tileMetres": 2.2}}
         if name.startswith("ls_ledge"):
             # Face out (+z, downhill once placed), leaning back a little, as a ledge does.
             turn = rotation_between(front, [0, 0.3, 1])
-            info = finish(os.path.join(WORK, f"{name}.npz"), name, mats, "rock", turn=turn, ao_mode="rock")
+            info = finish(os.path.join(WORK, f"{name}.npz"), name, mats, "rock", turn=turn, ao_mode="rock", flatten=0.42,
+                          settle_range=range(-20, 21, 5), flat_base=True)
         else:
             # Boulders: the scanned face mostly up, squeezed to the size the old boulders had (collision is sized
             # to that).
             turn = rotation_between(front, [0.4, 0.5, 0.75])
             size = {"ls_rock_a": (4.2, 1.83, 4.2), "ls_rock_b": (6.7, 2.56, 6.7), "ls_rock_c": (2.24, 0.89, 2.24)}[name]
-            info = finish(os.path.join(WORK, f"{name}.npz"), name, mats, "rock", turn=turn, size=size, ao_mode="rock")
+            info = finish(os.path.join(WORK, f"{name}.npz"), name, mats, "rock", turn=turn, size=size, ao_mode="rock",
+                          settle_range=range(-90, 91, 10), flat_base=True)
         manifest["rocks"][name] = info
         model_copy(name)
     print("Sketchfab trees")

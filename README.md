@@ -334,8 +334,15 @@ sequence, so the rest of the city is built exactly as before.
   park edges and roadsides, under trees and on the forest floor (about 120,000, visual only).
 - **Grass**: cards round the camera, on grass, dry grass and turf only and never where anything is built (a mask made
   from the city's boxes at launch), thinning and shrinking into the ground by 46 m.
-- **Limestone**: Poly Haven's layered rock face, made pale, as ledges down Mount Bonnell's flanks and the greenbelt's
-  canyon walls (solid), and as the boulders that were there before (same sizes and collision), drawn out to 1 km.
+- **Limestone**: Poly Haven's layered rock face, made pale, closed into whole rocks (no cut face or open back) laid on
+  their flattest side, and textured by position with a tiling limestone, as ledges down Mount Bonnell's flanks, the
+  greenbelt's and Hill Country's slopes, and as the boulders, drawn out to 1 km.
+- **In the ground**: every trunk is set a little under the lowest ground round its foot (a bald cypress's roots reach
+  3 m), and every rock is let down until the ground meets its whole base, a ledge leaned down the slope it faces
+  (`RockSeat` in `Game/Flora.swift`); a rock that would have to go most of the way under isn't placed. Far off the
+  ground is drawn coarser (4 m squares from about 150 m, 8 m from 300 m, 16 m from 600 m): trees, impostors, shrubs,
+  rocks and props standing on the ground are moved onto the ground as drawn there, in their vertex shaders, shadows
+  too (`Engine/GroundLOD.swift`). `--ground-check` measures all three.
 
 Without `Assets/vegetation/` the old simple trees are drawn. Sources and licences: `Docs/credits/vegetation.md`.
 `--veg-shots <dir>` photographs it close up.
@@ -395,6 +402,8 @@ None of these opens a window.
 | `Slipstream --section-shots <1-14\|name> <dir>` | Pictures of one section: from the air, its showcase spots, inside furnished buildings, its streets |
 | `Slipstream --prop-shots <dir> [--views <file>] [names...]` | Close-ups of each scanned prop model where the city put it; the views go to `<dir>/views.txt`, and `SLIPSTREAM_BOX_PROPS=1 ... --views <file>` photographs the same spots with the box-built pieces (before and after) |
 | `Slipstream --art-shots <dir>` | Close-ups of the wall art placed in the city |
+| `Slipstream --ground-check [--map id]` | Whether what stands on the ground meets it: the gap under each trunk's foot (worst, 99th percentile, how many with air under them), the air under each rock's base, and how far the ground as drawn far off is from the exact ground at the trees' feet by distance from the eye, before and after they are moved onto it |
+| `Slipstream --ground-shots <dir> [--map id]` | Pictures of the same: a tree on the steepest slope, rocks from four sides, far hillsides, and on Hill Country the ranch and the Lime Kiln draw |
 | `Slipstream --veg-shots <dir> [--map austin-compact]` | The vegetation close up: a live oak in a yard and under it, lawn at a sidewalk, the cedar brakes, limestone on Mount Bonnell and in the greenbelt, cypress by the river, a street of trees, one tree at every level of detail, and from the air |
 | `Slipstream --net-royale` | A whole online royale on Austin: a host and a joiner in one process over UDP on loopback (port 0), with 30 ms of delay and 5% loss each way, the joiner played by a bot brain through the normal input path. Checks the loot item for item, the ring, everyone's kit and placing, the end, the joiner's pickups and jump, movement states and sounds arriving, and prediction (mean correction about 0.01 m) |
 

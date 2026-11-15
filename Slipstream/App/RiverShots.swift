@@ -88,6 +88,7 @@ enum RiverShots {
             views.append(("au_ladybird_from_bridge", float3(-13, deck + 3.2, 322), float3(-260, 4, 360)))
             let shore = AustinLand.distance(float2(-300, 250), river)
             _ = shore
+            views.append(("au_ladybird_from_bridge_east", float3(13, deck + 3.2, 322), float3(260, 4, 380)))
             views.append(("au_ladybird_shore", float3(-300, top(-300, 262) + 1.7, 262), float3(-160, 4, 335)))
             // Barton Creek in its canyon, upstream and downstream.
             let total = lengthOf(creek)

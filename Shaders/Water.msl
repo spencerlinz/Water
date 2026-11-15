@@ -191,7 +191,10 @@ fragment float4 water_fs(WaterOut in [[stage_in]],
     float3 T = exp(-sigma * (thick + depth) * (1.0 + 3.0 * white));
     float3 skyDown = skyAmbient(float3(0.0, 1.0, 0.0), sky) * frame.ambient;
     float3 scatter = mix(float3(0.024, 0.046, 0.028), float3(0.010, 0.058, 0.056), clarity);
-    float3 inscatter = scatter * (skyDown + frame.sunColor * sunUp * shadow * 0.4);
+    // The light the water gives back from inside it. Most of it is the sky's; the sun's part is light scattered
+    // sideways through the water too, so a shadow on the surface (a bridge, a tower) only dims it, and keeps the
+    // water's colour, rather than cutting out a hard dark shape: what a shadow takes away is the glint.
+    float3 inscatter = scatter * (skyDown * 1.25 + frame.sunColor * sunUp * 0.2 * mix(0.55, 1.0, shadow));
 
     // The foam: lines at the banks and round whatever stands in the water, faint on still water; white water; and
     // what white water upstream left floating on the pools below.

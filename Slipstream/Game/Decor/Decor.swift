@@ -461,10 +461,11 @@ final class DecorSpace: DecorArea {
         for l in b.loot {
             mark(WRect(l.position.x - 0.7, l.position.x + 0.7, l.position.z - 0.7, l.position.z + 0.7), 2)
         }
-        // On Austin Compact, nothing outdoors past the edge of the playable square: that's open hills.
+        // On Austin Compact (and a map with its own sections), nothing outdoors past the edge of the playable square:
+        // that's open hills.
         let plan = AustinPlan.current
-        if plan.kind == .compact {
-            let P = plan.playable
+        if plan.kind == .compact || DecorSections.custom != nil {
+            let P = DecorSections.custom?.playable ?? plan.playable
             for j in 0..<size {
                 let z = Float(j) - half + 0.5
                 for i in 0..<size {

@@ -10,9 +10,32 @@ protocol DecorSectionPlan {
     func decorate(_ ctx: DecorContext)
 }
 
+/// A map's own decorating sections, in place of Austin's: Hill Country's (`HillCountryDecor.swift`). Set by its
+/// generator before it builds, and cleared by Austin's.
+struct DecorMapSections {
+    var all: [DecorSectionPlan]
+    /// Which section a point is in.
+    var index: (Float, Float) -> Int
+    var bounds: [WRect]
+    /// Nothing is decorated outdoors past the edge of this square.
+    var playable: AABB
+    /// Where the wall art puts gig posters, and billboards on roofs; and the section whose facades get the most graffiti.
+    var liveSections: Set<Int> = []
+    var billboardSections: Set<Int> = []
+    var graffitiSection = -1
+}
+
 /// The map split in fourteen: by nearest anchor, except the river and its banks, which are a section of their own.
 enum DecorSections {
-    static let all: [DecorSectionPlan] = [
+    /// The sections of the map being built, when it isn't Austin.
+    static var custom: DecorMapSections?
+
+    static var all: [DecorSectionPlan] { custom?.all ?? austin }
+
+    /// The section whose shopfronts and doors get the most graffiti (East Side on Austin).
+    static var graffitiSection: Int { custom?.graffitiSection ?? 6 }
+
+    static let austin: [DecorSectionPlan] = [
         S01Downtown(), S02SixthStreet(), S03Capitol(), S04Campus(), S05HydePark(), S06Mueller(), S07EastSide(),
         S08Tarrytown(), S09Zilker(), S10LadyBirdLake(), S11SouthCongress(), S12TravisHeights(), S13WestLakeHills(),
         S14Greenbelt(),
@@ -24,13 +47,14 @@ enum DecorSections {
 
     /// How far a section's place was moved from where Austin has it (zero on Austin): sections add it to Austin's
     /// coordinates.
-    static func shift(_ section: Int) -> float2 { AustinPlan.current.sectionShift[section] }
+    static func shift(_ section: Int) -> float2 { custom == nil ? AustinPlan.current.sectionShift[section] : .zero }
 
     static let river = 9
 
     /// Which section a point is in.
     static func index(_ x: Float, _ z: Float) -> Int {
-        index(x, z, AustinLand.river, anchors)
+        if let c = custom { return c.index(x, z) }
+        return index(x, z, AustinLand.river, anchors)
     }
 
     static func index(_ x: Float, _ z: Float, _ riverLine: [float2], _ anchors: [float2?]) -> Int {
@@ -52,6 +76,7 @@ enum DecorSections {
 
     /// Each section's bounding rectangle (its ground is the part of that inside the section), on the map being built.
     static var bounds: [WRect] {
+        if let c = custom { return c.bounds }
         let plan = AustinPlan.current
         if let b = boundsByMap[plan.name] { return b }
         let b = makeBounds(plan)
@@ -62,8 +87,8 @@ enum DecorSections {
 
     private static func makeBounds(_ plan: AustinPlan) -> [WRect] {
         let riverLine = plan.river, anchors = plan.sectionAnchors
-        var lo = [float2](repeating: float2(repeating: .greatestFiniteMagnitude), count: all.count)
-        var hi = [float2](repeating: float2(repeating: -.greatestFiniteMagnitude), count: all.count)
+        var lo = [float2](repeating: float2(repeating: .greatestFiniteMagnitude), count: austin.count)
+        var hi = [float2](repeating: float2(repeating: -.greatestFiniteMagnitude), count: austin.count)
         let half = plan.half
         var z: Float = -half + 4
         while z < half {
@@ -76,7 +101,7 @@ enum DecorSections {
             }
             z += 8
         }
-        return (0..<all.count).map { WRect(lo[$0].x, hi[$0].x, lo[$0].y, hi[$0].y) }
+        return (0..<austin.count).map { WRect(lo[$0].x, hi[$0].x, lo[$0].y, hi[$0].y) }
     }
 
     /// Finds a section by number (1-14) or by name.

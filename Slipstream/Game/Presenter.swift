@@ -195,6 +195,79 @@ final class Presenter {
 
     // Character select: everyone stands in a row in the world with their weapons, instead of the match's soldiers.
     var showLineUp = false
+    /// After a battle royale: one squad standing in a row for the camera (`showSquad`), in place of the match.
+    private(set) var squadShowcase: [Soldier]?
+    private var showcaseCharacters: [String] = []
+    static let showcaseIDBase = 200_000
+    private static let showcaseX: [Float] = [-1.15, 0, 1.15]
+    private static let showcaseDistance: Float = 4.3
+    private static let showcaseTanHalfFov: Float = tan(23 * .pi / 180)
+    private var showcaseTime: Float = 0
+    /// Where the squad stands: open, level ground near the map's line-up spot, found when the show starts.
+    private var showcaseOrigin = float3.zero
+
+    /// Open, level ground for a squad of three and the camera in front of them: nothing standing in a box six metres
+    /// wide from behind the row to past the camera, and open sky over it. Searched outward from `near`.
+    private func openStage(near: float3) -> float3 {
+        let w = game.world
+        for k in 0..<400 {
+            let a = Float(k) * 2.39996, d = Float(k) * 3
+            let x = near.x + cos(a) * d, z = near.z + sin(a) * d
+            let y = w.groundHeight(at: float3(x, 400, z))
+            guard w.waterLevel(x, z) == nil else { continue }
+            let terrain = w.terrain?.height(x, z) ?? y
+            guard abs(y - terrain) < 0.4 else { continue }
+            var level = true
+            for o in [float2(-3, -1), float2(3, -1), float2(-3, 5), float2(3, 5), float2(0, 2.5)] {
+                if abs(w.groundHeight(at: float3(x + o.x, y + 2, z + o.y)) - y) > 0.5 { level = false; break }
+            }
+            guard level else { continue }
+            let p = float3(x, y, z)
+            guard !w.overlaps(AABB(min: p + float3(-3.2, 0.3, -1.2), max: p + float3(3.2, 3, 5.5))) else { continue }
+            return p
+        }
+        return near
+    }
+    /// The line-up's camera and staging, for either the character row or a squad on show.
+    private var staged: Bool { showLineUp || squadShowcase != nil }
+
+    /// Puts a squad on show (nil to stop): copies of them, in their characters, holding their main gun.
+    func showSquad(_ members: [Soldier]?) {
+        guard let members, !members.isEmpty else {
+            squadShowcase = nil
+            return
+        }
+        showcaseTime = 0
+        showcaseOrigin = openStage(near: lineUpOrigin)
+        showcaseCharacters = members.map { characterID(of: $0) }
+        squadShowcase = members.prefix(3).enumerated().map { i, m in
+            let s = Soldier(id: Presenter.showcaseIDBase + i, name: m.name, team: m.team, isPlayer: false)
+            s.give(m.primary ?? (m.hasSidearm ? m.sidearm : .rifle))
+            s.slot = WeaponDef.def(s.primary ?? .rifle).isHandgun ? 1 : 0
+            s.drawT = 0
+            s.bandanas = m.bandanas
+            s.pos = showcaseOrigin + float3(Presenter.showcaseX[i], 0, i == 1 ? 0.35 : 0)
+            s.yaw = .pi
+            return s
+        }
+    }
+
+    /// Where a soldier on show stands on screen, as a fraction of the window's width.
+    func showcaseScreenX(_ i: Int) -> Float {
+        0.5 + Presenter.showcaseX[min(i, 2)] / (Presenter.showcaseDistance * Presenter.showcaseTanHalfFov * lineUpAspect) * 0.5
+    }
+
+    private func updateShowcase(dt: Float) {
+        showcaseTime += dt
+        guard let squad = squadShowcase else { return }
+        for (i, s) in squad.enumerated() {
+            s.pos.x = showcaseOrigin.x + Presenter.showcaseX[i]
+            s.pos.y = showcaseOrigin.y
+            // Each turned a little toward the middle, the middle one swaying slowly.
+            let turned = i == 1 ? sin(showcaseTime * 0.7) * 0.25 : -Presenter.showcaseX[i] * 0.22
+            s.yaw = damp(s.yaw, .pi + turned, 4, dt)
+        }
+    }
     var lineUpSelected = 0
     var lineUpHovered: Int?
     /// The capture mode poses them itself.
@@ -203,7 +276,8 @@ final class Presenter {
     var lineUpDetail: Float?
     /// Window width over height, so the whole row always fits.
     var lineUpAspect: Float = 16.0 / 9.0
-    static let lineUpIDBase = 100
+    /// Above any match soldier's number (a royale has up to 301), so a line-up soldier is never taken for one.
+    static let lineUpIDBase = 100_000
     /// Where each stands along the row, in the roster's order: the attackers, a gap, the defenders.
     private static let lineUpX: [Float] = [-4.25, -3.2, -2.15, -1.1, 1.1, 2.15, 3.2, 4.25]
     private var lineUpOrigin: float3 { game.map.lineUpOrigin }
@@ -1006,7 +1080,8 @@ final class Presenter {
     }
 
     private func characterID(of s: Soldier) -> String {
-        s.id >= Presenter.lineUpIDBase ? CharacterRoster.all[s.id - Presenter.lineUpIDBase].id : game.characterIDs[s.id]
+        if s.id >= Presenter.showcaseIDBase { return showcaseCharacters[min(s.id - Presenter.showcaseIDBase, showcaseCharacters.count - 1)] }
+        return s.id >= Presenter.lineUpIDBase ? CharacterRoster.all[s.id - Presenter.lineUpIDBase].id : game.characterIDs[s.id]
     }
 
     /// `distance` from the camera picks a lighter version of an outfit that has them (`HumanRig.outfit(id:distance:)`);
@@ -1202,7 +1277,7 @@ final class Presenter {
     static let sadPitch: Float = -0.75
 
     private func addPortraits(_ f: RenderFrame, dt: Float) {
-        guard !showLineUp, !showMenuCamera, game.highlightAge != nil else { return }
+        guard !staged, !showMenuCamera, game.highlightAge != nil else { return }
         portraitTime += dt
         // Only the cards on the screen: the best, then at the end of a match the worst on its own.
         let shown = game.worstAge == nil ? game.bestCards : game.worstCard.map { [$0] } ?? []
@@ -1266,7 +1341,7 @@ final class Presenter {
     /// The player has just died and is still looking out of their own eyes as they fall. Nothing they press moves
     /// the view on until that is over: they are usually mid-click when they die.
     var falling: Bool {
-        !game.player.alive && !showLineUp && !showMenuCamera && deathCamT < Presenter.deathOrbitTime
+        !game.player.alive && !staged && !showMenuCamera && deathCamT < Presenter.deathOrbitTime
     }
 
     /// Ends the fall at once, for tests that go straight to spectating.
@@ -1328,7 +1403,8 @@ final class Presenter {
         if let c = cameraSoldierOverride { viewer = c; firstPerson = c.alive }
 
         if showLineUp && !lineUpPosesManual { updateLineUp(dt: dt) }
-        let shownSoldiers = showLineUp ? lineUpSoldiers : game.soldiers.filter { !$0.kit.aboard }
+        if squadShowcase != nil { updateShowcase(dt: dt) }
+        let shownSoldiers = squadShowcase ?? (showLineUp ? lineUpSoldiers : game.soldiers.filter { !$0.kit.aboard })
         for s in shownSoldiers {
             followRemote(s, dt: dt)
             updatePose(s, dt: dt)
@@ -1341,7 +1417,7 @@ final class Presenter {
             deathCamT = 0
             spectated = nil
             freeCameraPlaced = false
-        } else if cameraSoldierOverride == nil && !showLineUp && !showMenuCamera {
+        } else if cameraSoldierOverride == nil && !staged && !showMenuCamera {
             deathCamT += dt
             let orbiting = deathCamT < Presenter.deathOrbitTime
             if spectateMode != .free {
@@ -1361,7 +1437,15 @@ final class Presenter {
         /// Looking out of the player's own head as they fall: their body is not drawn, as in life.
         var ownEyes = false
         var targetFov = fieldOfView
-        if showLineUp {
+        if squadShowcase != nil {
+            eye = showcaseOrigin + float3(0, 1.3, Presenter.showcaseDistance)
+            yaw = 0
+            pitch = -0.1
+            targetFov = 2 * atan(Presenter.showcaseTanHalfFov) * 180 / .pi
+            scopeFov = targetFov
+            firstPerson = false
+            viewer = nil
+        } else if showLineUp {
             eye = lineUpOrigin + float3(0, 1.35, Presenter.lineUpDistance)
             yaw = 0
             pitch = -0.11
@@ -1499,7 +1583,7 @@ final class Presenter {
             // The viewer's own body only casts a shadow: the lightest version does. Through a scope a soldier is as
             // large as one that much nearer, and gets the version that one would.
             let zoom = tan(scopeFov * .pi / 360) / tan(Presenter.defaultFieldOfView * .pi / 360)
-            let distance: Float? = showLineUp ? lineUpDetail : isViewer ? .greatestFiniteMagnitude : length(s.pos - eye) * Swift.min(zoom, 1)
+            let distance: Float? = staged ? lineUpDetail : isViewer ? .greatestFiniteMagnitude : length(s.pos - eye) * Swift.min(zoom, 1)
             var skin = SkinItem(matrix: root, palette: s.anim.palette, outfit: outfit(for: s, distance: distance),
                                 baked: baked, visibleInScene: !isViewer, dualQuaternion: true)
             // In a royale your squadmates have a faint teal outline, so you know them at a glance in a fight.
@@ -1552,7 +1636,7 @@ final class Presenter {
         }
 
         // Charge ---------------------------------------------------------------------------
-        if !showLineUp && (game.bombPlanted || game.bombDropped) {
+        if !staged && (game.bombPlanted || game.bombDropped) {
             let m = float4x4(translation: game.bombPos) * float4x4(rotationY: 0.5) * float4x4(scale: float3(repeating: 1.5))
             let vis = game.world.skyVisibility(at: game.bombPos + float3(0, 1.0, 0), samples: lightSamples)
             f.items.append(DrawItem(model: bombModel, matrix: m, baked: float4(0.2, 0.2, 0.2, vis * 0.9 + 0.05)))

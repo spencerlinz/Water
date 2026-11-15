@@ -67,11 +67,16 @@ struct MatchSettings: Codable, Equatable {
     /// The host's underdog bonus: a team that loses three rounds in a row has the most money there is for the next
     /// one. Off unless the host turns it on.
     var underdogBonus = false
+    /// Bots in a battle royale, besides the people: up to 300 alone; online the whole match holds `royaleOnlineMax`.
+    var royaleBots = 99
+    static let royaleBotsRange = 0...300
+    /// Online, soldiers are numbered in one byte (and a killer in a signed one), so a match holds at most this many.
+    static let royaleOnlineMax = 120
 
     var mapPick: MapPick { randomMap ? .random : .map(map) }
 
     private enum CodingKeys: String, CodingKey {
-        case map, bots, randomMap, pointsToWin, teamAllowance, underdogBonus
+        case map, bots, randomMap, pointsToWin, teamAllowance, underdogBonus, royaleBots
     }
 
     private static let key = "matchSettings"
@@ -105,6 +110,7 @@ extension MatchSettings {
         pointsToWin = try c.decodeIfPresent(Int.self, forKey: .pointsToWin) ?? 8
         teamAllowance = try c.decodeIfPresent(Int.self, forKey: .teamAllowance) ?? 2
         underdogBonus = try c.decodeIfPresent(Bool.self, forKey: .underdogBonus) ?? false
+        royaleBots = try c.decodeIfPresent(Int.self, forKey: .royaleBots) ?? 99
     }
 
     /// Can someone join `team`, with `people` already on each side not counting them? Joining the smaller side is

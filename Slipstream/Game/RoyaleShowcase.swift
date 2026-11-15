@@ -1,0 +1,37 @@
+import Foundation
+
+/// After a battle royale ends: the player's squad on show, then the champions, before the results.
+enum RoyaleShowcase {
+    /// Seconds after the end: a moment to take in the last fight, the player's squad, the champions, then results.
+    static let squadStart: Float = 2.5
+    static let championsStart: Float = 9
+    static let end: Float = 16
+
+    struct Shown {
+        var squad: Int
+        var champions: Bool
+        var title: String
+        var subtitle: String
+    }
+
+    /// What's on show `t` seconds after the match ended, or nil before it starts and once it's done. A squad that won
+    /// is shown once, as the champions.
+    static func shown(_ game: Game, _ r: RoyaleState, t: Float) -> Shown? {
+        guard t >= squadStart, t < end, let p = game.player else { return nil }
+        let winner = r.winnerSquad ?? -1
+        let place = Swift.max(p.kit.placement, 1)
+        if p.squad == winner {
+            return Shown(squad: winner, champions: true, title: "CHAMPIONS", subtitle: "YOUR SQUAD WON, 1ST OF \(r.squadCount)")
+        }
+        if t < championsStart {
+            return Shown(squad: p.squad, champions: false, title: "YOUR SQUAD", subtitle: "PLACED #\(place) OF \(r.squadCount)")
+        }
+        guard winner >= 0 else { return nil }
+        return Shown(squad: winner, champions: true, title: "CHAMPIONS", subtitle: "THE LAST SQUAD STANDING")
+    }
+
+    /// The squad's members, in id order.
+    static func members(_ game: Game, squad: Int) -> [Soldier] {
+        game.soldiers.filter { $0.squad == squad }
+    }
+}

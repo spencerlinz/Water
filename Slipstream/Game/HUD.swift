@@ -22,6 +22,8 @@ final class HUD {
     var mapPicture: () -> MTLTexture? = { nil }
     /// Royale: where squadmates died, and where enemies the squad killed spilled their kit, by soldier.
     var deathMarks: [Int: DeathMark] = [:]
+    /// After a royale: the squad on show and where each member stands on screen (fractions of the width).
+    var showcase: (shown: RoyaleShowcase.Shown, xs: [Float])?
     var wasAlive: [Bool] = []
     var lastRoyaleTime: Float = 0
     /// There's a chat to show: playing online, with it switched on.

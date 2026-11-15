@@ -56,6 +56,11 @@ enum RoyaleSim {
             let low = r.loot.filter { abs($0.pos.y - (map.world.terrain?.height($0.pos.x, $0.pos.z) ?? 0)) < 1.6 }.count
             print("loot: \(r.loot.count), on open squares \(open), near the ground \(low)")
         }
+        // The first ring, as it stands when everyone boards: where the bots are meant to land.
+        let firstRing = (center: r.nextCenter, radius: r.nextRadius)
+        var firstGround: [Int: float3] = [:]
+        // Where each bot was sent, to compare with where it came down.
+        let planned: [Int: float3] = Dictionary(uniqueKeysWithValues: game.soldiers.compactMap { s in s.kit.dropTarget.map { (s.id, $0) } })
         let dt: Float = 1 / 60
         var steps = 0
         var worst = 0.0, total = 0.0
@@ -72,10 +77,30 @@ enum RoyaleSim {
             worst = Swift.max(worst, b)
             if b > 0.004 { slowSteps += 1 }
             steps += 1
+            for s in game.soldiers where firstGround[s.id] == nil && !s.kit.aboard && s.onGround { firstGround[s.id] = s.pos }
             let nowLanded = game.soldiers.filter { !$0.kit.aboard && $0.onGround }.count
             if landed < nowLanded && nowLanded == game.soldiers.filter(\.alive).count && r.phase == .live && landed != -1 {
                 landed = -1
                 print(String(format: "%5.0fs  everyone has landed", r.time))
+                // Where each squad came down (the middle of its members' landings), and how spread out that is.
+                var squadAt: [float3] = []
+                for sq in 0..<r.squadCount {
+                    let mine = game.soldiers.filter { $0.squad == sq }.compactMap { firstGround[$0.id] }
+                    guard !mine.isEmpty else { continue }
+                    squadAt.append(mine.reduce(.zero, +) / Float(mine.count))
+                }
+                let inside = squadAt.filter { length(float2($0.x, $0.z) - firstRing.center) < firstRing.radius }.count
+                let gaps = squadAt.indices.map { i in squadAt.indices.filter { $0 != i }.map { length(squadAt[$0] - squadAt[i]) }.min() ?? 0 }.sorted()
+                let median = gaps.isEmpty ? 0 : gaps[gaps.count / 2]
+                let misses = planned.compactMap { id, p in firstGround[id].map { length(float2($0.x - p.x, $0.z - p.z)) } }.sorted()
+                let plannedSquads = (0..<r.squadCount).compactMap { sq in game.soldiers.first { $0.squad == sq }.flatMap { planned[$0.id] } }
+                let plannedGaps = plannedSquads.indices.map { i in plannedSquads.indices.filter { $0 != i }.map { length(plannedSquads[$0] - plannedSquads[i]) }.min() ?? 0 }.sorted()
+                if !misses.isEmpty && !plannedGaps.isEmpty {
+                    print(String(format: "       planned: nearest other squad median %.0f m; landed from its target: median %.0f m, 90%% within %.0f m",
+                                 plannedGaps[plannedGaps.count / 2], misses[misses.count / 2], misses[misses.count * 9 / 10]))
+                }
+                print(String(format: "       landings: %d of %d squads inside the first ring (r %.0f m); nearest other squad: closest %.0f m, median %.0f m",
+                             inside, squadAt.count, firstRing.radius, gaps.first ?? 0, median))
                 continue
             }
             if false {

@@ -567,43 +567,56 @@ extension Game {
     }
 
     /// Each bot squad picks a place to land; the player's squadmates go wherever the player goes.
+    ///
+    /// Bots land spread out over the first ring: the squads are placed one at a time, each on the building (a loot
+    /// spot indoors) inside the first ring and in gliding reach of the ship that is furthest from every squad already
+    /// placed, with a little pull toward hot places and guns so the big names aren't left empty.
     private func planDrops(_ r: RoyaleState) {
+        let ring = r.nextRadius > 1 ? (center: r.nextCenter, radius: r.nextRadius) : (center: r.center, radius: r.radius)
         let pois = r.layout.pois
-        guard !pois.isEmpty else { return }
-        // How many long guns lie about each place: a place with next to none isn't worth landing at.
-        var guns = [Float](repeating: 0, count: pois.count)
-        for (i, p) in pois.enumerated() {
-            let c = float3(p.center.x, world.terrain?.height(p.center.x, p.center.z) ?? p.center.y, p.center.z)
-            r.eachLoot(near: c, within: p.radius + 40) { j in
-                let it = r.loot[j]
-                if it.type == .gun && !WeaponDef.def(it.gun).isHandgun { guns[i] += 1 }
+        func heat(_ p: float3) -> Float {
+            var h: Float = 0
+            for poi in pois where length(float2(p.x - poi.center.x, p.z - poi.center.z)) < poi.radius {
+                h = Swift.max(h, Float(poi.tier))
             }
+            return h
         }
-        var squadsAt = [Int](repeating: 0, count: pois.count)
+        // Candidates: buildings' loot spots, inside the ring with a margin, in reach of the ship, a few thousand.
+        var candidates: [float3] = []
+        var heats: [Float] = []
+        let spots = r.layout.loot
+        let step = Swift.max(1, spots.count / 6000)
+        var i = r.rng.int(step)
+        while i < spots.count {
+            let spot = spots[i]
+            i += step
+            let p = spot.position
+            guard spot.building >= 0 else { continue }
+            guard length(float2(p.x, p.z) - ring.center) < ring.radius * 0.85, distanceFromShipLine(r, p) < 1300 else { continue }
+            candidates.append(p)
+            heats.append(heat(p))
+        }
+        if candidates.isEmpty {
+            // Nothing indoors in reach: the named places, as before.
+            candidates = pois.map(\.center)
+            heats = pois.map { Float($0.tier) }
+        }
+        guard !candidates.isEmpty else { return }
+        var nearest = [Float](repeating: 1e9, count: candidates.count)
         for sq in 0..<r.squadCount where !soldiers.contains(where: { $0.squad == sq && isHuman($0) }) {
-            // Weighted by how hot a place is, and only places the ship passes within gliding reach of; less for one
-            // with few guns, and for one other squads are already going to.
-            var choices: [(Int, Float)] = []
-            for (i, p) in pois.enumerated() {
-                let d = distanceFromShipLine(r, p.center)
-                guard d < 1300 else { continue }
-                choices.append((i, Float(1 + p.tier * 2) * (Swift.min(1, guns[i] / 10) + 0.1) / Float(1 + 2 * squadsAt[i])))
-            }
-            if choices.isEmpty { choices = pois.indices.map { ($0, 1) } }
-            let total = choices.reduce(0) { $0 + $1.1 }
-            var pick = r.rng.range(0, total)
-            var chosen = choices[0].0
-            for c in choices {
-                pick -= c.1
-                if pick <= 0 {
-                    chosen = c.0
-                    break
+            var best = 0
+            var bestScore = -Float.greatestFiniteMagnitude
+            for k in candidates.indices {
+                // Distance to the nearest squad already placed decides; a hot place counts for up to a quarter more.
+                let spread = Swift.min(nearest[k], ring.radius)
+                let score = spread * (1 + heats[k] * 0.12) + r.rng.float() * 10
+                if score > bestScore {
+                    bestScore = score
+                    best = k
                 }
             }
-            let poi = pois[chosen]
-            squadsAt[chosen] += 1
-            let a = r.rng.range(0, 2 * .pi)
-            let at = poi.center + float3(cos(a), 0, sin(a)) * r.rng.range(0, poi.radius * 0.6)
+            let at = candidates[best]
+            for k in candidates.indices { nearest[k] = Swift.min(nearest[k], length(candidates[k] - at)) }
             for s in soldiers where s.squad == sq {
                 let spread = float3(Float(s.id % 3) - 1, 0, Float((s.id / 3) % 3) - 1) * 9
                 s.kit.dropTarget = at + spread

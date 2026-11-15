@@ -248,6 +248,9 @@ final class GameView: MTKView, MTKViewDelegate {
     private var isOnline: Bool { netHost != nil || netClient != nil }
     /// How the last match in this lobby ended, for the host or someone playing alone. Clients hear it from the host.
     private var lastResult: (text: String, winner: Team?) = ("", nil)
+    /// Seconds since a royale ended, and the squad on show then.
+    private var royaleEndAge: Float = 0
+    private var showcasedSquad: Int?
     /// Why the player isn't on the team they asked for.
     private var lobbyNotice = ""
     /// What this player has earned across every match: kept on this Mac, beside the app.
@@ -857,6 +860,23 @@ final class GameView: MTKView, MTKViewDelegate {
 
     /// The royale map from above, made the first time it's wanted on each map.
     private var mapPictures: [MapID: MTLTexture] = [:]
+    /// After a royale: the player's squad on show, then the champions, then the results.
+    private func updateRoyaleShowcase(dt: Float) {
+        var shown: RoyaleShowcase.Shown?
+        if screen == .playing, game.isRoyale, game.matchOver, let r = game.royale {
+            royaleEndAge += dt
+            shown = RoyaleShowcase.shown(game, r, t: royaleEndAge)
+        } else {
+            royaleEndAge = 0
+        }
+        if shown?.squad != showcasedSquad || (shown == nil) != (presenter.squadShowcase == nil) {
+            showcasedSquad = shown?.squad
+            presenter.showSquad(shown.map { RoyaleShowcase.members(game, squad: $0.squad) })
+        }
+        let xs = (0..<3).map { presenter.showcaseScreenX($0) }
+        hud.showcase = shown.map { (shown: $0, xs: xs) }
+    }
+
     private func royaleMapPicture() -> MTLTexture? {
         guard game.royale != nil else { return nil }
         if let t = mapPictures[game.map.id] { return t }
@@ -868,8 +888,9 @@ final class GameView: MTKView, MTKViewDelegate {
     private func beginPlaying() {
         game.settings = settings
         if game.map.royale != nil {
-            // The big map is always a battle royale: 100 players in squads of three (two duos), the player leading the first.
-            game.setupRoyale(player: character, name: playerName, size: 3, players: Game.royalePlayers)
+            // The big maps are always a battle royale: the player and the bots chosen in the lobby, in squads of three
+            // (the last one or two short), the player leading the first.
+            game.setupRoyale(player: character, name: playerName, size: 3, players: 1 + settings.royaleBots)
             aimAssist.reset()
             presenter.showMenuCamera = false
             screen = .playing
@@ -1174,6 +1195,7 @@ final class GameView: MTKView, MTKViewDelegate {
         hud.chatShown = isOnline && chatVisible
         hud.chatDraft = chatInput
         presenter.showLineUp = screen == .characters
+        updateRoyaleShowcase(dt: dt)
         if view.drawableSize.height > 0 { presenter.lineUpAspect = Float(view.drawableSize.width / view.drawableSize.height) }
 
         // The locker's gun, drawn by itself: the one being looked at, or the one just out of a pack.
@@ -3584,7 +3606,25 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         ui.text("Lose 3 rounds in a row: $\(Game.maxMoney) each for a round.", rightX + 210, ry + 9, size: 13, color: float4(1, 1, 1, 0.55))
         ry += 38
-        if decides {
+        if case .map(let id) = shownPick, id.isRoyale {
+            // A battle royale: how many bots, in steps.
+            let most = isOnline ? MatchSettings.royaleOnlineMax - people.reduce(0, +) : MatchSettings.royaleBotsRange.upperBound
+            let count = decides ? Swift.min(settings.royaleBots, most) : Int(l?.botsAttackers ?? 0)
+            ui.text("BOTS", rightX, ry + 8, size: 15, color: label)
+            ui.text("\(count)", decides ? rightX + rightW - 150 : rightX + rightW, ry + 2, size: 26, align: decides ? .center : .right)
+            if decides {
+                for (i, step) in [-25, -5, 5, 25].enumerated() {
+                    let bx = rightX + rightW - 300 + Float(i < 2 ? i : i + 2) * 50
+                    if button(ui, step > 0 ? "+\(step)" : "\(step)", x: bx, y: ry, w: 46, h: 34, size: 15) {
+                        settings.royaleBots = Swift.min(Swift.max(count + step, MatchSettings.royaleBotsRange.lowerBound), most)
+                        saveSettings()
+                    }
+                }
+            }
+            ry += 26
+            let note = isOnline ? "Online matches hold up to \(MatchSettings.royaleOnlineMax) players." : "Up to \(MatchSettings.royaleBotsRange.upperBound), in squads of three."
+            ui.text(note, rightX, ry + 14, size: 13, color: float4(1, 1, 1, 0.55))
+        } else if decides {
             if button(ui, "BOTS: \(bots[0]) + \(bots[1])", x: rightX, y: ry, w: rightW, h: 40, size: 18) { openSubmenu(.bots, from: .lobby) }
         } else {
             ui.text("BOTS", rightX, ry + 8, size: 15, color: label)

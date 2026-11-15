@@ -145,6 +145,16 @@ enum RoyaleShots {
         snap("map_deaths", map: true)
         run(1500, until: { r.phase == .ended })
         run(1)
+        // The squads on show: the player's, then the champions (skipped if they're the same).
+        for t in [RoyaleShowcase.squadStart + 1, RoyaleShowcase.championsStart + 1] {
+            guard let shown = RoyaleShowcase.shown(game, r, t: t) else { continue }
+            presenter.showSquad(RoyaleShowcase.members(game, squad: shown.squad))
+            hud.showcase = (shown: shown, xs: (0..<3).map { presenter.showcaseScreenX($0) })
+            for _ in 0..<90 { presenter.buildFrame(frame, dt: 1 / 60) }
+            snap(shown.champions ? "showcase_champions" : "showcase_squad")
+        }
+        presenter.showSquad(nil)
+        hud.showcase = nil
         snap("results")
     }
 }
@@ -160,7 +170,7 @@ enum MatchBench {
         let items = MapBuilder.buildGeometry(map: map, renderer: renderer)
         let game = Game(map: map)
         game.playerAutopilot = true
-        game.setupRoyale(player: CharacterRoster.fallback, size: 3, players: Game.royalePlayers, seed: RoyaleSim.arg("--seed").flatMap(UInt64.init) ?? 5)
+        game.setupRoyale(player: CharacterRoster.fallback, size: 3, players: RoyaleSim.arg("--players").flatMap(Int.init) ?? Game.royalePlayers, seed: RoyaleSim.arg("--seed").flatMap(UInt64.init) ?? 5)
         let presenter = Presenter(game: game, renderer: renderer, staticItems: items)
         let hud = HUD(game: game)
         hud.inputName = { InputCode.label(ControlSettings().keyboardCode($0)) }

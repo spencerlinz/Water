@@ -5,6 +5,11 @@ import simd
 /// bottom left, guns and heals at the bottom right, and the full map on demand.
 extension HUD {
     func drawRoyale(_ ui: UIBatch, dt: Float, cameraYaw: Float, showMap: Bool) {
+        // A squad on show after the match: nothing else on screen.
+        if game.matchOver, let sc = showcase {
+            drawShowcase(ui, sc.shown, xs: sc.xs)
+            return
+        }
         guard let r = game.royale, let p = game.player else { return }
         let W = ui.size.x, H = ui.size.y
 
@@ -468,6 +473,25 @@ extension HUD {
     }
 
     // MARK: results
+
+    /// A squad on show: the title over them, and each one's name, kills and damage under where they stand.
+    private func drawShowcase(_ ui: UIBatch, _ shown: RoyaleShowcase.Shown, xs: [Float]) {
+        let W = ui.size.x, H = ui.size.y
+        let gold = float4(1, 0.82, 0.35, 1)
+        // Darken the top and bottom, like a stage.
+        ui.rect(0, 0, W, 130, float4(0, 0, 0, 0.45))
+        ui.rect(0, H - 190, W, 190, float4(0, 0, 0, 0.55))
+        ui.text(shown.title, W * 0.5, 26, size: 54, color: shown.champions ? gold : float4(1, 1, 1, 1), align: .center)
+        ui.text(shown.subtitle, W * 0.5, 88, size: 20, color: float4(1, 1, 1, 0.8), align: .center)
+        let members = RoyaleShowcase.members(game, squad: shown.squad)
+        for (i, s) in members.prefix(3).enumerated() where i < xs.count {
+            let x = xs[i] * W, y = H - 170
+            ui.text(s.name.uppercased(), x, y, size: 24, color: shown.champions ? gold : float4(1, 1, 1, 1), align: .center)
+            ui.text("\(s.kills) KILLS", x, y + 36, size: 17, align: .center)
+            ui.text("\(Int(s.matchDamage)) DAMAGE", x, y + 60, size: 15, color: float4(1, 1, 1, 0.7), align: .center)
+            if !s.alive { ui.text("FELL", x, y + 84, size: 13, color: float4(1, 1, 1, 0.45), align: .center) }
+        }
+    }
 
     private func drawResults(_ ui: UIBatch, _ r: RoyaleState, _ p: Soldier) {
         let W = ui.size.x, H = ui.size.y

@@ -12,6 +12,7 @@ CC BY 4.0 or CC0 is skipped.
 import json
 import os
 import sys
+import urllib.error
 import urllib.request
 
 MODELS = {
@@ -58,8 +59,9 @@ def get(url, token=None):
 
 def main():
     token = os.environ.get("SKETCHFAB_TOKEN", "").strip()
-    if not token:
-        sys.exit("Set SKETCHFAB_TOKEN to your Sketchfab API token (sketchfab.com/settings/password).")
+    if not token or token == "paste_your_token_here":
+        sys.exit("Set SKETCHFAB_TOKEN to your own Sketchfab API token: sign in at sketchfab.com, open\n"
+                 "https://sketchfab.com/settings/password and copy the \"API Token\" there into the command.")
     os.makedirs(OUT, exist_ok=True)
     for uid, what in MODELS.items():
         zip_path = os.path.join(OUT, f"{uid}.zip")
@@ -74,7 +76,14 @@ def main():
         meta = {"uid": uid, "name": info.get("name"), "author": (info.get("user") or {}).get("displayName"),
                 "author_url": (info.get("user") or {}).get("profileUrl"), "url": info.get("viewerUrl"),
                 "license": (info.get("license") or {}).get("label")}
-        links = json.loads(get(f"https://api.sketchfab.com/v3/models/{uid}/download", token))
+        try:
+            links = json.loads(get(f"https://api.sketchfab.com/v3/models/{uid}/download", token))
+        except urllib.error.HTTPError as e:
+            if e.code == 401:
+                sys.exit("Sketchfab refused the token (401): check it's the API Token from "
+                         "https://sketchfab.com/settings/password, copied whole.")
+            print(f"SKIPPED {what}: Sketchfab answered {e.code}")
+            continue
         gltf = links.get("gltf")
         if not gltf:
             print(f"SKIPPED {what}: no glTF download offered")

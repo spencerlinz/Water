@@ -89,7 +89,8 @@ extension BotBrain {
             if (lead === me || leadMind?.dropGun != nil) && r.localLeft >= 2 {
                 r.localLeft = 0
                 let centre = lead === me ? me.kit.dropTarget! : (leadMind?.dropArea ?? lead.kit.dropTarget ?? me.pos)
-                if let pick = pickLanding(g, r, around: centre, radius: lead === me ? 220 : 45) {
+                // Close round the planned spot: the plan has already spread the squads out over the ring.
+                if let pick = pickLanding(g, r, around: centre, radius: lead === me ? 80 : 45) {
                     royaleMind.dropGun = pick.gun
                     royaleMind.dropArea = lead === me ? r.loot[pick.gun].pos : leadMind?.dropArea
                     me.kit.dropTarget = pick.spot
@@ -141,8 +142,8 @@ extension BotBrain {
                 let o = r.loot[j]
                 if o.type == .gun && !WeaponDef.def(o.gun).isHandgun { near += 1 } else if o.type == .plate1 || o.type == .plate2 || o.type == .plate3 { near += 0.6 }
             }
-            let crowd = Float(others.filter { length(float2($0.x - it.pos.x, $0.z - it.pos.z)) < 60 }.count)
-            cands.append((i, near - crowd * 1.5 - d / 80))
+            let crowd = Float(others.filter { length(float2($0.x - it.pos.x, $0.z - it.pos.z)) < 100 }.count)
+            cands.append((i, near - crowd * 2.5 - d / 40))
         }
         for c in cands.sorted(by: { $0.score > $1.score }).prefix(6) {
             let p = r.loot[c.i].pos

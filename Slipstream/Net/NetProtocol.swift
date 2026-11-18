@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 31
+    static let version: UInt8 = 32
     static let maxPlayers = 32
 
     enum Kind: UInt8 {

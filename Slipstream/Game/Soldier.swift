@@ -302,7 +302,7 @@ struct WeaponDef {
     static let smg = WeaponDef(
         kind: .smg, name: "MP5 SMG", model: "mp5_smg",
         damage: 25, headMultiplier: 3.2, rangeFalloff: 0.1,
-        interval: 0.075, automatic: true, magazine: 30, reserve: 120,
+        interval: 0.06, automatic: true, magazine: 30, reserve: 120,
         reloadTime: 2.2, drawTime: 0.45, price: 1500,
         // Sprayed, it stays close to a line: about a third of the scatter, climb and wander it used to have.
         spreadBase: 0.0012, spreadMove: 0.0085, heatPerShot: 0.0009, heatMax: 0.0095, kick: 0.0016,

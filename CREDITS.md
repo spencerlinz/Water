@@ -40,7 +40,7 @@ when they are used: author, title, link and "CC BY 4.0" for each.
 The MP5 (`Assets/models/mp5_smg/`), M249 (`Assets/models/m249_lmg/`) and frag grenade (`Assets/models/frag_grenade/`) are modelled and textured from scratch by
 `Tools/blender/build_weapons.py`, which also prepares the three guns above.
 
-The sights a gun can be fitted with at a buy station (`Assets/models/optic_*`: holographic, red dot, 2x red dot, 3x prism and
+The sights a gun can be fitted with at a buy station (`Assets/models/optic_*`: holographic, red dot, and
 the handgun's small red dot) are modelled and textured from scratch by `Tools/build_optics.py`, and are CC0.
 
 Sound effects are synthesized in code at launch (`Strike/Engine/Audio.swift`).

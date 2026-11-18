@@ -418,7 +418,7 @@ enum FeatureTest {
             check("nor bought twice", !g.buy(mag1) && p.mods[0].magazine == 1)
             check("a match barrel hits 6% harder", g.buy(Game.modCode(slot: 0, part: .barrel, value: 1)) && abs(hurt(by: p) - plain * 1.06) < 0.01, "\(plain) then \(hurt(by: p))")
             check("a sight goes on the gun", g.buy(Game.modCode(slot: 0, part: .sight, value: Int(Sight.redDot2x.rawValue))) && p.mods[0].sight == .redDot2x && p.sight == .redDot2x)
-            check("and zooms and tightens the aim", p.aim.zoom == 0.5 && p.aim.spread < def.aim.spread && p.aim.sight.y > def.aim.sight.y + 0.03, "\(p.aim.zoom) \(p.aim.sight)")
+            check("and zooms and tightens the aim", p.aim.zoom == 0.5 && p.aim.spread < def.aim.spread && p.aim.sight.y > def.aim.sight.y + 0.01, "\(p.aim.zoom) \(p.aim.sight)")
             check("another sight takes its place", g.buy(Game.modCode(slot: 0, part: .sight, value: Int(Sight.holo.rawValue))) && p.mods[0].sight == .holo && p.aim.zoom == def.aim.zoom)
             check("the sidearm is worked on apart", g.buy(Game.modCode(slot: 1, part: .stock, value: 1)) && p.mods[1].stock == 1 && p.mods[0].stock == 0)
             check("a handgun takes only the small red dot", !g.buy(Game.modCode(slot: 1, part: .sight, value: Int(Sight.holo.rawValue)))

@@ -630,12 +630,7 @@ final class HUD {
         }
     }
 
-    /// How far up a magnified sight has to be for the eye to be at its eyepiece: from there the gun is out of sight
-    /// and the eyepiece is drawn here.
-    static let eyepieceAt: Float = 0.9
-
-    /// The reticle of a sight fitted to the gun: lit once the sight is at the eye, in the middle of its window. Through
-    /// a magnified one, the round eyepiece and the dark of the sight round it.
+    /// The reticle of a sight fitted to the gun: lit once the sight is at the eye, in the middle of its window.
     func drawReticle(_ ui: UIBatch, for p: Soldier) {
         let sight = p.sight
         guard sight != .iron, p.grenadeInHand == 0, p.throwT <= 0 else { return }
@@ -643,7 +638,6 @@ final class HUD {
         guard a > 0.01 else { return }
         let c = float2(ui.size.x * 0.5, ui.size.y * 0.5)
         let k = ui.size.y / 900
-        if sight.magnification > 1 && p.scoped && p.adsT >= HUD.eyepieceAt { drawEyepiece(ui, c, radius: ui.size.y * (sight == .redDot3x ? 0.36 : 0.4)) }
         let red = float4(1, 0.13, 0.08, a), glow = float4(1, 0.2, 0.1, 0.22 * a), hot = float4(1, 0.72, 0.6, a)
         switch sight {
         case .iron:
@@ -654,67 +648,14 @@ final class HUD {
             ui.disc(c, 5 * k, glow)
             ui.disc(c, 3 * k, red)
             ui.disc(c, 1.6 * k, hot)
-        case .redDot:
-            // A big round dot with a soft bloom, its middle burning nearly white.
+        case .redDot, .redDot2x, .redDot3x:
+            // A big round dot with a soft bloom, its middle burning nearly white: the same in every red dot.
             ui.disc(c, 11 * k, float4(1, 0.15, 0.08, 0.16 * a))
             ui.disc(c, 6.5 * k, glow)
             ui.disc(c, 4.2 * k, red)
             ui.disc(c, 2.4 * k, hot)
-        case .redDot2x:
-            ui.disc(c, 5 * k, glow)
-            ui.disc(c, 2.2 * k, red)
-            for d in [float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1)] {
-                let from = c + d * 12 * k, to = c + d * 24 * k
-                ui.line(from, to, 1.6 * k, red)
-            }
-        case .redDot3x:
-            // A chevron, its tip on the target, and a drop line under it for range.
-            let tip = c
-            ui.line(tip, tip + float2(-9, 11) * k, 2.2 * k, red)
-            ui.line(tip, tip + float2(9, 11) * k, 2.2 * k, red)
-            ui.disc(tip, 6 * k, glow)
-            ui.line(tip + float2(0, 18) * k, tip + float2(0, 60) * k, 1.4 * k, red)
-            for (i, y) in [Float(28), 38, 48, 58].enumerated() {
-                let w: Float = (i % 2 == 0 ? 7 : 4) * k
-                ui.line(tip + float2(-w, y * k), tip + float2(w, y * k), 1.3 * k, red)
-            }
         }
     }
-
-    /// What is seen at a magnified sight's eyepiece: the view inside a round field, a soft dark edge to it, the black
-    /// rubber of the eyecup round that, and only a dim blur of the world past it.
-    private func drawEyepiece(_ ui: UIBatch, _ c: float2, radius r: Float) {
-        let W = ui.size.x, H = ui.size.y
-        let dark = float4(0.01, 0.01, 0.012, 0.93)
-        // Outside the eyecup: dark, but not black, as the other eye sees past it.
-        ui.rect(0, 0, c.x - r * 1.3, H, dark)
-        ui.rect(c.x + r * 1.3, 0, W - c.x - r * 1.3, H, dark)
-        ui.rect(c.x - r * 1.3, 0, r * 2.6, c.y - r * 1.3, dark)
-        ui.rect(c.x - r * 1.3, c.y + r * 1.3, r * 2.6, H - c.y - r * 1.3, dark)
-        let n = 96
-        for i in 0..<n {
-            let a0 = Float(i) / Float(n) * 2 * .pi, a1 = Float(i + 1) / Float(n) * 2 * .pi
-            let d0 = float2(cos(a0), sin(a0)), d1 = float2(cos(a1), sin(a1))
-            // Between the field's edge and the square round it.
-            func edge(_ d: float2) -> float2 { d * r * 1.3 / Swift.max(abs(d.x), abs(d.y)) }
-            ui.quad(c + d0 * r * 1.08, c + edge(d0), c + edge(d1), c + d1 * r * 1.08, color: dark)
-        }
-        // The eyecup's rubber rim, then the field's edge fading into it.
-        ring(ui, c, r * 1.04, r * 0.08, float4(0.0, 0.0, 0.0, 1))
-        for (i, alpha) in [Float(0.55), 0.32, 0.16, 0.07].enumerated() {
-            ring(ui, c, r * (0.985 - Float(i) * 0.03), r * 0.032, float4(0, 0, 0, alpha))
-        }
-    }
-
-    private func ring(_ ui: UIBatch, _ c: float2, _ r: Float, _ width: Float, _ color: float4, segments: Int = 64) {
-        let r0 = r - width * 0.5, r1 = r + width * 0.5
-        for i in 0..<segments {
-            let a0 = Float(i) / Float(segments) * 2 * .pi, a1 = Float(i + 1) / Float(segments) * 2 * .pi
-            let d0 = float2(cos(a0), sin(a0)), d1 = float2(cos(a1), sin(a1))
-            ui.quad(c + d0 * r0, c + d0 * r1, c + d1 * r1, c + d1 * r0, color: color)
-        }
-    }
-
 
     func drawCrosshair(_ ui: UIBatch, for p: Soldier) {
         // Down the sights the sights are the crosshair.

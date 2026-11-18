@@ -27,8 +27,8 @@ enum Sight: UInt8, CaseIterable {
         case .iron: return "The gun's own sights."
         case .holo: return "A bright dot in a wide window: quick to find a target with."
         case .redDot: return "A clear red dot in an open frame. Tighter aimed."
-        case .redDot2x: return "Twice the zoom and tighter still. A little slower up."
-        case .redDot3x: return "Three times the zoom, for range. Slowest to bring up."
+        case .redDot2x: return "The open red dot with twice the zoom. Tighter still, a little slower up."
+        case .redDot3x: return "The open red dot with three times the zoom, for range. Slowest to bring up."
         }
     }
 
@@ -57,9 +57,9 @@ enum Sight: UInt8, CaseIterable {
         switch self {
         case .iron: return nil
         case .holo: return ("optic_holo", 0.047, 0.100)
-        case .redDot: return handgun ? ("optic_mini", 0.0178, 0.047) : ("optic_reddot", 0.044, 0.048)
-        case .redDot2x: return ("optic_reddot2x", 0.050, 0.156)
-        case .redDot3x: return ("optic_prism3x", 0.052, 0.142)
+        // The 2x and the 3x are the same open red dot: what they change is how close the view comes in, not what is
+        // in front of the eye.
+        case .redDot, .redDot2x, .redDot3x: return handgun ? ("optic_mini", 0.0178, 0.047) : ("optic_reddot", 0.044, 0.048)
         }
     }
 }
@@ -179,7 +179,8 @@ extension WeaponDef {
     }
 
     /// Aiming down this gun's sights with a sight fitted: the same gun, seen through the sight. The eye stays where
-    /// the stock puts it, except behind a magnified sight, which it has to come up close to.
+    /// the stock puts it on a handgun (a little closer in, to see the sight well), and a short way back from the
+    /// sight on everything else.
     func aim(with sight: Sight) -> Aim {
         var a = aim
         guard sight != .iron, sight.fits(self), let mount = opticMount, let optic = sight.optic(handgun: isHandgun) else { return a }
@@ -187,9 +188,8 @@ extension WeaponDef {
         a.sight = mount + float3(0, optic.height, 0)
         a.sightRise = 0
         if isHandgun {
-            a.eyeRelief = mount.x - eyeX
-        } else if sight.magnification > 1 {
-            a.eyeRelief = optic.length * 0.5 + 0.07
+            // Held out a little closer than the iron sights: the sight looks about a third bigger.
+            a.eyeRelief = (mount.x - eyeX) / 1.3
         } else {
             // A red dot or a holographic sight is looked through from the same short way back on every gun, so its
             // thin frame stands well out round the middle of the view with plenty of the world inside it, and the

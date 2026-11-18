@@ -1613,7 +1613,11 @@ final class Presenter {
             if v.scoped && v.weapon.hasScope && v.grenadeInHand == 0 && v.throwT <= 0 {
                 targetFov = 17
             } else {
-                targetFov = lerp(targetFov, targetFov * aim.zoom, smoothstep(0, 1, adsPose))
+                // A 2x or 3x red dot brings the whole view in by just that much, the sight's frame still round the
+                // middle of it as at 1x; iron sights and 1x sights narrow it a little.
+                let m = v.sight.magnification
+                let zoomed = m > 1 ? 2 * atan(tan(targetFov * .pi / 360) / m) * 180 / .pi : targetFov * aim.zoom
+                targetFov = lerp(targetFov, zoomed, smoothstep(0, 1, adsPose))
             }
         } else if !player.alive && cameraSoldierOverride == nil && deathCamT < Presenter.deathOrbitTime, let fallen = fallenEyes(player) {
             // Just killed: the view stays in their head and goes down with it, turning and tipping as it does. They
@@ -1826,10 +1830,8 @@ final class Presenter {
     }
 
     private func addViewModel(_ f: RenderFrame, soldier s: Soldier, dt frameDt: Float) {
-        // Knocked down there's no gun in hand, and through the scope it's out of sight, as it is once the eye is at a
-        // magnified sight's eyepiece (the HUD draws what is seen through it).
+        // Knocked down there's no gun in hand, and through the scope it's out of sight.
         guard !(s.scoped && s.weapon.hasScope && s.grenadeInHand == 0 && s.throwT <= 0), !s.kit.downed else { return }
-        guard !(s.scoped && s.sight.magnification > 1 && adsPose >= HUD.eyepieceAt) else { return }
         let w = s.heldWeapon
         let dt = Swift.min(frameDt, 1 / 20)
         if s !== vmSoldier {

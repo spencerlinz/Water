@@ -1457,6 +1457,16 @@ enum Headless {
             render("ads_jump_aimed_side", from: .pi / 2)
             model.onGround = true
             model.pos = spot
+            // A sidearm, aimed, standing.
+            model.give(.pistol)
+            model.slot = 1
+            model.drawT = 0
+            model.scoped = true
+            model.adsT = 1
+            step(60)
+            render("ads_pistol_aimed_side", from: .pi / 2)
+            render("ads_pistol_aimed_front", from: 0.55)
+            model.slot = 0
             model.scoped = false
             model.adsT = 0
         }

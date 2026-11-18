@@ -55,8 +55,14 @@ struct SoldierAnim {
     var zipW: Float = 0
     var skyW: Float = 0
     var swimW: Float = 0
+    /// How far up at the shoulder the gun is, aimed down its sights (eased), and the share of that the pose shows
+    /// (none while mantling, on a zipline, skydiving or swimming).
+    var aimW: Float = 0
+    var aimShown: Float = 0
 
     mutating func reset() {
+        aimW = 0
+        aimShown = 0
         slideW = 0
         mantleW = 0
         zipW = 0
@@ -573,6 +579,10 @@ final class Presenter {
         s.anim.skyW = damp(s.anim.skyW, state == .skydive && !s.motion.launching ? 1 : 0, 3, dt)
         s.anim.swimW = damp(s.anim.swimW, state == .swim ? 1 : 0, 6, dt)
         let slideW = s.anim.slideW, mantleW = s.anim.mantleW, zipW = s.anim.zipW, skyW = s.anim.skyW, swimW = s.anim.swimW
+        // Aimed down the sights: the gun comes up into the shoulder and the head down onto it, so others can see it.
+        let aiming = s.scoped && s.reloadT <= 0 && s.drawT <= 0 && s.grenadeInHand == 0 && s.throwT <= 0
+        s.anim.aimW = damp(s.anim.aimW, aiming ? 1 : 0, 14, dt)
+        s.anim.aimShown = s.anim.aimW * (1 - Swift.max(mantleW, zipW, skyW, swimW))
         let mantleU = s.motion.mantleTime > 0 ? saturate(s.motion.mantleT / s.motion.mantleTime) : 1
 
         // Rotate the pelvis into the travel direction and counter-rotate the spine so the chest stays on target.
@@ -692,9 +702,12 @@ final class Presenter {
         let kickAngle = s.anim.fireKick * 0.05
         let aimPitch = s.pitch + kickAngle
         let blade = Presenter.stanceBlade(s.heldWeapon)
+        // Aimed with a long gun, the chest leans in over it a little more.
+        // (A crouch is bent over already.)
+        let aimLean = s.heldWeapon.isHandgun ? 0 : -0.07 * s.anim.aimShown * (1 - s.crouch)
         for j in [a.spine1, a.spine2] {
             let parent = simd_quatf(s.anim.globals[a.parents[j]])
-            let lean = simd_quatf(angle: aimPitch * 0.35, axis: float3(0, 0, 1)) * simd_quatf(angle: blade * 0.5, axis: up)
+            let lean = simd_quatf(angle: aimPitch * 0.35 + aimLean, axis: float3(0, 0, 1)) * simd_quatf(angle: blade * 0.5, axis: up)
             pose.q[j] = simd_normalize(parent.inverse * lean * parent * pose.q[j])
             a.globals(from: pose, into: &s.anim.globals)
         }
@@ -702,6 +715,20 @@ final class Presenter {
             let parent = simd_quatf(s.anim.globals[a.parents[a.neck]])
             pose.q[a.neck] = simd_normalize(parent.inverse * simd_quatf(angle: -blade, axis: up) * parent * pose.q[a.neck])
             a.globals(from: pose, into: &s.anim.globals)
+        }
+        // Aimed, the head comes down onto the gun: with a long gun the chin drops and the head leans over onto the
+        // stock, the cheek on it and the right eye behind the sight; with a handgun the head just bows a little to it.
+        let aimW = s.anim.aimShown
+        if aimW > 0.001 {
+            let long = !s.heldWeapon.isHandgun
+            // A crouch has the head forward already: it needs much less to come down to the gun.
+            let nod = (long ? -0.42 : -0.1) * aimW * (1 - 0.75 * s.crouch), tilt = (long ? 0.26 : 0.0) * aimW
+            for j in [a.neck, a.head] {
+                let parent = simd_quatf(s.anim.globals[a.parents[j]])
+                let turn = simd_quatf(angle: nod * 0.5, axis: float3(0, 0, 1)) * simd_quatf(angle: tilt * 0.5, axis: float3(1, 0, 0))
+                pose.q[j] = simd_normalize(parent.inverse * turn * parent * pose.q[j])
+                a.globals(from: pose, into: &s.anim.globals)
+            }
         }
 
         // Arms: the gun is held out from the shoulders along the aim line, hands solved onto it.
@@ -1131,8 +1158,40 @@ final class Presenter {
             local += float3(-0.1, -0.18, 0)
         }
         local.x -= s.anim.fireKick * 0.035
-        return float4x4(translation: mid + aim.transformDir(local)) * aim
+        var at = mid + aim.transformDir(local)
+        let aimW = s.anim.aimShown
+        if aimW > 0.001 && s.grenadeInHand == 0 && s.throwT <= 0 {
+            // Aimed: the gun's line of sight runs through the right eye. A long gun slides along that line until the
+            // end of its stock is in the pocket of the right shoulder; a handgun is held out at arm's length.
+            let eye = (g[rig.head] * rig.invBind[rig.head]).transformPoint(Presenter.rightEye)
+            let sight = s.aim.sight
+            let forward = aim.transformDir(float3(1, 0, 0))
+            var aimed = eye - aim.transformDir(sight)
+            if w.isHandgun {
+                aimed += forward * 0.4
+            } else {
+                let pocket = g[rig.rArm].translation + forward * 0.06
+                let butt = aimed + aim.transformDir(float3(buttEnd(w), sight.y, 0))
+                aimed += forward * dot(pocket - butt, forward)
+            }
+            aimed -= forward * (s.anim.fireKick * 0.035)
+            at = simd_mix(at, aimed, float3(repeating: aimW))
+        }
+        return float4x4(translation: at) * aim
     }
+
+    /// The right eye in the bind pose, in the soldier's own space (x forward, z right): a little ahead of and above the
+    /// middle of the skull (`skullCentre`).
+    static let rightEye = float3(0.115, 1.70, 0.032)
+
+    /// How far back a gun's stock reaches, in weapon space: the rearmost of its points.
+    private func buttEnd(_ w: WeaponDef) -> Float {
+        if let x = buttEnds[w.kind] { return x }
+        let x = Presenter.weaponTriangles(w, models: renderer.models).map(\.x).min() ?? -0.3
+        buttEnds[w.kind] = x
+        return x
+    }
+    private var buttEnds: [WeaponKind: Float] = [:]
 
     /// A gun's model in a finish: the plain one for 0, or for a finish that isn't that gun's.
     func weaponModel(_ kind: WeaponKind, skin: UInt8) -> Model {

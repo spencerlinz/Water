@@ -421,10 +421,8 @@ enum FeatureTest {
             check("and zooms and tightens the aim", p.aim.zoom == 0.5 && p.aim.spread < def.aim.spread && p.aim.sight.y > def.aim.sight.y + 0.03, "\(p.aim.zoom) \(p.aim.sight)")
             check("another sight takes its place", g.buy(Game.modCode(slot: 0, part: .sight, value: Int(Sight.holo.rawValue))) && p.mods[0].sight == .holo && p.aim.zoom == def.aim.zoom)
             check("the sidearm is worked on apart", g.buy(Game.modCode(slot: 1, part: .stock, value: 1)) && p.mods[1].stock == 1 && p.mods[0].stock == 0)
-            check("a handgun takes no holographic, but a 2x or 3x on its slide", !g.buy(Game.modCode(slot: 1, part: .sight, value: Int(Sight.holo.rawValue)))
-                  && g.buy(Game.modCode(slot: 1, part: .sight, value: Int(Sight.redDot3x.rawValue))) && p.mods[1].sight == .redDot3x
-                  && WeaponDef.def(.pistol).aim(with: .redDot3x).zoom <= 1.0 / 3 + 1e-4)
-            check("and the small red dot", g.buy(Game.modCode(slot: 1, part: .sight, value: Int(Sight.redDot.rawValue))) && p.mods[1].sight == .redDot)
+            check("a handgun takes only the small red dot", !g.buy(Game.modCode(slot: 1, part: .sight, value: Int(Sight.holo.rawValue)))
+                  && g.buy(Game.modCode(slot: 1, part: .sight, value: Int(Sight.redDot.rawValue))) && p.mods[1].sight == .redDot)
             p.money = 16000
             for part in [GunPart.magazine, .barrel, .stock] {
                 for level in 1...3 { g.buy(Game.modCode(slot: 0, part: part, value: level)) }

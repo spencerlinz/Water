@@ -40,16 +40,15 @@ enum Sight: UInt8, CaseIterable {
         case .iron: return 0
         case .holo: return 450
         case .redDot: return w.isHandgun ? 300 : 350
-        case .redDot2x: return w.isHandgun ? 550 : 700
-        case .redDot3x: return w.isHandgun ? 800 : 1000
+        case .redDot2x: return 700
+        case .redDot3x: return 1000
         }
     }
 
-    /// A handgun takes the small red dot or a short 2x or 3x on its slide, but not the holographic; the marksman
-    /// rifle keeps its scope.
+    /// A handgun takes only the small red dot on its slide; the marksman rifle keeps its scope.
     func fits(_ w: WeaponDef) -> Bool {
         if w.kind == .marksman || w.kind == .frag { return self == .iron }
-        if w.isHandgun { return self != .holo }
+        if w.isHandgun { return self == .iron || self == .redDot }
         return true
     }
 
@@ -59,8 +58,8 @@ enum Sight: UInt8, CaseIterable {
         case .iron: return nil
         case .holo: return ("optic_holo", 0.047, 0.100)
         case .redDot: return handgun ? ("optic_mini", 0.0178, 0.047) : ("optic_reddot", 0.044, 0.048)
-        case .redDot2x: return handgun ? ("optic_pistol2x", 0.024, 0.082) : ("optic_reddot2x", 0.050, 0.156)
-        case .redDot3x: return handgun ? ("optic_pistol3x", 0.027, 0.088) : ("optic_prism3x", 0.052, 0.142)
+        case .redDot2x: return ("optic_reddot2x", 0.050, 0.156)
+        case .redDot3x: return ("optic_prism3x", 0.052, 0.142)
         }
     }
 }

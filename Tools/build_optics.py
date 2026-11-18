@@ -247,49 +247,6 @@ def mini_red_dot():
     return m, axis
 
 
-def pistol_2x():
-    """A 2x for a handgun's slide: a short, slim tube on one low clamp, with a small objective bell and an eyecup."""
-    m = Mesh()
-    axis = 0.024
-    tube(m, axis, -0.030, 0.022, 0.0105, 0.0088)
-    tube(m, axis, 0.022, 0.040, 0.0135, 0.0115)
-    lathe(m, [(0.022, 0.0105), (0.027, 0.0135)], ALU, centre=(axis, 0))
-    tube(m, axis, -0.042, -0.028, 0.0122, 0.0095, uv=RUBBER)
-    cylinder_y(m, (0.0, 0.0), 0.0058, axis + 0.009, axis + 0.0175, ALU)
-    cylinder_z(m, (0.0, axis), 0.0058, 0.009, 0.0175, ALU)
-    # One low clamp on the slide, with a ring round the tube at each end of it.
-    box(m, (-0.020, 0.0, -0.0105), (0.016, 0.0055, 0.0105), ALU)
-    box(m, (-0.016, 0.0055, -0.0065), (0.012, axis - 0.0095, 0.0065), ALU)
-    for x in (-0.012, 0.008):
-        lathe(m, [(x - 0.004, 0.0128), (x + 0.004, 0.0128)], ALU, centre=(axis, 0))
-        lathe(m, [(x + 0.004, 0.0128), (x + 0.004, 0.0105)], ALU, centre=(axis, 0))
-        lathe(m, [(x - 0.004, 0.0105), (x - 0.004, 0.0128)], ALU, centre=(axis, 0))
-    for x in (-0.017, 0.013):
-        cylinder_y(m, (x, 0.0), 0.0018, 0.0045, 0.0062, STEEL, sides=8)
-    return m, axis
-
-
-def pistol_3x():
-    """A 3x for a handgun's slide: a compact prism housing on its own low base, a short objective and eyepiece."""
-    m = Mesh()
-    axis = 0.027
-    box(m, (-0.020, axis - 0.0115, -0.0125), (0.012, axis + 0.0105, 0.0125), ALU)
-    box(m, (-0.018, axis + 0.0105, -0.0095), (0.010, axis + 0.0135, 0.0095), ALU)
-    tube(m, axis, 0.012, 0.022, 0.0110, 0.0092)
-    tube(m, axis, 0.022, 0.044, 0.0140, 0.0120)
-    lathe(m, [(0.022, 0.0110), (0.027, 0.0140)], ALU, centre=(axis, 0))
-    tube(m, axis, -0.036, -0.020, 0.0115, 0.0092)
-    tube(m, axis, -0.044, -0.033, 0.0125, 0.0094, uv=RUBBER)
-    cylinder_y(m, (-0.004, 0.0), 0.0060, axis + 0.0135, axis + 0.0195, ALU)
-    cylinder_z(m, (-0.004, axis), 0.0060, 0.0125, 0.0185, ALU)
-    cylinder_z(m, (-0.006, axis), 0.0075, -0.0195, -0.0125, ALU)
-    box(m, (-0.022, 0.0, -0.0105), (0.014, 0.0055, 0.0105), ALU)
-    box(m, (-0.018, 0.0055, -0.0090), (0.010, axis - 0.0110, 0.0090), ALU)
-    for x in (-0.017, 0.009):
-        cylinder_y(m, (x, 0.0), 0.0018, 0.0045, 0.0062, STEEL, sides=8)
-    return m, axis
-
-
 def pictures(out, name):
     size = 512
     rng = np.random.default_rng(11)
@@ -359,7 +316,7 @@ def write(name, mesh, axis):
 
 
 def main():
-    for name, make in [("optic_reddot", red_dot), ("optic_reddot2x", red_dot_2x), ("optic_prism3x", prism_3x), ("optic_holo", holo), ("optic_mini", mini_red_dot), ("optic_pistol2x", pistol_2x), ("optic_pistol3x", pistol_3x)]:
+    for name, make in [("optic_reddot", red_dot), ("optic_reddot2x", red_dot_2x), ("optic_prism3x", prism_3x), ("optic_holo", holo), ("optic_mini", mini_red_dot)]:
         mesh, axis = make()
         write(name, mesh, axis)
 

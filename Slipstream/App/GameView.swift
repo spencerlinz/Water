@@ -935,7 +935,9 @@ final class GameView: MTKView, MTKViewDelegate {
     private func playerCmd(dt: Float) -> UserCmd {
         let p = game.player!
         var cmd = UserCmd()
-        let scale = p.scoped ? sensitivity * 0.28 : sensitivity
+        // Through the scope, and down open sights, the view turns slower in step with how much narrower it is.
+        let aimScale = p.scoped && p.weapon.hasScope ? 0.28 : lerp(1, p.weapon.aim.zoom, presenter.adsPose)
+        let scale = sensitivity * aimScale
         var yaw = p.yaw
         var pitch = p.pitch
         let firing = isHeld(.fire) && !hud.showBuy
@@ -949,7 +951,7 @@ final class GameView: MTKView, MTKViewDelegate {
             let magnitude = length(padLook)
             var look = lookResponse(padLook)
             lookBoost = magnitude > 0.9 ? Swift.min(1, lookBoost + dt / 0.1) : Swift.max(0, lookBoost - dt * 8)
-            let rate = 3.6 * controls.padSensitivity * (p.scoped ? 0.32 : 1 + controls.fullStickBoost * lookBoost)
+            let rate = 3.6 * controls.padSensitivity * (p.scoped && p.weapon.hasScope ? 0.32 : lerp(1, p.weapon.aim.zoom, presenter.adsPose) * (1 + controls.fullStickBoost * lookBoost))
             if usingController {
                 let assist = aimAssist.update(game: game, me: p, strength: controls.aimAssistStrength, stickActive: magnitude > 0,
                                               moving: length(padMove) > 0.1, firing: firing, dt: dt)

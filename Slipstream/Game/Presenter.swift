@@ -147,6 +147,8 @@ final class Presenter {
     private var sprintPose: Float = 0
     private var stowPose: Float = 0
     private var slidePose: Float = 0
+    /// How far the first-person sights are up at the eye, 0 at the hip: the view's own, eased like the soldier's.
+    private(set) var adsPose: Float = 0
 
     // View model state
     private var vmPose: Pose
@@ -822,8 +824,10 @@ final class Presenter {
     private(set) var lastSupportMiss: Float = 0
 
     /// `grasp` closes the off hand's fingers round a long gun's handguard one by one; worth it only up close.
+    /// `wristBend` overrides how far the right wrist may bend in first person (the gun's own `viewWristBend`).
     private func holdWeapon(_ w: WeaponDef, gun: float4x4, leftPole: float3, rightPole: float3, firstPerson: Bool = false,
-                            grasp: Bool = true, pose: inout Pose, globals g: inout [float4x4]) {
+                            wristBend: Float? = nil, grasp: Bool = true, pose: inout Pose, globals g: inout [float4x4]) {
+        let wristBend = wristBend ?? w.viewWristBend
         let a = rig
         let grip = w.grip
         for f in closedHands[w.kind.rawValue] { pose.q[f.joint] = f.q }
@@ -836,9 +840,9 @@ final class Presenter {
         // from outside, a shoulder can't move, so other soldiers keep the plain solve.)
         let straight = a.straightForearm(hand: a.rHand, middle: a.rMiddle, index: a.rIndex, pinky: a.rPinky, fingers: rightFingers, thumbSide: rightThumb)
         let natural = normalize(g[a.rHand].translation - g[a.rFore].translation)
-        if firstPerson && acos(simd_clamp(dot(straight, natural), -1, 1)) > w.viewWristBend + 0.01 {
+        if firstPerson && acos(simd_clamp(dot(straight, natural), -1, 1)) > wristBend + 0.01 {
             let axis = cross(straight, natural)
-            let forearm = length_squared(axis) > 1e-10 ? simd_quatf(angle: w.viewWristBend, axis: normalize(axis)).act(straight) : straight
+            let forearm = length_squared(axis) > 1e-10 ? simd_quatf(angle: wristBend, axis: normalize(axis)).act(straight) : straight
             let upperLength = length(g[a.rFore].translation - g[a.rArm].translation)
             let elbow = rightWrist - forearm * length(g[a.rHand].translation - g[a.rFore].translation)
             let shoulder = elbow + normalize(g[a.rArm].translation - elbow) * upperLength
@@ -1488,7 +1492,15 @@ final class Presenter {
             let fast = saturate((length(v.vel) - 5) / 12) * 6 + (v.moveState == .slide ? 3 : 0)
             speedFov = damp(speedFov, v.scoped ? 0 : fast * speedFovScale, 5, dt)
             targetFov += speedFov
-            if v.scoped { targetFov = 17 }
+            // Down the sights the view narrows a little as they come up; the marksman's scope has its own.
+            let aim = v.weapon.aim
+            let raised = v.scoped && v.reloadT <= 0 && v.drawT <= 0 && v.grenadeInHand == 0 && v.throwT <= 0 && !v.kit.downed
+            adsPose = raised ? Swift.min(1, adsPose + dt / aim.time) : Swift.max(0, adsPose - dt / (aim.time * 0.8))
+            if v.scoped && v.weapon.hasScope && v.grenadeInHand == 0 && v.throwT <= 0 {
+                targetFov = 17
+            } else {
+                targetFov = lerp(targetFov, targetFov * aim.zoom, smoothstep(0, 1, adsPose))
+            }
         } else if !player.alive && cameraSoldierOverride == nil && deathCamT < Presenter.deathOrbitTime, let fallen = fallenEyes(player) {
             // Just killed: the view stays in their head and goes down with it, turning and tipping as it does. They
             // have no say in it and no gun in front of them. It leaves where they were looking over a quarter of a
@@ -1690,8 +1702,8 @@ final class Presenter {
     }
 
     private func addViewModel(_ f: RenderFrame, soldier s: Soldier, dt frameDt: Float) {
-        // Knocked down there's no gun in hand.
-        guard !s.scoped, !s.kit.downed else { return }
+        // Knocked down there's no gun in hand, and through the scope it's out of sight.
+        guard !(s.scoped && s.weapon.hasScope && s.grenadeInHand == 0 && s.throwT <= 0), !s.kit.downed else { return }
         let w = s.heldWeapon
         let dt = Swift.min(frameDt, 1 / 20)
         if s !== vmSoldier {
@@ -1755,11 +1767,16 @@ final class Presenter {
         kickMove.step(target: .zero, stiffness: 420, damping: 30, dt: dt)
         kickTurn.step(target: .zero, stiffness: 360, damping: 25, dt: dt)
 
-        var off = w.viewOffset + bob + kickMove.x
-        off += float3(-sway.x.x * 0.32, sway.x.y * 0.3 - landing * 0.025 + breath * 0.0018, 0)
-        var yawTilt = w.viewYaw + sway.x.x + kickTurn.x.x
-        var pitchTilt = w.viewPitch + sway.x.y + kickTurn.x.y + breath * 0.004 - landing * 0.03
-        var rollTilt = bobRoll + strafeRoll * 0.07 + sway.x.z + kickTurn.x.z * 0.6
+        // Down the sights: the gun comes up and in until the line through its sights runs straight out from the eye,
+        // and steadies; the bob, the sway and the kick's throw mostly go, the shove back of each shot stays.
+        let e = w.kind == .frag ? 0 : smoothstep(0, 1, adsPose)
+        let still = 1 - 0.85 * e
+        let (adsOff, adsPitch) = Presenter.sightPose(w)
+        var off = simd_mix(w.viewOffset, adsOff, float3(repeating: e)) + bob * still + kickMove.x * (1 - 0.55 * e)
+        off += float3(-sway.x.x * 0.32, sway.x.y * 0.3 - landing * 0.025 + breath * 0.0018, 0) * still
+        var yawTilt = lerp(w.viewYaw, 0, e) + (sway.x.x + kickTurn.x.x) * still
+        var pitchTilt = lerp(w.viewPitch, adsPitch, e) + (sway.x.y + kickTurn.x.y + breath * 0.004 - landing * 0.03) * still
+        var rollTilt = (bobRoll + strafeRoll * 0.07 + sway.x.z + kickTurn.x.z * 0.6) * still
         // Reload: lower and tilt the weapon, draw: raise from below.
         if s.reloadT > 0 {
             let total = s.reloadTime
@@ -1827,10 +1844,15 @@ final class Presenter {
         vmPose.t[rig.rFore] *= w.viewReach
         rig.globals(from: vmPose, into: &vmGlobals)
         let shoulderMid = (vmGlobals[rig.lArm].translation + vmGlobals[rig.rArm].translation) * 0.5
-        let rigRoot = cam * float4x4(rotationY: .pi / 2) * float4x4(translation: w.viewShoulders)
+        // Aimed, the shoulders settle back behind the gun: a handgun's arms reach straight out to it, a long gun's stock
+        // comes into the shoulder.
+        let aimedShoulders = w.viewShoulders + (w.isHandgun ? float3(-0.13, -0.05, 0) : float3(-0.05, 0.0, -0.01))
+        let rigRoot = cam * float4x4(rotationY: .pi / 2) * float4x4(translation: simd_mix(w.viewShoulders, aimedShoulders, float3(repeating: e)))
             * float4x4(rotationY: w.viewBlade) * float4x4(translation: -shoulderMid)
-        holdWeapon(w, gun: rigRoot.inverse * gunWorld, leftPole: w.viewLeftElbow,
-                   rightPole: w.viewRightElbow, firstPerson: true, pose: &vmPose, globals: &vmGlobals)
+        // A handgun at eye level is held out with the wrists cocked up a little, so the forearms come up to it from below
+        // rather than running straight back along the line of sight into the eye.
+        holdWeapon(w, gun: rigRoot.inverse * gunWorld, leftPole: w.viewLeftElbow, rightPole: w.viewRightElbow, firstPerson: true,
+                   wristBend: w.isHandgun ? lerp(w.viewWristBend, w.kind == .pistol ? 0.75 : 0.6, e) : w.viewWristBend, pose: &vmPose, globals: &vmGlobals)
         viewModelHands = (gunWorld, rigRoot, vmGlobals)
         // Pistols are held in both hands, the left cupped under the grip. A grenade is thrown with the right alone.
         let id = characterID(of: s)
@@ -1858,6 +1880,16 @@ final class Presenter {
             addFlash(to: &f.vmParticles, at: tip, size: size * randf(0.8, 1.3), right: right, up: up, color: float4(3.2, 2.2, 1.0, 0))
             f.lights.append(DynamicLight(position: s.eye + s.forward * 1.2, radius: 7, color: float3(6, 4, 2)))
         }
+    }
+
+    /// Where a gun goes in view space with its sights at the eye, and how far its muzzle tips up for the line through
+    /// its sights to run level: the grip's offset and the pitch, as `viewOffset` and `viewPitch` have them at the hip.
+    static func sightPose(_ w: WeaponDef) -> (offset: float3, pitch: Float) {
+        let aim = w.aim
+        let pitch = -atan(aim.sightRise)
+        let turn = float4x4(rotationY: .pi / 2) * float4x4(rotationZ: pitch)
+        let sight = turn.transformPoint(aim.sight)
+        return (float3(0, 0, -aim.eyeRelief) - sight, pitch)
     }
 
     private func subtreeMask(_ roots: [Int]) -> [Bool] {

@@ -14,7 +14,7 @@ extension HUD {
         let W = ui.size.x, H = ui.size.y
 
         if p.alive && !p.kit.aboard && !p.kit.downed {
-            if p.scoped { drawScope(ui) } else { drawCrosshair(ui, for: p) }
+            drawAim(ui, for: p)
         } else if !p.alive {
             drawSpectating(ui, dt: dt)
         }

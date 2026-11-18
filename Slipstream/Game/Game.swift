@@ -854,6 +854,9 @@ final class Game {
         s.drawT = Swift.max(0, s.drawT - dt)
         if !cmd.fire { s.shotIndex = 0 }
         let w = s.weapon
+        // The sights come up to the eye, or go back down: never while reloading, drawing or with a grenade in hand.
+        let raised = s.scoped && s.reloadT <= 0 && s.drawT <= 0 && s.grenadeInHand == 0 && s.throwT <= 0
+        s.adsT = raised ? Swift.min(1, s.adsT + dt / w.aim.time) : Swift.max(0, s.adsT - dt / (w.aim.time * 0.8))
 
         // Recoil and heat recover once the trigger is released.
         let recover = cmd.fire && s.cooldown < w.interval ? 0.0 : 1.0
@@ -899,6 +902,9 @@ final class Game {
             return
         }
 
+        // Aim down the sights (or through the scope). Asked for while reloading, the sights come up when it's done.
+        if cmd.scopeToggle { s.scoped.toggle() }
+
         if s.reloadT > 0 {
             s.reloadT -= dt
             if s.reloadT <= 0 && role != .client {
@@ -911,11 +917,6 @@ final class Game {
             s.triggerHeld = cmd.fire
             return
         }
-
-        if cmd.scopeToggle && w.kind == .marksman {
-            s.scoped.toggle()
-        }
-        if w.kind != .marksman { s.scoped = false }
 
         let wantsReload = cmd.reload && s.mag[s.slot] < s.magazineSize && s.reserve[s.slot] > 0
         if wantsReload {
@@ -944,20 +945,27 @@ final class Game {
 
     func startReload(_ s: Soldier) {
         s.reloadT = s.reloadTime
-        s.scoped = false
+        // The scope comes off the eye to work the bolt and load; open sights come back up after the reload.
+        if s.weapon.hasScope { s.scoped = false }
         onSound?(.reload(own: s === player))
         onNetEvent?(.reload(soldier: UInt8(s.id)))
     }
 
+    /// How far bullets follow the view's recoil: past it from the hip, onto it down the sights.
+    static func recoilFollow(adsT: Float) -> Float { lerp(1.6, 1.0, saturate(adsT)) }
+
     func currentSpread(_ s: Soldier) -> Float {
         let w = s.weapon
-        var spread = w.spreadBase
-        if w.kind == .marksman && s.scoped { spread = 0.0004 }
+        // Aimed, the sights tighten the scatter as they come up: the scope all at once, once it's at the eye.
+        let a = w.hasScope ? (s.scoped && s.adsT >= 1 ? 1 : 0) : s.adsT
+        let aim = w.aim
+        var spread = w.spreadBase * lerp(1, aim.spread, a)
+        if w.hasScope && a >= 1 { spread = 0.0004 }
         let speed = length(float2(s.vel.x, s.vel.z))
         let t = saturate((speed - 1.2) / 4.2)
-        spread += w.spreadMove * t * t
+        spread += w.spreadMove * t * t * lerp(1, aim.moveSpread, a)
         if !s.onGround { spread += w.spreadMove * 1.4 + (w.kind == .smg ? 0.008 : 0.03) }
-        spread += s.heat
+        spread += s.heat * lerp(1, aim.heat, a)
         if s.crouch > 0.5 { spread *= 0.75 }
         return spread
     }
@@ -973,17 +981,29 @@ final class Game {
         let rad = spread * sqrt(randf(0, 1))
         let yawOff = cos(ang) * rad
         let pitchOff = sin(ang) * rad
-        // Bullets land where the view recoil points, plus a bit more (it "climbs" past the crosshair).
-        let aimYaw = s.yaw + s.recoil.x * 1.6 + yawOff
-        let aimPitch = s.pitch + s.recoil.y * 1.6 + pitchOff
+        // From the hip, bullets land where the view recoil points plus a bit more (they "climb" past the crosshair).
+        // Down the sights they go where the sights point.
+        let aimed = s.adsT
+        let follow = Game.recoilFollow(adsT: aimed)
+        let aimYaw = s.yaw + s.recoil.x * follow + yawOff
+        let aimPitch = s.pitch + s.recoil.y * follow + pitchOff
         let dir = viewForward(yaw: aimYaw, pitch: aimPitch)
         let origin = s.eye
 
-        // Recoil grows: a straight climb then a side-to-side wander.
-        let n = Float(s.shotIndex)
-        s.recoil.y += w.kick * (n < 8 ? 1.0 : 0.25)
-        s.recoil.x += w.kick * 0.6 * (n < 4 ? randf(-0.3, 0.3) : sin(n * 0.55) * 1.3)
-        s.recoil.y = Swift.min(s.recoil.y, 0.14)
+        let n = s.shotIndex
+        if aimed >= 0.5 {
+            // Down the sights: the gun's own pattern, the same every time, give or take a little.
+            let step = w.aim.pattern.step(n) * (w.kick * w.aim.kick)
+            s.recoil.y += step.y * randf(0.93, 1.07)
+            s.recoil.x -= step.x + w.kick * w.aim.kick * randf(-0.06, 0.06)
+            s.recoil.y = Swift.min(s.recoil.y, 0.16)
+        } else {
+            // From the hip: a straight climb, then a loose side-to-side wander that's different every time.
+            let k = Float(n)
+            s.recoil.y += w.kick * (k < 8 ? 1.0 : 0.25)
+            s.recoil.x += w.kick * 0.6 * (k < 4 ? randf(-0.3, 0.3) : sin(k * 0.55) * 1.3 + randf(-0.35, 0.35))
+            s.recoil.y = Swift.min(s.recoil.y, 0.14)
+        }
         s.shotIndex += 1
         s.heat = Swift.min(s.heat + w.heatPerShot, w.heatMax)
         if w.kind == .marksman { s.scoped = false }

@@ -1712,6 +1712,20 @@ enum Headless {
             p.drawT = 0
             settle()
             shot("fp_\(name)")
+            if kind != .marksman {
+                // Down the sights, and the sights up close.
+                p.scoped = true
+                p.adsT = 1
+                settle()
+                shot("fp_\(name)_ads")
+                let fov = frame.vmFovY
+                frame.vmFovY = fov * 0.35
+                shot("fp_\(name)_ads_close", hud: false)
+                frame.vmFovY = fov
+                p.scoped = false
+                p.adsT = 0
+                settle()
+            }
             let def = WeaponDef.def(kind)
             if let s = section(def, at: def.support.x) {
                 print(String(format: "%@: at the support hand the gun spans y %.3f to %.3f and z %.3f to %.3f (support point y %.3f z %.3f)",
@@ -1742,6 +1756,37 @@ enum Headless {
                         print(String(format: "   %@ x %+.2f: y %.3f..%.3f z %+.3f..%+.3f", name, x, s.lo.x, s.hi.x, s.lo.y, s.hi.y))
                     }
                 }
+            }
+            if CommandLine.arguments.contains("--sights") {
+                // The top of the gun along its middle (a sight's width either side), a centimetre at a time: where the
+                // rear sight and the front post stand.
+                let t = tris(def)
+                var line = "\(name) top along the middle (x: y):"
+                for x in stride(from: Float(-0.30), through: def.muzzle.x + 0.005, by: 0.01) {
+                    var top = -Float.greatestFiniteMagnitude
+                    var i = 0
+                    while i + 2 < t.count {
+                        var pts: [float3] = []
+                        for (a, b) in [(t[i], t[i + 1]), (t[i + 1], t[i + 2]), (t[i + 2], t[i])] where (a.x - x) * (b.x - x) <= 0 && a.x != b.x {
+                            pts.append(a + (b - a) * ((x - a.x) / (b.x - a.x)))
+                        }
+                        if pts.count >= 2 {
+                            // The crossing segment, cut to the middle band.
+                            var (a, b) = (pts[0], pts[1])
+                            let band: Float = 0.006
+                            if a.z > b.z { swap(&a, &b) }
+                            if b.z >= -band && a.z <= band {
+                                let span = b.z - a.z
+                                let lo = span > 1e-6 ? a + (b - a) * Swift.max(0, (-band - a.z) / span) : a
+                                let hi = span > 1e-6 ? a + (b - a) * Swift.min(1, (band - a.z) / span) : b
+                                top = Swift.max(top, lo.y, hi.y)
+                            }
+                        }
+                        i += 3
+                    }
+                    if top > -1 { line += String(format: "  %+.2f: %.3f", x, top) }
+                }
+                print(line)
             }
             if let vm = presenter.viewModelHands {
                 let toWeapon = vm.gun.inverse * vm.rig

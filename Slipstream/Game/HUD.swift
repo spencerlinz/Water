@@ -167,11 +167,7 @@ final class HUD {
         }
         if p.alive {
             cueSubject = nil
-            if p.scoped {
-                drawScope(ui)
-            } else {
-                drawCrosshair(ui, for: p)
-            }
+            drawAim(ui, for: p)
             drawVitals(ui)
             drawAmmo(ui)
             drawInteraction(ui)
@@ -276,7 +272,7 @@ final class HUD {
     func drawSpectating(_ ui: UIBatch, dt: Float) {
         let W = ui.size.x, H = ui.size.y
         if spectate.mode == .firstPerson, let s = spectate.subject {
-            if s.scoped { drawScope(ui) } else { drawCrosshair(ui, for: s) }
+            drawAim(ui, for: s)
         }
         let change = "\(inputName(.spectateView)): \(spectate.mode.next.title.lowercased())"
         // Through someone's eyes, a neighbour's view can look much the same: say clearly that it changed.
@@ -626,14 +622,26 @@ final class HUD {
 
     // MARK: crosshair
 
+    /// The scope's view through the marksman rifle; otherwise the crosshair, fading as open sights come up to the eye.
+    func drawAim(_ ui: UIBatch, for p: Soldier) {
+        if p.scoped && p.weapon.hasScope && p.grenadeInHand == 0 && p.throwT <= 0 {
+            drawScope(ui)
+        } else {
+            drawCrosshair(ui, for: p)
+        }
+    }
+
     func drawCrosshair(_ ui: UIBatch, for p: Soldier) {
+        // Down the sights the sights are the crosshair.
+        let fade = p.scoped && p.grenadeInHand == 0 ? 1 - smoothstep(0.25, 0.75, p.adsT) : 1
+        guard fade > 0.01 else { return }
         let cx = ui.size.x * 0.5, cy = ui.size.y * 0.5
         let spread = game.currentSpread(p)
         let gap = 4 + spread * 620
         let len: Float = 8
         let t: Float = 2
-        let col = float4(0.45, 1.0, 0.55, 0.95)
-        let sh = float4(0, 0, 0, 0.55)
+        let col = float4(0.45, 1.0, 0.55, 0.95 * fade)
+        let sh = float4(0, 0, 0, 0.55 * fade)
         for (a, c) in [(1 as Float, sh), (0, col)] {
             let o = a
             let tt = t + a * 1.5

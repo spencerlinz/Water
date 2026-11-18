@@ -468,11 +468,17 @@ final class BotBrain {
         let to = aimPoint - me.eye
         let d = length(to)
         let wantYaw = atan2(-to.x, -to.z) + aimErr.x
-        let wantPitch = asin(to.y / d) + aimErr.y - me.recoil.y * skillAim.recoilControl
+        // The control is reckoned for the hip, where the bullets go 1.6 times the recoil; down the sights they go 1 times it.
+        let control = skillAim.recoilControl * Game.recoilFollow(adsT: me.adsT) / 1.6
+        let wantPitch = asin(to.y / d) + aimErr.y - me.recoil.y * control
         let turnRate = skillAim.turnRate
         turn(toYaw: wantYaw, toPitch: wantPitch, dt: dt, rate: turnRate)
 
-        if w.kind == .marksman && reaction < 0.15 && dist > 6 { wantsScope = !me.scoped; cmd.scopeToggle = wantsScope }
+        // The marksman scopes in for anything past arm's length; other guns come up to the eye for a fight at range,
+        // and go back to the hip when it's close.
+        let aimRange: Float = w.hasScope ? 6 : w.isHandgun ? 14 : 18
+        let wantAim = reaction < 0.15 && dist > aimRange && me.grenadeInHand == 0
+        if wantAim != me.scoped && (wantAim || dist < aimRange * 0.6) { wantsScope = wantAim; cmd.scopeToggle = true }
 
         // Fire control: wait for reaction, be on target, keep bursts controlled at range.
         let yawDelta = abs(wrapAngle(wantYaw - aimYaw))

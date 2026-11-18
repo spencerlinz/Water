@@ -1884,6 +1884,92 @@ enum FeatureTest {
         check("and nothing else gets through it", AppDelegate.inviteAddress(in: "slipstream://join/") == nil && AppDelegate.inviteAddress(in: "http://example.com") == nil
               && AppDelegate.inviteAddress(in: "slipstream://join/1.2.3.4/../x; rm") == "1.2.3.4")
 
+        // Aiming down the sights: every gun, its own recoil pattern aimed (the same every time), and from the hip a looser
+        // kick that's different each time.
+        do {
+            /// One magazine's worth (or 12 taps of a handgun) without pulling against it: the view's recoil after each shot.
+            func spray(_ kind: WeaponKind, aimed: Bool) -> [float2] {
+                let p = freshRound()
+                p.give(kind)
+                p.drawT = 0
+                p.recoil = .zero
+                p.heat = 0
+                if aimed {
+                    var c = UserCmd()
+                    c.scopeToggle = true
+                    step(c)
+                    step(frames: Int(WeaponDef.def(kind).aim.time * 60) + 3)
+                }
+                let w = WeaponDef.def(kind)
+                let shots = w.automatic ? Swift.min(w.magazine, 30) : 12
+                var path: [float2] = []
+                var last = p.mag[p.slot]
+                var frames = 0
+                while path.count < shots && frames < 60 * 20 {
+                    var c = UserCmd()
+                    c.fire = w.automatic || frames % Int(ceil(w.interval * 60) + 2) == 0
+                    step(c)
+                    frames += 1
+                    if p.mag[p.slot] < last { path.append(p.recoil * Game.recoilFollow(adsT: p.adsT)) }
+                    last = p.mag[p.slot]
+                }
+                step(frames: 30)
+                return path
+            }
+            for kind in [WeaponKind.rifle, .carbine, .smg, .machineGun, .pistol, .heavyPistol] {
+                let w = WeaponDef.def(kind)
+                let p = freshRound()
+                p.give(kind)
+                p.drawT = 0
+                p.vel = .zero
+                let hip = game.currentSpread(p)
+                var c = UserCmd()
+                c.scopeToggle = true
+                step(c)
+                step(frames: 2)
+                let early = p.adsT
+                step(frames: Int(w.aim.time * 60) + 3)
+                check("\(w.name) aims down its sights", p.scoped && early > 0 && early < 1 && p.adsT == 1, String(format: "%.2f then %.2f", early, p.adsT))
+                let aimed = game.currentSpread(p)
+                check("\(w.name) is tighter aimed", aimed < hip * 0.6, String(format: "%.4f against %.4f", aimed, hip))
+                p.reloadT = 0
+                p.mag[p.slot] = 1
+                var r = UserCmd()
+                r.reload = true
+                step(r)
+                check("\(w.name) lowers the sights to reload and keeps aiming", p.reloadT > 0 && p.scoped)
+                step(frames: Int(w.reloadTime * 60) + Int(w.aim.time * 60) + 4)
+                check("\(w.name) comes back up after the reload", p.adsT == 1)
+                step(c)
+                check("\(w.name) toggles back to the hip", !p.scoped)
+
+                let a1 = spray(kind, aimed: true), a2 = spray(kind, aimed: true)
+                let h1 = spray(kind, aimed: false), h2 = spray(kind, aimed: false)
+                let n = Swift.min(a1.count, a2.count, h1.count, h2.count)
+                func apart(_ x: [float2], _ y: [float2]) -> Float { (0..<n).map { length(x[$0] - y[$0]) }.max() ?? 0 }
+                let reach = a1.map { length($0) }.max() ?? 1
+                let aimedApart = apart(a1, a2) / reach, hipApart = apart(h1, h2) / Swift.max(h1.map { length($0) }.max() ?? 1, 1e-6)
+                check("\(w.name) aimed sprays follow the same pattern", n >= 10 && aimedApart < 0.15, String(format: "%d shots, %.0f%% apart", n, aimedApart * 100))
+                check("\(w.name) hip sprays differ more", w.automatic ? hipApart > aimedApart : true, String(format: "%.0f%% apart from the hip", hipApart * 100))
+                // For the pattern charts: where each shot of the aimed and hip sprays went, in degrees from the start.
+                func line(_ x: [float2]) -> String { x.map { String(format: "%.3f,%.3f", -$0.x * 180 / .pi, $0.y * 180 / .pi) }.joined(separator: " ") }
+                print("pattern \(kind) aimed \(line(a1))")
+                print("pattern \(kind) hip \(line(h1))")
+                print("pattern \(kind) hip2 \(line(h2))")
+            }
+            let p = freshRound()
+            p.give(.marksman)
+            p.drawT = 0
+            var c = UserCmd()
+            c.scopeToggle = true
+            step(c)
+            step(frames: 20)
+            c.scopeToggle = false
+            c.fire = true
+            step(c)
+            check("the marksman's scope still comes off the eye to work the bolt", !p.scoped)
+        }
+
         print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
         return failures == 0
     }

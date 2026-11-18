@@ -18,7 +18,7 @@ enum GameAction: String, CaseIterable, Codable {
         case .crouch: return "Crouch"
         case .sprint: return "Sprint"
         case .fire: return "Fire"
-        case .scope: return "Scope"
+        case .scope: return "Aim down sights"
         case .reload: return "Reload"
         case .use: return "Plant, defuse, pick up"
         case .drop: return "Drop weapon"

@@ -162,6 +162,94 @@ struct WeaponDef {
         float4x4(translation: -gripOffset) * modelRotation * float4x4(scale: float3(repeating: modelScale))
     }
 
+    /// A recoil pattern: each shot's kick in units of the gun's `kick`, as (rightward, upward). It is the same every
+    /// time, so it can be learned and pulled against. Past its end it goes round the last `loop` shots again.
+    struct RecoilPattern {
+        var steps: [float2]
+        var loop: Int
+
+        func step(_ n: Int) -> float2 {
+            guard !steps.isEmpty else { return .zero }
+            if n < steps.count { return steps[n] }
+            let loop = Swift.max(1, Swift.min(self.loop, steps.count))
+            return steps[steps.count - loop + (n - steps.count) % loop]
+        }
+
+        /// Runs of shots that each kick the same way: (how many, rightward, upward).
+        static func legs(_ legs: [(Int, Float, Float)], loop: Int) -> RecoilPattern {
+            RecoilPattern(steps: legs.flatMap { leg in Array(repeating: float2(leg.1, leg.2), count: leg.0) }, loop: loop)
+        }
+    }
+
+    /// Aiming down the sights.
+    struct Aim {
+        /// Seconds to bring the sights up to the eye.
+        var time: Float
+        /// The view's width aimed, as a fraction of its width at the hip (the scope sets its own).
+        var zoom: Float
+        /// The scatter aimed, as a fraction of the hip's: standing still, on the move, and from a long burst's heat.
+        var spread: Float
+        var moveSpread: Float
+        var heat: Float
+        /// The pattern's size against the hip kick, and the pattern.
+        var kick: Float
+        var pattern: RecoilPattern
+        /// The walk aimed, as a fraction of a jog.
+        var walk: Float
+        /// Where the eye goes behind the sights: a point on the line of sight in weapon space (at the rear sight, as high
+        /// as the front post's tip, which then sits in the middle of the view), and how far in front of the eye it is.
+        var sight: float3
+        var eyeRelief: Float
+        /// The line through the sights rises this much over the gun's own length axis (front sight above rear).
+        var sightRise: Float = 0
+    }
+
+    var aim: Aim {
+        switch kind {
+        case .rifle:
+            // The AK climbs hard for the first third of the magazine, then pulls right, swings left and wanders.
+            return Aim(time: 0.26, zoom: 0.72, spread: 0.22, moveSpread: 0.55, heat: 0.45, kick: 0.8,
+                       pattern: .legs([(1, 0, 1.0), (7, 0.08, 1.05), (4, 0.45, 0.6), (5, -0.65, 0.35), (6, 0.55, 0.3), (7, -0.45, 0.25)], loop: 13),
+                       walk: 0.58, sight: float3(0.20, 0.1445, 0), eyeRelief: 0.29)
+        case .carbine:
+            // The M4 goes mostly straight up, leaning a little left, then sways gently either way.
+            return Aim(time: 0.24, zoom: 0.72, spread: 0.22, moveSpread: 0.55, heat: 0.45, kick: 0.85,
+                       pattern: .legs([(1, 0, 1.0), (7, -0.08, 1.0), (6, -0.32, 0.55), (8, 0.35, 0.4), (8, -0.3, 0.35)], loop: 16),
+                       walk: 0.58, sight: float3(0.03, 0.1527, 0), eyeRelief: 0.16, sightRise: 0.025)
+        case .smg:
+            // The MP5 barely climbs: a short rise, a drift right, then a small side-to-side.
+            return Aim(time: 0.18, zoom: 0.8, spread: 0.3, moveSpread: 0.6, heat: 0.5, kick: 1.2,
+                       pattern: .legs([(1, 0, 1.0), (5, 0.1, 1.0), (6, 0.4, 0.7), (8, -0.4, 0.5), (10, 0.3, 0.45)], loop: 18),
+                       walk: 0.68, sight: float3(0.01, 0.163, 0), eyeRelief: 0.2)
+        case .machineGun:
+            // The SAW climbs steadily for a few seconds, then swings wide either way on the bipod-less hold.
+            return Aim(time: 0.4, zoom: 0.76, spread: 0.3, moveSpread: 0.6, heat: 0.5, kick: 0.75,
+                       pattern: .legs([(1, 0, 1.0), (9, 0.05, 0.9), (10, 0.55, 0.35), (10, -0.6, 0.25), (10, 0.5, 0.2)], loop: 20),
+                       walk: 0.5, sight: float3(0.03, 0.142, 0), eyeRelief: 0.22, sightRise: -0.016)
+        case .pistol:
+            // Each shot flips the muzzle up and a touch right; quick taps walk it up, then drift back left.
+            return Aim(time: 0.15, zoom: 0.86, spread: 0.4, moveSpread: 0.65, heat: 0.6, kick: 0.75,
+                       pattern: .legs([(1, 0.1, 1.0), (4, 0.15, 0.9), (6, -0.15, 0.8)], loop: 6),
+                       walk: 0.75, sight: float3(0.0, 0.078, 0), eyeRelief: 0.46)
+        case .heavyPistol:
+            // A big straight flip every shot, leaning right.
+            return Aim(time: 0.18, zoom: 0.84, spread: 0.35, moveSpread: 0.65, heat: 0.6, kick: 0.8,
+                       pattern: .legs([(1, 0.15, 1.0), (6, 0.22, 0.9)], loop: 6),
+                       walk: 0.72, sight: float3(-0.01, 0.103, 0), eyeRelief: 0.4)
+        case .marksman:
+            // The scope: its own view and a single heavy kick, and the bolt takes it off the eye.
+            return Aim(time: 0.22, zoom: 1, spread: 1, moveSpread: 1, heat: 1, kick: 1,
+                       pattern: .legs([(1, 0.05, 1.0)], loop: 1),
+                       walk: 0.55, sight: float3(0, 0.09, 0), eyeRelief: 0.1)
+        case .frag:
+            return Aim(time: 0.2, zoom: 1, spread: 1, moveSpread: 1, heat: 1, kick: 1, pattern: .legs([], loop: 1),
+                       walk: 1, sight: .zero, eyeRelief: 0.3)
+        }
+    }
+
+    /// The sight is a scope with its own view in place of the gun in hand.
+    var hasScope: Bool { kind == .marksman }
+
     static let all: [WeaponDef] = [pistol, rifle, marksman, carbine, smg, heavyPistol, machineGun, frag]
     static func def(_ k: WeaponKind) -> WeaponDef { all[k.rawValue] }
 
@@ -470,7 +558,11 @@ final class Soldier {
     var heat: Float = 0
     var recoil = float2.zero
     var shotIndex = 0
+    /// Aiming down the sights (looking through the scope, on the marksman rifle). It stays on through a reload, the gun
+    /// coming back up after it.
     var scoped = false
+    /// How far the sights are up, 0 at the hip to 1 at the eye.
+    var adsT: Float = 0
     var triggerHeld = false
 
     var hasBomb = false
@@ -596,6 +688,7 @@ final class Soldier {
         slot = newSlot
         reloadT = 0
         drawT = d.drawTime
+        scoped = false
     }
 
     func resetForRound(at spawn: float3, facing: Float) {
@@ -639,6 +732,7 @@ final class Soldier {
         recoil = .zero
         shotIndex = 0
         scoped = false
+        adsT = 0
         triggerHeld = false
         lastHitFrom = nil
         hurtFlash = 0

@@ -331,7 +331,8 @@ extension Game {
                 jump(s)
             } else {
                 var maxSpeed = s.motion.sprinting ? Move.sprintSpeed : Move.jogSpeed
-                if s.scoped { maxSpeed = Move.jogSpeed * 0.55 }
+                // Down the sights it's a steady walk, slower the heavier the gun.
+                if s.adsT > 0 { maxSpeed = lerp(maxSpeed, Move.jogSpeed * s.weapon.aim.walk, s.adsT) }
                 if s.crouch > 0.5 || cmd.crouch { maxSpeed = Move.crouchSpeed }
                 if s.motion.landPenalty > 0 { maxSpeed *= Move.landPenaltyScale }
                 // Friction, then the feet push toward the wanted speed.

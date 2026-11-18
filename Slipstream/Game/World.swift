@@ -246,6 +246,8 @@ final class World {
     /// Movement features the big map places: cables to ride and pads that launch soldiers into the sky.
     var ziplines: [Zipline] = []
     var jumpTowers: [JumpTower] = []
+    /// The leaves of the trees: seen through by nobody, though bullets pass (`Foliage`).
+    var foliage = Foliage()
     /// Lakes and rivers: deep water is swum, not walked.
     var water: [WaterBody] = []
     func waterLevel(_ x: Float, _ z: Float) -> Float? {

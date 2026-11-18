@@ -331,7 +331,8 @@ final class Game {
             s.matchDamage = 0
             s.matchHeadshots = 0
             s.primary = nil
-            s.gunLevel = [0, 0]
+            s.mods = [GunMods(), GunMods()]
+            s.classMods = [GunMods](repeating: GunMods(), count: 4)
             s.armor = 0
             s.alive = false
             if !s.isPlayer && !s.remoteControlled { s.wantedClass = botClass() }
@@ -494,10 +495,8 @@ final class Game {
             s.money -= Game.armorPrice
             s.armor = 100
         }
-        // Money to spare goes into the main gun, a step at a time.
-        while let t = upgradeTarget(s), t.slot == 0, s.slot == 0, s.money >= t.price + 2500, Int.random(in: 0..<3) > 0 {
-            _ = upgradeGun(s)
-        }
+        // Money to spare goes into the main gun, a part at a time.
+        if s.primary != nil { botGunsmith(s, slot: 0, keep: 2500) }
         // With the essentials paid for, grenades.
         while s.grenades < Game.maxGrenades && s.money >= Game.grenadePrice + 600 && Int.random(in: 0..<2) == 0 {
             s.money -= Game.grenadePrice
@@ -516,6 +515,12 @@ final class Game {
         if role == .client {
             // The host decides; its answer arrives with the next snapshot.
             pendingBuy = item
+            return true
+        }
+        if Game.decodeMod(item) != nil {
+            guard buyMod(p, code: item) else { return false }
+            if p === player { onSound?(.buy) }
+            onNetEvent?(.buy(soldier: UInt8(p.id)))
             return true
         }
         if mode == .royale {
@@ -547,8 +552,6 @@ final class Game {
             guard p.flashbangs < Game.maxFlashbangs, p.money >= Game.flashPrice else { return false }
             p.money -= Game.flashPrice
             p.flashbangs += 1
-        case 9:
-            guard upgradeGun(p) else { return false }
         default:
             return false
         }
@@ -856,7 +859,8 @@ final class Game {
         let w = s.weapon
         // The sights come up to the eye, or go back down: never while reloading, drawing or with a grenade in hand.
         let raised = s.scoped && s.reloadT <= 0 && s.drawT <= 0 && s.grenadeInHand == 0 && s.throwT <= 0
-        s.adsT = raised ? Swift.min(1, s.adsT + dt / w.aim.time) : Swift.max(0, s.adsT - dt / (w.aim.time * 0.8))
+        let upTime = s.aim.time
+        s.adsT = raised ? Swift.min(1, s.adsT + dt / upTime) : Swift.max(0, s.adsT - dt / (upTime * 0.8))
 
         // Recoil and heat recover once the trigger is released.
         let recover = cmd.fire && s.cooldown < w.interval ? 0.0 : 1.0
@@ -958,7 +962,7 @@ final class Game {
         let w = s.weapon
         // Aimed, the sights tighten the scatter as they come up: the scope all at once, once it's at the eye.
         let a = w.hasScope ? (s.scoped && s.adsT >= 1 ? 1 : 0) : s.adsT
-        let aim = w.aim
+        let aim = s.aim
         var spread = w.spreadBase * lerp(1, aim.spread, a)
         if w.hasScope && a >= 1 { spread = 0.0004 }
         let speed = length(float2(s.vel.x, s.vel.z))
@@ -993,15 +997,18 @@ final class Game {
         let n = s.shotIndex
         if aimed >= 0.5 {
             // Down the sights: the gun's own pattern, the same every time, give or take a little.
-            let step = w.aim.pattern.step(n) * (w.kick * w.aim.kick)
+            let aim = s.aim
+            let step = aim.pattern.step(n) * (w.kick * aim.kick)
             s.recoil.y += step.y * randf(0.93, 1.07)
-            s.recoil.x -= step.x + w.kick * w.aim.kick * randf(-0.06, 0.06)
+            s.recoil.x -= step.x + w.kick * aim.kick * randf(-0.06, 0.06)
             s.recoil.y = Swift.min(s.recoil.y, 0.16)
         } else {
-            // From the hip: a straight climb, then a loose side-to-side wander that's different every time.
+            // From the hip: a straight climb, then a loose side-to-side wander that's different every time. A recoil
+            // kit on the gun takes some of it out.
             let k = Float(n)
-            s.recoil.y += w.kick * (k < 8 ? 1.0 : 0.25)
-            s.recoil.x += w.kick * 0.6 * (k < 4 ? randf(-0.3, 0.3) : sin(k * 0.55) * 1.3 + randf(-0.35, 0.35))
+            let kick = w.kick * GunMods.hipKick[mods(of: s, firing: w).stock]
+            s.recoil.y += kick * (k < 8 ? 1.0 : 0.25)
+            s.recoil.x += kick * 0.6 * (k < 4 ? randf(-0.3, 0.3) : sin(k * 0.55) * 1.3 + randf(-0.35, 0.35))
             s.recoil.y = Swift.min(s.recoil.y, 0.14)
         }
         s.shotIndex += 1
@@ -1096,7 +1103,7 @@ final class Game {
     func applyDamage(_ v: Soldier, from s: Soldier, weapon w: WeaponDef, zone: Int, distance: Float, dir: float3) {
         // A royale has its own numbers: fights there are against health and a shield, and last longer.
         let royaleStats = mode == .royale ? w.royale : nil
-        var dmg = (royaleStats?.damage ?? w.damage) * Game.damageScale(level: gunLevel(of: s, firing: w)) * Swift.max(0.4, 1 - w.rangeFalloff * distance / 10)
+        var dmg = (royaleStats?.damage ?? w.damage) * GunMods.damageScales[mods(of: s, firing: w).barrel] * Swift.max(0.4, 1 - w.rangeFalloff * distance / 10)
         switch zone {
         case 0: dmg *= royaleStats?.head ?? w.headMultiplier
         case 2: dmg *= 0.75
@@ -1171,7 +1178,7 @@ final class Game {
                 award(s, .kill)
                 if headshot { award(s, .headshot) }
             }
-            if isEnemy(s, v) { pay(s, mode == .royale ? Royale.killPay : reward ?? s.weapon.killReward, .kill) }
+            if isEnemy(s, v) { pay(s, mode == .royale ? Royale.killPay : mode == .territory ? Game.territoryKillPay : reward ?? s.weapon.killReward, .kill) }
             if s === player { onSound?(.kill) }
             killFeed.append(KillEntry(killer: s.name, killerTeam: s.team, victim: v.name, victimTeam: v.team, weapon: weapon, headshot: headshot))
             // Ten in a row without dying, in a territory match, earns a flashbang: said after the kill that did it.

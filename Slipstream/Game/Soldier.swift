@@ -513,17 +513,19 @@ final class Soldier {
     var advancesTaken = 0
     /// A bigger magazine for the primary, from upgrades. 0 leaves it as the gun comes.
     var bigMagazine = 0
-    /// How many times each gun has been upgraded in a charge match, by slot: the main gun, then the sidearm. It is
-    /// the gun's, and goes where the gun goes (`Game.upgradeGun`).
-    var gunLevel = [0, 0]
+    /// What the gunsmith has done to each gun, by slot: the main gun, then the sidearm. It is the gun's, and goes
+    /// where the gun goes (`Game.buyMod`).
+    var mods = [GunMods(), GunMods()]
+    /// Territory: the work done on each class's gun, fitted to it each time it is handed out.
+    var classMods = [GunMods](repeating: GunMods(), count: 4)
     var magazineSize: Int { magazineSize(of: slot) }
     /// What the magazine of the gun in a slot holds, whichever is in hand.
     func magazineSize(of slot: Int) -> Int {
         if slot == 0 {
-            if bigMagazine > 0 { return bigMagazine }
-            return Game.upgradedMagazine(primary.map { WeaponDef.def($0).magazine } ?? 0, level: gunLevel[0])
+            let base = bigMagazine > 0 ? bigMagazine : primary.map { WeaponDef.def($0).magazine } ?? 0
+            return Game.moddedMagazine(base, level: mods[0].magazine)
         }
-        return Game.upgradedMagazine(WeaponDef.def(sidearm).magazine, level: gunLevel[1])
+        return Game.moddedMagazine(WeaponDef.def(sidearm).magazine, level: mods[1].magazine)
     }
     /// Seconds since they died, and whether a wave of the returning dead went without them: see `Game.deathWatch`.
     var deadFor: Float = 0
@@ -589,7 +591,7 @@ final class Soldier {
     /// Empties a slot and puts the other weapon in hand.
     func remove(slot removed: Int) {
         if removed == 0 { primary = nil } else { hasSidearm = false }
-        gunLevel[removed] = 0
+        mods[removed] = GunMods()
         mag[removed] = 0
         reserve[removed] = 0
         reloadT = 0
@@ -603,10 +605,10 @@ final class Soldier {
     }
 
     /// Takes a specific gun, with the ammunition it was found with, and readies it.
-    func equip(_ k: WeaponKind, mag newMag: Int, reserve newReserve: Int, level: Int = 0) {
+    func equip(_ k: WeaponKind, mag newMag: Int, reserve newReserve: Int, mods newMods: GunMods = GunMods()) {
         let d = WeaponDef.def(k)
         let newSlot = d.isHandgun ? 1 : 0
-        gunLevel[newSlot] = level
+        mods[newSlot] = newMods
         if d.isHandgun {
             sidearm = k
             hasSidearm = true
@@ -681,7 +683,7 @@ final class Soldier {
         } else {
             primary = k
         }
-        gunLevel[newSlot] = 0
+        mods[newSlot] = GunMods()
         mag[newSlot] = d.magazine
         reserve[newSlot] = d.reserve
         guard draw else { return }
@@ -706,7 +708,7 @@ final class Soldier {
             // Dead soldiers lose their kit.
             primary = nil
             sidearm = .pistol
-            gunLevel = [0, 0]
+            mods = [GunMods(), GunMods()]
             armor = 0
             grenades = 0
             flashbangs = 0

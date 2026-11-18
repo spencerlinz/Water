@@ -62,6 +62,10 @@ if let i = arguments.firstIndex(of: "--skin-shots"), i + 1 < arguments.count {
     Headless.skinShots(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--buy-shots"), i + 1 < arguments.count {
+    BuyShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--fp-shots"), i + 1 < arguments.count {
     Headless.fpShots(directory: arguments[i + 1])
     exit(0)

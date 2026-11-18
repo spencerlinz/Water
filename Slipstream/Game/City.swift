@@ -604,12 +604,13 @@ final class CityModel {
         float4x4(translation: t.position) * float4x4(rotationY: t.yaw) * float4x4(scale: float3(repeating: t.scale))
     }
 
-    /// Registers all collision with a world: every solid box, and a trunk for each tree.
+    /// Registers all collision with a world: every solid box, and a trunk for each tree, and its leaves for sight.
     func addCollision(to world: World) {
         for b in boxes where b.flags & CityBox.solid != 0 {
             world.addSolid(b.aabb, metal: b.mat.isMetal)
         }
         for t in trees {
+            world.foliage.addTree(TreeSpecies(rawValue: t.kind) ?? .liveOak, at: t.position, scale: t.scale)
             guard let trunk = (TreeSpecies(rawValue: t.kind) ?? .liveOak).trunk else { continue }
             let r = trunk.radius * t.scale, h = trunk.height * t.scale
             world.addSolid(AABB(min: t.position - float3(r, 0.3, r), max: t.position + float3(r, h, r)))

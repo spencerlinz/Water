@@ -11,8 +11,8 @@ struct WorldWeapon {
     var yaw: Float
     var bornAt: Float
     var droppedBy: Int
-    /// How many times it has been upgraded: it keeps that on the ground.
-    var level = 0
+    /// What the gunsmith did to it: it keeps that on the ground.
+    var mods = GunMods()
 }
 
 extension Game {
@@ -21,11 +21,11 @@ extension Game {
     static let walkOverReach: Float = 0.9
 
     /// Puts a gun on the ground near `p`. The oldest goes if the world is full.
-    func spawnWorldWeapon(_ kind: WeaponKind, mag: Int, reserve: Int, near p: float3, yaw: Float, droppedBy: Int, level: Int = 0) {
+    func spawnWorldWeapon(_ kind: WeaponKind, mag: Int, reserve: Int, near p: float3, yaw: Float, droppedBy: Int, mods: GunMods = GunMods()) {
         let ground = world.groundHeight(at: p + float3(0, 0.6, 0))
         nextWorldWeaponId &+= 1
         worldWeapons.append(WorldWeapon(id: nextWorldWeaponId, kind: kind, mag: mag, reserve: reserve,
-                                        pos: float3(p.x, ground, p.z), yaw: yaw, bornAt: time, droppedBy: droppedBy, level: level))
+                                        pos: float3(p.x, ground, p.z), yaw: yaw, bornAt: time, droppedBy: droppedBy, mods: mods))
         if worldWeapons.count > Game.maxWorldWeapons { worldWeapons.removeFirst(worldWeapons.count - Game.maxWorldWeapons) }
         worldWeaponRevision &+= 1
     }
@@ -49,7 +49,7 @@ extension Game {
         let slot = s.slot
         let kind = s.weapon.kind
         let target = tossTarget(s)
-        spawnWorldWeapon(kind, mag: s.mag[slot], reserve: s.reserve[slot], near: target, yaw: s.yaw + randf(-0.5, 0.5), droppedBy: s.id, level: s.gunLevel[slot])
+        spawnWorldWeapon(kind, mag: s.mag[slot], reserve: s.reserve[slot], near: target, yaw: s.yaw + randf(-0.5, 0.5), droppedBy: s.id, mods: s.mods[slot])
         s.remove(slot: slot)
         return true
     }
@@ -61,7 +61,7 @@ extension Game {
         guard slot == 0 ? s.hasPrimary : s.hasSidearm else { return }
         let old = slot == 0 ? s.primary! : s.sidearm
         spawnWorldWeapon(old, mag: s.mag[slot], reserve: s.reserve[slot], near: tossTarget(s), yaw: s.yaw + randf(-0.5, 0.5),
-                         droppedBy: s.id, level: s.gunLevel[slot])
+                         droppedBy: s.id, mods: s.mods[slot])
     }
 
     /// A dying soldier lets go of their best gun.
@@ -70,7 +70,7 @@ extension Game {
         guard slot == 0 || s.hasSidearm else { return }
         let kind = slot == 0 ? s.primary! : s.sidearm
         spawnWorldWeapon(kind, mag: s.mag[slot], reserve: s.reserve[slot],
-                         near: s.pos + float3(randf(-0.4, 0.4), 0, randf(-0.4, 0.4)), yaw: randf(0, 2 * .pi), droppedBy: s.id, level: s.gunLevel[slot])
+                         near: s.pos + float3(randf(-0.4, 0.4), 0, randf(-0.4, 0.4)), yaw: randf(0, 2 * .pi), droppedBy: s.id, mods: s.mods[slot])
         s.remove(slot: slot)
     }
 
@@ -102,9 +102,9 @@ extension Game {
         let occupied = slot == 0 ? s.hasPrimary : s.hasSidearm
         if occupied {
             let old = slot == 0 ? s.primary! : s.sidearm
-            spawnWorldWeapon(old, mag: s.mag[slot], reserve: s.reserve[slot], near: s.pos + float3(0.2, 0, 0.2), yaw: s.yaw + 1.2, droppedBy: s.id, level: s.gunLevel[slot])
+            spawnWorldWeapon(old, mag: s.mag[slot], reserve: s.reserve[slot], near: s.pos + float3(0.2, 0, 0.2), yaw: s.yaw + 1.2, droppedBy: s.id, mods: s.mods[slot])
         }
-        s.equip(w.kind, mag: w.mag, reserve: w.reserve, level: mode == .charge ? w.level : 0)
+        s.equip(w.kind, mag: w.mag, reserve: w.reserve, mods: w.mods)
         if s === player { onSound?(.pickup) }
         onNetEvent?(.pickup(soldier: UInt8(s.id)))
     }

@@ -295,7 +295,7 @@ final class BotBrain {
             let isCurrent = e === target
             // Fairly wide vision cone; awareness beyond it only at very short range.
             if !isCurrent && facing < 0.28 && dist > 3.5 { continue }
-            if world(game).lineOfSight(eye, e.headCenter) || world(game).lineOfSight(eye, e.chest) {
+            if world(game).canSee(eye, e.headCenter) || world(game).canSee(eye, e.chest) {
                 // Someone still on their feet is the danger; a downed enemy is finished off when nobody else is about.
                 let score = dist - (isCurrent ? 12 : 0) - facing * 6 + (e.kit.downed ? 40 : 0)
                 if score < bestScore {

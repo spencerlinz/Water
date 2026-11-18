@@ -51,7 +51,7 @@ final class AimAssist {
         }
         candidates.sort { $0.err < $1.err }
         // Never through a wall: only an enemy who can actually be seen counts.
-        guard let t = candidates.prefix(3).first(where: { game.world.lineOfSight(eye, $0.soldier.headCenter) || game.world.lineOfSight(eye, $0.soldier.chest) }) else {
+        guard let t = candidates.prefix(3).first(where: { game.world.canSee(eye, $0.soldier.headCenter) || game.world.canSee(eye, $0.soldier.chest) }) else {
             reset()
             return out
         }

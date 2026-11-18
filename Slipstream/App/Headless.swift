@@ -1464,8 +1464,8 @@ enum Headless {
         let frame = RenderFrame()
         // A sheet for each gun: as it comes, then in each finish.
         for (sheet, kind) in WeaponSkin.guns.enumerated() {
-            var shown: [(id: String, kind: WeaponKind, skin: UInt8, turn: Float)] = [("gun \(kind.rawValue)", kind, 0, 0.3)]
-            for skin in WeaponSkin.skins(for: kind) { shown.append(("skin \(skin.id)", kind, skin.id, 0.3)) }
+            var shown: [(id: String, kind: WeaponKind, skin: UInt8, turn: Float, mods: GunMods)] = [("gun \(kind.rawValue)", kind, 0, 0.3, GunMods())]
+            for skin in WeaponSkin.skins(for: kind) { shown.append(("skin \(skin.id)", kind, skin.id, 0.3, GunMods())) }
             presenter.showcases = shown
             presenter.buildFrame(frame, dt: 1 / 60)
             let rows = (shown.count + 2) / 3
@@ -1725,6 +1725,28 @@ enum Headless {
                 p.scoped = false
                 p.adsT = 0
                 settle()
+                if CommandLine.arguments.contains("--optics") {
+                    // Each sight that fits it: on the gun at the hip, then down it, and down it close up.
+                    let slot = WeaponDef.def(kind).isHandgun ? 1 : 0
+                    for sight in Sight.allCases where sight != .iron && sight.fits(WeaponDef.def(kind)) {
+                        p.mods[slot].sight = sight
+                        let tag = "\(name)_\(sight)"
+                        settle()
+                        shot("fp_\(tag)")
+                        p.scoped = true
+                        p.adsT = 1
+                        settle()
+                        shot("fp_\(tag)_ads")
+                        let fov = frame.vmFovY
+                        frame.vmFovY = fov * 0.35
+                        shot("fp_\(tag)_ads_close", hud: false)
+                        frame.vmFovY = fov
+                        p.scoped = false
+                        p.adsT = 0
+                    }
+                    p.mods[slot] = GunMods()
+                    settle()
+                }
             }
             let def = WeaponDef.def(kind)
             if let s = section(def, at: def.support.x) {

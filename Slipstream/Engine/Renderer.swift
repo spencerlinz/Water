@@ -43,7 +43,7 @@ struct PortraitRequest {
 /// about one unit long, facing the camera side on.
 struct ShowcaseRequest {
     var id: String
-    var item: DrawItem
+    var items: [DrawItem]
 }
 
 struct DynamicLight {
@@ -472,6 +472,11 @@ final class Renderer {
         return t
     }
 
+    static let showcaseEye = float3(0, 0.12, 1.78)
+    static let showcaseProjection = float4x4.perspective(fovY: 20 * .pi / 180, aspect: Float(showcaseSize.width) / Float(showcaseSize.height), near: 0.05)
+    /// Where a showcase's camera puts a point: the picture's whole width and height are -1 to 1.
+    static var showcaseViewProj: float4x4 { showcaseProjection * float4x4.lookAt(eye: showcaseEye, target: .zero, up: float3(0, 1, 0)) }
+
     /// Each showcase by itself on nothing, lit from in front and above with a light behind to pick out its edge.
     private func renderShowcases(_ list: [ShowcaseRequest], into cb: MTLCommandBuffer) {
         guard !list.isEmpty else { return }
@@ -481,9 +486,9 @@ final class Renderer {
             d.storageMode = .private
             showcaseDepth = device.makeTexture(descriptor: d)
         }
-        let eye = float3(0, 0.12, 1.78)
+        let eye = Renderer.showcaseEye
         let view = float4x4.lookAt(eye: eye, target: .zero, up: float3(0, 1, 0))
-        let proj = float4x4.perspective(fovY: 20 * .pi / 180, aspect: Float(Renderer.showcaseSize.width) / Float(Renderer.showcaseSize.height), near: 0.05)
+        let proj = Renderer.showcaseProjection
         let noShadow = float4x4(translation: float3(1000, 0, 0))
         for s in list {
             var uniforms = FrameUniforms()
@@ -527,19 +532,21 @@ final class Renderer {
             enc.setFragmentTexture(vmShadowTexture, index: 5)
             enc.setRenderPipelineState(pScene)
             enc.setCullMode(.back)
-            enc.setVertexBuffer(s.item.model.vertexBuffer, offset: 0, index: 0)
-            for sub in s.item.model.submeshes {
-                var u = DrawUniforms(model: s.item.matrix, tint: s.item.tint, baked: s.item.baked,
-                                     metallic: sub.material.metallic, roughness: sub.material.roughness,
-                                     useBaked: 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
-                                     specular: sub.material.specular, viewModel: 0, subsurface: 0, rim: .zero)
-                enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
-                enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
-                enc.setFragmentTexture(sub.material.albedo, index: 0)
-                enc.setFragmentTexture(sub.material.normal, index: 1)
-                enc.setFragmentTexture(sub.material.arm, index: 2)
-                enc.drawIndexedPrimitives(type: .triangle, indexCount: sub.indexCount, indexType: .uint32,
-                                          indexBuffer: s.item.model.indexBuffer, indexBufferOffset: sub.indexStart * 4)
+            for item in s.items {
+                enc.setVertexBuffer(item.model.vertexBuffer, offset: 0, index: 0)
+                for sub in item.model.submeshes {
+                    var u = DrawUniforms(model: item.matrix, tint: item.tint, baked: item.baked,
+                                         metallic: sub.material.metallic, roughness: sub.material.roughness,
+                                         useBaked: 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
+                                         specular: sub.material.specular, viewModel: 0, subsurface: 0, rim: .zero)
+                    enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                    enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                    enc.setFragmentTexture(sub.material.albedo, index: 0)
+                    enc.setFragmentTexture(sub.material.normal, index: 1)
+                    enc.setFragmentTexture(sub.material.arm, index: 2)
+                    enc.drawIndexedPrimitives(type: .triangle, indexCount: sub.indexCount, indexType: .uint32,
+                                              indexBuffer: item.model.indexBuffer, indexBufferOffset: sub.indexStart * 4)
+                }
             }
             enc.endEncoding()
             if let blit = cb.makeBlitCommandEncoder() {

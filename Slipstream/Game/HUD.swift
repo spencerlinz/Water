@@ -14,7 +14,6 @@ final class HUD {
     /// The name of the input for an action on the device being used, for on-screen prompts.
     var inputName: (GameAction) -> String = { _ in "?" }
     /// Highlights a row in the buy menu when it is being driven by a controller; nil with a keyboard.
-    var buyCursor: Int?
     var spectate = SpectateStatus()
     /// The picture of a character's portrait, for the cards between rounds.
     var portrait: (String) -> MTLTexture? = { _ in nil }
@@ -182,7 +181,6 @@ final class HUD {
         drawMoneyToasts(ui)
         if game.hitMarker > 0 { drawHitMarker(ui) }
         if let from = p.lastHitFrom, p.hurtFlash > 0.02, p.alive { drawDamageArrow(ui, from: from, yaw: cameraYaw) }
-        if showBuy { drawBuy(ui) }
         if showScoreboard || game.matchResultsShowing { drawScoreboard(ui) }
         drawGameChat(ui, dt: dt)
         drawVoice(ui)
@@ -628,8 +626,93 @@ final class HUD {
             drawScope(ui)
         } else {
             drawCrosshair(ui, for: p)
+            drawReticle(ui, for: p)
         }
     }
+
+    /// How far up a magnified sight has to be for the eye to be at its eyepiece: from there the gun is out of sight
+    /// and the eyepiece is drawn here.
+    static let eyepieceAt: Float = 0.9
+
+    /// The reticle of a sight fitted to the gun: lit once the sight is at the eye, in the middle of its window. Through
+    /// a magnified one, the round eyepiece and the dark of the sight round it.
+    func drawReticle(_ ui: UIBatch, for p: Soldier) {
+        let sight = p.sight
+        guard sight != .iron, p.grenadeInHand == 0, p.throwT <= 0 else { return }
+        let a = smoothstep(0.72, 0.98, p.adsT)
+        guard a > 0.01 else { return }
+        let c = float2(ui.size.x * 0.5, ui.size.y * 0.5)
+        let k = ui.size.y / 900
+        if sight.magnification > 1 && p.scoped && p.adsT >= HUD.eyepieceAt { drawEyepiece(ui, c, radius: ui.size.y * (sight == .redDot3x ? 0.36 : 0.4)) }
+        let red = float4(1, 0.13, 0.08, a), glow = float4(1, 0.2, 0.1, 0.22 * a)
+        switch sight {
+        case .iron:
+            break
+        case .holo:
+            // The ring and dot: a 65-minute circle round a one-minute dot.
+            ring(ui, c, 27 * k, 4.5 * k, glow)
+            ring(ui, c, 27 * k, 1.7 * k, red)
+            ui.disc(c, 4.2 * k, glow)
+            ui.disc(c, 1.7 * k, red)
+        case .redDot:
+            ui.disc(c, 6 * k, glow)
+            ui.disc(c, 3 * k, float4(1, 0.35, 0.25, a))
+            ui.disc(c, 1.9 * k, float4(1, 0.75, 0.65, a))
+        case .redDot2x:
+            ui.disc(c, 5 * k, glow)
+            ui.disc(c, 2.2 * k, red)
+            for d in [float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1)] {
+                let from = c + d * 12 * k, to = c + d * 24 * k
+                ui.line(from, to, 1.6 * k, red)
+            }
+        case .redDot3x:
+            // A chevron, its tip on the target, and a drop line under it for range.
+            let tip = c
+            ui.line(tip, tip + float2(-9, 11) * k, 2.2 * k, red)
+            ui.line(tip, tip + float2(9, 11) * k, 2.2 * k, red)
+            ui.disc(tip, 6 * k, glow)
+            ui.line(tip + float2(0, 18) * k, tip + float2(0, 60) * k, 1.4 * k, red)
+            for (i, y) in [Float(28), 38, 48, 58].enumerated() {
+                let w: Float = (i % 2 == 0 ? 7 : 4) * k
+                ui.line(tip + float2(-w, y * k), tip + float2(w, y * k), 1.3 * k, red)
+            }
+        }
+    }
+
+    /// What is seen at a magnified sight's eyepiece: the view inside a round field, a soft dark edge to it, the black
+    /// rubber of the eyecup round that, and only a dim blur of the world past it.
+    private func drawEyepiece(_ ui: UIBatch, _ c: float2, radius r: Float) {
+        let W = ui.size.x, H = ui.size.y
+        let dark = float4(0.01, 0.01, 0.012, 0.93)
+        // Outside the eyecup: dark, but not black, as the other eye sees past it.
+        ui.rect(0, 0, c.x - r * 1.3, H, dark)
+        ui.rect(c.x + r * 1.3, 0, W - c.x - r * 1.3, H, dark)
+        ui.rect(c.x - r * 1.3, 0, r * 2.6, c.y - r * 1.3, dark)
+        ui.rect(c.x - r * 1.3, c.y + r * 1.3, r * 2.6, H - c.y - r * 1.3, dark)
+        let n = 96
+        for i in 0..<n {
+            let a0 = Float(i) / Float(n) * 2 * .pi, a1 = Float(i + 1) / Float(n) * 2 * .pi
+            let d0 = float2(cos(a0), sin(a0)), d1 = float2(cos(a1), sin(a1))
+            // Between the field's edge and the square round it.
+            func edge(_ d: float2) -> float2 { d * r * 1.3 / Swift.max(abs(d.x), abs(d.y)) }
+            ui.quad(c + d0 * r * 1.08, c + edge(d0), c + edge(d1), c + d1 * r * 1.08, color: dark)
+        }
+        // The eyecup's rubber rim, then the field's edge fading into it.
+        ring(ui, c, r * 1.04, r * 0.08, float4(0.0, 0.0, 0.0, 1))
+        for (i, alpha) in [Float(0.55), 0.32, 0.16, 0.07].enumerated() {
+            ring(ui, c, r * (0.985 - Float(i) * 0.03), r * 0.032, float4(0, 0, 0, alpha))
+        }
+    }
+
+    private func ring(_ ui: UIBatch, _ c: float2, _ r: Float, _ width: Float, _ color: float4, segments: Int = 64) {
+        let r0 = r - width * 0.5, r1 = r + width * 0.5
+        for i in 0..<segments {
+            let a0 = Float(i) / Float(segments) * 2 * .pi, a1 = Float(i + 1) / Float(segments) * 2 * .pi
+            let d0 = float2(cos(a0), sin(a0)), d1 = float2(cos(a1), sin(a1))
+            ui.quad(c + d0 * r0, c + d0 * r1, c + d1 * r1, c + d1 * r0, color: color)
+        }
+    }
+
 
     func drawCrosshair(_ ui: UIBatch, for p: Soldier) {
         // Down the sights the sights are the crosshair.
@@ -754,8 +837,10 @@ final class HUD {
             ui.text("x\(frag ? p.grenades : p.flashbangs)", W - 40, y + 3, size: 42, align: .right)
             ui.text("\(inputName(.fire)) to throw", W - 292, y - 22, size: 14, color: float4(1, 1, 1, 0.7))
         } else {
-            let level = game.mode == .charge ? p.gunLevel[p.slot] : 0
-            ui.text(w.name + (level > 0 ? "  +\(level)" : ""), W - 292, y + 15, size: 18, color: level > 0 ? float4(1, 0.8, 0.45, 1) : float4(1, 1, 1, 0.75))
+            // A gun the gunsmith has worked on says so, and how much.
+            let m = game.mods(of: p, firing: w)
+            let work = m.magazine + m.barrel + m.stock + (m.sight == .iron ? 0 : 1)
+            ui.text(w.name + (work > 0 ? "  +\(work)" : ""), W - 292, y + 15, size: 18, color: work > 0 ? float4(1, 0.8, 0.45, 1) : float4(1, 1, 1, 0.75))
             let mag = p.mag[p.slot]
             let low = mag <= p.magazineSize / 4
             ui.text("\(mag)", W - 96, y + 3, size: 42, color: low ? float4(1, 0.4, 0.3, 1) : white, align: .right)
@@ -807,7 +892,7 @@ final class HUD {
             let def = WeaponDef.def(w.kind)
             let held = def.isHandgun ? (p.hasSidearm ? WeaponDef.def(p.sidearm).name : nil) : p.primary.map { WeaponDef.def($0).name }
             let swap = held.map { " (drops your \($0))" } ?? ""
-            ui.text("Press \(inputName(.use)) to pick up \(def.name)\(w.level > 0 ? " +\(w.level)" : "")\(swap)", cx, y, size: 20, color: float4(0.9, 0.95, 1, 1), align: .center)
+            ui.text("Press \(inputName(.use)) to pick up \(def.name)\(w.mods.isPlain ? "" : " (worked on)")\(swap)", cx, y, size: 20, color: float4(0.9, 0.95, 1, 1), align: .center)
         } else if game.mode == .territory {
             if game.canAdvance(p) && !showBuy && (game.canUpgrade(p) || SoldierClass.allCases.contains { game.canUnlock(p, $0) }) {
                 ui.text("ADVANCE READY: \(inputName(.buy)) to unlock a class or upgrade", cx, ui.size.y - 118, size: 17, color: float4(1, 0.8, 0.35, 0.6 + 0.4 * sin(pulse * 5)), align: .center)
@@ -1077,108 +1162,6 @@ final class HUD {
     }
 
     /// Territory: the classes, which of them are open to you, and the next upgrade for the one you are.
-    private func drawClasses(_ ui: UIBatch) {
-        let cx = ui.size.x * 0.5, cy = ui.size.y * 0.5
-        let w: Float = 560, h: Float = 448
-        let x = cx - w / 2, y = cy - h / 2
-        let p = game.player!
-        let gold = float4(1, 0.8, 0.35, 1), green = float4(0.6, 1, 0.6, 0.9)
-        ui.rect(x, y, w, h, float4(0.03, 0.04, 0.05, 0.88))
-        ui.frame(x, y, w, h, 2, float4(1, 1, 1, 0.18))
-        ui.text(p.classUnlocked == 0 ? "CHOOSE YOUR FIRST CLASS" : "CLASSES", x + 22, y + 14, size: 30)
-        let cost = Game.advanceCost(taken: p.advancesTaken)
-        ui.text(game.canAdvance(p) ? "ADVANCE READY" : "\(p.xp) / \(cost) to the next advance", x + w - 22, y + 20, size: 18,
-                color: game.canAdvance(p) ? gold : float4(1, 1, 1, 0.7), align: .right)
-        var rows: [(String, String, String, Bool, Float4Pair)] = []
-        for c in SoldierClass.allCases {
-            let level = p.classLevel[c.rawValue]
-            let has = game.hasClass(p, c)
-            let status: String, bright: Bool
-            if has { status = p.wantedClass == c ? "CHOSEN" : "YOURS"; bright = true }
-            else if game.canUnlock(p, c) { status = p.classUnlocked == 0 ? "FREE" : "UNLOCK"; bright = true }
-            else { status = c == .machineGunner && !p.classLevel.contains(where: { $0 > 0 }) ? "NEEDS AN UPGRADE" : "LOCKED"; bright = false }
-            let extras = level > 0 ? "  +  " + SoldierClass.upgrades.prefix(level).joined(separator: ", ").lowercased() : ""
-            rows.append((c.title, c.note(for: p.team) + extras, status, bright, Float4Pair(has && p.wantedClass == c ? green : gold)))
-        }
-        let level = game.hasClass(p, p.wantedClass) ? p.classLevel[p.wantedClass.rawValue] : 0
-        if level < SoldierClass.upgrades.count {
-            let more = Game.magazine(of: p.wantedClass, team: p.team, level: level + 1) - Game.magazine(of: p.wantedClass, team: p.team, level: level)
-            rows.append(("UPGRADE \(p.wantedClass.title)", "Adds \(SoldierClass.upgrades[level].lowercased()) and \(more) more round\(more == 1 ? "" : "s") a magazine.", game.canUpgrade(p) ? "UPGRADE" : "LOCKED", game.canUpgrade(p), Float4Pair(gold)))
-        } else {
-            rows.append(("\(p.wantedClass.title) IS FULLY UPGRADED", "Spend advances on another class.", "", false, Float4Pair(gold)))
-        }
-        var iy = y + 62
-        for (i, row) in rows.enumerated() {
-            let a: Float = row.3 ? 1 : 0.45
-            ui.rect(x + 16, iy, w - 32, 58, float4(1, 1, 1, row.2 == "CHOSEN" ? 0.16 : 0.06))
-            if buyCursor == i { ui.frame(x + 16, iy, w - 32, 58, 2, gold) }
-            ui.text("\(i + 1)", x + 30, iy + 12, size: 30, color: float4(1, 0.8, 0.35, a))
-            ui.text(row.0, x + 62, iy + 7, size: 21, color: float4(1, 1, 1, a))
-            ui.text(row.1, x + 62, iy + 32, size: 15, color: float4(1, 1, 1, 0.65 * a))
-            ui.text(row.2, x + w - 30, iy + 17, size: 17, color: row.4.value * float4(1, 1, 1, a), align: .right)
-            iy += 64
-        }
-        let how = "Kills earn \(Game.killPoints), taking an area \(Game.capturePoints). An advance opens a class or upgrades yours; each costs more.  "
-        ui.text("Pistols never run out. Each kill hands your main gun another magazine.", cx, y + h - 58, size: 13, color: float4(1, 1, 1, 0.6), align: .center)
-        ui.text(how, cx, y + h - 40, size: 13, color: float4(1, 1, 1, 0.6), align: .center)
-        ui.text(buyCursor == nil ? "\(inputName(.buy)) to close" : "A to choose, B to close", cx, y + h - 22, size: 14, color: float4(1, 1, 1, 0.5), align: .center)
-    }
-
-    private struct Float4Pair {
-        var value: float4
-        init(_ v: float4) { value = v }
-    }
-
-    private func drawBuy(_ ui: UIBatch) {
-        if game.mode == .territory { return drawClasses(ui) }
-        let cx = ui.size.x * 0.5, cy = ui.size.y * 0.5
-        let w: Float = 500, h: Float = 664
-        let x = cx - w / 2, y = cy - h / 2
-        ui.rect(x, y, w, h, float4(0.03, 0.04, 0.05, 0.86))
-        ui.frame(x, y, w, h, 2, float4(1, 1, 1, 0.18))
-        ui.text("ARMORY", x + 22, y + 14, size: 30)
-        let p = game.player!
-        ui.text("$\(p.money)", x + w - 22, y + 18, size: 26, color: float4(0.55, 0.95, 0.55, 1), align: .right)
-        let rifle = WeaponDef.teamRifle(p.team)
-        let rifleNote = rifle == .rifle ? "Attackers only. Hits hard, kicks hard." : "Defenders only. Accurate with light recoil."
-        let items: [(String, Int, String, Bool)] = [
-            (WeaponDef.def(rifle).name, WeaponDef.def(rifle).price, rifleNote, p.primary == rifle),
-            (WeaponDef.smg.name, WeaponDef.smg.price, "Cheap and fast. Fades at range. $600 per kill.", p.primary == .smg),
-            (WeaponDef.marksman.name, WeaponDef.marksman.price, "One-shot body kill. \(inputName(.scope)) to scope.", p.primary == .marksman),
-            (WeaponDef.heavyPistol.name, WeaponDef.heavyPistol.price, "Sidearm. Huge damage, 7 rounds, big kick.", p.sidearm == .heavyPistol),
-            ("KEVLAR + HELMET", Game.armorPrice, "Takes roughly half the damage.", p.armor >= 100),
-            (WeaponDef.machineGun.name, WeaponDef.machineGun.price, "100-round belt. Slow to walk with and to reload.", p.primary == .machineGun),
-            ("FRAG GRENADE", Game.grenadePrice, "Carry \(Game.maxGrenades). \(inputName(.fragSlot)), then fire to throw. Walls stop the blast.", p.grenades >= Game.maxGrenades),
-            ("FLASHBANG", Game.flashPrice, "Carry 1. \(inputName(.flashSlot)), then fire. Blinds all who see it go off.", p.flashbangs >= Game.maxFlashbangs),
-            upgradeRow(p),
-        ]
-        var iy = y + 62
-        for (i, it) in items.enumerated() {
-            let affordable = p.money >= it.1 && !it.3
-            let a: Float = affordable ? 1 : 0.42
-            ui.rect(x + 16, iy, w - 32, 58, float4(1, 1, 1, affordable ? 0.08 : 0.03))
-            if buyCursor == i { ui.frame(x + 16, iy, w - 32, 58, 2, float4(1, 0.8, 0.35, 1)) }
-            ui.text("\(i + 1)", x + 30, iy + 12, size: 30, color: float4(1, 0.8, 0.35, a))
-            ui.text(it.0, x + 62, iy + 7, size: 21, color: float4(1, 1, 1, a))
-            ui.text(it.2, x + 62, iy + 32, size: 15, color: float4(1, 1, 1, 0.65 * a))
-            ui.text(it.3 ? (i == 8 ? "MAX" : "OWNED") : "$\(it.1)", x + w - 30, iy + 15, size: 21,
-                    color: it.3 ? float4(0.6, 1, 0.6, 0.9) : float4(0.55, 0.95, 0.55, a), align: .right)
-            iy += 64
-        }
-        ui.text(buyCursor == nil ? "\(inputName(.buy)) to close" : "A to buy, B to close", cx, y + h - 22, size: 14, color: float4(1, 1, 1, 0.5), align: .center)
-    }
-
-    /// The armory's last row: the next upgrade for the gun in hand.
-    private func upgradeRow(_ p: Soldier) -> (String, Int, String, Bool) {
-        let has = p.slot == 0 ? p.hasPrimary : p.hasSidearm
-        let name = has ? WeaponDef.def(p.slot == 0 ? p.primary! : p.sidearm).name : "GUN"
-        let level = p.gunLevel[p.slot]
-        guard let t = game.upgradeTarget(p) else {
-            return ("UPGRADE \(name)", 0, has ? "Upgraded as far as it goes: +\(level)." : "Take a gun in hand first.", true)
-        }
-        return ("UPGRADE \(name) TO +\(level + 1)", t.price, "The gun in hand: 5% more damage, bigger magazine. Lost with the gun.", false)
-    }
-
     func drawScoreboard(_ ui: UIBatch) {
         let cx = ui.size.x * 0.5
         // Side by side, and rows shrink so the biggest teams still fit on screen.

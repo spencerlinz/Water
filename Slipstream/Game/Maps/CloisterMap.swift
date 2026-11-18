@@ -306,11 +306,16 @@ private extension GameMap {
     func clCypress(_ x: Float, _ z: Float, floor: Float, tall: Bool = true, scale: Float = 1) {
         prop(tall ? "cl_cypress_a" : "cl_cypress_b", x, z, y: floor, yaw: x * 37, scale: scale, solid: false)
         b(x - 0.09, x + 0.09, z - 0.09, z + 0.09, floor + 0.05, floor + 3, .wood)
+        // A column of dense leaves from near the ground to the top, for sight.
+        let h = (tall ? 10.5 : 8.5) * scale
+        world.foliage.add(Foliage.Crown(center: float3(x, floor + h * 0.52, z), radius: (tall ? 1.8 : 1.6) * scale * 0.7, halfHeight: h * 0.46, density: 1.3))
     }
 
     func clOlive(_ x: Float, _ z: Float, floor: Float, a: Bool = true, scale: Float = 1) {
         prop(a ? "cl_olive_a" : "cl_olive_b", x, z, y: floor, yaw: z * 53, scale: scale, solid: false)
         b(x - 0.09, x + 0.09, z - 0.09, z + 0.09, floor + 0.05, floor + 1.15, .wood)
+        let h = 3.4 * scale
+        world.foliage.add(Foliage.Crown(center: float3(x, floor + h * 0.62, z), radius: (a ? 3.75 : 3.15) * scale * 0.75, halfHeight: h * 0.36, density: 0.8))
     }
 }
 

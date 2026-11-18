@@ -2,7 +2,7 @@ import Foundation
 
 /// Why someone was paid, for the line that pops up over their money.
 enum MoneyReason: UInt8, CaseIterable {
-    case kill, plant, detonation, defuse, roundWon, roundLost, knock, squadWipe
+    case kill, plant, detonation, defuse, roundWon, roundLost, knock, squadWipe, areaTaken
 
     var text: String {
         switch self {
@@ -14,6 +14,7 @@ enum MoneyReason: UInt8, CaseIterable {
         case .roundLost: return "ROUND LOST"
         case .knock: return "KNOCKED DOWN"
         case .squadWipe: return "SQUAD WIPED"
+        case .areaTaken: return "AREA TAKEN"
         }
     }
 }
@@ -48,8 +49,6 @@ extension Game {
 
     /// All money earned goes through here. Spending doesn't.
     func pay(_ s: Soldier, _ amount: Int, _ reason: MoneyReason) {
-        // There is nothing to spend it on in a territory match.
-        guard mode != .territory else { return }
         // With the underdog bonus their own money is put by, and what they earn joins it there.
         let have = s.bank ?? s.money
         let earned = Swift.min(amount, Game.maxMoney - have)

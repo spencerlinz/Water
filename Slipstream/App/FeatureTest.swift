@@ -400,11 +400,9 @@ enum FeatureTest {
             let rifle = WeaponDef.teamRifle(p.team), def = WeaponDef.def(rifle)
             p.primary = nil
             p.money = 16000
-            check("each upgrade costs more than the last, from a quarter of the gun's price", Game.upgradePrice(of: .rifle, to: 1) == 700 && Game.upgradePrice(of: .rifle, to: 2) == 1350
-                  && Game.upgradePrice(of: .rifle, to: 5) == 3400 && Game.upgradePrice(of: .pistol, to: 1) == 300, "\(Game.upgradePrice(of: .rifle, to: 1)) \(Game.upgradePrice(of: .rifle, to: 5))")
-            g.buy(rifle == .rifle ? 1 : 1)
+            g.buy(1)
             let after = p.money
-            check("a bought gun is plain", p.primary == rifle && p.gunLevel == [0, 0] && p.magazineSize == def.magazine)
+            check("a bought gun is plain", p.primary == rifle && p.mods == [GunMods(), GunMods()] && p.magazineSize == def.magazine)
             func hurt(by s: Soldier) -> Float {
                 enemy.health = 1000
                 enemy.armor = 0
@@ -413,63 +411,104 @@ enum FeatureTest {
             }
             let plain = hurt(by: p)
             p.mag[0] = 3
-            check("9 in the armory upgrades the gun in hand: paid for, a tenth more in a full magazine", g.buy(9) && p.gunLevel == [1, 0] && p.money == after - Game.upgradePrice(of: rifle, to: 1)
-                  && p.magazineSize == def.magazine + def.magazine / 10 && p.mag[0] == p.magazineSize)
-            check("and it hits 5% harder", abs(hurt(by: p) - plain * 1.05) < 0.01, "\(plain) then \(hurt(by: p))")
-            p.slot = 1
-            check("with the sidearm in hand it is the sidearm that is upgraded", g.buy(9) && p.gunLevel == [1, 1] && p.magazineSize == Game.upgradedMagazine(WeaponDef.def(p.sidearm).magazine, level: 1))
-            p.slot = 0
+            let mag1 = Game.modCode(slot: 0, part: .magazine, value: 1)
+            check("an extended magazine is paid for and comes full, 15% bigger", g.buy(mag1) && p.mods[0].magazine == 1 && p.money == after - GunPart.price(.magazine, level: 1)
+                  && p.magazineSize == def.magazine + Int((Float(def.magazine) * 0.15).rounded()) && p.mag[0] == p.magazineSize, "\(p.magazineSize)")
+            check("a level can't be skipped", !g.buy(Game.modCode(slot: 0, part: .barrel, value: 2)) && p.mods[0].barrel == 0)
+            check("nor bought twice", !g.buy(mag1) && p.mods[0].magazine == 1)
+            check("a match barrel hits 6% harder", g.buy(Game.modCode(slot: 0, part: .barrel, value: 1)) && abs(hurt(by: p) - plain * 1.06) < 0.01, "\(plain) then \(hurt(by: p))")
+            check("a sight goes on the gun", g.buy(Game.modCode(slot: 0, part: .sight, value: Int(Sight.redDot2x.rawValue))) && p.mods[0].sight == .redDot2x && p.sight == .redDot2x)
+            check("and zooms and tightens the aim", p.aim.zoom == 0.5 && p.aim.spread < def.aim.spread && p.aim.sight.y > def.aim.sight.y + 0.03, "\(p.aim.zoom) \(p.aim.sight)")
+            check("another sight takes its place", g.buy(Game.modCode(slot: 0, part: .sight, value: Int(Sight.holo.rawValue))) && p.mods[0].sight == .holo && p.aim.zoom == def.aim.zoom)
+            check("the sidearm is worked on apart", g.buy(Game.modCode(slot: 1, part: .stock, value: 1)) && p.mods[1].stock == 1 && p.mods[0].stock == 0)
+            check("a handgun takes only the small red dot", !g.buy(Game.modCode(slot: 1, part: .sight, value: Int(Sight.holo.rawValue)))
+                  && g.buy(Game.modCode(slot: 1, part: .sight, value: Int(Sight.redDot.rawValue))) && p.mods[1].sight == .redDot)
             p.money = 16000
-            while g.buy(9) {}
-            check("a gun can be upgraded five times and no more", p.gunLevel[0] == Game.maxGunLevel && g.upgradeTarget(p) == nil && abs(hurt(by: p) - plain * 1.25) < 0.01
-                  && p.magazineSize == def.magazine + def.magazine / 2)
+            for part in [GunPart.magazine, .barrel, .stock] {
+                for level in 1...3 { g.buy(Game.modCode(slot: 0, part: part, value: level)) }
+            }
+            check("each part goes to level 3 and no further", p.mods[0].magazine == 3 && p.mods[0].barrel == 3 && p.mods[0].stock == 3
+                  && !g.buy(Game.modCode(slot: 0, part: .stock, value: 4)) && abs(hurt(by: p) - plain * 1.2) < 0.01 && p.magazineSize == def.magazine + def.magazine / 2)
+            // The recoil kit takes out half the hip kick at level 3; aimed, the pattern is the gun's own.
+            do {
+                p.recoil = .zero
+                p.shotIndex = 0
+                p.adsT = 0
+                let before = p.recoil
+                p.mag[0] = 30
+                p.cooldown = 0
+                p.drawT = 0
+                p.reloadT = 0
+                g.weaponLogic(p, cmd: UserCmd(yaw: p.yaw, pitch: p.pitch, fire: true), dt: 1 / 60)
+                check("a full recoil kit halves the kick from the hip", abs((p.recoil.y - before.y) - def.kick * 0.5) < 1e-4, "\(p.recoil.y)")
+            }
             // Buying another gun leaves the old one on the ground, as it was.
+            let worked = p.mods[0]
             let lying = g.worldWeapons.count
             let rounds = p.mag[0]
             p.money = 16000
-            check("buying a gun drops the one you had, upgrades and all, and the new one is plain", g.buy(2) && p.primary == .smg && p.gunLevel[0] == 0
-                  && g.worldWeapons.count == lying + 1 && g.worldWeapons.last?.kind == rifle && g.worldWeapons.last?.level == Game.maxGunLevel
+            check("buying a gun drops the one you had, work and all, and the new one is plain", g.buy(2) && p.primary == .smg && p.mods[0].isPlain
+                  && g.worldWeapons.count == lying + 1 && g.worldWeapons.last?.kind == rifle && g.worldWeapons.last?.mods == worked
                   && g.worldWeapons.last?.mag == rounds, "\(g.worldWeapons.count - lying)")
             let hadSidearm = p.sidearm
-            check("and so does buying a sidearm", g.buy(4) && p.sidearm == .heavyPistol && g.worldWeapons.count == lying + 2 && g.worldWeapons.last?.kind == hadSidearm)
+            check("and so does buying a sidearm", g.buy(4) && p.sidearm == .heavyPistol && g.worldWeapons.count == lying + 2 && g.worldWeapons.last?.kind == hadSidearm
+                  && g.worldWeapons.last?.mods.sight == .redDot)
             g.worldWeapons.removeLast(2)
-            p.equip(rifle, mag: rounds, reserve: def.reserve, level: Game.maxGunLevel)
+            p.equip(rifle, mag: rounds, reserve: def.reserve, mods: worked)
             p.money = 0
-            p.gunLevel[1] = 0
-            p.slot = 1
-            check("and not without the money", !g.buy(9) && p.gunLevel[1] == 0)
+            check("and not without the money", !g.buy(Game.modCode(slot: 1, part: .barrel, value: 1)) && p.mods[1].barrel == 0)
             p.slot = 0
             // Dropped, it keeps what was done to it, for whoever picks it up.
             g.phase = .live
             g.dropCurrentWeapon(p)
-            check("dropped, the gun keeps its upgrades and the soldier has none", g.worldWeapons.last?.level == Game.maxGunLevel && p.primary == nil && p.gunLevel[0] == 0)
+            check("dropped, the gun keeps its work and the soldier has none", g.worldWeapons.last?.mods == worked && p.primary == nil && p.mods[0].isPlain)
             mate.primary = nil
             mate.pos = g.worldWeapons.last!.pos
             g.handleWorldWeapons(mate, cmd: UserCmd())
-            check("whoever picks it up has them", mate.primary == rifle && mate.gunLevel[0] == Game.maxGunLevel, "\(mate.gunLevel)")
+            check("whoever picks it up has it", mate.primary == rifle && mate.mods[0] == worked, "\(mate.mods[0])")
             // Living through the round keeps the gun as it is; dying loses it.
             g.endRound(.eliminated(p.team))
             g.startRound()
-            check("someone who lives through the round keeps their gun and its upgrades", mate.primary == rifle && mate.gunLevel[0] == Game.maxGunLevel && mate.mag[0] == mate.magazineSize(of: 0), "\(mate.gunLevel) \(mate.mag)")
+            check("someone who lives through the round keeps their gun and its work", mate.primary == rifle && mate.mods[0] == worked && mate.mag[0] == mate.magazineSize(of: 0), "\(mate.mag)")
             g.phase = .live
             g.kill(mate, by: enemy, weapon: "test", headshot: false)
-            check("someone killed drops it, upgrades and all", g.worldWeapons.contains { $0.kind == rifle && $0.level == Game.maxGunLevel } && mate.gunLevel[0] == 0)
+            check("someone killed drops it, work and all", g.worldWeapons.contains { $0.kind == rifle && $0.mods == worked } && mate.mods[0].isPlain)
             g.endRound(.eliminated(enemy.team))
-            // Bots shop as the round starts, and one buying a Desert Eagle drops its pistol in the spawn (or upgrades
-            // a gun it just bought): with no money, nothing on the ground or in hand can come from this round.
+            // Bots shop as the round starts, and one buying a Desert Eagle drops its pistol in the spawn (or works
+            // on a gun it just bought): with no money, nothing on the ground or in hand can come from this round.
             for s in g.soldiers where s !== p { s.money = 0 }
             g.startRound()
-            check("and starts the next round with nothing done to anything", mate.gunLevel == [0, 0] && g.worldWeapons.isEmpty,
-                  "\(mate.gunLevel), \(g.worldWeapons.map { "\($0.kind) level \($0.level)" })")
+            check("and starts the next round with nothing done to anything", mate.mods.allSatisfy { $0.isPlain } && g.worldWeapons.isEmpty,
+                  "\(mate.mods), \(g.worldWeapons.map { "\($0.kind)" })")
             var st = p.netState(outfit: "rook")
-            st.level0 = 4
-            st.level1 = 2
+            st.mods0 = worked.packed
+            st.mods1 = GunMods(packed: 0x1FF).packed
             var w = ByteWriter(kind: .snapshot)
             st.encode(&w, full: false)
             var r = ByteReader(w.data)
             _ = r.header()
             let back = SoldierState(&r, full: false, previous: st)
-            check("upgrades go to the other players with the gun", back.level0 == 4 && back.level1 == 2 && w.data.count - 6 == st.encodedSize(full: false), "\(w.data.count)")
+            check("the work goes to the other players with the gun", GunMods(packed: back.mods0) == worked && back.mods1 == st.mods1 && w.data.count - 6 == st.encodedSize(full: false), "\(w.data.count)")
+            var every = GunMods()
+            every.sight = .redDot3x
+            every.magazine = 3
+            every.barrel = 2
+            every.stock = 1
+            check("and packs into 16 bits and back", GunMods(packed: every.packed) == every)
+        }
+
+        // Bots don't see through leaves: a big oak between two soldiers hides one from the other, though a bullet
+        // would go through, and they see each other again with it gone.
+        do {
+            let world = World()
+            check("nothing in the way: seen", world.canSee(float3(0, 1.6, 0), float3(40, 1.6, 0)))
+            world.foliage.addTree(.liveOak, at: float3(20, 0, 0), scale: 0.7)
+            check("a live oak's crown hides someone standing behind it", !world.canSee(float3(0, 6, 0), float3(40, 6, 0)) && world.lineOfSight(float3(0, 6, 0), float3(40, 6, 0)))
+            check("but not someone in the clear beside it", world.canSee(float3(0, 1.6, 12), float3(40, 1.6, 12)))
+            world.foliage.addTree(.bush, at: float3(10, 0, 30), scale: 0.8)
+            check("a bush hides someone crouched behind it", !world.canSee(float3(0, 1.0, 30), float3(20, 1.0, 30)))
+            check("but not someone standing tall over it, seen from high up", world.canSee(float3(0, 4, 30), float3(20, 3.5, 30)))
+            check("the edge of a crown is seen through", world.canSee(float3(0, 6, 7.4), float3(40, 6, 7.4)), "cover \(world.foliage.cover(float3(0, 6, 7.4), float3(40, 6, 7.4)))")
         }
 
         // A career: levels, packs and the finishes out of them -------------------------------------------
@@ -1646,7 +1685,21 @@ enum FeatureTest {
             p.alive = true
             p.health = 100
             p.flashbangs = 0
-            check("nothing is sold in a territory match: there is no buying one", !t.buy(8) && p.flashbangs == 0)
+            check("no flashbangs are sold in a territory match", !t.buy(8) && p.flashbangs == 0)
+            // The gunsmith works here too, on the class's gun, paid for with what kills and areas earn.
+            do {
+                let c = p.wantedClass, gun = c.primary(for: p.team)
+                let earned = p.money
+                check("kills pay money in a territory match too", earned >= Game.territoryKillPay, "$\(earned)")
+                p.money = 2000
+                let bought = t.buy(Game.modCode(slot: 0, part: .barrel, value: 1))
+                check("the gunsmith works on the class's gun", bought && p.classMods[c.rawValue].barrel == 1 && p.money == 2000 - GunPart.price(.barrel, level: 1))
+                check("and the gun in hand, if it is that gun", p.primary != gun || p.mods[0].barrel == 1)
+                t.equip(p)
+                check("and the class's gun comes with the work each life", p.primary == gun && p.mods[0].barrel == 1)
+                p.money = 0
+                check("but not without the money", !t.buy(Game.modCode(slot: 0, part: .barrel, value: 2)) && p.classMods[c.rawValue].barrel == 1)
+            }
             fed.alive = true
             fed.health = 100
             fed.pos = t.map.defenderSpawns[0]

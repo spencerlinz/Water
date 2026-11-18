@@ -1188,7 +1188,67 @@ final class Presenter {
 
     /// Guns to draw by themselves for the menus this frame: each a name for its picture, the gun, its finish, and
     /// how far it is turned from side on.
-    var showcases: [(id: String, kind: WeaponKind, skin: UInt8, turn: Float)] = []
+    var showcases: [(id: String, kind: WeaponKind, skin: UInt8, turn: Float, mods: GunMods)] = []
+
+    /// The sight fitted to a gun, drawn on it: `weapon` is the gun's weapon space (before `align`).
+    func opticItem(_ w: WeaponDef, _ mods: GunMods, at weapon: float4x4, baked: float4) -> DrawItem? {
+        guard mods.sight != .iron, mods.sight.fits(w), let mount = w.opticMount, let optic = mods.sight.optic(handgun: w.isHandgun) else { return nil }
+        let model: Model
+        if let m = opticModels[optic.model] {
+            model = m
+        } else {
+            model = renderer.models.model(optic.model)
+            opticModels[optic.model] = model
+        }
+        return DrawItem(model: model, matrix: weapon * float4x4(translation: mount), baked: baked)
+    }
+    private var opticModels: [String: Model] = [:]
+
+    /// Where the gunsmith's marks go on a gun, in weapon space: the sight on its rail, the barrel along the handguard,
+    /// and the magazine and the stock (a handgun's grip) found in the gun's own shape.
+    func gunsmithPoint(_ part: GunPart, kind: WeaponKind, mods: GunMods) -> float3 {
+        let w = WeaponDef.def(kind)
+        switch part {
+        case .sight:
+            if let m = w.opticMount, let o = mods.sight.optic(handgun: w.isHandgun) { return m + float3(0, o.height, 0) }
+            return w.opticMount.map { $0 + float3(0, 0.012, 0) } ?? w.aim.sight
+        case .barrel:
+            return float3(w.support.x + (w.muzzle.x - w.support.x) * 0.55, w.muzzle.y, 0)
+        case .magazine, .stock:
+            if gunsmithShapes[kind] == nil {
+                let t = Presenter.weaponTriangles(w, models: renderer.models)
+                // The middle of a part: the median of its points each way, which a stray far point doesn't move.
+                func middle(_ keep: (float3) -> Bool) -> float3? {
+                    let kept = t.filter(keep)
+                    guard !kept.isEmpty else { return nil }
+                    let xs = kept.map(\.x).sorted(), ys = kept.map(\.y).sorted()
+                    return float3(xs[xs.count / 2], ys[ys.count / 2], 0)
+                }
+                let bottom = t.map(\.y).min() ?? -0.1
+                let magazine: float3?, stock: float3?
+                if w.isHandgun {
+                    magazine = middle { $0.y < bottom + 0.022 }
+                    stock = middle { $0.x < 0.02 && $0.y > bottom + 0.035 && $0.y < -0.01 }
+                } else {
+                    magazine = middle { $0.x > 0.0 && $0.x < 0.32 && $0.y < -0.04 }
+                    stock = middle { $0.x < -0.14 }
+                }
+                gunsmithShapes[kind] = (magazine ?? float3(0.1, -0.08, 0), stock ?? float3(-0.25, 0.03, 0))
+            }
+            let shape = gunsmithShapes[kind]!
+            return part == .magazine ? shape.magazine : shape.stock
+        }
+    }
+    private var gunsmithShapes: [WeaponKind: (magazine: float3, stock: float3)] = [:]
+
+    /// Where a showcase puts a point of a gun's weapon space in its picture, 0 to 1 across and down.
+    func showcasePoint(_ kind: WeaponKind, turn: Float, _ p: float3) -> float2 {
+        let w = WeaponDef.def(kind)
+        let model = weaponModels[kind.rawValue]
+        let clip = Renderer.showcaseViewProj * showcaseMatrix(w, model, turn: turn) * w.align.inverse * float4(p, 1)
+        let ndc = float2(clip.x, clip.y) / clip.w
+        return float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5)
+    }
 
     /// Puts a gun at the origin, about one unit long with its muzzle to the right, turned about the upright.
     private func showcaseMatrix(_ w: WeaponDef, _ model: Model, turn: Float) -> float4x4 {
@@ -1493,7 +1553,7 @@ final class Presenter {
             speedFov = damp(speedFov, v.scoped ? 0 : fast * speedFovScale, 5, dt)
             targetFov += speedFov
             // Down the sights the view narrows a little as they come up; the marksman's scope has its own.
-            let aim = v.weapon.aim
+            let aim = v.aim
             let raised = v.scoped && v.reloadT <= 0 && v.drawT <= 0 && v.grenadeInHand == 0 && v.throwT <= 0 && !v.kit.downed
             adsPose = raised ? Swift.min(1, adsPose + dt / aim.time) : Swift.max(0, adsPose - dt / (aim.time * 0.8))
             if v.scoped && v.weapon.hasScope && v.grenadeInHand == 0 && v.throwT <= 0 {
@@ -1580,7 +1640,11 @@ final class Presenter {
         f.vmFovY = Presenter.viewModelFov * .pi / 180
         for s in showcases {
             let w = WeaponDef.def(s.kind), model = weaponModel(s.kind, skin: s.skin)
-            f.showcases.append(ShowcaseRequest(id: s.id, item: DrawItem(model: model, matrix: showcaseMatrix(w, model, turn: s.turn), baked: float4(0.04, 0.04, 0.04, 1))))
+            let at = showcaseMatrix(w, weaponModels[s.kind.rawValue], turn: s.turn)
+            let baked = float4(0.04, 0.04, 0.04, 1)
+            var items = [DrawItem(model: model, matrix: at, baked: baked)]
+            if let optic = opticItem(w, s.mods, at: at * w.align.inverse, baked: baked) { items.append(optic) }
+            f.showcases.append(ShowcaseRequest(id: s.id, items: items))
         }
         f.exposure = game.map.environment.exposure
 
@@ -1614,6 +1678,10 @@ final class Presenter {
                 let held = inHand(s, w)
                 let m = root * gunMS * held.align
                 f.items.append(DrawItem(model: held.model, matrix: m, baked: baked, visibleInScene: !isViewer))
+                if var optic = opticItem(w, game.mods(of: s, firing: w), at: root * gunMS, baked: baked) {
+                    optic.visibleInScene = !isViewer
+                    f.items.append(optic)
+                }
                 if s.anim.muzzleFlash > 0 && !isViewer {
                     let tip = (root * gunMS).transformPoint(w.muzzle)
                     addFlash(to: &f.particles, at: tip, size: 0.14, right: float3(view: yaw, axis: 0, pitch: pitch), up: float3(view: yaw, axis: 1, pitch: pitch))
@@ -1633,8 +1701,9 @@ final class Presenter {
             let def = WeaponDef.def(w.kind)
             // A short drop as it lands, and it lies on its side.
             let fall = Swift.max(0, 1 - (game.time - w.bornAt) * 5)
-            let m = float4x4(translation: w.pos + float3(0, 0.045 + fall * fall * 0.7, 0)) * float4x4(rotationY: w.yaw) * float4x4(rotationX: .pi / 2) * def.align
-            f.items.append(DrawItem(model: weaponModels[w.kind.rawValue], matrix: m, baked: light!))
+            let lying = float4x4(translation: w.pos + float3(0, 0.045 + fall * fall * 0.7, 0)) * float4x4(rotationY: w.yaw) * float4x4(rotationX: .pi / 2)
+            f.items.append(DrawItem(model: weaponModels[w.kind.rawValue], matrix: lying * def.align, baked: light!))
+            if let optic = opticItem(def, w.mods, at: lying, baked: light!) { f.items.append(optic) }
         }
         if worldWeaponLight.count > Game.maxWorldWeapons * 2 { worldWeaponLight.removeAll() }
 
@@ -1702,8 +1771,10 @@ final class Presenter {
     }
 
     private func addViewModel(_ f: RenderFrame, soldier s: Soldier, dt frameDt: Float) {
-        // Knocked down there's no gun in hand, and through the scope it's out of sight.
+        // Knocked down there's no gun in hand, and through the scope it's out of sight, as it is once the eye is at a
+        // magnified sight's eyepiece (the HUD draws what is seen through it).
         guard !(s.scoped && s.weapon.hasScope && s.grenadeInHand == 0 && s.throwT <= 0), !s.kit.downed else { return }
+        guard !(s.scoped && s.sight.magnification > 1 && adsPose >= HUD.eyepieceAt) else { return }
         let w = s.heldWeapon
         let dt = Swift.min(frameDt, 1 / 20)
         if s !== vmSoldier {
@@ -1771,7 +1842,7 @@ final class Presenter {
         // and steadies; the bob, the sway and the kick's throw mostly go, the shove back of each shot stays.
         let e = w.kind == .frag ? 0 : smoothstep(0, 1, adsPose)
         let still = 1 - 0.85 * e
-        let (adsOff, adsPitch) = Presenter.sightPose(w)
+        let (adsOff, adsPitch) = Presenter.sightPose(w, sight: s.sight)
         var off = simd_mix(w.viewOffset, adsOff, float3(repeating: e)) + bob * still + kickMove.x * (1 - 0.55 * e)
         off += float3(-sway.x.x * 0.32, sway.x.y * 0.3 - landing * 0.025 + breath * 0.0018, 0) * still
         var yawTilt = lerp(w.viewYaw, 0, e) + (sway.x.x + kickTurn.x.x) * still
@@ -1834,6 +1905,7 @@ final class Presenter {
         let baked = float4(s.lampLight.x, s.lampLight.y, s.lampLight.z, s.skyVis)
         let held = inHand(s, w)
         f.vmItems.append(DrawItem(model: held.model, matrix: gunWorld * held.align, baked: baked))
+        if let optic = opticItem(w, game.mods(of: s, firing: w), at: gunWorld, baked: baked) { f.vmItems.append(optic) }
 
         // Arms: the soldier's own mesh, with everything but the arms collapsed out of sight. The shoulders are put
         // about where a real body's are, below and just behind the eye, and turned as in a rifle stance, the left
@@ -1884,8 +1956,8 @@ final class Presenter {
 
     /// Where a gun goes in view space with its sights at the eye, and how far its muzzle tips up for the line through
     /// its sights to run level: the grip's offset and the pitch, as `viewOffset` and `viewPitch` have them at the hip.
-    static func sightPose(_ w: WeaponDef) -> (offset: float3, pitch: Float) {
-        let aim = w.aim
+    static func sightPose(_ w: WeaponDef, sight: Sight = .iron) -> (offset: float3, pitch: Float) {
+        let aim = w.aim(with: sight)
         let pitch = -atan(aim.sightRise)
         let turn = float4x4(rotationY: .pi / 2) * float4x4(rotationZ: pitch)
         let sight = turn.transformPoint(aim.sight)

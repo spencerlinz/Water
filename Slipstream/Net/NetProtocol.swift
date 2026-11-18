@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 30
+    static let version: UInt8 = 31
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -358,8 +358,9 @@ struct SoldierState: Equatable {
     var flashbangs: UInt8 = 0
     var throwT: Float = 0
     /// How many times the main gun and the sidearm have been upgraded.
-    var level0: UInt8 = 0
-    var level1: UInt8 = 0
+    /// What the gunsmith did to each gun (`GunMods.packed`).
+    var mods0: UInt16 = 0
+    var mods1: UInt16 = 0
     /// The finish on each of their guns, by the gun's kind. Sent with the names.
     var skins = [UInt8](repeating: 0, count: WeaponKind.allCases.count)
     /// How many times they have reached level 100. Sent with the names.
@@ -403,7 +404,7 @@ struct SoldierState: Equatable {
     static let flagFlashInHand: UInt8 = 128
 
     func encodedSize(full: Bool) -> Int {
-        114 + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
+        116 + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
     }
 
     /// Names and outfits never change mid-round, so they are only sent in `full` snapshots.
@@ -441,8 +442,8 @@ struct SoldierState: Equatable {
         w.u8(grenades)
         w.u8(flashbangs)
         w.f32(throwT)
-        w.u8(level0)
-        w.u8(level1)
+        w.u16(mods0)
+        w.u16(mods1)
         w.u8(squad)
         w.u8(moveState)
         w.u8(moveBits)
@@ -504,8 +505,8 @@ struct SoldierState: Equatable {
         grenades = r.u8()
         flashbangs = r.u8()
         throwT = r.f32()
-        level0 = r.u8()
-        level1 = r.u8()
+        mods0 = r.u16()
+        mods1 = r.u16()
         squad = r.u8()
         moveState = r.u8()
         moveBits = r.u8()
@@ -550,7 +551,7 @@ enum NetEvent: Equatable {
     case money(soldier: UInt8, amount: UInt16, reason: UInt8)
     case respawn(soldier: UInt8)
     case areaTaken(area: UInt8, team: UInt8)
-    case progress(soldier: UInt8, xp: UInt16, taken: UInt8, unlocked: UInt8, levels: [UInt8])
+    case progress(soldier: UInt8, xp: UInt16, taken: UInt8, unlocked: UInt8, levels: [UInt8], mods: [UInt16])
     case classChosen(soldier: UInt8, wanted: UInt8, spawn: Int8)
     /// Experience for a player's career: a `CareerReason`.
     case career(soldier: UInt8, reason: UInt8)
@@ -618,9 +619,10 @@ enum NetEvent: Equatable {
             w.u8(19); w.u8(s)
         case let .areaTaken(area, team):
             w.u8(20); w.u8(area); w.u8(team)
-        case let .progress(s, xp, taken, unlocked, levels):
+        case let .progress(s, xp, taken, unlocked, levels, mods):
             w.u8(21); w.u8(s); w.u16(xp); w.u8(taken); w.u8(unlocked)
             for i in 0..<4 { w.u8(i < levels.count ? levels[i] : 0) }
+            for i in 0..<4 { w.u16(i < mods.count ? mods[i] : 0) }
         case let .classChosen(s, wanted, spawn):
             w.u8(22); w.u8(s); w.u8(wanted); w.i8(spawn)
         case let .career(s, reason):
@@ -698,7 +700,8 @@ enum NetEvent: Equatable {
             self = .areaTaken(area: a, team: t)
         case 21:
             let s = r.u8(), xp = r.u16(), taken = r.u8(), unlocked = r.u8()
-            self = .progress(soldier: s, xp: xp, taken: taken, unlocked: unlocked, levels: (0..<4).map { _ in r.u8() })
+            let levels = (0..<4).map { _ in r.u8() }
+            self = .progress(soldier: s, xp: xp, taken: taken, unlocked: unlocked, levels: levels, mods: (0..<4).map { _ in r.u16() })
         case 22:
             let s = r.u8(), wanted = r.u8(), spawn = r.i8()
             self = .classChosen(soldier: s, wanted: wanted, spawn: spawn)
@@ -883,7 +886,7 @@ struct WeaponsPacket: Equatable {
         var kind: UInt8
         var pos: float3
         var yaw: Float
-        var level: UInt8 = 0
+        var mods: UInt16 = 0
     }
 
     var revision: UInt32 = 0
@@ -898,7 +901,7 @@ struct WeaponsPacket: Equatable {
             w.u8(i.kind)
             w.vec(i.pos)
             w.f32(i.yaw)
-            w.u8(i.level)
+            w.u16(i.mods)
         }
         return w.data
     }
@@ -909,8 +912,8 @@ struct WeaponsPacket: Equatable {
         revision = r.u32()
         let n = Int(r.u8())
         for _ in 0..<n {
-            let id = r.u16(), kind = r.u8(), pos = r.vec(), yaw = r.f32(), level = r.u8()
-            items.append(Item(id: id, kind: kind, pos: pos, yaw: yaw, level: level))
+            let id = r.u16(), kind = r.u8(), pos = r.vec(), yaw = r.f32(), mods = r.u16()
+            items.append(Item(id: id, kind: kind, pos: pos, yaw: yaw, mods: mods))
         }
         if !r.ok { return nil }
     }

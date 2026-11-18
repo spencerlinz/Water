@@ -282,11 +282,12 @@ extension GameMap {
         func inOpen(_ x: Float, _ z: Float, by: Float) -> Bool {
             open.contains { length(float2(x - $0.x, z - $0.z)) < $0.r + by }
         }
-        // name, trunk half-width, how much of its height the trunk stops things for, how far its leaves reach
-        let kinds: [String: (trunk: Float, stem: Float, reach: Float)] = [
-            "fr_spruce_a": (0.21, 5.5, 2.7), "fr_spruce_b": (0.19, 4.5, 2.2), "fr_spruce_c": (0.23, 6.5, 3.0),
-            "fr_pine_a": (0.22, 9, 3.4), "fr_pine_b": (0.21, 8, 2.9),
-            "fr_birch_a": (0.13, 4.5, 2.6), "fr_birch_b": (0.12, 3.8, 2.2), "fr_oak_a": (0.36, 3.2, 4.6),
+        // name, trunk half-width, how much of its height the trunk stops things for, how far its leaves reach, and
+        // for sight how tall it is and how high its lowest branches are
+        let kinds: [String: (trunk: Float, stem: Float, reach: Float, height: Float, branches: Float)] = [
+            "fr_spruce_a": (0.21, 5.5, 2.7, 15, 0.8), "fr_spruce_b": (0.19, 4.5, 2.2, 12, 0.7), "fr_spruce_c": (0.23, 6.5, 3.0, 17, 1.0),
+            "fr_pine_a": (0.22, 9, 3.4, 19, 7), "fr_pine_b": (0.21, 8, 2.9, 17, 6),
+            "fr_birch_a": (0.13, 4.5, 2.6, 13, 3.5), "fr_birch_b": (0.12, 3.8, 2.2, 11, 3), "fr_oak_a": (0.36, 3.2, 4.6, 12, 2.6),
         ]
         var trees: [(x: Float, z: Float, r: Float)] = []
         let spacing: Float = 6.3
@@ -321,6 +322,13 @@ extension GameMap {
                 let kind = kinds[name]!
                 prop(name, x, z, y: y - 0.12, yaw: turn, scale: size, solid: false)
                 trees.append((x, z, kind.reach * size))
+                if name.hasPrefix("fr_spruce") {
+                    world.foliage.addConifer(at: float3(x, y, z), height: kind.height * size, reach: kind.reach * size, from: kind.branches * size, density: 1.2)
+                } else {
+                    let low = y + kind.branches * size, high = y + kind.height * size
+                    world.foliage.add(Foliage.Crown(center: float3(x, (low + high) * 0.5, z), radius: kind.reach * size * 0.85,
+                                                    halfHeight: (high - low) * 0.5, density: name.hasPrefix("fr_pine") ? 0.8 : 0.9))
+                }
                 if outside < 0 {
                     // Only the trunk stops anyone, or anything: leaves are shot and seen through.
                     let w = kind.trunk * size

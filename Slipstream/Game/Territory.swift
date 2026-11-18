@@ -96,6 +96,8 @@ extension Game {
         s.drawT = 0
         s.armor = level >= 1 ? 100 : 0
         s.grenades = (level >= 2 ? 1 : 0) + (level >= 4 ? 1 : 0)
+        // The work the gunsmith has done on the class's gun.
+        s.mods[0] = s.classMods[c.rawValue]
         // And more rounds in the magazine for each upgrade, with as many magazines to follow as the gun always has.
         fitMagazine(s)
         s.mag[0] = s.magazineSize(of: 0)
@@ -144,6 +146,9 @@ extension Game {
     static let deathWatch: Float = 2
 
     static let killPoints = 1
+    /// Territory pays for the gunsmith too, if less a kill than a round-based match does.
+    static let territoryKillPay = 150
+    static let territoryCapturePay = 300
     static let capturePoints = 3
     /// What the next advance costs someone who has taken `taken` already: each one more than the last.
     static func advanceCost(taken: Int) -> Int { 3 + 2 * taken }
@@ -163,7 +168,7 @@ extension Game {
     func sendProgress(_ s: Soldier) {
         guard s.remoteControlled else { return }
         onNetEvent?(.progress(soldier: UInt8(s.id), xp: UInt16(clamping: s.xp), taken: UInt8(clamping: s.advancesTaken), unlocked: s.classUnlocked,
-                              levels: s.classLevel.map { UInt8($0) }))
+                              levels: s.classLevel.map { UInt8($0) }, mods: s.classMods.map { $0.packed }))
     }
 
     func hasClass(_ s: Soldier, _ c: SoldierClass) -> Bool { s.classUnlocked & (1 << UInt8(c.rawValue)) != 0 }
@@ -202,6 +207,11 @@ extension Game {
         if role == .client {
             // The host decides, and says what came of it.
             pendingBuy = item
+            return true
+        }
+        if Game.decodeMod(item) != nil {
+            guard buyMod(p, code: item) else { return false }
+            if p === player { onSound?(.buy) }
             return true
         }
         if (1...SoldierClass.allCases.count).contains(item) {
@@ -296,7 +306,10 @@ extension Game {
         let place = areaPlaces[area].max { score($0) < score($1) }!
         let toward = map.areas[nextArea(for: s.team) ?? area].box.center - place
         let facing = length(float2(toward.x, toward.z)) > 1 ? atan2(-toward.x, -toward.z) : (s.team == .attackers ? map.attackerFacing : map.defenderFacing)
-        if !s.isPlayer && !s.remoteControlled { botAdvance(s) }
+        if !s.isPlayer && !s.remoteControlled {
+            botAdvance(s)
+            botGunsmith(s, slot: 0, keep: 0)
+        }
         // Someone who never chose comes back as a rifleman rather than as nothing.
         if s.classUnlocked == 0 { s.classUnlocked = 1; s.wantedClass = .rifleman }
         if !hasClass(s, s.wantedClass) { s.wantedClass = SoldierClass.allCases.first { hasClass(s, $0) } ?? .rifleman }
@@ -326,6 +339,7 @@ extension Game {
                     statsAreasTaken += 1
                     for s in soldiers where s.alive && s.team.rawValue == taker && area.box.contains(s.pos) {
                         earn(s, Game.capturePoints)
+                        pay(s, Game.territoryCapturePay, .areaTaken)
                         award(s, .capture)
                     }
                     let team = Team(rawValue: taker)!

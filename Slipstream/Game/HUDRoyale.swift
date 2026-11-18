@@ -62,9 +62,7 @@ extension HUD {
         if p.alive && !p.kit.aboard {
             drawAimedMate(ui, p)
             drawMoney(ui, p)
-            if showBuy && game.royaleCanBuy(p) {
-                drawShop(ui, p)
-            } else if game.royaleCanBuy(p) {
+            if game.royaleCanBuy(p) && !showBuy {
                 let text = "\(inputName(.buy))  BUY STATION"
                 let w = ui.measure(text, size: 18) + 40
                 let cx = ui.size.x * 0.5, y = ui.size.y * 0.64
@@ -332,32 +330,6 @@ extension HUD {
     }
 
     /// The buy station's menu: what's for sale, the price, and a number key for each.
-    private func drawShop(_ ui: UIBatch, _ p: Soldier) {
-        let rows = game.royaleShop(for: p)
-        let w: Float = 560, rowH: Float = 56
-        let h = 84 + rowH * Float(rows.count) + 34
-        let x = (ui.size.x - w) * 0.5, y = (ui.size.y - h) * 0.5
-        ui.rect(x, y, w, h, float4(0.03, 0.04, 0.05, 0.88))
-        ui.frame(x, y, w, h, 2, float4(1, 1, 1, 0.18))
-        ui.text("BUY STATION", x + 22, y + 16, size: 28)
-        ui.text("$\(p.money)", x + w - 22, y + 20, size: 26, color: float4(0.55, 0.95, 0.55, 1), align: .right)
-        for (i, row) in rows.enumerated() {
-            let ry = y + 70 + rowH * Float(i)
-            let afford = p.money >= row.price
-            let usable = row.available && afford
-            if buyCursor == i { ui.rect(x + 8, ry - 4, w - 16, rowH - 4, float4(1, 1, 1, 0.08)) }
-            let a: Float = usable ? 1 : 0.4
-            ui.text("\(i + 1)", x + 24, ry + 4, size: 22, color: float4(1, 0.85, 0.35, a))
-            ui.text(row.name, x + 58, ry + 2, size: 18, color: float4(1, 1, 1, a))
-            ui.text(row.note, x + 58, ry + 26, size: 13, color: float4(1, 1, 1, 0.6 * a))
-            if row.available {
-                ui.text("$\(row.price)", x + w - 24, ry + 6, size: 20, color: afford ? float4(0.55, 0.95, 0.55, 1) : float4(1, 0.45, 0.4, 0.9), align: .right)
-            }
-        }
-        ui.text("Kills, knockdowns and squad wipes pay.  \(inputName(.buy)) or Esc to close.", x + w * 0.5, y + h - 28, size: 13,
-                color: float4(1, 1, 1, 0.55), align: .center)
-    }
-
     /// A squadmate under the crosshair: their name, and how far, just above it.
     private func drawAimedMate(_ ui: UIBatch, _ p: Soldier) {
         let eye = p.eye, fwd = p.forward

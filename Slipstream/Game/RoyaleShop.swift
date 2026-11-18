@@ -5,8 +5,8 @@ import simd
 //
 // Everyone starts with nothing. Knocking an enemy down pays, finishing one pays more, and wiping out a squad pays
 // whoever did it and their squad. A buy station stands in the open at each named place on the map: stand at one
-// and press Buy for the menu, then pay to upgrade the gun in hand, get a better shield plate, recharge the shield,
-// or buy heals, grenades and rounds.
+// and press Buy for the menu, then pay the gunsmith to work on a gun (`Upgrades.swift`), get a better shield plate,
+// recharge the shield, or buy heals, grenades and rounds.
 
 extension Royale {
     static let knockPay = 150
@@ -19,7 +19,7 @@ extension Royale {
 
 /// What a buy station sells. The raw values are what `Game.buy` and the network carry.
 enum RoyaleShopItem: Int, CaseIterable {
-    case upgradeGun = 31, betterPlate, rechargeShield, medpack, battery, frag, ammo
+    case betterPlate = 32, rechargeShield, medpack, battery, frag, ammo
 
     static let platePrices = [0, 400, 900, 1600]
     static let rechargePrice = 300
@@ -102,13 +102,6 @@ extension Game {
     /// What's on sale to a soldier: name, price, a note, and whether they can have it now.
     func royaleShop(for s: Soldier) -> [(item: RoyaleShopItem, name: String, price: Int, note: String, available: Bool)] {
         var rows: [(item: RoyaleShopItem, name: String, price: Int, note: String, available: Bool)] = []
-        if let t = upgradeTarget(s) {
-            rows.append((.upgradeGun, "UPGRADE \(WeaponDef.def(t.kind).name.uppercased()) TO LEVEL \(s.gunLevel[t.slot] + 1)", t.price,
-                         "+5% damage and a bigger magazine. The gun in hand.", true))
-        } else {
-            let maxed = (s.slot == 0 ? s.hasPrimary : s.hasSidearm) && s.gunLevel[s.slot] >= Game.maxGunLevel
-            rows.append((.upgradeGun, "UPGRADE GUN IN HAND", 0, maxed ? "Fully upgraded." : "Take a gun in hand to upgrade it.", false))
-        }
         let next = Swift.min(s.kit.plate + 1, 3)
         rows.append((.betterPlate, s.kit.plate >= 3 ? "SHIELD PLATE III" : "SHIELD PLATE \(["I", "II", "III"][next - 1])",
                      s.kit.plate >= 3 ? 0 : RoyaleShopItem.platePrices[next], s.kit.plate >= 3 ? "You have the best plate." : "Comes full: \(next * 25) shield.",
@@ -133,9 +126,6 @@ extension Game {
         guard royaleCanBuy(s), let item = RoyaleShopItem(rawValue: code),
               let row = royaleShop(for: s).first(where: { $0.item == item }), row.available, s.money >= row.price else { return false }
         switch item {
-        case .upgradeGun:
-            guard upgradeGun(s) else { return false }
-            return true
         case .betterPlate:
             s.kit.plate += 1
             s.kit.shield = s.kit.maxShield

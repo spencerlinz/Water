@@ -168,9 +168,8 @@ final class GameView: MTKView, MTKViewDelegate {
     private var lookBoost: Float = 0
     private var navCooldown: Float = 0
     private var padActivate = false
-    private var buyCursor = 0
-    /// Seven things to buy, or in a territory match four classes and two places to come back.
-    private var buyRows: Int { game.mode == .territory ? 5 : game.isRoyale ? RoyaleShopItem.allCases.count : 9 }
+    /// The buy center: supplies and the gunsmith (`BuyCenter.swift`).
+    private lazy var buyCenter = BuyCenter(game: game, hud: hud, presenter: presenter, renderer: renderer)
     /// The class list opens by itself when a territory match starts, once.
     private var classMenuOffered = false
     private var menuItems: [float4] = []
@@ -435,7 +434,6 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         if action == .buy {
             hud.showBuy = game.canBuy ? !hud.showBuy : false
-            buyCursor = 0
             return
         }
         // Territory, dead: the map is up, and a number picks where to come back.
@@ -444,33 +442,8 @@ final class GameView: MTKView, MTKViewDelegate {
             game.buy(11 + n)
             return
         }
-        if hud.showBuy && game.mode == .territory {
-            if let n = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5].firstIndex(of: Int(code)) {
-                // Choosing a class closes the list; an upgrade leaves it open to see what it did.
-                if game.buy(n + 1) && n < 4 { hud.showBuy = false }
-            }
-            return
-        }
-        if hud.showBuy && game.isRoyale {
-            // A buy station: 1 to 7 down its list.
-            if let n = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7].firstIndex(of: Int(code)) {
-                game.buy(RoyaleShopItem.upgradeGun.rawValue + n)
-            }
-            return
-        }
         if hud.showBuy {
-            switch Int(code) {
-            case kVK_ANSI_1: game.buy(1)
-            case kVK_ANSI_2: game.buy(2)
-            case kVK_ANSI_3: game.buy(3)
-            case kVK_ANSI_4: game.buy(4)
-            case kVK_ANSI_5: game.buy(5)
-            case kVK_ANSI_6: game.buy(6)
-            case kVK_ANSI_7: game.buy(7)
-            case kVK_ANSI_8: game.buy(8)
-            case kVK_ANSI_9: game.buy(9)
-            default: break
-            }
+            buyCenter.key(Int(code))
             return
         }
         if game.isRoyale, let n = [kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8].firstIndex(of: Int(code)) {
@@ -744,15 +717,8 @@ final class GameView: MTKView, MTKViewDelegate {
             return
         }
         if hud.showBuy {
-            switch b {
-            case .dpadUp: buyCursor = (buyCursor + buyRows - 1) % buyRows
-            case .dpadDown: buyCursor = (buyCursor + 1) % buyRows
-            case .a:
-                let chosen = game.buy(game.isRoyale ? RoyaleShopItem.upgradeGun.rawValue + buyCursor : buyCursor + 1)
-                if game.mode == .territory && chosen && buyCursor < 4 { hud.showBuy = false }
-            case .b: hud.showBuy = false
-            default: break
-            }
+            held.remove(code)
+            buyCenter.pad(b)
             return
         }
         inputPressed(code)
@@ -936,7 +902,7 @@ final class GameView: MTKView, MTKViewDelegate {
         let p = game.player!
         var cmd = UserCmd()
         // Through the scope, and down open sights, the view turns slower in step with how much narrower it is.
-        let aimScale = p.scoped && p.weapon.hasScope ? 0.28 : lerp(1, p.weapon.aim.zoom, presenter.adsPose)
+        let aimScale = p.scoped && p.weapon.hasScope ? 0.28 : lerp(1, p.aim.zoom, presenter.adsPose)
         let scale = sensitivity * aimScale
         var yaw = p.yaw
         var pitch = p.pitch
@@ -951,7 +917,7 @@ final class GameView: MTKView, MTKViewDelegate {
             let magnitude = length(padLook)
             var look = lookResponse(padLook)
             lookBoost = magnitude > 0.9 ? Swift.min(1, lookBoost + dt / 0.1) : Swift.max(0, lookBoost - dt * 8)
-            let rate = 3.6 * controls.padSensitivity * (p.scoped && p.weapon.hasScope ? 0.32 : lerp(1, p.weapon.aim.zoom, presenter.adsPose) * (1 + controls.fullStickBoost * lookBoost))
+            let rate = 3.6 * controls.padSensitivity * (p.scoped && p.weapon.hasScope ? 0.32 : lerp(1, p.aim.zoom, presenter.adsPose) * (1 + controls.fullStickBoost * lookBoost))
             if usingController {
                 let assist = aimAssist.update(game: game, me: p, strength: controls.aimAssistStrength, stickActive: magnitude > 0,
                                               moving: length(padMove) > 0.1, firing: firing, dt: dt)
@@ -1042,12 +1008,10 @@ final class GameView: MTKView, MTKViewDelegate {
                 if !classMenuOffered {
                     classMenuOffered = true
                     hud.showBuy = true
-                    buyCursor = 0
                 }
             } else if game.phase != .freeze || game.mode != .territory {
                 classMenuOffered = false
             }
-            hud.buyCursor = usingController ? buyCursor : nil
         case .paused:
             mouseDelta = .zero
             if isOnline {
@@ -1200,12 +1164,16 @@ final class GameView: MTKView, MTKViewDelegate {
         updateRoyaleShowcase(dt: dt)
         if view.drawableSize.height > 0 { presenter.lineUpAspect = Float(view.drawableSize.width / view.drawableSize.height) }
 
+        // The buy center frees the pointer to be used while it's open.
+        if let opened = buyCenter.sync(open: screen == .playing && hud.showBuy, dt: dt) {
+            if opened { setCapture(false) } else if screen == .playing { setCapture(true) }
+        }
         // The locker's gun, drawn by itself: the one being looked at, or the one just out of a pack.
         if screen == .locker {
             let shown = packReveal.map { ($0.skin.kind, $0.skin.id) } ?? (lockerGun, lockerSkin)
-            presenter.showcases = [("locker", shown.0, shown.1, 0.3 + sin(lockerTime * 0.7) * 0.45)]
+            presenter.showcases = [("locker", shown.0, shown.1, 0.3 + sin(lockerTime * 0.7) * 0.45, GunMods())]
         } else {
-            presenter.showcases = []
+            presenter.showcases = buyCenter.showcases()
         }
         let f = renderFrameData
         presenter.buildFrame(f, dt: screen == .paused ? 0 : dt)
@@ -1256,6 +1224,11 @@ final class GameView: MTKView, MTKViewDelegate {
             drawLocker(ui, dt: dt)
         case .playing:
             hud.draw(ui, dt: dt, cameraYaw: f.yaw)
+            buyCenter.mouse = mouseUI * ui.size
+            buyCenter.clicked = clicked
+            buyCenter.usingController = usingController
+            buyCenter.activate = buyCenter.activate || padActivate
+            buyCenter.draw(ui)
             if sensitivityToast > 0 {
                 sensitivityToast -= dt
                 ui.text(String(format: "Mouse sensitivity %.1f", sensitivity * 1000), ui.size.x * 0.5, ui.size.y * 0.72, size: 22,

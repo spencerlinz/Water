@@ -1,0 +1,86 @@
+import Foundation
+import Metal
+import simd
+
+/// `--buy-shots <dir>`: the buy center without a window, in a charge match, a battle royale and a territory match:
+/// the supplies, and the gunsmith with each part chosen and a sight under the pointer.
+enum BuyShots {
+    static func run(directory: String) {
+        guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        for id in [MapID.saltline, .zarichne, .timberfall] {
+            let map = GameMap(id: id)
+            let royale = id == .timberfall
+            if royale && map.royale == nil { map.royale = RoyaleSim.makeTestLayout(map) }
+            let items = MapBuilder.buildGeometry(map: map, renderer: renderer)
+            let game = Game(map: map)
+            if royale {
+                game.setupRoyale(player: CharacterRoster.fallback, squads: 4, size: 3, seed: 3, pace: 0.6)
+            } else {
+                game.settings.setBotCount(2, team: .attackers)
+                game.settings.setBotCount(2, team: .defenders)
+                game.setupTeams(player: CharacterRoster.fallback, name: "Tester")
+                game.startMatch()
+            }
+            let presenter = Presenter(game: game, renderer: renderer, staticItems: items)
+            let hud = HUD(game: game)
+            hud.inputName = { InputCode.label(ControlSettings().keyboardCode($0)) }
+            let center = BuyCenter(game: game, hud: hud, presenter: presenter, renderer: renderer)
+            let p = game.player!
+            let frame = RenderFrame()
+            let name = royale ? "royale" : game.mode == .territory ? "territory" : "charge"
+            if royale {
+                p.kit.aboard = false
+                p.pos = float3(0, game.world.groundHeight(at: float3(0, 60, 0)), 0)
+                p.equip(.carbine, mag: 30, reserve: 90)
+                p.equip(.pistol, mag: 12, reserve: 24)
+                p.slot = 0
+                p.money = 2400
+            } else if game.mode == .territory {
+                game.buy(1)
+                game.equip(p)
+                p.money = 1650
+            } else {
+                p.money = 6400
+                game.phase = .freeze
+                game.buy(1)
+            }
+            func snap(_ shot: String, pointing area: String? = nil) {
+                for k in 0..<3 {
+                    // The areas are where the last frame drew them: point once they have been drawn.
+                    if k == 1, let area = area, let r = center.rects[area] { center.mouse = float2(r.x + r.z * 0.5, r.y + r.w * 0.5) }
+                    center.sync(open: true, dt: 1 / 60)
+                    presenter.showcases = center.showcases()
+                    presenter.buildFrame(frame, dt: 1 / 60)
+                    renderer.ui.begin(size: float2(1600, 900))
+                    hud.draw(renderer.ui, dt: 1 / 60, cameraYaw: frame.yaw)
+                    center.draw(renderer.ui)
+                    if let cb = renderer.render(frame: frame, width: 1600, height: 900) {
+                        cb.commit()
+                        cb.waitUntilCompleted()
+                    }
+                }
+                let path = "\(directory)/buy_\(name)_\(shot).png"
+                renderer.savePNG(to: path)
+                print("saved \(path)")
+            }
+            hud.showBuy = true
+            center.state.tab = .supplies
+            snap("supplies", pointing: "supply 2")
+            center.state.tab = .gunsmith
+            center.state.part = .sight
+            center.mouse = float2(-1, -1)
+            snap("gunsmith")
+            snap("gunsmith_hover_2x", pointing: "option SIGHT \(Sight.redDot2x.rawValue)")
+            game.buy(Game.modCode(slot: 0, part: .sight, value: Int(Sight.holo.rawValue)))
+            game.buy(Game.modCode(slot: 0, part: .magazine, value: 1))
+            center.state.part = .barrel
+            snap("gunsmith_barrel", pointing: "option BARREL 1")
+            if !royale && game.mode != .territory {
+                center.state.slot = 1
+                center.state.part = .sight
+                snap("gunsmith_sidearm", pointing: "option SIGHT \(Sight.redDot.rawValue)")
+            }
+        }
+    }
+}

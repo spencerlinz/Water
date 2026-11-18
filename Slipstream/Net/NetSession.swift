@@ -372,7 +372,7 @@ final class NetHost {
             lastWeaponRevision = game.worldWeaponRevision
             var packet = WeaponsPacket()
             packet.revision = game.worldWeaponRevision
-            packet.items = game.worldWeapons.map { .init(id: $0.id, kind: UInt8($0.kind.rawValue), pos: $0.pos, yaw: $0.yaw, level: UInt8(clamping: $0.level)) }
+            packet.items = game.worldWeapons.map { .init(id: $0.id, kind: UInt8($0.kind.rawValue), pos: $0.pos, yaw: $0.yaw, mods: $0.mods.packed) }
             let data = packet.encode()
             for (peer, c) in clients where c.soldier != nil { server.send(data, to: peer) }
         }
@@ -996,8 +996,8 @@ extension Soldier {
         st.defuseT = defuseT
         st.grenades = UInt8(clamping: grenades)
         st.flashbangs = UInt8(clamping: flashbangs)
-        st.level0 = UInt8(clamping: gunLevel[0])
-        st.level1 = UInt8(clamping: gunLevel[1])
+        st.mods0 = mods[0].packed
+        st.mods1 = mods[1].packed
         st.throwT = throwT
         st.squad = UInt8(clamping: squad)
         st.moveState = motion.state.rawValue
@@ -1048,7 +1048,7 @@ extension Soldier {
         defuseT = st.defuseT
         grenades = Int(st.grenades)
         flashbangs = Int(st.flashbangs)
-        gunLevel = [Int(st.level0), Int(st.level1)]
+        mods = [GunMods(packed: st.mods0), GunMods(packed: st.mods1)]
         let inHand: UInt8 = st.flags & SoldierState.flagFragInHand != 0 ? 1 : st.flags & SoldierState.flagFlashInHand != 0 ? 2 : 0
         if !isYou {
             onGround = st.flags & SoldierState.flagOnGround != 0
@@ -1240,7 +1240,7 @@ extension Game {
         let existing = Dictionary(uniqueKeysWithValues: worldWeapons.map { ($0.id, $0.bornAt) })
         worldWeapons = p.items.compactMap { i in
             guard let kind = WeaponKind(rawValue: Int(i.kind)) else { return nil }
-            return WorldWeapon(id: i.id, kind: kind, mag: 0, reserve: 0, pos: i.pos, yaw: i.yaw, bornAt: existing[i.id] ?? time, droppedBy: -1, level: Int(i.level))
+            return WorldWeapon(id: i.id, kind: kind, mag: 0, reserve: 0, pos: i.pos, yaw: i.yaw, bornAt: existing[i.id] ?? time, droppedBy: -1, mods: GunMods(packed: i.mods))
         }
     }
 
@@ -1418,12 +1418,13 @@ extension Game {
                 fitMagazine(s)
                 if Int(id) == you { onSound?(.roundStart) }
             }
-        case let .progress(id, xp, taken, unlocked, levels):
+        case let .progress(id, xp, taken, unlocked, levels, mods):
             if let s = soldier(id) {
                 s.xp = Int(xp)
                 s.advancesTaken = Int(taken)
                 s.classUnlocked = unlocked
                 s.classLevel = levels.map { Int($0) }
+                s.classMods = mods.map { GunMods(packed: $0) }
                 fitMagazine(s)
             }
         case let .career(id, reason):

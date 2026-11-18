@@ -436,10 +436,10 @@ extension Game {
             // Money is earned in the match, from nothing.
             s.money = 0
             s.bank = nil
-            s.gunLevel = [0, 0]
+            s.mods = [GunMods(), GunMods()]
             s.matchHeadshots = 0
             s.primary = nil
-            s.gunLevel = [0, 0]
+            s.mods = [GunMods(), GunMods()]
             s.grenades = 0
             s.flashbangs = 0
             s.sidearm = .pistol

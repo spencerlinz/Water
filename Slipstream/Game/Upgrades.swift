@@ -1,52 +1,341 @@
 import Foundation
+import simd
 
-/// Paying to make a gun better, in a charge match. The work is done on the gun, not the soldier: it goes with the
-/// gun when it is dropped, to whoever picks it up, and is lost with it. Someone who lives through a round keeps
-/// their guns and so what was done to them; someone who dies starts again with a plain one.
-extension Game {
-    /// How many times a gun can be upgraded.
-    static let maxGunLevel = 5
-    /// Each upgrade adds this much of the gun's own damage, and a tenth of its own magazine.
-    static let upgradeDamage: Float = 0.05
+// The gunsmith: paying to fit a gun with a sight and to make it better, part by part, at a buy station (a battle
+// royale), in the buy zone (a charge match) or from the class list (a territory match).
+//
+// The work is done on the gun, not the soldier: it goes with the gun when it is dropped, to whoever picks it up, and is
+// lost with it. Someone who lives through a round keeps their guns and so what was done to them. In a territory match,
+// where a class's gun is handed out new each life, the work is kept for the class instead and fitted each time.
 
-    /// What the next upgrade costs: a quarter of the gun's price, and no less than $300, times the level it buys.
-    /// So each costs more than the last: an AKM's are $650, $1350, $2000, $2700 and $3350.
-    static func upgradePrice(of kind: WeaponKind, to level: Int) -> Int {
-        let step = Swift.max(300, WeaponDef.def(kind).price / 4)
-        return (step * level + 25) / 50 * 50
+/// The sights a gun can wear in place of its iron sights.
+enum Sight: UInt8, CaseIterable {
+    case iron = 0, holo, redDot, redDot2x, redDot3x
+
+    var title: String {
+        switch self {
+        case .iron: return "IRON SIGHTS"
+        case .holo: return "HOLOGRAPHIC"
+        case .redDot: return "RED DOT"
+        case .redDot2x: return "RED DOT 2X"
+        case .redDot3x: return "RED DOT 3X"
+        }
     }
 
-    /// The rounds a magazine holds at a level.
-    static func upgradedMagazine(_ size: Int, level: Int) -> Int {
-        level > 0 ? size + Swift.max(1, size * level / 10) : size
+    var note: String {
+        switch self {
+        case .iron: return "The gun's own sights."
+        case .holo: return "A ring and dot in a wide window: quick to find a target with."
+        case .redDot: return "A clear red dot in an open tube. Tighter aimed."
+        case .redDot2x: return "Twice the zoom and tighter still. A little slower up."
+        case .redDot3x: return "Three times the zoom, for range. Slowest to bring up."
+        }
     }
 
-    /// How much harder a gun hits at a level.
-    static func damageScale(level: Int) -> Float { 1 + upgradeDamage * Float(level) }
+    /// How much closer things look down this sight than from the hip, past what the iron sights give.
+    var magnification: Float { self == .redDot2x ? 2 : self == .redDot3x ? 3 : 1 }
 
-    /// The level of the gun a soldier is firing.
-    func gunLevel(of s: Soldier, firing w: WeaponDef) -> Int {
-        guard mode == .charge || mode == .royale, w.kind != .frag else { return 0 }
-        if w.isHandgun { return s.hasSidearm && s.sidearm == w.kind ? s.gunLevel[1] : 0 }
-        return s.primary == w.kind ? s.gunLevel[0] : 0
+    func price(on w: WeaponDef) -> Int {
+        switch self {
+        case .iron: return 0
+        case .holo: return 450
+        case .redDot: return w.isHandgun ? 300 : 350
+        case .redDot2x: return 700
+        case .redDot3x: return 1000
+        }
     }
 
-    /// The gun an upgrade would go on: the one in hand.
-    func upgradeTarget(_ s: Soldier) -> (slot: Int, kind: WeaponKind, price: Int)? {
-        guard mode == .charge || mode == .royale else { return nil }
-        let slot = s.slot
-        guard slot == 0 ? s.hasPrimary : s.hasSidearm, s.gunLevel[slot] < Game.maxGunLevel else { return nil }
-        let kind = slot == 0 ? s.primary! : s.sidearm
-        return (slot, kind, Game.upgradePrice(of: kind, to: s.gunLevel[slot] + 1))
-    }
-
-    /// Buys the next upgrade for the gun in hand. The bigger magazine comes full.
-    func upgradeGun(_ s: Soldier) -> Bool {
-        guard let t = upgradeTarget(s), s.money >= t.price else { return false }
-        s.money -= t.price
-        s.gunLevel[t.slot] += 1
-        s.mag[t.slot] = s.magazineSize(of: t.slot)
-        s.reloadT = 0
+    /// A handgun takes only the small red dot on its slide; the marksman rifle keeps its scope.
+    func fits(_ w: WeaponDef) -> Bool {
+        if w.kind == .marksman || w.kind == .frag { return self == .iron }
+        if w.isHandgun { return self == .iron || self == .redDot }
         return true
+    }
+
+    /// The sight's model, how high its line of sight runs over its foot, and how long it is (`Tools/build_optics.py`).
+    func optic(handgun: Bool) -> (model: String, height: Float, length: Float)? {
+        switch self {
+        case .iron: return nil
+        case .holo: return ("optic_holo", 0.047, 0.104)
+        case .redDot: return handgun ? ("optic_mini", 0.0178, 0.047) : ("optic_reddot", 0.046, 0.118)
+        case .redDot2x: return ("optic_reddot2x", 0.050, 0.156)
+        case .redDot3x: return ("optic_prism3x", 0.052, 0.142)
+        }
+    }
+}
+
+/// The parts of a gun the gunsmith works on.
+enum GunPart: Int, CaseIterable {
+    case sight, magazine, barrel, stock
+
+    var title: String {
+        switch self {
+        case .sight: return "SIGHT"
+        case .magazine: return "MAGAZINE"
+        case .barrel: return "BARREL"
+        case .stock: return "GRIP & STOCK"
+        }
+    }
+
+    /// Its name on a gun: a handgun has a grip where a long gun has a stock.
+    func title(on w: WeaponDef) -> String { self == .stock && w.isHandgun ? "GRIP" : title }
+
+    /// What each level of it is called.
+    func levelTitle(_ level: Int) -> String {
+        let roman = ["", "I", "II", "III"][Swift.min(Swift.max(level, 0), 3)]
+        switch self {
+        case .sight: return ""
+        case .magazine: return "EXTENDED MAG \(roman)"
+        case .barrel: return "MATCH BARREL \(roman)"
+        case .stock: return "RECOIL KIT \(roman)"
+        }
+    }
+
+    /// What a level of it does to a gun, in a few words.
+    func effect(_ level: Int, on w: WeaponDef) -> String {
+        switch self {
+        case .sight: return ""
+        case .magazine:
+            return "\(Game.moddedMagazine(w.magazine, level: level)) rounds a magazine (from \(w.magazine))"
+        case .barrel:
+            return "+\(Int((GunMods.damageScales[level] - 1) * 100 + 0.5))% damage"
+        case .stock:
+            return "-\(Int((1 - GunMods.hipKick[level]) * 100 + 0.5))% recoil from the hip"
+        }
+    }
+
+    /// What the next level costs.
+    static func price(_ part: GunPart, level: Int) -> Int {
+        switch part {
+        case .sight: return 0
+        case .magazine: return [0, 300, 650, 1100][level]
+        case .barrel: return [0, 500, 1000, 1700][level]
+        case .stock: return [0, 250, 550, 900][level]
+        }
+    }
+}
+
+/// What has been done to one gun.
+struct GunMods: Equatable {
+    var sight = Sight.iron
+    var magazine = 0
+    var barrel = 0
+    var stock = 0
+
+    static let maxLevel = 3
+    /// Damage at each barrel level, how much of the hip's kick is left at each stock level, and how much bigger the
+    /// magazine is at each of its levels.
+    static let damageScales: [Float] = [1, 1.06, 1.12, 1.2]
+    static let hipKick: [Float] = [1, 0.8, 0.65, 0.5]
+    static let magazineGrowth: [Float] = [0, 0.15, 0.3, 0.5]
+
+    func level(_ part: GunPart) -> Int {
+        switch part {
+        case .sight: return sight == .iron ? 0 : 1
+        case .magazine: return magazine
+        case .barrel: return barrel
+        case .stock: return stock
+        }
+    }
+
+    mutating func set(_ part: GunPart, _ value: Int) {
+        switch part {
+        case .sight: sight = Sight(rawValue: UInt8(clamping: value)) ?? .iron
+        case .magazine: magazine = value
+        case .barrel: barrel = value
+        case .stock: stock = value
+        }
+    }
+
+    var isPlain: Bool { self == GunMods() }
+
+    /// Sixteen bits for the network: the sight in the low three, then two each for the levels.
+    var packed: UInt16 {
+        UInt16(sight.rawValue & 7) | UInt16(magazine & 3) << 3 | UInt16(barrel & 3) << 5 | UInt16(stock & 3) << 7
+    }
+
+    init() {}
+
+    init(packed p: UInt16) {
+        sight = Sight(rawValue: UInt8(p & 7)) ?? .iron
+        magazine = Int(p >> 3 & 3)
+        barrel = Int(p >> 5 & 3)
+        stock = Int(p >> 7 & 3)
+    }
+}
+
+extension WeaponDef {
+    /// Where a sight's foot sits on the gun, in weapon space: on the receiver's top, the slide's or the feed cover's.
+    var opticMount: float3? {
+        switch kind {
+        case .rifle: return float3(0.075, 0.132, 0)
+        case .carbine: return float3(0.13, 0.123, 0)
+        case .smg: return float3(0.11, 0.131, 0)
+        case .machineGun: return float3(0.10, 0.138, 0)
+        case .pistol: return float3(0.05, 0.071, 0)
+        case .heavyPistol: return float3(0.075, 0.096, 0)
+        case .marksman, .frag: return nil
+        }
+    }
+
+    /// Aiming down this gun's sights with a sight fitted: the same gun, seen through the sight. The eye stays where
+    /// the stock puts it, except behind a magnified sight, which it has to come up close to.
+    func aim(with sight: Sight) -> Aim {
+        var a = aim
+        guard sight != .iron, sight.fits(self), let mount = opticMount, let optic = sight.optic(handgun: isHandgun) else { return a }
+        let eyeX = a.sight.x - a.eyeRelief
+        a.sight = mount + float3(0, optic.height, 0)
+        a.sightRise = 0
+        if isHandgun {
+            a.eyeRelief = mount.x - eyeX
+        } else if sight.magnification > 1 {
+            a.eyeRelief = optic.length * 0.5 + 0.07
+        } else {
+            // A red dot or a holographic sight is looked through from a little way back: the stock's own place, or
+            // further, so the window doesn't fill the view.
+            a.eyeRelief = Swift.max(mount.x - eyeX, optic.length * 0.5 + 0.17)
+        }
+        switch sight {
+        case .iron: break
+        case .holo:
+            a.spread *= 0.9
+            a.moveSpread *= 0.92
+        case .redDot:
+            a.spread *= isHandgun ? 0.85 : 0.88
+        case .redDot2x:
+            a.zoom = Swift.min(a.zoom, 1 / sight.magnification)
+            a.time += 0.06
+            a.spread *= 0.78
+            a.heat *= 0.9
+            a.walk *= 0.95
+        case .redDot3x:
+            a.zoom = Swift.min(a.zoom, 1 / sight.magnification)
+            a.time += 0.1
+            a.spread *= 0.7
+            a.heat *= 0.85
+            a.walk *= 0.9
+        }
+        return a
+    }
+}
+
+extension Soldier {
+    /// What has been done to the gun in a slot.
+    func mods(of slot: Int) -> GunMods { mods[Swift.min(Swift.max(slot, 0), 1)] }
+
+    /// The gun in hand's sight, or iron sights with a grenade in hand.
+    var sight: Sight { throwT > 0 || grenadeInHand != 0 ? .iron : mods[slot].sight }
+
+    /// Aiming down the sights of the gun in hand, as it is fitted.
+    var aim: WeaponDef.Aim { weapon.aim(with: sight) }
+}
+
+extension Game {
+    /// The rounds a magazine holds with a magazine level: each adds a share of what the gun comes with, and at
+    /// least a round a level.
+    static func moddedMagazine(_ size: Int, level: Int) -> Int {
+        guard level > 0 else { return size }
+        return size + Swift.max(level, Int((Float(size) * GunMods.magazineGrowth[Swift.min(level, 3)]).rounded()))
+    }
+
+    /// What has been done to the gun a soldier is firing.
+    func mods(of s: Soldier, firing w: WeaponDef) -> GunMods {
+        guard w.kind != .frag else { return GunMods() }
+        if w.isHandgun { return s.hasSidearm && s.sidearm == w.kind ? s.mods[1] : GunMods() }
+        return s.primary == w.kind ? s.mods[0] : GunMods()
+    }
+
+    // MARK: buying
+
+    /// The code `buy` takes for a piece of work: on the gun in a slot (0 the main gun, 1 the sidearm; in a territory
+    /// match 0 is the class's gun), a part, and the level it goes to (for a sight, the sight). They fit in a byte for
+    /// the network.
+    static func modCode(slot: Int, part: GunPart, value: Int) -> Int { 100 + slot * 40 + part.rawValue * 8 + value }
+
+    static func decodeMod(_ code: Int) -> (slot: Int, part: GunPart, value: Int)? {
+        guard code >= 100 && code < 180 else { return nil }
+        let c = code - 100
+        guard let part = GunPart(rawValue: c % 40 / 8) else { return nil }
+        return (c / 40, part, c % 8)
+    }
+
+    /// The gun the gunsmith would work on in a slot, and what has been done to it: in a territory match the gun of the
+    /// class they are set to be.
+    func gunsmithTarget(_ s: Soldier, slot: Int) -> (kind: WeaponKind, mods: GunMods)? {
+        if mode == .territory {
+            guard slot == 0, hasClass(s, s.wantedClass) else { return nil }
+            return (s.wantedClass.primary(for: s.team), s.classMods[s.wantedClass.rawValue])
+        }
+        if slot == 0 { return s.primary.map { ($0, s.mods[0]) } }
+        return s.hasSidearm ? (s.sidearm, s.mods[1]) : nil
+    }
+
+    /// What a piece of work would cost, and why it can't be had if it can't (nil if it can).
+    func gunsmithOffer(_ s: Soldier, slot: Int, part: GunPart, value: Int) -> (price: Int, refusal: String?) {
+        guard let t = gunsmithTarget(s, slot: slot) else { return (0, slot == 0 ? "No main gun to work on." : "No sidearm to work on.") }
+        let w = WeaponDef.def(t.kind)
+        if part == .sight {
+            guard let sight = Sight(rawValue: UInt8(clamping: value)), sight.fits(w) else { return (0, "Doesn't fit this gun.") }
+            if t.mods.sight == sight { return (0, "Fitted.") }
+            let price = sight.price(on: w)
+            return (price, s.money < price ? "Not enough money." : nil)
+        }
+        let have = t.mods.level(part)
+        if value <= have { return (0, "Fitted.") }
+        if value > GunMods.maxLevel { return (0, "As good as it gets.") }
+        let price = GunPart.price(part, level: value)
+        if value > have + 1 { return (price, "Fit level \(value - 1) first.") }
+        return (price, s.money < price ? "Not enough money." : nil)
+    }
+
+    /// Does a piece of work, on the host: false if it can't be had.
+    func buyMod(_ s: Soldier, code: Int) -> Bool {
+        guard let (slot, part, value) = Game.decodeMod(code) else { return false }
+        let offer = gunsmithOffer(s, slot: slot, part: part, value: value)
+        guard offer.refusal == nil, let t = gunsmithTarget(s, slot: slot) else { return false }
+        s.money -= offer.price
+        var m = t.mods
+        m.set(part, value)
+        if mode == .territory {
+            let c = s.wantedClass
+            s.classMods[c.rawValue] = m
+            // Their class's gun in their hands now gets it now.
+            if s.alive, s.soldierClass == c, s.primary == t.kind { fitMods(s, slot: 0, m) }
+            sendProgress(s)
+        } else {
+            fitMods(s, slot: slot, m)
+        }
+        return true
+    }
+
+    /// Puts new work on the gun in a slot. A bigger magazine comes full.
+    func fitMods(_ s: Soldier, slot: Int, _ m: GunMods) {
+        let biggerMagazine = m.magazine > s.mods[slot].magazine
+        s.mods[slot] = m
+        if biggerMagazine {
+            s.mag[slot] = s.magazineSize(of: slot)
+            if s.slot == slot { s.reloadT = 0 }
+        } else {
+            s.mag[slot] = Swift.min(s.mag[slot], s.magazineSize(of: slot))
+        }
+    }
+
+    /// A bot with money to spare has a part of its gun done, now and then, a few at most, keeping `keep` by.
+    func botGunsmith(_ s: Soldier, slot: Int, keep: Int) {
+        for _ in 0..<4 {
+            guard let t = gunsmithTarget(s, slot: slot), Int.random(in: 0..<3) > 0 else { return }
+            let w = WeaponDef.def(t.kind)
+            var choices: [Int] = []
+            if t.mods.sight == .iron, let pick = Sight.allCases.filter({ $0 != .iron && $0.fits(w) }).randomElement() {
+                choices += [Game.modCode(slot: slot, part: .sight, value: Int(pick.rawValue))]
+            }
+            for part in [GunPart.magazine, .barrel, .stock] where t.mods.level(part) < GunMods.maxLevel {
+                choices.append(Game.modCode(slot: slot, part: part, value: t.mods.level(part) + 1))
+            }
+            guard let code = choices.randomElement(), let d = Game.decodeMod(code) else { return }
+            let offer = gunsmithOffer(s, slot: slot, part: d.part, value: d.value)
+            guard offer.refusal == nil, s.money >= offer.price + keep else { return }
+            _ = buyMod(s, code: code)
+        }
     }
 }

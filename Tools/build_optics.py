@@ -130,24 +130,25 @@ def tube(m, axis, x0, x1, r_out, r_in, uv=ALU, inside=INSIDE):
 
 
 def red_dot():
-    """A tube red dot on a cantilever ring mount: about 13 cm long, the dot 46 mm over the rail."""
+    """An open reflex sight: a thin round hoop round a big window, standing on a low body that holds the emitter, so
+    looking through it there is little but glass and a ring of metal."""
     m = Mesh()
-    axis = 0.046
-    # The body tube, flared to a bigger objective at the front and an eyepiece ring at the back.
-    tube(m, axis, -0.040, 0.034, 0.0158, 0.0130)
-    tube(m, axis, 0.030, 0.056, 0.0195, 0.0165)
-    lathe(m, [(0.034, 0.0158), (0.030, 0.0195)], ALU, centre=(axis, 0))
-    tube(m, axis, -0.058, -0.036, 0.0180, 0.0140, uv=RUBBER)
-    # The flip caps' hinges, top front and back.
-    box(m, (0.050, axis + 0.0185, -0.004), (0.058, axis + 0.0235, 0.004), RUBBER)
-    box(m, (-0.060, axis + 0.0165, -0.004), (-0.052, axis + 0.0215, 0.004), RUBBER)
-    # The turrets: brightness on the left, windage on the right, elevation on top.
-    cylinder_y(m, (0.0, 0.0), 0.0075, axis + 0.012, axis + 0.0232, ALU)
-    cylinder_y(m, (0.0, 0.0), 0.0050, axis + 0.0232, axis + 0.0255, STEEL)
-    cylinder_z(m, (0.0, axis), 0.0075, 0.012, 0.0232, ALU)
-    cylinder_z(m, (0.0, axis), 0.0050, 0.0232, 0.0255, STEEL)
-    cylinder_z(m, (0.004, axis), 0.0095, -0.0262, -0.012, ALU)
-    ring_mount(m, axis, [-0.020, 0.022], 0.0158)
+    axis = 0.044
+    r_in, r_out, hoop_x = 0.0215, 0.0232, 0.010
+    # The clamp on the rail, its throw lever, and the low body behind the hoop.
+    box(m, (-0.026, 0.0, -0.0115), (0.022, 0.0085, 0.0115), ALU)
+    box(m, (-0.020, 0.0015, 0.0115), (-0.004, 0.0075, 0.0145), STEEL)
+    box(m, (-0.024, 0.0085, -0.0135), (0.016, 0.0150, 0.0135), ALU)
+    # The emitter, low at the back, and the brightness buttons on the body's side.
+    box(m, (-0.022, 0.0150, -0.0045), (-0.012, 0.0195, 0.0045), ALU)
+    for x in (-0.010, 0.000):
+        box(m, (x, 0.0095, 0.0135), (x + 0.006, 0.0135, 0.0150), RUBBER)
+    # The hoop, thin, and the web that holds it on the body.
+    tube(m, axis, hoop_x - 0.0035, hoop_x + 0.0035, r_out, r_in, inside=None)
+    lathe(m, [(hoop_x + 0.0035, r_in), (hoop_x - 0.0035, r_in)], ALU, centre=(axis, 0))
+    box(m, (hoop_x - 0.0035, 0.0150, -0.0100), (hoop_x + 0.0035, axis - r_in + 0.0006, 0.0100), ALU)
+    # The edge of the glass inside the hoop.
+    lathe(m, [(hoop_x + 0.0008, r_in), (hoop_x + 0.0008, r_in - 0.0009), (hoop_x - 0.0008, r_in - 0.0009), (hoop_x - 0.0008, r_in)], INSIDE, centre=(axis, 0))
     return m, axis
 
 
@@ -200,27 +201,27 @@ def prism_3x():
 
 
 def holo():
-    """A holographic sight: a long box that carries the batteries, and over its back half a hooded window that the
-    ring-and-dot is projected into."""
+    """A holographic sight: a long, low box that carries the batteries, and over its back half a big window in a thin
+    hood, open at the back, that the ring-and-dot is projected into."""
     m = Mesh()
-    win_lo, win_hi = 0.0335, 0.0605
+    win_lo, win_hi, half = 0.0300, 0.0640, 0.0200
     axis = (win_lo + win_hi) / 2
-    # The body, on its rail clamp, and a nose that steps down at the front.
+    t = 0.0016
+    # The clamp on the rail, the body under the window, and a nose that steps down at the front.
     box(m, (-0.046, 0.0, -0.0125), (0.046, 0.0085, 0.0125), ALU)
-    box(m, (-0.050, 0.0085, -0.0185), (0.020, 0.0300, 0.0185), ALU)
-    box(m, (0.020, 0.0085, -0.0170), (0.050, 0.0255, 0.0170), ALU)
-    # The window's hood: a frame round it at the back and the front, and the hood's sides and roof between.
-    frame(m, -0.050, -0.042, (0.0280, 0.0680, -0.0220, 0.0220), (win_lo, win_hi, -0.0165, 0.0165), ALU)
-    frame(m, 0.010, 0.020, (0.0280, 0.0680, -0.0220, 0.0220), (win_lo, win_hi, -0.0165, 0.0165), ALU)
-    box(m, (-0.042, 0.0640, -0.0210), (0.010, 0.0680, 0.0210), ALU)
-    box(m, (-0.042, 0.0300, -0.0220), (0.010, 0.0640, -0.0185), ALU)
-    box(m, (-0.042, 0.0300, 0.0185), (0.010, 0.0640, 0.0220), ALU)
-    # The glass's black surround inside the frame.
-    frame(m, -0.002, 0.004, (win_lo - 0.0015, win_hi + 0.0015, -0.0175, 0.0175), (win_lo + 0.001, win_hi - 0.001, -0.0155, 0.0155), INSIDE)
+    box(m, (-0.046, 0.0085, -0.0175), (0.020, win_lo, 0.0175), ALU)
+    box(m, (0.020, 0.0085, -0.0160), (0.050, 0.0240, 0.0160), ALU)
+    # The hood: thin sides and roof, and a lip round the window at the front.
+    box(m, (-0.040, win_lo - 0.002, -half - t), (0.016, win_hi, -half), ALU)
+    box(m, (-0.040, win_lo - 0.002, half), (0.016, win_hi, half + t), ALU)
+    box(m, (-0.040, win_hi, -half - t), (0.016, win_hi + t, half + t), ALU)
+    frame(m, 0.012, 0.016, (win_lo - 0.002, win_hi + t, -half - t, half + t), (win_lo + 0.001, win_hi - 0.001, -half + 0.001, half - 0.001), ALU)
+    # The glass's thin black edge, partway along the hood.
+    frame(m, -0.004, -0.002, (win_lo, win_hi, -half, half), (win_lo + 0.0009, win_hi - 0.0009, -half + 0.0009, half - 0.0009), INSIDE)
     # The buttons on the back, the battery cap and the throw lever.
     for z in (-0.0085, 0.0085):
-        box(m, (-0.054, 0.0125, z - 0.004), (-0.050, 0.0210, z + 0.004), RUBBER)
-    cylinder_z(m, (0.034, 0.0170), 0.0075, 0.0170, 0.0215, ALU)
+        box(m, (-0.050, 0.0130, z - 0.004), (-0.046, 0.0220, z + 0.004), RUBBER)
+    cylinder_z(m, (0.034, 0.0165), 0.0070, 0.0160, 0.0200, ALU)
     box(m, (-0.030, 0.0015, 0.0125), (-0.006, 0.0075, 0.0158), STEEL)
     return m, axis
 

@@ -56,8 +56,8 @@ enum Sight: UInt8, CaseIterable {
     func optic(handgun: Bool) -> (model: String, height: Float, length: Float)? {
         switch self {
         case .iron: return nil
-        case .holo: return ("optic_holo", 0.047, 0.104)
-        case .redDot: return handgun ? ("optic_mini", 0.0178, 0.047) : ("optic_reddot", 0.046, 0.118)
+        case .holo: return ("optic_holo", 0.047, 0.100)
+        case .redDot: return handgun ? ("optic_mini", 0.0178, 0.047) : ("optic_reddot", 0.044, 0.048)
         case .redDot2x: return ("optic_reddot2x", 0.050, 0.156)
         case .redDot3x: return ("optic_prism3x", 0.052, 0.142)
         }
@@ -191,9 +191,10 @@ extension WeaponDef {
         } else if sight.magnification > 1 {
             a.eyeRelief = optic.length * 0.5 + 0.07
         } else {
-            // A red dot or a holographic sight is looked through from a little way back: the stock's own place, or
-            // further, so the window doesn't fill the view.
-            a.eyeRelief = Swift.max(mount.x - eyeX, optic.length * 0.5 + 0.17)
+            // A red dot or a holographic sight is looked through from the same short way back on every gun, so its
+            // thin frame stands well out round the middle of the view with plenty of the world inside it, and the
+            // gun's own iron sights are folded away beneath it (`Presenter.fitted`).
+            a.eyeRelief = 0.19
         }
         switch sight {
         case .iron: break

@@ -644,20 +644,25 @@ final class HUD {
         let c = float2(ui.size.x * 0.5, ui.size.y * 0.5)
         let k = ui.size.y / 900
         if sight.magnification > 1 && p.scoped && p.adsT >= HUD.eyepieceAt { drawEyepiece(ui, c, radius: ui.size.y * (sight == .redDot3x ? 0.36 : 0.4)) }
-        let red = float4(1, 0.13, 0.08, a), glow = float4(1, 0.2, 0.1, 0.22 * a)
+        let red = float4(1, 0.13, 0.08, a), glow = float4(1, 0.2, 0.1, 0.22 * a), hot = float4(1, 0.72, 0.6, a)
         switch sight {
         case .iron:
             break
         case .holo:
-            // The ring and dot: a 65-minute circle round a one-minute dot.
-            ring(ui, c, 27 * k, 4.5 * k, glow)
-            ring(ui, c, 27 * k, 1.7 * k, red)
-            ui.disc(c, 4.2 * k, glow)
-            ui.disc(c, 1.7 * k, red)
-        case .redDot:
+            // The ring and dot: a 65-minute circle round a one-minute dot, bright and a little bloomed, as the
+            // projected reticle is.
+            ring(ui, c, 30 * k, 7 * k, glow)
+            ring(ui, c, 30 * k, 2.6 * k, red)
+            ring(ui, c, 30 * k, 1.1 * k, hot)
             ui.disc(c, 6 * k, glow)
-            ui.disc(c, 3 * k, float4(1, 0.35, 0.25, a))
-            ui.disc(c, 1.9 * k, float4(1, 0.75, 0.65, a))
+            ui.disc(c, 2.6 * k, red)
+            ui.disc(c, 1.3 * k, hot)
+        case .redDot:
+            // A big round dot with a soft bloom, its middle burning nearly white.
+            ui.disc(c, 11 * k, float4(1, 0.15, 0.08, 0.16 * a))
+            ui.disc(c, 6.5 * k, glow)
+            ui.disc(c, 4.2 * k, red)
+            ui.disc(c, 2.4 * k, hot)
         case .redDot2x:
             ui.disc(c, 5 * k, glow)
             ui.disc(c, 2.2 * k, red)

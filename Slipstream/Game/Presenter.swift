@@ -1204,6 +1204,60 @@ final class Presenter {
     }
     private var opticModels: [String: Model] = [:]
 
+    /// A gun as it is drawn with a sight on it: its own iron sights folded away, so nothing of the gun stands up in
+    /// the sight's window. Iron sights are whatever stands above the rail the sight sits on (a handgun's above its
+    /// slide, ahead of the sight or behind it); the shape is otherwise the same, the same buffer of points drawn with
+    /// fewer triangles.
+    func fitted(_ model: Model, _ w: WeaponDef, _ mods: GunMods) -> Model {
+        guard mods.sight != .iron, mods.sight.fits(w), let mount = w.opticMount, mods.sight.optic(handgun: w.isHandgun) != nil else { return model }
+        let key = ObjectIdentifier(model)
+        if let made = foldedIrons[key] { return made }
+        let count = model.vertexBuffer.length / MemoryLayout<Vertex>.stride
+        let verts = model.vertexBuffer.contents().bindMemory(to: Vertex.self, capacity: count)
+        let indices = model.indexBuffer.contents().bindMemory(to: UInt32.self, capacity: model.indexBuffer.length / 4)
+        let align = w.align
+        func point(_ i: UInt32) -> float3 {
+            let v = verts[Int(i)]
+            return align.transformPoint(float3(v.px, v.py, v.pz))
+        }
+        // A triangle goes if any corner of it stands up past the rail, so a front sight's post goes with the sides of
+        // its tower, not leaving a spike.
+        func sight(_ p: float3, _ q: float3, _ r: float3) -> Bool {
+            let top = Swift.max(p.y, q.y, r.y), x = (p.x + q.x + r.x) / 3
+            if w.isHandgun { return top > mount.y + 0.0015 && abs(x - mount.x) > 0.026 }
+            return top > mount.y + 0.007
+        }
+        var kept: [UInt32] = []
+        var subs: [Submesh] = []
+        var folded = 0
+        for sub in model.submeshes {
+            let start = kept.count
+            var t = sub.indexStart
+            while t + 2 < sub.indexStart + sub.indexCount {
+                let a = indices[t], b = indices[t + 1], c = indices[t + 2]
+                if sight(point(a), point(b), point(c)) {
+                    folded += 1
+                } else {
+                    kept.append(contentsOf: [a, b, c])
+                }
+                t += 3
+            }
+            subs.append(Submesh(indexStart: start, indexCount: kept.count - start, material: sub.material))
+        }
+        let made: Model
+        if folded == 0 || kept.isEmpty {
+            made = model
+        } else {
+            let ib = model.indexBuffer.device.makeBuffer(bytes: kept, length: kept.count * 4, options: .storageModeShared)!
+            ib.label = model.name + " under a sight"
+            made = Model(name: model.name + "@sight", vertexBuffer: model.vertexBuffer, indexBuffer: ib, submeshes: subs, bounds: model.bounds)
+        }
+        if ProcessInfo.processInfo.environment["SLIPSTREAM_IRONS"] != nil { print("\(w.name): \(folded) triangles of iron sights folded away") }
+        foldedIrons[key] = made
+        return made
+    }
+    private var foldedIrons: [ObjectIdentifier: Model] = [:]
+
     /// Where the gunsmith's marks go on a gun, in weapon space: the sight on its rail, the barrel along the handguard,
     /// and the magazine and the stock (a handgun's grip) found in the gun's own shape.
     func gunsmithPoint(_ part: GunPart, kind: WeaponKind, mods: GunMods) -> float3 {
@@ -1642,7 +1696,7 @@ final class Presenter {
             let w = WeaponDef.def(s.kind), model = weaponModel(s.kind, skin: s.skin)
             let at = showcaseMatrix(w, weaponModels[s.kind.rawValue], turn: s.turn)
             let baked = float4(0.04, 0.04, 0.04, 1)
-            var items = [DrawItem(model: model, matrix: at, baked: baked)]
+            var items = [DrawItem(model: fitted(model, w, s.mods), matrix: at, baked: baked)]
             if let optic = opticItem(w, s.mods, at: at * w.align.inverse, baked: baked) { items.append(optic) }
             f.showcases.append(ShowcaseRequest(id: s.id, items: items))
         }
@@ -1677,8 +1731,9 @@ final class Presenter {
                 let gunMS = gunModelSpace(s, globals: s.anim.globals)
                 let held = inHand(s, w)
                 let m = root * gunMS * held.align
-                f.items.append(DrawItem(model: held.model, matrix: m, baked: baked, visibleInScene: !isViewer))
-                if var optic = opticItem(w, game.mods(of: s, firing: w), at: root * gunMS, baked: baked) {
+                let mods = game.mods(of: s, firing: w)
+                f.items.append(DrawItem(model: w.kind == .frag ? held.model : fitted(held.model, w, mods), matrix: m, baked: baked, visibleInScene: !isViewer))
+                if var optic = opticItem(w, mods, at: root * gunMS, baked: baked) {
                     optic.visibleInScene = !isViewer
                     f.items.append(optic)
                 }
@@ -1702,7 +1757,7 @@ final class Presenter {
             // A short drop as it lands, and it lies on its side.
             let fall = Swift.max(0, 1 - (game.time - w.bornAt) * 5)
             let lying = float4x4(translation: w.pos + float3(0, 0.045 + fall * fall * 0.7, 0)) * float4x4(rotationY: w.yaw) * float4x4(rotationX: .pi / 2)
-            f.items.append(DrawItem(model: weaponModels[w.kind.rawValue], matrix: lying * def.align, baked: light!))
+            f.items.append(DrawItem(model: fitted(weaponModels[w.kind.rawValue], def, w.mods), matrix: lying * def.align, baked: light!))
             if let optic = opticItem(def, w.mods, at: lying, baked: light!) { f.items.append(optic) }
         }
         if worldWeaponLight.count > Game.maxWorldWeapons * 2 { worldWeaponLight.removeAll() }
@@ -1904,8 +1959,9 @@ final class Presenter {
         let gunWorld = cam * local
         let baked = float4(s.lampLight.x, s.lampLight.y, s.lampLight.z, s.skyVis)
         let held = inHand(s, w)
-        f.vmItems.append(DrawItem(model: held.model, matrix: gunWorld * held.align, baked: baked))
-        if let optic = opticItem(w, game.mods(of: s, firing: w), at: gunWorld, baked: baked) { f.vmItems.append(optic) }
+        let mods = game.mods(of: s, firing: w)
+        f.vmItems.append(DrawItem(model: w.kind == .frag ? held.model : fitted(held.model, w, mods), matrix: gunWorld * held.align, baked: baked))
+        if let optic = opticItem(w, mods, at: gunWorld, baked: baked) { f.vmItems.append(optic) }
 
         // Arms: the soldier's own mesh, with everything but the arms collapsed out of sight. The shoulders are put
         // about where a real body's are, below and just behind the eye, and turned as in a rifle stance, the left

@@ -1422,6 +1422,45 @@ enum Headless {
             model.vel = .zero
         }
 
+        // `--ads`: side on, at the hip and aimed down the sights, standing and crouched; then aimed in a slide and at the
+        // top of a jump.
+        if CommandLine.arguments.contains("--ads") {
+            for (stance, crouch) in [("stand", Float(0)), ("crouch", 1)] {
+                for aimed in [false, true] {
+                    model.pos = spot
+                    model.yaw = 0
+                    model.vel = .zero
+                    model.onGround = true
+                    model.crouch = crouch
+                    model.motion.state = .ground
+                    model.scoped = aimed
+                    model.adsT = aimed ? 1 : 0
+                    step(60)
+                    render("ads_\(stance)_\(aimed ? "aimed" : "hip")_side", from: .pi / 2)
+                    render("ads_\(stance)_\(aimed ? "aimed" : "hip")_front", from: 0.55)
+                }
+            }
+            model.crouch = 0
+            model.pos = spot
+            model.vel = float3(0, 0, -9)
+            model.onGround = true
+            model.motion.state = .slide
+            model.scoped = true
+            model.adsT = 1
+            for _ in 0..<30 { model.pos = spot; model.motion.state = .slide; presenter.buildFrame(frame, dt: 1 / 60) }
+            render("ads_slide_aimed_side", from: .pi / 2)
+            model.motion.state = .ground
+            model.vel = .zero
+            model.pos = spot + float3(0, 0.55, 0)
+            model.onGround = false
+            for _ in 0..<12 { model.pos = spot + float3(0, 0.55, 0); presenter.buildFrame(frame, dt: 1 / 60) }
+            render("ads_jump_aimed_side", from: .pi / 2)
+            model.onGround = true
+            model.pos = spot
+            model.scoped = false
+            model.adsT = 0
+        }
+
         // A standing jump: up, over and down, then the landing.
         model.pos = spot
         model.vel = .zero

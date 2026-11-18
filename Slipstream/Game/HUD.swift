@@ -649,14 +649,11 @@ final class HUD {
         case .iron:
             break
         case .holo:
-            // The ring and dot: a 65-minute circle round a one-minute dot, bright and a little bloomed, as the
-            // projected reticle is.
-            ring(ui, c, 30 * k, 7 * k, glow)
-            ring(ui, c, 30 * k, 2.6 * k, red)
-            ring(ui, c, 30 * k, 1.1 * k, hot)
-            ui.disc(c, 6 * k, glow)
-            ui.disc(c, 2.6 * k, red)
-            ui.disc(c, 1.3 * k, hot)
+            // A single bright dot, a little bloomed, as the projected reticle is.
+            ui.disc(c, 8 * k, float4(1, 0.15, 0.08, 0.14 * a))
+            ui.disc(c, 5 * k, glow)
+            ui.disc(c, 3 * k, red)
+            ui.disc(c, 1.6 * k, hot)
         case .redDot:
             // A big round dot with a soft bloom, its middle burning nearly white.
             ui.disc(c, 11 * k, float4(1, 0.15, 0.08, 0.16 * a))

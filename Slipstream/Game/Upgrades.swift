@@ -25,8 +25,8 @@ enum Sight: UInt8, CaseIterable {
     var note: String {
         switch self {
         case .iron: return "The gun's own sights."
-        case .holo: return "A ring and dot in a wide window: quick to find a target with."
-        case .redDot: return "A clear red dot in an open tube. Tighter aimed."
+        case .holo: return "A bright dot in a wide window: quick to find a target with."
+        case .redDot: return "A clear red dot in an open frame. Tighter aimed."
         case .redDot2x: return "Twice the zoom and tighter still. A little slower up."
         case .redDot3x: return "Three times the zoom, for range. Slowest to bring up."
         }

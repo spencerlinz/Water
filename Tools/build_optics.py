@@ -130,25 +130,28 @@ def tube(m, axis, x0, x1, r_out, r_in, uv=ALU, inside=INSIDE):
 
 
 def red_dot():
-    """An open reflex sight: a thin round hoop round a big window, standing on a low body that holds the emitter, so
-    looking through it there is little but glass and a ring of metal."""
+    """An open reflex sight: a square window with no top, two thin posts standing up either side of the glass from
+    a low body that holds the emitter, so looking through it there is little but the dot, the glass and two lines."""
     m = Mesh()
     axis = 0.044
-    r_in, r_out, hoop_x = 0.0215, 0.0232, 0.010
-    # The clamp on the rail, its throw lever, and the low body behind the hoop.
+    half, post, win_lo, win_hi, x0, x1 = 0.0195, 0.0022, 0.0230, 0.0640, 0.004, 0.012
+    # The clamp on the rail, its throw lever, and the low body.
     box(m, (-0.026, 0.0, -0.0115), (0.022, 0.0085, 0.0115), ALU)
     box(m, (-0.020, 0.0015, 0.0115), (-0.004, 0.0075, 0.0145), STEEL)
-    box(m, (-0.024, 0.0085, -0.0135), (0.016, 0.0150, 0.0135), ALU)
+    box(m, (-0.024, 0.0085, -half - post), (0.016, 0.0150, half + post), ALU)
     # The emitter, low at the back, and the brightness buttons on the body's side.
     box(m, (-0.022, 0.0150, -0.0045), (-0.012, 0.0195, 0.0045), ALU)
     for x in (-0.010, 0.000):
-        box(m, (x, 0.0095, 0.0135), (x + 0.006, 0.0135, 0.0150), RUBBER)
-    # The hoop, thin, and the web that holds it on the body.
-    tube(m, axis, hoop_x - 0.0035, hoop_x + 0.0035, r_out, r_in, inside=None)
-    lathe(m, [(hoop_x + 0.0035, r_in), (hoop_x - 0.0035, r_in)], ALU, centre=(axis, 0))
-    box(m, (hoop_x - 0.0035, 0.0150, -0.0100), (hoop_x + 0.0035, axis - r_in + 0.0006, 0.0100), ALU)
-    # The edge of the glass inside the hoop.
-    lathe(m, [(hoop_x + 0.0008, r_in), (hoop_x + 0.0008, r_in - 0.0009), (hoop_x - 0.0008, r_in - 0.0009), (hoop_x - 0.0008, r_in)], INSIDE, centre=(axis, 0))
+        box(m, (x, 0.0095, half + post), (x + 0.006, 0.0135, half + post + 0.0015), RUBBER)
+    # The sill under the glass, and the two posts either side of it, open at the top.
+    box(m, (x0, 0.0150, -half - post), (x1, win_lo, half + post), ALU)
+    box(m, (x0, win_lo, -half - post), (x1, win_hi, -half), ALU)
+    box(m, (x0, win_lo, half), (x1, win_hi, half + post), ALU)
+    # The edge of the glass along the sill and up the posts.
+    mid = (x0 + x1) / 2
+    box(m, (mid - 0.0008, win_lo, -half), (mid + 0.0008, win_lo + 0.0008, half), INSIDE)
+    box(m, (mid - 0.0008, win_lo, -half), (mid + 0.0008, win_hi - 0.002, -half + 0.0008), INSIDE)
+    box(m, (mid - 0.0008, win_lo, half - 0.0008), (mid + 0.0008, win_hi - 0.002, half), INSIDE)
     return m, axis
 
 

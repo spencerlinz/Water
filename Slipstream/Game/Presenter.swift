@@ -1460,8 +1460,6 @@ final class Presenter {
             let bodies: [(joint: Int, at: float3, radius: Float)] = [
                 (rig.head, rig.bindGlobal[rig.head].translation + float3(0, 0.085, 0), 0.105),
                 (rig.neck, rig.bindGlobal[rig.neck].translation, 0.065),
-                (rig.spine2, rig.bindGlobal[rig.spine2].translation, 0.17),
-                (rig.spine1, rig.bindGlobal[rig.spine1].translation, 0.16),
                 (rig.lArm, rig.bindGlobal[rig.lArm].translation, 0.075),
                 (rig.rArm, rig.bindGlobal[rig.rArm].translation, 0.075),
             ]
@@ -1472,6 +1470,9 @@ final class Presenter {
                 guard r > 0.02 else { continue }
                 balls.append((root.transformPoint(palette[b.joint].transformPoint(b.at)), r))
             }
+            // The back of the body and kit, as posed: from the world to its own bind space and back.
+            let backToWorld = hc.back.map { root * palette[$0.joint] }
+            let worldToBack = backToWorld?.inverse
             let lengths = (1..<n).map { length(hc.points[$0] - hc.points[$0 - 1]) }
             let steps = Swift.max(1, Swift.min(16, Int((dt * 120).rounded())))
             let h = dt / Float(steps)
@@ -1488,14 +1489,30 @@ final class Presenter {
                     pos[k] += headStep + (moved - headStep) * (1 - hc.damping) + gravity + air
                     let spring = hc.springRoot + (hc.springEnd - hc.springRoot) * Float(k - 1) / Float(n - 2)
                     pos[k] += (pos[k - 1] + (restW[k] - restW[k - 1]) - pos[k]) * spring
+                    // What pushes it out of the body takes its speed into the body with it, as friction would, rather
+                    // than flinging it off.
                     for (at, r) in balls {
                         let d = pos[k] - (at + carried)
                         let len = length(d)
-                        if len < r && len > 1e-5 { pos[k] = at + carried + d * (r / len) }
+                        if len < r && len > 1e-5 {
+                            let out = at + carried + d * (r / len)
+                            prev[k] += (out - pos[k]) * 0.9
+                            pos[k] = out
+                        }
                     }
                     let link = pos[k] - pos[k - 1]
                     let len = length(link)
                     if len > 1e-5 { pos[k] = pos[k - 1] + link * (lengths[k - 1] / len) }
+                    // Over the back and the pack, never through them: anything in the body is put back out behind it.
+                    if let back = hc.back, let toBack = worldToBack, let fromBack = backToWorld {
+                        var q = toBack.transformPoint(pos[k] - carried)
+                        if let surface = back.at(y: q.y, z: q.z), q.x > surface - 0.018, q.x < surface + 0.35 {
+                            q.x = surface - 0.018
+                            let out = fromBack.transformPoint(q) + carried
+                            prev[k] += (out - pos[k]) * 0.9
+                            pos[k] = out
+                        }
+                    }
                 }
             }
         }

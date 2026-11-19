@@ -136,6 +136,7 @@ final class CustomKit {
         }
         var levels: [Level] = []
         var chains: [String: HairChain] = [:]
+        var back: BackSurface?
         for lv in file.levels {
             guard let bin = try? Data(contentsOf: dir.appendingPathComponent(lv.file)) else { return nil }
             let vBytes = lv.vertices * MemoryLayout<Vertex>.stride, sBytes = lv.vertices * MemoryLayout<SkinVertex>.stride
@@ -148,11 +149,12 @@ final class CustomKit {
                 var base = Array(UnsafeBufferPointer(start: p.assumingMemoryBound(to: Float.self), count: lv.vertices * 12))
                 let indices = UnsafeBufferPointer(start: (p + vBytes + sBytes).assumingMemoryBound(to: UInt32.self), count: lv.indices)
                 let skin = UnsafeBufferPointer(start: (p + vBytes).assumingMemoryBound(to: Float.self), count: lv.vertices * 8)
+                if back == nil { back = CustomKit.backSurface(base, indices: indices, skin: skin, submeshes: lv.submeshes) }
                 for sub in lv.submeshes {
                     guard let style = CustomKit.swingStyles[sub.group] else { continue }
                     let used = Set(indices[sub.start..<(sub.start + sub.count)].map { Int($0) })
                     let chain = CustomKit.chain(&base, vertices: used, skin: skin, style: style, head: head, headJoint: headJoint)
-                    if chains[sub.group] == nil { chains[sub.group] = chain }
+                    if chains[sub.group] == nil, var chain { chain.back = back; chains[sub.group] = chain }
                 }
                 guard let sb = device.makeBuffer(bytes: p + vBytes, length: sBytes, options: .storageModeShared),
                       let ib = device.makeBuffer(bytes: p + vBytes + sBytes, length: lv.indices * 4, options: .storageModeShared) else { return nil }
@@ -261,8 +263,45 @@ final class CustomKit {
         "hair_ponytail01": SwingStyle(held: float3(-0.10, 0.11, 0), behind: -0.039, behindFade: 0.031,
                                       springRoot: 0.12, springEnd: 0.012, damping: 0.035, airPush: 0.042),
         "hair_long01": SwingStyle(held: float3(-0.03, 0.08, 0), behind: -0.02, behindFade: 0.04,
-                                  springRoot: 0.1, springEnd: 0.02, damping: 0.06, airPush: 0.035),
+                                  springRoot: 0.1, springEnd: 0.02, damping: 0.09, airPush: 0.035),
     ]
+
+    /// The back of the body and its kit, which hair lies over: everything the soldier always wears below the head.
+    private static func backSurface(_ v: [Float], indices: UnsafeBufferPointer<UInt32>, skin: UnsafeBufferPointer<Float>,
+                            submeshes: [File.Sub]) -> BackSurface? {
+        let y0: Float = 0.9, z0: Float = -0.3, step: Float = 0.02
+        let rows = 40, columns = 31
+        var raw = [Float](repeating: .infinity, count: rows * columns)
+        var votes: [Int: Float] = [:]
+        for sub in submeshes where sub.group == "base" && ["uniform", "soft", "hard", "skin"].contains(sub.kind) {
+            for i in Set(indices[sub.start..<(sub.start + sub.count)].map { Int($0) }) {
+                let x = v[i * 12], y = v[i * 12 + 1], z = v[i * 12 + 2]
+                let r = Int(((y - y0) / step).rounded()), c = Int(((z - z0) / step).rounded())
+                guard r >= 0, r < rows, c >= 0, c < columns else { continue }
+                raw[r * columns + c] = Swift.min(raw[r * columns + c], x)
+                // What the back of the kit moves with.
+                if x < -0.12 {
+                    for j in 0..<4 where skin[i * 8 + 4 + j] > 0 { votes[Int(skin[i * 8 + j]), default: 0] += skin[i * 8 + 4 + j] }
+                }
+            }
+        }
+        guard let joint = votes.max(by: { $0.value < $1.value })?.key else { return nil }
+        // Each point takes the furthest back of its neighbours too, so no gap between vertices lets a strand through.
+        var x = raw
+        for r in 0..<rows {
+            for c in 0..<columns {
+                var m = Float.infinity
+                for dr in -1...1 {
+                    for dc in -1...1 {
+                        let rr = r + dr, cc = c + dc
+                        if rr >= 0, rr < rows, cc >= 0, cc < columns { m = Swift.min(m, raw[rr * columns + cc]) }
+                    }
+                }
+                x[r * columns + c] = m
+            }
+        }
+        return BackSurface(joint: joint, y0: y0, z0: z0, step: step, rows: rows, columns: columns, x: x)
+    }
 
     /// Writes where on the chain each of the hair's vertices is into its `lr` (0 where it's held, 1 at the ends) and how
     /// much it follows the chain into `lg`, and returns the chain: the middle of the hair at each step down it, and the

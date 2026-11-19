@@ -95,6 +95,31 @@ struct HairChain {
     var damping: Float
     /// How far back the air pushes it, as a share of how far the head moves.
     var airPush: Float
+    /// The back of the body and its kit (vest and pack), which the hair lies over and never passes through.
+    var back: BackSurface?
+}
+
+/// How far back the body and its kit reach, seen from behind: in the skeleton's bind space, the furthest back point (the
+/// lowest x, since +x is forward) at each height and each distance to the side, on a grid. It moves with `joint`.
+struct BackSurface {
+    var joint: Int
+    var y0: Float, z0: Float, step: Float
+    var rows: Int, columns: Int
+    /// Rows of heights, each a row of sides; +infinity where nothing is there.
+    var x: [Float]
+
+    /// The back at a height and side, blended between the grid's points; nil beside or above the body.
+    func at(y: Float, z: Float) -> Float? {
+        let fy = (y - y0) / step, fz = (z - z0) / step
+        guard fy >= 0, fz >= 0, fy < Float(rows - 1), fz < Float(columns - 1) else { return nil }
+        let r = Int(fy), c = Int(fz), ty = fy - Float(r), tz = fz - Float(c)
+        let a = x[r * columns + c], b = x[r * columns + c + 1], d = x[(r + 1) * columns + c], e = x[(r + 1) * columns + c + 1]
+        // At the edge of the body, the side that's there.
+        let corners = [a, b, d, e].filter { $0.isFinite }
+        guard !corners.isEmpty else { return nil }
+        if corners.count < 4 { return corners.min() }
+        return (a * (1 - tz) + b * tz) * (1 - ty) + (d * (1 - tz) + e * tz) * ty
+    }
 }
 
 /// A dressed soldier's mesh. All outfits are bound to the same skeleton.

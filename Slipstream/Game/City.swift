@@ -194,6 +194,8 @@ struct CityBox {
     /// For a facade: the height the window pattern is worked out against, if not the box's own (a house's walls
     /// stop under its roof, but its windows are placed as if they ran on to a parapet).
     var facadeTop: Float = 0
+    /// Why it may be walked through, when it may (`WalkThrough`).
+    var walk: WalkThrough?
 
     static let solid: UInt8 = 1
     static let noBottom: UInt8 = 2
@@ -604,9 +606,15 @@ final class CityModel {
         float4x4(translation: t.position) * float4x4(rotationY: t.yaw) * float4x4(scale: float3(repeating: t.scale))
     }
 
+    /// Whether a box is registered as collision.
+    static func collides(_ b: CityBox) -> Bool { b.flags & CityBox.solid != 0 }
+
+    /// Why a box may be walked through, if it may.
+    static func walkThrough(_ b: CityBox) -> WalkThrough? { b.walk }
+
     /// Registers all collision with a world: every solid box, and a trunk for each tree, and its leaves for sight.
     func addCollision(to world: World) {
-        for b in boxes where b.flags & CityBox.solid != 0 {
+        for b in boxes where CityModel.collides(b) {
             world.addSolid(b.aabb, metal: b.mat.isMetal)
         }
         for t in trees {

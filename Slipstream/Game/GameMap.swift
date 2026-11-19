@@ -137,6 +137,8 @@ final class GameMap {
     /// The big map's city: drawn by `WorldStream` in chunks rather than as one static buffer. Its collision is in
     /// `world` already.
     var city: CityModel?
+    /// Whether the props' collision has been registered (`MapBuilder.addPropColliders`).
+    var propCollidersAdded = false
 
     init(id: MapID = .saltline) {
         self.id = id
@@ -151,6 +153,9 @@ final class GameMap {
         case .hillCountry: buildHillCountry()
         case .proving: buildProving()
         }
+        // A match map keeps everyone inside what is fought over, however high they climb. The battle royale maps have
+        // their own edge (the ring), and the Proving Ground is a course to try movement on.
+        if !id.isRoyale && id != .proving { world.keepIn = playArea }
     }
 
     // MARK: construction helpers
@@ -361,12 +366,10 @@ final class MapBuilder {
         var items: [DrawItem] = []
         let samples = hemisphereSamples(32)
         var placed: [(PropPlacement, Model, float4x4)] = []
+        addPropColliders(map: map, models: renderer.models)
         for p in map.props {
             let model = renderer.models.model(p.name)
             let m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: float3(repeating: p.scale))
-            if p.solid {
-                map.world.addProp(PropCollider.placed(model, at: m))
-            }
             placed.append((p, model, m))
         }
         for (p, model, m) in placed {
@@ -448,6 +451,17 @@ final class MapBuilder {
         }
         renderer.stencils = Array(decals.values)
         return items
+    }
+
+    /// Every solid prop's collision, fitted to its model (`PropCollider`). Done once per map, by `buildGeometry` or, with
+    /// no renderer, by a check that only needs the shapes (`--leak-report`).
+    static func addPropColliders(map: GameMap, models: ModelLibrary) {
+        guard !map.propCollidersAdded else { return }
+        map.propCollidersAdded = true
+        for p in map.props where p.solid {
+            let m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: float3(repeating: p.scale))
+            map.world.addProp(PropCollider.placed(models.model(p.name), at: m))
+        }
     }
 
     /// The box as drawn: `grow` larger all round, except that nothing is lifted off the ground plane, or its
@@ -755,11 +769,25 @@ enum PropCollider {
 
     /// The prisms in the model's own space, worked out once per model.
     static func fit(_ model: Model) -> [Prism] {
+        fit(key: model.name, bottom: model.bounds.min.y, top: model.bounds.max.y) { triangles(model) }
+    }
+
+    /// The prisms round any triangles, worked out once per `key`: a facade kit piece, say (`--leak-report`).
+    static func fit(key: String, triangles tris: [(float3, float3, float3)]) -> [Prism] {
+        var bottom = Float.greatestFiniteMagnitude, top = -Float.greatestFiniteMagnitude
+        for (a, b, c) in tris {
+            bottom = Swift.min(bottom, a.y, b.y, c.y)
+            top = Swift.max(top, a.y, b.y, c.y)
+        }
+        guard bottom < top else { return [] }
+        return fit(key: key, bottom: bottom, top: top) { tris }
+    }
+
+    private static func fit(key: String, bottom: Float, top: Float, _ make: () -> [(float3, float3, float3)]) -> [Prism] {
         lock.lock()
         defer { lock.unlock() }
-        if let known = cache[model.name] { return known }
-        let tris = triangles(model)
-        let top = model.bounds.max.y, bottom = model.bounds.min.y
+        if let known = cache[key] { return known }
+        let tris = make()
         let count = Swift.max(1, Int(ceil((top - bottom) / slice)))
         let step = (top - bottom) / Float(count)
         // Where the surface is inside each slice: each triangle cut to it, traced round every few centimetres so that a
@@ -787,7 +815,7 @@ enum PropCollider {
             tol *= 2
             prisms = merge(slices.map(pieces), bottom: bottom, step: step, tolerance: tol)
         }
-        cache[model.name] = prisms
+        cache[key] = prisms
         return prisms
     }
 

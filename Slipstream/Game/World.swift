@@ -79,6 +79,34 @@ enum Mat: Int, CaseIterable {
     var isMetal: Bool { self == .iron || self == .metal || self == .steel || self == .wagon }
 }
 
+/// Why something drawn may be walked through. What is drawn collides, unless it is one of these: a case forgotten
+/// becomes something to bump into, never a hole. `--leak-report` lists what is walked through for each reason.
+enum WalkThrough: UInt8 {
+    /// Leaves, grass, reeds: seen, not bumped into.
+    case foliage = 1
+    /// Paint, posters, signs and rugs: a skin on what is under it.
+    case decal
+    /// The surface of water: swum through.
+    case water
+    /// What hangs in an open doorway or across a gap made to be walked through (a bead curtain, a door standing open).
+    case doorway
+    /// Low small clutter that would only snag a stride: leaves on the ground, a bottle.
+    case clutter
+    /// The glass of a window that can be climbed through.
+    case window
+
+    var reason: String {
+        switch self {
+        case .foliage: return "foliage"
+        case .decal: return "decal"
+        case .water: return "water"
+        case .doorway: return "doorway"
+        case .clutter: return "clutter"
+        case .window: return "window"
+        }
+    }
+}
+
 struct MapBox {
     var box: AABB
     var mat: Mat
@@ -87,6 +115,7 @@ struct MapBox {
     /// How high the ground it was built on is: its underside is not drawn if it rests there. Zero on a flat map,
     /// the pad's height for something built on a hill.
     var floor: Float = 0
+    var walk: WalkThrough?
 }
 
 struct PropPlacement {
@@ -95,6 +124,7 @@ struct PropPlacement {
     var yaw: Float
     var scale: Float
     var solid: Bool
+    var walk: WalkThrough?
 }
 
 struct StencilPlacement {
@@ -241,6 +271,17 @@ final class World {
     private(set) var props: [(box: AABB, range: Range<Int>)] = []
     /// Soldiers leaving this have fallen out of the map (checked by the automated tests).
     var bounds = AABB(min: float3(-200, -2, -200), max: float3(200, 40, 200))
+    /// The edge of a map that isn't a battle royale: soldiers can't cross it, though bullets and sight do. It stands
+    /// all the way up, so climbing a roof or an outer wall never takes anyone off the map, and it is no wall to kick
+    /// off, climb or pull up over (`Movement`). Only x and z count.
+    var keepIn: AABB?
+
+    /// Whether a soldier's box at a spot lies within the map's edge.
+    func withinEdge(_ box: AABB) -> Bool {
+        guard let k = keepIn else { return true }
+        return box.min.x >= k.min.x - 0.01 && box.max.x <= k.max.x + 0.01 && box.min.z >= k.min.z - 0.01 && box.max.z <= k.max.z + 0.01
+    }
+
     /// Hills, on a map that has them. Without it the ground is level at zero.
     var terrain: Terrain?
     /// Movement features the big map places: cables to ride and pads that launch soldiers into the sky.

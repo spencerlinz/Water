@@ -41,7 +41,8 @@ final class FacadeKit {
     /// Each layer's mean brightness (for repainting).
     private(set) var meanLum: [Float] = []
 
-    init?(device: MTLDevice, queue: MTLCommandQueue, library: MTLLibrary) {
+    /// Without a `library` only the shapes are read, not the textures (for `--leak-report`).
+    init?(device: MTLDevice, queue: MTLCommandQueue, library: MTLLibrary?) {
         let dir = AssetPath.root.appendingPathComponent("models/facade_kit")
         guard let data = try? Data(contentsOf: dir.appendingPathComponent("facade_kit.gltf")),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -102,7 +103,7 @@ final class FacadeKit {
             }
             modules.append(mod)
         }
-        loadTextures(device: device, queue: queue, library: library, dir: dir.appendingPathComponent("textures"))
+        if let library { loadTextures(device: device, queue: queue, library: library, dir: dir.appendingPathComponent("textures")) }
     }
 
     subscript(_ m: FacadeModule) -> Module { modules[Int(m.rawValue)] }

@@ -80,7 +80,12 @@ final class TextureLibrary {
         return t
     }
 
+    /// Shapes only: every picture is the plain stand-in and nothing is read from disk (for checks that need a model's
+    /// triangles and nothing else, such as `--leak-report`).
+    var geometryOnly = false
+
     func load(_ url: URL, srgb: Bool) -> MTLTexture {
+        if geometryOnly { return srgb ? white : flatNormal }
         let key = url.path + (srgb ? "#s" : "#l")
         lock.lock()
         if let t = cache[key] { lock.unlock(); return t }

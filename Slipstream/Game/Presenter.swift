@@ -114,6 +114,8 @@ final class Presenter {
     let game: Game
     let renderer: Renderer
     private let rig: HumanRig
+    /// The made character's parts and sliders, for the creator.
+    var customKit: CustomKit? { rig.custom }
     var staticItems: [DrawItem]
     private var worldWeaponLight: [UInt16: float4] = [:]
     private let bombModel: Model
@@ -237,7 +239,45 @@ final class Presenter {
         return near
     }
     /// The line-up's camera and staging, for either the character row or a squad on show.
-    private var staged: Bool { showLineUp || squadShowcase != nil }
+    private var staged: Bool { showLineUp || squadShowcase != nil || creatorLook != nil }
+
+    // MARK: the creator
+
+    /// The character being made, by the id the rig knows it by; nil when the creator is closed. It stands alone on the
+    /// line-up's spot and the camera comes in close.
+    var creatorLook: String? {
+        didSet {
+            guard let id = creatorLook, let team = CharacterLook.team(of: id) else { return }
+            if creatorSoldier?.team != team { creatorSoldier = makeCreatorSoldier(team) }
+        }
+    }
+    /// How far they are turned from facing the camera, which dragging changes.
+    var creatorTurn: Float = 0
+    /// 0 the whole of them, 1 the face close up.
+    var creatorZoom: Float = 0
+    private var creatorZoomShown: Float = 0
+    private(set) var creatorSoldier: Soldier?
+    static let creatorID = 300_000
+
+    /// Straight to where the creator's camera and soldier are going, for pictures taken offscreen.
+    func snapCreator() {
+        creatorZoomShown = creatorZoom
+        creatorSoldier?.yaw = .pi + creatorTurn
+    }
+
+    private func makeCreatorSoldier(_ team: Team) -> Soldier {
+        let s = Soldier(id: Presenter.creatorID, name: "You", team: team, isPlayer: false)
+        s.give(WeaponDef.teamRifle(team))
+        s.slot = 0
+        s.drawT = 0
+        s.pos = lineUpOrigin
+        s.yaw = .pi
+        return s
+    }
+
+    /// A stand-in on a highlight card for a made character, by the soldier id it was given.
+    private var lookSoldiers: [Int: String] = [:]
+    static let lookCardIDBase = 310_000
 
     /// Puts a squad on show (nil to stop): copies of them, in their characters, holding their main gun.
     func showSquad(_ members: [Soldier]?) {
@@ -1111,6 +1151,8 @@ final class Presenter {
     }
 
     private func characterID(of s: Soldier) -> String {
+        if s.id >= Presenter.lookCardIDBase { return lookSoldiers[s.id] ?? CharacterRoster.fallback.id }
+        if s.id == Presenter.creatorID { return creatorLook ?? CharacterRoster.fallback.id }
         if s.id >= Presenter.showcaseIDBase { return showcaseCharacters[min(s.id - Presenter.showcaseIDBase, showcaseCharacters.count - 1)] }
         return s.id >= Presenter.lineUpIDBase ? CharacterRoster.all[s.id - Presenter.lineUpIDBase].id : game.characterIDs[s.id]
     }
@@ -1436,10 +1478,17 @@ final class Presenter {
     /// `sad` is for the worst card: looking at the floor with the gun hanging down, turned a little further away.
     private func portraitSoldier(_ id: String, outfit: String, sad: Bool) -> Soldier? {
         if let s = portraitSoldiers[id] { return s }
-        guard let index = CharacterRoster.all.firstIndex(where: { $0.id == outfit }) else { return nil }
-        let c = CharacterRoster.all[index]
-        let s = Soldier(id: Presenter.lineUpIDBase + index, name: c.name, team: c.team, isPlayer: false)
-        s.give(WeaponDef.teamRifle(c.team))
+        let s: Soldier
+        if let look = CharacterLook(id: outfit) {
+            let sid = Presenter.lookCardIDBase + lookSoldiers.count
+            lookSoldiers[sid] = outfit
+            s = Soldier(id: sid, name: "You", team: look.team, isPlayer: false)
+        } else {
+            guard let index = CharacterRoster.all.firstIndex(where: { $0.id == outfit }) else { return nil }
+            let c = CharacterRoster.all[index]
+            s = Soldier(id: Presenter.lineUpIDBase + index, name: c.name, team: c.team, isPlayer: false)
+        }
+        s.give(WeaponDef.teamRifle(s.team))
         s.slot = 0
         s.drawT = 0
         s.pos = .zero
@@ -1581,7 +1630,14 @@ final class Presenter {
 
         if showLineUp && !lineUpPosesManual { updateLineUp(dt: dt) }
         if squadShowcase != nil { updateShowcase(dt: dt) }
-        let shownSoldiers = squadShowcase ?? (showLineUp ? lineUpSoldiers : game.soldiers.filter { !$0.kit.aboard })
+        var creating: [Soldier]?
+        if creatorLook != nil, let c = creatorSoldier {
+            c.pos = lineUpOrigin
+            c.yaw = damp(c.yaw, .pi + creatorTurn, 8, dt)
+            creatorZoomShown = damp(creatorZoomShown, creatorZoom, 5, dt)
+            creating = [c]
+        }
+        let shownSoldiers = creating ?? squadShowcase ?? (showLineUp ? lineUpSoldiers : game.soldiers.filter { !$0.kit.aboard })
         for s in shownSoldiers {
             followRemote(s, dt: dt)
             updatePose(s, dt: dt)
@@ -1614,7 +1670,19 @@ final class Presenter {
         /// Looking out of the player's own head as they fall: their body is not drawn, as in life.
         var ownEyes = false
         var targetFov = fieldOfView
-        if squadShowcase != nil {
+        if creating != nil {
+            // From the whole of them, a little off to the side so the creator's controls leave them in view, to their
+            // face filling the middle of the picture.
+            let z = smoothstep(0, 1, creatorZoomShown)
+            let far = float3(-0.42, 1.02, 3.05), near = float3(-0.17, 1.55, 1.02)
+            eye = lineUpOrigin + simd_mix(far, near, float3(repeating: z))
+            yaw = 0.05 * (1 - z) - 0.06 * z
+            pitch = -0.04 * (1 - z) + 0.0 * z
+            targetFov = 42 - 16 * z
+            scopeFov = targetFov
+            firstPerson = false
+            viewer = nil
+        } else if squadShowcase != nil {
             eye = showcaseOrigin + float3(0, 1.3, Presenter.showcaseDistance)
             yaw = 0
             pitch = -0.1

@@ -238,6 +238,9 @@ def linear(x):
 
 HEAD_SIZE = (2048, 4096)      # across and down: the head's piece of the body's layout is twice as tall as wide
 HAIR = np.array([0.024, 0.020, 0.018])    # cropped hair, brows and stubble, linear
+# Which optional part gear being built belongs to: "base" for what every version wears; build_custom.py builds the
+# helmet and the headset as parts a player can leave off.
+GROUP = "base"
 
 
 def head():
@@ -1828,6 +1831,7 @@ class Gear:
             w = None
         elif isinstance(w, tuple) and w[0] == "average":
             w = average_weights(w[1], C.follow)
+        ob["cc_group"] = getattr(self, "group", "base")
         return part(ob, self.material, self.detail, w)
 
 
@@ -1998,9 +2002,11 @@ class Kit:
         self.atlas, self.gears = atlas, {}
 
     def __call__(self, material, moves_with, detail=0):
-        key = (material, moves_with, detail)
+        key = (material, moves_with, detail, GROUP)
         if key not in self.gears:
-            self.gears[key] = Gear(self.atlas, f"HD.{moves_with}.{material}.{detail}", material, WEIGHTS[moves_with], detail)
+            suffix = "" if GROUP == "base" else f".{GROUP}"
+            self.gears[key] = Gear(self.atlas, f"HD.{moves_with}.{material}.{detail}{suffix}", material, WEIGHTS[moves_with], detail)
+            self.gears[key].group = GROUP
         return self.gears[key]
 
     def finish(self):
@@ -2681,6 +2687,8 @@ def headgear(kit, head_ob, eyes_ob):
     """The helmet and what is on it: rails, a shroud, loop panels, goggles pushed up, a chin strap and a nape pad, and
     the headset with its microphone."""
     L = face_landmarks(head_ob, eyes_ob)
+    global GROUP
+    GROUP = "helmet"
     helmet = Helmet(head_ob, L["eye_z"])
     C.helmet = helmet
     hard, soft = kit("hard", "head"), kit("soft", "head", 1)
@@ -2752,6 +2760,9 @@ def headgear(kit, head_ob, eyes_ob):
 
     mouth = L["mouth"]
     if STYLE["headset"]:
+        GROUP = "headset"
+        hs_hard, hs_soft = kit("hard", "head"), kit("soft", "head", 1)
+        hs_fine_hard, hs_fine_soft = kit("hard", "head", 2), kit("soft", "head", 2)
         # The headset: a cup over each ear on an arm from the rail, and a microphone on a boom from the left one.
         ears = {}
         for side in (1.0, -1.0):
@@ -2760,22 +2771,23 @@ def headgear(kit, head_ob, eyes_ob):
             ears[side] = mid
             right, up = np.array([0.0, side, 0.0]), np.array([0.0, 0.0, 1.0])
             out = np.array([side, 0.0, 0.0])
-            hard.box(mid, right, up, 0.064, 0.09, 0.034, paint_polymer, nu=7, nv=9, oval=0.55, round_=0.015, colour=PLASTIC * 1.1,
+            hs_hard.box(mid, right, up, 0.064, 0.09, 0.034, paint_polymer, nu=7, nv=9, oval=0.55, round_=0.015, colour=PLASTIC * 1.1,
                      rough=0.52, lines=((0.016, 0.022, 0.032, 0.046),), wear=0.25, bulge=pillow(0.006))
-            soft.box(mid - out * 0.014, right, up, 0.072, 0.098, 0.014, paint_leather, nu=7, nv=9, oval=0.55, round_=0.007,
+            hs_soft.box(mid - out * 0.014, right, up, 0.072, 0.098, 0.014, paint_leather, nu=7, nv=9, oval=0.55, round_=0.007,
                      colour=PLASTIC * 0.9, rough=0.6, wear=0.2)
             rail = helmet.at(1.6 * side, 0.1, 0.008)[0]
-            fine_hard.tube(spline([mid + up * 0.04 + out * 0.02, (mid + rail) / 2 + out * 0.016, rail], 8),
+            hs_fine_hard.tube(spline([mid + up * 0.04 + out * 0.02, (mid + rail) / 2 + out * 0.016, rail], 8),
                            0.004, paint_metal, segs=8, colour=STEEL * 0.6, finish=PLASTIC, rough=0.4)
         mouth = L["mouth"]
         start = ears[1.0] + np.array([0.02, -0.03, -0.035])
         boom = spline([start, on_face(np.array([0.062, mouth[1] + 0.03, mouth[2] + 0.008]), 0.016)[0],
                        on_face(np.array([0.03, mouth[1] - 0.01, mouth[2] - 0.004]), 0.022)[0]], 14)
-        fine_hard.tube(boom, 0.0028, paint_rubber, segs=7, colour=PLASTIC, rough=0.6)
+        hs_fine_hard.tube(boom, 0.0028, paint_rubber, segs=7, colour=PLASTIC, rough=0.6)
         aim = boom[-1] - boom[-2]
-        fine_soft.lathe(boom[-1] - aim / np.linalg.norm(aim) * 0.004, aim, [(0.0, 0.0), (0.0055, 0.0012), (0.0092, 0.0048), (0.0108, 0.011), (0.0095, 0.0172), (0.006, 0.0208), (0.0, 0.0222)],
+        hs_fine_soft.lathe(boom[-1] - aim / np.linalg.norm(aim) * 0.004, aim, [(0.0, 0.0), (0.0055, 0.0012), (0.0092, 0.0048), (0.0108, 0.011), (0.0095, 0.0172), (0.006, 0.0208), (0.0, 0.0222)],
                         paint_rubber, segs=20, colour=PLASTIC * 1.6, rough=0.98)
         C.headset = ears[1.0] + np.array([0.012, 0.0, -0.046])
+        GROUP = "helmet"
 
     # The chin strap: from inside the shell in front of and behind each ear, joined under it by a buckle, then along
     # the jaw and under the chin, where it is padded.
@@ -2819,14 +2831,17 @@ def headgear(kit, head_ob, eyes_ob):
     for side in (1.0, -1.0):
         f = math.pi - 0.6 * side
         strap(soft, [spot(f, rear + 0.006), helmet.at(f, 0.05, depth=Helmet.SHELL + Helmet.LINER * 0.5)[0]], 5, width=0.015)
+    GROUP = "base"
     return helmet
 
 
 def cables(kit):
     """The headset's lead down to the push-to-talk on his chest, and the push-to-talk's to the radio."""
+    global GROUP
     neck = bone("Neck")
     if not STYLE["headset"]:
         return
+    GROUP = "headset"
     # The lead hangs from the headset, which turns with his head, to his chest, which does not: each end goes with
     # its own, and the length between with some of both.
     WEIGHTS["lead"] = ("blend", {"Head": 1.0}, RIGID, float(C.headset[2]) - 0.015, float(C.ptt[2]) + 0.1)
@@ -2835,6 +2850,7 @@ def cables(kit):
     kit("hard", "lead", 2).tube(path, 0.0026, paint_rubber, segs=6, colour=PLASTIC, rough=0.55)
     path = spline([C.ptt, C.ptt + np.array([0.03, 0.03, -0.05]), C.radio + np.array([-0.03, -0.05, -0.05]), C.radio + np.array([0.0, 0.0, 0.004])], 22)
     kit("hard", "chest", 2).tube(path, 0.0026, paint_rubber, segs=6, colour=PLASTIC, rough=0.55)
+    GROUP = "base"
 
 
 # MARK: export

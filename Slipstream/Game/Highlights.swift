@@ -131,7 +131,7 @@ extension Game {
     /// The character whose look a card shows.
     func portraitOutfit(of h: RoundHighlight) -> String {
         let i = Int(h.soldier)
-        if i < characterIDs.count, CharacterRoster.character(id: characterIDs[i]) != nil { return characterIDs[i] }
+        if i < characterIDs.count, CharacterRoster.character(id: characterIDs[i]) != nil || CharacterLook.isLook(characterIDs[i]) { return characterIDs[i] }
         let team = i < soldiers.count ? soldiers[i].team : Team.attackers
         return (CharacterRoster.all.first { $0.team == team } ?? CharacterRoster.fallback).id
     }

@@ -71,6 +71,10 @@ struct OutfitPart {
     let twoSided: Bool
     let castsShadow: Bool
     var side = Side.both
+    /// A made character's head: the colour of their hair (alpha 1 to draw it) and where it grows.
+    var hair = float4.zero
+    var hairMask: MTLTexture?
+    var beardMask: MTLTexture?
 }
 
 /// A dressed soldier's mesh. All outfits are bound to the same skeleton.
@@ -135,6 +139,10 @@ final class HumanRig {
     private var lighter: [String: [(from: Float, outfit: Outfit)]] = [:]
     /// Each character's first-person arms, by character id.
     private var armsByID: [String: Outfit] = [:]
+    /// The made character, which every `CharacterLook` is built from; nil if its files are missing.
+    private(set) var custom: CustomKit?
+    /// Looks built so far, oldest first, so the ones no longer worn can go.
+    private var builtLooks: [String] = []
     private var rightArmByID: [String: Outfit] = [:]
 
     let hips, spine, spine1, spine2, neck, head: Int
@@ -201,6 +209,9 @@ final class HumanRig {
             print("soldier.json needs outfits for both teams")
             return nil
         }
+
+        custom = CustomKit(device: device, textures: textures)
+        if custom == nil { print("custom.json missing: made characters will wear the roster's looks") }
 
         // First-person arms are optional: without them the view model uses the body's own arms.
         if let data = try? Data(contentsOf: dir.appendingPathComponent("fp_arms.json")) {
@@ -326,13 +337,47 @@ final class HumanRig {
     /// An outfit by its character's id. A detailed outfit comes with lighter versions of itself for far away: given a
     /// `distance` from the camera in metres, the lightest one that has taken over by then.
     func outfit(id: String, distance: Float? = nil) -> Outfit? {
+        if outfitsByID[id] == nil, CharacterLook.isLook(id) { buildLook(id) }
         guard let full = outfitsByID[id] else { return nil }
         guard let d = distance, let versions = lighter[id] else { return full }
         return versions.last { d >= $0.from }?.outfit ?? full
     }
 
     /// A character's first-person arms, if they were built.
-    func arms(id: String) -> Outfit? { armsByID[id] }
+    func arms(id: String) -> Outfit? {
+        if armsByID[id] == nil, CharacterLook.isLook(id) { buildLook(id) }
+        return armsByID[id]
+    }
+
+    /// Builds a made character's outfit, its lighter versions and its arms (the kit's own, in its side's colours).
+    private func buildLook(_ id: String) {
+        guard let kit = custom, let look = CharacterLook(id: id) else { return }
+        store(look, as: id, kit: kit)
+    }
+
+    private func store(_ look: CharacterLook, as id: String, kit: CustomKit) {
+        let made = kit.outfits(for: look, id: id)
+        outfitsByID[id] = made[0].outfit
+        lighter[id] = Array(made.dropFirst())
+        armsByID[id] = armsByID[look.team == .attackers ? "varga" : "reyes"]
+        rightArmByID[id] = nil
+        builtLooks.removeAll { $0 == id }
+        builtLooks.append(id)
+        // Keep the last few dozen: a match never has more made characters than players.
+        while builtLooks.count > 40 {
+            let old = builtLooks.removeFirst()
+            outfitsByID[old] = nil
+            lighter[old] = nil
+            armsByID[old] = nil
+            rightArmByID[old] = nil
+        }
+    }
+
+    /// The look being made in the creator, under an id of its own that changes as it does: rebuilt at once.
+    func showLook(_ look: CharacterLook, as id: String) {
+        guard let kit = custom else { return }
+        store(look, as: id, kit: kit)
+    }
 
     /// The same with only the right arm, for a pistol held in one hand.
     func rightArm(id: String) -> Outfit? {

@@ -2023,6 +2023,59 @@ enum FeatureTest {
             check("the marksman's scope still comes off the eye to work the bolt", !p.scoped)
         }
 
+        // A made character: sent as a few dozen bytes, worn by id, on the side it chose, and built the same everywhere.
+        do {
+            var look = CharacterLook.presets[2].1
+            look.team = .defenders
+            look.headgear = .helmetAndHeadset
+            look.hairCut = -1
+            look["nose_length"] = 0.5
+            look["feminine"] = 1
+            let id = look.id
+            check("a made character's look survives being sent", CharacterLook(id: id)?.id == id && CharacterLook(id: id)?.headgear == look.headgear, "\(id.count) characters")
+            check("a made character is small enough for a packet's string", id.utf8.count < 255)
+            check("a made character fights on the side they chose", CharacterRoster.character(id: id)?.team == .defenders)
+            let rig = renderer.rig
+            if let kit = rig.custom {
+                let t0 = Date()
+                let full = rig.outfit(id: id)
+                let ms = Date().timeIntervalSince(t0) * 1000
+                check("a made character is built from their look", full != nil, String(format: "%.0f ms", ms))
+                check("and has lighter versions for far away", rig.outfit(id: id, distance: 30) !== full)
+                check("and first-person arms in their side's colours", rig.arms(id: id) != nil)
+                check("every slider in the creator does something", CharacterLook.sliderIDs.allSatisfy { sid in kit.sliders.contains { $0.id == sid } },
+                      "\(kit.sliders.count) sliders")
+                // Their face moved: the same look without the nose changed is drawn differently.
+                var plain = look
+                plain["nose_length"] = 0
+                // Built again with the pictures already loaded, as each move of a slider in the creator is.
+                let t1 = Date()
+                let again = rig.outfit(id: plain.id)
+                let rebuild = Date().timeIntervalSince(t1) * 1000
+                check("a look is rebuilt quickly enough to follow a slider", rebuild < 120, String(format: "%.0f ms", rebuild))
+                if let a = full, let b = again {
+                    let n = a.vertexBuffer.length / MemoryLayout<Float>.size
+                    let pa = a.vertexBuffer.contents().bindMemory(to: Float.self, capacity: n)
+                    let pb = b.vertexBuffer.contents().bindMemory(to: Float.self, capacity: n)
+                    var moved = 0
+                    for i in stride(from: 0, to: n, by: 12) where abs(pa[i] - pb[i]) + abs(pa[i + 1] - pb[i + 1]) + abs(pa[i + 2] - pb[i + 2]) > 1e-4 { moved += 1 }
+                    check("a slider moves the face", moved > 200, "\(moved) vertices")
+                }
+                var bare = look
+                bare.headgear = .bare
+                bare.hairCut = 2
+                let parts = rig.outfit(id: bare.id)?.parts.count ?? 0, helmeted = full?.parts.count ?? 0
+                check("bareheaded, the helmet comes off and the hair goes on", parts > 0 && parts != helmeted, "\(helmeted) parts, \(parts) bareheaded")
+            } else {
+                check("the made character's files are in the build", false)
+            }
+            // In a match, the made character's soldier wears it.
+            let g = Game(map: map)
+            g.setupTeams(player: CharacterRoster.made(look), name: "Maker")
+            check("in a match, a made character plays for their side in their look",
+                  g.player.team == .defenders && g.characterIDs[g.player.id] == id)
+        }
+
         // Solid unless walk-through: nothing drawn on any map can be walked through but what is meant to be.
         // (`--leak-report` lists where, and what is walk-through on purpose.)
         check("nothing drawn on any map can be walked through but leaves, paint, water, doorways and windows", LeakReport.run(quiet: true))

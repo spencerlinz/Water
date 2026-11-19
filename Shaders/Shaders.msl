@@ -227,6 +227,11 @@ static float3 brdf(float3 L, float3 radiance, float3 N, float3 V, float NoV, flo
     return (diffuseColor / M_PI_F * (1.0 - F) + spec) * radiance * NoL;
 }
 
+/// A made character's hair, beard and brows at a point: how much of the skin they cover.
+static float hairAt(texture2d<float> hair, texture2d<float> beard, float2 uv) {
+    return max(hair.sample(linearRepeat, uv).r, beard.sample(linearRepeat, uv).r);
+}
+
 fragment float4 scene_fs(SceneOut in [[stage_in]],
                          constant FrameUniforms &frame [[buffer(1)]],
                          constant DrawUniforms &draw [[buffer(2)]],
@@ -235,12 +240,24 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
                          texture2d<float> armTex [[texture(2)]],
                          texture2d<float> sky [[texture(3)]],
                          depth2d_array<float> shadowMap [[texture(4)]],
-                         depth2d<float> vmShadowMap [[texture(5)]]) {
+                         depth2d<float> vmShadowMap [[texture(5)]],
+                         texture2d<float> hairMask [[texture(6)]],
+                         texture2d<float> beardMask [[texture(7)]]) {
     float4 base = albedoTex.sample(linearRepeat, in.uv) * draw.tint;
     if (draw.alphaCut > 0.0 && base.a < draw.alphaCut) discard_fragment();
     float3 arm = armTex.sample(linearRepeat, in.uv).rgb;
     float ao = arm.r;
     float rough = clamp(arm.g * draw.roughness, 0.06, 1.0);
+    float hairCover = 0.0;
+    if (draw.hair.w > 0.5) {
+        // A made character's hair, beard and brows: where the masks say the hairs are, their colour over the skin,
+        // and the dull shine of hair rather than skin's.
+        float cover = hairAt(hairMask, beardMask, in.uv);
+        hairCover = cover;
+        // Thin where the skin shows between the hairs, so each strand is lighter or darker than the next.
+        base.rgb = mix(base.rgb, draw.hair.rgb * (0.5 + 0.6 * cover), cover);
+        rough = mix(rough, 0.9, cover);
+    }
     float metal = clamp(arm.b * draw.metallic, 0.0, 1.0);
 
     float3 N = normalize(in.normal);
@@ -262,6 +279,14 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
         ts.xy *= draw.normalStrength;
         float3 mapped = T * invmax * ts.x + B * invmax * ts.y + N * ts.z;
         N = normalize(mapped);
+        // The hairs stand up from the skin: the mask's own ups and downs, strand by strand, as relief.
+        if (hairCover > 0.02) {
+            float2 px = 1.0 / float2(max(hairMask.get_width(), beardMask.get_width()), max(hairMask.get_height(), beardMask.get_height()));
+            float gx = hairAt(hairMask, beardMask, in.uv + float2(px.x, 0)) - hairAt(hairMask, beardMask, in.uv - float2(px.x, 0));
+            float gy = hairAt(hairMask, beardMask, in.uv + float2(0, px.y)) - hairAt(hairMask, beardMask, in.uv - float2(0, px.y));
+            float3 hs = normalize(float3(-gx * 1.4, -gy * 1.4, 1.0));
+            N = normalize(T * invmax * hs.x + B * invmax * hs.y + N * hs.z);
+        }
     }
 
     float3 albedo = base.rgb;

@@ -129,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
 /// Owns the window's Metal view, the mouse capture and the frame loop.
 final class GameView: MTKView, MTKViewDelegate {
-    private enum Screen { case menu, characters, playing, paused, multiplayer, lobby, bots, settings, locker }
+    private enum Screen { case menu, characters, playing, paused, multiplayer, lobby, bots, settings, locker, creator }
 
     private let renderer: Renderer
     private let game: Game
@@ -225,6 +225,16 @@ final class GameView: MTKView, MTKViewDelegate {
     private var character = CharacterRoster.fallback
     private var characterButton = (x: Float(0), y: Float(0), w: Float(0), h: Float(0))
     private var characterCards: [(x: Float, y: Float, w: Float, h: Float)] = []
+    private static let lookKey = "playerLook"
+    /// The soldier the player made, kept whether or not they are wearing it.
+    private var madeLook: CharacterLook? = UserDefaults.standard.string(forKey: GameView.lookKey).flatMap { CharacterLook(id: $0) }
+    /// The creator: the soldier as it is being made, and what is being changed.
+    private var creatorLook = CharacterLook()
+    private var creatorTab = 0
+    private var creatorSection = 0
+    private var creatorSlider: String?
+    private var creatorTurning = false
+    private var creatorLastMouse = float2.zero
     private var backButton = (x: Float(0), y: Float(0), w: Float(0), h: Float(0))
     private var mainMenuButton = (x: Float(0), y: Float(0), w: Float(0), h: Float(0))
 
@@ -311,7 +321,7 @@ final class GameView: MTKView, MTKViewDelegate {
         presenter.spectateMode = SpectateMode(rawValue: UserDefaults.standard.integer(forKey: GameView.spectateKey)) ?? .firstPerson
         let savedFov = UserDefaults.standard.float(forKey: GameView.fieldOfViewKey)
         if Presenter.fieldOfViewRange.contains(savedFov) { presenter.fieldOfView = savedFov }
-        presenter.lineUpSelected = CharacterRoster.all.firstIndex { $0.id == character.id } ?? 0
+        presenter.lineUpSelected = CharacterRoster.all.firstIndex { $0.id == character.id } ?? -1
         idleMatch()
         game.onSound = { [weak self] s in self?.audio.handle(s) }
         game.onCareer = { [weak self] reason in self?.earned(reason) }
@@ -422,6 +432,8 @@ final class GameView: MTKView, MTKViewDelegate {
         case .paused:
             screen = .playing
             setCapture(true)
+        case .creator:
+            closeCreator(wear: false)
         case .characters, .bots, .settings, .locker:
             packReveal = nil
             editingName = false
@@ -810,7 +822,7 @@ final class GameView: MTKView, MTKViewDelegate {
     /// Puts the player on this character's team, and remembers the choice.
     private func choose(_ c: PlayableCharacter) {
         character = c
-        presenter.lineUpSelected = CharacterRoster.all.firstIndex { $0.id == c.id } ?? 0
+        presenter.lineUpSelected = CharacterRoster.all.firstIndex { $0.id == c.id } ?? -1
         netHost?.hostCharacter = c.id
         netClient?.characterId = c.id
         lobbyNotice = ""
@@ -1040,7 +1052,7 @@ final class GameView: MTKView, MTKViewDelegate {
                 let p = game.player!
                 stepGame(dt: dt, cmd: UserCmd(yaw: p.yaw, pitch: p.pitch))
             }
-        case .lobby, .characters, .multiplayer, .menu, .bots, .settings, .locker:
+        case .lobby, .characters, .multiplayer, .menu, .bots, .settings, .locker, .creator:
             mouseDelta = .zero
             if isOnline { stepGame(dt: dt, cmd: nil) }
         }
@@ -1144,7 +1156,7 @@ final class GameView: MTKView, MTKViewDelegate {
             if client.characterId != character.id, let c = CharacterRoster.character(id: client.characterId) {
                 lobbyNotice = "\(character.team.name) was full, so you're playing for the \(c.team.name)."
                 character = c
-                presenter.lineUpSelected = CharacterRoster.all.firstIndex { $0.id == c.id } ?? 0
+                presenter.lineUpSelected = CharacterRoster.all.firstIndex { $0.id == c.id } ?? -1
             }
         case .connecting:
             break
@@ -1189,6 +1201,7 @@ final class GameView: MTKView, MTKViewDelegate {
         hud.chatShown = isOnline && chatVisible
         hud.chatDraft = chatInput
         presenter.showLineUp = screen == .characters
+        presenter.creatorLook = screen == .creator ? creatorLook.id : nil
         updateRoyaleShowcase(dt: dt)
         let sizePx = offscreenSize ?? view.drawableSize
         if sizePx.height > 0 { presenter.lineUpAspect = Float(sizePx.width / sizePx.height) }
@@ -1246,6 +1259,8 @@ final class GameView: MTKView, MTKViewDelegate {
             drawMainMenu(ui)
         case .characters:
             drawCharacterSelect(ui)
+        case .creator:
+            drawCreator(ui)
         case .multiplayer:
             drawMultiplayerMenu(ui)
         case .lobby:
@@ -1326,6 +1341,49 @@ final class GameView: MTKView, MTKViewDelegate {
             master.record(plan, won: i % 3 != 2, place: plan.kind == .royale ? Float(i % 4) / 4 : nil)
             print(String(format: "game master %2d: %@  -  %@  (challenge %.2f)", i + 1, plan.title, plan.detail(playerTeam: character.team), master.challenge))
         }
+    }
+
+    /// `--creator-shots DIR`: the creator offscreen, with each face to start from and the far ends of what it can do.
+    func creatorShots(directory: String) {
+        selfTesting = true
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        offscreenSize = CGSize(width: 1920, height: 1080)
+        returnTo = .menu
+        screen = .characters
+        openCreator()
+        func shot(_ name: String, tab: Int, turn: Float = 0, _ set: (inout CharacterLook) -> Void) {
+            set(&creatorLook)
+            creatorTab = tab
+            presenter.creatorTurn = turn
+            for _ in 0..<2 { draw(in: self) }
+            presenter.snapCreator()
+            for _ in 0..<2 { draw(in: self) }
+            renderer.savePNG(to: "\(directory)/\(name).png")
+            print("\(name): \(creatorLook.id.count) characters of id")
+        }
+        for (name, look) in CharacterLook.presets {
+            shot("preset_\(name.lowercased())", tab: 1) { $0 = look }
+        }
+        shot("start", tab: 0) { $0 = CharacterLook.presets[0].1 }
+        shot("body_feminine", tab: 2) { l in l = CharacterLook.presets[2].1 }
+        shot("body_heavy", tab: 2) { l in l = CharacterLook(); l["weight"] = 1; l["build"] = 1 }
+        shot("body_slight", tab: 2) { l in l = CharacterLook(); l["weight"] = -1; l["build"] = -1; l["feminine"] = 0.5 }
+        shot("hair_ponytail", tab: 3) { l in l = CharacterLook.presets[2].1; l.hairColor = 5; l.hairCut = 2 }
+        shot("hair_long_side", tab: 3, turn: 1.3) { l in l.hairCut = 3; l.hairColor = 7 }
+        shot("hair_afro", tab: 3) { l in l.hairCut = 4; l.hairColor = 0 }
+        shot("beard_full_crew", tab: 3) { l in l = CharacterLook(); l.headgear = .bare; l.hair = 3; l.beard = 3; l.hairColor = 6 }
+        shot("beard_goatee_receding", tab: 3) { l in l.hair = 4; l.beard = 4; l.hairColor = 8 }
+        shot("skin_dark", tab: 4) { l in l.skin = 11; l.eyes = 0 }
+        shot("skin_bronze", tab: 4) { l in l.skin = 7; l.eyes = 1 }
+        shot("skin_porcelain", tab: 4) { l in l.skin = 0; l.eyes = 4 }
+        shot("kit_defenders", tab: 5) { l in l.team = .defenders; l.headgear = .helmetAndHeadset }
+        shot("face_all_up", tab: 1) { l in l = CharacterLook(); l.headgear = .helmet; for id in CharacterLook.sliderIDs.prefix(30) { l[id] = 1 } }
+        shot("face_all_down", tab: 1) { l in for id in CharacterLook.sliderIDs.prefix(30) { l[id] = -1 } }
+        shot("face_profile", tab: 1, turn: 1.45) { l in l = CharacterLook.presets[0].1 }
+        shot("face_three_quarter", tab: 1, turn: 0.7) { l in l = CharacterLook.presets[4].1 }
+        closeCreator(wear: true)
+        for _ in 0..<3 { draw(in: self) }
+        renderer.savePNG(to: "\(directory)/characters_wearing_own.png")
     }
 
     // MARK: self test
@@ -2133,6 +2191,20 @@ final class GameView: MTKView, MTKViewDelegate {
                 W * 0.5, top + cardH + 12, size: 16, color: float4(1, 1, 1, 0.75), align: .center, shadow: true)
         let bw: Float = 190, by = H - 66
         backButton = (W * 0.5 - bw - 8, by, bw, 48)
+        // Your own soldier, made in the creator.
+        let mx: Float = 36
+        if character.isMade {
+            ui.text("YOU ARE WEARING YOUR OWN SOLDIER", mx, by - 84, size: 17, color: character.team.color, shadow: true)
+        }
+        if button(ui, madeLook == nil ? "MAKE YOUR OWN" : "EDIT YOURS", x: mx, y: by, w: 250, h: 48, selected: character.isMade, size: 20) {
+            openCreator()
+        }
+        if let made = madeLook, !character.isMade {
+            let open = teamOpen(made.team)
+            if button(ui, open ? "WEAR YOURS" : "YOUR SIDE IS FULL", x: mx, y: by - 56, w: 250, h: 44, size: 18), open {
+                choose(CharacterRoster.made(made))
+            }
+        }
         // A red bandana to give, for each time at level 100: to the character chosen, for good. Asked twice.
         if career.bandanasToGive > 0 {
             let has = career.bandanas.contains(character.id)
@@ -4021,5 +4093,277 @@ final class GameView: MTKView, MTKViewDelegate {
         sensitivitySlider(ui, x: x, y: y, w: bw)
         ui.text("Also [ and ] while playing", W * 0.5, y + 56, size: 14, color: float4(1, 1, 1, 0.5), align: .center)
         ui.text(String(format: "%.0f FPS", fps), W * 0.5, y + 78, size: 14, color: float4(1, 1, 1, 0.45), align: .center)
+    }
+}
+
+// MARK: the creator
+
+extension GameView {
+    private static let creatorTabs = ["START", "FACE", "BODY", "HAIR", "SKIN", "KIT"]
+    private static let faceSections = ["Brows", "Eyes", "Nose", "Cheeks", "Mouth", "Jaw", "Head"]
+    /// How close the camera comes on each tab: the face for the face, skin and eyes; all of them for the body and kit.
+    private static let creatorZoom: [Float] = [0.25, 1, 0, 0.8, 0.95, 0]
+
+    /// Opens the creator on the soldier made before, or on the first face to start from.
+    private func openCreator() {
+        if let made = character.isMade ? CharacterLook(id: character.id) : madeLook {
+            creatorLook = made
+            creatorTab = 1
+        } else {
+            creatorLook = CharacterLook.presets[0].1
+            creatorLook.team = character.team
+            creatorTab = 0
+        }
+        creatorSection = 0
+        creatorSlider = nil
+        presenter.creatorTurn = 0
+        screen = .creator
+    }
+
+    /// Back to the characters: wearing what was made, or leaving it as it was.
+    private func closeCreator(wear: Bool) {
+        if wear {
+            madeLook = creatorLook
+            if !selfTesting { UserDefaults.standard.set(creatorLook.id, forKey: GameView.lookKey) }
+            if teamOpen(creatorLook.team) { choose(CharacterRoster.made(creatorLook)) }
+        }
+        creatorSlider = nil
+        creatorTurning = false
+        screen = .characters
+    }
+
+    private func drawCreator(_ ui: UIBatch) {
+        let W = ui.size.x, H = ui.size.y
+        let m = mouseUI * ui.size
+        let px: Float = 34, pw: Float = Swift.min(560, W * 0.4)
+        let top: Float = 26
+        ui.rect(px - 18, top - 12, pw + 36, H - top - 4, float4(0.015, 0.02, 0.025, 0.8))
+        ui.rect(px - 18, top - 12, pw + 36, 4, creatorLook.team.color)
+        ui.text("MAKE YOUR SOLDIER", px, top, size: 34)
+        guard let kit = presenter.customKit else {
+            ui.text("The made soldier's files are missing from this build.", px, top + 70, size: 18, color: float4(1, 0.6, 0.5, 1))
+            if button(ui, "BACK", x: px, y: H - 72, w: 160, h: 48, size: 20) { closeCreator(wear: false) }
+            return
+        }
+        let tabs = GameView.creatorTabs
+        let tabW = (pw + 6) / Float(tabs.count)
+        for (i, t) in tabs.enumerated() where button(ui, t, x: px + Float(i) * tabW, y: top + 54, w: tabW - 6, h: 40, selected: i == creatorTab, size: 16) {
+            creatorTab = i
+        }
+        var y = top + 116
+        switch creatorTab {
+        case 0: creatorStart(ui, x: px, y: &y, w: pw)
+        case 1: creatorFace(ui, kit, x: px, y: &y, w: pw)
+        case 2: creatorBody(ui, kit, x: px, y: &y, w: pw)
+        case 3: creatorHair(ui, kit, x: px, y: &y, w: pw)
+        case 4: creatorSkin(ui, kit, x: px, y: &y, w: pw)
+        default: creatorKit(ui, x: px, y: &y, w: pw)
+        }
+        presenter.creatorZoom = GameView.creatorZoom[creatorTab]
+
+        let by = H - 70
+        if button(ui, "RANDOM", x: px, y: by, w: 136, h: 48, size: 18) {
+            var g = SystemRandomNumberGenerator()
+            creatorLook = CharacterLook.random(team: creatorLook.team, using: &g)
+        }
+        if button(ui, "BACK", x: px + 146, y: by, w: 136, h: 48, size: 18) { closeCreator(wear: false) }
+        if button(ui, "WEAR IT", x: px + pw - 200, y: by, w: 200, h: 48, selected: true, size: 22) { closeCreator(wear: true) }
+        if !teamOpen(creatorLook.team) {
+            ui.text("Your side is full in this lobby: you'll keep your soldier for later.", px, by - 26, size: 14, color: float4(1, 0.55, 0.45, 1))
+        }
+
+        // Dragging anywhere off the panel turns them round.
+        if clicked && m.x > px + pw + 24 && creatorSlider == nil { creatorTurning = true; creatorLastMouse = m }
+        if creatorTurning {
+            if mouseHeld {
+                presenter.creatorTurn += (m.x - creatorLastMouse.x) * 0.012
+                creatorLastMouse = m
+            } else {
+                creatorTurning = false
+            }
+        }
+        let mid = (px + pw + W) * 0.5
+        if button(ui, "<", x: mid - 150, y: H - 64, w: 44, h: 40, size: 22) { presenter.creatorTurn -= 0.5 }
+        if button(ui, ">", x: mid + 106, y: H - 64, w: 44, h: 40, size: 22) { presenter.creatorTurn += 0.5 }
+        ui.text("Drag to turn them round", mid, H - 54, size: 15, color: float4(1, 1, 1, 0.55), align: .center, shadow: true)
+    }
+
+    private func creatorHeading(_ ui: UIBatch, _ text: String, x: Float, y: inout Float) {
+        ui.text(text.uppercased(), x, y, size: 15, color: float4(1, 1, 1, 0.55))
+        y += 24
+    }
+
+    private func creatorStart(_ ui: UIBatch, x: Float, y: inout Float, w: Float) {
+        creatorHeading(ui, "Start from a face", x: x, y: &y)
+        let presets = CharacterLook.presets
+        let cw = (w - 8) / 2
+        for (i, p) in presets.enumerated() {
+            let bx = x + Float(i % 2) * (cw + 8), by = y + Float(i / 2) * 50
+            if button(ui, p.0.uppercased(), x: bx, y: by, w: cw, h: 42, size: 18) {
+                let team = creatorLook.team
+                creatorLook = p.1
+                creatorLook.team = team
+            }
+        }
+        y += Float((presets.count + 1) / 2) * 50 + 18
+        let lines = [
+            "Pick a face to start from, or RANDOM for someone new.",
+            "Then shape the face and body, choose hair, skin and eyes,",
+            "and in KIT the side you fight for and what's on your head.",
+            "Everyone in a match sees your soldier as you made them.",
+        ]
+        for l in lines {
+            ui.text(l, x, y, size: 16, color: float4(1, 1, 1, 0.75))
+            y += 24
+        }
+    }
+
+    private func creatorFace(_ ui: UIBatch, _ kit: CustomKit, x: Float, y: inout Float, w: Float) {
+        let sections = GameView.faceSections
+        let sw = (w + 6) / Float(sections.count)
+        for (i, name) in sections.enumerated() where button(ui, name.uppercased(), x: x + Float(i) * sw, y: y, w: sw - 6, h: 34,
+                                                             selected: i == creatorSection, size: 13) {
+            creatorSection = i
+        }
+        y += 54
+        let section = sections[Swift.min(creatorSection, sections.count - 1)]
+        for s in kit.sliders where s.section == section {
+            lookSlider(ui, s.id, s.name, x: x, y: y, w: w)
+            y += 46
+        }
+        y += 8
+        if button(ui, "RESET \(section.uppercased())", x: x, y: y, w: 220, h: 36, size: 15) {
+            for s in kit.sliders where s.section == section { creatorLook[s.id] = 0 }
+        }
+    }
+
+    private func creatorBody(_ ui: UIBatch, _ kit: CustomKit, x: Float, y: inout Float, w: Float) {
+        for section in ["Body", "Heritage"] {
+            creatorHeading(ui, section, x: x, y: &y)
+            for s in kit.sliders where s.section == section {
+                lookSlider(ui, s.id, s.name, x: x, y: y, w: w)
+                y += 46
+            }
+            y += 10
+        }
+        ui.text("Every soldier is as easy to hit as any other:", x, y, size: 15, color: float4(1, 1, 1, 0.6))
+        ui.text("shape changes how you look, never where a shot lands.", x, y + 21, size: 15, color: float4(1, 1, 1, 0.6))
+    }
+
+    private func creatorHair(_ ui: UIBatch, _ kit: CustomKit, x: Float, y: inout Float, w: Float) {
+        if let i = choiceRow(ui, "Hair", kit.hairNames, selected: creatorLook.hair, x: x, y: &y, w: w, columns: 3) { creatorLook.hair = i }
+        let bare = creatorLook.headgear == .bare
+        if let i = choiceRow(ui, bare ? "Longer hair" : "Longer hair (bareheaded only: see KIT)", ["None"] + kit.hairCutNames,
+                             selected: creatorLook.hairCut + 1, x: x, y: &y, w: w, columns: 3) {
+            creatorLook.hairCut = i - 1
+            if i > 0 { creatorLook.headgear = .bare }
+        }
+        if let i = choiceRow(ui, "Beard", kit.beardNames, selected: creatorLook.beard, x: x, y: &y, w: w, columns: 3) { creatorLook.beard = i }
+        let colors = CharacterLook.hairColors
+        if let i = swatches(ui, "Colour", colors.map { display($0.color * 3.2) }, names: colors.map(\.name), selected: creatorLook.hairColor,
+                            x: x, y: &y, w: w, columns: 10) {
+            creatorLook.hairColor = i
+        }
+    }
+
+    private func creatorSkin(_ ui: UIBatch, _ kit: CustomKit, x: Float, y: inout Float, w: Float) {
+        let tones = CharacterLook.tones
+        let shown = tones.map { t in display(kit.skinMeans[Swift.min(t.base, kit.skinMeans.count - 1)] * t.tint * 1.1) }
+        if let i = swatches(ui, "Skin", shown, names: tones.map(\.name), selected: creatorLook.skin, x: x, y: &y, w: w, columns: 6) {
+            creatorLook.skin = i
+        }
+        y += 6
+        if let i = choiceRow(ui, "Eyes", kit.eyeNames, selected: creatorLook.eyes, x: x, y: &y, w: w, columns: 4) { creatorLook.eyes = i }
+    }
+
+    private func creatorKit(_ ui: UIBatch, x: Float, y: inout Float, w: Float) {
+        creatorHeading(ui, "Your side", x: x, y: &y)
+        let cw = (w - 8) / 2
+        for (i, team) in [Team.attackers, .defenders].enumerated() {
+            let bx = x + Float(i) * (cw + 8)
+            if button(ui, team.name, x: bx, y: y, w: cw, h: 46, selected: creatorLook.team == team, size: 19) { creatorLook.team = team }
+            ui.rect(bx, y + 42, cw, 4, team.color)
+        }
+        y += 60
+        ui.text("You fight for the side you choose, in its colours.", x, y, size: 15, color: float4(1, 1, 1, 0.6))
+        y += 34
+        let gear = CharacterLook.Headgear.allCases
+        if let i = choiceRow(ui, "On your head", gear.map(\.name), selected: creatorLook.headgear.rawValue, x: x, y: &y, w: w, columns: 1) {
+            creatorLook.headgear = gear[i]
+            if gear[i] != .bare { creatorLook.hairCut = -1 }
+        }
+    }
+
+    /// A slider for one of the look's sliders: drag the track, or step it with the buttons beside it.
+    private func lookSlider(_ ui: UIBatch, _ id: String, _ label: String, x: Float, y: Float, w: Float) {
+        let oneWay = CharacterLook.oneWay.contains(id)
+        let lo: Float = oneWay ? 0 : -1
+        let m = mouseUI * ui.size
+        ui.text(label, x, y, size: 17, color: float4(1, 1, 1, 0.88))
+        let tx = x + 150, tw = w - 150 - 76, ty = y + 9, th: Float = 6
+        let over = m.x >= tx - 10 && m.x <= tx + tw + 10 && m.y >= ty - 14 && m.y <= ty + th + 14
+        if clicked && over { creatorSlider = id }
+        if creatorSlider == id {
+            if mouseHeld {
+                creatorLook[id] = lo + (1 - lo) * saturate((m.x - tx) / tw)
+            } else {
+                creatorSlider = nil
+            }
+        }
+        let v = creatorLook[id]
+        let t = (v - lo) / (1 - lo)
+        ui.rect(tx, ty, tw, th, float4(1, 1, 1, 0.14))
+        if !oneWay { ui.rect(tx + tw * 0.5 - 1, ty - 5, 2, th + 10, float4(1, 1, 1, 0.4)) }
+        let from = oneWay ? tx : tx + tw * 0.5, to = tx + tw * t
+        ui.rect(Swift.min(from, to), ty, abs(to - from), th, float4(0.9, 0.6, 0.18, 0.95))
+        ui.rect(to - 6, ty - 7, 12, th + 14, creatorSlider == id || over ? float4(1, 1, 1, 1) : float4(0.85, 0.85, 0.85, 1))
+        if button(ui, "-", x: tx + tw + 16, y: y - 3, w: 28, h: 28, size: 18) { creatorLook[id] = v - 0.1 }
+        if button(ui, "+", x: tx + tw + 48, y: y - 3, w: 28, h: 28, size: 18) { creatorLook[id] = v + 0.1 }
+    }
+
+    /// A row of named choices; returns the one picked this frame.
+    private func choiceRow(_ ui: UIBatch, _ title: String, _ names: [String], selected: Int, x: Float, y: inout Float, w: Float,
+                           columns: Int) -> Int? {
+        creatorHeading(ui, title, x: x, y: &y)
+        var picked: Int?
+        let cw = (w - Float(columns - 1) * 6) / Float(columns)
+        for (i, n) in names.enumerated() {
+            let bx = x + Float(i % columns) * (cw + 6), by = y + Float(i / columns) * 42
+            if button(ui, n.uppercased(), x: bx, y: by, w: cw, h: 36, selected: i == selected, size: 15) { picked = i }
+        }
+        y += Float((names.count + columns - 1) / columns) * 42 + 14
+        return picked
+    }
+
+    /// A row of colours to pick from, the one under the pointer or chosen named below.
+    private func swatches(_ ui: UIBatch, _ title: String, _ colors: [float4], names: [String], selected: Int, x: Float, y: inout Float,
+                          w: Float, columns: Int) -> Int? {
+        creatorHeading(ui, title, x: x, y: &y)
+        let m = mouseUI * ui.size
+        let gap: Float = 8
+        let size = Swift.min(54, (w - Float(columns - 1) * gap) / Float(columns))
+        var picked: Int?
+        var named = names.indices.contains(selected) ? names[selected] : ""
+        for (i, c) in colors.enumerated() {
+            let bx = x + Float(i % columns) * (size + gap), by = y + Float(i / columns) * (size + gap)
+            let hover = m.x >= bx && m.x <= bx + size && m.y >= by && m.y <= by + size
+            let focused = usingController && menuItems.count == focus
+            menuItems.append(float4(bx, by, size, size))
+            if hover || focused { named = names[i] }
+            ui.rect(bx, by, size, size, c)
+            if i == selected { ui.frame(bx - 3, by - 3, size + 6, size + 6, 3, float4(0.95, 0.65, 0.2, 1)) }
+            if focused || (hover && !usingController) { ui.frame(bx - 1, by - 1, size + 2, size + 2, 2, float4(1, 1, 1, 0.9)) }
+            if (hover && clicked) || (focused && padActivate) { picked = i }
+        }
+        y += Float((colors.count + columns - 1) / columns) * (size + gap) + 4
+        ui.text(named, x, y, size: 16, color: float4(1, 1, 1, 0.8))
+        y += 30
+        return picked
+    }
+
+    /// A linear colour as the screen shows it.
+    private func display(_ c: float3) -> float4 {
+        func srgb(_ v: Float) -> Float { v <= 0.0031308 ? v * 12.92 : 1.055 * pow(Swift.min(v, 1), 1 / 2.4) - 0.055 }
+        return float4(srgb(c.x), srgb(c.y), srgb(c.z), 1)
     }
 }

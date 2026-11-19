@@ -126,6 +126,8 @@ typedef struct {
     float viewModel;      // 1 for the first-person gun and arms, which also take their own shadow map
     float subsurface;     // 1 for skin: light bleeds a little past the shadow line, reddened by the blood under it
     vector_float4 rim;    // rgb light round the silhouette (a squadmate's faint outline); zero for none
+    vector_float4 hair;   // a made character's head: rgb the colour of the hair and beard painted over the skin by the
+                          // masks at textures 6 and 7; a 1 to draw them, 0 for everything else
 } DrawUniforms;
 
 typedef struct {

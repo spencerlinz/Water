@@ -8,6 +8,9 @@ struct PlayableCharacter {
     let role: String
     let blurb: String
     let team: Team
+
+    /// Made in the creator rather than one of the roster.
+    var isMade: Bool { CharacterLook.isLook(id) }
 }
 
 enum CharacterRoster {
@@ -24,7 +27,17 @@ enum CharacterRoster {
     ]
     static let fallback = all[0]
 
-    static func character(id: String?) -> PlayableCharacter? { all.first { $0.id == id } }
+    /// A character by id: one of the roster, or a made one (`CharacterLook`), who fights on the side their look says.
+    static func character(id: String?) -> PlayableCharacter? {
+        if let id, let look = CharacterLook(id: id) { return made(look) }
+        return all.first { $0.id == id }
+    }
+
+    /// The player's own character, made in the creator.
+    static func made(_ look: CharacterLook) -> PlayableCharacter {
+        PlayableCharacter(id: look.id, name: "Custom", role: look.team == .attackers ? "Attacker" : "Defender",
+                          blurb: "Made by you", team: look.team)
+    }
 
     /// Outfits for one team's five soldiers, in order. The player's own character goes first if they are on
     /// this team and the bots share the others, so a team always shows all its looks.

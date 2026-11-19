@@ -1138,7 +1138,7 @@ extension Game {
                 if let peer = h.peer { assignment[peer] = s.id }
                 s.brain = BotBrain(soldier: s)
                 soldiers.append(s)
-                characterIDs.append(looks.contains(h.characterId) ? h.characterId : looks[0])
+                characterIDs.append(looks.contains(h.characterId) || CharacterLook.team(of: h.characterId) == team ? h.characterId : looks[0])
             }
             let names = team == .attackers ? BotNames.attackers : BotNames.defenders
             var namedLooks = Set(people.map(\.characterId))

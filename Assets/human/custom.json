@@ -1,0 +1,2138 @@
+{
+ "levels": [
+  {
+   "file": "custom.bin",
+   "vertices": 189461,
+   "indices": 1045500,
+   "submeshes": [
+    {
+     "group": "base",
+     "kind": "skin",
+     "start": 0,
+     "count": 395994
+    },
+    {
+     "group": "base",
+     "kind": "eyes",
+     "start": 395994,
+     "count": 12720
+    },
+    {
+     "group": "base",
+     "kind": "uniform",
+     "start": 408714,
+     "count": 283104
+    },
+    {
+     "group": "base",
+     "kind": "boots",
+     "start": 691818,
+     "count": 49536
+    },
+    {
+     "group": "base",
+     "kind": "soft",
+     "start": 741354,
+     "count": 56346
+    },
+    {
+     "group": "base",
+     "kind": "hard",
+     "start": 797700,
+     "count": 9426
+    },
+    {
+     "group": "hair_afro01",
+     "kind": "hair_afro01",
+     "start": 807126,
+     "count": 26304
+    },
+    {
+     "group": "hair_bob02",
+     "kind": "hair_bob02",
+     "start": 833430,
+     "count": 26976
+    },
+    {
+     "group": "hair_long01",
+     "kind": "hair_long01",
+     "start": 860406,
+     "count": 49296
+    },
+    {
+     "group": "hair_ponytail01",
+     "kind": "hair_ponytail01",
+     "start": 909702,
+     "count": 64224
+    },
+    {
+     "group": "hair_short02",
+     "kind": "hair_short02",
+     "start": 973926,
+     "count": 40128
+    },
+    {
+     "group": "headset",
+     "kind": "soft",
+     "start": 1014054,
+     "count": 2520
+    },
+    {
+     "group": "headset",
+     "kind": "hard",
+     "start": 1016574,
+     "count": 4944
+    },
+    {
+     "group": "helmet",
+     "kind": "soft",
+     "start": 1021518,
+     "count": 8892
+    },
+    {
+     "group": "helmet",
+     "kind": "hard",
+     "start": 1030410,
+     "count": 15090
+    }
+   ],
+   "lodFrom": 0.0
+  },
+  {
+   "file": "custom@1.bin",
+   "vertices": 46189,
+   "indices": 226359,
+   "submeshes": [
+    {
+     "group": "base",
+     "kind": "skin",
+     "start": 0,
+     "count": 87117
+    },
+    {
+     "group": "base",
+     "kind": "eyes",
+     "start": 87117,
+     "count": 2796
+    },
+    {
+     "group": "base",
+     "kind": "uniform",
+     "start": 89913,
+     "count": 62277
+    },
+    {
+     "group": "base",
+     "kind": "boots",
+     "start": 152190,
+     "count": 10893
+    },
+    {
+     "group": "base",
+     "kind": "soft",
+     "start": 163083,
+     "count": 10908
+    },
+    {
+     "group": "base",
+     "kind": "hard",
+     "start": 173991,
+     "count": 1107
+    },
+    {
+     "group": "hair_afro01",
+     "kind": "hair_afro01",
+     "start": 175098,
+     "count": 5784
+    },
+    {
+     "group": "hair_bob02",
+     "kind": "hair_bob02",
+     "start": 180882,
+     "count": 5931
+    },
+    {
+     "group": "hair_long01",
+     "kind": "hair_long01",
+     "start": 186813,
+     "count": 10842
+    },
+    {
+     "group": "hair_ponytail01",
+     "kind": "hair_ponytail01",
+     "start": 197655,
+     "count": 14124
+    },
+    {
+     "group": "hair_short02",
+     "kind": "hair_short02",
+     "start": 211779,
+     "count": 8823
+    },
+    {
+     "group": "headset",
+     "kind": "soft",
+     "start": 220602,
+     "count": 420
+    },
+    {
+     "group": "headset",
+     "kind": "hard",
+     "start": 221022,
+     "count": 420
+    },
+    {
+     "group": "helmet",
+     "kind": "soft",
+     "start": 221442,
+     "count": 1824
+    },
+    {
+     "group": "helmet",
+     "kind": "hard",
+     "start": 223266,
+     "count": 3093
+    }
+   ],
+   "lodFrom": 7.0
+  },
+  {
+   "file": "custom@2.bin",
+   "vertices": 12585,
+   "indices": 54966,
+   "submeshes": [
+    {
+     "group": "base",
+     "kind": "skin",
+     "start": 0,
+     "count": 21774
+    },
+    {
+     "group": "base",
+     "kind": "eyes",
+     "start": 21774,
+     "count": 696
+    },
+    {
+     "group": "base",
+     "kind": "uniform",
+     "start": 22470,
+     "count": 15567
+    },
+    {
+     "group": "base",
+     "kind": "boots",
+     "start": 38037,
+     "count": 2724
+    },
+    {
+     "group": "base",
+     "kind": "soft",
+     "start": 40761,
+     "count": 1860
+    },
+    {
+     "group": "base",
+     "kind": "hard",
+     "start": 42621,
+     "count": 99
+    },
+    {
+     "group": "hair_afro01",
+     "kind": "hair_afro01",
+     "start": 42720,
+     "count": 1446
+    },
+    {
+     "group": "hair_bob02",
+     "kind": "hair_bob02",
+     "start": 44166,
+     "count": 1482
+    },
+    {
+     "group": "hair_long01",
+     "kind": "hair_long01",
+     "start": 45648,
+     "count": 2709
+    },
+    {
+     "group": "hair_ponytail01",
+     "kind": "hair_ponytail01",
+     "start": 48357,
+     "count": 3531
+    },
+    {
+     "group": "hair_short02",
+     "kind": "hair_short02",
+     "start": 51888,
+     "count": 2205
+    },
+    {
+     "group": "headset",
+     "kind": "hard",
+     "start": 54093,
+     "count": 102
+    },
+    {
+     "group": "helmet",
+     "kind": "hard",
+     "start": 54195,
+     "count": 771
+    }
+   ],
+   "lodFrom": 20.0
+  }
+ ],
+ "materials": {
+  "skin": {
+   "albedo": "hd_custom_skin_young_caucasian_male.jpg",
+   "normal": "hd_custom_head_normal.png",
+   "arm": "hd_custom_head_arm.png",
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "roughness": 1.0,
+   "metallic": 0.0,
+   "specular": 0.7,
+   "subsurface": 1.0,
+   "alphaCut": 0.0,
+   "twoSided": false,
+   "castsShadow": true
+  },
+  "eyes": {
+   "albedo": "hd_eye_brown.jpg",
+   "normal": null,
+   "arm": null,
+   "color": [
+    1.5,
+    1.5,
+    1.55
+   ],
+   "roughness": 0.07,
+   "metallic": 0.0,
+   "specular": 1.0,
+   "subsurface": 0.0,
+   "alphaCut": 0.0,
+   "twoSided": false,
+   "castsShadow": false
+  },
+  "uniform": {
+   "albedo": "hd_custom_a_uniform_albedo.jpg",
+   "normal": "hd_custom_a_uniform_normal.png",
+   "arm": "hd_custom_a_uniform_arm.png",
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "roughness": 1.0,
+   "metallic": 0.0,
+   "specular": 0.38,
+   "subsurface": 0.0,
+   "alphaCut": 0.0,
+   "twoSided": false,
+   "castsShadow": true
+  },
+  "boots": {
+   "albedo": "hd_custom_a_uniform_albedo.jpg",
+   "normal": "hd_custom_a_uniform_normal.png",
+   "arm": "hd_custom_a_uniform_arm.png",
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "roughness": 1.0,
+   "metallic": 1.0,
+   "specular": 0.6,
+   "subsurface": 0.0,
+   "alphaCut": 0.0,
+   "twoSided": false,
+   "castsShadow": true
+  },
+  "soft": {
+   "albedo": "hd_custom_a_gear_albedo.jpg",
+   "normal": "hd_custom_a_gear_normal.png",
+   "arm": "hd_custom_a_gear_arm.png",
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "roughness": 1.0,
+   "metallic": 1.0,
+   "specular": 0.45,
+   "subsurface": 0.0,
+   "alphaCut": 0.0,
+   "twoSided": false,
+   "castsShadow": true
+  },
+  "hard": {
+   "albedo": "hd_custom_a_gear_albedo.jpg",
+   "normal": "hd_custom_a_gear_normal.png",
+   "arm": "hd_custom_a_gear_arm.png",
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "roughness": 1.0,
+   "metallic": 1.0,
+   "specular": 1.0,
+   "subsurface": 0.0,
+   "alphaCut": 0.0,
+   "twoSided": false,
+   "castsShadow": true
+  },
+  "hair_short02": {
+   "albedo": "hd_custom_hair_card_short02.png",
+   "normal": null,
+   "arm": null,
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "roughness": 0.75,
+   "metallic": 0.0,
+   "specular": 0.6,
+   "subsurface": 0.0,
+   "alphaCut": 0.5,
+   "twoSided": true,
+   "castsShadow": true
+  },
+  "hair_bob02": {
+   "albedo": "hd_custom_hair_card_bob02.png",
+   "normal": null,
+   "arm": null,
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "roughness": 0.75,
+   "metallic": 0.0,
+   "specular": 0.6,
+   "subsurface": 0.0,
+   "alphaCut": 0.5,
+   "twoSided": true,
+   "castsShadow": true
+  },
+  "hair_ponytail01": {
+   "albedo": "hd_custom_hair_card_ponytail01.png",
+   "normal": null,
+   "arm": null,
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "roughness": 0.75,
+   "metallic": 0.0,
+   "specular": 0.6,
+   "subsurface": 0.0,
+   "alphaCut": 0.5,
+   "twoSided": true,
+   "castsShadow": true
+  },
+  "hair_long01": {
+   "albedo": "hd_custom_hair_card_long01.png",
+   "normal": null,
+   "arm": null,
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "roughness": 0.75,
+   "metallic": 0.0,
+   "specular": 0.6,
+   "subsurface": 0.0,
+   "alphaCut": 0.5,
+   "twoSided": true,
+   "castsShadow": true
+  },
+  "hair_afro01": {
+   "albedo": "hd_custom_hair_card_afro01.png",
+   "normal": null,
+   "arm": null,
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "roughness": 0.75,
+   "metallic": 0.0,
+   "specular": 0.6,
+   "subsurface": 0.0,
+   "alphaCut": 0.5,
+   "twoSided": true,
+   "castsShadow": true
+  }
+ },
+ "kitLayout": 256641.63,
+ "teams": {
+  "attackers": {
+   "uniform": "hd_custom_a_uniform_albedo.jpg",
+   "gear": "hd_custom_a_gear_albedo.jpg"
+  },
+  "defenders": {
+   "uniform": "hd_custom_d_uniform_albedo.jpg",
+   "gear": "hd_custom_d_gear_albedo.jpg"
+  }
+ },
+ "skins": [
+  {
+   "id": "young_caucasian_female",
+   "name": "Porcelain",
+   "albedo": "hd_custom_skin_young_caucasian_female.jpg",
+   "mean": [
+    0.7410956621170044,
+    0.46646997332572937,
+    0.3293032646179199
+   ]
+  },
+  {
+   "id": "young_caucasian_male",
+   "name": "Fair",
+   "albedo": "hd_custom_skin_young_caucasian_male.jpg",
+   "mean": [
+    0.7870467901229858,
+    0.42006418108940125,
+    0.24816244840621948
+   ]
+  },
+  {
+   "id": "middleage_caucasian_male",
+   "name": "Light",
+   "albedo": "hd_custom_skin_middleage_caucasian_male.jpg",
+   "mean": [
+    0.7070486545562744,
+    0.36867818236351013,
+    0.23607319593429565
+   ]
+  },
+  {
+   "id": "young_asian_male",
+   "name": "Golden",
+   "albedo": "hd_custom_skin_young_asian_male.jpg",
+   "mean": [
+    0.6660886406898499,
+    0.357651025056839,
+    0.23314757645130157
+   ]
+  },
+  {
+   "id": "middleage_asian_male",
+   "name": "Olive",
+   "albedo": "hd_custom_skin_middleage_asian_male.jpg",
+   "mean": [
+    0.7200237512588501,
+    0.3746165633201599,
+    0.23709775507450104
+   ]
+  },
+  {
+   "id": "middleage_african_male",
+   "name": "Brown",
+   "albedo": "hd_custom_skin_middleage_african_male.jpg",
+   "mean": [
+    0.1282794177532196,
+    0.04488503932952881,
+    0.020820260047912598
+   ]
+  },
+  {
+   "id": "young_african_male",
+   "name": "Dark",
+   "albedo": "hd_custom_skin_young_african_male.jpg",
+   "mean": [
+    0.09285398572683334,
+    0.03594162315130234,
+    0.01770792342722416
+   ]
+  },
+  {
+   "id": "old_african_male",
+   "name": "Deep",
+   "albedo": "hd_custom_skin_old_african_male.jpg",
+   "mean": [
+    0.15950937569141388,
+    0.04262218624353409,
+    0.015194126404821873
+   ]
+  }
+ ],
+ "eyes": [
+  {
+   "id": "brown",
+   "name": "Brown",
+   "albedo": "hd_eye_brown.jpg"
+  },
+  {
+   "id": "brownlight",
+   "name": "Hazel",
+   "albedo": "hd_eye_brownlight.jpg"
+  },
+  {
+   "id": "green",
+   "name": "Green",
+   "albedo": "hd_eye_green.jpg"
+  },
+  {
+   "id": "bluegreen",
+   "name": "Blue-green",
+   "albedo": "hd_eye_bluegreen.jpg"
+  },
+  {
+   "id": "blue",
+   "name": "Blue",
+   "albedo": "hd_eye_blue.jpg"
+  },
+  {
+   "id": "lightblue",
+   "name": "Light blue",
+   "albedo": "hd_eye_lightblue.jpg"
+  },
+  {
+   "id": "grey",
+   "name": "Grey",
+   "albedo": "hd_eye_grey.jpg"
+  },
+  {
+   "id": "ice",
+   "name": "Pale",
+   "albedo": "hd_eye_ice.jpg"
+  }
+ ],
+ "hair": [
+  {
+   "id": "bald",
+   "name": "Bald",
+   "mask": null
+  },
+  {
+   "id": "shaved",
+   "name": "Shaved",
+   "mask": "hd_custom_hair_shaved.jpg"
+  },
+  {
+   "id": "buzz",
+   "name": "Buzz cut",
+   "mask": "hd_custom_hair_buzz.jpg"
+  },
+  {
+   "id": "crew",
+   "name": "Crew cut",
+   "mask": "hd_custom_hair_crew.jpg"
+  },
+  {
+   "id": "receding",
+   "name": "Receding",
+   "mask": "hd_custom_hair_receding.jpg"
+  }
+ ],
+ "beards": [
+  {
+   "id": "none",
+   "name": "Clean",
+   "mask": "hd_custom_beard_none.jpg"
+  },
+  {
+   "id": "stubble",
+   "name": "Stubble",
+   "mask": "hd_custom_beard_stubble.jpg"
+  },
+  {
+   "id": "short",
+   "name": "Short beard",
+   "mask": "hd_custom_beard_short.jpg"
+  },
+  {
+   "id": "full",
+   "name": "Full beard",
+   "mask": "hd_custom_beard_full.jpg"
+  },
+  {
+   "id": "goatee",
+   "name": "Goatee",
+   "mask": "hd_custom_beard_goatee.jpg"
+  },
+  {
+   "id": "moustache",
+   "name": "Moustache",
+   "mask": "hd_custom_beard_moustache.jpg"
+  }
+ ],
+ "hairCards": [
+  {
+   "id": "short02",
+   "name": "Short",
+   "group": "hair_short02",
+   "mean": 0.26327340845612224
+  },
+  {
+   "id": "bob02",
+   "name": "Bob",
+   "group": "hair_bob02",
+   "mean": 0.26327340845612224
+  },
+  {
+   "id": "ponytail01",
+   "name": "Ponytail",
+   "group": "hair_ponytail01",
+   "mean": 0.26327340845612224
+  },
+  {
+   "id": "long01",
+   "name": "Long",
+   "group": "hair_long01",
+   "mean": 0.26327340845612224
+  },
+  {
+   "id": "afro01",
+   "name": "Afro",
+   "group": "hair_afro01",
+   "mean": 0.26327340845612224
+  }
+ ],
+ "sliders": [
+  {
+   "id": "brow_height",
+   "name": "Brow height",
+   "section": "Brows",
+   "neg": 0,
+   "pos": 1
+  },
+  {
+   "id": "brow_ridge",
+   "name": "Brow ridge",
+   "section": "Brows",
+   "neg": 2,
+   "pos": 3
+  },
+  {
+   "id": "eye_height",
+   "name": "Eye height",
+   "section": "Eyes",
+   "neg": 4,
+   "pos": 5
+  },
+  {
+   "id": "eye_spacing",
+   "name": "Eye spacing",
+   "section": "Eyes",
+   "neg": 6,
+   "pos": 7
+  },
+  {
+   "id": "eye_tilt",
+   "name": "Eye tilt",
+   "section": "Eyes",
+   "neg": 8,
+   "pos": 9
+  },
+  {
+   "id": "eye_bags",
+   "name": "Eye bags",
+   "section": "Eyes",
+   "neg": 10,
+   "pos": 11
+  },
+  {
+   "id": "lids",
+   "name": "Eyelids",
+   "section": "Eyes",
+   "neg": 12,
+   "pos": 13
+  },
+  {
+   "id": "nose_length",
+   "name": "Nose length",
+   "section": "Nose",
+   "neg": 14,
+   "pos": 15
+  },
+  {
+   "id": "nose_width",
+   "name": "Nose width",
+   "section": "Nose",
+   "neg": 16,
+   "pos": 17
+  },
+  {
+   "id": "nose_depth",
+   "name": "Nose depth",
+   "section": "Nose",
+   "neg": 18,
+   "pos": 19
+  },
+  {
+   "id": "nose_bridge",
+   "name": "Bridge",
+   "section": "Nose",
+   "neg": 20,
+   "pos": 21
+  },
+  {
+   "id": "nose_tip",
+   "name": "Tip",
+   "section": "Nose",
+   "neg": 22,
+   "pos": 23
+  },
+  {
+   "id": "nostrils",
+   "name": "Nostrils",
+   "section": "Nose",
+   "neg": 24,
+   "pos": 25
+  },
+  {
+   "id": "cheekbones",
+   "name": "Cheekbones",
+   "section": "Cheeks",
+   "neg": 26,
+   "pos": 27
+  },
+  {
+   "id": "cheeks",
+   "name": "Fullness",
+   "section": "Cheeks",
+   "neg": 28,
+   "pos": 29
+  },
+  {
+   "id": "cheek_height",
+   "name": "Height",
+   "section": "Cheeks",
+   "neg": 30,
+   "pos": 31
+  },
+  {
+   "id": "mouth_width",
+   "name": "Width",
+   "section": "Mouth",
+   "neg": 32,
+   "pos": 33
+  },
+  {
+   "id": "mouth_height",
+   "name": "Height",
+   "section": "Mouth",
+   "neg": 34,
+   "pos": 35
+  },
+  {
+   "id": "lips",
+   "name": "Lips",
+   "section": "Mouth",
+   "neg": 36,
+   "pos": 37
+  },
+  {
+   "id": "mouth_corners",
+   "name": "Corners",
+   "section": "Mouth",
+   "neg": 38,
+   "pos": 39
+  },
+  {
+   "id": "jaw",
+   "name": "Jaw width",
+   "section": "Jaw",
+   "neg": 40,
+   "pos": 41
+  },
+  {
+   "id": "chin_width",
+   "name": "Chin width",
+   "section": "Jaw",
+   "neg": 42,
+   "pos": 43
+  },
+  {
+   "id": "chin_length",
+   "name": "Chin length",
+   "section": "Jaw",
+   "neg": 44,
+   "pos": 45
+  },
+  {
+   "id": "chin_jut",
+   "name": "Chin jut",
+   "section": "Jaw",
+   "neg": 46,
+   "pos": 47
+  },
+  {
+   "id": "chin_cleft",
+   "name": "Cleft",
+   "section": "Jaw",
+   "neg": -1,
+   "pos": 48
+  },
+  {
+   "id": "head_shape",
+   "name": "Shape",
+   "section": "Head",
+   "neg": 49,
+   "pos": 50
+  },
+  {
+   "id": "forehead",
+   "name": "Forehead",
+   "section": "Head",
+   "neg": 51,
+   "pos": 52
+  },
+  {
+   "id": "temples",
+   "name": "Temples",
+   "section": "Head",
+   "neg": 53,
+   "pos": 54
+  },
+  {
+   "id": "ears",
+   "name": "Ears",
+   "section": "Head",
+   "neg": 55,
+   "pos": 56
+  },
+  {
+   "id": "ears_out",
+   "name": "Ears out",
+   "section": "Head",
+   "neg": 57,
+   "pos": 58
+  },
+  {
+   "id": "feminine",
+   "name": "Feminine",
+   "section": "Body",
+   "neg": -1,
+   "pos": 59
+  },
+  {
+   "id": "build",
+   "name": "Build",
+   "section": "Body",
+   "neg": 60,
+   "pos": 61
+  },
+  {
+   "id": "weight",
+   "name": "Weight",
+   "section": "Body",
+   "neg": 62,
+   "pos": 63
+  },
+  {
+   "id": "age",
+   "name": "Age",
+   "section": "Body",
+   "neg": 64,
+   "pos": 65
+  },
+  {
+   "id": "african",
+   "name": "African",
+   "section": "Heritage",
+   "neg": -1,
+   "pos": 66
+  },
+  {
+   "id": "asian",
+   "name": "Asian",
+   "section": "Heritage",
+   "neg": -1,
+   "pos": 67
+  },
+  {
+   "id": "european",
+   "name": "European",
+   "section": "Heritage",
+   "neg": -1,
+   "pos": 68
+  }
+ ],
+ "targets": [
+  {
+   "name": "brow_height.neg",
+   "levels": [
+    {
+     "offset": 0,
+     "count": 11972
+    },
+    {
+     "offset": 38094896,
+     "count": 2442
+    },
+    {
+     "offset": 47127824,
+     "count": 653
+    }
+   ]
+  },
+  {
+   "name": "brow_height.pos",
+   "levels": [
+    {
+     "offset": 191552,
+     "count": 16912
+    },
+    {
+     "offset": 38133968,
+     "count": 4108
+    },
+    {
+     "offset": 47138272,
+     "count": 1134
+    }
+   ]
+  },
+  {
+   "name": "brow_ridge.neg",
+   "levels": [
+    {
+     "offset": 462144,
+     "count": 6284
+    },
+    {
+     "offset": 38199696,
+     "count": 1447
+    },
+    {
+     "offset": 47156416,
+     "count": 391
+    }
+   ]
+  },
+  {
+   "name": "brow_ridge.pos",
+   "levels": [
+    {
+     "offset": 562688,
+     "count": 8271
+    },
+    {
+     "offset": 38222848,
+     "count": 1531
+    },
+    {
+     "offset": 47162672,
+     "count": 396
+    }
+   ]
+  },
+  {
+   "name": "eye_height.neg",
+   "levels": [
+    {
+     "offset": 695024,
+     "count": 19200
+    },
+    {
+     "offset": 38247344,
+     "count": 3244
+    },
+    {
+     "offset": 47169008,
+     "count": 832
+    }
+   ]
+  },
+  {
+   "name": "eye_height.pos",
+   "levels": [
+    {
+     "offset": 1002224,
+     "count": 19943
+    },
+    {
+     "offset": 38299248,
+     "count": 3376
+    },
+    {
+     "offset": 47182320,
+     "count": 860
+    }
+   ]
+  },
+  {
+   "name": "eye_spacing.neg",
+   "levels": [
+    {
+     "offset": 1321312,
+     "count": 19733
+    },
+    {
+     "offset": 38353264,
+     "count": 3329
+    },
+    {
+     "offset": 47196080,
+     "count": 855
+    }
+   ]
+  },
+  {
+   "name": "eye_spacing.pos",
+   "levels": [
+    {
+     "offset": 1637040,
+     "count": 24151
+    },
+    {
+     "offset": 38406528,
+     "count": 4175
+    },
+    {
+     "offset": 47209760,
+     "count": 1069
+    }
+   ]
+  },
+  {
+   "name": "eye_tilt.neg",
+   "levels": [
+    {
+     "offset": 2023456,
+     "count": 2643
+    },
+    {
+     "offset": 38473328,
+     "count": 312
+    },
+    {
+     "offset": 47226864,
+     "count": 81
+    }
+   ]
+  },
+  {
+   "name": "eye_tilt.pos",
+   "levels": [
+    {
+     "offset": 2065744,
+     "count": 2430
+    },
+    {
+     "offset": 38478320,
+     "count": 285
+    },
+    {
+     "offset": 47228160,
+     "count": 73
+    }
+   ]
+  },
+  {
+   "name": "eye_bags.neg",
+   "levels": [
+    {
+     "offset": 2104624,
+     "count": 5285
+    },
+    {
+     "offset": 38482880,
+     "count": 1056
+    },
+    {
+     "offset": 47229328,
+     "count": 266
+    }
+   ]
+  },
+  {
+   "name": "eye_bags.pos",
+   "levels": [
+    {
+     "offset": 2189184,
+     "count": 2538
+    },
+    {
+     "offset": 38499776,
+     "count": 366
+    },
+    {
+     "offset": 47233584,
+     "count": 89
+    }
+   ]
+  },
+  {
+   "name": "lids.neg",
+   "levels": [
+    {
+     "offset": 2229792,
+     "count": 3305
+    },
+    {
+     "offset": 38505632,
+     "count": 407
+    },
+    {
+     "offset": 47235008,
+     "count": 104
+    }
+   ]
+  },
+  {
+   "name": "lids.pos",
+   "levels": [
+    {
+     "offset": 2282672,
+     "count": 1890
+    },
+    {
+     "offset": 38512144,
+     "count": 216
+    },
+    {
+     "offset": 47236672,
+     "count": 56
+    }
+   ]
+  },
+  {
+   "name": "nose_length.neg",
+   "levels": [
+    {
+     "offset": 2312912,
+     "count": 6525
+    },
+    {
+     "offset": 38515600,
+     "count": 1098
+    },
+    {
+     "offset": 47237568,
+     "count": 258
+    }
+   ]
+  },
+  {
+   "name": "nose_length.pos",
+   "levels": [
+    {
+     "offset": 2417312,
+     "count": 7726
+    },
+    {
+     "offset": 38533168,
+     "count": 1328
+    },
+    {
+     "offset": 47241696,
+     "count": 322
+    }
+   ]
+  },
+  {
+   "name": "nose_width.neg",
+   "levels": [
+    {
+     "offset": 2540928,
+     "count": 6275
+    },
+    {
+     "offset": 38554416,
+     "count": 1075
+    },
+    {
+     "offset": 47246848,
+     "count": 247
+    }
+   ]
+  },
+  {
+   "name": "nose_width.pos",
+   "levels": [
+    {
+     "offset": 2641328,
+     "count": 8954
+    },
+    {
+     "offset": 38571616,
+     "count": 1430
+    },
+    {
+     "offset": 47250800,
+     "count": 332
+    }
+   ]
+  },
+  {
+   "name": "nose_depth.neg",
+   "levels": [
+    {
+     "offset": 2784592,
+     "count": 7359
+    },
+    {
+     "offset": 38594496,
+     "count": 1222
+    },
+    {
+     "offset": 47256112,
+     "count": 289
+    }
+   ]
+  },
+  {
+   "name": "nose_depth.pos",
+   "levels": [
+    {
+     "offset": 2902336,
+     "count": 7439
+    },
+    {
+     "offset": 38614048,
+     "count": 1232
+    },
+    {
+     "offset": 47260736,
+     "count": 288
+    }
+   ]
+  },
+  {
+   "name": "nose_bridge.neg",
+   "levels": [
+    {
+     "offset": 3021360,
+     "count": 1123
+    },
+    {
+     "offset": 38633760,
+     "count": 184
+    },
+    {
+     "offset": 47265344,
+     "count": 46
+    }
+   ]
+  },
+  {
+   "name": "nose_bridge.pos",
+   "levels": [
+    {
+     "offset": 3039328,
+     "count": 7737
+    },
+    {
+     "offset": 38636704,
+     "count": 1298
+    },
+    {
+     "offset": 47266080,
+     "count": 306
+    }
+   ]
+  },
+  {
+   "name": "nose_tip.neg",
+   "levels": [
+    {
+     "offset": 3163120,
+     "count": 2516
+    },
+    {
+     "offset": 38657472,
+     "count": 421
+    },
+    {
+     "offset": 47270976,
+     "count": 97
+    }
+   ]
+  },
+  {
+   "name": "nose_tip.pos",
+   "levels": [
+    {
+     "offset": 3203376,
+     "count": 1981
+    },
+    {
+     "offset": 38664208,
+     "count": 335
+    },
+    {
+     "offset": 47272528,
+     "count": 79
+    }
+   ]
+  },
+  {
+   "name": "nostrils.neg",
+   "levels": [
+    {
+     "offset": 3235072,
+     "count": 3165
+    },
+    {
+     "offset": 38669568,
+     "count": 518
+    },
+    {
+     "offset": 47273792,
+     "count": 120
+    }
+   ]
+  },
+  {
+   "name": "nostrils.pos",
+   "levels": [
+    {
+     "offset": 3285712,
+     "count": 3316
+    },
+    {
+     "offset": 38677856,
+     "count": 555
+    },
+    {
+     "offset": 47275712,
+     "count": 127
+    }
+   ]
+  },
+  {
+   "name": "cheekbones.neg",
+   "levels": [
+    {
+     "offset": 3338768,
+     "count": 5596
+    },
+    {
+     "offset": 38686736,
+     "count": 1040
+    },
+    {
+     "offset": 47277744,
+     "count": 268
+    }
+   ]
+  },
+  {
+   "name": "cheekbones.pos",
+   "levels": [
+    {
+     "offset": 3428304,
+     "count": 4129
+    },
+    {
+     "offset": 38703376,
+     "count": 810
+    },
+    {
+     "offset": 47282032,
+     "count": 199
+    }
+   ]
+  },
+  {
+   "name": "cheeks.neg",
+   "levels": [
+    {
+     "offset": 3494368,
+     "count": 8701
+    },
+    {
+     "offset": 38716336,
+     "count": 1649
+    },
+    {
+     "offset": 47285216,
+     "count": 420
+    }
+   ]
+  },
+  {
+   "name": "cheeks.pos",
+   "levels": [
+    {
+     "offset": 3633584,
+     "count": 12281
+    },
+    {
+     "offset": 38742720,
+     "count": 2260
+    },
+    {
+     "offset": 47291936,
+     "count": 553
+    }
+   ]
+  },
+  {
+   "name": "cheek_height.neg",
+   "levels": [
+    {
+     "offset": 3830080,
+     "count": 8206
+    },
+    {
+     "offset": 38778880,
+     "count": 1421
+    },
+    {
+     "offset": 47300784,
+     "count": 347
+    }
+   ]
+  },
+  {
+   "name": "cheek_height.pos",
+   "levels": [
+    {
+     "offset": 3961376,
+     "count": 4182
+    },
+    {
+     "offset": 38801616,
+     "count": 782
+    },
+    {
+     "offset": 47306336,
+     "count": 184
+    }
+   ]
+  },
+  {
+   "name": "mouth_width.neg",
+   "levels": [
+    {
+     "offset": 4028288,
+     "count": 14149
+    },
+    {
+     "offset": 38814128,
+     "count": 2457
+    },
+    {
+     "offset": 47309280,
+     "count": 623
+    }
+   ]
+  },
+  {
+   "name": "mouth_width.pos",
+   "levels": [
+    {
+     "offset": 4254672,
+     "count": 15862
+    },
+    {
+     "offset": 38853440,
+     "count": 2908
+    },
+    {
+     "offset": 47319248,
+     "count": 732
+    }
+   ]
+  },
+  {
+   "name": "mouth_height.neg",
+   "levels": [
+    {
+     "offset": 4508464,
+     "count": 13325
+    },
+    {
+     "offset": 38899968,
+     "count": 2280
+    },
+    {
+     "offset": 47330960,
+     "count": 581
+    }
+   ]
+  },
+  {
+   "name": "mouth_height.pos",
+   "levels": [
+    {
+     "offset": 4721664,
+     "count": 11814
+    },
+    {
+     "offset": 38936448,
+     "count": 1947
+    },
+    {
+     "offset": 47340256,
+     "count": 499
+    }
+   ]
+  },
+  {
+   "name": "lips.neg",
+   "levels": [
+    {
+     "offset": 4910688,
+     "count": 4278
+    },
+    {
+     "offset": 38967600,
+     "count": 704
+    },
+    {
+     "offset": 47348240,
+     "count": 194
+    }
+   ]
+  },
+  {
+   "name": "lips.pos",
+   "levels": [
+    {
+     "offset": 4979136,
+     "count": 6638
+    },
+    {
+     "offset": 38978864,
+     "count": 1003
+    },
+    {
+     "offset": 47351344,
+     "count": 264
+    }
+   ]
+  },
+  {
+   "name": "mouth_corners.neg",
+   "levels": [
+    {
+     "offset": 5085344,
+     "count": 9896
+    },
+    {
+     "offset": 38994912,
+     "count": 1673
+    },
+    {
+     "offset": 47355568,
+     "count": 430
+    }
+   ]
+  },
+  {
+   "name": "mouth_corners.pos",
+   "levels": [
+    {
+     "offset": 5243680,
+     "count": 9147
+    },
+    {
+     "offset": 39021680,
+     "count": 1499
+    },
+    {
+     "offset": 47362448,
+     "count": 387
+    }
+   ]
+  },
+  {
+   "name": "jaw.neg",
+   "levels": [
+    {
+     "offset": 5390032,
+     "count": 7009
+    },
+    {
+     "offset": 39045664,
+     "count": 2112
+    },
+    {
+     "offset": 47368640,
+     "count": 575
+    }
+   ]
+  },
+  {
+   "name": "jaw.pos",
+   "levels": [
+    {
+     "offset": 5502176,
+     "count": 15921
+    },
+    {
+     "offset": 39079456,
+     "count": 3937
+    },
+    {
+     "offset": 47377840,
+     "count": 1026
+    }
+   ]
+  },
+  {
+   "name": "chin_width.neg",
+   "levels": [
+    {
+     "offset": 5756912,
+     "count": 3709
+    },
+    {
+     "offset": 39142448,
+     "count": 825
+    },
+    {
+     "offset": 47394256,
+     "count": 205
+    }
+   ]
+  },
+  {
+   "name": "chin_width.pos",
+   "levels": [
+    {
+     "offset": 5816256,
+     "count": 5147
+    },
+    {
+     "offset": 39155648,
+     "count": 1090
+    },
+    {
+     "offset": 47397536,
+     "count": 271
+    }
+   ]
+  },
+  {
+   "name": "chin_length.neg",
+   "levels": [
+    {
+     "offset": 5898608,
+     "count": 6576
+    },
+    {
+     "offset": 39173088,
+     "count": 1728
+    },
+    {
+     "offset": 47401872,
+     "count": 448
+    }
+   ]
+  },
+  {
+   "name": "chin_length.pos",
+   "levels": [
+    {
+     "offset": 6003824,
+     "count": 11959
+    },
+    {
+     "offset": 39200736,
+     "count": 3823
+    },
+    {
+     "offset": 47409040,
+     "count": 1055
+    }
+   ]
+  },
+  {
+   "name": "chin_jut.neg",
+   "levels": [
+    {
+     "offset": 6195168,
+     "count": 4377
+    },
+    {
+     "offset": 39261904,
+     "count": 1067
+    },
+    {
+     "offset": 47425920,
+     "count": 273
+    }
+   ]
+  },
+  {
+   "name": "chin_jut.pos",
+   "levels": [
+    {
+     "offset": 6265200,
+     "count": 2744
+    },
+    {
+     "offset": 39278976,
+     "count": 634
+    },
+    {
+     "offset": 47430288,
+     "count": 158
+    }
+   ]
+  },
+  {
+   "name": "chin_cleft.pos",
+   "levels": [
+    {
+     "offset": 6309104,
+     "count": 1220
+    },
+    {
+     "offset": 39289120,
+     "count": 319
+    },
+    {
+     "offset": 47432816,
+     "count": 78
+    }
+   ]
+  },
+  {
+   "name": "head_shape.neg",
+   "levels": [
+    {
+     "offset": 6328624,
+     "count": 74866
+    },
+    {
+     "offset": 39294224,
+     "count": 19724
+    },
+    {
+     "offset": 47434064,
+     "count": 5553
+    }
+   ]
+  },
+  {
+   "name": "head_shape.pos",
+   "levels": [
+    {
+     "offset": 7526480,
+     "count": 28978
+    },
+    {
+     "offset": 39609808,
+     "count": 8785
+    },
+    {
+     "offset": 47522912,
+     "count": 2531
+    }
+   ]
+  },
+  {
+   "name": "forehead.neg",
+   "levels": [
+    {
+     "offset": 7990128,
+     "count": 16800
+    },
+    {
+     "offset": 39750368,
+     "count": 5613
+    },
+    {
+     "offset": 47563408,
+     "count": 1686
+    }
+   ]
+  },
+  {
+   "name": "forehead.pos",
+   "levels": [
+    {
+     "offset": 8258928,
+     "count": 16790
+    },
+    {
+     "offset": 39840176,
+     "count": 4892
+    },
+    {
+     "offset": 47590384,
+     "count": 1417
+    }
+   ]
+  },
+  {
+   "name": "temples.neg",
+   "levels": [
+    {
+     "offset": 8527568,
+     "count": 5550
+    },
+    {
+     "offset": 39918448,
+     "count": 1191
+    },
+    {
+     "offset": 47613056,
+     "count": 305
+    }
+   ]
+  },
+  {
+   "name": "temples.pos",
+   "levels": [
+    {
+     "offset": 8616368,
+     "count": 10872
+    },
+    {
+     "offset": 39937504,
+     "count": 2287
+    },
+    {
+     "offset": 47617936,
+     "count": 594
+    }
+   ]
+  },
+  {
+   "name": "ears.neg",
+   "levels": [
+    {
+     "offset": 8790320,
+     "count": 27970
+    },
+    {
+     "offset": 39974096,
+     "count": 6860
+    },
+    {
+     "offset": 47627440,
+     "count": 1764
+    }
+   ]
+  },
+  {
+   "name": "ears.pos",
+   "levels": [
+    {
+     "offset": 9237840,
+     "count": 28378
+    },
+    {
+     "offset": 40083856,
+     "count": 6961
+    },
+    {
+     "offset": 47655664,
+     "count": 1796
+    }
+   ]
+  },
+  {
+   "name": "ears_out.neg",
+   "levels": [
+    {
+     "offset": 9691888,
+     "count": 14977
+    },
+    {
+     "offset": 40195232,
+     "count": 3389
+    },
+    {
+     "offset": 47684400,
+     "count": 854
+    }
+   ]
+  },
+  {
+   "name": "ears_out.pos",
+   "levels": [
+    {
+     "offset": 9931520,
+     "count": 13095
+    },
+    {
+     "offset": 40249456,
+     "count": 3013
+    },
+    {
+     "offset": 47698064,
+     "count": 749
+    }
+   ]
+  },
+  {
+   "name": "feminine.pos",
+   "levels": [
+    {
+     "offset": 10141040,
+     "count": 189461
+    },
+    {
+     "offset": 40297664,
+     "count": 46189
+    },
+    {
+     "offset": 47710048,
+     "count": 12585
+    }
+   ]
+  },
+  {
+   "name": "build.neg",
+   "levels": [
+    {
+     "offset": 13172416,
+     "count": 167902
+    },
+    {
+     "offset": 41036688,
+     "count": 41344
+    },
+    {
+     "offset": 47911408,
+     "count": 11198
+    }
+   ]
+  },
+  {
+   "name": "build.pos",
+   "levels": [
+    {
+     "offset": 15858848,
+     "count": 63534
+    },
+    {
+     "offset": 41698192,
+     "count": 16031
+    },
+    {
+     "offset": 48090576,
+     "count": 4255
+    }
+   ]
+  },
+  {
+   "name": "weight.neg",
+   "levels": [
+    {
+     "offset": 16875392,
+     "count": 189461
+    },
+    {
+     "offset": 41954688,
+     "count": 46189
+    },
+    {
+     "offset": 48158656,
+     "count": 12585
+    }
+   ]
+  },
+  {
+   "name": "weight.pos",
+   "levels": [
+    {
+     "offset": 19906768,
+     "count": 189461
+    },
+    {
+     "offset": 42693712,
+     "count": 46189
+    },
+    {
+     "offset": 48360016,
+     "count": 12585
+    }
+   ]
+  },
+  {
+   "name": "age.neg",
+   "levels": [
+    {
+     "offset": 22938144,
+     "count": 189461
+    },
+    {
+     "offset": 43432736,
+     "count": 46189
+    },
+    {
+     "offset": 48561376,
+     "count": 12585
+    }
+   ]
+  },
+  {
+   "name": "age.pos",
+   "levels": [
+    {
+     "offset": 25969520,
+     "count": 189461
+    },
+    {
+     "offset": 44171760,
+     "count": 46189
+    },
+    {
+     "offset": 48762736,
+     "count": 12585
+    }
+   ]
+  },
+  {
+   "name": "african.pos",
+   "levels": [
+    {
+     "offset": 29000896,
+     "count": 189461
+    },
+    {
+     "offset": 44910784,
+     "count": 46189
+    },
+    {
+     "offset": 48964096,
+     "count": 12585
+    }
+   ]
+  },
+  {
+   "name": "asian.pos",
+   "levels": [
+    {
+     "offset": 32032272,
+     "count": 189461
+    },
+    {
+     "offset": 45649808,
+     "count": 46189
+    },
+    {
+     "offset": 49165456,
+     "count": 12585
+    }
+   ]
+  },
+  {
+   "name": "european.pos",
+   "levels": [
+    {
+     "offset": 35063648,
+     "count": 189453
+    },
+    {
+     "offset": 46388832,
+     "count": 46187
+    },
+    {
+     "offset": 49366816,
+     "count": 12585
+    }
+   ]
+  }
+ ],
+ "morphs": "custom_morphs.bin"
+}

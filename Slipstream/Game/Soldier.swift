@@ -198,6 +198,8 @@ struct WeaponDef {
         var walk: Float
         /// Where the eye goes behind the sights: a point on the line of sight in weapon space (at the rear sight, as high
         /// as the front post's tip, which then sits in the middle of the view), and how far in front of the eye it is.
+        /// Measured from each gun's model: the rear notch or aperture and the front post's tip, side to side as well
+        /// (`--fp-shots` shows the post on the middle of the view, where aimed shots go).
         var sight: float3
         var eyeRelief: Float
         /// The line through the sights rises this much over the gun's own length axis (front sight above rear).
@@ -210,22 +212,22 @@ struct WeaponDef {
             // The AK climbs hard for the first third of the magazine, then pulls right, swings left and wanders.
             return Aim(time: 0.26, zoom: 0.72, spread: 0.22, moveSpread: 0.55, heat: 0.45, kick: 0.8,
                        pattern: .legs([(1, 0, 1.0), (7, 0.08, 1.05), (4, 0.45, 0.6), (5, -0.65, 0.35), (6, 0.55, 0.3), (7, -0.45, 0.25)], loop: 13),
-                       walk: 0.58, sight: float3(0.20, 0.1445, 0), eyeRelief: 0.29)
+                       walk: 0.58, sight: float3(0.20, 0.1395, 0.0005), eyeRelief: 0.29)
         case .carbine:
             // The M4 goes mostly straight up, leaning a little left, then sways gently either way.
             return Aim(time: 0.24, zoom: 0.72, spread: 0.22, moveSpread: 0.55, heat: 0.45, kick: 0.85,
                        pattern: .legs([(1, 0, 1.0), (7, -0.08, 1.0), (6, -0.32, 0.55), (8, 0.35, 0.4), (8, -0.3, 0.35)], loop: 16),
-                       walk: 0.58, sight: float3(0.03, 0.1527, 0), eyeRelief: 0.16, sightRise: 0.025)
+                       walk: 0.58, sight: float3(0.027, 0.1525, -0.001), eyeRelief: 0.16, sightRise: 0.0133)
         case .smg:
             // The MP5 barely climbs: a short rise, a drift right, then a small side-to-side.
             return Aim(time: 0.18, zoom: 0.8, spread: 0.3, moveSpread: 0.6, heat: 0.5, kick: 1.2,
                        pattern: .legs([(1, 0, 1.0), (5, 0.1, 1.0), (6, 0.4, 0.7), (8, -0.4, 0.5), (10, 0.3, 0.45)], loop: 18),
-                       walk: 0.68, sight: float3(0.01, 0.163, 0), eyeRelief: 0.2)
+                       walk: 0.68, sight: float3(0.01, 0.1469, 0.0004), eyeRelief: 0.2, sightRise: -0.004)
         case .machineGun:
             // The SAW climbs steadily for a few seconds, then swings wide either way on the bipod-less hold.
             return Aim(time: 0.4, zoom: 0.76, spread: 0.3, moveSpread: 0.6, heat: 0.5, kick: 0.75,
                        pattern: .legs([(1, 0, 1.0), (9, 0.05, 0.9), (10, 0.55, 0.35), (10, -0.6, 0.25), (10, 0.5, 0.2)], loop: 20),
-                       walk: 0.5, sight: float3(0.03, 0.142, 0), eyeRelief: 0.22, sightRise: -0.016)
+                       walk: 0.5, sight: float3(0.03, 0.1465, -0.0002), eyeRelief: 0.22)
         case .pistol:
             // Each shot flips the muzzle up and a touch right; quick taps walk it up, then drift back left.
             return Aim(time: 0.15, zoom: 0.86, spread: 0.4, moveSpread: 0.65, heat: 0.6, kick: 0.75,

@@ -1932,6 +1932,19 @@ enum Headless {
                 presenter.buildFrame(frame, dt: 1 / 60)
                 shot("fp_\(name)_fire")
                 settle()
+                // Aimed, three frames after a shot: the sights should still be on the middle, where the shots go.
+                p.scoped = true
+                p.adsT = 1
+                settle()
+                p.anim.fireKick = 1
+                presenter.buildFrame(frame, dt: 1 / 60)
+                p.anim.fireKick = 0.9
+                presenter.buildFrame(frame, dt: 1 / 60)
+                presenter.buildFrame(frame, dt: 1 / 60)
+                shot("fp_\(name)_ads_fire")
+                p.scoped = false
+                p.adsT = 0
+                settle()
                 p.reloadT = WeaponDef.def(kind).reloadTime * 0.5
                 settle(3)
                 shot("fp_\(name)_reload")

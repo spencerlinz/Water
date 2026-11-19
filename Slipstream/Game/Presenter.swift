@@ -1959,11 +1959,14 @@ final class Presenter {
         let e = w.kind == .frag ? 0 : smoothstep(0, 1, adsPose)
         let still = 1 - 0.85 * e
         let (adsOff, adsPitch) = Presenter.sightPose(w, sight: s.sight)
-        var off = simd_mix(w.viewOffset, adsOff, float3(repeating: e)) + bob * still + kickMove.x * (1 - 0.55 * e)
+        // Aimed, a shot shoves the gun straight back but hardly lifts or turns it, so the sights stay on the line the
+        // bullets take (the view's own recoil carries both together).
+        let aimedKick = float3(1 - 0.9 * e, 1 - 0.9 * e, 1 - 0.55 * e), kickTilt = 1 - 0.95 * e
+        var off = simd_mix(w.viewOffset, adsOff, float3(repeating: e)) + bob * still + kickMove.x * aimedKick
         off += float3(-sway.x.x * 0.32, sway.x.y * 0.3 - landing * 0.025 + breath * 0.0018, 0) * still
-        var yawTilt = lerp(w.viewYaw, 0, e) + (sway.x.x + kickTurn.x.x) * still
-        var pitchTilt = lerp(w.viewPitch, adsPitch, e) + (sway.x.y + kickTurn.x.y + breath * 0.004 - landing * 0.03) * still
-        var rollTilt = (bobRoll + strafeRoll * 0.07 + sway.x.z + kickTurn.x.z * 0.6) * still
+        var yawTilt = lerp(w.viewYaw, 0, e) + sway.x.x * still + kickTurn.x.x * kickTilt
+        var pitchTilt = lerp(w.viewPitch, adsPitch, e) + (sway.x.y + breath * 0.004 - landing * 0.03) * still + kickTurn.x.y * kickTilt
+        var rollTilt = (bobRoll + strafeRoll * 0.07 + sway.x.z) * still + kickTurn.x.z * 0.6 * kickTilt
         // Reload: lower and tilt the weapon, draw: raise from below.
         if s.reloadT > 0 {
             let total = s.reloadTime

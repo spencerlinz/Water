@@ -1503,11 +1503,18 @@ final class Presenter {
                     let link = pos[k] - pos[k - 1]
                     let len = length(link)
                     if len > 1e-5 { pos[k] = pos[k - 1] + link * (lengths[k - 1] / len) }
-                    // Over the back and the pack, never through them: anything in the body is put back out behind it.
+                    // Over the back and the pack, never through them: anything in the body is put back out the
+                    // nearer way, behind it or up onto it, so hair lies on the top of the pack as well as down its back.
                     if let back = hc.back, let toBack = worldToBack, let fromBack = backToWorld {
                         var q = toBack.transformPoint(pos[k] - carried)
-                        if let surface = back.at(y: q.y, z: q.z), q.x > surface - 0.018, q.x < surface + 0.35 {
-                            q.x = surface - 0.018
+                        let margin: Float = 0.018
+                        if let surface = back.at(y: q.y, z: q.z), q.x > surface - margin, q.x < surface + 0.35 {
+                            var up: Float = 0
+                            while up < 0.1 {
+                                up += 0.004
+                                guard let above = back.at(y: q.y + up, z: q.z), above - margin < q.x else { break }
+                            }
+                            if up < q.x - (surface - margin) { q.y += up } else { q.x = surface - margin }
                             let out = fromBack.transformPoint(q) + carried
                             prev[k] += (out - pos[k]) * 0.9
                             pos[k] = out

@@ -3,7 +3,7 @@
 #include <simd/simd.h>
 
 #define MAX_DYNAMIC_LIGHTS 6
-#define HAIR_SEGMENTS 4
+#define HAIR_SEGMENTS 6
 
 typedef struct {
     float px, py, pz;

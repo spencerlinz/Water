@@ -153,6 +153,9 @@ final class CustomKit {
                 for sub in lv.submeshes {
                     guard let style = CustomKit.swingStyles[sub.group] else { continue }
                     let used = Set(indices[sub.start..<(sub.start + sub.count)].map { Int($0) })
+                    if let below = style.shortenBelow {
+                        CustomKit.shorten(&base, vertices: used, below: head.y + below, keep: style.keep, thin: style.thin, behindX: head.x + style.behind)
+                    }
                     let chain = CustomKit.chain(&base, vertices: used, skin: skin, style: style, head: head, headJoint: headJoint)
                     if chains[sub.group] == nil, var chain { chain.back = back; chains[sub.group] = chain }
                 }
@@ -255,6 +258,58 @@ final class CustomKit {
         let springEnd: Float
         let damping: Float
         let airPush: Float
+        /// Hair this far below the head joint and lower is drawn up to `keep` of its length, ends and all.
+        var shortenBelow: Float? = nil
+        var keep: Float = 1
+        /// How much of its thickness front to back the shortened hair keeps.
+        var thin: Float = 1
+    }
+
+    /// Shortens hair below `below` to `keep` of its length there, ends and all, and to `thin` of its thickness. The hair behind the head is drawn up along
+    /// its own middle, so what lay further back down the back stays as far from that middle as it was rather than
+    /// bunching; strands in front, by the face, are drawn straight up.
+    static func shorten(_ v: inout [Float], vertices: Set<Int>, below: Float, keep: Float, thin: Float, behindX: Float) {
+        let step: Float = 0.02
+        var sums: [Int: (Float, Float, Float)] = [:]
+        for i in vertices {
+            let o = i * 12
+            guard v[o] < behindX else { continue }
+            let b = Int(((below + 0.1 - v[o + 1]) / step).rounded(.down))
+            let s = sums[b] ?? (0, 0, 0)
+            sums[b] = (s.0 + v[o], s.1 + v[o + 2], s.2 + 1)
+        }
+        func middle(_ y: Float) -> SIMD2<Float>? {
+            let f = (below + 0.1 - y) / step - 0.5
+            let b0 = Int(f.rounded(.down))
+            func at(_ b: Int) -> SIMD2<Float>? {
+                // The nearest band with hair in it.
+                for d in 0..<6 {
+                    for c in [b - d, b + d] { if let s = sums[c], s.2 > 0 { return SIMD2(s.0 / s.2, s.1 / s.2) } }
+                }
+                return nil
+            }
+            guard let m0 = at(b0), let m1 = at(b0 + 1) else { return nil }
+            let t = Swift.max(0, Swift.min(1, f - Float(b0)))
+            return m0 + (m1 - m0) * t
+        }
+        var moved: [(Int, Float, SIMD2<Float>?)] = []
+        for i in vertices {
+            let o = i * 12
+            guard v[o + 1] < below else { continue }
+            let y = below - (below - v[o + 1]) * keep
+            var xz: SIMD2<Float>?
+            if v[o] < behindX, let from = middle(v[o + 1]), let to = middle(y) {
+                // Its layers drawn closer together front to back, so it lies flatter on the back.
+                let squeeze = 1 + (thin - 1) * Swift.min(1, (below - v[o + 1]) / 0.08)
+                xz = SIMD2((v[o] - from.x) * squeeze + to.x, v[o + 2] - from.y + to.y)
+            }
+            moved.append((i, y, xz))
+        }
+        for (i, y, xz) in moved {
+            let o = i * 12
+            v[o + 1] = y
+            if let xz { v[o] = xz.x; v[o + 2] = xz.y }
+        }
     }
 
     /// The styles that swing: a ponytail freely, long hair (which lies on the back) less. A bob hangs beside the face
@@ -263,7 +318,8 @@ final class CustomKit {
         "hair_ponytail01": SwingStyle(held: float3(-0.10, 0.11, 0), behind: -0.039, behindFade: 0.031,
                                       springRoot: 0.12, springEnd: 0.012, damping: 0.035, airPush: 0.042),
         "hair_long01": SwingStyle(held: float3(-0.03, 0.08, 0), behind: -0.02, behindFade: 0.04,
-                                  springRoot: 0.1, springEnd: 0.02, damping: 0.09, airPush: 0.035),
+                                  springRoot: 0.05, springEnd: 0.006, damping: 0.09, airPush: 0.035,
+                                  shortenBelow: -0.10, keep: 0.5, thin: 0.55),
     ]
 
     /// The back of the body and its kit, which hair lies over: everything the soldier always wears below the head.
@@ -286,16 +342,15 @@ final class CustomKit {
             }
         }
         guard let joint = votes.max(by: { $0.value < $1.value })?.key else { return nil }
-        // Each point takes the furthest back of its neighbours too, so no gap between vertices lets a strand through.
+        // Each point takes the furthest back of its neighbours either side too, so no gap between vertices lets a strand
+        // through. Not those above and below, which would raise the top of the pack up the neck.
         var x = raw
         for r in 0..<rows {
             for c in 0..<columns {
                 var m = Float.infinity
-                for dr in -1...1 {
-                    for dc in -1...1 {
-                        let rr = r + dr, cc = c + dc
-                        if rr >= 0, rr < rows, cc >= 0, cc < columns { m = Swift.min(m, raw[rr * columns + cc]) }
-                    }
+                for dc in -1...1 {
+                    let cc = c + dc
+                    if cc >= 0, cc < columns { m = Swift.min(m, raw[r * columns + cc]) }
                 }
                 x[r * columns + c] = m
             }

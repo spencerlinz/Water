@@ -1220,6 +1220,12 @@ final class GameView: MTKView, MTKViewDelegate {
         } else {
             audio.setMovementLoops(wind: 0, zip: 0, slide: 0, dt: dt)
         }
+        // The dropship: its engines and its music while the player is aboard, then the ship flying off.
+        let inRoyale = (screen == .playing || screen == .paused) && game.isRoyale
+        let aboard = inRoyale && game.player?.kit.aboard == true
+        var ship: float3?
+        if inRoyale, let r = game.royale, r.phase != .ended, r.shipT < 1 { ship = r.shipPos }
+        audio.setDropship(aboard: aboard, ship: ship, dt: dt)
         // Running water near the eye: riffles babbling, the spillway roaring.
         if screen == .playing || screen == .paused, let water = game.map.city?.water {
             audio.setWater(babble: water.loudest(from: f.eye, roar: false), roar: water.loudest(from: f.eye, roar: true), dt: dt)

@@ -60,3 +60,6 @@ free) and unzip it into `Tools/raw/universal_animation_library/`, then (with Ble
 then `/Applications/Blender.app/Contents/MacOS/Blender -b -P Tools/blender/build_soldiers.py`, then
 `/Applications/Blender.app/Contents/MacOS/Blender -b -P Tools/blender/build_fp_arms.py`, and
 `/Applications/Blender.app/Contents/MacOS/Blender -b --disable-autoexec -P Tools/blender/build_weapons.py`.
+
+The music on the dropship (`Assets/audio/dropship_music.m4a`) is the game owner's own recording, supplied for the game.
+Every other sound, the dropship's engines among them, is made in code (`Engine/Audio.swift`).

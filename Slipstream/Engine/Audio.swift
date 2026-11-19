@@ -31,6 +31,7 @@ final class AudioSystem {
 
     /// With `offline`, nothing reaches the speakers: `measure` renders the mix to measure how loud it is.
     init(offline: Bool = false) {
+        self.offline = offline
         format = AVAudioFormat(standardFormatWithSampleRate: AudioSystem.sampleRate, channels: 1)!
         buildSounds()
         if offline, let stereo = AVAudioFormat(standardFormatWithSampleRate: AudioSystem.sampleRate, channels: 2) {
@@ -106,7 +107,7 @@ final class AudioSystem {
             running = true
             // Voices play for as long as the engine runs, and are only ever given new sounds. See `start(_:_:)`.
             startLoops()
-            (spatial + flat + ownShots + loops + waterLoops + shotVoices.map(\.node)).forEach { $0.play() }
+            (spatial + flat + ownShots + loops + waterLoops + shipLoops + shotVoices.map(\.node)).forEach { $0.play() }
         } catch {
             running = false
             print("audio disabled: \(error)")
@@ -127,7 +128,10 @@ final class AudioSystem {
 
     /// Everything still runs, just silently. For measuring on someone's Mac without firing guns at them.
     var muted = false {
-        didSet { engine.mainMixerNode.outputVolume = muted ? 0 : 1 }
+        didSet {
+            engine.mainMixerNode.outputVolume = muted ? 0 : 1
+            if musicOn { music?.volume = muted ? 0 : AudioSystem.musicVolume }
+        }
     }
 
     /// Call once a frame.
@@ -480,6 +484,63 @@ final class AudioSystem {
         }
     }
 
+    // MARK: the dropship
+
+    /// The dropship's engines: heard from inside while aboard, and from outside as it flies away once jumped.
+    private var shipLoops: [AVAudioPlayerNode] = []
+    private var shipLevels: [Float] = [0, 0]
+    /// The music played aboard the ship (`Assets/audio/dropship_music.m4a`): from a file, not made here. It starts
+    /// with the flight and fades out on the jump.
+    private var music: AVAudioPlayer?
+    /// Rendered offline for a test: the music, which plays to the speakers by itself, is left out.
+    private let offline: Bool
+    private var musicOn = false
+    private var musicOffAt: Double?
+    /// The recording's first seconds are silent.
+    private static let musicLead: TimeInterval = 2.4
+    private static let musicVolume: Float = 0.5
+
+    /// Every frame: whether the player is aboard the dropship, and where the ship is while it is still flying.
+    func setDropship(aboard: Bool, ship: float3?, dt: Float) {
+        guard running else { return }
+        if shipLoops.count == 2 {
+            let targets: [Float] = [aboard ? 1 : 0, !aboard && ship != nil ? 1 : 0]
+            for i in 0..<2 {
+                let rate: Float = targets[i] > shipLevels[i] ? 2 : 0.8
+                shipLevels[i] += (targets[i] - shipLevels[i]) * Swift.min(1, rate * dt)
+            }
+            shipLoops[0].volume = shipLevels[0] * 0.42
+            shipLoops[1].volume = shipLevels[1] * 0.9
+            if let p = ship { shipLoops[1].position = AVAudio3DPoint(x: p.x, y: p.y, z: p.z) }
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        if offline { return }
+        if aboard && !musicOn {
+            musicOn = true
+            musicOffAt = nil
+            if music == nil {
+                music = try? AVAudioPlayer(contentsOf: AssetPath.root.appendingPathComponent("audio/dropship_music.m4a"))
+                music?.numberOfLoops = -1
+                music?.prepareToPlay()
+            }
+            if let m = music {
+                if !m.isPlaying { m.currentTime = AudioSystem.musicLead }
+                m.volume = 0
+                m.play()
+                m.setVolume(muted ? 0 : AudioSystem.musicVolume, fadeDuration: 1.5)
+            }
+        } else if !aboard && musicOn {
+            // Out of the door: the music fades under the wind.
+            musicOn = false
+            music?.setVolume(0, fadeDuration: 2.5)
+            musicOffAt = now + 2.6
+        }
+        if let off = musicOffAt, now >= off {
+            music?.stop()
+            musicOffAt = nil
+        }
+    }
+
     // MARK: running water
 
     /// Running water: a riffle's babble and a fall's roar, each a loop placed at the nearest loud water and set every
@@ -518,6 +579,23 @@ final class AudioSystem {
                 n.scheduleBuffer(b, at: nil, options: .loops, completionHandler: nil)
                 waterLoops.append(n)
             }
+        }
+        if shipLoops.isEmpty, let b = buffers["d.engine"] {
+            // Inside the ship: the cabin all round, the same in both ears.
+            let inside = AVAudioPlayerNode()
+            engine.attach(inside)
+            engine.connect(inside, to: engine.mainMixerNode, format: format)
+            inside.volume = 0
+            inside.scheduleBuffer(b, at: nil, options: .loops, completionHandler: nil)
+            // Outside, once jumped: the ship itself, flying on and away.
+            let outside = AVAudioPlayerNode()
+            engine.attach(outside)
+            engine.connect(outside, to: environment, format: format)
+            outside.renderingAlgorithm = .HRTFHQ
+            outside.reverbBlend = 0.05
+            outside.volume = 0
+            outside.scheduleBuffer(b, at: nil, options: .loops, completionHandler: nil)
+            shipLoops = [inside, outside]
         }
         guard loops.isEmpty else { return }
         for name in ["m.wind", "m.zipwhine", "m.scrape"] {
@@ -767,6 +845,7 @@ final class AudioSystem {
             return Swift.max(-1, Swift.min(1, blp * 3.6 * Float(exp(-t * 3.4)) + blp2 * 9 * Float(exp(-t * 1.5)) + sub * 0.85))
         }
         buildMovementSounds()
+        buildShipSounds()
     }
 
     /// A loop with no seam: made a little long, then its overrun faded into its start.
@@ -831,6 +910,32 @@ final class AudioSystem {
         return make(seconds) { t, _ in
             lp += (Float.random(in: -1...1) - lp) * cutoff
             return lp * envelope(t)
+        }
+    }
+
+    /// The dropship's engines, a loop: two turboprops a little out of tune with each other, so their drone throbs
+    /// slowly, the blades' buzz over it, a deep rumble through the airframe, and the rush of air past the hull.
+    private func buildShipSounds() {
+        var rumble: Float = 0, rumble2: Float = 0, air: Float = 0
+        let f1: Double = 96, f2: Double = 96 * 1.012
+        let harmonics: [(Double, Double)] = [(1, 0.22), (2, 0.24), (3, 0.16), (4, 0.12), (6, 0.05)]
+        buffers["d.engine"] = seamless(6) { t in
+            let n = Float.random(in: -1...1)
+            rumble += (n - rumble) * 0.012
+            rumble2 += (rumble - rumble2) * 0.02
+            air += (n - air) * 0.18
+            var drone: Double = 0
+            for (k, g) in harmonics {
+                let a: Double = sin(2 * .pi * f1 * k * t)
+                let b: Double = sin(2 * .pi * f2 * k * t + 0.7 * k)
+                drone += g * (a + b)
+            }
+            // The blades: a buzz at four times the turn, coming and going a little.
+            let swell: Double = 0.5 + 0.5 * sin(2 * .pi * 0.35 * t)
+            let buzz: Double = (sin(2 * .pi * f1 * 4 * t) + 0.5 * sin(2 * .pi * f2 * 4 * t)) * swell * 0.1
+            let body = Float(drone * 0.5 + buzz)
+            let mix: Float = body * 0.6 + rumble2 * 4 + air * 0.4
+            return Swift.max(-1, Swift.min(1, mix))
         }
     }
 

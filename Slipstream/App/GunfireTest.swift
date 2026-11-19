@@ -34,6 +34,17 @@ enum GunfireTest {
             }
             return (l, r)
         }
+        // The dropship: six seconds aboard, then the jump, the ship flying on at 60 m/s.
+        if wavDirectory != nil {
+            let ship = render(seconds: 14) { f, a in
+                let t: Float = Float(f) * Float(frame)
+                let aboard: Bool = t < 6
+                let away: Float = Swift.max(t - 6, 0) * 60 + 8
+                let at = float3(0, 4, -away)
+                a.setDropship(aboard: aboard, ship: at, dt: Float(frame))
+            }
+            write("dropship", ship)
+        }
         func energy(_ a: ArraySlice<Float>) -> Double { a.reduce(0) { $0 + Double($1 * $1) } / Double(Swift.max(a.count, 1)) }
         func onset(_ s: (l: [Float], r: [Float])) -> Int? {
             s.l.indices.first { abs(s.l[$0]) > 1e-3 || abs(s.r[$0]) > 1e-3 }

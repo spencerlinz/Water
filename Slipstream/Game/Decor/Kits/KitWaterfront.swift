@@ -518,7 +518,7 @@ enum KitWaterfront: DecorKit {
     static func brush(_ p: Placer, kind: Int = 0, size: Float = 2.2) -> Bool {
         let s = min(max(size, 1), 4)
         guard p.reserve(-s * 0.5, s * 0.5, 0, s) else { return false }
-        p.prop(kind % 2 == 0 ? "fr_bush_a" : "fr_bush_b", 0, s * 0.5, scale: s / (kind % 2 == 0 ? 1.5 : 1.08))
+        p.prop(kind % 2 == 0 ? "fr_bush_a" : "fr_bush_b", 0, s * 0.5, scale: s / (kind % 2 == 0 ? 1.5 : 1.08), walk: .foliage)
         return true
     }
 

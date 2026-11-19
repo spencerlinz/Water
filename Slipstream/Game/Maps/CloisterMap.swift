@@ -153,7 +153,7 @@ private extension GameMap {
         let best = choices.min { abs(Float($0) / 100 - l / w) < abs(Float($1) / 100 - l / w) }!
         let r = Float(best) / 100
         let s = (w / 10 + l / (10 * r)) * 0.5
-        prop("cl_hip_\(best)", (x0 + x1) * 0.5, (z0 + z1) * 0.5, y: y, yaw: dx >= dz ? 0 : 90, scale: s, solid: false)
+        prop("cl_hip_\(best)", (x0 + x1) * 0.5, (z0 + z1) * 0.5, y: y, yaw: dx >= dz ? 0 : 90, scale: s)
     }
 
     /// One decorative box on a wall. `a` runs along the wall, `out` away from it.
@@ -184,10 +184,10 @@ private extension GameMap {
         let s = w / 0.62
         let out = 0.055 * s
         switch face {
-        case "N": prop("cl_door", a, wall - out, y: floor, yaw: 180, scale: s, solid: false)
-        case "S": prop("cl_door", a, wall + out, y: floor, yaw: 0, scale: s, solid: false)
-        case "E": prop("cl_door", wall + out, a, y: floor, yaw: 90, scale: s, solid: false)
-        default: prop("cl_door", wall - out, a, y: floor, yaw: -90, scale: s, solid: false)
+        case "N": prop("cl_door", a, wall - out, y: floor, yaw: 180, scale: s)
+        case "S": prop("cl_door", a, wall + out, y: floor, yaw: 0, scale: s)
+        case "E": prop("cl_door", wall + out, a, y: floor, yaw: 90, scale: s)
+        default: prop("cl_door", wall - out, a, y: floor, yaw: -90, scale: s)
         }
     }
 
@@ -231,7 +231,7 @@ private extension GameMap {
         case "E": pos = float3(wall + out, y, a)
         default: pos = float3(wall - out, y, a)
         }
-        prop("wooden_lantern_01", pos.x, pos.z, y: y, yaw: 0, scale: 0.95, solid: false)
+        prop("wooden_lantern_01", pos.x, pos.z, y: y, yaw: 0, scale: 0.95)
         clOnWall(face, wall, a - 0.02, a + 0.02, y + 0.42, y + 0.46, 0, out + 0.02, .iron)
         // Lit ones carry a glow, so they're only for places out of the daylight.
         if lit { lamps.append(Lamp(position: pos + float3(0, 0.2, 0), color: float3(1.0, 0.76, 0.46) * power, radius: radius)) }
@@ -243,7 +243,7 @@ private extension GameMap {
         let length = Swift.max(x1 - x0, z1 - z0)
         let s = length / 5
         clHedgeSerial += 1
-        prop(clHedgeSerial % 2 == 0 ? "cl_hedge" : "cl_hedge_b", (x0 + x1) * 0.5, (z0 + z1) * 0.5, y: floor, yaw: alongX ? 0 : 90, scale: s, solid: false)
+        prop(clHedgeSerial % 2 == 0 ? "cl_hedge" : "cl_hedge_b", (x0 + x1) * 0.5, (z0 + z1) * 0.5, y: floor, yaw: alongX ? 0 : 90, scale: s, walk: .foliage)
         let hw = Swift.min(x1 - x0, z1 - z0) * 0.3
         let cx = (x0 + x1) * 0.5, cz = (z0 + z1) * 0.5
         let top = floor + 1.05 * s * 0.82
@@ -281,10 +281,10 @@ private extension GameMap {
         for side: Float in [-0.62, 0.62] {
             let c = a + side * w
             switch face {
-            case "N": prop("planter_pot_clay", c, wall - out, y: y + 0.08, scale: 1.3, solid: false)
-            case "S": prop("planter_pot_clay", c, wall + out, y: y + 0.08, scale: 1.3, solid: false)
-            case "E": prop("planter_pot_clay", wall + out, c, y: y + 0.08, scale: 1.3, solid: false)
-            default: prop("planter_pot_clay", wall - out, c, y: y + 0.08, scale: 1.3, solid: false)
+            case "N": prop("planter_pot_clay", c, wall - out, y: y + 0.08, scale: 1.3)
+            case "S": prop("planter_pot_clay", c, wall + out, y: y + 0.08, scale: 1.3)
+            case "E": prop("planter_pot_clay", wall + out, c, y: y + 0.08, scale: 1.3)
+            default: prop("planter_pot_clay", wall - out, c, y: y + 0.08, scale: 1.3)
             }
         }
     }
@@ -304,7 +304,7 @@ private extension GameMap {
 
     /// A cypress with a small collider at its foot.
     func clCypress(_ x: Float, _ z: Float, floor: Float, tall: Bool = true, scale: Float = 1) {
-        prop(tall ? "cl_cypress_a" : "cl_cypress_b", x, z, y: floor, yaw: x * 37, scale: scale, solid: false)
+        prop(tall ? "cl_cypress_a" : "cl_cypress_b", x, z, y: floor, yaw: x * 37, scale: scale, walk: .foliage)
         b(x - 0.09, x + 0.09, z - 0.09, z + 0.09, floor + 0.05, floor + 3, .wood)
         // A column of dense leaves from near the ground to the top, for sight.
         let h = (tall ? 10.5 : 8.5) * scale
@@ -312,7 +312,7 @@ private extension GameMap {
     }
 
     func clOlive(_ x: Float, _ z: Float, floor: Float, a: Bool = true, scale: Float = 1) {
-        prop(a ? "cl_olive_a" : "cl_olive_b", x, z, y: floor, yaw: z * 53, scale: scale, solid: false)
+        prop(a ? "cl_olive_a" : "cl_olive_b", x, z, y: floor, yaw: z * 53, scale: scale, walk: .foliage)
         b(x - 0.09, x + 0.09, z - 0.09, z + 0.09, floor + 0.05, floor + 1.15, .wood)
         let h = 3.4 * scale
         world.foliage.add(Foliage.Crown(center: float3(x, floor + h * 0.62, z), radius: (a ? 3.75 : 3.15) * scale * 0.75, halfHeight: h * 0.36, density: 0.8))
@@ -350,9 +350,9 @@ private extension GameMap {
         b(-60, -58, 3.2, 16, 0, 9, .sandstone)
         b(-60, -58, -3.2, 3.2, 6.7, 9, .sandstone)
         b(-60, -59.3, -3.2, 3.2, 0, 6.7, .wood)
-        prop("cl_gate_leaf", -59.22, 0, y: 0, yaw: 90, solid: false)
+        prop("cl_gate_leaf", -59.22, 0, y: 0, yaw: 90)
         b(-60.3, -57.9, -16, 16, 8.7, 9.25, .dressed, solid: false)
-        prop("cl_gate_4", -58.45, 0, y: 3.5, yaw: 90, scale: 1.6, solid: false)
+        prop("cl_gate_4", -58.45, 0, y: 3.5, yaw: 90, scale: 1.6)
         clWall(-57.9, -56.9, -5.2, -3.6, 0, 5)
         clWall(-57.9, -56.9, 3.6, 5.2, 0, 5)
         for z: Float in [-13, -9.5, 9.5, 13] { clLantern("E", -58, z, 3.4) }
@@ -433,8 +433,8 @@ private extension GameMap {
         b(-14.1, -1.9, 9.9, 15.1, 9.15, 9.42, .dressed, solid: false)
         b(-14.04, -1.96, 9.96, 15.04, 0, 0.42, .sandstone, solid: false)
         clRoof(-14, -2, 10, 15, y: 9.43)
-        prop("cl_gate_4t", -11, 10.4, y: 3.2, yaw: 0, solid: false)
-        prop("cl_gate_4t", -11, 14.6, y: 3.2 + L2 * 0.5, yaw: 0, scale: 1, solid: false)
+        prop("cl_gate_4t", -11, 10.4, y: 3.2, yaw: 0)
+        prop("cl_gate_4t", -11, 14.6, y: 3.2 + L2 * 0.5, yaw: 0, scale: 1)
         clFlight(-13, -9, 10, 15, from: 0, to: L2, axis: "z", ascending: true)
         for x: Float in [-7, -4] { clWindow("N", 10, x, 3.3, closed: false); clWindow("N", 10, x, 6.3, closed: x < -5) }
         for x: Float in [-7, -4] { clWindow("S", 15, x, L2 + 2.4, closed: true) }
@@ -442,7 +442,7 @@ private extension GameMap {
         clLantern("S", 15, -8, L2 + 2.2)
         lamps.append(Lamp(position: float3(-11, 4.4, 12.5), color: float3(1.0, 0.76, 0.46) * 1.3, radius: 8))
         b(-11.015, -10.985, 12.485, 12.515, 4.6, 5.3, .iron)
-        prop("wooden_lantern_01", -11, 12.5, y: 4.1, scale: 1.1, solid: false)
+        prop("wooden_lantern_01", -11, 12.5, y: 4.1, scale: 1.1)
     }
 }
 
@@ -524,20 +524,20 @@ private extension GameMap {
         for (x, z) in [(t0, tz0), (t1 - 2, tz0), (t0, tz1 - 2), (t1 - 2, tz1 - 2)] {
             b(x, x + 2, z, z + 2, by, spring + 2.25, .ashlar)
         }
-        prop("cl_belfry", (t0 + t1) * 0.5, tz0 + 0.35, y: spring, yaw: 0, solid: false)
-        prop("cl_belfry", (t0 + t1) * 0.5, tz1 - 0.35, y: spring, yaw: 0, solid: false)
-        prop("cl_belfry", t0 + 0.35, (tz0 + tz1) * 0.5, y: spring, yaw: 90, solid: false)
-        prop("cl_belfry", t1 - 0.35, (tz0 + tz1) * 0.5, y: spring, yaw: 90, solid: false)
+        prop("cl_belfry", (t0 + t1) * 0.5, tz0 + 0.35, y: spring, yaw: 0)
+        prop("cl_belfry", (t0 + t1) * 0.5, tz1 - 0.35, y: spring, yaw: 0)
+        prop("cl_belfry", t0 + 0.35, (tz0 + tz1) * 0.5, y: spring, yaw: 90)
+        prop("cl_belfry", t1 - 0.35, (tz0 + tz1) * 0.5, y: spring, yaw: 90)
         b(t0 - 0.14, t1 + 0.14, tz0 - 0.14, tz1 + 0.14, spring + 2.1, spring + 2.42, .dressed, solid: false)
-        prop("cl_spire", (t0 + t1) * 0.5, (tz0 + tz1) * 0.5, y: spring + 2.4, yaw: 0, solid: false)
-        prop("cl_bell", 15, 1.5, y: 22.2, yaw: 0, scale: 1.1, solid: false)
+        prop("cl_spire", (t0 + t1) * 0.5, (tz0 + tz1) * 0.5, y: spring + 2.4, yaw: 0)
+        prop("cl_bell", 15, 1.5, y: 22.2, yaw: 0, scale: 1.1)
         b(t0 + 1.8, t1 - 1.8, 1.42, 1.58, 23.3, 23.45, .wood, solid: true)
 
         // A stone store in the east of the yard cuts the long line down the back of the cloister and chapel.
         clHouse(30, 35, 1, 5, h: 5.6, .ashlar, base: L2, faces: "NSW")
         clDoor("W", 30, 3, floor: L2)
         // Cover: a stone wellhead, low walls and stacked goods.
-        prop("cl_well", 6, -7, y: L2, solid: false)
+        prop("cl_well", 6, -7, y: L2)
         clLow(5.32, 6.68, -7.68, -6.32, L2, 0.9, .dressed)
         clWall(4, 9, -11, -10.3, L2, L2 + 1.05)
         clWall(3, 3.7, -3, 2.2, L2, L2 + 1.05)
@@ -565,7 +565,7 @@ private extension GameMap {
         b(1.5, 2, 14, 15, 0, 6.6, .ashlar)
         b(-1.4, 1.4, 14.2, 14.8, 5.6, 6.5, .ashlar)
         b(-2.05, 2, 13.95, 15.05, 6.45, 6.72, .dressed, solid: false)
-        prop("cl_gate_3", 0, 14.5, y: 4.1, yaw: 0, solid: false)
+        prop("cl_gate_3", 0, 14.5, y: 4.1, yaw: 0)
         clYardLanterns()
     }
 
@@ -590,11 +590,11 @@ private extension GameMap {
         b(17, 28.2, -12.8, -12, 0, top, .ashlar)
         b(1.8, 28.2, -40, -39.2, 0, top, .ashlar)
         // Gate arches. The boxes above them stop bullets and sit inside the arch models.
-        prop("cl_gate_4", 1.4, -30, y: 4.4, yaw: 90, solid: false)
+        prop("cl_gate_4", 1.4, -30, y: 4.4, yaw: 90)
         b(1.1, 1.7, -32, -28, 6.4, 7.95, .ashlar)
-        prop("cl_gate_4", 15, -12.4, y: 4.4, yaw: 0, solid: false)
+        prop("cl_gate_4", 15, -12.4, y: 4.4, yaw: 0)
         b(13, 17, -12.7, -12.1, 6.4, 7.95, .ashlar)
-        prop("cl_gate_3a", 28.6, -28, y: 4.2, yaw: 90, solid: false)
+        prop("cl_gate_3a", 28.6, -28, y: 4.2, yaw: 90)
         b(28.3, 28.9, -29.5, -26.5, 5.7, 7.95, .ashlar)
         // Cornice, split so its corners don't overlap at one height.
         b(0.9, 29.1, -40.1, -39.1, 7.82, 8.14, .dressed, solid: false)
@@ -614,10 +614,10 @@ private extension GameMap {
 
         // Arcades, columns and the lintels over them. The short arcades stand 3 mm higher, so where the string courses
         // cross at the corners their tops and undersides don't share a plane (they flickered).
-        prop("cl_arcade_long", 15, -36, y: f, yaw: 0, solid: false)
-        prop("cl_arcade_long", 15, -16, y: f, yaw: 0, solid: false)
-        prop("cl_arcade_short", 5, -26, y: f + 0.003, yaw: 90, solid: false)
-        prop("cl_arcade_short", 25, -26, y: f + 0.003, yaw: 90, solid: false)
+        prop("cl_arcade_long", 15, -36, y: f, yaw: 0)
+        prop("cl_arcade_long", 15, -16, y: f, yaw: 0)
+        prop("cl_arcade_short", 5, -26, y: f + 0.003, yaw: 90)
+        prop("cl_arcade_short", 25, -26, y: f + 0.003, yaw: 90)
         let colliderTop = f + 4.33
         for z: Float in [-36, -16] {
             b(4.8, 25.2, z - 0.2, z + 0.2, colliderTop, f + 4.55, .ashlar)
@@ -639,7 +639,7 @@ private extension GameMap {
         b(1.8, 4.75, -36.25, -15.75, f + 4.62, f + 4.74, .wood)
         b(25.25, 28.2, -36.25, -15.75, f + 4.63, f + 4.75, .wood)
         // The roof's underside rests 6 mm above the string courses' undersides instead of exactly on them.
-        prop("cl_cloister_roof", 15, -26, y: f + 4.406, yaw: 0, solid: false)
+        prop("cl_cloister_roof", 15, -26, y: f + 4.406, yaw: 0)
 
         // Low walls between some columns: waist-high cover around the garth.
         for run in [(Float(9.28), Float(12.72)), (Float(17.28), Float(20.72))] {
@@ -678,13 +678,13 @@ private extension GameMap {
         clCypress(8.2, -19, floor: f, tall: false, scale: 0.8)
 
         // Fountain, with a saint on top. Rim collider floats so bots don't plan to stand on it.
-        prop("cl_fountain", 15, -26, y: f, solid: false)
+        prop("cl_fountain", 15, -26, y: f)
         // Stone hidden under the water and inside the pedestal, roughly filling the octagon.
         b(13.3, 16.7, -27.7, -24.3, f + 0.05, f + 0.56, .dressed)
         b(12.7, 17.3, -27, -25, f + 0.05, f + 0.565, .dressed)
         b(14, 16, -28.3, -23.7, f + 0.05, f + 0.57, .dressed)
         b(14.8, 15.2, -26.2, -25.8, f + 0.57, f + 2.34, .dressed)
-        prop("gothic_statue", 15, -26, y: f + 2.42, yaw: 200, scale: 0.85, solid: false)
+        prop("gothic_statue", 15, -26, y: f + 2.42, yaw: 200, scale: 0.85)
 
         // Lanterns under the arcades.
         clLantern("S", -39.2, 9, f + 3.1, lit: true, power: 1.3, radius: 9)
@@ -704,7 +704,7 @@ private extension GameMap {
         // The dormitory closes the north side, above the terrace.
         b(1, 29, -48, -40, 0, 10, .ashlar)
         b(0.9, 29.1, -46.1, -39.9, 9.8, 10.05, .dressed, solid: false)
-        prop("cl_gable_dorm", 15, -43, y: 10.06, yaw: 0, solid: false)
+        prop("cl_gable_dorm", 15, -43, y: 10.06, yaw: 0)
         for x: Float in [4, 8, 12, 16, 20, 24] { clWindow("S", -40, x, 8.4, closed: true) }
     }
 }
@@ -718,12 +718,12 @@ private extension GameMap {
         // Great west door
         b(2, 2.9, 15, 24.75, 0, top, m)
         b(2, 2.9, 29.25, 39, 0, top, m)
-        prop("cl_portal", 2.45, 27, y: 4.55, yaw: 90, solid: false)
+        prop("cl_portal", 2.45, 27, y: 4.55, yaw: 90)
         b(2.1, 2.8, 24.75, 29.25, 6.8, 8.95, m)
         // East door
         b(29.1, 30, 15, 18.5, 0, top, m)
         b(29.1, 30, 22, 39, 0, top, m)
-        prop("cl_gate_35", 29.55, 20.25, y: 4.3, yaw: 90, solid: false)
+        prop("cl_gate_35", 29.55, 20.25, y: 4.3, yaw: 90)
         b(29.2, 29.9, 18.5, 22, 6.05, 8.95, m)
         // The long walls, with a run of high windows that let the sun in across the hall.
         let northWindows: [(Float, Float)] = [(4.9, 6.1), (8.9, 10.1), (17.4, 18.6), (21.4, 22.6), (25.4, 26.6)]
@@ -734,12 +734,12 @@ private extension GameMap {
         b(2.9, 29.1, 16.9, 37.1, 8.7, 10.2, .wood)
         b(2.9, 29.1, 15.9, 16.9, 8.7, 8.95, .wood)
         b(2.9, 29.1, 37.1, 38.1, 8.7, 8.96, .wood)
-        prop("cl_gable_chapel", 16, 27, y: top + 0.02, yaw: 0, solid: false)
+        prop("cl_gable_chapel", 16, 27, y: top + 0.02, yaw: 0)
         b(1.9, 30.1, 14.9, 15.95, 8.78, 9.05, .dressed, solid: false)
         b(1.9, 30.1, 38.05, 39.1, 8.78, 9.06, .dressed, solid: false)
         b(1.9, 2.95, 15.95, 38.05, 8.78, 9.07, .dressed, solid: false)
         b(29.05, 30.1, 15.95, 38.05, 8.78, 9.08, .dressed, solid: false)
-        prop("cl_rose", 1.9, 27, y: top - 0.01, yaw: -90, solid: false)
+        prop("cl_rose", 1.9, 27, y: top - 0.01, yaw: -90)
         // Buttresses
         for x: Float in [7, 21, 25.5] {
             clLow(x - 0.5, x + 0.5, 14.1, 15, f, 3.4, .ashlar)
@@ -760,7 +760,7 @@ private extension GameMap {
         // Pillars, two rows down the hall.
         for x: Float in [7.5, 12.5, 17.5, 22.5] {
             for z: Float in [20.5, 33.5] {
-                prop("cl_column", x, z, y: f, yaw: 0, solid: false)
+                prop("cl_column", x, z, y: f, yaw: 0)
                 b(x - 0.24, x + 0.24, z - 0.24, z + 0.24, f + 0.05, f + 5.5, .dressed)
                 b(x - 0.48, x + 0.48, z - 0.48, z + 0.48, f + 0.05, f + 0.2, .dressed)
             }
@@ -806,7 +806,7 @@ private extension GameMap {
         prop("wine_barrel_01", 28, 35, y: f, scale: 1.05)
         prop("wooden_crate_01", 4.3, 37, y: f, yaw: 6, scale: 2)
         prop("wooden_crate_01", 27.4, 16.9, y: f, yaw: -8, scale: 2)
-        prop("cement_bag", 24.6, 37, y: f, yaw: 80, scale: 1.3, solid: false)
+        prop("cement_bag", 24.6, 37, y: f, yaw: 80, scale: 1.3)
         prop("planter_pot_clay", 3.6, 16.6, y: f + 0.02, scale: 2.4)
         // Portal cypresses and paving outside
         clCypress(0.2, 22.8, floor: f)
@@ -834,7 +834,7 @@ private extension GameMap {
         b(2.9, doorA, z0, z1, head, top, m)
         b(doorB, 29.1, z0, z1, head, top, m)
         let mid = (z0 + z1) * 0.5
-        prop("cl_gate_35", (doorA + doorB) * 0.5, mid, y: 4.3, yaw: 0, solid: false)
+        prop("cl_gate_35", (doorA + doorB) * 0.5, mid, y: 4.3, yaw: 0)
         b(doorA, doorB, z0 + 0.1, z1 - 0.1, 6.05, 8.95, m)
         // Stone surrounds on the windows, inside and out.
         for w in windows {
@@ -858,7 +858,7 @@ private extension GameMap {
 
     /// A lantern hanging from the ceiling on a solid little chain, which is what stops it counting as floating.
     func clHangingLamp(_ x: Float, _ z: Float, y: Float, power: Float, radius: Float) {
-        prop("wooden_lantern_01", x, z, y: y, yaw: 0, scale: 1.5, solid: false)
+        prop("wooden_lantern_01", x, z, y: y, yaw: 0, scale: 1.5)
         b(x - 0.015, x + 0.015, z - 0.015, z + 0.015, y + 0.5, 8.7, .iron)
         lamps.append(Lamp(position: float3(x, y + 0.25, z), color: float3(1.0, 0.72, 0.42) * power, radius: radius))
     }
@@ -893,7 +893,7 @@ private extension GameMap {
             for z: Float in [41.2, 44.2] {
                 let scale: Float = 0.92 + Float((i * 7) % 4) * 0.1
                 let cx = x + 0.45 + (i % 2 == 0 ? 0 : 0.5)
-                prop("cl_headstone", cx, z + 0.13, y: L2, yaw: Float((i * 13) % 11) - 5, scale: scale, solid: false)
+                prop("cl_headstone", cx, z + 0.13, y: L2, yaw: Float((i * 13) % 11) - 5, scale: scale)
                 b(cx - 0.3 * scale, cx + 0.3 * scale, z + 0.06, z + 0.2, L2 + 0.05, L2 + 0.8 * scale, .dressed)
                 i += 1
             }
@@ -927,13 +927,13 @@ private extension GameMap {
         // Refectory and infirmary: the big monastery buildings at the corners.
         b(29, 60, -48, -30, 0, 10.5, .ashlar)
         b(28.9, 60.1, -48.1, -29.9, 10.3, 10.56, .dressed, solid: false)
-        prop("cl_gable_refectory", 44.5, -39, y: 10.57, yaw: 0, solid: false)
+        prop("cl_gable_refectory", 44.5, -39, y: 10.57, yaw: 0)
         for x: Float in [32, 36, 42, 47, 52, 57] {
             clWindow("S", -30, x, 5.8, closed: x > 40 && x < 50, w: 0.6, h: 2.4)
         }
         b(39, 60, 30, 48, 0, 10, .ashlar)
         b(38.9, 60.1, 29.9, 48.1, 9.8, 10.05, .dressed, solid: false)
-        prop("cl_gable_infirmary", 49.5, 39, y: 10.06, yaw: 0, solid: false)
+        prop("cl_gable_infirmary", 49.5, 39, y: 10.06, yaw: 0)
         for x: Float in [43, 47, 51, 55] { clWindow("N", 30, x, 6.2, closed: x == 47, w: 0.6, h: 2.0) }
         for z: Float in [33, 37, 41, 44] { clWindow("W", 39, z, 5.6, closed: z == 37, w: 0.6, h: 2.0) }
     }
@@ -993,7 +993,7 @@ private extension GameMap {
         clOlive(41.5, -24, floor: L3, a: false, scale: 0.9)
         clOlive(41.8, 19, floor: L3, a: false, scale: 0.9)
         for z: Float in [-26, -14, 14, 26] { clCypress(59, z, floor: L3, tall: Int(z) % 4 == 0) }
-        prop("cl_well", 41.8, -9, y: L3, solid: false)
+        prop("cl_well", 41.8, -9, y: L3)
         clLow(41.12, 42.48, -9.68, -8.32, L3, 0.9, .dressed)
         prop("wine_barrel_01", 41.6, 8, y: L3, scale: 1.05)
         prop("wooden_crate_01", 42, 10, y: L3, yaw: 40, scale: 2)
@@ -1010,9 +1010,9 @@ private extension GameMap {
         clCap(82, 92, -72, 72, 18, .lawn)
         var k: Float = 0
         for z: Float in [-66, -52, -38, -24, -10, 6, 20, 34, 50, 64] {
-            prop(Int(k) % 2 == 0 ? "cl_cypress_a" : "cl_cypress_b", 64 + k.truncatingRemainder(dividingBy: 3) * 2.6, z, y: 8.5, yaw: k * 40, scale: 1.1, solid: false)
-            prop(Int(k) % 2 == 0 ? "cl_olive_a" : "cl_olive_b", 74 + k.truncatingRemainder(dividingBy: 4) * 2, z + 4, y: 13, yaw: k * 70, scale: 1.3, solid: false)
-            prop(Int(k) % 2 == 1 ? "cl_cypress_a" : "cl_olive_b", 84 + k.truncatingRemainder(dividingBy: 3) * 2.5, z - 3, y: 18, yaw: k * 25, scale: 1.3, solid: false)
+            prop(Int(k) % 2 == 0 ? "cl_cypress_a" : "cl_cypress_b", 64 + k.truncatingRemainder(dividingBy: 3) * 2.6, z, y: 8.5, yaw: k * 40, scale: 1.1, walk: .foliage)
+            prop(Int(k) % 2 == 0 ? "cl_olive_a" : "cl_olive_b", 74 + k.truncatingRemainder(dividingBy: 4) * 2, z + 4, y: 13, yaw: k * 70, scale: 1.3, walk: .foliage)
+            prop(Int(k) % 2 == 1 ? "cl_cypress_a" : "cl_olive_b", 84 + k.truncatingRemainder(dividingBy: 3) * 2.5, z - 3, y: 18, yaw: k * 25, scale: 1.3, walk: .foliage)
             k += 1
         }
         // An abbey keep on the skyline, and a pair of hill farms.
@@ -1054,7 +1054,7 @@ private extension GameMap {
         // Porta square: a stepped market cross, and stalls.
         clLow(-44, -40, -2, 2, 0, 0.3, .dressed)
         clLow(-43.4, -40.6, -1.4, 1.4, 0.3, 0.3, .dressed)
-        prop("cl_column", -42, 0, y: 0.6, yaw: 0, scale: 0.62, solid: false)
+        prop("cl_column", -42, 0, y: 0.6, yaw: 0, scale: 0.62)
         b(-42.17, -41.83, -0.17, 0.17, 0.65, 4.2, .dressed)
         b(-42.1, -41.9, -0.1, 0.1, 4.2, 5.4, .dressed)
         b(-42.1, -41.9, -0.55, 0.55, 4.62, 4.84, .dressed, solid: false)
@@ -1102,7 +1102,7 @@ private extension GameMap {
         prop("wine_barrel_01", -14.8, -8, scale: 1.1)
 
         // Well square
-        prop("cl_well", -8, 1, solid: false)
+        prop("cl_well", -8, 1)
         clLow(-8.68, -7.32, 0.32, 1.68, 0, 0.9, .dressed)
         b(-9.1, -8.95, 0.92, 1.08, 0.9, 3, .wood, solid: false)
         b(-7.05, -6.9, 0.92, 1.08, 0.9, 3, .wood, solid: false)

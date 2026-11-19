@@ -110,15 +110,15 @@ final class CityBuilder {
 
     @discardableResult
     func box(_ x0: Float, _ x1: Float, _ z0: Float, _ z1: Float, _ y0: Float, _ y1: Float, _ mat: CityMat, tint: UInt8 = 0,
-             flags: UInt8 = CityBox.solid, facade: UInt8 = 0, shape: CityShape = .box, facadeTop: Float = 0) -> Int {
+             flags: UInt8 = CityBox.solid, facade: UInt8 = 0, shape: CityShape = .box, facadeTop: Float = 0, walk: WalkThrough? = nil) -> Int {
         guard x1 > x0 + 0.001, z1 > z0 + 0.001, y1 > y0 + 0.001 else { return -1 }
         city.boxes.append(CityBox(min: float3(x0, y0, z0), max: float3(x1, y1, z1), mat: mat, tint: tint, facade: facade, flags: flags,
-                                  shape: shape, facadeTop: facadeTop))
+                                  shape: shape, facadeTop: facadeTop, walk: walk))
         return city.boxes.count - 1
     }
 
-    func beam(_ a: float3, _ b: float3, radius: Float, _ mat: CityMat, tint: UInt8 = 0) {
-        city.beams.append(CityBeam(a: a, b: b, radius: radius, mat: mat, tint: tint))
+    func beam(_ a: float3, _ b: float3, radius: Float, _ mat: CityMat, tint: UInt8 = 0, walk: WalkThrough? = nil) {
+        city.beams.append(CityBeam(a: a, b: b, radius: radius, mat: mat, tint: tint, walk: walk))
     }
 
     func tree(_ x: Float, _ z: Float, kind: UInt8, scale: Float) {
@@ -143,7 +143,9 @@ final class CityBuilder {
         RockSeat.fits(name, x, z, yaw: yaw, scale: scale) { self.ground($0, $1) }
     }
 
-    func prop(_ name: String, _ x: Float, _ z: Float, y: Float? = nil, yaw: Float = 0, scale: Float = 1, solidSize: float3? = nil) {
+    /// A model. It collides as the shape it is drawn (`CityModel.addCollision`), unless `walk` says it can be walked
+    /// through; `solidSize` adds a box of collision as well, there while the city is laid out.
+    func prop(_ name: String, _ x: Float, _ z: Float, y: Float? = nil, yaw: Float = 0, scale: Float = 1, solidSize: float3? = nil, walk: WalkThrough? = nil) {
         var index = city.propModels.firstIndex(of: name)
         if index == nil {
             city.propModels.append(name)
@@ -161,7 +163,7 @@ final class CityBuilder {
                 solidSize = s
             }
         }
-        city.props.append(CityProp(model: UInt16(index!), position: float3(x, py, z), yaw: yaw, scale: scale))
+        city.props.append(CityProp(model: UInt16(index!), position: float3(x, py, z), yaw: yaw, scale: scale, walk: walk))
         if let s = solidSize {
             // Turned a quarter turn, the footprint swaps.
             let quarter = Int((yaw / (.pi / 2)).rounded()) & 1 == 1

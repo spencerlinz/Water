@@ -59,8 +59,8 @@ fileprivate extension Placer {
     }
 
     /// A rod between two local points given as (u, y, v).
-    func stRod(_ u0: Float, _ y0: Float, _ v0: Float, _ u1: Float, _ y1: Float, _ v1: Float, _ r: Float, _ c: KitStreet.Paint) {
-        beam(float3(u0, y0, v0), float3(u1, y1, v1), radius: r, c.mat, tint: c.tint)
+    func stRod(_ u0: Float, _ y0: Float, _ v0: Float, _ u1: Float, _ y1: Float, _ v1: Float, _ r: Float, _ c: KitStreet.Paint, walk: WalkThrough? = nil) {
+        beam(float3(u0, y0, v0), float3(u1, y1, v1), radius: r, c.mat, tint: c.tint, walk: walk)
     }
 
     /// The same spot without the free-space check, for sub-pieces of something that has reserved its whole footprint.
@@ -433,8 +433,8 @@ extension KitStreet {
         let c: Float = 0.35
         let sag = min(0.9, length(t) * 0.035)
         for dv: Float in [-0.8, 0, 0.8] {
-            p.stRod(0, 9.1, c + dv, t.x * 0.5, 9.1 - sag, c + dv + t.y * 0.5, 0.012, .charcoal)
-            p.stRod(t.x * 0.5, 9.1 - sag, c + dv + t.y * 0.5, t.x, 9.1, c + dv + t.y, 0.012, .charcoal)
+            p.stRod(0, 9.1, c + dv, t.x * 0.5, 9.1 - sag, c + dv + t.y * 0.5, 0.012, .charcoal, walk: .cable)
+            p.stRod(t.x * 0.5, 9.1 - sag, c + dv + t.y * 0.5, t.x, 9.1, c + dv + t.y, 0.012, .charcoal, walk: .cable)
         }
     }
 

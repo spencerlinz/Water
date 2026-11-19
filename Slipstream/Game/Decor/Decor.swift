@@ -335,15 +335,20 @@ struct Placer {
         interior ? CityBox.solid | CityBox.detail | CityBox.interior : CityBox.solid | CityBox.small
     }
 
-    /// A box, in local coordinates. Solid unless `solid` is false (rugs, posters, things too thin to matter).
+    /// A box, in local coordinates. `solid: false` leaves it out of what is in the way while the city is laid out; it
+    /// collides all the same once the city is built unless it is paint on a surface or within reach of collision
+    /// (`World.settle`). Leaves, drawn in lawn or forest and built not solid, are foliage: walked through. Otherwise
+    /// only `walk` makes it something to walk through.
     @discardableResult
     func box(_ u0: Float, _ u1: Float, _ v0: Float, _ v1: Float, _ y0: Float, _ y1: Float, _ mat: CityMat, tint: UInt8 = 0,
-             solid: Bool = true, flags: UInt8? = nil, shape: CityShape = .box) -> Int {
+             solid: Bool = true, flags: UInt8? = nil, shape: CityShape = .box, walk: WalkThrough? = nil) -> Int {
         let r = rect(u0, u1, v0, v1)
         var f = flags ?? defaultFlags
         if !solid { f &= ~CityBox.solid }
+        let leaves = !solid && (mat == .lawn || mat == .forest)
         ctx?.boxesAdded += 1
-        return b.box(r.x0, r.x1, r.z0, r.z1, origin.y + y0, origin.y + y1, mat, tint: tint, flags: f, shape: turnedShape(shape))
+        return b.box(r.x0, r.x1, r.z0, r.z1, origin.y + y0, origin.y + y1, mat, tint: tint, flags: f, shape: turnedShape(shape),
+                     walk: walk ?? (leaves ? .foliage : nil))
     }
 
     /// Shapes with a direction turn with the piece. In local terms `.wedgePZ` is high at the front (+v) and slopes down
@@ -373,17 +378,18 @@ struct Placer {
     }
 
     /// A rod between two local points.
-    func beam(_ a: float3, _ c: float3, radius: Float, _ mat: CityMat, tint: UInt8 = 0) {
+    func beam(_ a: float3, _ c: float3, radius: Float, _ mat: CityMat, tint: UInt8 = 0, walk: WalkThrough? = nil) {
         ctx?.boxesAdded += 1
-        b.beam(world(a.x, a.z, a.y), world(c.x, c.z, c.y), radius: radius, mat, tint: tint)
+        b.beam(world(a.x, a.z, a.y), world(c.x, c.z, c.y), radius: radius, mat, tint: tint, walk: walk)
     }
 
     /// One of the game's models (`Assets/models/<name>`), at a local spot, turned `yaw` more than the placer.
     /// `solid` is its collision box size (x, y, z) in the model's own frame, or nil for none.
-    func prop(_ name: String, _ u: Float, _ v: Float, y: Float = 0, yaw: Float = 0, scale: Float = 1, solid: float3? = nil) {
+    /// It collides as its shape once the city is built, unless `walk` says otherwise.
+    func prop(_ name: String, _ u: Float, _ v: Float, y: Float = 0, yaw: Float = 0, scale: Float = 1, solid: float3? = nil, walk: WalkThrough? = nil) {
         let p = world(u, v, y)
         ctx?.propsAdded += 1
-        b.prop(name, p.x, p.z, y: p.y, yaw: Float(facing) * .pi / 2 + yaw, scale: scale, solidSize: solid)
+        b.prop(name, p.x, p.z, y: p.y, yaw: Float(facing) * .pi / 2 + yaw, scale: scale, solidSize: solid, walk: walk)
     }
 
     /// A loot spot (outdoors, in moderation: each section's budget is in `DecorContext`).

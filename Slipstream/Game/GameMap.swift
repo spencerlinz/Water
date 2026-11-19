@@ -137,6 +137,8 @@ final class GameMap {
     /// The big map's city: drawn by `WorldStream` in chunks rather than as one static buffer. Its collision is in
     /// `world` already.
     var city: CityModel?
+    /// Whether the props' collision has been registered (`MapBuilder.addPropColliders`).
+    var propCollidersAdded = false
 
     init(id: MapID = .saltline) {
         self.id = id
@@ -151,14 +153,36 @@ final class GameMap {
         case .hillCountry: buildHillCountry()
         case .proving: buildProving()
         }
+        // A match map keeps everyone inside what is fought over, however high they climb. The battle royale maps have
+        // their own edge (the ring), and the Proving Ground is a course to try movement on.
+        if !id.isRoyale && id != .proving { world.keepIn = playArea }
+        if city == nil { settleCollision() }
     }
 
     // MARK: construction helpers
 
-    func b(_ x0: Float, _ x1: Float, _ z0: Float, _ z1: Float, _ y0: Float, _ y1: Float, _ mat: Mat, solid: Bool = true) {
+    /// A box. `solid: false` makes it trim that collision is settled for when the map is done (`settleCollision`): solid
+    /// all the same unless it is paint on a surface or within reach of collision already there. Only `walk` lets it be
+    /// walked through.
+    func b(_ x0: Float, _ x1: Float, _ z0: Float, _ z1: Float, _ y0: Float, _ y1: Float, _ mat: Mat, solid: Bool = true, walk: WalkThrough? = nil) {
         let box = AABB(min: float3(x0, y0 + lift, z0), max: float3(x1, y1 + lift, z1))
-        boxes.append(MapBox(box: box, mat: mat, solid: solid, floor: lift))
-        if solid { world.addSolid(box, metal: mat.isMetal) }
+        boxes.append(MapBox(box: box, mat: mat, solid: solid && walk == nil, floor: lift, walk: walk))
+        if solid && walk == nil { world.addSolid(box, metal: mat.isMetal) }
+    }
+
+    /// Settles the collision of every box built as trim (`solid: false`) once the map is done, so that what they are
+    /// against is there: what is drawn is solid unless it can be walked through (`World.settle`).
+    func settleCollision() {
+        let rest = boxes.indices.filter { !boxes[$0].solid && boxes[$0].walk == nil }
+        var add: [(AABB, Bool)] = []
+        for i in rest {
+            switch world.settle(boxes[i].box) {
+            case .decal: boxes[i].walk = .decal
+            case .covered: break
+            case .solid(let parts): add += parts.map { ($0, boxes[i].mat.isMetal) }
+            }
+        }
+        for (box, metal) in add { world.addSolid(box, metal: metal) }
     }
 
     /// A solid block with a plinth, cornice and evenly spaced shuttered windows.
@@ -206,7 +230,7 @@ final class GameMap {
 
     /// Floor paint or paving: visual only, slightly above the ground.
     func slab(_ x0: Float, _ x1: Float, _ z0: Float, _ z1: Float, _ mat: Mat) {
-        b(x0, x1, z0, z1, 0, 0.015, mat, solid: false)
+        b(x0, x1, z0, z1, 0, 0.015, mat, walk: .decal)
     }
 
     /// Steps climbing `rise` over `count` treads along the given axis direction.
@@ -227,8 +251,10 @@ final class GameMap {
         }
     }
 
-    func prop(_ name: String, _ x: Float, _ z: Float, y: Float = 0, yaw: Float = 0, scale: Float = 1, solid: Bool = true) {
-        props.append(PropPlacement(name: name, position: float3(x, y + lift, z), yaw: yaw * .pi / 180, scale: scale, solid: solid))
+    /// A model. It collides as its shape (`PropCollider`) unless `walk` says it can be walked through; a tree, walked
+    /// through as `.foliage`, still has its trunk.
+    func prop(_ name: String, _ x: Float, _ z: Float, y: Float = 0, yaw: Float = 0, scale: Float = 1, walk: WalkThrough? = nil) {
+        props.append(PropPlacement(name: name, position: float3(x, y + lift, z), yaw: yaw * .pi / 180, scale: scale, walk: walk))
     }
 
     /// How high the ground is at a point: zero on a flat map.
@@ -361,12 +387,10 @@ final class MapBuilder {
         var items: [DrawItem] = []
         let samples = hemisphereSamples(32)
         var placed: [(PropPlacement, Model, float4x4)] = []
+        addPropColliders(map: map, models: renderer.models)
         for p in map.props {
             let model = renderer.models.model(p.name)
             let m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: float3(repeating: p.scale))
-            if p.solid {
-                map.world.addProp(PropCollider.placed(model, at: m))
-            }
             placed.append((p, model, m))
         }
         for (p, model, m) in placed {
@@ -448,6 +472,22 @@ final class MapBuilder {
         }
         renderer.stencils = Array(decals.values)
         return items
+    }
+
+    /// Every solid prop's collision, fitted to its model (`PropCollider`). Done once per map, by `buildGeometry` or, with
+    /// no renderer, by a check that only needs the shapes (`--leak-report`).
+    static func addPropColliders(map: GameMap, models: ModelLibrary) {
+        guard !map.propCollidersAdded else { return }
+        map.propCollidersAdded = true
+        for p in map.props {
+            let m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: float3(repeating: p.scale))
+            let fitted = PropCollider.placed(models.model(p.name), at: m)
+            switch p.walk {
+            case nil: map.world.addProp(fitted)
+            case .foliage?: map.world.addProp(PropCollider.trunk(fitted))
+            default: break
+            }
+        }
     }
 
     /// The box as drawn: `grow` larger all round, except that nothing is lifted off the ground plane, or its
@@ -753,13 +793,55 @@ enum PropCollider {
         }
     }
 
+    /// The trunk of a tree fitted as a whole (`placed`): the narrow prisms standing on its foot, up to where it spreads
+    /// into branches or leaves. Nothing for a bush, a hedge or a cypress, leafy to the ground.
+    static func trunk(_ prisms: [Prism]) -> [Prism] {
+        guard let foot = prisms.map(\.y0).min() else { return [] }
+        var out: [Prism] = []
+        var top = foot
+        for p in prisms.sorted(by: { $0.y0 < $1.y0 }) {
+            guard p.y0 <= top + 0.01 else { break }
+            let b = p.bounds
+            guard Swift.max(b.max.x - b.min.x, b.max.z - b.min.z) <= 0.9 else { break }
+            out.append(p)
+            top = Swift.max(top, p.y1)
+        }
+        return out
+    }
+
     /// The prisms in the model's own space, worked out once per model.
     static func fit(_ model: Model) -> [Prism] {
+        fit(key: model.name, bottom: model.bounds.min.y, top: model.bounds.max.y) { triangles(model) }
+    }
+
+    /// The prisms round any triangles, worked out once per `key`: a facade kit piece, say (`--leak-report`).
+    static func fit(key: String, triangles tris: @autoclosure () -> [(float3, float3, float3)]) -> [Prism] {
+        if isFitted(key) { return fit(key: key, bottom: 0, top: 0) { [] } }
+        let tris = tris()
+        var bottom = Float.greatestFiniteMagnitude, top = -Float.greatestFiniteMagnitude
+        for (a, b, c) in tris {
+            bottom = Swift.min(bottom, a.y, b.y, c.y)
+            top = Swift.max(top, a.y, b.y, c.y)
+        }
+        guard bottom < top else { return [] }
+        return fit(key: key, bottom: bottom, top: top) { tris }
+    }
+
+    /// Whether a shape has been fitted already.
+    static func isFitted(_ key: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        if let known = cache[model.name] { return known }
-        let tris = triangles(model)
-        let top = model.bounds.max.y, bottom = model.bounds.min.y
+        return cache[key] != nil
+    }
+
+    private static func fit(key: String, bottom: Float, top: Float, _ make: () -> [(float3, float3, float3)]) -> [Prism] {
+        lock.lock()
+        if let known = cache[key] {
+            lock.unlock()
+            return known
+        }
+        lock.unlock()
+        let tris = make()
         let count = Swift.max(1, Int(ceil((top - bottom) / slice)))
         let step = (top - bottom) / Float(count)
         // Where the surface is inside each slice: each triangle cut to it, traced round every few centimetres so that a
@@ -787,7 +869,9 @@ enum PropCollider {
             tol *= 2
             prisms = merge(slices.map(pieces), bottom: bottom, step: step, tolerance: tol)
         }
-        cache[model.name] = prisms
+        lock.lock()
+        cache[key] = prisms
+        lock.unlock()
         return prisms
     }
 

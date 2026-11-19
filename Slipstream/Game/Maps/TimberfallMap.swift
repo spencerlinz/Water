@@ -120,7 +120,7 @@ extension GameMap {
         prop("covered_car", -56.5, -47, yaw: 84)
         prop("Barrel_01", -45.4, -36.4, scale: 1.1)
         prop("barrel_03", -46.4, -35.8, yaw: 40)
-        prop("old_tyre", -41, -50.6, yaw: 30, scale: 1.2, solid: false)
+        prop("old_tyre", -41, -50.6, yaw: 30, scale: 1.2)
         prop("fr_stump", -37, -37)
         prop("fr_stump", -55.5, -36)
 
@@ -210,8 +210,8 @@ extension GameMap {
         prop("wooden_military_crate", 103.4, -10.6, y: 0.84, yaw: 50, scale: 1.8)
         prop("wooden_military_crate", 105.8, -11.6, yaw: 80, scale: 1.8)
         prop("Barrel_01", 104.4, 1, scale: 1.1)
-        prop("cement_bag", 96, -19, scale: 1.3, solid: false)
-        prop("old_tyre", 97.4, 6.6, yaw: 60, scale: 1.2, solid: false)
+        prop("cement_bag", 96, -19, scale: 1.3)
+        prop("old_tyre", 97.4, 6.6, yaw: 60, scale: 1.2)
         prop("fr_logpile", 117, -8, yaw: 90)
 
         // MARK: houses in the trees between
@@ -235,7 +235,7 @@ extension GameMap {
         zaWallRun(alongX: false, at: 58, -45.85, -37.15, y0: 0, y1: 2.4, .ashlar, [zaWindow(-41.5)])
         zaWallRun(alongX: false, at: 69, -45.85, -41, y0: 0, y1: 1.5, .ashlar, [])
         prop("fr_rock_a", 67.4, -38.4, y: -0.1, yaw: 40, scale: 0.9)
-        prop("fr_rock_c", 68.6, -39.8, y: -0.06, yaw: 10, solid: false)
+        prop("fr_rock_c", 68.6, -39.8, y: -0.06, yaw: 10)
         prop("fr_log", 62.5, -42, yaw: 30, scale: 0.8)
         // A log blockhouse south of the ford: a platform up outside steps, over the south track.
         lift = land.pad("stand").height
@@ -320,7 +320,7 @@ extension GameMap {
                     name = pick < 0.45 ? "fr_spruce_c" : pick < 0.8 ? "fr_spruce_a" : "fr_pine_a"
                 }
                 let kind = kinds[name]!
-                prop(name, x, z, y: y - 0.12, yaw: turn, scale: size, solid: false)
+                prop(name, x, z, y: y - 0.12, yaw: turn, scale: size, walk: .foliage)
                 trees.append((x, z, kind.reach * size))
                 if name.hasPrefix("fr_spruce") {
                     world.foliage.addConifer(at: float3(x, y, z), height: kind.height * size, reach: kind.reach * size, from: kind.branches * size, density: 1.2)
@@ -366,7 +366,7 @@ extension GameMap {
             self.prop("fr_rock_a", x, z, y: y - 0.16 * s, yaw: self.tbHash(z, x) * 360, scale: s)
         }
         scatter(60, slope: 0.8, clear: 0.8, inCreek: true) { x, z, y in
-            self.prop("fr_rock_c", x, z, y: y - 0.1, yaw: self.tbHash(z, x) * 360, scale: 0.6 + self.tbHash(x, z) * 0.6, solid: false)
+            self.prop("fr_rock_c", x, z, y: y - 0.1, yaw: self.tbHash(z, x) * 360, scale: 0.6 + self.tbHash(x, z) * 0.6)
         }
         // Fallen trunks lie only where the ground is near enough level to lie on.
         scatter(46, slope: 0.992, clear: 2.4) { x, z, y in
@@ -384,7 +384,7 @@ extension GameMap {
             self.prop("fr_stump", x, z, y: y - 0.05, yaw: self.tbHash(z, x) * 360, scale: 0.9 + self.tbHash(x, z) * 0.5)
         }
         scatter(150, slope: 0.8, clear: 0.9) { x, z, y in
-            self.prop(self.tbHash(x, z) < 0.5 ? "fr_bush_a" : "fr_bush_b", x, z, y: y - 0.1, yaw: self.tbHash(z, x) * 360, scale: 0.7 + self.tbHash(x + 3, z) * 0.45, solid: false)
+            self.prop(self.tbHash(x, z) < 0.5 ? "fr_bush_a" : "fr_bush_b", x, z, y: y - 0.1, yaw: self.tbHash(z, x) * 360, scale: 0.7 + self.tbHash(x + 3, z) * 0.45, walk: .foliage)
         }
 
         // Each area's number on the trodden earth of its yard.
@@ -413,7 +413,7 @@ extension GameMap {
     fileprivate func tbFireRing(_ x: Float, _ z: Float) {
         for k in 0..<7 {
             let a = Float(k) / 7 * 2 * .pi
-            prop("fr_rock_c", x + cos(a) * 1.0, z + sin(a) * 1.0, y: -0.12, yaw: Float(k) * 67, scale: 0.5, solid: false)
+            prop("fr_rock_c", x + cos(a) * 1.0, z + sin(a) * 1.0, y: -0.12, yaw: Float(k) * 67, scale: 0.5)
         }
         b(x - 0.7, x + 0.7, z - 0.7, z + 0.7, 0, 0.075, .cinder, solid: false)
     }

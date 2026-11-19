@@ -79,6 +79,37 @@ enum Mat: Int, CaseIterable {
     var isMetal: Bool { self == .iron || self == .metal || self == .steel || self == .wagon }
 }
 
+/// Why something drawn may be walked through. What is drawn collides, unless it is one of these: a case forgotten
+/// becomes something to bump into, never a hole. `--leak-report` lists what is walked through for each reason.
+enum WalkThrough: UInt8 {
+    /// Leaves, grass, reeds: seen, not bumped into.
+    case foliage = 1
+    /// Paint, posters, signs and rugs: a skin on what is under it.
+    case decal
+    /// The surface of water: swum through.
+    case water
+    /// What hangs in an open doorway or across a gap made to be walked through (a bead curtain, a door standing open).
+    case doorway
+    /// Low small clutter that would only snag a stride: leaves on the ground, a bottle.
+    case clutter
+    /// The glass of a window that can be climbed through.
+    case window
+    /// A zipline's cable or a wire strung overhead: ridden or passed under, never bumped into.
+    case cable
+
+    var reason: String {
+        switch self {
+        case .foliage: return "foliage"
+        case .decal: return "decal"
+        case .water: return "water"
+        case .doorway: return "doorway"
+        case .clutter: return "clutter"
+        case .window: return "window"
+        case .cable: return "cable"
+        }
+    }
+}
+
 struct MapBox {
     var box: AABB
     var mat: Mat
@@ -87,6 +118,7 @@ struct MapBox {
     /// How high the ground it was built on is: its underside is not drawn if it rests there. Zero on a flat map,
     /// the pad's height for something built on a hill.
     var floor: Float = 0
+    var walk: WalkThrough?
 }
 
 struct PropPlacement {
@@ -94,7 +126,9 @@ struct PropPlacement {
     var position: float3
     var yaw: Float
     var scale: Float
-    var solid: Bool
+    /// Why it may be walked through, when it may: otherwise it collides as its shape.
+    var walk: WalkThrough?
+    var solid: Bool { walk == nil }
 }
 
 struct StencilPlacement {
@@ -241,6 +275,17 @@ final class World {
     private(set) var props: [(box: AABB, range: Range<Int>)] = []
     /// Soldiers leaving this have fallen out of the map (checked by the automated tests).
     var bounds = AABB(min: float3(-200, -2, -200), max: float3(200, 40, 200))
+    /// The edge of a map that isn't a battle royale: soldiers can't cross it, though bullets and sight do. It stands
+    /// all the way up, so climbing a roof or an outer wall never takes anyone off the map, and it is no wall to kick
+    /// off, climb or pull up over (`Movement`). Only x and z count.
+    var keepIn: AABB?
+
+    /// Whether a soldier's box at a spot lies within the map's edge.
+    func withinEdge(_ box: AABB) -> Bool {
+        guard let k = keepIn else { return true }
+        return box.min.x >= k.min.x - 0.01 && box.max.x <= k.max.x + 0.01 && box.min.z >= k.min.z - 0.01 && box.max.z <= k.max.z + 0.01
+    }
+
     /// Hills, on a map that has them. Without it the ground is level at zero.
     var terrain: Terrain?
     /// Movement features the big map places: cables to ride and pads that launch soldiers into the sky.
@@ -520,5 +565,289 @@ func hemisphereSamples(_ count: Int) -> [float3] {
         let r = sqrt(t)
         let a = Float(i) * 2.399963
         return normalize(float3(r * cos(a), y, r * sin(a)))
+    }
+}
+
+// MARK: solid unless walk-through
+
+/// The collision near a piece of the map, gathered once to test many points against: boxes, prop prisms and hills.
+struct Coverage {
+    let boxes: [AABB]
+    let prisms: [Prism]
+    let terrain: Terrain?
+
+    /// Everything within `margin` of `around` across, at any height, or only within `margin` of its heights when
+    /// `level` (enough to say what covers it, not what it stands on).
+    init(_ world: World, around b: AABB, margin: Float, level: Bool = false) {
+        var boxes: [AABB] = []
+        let y0 = level ? b.min.y - margin : -Float.greatestFiniteMagnitude, y1 = level ? b.max.y + margin : Float.greatestFiniteMagnitude
+        world.eachSolidIndex(x0: b.min.x - margin, x1: b.max.x + margin, z0: b.min.z - margin, z1: b.max.z + margin) {
+            let s = world.solids[$0]
+            if s.max.y >= y0 && s.min.y <= y1 { boxes.append(s) }
+        }
+        var near: [Prism] = []
+        let wide = AABB(min: b.min - float3(margin, 1000, margin), max: b.max + float3(margin, 1000, margin))
+        world.eachPrism(where: { $0.overlaps(wide) }) { near.append(world.prisms[$0]) }
+        self.boxes = boxes
+        prisms = near
+        terrain = world.terrain
+    }
+
+    /// The ground under a point: the highest top at or below `y`.
+    func ground(_ x: Float, _ z: Float, below y: Float) -> Float {
+        var g = terrain?.height(x, z) ?? 0
+        for s in boxes where x > s.min.x && x < s.max.x && z > s.min.z && z < s.max.z && s.max.y <= y && s.max.y > g { g = s.max.y }
+        for p in prisms where p.y1 <= y && p.y1 > g && PropCollider.distance(float2(x, z), to: p.points) == 0 { g = p.y1 }
+        return g
+    }
+
+    /// Whether collision comes within `d` of a point (that far across, and that far up or down), or it is underground.
+    func covered(_ q: float3, _ d: Float) -> Bool {
+        if let t = terrain, q.y < t.height(q.x, q.z) { return true }
+        for s in boxes {
+            let dx = Swift.max(s.min.x - q.x, q.x - s.max.x, 0), dz = Swift.max(s.min.z - q.z, q.z - s.max.z, 0)
+            let dy = Swift.max(s.min.y - q.y, q.y - s.max.y, 0)
+            if dy <= d && dx * dx + dz * dz <= d * d { return true }
+        }
+        for p in prisms where q.y >= p.y0 - d && q.y <= p.y1 + d {
+            if PropCollider.distance(float2(q.x, q.z), to: p.points) <= d { return true }
+        }
+        return false
+    }
+}
+
+extension World {
+    /// How far something drawn may stand proud of collision: a body sinks that far into it at most. `--leak-report`
+    /// measures leaks against the same.
+    static let skin: Float = 0.15
+    /// How closely a drawn shape is looked over to say whether it is covered, and how near collision each point looked at
+    /// must be: no point between them is then further than `skin`.
+    static let lookStep: Float = 0.1
+    static let lookReach: Float = skin - lookStep * 0.87
+
+    /// What becomes of something drawn that nobody marked solid or walk-through (`World.settle`).
+    enum Settled {
+        /// Paint on a surface: a box no thicker than a few centimetres lying flat against something solid or the ground.
+        case decal
+        /// Nowhere further than `World.skin` from collision already there: adding it would change nothing.
+        case covered
+        /// Collides: as itself, or for a shape other than a box, as the boxes that fill it (`raster`).
+        case solid([AABB])
+    }
+
+    /// Settles something drawn that nobody said was solid or walk-through. It is solid: a case forgotten becomes something
+    /// to bump into, never a hole. But paint flat on a surface is a decal, and trim within reach of collision already
+    /// there needn't be added. Read-only, so it can run on many threads at once once the grid is built.
+    func settle(_ b: AABB, shape: CityShape = .box) -> Settled {
+        let size = b.max - b.min
+        let thin: Float = 0.05, flush: Float = 0.03
+        let near = Coverage(self, around: b, margin: World.skin + 0.05, level: true)
+        // Flat against a surface, across its thin side.
+        for axis in 0..<3 where size[axis] <= thin {
+            let u = (axis + 1) % 3, v = (axis + 2) % 3
+            for s in near.boxes {
+                guard Swift.min(s.max[u], b.max[u]) - Swift.max(s.min[u], b.min[u]) > 0,
+                      Swift.min(s.max[v], b.max[v]) - Swift.max(s.min[v], b.min[v]) > 0 else { continue }
+                if abs(s.max[axis] - b.min[axis]) <= flush || abs(s.min[axis] - b.max[axis]) <= flush { return .decal }
+            }
+            if axis == 1 {
+                let c = b.center
+                let ground = terrain?.height(c.x, c.z) ?? 0
+                if abs(ground - b.min.y) <= flush + 0.02 { return .decal }
+            }
+        }
+        // Covered: every point of it is within reach of collision.
+        if World.covered(b, near, inside: { World.inside(b, shape, $0) }) { return .covered }
+        return .solid(shape == .box ? [b] : World.raster(b) { World.inside(b, shape, $0) })
+    }
+
+    /// Whether a point is inside the shape a box is drawn as (`CityShape`).
+    static func inside(_ b: AABB, _ shape: CityShape, _ p: float3) -> Bool {
+        let s = simd_max(b.max - b.min, float3(repeating: 1e-6))
+        let u = simd_clamp((p - b.min) / s, float3(repeating: 0), float3(repeating: 1))
+        let x = u.x * 2 - 1, z = u.z * 2 - 1
+        switch shape {
+        case .box: return true
+        case .cylinder: return x * x + z * z <= 1.0001
+        case .dome: return x * x + u.y * u.y + z * z <= 1.0001
+        case .cone: return (x * x + z * z).squareRoot() <= 1.0001 - u.y
+        case .pyramid: return Swift.max(abs(x), abs(z)) <= 1.0001 - u.y
+        case .gableX: return u.y <= 1.0001 - abs(z)
+        case .gableZ: return u.y <= 1.0001 - abs(x)
+        case .wedgePX: return u.y <= 0.1201 + 0.88 * u.x
+        case .wedgeNX: return u.y <= 0.1201 + 0.88 * (1 - u.x)
+        case .wedgePZ: return u.y <= 0.1201 + 0.88 * u.z
+        case .wedgeNZ: return u.y <= 0.1201 + 0.88 * (1 - u.z)
+        }
+    }
+
+}
+
+extension World {
+    /// Settles a drawn shape given by what is inside it (`inside`, within `bounds`) the way `settle` does a box: covered,
+    /// or the boxes that fill it (`raster`).
+    func settle(bounds b: AABB, inside: (float3) -> Bool) -> Settled {
+        World.covered(b, Coverage(self, around: b, margin: World.skin + 0.05, level: true), inside: inside) ? .covered : .solid(World.raster(b, inside: inside))
+    }
+
+    /// Settles a drawn shape given as points on it and the boxes it collides as: covered when every point is within
+    /// reach of collision already there.
+    func settle(points: [float3], boxes: [AABB]) -> Settled {
+        guard var b = boxes.first else { return .covered }
+        // Nothing to look at: it collides.
+        if points.isEmpty { return .solid(boxes) }
+        for x in boxes { b = AABB(min: simd_min(b.min, x.min), max: simd_max(b.max, x.max)) }
+        let near = Coverage(self, around: b, margin: World.skin + 0.05, level: true)
+        return points.allSatisfy { near.covered($0, World.lookReach) } ? .covered : .solid(boxes)
+    }
+
+    /// Upright prisms as boxes: each cut into rows a little over a decimetre deep along z, each row as wide as the
+    /// prism is anywhere in it (so a thin slat turned on the slant still collides; it overshoots by a few centimetres at
+    /// most), rows alike joined.
+    static func boxes(of prisms: [Prism]) -> [AABB] {
+        var out: [AABB] = []
+        for p in prisms {
+            let b = p.bounds
+            let n = Swift.max(1, Int(((b.max.z - b.min.z) / 0.12).rounded(.up)))
+            let dz = (b.max.z - b.min.z) / Float(n)
+            var run: AABB?
+            for k in 0..<n {
+                let z0 = b.min.z + Float(k) * dz, z1 = z0 + dz
+                guard let (x0, x1) = p.extent(along: 0, from: z0 - 1e-4, to: z1 + 1e-4) else {
+                    if let r = run { out.append(r) }
+                    run = nil
+                    continue
+                }
+                if var r = run, abs(r.min.x - x0) < 0.03, abs(r.max.x - x1) < 0.03 {
+                    r.min.x = Swift.min(r.min.x, x0)
+                    r.max.x = Swift.max(r.max.x, x1)
+                    r.max.z = z1
+                    run = r
+                } else {
+                    if let r = run { out.append(r) }
+                    run = AABB(min: float3(x0, p.y0, z0), max: float3(x1, p.y1, z1))
+                }
+            }
+            if let r = run { out.append(r) }
+        }
+        return out
+    }
+
+    /// Points on upright prisms, one to the decimetre: across each prism's outline and up it, its corners and middle
+    /// included, so no part of it however thin is left out.
+    static func points(on prisms: [Prism]) -> [float3] {
+        var out: [float3] = []
+        for p in prisms {
+            let b = p.bounds
+            let ys = stride(from: p.y0, through: p.y1, by: Swift.max(World.lookStep, (p.y1 - p.y0) / 40)).map { $0 } + [p.y1]
+            var flat = p.points
+            let c = p.points.reduce(float2.zero, +) / Float(Swift.max(p.points.count, 1))
+            flat.append(c)
+            let nx = Swift.max(1, Int(((b.max.x - b.min.x) / World.lookStep).rounded(.up))), nz = Swift.max(1, Int(((b.max.z - b.min.z) / World.lookStep).rounded(.up)))
+            if nx * nz < 4000 {
+                for i in 0...nx {
+                    for k in 0...nz {
+                        let q = float2(b.min.x + (b.max.x - b.min.x) * Float(i) / Float(nx), b.min.z + (b.max.z - b.min.z) * Float(k) / Float(nz))
+                        if PropCollider.distance(q, to: p.points) == 0 { flat.append(q) }
+                    }
+                }
+            }
+            for y in ys { out += flat.map { float3($0.x, y, $0.y) } }
+        }
+        return out
+    }
+
+    /// Whether every point of a shape is within reach of collision: looked at every `skin` across, its edges and its
+    /// middle included (a shape so small no point of the grid falls in it is looked at in the middle). Something too
+    /// big to look over that closely isn't covered.
+    static func covered(_ b: AABB, _ near: Coverage, inside: (float3) -> Bool) -> Bool {
+        // Wholly within reach of one box (trim on a wall, a fitting on a cabinet): covered without looking further.
+        let r = World.lookReach
+        if near.boxes.contains(where: { s in
+            b.min.x >= s.min.x - r && b.max.x <= s.max.x + r && b.min.y >= s.min.y - r && b.max.y <= s.max.y + r
+                && b.min.z >= s.min.z - r && b.max.z <= s.max.z + r
+        }) { return true }
+        let step = World.lookStep
+        func across(_ lo: Float, _ hi: Float) -> [Float] {
+            let n = Swift.max(1, Int(((hi - lo) / step).rounded(.up)))
+            return (0...n).map { lo + (hi - lo) * Float($0) / Float(n) } + [(lo + hi) * 0.5]
+        }
+        let xs = across(b.min.x, b.max.x), zs = across(b.min.z, b.max.z), ys = across(b.min.y, b.max.y)
+        guard xs.count * zs.count * ys.count < 120_000 else { return false }
+        var any = false
+        for x in xs {
+            for z in zs {
+                for y in ys {
+                    let q = float3(x, y, z)
+                    guard inside(q) else { continue }
+                    any = true
+                    if !near.covered(q, World.lookReach) { return false }
+                }
+            }
+        }
+        return any || near.covered(b.center, World.lookReach)
+    }
+
+    /// Boxes filling a shape: cells a little over a decimetre across and 15 cm deep whose middles are inside it, joined
+    /// along x into runs, then runs alike in neighbouring rows and layers into one box, each then reaching out half a
+    /// cell across so that the shape's outside is inside them.
+    static func raster(_ b: AABB, inside: (float3) -> Bool) -> [AABB] {
+        // Fine enough to stay within a few centimetres of most things; coarser for a dome forty metres across.
+        let cell = Swift.max(0.12, Swift.max(b.max.x - b.min.x, b.max.z - b.min.z) / 100), layer = Swift.max(0.15, (b.max.y - b.min.y) / 80)
+        let nx = Swift.max(1, Int(((b.max.x - b.min.x) / cell).rounded(.up))), nz = Swift.max(1, Int(((b.max.z - b.min.z) / cell).rounded(.up)))
+        let ny = Swift.max(1, Int(((b.max.y - b.min.y) / layer).rounded(.up)))
+        guard nx * nz * ny <= 400_000 else { return [b] }
+        let dx = (b.max.x - b.min.x) / Float(nx), dz = (b.max.z - b.min.z) / Float(nz), dy = (b.max.y - b.min.y) / Float(ny)
+        var out: [AABB] = []
+        var previous: [SIMD2<Int32>: AABB] = [:]
+        for j in 0..<ny {
+            var thisLayer: [SIMD2<Int32>: AABB] = [:]
+            var rows: [[SIMD2<Int32>]] = []
+            for k in 0..<nz {
+                var runs: [SIMD2<Int32>] = []
+                var start = -1
+                for i in 0...nx {
+                    let solid = i < nx && inside(float3(b.min.x + (Float(i) + 0.5) * dx, b.min.y + (Float(j) + 0.5) * dy, b.min.z + (Float(k) + 0.5) * dz))
+                    if solid && start < 0 { start = i }
+                    if !solid && start >= 0 {
+                        runs.append(SIMD2(Int32(start), Int32(i)))
+                        start = -1
+                    }
+                }
+                rows.append(runs)
+            }
+            // Rows alike join along z.
+            var growing: [SIMD2<Int32>: (z0: Int, z1: Int)] = [:]
+            func close(_ r: SIMD2<Int32>, _ span: (z0: Int, z1: Int)) {
+                let box = AABB(min: float3(b.min.x + Float(r.x) * dx, b.min.y + Float(j) * dy, b.min.z + Float(span.z0) * dz),
+                               max: float3(b.min.x + Float(r.y) * dx, b.min.y + Float(j + 1) * dy, b.min.z + Float(span.z1) * dz))
+                thisLayer[SIMD2(Int32(span.z0) * 65536 + Int32(span.z1), r.x * 65536 + r.y)] = box
+            }
+            for k in 0..<nz {
+                let runs = Set(rows[k])
+                for (r, span) in growing where !runs.contains(r) {
+                    close(r, span)
+                    growing[r] = nil
+                }
+                for r in runs { if growing[r] == nil { growing[r] = (k, k + 1) } else { growing[r]!.z1 = k + 1 } }
+            }
+            for (r, span) in growing { close(r, span) }
+            // Boxes alike join upward.
+            for (key, box) in thisLayer {
+                if let below = previous[key] {
+                    thisLayer[key] = AABB(min: below.min, max: box.max)
+                }
+            }
+            for (key, box) in previous where thisLayer[key] == nil { out.append(box) }
+            previous = thisLayer
+        }
+        out += previous.values
+        // Too thin for any cell's middle to fall in it: the whole of it. Otherwise each box reaches out half a cell
+        // across, so that it is the shape's outside that collides, never a little inside it.
+        guard !out.isEmpty else { return [b] }
+        return out.map { r in
+            AABB(min: float3(Swift.max(b.min.x, r.min.x - dx * 0.5), r.min.y, Swift.max(b.min.z, r.min.z - dz * 0.5)),
+                 max: float3(Swift.min(b.max.x, r.max.x + dx * 0.5), r.max.y, Swift.min(b.max.z, r.max.z + dz * 0.5)))
+        }
     }
 }

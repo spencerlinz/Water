@@ -194,6 +194,8 @@ struct CityBox {
     /// For a facade: the height the window pattern is worked out against, if not the box's own (a house's walls
     /// stop under its roof, but its windows are placed as if they ran on to a parapet).
     var facadeTop: Float = 0
+    /// Why it may be walked through, when it may (`WalkThrough`).
+    var walk: WalkThrough?
 
     static let solid: UInt8 = 1
     static let noBottom: UInt8 = 2
@@ -220,6 +222,8 @@ struct CityBeam {
     var radius: Float
     var mat: CityMat
     var tint: UInt8
+    /// Why it may be passed through, when it may: otherwise it collides (`CityModel.addCollision`).
+    var walk: WalkThrough?
 }
 
 struct CityTree {
@@ -241,6 +245,8 @@ struct CityProp {
     var paint: UInt8 = 0
     /// `CityProp.interior` for a prop indoors (less sky light reaches it, drawn only close).
     var flags: UInt8 = 0
+    /// Why it may be walked through, when it may: otherwise it collides as its shape (`CityModel.addCollision`).
+    var walk: WalkThrough?
 
     static let interior: UInt8 = 1
     /// Car paints, linear RGB: white, silver, graphite, black, red, blue, green, tan, yellow, orange, maroon, sky blue,
@@ -604,9 +610,22 @@ final class CityModel {
         float4x4(translation: t.position) * float4x4(rotationY: t.yaw) * float4x4(scale: float3(repeating: t.scale))
     }
 
-    /// Registers all collision with a world: every solid box, and a trunk for each tree, and its leaves for sight.
+    /// Whether a box is collision from the start: marked solid, or collision only. What else is drawn close up is
+    /// settled when the collision is registered (`addCollision`).
+    static func collides(_ b: CityBox) -> Bool { b.flags & CityBox.solid != 0 }
+
+    /// Drawn close up, so solid unless it may be walked through: not a building's outside as drawn from far off
+    /// (`shell`; close up its walls and insides are drawn instead), nor collision only.
+    static func drawnClose(_ b: CityBox) -> Bool { b.flags & (CityBox.hidden | CityBox.shell) == 0 }
+
+    /// Why a box may be walked through, if it may.
+    static func walkThrough(_ b: CityBox) -> WalkThrough? { b.walk }
+
+    /// Registers all collision with a world: every solid box, a trunk for each tree and its leaves for sight; then
+    /// everything else drawn close up, which is solid unless it is walk-through (`World.settle`): the builders' `solid`
+    /// only says what counts as in the way while the city is laid out.
     func addCollision(to world: World) {
-        for b in boxes where b.flags & CityBox.solid != 0 {
+        for b in boxes where CityModel.collides(b) {
             world.addSolid(b.aabb, metal: b.mat.isMetal)
         }
         for t in trees {
@@ -615,6 +634,237 @@ final class CityModel {
             let r = trunk.radius * t.scale, h = trunk.height * t.scale
             world.addSolid(AABB(min: t.position - float3(r, 0.3, r), max: t.position + float3(r, h, r)))
         }
+        let t0 = Date()
+        let rest = boxes.indices.filter { !CityModel.collides(boxes[$0]) && CityModel.drawnClose(boxes[$0]) && boxes[$0].walk == nil }
+        _ = world.overlaps(AABB(min: .zero, max: .zero))  // the grid, built before the threads share it
+        var settled = [World.Settled](repeating: .covered, count: rest.count)
+        let boxes = self.boxes
+        settled.withUnsafeMutableBufferPointer { out in
+            DispatchQueue.concurrentPerform(iterations: (rest.count + 511) / 512) { c in
+                for k in (c * 512)..<Swift.min(rest.count, (c + 1) * 512) {
+                    let b = boxes[rest[k]]
+                    out[k] = world.settle(b.aabb, shape: b.shape)
+                }
+            }
+        }
+        var added = 0, decals = 0
+        // Beams, a short length at a time; props as the shapes they are drawn; the facades' trim and fittings.
+        var shapes: [(bounds: AABB, inside: (float3) -> Bool, metal: Bool)] = []
+        // Beams and the upright props: points on them and the boxes they collide as.
+        var pieces: [(points: [float3], boxes: [AABB], metal: Bool)] = []
+        for beam in beams where beam.walk == nil {
+            let d = beam.b - beam.a
+            let n = Swift.max(1, Int((length(d) / 0.25).rounded(.up)))
+            let r = beam.radius
+            // Round the rod as well as along it: across its thickness, as well as down the middle.
+            let axis = normalize(d)
+            let side = normalize(abs(axis.y) < 0.9 ? cross(axis, float3(0, 1, 0)) : cross(axis, float3(1, 0, 0)))
+            let up = cross(axis, side)
+            let round = (0..<8).map { k -> float3 in
+                let a = Float(k) * .pi / 4
+                return (side * cos(a) + up * sin(a)) * r
+            }
+            for k in 0..<n {
+                let a = beam.a + d * (Float(k) / Float(n)), c = beam.a + d * (Float(k + 1) / Float(n))
+                var pts: [float3] = []
+                // A rod thicker than a few centimetres always collides: points round it can't say its middle is covered.
+                guard r <= 0.06 else {
+                    pieces.append(([], [AABB(min: simd_min(a, c) - r, max: simd_max(a, c) + r)], beam.mat.isMetal))
+                    continue
+                }
+                let steps = Swift.max(1, Int((length(c - a) / World.lookStep).rounded(.up)))
+                for s in 0...steps {
+                    let q = a + (c - a) * (Float(s) / Float(steps))
+                    pts.append(q)
+                    pts += round.map { q + $0 }
+                }
+                pieces.append((pts, [AABB(min: simd_min(a, c) - r, max: simd_max(a, c) + r)], beam.mat.isMetal))
+            }
+        }
+        let t1 = Date()
+        // Each model's shape fitted once, all at the same time.
+        let names = Array(Set(props.filter { $0.walk == nil }.map { propModels[Int($0.model)] }))
+        DispatchQueue.concurrentPerform(iterations: names.count) { k in _ = CityModel.localShape(names[k]) }
+        let fitted = Date().timeIntervalSince(t1)
+        for i in props.indices where props[i].walk == nil {
+            if let upright = uprightProp(i) {
+                pieces.append((World.points(on: upright), World.boxes(of: upright), false))
+            } else if let d = drawnProp(i) {
+                shapes.append((d.bounds, d.inside, false))
+            }
+        }
+        if let set = facades {
+            for piece in set.pieces {
+                guard let d = FacadeShapes.collider(piece) else { continue }
+                shapes.append((d.bounds, d.inside, true))
+            }
+            for fb in set.boxes {
+                let box = AABB(min: fb.min, max: fb.max)
+                shapes.append((box, { _ in true }, fb.mat.isMetal))
+            }
+        }
+        var shaped = [World.Settled](repeating: .covered, count: shapes.count)
+        shaped.withUnsafeMutableBufferPointer { out in
+            DispatchQueue.concurrentPerform(iterations: (shapes.count + 255) / 256) { c in
+                for k in (c * 256)..<Swift.min(shapes.count, (c + 1) * 256) { out[k] = world.settle(bounds: shapes[k].bounds, inside: shapes[k].inside) }
+            }
+        }
+        var pieced = [World.Settled](repeating: .covered, count: pieces.count)
+        pieced.withUnsafeMutableBufferPointer { out in
+            DispatchQueue.concurrentPerform(iterations: (pieces.count + 255) / 256) { c in
+                for k in (c * 256)..<Swift.min(pieces.count, (c + 1) * 256) { out[k] = world.settle(points: pieces[k].points, boxes: pieces[k].boxes) }
+            }
+        }
+        var shapeBoxes = 0
+        for (k, s) in pieced.enumerated() {
+            if case .solid(let parts) = s {
+                for p in parts { world.addSolid(p, metal: pieces[k].metal) }
+                shapeBoxes += parts.count
+            }
+        }
+        for (k, s) in shaped.enumerated() {
+            if case .solid(let parts) = s {
+                for p in parts { world.addSolid(p, metal: shapes[k].metal) }
+                shapeBoxes += parts.count
+            }
+        }
+        print(String(format: "collision: %d beams, props and facade pieces, %d boxes of collision added (%d prop models fitted in %.2f s), in %.2f s",
+                     shapes.count + pieces.count, shapeBoxes, names.count, fitted, Date().timeIntervalSince(t1)))
+        for (k, i) in rest.enumerated() {
+            switch settled[k] {
+            case .decal:
+                self.boxes[i].walk = .decal
+                decals += 1
+            case .covered: break
+            case .solid(let parts):
+                for p in parts { world.addSolid(p, metal: boxes[i].mat.isMetal) }
+                added += parts.count
+            }
+        }
+        print(String(format: "collision: %d boxes drawn close up and not marked solid: %d decals, %d within reach of collision, %d boxes of collision added, in %.2f s",
+                     rest.count, decals, rest.count - decals - settled.filter { if case .solid = $0 { return true } else { return false } }.count, added,
+                     Date().timeIntervalSince(t0)))
+    }
+}
+
+extension CityModel {
+    /// The city's props drawn by the vegetation as its limestone scans, in place of their own models.
+    static let scanned: [String: String] = {
+        guard let rocks = VegetationLoader.manifest("scans.json")?["rocks"] as? [String: [String: Any]] else { return [:] }
+        var out: [String: String] = [:]
+        for (name, r) in rocks { if let lod = r["lod1"] as? String ?? r["lod0"] as? String { out[name] = lod } }
+        for (old, new) in ["fr_rock_a": "ls_rock_a", "fr_rock_b": "ls_rock_b", "fr_rock_c": "ls_rock_c"] where out[new] != nil { out[old] = out[new] }
+        return out
+    }()
+
+    /// The shape of the model drawn for a prop, in its own frame: prisms fitted to it (`PropCollider`).
+    static func localShape(_ name: String) -> [Prism] {
+        if let scan = scanned[name] { return PropCollider.fit(key: "scan:" + scan, triangles: ShapeReader.scan(scan)) }
+        return PropCollider.fit(key: "model:" + name, triangles: ShapeReader.model(name))
+    }
+
+    /// A prop that stands upright as drawn (not a leaning ledge): its prisms in the world.
+    func uprightProp(_ i: Int) -> [Prism]? {
+        let p = props[i]
+        let name = propModels[Int(p.model)]
+        if CityModel.scanned[name] != nil { return nil }
+        let m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: p.stretch * p.scale)
+        return CityModel.localShape(name).map { pr in
+            Prism(points: pr.points.map { let w = m.transformPoint(float3($0.x, 0, $0.y)); return float2(w.x, w.z) },
+                  y0: m.transformPoint(float3(0, pr.y0, 0)).y, y1: m.transformPoint(float3(0, pr.y1, 0)).y)
+        }
+    }
+
+    /// A prop as it is drawn: prisms fitted to the model drawn for it (`PropCollider`, in the model's own frame), the
+    /// transform it is drawn with (a limestone ledge leaned down its slope as `RockSeat` seats it), its bounds, and
+    /// whether a point is inside it. Collision and `--leak-report` both go by this.
+    func drawnProp(_ i: Int) -> (bounds: AABB, inside: (float3) -> Bool)? {
+        let p = props[i]
+        let name = propModels[Int(p.model)]
+        let local = CityModel.localShape(name)
+        let m: float4x4
+        if CityModel.scanned[name] != nil {
+            let pitch = RockSeat.tilt(name, p.position.x, p.position.z, yaw: p.yaw, scale: p.scale) { self.groundAt($0, $1) }
+            m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(rotationX: pitch) * float4x4(scale: float3(repeating: p.scale))
+        } else {
+            m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: p.stretch * p.scale)
+        }
+        guard !local.isEmpty else { return nil }
+        var lo = float3(repeating: .greatestFiniteMagnitude), hi = -lo
+        for pr in local {
+            for c in pr.points {
+                for y in [pr.y0, pr.y1] {
+                    let w = m.transformPoint(float3(c.x, y, c.y))
+                    lo = simd_min(lo, w)
+                    hi = simd_max(hi, w)
+                }
+            }
+        }
+        let inv = m.inverse
+        return (AABB(min: lo, max: hi), { q in
+            let l = inv.transformPoint(q)
+            return local.contains { $0.y0 <= l.y && $0.y1 >= l.y && PropCollider.distance(float2(l.x, l.z), to: $0.points) == 0 }
+        })
+    }
+}
+
+/// The facade kit's pieces as collision: the box each fills in its own frame, read from the kit's file (no device needed),
+/// placed as the piece is. Windows and doors fill openings meant to be climbed and walked through, so they don't count.
+enum FacadeShapes {
+    static let bounds: [FacadeModule: AABB] = {
+        let file = AssetPath.root.appendingPathComponent("models/facade_kit/facade_kit.gltf")
+        guard let data = try? Data(contentsOf: file), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
+        let accessors = json["accessors"] as? [[String: Any]] ?? []
+        let meshes = json["meshes"] as? [[String: Any]] ?? []
+        var byName: [String: Int] = [:]
+        for n in json["nodes"] as? [[String: Any]] ?? [] { if let name = n["name"] as? String, let mesh = n["mesh"] as? Int { byName[name] = mesh } }
+        var out: [FacadeModule: AABB] = [:]
+        for m in FacadeModule.allCases {
+            guard let mesh = byName[m.node] else { continue }
+            var lo = float3(repeating: .greatestFiniteMagnitude), hi = -lo
+            for prim in meshes[mesh]["primitives"] as? [[String: Any]] ?? [] {
+                guard let a = (prim["attributes"] as? [String: Int])?["POSITION"], let mn = accessors[a]["min"] as? [NSNumber],
+                      let mx = accessors[a]["max"] as? [NSNumber], mn.count == 3, mx.count == 3 else { continue }
+                lo = simd_min(lo, float3(mn[0].floatValue, mn[1].floatValue, mn[2].floatValue))
+                hi = simd_max(hi, float3(mx[0].floatValue, mx[1].floatValue, mx[2].floatValue))
+            }
+            if lo.x <= hi.x { out[m] = AABB(min: lo, max: hi) }
+        }
+        return out
+    }()
+
+    /// Fills an opening: walked or climbed through (`--leak-report` lists them as such).
+    static func opening(_ m: FacadeModule) -> WalkThrough? {
+        switch m {
+        case .winSash, .winSashPair, .winPlain, .winPlainPair, .winSteel, .winSteelWide, .rsWindowCurtain: return .window
+        case .doorClassic, .doorSteel, .rsDoorCurtain: return .doorway
+        default: return nil
+        }
+    }
+
+    /// A piece's collision: its box placed as it is, or for a fire escape's stair a slope of steps up the way it climbs.
+    static func collider(_ piece: FacadePiece) -> (bounds: AABB, inside: (float3) -> Bool)? {
+        guard opening(piece.module) == nil, var b = bounds[piece.module] else { return nil }
+        b.max.y = Swift.min(b.max.y, piece.clipTop)
+        guard b.max.y > b.min.y else { return nil }
+        var lo = float3(repeating: .greatestFiniteMagnitude), hi = -lo
+        for k in 0..<8 {
+            let c = float3(k & 1 == 0 ? b.min.x : b.max.x, k & 2 == 0 ? b.min.y : b.max.y, k & 4 == 0 ? b.min.z : b.max.z)
+            let w = piece.world(c)
+            lo = simd_min(lo, w)
+            hi = simd_max(hi, w)
+        }
+        let world = AABB(min: lo, max: hi)
+        guard piece.module == .feStairs else { return (world, { _ in true }) }
+        // The flight climbs along its own +x, from its foot at the low end to the deck above.
+        let o = piece.origin, r = piece.face.right * piece.scale.x
+        let x0 = b.min.x, x1 = b.max.x, y0 = b.min.y, y1 = b.max.y
+        return (world, { q in
+            let along = dot(q - o, r) / Swift.max(dot(r, r), 1e-6)
+            let f = simd_clamp((along - x0) / Swift.max(x1 - x0, 1e-3), 0, 1)
+            let height = (q.y - o.y) / Swift.max(piece.scale.y, 1e-3)
+            return height <= y0 + (y1 - y0) * f + 0.15 && height >= y0 + (y1 - y0) * f - 0.6
+        })
     }
 }
 

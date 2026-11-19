@@ -80,7 +80,12 @@ final class TextureLibrary {
         return t
     }
 
+    /// Shapes only: every picture is the plain stand-in and nothing is read from disk (for checks that need a model's
+    /// triangles and nothing else, such as `--leak-report`).
+    var geometryOnly = false
+
     func load(_ url: URL, srgb: Bool) -> MTLTexture {
+        if geometryOnly { return srgb ? white : flatNormal }
         let key = url.path + (srgb ? "#s" : "#l")
         lock.lock()
         if let t = cache[key] { lock.unlock(); return t }
@@ -117,7 +122,7 @@ final class TextureLibrary {
 /// lowest point at y = 0, which makes placing props in the map straightforward.
 enum GLTFLoader {
     /// Poly Haven weapon scans lay out spare parts and alternate variants beside the main mesh.
-    private static let excludedNodes: [String: [String]] = [
+    static let excluded: [String: [String]] = [
         "service_pistol": ["_b", "magazine", "bullet"],
         "bolt_action_rifle_7_62": ["bolt_b", "bullet"],
     ]
@@ -245,7 +250,7 @@ enum GLTFLoader {
 
         func visit(_ index: Int, _ parent: float4x4) {
             let n = nodes[index]
-            if let nodeName = n["name"] as? String, let skip = excludedNodes[name], skip.contains(where: { nodeName.contains($0) }) {
+            if let nodeName = n["name"] as? String, let skip = excluded[name], skip.contains(where: { nodeName.contains($0) }) {
                 return
             }
             let world = parent * nodeMatrix(n)
@@ -379,5 +384,135 @@ final class ModelLibrary {
         let made = changed ? Model(name: key, vertexBuffer: base.vertexBuffer, indexBuffer: base.indexBuffer, submeshes: submeshes, bounds: base.bounds) : base
         cache[key] = made
         return made
+    }
+}
+
+/// Models' triangles read on the CPU alone, for collision: no device, no textures. The game's own models (`models/<name>`)
+/// come flattened and re-based exactly as `GLTFLoader.load` does it; the vegetation's scans (`vegetation/...`) as
+/// `VegMesh.load` reads them, the first mesh as it stands.
+enum ShapeReader {
+    typealias Tri = (float3, float3, float3)
+
+    private static func parse(_ file: URL) -> (json: [String: Any], buffers: [Data])? {
+        guard let data = try? Data(contentsOf: file), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        let dir = file.deletingLastPathComponent()
+        let buffers = (json["buffers"] as? [[String: Any]] ?? []).map { b -> Data in
+            guard let uri = b["uri"] as? String else { return Data() }
+            if uri.hasPrefix("data:"), let comma = uri.firstIndex(of: ",") { return Data(base64Encoded: String(uri[uri.index(after: comma)...])) ?? Data() }
+            return (try? Data(contentsOf: dir.appendingPathComponent(uri.removingPercentEncoding ?? uri))) ?? Data()
+        }
+        return (json, buffers)
+    }
+
+    private static func reader(_ json: [String: Any], _ buffers: [Data]) -> (floats: (Int) -> [float3], indices: (Int) -> [UInt32]) {
+        let views = json["bufferViews"] as? [[String: Any]] ?? []
+        let accessors = json["accessors"] as? [[String: Any]] ?? []
+        func floats(_ i: Int) -> [float3] {
+            let acc = accessors[i], view = views[acc["bufferView"] as! Int]
+            let count = acc["count"] as! Int
+            let bytes = buffers[view["buffer"] as? Int ?? 0]
+            let offset = (view["byteOffset"] as? Int ?? 0) + (acc["byteOffset"] as? Int ?? 0)
+            let stride = (view["byteStride"] as? Int) ?? 12
+            guard count > 0, offset + (count - 1) * stride + 12 <= bytes.count else { return [] }
+            return bytes.withUnsafeBytes { raw in
+                (0..<count).map { k in
+                    float3(raw.loadUnaligned(fromByteOffset: offset + k * stride, as: Float.self),
+                           raw.loadUnaligned(fromByteOffset: offset + k * stride + 4, as: Float.self),
+                           raw.loadUnaligned(fromByteOffset: offset + k * stride + 8, as: Float.self))
+                }
+            }
+        }
+        func indices(_ i: Int) -> [UInt32] {
+            let acc = accessors[i], view = views[acc["bufferView"] as! Int]
+            let count = acc["count"] as! Int
+            let bytes = buffers[view["buffer"] as? Int ?? 0]
+            let offset = (view["byteOffset"] as? Int ?? 0) + (acc["byteOffset"] as? Int ?? 0)
+            let type = acc["componentType"] as? Int ?? 5125
+            let size = type == 5125 ? 4 : type == 5123 ? 2 : 1
+            guard offset + count * size <= bytes.count else { return [] }
+            return bytes.withUnsafeBytes { raw in
+                (0..<count).map { k in
+                    switch type {
+                    case 5125: return raw.loadUnaligned(fromByteOffset: offset + k * 4, as: UInt32.self)
+                    case 5123: return UInt32(raw.loadUnaligned(fromByteOffset: offset + k * 2, as: UInt16.self))
+                    default: return UInt32(raw.loadUnaligned(fromByteOffset: offset + k, as: UInt8.self))
+                    }
+                }
+            }
+        }
+        return (floats, indices)
+    }
+
+    /// Read each time: the shapes fitted to them are what is kept (`PropCollider.fit`).
+    private static func cached(_ key: String, _ make: () -> [Tri]) -> [Tri] { make() }
+
+    /// One of the game's models, as `GLTFLoader.load` places it: its XZ middle at the origin, its lowest point at y = 0.
+    static func model(_ name: String) -> [Tri] {
+        cached("model:" + name) {
+            guard let (json, buffers) = parse(AssetPath.root.appendingPathComponent("models/\(name)/\(name).gltf")) else { return [] }
+            let read = reader(json, buffers)
+            let meshes = json["meshes"] as? [[String: Any]] ?? []
+            let nodes = json["nodes"] as? [[String: Any]] ?? []
+            var points: [float3] = []
+            var tris: [(Int, Int, Int)] = []
+            func matrix(_ n: [String: Any]) -> float4x4 {
+                if let m = n["matrix"] as? [NSNumber], m.count == 16 {
+                    let f = m.map { $0.floatValue }
+                    return float4x4(columns: (float4(f[0], f[1], f[2], f[3]), float4(f[4], f[5], f[6], f[7]),
+                                              float4(f[8], f[9], f[10], f[11]), float4(f[12], f[13], f[14], f[15])))
+                }
+                var out = float4x4.identity
+                if let t = n["translation"] as? [NSNumber], t.count == 3 { out = out * float4x4(translation: float3(t[0].floatValue, t[1].floatValue, t[2].floatValue)) }
+                if let r = n["rotation"] as? [NSNumber], r.count == 4 {
+                    out = out * float4x4(simd_quatf(ix: r[0].floatValue, iy: r[1].floatValue, iz: r[2].floatValue, r: r[3].floatValue))
+                }
+                if let s = n["scale"] as? [NSNumber], s.count == 3 { out = out * float4x4(scale: float3(s[0].floatValue, s[1].floatValue, s[2].floatValue)) }
+                return out
+            }
+            func visit(_ i: Int, _ parent: float4x4) {
+                let n = nodes[i]
+                if let nodeName = n["name"] as? String, let skip = GLTFLoader.excluded[name], skip.contains(where: { nodeName.contains($0) }) { return }
+                let world = parent * matrix(n)
+                if let mi = n["mesh"] as? Int {
+                    for prim in meshes[mi]["primitives"] as? [[String: Any]] ?? [] {
+                        guard let pa = (prim["attributes"] as? [String: Int])?["POSITION"] else { continue }
+                        let base = points.count
+                        points += read.floats(pa).map { world.transformPoint($0) }
+                        let n = UInt32(points.count - base)
+                        let idx = (prim["indices"] as? Int).map(read.indices) ?? (0..<n).map { $0 }
+                        for k in stride(from: 0, to: idx.count - 2, by: 3) where idx[k] < n && idx[k + 1] < n && idx[k + 2] < n {
+                            tris.append((base + Int(idx[k]), base + Int(idx[k + 1]), base + Int(idx[k + 2])))
+                        }
+                    }
+                }
+                for c in n["children"] as? [Int] ?? [] { visit(c, world) }
+            }
+            let scenes = json["scenes"] as? [[String: Any]] ?? []
+            let roots = (scenes.isEmpty ? nil : scenes[json["scene"] as? Int ?? 0]["nodes"] as? [Int]) ?? Array(0..<nodes.count)
+            for r in roots { visit(r, .identity) }
+            guard !points.isEmpty else { return [] }
+            var mn = float3(repeating: .greatestFiniteMagnitude), mx = -mn
+            for p in points { mn = simd_min(mn, p); mx = simd_max(mx, p) }
+            let shift = float3(-(mn.x + mx.x) * 0.5, -mn.y, -(mn.z + mx.z) * 0.5)
+            return tris.map { (points[$0.0] + shift, points[$0.1] + shift, points[$0.2] + shift) }
+        }
+    }
+
+    /// A vegetation scan (`vegetation/<relative>`), the first mesh as it stands.
+    static func scan(_ relative: String) -> [Tri] {
+        cached("scan:" + relative) {
+            guard let (json, buffers) = parse(AssetPath.root.appendingPathComponent("vegetation").appendingPathComponent(relative)),
+                  let prims = ((json["meshes"] as? [[String: Any]])?.first)?["primitives"] as? [[String: Any]] else { return [] }
+            let read = reader(json, buffers)
+            var out: [Tri] = []
+            for prim in prims {
+                guard let pa = (prim["attributes"] as? [String: Int])?["POSITION"], let ia = prim["indices"] as? Int else { continue }
+                let p = read.floats(pa), idx = read.indices(ia)
+                for k in stride(from: 0, to: idx.count - 2, by: 3) where Int(idx[k]) < p.count && Int(idx[k + 1]) < p.count && Int(idx[k + 2]) < p.count {
+                    out.append((p[Int(idx[k])], p[Int(idx[k + 1])], p[Int(idx[k + 2])]))
+                }
+            }
+            return out
+        }
     }
 }

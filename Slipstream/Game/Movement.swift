@@ -570,7 +570,7 @@ extension Game {
             if let t = world.terrain, abs(t.height(spot.x, spot.z) - top) < 0.02, t.normal(spot.x, spot.z).y < Terrain.standable { continue }
             let dest = float3(spot.x, top + 0.002, spot.z)
             let room = AABB(min: dest + float3(-hw + 0.02, 0.02, -hw + 0.02), max: dest + float3(hw - 0.02, Body.crouchHeight, hw - 0.02))
-            guard !world.overlaps(room) else { continue }
+            guard !world.overlaps(room), world.withinEdge(room) else { continue }
             // Nothing above them on the way up.
             let column = AABB(min: float3(s.pos.x - hw + 0.03, feet + 0.2, s.pos.z - hw + 0.03),
                               max: float3(s.pos.x + hw - 0.03, top + Body.crouchHeight, s.pos.z + hw - 0.03))
@@ -675,8 +675,21 @@ extension Game {
                 if let (lo, hi) = p.extent(along: axis, from: box.min[other], to: box.max[other]) { block(lo, hi) }
             }
         }
+        // The map's edge, from the ground to the sky.
+        if axis != 1, let k = world.keepIn {
+            block(k.max[axis], .greatestFiniteMagnitude)
+            block(-.greatestFiniteMagnitude, k.min[axis])
+        }
         s.pos[axis] += allowed
         return (allowed, hit)
+    }
+
+    /// Whether a soldier is up against the map's edge on the side they were moving toward (`sign` +1 or -1 along x or
+    /// z): stopped there, but not by a wall to kick off or climb.
+    private func atEdge(_ s: Soldier, axis: Int, sign: Float) -> Bool {
+        guard let k = world.keepIn else { return false }
+        let b = s.box
+        return sign > 0 ? b.max[axis] >= k.max[axis] - 0.01 : b.min[axis] <= k.min[axis] + 0.01
     }
 
     private func moveHorizontal(_ s: Soldier, delta: float3) -> float3 {
@@ -734,6 +747,11 @@ extension Game {
         }
         var blocked = float3.zero
         for axis in [0, 2] where delta[axis] != 0 && abs(moved[axis]) < abs(delta[axis]) * 0.5 {
+            // Stopped by the map's edge: no wall there.
+            if atEdge(s, axis: axis, sign: delta[axis] > 0 ? 1 : -1) {
+                s.vel[axis] = 0
+                continue
+            }
             blocked[axis] = delta[axis] > 0 ? -1 : 1
         }
         if blocked != .zero {

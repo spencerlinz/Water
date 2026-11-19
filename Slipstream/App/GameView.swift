@@ -249,6 +249,14 @@ final class GameView: MTKView, MTKViewDelegate {
     private var lastResult: (text: String, winner: Team?) = ("", nil)
     /// Seconds since a royale ended, and the squad on show then.
     private var royaleEndAge: Float = 0
+    /// The game master: what it has made up next, the match of its now being played, and how long the player has
+    /// been out of a royale that goes on without them.
+    private var gameMaster = GameMaster()
+    private var gameMasterNext: GameMaster.Plan?
+    private var gameMasterPlaying: GameMaster.Plan?
+    private var gameMasterOutTime: Float = 0
+    /// Seconds after the player's royale squad is out before the game master moves on.
+    private static let gameMasterOutWait: Float = 10
     private var showcasedSquad: Int?
     /// Why the player isn't on the team they asked for.
     private var lobbyNotice = ""
@@ -382,6 +390,10 @@ final class GameView: MTKView, MTKViewDelegate {
         if game.matchOver && code == kVK_Return {
             // In an online match only the host can send everyone back.
             if game.role != .client && game.matchResultsShowing { returnToLobby() }
+            return
+        }
+        if code == kVK_Return && gameMasterOut {
+            returnToLobby()
             return
         }
         if code == kVK_Return && chatAvailable {
@@ -716,6 +728,10 @@ final class GameView: MTKView, MTKViewDelegate {
             if game.role != .client && game.matchResultsShowing { returnToLobby() }
             return
         }
+        if b == .a && gameMasterOut {
+            returnToLobby()
+            return
+        }
         if hud.showBuy {
             held.remove(code)
             buyCenter.pad(b)
@@ -852,11 +868,16 @@ final class GameView: MTKView, MTKViewDelegate {
     }
 
     private func beginPlaying() {
+        beginPlaying(with: gameMasterPlaying.map { apply($0, to: settings) } ?? settings, skill: gameMasterPlaying?.royaleSkill ?? 0.6)
+    }
+
+    private func beginPlaying(with settings: MatchSettings, skill: Float) {
         game.settings = settings
+        gameMasterOutTime = 0
         if game.map.royale != nil {
             // The big maps are always a battle royale: the player and the bots chosen in the lobby, in squads of the
             // size chosen there (the last one or two short), the player leading the first; or solo.
-            game.setupRoyale(player: character, name: playerName, size: settings.royaleSquadSize, players: 1 + settings.royaleBots)
+            game.setupRoyale(player: character, name: playerName, size: settings.royaleSquadSize, players: 1 + settings.royaleBots, skill: skill)
             aimAssist.reset()
             presenter.showMenuCamera = false
             screen = .playing
@@ -1027,6 +1048,13 @@ final class GameView: MTKView, MTKViewDelegate {
         checkOnlineState()
         // The host decides when it's over. A client follows when the host says so.
         if netClient == nil && inMatch && game.resultsTime >= Game.resultsHoldTime { returnToLobby() }
+        // Under the game master, a royale the player is out of moves on to the next match after a little while.
+        if gameMasterOut && screen == .playing {
+            gameMasterOutTime += dt
+            if gameMasterOutTime >= GameView.gameMasterOutWait { returnToLobby() }
+        } else {
+            gameMasterOutTime = 0
+        }
     }
 
     /// Voice: the microphone is open only while the talk key is held in a game with other people in it. What it hears
@@ -1162,7 +1190,8 @@ final class GameView: MTKView, MTKViewDelegate {
         hud.chatDraft = chatInput
         presenter.showLineUp = screen == .characters
         updateRoyaleShowcase(dt: dt)
-        if view.drawableSize.height > 0 { presenter.lineUpAspect = Float(view.drawableSize.width / view.drawableSize.height) }
+        let sizePx = offscreenSize ?? view.drawableSize
+        if sizePx.height > 0 { presenter.lineUpAspect = Float(sizePx.width / sizePx.height) }
 
         // The buy center frees the pointer to be used while it's open.
         if let opened = buyCenter.sync(open: screen == .playing && hud.showBuy, dt: dt) {
@@ -1198,7 +1227,6 @@ final class GameView: MTKView, MTKViewDelegate {
             audio.setWater(babble: nil, roar: nil, dt: dt)
         }
 
-        let sizePx = view.drawableSize
         let w = Int(sizePx.width), h = Int(sizePx.height)
         guard w > 0, h > 0 else { return }
         let ui = renderer.ui
@@ -1223,7 +1251,15 @@ final class GameView: MTKView, MTKViewDelegate {
         case .locker:
             drawLocker(ui, dt: dt)
         case .playing:
+            hud.afterMatch = gameMasterPlaying != nil ? "Next match" : "Back to the lobby"
             hud.draw(ui, dt: dt, cameraYaw: f.yaw)
+            if gameMasterOut {
+                let left = Int(ceil(Swift.max(GameView.gameMasterOutWait - gameMasterOutTime, 0)))
+                let who = game.royale?.solo == true ? "YOU'RE OUT" : "YOUR SQUAD IS OUT"
+                let note = "\(who), #\(game.player.kit.placement).  NEXT MATCH IN \(left)  -  press Enter to go now"
+                ui.rect(0, ui.size.y - 66, ui.size.x, 40, float4(0, 0, 0, 0.55))
+                ui.text(note, ui.size.x * 0.5, ui.size.y - 58, size: 20, color: float4(1, 0.82, 0.35, 1), align: .center)
+            }
             buyCenter.mouse = mouseUI * ui.size
             buyCenter.clicked = clicked
             buyCenter.usingController = usingController
@@ -1242,10 +1278,48 @@ final class GameView: MTKView, MTKViewDelegate {
         padActivate = false
 
         guard let cb = renderer.render(frame: f, width: w, height: h) else { return }
-        if let d = currentDrawable {
+        if offscreenSize == nil, let d = currentDrawable {
             renderer.present(cb, to: d)
         }
         cb.commit()
+        if offscreenSize != nil { cb.waitUntilCompleted() }
+    }
+
+    /// Set to draw frames without a window, for pictures of the menus.
+    private var offscreenSize: CGSize?
+
+    /// `--lobby-shots <dir>`: the new-game screen for each kind of match and for the game master, drawn offscreen.
+    /// Nothing is saved: it plays as the self-test does.
+    func lobbyShots(directory: String) {
+        selfTesting = true
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        offscreenSize = CGSize(width: 1920, height: 1080)
+        screen = .lobby
+        presenter.showMenuCamera = true
+        let shots: [(String, () -> Void)] = [
+            ("lobby_charge", { self.pickKind(.charge); self.pickMap(.map(.saltline)) }),
+            ("lobby_territory", { self.pickKind(.territory) }),
+            ("lobby_royale", { self.pickKind(.royale) }),
+            ("lobby_royale_random", { self.pickMap(.random) }),
+            ("lobby_gamemaster", {
+                self.settings.gameMaster = true
+                self.gameMasterNext = self.gameMaster.next(playerTeam: self.character.team)
+            }),
+        ]
+        for (name, set) in shots {
+            set()
+            for _ in 0..<3 { draw(in: self) }
+            renderer.savePNG(to: "\(directory)/\(name).png")
+            print("\(name): \(game.map.id.rawValue)")
+        }
+        // The game master's next few picks, to see the mix.
+        var master = GameMaster()
+        for i in 0..<12 {
+            let plan = master.next(playerTeam: character.team)
+            master.begin(plan)
+            master.record(plan, won: i % 3 != 2, place: plan.kind == .royale ? Float(i % 4) / 4 : nil)
+            print(String(format: "game master %2d: %@  -  %@  (challenge %.2f)", i + 1, plan.title, plan.detail(playerTeam: character.team), master.challenge))
+        }
     }
 
     // MARK: self test
@@ -2686,14 +2760,14 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         step {
             check("and it comes back to the lobby", self.screen == .lobby)
-            click("RANDOM")
+            click("SURPRISE ME")
         }
         step {
             check("random can be picked", self.settings.randomMap && self.settings.mapPick == .random)
             click("START MATCH")
         }
         step {
-            check("random plays another map", self.screen == .playing && self.game.map.id != .saltline, self.game.map.id.rawValue)
+            check("random plays another map of the same kind", self.screen == .playing && self.game.map.id != .saltline && self.game.map.id.kind == .charge, self.game.map.id.rawValue)
             // Random may land on a territory map, which is one long round whatever the lobby said.
             check("the points reach the match", self.game.pointsToWin == (self.game.mode == .territory ? Game.territoryRoundsToWin : 3), "\(self.game.pointsToWin) on \(self.game.map.id.rawValue)")
             self.game.scores = [2, 0]
@@ -2741,7 +2815,53 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         step {
             check("a match can be called off", self.screen == .lobby && self.lastResult.text.isEmpty, self.lastResult.text)
+            click("TERRITORY")
         }
+        // The kinds of match and the game master -----------------------------------------------------------
+        step {
+            check("a kind shows only its maps", self.settings.map.kind == .territory && self.buttonRects["SALTLINE"] == nil && self.buttonRects["ZARICHNE"] != nil)
+            self.buttonRects.removeAll()
+            click("GAME MASTER")
+        }
+        step {
+            check("the game master can be chosen", self.settings.gameMaster && self.gameMasterNext != nil)
+            shot("lobby_game_master")
+            // A short match it might have made up, so the test knows what to expect.
+            self.gameMasterNext = GameMaster.Plan(map: .foundry, pointsToWin: 2, bots: [[.normal, .normal], [.normal, .normal, .normal]],
+                                                  royaleBots: 0, squadSize: 3, royaleSkill: 0.6)
+            click("START PLAYING")
+        }
+        step {
+            check("it starts the match it showed", self.screen == .playing && self.gameMasterPlaying?.map == .foundry && self.game.map.id == .foundry, self.game.map.id.rawValue)
+            check("with its own numbers", self.game.soldiers.count == 6 && self.game.pointsToWin == 2, "\(self.game.soldiers.count) soldiers, \(self.game.pointsToWin) points")
+            check("and the player's own settings stay as they were", self.settings.pointsToWin == 8 && self.settings.bots[0].count == 9)
+            self.game.scores = [2, 0]
+            self.game.endRound(.bombExploded)
+            self.game.highlights.removeAll()
+            self.game.phaseTime = 0
+            self.game.resultsTime = Game.resultsHoldTime - 0.05
+        }
+        step {}
+        step {}
+        step {
+            check("when it ends the next one starts by itself", self.screen == .playing && !self.game.matchOver && self.gameMaster.games == 1 && self.gameMasterPlaying != nil,
+                  "\(self.screen) played \(self.gameMaster.games)")
+            print("the game master's next match: \(self.gameMasterPlaying?.title ?? "none")")
+            press(kVK_Escape)
+        }
+        step {
+            check("the pause menu offers the next match", self.buttonRects["NEXT MATCH"] != nil)
+            click("BACK TO THE LOBBY")
+        }
+        step {
+            check("leaving stops the run", self.screen == .lobby && self.gameMasterPlaying == nil)
+            click("CHARGE")
+        }
+        step {
+            check("a kind turns the game master off", !self.settings.gameMaster && self.settings.map.kind == .charge)
+            click("SALTLINE")
+        }
+        step { check("back on the first map", self.game.map.id == .saltline) }
         // Playing ----------------------------------------------------------------------------------------
         step { press(kVK_ANSI_Y, characters: "y") }
         step {
@@ -3178,6 +3298,57 @@ final class GameView: MTKView, MTKViewDelegate {
         setCapture(true)
     }
 
+    // MARK: the game master
+
+    /// A plan's match settings over the player's own (which it never saves over).
+    private func apply(_ plan: GameMaster.Plan, to base: MatchSettings) -> MatchSettings {
+        var s = base
+        s.map = plan.map
+        s.randomMap = false
+        s.pointsToWin = plan.pointsToWin
+        s.bots = plan.bots
+        s.royaleBots = plan.royaleBots
+        s.royaleSquadSize = plan.squadSize
+        s.underdogBonus = false
+        return s
+    }
+
+    /// Starts a match the game master made up.
+    private func playGameMaster(_ plan: GameMaster.Plan) {
+        gameMaster.begin(plan)
+        gameMasterPlaying = plan
+        gameMasterNext = nil
+        lastResult = ("", nil)
+        hud.showBuy = false
+        hud.showScoreboard = false
+        if game.map.id != plan.map { loadMap(plan.map) }
+        beginPlaying()
+    }
+
+    /// How the game master's match went, for the next one: won or lost, or for a royale the place.
+    private func recordGameMaster(_ plan: GameMaster.Plan) {
+        guard let p = game.player else { return }
+        if plan.kind == .royale, let r = game.royale {
+            let place: Int = p.kit.placement > 0 ? p.kit.placement : r.winnerSquad == p.squad ? 1 : Swift.max(r.squadsLeft, 1)
+            let share = Float(place - 1) / Float(Swift.max(r.squadCount - 1, 1))
+            gameMaster.record(plan, won: place == 1, place: share)
+        } else if game.matchOver {
+            let mine = game.scores[p.team.rawValue], theirs = game.scores[p.team.other.rawValue]
+            gameMaster.record(plan, won: mine > theirs)
+        }
+    }
+
+    private func stopGameMaster() {
+        gameMasterPlaying = nil
+        gameMasterOutTime = 0
+    }
+
+    /// The player's squad is out of a royale the game master picked, and the match goes on without them.
+    private var gameMasterOut: Bool {
+        guard gameMasterPlaying != nil, !isOnline, game.isRoyale, !game.matchOver, let p = game.player else { return false }
+        return p.kit.placement > 0
+    }
+
     // MARK: the lobby
 
     /// Playing alone goes through the same lobby as playing with others, with one person in it.
@@ -3217,8 +3388,12 @@ final class GameView: MTKView, MTKViewDelegate {
 
     private func startFromLobby() {
         guard teamsFit else { return }
-        // Random never repeats the map on show, so it's always a change.
-        if settings.randomMap, let id = MapID.allCases.filter({ $0 != game.map.id }).randomElement() { loadMap(id) }
+        if settings.gameMaster && !isOnline {
+            playGameMaster(gameMasterNext ?? gameMaster.next(playerTeam: character.team))
+            return
+        }
+        // Random never repeats the map on show, so it's always a change: another map of the same kind.
+        if settings.randomMap, let id = settings.map.kind.maps.filter({ $0 != game.map.id }).randomElement() { loadMap(id) }
         if netHost != nil {
             startOnlineMatch()
         } else {
@@ -3226,8 +3401,14 @@ final class GameView: MTKView, MTKViewDelegate {
         }
     }
 
-    /// The match is over or called off: the host sends everyone back and goes back too.
+    /// The match is over or called off: the host sends everyone back and goes back too. Under the game master, the
+    /// next match starts instead.
     private func returnToLobby() {
+        if let plan = gameMasterPlaying, !isOnline {
+            recordGameMaster(plan)
+            playGameMaster(gameMasterNext ?? gameMaster.next(playerTeam: character.team))
+            return
+        }
         lastResult = ("", nil)
         if game.matchOver {
             let winner: Team = game.scores[0] > game.scores[1] ? .attackers : .defenders
@@ -3392,9 +3573,10 @@ final class GameView: MTKView, MTKViewDelegate {
 
     private func drawLobby(_ ui: UIBatch) {
         let W = ui.size.x, H = ui.size.y
-        ui.rect(0, 0, W, H, float4(0.02, 0.03, 0.04, 0.66))
+        ui.rect(0, 0, W, H, float4(0.02, 0.03, 0.04, 0.72))
         let client = netClient
         let label = float4(1, 1, 1, 0.7)
+        let faint = float4(1, 1, 1, 0.5)
         let gold = float4(1, 0.8, 0.45, 1)
         if let client, drawUpdate(ui, client) { return }
         if client?.state == .connecting {
@@ -3410,49 +3592,96 @@ final class GameView: MTKView, MTKViewDelegate {
         let you = client == nil ? 0 : Int(l?.yourIndex ?? 0)
         let bots = decides ? settings.bots.map(\.count) : [Int(l?.botsAttackers ?? 0), Int(l?.botsDefenders ?? 0)]
         let people = LobbyPacket.people(players)
+        // The game master plays alone: online, the host picks each match.
+        let mastering = settings.gameMaster && !isOnline
+        let kind: GameKind = decides ? settings.map.kind : game.map.id.kind
 
         let title = !isOnline ? "NEW GAME" : decides ? "YOUR GAME" : "\(l?.hostName ?? "")'S GAME"
-        ui.text(title.uppercased(), W * 0.5, 18, size: 46, align: .center)
+        ui.text(title.uppercased(), W * 0.5, 14, size: 42, align: .center)
         if netHost?.updates.isSending(now: CACurrentMediaTime()) == true {
-            ui.text("Sending this build to someone who is joining with an older one", W * 0.5, 96, size: 15, color: gold, align: .center)
+            ui.text("Sending this build to someone who is joining with an older one", W * 0.5, 84, size: 15, color: gold, align: .center)
         }
         let result = decides ? lastResult.text : l?.lastResult ?? ""
         if !result.isEmpty {
             let winner = decides ? lastResult.winner : l.flatMap { Team(rawValue: Int($0.lastWinner)) }
-            ui.text("LAST GAME: \(result)", W * 0.5, 72, size: 20, color: winner?.color ?? float4(1, 1, 1, 1), align: .center)
+            ui.text("LAST GAME: \(result)", W * 0.5, 62, size: 18, color: winner?.color ?? float4(1, 1, 1, 1), align: .center)
         }
 
         let contentW = Swift.min(W - 48, 1280), left = (W - contentW) * 0.5
-        let rightW = Swift.min(470, contentW * 0.42), rightX = left + contentW - rightW
-        let leftW = contentW - rightW - 28, colW = (leftW - 16) * 0.5
-        let top: Float = 108
 
-        // Both teams side by side, however lopsided they are.
+        // The kinds of match, side by side, and the game master that picks them for you.
+        let tileTop: Float = 96, tileH: Float = 92, gap: Float = 12
+        let tileCount: Float = isOnline ? 3 : 4
+        let tileW: Float = (contentW - gap * (tileCount - 1)) / tileCount
+        for (i, k) in GameKind.allCases.enumerated() {
+            let x: Float = left + Float(i) * (tileW + gap)
+            let picked = !mastering && k == kind
+            if kindTile(ui, k.title, k.pitch, x: x, y: tileTop, w: tileW, h: tileH, color: kindColor(k), selected: picked, enabled: decides) {
+                pickKind(k)
+            }
+        }
+        if !isOnline {
+            let x: Float = left + 3 * (tileW + gap)
+            if kindTile(ui, "GAME MASTER", "Match after match, picked for you. Win and the next gets harder.", x: x, y: tileTop, w: tileW, h: tileH,
+                        color: float4(1, 0.82, 0.35, 1), selected: mastering, enabled: true) {
+                settings.gameMaster = true
+                saveSettings()
+                if gameMasterNext == nil { gameMasterNext = gameMaster.next(playerTeam: character.team) }
+            }
+        }
+
+        let rightW = Swift.min(470, contentW * 0.4), rightX = left + contentW - rightW
+        let leftW = contentW - rightW - 32, colW = (leftW - 16) * 0.5
+        let top: Float = tileTop + tileH + 26
+
+        // Who is playing: two teams side by side for the team kinds, one list for a battle royale.
         let chatH: Float = 196, chatBottom = H - 24
         let chatTop = !isOnline ? chatBottom : chatVisible ? chatBottom - chatH : chatBottom - 34
-        let listTop = top + 58, listBottom = chatTop - (netHost != nil ? 56 : 8)
-        let rowH = Swift.min(40, (listBottom - listTop) / Float(Swift.max(people.max() ?? 1, 1)))
-        let textSize = Swift.min(20, rowH * 0.62)
-        for team in [Team.attackers, .defenders] {
-            let x = left + Float(team.rawValue) * (colW + 16)
-            let c = team.color
-            ui.rect(x, top, colW, 4, float4(c.x, c.y, c.z, 1))
-            ui.text(team.name, x, top + 10, size: 22, color: float4(c.x, c.y, c.z, 1))
-            let count = people[team.rawValue], botCount = bots[team.rawValue]
-            ui.text("\(count) \(count == 1 ? "person" : "people") + \(botCount) \(botCount == 1 ? "bot" : "bots")", x, top + 36, size: 14, color: label)
+        let listTop = top + 54, listBottom = chatTop - (netHost != nil ? 56 : 8)
+        if mastering {
+            drawGameMasterPanel(ui, x: left, y: top, w: contentW)
+        } else if kind == .royale {
+            ui.rect(left, top, leftW, 4, kindColor(.royale))
+            ui.text("PLAYERS", left, top + 10, size: 22, color: kindColor(.royale))
+            let botCount: Int = decides ? settings.royaleBots : Int(l?.botsAttackers ?? 0)
+            let size: Int = decides ? settings.royaleSquadSize : Int(l?.squadSize ?? 3)
+            let squads: String = size == 1 ? "everyone for themselves" : size == 2 ? "in squads of two" : "in squads of three"
+            ui.text("\(players.count) \(players.count == 1 ? "person" : "people") + \(botCount) bots, \(squads)", left, top + 36, size: 14, color: label)
+            let rowH: Float = Swift.min(40, (listBottom - listTop) / Float(Swift.max(players.count, 1)))
             var y = listTop
-            for (i, p) in players.enumerated() where (CharacterRoster.character(id: p.characterId)?.team ?? .attackers) == team {
-                ui.rect(x, y, colW, rowH - 2, i == you ? float4(c.x * 0.4, c.y * 0.4, c.z * 0.4, 0.9) : float4(1, 1, 1, 0.08))
-                ui.text(p.name + (p.isHost && isOnline ? "  (host)" : ""), x + 10, y + (rowH - 2 - textSize * 1.15) * 0.5, size: textSize)
-                // Their level, in the middle of the row.
-                ui.text(Career.label(p.level), x + colW * 0.56, y + (rowH - 2 - textSize * 0.9) * 0.5, size: textSize * 0.76, color: float4(1, 0.8, 0.45, 0.9))
-                // A green dot beside whoever is talking.
+            for (i, p) in players.enumerated() {
+                ui.rect(left, y, leftW, rowH - 2, i == you ? float4(0.2, 0.3, 0.45, 0.9) : float4(1, 1, 1, 0.08))
+                ui.text(p.name + (p.isHost && isOnline ? "  (host)" : ""), left + 10, y + (rowH - 2 - 20 * 1.15) * 0.5, size: 20)
+                ui.text(Career.label(p.level), left + leftW * 0.6, y + (rowH - 2 - 18) * 0.5, size: 15, color: gold)
                 if talking.contains(i) || (i == you && hud.talking) {
-                    ui.disc(float2(x - 9, y + (rowH - 2) * 0.5), 5, float4(0.45, 1, 0.5, 1))
+                    ui.disc(float2(left - 9, y + (rowH - 2) * 0.5), 5, float4(0.45, 1, 0.5, 1))
                 }
-                let look = CharacterRoster.character(id: p.characterId)?.name ?? ""
-                ui.text(look, x + colW - 10, y + (rowH - 2 - textSize * 0.9) * 0.5, size: textSize * 0.76, color: float4(c.x, c.y, c.z, 1), align: .right)
                 y += rowH
+            }
+        } else {
+            let rowH = Swift.min(40, (listBottom - listTop) / Float(Swift.max(people.max() ?? 1, 1)))
+            let textSize = Swift.min(20, rowH * 0.62)
+            for team in [Team.attackers, .defenders] {
+                let x = left + Float(team.rawValue) * (colW + 16)
+                let c = team.color
+                ui.rect(x, top, colW, 4, float4(c.x, c.y, c.z, 1))
+                ui.text(team.name, x, top + 10, size: 22, color: float4(c.x, c.y, c.z, 1))
+                let count = people[team.rawValue], botCount = bots[team.rawValue]
+                ui.text("\(count) \(count == 1 ? "person" : "people") + \(botCount) \(botCount == 1 ? "bot" : "bots")", x, top + 36, size: 14, color: label)
+                var y = listTop
+                for (i, p) in players.enumerated() where (CharacterRoster.character(id: p.characterId)?.team ?? .attackers) == team {
+                    ui.rect(x, y, colW, rowH - 2, i == you ? float4(c.x * 0.4, c.y * 0.4, c.z * 0.4, 0.9) : float4(1, 1, 1, 0.08))
+                    ui.text(p.name + (p.isHost && isOnline ? "  (host)" : ""), x + 10, y + (rowH - 2 - textSize * 1.15) * 0.5, size: textSize)
+                    // Their level, in the middle of the row.
+                    ui.text(Career.label(p.level), x + colW * 0.56, y + (rowH - 2 - textSize * 0.9) * 0.5, size: textSize * 0.76, color: float4(1, 0.8, 0.45, 0.9))
+                    // A green dot beside whoever is talking.
+                    if talking.contains(i) || (i == you && hud.talking) {
+                        ui.disc(float2(x - 9, y + (rowH - 2) * 0.5), 5, float4(0.45, 1, 0.5, 1))
+                    }
+                    let look = CharacterRoster.character(id: p.characterId)?.name ?? ""
+                    ui.text(look, x + colW - 10, y + (rowH - 2 - textSize * 0.9) * 0.5, size: textSize * 0.76, color: float4(c.x, c.y, c.z, 1), align: .right)
+                    y += rowH
+                }
             }
         }
 
@@ -3493,12 +3722,33 @@ final class GameView: MTKView, MTKViewDelegate {
             }
         }
 
-        // The map
+        // Choosing a character, leaving and starting: always at the foot of the right side.
+        let startY = H - 94
+        let footTop = startY - 104
+        if !lobbyNotice.isEmpty { ui.text(lobbyNotice, rightX + rightW, footTop - 24, size: 14, color: gold, align: .right) }
+        if decides && !teamsFit {
+            ui.text("Teams are \(people[0]) v \(people[1]): raise the allowance to \(abs(people[0] - people[1])), or someone must switch.",
+                    rightX + rightW, footTop - 24, size: 14, color: float4(1, 0.55, 0.4, 1), align: .right)
+        }
+        if button(ui, "CHARACTER: \(character.name.uppercased()) - \(character.team.name)", x: rightX, y: footTop, w: rightW, h: 46, size: 19) {
+            openSubmenu(.characters, from: .lobby)
+        }
+        if button(ui, isOnline ? "LEAVE" : "BACK", x: rightX, y: startY - 52, w: rightW, h: 44, size: 19) { leaveLobby() }
+        if decides {
+            let start = mastering ? "START PLAYING" : "START MATCH"
+            if button(ui, start, x: rightX, y: startY, w: rightW, h: 68, selected: teamsFit, size: 30) { startFromLobby() }
+        } else {
+            ui.text("Waiting for the host to start the match", rightX + rightW * 0.5, startY + 24, size: 19, color: float4(1, 1, 1, 0.75), align: .center)
+        }
+        if mastering { return }
+
+        // The maps of this kind, then its rules.
         var ry = top
-        ui.text("MAP", rightX, ry, size: 22)
-        let hint = !isOnline ? "" : decides ? "Nominations help you decide. The choice is yours." : "Click to nominate. The host decides."
-        ui.text(hint, rightX + rightW, ry + 6, size: 14, color: label, align: .right)
-        ry += 30
+        ui.rect(rightX, ry, rightW, 4, kindColor(kind))
+        ui.text("MAP", rightX, ry + 10, size: 22, color: kindColor(kind))
+        let hint = !isOnline ? "" : decides ? "Nominations help you decide." : "Click to nominate. The host decides."
+        ui.text(hint, rightX + rightW, ry + 16, size: 13, color: label, align: .right)
+        ry += 44
         let shownPick: MapPick
         if decides {
             shownPick = settings.mapPick
@@ -3507,14 +3757,15 @@ final class GameView: MTKView, MTKViewDelegate {
         } else {
             shownPick = .map(game.map.id)
         }
-        let picks: [MapPick] = MapID.allCases.map { .map($0) } + [.random]
+        let picks: [MapPick] = kind.maps.map { .map($0) } + [.random]
         for pick in picks {
-            var name = "RANDOM", blurb = "Any other map, chosen when the match starts"
+            var name = "SURPRISE ME", blurb = "Another \(kind.title.lowercased()) map, chosen when the match starts"
             if case .map(let id) = pick {
                 name = id.title.uppercased()
-                blurb = id.blurb
+                blurb = id.shortBlurb
             }
-            if button(ui, name, x: rightX, y: ry, w: rightW, h: 37, selected: pick == shownPick, size: 20) {
+            let rowY = ry
+            if button(ui, name, x: rightX, y: rowY, w: rightW, h: 36, selected: pick == shownPick, size: 19) {
                 if decides {
                     pickMap(pick)
                 } else if let c = client {
@@ -3522,25 +3773,26 @@ final class GameView: MTKView, MTKViewDelegate {
                 }
             }
             let mine = client?.nomination == pick.code
-            if mine { ui.frame(rightX, ry, rightW, 37, 2.5, gold) }
+            if mine { ui.frame(rightX, rowY, rightW, 36, 2.5, gold) }
             if !decides && pick == shownPick {
-                ui.text("HOST'S PICK", rightX + rightW - 10, ry + 12, size: 13, align: .right)
+                ui.text("HOST'S PICK", rightX + rightW - 10, rowY + 11, size: 13, align: .right)
             } else if mine {
-                ui.text("YOUR NOMINATION", rightX + rightW - 10, ry + 12, size: 13, color: gold, align: .right)
+                ui.text("YOUR NOMINATION", rightX + rightW - 10, rowY + 11, size: 13, color: gold, align: .right)
             }
             let names = players.filter { $0.nomination == pick.code }.map(\.name)
             if names.isEmpty {
-                ui.text(blurb, rightX + 2, ry + 39, size: 13, color: float4(1, 1, 1, 0.55))
+                ui.text(blurb, rightX + 2, rowY + 38, size: 13, color: faint)
             } else {
                 let few = names.prefix(3).joined(separator: ", ") + (names.count > 3 ? " and \(names.count - 3) more" : "")
-                ui.text("Nominated by \(few)", rightX + 2, ry + 39, size: 13, color: gold)
+                ui.text("Nominated by \(few)", rightX + 2, rowY + 38, size: 13, color: gold)
             }
-            // Six rows, and a row more of rules under them: close together, to leave the buttons below their room.
-            ry += 55
+            ry += 58
         }
 
-        // The rules
-        ry += 6
+        // The rules: only those this kind of match has.
+        ry += 8
+        ui.text("RULES", rightX, ry, size: 15, color: label)
+        ry += 24
         func stepper(_ title: String, value: Int, shown: String? = nil, minus: String, plus: String, set: (Int) -> Void) {
             ui.text(title, rightX, ry + 8, size: 15, color: label)
             let right = rightX + rightW
@@ -3551,65 +3803,61 @@ final class GameView: MTKView, MTKViewDelegate {
             }
             ry += 40
         }
-        // One setting for both kinds of map: rounds to win where a charge is planted, and a hundred points to start
-        // with for each of them where territory is fought over.
         let points = decides ? settings.pointsToWin : Int(l?.pointsToWin ?? 8)
-        var pointsTitle = "POINTS TO WIN", pointsShown: String?
-        if case .map(let id) = shownPick, id.isTerritory {
-            pointsTitle = "POINTS EACH TEAM STARTS WITH"
-            pointsShown = "\(points * Game.ticketsPerPoint)"
-        }
-        stepper(pointsTitle, value: points, shown: pointsShown, minus: "-", plus: "+") { v in
-            settings.pointsToWin = Swift.min(Swift.max(v, MatchSettings.pointsRange.lowerBound), MatchSettings.pointsRange.upperBound)
-            saveSettings()
-        }
-        if shownPick == .random {
-            ui.text("On a territory map each team starts with \(points * Game.ticketsPerPoint).", rightX, ry - 6, size: 13, color: float4(1, 1, 1, 0.55))
-            ry += 14
-        }
-        if isOnline {
-            stepper("UNEVEN DISTRIBUTION ALLOWANCE", value: decides ? settings.teamAllowance : Int(l?.teamAllowance ?? 2), minus: " - ", plus: " + ") { v in
-                settings.teamAllowance = Swift.min(Swift.max(v, MatchSettings.allowanceRange.lowerBound), MatchSettings.allowanceRange.upperBound)
+        switch kind {
+        case .charge, .territory:
+            let pointsTitle = kind == .territory ? "TICKETS EACH TEAM STARTS WITH" : "ROUNDS TO WIN"
+            let pointsShown: String? = kind == .territory ? "\(points * Game.ticketsPerPoint)" : nil
+            stepper(pointsTitle, value: points, shown: pointsShown, minus: "-", plus: "+") { v in
+                settings.pointsToWin = Swift.min(Swift.max(v, MatchSettings.pointsRange.lowerBound), MatchSettings.pointsRange.upperBound)
                 saveSettings()
             }
-            ui.text("The most people one team can have over the other. 10 lets 5 play 15.", rightX, ry - 4, size: 13, color: float4(1, 1, 1, 0.55))
-            ry += 20
-        }
-        // The underdog bonus: the host's to turn on.
-        let underdog = decides ? settings.underdogBonus : l?.underdog ?? false
-        if decides {
-            if button(ui, "UNDERDOG BONUS: \(underdog ? "ON" : "OFF")", x: rightX, y: ry, w: 200, h: 32, selected: underdog, size: 15) {
-                settings.underdogBonus.toggle()
-                saveSettings()
+            if decides {
+                if button(ui, "BOTS: \(bots[0]) + \(bots[1])", x: rightX, y: ry, w: rightW, h: 36, size: 17) { openSubmenu(.bots, from: .lobby) }
+            } else {
+                ui.text("BOTS", rightX, ry + 8, size: 15, color: label)
+                ui.text("\(bots[0]) + \(bots[1])", rightX + rightW, ry + 4, size: 20, align: .right)
             }
-        } else {
-            ui.text("UNDERDOG BONUS: \(underdog ? "ON" : "OFF")", rightX, ry + 8, size: 15, color: underdog ? gold : label)
-        }
-        ui.text("Lose 3 rounds in a row: $\(Game.maxMoney) each for a round.", rightX + 210, ry + 9, size: 13, color: float4(1, 1, 1, 0.55))
-        ry += 38
-        if case .map(let id) = shownPick, id.isRoyale {
-            // A battle royale: how many bots, in steps.
+            ry += 42
+            if kind == .charge {
+                // The underdog bonus: the host's to turn on.
+                let underdog = decides ? settings.underdogBonus : l?.underdog ?? false
+                if decides {
+                    if button(ui, "UNDERDOG BONUS: \(underdog ? "ON" : "OFF")", x: rightX, y: ry, w: 200, h: 32, selected: underdog, size: 15) {
+                        settings.underdogBonus.toggle()
+                        saveSettings()
+                    }
+                } else {
+                    ui.text("UNDERDOG BONUS: \(underdog ? "ON" : "OFF")", rightX, ry + 8, size: 15, color: underdog ? gold : label)
+                }
+                ui.text("Lose 3 in a row: $\(Game.maxMoney) for a round.", rightX + 210, ry + 9, size: 13, color: faint)
+                ry += 40
+            }
+            if isOnline {
+                stepper("UNEVEN TEAMS ALLOWED", value: decides ? settings.teamAllowance : Int(l?.teamAllowance ?? 2), minus: " - ", plus: " + ") { v in
+                    settings.teamAllowance = Swift.min(Swift.max(v, MatchSettings.allowanceRange.lowerBound), MatchSettings.allowanceRange.upperBound)
+                    saveSettings()
+                }
+            }
+        case .royale:
+            // How many bots, in steps.
             let most = isOnline ? MatchSettings.royaleOnlineMax - people.reduce(0, +) : MatchSettings.royaleBotsRange.upperBound
             let count = decides ? Swift.min(settings.royaleBots, most) : Int(l?.botsAttackers ?? 0)
             ui.text("BOTS", rightX, ry + 8, size: 15, color: label)
             ui.text("\(count)", decides ? rightX + rightW - 150 : rightX + rightW, ry + 2, size: 26, align: decides ? .center : .right)
             if decides {
                 for (i, step) in [-25, -5, 5, 25].enumerated() {
-                    let bx = rightX + rightW - 300 + Float(i < 2 ? i : i + 2) * 50
+                    let bx: Float = rightX + rightW - 300 + Float(i < 2 ? i : i + 2) * 50
                     if button(ui, step > 0 ? "+\(step)" : "\(step)", x: bx, y: ry, w: 46, h: 34, size: 15) {
                         settings.royaleBots = Swift.min(Swift.max(count + step, MatchSettings.royaleBotsRange.lowerBound), most)
                         saveSettings()
                     }
                 }
             }
-            ry += 26
-            let size: Int = decides ? settings.royaleSquadSize : Int(l?.squadSize ?? 3)
-            let kind: String = size == 1 ? "solo" : size == 2 ? "in squads of two" : "in squads of three"
-            let note = isOnline ? "Online matches hold up to \(MatchSettings.royaleOnlineMax) players, \(kind)." : "Up to \(MatchSettings.royaleBotsRange.upperBound), \(kind)."
-            ui.text(note, rightX, ry + 14, size: 13, color: float4(1, 1, 1, 0.55))
-            ry += 40
+            ry += 42
             // Solo, duos or trios.
             ui.text("SQUADS", rightX, ry + 8, size: 15, color: label)
+            let size: Int = decides ? settings.royaleSquadSize : Int(l?.squadSize ?? 3)
             let names: [Int: String] = [1: "SOLO", 2: "DUOS", 3: "TRIOS"]
             if decides {
                 let sizes = MatchSettings.royaleSquadSizes
@@ -3627,28 +3875,97 @@ final class GameView: MTKView, MTKViewDelegate {
                 let title: String = names[size] ?? String(size)
                 ui.text(title, rightX + rightW, ry + 4, size: 20, align: .right)
             }
-        } else if decides {
-            if button(ui, "BOTS: \(bots[0]) + \(bots[1])", x: rightX, y: ry, w: rightW, h: 40, size: 18) { openSubmenu(.bots, from: .lobby) }
-        } else {
-            ui.text("BOTS", rightX, ry + 8, size: 15, color: label)
-            ui.text("\(bots[0]) + \(bots[1])", rightX + rightW, ry + 4, size: 20, align: .right)
+            ry += 42
+            let note: String = isOnline ? "Online matches hold up to \(MatchSettings.royaleOnlineMax) players." : "Up to \(MatchSettings.royaleBotsRange.upperBound) bots."
+            ui.text(note, rightX, ry, size: 13, color: faint)
         }
+    }
 
-        // Choosing a character, leaving and starting
-        let startY = H - 94
-        if !lobbyNotice.isEmpty { ui.text(lobbyNotice, rightX + rightW, startY - 128, size: 14, color: gold, align: .right) }
-        if decides && !teamsFit {
-            ui.text("Teams are \(people[0]) v \(people[1]): raise the allowance to \(abs(people[0] - people[1])), or someone must switch.",
-                    rightX + rightW, startY - 128, size: 14, color: float4(1, 0.55, 0.4, 1), align: .right)
+    /// Each kind of match's colour on the new-game screen.
+    private func kindColor(_ k: GameKind) -> float4 {
+        switch k {
+        case .charge: return float4(0.95, 0.55, 0.2, 1)
+        case .territory: return float4(0.45, 0.85, 0.45, 1)
+        case .royale: return float4(0.45, 0.65, 1, 1)
         }
-        if button(ui, "CHARACTER: \(character.name.uppercased()) - \(character.team.name)", x: rightX, y: startY - 104, w: rightW, h: 46, size: 19) {
-            openSubmenu(.characters, from: .lobby)
+    }
+
+    /// A big tile for a kind of match: its colour along the top, its name and a line on it. A button, for the
+    /// self-test and the controller, under its name.
+    private func kindTile(_ ui: UIBatch, _ name: String, _ line: String, x: Float, y: Float, w: Float, h: Float, color: float4,
+                          selected: Bool, enabled: Bool) -> Bool {
+        let m = mouseUI * ui.size
+        let hover = enabled && m.x >= x && m.x <= x + w && m.y >= y && m.y <= y + h
+        if selfTesting { buttonRects[name] = float4(x, y, w, h) }
+        let focused = enabled && usingController && menuItems.count == focus
+        if enabled { menuItems.append(float4(x, y, w, h)) }
+        let base: Float = selected ? 0.32 : hover && !usingController ? 0.2 : 0.1
+        ui.rect(x, y, w, h, float4(color.x * base, color.y * base, color.z * base, 0.92))
+        ui.rect(x, y, w, selected ? 6 : 3, float4(color.x, color.y, color.z, selected ? 1 : 0.6))
+        if selected { ui.frame(x, y, w, h, 2, float4(color.x, color.y, color.z, 1)) }
+        if focused { ui.frame(x - 2, y - 2, w + 4, h + 4, 2.5, float4(1, 1, 1, 0.95)) }
+        let ink: float4 = selected ? float4(1, 1, 1, 1) : float4(1, 1, 1, enabled ? 0.8 : 0.45)
+        ui.text(name, x + 14, y + 16, size: 22, color: ink)
+        // The line, wrapped to the tile.
+        var lineY: Float = y + 46
+        var current = ""
+        for word in line.split(separator: " ") {
+            let tryLine = current.isEmpty ? String(word) : current + " " + word
+            if ui.measure(tryLine, size: 13) > w - 28 && !current.isEmpty {
+                ui.text(current, x + 14, lineY, size: 13, color: float4(1, 1, 1, selected ? 0.8 : 0.55))
+                lineY += 17
+                current = String(word)
+            } else {
+                current = tryLine
+            }
         }
-        if button(ui, isOnline ? "LEAVE" : "BACK", x: rightX, y: startY - 52, w: rightW, h: 44, size: 19) { leaveLobby() }
-        if decides {
-            if button(ui, "START MATCH", x: rightX, y: startY, w: rightW, h: 68, selected: teamsFit, size: 30) { startFromLobby() }
-        } else {
-            ui.text("Waiting for the host to start the match", rightX + rightW * 0.5, startY + 24, size: 19, color: float4(1, 1, 1, 0.75), align: .center)
+        if !current.isEmpty { ui.text(current, x + 14, lineY, size: 13, color: float4(1, 1, 1, selected ? 0.8 : 0.55)) }
+        return (hover && clicked) || (focused && padActivate)
+    }
+
+    /// Choosing a kind of match on the new-game screen: its first map, unless one of its maps is already picked.
+    private func pickKind(_ k: GameKind) {
+        settings.gameMaster = false
+        saveSettings()
+        guard settings.map.kind != k, let first = k.maps.first else { return }
+        pickMap(.map(first))
+    }
+
+    /// The game master's side of the new-game screen: what it will start with, and how the run has gone.
+    private func drawGameMasterPanel(_ ui: UIBatch, x: Float, y: Float, w: Float) {
+        let gold = float4(1, 0.82, 0.35, 1)
+        ui.rect(x, y, w, 4, gold)
+        ui.text("GAME MASTER", x, y + 10, size: 22, color: gold)
+        let about = "Each match is made up for you: the kind, the map, how many play and how well the bots play. "
+            + "When one ends the next one starts by itself. Win and they get harder; lose and they ease off."
+        var ty: Float = y + 44
+        var current = ""
+        for word in about.split(separator: " ") {
+            let tryLine = current.isEmpty ? String(word) : current + " " + word
+            if ui.measure(tryLine, size: 16) > w && !current.isEmpty {
+                ui.text(current, x, ty, size: 16, color: float4(1, 1, 1, 0.75))
+                ty += 22
+                current = String(word)
+            } else {
+                current = tryLine
+            }
+        }
+        if !current.isEmpty { ui.text(current, x, ty, size: 16, color: float4(1, 1, 1, 0.75)) }
+        ty += 44
+        if gameMasterNext == nil { gameMasterNext = gameMaster.next(playerTeam: character.team) }
+        guard let plan = gameMasterNext else { return }
+        let c = kindColor(plan.kind)
+        ui.rect(x, ty, w, 116, float4(c.x * 0.16, c.y * 0.16, c.z * 0.16, 0.92))
+        ui.rect(x, ty, 6, 116, c)
+        ui.text(gameMaster.games == 0 ? "FIRST UP" : "NEXT UP", x + 20, ty + 12, size: 14, color: float4(1, 1, 1, 0.6))
+        ui.text(plan.title, x + 20, ty + 32, size: 30, color: c)
+        ui.text(plan.detail(playerTeam: character.team), x + 20, ty + 76, size: 16, color: float4(1, 1, 1, 0.8))
+        if button(ui, "SOMETHING ELSE", x: x + w - 190, y: ty + 12, w: 176, h: 30, size: 14) {
+            gameMasterNext = gameMaster.next(playerTeam: character.team)
+        }
+        ty += 136
+        if gameMaster.games > 0 {
+            ui.text("THIS RUN: \(gameMaster.games) PLAYED, \(gameMaster.wins) WON", x, ty, size: 16, color: float4(1, 1, 1, 0.7))
         }
     }
 
@@ -3670,11 +3987,19 @@ final class GameView: MTKView, MTKViewDelegate {
                 if netHost != nil { startOnlineMatch() } else { beginPlaying() }
             }
             y += 56
-            if button(ui, "BACK TO THE LOBBY", x: x, y: y, w: bw, h: 44, size: 20) { returnToLobby() }
+            if gameMasterPlaying != nil {
+                if button(ui, "NEXT MATCH", x: x, y: y, w: bw, h: 44, size: 20) { returnToLobby() }
+                y += 56
+            }
+            if button(ui, "BACK TO THE LOBBY", x: x, y: y, w: bw, h: 44, size: 20) {
+                stopGameMaster()
+                returnToLobby()
+            }
             y += 56
         }
         mainMenuButton = (x, y, bw, 44)
         if button(ui, "MAIN MENU", x: x, y: y, w: bw, h: 44, size: 20) {
+            stopGameMaster()
             hud.showBuy = false
             if isOnline {
                 leaveOnlineGame(message: "")

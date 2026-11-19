@@ -4,6 +4,9 @@ import simd
 
 /// Draws the in-game overlay. Coordinates are virtual pixels, 900 high.
 final class HUD {
+    /// What follows the final scoreboard: the lobby, or under the game master the next match.
+    var afterMatch = "Back to the lobby"
+
     let game: Game
     var showBuy = false
     /// Voice chat: who is talking, whether this player's microphone is open, and why it isn't if it can't be.
@@ -1141,7 +1144,7 @@ final class HUD {
         if game.matchOver {
             let seconds = Int(ceil(Swift.max(Game.resultsHoldTime - game.resultsTime, 0)))
             let skip = game.role == .client ? "" : "   -   press Enter to go now"
-            ui.text("Back to the lobby in \(seconds)\(skip)", cx, y + h + 8, size: 18, color: float4(1, 0.85, 0.4, 1), align: .center)
+            ui.text("\(afterMatch) in \(seconds)\(skip)", cx, y + h + 8, size: 18, color: float4(1, 0.85, 0.4, 1), align: .center)
         }
     }
 }

@@ -73,13 +73,15 @@ struct MatchSettings: Codable, Equatable {
     /// How many to a squad in a battle royale: 1 plays solo, every soldier for themselves.
     var royaleSquadSize = 3
     static let royaleSquadSizes = [1, 2, 3]
+    /// Let the game master pick each match, one after another (playing alone).
+    var gameMaster = false
     /// Online, soldiers are numbered in one byte (and a killer in a signed one), so a match holds at most this many.
     static let royaleOnlineMax = 120
 
     var mapPick: MapPick { randomMap ? .random : .map(map) }
 
     private enum CodingKeys: String, CodingKey {
-        case map, bots, randomMap, pointsToWin, teamAllowance, underdogBonus, royaleBots, royaleSquadSize
+        case map, bots, randomMap, pointsToWin, teamAllowance, underdogBonus, royaleBots, royaleSquadSize, gameMaster
     }
 
     private static let key = "matchSettings"
@@ -116,6 +118,7 @@ extension MatchSettings {
         royaleBots = try c.decodeIfPresent(Int.self, forKey: .royaleBots) ?? 99
         let size = try c.decodeIfPresent(Int.self, forKey: .royaleSquadSize) ?? 3
         royaleSquadSize = MatchSettings.royaleSquadSizes.contains(size) ? size : 3
+        gameMaster = try c.decodeIfPresent(Bool.self, forKey: .gameMaster) ?? false
     }
 
     /// Can someone join `team`, with `people` already on each side not counting them? Joining the smaller side is

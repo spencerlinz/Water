@@ -62,6 +62,11 @@ if let i = arguments.firstIndex(of: "--skin-shots"), i + 1 < arguments.count {
     Headless.skinShots(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--lobby-shots"), i + 1 < arguments.count, let device = MTLCreateSystemDefaultDevice() {
+    let view = GameView(frame: NSRect(x: 0, y: 0, width: 1600, height: 900), device: device)
+    view.lobbyShots(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--buy-shots"), i + 1 < arguments.count {
     BuyShots.run(directory: arguments[i + 1])
     exit(0)

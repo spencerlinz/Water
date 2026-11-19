@@ -27,6 +27,9 @@ struct SkinItem {
     var dualQuaternion = false
     /// Light round the silhouette (rgb, and a > 0 to use it): a squadmate's faint outline.
     var rim: float4 = .zero
+    /// A made character's longer hair (`Presenter.swingHair`): each segment of its chain as three float4, in the
+    /// skeleton's space: where it starts at rest, where that is now, and how the segment has turned. Empty for none.
+    var hairChain: [float4] = []
 }
 
 /// A character posed for a card, drawn on nothing into its own picture. They stand at the world origin.
@@ -419,11 +422,13 @@ final class Renderer {
             enc.setVertexBuffer(p.skin.outfit.vertexBuffer, offset: 0, index: 0)
             enc.setVertexBuffer(p.skin.outfit.skinBuffer, offset: 0, index: 3)
             enc.setVertexBuffer(pb, offset: po, index: 4)
+            bindHairChain(enc, p.skin.hairChain)
             for part in p.skin.outfit.parts {
                 var u = DrawUniforms(model: p.skin.matrix, tint: part.tint, baked: p.skin.baked,
                                      metallic: part.material.metallic, roughness: part.material.roughness,
                                      useBaked: 1, normalStrength: part.material.normalStrength, alphaCut: part.alphaCut,
-                                     specular: part.material.specular, viewModel: 0, subsurface: part.material.subsurface, rim: p.skin.rim, hair: part.hair)
+                                     specular: part.material.specular, viewModel: 0, subsurface: part.material.subsurface, rim: p.skin.rim, hair: part.hair,
+                                     hairChain: part.sways && !p.skin.hairChain.isEmpty ? float4(1, 0, 0, 0) : .zero)
                 enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setFragmentTexture(part.material.albedo, index: 0)
@@ -443,7 +448,7 @@ final class Renderer {
                 var u = DrawUniforms(model: p.gun.matrix, tint: p.gun.tint, baked: p.gun.baked,
                                      metallic: sub.material.metallic, roughness: sub.material.roughness,
                                      useBaked: 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
-                                     specular: sub.material.specular, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero)
+                                     specular: sub.material.specular, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero, hairChain: .zero)
                 enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setFragmentTexture(sub.material.albedo, index: 0)
@@ -540,7 +545,7 @@ final class Renderer {
                     var u = DrawUniforms(model: item.matrix, tint: item.tint, baked: item.baked,
                                          metallic: sub.material.metallic, roughness: sub.material.roughness,
                                          useBaked: 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
-                                         specular: sub.material.specular, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero)
+                                         specular: sub.material.specular, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero, hairChain: .zero)
                     enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentTexture(sub.material.albedo, index: 0)
@@ -637,11 +642,17 @@ final class Renderer {
 
     private func drawUniforms(_ item: DrawItem) -> DrawUniforms {
         DrawUniforms(model: item.matrix, tint: item.tint, baked: item.baked, metallic: 1, roughness: 1, useBaked: item.vertexLight ? 0 : 1, normalStrength: 1, alphaCut: 0,
-                     specular: 1, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero)
+                     specular: 1, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero, hairChain: .zero)
     }
 
     /// Each joint's skinning transform as a dual quaternion, two float4 per joint: the rotation, then the dual part,
     /// which carries the translation. Only right for rigid transforms.
+    /// Every skinned draw reads a hair chain at vertex buffer 5: the soldier's, or nothing that moves anything.
+    private func bindHairChain(_ enc: MTLRenderCommandEncoder, _ chain: [float4]) {
+        var c = chain.count == Int(HAIR_SEGMENTS) * 3 ? chain : [float4](repeating: float4(0, 0, 0, 1), count: Int(HAIR_SEGMENTS) * 3)
+        enc.setVertexBytes(&c, length: c.count * MemoryLayout<float4>.stride, index: 5)
+    }
+
     static func dualQuaternions(_ palette: [float4x4]) -> [float4] {
         var out: [float4] = []
         out.reserveCapacity(palette.count * 2)
@@ -773,7 +784,7 @@ final class Renderer {
             enc.setVertexBytes(&lightVP, length: MemoryLayout<float4x4>.stride, index: 1)
             enc.setRenderPipelineState(pShadow)
             var identityDraw = DrawUniforms(model: .identity, tint: .one, baked: .zero, metallic: 1, roughness: 1, useBaked: 0, normalStrength: 1, alphaCut: 0,
-                                            specular: 1, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero)
+                                            specular: 1, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero, hairChain: .zero)
             if let vb = mapVB, let ib = mapIB {
                 enc.setVertexBytes(&identityDraw, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setVertexBuffer(vb, offset: 0, index: 0)
@@ -796,12 +807,15 @@ final class Renderer {
             let shadowReach: Float = slice == 0 ? 50 : 75
             for (i, s) in f.skins.enumerated() where s.castsShadow && length(s.matrix.translation - f.eye) < shadowReach {
                 enc.setRenderPipelineState(s.dualQuaternion ? pShadowSkinDQ : pShadowSkin)
+                // Only the hair's vertices bend (the rest follow nothing: `lg` is 0), so the whole outfit can take the chain.
                 var u = DrawUniforms(model: s.matrix, tint: .one, baked: .zero, metallic: 1, roughness: 1, useBaked: 1, normalStrength: 0, alphaCut: 0,
-                                     specular: 1, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero)
+                                     specular: 1, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero,
+                                     hairChain: s.hairChain.isEmpty ? .zero : float4(1, 0, 0, 0))
                 enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                 enc.setVertexBuffer(s.outfit.vertexBuffer, offset: 0, index: 0)
                 enc.setVertexBuffer(s.outfit.skinBuffer, offset: 0, index: 3)
                 enc.setVertexBuffer(skinBuffers[i].0, offset: skinBuffers[i].1, index: 4)
+                bindHairChain(enc, s.hairChain)
                 for part in s.outfit.parts where part.castsShadow {
                     enc.drawIndexedPrimitives(type: .triangle, indexCount: part.count, indexType: .uint32,
                                               indexBuffer: s.outfit.indexBuffer, indexBufferOffset: part.start * 4)
@@ -835,11 +849,12 @@ final class Renderer {
                     for (i, s) in f.vmSkins.enumerated() {
                         enc.setRenderPipelineState(s.dualQuaternion ? pShadowSkinDQ : pShadowSkin)
                         var u = DrawUniforms(model: s.matrix, tint: .one, baked: .zero, metallic: 1, roughness: 1, useBaked: 1, normalStrength: 0, alphaCut: 0,
-                                             specular: 1, viewModel: 1, subsurface: 0, rim: .zero, hair: .zero)
+                                             specular: 1, viewModel: 1, subsurface: 0, rim: .zero, hair: .zero, hairChain: .zero)
                         enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                         enc.setVertexBuffer(s.outfit.vertexBuffer, offset: 0, index: 0)
                         enc.setVertexBuffer(s.outfit.skinBuffer, offset: 0, index: 3)
                         enc.setVertexBuffer(vmSkinBuffers[i].0, offset: vmSkinBuffers[i].1, index: 4)
+                        bindHairChain(enc, [])
                         for part in s.outfit.parts {
                             enc.drawIndexedPrimitives(type: .triangle, indexCount: part.count, indexType: .uint32,
                                                       indexBuffer: s.outfit.indexBuffer, indexBufferOffset: part.start * 4)
@@ -874,7 +889,7 @@ final class Renderer {
 
         if let vb = mapVB, let ib = mapIB {
             var u = DrawUniforms(model: .identity, tint: .one, baked: .zero, metallic: 1, roughness: 1, useBaked: 0, normalStrength: 1, alphaCut: 0,
-                                 specular: 1, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero)
+                                 specular: 1, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero, hairChain: .zero)
             enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
             enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
             enc.setVertexBuffer(vb, offset: 0, index: 0)
@@ -905,7 +920,7 @@ final class Renderer {
                     var u = DrawUniforms(model: item.matrix, tint: item.tint, baked: item.baked,
                                          metallic: sub.material.metallic, roughness: sub.material.roughness,
                                          useBaked: item.vertexLight ? 0 : 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
-                                         specular: sub.material.specular, viewModel: viewModel ? 1 : 0, subsurface: 0, rim: .zero, hair: .zero)
+                                         specular: sub.material.specular, viewModel: viewModel ? 1 : 0, subsurface: 0, rim: .zero, hair: .zero, hairChain: .zero)
                     enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setVertexBuffer(item.model.vertexBuffer, offset: 0, index: 0)
@@ -925,11 +940,13 @@ final class Renderer {
                 enc.setVertexBuffer(s.outfit.vertexBuffer, offset: 0, index: 0)
                 enc.setVertexBuffer(s.outfit.skinBuffer, offset: 0, index: 3)
                 enc.setVertexBuffer(buffers[i].0, offset: buffers[i].1, index: 4)
+                bindHairChain(enc, s.hairChain)
                 for part in s.outfit.parts {
                     var u = DrawUniforms(model: s.matrix, tint: part.tint, baked: s.baked,
                                          metallic: part.material.metallic, roughness: part.material.roughness,
                                          useBaked: 1, normalStrength: part.material.normalStrength, alphaCut: part.alphaCut,
-                                         specular: part.material.specular, viewModel: viewModel ? 1 : 0, subsurface: part.material.subsurface, rim: s.rim, hair: part.hair)
+                                         specular: part.material.specular, viewModel: viewModel ? 1 : 0, subsurface: part.material.subsurface, rim: s.rim, hair: part.hair,
+                                         hairChain: part.sways && !s.hairChain.isEmpty ? float4(1, 0, 0, 0) : .zero)
                     enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentTexture(part.material.albedo, index: 0)
@@ -1156,8 +1173,10 @@ final class Renderer {
         return px
     }
 
+    /// Saves the last frame drawn: a JPEG when the path ends in .jpg, else a PNG.
     func savePNG(to path: String) {
         guard let t = final else { return }
+        let jpeg = path.hasSuffix(".jpg")
         let w = t.width, h = t.height
         var px = [UInt8](repeating: 0, count: w * h * 4)
         t.getBytes(&px, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
@@ -1166,8 +1185,9 @@ final class Renderer {
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
                   let img = ctx.makeImage(),
-                  let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, "public.png" as CFString, 1, nil) else { return }
-            CGImageDestinationAddImage(dest, img, nil)
+                  let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL,
+                                                             (jpeg ? "public.jpeg" : "public.png") as CFString, 1, nil) else { return }
+            CGImageDestinationAddImage(dest, img, jpeg ? [kCGImageDestinationLossyCompressionQuality: 0.93] as CFDictionary : nil)
             CGImageDestinationFinalize(dest)
         }
     }

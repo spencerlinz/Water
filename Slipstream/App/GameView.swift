@@ -1184,7 +1184,7 @@ final class GameView: MTKView, MTKViewDelegate {
         let now = CACurrentMediaTime()
         let raw = Float(now - lastTime)
         lastTime = now
-        let dt = Swift.min(raw, 0.05)
+        let dt = fixedFrameTime ?? Swift.min(raw, 0.05)
         if recordFrameTimes { frameTimes.append(raw) }
 
         fpsAccum += raw
@@ -1260,7 +1260,7 @@ final class GameView: MTKView, MTKViewDelegate {
         case .characters:
             drawCharacterSelect(ui)
         case .creator:
-            drawCreator(ui)
+            if !hideCreatorControls { drawCreator(ui) }
         case .multiplayer:
             drawMultiplayerMenu(ui)
         case .lobby:
@@ -1308,6 +1308,9 @@ final class GameView: MTKView, MTKViewDelegate {
 
     /// Set to draw frames without a window, for pictures of the menus.
     private var offscreenSize: CGSize?
+    /// Every frame the same length, for a film taken offscreen (`--showcase`).
+    private var fixedFrameTime: Float?
+    private var hideCreatorControls = false
 
     /// `--lobby-shots <dir>`: the new-game screen for each kind of match and for the game master, drawn offscreen.
     /// Nothing is saved: it plays as the self-test does.
@@ -1384,6 +1387,132 @@ final class GameView: MTKView, MTKViewDelegate {
         closeCreator(wear: true)
         for _ in 0..<3 { draw(in: self) }
         renderer.savePNG(to: "\(directory)/characters_wearing_own.png")
+    }
+
+    /// `--showcase DIR`: made soldiers by themselves, each as a whole-body picture and a portrait, and the frames of a
+    /// film of each turning round once (DIR/frames, 30 a second).
+    func showcaseShots(directory: String) {
+        selfTesting = true
+        let frames = directory + "/frames"
+        try? FileManager.default.createDirectory(atPath: frames, withIntermediateDirectories: true)
+        offscreenSize = CGSize(width: 1920, height: 1080)
+        fixedFrameTime = 1.0 / 30
+        hideCreatorControls = true
+        presenter.creatorCentered = true
+        returnTo = .menu
+        screen = .characters
+        openCreator()
+        var looks: [(String, CharacterLook)] = []
+        func look(_ name: String, _ base: CharacterLook = CharacterLook(), _ set: (inout CharacterLook) -> Void) {
+            var l = base
+            set(&l)
+            looks.append((name, l))
+        }
+        let preset = Dictionary(uniqueKeysWithValues: CharacterLook.presets)
+        look("veteran", preset["Veteran"]!) { _ in }
+        look("scout", preset["Scout"]!) { _ in }
+        look("bearded", preset["Point"]!) { l in
+            l.team = .defenders; l.headgear = .bare; l.skin = 11; l.eyes = 0; l.hair = 3; l.beard = 3; l.hairColor = 0
+            l["build"] = 0.7; l["weight"] = 0.3; l["african"] = 0.8
+        }
+        look("afro") { l in
+            l.team = .defenders; l.headgear = .bare; l.skin = 7; l.eyes = 1; l.hair = 2; l.hairCut = 4; l.hairColor = 1; l.beard = 0
+            l["feminine"] = 0.9; l["african"] = 0.5; l["cheekbones"] = 0.5; l["lips"] = 0.4; l["weight"] = -0.2
+        }
+        look("redhead") { l in
+            l.team = .attackers; l.headgear = .bare; l.skin = 0; l.eyes = 2; l.hair = 2; l.hairCut = 3; l.hairColor = 7; l.beard = 0
+            l["feminine"] = 1; l["european"] = 0.8; l["nose_width"] = -0.3; l["chin_width"] = -0.3; l["build"] = -0.2
+        }
+        look("elder") { l in
+            l.team = .defenders; l.headgear = .bare; l.skin = 1; l.eyes = 4; l.hair = 3; l.hairColor = 8; l.beard = 2
+            l["age"] = 0.95; l["european"] = 0.7; l["weight"] = 0.2; l["brow_ridge"] = 0.5; l["nose_length"] = 0.4; l["eye_bags"] = 0.8
+        }
+        look("sapper", preset["Sapper"]!) { l in l.headgear = .helmet }
+        look("medic", preset["Medic"]!) { l in l.headgear = .bare; l.hairCut = 0; l.hairColor = 0 }
+        // DIR/looks.txt, if there, replaces them: a name and a look id on each line.
+        if let text = try? String(contentsOfFile: directory + "/looks.txt", encoding: .utf8) {
+            looks = text.split(separator: "\n").compactMap { line in
+                let parts = line.split(separator: " ")
+                guard parts.count == 2, let l = CharacterLook(id: String(parts[1])) else { return nil }
+                return (String(parts[0]), l)
+            }
+        }
+        for (name, l) in looks { print("look \(name) \(l.id)") }
+        func frame(turn: Float, zoom: Float) {
+            presenter.creatorTurn = turn
+            presenter.creatorZoom = zoom
+            presenter.snapCreator()
+            draw(in: self)
+        }
+        var n = 0
+        for (name, l) in looks {
+            creatorLook = l
+            for _ in 0..<3 { frame(turn: 0.45, zoom: 0.12) }   // built, and settled into their stance
+            renderer.savePNG(to: "\(directory)/\(name)_body.png")
+            frame(turn: 0.4, zoom: 1)
+            renderer.savePNG(to: "\(directory)/\(name)_face.png")
+            frame(turn: 0, zoom: 0.15)
+            let steps = 150
+            for i in 0..<steps {
+                frame(turn: 2 * .pi * Float(i) / Float(steps), zoom: 0.15)
+                renderer.savePNG(to: String(format: "%@/f%05d.jpg", frames, n))
+                n += 1
+            }
+            print("\(name): \(steps) frames")
+        }
+        print("showcase: \(looks.count) soldiers, \(n) frames")
+    }
+
+    /// `--hair-run DIR`: made soldiers with longer hair (and a bob, which stays as styled), side on, the camera following as they stand, run, stop
+    /// short, turn and run back: the frames of a film (DIR/frames, 30 a second) of how their hair swings.
+    func hairRunShots(directory: String) {
+        selfTesting = true
+        let frames = directory + "/frames"
+        try? FileManager.default.createDirectory(atPath: frames, withIntermediateDirectories: true)
+        offscreenSize = CGSize(width: 1920, height: 1080)
+        let dt: Float = 1.0 / 30
+        fixedFrameTime = dt
+        hideCreatorControls = true
+        presenter.creatorCentered = true
+        returnTo = .menu
+        screen = .characters
+        openCreator()
+        let preset = Dictionary(uniqueKeysWithValues: CharacterLook.presets)
+        var ponytail = preset["Scout"]!
+        ponytail.hairColor = 5
+        var long = CharacterLook()
+        long.team = .attackers; long.headgear = .bare; long.skin = 0; long.eyes = 2; long.hairCut = 3; long.hairColor = 7; long.beard = 0
+        long["feminine"] = 1; long["european"] = 0.8
+        var bob = preset["Medic"]!
+        bob.headgear = .bare; bob.hairCut = 1; bob.hairColor = 2
+        var n = 0
+        for (name, look) in [("ponytail", ponytail), ("long", long), ("bob", bob)] {
+            creatorLook = look
+            var x: Float = -5, speed: Float = 0, turn: Float = .pi / 2
+            presenter.creatorStroll = (float3(x, 0, 0), .zero)
+            presenter.creatorZoom = 0.3
+            // Standing, a run up to speed, a hard stop, a quick turn about, a run back and a stop.
+            let plan: [(seconds: Float, speed: Float, turn: Float)] = [
+                (1.0, 0, .pi / 2), (2.6, 5.2, .pi / 2), (1.6, 0, .pi / 2), (0.4, 0, -.pi / 2), (1.8, 5.2, -.pi / 2), (1.6, 0, -.pi / 2),
+            ]
+            for (seconds, want, face) in plan {
+                for _ in 0..<Int(seconds / dt) {
+                    // Up to speed in a third of a second, stopped in a quarter.
+                    speed += Swift.max(-dt * 22, Swift.min(dt * 16, want - speed))
+                    turn += Swift.max(-dt * 9, Swift.min(dt * 9, face - turn))
+                    let dir: Float = turn > 0 ? 1 : -1
+                    x += speed * dir * dt
+                    presenter.creatorStroll = (float3(x, 0, 0), float3(speed * dir, 0, 0))
+                    presenter.creatorTurn = turn
+                    presenter.snapCreator()
+                    draw(in: self)
+                    renderer.savePNG(to: String(format: "%@/f%05d.jpg", frames, n))
+                    n += 1
+                }
+            }
+            print("\(name): to frame \(n)")
+        }
+        presenter.creatorStroll = nil
     }
 
     // MARK: self test

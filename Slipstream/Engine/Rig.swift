@@ -75,6 +75,26 @@ struct OutfitPart {
     var hair = float4.zero
     var hairMask: MTLTexture?
     var beardMask: MTLTexture?
+    /// Longer hair that swings (`HairChain`): its vertices say where on the chain each is and how much it follows it.
+    var sways = false
+}
+
+/// A made character's longer hair, simulated (`Presenter.swingHair`): a chain of points down it, from where it is
+/// held on the head to its ends, each moved by the bone its hair moves with. The chain swings with inertia under gravity,
+/// is pushed back by the air as they run, springs back toward how the hair was styled and stays out of the head, neck,
+/// shoulders and back. Points are in the skeleton's bind space.
+struct HairChain {
+    /// `HAIR_SEGMENTS + 1` points, the first where it is held.
+    var points: [float3]
+    /// The joint each point moves with.
+    var joints: [Int]
+    /// How strongly each step pulls the chain back toward its styled shape, near the roots and at the ends.
+    var springRoot: Float
+    var springEnd: Float
+    /// How much of its own swing it loses each step (120 a second).
+    var damping: Float
+    /// How far back the air pushes it, as a share of how far the head moves.
+    var airPush: Float
 }
 
 /// A dressed soldier's mesh. All outfits are bound to the same skeleton.
@@ -84,6 +104,8 @@ final class Outfit {
     let skinBuffer: MTLBuffer
     let indexBuffer: MTLBuffer
     let parts: [OutfitPart]
+    /// A made character's longer hair, which swings.
+    var hairChain: HairChain?
 
     init(id: String, vertexBuffer: MTLBuffer, skinBuffer: MTLBuffer, indexBuffer: MTLBuffer, parts: [OutfitPart]) {
         self.id = id
@@ -210,7 +232,7 @@ final class HumanRig {
             return nil
         }
 
-        custom = CustomKit(device: device, textures: textures)
+        custom = CustomKit(device: device, textures: textures, head: bindGlobal[head].translation, headJoint: head)
         if custom == nil { print("custom.json missing: made characters will wear the roster's looks") }
 
         // First-person arms are optional: without them the view model uses the body's own arms.

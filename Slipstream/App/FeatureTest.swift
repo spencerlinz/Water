@@ -2066,6 +2066,12 @@ enum FeatureTest {
                 bare.hairCut = 2
                 let parts = rig.outfit(id: bare.id)?.parts.count ?? 0, helmeted = full?.parts.count ?? 0
                 check("bareheaded, the helmet comes off and the hair goes on", parts > 0 && parts != helmeted, "\(helmeted) parts, \(parts) bareheaded")
+                // A ponytail is simulated: it has a chain down it, every version of it bends by the chain, and a helmet has none.
+                let swinging = rig.outfit(id: bare.id), far = rig.outfit(id: bare.id, distance: 30)
+                let bends = swinging?.parts.contains { $0.sways } == true && far?.parts.contains { $0.sways } == true
+                check("a ponytail swings on a chain, near and far, and a helmet has none",
+                      swinging?.hairChain?.points.count == Int(HAIR_SEGMENTS) + 1 && far?.hairChain != nil && bends && full?.hairChain == nil,
+                      "\(swinging?.hairChain?.points.count ?? 0) points")
             } else {
                 check("the made character's files are in the build", false)
             }

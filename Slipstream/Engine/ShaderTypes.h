@@ -3,6 +3,7 @@
 #include <simd/simd.h>
 
 #define MAX_DYNAMIC_LIGHTS 6
+#define HAIR_SEGMENTS 4
 
 typedef struct {
     float px, py, pz;
@@ -128,6 +129,10 @@ typedef struct {
     vector_float4 rim;    // rgb light round the silhouette (a squadmate's faint outline); zero for none
     vector_float4 hair;   // a made character's head: rgb the colour of the hair and beard painted over the skin by the
                           // masks at textures 6 and 7; a 1 to draw them, 0 for everything else
+    vector_float4 hairChain;  // x 1 to bend a made character's longer hair by the chain at vertex buffer 5
+                              // (`HAIR_SEGMENTS` segments, three float4 each: where it starts at rest, where it is
+                              // now, and how it is turned). Each vertex's `lr` is how far down the chain it is, 0..1,
+                              // and `lg` how much it follows it; skinned meshes don't otherwise use them.
 } DrawUniforms;
 
 typedef struct {

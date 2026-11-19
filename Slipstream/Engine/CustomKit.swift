@@ -107,6 +107,8 @@ final class CustomKit {
     private let dir: URL
     private let queue: MTLCommandQueue?
     private var masks: [String: MTLTexture] = [:]
+    /// How each longer hairstyle swings, by its group.
+    private let chains: [String: HairChain]
     private let lock = NSLock()
     /// The sliders by their ids, with what each one moves.
     let sliders: [Slider]
@@ -118,7 +120,7 @@ final class CustomKit {
     /// Each painted skin's average colour, linear: what a swatch for it shows.
     let skinMeans: [float3]
 
-    init?(device: MTLDevice, textures: TextureLibrary) {
+    init?(device: MTLDevice, textures: TextureLibrary, head: float3, headJoint: Int) {
         let dir = AssetPath.root.appendingPathComponent("human")
         guard let data = try? Data(contentsOf: dir.appendingPathComponent("custom.json")) else { return nil }
         let file: File
@@ -133,6 +135,7 @@ final class CustomKit {
             return nil
         }
         var levels: [Level] = []
+        var chains: [String: HairChain] = [:]
         for lv in file.levels {
             guard let bin = try? Data(contentsOf: dir.appendingPathComponent(lv.file)) else { return nil }
             let vBytes = lv.vertices * MemoryLayout<Vertex>.stride, sBytes = lv.vertices * MemoryLayout<SkinVertex>.stride
@@ -142,7 +145,15 @@ final class CustomKit {
             }
             let made: Level? = bin.withUnsafeBytes { raw -> Level? in
                 let p = raw.baseAddress!
-                let base = Array(UnsafeBufferPointer(start: p.assumingMemoryBound(to: Float.self), count: lv.vertices * 12))
+                var base = Array(UnsafeBufferPointer(start: p.assumingMemoryBound(to: Float.self), count: lv.vertices * 12))
+                let indices = UnsafeBufferPointer(start: (p + vBytes + sBytes).assumingMemoryBound(to: UInt32.self), count: lv.indices)
+                let skin = UnsafeBufferPointer(start: (p + vBytes).assumingMemoryBound(to: Float.self), count: lv.vertices * 8)
+                for sub in lv.submeshes {
+                    guard let style = CustomKit.swingStyles[sub.group] else { continue }
+                    let used = Set(indices[sub.start..<(sub.start + sub.count)].map { Int($0) })
+                    let chain = CustomKit.chain(&base, vertices: used, skin: skin, style: style, head: head, headJoint: headJoint)
+                    if chains[sub.group] == nil { chains[sub.group] = chain }
+                }
                 guard let sb = device.makeBuffer(bytes: p + vBytes, length: sBytes, options: .storageModeShared),
                       let ib = device.makeBuffer(bytes: p + vBytes + sBytes, length: lv.indices * 4, options: .storageModeShared) else { return nil }
                 return Level(base: base, vertexCount: lv.vertices, skinBuffer: sb, indexBuffer: ib, submeshes: lv.submeshes, lodFrom: lv.lodFrom)
@@ -152,6 +163,7 @@ final class CustomKit {
         }
         self.device = device
         self.textures = textures
+        self.chains = chains
         self.file = file
         self.levels = levels
         self.morphs = morphs
@@ -223,7 +235,73 @@ final class CustomKit {
             }
         }
         let vbuf = v.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)! }
-        return Outfit(id: id, vertexBuffer: vbuf, skinBuffer: lv.skinBuffer, indexBuffer: lv.indexBuffer, parts: parts(lv, look))
+        let outfit = Outfit(id: id, vertexBuffer: vbuf, skinBuffer: lv.skinBuffer, indexBuffer: lv.indexBuffer, parts: parts(lv, look))
+        outfit.hairChain = lv.submeshes.first { wears($0.group, look) && chains[$0.group] != nil }.flatMap { chains[$0.group] }
+        return outfit
+    }
+
+    // MARK: swinging hair
+
+    struct SwingStyle {
+        /// Where the chain is held, from the head joint (the skeleton's +x is forward).
+        let held: float3
+        /// Only hair further back than this from the head joint swings, all of it once `behindFade` metres further: the
+        /// strands by the face stay put rather than swing back through the shoulders.
+        let behind: Float
+        let behindFade: Float
+        let springRoot: Float
+        let springEnd: Float
+        let damping: Float
+        let airPush: Float
+    }
+
+    /// The styles that swing: a ponytail freely, long hair (which lies on the back) less. A bob hangs beside the face
+    /// and would swing through it, so it stays as styled.
+    static let swingStyles: [String: SwingStyle] = [
+        "hair_ponytail01": SwingStyle(held: float3(-0.10, 0.11, 0), behind: -0.039, behindFade: 0.031,
+                                      springRoot: 0.12, springEnd: 0.012, damping: 0.035, airPush: 0.042),
+        "hair_long01": SwingStyle(held: float3(-0.03, 0.08, 0), behind: -0.02, behindFade: 0.04,
+                                  springRoot: 0.1, springEnd: 0.02, damping: 0.06, airPush: 0.035),
+    ]
+
+    /// Writes where on the chain each of the hair's vertices is into its `lr` (0 where it's held, 1 at the ends) and how
+    /// much it follows the chain into `lg`, and returns the chain: the middle of the hair at each step down it, and the
+    /// joint most of the hair there moves with.
+    static func chain(_ v: inout [Float], vertices: Set<Int>, skin: UnsafeBufferPointer<Float>, style: SwingStyle,
+                      head: float3, headJoint: Int) -> HairChain? {
+        let held = head + style.held
+        var lowest = held.y
+        for i in vertices { lowest = Swift.min(lowest, v[i * 12 + 1]) }
+        let span = held.y - lowest
+        guard span > 0.02 else { return nil }
+        let n = Int(HAIR_SEGMENTS)
+        var sums = [float3](repeating: .zero, count: n + 1), counts = [Float](repeating: 0, count: n + 1)
+        var votes = [[Int: Float]](repeating: [:], count: n + 1)
+        for i in vertices {
+            let o = i * 12
+            let p = float3(v[o], v[o + 1], v[o + 2])
+            let along = Swift.max(0, Swift.min(1, (held.y - p.y) / span))
+            let back = Swift.max(0, Swift.min(1, (head.x + style.behind - p.x) / style.behindFade))
+            let follow = back * back * (3 - 2 * back)
+            v[o + 8] = along
+            v[o + 9] = follow
+            guard follow > 0.5 else { continue }
+            let k = Int((along * Float(n)).rounded())
+            guard k > 0 else { continue }
+            sums[k] += p
+            counts[k] += 1
+            for j in 0..<4 where skin[i * 8 + 4 + j] > 0 {
+                votes[k][Int(skin[i * 8 + j]), default: 0] += skin[i * 8 + 4 + j]
+            }
+        }
+        var points = [held], joints = [headJoint]
+        for k in 1...n {
+            guard counts[k] > 0 else { return nil }
+            points.append(sums[k] / counts[k])
+            joints.append(votes[k].max { $0.value < $1.value }?.key ?? headJoint)
+        }
+        return HairChain(points: points, joints: joints, springRoot: style.springRoot, springEnd: style.springEnd,
+                         damping: style.damping, airPush: style.airPush)
     }
 
     private func sliderValues(_ look: CharacterLook) -> [(Slider, Float)] {
@@ -296,6 +374,7 @@ final class CustomKit {
             part.hair = hair
             part.hairMask = hairMask
             part.beardMask = beardMask
+            part.sways = chains[sub.group] != nil
             out.append(part)
         }
         return out

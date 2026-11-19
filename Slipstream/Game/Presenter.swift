@@ -59,8 +59,16 @@ struct SoldierAnim {
     /// (none while mantling, on a zipline, skydiving or swimming).
     var aimW: Float = 0
     var aimShown: Float = 0
+    /// A made character's longer hair (`Presenter.swingHair`): its chain's points in the world, where they were a
+    /// step ago, and where the point it's held by was last frame.
+    var hairPos: [float3] = []
+    var hairPrev: [float3] = []
+    var hairHeld: float3?
 
     mutating func reset() {
+        hairPos = []
+        hairPrev = []
+        hairHeld = nil
         aimW = 0
         aimShown = 0
         slideW = 0
@@ -255,6 +263,10 @@ final class Presenter {
     var creatorTurn: Float = 0
     /// 0 the whole of them, 1 the face close up.
     var creatorZoom: Float = 0
+    /// The soldier in the middle of the picture, with no controls beside them (`--showcase`).
+    var creatorCentered = false
+    /// The soldier on the move, the camera following: how far from their place and how fast (`--hair-run`).
+    var creatorStroll: (offset: float3, vel: float3)?
     private var creatorZoomShown: Float = 0
     private(set) var creatorSoldier: Soldier?
     static let creatorID = 300_000
@@ -1423,6 +1435,85 @@ final class Presenter {
         return float4x4(rotationY: turn) * float4x4(scale: float3(repeating: scale)) * float4x4(translation: -(low + high) * 0.5) * w.align
     }
 
+    /// A made character's longer hair, simulated 120 times a second as a chain of points (`HairChain`). Each point keeps
+    /// going as it was going, less its damping (judged against the head, so running steadily doesn't drag it), falls
+    /// under gravity, is pushed back by the air the faster the head moves, springs back toward the shape it was styled
+    /// in (firmly near the roots, loosely at the ends), stays out of the head, neck, shoulders and upper back, and keeps
+    /// its length. Every machine works this out from how the soldier moves; nothing is sent. Returns the chain for the
+    /// shaders (`SkinItem.hairChain`).
+    private func swingHair(_ s: Soldier, _ hc: HairChain, root: float4x4, dt: Float) -> [float4]? {
+        let n = hc.points.count
+        guard n == Int(HAIR_SEGMENTS) + 1, s.anim.palette.count == rig.jointCount else { return nil }
+        let palette = s.anim.palette
+        // Where the chain is styled to be on the body as posed now: in the skeleton's space, and in the world.
+        let restM = (0..<n).map { palette[hc.joints[$0]].transformPoint(hc.points[$0]) }
+        let restW = restM.map { root.transformPoint($0) }
+        var pos = s.anim.hairPos, prev = s.anim.hairPrev
+        let lastHeld = s.anim.hairHeld ?? restW[0]
+        // Just appeared, or moved further than anyone runs in a frame: hang as styled.
+        if pos.count != n || length(restW[0] - lastHeld) > 1.5 || length(pos[n - 1] - restW[n - 1]) > 2 {
+            pos = restW
+            prev = restW
+        }
+        if dt > 0 {
+            // What the hair stays out of, as styled: each ball shrunk to leave the styled hair just outside it.
+            let bodies: [(joint: Int, at: float3, radius: Float)] = [
+                (rig.head, rig.bindGlobal[rig.head].translation + float3(0, 0.085, 0), 0.105),
+                (rig.neck, rig.bindGlobal[rig.neck].translation, 0.065),
+                (rig.spine2, rig.bindGlobal[rig.spine2].translation, 0.17),
+                (rig.spine1, rig.bindGlobal[rig.spine1].translation, 0.16),
+                (rig.lArm, rig.bindGlobal[rig.lArm].translation, 0.075),
+                (rig.rArm, rig.bindGlobal[rig.rArm].translation, 0.075),
+            ]
+            var balls: [(float3, Float)] = []
+            for b in bodies {
+                var r = b.radius
+                for k in 1..<n { r = Swift.min(r, length(hc.points[k] - b.at) - 0.012) }
+                guard r > 0.02 else { continue }
+                balls.append((root.transformPoint(palette[b.joint].transformPoint(b.at)), r))
+            }
+            let lengths = (1..<n).map { length(hc.points[$0] - hc.points[$0 - 1]) }
+            let steps = Swift.max(1, Swift.min(16, Int((dt * 120).rounded())))
+            let h = dt / Float(steps)
+            let headStep = (restW[0] - lastHeld) / Float(steps)
+            let gravity = float3(0, -9.81, 0) * h * h
+            let air = float3(headStep.x, 0, headStep.z) * -hc.airPush
+            for step in 1...steps {
+                // The head's way through this frame, a step at a time.
+                let carried = lastHeld + (restW[0] - lastHeld) * (Float(step) / Float(steps)) - restW[0]
+                pos[0] = restW[0] + carried
+                for k in 1..<n {
+                    let moved = pos[k] - prev[k]
+                    prev[k] = pos[k]
+                    pos[k] += headStep + (moved - headStep) * (1 - hc.damping) + gravity + air
+                    let spring = hc.springRoot + (hc.springEnd - hc.springRoot) * Float(k - 1) / Float(n - 2)
+                    pos[k] += (pos[k - 1] + (restW[k] - restW[k - 1]) - pos[k]) * spring
+                    for (at, r) in balls {
+                        let d = pos[k] - (at + carried)
+                        let len = length(d)
+                        if len < r && len > 1e-5 { pos[k] = at + carried + d * (r / len) }
+                    }
+                    let link = pos[k] - pos[k - 1]
+                    let len = length(link)
+                    if len > 1e-5 { pos[k] = pos[k - 1] + link * (lengths[k - 1] / len) }
+                }
+            }
+        }
+        s.anim.hairPos = pos
+        s.anim.hairPrev = prev
+        s.anim.hairHeld = restW[0]
+        // Each segment for the shaders: where it starts styled, where it is, and how it has turned.
+        let toModel = root.rigidInverse
+        let nowM = pos.map { toModel.transformPoint($0) }
+        var out: [float4] = []
+        for i in 0..<(n - 1) {
+            let from = restM[i + 1] - restM[i], to = nowM[i + 1] - nowM[i]
+            let turn = length(from) > 1e-5 && length(to) > 1e-5 ? simd_quatf(from: normalize(from), to: normalize(to)) : simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+            out += [float4(restM[i], 0), float4(nowM[i], 0), turn.vector]
+        }
+        return out
+    }
+
     private func rootMatrix(_ s: Soldier) -> float4x4 {
         if let at = s.anim.drawnPos { return float4x4(translation: at) * float4x4(rotationY: s.anim.drawnYaw + .pi / 2) }
         return float4x4(translation: s.pos) * float4x4(rotationY: s.yaw + .pi / 2)
@@ -1632,7 +1723,8 @@ final class Presenter {
         if squadShowcase != nil { updateShowcase(dt: dt) }
         var creating: [Soldier]?
         if creatorLook != nil, let c = creatorSoldier {
-            c.pos = lineUpOrigin
+            c.pos = lineUpOrigin + (creatorStroll?.offset ?? .zero)
+            c.vel = creatorStroll?.vel ?? .zero
             c.yaw = damp(c.yaw, .pi + creatorTurn, 8, dt)
             creatorZoomShown = damp(creatorZoomShown, creatorZoom, 5, dt)
             creating = [c]
@@ -1674,9 +1766,10 @@ final class Presenter {
             // From the whole of them, a little off to the side so the creator's controls leave them in view, to their
             // face filling the middle of the picture.
             let z = smoothstep(0, 1, creatorZoomShown)
-            let far = float3(-0.42, 1.02, 3.05), near = float3(-0.17, 1.55, 1.02)
-            eye = lineUpOrigin + simd_mix(far, near, float3(repeating: z))
-            yaw = 0.05 * (1 - z) - 0.06 * z
+            let side: Float = creatorCentered ? 0 : 1
+            let far = float3(-0.42 * side, 1.02, 3.05), near = float3(-0.17 * side, 1.55, 1.02)
+            eye = lineUpOrigin + (creatorStroll?.offset ?? .zero) + simd_mix(far, near, float3(repeating: z))
+            yaw = (0.05 * (1 - z) - 0.06 * z) * side
             pitch = -0.04 * (1 - z) + 0.0 * z
             targetFov = 42 - 16 * z
             scopeFov = targetFov
@@ -1847,6 +1940,7 @@ final class Presenter {
             let distance: Float? = staged ? lineUpDetail : isViewer ? .greatestFiniteMagnitude : length(s.pos - eye) * Swift.min(zoom, 1)
             var skin = SkinItem(matrix: root, palette: s.anim.palette, outfit: outfit(for: s, distance: distance),
                                 baked: baked, visibleInScene: !isViewer, dualQuaternion: true)
+            if let hc = skin.outfit.hairChain, let chain = swingHair(s, hc, root: root, dt: dt) { skin.hairChain = chain }
             // In a royale your squadmates have a faint teal outline, so you know them at a glance in a fight.
             if game.mode == .royale, let v = viewer, s !== v, s.squad == v.squad, s.alive {
                 skin.rim = float4(0.018, 0.055, 0.05, 1)

@@ -9,6 +9,38 @@ constexpr sampler shadowSampler(coord::normalized, address::clamp_to_edge, filte
 
 // ------------------------------------------------------------------ shadow
 
+// A made character's longer hair, bent by its chain (`Presenter.swingHair`). A segment carries what it holds from
+// where it starts at rest to where that is now, turned as the segment has turned; a vertex between two segments' starts
+// blends the two, and the hair at the roots stays as the head carries it.
+static float3 hairRotate(float4 q, float3 v) {
+    return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+
+static float3 segmentPoint(int i, float3 p, constant float4 *chain) {
+    if (i < 0) return p;
+    return chain[i * 3 + 1].xyz + hairRotate(chain[i * 3 + 2], p - chain[i * 3].xyz);
+}
+
+static float3 segmentDir(int i, float3 n, constant float4 *chain) {
+    return i < 0 ? n : hairRotate(chain[i * 3 + 2], n);
+}
+
+static float3 hairPoint(float3 p, float along, float follow, constant DrawUniforms &draw, constant float4 *chain) {
+    if (draw.hairChain.x == 0.0 || follow <= 0.0) return p;
+    float c = clamp(along, 0.0, 1.0) * HAIR_SEGMENTS;
+    int i = min(int(c), HAIR_SEGMENTS - 1);
+    float3 moved = mix(segmentPoint(i - 1, p, chain), segmentPoint(i, p, chain), c - float(i));
+    return mix(p, moved, follow);
+}
+
+static float3 hairDir(float3 n, float along, float follow, constant DrawUniforms &draw, constant float4 *chain) {
+    if (draw.hairChain.x == 0.0 || follow <= 0.0) return n;
+    float c = clamp(along, 0.0, 1.0) * HAIR_SEGMENTS;
+    int i = min(int(c), HAIR_SEGMENTS - 1);
+    float3 moved = mix(segmentDir(i - 1, n, chain), segmentDir(i, n, chain), c - float(i));
+    return mix(n, moved, follow);
+}
+
 vertex float4 shadow_vs(uint vid [[vertex_id]],
                         constant Vertex *verts [[buffer(0)]],
                         constant matrix_float4x4 &lightVP [[buffer(1)]],
@@ -22,13 +54,14 @@ vertex float4 shadow_skin_vs(uint vid [[vertex_id]],
                              constant matrix_float4x4 &lightVP [[buffer(1)]],
                              constant DrawUniforms &draw [[buffer(2)]],
                              constant SkinVertex *skin [[buffer(3)]],
-                             constant matrix_float4x4 *palette [[buffer(4)]]) {
+                             constant matrix_float4x4 *palette [[buffer(4)]],
+                             constant float4 *chain [[buffer(5)]]) {
     constant Vertex &v = verts[vid];
     constant SkinVertex &s = skin[vid];
     float4 p = float4(v.px, v.py, v.pz, 1.0);
     float4 sp = s.w0 * (palette[int(s.j0)] * p) + s.w1 * (palette[int(s.j1)] * p)
               + s.w2 * (palette[int(s.j2)] * p) + s.w3 * (palette[int(s.j3)] * p);
-    return lightVP * draw.model * float4(sp.xyz, 1.0);
+    return lightVP * draw.model * float4(hairPoint(sp.xyz, v.lr, v.lg, draw, chain), 1.0);
 }
 
 // Dual-quaternion skinning, for the first-person arms. Blending matrices pinches a joint that twists: the forearm
@@ -69,10 +102,11 @@ vertex float4 shadow_skin_dq_vs(uint vid [[vertex_id]],
                                 constant matrix_float4x4 &lightVP [[buffer(1)]],
                                 constant DrawUniforms &draw [[buffer(2)]],
                                 constant SkinVertex *skin [[buffer(3)]],
-                                constant float4 *dq [[buffer(4)]]) {
+                                constant float4 *dq [[buffer(4)]],
+                                constant float4 *chain [[buffer(5)]]) {
     constant Vertex &v = verts[vid];
     float3 p = dualTransform(blendDual(skin[vid], dq), float3(v.px, v.py, v.pz));
-    return lightVP * draw.model * float4(p, 1.0);
+    return lightVP * draw.model * float4(hairPoint(p, v.lr, v.lg, draw, chain), 1.0);
 }
 
 // ------------------------------------------------------------------- scene
@@ -105,16 +139,17 @@ vertex SceneOut skin_vs(uint vid [[vertex_id]],
                         constant FrameUniforms &frame [[buffer(1)]],
                         constant DrawUniforms &draw [[buffer(2)]],
                         constant SkinVertex *skin [[buffer(3)]],
-                        constant matrix_float4x4 *palette [[buffer(4)]]) {
+                        constant matrix_float4x4 *palette [[buffer(4)]],
+                        constant float4 *chain [[buffer(5)]]) {
     constant Vertex &v = verts[vid];
     constant SkinVertex &s = skin[vid];
     float4x4 m = s.w0 * palette[int(s.j0)] + s.w1 * palette[int(s.j1)]
                + s.w2 * palette[int(s.j2)] + s.w3 * palette[int(s.j3)];
-    float4 world = draw.model * m * float4(v.px, v.py, v.pz, 1.0);
+    float4 world = draw.model * float4(hairPoint((m * float4(v.px, v.py, v.pz, 1.0)).xyz, v.lr, v.lg, draw, chain), 1.0);
     SceneOut o;
     o.position = frame.viewProj * world;
     o.world = world.xyz;
-    o.normal = (draw.model * m * float4(v.nx, v.ny, v.nz, 0.0)).xyz;
+    o.normal = (draw.model * float4(hairDir((m * float4(v.nx, v.ny, v.nz, 0.0)).xyz, v.lr, v.lg, draw, chain), 0.0)).xyz;
     o.uv = float2(v.u, v.v);
     o.light = draw.baked * v.ao;   // the occlusion baked into each vertex: under the vest, the armpits, between gear and body
     return o;
@@ -125,14 +160,15 @@ vertex SceneOut skin_dq_vs(uint vid [[vertex_id]],
                            constant FrameUniforms &frame [[buffer(1)]],
                            constant DrawUniforms &draw [[buffer(2)]],
                            constant SkinVertex *skin [[buffer(3)]],
-                           constant float4 *dq [[buffer(4)]]) {
+                           constant float4 *dq [[buffer(4)]],
+                           constant float4 *chain [[buffer(5)]]) {
     constant Vertex &v = verts[vid];
     DualQuat q = blendDual(skin[vid], dq);
-    float4 world = draw.model * float4(dualTransform(q, float3(v.px, v.py, v.pz)), 1.0);
+    float4 world = draw.model * float4(hairPoint(dualTransform(q, float3(v.px, v.py, v.pz)), v.lr, v.lg, draw, chain), 1.0);
     SceneOut o;
     o.position = frame.viewProj * world;
     o.world = world.xyz;
-    o.normal = (draw.model * float4(dualRotate(q, float3(v.nx, v.ny, v.nz)), 0.0)).xyz;
+    o.normal = (draw.model * float4(hairDir(dualRotate(q, float3(v.nx, v.ny, v.nz)), v.lr, v.lg, draw, chain), 0.0)).xyz;
     o.uv = float2(v.u, v.v);
     o.light = draw.baked * v.ao;   // the occlusion baked into each vertex: under the vest, the armpits, between gear and body
     return o;

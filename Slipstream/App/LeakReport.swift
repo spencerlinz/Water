@@ -15,7 +15,7 @@ import simd
 enum LeakReport {
     /// A sample with collision this close to it (this far across and this far up or down) is covered: the body can sink
     /// this far into a drawn shape that stands proud of what it collides with, never further.
-    static let reach: Float = 0.15
+    static let reach: Float = World.skin
     /// Beyond this from any collision the whole half-width of a body fits inside the drawn shape: it is walked through.
     static let deep: Float = Body.halfWidth
     static let step: Float = 0.15
@@ -142,7 +142,7 @@ enum LeakReport {
                 if b.flags & CityBox.small != 0 { tags += "s" }
                 if b.flags & CityBox.interior != 0 { tags += "i" }
                 if b.shape != .box { tags += "\(b.shape)" }
-                out.append(Piece(what: "box \(b.mat)" + (tags.isEmpty ? "" : " [\(tags)]"), bounds: b.aabb, inside: { inside(box, $0) },
+                out.append(Piece(what: "box \(b.mat)" + (tags.isEmpty ? "" : " [\(tags)]"), bounds: b.aabb, inside: { World.inside(box.aabb, box.shape, $0) },
                                  exempt: CityModel.walkThrough(b)?.reason))
             }
             for beam in city.beams {
@@ -151,13 +151,12 @@ enum LeakReport {
                 out.append(Piece(what: "beam \(beam.mat)", bounds: AABB(min: lo, max: hi), inside: { p in
                     let t = simd_clamp(dot(p - a, ab) / Swift.max(dot(ab, ab), 1e-9), 0, 1)
                     return length(p - (a + ab * t)) <= r
-                }))
+                }, exempt: beam.walk?.reason))
             }
-            for p in city.props {
-                let name = city.propModels[Int(p.model)]
-                let m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: p.stretch * p.scale)
-                guard let (b, f) = prisms(PropCollider.placed(models.model(name), at: m)) else { continue }
-                out.append(Piece(what: "prop \(name)", bounds: b, inside: f))
+            for i in city.props.indices {
+                guard let d = city.drawnProp(i) else { continue }
+                out.append(Piece(what: "prop \(city.propModels[Int(city.props[i].model)])", bounds: d.bounds, inside: d.inside,
+                                 exempt: city.props[i].walk?.reason))
             }
             if let set = city.facades, let kit {
                 var local: [FacadeModule: [Prism]] = [:]
@@ -177,7 +176,7 @@ enum LeakReport {
                               y0: piece.world(float3(0, pr.y0, 0)).y, y1: piece.world(float3(0, Swift.min(pr.y1, piece.clipTop), 0)).y)
                     }.filter { $0.y1 > $0.y0 }
                     guard let (b, f) = prisms(placed) else { continue }
-                    out.append(Piece(what: "facade \(piece.module.node)", bounds: b, inside: f, exempt: facadeOpening(piece.module)?.reason))
+                    out.append(Piece(what: "facade \(piece.module.node)", bounds: b, inside: f, exempt: FacadeShapes.opening(piece.module)?.reason))
                 }
                 for fb in set.boxes {
                     out.append(Piece(what: "facade trim \(fb.mat)", bounds: AABB(min: fb.min, max: fb.max), inside: { _ in true }))
@@ -193,43 +192,13 @@ enum LeakReport {
             for mb in map.boxes where !mb.solid {
                 out.append(Piece(what: "box \(mb.mat)", bounds: mb.box, inside: { _ in true }, exempt: mb.walk?.reason))
             }
-            for p in map.props where !p.solid {
+            for p in map.props where p.walk != nil {
                 let m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: float3(repeating: p.scale))
                 guard let (b, f) = prisms(PropCollider.placed(models.model(p.name), at: m)) else { continue }
                 out.append(Piece(what: "prop \(p.name)", bounds: b, inside: f, exempt: p.walk?.reason))
             }
         }
         return out
-    }
-
-    /// The facade kit's windows and doors are drawn in the openings the builder cut through the walls: a door in a doorway
-    /// walked through, a window in a window climbed through. Where the wall behind is solid they're covered anyway.
-    static func facadeOpening(_ m: FacadeModule) -> WalkThrough? {
-        switch m {
-        case .winSash, .winSashPair, .winPlain, .winPlainPair, .winSteel, .winSteelWide, .rsWindowCurtain: return .window
-        case .doorClassic, .doorSteel, .rsDoorCurtain: return .doorway
-        default: return nil
-        }
-    }
-
-    /// Whether a point is inside the shape a city box is drawn as.
-    static func inside(_ b: CityBox, _ p: float3) -> Bool {
-        let s = simd_max(b.max - b.min, float3(repeating: 1e-6))
-        let u = (p - b.min) / s
-        let x = u.x * 2 - 1, z = u.z * 2 - 1
-        switch b.shape {
-        case .box: return true
-        case .cylinder: return x * x + z * z <= 1
-        case .dome: return x * x + u.y * u.y + z * z <= 1
-        case .cone: return (x * x + z * z).squareRoot() <= 1 - u.y
-        case .pyramid: return Swift.max(abs(x), abs(z)) <= 1 - u.y
-        case .gableX: return u.y <= 1 - abs(z)
-        case .gableZ: return u.y <= 1 - abs(x)
-        case .wedgePX: return u.y <= 0.12 + 0.88 * u.x
-        case .wedgeNX: return u.y <= 0.12 + 0.88 * (1 - u.x)
-        case .wedgePZ: return u.y <= 0.12 + 0.88 * u.z
-        case .wedgeNZ: return u.y <= 0.12 + 0.88 * (1 - u.z)
-        }
     }
 
     // MARK: sampling
@@ -266,45 +235,17 @@ enum LeakReport {
         b.min.z = Swift.max(b.min.z, edge.min.z)
         b.max.z = Swift.min(b.max.z, edge.max.z)
         guard b.max.x > b.min.x, b.max.z > b.min.z else { return }
-        // Above any standing height on the hills there can be: nothing to do.
-        let r = deep + 0.05
-        var boxes: [AABB] = []
-        world.eachSolidIndex(x0: b.min.x - r, x1: b.max.x + r, z0: b.min.z - r, z1: b.max.z + r) { boxes.append(world.solids[$0]) }
-        var near: [Prism] = []
-        let wide = AABB(min: b.min - float3(r, 50, r), max: b.max + float3(r, 50, r))
-        world.eachPrism(where: { $0.overlaps(wide) }) { near.append(world.prisms[$0]) }
-        let terrain = world.terrain
-
-        /// The ground under a point, at or below `y`.
-        func ground(_ x: Float, _ z: Float, below y: Float) -> Float {
-            var g = terrain?.height(x, z) ?? 0
-            for s in boxes where x > s.min.x && x < s.max.x && z > s.min.z && z < s.max.z && s.max.y <= y && s.max.y > g { g = s.max.y }
-            for p in near where p.y1 <= y && p.y1 > g && PropCollider.distance(float2(x, z), to: p.points) == 0 { g = p.y1 }
-            return g
-        }
-        /// Whether collision comes within `d` of a point.
-        func covered(_ q: float3, _ d: Float) -> Bool {
-            if let t = terrain, q.y < t.height(q.x, q.z) { return true }
-            for s in boxes {
-                let dx = Swift.max(s.min.x - q.x, q.x - s.max.x, 0), dz = Swift.max(s.min.z - q.z, q.z - s.max.z, 0)
-                let dy = Swift.max(s.min.y - q.y, q.y - s.max.y, 0)
-                if dy <= d && dx * dx + dz * dz <= d * d { return true }
-            }
-            for p in near where q.y >= p.y0 - d && q.y <= p.y1 + d {
-                if PropCollider.distance(float2(q.x, q.z), to: p.points) <= d { return true }
-            }
-            return false
-        }
+        let near = Coverage(world, around: b, margin: deep + 0.05)
         let xs = across(b.min.x, b.max.x, step), zs = across(b.min.z, b.max.z, step)
         for x in xs {
             for z in zs {
-                let g = ground(x, z, below: b.min.y + 0.05)
+                let g = near.ground(x, z, below: b.min.y + 0.05)
                 let lo = Swift.max(b.min.y, g + band.lo), hi = Swift.min(b.max.y, g + band.hi)
                 guard hi > lo else { continue }
                 for y in across(lo, hi, rise) {
                     let q = float3(x, y, z)
-                    guard piece.inside(q), !covered(q, reach) else { continue }
-                    found.append(Sample(at: q, what: piece.what, deep: !covered(q, deep), exempt: piece.exempt))
+                    guard piece.inside(q), !near.covered(q, reach) else { continue }
+                    found.append(Sample(at: q, what: piece.what, deep: !near.covered(q, deep), exempt: piece.exempt))
                 }
             }
         }

@@ -441,6 +441,71 @@ enum MoveTest {
         let apex = jumpApex(r)
         check("a jump lifts the feet a metre", abs(apex - Body.jumpHeight) < 0.02, "\(f(apex, 3)) m")
 
+        // MARK: the edge of the map
+        print("== The edge of a match map ==")
+        // On open ground here, an edge laid ten metres north: run and jump at it, and along it.
+        let course = game.world.keepIn
+        game.world.keepIn = AABB(min: float3(-30, 0, 50), max: float3(30, 0, 90))
+        r.place(float3(0, 0, 60), yaw: north)
+        var furthest: Float = 100, mantled = false, kicked = false, touched = false
+        // Run up to it, then jump at it again and again, holding forward.
+        r.run(4) { t in
+            furthest = Swift.min(furthest, r.s.pos.z - Body.halfWidth)
+            if r.s.motion.state == .mantle { mantled = true }
+            if r.s.motion.wallKicks > 0 { kicked = true }
+            if r.s.motion.wallT < 0.2 { touched = true }
+            return command(yaw: north, forward: 1, sprint: t < 2, jump: t > 2 && Int(t * 4) % 2 == 0)
+        }
+        check("the edge stops a soldier running and jumping at it", furthest >= 50 - 0.01 && furthest < 50.05,
+              "got to \(f(furthest)) m (edge at 50)")
+        check("it is no wall to kick off, climb or pull up over", !mantled && !kicked && !touched)
+        let alongStart = r.s.pos.x
+        r.run(1) { _ in command(yaw: north, forward: 1, strafe: 1) }
+        check("they slide along it", r.s.pos.x - alongStart > 3, "\(f(r.s.pos.x - alongStart)) m")
+        game.world.keepIn = course
+
+        // Every match map: everywhere fought over is inside its edge, and the roof by Saltline's east wall leads nowhere.
+        for id in MapID.allCases where !id.isRoyale {
+            let m = GameMap(id: id)
+            guard let edge = m.world.keepIn else {
+                check("\(id.title) has an edge", false)
+                continue
+            }
+            var spots: [(String, float3)] = m.attackerSpawns.map { ("attacker spawn", $0) } + m.defenderSpawns.map { ("defender spawn", $0) }
+            for h in m.holdA + m.holdB { spots.append(("hold spot", h.position)) }
+            for lane in m.lanes { spots += lane.map { ("lane", $0) } }
+            for v in m.vantages { spots.append((v.name, v.at)) }
+            for a in m.areas { spots.append((a.name, a.box.center)) }
+            for (name, b) in [("A site", m.siteA), ("B site", m.siteB), ("attacker buy", m.attackerBuy), ("defender buy", m.defenderBuy)] where b.size.x > 0 {
+                spots.append((name, b.center))
+            }
+            let hw = Body.halfWidth
+            let outside = spots.filter { _, p in
+                p.x - hw < edge.min.x - 0.01 || p.x + hw > edge.max.x + 0.01 || p.z - hw < edge.min.z - 0.01 || p.z + hw > edge.max.z + 0.01
+            }
+            check("\(id.title): everywhere fought over is inside its edge", outside.isEmpty,
+                  outside.prefix(3).map { "\($0.0) (\(f($0.1.x, 1)), \(f($0.1.z, 1)))" }.joined(separator: ", "))
+        }
+        do {
+            let m = GameMap(id: .saltline)
+            let g = Game(map: m)
+            g.setupTeams(player: CharacterRoster.fallback, name: "Tester")
+            for s in g.soldiers where !s.isPlayer {
+                s.brain = nil
+                s.pos = float3(0, -50, 0)
+            }
+            let rr = Rig(game: g, dt: 1 / 60)
+            // On the roof of the block against the east wall, which is higher still: run, jump and climb at it.
+            rr.place(float3(47, 20, 10), yaw: -.pi / 2)
+            let roof = rr.s.pos.y
+            var east: Float = -100
+            rr.run(5) { t in
+                east = Swift.max(east, rr.s.pos.x + Body.halfWidth)
+                return command(yaw: -.pi / 2, forward: 1, sprint: true, jump: Int(t * 4) % 2 == 0)
+            }
+            check("climbing Saltline's east roof leads off nowhere", east <= m.world.keepIn!.max.x + 0.01, "roof at \(f(roof)) m, furthest east \(f(east)) m")
+        }
+
         // MARK: frame rates
         print("== The same at 30, 60 and 144 frames a second ==")
         var rows: [(String, [Float])] = []

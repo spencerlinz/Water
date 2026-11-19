@@ -1480,7 +1480,7 @@ final class AustinGenerator {
                 }
             }
             ziplines.append(Zipline(a: a, b: bb))
-            b.beam(a, bb, radius: 0.04, .steel, tint: 6)
+            b.beam(a, bb, radius: 0.04, .steel, tint: 6, walk: .cable)
         }
         func groundEnd(_ x: Float, _ z: Float) -> float3 { float3(x, g(x, z), z) }
         /// A cable from `a` down to open ground somewhere near `near`, the nearest place the cable is clear all the way.

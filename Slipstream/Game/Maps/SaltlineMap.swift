@@ -135,20 +135,20 @@ extension GameMap {
         prop("wooden_military_crate", 16.5, 36.2, yaw: 70, scale: 1.8)
         prop("Barrel_01", 19.5, 33, scale: 1.1)
         prop("Barrel_01", 20.6, 33.8, scale: 1.1)
-        prop("old_tyre", -11, 33.5, yaw: 40, scale: 1.2, solid: false)
+        prop("old_tyre", -11, 33.5, yaw: 40, scale: 1.2)
         prop("utility_box_01", -26, 30.7, yaw: 0)
         prop("concrete_road_barrier", -33, 31, yaw: 0, scale: 1.2)
         prop("concrete_road_barrier", 30, 31, yaw: 0, scale: 1.2)
-        prop("trashbag", 25, 30.7, scale: 1.1, solid: false)
-        prop("trashbag", 26, 30.5, yaw: 90, scale: 1.0, solid: false)
+        prop("trashbag", 25, 30.7, scale: 1.1)
+        prop("trashbag", 26, 30.5, yaw: 90, scale: 1.0)
 
         // West lane
         prop("wooden_crate_02", -38, 22, yaw: 10, scale: 1.6)
         prop("wooden_crate_02", -38.4, 19.6, yaw: 95, scale: 1.6)
         prop("Barrel_01", -30, 15, scale: 1.1)
         prop("barrel_03", -29, 13.8, yaw: 40)
-        prop("cement_bag", -30, 25, scale: 1.3, solid: false)
-        prop("metal_trash_can", -41, 10, solid: true)
+        prop("cement_bag", -30, 25, scale: 1.3)
+        prop("metal_trash_can", -41, 10)
         prop("concrete_road_barrier", -36, 3, yaw: 0, scale: 1.2)
 
         // Mid lane
@@ -161,9 +161,9 @@ extension GameMap {
 
         // Cross street
         prop("concrete_road_barrier", -14, 5, yaw: 90, scale: 1.2)
-        prop("metal_trash_can", -20, 7, solid: true)
+        prop("metal_trash_can", -20, 7)
         prop("wooden_military_crate", 20, -3, yaw: 30, scale: 1.8)
-        prop("exterior_aircon_unit", 7.83, 13.5, y: 2.2, yaw: -90, solid: false)
+        prop("exterior_aircon_unit", 7.83, 13.5, y: 2.2, yaw: -90)
         prop("metal_jerrycan_green", 21.5, -1.6, yaw: 40, scale: 1.2)
 
         // North mid
@@ -197,7 +197,7 @@ extension GameMap {
         prop("wooden_crate_02", -22, -19, yaw: 0, scale: 1.6)
         prop("plastic_crate_01", -44, -10, scale: 1.4)
         prop("plastic_crate_01", -43, -10.3, yaw: 20, scale: 1.4)
-        prop("cardboard_box_01", -42, -9.6, scale: 1.3, solid: false)
+        prop("cardboard_box_01", -42, -9.6, scale: 1.3)
         prop("metal_jerrycan_green", -19.4, -26.6, yaw: 90, scale: 1.2)
         prop("Barrel_01", -44, -22.4, y: 1.5, scale: 1.1)
 

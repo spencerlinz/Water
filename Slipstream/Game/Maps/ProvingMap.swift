@@ -82,7 +82,7 @@ extension GameMap {
             b(end.x - 0.15, end.x + 0.15, end.z - 0.15, end.z + 0.15, 0, end.y + 0.4, .steel)
         }
         boxes.append(MapBox(box: AABB(min: float3(z.a.x - 0.012, z.a.y - 0.012, z.a.z), max: float3(z.a.x + 0.012, z.a.y + 0.012, z.b.z)),
-                            mat: .metal, solid: false, skipBottom: false))
+                            mat: .metal, solid: false, skipBottom: false, walk: .cable))
         world.ziplines = [z]
 
         // The jump tower: a pad on the ground.
@@ -97,7 +97,7 @@ extension GameMap {
         b(p.x0 - 1, p.x0, p.z0, p.z1, 0, p.rim, .concrete)
         b(p.x1, p.x1 + 1, p.z0, p.z1, 0, p.rim, .concrete)
         stairs(x0: -22, x1: -18, z0: p.z1 + 1, z1: p.z1 + 5, top: p.rim, count: 4, axis: "z", ascending: false, .concrete)
-        b(p.x0, p.x1, p.z0, p.z1, p.level - 0.02, p.level, .shade, solid: false)
+        b(p.x0, p.x1, p.z0, p.z1, p.level - 0.02, p.level, .shade, walk: .water)
         world.water = [WaterBody(level: p.level, contains: { x, zz in x > p.x0 && x < p.x1 && zz > p.z0 && zz < p.z1 })]
     }
 }

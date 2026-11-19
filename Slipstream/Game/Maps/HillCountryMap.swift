@@ -881,7 +881,7 @@ final class HillCountryGenerator {
                         let px1 = Swift.min(px + 4, x1)
                         let y0 = g(px, z), y1 = g(px1, z)
                         b.box(px, px1, z - 0.35, z + 0.35, Swift.min(y0, y1) + 0.35, Swift.max(y0, y1) + 1.35, .lawn, tint: CityTint.oak,
-                              flags: CityBox.small)
+                              flags: CityBox.small, walk: .foliage)
                         b.box(px - 0.05, px + 0.05, z - 0.05, z + 0.05, y0 - 0.2, y0 + 1.5, .wood, tint: CityTint.oak, flags: CityBox.solid | CityBox.small)
                         px = px1
                     }
@@ -1142,7 +1142,7 @@ final class HillCountryGenerator {
                 b.take(e.x - 1.6, e.x + 1.6, e.z - 1.6, e.z + 1.6, 2)
             }
             ziplines.append(Zipline(a: a, b: c))
-            b.beam(a, c, radius: 0.04, .steel, tint: 6)
+            b.beam(a, c, radius: 0.04, .steel, tint: 6, walk: .cable)
             print(String(format: "hill-country: zipline %@, %.0f m, %.0f m to %.0f m", name, length(c - a), a.y, c.y))
         }
         let A = anchors

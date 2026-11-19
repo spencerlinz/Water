@@ -211,7 +211,7 @@ extension GameMap {
             }
         }
         for (x, z, s) in [(-36, 18, 2.2), (-36, 36, 2.0), (-29, 18, 2.0), (-29, 37, 1.9), (-22, 18, 2.2), (-22, 30, 2.3), (-14, 20, 2.2), (-14, 33, 2.3)] as [(Float, Float, Float)] {
-            prop("hanging_industrial_lamp", x, z, y: 8.64, solid: false)
+            prop("hanging_industrial_lamp", x, z, y: 8.64)
             lamps.append(Lamp(position: float3(x, 8.5, z), color: float3(1.0, 0.72, 0.44) * s, radius: 21))
         }
 
@@ -256,8 +256,8 @@ extension GameMap {
         prop("propane_tank", -9, 16, scale: 1.3)
         prop("propane_tank", -9.8, 15.5, scale: 1.3)
         prop("utility_box_01", -41.5, 20, yaw: 90)
-        prop("cement_bag", -32, 38.5, yaw: 20, scale: 1.3, solid: false)
-        prop("ammo_box", -12.5, 22.5, yaw: 40, scale: 2.0, solid: false)
+        prop("cement_bag", -32, 38.5, yaw: 20, scale: 1.3)
+        prop("ammo_box", -12.5, 22.5, yaw: 40, scale: 2.0)
     }
 
     private func foundryFurnace() {
@@ -341,7 +341,7 @@ extension GameMap {
         // Runways along the hall's length, one on columns and one on the east wall.
         b(-20.05, -19.15, 14, 47, 9.6, 10.0, .steel)
         b(-7.7, -7, 14, 47, 9.6, 10.0, .steel)
-        prop("overhead_crane", -13.4, 27, y: 5.4, solid: false)
+        prop("overhead_crane", -13.4, 27, y: 5.4)
     }
 
     // MARK: rail yard (site B)
@@ -416,10 +416,10 @@ extension GameMap {
         prop("Barrel_01", -36, -47, scale: 1.1)
         prop("Barrel_01", -35, -46.6, scale: 1.1)
         prop("barrel_03", -35.6, -45.9, yaw: 50)
-        prop("old_tyre", -21, -46.8, scale: 1.2, solid: false)
-        prop("old_tyre", -20.2, -46.2, yaw: 50, scale: 1.2, solid: false)
+        prop("old_tyre", -21, -46.8, scale: 1.2)
+        prop("old_tyre", -20.2, -46.2, yaw: 50, scale: 1.2)
         prop("wooden_military_crate", -13, -46, yaw: 8, scale: 1.8)
-        prop("cement_bag", -30, -46.8, yaw: 30, scale: 1.3, solid: false)
+        prop("cement_bag", -30, -46.8, yaw: 30, scale: 1.3)
 
         streetLamp(-28, -47.3, strength: 2.0, radius: 12)
         streetLamp(-10, -47.3, strength: 2.0, radius: 12)
@@ -465,7 +465,7 @@ extension GameMap {
         prop("Barrel_01", 33.4, -24.9, scale: 1.1)
         prop("barrel_03", 34.5, -25, yaw: 12)
         prop("wooden_crate_02", 20, -44, yaw: 30, scale: 1.7)
-        prop("old_tyre", 25, -46.5, yaw: 12, scale: 1.2, solid: false)
+        prop("old_tyre", 25, -46.5, yaw: 12, scale: 1.2)
         prop("metal_trash_can", 11.5, -24.8, yaw: 0)
         streetLamp(38, -47.3, strength: 2.0, radius: 12)
         wallLamp(5, 3.1, -24.05, normal: float3(0, 0, -1), color: float3(1.0, 0.62, 0.3), strength: 2.2, radius: 11)
@@ -496,7 +496,7 @@ extension GameMap {
         foundryBlock(19.5, 22, -5, 4, h: 3.6, .sootbrick, roof: .roof)
         windowsZ(-5, 4, x: 22, side: 1, y0: 1.5, y1: 2.8, every: 3, w: 1.6)
         windowsZ(-5, 4, x: 19.5, side: -1, y0: 1.5, y1: 2.8, every: 4.5, w: 1.6)
-        prop("exterior_aircon_unit", 6, 6.2, y: 1.6, yaw: 0, solid: false)
+        prop("exterior_aircon_unit", 6, 6.2, y: 1.6, yaw: 0)
         prop("utility_box_01", 10.25, -2, yaw: 90)
         pipeX(-14, 2, z: -3, y: 4.3, r: 0.16)
         pipeX(-14, 2, z: 4.5, y: 3.9, r: 0.12)
@@ -517,13 +517,13 @@ extension GameMap {
         prop("Barrel_01", 22.5, -11, scale: 1.1)
         prop("Barrel_01", 21.6, -12, scale: 1.1)
         prop("wooden_crate_02", 11.8, 12.2, yaw: 5, scale: 1.5)
-        prop("metal_jerrycan_green", -3, 13, yaw: 30, scale: 1.2, solid: false)
+        prop("metal_jerrycan_green", -3, 13, yaw: 30, scale: 1.2)
 
         // Gate lane cover.
         prop("concrete_road_barrier", 32, -3.4, yaw: 0, scale: 1.3)
         prop("concrete_road_barrier", 36, 3.6, yaw: 0, scale: 1.3)
         prop("wooden_crate_02", 29.5, 4.4, yaw: 5, scale: 1.6)
-        prop("old_tyre", 38, -4.6, scale: 1.2, solid: false)
+        prop("old_tyre", 38, -4.6, scale: 1.2)
 
         // The north link to the rail cut.
         prop("wooden_crate_02", 18.6, -22.6, yaw: 12, scale: 1.6)
@@ -577,9 +577,9 @@ extension GameMap {
         prop("concrete_road_barrier", 29, 33, yaw: 0, scale: 1.3)
         prop("Barrel_01", 37.5, 19.5, scale: 1.1)
         prop("barrel_03", 38.6, 19.2, yaw: 40)
-        prop("old_tyre", 31, 35, scale: 1.2, solid: false)
-        prop("old_tyre", 32.2, 34.7, yaw: 70, scale: 1.2, solid: false)
-        prop("trashbag", 25.8, 34.4, scale: 1.1, solid: false)
+        prop("old_tyre", 31, 35, scale: 1.2)
+        prop("old_tyre", 32.2, 34.7, yaw: 70, scale: 1.2)
+        prop("trashbag", 25.8, 34.4, scale: 1.1)
         wallLamp(25.05, 3.3, 22, normal: float3(1, 0, 0), color: float3(1.0, 0.62, 0.3), strength: 2.0, radius: 10)
         wallLamp(26, 3.0, 35.95, normal: float3(0, 0, -1), color: float3(1.0, 0.62, 0.3), strength: 2.0, radius: 10)
     }
@@ -622,7 +622,7 @@ extension GameMap {
         prop("Barrel_01", 58.5, -14, scale: 1.1)
         prop("Barrel_01", 58.8, -13, scale: 1.1)
         prop("barrel_03", 57.8, -13.2, yaw: 40)
-        prop("old_tyre", 58.5, 13, scale: 1.2, solid: false)
+        prop("old_tyre", 58.5, 13, scale: 1.2)
         prop("metal_trash_can", 52.2, 13.8, yaw: 0)
         prop("wooden_crate_02", 58, 30, yaw: 15, scale: 1.7)
         prop("wooden_crate_02", 57.6, 32.2, yaw: 80, scale: 1.5)
@@ -989,7 +989,7 @@ private extension GameMap {
 
     /// A lamp post. Its light sits in the lantern at the top of the model.
     func streetLamp(_ x: Float, _ z: Float, color: float3 = float3(1.0, 0.62, 0.3), strength: Float, radius: Float) {
-        prop("street_lamp_01", x, z, solid: false)
+        prop("street_lamp_01", x, z)
         lamps.append(Lamp(position: float3(x, 3.45, z), color: color * strength, radius: radius))
     }
 

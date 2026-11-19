@@ -62,8 +62,8 @@ extension GameMap {
         prop("wooden_military_crate", -64.4, 8, yaw: 80, scale: 1.8)
         prop("Barrel_01", -60, -8, scale: 1.1)
         prop("Barrel_01", -61, -8.8, scale: 1.1)
-        prop("old_tyre", -66, -9, yaw: 30, scale: 1.2, solid: false)
-        prop("cement_bag", -68, 9.5, scale: 1.3, solid: false)
+        prop("old_tyre", -66, -9, yaw: 30, scale: 1.2)
+        prop("cement_bag", -68, 9.5, scale: 1.3)
         prop("concrete_road_barrier", -59, -1.5, yaw: 90, scale: 1.2)
         prop("concrete_road_barrier", -59, 2.2, yaw: 90, scale: 1.2)
 
@@ -94,7 +94,7 @@ extension GameMap {
         zaFence(-37.5, -24, z: 16, gates: [-30])
         zaFence(-53, -40.5, z: -16, gates: [-46])
         zaFence(-37.5, -24, z: -16, gates: [-31])
-        prop("cl_well", -39, 10, solid: true)
+        prop("cl_well", -39, 10)
         prop("covered_car", -38, -1.6, yaw: 6)
         prop("wooden_crate_02", -29, 2.4, yaw: 20, scale: 1.6)
         prop("wooden_crate_02", -44.5, 2.6, yaw: 70, scale: 1.6)
@@ -103,7 +103,7 @@ extension GameMap {
         prop("concrete_road_barrier", -33, 1.8, yaw: 0, scale: 1.2)
         prop("concrete_road_barrier", -45, -2, yaw: 0, scale: 1.2)
         prop("metal_trash_can", -26, 4.2)
-        prop("old_tyre", -31, -3, yaw: 60, scale: 1.2, solid: false)
+        prop("old_tyre", -31, -3, yaw: 60, scale: 1.2)
         // A kiosk breaks the long view down the street.
         b(-23, -20, -3.6, 0.6, 0, 3, .brick)
         b(-23.2, -19.8, -3.8, 0.8, 3, 3.2, .roof, solid: false)
@@ -143,10 +143,10 @@ extension GameMap {
         prop("concrete_road_barrier", -12, 1.6, yaw: 90, scale: 1.2)
         prop("concrete_road_barrier", 12.2, -1.2, yaw: 90, scale: 1.2)
         prop("metal_trash_can", 15.5, 9.4)
-        prop("planter_pot_clay", -3.4, 11.2, scale: 1.4, solid: false)
-        prop("planter_pot_clay", 3.4, 11.2, scale: 1.4, solid: false)
-        prop("street_lamp_01", -14.5, -4.4, solid: false)
-        prop("street_lamp_01", 14.5, 4.4, yaw: 180, solid: false)
+        prop("planter_pot_clay", -3.4, 11.2, scale: 1.4)
+        prop("planter_pot_clay", 3.4, 11.2, scale: 1.4)
+        prop("street_lamp_01", -14.5, -4.4)
+        prop("street_lamp_01", 14.5, 4.4, yaw: 180)
         b(20, 23, -0.6, 3.6, 0, 3, .brick)
         b(19.8, 23.2, -0.8, 3.8, 3, 3.2, .roof, solid: false)
 
@@ -175,7 +175,7 @@ extension GameMap {
         prop("Barrel_01", 46.2, 5.4, scale: 1.1)
         prop("barrel_03", 45.2, 6.2, yaw: 40)
         prop("plastic_crate_01", 31.6, 8.4, scale: 1.4)
-        prop("old_tyre", 39, 8.6, yaw: 10, scale: 1.2, solid: false)
+        prop("old_tyre", 39, 8.6, yaw: 10, scale: 1.2)
         prop("metal_trash_can", 51, -9.6)
 
         // MARK: the apartment blocks (defenders)
@@ -198,9 +198,9 @@ extension GameMap {
         prop("propane_tank", 61, 8.8, scale: 1.2)
         prop("concrete_road_barrier", 59, -1.5, yaw: 90, scale: 1.2)
         prop("concrete_road_barrier", 59, 2.2, yaw: 90, scale: 1.2)
-        prop("trashbag", 79, -10, scale: 1.1, solid: false)
+        prop("trashbag", 79, -10, scale: 1.1)
         prop("metal_trash_can", 80, -9)
-        prop("street_lamp_01", 66, 10.5, yaw: 180, solid: false)
+        prop("street_lamp_01", 66, 10.5, yaw: 180)
 
         // MARK: the north field and the mill
         zaTower(-21, -52, .white)
@@ -246,12 +246,12 @@ extension GameMap {
         for (x, z) in [(44, 58), (-10, 56), (-34, 60), (-52, 46), (56, 60), (-70, 40)] as [(Float, Float)] { prop("concrete_road_barrier", x, z, yaw: x * 7, scale: 1.2) }
         // Tree lines where the gardens end and the fields begin, and along the far edges.
         for x in stride(from: Float(-78), through: 78, by: 9) {
-            prop(Int(x) % 2 == 0 ? "cl_cypress_a" : "cl_cypress_b", x, -63.5, yaw: x * 13, scale: 1.3, solid: false)
-            prop(Int(x) % 2 == 0 ? "cl_cypress_b" : "cl_cypress_a", x + 4, 63.5, yaw: x * 19, scale: 1.3, solid: false)
+            prop(Int(x) % 2 == 0 ? "cl_cypress_a" : "cl_cypress_b", x, -63.5, yaw: x * 13, scale: 1.3, walk: .foliage)
+            prop(Int(x) % 2 == 0 ? "cl_cypress_b" : "cl_cypress_a", x + 4, 63.5, yaw: x * 19, scale: 1.3, walk: .foliage)
         }
         for x in stride(from: Float(-50), through: 50, by: 14) where abs(x) > 9 {
-            prop("cl_olive_a", x, -35.5, yaw: x * 11, scale: 1.3, solid: false)
-            prop("cl_olive_b", x + 6, 35.5, yaw: x * 29, scale: 1.3, solid: false)
+            prop("cl_olive_a", x, -35.5, yaw: x * 11, scale: 1.3, walk: .foliage)
+            prop("cl_olive_b", x + 6, 35.5, yaw: x * 29, scale: 1.3, walk: .foliage)
         }
 
         // MARK: the lanes: cover along them, so the flanks are worth taking
@@ -267,11 +267,11 @@ extension GameMap {
         prop("concrete_road_barrier", 3, 19, yaw: 90, scale: 1.2)
         // Poplars along the street and down the lanes; orchards behind the houses.
         for x in stride(from: Float(-50), through: 50, by: 12.5) where abs(x) > 16 {
-            prop("cl_cypress_a", x, 15.9 + (x > 0 ? 8.2 : 0), yaw: x * 31, scale: 1.25, solid: false)
-            prop("cl_cypress_b", x + 5, -24.6, yaw: x * 17, scale: 1.1, solid: false)
+            prop("cl_cypress_a", x, 15.9 + (x > 0 ? 8.2 : 0), yaw: x * 31, scale: 1.25, walk: .foliage)
+            prop("cl_cypress_b", x + 5, -24.6, yaw: x * 17, scale: 1.1, walk: .foliage)
         }
         for (x, z) in [(-44, 29), (-38, 27), (-41, -29), (-21, 28), (-17, 30), (16, 28), (20, -29), (40, 29), (53, 29), (-56, 28), (-58, -29), (55, -29), (17, -27)] as [(Float, Float)] {
-            prop(Int(x) % 2 == 0 ? "cl_olive_a" : "cl_olive_b", x, z, yaw: x * 23, scale: 1.2, solid: false)
+            prop(Int(x) % 2 == 0 ? "cl_olive_a" : "cl_olive_b", x, z, yaw: x * 23, scale: 1.2, walk: .foliage)
         }
 
         // Each area's name on the road in it, in its own colour on the radar's side of things.
@@ -305,7 +305,7 @@ extension GameMap {
         let best = choices.min { abs(Float($0) / 100 - l / w) < abs(Float($1) / 100 - l / w) }!
         let r = Float(best) / 100
         let s = (w / 10 + l / (10 * r)) * 0.5
-        prop("cl_hip_\(best)", (x0 + x1) * 0.5, (z0 + z1) * 0.5, y: y, yaw: dx >= dz ? 0 : 90, scale: s, solid: false)
+        prop("cl_hip_\(best)", (x0 + x1) * 0.5, (z0 + z1) * 0.5, y: y, yaw: dx >= dz ? 0 : 90, scale: s)
     }
 
     /// An opening in a wall: where its middle is along the wall, how wide, and from what height to what.

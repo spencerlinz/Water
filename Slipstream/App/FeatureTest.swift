@@ -2023,6 +2023,10 @@ enum FeatureTest {
             check("the marksman's scope still comes off the eye to work the bolt", !p.scoped)
         }
 
+        // Solid unless walk-through: nothing drawn on any map can be walked through but what is meant to be.
+        // (`--leak-report` lists where, and what is walk-through on purpose.)
+        check("nothing drawn on any map can be walked through but leaves, paint, water, doorways and windows", LeakReport.run(quiet: true))
+
         print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
         return failures == 0
     }

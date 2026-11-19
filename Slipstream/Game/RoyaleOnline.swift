@@ -9,8 +9,8 @@ extension Game {
     /// How many play in a royale match, people and bots together.
     static let royalePlayers = 100
 
-    /// On the host: `players` in squads of three, the people here taking the first places (the host first). Returns each
-    /// remote player's soldier id.
+    /// On the host: `players` in squads of `size` (1 for solo), the people here taking the first places (the host first),
+    /// so friends share the first squad. Returns each remote player's soldier id.
     func setupRoyaleOnline(humans: [NetHuman], players: Int = Game.royalePlayers, size: Int = 3) -> [Int: Int] {
         let local = humans.first { $0.isLocal }
         let look = CharacterRoster.character(id: local?.characterId) ?? CharacterRoster.fallback
@@ -100,10 +100,7 @@ extension Game {
         r.squadsLeft = Int(n.squadsLeft)
         r.winnerSquad = n.winner >= 0 ? Int(n.winner) : nil
         if r.phase == .ended && !wasEnded, let winner = r.winnerSquad, let me = player {
-            let mine = winner == me.squad
-            banner = mine ? "LAST SQUAD STANDING" : "SQUAD \(winner + 1) WINS"
-            bannerSub = mine ? "Your squad won the match" : "Your squad finished #\(Swift.max(me.kit.placement, 2))"
-            bannerColor = mine ? float4(1, 0.85, 0.3, 1) : float4(0.9, 0.9, 0.9, 1)
+            showRoyaleResult(r, winner: winner, me: me, placement: Swift.max(me.kit.placement, 2))
         }
     }
 }

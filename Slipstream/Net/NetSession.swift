@@ -120,7 +120,7 @@ final class NetHost {
             clients[k]?.ackEvent = log.nextSeq &- 1
         }
         let royalePlayers = Swift.min(MatchSettings.royaleOnlineMax, Swift.max(humans.count + game.settings.royaleBots, humans.count))
-        let assignment = game.map.royale != nil ? game.setupRoyaleOnline(humans: humans, players: royalePlayers) : game.setupTeams(humans: humans)
+        let assignment = game.map.royale != nil ? game.setupRoyaleOnline(humans: humans, players: royalePlayers, size: game.settings.royaleSquadSize) : game.setupTeams(humans: humans)
         for (peer, soldier) in assignment { clients[peer]?.soldier = soldier }
         game.role = .host
         game.onNetEvent = { [weak self] e in self?.log.append(e) }
@@ -470,6 +470,7 @@ final class NetHost {
             l.lastWinner = lastWinner
             l.botsAttackers = UInt8(clamping: game.settings.map.isRoyale ? game.settings.royaleBots : game.settings.bots[0].count)
             l.botsDefenders = UInt8(game.settings.bots[1].count)
+            l.squadSize = UInt8(clamping: game.settings.royaleSquadSize)
             l.players = players
             let keys = clients.keys.sorted().filter { clients[$0]!.hasSaidHello }
             l.yourIndex = UInt8((keys.firstIndex(of: peer) ?? 0) + 1)

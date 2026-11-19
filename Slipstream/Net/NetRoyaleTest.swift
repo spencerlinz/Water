@@ -17,6 +17,9 @@ enum NetRoyaleTest {
         let hostGame = Game(map: GameMap(id: .austin)), clientGame = Game(map: GameMap(id: .austin))
         print(String(format: "two Austins built in %.1f s", CACurrentMediaTime() - t0))
         hostGame.playerAutopilot = true
+        // `--solo`: every soldier for themselves.
+        let solo = CommandLine.arguments.contains("--solo")
+        if solo { hostGame.settings.royaleSquadSize = 1 }
 
         let host = NetHost(game: hostGame, hostName: "Host", hostCharacter: "rook")
         host.start(port: 0, advertise: false)
@@ -52,6 +55,7 @@ enum NetRoyaleTest {
             return client.state == .lobby && client.lobby.players.count == 2
         })
 
+        if solo { check("the client's lobby shows solo", client.lobby.squadSize == 1, "\(client.lobby.squadSize)") }
         host.beginMatch()
         check("client enters the match", wait(8) {
             step()
@@ -66,7 +70,15 @@ enum NetRoyaleTest {
         let lootSame = zip(hr.loot, cr.loot).allSatisfy { $0.type == $1.type && $0.gun == $1.gun && $0.count == $1.count && length($0.pos - $1.pos) < 0.01 }
         check("item for item", lootSame)
         let remote = hostGame.soldiers[you.id]
-        check("the client plays a soldier in the first squad", you.squad == 0 && remote.remoteControlled && remote.name == "Kid", "id \(you.id) squad \(you.squad)")
+        if solo {
+            let squads: Set<Int> = Set(hostGame.soldiers.map { $0.squad })
+            let ownSquad: Bool = you.squad != hostGame.player.squad
+            let isKid: Bool = remote.remoteControlled && remote.name == "Kid"
+            let allAlone: Bool = cr.squadSize == 1 && squads.count == hostGame.soldiers.count
+            check("solo: the client plays a squad of their own", ownSquad && isKid && allAlone, "id \(you.id) squad \(you.squad)")
+        } else {
+            check("the client plays a soldier in the first squad", you.squad == 0 && remote.remoteControlled && remote.name == "Kid", "id \(you.id) squad \(you.squad)")
+        }
         check("rosters agree", hostGame.soldiers.map(\.name) == clientGame.soldiers.map(\.name))
         check("squads agree", hostGame.soldiers.map(\.squad) == clientGame.soldiers.map(\.squad))
         you.brain?.reset()
@@ -149,8 +161,13 @@ enum NetRoyaleTest {
         check("the client's own movement goes through the new states", ownStates.isSuperset(of: [.skydive, .ground]), ownStates.map { "\($0)" }.sorted().joined(separator: " "))
         check("movement sounds arrive from others", heardMoves > 20, "\(heardMoves)")
         let knocksInFeed = clientGame.killFeed.filter(\.knock).count
-        check("the client sees soldiers knocked down", downedSeen.count > 5, "\(downedSeen.count) seen down, \(hr.statsKnocks) knocks on the host, \(knocksInFeed) in the feed now")
-        check("and revives under way", !revivesSeen.isEmpty, "\(revivesSeen.count) soldiers revived or being revived; \(hr.statsRevives) revives on the host")
+        if solo {
+            let noKnocks: Bool = hr.statsKnocks == 0 && downedSeen.isEmpty
+            check("solo: nobody is knocked down, only killed", noKnocks, "\(hr.statsKnocks) knocks")
+        } else {
+            check("the client sees soldiers knocked down", downedSeen.count > 5, "\(downedSeen.count) seen down, \(hr.statsKnocks) knocks on the host, \(knocksInFeed) in the feed now")
+            check("and revives under way", !revivesSeen.isEmpty, "\(revivesSeen.count) soldiers revived or being revived; \(hr.statsRevives) revives on the host")
+        }
         let meanGround = groundSamples > 0 ? groundError / Float(groundSamples) : 99
         // The client is ahead of the host by the link's delay, and this test runs several times faster than real time,
         // so that delay spans far more game time than it would in play. What prediction gets wrong is the correction.

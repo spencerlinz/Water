@@ -21,13 +21,15 @@ enum RoyaleShowcase {
         let winner = r.winnerSquad ?? -1
         let place = Swift.max(p.kit.placement, 1)
         if p.squad == winner {
-            return Shown(squad: winner, champions: true, title: "CHAMPIONS", subtitle: "YOUR SQUAD WON, 1ST OF \(r.squadCount)")
+            return Shown(squad: winner, champions: true, title: r.solo ? "CHAMPION" : "CHAMPIONS",
+                         subtitle: r.solo ? "YOU WON, 1ST OF \(r.squadCount)" : "YOUR SQUAD WON, 1ST OF \(r.squadCount)")
         }
         if t < championsStart {
-            return Shown(squad: p.squad, champions: false, title: "YOUR SQUAD", subtitle: "PLACED #\(place) OF \(r.squadCount)")
+            return Shown(squad: p.squad, champions: false, title: r.solo ? "YOU" : "YOUR SQUAD", subtitle: "PLACED #\(place) OF \(r.squadCount)")
         }
         guard winner >= 0 else { return nil }
-        return Shown(squad: winner, champions: true, title: "CHAMPIONS", subtitle: "THE LAST SQUAD STANDING")
+        return Shown(squad: winner, champions: true, title: r.solo ? "CHAMPION" : "CHAMPIONS",
+                     subtitle: r.solo ? "THE LAST ONE STANDING" : "THE LAST SQUAD STANDING")
     }
 
     /// The squad's members, in id order.

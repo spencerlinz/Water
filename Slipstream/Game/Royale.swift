@@ -222,6 +222,8 @@ final class RoyaleState {
 
     var squadCount = 0
     var squadSize = 3
+    /// Every soldier for themselves: squads of one.
+    var solo: Bool { squadSize == 1 }
     /// Everyone in the match: `squadCount * squadSize`, less one for each of the last squads that is a duo.
     var players = 0
     var squadsLeft = 0
@@ -306,6 +308,20 @@ final class RoyaleState {
 
 extension Game {
     var isRoyale: Bool { mode == .royale }
+
+    /// The banner as a royale match ends: the last squad standing, or solo the last one.
+    func showRoyaleResult(_ r: RoyaleState, winner: Int, me: Soldier, placement: Int) {
+        let mine = winner == me.squad
+        if r.solo {
+            let name = soldiers.first { $0.squad == winner }?.name ?? "Someone"
+            banner = mine ? "LAST ONE STANDING" : "\(name.uppercased()) WINS"
+            bannerSub = mine ? "You won the match" : "You finished #\(placement)"
+        } else {
+            banner = mine ? "LAST SQUAD STANDING" : "SQUAD \(winner + 1) WINS"
+            bannerSub = mine ? "Your squad won the match" : "Your squad finished #\(placement)"
+        }
+        bannerColor = mine ? float4(1, 0.85, 0.3, 1) : float4(0.9, 0.9, 0.9, 1)
+    }
 
     /// Someone playing, here or over the network, rather than a bot.
     func isHuman(_ s: Soldier) -> Bool { (s.isPlayer && !playerAutopilot) || s.remoteControlled }
@@ -780,10 +796,7 @@ extension Game {
             r.endedAt = r.time
             matchOver = true
             phase = .ended
-            let mine = winner == player.squad
-            banner = mine ? "LAST SQUAD STANDING" : "SQUAD \(winner + 1) WINS"
-            bannerSub = mine ? "Your squad won the match" : "Your squad finished #\(player.kit.placement)"
-            bannerColor = mine ? float4(1, 0.85, 0.3, 1) : float4(0.9, 0.9, 0.9, 1)
+            showRoyaleResult(r, winner: winner, me: player, placement: player.kit.placement)
             r.log.append(String(format: "%.0fs: squad %d wins", r.time, winner))
         }
     }

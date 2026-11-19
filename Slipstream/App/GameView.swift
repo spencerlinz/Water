@@ -854,9 +854,9 @@ final class GameView: MTKView, MTKViewDelegate {
     private func beginPlaying() {
         game.settings = settings
         if game.map.royale != nil {
-            // The big maps are always a battle royale: the player and the bots chosen in the lobby, in squads of three
-            // (the last one or two short), the player leading the first.
-            game.setupRoyale(player: character, name: playerName, size: 3, players: 1 + settings.royaleBots)
+            // The big maps are always a battle royale: the player and the bots chosen in the lobby, in squads of the
+            // size chosen there (the last one or two short), the player leading the first; or solo.
+            game.setupRoyale(player: character, name: playerName, size: settings.royaleSquadSize, players: 1 + settings.royaleBots)
             aimAssist.reset()
             presenter.showMenuCamera = false
             screen = .playing
@@ -3603,8 +3603,30 @@ final class GameView: MTKView, MTKViewDelegate {
                 }
             }
             ry += 26
-            let note = isOnline ? "Online matches hold up to \(MatchSettings.royaleOnlineMax) players." : "Up to \(MatchSettings.royaleBotsRange.upperBound), in squads of three."
+            let size: Int = decides ? settings.royaleSquadSize : Int(l?.squadSize ?? 3)
+            let kind: String = size == 1 ? "solo" : size == 2 ? "in squads of two" : "in squads of three"
+            let note = isOnline ? "Online matches hold up to \(MatchSettings.royaleOnlineMax) players, \(kind)." : "Up to \(MatchSettings.royaleBotsRange.upperBound), \(kind)."
             ui.text(note, rightX, ry + 14, size: 13, color: float4(1, 1, 1, 0.55))
+            ry += 40
+            // Solo, duos or trios.
+            ui.text("SQUADS", rightX, ry + 8, size: 15, color: label)
+            let names: [Int: String] = [1: "SOLO", 2: "DUOS", 3: "TRIOS"]
+            if decides {
+                let sizes = MatchSettings.royaleSquadSizes
+                let bw: Float = 96
+                for (i, n) in sizes.enumerated() {
+                    let fromRight = Float(sizes.count - i) * (bw + 6)
+                    let bx: Float = rightX + rightW - fromRight + 6
+                    let title: String = names[n] ?? String(n)
+                    if button(ui, title, x: bx, y: ry, w: bw, h: 34, selected: n == size, size: 15) {
+                        settings.royaleSquadSize = n
+                        saveSettings()
+                    }
+                }
+            } else {
+                let title: String = names[size] ?? String(size)
+                ui.text(title, rightX + rightW, ry + 4, size: 20, align: .right)
+            }
         } else if decides {
             if button(ui, "BOTS: \(bots[0]) + \(bots[1])", x: rightX, y: ry, w: rightW, h: 40, size: 18) { openSubmenu(.bots, from: .lobby) }
         } else {

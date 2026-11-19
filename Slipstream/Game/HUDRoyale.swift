@@ -31,7 +31,8 @@ extension HUD {
         let alive = game.soldiers.filter(\.alive).count
         ui.rect(W * 0.5 - 230, 14, 460, 58, dim)
         ui.text(stageText, W * 0.5, 20, size: 22, color: r.shrinking ? float4(1, 0.55, 0.35, 1) : white, align: .center)
-        ui.text("SQUADS \(r.squadsLeft)    ALIVE \(alive)    KILLS \(p.kills)", W * 0.5, 47, size: 16, color: float4(1, 1, 1, 0.75), align: .center)
+        let standing = r.solo ? "ALIVE \(alive)    KILLS \(p.kills)" : "SQUADS \(r.squadsLeft)    ALIVE \(alive)    KILLS \(p.kills)"
+        ui.text(standing, W * 0.5, 47, size: 16, color: float4(1, 1, 1, 0.75), align: .center)
 
         if p.alive && r.outside(p.pos) && !p.kit.aboard {
             let a = 0.55 + 0.45 * sin(pulse * 6)

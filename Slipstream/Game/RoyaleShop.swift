@@ -91,8 +91,9 @@ extension Game {
     }
 
     /// A squad has just been wiped out by `by`: they and their squad are paid.
+    /// Solo, every kill is a whole squad, and the kill pays for it already.
     func payWipe(_ by: Soldier?, squad: Int) {
-        guard let s = by, s.squad != squad else { return }
+        guard let s = by, s.squad != squad, royale?.solo != true else { return }
         pay(s, Royale.wipePay, .squadWipe)
         for m in soldiers where m !== s && m.squad == s.squad && m.alive { pay(m, Royale.wipeMatePay, .squadWipe) }
     }

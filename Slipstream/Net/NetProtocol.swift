@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 33
+    static let version: UInt8 = 34
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -262,6 +262,8 @@ struct LobbyPacket: Equatable {
     var underdog = false
     var botsAttackers: UInt8 = 0
     var botsDefenders: UInt8 = 0
+    /// A battle royale's squad size: 1 for solo.
+    var squadSize: UInt8 = 3
     /// How the last match ended, or empty. The winner is a Team, or 255.
     var lastResult = ""
     var lastWinner: UInt8 = 255
@@ -289,6 +291,7 @@ struct LobbyPacket: Equatable {
         w.bool(underdog)
         w.u8(botsAttackers)
         w.u8(botsDefenders)
+        w.u8(squadSize)
         w.string(lastResult)
         w.u8(lastWinner)
         w.u8(UInt8(players.count))
@@ -316,6 +319,7 @@ struct LobbyPacket: Equatable {
         underdog = r.bool()
         botsAttackers = r.u8()
         botsDefenders = r.u8()
+        squadSize = r.u8()
         lastResult = r.string()
         lastWinner = r.u8()
         let n = Int(r.u8())

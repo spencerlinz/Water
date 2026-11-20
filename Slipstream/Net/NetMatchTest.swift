@@ -411,6 +411,47 @@ enum NetMatchTest {
         }
         check("the host leaving is noticed", told, "\(client.state)")
 
+        // A match played alone, opened to a friend part way through --------------------------------
+        let soloGame = Game(map: hostMap)
+        soloGame.playerAutopilot = true
+        soloGame.setupTeams(player: CharacterRoster.fallback, name: "Alone")
+        soloGame.startMatch()
+        for _ in 0..<600 { soloGame.update(dt: dt, playerCmd: nil) }
+        let opened = NetHost(game: soloGame, hostName: "Alone", hostCharacter: "rook")
+        opened.start(port: 0, advertise: false)
+        _ = wait(3) { opened.server.boundPort != 0 }
+        let countBefore = soloGame.soldiers.count, roundBefore = soloGame.roundNumber, scoresBefore = soloGame.scores
+        let botsBefore = soloGame.soldiers.filter { !$0.isPlayer && !$0.remoteControlled }.count
+        opened.adoptMatch()
+        let friendGame = Game(map: clientMap)
+        let friendSocket = NetClient(host: "127.0.0.1", port: opened.server.boundPort)!
+        let friend = NetGameClient(client: friendSocket, game: friendGame, name: "Friend", characterId: "osei")
+        friend.onMapChange = { print("unexpected map change to \($0)") }
+        friend.start()
+        let friendIn = wait(8) {
+            opened.pump()
+            soloGame.update(dt: dt, playerCmd: nil)
+            opened.flush(dt: dt)
+            friend.tick(dt: dt, cmd: nil)
+            return friend.state == .playing
+        }
+        check("a friend joins a match someone was playing alone", friendIn && soloGame.soldiers.contains { $0.remoteControlled && $0.name == "Friend" }, "\(friend.state)")
+        let botsAfter = soloGame.soldiers.filter { !$0.isPlayer && !$0.remoteControlled }.count
+        check("the match carries on as it was, the friend in a bot's place",
+              soloGame.soldiers.count == countBefore && botsAfter == botsBefore - 1 && soloGame.roundNumber >= roundBefore
+              && soloGame.scores[0] >= scoresBefore[0] && soloGame.scores[1] >= scoresBefore[1] && soloGame.role == .host,
+              "\(countBefore) soldiers, bots \(botsBefore) -> \(botsAfter), round \(roundBefore) -> \(soloGame.roundNumber)")
+        _ = wait(1) {
+            opened.pump()
+            soloGame.update(dt: dt, playerCmd: nil)
+            opened.flush(dt: dt)
+            friend.tick(dt: dt, cmd: nil)
+            return false
+        }
+        check("the friend sees the same match", friendGame.soldiers.map(\.name) == soloGame.soldiers.map(\.name) && friendGame.scores == soloGame.scores)
+        friend.stop()
+        opened.stop()
+
         print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
         return failures == 0
     }

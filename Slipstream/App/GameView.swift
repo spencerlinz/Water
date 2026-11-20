@@ -256,6 +256,10 @@ final class GameView: MTKView, MTKViewDelegate {
     private var joinedAddress: String?
     /// This Mac's address as the internet sees it, once the host has asked for it: what a friend elsewhere types.
     private var internetAddress = ""
+    /// While hosting: asks the router to let friends in from the internet, and learns the address they use.
+    private let portMapper = PortMapper()
+    /// The port the router passes on, when it has opened one (it may not be the game's own).
+    private var mappedPort: UInt16?
     private var internetAddressNote = ""
     private var netMessage = ""
     private var returnTo = Screen.menu
@@ -273,6 +277,8 @@ final class GameView: MTKView, MTKViewDelegate {
     private var gameMasterNext: GameMaster.Plan?
     private var gameMasterPlaying: GameMaster.Plan?
     private var gameMasterOutTime: Float = 0
+    /// The match being played was started by the game master as it made it up (`beginPlaying`): it earns badges.
+    private var gameMasterMatch = false
     /// The game master's next match getting ready behind the loading screen: its map built off the main thread (when
     /// it is another map), then started once the screen has been up a moment.
     private struct Loading {
@@ -962,8 +968,25 @@ final class GameView: MTKView, MTKViewDelegate {
         return t
     }
 
+    /// Starts the match the lobby (or the game master) has set up: for everyone in it when hosting.
     private func beginPlaying() {
-        beginPlaying(with: gameMasterPlaying.map { apply($0, to: settings) } ?? settings, skill: gameMasterPlaying?.royaleSkill ?? 0.6)
+        var s = gameMasterPlaying.map { apply($0, to: settings) } ?? settings
+        let skill = gameMasterPlaying?.royaleSkill ?? 0.6
+        gameMasterMatch = gameMasterPlaying != nil
+        // With friends, each side stays the size the game master made it: they take bots' places, rather than making
+        // their side bigger.
+        if let plan = gameMasterPlaying, netHost != nil, plan.kind != .royale {
+            let people = LobbyPacket.people(lobbyPlayers)
+            for t in [Team.attackers, .defenders] {
+                let side = plan.bots[t.rawValue].count + (t == character.team ? 1 : 0)
+                s.bots[t.rawValue] = Array(plan.bots[t.rawValue].prefix(Swift.max(side - people[t.rawValue], 0)))
+            }
+        }
+        if netHost != nil {
+            startOnlineMatch(with: s, skill: skill)
+        } else {
+            beginPlaying(with: s, skill: skill)
+        }
     }
 
     private func beginPlaying(with settings: MatchSettings, skill: Float) {
@@ -1111,8 +1134,16 @@ final class GameView: MTKView, MTKViewDelegate {
         // Nothing moves behind the loading screen: the match before is over and the next isn't there yet.
         if loading != nil {
             mouseDelta = .zero
+            // Anyone who joined is kept in touch while the next match gets ready.
+            if let h = netHost {
+                h.gameMaster = true
+                h.pump()
+                h.flush(dt: dt)
+            }
             return
         }
+        // Whether the match being played (or, in the lobby, the next) counts for badges, for anyone who joined.
+        netHost?.gameMaster = inMatch ? gameMasterMatch : settings.gameMaster
         pollController(dt: dt)
         switch screen {
         case .playing:
@@ -1344,7 +1375,9 @@ final class GameView: MTKView, MTKViewDelegate {
         ui.begin(size: virtual)
         previousMenuItems = menuItems
         menuItems.removeAll(keepingCapacity: true)
-        if let l = loading { drawLoading(ui, l) } else {
+        if let l = loading { drawLoading(ui, l) } else if let c = netClient, c.lobby.loading, !c.lobby.started, screen == .lobby {
+            drawJoinedLoading(ui, c.lobby)
+        } else {
         switch screen {
         case .menu:
             drawMainMenu(ui)
@@ -2022,8 +2055,16 @@ final class GameView: MTKView, MTKViewDelegate {
             return
         }
         profiles.active.records[mode] = r
+        guard badgesCount else { return }
         var each = Set<String>()
         for b in profiles.active.earn([badge], this: &each) { hud.showBadge(b) }
+    }
+
+    /// Badges come only from the game master's matches, played as it made them up: never from a match set up by hand,
+    /// where the bots, the map and the length are whatever anyone likes. Someone who joined one hears it from its host.
+    private var badgesCount: Bool {
+        if let client = netClient { return client.lobby.gameMaster }
+        return gameMasterMatch
     }
 
     /// The player's soldier's record, kept as the match goes: kills and deaths as they happen, rounds and matches as
@@ -2033,8 +2074,8 @@ final class GameView: MTKView, MTKViewDelegate {
               let step = ledger.observe(game) else { return }
         let counted = step.kills > 0 || step.deaths > 0 || step.roundWon != nil || step.matchEnded
         // A badge already earned this match is offered again every frame it still holds: only new ones count.
-        guard counted || step.damage > 0 || step.badges.contains(where: { !ledger.awarded.contains($0) }) else { return }
-        let got = profiles.active.apply(step, mode: ledger.mode, this: &ledger.awarded)
+        guard counted || step.damage > 0 || (badgesCount && step.badges.contains(where: { !ledger.awarded.contains($0) })) else { return }
+        let got = profiles.active.apply(step, mode: ledger.mode, this: &ledger.awarded, badges: badgesCount)
         for b in got {
             hud.showBadge(b)
             if b.tier >= .epic { audio.handle(.fanfare) }
@@ -3212,12 +3253,32 @@ final class GameView: MTKView, MTKViewDelegate {
         step {
             press(kVK_Escape)
         }
+        var soldiersBeforeInvite = 0
         step {
             check("the pause menu is up", self.screen == .paused)
+            // Friends can be let into a match already going on. Never on the game's own port in a test.
+            self.testPort = 0
+            soldiersBeforeInvite = self.game.soldiers.count
+            click("INVITE A FRIEND")
+        }
+        step {
+            let h = self.netHost
+            check("INVITE A FRIEND opens the match going on to friends, as it is",
+                  h?.started == true && self.game.role == .host && self.game.soldiers.count == soldiersBeforeInvite && self.screen == .paused
+                  && (h?.server.boundPort ?? 0) != NetConfig.defaultPort && self.buttonRects["INVITE BY MESSAGE"] != nil,
+                  "port \(h?.server.boundPort ?? 0)")
+            shot("pause_invite")
             click("BACK TO THE LOBBY")
         }
         step {
             check("a match can be called off", self.screen == .lobby && self.lastResult.text.isEmpty, self.lastResult.text)
+            // Back to playing alone for the rest of the test.
+            self.leaveOnlineGame(message: "")
+            self.testPort = nil
+            self.openSoloLobby()
+        }
+        step {
+            check("leaving closes the game to others again", self.netHost == nil && self.game.role == .offline && self.screen == .lobby)
             click("TERRITORY")
         }
         // Only the buttons drawn from here on, to see which maps the kind shows.
@@ -3607,9 +3668,14 @@ final class GameView: MTKView, MTKViewDelegate {
     /// Someone opened an invitation. From the menus it joins at once; in the middle of a game it waits to be asked.
     func openInvite(_ address: String) {
         typedAddress = address
-        guard screen == .menu || screen == .multiplayer, netHost == nil, netClient == nil else {
-            lobbyNotice = "Invitation to \(address): leave this game, then JOIN from the multiplayer menu"
+        // Opening an invitation means they want to go: whatever they are playing gives way to it. Only a game of their
+        // own with friends in it waits to be left first, so nobody is dropped by surprise.
+        if let h = netHost, h.playerCount > 1 {
+            lobbyNotice = "Invitation to \(address): your friends are in your game. Leave it, then JOIN from the multiplayer menu"
             return
+        }
+        if netHost != nil || netClient != nil || !(screen == .menu || screen == .multiplayer) || loading != nil {
+            leaveOnlineGame(message: "")
         }
         joinTyped()
     }
@@ -3640,7 +3706,7 @@ final class GameView: MTKView, MTKViewDelegate {
     /// Opens a message with an invitation attached: a small file that opens Slipstream on the friend's Mac and joins
     /// this game. It carries the internet address if the host has looked it up, and the local one otherwise.
     private func inviteByMessage() {
-        let port = netHost?.server.boundPort ?? NetConfig.defaultPort
+        let port = mappedPort ?? netHost?.server.boundPort ?? NetConfig.defaultPort
         guard let host = internetAddress.isEmpty ? lanAddresses.first : internetAddress else {
             internetAddressNote = "No address to invite anyone to"
             return
@@ -3706,14 +3772,81 @@ final class GameView: MTKView, MTKViewDelegate {
         lanAddresses = localIPv4Addresses()
         screen = .lobby
         startNetworkClock()
+        openRouterPort()
+    }
+
+    /// Asks the router to pass the game's port on to this Mac, so friends elsewhere can join without any setting up.
+    /// Not in automated runs, which never open anything to the internet.
+    private func openRouterPort() {
+        guard let h = netHost, !selfTesting, !CommandLine.arguments.contains("--no-advertise") else { return }
+        mappedPort = nil
+        portMapper.onChange = { [weak self] in
+            guard let self, let ext = self.portMapper.external else {
+                self?.mappedPort = nil
+                return
+            }
+            self.internetAddress = ext.address
+            self.mappedPort = ext.port
+            self.internetAddressNote = ""
+        }
+        portMapper.start(port: h.server.boundPort)
+    }
+
+    /// Opens what is being played to friends: the lobby becomes this Mac's game, or a match already going on carries on
+    /// as it is with them coming in in place of bots.
+    private func openToFriends() {
+        guard netHost == nil, netClient == nil else { return }
+        if !inMatch {
+            hostGame()
+            return
+        }
+        let h = NetHost(game: game, hostName: playerName, hostCharacter: character.id)
+        h.hostLevel = career.rank
+        h.start(port: testPort ?? NetConfig.defaultPort, advertise: !CommandLine.arguments.contains("--no-advertise"))
+        h.onVoice = { [weak self] p in self?.voice.receive(p, now: CACurrentMediaTime()) }
+        netHost = h
+        h.gameMaster = gameMasterMatch
+        h.adoptMatch()
+        lastResult = ("", nil)
+        lanAddresses = localIPv4Addresses()
+        startNetworkClock()
+        openRouterPort()
+    }
+
+    /// A match too big to send to anyone: a royale with more in it than a hosted one can hold.
+    private var tooBigToShare: Bool { game.soldiers.count > MatchSettings.royaleOnlineMax }
+
+    /// Where friends join: the address and the button that sends them an invitation. In the lobby and the pause menu.
+    private func drawInvitePanel(_ ui: UIBatch, x: Float, y: Float, w: Float) {
+        let gold = float4(1, 0.82, 0.35, 1), label = float4(1, 1, 1, 0.55)
+        let port = netHost?.server.boundPort ?? 0
+        let shown = port == NetConfig.defaultPort ? "" : ":\(port)"
+        let addr = lanAddresses.prefix(2).map { $0 + shown }.joined(separator: "  or  ")
+        if button(ui, "INVITE BY MESSAGE", x: x + w - 190, y: y - 4, w: 186, h: 24, size: 13) { inviteByMessage() }
+        ui.text("On your network, friends can find this game in their list, or type \(addr.isEmpty ? "(no network found)" : addr)", x, y, size: 14, color: gold)
+        if let mapped = mappedPort, !internetAddress.isEmpty {
+            ui.text("Anywhere else they type \(internetAddress)\(mapped == NetConfig.defaultPort ? "" : ":\(mapped)"): your router has opened the way in", x, y + 24, size: 14, color: gold)
+        } else if internetAddress.isEmpty {
+            if button(ui, "SHOW MY INTERNET ADDRESS", x: x, y: y + 20, w: 230, h: 24, size: 13) { findInternetAddress() }
+            ui.text(internetAddressNote.isEmpty ? "for a friend somewhere else" : internetAddressNote, x + 240, y + 24, size: 13, color: label)
+        } else {
+            ui.text("Over the internet they type \(internetAddress)\(shown), once your router forwards UDP port \(port) to this Mac", x, y + 24, size: 14, color: gold)
+        }
     }
 
     private func startOnlineMatch() {
+        gameMasterMatch = false
+        startOnlineMatch(with: settings, skill: 0.6)
+    }
+
+    private func startOnlineMatch(with s: MatchSettings, skill: Float) {
         guard let h = netHost else { return }
-        game.settings = settings
+        game.settings = s
+        gameMasterOutTime = 0
         aimAssist.reset()
         h.hostName = playerName
-        h.beginMatch()
+        h.gameMaster = gameMasterMatch
+        h.beginMatch(skill: skill)
         presenter.showMenuCamera = false
         screen = .playing
         setCapture(true)
@@ -3816,6 +3949,24 @@ final class GameView: MTKView, MTKViewDelegate {
         }
     }
 
+    /// Joined someone whose game master is getting the next match ready: the same screen, from what the host says.
+    private func drawJoinedLoading(_ ui: UIBatch, _ l: LobbyPacket) {
+        let W = ui.size.x, H = ui.size.y
+        let c = float4(1, 0.82, 0.35, 1)
+        ui.rect(0, 0, W, H, float4(0.035, 0.04, 0.05, 1))
+        let x = W * 0.5
+        ui.text("\(l.hostName.uppercased())'S GAME MASTER", x, H * 0.27, size: 18, color: float4(1, 1, 1, 0.55), align: .center)
+        ui.text(l.nextTitle, x, H * 0.31, size: 58, color: c, align: .center)
+        ui.text(l.nextDetail, x, H * 0.31 + 76, size: 22, color: float4(1, 1, 1, 0.85), align: .center)
+        let bw: Float = Swift.min(520, W - 80), bx = x - bw * 0.5, by = H * 0.78
+        let t = Float(CACurrentMediaTime())
+        ui.rect(bx, by, bw, 6, float4(1, 1, 1, 0.12))
+        let seg = bw * 0.25, s0 = bx + (bw + seg) * (t * 0.6).truncatingRemainder(dividingBy: 1) - seg
+        let a = Swift.max(s0, bx), b = Swift.min(s0 + seg, bx + bw)
+        if b > a { ui.rect(a, by, b - a, 6, c) }
+        ui.text("LOADING" + String(repeating: ".", count: Int(t * 2.5) % 4), bx, by - 30, size: 16, color: float4(1, 1, 1, 0.7))
+    }
+
     /// How the game master's match went, for the next one: won or lost, or for a royale the place.
     private func recordGameMaster(_ plan: GameMaster.Plan) {
         guard let p = game.player else { return }
@@ -3832,12 +3983,16 @@ final class GameView: MTKView, MTKViewDelegate {
     private func stopGameMaster() {
         gameMasterPlaying = nil
         gameMasterOutTime = 0
+        gameMasterMatch = false
+        loading = nil
+        netHost?.loadingNext = nil
     }
 
     /// The player's squad is out of a royale the game master picked, and the match goes on without them.
     private var gameMasterOut: Bool {
-        guard gameMasterPlaying != nil, !isOnline, game.isRoyale, !game.matchOver, let p = game.player else { return false }
-        return p.kit.placement > 0
+        guard gameMasterPlaying != nil, netClient == nil, game.isRoyale, !game.matchOver, let p = game.player else { return false }
+        // Everyone playing is out: the host and anyone who joined. Until then the host watches.
+        return game.soldiers.filter { $0 === p || $0.remoteControlled }.allSatisfy { $0.kit.placement > 0 }
     }
 
     // MARK: the lobby
@@ -3879,8 +4034,11 @@ final class GameView: MTKView, MTKViewDelegate {
 
     private func startFromLobby() {
         guard teamsFit else { return }
-        if settings.gameMaster && !isOnline {
-            playGameMaster(gameMasterNext ?? gameMaster.next(playerTeam: character.team))
+        // The game master, alone or for everyone here when hosting.
+        if settings.gameMaster && netClient == nil {
+            let plan = gameMasterNext ?? gameMaster.next(playerTeam: character.team)
+            netHost?.loadingNext = (plan.title, plan.detail(playerTeam: character.team))
+            playGameMaster(plan)
             return
         }
         // Random never repeats the map on show, so it's always a change: another map of the same kind.
@@ -3895,10 +4053,16 @@ final class GameView: MTKView, MTKViewDelegate {
     /// The match is over or called off: the host sends everyone back and goes back too. Under the game master, the
     /// next match starts instead.
     private func returnToLobby() {
-        if let plan = gameMasterPlaying, !isOnline {
+        if let plan = gameMasterPlaying, netClient == nil {
             let last = gameMasterResult(plan)
             recordGameMaster(plan)
-            playGameMaster(gameMasterNext ?? gameMaster.next(playerTeam: character.team), last: last)
+            let next = gameMasterNext ?? gameMaster.next(playerTeam: character.team)
+            if let h = netHost {
+                // Everyone who joined goes to the same loading screen, and into the next match with the host.
+                h.loadingNext = (next.title, next.detail(playerTeam: character.team))
+                h.endMatch(result: last ?? "")
+            }
+            playGameMaster(next, last: last)
             return
         }
         lastResult = ("", nil)
@@ -3941,6 +4105,9 @@ final class GameView: MTKView, MTKViewDelegate {
     private func leaveOnlineGame(message: String) {
         netHost?.stop()
         netHost = nil
+        portMapper.stop()
+        mappedPort = nil
+        stopGameMaster()
         netClient?.stop()
         netClient = nil
         voice.stop()
@@ -4085,7 +4252,7 @@ final class GameView: MTKView, MTKViewDelegate {
         let bots = decides ? settings.bots.map(\.count) : [Int(l?.botsAttackers ?? 0), Int(l?.botsDefenders ?? 0)]
         let people = LobbyPacket.people(players)
         // The game master plays alone: online, the host picks each match.
-        let mastering = settings.gameMaster && !isOnline
+        let mastering = decides ? settings.gameMaster : l?.gameMaster == true
         let kind: GameKind = decides ? settings.map.kind : game.map.id.kind
 
         let title = !isOnline ? "NEW GAME" : decides ? "YOUR GAME" : "\(l?.hostName ?? "")'S GAME"
@@ -4103,7 +4270,7 @@ final class GameView: MTKView, MTKViewDelegate {
 
         // The kinds of match, side by side, and the game master that picks them for you.
         let tileTop: Float = 96, tileH: Float = 92, gap: Float = 12
-        let tileCount: Float = isOnline ? 3 : 4
+        let tileCount: Float = 4
         let tileW: Float = (contentW - gap * (tileCount - 1)) / tileCount
         for (i, k) in GameKind.allCases.enumerated() {
             let x: Float = left + Float(i) * (tileW + gap)
@@ -4112,10 +4279,10 @@ final class GameView: MTKView, MTKViewDelegate {
                 pickKind(k)
             }
         }
-        if !isOnline {
+        do {
             let x: Float = left + 3 * (tileW + gap)
-            if kindTile(ui, "GAME MASTER", "Match after match, picked for you. Win and the next gets harder.", x: x, y: tileTop, w: tileW, h: tileH,
-                        color: float4(1, 0.82, 0.35, 1), selected: mastering, enabled: true) {
+            if kindTile(ui, "GAME MASTER", "Match after match, picked for you. The only matches that earn badges.", x: x, y: tileTop, w: tileW, h: tileH,
+                        color: float4(1, 0.82, 0.35, 1), selected: mastering, enabled: decides) {
                 settings.gameMaster = true
                 saveSettings()
                 if gameMasterNext == nil { gameMasterNext = gameMaster.next(playerTeam: character.team) }
@@ -4129,9 +4296,9 @@ final class GameView: MTKView, MTKViewDelegate {
         // Who is playing: two teams side by side for the team kinds, one list for a battle royale.
         let chatH: Float = 196, chatBottom = H - 24
         let chatTop = !isOnline ? chatBottom : chatVisible ? chatBottom - chatH : chatBottom - 34
-        let listTop = top + 54, listBottom = chatTop - (netHost != nil ? 56 : 8)
+        let listTop = top + 54, listBottom = chatTop - (netHost != nil || !isOnline ? 56 : 8)
         if mastering {
-            drawGameMasterPanel(ui, x: left, y: top, w: contentW)
+            drawGameMasterPanel(ui, x: left, y: top, w: isOnline ? leftW : contentW, hostPicks: !decides)
         } else if kind == .royale {
             ui.rect(left, top, leftW, 4, kindColor(.royale))
             ui.text("PLAYERS", left, top + 10, size: 22, color: kindColor(.royale))
@@ -4179,18 +4346,11 @@ final class GameView: MTKView, MTKViewDelegate {
 
         // Under the teams
         if netHost != nil {
-            let port = netHost?.server.boundPort ?? 0
-            let shown = port == NetConfig.defaultPort ? "" : ":\(port)"
-            let addr = lanAddresses.prefix(2).map { $0 + shown }.joined(separator: "  or  ")
-            if button(ui, "INVITE BY MESSAGE", x: left + leftW - 190, y: chatTop - 52, w: 186, h: 24, size: 13) { inviteByMessage() }
-            ui.text("On your network, friends can find this game in their list, or type \(addr.isEmpty ? "(no network found)" : addr)", left, chatTop - 48, size: 14, color: gold)
-            // Further away, they need the address the internet sees, and the router has to pass the game's port on.
-            if internetAddress.isEmpty {
-                if button(ui, "SHOW MY INTERNET ADDRESS", x: left, y: chatTop - 28, w: 230, h: 24, size: 13) { findInternetAddress() }
-                ui.text(internetAddressNote.isEmpty ? "for a friend somewhere else" : internetAddressNote, left + 240, chatTop - 24, size: 13, color: label)
-            } else {
-                ui.text("Over the internet they type \(internetAddress)\(shown), once your router forwards UDP port \(port) to this Mac", left, chatTop - 24, size: 14, color: gold)
-            }
+            drawInvitePanel(ui, x: left, y: chatTop - 48, w: leftW)
+        } else if !isOnline {
+            // Playing alone: one click opens this game to friends, game master and all.
+            if button(ui, "INVITE A FRIEND", x: left, y: chatTop - 52, w: 200, h: 34, size: 16) { openToFriends() }
+            ui.text("Opens your game so friends can join, now or at any time while you play", left + 212, chatTop - 44, size: 14, color: label)
         }
         if isOnline {
             if chatVisible {
@@ -4231,6 +4391,21 @@ final class GameView: MTKView, MTKViewDelegate {
             if button(ui, start, x: rightX, y: startY, w: rightW, h: 68, selected: teamsFit, size: 30) { startFromLobby() }
         } else {
             ui.text("Waiting for the host to start the match", rightX + rightW * 0.5, startY + 24, size: 19, color: float4(1, 1, 1, 0.75), align: .center)
+        }
+        if decides && !mastering {
+            ui.text("Matches set up by hand don't earn badges: the game master's do.", rightX + rightW * 0.5, startY + 72, size: 13, color: label, align: .center)
+        }
+        if mastering && isOnline {
+            // Who is here, beside the game master's panel.
+            ui.rect(rightX, top, rightW, 4, gold)
+            ui.text("PLAYERS", rightX, top + 10, size: 22, color: gold)
+            var py = top + 44
+            for (i, p) in players.enumerated() where py < footTop - 30 {
+                ui.rect(rightX, py, rightW, 30, i == you ? float4(0.2, 0.3, 0.45, 0.9) : float4(1, 1, 1, 0.08))
+                ui.text(p.name + (p.isHost ? "  (host)" : ""), rightX + 10, py + 5, size: 17)
+                ui.text(Career.label(p.level), rightX + rightW - 10, py + 7, size: 14, color: gold, align: .right)
+                py += 34
+            }
         }
         if mastering { return }
 
@@ -4424,7 +4599,7 @@ final class GameView: MTKView, MTKViewDelegate {
     }
 
     /// The game master's side of the new-game screen: what it will start with, and how the run has gone.
-    private func drawGameMasterPanel(_ ui: UIBatch, x: Float, y: Float, w: Float) {
+    private func drawGameMasterPanel(_ ui: UIBatch, x: Float, y: Float, w: Float, hostPicks: Bool = false) {
         let gold = float4(1, 0.82, 0.35, 1)
         ui.rect(x, y, w, 4, gold)
         ui.text("GAME MASTER", x, y + 10, size: 22, color: gold)
@@ -4444,6 +4619,10 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         if !current.isEmpty { ui.text(current, x, ty, size: 16, color: float4(1, 1, 1, 0.75)) }
         ty += 44
+        if hostPicks {
+            ui.text("The host's game master picks each match. Its matches earn badges.", x, ty, size: 18, color: gold)
+            return
+        }
         if gameMasterNext == nil { gameMasterNext = gameMaster.next(playerTeam: character.team) }
         guard let plan = gameMasterNext else { return }
         let c = kindColor(plan.kind)
@@ -4472,11 +4651,25 @@ final class GameView: MTKView, MTKViewDelegate {
             setCapture(true)
         }
         y += 66
+        // Friends can come into the match going on, at any time: they take a bot's place.
+        if netClient == nil && netHost == nil {
+            if tooBigToShare {
+                ui.text("This match is too big to share: invite friends from the lobby", W * 0.5, y + 12, size: 15, color: float4(1, 1, 1, 0.6), align: .center)
+            } else if button(ui, "INVITE A FRIEND", x: x, y: y, w: bw, h: 44, size: 20) {
+                openToFriends()
+            }
+            y += 56
+        }
+        if netHost != nil {
+            let pw = Swift.min(W - 80, 980)
+            ui.rect(W * 0.5 - pw * 0.5 - 16, H - 96, pw + 32, 76, float4(0.03, 0.04, 0.05, 0.8))
+            drawInvitePanel(ui, x: W * 0.5 - pw * 0.5, y: H - 84, w: pw)
+        }
         if game.role != .client {
             if button(ui, "RESTART MATCH", x: x, y: y, w: bw, h: 44, size: 20) {
                 // A fresh match of the same kind: on Austin a new royale (dropship, loot, ring), never the team
                 // mode's start, which put everyone at one spawn in a frozen round.
-                if netHost != nil { startOnlineMatch() } else { beginPlaying() }
+                beginPlaying()
             }
             y += 56
             if gameMasterPlaying != nil {

@@ -34,6 +34,11 @@ final class NetHost {
         var level: UInt16 = 1
         var skins: [UInt8] = []
         var bandanas: UInt8 = 0
+        /// Joined a battle royale part way: the loot as it is now goes to them until they say they have it all, from
+        /// at least event `lootSyncFloor`.
+        var needsLootSync = false
+        var lootSyncFloor: UInt32 = 0
+        var lootSyncAccum: Float = 0
     }
 
     let server = NetServer()
@@ -58,6 +63,11 @@ final class NetHost {
     private var chatAccum: Float = 0
     var hostName: String
     var hostCharacter: String
+    /// The game master picks the matches here, and the one being played (or got ready) is as it made it up: it counts
+    /// for badges, for everyone in it.
+    var gameMaster = false
+    /// Between the game master's matches: what comes next, while the host gets it ready behind a loading screen.
+    var loadingNext: (title: String, detail: String)?
     /// The host's own level, for the lobby's list.
     var hostLevel: UInt16 = 1
 
@@ -108,7 +118,8 @@ final class NetHost {
     }
 
     /// Builds the teams from whoever is here (bots take the rest) and starts the match for all of them.
-    func beginMatch() {
+    /// `skill` is how well a royale's bots play (the game master sets it).
+    func beginMatch(skill: Float = 0.6) {
         var humans = [NetHuman(name: hostName, characterId: hostCharacter, isLocal: true, peer: nil)]
         for k in clients.keys.sorted() where clients[k]!.hasSaidHello {
             humans.append(NetHuman(name: clients[k]!.name, characterId: clients[k]!.characterId, isLocal: false, peer: k, skins: clients[k]!.skins, stars: Career.stars(of: clients[k]!.level), bandanas: clients[k]!.bandanas))
@@ -118,9 +129,10 @@ final class NetHost {
         for k in clients.keys {
             clients[k]?.ackSnapshot = 0
             clients[k]?.ackEvent = log.nextSeq &- 1
+            clients[k]?.needsLootSync = false
         }
         let royalePlayers = Swift.min(MatchSettings.royaleOnlineMax, Swift.max(humans.count + game.settings.royaleBots, humans.count))
-        let assignment = game.map.royale != nil ? game.setupRoyaleOnline(humans: humans, players: royalePlayers, size: game.settings.royaleSquadSize) : game.setupTeams(humans: humans)
+        let assignment = game.map.royale != nil ? game.setupRoyaleOnline(humans: humans, players: royalePlayers, size: game.settings.royaleSquadSize, skill: skill) : game.setupTeams(humans: humans)
         for (peer, soldier) in assignment { clients[peer]?.soldier = soldier }
         game.role = .host
         game.onNetEvent = { [weak self] e in self?.log.append(e) }
@@ -130,6 +142,18 @@ final class NetHost {
         } else {
             game.startMatch()
         }
+        started = true
+        loadingNext = nil
+        lobbyAccum = 1
+    }
+
+    /// Opens the match already being played alone (or in the lobby) to other people: it goes on as it is, and whoever
+    /// joins takes over one of its bots (`assignLateJoiner`).
+    func adoptMatch() {
+        matchId &+= 1
+        game.role = .host
+        game.onNetEvent = { [weak self] e in self?.log.append(e) }
+        game.royale?.notify = { [weak self] e in self?.log.append(e) }
         started = true
         lobbyAccum = 1
     }
@@ -209,12 +233,14 @@ final class NetHost {
                 let look = placed(peer, wanted: hello.characterId)
                 clients[peer]?.characterId = look
             }
-            // A royale can't be joined part way: their loot would be wrong. They wait in the lobby for the next.
-            if started && clients[peer]?.soldier == nil && game.royale == nil { assignLateJoiner(peer) }
+            // Anyone arriving part way through a match goes straight into it, in place of a bot. In a royale they are
+            // sent the loot as it is now as well.
+            if started && clients[peer]?.soldier == nil { assignLateJoiner(peer) }
         case .input:
             guard let input = InputPacket(&r), var c = clients[peer] else { return }
             c.ackEvent = max(c.ackEvent, input.ackEvent)
             c.ackSnapshot = max(c.ackSnapshot, input.ackSnapshot)
+            if c.needsLootSync && input.lootSynced != 0 && input.lootSynced >= c.lootSyncFloor { c.needsLootSync = false }
             if let id = c.soldier, id < game.soldiers.count {
                 let s = game.soldiers[id]
                 for command in input.commands where command.seq > c.lastCommand {
@@ -245,7 +271,7 @@ final class NetHost {
             // Who it is comes from the connection, never from the packet.
             p.speaker = UInt8(clamping: (clients.keys.sorted().filter { clients[$0]!.hasSaidHello }.firstIndex(of: peer) ?? 0) + 1)
             relayVoice(p, from: peer)
-        case .lobby, .snapshot, .weapons, .chatLog, .none:
+        case .lobby, .snapshot, .weapons, .chatLog, .lootSync, .none:
             break
         }
     }
@@ -313,7 +339,22 @@ final class NetHost {
         let wanted = CharacterRoster.character(id: c.characterId)?.team ?? .attackers
         let taken = { (s: Soldier) in !s.isPlayer && !s.remoteControlled }
         let s: Soldier
-        if let bot = game.soldiers.first(where: { $0.team == wanted && taken($0) }) ?? game.soldiers.first(where: taken) {
+        if game.royale != nil {
+            // A royale: a bot still standing, in the host's squad if one is left there, then in a squad with other
+            // people in it, then the squad with the most still standing. With nobody left to take over, they wait in
+            // the lobby for the next match.
+            let free = { (s: Soldier) in taken(s) && s.alive && !s.kit.downed }
+            let people = Set(game.soldiers.filter { $0.isPlayer || $0.remoteControlled }.map(\.squad))
+            var standing: [Int: Int] = [:]
+            for t in game.soldiers where t.alive { standing[t.squad, default: 0] += 1 }
+            let candidates = game.soldiers.filter(free)
+            guard let bot = candidates.first(where: { $0.squad == game.player?.squad })
+                    ?? candidates.first(where: { people.contains($0.squad) })
+                    ?? candidates.max(by: { (standing[$0.squad] ?? 0, -$0.id) < (standing[$1.squad] ?? 0, -$1.id) }) else { return }
+            s = bot
+            c.needsLootSync = true
+            c.lootSyncAccum = 1
+        } else if let bot = game.soldiers.first(where: { $0.team == wanted && taken($0) }) ?? game.soldiers.first(where: taken) {
             s = bot
         } else {
             // No bot to take over: the match gets one more soldier, on the side they asked for. They start out of
@@ -332,12 +373,13 @@ final class NetHost {
         s.weaponSkins = Game.cleanSkins(c.skins)
         s.stars = Career.stars(of: c.level)
         s.bandanas = c.bandanas
-        if s.team == wanted { game.characterIDs[s.id] = c.characterId }
+        if s.team == wanted || game.royale != nil { game.characterIDs[s.id] = c.characterId }
         // In a territory match they are told what the soldier they have taken over had earned and was set to be.
         game.sendProgress(s)
         c.soldier = s.id
         // Old gunfire is of no interest to someone arriving now.
         c.ackEvent = log.nextSeq &- 1
+        c.lootSyncFloor = c.ackEvent
         clients[peer] = c
     }
 
@@ -376,6 +418,7 @@ final class NetHost {
             let data = packet.encode()
             for (peer, c) in clients where c.soldier != nil { server.send(data, to: peer) }
         }
+        sendLootSyncs(dt: dt)
         snapshotAccum += dt
         guard snapshotAccum >= NetHost.snapshotInterval else { return }
         snapshotAccum = 0
@@ -433,6 +476,31 @@ final class NetHost {
         }
     }
 
+    /// Twice a second, to each who joined a royale part way and hasn't said they have it: the loot as it is now, up to
+    /// the latest event. Sent ahead of the snapshot that carries the events after it.
+    private func sendLootSyncs(dt: Float) {
+        guard let r = game.royale else { return }
+        var packets: [Data]?
+        let seq = log.nextSeq &- 1
+        for (peer, c) in clients where c.needsLootSync && c.soldier != nil {
+            clients[peer]?.lootSyncAccum += dt
+            guard (clients[peer]?.lootSyncAccum ?? 0) >= 0.5 else { continue }
+            clients[peer]?.lootSyncAccum = 0
+            if packets == nil {
+                let items = r.changedLoot.map { i -> LootSyncPacket.Item in
+                    let it = r.loot[i]
+                    return .init(index: UInt32(i), type: UInt8(it.type.rawValue), gun: UInt8(it.gun.rawValue), count: UInt16(clamping: it.count), taken: it.taken, pos: it.pos)
+                }
+                packets = LootSyncPacket.parts(matchId: matchId, seq: seq, items: items).map { $0.encode() }
+            }
+            for data in packets ?? [] { server.send(data, to: peer) }
+        }
+    }
+
+    /// Whether someone is still being sent the royale's loot. For tests.
+    func syncingLoot(_ peer: Int) -> Bool { clients[peer]?.needsLootSync ?? false }
+    var peers: [Int] { clients.keys.sorted() }
+
     /// For tests: what a packet delayed on the network looks like when it finally arrives.
     func sendLatePacketsForTest(matchId old: UInt16, started wasStarted: Bool) {
         for (peer, c) in clients where c.hasSaidHello {
@@ -471,6 +539,10 @@ final class NetHost {
             l.botsAttackers = UInt8(clamping: game.settings.map.isRoyale ? game.settings.royaleBots : game.settings.bots[0].count)
             l.botsDefenders = UInt8(game.settings.bots[1].count)
             l.squadSize = UInt8(clamping: game.settings.royaleSquadSize)
+            l.gameMaster = gameMaster
+            l.loading = loadingNext != nil
+            l.nextTitle = loadingNext?.title ?? ""
+            l.nextDetail = loadingNext?.detail ?? ""
             l.players = players
             let keys = clients.keys.sorted().filter { clients[$0]!.hasSaidHello }
             l.yourIndex = UInt8((keys.firstIndex(of: peer) ?? 0) + 1)
@@ -554,6 +626,11 @@ final class NetGameClient {
     private var lastWeaponRevision: UInt32 = 0
     /// The match and seed the royale here was built for.
     private var royaleBuilt: (match: UInt16, seed: UInt64)?
+    /// Joined a royale part way: the parts of the host's loot catch-up so far (by its event number), and the latest
+    /// taken in whole, which goes back to the host so it can stop sending.
+    private var lootSyncSeq: UInt32 = 0
+    private var lootSyncParts: [UInt8: [LootSyncPacket.Item]] = [:]
+    private(set) var lootSynced: UInt32 = 0
 
     // Statistics for tests and the network display
     private(set) var snapshotsReceived = 0
@@ -625,6 +702,7 @@ final class NetGameClient {
         packet.ackEvent = ackEvent
         // Only once the whole roster has arrived, so the host keeps sending names until then.
         packet.ackSnapshot = haveRoster ? lastTick : 0
+        packet.lootSynced = lootSynced
         // Sending the unacknowledged commands every time means a lost packet costs nothing.
         packet.commands = pending.prefix(40).map(\.net)
         client.send(packet.encode())
@@ -712,6 +790,10 @@ final class NetGameClient {
         case .voice:
             guard let p = VoicePacket(&r) else { return }
             onVoice?(p)
+        case .lootSync:
+            guard let p = LootSyncPacket(&r) else { return }
+            lastHeard = now
+            takeLootSync(p)
         case .hello, .input, .chatSay, .none:
             break
         }
@@ -742,6 +824,38 @@ final class NetGameClient {
         lastWeaponRevision = 0
         nomination = 0
         royaleBuilt = nil
+        lootSyncSeq = 0
+        lootSyncParts.removeAll()
+        lootSynced = 0
+    }
+
+    /// A part of the loot as the host has it now. Once every part of one catch-up is here it replaces what the seed
+    /// built, unless events newer than it have already been taken in (then the next one will do).
+    private func takeLootSync(_ p: LootSyncPacket) {
+        guard p.matchId == matchSeen, royaleBuilt?.match == p.matchId, let r = game.royale else { return }
+        if p.seq != lootSyncSeq {
+            lootSyncSeq = p.seq
+            lootSyncParts.removeAll()
+        }
+        lootSyncParts[p.part] = p.items
+        guard lootSyncParts.count == Int(p.parts), p.seq >= ackEvent || p.seq == lootSynced else { return }
+        if p.seq != lootSynced {
+            let items = (0..<p.parts).flatMap { lootSyncParts[$0] ?? [] }.sorted { $0.index < $1.index }
+            for it in items {
+                guard let type = LootType(rawValue: Int(it.type)) else { continue }
+                let item = LootItem(type: type, gun: WeaponKind(rawValue: Int(it.gun)) ?? .pistol, count: Int(it.count), pos: it.pos, taken: it.taken)
+                let i = Int(it.index)
+                if i < r.loot.count {
+                    r.loot[i] = item
+                } else {
+                    // Nothing goes missing in between: they come in order. Should one have, it is left empty.
+                    while r.loot.count < i { r.addLoot(LootItem(type: type, count: 0, pos: it.pos, taken: true)) }
+                    r.addLoot(item)
+                }
+            }
+            ackEvent = Swift.max(ackEvent, p.seq)
+        }
+        lootSynced = p.seq
     }
 
     /// Can this player move to `team`, as far as they can tell? The host has the last word.

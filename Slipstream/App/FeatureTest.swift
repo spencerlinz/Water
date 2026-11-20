@@ -1993,6 +1993,41 @@ enum FeatureTest {
         check("and nothing else gets through it", AppDelegate.inviteAddress(in: "slipstream://join/") == nil && AppDelegate.inviteAddress(in: "http://example.com") == nil
               && AppDelegate.inviteAddress(in: "slipstream://join/1.2.3.4/../x; rm") == "1.2.3.4")
 
+        // Joining at any time: what the host tells someone arriving part way through, and what a game master match says.
+        do {
+            var items: [LootSyncPacket.Item] = []
+            for i in 0..<100 { items.append(.init(index: UInt32(i * 3), type: UInt8(i % 12), gun: UInt8(i % 7), count: UInt16(i), taken: i % 2 == 0, pos: float3(Float(i), 1, -2))) }
+            let parts = LootSyncPacket.parts(matchId: 7, seq: 900, items: items)
+            var back: [LootSyncPacket.Item] = []
+            var whole = true
+            for p in parts {
+                var r = ByteReader(p.encode())
+                guard r.header() == .lootSync, let q = LootSyncPacket(&r), q.matchId == 7, q.seq == 900, Int(q.parts) == parts.count else { whole = false; continue }
+                back += q.items
+            }
+            check("a royale's loot goes to a late joiner in parts that come back whole", whole && back == items && parts.count == 3 && parts.allSatisfy { $0.encode().count < 1100 },
+                  "\(parts.count) parts, largest \(parts.map { $0.encode().count }.max() ?? 0) bytes")
+            var l = LobbyPacket()
+            l.gameMaster = true
+            l.loading = true
+            l.nextTitle = "CHARGE ON FOUNDRY"
+            l.nextDetail = "First to 4 rounds"
+            l.players = [.init(name: "A", characterId: "rook", isHost: true)]
+            var r = ByteReader(l.encode())
+            check("the lobby says when the game master's next match is loading, and that it counts", r.header() == .lobby && LobbyPacket(&r) == l)
+            check("only an address the internet can reach counts as the router's", PortMapper.isPublic([203, 0, 113, 7]) && !PortMapper.isPublic([192, 168, 1, 1])
+                  && !PortMapper.isPublic([10, 0, 0, 1]) && !PortMapper.isPublic([100, 72, 3, 4]) && !PortMapper.isPublic([172, 20, 0, 1]))
+            var soldier = SoldierProfile(name: "Test")
+            var step = MatchLedger.Step()
+            step.kills = 20
+            step.badges = ["br_20_bomb"]
+            var this = Set<String>()
+            let byHand = soldier.apply(step, mode: .royale, this: &this, badges: false)
+            let mastered = soldier.apply(step, mode: .royale, this: &this, badges: true)
+            check("a match set up by hand earns no badges, the game master's do; both go on the record",
+                  byHand.isEmpty && mastered.map(\.id) == ["br_20_bomb"] && soldier.record(.royale).kills == 40)
+        }
+
         // Aiming down the sights: every gun, its own recoil pattern aimed (the same every time), and from the hip a looser
         // kick that's different each time.
         do {

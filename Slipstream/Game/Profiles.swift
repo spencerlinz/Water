@@ -363,7 +363,9 @@ struct MatchLedger {
 extension SoldierProfile {
     /// Writes a step of a match into the record. Says which badges were earned for the first time in this match:
     /// a badge already earned this match isn't counted again, `this` being the ones so far.
-    mutating func apply(_ step: MatchLedger.Step, mode: RecordMode, this: inout Set<String>) -> [Badge] {
+    /// Only a match the game master made up, played as it made it, earns badges (`badges`); every match goes on the
+    /// record.
+    mutating func apply(_ step: MatchLedger.Step, mode: RecordMode, this: inout Set<String>, badges: Bool = true) -> [Badge] {
         var r = record(mode)
         r.kills += step.kills
         r.deaths += step.deaths
@@ -381,7 +383,7 @@ extension SoldierProfile {
             if mode == .royale && step.placement > 0 && step.placement <= 10 { r.topTen += 1 }
         }
         records[mode] = r
-        return earn(step.badges, this: &this)
+        return badges ? earn(step.badges, this: &this) : []
     }
 
     /// Counts badges, once a match each. Returns the ones new this match.

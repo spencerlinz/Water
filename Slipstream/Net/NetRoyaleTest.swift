@@ -15,7 +15,9 @@ enum NetRoyaleTest {
         }
         let t0 = CACurrentMediaTime()
         let hostGame = Game(map: GameMap(id: .austin)), clientGame = Game(map: GameMap(id: .austin))
-        print(String(format: "two Austins built in %.1f s", CACurrentMediaTime() - t0))
+        // Someone who joins part way through, once the looting is well under way.
+        let lateGame = Game(map: GameMap(id: .austin))
+        print(String(format: "three Austins built in %.1f s", CACurrentMediaTime() - t0))
         hostGame.playerAutopilot = true
         // `--solo`: every soldier for themselves.
         let solo = CommandLine.arguments.contains("--solo")
@@ -44,12 +46,19 @@ enum NetRoyaleTest {
 
         let dt: Float = 1 / 60
         var cmd: UserCmd?
+        var late: NetGameClient?
         func step() {
             host.pump()
             if host.started { hostGame.update(dt: dt, playerCmd: nil) }
             host.flush(dt: dt)
             client.tick(dt: dt, cmd: cmd)
+            if let late {
+                let me = lateGame.player
+                late.tick(dt: dt, cmd: me.flatMap { $0.alive ? $0.brain?.think(game: lateGame, dt: dt) : nil })
+            }
         }
+        var lateJoinedAt: Float?, lateSynced = false, lateLootSame = false, lateSoldier: (alive: Bool, squad: Int, hostSquad: Int, taken: Bool)?
+        var lateBehindAfterSync = 0
         check("client reaches the lobby", wait(5) {
             step()
             return client.state == .lobby && client.lobby.players.count == 2
@@ -111,6 +120,34 @@ enum NetRoyaleTest {
             if cmd?.heal != nil || remote.kit.using != nil { hostSawHeal = hostSawHeal || remote.kit.using != nil }
             step()
             frames += 1
+            // A third player joins once everyone has landed and the loot has been picked over for a while.
+            if late == nil && hr.time > 150 && hr.phase == .live {
+                let socket = NetClient(host: "127.0.0.1", port: host.server.boundPort)!
+                socket.simulatedDelay = delay
+                socket.simulatedLoss = loss
+                let c = NetGameClient(client: socket, game: lateGame, name: "Late", characterId: "hale")
+                c.onMapChange = { print("unexpected map change to \($0)") }
+                c.start()
+                late = c
+                lateJoinedAt = hr.time
+                print(String(format: "a third player joins at %.0f s, with %d items changed since the start", hr.time, hr.changedLoot.count))
+            }
+            if let c = late, lateSoldier == nil, c.state == .playing, let me = lateGame.player, let s = hostGame.soldiers.first(where: { $0.name == "Late" }) {
+                lateSoldier = (s.alive, s.squad, hostGame.player.squad, s.remoteControlled && me.id == s.id)
+                me.brain?.reset()
+            }
+            if late != nil && !lateSynced, let peer = host.peers.last, !host.syncingLoot(peer), lateSoldier != nil {
+                lateSynced = true
+                // Once it has the catch-up, the late player's loot is the host's but for what is still on its way.
+                _ = wait(0.5) {
+                    step()
+                    return false
+                }
+                if let lr = lateGame.royale {
+                    lateBehindAfterSync = abs(lr.loot.count - hr.loot.count) + zip(hr.loot, lr.loot).filter { $0.taken != $1.taken || $0.count != $1.count }.count
+                    lateLootSame = lateBehindAfterSync <= 12
+                }
+            }
             if you.alive && !you.kit.aboard { ownStates.insert(you.moveState) }
             for s in clientGame.soldiers where s !== you && s.alive && !s.kit.aboard { otherStates.insert(s.moveState) }
             for s in clientGame.soldiers where s.alive && s.kit.downed { downedSeen.insert(s.id) }
@@ -140,6 +177,17 @@ enum NetRoyaleTest {
         }
         print(String(format: "match: %.0f s of play, %d frames, in %.0f s; the client jumped at %.0f s", hr.time, frames, CACurrentMediaTime() - start, jumpedAt ?? -1))
         check("the match ends with a winner", hr.phase == .ended && hr.winnerSquad != nil, "\(hr.phase)")
+        check("someone can join a royale part way through", lateJoinedAt != nil && lateSoldier != nil,
+              lateJoinedAt.map { String(format: "joined at %.0f s", $0) } ?? "never tried")
+        if let ls = lateSoldier {
+            check("they take over a bot still standing, in the host's squad if one is left there", ls.alive && ls.taken,
+                  "squad \(ls.squad), the host's \(ls.hostSquad)")
+        }
+        check("and are sent the loot as it is, which then agrees with the host's", lateSynced && lateLootSame, "\(lateBehindAfterSync) items differ just after")
+        if let lr = lateGame.royale {
+            let lateFinal = lr.loot.count == hr.loot.count && zip(hr.loot, lr.loot).allSatisfy { $0.taken == $1.taken && $0.count == $1.count && $0.type == $1.type }
+            check("the late player's loot agrees at the end too", lateFinal, "\(lr.loot.count) / \(hr.loot.count) items")
+        }
         check("the client hears it's over", cr.phase == .ended && clientGame.matchOver && cr.winnerSquad == hr.winnerSquad && !clientGame.banner.isEmpty, "\(cr.phase) \"\(clientGame.banner)\"")
         check("the client's jump from the ship reached the host", jumpedAt != nil && (jumpedAt ?? 999) < 200)
         check("the client picked things up through the host", hostSawUse, "gun \(remote.primary.map { "\($0)" } ?? "none"), plate \(remote.kit.plate)")
@@ -181,6 +229,7 @@ enum NetRoyaleTest {
             return client.state == .lobby
         }, "\(client.state)")
         client.stop()
+        late?.stop()
         host.stop()
         print(failures == 0 ? "ALL ONLINE ROYALE CHECKS PASSED" : "\(failures) FAILED")
         return failures == 0

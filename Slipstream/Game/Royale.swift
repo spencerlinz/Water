@@ -214,6 +214,13 @@ final class RoyaleState {
     var pace: Float = 1
 
     var loot: [LootItem] = []
+    /// How much of `loot` was scattered from the seed at the start, and which of those items have been picked from
+    /// since. Everything else (`seededLoot` on) was dropped during the match. Someone joining part way builds the seed's
+    /// loot and is sent the rest (`changedLoot`).
+    var seededLoot = 0
+    var touchedLoot = Set<Int>()
+    /// The items that are no longer as the seed left them, in order.
+    var changedLoot: [Int] { touchedLoot.filter { $0 < seededLoot }.sorted() + Array(Swift.min(seededLoot, loot.count)..<loot.count) }
     /// Loot by 16 m square, so nearby items are found without looking at all of them.
     var lootGrid: [SIMD2<Int32>: [Int32]] = [:]
     static let lootCell: Float = 16
@@ -440,6 +447,8 @@ extension Game {
         r.shipT = 0
 
         scatterLoot(r)
+        r.seededLoot = r.loot.count
+        r.touchedLoot.removeAll()
         placeBuyStations(r)
 
         // Everyone boards with a sidearm and one magazine.
@@ -973,6 +982,7 @@ extension Game {
             item.taken = item.count <= 0
         }
         r.loot[i] = item
+        r.touchedLoot.insert(i)
         r.notify?(.lootSet(index: UInt32(i), count: UInt16(clamping: item.count), taken: item.taken))
         if s === player { onSound?(.pickup) }
         if s.remoteControlled { onNetEvent?(.pickup(soldier: UInt8(clamping: s.id))) }

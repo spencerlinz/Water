@@ -11,11 +11,11 @@ extension Game {
 
     /// On the host: `players` in squads of `size` (1 for solo), the people here taking the first places (the host first),
     /// so friends share the first squad. Returns each remote player's soldier id.
-    func setupRoyaleOnline(humans: [NetHuman], players: Int = Game.royalePlayers, size: Int = 3) -> [Int: Int] {
+    func setupRoyaleOnline(humans: [NetHuman], players: Int = Game.royalePlayers, size: Int = 3, skill: Float = 0.6) -> [Int: Int] {
         let local = humans.first { $0.isLocal }
         let look = CharacterRoster.character(id: local?.characterId) ?? CharacterRoster.fallback
         setupRoyale(player: look, name: local?.name ?? "Host", size: size, players: players,
-                    seed: UInt64.random(in: 1...(UInt64.max >> 1)))
+                    seed: UInt64.random(in: 1...(UInt64.max >> 1)), skill: skill)
         var assignment: [Int: Int] = [:]
         var next = local == nil ? 0 : 1
         for h in humans where !h.isLocal {

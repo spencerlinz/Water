@@ -9,12 +9,12 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 37
+    static let version: UInt8 = 38
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
         case hello = 1, input, bye, chatSay   // client to host
-        case lobby = 10, snapshot, weapons, chatLog // host to client
+        case lobby = 10, snapshot, weapons, chatLog, lootSync // host to client
         case voice = 20                             // both ways: the host passes each one on
         case none = 255
     }
@@ -214,6 +214,8 @@ struct NetCommand: Equatable {
 struct InputPacket: Equatable {
     var ackEvent: UInt32 = 0
     var ackSnapshot: UInt32 = 0
+    /// The latest royale loot catch-up taken in whole (its event number), or 0: someone who joined part way.
+    var lootSynced: UInt32 = 0
     /// Oldest first; each packet repeats recent commands in case earlier packets were lost.
     var commands: [NetCommand] = []
 
@@ -221,6 +223,7 @@ struct InputPacket: Equatable {
         var w = ByteWriter(kind: .input)
         w.u32(ackEvent)
         w.u32(ackSnapshot)
+        w.u32(lootSynced)
         w.u8(UInt8(min(commands.count, 255)))
         for c in commands.suffix(255) { c.encode(&w) }
         return w.data
@@ -231,6 +234,7 @@ struct InputPacket: Equatable {
     init?(_ r: inout ByteReader) {
         ackEvent = r.u32()
         ackSnapshot = r.u32()
+        lootSynced = r.u32()
         let n = Int(r.u8())
         commands.reserveCapacity(n)
         for _ in 0..<n { commands.append(NetCommand(&r)) }
@@ -267,6 +271,13 @@ struct LobbyPacket: Equatable {
     /// How the last match ended, or empty. The winner is a Team, or 255.
     var lastResult = ""
     var lastWinner: UInt8 = 255
+    /// The game master picks the matches, and this one (or the next, while `loading`) is as it made it up: it counts
+    /// for badges.
+    var gameMaster = false
+    /// Between the game master's matches: the next is getting ready. Its title, the line on it, and how the last went.
+    var loading = false
+    var nextTitle = ""
+    var nextDetail = ""
     var players: [Player] = []
 
     /// People on each team, optionally leaving one of them out.
@@ -294,6 +305,10 @@ struct LobbyPacket: Equatable {
         w.u8(squadSize)
         w.string(lastResult)
         w.u8(lastWinner)
+        w.bool(gameMaster)
+        w.bool(loading)
+        w.string(nextTitle)
+        w.string(nextDetail)
         w.u8(UInt8(players.count))
         for p in players {
             w.string(p.name)
@@ -322,12 +337,87 @@ struct LobbyPacket: Equatable {
         squadSize = r.u8()
         lastResult = r.string()
         lastWinner = r.u8()
+        gameMaster = r.bool()
+        loading = r.bool()
+        nextTitle = r.string()
+        nextDetail = r.string()
         let n = Int(r.u8())
         for _ in 0..<n {
             let name = r.string(), id = r.string(), host = r.bool(), nomination = r.u8(), level = r.u16()
             players.append(Player(name: name, characterId: id, isHost: host, nomination: nomination, level: level))
         }
         if !r.ok { return nil }
+    }
+}
+
+/// A battle royale's loot as it is now, for someone who joined part way: every item no longer as the seed left it.
+/// Sent in parts, again and again until the client says it has all of them (`InputPacket.lootSynced`). `seq` is the
+/// last event it already includes, so the client goes on from the next.
+struct LootSyncPacket: Equatable {
+    struct Item: Equatable {
+        var index: UInt32
+        var type: UInt8
+        var gun: UInt8
+        var count: UInt16
+        var taken: Bool
+        var pos: float3
+    }
+
+    var matchId: UInt16 = 0
+    var seq: UInt32 = 0
+    var part: UInt8 = 0
+    var parts: UInt8 = 1
+    var items: [Item] = []
+
+    /// Items to a packet: about a thousand bytes.
+    static let perPart = 44
+
+    func encode() -> Data {
+        var w = ByteWriter(kind: .lootSync)
+        w.u16(matchId)
+        w.u32(seq)
+        w.u8(part)
+        w.u8(parts)
+        w.u16(UInt16(clamping: items.count))
+        for it in items.prefix(Int(UInt16.max)) {
+            w.u32(it.index)
+            w.u8(it.type)
+            w.u8(it.gun)
+            w.u16(it.count)
+            w.bool(it.taken)
+            w.vec(it.pos)
+        }
+        return w.data
+    }
+
+    init() {}
+
+    init?(_ r: inout ByteReader) {
+        matchId = r.u16()
+        seq = r.u32()
+        part = r.u8()
+        parts = r.u8()
+        let n = Int(r.u16())
+        guard n <= 4096 else { return nil }
+        for _ in 0..<n {
+            let index = r.u32(), type = r.u8(), gun = r.u8(), count = r.u16(), taken = r.bool(), pos = r.vec()
+            items.append(Item(index: index, type: type, gun: gun, count: count, taken: taken, pos: pos))
+        }
+        if !r.ok || parts == 0 || part >= parts { return nil }
+    }
+
+    /// The parts that carry `items`, all with the same match and event number.
+    static func parts(matchId: UInt16, seq: UInt32, items: [Item]) -> [LootSyncPacket] {
+        let chunks = stride(from: 0, to: Swift.max(items.count, 1), by: perPart).map { Array(items[$0..<Swift.min($0 + perPart, items.count)]) }
+        return chunks.enumerated().map { i, chunk in
+            var p = LootSyncPacket()
+            p.matchId = matchId
+            p.seq = seq
+            p.part = UInt8(clamping: i)
+            p.parts = UInt8(clamping: chunks.count)
+            p.items = chunk
+            return p
+        }
     }
 }
 

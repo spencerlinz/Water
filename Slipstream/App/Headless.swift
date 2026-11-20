@@ -1767,6 +1767,7 @@ enum Headless {
                 p.adsT = 1
                 settle()
                 shot("fp_\(name)_ads")
+                print(String(format: "%@ aimed: grip hand %.1f mm off the grip, support hand %.1f mm off", name, presenter.lastGripMiss * 1000, presenter.lastSupportMiss * 1000))
                 let fov = frame.vmFovY
                 frame.vmFovY = fov * 0.35
                 shot("fp_\(name)_ads_close", hud: false)

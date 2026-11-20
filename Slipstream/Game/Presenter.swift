@@ -901,6 +901,10 @@ final class Presenter {
     /// How far the off hand's wrist ended up from where it was going, the last time a soldier's arms were solved:
     /// more than a centimetre or so means the arm couldn't reach the gun.
     private(set) var lastSupportMiss: Float = 0
+    /// How far the grip hand's wrist is from where the gun wants it, after the last hold: 0 when it is on the grip.
+    private(set) var lastGripMiss: Float = 0
+    /// How straight an arm may reach, as a share of its full length, before the shoulder comes forward instead.
+    static let armStretch: Float = 0.985
 
     /// `grasp` closes the off hand's fingers round a long gun's handguard one by one; worth it only up close.
     /// `wristBend` overrides how far the right wrist may bend in first person (the gun's own `viewWristBend`).
@@ -913,6 +917,18 @@ final class Presenter {
         var leftWrist = gun.transformPoint(w.support + grip.left.wrist(leftHand: true))
         let rightWrist = gun.transformPoint(grip.right.wrist(leftHand: false))
         let rightFingers = gun.transformDir(grip.right.fingers), rightThumb = gun.transformDir(grip.right.thumb)
+        // In first person the shoulders are out of sight behind the eye. A gun held out further than the arm reaches
+        // (a pistol at the eye, arms out straight) brings the shoulder forward until the hand is on the grip, rather than
+        // leaving the hand short of it with the gun floating in front.
+        func reach(_ upper: Int, _ lower: Int, _ end: Int, _ target: float3) {
+            guard firstPerson else { return }
+            let longest = (length(g[lower].translation - g[upper].translation) + length(g[end].translation - g[lower].translation)) * Presenter.armStretch
+            let shoulder = g[upper].translation
+            guard length(target - shoulder) > longest else { return }
+            pose.t[upper] = g[a.parents[upper]].inverse.transformPoint(target + normalize(shoulder - target) * longest)
+            a.globals(from: pose, into: &g)
+        }
+        reach(a.rArm, a.rFore, a.rHand, rightWrist)
         a.solveTwoBone(upper: a.rArm, lower: a.rFore, end: a.rHand, target: rightWrist, pole: rightPole, pose: &pose, globals: &g)
         // In first person the wrist bends no more than the gun allows off the hand's own line: the elbow goes where that
         // puts it, and the shoulder, out of sight behind the eye, moves to wherever the upper arm then reaches from. (Seen
@@ -932,11 +948,13 @@ final class Presenter {
         a.orientHand(hand: a.rHand, middle: a.rMiddle, index: a.rIndex, pinky: a.rPinky, fingers: rightFingers,
                      thumbSide: rightThumb, pose: &pose, globals: &g)
         func solveLeft() {
+            reach(a.lArm, a.lFore, a.lHand, leftWrist)
             a.solveTwoBone(upper: a.lArm, lower: a.lFore, end: a.lHand, target: leftWrist, pole: leftPole, pose: &pose, globals: &g)
             a.orientHand(hand: a.lHand, middle: a.lMiddle, index: a.lIndex, pinky: a.lPinky, fingers: gun.transformDir(grip.left.fingers),
                          thumbSide: gun.transformDir(grip.left.thumb), pose: &pose, globals: &g)
             lastSupportMiss = length(g[a.lHand].translation - leftWrist)
         }
+        lastGripMiss = length(g[a.rHand].translation - rightWrist)
         solveLeft()
         // On a pistol the off hand goes directly under the middle of the grip hand's fist, its palm up against the
         // fist's underside, so from behind the gun the grip hand hides it.

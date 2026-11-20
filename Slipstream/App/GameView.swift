@@ -265,6 +265,19 @@ final class GameView: MTKView, MTKViewDelegate {
     private var gameMasterNext: GameMaster.Plan?
     private var gameMasterPlaying: GameMaster.Plan?
     private var gameMasterOutTime: Float = 0
+    /// The game master's next match getting ready behind the loading screen: its map built off the main thread (when
+    /// it is another map), then started once the screen has been up a moment.
+    private struct Loading {
+        var plan: GameMaster.Plan
+        var needsMap: Bool
+        var map: GameMap?
+        /// How the match before went, in a line, if there was one.
+        var last: String?
+        var age: Float = 0
+    }
+    private var loading: Loading?
+    /// The loading screen stays up at least this long, so a match on the same map doesn't flash it.
+    private static let loadingShortest: Float = 1.5
     /// Seconds after the player's royale squad is out before the game master moves on.
     private static let gameMasterOutWait: Float = 10
     private var showcasedSquad: Int?
@@ -358,6 +371,8 @@ final class GameView: MTKView, MTKViewDelegate {
 
     override func keyDown(with e: NSEvent) {
         if ignoringRealInput { return }
+        // Nothing to press behind the loading screen.
+        if loading != nil { return }
         usingController = false
         let code = Int(e.keyCode)
         if editingName {
@@ -847,7 +862,11 @@ final class GameView: MTKView, MTKViewDelegate {
     /// Switches the whole game to another map.
     private func loadMap(_ id: MapID) {
         guard id != game.map.id else { return }
-        let map = GameMap(id: id)
+        install(GameMap(id: id))
+    }
+
+    /// Puts a built map in place: its geometry uploaded and the game moved onto it.
+    private func install(_ map: GameMap) {
         presenter.staticItems = MapBuilder.buildGeometry(map: map, renderer: renderer)
         game.load(map: map)
     }
@@ -1025,6 +1044,11 @@ final class GameView: MTKView, MTKViewDelegate {
     /// because other people are still playing.
     private func simulate(dt: Float) {
         lastSimulation = CACurrentMediaTime()
+        // Nothing moves behind the loading screen: the match before is over and the next isn't there yet.
+        if loading != nil {
+            mouseDelta = .zero
+            return
+        }
         pollController(dt: dt)
         switch screen {
         case .playing:
@@ -1196,6 +1220,7 @@ final class GameView: MTKView, MTKViewDelegate {
         }
 
         simulate(dt: dt)
+        stepLoading(dt: dt)
 
         game.ageChat(dt: dt)
         hud.chatShown = isOnline && chatVisible
@@ -1254,6 +1279,7 @@ final class GameView: MTKView, MTKViewDelegate {
         ui.begin(size: virtual)
         previousMenuItems = menuItems
         menuItems.removeAll(keepingCapacity: true)
+        if let l = loading { drawLoading(ui, l) } else {
         switch screen {
         case .menu:
             drawMainMenu(ui)
@@ -1294,6 +1320,7 @@ final class GameView: MTKView, MTKViewDelegate {
         case .paused:
             hud.draw(ui, dt: 0, cameraYaw: f.yaw)
             drawPauseMenu(ui)
+        }
         }
         clicked = false
         padActivate = false
@@ -2748,6 +2775,9 @@ final class GameView: MTKView, MTKViewDelegate {
         // One closure per frame-separated step; each sees the result of the last.
         var steps: [() -> Void] = []
         func step(_ body: @escaping () -> Void) { steps.append(body) }
+        // The game master's loading screens, each pictured once while it is up.
+        var loadingShot: GameMaster.Plan?
+        var loadingShots = 0
 
         // The locker ---------------------------------------------------------------------------------
         step {
@@ -3024,10 +3054,12 @@ final class GameView: MTKView, MTKViewDelegate {
             check("a match can be called off", self.screen == .lobby && self.lastResult.text.isEmpty, self.lastResult.text)
             click("TERRITORY")
         }
+        // Only the buttons drawn from here on, to see which maps the kind shows.
+        step { self.buttonRects.removeAll() }
         // The kinds of match and the game master -----------------------------------------------------------
         step {
-            check("a kind shows only its maps", self.settings.map.kind == .territory && self.buttonRects["SALTLINE"] == nil && self.buttonRects["ZARICHNE"] != nil)
-            self.buttonRects.removeAll()
+            check("a kind shows only its maps", self.settings.map.kind == .territory && self.buttonRects["SALTLINE"] == nil && self.buttonRects["ZARICHNE"] != nil,
+                  "\(self.settings.map.rawValue): \(self.buttonRects.keys.sorted())")
             click("GAME MASTER")
         }
         step {
@@ -3042,6 +3074,9 @@ final class GameView: MTKView, MTKViewDelegate {
             check("it starts the match it showed", self.screen == .playing && self.gameMasterPlaying?.map == .foundry && self.game.map.id == .foundry, self.game.map.id.rawValue)
             check("with its own numbers", self.game.soldiers.count == 6 && self.game.pointsToWin == 2, "\(self.game.soldiers.count) soldiers, \(self.game.pointsToWin) points")
             check("and the player's own settings stay as they were", self.settings.pointsToWin == 8 && self.settings.bots[0].count == 9)
+            // The next one on another map, for the loading screen, and a charge so the pause menu comes straight up.
+            self.gameMasterNext = GameMaster.Plan(map: .cloister, pointsToWin: 2, bots: [[.normal, .normal], [.normal, .normal, .normal]],
+                                                  royaleBots: 0, squadSize: 3, royaleSkill: 0.6)
             self.game.scores = [2, 0]
             self.game.endRound(.bombExploded)
             self.game.highlights.removeAll()
@@ -3051,7 +3086,8 @@ final class GameView: MTKView, MTKViewDelegate {
         step {}
         step {}
         step {
-            check("when it ends the next one starts by itself", self.screen == .playing && !self.game.matchOver && self.gameMaster.games == 1 && self.gameMasterPlaying != nil,
+            check("when it ends the next one starts by itself, behind a loading screen", self.screen == .playing && !self.game.matchOver && self.gameMaster.games == 1
+                  && self.gameMasterPlaying?.map == .cloister && self.game.map.id == .cloister && loadingShots == 2,
                   "\(self.screen) played \(self.gameMaster.games)")
             print("the game master's next match: \(self.gameMasterPlaying?.title ?? "none")")
             press(kVK_Escape)
@@ -3112,13 +3148,16 @@ final class GameView: MTKView, MTKViewDelegate {
             press(kVK_ANSI_G, characters: "g")
         }
         step {
-            check("G drops the gun", !self.game.player.hasPrimary && self.game.worldWeapons.count == 1 && self.game.player.slot == 1)
+            // Only the player's own: the bots stood aside may have dropped theirs.
+            let mine = self.game.worldWeapons.filter { $0.droppedBy == self.game.player.id }
+            check("G drops the gun", !self.game.player.hasPrimary && mine.count == 1 && self.game.player.slot == 1,
+                  "primary \(self.game.player.hasPrimary), \(mine.count) of \(self.game.worldWeapons.count) on the ground the player's, slot \(self.game.player.slot), bots alive \(self.game.soldiers.filter { !$0.isPlayer && $0.alive }.count)")
             shot("dropped")
         }
         step {
             // Standing over it, for the on-screen prompt and the pick-up key.
             let p = self.game.player!
-            if let w = self.game.worldWeapons.first { p.pos = w.pos + float3(0, 0, 0.8) }
+            if let w = self.game.worldWeapons.first(where: { $0.droppedBy == p.id }) { p.pos = w.pos + float3(0, 0, 0.8) }
         }
         // A gun you just threw down can't be grabbed for a moment, so let that pass.
         for _ in 0..<25 { step {} }
@@ -3127,7 +3166,7 @@ final class GameView: MTKView, MTKViewDelegate {
             press(kVK_ANSI_E, characters: "e")
         }
         step {
-            check("a quick tap of E picks it back up", self.game.player.primary == .marksman && self.game.worldWeapons.isEmpty)
+            check("a quick tap of E picks it back up", self.game.player.primary == .marksman && !self.game.worldWeapons.contains { $0.droppedBy == self.game.player.id })
         }
         // The controller --------------------------------------------------------------------------------
         var startPos = float3.zero, startYaw: Float = 0, startMag = 0
@@ -3334,8 +3373,17 @@ final class GameView: MTKView, MTKViewDelegate {
                 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
                 exit(failures == 0 ? 0 : 1)
             }
-            // Input is read and menus are drawn inside a frame, so each step waits for a few to pass.
+            // Input is read and menus are drawn inside a frame, so each step waits for a few to pass, and for any
+            // loading screen to go.
             guard self.drawCount - frameMark >= 2 else { return }
+            if let l = self.loading {
+                if loadingShot != l.plan && l.age > 0.6 {
+                    loadingShot = l.plan
+                    loadingShots += 1
+                    shot("game_master_loading_\(loadingShots)")
+                }
+                return
+            }
             steps[index]()
             index += 1
             frameMark = self.drawCount
@@ -3520,16 +3568,86 @@ final class GameView: MTKView, MTKViewDelegate {
         return s
     }
 
-    /// Starts a match the game master made up.
-    private func playGameMaster(_ plan: GameMaster.Plan) {
+    /// Starts a match the game master made up, behind the loading screen: another map is built off the main thread
+    /// while it is up, and the match starts once it is ready (`stepLoading`).
+    private func playGameMaster(_ plan: GameMaster.Plan, last: String? = nil) {
         gameMaster.begin(plan)
         gameMasterPlaying = plan
         gameMasterNext = nil
         lastResult = ("", nil)
         hud.showBuy = false
         hud.showScoreboard = false
-        if game.map.id != plan.map { loadMap(plan.map) }
+        let needsMap = game.map.id != plan.map
+        loading = Loading(plan: plan, needsMap: needsMap, last: last)
+        guard needsMap else { return }
+        let id = plan.map
+        DispatchQueue.global(qos: .userInitiated).async {
+            let map = GameMap(id: id)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.loading?.plan == plan, self.loading?.map == nil else { return }
+                self.loading?.map = map
+            }
+        }
+    }
+
+    /// The loading screen's clock: once the map is built and the screen has been up a moment, the map goes in and the
+    /// match starts.
+    private func stepLoading(dt: Float) {
+        guard var l = loading else { return }
+        l.age += dt
+        loading = l
+        guard l.age >= GameView.loadingShortest, !l.needsMap || l.map != nil else { return }
+        loading = nil
+        if let map = l.map { install(map) }
         beginPlaying()
+    }
+
+    /// How the match just played went, in a line for the loading screen.
+    private func gameMasterResult(_ plan: GameMaster.Plan) -> String? {
+        guard let p = game.player else { return nil }
+        if plan.kind == .royale, let r = game.royale {
+            let place: Int = p.kit.placement > 0 ? p.kit.placement : r.winnerSquad == p.squad ? 1 : Swift.max(r.squadsLeft, 1)
+            if place == 1 { return r.solo ? "LAST MATCH: YOU WON IT" : "LAST MATCH: YOUR SQUAD WON IT" }
+            return "LAST MATCH: #\(place) OF \(r.squadCount)"
+        }
+        guard game.matchOver else { return nil }
+        let mine = game.scores[p.team.rawValue], theirs = game.scores[p.team.other.rawValue]
+        return "LAST MATCH: \(mine > theirs ? "WON" : "LOST") \(mine) - \(theirs)"
+    }
+
+    /// The loading screen between the game master's matches: what is next, how the last went, and a bar that keeps
+    /// moving while the map is built.
+    private func drawLoading(_ ui: UIBatch, _ l: Loading) {
+        let W = ui.size.x, H = ui.size.y
+        let c = kindColor(l.plan.kind)
+        ui.rect(0, 0, W, H, float4(0.035, 0.04, 0.05, 1))
+        ui.rect(0, 0, W, H, float4(c.x * 0.06, c.y * 0.06, c.z * 0.06, 1))
+        let x = W * 0.5
+        ui.text("MATCH \(gameMaster.games + 1)", x, H * 0.27, size: 18, color: float4(1, 1, 1, 0.55), align: .center)
+        ui.text(l.plan.title, x, H * 0.31, size: 58, color: c, align: .center)
+        ui.text(l.plan.detail(playerTeam: character.team), x, H * 0.31 + 76, size: 22, color: float4(1, 1, 1, 0.85), align: .center)
+        ui.text(l.plan.map.shortBlurb, x, H * 0.31 + 112, size: 18, color: float4(1, 1, 1, 0.55), align: .center)
+        if let last = l.last {
+            ui.text(last, x, H * 0.31 + 170, size: 18, color: float4(1, 0.82, 0.35, 0.9), align: .center)
+        }
+        // A bar that sweeps while the map is built, and fills once it is ready.
+        let bw: Float = Swift.min(520, W - 80), bx = x - bw * 0.5, by = H * 0.78
+        ui.rect(bx, by, bw, 6, float4(1, 1, 1, 0.12))
+        if !l.needsMap || l.map != nil {
+            let fill = saturate(l.age / GameView.loadingShortest)
+            ui.rect(bx, by, bw * Swift.max(fill, 0.25), 6, c)
+        } else {
+            let seg = bw * 0.25
+            let t = (l.age * 0.6).truncatingRemainder(dividingBy: 1)
+            let s0 = bx + (bw + seg) * t - seg
+            let a = Swift.max(s0, bx), b = Swift.min(s0 + seg, bx + bw)
+            if b > a { ui.rect(a, by, b - a, 6, c) }
+        }
+        let dots = String(repeating: ".", count: Int(l.age * 2.5) % 4)
+        ui.text("LOADING \(l.plan.map.title.uppercased())" + dots, bx, by - 30, size: 16, color: float4(1, 1, 1, 0.7))
+        if gameMaster.games > 0 {
+            ui.text("THIS RUN: \(gameMaster.games) PLAYED, \(gameMaster.wins) WON", x, by + 26, size: 15, color: float4(1, 1, 1, 0.5), align: .center)
+        }
     }
 
     /// How the game master's match went, for the next one: won or lost, or for a royale the place.
@@ -3612,8 +3730,9 @@ final class GameView: MTKView, MTKViewDelegate {
     /// next match starts instead.
     private func returnToLobby() {
         if let plan = gameMasterPlaying, !isOnline {
+            let last = gameMasterResult(plan)
             recordGameMaster(plan)
-            playGameMaster(gameMasterNext ?? gameMaster.next(playerTeam: character.team))
+            playGameMaster(gameMasterNext ?? gameMaster.next(playerTeam: character.team), last: last)
             return
         }
         lastResult = ("", nil)

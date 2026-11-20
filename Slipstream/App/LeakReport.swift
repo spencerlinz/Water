@@ -84,6 +84,11 @@ enum LeakReport {
             let pieces = drawnPieces(map, models: models, kit: kit)
             let samples = leaks(pieces, world: map.world)
             let spots = gather(samples, map: map)
+            if map.city != nil {
+                let w = walledCars(map)
+                carWalls[id] = w
+                if !quiet { print("\(id.title): \(w.walled) of \(w.cars) parked cars collide above where they are drawn") }
+            }
             let r = MapResult(map: id, spots: spots, seconds: Date().timeIntervalSince(t0), pieces: pieces.count)
             results.append(r)
             if !quiet {
@@ -120,6 +125,47 @@ enum LeakReport {
         let total = results.reduce(0) { $0 + $1.leaks.count }
         print("\nleak spots: " + results.map { "\($0.map.rawValue) \($0.leaks.count)" }.joined(separator: ", ") + "; total \(total)")
         return total == 0
+    }
+
+    /// Parked cars on each city map, and how many of them collide in the air above their drawn shape (`walledCars`).
+    static var carWalls: [MapID: (cars: Int, walled: Int)] = [:]
+
+    /// The low cars (sedans, hatchbacks, taxis, police cars, sports cars) and how many have collision in the air just
+    /// above the shape drawn: over the bonnet or the boot, where a block over the whole body stood as an invisible wall.
+    /// Each car is looked at every 20 cm over its drawn outline, 20 to 30 cm above the top of what is drawn there; collision
+    /// there counts when no part of the car is drawn within 18 cm of it (a sloping windscreen beside it explains it).
+    static func walledCars(_ map: GameMap) -> (cars: Int, walled: Int) {
+        guard let city = map.city else { return (0, 0) }
+        let low = ["veh_sedan", "veh_hatchback", "veh_taxi", "veh_police", "veh_sports"]
+        let ring = [float2.zero] + (0..<8).map { k -> float2 in let a = Float(k) * .pi / 4; return float2(cos(a), sin(a)) * 0.18 }
+        var cars = 0, walled = 0
+        for i in city.props.indices {
+            let name = city.propModels[Int(city.props[i].model)]
+            guard low.contains(where: { name.hasPrefix($0) }), let d = city.drawnProp(i) else { continue }
+            cars += 1
+            var columns = 0, blocked = 0
+            var x = d.bounds.min.x + 0.1
+            while x < d.bounds.max.x {
+                var z = d.bounds.min.z + 0.1
+                while z < d.bounds.max.z {
+                    var y = d.bounds.max.y + 0.05
+                    while y > d.bounds.min.y && !d.inside(float3(x, y, z)) { y -= 0.04 }
+                    if y > d.bounds.min.y + 0.3 {
+                        columns += 1
+                        // Collision 20 to 30 cm over the top, with nothing of the car drawn within 18 cm of it.
+                        let probe = AABB(min: float3(x - 0.02, y + 0.2, z - 0.02), max: float3(x + 0.02, y + 0.3, z + 0.02))
+                        if map.world.overlaps(probe) {
+                            let near = ring.contains { o in [y + 0.2, y + 0.3].contains { d.inside(float3(x + o.x, $0, z + o.y)) } }
+                            if !near { blocked += 1 }
+                        }
+                    }
+                    z += 0.2
+                }
+                x += 0.2
+            }
+            if columns > 0 && blocked * 10 > columns { walled += 1 }
+        }
+        return (cars, walled)
     }
 
     // MARK: what is drawn

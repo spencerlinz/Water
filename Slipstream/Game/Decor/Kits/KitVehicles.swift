@@ -170,7 +170,7 @@ enum KitVehicles: DecorKit {
     }
 
     /// A scanned vehicle of kind `k` in the kind's footprint (rear at v = 0), if there is one: nil when there is no
-    /// model (build the boxes), else whether it fitted. It collides as one block over the body, as tall as the kind.
+    /// model (build the boxes), else whether it fitted. It collides as its drawn shape.
     fileprivate static func scanned(_ k: Kind, _ p: Placer, color: Int, gap: Float) -> Bool? {
         var names: [String] = []
         for r in roles(k) where names.isEmpty { names = PropCatalog.variants(r) }
@@ -185,7 +185,8 @@ enum KitVehicles: DecorKit {
         // hand's width past the box version's sides, into the walking gap round it.
         if p.fitModel([(name, 0)], -hw - 0.12, hw + 0.12, 0, L, y: p.area is DecorSpace ? -0.04 : 0, height: k.height * 1.15,
                       grow: 1.1, minScale: 0.6, centred: true, solid: false, paint: paint) != nil {
-            p.box(-hw + 0.05, hw - 0.05, 0.1, L - 0.1, 0, k.height, .metal, flags: CityBox.solid | CityBox.hidden)
+            // No block of its own: it collides as the shape drawn (`PropCollider`), so the bonnet and boot are as low
+            // to climb and shoot over as they look, and there is no wall in the air where the model is smaller.
             return true
         }
         return false
@@ -717,12 +718,12 @@ enum KitVehicles: DecorKit {
 
     // MARK: small things
 
-    /// A covered car (the game's `covered_car` model under its tarp), 4.4 x 1.8 x 1.5 m, with a hidden collision box.
+    /// A covered car (the game's `covered_car` model under its tarp), 4.4 x 1.8 x 1.5 m, colliding as its shape.
     /// Props are drawn within 150 m only.
     @discardableResult
     static func coveredCar(_ p: Placer, gap: Float = 0.45) -> Bool {
         guard p.reserve(-0.92, 0.92, 0, 4.4, gap: gap) else { return false }
-        p.prop("covered_car", 0, 2.2, solid: float3(1.79, 1.5, 4.38))
+        p.prop("covered_car", 0, 2.2)
         return true
     }
 

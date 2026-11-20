@@ -2085,6 +2085,11 @@ enum FeatureTest {
         // Solid unless walk-through: nothing drawn on any map can be walked through but what is meant to be.
         // (`--leak-report` lists where, and what is walk-through on purpose.)
         check("nothing drawn on any map can be walked through but leaves, paint, water, doorways and windows", LeakReport.run(quiet: true))
+        // ...and nothing collides where nothing is drawn: a parked car is as low over its bonnet and boot as it looks.
+        let carWalls = LeakReport.carWalls.values
+        check("parked cars collide as they are drawn, with no wall in the air over the bonnet or boot",
+              carWalls.reduce(0) { $0 + $1.cars } > 50 && carWalls.allSatisfy { $0.walled == 0 },
+              LeakReport.carWalls.map { "\($0.key.rawValue): \($0.value.walled) of \($0.value.cars)" }.joined(separator: ", "))
 
         print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
         return failures == 0

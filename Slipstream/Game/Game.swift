@@ -135,6 +135,8 @@ final class Game {
     var roundNumber = 0
     var scores = [0, 0]
     var matchOver = false
+    /// Goes up with every match started, team or royale: how a watcher tells one match from the next.
+    var matchSerial = 0
     var lossStreak = [0, 0]
     /// The underdog bonus: rounds each team has lost in a row since it last had it, the team that will have it next
     /// round, and the team that has it this round.
@@ -314,6 +316,7 @@ final class Game {
     // MARK: round flow
 
     func startMatch() {
+        matchSerial += 1
         scores = [0, 0]
         lossStreak = [0, 0]
         underdogLosses = [0, 0]
@@ -1122,15 +1125,19 @@ final class Game {
             hurtDowned(v, dmg, by: s, weapon: w.name, headshot: zone == 0)
             return
         }
+        // What a shield soaks up counts as damage done, as the royale's end screen and badges reckon it.
+        var soaked: Float = 0
         if mode == .royale {
+            let before = dmg
             dmg = royaleAbsorb(v, dmg)
+            soaked = before - dmg
         } else if v.armor > 0 {
             let reduced = dmg * w.armorPen
             v.armor = Swift.max(0, v.armor - (dmg - reduced) * 0.5)
             dmg = reduced
         }
         if zone == 0 && w.headshotKills && mode != .royale { dmg = Swift.max(dmg, v.health) }
-        if isEnemy(v, s) { s.credit(damage: Swift.min(dmg, Swift.max(v.health, 0)), headshot: zone == 0) }
+        if isEnemy(v, s) { s.credit(damage: soaked + Swift.min(dmg, Swift.max(v.health, 0)), headshot: zone == 0) }
         v.health -= dmg
         v.lastHitFrom = s.pos
         v.hurtFlash = 1

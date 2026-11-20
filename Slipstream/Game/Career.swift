@@ -261,8 +261,14 @@ struct Career: Codable, Equatable {
     /// What was saved, with anything in it that can't be so put right: a damaged file, or one from before these
     /// rules, which is a new career.
     static func load(from file: URL = Career.file) -> Career {
-        guard let data = try? Data(contentsOf: file), var c = try? JSONDecoder().decode(Career.self, from: data),
-              c.rules == Career.rules else { return Career() }
+        guard let data = try? Data(contentsOf: file), let c = try? JSONDecoder().decode(Career.self, from: data) else { return Career() }
+        return c.cleaned()
+    }
+
+    /// This, with anything that can't be so put right: from before these rules is a new career.
+    func cleaned() -> Career {
+        guard rules == Career.rules else { return Career() }
+        var c = self
         c.stars = Swift.min(Swift.max(c.stars, 0), 255)
         c.xp = Swift.min(Swift.max(c.xp, 0), Career.experience(for: Career.top, stars: c.stars) - 1)
         var given = Set<String>()

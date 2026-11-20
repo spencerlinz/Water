@@ -684,6 +684,62 @@ enum FeatureTest {
             check("with the host's option off there is no such thing", u.underdogTeam == nil && me.bank == nil && me.money < Game.maxMoney)
 
             check("eight kills, four of them headshots, and a win is level 2 and a bit", CareerReason.kill.points * 8 + CareerReason.headshot.points * 4 + CareerReason.matchWon.points + CareerReason.matchPlayed.points == 200)
+
+            // Soldiers: each with their own career, record and badges, kept together in a file of their own.
+            let soldiersFile = FileManager.default.temporaryDirectory.appendingPathComponent("strike-soldiers-test-\(ProcessInfo.processInfo.processIdentifier).json")
+            defer { try? FileManager.default.removeItem(at: soldiersFile) }
+            var pfBefore = Career()
+            _ = pfBefore.add(Career.experience(for: 14))
+            _ = pfBefore.openPack(.common)
+            let pfLook = CharacterLook.presets[1].1.id
+            var pfAll = Profiles.load(from: soldiersFile, legacyCareer: { pfBefore }, legacyLook: pfLook, legacyWearing: pfLook, legacyName: "Spencer")
+            check("the first time, what was there before becomes the first soldier", pfAll.soldiers.count == 1 && pfAll.active.name == "Spencer"
+                  && pfAll.active.career == pfBefore && pfAll.active.look == pfLook && pfAll.active.wearing == pfLook && pfAll.active.career.level == 14)
+            var pfSecond = SoldierProfile(name: pfAll.freshName())
+            pfSecond.career.equip(0, on: .rifle)
+            pfSecond.badges["ch_ace"] = 2
+            pfAll.soldiers.append(pfSecond)
+            pfAll.current = pfSecond.id
+            pfAll.save(to: soldiersFile)
+            let pfBack = Profiles.load(from: soldiersFile, legacyCareer: { Career() }, legacyName: "Nobody")
+            check("soldiers come back as they were saved, and who was playing", pfBack == pfAll && pfBack.active.name == "SOLDIER 2" && pfBack.active.career.level == 1
+                  && pfBack.soldiers[0].career.level == 14, "\(pfBack.soldiers.map(\.name))")
+            try? Data("not soldiers".utf8).write(to: soldiersFile)
+            check("a damaged file starts again from what there was before", Profiles.load(from: soldiersFile, legacyCareer: { pfBefore }, legacyName: "Spencer").active.career == pfBefore)
+
+            // The charge game's record: kills and deaths as they happen, round badges once a round.
+            let pfGame = Game(map: GameMap(id: .saltline))
+            pfGame.settings.setBotCount(2, team: .attackers)
+            pfGame.settings.setBotCount(3, team: .defenders)
+            pfGame.setupTeams(player: CharacterRoster.fallback, name: "Tester")
+            pfGame.startMatch()
+            for s in pfGame.soldiers { s.brain = nil }
+            pfGame.phase = .live
+            var pfLedger = MatchLedger()
+            check("the ledger starts counting from the match it first sees", pfLedger.observe(pfGame) == nil)
+            var pfMe = SoldierProfile(name: "Tester")
+            let pfP = pfGame.player!
+            pfP.matchKills = 3
+            pfP.roundKills = 3
+            pfP.deaths = 1
+            var pfGot = pfMe.apply(pfLedger.observe(pfGame)!, mode: pfLedger.mode, this: &pfLedger.awarded).map(\.id)
+            check("three in a round is a triple", pfGot == ["ch_triple"] && pfMe.record(.charge).kills == 3 && pfMe.record(.charge).deaths == 1, "\(pfGot)")
+            pfP.matchKills = 5
+            pfP.roundKills = 5
+            pfGot = pfMe.apply(pfLedger.observe(pfGame)!, mode: pfLedger.mode, this: &pfLedger.awarded).map(\.id)
+            check("five in a round is an ace, and a quad on the way", Set(pfGot) == ["ch_ace", "ch_quad"] && Badge.badge("ch_ace")?.tier == .legendary, "\(pfGot)")
+            pfGame.startRound()
+            pfGame.phase = .live
+            pfP.matchKills = 10
+            pfP.roundKills = 5
+            pfGot = pfMe.apply(pfLedger.observe(pfGame)!, mode: pfLedger.mode, this: &pfLedger.awarded).map(\.id)
+            check("another ace next round counts again", pfMe.badges["ch_ace"] == 2 && pfMe.badges["ch_triple"] == 2, "\(pfMe.badges)")
+            pfP.deaths = 4
+            _ = pfMe.apply(pfLedger.observe(pfGame)!, mode: pfLedger.mode, this: &pfLedger.awarded)
+            check("charge K/D is kills over deaths", pfMe.record(.charge).kills == 10 && pfMe.record(.charge).deaths == 4 && ModeRecord.kdText(pfMe.record(.charge).kd) == "2.50",
+                  "\(pfMe.record(.charge))")
+            pfGame.startMatch()
+            check("a new match starts the counts again", pfLedger.observe(pfGame) == nil && pfLedger.awarded.isEmpty)
         }
 
         // Controls saved by an older version ------------------------------------------------------

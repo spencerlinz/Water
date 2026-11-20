@@ -312,6 +312,28 @@ final class Presenter {
         }
     }
 
+    /// The player's soldiers on show, three places across: each place's character id and the bandanas its soldier has
+    /// given, or nil for a place left empty. The stage stays where it was found while the show goes on.
+    func showSoldiers(_ places: [(character: String, bandanas: UInt8)?]) {
+        if squadShowcase == nil {
+            showcaseTime = 0
+            showcaseOrigin = openStage(near: lineUpOrigin)
+        }
+        showcaseCharacters = places.prefix(3).map { $0?.character ?? CharacterRoster.fallback.id }
+        squadShowcase = places.prefix(3).enumerated().compactMap { i, place in
+            guard let place else { return nil }
+            let team = CharacterRoster.character(id: place.character)?.team ?? .attackers
+            let s = Soldier(id: Presenter.showcaseIDBase + i, name: "", team: team, isPlayer: false)
+            s.give(WeaponDef.teamRifle(team))
+            s.slot = 0
+            s.drawT = 0
+            s.bandanas = place.bandanas
+            s.pos = showcaseOrigin + float3(Presenter.showcaseX[i], 0, i == 1 ? 0.35 : 0)
+            s.yaw = .pi - Presenter.showcaseX[i] * 0.22
+            return s
+        }
+    }
+
     /// Where a soldier on show stands on screen, as a fraction of the window's width.
     func showcaseScreenX(_ i: Int) -> Float {
         0.5 + Presenter.showcaseX[min(i, 2)] / (Presenter.showcaseDistance * Presenter.showcaseTanHalfFov * lineUpAspect) * 0.5
@@ -320,7 +342,9 @@ final class Presenter {
     private func updateShowcase(dt: Float) {
         showcaseTime += dt
         guard let squad = squadShowcase else { return }
-        for (i, s) in squad.enumerated() {
+        for s in squad {
+            // Its place, which an empty place before it doesn't move.
+            let i = Swift.min(Swift.max(s.id - Presenter.showcaseIDBase, 0), 2)
             s.pos.x = showcaseOrigin.x + Presenter.showcaseX[i]
             s.pos.y = showcaseOrigin.y
             // Each turned a little toward the middle, the middle one swaying slowly.

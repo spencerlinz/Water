@@ -129,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
 /// Owns the window's Metal view, the mouse capture and the frame loop.
 final class GameView: MTKView, MTKViewDelegate {
-    private enum Screen { case menu, characters, playing, paused, multiplayer, lobby, bots, settings, locker, creator }
+    private enum Screen { case menu, soldiers, playing, paused, multiplayer, lobby, bots, settings, locker, creator }
 
     private let renderer: Renderer
     private let game: Game
@@ -194,10 +194,16 @@ final class GameView: MTKView, MTKViewDelegate {
 
     private var usePressed = false
     private var editingName = false
+    /// The name a soldier had before naming began, to keep if nothing is typed.
+    private var namingBefore: String?
     private var capturing: GameAction?
     private var capturingPad = false
     private static let nameKey = "playerName"
-    private var savedName: String = UserDefaults.standard.string(forKey: GameView.nameKey) ?? ""
+    /// The name the player goes by: their soldier's.
+    private var savedName: String {
+        get { profiles.active.name }
+        set { profiles.active.name = newValue }
+    }
     private var mouseDelta = float2.zero
     private var scopePressed = false
     private var reloadPressed = false
@@ -224,10 +230,12 @@ final class GameView: MTKView, MTKViewDelegate {
     private static let characterKey = "playerCharacter"
     private var character = CharacterRoster.fallback
     private var characterButton = (x: Float(0), y: Float(0), w: Float(0), h: Float(0))
-    private var characterCards: [(x: Float, y: Float, w: Float, h: Float)] = []
     private static let lookKey = "playerLook"
-    /// The soldier the player made, kept whether or not they are wearing it.
-    private var madeLook: CharacterLook? = UserDefaults.standard.string(forKey: GameView.lookKey).flatMap { CharacterLook(id: $0) }
+    /// The look made for the soldier being played, kept whether or not they are wearing it.
+    private var madeLook: CharacterLook? {
+        get { profiles.active.look.flatMap { CharacterLook(id: $0) } }
+        set { profiles.active.look = newValue?.id }
+    }
     /// The creator: the soldier as it is being made, and what is being changed.
     private var creatorLook = CharacterLook()
     private var creatorTab = 0
@@ -283,8 +291,22 @@ final class GameView: MTKView, MTKViewDelegate {
     private var showcasedSquad: Int?
     /// Why the player isn't on the team they asked for.
     private var lobbyNotice = ""
-    /// What this player has earned across every match: kept on this Mac, beside the app.
-    private var career = Career.load()
+    /// Everyone who plays on this Mac, each a soldier with their own name, look, level, finishes, record and badges,
+    /// and which of them is playing. The first time, the one career and look from before become the first soldier.
+    private var profiles = Profiles.load(legacyLook: UserDefaults.standard.string(forKey: GameView.lookKey),
+                                         legacyWearing: UserDefaults.standard.string(forKey: GameView.characterKey),
+                                         legacyName: GameView.legacyName)
+    private static var legacyName: String {
+        if let n = UserDefaults.standard.string(forKey: GameView.nameKey), !n.isEmpty { return n }
+        return NSFullUserName().split(separator: " ").first.map { String($0.filter { $0.isASCII }) } ?? ""
+    }
+    /// What the soldier being played has earned across every match.
+    private var career: Career {
+        get { profiles.active.career }
+        set { profiles.active.career = newValue }
+    }
+    /// Watches the player through a match for their soldier's record and badges.
+    private var ledger = MatchLedger()
     /// The locker: the gun being looked at, the finish shown on it, how long it has been open, and a finish just
     /// out of a pack, while it is being shown off.
     private var lockerGun = WeaponKind.rifle
@@ -314,7 +336,7 @@ final class GameView: MTKView, MTKViewDelegate {
         let staticItems = MapBuilder.buildGeometry(map: map, renderer: r)
         game = Game(map: map)
         game.settings = settings
-        character = CharacterRoster.character(id: UserDefaults.standard.string(forKey: GameView.characterKey)) ?? CharacterRoster.fallback
+        character = CharacterRoster.character(id: profiles.active.wearing) ?? CharacterRoster.fallback
         game.setupTeams(player: character, name: "You")
         presenter = Presenter(game: game, renderer: r, staticItems: staticItems)
         hud = HUD(game: game)
@@ -402,7 +424,9 @@ final class GameView: MTKView, MTKViewDelegate {
             return
         }
         guard screen == .playing else {
-            if code == kVK_Return && (screen == .menu || (screen == .characters && returnTo == .menu)) { openSoloLobby() }
+            if code == kVK_Return && (screen == .menu || (screen == .soldiers && returnTo == .menu && !soldierRecordOpen)) { openSoloLobby() }
+            if screen == .soldiers && code == kVK_LeftArrow { soldierPage -= 1 }
+            if screen == .soldiers && code == kVK_RightArrow { soldierPage += 1 }
             if screen == .lobby {
                 if !isOnline {
                     if code == kVK_Return { startFromLobby() }
@@ -449,7 +473,15 @@ final class GameView: MTKView, MTKViewDelegate {
             setCapture(true)
         case .creator:
             closeCreator(wear: false)
-        case .characters, .bots, .settings, .locker:
+        case .soldiers:
+            if soldierRecordOpen {
+                soldierRecordOpen = false
+            } else {
+                if editingName { finishNaming() }
+                soldierDeleteAsked = nil
+                screen = returnTo
+            }
+        case .bots, .settings, .locker:
             packReveal = nil
             editingName = false
             capturing = nil
@@ -524,17 +556,31 @@ final class GameView: MTKView, MTKViewDelegate {
         if !selfTesting { controls.save() }
     }
 
+    /// Naming a soldier on the soldiers screen starts from nothing; left empty, it keeps the name it had.
+    private func startNaming() {
+        namingBefore = savedName
+        savedName = ""
+        editingName = true
+    }
+
+    private func finishNaming() {
+        editingName = false
+        if let before = namingBefore, savedName.trimmingCharacters(in: .whitespaces).isEmpty { savedName = before }
+        namingBefore = nil
+        saveProfiles()
+    }
+
     private func typeName(_ e: NSEvent) {
         let code = Int(e.keyCode)
         if code == kVK_Return || code == kVK_Escape {
-            editingName = false
+            finishNaming()
         } else if code == kVK_Delete {
             if !savedName.isEmpty { savedName.removeLast() }
         } else if let c = e.characters, savedName.count < 16 {
             // The on-screen font only has plain ASCII.
             savedName += c.filter { $0.isASCII && !$0.isNewline && $0.asciiValue.map { $0 >= 32 && $0 < 127 } == true }
         }
-        if !selfTesting { UserDefaults.standard.set(savedName, forKey: GameView.nameKey) }
+        saveProfiles()
         netHost?.hostName = playerName
         netClient?.name = playerName
     }
@@ -852,6 +898,8 @@ final class GameView: MTKView, MTKViewDelegate {
         idleMatch()
         // The self test must not overwrite the player's saved setting.
         if !selfTesting { UserDefaults.standard.set(c.id, forKey: GameView.characterKey) }
+        profiles.active.wearing = c.id
+        saveProfiles()
     }
 
     private func saveSettings() {
@@ -875,6 +923,22 @@ final class GameView: MTKView, MTKViewDelegate {
     private var mapPictures: [MapID: MTLTexture] = [:]
     /// After a royale: the player's squad on show, then the champions, then the results.
     private func updateRoyaleShowcase(dt: Float) {
+        // The player's soldiers stand on the same stage, three at a time.
+        if screen == .soldiers && loading == nil {
+            let places = soldierPlaces()
+            let key = places.map { $0.map { "\($0.character)/\($0.bandanas)" } ?? "-" }.joined(separator: ",")
+            if key != soldiersShown || presenter.squadShowcase == nil {
+                soldiersShown = key
+                presenter.showSoldiers(places)
+            }
+            showcasedSquad = nil
+            hud.showcase = nil
+            return
+        }
+        if soldiersShown != nil {
+            soldiersShown = nil
+            presenter.showSquad(nil)
+        }
         var shown: RoyaleShowcase.Shown?
         if screen == .playing, game.isRoyale, game.matchOver, let r = game.royale {
             royaleEndAge += dt
@@ -1076,7 +1140,7 @@ final class GameView: MTKView, MTKViewDelegate {
                 let p = game.player!
                 stepGame(dt: dt, cmd: UserCmd(yaw: p.yaw, pitch: p.pitch))
             }
-        case .lobby, .characters, .multiplayer, .menu, .bots, .settings, .locker, .creator:
+        case .lobby, .soldiers, .multiplayer, .menu, .bots, .settings, .locker, .creator:
             mouseDelta = .zero
             if isOnline { stepGame(dt: dt, cmd: nil) }
         }
@@ -1169,7 +1233,7 @@ final class GameView: MTKView, MTKViewDelegate {
             leaveOnlineGame(message: why)
         case .playing:
             // The host started: everyone in the lobby goes in together.
-            if screen == .lobby || ([.characters, .bots, .settings].contains(screen) && returnTo == .lobby) {
+            if screen == .lobby || ([.soldiers, .bots, .settings].contains(screen) && returnTo == .lobby) {
                 presenter.showMenuCamera = false
                 screen = .playing
                 setCapture(true)
@@ -1221,11 +1285,12 @@ final class GameView: MTKView, MTKViewDelegate {
 
         simulate(dt: dt)
         stepLoading(dt: dt)
+        recordMatch()
 
         game.ageChat(dt: dt)
         hud.chatShown = isOnline && chatVisible
         hud.chatDraft = chatInput
-        presenter.showLineUp = screen == .characters
+        presenter.showLineUp = false
         presenter.creatorLook = screen == .creator ? creatorLook.id : nil
         updateRoyaleShowcase(dt: dt)
         let sizePx = offscreenSize ?? view.drawableSize
@@ -1283,8 +1348,8 @@ final class GameView: MTKView, MTKViewDelegate {
         switch screen {
         case .menu:
             drawMainMenu(ui)
-        case .characters:
-            drawCharacterSelect(ui)
+        case .soldiers:
+            drawSoldiers(ui)
         case .creator:
             if !hideCreatorControls { drawCreator(ui) }
         case .multiplayer:
@@ -1379,7 +1444,7 @@ final class GameView: MTKView, MTKViewDelegate {
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         offscreenSize = CGSize(width: 1920, height: 1080)
         returnTo = .menu
-        screen = .characters
+        screen = .soldiers
         openCreator()
         func shot(_ name: String, tab: Int, turn: Float = 0, _ set: (inout CharacterLook) -> Void) {
             set(&creatorLook)
@@ -1427,7 +1492,7 @@ final class GameView: MTKView, MTKViewDelegate {
         hideCreatorControls = true
         presenter.creatorCentered = true
         returnTo = .menu
-        screen = .characters
+        screen = .soldiers
         openCreator()
         var looks: [(String, CharacterLook)] = []
         func look(_ name: String, _ base: CharacterLook = CharacterLook(), _ set: (inout CharacterLook) -> Void) {
@@ -1502,7 +1567,7 @@ final class GameView: MTKView, MTKViewDelegate {
         hideCreatorControls = true
         presenter.creatorCentered = true
         returnTo = .menu
-        screen = .characters
+        screen = .soldiers
         openCreator()
         let preset = Dictionary(uniqueKeysWithValues: CharacterLook.presets)
         var ponytail = preset["Scout"]!
@@ -1548,7 +1613,8 @@ final class GameView: MTKView, MTKViewDelegate {
     private var selfTesting = false {
         didSet {
             guard selfTesting, !oldValue else { return }
-            career = Career()
+            profiles = Profiles(soldiers: [SoldierProfile(name: "Player")], current: "")
+            profiles.current = profiles.soldiers[0].id
             applyCareer()
         }
     }
@@ -1630,18 +1696,34 @@ final class GameView: MTKView, MTKViewDelegate {
             let b = self.characterButton
             clickUI(b.x + b.w * 0.5, b.y + b.h * 0.5)
         }
-        at(2.5) {
-            check("CHARACTER opens the picker", self.screen == .characters)
-            check("picker shows everyone", self.characterCards.count == CharacterRoster.all.count)
+        func clickLabel(_ label: String) {
+            guard let r = self.buttonRects[label] else { return check("there is a \(label) button", false) }
+            clickUI(r.x + r.z * 0.5, r.y + r.w * 0.5)
+        }
+        /// Brings a roster character into view, then clicks its card.
+        func showStock(_ id: String) {
+            guard let k = self.stockEntryIndex(id) else { return check("\(id) is in the row", false) }
+            self.soldierPage = k - 1
+            self.clampSoldierPage()
+        }
+        func clickStock(_ id: String) {
+            guard let k = self.stockEntryIndex(id), k - self.soldierPage >= 0, k - self.soldierPage < self.soldierCards.count else {
+                return check("\(id)'s card is in view", false)
+            }
+            let card = self.soldierCards[k - self.soldierPage]
+            clickUI(card.x + card.w * 0.5, card.y + card.h * 0.5)
+        }
+        at(2.3) {
+            check("CHARACTER opens the picker", self.screen == .soldiers)
+            check("the row has the player's soldier, a new one and everyone else", self.characterEntries.count == 2 + CharacterRoster.all.count && self.soldierCards.count == 3)
         }
         for i in CharacterRoster.all.indices {
             let t = 3.0 + Double(i) * 0.6
-            at(t) {
-                // Starting on the first character, click the others; then return to it at the end.
-                let card = self.characterCards[(i + 1) % CharacterRoster.all.count]
-                clickUI(card.x + card.w * 0.5, card.y + card.h * 0.5)
-            }
-            at(t + 0.4) {
+            let wantID = CharacterRoster.all[(i + 1) % CharacterRoster.all.count].id
+            // Starting on the first character, click the others; then return to it at the end.
+            at(t) { showStock(wantID) }
+            at(t + 0.2) { clickStock(wantID) }
+            at(t + 0.45) {
                 let want = CharacterRoster.all[(i + 1) % CharacterRoster.all.count]
                 let p = self.game.player!
                 let mine = self.game.soldiers.filter { $0.team == want.team }
@@ -1659,8 +1741,7 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         at(playStart + 1.3) {
             check("self test leaves the saved choice alone", UserDefaults.standard.string(forKey: GameView.characterKey) == savedChoice)
-            let b = self.backButton
-            clickUI(b.x + b.w * 0.5, b.y + b.h * 0.5)
+            clickLabel("BACK")
         }
         at(playStart + 1.7) {
             check("BACK returns to the menu", self.screen == .menu)
@@ -1766,10 +1847,8 @@ final class GameView: MTKView, MTKViewDelegate {
             let b = self.characterButton
             clickUI(b.x + b.w * 0.5, b.y + b.h * 0.5)
         }
-        after(9.6) {
-            let card = self.characterCards[3]
-            clickUI(card.x + card.w * 0.5, card.y + card.h * 0.5)
-        }
+        after(9.4) { showStock("hale") }
+        after(9.6) { clickStock("hale") }
         after(10.2) {
             check("picked a defender", self.character.id == "hale" && self.game.player.team == .defenders)
             let b = self.backButton
@@ -1887,7 +1966,7 @@ final class GameView: MTKView, MTKViewDelegate {
         if button(ui, "MULTIPLAYER", x: x, y: y, w: bw, h: 44, size: 20) { openMultiplayerMenu() }
         y += 52
         characterButton = (x, y, bw, 44)
-        if button(ui, "CHARACTER: \(character.name.uppercased())", x: x, y: y, w: bw, h: 44, size: 20) { openSubmenu(.characters, from: .menu) }
+        if button(ui, "SOLDIER: \(playerName.uppercased())", x: x, y: y, w: bw, h: 44, size: 20) { openSoldiers(from: .menu) }
         ui.text("\(character.role) - plays for the \(character.team.name.lowercased())", W * 0.5, y + 46, size: 14, color: character.team.color, align: .center)
         y += 72
         let packs = career.packsWaiting
@@ -1905,6 +1984,7 @@ final class GameView: MTKView, MTKViewDelegate {
     private func earned(_ reason: CareerReason) {
         let got = career.add(reason.points)
         hud.showCareer(reason)
+        countInRecord(reason)
         if got.top {
             reachedTop()
         } else if let level = got.reached.last {
@@ -1923,6 +2003,45 @@ final class GameView: MTKView, MTKViewDelegate {
         applyCareer()
     }
 
+    /// Plants, defuses and areas taken go on the soldier's record, each a badge every time.
+    private func countInRecord(_ reason: CareerReason) {
+        let mode: RecordMode, badge: String
+        var r: ModeRecord
+        switch reason {
+        case .plant:
+            mode = .charge; badge = "ch_plant"
+            r = profiles.active.record(mode); r.plants += 1
+        case .defuse:
+            mode = .charge; badge = "ch_defuse"
+            r = profiles.active.record(mode); r.defuses += 1
+        case .capture:
+            mode = .territory; badge = "tr_take"
+            r = profiles.active.record(mode); r.captures += 1
+            ledger.captures += 1
+        default:
+            return
+        }
+        profiles.active.records[mode] = r
+        var each = Set<String>()
+        for b in profiles.active.earn([badge], this: &each) { hud.showBadge(b) }
+    }
+
+    /// The player's soldier's record, kept as the match goes: kills and deaths as they happen, rounds and matches as
+    /// they end, badges the moment they are earned.
+    private func recordMatch() {
+        guard screen == .playing || screen == .paused, loading == nil, !game.playerAutopilot, game.player != nil,
+              let step = ledger.observe(game) else { return }
+        let counted = step.kills > 0 || step.deaths > 0 || step.roundWon != nil || step.matchEnded
+        // A badge already earned this match is offered again every frame it still holds: only new ones count.
+        guard counted || step.damage > 0 || step.badges.contains(where: { !ledger.awarded.contains($0) }) else { return }
+        let got = profiles.active.apply(step, mode: ledger.mode, this: &ledger.awarded)
+        for b in got {
+            hud.showBadge(b)
+            if b.tier >= .epic { audio.handle(.fanfare) }
+        }
+        if counted || !got.isEmpty { saveProfiles() }
+    }
+
     /// Level 100. The whole screen says so, everyone in the match is told, and the bandana goes on at once.
     private func reachedTop() {
         hud.showTop(stars: career.stars)
@@ -1932,8 +2051,10 @@ final class GameView: MTKView, MTKViewDelegate {
         if netClient == nil, let p = game.player { game.reachedTop(p, stars: career.stars) }
     }
 
-    private func saveCareer() {
-        if !selfTesting { career.save() }
+    private func saveCareer() { saveProfiles() }
+
+    private func saveProfiles() {
+        if !selfTesting { profiles.save() }
     }
 
     /// Passes the player's level and the finishes on their guns to everything that shows them.
@@ -2302,91 +2423,19 @@ final class GameView: MTKView, MTKViewDelegate {
         if button(ui, "BACK", x: W * 0.5 - 150, y: H - 44, w: 300, h: 36, size: 19) { handleEscape() }
     }
 
+    /// The soldiers screen: the first of the three in view, what was last put on the stage, the record open over it, a
+    /// soldier the player has been asked to confirm deleting, and the cards' places for tests.
+    private var soldierPage = 0
+    private var soldiersShown: String?
+    private var soldierRecordOpen = false
+    private var soldierDeleteAsked: String?
+    private var soldierCards: [(x: Float, y: Float, w: Float, h: Float)] = []
+    /// The creator is making a new soldier rather than changing this one's look; and where it goes back to.
+    private var creatingSoldier = false
+    private var creatorReturn = Screen.soldiers
+
     /// The character the player has been asked to confirm giving a bandana to.
     private var bandanaAsked: String?
-
-    private func drawCharacterSelect(_ ui: UIBatch) {
-        let W = ui.size.x, H = ui.size.y
-        let m = mouseUI * ui.size
-        ui.text("CHOOSE YOUR CHARACTER", W * 0.5, H * 0.035, size: 44, align: .center, shadow: true)
-        let columnW = presenter.lineUpColumnWidth * W
-        let cardW = columnW * 0.94
-        let top = H * 0.70, cardH: Float = 104
-        var hovered: Int?
-        characterCards.removeAll()
-        for (i, c) in CharacterRoster.all.enumerated() {
-            let cx = presenter.lineUpScreenX(i) * W
-            let x = cx - cardW * 0.5
-            characterCards.append((x, top, cardW, cardH))
-            // The figure above a card is part of the target, not just the card.
-            let over = m.x >= x && m.x <= x + cardW && m.y >= H * 0.14 && m.y <= top + cardH
-            if over { hovered = i }
-            let open = teamOpen(c.team)
-            if over && clicked && c.id != character.id && open { choose(c) }
-            let selected = c.id == character.id
-            let team = c.team.color
-            ui.rect(x, top, cardW, cardH, selected ? float4(team.x * 0.42, team.y * 0.42, team.z * 0.42, 0.95) : over ? float4(0.16, 0.17, 0.19, 0.92) : float4(0.04, 0.05, 0.06, 0.82))
-            if selected { ui.frame(x, top, cardW, cardH, 3, team) }
-            ui.rect(x, top, cardW, 5, team)
-            ui.text(c.name.uppercased(), cx, top + 12, size: 30, align: .center)
-            ui.text(c.role, cx, top + 48, size: 17, color: team, align: .center)
-            ui.text(open ? c.blurb : "TEAM FULL", cx, top + 72, size: Swift.min(14, cardW / 15), color: open ? float4(1, 1, 1, 0.78) : float4(1, 0.5, 0.4, 1), align: .center)
-            if career.bandanas.contains(c.id) {
-                ui.text("RED BANDANA", cx, top - 24, size: 15, color: float4(1, 0.3, 0.25, 1), align: .center, shadow: true)
-            }
-        }
-        presenter.lineUpHovered = hovered
-        // Team headings over each half of the row.
-        for team in [Team.attackers, .defenders] {
-            let members = CharacterRoster.all.indices.filter { CharacterRoster.all[$0].team == team }
-            let cx = members.map { presenter.lineUpScreenX($0) * W }.reduce(0, +) / Float(members.count)
-            ui.text(team.name, cx, H * 0.11, size: 22, color: team.color, align: .center, shadow: true)
-        }
-        let anyFull = !teamOpen(.attackers) || !teamOpen(.defenders)
-        ui.text(anyFull ? "A team is full: the host's Uneven Distribution Allowance keeps it from getting any further ahead." : "You play for the team of the character you choose. Bots wear the others.",
-                W * 0.5, top + cardH + 12, size: 16, color: float4(1, 1, 1, 0.75), align: .center, shadow: true)
-        let bw: Float = 190, by = H - 66
-        backButton = (W * 0.5 - bw - 8, by, bw, 48)
-        // Your own soldier, made in the creator.
-        let mx: Float = 36
-        if character.isMade {
-            ui.text("YOU ARE WEARING YOUR OWN SOLDIER", mx, by - 84, size: 17, color: character.team.color, shadow: true)
-        }
-        if button(ui, madeLook == nil ? "MAKE YOUR OWN" : "EDIT YOURS", x: mx, y: by, w: 250, h: 48, selected: character.isMade, size: 20) {
-            openCreator()
-        }
-        if let made = madeLook, !character.isMade {
-            let open = teamOpen(made.team)
-            if button(ui, open ? "WEAR YOURS" : "YOUR SIDE IS FULL", x: mx, y: by - 56, w: 250, h: 44, size: 18), open {
-                choose(CharacterRoster.made(made))
-            }
-        }
-        // A red bandana to give, for each time at level 100: to the character chosen, for good. Asked twice.
-        if career.bandanasToGive > 0 {
-            let has = career.bandanas.contains(character.id)
-            let asking = bandanaAsked == character.id
-            if !asking { bandanaAsked = nil }
-            let label = has ? "\(character.name.uppercased()) HAS ONE: CHOOSE ANOTHER" : asking ? "SURE? IT STAYS WITH \(character.name.uppercased()) FOR GOOD" : "GIVE \(character.name.uppercased()) THE RED BANDANA"
-            if button(ui, label, x: W * 0.5 + bw + 28, y: by, w: 400, h: 48, selected: !has, size: 17), !has {
-                if asking {
-                    career.giveBandana(to: character.id)
-                    bandanaAsked = nil
-                    saveCareer()
-                    applyCareer()
-                    audio.handle(.roundWin)
-                } else {
-                    bandanaAsked = character.id
-                }
-            }
-            ui.text("You reached level 100: one character of yours wears the red bandana from now on.", W * 0.5 + bw + 28, by - 22, size: 14, color: float4(1, 0.35, 0.3, 1), shadow: true)
-        }
-        if returnTo == .menu {
-            if button(ui, "BACK", x: W * 0.5 - bw - 8, y: by, w: bw, h: 48, size: 22) { screen = returnTo }
-            if button(ui, "PLAY", x: W * 0.5 + 8, y: by, w: bw, h: 48, selected: true, size: 24) { openSoloLobby() }
-        } else {
-            if button(ui, "DONE", x: W * 0.5 - bw * 0.5, y: by, w: bw, h: 48, selected: true, size: 24) { screen = returnTo }
-        }
-    }
 
     // MARK: two-window network test
 
@@ -2819,6 +2868,123 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         step { check("and BACK goes back to the main menu", self.screen == .menu) }
 
+        // Soldiers ---------------------------------------------------------------------------------
+        func clickCard(_ i: Int) {
+            guard i < soldierCards.count else { return check("soldier card \(i) is shown", false, "\(soldierCards.count) cards") }
+            let r = soldierCards[i]
+            let ui = renderer.ui.size
+            let px = (r.x + r.w * 0.5) / ui.x * Float(bounds.width)
+            let py = (1 - (r.y + r.h * 0.5) / ui.y) * Float(bounds.height)
+            let p = convert(NSPoint(x: CGFloat(px), y: CGFloat(py)), to: nil)
+            for (type, handler) in [(NSEvent.EventType.mouseMoved, mouseMoved), (.leftMouseDown, mouseDown), (.leftMouseUp, mouseUp)] as [(NSEvent.EventType, (NSEvent) -> Void)] {
+                guard let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 0, windowNumber: window?.windowNumber ?? 0,
+                                                 context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { continue }
+                inject { handler(e) }
+            }
+        }
+        var firstSoldier = ""
+        var firstLevel = 0
+        step { click("SOLDIER: \(self.playerName.uppercased())") }
+        step {
+            check("SOLDIER opens the player's soldiers", self.screen == .soldiers && self.profiles.soldiers.count == 1)
+            check("one soldier, a card to make another, then the roster", self.soldierCards.count == 3 && self.characterEntries.count == 2 + CharacterRoster.all.count)
+            firstSoldier = self.profiles.current
+            firstLevel = self.career.level
+            clickCard(1)
+        }
+        step {
+            check("NEW SOLDIER opens the creator for a new one", self.screen == .creator && self.creatingSoldier)
+            self.closeCreator(wear: true)
+        }
+        step {
+            check("wearing the made soldier adds a soldier and plays as them", self.screen == .soldiers && self.profiles.soldiers.count == 2
+                  && self.profiles.current != firstSoldier && self.character.isMade)
+            check("a new soldier starts from level 1 with no finishes", self.career.level == 1 && self.career.owned.isEmpty && firstLevel > 1,
+                  "first was level \(firstLevel)")
+            check("and is named straight away", self.editingName)
+            for c in "Bravo" { press(kVK_ANSI_A, characters: String(c)) }
+            press(kVK_Return)
+        }
+        step {
+            check("typing names the new soldier", self.profiles.active.name == "Bravo" && !self.editingName, self.profiles.active.name)
+            // Three more, with records and badges, so the row has to scroll.
+            let looks = CharacterLook.presets.map(\.1)
+            for (k, name) in ["Kilo", "Zulu", "Echo"].enumerated() {
+                var p = SoldierProfile(name: name, look: looks[(k + 1) % looks.count].id)
+                p.career.xp = Career.experience(for: 12 + k * 20)
+                p.badges = ["br_20_bomb": 1, "br_4k": 1, "br_win": 2, "ch_ace": 1, "ch_plant": 6, "tr_take": 3].filter { _ in k != 2 }
+                var r = ModeRecord()
+                r.kills = 40 + k * 10; r.deaths = 30; r.matches = 6; r.wins = 4; r.roundsWon = 30; r.rounds = 50
+                p.records[.charge] = r
+                var b = ModeRecord()
+                b.matches = 9; b.wins = 2 + k; b.kills = 61; b.bestKills = 16 + k * 2; b.bestDamage = 3810; b.topTen = 7
+                p.records[.royale] = b
+                self.profiles.soldiers.insert(p, at: 0)
+            }
+            self.soldierPage = 0
+        }
+        for _ in 0..<12 { step {} }
+        step {
+            check("three soldiers and no more are in view", self.soldierCards.count == 3 && self.profiles.soldiers.count == 5)
+            check("they stand on the stage", self.presenter.squadShowcase?.count == 3)
+            shot("soldiers")
+            click(">")
+        }
+        step {
+            check("> scrolls one along", self.soldierPage == 1)
+            press(kVK_RightArrow)
+        }
+        step {
+            check("so does the right arrow key", self.soldierPage == 2)
+            press(kVK_LeftArrow)
+            press(kVK_LeftArrow)
+        }
+        step {
+            check("left goes back to the start", self.soldierPage == 0)
+            clickCard(1)
+        }
+        step {
+            check("clicking a card plays as that soldier", self.profiles.active.name == "Zulu" && self.career.level == 32 && self.playerName == "Zulu",
+                  "\(self.profiles.active.name) level \(self.career.level)")
+            check("their own look goes on", self.character.id == self.profiles.active.look)
+            self.soldierPage = (self.stockEntryIndex("hale") ?? 0) - 1
+        }
+        for _ in 0..<6 { step {} }
+        step {
+            check("the roster follows the soldiers in the same row", self.soldierPage == 5 + 1 + 4 - 1, "page \(self.soldierPage)")
+            shot("characters_roster")
+            clickCard(1)
+        }
+        step {
+            check("a roster character goes on the soldier being played", self.character.id == "hale" && self.profiles.active.wearing == "hale"
+                  && self.profiles.active.name == "Zulu" && self.game.player.team == .defenders)
+            self.soldierPage = 0
+        }
+        step { clickCard(1) }
+        step {
+            check("clicking the soldier being played puts their own look back on", self.character.id == self.profiles.active.look && self.profiles.active.name == "Zulu")
+            click("RECORD AND BADGES")
+        }
+        for _ in 0..<4 { step {} }
+        step {
+            check("the record opens", self.soldierRecordOpen)
+            shot("soldier_record")
+            click("CLOSE")
+        }
+        step {
+            check("and closes", !self.soldierRecordOpen)
+            click("DELETE")
+        }
+        step { click("SURE? DELETE ZULU") }
+        step {
+            check("a soldier can be deleted, after asking", self.profiles.soldiers.count == 4 && !self.profiles.soldiers.contains { $0.name == "Zulu" })
+            // The rest of the test plays as the first soldier again.
+            self.switchSoldier(to: firstSoldier)
+            check("back to the first soldier and their career", self.profiles.current == firstSoldier && self.career.level == firstLevel)
+            click("BACK")
+        }
+        step { check("BACK leaves the soldiers for the menu", self.screen == .menu) }
+
         // Name -------------------------------------------------------------------------------------
         step { click("SETTINGS AND CONTROLS") }
         step {
@@ -2989,10 +3155,10 @@ final class GameView: MTKView, MTKViewDelegate {
             check("points stop at one", self.settings.pointsToWin == 1)
             self.settings.pointsToWin = 3
             check("there's no allowance on your own", self.buttonRects[" + "] == nil)
-            click("CHARACTER: \(self.character.name.uppercased()) - \(self.character.team.name)")
+            click("SOLDIER: \(self.playerName.uppercased()) - \(self.character.team.name)")
         }
         step {
-            check("the lobby offers the character picker", self.screen == .characters && self.returnTo == .lobby)
+            check("the lobby offers the soldiers", self.screen == .soldiers && self.returnTo == .lobby)
             click("DONE")
         }
         step {
@@ -3836,7 +4002,7 @@ final class GameView: MTKView, MTKViewDelegate {
         if button(ui, "JOIN", x: x + bw - 100, y: y, w: 100, h: 46, size: 20) { joinTyped() }
         y += 70
         let half = (bw - 8) / 2
-        if button(ui, "CHARACTER: \(character.name.uppercased())", x: x, y: y, w: half, h: 44, size: 17) { openSubmenu(.characters, from: .multiplayer) }
+        if button(ui, "SOLDIER: \(playerName.uppercased())", x: x, y: y, w: half, h: 44, size: 17) { openSoldiers(from: .multiplayer) }
         if button(ui, "NAME: \(playerName.uppercased())", x: x + half + 8, y: y, w: half, h: 44, size: 17) { openSubmenu(.settings, from: .multiplayer) }
         y += 56
         if button(ui, "BACK", x: x, y: y, w: bw, h: 44, size: 19) { leaveMultiplayerMenu() }
@@ -4056,8 +4222,8 @@ final class GameView: MTKView, MTKViewDelegate {
             ui.text("Teams are \(people[0]) v \(people[1]): raise the allowance to \(abs(people[0] - people[1])), or someone must switch.",
                     rightX + rightW, footTop - 24, size: 14, color: float4(1, 0.55, 0.4, 1), align: .right)
         }
-        if button(ui, "CHARACTER: \(character.name.uppercased()) - \(character.team.name)", x: rightX, y: footTop, w: rightW, h: 46, size: 19) {
-            openSubmenu(.characters, from: .lobby)
+        if button(ui, "SOLDIER: \(playerName.uppercased()) - \(character.team.name)", x: rightX, y: footTop, w: rightW, h: 46, size: 19) {
+            openSoldiers(from: .lobby)
         }
         if button(ui, isOnline ? "LEAVE" : "BACK", x: rightX, y: startY - 52, w: rightW, h: 44, size: 19) { leaveLobby() }
         if decides {
@@ -4352,9 +4518,12 @@ extension GameView {
     /// How close the camera comes on each tab: the face for the face, skin and eyes; all of them for the body and kit.
     private static let creatorZoom: [Float] = [0.25, 1, 0, 0.8, 0.95, 0]
 
-    /// Opens the creator on the soldier made before, or on the first face to start from.
-    private func openCreator() {
-        if let made = character.isMade ? CharacterLook(id: character.id) : madeLook {
+    /// Opens the creator on the soldier made before, or on the first face to start from. `newSoldier` makes another
+    /// soldier altogether, with a career of their own, once it is worn.
+    private func openCreator(newSoldier: Bool = false) {
+        creatingSoldier = newSoldier
+        creatorReturn = screen
+        if !newSoldier, let made = character.isMade ? CharacterLook(id: character.id) : madeLook {
             creatorLook = made
             creatorTab = 1
         } else {
@@ -4371,13 +4540,28 @@ extension GameView {
     /// Back to the characters: wearing what was made, or leaving it as it was.
     private func closeCreator(wear: Bool) {
         if wear {
-            madeLook = creatorLook
-            if !selfTesting { UserDefaults.standard.set(creatorLook.id, forKey: GameView.lookKey) }
-            if teamOpen(creatorLook.team) { choose(CharacterRoster.made(creatorLook)) }
+            let made = CharacterRoster.made(creatorLook)
+            if creatingSoldier {
+                let p = SoldierProfile(name: profiles.freshName(), look: creatorLook.id)
+                profiles.soldiers.append(p)
+                profiles.current = p.id
+                applyCareer()
+                soldierPage = profiles.soldiers.count - 2
+                // Straight on to naming them.
+                startNaming()
+                choose(teamOpen(made.team) ? made : character)
+            } else {
+                madeLook = creatorLook
+                if teamOpen(made.team) { choose(made) }
+            }
+            saveProfiles()
+            netHost?.hostName = playerName
+            netClient?.name = playerName
         }
+        creatingSoldier = false
         creatorSlider = nil
         creatorTurning = false
-        screen = .characters
+        screen = creatorReturn
     }
 
     private func drawCreator(_ ui: UIBatch) {
@@ -4613,5 +4797,324 @@ extension GameView {
     private func display(_ c: float3) -> float4 {
         func srgb(_ v: Float) -> Float { v <= 0.0031308 ? v * 12.92 : 1.055 * pow(Swift.min(v, 1), 1 / 2.4) - 0.055 }
         return float4(srgb(c.x), srgb(c.y), srgb(c.z), 1)
+    }
+}
+
+// MARK: the character screen
+
+extension GameView {
+    /// One place in the row of characters.
+    private enum CharacterEntry {
+        /// A soldier made on this Mac: picking one plays as them.
+        case soldier(SoldierProfile)
+        /// A place to make another.
+        case newSoldier
+        /// One of the roster: picking one puts it on the soldier being played.
+        case stock(PlayableCharacter)
+    }
+
+    /// The player's soldiers, then a place to make a new one, then the roster.
+    private var characterEntries: [CharacterEntry] {
+        profiles.soldiers.map { .soldier($0) } + [.newSoldier] + CharacterRoster.all.map { .stock($0) }
+    }
+
+    /// Where a roster character is in the row.
+    private func stockEntryIndex(_ id: String) -> Int? {
+        CharacterRoster.all.firstIndex { $0.id == id }.map { profiles.soldiers.count + 1 + $0 }
+    }
+
+    private func clampSoldierPage() {
+        soldierPage = Swift.min(Swift.max(soldierPage, 0), Swift.max(0, characterEntries.count - 3))
+    }
+
+    /// What stands in each of the three places: the characters in view, nothing over the new soldier's place.
+    private func soldierPlaces() -> [(character: String, bandanas: UInt8)?] {
+        clampSoldierPage()
+        let entries = characterEntries
+        return (0..<3).map { j in
+            let k = soldierPage + j
+            guard k < entries.count else { return nil }
+            switch entries[k] {
+            case .soldier(let p): return (p.wearing, p.career.bandanaMask)
+            case .newSoldier: return nil
+            case .stock(let c): return (c.id, career.bandanaMask)
+            }
+        }
+    }
+
+    private func openSoldiers(from: Screen) {
+        returnTo = from
+        // The row starts with the soldier being played in the middle where it can.
+        soldierPage = profiles.index - 1
+        clampSoldierPage()
+        soldierRecordOpen = false
+        soldierDeleteAsked = nil
+        bandanaAsked = nil
+        screen = .soldiers
+    }
+
+    /// Plays as another soldier: their career, finishes and name from now, in what they last wore.
+    private func switchSoldier(to id: String) {
+        guard id != profiles.current, profiles.soldiers.contains(where: { $0.id == id }) else { return }
+        if editingName { finishNaming() }
+        soldierDeleteAsked = nil
+        bandanaAsked = nil
+        profiles.current = id
+        applyCareer()
+        let wear = CharacterRoster.character(id: profiles.active.wearing) ?? CharacterRoster.fallback
+        choose(teamOpen(wear.team) ? wear : character)
+        saveProfiles()
+        netHost?.hostName = playerName
+        netClient?.name = playerName
+        audio.handle(.pickup)
+    }
+
+    private func deleteSoldier(_ id: String) {
+        guard profiles.soldiers.count > 1, let i = profiles.soldiers.firstIndex(where: { $0.id == id }) else { return }
+        let wasPlaying = id == profiles.current
+        profiles.soldiers.remove(at: i)
+        if wasPlaying {
+            let next = profiles.soldiers[Swift.min(i, profiles.soldiers.count - 1)].id
+            profiles.current = ""
+            switchSoldier(to: next)
+        }
+        saveProfiles()
+        clampSoldierPage()
+    }
+
+    private static let gold = float4(1, 0.8, 0.45, 1)
+
+    private func drawSoldiers(_ ui: UIBatch) {
+        let W = ui.size.x, H = ui.size.y
+        let m = mouseUI * ui.size
+        clampSoldierPage()
+        ui.text("CHOOSE YOUR CHARACTER", W * 0.5, H * 0.035, size: 44, align: .center, shadow: true)
+        ui.text("Your soldiers keep their own level, gun finishes, record and badges. Any character can be worn by the one you play as.",
+                W * 0.5, H * 0.035 + 56, size: 17, color: float4(1, 1, 1, 0.8), align: .center, shadow: true)
+        let entries = characterEntries
+        let cardW = W * 0.165, cardH: Float = 204
+        let by = H - 66, rowY = by - 58
+        let top = Swift.min(H * 0.64, rowY - 36 - cardH)
+        soldierCards.removeAll()
+        for j in 0..<3 {
+            let k = soldierPage + j
+            guard k < entries.count else { continue }
+            let cx = presenter.showcaseScreenX(j) * W, x = cx - cardW * 0.5
+            soldierCards.append((x, top, cardW, cardH))
+            // The figure above a card is part of the target, as in the line-up.
+            let over = !soldierRecordOpen && m.x >= x && m.x <= x + cardW && m.y >= H * 0.14 && m.y <= top + cardH
+            switch entries[k] {
+            case .soldier(let p):
+                drawSoldierCard(ui, p, x: x, y: top, w: cardW, h: cardH, over: over)
+                if over && clicked {
+                    if p.id != profiles.current {
+                        switchSoldier(to: p.id)
+                    } else if let look = madeLook, character.id != look.id, teamOpen(look.team) {
+                        // The soldier being played, in something else: back into their own look.
+                        choose(CharacterRoster.made(look))
+                    }
+                }
+            case .newSoldier:
+                ui.rect(x, top, cardW, cardH, over ? float4(0.16, 0.17, 0.19, 0.92) : float4(0.04, 0.05, 0.06, 0.7))
+                ui.frame(x, top, cardW, cardH, 2, float4(1, 1, 1, over ? 0.7 : 0.35))
+                ui.text("+", cx, top + 22, size: 64, color: GameView.gold, align: .center)
+                ui.text("NEW SOLDIER", cx, top + 104, size: 26, align: .center)
+                ui.text("Their own level, finishes,", cx, top + 142, size: 15, color: float4(1, 1, 1, 0.7), align: .center)
+                ui.text("record and badges", cx, top + 162, size: 15, color: float4(1, 1, 1, 0.7), align: .center)
+                if over && clicked { openCreator(newSoldier: true) }
+            case .stock(let c):
+                let open = teamOpen(c.team)
+                drawStockCard(ui, c, x: x, y: top, w: cardW, h: cardH, over: over, open: open)
+                if over && clicked && open && c.id != character.id {
+                    if editingName { finishNaming() }
+                    choose(c)
+                }
+            }
+        }
+        // Scrolling, a character at a time.
+        let leftX = presenter.showcaseScreenX(0) * W - cardW * 0.5, rightX = presenter.showcaseScreenX(2) * W + cardW * 0.5
+        if soldierPage > 0, !soldierRecordOpen, button(ui, "<", x: leftX - 72, y: top + 62, w: 58, h: 80, size: 40) { soldierPage -= 1 }
+        if soldierPage + 3 < entries.count, !soldierRecordOpen, button(ui, ">", x: rightX + 14, y: top + 62, w: 58, h: 80, size: 40) { soldierPage += 1 }
+        let count = profiles.soldiers.count
+        ui.text("\(count) SOLDIER\(count == 1 ? "" : "S") OF YOURS, \(CharacterRoster.all.count) TO WEAR   \(soldierPage + 1)-\(Swift.min(soldierPage + 3, entries.count)) OF \(entries.count)   < > TO SCROLL",
+                W * 0.5, top + cardH + 8, size: 15, color: float4(1, 1, 1, 0.7), align: .center, shadow: true)
+
+        if soldierRecordOpen {
+            drawSoldierRecord(ui, profiles.active)
+            return
+        }
+        // What can be done with the soldier being played.
+        let p = profiles.active
+        let asking = soldierDeleteAsked == p.id
+        var actions: [(label: String, w: Float, selected: Bool, run: () -> Void)] = [
+            (p.look == nil ? "MAKE A LOOK" : "EDIT LOOK", 180, false, { [unowned self] in self.openCreator() }),
+            (editingName ? "DONE NAMING" : "RENAME", 170, false, { [unowned self] in
+                if self.editingName { self.finishNaming() } else { self.startNaming() }
+            }),
+            ("RECORD AND BADGES", 240, false, { [unowned self] in
+                if self.editingName { self.finishNaming() }
+                self.soldierRecordOpen = true
+            }),
+        ]
+        if count > 1 {
+            actions.append((asking ? "SURE? DELETE \(p.name.uppercased())" : "DELETE", asking ? 330 : 140, false, { [unowned self] in
+                if asking { self.deleteSoldier(p.id) } else { self.soldierDeleteAsked = p.id }
+            }))
+        }
+        if !asking { soldierDeleteAsked = nil }
+        // A red bandana to give, for each time at level 100: to the roster character being worn, for good. Asked twice.
+        if career.bandanasToGive > 0, !character.isMade {
+            let has = career.bandanas.contains(character.id)
+            let giving = bandanaAsked == character.id
+            if !giving { bandanaAsked = nil }
+            let name = character.name.uppercased()
+            actions.append((has ? "\(name) HAS A BANDANA" : giving ? "SURE? IT STAYS WITH \(name)" : "GIVE \(name) THE RED BANDANA", 340, !has, { [unowned self] in
+                guard !has else { return }
+                if giving {
+                    self.career.giveBandana(to: self.character.id)
+                    self.bandanaAsked = nil
+                    self.saveCareer()
+                    self.applyCareer()
+                    self.audio.handle(.roundWin)
+                } else {
+                    self.bandanaAsked = self.character.id
+                }
+            }))
+        }
+        let gap: Float = 10
+        var x = W * 0.5 - (actions.map(\.w).reduce(0, +) + gap * Float(actions.count - 1)) * 0.5
+        for a in actions {
+            if button(ui, a.label, x: x, y: rowY, w: a.w, h: 44, selected: a.selected, size: 17) { a.run() }
+            x += a.w + gap
+        }
+        let bw: Float = 190
+        backButton = (W * 0.5 - bw - 8, by, bw, 48)
+        if character.isMade {
+            ui.text("WEARING \(savedName.isEmpty ? "YOUR" : savedName.uppercased() + "'S") OWN LOOK", 36, by + 14, size: 16, color: character.team.color, shadow: true)
+        } else {
+            ui.text("WEARING \(character.name.uppercased()), \(character.team.name)", 36, by + 14, size: 16, color: character.team.color, shadow: true)
+        }
+        if returnTo == .menu {
+            if button(ui, "BACK", x: W * 0.5 - bw - 8, y: by, w: bw, h: 48, size: 22) { handleEscape() }
+            if button(ui, "PLAY", x: W * 0.5 + 8, y: by, w: bw, h: 48, selected: true, size: 24) {
+                if editingName { finishNaming() }
+                openSoloLobby()
+            }
+        } else {
+            if button(ui, "DONE", x: W * 0.5 - bw * 0.5, y: by, w: bw, h: 48, selected: true, size: 24) { handleEscape() }
+        }
+    }
+
+    /// A roster character's card: name, role and side, highlighted while the soldier being played wears it.
+    private func drawStockCard(_ ui: UIBatch, _ c: PlayableCharacter, x: Float, y top: Float, w: Float, h: Float, over: Bool, open: Bool) {
+        let cx = x + w * 0.5
+        let worn = c.id == character.id
+        let tc = c.team.color
+        ui.rect(x, top, w, h, worn ? float4(tc.x * 0.3, tc.y * 0.3, tc.z * 0.3, 0.92) : over ? float4(0.16, 0.17, 0.19, 0.92) : float4(0.04, 0.05, 0.06, 0.82))
+        if worn { ui.frame(x, top, w, h, 3, tc) }
+        ui.rect(x, top, w, 5, tc)
+        ui.text(c.name.uppercased(), cx, top + 12, size: 30, align: .center)
+        ui.text(c.role, cx, top + 50, size: 18, color: tc, align: .center)
+        ui.text(c.team.name, cx, top + 78, size: 14, color: float4(tc.x, tc.y, tc.z, 0.8), align: .center)
+        ui.text(c.blurb, cx, top + 106, size: Swift.min(15, w / 15), color: float4(1, 1, 1, 0.78), align: .center)
+        if career.bandanas.contains(c.id) {
+            ui.text("RED BANDANA", cx, top + 136, size: 15, color: float4(1, 0.3, 0.25, 1), align: .center)
+        }
+        let tag = !open ? "TEAM FULL" : worn ? "\(savedName.isEmpty ? "YOU ARE" : savedName.uppercased() + " IS") WEARING THIS" : "CLICK TO WEAR"
+        let tagSize = Swift.min(14, 14 * (w - 16) / Swift.max(ui.measure(tag, size: 14), 1))
+        ui.text(tag, cx, top + 172, size: tagSize, color: !open ? float4(1, 0.5, 0.4, 1) : worn ? tc : float4(1, 1, 1, 0.5), align: .center)
+    }
+
+    /// A soldier's card: name, level, side, best badges and a few numbers.
+    private func drawSoldierCard(_ ui: UIBatch, _ p: SoldierProfile, x: Float, y top: Float, w: Float, h: Float, over: Bool) {
+        let cx = x + w * 0.5
+        let active = p.id == profiles.current
+        let team = CharacterRoster.character(id: p.wearing)?.team ?? .attackers
+        let tc = team.color
+        ui.rect(x, top, w, h, active ? float4(tc.x * 0.42, tc.y * 0.42, tc.z * 0.42, 0.95) : over ? float4(0.16, 0.17, 0.19, 0.92) : float4(0.04, 0.05, 0.06, 0.85))
+        if active { ui.frame(x, top, w, h, 3, tc) }
+        ui.rect(x, top, w, 5, tc)
+        let typing = active && editingName
+        let name = typing ? p.name + (Int(CACurrentMediaTime() * 2) % 2 == 0 ? "|" : " ") : (p.name.isEmpty ? "PLAYER" : p.name.uppercased())
+        let size = Swift.min(30, 30 * (w - 24) / Swift.max(ui.measure(name, size: 30), 1))
+        ui.text(name, cx, top + 12 + (30 - size) * 0.5, size: size, align: .center)
+        ui.text("\(Career.label(p.career.rank))   \(team.name)", cx, top + 50, size: 16, color: GameView.gold, align: .center)
+        // The hardest badges earned, as chips in their tier's colour.
+        let earned = p.earnedBadges
+        let chipSize: Float = 13
+        var chips = Array(earned.prefix(3))
+        func width(_ b: Badge) -> Float { ui.measure(b.name, size: chipSize) + 14 }
+        while chips.count > 1 && chips.map(width).reduce(0, +) + Float(chips.count) * 6 + 30 > w - 12 { chips.removeLast() }
+        let more = earned.count - chips.count
+        if chips.isEmpty {
+            ui.text("NO BADGES YET", cx, top + 82, size: 14, color: float4(1, 1, 1, 0.45), align: .center)
+        } else {
+            let moreText = more > 0 ? "+\(more)" : ""
+            let total = chips.map(width).reduce(0, +) + Float(chips.count - 1) * 6 + (more > 0 ? ui.measure(moreText, size: 14) + 8 : 0)
+            var bx = cx - total * 0.5
+            for b in chips {
+                let c = b.tier.color
+                ui.rect(bx, top + 78, width(b), 24, float4(c.x, c.y, c.z, 0.92))
+                ui.text(b.name, bx + width(b) * 0.5, top + 82, size: chipSize, color: float4(0.04, 0.04, 0.05, 1), align: .center)
+                bx += width(b) + 6
+            }
+            if more > 0 { ui.text(moreText, bx + 2, top + 81, size: 14, color: float4(1, 1, 1, 0.75)) }
+        }
+        let charge = p.record(.charge), royale = p.record(.royale)
+        ui.text("CHARGE K/D \(ModeRecord.kdText(charge.kd))", cx, top + 114, size: 16, align: .center)
+        ui.text("ROYALE WINS \(royale.wins)   BEST \(royale.bestKills) KILLS", cx, top + 138, size: 14, color: float4(1, 1, 1, 0.7), align: .center)
+        let tag = typing ? "TYPE A NAME, THEN RETURN" : active ? "PLAYING" : "CLICK TO PLAY AS"
+        ui.text(tag, cx, top + 172, size: 14, color: active ? tc : float4(1, 1, 1, 0.5), align: .center)
+    }
+
+    /// Everything a soldier has done in each game type, and every badge there is, the ones not yet earned dimmed.
+    private func drawSoldierRecord(_ ui: UIBatch, _ p: SoldierProfile) {
+        let W = ui.size.x, H = ui.size.y
+        let px = W * 0.06, py = H * 0.1, pw = W * 0.88, ph = H * 0.8
+        ui.rect(0, 0, W, H, float4(0, 0, 0, 0.45))
+        ui.rect(px, py, pw, ph, float4(0.03, 0.035, 0.045, 0.96))
+        ui.rect(px, py, pw, 4, GameView.gold)
+        ui.text("\(p.name.isEmpty ? "PLAYER" : p.name.uppercased())   \(Career.label(p.career.rank))", px + 28, py + 18, size: 34)
+        ui.text("\(p.earnedBadges.count) OF \(Badge.all.count) BADGES", px + pw - 28, py + 26, size: 18, color: GameView.gold, align: .right)
+        let colW = (pw - 56) / 3
+        for (c, mode) in RecordMode.allCases.enumerated() {
+            let x = px + 28 + Float(c) * colW
+            var y = py + 76
+            let r = p.record(mode)
+            ui.text(mode.title, x, y, size: 22, color: GameView.gold)
+            y += 34
+            var lines: [(String, String)]
+            switch mode {
+            case .royale:
+                lines = [("WINS", "\(r.wins) OF \(r.matches)"), ("TOP TEN", "\(r.topTen)"), ("KILLS", "\(r.kills)"),
+                         ("K/D", ModeRecord.kdText(r.kd)), ("MOST KILLS", "\(r.bestKills)"), ("MOST DAMAGE", "\(Int(r.bestDamage))")]
+            case .charge:
+                lines = [("K/D", ModeRecord.kdText(r.kd)), ("KILLS / DEATHS", "\(r.kills) / \(r.deaths)"), ("HEADSHOTS", "\(r.headshots)"),
+                         ("ROUNDS WON", "\(r.roundsWon) OF \(r.rounds)"), ("MATCHES WON", "\(r.wins) OF \(r.matches)"),
+                         ("PLANTS / DEFUSES", "\(r.plants) / \(r.defuses)")]
+            case .territory:
+                lines = [("K/D", ModeRecord.kdText(r.kd)), ("KILLS / DEATHS", "\(r.kills) / \(r.deaths)"), ("MATCHES WON", "\(r.wins) OF \(r.matches)"),
+                         ("AREAS TAKEN", "\(r.captures)"), ("MOST KILLS", "\(r.bestKills)"), ("HEADSHOTS", "\(r.headshots)")]
+            }
+            for (label, value) in lines {
+                ui.text(label, x, y, size: 16, color: float4(1, 1, 1, 0.65))
+                ui.text(value, x + colW - 36, y, size: 16, align: .right)
+                y += 24
+            }
+            y += 14
+            let rowH = Swift.min(46, (py + ph - 70 - y) / 8)
+            for b in Badge.badges(mode) {
+                let n = p.badges[b.id, default: 0]
+                let c = b.tier.color
+                let a: Float = n > 0 ? 1 : 0.3
+                ui.rect(x, y + 2, 6, rowH - 8, float4(c.x, c.y, c.z, a))
+                ui.text(b.name, x + 14, y, size: 17, color: float4(c.x, c.y, c.z, a))
+                ui.text(b.tier.title, x + 14 + ui.measure(b.name, size: 17) + 10, y + 3, size: 12, color: float4(c.x, c.y, c.z, 0.7 * a))
+                if n > 1 { ui.text("x\(n)", x + colW - 36, y, size: 17, align: .right) }
+                ui.text(b.how, x + 14, y + 20, size: 13, color: float4(1, 1, 1, 0.65 * a + 0.1))
+                y += rowH
+            }
+        }
+        if button(ui, "CLOSE", x: W * 0.5 - 95, y: py + ph - 60, w: 190, h: 44, selected: true, size: 20) { soldierRecordOpen = false }
     }
 }

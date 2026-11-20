@@ -130,6 +130,41 @@ enum ReviveTest {
         check("a blue plate found is full", a.kit.plate == 2 && a.kit.shield == 50, String(format: "level %d, %.0f", a.kit.plate, a.kit.shield))
         check("the plate swapped out keeps its 10", dropped?.type == .plate1 && dropped?.plateCharge == 10, "\(dropped?.plateCharge ?? -1)")
 
+        // A soldier's record and badges from a royale: damage to shields counts, and so do 20 kills and 4,000 damage.
+        reset()
+        var ledger = MatchLedger()
+        _ = ledger.observe(game)
+        let me = game.player!
+        let foe = game.soldiers.first { $0.squad != me.squad && $0.alive }!
+        foe.kit.plate = 3
+        foe.kit.shield = 75
+        foe.health = 100
+        let done = me.matchDamage
+        game.applyDamage(foe, from: me, weapon: WeaponDef.def(.rifle), zone: 1, distance: 5, dir: float3(1, 0, 0))
+        let taken = (75 - foe.kit.shield) + (100 - foe.health)
+        check("damage to a shield counts as damage done", foe.kit.shield < 75 && abs(me.matchDamage - done - taken) < 0.01,
+              String(format: "dealt %.1f, counted %.1f", taken, me.matchDamage - done))
+        var soldier = SoldierProfile(name: "Tester")
+        var step = ledger.observe(game)!
+        _ = soldier.apply(step, mode: ledger.mode, this: &ledger.awarded)
+        me.matchKills = 20
+        me.matchDamage = 4000
+        step = ledger.observe(game)!
+        var got = soldier.apply(step, mode: ledger.mode, this: &ledger.awarded).map(\.id)
+        check("20 kills and 4,000 damage in a royale are both legendary badges", Set(got) == ["br_20_bomb", "br_4k", "br_10", "br_2500", "br_5"]
+              && Badge.badge("br_20_bomb")?.tier == .legendary && Badge.badge("br_4k")?.tier == .legendary, "\(got)")
+        step = ledger.observe(game)!
+        got = soldier.apply(step, mode: ledger.mode, this: &ledger.awarded).map(\.id)
+        check("a badge is counted once a match", got.isEmpty && soldier.badges["br_20_bomb"] == 1)
+        me.kit.placement = 1
+        step = ledger.observe(game)!
+        got = soldier.apply(step, mode: ledger.mode, this: &ledger.awarded).map(\.id)
+        _ = soldier.apply(ledger.observe(game)!, mode: ledger.mode, this: &ledger.awarded)
+        let record = soldier.record(.royale)
+        check("a win in squads is a win and a top ten, not a lone wolf", Set(got) == ["br_win", "br_top10"], "\(got)")
+        check("the record keeps the match once, with its kills and damage", record.matches == 1 && record.wins == 1 && record.topTen == 1
+              && record.kills == 20 && record.bestKills == 20 && record.bestDamage == 4000, "\(record)")
+
         print(failures == 0 ? "ALL REVIVE CHECKS PASSED" : "\(failures) FAILED")
         return failures == 0
     }

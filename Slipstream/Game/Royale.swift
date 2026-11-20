@@ -393,6 +393,7 @@ extension Game {
 
     func startRoyale() {
         guard let r = royale else { return }
+        matchSerial += 1
         let L = r.layout
         r.phase = .dropship
         r.time = 0

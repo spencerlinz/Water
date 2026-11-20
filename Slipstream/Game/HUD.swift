@@ -68,6 +68,37 @@ final class HUD {
         careerBanner = ("LEVEL \(level)", note, 0)
     }
 
+    /// Badges earned, shown one at a time, each for `badgeTime`.
+    private var badgeQueue: [Badge] = []
+    private var badgeAge: Float = 0
+    static let badgeTime: Float = 4.5
+    func showBadge(_ b: Badge) {
+        if badgeQueue.isEmpty { badgeAge = 0 }
+        badgeQueue.append(b)
+    }
+    /// The badge on screen now, if any: for tests.
+    var badgeShowing: Badge? { badgeQueue.first }
+
+    private func drawBadge(_ ui: UIBatch, dt: Float) {
+        guard let b = badgeQueue.first else { return }
+        badgeAge += dt
+        if badgeAge > HUD.badgeTime {
+            badgeQueue.removeFirst()
+            badgeAge = 0
+            return
+        }
+        let W = ui.size.x, H = ui.size.y
+        let a = saturate((HUD.badgeTime - badgeAge) * 2.5) * saturate(badgeAge * 6)
+        let c = b.tier.color
+        let y = H * 0.33
+        let wide = Swift.max(520, ui.measure(b.name, size: 54) + 80, ui.measure(b.how, size: 18) + 60)
+        ui.rect(W * 0.5 - wide / 2, y - 12, wide, 126, float4(0.02, 0.02, 0.03, 0.78 * a))
+        ui.rect(W * 0.5 - wide / 2, y - 12, wide, 4, float4(c.x, c.y, c.z, a))
+        ui.text("\(b.tier.title) BADGE  \(b.mode.title)", W * 0.5, y, size: 17, color: float4(c.x, c.y, c.z, a), align: .center)
+        ui.text(b.name, W * 0.5, y + 22, size: 54, color: float4(c.x, c.y, c.z, a), align: .center)
+        ui.text(b.how, W * 0.5, y + 84, size: 18, color: float4(1, 1, 1, 0.9 * a), align: .center)
+    }
+
     /// Someone else in the match reached level 100.
     func showTopReached(name: String) {
         careerBanner = ("\(name.uppercased()) REACHED LEVEL 100", "A red bandana is theirs to give a character, and a star by their name.", 0)
@@ -131,6 +162,7 @@ final class HUD {
             y -= 22
         }
         drawTop(ui, dt: dt)
+        drawBadge(ui, dt: dt)
         guard var banner = careerBanner else { return }
         banner.age += dt
         careerBanner = banner.age > 5.5 ? nil : banner

@@ -1719,9 +1719,10 @@ final class Presenter {
         let p = s.pos + float3(0, 1.9, 0)
         let vis = game.world.skyVisibility(at: p, samples: lightSamples)
         var lamp = float3.zero
-        for l in game.map.lamps {
+        let fixtures = game.map.lampFixtures
+        for (k, l) in game.map.lamps.enumerated() {
             let d = length(l.position - p)
-            if d < l.radius && game.world.lineOfSight(p, l.position) {
+            if d < l.radius && game.world.lampReaches(p, l, fixture: k < fixtures.count ? fixtures[k] : nil) {
                 let f = saturate(1 - d / l.radius)
                 lamp += l.color * f * f * 0.55
             }
@@ -2037,14 +2038,6 @@ final class Presenter {
         // First-person weapon --------------------------------------------------------------
         if firstPerson, let v = viewer {
             addViewModel(f, soldier: v, dt: dt)
-        }
-
-        // Glow around the interior lamps
-        do {
-            let r = float3(view: yaw, axis: 0, pitch: pitch), u = float3(view: yaw, axis: 1, pitch: pitch)
-            for l in game.map.lamps {
-                addFlash(to: &f.particles, at: l.position, size: 0.55, right: r, up: u, color: float4(1.5, 1.2, 0.8, 0))
-            }
         }
 
         // Effects

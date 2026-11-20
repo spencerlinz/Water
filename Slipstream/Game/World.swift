@@ -494,7 +494,25 @@ final class World {
         return RayHit(t: best, position: p, normal: normal, isMetal: solidMetal[bestI])
     }
 
-    func lineOfSight(_ a: float3, _ b: float3) -> Bool {
+    /// The prop a lamp is lit inside (its lantern), if any: its light ignores that prop's collision, and nothing else.
+    func fixture(of l: Lamp) -> Int? {
+        let q = l.position
+        for (k, g) in props.enumerated() where q.x >= g.box.min.x && q.x <= g.box.max.x && q.y >= g.box.min.y && q.y <= g.box.max.y
+            && q.z >= g.box.min.z && q.z <= g.box.max.z {
+            if g.range.contains(where: { prisms[$0].y0 <= q.y && prisms[$0].y1 >= q.y && PropCollider.distance(float2(q.x, q.z), to: prisms[$0].points) == 0 }) {
+                return k
+            }
+        }
+        return nil
+    }
+
+    /// Whether a lamp's light reaches a point: nothing in the way but the lamp's own fixture (`fixture(of:)`).
+    func lampReaches(_ p: float3, _ l: Lamp, fixture: Int?) -> Bool {
+        lineOfSight(p, l.position, skipping: fixture)
+    }
+
+    /// Nothing solid between two points. `skipping` leaves out one prop's collision (`props` index).
+    func lineOfSight(_ a: float3, _ b: float3, skipping: Int? = nil) -> Bool {
         let d = b - a
         let l = length(d)
         if l < 1e-4 { return true }
@@ -512,10 +530,10 @@ final class World {
             return false
         }
         if blocked { return false }
-        eachPrism(where: { !blocked && $0.raycast(origin: a, invDir: inv, maxT: l) != nil }) { i in
-            if !blocked && prisms[i].raycast(origin: a, dir: dir, maxT: l) != nil { blocked = true }
+        for (k, g) in props.enumerated() where k != skipping && g.box.raycast(origin: a, invDir: inv, maxT: l) != nil {
+            for i in g.range where prisms[i].raycast(origin: a, dir: dir, maxT: l) != nil { return false }
         }
-        return !blocked
+        return true
     }
 
     func overlaps(_ box: AABB) -> Bool {

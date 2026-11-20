@@ -17,8 +17,10 @@ enum ReviveTest {
         game.playerAutopilot = true
         let dt: Float = 1 / 60
 
-        // 100 players in threes: 32 squads of three and two duos.
+        // 100 players in threes: 32 squads of three and two duos. Straight after a team match, as the game master does.
+        game.banner = "ATTACKERS WIN THE MATCH"
         game.setupRoyale(player: CharacterRoster.fallback, size: 3, players: 100, seed: 4)
+        check("nothing left on screen from the match before", game.banner.isEmpty, game.banner)
         let sizes = Dictionary(grouping: game.soldiers, by: \.squad).mapValues(\.count)
         check("100 players", game.soldiers.count == 100, "\(game.soldiers.count)")
         let duos: Int = sizes.values.filter { $0 == 2 }.count

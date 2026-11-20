@@ -90,6 +90,10 @@ if let i = arguments.firstIndex(of: "--fp-shots"), i + 1 < arguments.count {
     Headless.fpShots(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--views"), i + 1 < arguments.count {
+    Headless.views(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--capture"), i + 1 < arguments.count {
     Headless.capture(directory: arguments[i + 1])
     exit(0)

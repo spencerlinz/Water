@@ -84,6 +84,14 @@ enum LeakReport {
             let pieces = drawnPieces(map, models: models, kit: kit)
             let samples = leaks(pieces, world: map.world)
             let spots = gather(samples, map: map)
+            // Every lamp lights the room round it: its light gets out of its own lantern.
+            let dark = map.lamps.filter { l in
+                let f = map.world.fixture(of: l)
+                return ![float3(1.5, 0, 0), float3(-1.5, 0, 0), float3(0, 0, 1.5), float3(0, 0, -1.5), float3(0, -1.5, 0)].contains {
+                    map.world.lampReaches(l.position + $0, l, fixture: f)
+                }
+            }.count
+            darkLamps[id] = (map.lamps.count, dark)
             if map.city != nil {
                 let w = walledCars(map)
                 carWalls[id] = w
@@ -126,6 +134,9 @@ enum LeakReport {
         print("\nleak spots: " + results.map { "\($0.map.rawValue) \($0.leaks.count)" }.joined(separator: ", ") + "; total \(total)")
         return total == 0
     }
+
+    /// Lamps on each map, and how many light nothing round them (shut in their own lantern, say).
+    static var darkLamps: [MapID: (lamps: Int, dark: Int)] = [:]
 
     /// Parked cars on each city map, and how many of them collide in the air above their drawn shape (`walledCars`).
     static var carWalls: [MapID: (cars: Int, walled: Int)] = [:]

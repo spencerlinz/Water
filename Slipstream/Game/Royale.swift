@@ -399,6 +399,9 @@ extension Game {
         matchOver = false
         resultsTime = 0
         phase = .live
+        // Nothing left over from a match before (the game master goes on from a team match): its banner said who won.
+        banner = ""
+        highlights.removeAll()
         killFeed.removeAll()
         worldWeapons.removeAll()
         worldWeaponRevision &+= 1

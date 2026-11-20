@@ -2119,6 +2119,38 @@ enum Headless {
         presenter.showLineUp = false
     }
 
+    /// `--views <dir> --map <id> --at "x,y,z,yaw,pitch;..."`: the map from each eye given, nobody in the way, no HUD.
+    static func views(directory: String) {
+        guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--at"), i + 1 < args.count else { print("--at missing"); return }
+        let map = GameMap(id: mapArgument)
+        let staticItems = MapBuilder.buildGeometry(map: map, renderer: renderer)
+        let game = Game(map: map)
+        let presenter = Presenter(game: game, renderer: renderer, staticItems: staticItems)
+        let frame = RenderFrame()
+        game.startMatch()
+        for s in game.soldiers { s.pos = float3(0, -50, 0) }
+        presenter.showMenuCamera = false
+        for (k, spec) in args[i + 1].split(separator: ";").enumerated() {
+            let n = spec.split(separator: ",").compactMap { Float($0.trimmingCharacters(in: .whitespaces)) }
+            guard n.count == 5 else { continue }
+            for _ in 0..<3 { presenter.buildFrame(frame, dt: 1 / 60) }
+            frame.vmItems.removeAll()
+            frame.vmSkins.removeAll()
+            frame.eye = float3(n[0], n[1], n[2])
+            frame.yaw = n[3]
+            frame.pitch = n[4]
+            renderer.ui.begin(size: float2(1600, 900))
+            if let cb = renderer.render(frame: frame, width: 1600, height: 900) {
+                cb.commit()
+                cb.waitUntilCompleted()
+                renderer.savePNG(to: "\(directory)/view_\(k).png")
+            }
+        }
+    }
+
     static func capture(directory: String) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else {
             print("no Metal device")

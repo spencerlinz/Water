@@ -73,6 +73,8 @@ final class GameMap {
     var props: [PropPlacement] = []
     var stencils: [StencilPlacement] = []
     var lamps: [Lamp] = []
+    /// The prop each lamp shines out of (`World.fixture(of:)`), once the props collide.
+    var lampFixtures: [Int?] = []
     let world = World()
     var environment = MapEnvironment()
 
@@ -388,6 +390,10 @@ final class MapBuilder {
         let samples = hemisphereSamples(32)
         var placed: [(PropPlacement, Model, float4x4)] = []
         addPropColliders(map: map, models: renderer.models)
+        // Each lamp's lantern, which its own light shines out of.
+        let fixtures = map.lamps.map { map.world.fixture(of: $0) }
+        map.lampFixtures = fixtures
+        if !map.lamps.isEmpty { print("lamps: \(map.lamps.count), \(fixtures.compactMap { $0 }.count) shining out of a lantern") }
         for p in map.props {
             let model = renderer.models.model(p.name)
             let m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: float3(repeating: p.scale))
@@ -400,9 +406,9 @@ final class MapBuilder {
             // A rock or a bush under the trees is in their shade; a tree's own top is not.
             if let shade = map.groundShade, model.bounds.max.y * p.scale < 3.5 { vis *= shade(p.position.x, p.position.z) }
             var lamp = float3.zero
-            for l in map.lamps {
+            for (k, l) in map.lamps.enumerated() {
                 let d = length(l.position - top)
-                if d < l.radius && map.world.lineOfSight(top, l.position) {
+                if d < l.radius && map.world.lampReaches(top, l, fixture: fixtures[k]) {
                     let f = saturate(1 - d / l.radius)
                     lamp += l.color * f * f * 0.6
                 }
@@ -426,7 +432,7 @@ final class MapBuilder {
             // Only what lies on the ground: a roof or a tower's floor is above the leaves' shade or out of it.
             shade = { p in p.y < terrain.height(p.x, p.z) + 0.6 ? under(p.x, p.z) : 1 }
         }
-        bake(buckets: &buckets, world: map.world, lamps: map.lamps, shade: shade)
+        bake(buckets: &buckets, world: map.world, lamps: map.lamps, fixtures: fixtures, shade: shade)
 
         var allVerts: [Vertex] = []
         var allIndices: [UInt32] = []
@@ -716,7 +722,7 @@ final class MapBuilder {
         }
     }
 
-    private static func bake(buckets: inout [Bucket], world: World, lamps: [Lamp], shade: ((float3) -> Float)? = nil) {
+    private static func bake(buckets: inout [Bucket], world: World, lamps: [Lamp], fixtures: [Int?], shade: ((float3) -> Float)? = nil) {
         let start = Date()
         let dirs = hemisphereSamples(48)
         for bi in buckets.indices where !buckets[bi].verts.isEmpty {
@@ -742,13 +748,13 @@ final class MapBuilder {
                     if abs(n.y) < 0.5 { ao = Swift.min(ao * 1.6, 1) } // walls can only see half the sky
                     if let shade { ao *= shade(float3(v.px, v.py, v.pz)) }
                     var lit = float3.zero
-                    for l in lamps {
+                    for (k, l) in lamps.enumerated() {
                         let toL = l.position - p
                         let dist = length(toL)
                         if dist >= l.radius { continue }
                         let ndl = dot(n, toL / dist)
                         if ndl <= 0 { continue }
-                        if !world.lineOfSight(p, l.position) { continue }
+                        if !world.lampReaches(p, l, fixture: fixtures[k]) { continue }
                         let f = saturate(1 - dist / l.radius)
                         lit += l.color * ndl * f * f
                     }

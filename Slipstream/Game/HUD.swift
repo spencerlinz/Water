@@ -641,20 +641,19 @@ final class HUD {
         guard a > 0.01 else { return }
         let c = float2(ui.size.x * 0.5, ui.size.y * 0.5)
         let k = ui.size.y / 900
-        let red = float4(1, 0.13, 0.08, a), glow = float4(1, 0.2, 0.1, 0.22 * a), hot = float4(1, 0.72, 0.6, a)
+        // Crisp dots: only a thin soft edge, no bloom round them.
+        let red = float4(1, 0.13, 0.08, a), edge = float4(1, 0.2, 0.1, 0.18 * a), hot = float4(1, 0.72, 0.6, a)
         switch sight {
         case .iron:
             break
         case .holo:
-            // A single bright dot, a little bloomed, as the projected reticle is.
-            ui.disc(c, 8 * k, float4(1, 0.15, 0.08, 0.14 * a))
-            ui.disc(c, 5 * k, glow)
+            // A single bright dot, as the projected reticle is.
+            ui.disc(c, 3.5 * k, edge)
             ui.disc(c, 3 * k, red)
             ui.disc(c, 1.6 * k, hot)
         case .redDot, .redDot2x, .redDot3x:
-            // A big round dot with a soft bloom, its middle burning nearly white: the same in every red dot.
-            ui.disc(c, 11 * k, float4(1, 0.15, 0.08, 0.16 * a))
-            ui.disc(c, 6.5 * k, glow)
+            // A big round dot, its middle burning nearly white: the same in every red dot.
+            ui.disc(c, 4.8 * k, edge)
             ui.disc(c, 4.2 * k, red)
             ui.disc(c, 2.4 * k, hot)
         }

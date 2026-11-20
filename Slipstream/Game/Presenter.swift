@@ -128,7 +128,8 @@ final class Presenter {
     private var worldWeaponLight: [UInt16: float4] = [:]
     private let bombModel: Model
     var weaponModels: [Model] = []
-    lazy var lootBox = renderer.models.model("ammo_box")
+    /// Each kind of royale loot's own model (`Tools/build_loot.py`), by `LootType`; nil for a gun, drawn as itself.
+    lazy var lootLooks = LootLook.all(renderer.models)
     lazy var unitCube: Model = {
         let m = Material(albedo: renderer.textures.white, normal: renderer.textures.flatNormal, arm: renderer.textures.defaultARM)
         m.metallic = 0.3

@@ -66,11 +66,10 @@ extension Presenter {
                     let def = WeaponDef.def(item.gun)
                     let m = float4x4(translation: item.pos + float3(0, 0.06, 0)) * float4x4(rotationY: spin) * float4x4(rotationX: .pi / 2) * float4x4(scale: float3(repeating: 1.12)) * def.align
                     f.items.append(DrawItem(model: weaponModels[item.gun.rawValue], matrix: m, baked: light, castsShadow: false))
-                } else {
-                    let plate = item.type == .plate1 || item.type == .plate2 || item.type == .plate3
-                    let sc: Float = plate ? 0.62 : 0.4
-                    let m = float4x4(translation: item.pos + float3(0, 0.03, 0)) * float4x4(rotationY: spin) * float4x4(scale: float3(sc, plate ? 0.28 : sc, sc)) * lootBoxAlign
-                    f.items.append(DrawItem(model: lootBox, matrix: m, baked: light, tint: item.type.color, castsShadow: false))
+                } else if let look = lootLooks[item.type.rawValue] {
+                    // Its own thing, a little larger than life so it reads at a distance, casting a shadow close up.
+                    let m = float4x4(translation: item.pos) * float4x4(rotationY: spin) * float4x4(scale: float3(repeating: LootLook.scale)) * look.align
+                    f.items.append(DrawItem(model: look.model, matrix: m, baked: light, castsShadow: d < 15))
                 }
             }
             let c = item.type == .gun ? AmmoType.of(item.gun).loot.color : item.type.color
@@ -82,7 +81,8 @@ extension Presenter {
                 f.particles.append(contentsOf: [a, b, cc, a, cc, dd])
             }
             // Only the faintest sheen round it, close up, steady: enough to catch the eye in a dark corner, not a beacon.
-            if d < 22 { quad(item.pos + float3(0, 0.2, 0), right * 0.22, up * 0.22, mode: 0, 0.22 * saturate(1 - d / 22)) }
+            // Now that each kind has a shape of its own, it is small and sits on the thing itself, not a haze above it.
+            if d < 22 { quad(item.pos + float3(0, 0.09, 0), right * 0.15, up * 0.15, mode: 0, 0.13 * saturate(1 - d / 22)) }
         }
 
         // Buy stations: a dark kiosk with a lit green screen on its front and a yellow sign on top.
@@ -214,11 +214,42 @@ extension Presenter {
         }
     }
 
-    /// The ammo box model, centred on its base and about a metre across, for loot that has no model of its own.
-    var lootBoxAlign: float4x4 {
-        let b = lootBox.bounds
-        let s = 1 / Swift.max(b.size.x, Swift.max(b.size.y, b.size.z))
-        return float4x4(scale: float3(repeating: s)) * float4x4(translation: float3(-b.center.x, -b.min.y, -b.center.z))
+}
+
+/// What a kind of loot looks like on the ground: a model of its own, at its real size, set down on its base.
+struct LootLook {
+    let model: Model
+    /// Centres it over the spot it lies on, its lowest point on the ground.
+    let align: float4x4
+
+    /// Drawn this much larger than life, so a can or a cell is still made out across a room.
+    static let scale: Float = 1.3
+
+    static func modelName(_ type: LootType) -> String? {
+        switch type {
+        case .gun: return nil
+        case .lightAmmo: return "loot_ammo_light"
+        case .heavyAmmo: return "loot_ammo_heavy"
+        case .marksmanAmmo: return "loot_ammo_marksman"
+        case .plate1: return "loot_plate1"
+        case .plate2: return "loot_plate2"
+        case .plate3: return "loot_plate3"
+        case .patch: return "loot_patch"
+        case .medpack: return "loot_medpack"
+        case .cell: return "loot_cell"
+        case .battery: return "loot_battery"
+        case .frag: return "frag_grenade"
+        }
+    }
+
+    static func all(_ models: ModelLibrary) -> [LootLook?] {
+        LootType.allCases.map { type in
+            modelName(type).map { name in
+                let m = models.model(name)
+                let b = m.bounds
+                return LootLook(model: m, align: float4x4(translation: float3(-b.center.x, -b.min.y, -b.center.z)))
+            }
+        }
     }
 }
 

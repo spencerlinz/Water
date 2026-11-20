@@ -58,6 +58,31 @@ enum RoyaleShots {
         run(60, until: { p.onGround })
         run(1)
         snap("landed")
+        // One of every kind of loot in a row on the ground in front of the player, near and further off: each must be
+        // known by its shape.
+        do {
+            let saved = (p.pos, p.yaw, p.pitch)
+            // Standing and unhurt, whatever the bots have done to them by now, so nothing but the loot is in the picture.
+            p.alive = true
+            p.health = 100
+            p.kit.downed = false
+            p.hurtFlash = 0
+            p.pos.y = game.world.groundHeight(at: p.pos + float3(0, 1.5, 0))
+            let fwd = float3(-sin(p.yaw), 0, -cos(p.yaw)), side = float3(cos(p.yaw), 0, -sin(p.yaw))
+            let kinds = LootType.allCases
+            for (k, type) in kinds.enumerated() {
+                let row = Float(k / 6), col = Float(k % 6) - 2.5
+                var at = p.pos + fwd * (3.2 + row * 0.9) + side * col * 0.7
+                at.y = game.world.groundHeight(at: at + float3(0, 1.5, 0))
+                r.addLoot(type == .gun ? LootItem(type: .gun, gun: .carbine, pos: at) : LootItem(type: type, pos: at))
+            }
+            p.pitch = -0.5
+            snap("loot_kinds_near")
+            p.pos -= fwd * 5
+            p.pitch = -0.28
+            snap("loot_kinds_mid")
+            (p.pos, p.yaw, p.pitch) = saved
+        }
         run(20)
         snap("looting")
         snap("full_map", map: true)

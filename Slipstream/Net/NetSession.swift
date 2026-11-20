@@ -13,6 +13,8 @@ struct NetHuman {
     /// How many times they have reached level 100. The local player's is the game's own (`Game.playerStars`).
     var stars = 0
     var bandanas: UInt8 = 0
+    /// The battle royale squad they asked for, from 1, or 0 for any.
+    var squad = 0
 }
 
 /// Runs on the machine hosting the match: it owns the real game, feeds it everyone's input and tells everyone
@@ -34,6 +36,8 @@ final class NetHost {
         var level: UInt16 = 1
         var skins: [UInt8] = []
         var bandanas: UInt8 = 0
+        /// The royale squad they asked for, from 1, or 0 for any.
+        var squad: UInt8 = 0
         /// Joined a battle royale part way: the loot as it is now goes to them until they say they have it all, from
         /// at least event `lootSyncFloor`.
         var needsLootSync = false
@@ -70,6 +74,8 @@ final class NetHost {
     var loadingNext: (title: String, detail: String)?
     /// The host's own level, for the lobby's list.
     var hostLevel: UInt16 = 1
+    /// The royale squad the host asked for, from 1, or 0 for any.
+    var hostSquad: UInt8 = 0
 
     static let snapshotInterval: Float = 1 / 30
     static let timeout: Double = 6
@@ -87,9 +93,10 @@ final class NetHost {
 
     /// Everyone in the lobby, host first.
     var lobbyPlayers: [LobbyPacket.Player] {
-        var out = [LobbyPacket.Player(name: hostName, characterId: hostCharacter, isHost: true, level: hostLevel)]
+        var out = [LobbyPacket.Player(name: hostName, characterId: hostCharacter, isHost: true, level: hostLevel, squad: hostSquad)]
         for k in clients.keys.sorted() where clients[k]!.hasSaidHello {
-            out.append(.init(name: clients[k]!.name, characterId: clients[k]!.characterId, isHost: false, nomination: clients[k]!.nomination, level: clients[k]!.level))
+            out.append(.init(name: clients[k]!.name, characterId: clients[k]!.characterId, isHost: false, nomination: clients[k]!.nomination, level: clients[k]!.level,
+                             squad: clients[k]!.squad))
         }
         return out
     }
@@ -120,9 +127,10 @@ final class NetHost {
     /// Builds the teams from whoever is here (bots take the rest) and starts the match for all of them.
     /// `skill` is how well a royale's bots play (the game master sets it).
     func beginMatch(skill: Float = 0.6) {
-        var humans = [NetHuman(name: hostName, characterId: hostCharacter, isLocal: true, peer: nil)]
+        var humans = [NetHuman(name: hostName, characterId: hostCharacter, isLocal: true, peer: nil, squad: Int(hostSquad))]
         for k in clients.keys.sorted() where clients[k]!.hasSaidHello {
-            humans.append(NetHuman(name: clients[k]!.name, characterId: clients[k]!.characterId, isLocal: false, peer: k, skins: clients[k]!.skins, stars: Career.stars(of: clients[k]!.level), bandanas: clients[k]!.bandanas))
+            humans.append(NetHuman(name: clients[k]!.name, characterId: clients[k]!.characterId, isLocal: false, peer: k, skins: clients[k]!.skins,
+                                   stars: Career.stars(of: clients[k]!.level), bandanas: clients[k]!.bandanas, squad: Int(clients[k]!.squad)))
         }
         matchId &+= 1
         // A new roster, and nothing of the last match's gunfire.
@@ -229,6 +237,7 @@ final class NetHost {
             clients[peer]?.bandanas = hello.bandanas
             if started, let id = clients[peer]?.soldier, id < game.soldiers.count { game.soldiers[id].bandanas = hello.bandanas }
             if !started { clients[peer]?.nomination = hello.nomination }
+            clients[peer]?.squad = hello.squad
             if !started || isNew {
                 let look = placed(peer, wanted: hello.characterId)
                 clients[peer]?.characterId = look
@@ -348,7 +357,8 @@ final class NetHost {
             var standing: [Int: Int] = [:]
             for t in game.soldiers where t.alive { standing[t.squad, default: 0] += 1 }
             let candidates = game.soldiers.filter(free)
-            guard let bot = candidates.first(where: { $0.squad == game.player?.squad })
+            guard let bot = candidates.first(where: { c.squad > 0 && $0.squad == Int(c.squad) - 1 })
+                    ?? candidates.first(where: { $0.squad == game.player?.squad })
                     ?? candidates.first(where: { people.contains($0.squad) })
                     ?? candidates.max(by: { (standing[$0.squad] ?? 0, -$0.id) < (standing[$1.squad] ?? 0, -$1.id) }) else { return }
             s = bot
@@ -587,6 +597,8 @@ final class NetGameClient {
     }
     /// The map they'd like, as a `MapPick` code. The host sees it but isn't bound by it.
     var nomination: UInt8 = 0
+    /// The battle royale squad this player asked for, from 1, or 0 for any.
+    var squad: UInt8 = 0
     private var choiceTime: Double = 0
     /// The newest match the host has told us about, and the one we know has finished.
     private var matchSeen: UInt16 = 0
@@ -676,7 +688,7 @@ final class NetGameClient {
         helloAccum += dt
         if helloAccum >= 0.5 {
             helloAccum = 0
-            client.send(HelloPacket(name: name, characterId: characterId, nomination: nomination, level: level, skins: skins, bandanas: bandanas).encode())
+            client.send(HelloPacket(name: name, characterId: characterId, nomination: nomination, level: level, skins: skins, bandanas: bandanas, squad: squad).encode())
         }
         if state != .connecting { sendChat(dt: dt) }
         guard state == .playing, haveRoster else { return }

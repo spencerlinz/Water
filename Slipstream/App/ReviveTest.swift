@@ -27,6 +27,22 @@ enum ReviveTest {
         let left: Int = game.royale?.squadsLeft ?? 0
         check("34 squads, two of them duos", sizes.count == 34 && duos == 2 && left == 34)
 
+        // Choosing a squad online: where people asked while there's room, the rest filling the first places.
+        check("a squad's room matches how the match is set up", Game.squadRoom(players: 100, size: 3) == Array(repeating: 3, count: 32) + [2, 2])
+        let placed = Game.placeInSquads(choices: [3, 0, 3, 3, 3, 0], room: [3, 3, 3, 2])
+        check("people go in the squad they asked for while it has room; the rest fill the first places", placed == [2, 0, 2, 2, 0, 0], "\(placed)")
+        let humans = [NetHuman(name: "Host", characterId: "rook", isLocal: true, peer: nil, squad: 2),
+                      NetHuman(name: "Pal", characterId: "hale", isLocal: false, peer: 7, squad: 2),
+                      NetHuman(name: "Other", characterId: "kade", isLocal: false, peer: 8, squad: 4)]
+        let assigned = game.setupRoyaleOnline(humans: humans, players: 30, size: 3)
+        let host = game.player!, pal = assigned[7].map { game.soldiers[$0] }, other = assigned[8].map { game.soldiers[$0] }
+        let squadSizes = Dictionary(grouping: game.soldiers, by: \.squad).mapValues(\.count)
+        check("online, the host and a friend play in the squad they chose, someone else in theirs, bots in the rest",
+              host.squad == 1 && pal?.squad == 1 && pal?.remoteControlled == true && other?.squad == 3 && other?.name == "Other"
+              && squadSizes.values.allSatisfy { $0 == 3 } && game.soldiers.filter { $0.squad == 1 }.count == 3,
+              "host \(host.squad), pal \(pal?.squad ?? -1), other \(other?.squad ?? -1)")
+        game.role = .offline
+
         game.setupRoyale(player: CharacterRoster.fallback, squads: 2, size: 3, seed: 4)
         guard let r = game.royale else { return false }
         let spot = map.royale!.loot.first!.position

@@ -279,6 +279,8 @@ final class GameView: MTKView, MTKViewDelegate {
     private var gameMasterOutTime: Float = 0
     /// The match being played was started by the game master as it made it up (`beginPlaying`): it earns badges.
     private var gameMasterMatch = false
+    /// The battle royale squad this player asked for in the lobby, from 1, or 0 for any. Kept between matches.
+    private var royaleSquad: UInt8 = 0
     /// The game master's next match getting ready behind the loading screen: its map built off the main thread (when
     /// it is another map), then started once the screen has been up a moment.
     private struct Loading {
@@ -1450,7 +1452,24 @@ final class GameView: MTKView, MTKViewDelegate {
             ("lobby_territory", { self.pickKind(.territory) }),
             ("lobby_royale", { self.pickKind(.royale) }),
             ("lobby_royale_random", { self.pickMap(.random) }),
+            ("lobby_royale_squads", {
+                // Hosting, with friends who have picked squads: on a port of its own, never the game's.
+                self.pickMap(.map(.austinCompact))
+                self.settings.royaleSquadSize = 3
+                self.settings.royaleBots = 59
+                self.game.settings = self.settings
+                let h = NetHost(game: self.game, hostName: "Gavin", hostCharacter: self.character.id)
+                h.start(port: 0, advertise: false)
+                self.netHost = h
+                self.lobbyPreview = [.init(name: "Gavin", characterId: "rook", isHost: true, level: 12, squad: 2),
+                                     .init(name: "Spencer", characterId: "hale", isHost: false, level: 30, squad: 2),
+                                     .init(name: "Alex", characterId: "kade", isHost: false, level: 4),
+                                     .init(name: "Sam", characterId: "mina", isHost: false, level: 9, squad: 4)]
+            }),
             ("lobby_gamemaster", {
+                self.netHost?.stop()
+                self.netHost = nil
+                self.lobbyPreview = nil
                 self.settings.gameMaster = true
                 self.gameMasterNext = self.gameMaster.next(playerTeam: self.character.team)
             }),
@@ -3739,6 +3758,7 @@ final class GameView: MTKView, MTKViewDelegate {
         browser = nil
         netMessage = ""
         let c = NetGameClient(client: connection, game: game, name: playerName, characterId: character.id)
+        c.squad = royaleSquad
         c.level = career.rank
         c.skins = career.equipped
         updateDeclined = false
@@ -3760,6 +3780,7 @@ final class GameView: MTKView, MTKViewDelegate {
         browser = nil
         netMessage = ""
         let h = NetHost(game: game, hostName: playerName, hostCharacter: character.id)
+        h.hostSquad = royaleSquad
         h.hostLevel = career.rank
         // `--no-advertise` keeps automated runs off Bonjour.
         h.start(port: testPort ?? NetConfig.defaultPort, advertise: !CommandLine.arguments.contains("--no-advertise"))
@@ -3801,6 +3822,7 @@ final class GameView: MTKView, MTKViewDelegate {
             return
         }
         let h = NetHost(game: game, hostName: playerName, hostCharacter: character.id)
+        h.hostSquad = royaleSquad
         h.hostLevel = career.rank
         h.start(port: testPort ?? NetConfig.defaultPort, advertise: !CommandLine.arguments.contains("--no-advertise"))
         h.onVoice = { [weak self] p in self?.voice.receive(p, now: CACurrentMediaTime()) }
@@ -4306,6 +4328,9 @@ final class GameView: MTKView, MTKViewDelegate {
             let size: Int = decides ? settings.royaleSquadSize : Int(l?.squadSize ?? 3)
             let squads: String = size == 1 ? "everyone for themselves" : size == 2 ? "in squads of two" : "in squads of three"
             ui.text("\(players.count) \(players.count == 1 ? "person" : "people") + \(botCount) bots, \(squads)", left, top + 36, size: 14, color: label)
+            if isOnline && size > 1 {
+                drawSquads(ui, players: players, you: you, bots: botCount, size: size, x: left, y: listTop, w: leftW, bottom: listBottom)
+            } else {
             let rowH: Float = Swift.min(40, (listBottom - listTop) / Float(Swift.max(players.count, 1)))
             var y = listTop
             for (i, p) in players.enumerated() {
@@ -4316,6 +4341,7 @@ final class GameView: MTKView, MTKViewDelegate {
                     ui.disc(float2(left - 9, y + (rowH - 2) * 0.5), 5, float4(0.45, 1, 0.5, 1))
                 }
                 y += rowH
+            }
             }
         } else {
             let rowH = Swift.min(40, (listBottom - listTop) / Float(Swift.max(people.max() ?? 1, 1)))
@@ -4596,6 +4622,57 @@ final class GameView: MTKView, MTKViewDelegate {
         saveSettings()
         guard settings.map.kind != k, let first = k.maps.first else { return }
         pickMap(.map(first))
+    }
+
+    /// A battle royale's squads, with a place for each in them: the people here where they will go (where they asked,
+    /// while there's room, and the rest filling the first places), the rest bots. Clicking a squad asks to be in it.
+    private func drawSquads(_ ui: UIBatch, players: [LobbyPacket.Player], you: Int, bots: Int, size: Int, x: Float, y top: Float, w: Float, bottom: Float) {
+        let gold = float4(1, 0.8, 0.45, 1)
+        let total = Swift.min(MatchSettings.royaleOnlineMax, Swift.max(players.count + bots, players.count))
+        let room = Game.squadRoom(players: total, size: size)
+        let placed = Game.placeInSquads(choices: players.map { Int($0.squad) }, room: room)
+        let rowH: Float = 44
+        // The squads people are in, and one empty one after them to move to; as many as there's room for.
+        let wanted = (placed.max() ?? 0) + 2
+        let shown = Swift.min(room.count, Swift.max(wanted, 2), Swift.max(Int((bottom - top) / rowH), 1))
+        let mine = you < placed.count ? placed[you] : -1
+        let m = mouseUI * ui.size
+        let slotX = x + 118, slotW = (w - 118) / Float(size)
+        for sq in 0..<shown {
+            let y = top + Float(sq) * rowH
+            let members = placed.indices.filter { placed[$0] == sq }
+            let full = members.count >= room[sq] && sq != mine
+            let over = m.x >= x && m.x <= x + w && m.y >= y && m.y <= y + rowH - 4
+            if selfTesting { buttonRects["SQUAD \(sq + 1)"] = float4(x, y, w, rowH - 4) }
+            ui.rect(x, y, w, rowH - 4, sq == mine ? float4(0.2, 0.3, 0.45, 0.9) : over && !full ? float4(1, 1, 1, 0.16) : float4(1, 1, 1, 0.06))
+            ui.text("SQUAD \(sq + 1)", x + 10, y + 11, size: 17, color: sq == mine ? gold : float4(1, 1, 1, 0.75))
+            for slot in 0..<size {
+                let sx = slotX + Float(slot) * slotW
+                if slot >= room[sq] {
+                    continue
+                } else if slot < members.count {
+                    let p = players[members[slot]]
+                    ui.rect(sx + 3, y + 5, slotW - 6, rowH - 14, members[slot] == you ? float4(0.9, 0.6, 0.18, 0.9) : float4(1, 1, 1, 0.14))
+                    ui.text(p.name + (p.isHost ? " (host)" : ""), sx + 10, y + 11, size: 16)
+                    if talking.contains(members[slot]) || (members[slot] == you && hud.talking) {
+                        ui.disc(float2(sx + slotW - 14, y + (rowH - 4) * 0.5), 5, float4(0.45, 1, 0.5, 1))
+                    }
+                } else {
+                    ui.frame(sx + 3, y + 5, slotW - 6, rowH - 14, 1, float4(1, 1, 1, 0.18))
+                    ui.text("bot", sx + 10, y + 12, size: 14, color: float4(1, 1, 1, 0.4))
+                }
+            }
+            if over && clicked && !full && sq != mine { chooseSquad(sq + 1) }
+        }
+        ui.text("Click a squad to play in it. Places nobody takes go to bots.", x, top + Float(shown) * rowH + 4, size: 13, color: float4(1, 1, 1, 0.55))
+    }
+
+    /// Asks to be in royale squad `n` (from 1): the host decides at once for themselves, and hears it from anyone else.
+    private func chooseSquad(_ n: Int) {
+        let v = UInt8(clamping: n)
+        netHost?.hostSquad = v
+        netClient?.squad = v
+        royaleSquad = v
     }
 
     /// The game master's side of the new-game screen: what it will start with, and how the run has gone.

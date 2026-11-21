@@ -380,3 +380,24 @@ struct CityMesher {
         }
     }
 }
+
+extension CityMesher {
+    /// What a box is drawn as close up, as triangles (`ShotScene`).
+    func triangles(box b: CityBox) -> [ShapeReader.Tri] {
+        var m = CityMeshData()
+        emit(b, into: &m, lod: .full)
+        return CityMesher.triangles(m)
+    }
+
+    /// What a beam is drawn as, as triangles.
+    func triangles(beam: CityBeam) -> [ShapeReader.Tri] {
+        var m = CityMeshData()
+        emitBeam(beam, into: &m)
+        return CityMesher.triangles(m)
+    }
+
+    private static func triangles(_ m: CityMeshData) -> [ShapeReader.Tri] {
+        func p(_ i: UInt32) -> float3 { let v = m.vertices[Int(i)]; return float3(v.px, v.py, v.pz) }
+        return stride(from: 0, to: m.indices.count - 2, by: 3).map { (p(m.indices[$0]), p(m.indices[$0 + 1]), p(m.indices[$0 + 2])) }
+    }
+}

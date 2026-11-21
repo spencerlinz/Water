@@ -180,6 +180,10 @@ if arguments.contains("--leak-report") || arguments.contains("--leak-check") {
     let clean = LeakReport.run()
     exit(arguments.contains("--leak-check") && !clean ? 1 : 0)
 }
+if arguments.contains("--shot-report") {
+    ShotReport.run()
+    exit(0)
+}
 if arguments.contains("--collision-report") {
     Headless.collisionReport()
     exit(0)

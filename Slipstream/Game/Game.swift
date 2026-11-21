@@ -1026,7 +1026,8 @@ final class Game {
 
         // Trace against the world, then against enemies.
         let maxRange: Float = 300
-        let wall = world.raycast(origin: origin, dir: dir, maxT: maxRange)
+        // What is drawn, not the collision: a shot over a car's bonnet or between a chair's legs goes where it looks to.
+        let wall = world.shotCast(origin: origin, dir: dir, maxT: maxRange)
         var best = wall?.t ?? maxRange
         var victim: Soldier?
         var zone = 0

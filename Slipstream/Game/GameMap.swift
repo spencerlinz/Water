@@ -159,6 +159,21 @@ final class GameMap {
         // their own edge (the ring), and the Proving Ground is a course to try movement on.
         if !id.isRoyale && id != .proving { world.keepIn = playArea }
         if city == nil { settleCollision() }
+        prepareShots()
+    }
+
+    /// What bullets meet, the world as drawn (`ShotScene`): built at once on a match map, in the background on a battle
+    /// royale map, where it takes a second or two and nobody shoots during the flight in. Until it is ready bullets meet
+    /// the collision.
+    func prepareShots() {
+        guard city != nil else {
+            world.shots = ShotScene.build(self)
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let scene = ShotScene.build(self)
+            world.shots = scene
+        }
     }
 
     // MARK: construction helpers

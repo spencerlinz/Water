@@ -494,6 +494,32 @@ final class World {
         return RayHit(t: best, position: p, normal: normal, isMetal: solidMetal[bestI])
     }
 
+    /// What bullets meet once it is built: the world as drawn (`ShotScene`). Until then they meet the collision.
+    var shots: ShotScene? {
+        get {
+            shotLock.lock()
+            defer { shotLock.unlock() }
+            return shotScene
+        }
+        set {
+            shotLock.lock()
+            shotScene = newValue
+            shotLock.unlock()
+        }
+    }
+    private var shotScene: ShotScene?
+    private let shotLock = NSLock()
+
+    /// Where a bullet fired along a ray first strikes the world: what is drawn there, or the ground.
+    func shotCast(origin: float3, dir: float3, maxT: Float) -> RayHit? {
+        guard let scene = shots else { return raycast(origin: origin, dir: dir, maxT: maxT) }
+        let ground = terrain?.raycast(origin: origin, dir: dir, maxT: maxT)
+        if let h = scene.cast(origin: origin, dir: dir, maxT: ground?.t ?? maxT) {
+            return RayHit(t: h.t, position: origin + dir * h.t, normal: h.normal, isMetal: h.metal)
+        }
+        return ground.map { RayHit(t: $0.t, position: origin + dir * $0.t, normal: $0.normal, isMetal: false) }
+    }
+
     /// The prop a lamp is lit inside (its lantern), if any: its light ignores that prop's collision, and nothing else.
     func fixture(of l: Lamp) -> Int? {
         let q = l.position

@@ -2186,6 +2186,47 @@ enum FeatureTest {
               carWalls.reduce(0) { $0 + $1.cars } > 50 && carWalls.allSatisfy { $0.walled == 0 },
               LeakReport.carWalls.map { "\($0.key.rawValue): \($0.value.walled) of \($0.value.cars)" }.joined(separator: ", "))
 
+        // Bullets meet what is drawn (`ShotScene`), not the collision people bump into.
+        do {
+            let sc = ShotScene()
+            sc.add(box: AABB(min: float3(4, 0, -1), max: float3(5, 2, 1)))
+            sc.add(capsule: float3(0, 0, 6), float3(0, 2, 6), radius: 0.5)
+            // A one-metre square of wall in its own frame, placed twice as big five metres north, its top half rolled up.
+            let quad = sc.mesh("test:quad") { [(float3(0, 0, 0), float3(1, 0, 0), float3(1, 1, 0)), (float3(0, 0, 0), float3(1, 1, 0), float3(0, 1, 0))] }!
+            sc.add(instance: quad, at: float4x4(translation: float3(0, 0, -5)) * float4x4(scale: float3(repeating: 2)), clipTop: 0.5)
+            sc.finish()
+            let o = float3(1, 0.5, 0)
+            let box = sc.cast(origin: o, dir: float3(1, 0, 0), maxT: 50)?.t ?? -1
+            let round = sc.cast(origin: float3(0, 1, 0), dir: float3(0, 0, 1), maxT: 50)?.t ?? -1
+            let wall = sc.cast(origin: o, dir: float3(0, 0, -1), maxT: 50)
+            let rolledUp = sc.cast(origin: float3(1, 1.5, 0), dir: float3(0, 0, -1), maxT: 50)
+            check("a shot meets a box, a trunk and a placed model where they are, and not what is rolled up",
+                  abs(box - 3) < 1e-3 && abs(round - 5.5) < 1e-3 && abs((wall?.t ?? -1) - 5) < 1e-3 && abs((wall?.normal.z ?? 0) - 1) < 1e-3 && rolledUp == nil,
+                  String(format: "box %.3f, trunk %.3f, wall %.3f, rolled up %@", box, round, wall?.t ?? -1, rolledUp == nil ? "missed" : "hit"))
+        }
+        if let car = map.props.first(where: { $0.name == "covered_car" }), map.world.shots != nil {
+            // Shots skimming a covered car: some the collision round it stopped go on over the tarp, and every one at
+            // its middle still meets it.
+            var rng = SplitMix(5)
+            var over = 0, meets = 0, middles = 0
+            for _ in 0..<400 {
+                let a = rng.range(-.pi, .pi), d = rng.range(3, 8)
+                let eye = car.position + float3(cos(a) * d, 1.6, sin(a) * d)
+                let target = car.position + float3(rng.range(-2.5, 2.5), rng.range(0.3, 2.0), rng.range(-2.5, 2.5))
+                let dir = normalize(target - eye)
+                let walk = map.world.raycast(origin: eye, dir: dir, maxT: 30)?.t ?? 30
+                let shot = map.world.shotCast(origin: eye, dir: dir, maxT: 30)?.t ?? 30
+                if shot > walk + 1 { over += 1 }
+                let middle = normalize(car.position + float3(0, 0.6, 0) - eye)
+                middles += 1
+                if let h = map.world.shotCast(origin: eye, dir: middle, maxT: 30), h.t < d + 0.5 { meets += 1 }
+            }
+            check("a shot skimming a covered car goes on over the tarp where its collision stood, and one at it meets it",
+                  over > 0 && meets == middles, "\(over) of 400 go on over, \(meets) of \(middles) meet it")
+        } else {
+            check("a match map has its shapes for bullets as soon as it is built", false)
+        }
+
         print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
         return failures == 0
     }

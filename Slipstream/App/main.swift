@@ -39,6 +39,13 @@ if arguments.contains("--match-bench") {
     MatchBench.run()
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--mech-shots"), i + 1 < arguments.count {
+    MechShots.run(directory: arguments[i + 1])
+    exit(0)
+}
+if arguments.contains("--mech-test") {
+    exit(MechTest.run() ? 0 : 1)
+}
 if arguments.contains("--revive-test") {
     exit(ReviveTest.run() ? 0 : 1)
 }

@@ -346,7 +346,7 @@ final class NetHost {
     private func assignLateJoiner(_ peer: Int) {
         guard var c = clients[peer] else { return }
         let wanted = CharacterRoster.character(id: c.characterId)?.team ?? .attackers
-        let taken = { (s: Soldier) in !s.isPlayer && !s.remoteControlled }
+        let taken = { (s: Soldier) in !s.isPlayer && !s.remoteControlled && !s.npc }
         let s: Soldier
         if game.royale != nil {
             // A royale: a bot still standing, in the host's squad if one is left there, then in a squad with other
@@ -961,6 +961,14 @@ final class NetGameClient {
             if let m = motion { me.motion = m }
             return
         }
+        // In a mech: it is the host's mech that moves, and the pilot rides in it.
+        if me.mechID != nil {
+            me.pos = st.pos
+            me.vel = st.vel
+            me.visualOffset = .zero
+            if let m = motion { me.motion = m }
+            return
+        }
         let predicted = me.pos
         let yaw = me.yaw, pitch = me.pitch
         me.pos = st.pos
@@ -1400,6 +1408,7 @@ extension Game {
             r.time += dt
             if r.shipT < 1 && r.shipLength > 0 { r.shipT = Swift.min(1, r.shipT + dt * r.shipSpeed / r.shipLength) }
             for s in soldiers where s.kit.aboard { s.pos = r.shipPos }
+            clientStepMechs(dt: dt)
         }
         resultsTime = matchResultsShowing ? resultsTime + dt : 0
         effects.update(dt: dt)
@@ -1470,9 +1479,11 @@ extension Game {
             onSound?(.hit(pos))
         case let .kill(killer, victim, weapon, headshot):
             guard let v = soldier(victim) else { return }
-            let k = killer >= 0 ? soldier(UInt8(killer)) : nil
-            if Int(killer) == you && killer >= 0 { onSound?(.kill) }
+            // Soldier numbers go past 127 (the map's own people come after everyone playing): read as unsigned, -1 none.
+            let k = killer != -1 ? soldier(UInt8(bitPattern: killer)) : nil
+            if killer != -1 && Int(UInt8(bitPattern: killer)) == you { onSound?(.kill) }
             if Int(victim) == you && headshot { onSound?(.headshotDeath) }
+            if v.npc { return }
             killFeed.append(KillEntry(killer: k?.name ?? "", killerTeam: k?.team ?? v.team, victim: v.name, victimTeam: v.team,
                                       weapon: weapon, headshot: headshot))
             if killFeed.count > 6 { killFeed.removeFirst() }
@@ -1500,6 +1511,25 @@ extension Game {
         case let .grenadeBlast(id, pos, flash):
             thrownGrenades.removeAll { $0.id == id }
             if flash { presentFlash(at: pos) } else { presentGrenadeBlast(at: pos) }
+            // A mech's rocket: the one that went off there stops being drawn.
+            if id == UInt16.max, let k = projectiles.indices.min(by: { length(projectiles[$0].pos - pos) < length(projectiles[$1].pos - pos) }),
+               length(projectiles[k].pos - pos) < 12 {
+                projectiles.remove(at: k)
+            }
+        case let .mechLanded(_, pos):
+            effects.addGrenadeBlast(at: pos + float3(0, 0.3, 0))
+            onSound?(.explosion(pos))
+            if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - pos) / 30)) }
+        case let .rocket(kind, pos, vel, target):
+            let k = Projectile.Kind(rawValue: kind) ?? .mechRocket
+            projectiles.append(Projectile(kind: k, pos: pos, vel: vel, shooter: -1, mech: -1, life: k.life, target: target == 255 ? nil : Int(target)))
+            onSound?(.grenadePin)
+        case let .mechWrecked(id, pos):
+            effects.addExplosion(at: pos)
+            onSound?(.explosion(pos))
+            if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - pos) / 40)) }
+            mechs.removeAll { $0.id & 255 == Int(id) }
+            for s in soldiers where s.mechID.map({ $0 & 255 == Int(id) }) == true { s.mechID = nil }
         case let .blinded(id, tenths):
             // The host works out who a flashbang caught. This player's own screen is what it is for.
             if Int(id) == you, let me = player, me.alive { me.blind = Swift.max(me.blind, Float(tenths) / 10) }
@@ -1577,8 +1607,8 @@ extension Game {
             if Int(id) != you, let s = soldier(id), let k = MoveSound(rawValue: kind) { onSound?(.move(k, s.pos, own: false)) }
         case let .knock(knocker, victim, weapon, headshot):
             guard let v = soldier(victim) else { return }
-            let k = knocker >= 0 ? soldier(UInt8(knocker)) : nil
-            if Int(knocker) == you && knocker >= 0 && Int(victim) != you { onSound?(.knock) }
+            let k = knocker != -1 ? soldier(UInt8(bitPattern: knocker)) : nil
+            if knocker != -1 && Int(UInt8(bitPattern: knocker)) == you && Int(victim) != you { onSound?(.knock) }
             if Int(victim) == you { onSound?(.knockedDown) }
             killFeed.append(KillEntry(killer: k?.name ?? "", killerTeam: k?.team ?? v.team, victim: v.name, victimTeam: v.team,
                                       weapon: weapon, headshot: headshot, knock: true))

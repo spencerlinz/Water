@@ -667,7 +667,8 @@ final class HUD {
 
     /// The reticle of a sight fitted to the gun: lit once the sight is at the eye, in the middle of its window.
     func drawReticle(_ ui: UIBatch, for p: Soldier) {
-        let sight = p.sight
+        // The grenade launcher's own reflex sight.
+        let sight = p.weapon.kind == .grenadeLauncher ? Sight.holo : p.sight
         guard sight != .iron, p.grenadeInHand == 0, p.throwT <= 0 else { return }
         let a = smoothstep(0.72, 0.98, p.adsT)
         guard a > 0.01 else { return }

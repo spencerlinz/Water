@@ -218,6 +218,7 @@ extension Game {
         onNetEvent?(.grenadeBlast(id: g.id, pos: g.pos, flash: false))
         guard let owner = soldiers.first(where: { $0.id == g.owner }) else { return }
         noiseEvents.append((g.pos, owner.team, 0))
+        blastMechs(at: g.pos, by: owner, radius: Game.blastRadius * 1.2, damage: Mech.fragVsMech)
         let from = g.pos + float3(0, 0.15, 0)
         // It hurts enemies and whoever threw it. Teammates are safe, as they are from bullets.
         for v in soldiers where v.alive && (v === owner || v.team != owner.team) {

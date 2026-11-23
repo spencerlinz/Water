@@ -23,6 +23,10 @@ struct SeededRandom {
 
 enum LootType: Int, CaseIterable {
     case gun, lightAmmo, heavyAmmo, marksmanAmmo, plate1, plate2, plate3, patch, medpack, cell, battery, frag
+    /// Banknotes: `count` is how many dollars. Walked over, they go straight into your money.
+    case cash
+    /// Rockets for the rocket launcher.
+    case rockets
 
     var name: String {
         switch self {
@@ -38,6 +42,8 @@ enum LootType: Int, CaseIterable {
         case .cell: return "Shield cell"
         case .battery: return "Shield pack"
         case .frag: return "Frag grenade"
+        case .cash: return "Cash"
+        case .rockets: return "Rockets"
         }
     }
 
@@ -53,6 +59,8 @@ enum LootType: Int, CaseIterable {
         case .patch, .medpack: return float4(0.4, 1, 0.45, 1)
         case .cell, .battery: return float4(0.35, 0.7, 1, 1)
         case .frag: return float4(1, 0.5, 0.3, 1)
+        case .cash: return float4(0.45, 0.95, 0.4, 1)
+        case .rockets: return float4(1, 0.45, 0.25, 1)
         }
     }
 
@@ -62,18 +70,21 @@ enum LootType: Int, CaseIterable {
 
 enum AmmoType: Int {
     case light = 0, heavy, marksman
+    /// The rocket launcher's. (The grenade launcher fires the frags its carrier has: it has no rounds of its own.)
+    case rocket
 
     static func of(_ k: WeaponKind) -> AmmoType {
         switch k {
         case .pistol, .smg, .heavyPistol, .frag: return .light
         case .rifle, .carbine, .machineGun: return .heavy
         case .marksman: return .marksman
+        case .rocketLauncher, .grenadeLauncher: return .rocket
         }
     }
-    var loot: LootType { [LootType.lightAmmo, .heavyAmmo, .marksmanAmmo][rawValue] }
+    var loot: LootType { [LootType.lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets][rawValue] }
     /// How much one box holds, and the most that can be carried.
-    var perBox: Int { [40, 36, 12][rawValue] }
-    var carryMax: Int { [240, 220, 60][rawValue] }
+    var perBox: Int { [40, 36, 12, 2][rawValue] }
+    var carryMax: Int { [240, 220, 60, 6][rawValue] }
 }
 
 /// The medical side of a soldier's kit: what they carry and what they're using.
@@ -90,7 +101,7 @@ enum Consumable: Int, CaseIterable {
 
 /// What a soldier carries in a royale match, on top of their guns.
 struct RoyaleKit {
-    var ammo = [0, 0, 0]
+    var ammo = [0, 0, 0, 0]
     var consumables = [0, 0, 0, 0]
     /// The best shield plate worn: 0 none, 1 to 3. The shield holds 25 points a level.
     var plate = 0
@@ -131,6 +142,8 @@ enum Royale {
     static let reviveReach: Float = 2.2
     /// A downed soldier crawls at this share of crouch speed.
     static let crawl: Float = 0.5
+    /// Frag grenades a soldier can carry: enough to throw, and to feed a grenade launcher.
+    static let fragCarry = 6
 }
 
 extension WeaponDef {
@@ -147,6 +160,7 @@ extension WeaponDef {
         case .machineGun: return (15, 1.5)
         case .marksman: return (65, 1.75)
         case .frag: return (damage, headMultiplier)
+        case .rocketLauncher, .grenadeLauncher: return (0, 1)
         }
     }
 }
@@ -165,6 +179,25 @@ struct LootItem {
     var plateLevel: Int { type == .plate1 ? 1 : type == .plate2 ? 2 : type == .plate3 ? 3 : 0 }
     /// The shield a plate gives whoever takes it.
     var plateCharge: Float { count >= 2 ? Swift.min(Float(count), Float(plateLevel) * 25) : Float(plateLevel) * 25 }
+}
+
+/// What a battle royale map adds to the common rules.
+struct RoyaleRules {
+    /// Multiplies every ring stage's wait and shrink: 3 is a match three times as long.
+    var ringPace: Float = 1
+    /// Buy stations besides the one at each named place: one on open ground every so many metres, or none at 0.
+    var stationSpacing: Float = 0
+    /// Groups of the map's own armed people, holding places round the map (`RoyaleNPC.swift`).
+    var npcGroups = 0
+    /// Mechs can be bought at a station and dropped from the sky (`Mech.swift`).
+    var mechs = false
+
+    static func of(_ id: MapID) -> RoyaleRules {
+        switch id {
+        case .austin: return RoyaleRules(ringPace: 3, stationSpacing: 520, npcGroups: 16, mechs: true)
+        default: return RoyaleRules()
+        }
+    }
 }
 
 struct RingStage {
@@ -335,7 +368,7 @@ extension Game {
 
     /// Whether two soldiers are on opposite sides: other squads in a royale match, the other team otherwise.
     @inline(__always) func isEnemy(_ a: Soldier, _ b: Soldier) -> Bool {
-        mode == .royale ? a.squad != b.squad : a.team != b.team
+        mode == .royale ? a.squad != b.squad && !(a.npc && b.npc) : a.team != b.team
     }
 
     // MARK: setup
@@ -429,7 +462,9 @@ extension Game {
             (95, 70, 0.42, 2), (60, 55, 0.26, 4), (50, 45, 0.16, 6), (40, 40, 0.095, 10),
             (35, 35, 0.05, 15), (30, 30, 0.022, 22), (25, 30, 0, 30),
         ]
-        r.stages = plan.map { RingStage(wait: $0.0, shrink: $0.1, radius: $0.2 * side, damage: $0.3) }
+        // A map can ask for a slower ring: Austin's is three times as long, half an hour from the drop to the end.
+        let slow = royaleRules.ringPace
+        r.stages = plan.map { RingStage(wait: $0.0 * slow, shrink: $0.1 * slow, radius: $0.2 * side, damage: $0.3) }
         r.stage = 0
         r.stageT = 0
         r.shrinking = false
@@ -478,13 +513,16 @@ extension Game {
             s.reserve = [0, 0]
             s.kit = RoyaleKit()
             s.kit.ammo[AmmoType.light.rawValue] = 24
-            s.kit.aboard = true
+            s.kit.aboard = !s.npc
+            s.mechID = nil
             s.pos = r.shipPos
             s.vel = .zero
             s.yaw = atan2(-r.shipDir.x, -r.shipDir.z)
             s.pitch = -0.3
             s.brain?.reset()
         }
+        mechs.removeAll()
+        placeNPCs(r)
         planDrops(r)
         r.log.append("ship from (\(Int(r.shipStart.x)), \(Int(r.shipStart.z))) to (\(Int(r.shipEnd.x)), \(Int(r.shipEnd.z))), \(r.loot.count) loot")
     }
@@ -538,11 +576,11 @@ extension Game {
             case ..<0.42:
                 let tierRoll = r.rng.float() + Float(tier) * 0.18
                 item.type = tierRoll > 1.0 ? .plate3 : tierRoll > 0.62 ? .plate2 : .plate1
-            case ..<0.84:
+            case ..<0.7:
                 item.type = [LootType.patch, .cell, .medpack, .cell, .patch, .battery][r.rng.int(6)]
             default:
                 item.type = .frag
-                item.count = 1 + (r.rng.float() < 0.35 ? 1 : 0)
+                item.count = 1 + r.rng.int(3)
             }
             r.addLoot(item)
         }
@@ -591,6 +629,26 @@ extension Game {
             }
             for (j, p) in places.enumerated() {
                 if j < 2 { gun(at: p, tier: tier) } else { supplies(at: p, tier: tier) }
+            }
+            // On a map with mechs, something to fight them with: now and then a launcher, and rockets.
+            if royaleRules.mechs {
+                let roll = r.rng.float()
+                if roll < 0.035 + 0.015 * Float(tier), let q = beside(spots[0].position) {
+                    r.addLoot(LootItem(type: .gun, gun: .rocketLauncher, pos: q))
+                    r.addLoot(LootItem(type: .rockets, count: 2, pos: q + float3(0.5, 0, 0.3)))
+                } else if roll < 0.075 + 0.025 * Float(tier), let q = beside(spots[0].position) {
+                    r.addLoot(LootItem(type: .gun, gun: .grenadeLauncher, pos: q))
+                } else if roll < 0.14 + 0.03 * Float(tier), let q = beside(spots[spots.count - 1].position) {
+                    r.addLoot(LootItem(type: .rockets, count: 2, pos: q))
+                }
+            }
+            // Grenades on most floors besides, a few to a box.
+            if r.rng.float() < 0.55 + 0.1 * Float(tier), let q = beside(spots[spots.count - 1].position) {
+                r.addLoot(LootItem(type: .frag, count: 2 + r.rng.int(3), pos: q))
+            }
+            // Cash on some floors, more of it and more often at the busier places.
+            if r.rng.float() < 0.12 + 0.06 * Float(tier), let q = beside(spots[0].position) {
+                r.addLoot(LootItem(type: .cash, count: (1 + r.rng.int(4)) * 50 + 50 * tier, pos: q))
             }
         }
     }
@@ -685,6 +743,7 @@ extension Game {
             advanceRing(r, dt: dt)
         case .live:
             if r.shipT < 1 { r.shipT += dt * r.shipSpeed / r.shipLength }
+            updateMechs(dt: dt)
             advanceRing(r, dt: dt)
             ringDamage(r, dt: dt)
             updateDowned(r, dt: dt)
@@ -786,6 +845,10 @@ extension Game {
         // Their kit spills where they fell.
         dropKit(v, r)
         v.kit.ringDamageTaken = ringTaken
+        // One of the map's own people: their cash is all there is to it.
+        if v.npc { return }
+        // In a mech: it goes down with them.
+        if let m = mech(piloting: v) { leaveMech(v, m, ejected: false) }
         let squad = v.squad
         // Nobody left standing to get the downed ones up: they're out too, credited to whoever knocked them.
         let downedMates = soldiers.filter { $0.squad == squad && $0.alive && $0.kit.downed }
@@ -824,7 +887,7 @@ extension Game {
             r.addLoot(it)
             spot += 1
         }
-        for t in [AmmoType.light, .heavy, .marksman] where v.kit.ammo[t.rawValue] > 0 {
+        for t in [AmmoType.light, .heavy, .marksman, .rocket] where v.kit.ammo[t.rawValue] > 0 {
             put(LootItem(type: t.loot, count: v.kit.ammo[t.rawValue], pos: v.pos))
         }
         for c in Consumable.allCases where v.kit.consumables[c.rawValue] > 0 {
@@ -834,6 +897,11 @@ extension Game {
         if v.grenades > 0 { put(LootItem(type: .frag, count: v.grenades, pos: v.pos)) }
         if let p = v.primary { put(LootItem(type: .gun, gun: p, pos: v.pos)) }
         if v.hasSidearm && v.sidearm != .pistol { put(LootItem(type: .gun, gun: v.sidearm, pos: v.pos)) }
+        // All the money they had: they are out, and it is whoever gets there first's.
+        if v.money > 0 {
+            put(LootItem(type: .cash, count: Swift.min(v.money, Int(UInt16.max)), pos: v.pos))
+            v.money = 0
+        }
         v.kit = RoyaleKit()
     }
 
@@ -843,7 +911,8 @@ extension Game {
     func royaleBefore(_ s: Soldier, cmd: inout UserCmd, dt: Float) -> [Int] {
         for i in 0..<2 {
             let k: WeaponKind? = i == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)
-            s.reserve[i] = k.map { s.kit.ammo[AmmoType.of($0).rawValue] } ?? 0
+            // A launcher keeps its own count (`Launchers.swift`).
+            s.reserve[i] = k.map { $0.isLauncher ? 0 : s.kit.ammo[AmmoType.of($0).rawValue] } ?? 0
         }
         // Using a heal: slow and no shooting, and anything else that takes the hands stops it.
         if let c = s.kit.using {
@@ -864,14 +933,14 @@ extension Game {
     func royaleAfter(_ s: Soldier, before: [Int]) {
         for i in 0..<2 {
             let k: WeaponKind? = i == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)
-            guard let kind = k else { continue }
+            guard let kind = k, !kind.isLauncher else { continue }
             let spent = before[i] - s.reserve[i]
             if spent > 0 {
                 let a = AmmoType.of(kind).rawValue
                 s.kit.ammo[a] = Swift.max(0, s.kit.ammo[a] - spent)
             }
         }
-        guard s.alive, !s.kit.downed, let r = royale else { return }
+        guard s.alive, !s.kit.downed, !s.npc, let r = royale else { return }
         // Walking over ammo, heals and grenades takes them, while there's room.
         r.eachLoot(near: s.pos + float3(0, 0.4, 0), within: 1.3) { i in
             let item = r.loot[i]
@@ -923,6 +992,11 @@ extension Game {
     }
 
     func royaleUse(_ s: Soldier) -> Bool {
+        // Beside a mech of their own or their squad's: in they get.
+        if role != .client, let m = mechToBoard(s) {
+            boardMech(s, m)
+            return true
+        }
         guard let r = royale, let i = royaleUseTarget(s) else { return false }
         return take(i, by: s, r)
     }
@@ -939,15 +1013,16 @@ extension Game {
             let slotIndex = def.isHandgun ? 1 : 0
             let had: WeaponKind? = slotIndex == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)
             if let old = had {
-                // Swapped: the old gun goes down where the new one was, keeping its magazine as rounds.
+                // Swapped: the old gun goes down where the new one was, keeping its magazine as rounds (the grenade
+                // launcher's are the carrier's own frags).
                 let a = AmmoType.of(old)
-                s.kit.ammo[a.rawValue] = Swift.min(a.carryMax, s.kit.ammo[a.rawValue] + s.mag[slotIndex])
+                if old != .grenadeLauncher { s.kit.ammo[a.rawValue] = Swift.min(a.carryMax, s.kit.ammo[a.rawValue] + s.mag[slotIndex]) }
                 r.addLoot(LootItem(type: .gun, gun: old, pos: item.pos + float3(0.3, 0, -0.3)))
             }
             s.equip(item.gun, mag: def.magazine, reserve: s.kit.ammo[AmmoType.of(item.gun).rawValue])
             item.taken = true
-        case .lightAmmo, .heavyAmmo, .marksmanAmmo:
-            let a = [LootType.lightAmmo: AmmoType.light, .heavyAmmo: .heavy, .marksmanAmmo: .marksman][item.type]!
+        case .lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets:
+            let a = [LootType.lightAmmo: AmmoType.light, .heavyAmmo: .heavy, .marksmanAmmo: .marksman, .rockets: .rocket][item.type]!
             let room = a.carryMax - s.kit.ammo[a.rawValue]
             guard room > 0 else { return false }
             let got = Swift.min(room, item.count)
@@ -974,9 +1049,13 @@ extension Game {
             s.kit.consumables[c.rawValue] += got
             item.count -= got
             item.taken = item.count <= 0
+        case .cash:
+            pay(s, item.count, .cash)
+            item.count = 0
+            item.taken = true
         case .frag:
-            guard s.grenades < 3 else { return false }
-            let got = Swift.min(3 - s.grenades, item.count)
+            guard s.grenades < Royale.fragCarry else { return false }
+            let got = Swift.min(Royale.fragCarry - s.grenades, item.count)
             s.grenades += got
             item.count -= got
             item.taken = item.count <= 0

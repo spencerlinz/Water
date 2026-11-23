@@ -592,7 +592,7 @@ enum FeatureTest {
             let shown = Presenter(game: game, renderer: renderer, staticItems: [])
             check("every finish has its pictures", WeaponSkin.all.allSatisfy { shown.weaponModel($0.kind, skin: $0.id) !== shown.weaponModel($0.kind, skin: 0) })
             check("a finish for another gun is not put on this one", shown.weaponModel(.carbine, skin: 1) === shown.weaponModel(.carbine, skin: 0))
-            check("only real finishes get through", Game.cleanSkins([9, 1, 1, 9]) == [0, 1, 0, 9, 0, 0, 0, 0])
+            check("only real finishes get through", Game.cleanSkins([9, 1, 1, 9]) == [0, 1, 0, 9] + [UInt8](repeating: 0, count: WeaponKind.allCases.count - 4))
 
             // In a match: the player's soldier carries their finishes, and what they do earns experience.
             var seen: [CareerReason] = []

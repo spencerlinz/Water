@@ -1,0 +1,852 @@
+import Foundation
+import simd
+
+// Mechs, on a battle royale map that has them (`RoyaleRules.mechs`). Saved up for and bought at a buy station, a mech
+// falls from the sky in front of it, crushing whatever it lands on, and stands there for its owner (or their squad) to
+// climb in. Piloted, it walks faster than anyone runs, runs faster still, dashes in short bursts (two charges that come
+// back), and carries a rotary cannon on its right arm and a pod of rockets on its left. It soaks up a great deal, but
+// not everything: when it is wrecked the pilot is thrown clear, as they would be from a titan, and it blows up.
+//
+// The host runs it like everything else; the others are told where it is and what it is doing (`MechNet`), and pose its
+// legs themselves from the same numbers. Its shape for bullets is the pose it is drawn in.
+
+final class Mech {
+    static let price = 4000
+    /// How much bigger it is built than the parts were drawn: three times, a fifteen-metre machine.
+    static let size: Float = 3
+    static let debug = ProcessInfo.processInfo.environment["MECH_DEBUG"] != nil
+    /// Really tough: small arms barely mark it (`smallArms`), and it takes rockets to bring it down.
+    static let maxHealth: Float = 12000
+    /// What a bullet from a soldier's gun does to it, of what it would do to a soldier.
+    static let smallArms: Float = 0.5
+    /// Its body for walking: a column this wide and tall, which steps over what is lower than `step` (a car) and
+    /// tramples anything smaller across than `trample` (lamp posts, trees, kiosks, props).
+    static let radius: Float = 1.3 * size
+    static let height: Float = 5.1 * size
+    static let step: Float = 0.8 * size
+    static let trample: Float = 3
+    static let walkSpeed: Float = 12
+    static let runSpeed: Float = 20
+    static let dashSpeed: Float = 42
+    static let dashTime: Float = 0.35
+    static let dashCharges: Float = 2
+    /// Seconds to get one dash back.
+    static let dashRecharge: Float = 4
+    static let dropTime: Float = 2.2
+    static let dropHeight: Float = 230
+    /// How close to its feet you must be to climb in.
+    static let reach: Float = 1.3 * size + 3
+    /// Seconds climbing in.
+    static let embarkTime: Float = 0.9
+
+    // The body, standing straight (`mech_parts.json` has the drawn parts' own numbers).
+    static let hipHeight: Float = 2.72 * size
+    static let hipHalf: Float = 0.55 * size
+    static let thigh: Float = 1.25 * size
+    static let shin: Float = 1.3 * size
+    static let ankle: Float = 0.25 * size
+    static let waist: Float = 0.35 * size
+    static let shoulder = float3(1.25, 1.35, 0) * size
+    /// From the right shoulder to the cannon's muzzle, and from the left to the rocket pod's.
+    static let gunMuzzle = float3(0.42, -0.55, -1.9) * size
+    static let rocketMuzzle = float3(-0.57, -0.62, -0.9) * size
+    /// From the waist: where the pilot sits and looks out.
+    static let cockpit = float3(0, 1.45, -0.55) * size
+
+    // The cannon.
+    static let gunInterval: Float = 1 / 15
+    static let gunDamage: Float = 15
+    static let gunHead: Float = 1.3
+    static let gunVsMech: Float = 60
+    static let gunSpread: Float = 0.011
+    static let spinUp: Float = 0.35
+    static let heatPerShot: Float = 0.011
+    static let coolPerSecond: Float = 0.3
+    // The rockets.
+    static let salvo = 4
+    static let salvoGap: Float = 0.14
+    static let rocketReload: Float = 7
+    static let rocketSpeed: Float = 80
+    static let blastRadius: Float = 6
+    static let rocketDamage: Float = 110
+    static let rocketVsMech: Float = 900
+    /// A frag grenade going off against it.
+    static let fragVsMech: Float = 300
+
+    let id: Int
+    /// Who bought it, and their squad, whose members may climb in.
+    let owner: Int
+    let squad: Int
+    var pilot: Int?
+    /// Where it stands (between its feet, on the ground) and how it is moving.
+    var pos: float3
+    var vel = float3.zero
+    /// Where it aims (its body and arms) and which way its legs walk.
+    var yaw: Float
+    var pitch: Float = 0
+    var legYaw: Float
+    var health = Mech.maxHealth
+    /// Seconds of its fall from the sky still to go.
+    var dropT: Float = Mech.dropTime
+    /// Its walk: how far round the stride is, in radians.
+    var stride: Float = 0
+    var dashes = Mech.dashCharges
+    var dashT: Float = 0
+    var dashDir = float2.zero
+    /// The cannon: how far spun up (0 to 1), its barrels' turn, until its next shot, how hot (1 is too hot to fire
+    /// until it is cool again), and whether it is firing.
+    var spin: Float = 0
+    var barrels: Float = 0
+    var gunCool: Float = 0
+    var heat: Float = 0
+    var overheated = false
+    var firing = false
+    /// The rockets: until the pod is loaded again, and the rest of a salvo still to go.
+    var rocketCool: Float = 0
+    var salvoLeft = 0
+    var salvoT: Float = 0
+    var embarkT: Float = 0
+    var hurtFlash: Float = 0
+    /// A held use that got the pilot in shouldn't also get them out.
+    var useHeld = true
+    /// On a client: where the host last had it.
+    var netPos: float3?
+
+    init(id: Int, owner: Int, squad: Int, at p: float3, yaw: Float) {
+        self.id = id
+        self.owner = owner
+        self.squad = squad
+        pos = p
+        self.yaw = yaw
+        legYaw = yaw
+    }
+
+    var landed: Bool { dropT <= 0 }
+    var speed: Float { length(float2(vel.x, vel.z)) }
+
+    /// Where it is drawn and shot at while it falls.
+    var shownPos: float3 { pos + float3(0, Mech.dropHeight * pow(Swift.max(dropT, 0) / Mech.dropTime, 2), 0) }
+
+    // MARK: its pose
+
+    /// Where each part of it is, as joint frames in the world (x right, y up, z back; each at its joint): the same on
+    /// every Mac, from where it is, how it is moving and its stride. `ground` gives the height under a point.
+    struct Pose {
+        var pelvis = float4x4.identity
+        var torso = float4x4.identity
+        var armR = float4x4.identity
+        var armL = float4x4.identity
+        var thigh = [float4x4](repeating: .identity, count: 2)
+        var shin = [float4x4](repeating: .identity, count: 2)
+        var foot = [float4x4](repeating: .identity, count: 2)
+        var hip = [float3](repeating: .zero, count: 2)
+        var knee = [float3](repeating: .zero, count: 2)
+        var ankle = [float3](repeating: .zero, count: 2)
+    }
+
+    func pose(ground: (float3) -> Float) -> Pose {
+        var p = Pose()
+        let base = shownPos
+        let legs = float4x4(translation: base) * float4x4(rotationY: legYaw)
+        let fwd = float3(-sin(legYaw), 0, -cos(legYaw)), right = float3(cos(legYaw), 0, -sin(legYaw))
+        let moving = saturate(speed / Mech.walkSpeed)
+        // Forward or back along the legs, to step that way.
+        let along = dot(float2(vel.x, vel.z), float2(fwd.x, fwd.z))
+        let half = Mech.strideHalf(speed)
+        let bob = 0.12 * Mech.size * moving * abs(cos(stride))
+        p.pelvis = legs * float4x4(translation: float3(0, Mech.hipHeight - bob, 0))
+        for i in 0..<2 {
+            let side: Float = i == 0 ? -1 : 1
+            let hip = p.pelvis.transformPoint(float3(side * Mech.hipHalf, 0, 0))
+            let phase = stride + (i == 0 ? 0 : .pi)
+            let ahead = cos(phase) * half * moving * (along < -0.5 ? -1 : 1)
+            let lift = Swift.max(0, -sin(phase)) * (0.25 + 0.02 * Swift.min(speed, 20)) * Mech.size * moving
+            var foot = base + right * (side * (Mech.hipHalf + 0.05 * Mech.size)) + fwd * ahead
+            foot.y = landed ? ground(foot) + lift : base.y
+            var ankle = foot + float3(0, Mech.ankle, 0)
+            // Never further than the leg reaches.
+            let reach = Mech.thigh + Mech.shin - 0.02 * Mech.size
+            let d = ankle - hip
+            if length(d) > reach { ankle = hip + normalize(d) * reach }
+            let knee = Mech.knee(hip: hip, ankle: ankle, forward: fwd)
+            p.hip[i] = hip
+            p.knee[i] = knee
+            p.ankle[i] = ankle
+            p.thigh[i] = Mech.bone(from: hip, to: knee, right: right)
+            p.shin[i] = Mech.bone(from: knee, to: ankle, right: right)
+            p.foot[i] = float4x4(translation: ankle) * float4x4(rotationY: legYaw)
+        }
+        // The body turns to where it aims, leaning into a run; the arms raise and lower the guns.
+        let lean = 0.06 * moving
+        p.torso = p.pelvis * float4x4(translation: float3(0, Mech.waist, 0)) * float4x4(rotationY: yaw - legYaw) * float4x4(rotationX: -lean)
+        let aimPitch = simd_clamp(pitch + lean, -0.95, 0.7)
+        p.armR = p.torso * float4x4(translation: Mech.shoulder) * float4x4(rotationX: aimPitch)
+        p.armL = p.torso * float4x4(translation: Mech.shoulder * float3(-1, 1, 1)) * float4x4(rotationX: aimPitch)
+        return p
+    }
+
+    /// Half a step's length at a speed: longer strides as it goes faster.
+    static func strideHalf(_ speed: Float) -> Float { size * (0.45 + 0.035 * Swift.min(speed, 20)) }
+
+    /// The knee of a leg from its hip to its ankle, bent forward.
+    static func knee(hip: float3, ankle: float3, forward: float3) -> float3 {
+        let a = thigh, b = shin
+        let d = ankle - hip
+        let l = simd_clamp(length(d), abs(a - b) + 0.01, a + b - 0.003)
+        let down = d / Swift.max(length(d), 1e-4)
+        var out = forward - down * dot(forward, down)
+        out = length(out) > 1e-4 ? normalize(out) : forward
+        let cosA = simd_clamp((a * a + l * l - b * b) / (2 * a * l), -1, 1)
+        return hip + down * (a * cosA) + out * (a * (1 - cosA * cosA).squareRoot())
+    }
+
+    /// A bone's frame: at `from`, its y running back up the bone (a part is drawn hanging down its own -y).
+    static func bone(from a: float3, to b: float3, right: float3) -> float4x4 {
+        let y = normalize(a - b)
+        var x = right - y * dot(right, y)
+        x = length(x) > 1e-4 ? normalize(x) : float3(1, 0, 0)
+        let z = cross(x, y)
+        return float4x4(columns: (float4(x, 0), float4(y, 0), float4(z, 0), float4(a, 1)))
+    }
+
+    /// Where the pilot looks out, and the muzzles, as posed.
+    func cockpit(_ p: Pose) -> float3 { p.torso.transformPoint(Mech.cockpit) }
+    func gunMuzzle(_ p: Pose) -> float3 { p.armR.transformPoint(Mech.gunMuzzle) }
+    func rocketMuzzle(_ p: Pose) -> float3 { p.armL.transformPoint(Mech.rocketMuzzle) }
+
+    /// Its shape for bullets: capsules round the hull, the arms and each leg, as posed.
+    func shapes(_ p: Pose) -> [(a: float3, b: float3, r: Float)] {
+        let k = Mech.size
+        var out: [(float3, float3, Float)] = [
+            (p.torso.transformPoint(float3(-0.75, 0.95, 0.05) * k), p.torso.transformPoint(float3(0.75, 0.95, 0.05) * k), 1.0 * k),
+            (p.pelvis.transformPoint(float3(-0.45, 0.1, 0) * k), p.pelvis.transformPoint(float3(0.45, 0.1, 0) * k), 0.5 * k),
+            (p.armR.transformPoint(float3(0.3, -0.4, 0.2) * k), p.armR.transformPoint(Mech.gunMuzzle + float3(0, 0, 0.3) * k), 0.42 * k),
+            (p.armL.transformPoint(float3(-0.4, -0.45, 0.4) * k), p.armL.transformPoint(Mech.rocketMuzzle + float3(0, 0, 0.2) * k), 0.55 * k),
+        ]
+        for i in 0..<2 {
+            out.append((p.hip[i], p.knee[i], 0.42 * k))
+            out.append((p.knee[i], p.ankle[i], 0.36 * k))
+            let heel = p.ankle[i] + float3(0, -0.12, 0) * k
+            out.append((heel, heel + float3(-sin(legYaw), 0, -cos(legYaw)) * 0.5 * k, 0.25 * k))
+        }
+        return out
+    }
+
+    /// The third-person view a pilot has: from behind and above the hull, over its right shoulder. Where it aims is
+    /// where the middle of that view meets something (`Game.mechAim`).
+    static func view(of m: Mech, yaw: Float, pitch: Float) -> (eye: float3, forward: float3, pivot: float3) {
+        let fwd = viewForward(yaw: yaw, pitch: pitch)
+        let right = float3(cos(yaw), 0, -sin(yaw))
+        let pivot = m.shownPos + float3(0, Mech.hipHeight + Mech.waist + 2.2 * Mech.size, 0) + right * 1.3 * Mech.size
+        return (pivot - fwd * 8.5 * Mech.size, fwd, pivot)
+    }
+}
+
+/// Something fired that flies until it meets something: a rocket from a mech's pod or a rocket launcher, or a grenade
+/// from a grenade launcher. A rocket launcher's homes on the mech it was locked onto.
+struct Projectile {
+    enum Kind: UInt8 {
+        case mechRocket = 0, rocket, grenade
+
+        /// What it does going off: to soldiers within `radius` (most at the middle), and to a mech.
+        var blast: (radius: Float, soldier: Float, mech: Float) {
+            switch self {
+            case .mechRocket: return (Mech.blastRadius, Mech.rocketDamage, Mech.rocketVsMech)
+            case .rocket: return (5, 150, Launchers.rocketVsMech)
+            case .grenade: return (4.5, 105, Launchers.grenadeVsMech)
+            }
+        }
+        /// How hard it falls, as a share of everything else's.
+        var gravity: Float { self == .grenade ? 1 : 0 }
+        var life: Float { self == .grenade ? 6 : 5 }
+    }
+
+    var kind: Kind = .mechRocket
+    var pos: float3
+    var vel: float3
+    var shooter: Int
+    var mech: Int
+    var life: Float = 5
+    /// The mech it homes on, if it was locked when it left.
+    var target: Int?
+}
+
+extension Game {
+    // MARK: finding
+
+    func mech(_ id: Int?) -> Mech? { id.flatMap { i in mechs.first { $0.id == i } } }
+    func mech(piloting s: Soldier) -> Mech? { mech(s.mechID) }
+    /// A mech the soldier has bought that is still standing.
+    func ownMech(_ s: Soldier) -> Mech? { mechs.first { $0.owner == s.id } }
+
+    /// The mech a soldier could climb into from where they are: their own or their squad's, landed and empty.
+    func mechToBoard(_ s: Soldier) -> Mech? {
+        guard s.alive, !s.kit.downed, s.mechID == nil else { return nil }
+        return mechs.first { m in
+            m.landed && m.pilot == nil && (m.owner == s.id || m.squad == s.squad)
+                && length(float2(m.pos.x - s.pos.x, m.pos.z - s.pos.z)) < Mech.reach && abs(m.pos.y - s.pos.y) < 3
+        }
+    }
+
+    // MARK: buying
+
+    /// Whether a soldier may buy a mech now: on a map with them, with the money, and none of their own standing.
+    func canBuyMech(_ s: Soldier) -> Bool {
+        royaleRules.mechs && s.mechID == nil && ownMech(s) == nil
+    }
+
+    /// Calls a mech down in front of the station a soldier is at. On the host.
+    @discardableResult
+    func callMech(for s: Soldier) -> Mech? {
+        guard let st = buyStation(near: s) else { return nil }
+        let face = float2(sin(st.yaw), cos(st.yaw))
+        // Somewhere open in front of the station, then further round it.
+        var spot: float3?
+        for k in 0..<120 where spot == nil {
+            let a = Float(k) * 2.39996, d: Float = 9 + Float(k) * 0.45
+            let q = float2(st.pos.x, st.pos.z) + (k == 0 ? face * d : float2(cos(a), sin(a)) * d)
+            let y = mechGround(float3(q.x, st.pos.y + 1, q.y))
+            guard abs(y - st.pos.y) < 2.5, world.waterLevel(q.x, q.y).map({ $0 < y + 0.5 }) ?? true else { continue }
+            let p = float3(q.x, y, q.y)
+            guard !mechBlocked(p) else { continue }
+            if world.raycast(origin: p + float3(0, Mech.height + 0.2, 0), dir: float3(0, 1, 0), maxT: 60) != nil { continue }
+            spot = p
+        }
+        guard let p = spot else { return nil }
+        mechSerial += 1
+        let toStation = float2(st.pos.x - p.x, st.pos.z - p.z)
+        // Facing whoever called it.
+        let m = Mech(id: mechSerial, owner: s.id, squad: s.squad, at: p, yaw: atan2(-toStation.x, -toStation.y))
+        mechs.append(m)
+        return m
+    }
+
+    // MARK: getting in and out
+
+    /// Climbs in. On the host.
+    func boardMech(_ s: Soldier, _ m: Mech) {
+        m.pilot = s.id
+        m.embarkT = 0
+        m.useHeld = true
+        m.yaw = s.yaw
+        m.pitch = 0
+        s.mechID = m.id
+        s.scoped = false
+        s.reloadT = 0
+        s.grenadeInHand = 0
+        s.kit.using = nil
+        if s === player { onSound?(.pickup) }
+    }
+
+    /// Gets out, beside it, or thrown up and clear when it is wrecked.
+    func leaveMech(_ s: Soldier, _ m: Mech, ejected: Bool) {
+        m.pilot = nil
+        m.firing = false
+        s.mechID = nil
+        let p = pose(of: m)
+        let right = float3(cos(m.yaw), 0, -sin(m.yaw))
+        if ejected {
+            s.pos = cockpit(of: m, p) + float3(0, 1.5, 0)
+            s.vel = float3(0, 16, 0) - right * 2 + float3(-sin(m.yaw), 0, -cos(m.yaw)) * 3
+            s.onGround = false
+            return
+        }
+        // Beside it, on whichever side there is room.
+        for side in [float3](arrayLiteral: right, -right, float3(sin(m.yaw), 0, cos(m.yaw)), float3(-sin(m.yaw), 0, -cos(m.yaw))) {
+            let q = m.pos + side * (Mech.radius + 1.2)
+            let g = world.groundHeight(at: q + float3(0, 3.5, 0), radius: 0.3)
+            if !world.overlaps(AABB(min: float3(q.x - 0.3, g + 0.1, q.z - 0.3), max: float3(q.x + 0.3, g + 1.75, q.z + 0.3))) {
+                s.pos = float3(q.x, g, q.z)
+                s.vel = .zero
+                return
+            }
+        }
+        s.pos = m.pos + float3(0, Mech.height + 0.3, 0)
+        s.vel = .zero
+    }
+
+    func pose(of m: Mech) -> Mech.Pose {
+        m.pose { [unowned self] p in self.mechGround(float3(p.x, m.pos.y, p.z)) }
+    }
+
+    func cockpit(of m: Mech, _ p: Mech.Pose) -> float3 { m.cockpit(p) }
+
+    /// Nobody walks through a mech's legs or feet: someone inside one is put back outside it. Between its legs and
+    /// under its body there is room.
+    func pushOutOfMechs(_ s: Soldier) {
+        for m in mechs where m.landed && m.id != s.mechID {
+            let d0 = float2(s.pos.x - m.pos.x, s.pos.z - m.pos.z)
+            guard length(d0) < Mech.radius * 1.6, s.pos.y < m.pos.y + Mech.hipHeight else { continue }
+            let p = pose(of: m)
+            let at = s.pos + float3(0, 0.9, 0)
+            for i in 0..<2 {
+                for (a, b, r) in [(p.hip[i], p.knee[i], 0.42 * Mech.size), (p.knee[i], p.ankle[i], 0.36 * Mech.size), (p.ankle[i], p.ankle[i] - float3(0, Mech.ankle, 0), 0.45 * Mech.size)] {
+                    let ab = b - a
+                    let t = simd_clamp(dot(at - a, ab) / Swift.max(dot(ab, ab), 1e-4), 0, 1)
+                    let c = a + ab * t
+                    let d = float2(at.x - c.x, at.z - c.z)
+                    let reach = r + Body.halfWidth
+                    let l = length(d)
+                    guard abs(at.y - c.y) < 1.2, l < reach else { continue }
+                    let out = l > 1e-3 ? d / l : float2(1, 0)
+                    let to = float2(c.x, c.z) + out * reach
+                    let q = float3(to.x, s.pos.y, to.y)
+                    // Not into a wall: then it stays where it was.
+                    guard !world.overlaps(AABB(min: q + float3(-Body.halfWidth, 0.3, -Body.halfWidth), max: q + float3(Body.halfWidth, Body.standHeight, Body.halfWidth))) else { continue }
+                    s.pos.x = to.x
+                    s.pos.z = to.y
+                    let v = float2(s.vel.x, s.vel.z)
+                    let inward = dot(v, out)
+                    if inward < 0 { s.vel.x -= out.x * inward; s.vel.z -= out.y * inward }
+                }
+            }
+        }
+    }
+
+    // MARK: each step
+
+    /// Mechs falling, burning and firing their rockets: everything about them but their pilots' input. On the host.
+    func updateMechs(dt: Float) {
+        for m in mechs {
+            m.hurtFlash = Swift.max(0, m.hurtFlash - dt * 3)
+            if !m.landed {
+                m.dropT -= dt
+                if m.landed { mechLanded(m) }
+                continue
+            }
+            // Left standing empty, it settles.
+            if m.pilot == nil {
+                m.vel.x *= exp(-dt * 6)
+                m.vel.z *= exp(-dt * 6)
+                m.firing = false
+                m.spin = Swift.max(0, m.spin - dt * 2)
+            }
+            m.dashes = Swift.min(Mech.dashCharges, m.dashes + dt / Mech.dashRecharge)
+            m.rocketCool = Swift.max(0, m.rocketCool - dt)
+            if !m.firing { cool(m, dt) }
+        }
+        // A pilot who has gone (died, left the game) leaves it standing empty.
+        for m in mechs where m.pilot != nil {
+            if let s = soldier(m.pilot!), s.alive, s.mechID == m.id { continue }
+            m.pilot = nil
+        }
+        updateRockets(dt: dt)
+    }
+
+    private func cool(_ m: Mech, _ dt: Float) {
+        m.heat = Swift.max(0, m.heat - Mech.coolPerSecond * dt)
+        if m.overheated && m.heat <= 0.2 { m.overheated = false }
+    }
+
+    /// It hits the ground: whoever is under it is crushed.
+    private func mechLanded(_ m: Mech) {
+        m.dropT = 0
+        m.pos.y = mechGround(m.pos + float3(0, 3, 0))
+        effects.addGrenadeBlast(at: m.pos + float3(0, 0.3, 0))
+        onSound?(.explosion(m.pos))
+        if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - m.pos) / 30)) }
+        for s in soldiers where s.alive && !s.kit.aboard && s.mechID == nil {
+            if length(float2(s.pos.x - m.pos.x, s.pos.z - m.pos.z)) < Mech.radius + 0.6 && abs(s.pos.y - m.pos.y) < 4 {
+                kill(s, by: soldier(m.owner), weapon: "Mech drop", headshot: false)
+            }
+        }
+        onNetEvent?(.mechLanded(id: UInt8(truncatingIfNeeded: m.id), pos: m.pos))
+    }
+
+    /// A pilot's input, in place of their own movement and guns: walking, running and dashing, the cannon and the
+    /// rockets, and Use to climb out. On the host, for whoever pilots it.
+    func mechSimulate(_ s: Soldier, _ m: Mech, cmd: UserCmd, dt: Float) {
+        m.yaw = cmd.yaw
+        m.pitch = simd_clamp(cmd.pitch, -0.95, 0.75)
+        s.yaw = cmd.yaw
+        s.pitch = cmd.pitch
+        m.embarkT = Swift.min(1, m.embarkT + dt / Mech.embarkTime)
+        let ready = m.embarkT >= 1
+        // Use again, once let go of, climbs out.
+        if cmd.use && !m.useHeld && ready && m.dashT <= 0 {
+            leaveMech(s, m, ejected: false)
+            s.useWasHeld = true
+            return
+        }
+        m.useHeld = cmd.use
+
+        // Where it wants to go, in the world.
+        let fwd = float2(-sin(m.yaw), -cos(m.yaw)), right = float2(cos(m.yaw), -sin(m.yaw))
+        var wish = fwd * cmd.forward + right * cmd.strafe
+        if length(wish) > 1 { wish = normalize(wish) }
+        let running = cmd.sprint && cmd.forward > 0.3
+        var target = wish * (running ? Mech.runSpeed : Mech.walkSpeed) * (ready ? 1 : 0)
+        // Jump dashes, the way it is going (or straight ahead), while there is a charge.
+        if cmd.jump && !s.motion.jumpHeld && ready && m.dashes >= 1 && m.dashT <= 0 {
+            m.dashes -= 1
+            m.dashT = Mech.dashTime
+            m.dashDir = length(wish) > 0.1 ? normalize(wish) : fwd
+            onSound?(.move(.land, m.pos, own: s === player))
+        }
+        s.motion.jumpHeld = cmd.jump
+        if m.dashT > 0 {
+            m.dashT -= dt
+            target = m.dashDir * Mech.dashSpeed
+        }
+        let accel: Float = m.dashT > 0 ? 200 : 28
+        var v = float2(m.vel.x, m.vel.z)
+        let dv = target - v
+        let most = accel * dt
+        v += length(dv) > most ? normalize(dv) * most : dv
+        m.vel.x = v.x
+        m.vel.z = v.y
+        moveMech(m, dt: dt)
+
+        // The legs walk the way it moves, turning to face that way (or away, walking backwards).
+        if m.speed > 0.6 {
+            var moveYaw = atan2(-m.vel.x, -m.vel.z)
+            if cos(wrapAngle(moveYaw - m.yaw)) < -0.2 { moveYaw += .pi }
+            m.legYaw += wrapAngle(moveYaw - m.legYaw) * Swift.min(1, dt * 5)
+            m.stride += m.speed * .pi / (2 * Mech.strideHalf(m.speed)) * dt
+        } else {
+            // Standing, the legs come round under the body when it has turned too far, and the feet settle.
+            let twist = wrapAngle(m.yaw - m.legYaw)
+            if abs(twist) > 0.9 { m.legYaw += twist * Swift.min(1, dt * 3) }
+            let rest = (m.stride / .pi).rounded() * .pi
+            m.stride += (rest - m.stride) * Swift.min(1, dt * 6)
+        }
+        if m.stride > 1000 { m.stride -= 2 * .pi * 159 }
+
+        // The pilot rides in the cockpit, out of reach of bullets but there for everything else.
+        let p = pose(of: m)
+        let seat = cockpit(of: m, p)
+        s.pos = seat - float3(0, Body.standEye, 0)
+        s.vel = m.vel
+        s.onGround = true
+        s.crouch = 0
+        s.scoped = false
+
+        // The cannon spins up while the trigger is held and fires once it is up to speed, until it is too hot.
+        m.firing = cmd.fire && ready
+        m.spin = m.firing ? Swift.min(1, m.spin + dt / Mech.spinUp) : Swift.max(0, m.spin - dt / (Mech.spinUp * 2))
+        m.barrels += m.spin * dt * 40
+        m.gunCool = Swift.max(0, m.gunCool - dt)
+        if m.firing && m.spin >= 1 && !m.overheated {
+            while m.gunCool <= 0 {
+                m.gunCool += Mech.gunInterval
+                fireMechGun(s, m, p)
+                m.heat += Mech.heatPerShot
+                if m.heat >= 1 {
+                    m.overheated = true
+                    break
+                }
+            }
+        } else {
+            cool(m, dt)
+            m.gunCool = Swift.max(m.gunCool, 0)
+        }
+        // A salvo of rockets on the grenade key or the sights key, a rocket at a time.
+        if (cmd.grenade || cmd.scopeToggle) && ready && m.rocketCool <= 0 && m.salvoLeft == 0 {
+            m.salvoLeft = Mech.salvo
+            m.salvoT = 0
+            m.rocketCool = Mech.rocketReload
+        }
+        if m.salvoLeft > 0 {
+            m.salvoT -= dt
+            if m.salvoT <= 0 {
+                m.salvoT = Mech.salvoGap
+                m.salvoLeft -= 1
+                fireRocket(s, m, p)
+            }
+        }
+    }
+
+    /// Moves it by its velocity: up steps lower than `step`, down to the ground, sliding along walls.
+    private func moveMech(_ m: Mech, dt: Float) {
+        let r = Mech.radius
+        func blocked(_ p: float3) -> Bool { mechBlocked(p) }
+        func ground(_ p: float3) -> Float { mechGround(p) }
+        let move = float3(m.vel.x, 0, m.vel.z) * dt
+        // In pieces no longer than a quarter metre, so it can't step through something thin.
+        let n = Swift.max(1, Int((length(move) / 0.25).rounded(.up)))
+        for _ in 0..<n {
+            let part = move / Float(n)
+            var next = m.pos + part
+            if blocked(next) {
+                // Along a wall: each way alone.
+                let alongX = m.pos + float3(part.x, 0, 0), alongZ = m.pos + float3(0, 0, part.z)
+                if !blocked(alongX) { next = alongX; m.vel.z = 0 } else if !blocked(alongZ) { next = alongZ; m.vel.x = 0 } else {
+                    m.vel.x = 0
+                    m.vel.z = 0
+                    m.dashT = 0
+                    break
+                }
+            }
+            // On the edge of the map, as for anyone.
+            if let k = world.keepIn {
+                next.x = simd_clamp(next.x, k.min.x + r, k.max.x - r)
+                next.z = simd_clamp(next.z, k.min.z + r, k.max.z - r)
+            }
+            m.pos.x = next.x
+            m.pos.z = next.z
+            let g = ground(m.pos)
+            if g >= m.pos.y - 0.05 {
+                m.pos.y = g
+                m.vel.y = 0
+            }
+        }
+        // Falling off something, or down a slope steeper than it walks.
+        let g = ground(m.pos)
+        if m.pos.y > g + 0.02 {
+            m.vel.y -= Body.gravity * dt
+            m.pos.y = Swift.max(g, m.pos.y + m.vel.y * dt)
+            if m.pos.y <= g { m.vel.y = 0 }
+        }
+    }
+
+    /// Whether a mech standing at `p` would be in something big: a wall, a building, the hillside. What is smaller
+    /// across than `Mech.trample` (posts, trunks, kiosks, every prop) it walks through, and what is lower than its step
+    /// it walks over.
+    func mechBlocked(_ p: float3) -> Bool {
+        let r = Mech.radius
+        let box = AABB(min: p + float3(-r, Mech.step, -r), max: p + float3(r, Mech.height, r))
+        if let k = world.keepIn, !(p.x - r >= k.min.x && p.x + r <= k.max.x && p.z - r >= k.min.z && p.z + r <= k.max.z) { return true }
+        var hit = false
+        world.eachSolid(x0: box.min.x, x1: box.max.x, z0: box.min.z, z1: box.max.z) { s in
+            guard !hit, s.overlaps(box) else { return }
+            if Swift.max(s.max.x - s.min.x, s.max.z - s.min.z) >= Mech.trample { hit = true }
+        }
+        return hit
+    }
+
+    /// The ground under a mech: the land, or the top of something big it stands on (not a car or a crate).
+    func mechGround(_ p: float3) -> Float {
+        var y = world.terrain?.height(p.x, p.z) ?? 0
+        let r = Mech.radius * 0.5
+        let top = p.y + Mech.step + 0.1
+        world.eachSolid(x0: p.x - r, x1: p.x + r, z0: p.z - r, z1: p.z + r) { s in
+            guard s.max.y <= top, s.max.y > y, p.x + r > s.min.x, p.x - r < s.max.x, p.z + r > s.min.z, p.z - r < s.max.z,
+                  Swift.max(s.max.x - s.min.x, s.max.z - s.min.z) >= Mech.trample else { return }
+            y = s.max.y
+        }
+        return y
+    }
+
+    // MARK: guns
+
+    /// Where a pilot is aiming: what the middle of their view meets.
+    func mechAim(_ m: Mech) -> float3 {
+        let v = Mech.view(of: m, yaw: m.yaw, pitch: m.pitch)
+        let far: Float = 400
+        let hit = world.shotCast(origin: v.pivot, dir: v.forward, maxT: far)
+        var best = hit?.t ?? far
+        for t in soldiers where t.alive && t.mechID == nil && !t.kit.aboard {
+            if let (d, _) = hitTest(t, origin: v.pivot, dir: v.forward, maxT: best) { best = d }
+        }
+        for o in mechs where o !== m && o.landed {
+            if let d = mechHit(o, origin: v.pivot, dir: v.forward, maxT: best) { best = d }
+        }
+        return v.pivot + v.forward * best
+    }
+
+    /// Where a ray first meets a mech, within `maxT`.
+    func mechHit(_ m: Mech, origin o: float3, dir d: float3, maxT: Float) -> Float? {
+        // Nowhere near it.
+        let middle = m.shownPos + float3(0, Mech.height * 0.5, 0)
+        guard length(o + d * Swift.max(dot(middle - o, d), 0) - middle) < 4.5 * Mech.size else { return nil }
+        var best: Float?
+        for c in m.shapes(pose(of: m)) {
+            if let t = rayCapsule(origin: o, dir: d, a: c.a, b: c.b, r: c.r), t < (best ?? maxT) { best = t }
+        }
+        return best
+    }
+
+    private func fireMechGun(_ s: Soldier, _ m: Mech, _ p: Mech.Pose) {
+        let muzzle = m.gunMuzzle(p)
+        let aim = mechAim(m)
+        var dir = normalize(aim - muzzle)
+        // A little scatter, more as it heats.
+        let spread = Mech.gunSpread * (1 + m.heat)
+        let side = normalize(cross(dir, float3(0, 1, 0)))
+        let up = cross(side, dir)
+        dir = normalize(dir + side * randf(-spread, spread) + up * randf(-spread, spread))
+        traceMechShot(s, m, from: muzzle, dir: dir, soldierDamage: Mech.gunDamage, mechDamage: Mech.gunVsMech, weapon: "Mech cannon")
+        onSound?(.shot(.machineGun, muzzle, own: s === player))
+        noiseEvents.append((muzzle, s.team, 0))
+    }
+
+    /// A shell from a mech's cannon: the first thing in its way takes it.
+    private func traceMechShot(_ s: Soldier, _ m: Mech, from o: float3, dir: float3, soldierDamage: Float, mechDamage: Float, weapon: String) {
+        let maxT: Float = 350
+        let wall = world.shotCast(origin: o, dir: dir, maxT: maxT)
+        var best = wall?.t ?? maxT
+        var victim: Soldier?
+        var zone = 1
+        for t in soldiers where t.alive && t.mechID == nil && !t.kit.aboard && isEnemy(t, s) {
+            if let (d, z) = hitTest(t, origin: o, dir: dir, maxT: best) {
+                best = d
+                victim = t
+                zone = z
+            }
+        }
+        var struck: Mech?
+        for other in mechs where other !== m && other.landed && other.squad != s.squad {
+            if let d = mechHit(other, origin: o, dir: dir, maxT: best) {
+                best = d
+                struck = other
+                victim = nil
+            }
+        }
+        let end = o + dir * best
+        if Mech.debug { print(String(format: "mech shot from (%.1f %.1f %.1f) dir (%.2f %.2f %.2f) %.1f m: %@", o.x, o.y, o.z, dir.x, dir.y, dir.z, best, victim.map { "soldier \($0.id)" } ?? struck.map { _ in "mech" } ?? (wall != nil ? "wall" : "nothing"))) }
+        effects.addTracer(from: o, to: end)
+        onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(WeaponKind.machineGun.rawValue), muzzle: o, end: end))
+        if let other = struck {
+            damageMech(other, mechDamage, by: s, at: end)
+        } else if let v = victim {
+            var dmg = soldierDamage * (zone == 0 ? Mech.gunHead : zone == 2 ? 0.8 : 1)
+            hurtByMech(v, &dmg, by: s, weapon: weapon, headshot: zone == 0)
+            effects.addHitSmoke(at: end, dir: -dir, headshot: zone == 0)
+            onNetEvent?(.hitSmoke(pos: end, dir: -dir, headshot: zone == 0))
+        } else if let h = wall {
+            effects.addImpact(at: h.position, normal: h.normal, metal: h.isMetal)
+            onNetEvent?(.impact(pos: h.position, normal: h.normal, metal: h.isMetal))
+        }
+    }
+
+    /// Damage to a soldier from a mech's guns: through their shield, knocking them down or killing them.
+    func hurtByMech(_ v: Soldier, _ dmg: inout Float, by s: Soldier, weapon: String, headshot: Bool) {
+        v.lastHitFrom = s.pos
+        v.hurtFlash = 1
+        onNetEvent?(.hurt(victim: UInt8(clamping: v.id), from: s.pos))
+        onNetEvent?(.hitConfirm(shooter: UInt8(clamping: s.id), headshot: headshot))
+        if s === player {
+            hitMarker = 0.22
+            hitMarkerHead = headshot
+            onSound?(.hitConfirm(headshot: headshot))
+        }
+        if v.kit.downed {
+            hurtDowned(v, dmg, by: s, weapon: weapon, headshot: headshot)
+            return
+        }
+        let before = dmg
+        dmg = royaleAbsorb(v, dmg)
+        s.credit(damage: before - dmg + Swift.min(dmg, Swift.max(v.health, 0)), headshot: headshot)
+        v.health -= dmg
+        v.brain?.notifyHit(by: s)
+        if v.health <= 0 { fall(v, by: s, weapon: weapon, headshot: headshot) }
+    }
+
+    private func fireRocket(_ s: Soldier, _ m: Mech, _ p: Mech.Pose) {
+        let muzzle = m.rocketMuzzle(p)
+        let aim = mechAim(m)
+        var dir = normalize(aim - muzzle)
+        let side = normalize(cross(dir, float3(0, 1, 0)))
+        dir = normalize(dir + side * randf(-0.02, 0.02) + float3(0, randf(-0.01, 0.015), 0))
+        projectiles.append(Projectile(pos: muzzle, vel: dir * Mech.rocketSpeed, shooter: s.id, mech: m.id))
+        onSound?(.grenadePin)
+        onNetEvent?(.rocket(kind: 0, pos: muzzle, vel: dir * Mech.rocketSpeed, target: 255))
+    }
+
+    private func updateRockets(dt: Float) {
+        guard !projectiles.isEmpty else { return }
+        var keep: [Projectile] = []
+        for var r in projectiles {
+            r.life -= dt
+            steer(&r, dt: dt)
+            let step = r.vel * dt
+            let len = length(step)
+            let dir = step / Swift.max(len, 1e-5)
+            var t = world.shotCast(origin: r.pos, dir: dir, maxT: len)?.t
+            for s in soldiers where s.alive && s.id != r.shooter && s.mechID == nil && !s.kit.aboard {
+                if let (d, _) = hitTest(s, origin: r.pos, dir: dir, maxT: t ?? len) { t = d }
+            }
+            for m in mechs where m.id != r.mech && m.landed {
+                if let d = mechHit(m, origin: r.pos, dir: dir, maxT: t ?? len) { t = d }
+            }
+            if let d = t {
+                projectileBlast(r, at: r.pos + dir * Swift.max(d - 0.1, 0))
+                continue
+            }
+            r.pos += step
+            if r.life <= 0 {
+                projectileBlast(r, at: r.pos)
+                continue
+            }
+            keep.append(r)
+        }
+        projectiles = keep
+    }
+
+    /// Falling, for a grenade, and turning toward the mech it is locked onto, for a homing rocket. The same on every
+    /// Mac, so the ones drawn on a client fly where the host's do.
+    func steer(_ r: inout Projectile, dt: Float) {
+        r.vel.y -= Body.gravity * r.kind.gravity * dt
+        guard let id = r.target, let m = mechs.first(where: { $0.id & 255 == id & 255 }), m.landed else { return }
+        let aim = m.pos + float3(0, Mech.hipHeight + Mech.waist + 0.9 * Mech.size, 0) - r.pos
+        let speed = length(r.vel)
+        guard speed > 1, length(aim) > 0.5 else { return }
+        let have = r.vel / speed, want = normalize(aim)
+        let angle = acos(simd_clamp(dot(have, want), -1, 1))
+        let turn = Swift.min(angle, Launchers.homingTurn * dt)
+        guard angle > 1e-4 else { return }
+        let axis = cross(have, want)
+        let dir = length(axis) > 1e-5 ? simd_quatf(angle: turn, axis: normalize(axis)).act(have) : want
+        r.vel = dir * speed
+    }
+
+    /// One going off: soldiers and mechs round it hurt by how close they are, if nothing solid is between.
+    private func projectileBlast(_ r: Projectile, at p: float3) {
+        presentGrenadeBlast(at: p)
+        onNetEvent?(.grenadeBlast(id: UInt16.max, pos: p, flash: false))
+        guard let owner = soldier(r.shooter) else { return }
+        let (R, soldierDamage, mechDamage) = r.kind.blast
+        let weapon = r.kind == .mechRocket ? "Mech rockets" : r.kind == .rocket ? "ROCKET LAUNCHER" : "GRENADE LAUNCHER"
+        for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && (v === owner || isEnemy(v, owner)) {
+            let exposed = [v.chest, v.headCenter, v.pos + float3(0, 0.3, 0)].filter { world.lineOfSight(p, $0) }
+            guard let d = exposed.map({ length($0 - p) }).min(), d < R else { continue }
+            var dmg = soldierDamage * pow(1 - d / R, 1.2) * (v === owner ? 0.5 : 1)
+            hurtByMech(v, &dmg, by: owner, weapon: weapon, headshot: false)
+        }
+        blastMechs(at: p, by: owner, radius: R, damage: mechDamage)
+    }
+
+    // MARK: damage
+
+    /// Mechs of other squads caught in a blast: hurt by how close it was to their body.
+    func blastMechs(at p: float3, by owner: Soldier, radius: Float, damage: Float) {
+        for m in mechs where m.landed && m.squad != owner.squad {
+            let p0 = pose(of: m)
+            let d = m.shapes(p0).map { c -> Float in
+                let ab = c.b - c.a
+                let t = simd_clamp(dot(p - c.a, ab) / Swift.max(dot(ab, ab), 1e-4), 0, 1)
+                return Swift.max(0, length(p - (c.a + ab * t)) - c.r)
+            }.min() ?? .greatestFiniteMagnitude
+            if d < radius { damageMech(m, damage * (1 - 0.6 * d / radius), by: owner, at: p) }
+        }
+    }
+
+    /// Takes damage, and is wrecked at none left: it blows up and throws its pilot clear.
+    func damageMech(_ m: Mech, _ amount: Float, by s: Soldier?, at p: float3) {
+        guard m.health > 0 else { return }
+        m.health -= amount
+        m.hurtFlash = 1
+        if let s, s === player {
+            hitMarker = 0.22
+            hitMarkerHead = false
+            onSound?(.hitConfirm(headshot: false))
+        }
+        if let s { onNetEvent?(.hitConfirm(shooter: UInt8(clamping: s.id), headshot: false)) }
+        effects.addImpact(at: p, normal: normalize(p - (m.pos + float3(0, 3, 0))), metal: true)
+        onNetEvent?(.impact(pos: p, normal: float3(0, 1, 0), metal: true))
+        if let pilot = m.pilot.flatMap(soldier) { pilot.lastHitFrom = s?.pos ?? p; pilot.hurtFlash = Swift.max(pilot.hurtFlash, 0.4) }
+        guard m.health <= 0 else { return }
+        wreckMech(m, by: s)
+    }
+
+    func wreckMech(_ m: Mech, by s: Soldier?) {
+        let centre = m.pos + float3(0, 3, 0)
+        effects.addExplosion(at: centre)
+        onSound?(.explosion(centre))
+        if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - centre) / 40)) }
+        if let pilot = m.pilot.flatMap(soldier) { leaveMech(pilot, m, ejected: true) }
+        if let s, s.squad != m.squad { pay(s, 1000, .kill) }
+        onNetEvent?(.mechWrecked(id: UInt8(truncatingIfNeeded: m.id), pos: centre))
+        mechs.removeAll { $0 === m }
+    }
+}

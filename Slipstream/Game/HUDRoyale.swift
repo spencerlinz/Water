@@ -28,7 +28,7 @@ extension HUD {
         } else {
             stageText = "RING \(r.stage + 1) CLOSES IN  \(clock(r.timeToNextEvent()))"
         }
-        let alive = game.soldiers.filter(\.alive).count
+        let alive = game.soldiers.filter { $0.alive && !$0.npc }.count
         ui.rect(W * 0.5 - 230, 14, 460, 58, dim)
         ui.text(stageText, W * 0.5, 20, size: 22, color: r.shrinking ? float4(1, 0.55, 0.35, 1) : white, align: .center)
         let standing = r.solo ? "ALIVE \(alive)    KILLS \(p.kills)" : "SQUADS \(r.squadsLeft)    ALIVE \(alive)    KILLS \(p.kills)"
@@ -55,9 +55,11 @@ extension HUD {
             drawSquadAndVitals(ui, r, p, cameraYaw: cameraYaw)
             if p.kit.downed {
                 drawDowned(ui, p)
+            } else if let m = game.mech(piloting: p) {
+                drawMech(ui, m)
             } else {
                 drawRoyaleKit(ui, p)
-                if !drawRevivePrompt(ui, p) { drawLootPrompt(ui, r, p) }
+                if !drawRevivePrompt(ui, p) && !drawMechPrompt(ui, p) { drawLootPrompt(ui, r, p) }
             }
         }
         if p.alive && !p.kit.aboard {
@@ -376,6 +378,79 @@ extension HUD {
         return true
     }
 
+    // MARK: mechs
+
+    /// A rocket launcher up to the eye: brackets that close in on the crosshair as it locks onto a mech.
+    private func drawLock(_ ui: UIBatch, _ p: Soldier) {
+        guard p.scoped, p.adsT >= 0.9 else { return }
+        let cx = ui.size.x * 0.5, cy = ui.size.y * 0.5
+        guard let id = p.lockMech, let m = game.mech(id) else {
+            ui.text("NO LOCK", cx, cy + 70, size: 14, color: float4(1, 1, 1, 0.5), align: .center)
+            return
+        }
+        let f = saturate(p.lockT / Launchers.lockTime)
+        let locked = f >= 1
+        let color = locked ? float4(1, 0.3, 0.25, 1) : float4(1, 0.85, 0.35, 0.9)
+        let r = 90 - 50 * f
+        for (sx, sy) in [(Float(-1), Float(-1)), (1, -1), (1, 1), (-1, 1)] {
+            let x = cx + sx * r, y = cy + sy * r
+            ui.rect(sx < 0 ? x : x - 18, y - 1.5, 18, 3, color)
+            ui.rect(x - 1.5, sy < 0 ? y : y - 18, 3, 18, color)
+        }
+        let d = Int(length(m.pos - p.pos))
+        ui.text(locked ? "LOCKED  \(d) M" : "LOCKING", cx, cy + r + 14, size: 16, color: color, align: .center)
+    }
+
+    /// Beside a mech that is theirs to take: how to get in. Or theirs on its way down.
+    private func drawMechPrompt(_ ui: UIBatch, _ p: Soldier) -> Bool {
+        let cx = ui.size.x * 0.5, y = ui.size.y * 0.58
+        let text: String
+        if game.mechToBoard(p) != nil {
+            text = "\(inputName(.use))  PILOT MECH"
+        } else if let m = game.ownMech(p), !m.landed {
+            text = "MECH INBOUND  \(String(format: "%.0f", m.dropT.rounded(.up)))"
+        } else {
+            return false
+        }
+        let w = ui.measure(text, size: 20) + 34
+        ui.rect(cx - w * 0.5, y, w, 34, dim)
+        ui.rect(cx - w * 0.5, y, 4, 34, float4(1, 0.7, 0.25, 1))
+        ui.text(text, cx, y + 6, size: 20, align: .center)
+        return true
+    }
+
+    /// In a mech: its armour, its dashes, the cannon's heat and the rockets, and the keys for them.
+    private func drawMech(_ ui: UIBatch, _ m: Mech) {
+        let W = ui.size.x, H = ui.size.y
+        let x = W * 0.5 - 260, y = H - 96
+        ui.rect(x, y, 520, 78, dim)
+        let frac = saturate(m.health / Mech.maxHealth)
+        let hull = frac > 0.35 ? float4(1, 0.78, 0.3, 1) : float4(1, 0.35, 0.25, 0.75 + 0.25 * sin(pulse * 8))
+        ui.text("MECH", x + 14, y + 8, size: 16, color: float4(1, 1, 1, 0.7))
+        ui.text("\(Int(m.health.rounded(.up)))", x + 506, y + 4, size: 22, color: hull, align: .right)
+        ui.rect(x + 14, y + 30, 492, 12, float4(1, 1, 1, 0.12))
+        ui.rect(x + 14, y + 30, 492 * frac, 12, hull)
+        // Dashes: two pips that fill as they come back.
+        ui.text("\(inputName(.jump))  DASH", x + 14, y + 52, size: 13, color: float4(1, 1, 1, 0.7))
+        for k in 0..<Int(Mech.dashCharges) {
+            let f = saturate(m.dashes - Float(k))
+            ui.rect(x + 100 + Float(k) * 34, y + 54, 28, 10, float4(1, 1, 1, 0.15))
+            ui.rect(x + 100 + Float(k) * 34, y + 54, 28 * f, 10, f >= 1 ? float4(0.45, 0.8, 1, 1) : float4(0.45, 0.8, 1, 0.5))
+        }
+        // The cannon's heat.
+        ui.text("CANNON", x + 190, y + 52, size: 13, color: m.overheated ? float4(1, 0.4, 0.3, 1) : float4(1, 1, 1, 0.7))
+        ui.rect(x + 252, y + 54, 110, 10, float4(1, 1, 1, 0.15))
+        ui.rect(x + 252, y + 54, 110 * saturate(m.heat), 10, m.overheated ? float4(1, 0.35, 0.25, 1) : float4(1, 0.65 - 0.4 * m.heat, 0.3, 1))
+        // The rockets.
+        let ready = m.rocketCool <= 0
+        let rockets = ready ? "\(inputName(.grenade))  ROCKETS" : "ROCKETS \(Int(m.rocketCool.rounded(.up)))"
+        ui.text(rockets, x + 506, y + 52, size: 13, color: ready ? float4(1, 0.85, 0.35, 1) : float4(1, 1, 1, 0.45), align: .right)
+        ui.text("\(inputName(.sprint)) RUN    \(inputName(.use)) CLIMB OUT", W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
+        if m.embarkT < 1 {
+            ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+        }
+    }
+
     private func shieldColor(_ plate: Int) -> float4 {
         [float4(0.5, 0.5, 0.5, 1), float4(0.92, 0.92, 0.92, 1), float4(0.35, 0.65, 1, 1), float4(0.75, 0.4, 1, 1)][Swift.min(Swift.max(plate, 0), 3)]
     }
@@ -395,9 +470,13 @@ extension HUD {
         ui.rect(W - 324, y, 300, 54, dim)
         let w = p.weapon
         ui.text(w.name, W - 312, y + 16, size: 17, color: float4(1, 1, 1, 0.8))
-        let mag = p.mag[p.slot]
-        ui.text("\(mag)", W - 104, y + 4, size: 40, color: mag <= p.magazineSize / 4 ? float4(1, 0.45, 0.35, 1) : white, align: .right)
-        ui.text("/ \(p.kit.ammo[AmmoType.of(w.kind).rawValue])", W - 96, y + 19, size: 20, color: float4(1, 1, 1, 0.65))
+        // A grenade launcher fires the frags carried; a rocket launcher shows the one loaded and the rockets carried.
+        let mag = w.kind == .grenadeLauncher ? p.grenades : p.mag[p.slot]
+        let low = w.kind.isLauncher ? mag == 0 : mag <= p.magazineSize / 4
+        ui.text("\(mag)", W - 104, y + 4, size: 40, color: low ? float4(1, 0.45, 0.35, 1) : white, align: .right)
+        let spare = w.kind == .grenadeLauncher ? "FRAGS" : "/ \(p.kit.ammo[AmmoType.of(w.kind).rawValue])"
+        ui.text(spare, W - 96, y + 19, size: 20, color: float4(1, 1, 1, 0.65))
+        if w.kind == .rocketLauncher { drawLock(ui, p) }
         var iy = y - 26
         if p.grenades > 0 {
             ui.text("\(inputName(.fragSlot))  FRAG x\(p.grenades)", W - 28, iy, size: 14, color: float4(1, 1, 1, 0.6), align: .right)

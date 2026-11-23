@@ -11,6 +11,8 @@ by its shape before its colour.
     med pack         a white hard first-aid case with a green cross on the lid
     shield cell      a metal-capped cylinder with a lit blue charge window
     shield pack      a heavy battery block with a lit blue charge bar and a strap handle
+    cash             a strapped stack of greenish banknotes with a few loose ones fanned on top, built 1.6 times real
+                     size so it is noticed on the ground
 
 Usage: python3 -I Tools/build_loot.py <project root>
 
@@ -23,7 +25,7 @@ import os
 import sys
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.abspath(sys.argv[1])
 SIZE = 1024
@@ -105,7 +107,9 @@ def rbox(m, centre, size, radius, uv, seg=3):
     inner = h - r
 
     def ts(axis):
-        lo = [-h[axis] + r * (1 - math.sin(math.pi / 2 * k / seg)) for k in range(seg + 1)]
+        # From the edge (-h) in round the bevel to where the flat begins (-h + r), then out the other side. (In the
+        # other order the rows fold back on themselves and every bevel strip comes out inside out.)
+        lo = [-h[axis] + r * (1 - math.sin(math.pi / 2 * k / seg)) for k in range(seg, -1, -1)]
         return lo + [-x for x in reversed(lo)]
 
     for name, (axis, sign, ua, va) in FACES.items():
@@ -522,6 +526,134 @@ def shield_pack():
     write("loot_battery", m, a)
 
 
+# MARK: cash
+
+PAPER = lin(158, 174, 148)
+PAPER_BACK = lin(146, 168, 138)
+INK = lin(46, 80, 58)
+INK_DARK = lin(28, 40, 34)
+STRAP = lin(206, 168, 62)
+
+
+def cash():
+    """A brick of banknotes in a paper strap, a few loose notes fanned on top. Built 1.6 times real size: loot is
+    otherwise at its real size, and cash should be seen from a distance."""
+    m, a = Mesh(), Atlas()
+    face, back, edge, strap = (0, 0, 1, 0.5), (0, 0.5, 0.6, 1), (0.6, 0.5, 1, 0.75), (0.6, 0.75, 0.76, 1)
+    S = 1.6
+    L, W, H = 0.156 * S, 0.066 * S, 0.045 * S
+
+    # The face of a note: pale green-grey paper, a fine printed border, wavy lathe-work, an oval vignette in the middle,
+    # a seal either side and the value in each corner. Generic: no real portrait or wording.
+    a.fill(face, PAPER, 0.86, 0.0, grain=0.05, blotch=0.06, seed=100)
+
+    def lathework(d, w, h):
+        d.rectangle([12, 12, w - 13, h - 13], outline=255, width=3)
+        d.rectangle([44, 44, w - 45, h - 45], outline=255, width=2)
+        for i in range(5):
+            for y0 in (28, h - 29):
+                d.line([(x, y0 + 9 * math.sin(x * 0.05 + i * 1.25)) for x in range(16, w - 16, 3)], fill=255, width=1)
+            for x0 in (28, w - 29):
+                d.line([(x0 + 9 * math.sin(y * 0.05 + i * 1.25), y) for y in range(16, h - 16, 3)], fill=255, width=1)
+        # A faint field of fine wavy lines over the whole note, and rosettes behind the corners' values.
+        for y0 in range(56, h - 56, 9):
+            d.line([(x, y0 + 3 * math.sin(x * 0.11 + y0 * 0.3)) for x in range(50, w - 50, 4)], fill=110, width=1)
+        for cx, cy in ((w * 0.12, h * 0.2), (w * 0.88, h * 0.2), (w * 0.12, h * 0.8), (w * 0.88, h * 0.8)):
+            for k in range(14):
+                t0 = k * math.pi / 7
+                d.line([(cx + (40 + 14 * math.sin(6 * t + t0)) * math.cos(t), cy + (40 + 14 * math.sin(6 * t + t0)) * math.sin(t))
+                        for t in np.linspace(0, 2 * math.pi, 90)], fill=255, width=1)
+    a.drawn(face, lathework, INK, 0.8, 0.0, blur=0.7)
+
+    def vignette(d, w, h):
+        cx, cy, rx, ry = w * 0.5, h * 0.5, w * 0.12, h * 0.33
+        for k in range(0, int(ry * 2), 5):
+            y = cy - ry + k
+            half = rx * math.sqrt(max(0.0, 1 - ((y - cy) / ry) ** 2))
+            d.line([(cx - half, y), (cx + half, y)], fill=150, width=2)
+        d.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], outline=255, width=5)
+        # A head-and-shoulders bust, an anonymous engraving: shaded in fine lines, not a solid shape.
+        d.ellipse([cx - rx * 0.34, cy - ry * 0.6, cx + rx * 0.34, cy + ry * 0.02], fill=210)
+        d.chord([cx - rx * 0.8, cy + ry * 0.02, cx + rx * 0.8, cy + ry * 1.3], 180, 360, fill=210)
+        for k in range(int(cx - rx), int(cx + rx), 4):
+            d.line([(k, cy - ry * 0.65), (k + 6, cy + ry * 0.68)], fill=120, width=1)
+    a.drawn(face, vignette, INK_DARK, 0.8, 0.0, blur=0.8)
+
+    def seals(d, w, h):
+        cx, cy, r = w * 0.24, h * 0.52, h * 0.13
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=255, width=6)
+        d.ellipse([cx - r * 0.55, cy - r * 0.55, cx + r * 0.55, cy + r * 0.55], fill=255)
+    a.drawn(face, seals, INK_DARK, 0.8, 0.0, blur=0.8)
+
+    def green_seal(d, w, h):
+        cx, cy, r = w * 0.76, h * 0.52, h * 0.13
+        d.polygon([(cx + r * (1.0 if k % 2 else 0.86) * math.cos(k * math.pi / 24), cy + r * (1.0 if k % 2 else 0.86) * math.sin(k * math.pi / 24))
+                   for k in range(48)], outline=255, width=4)
+        d.ellipse([cx - r * 0.5, cy - r * 0.5, cx + r * 0.5, cy + r * 0.5], outline=255, width=5)
+        font = ImageFont.load_default(size=int(h * 0.15))
+        for x, y in ((w * 0.12, h * 0.2), (w * 0.88, h * 0.2), (w * 0.12, h * 0.8), (w * 0.88, h * 0.8)):
+            d.text((x, y), "100", fill=255, font=font, anchor="mm")
+        small = ImageFont.load_default(size=int(h * 0.06))
+        d.text((w * 0.3, h * 0.25), "K 41087263 B", fill=255, font=small, anchor="mm")
+        d.text((w * 0.7, h * 0.78), "K 41087263 B", fill=255, font=small, anchor="mm")
+        d.text((w * 0.5, h * 0.9), "ONE HUNDRED", fill=255, font=ImageFont.load_default(size=int(h * 0.08)), anchor="mm")
+    a.drawn(face, green_seal, INK, 0.8, 0.0, blur=0.6)
+
+    # The back: greener all over, a framed vignette of a columned building and a big value.
+    a.fill(back, PAPER_BACK, 0.86, 0.0, grain=0.05, blotch=0.06, seed=101)
+
+    def back_print(d, w, h):
+        d.rectangle([10, 10, w - 11, h - 11], outline=255, width=8)
+        for i in range(0, w, 7):
+            d.line([(i, 22), (i + 30, h - 22)], fill=110, width=1)
+        cx, cy = w * 0.42, h * 0.5
+        d.ellipse([cx - w * 0.26, cy - h * 0.3, cx + w * 0.26, cy + h * 0.3], outline=255, width=6)
+        d.rectangle([cx - w * 0.17, cy + h * 0.08, cx + w * 0.17, cy + h * 0.16], fill=255)
+        d.polygon([(cx - w * 0.18, cy - h * 0.08), (cx, cy - h * 0.2), (cx + w * 0.18, cy - h * 0.08)], fill=255)
+        for k in range(7):
+            x = cx - w * 0.14 + k * w * 0.0467
+            d.rectangle([x - 4, cy - h * 0.07, x + 4, cy + h * 0.08], fill=255)
+        d.text((w * 0.84, h * 0.5), "100", fill=255, font=ImageFont.load_default(size=int(h * 0.2)), anchor="mm")
+    a.drawn(back, back_print, INK, 0.8, 0.0, blur=0.7)
+
+    # The stack's sides: hundreds of paper edges, each a slightly different shade.
+    a.fill(edge, lin(176, 188, 164), 0.9, 0.0, grain=0.04, blotch=0.04, seed=102)
+    x0, y0, x1, y1 = [int(round(v * SIZE)) for v in edge]
+    layers = RNG.random(y1 - y0)
+    a.colour[y0:y1, x0:x1] *= (0.82 + 0.22 * layers)[:, None, None]
+    a.colour[y0:y1, x0:x1, 1] *= 1.02
+
+    # The strap: mustard paper, two printed rules and its value, running round the stack.
+    a.fill(strap, STRAP, 0.8, 0.0, grain=0.05, blotch=0.05, seed=103)
+
+    def strap_print(d, w, h):
+        d.line([(w * 0.14, 0), (w * 0.14, h)], fill=255, width=3)
+        d.line([(w * 0.86, 0), (w * 0.86, h)], fill=255, width=3)
+        label = Image.new("L", (h, w), 0)
+        ImageDraw.Draw(label).text((h / 2, w / 2), "$10,000", fill=255, font=ImageFont.load_default(size=int(w * 0.42)), anchor="mm")
+        d.bitmap((0, 0), label.rotate(90, expand=True), fill=255)
+    a.drawn(strap, strap_print, lin(70, 45, 20), 0.75, 0.0, blur=0.6)
+
+    def note_uv(face_name, u, v):
+        if face_name == "+y":
+            return region_uv(face)(u, v)
+        if face_name == "-y":
+            return region_uv(back)(u, v)
+        return region_uv(edge)(u, 1 - v)
+
+    # The brick of notes, and the strap round its middle standing a hair proud.
+    rbox(m, (0, H / 2, 0), (L, H, W), 0.002 * S, note_uv, seg=2)
+    rbox(m, (0.006 * S, H / 2, 0), (0.032 * S, H + 0.0016 * S, W + 0.0016 * S), 0.0012 * S,
+         lambda f, u, v: region_uv(strap)(u, v), seg=2)
+    # Loose notes fanned out on top, each a thin sheet turned a little further round.
+    T = 0.0011 * S
+    for k, (turn, dx, dz) in enumerate(((0.12, 0.010, -0.003), (-0.22, -0.014, 0.006), (0.38, 0.022, 0.008))):
+        start = len(m.p)
+        rbox(m, (0, 0, 0), (L, T, W), 0.0004 * S, note_uv, seg=1)
+        m.transform(start, translate(dx * S, H + 0.0016 * S + T * (k + 0.5), dz * S) @ rot_y(turn))
+    write("loot_cash", m, a)
+
+
 def main():
     ammo_can("loot_ammo_light", 0.27, 0.095, 0.17, lin(72, 78, 52), [(0.08, 0.20)], AMBER, 1)
     ammo_can("loot_ammo_heavy", 0.31, 0.155, 0.19, lin(58, 62, 44), [(0.06, 0.15), (0.20, 0.29)], TEAL, 9)
@@ -533,6 +665,7 @@ def main():
     med_pack()
     shield_cell()
     shield_pack()
+    cash()
 
 
 if __name__ == "__main__":

@@ -98,6 +98,10 @@ final class Game {
     var nextWorldWeaponId: UInt16 = 0
     /// Frag grenades in the air or on the ground.
     var thrownGrenades: [ThrownGrenade] = []
+    /// Royale: the mechs bought this match (`Mech.swift`), the rockets they have fired, and the last mech's number.
+    var mechs: [Mech] = []
+    var projectiles: [Projectile] = []
+    var mechSerial = 0
     var nextGrenadeId: UInt16 = 0
     var statsGrenades = 0
     var statsFlashed = 0
@@ -738,7 +742,7 @@ final class Game {
             if s.isPlayer && !playerAutopilot {
                 cmd = playerCmd ?? UserCmd(yaw: s.yaw, pitch: s.pitch)
             } else {
-                cmd = s.brain?.think(game: self, dt: dt) ?? UserCmd(yaw: s.yaw, pitch: s.pitch)
+                cmd = s.npc ? npcThink(s, dt: dt) : s.brain?.think(game: self, dt: dt) ?? UserCmd(yaw: s.yaw, pitch: s.pitch)
             }
             s.hurtFlash = Swift.max(0, s.hurtFlash - dt * 2)
             if !s.alive {
@@ -810,6 +814,16 @@ final class Game {
                 if cmd.jump && role != .client, let r = royale, r.phase == .dropship { leaveShip(s, r) }
                 return
             }
+            // In a mech: it is the mech that moves and shoots. A client is shown where the host has it.
+            if let m = mech(piloting: s) {
+                if role == .client { return }
+                if s.kit.downed {
+                    leaveMech(s, m, ejected: false)
+                } else {
+                    mechSimulate(s, m, cmd: cmd, dt: dt)
+                    return
+                }
+            }
             let before = royaleBefore(s, cmd: &cmd, dt: dt)
             if s.kit.downed {
                 downedCommand(&cmd)
@@ -822,6 +836,7 @@ final class Game {
             let heldUse = cmd.use
             let reviving = reviveStep(s, cmd: &cmd, dt: dt)
             move(s, cmd: cmd, dt: dt)
+            if !mechs.isEmpty { pushOutOfMechs(s) }
             if s.kit.using == nil && !reviving { weaponLogic(s, cmd: cmd, dt: dt) }
             let pressedUse = heldUse && !s.useWasHeld && !reviving
             s.useWasHeld = heldUse
@@ -911,6 +926,12 @@ final class Game {
 
         // Aim down the sights (or through the scope). Asked for while reloading, the sights come up when it's done.
         if cmd.scopeToggle { s.scoped.toggle() }
+        // A launcher fires what it fires its own way (`Launchers.swift`).
+        let held = s.weapon
+        if held.kind.isLauncher {
+            launcherLogic(s, held, cmd: cmd, dt: dt)
+            return
+        }
 
         if s.reloadT > 0 {
             s.reloadT -= dt
@@ -1031,11 +1052,20 @@ final class Game {
         var best = wall?.t ?? maxRange
         var victim: Soldier?
         var zone = 0
-        for t in soldiers where t.alive && isEnemy(t, s) && !t.kit.aboard {
+        for t in soldiers where t.alive && isEnemy(t, s) && !t.kit.aboard && t.mechID == nil {
             if let (d, z) = hitTest(t, origin: origin, dir: dir, maxT: best) {
                 best = d
                 victim = t
                 zone = z
+            }
+        }
+        // A mech in the way takes it, its pilot safe inside.
+        var struckMech: Mech?
+        for m in mechs where m.landed && m.squad != s.squad {
+            if let d = mechHit(m, origin: origin, dir: dir, maxT: best) {
+                best = d
+                struckMech = m
+                victim = nil
             }
         }
         let end = origin + dir * best
@@ -1061,7 +1091,11 @@ final class Game {
         effects.addTracer(from: muzzle, to: end)
         onNetEvent?(.shot(soldier: UInt8(s.id), weapon: UInt8(w.kind.rawValue), muzzle: muzzle, end: end))
 
-        if let v = victim {
+        if let m = struckMech {
+            let royaleStats = mode == .royale ? w.royale : nil
+            damageMech(m, (royaleStats?.damage ?? w.damage) * GunMods.damageScales[mods(of: s, firing: w).barrel] * Mech.smallArms, by: s, at: end)
+            onSound?(.impact(end, metal: true))
+        } else if let v = victim {
             applyDamage(v, from: s, weapon: w, zone: zone, distance: best, dir: dir)
             effects.addHitSmoke(at: end, dir: -dir, headshot: zone == 0)
             onSound?(.hit(end))
@@ -1174,7 +1208,13 @@ final class Game {
         statsKills += 1
         // In a territory match everyone carries their class's kit: none of it is left lying about to pick up.
         if mode == .charge { dropOnDeath(v) }
-        onNetEvent?(.kill(killer: s.map { Int8($0.id) } ?? -1, victim: UInt8(v.id), weapon: weapon, headshot: headshot))
+        onNetEvent?(.kill(killer: s.map { Int8(truncatingIfNeeded: $0.id) } ?? -1, victim: UInt8(v.id), weapon: weapon, headshot: headshot))
+        // One of the map's own people: no reward, record or feed, only what they leave on the ground.
+        if v.npc {
+            if s === player { onSound?(.kill) }
+            if mode == .royale { royaleDeath(v, by: s) }
+            return
+        }
         if let s = s, s !== v {
             s.kills += 1
             if isEnemy(s, v) { s.creditKill() }

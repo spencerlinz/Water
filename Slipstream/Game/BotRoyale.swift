@@ -458,6 +458,8 @@ extension BotBrain {
     private func lootValue(_ item: LootItem) -> Float {
         switch item.type {
         case .gun:
+            // Launchers are for people fighting mechs.
+            if item.gun.isLauncher { return 0 }
             let def = WeaponDef.def(item.gun)
             if def.isHandgun { return me.sidearm == .pistol && item.gun != .pistol ? 4 : 0 }
             if me.primary == nil { return 10 }
@@ -480,7 +482,12 @@ extension BotBrain {
             if (c == .cell || c == .battery) && me.kit.plate == 0 && me.kit.consumables[c.rawValue] >= 2 { return 0 }
             return me.kit.consumables[c.rawValue] < c.carryMax ? (me.primary == nil ? 1.5 : 3) : 0
         case .frag:
-            return me.grenades < 2 ? 1.5 : 0
+            return me.grenades < 3 ? 1.5 : 0
+        case .rockets:
+            return 0
+        case .cash:
+            // Money buys plates, heals and a mech: worth a short way round, more the more there is.
+            return 2 + Swift.min(Float(item.count) / 150, 4)
         }
     }
 
@@ -492,7 +499,7 @@ extension BotBrain {
         case .marksman: return 3
         case .carbine, .rifle: return 4
         case .machineGun: return 5
-        case .frag: return 0
+        case .frag, .rocketLauncher, .grenadeLauncher: return 0
         }
     }
 

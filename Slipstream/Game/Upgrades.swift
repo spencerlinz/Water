@@ -174,7 +174,7 @@ extension WeaponDef {
         case .machineGun: return float3(0.10, 0.138, 0)
         case .pistol: return float3(0.05, 0.071, 0)
         case .heavyPistol: return float3(0.075, 0.096, 0)
-        case .marksman, .frag: return nil
+        case .marksman, .frag, .rocketLauncher, .grenadeLauncher: return nil
         }
     }
 

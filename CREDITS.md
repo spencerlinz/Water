@@ -44,8 +44,17 @@ The sights a gun can be fitted with at a buy station (`Assets/models/optic_*`: h
 the handgun's small red dot) are modelled and textured from scratch by `Tools/build_optics.py`, and are CC0.
 
 The battle royale's loot on the ground (`Assets/models/loot_*`: the ammo cans, the marksman cartridges, the three shield
-plates, the patch kit, the med pack, the shield cell and the shield pack) is modelled and textured from scratch by
+plates, the patch kit, the med pack, the shield cell, the shield pack and the cash) is modelled and textured from scratch by
 `Tools/build_loot.py`, and is CC0.
+
+The piloted mech (`Assets/models/mech_*`: its pelvis, cockpit hull, thigh, shin, foot, the chaingun arm and its barrels,
+and the rocket-pod arm, with `mech_parts.json` saying where their joints are) is original work, modelled and textured
+from scratch by `Tools/build_mech.py`, and is CC0.
+
+The two anti-mech shoulder weapons and their rounds (`Assets/models/rocket_launcher/`, `Assets/models/grenade_launcher/`,
+`Assets/models/rocket_projectile/`, `Assets/models/launcher_grenade/`: an 84 mm recoilless launcher with its fire-control
+sight, a six-shot revolver 40 mm grenade launcher with its reflex sight, the rocket and the grenade in flight) are
+original work, modelled and textured from scratch by `Tools/build_launchers.py`, and are CC0.
 
 Sound effects are synthesized in code at launch (`Strike/Engine/Audio.swift`).
 

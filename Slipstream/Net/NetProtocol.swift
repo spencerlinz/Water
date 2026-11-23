@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 39
+    static let version: UInt8 = 40
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -476,7 +476,7 @@ struct SoldierState: Equatable {
     var mantleTime: Float = 0
     var mantleToY: Float = 0
     var eyeDrop: Float = 0
-    var ammo: [UInt16] = [0, 0, 0]
+    var ammo: [UInt16] = [0, 0, 0, 0]
     var consumables: [UInt8] = [0, 0, 0, 0]
     var plate: UInt8 = 0
     var shield: Float = 0
@@ -506,7 +506,7 @@ struct SoldierState: Equatable {
     static let flagFlashInHand: UInt8 = 128
 
     func encodedSize(full: Bool) -> Int {
-        116 + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
+        118 + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
     }
 
     /// Names and outfits never change mid-round, so they are only sent in `full` snapshots.
@@ -553,7 +553,7 @@ struct SoldierState: Equatable {
         w.f32(mantleTime)
         w.f32(mantleToY)
         w.u8(UInt8(simd_clamp(eyeDrop, 0, 0.5) * 500))
-        for i in 0..<3 { w.u16(i < ammo.count ? ammo[i] : 0) }
+        for i in 0..<4 { w.u16(i < ammo.count ? ammo[i] : 0) }
         for i in 0..<4 { w.u8(i < consumables.count ? consumables[i] : 0) }
         w.u8(plate)
         w.u8(UInt8(simd_clamp(shield, 0, 255)))
@@ -616,7 +616,7 @@ struct SoldierState: Equatable {
         mantleTime = r.f32()
         mantleToY = r.f32()
         eyeDrop = Float(r.u8()) / 500
-        ammo = (0..<3).map { _ in r.u16() }
+        ammo = (0..<4).map { _ in r.u16() }
         consumables = (0..<4).map { _ in r.u8() }
         plate = r.u8()
         shield = Float(r.u8())
@@ -674,6 +674,10 @@ enum NetEvent: Equatable {
     /// Royale: knocked down (not killed), and back on their feet.
     case knock(knocker: Int8, victim: UInt8, weapon: String, headshot: Bool)
     case revive(reviver: UInt8, victim: UInt8)
+    /// Royale: a mech has hit the ground; a rocket left a mech's pod; a mech was wrecked.
+    case mechLanded(id: UInt8, pos: float3)
+    case rocket(kind: UInt8, pos: float3, vel: float3, target: UInt8)
+    case mechWrecked(id: UInt8, pos: float3)
 
     func encode(_ w: inout ByteWriter) {
         switch self {
@@ -747,6 +751,12 @@ enum NetEvent: Equatable {
             w.u8(31); w.i8(k); w.u8(v); w.string(weapon); w.bool(headshot)
         case let .revive(m, v):
             w.u8(32); w.u8(m); w.u8(v)
+        case let .mechLanded(id, pos):
+            w.u8(33); w.u8(id); w.vec(pos)
+        case let .rocket(kind, pos, vel, target):
+            w.u8(34); w.u8(kind); w.vec(pos); w.vec(vel); w.u8(target)
+        case let .mechWrecked(id, pos):
+            w.u8(35); w.u8(id); w.vec(pos)
         }
     }
 
@@ -827,6 +837,15 @@ enum NetEvent: Equatable {
             let k = r.i8(), v = r.u8(), wp = r.string(), h = r.bool()
             self = .knock(knocker: k, victim: v, weapon: wp, headshot: h)
         case 32: self = .revive(reviver: r.u8(), victim: r.u8())
+        case 33:
+            let i = r.u8(), p = r.vec()
+            self = .mechLanded(id: i, pos: p)
+        case 34:
+            let k = r.u8(), p = r.vec(), v = r.vec(), t = r.u8()
+            self = .rocket(kind: k, pos: p, vel: v, target: t)
+        case 35:
+            let i = r.u8(), p = r.vec()
+            self = .mechWrecked(id: i, pos: p)
         default: return nil
         }
         if !r.ok { return nil }
@@ -1073,6 +1092,7 @@ struct RoyaleNet: Equatable {
     var damage: Float = 0
     var squadsLeft: UInt8 = 0
     var winner: Int8 = -1
+    var mechs: [MechNet] = []
 
     func encode(_ w: inout ByteWriter) {
         w.u32(UInt32(truncatingIfNeeded: seed))
@@ -1084,6 +1104,8 @@ struct RoyaleNet: Equatable {
         w.f32(fromCenter.x); w.f32(fromCenter.y); w.f32(fromRadius)
         w.f32(nextCenter.x); w.f32(nextCenter.y); w.f32(nextRadius)
         w.f32(damage); w.u8(squadsLeft); w.i8(winner); w.u8(players)
+        w.u8(UInt8(clamping: mechs.count))
+        for m in mechs.prefix(255) { m.encode(&w) }
     }
 
     init() {}
@@ -1097,6 +1119,49 @@ struct RoyaleNet: Equatable {
         fromCenter = float2(r.f32(), r.f32()); fromRadius = r.f32()
         nextCenter = float2(r.f32(), r.f32()); nextRadius = r.f32()
         damage = r.f32(); squadsLeft = r.u8(); winner = r.i8(); players = r.u8()
+        for _ in 0..<Int(r.u8()) { mechs.append(MechNet(&r)) }
+    }
+}
+
+/// A mech as the host sends it, in the royale's state: enough to draw and pose it, and for its pilot's screen.
+struct MechNet: Equatable {
+    var id: UInt8 = 0
+    var owner: UInt8 = 0
+    var squad: UInt8 = 0
+    /// Its pilot's soldier, or 255 for empty.
+    var pilot: UInt8 = 255
+    var pos = float3.zero
+    var vel = float3.zero
+    var yaw: Float = 0
+    var pitch: Float = 0
+    var legYaw: Float = 0
+    var health: UInt16 = 0
+    var dropT: Float = 0
+    var stride: Float = 0
+    /// 1 firing, 2 too hot.
+    var flags: UInt8 = 0
+    /// Dashes in hundredths, heat and the climb in from 0 to 255, the rockets' reload in twentieths of a second.
+    var dashes: UInt8 = 0
+    var heat: UInt8 = 0
+    var embark: UInt8 = 0
+    var rocketCool: UInt8 = 0
+
+    func encode(_ w: inout ByteWriter) {
+        w.u8(id); w.u8(owner); w.u8(squad); w.u8(pilot)
+        w.vec(pos); w.vec(vel)
+        w.f32(yaw); w.f32(pitch); w.f32(legYaw)
+        w.u16(health); w.f32(dropT); w.f32(stride)
+        w.u8(flags); w.u8(dashes); w.u8(heat); w.u8(embark); w.u8(rocketCool)
+    }
+
+    init() {}
+
+    init(_ r: inout ByteReader) {
+        id = r.u8(); owner = r.u8(); squad = r.u8(); pilot = r.u8()
+        pos = r.vec(); vel = r.vec()
+        yaw = r.f32(); pitch = r.f32(); legYaw = r.f32()
+        health = r.u16(); dropT = r.f32(); stride = r.f32()
+        flags = r.u8(); dashes = r.u8(); heat = r.u8(); embark = r.u8(); rocketCool = r.u8()
     }
 }
 

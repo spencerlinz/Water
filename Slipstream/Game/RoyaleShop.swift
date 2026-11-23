@@ -20,6 +20,10 @@ extension Royale {
 /// What a buy station sells. The raw values are what `Game.buy` and the network carry.
 enum RoyaleShopItem: Int, CaseIterable {
     case betterPlate = 32, rechargeShield, medpack, battery, frag, ammo
+    /// A mech, dropped in front of the station (`Mech.swift`), on a map that has them.
+    case mech
+    /// What fights one: a rocket launcher (loaded, with two rockets more), two rockets, a grenade launcher.
+    case rocketLauncher, rockets, grenadeLauncher
 
     static let platePrices = [0, 400, 900, 1600]
     static let rechargePrice = 300
@@ -48,6 +52,35 @@ extension Game {
             if let (p, yaw) = found, !r.stations.contains(where: { length($0.pos - p) < 60 }) {
                 r.stations.append(BuyStation(pos: p, yaw: yaw))
             }
+        }
+        // More between the places, on a map that asks for them: one on open ground every so far, where none is near.
+        let spacing = royaleRules.stationSpacing
+        guard spacing > 0 else { return }
+        let L = r.layout.playable
+        var z = L.min.z + spacing * 0.5
+        while z < L.max.z {
+            var x = L.min.x + spacing * 0.5
+            while x < L.max.x {
+                let c = float2(x, z)
+                defer { x += spacing }
+                guard !r.stations.contains(where: { length(float2($0.pos.x, $0.pos.z) - c) < spacing * 0.6 }) else { continue }
+                for k in 0..<50 {
+                    let a = Float(k) * 2.39996, d = Float(k) * 3.5
+                    let q = c + float2(cos(a), sin(a)) * d
+                    guard let p = openGround(q) else { continue }
+                    // Facing the way with the most room in front, of the four.
+                    let yaws: [Float] = [0, .pi / 2, .pi, -.pi / 2]
+                    let yaw = yaws.max { a, b in
+                        let fa = float3(sin(a), 0, cos(a)), fb = float3(sin(b), 0, cos(b))
+                        let ra = world.raycast(origin: p + float3(0, 1.2, 0), dir: fa, maxT: 20)?.t ?? 20
+                        let rb = world.raycast(origin: p + float3(0, 1.2, 0), dir: fb, maxT: 20)?.t ?? 20
+                        return ra < rb
+                    } ?? 0
+                    r.stations.append(BuyStation(pos: p, yaw: yaw))
+                    break
+                }
+            }
+            z += spacing
         }
     }
 
@@ -111,8 +144,19 @@ extension Game {
                      s.kit.plate > 0 && s.kit.shield < s.kit.maxShield))
         rows.append((.medpack, "MED PACK", 300, "Full health. Carry 2.", s.kit.consumables[Consumable.medpack.rawValue] < Consumable.medpack.carryMax))
         rows.append((.battery, "SHIELD BATTERY", 350, "Full shield. Carry 2.", s.kit.consumables[Consumable.battery.rawValue] < Consumable.battery.carryMax))
-        rows.append((.frag, "FRAG GRENADE", 200, "Carry 3.", s.grenades < 3))
+        rows.append((.frag, "FRAG GRENADE", 200, "Carry \(Royale.fragCarry).", s.grenades < Royale.fragCarry))
         let gun: WeaponKind? = s.slot == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)
+        if royaleRules.mechs {
+            let mine = ownMech(s) != nil || s.mechID != nil
+            rows.append((.mech, "MECH", Mech.price, mine ? "Yours is still standing." : "Falls from the sky in front of the station. Use to climb in.",
+                         canBuyMech(s)))
+            let rockets = s.kit.ammo[AmmoType.rocket.rawValue]
+            rows.append((.rocketLauncher, "ROCKET LAUNCHER", WeaponDef.rocketLauncher.price,
+                         s.primary == .rocketLauncher ? "You have one." : "Locks onto a mech, sights up. Comes with 3 rockets.", s.primary != .rocketLauncher))
+            rows.append((.rockets, "ROCKETS x2", 500, "Carry \(AmmoType.rocket.carryMax).", rockets < AmmoType.rocket.carryMax))
+            rows.append((.grenadeLauncher, "GRENADE LAUNCHER", WeaponDef.grenadeLauncher.price,
+                         s.primary == .grenadeLauncher ? "You have one." : "Fires the frags you carry.", s.primary != .grenadeLauncher))
+        }
         if let g = gun {
             let a = AmmoType.of(g)
             rows.append((.ammo, "\(a.loot.name.uppercased())", RoyaleShopItem.ammoPrice, "A box of rounds for the gun in hand.", s.kit.ammo[a.rawValue] < a.carryMax))
@@ -138,6 +182,20 @@ extension Game {
             s.kit.consumables[Consumable.battery.rawValue] += 1
         case .frag:
             s.grenades += 1
+        case .mech:
+            guard callMech(for: s) != nil else { return false }
+        case .rocketLauncher, .grenadeLauncher:
+            let kind: WeaponKind = item == .rocketLauncher ? .rocketLauncher : .grenadeLauncher
+            // The gun it takes the place of goes down at their feet.
+            if let old = s.primary, let r = royale {
+                r.addLoot(LootItem(type: .gun, gun: old, pos: s.pos + float3(0.4, 0.05, 0)))
+            }
+            s.equip(kind, mag: kind == .rocketLauncher ? 1 : 0, reserve: 0)
+            if kind == .rocketLauncher {
+                s.kit.ammo[AmmoType.rocket.rawValue] = Swift.min(AmmoType.rocket.carryMax, s.kit.ammo[AmmoType.rocket.rawValue] + 2)
+            }
+        case .rockets:
+            s.kit.ammo[AmmoType.rocket.rawValue] = Swift.min(AmmoType.rocket.carryMax, s.kit.ammo[AmmoType.rocket.rawValue] + 2)
         case .ammo:
             guard let g = s.slot == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil) else { return false }
             let a = AmmoType.of(g)

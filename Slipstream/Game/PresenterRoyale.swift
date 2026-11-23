@@ -239,6 +239,10 @@ struct LootLook {
         case .cell: return "loot_cell"
         case .battery: return "loot_battery"
         case .frag: return "frag_grenade"
+        case .cash: return "loot_cash"
+        case .rockets:
+            let made = FileManager.default.fileExists(atPath: AssetPath.root.appendingPathComponent("models/rocket_projectile/rocket_projectile.gltf").path)
+            return made ? "rocket_projectile" : "loot_ammo_heavy"
         }
     }
 

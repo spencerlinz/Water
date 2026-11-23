@@ -95,7 +95,89 @@ extension Game {
         n.damage = r.damage
         n.squadsLeft = UInt8(clamping: r.squadsLeft)
         n.winner = Int8(clamping: r.winnerSquad ?? -1)
+        n.mechs = mechs.map { m in
+            var x = MechNet()
+            x.id = UInt8(truncatingIfNeeded: m.id)
+            x.owner = UInt8(clamping: m.owner)
+            x.squad = UInt8(clamping: m.squad)
+            x.pilot = m.pilot.map { UInt8(clamping: $0) } ?? 255
+            x.pos = m.pos
+            x.vel = m.vel
+            x.yaw = m.yaw
+            x.pitch = m.pitch
+            x.legYaw = m.legYaw
+            x.health = UInt16(clamping: Int(m.health.rounded(.up)))
+            x.dropT = m.dropT
+            x.stride = m.stride
+            x.flags = (m.firing ? 1 : 0) | (m.overheated ? 2 : 0)
+            x.dashes = UInt8(clamping: Int(m.dashes * 100))
+            x.heat = UInt8(clamping: Int(m.heat * 255))
+            x.embark = UInt8(clamping: Int(m.embarkT * 255))
+            x.rocketCool = UInt8(clamping: Int(m.rocketCool * 20))
+            return x
+        }
         return n
+    }
+
+    /// On a client: the mechs as the host has them, eased toward between snapshots (`clientStepMechs`).
+    func applyMechNet(_ list: [MechNet]) {
+        let ids = Set(list.map { Int($0.id) })
+        mechs.removeAll { !ids.contains($0.id & 255) }
+        for n in list {
+            let m: Mech
+            if let known = mechs.first(where: { $0.id & 255 == Int(n.id) }) {
+                m = known
+            } else {
+                m = Mech(id: Int(n.id), owner: Int(n.owner), squad: Int(n.squad), at: n.pos, yaw: n.yaw)
+                m.legYaw = n.legYaw
+                m.stride = n.stride
+                mechs.append(m)
+            }
+            m.netPos = n.pos
+            if length(m.pos - n.pos) > 6 { m.pos = n.pos }
+            m.vel = n.vel
+            m.pilot = n.pilot == 255 ? nil : Int(n.pilot)
+            // The pilot here turns it themselves; everyone else's is the host's word.
+            if m.pilot == nil || m.pilot != player?.id {
+                m.yaw = n.yaw
+                m.pitch = n.pitch
+            }
+            m.legYaw = n.legYaw
+            if abs(n.stride - m.stride) > 1.5 { m.stride = n.stride } else { m.stride += (n.stride - m.stride) * 0.3 }
+            m.health = Float(n.health)
+            m.dropT = n.dropT
+            m.firing = n.flags & 1 != 0
+            m.overheated = n.flags & 2 != 0
+            m.dashes = Float(n.dashes) / 100
+            m.heat = Float(n.heat) / 255
+            m.embarkT = Float(n.embark) / 255
+            m.rocketCool = Float(n.rocketCool) / 20
+        }
+        for s in soldiers { s.mechID = mechs.first { $0.pilot == s.id }?.id }
+    }
+
+    /// On a client, each frame: mechs move on at the speed they were going, eased onto where the host has them; their
+    /// guns spin; rockets fly on until they meet something.
+    func clientStepMechs(dt: Float) {
+        for m in mechs {
+            if m.dropT > 0 { m.dropT = Swift.max(0, m.dropT - dt) }
+            m.pos += m.vel * dt
+            if let target = m.netPos { m.pos += (target + m.vel * 0.05 - m.pos) * Swift.min(1, dt * 10) }
+            if m.speed > 0.6 { m.stride += m.speed * .pi / (2 * Mech.strideHalf(m.speed)) * dt }
+            m.spin = m.firing ? Swift.min(1, m.spin + dt / Mech.spinUp) : Swift.max(0, m.spin - dt / (Mech.spinUp * 2))
+            m.barrels += m.spin * dt * 40
+            m.hurtFlash = Swift.max(0, m.hurtFlash - dt * 3)
+        }
+        // What is in the air here is only to be seen: the host decides where it goes off.
+        projectiles = projectiles.compactMap { r in
+            var r = r
+            r.life -= dt
+            steer(&r, dt: dt)
+            let step = r.vel * dt
+            if r.life <= 0 || world.shotCast(origin: r.pos, dir: normalize(step), maxT: length(step)) != nil { return nil }
+            r.pos += step
+            return r
+        }
     }
 
     /// On a client: the same match the host set up from this seed, loot and all. Who everyone is comes with the
@@ -133,6 +215,7 @@ extension Game {
         r.damage = n.damage
         r.squadsLeft = Int(n.squadsLeft)
         r.winnerSquad = n.winner >= 0 ? Int(n.winner) : nil
+        applyMechNet(n.mechs)
         if r.phase == .ended && !wasEnded, let winner = r.winnerSquad, let me = player {
             showRoyaleResult(r, winner: winner, me: me, placement: Swift.max(me.kit.placement, 2))
         }

@@ -140,7 +140,9 @@ final class Presenter {
     /// its bounds: the airframe on its fuselage axis, the propeller on its hub.
     lazy var dropshipModel = renderer.models.model("dropship")
     lazy var dropshipProp = renderer.models.model("dropship_prop")
-    private let lightSamples = hemisphereSamples(14)
+    let lightSamples = hemisphereSamples(14)
+    /// The mech's parts (`Tools/build_mech.py`), or nil before they are made: then it is drawn as blocks.
+    lazy var mechLook = MechLook.load(renderer.models)
 
     /// The camera's field of view in first person and while spectating, in degrees from the top of the screen to the
     /// bottom, the way Battlefield measures it. The gun in hand has its own, so it stays the same size whatever this is.
@@ -1702,7 +1704,7 @@ final class Presenter {
     private var spectateCandidates: [Soldier] {
         let first = teammatesFirst
         guard game.role == .offline else { return first }
-        return first + game.soldiers.filter { s in s.alive && !first.contains { $0 === s } }
+        return first + game.soldiers.filter { s in s.alive && !s.npc && !first.contains { $0 === s } }
     }
 
     /// Moves to the next or previous person to watch, cutting short the look at the player's own body.
@@ -1869,6 +1871,18 @@ final class Presenter {
             pitch = asin(to.y)
             firstPerson = false
             viewer = nil
+        } else if cameraSoldierOverride == nil, player.alive, let m = game.mech(piloting: player) {
+            // Piloting a mech: from behind and above it, over its shoulder, pulled in where something is in the way.
+            let v = Mech.view(of: m, yaw: player.yaw, pitch: player.pitch)
+            var back = length(v.eye - v.pivot)
+            if let h = game.world.raycast(origin: v.pivot, dir: -v.forward, maxT: back + 0.3) { back = Swift.max(h.t - 0.3, 1.5) }
+            eye = v.pivot - v.forward * back
+            yaw = player.yaw
+            pitch = player.pitch
+            firstPerson = false
+            viewer = nil
+            speedFov = damp(speedFov, saturate((m.speed - 9) / 20) * 8, 5, dt)
+            targetFov += speedFov
         } else if let v = viewer, firstPerson {
             // Watching through a remote player's eyes on the host goes by where they are drawn, like their body.
             eye = v.viewEye + ((v.anim.drawnPos ?? v.pos) - v.pos)
@@ -1899,7 +1913,8 @@ final class Presenter {
             let raised = v.scoped && v.reloadT <= 0 && v.drawT <= 0 && v.grenadeInHand == 0 && v.throwT <= 0 && !v.kit.downed
             adsPose = raised ? Swift.min(1, adsPose + dt / aim.time) : Swift.max(0, adsPose - dt / (aim.time * 0.8))
             if v.scoped && v.weapon.hasScope && v.grenadeInHand == 0 && v.throwT <= 0 {
-                targetFov = 17
+                // The rocket launcher's sight magnifies less: a mech fills it.
+                targetFov = v.weapon.kind == .rocketLauncher ? 34 : 17
             } else {
                 // A 2x or 3x red dot brings the whole view in by just that much, the sight's frame still round the
                 // middle of it as at 1x; iron sights and 1x sights narrow it a little.
@@ -1995,7 +2010,7 @@ final class Presenter {
         f.exposure = game.map.environment.exposure
 
         // Soldiers --------------------------------------------------------------------------
-        for s in shownSoldiers {
+        for s in shownSoldiers where s.mechID == nil {
             // Soldiers walk through each other, and in a crowd the camera ends up inside a teammate's head. Enemies stay
             // visible however close they are: nobody should get shot by someone they can't see.
             let onTopOfCamera = firstPerson && s.team == viewer?.team && length(float2(s.pos.x - eye.x, s.pos.z - eye.z)) < 0.75
@@ -2098,9 +2113,10 @@ final class Presenter {
             if white > f.flash.w { f.flash = float4(1, 1, 1, white) }
         }
         addRoyale(f)
+        addMechs(f)
     }
 
-    private func addFlash(to list: inout [ParticleVertex], at p: float3, size: Float, right: float3, up: float3,
+    func addFlash(to list: inout [ParticleVertex], at p: float3, size: Float, right: float3, up: float3,
                           color: float4 = float4(7, 4.4, 1.8, 0)) {
         let r = right * size, u = up * size
         func v(_ x: float3, _ a: Float, _ b: Float) -> ParticleVertex {
@@ -2336,7 +2352,7 @@ struct Spring3 {
     }
 }
 
-private extension float3 {
+extension float3 {
     /// World axis of a yaw/pitch camera: 0 = right, 1 = up.
     init(view yaw: Float, axis: Int, pitch: Float) {
         let f = viewForward(yaw: yaw, pitch: pitch)

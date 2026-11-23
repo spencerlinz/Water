@@ -11,6 +11,11 @@ enum Team: Int {
 enum WeaponKind: Int, CaseIterable {
     /// The raw value indexes `WeaponDef.all`. `rifle` is the attackers' AK, `carbine` the defenders' M4.
     case pistol = 0, rifle, marksman, carbine, smg, heavyPistol, machineGun, frag
+    /// Battle royale, on a map with mechs: a shoulder-fired launcher whose rockets home on a mech it has locked onto,
+    /// and a six-shot launcher that fires the frag grenades its carrier has (`Launchers.swift`).
+    case rocketLauncher, grenadeLauncher
+
+    var isLauncher: Bool { self == .rocketLauncher || self == .grenadeLauncher }
 }
 
 struct WeaponDef {
@@ -151,6 +156,10 @@ struct WeaponDef {
         case .machineGun:
             return Grip(right: Hold(center: float3(-0.005, 0, 0), fingers: float3(0.951, -0.309, -0.18), thumb: float3(0.309, 0.951, 0), shape: .onGrip),
                         left: WeaponDef.underneath(0.032, across: -0.013))
+        case .rocketLauncher, .grenadeLauncher:
+            // Both hands closed round grips: the pistol grip, leaning back, and the upright foregrip ahead of it.
+            return Grip(right: Hold(center: float3(0, 0, 0), fingers: float3(0.974, -0.225, -0.18), thumb: float3(0.225, 0.974, 0), shape: .onThickGrip),
+                        left: Hold(center: float3(0, 0, 0), fingers: float3(0.96, 0, 0.28), thumb: float3(0, 1, 0), shape: .onThickGrip))
         case .marksman:
             // No pistol grip: the hand takes the narrow wrist of the stock, thumb over the top.
             return Grip(right: Hold(center: float3(-0.115, 0.006, -0.006), fingers: float3(0.95, -0.22, -0.2), thumb: float3(0.34, 0.94, 0), shape: .onGrip),
@@ -246,13 +255,19 @@ struct WeaponDef {
         case .frag:
             return Aim(time: 0.2, zoom: 1, spread: 1, moveSpread: 1, heat: 1, kick: 1, pattern: .legs([], loop: 1),
                        walk: 1, sight: .zero, eyeRelief: 0.3)
+        case .rocketLauncher:
+            return Aim(time: 0.45, zoom: 0.6, spread: 1, moveSpread: 1, heat: 1, kick: 1, pattern: .legs([(1, 0, 1.0)], loop: 1),
+                       walk: 0.45, sight: WeaponDef.launcherSights.rocket, eyeRelief: 0.07)
+        case .grenadeLauncher:
+            return Aim(time: 0.3, zoom: 0.75, spread: 1, moveSpread: 1, heat: 1, kick: 1, pattern: .legs([(1, 0, 1.0)], loop: 1),
+                       walk: 0.55, sight: WeaponDef.launcherSights.grenade, eyeRelief: 0.19)
         }
     }
 
     /// The sight is a scope with its own view in place of the gun in hand.
-    var hasScope: Bool { kind == .marksman }
+    var hasScope: Bool { kind == .marksman || kind == .rocketLauncher }
 
-    static let all: [WeaponDef] = [pistol, rifle, marksman, carbine, smg, heavyPistol, machineGun, frag]
+    static let all: [WeaponDef] = [pistol, rifle, marksman, carbine, smg, heavyPistol, machineGun, frag, rocketLauncher, grenadeLauncher]
     static func def(_ k: WeaponKind) -> WeaponDef { all[k.rawValue] }
 
     /// Each team's assault rifle: the AK for attackers, the M4 for defenders.
@@ -362,6 +377,39 @@ struct WeaponDef {
         support: float3(0, -0.01, -0.035),
         viewOffset: float3(0.12, -0.11, -0.40), viewYaw: 0.1)
 
+    /// The launchers' sights, in weapon space (measured from their models, `Tools/build_launchers.py`).
+    static let launcherSights = (rocket: float3(-0.2705, 0.2385, 0), grenade: float3(0.0682, 0.3105, 0))
+
+    /// One rocket at a time, reloaded by hand; its numbers are the rocket's (`Launchers.swift`), not a bullet's.
+    static let rocketLauncher = WeaponDef(
+        kind: .rocketLauncher, name: "ROCKET LAUNCHER", model: "rocket_launcher",
+        damage: 0, headMultiplier: 1, rangeFalloff: 0,
+        interval: 2.6, automatic: false, magazine: 1, reserve: 0,
+        reloadTime: 2.6, drawTime: 1.1, price: 1800,
+        spreadBase: 0, spreadMove: 0, heatPerShot: 0, heatMax: 0, kick: 0.06,
+        moveScale: 0.8, killReward: 250,
+        modelScale: 1.0,
+        modelRotation: .identity,
+        gripOffset: float3(0.2005, 0.06, 0),
+        muzzle: float3(0.3545, 0.126, 0),
+        support: float3(0.207, 0.008, 0),
+        viewOffset: float3(0.2, -0.3, -0.3), viewYaw: 0.05, viewPitch: 0.02)
+
+    /// Six frags as fast as the trigger is pulled, lobbed and going off where they land.
+    static let grenadeLauncher = WeaponDef(
+        kind: .grenadeLauncher, name: "GRENADE LAUNCHER", model: "grenade_launcher",
+        damage: 0, headMultiplier: 1, rangeFalloff: 0,
+        interval: 0.55, automatic: false, magazine: 6, reserve: 0,
+        reloadTime: 3, drawTime: 0.8, price: 1400,
+        spreadBase: 0, spreadMove: 0, heatPerShot: 0, heatMax: 0, kick: 0.04,
+        moveScale: 0.85, killReward: 250,
+        modelScale: 1.0,
+        modelRotation: .identity,
+        gripOffset: float3(-0.1117, 0.0595, 0),
+        muzzle: float3(0.4842, 0.2165, 0),
+        support: float3(0.3292, 0.1125, 0),
+        viewOffset: float3(0.19, -0.25, -0.42), viewYaw: 0.07, viewPitch: 0.03)
+
     static let marksman = WeaponDef(
         kind: .marksman, name: "M62 MARKSMAN", model: "bolt_action_rifle_7_62",
         damage: 118, headMultiplier: 3, rangeFalloff: 0.005,
@@ -456,6 +504,15 @@ final class Soldier {
     /// Royale: the squad they fight for, and what they carry.
     var squad = 0
     var kit = RoyaleKit()
+    /// Royale: one of the map's own people, not a player: they hold a place, fight whoever comes close, and carry cash
+    /// (`RoyaleNPC.swift`). They are in no squad and nobody counts them toward who is left.
+    var npc = false
+    var npcMind = NPCMind()
+    /// Royale: the mech they are in (`Game.mechs` id), if any.
+    var mechID: Int?
+    /// Royale, a rocket launcher up to the eye: the mech it is locking onto, and for how long (`Launchers.swift`).
+    var lockMech: Int?
+    var lockT: Float = 0
 
     var pos = float3.zero
     var vel = float3.zero

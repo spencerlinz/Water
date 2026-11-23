@@ -30,9 +30,11 @@ struct TitleCard {
     /// When it comes in and goes, in seconds from the start of its cut (`to` nil: the end of the cut).
     var from: Float = 0
     var to: Float?
+    /// How far down the screen its middle is, 0 to 1: out of the way of what the shot is of.
+    var height: Float = 0.5
 
-    static func slam(_ text: String, sub: String = "", from: Float = 0, to: Float? = nil) -> TitleCard {
-        TitleCard(text: text, sub: sub, style: .slam, from: from, to: to)
+    static func slam(_ text: String, sub: String = "", from: Float = 0, to: Float? = nil, height: Float = 0.5) -> TitleCard {
+        TitleCard(text: text, sub: sub, style: .slam, from: from, to: to, height: height)
     }
     static func black(_ text: String, sub: String = "", from: Float = 0, to: Float? = nil) -> TitleCard {
         TitleCard(text: text, sub: sub, style: .black, from: from, to: to)
@@ -70,7 +72,7 @@ enum TrailerTitles {
             ui.rect(0, 0, W, H, float4(0, 0, 0, 1))
             slam(ui, card, k: k, left: left, size: 104, y: H * 0.5 - 62)
         case .slam:
-            slam(ui, card, k: k, left: left, size: 112, y: H * 0.5 - 68)
+            slam(ui, card, k: k, left: left, size: 112, y: H * card.height - 68)
         case .end:
             // The picture darkens behind it, then goes.
             let dark = saturate(k / 0.5) * 0.55 + saturate((k - 1.6) / 1.4) * 0.45

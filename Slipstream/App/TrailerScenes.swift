@@ -132,6 +132,37 @@ extension TrailerStage {
         }
     }
 
+    /// The yaw and pitch that put the middle of a suit wearer's view, where its guns converge and its hook goes, on a
+    /// point: its view turns about a pivot over the shoulder that moves with the yaw, so a few turns settle it.
+    func suitAim(_ s: Soldier, at q: float3) -> (yaw: Float, pitch: Float) {
+        let keep = (s.yaw, s.pitch)
+        var yaw = s.yaw, pitch = s.pitch
+        for _ in 0..<5 {
+            s.yaw = yaw
+            s.pitch = pitch
+            let to = q - game.suitPivot(s)
+            yaw = atan2(-to.x, -to.z)
+            pitch = asin(simd_clamp(to.y / Swift.max(length(to), 1e-3), -1, 1))
+        }
+        (s.yaw, s.pitch) = keep
+        return (yaw, pitch)
+    }
+
+    /// Someone in the anti-mech suit, on the ground at `p`.
+    @discardableResult
+    func suited(_ s: Soldier, at p: float3, yaw: Float) -> Soldier {
+        onstage(s, at: p, yaw: yaw, gun: nil)
+        game.wearSuit(s)
+        return s
+    }
+
+    /// True for one step once `t` reaches `at`: a key pressed and let go.
+    func press(_ key: String, _ t: Float, at: Float) -> Bool {
+        guard t >= at, values[key] == nil else { return false }
+        values[key] = t
+        return true
+    }
+
     /// The buy station nearest a point.
     func station(near p: float3) -> BuyStation {
         r.stations.min { length($0.pos - p) < length($1.pos - p) }!
@@ -164,7 +195,7 @@ enum TrailerScenes {
 
     static var all: [TrailerScene] {
         [shipReveal, shipFlank, rampJump, skydiveFollow, skydiveTop, land, gunfight, knock, cash, buyMenu, mechSky, mechLand, mechRise,
-         mechPilot, mechRun, mechFeet, cannon, rockets, rocketImpact, sword, lockOn, launcher, homing, wreck, locals, mechDuel, stomp, wallHit,
+         mechPilot, mechRun, mechFeet, cannon, rockets, rocketImpact, sword, lockOn, launcher, homing, wreck, suitJump, suitMech, suitWall, locals, mechDuel, stomp, wallHit,
          buyBack, revive, ring, botMechs, cannonClose, dashHero, sword2, salvoWide, charge, slowRocket, heroFinal, black]
     }
 
@@ -795,6 +826,131 @@ enum TrailerScenes {
         let eye = float3(-11, m.pos.y + 9, m.pos.z + 24)
         return cam(eye + float3(0.8, 0, -2) * time.u, float3(16, m.pos.y + 11, m.pos.z - 4), 56)
     }, preroll: 0.6, still: 0.5)
+
+    // MARK: the anti-mech suit
+
+    /// Flat out down the avenue at twice anyone's speed, a jump three times as high, the thrusters for a second one
+    /// at the top of it, and both guns at the mech ahead on the way down.
+    static let suitJump = TrailerScene(name: "suit_jump", setup: { st in
+        let me = st.suited(st.cast(0), at: st.at(-6, 10), yaw: -0.03)
+        let b = st.mech(at: st.at(4, -112), yaw: .pi, squad: 1, owner: st.cast(3).id)
+        st.pilot(st.cast(3), b)
+        st.mechIDs["b"] = b.id
+        _ = me
+    }, direct: { st, t in
+        let me = st.cast(0), b = st.game.mech(st.mechIDs["b"])!
+        let aim = st.suitAim(me, at: chest(b))
+        var c = UserCmd(yaw: t < 0.25 ? -0.03 : aim.yaw, pitch: t < 0.25 ? 0 : aim.pitch)
+        c.forward = 1
+        c.sprint = true
+        c.jump = st.press("jump", t, at: 0.2) || st.press("thrusters", t, at: 0.62)
+        c.fire = t > 0.5
+        c.scopeToggle = t > 0.78
+        st.commands[me.id] = c
+        var w = UserCmd(yaw: .pi, pitch: 0)
+        w.forward = 0.4
+        st.commands[st.cast(3).id] = w
+    }, camera: { st, time in
+        let me = st.cast(0)
+        let z0 = st.values["camz"] ?? (me.pos.z - 2)
+        let z = z0 + (me.pos.z - 3.5 - z0) * 0.12
+        st.values["camz"] = z
+        // Alongside, on the sunny side, rising after them more slowly than they rise.
+        let groundY = st.ground(float3(me.pos.x + 4.6, me.pos.y, z))
+        let y0 = st.values["camy"] ?? (groundY + 1.1)
+        let y = y0 + (Swift.max(groundY + 1.1, me.pos.y + 0.4) - y0) * 0.1
+        st.values["camy"] = y
+        let eye = float3(me.pos.x + 4.6, y, z + 1.0)
+        return cam(eye, me.pos + up * 2.0 + float3(-1.7, 0, -1.2), 52, roll: -0.04)
+    }, preroll: 0.5, still: 0.6)
+
+    /// The grapple into a mech's hull: hauled up onto it, and both guns at it from a metre away.
+    static let suitMech = TrailerScene(name: "suit_mech", setup: { st in
+        let me = st.suited(st.cast(0), at: st.at(-5, -66), yaw: 0)
+        let b = st.mech(at: st.at(3, -98), yaw: .pi + 0.2, squad: 1, owner: st.cast(3).id)
+        st.pilot(st.cast(3), b)
+        st.mechIDs["b"] = b.id
+        _ = me
+    }, direct: { st, t in
+        let me = st.cast(0), b = st.game.mech(st.mechIDs["b"])!
+        let aim = st.suitAim(me, at: chest(b) + float3(0, 0.5, 0))
+        var c = UserCmd(yaw: aim.yaw, pitch: aim.pitch)
+        c.grapple = st.press("grapple", t, at: -0.12)
+        let riding = me.motion.hook == .holding && me.motion.hookMech >= 0
+        c.fire = riding || t > 1.1
+        c.scopeToggle = riding && t > 0.7
+        st.commands[me.id] = c
+        var w = UserCmd(yaw: .pi + 0.2, pitch: 0)
+        w.forward = 0.35
+        st.commands[st.cast(3).id] = w
+    }, camera: { st, time in
+        let b = st.game.mech(st.mechIDs["b"])!
+        let me = st.cast(0)
+        let mid = mix3(me.pos, chest(b), 0.5)
+        let eye = st.at(-12, -80, up: 2.0) + float3(0, 1.5, 2) * ease(time.u)
+        return cam(eye, mix3(mid, chest(b), 0.25 + 0.3 * ease(time.u)), 60)
+    }, preroll: 0.15, still: 0.55)
+
+    /// The grapple into the side of a tower: up the face of it on the cable, off it on the thrusters, and rockets down
+    /// at the mech in the street.
+    static let suitWall = TrailerScene(name: "suit_wall", setup: { st in
+        // Up the avenue for a tower whose face is as far off 6 m up as 14 m up, about twenty metres away: the hook goes
+        // ten metres up it.
+        var found: (spot: float3, bite: float3)?
+        search: for z in stride(from: Float(-60), through: 60, by: 10) {
+            for x in [Float(-4), 4] {
+                let base = st.at(x, z)
+                var best: (bite: float3, score: Float)?
+                for j in 0..<24 {
+                    let d = viewForward(yaw: Float(j) * .pi / 12, pitch: 0)
+                    guard let low = st.world.raycast(origin: base + float3(0, 6, 0), dir: d, maxT: 32), low.t > 13,
+                          let high = st.world.raycast(origin: base + float3(0, 13, 0), dir: d, maxT: 36), abs(high.t - low.t) < 1.5 else { continue }
+                    let score = -abs(low.t - 20) - (d.x > 0 ? 2 : 0)
+                    if best == nil || score > best!.score { best = (base + d * low.t + float3(0, 11.5, 0), score) }
+                }
+                if let b = best { found = (base, b.bite); break search }
+            }
+        }
+        let spot = found?.spot ?? st.at(-2, 2)
+        let bite = found?.bite ?? st.at(-19.5, -6, up: 17)
+        if Trailer.debug { print("    suit_wall: from (\(spot.x), \(spot.z)) to (\(bite.x), \(bite.y), \(bite.z))\(found == nil ? ", none found" : "")") }
+        let me = st.suited(st.cast(0), at: spot, yaw: 0)
+        let b = st.mech(at: st.at(spot.x > 0 ? -4 : 4, spot.z - 40), yaw: .pi * 0.9, squad: 1, owner: st.cast(3).id)
+        st.pilot(st.cast(3), b)
+        st.mechIDs["b"] = b.id
+        st.marks["bite"] = bite
+        let toward = normalize(float3(bite.x - me.pos.x, 0, bite.z - me.pos.z))
+        me.yaw = atan2(-toward.x, -toward.z)
+        st.marks["toward"] = toward
+    }, direct: { st, t in
+        let me = st.cast(0), b = st.game.mech(st.mechIDs["b"])!
+        let bite = st.marks["bite"]!
+        var c: UserCmd
+        if t < 0.78 {
+            let a = st.suitAim(me, at: bite)
+            c = UserCmd(yaw: a.yaw, pitch: a.pitch)
+        } else {
+            let a = st.suitAim(me, at: chest(b))
+            let k = ease((t - 0.78) / 0.3)
+            c = UserCmd(yaw: me.yaw + wrapAngle(a.yaw - me.yaw) * k, pitch: me.pitch + (a.pitch - me.pitch) * k)
+            c.scopeToggle = t > 1.0
+            c.fire = t > 1.05
+        }
+        c.grapple = st.press("grapple", t, at: -0.1) || st.press("letgo", t, at: 0.75)
+        c.jump = st.press("thrusters", t, at: 0.8)
+        st.commands[me.id] = c
+        st.commands[st.cast(3).id] = UserCmd(yaw: .pi * 0.9, pitch: 0)
+    }, camera: { st, time in
+        let me = st.cast(0)
+        let toward = st.marks["toward"]!
+        let side = float3(-toward.z, 0, toward.x)
+        let start = st.marks["start"] ?? me.pos
+        st.marks["start"] = start
+        // From the road, back and to one side, staying put and closing in on them as they go.
+        let eye = start - toward * 5 + side * 7 + up * 1.3
+        let look = me.pos + up * 1.0
+        return cam(eye, mix3(look, st.marks["bite"]!, 0.08), mixf(58, 36, ease(time.u * 1.3)))
+    }, preroll: 0.1, still: 0.5)
 
     // MARK: the squad
 

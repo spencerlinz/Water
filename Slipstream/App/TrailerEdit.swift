@@ -7,7 +7,6 @@ import Foundation
 /// To put a new shot in: write its scene (`TrailerScenes`), then name it in a cut here. The cuts marked `placeholder:`
 /// stand in for features still being built on other branches; when one is merged, give it its own scene and put that
 /// scene's name in place of the stand-in's:
-///   - "suit":        the anti-mech suit, third person: grapple, double jump, uzi and rocket pistol.
 ///   - "destruction": cars going up under a mech's feet, walls blown open by rockets.
 enum TrailerEdit {
     static let musicStart: Double = 135.711
@@ -44,25 +43,25 @@ enum TrailerEdit {
         TrailerCut("rockets", 165.521),
         TrailerCut("rocket_impact", 167.886),
         TrailerCut("sword", 169.051),
-        TrailerCut("lock_on", 171.551, placeholder: "suit"),
+        TrailerCut("suit_jump", 171.551, title: .slam("SUIT UP", height: 0.27)),
         TrailerCut("homing", 173.226),
         // The biggest section: everything at once.
         TrailerCut("wreck", 175.291),
         TrailerCut("locals", 176.846),
-        TrailerCut("mech_duel", 178.876),
+        TrailerCut("lock_on", 178.876),
         TrailerCut("stomp", 180.711, placeholder: "destruction"),
         TrailerCut("wall_hit", 182.366, placeholder: "destruction"),
         TrailerCut("buy_back", 183.616, title: .slam("BRING THEM BACK")),
         TrailerCut("revive", 185.961),
         TrailerCut("ring", 188.261),
-        TrailerCut("launcher", 189.961, placeholder: "suit"),
+        TrailerCut("suit_mech", 189.961),
         TrailerCut("bot_mechs", 191.646),
         TrailerCut("cannon_close", 193.586),
         TrailerCut("stomp", 194.331, take: 1),
         TrailerCut("dash_hero", 195.106),
         TrailerCut("sword2", 196.756),
         TrailerCut("salvo_wide", 198.936),
-        TrailerCut("charge", 200.591),
+        TrailerCut("suit_wall", 200.591),
         TrailerCut("rockets", 202.461, take: 1),
         TrailerCut("slow_rocket", 204.356),
         TrailerCut("wreck", 206.611, take: 1),
@@ -72,6 +71,6 @@ enum TrailerEdit {
 
     /// Deep hits under the titles and the end card: when (music seconds), and how hard.
     static let booms: [(Double, Float)] = [
-        (143.551, 0.55), (151.861, 0.6), (155.296, 0.7), (175.291, 0.6), (183.616, 0.55), (210.516, 0.85),
+        (143.551, 0.55), (151.861, 0.6), (155.296, 0.7), (171.551, 0.5), (175.291, 0.6), (183.616, 0.55), (210.516, 0.85),
     ]
 }

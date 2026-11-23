@@ -20,6 +20,8 @@ enum Trailer {
     static let height = 1080
     /// The UI is laid out in this many logical pixels, as in the game.
     static let ui = float2(1600, 900)
+    /// `TRAILER_DEBUG=1`: where the first of the cast is, frame by frame, to set shots up by.
+    static let debug = ProcessInfo.processInfo.environment["TRAILER_DEBUG"] != nil
 
     static func run(directory: String, stills: Bool) {
         let fps = RoyaleSim.arg("--fps").flatMap(Int.init) ?? 60
@@ -129,6 +131,11 @@ enum Trailer {
                     left -= dt
                 }
                 stage.settleEffects(screenDt: 1 / Float(fps))
+                if Trailer.debug && k % 6 == 0 {
+                    let p = stage.cast(0)
+                    print(String(format: "    t %.2f  pos (%.1f %.1f %.1f) vel (%.1f %.1f %.1f) ground %d hook %@ cam (%.1f %.1f %.1f)", gameT, p.pos.x, p.pos.y, p.pos.z,
+                                 p.vel.x, p.vel.y, p.vel.z, p.onGround ? 1 : 0, "\(p.motion.hook)", stage.frame.eye.x, stage.frame.eye.y, stage.frame.eye.z))
+                }
                 if !stills {
                     let eye = stage.frame.eye
                     audio.setListener(position: eye, forward: viewForward(yaw: stage.frame.yaw, pitch: stage.frame.pitch), dt: 1 / Float(fps))

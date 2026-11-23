@@ -182,6 +182,39 @@ enum BotMechTest {
             }
         }
 
+        // With an enemy mech about and $15,000, a bot buys the anti-mech suit, then goes at the mech with the rocket
+        // pistol and the grapple.
+        do {
+            let suited = fighters.first { $0.squad != me.squad && $0.squad != pilot.squad && $0.alive && $0 !== foe && $0 !== rival }!
+            // Its squad all standing, so it keeps nothing back to buy one of them in.
+            for (k, s) in fighters.enumerated() where s.squad == suited.squad && s !== suited { s.brain = nil; put(s, parking + float3(Float(k), 0, -20)) }
+            suited.brain = BotBrain(soldier: suited)
+            put(suited, station.pos + front * 25)
+            suited.money = 15500
+            pilot.brain = nil
+            let tSuit = step(60) { suited.kit.suit }
+            check("with enemy mechs about and the money, a bot buys the anti-mech suit", suited.kit.suit && suited.money == 500,
+                  String(format: "%.0f s, $%d left", tSuit, suited.money))
+            if suited.kit.suit, let spot = open(from: m.pos, distance: 40) {
+                put(suited, spot)
+                let hull = m.health
+                var rockets = 0, grappled = false
+                _ = step(15) {
+                    rockets = Swift.max(rockets, game.projectiles.filter { $0.kind == .suitRocket && $0.shooter == suited.id }.count)
+                    if suited.motion.hook != .none { grappled = true }
+                    return m.health < hull - 2000
+                }
+                let b = suited.brain
+                check("in the suit, a bot goes at a mech with the rocket pistol and the grapple", rockets > 0 && m.health < hull,
+                      String(format: "hull %.0f to %.0f, grappled %d; target %d los %d mode %@ %.0f m from it, alive %d, rockets left %d",
+                             hull, m.health, grappled ? 1 : 0, b?.target?.id ?? -1, b?.hasLOS == true ? 1 : 0, b?.royaleMind.mode ?? "-",
+                             length(suited.pos - m.pos), suited.alive ? 1 : 0, suited.suitGuns.rockets))
+            }
+            suited.brain = nil
+            suited.alive = false
+            pilot.brain = BotBrain(soldier: pilot)
+        }
+
         // Buying back: the player, at a station, a squadmate who is out.
         for s in fighters { s.brain = nil }
         let mine = fighters.filter { $0.squad == me.squad && $0 !== me }
@@ -205,7 +238,12 @@ enum BotMechTest {
         let off = length(float2(gone.pos.x - station.pos.x, gone.pos.z - station.pos.z))
         check("they come down by the station", gone.onGround && off < 90, String(format: "%.0f s to land, %.0f m from it", tLand, off))
 
-        // A bot buys the player back.
+        // A bot buys the player back. The ring held wide, so it has no reason to run for it instead.
+        r.nextCenter = float2(station.pos.x, station.pos.z)
+        r.center = r.nextCenter
+        r.nextRadius = 3000
+        r.radius = 4000
+        r.shrinking = false
         do {
             let buyer = mine.count > 1 ? mine[1] : gone
             for s in mine { put(s, parking + float3(0, 0, 30)) }

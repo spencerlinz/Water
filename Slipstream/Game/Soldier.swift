@@ -446,6 +446,8 @@ struct UserCmd {
     var flash = false
     /// Royale: start using a heal (a `Consumable` raw value).
     var heal: Int? = nil
+    /// In the anti-mech suit: fire the grapple, or let go of it (the swap key, pressed). See `SuitMovement.swift`.
+    var grapple = false
 }
 
 /// A piece of a soldier that bullets hit: a capsule, or a ball where the ends meet, in the soldier's own space (x
@@ -513,6 +515,9 @@ final class Soldier {
     /// Royale, a rocket launcher up to the eye: the mech it is locking onto, and for how long (`Launchers.swift`).
     var lockMech: Int?
     var lockT: Float = 0
+    /// Royale, in the anti-mech suit (`kit.suit`): its two guns, the uzi in the left hand and the rocket pistol in the
+    /// right (`Suit.swift`).
+    var suitGuns = SuitGuns()
 
     var pos = float3.zero
     var vel = float3.zero

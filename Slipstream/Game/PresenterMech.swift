@@ -153,12 +153,24 @@ extension Presenter {
             let upv = cross(side, dir)
             // The round itself, nose first (`Tools/build_launchers.py`: nose along +X, on its axis this high).
             let grenade = r.kind == .grenade
-            let model = renderer.models.model(grenade ? "launcher_grenade" : "rocket_projectile")
-            let axisHeight: Float = grenade ? 0.0205 : 0.0679
-            let scale: Float = r.kind == .mechRocket ? 1.6 : 1
+            var model = renderer.models.model(grenade ? "launcher_grenade" : "rocket_projectile")
+            var axisHeight: Float = grenade ? 0.0205 : 0.0679
+            var scale: Float = r.kind == .mechRocket ? 1.6 : 1
+            // The anti-mech suit's rocket pistol fires its own small rocket, or a smaller launcher rocket without it.
+            if r.kind == .suitRocket {
+                if let own = suitLook.rocket { (model, axisHeight, scale) = (own.model, own.axis, own.scale) } else { scale = 0.6 }
+            }
             let basis = float4x4(columns: (float4(dir * scale, 0), float4(upv * scale, 0), float4(cross(dir, upv) * scale, 0), float4(r.pos, 1)))
             f.items.append(DrawItem(model: model, matrix: basis * float4x4(translation: float3(0, -axisHeight, 0)), baked: float4(0.1, 0.1, 0.1, 0.9), castsShadow: false))
             guard !grenade else { continue }
+            if r.kind == .suitRocket {
+                // A short, hot blue-white burn behind the small rocket.
+                let tail = r.pos - dir * 0.15
+                addFlash(to: &f.particles, at: tail, size: 0.2, right: right, up: up, color: float4(5, 7, 10, 0))
+                addFlash(to: &f.particles, at: tail - dir * 0.25, size: 0.12, right: right, up: up, color: float4(2, 3.5, 6, 0))
+                f.lights.append(DynamicLight(position: tail, radius: 5, color: float3(2.5, 4, 6)))
+                continue
+            }
             let tail = r.pos - dir * 0.4 * scale
             addFlash(to: &f.particles, at: tail, size: 0.35 * scale, right: right, up: up, color: float4(9, 5, 2, 0))
             f.lights.append(DynamicLight(position: tail, radius: 6, color: float3(6, 3.5, 1.5)))

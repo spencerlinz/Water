@@ -11,6 +11,8 @@ import simd
 /// Sounds movement makes, for the audio and the network (raw values go on the wire).
 enum MoveSound: UInt8 {
     case jump, land, hardLand, slide, kick, mantle, zip, launch, splash
+    /// The anti-mech suit: a double jump's thrusters, the grapple's hook going out, and it biting.
+    case boost, hookOut, hookIn
 }
 
 enum MoveState: UInt8 {
@@ -169,6 +171,25 @@ struct Motion: Equatable {
     /// The eye's drop below its crouch height while sliding, eased in and out.
     var eyeDrop: Float = 0
     var stateT: Float = 0
+
+    // The anti-mech suit (`SuitMovement.swift`).
+    /// Double jumps used since the feet last left something, and the time since the last one (its thrusters).
+    var airJumps = 0
+    var boostT: Float = 10
+    /// The grapple: `Hook` (none, flying out, holding on), and how long it has been doing that.
+    var hook = Hook.none
+    var hookT: Float = 0
+    /// Flying, where the hook is and which way it goes. Holding on, the point it bit: in the world, or, on a mech,
+    /// from the mech's feet in its own frame (`hookMech`, the mech's id, or -1).
+    var hookAt = float3.zero
+    var hookDir = float3.zero
+    var hookMech = -1
+    /// Reeled right up to a mech's hull: how long they have hung on there.
+    var hookRide: Float = 0
+    /// Seconds until the grapple can be fired again.
+    var grappleCool: Float = 0
+
+    enum Hook: UInt8 { case none, flying, holding }
 }
 
 extension Soldier {
@@ -195,6 +216,7 @@ extension Game {
         if cmd.jump && !s.motion.jumpHeld { s.motion.jumpBuffer = Move.jumpBuffer }
         let crouchPressed = cmd.crouch && !s.motion.crouchHeld
         let usePressed = cmd.use && !s.motion.useHeld
+        let grapplePressed = cmd.grapple
         s.motion.jumpHeld = cmd.jump
         s.motion.crouchHeld = cmd.crouch
         s.motion.useHeld = cmd.use
@@ -203,7 +225,8 @@ extension Game {
         let slices = Swift.max(1, Int((dt / Move.maxStep).rounded(.up)))
         let h = dt / Float(slices)
         for i in 0..<slices {
-            moveSlice(s, cmd: cmd, dt: h, crouchPressed: i == 0 && crouchPressed, usePressed: i == 0 && usePressed)
+            moveSlice(s, cmd: cmd, dt: h, crouchPressed: i == 0 && crouchPressed, usePressed: i == 0 && usePressed,
+                      grapplePressed: i == 0 && grapplePressed)
         }
 
         // Footsteps
@@ -219,11 +242,13 @@ extension Game {
         }
     }
 
-    private func setState(_ s: Soldier, _ state: MoveState) {
+    func setState(_ s: Soldier, _ state: MoveState) {
         let was = s.motion.state
         if was != state { s.motion.stateT = 0 }
         s.motion.state = state
         guard was != state else { return }
+        // Feet on something, a cable or water again: the suit's double jump is there for the next time in the air.
+        if state == .ground || state == .zipline || state == .swim || state == .mantle { s.motion.airJumps = 0 }
         switch state {
         case .slide: moveSound(s, .slide)
         case .mantle: moveSound(s, .mantle)
@@ -245,7 +270,7 @@ extension Game {
 
     // MARK: one slice
 
-    private func moveSlice(_ s: Soldier, cmd: UserCmd, dt: Float, crouchPressed: Bool, usePressed: Bool) {
+    private func moveSlice(_ s: Soldier, cmd: UserCmd, dt: Float, crouchPressed: Bool, usePressed: Bool, grapplePressed: Bool) {
         var m = s.motion
         m.jumpBuffer = Swift.max(0, m.jumpBuffer - dt)
         m.slideCooldown = Swift.max(0, m.slideCooldown - dt)
@@ -256,7 +281,21 @@ extension Game {
         m.zipCooldown = Swift.max(0, m.zipCooldown - dt)
         m.stateT += dt
         m.eyeDrop = damp(m.eyeDrop, m.state == .slide ? 0.2 : 0, 10, dt)
+        m.boostT += dt
+        m.grappleCool = Swift.max(0, m.grappleCool - dt)
         s.motion = m
+
+        // The suit's grapple: fired or let go, the hook flying out, and holding on, which pulls them in its place.
+        if suitMoving(s) {
+            if grapplePressed { pressGrapple(s) }
+            if s.motion.hook == .flying { flyHook(s, dt: dt) }
+            if s.motion.hook == .holding, s.motion.state != .mantle && s.motion.state != .zipline && s.motion.state != .skydive {
+                grappleSlice(s, cmd: cmd, dt: dt)
+                return
+            }
+        } else if s.motion.hook != .none {
+            dropHook(s)
+        }
 
         switch s.motion.state {
         case .mantle:
@@ -300,7 +339,7 @@ extension Game {
 
     // MARK: ground, slide and air
 
-    private func walkSlice(_ s: Soldier, cmd: UserCmd, dt: Float, crouchPressed: Bool) {
+    func walkSlice(_ s: Soldier, cmd: UserCmd, dt: Float, crouchPressed: Bool) {
         let yawF = float3(-sin(s.yaw), 0, -cos(s.yaw))
         let yawR = float3(cos(s.yaw), 0, -sin(s.yaw))
         var wish = yawF * cmd.forward + yawR * cmd.strafe
@@ -318,8 +357,11 @@ extension Game {
         let crouchTarget: Float = s.motion.state == .slide || cmd.crouch ? 1 : 0
         updateCrouch(s, toward: crouchTarget, rate: s.motion.state == .slide ? 11 : 7, dt: dt)
 
-        // Pulling the trigger drops a sprint to a jog for as long as it's held: nobody shoots at a sprint.
-        s.motion.sprinting = cmd.sprint && cmd.forward > 0.2 && !cmd.crouch && !s.scoped && !cmd.fire && s.motion.state != .slide
+        // Pulling the trigger drops a sprint to a jog for as long as it's held: nobody shoots at a sprint. In the suit
+        // the legs are the suit's and the guns are steadied for it: it runs and shoots.
+        let suit = suitMoving(s)
+        let scale: Float = suit ? Suit.speedScale : 1
+        s.motion.sprinting = cmd.sprint && cmd.forward > 0.2 && !cmd.crouch && !s.scoped && (!cmd.fire || suit) && s.motion.state != .slide
         var horizontal = float3(s.vel.x, 0, s.vel.z)
         var speed = length(horizontal)
 
@@ -335,12 +377,13 @@ extension Game {
                 if s.adsT > 0 { maxSpeed = lerp(maxSpeed, Move.jogSpeed * s.aim.walk, s.adsT) }
                 if s.crouch > 0.5 || cmd.crouch { maxSpeed = Move.crouchSpeed }
                 if s.motion.landPenalty > 0 { maxSpeed *= Move.landPenaltyScale }
+                maxSpeed *= scale
                 // Friction, then the feet push toward the wanted speed.
                 if speed > 1e-3 {
                     let drop = Swift.max(speed, Move.stopSpeed) * Move.groundFriction * dt
                     horizontal *= Swift.max(speed - drop, 0) / speed
                 }
-                accelerate(&horizontal, dir: wishDir, wishSpeed: wishLen * maxSpeed, accel: Move.groundAccel * dt)
+                accelerate(&horizontal, dir: wishDir, wishSpeed: wishLen * maxSpeed, accel: Move.groundAccel * (suit ? Suit.accelScale : 1) * dt)
             }
         case .slide:
             s.motion.slideT += dt
@@ -351,9 +394,10 @@ extension Game {
                 jump(s)
             } else {
                 slideFriction(s, horizontal: &horizontal, dt: dt)
-                accelerate(&horizontal, dir: wishDir, wishSpeed: wishLen * Move.slideSteerCap, accel: Move.slideSteerAccel * dt)
+                accelerate(&horizontal, dir: wishDir, wishSpeed: wishLen * Move.slideSteerCap * scale, accel: Move.slideSteerAccel * scale * dt)
                 speed = length(horizontal)
-                if speed > Move.slideMaxSpeed { horizontal *= Move.slideMaxSpeed / speed }
+                let most = suit ? Suit.slideMaxSpeed : Move.slideMaxSpeed
+                if speed > most { horizontal *= most / speed }
             }
         default:
             // Air
@@ -365,6 +409,9 @@ extension Game {
                 jump(s)
             } else if s.motion.jumpBuffer > 0 && wallKick(s, horizontal: &horizontal) {
                 // Kicked off a wall.
+            } else if s.motion.jumpBuffer > 0 && suit && s.motion.airJumps < Suit.airJumps {
+                // The suit's thrusters: a second jump in the air, the way the stick points.
+                airJump(s, horizontal: &horizontal, wishDir: wishDir, wishLen: wishLen)
             } else if cmd.forward > 0.3 && touching && facing > 0.5, let ledge = findLedge(s, reach: Move.mantleReach) {
                 beginMantle(s, to: ledge, forward: cmd.forward > 0.3)
                 return
@@ -387,9 +434,10 @@ extension Game {
             }
         }
 
-        // Nobody goes faster than this outside a skydive or a zipline.
+        // Nobody goes faster than this outside a skydive or a zipline. The suit carries what a grapple gave it further.
         speed = length(horizontal)
-        if speed > Move.maxHorizontal { horizontal *= Move.maxHorizontal / speed }
+        let cap = suit ? Suit.maxHorizontal : Move.maxHorizontal
+        if speed > cap { horizontal *= cap / speed }
         s.vel.x = horizontal.x
         s.vel.z = horizontal.z
 
@@ -422,7 +470,7 @@ extension Game {
     }
 
     /// Quake-style: add speed along `dir` up to `wishSpeed` in that direction, at most `accel` at a time.
-    private func accelerate(_ v: inout float3, dir: float3, wishSpeed: Float, accel: Float) {
+    func accelerate(_ v: inout float3, dir: float3, wishSpeed: Float, accel: Float) {
         guard wishSpeed > 0 else { return }
         let add = wishSpeed - dot(v, dir)
         if add > 0 { v += dir * Swift.min(add, accel * wishSpeed / Swift.max(wishSpeed, 1)) }
@@ -430,7 +478,7 @@ extension Game {
 
     /// Air control: low, so momentum carries them; turning with the stick held to the side curves the path without
     /// making it any faster, and pulling back slows them only a little.
-    private func airAccelerate(_ v: inout float3, dir: float3, wishLen: Float, dt: Float) {
+    func airAccelerate(_ v: inout float3, dir: float3, wishLen: Float, dt: Float) {
         guard wishLen > 1e-3 else { return }
         let before = length(v)
         let along = before > 1e-3 ? dot(dir, v / before) : 1
@@ -455,7 +503,9 @@ extension Game {
 
     private func jump(_ s: Soldier) {
         s.motion.jumpBuffer = 0
-        s.vel.y = Body.jumpSpeed
+        // The suit's legs throw them three times as high.
+        s.vel.y = suitMoving(s) ? Suit.jumpSpeed : Body.jumpSpeed
+        s.motion.airJumps = 0
         s.onGround = false
         s.motion.jumped = true
         s.motion.airT = 0
@@ -471,7 +521,7 @@ extension Game {
     private func startSlide(_ s: Soldier, horizontal: inout float3) {
         let speed = length(horizontal)
         if s.motion.slideCooldown <= 0 && speed > 1e-3 {
-            horizontal *= Swift.max(speed, Move.slideBoostSpeed) / speed
+            horizontal *= Swift.max(speed, suitMoving(s) ? Suit.slideBoostSpeed : Move.slideBoostSpeed) / speed
             s.motion.slideCooldown = Move.slideCooldown
         }
         s.motion.slideT = 0
@@ -517,7 +567,8 @@ extension Game {
             s.vel.z = horizontal.z
             return
         }
-        if fall > Move.hardLanding { s.motion.landPenalty = Move.landPenaltyTime }
+        // The suit's legs take any landing: no stumble.
+        if fall > Move.hardLanding && !suitMoving(s) { s.motion.landPenalty = Move.landPenaltyTime }
         // A jump pressed just before landing goes on the next slice, from the ground.
         setState(s, .ground)
     }
@@ -555,7 +606,7 @@ extension Game {
 
     /// Where they would stand on top of the ledge in front of the wall they are touching, if there's one within
     /// `reach` above the feet with room to stand (or crouch) on it and nothing over their head on the way up.
-    private func findLedge(_ s: Soldier, reach: Float) -> float3? {
+    func findLedge(_ s: Soldier, reach: Float) -> float3? {
         let n = s.motion.wallNormal
         guard length_squared(n) > 0.5 else { return nil }
         let into = -n
@@ -583,7 +634,7 @@ extension Game {
         return nil
     }
 
-    private func beginMantle(_ s: Soldier, to dest: float3, forward: Bool) {
+    func beginMantle(_ s: Soldier, to dest: float3, forward: Bool) {
         let rise = dest.y - s.pos.y
         s.motion.mantleFrom = s.pos
         s.motion.mantleTo = dest
@@ -700,7 +751,7 @@ extension Game {
 
     /// Moves a soldier by their velocity through the world: across, with a step up onto anything low when on their feet
     /// and the hills' rules for slopes, then up or down. A wall that stops them is remembered for kicks and mantles.
-    private func travel(_ s: Soldier, rise: Float, dt: Float, stepUp: Bool) {
+    func travel(_ s: Soldier, rise: Float, dt: Float, stepUp: Bool) {
         let delta = float3(s.vel.x, 0, s.vel.z) * dt
         let start = s.pos
         var moved = moveHorizontal(s, delta: delta)
@@ -1013,7 +1064,8 @@ extension Game {
             let drop = Swift.max(speed, 1) * 3.5 * dt
             horizontal *= Swift.max(speed - drop, 0) / speed
         }
-        accelerate(&horizontal, dir: wishDir, wishSpeed: wishLen * Move.swimSpeed, accel: 14 * dt)
+        let stroke: Float = suitMoving(s) ? Suit.swimScale : 1
+        accelerate(&horizontal, dir: wishDir, wishSpeed: wishLen * Move.swimSpeed * stroke, accel: 14 * stroke * dt)
         s.vel.x = horizontal.x
         s.vel.z = horizontal.z
         // Floating at the surface: a damped spring toward it.

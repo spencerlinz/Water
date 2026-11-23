@@ -23,6 +23,9 @@ final class Material {
     var specular: Float = 1
     /// 1 for skin, which light shines a little way into.
     var subsurface: Float = 0
+    /// Light of its own (glTF's emissive texture, times its strength): a visor slit, light lines. Nil for none.
+    var emissive: MTLTexture?
+    var emissiveStrength: Float = 0
     /// The files the colour and the shine came from, for a model that has them: a skin stands its own in for these.
     var albedoFile: URL?
     var armFile: URL?
@@ -183,6 +186,12 @@ enum GLTFLoader {
             mat.metallic = (pbr["metallicFactor"] as? NSNumber)?.floatValue ?? 1
             mat.roughness = (pbr["roughnessFactor"] as? NSNumber)?.floatValue ?? 1
             if normal === textures.flatNormal { mat.normalStrength = 0 }
+            if let t = (m["emissiveTexture"] as? [String: Any])?["index"] as? Int, let u = imageURL(t) {
+                let factor = (m["emissiveFactor"] as? [NSNumber])?.map(\.floatValue).max() ?? 1
+                let strength = (((m["extensions"] as? [String: Any])?["KHR_materials_emissive_strength"] as? [String: Any])?["emissiveStrength"] as? NSNumber)?.floatValue ?? 1
+                mat.emissive = textures.load(u, srgb: true)
+                mat.emissiveStrength = factor * strength
+            }
             materials.append(mat)
         }
         if materials.isEmpty {

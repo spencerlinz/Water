@@ -80,6 +80,9 @@ final class BotBrain {
     private var strafe: Float = 0
     private var strafeT: Float = 0
     private var grenadeT = randf(1, 5)
+    /// In the suit: until the next rocket from the pistol, and the next grapple.
+    var suitRocketT: Float = 0
+    var suitGrappleT: Float = 0
     private var burstT: Float = 0
     private var burstOn = true
 
@@ -299,10 +302,12 @@ final class BotBrain {
             let isCurrent = e === target
             // Fairly wide vision cone; awareness beyond it only at very short range. From a cockpit, with its screens,
             // nearly all the way round.
-            if !isCurrent && facing < (me.mechID != nil ? -0.6 : 0.28) && dist > 3.5 { continue }
+            // In the suit, a mech is what it's for, and one fifteen metres tall is seen wherever it is.
+            let mechForSuit = me.kit.suit && e.mechID != nil
+            if !isCurrent && facing < (me.mechID != nil ? -0.6 : 0.28) && dist > 3.5 && !mechForSuit { continue }
             if world(game).canSee(eye, e.headCenter) || world(game).canSee(eye, e.chest) {
                 // Someone still on their feet is the danger; a downed enemy is finished off when nobody else is about.
-                let score = dist - (isCurrent ? 12 : 0) - facing * 6 + (e.kit.downed ? 40 : 0)
+                let score = dist - (isCurrent ? 12 : 0) - facing * 6 + (e.kit.downed ? 40 : 0) - (mechForSuit ? 120 : 0)
                 if score < bestScore {
                     bestScore = score
                     best = e
@@ -469,8 +474,11 @@ final class BotBrain {
 
         // Aim for the upper chest; better bots favour the head sometimes.
         let head = skillAim.headshotEvery > 0 && (me.id + Int(g.time * 0.5)) % skillAim.headshotEvery == 0
-        let aimPoint = head ? t.headCenter : t.chest
-        let to = aimPoint - me.eye
+        // Someone in a mech is out of reach inside it: the mech's hull is what to hit.
+        let theirMech = t.mechID.flatMap { g.mech($0) }
+        let aimPoint = theirMech.map { $0.shownPos + float3(0, Mech.hipHeight + Mech.waist + 0.6 * Mech.size, 0) } ?? (head ? t.headCenter : t.chest)
+        // In the suit the guns converge on what the middle of the view over its shoulder meets.
+        let to = aimPoint - (me.kit.suit ? g.suitPivot(me) : me.eye)
         let d = length(to)
         let wantYaw = atan2(-to.x, -to.z) + aimErr.x
         // The control is reckoned for the hip, where the bullets go 1.6 times the recoil; down the sights they go 1 times it.
@@ -483,12 +491,14 @@ final class BotBrain {
         // and go back to the hip when it's close.
         let aimRange: Float = w.hasScope ? 6 : w.isHandgun ? 14 : 18
         let wantAim = reaction < 0.15 && dist > aimRange && me.grenadeInHand == 0
-        if wantAim != me.scoped && (wantAim || dist < aimRange * 0.6) { wantsScope = wantAim; cmd.scopeToggle = true }
+        // The suit has no sights (its sights key fires the rocket pistol: see below).
+        if !me.kit.suit && wantAim != me.scoped && (wantAim || dist < aimRange * 0.6) { wantsScope = wantAim; cmd.scopeToggle = true }
 
         // Fire control: wait for reaction, be on target, keep bursts controlled at range.
         let yawDelta = abs(wrapAngle(wantYaw - aimYaw))
         let pitchDelta = abs(wantPitch - aimPitch)
-        let tolerance = g.mode == .royale ? Swift.max(0.01, 0.6 / Swift.max(d, 1)) : Swift.max(0.03, 0.75 / Swift.max(d, 1))
+        // A mech's hull is many metres across: anywhere on it will do.
+        let tolerance = g.mode == .royale ? Swift.max(0.01, (theirMech != nil ? 3 : 0.6) / Swift.max(d, 1)) : Swift.max(0.03, 0.75 / Swift.max(d, 1))
         if reaction <= 0 && yawDelta < tolerance && pitchDelta < tolerance {
             burstT -= dt
             if burstT <= 0 {
@@ -502,7 +512,21 @@ final class BotBrain {
                     if g.mode == .royale && dist > 25 { burstT = randf(0.3, 0.55) }
                 }
             }
-            if !w.automatic {
+            if me.kit.suit {
+                // The uzi at people; at a mech, the rocket pistol, a rocket a press.
+                cmd.fire = burstOn && t.mechID == nil
+                suitRocketT -= dt
+                if t.mechID != nil && suitRocketT <= 0 && dist < Suit.rocketRange {
+                    suitRocketT = randf(0.45, 0.7)
+                    cmd.scopeToggle = true
+                }
+                // And now and then the grapple, straight onto its hull.
+                suitGrappleT -= dt
+                if t.mechID != nil && suitGrappleT <= 0 && dist > 14 && dist < Suit.grappleRange - 3 && me.motion.grappleCool <= 0 && me.motion.hook == .none {
+                    suitGrappleT = randf(5, 9)
+                    cmd.grapple = true
+                }
+            } else if !w.automatic {
                 cmd.fire = burstOn && me.cooldown <= 0 && !me.triggerHeld
             } else {
                 cmd.fire = burstOn
@@ -531,7 +555,7 @@ final class BotBrain {
                 cmd.firePressed = false
             }
             let range: Float
-            switch w.kind {
+            switch me.kit.suit ? (t.mechID != nil ? WeaponKind.marksman : .smg) : w.kind {
             case .marksman: range = 160
             case .rifle, .carbine, .machineGun: range = 75
             case .smg: range = 38

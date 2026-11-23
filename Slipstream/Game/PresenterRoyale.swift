@@ -85,19 +85,34 @@ extension Presenter {
             if d < 22 { quad(item.pos + float3(0, 0.09, 0), right * 0.15, up * 0.15, mode: 0, 0.13 * saturate(1 - d / 22)) }
         }
 
-        // Buy stations: a dark kiosk with a lit green screen on its front and a yellow sign on top.
-        for st in r.stations where length(st.pos - eye) < 300 {
-            let base = float4x4(translation: st.pos) * float4x4(rotationY: st.yaw)
-            func block(_ c: float3, _ size: float3, tint: float4, light: float4) {
-                // `c` is the middle of the block's base.
-                let m = base * float4x4(translation: c - float3(0, 0, size.z * 0.5)) * float4x4(scale: size)
-                f.items.append(DrawItem(model: unitCube, matrix: m * float4x4(translation: float3(0, 0.5, 0)), baked: light, tint: tint))
+        // Buy stations: the supply terminal on its skid, its screen and "$" box lit, the beacon on its mast turning; the
+        // nearest one near enough lights the street round it too. Without the model, a dark box with a green screen.
+        let station = renderer.models.model("buy_station")
+        let haveStation = BuyStation.drawn
+        let spin = Float(game.time) * 2 * .pi * 0.9
+        let nearest = r.stations.min { length($0.pos - eye) < length($1.pos - eye) }
+        for st in r.stations where length(st.pos - eye) < 350 {
+            let base = st.frame
+            let vis = game.world.skyVisibility(at: st.pos + float3(0, 1.5, 0), samples: lightSamples)
+            let light = float4(0.05, 0.05, 0.05, vis * 0.9 + 0.08)
+            if haveStation {
+                f.items.append(DrawItem(model: station, matrix: base, baked: light))
+                f.items.append(DrawItem(model: renderer.models.model("buy_station_beacon"),
+                                        matrix: base * float4x4(translation: float3(-0.3, 3.112, -0.12)) * float4x4(rotationY: spin), baked: light, castsShadow: false))
+            } else {
+                f.items.append(DrawItem(model: unitCube, matrix: base * float4x4(scale: float3(1.0, 2.0, 0.8)), baked: light, tint: float4(0.16, 0.18, 0.2, 1)))
+                f.items.append(DrawItem(model: unitCube, matrix: base * float4x4(translation: float3(0, 1.3, 0.4)) * float4x4(scale: float3(0.7, 0.5, 0.03)),
+                                        baked: float4(0.9, 1.2, 0.9, 1), tint: float4(0.25, 0.9, 0.4, 1)))
             }
-            let lit = float4(0.25, 0.25, 0.25, 0.9)
-            block(float3(0, 0, 0), float3(1.0, 1.95, 0.75), tint: float4(0.16, 0.18, 0.2, 1), light: lit)
-            block(float3(0, 0.95, 0.38), float3(0.72, 0.62, 0.03), tint: float4(0.25, 0.9, 0.4, 1), light: float4(0.9, 1.2, 0.9, 1))
-            block(float3(0, 1.95, 0), float3(1.15, 0.32, 0.85), tint: float4(0.95, 0.78, 0.2, 1), light: lit)
-            block(float3(0, 0.55, 0.42), float3(0.8, 0.08, 0.2), tint: float4(0.3, 0.32, 0.35, 1), light: lit)
+            if let n = nearest, n.pos == st.pos, length(st.pos - eye) < 70 {
+                // Its screen on the street, and the beacon sweeping round, brightest as it faces this way.
+                f.lights.append(DynamicLight(position: base.transformPoint(float3(-0.3, 1.632, 0.808)), radius: 3.5, color: float3(0.3, 0.95, 0.45)))
+                let beacon = base.transformPoint(float3(-0.3, 3.212, -0.12))
+                let toEye = normalize(float2(eye.x - beacon.x, eye.z - beacon.z) + float2(0.001, 0))
+                let facing = float2(cos(st.yaw + spin), -sin(st.yaw + spin))
+                let sweep = 0.35 + 0.65 * Swift.max(0, dot(facing, toEye))
+                f.lights.append(DynamicLight(position: beacon, radius: 9, color: float3(0.5, 3.0, 0.9) * sweep))
+            }
         }
 
         // The ring's wall, where it passes near: a glowing curtain from below the ground to high in the sky.

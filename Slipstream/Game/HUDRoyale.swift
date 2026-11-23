@@ -491,6 +491,30 @@ extension HUD {
 
     private func drawRoyaleKit(_ ui: UIBatch, _ p: Soldier) {
         let W = ui.size.x, H = ui.size.y
+        if p.kit.suit { drawSuit(ui, p) } else { drawGuns(ui, p) }
+        // Heals, each with its key.
+        let keys = ["5", "6", "7", "8"]
+        var hx = W * 0.5 - 220
+        for c in Consumable.allCases {
+            let n = p.kit.consumables[c.rawValue]
+            let col = c.heals > 0 ? float4(0.45, 1, 0.5, n > 0 ? 1 : 0.35) : float4(0.4, 0.7, 1, n > 0 ? 1 : 0.35)
+            ui.rect(hx, H - 52, 104, 34, dim)
+            ui.text("\(keys[c.rawValue])", hx + 8, H - 46, size: 13, color: float4(1, 1, 1, 0.55))
+            ui.text("\(c.name.uppercased())", hx + 24, H - 47, size: 11, color: col)
+            ui.text("x\(n)", hx + 24, H - 34, size: 13, color: float4(1, 1, 1, n > 0 ? 0.9 : 0.4))
+            hx += 110
+        }
+        if let c = p.kit.using {
+            let cx = W * 0.5, by = H * 0.62
+            ui.text("USING \(c.name.uppercased())", cx, by - 26, size: 18, align: .center)
+            ui.rect(cx - 130, by, 260, 10, dim)
+            ui.rect(cx - 128, by + 2, 256 * saturate(p.kit.useT / c.useTime), 6, c.heals > 0 ? float4(0.45, 1, 0.5, 1) : float4(0.4, 0.7, 1, 1))
+        }
+    }
+
+    /// The gun in hand and what else is carried, bottom right.
+    private func drawGuns(_ ui: UIBatch, _ p: Soldier) {
+        let W = ui.size.x, H = ui.size.y
         let y = H - 74
         ui.rect(W - 324, y, 300, 54, dim)
         let w = p.weapon
@@ -514,24 +538,6 @@ extension HUD {
         if let prim = p.primary {
             ui.text("\(inputName(.primary))  \(WeaponDef.def(prim).name)", W - 28, iy, size: 14, color: float4(1, 1, 1, p.slot == 0 ? 0.95 : 0.45), align: .right)
             iy -= 21
-        }
-        // Heals, each with its key.
-        let keys = ["5", "6", "7", "8"]
-        var hx = W * 0.5 - 220
-        for c in Consumable.allCases {
-            let n = p.kit.consumables[c.rawValue]
-            let col = c.heals > 0 ? float4(0.45, 1, 0.5, n > 0 ? 1 : 0.35) : float4(0.4, 0.7, 1, n > 0 ? 1 : 0.35)
-            ui.rect(hx, H - 52, 104, 34, dim)
-            ui.text("\(keys[c.rawValue])", hx + 8, H - 46, size: 13, color: float4(1, 1, 1, 0.55))
-            ui.text("\(c.name.uppercased())", hx + 24, H - 47, size: 11, color: col)
-            ui.text("x\(n)", hx + 24, H - 34, size: 13, color: float4(1, 1, 1, n > 0 ? 0.9 : 0.4))
-            hx += 110
-        }
-        if let c = p.kit.using {
-            let cx = W * 0.5, by = H * 0.62
-            ui.text("USING \(c.name.uppercased())", cx, by - 26, size: 18, align: .center)
-            ui.rect(cx - 130, by, 260, 10, dim)
-            ui.rect(cx - 128, by + 2, 256 * saturate(p.kit.useT / c.useTime), 6, c.heals > 0 ? float4(0.45, 1, 0.5, 1) : float4(0.4, 0.7, 1, 1))
         }
     }
 

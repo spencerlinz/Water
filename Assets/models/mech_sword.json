@@ -1,0 +1,34 @@
+{
+  "note": "Mech-part scale (drawn at size 1, scaled 3 times with the mech). The sword is modelled straight out: blade along -Z from the hinge, edge down (-Y), the hinge pin along X. On the left arm (mech_arm_rockets): sword = arm * translate(mountOnArm) * rotateX(angle) * translate(-hinge). angle 0 = extended, pointing forward; pi = folded back along the outside of the forearm, edge up. Swinging out it goes from pi down through pi/2 (pointing straight up) to 0, a chop; it can carry on a little past 0 (about -0.35) at the end of the stroke. mech_sword_mount: arm * translate(mountOnArm) * translate(-mountHinge), not turned.",
+  "model": "mech_sword",
+  "hinge": [
+    0.0,
+    0.3423,
+    1.525
+  ],
+  "tip": [
+    0.0,
+    0.3123,
+    -1.675
+  ],
+  "hingeAxis": [
+    1,
+    0,
+    0
+  ],
+  "length": 3.2,
+  "mountOnArm": [
+    -1.07,
+    -0.62,
+    -0.78
+  ],
+  "arm": "arm_rockets",
+  "foldedAngle": 3.1416,
+  "extendedAngle": 0.0,
+  "mountModel": "mech_sword_mount",
+  "mountHinge": [
+    -0.117,
+    0.4,
+    -0.015
+  ]
+}

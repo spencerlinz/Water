@@ -52,6 +52,13 @@ if arguments.contains("--mech-test") {
 if arguments.contains("--bot-mech-test") {
     exit(BotMechTest.run() ? 0 : 1)
 }
+if arguments.contains("--suit-test") {
+    exit(SuitTest.run() ? 0 : 1)
+}
+if let i = arguments.firstIndex(of: "--suit-shots"), i + 1 < arguments.count {
+    SuitShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if arguments.contains("--revive-test") {
     exit(ReviveTest.run() ? 0 : 1)
 }

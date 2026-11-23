@@ -181,6 +181,10 @@ enum RoyaleSim {
                 print(String(format: "  shots %@: %d, hit %.0f%%", k, v.x, Float(v.y) * 100 / Float(v.x)))
             }
         }
+        if let mn = r.mechNav {
+            print(String(format: "mech map searches %d (%.2f ms each, worst %.2f), squares expanded %d", mn.searches,
+                         mn.searchTotal / Double(Swift.max(mn.searches, 1)) * 1000, mn.searchWorst * 1000, mn.expanded))
+        }
         print(String(format: "fine map builds %d (%.2f ms each, worst %.2f), searches %d; city grid searches %d (%.2f ms each, worst %.2f), squares expanded %d",
                      r.local.builds, r.local.buildTotal * 1000 / Double(Swift.max(r.local.builds, 1)), r.local.buildWorst * 1000, r.local.searches,
                      r.nav?.searches ?? 0, (r.nav?.searchTotal ?? 0) * 1000 / Double(Swift.max(r.nav?.searches ?? 0, 1)), (r.nav?.searchWorst ?? 0) * 1000, r.nav?.expanded ?? 0))

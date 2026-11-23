@@ -108,6 +108,7 @@ extension Game {
         cmd.sprint = false
         cmd.use = false
         cmd.scopeToggle = false
+        cmd.grapple = false
         cmd.drop = false
         cmd.crouch = true
         cmd.forward *= Royale.crawl

@@ -873,6 +873,11 @@ final class Game {
     // MARK: weapons
 
     func weaponLogic(_ s: Soldier, cmd: UserCmd, dt: Float) {
+        // The anti-mech suit's two guns, in place of anything in hand (`Suit.swift`).
+        if s.kit.suit {
+            suitWeapons(s, cmd: cmd, dt: dt)
+            return
+        }
         s.cooldown = Swift.max(0, s.cooldown - dt)
         s.drawT = Swift.max(0, s.drawT - dt)
         if !cmd.fire { s.shotIndex = 0 }
@@ -985,6 +990,7 @@ final class Game {
     static func recoilFollow(adsT: Float) -> Float { lerp(1.6, 1.0, saturate(adsT)) }
 
     func currentSpread(_ s: Soldier) -> Float {
+        if s.kit.suit { return suitSpread(s) }
         let w = s.weapon
         // Aimed, the sights tighten the scatter as they come up: the scope all at once, once it's at the eye.
         let a = w.hasScope ? (s.scoped && s.adsT >= 1 ? 1 : 0) : s.adsT

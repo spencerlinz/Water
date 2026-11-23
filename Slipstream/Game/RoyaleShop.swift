@@ -46,6 +46,8 @@ enum RoyaleShopItem: Int, CaseIterable {
     static func item(for f: Mech.Features) -> RoyaleShopItem {
         [Mech.Features.armor: RoyaleShopItem.mechArmor, .cannon: .mechCannon, .rockets: .mechRockets, .boost: .mechBoost, .sword: .mechSword][f]!
     }
+    /// The anti-mech suit (`Suit.swift`). Numbered apart from the rest, clear of what else may be added after them.
+    case antiMechSuit = 50
 
     static let platePrices = [0, 400, 900, 1600]
     static let rechargePrice = 300
@@ -58,6 +60,15 @@ extension Game {
     /// One station near the middle of each named place, on open ground (not indoors, on a roof or in water), facing
     /// the middle. Made from the map alone, so every Mac in a match puts them in the same places.
     func placeBuyStations(_ r: RoyaleState) {
+        // Placed once on this map, they stand there for every match after (they'd be in the way of placing them again).
+        if let placed = world.buyStations {
+            r.stations = placed
+            return
+        }
+        defer {
+            world.buyStations = r.stations
+            for st in r.stations { world.addShotProp(BuyStation.shape(at: st)) }
+        }
         r.stations.removeAll()
         for poi in r.layout.pois {
             let c = float2(poi.center.x, poi.center.z)
@@ -179,7 +190,8 @@ extension Game {
         add(.medpack, "MED PACK", 300, "Full health. Carry 2.", s.kit.consumables[Consumable.medpack.rawValue] < Consumable.medpack.carryMax)
         add(.battery, "SHIELD BATTERY", 350, "Full shield. Carry 2.", s.kit.consumables[Consumable.battery.rawValue] < Consumable.battery.carryMax)
         add(.frag, "FRAG GRENADE", 200, "Carry \(Royale.fragCarry).", s.grenades < Royale.fragCarry)
-        let gun: WeaponKind? = s.slot == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)
+        // In the suit its own guns are all there is: no gun in hand to buy for.
+        let gun: WeaponKind? = s.kit.suit ? nil : s.slot == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)
         if royaleRules.mechs {
             // A mech of their own standing: its features, those not bought yet first.
             if let m = ownMech(s) ?? mech(piloting: s), m.owner == s.id {
@@ -187,20 +199,22 @@ extension Game {
                     add(RoyaleShopItem.item(for: f.feature), f.name, f.price, f.note, m.landed)
                 }
             }
+            add(.antiMechSuit, "ANTI-MECH SUIT", Suit.price,
+                s.kit.suit ? "You're wearing it." : "2x speed, 3x jump, double jump, grapple. Uzi and rocket pistol. Worn till death.", canBuySuit(s))
             let mine = ownMech(s) != nil || s.mechID != nil
             add(.mech, "MECH", Mech.price, mine ? "Yours is still standing." : "Walks, runs and crushes; half armor. Buy its guns and the rest after.", canBuyMech(s))
             let rockets = s.kit.ammo[AmmoType.rocket.rawValue]
             add(.rocketLauncher, "ROCKET LAUNCHER", WeaponDef.rocketLauncher.price,
-                s.primary == .rocketLauncher ? "You have one." : "Locks onto a mech, sights up. Comes with 3 rockets.", s.primary != .rocketLauncher)
+                s.primary == .rocketLauncher ? "You have one." : "Locks onto a mech, sights up. Comes with 3 rockets.", s.primary != .rocketLauncher && !s.kit.suit)
             add(.rockets, "ROCKETS x2", 500, "Carry \(AmmoType.rocket.carryMax).", rockets < AmmoType.rocket.carryMax)
             add(.grenadeLauncher, "GRENADE LAUNCHER", WeaponDef.grenadeLauncher.price,
-                s.primary == .grenadeLauncher ? "You have one." : "Fires the frags you carry.", s.primary != .grenadeLauncher)
+                s.primary == .grenadeLauncher ? "You have one." : "Fires the frags you carry.", s.primary != .grenadeLauncher && !s.kit.suit)
         }
         if let g = gun {
             let a = AmmoType.of(g)
             add(.ammo, "\(a.loot.name.uppercased())", RoyaleShopItem.ammoPrice, "A box of rounds for the gun in hand.", s.kit.ammo[a.rawValue] < a.carryMax)
         } else {
-            add(.ammo, "AMMO", RoyaleShopItem.ammoPrice, "Take a gun in hand to buy its rounds.", false)
+            add(.ammo, "AMMO", RoyaleShopItem.ammoPrice, s.kit.suit ? "The suit's guns load themselves." : "Take a gun in hand to buy its rounds.", false)
         }
         return rows
     }
@@ -222,6 +236,8 @@ extension Game {
             s.grenades += 1
         case .mech:
             guard callMech(for: s) != nil else { return false }
+        case .antiMechSuit:
+            wearSuit(s)
         case .rocketLauncher, .grenadeLauncher:
             let kind: WeaponKind = row.item == .rocketLauncher ? .rocketLauncher : .grenadeLauncher
             // The gun it takes the place of goes down at their feet.
@@ -266,8 +282,38 @@ struct RoyaleShopRow {
     var code: Int
 }
 
-/// A buy station: a kiosk standing on open ground.
+/// A buy station: a supply terminal standing on open ground (`Tools/build_buy_station.py`).
 struct BuyStation {
     var pos: float3
     var yaw: Float
+
+    /// Whether its model has been made (`Tools/build_buy_station.py`).
+    static let drawn = FileManager.default.fileExists(atPath: AssetPath.root.appendingPathComponent("models/buy_station/buy_station.gltf").path)
+
+    /// Its frame: the middle of its base, its screen facing +Z.
+    var frame: float4x4 { float4x4(translation: pos) * float4x4(rotationY: yaw) }
+
+    /// Its collision, in its own frame: the boxes `Assets/models/buy_station.json` gives (cabinet, console, hood, mast,
+    /// sign, crates), or the cabinet alone without it.
+    static let boxes: [AABB] = {
+        let file = AssetPath.root.appendingPathComponent("models/buy_station.json")
+        guard let data = try? Data(contentsOf: file), let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let list = j["collision"] as? [[String: Any]] else {
+            return [AABB(min: float3(-0.5, 0, -0.4), max: float3(0.5, 2.1, 0.4))]
+        }
+        return list.compactMap { b in
+            guard let lo = b["min"] as? [NSNumber], let hi = b["max"] as? [NSNumber], lo.count == 3, hi.count == 3 else { return nil }
+            return AABB(min: float3(lo[0].floatValue, lo[1].floatValue, lo[2].floatValue), max: float3(hi[0].floatValue, hi[1].floatValue, hi[2].floatValue))
+        }
+    }()
+
+    /// Its collision placed where it stands, turned as it is: one prism a box.
+    static func shape(at st: BuyStation) -> [Prism] {
+        let c = cos(st.yaw), s = sin(st.yaw)
+        func turn(_ x: Float, _ z: Float) -> float2 { float2(st.pos.x + x * c + z * s, st.pos.z - x * s + z * c) }
+        return boxes.map { b in
+            Prism(points: [turn(b.min.x, b.min.z), turn(b.max.x, b.min.z), turn(b.max.x, b.max.z), turn(b.min.x, b.max.z)],
+                  y0: st.pos.y + b.min.y, y1: st.pos.y + b.max.y)
+        }
+    }
 }

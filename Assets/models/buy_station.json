@@ -1,0 +1,75 @@
+{
+  "about": "The buy station (Tools/build_buy_station.py). Metres, in the station's own frame as loaded: origin on the ground at the middle of the skid, +Y up, the screen facing +Z, +X to the right of someone using it. Every point here is in that frame.",
+  "model": "buy_station",
+  "draw": "like the other props: baked = float4(lamp light, sky visibility), casting shadows. Two materials: the atlas (colour, occlusion/roughness/metalness, normal) and the deck's tiling diamond plate. Its normal maps are written for scene_fs's tangent frame as it is (see ENGINE_RED_POINTS_LEFT in the builder).",
+  "triangles": {"buy_station": 10254},
+  "footprint": {"min": [-0.9, -0.7], "max": [0.9, 0.7], "note": "x and z; the skid fills it"},
+  "height": 3.3,
+  "deck": 0.15,
+  "collision": [
+    {"name": "skid", "min": [-0.9, 0.0, -0.7], "max": [0.9, 0.15, 0.7]},
+    {"name": "cabinet", "min": [-0.875, 0.15, -0.565], "max": [0.24, 2.125, 0.325]},
+    {"name": "console", "min": [-0.74, 0.59, 0.28], "max": [0.14, 1.28, 0.45]},
+    {"name": "hood", "min": [-0.825, 1.28, 0.28], "max": [0.225, 2.125, 0.495]},
+    {"name": "mast", "min": [-0.34, 2.125, -0.16], "max": [-0.26, 3.05, -0.08]},
+    {"name": "sign", "min": [-0.624, 2.286, -0.444], "max": [0.024, 2.72, 0.204]},
+    {"name": "beacon", "min": [-0.395, 3.05, -0.215], "max": [-0.205, 3.3, -0.025]},
+    {"name": "cases", "min": [0.24, 0.15, -0.65], "max": [0.88, 0.85, -0.07]},
+    {"name": "fuel_can", "min": [0.48, 0.15, 0.36], "max": [0.86, 0.65, 0.58]}
+  ],
+  "use": {
+    "stand": [-0.3, 0.0, 1.03],
+    "look_at": [-0.3, 1.591, 0.363],
+    "note": "where a player stands to use it (on the street, facing -Z) and the screen's middle"
+  },
+  "screen": {
+    "centre": [-0.3, 1.5913, 0.3629],
+    "size": [0.66, 0.465],
+    "normal": [0.0, 0.0963, 0.9954],
+    "right": [1.0, 0.0, 0.0],
+    "up": [0.0, 0.9954, -0.0963],
+    "note": "the lit glass, leaning back 5.5 degrees; its picture's top is +up"
+  },
+  "glow": {
+    "material": "buy_station_glow",
+    "draw": "nothing extra: the lit parts are the station's third material, with their own light (emissive texture, KHR_materials_emissive_strength 5), which drawItems adds",
+    "parts": ["screen", "sign faces (four, round the mast)", "palm reader", "card reader lamp", "chute ready light", "LED bar under the hood"]
+  },
+  "beacon": {
+    "model": "buy_station_beacon",
+    "pivot": [-0.3, 3.112, -0.12],
+    "axis": [0.0, 1.0, 0.0],
+    "draw": "station * translate(pivot) * rotationY(spin), drawn like the station; its light is its own (emissive strength 6). Its bright side faces +X at no turn; about 1 turn a second looks like a rotating beacon. It needs no shadow."
+  },
+  "lights": [
+    {
+      "name": "screen",
+      "pos": [-0.3, 1.632, 0.808],
+      "colour": [0.5, 1.6, 0.75],
+      "radius": 3.0,
+      "note": "45 cm out from the screen: lights the console, hood and the user"
+    },
+    {
+      "name": "sign",
+      "pos": [-0.3, 2.5, -0.12],
+      "colour": [0.6, 2.4, 1.0],
+      "radius": 6.0,
+      "note": "inside the light box"
+    },
+    {
+      "name": "beacon",
+      "pos": [-0.3, 3.212, -0.12],
+      "colour": [0.5, 3.0, 0.9],
+      "radius": 8.0,
+      "note": "pulse it with the spin (max when the bright side faces the camera) if it is used at all"
+    },
+    {
+      "name": "hood_bar",
+      "pos": [-0.3, 2.01, 0.45],
+      "colour": [0.9, 1.4, 1.0],
+      "radius": 1.5,
+      "note": "the LED bar under the hood; optional"
+    }
+  ],
+  "green": [0.35, 1.0, 0.5]
+}

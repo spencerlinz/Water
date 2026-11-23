@@ -30,6 +30,11 @@ struct SkinItem {
     /// A made character's longer hair (`Presenter.swingHair`): each segment of its chain as three float4, in the
     /// skeleton's space: where it starts at rest, where that is now, and how the segment has turned. Empty for none.
     var hairChain: [float4] = []
+    /// In the anti-mech suit: the whole body drawn as dark polished metal with thin cyan lines, hair hidden under the
+    /// helmet (`scene_fs`, `hair.w` below zero).
+    var suit = false
+    /// And the outfit's parts it covers, by name (`OutfitPart.name`), not drawn.
+    var suitHides: Set<String> = []
 }
 
 /// A character posed for a card, drawn on nothing into its own picture. They stand at the world origin.
@@ -816,7 +821,7 @@ final class Renderer {
                 enc.setVertexBuffer(s.outfit.skinBuffer, offset: 0, index: 3)
                 enc.setVertexBuffer(skinBuffers[i].0, offset: skinBuffers[i].1, index: 4)
                 bindHairChain(enc, s.hairChain)
-                for part in s.outfit.parts where part.castsShadow {
+                for part in s.outfit.parts where part.castsShadow && !(s.suit && s.suitHides.contains(part.name)) {
                     enc.drawIndexedPrimitives(type: .triangle, indexCount: part.count, indexType: .uint32,
                                               indexBuffer: s.outfit.indexBuffer, indexBufferOffset: part.start * 4)
                 }
@@ -917,10 +922,14 @@ final class Renderer {
             for item in list {
                 if !item.visibleInScene || (cull && !visible(item, view: view, cosCone: cosCone)) { continue }
                 for sub in item.model.submeshes {
+                    // A model's own light rides in `hairChain.w`, which nothing unskinned uses (`scene_fs`).
+                    let glow = sub.material.emissive.map { _ in sub.material.emissiveStrength } ?? 0
                     var u = DrawUniforms(model: item.matrix, tint: item.tint, baked: item.baked,
                                          metallic: sub.material.metallic, roughness: sub.material.roughness,
                                          useBaked: item.vertexLight ? 0 : 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
-                                         specular: sub.material.specular, viewModel: viewModel ? 1 : 0, subsurface: 0, rim: .zero, hair: .zero, hairChain: .zero)
+                                         specular: sub.material.specular, viewModel: viewModel ? 1 : 0, subsurface: 0, rim: .zero, hair: .zero,
+                                         hairChain: float4(0, 0, 0, glow))
+                    if let e = sub.material.emissive, glow > 0 { enc.setFragmentTexture(e, index: 8) }
                     enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setVertexBuffer(item.model.vertexBuffer, offset: 0, index: 0)
@@ -942,11 +951,22 @@ final class Renderer {
                 enc.setVertexBuffer(buffers[i].0, offset: buffers[i].1, index: 4)
                 bindHairChain(enc, s.hairChain)
                 for part in s.outfit.parts {
+                    // Hair, brows and lashes are under the suit's helmet.
+                    if s.suit && (part.alphaCut > 0 || s.suitHides.contains(part.name)) { continue }
                     var u = DrawUniforms(model: s.matrix, tint: part.tint, baked: s.baked,
                                          metallic: part.material.metallic, roughness: part.material.roughness,
                                          useBaked: 1, normalStrength: part.material.normalStrength, alphaCut: part.alphaCut,
                                          specular: part.material.specular, viewModel: viewModel ? 1 : 0, subsurface: part.material.subsurface, rim: s.rim, hair: part.hair,
                                          hairChain: part.sways && !s.hairChain.isEmpty ? float4(1, 0, 0, 0) : .zero)
+                    if s.suit {
+                        u.tint = float4(1, 1, 1, 1)
+                        u.metallic = 0.94
+                        u.roughness = 0.3
+                        u.subsurface = 0
+                        u.specular = 1
+                        u.normalStrength = part.material.normalStrength * 0.6
+                        u.hair = float4(0.05, 0.055, 0.065, -1)
+                    }
                     enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentTexture(part.material.albedo, index: 0)

@@ -168,6 +168,8 @@ extension BotBrain {
 
     /// How far off this bot takes on someone with the gun it has out (or would switch to).
     func royaleFightRange() -> Float {
+        // The suit: the uzi up close, the rocket pistol at a mech from far off.
+        if me.kit.suit { return target?.mechID != nil ? 200 : 35 }
         switch (me.primary != nil && me.mag[0] + me.kit.ammo[AmmoType.of(me.primary!).rawValue] > 0 ? me.primary! : me.weapon.kind) {
         case .marksman: return 110
         case .rifle, .carbine, .machineGun: return 55
@@ -252,7 +254,7 @@ extension BotBrain {
         }
 
         // Armed: close on an enemy in sight but out of range, or on the one a squadmate is fighting.
-        if !engaged && me.primary != nil && me.mag[0] + me.kit.ammo[AmmoType.of(me.primary!).rawValue] > 0 {
+        if !engaged && (me.kit.suit || me.primary != nil && me.mag[0] + me.kit.ammo[AmmoType.of(me.primary!).rawValue] > 0) {
             let range = royaleFightRange()
             var foe: Soldier?
             if let t = target, t.alive, hasLOS, length(t.pos - me.pos) < range * 1.8 { foe = t }
@@ -465,6 +467,8 @@ extension BotBrain {
     }
 
     private func lootValue(_ item: LootItem) -> Float {
+        // In the suit, its own guns are all it has: no guns or rounds to pick up.
+        if me.kit.suit && [LootType.gun, .lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets].contains(item.type) { return 0 }
         switch item.type {
         case .gun:
             // Launchers are for people fighting mechs.

@@ -24,6 +24,8 @@ enum RoyaleShopItem: Int, CaseIterable {
     case mech
     /// What fights one: a rocket launcher (loaded, with two rockets more), two rockets, a grenade launcher.
     case rocketLauncher, rockets, grenadeLauncher
+    /// The anti-mech suit (`Suit.swift`). Numbered apart from the rest, clear of what else may be added after them.
+    case antiMechSuit = 45
 
     static let platePrices = [0, 400, 900, 1600]
     static let rechargePrice = 300
@@ -145,23 +147,27 @@ extension Game {
         rows.append((.medpack, "MED PACK", 300, "Full health. Carry 2.", s.kit.consumables[Consumable.medpack.rawValue] < Consumable.medpack.carryMax))
         rows.append((.battery, "SHIELD BATTERY", 350, "Full shield. Carry 2.", s.kit.consumables[Consumable.battery.rawValue] < Consumable.battery.carryMax))
         rows.append((.frag, "FRAG GRENADE", 200, "Carry \(Royale.fragCarry).", s.grenades < Royale.fragCarry))
-        let gun: WeaponKind? = s.slot == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)
+        // In the suit its own guns are all there is: no gun in hand to buy for.
+        let gun: WeaponKind? = s.kit.suit ? nil : s.slot == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)
         if royaleRules.mechs {
+            rows.append((.antiMechSuit, "ANTI-MECH SUIT", Suit.price,
+                         s.kit.suit ? "You're wearing it." : "2x speed, 3x jump, double jump, grapple. Uzi and rocket pistol. Worn till death.",
+                         canBuySuit(s)))
             let mine = ownMech(s) != nil || s.mechID != nil
             rows.append((.mech, "MECH", Mech.price, mine ? "Yours is still standing." : "Falls from the sky in front of the station. Use to climb in.",
                          canBuyMech(s)))
             let rockets = s.kit.ammo[AmmoType.rocket.rawValue]
             rows.append((.rocketLauncher, "ROCKET LAUNCHER", WeaponDef.rocketLauncher.price,
-                         s.primary == .rocketLauncher ? "You have one." : "Locks onto a mech, sights up. Comes with 3 rockets.", s.primary != .rocketLauncher))
+                         s.primary == .rocketLauncher ? "You have one." : "Locks onto a mech, sights up. Comes with 3 rockets.", s.primary != .rocketLauncher && !s.kit.suit))
             rows.append((.rockets, "ROCKETS x2", 500, "Carry \(AmmoType.rocket.carryMax).", rockets < AmmoType.rocket.carryMax))
             rows.append((.grenadeLauncher, "GRENADE LAUNCHER", WeaponDef.grenadeLauncher.price,
-                         s.primary == .grenadeLauncher ? "You have one." : "Fires the frags you carry.", s.primary != .grenadeLauncher))
+                         s.primary == .grenadeLauncher ? "You have one." : "Fires the frags you carry.", s.primary != .grenadeLauncher && !s.kit.suit))
         }
         if let g = gun {
             let a = AmmoType.of(g)
             rows.append((.ammo, "\(a.loot.name.uppercased())", RoyaleShopItem.ammoPrice, "A box of rounds for the gun in hand.", s.kit.ammo[a.rawValue] < a.carryMax))
         } else {
-            rows.append((.ammo, "AMMO", RoyaleShopItem.ammoPrice, "Take a gun in hand to buy its rounds.", false))
+            rows.append((.ammo, "AMMO", RoyaleShopItem.ammoPrice, s.kit.suit ? "The suit's guns load themselves." : "Take a gun in hand to buy its rounds.", false))
         }
         return rows
     }
@@ -184,6 +190,8 @@ extension Game {
             s.grenades += 1
         case .mech:
             guard callMech(for: s) != nil else { return false }
+        case .antiMechSuit:
+            wearSuit(s)
         case .rocketLauncher, .grenadeLauncher:
             let kind: WeaponKind = item == .rocketLauncher ? .rocketLauncher : .grenadeLauncher
             // The gun it takes the place of goes down at their feet.

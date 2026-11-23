@@ -101,6 +101,8 @@ enum Consumable: Int, CaseIterable {
 
 /// What a soldier carries in a royale match, on top of their guns.
 struct RoyaleKit {
+    /// Wearing the anti-mech suit (`Suit.swift`): bought at a station, worn until death, never dropped.
+    var suit = false
     var ammo = [0, 0, 0, 0]
     var consumables = [0, 0, 0, 0]
     /// The best shield plate worn: 0 none, 1 to 3. The shield holds 25 points a level.
@@ -902,7 +904,10 @@ extension Game {
             put(LootItem(type: .cash, count: Swift.min(v.money, Int(UInt16.max)), pos: v.pos))
             v.money = 0
         }
+        // The anti-mech suit isn't loot: it stays on the body, and goes with it.
+        let suited = v.kit.suit
         v.kit = RoyaleKit()
+        v.kit.suit = suited
     }
 
     // MARK: per soldier, around each simulated command
@@ -977,6 +982,8 @@ extension Game {
             let item = r.loot[i]
             // Ammo, heals and grenades are walked over; a plate no better than the one worn can't be taken.
             guard !item.type.walkOver else { return }
+            // In the suit both hands are full: no gun is picked up.
+            if item.type == .gun && s.kit.suit { return }
             if item.type != .gun && [LootType.plate1, .plate2, .plate3].firstIndex(of: item.type)! + 1 <= s.kit.plate { return }
             let to = item.pos + float3(0, 0.15, 0) - eye
             let d = length(to)
@@ -1009,6 +1016,7 @@ extension Game {
         guard !item.taken else { return false }
         switch item.type {
         case .gun:
+            guard !s.kit.suit else { return false }
             let def = WeaponDef.def(item.gun)
             let slotIndex = def.isHandgun ? 1 : 0
             let had: WeaponKind? = slotIndex == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)

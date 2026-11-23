@@ -247,6 +247,8 @@ final class Mech {
 struct Projectile {
     enum Kind: UInt8 {
         case mechRocket = 0, rocket, grenade
+        /// The anti-mech suit's rocket pistol (`Suit.swift`): small, quick, drifting onto a mech near the crosshair.
+        case suitRocket = 3
 
         /// What it does going off: to soldiers within `radius` (most at the middle), and to a mech.
         var blast: (radius: Float, soldier: Float, mech: Float) {
@@ -254,6 +256,17 @@ struct Projectile {
             case .mechRocket: return (Mech.blastRadius, Mech.rocketDamage, Mech.rocketVsMech)
             case .rocket: return (5, 150, Launchers.rocketVsMech)
             case .grenade: return (4.5, 105, Launchers.grenadeVsMech)
+            case .suitRocket: return (Suit.rocketBlast, Suit.rocketVsSoldier, Suit.rocketVsMech)
+            }
+        }
+        /// How fast it turns onto the mech it homes on, in radians a second.
+        var homingTurn: Float { self == .suitRocket ? Suit.rocketTurn : Launchers.homingTurn }
+        var weaponName: String {
+            switch self {
+            case .mechRocket: return "Mech rockets"
+            case .rocket: return "ROCKET LAUNCHER"
+            case .grenade: return "GRENADE LAUNCHER"
+            case .suitRocket: return Suit.rocketName
             }
         }
         /// How hard it falls, as a share of everything else's.
@@ -783,7 +796,7 @@ extension Game {
         guard speed > 1, length(aim) > 0.5 else { return }
         let have = r.vel / speed, want = normalize(aim)
         let angle = acos(simd_clamp(dot(have, want), -1, 1))
-        let turn = Swift.min(angle, Launchers.homingTurn * dt)
+        let turn = Swift.min(angle, r.kind.homingTurn * dt)
         guard angle > 1e-4 else { return }
         let axis = cross(have, want)
         let dir = length(axis) > 1e-5 ? simd_quatf(angle: turn, axis: normalize(axis)).act(have) : want
@@ -796,8 +809,10 @@ extension Game {
         onNetEvent?(.grenadeBlast(id: UInt16.max, pos: p, flash: false))
         guard let owner = soldier(r.shooter) else { return }
         let (R, soldierDamage, mechDamage) = r.kind.blast
-        let weapon = r.kind == .mechRocket ? "Mech rockets" : r.kind == .rocket ? "ROCKET LAUNCHER" : "GRENADE LAUNCHER"
-        for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && (v === owner || isEnemy(v, owner)) {
+        let weapon = r.kind.weaponName
+        // The suit's own rockets don't hurt the one wearing it: they are fired from right up against mechs.
+        let selfHarm = r.kind != .suitRocket
+        for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && ((v === owner && selfHarm) || isEnemy(v, owner)) {
             let exposed = [v.chest, v.headCenter, v.pos + float3(0, 0.3, 0)].filter { world.lineOfSight(p, $0) }
             guard let d = exposed.map({ length($0 - p) }).min(), d < R else { continue }
             var dmg = soldierDamage * pow(1 - d / R, 1.2) * (v === owner ? 0.5 : 1)

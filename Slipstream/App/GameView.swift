@@ -222,6 +222,8 @@ final class GameView: MTKView, MTKViewDelegate {
     private var slotRequest: Int?
     /// Royale: a heal asked for with 5-8, sent with the next command.
     private var healRequest: Int?
+    /// In the anti-mech suit: the swap key, which fires the grapple or lets it go, for the next command.
+    private var grapplePressed = false
     private var mouseUI = float2.zero
     private var clicked = false
     private var fpsAccum: Float = 0
@@ -535,7 +537,9 @@ final class GameView: MTKView, MTKViewDelegate {
         case .sidearm: slotRequest = 1
         case .fragSlot: slotRequest = 2
         case .flashSlot: slotRequest = 3
-        case .swap: slotRequest = game.player.swapTarget(before: heldBefore)
+        // In the anti-mech suit there is nothing to swap to: the key fires the grapple.
+        case .swap:
+            if game.player.kit.suit { grapplePressed = true } else { slotRequest = game.player.swapTarget(before: heldBefore) }
         case .scope:
             if game.player.alive { scopePressed = true } else if !presenter.falling { presenter.spectateNext(-1) }
         case .drop: dropPressed = true
@@ -1103,6 +1107,8 @@ final class GameView: MTKView, MTKViewDelegate {
         flashPressed = false
         cmd.heal = healRequest
         healRequest = nil
+        cmd.grapple = grapplePressed
+        grapplePressed = false
         return cmd
     }
 

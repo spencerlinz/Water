@@ -311,6 +311,10 @@ final class AudioSystem {
                 case .zip: return ("m.zip", 0.6, 45)
                 case .launch: return ("m.launch", 0.8, 80)
                 case .splash: return ("m.splash", 0.7, 45)
+                // The anti-mech suit: its thrusters, the grapple's hook going out on its cable, and biting.
+                case .boost: return ("m.launch", 0.55, 60)
+                case .hookOut: return ("m.zip", 0.5, 40)
+                case .hookIn: return ("m.kick", 0.65, 45)
                 }
             }()
             guard let b = buffers[name] else { return }

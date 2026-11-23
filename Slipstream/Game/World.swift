@@ -315,6 +315,21 @@ final class World {
     private var gridStale = true
     private let gridLock = NSLock()
 
+    /// Things placed on the map for a match that bullets must meet as well as people (the buy stations): each a box
+    /// round it and the prisms it is made of, which are also its collision (`addProp`). The shot scene, built from the
+    /// map alone, doesn't have them.
+    private(set) var shotProps: [(box: AABB, prisms: [Prism])] = []
+    /// The buy stations, once placed on this map: they go in the same places every match, and are only added once.
+    var buyStations: [BuyStation]?
+
+    /// A thing placed on the map that people and bullets meet: its collision, and its shape for shots.
+    func addShotProp(_ pieces: [Prism], metal: Bool = true) {
+        guard let first = pieces.first else { return }
+        addProp(pieces, metal: metal)
+        let box = pieces.dropFirst().reduce(first.bounds) { AABB(min: simd_min($0.min, $1.bounds.min), max: simd_max($0.max, $1.bounds.max)) }
+        shotProps.append((box, pieces))
+    }
+
     func addSolid(_ b: AABB, metal: Bool = false) {
         solids.append(b)
         solidMetal.append(metal)
@@ -514,10 +529,24 @@ final class World {
     func shotCast(origin: float3, dir: float3, maxT: Float) -> RayHit? {
         guard let scene = shots else { return raycast(origin: origin, dir: dir, maxT: maxT) }
         let ground = terrain?.raycast(origin: origin, dir: dir, maxT: maxT)
+        var hit: RayHit?
         if let h = scene.cast(origin: origin, dir: dir, maxT: ground?.t ?? maxT) {
-            return RayHit(t: h.t, position: origin + dir * h.t, normal: h.normal, isMetal: h.metal)
+            hit = RayHit(t: h.t, position: origin + dir * h.t, normal: h.normal, isMetal: h.metal)
+        } else if let g = ground {
+            hit = RayHit(t: g.t, position: origin + dir * g.t, normal: g.normal, isMetal: false)
         }
-        return ground.map { RayHit(t: $0.t, position: origin + dir * $0.t, normal: $0.normal, isMetal: false) }
+        // What has been placed for the match, nearer than that.
+        if !shotProps.isEmpty {
+            let inv = float3(1 / (abs(dir.x) < 1e-7 ? 1e-7 : dir.x), 1 / (abs(dir.y) < 1e-7 ? 1e-7 : dir.y), 1 / (abs(dir.z) < 1e-7 ? 1e-7 : dir.z))
+            for prop in shotProps where prop.box.raycast(origin: origin, invDir: inv, maxT: hit?.t ?? maxT) != nil {
+                for p in prop.prisms {
+                    if let h = p.raycast(origin: origin, dir: dir, maxT: hit?.t ?? maxT), h.t < (hit?.t ?? maxT) {
+                        hit = RayHit(t: h.t, position: origin + dir * h.t, normal: h.normal, isMetal: true)
+                    }
+                }
+            }
+        }
+        return hit
     }
 
     /// The prop a lamp is lit inside (its lantern), if any: its light ignores that prop's collision, and nothing else.

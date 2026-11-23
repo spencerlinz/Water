@@ -10,7 +10,9 @@ import simd
 // ring, and stays near the person playing in its squad. If a squadmate is down with nobody else to get them up, it
 // climbs out and does it, then goes back to its mech.
 //
-// Bots also buy squadmates back: the richest of a squad goes to a station once one is out.
+// Bots also buy squadmates back: the richest of a squad goes to a station once one is out. With enemy mechs about and
+// $15,000, a bot buys the anti-mech suit instead of a mech, and fights in it (`Bot.swift`): the uzi at people, the
+// rocket pistol and the grapple at mechs.
 
 /// What a bot piloting a mech is up to.
 struct MechMind {
@@ -283,7 +285,13 @@ extension BotBrain {
             if richest === me, let st = nearestStation(g, within: 700) { return (st, first.code) }
         }
         let keep = out.isEmpty || !g.buyBackOpen ? 0 : Royale.buyBackPrice
-        if g.royaleRules.mechs, g.canBuyMech(me), me.money >= Mech.price + keep, let st = nearestStation(g, within: 700) {
+        // The suit when there are enemy mechs about to fight and the money for it; otherwise a mech of its own.
+        let enemyMechs = g.mechs.contains { $0.squad != me.squad }
+        if g.royaleRules.mechs, enemyMechs, g.canBuySuit(me), g.ownMech(me) == nil, me.money >= Suit.price + keep,
+           let st = nearestStation(g, within: 700) {
+            return (st, RoyaleShopItem.antiMechSuit.rawValue)
+        }
+        if g.royaleRules.mechs, !me.kit.suit, g.canBuyMech(me), me.money >= Mech.price + keep, let st = nearestStation(g, within: 700) {
             return (st, RoyaleShopItem.mech.rawValue)
         }
         return nil

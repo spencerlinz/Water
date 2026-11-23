@@ -37,6 +37,15 @@ struct SoldierAnim {
     var drawnPitch: Float = 0
     var fireKick: Float = 0
     var muzzleFlash: Float = 0
+    /// The anti-mech suit's rocket pistol, in the right hand: its kick and its flash (the uzi's are the two above).
+    var rocketKick: Float = 0
+    var rocketFlash: Float = 0
+    /// The suit's guns as last posed, weapon space to the body's own space: the uzi in the left hand, the rocket
+    /// pistol in the right (`Presenter.holdSuitGuns`).
+    var suitGunL = float4x4.identity
+    var suitGunR = float4x4.identity
+    /// How far the rocket pistol's drum is turned, eased toward a quarter turn a rocket fired.
+    var drumTurn: Float = 0
     var pose: Pose?
     var scratch: Pose?
     var globals: [float4x4] = []
@@ -82,6 +91,8 @@ struct SoldierAnim {
         airW = 0
         fireKick = 0
         muzzleFlash = 0
+        rocketKick = 0
+        rocketFlash = 0
         landT = 10
         travel = 0
         accel = .zero
@@ -121,7 +132,7 @@ struct SpectateStatus {
 final class Presenter {
     let game: Game
     let renderer: Renderer
-    private let rig: HumanRig
+    let rig: HumanRig
     /// The made character's parts and sliders, for the creator.
     var customKit: CustomKit? { rig.custom }
     var staticItems: [DrawItem]
@@ -143,6 +154,12 @@ final class Presenter {
     let lightSamples = hemisphereSamples(14)
     /// The mech's parts (`Tools/build_mech.py`), or nil before they are made: then it is drawn as blocks.
     lazy var mechLook = MechLook.load(renderer.models)
+    /// The anti-mech suit's parts (`PresenterSuit.swift`), whatever of them has been made.
+    lazy var suitLook = SuitLook.load(renderer.models, rig: rig, weaponModels: weaponModels)
+    /// The suit's two fists closed on their grips, worked out once.
+    lazy var suitHands = (left: closedHand("Left", shape: suitLook.uzi.hold.shape), right: closedHand("Right", shape: suitLook.rocketPistol.hold.shape))
+    /// The third-person view's pivot height, eased over steps.
+    var suitPivotY: Float?
 
     /// The camera's field of view in first person and while spectating, in degrees from the top of the screen to the
     /// bottom, the way Battlefield measures it. The gun in hand has its own, so it stays the same size whatever this is.
@@ -218,6 +235,8 @@ final class Presenter {
     var showMenuCamera = false
     /// When set, the camera follows this soldier in first person even if the game is on autopilot.
     var viewedFirstPerson = true
+    /// The gun and arms in first person; off for pictures that look at someone else (`--suit-shots`).
+    var showViewModel = true
 
     // Character select: everyone stands in a row in the world with their weapons, instead of the match's soldiers.
     var showLineUp = false
@@ -500,6 +519,8 @@ final class Presenter {
         s.anim.idleT += dt
         s.anim.fireKick = Swift.max(0, s.anim.fireKick - dt * 9)
         s.anim.muzzleFlash = Swift.max(0, s.anim.muzzleFlash - dt)
+        s.anim.rocketKick = Swift.max(0, s.anim.rocketKick - dt * 6)
+        s.anim.rocketFlash = Swift.max(0, s.anim.rocketFlash - dt)
 
         // Direction of travel relative to facing. Moving backward plays the cycle in reverse, so the legs only ever walk
         // somewhere in the front half.
@@ -529,7 +550,8 @@ final class Presenter {
         // Stride-matched: at any speed the planted foot moves back exactly as fast as the body moves on. Standing and
         // crouched cycles share the phase, so moving between them keeps the feet in step.
         // Blending the two clips blends how far their feet travel, so the stride is the blend of theirs, stretched.
-        let standStretch = lerp(clips.walkStretch, clips.runStretch, runW)
+        // The anti-mech suit runs twice as fast: in longer, bounding strides, not only quicker ones.
+        let standStretch = lerp(clips.walkStretch, clips.runStretch, runW) * (s.kit.suit ? lerp(1, 1.3, runW) : 1)
         let standStride = lerp(a.stride(walkClip), a.stride(runClip), runW) * standStretch
         let crouchStride = clips.crouchWalk.map { a.stride($0) * clips.crouchStretch } ?? standStride
         let stretch = lerp(standStretch, clips.crouchStretch, crouchW)
@@ -785,10 +807,12 @@ final class Presenter {
         // to look where the gun points.
         let kickAngle = s.anim.fireKick * 0.05
         let aimPitch = s.pitch + kickAngle
-        let blade = Presenter.stanceBlade(s.heldWeapon)
+        // In the suit, square on behind both guns.
+        let suited = s.kit.suit
+        let blade = suited ? 0 : Presenter.stanceBlade(s.heldWeapon)
         // Aimed with a long gun, the chest leans in over it a little more.
         // (A crouch is bent over already.)
-        let aimLean = s.heldWeapon.isHandgun ? 0 : -0.07 * s.anim.aimShown * (1 - s.crouch)
+        let aimLean = s.heldWeapon.isHandgun || suited ? 0 : -0.07 * s.anim.aimShown * (1 - s.crouch)
         for j in [a.spine1, a.spine2] {
             let parent = simd_quatf(s.anim.globals[a.parents[j]])
             let lean = simd_quatf(angle: aimPitch * 0.35 + aimLean, axis: float3(0, 0, 1)) * simd_quatf(angle: blade * 0.5, axis: up)
@@ -818,7 +842,12 @@ final class Presenter {
         // Arms: the gun is held out from the shoulders along the aim line, hands solved onto it.
         let gun = gunModelSpace(s, globals: s.anim.globals)
         let w = s.heldWeapon
-        if skyW < 0.5 {
+        if skyW < 0.5 && suited {
+            let kicks = (left: s.anim.fireKick, right: s.anim.rocketKick)
+            let guns = holdSuitGuns(pitch: s.pitch, kick: kicks, pose: &pose, globals: &s.anim.globals)
+            s.anim.suitGunL = guns.left
+            s.anim.suitGunR = guns.right
+        } else if skyW < 0.5 {
             holdWeapon(w, gun: gun, leftPole: float3(-0.3, -1, -0.8), rightPole: float3(-0.3, -1, 0.8),
                        grasp: length_squared(s.pos - shownEye) < 30 * 30, pose: &pose, globals: &s.anim.globals)
         } else {
@@ -1100,7 +1129,7 @@ final class Presenter {
         closedHand("Left", shape: w.grip.left.shape) + closedHand("Right", shape: w.grip.right.shape)
     }
 
-    private func closedHand(_ side: String, shape: WeaponDef.HandShape) -> [(joint: Int, q: simd_quatf)] {
+    func closedHand(_ side: String, shape: WeaponDef.HandShape) -> [(joint: Int, q: simd_quatf)] {
         let a = rig
         let joint = { (name: String) in a.names.firstIndex(of: "\(side)Hand\(name)")! }
         let position = { (j: Int) in a.bindGlobal[j].translation }
@@ -1212,7 +1241,7 @@ final class Presenter {
         rig.globals(from: pose, into: &g)
     }
 
-    private func characterID(of s: Soldier) -> String {
+    func characterID(of s: Soldier) -> String {
         if s.id >= Presenter.lookCardIDBase { return lookSoldiers[s.id] ?? CharacterRoster.fallback.id }
         if s.id == Presenter.creatorID { return creatorLook ?? CharacterRoster.fallback.id }
         if s.id >= Presenter.showcaseIDBase { return showcaseCharacters[min(s.id - Presenter.showcaseIDBase, showcaseCharacters.count - 1)] }
@@ -1588,7 +1617,7 @@ final class Presenter {
         return out
     }
 
-    private func rootMatrix(_ s: Soldier) -> float4x4 {
+    func rootMatrix(_ s: Soldier) -> float4x4 {
         if let at = s.anim.drawnPos { return float4x4(translation: at) * float4x4(rotationY: s.anim.drawnYaw + .pi / 2) }
         return float4x4(translation: s.pos) * float4x4(rotationY: s.yaw + .pi / 2)
     }
@@ -1898,6 +1927,15 @@ final class Presenter {
             viewer = nil
             speedFov = damp(speedFov, saturate((m.speed - 9) / 20) * 8, 5, dt)
             targetFov += speedFov
+        } else if let v = viewer, firstPerson, v.alive, v.kit.suit, !v.kit.aboard, v.mechID == nil {
+            // In the anti-mech suit: over its right shoulder (the player, or someone watched), further back the faster.
+            eye = suitCamera(v, dt: dt)
+            yaw = v.yaw
+            pitch = v.pitch
+            firstPerson = false
+            adsPose = 0
+            speedFov = damp(speedFov, saturate((length(v.vel) - 9) / 20) * 9 * speedFovScale, 5, dt)
+            targetFov += speedFov
         } else if let v = viewer, firstPerson {
             // Watching through a remote player's eyes on the host goes by where they are drawn, like their body.
             eye = v.viewEye + ((v.anim.drawnPos ?? v.pos) - v.pos)
@@ -2038,6 +2076,9 @@ final class Presenter {
             let distance: Float? = staged ? lineUpDetail : isViewer ? .greatestFiniteMagnitude : length(s.pos - eye) * Swift.min(zoom, 1)
             var skin = SkinItem(matrix: root, palette: s.anim.palette, outfit: outfit(for: s, distance: distance),
                                 baked: baked, visibleInScene: !isViewer, dualQuaternion: true)
+            // The anti-mech suit: dark polished metal over the whole body, under its armour.
+            skin.suit = s.kit.suit
+            if s.kit.suit { skin.suitHides = suitLook.hides[suitLook.fitting(characterID(of: s))] ?? [] }
             if let hc = skin.outfit.hairChain, let chain = swingHair(s, hc, root: root, dt: dt) { skin.hairChain = chain }
             // In a royale your squadmates have a faint teal outline, so you know them at a glance in a fight.
             if game.mode == .royale, let v = viewer, s !== v, s.squad == v.squad, s.alive {
@@ -2045,11 +2086,14 @@ final class Presenter {
             }
             f.skins.append(skin)
             readyFinishes(of: s)
-            if s.bandanas != 0, Career.wears(s.bandanas, character: characterID(of: s)), s.anim.globals.count > rig.head, let band = bandana(for: s) {
+            // (Not over the suit's helmet: it is tied to the head as it is without one.)
+            if s.bandanas != 0, !s.kit.suit, Career.wears(s.bandanas, character: characterID(of: s)), s.anim.globals.count > rig.head, let band = bandana(for: s) {
                 let head = root * (s.anim.globals[rig.head] * rig.invBind[rig.head])
                 f.items.append(DrawItem(model: band.model, matrix: head * band.place, baked: baked, visibleInScene: !isViewer))
             }
-            if s.alive && s.anim.skyW < 0.5 && s.anim.downW < 0.5 {
+            if s.kit.suit {
+                addSuit(f, s, root: root, baked: baked, isViewer: isViewer, dt: dt)
+            } else if s.alive && s.anim.skyW < 0.5 && s.anim.downW < 0.5 {
                 let w = s.heldWeapon
                 let gunMS = gunModelSpace(s, globals: s.anim.globals)
                 let held = inHand(s, w)
@@ -2109,7 +2153,7 @@ final class Presenter {
         }
 
         // First-person weapon --------------------------------------------------------------
-        if firstPerson, let v = viewer {
+        if firstPerson, showViewModel, let v = viewer {
             addViewModel(f, soldier: v, dt: dt)
         }
 

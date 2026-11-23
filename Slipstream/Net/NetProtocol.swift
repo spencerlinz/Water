@@ -173,6 +173,8 @@ struct NetCommand: Equatable {
         static let drop = Buttons(rawValue: 128)
         static let grenade = Buttons(rawValue: 256)
         static let flash = Buttons(rawValue: 512)
+        /// The anti-mech suit's grapple: fired, or let go of.
+        static let grapple = Buttons(rawValue: 1024)
     }
 
     var seq: UInt32 = 0
@@ -488,6 +490,27 @@ struct SoldierState: Equatable {
     var bleed: UInt8 = 0
     var revive: UInt8 = 0
     var reviver: UInt8 = 255
+    /// The anti-mech suit (`Suit.swift`): `suitWorn` and the other bits below. Only while it is worn, the rest: where
+    /// the hook is in the world (flying, or where it holds), the mech it holds (255 none), the grapple's cooldown in
+    /// tenths of a second, the uzi's rounds and the rocket pistol's rockets, and what is left of each one's reload in
+    /// fiftieths of a second.
+    var suit: UInt8 = 0
+    var hook = float3.zero
+    var hookMech: UInt8 = 255
+    var grappleCool: UInt8 = 0
+    var uziMag: UInt8 = 0
+    var suitRockets: UInt8 = 0
+    var uziReload: UInt8 = 0
+    var rocketReload: UInt8 = 0
+
+    static let suitWorn: UInt8 = 1
+    static let suitHookFlying: UInt8 = 2
+    static let suitHookHolding: UInt8 = 4
+    static let suitAirJumped: UInt8 = 8
+    /// The thrusters burning: a double jump a moment ago.
+    static let suitBoosting: UInt8 = 16
+    /// Up against a mech's hull, held there by the hook.
+    static let suitRiding: UInt8 = 32
 
     static let moveSprinting: UInt8 = 1
     static let moveLaunching: UInt8 = 2
@@ -506,7 +529,7 @@ struct SoldierState: Equatable {
     static let flagFlashInHand: UInt8 = 128
 
     func encodedSize(full: Bool) -> Int {
-        118 + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
+        119 + (suit & SoldierState.suitWorn != 0 ? 18 : 0) + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
     }
 
     /// Names and outfits never change mid-round, so they are only sent in `full` snapshots.
@@ -563,6 +586,16 @@ struct SoldierState: Equatable {
         w.u8(bleed)
         w.u8(revive)
         w.u8(reviver)
+        w.u8(suit)
+        if suit & SoldierState.suitWorn != 0 {
+            w.vec(hook)
+            w.u8(hookMech)
+            w.u8(grappleCool)
+            w.u8(uziMag)
+            w.u8(suitRockets)
+            w.u8(uziReload)
+            w.u8(rocketReload)
+        }
     }
 
     /// `previous` supplies the identity fields when the snapshot isn't a full one.
@@ -626,6 +659,16 @@ struct SoldierState: Equatable {
         bleed = r.u8()
         revive = r.u8()
         reviver = r.u8()
+        suit = r.u8()
+        if suit & SoldierState.suitWorn != 0 {
+            hook = r.vec()
+            hookMech = r.u8()
+            grappleCool = r.u8()
+            uziMag = r.u8()
+            suitRockets = r.u8()
+            uziReload = r.u8()
+            rocketReload = r.u8()
+        }
     }
 
     init() {}
@@ -678,6 +721,8 @@ enum NetEvent: Equatable {
     case mechLanded(id: UInt8, pos: float3)
     case rocket(kind: UInt8, pos: float3, vel: float3, target: UInt8)
     case mechWrecked(id: UInt8, pos: float3)
+    /// Royale, the anti-mech suit: a soldier fired its rocket pistol (`rocket`), for its flash in their right hand.
+    case suitShot(soldier: UInt8, rocket: Bool)
 
     func encode(_ w: inout ByteWriter) {
         switch self {
@@ -757,6 +802,8 @@ enum NetEvent: Equatable {
             w.u8(34); w.u8(kind); w.vec(pos); w.vec(vel); w.u8(target)
         case let .mechWrecked(id, pos):
             w.u8(35); w.u8(id); w.vec(pos)
+        case let .suitShot(s, rocket):
+            w.u8(45); w.u8(s); w.bool(rocket)
         }
     }
 
@@ -846,6 +893,9 @@ enum NetEvent: Equatable {
         case 35:
             let i = r.u8(), p = r.vec()
             self = .mechWrecked(id: i, pos: p)
+        case 45:
+            let s = r.u8(), rocket = r.bool()
+            self = .suitShot(soldier: s, rocket: rocket)
         default: return nil
         }
         if !r.ok { return nil }
@@ -1182,6 +1232,13 @@ extension Motion {
         for v in [wallNormal, wallApproach, lastKickNormal, mantleFrom, mantleTo, mantleExit] { w.vec(v) }
         w.u8(UInt8(clamping: wallKicks))
         w.i16(Int16(clamping: zip))
+        // The anti-mech suit's double jump and grapple.
+        w.u8(UInt8(clamping: airJumps))
+        w.u8(hook.rawValue)
+        w.i16(Int16(clamping: hookMech))
+        for f in [boostT, hookT, hookRide, grappleCool] { w.f32(f) }
+        w.vec(hookAt)
+        w.vec(hookDir)
     }
 
     init(_ r: inout ByteReader) {
@@ -1199,6 +1256,12 @@ extension Motion {
         mantleFrom = r.vec(); mantleTo = r.vec(); mantleExit = r.vec()
         wallKicks = Int(r.u8())
         zip = Int(r.i16())
+        airJumps = Int(r.u8())
+        hook = Hook(rawValue: r.u8()) ?? .none
+        hookMech = Int(r.i16())
+        boostT = r.f32(); hookT = r.f32(); hookRide = r.f32(); grappleCool = r.f32()
+        hookAt = r.vec()
+        hookDir = r.vec()
     }
 }
 

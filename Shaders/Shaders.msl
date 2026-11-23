@@ -117,6 +117,7 @@ struct SceneOut {
     float3 normal;
     float2 uv;
     float4 light;
+    float3 local;   // where the point is in its own model; for a soldier, on the body as it was bound
 };
 
 vertex SceneOut scene_vs(uint vid [[vertex_id]],
@@ -131,6 +132,7 @@ vertex SceneOut scene_vs(uint vid [[vertex_id]],
     o.normal = (draw.model * float4(v.nx, v.ny, v.nz, 0.0)).xyz;
     o.uv = float2(v.u, v.v);
     o.light = draw.useBaked != 0 ? draw.baked : float4(v.lr, v.lg, v.lb, v.ao);
+    o.local = float3(v.px, v.py, v.pz);
     return o;
 }
 
@@ -152,6 +154,7 @@ vertex SceneOut skin_vs(uint vid [[vertex_id]],
     o.normal = (draw.model * float4(hairDir((m * float4(v.nx, v.ny, v.nz, 0.0)).xyz, v.lr, v.lg, draw, chain), 0.0)).xyz;
     o.uv = float2(v.u, v.v);
     o.light = draw.baked * v.ao;   // the occlusion baked into each vertex: under the vest, the armpits, between gear and body
+    o.local = float3(v.px, v.py, v.pz);
     return o;
 }
 
@@ -171,6 +174,7 @@ vertex SceneOut skin_dq_vs(uint vid [[vertex_id]],
     o.normal = (draw.model * float4(hairDir(dualRotate(q, float3(v.nx, v.ny, v.nz)), v.lr, v.lg, draw, chain), 0.0)).xyz;
     o.uv = float2(v.u, v.v);
     o.light = draw.baked * v.ao;   // the occlusion baked into each vertex: under the vest, the armpits, between gear and body
+    o.local = float3(v.px, v.py, v.pz);
     return o;
 }
 
@@ -263,6 +267,23 @@ static float3 brdf(float3 L, float3 radiance, float3 N, float3 V, float NoV, flo
     return (diffuseColor / M_PI_F * (1.0 - F) + spec) * radiance * NoL;
 }
 
+/// The anti-mech suit's glowing seams, at a point on the body as it was bound (x forward, y up, z right, in metres):
+/// a line down the outside of each leg, rings at the knees and the hips, and a band round each upper arm. How much of
+/// a seam is here, 0 to 1, soft at its edges.
+static float suitSeams(float3 p) {
+    float w = 0.0;
+    float legs = step(p.y, 0.98) * step(0.09, abs(p.z));
+    // Down the outside of each leg, where the side of it faces out.
+    w = max(w, legs * (1.0 - smoothstep(0.004, 0.009, abs(p.x - 0.015))) * step(0.13, abs(p.z)));
+    // Round the knees and the hips.
+    w = max(w, legs * (1.0 - smoothstep(0.003, 0.008, abs(p.y - 0.53))));
+    w = max(w, step(0.02, abs(p.z)) * step(abs(p.z), 0.24) * (1.0 - smoothstep(0.003, 0.008, abs(p.y - 0.99))));
+    // A band round each upper arm, out past the shoulder.
+    float arm = step(0.3, abs(p.z)) * step(1.2, p.y);
+    w = max(w, arm * (1.0 - smoothstep(0.003, 0.008, abs(abs(p.z) - 0.36))));
+    return w;
+}
+
 /// A made character's hair, beard and brows at a point: how much of the skin they cover.
 static float hairAt(texture2d<float> hair, texture2d<float> beard, float2 uv) {
     return max(hair.sample(linearRepeat, uv).r, beard.sample(linearRepeat, uv).r);
@@ -278,12 +299,23 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
                          depth2d_array<float> shadowMap [[texture(4)]],
                          depth2d<float> vmShadowMap [[texture(5)]],
                          texture2d<float> hairMask [[texture(6)]],
-                         texture2d<float> beardMask [[texture(7)]]) {
+                         texture2d<float> beardMask [[texture(7)]],
+                         texture2d<float> emissiveTex [[texture(8)]]) {
     float4 base = albedoTex.sample(linearRepeat, in.uv) * draw.tint;
     if (draw.alphaCut > 0.0 && base.a < draw.alphaCut) discard_fragment();
     float3 arm = armTex.sample(linearRepeat, in.uv).rgb;
     float ao = arm.r;
     float rough = clamp(arm.g * draw.roughness, 0.06, 1.0);
+    // The anti-mech suit (`hair.w` below zero): the body as dark polished metal, `hair.rgb` its colour, the cloth's own
+    // shading kept faintly in it, and thin cyan seams that glow, laid out on the body as it was bound.
+    bool suit = draw.hair.w < -0.5;
+    float seam = 0.0;
+    if (suit) {
+        float lum = dot(base.rgb, float3(0.3, 0.6, 0.1));
+        base.rgb = draw.hair.rgb * (0.55 + 0.9 * lum);
+        rough = clamp(mix(draw.roughness, arm.g * draw.roughness, 0.35), 0.12, 1.0);
+        seam = suitSeams(in.local);
+    }
     float hairCover = 0.0;
     if (draw.hair.w > 0.5) {
         // A made character's hair, beard and brows: where the masks say the hairs are, their colour over the skin,
@@ -294,7 +326,7 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
         base.rgb = mix(base.rgb, draw.hair.rgb * (0.5 + 0.6 * cover), cover);
         rough = mix(rough, 0.9, cover);
     }
-    float metal = clamp(arm.b * draw.metallic, 0.0, 1.0);
+    float metal = suit ? draw.metallic : clamp(arm.b * draw.metallic, 0.0, 1.0);
 
     float3 N = normalize(in.normal);
     float3 toCam = frame.cameraPos - in.world;
@@ -397,6 +429,10 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
         float edge = 1.0 - saturate(dot(N, V));
         color += draw.rim.rgb * (edge * edge * edge);
     }
+    // The suit's seams give their own light.
+    if (seam > 0.0) color = mix(color, float3(0.35, 1.6, 2.2), seam);
+    // A model's own light (its emissive texture, `hairChain.w` strong): only ever set on something unskinned.
+    if (draw.hairChain.w > 0.0) color += emissiveTex.sample(linearRepeat, in.uv).rgb * draw.hairChain.w;
 
     // Distance haze
     color = applyFog(color, in.world, camDist, frame);
@@ -1045,6 +1081,7 @@ vertex SceneOut inst_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     o.normal = float3(dot(m.r0.xyz, n), dot(m.r1.xyz, n), dot(m.r2.xyz, n));
     o.uv = float2(v.u, v.v);
     o.light = m.light;
+    o.local = float3(v.px, v.py, v.pz);
     return o;
 }
 

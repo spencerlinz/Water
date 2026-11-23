@@ -123,21 +123,34 @@ enum MechShots {
         game.update(dt: 1 / 60, playerCmd: rockets)
         settle(0.35, cmd: UserCmd(yaw: open, pitch: -0.05))
         snap("rockets")
-        // The sword, seen from the street: wound up, then the cut.
+        // The sword: from the cockpit as it cuts, then from the street, where the mech can be seen whole.
         do {
-            let side = float3(cos(open), 0, -sin(open))
+            m.vel = .zero
+            m.swingT = Mech.swingTime * 0.5
+            settle(0.02, cmd: UserCmd(yaw: m.yaw, pitch: -0.05))
+            m.swingT = Mech.swingTime * 0.5
+            snap("sword_pilot")
             let p0 = me.pos
             game.leaveMech(me, m, ejected: false)
-            let watch = m.pos + side * 34 + viewForward(yaw: open, pitch: 0) * 10
+            // Off to the side, with nothing between: the first of a few angles that sees its hull and feet.
+            let hull = m.pos + float3(0, Mech.hipHeight, 0)
+            var watch = m.pos + float3(cos(m.yaw), 0, -sin(m.yaw)) * 26
+            for k in 0..<16 {
+                let a = m.yaw + Float(k) * .pi / 8 + .pi / 4
+                let q = m.pos + float3(cos(a), 0, -sin(a)) * 26
+                let g = map.world.groundHeight(at: q + float3(0, 3, 0), radius: 0.3)
+                let eye = float3(q.x, g + Body.standEye, q.z)
+                if abs(g - m.pos.y) < 2, map.world.lineOfSight(eye, hull), map.world.lineOfSight(eye, m.pos + float3(0, 1, 0)) { watch = q; break }
+            }
             put(me, watch)
-            let look = m.pos + float3(0, 8, 0) - me.eye
+            let look = m.pos + float3(0, 9, 0) - me.eye
             me.yaw = atan2(-look.x, -look.z)
             me.pitch = asin(look.y / length(look))
             m.swingT = Mech.swingTime * 0.3
-            m.vel = .zero
             draw()
+            m.swingT = Mech.swingTime * 0.3
             snap("sword_windup")
-            m.swingT = Mech.swingTime * 0.5
+            m.swingT = Mech.swingTime * 0.52
             snap("sword_cut")
             m.swingT = 0
             put(me, p0)

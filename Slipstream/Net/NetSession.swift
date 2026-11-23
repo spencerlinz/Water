@@ -1054,6 +1054,7 @@ extension UserCmd {
         drop = b.contains(.drop)
         grenade = b.contains(.grenade)
         flash = b.contains(.flash)
+        grapple = b.contains(.grapple)
         selectSlot = n.selectSlot >= 0 ? Int(n.selectSlot) : nil
         heal = n.heal >= 0 ? Int(n.heal) : nil
     }
@@ -1080,6 +1081,7 @@ extension NetCommand {
         if c.drop { b.insert(.drop) }
         if c.grenade { b.insert(.grenade) }
         if c.flash { b.insert(.flash) }
+        if c.grapple { b.insert(.grapple) }
         buttons = b.rawValue
         selectSlot = Int8(c.selectSlot ?? -1)
         heal = Int8(clamping: c.heal ?? -1)
@@ -1157,6 +1159,23 @@ extension Soldier {
         st.using = Int8(kit.using?.rawValue ?? -1)
         st.useT = kit.useT
         st.placement = UInt8(clamping: kit.placement)
+        if kit.suit {
+            var b = SoldierState.suitWorn
+            if motion.hook == .flying { b |= SoldierState.suitHookFlying }
+            if motion.hook == .holding { b |= SoldierState.suitHookHolding }
+            if motion.airJumps > 0 { b |= SoldierState.suitAirJumped }
+            if motion.boostT < 0.3 { b |= SoldierState.suitBoosting }
+            if motion.hookRide > 0 { b |= SoldierState.suitRiding }
+            st.suit = b
+            // On a mech the point is in the mech's own frame, and the mech says where that is.
+            st.hook = motion.hookAt
+            st.hookMech = motion.hookMech >= 0 ? UInt8(motion.hookMech & 255) : 255
+            st.grappleCool = UInt8(clamping: Int((motion.grappleCool * 10).rounded(.up)))
+            st.uziMag = UInt8(clamping: suitGuns.uziMag)
+            st.suitRockets = UInt8(clamping: suitGuns.rockets)
+            st.uziReload = UInt8(clamping: Int((suitGuns.uziReload * 50).rounded(.up)))
+            st.rocketReload = UInt8(clamping: Int((suitGuns.rocketReload * 50).rounded(.up)))
+        }
         return st
     }
 
@@ -1220,6 +1239,29 @@ extension Soldier {
         kit.bleed = Float(st.bleed)
         kit.reviveT = Float(st.revive) / 255 * Royale.reviveTime
         kit.reviver = st.reviver == 255 ? -1 : Int(st.reviver)
+        // The anti-mech suit: worn or not, its guns (the player's own as the host counts them, unless they have just
+        // fired or reloaded and the host hasn't heard yet), and how the others' grapples and thrusters look.
+        kit.suit = st.suit & SoldierState.suitWorn != 0
+        if kit.suit {
+            if !isYou || !keepWeaponState {
+                suitGuns.uziMag = Int(st.uziMag)
+                suitGuns.rockets = Int(st.suitRockets)
+                suitGuns.uziReload = Float(st.uziReload) / 50
+                suitGuns.rocketReload = Float(st.rocketReload) / 50
+            }
+            if !isYou {
+                let b = st.suit
+                motion.hook = b & SoldierState.suitHookFlying != 0 ? .flying : b & SoldierState.suitHookHolding != 0 ? .holding : .none
+                motion.hookAt = st.hook
+                motion.hookMech = st.hookMech == 255 ? -1 : Int(st.hookMech)
+                motion.hookRide = b & SoldierState.suitRiding != 0 ? Swift.max(motion.hookRide, 0.01) : 0
+                motion.airJumps = b & SoldierState.suitAirJumped != 0 ? 1 : 0
+                if b & SoldierState.suitBoosting != 0 && motion.boostT > 0.3 { motion.boostT = 0 }
+                motion.grappleCool = Float(st.grappleCool) / 10
+            }
+        } else if !isYou {
+            motion.hook = .none
+        }
         if !isYou {
             motion.state = MoveState(rawValue: st.moveState) ?? .ground
             motion.sprinting = st.moveBits & SoldierState.moveSprinting != 0
@@ -1422,6 +1464,8 @@ extension Game {
         for s in soldiers {
             s.hurtFlash = Swift.max(0, s.hurtFlash - dt * 2)
             s.visualOffset *= exp(-dt * 16)
+            // Everyone else's thrusters burn out here between snapshots; the player's own are predicted.
+            if s !== player { s.motion.boostT += dt }
             s.blind = Swift.max(0, s.blind - dt)
             s.deaf = Swift.max(0, s.deaf - dt)
         }
@@ -1524,6 +1568,14 @@ extension Game {
             let k = Projectile.Kind(rawValue: kind) ?? .mechRocket
             projectiles.append(Projectile(kind: k, pos: pos, vel: vel, shooter: -1, mech: -1, life: k.life, target: target == 255 ? nil : Int(target)))
             onSound?(.grenadePin)
+        case let .suitShot(id, rocket):
+            guard Int(id) != you, let s = soldier(id) else { return }
+            if rocket {
+                s.anim.rocketFlash = 0.08
+                s.anim.rocketKick = 1
+                onSound?(.shot(.heavyPistol, s.pos, own: false))
+                noiseEvents.append((s.pos, s.team, 0))
+            }
         case let .mechWrecked(id, pos):
             effects.addExplosion(at: pos)
             onSound?(.explosion(pos))

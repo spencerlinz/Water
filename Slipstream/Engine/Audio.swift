@@ -131,6 +131,7 @@ final class AudioSystem {
         didSet {
             engine.mainMixerNode.outputVolume = muted ? 0 : 1
             if musicOn { music?.volume = muted ? 0 : AudioSystem.musicVolume }
+            if lobbyOn { lobbyMusic?.volume = muted ? 0 : AudioSystem.lobbyVolume }
         }
     }
 
@@ -311,6 +312,10 @@ final class AudioSystem {
                 case .zip: return ("m.zip", 0.6, 45)
                 case .launch: return ("m.launch", 0.8, 80)
                 case .splash: return ("m.splash", 0.7, 45)
+                // The anti-mech suit: its thrusters, the grapple's hook going out on its cable, and biting.
+                case .boost: return ("m.launch", 0.55, 60)
+                case .hookOut: return ("m.zip", 0.5, 40)
+                case .hookIn: return ("m.kick", 0.65, 45)
                 }
             }()
             guard let b = buffers[name] else { return }
@@ -538,6 +543,47 @@ final class AudioSystem {
         if let off = musicOffAt, now >= off {
             music?.stop()
             musicOffAt = nil
+        }
+    }
+
+    // MARK: the lobby
+
+    /// The music in the menus and the lobby (`Assets/audio/lobby_music.*`), turned well down under everything else. It
+    /// fades in when the menus come up and out when a match starts; without the file there is none.
+    private var lobbyMusic: AVAudioPlayer?
+    private var lobbyOn = false
+    private var lobbyOffAt: Double?
+    private static let lobbyVolume: Float = 0.5
+
+    /// Every frame: whether the menus or the lobby are up.
+    func setLobby(_ on: Bool) {
+        guard running, !offline else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if on && !lobbyOn {
+            lobbyOn = true
+            lobbyOffAt = nil
+            if lobbyMusic == nil {
+                let dir = AssetPath.root.appendingPathComponent("audio")
+                if let file = ["m4a", "mp3", "wav"].map({ dir.appendingPathComponent("lobby_music.\($0)") }).first(where: { FileManager.default.fileExists(atPath: $0.path) }) {
+                    lobbyMusic = try? AVAudioPlayer(contentsOf: file)
+                    lobbyMusic?.numberOfLoops = -1
+                    lobbyMusic?.prepareToPlay()
+                }
+            }
+            if let m = lobbyMusic {
+                m.volume = 0
+                if !m.isPlaying { m.play() }
+                m.setVolume(muted ? 0 : AudioSystem.lobbyVolume, fadeDuration: 2)
+            }
+        } else if !on && lobbyOn {
+            lobbyOn = false
+            lobbyMusic?.setVolume(0, fadeDuration: 1.5)
+            lobbyOffAt = now + 1.6
+        }
+        if let off = lobbyOffAt, now >= off {
+            // Paused, not stopped: back in the menus it carries on where it left off.
+            lobbyMusic?.pause()
+            lobbyOffAt = nil
         }
     }
 

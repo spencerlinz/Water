@@ -37,6 +37,8 @@ private struct SoldierFile: Decodable {
         let castsShadow: Bool
         let start: Int
         let count: Int
+        /// The object it was made from in Blender (`Soldier.pack`), if said.
+        let object: String?
     }
     struct O: Decodable {
         let id: String
@@ -77,6 +79,8 @@ struct OutfitPart {
     var beardMask: MTLTexture?
     /// Longer hair that swings (`HairChain`): its vertices say where on the chain each is and how much it follows it.
     var sways = false
+    /// What it was made from (`Soldier.pack`, or a made character's `helmet`): what the anti-mech suit hides by name.
+    var name = ""
 }
 
 /// A made character's longer hair, simulated (`Presenter.swingHair`): a chain of points down it, from where it is
@@ -301,9 +305,11 @@ final class HumanRig {
             m.normalStrength = p.normal == nil ? 0 : 1
             m.specular = p.specular ?? 1
             m.subsurface = p.subsurface ?? 0
-            return OutfitPart(material: m, tint: float4(p.color[0], p.color[1], p.color[2], 1), start: p.start, count: p.count,
-                              alphaCut: p.alphaCut, twoSided: p.twoSided, castsShadow: p.castsShadow,
-                              side: p.side == "Left" ? .left : p.side == "Right" ? .right : .both)
+            var part = OutfitPart(material: m, tint: float4(p.color[0], p.color[1], p.color[2], 1), start: p.start, count: p.count,
+                                  alphaCut: p.alphaCut, twoSided: p.twoSided, castsShadow: p.castsShadow,
+                                  side: p.side == "Left" ? .left : p.side == "Right" ? .right : .both)
+            part.name = p.object ?? ""
+            return part
         }
         return Outfit(id: o.id, vertexBuffer: vb, skinBuffer: sb, indexBuffer: ib, parts: parts)
     }

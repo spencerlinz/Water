@@ -51,6 +51,18 @@ vertex float4 facade_shadow_vs(uint vid [[vertex_id]],
     return lightVP * float4(v.px, v.py, v.pz, 1.0);
 }
 
+// For a cell with a hole blown in a wall: what is in the hole (`hole_shadow_fs`) casts no shadow.
+vertex HoleShadowOut facade_shadow_holes_vs(uint vid [[vertex_id]],
+                                            constant FacadeVertex *verts [[buffer(0)]],
+                                            constant matrix_float4x4 &lightVP [[buffer(1)]]) {
+    constant FacadeVertex &v = verts[vid];
+    HoleShadowOut o;
+    o.world = float3(v.px, v.py, v.pz);
+    o.position = lightVP * float4(o.world, 1.0);
+    o.normal = facadeNormal(v.nrm);
+    return o;
+}
+
 // A screen-space threshold for dithered crossfades (interleaved gradient noise).
 static float facadeDither(float2 p) {
     return fract(52.9829189 * fract(dot(p, float2(0.06711056, 0.00583715))));
@@ -73,6 +85,11 @@ static float facadeNoise2(float2 p) {
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
+static float4 facadeOpaque(FacadeOut in, constant FrameUniforms &frame, constant CityUniforms &city, constant float4 &fade,
+                           constant float4 *uniforms, texture2d_array<float> albedoArr, texture2d_array<float> normalArr,
+                           texture2d_array<float> armArr, texture2d<float> sky, depth2d_array<float> shadowMap,
+                           texture2d_array<float> kitAlbedo, texture2d_array<float> kitNormal, texture2d_array<float> kitArm, float soot);
+
 // `uniforms`: paint colours [0, 16), each kit layer's mean brightness [16, 32) in x.
 fragment float4 facade_fs(FacadeOut in [[stage_in]],
                           constant FrameUniforms &frame [[buffer(1)]],
@@ -87,6 +104,34 @@ fragment float4 facade_fs(FacadeOut in [[stage_in]],
                           texture2d_array<float> kitAlbedo [[texture(8)]],
                           texture2d_array<float> kitNormal [[texture(9)]],
                           texture2d_array<float> kitArm [[texture(10)]]) {
+    return facadeOpaque(in, frame, city, fade, uniforms, albedoArr, normalArr, armArr, sky, shadowMap, kitAlbedo, kitNormal, kitArm, 0.0);
+}
+
+// The same, for a cell or chunk with a hole blown in a wall: what is fixed to the wall in the hole goes with it.
+fragment float4 facade_holes_fs(FacadeOut in [[stage_in]],
+                                constant FrameUniforms &frame [[buffer(1)]],
+                                constant CityUniforms &city [[buffer(3)]],
+                                constant float4 &fade [[buffer(5)]],
+                                constant float4 *uniforms [[buffer(6)]],
+                                constant WallHoleGPU *holes [[buffer(12)]],
+                                constant uint *holeList [[buffer(13)]],
+                                texture2d_array<float> albedoArr [[texture(0)]],
+                                texture2d_array<float> normalArr [[texture(1)]],
+                                texture2d_array<float> armArr [[texture(2)]],
+                                texture2d<float> sky [[texture(3)]],
+                                depth2d_array<float> shadowMap [[texture(4)]],
+                                texture2d_array<float> kitAlbedo [[texture(8)]],
+                                texture2d_array<float> kitNormal [[texture(9)]],
+                                texture2d_array<float> kitArm [[texture(10)]]) {
+    float soot;
+    if (inWallHole(in.world, normalize(in.normal), holes, holeList, soot)) discard_fragment();
+    return facadeOpaque(in, frame, city, fade, uniforms, albedoArr, normalArr, armArr, sky, shadowMap, kitAlbedo, kitNormal, kitArm, soot);
+}
+
+static float4 facadeOpaque(FacadeOut in, constant FrameUniforms &frame, constant CityUniforms &city, constant float4 &fade,
+                           constant float4 *uniforms, texture2d_array<float> albedoArr, texture2d_array<float> normalArr,
+                           texture2d_array<float> armArr, texture2d<float> sky, depth2d_array<float> shadowMap,
+                           texture2d_array<float> kitAlbedo, texture2d_array<float> kitNormal, texture2d_array<float> kitArm, float soot) {
     float camDist = length(frame.cameraPos - in.world);
     if (fade.z > 0.5) {
         // Near and far versions crossfade: one drops out where the other comes in.
@@ -125,7 +170,12 @@ fragment float4 facade_fs(FacadeOut in [[stage_in]],
     }
     float rough = clamp(arm.g, 0.08, 1.0);
     float metal = clamp(arm.b, 0.0, 1.0);
-    return float4(shadeWorld(albedo, rough, metal, 1.0, arm.r, in.ao, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+    float specular = 1.0;
+    if (soot > 0.0) {
+        scorch(albedo, rough, specular, soot);
+        metal *= 1.0 - soot;
+    }
+    return float4(shadeWorld(albedo, rough, metal, specular, arm.r, in.ao, N, Ng, in.world, frame, sky, shadowMap), 1.0);
 }
 
 // ------------------------------------------------------------------ glass
@@ -204,11 +254,35 @@ static float4 facadeGlass(float3 N, float3 V, float3 world, float3 tint, float c
     return float4(color, a);
 }
 
+static float4 facadeGlassShade(FacadeOut in, constant FrameUniforms &frame, constant CityUniforms &city, texture2d<float> sky,
+                               depth2d_array<float> shadowMap);
+
 fragment float4 facade_glass_fs(FacadeOut in [[stage_in]],
                                 constant FrameUniforms &frame [[buffer(1)]],
                                 constant CityUniforms &city [[buffer(3)]],
                                 texture2d<float> sky [[texture(3)]],
                                 depth2d_array<float> shadowMap [[texture(4)]]) {
+    return facadeGlassShade(in, frame, city, sky, shadowMap);
+}
+
+// The same, where a hole has been blown in a wall: the glass and grime in it are gone.
+fragment float4 facade_glass_holes_fs(FacadeOut in [[stage_in]],
+                                      constant FrameUniforms &frame [[buffer(1)]],
+                                      constant CityUniforms &city [[buffer(3)]],
+                                      constant WallHoleGPU *holes [[buffer(12)]],
+                                      constant uint *holeList [[buffer(13)]],
+                                      texture2d<float> sky [[texture(3)]],
+                                      depth2d_array<float> shadowMap [[texture(4)]]) {
+    float soot;
+    if (inWallHole(in.world, normalize(in.normal), holes, holeList, soot)) discard_fragment();
+    float4 c = facadeGlassShade(in, frame, city, sky, shadowMap);
+    // Sooted round it: darker, and what was clear glass now a smudge.
+    if (soot > 0.0) c = float4(c.rgb * (1.0 - 0.8 * soot), mix(c.a, 1.0, soot * 0.6));
+    return c;
+}
+
+static float4 facadeGlassShade(FacadeOut in, constant FrameUniforms &frame, constant CityUniforms &city, texture2d<float> sky,
+                               depth2d_array<float> shadowMap) {
     uint kind = in.info & 0xFFu;
     uint glassIdx = (in.info >> 8) & 7u;
     uint look = (in.info >> 16) & 0xFFu;

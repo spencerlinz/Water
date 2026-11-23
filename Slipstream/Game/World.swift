@@ -268,6 +268,8 @@ struct Prism {
 final class World {
     private(set) var solids: [AABB] = []
     private(set) var solidMetal: [Bool] = []
+    /// What each solid is part of (`SolidTag`): a hole blown in a wall cuts only the wall's own.
+    private(set) var solidTags: [UInt8] = []
     private(set) var prisms: [Prism] = []
     private(set) var prismMetal: [Bool] = []
     /// Each prop's prisms lie together in `prisms`, and this is the box round them all: a ray or a soldier that misses
@@ -315,9 +317,10 @@ final class World {
     private var gridStale = true
     private let gridLock = NSLock()
 
-    func addSolid(_ b: AABB, metal: Bool = false) {
+    func addSolid(_ b: AABB, metal: Bool = false, tag: UInt8 = SolidTag.other) {
         solids.append(b)
         solidMetal.append(metal)
+        solidTags.append(tag)
         gridStale = true
     }
 
@@ -345,8 +348,85 @@ final class World {
     func removeSolids(keepingFirst count: Int) {
         solids.removeSubrange(count...)
         solidMetal.removeSubrange(count...)
+        solidTags.removeSubrange(count...)
         gridStale = true
     }
+
+    // MARK: damage
+
+    /// What has been destroyed (holes in walls, wrecked cars): what bullets and the renderer look at as well as this.
+    let damage = CityDamage()
+    /// Each solid damage has changed, as it was, and how many there were before any was added.
+    private var carvedFrom: [Int: AABB] = [:]
+    private var carveBase: Int?
+    /// The grid squares each solid added by damage went in, to take it out again.
+    private var carvedCells: [Int: [Int]] = [:]
+
+    /// Somewhere nothing is: a solid taken away entirely becomes this, far under the map, in the same squares.
+    private static func buried(_ b: AABB) -> AABB {
+        let c = b.center
+        return AABB(min: float3(c.x, -1e5, c.z), max: float3(c.x, -1e5, c.z))
+    }
+
+    /// Replaces solid `i` with `pieces`, each inside it (none at all takes it away): the first in its place, the rest
+    /// added. Remembered, so `undoDamage` puts the world back as it was built.
+    func carveSolid(_ i: Int, into pieces: [AABB]) {
+        if carveBase == nil { carveBase = solids.count }
+        if i < carveBase!, carvedFrom[i] == nil { carvedFrom[i] = solids[i] }
+        let old = solids[i]
+        // Each piece is inside the old box, so the squares it was filed in still cover the first; the rest go in too.
+        solids[i] = pieces.first ?? World.buried(old)
+        guard pieces.count > 1 else { return }
+        let metal = solidMetal[i], tag = solidTags[i]
+        gridLock.lock()
+        defer { gridLock.unlock() }
+        for p in pieces.dropFirst() {
+            let k = solids.count
+            solids.append(p)
+            solidMetal.append(metal)
+            solidTags.append(tag)
+            guard !gridStale, grid.nx > 0 else { continue }
+            var filed: [Int] = []
+            for z in grid.row(p.min.z)...grid.row(p.max.z) {
+                for x in grid.column(p.min.x)...grid.column(p.max.x) {
+                    grid.cells[z * grid.nx + x].append(Int32(k))
+                    filed.append(z * grid.nx + x)
+                }
+            }
+            carvedCells[k] = filed
+        }
+    }
+
+    /// Changes solid `i` to a box inside it (a car flattened into a wreck), remembered as `carveSolid` is.
+    func shrinkSolid(_ i: Int, to b: AABB) { carveSolid(i, into: [b]) }
+
+    /// Puts every solid damage changed back as it was built, and takes away what it added.
+    func undoDamage() {
+        guard let base = carveBase else { return }
+        for (i, b) in carvedFrom where i < base { solids[i] = b }
+        gridLock.lock()
+        // Every added solid filed by hand (none went in a grid built since): take each out of its squares. Otherwise
+        // the grid is built again when next used.
+        if !gridStale && grid.nx > 0 && carvedCells.count == solids.count - base {
+            for (k, filed) in carvedCells {
+                for c in filed { grid.cells[c].removeAll { Int($0) == k } }
+            }
+        } else {
+            gridStale = true
+        }
+        gridLock.unlock()
+        if solids.count > base {
+            solids.removeSubrange(base...)
+            solidMetal.removeSubrange(base...)
+            solidTags.removeSubrange(base...)
+        }
+        carvedFrom = [:]
+        carvedCells = [:]
+        carveBase = nil
+    }
+
+    /// How many solids damage has changed or added (for tests and reports).
+    var damagedSolids: (changed: Int, added: Int) { (carvedFrom.count, carveBase.map { solids.count - $0 } ?? 0) }
 
     /// The grid as it stands, rebuilt first if solids have come or gone. Safe from several threads at once.
     private func currentGrid() -> Grid {
@@ -514,7 +594,7 @@ final class World {
     func shotCast(origin: float3, dir: float3, maxT: Float) -> RayHit? {
         guard let scene = shots else { return raycast(origin: origin, dir: dir, maxT: maxT) }
         let ground = terrain?.raycast(origin: origin, dir: dir, maxT: maxT)
-        if let h = scene.cast(origin: origin, dir: dir, maxT: ground?.t ?? maxT) {
+        if let h = scene.cast(origin: origin, dir: dir, maxT: ground?.t ?? maxT, damage: damage.current) {
             return RayHit(t: h.t, position: origin + dir * h.t, normal: h.normal, isMetal: h.metal)
         }
         return ground.map { RayHit(t: $0.t, position: origin + dir * $0.t, normal: $0.normal, isMetal: false) }
@@ -599,6 +679,19 @@ final class World {
         }
         return open / Float(samples.count)
     }
+}
+
+/// What a solid is part of, so damage knows what it may take away (`World.solidTags`).
+enum SolidTag {
+    static let other: UInt8 = 0
+    /// One of a city's boxes: walls, floors, trim.
+    static let box: UInt8 = 1
+    /// What the facades dress a city's walls with.
+    static let facade: UInt8 = 2
+    /// A city's prop, which is never part of a wall.
+    static let prop: UInt8 = 3
+    static let tree: UInt8 = 4
+    static let beam: UInt8 = 5
 }
 
 /// Fibonacci-spiral directions over the upper hemisphere, cosine weighted.

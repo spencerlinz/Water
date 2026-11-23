@@ -103,6 +103,22 @@ typedef struct {
     vector_float4 waterGrid;               // the water's height map (WaterMesh): x, z of its corner, 1 / its spacing, 1 if there is one
 } CityUniforms;
 
+// A hole blown through a wall (Game/Destruction.swift `HoleShape`): what the city's, the facades' and the shadows'
+// shaders leave out. Its outline is a polygon of 24 corners round its middle, in the wall's plane: x across the wall to
+// the right as seen from outside (out.z, 0, -out.x), y up. A point is in it when it is inside that outline, between its
+// heights and between its inner and outer ends.
+#define HOLE_CORNERS 24
+#define HOLE_DARKEN 0x10000u   // in the list's first word: darken what is in a hole (a building's outside from afar)
+#define HOLE_SLAB 0x20000u     // and keep what faces out toward the wall from its inner half (a floor's edge)
+
+typedef struct {
+    vector_float4 c;       // xyz the middle of the hole on the wall's outer face; w how far its outline reaches at most
+    vector_float4 n;       // xyz out of the wall; w how far in its inner end is (negative)
+    vector_float4 lim;     // x how far out in front of the wall it cuts; y, z the heights it is cut between; w how much
+                           // taller than wide it is (its corners are evenly round it before that stretch)
+    vector_float4 p[12];   // the outline's corners counter-clockwise from the right: xy one, zw the next
+} WallHoleGPU;
+
 // A point of the water (WaterMesh): its surface, or a sheet of water falling down a face.
 typedef struct {
     float px, py, pz;

@@ -104,6 +104,8 @@ enum NetRoyaleTest {
         var groundError: Float = 0, groundSamples = 0
         var frames = 0
         var jumpedAt: Float?
+        // Before the third player joins, the host blows up a car and a hole in a wall (as well as whatever the bots do).
+        var destroyedEarly = false
         let start = CACurrentMediaTime()
         while hr.phase != .ended && hr.time < 1500 && CACurrentMediaTime() - start < 400 {
             // The client's player: jumps a little way along the ship's line, then plays as a bot would.
@@ -120,6 +122,16 @@ enum NetRoyaleTest {
             if cmd?.heal != nil || remote.kit.using != nil { hostSawHeal = hostSawHeal || remote.kit.using != nil }
             step()
             frames += 1
+            if !destroyedEarly && hr.time > 140 && hr.phase == .live, let city = hostGame.map.city {
+                destroyedEarly = true
+                if let car = city.cars.cars.first(where: { hostGame.world.damage.current.wrecks[$0.prop] == nil }) {
+                    hostGame.blowCar(car.prop, by: hostGame.player)
+                }
+                for b in city.boxes where Game.isWallBox(b) && b.flags & CityBox.interior == 0 && b.max.z - b.min.z > 4 && b.max.x - b.min.x < 0.4 && b.max.y - b.min.y > 2.6 {
+                    let at = float3(b.max.x, b.min.y + 1.2, b.center.z)
+                    if hostGame.blastWall(at: at, hit: RayHit(t: 0, position: at, normal: float3(1, 0, 0), isMetal: false), kind: Projectile.Kind.rocket.rawValue) != nil { break }
+                }
+            }
             // A third player joins once everyone has landed and the loot has been picked over for a while.
             if late == nil && hr.time > 150 && hr.phase == .live {
                 let socket = NetClient(host: "127.0.0.1", port: host.server.boundPort)!
@@ -188,6 +200,16 @@ enum NetRoyaleTest {
             let lateFinal = lr.loot.count == hr.loot.count && zip(hr.loot, lr.loot).allSatisfy { $0.taken == $1.taken && $0.count == $1.count && $0.type == $1.type }
             check("the late player's loot agrees at the end too", lateFinal, "\(lr.loot.count) / \(hr.loot.count) items")
         }
+        // What was destroyed: the same cars wrecked and the same holes, for the client and for the one who joined late.
+        let hostDamage = hostGame.world.damage.current, clientDamage = clientGame.world.damage.current
+        // In whatever order they came: someone joining part way hears of the newest before the catch-up arrives.
+        func sameHoles(_ a: [WallHole], _ b: [WallHole]) -> Bool { a.sorted { $0.seed < $1.seed } == b.sorted { $0.seed < $1.seed } }
+        check("the client has the same cars wrecked and holes blown as the host", destroyedEarly && !hostDamage.holes.isEmpty && !hostDamage.wrecks.isEmpty
+              && sameHoles(clientDamage.holes, hostDamage.holes) && Set(clientDamage.wrecks.keys) == Set(hostDamage.wrecks.keys),
+              "\(hostDamage.wrecks.count) wrecks, \(hostDamage.holes.count) holes on the host; \(clientDamage.wrecks.count), \(clientDamage.holes.count) on the client")
+        let lateDamage = lateGame.world.damage.current
+        check("and so does the one who joined part way, sent what was destroyed before they came", sameHoles(lateDamage.holes, hostDamage.holes)
+              && Set(lateDamage.wrecks.keys) == Set(hostDamage.wrecks.keys), "\(lateDamage.wrecks.count) wrecks, \(lateDamage.holes.count) holes")
         check("the client hears it's over", cr.phase == .ended && clientGame.matchOver && cr.winnerSquad == hr.winnerSquad && !clientGame.banner.isEmpty, "\(cr.phase) \"\(clientGame.banner)\"")
         check("the client's jump from the ship reached the host", jumpedAt != nil && (jumpedAt ?? 999) < 200)
         check("the client picked things up through the host", hostSawUse, "gun \(remote.primary.map { "\($0)" } ?? "none"), plate \(remote.kit.plate)")

@@ -159,6 +159,8 @@ final class GameMap {
         // their own edge (the ring), and the Proving Ground is a course to try movement on.
         if !id.isRoyale && id != .proving { world.keepIn = playArea }
         if city == nil { settleCollision() }
+        // What gets destroyed is the world's; the city's renderer draws it from there.
+        city?.damage = world.damage
         prepareShots()
     }
 

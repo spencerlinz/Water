@@ -46,6 +46,13 @@ if let i = arguments.firstIndex(of: "--mech-shots"), i + 1 < arguments.count {
 if arguments.contains("--mech-test") {
     exit(MechTest.run() ? 0 : 1)
 }
+if arguments.contains("--destruction-test") {
+    exit(DestructionTest.run() ? 0 : 1)
+}
+if let i = arguments.firstIndex(of: "--destruction-shots"), i + 1 < arguments.count {
+    DestructionShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if arguments.contains("--revive-test") {
     exit(ReviveTest.run() ? 0 : 1)
 }

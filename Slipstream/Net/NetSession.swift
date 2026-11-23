@@ -501,7 +501,9 @@ final class NetHost {
                     let it = r.loot[i]
                     return .init(index: UInt32(i), type: UInt8(it.type.rawValue), gun: UInt8(it.gun.rawValue), count: UInt16(clamping: it.count), taken: it.taken, pos: it.pos)
                 }
-                packets = LootSyncPacket.parts(matchId: matchId, seq: seq, items: items).map { $0.encode() }
+                // And what has been destroyed: cars blown up, holes in walls.
+                let destroyed = game.destructionRecords
+                packets = LootSyncPacket.parts(matchId: matchId, seq: seq, items: items, wrecks: destroyed.wrecks, holes: destroyed.holes).map { $0.encode() }
             }
             for data in packets ?? [] { server.send(data, to: peer) }
         }
@@ -641,7 +643,7 @@ final class NetGameClient {
     /// Joined a royale part way: the parts of the host's loot catch-up so far (by its event number), and the latest
     /// taken in whole, which goes back to the host so it can stop sending.
     private var lootSyncSeq: UInt32 = 0
-    private var lootSyncParts: [UInt8: [LootSyncPacket.Item]] = [:]
+    private var lootSyncParts: [UInt8: LootSyncPacket] = [:]
     private(set) var lootSynced: UInt32 = 0
 
     // Statistics for tests and the network display
@@ -849,10 +851,13 @@ final class NetGameClient {
             lootSyncSeq = p.seq
             lootSyncParts.removeAll()
         }
-        lootSyncParts[p.part] = p.items
+        lootSyncParts[p.part] = p
         guard lootSyncParts.count == Int(p.parts), p.seq >= ackEvent || p.seq == lootSynced else { return }
         if p.seq != lootSynced {
-            let items = (0..<p.parts).flatMap { lootSyncParts[$0] ?? [] }.sorted { $0.index < $1.index }
+            // What had been destroyed before this player came: the same cars wrecked, the same holes.
+            let parts = (0..<p.parts).compactMap { lootSyncParts[$0] }
+            game.applyDestruction(wrecks: parts.flatMap(\.wrecks), holes: parts.flatMap(\.holes))
+            let items = parts.flatMap(\.items).sorted { $0.index < $1.index }
             for it in items {
                 guard let type = LootType(rawValue: Int(it.type)) else { continue }
                 let item = LootItem(type: type, gun: WeaponKind(rawValue: Int(it.gun)) ?? .pistol, count: Int(it.count), pos: it.pos, taken: it.taken)
@@ -1530,6 +1535,11 @@ extension Game {
             if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - pos) / 40)) }
             mechs.removeAll { $0.id & 255 == Int(id) }
             for s in soldiers where s.mechID.map({ $0 & 255 == Int(id) }) == true { s.mechID = nil }
+        case let .carBlown(prop, pos):
+            // Once: a late joiner may have had it in their catch-up already.
+            if prop < UInt32(Int32.max), wreckCar(Int32(prop)) != nil { presentCarBlast(at: pos, stomped: false) }
+        case let .wallHole(h):
+            if applyHole(h) { presentHole(h) }
         case let .blinded(id, tenths):
             // The host works out who a flashbang caught. This player's own screen is what it is for.
             if Int(id) == you, let me = player, me.alive { me.blind = Swift.max(me.blind, Float(tenths) / 10) }

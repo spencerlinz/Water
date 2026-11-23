@@ -6,7 +6,7 @@ enum PropShaders {
 // ---------------------------------------------------------------- model props (PropField)
 
 // One copy of a prop: the rows of its 3x4 transform, then x: fade, y: sky visibility, z: paint (RGBA8 bits), w: 1 if
-// it stands on the ground.
+// it stands on the ground, plus 2 if it is a burnt-out wreck.
 // A fade of 1 is fully drawn; 0 < f < 1 keeps that share of the pixels (fading out), -1 < f < 0 keeps the other share
 // (fading in), so two levels of detail cross-fading at f and f - 1 cover each pixel exactly once.
 struct PropInstance {
@@ -27,6 +27,7 @@ struct PropOut {
     float fade [[flat]];
     float skyVis [[flat]];
     float3 paint [[flat]];
+    float burnt [[flat]];
 };
 
 vertex PropOut prop_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
@@ -41,7 +42,7 @@ vertex PropOut prop_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     float4 p = float4(v.px, v.py, v.pz, 1.0);
     float3 world = float3(dot(m.r0, p), dot(m.r1, p), dot(m.r2, p));
     // A prop standing on the ground (extra.w) stands on it as drawn.
-    if (m.extra.w > 0.5) world.y += groundShift(float2(m.r0.w, m.r2.w), gl, lodSizes, lodHeights);
+    if ((int(m.extra.w + 0.5) & 1) != 0) world.y += groundShift(float2(m.r0.w, m.r2.w), gl, lodSizes, lodHeights);
     float3 n = float3(v.nx, v.ny, v.nz);
     // Rows of the inverse transpose for a scale that differs by axis (a stretched fence panel).
     float3 c0 = float3(m.r0.x, m.r1.x, m.r2.x), c1 = float3(m.r0.y, m.r1.y, m.r2.y), c2 = float3(m.r0.z, m.r1.z, m.r2.z);
@@ -55,6 +56,7 @@ vertex PropOut prop_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     o.skyVis = m.extra.y * v.ao;
     uchar4 c = as_type<uchar4>(m.extra.z);
     o.paint = c.a > 0 ? pow(float3(c.rgb) / 255.0, 2.2) : float3(1.0);
+    o.burnt = m.extra.w > 1.5 ? 1.0 : 0.0;
     return o;
 }
 
@@ -73,6 +75,21 @@ static float4 propShade(PropOut in, constant FrameUniforms &frame, constant Prop
     float3 arm = armTex.sample(linearRepeat, in.uv).rgb;
     float rough = clamp(arm.g * draw.roughness, 0.06, 1.0);
     float metal = clamp(arm.b * draw.metallic, 0.0, 1.0);
+    float specular = draw.specular;
+    if (in.burnt > 0.5) {
+        // Burnt out: soot black, with rust and grey ash where the paint has burnt off, and nothing shines.
+        float l = dot(base.rgb, float3(0.3, 0.6, 0.1));
+        float n = facadeNoise2(in.world.xz * 2.1 + in.world.y * 1.7);
+        float n2 = facadeNoise2(in.world.xz * 7.0 + in.world.y * 5.0 + 7.0);
+        float3 soot = float3(0.028, 0.026, 0.024) * (0.7 + 0.9 * l);
+        float3 rust = float3(0.16, 0.07, 0.035) * (0.6 + 0.6 * n2);
+        float3 ash = float3(0.2, 0.19, 0.18) * (0.6 + 0.4 * n2);
+        base.rgb = mix(soot, rust, smoothstep(0.62, 0.9, n) * 0.85);
+        base.rgb = mix(base.rgb, ash, smoothstep(0.86, 0.97, n2) * 0.6);
+        rough = 0.95;
+        metal = 0.0;
+        specular = 0.35;
+    }
     float3 Ng = normalize(in.normal);
     if (!front) Ng = -Ng;
     float3 N = Ng;
@@ -82,7 +99,7 @@ static float4 propShade(PropOut in, constant FrameUniforms &frame, constant Prop
         float3 ts = float3(xy, sqrt(saturate(1.0 - dot(xy, xy))));
         N = perturb(Ng, in.world, in.uv, ts, draw.normalStrength);
     }
-    return float4(shadeWorld(base.rgb, rough, metal, draw.specular, arm.r, in.skyVis, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+    return float4(shadeWorld(base.rgb, rough, metal, specular, arm.r, in.skyVis, N, Ng, in.world, frame, sky, shadowMap), 1.0);
 }
 
 fragment float4 prop_fs(PropOut in [[stage_in]], bool front [[front_facing]],
@@ -127,7 +144,7 @@ vertex PropShadowOut prop_shadow_vs(uint vid [[vertex_id]], uint iid [[instance_
     PropInstance m = inst[iid];
     float4 p = float4(v.px, v.py, v.pz, 1.0);
     float3 world = float3(dot(m.r0, p), dot(m.r1, p), dot(m.r2, p));
-    if (m.extra.w > 0.5) world.y += groundShift(float2(m.r0.w, m.r2.w), gl, lodSizes, lodHeights);
+    if ((int(m.extra.w + 0.5) & 1) != 0) world.y += groundShift(float2(m.r0.w, m.r2.w), gl, lodSizes, lodHeights);
     PropShadowOut o;
     o.position = lightVP * float4(world, 1.0);
     o.uv = float2(v.u, v.v);

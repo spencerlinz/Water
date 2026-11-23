@@ -59,6 +59,8 @@ final class ShotScene {
         /// What is above this (in the model's frame) isn't drawn: a shutter rolled up.
         var clipTop: Float
         var metal: Bool
+        /// The city prop it draws (`CityModel.props`), or -1: a car blown up is met as its wreck.
+        var prop: Int32 = -1
     }
 
     enum Kind: UInt8 { case box, capsule, prism, tri, instance }
@@ -67,7 +69,16 @@ final class ShotScene {
         var kind: Kind
         var metal: Bool
         var index: Int32
+        /// `ShotScene.cut`, `ShotScene.slab`: what a hole blown in a wall takes away.
+        var flags: UInt8 = 0
     }
+
+    /// Part of a building, which a hole blown through its wall takes away where it is in the hole (`HoleShape.cuts`).
+    static let cut: UInt8 = 1
+    /// Drawn as the city's boxes are: what faces out toward a wall from inside it stays (the edge of a floor).
+    static let slab: UInt8 = 2
+    /// Fixed to a building's outside (`FacadeSet`): sills, frames, trim.
+    static let facade: UInt8 = 4
 
     private(set) var boxes: [AABB] = []
     private(set) var capsules: [(a: float3, b: float3, r: Float)] = []
@@ -92,9 +103,9 @@ final class ShotScene {
 
     // MARK: building
 
-    func add(box b: AABB, metal: Bool = false) {
+    func add(box b: AABB, metal: Bool = false, flags: UInt8 = 0) {
         guard b.max.x > b.min.x || b.max.y > b.min.y || b.max.z > b.min.z else { return }
-        prims.append(Prim(kind: .box, metal: metal, index: Int32(boxes.count)))
+        prims.append(Prim(kind: .box, metal: metal, index: Int32(boxes.count), flags: flags))
         bounds.append(b)
         boxes.append(b)
     }
@@ -144,7 +155,7 @@ final class ShotScene {
     }
 
     /// A copy of a model, placed by `m` (from the model's frame into the world).
-    func add(instance mesh: Int32, at m: float4x4, clipTop: Float = .greatestFiniteMagnitude, metal: Bool = false) {
+    func add(instance mesh: Int32, at m: float4x4, clipTop: Float = .greatestFiniteMagnitude, metal: Bool = false, flags: UInt8 = 0, prop: Int32 = -1) {
         let local = meshes[Int(mesh)].nodes[0]
         var lo = float3(repeating: .greatestFiniteMagnitude), hi = -lo
         let top = Swift.min(local.hi.y, clipTop)
@@ -155,9 +166,9 @@ final class ShotScene {
             lo = simd_min(lo, w)
             hi = simd_max(hi, w)
         }
-        prims.append(Prim(kind: .instance, metal: metal, index: Int32(instances.count)))
+        prims.append(Prim(kind: .instance, metal: metal, index: Int32(instances.count), flags: flags))
         bounds.append(AABB(min: lo, max: hi))
-        instances.append(Instance(mesh: mesh, inv: m.inverse, clipTop: clipTop, metal: metal))
+        instances.append(Instance(mesh: mesh, inv: m.inverse, clipTop: clipTop, metal: metal, prop: prop))
     }
 
     /// Puts what was added in order: no `cast` before this.
@@ -328,7 +339,7 @@ final class ShotScene {
     }
 
     /// The nearest triangle of a model a ray (in the model's frame, `d` not normalised: `t` is the world's) meets.
-    private static func cast(_ m: Mesh, _ o: float3, _ d: float3, _ maxT: Float, clipTop: Float) -> (t: Float, tri: Int)? {
+    private static func cast(_ m: Mesh, _ o: float3, _ d: float3, _ maxT: Float, clipTop: Float, accept: ((Float) -> Bool)? = nil) -> (t: Float, tri: Int)? {
         let inv = inverse(d)
         var best = maxT, bestTri = -1
         var stack = [Int32](repeating: 0, count: 64)
@@ -341,6 +352,7 @@ final class ShotScene {
                 for k in Int(node.index)..<Int(node.index + node.count) {
                     if let t = hit(m.tris[k], o, d, best) {
                         if clipTop < .greatestFiniteMagnitude && (o.y + d.y * t) > clipTop { continue }
+                        if let accept, !accept(t) { continue }
                         best = t
                         bestTri = k
                     }
@@ -377,28 +389,37 @@ final class ShotScene {
         return bestTri >= 0 ? (best, bestTri) : nil
     }
 
-    /// Where a ray (`dir` of length one) first meets anything, within `maxT`.
-    func cast(origin o: float3, dir d: float3, maxT: Float) -> Hit? {
+    /// Where a ray (`dir` of length one) first meets anything, within `maxT`. With `damage`, what has been blown out
+    /// of walls is passed, a hole's broken edge and rubble are met, and a wrecked car is met as its wreck. With `only`,
+    /// only what has all those flags is looked at (`cut`: buildings).
+    func cast(origin o: float3, dir d: float3, maxT: Float, damage: CityDamage.State? = nil, only: UInt8 = 0) -> Hit? {
+        let buildingOnly = only != 0
         guard !prims.isEmpty else { return nil }
         let inv = ShotScene.inverse(d)
         var best = maxT
         var hit: Hit?
+        let dmg: CityDamage.State? = damage.flatMap { $0.isEmpty ? nil : $0 }
+        let holes = !(dmg?.shapes.isEmpty ?? true)
         var stack = [Int32](repeating: 0, count: 64)
         var sp = 0
         var n = 0
-        guard ShotScene.slab(nodes[0].lo, nodes[0].hi, o, inv, best) != nil else { return nil }
-        while true {
+        let reached = ShotScene.slab(nodes[0].lo, nodes[0].hi, o, inv, best) != nil
+        while reached {
             let node = nodes[n]
             if node.count > 0 {
                 for k in Int(node.index)..<Int(node.index + node.count) {
                     let p = prims[k]
+                    if buildingOnly && p.flags & only != only { continue }
                     let i = Int(p.index)
                     switch p.kind {
                     case .box:
                         let b = boxes[i]
                         if let t = ShotScene.slab(b.min, b.max, o, inv, best), t < best {
+                            let at = o + d * t
+                            let nrm = ShotScene.boxNormal(b, at)
+                            if holes && p.flags & ShotScene.cut != 0 && dmg!.cuts(at, normal: nrm, slab: p.flags & ShotScene.slab != 0) { break }
                             best = t
-                            hit = Hit(t: t, normal: ShotScene.boxNormal(b, o + d * t), metal: p.metal)
+                            hit = Hit(t: t, normal: nrm, metal: p.metal)
                         }
                     case .capsule:
                         let c = capsules[i]
@@ -416,20 +437,27 @@ final class ShotScene {
                     case .tri:
                         let tr = tris[i]
                         if let t = ShotScene.hit(tr, o, d, best) {
+                            if holes && p.flags & ShotScene.cut != 0 && dmg!.cuts(o + d * t) { break }
                             best = t
                             var nrm = normalize(cross(tr.e1, tr.e2))
                             if dot(nrm, d) > 0 { nrm = -nrm }
                             hit = Hit(t: t, normal: nrm, metal: p.metal)
                         }
                     case .instance:
-                        let inst = instances[i]
+                        var inst = instances[i]
+                        // A car blown up: its wreck, flattened inside where it stood (so within these bounds). A prop
+                        // blown off a wall: nothing.
+                        if inst.prop >= 0, let dm = dmg {
+                            if let w = dm.wrecks[inst.prop] { inst.inv = w.inverse } else if dm.gone.contains(inst.prop) { break }
+                        }
                         let lo = inst.inv.transformPoint(o)
                         let m3 = float3x3(columns: (float3(inst.inv.columns.0.x, inst.inv.columns.0.y, inst.inv.columns.0.z),
                                                     float3(inst.inv.columns.1.x, inst.inv.columns.1.y, inst.inv.columns.1.z),
                                                     float3(inst.inv.columns.2.x, inst.inv.columns.2.y, inst.inv.columns.2.z)))
                         let ld = m3 * d
                         let mesh = meshes[Int(inst.mesh)]
-                        if let h = ShotScene.cast(mesh, lo, ld, best, clipTop: inst.clipTop) {
+                        let accept: ((Float) -> Bool)? = holes && p.flags & ShotScene.cut != 0 ? { t in !dmg!.cuts(o + d * t) } : nil
+                        if let h = ShotScene.cast(mesh, lo, ld, best, clipTop: inst.clipTop, accept: accept) {
                             best = h.t
                             let tr = mesh.tris[h.tri]
                             var nrm = normalize(m3.transpose * cross(tr.e1, tr.e2))
@@ -465,6 +493,19 @@ final class ShotScene {
             }
             if next < 0 { break }
             n = next
+        }
+        // What lines the holes and lies under them.
+        if let dm = dmg, !buildingOnly {
+            for m in dm.meshes where m.bounds.raycast(origin: o, invDir: inv, maxT: best) != nil {
+                for tr in m.tris {
+                    if let t = ShotScene.hit(tr, o, d, best) {
+                        best = t
+                        var nrm = normalize(cross(tr.e1, tr.e2))
+                        if dot(nrm, d) > 0 { nrm = -nrm }
+                        hit = Hit(t: t, normal: nrm, metal: false)
+                    }
+                }
+            }
         }
         return hit
     }
@@ -515,9 +556,10 @@ extension ShotScene {
 
     private func addCity(_ city: CityModel) {
         let mesher = CityMesher(city: city)
+        let building = ShotScene.cut | ShotScene.slab
         for b in city.boxes where CityModel.drawnClose(b) && b.walk == nil {
             if b.shape == .box {
-                add(box: b.aabb, metal: b.mat.isMetal)
+                add(box: b.aabb, metal: b.mat.isMetal, flags: building)
                 continue
             }
             // A round or peaked shape: drawn the same in any box, so one copy of it scaled into each.
@@ -528,7 +570,7 @@ extension ShotScene {
             unit.min = .zero
             unit.max = float3(1, 1, 1)
             guard let mesh = self.mesh("shape:\(b.shape.rawValue):\(open)", { mesher.triangles(box: unit) }) else { continue }
-            add(instance: mesh, at: float4x4(translation: b.min) * float4x4(scale: size), metal: b.mat.isMetal)
+            add(instance: mesh, at: float4x4(translation: b.min) * float4x4(scale: size), metal: b.mat.isMetal, flags: building)
         }
         // A beam is drawn as four sides round its length, square to it.
         let beamMesh = self.mesh("beam") {
@@ -546,7 +588,7 @@ extension ShotScene {
             let dir = d / len
             let up = abs(dir.y) > 0.9 ? float3(1, 0, 0) : float3(0, 1, 0)
             let sv = normalize(cross(dir, up)) * bm.radius, tv = normalize(cross(sv, dir)) * bm.radius
-            add(instance: beamMesh, at: float4x4(columns: (float4(sv, 0), float4(tv, 0), float4(d, 0), float4(bm.a, 1))), metal: bm.mat.isMetal)
+            add(instance: beamMesh, at: float4x4(columns: (float4(sv, 0), float4(tv, 0), float4(d, 0), float4(bm.a, 1))), metal: bm.mat.isMetal, flags: building)
         }
         for t in city.trees {
             guard let trunk = (TreeSpecies(rawValue: t.kind) ?? .liveOak).trunk else { continue }
@@ -569,7 +611,7 @@ extension ShotScene {
                 key = "model:" + name
                 make = { ShapeReader.model(name) }
             }
-            if let mesh = self.mesh(key, make) { add(instance: mesh, at: m) }
+            if let mesh = self.mesh(key, make) { add(instance: mesh, at: m, prop: Int32(i)) }
         }
         guard let set = city.facades else { return }
         let kit = FacadeTriangles.shared
@@ -591,9 +633,9 @@ extension ShotScene {
             let f = piece.face
             let m = float4x4(columns: (float4(f.right * piece.scale.x, 0), float4(0, piece.scale.y, 0, 0), float4(f.out * piece.scale.z, 0),
                                        float4(piece.origin, 1)))
-            add(instance: mesh, at: m, clipTop: piece.clipTop, metal: true)
+            add(instance: mesh, at: m, clipTop: piece.clipTop, metal: true, flags: ShotScene.cut | ShotScene.facade)
         }
-        for fb in set.boxes { add(box: AABB(min: fb.min, max: fb.max), metal: fb.mat.isMetal) }
+        for fb in set.boxes { add(box: AABB(min: fb.min, max: fb.max), metal: fb.mat.isMetal, flags: ShotScene.cut | ShotScene.facade) }
     }
 }
 

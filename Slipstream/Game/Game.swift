@@ -169,6 +169,8 @@ final class Game {
     var chatLines: [ChatLine] = []
     /// What the player just earned, for the HUD.
     var moneyToasts: [MoneyToast] = []
+    /// Royale: someone in the squad has just been bought back.
+    var royaleNotice: RoyaleNotice?
 
     // Territory: who holds each of the map's areas (a team's raw value, or -1), who is taking it and how far along
     // they are, and how long until the dead come back.
@@ -1211,7 +1213,10 @@ final class Game {
         onNetEvent?(.kill(killer: s.map { Int8(truncatingIfNeeded: $0.id) } ?? -1, victim: UInt8(v.id), weapon: weapon, headshot: headshot))
         // One of the map's own people: no reward, record or feed, only what they leave on the ground.
         if v.npc {
+            if Mech.debug { print("local \(v.id) killed by \(s?.id ?? -1) with \(weapon)") }
             if s === player { onSound?(.kill) }
+            // Bringing one down pays, whoever does it.
+            if let s, !s.npc, mode == .royale { pay(s, Game.npcPay, .local) }
             if mode == .royale { royaleDeath(v, by: s) }
             return
         }

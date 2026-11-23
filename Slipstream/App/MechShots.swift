@@ -66,11 +66,13 @@ enum MechShots {
         put(me, station.pos + face * 1.5)
         me.yaw = atan2(face.x, face.z)
         me.pitch = 0
-        me.money = 6200
+        me.money = 30000
         settle(3)
         snap("station")
         _ = game.royaleBuy(RoyaleShopItem.mech.rawValue, me)
         guard let m = game.mechs.first else { print("no mech"); return }
+        m.features = .all
+        m.health = Mech.maxHealth
         // Looking up at it coming down.
         let toMech = m.pos - me.eye
         me.yaw = atan2(-toMech.x, -toMech.z)
@@ -121,6 +123,27 @@ enum MechShots {
         game.update(dt: 1 / 60, playerCmd: rockets)
         settle(0.35, cmd: UserCmd(yaw: open, pitch: -0.05))
         snap("rockets")
+        // The sword, seen from the street: wound up, then the cut.
+        do {
+            let side = float3(cos(open), 0, -sin(open))
+            let p0 = me.pos
+            game.leaveMech(me, m, ejected: false)
+            let watch = m.pos + side * 34 + viewForward(yaw: open, pitch: 0) * 10
+            put(me, watch)
+            let look = m.pos + float3(0, 8, 0) - me.eye
+            me.yaw = atan2(-look.x, -look.z)
+            me.pitch = asin(look.y / length(look))
+            m.swingT = Mech.swingTime * 0.3
+            m.vel = .zero
+            draw()
+            snap("sword_windup")
+            m.swingT = Mech.swingTime * 0.5
+            snap("sword_cut")
+            m.swingT = 0
+            put(me, p0)
+            game.boardMech(me, m)
+            m.embarkT = 1
+        }
         // Out of it, and over to a group of locals.
         if let local = game.soldiers.first(where: { $0.npc && $0.alive }) {
             game.leaveMech(me, m, ejected: false)

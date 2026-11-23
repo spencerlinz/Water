@@ -1,0 +1,339 @@
+import Foundation
+import simd
+
+// Bots and mechs, in a battle royale. A bot that has saved up goes to the nearest buy station and buys a mech (keeping
+// enough back to buy a squadmate in if one is out), walks to where it lands and climbs in, and from then on buys it a
+// feature at a time as the money comes: the cannon, its armour, rockets, the thrusters, the sword. Piloting, it goes
+// where a mech can (its own map, `RoyaleNav(forMechs:)`). With guns it fights from range, the cannon in bursts that keep
+// it from overheating, rockets into enemy mechs (and now and then into people); without, it closes in to cut people
+// down with the sword or walk over them, and keeps clear of mechs it can't hurt. It dashes out of trouble, keeps to the
+// ring, and stays near the person playing in its squad. If a squadmate is down with nobody else to get them up, it
+// climbs out and does it, then goes back to its mech.
+//
+// Bots also buy squadmates back: the richest of a squad goes to a station once one is out.
+
+/// What a bot piloting a mech is up to.
+struct MechMind {
+    var path: [float3] = []
+    var pathIndex = 0
+    var pathGoal: float3?
+    var repathT: Float = 0
+    var stuckT: Float = 0
+    var stuckFrom = float3.zero
+    var unstickT: Float = 0
+    var unstickDir = float2.zero
+    var wander: float3?
+    var wanderT: Float = 0
+    var strafe: Float = 1
+    var strafeT: Float = 0
+    var burstOn = false
+    var burstT: Float = 0
+    var rocketT: Float = 0
+    var dashT: Float = 0
+    var usePulse = false
+    var swordT: Float = 0
+    var shopPause: Float = 0
+}
+
+extension BotBrain {
+    // MARK: piloting
+
+    func mechThink(_ g: Game, _ m: Mech, dt: Float) -> UserCmd {
+        var cmd = UserCmd(yaw: aimYaw, pitch: aimPitch)
+        var mind = mechMind
+        defer { mechMind = mind }
+        note("mech", dt)
+        mind.repathT -= dt
+        mind.wanderT -= dt
+        mind.strafeT -= dt
+        mind.rocketT -= dt
+        mind.dashT -= dt
+        mind.burstT -= dt
+        mind.swordT -= dt
+        mind.shopPause -= dt
+        royaleMind.hurt -= dt
+        let guns = m.features.contains(.cannon) || m.features.contains(.rockets)
+        let sword = m.features.contains(.sword)
+        let me2 = float2(m.pos.x, m.pos.z)
+        let foe: Soldier? = hasLOS && target?.alive == true ? target : nil
+        func flat(_ p: float3) -> Float { length(float2(p.x, p.z) - me2) }
+
+        // Where to go: inside the ring first; over a squadmate who is down; into range of whoever it's fighting, and
+        // not too close; after someone seen or heard; near the person playing; otherwise about the ring.
+        var goal: float3?
+        if let r = g.royale {
+            let runTime = Swift.max(0, length(me2 - r.nextCenter) - r.nextRadius * 0.85) / Mech.walkSpeed
+            let arrival = r.edgeArrival(me2)
+            if runTime > 0 && (arrival < 1 || runTime + 15 > arrival) {
+                let dir = normalize(r.nextCenter - me2 + float2(0.001, 0))
+                let c = r.nextCenter - dir * r.nextRadius * 0.4
+                goal = float3(c.x, m.pos.y, c.y)
+            }
+        }
+        if goal == nil, foe == nil, let mate = downedMate(g) {
+            goal = mate.pos
+            // Nobody else to get them up: out, and do it on foot.
+            if flat(mate.pos) < 10 && !someoneElseCanRevive(mate, g) && m.embarkT >= 1 {
+                mind.usePulse.toggle()
+                cmd.use = mind.usePulse
+            }
+        }
+        if goal == nil, let t = foe {
+            let d = flat(t.pos)
+            let theirMech = t.mechID != nil
+            if theirMech && !guns && !sword {
+                // A mech it can't hurt: away from it.
+                let away = float2(m.pos.x - t.pos.x, m.pos.z - t.pos.z)
+                let dir = length(away) > 0.1 ? normalize(away) : float2(1, 0)
+                goal = m.pos + float3(dir.x, 0, dir.y) * 60
+            } else if !guns {
+                // The sword or its feet: right up to them.
+                if d > 5 { goal = t.pos }
+            } else if d > 110 {
+                goal = t.pos
+            } else if d < 26 && !(sword && d < Mech.swordReach) {
+                let away = float2(m.pos.x - t.pos.x, m.pos.z - t.pos.z)
+                let dir = length(away) > 0.1 ? normalize(away) : float2(1, 0)
+                goal = m.pos + float3(dir.x, 0, dir.y) * 30
+            }
+        }
+        // Money for the next feature, and a station near: go and buy it.
+        if goal == nil, foe == nil, mind.shopPause <= 0, let trip = mechShopping(g, m) {
+            goal = trip.station.pos
+            if g.buyStation(near: me) != nil {
+                if !g.buy(trip.code, for: me) { mind.shopPause = 20 }
+                goal = nil
+            }
+        }
+        if goal == nil, foe == nil {
+            if let last = lastSeenPos, lastSeenAge < 6, target?.alive == true { goal = last }
+            else if heardAge < 4, let h = heardPos { goal = h }
+        }
+        if goal == nil, foe == nil, let lead = g.soldiers.first(where: { $0.squad == me.squad && $0 !== me && $0.alive && g.isHuman($0) }),
+           flat(lead.pos) > 60 {
+            goal = lead.pos
+        }
+        if goal == nil, foe == nil, let r = g.royale {
+            if mind.wander == nil || mind.wanderT <= 0 || flat(mind.wander!) < 12 {
+                mind.wanderT = randf(25, 45)
+                let a = randf(0, 2 * .pi)
+                let c = r.nextCenter + float2(cos(a), sin(a)) * randf(0, r.nextRadius * 0.6)
+                mind.wander = float3(c.x, 0, c.y)
+                if let poi = r.layout.pois.filter({ length(float2($0.center.x, $0.center.z) - r.nextCenter) < r.nextRadius * 0.8 }).randomElement(using: &simRandom) {
+                    mind.wander = poi.center
+                }
+            }
+            goal = mind.wander
+        }
+
+        var move = goal.map { mechSteer(g, m, to: $0, mind: &mind) } ?? .zero
+        // Stuck on something: off another way for a moment, then a new path.
+        if length_squared(move) > 0.01 && mind.unstickT <= 0 {
+            mind.stuckT += dt
+            if mind.stuckT > 1.5 {
+                if length(m.pos - mind.stuckFrom) < 3 {
+                    let a = randf(0, 2 * .pi)
+                    mind.unstickDir = float2(cos(a), sin(a))
+                    mind.unstickT = 1.2
+                    mind.repathT = 0
+                }
+                mind.stuckT = 0
+                mind.stuckFrom = m.pos
+            }
+        } else if mind.unstickT <= 0 {
+            mind.stuckT = 0
+            mind.stuckFrom = m.pos
+        }
+        if mind.unstickT > 0 {
+            mind.unstickT -= dt
+            move = mind.unstickDir
+        }
+
+        let right = float2(cos(aimYaw), -sin(aimYaw))
+        if let t = foe {
+            // On a mech, its hull; on someone on foot, their chest.
+            let point = g.mech(piloting: t).map { $0.shownPos + float3(0, Mech.hipHeight + Mech.waist + 0.9 * Mech.size, 0) } ?? t.chest
+            let d = length(point - m.pos)
+            aimErrT -= dt
+            if aimErrT <= 0 {
+                aimErrT = randf(0.15, 0.35)
+                let amt = aim.drift * 1.5 + aim.missAtTarget / Swift.max(d, 5) + 0.004
+                aimErr = aimErr * 0.5 + float2(randf(-amt, amt), randf(-amt, amt) * 0.6)
+            }
+            let want = Mech.aim(at: point, from: m, yaw: aimYaw)
+            let wantYaw = want.yaw + aimErr.x, wantPitch = want.pitch + aimErr.y
+            turn(toYaw: wantYaw, toPitch: wantPitch, dt: dt, rate: aim.turnRate * 0.6)
+            let tolerance = Swift.max(0.02, 2.5 / Swift.max(d, 1))
+            let onTarget = reaction <= 0 && abs(wrapAngle(wantYaw - aimYaw)) < tolerance && abs(wantPitch - aimPitch) < tolerance
+            // The cannon in bursts, resting before it gets too hot.
+            if mind.burstT <= 0 {
+                mind.burstOn.toggle()
+                mind.burstT = mind.burstOn ? randf(1.2, 2.2) : randf(0.5, 1.0)
+            }
+            cmd.fire = onTarget && d < 260 && mind.burstOn && !m.overheated && m.heat < 0.85 && m.features.contains(.cannon)
+            // Rockets: into a mech whenever they're loaded, into people now and then.
+            if onTarget && m.features.contains(.rockets) && m.rocketCool <= 0 && m.salvoLeft == 0 && mind.rocketT <= 0 && d > 18 && d < 220 {
+                mind.rocketT = randf(1.5, 3)
+                if t.mechID != nil || Int.random(in: 0..<3, using: &simRandom) == 0 { cmd.grenade = true }
+            }
+            // Side to side while it fights, and a dash out of it when it is being hurt.
+            if mind.strafeT <= 0 {
+                mind.strafeT = randf(1.5, 3)
+                mind.strafe = -mind.strafe
+            }
+            // In reach of the sword, and in front: cut.
+            let flatD = flat(t.pos)
+            if sword && mind.swordT <= 0 && m.swingT <= 0 && m.swingCool <= 0 && flatD < Mech.swordReach * 0.85
+                && abs(wrapAngle(atan2(-(t.pos.x - m.pos.x), -(t.pos.z - m.pos.z)) - m.yaw)) < Mech.swordArc * 0.6 {
+                cmd.drop = true
+                mind.swordT = 0.3
+            }
+            if guns {
+                move = goal == nil ? right * mind.strafe : normalize(move + right * mind.strafe * 0.4)
+            }
+            if royaleMind.hurt > 2.5 && m.features.contains(.boost) && m.dashes >= 1 && mind.dashT <= 0 {
+                mind.dashT = randf(2.5, 5)
+                cmd.jump = true
+                move = right * mind.strafe
+            }
+        } else if length_squared(move) > 0.01 {
+            // Looking where it's going, running when it's far, and dashing now and then on a long way.
+            turn(toYaw: atan2(-move.x, -move.y), toPitch: -0.05, dt: dt, rate: 3)
+            let far = goal.map(flat) ?? 0
+            cmd.sprint = far > 30
+            if far > 120 && m.features.contains(.boost) && m.dashes >= 2 && mind.dashT <= 0 && mind.unstickT <= 0 {
+                mind.dashT = randf(4, 8)
+                cmd.jump = true
+            }
+        } else if heardAge < 4, let h = heardPos {
+            turn(toYaw: Mech.aim(at: h, from: m, yaw: aimYaw).yaw, toPitch: -0.05, dt: dt, rate: 3)
+        }
+        if length_squared(move) > 1e-4 {
+            let f = float2(-sin(aimYaw), -cos(aimYaw))
+            cmd.forward = dot(move, f)
+            cmd.strafe = dot(move, right)
+        }
+        cmd.yaw = aimYaw
+        cmd.pitch = aimPitch
+        return cmd
+    }
+
+    /// The next feature its mech should have, if it has the money (and still enough to buy a squadmate back if one is
+    /// out) and a station is near: the station, and the code to buy it with.
+    private func mechShopping(_ g: Game, _ m: Mech) -> (station: BuyStation, code: Int)? {
+        guard m.owner == me.id else { return nil }
+        let keep = g.buyBackOpen && !g.buyBackChoices(for: me).isEmpty ? Royale.buyBackPrice : 0
+        let order: [Mech.Features] = [.cannon, .armor, .rockets, .boost, .sword]
+        guard let next = order.first(where: { !m.features.contains($0) }),
+              let price = Mech.Features.shop.first(where: { $0.feature == next })?.price, me.money >= price + keep,
+              let st = g.royale?.stations.filter({ length(float2($0.pos.x - m.pos.x, $0.pos.z - m.pos.z)) < 400 })
+                .min(by: { length($0.pos - m.pos) < length($1.pos - m.pos) }) else { return nil }
+        return (st, RoyaleShopItem.item(for: next).rawValue)
+    }
+
+    /// Which way to walk a mech toward a goal: along a path over the mechs' own map, or straight at it.
+    private func mechSteer(_ g: Game, _ m: Mech, to goal: float3, mind: inout MechMind) -> float2 {
+        let me2 = float2(m.pos.x, m.pos.z)
+        let to = float2(goal.x, goal.z) - me2
+        let dist = length(to)
+        guard dist > 4 else { return .zero }
+        if let r = g.royale, let nav = r.mechNav {
+            let moved = mind.pathGoal.map { length($0 - goal) > 12 } ?? true
+            if (mind.repathT <= 0 || (moved && mind.repathT < 3.5) || mind.pathIndex >= mind.path.count), r.searchesLeft > 0 {
+                r.searchesLeft -= 1
+                mind.path = nav.findPath(from: m.pos, to: goal, budget: 30000) ?? []
+                mind.pathIndex = 0
+                mind.pathGoal = goal
+                mind.repathT = randf(4, 6)
+            }
+            while mind.pathIndex < mind.path.count - 1 && length(float2(mind.path[mind.pathIndex].x, mind.path[mind.pathIndex].z) - me2) < 5 {
+                mind.pathIndex += 1
+            }
+            if mind.pathIndex < mind.path.count {
+                let w = mind.path[mind.pathIndex]
+                let d = float2(w.x, w.z) - me2
+                if length(d) > 0.5 { return normalize(d) }
+            }
+        }
+        return to / dist
+    }
+
+    /// The nearest squadmate who is down, near enough to go to.
+    private func downedMate(_ g: Game) -> Soldier? {
+        g.soldiers.filter { $0 !== me && $0.alive && $0.kit.downed && $0.squad == me.squad && length($0.pos - me.pos) < 200 }
+            .min { length($0.pos - me.pos) < length($1.pos - me.pos) }
+    }
+
+    /// Another of the squad on their feet and on foot, near enough to get a downed squadmate up.
+    private func someoneElseCanRevive(_ mate: Soldier, _ g: Game) -> Bool {
+        g.soldiers.contains { $0 !== me && $0 !== mate && $0.alive && !$0.kit.downed && !$0.kit.aboard && $0.squad == me.squad && $0.mechID == nil
+            && length($0.pos - mate.pos) < 120 }
+    }
+
+    // MARK: on foot: shopping, and back to the mech
+
+    /// A trip to a buy station worth making now: the station, and the shop code to buy there. First a squadmate who is
+    /// out (the richest bot of the squad goes), then a mech of its own.
+    func shoppingTrip(_ g: Game, _ mind: RoyaleMind) -> (station: BuyStation, code: Int)? {
+        guard let r = g.royale, r.phase == .live, mind.shopPause <= 0 else { return nil }
+        let out = g.buyBackChoices(for: me)
+        if g.buyBackOpen, let first = out.first, me.money >= Royale.buyBackPrice {
+            let buyers = g.soldiers.filter { $0.squad == me.squad && $0.alive && !$0.kit.downed && !g.isHuman($0) && !$0.npc && $0.money >= Royale.buyBackPrice }
+            let richest = buyers.max { $0.money < $1.money || ($0.money == $1.money && $0.id > $1.id) }
+            if richest === me, let st = nearestStation(g, within: 700) { return (st, first.code) }
+        }
+        let keep = out.isEmpty || !g.buyBackOpen ? 0 : Royale.buyBackPrice
+        if g.royaleRules.mechs, g.canBuyMech(me), me.money >= Mech.price + keep, let st = nearestStation(g, within: 700) {
+            return (st, RoyaleShopItem.mech.rawValue)
+        }
+        return nil
+    }
+
+    private func nearestStation(_ g: Game, within reach: Float) -> BuyStation? {
+        g.royale?.stations.filter { length(float2($0.pos.x - me.pos.x, $0.pos.z - me.pos.z)) < reach }
+            .min { length($0.pos - me.pos) < length($1.pos - me.pos) }
+    }
+
+    /// Off to a station and buying there, or to its own mech and climbing in: what to do about it now, if anything.
+    /// Its answer is the royale objective's (where to go, where to look, whether to stand still).
+    func shopOrBoard(_ g: Game, mind: inout RoyaleMind, cmd: inout UserCmd, dt: Float) -> (float3?, float3?, Bool)? {
+        mind.shopPause -= dt
+        // Its own mech standing empty: back in.
+        if let m = g.ownMech(me), m.landed, m.pilot == nil, length(m.pos - me.pos) < 250 {
+            let d = length(float2(m.pos.x - me.pos.x, m.pos.z - me.pos.z))
+            if d < Mech.reach * 0.7 {
+                cmd.use = mind.usePulse
+                note("mech-board", dt)
+                return (nil, m.pos + float3(0, Mech.hipHeight, 0), true)
+            }
+            note("mech-walk", dt)
+            mind.exactGoal = false
+            return (m.pos, nil, false)
+        }
+        // A mech of its own on its way down: wait for it by the station.
+        if let m = g.ownMech(me), !m.landed {
+            note("mech-wait", dt)
+            return (nil, m.shownPos, true)
+        }
+        guard let trip = shoppingTrip(g, mind) else {
+            mind.shopT = 0
+            return nil
+        }
+        mind.shopT += dt
+        // A long way and not getting there: some other time.
+        if mind.shopT > 150 {
+            mind.shopT = 0
+            mind.shopPause = 60
+            return nil
+        }
+        if g.buyStation(near: me) != nil {
+            if !g.buy(trip.code, for: me) { mind.shopPause = 20 }
+            mind.shopT = 0
+            note("buy", dt)
+            return (nil, nil, true)
+        }
+        note("to-station", dt)
+        let st = trip.station
+        return (st.pos + float3(sin(st.yaw), 0, cos(st.yaw)) * 1.6, nil, false)
+    }
+}

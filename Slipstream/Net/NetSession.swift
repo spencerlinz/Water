@@ -1573,7 +1573,8 @@ extension Game {
                 s.hurtFlash = 0
                 s.lastHitFrom = nil
                 fitMagazine(s)
-                if Int(id) == you { onSound?(.roundStart) }
+                // A royale squadmate bought back: the squad is told (and the sound is theirs).
+                if mode == .royale { royaleBackIn(s, by: nil) } else if Int(id) == you { onSound?(.roundStart) }
             }
         case let .progress(id, xp, taken, unlocked, levels, mods):
             if let s = soldier(id) {

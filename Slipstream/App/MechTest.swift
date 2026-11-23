@@ -144,10 +144,10 @@ enum MechTest {
         me.alive = true
         me.health = 100
         me.kit.downed = false
-        me.money = 3999
+        me.money = Mech.price - 1
         check("a mech isn't sold to someone without the money", !game.royaleBuy(RoyaleShopItem.mech.rawValue, me))
-        me.money = 5000
-        check("with the money, a mech is sold at a station", game.royaleBuy(RoyaleShopItem.mech.rawValue, me) && me.money == 1000 && game.mechs.count == 1)
+        me.money = Mech.price + 1000
+        check("with the money ($10,000), a mech is sold at a station", game.royaleBuy(RoyaleShopItem.mech.rawValue, me) && me.money == 1000 && game.mechs.count == 1)
         guard let mech = game.mechs.first else { return false }
         check("only one mech of your own at a time", !game.canBuyMech(me))
         // Someone standing where it comes down.
@@ -167,6 +167,29 @@ enum MechTest {
         step(0.1)
         check("Use beside it climbs in", me.mechID == mech.id && mech.pilot == me.id)
         step(Mech.embarkTime)
+        check("it comes with half its armor and nothing else", mech.health == Mech.baseHealth && mech.maxHealth == Mech.baseHealth && mech.features.isEmpty)
+        do {
+            var bare = UserCmd(yaw: mech.yaw, pitch: 0)
+            bare.fire = true
+            bare.jump = true
+            bare.grenade = true
+            bare.drop = true
+            step(0.6, cmd: bare)
+            check("bare, it has no cannon, rockets, dash or sword", !mech.firing && mech.spin == 0 && mech.salvoLeft == 0 && mech.rocketCool == 0
+                  && mech.dashes == Mech.dashCharges && mech.swingT == 0 && game.projectiles.isEmpty)
+            step(0.3)
+        }
+        // Each feature, bought for it at the station it stands over, from the cockpit.
+        me.money = 20000
+        let featureRows = game.royaleShop(for: me).filter { $0.item.mechFeature != nil }
+        check("the station sells its pilot each feature it hasn't got, armor first", featureRows.map(\.item) == [.mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword]
+              && featureRows.first?.price == 5000, featureRows.map { "\($0.name) $\($0.price)" }.joined(separator: ", "))
+        var spent = 0
+        for row in featureRows where game.buy(row.code, for: me) { spent += row.price }
+        check("bought, it has them all, and its armor is whole", mech.features == .all && mech.health == Mech.maxHealth && me.money == 20000 - spent && spent == 15500,
+              "$\(spent), health \(Int(mech.health))")
+        check("nothing more to buy for it", !game.royaleShop(for: me).contains { $0.item.mechFeature != nil })
+        me.money = 1000
 
         // Walking, running and dashing: along the street, the way with the most room.
         let ways = (0..<16).map { Float($0) * .pi / 8 }
@@ -231,6 +254,34 @@ enum MechTest {
         step(1.5, cmd: fire)
         check("the cannon spins up and cuts down someone in front of it", !target.alive || target.kit.downed || target.health < 60,
               String(format: "health %.0f, heat %.2f", target.health, mech.heat))
+
+        // The sword: someone in front, within its reach, is cut down; someone behind it isn't.
+        step(1.5)
+        // From the end of the list: the checks after this use the first ones.
+        let front = fighters.last { $0 !== me && $0.squad != me.squad && $0 !== victim && $0 !== target }!
+        let behind = fighters.last { $0 !== me && $0.squad != me.squad && $0 !== victim && $0 !== target && $0 !== front }!
+        let ahead = viewForward(yaw: mech.yaw, pitch: 0)
+        for v in [front, behind] { v.alive = true; v.health = 100; v.kit = RoyaleKit(); v.kit.plate = 3; v.kit.shield = 75 }
+        put(front, mech.pos + ahead * 9)
+        put(behind, mech.pos - ahead * 9)
+        var cut = UserCmd(yaw: mech.yaw, pitch: 0)
+        cut.drop = true
+        game.update(dt: dt, playerCmd: cut)
+        let swung = mech.swingT > 0
+        step(Mech.swingTime, cmd: UserCmd(yaw: mech.yaw, pitch: 0))
+        check("the sword swings out and cuts down someone in front, shield and all, and not someone behind", swung && (!front.alive || front.kit.downed)
+              && behind.alive && !behind.kit.downed, String(format: "front %.0f, behind %.0f", front.health, behind.health))
+
+        // Walking over someone crushes them.
+        let under = behind
+        let side = float3(cos(mech.yaw), 0, -sin(mech.yaw))
+        put(under, mech.pos + ahead * 8 + side * (Mech.hipHalf + 0.05 * Mech.size))
+        under.health = 100
+        var stride = UserCmd(yaw: mech.yaw, pitch: 0)
+        stride.forward = 1
+        step(2.5, cmd: stride)
+        check("walking over someone crushes them", !under.alive || under.kit.downed, String(format: "health %.0f", under.health))
+        for v in [front, behind] { v.alive = false; v.kit = RoyaleKit() }
 
         // Shot at, the mech takes it, not the pilot.
         let shooter = fighters.first { $0 !== me && $0.squad != me.squad && $0 !== victim && $0 !== target }!
@@ -316,12 +367,63 @@ enum MechTest {
         let rows = game.royaleShop(for: me).map(\.item)
         check("a station sells a mech, both launchers and rockets", [RoyaleShopItem.mech, .rocketLauncher, .rockets, .grenadeLauncher].allSatisfy(rows.contains))
 
+        // Locals hate mechs: one in sight, they put their guns away for rocket launchers and fire at it.
+        do {
+            let hull = mech.health
+            let locals = npcs.prefix(4)
+            var placed = 0
+            for (k, n) in locals.enumerated() {
+                for t in 0..<24 {
+                    let a = Float(t) / 24 * 2 * .pi + Float(k)
+                    let q = mech.pos + float3(cos(a), 0, sin(a)) * 60
+                    let g = map.world.groundHeight(at: q + float3(0, 3, 0), radius: 0.3)
+                    let eye = float3(q.x, g + Body.standEye, q.z)
+                    if abs(g - mech.pos.y) < 3 && map.world.lineOfSight(eye, mech.pos + float3(0, Mech.hipHeight + Mech.waist, 0)) {
+                        put(n, float3(q.x, g, q.z))
+                        n.alive = true
+                        n.health = Game.npcHealth
+                        n.npcMind.home = n.pos
+                        n.npcMind.target = -1
+                        placed += 1
+                        break
+                    }
+                }
+            }
+            var rocketsSeen = 0
+            for _ in 0..<Int(12 / dt) {
+                game.update(dt: dt, playerCmd: UserCmd(yaw: mech.yaw, pitch: 0))
+                rocketsSeen = Swift.max(rocketsSeen, game.projectiles.filter { $0.kind == .localRocket }.count)
+            }
+            check("locals in sight of a mech whip out rocket launchers and fire at it", placed >= 2 && locals.contains { $0.primary == .rocketLauncher }
+                  && rocketsSeen > 0 && mech.health < hull, "\(placed) placed, hull \(Int(hull)) to \(Int(mech.health))")
+            let money = me.money
+            if let n = locals.first(where: { $0.alive && $0.primary == .rocketLauncher }) {
+                game.kill(n, by: me, weapon: "test", headshot: false)
+                check("bringing a local down pays, and they drop the rocket launcher", me.money == money + Game.npcPay
+                      && r.loot.suffix(6).contains { $0.type == .gun && $0.gun == .rocketLauncher })
+            } else {
+                check("bringing a local down pays, and they drop the rocket launcher", false,
+                      "no local left standing with one: \(locals.map { "\($0.alive ? "up" : "down") \($0.primary.map { "\($0)" } ?? "-")" })")
+            }
+            check("locals are easier to kill than anyone playing", Game.npcHealth < 100 && npcs.dropFirst(4).allSatisfy { !$0.alive || $0.health <= Game.npcHealth })
+        }
+
         // Wrecked: the pilot is thrown clear and it is gone.
         game.damageMech(mech, mech.health + 1, by: shooter, at: mech.pos + float3(0, 3, 0))
         check("wrecked, it blows up and throws its pilot clear, alive", game.mechs.isEmpty && me.mechID == nil && me.alive && me.vel.y > 10)
         step(4)
         check("the pilot comes down again", me.alive && me.onGround, String(format: "at %.1f m", me.pos.y - map.world.groundHeight(at: me.pos + float3(0, 1, 0))))
         check("and may buy another", game.canBuyMech(me))
+        check("a mech's features and sword stroke cross the network", {
+            var n = MechNet()
+            n.features = Mech.Features.all.rawValue
+            n.swing = 128
+            var w = ByteWriter(kind: .snapshot)
+            n.encode(&w)
+            var rd = ByteReader(w.data)
+            _ = (rd.u32(), rd.u8(), rd.u8())
+            return MechNet(&rd) == n && rd.ok
+        }())
 
         print(failures == 0 ? "ALL MECH CHECKS PASSED" : "\(failures) FAILED")
         return failures == 0

@@ -93,7 +93,7 @@ final class BuyCenter {
             ]
         case .royale:
             return game.royaleShop(for: p).map {
-                BuyRow(code: $0.item.rawValue, title: $0.name, note: $0.note, price: $0.available ? $0.price : nil,
+                BuyRow(code: $0.code, title: $0.name, note: $0.note, price: $0.available ? $0.price : nil,
                        status: $0.available ? nil : "-", enabled: $0.available && p.money >= $0.price)
             }
         case .territory:

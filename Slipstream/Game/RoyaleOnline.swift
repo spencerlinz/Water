@@ -114,6 +114,8 @@ extension Game {
             x.heat = UInt8(clamping: Int(m.heat * 255))
             x.embark = UInt8(clamping: Int(m.embarkT * 255))
             x.rocketCool = UInt8(clamping: Int(m.rocketCool * 20))
+            x.features = m.features.rawValue
+            x.swing = UInt8(clamping: Int(m.swingT / Mech.swingTime * 255))
             return x
         }
         return n
@@ -152,6 +154,10 @@ extension Game {
             m.heat = Float(n.heat) / 255
             m.embarkT = Float(n.embark) / 255
             m.rocketCool = Float(n.rocketCool) / 20
+            m.features = Mech.Features(rawValue: n.features)
+            // A stroke plays on here from where the host has it.
+            let swing = Float(n.swing) / 255 * Mech.swingTime
+            if n.swing == 0 { m.swingT = 0 } else if m.swingT == 0 || abs(m.swingT - swing) > 0.15 { m.swingT = swing }
         }
         for s in soldiers { s.mechID = mechs.first { $0.pilot == s.id }?.id }
     }
@@ -167,6 +173,7 @@ extension Game {
             m.spin = m.firing ? Swift.min(1, m.spin + dt / Mech.spinUp) : Swift.max(0, m.spin - dt / (Mech.spinUp * 2))
             m.barrels += m.spin * dt * 40
             m.hurtFlash = Swift.max(0, m.hurtFlash - dt * 3)
+            if m.swingT > 0 { m.swingT = Swift.min(m.swingT + dt, Mech.swingTime - 0.001) }
         }
         // What is in the air here is only to be seen: the host decides where it goes off.
         projectiles = projectiles.compactMap { r in

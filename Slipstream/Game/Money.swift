@@ -5,6 +5,8 @@ enum MoneyReason: UInt8, CaseIterable {
     case kill, plant, detonation, defuse, roundWon, roundLost, knock, squadWipe, areaTaken
     /// Banknotes picked up in a battle royale.
     case cash
+    /// One of the map's own people brought down.
+    case local
 
     var text: String {
         switch self {
@@ -18,6 +20,7 @@ enum MoneyReason: UInt8, CaseIterable {
         case .squadWipe: return "SQUAD WIPED"
         case .areaTaken: return "AREA TAKEN"
         case .cash: return "CASH"
+        case .local: return "LOCAL DOWN"
         }
     }
 }

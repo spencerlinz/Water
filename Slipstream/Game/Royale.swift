@@ -272,6 +272,8 @@ final class RoyaleState {
     var log: [String] = []
     /// Where bots can go: built once per map and kept across matches.
     var nav: RoyaleNav?
+    /// Where a mech can go, for bots piloting one, on a map that has them.
+    var mechNav: RoyaleNav?
     weak var navWorld: World?
     /// Path searches left this step: they're the dearest thing bots do.
     var searchesLeft = 1
@@ -285,6 +287,8 @@ final class RoyaleState {
     var statsRevives = 0
     var statsBledOut = 0
     var statsLootTrips = 0
+    /// What was bought at stations, by item, for the headless report.
+    var statsBought: [RoyaleShopItem: Int] = [:]
     /// Who died when, how, and where: for the headless report.
     var deaths: [(id: Int, time: Float, cause: String, at: float3)] = []
 
@@ -390,15 +394,21 @@ extension Game {
         state.squadSize = size
         state.players = total
         state.pace = pace
+        var area = layout.playable
+        area.min -= float3(200, 0, 200)
+        area.max += float3(200, 0, 200)
         if let old = royale, old.layout.playable.min == layout.playable.min, old.layout.playable.max == layout.playable.max, old.nav != nil, old.navWorld === world {
             state.nav = old.nav
+            state.mechNav = old.mechNav
         } else {
             let t0 = Date()
-            var area = layout.playable
-            area.min -= float3(200, 0, 200)
-            area.max += float3(200, 0, 200)
             state.nav = RoyaleNav(world: world, area: area)
             state.log.append(String(format: "navigation grid built in %.2f s", Date().timeIntervalSince(t0)))
+        }
+        if royaleRules.mechs && state.mechNav == nil {
+            let t0 = Date()
+            state.mechNav = RoyaleNav(world: world, area: area, forMechs: true)
+            state.log.append(String(format: "mech navigation grid built in %.2f s", Date().timeIntervalSince(t0)))
         }
         state.navWorld = world
         royale = state
@@ -442,6 +452,7 @@ extension Game {
         phase = .live
         // Nothing left over from a match before (the game master goes on from a team match): its banner said who won.
         banner = ""
+        royaleNotice = nil
         highlights.removeAll()
         killFeed.removeAll()
         worldWeapons.removeAll()

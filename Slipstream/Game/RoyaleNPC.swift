@@ -3,9 +3,11 @@ import simd
 
 // The map's own people, in a battle royale on a map that has them (`RoyaleRules.npcGroups`): armed locals holding
 // places round the city in small groups. They stay near where they are, fight whoever comes close or shoots at them,
-// and carry cash, which with their gun is what they leave behind. They are soldiers like any other, so they are drawn,
-// sent over the network and shot the same way, but in no squad: nobody counts them toward who is left, they never
-// fight each other, and they never board the ship or pick anything up.
+// and carry cash, which with their gun is what they leave behind; bringing one down pays too. They are easier to kill
+// than anyone playing (less health, poor aim), but they hate mechs: one in sight, they put their guns away, whip out
+// rocket launchers and go for it. They are soldiers like any other, so they are drawn, sent over the network and shot
+// the same way, but in no squad: nobody counts them toward who is left, they never fight each other, and they never
+// board the ship or pick anything up.
 
 /// What one of them is up to.
 struct NPCMind {
@@ -32,12 +34,27 @@ struct NPCMind {
     /// A spot near home they are walking to, and how long they stand once there.
     var wander: float3?
     var idle: Float = 0
+    /// The mech they are going for (its id), the gun they put away for the rocket launcher, until their next rocket,
+    /// and how long since they last saw a mech.
+    var mech = -1
+    var gun: WeaponKind?
+    var rocketT: Float = 0
+    var mechLost: Float = 0
 }
 
 extension Game {
     /// How far an NPC sees someone to fight, and how far from home they'll go after them.
     static let npcSight: Float = 46
     static let npcLeash: Float = 22
+    /// Their health: less than anyone playing.
+    static let npcHealth: Float = 60
+    /// What bringing one down pays.
+    static let npcPay = 200
+    /// How far off they see a mech, the time between their rockets, and what one does to a mech: less than a real
+    /// rocket launcher's, and not homing, as they fire from the hip.
+    static let npcMechSight: Float = 170
+    static let npcRocketGap: ClosedRange<Float> = 4.5...7.5
+    static let npcRocketVsMech: Float = 600
 
     var royaleRules: RoyaleRules { map.royale == nil ? RoyaleRules() : RoyaleRules.of(map.id) }
 
@@ -85,7 +102,7 @@ extension Game {
                 s.pos = p
                 s.yaw = rng.range(-.pi, .pi)
                 s.alive = true
-                s.health = 100
+                s.health = Game.npcHealth
                 s.kit = RoyaleKit()
                 s.kit.aboard = false
                 for t in [AmmoType.light, .heavy, .marksman] { s.kit.ammo[t.rawValue] = 9999 }
@@ -155,6 +172,8 @@ extension Game {
 
         let homeOff = s.pos - m.home
         let farFromHome = length(float2(homeOff.x, homeOff.z)) > Game.npcLeash
+        // A mech in sight: the rocket launcher comes out, and that's who they fight.
+        if let cmdForMech = npcFightMech(s, &m, dt: dt, farFromHome: farFromHome) { return cmdForMech }
         if m.target >= 0, let t = soldier(m.target), t.alive {
             // Fighting: turn to them, a little off, and shoot in bursts once they've had a moment to react.
             m.missT -= dt
@@ -223,6 +242,90 @@ extension Game {
             // Looking about.
             cmd.yaw = s.yaw + sin(time * 0.4 + Float(s.id)) * dt * 0.3
             cmd.pitch = s.pitch * 0.95
+        }
+        return cmd
+    }
+
+    /// Going for a mech: the nearest landed one they can see, any squad's. They put their gun away for a rocket
+    /// launcher, aim at its hull a little off, fire every few seconds, and step about. Nil when there's none, once
+    /// they have put the launcher away again.
+    private func npcFightMech(_ s: Soldier, _ m: inout NPCMind, dt: Float, farFromHome: Bool) -> UserCmd? {
+        m.rocketT -= dt
+        if m.lookT >= 0.24 || m.mech >= 0 && mech(m.mech) == nil {
+            // Looked for at the same pace as people.
+            let hull = { (o: Mech) in o.shownPos + float3(0, Mech.hipHeight + Mech.waist, 0) }
+            let seen = mechs.filter { o in
+                o.landed && length(o.pos - s.pos) < Game.npcMechSight && (world.lineOfSight(s.eye, hull(o)) || world.lineOfSight(s.eye, o.pos + float3(0, Mech.hipHeight * 0.5, 0)))
+            }.min { length($0.pos - s.pos) < length($1.pos - s.pos) }
+            if let o = seen {
+                if m.mech != o.id { m.react = 0.8 + randf(0, 0.8) }
+                m.mech = o.id
+                m.mechLost = 0
+            } else if m.mech >= 0 {
+                m.mechLost += 0.25
+                if m.mechLost > 6 { m.mech = -1 }
+            }
+        }
+        guard m.mech >= 0, let o = mech(m.mech) else {
+            // None about any more: the gun they had comes back out.
+            if let g = m.gun, s.primary == .rocketLauncher {
+                s.equip(g, mag: WeaponDef.def(g).magazine, reserve: 9999)
+                m.gun = nil
+            }
+            return nil
+        }
+        if s.primary != .rocketLauncher {
+            if m.gun == nil { m.gun = s.primary ?? (s.hasSidearm ? s.sidearm : .pistol) }
+            s.equip(.rocketLauncher, mag: 1, reserve: 0)
+            s.slot = 0
+            m.rocketT = Swift.max(m.rocketT, 1.2)
+        }
+        var cmd = UserCmd(yaw: s.yaw, pitch: s.pitch)
+        m.missT -= dt
+        if m.missT <= 0 {
+            m.missT = 0.4 + randf(0, 0.3)
+            let spread: Float = 0.06 - 0.04 * s.skill
+            m.miss = float2(randf(-spread, spread), randf(-spread * 0.5, spread * 0.5))
+        }
+        let aimAt = o.shownPos + float3(0, Mech.hipHeight + Mech.waist + 0.6 * Mech.size, 0)
+        let to = aimAt - s.eye
+        let d = length(to)
+        // A rocket is slow: they lead a moving mech a little.
+        let lead = o.vel * (d / Launchers.rocketSpeed) * 0.6
+        let led = to + float3(lead.x, 0, lead.z)
+        let want = (yaw: atan2(-led.x, -led.z) + m.miss.x, pitch: asin(simd_clamp(led.y / Swift.max(length(led), 0.01), -1, 1)) + m.miss.y)
+        let turn = Swift.min(1, dt * 4)
+        cmd.yaw = s.yaw + wrapAngle(want.yaw - s.yaw) * turn
+        cmd.pitch = s.pitch + (want.pitch - s.pitch) * turn
+        m.react -= dt
+        if m.react <= 0 && m.rocketT <= 0 && abs(wrapAngle(want.yaw - cmd.yaw)) < 0.08 && role != .client {
+            m.rocketT = randf(Game.npcRocketGap.lowerBound, Game.npcRocketGap.upperBound)
+            let dir = viewForward(yaw: cmd.yaw, pitch: cmd.pitch)
+            let right = normalize(cross(dir, float3(0, 1, 0)))
+            let from = s.eye + dir * 0.8 + right * 0.15
+            let r = Projectile(kind: .localRocket, pos: from, vel: dir * Launchers.rocketSpeed, shooter: s.id, mech: -1, life: Projectile.Kind.localRocket.life)
+            projectiles.append(r)
+            if Mech.debug { print(String(format: "local %d fires at mech %d from %.0f m", s.id, o.id, d)) }
+            onNetEvent?(.rocket(kind: Projectile.Kind.localRocket.rawValue, pos: from, vel: r.vel, target: 255))
+            s.anim.fireKick = 1
+            s.anim.muzzleFlash = 0.08
+            onSound?(.shot(.marksman, s.pos, own: false))
+            noiseEvents.append((s.pos, s.team, 0))
+        }
+        // Keeping on the move, as a mech's cannon would find someone standing still.
+        m.strafeT -= dt
+        if m.strafeT <= 0 {
+            m.strafeT = 0.8 + randf(0, 1.4)
+            m.strafe = [Float(-1), 1][Int(randf(0, 1.99))]
+        }
+        cmd.strafe = m.strafe * 0.8
+        if farFromHome || d < 25 {
+            // Too far from home, or too close to it: back toward home, or away from the mech.
+            let back = farFromHome ? m.home - s.pos : s.pos - o.pos
+            let rel = wrapAngle(atan2(-back.x, -back.z) - cmd.yaw)
+            cmd.forward = cos(rel)
+            cmd.strafe = -sin(rel)
+            cmd.sprint = d < 25
         }
         return cmd
     }

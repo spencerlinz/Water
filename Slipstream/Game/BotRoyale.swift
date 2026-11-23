@@ -48,6 +48,9 @@ struct RoyaleMind {
     var platedAt: Float?
     /// The goal is a thing at a height (loot, a soldier), not just a place on the map.
     var exactGoal = true
+    /// A trip to a buy station (`BotMech.swift`): how long it has been going, and how long before trying another.
+    var shopT: Float = 0
+    var shopPause: Float = 0
 }
 
 extension BotBrain {
@@ -242,6 +245,12 @@ extension BotBrain {
             return (mate.pos, nil, false)
         }
 
+        // A squadmate to buy back, a mech to buy, or its own mech to climb back into.
+        if !engaged, let plan = shopOrBoard(g, mind: &mind, cmd: &cmd, dt: dt) {
+            mind.lootTarget = nil
+            return plan
+        }
+
         // Armed: close on an enemy in sight but out of range, or on the one a squadmate is fighting.
         if !engaged && me.primary != nil && me.mag[0] + me.kit.ammo[AmmoType.of(me.primary!).rawValue] > 0 {
             let range = royaleFightRange()
@@ -364,7 +373,7 @@ extension BotBrain {
 
     /// Another bot of this squad, on its feet and not fighting, that is nearer the downed one.
     private func closerHelper(_ o: Soldier, for m: Soldier, than d: Float, _ g: Game) -> Bool {
-        if o === me || o === m || !o.alive || o.kit.downed || o.squad != me.squad || g.isHuman(o) { return false }
+        if o === me || o === m || !o.alive || o.kit.downed || o.squad != me.squad || g.isHuman(o) || o.mechID != nil { return false }
         let busy = o.brain?.target != nil && o.brain?.hasLOS == true
         return !busy && length(m.pos - o.pos) < d - 2
     }

@@ -61,19 +61,19 @@ final class BotBrain {
     var teamSize = 1
     /// Seconds into the round before it sets off.
     var departDelay: Float = 0
-    private var aim: BotAim { BotAim.forSkill(me.skill) }
+    var aim: BotAim { BotAim.forSkill(me.skill) }
 
     var target: Soldier?
-    private var reaction: Float = 0
-    private var lastSeenPos: float3?
+    var reaction: Float = 0
+    var lastSeenPos: float3?
     var lastSeenAge: Float = 0
     private var visionT = randf(0, 0.1)
     var hasLOS = false
 
     var aimYaw: Float = 0
     var aimPitch: Float = 0
-    private var aimErr = float2.zero
-    private var aimErrT: Float = 0
+    var aimErr = float2.zero
+    var aimErrT: Float = 0
     private var yawVel: Float = 0
     private var pitchVel: Float = 0
 
@@ -90,15 +90,16 @@ final class BotBrain {
 
     private var waypointStage = 0
     private var lookAround: Float = 0
-    private var heardPos: float3?
-    private var heardAge: Float = 99
+    var heardPos: float3?
+    var heardAge: Float = 99
     private var wantsScope = false
     private var previousSlotRequest: Int?
     private var settleTimer: Float = 0
     private var wanderOffset = float3.zero
 
-    /// Royale-only plans (BotRoyale.swift).
+    /// Royale-only plans (BotRoyale.swift), and piloting a mech (BotMech.swift).
     var royaleMind = RoyaleMind()
+    var mechMind = MechMind()
 
     init(soldier: Soldier) {
         me = soldier
@@ -127,6 +128,7 @@ final class BotBrain {
         areaGoal = nil
         wanderOffset = float3(randf(-2.5, 2.5), 0, randf(-2.5, 2.5))
         royaleMind = RoyaleMind()
+        mechMind = MechMind()
     }
 
     func notifyHit(by s: Soldier) {
@@ -155,6 +157,7 @@ final class BotBrain {
 
         perceive(game, dt: dt)
         if game.mode == .royale && me.kit.downed { return downedThink(game, dt: dt) }
+        if game.mode == .royale, let m = game.mech(piloting: me) { return mechThink(game, m, dt: dt) }
         var engaged = target != nil && hasLOS
         // Royale: someone seen too far off for the gun in hand is watched, not fought, unless they're shooting at this
         // bot and it has a gun that can answer.
@@ -286,15 +289,17 @@ final class BotBrain {
         var best: Soldier?
         var bestScore = Float.greatestFiniteMagnitude
         // Blinded by a flashbang, it sees nobody until the worst of it has passed.
-        let sightRange: Float = game.mode == .royale ? 150 : 52
+        // From a mech's cockpit, high over the street, further.
+        let sightRange: Float = game.mode == .royale ? (me.mechID != nil ? 220 : 150) : 52
         for e in game.soldiers where e.alive && game.isEnemy(e, me) && !e.kit.aboard && me.blind < 0.6 {
             let to = e.chest - eye
             let dist = length(to)
             if dist > sightRange { continue }
             let facing = dot(to / dist, fwd)
             let isCurrent = e === target
-            // Fairly wide vision cone; awareness beyond it only at very short range.
-            if !isCurrent && facing < 0.28 && dist > 3.5 { continue }
+            // Fairly wide vision cone; awareness beyond it only at very short range. From a cockpit, with its screens,
+            // nearly all the way round.
+            if !isCurrent && facing < (me.mechID != nil ? -0.6 : 0.28) && dist > 3.5 { continue }
             if world(game).canSee(eye, e.headCenter) || world(game).canSee(eye, e.chest) {
                 // Someone still on their feet is the danger; a downed enemy is finished off when nobody else is about.
                 let score = dist - (isCurrent ? 12 : 0) - facing * 6 + (e.kit.downed ? 40 : 0)

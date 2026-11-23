@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 40
+    static let version: UInt8 = 41
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -1145,6 +1145,9 @@ struct MechNet: Equatable {
     var heat: UInt8 = 0
     var embark: UInt8 = 0
     var rocketCool: UInt8 = 0
+    /// What has been bought for it (`Mech.Features`), and how far through a sword stroke it is, in 255ths.
+    var features: UInt8 = 0
+    var swing: UInt8 = 0
 
     func encode(_ w: inout ByteWriter) {
         w.u8(id); w.u8(owner); w.u8(squad); w.u8(pilot)
@@ -1152,6 +1155,7 @@ struct MechNet: Equatable {
         w.f32(yaw); w.f32(pitch); w.f32(legYaw)
         w.u16(health); w.f32(dropT); w.f32(stride)
         w.u8(flags); w.u8(dashes); w.u8(heat); w.u8(embark); w.u8(rocketCool)
+        w.u8(features); w.u8(swing)
     }
 
     init() {}
@@ -1162,6 +1166,7 @@ struct MechNet: Equatable {
         yaw = r.f32(); pitch = r.f32(); legYaw = r.f32()
         health = r.u16(); dropT = r.f32(); stride = r.f32()
         flags = r.u8(); dashes = r.u8(); heat = r.u8(); embark = r.u8(); rocketCool = r.u8()
+        features = r.u8(); swing = r.u8()
     }
 }
 

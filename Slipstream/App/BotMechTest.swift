@@ -1,0 +1,245 @@
+import Foundation
+import simd
+
+/// `--bot-mech-test`: bots and mechs on Big Austin, and buying squadmates back, headless. A bot that has the money
+/// walks to a station, buys a mech and climbs in; piloting, it gets about the streets, shoots someone on foot, and puts
+/// rockets into an enemy mech. A squadmate who is out can be bought back at a station, by the player or by a bot: they
+/// fall from the sky over it and land by it. Not in the last circles, and never in a solo match.
+enum BotMechTest {
+    static func run() -> Bool {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+            print("\(ok ? "PASS" : "FAIL")  \(name) \(detail)")
+            if !ok { failures += 1 }
+        }
+        let dt: Float = 1 / 60
+        let t0 = Date()
+        let map = GameMap(id: .austin)
+        let game = Game(map: map)
+        simRandom.state = 99
+        game.setupRoyale(player: CharacterRoster.fallback, players: 60, seed: 11)
+        print(String(format: "Austin ready in %.1f s", Date().timeIntervalSince(t0)))
+        guard let r = game.royale, let me = game.player else {
+            check("Austin has a battle royale", false)
+            return false
+        }
+        for line in r.log { print("  \(line)") }
+
+        // The mechs' own map: open along the streets, and a way across the city on it.
+        guard let nav = r.mechNav else {
+            check("Austin has a map of where a mech can go", false)
+            return false
+        }
+        let far = r.stations.sorted { length($0.pos) < length($1.pos) }
+        let a = far.first!.pos, b = far.last!.pos
+        let path = nav.findPath(from: a, to: b, budget: 200000) ?? []
+        let end = path.last.map { length(float2($0.x - b.x, $0.z - b.z)) } ?? 9999
+        check("a mech can find its way across the city on its own map", !path.isEmpty && end < 20,
+              String(format: "%.0f m across, %d corners, ends %.0f m off", length(a - b), path.count, end))
+        let openFronts = r.stations.filter { nav.passable($0.pos + float3(sin($0.yaw), 0, cos($0.yaw)) * 12) }.count
+        check("the street in front of most stations is open to a mech", openFronts * 3 >= r.stations.count * 2, "\(openFronts) of \(r.stations.count)")
+
+        // Everyone off the ship and standing still where they are; the locals gone.
+        let fighters = game.soldiers.filter { !$0.npc }
+        for s in fighters where s.kit.aboard { game.leaveShip(s, r) }
+        r.phase = .live
+        for s in game.soldiers where s.npc { s.alive = false }
+        func put(_ s: Soldier, _ p: float3) {
+            s.pos = float3(p.x, map.world.groundHeight(at: p + float3(0, 2, 0), radius: 0.2), p.z)
+            s.vel = .zero
+            s.kit.aboard = false
+            s.onGround = true
+            s.motion = Motion()
+            s.alive = true
+            s.health = 100
+            s.kit.downed = false
+        }
+        let parking = r.stations[r.stations.count / 2].pos
+        for (k, s) in fighters.enumerated() {
+            s.brain = nil
+            put(s, parking + float3(Float(k % 8) * 3, 0, Float(k / 8) * 3))
+        }
+        func step(_ seconds: Float, until done: () -> Bool = { false }) -> Float {
+            var t: Float = 0
+            while t < seconds {
+                game.update(dt: dt, playerCmd: UserCmd(yaw: me.yaw, pitch: me.pitch))
+                t += dt
+                if done() { break }
+            }
+            return t
+        }
+        /// A station with open street in front of it, away from the parked crowd.
+        let station = r.stations.filter { st in
+            length(st.pos - parking) > 300 && nav.passable(st.pos + float3(sin(st.yaw), 0, cos(st.yaw)) * 14)
+                && map.world.raycast(origin: st.pos + float3(0, 1.5, 0), dir: float3(sin(st.yaw), 0, cos(st.yaw)), maxT: 40) == nil
+        }.first ?? r.stations[0]
+        let front = float3(sin(station.yaw), 0, cos(station.yaw))
+
+        // A bot with the money buys a mech and climbs in.
+        let pilot = fighters.first { $0.squad != me.squad }!
+        let mates = fighters.filter { $0.squad == pilot.squad && $0 !== pilot }
+        pilot.brain = BotBrain(soldier: pilot)
+        put(pilot, station.pos + front * 30)
+        pilot.money = Mech.price + 800
+        let tBuy = step(60) { game.ownMech(pilot) != nil }
+        check("a bot with the money walks to a station and buys a mech", game.ownMech(pilot) != nil && pilot.money == 800,
+              String(format: "%.0f s, $%d left", tBuy, pilot.money))
+        let tBoard = step(30) { pilot.mechID != nil }
+        guard let m = game.mech(piloting: pilot) else {
+            check("the bot climbs into its mech once it lands", false, String(format: "after %.0f s, mode %@", tBoard, pilot.brain?.royaleMind.mode ?? "-"))
+            return false
+        }
+        check("the bot climbs into its mech once it lands", true, String(format: "%.0f s", tBoard))
+
+        // Piloting: it gets about the city, and doesn't stay stuck.
+        let start = m.pos
+        var travelled: Float = 0
+        var last = m.pos
+        var stillFor: Float = 0, longestStill: Float = 0
+        for _ in 0..<Int(40 / dt) {
+            game.update(dt: dt, playerCmd: UserCmd(yaw: me.yaw, pitch: me.pitch))
+            travelled += length(float2(m.pos.x - last.x, m.pos.z - last.z))
+            stillFor = length(float2(m.pos.x - last.x, m.pos.z - last.z)) < 0.02 ? stillFor + dt : 0
+            longestStill = Swift.max(longestStill, stillFor)
+            last = m.pos
+        }
+        check("piloting, a bot walks and runs the streets of the city", travelled > 250 && length(m.pos - start) > 80,
+              String(format: "%.0f m walked in 40 s, %.0f m from where it started, longest standing still %.1f s", travelled, length(m.pos - start), longestStill))
+
+        // With money, it goes to a station and buys its mech features, the cannon first.
+        pilot.money = 16000
+        let tFeatures = step(90) { m.features == .all }
+        check("piloting, a bot buys its mech each feature at a station as the money comes", m.features == .all && pilot.money == 500,
+              String(format: "%.0f s, features %d, $%d left", tFeatures, m.features.rawValue, pilot.money))
+
+        // Someone on foot in front of it: it shoots them.
+        let foe = fighters.first { $0.squad != pilot.squad && $0.squad != me.squad }!
+        func open(from p: float3, distance d: Float) -> float3? {
+            for k in 0..<32 {
+                let ang = Float(k) / 32 * 2 * .pi
+                let q = p + float3(cos(ang), 0, sin(ang)) * d
+                let g = map.world.groundHeight(at: q + float3(0, 3, 0), radius: 0.3)
+                guard abs(g - p.y) < 3 else { continue }
+                let pivot = Mech.viewPivot(of: m, yaw: atan2(-(q.x - p.x), -(q.z - p.z)))
+                if map.world.lineOfSight(pivot, float3(q.x, g + 1.3, q.z)) { return float3(q.x, g, q.z) }
+            }
+            return nil
+        }
+        if let spot = open(from: m.pos, distance: 55) {
+            put(foe, spot)
+            foe.kit.plate = 0
+            foe.kit.shield = 0
+            var fired = false
+            _ = step(12) {
+                if m.firing && m.spin >= 1 { fired = true }
+                return !foe.alive || foe.kit.downed
+            }
+            check("piloting, a bot spins up the cannon on someone on foot and brings them down", fired && (!foe.alive || foe.kit.downed || foe.health < 50),
+                  String(format: "health %.0f", foe.health))
+        } else {
+            check("open ground in sight of the mech to put someone on", false)
+        }
+
+        // An enemy mech: rockets go into it.
+        let rival = fighters.first { $0.squad != pilot.squad && $0.squad != me.squad && $0.squad != foe.squad }!
+        if let spot = open(from: m.pos, distance: 95) {
+            let theirs = Mech(id: 90, owner: rival.id, squad: rival.squad, at: spot, yaw: 0)
+            theirs.dropT = 0
+            theirs.pos.y = game.mechGround(spot + float3(0, 3, 0))
+            game.mechs.append(theirs)
+            put(rival, spot)
+            game.boardMech(rival, theirs)
+            let health = theirs.health
+            var rockets = 0
+            var seen = Set<Float>()
+            _ = step(15) {
+                for p in game.projectiles where p.mech == m.id && !seen.contains(p.life + p.pos.x) { seen.insert(p.life + p.pos.x); rockets += 1 }
+                return theirs.health < health - 2500
+            }
+            check("piloting, a bot fights an enemy mech, rockets and all", theirs.health < health - 1500 && rockets > 0,
+                  String(format: "%.0f of %.0f left, %d rockets seen", theirs.health, health, rockets))
+            game.mechs.removeAll { $0 === theirs }
+            rival.mechID = nil
+            rival.alive = false
+        } else {
+            check("open ground in sight of the mech to put an enemy mech on", false)
+        }
+
+        // A squadmate down with nobody else to help: it climbs out and gets them up, then back in.
+        foe.alive = false
+        pilot.brain?.target = nil
+        do {
+            let mate = mates[0]
+            for o in mates where o !== mate { o.pos = parking + float3(400, 0, 0) }
+            if let spot = open(from: m.pos, distance: 25) {
+                put(mate, spot)
+                game.fall(mate, by: nil, weapon: "test", headshot: false)
+                let tOut = step(30) { pilot.mechID == nil }
+                let tUp = step(40) { !mate.kit.downed }
+                let tBack = step(40) { pilot.mechID != nil }
+                check("a bot in a mech climbs out to get a downed squadmate up, then back in", !mate.kit.downed && mate.alive && pilot.mechID == m.id,
+                      String(format: "out %.0f s, up %.0f s, back in %.0f s", tOut, tUp, tBack))
+            }
+        }
+
+        // Buying back: the player, at a station, a squadmate who is out.
+        for s in fighters { s.brain = nil }
+        let mine = fighters.filter { $0.squad == me.squad && $0 !== me }
+        let gone = mine[0]
+        gone.brain = BotBrain(soldier: gone)
+        game.kill(gone, by: nil, weapon: "test", headshot: false)
+        put(me, station.pos + front * 1.5)
+        me.money = 1400
+        let row = game.royaleShop(for: me).first { $0.item == .buyBack }
+        check("a squadmate who is out can be bought back at a station", row != nil && row!.available && row!.name.contains(gone.name.uppercased())
+              && row!.code == Royale.buyBackCode + game.squadMembers(me.squad).firstIndex { $0 === gone }!, row.map { "\($0.name) $\($0.price) code \($0.code)" } ?? "no row")
+        check("buying back needs the money", !game.buy(row?.code ?? 0, for: me) && !gone.alive)
+        me.money = 2000
+        let bought = game.buy(row?.code ?? 0, for: me)
+        check("bought back, they're alive again, high over the station, falling", bought && gone.alive && gone.moveState == .skydive
+              && gone.pos.y > station.pos.y + 200 && length(float2(gone.pos.x - station.pos.x, gone.pos.z - station.pos.z)) < 40 && me.money == 500,
+              String(format: "%.0f m up, $%d left", gone.pos.y - station.pos.y, me.money))
+        check("they come back with a pistol and a magazine, and the squad is told", gone.primary == nil && gone.hasSidearm && gone.mag[1] > 0
+              && game.royaleNotice?.title.contains(gone.name.uppercased()) == true, game.royaleNotice?.title ?? "no notice")
+        let tLand = step(60) { gone.onGround }
+        let off = length(float2(gone.pos.x - station.pos.x, gone.pos.z - station.pos.z))
+        check("they come down by the station", gone.onGround && off < 90, String(format: "%.0f s to land, %.0f m from it", tLand, off))
+
+        // A bot buys the player back.
+        do {
+            let buyer = mine.count > 1 ? mine[1] : gone
+            for s in mine { put(s, parking + float3(0, 0, 30)) }
+            buyer.brain = BotBrain(soldier: buyer)
+            buyer.brain?.reset()
+            put(buyer, station.pos + front * 40)
+            buyer.money = 2500
+            let boughtBefore = r.statsBought[.buyBack] ?? 0
+            game.kill(me, by: nil, weapon: "test", headshot: false)
+            let tBack = step(90) { me.alive }
+            check("a bot squadmate goes to a station and buys the player back", me.alive && me.moveState == .skydive && r.statsBought[.buyBack] == boughtBefore + 1,
+                  String(format: "%.0f s, notice %@, alive %d, state %@, buyer $%d", tBack, game.royaleNotice?.title ?? "-", me.alive ? 1 : 0, "\(me.moveState)", buyer.money))
+            buyer.brain = nil
+        }
+
+        // Too late, and never solo.
+        game.kill(gone, by: nil, weapon: "test", headshot: false)
+        put(me, station.pos + front * 1.5)
+        me.money = 5000
+        let stage = r.stage
+        r.stage = r.stages.count - 2
+        let late = game.royaleShop(for: me).first { $0.item == .buyBack }
+        check("in the last circles nobody can be bought back", late != nil && !late!.available && !game.buy(late!.code, for: me) && !gone.alive)
+        r.stage = stage
+
+        let soloGame = Game(map: map)
+        soloGame.setupRoyale(player: CharacterRoster.fallback, size: 1, players: 20, seed: 3)
+        if let sr = soloGame.royale {
+            sr.phase = .live
+            soloGame.kill(soloGame.soldiers[1], by: nil, weapon: "test", headshot: false)
+            check("a solo match has nobody to buy back", soloGame.buyBackChoices(for: soloGame.player).isEmpty)
+        }
+
+        print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
+        return failures == 0
+    }
+}

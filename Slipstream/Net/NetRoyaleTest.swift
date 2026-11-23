@@ -105,7 +105,8 @@ enum NetRoyaleTest {
         var frames = 0
         var jumpedAt: Float?
         let start = CACurrentMediaTime()
-        while hr.phase != .ended && hr.time < 1500 && CACurrentMediaTime() - start < 400 {
+        // Big Austin's ring runs about 32 minutes, and squadmates bought back keep squads in it longer.
+        while hr.phase != .ended && hr.time < 2200 && CACurrentMediaTime() - start < 600 {
             // The client's player: jumps a little way along the ship's line, then plays as a bot would.
             if you.kit.aboard {
                 var c = UserCmd(yaw: you.yaw, pitch: you.pitch)

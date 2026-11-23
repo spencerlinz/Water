@@ -1,6 +1,9 @@
 import AppKit
 import Metal
 
+// Each line of a test's report goes out as it is printed, so a test that stops early still says how far it got.
+setlinebuf(stdout)
+
 let arguments = CommandLine.arguments
 
 // Headless modes are used for automated checks: they need no window and exit when done.
@@ -45,6 +48,9 @@ if let i = arguments.firstIndex(of: "--mech-shots"), i + 1 < arguments.count {
 }
 if arguments.contains("--mech-test") {
     exit(MechTest.run() ? 0 : 1)
+}
+if arguments.contains("--bot-mech-test") {
+    exit(BotMechTest.run() ? 0 : 1)
 }
 if arguments.contains("--revive-test") {
     exit(ReviveTest.run() ? 0 : 1)

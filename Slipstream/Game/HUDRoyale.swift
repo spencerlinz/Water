@@ -41,6 +41,20 @@ extension HUD {
             ui.gradient(0, H * 0.88, W, H * 0.12, top: float4(0, 0, 0, 0), bottom: float4(0.1, 0.3, 0.9, 0.35))
         }
 
+        // Someone in the squad bought back.
+        if var n = game.royaleNotice {
+            n.age += dt
+            game.royaleNotice = n.age < Royale.noticeTime ? n : nil
+            let a = saturate((Royale.noticeTime - n.age) * 2) * saturate(n.age * 6)
+            ui.text(n.title, W * 0.5, H * 0.24, size: 32, color: float4(0.55, 1, 0.6, a), align: .center)
+            ui.text(n.sub, W * 0.5, H * 0.24 + 38, size: 16, color: float4(1, 1, 1, 0.85 * a), align: .center)
+        }
+        // Out, with the squad still in it: they can bring you back.
+        if !p.alive && !r.solo && game.buyBackOpen && game.soldiers.contains(where: { $0.squad == p.squad && $0.alive }) && !spectate.falling {
+            ui.text("Your squad can buy you back at a buy station for $\(Royale.buyBackPrice).", W * 0.5, H - 122, size: 16,
+                    color: float4(0.6, 1, 0.65, 0.9), align: .center)
+        }
+
         if p.kit.aboard {
             ui.rect(W * 0.5 - 260, H * 0.72, 520, 64, dim)
             ui.text("\(inputName(.jump))  JUMP", W * 0.5, H * 0.72 + 6, size: 30, color: float4(1, 0.85, 0.35, 1), align: .center)
@@ -228,6 +242,9 @@ extension HUD {
             } else if s.alive {
                 bar(ui, 150, y + 7, 110, 6, s.kit.shield / 100, shieldColor(s.kit.plate), s.kit.maxShield / 100)
                 bar(ui, 150, y + 16, 110, 6, s.health / 100, float4(0.92, 0.92, 0.92, 1), 1)
+            } else if game.buyBackOpen {
+                // Out: a station can bring them back.
+                ui.text("OUT  -  BUY BACK $\(Royale.buyBackPrice)", 150, y + 8, size: 11, color: float4(0.6, 1, 0.65, 0.75))
             }
             y -= 34
         }
@@ -419,33 +436,41 @@ extension HUD {
         return true
     }
 
-    /// In a mech: its armour, its dashes, the cannon's heat and the rockets, and the keys for them.
+    /// In a mech: its armour, and what it has been bought (dash, cannon, rockets, sword), each with its key and state;
+    /// what hasn't been bought is shown locked, to be bought at a station.
     private func drawMech(_ ui: UIBatch, _ m: Mech) {
         let W = ui.size.x, H = ui.size.y
-        let x = W * 0.5 - 260, y = H - 96
-        ui.rect(x, y, 520, 78, dim)
-        let frac = saturate(m.health / Mech.maxHealth)
+        let x = W * 0.5 - 300, y = H - 100
+        ui.rect(x, y, 600, 82, dim)
+        let frac = saturate(m.health / m.maxHealth)
         let hull = frac > 0.35 ? float4(1, 0.78, 0.3, 1) : float4(1, 0.35, 0.25, 0.75 + 0.25 * sin(pulse * 8))
-        ui.text("MECH", x + 14, y + 8, size: 16, color: float4(1, 1, 1, 0.7))
-        ui.text("\(Int(m.health.rounded(.up)))", x + 506, y + 4, size: 22, color: hull, align: .right)
-        ui.rect(x + 14, y + 30, 492, 12, float4(1, 1, 1, 0.12))
-        ui.rect(x + 14, y + 30, 492 * frac, 12, hull)
-        // Dashes: two pips that fill as they come back.
-        ui.text("\(inputName(.jump))  DASH", x + 14, y + 52, size: 13, color: float4(1, 1, 1, 0.7))
-        for k in 0..<Int(Mech.dashCharges) {
-            let f = saturate(m.dashes - Float(k))
-            ui.rect(x + 100 + Float(k) * 34, y + 54, 28, 10, float4(1, 1, 1, 0.15))
-            ui.rect(x + 100 + Float(k) * 34, y + 54, 28 * f, 10, f >= 1 ? float4(0.45, 0.8, 1, 1) : float4(0.45, 0.8, 1, 0.5))
+        let armored = m.features.contains(.armor)
+        ui.text(armored ? "MECH" : "MECH  -  HALF ARMOR", x + 14, y + 8, size: 16, color: float4(1, 1, 1, 0.7))
+        ui.text("\(Int(m.health.rounded(.up)))", x + 586, y + 4, size: 22, color: hull, align: .right)
+        // The bar is the whole of what it could have: without the armour bought, half of it is hollow.
+        let full: Float = 572
+        let have = full * m.maxHealth / Mech.maxHealth
+        ui.rect(x + 14, y + 30, full, 12, float4(1, 1, 1, 0.06))
+        ui.rect(x + 14, y + 30, have, 12, float4(1, 1, 1, 0.12))
+        ui.rect(x + 14, y + 30, have * frac, 12, hull)
+        // Four slots: each feature, its key, and how ready it is.
+        let slotW: Float = 143
+        func slot(_ k: Int, _ f: Mech.Features, _ key: String, _ name: String, _ fill: Float, _ hot: Bool) {
+            let sx = x + 14 + Float(k) * slotW
+            let owned = m.features.contains(f)
+            ui.text(owned ? "\(key)  \(name)" : name, sx, y + 50, size: 13, color: owned ? (hot ? float4(1, 0.4, 0.3, 1) : float4(1, 1, 1, 0.8)) : float4(1, 1, 1, 0.3))
+            if owned {
+                ui.rect(sx, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
+                ui.rect(sx, y + 68, (slotW - 14) * saturate(fill), 6, hot ? float4(1, 0.35, 0.25, 1) : fill >= 1 ? float4(0.45, 0.8, 1, 1) : float4(0.45, 0.8, 1, 0.5))
+            } else {
+                ui.text("BUY AT A STATION", sx, y + 66, size: 9, color: float4(1, 1, 1, 0.3))
+            }
         }
-        // The cannon's heat.
-        ui.text("CANNON", x + 190, y + 52, size: 13, color: m.overheated ? float4(1, 0.4, 0.3, 1) : float4(1, 1, 1, 0.7))
-        ui.rect(x + 252, y + 54, 110, 10, float4(1, 1, 1, 0.15))
-        ui.rect(x + 252, y + 54, 110 * saturate(m.heat), 10, m.overheated ? float4(1, 0.35, 0.25, 1) : float4(1, 0.65 - 0.4 * m.heat, 0.3, 1))
-        // The rockets.
-        let ready = m.rocketCool <= 0
-        let rockets = ready ? "\(inputName(.grenade))  ROCKETS" : "ROCKETS \(Int(m.rocketCool.rounded(.up)))"
-        ui.text(rockets, x + 506, y + 52, size: 13, color: ready ? float4(1, 0.85, 0.35, 1) : float4(1, 1, 1, 0.45), align: .right)
-        ui.text("\(inputName(.sprint)) RUN    \(inputName(.use)) CLIMB OUT", W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
+        slot(0, .boost, inputName(.jump), "DASH", m.dashes / Mech.dashCharges, false)
+        slot(1, .cannon, inputName(.fire), "CANNON", m.overheated ? m.heat : 1 - m.heat, m.overheated)
+        slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / Mech.rocketReload, false)
+        slot(3, .sword, inputName(.drop), "SWORD", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.swingCooldown, false)
+        ui.text("\(inputName(.sprint)) RUN    \(inputName(.use)) CLIMB OUT    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
         if m.embarkT < 1 {
             ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
         }

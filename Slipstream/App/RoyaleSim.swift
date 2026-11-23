@@ -67,6 +67,8 @@ enum RoyaleSim {
         var worstAt: Float = 0
         var slowSteps = 0
         var nextReport: Float = 0
+        var richest: (money: Int, at: Float) = (0, 0)
+        var mechsAtOnce = 0
         var landed = 0
         while r.phase != .ended && r.time < 2400 {
             let a = CACurrentMediaTime()
@@ -78,6 +80,10 @@ enum RoyaleSim {
             if b > 0.004 { slowSteps += 1 }
             steps += 1
             for s in game.soldiers where firstGround[s.id] == nil && !s.kit.aboard && s.onGround { firstGround[s.id] = s.pos }
+            if steps % 60 == 0 {
+                for s in game.soldiers where !s.npc && s.money > richest.money { richest = (s.money, r.time) }
+                mechsAtOnce = Swift.max(mechsAtOnce, game.mechs.count)
+            }
             let nowLanded = game.soldiers.filter { !$0.kit.aboard && $0.onGround }.count
             if landed < nowLanded && nowLanded == game.soldiers.filter(\.alive).count && r.phase == .live && landed != -1 {
                 landed = -1
@@ -130,6 +136,8 @@ enum RoyaleSim {
         for (k, n) in stuck { print("  stuck x\(n) at (\(k.x), \(k.y)) near \(near(float3(Float(k.x), 0, Float(k.y))))") }
         let kills = game.soldiers.sorted { $0.kills > $1.kills }.prefix(5).map { "\($0.name) (squad \($0.squad + 1)) \($0.kills)" }
         print("top killers: " + kills.joined(separator: ", "))
+        print(String(format: "money: richest $%d at %.0f s; bought %@; most mechs standing at once %d", richest.money, richest.at,
+                     r.statsBought.isEmpty ? "nothing" : r.statsBought.sorted { $0.value > $1.value }.map { "\($0.key) x\($0.value)" }.joined(separator: ", "), mechsAtOnce))
         let ringDeaths = game.soldiers.filter { $0.kit.ringDamageTaken > 0 && !$0.alive }.count
         print(String(format: "match: %.0f s, winner squad %@, %d kills, %d with ring damage among the dead, stuck events %d",
                      r.time, r.winnerSquad.map { String($0 + 1) } ?? "none", game.statsKills, ringDeaths, game.statsStuckEvents))

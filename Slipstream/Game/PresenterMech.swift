@@ -17,6 +17,16 @@ struct MechLook {
     }
 
     var parts: [String: Part]
+    /// The sword (`Tools/build_suit_kit.py`, `Assets/models/mech_sword.json`): the blade, its hinge in the blade as
+    /// loaded, where the hinge sits on the left arm (from its joint), and the bracket it turns in.
+    struct Sword {
+        var blade: Model
+        var hinge: float3
+        var mountOnArm: float3
+        var bracket: Model?
+        var bracketHinge: float3
+    }
+    var sword: Sword?
 
     static func load(_ models: ModelLibrary) -> MechLook? {
         let file = AssetPath.root.appendingPathComponent("models/mech_parts.json")
@@ -35,7 +45,17 @@ struct MechLook {
             parts[name] = Part(model: models.model(modelName), pivot: pivot, points: points)
         }
         let needed = ["pelvis", "torso", "thigh", "shin", "foot", "arm_gun", "arm_rockets"]
-        return needed.allSatisfy { parts[$0] != nil } ? MechLook(parts: parts) : nil
+        guard needed.allSatisfy({ parts[$0] != nil }) else { return nil }
+        var look = MechLook(parts: parts)
+        let swordFile = AssetPath.root.appendingPathComponent("models/mech_sword.json")
+        func exists(_ name: String) -> Bool { FileManager.default.fileExists(atPath: AssetPath.root.appendingPathComponent("models/\(name)/\(name).gltf").path) }
+        if let data = try? Data(contentsOf: swordFile), let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let name = j["model"] as? String, exists(name), let hinge = vec(j["hinge"]), let mount = vec(j["mountOnArm"]) {
+            let bracketName = j["mountModel"] as? String
+            look.sword = Sword(blade: models.model(name), hinge: hinge, mountOnArm: mount,
+                               bracket: bracketName.flatMap { exists($0) ? models.model($0) : nil }, bracketHinge: vec(j["mountHinge"]) ?? .zero)
+        }
+        return look
     }
 }
 
@@ -83,6 +103,31 @@ extension Presenter {
                 }
                 block(p.armR, float3(0, -0.35, -0.8), float3(0.55, 0.55, 2.2))
                 block(p.armL, float3(0, -0.2, -0.5), float3(0.8, 0.8, 1.6))
+            }
+            // The sword, folded under the left forearm, or swung out through a stroke with a hot streak off its edge.
+            if m.features.contains(.sword) {
+                // Folded back along the forearm (pi), it swings up through pointing straight up to straight out (0),
+                // and on a little past it as the cut lands.
+                let t = m.swingT / Mech.swingTime
+                let angle = Float.pi * (1 - m.bladeOut) - 0.3 * saturate((t - 0.45) / 0.1) * (1 - saturate((t - 0.7) / 0.2))
+                let mount = mechLook?.sword?.mountOnArm ?? Mech.swordHinge
+                let hinge = p.armL * float4x4(translation: mount * Mech.size) * float4x4(rotationX: angle)
+                let length = Mech.swordLength
+                if let sword = mechLook?.sword {
+                    put(sword.blade, hinge * float4x4(scale: float3(repeating: Mech.size)) * float4x4(translation: -sword.hinge))
+                    if let bracket = sword.bracket {
+                        put(bracket, p.armL * float4x4(translation: mount * Mech.size) * float4x4(scale: float3(repeating: Mech.size)) * float4x4(translation: -sword.bracketHinge))
+                    }
+                } else {
+                    f.items.append(DrawItem(model: unitCube, matrix: hinge * float4x4(scale: float3(0.08 * Mech.size, 0.34 * Mech.size, length)) * float4x4(translation: float3(0, -0.5, -0.5)),
+                                            baked: baked, tint: float4(0.5, 0.52, 0.55, 1) * tint))
+                }
+                if t > 0.3 && t < 0.62 {
+                    let tip = hinge.transformPoint(float3(0, 0, -length))
+                    let mid = hinge.transformPoint(float3(0, 0, -length * 0.6))
+                    addFlash(to: &f.particles, at: tip, size: 0.55 * Mech.size, right: right, up: up, color: float4(9, 6, 3, 0))
+                    addFlash(to: &f.particles, at: mid, size: 0.35 * Mech.size, right: right, up: up, color: float4(6, 4, 2, 0))
+                }
             }
             // The cannon's flash while it fires, flickering with the barrels.
             if m.firing && m.spin >= 1 && !m.overheated && Int(m.barrels * 3) % 2 == 0 {

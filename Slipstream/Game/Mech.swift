@@ -3,20 +3,46 @@ import simd
 
 // Mechs, on a battle royale map that has them (`RoyaleRules.mechs`). Saved up for and bought at a buy station, a mech
 // falls from the sky in front of it, crushing whatever it lands on, and stands there for its owner (or their squad) to
-// climb in. Piloted, it walks faster than anyone runs, runs faster still, dashes in short bursts (two charges that come
-// back), and carries a rotary cannon on its right arm and a pod of rockets on its left. It soaks up a great deal, but
-// not everything: when it is wrecked the pilot is thrown clear, as they would be from a titan, and it blows up.
+// climb in. Piloted, it walks faster than anyone runs and runs faster still, and tramples whoever it steps on.
+//
+// That is all it comes with, and half its armour. The rest is paid for a feature at a time, at any station, while it
+// stands: the other half of its armour, the rotary cannon on its right arm, the pod of rockets on its left, the
+// thrusters that dash it in short bursts (two charges that come back), and a great blade folded along its left forearm
+// that swings out to cut down whatever is in front of it. It soaks up a great deal, but not everything: when it is
+// wrecked the pilot is thrown clear, as they would be from a titan, and it blows up.
 //
 // The host runs it like everything else; the others are told where it is and what it is doing (`MechNet`), and pose its
 // legs themselves from the same numbers. Its shape for bullets is the pose it is drawn in.
 
 final class Mech {
-    static let price = 4000
+    static let price = 10000
+
+    /// What has been bought for it beyond its legs.
+    struct Features: OptionSet, Hashable {
+        let rawValue: UInt8
+        static let armor = Features(rawValue: 1)
+        static let cannon = Features(rawValue: 2)
+        static let rockets = Features(rawValue: 4)
+        static let boost = Features(rawValue: 8)
+        static let sword = Features(rawValue: 16)
+        static let all: Features = [.armor, .cannon, .rockets, .boost, .sword]
+
+        /// What each costs, what it is called at a station, and what it does, in the order a station lists them.
+        static let shop: [(feature: Features, price: Int, name: String, note: String)] = [
+            (.armor, 5000, "MECH ARMOR", "The other half of its armor: 12,000 in all."),
+            (.cannon, 3000, "MECH CANNON", "The rotary cannon on its right arm."),
+            (.rockets, 3000, "MECH ROCKETS", "A pod of four rockets on its left arm."),
+            (.boost, 2000, "MECH BOOST", "Thrusters: Jump dashes, two charges."),
+            (.sword, 2500, "MECH SWORD", "A great blade on the left forearm."),
+        ]
+    }
     /// How much bigger it is built than the parts were drawn: three times, a fifteen-metre machine.
     static let size: Float = 3
     static let debug = ProcessInfo.processInfo.environment["MECH_DEBUG"] != nil
-    /// Really tough: small arms barely mark it (`smallArms`), and it takes rockets to bring it down.
+    /// Really tough: small arms barely mark it (`smallArms`), and it takes rockets to bring it down. It comes with half
+    /// its armour; the rest is bought (`Features.armor`).
     static let maxHealth: Float = 12000
+    static let baseHealth: Float = 6000
     /// What a bullet from a soldier's gun does to it, of what it would do to a soldier.
     static let smallArms: Float = 0.5
     /// Its body for walking: a column this wide and tall, which steps over what is lower than `step` (a car) and
@@ -72,12 +98,27 @@ final class Mech {
     static let rocketVsMech: Float = 900
     /// A frag grenade going off against it.
     static let fragVsMech: Float = 300
+    // The sword: raised, brought down and across in front, then back; what it reaches, and what it does.
+    static let swingTime: Float = 0.75
+    static let swingStrike: Float = 0.42
+    static let swingCooldown: Float = 0.6
+    static let swordReach: Float = 15
+    static let swordArc: Float = 1.25
+    static let swordDamage: Float = 400
+    static let swordVsMech: Float = 2500
+    /// Where the blade's hinge is on the left forearm (from the shoulder, at the parts' own size), and how long it is
+    /// swung out.
+    static let swordHinge = float3(-1.07, -0.62, -0.78)
+    static let swordLength: Float = 3.2 * size
+    /// Stepping on someone: how close to a foot coming down.
+    static let stompRadius: Float = 1.7
 
     let id: Int
     /// Who bought it, and their squad, whose members may climb in.
     let owner: Int
     let squad: Int
     var pilot: Int?
+    var features: Features = []
     /// Where it stands (between its feet, on the ground) and how it is moving.
     var pos: float3
     var vel = float3.zero
@@ -85,7 +126,8 @@ final class Mech {
     var yaw: Float
     var pitch: Float = 0
     var legYaw: Float
-    var health = Mech.maxHealth
+    var health = Mech.baseHealth
+    var maxHealth: Float { features.contains(.armor) ? Mech.maxHealth : Mech.baseHealth }
     /// Seconds of its fall from the sky still to go.
     var dropT: Float = Mech.dropTime
     /// Its walk: how far round the stride is, in radians.
@@ -106,6 +148,9 @@ final class Mech {
     var salvoLeft = 0
     var salvoT: Float = 0
     var embarkT: Float = 0
+    /// The sword: how far through a swing (0 for none), and until it can swing again.
+    var swingT: Float = 0
+    var swingCool: Float = 0
     var hurtFlash: Float = 0
     /// A held use that got the pilot in shouldn't also get them out.
     var useHeld = true
@@ -178,11 +223,36 @@ final class Mech {
         }
         // The body turns to where it aims, leaning into a run; the arms raise and lower the guns.
         let lean = 0.06 * moving
-        p.torso = p.pelvis * float4x4(translation: float3(0, Mech.waist, 0)) * float4x4(rotationY: yaw - legYaw) * float4x4(rotationX: -lean)
+        // A sword stroke: the body winds back, then turns through the cut; the left arm goes up and comes down across.
+        let cut = swingPose
+        p.torso = p.pelvis * float4x4(translation: float3(0, Mech.waist, 0)) * float4x4(rotationY: yaw - legYaw + cut.twist) * float4x4(rotationX: -lean - cut.bow)
         let aimPitch = simd_clamp(pitch + lean, -0.95, 0.7)
         p.armR = p.torso * float4x4(translation: Mech.shoulder) * float4x4(rotationX: aimPitch)
-        p.armL = p.torso * float4x4(translation: Mech.shoulder * float3(-1, 1, 1)) * float4x4(rotationX: aimPitch)
+        p.armL = p.torso * float4x4(translation: Mech.shoulder * float3(-1, 1, 1)) * float4x4(rotationY: cut.sweep) * float4x4(rotationX: aimPitch + cut.raise)
         return p
+    }
+
+    /// How far through a sword stroke it is, as angles: the body's twist and bow, and the left arm's sweep across and
+    /// raise over where it aims (all 0 outside a stroke). Wound up, then cut down and across from the left to the right, then back.
+    var swingPose: (twist: Float, bow: Float, sweep: Float, raise: Float) {
+        guard swingT > 0 else { return (0, 0, 0, 0) }
+        let t = swingT / Mech.swingTime
+        func ease(_ x: Float) -> Float { let c = saturate(x); return c * c * (3 - 2 * c) }
+        let up = ease(t / 0.35)
+        let down = ease((t - 0.35) / 0.25)
+        let back = ease((t - 0.7) / 0.3)
+        let twist = (0.45 * up - 0.95 * down) * (1 - back)
+        let bow = 0.25 * down * (1 - back)
+        let sweep = (0.5 * up - 1.2 * down) * (1 - back)
+        let raise = (2.3 * up - 3.4 * down) * (1 - back)
+        return (twist, bow, sweep, raise)
+    }
+
+    /// The blade, folded along the forearm, or swung out through a stroke: 0 folded, 1 out.
+    var bladeOut: Float {
+        guard swingT > 0 else { return 0 }
+        let t = swingT / Mech.swingTime
+        return saturate(t / 0.2) * (1 - saturate((t - 0.85) / 0.15))
     }
 
     /// Half a step's length at a speed: longer strides as it goes faster.
@@ -236,9 +306,27 @@ final class Mech {
     /// where the middle of that view meets something (`Game.mechAim`).
     static func view(of m: Mech, yaw: Float, pitch: Float) -> (eye: float3, forward: float3, pivot: float3) {
         let fwd = viewForward(yaw: yaw, pitch: pitch)
-        let right = float3(cos(yaw), 0, -sin(yaw))
-        let pivot = m.shownPos + float3(0, Mech.hipHeight + Mech.waist + 2.2 * Mech.size, 0) + right * 1.3 * Mech.size
+        let pivot = viewPivot(of: m, yaw: yaw)
         return (pivot - fwd * 8.5 * Mech.size, fwd, pivot)
+    }
+
+    /// What the middle of a pilot's view turns about: over the hull's right shoulder.
+    static func viewPivot(of m: Mech, yaw: Float) -> float3 {
+        m.shownPos + float3(0, Mech.hipHeight + Mech.waist + 2.2 * Mech.size, 0) + float3(cos(yaw), 0, -sin(yaw)) * 1.3 * Mech.size
+    }
+
+    /// The yaw and pitch that put the middle of a pilot's view, and so its guns, on a point. The view's pivot moves
+    /// with the yaw, so a few turns settle it.
+    static func aim(at t: float3, from m: Mech, yaw guess: Float) -> (yaw: Float, pitch: Float) {
+        var yaw = guess, pitch: Float = 0
+        for _ in 0..<4 {
+            let to = t - viewPivot(of: m, yaw: yaw)
+            let d = length(to)
+            guard d > 0.5 else { break }
+            yaw = atan2(-to.x, -to.z)
+            pitch = asin(simd_clamp(to.y / d, -1, 1))
+        }
+        return (yaw, pitch)
     }
 }
 
@@ -247,6 +335,8 @@ final class Mech {
 struct Projectile {
     enum Kind: UInt8 {
         case mechRocket = 0, rocket, grenade
+        /// A local's rocket, fired from the hip at a mech (`RoyaleNPC.swift`).
+        case localRocket = 4
 
         /// What it does going off: to soldiers within `radius` (most at the middle), and to a mech.
         var blast: (radius: Float, soldier: Float, mech: Float) {
@@ -254,6 +344,7 @@ struct Projectile {
             case .mechRocket: return (Mech.blastRadius, Mech.rocketDamage, Mech.rocketVsMech)
             case .rocket: return (5, 150, Launchers.rocketVsMech)
             case .grenade: return (4.5, 105, Launchers.grenadeVsMech)
+            case .localRocket: return (4.5, 90, Game.npcRocketVsMech)
             }
         }
         /// How hard it falls, as a share of everything else's.
@@ -476,8 +567,8 @@ extension Game {
         if length(wish) > 1 { wish = normalize(wish) }
         let running = cmd.sprint && cmd.forward > 0.3
         var target = wish * (running ? Mech.runSpeed : Mech.walkSpeed) * (ready ? 1 : 0)
-        // Jump dashes, the way it is going (or straight ahead), while there is a charge.
-        if cmd.jump && !s.motion.jumpHeld && ready && m.dashes >= 1 && m.dashT <= 0 {
+        // Jump dashes, the way it is going (or straight ahead), while there is a charge, with the thrusters bought.
+        if cmd.jump && !s.motion.jumpHeld && ready && m.features.contains(.boost) && m.dashes >= 1 && m.dashT <= 0 {
             m.dashes -= 1
             m.dashT = Mech.dashTime
             m.dashDir = length(wish) > 0.1 ? normalize(wish) : fwd
@@ -521,8 +612,11 @@ extension Game {
         s.crouch = 0
         s.scoped = false
 
+        // Coming down on someone: they're under its foot.
+        stomp(s, m, p)
+
         // The cannon spins up while the trigger is held and fires once it is up to speed, until it is too hot.
-        m.firing = cmd.fire && ready
+        m.firing = cmd.fire && ready && m.features.contains(.cannon)
         m.spin = m.firing ? Swift.min(1, m.spin + dt / Mech.spinUp) : Swift.max(0, m.spin - dt / (Mech.spinUp * 2))
         m.barrels += m.spin * dt * 40
         m.gunCool = Swift.max(0, m.gunCool - dt)
@@ -541,7 +635,7 @@ extension Game {
             m.gunCool = Swift.max(m.gunCool, 0)
         }
         // A salvo of rockets on the grenade key or the sights key, a rocket at a time.
-        if (cmd.grenade || cmd.scopeToggle) && ready && m.rocketCool <= 0 && m.salvoLeft == 0 {
+        if (cmd.grenade || cmd.scopeToggle) && ready && m.features.contains(.rockets) && m.rocketCool <= 0 && m.salvoLeft == 0 {
             m.salvoLeft = Mech.salvo
             m.salvoT = 0
             m.rocketCool = Mech.rocketReload
@@ -552,6 +646,66 @@ extension Game {
                 m.salvoT = Mech.salvoGap
                 m.salvoLeft -= 1
                 fireRocket(s, m, p)
+            }
+        }
+        // The sword, on the drop key or the swap key.
+        m.swingCool = Swift.max(0, m.swingCool - dt)
+        if (cmd.drop || cmd.selectSlot != nil) && ready && m.features.contains(.sword) && m.swingT <= 0 && m.swingCool <= 0 {
+            m.swingT = dt
+            onSound?(.move(.mantle, m.pos, own: s === player))
+        } else if m.swingT > 0 {
+            let before = m.swingT
+            m.swingT += dt
+            if before < Mech.swingStrike && m.swingT >= Mech.swingStrike { swordStrike(s, m) }
+            if m.swingT >= Mech.swingTime {
+                m.swingT = 0
+                m.swingCool = Mech.swingCooldown
+            }
+        }
+    }
+
+    /// The sword's cut lands: everyone and every other squad's mech in front of it, within its reach, is struck.
+    private func swordStrike(_ s: Soldier, _ m: Mech) {
+        let fwd = float2(-sin(m.yaw), -cos(m.yaw))
+        let at2 = float2(m.pos.x, m.pos.z)
+        func inCut(_ q: float3, extra: Float) -> Bool {
+            let d = float2(q.x, q.z) - at2
+            let l = length(d)
+            guard l < Mech.swordReach + extra, l > 1, q.y < m.pos.y + Mech.height else { return l <= 1 }
+            return acos(simd_clamp(dot(d / l, fwd), -1, 1)) < Mech.swordArc
+        }
+        let tip = m.pos + float3(fwd.x, 0, fwd.y) * Mech.swordReach * 0.6 + float3(0, 1, 0)
+        effects.addGrenadeBlast(at: tip)
+        onSound?(.explosion(tip))
+        if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - tip) / 40) * 0.6) }
+        for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && isEnemy(v, s) && inCut(v.pos, extra: 0) {
+            var dmg = Mech.swordDamage
+            hurtByMech(v, &dmg, by: s, weapon: "Mech sword", headshot: false)
+            effects.addHitSmoke(at: v.chest, dir: float3(fwd.x, 0.3, fwd.y), headshot: false)
+            onNetEvent?(.hitSmoke(pos: v.chest, dir: float3(fwd.x, 0.3, fwd.y), headshot: false))
+        }
+        for o in mechs where o !== m && o.landed && o.squad != m.squad && inCut(o.pos, extra: Mech.radius) {
+            damageMech(o, Mech.swordVsMech, by: s, at: o.pos + float3(0, Mech.hipHeight, 0))
+        }
+        onNetEvent?(.grenadeBlast(id: UInt16.max, pos: tip, flash: false))
+    }
+
+    /// Whoever a foot comes down on, moving, is crushed: the enemies of its pilot, and the map's own people.
+    private func stomp(_ s: Soldier, _ m: Mech, _ p: Mech.Pose) {
+        guard m.speed > 1.5 else { return }
+        for i in 0..<2 {
+            let foot = p.ankle[i]
+            // Only a foot on its way down, near the ground.
+            guard foot.y - mechGround(float3(foot.x, m.pos.y, foot.z)) < Mech.ankle + 0.6 * Mech.size else { continue }
+            for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && isEnemy(v, s) {
+                let d = length(float2(v.pos.x - foot.x, v.pos.z - foot.z))
+                guard d < Mech.stompRadius, v.pos.y < foot.y + 0.5, v.pos.y > foot.y - Mech.ankle - 2 else { continue }
+                if v.kit.downed {
+                    kill(v, by: s, weapon: "Mech stomp", headshot: false)
+                } else {
+                    var dmg: Float = 1000
+                    hurtByMech(v, &dmg, by: s, weapon: "Mech stomp", headshot: false)
+                }
             }
         }
     }
@@ -792,12 +946,14 @@ extension Game {
 
     /// One going off: soldiers and mechs round it hurt by how close they are, if nothing solid is between.
     private func projectileBlast(_ r: Projectile, at p: float3) {
+        if Mech.debug { print(String(format: "blast %d from %d at (%.1f %.1f %.1f), %.1f m from where it was fired", r.kind.rawValue, r.shooter, p.x, p.y, p.z, length(p - (soldier(r.shooter)?.eye ?? p)))) }
         presentGrenadeBlast(at: p)
         onNetEvent?(.grenadeBlast(id: UInt16.max, pos: p, flash: false))
         guard let owner = soldier(r.shooter) else { return }
         let (R, soldierDamage, mechDamage) = r.kind.blast
-        let weapon = r.kind == .mechRocket ? "Mech rockets" : r.kind == .rocket ? "ROCKET LAUNCHER" : "GRENADE LAUNCHER"
-        for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && (v === owner || isEnemy(v, owner)) {
+        let weapon = r.kind == .mechRocket ? "Mech rockets" : r.kind == .rocket || r.kind == .localRocket ? "ROCKET LAUNCHER" : "GRENADE LAUNCHER"
+        // The one who fired it is caught in their own blast too, unless they are one of the map's people.
+        for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && (v === owner && !owner.npc || isEnemy(v, owner)) {
             let exposed = [v.chest, v.headCenter, v.pos + float3(0, 0.3, 0)].filter { world.lineOfSight(p, $0) }
             guard let d = exposed.map({ length($0 - p) }).min(), d < R else { continue }
             var dmg = soldierDamage * pow(1 - d / R, 1.2) * (v === owner ? 0.5 : 1)

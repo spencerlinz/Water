@@ -13,8 +13,9 @@ extension Royale {
     static let killPay = 250
     static let wipePay = 500
     static let wipeMatePay = 200
-    /// How close to a station's front you have to be to use it.
+    /// How close to a station's front you have to be to use it, and how close a mech's feet, for its pilot.
     static let stationReach: Float = 3.2
+    static let mechStationReach: Float = 16
 }
 
 /// What a buy station sells. The raw values are what `Game.buy` and the network carry.
@@ -24,6 +25,27 @@ enum RoyaleShopItem: Int, CaseIterable {
     case mech
     /// What fights one: a rocket launcher (loaded, with two rockets more), two rockets, a grenade launcher.
     case rocketLauncher, rockets, grenadeLauncher
+    /// A squadmate who is out, bought back (`RoyaleBuyBack.swift`). Each has a code of its own: `Royale.buyBackCode`
+    /// and their place in the squad.
+    case buyBack
+    /// What a mech of their own is bought, a feature at a time (`Mech.Features`).
+    case mechArmor, mechCannon, mechRockets, mechBoost, mechSword
+
+    /// The mech feature this item is, if it is one.
+    var mechFeature: Mech.Features? {
+        switch self {
+        case .mechArmor: return .armor
+        case .mechCannon: return .cannon
+        case .mechRockets: return .rockets
+        case .mechBoost: return .boost
+        case .mechSword: return .sword
+        default: return nil
+        }
+    }
+
+    static func item(for f: Mech.Features) -> RoyaleShopItem {
+        [Mech.Features.armor: RoyaleShopItem.mechArmor, .cannon: .mechCannon, .rockets: .mechRockets, .boost: .mechBoost, .sword: .mechSword][f]!
+    }
 
     static let platePrices = [0, 400, 900, 1600]
     static let rechargePrice = 300
@@ -103,9 +125,12 @@ extension Game {
         return p
     }
 
-    /// The station a soldier is at, if any.
+    /// The station a soldier is at, if any: on foot, at its front; piloting a mech, with the mech standing over it.
     func buyStation(near s: Soldier) -> BuyStation? {
         guard let r = royale else { return nil }
+        if let m = mech(piloting: s) {
+            return r.stations.first { length(float2($0.pos.x - m.pos.x, $0.pos.z - m.pos.z)) < Royale.mechStationReach && abs($0.pos.y - m.pos.y) < 4 }
+        }
         return r.stations.first { length(float2($0.pos.x - s.pos.x, $0.pos.z - s.pos.z)) < Royale.stationReach && abs($0.pos.y - s.pos.y) < 2 }
     }
 
@@ -133,44 +158,57 @@ extension Game {
 
     // MARK: buying
 
-    /// What's on sale to a soldier: name, price, a note, and whether they can have it now.
-    func royaleShop(for s: Soldier) -> [(item: RoyaleShopItem, name: String, price: Int, note: String, available: Bool)] {
-        var rows: [(item: RoyaleShopItem, name: String, price: Int, note: String, available: Bool)] = []
+    /// What's on sale to a soldier: name, price, a note, and whether they can have it now. Squadmates to buy back come
+    /// first.
+    func royaleShop(for s: Soldier) -> [RoyaleShopRow] {
+        var rows: [RoyaleShopRow] = []
+        func add(_ item: RoyaleShopItem, _ name: String, _ price: Int, _ note: String, _ available: Bool, code: Int? = nil) {
+            rows.append(RoyaleShopRow(item: item, name: name, price: price, note: note, available: available, code: code ?? item.rawValue))
+        }
+        let open = buyBackOpen
+        for (mate, code) in buyBackChoices(for: s) {
+            add(.buyBack, "BUY BACK \(mate.name.uppercased())", Royale.buyBackPrice,
+                open ? "Drops in from the sky over this station, with a pistol." : "Too late: the ring is nearly closed.", open, code: code)
+        }
         let next = Swift.min(s.kit.plate + 1, 3)
-        rows.append((.betterPlate, s.kit.plate >= 3 ? "SHIELD PLATE III" : "SHIELD PLATE \(["I", "II", "III"][next - 1])",
-                     s.kit.plate >= 3 ? 0 : RoyaleShopItem.platePrices[next], s.kit.plate >= 3 ? "You have the best plate." : "Comes full: \(next * 25) shield.",
-                     s.kit.plate < 3))
-        rows.append((.rechargeShield, "RECHARGE SHIELD", RoyaleShopItem.rechargePrice, s.kit.plate == 0 ? "No plate to charge." : "Fills your plate.",
-                     s.kit.plate > 0 && s.kit.shield < s.kit.maxShield))
-        rows.append((.medpack, "MED PACK", 300, "Full health. Carry 2.", s.kit.consumables[Consumable.medpack.rawValue] < Consumable.medpack.carryMax))
-        rows.append((.battery, "SHIELD BATTERY", 350, "Full shield. Carry 2.", s.kit.consumables[Consumable.battery.rawValue] < Consumable.battery.carryMax))
-        rows.append((.frag, "FRAG GRENADE", 200, "Carry \(Royale.fragCarry).", s.grenades < Royale.fragCarry))
+        add(.betterPlate, s.kit.plate >= 3 ? "SHIELD PLATE III" : "SHIELD PLATE \(["I", "II", "III"][next - 1])",
+            s.kit.plate >= 3 ? 0 : RoyaleShopItem.platePrices[next], s.kit.plate >= 3 ? "You have the best plate." : "Comes full: \(next * 25) shield.",
+            s.kit.plate < 3)
+        add(.rechargeShield, "RECHARGE SHIELD", RoyaleShopItem.rechargePrice, s.kit.plate == 0 ? "No plate to charge." : "Fills your plate.",
+            s.kit.plate > 0 && s.kit.shield < s.kit.maxShield)
+        add(.medpack, "MED PACK", 300, "Full health. Carry 2.", s.kit.consumables[Consumable.medpack.rawValue] < Consumable.medpack.carryMax)
+        add(.battery, "SHIELD BATTERY", 350, "Full shield. Carry 2.", s.kit.consumables[Consumable.battery.rawValue] < Consumable.battery.carryMax)
+        add(.frag, "FRAG GRENADE", 200, "Carry \(Royale.fragCarry).", s.grenades < Royale.fragCarry)
         let gun: WeaponKind? = s.slot == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)
         if royaleRules.mechs {
+            // A mech of their own standing: its features, those not bought yet first.
+            if let m = ownMech(s) ?? mech(piloting: s), m.owner == s.id {
+                for f in Mech.Features.shop where !m.features.contains(f.feature) {
+                    add(RoyaleShopItem.item(for: f.feature), f.name, f.price, f.note, m.landed)
+                }
+            }
             let mine = ownMech(s) != nil || s.mechID != nil
-            rows.append((.mech, "MECH", Mech.price, mine ? "Yours is still standing." : "Falls from the sky in front of the station. Use to climb in.",
-                         canBuyMech(s)))
+            add(.mech, "MECH", Mech.price, mine ? "Yours is still standing." : "Walks, runs and crushes; half armor. Buy its guns and the rest after.", canBuyMech(s))
             let rockets = s.kit.ammo[AmmoType.rocket.rawValue]
-            rows.append((.rocketLauncher, "ROCKET LAUNCHER", WeaponDef.rocketLauncher.price,
-                         s.primary == .rocketLauncher ? "You have one." : "Locks onto a mech, sights up. Comes with 3 rockets.", s.primary != .rocketLauncher))
-            rows.append((.rockets, "ROCKETS x2", 500, "Carry \(AmmoType.rocket.carryMax).", rockets < AmmoType.rocket.carryMax))
-            rows.append((.grenadeLauncher, "GRENADE LAUNCHER", WeaponDef.grenadeLauncher.price,
-                         s.primary == .grenadeLauncher ? "You have one." : "Fires the frags you carry.", s.primary != .grenadeLauncher))
+            add(.rocketLauncher, "ROCKET LAUNCHER", WeaponDef.rocketLauncher.price,
+                s.primary == .rocketLauncher ? "You have one." : "Locks onto a mech, sights up. Comes with 3 rockets.", s.primary != .rocketLauncher)
+            add(.rockets, "ROCKETS x2", 500, "Carry \(AmmoType.rocket.carryMax).", rockets < AmmoType.rocket.carryMax)
+            add(.grenadeLauncher, "GRENADE LAUNCHER", WeaponDef.grenadeLauncher.price,
+                s.primary == .grenadeLauncher ? "You have one." : "Fires the frags you carry.", s.primary != .grenadeLauncher)
         }
         if let g = gun {
             let a = AmmoType.of(g)
-            rows.append((.ammo, "\(a.loot.name.uppercased())", RoyaleShopItem.ammoPrice, "A box of rounds for the gun in hand.", s.kit.ammo[a.rawValue] < a.carryMax))
+            add(.ammo, "\(a.loot.name.uppercased())", RoyaleShopItem.ammoPrice, "A box of rounds for the gun in hand.", s.kit.ammo[a.rawValue] < a.carryMax)
         } else {
-            rows.append((.ammo, "AMMO", RoyaleShopItem.ammoPrice, "Take a gun in hand to buy its rounds.", false))
+            add(.ammo, "AMMO", RoyaleShopItem.ammoPrice, "Take a gun in hand to buy its rounds.", false)
         }
         return rows
     }
 
     /// Buys from a station, on the host. False if they can't have it or can't afford it.
     func royaleBuy(_ code: Int, _ s: Soldier) -> Bool {
-        guard royaleCanBuy(s), let item = RoyaleShopItem(rawValue: code),
-              let row = royaleShop(for: s).first(where: { $0.item == item }), row.available, s.money >= row.price else { return false }
-        switch item {
+        guard royaleCanBuy(s), let row = royaleShop(for: s).first(where: { $0.code == code }), row.available, s.money >= row.price else { return false }
+        switch row.item {
         case .betterPlate:
             s.kit.plate += 1
             s.kit.shield = s.kit.maxShield
@@ -185,7 +223,7 @@ extension Game {
         case .mech:
             guard callMech(for: s) != nil else { return false }
         case .rocketLauncher, .grenadeLauncher:
-            let kind: WeaponKind = item == .rocketLauncher ? .rocketLauncher : .grenadeLauncher
+            let kind: WeaponKind = row.item == .rocketLauncher ? .rocketLauncher : .grenadeLauncher
             // The gun it takes the place of goes down at their feet.
             if let old = s.primary, let r = royale {
                 r.addLoot(LootItem(type: .gun, gun: old, pos: s.pos + float3(0.4, 0.05, 0)))
@@ -196,14 +234,36 @@ extension Game {
             }
         case .rockets:
             s.kit.ammo[AmmoType.rocket.rawValue] = Swift.min(AmmoType.rocket.carryMax, s.kit.ammo[AmmoType.rocket.rawValue] + 2)
+        case .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword:
+            guard let f = row.item.mechFeature, let m = ownMech(s), !m.features.contains(f) else { return false }
+            m.features.insert(f)
+            // The other half of its armour goes on whole.
+            if f == .armor { m.health += Mech.maxHealth - Mech.baseHealth }
+        case .buyBack:
+            let members = squadMembers(s.squad)
+            let i = code - Royale.buyBackCode
+            guard i >= 0, i < members.count, let st = buyStation(near: s) else { return false }
+            buyBack(members[i], over: st, by: s)
         case .ammo:
             guard let g = s.slot == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil) else { return false }
             let a = AmmoType.of(g)
             s.kit.ammo[a.rawValue] = Swift.min(a.carryMax, s.kit.ammo[a.rawValue] + a.perBox)
         }
         s.money -= row.price
+        royale?.statsBought[row.item, default: 0] += 1
         return true
     }
+}
+
+/// A line in a station's menu: what it is, the code that buys it (its raw value, or for buying back a squadmate, their
+/// own), the price, a note, and whether it can be had now.
+struct RoyaleShopRow {
+    var item: RoyaleShopItem
+    var name: String
+    var price: Int
+    var note: String
+    var available: Bool
+    var code: Int
 }
 
 /// A buy station: a kiosk standing on open ground.

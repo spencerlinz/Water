@@ -5,8 +5,12 @@ import simd
 /// A coarse map of where a soldier can go on a big map, for bots crossing it: 2 m squares, each with a cost to cross
 /// (0 for no way through). Walls and buildings block; low things that can be mantled, deep water and steep ground cost
 /// more. Built once from the collision world, in well under a second, and searched with A*.
+///
+/// Made `forMechs`, it is the map a bot pilots a mech by instead: 3 m squares, blocked only by what stops a mech (big
+/// things standing in the way at its height, `Game.mechBlocked`), and then a square further round each of those, as a
+/// mech is nearly 8 m across. Cars, posts, trees and kiosks it walks over or through; water it wades.
 final class RoyaleNav {
-    let cell: Float = 2
+    let cell: Float
     let minX: Float, minZ: Float
     let nx: Int, nz: Int
     /// 0 blocked, otherwise the cost to step into the square (10 is plain ground).
@@ -24,8 +28,9 @@ final class RoyaleNav {
     private(set) var searches = 0
     private(set) var expanded = 0
 
-    init(world: World, area: AABB) {
+    init(world: World, area: AABB, forMechs: Bool = false) {
         let tStart = Date()
+        cell = forMechs ? 3 : 2
         minX = area.min.x
         minZ = area.min.z
         nx = Int(((area.max.x - area.min.x) / cell).rounded(.up))
@@ -58,7 +63,7 @@ final class RoyaleNav {
                 for i in 0..<nxL {
                     let x = mx + (Float(i) + 0.5) * cellL, z = mz + (Float(j) + 0.5) * cellL
                     let k = j * nxL + i
-                    if let w = waters.first(where: { $0.contains(x, z) }), w.level - ground[k] > 1.1 { c[k] = 40 }
+                    if let w = waters.first(where: { $0.contains(x, z) }), w.level - ground[k] > 1.1 { c[k] = forMechs ? 14 : 40 }
                 }
             }
         }
@@ -97,11 +102,44 @@ final class RoyaleNav {
                 }
             }
         }
-        for s in world.solids { block(s) }
-        for p in world.prisms where p.bounds.size.x > 0.3 || p.bounds.size.z > 0.3 { block(p.bounds) }
+        // What stops a mech: anything at least `Mech.trample` across that stands between its step and its top.
+        func blockMech(_ b: AABB) {
+            guard Swift.max(b.max.x - b.min.x, b.max.z - b.min.z) >= Mech.trample else { return }
+            let i0 = Swift.max(0, Int((b.min.x - mx) / cellL)), i1 = Swift.min(nxL - 1, Int((b.max.x - mx) / cellL))
+            let j0 = Swift.max(0, Int((b.min.z - mz) / cellL)), j1 = Swift.min(nzL - 1, Int((b.max.z - mz) / cellL))
+            guard i0 <= i1 && j0 <= j1 else { return }
+            for j in j0...j1 {
+                for i in i0...i1 {
+                    let k = j * nxL + i
+                    let h = ground[k]
+                    if b.max.y <= h + Mech.step || b.min.y >= h + Mech.height { continue }
+                    c[k] = 0
+                }
+            }
+        }
+        if forMechs {
+            for s in world.solids { blockMech(s) }
+            for p in world.prisms { blockMech(p.bounds) }
+            // A square further round everything that blocks: the middle of an open square is then at least 4.5 m from
+            // anything in the way, more than a mech's half-width.
+            let was = c
+            for j in 0..<nzL {
+                for i in 0..<nxL where was[j * nxL + i] == 0 {
+                    for dj in -1...1 {
+                        for di in -1...1 {
+                            let a = i + di, b = j + dj
+                            if a >= 0 && a < nxL && b >= 0 && b < nzL { c[b * nxL + a] = 0 }
+                        }
+                    }
+                }
+            }
+        } else {
+            for s in world.solids { block(s) }
+            for p in world.prisms where p.bounds.size.x > 0.3 || p.bounds.size.z > 0.3 { block(p.bounds) }
+        }
         cost = .allocate(capacity: n)
         cost.initialize(from: c, count: n)
-        print(String(format: "royale nav: ground %.2f s, solids %.2f s", tGround.timeIntervalSince(tStart), Date().timeIntervalSince(tGround)))
+        print(String(format: "royale nav%@: ground %.2f s, solids %.2f s", forMechs ? " (mechs)" : "", tGround.timeIntervalSince(tStart), Date().timeIntervalSince(tGround)))
         g = .allocate(capacity: n)
         from = .allocate(capacity: n)
         self.stamp = .allocate(capacity: n)

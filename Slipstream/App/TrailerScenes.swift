@@ -163,6 +163,105 @@ extension TrailerStage {
         return true
     }
 
+    /// A parked car a mech can walk straight onto, with the street clear before it and room for a camera off to one
+    /// side, out of the trees (as `DestructionShots` finds one): the car, where the mech starts, which way it walks.
+    func carPlan() -> (car: CarIndex.Car, from: float3, yaw: Float, d: float3)? {
+        if let p = TrailerStage.cachedCar { return p }
+        guard let city = map.city else { return nil }
+        let cars = city.cars
+        // Downtown, but off the avenue the rest is filmed on, where the other shots' mechs would have flattened it first.
+        let hero = float3(0, 0, -60)
+        let order = cars.cars.indices.filter {
+            let c = cars.cars[$0].bounds.center
+            return length(float2(c.x - hero.x, c.z - hero.z)) > 160 && world.damage.current.wrecks[cars.cars[$0].prop] == nil
+        }.sorted { length(cars.cars[$0].bounds.center - hero) < length(cars.cars[$1].bounds.center - hero) }
+        for i in order.prefix(800) {
+            let c = cars.cars[i]
+            let size = c.bounds.max - c.bounds.min
+            guard size.y > 1.2, size.y < 1.9, c.solids.count > 0 else { continue }
+            let mid = c.bounds.center
+            for d in [float3(1, 0, 0), float3(-1, 0, 0), float3(0, 0, 1), float3(0, 0, -1)] {
+                let half = abs(d.x) > 0 ? size.x * 0.5 : size.z * 0.5
+                let from = mid + d * (half + 11)
+                let g0 = game.mechGround(float3(from.x, mid.y + 3, from.z))
+                guard abs(g0 - c.bounds.min.y) < 0.4, !game.mechBlocked(float3(from.x, g0, from.z)) else { continue }
+                var clear = true
+                for k in 0...Int(half + 18) {
+                    let q = mid + d * Float(k)
+                    if Float(k) > half + 1, game.mechBlocked(float3(q.x, g0, q.z)) || abs(world.groundHeight(at: float3(q.x, mid.y + 2, q.z)) - g0) > 0.4 { clear = false; break }
+                    cars.near(q, radius: 4.5) { o in if o.prop != c.prop { clear = false } }
+                }
+                let side = float3(d.z, 0, -d.x)
+                let cam = mid + side * 14 + d * 6 + float3(0, 3, 0)
+                let sees = { (a: float3, b: float3) in self.world.lineOfSight(a, b) && self.world.foliage.cover(a, b) < 0.05 }
+                if clear && sees(cam, mid + float3(0, 1, 0)) && sees(cam, from + float3(0, 8, 0)) && sees(cam + float3(0, 2, 0), cam - float3(0, 2, 0)) {
+                    let plan = (c, float3(from.x, g0, from.z), atan2(d.x, d.z), d)
+                    TrailerStage.cachedCar = plan
+                    return plan
+                }
+            }
+        }
+        return nil
+    }
+    static var cachedCar: (car: CarIndex.Car, from: float3, yaw: Float, d: float3)?
+
+    /// A building's thin outer wall a rocket can hole, at the ground, with open sky outside, a room behind and cameras out
+    /// of the trees (as `DestructionShots` finds one): the point struck, which way is out, how thick it is.
+    func wallPlan() -> (at: float3, n: float3, thick: Float)? {
+        if let p = TrailerStage.cachedWall { return p }
+        guard let city = map.city else { return nil }
+        let order = city.boxes.indices.filter { Game.isWallBox(city.boxes[$0]) && city.boxes[$0].flags & CityBox.interior == 0 }
+            .sorted { length(city.boxes[$0].center - float3(0, 0, -60)) < length(city.boxes[$1].center - float3(0, 0, -60)) }
+        for i in order.prefix(4000) {
+            let b = city.boxes[i]
+            let s = b.max - b.min
+            for face in [FacadeFace.north, .south, .west, .east] {
+                let alongX = face == .west || face == .east
+                let t = alongX ? s.x : s.z, w = alongX ? s.z : s.x
+                guard t > 0.2, t < 0.4, w > 4.5, s.y > 2.6 else { continue }
+                let n = face.out
+                var at = b.center
+                at.y = b.min.y + 1.2
+                if alongX { at.x = n.x > 0 ? b.max.x : b.min.x } else { at.z = n.z > 0 ? b.max.z : b.min.z }
+                let g = world.groundHeight(at: float3((at + n * 1.5).x, b.min.y + 0.5, (at + n * 1.5).z), radius: 0.3)
+                guard b.min.y - g < 0.35, b.min.y - g > -0.05 else { continue }
+                guard let hit = world.shotCast(origin: at + n * 9, dir: -n, maxT: 10), abs(hit.t - 9) < 0.6, dot(hit.normal, n) > 0.7 else { continue }
+                guard world.raycast(origin: at + n * 3 + float3(0, 1.5, 0), dir: float3(0, 1, 0), maxT: 80) == nil else { continue }
+                guard world.raycast(origin: at - n * (t + 0.1) + float3(0, 1.5, 0), dir: float3(0, 1, 0), maxT: 8) != nil else { continue }
+                let sees = { (a: float3, b: float3) in self.world.lineOfSight(a, b) && self.world.foliage.cover(a, b) < 0.4 }
+                guard sees(at + n * 8 + float3(0, 0.6, 0), at + n * 0.3), sees(at + n * 3.2, at + n * 0.3),
+                      sees(at + n * 24 + float3(0, 2, 0), at + n * 0.3),
+                      world.raycast(origin: at + n * 9 + float3(0, 1.5, 0), dir: float3(0, 1, 0), maxT: 80) == nil else { continue }
+                let rt = float3(n.z, 0, -n.x)
+                var lo = float3(repeating: .greatestFiniteMagnitude), hi = -lo
+                for p in [at - n * (t + 0.03) + rt * 0.8, at - n * (t + 3.4) - rt * 0.8] {
+                    lo = simd_min(lo, p)
+                    hi = simd_max(hi, p)
+                }
+                lo.y = b.min.y + 0.25
+                hi.y = b.min.y + 2.1
+                guard !world.overlaps(AABB(min: lo, max: hi)) else { continue }
+                TrailerStage.cachedWall = (at, n, t)
+                return (at, n, t)
+            }
+        }
+        return nil
+    }
+    static var cachedWall: (at: float3, n: float3, thick: Float)?
+
+    /// A rocket at the wall from out in the street; nil once there is a hole there already.
+    func rocketAtWall(_ w: (at: float3, n: float3, thick: Float)) {
+        let right = float3(w.n.z, 0, -w.n.x)
+        let from = w.at + w.n * 22 + right * 3 + float3(0, 2.5, 0)
+        projectileFrom(from, at: w.at)
+    }
+    func projectileFrom(_ from: float3, at: float3) {
+        game.projectiles.append(Projectile(kind: .mechRocket, pos: from, vel: normalize(at - from) * Mech.rocketSpeed, shooter: cast(0).id, mech: -1, life: 3))
+    }
+    func holeNear(_ p: float3) -> WallHole? {
+        world.damage.current.holes.last { length($0.center - p) < 3 }
+    }
+
     /// The buy station nearest a point.
     func station(near p: float3) -> BuyStation {
         r.stations.min { length($0.pos - p) < length($1.pos - p) }!
@@ -195,7 +294,8 @@ enum TrailerScenes {
 
     static var all: [TrailerScene] {
         [shipReveal, shipFlank, rampJump, skydiveFollow, skydiveTop, land, gunfight, knock, cash, buyMenu, mechSky, mechLand, mechRise,
-         mechPilot, mechRun, mechFeet, cannon, rockets, rocketImpact, sword, lockOn, launcher, homing, wreck, suitJump, suitMech, suitWall, locals, mechDuel, stomp, wallHit,
+         mechPilot, mechRun, mechFeet, cannon, rockets, rocketImpact, sword, lockOn, launcher, homing, wreck, suitJump, suitMech, suitWall,
+         carStomp, wallBlast, holeView, locals, mechDuel, stomp, wallHit,
          buyBack, revive, ring, botMechs, cannonClose, dashHero, sword2, salvoWide, charge, slowRocket, heroFinal, black]
     }
 
@@ -951,6 +1051,77 @@ enum TrailerScenes {
         let look = me.pos + up * 1.0
         return cam(eye, mix3(look, st.marks["bite"]!, 0.08), mixf(58, 36, ease(time.u * 1.3)))
     }, preroll: 0.1, still: 0.5)
+
+    // MARK: destruction
+
+    /// A mech's foot comes down on a parked car: it goes up, and burns flattened where it stood.
+    static let carStomp = TrailerScene(name: "car_stomp", setup: { st in
+        guard let p = st.carPlan() else { print("    car_stomp: no car"); return }
+        let m = st.mech(at: p.from, yaw: p.yaw, squad: 0, owner: st.cast(0).id)
+        st.pilot(st.cast(0), m)
+        st.mechIDs["m"] = m.id
+        st.marks["mid"] = p.car.bounds.center
+        st.marks["d"] = p.d
+        st.values["prop"] = Float(p.car.prop)
+    }, direct: { st, t in
+        guard let m = st.game.mech(st.mechIDs["m"]), let d = st.marks["d"] else { return }
+        var c = UserCmd(yaw: m.yaw, pitch: 0)
+        c.forward = 1
+        st.commands[st.cast(0).id] = c
+        let prop = Int32(st.values["prop"]!)
+        if st.world.damage.current.wrecks[prop] != nil && st.values["blown"] == nil {
+            st.values["blown"] = t
+            if Trailer.debug { print("    car_stomp: blown at \(t)") }
+            // The game's own blast is the fireball: the wreck burning in it should show through as the smoke thins.
+            st.kick(1, flash: 0.35)
+            st.cue("thud", 1)
+        }
+        st.footfalls(m, key: "f", from: st.frame.eye, strength: 0.4)
+        _ = d
+    }, camera: { st, time in
+        guard let mid = st.marks["mid"], let d = st.marks["d"] else { return cam(float3(0, 100, 0), float3(0, 99, -1)) }
+        let side = float3(d.z, 0, -d.x)
+        let eye = mid + side * (13 + 3 * ease(time.u)) + d * 6 + float3(0, 2.2 + 1.5 * ease(time.u), 0) - d * 4 * time.u
+        let blown = st.values["blown"] != nil
+        let target = blown ? mid + float3(0, 2.2, 0) : mid + d * 4 + float3(0, 4.5, 0)
+        let was = st.marks["look"] ?? target
+        let look = was + (target - was) * 0.15
+        st.marks["look"] = look
+        return cam(eye, look, 54)
+    }, preroll: 0.35, still: 0.55)
+
+    /// A rocket into a building's wall, from the street.
+    static let wallBlast = TrailerScene(name: "wall_blast", setup: { st in
+        guard let w = st.wallPlan() else { print("    wall_blast: no wall"); return }
+        st.marks["at"] = w.at
+        st.marks["n"] = w.n
+    }, direct: { st, t in
+        guard let at = st.marks["at"], let n = st.marks["n"] else { return }
+        if st.press("rocket", t, at: 0.02) { st.rocketAtWall((at, n, 0)) }
+    }, camera: { st, time in
+        guard let at = st.marks["at"], let n = st.marks["n"] else { return cam(float3(0, 100, 0), float3(0, 99, -1)) }
+        let right = float3(n.z, 0, -n.x)
+        let eye = at + n * 9 - right * 2 + float3(0, 0.7, 0) + n * 1.2 * time.u
+        return cam(eye, at + float3(0, 0.5, 0), 56)
+    }, still: 0.6)
+
+    /// Through the hole from inside, out to the street.
+    static let holeView = TrailerScene(name: "hole_view", setup: { st in
+        guard let w = st.wallPlan() else { print("    hole_view: no wall"); return }
+        st.marks["at"] = w.at
+        st.marks["n"] = w.n
+        st.values["thick"] = w.thick
+    }, direct: { st, t in
+        guard let at = st.marks["at"], let n = st.marks["n"] else { return }
+        if st.holeNear(at) == nil && st.press("rocket", t, at: -1.1) { st.rocketAtWall((at, n, 0)) }
+    }, camera: { st, time in
+        guard let at = st.marks["at"], let n = st.marks["n"] else { return cam(float3(0, 100, 0), float3(0, 99, -1)) }
+        let c = st.holeNear(at)?.center ?? at
+        let thick = st.values["thick"] ?? 0.3
+        let right = float3(n.z, 0, -n.x)
+        let eye = c - n * (thick + 3.4 - 0.8 * time.u) + right * 0.5 + float3(0, 0.2, 0)
+        return cam(eye, c + n * 8 + float3(0, 0.6, 0), 60)
+    }, preroll: 1.3, still: 0.5)
 
     // MARK: the squad
 

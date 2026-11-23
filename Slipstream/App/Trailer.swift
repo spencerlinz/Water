@@ -296,6 +296,9 @@ final class TrailerStage {
         self.renderer = renderer
         map = GameMap(id: .austin)
         let items = MapBuilder.buildGeometry(map: map, renderer: renderer)
+        // What bullets meet is made in the background; destruction needs it.
+        let waited = Date()
+        while map.world.shots == nil && Date().timeIntervalSince(waited) < 90 { Thread.sleep(forTimeInterval: 0.05) }
         game = Game(map: map)
         simRandom.state = 11
         game.setupRoyale(player: CharacterRoster.fallback, squads: 8, size: 3, seed: 11, pace: 1)
@@ -306,6 +309,9 @@ final class TrailerStage {
         hud.mapPicture = { picture }
         buyCenter = BuyCenter(game: game, hud: hud, presenter: presenter, renderer: renderer)
         game.directedCommand = { [unowned self] s in self.commands[s.id] }
+        // The car and the wall the destruction shots use, picked before any shot has touched the city.
+        _ = carPlan()
+        _ = wallPlan()
     }
 
     // MARK: setting the stage
@@ -433,6 +439,9 @@ final class TrailerStage {
         s.kit.aboard = false
         s.alive = true
         s.brain = nil
+        // Climbing in turns the mech to where the pilot looks: they look where it faces.
+        s.yaw = m.yaw
+        s.pitch = 0
         game.boardMech(s, m)
         m.embarkT = 1
         m.useHeld = false

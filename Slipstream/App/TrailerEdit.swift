@@ -4,10 +4,9 @@ import Foundation
 /// and a cut on each of its hits. Times are seconds into `Assets/audio/dropship_music.m4a`; each is one of the strong
 /// onsets `Tools/trailer_music.py` found (`TrailerMusic.hits`), so every cut lands on something heard.
 ///
-/// To put a new shot in: write its scene (`TrailerScenes`), then name it in a cut here. The cuts marked `placeholder:`
-/// stand in for features still being built on other branches; when one is merged, give it its own scene and put that
-/// scene's name in place of the stand-in's:
-///   - "destruction": cars going up under a mech's feet, walls blown open by rockets.
+/// To put a new shot in: write its scene (`TrailerScenes`), then name it in a cut here. A cut can be marked
+/// `placeholder:` to stand in for a feature still being built elsewhere (none is now: the anti-mech suit and the
+/// destruction have their own shots).
 enum TrailerEdit {
     static let musicStart: Double = 135.711
     static let musicEnd: Double = 215.6
@@ -49,8 +48,9 @@ enum TrailerEdit {
         TrailerCut("wreck", 175.291),
         TrailerCut("locals", 176.846),
         TrailerCut("lock_on", 178.876),
-        TrailerCut("stomp", 180.711, placeholder: "destruction"),
-        TrailerCut("wall_hit", 182.366, placeholder: "destruction"),
+        TrailerCut("car_stomp", 180.711),
+        TrailerCut("wall_blast", 182.366),
+        TrailerCut("hole_view", 183.076),
         TrailerCut("buy_back", 183.616, title: .slam("BRING THEM BACK")),
         TrailerCut("revive", 185.961),
         TrailerCut("ring", 188.261),

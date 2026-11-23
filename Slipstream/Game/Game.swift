@@ -198,6 +198,9 @@ final class Game {
     var hitMarkerHead = false
     var shake: Float = 0
     var playerAutopilot = false
+    /// Input for a soldier from outside, in place of their own or their bot's (the trailer's directed scenes): nil
+    /// leaves them to it.
+    var directedCommand: ((Soldier) -> UserCmd?)?
     /// The battle royale in progress, in a royale match.
     var royale: RoyaleState?
 
@@ -741,7 +744,9 @@ final class Game {
                 continue
             }
             var cmd: UserCmd
-            if s.isPlayer && !playerAutopilot {
+            if let directed = directedCommand?(s) {
+                cmd = directed
+            } else if s.isPlayer && !playerAutopilot {
                 cmd = playerCmd ?? UserCmd(yaw: s.yaw, pitch: s.pitch)
             } else {
                 cmd = s.npc ? npcThink(s, dt: dt) : s.brain?.think(game: self, dt: dt) ?? UserCmd(yaw: s.yaw, pitch: s.pitch)

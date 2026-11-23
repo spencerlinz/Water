@@ -148,6 +148,11 @@ final class Presenter {
     /// bottom, the way Battlefield measures it. The gun in hand has its own, so it stays the same size whatever this is.
     var fieldOfView: Float = Presenter.defaultFieldOfView
     static let defaultFieldOfView: Float = 64
+    /// A camera placed from outside, in place of every view the game picks itself: the trailer's (`--trailer`). Nobody
+    /// is looked out of, so everyone is drawn whole; the game's own shake, hurt tint and flash are left off. Nil in play.
+    var directedCamera: DirectedCamera?
+    /// How brightly the ring's wall glows: the trailer turns it up so it reads in daylight. 1 in the game.
+    var ringGlow: Float = 1
     static let fieldOfViewRange: ClosedRange<Float> = 50...90
     /// The same, measured across a 16:9 screen.
     static func wideFieldOfView(_ vertical: Float) -> Float {
@@ -1832,7 +1837,17 @@ final class Presenter {
         /// Looking out of the player's own head as they fall: their body is not drawn, as in life.
         var ownEyes = false
         var targetFov = fieldOfView
-        if creating != nil {
+        if let c = directedCamera {
+            eye = c.eye
+            let d = normalize(c.target - c.eye)
+            yaw = atan2(-d.x, -d.z)
+            pitch = asin(simd_clamp(d.y, -0.999, 0.999))
+            roll = c.roll
+            targetFov = c.fov
+            scopeFov = c.fov
+            firstPerson = false
+            viewer = nil
+        } else if creating != nil {
             // From the whole of them, a little off to the side so the creator's controls leave them in view, to their
             // face filling the middle of the picture.
             let z = smoothstep(0, 1, creatorZoomShown)
@@ -1984,7 +1999,7 @@ final class Presenter {
             firstPerson = false
         }
         // Screen shake
-        if game.shake > 0 {
+        if game.shake > 0 && directedCamera == nil {
             let k = game.shake * 0.045
             yaw += sin(game.time * 47) * k
             pitch += cos(game.time * 39) * k
@@ -2111,6 +2126,10 @@ final class Presenter {
         if let eyes, eyes.alive, eyes.blind > 0 {
             let white = pow(Swift.min(1, eyes.blind / 1.3), 0.7) * 0.985
             if white > f.flash.w { f.flash = float4(1, 1, 1, white) }
+        }
+        if let c = directedCamera {
+            f.damage = 0
+            f.flash = c.flash
         }
         addRoyale(f)
         addMechs(f)
@@ -2359,4 +2378,15 @@ extension float3 {
         let r = normalize(cross(f, float3(0, 1, 0)))
         self = axis == 0 ? r : cross(r, f)
     }
+}
+
+/// A camera for one frame, placed from outside the game (`Presenter.directedCamera`): where it is, the point it looks
+/// at, its vertical field of view in degrees, how far it is turned about the view (radians), and a colour laid over the
+/// picture (its alpha how much).
+struct DirectedCamera {
+    var eye: float3
+    var target: float3
+    var fov: Float = 50
+    var roll: Float = 0
+    var flash = float4(0, 0, 0, 0)
 }

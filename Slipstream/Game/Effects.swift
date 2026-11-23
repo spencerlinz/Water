@@ -67,6 +67,11 @@ final class Effects {
         lights.removeAll { $0.life <= 0 }
     }
 
+    /// A particle made elsewhere: the trailer's smoke trails and dust.
+    func add(_ p: Particle) {
+        particles.append(p)
+    }
+
     func addLight(_ pos: float3, color: float3, radius: Float, life: Float) {
         lights.append((DynamicLight(position: pos, radius: radius, color: color), life, life))
     }

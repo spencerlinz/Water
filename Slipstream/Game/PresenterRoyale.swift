@@ -110,7 +110,7 @@ extension Presenter {
             // An energy field rather than a flat sheet: brightest along the ground and fading out high up, with slow bands
             // of light rising through it and drifting along, and a bright seam where it meets the ground.
             let n = 96
-            let col = float3(0.25, 0.55, 1.0) * 0.22
+            let col = float3(0.25, 0.55, 1.0) * 0.22 * ringGlow
             let t = game.time
             let rows: [Float] = [-20, 0, 1.2, 6, 18, 45, 110, 260, 600]
             let fade: [Float] = [1.0, 1.0, 1.0, 0.8, 0.55, 0.36, 0.2, 0.08, 0]
@@ -153,7 +153,7 @@ extension Presenter {
         }
 
         // Aboard: the camera rides behind and above the ship, looking where the player looks.
-        if let p = game.player, p.kit.aboard {
+        if directedCamera == nil, let p = game.player, p.kit.aboard {
             let fwd = viewForward(yaw: p.yaw, pitch: p.pitch)
             f.eye = r.shipPos - fwd * Presenter.chaseDistance + float3(0, Presenter.chaseHeight, 0)
             f.yaw = p.yaw

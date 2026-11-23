@@ -42,6 +42,18 @@ if arguments.contains("--match-bench") {
     MatchBench.run()
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--trailer"), i + 1 < arguments.count {
+    Trailer.run(directory: arguments[i + 1], stills: false)
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--trailer-stills"), i + 1 < arguments.count {
+    Trailer.run(directory: arguments[i + 1], stills: true)
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--trailer-mux"), i + 1 < arguments.count {
+    Trailer.mux(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--mech-shots"), i + 1 < arguments.count {
     MechShots.run(directory: arguments[i + 1])
     exit(0)

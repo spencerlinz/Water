@@ -167,7 +167,10 @@ enum MechTest {
         step(0.1)
         check("Use beside it climbs in", me.mechID == mech.id && mech.pilot == me.id)
         step(Mech.embarkTime)
-        check("it comes with half its armor and nothing else", mech.health == Mech.baseHealth && mech.maxHealth == Mech.baseHealth && mech.features.isEmpty)
+        // (Less a little if it came down on a car, which blows up under it.)
+        check("it comes with half its armor and nothing else", mech.health > Mech.baseHealth - 400 && mech.health <= Mech.baseHealth
+              && mech.maxHealth == Mech.baseHealth && mech.features.isEmpty, "health \(Int(mech.health))")
+        let landedHealth = mech.health
         do {
             var bare = UserCmd(yaw: mech.yaw, pitch: 0)
             bare.fire = true
@@ -186,7 +189,8 @@ enum MechTest {
               && featureRows.first?.price == 5000, featureRows.map { "\($0.name) $\($0.price)" }.joined(separator: ", "))
         var spent = 0
         for row in featureRows where game.buy(row.code, for: me) { spent += row.price }
-        check("bought, it has them all, and its armor is whole", mech.features == .all && mech.health == Mech.maxHealth && me.money == 20000 - spent && spent == 15500,
+        check("bought, it has them all, and the other half of its armor is on", mech.features == .all && mech.health == landedHealth + Mech.maxHealth - Mech.baseHealth
+              && me.money == 20000 - spent && spent == 15500,
               "$\(spent), health \(Int(mech.health))")
         check("nothing more to buy for it", !game.royaleShop(for: me).contains { $0.item.mechFeature != nil })
         me.money = 1000

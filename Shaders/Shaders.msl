@@ -808,6 +808,75 @@ static void wetten(thread float3 &albedo, thread float &rough, float wet) {
     rough = mix(rough, 0.22, wet);
 }
 
+// ------------------------------------------------------------ holes blown through walls (Game/Destruction.swift)
+
+// Whether a point drawn is inside a hole blown through a wall (`HoleShape.cuts` does the same for bullets), and how
+// scorched it is round one (`soot`, 0 to 1). `list` is a draw's holes: its count (and HOLE_DARKEN, HOLE_SLAB) first, then
+// their indices in `holes`. With HOLE_SLAB, what faces out toward the wall from the inner half of it stays (a floor's edge).
+static float holeNoise(float2 p) {
+    float2 i = floor(p), f = fract(p);
+    float2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + float2(1, 0)), u.x), mix(hash21(i + float2(0, 1)), hash21(i + float2(1, 1)), u.x), u.y);
+}
+
+static bool inWallHole(float3 p, float3 Ng, constant WallHoleGPU *holes, constant uint *list, thread float &soot) {
+    uint count = list[0] & 0xFFFFu;
+    bool slab = (list[0] & HOLE_SLAB) != 0u;
+    soot = 0.0;
+    for (uint i = 0u; i < count; ++i) {
+        constant WallHoleGPU &h = holes[list[1u + i]];
+        float3 d = p - h.c.xyz;
+        float3 n = h.n.xyz;
+        float s = dot(d, n);
+        if (s < h.n.w - 0.05 || s > h.lim.x + 0.05) continue;
+        float3 right = float3(n.z, 0.0, -n.x);
+        float2 q = float2(dot(d, right), d.y);
+        float reach = h.c.w * 1.95;
+        if (dot(q, q) > reach * reach) continue;
+        float a = atan2(q.y / h.lim.w, q.x);
+        if (a < 0.0) a += 6.2831853;
+        uint k = min(uint(a * (float(HOLE_CORNERS) / 6.2831853)), uint(HOLE_CORNERS - 1));
+        uint k1 = (k + 1u) % uint(HOLE_CORNERS);
+        float4 c0 = h.p[k >> 1], c1 = h.p[k1 >> 1];
+        float2 p0 = (k & 1u) == 0u ? c0.xy : c0.zw;
+        float2 p1 = (k1 & 1u) == 0u ? c1.xy : c1.zw;
+        float2 e = p1 - p0, w = q - p0;
+        bool inside = e.x * w.y - e.y * w.x >= 0.0;
+        if (inside && p.y >= h.lim.y && p.y <= h.lim.z && s >= h.n.w && s <= h.lim.x) {
+            if (!(slab && dot(Ng, n) > 0.5 && s < h.n.w * 0.5)) return true;
+            continue;
+        }
+        // Scorched round it, raggedly, fading out a little way past its edge.
+        float edge = max(length(mix(p0, p1, saturate(dot(w, e) / max(dot(e, e), 1e-6)))), 0.05);
+        float rr = length(q) / edge;
+        float2 nq = q + fract(h.c.xz * 0.137) * 40.0;
+        float ragged = 1.25 + 0.65 * holeNoise(nq * 2.2);
+        float sooty = 1.0 - smoothstep(1.0, ragged, rr);
+        soot = max(soot, sooty * (0.72 + 0.28 * holeNoise(nq * 10.0)));
+    }
+    return false;
+}
+
+static void scorch(thread float3 &albedo, thread float &rough, thread float &specular, float soot) {
+    albedo *= 1.0 - 0.9 * soot;
+    rough = mix(rough, 1.0, soot);
+    specular *= 1.0 - 0.7 * soot;
+}
+
+struct HoleShadowOut {
+    float4 position [[position]];
+    float3 world;
+    float3 normal;
+};
+
+// Depth only, but leaving out what is in a hole: sunlight falls through it.
+fragment void hole_shadow_fs(HoleShadowOut in [[stage_in]],
+                             constant WallHoleGPU *holes [[buffer(12)]],
+                             constant uint *holeList [[buffer(13)]]) {
+    float soot;
+    if (inWallHole(in.world, normalize(in.normal), holes, holeList, soot)) discard_fragment();
+}
+
 struct CityOut {
     float4 position [[position]];
     float3 world;
@@ -841,11 +910,27 @@ vertex float4 city_shadow_vs(uint vid [[vertex_id]],
     return lightVP * float4(v.px, v.py, v.pz, 1.0);
 }
 
+vertex HoleShadowOut city_shadow_holes_vs(uint vid [[vertex_id]],
+                                          constant CityVertex *verts [[buffer(0)]],
+                                          constant matrix_float4x4 &lightVP [[buffer(1)]]) {
+    constant CityVertex &v = verts[vid];
+    HoleShadowOut o;
+    o.world = float3(v.px, v.py, v.pz);
+    o.position = lightVP * float4(o.world, 1.0);
+    o.normal = float3(v.nx, v.ny, v.nz);
+    return o;
+}
+
 // Facades.msl: the windows painted on walls seen from further off and on towers, with depth and weathering.
 void facadeSurface(float3 world, float3 Ng, float2 uv, float2 facade, uint fac, uint mat,
                    constant FrameUniforms &frame, constant CityUniforms &city, texture2d<float> sky,
                    thread float3 &albedo, thread float3 &N, thread float &rough, thread float &metal, thread float &specular,
                    thread float &occl, thread float3 &emit);
+
+static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant CityUniforms &city,
+                        texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d_array<float> armArr,
+                        texture2d<float> sky, depth2d_array<float> shadowMap, texture2d_array<float> artArr,
+                        texture2d<float> waterLevels, float soot);
 
 fragment float4 city_fs(CityOut in [[stage_in]],
                         constant FrameUniforms &frame [[buffer(1)]],
@@ -857,6 +942,35 @@ fragment float4 city_fs(CityOut in [[stage_in]],
                         depth2d_array<float> shadowMap [[texture(4)]],
                         texture2d_array<float> artArr [[texture(7)]],
                         texture2d<float> waterLevels [[texture(8)]]) {
+    return cityShade(in, frame, city, albedoArr, normalArr, armArr, sky, shadowMap, artArr, waterLevels, 0.0);
+}
+
+// The same, for a chunk with holes blown in its walls: what is in one is left out (or, on a building's outside drawn from
+// afar, blackened), and round it is scorched.
+fragment float4 city_holes_fs(CityOut in [[stage_in]],
+                              constant FrameUniforms &frame [[buffer(1)]],
+                              constant CityUniforms &city [[buffer(3)]],
+                              constant WallHoleGPU *holes [[buffer(12)]],
+                              constant uint *holeList [[buffer(13)]],
+                              texture2d_array<float> albedoArr [[texture(0)]],
+                              texture2d_array<float> normalArr [[texture(1)]],
+                              texture2d_array<float> armArr [[texture(2)]],
+                              texture2d<float> sky [[texture(3)]],
+                              depth2d_array<float> shadowMap [[texture(4)]],
+                              texture2d_array<float> artArr [[texture(7)]],
+                              texture2d<float> waterLevels [[texture(8)]]) {
+    float soot;
+    if (inWallHole(in.world, normalize(in.normal), holes, holeList, soot)) {
+        if ((holeList[0] & HOLE_DARKEN) == 0u) discard_fragment();
+        soot = 0.97;
+    }
+    return cityShade(in, frame, city, albedoArr, normalArr, armArr, sky, shadowMap, artArr, waterLevels, soot);
+}
+
+static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant CityUniforms &city,
+                        texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d_array<float> armArr,
+                        texture2d<float> sky, depth2d_array<float> shadowMap, texture2d_array<float> artArr,
+                        texture2d<float> waterLevels, float soot) {
     uint mat = in.info & 0xFFu;
     uint tint = (in.info >> 8) & 0xFFu;
     uint fac = (in.info >> 16) & 0xFFu;
@@ -891,6 +1005,10 @@ fragment float4 city_fs(CityOut in [[stage_in]],
         facadeSurface(in.world, Ng, in.uv, in.facade, fac, mat, frame, city, sky, albedo, N, rough, metal, specular, occl, emit);
     }
     if (style == 0u) wetten(albedo, rough, wetness(in.world, city, waterLevels, frame.time));
+    if (soot > 0.0) {
+        scorch(albedo, rough, specular, soot);
+        emit *= 1.0 - soot;
+    }
     float3 color = shadeWorld(albedo, rough, metal, specular, occl, in.ao, N, Ng, in.world, frame, sky, shadowMap);
     if (any(emit != 0.0)) {
         // What the glass shows besides the sky, hazed like the rest: mix(c + e, fog, f) = mix(c, fog, f) + e (1 - f).

@@ -385,6 +385,8 @@ extension Game {
     func setupRoyale(player character: PlayableCharacter, name: String = "You", squads squadsAsked: Int = 10, size: Int = 3,
                      players: Int? = nil, seed: UInt64 = UInt64(Date().timeIntervalSince1970), pace: Float = 1, skill botSkill: Float = 0.6) {
         guard let layout = map.royale else { return }
+        // Every wall whole again and every car where it was parked, before anything is worked out from the world.
+        resetDestruction()
         let squads = players.map { ($0 + size - 1) / size } ?? squadsAsked
         let total = players ?? squads * size
         let short = squads * size - total
@@ -445,6 +447,7 @@ extension Game {
 
     func startRoyale() {
         guard let r = royale else { return }
+        resetDestruction()
         matchSerial += 1
         let L = r.layout
         r.phase = .dropship

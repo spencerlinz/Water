@@ -518,12 +518,18 @@ extension Game {
                 if m.landed { mechLanded(m) }
                 continue
             }
-            // Left standing empty, it settles.
+            // Left standing empty, it settles, down onto whatever is left if what it stood on was blown away.
             if m.pilot == nil {
                 m.vel.x *= exp(-dt * 6)
                 m.vel.z *= exp(-dt * 6)
                 m.firing = false
                 m.spin = Swift.max(0, m.spin - dt * 2)
+                let g = mechGround(m.pos)
+                if g < m.pos.y - 0.02 {
+                    m.vel.y -= Body.gravity * dt
+                    m.pos.y = Swift.max(g, m.pos.y + m.vel.y * dt)
+                    if m.pos.y <= g { m.vel.y = 0 }
+                }
             }
             m.dashes = Swift.min(Mech.dashCharges, m.dashes + dt / Mech.dashRecharge)
             m.rocketCool = Swift.max(0, m.rocketCool - dt)
@@ -535,6 +541,8 @@ extension Game {
             m.pilot = nil
         }
         updateRockets(dt: dt)
+        // Cars its feet come down on.
+        updateDestruction(dt: dt)
     }
 
     private func cool(_ m: Mech, _ dt: Float) {
@@ -546,6 +554,8 @@ extension Game {
     private func mechLanded(_ m: Mech) {
         m.dropT = 0
         m.pos.y = mechGround(m.pos + float3(0, 3, 0))
+        // A car under it goes up, and it comes down onto the wreck.
+        if crushCars(landing: m) { m.pos.y = mechGround(m.pos + float3(0, 3, 0)) }
         effects.addGrenadeBlast(at: m.pos + float3(0, 0.3, 0))
         onSound?(.explosion(m.pos))
         if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - m.pos) / 30)) }
@@ -701,6 +711,8 @@ extension Game {
             damageMech(o, Mech.swordVsMech, by: s, at: o.pos + float3(0, Mech.hipHeight, 0))
         }
         onNetEvent?(.grenadeBlast(id: UInt16.max, pos: tip, flash: false))
+        // Cars in the way of the blade go up.
+        blastCars(at: tip, reach: Mech.swordReach * 0.45, by: s)
     }
 
     /// Whoever a foot comes down on, moving, is crushed: the enemies of its pilot, and the map's own people.
@@ -919,15 +931,17 @@ extension Game {
             let step = r.vel * dt
             let len = length(step)
             let dir = step / Swift.max(len, 1e-5)
-            var t = world.shotCast(origin: r.pos, dir: dir, maxT: len)?.t
+            let wall = world.shotCast(origin: r.pos, dir: dir, maxT: len)
+            var t = wall?.t
+            var struckWall = wall != nil
             for s in soldiers where s.alive && s.id != r.shooter && s.mechID == nil && !s.kit.aboard {
-                if let (d, _) = hitTest(s, origin: r.pos, dir: dir, maxT: t ?? len) { t = d }
+                if let (d, _) = hitTest(s, origin: r.pos, dir: dir, maxT: t ?? len) { t = d; struckWall = false }
             }
             for m in mechs where m.id != r.mech && m.landed {
-                if let d = mechHit(m, origin: r.pos, dir: dir, maxT: t ?? len) { t = d }
+                if let d = mechHit(m, origin: r.pos, dir: dir, maxT: t ?? len) { t = d; struckWall = false }
             }
             if let d = t {
-                projectileBlast(r, at: r.pos + dir * Swift.max(d - 0.1, 0))
+                projectileBlast(r, at: r.pos + dir * Swift.max(d - 0.1, 0), wall: struckWall ? wall : nil)
                 continue
             }
             r.pos += step
@@ -958,10 +972,12 @@ extension Game {
     }
 
     /// One going off: soldiers and mechs round it hurt by how close they are, if nothing solid is between.
-    private func projectileBlast(_ r: Projectile, at p: float3) {
+    private func projectileBlast(_ r: Projectile, at p: float3, wall: RayHit? = nil) {
         if Mech.debug { print(String(format: "blast %d from %d at (%.1f %.1f %.1f), %.1f m from where it was fired", r.kind.rawValue, r.shooter, p.x, p.y, p.z, length(p - (soldier(r.shooter)?.eye ?? p)))) }
         presentGrenadeBlast(at: p)
         onNetEvent?(.grenadeBlast(id: UInt16.max, pos: p, flash: false))
+        // The wall it went off against, and cars by it: before anyone is hurt, so the blast reaches through the hole.
+        blastDestruction(at: p, wall: wall, kind: r.kind.rawValue, by: soldier(r.shooter))
         guard let owner = soldier(r.shooter) else { return }
         let (R, soldierDamage, mechDamage) = r.kind.blast
         let weapon = r.kind.weaponName

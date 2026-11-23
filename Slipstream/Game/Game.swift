@@ -101,6 +101,8 @@ final class Game {
     /// Royale: the mechs bought this match (`Mech.swift`), the rockets they have fired, and the last mech's number.
     var mechs: [Mech] = []
     var projectiles: [Projectile] = []
+    /// Cars set alight by one beside them going off, about to go up themselves (`GameDestruction.swift`).
+    var pendingCarBlasts: [PendingCarBlast] = []
     var mechSerial = 0
     var nextGrenadeId: UInt16 = 0
     var statsGrenades = 0

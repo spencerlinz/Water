@@ -216,6 +216,8 @@ extension Game {
         if g.flash { return flashBang(g) }
         presentGrenadeBlast(at: g.pos)
         onNetEvent?(.grenadeBlast(id: g.id, pos: g.pos, flash: false))
+        // Against a wall, it blows a hole in it; by a car, it sets it off.
+        blastDestruction(at: g.pos, wall: nil, kind: WallHole.frag, by: soldiers.first(where: { $0.id == g.owner }))
         guard let owner = soldiers.first(where: { $0.id == g.owner }) else { return }
         noiseEvents.append((g.pos, owner.team, 0))
         blastMechs(at: g.pos, by: owner, radius: Game.blastRadius * 1.2, damage: Mech.fragVsMech)
@@ -271,6 +273,14 @@ extension Game {
         effects.addGrenadeBlast(at: p)
         if let ground = world.raycast(origin: p, dir: float3(0, -1, 0), maxT: 0.5) {
             effects.addScorch(at: ground.position, normal: ground.normal)
+        }
+        // And on a wall it went off against (round a hole in it, if it made one; a solid tower's face just blackened).
+        if map.city != nil {
+            var near: RayHit?
+            for d in [float3(1, 0, 0), float3(-1, 0, 0), float3(0, 0, 1), float3(0, 0, -1)] {
+                if let h = world.shotCast(origin: p + float3(0, 0.2, 0), dir: d, maxT: 0.7), h.t < (near?.t ?? .greatestFiniteMagnitude) { near = h }
+            }
+            if let h = near { effects.addScorch(at: h.position, normal: h.normal) }
         }
         if let me = player, me.alive {
             shake = Swift.max(shake, 0.85 * saturate(1 - length(me.pos - p) / 16))

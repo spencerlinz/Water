@@ -78,8 +78,14 @@ final class PropField {
         var interior: Bool
         /// Standing on the ground outdoors: moved onto the ground as it is drawn far off (`GroundLOD.swift`).
         var onGround: Bool
+        /// A car blown up: drawn burnt out (`CityDamage.Wreck` gives its flattened transform).
+        var burnt = false
+        /// Blown off a wall with a hole: not drawn.
+        var gone = false
     }
     private var placed: [Placed] = []
+    /// The props now drawn as wrecks, as they were before.
+    private var wrecked: [Int32: Placed] = [:]
 
     // Per frame: instances per kind and level, solid and fading, scene and shadow.
     private var solid: [[[Instance]]] = []
@@ -272,6 +278,7 @@ final class PropField {
                     if !inView && dc > PropField.shadowReach { continue }
                     for j in s..<e {
                         let p = placed[Int(order[j])]
+                        if p.gone { continue }
                         let d = simd_distance(p.center, eye)
                         if d > p.reach { continue }
                         let kind = kinds[Int(p.kind)]
@@ -296,7 +303,7 @@ final class PropField {
                         let out0 = p.reach * 0.85
                         let keep: Float = d > out0 ? Swift.max(0.02, 1 - (d - out0) / (p.reach - out0)) : 1
                         func inst(_ fade: Float) -> Instance {
-                            Instance(r0: p.matrix.0, r1: p.matrix.1, r2: p.matrix.2, extra: float4(fade, p.skyVis, p.paintBits, p.onGround ? 1 : 0))
+                            Instance(r0: p.matrix.0, r1: p.matrix.1, r2: p.matrix.2, extra: float4(fade, p.skyVis, p.paintBits, (p.onGround ? 1 : 0) + (p.burnt ? 2 : 0)))
                         }
                         let k = Int(p.kind)
                         if seen {
@@ -333,6 +340,32 @@ final class PropField {
         stats.instances = count
         stats.shadowInstances = shadows
         stats.ms = (CACurrentMediaTime() - t0) * 1000
+    }
+
+    /// Props blown off walls (`CityDamage.gone`), not drawn until a new match.
+    private var hidden = Set<Int32>()
+
+    /// Cars blown up (`CityDamage.wrecks`) are drawn as their wrecks, flattened and burnt, and props blown off walls
+    /// not at all; any no longer in the lists (a new match) as they were.
+    func applyDamage(wrecks: [Int32: CityDamage.Wreck], gone: Set<Int32>) {
+        for i in hidden where !gone.contains(i) && Int(i) < placed.count { placed[Int(i)].gone = false }
+        for i in gone where Int(i) >= 0 && Int(i) < placed.count { placed[Int(i)].gone = true }
+        hidden = gone
+        for (i, was) in wrecked where wrecks[i] == nil {
+            placed[Int(i)] = was
+            wrecked[i] = nil
+        }
+        for (i, w) in wrecks where wrecked[i] == nil && Int(i) >= 0 && Int(i) < placed.count {
+            wrecked[i] = placed[Int(i)]
+            var p = placed[Int(i)]
+            let m = w.model
+            p.matrix = (float4(m.columns.0.x, m.columns.1.x, m.columns.2.x, m.columns.3.x),
+                        float4(m.columns.0.y, m.columns.1.y, m.columns.2.y, m.columns.3.y),
+                        float4(m.columns.0.z, m.columns.1.z, m.columns.2.z, m.columns.3.z))
+            p.center = w.center
+            p.burnt = true
+            placed[Int(i)] = p
+        }
     }
 
     private static func planes(_ m: float4x4) -> [float4] {

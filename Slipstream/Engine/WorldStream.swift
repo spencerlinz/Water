@@ -74,6 +74,19 @@ final class WorldStream {
     private var gridIB: MTLBuffer!
     private var gridIndexCount = 0
     private var pCity, pCityShadow, pTerrain, pTerrainShadow, pWater, pWaterSheet, pInst, pInstShadow: MTLRenderPipelineState!
+    /// For chunks with holes blown in their walls (`CityDamage`): what is in a hole is left out, of the scene and of the
+    /// shadows.
+    private var pCityHoles, pCityShadowHoles: MTLRenderPipelineState?
+    /// What has been destroyed, as last taken from `city.damage`: every hole's shape for the shaders, which holes each
+    /// chunk has, and the holes' broken edges and rubble as one mesh.
+    private var damageRevision = -1
+    private(set) var holeBuffer: MTLBuffer?
+    private(set) var holeBounds: [AABB] = []
+    private var chunkHoles: [Int: [UInt32]] = [:]
+    private var rimMesh: GPUMesh?
+    private var eyeNow = float3.zero
+    /// The holes' meshes, and their shapes, in bytes (for the reports).
+    var damageBytes: Int { (rimMesh?.bytes ?? 0) + (holeBuffer?.length ?? 0) }
     /// The water (`WaterMesh`), where the map has any, and which of its tiles are in view this frame.
     private(set) var water: WaterMesh?
     private var waterRanges: [Range<Int>] = []
@@ -126,6 +139,9 @@ final class WorldStream {
         let mesh: GPUMesh
         let start: Int
         let count: Int
+        /// The chunk and level it draws (-1 for a region's far mesh), for the holes in it.
+        var chunk = -1
+        var lod = 2
     }
     private var sceneDraws: [Draw] = []
     private var shadowDraws: [[Draw]] = [[], []]
@@ -231,6 +247,15 @@ final class WorldStream {
         pWaterSheet = make("water_vs", "waterfall_fs", blend: true)
         pInst = make("inst_vs", "scene_fs")
         pInstShadow = make("inst_shadow_vs", nil)
+        pCityHoles = make("city_vs", "city_holes_fs")
+        do {
+            let d = MTLRenderPipelineDescriptor()
+            d.vertexFunction = lib.makeFunction(name: "city_shadow_holes_vs")
+            d.fragmentFunction = lib.makeFunction(name: "hole_shadow_fs")
+            d.depthAttachmentPixelFormat = .depth32Float
+            pCityShadowHoles = try? device.makeRenderPipelineState(descriptor: d)
+        }
+        if pCityHoles == nil || pCityShadowHoles == nil { print("world stream: no pipelines for holes in walls; they won't be drawn") }
         return pCity != nil && pCityShadow != nil && pTerrain != nil && pTerrainShadow != nil && pWater != nil && pWaterSheet != nil && pInst != nil
             && pInstShadow != nil
     }
@@ -662,7 +687,9 @@ final class WorldStream {
         defer { stats.prepareMs = (CACurrentMediaTime() - started) * 1000 }
         frameIndex += 1
         ringOffset = 0
+        eyeNow = eye
         collect()
+        syncDamage()
         stats.drawCalls = 0
         stats.triangles = 0
         stats.fallbacks = 0
@@ -714,11 +741,13 @@ final class WorldStream {
                     var drawn = -1
                     if let m = chunkMeshes[chunk][desired] {
                         drawn = desired
-                        sceneDraws.append(Draw(mesh: m, start: 0, count: desired == 1 && d < WorldStream.treeModelRange ? m.treeStart : m.indexCount))
+                        sceneDraws.append(Draw(mesh: m, start: 0, count: desired == 1 && d < WorldStream.treeModelRange ? m.treeStart : m.indexCount,
+                                               chunk: chunk, lod: desired))
                     } else if let m = chunkMeshes[chunk][1 - desired] {
                         drawn = 1 - desired
                         stats.fallbacks += 1
-                        sceneDraws.append(Draw(mesh: m, start: 0, count: drawn == 1 && d < WorldStream.treeModelRange ? m.treeStart : m.indexCount))
+                        sceneDraws.append(Draw(mesh: m, start: 0, count: drawn == 1 && d < WorldStream.treeModelRange ? m.treeStart : m.indexCount,
+                                               chunk: chunk, lod: drawn))
                     } else if let m = regionMeshes[r], let range = m.chunkRanges[chunk] {
                         stats.fallbacks += 1
                         sceneDraws.append(Draw(mesh: m, start: range.lowerBound, count: range.count))
@@ -759,7 +788,7 @@ final class WorldStream {
                 if let mesh {
                     lastUsed[chunk] = frameIndex
                     let withTrees = !(lodUsed == 1 && d < WorldStream.treeModelRange)
-                    shadowDraws[ci].append(Draw(mesh: mesh, start: 0, count: withTrees ? mesh.indexCount : mesh.treeStart))
+                    shadowDraws[ci].append(Draw(mesh: mesh, start: 0, count: withTrees ? mesh.indexCount : mesh.treeStart, chunk: chunk, lod: lodUsed))
                 } else {
                     let r = (chunk / cps / WorldStream.regionSize) * rps + (chunk % cps) / WorldStream.regionSize
                     if let rm = regionMeshes[r], let range = rm.chunkRanges[chunk] {
@@ -885,6 +914,64 @@ final class WorldStream {
         return out
     }
 
+    // MARK: damage
+
+    /// Takes in what has been destroyed since last time (`CityDamage`): the holes' shapes for the shaders, which chunks
+    /// have them, and their broken edges and rubble; the facades and props are told too.
+    private func syncDamage() {
+        guard let damage = city.damage, damage.revision != damageRevision else { return }
+        let st = damage.current
+        damageRevision = st.revision
+        // Each hole reaches as far as its soot does round it.
+        holeBounds = st.shapes.map { s in
+            let r = s.rMax * 0.95 + 0.1
+            return AABB(min: s.bounds.min - float3(r, r, r), max: s.bounds.max + float3(r, r, r))
+        }
+        let gpu = st.shapes.map(\.gpu)
+        holeBuffer = gpu.isEmpty ? nil : gpu.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }
+        chunkHoles.removeAll()
+        for (k, b) in holeBounds.enumerated() {
+            for c in city.chunks.indices where !city.chunks[c].isEmpty && city.chunks[c].bounds.overlaps(b) {
+                chunkHoles[c, default: []].append(UInt32(k))
+            }
+        }
+        let verts = st.meshes.flatMap(\.vertices)
+        if verts.isEmpty {
+            rimMesh = nil
+        } else {
+            let idx = (0..<UInt32(verts.count)).map { $0 }
+            if let vb = device.makeBuffer(bytes: verts, length: verts.count * MemoryLayout<CityVertex>.stride, options: .storageModeShared),
+               let ib = device.makeBuffer(bytes: idx, length: idx.count * 4, options: .storageModeShared) {
+                rimMesh = GPUMesh(vb: vb, ib: ib, indexCount: idx.count, treeStart: idx.count, bytes: vb.length + ib.length)
+            }
+        }
+        facades?.setHoles(buffer: holeBuffer, bounds: holeBounds)
+        props?.applyDamage(wrecks: st.wrecks, gone: st.gone)
+    }
+
+    /// The list of holes a draw's shader is given (`inWallHole`): a word with their count and how to treat them, then
+    /// their indices; the nearest 64 if there are more. Nil for a draw with none.
+    private func holeList(_ d: Draw, darken: Bool) -> [UInt32]? {
+        guard d.chunk >= 0, var hs = chunkHoles[d.chunk], !hs.isEmpty else { return nil }
+        if hs.count > 64 {
+            hs.sort { simd_distance(holeBounds[Int($0)].center, eyeNow) < simd_distance(holeBounds[Int($1)].center, eyeNow) }
+            hs = Array(hs.prefix(64))
+        }
+        return [UInt32(hs.count) | (darken ? UInt32(HOLE_DARKEN) : UInt32(HOLE_SLAB))] + hs
+    }
+
+    /// The holes whose reach overlaps a box, as a draw's list (`holeList`), for the facades.
+    static func holeList(_ bounds: [AABB], overlapping b: AABB, eye: float3) -> [UInt32]? {
+        var hs: [UInt32] = []
+        for (k, hb) in bounds.enumerated() where hb.overlaps(b) { hs.append(UInt32(k)) }
+        guard !hs.isEmpty else { return nil }
+        if hs.count > 64 {
+            hs.sort { simd_distance(bounds[Int($0)].center, eye) < simd_distance(bounds[Int($1)].center, eye) }
+            hs = Array(hs.prefix(64))
+        }
+        return [UInt32(hs.count)] + hs
+    }
+
     // MARK: encoding
 
     /// What the instance shaders need to stand things on the ground as drawn: buffer 7, vertex textures 10 and 11.
@@ -914,11 +1001,30 @@ final class WorldStream {
         }
         enc.setRenderPipelineState(pCityShadow)
         enc.setVertexBytes(&vp, length: MemoryLayout<float4x4>.stride, index: 1)
+        var holed = false
         for d in shadowDraws[cascade] where d.count > 0 {
+            // A chunk drawn in full with holes in its walls: sunlight falls through them.
+            if d.lod == 0, let list = holeList(d, darken: false), let p = pCityShadowHoles, let hb = holeBuffer {
+                enc.setRenderPipelineState(p)
+                enc.setFragmentBuffer(hb, offset: 0, index: 12)
+                list.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 13) }
+                holed = true
+            } else if holed {
+                enc.setRenderPipelineState(pCityShadow)
+                holed = false
+            }
             enc.setVertexBuffer(d.mesh.vb, offset: 0, index: 0)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: d.count, indexType: .uint32, indexBuffer: d.mesh.ib, indexBufferOffset: d.start * 4)
             stats.drawCalls += 1
             stats.triangles += d.count / 3
+        }
+        if holed { enc.setRenderPipelineState(pCityShadow) }
+        // The holes' broken edges and rubble.
+        if let rim = rimMesh, rim.indexCount > 0 {
+            enc.setVertexBuffer(rim.vb, offset: 0, index: 0)
+            enc.drawIndexedPrimitives(type: .triangle, indexCount: rim.indexCount, indexType: .uint32, indexBuffer: rim.ib, indexBufferOffset: 0)
+            stats.drawCalls += 1
+            stats.triangles += rim.indexCount / 3
         }
         facades?.encodeShadow(enc, cascade: cascade, lightVP: lightVP)
         bindGround(enc)
@@ -964,11 +1070,32 @@ final class WorldStream {
             enc.setCullMode(.back)
         }
         enc.setRenderPipelineState(pCity)
+        var holed = false
         for d in sceneDraws where d.count > 0 {
+            // A chunk with holes in its walls: left out of what is drawn in full, blackened on the outsides drawn from afar.
+            if let list = holeList(d, darken: d.lod != 0), let p = pCityHoles, let hb = holeBuffer {
+                enc.setRenderPipelineState(p)
+                enc.setFragmentBuffer(hb, offset: 0, index: 12)
+                list.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 13) }
+                holed = true
+            } else if holed {
+                enc.setRenderPipelineState(pCity)
+                holed = false
+            }
             enc.setVertexBuffer(d.mesh.vb, offset: 0, index: 0)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: d.count, indexType: .uint32, indexBuffer: d.mesh.ib, indexBufferOffset: d.start * 4)
             stats.drawCalls += 1
             stats.triangles += d.count / 3
+        }
+        if holed { enc.setRenderPipelineState(pCity) }
+        // The holes' broken edges (seen from either side) and rubble.
+        if let rim = rimMesh, rim.indexCount > 0 {
+            enc.setCullMode(.none)
+            enc.setVertexBuffer(rim.vb, offset: 0, index: 0)
+            enc.drawIndexedPrimitives(type: .triangle, indexCount: rim.indexCount, indexType: .uint32, indexBuffer: rim.ib, indexBufferOffset: 0)
+            enc.setCullMode(.back)
+            stats.drawCalls += 1
+            stats.triangles += rim.indexCount / 3
         }
         if let f = facades {
             f.encodeScene(enc)

@@ -59,6 +59,13 @@ if let i = arguments.firstIndex(of: "--suit-shots"), i + 1 < arguments.count {
     SuitShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if arguments.contains("--destruction-test") {
+    exit(DestructionTest.run() ? 0 : 1)
+}
+if let i = arguments.firstIndex(of: "--destruction-shots"), i + 1 < arguments.count {
+    DestructionShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if arguments.contains("--revive-test") {
     exit(ReviveTest.run() ? 0 : 1)
 }

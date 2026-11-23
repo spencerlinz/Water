@@ -459,6 +459,10 @@ final class FacadeStream {
     let kit: FacadeKit
     private let mesher: FacadeMesher
     private var pOpaque, pShadow, pGlass: MTLRenderPipelineState!
+    /// The same where a hole has been blown in a wall (`CityDamage`): what is in it is left out.
+    private var pOpaqueHoles, pShadowHoles, pGlassHoles: MTLRenderPipelineState?
+    private var holeBuffer: MTLBuffer?
+    private var holeBounds: [AABB] = []
     private var uniforms: MTLBuffer!
 
     /// Per chunk: [unused, far, glass]; near meshes are per cell, in `cellMeshes`.
@@ -481,10 +485,12 @@ final class FacadeStream {
     private struct Draw {
         let mesh: Mesh
         let fade: SIMD4<Float>
+        /// The holes it may have in it (`WorldStream.holeList`), or nil.
+        var holes: [UInt32]? = nil
     }
     private var opaqueDraws: [Draw] = []
-    private var glassDraws: [Mesh] = []
-    private var shadowDraws: [Mesh] = []
+    private var glassDraws: [(mesh: Mesh, holes: [UInt32]?)] = []
+    private var shadowDraws: [(mesh: Mesh, holes: [UInt32]?)] = []
 
     init?(device: MTLDevice, queue cq: MTLCommandQueue, library: MTLLibrary, city: CityModel) {
         guard let set = city.facades, !set.isEmpty else { return nil }
@@ -545,7 +551,27 @@ final class FacadeStream {
         pOpaque = a
         pShadow = b
         pGlass = c
+        pOpaqueHoles = make("facade_vs", "facade_holes_fs", blend: false)
+        pGlassHoles = make("facade_vs", "facade_glass_holes_fs", blend: true)
+        if let v = library.makeFunction(name: "facade_shadow_holes_vs"), let f = library.makeFunction(name: "hole_shadow_fs") {
+            let d = MTLRenderPipelineDescriptor()
+            d.vertexFunction = v
+            d.fragmentFunction = f
+            d.depthAttachmentPixelFormat = .depth32Float
+            pShadowHoles = try? device.makeRenderPipelineState(descriptor: d)
+        }
         writeUniforms()
+    }
+
+    /// The holes blown in walls (`WorldStream.syncDamage`): their shapes for the shaders, and how far each reaches.
+    func setHoles(buffer: MTLBuffer?, bounds: [AABB]) {
+        holeBuffer = buffer
+        holeBounds = bounds
+    }
+
+    private func holes(_ b: AABB, _ eye: float3) -> [UInt32]? {
+        guard !holeBounds.isEmpty, holeBuffer != nil else { return nil }
+        return WorldStream.holeList(holeBounds, overlapping: b, eye: eye)
     }
 
     private func writeUniforms() {
@@ -667,7 +693,7 @@ final class FacadeStream {
             if !built[c][1] { wants[key(c, .far)] = d + 10 }
             lastUsed[c] = frame
             // The cells near enough for the detailed pieces.
-            var nearCells: [Mesh] = []
+            var nearCells: [Draw] = []
             var nearReady = true
             if d < nf.y {
                 for cell in 0..<cellsPer {
@@ -682,18 +708,20 @@ final class FacadeStream {
                         continue
                     }
                     guard let mesh = cellMeshes[i] else { continue }
-                    if dc < shadowReach { shadowDraws.append(mesh) }
-                    if visible(cbox, planes) { nearCells.append(mesh) }
+                    let hs = holes(cbox, eye)
+                    if dc < shadowReach { shadowDraws.append((mesh, hs)) }
+                    if visible(cbox, planes) { nearCells.append(Draw(mesh: mesh, fade: SIMD4(nf.x, nf.y, 1, 0), holes: hs)) }
                 }
             }
             guard inView else { continue }
+            let chunkHoles = holes(b, eye)
             if nearReady && !nearCells.isEmpty {
-                for mesh in nearCells { opaqueDraws.append(Draw(mesh: mesh, fade: SIMD4(nf.x, nf.y, 1, 0))) }
-                if far > nf.x, let mesh = meshes[c][1] { opaqueDraws.append(Draw(mesh: mesh, fade: SIMD4(nf.x, nf.y, 2, 0))) }
+                opaqueDraws += nearCells
+                if far > nf.x, let mesh = meshes[c][1] { opaqueDraws.append(Draw(mesh: mesh, fade: SIMD4(nf.x, nf.y, 2, 0), holes: chunkHoles)) }
             } else if let mesh = meshes[c][1] {
-                opaqueDraws.append(Draw(mesh: mesh, fade: SIMD4(0, 1, 0, 0)))
+                opaqueDraws.append(Draw(mesh: mesh, fade: SIMD4(0, 1, 0, 0), holes: chunkHoles))
             }
-            if let mesh = meshes[c][2] { glassDraws.append(mesh) }
+            if let mesh = meshes[c][2] { glassDraws.append((mesh, chunkHoles)) }
         }
         lock.lock()
         pending = wants.filter { !inFlight.contains($0.key) }
@@ -737,7 +765,17 @@ final class FacadeStream {
         var vp = lightVP
         enc.setRenderPipelineState(pShadow)
         enc.setVertexBytes(&vp, length: MemoryLayout<float4x4>.stride, index: 1)
-        for m in shadowDraws {
+        var holed = false
+        for (m, hs) in shadowDraws {
+            if let hs, let p = pShadowHoles, let hb = holeBuffer {
+                enc.setRenderPipelineState(p)
+                enc.setFragmentBuffer(hb, offset: 0, index: 12)
+                hs.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 13) }
+                holed = true
+            } else if holed {
+                enc.setRenderPipelineState(pShadow)
+                holed = false
+            }
             enc.setVertexBuffer(m.vb, offset: 0, index: 0)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: m.indexCount, indexType: .uint32, indexBuffer: m.ib, indexBufferOffset: 0)
             stats.drawCalls += 1
@@ -757,7 +795,17 @@ final class FacadeStream {
         enc.setFragmentTexture(kit.albedo, index: 8)
         enc.setFragmentTexture(kit.normal, index: 9)
         enc.setFragmentTexture(kit.arm, index: 10)
+        var holed = false
         for d in opaqueDraws {
+            if let hs = d.holes, let p = pOpaqueHoles, let hb = holeBuffer {
+                enc.setRenderPipelineState(p)
+                enc.setFragmentBuffer(hb, offset: 0, index: 12)
+                hs.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 13) }
+                holed = true
+            } else if holed {
+                enc.setRenderPipelineState(pOpaque)
+                holed = false
+            }
             var fade = d.fade
             enc.setFragmentBytes(&fade, length: 16, index: 5)
             enc.setVertexBuffer(d.mesh.vb, offset: 0, index: 0)
@@ -774,7 +822,17 @@ final class FacadeStream {
         enc.setCullMode(.none)
         enc.setFragmentBuffer(cityUniforms, offset: 0, index: 3)
         enc.setFragmentBuffer(uniforms, offset: 0, index: 6)
-        for m in glassDraws {
+        var holed = false
+        for (m, hs) in glassDraws {
+            if let hs, let p = pGlassHoles, let hb = holeBuffer {
+                enc.setRenderPipelineState(p)
+                enc.setFragmentBuffer(hb, offset: 0, index: 12)
+                hs.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 13) }
+                holed = true
+            } else if holed {
+                enc.setRenderPipelineState(pGlass)
+                holed = false
+            }
             enc.setVertexBuffer(m.vb, offset: 0, index: 0)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: m.indexCount, indexType: .uint32, indexBuffer: m.ib, indexBufferOffset: 0)
             stats.drawCalls += 1

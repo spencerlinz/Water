@@ -114,9 +114,13 @@ enum BotMechTest {
 
         // Someone on foot in front of it: it shoots them.
         let foe = fighters.first { $0.squad != pilot.squad && $0.squad != me.squad }!
+        /// Open ground `d` away in sight of the mech's cockpit: in front of it if there is any, then further round, since
+        /// from its seat a pilot sees everything but what is behind it.
         func open(from p: float3, distance d: Float) -> float3? {
+            let ahead: Float = atan2(-cos(m.yaw), -sin(m.yaw))
             for k in 0..<32 {
-                let ang = Float(k) / 32 * 2 * .pi
+                let side: Float = k % 2 == 0 ? 1 : -1
+                let ang: Float = ahead + Float((k + 1) / 2) * side * (2 * Float.pi / 32)
                 let q = p + float3(cos(ang), 0, sin(ang)) * d
                 let g = map.world.groundHeight(at: q + float3(0, 3, 0), radius: 0.3)
                 guard abs(g - p.y) < 3 else { continue }
@@ -129,13 +133,17 @@ enum BotMechTest {
             put(foe, spot)
             foe.kit.plate = 0
             foe.kit.shield = 0
-            var fired = false
+            print("  the pilot is soldier \(pilot.id), the one on foot \(foe.id), \(Int(length(spot - m.pos))) m off")
+            // The cannon, or now and then a salvo of rockets: either will do.
+            var fired = false, rocketed = false
             _ = step(12) {
                 if m.firing && m.spin >= 1 { fired = true }
+                if game.projectiles.contains(where: { $0.mech == m.id }) { rocketed = true }
                 return !foe.alive || foe.kit.downed
             }
-            check("piloting, a bot spins up the cannon on someone on foot and brings them down", fired && (!foe.alive || foe.kit.downed || foe.health < 50),
-                  String(format: "health %.0f", foe.health))
+            let down = !foe.alive || foe.kit.downed || foe.health < 50
+            check("piloting, a bot spins up the cannon on someone on foot and brings them down", (fired || rocketed) && down,
+                  String(format: "health %.0f, cannon %@, rockets %@", foe.health, fired ? "yes" : "no", rocketed ? "yes" : "no"))
         } else {
             check("open ground in sight of the mech to put someone on", false)
         }

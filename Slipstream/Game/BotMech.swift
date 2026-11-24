@@ -35,6 +35,9 @@ struct MechMind {
     var usePulse = false
     var swordT: Float = 0
     var shopPause: Float = 0
+    /// The yaw and pitch that were on whoever it's fighting last step (`trackedID`), to swing its aim with them.
+    var tracked: float2?
+    var trackedID = -1
 }
 
 extension BotBrain {
@@ -58,6 +61,7 @@ extension BotBrain {
         let sword = m.features.contains(.sword)
         let me2 = float2(m.pos.x, m.pos.z)
         let foe: Soldier? = hasLOS && target?.alive == true ? target : nil
+        if foe == nil { mind.tracked = nil }
         func flat(_ p: float3) -> Float { length(float2(p.x, p.z) - me2) }
 
         // Where to go: inside the ring first; over a squadmate who is down; into range of whoever it's fighting, and
@@ -156,21 +160,34 @@ extension BotBrain {
             // On a mech, its hull; on someone on foot, their chest.
             let point = g.mech(piloting: t).map { $0.shownPos + float3(0, Mech.hipHeight + Mech.waist + 0.9 * Mech.size, 0) } ?? t.chest
             let d = length(point - m.pos)
+            // As steady as it is on foot at range in a royale: the cockpit is a steady seat, and the cannon scatters
+            // its own shells.
             aimErrT -= dt
             if aimErrT <= 0 {
                 aimErrT = randf(0.15, 0.35)
-                let amt = aim.drift * 1.5 + aim.missAtTarget / Swift.max(d, 5) + 0.004
+                let amt = Swift.max(aim.drift * 0.5, aim.missAtTarget / Swift.max(d, 5))
                 aimErr = aimErr * 0.5 + float2(randf(-amt, amt), randf(-amt, amt) * 0.6)
             }
             let want = Mech.aim(at: point, from: m, yaw: aimYaw)
+            // Tracking: as the mech strafes and they move, the line to them swings, and its aim swings with it the way a
+            // hand on the mouse would; the turn only has what's left to close.
+            if let last = mind.tracked, mind.trackedID == t.id {
+                aimYaw = wrapAngle(aimYaw + wrapAngle(want.yaw - last.x))
+                aimPitch = simd_clamp(aimPitch + want.pitch - last.y, -1.4, 1.4)
+            }
+            mind.tracked = float2(want.yaw, want.pitch)
+            mind.trackedID = t.id
             let wantYaw = want.yaw + aimErr.x, wantPitch = want.pitch + aimErr.y
             turn(toYaw: wantYaw, toPitch: wantPitch, dt: dt, rate: aim.turnRate * 0.6)
-            let tolerance = Swift.max(0.02, 2.5 / Swift.max(d, 1))
+            // On a mech's hull anywhere will do; someone on foot is a lot smaller.
+            let across: Float = t.mechID != nil ? 2.5 : 1.2
+            let tolerance: Float = Swift.max(0.015, across / Swift.max(d, 1))
             let onTarget = reaction <= 0 && abs(wrapAngle(wantYaw - aimYaw)) < tolerance && abs(wantPitch - aimPitch) < tolerance
-            // The cannon in bursts, resting before it gets too hot.
+            // The cannon in long bursts, resting a moment between: it takes six seconds of fire to overheat, and every
+            // time the trigger is let go it has to spin up again.
             if mind.burstT <= 0 {
                 mind.burstOn.toggle()
-                mind.burstT = mind.burstOn ? randf(1.2, 2.2) : randf(0.5, 1.0)
+                mind.burstT = mind.burstOn ? randf(2.0, 3.5) : randf(0.4, 0.8)
             }
             cmd.fire = onTarget && d < 260 && mind.burstOn && !m.overheated && m.heat < 0.85 && m.features.contains(.cannon)
             // Rockets: into a mech whenever they're loaded, into people now and then.
@@ -217,6 +234,13 @@ extension BotBrain {
         }
         cmd.yaw = aimYaw
         cmd.pitch = aimPitch
+        // `BOT_TRACE=<id>`: what that bot is up to in its mech, twice a second.
+        if me.id == BotBrain.traceID, Int(g.time * 60) % 30 == 0 {
+            let who: String = target.map { "\($0.id)" } ?? "nobody"
+            let range: Int = target.map { Int(length($0.pos - m.pos)) } ?? 0
+            let toGoal: String = goal.map { "\(Int(flat($0))) m off" } ?? "none"
+            print("mech bot \(me.id): target \(who) at \(range) m, seen \(hasLOS), firing \(cmd.fire), goal \(toGoal), facing \(m.yaw)")
+        }
         return cmd
     }
 

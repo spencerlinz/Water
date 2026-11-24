@@ -123,7 +123,7 @@ final class Effects {
                 }
             }
             // Its light flickers on what is round it.
-            if flame > 0.05 && Int.random(in: 0..<3) == 0 {
+            if flame > 0.05 && Int.random(in: 0..<3, using: &simRandom) == 0 {
                 addLight(p + float3(0, 1.0, 0), color: float3(9, 4.2, 1.2) * flame * randf(0.7, 1.15), radius: 9, life: 0.12)
             }
         }

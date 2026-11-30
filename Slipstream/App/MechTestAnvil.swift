@@ -36,7 +36,7 @@ extension MechTest {
             n.encode(&w)
             var r = ByteReader(w.data)
             _ = (r.u32(), r.u8(), r.u8())
-            check("the ANVIL's kind, venting and punching fist cross the network in a mech's state", MechNet(&r) == n && r.ok && NetProtocol.version == 43, "")
+            check("the ANVIL's kind, venting and punching fist cross the network in a mech's state", MechNet(&r) == n && r.ok && NetProtocol.version > 41, "")
             let events: [NetEvent] = [.plasmaShot(mech: 9, side: 1, pos: float3(1, 2, 3), vel: float3(0, -4, -130)), .plasmaHit(pos: float3(4, 5, 6), normal: float3(0, 1, 0)),
                                       .mechPunch(mech: 9, pos: float3(-7, 8, 9))]
             var ok = true

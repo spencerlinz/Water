@@ -105,8 +105,9 @@ enum KatanaTest {
         step(Katana.comboWindow + 0.2)
         step(0.02, fire)
         check("katana: after a pause it starts again at the first cut", p.katana.strike == .down, "\(String(describing: p.katana.strike))")
-        // A press during a cut: kept, and run as it ends.
-        step(0.1, fire)
+        // A press during a cut: kept, and run as it ends. (Let go first: a second click is the trigger going down again.)
+        step(0.05)
+        step(0.05, fire)
         step(Katana.Strike.down.duration)
         check("katana: a press during a cut follows on as it ends", p.katana.strike == .diagonal, "\(String(describing: p.katana.strike))")
         step(1.5)

@@ -591,12 +591,13 @@ extension ShotScene {
             let sv = normalize(cross(dir, up)) * bm.radius, tv = normalize(cross(sv, dir)) * bm.radius
             add(instance: beamMesh, at: float4x4(columns: (float4(sv, 0), float4(tv, 0), float4(d, 0), float4(bm.a, 1))), metal: bm.mat.isMetal, flags: building)
         }
-        // A tree is its drawn wood: its trunk, and its limbs thick enough to stop a bullet (`TreeTrunks`). The leaves
-        // are shot through.
+        // A tree is its drawn trunk (`TreeTrunks`), as high as the species' trunk goes and never lower than a body
+        // standing by it reaches: above that a crown is shot through, leaves and all, at a soldier's height or a mech's
+        // (which walks through trees, and would otherwise fire into the trunk it stands in).
         for t in city.trees {
             guard let trunk = (TreeSpecies(rawValue: t.kind) ?? .liveOak).trunk else { continue }
             if let wood = TreeTrunks.mesh(t), let mesh = self.mesh(wood.key, { wood.triangles }) {
-                add(instance: mesh, at: CityModel.treeMatrix(t))
+                add(instance: mesh, at: CityModel.treeMatrix(t), clipTop: Swift.max(trunk.height, TreeTrunks.shotAbove / Swift.max(t.scale, 0.1)))
                 continue
             }
             let r = trunk.radius * t.scale, h = trunk.height * t.scale

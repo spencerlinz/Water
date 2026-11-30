@@ -569,6 +569,7 @@ final class CityModel {
 
     /// Sorts everything into chunks by where its middle is. Call once, when everything has been added.
     func finalize() {
+        clearParkedCars()
         let n = chunksPerSide * chunksPerSide
         func sortInto<T>(_ list: inout [T], key: (T) -> Int) -> [Range<Int>] {
             var counts = [Int](repeating: 0, count: n + 1)
@@ -603,6 +604,41 @@ final class CityModel {
             for p in props[c.props] { grow(p.position - 3, p.position + 3) }
             return c
         }
+    }
+
+    /// Takes away a tree planted where a car was already parked: a yard's juniper growing up through a sedan's roof.
+    /// Drawn, it went through the car; colliding as it is drawn (`TreeTrunks`), its trunk stood over the car's roof.
+    private func clearParkedCars() {
+        var cars: [SIMD2<Int32>: [Int]] = [:]
+        func key(_ x: Float, _ z: Float) -> SIMD2<Int32> { SIMD2(Int32((x / 16).rounded(.down)), Int32((z / 16).rounded(.down))) }
+        for (i, p) in props.enumerated() where p.walk == nil && propModels[Int(p.model)].hasPrefix("veh_") {
+            cars[key(p.position.x, p.position.z), default: []].append(i)
+        }
+        guard !cars.isEmpty else { return }
+        var shapes: [Int: (bounds: AABB, inside: (float3) -> Bool)] = [:]
+        let before = trees.count
+        trees.removeAll { t in
+            guard let trunk = TreeSpecies(rawValue: t.kind)?.trunk else { return false }
+            let r = trunk.radius * t.scale
+            let k = key(t.position.x, t.position.z)
+            for dx in Int32(-1)...Int32(1) {
+                for dz in Int32(-1)...Int32(1) {
+                    for i in cars[k &+ SIMD2(dx, dz)] ?? [] {
+                        if shapes[i] == nil { shapes[i] = drawnProp(i) }
+                        guard let car = shapes[i], t.position.x + r > car.bounds.min.x, t.position.x - r < car.bounds.max.x,
+                              t.position.z + r > car.bounds.min.z, t.position.z - r < car.bounds.max.z else { continue }
+                        // Its trunk, round its middle, half way up the car.
+                        let y = (car.bounds.min.y + car.bounds.max.y) * 0.5
+                        for a in 0..<9 {
+                            let q = a == 8 ? float2.zero : float2(cos(Float(a) * .pi / 4), sin(Float(a) * .pi / 4)) * r
+                            if car.inside(float3(t.position.x + q.x, y, t.position.z + q.y)) { return true }
+                        }
+                    }
+                }
+            }
+            return false
+        }
+        if trees.count < before { print("city: \(before - trees.count) trees planted in parked cars taken away") }
     }
 
     static func treeHeight(_ t: CityTree) -> Float {

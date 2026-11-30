@@ -13,7 +13,8 @@ import simd
 ///
 /// - People bump into each stem as the outline wrapped round its cross-sections over the height of a body
 ///   (`boxes(_:)`), its sides as rows of boxes (`World.boxes(of:)`).
-/// - Bullets strike the drawn triangles of the stems and of every limb thick enough to stop one (`mesh(_:)`).
+/// - Bullets strike the drawn triangles of the stems (`mesh(_:)`), as high as the species' trunk goes and at least
+///   `shotAbove`. Leaves, the limbs once they have spread out from the middle, and the crown above are shot through.
 enum TreeTrunks {
     /// One cross-section of a stem, in the model's own frame (before the tree's turn and size).
     struct Ring {
@@ -31,7 +32,10 @@ enum TreeTrunks {
         var name: String
         /// Each stem's cross-sections from the bottom up.
         var stems: [[Ring]]
-        /// The drawn triangles of the stems and of the limbs thick enough to stop a bullet, in the model's frame.
+        /// Whether each stem forked from another (a limb, or one of a vase's stems), or stood on its own from low down (a
+        /// trunk, though it may only be found some way up, over roots or the tufts round a palm's foot).
+        var forked: [Bool]
+        /// The drawn triangles of the stems, in the model's frame: what a bullet strikes.
         var wood: [ShapeReader.Tri]
     }
 
@@ -48,11 +52,14 @@ enum TreeTrunks {
     /// A stem starts this low on its model or lower, or forks from one that did.
     static let startBelow: Float = 2.6
     /// What people bump into: the stems over the height of a body (above the root flare at the foot, which only the
-    /// feet would touch), the ones that leave the ground or fork below the waist. A limb forking higher is passed
-    /// under or through, like the leaves.
+    /// feet would touch): each that stands on its own, and those that fork from one at knee height or lower (a crepe
+    /// myrtle's vase). A limb forking higher is passed under or through, like the leaves: a live oak's, spreading over a
+    /// car parked under it, was a wall over the car's roof.
     static let bodyLow: Float = 0.3
     static let bodyHigh: Float = Body.standHeight + 0.1
-    static let forkBelow: Float = 1.0
+    /// Bullets meet a trunk at least this high above its foot (in metres), over a body's head.
+    static let shotAbove: Float = 2.4
+    static let forkBelow: Float = 0.5
 
     // MARK: the models the vegetation draws
 
@@ -102,9 +109,8 @@ enum TreeTrunks {
         }
         lock.unlock()
         let (wood, all) = read(relative)
-        // A model that marks no wood (a scan, all of it leaf cards to the shader) is cut whole, and only its stems are
-        // wood: a thick enough piece of it elsewhere is as likely a clump of leaves.
-        let s = wood.isEmpty ? fit(relative, all, limbs: false, least: minLooseArea) : fit(relative, wood, limbs: true, least: minArea)
+        // A model that marks no wood (a scan, all of it leaf cards to the shader) is cut whole.
+        let s = wood.isEmpty ? fit(relative, all, least: minLooseArea) : fit(relative, wood, least: minArea)
         lock.lock()
         cache[relative] = s
         lock.unlock()
@@ -128,8 +134,8 @@ enum TreeTrunks {
         guard let shape = shape(t) else { return [] }
         let m = CityModel.treeMatrix(t)
         var stems: [(outline: [float2], from: Float)] = []
-        for stem in shape.stems {
-            guard let first = stem.first, first.y * t.scale <= forkBelow else { continue }
+        for (k, stem) in shape.stems.enumerated() {
+            guard let first = stem.first, !shape.forked[k] || first.y * t.scale <= forkBelow else { continue }
             var pts: [float2] = []
             for r in stem {
                 let y = r.y * t.scale
@@ -205,10 +211,9 @@ enum TreeTrunks {
     // MARK: fitting
 
     /// Cuts a model's triangles across every `step` of its height and follows its stems up (see the type's comment),
-    /// counting cross-sections of `least` area or more. With `limbs`, every one of those is wood a bullet meets, wherever
-    /// it is; otherwise only the stems'.
-    static func fit(_ name: String, _ tris: [ShapeReader.Tri], limbs: Bool, least: Float) -> Shape {
-        guard !tris.isEmpty else { return Shape(name: name, stems: [], wood: []) }
+    /// counting cross-sections of `least` area or more.
+    static func fit(_ name: String, _ tris: [ShapeReader.Tri], least: Float) -> Shape {
+        guard !tris.isEmpty else { return Shape(name: name, stems: [], forked: [], wood: []) }
         var top: Float = 0
         for t in tris { top = Swift.max(top, t.0.y, t.1.y, t.2.y) }
         let count = Swift.max(1, Int((top / step).rounded(.up)))
@@ -220,6 +225,7 @@ enum TreeTrunks {
             if k0 <= k1 { for k in k0...k1 { crossing[k].append(Int32(i)) } }
         }
         var stems: [[Ring]] = []
+        var forked: [Bool] = []
         var growing: [Int] = []
         var isWood = [Bool](repeating: false, count: tris.count)
         // Each cut's stem cross-sections.
@@ -253,19 +259,22 @@ enum TreeTrunks {
                         stem = true
                     } else if !under.isEmpty || y <= startBelow {
                         stems.append([ring])
+                        forked.append(!under.isEmpty)
                         next.append(stems.count - 1)
                         stem = true
                     }
                 }
                 if stem { stemRings[k].append(ring) }
-                if stem || limbs { for i in crossed { isWood[Int(i)] = true } }
+                if stem { for i in crossed { isWood[Int(i)] = true } }
             }
             growing = next
         }
         // A stem of one or two cross-sections is a knot or a stray piece, not a trunk.
-        stems = stems.filter { $0.count >= 3 }
-        // What bullets meet: the triangles that made up a stem or a thick limb, and those lying wholly between two cuts
-        // beside them (a short triangle no cut crosses).
+        let kept = stems.indices.filter { stems[$0].count >= 3 }
+        forked = kept.map { forked[$0] }
+        stems = kept.map { stems[$0] }
+        // What bullets meet: the triangles that made up a stem, and those lying wholly between two cuts beside one (a
+        // short triangle no cut crosses).
         var wood: [ShapeReader.Tri] = []
         for (i, t) in tris.enumerated() {
             if isWood[i] {
@@ -281,7 +290,7 @@ enum TreeTrunks {
             }
             if near { wood.append(t) }
         }
-        return Shape(name: name, stems: stems, wood: wood)
+        return Shape(name: name, stems: stems, forked: forked, wood: wood)
     }
 
     /// Near enough the tree's middle to be its trunk: its middle within `gate`, or its outline round or near the middle.

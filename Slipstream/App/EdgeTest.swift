@@ -88,6 +88,8 @@ enum EdgeTest {
         var bounceWrong = 0
         var bounceBoth = 0
         var examples: [(from: float3, to: float3, what: String)] = []
+        /// Bullets through drawn bark: where, which tree.
+        var throughAt: [(from: float3, dir: float3, drawn: Float, tree: Int)] = []
     }
 
     static let ledge: Float = 0.35
@@ -154,23 +156,50 @@ enum EdgeTest {
         let t4 = Date()
         let trays = trunkRays(map, perSpecies: 120)
         print(String(format: "\n== Shots and sight at trunks: %d rays at and beside the bark (tested in %.1f s) ==", trays.rays, Date().timeIntervalSince(t4)))
-        print("  bullets: stopped by air \(trays.shotAir) (\(pct(trays.shotAir, trays.rays))), through drawn bark \(trays.shotThrough) (\(pct(trays.shotThrough, trays.rays)))")
-        print("  sight and grenades (collision): stopped by air \(trays.sightAir) (\(pct(trays.sightAir, trays.rays))), through drawn bark \(trays.sightThrough) (\(pct(trays.sightThrough, trays.rays)))")
-        print("  grenades off the wrong face: \(trays.bounceWrong) of \(trays.bounceBoth) hits (\(pct(trays.bounceWrong, trays.bounceBoth)))")
+        print("  the shot scene (bullets and rockets; now grenades, bots' sight and blasts too): stopped by air \(trays.shotAir) (\(pct(trays.shotAir, trays.rays))), through drawn bark \(trays.shotThrough) (\(pct(trays.shotThrough, trays.rays)))")
+        print("  the collision (bodies; before, grenades, bots' sight and blasts as well): stopped by air \(trays.sightAir) (\(pct(trays.sightAir, trays.rays))), through drawn bark \(trays.sightThrough) (\(pct(trays.sightThrough, trays.rays)))")
+        print("  off the collision, a grenade would bounce off the wrong face: \(trays.bounceWrong) of \(trays.bounceBoth) hits (\(pct(trays.bounceWrong, trays.bounceBoth)))")
+        for e in trays.throughAt.prefix(6) {
+            let shot = map.world.shotCast(origin: e.from, dir: e.dir, maxT: e.drawn + 3)
+            let at = e.from + e.dir * e.drawn
+            let model = map.city.flatMap { TreeTrunks.model($0.trees[e.tree]) } ?? "?"
+            print(String(format: "    a bullet through the bark at (%.2f, %.2f, %.2f), %.2f m along: it meets something at %.2f m (tree %d, ", at.x, at.y, at.z,
+                         e.drawn, shot?.t ?? -1, e.tree) + model + ")")
+        }
 
         let t5 = Date()
         let crays = cornerRays(map, buildings: 400)
         print(String(format: "\n== Shots and sight grazing building corners: %d rays (tested in %.1f s) ==", crays.rays, Date().timeIntervalSince(t5)))
-        print("  sight and grenades (collision) against what is drawn: stopped by air \(crays.sightAir) (\(pct(crays.sightAir, crays.rays))), through something drawn \(crays.sightThrough) (\(pct(crays.sightThrough, crays.rays)))")
-        print("  grenades off the wrong face: \(crays.bounceWrong) of \(crays.bounceBoth) hits (\(pct(crays.bounceWrong, crays.bounceBoth)))")
+        print("  the collision against what is drawn (which bullets strike): stopped by air \(crays.sightAir) (\(pct(crays.sightAir, crays.rays))), through something drawn \(crays.sightThrough) (\(pct(crays.sightThrough, crays.rays)))")
+        print("  off the collision, a grenade would bounce off the wrong face: \(crays.bounceWrong) of \(crays.bounceBoth) hits (\(pct(crays.bounceWrong, crays.bounceBoth)))")
         if let scene = map.world.shots {
             let t6 = Date()
             let r = ShotReport.compare(map, scene, count: 20000, build: 0)
             let kinds = Dictionary(grouping: r.walls, by: \.what).map { ($0.key, $0.value.count) }.sorted { $0.1 > $1.1 }
-            print(String(format: "  all over the map, %d rays from where people stand: sight blocked by air %.2f%%, sight through something drawn %.2f%% (tested in %.1f s)",
+            print(String(format: "  all over the map, %d rays from where people stand, the collision against what is drawn: stopped by air %.2f%%, through something drawn %.2f%% (tested in %.1f s)",
                          r.rays, 100 * Double(r.walls.count) / Double(Swift.max(r.rays, 1)), 100 * Double(r.through.count) / Double(Swift.max(r.rays, 1)),
                          Date().timeIntervalSince(t6)))
             print("    blocked by: " + kinds.prefix(6).map { "\($0.0) \($0.1)" }.joined(separator: ", "))
+            print(String(format: "    a ray costs %.1f us on the collision, %.1f us on what is drawn", r.collisionMicros, r.drawnMicros))
+        }
+
+        // Parked cars with collision just over their roofs that isn't theirs (`--feature-test` counts them).
+        let cars = carsUnder(map)
+        if !cars.isEmpty {
+            print("\n== Parked cars with collision 20 to 30 cm over their roof: \(cars.count) ==")
+            let names = ["box", "city box", "facade trim", "city prop", "tree", "beam"]
+            for c in cars.prefix(6) {
+                let what = c.tags.map { Int($0) < names.count ? names[Int($0)] : "solid" }.joined(separator: ", ")
+                var line = String(format: "  at (%.1f, %.1f, %.1f): ", c.at.x, c.at.y, c.at.z) + what
+                // The trees by it: which, how far, and how far their trunks reach.
+                for t in map.city?.trees ?? [] where length(float2(t.position.x - c.at.x, t.position.z - c.at.z)) < 4 {
+                    var reach: Float = 0
+                    for o in TreeTrunks.footprint(t) { for q in o.outline { reach = Swift.max(reach, length(q - float2(t.position.x, t.position.z))) } }
+                    let model = ((TreeTrunks.model(t) ?? "?") as NSString).lastPathComponent
+                    line += String(format: "; %@ %.1f m off, its trunk reaching %.2f m", model, length(float2(t.position.x - c.at.x, t.position.z - c.at.z)), reach)
+                }
+                print(line)
+            }
         }
 
         print("\n== Checks ==")
@@ -187,6 +216,43 @@ enum EdgeTest {
         check("bullets meet the bark as drawn", (trays.shotAir + trays.shotThrough) * 100 <= Swift.max(trays.rays, 1), "\(trays.shotAir + trays.shotThrough) of \(trays.rays) rays disagree")
         print(failures == 0 ? "\nAll edge checks passed." : "\n\(failures) edge check(s) failed.")
         return failures == 0
+    }
+
+    /// The parked cars `LeakReport.walledCars` finds collision over (20 to 30 cm above the roof, nothing of the car
+    /// drawn near it): where, and what that collision is part of (`SolidTag`).
+    static func carsUnder(_ map: GameMap) -> [(at: float3, tags: [UInt8])] {
+        guard let city = map.city else { return [] }
+        let world = map.world
+        let low = ["veh_sedan", "veh_hatchback", "veh_taxi", "veh_police", "veh_sports"]
+        var out: [(at: float3, tags: [UInt8])] = []
+        for i in city.props.indices {
+            let name = city.propModels[Int(city.props[i].model)]
+            guard low.contains(where: { name.hasPrefix($0) }), let d = city.drawnProp(i) else { continue }
+            var columns = 0, blocked = 0
+            var tags = Set<UInt8>()
+            var x = d.bounds.min.x + 0.1
+            while x < d.bounds.max.x {
+                var z = d.bounds.min.z + 0.1
+                while z < d.bounds.max.z {
+                    var y = d.bounds.max.y + 0.05
+                    while y > d.bounds.min.y && !d.inside(float3(x, y, z)) { y -= 0.04 }
+                    if y > d.bounds.min.y + 0.3 {
+                        columns += 1
+                        let probe = AABB(min: float3(x - 0.02, y + 0.2, z - 0.02), max: float3(x + 0.02, y + 0.3, z + 0.02))
+                        if world.overlaps(probe) && !d.inside(float3(x, y + 0.25, z)) {
+                            blocked += 1
+                            world.eachSolidIndex(x0: probe.min.x, x1: probe.max.x, z0: probe.min.z, z1: probe.max.z) { k in
+                                if world.solids[k].overlaps(probe) { tags.insert(world.solidTags[k]) }
+                            }
+                        }
+                    }
+                    z += 0.2
+                }
+                x += 0.2
+            }
+            if columns > 0 && blocked * 10 > columns { out.append((city.props[i].position, tags.sorted())) }
+        }
+        return out
     }
 
     /// The shot scene of a big map is built in the background: wait for it.
@@ -287,15 +353,21 @@ enum EdgeTest {
     static func blocker(_ world: World, _ s: Soldier, along: float3, out: float3, face: Float) -> (what: String, proud: Float, top: Float, box: AABB)? {
         let b = s.box
         let reach: Float = 0.08
+        // Ahead of the body, and in its way: not what it is only touching beside it (the wall it slides along) or
+        // standing on.
+        let side = float3(abs(out.x), 0, abs(out.z)) * 0.003
         var probe = b
-        probe.min = probe.min + simd_min(along * reach, .zero) + float3(-0.01, 0.03, -0.01)
-        probe.max = probe.max + simd_max(along * reach, .zero) + float3(0.01, 0, 0.01)
+        probe.min = probe.min + simd_min(along * reach, .zero) + side + float3(0, 0.03, 0)
+        probe.max = probe.max + simd_max(along * reach, .zero) - side
+        let front = along.x + along.z > 0 ? dot(b.max, along) : -dot(b.min, along)
         var best: (Float, Int)?
         world.eachSolidIndex(x0: probe.min.x, x1: probe.max.x, z0: probe.min.z, z1: probe.max.z) { i in
             let o = world.solids[i]
             guard o.overlaps(probe) else { return }
             // How far ahead of the body's leading face it starts.
-            let ahead = along.x + along.z > 0 ? dot(o.min, along) - dot(b.max, along) : dot(b.min, along) - dot(o.max, along)
+            let start = along.x + along.z > 0 ? dot(o.min, along) : -dot(o.max, along)
+            let ahead = start - front
+            guard ahead > -0.02 else { return }
             if best == nil || ahead < best!.0 { best = (ahead, i) }
         }
         guard let found = best else { return nil }
@@ -330,6 +402,7 @@ enum EdgeTest {
                 result.runs += 1
                 var speeds: [Float] = []
                 var stopped = false
+                var slowFor: Float = 0
                 var lastAlong = dot(rig.s.pos, f.along)
                 var ended = false
                 var time: Float = 0
@@ -348,13 +421,19 @@ enum EdgeTest {
                         return true
                     }
                     if along - dot(f.start, f.along) >= to { return true }
-                    // A dead stop: once up to speed, the body barely moving along the face.
-                    if time > 0.6 && speed < 0.8 && !stopped {
+                    // A dead stop: once up to speed, the body barely moving along the face for a fifth of a second (a
+                    // moment's slowing as it glances round something is not one).
+                    slowFor = speed < 0.8 ? slowFor + 1 / 60 : 0
+                    if time > 0.6 && slowFor >= 0.2 && !stopped {
                         stopped = true
                         if let b = blocker(world, rig.s, along: f.along, out: f.out, face: f.face) {
                             pending.append(Stop(at: rig.s.pos, along: f.along, out: f.out, what: b.what, proud: b.proud, top: b.top, box: b.box, yaw: yaw))
                         } else {
-                            pending.append(Stop(at: rig.s.pos, along: f.along, out: f.out, what: "nothing found", proud: 0, top: 0, box: rig.s.box, yaw: yaw))
+                            // Nothing solid ahead: a bank too steep to walk up, or a stop the probe can't name.
+                            let p = rig.s.pos
+                            let bank = world.terrain.map { !$0.walkable(from: p, to: p + f.along * 0.2) } ?? false
+                            pending.append(Stop(at: p, along: f.along, out: f.out, what: bank ? "the ground, too steep" : "nothing found", proud: bank ? 1 : 0,
+                                                top: 0, box: rig.s.box, yaw: yaw))
                         }
                     } else if speed > 2.5 {
                         stopped = false
@@ -445,6 +524,57 @@ enum EdgeTest {
         return out
     }
 
+    /// Every tree's neighbours within `range`, by where they stand: for telling which tree something belongs to.
+    final class Neighbours {
+        let city: CityModel
+        let range: Float
+        var cells: [SIMD2<Int32>: [Int]] = [:]
+
+        init(_ city: CityModel, range: Float = 8) {
+            self.city = city
+            self.range = range
+            for (i, t) in city.trees.enumerated() { cells[key(t.position.x, t.position.z), default: []].append(i) }
+        }
+
+        func key(_ x: Float, _ z: Float) -> SIMD2<Int32> { SIMD2(Int32((x / range).rounded(.down)), Int32((z / range).rounded(.down))) }
+
+        /// The trees standing within `range` of tree `i`, but not it.
+        func near(_ i: Int) -> [float2] {
+            let p = city.trees[i].position
+            let k = key(p.x, p.z)
+            var out: [float2] = []
+            for dx in Int32(-1)...Int32(1) {
+                for dz in Int32(-1)...Int32(1) {
+                    for j in cells[k &+ SIMD2(dx, dz)] ?? [] where j != i {
+                        let q = city.trees[j].position
+                        if length(float2(q.x - p.x, q.z - p.z)) <= range { out.append(float2(q.x, q.z)) }
+                    }
+                }
+            }
+            return out
+        }
+    }
+
+    /// Whether a point is this tree's rather than a neighbour's: nearer its middle than any other's.
+    static func ours(_ q: float2, _ c: float2, _ others: [float2]) -> Bool {
+        let d = length(q - c)
+        return !others.contains { length(q - $0) < d }
+    }
+
+    /// What stopped a body (its box) at a tree: true when it is up against this tree's trunk, false when against
+    /// another's or something else, nil when against nothing.
+    static func stoppedBy(_ world: World, _ body: AABB, _ c: float2, _ others: [float2]) -> Bool? {
+        let probe = AABB(min: body.min + float3(-0.04, 0.05, -0.04), max: body.max + float3(0.04, 0, 0.04))
+        var any = false, mine = false
+        world.eachSolidIndex(x0: probe.min.x, x1: probe.max.x, z0: probe.min.z, z1: probe.max.z) { i in
+            let o = world.solids[i]
+            guard o.overlaps(probe) else { return }
+            any = true
+            if world.solidTags[i] == SolidTag.tree && ours(float2(o.center.x, o.center.z), c, others) { mine = true }
+        }
+        return any ? mine : nil
+    }
+
     /// How far apart a body's footprint (centred on `p`) and a convex outline are: the most they are apart along any of
     /// their sides' directions. Negative when they overlap: by how much, along the shallowest way out.
     static func separation(_ p: float3, _ half: Float, _ outline: [float2]) -> Float {
@@ -483,10 +613,12 @@ enum EdgeTest {
         guard let city = game.map.city else { return Trunks() }
         let rig = MoveTest.Rig(game: game, dt: 1 / 60)
         var result = Trunks()
+        let neighbours = Neighbours(city)
         for ti in sampleTrees(city, perSpecies: perSpecies) {
             let t = city.trees[ti]
             let outlines = TreeTrunks.footprint(t).map(\.outline)
             guard !outlines.isEmpty, let kind = TreeSpecies(rawValue: t.kind) else { continue }
+            let others = neighbours.near(ti)
             let c = float2(t.position.x, t.position.z)
             var reach: Float = 0
             for o in outlines { for q in o { reach = Swift.max(reach, length(q - c)) } }
@@ -501,9 +633,8 @@ enum EdgeTest {
                 rig.place(start + float3(0, 0.6, 0), yaw: yaw)
                 if abs(rig.s.pos.y - t.position.y) < 0.5 && !world.overlaps(rig.s.box) {
                     rig.run(1.4) { _ in MoveTest.command(yaw: yaw, forward: 1, sprint: true) }
-                    let flat = float2(rig.s.pos.x, rig.s.pos.z) - c
-                    // Stopped by something else on the way: not this trunk's doing.
-                    if length(flat) < reach + 0.9 {
+                    // Stopped by this trunk: not by a neighbour's, a rock or a bank on the way.
+                    if stoppedBy(world, rig.s.box, c, others) == true {
                         let gap = nearestBark(rig.s.pos, outlines)
                         result.head.append(TrunkRun(tree: ti, at: rig.s.pos, gap: gap))
                         var e = result.bySpecies[kind.name] ?? (0, 0, 0, 0)
@@ -528,8 +659,7 @@ enum EdgeTest {
                         got = dot(rig.s.pos - t.position, d) > reach + 0.8
                         return got
                     }) { _ in MoveTest.command(yaw: yaw, forward: 1, sprint: true) }
-                    let flat = float2(rig.s.pos.x, rig.s.pos.z) - c
-                    if !got && length(flat) > reach + 1.2 { continue }
+                    if !got && stoppedBy(world, rig.s.box, c, others) != true { continue }
                     if clear {
                         result.clearRuns += 1
                         if !got { result.clearStopped.append(TrunkRun(tree: ti, at: rig.s.pos, gap: nearestBark(rig.s.pos, outlines))) }
@@ -568,9 +698,11 @@ enum EdgeTest {
         let world = map.world
         guard let city = map.city else { return Rays() }
         var result = Rays()
+        let neighbours = Neighbours(city)
         for ti in sampleTrees(city, perSpecies: perSpecies) {
             let t = city.trees[ti]
             guard let mesh = TreeTrunks.mesh(t) else { continue }
+            let others = neighbours.near(ti)
             let outlines = TreeTrunks.footprint(t).map(\.outline)
             let c = float2(t.position.x, t.position.z)
             var reach: Float = 0.3
@@ -603,11 +735,20 @@ enum EdgeTest {
                         if dot(drawnN, d) > 0 { drawnN = -drawnN }
                         let shot = world.shotCast(origin: o, dir: d, maxT: maxT)
                         let sight = world.raycast(origin: o, dir: d, maxT: maxT)
-                        // Only what happens at this tree: something else nearer (a wall, another tree) leaves the ray out.
+                        // Only what happens at this tree's trunk: within its reach, nearer it than any other tree, and
+                        // not the ground. Anything else nearer (a wall, a neighbour, a limb spread far out, a bank)
+                        // leaves the ray out.
+                        func zone(_ p: float3) -> Bool {
+                            let q = float2(p.x, p.z)
+                            return length(q - c) <= reach + 0.5 && ours(q, c, others)
+                        }
                         func atTree(_ r: RayHit?) -> Float? {
-                            guard let r else { return nil }
-                            let q = float2(r.position.x, r.position.z) - c
-                            return length(q) <= reach + 0.5 ? r.t : nil
+                            guard let r, zone(r.position), r.normal.y < 0.7 else { return nil }
+                            return r.t
+                        }
+                        if let td = drawn, !zone(o + d * td) {
+                            if td < (shot?.t ?? maxT) + 0.1 { continue }
+                            drawn = nil
                         }
                         if let s = shot, atTree(shot) == nil, s.t < (drawn ?? maxT) - 0.1 { continue }
                         if let s = sight, atTree(sight) == nil, s.t < (drawn ?? maxT) - 0.1 { continue }
@@ -615,8 +756,14 @@ enum EdgeTest {
                         let ts = atTree(shot), tc = atTree(sight)
                         var ok = true
                         if let td = drawn {
-                            if let s = ts { if s < td - 0.08 { result.shotAir += 1; ok = false } else if s > td + 0.08 { result.shotThrough += 1; ok = false } }
-                            else { result.shotThrough += 1; ok = false }
+                            var through = false
+                            if let s = ts { if s < td - 0.08 { result.shotAir += 1; ok = false } else if s > td + 0.08 { through = true } }
+                            else { through = true }
+                            if through {
+                                result.shotThrough += 1
+                                ok = false
+                                if result.throughAt.count < 12 { result.throughAt.append((o, d, td, ti)) }
+                            }
                             if let s = tc { if s < td - 0.08 { result.sightAir += 1; ok = false } else if s > td + 0.08 { result.sightThrough += 1; ok = false } }
                             else { result.sightThrough += 1; ok = false }
                             if let s = tc, let n = sight?.normal, abs(s - td) <= 0.1 {

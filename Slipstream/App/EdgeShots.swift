@@ -101,23 +101,34 @@ enum EdgeShots {
     static func find(_ game: Game, _ city: CityModel) -> [Place] {
         let world = game.world
         var out: [Place] = []
-        // A tree of each kind (and each drawn model of the cypress), from where the trunk can be seen whole.
+        // A tree of each kind (and each drawn model of the cypress, which differ most), on level ground, from where its
+        // trunk can be seen whole.
         var shown = Set<String>()
         var count = 0
-        for ti in EdgeTest.sampleTrees(city, perSpecies: 60) {
+        // Level ground first; a kind that only grows on banks (the cypress, by the water) on whatever it stands on.
+        let trees = EdgeTest.sampleTrees(city, perSpecies: 200)
+        for (pass, ti) in (trees.map { (0, $0) } + trees.map { (1, $0) }) {
             let t = city.trees[ti]
-            guard let kind = TreeSpecies(rawValue: t.kind), let model = TreeTrunks.model(t), !shown.contains(model) else { continue }
+            guard let kind = TreeSpecies(rawValue: t.kind), let model = TreeTrunks.model(t) else { continue }
+            let key = kind == .cypress ? model : kind.name
+            guard !shown.contains(key) else { continue }
             let outlines = TreeTrunks.footprint(t).map(\.outline)
             guard !outlines.isEmpty else { continue }
             let c = float2(t.position.x, t.position.z)
             var reach: Float = 0
             for o in outlines { for q in o { reach = Swift.max(reach, length(q - c)) } }
+            let level = (0..<8).allSatisfy { k -> Bool in
+                let a = Float(k) * .pi / 4
+                let q = t.position + float3(cos(a), 0, sin(a)) * (reach + 1.5)
+                return abs(world.groundHeight(at: q + float3(0, 1, 0)) - t.position.y) < 0.2
+            }
+            guard level || pass == 1 else { continue }
             for k in 0..<8 {
                 let a = Float(k) * .pi / 4 + 0.3
                 let toward = float3(cos(a), 0, sin(a)), side = float3(-toward.z, 0, toward.x)
                 let eye = t.position + toward * (reach + 3.2) + float3(0, 1.5, 0)
                 let groundHere = world.groundHeight(at: eye + float3(0, 0.5, 0))
-                guard abs(groundHere - t.position.y) < 0.6,
+                guard abs(groundHere - t.position.y) < (pass == 0 ? 0.6 : 1.2),
                       !world.overlaps(AABB(min: eye - float3(0.4, 1.3, 0.4), max: eye + float3(0.4, 0.3, 0.4))) else { continue }
                 let target = t.position + float3(0, 1.0, 0)
                 let d = target - eye
@@ -131,7 +142,7 @@ enum EdgeShots {
                 let above = t.position + toward * (reach + 1.6) + float3(0, 2.6, 0)
                 out.append(Place(name: name + "_b", start: start, yaw: runYaw, seconds: 1.3, eye: above, look: t.position + float3(0, 0.3, 0), tree: ti,
                                  label: label + ", from above"))
-                shown.insert(model)
+                shown.insert(key)
                 count += 1
                 break
             }
@@ -140,7 +151,7 @@ enum EdgeShots {
         let w = EdgeTest.walls(game, faces: 300)
         var kinds = Set<String>()
         for s in w.snags where out.count < count * 2 + 6 {
-            let kind = s.what.components(separatedBy: " ").prefix(2).joined(separator: " ")
+            let kind = s.what.components(separatedBy: " ").prefix(2).joined(separator: " ") + String(format: " %.1f %.1f", s.proud, s.top)
             guard !kinds.contains(kind) else { continue }
             kinds.insert(kind)
             let eye = s.at + s.out * 2.8 - s.along * 1.4 + float3(0, 1.6, 0)

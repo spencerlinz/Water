@@ -5,7 +5,8 @@ import simd
 /// the named places; the map's own people hold places, fight, and drop cash and their guns; cash on the ground is
 /// money; and a mech can be bought, falls in front of the station crushing what is under it, is climbed into, walks,
 /// runs and dashes faster than anyone on foot, shoots, takes hits for its pilot, and throws them clear when wrecked.
-/// Also the mechs' state and events round-trip over the network.
+/// Also the mechs' state and events round-trip over the network. Then the same for the second kind, the ANVIL
+/// (`MechTestAnvil.swift`).
 enum MechTest {
     static func run() -> Bool {
         var failures = 0
@@ -428,6 +429,9 @@ enum MechTest {
             _ = (rd.u32(), rd.u8(), rd.u8())
             return MechNet(&rd) == n && rd.ok
         }())
+
+        // The second kind, the ANVIL (`MechTestAnvil.swift`).
+        anvilChecks(game: game, map: map, me: me, fighters: fighters, station: station, check: check)
 
         print(failures == 0 ? "ALL MECH CHECKS PASSED" : "\(failures) FAILED")
         return failures == 0

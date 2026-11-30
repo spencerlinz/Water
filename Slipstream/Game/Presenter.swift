@@ -75,9 +75,17 @@ struct SoldierAnim {
     var hairHeld: float3?
     /// The knife in the off hand as last posed, in the body's own space, while a slash shows it (`PresenterKnife.swift`).
     var knife: float4x4?
+    /// The anti-mech suit's katana in both hands, model to body space, while it is out; and where its lit edge was
+    /// last frame, for the sweep a cut leaves (`PresenterKatana.swift`).
+    var katana: float4x4?
+    var katanaEdge: (float3, float3)?
+    /// How far the knife has come out of its sheath into the hand, 0 to 1, since it was last taken in hand.
+    var knifeDraw: Float = 0
 
     mutating func reset() {
         knife = nil
+        katana = nil
+        katanaEdge = nil
         hairPos = []
         hairPrev = []
         hairHeld = nil
@@ -164,6 +172,7 @@ final class Presenter {
     lazy var knifeKit = makeKnifeKit()
     /// The suit's two fists closed on their grips, worked out once.
     lazy var suitHands = (left: closedHand("Left", shape: suitLook.uzi.hold.shape), right: closedHand("Right", shape: suitLook.rocketPistol.hold.shape))
+    lazy var katanaKit = makeKatanaKit()
     /// The third-person view's pivot height, eased over steps.
     var suitPivotY: Float?
 
@@ -766,7 +775,9 @@ final class Presenter {
         // A knife's slash (`PresenterKnife.swift`): the chest turns into it, and leans and dips as the blade comes through.
         // With only the knife (`Knife.swift`) it is in hand, held ready, all the time.
         let knifeOnly = s.knifeInHand
-        let cut = knifeOnly ? KnifeSlash.frame(s.melee, ready: true) : s.knifeOut && !s.kit.suit ? KnifeSlash.frame(s.melee) : SlashFrame()
+        // Taken in hand, the knife is drawn from the hip (`KnifeSlash.frame`'s `draw`).
+        s.anim.knifeDraw = knifeOnly ? Swift.min(1, s.anim.knifeDraw + dt / Knife.drawShown) : 0
+        let cut = knifeOnly ? KnifeSlash.frame(s.melee, ready: true, draw: s.anim.knifeDraw) : s.knifeOut && !s.kit.suit ? KnifeSlash.frame(s.melee) : SlashFrame()
         // Lean into speeding up, slowing down and turning, and forward when running.
         let accel = (horizontal - s.anim.lastVel) / Swift.max(dt, 1e-3)
         s.anim.lastVel = horizontal
@@ -863,7 +874,11 @@ final class Presenter {
         let gun = gunModelSpace(s, globals: s.anim.globals)
         let w = s.heldWeapon
         s.anim.knife = nil
-        if skyW < 0.5 && suited {
+        s.anim.katana = nil
+        if skyW < 0.5 && suited && (s.katana.drawn || s.katana.drawT > 0) && s.anim.downW < 0.5 {
+            // The katana in both hands, the guns put away (`PresenterKatana.swift`).
+            s.anim.katana = holdKatana(s, pose: &pose, globals: &s.anim.globals)
+        } else if skyW < 0.5 && suited {
             let kicks = (left: s.anim.fireKick, right: s.anim.rocketKick)
             let guns = holdSuitGuns(pitch: s.pitch, kick: kicks, pose: &pose, globals: &s.anim.globals)
             s.anim.suitGunL = guns.left
@@ -1750,7 +1765,9 @@ final class Presenter {
 
     func rootMatrix(_ s: Soldier) -> float4x4 {
         if let at = s.anim.drawnPos { return float4x4(translation: at) * float4x4(rotationY: s.anim.drawnYaw + .pi / 2) }
-        return float4x4(translation: s.pos) * float4x4(rotationY: s.yaw + .pi / 2)
+        // (The katana's spin turns the whole body round under the blade.)
+        let spin = s.kit.suit ? s.katana.spinTurn : 0
+        return float4x4(translation: s.pos) * float4x4(rotationY: s.yaw + .pi / 2 + spin)
     }
 
     /// On the host, someone playing from another machine moves a command at a time: at their frame rate, not this
@@ -2205,7 +2222,9 @@ final class Presenter {
             f.showcases.append(ShowcaseRequest(id: s.id, items: items))
         }
         for s in modelShowcases {
-            let model = renderer.models.model(s.model)
+            // "name@finish": the model in one of its finishes (the locker's knife).
+            let parts = s.model.split(separator: "@", maxSplits: 1).map(String.init)
+            let model = parts.count == 2 ? renderer.models.model(parts[0], skin: parts[1]) : renderer.models.model(s.model)
             f.showcases.append(ShowcaseRequest(id: s.id, items: [DrawItem(model: model, matrix: Presenter.showcaseFit(model, turn: s.turn),
                                                                            baked: float4(0.04, 0.04, 0.04, 1))]))
         }
@@ -2261,7 +2280,7 @@ final class Presenter {
                     f.items.append(optic)
                 }
                 if let k = s.anim.knife {
-                    f.items.append(DrawItem(model: knifeKit.model, matrix: root * k, baked: baked, visibleInScene: !isViewer))
+                    f.items.append(DrawItem(model: knifeModel(s), matrix: root * k, baked: baked, visibleInScene: !isViewer))
                 }
                 if gunShown && s.anim.muzzleFlash > 0 && !isViewer {
                     let tip = (root * gunMS).transformPoint(w.muzzle)
@@ -2493,7 +2512,7 @@ final class Presenter {
             rollTilt += 0.3 * k
         }
         // The knife (`PresenterKnife.swift`): the gun dips down and right, out of the off hand's way.
-        let cut = bare ? KnifeSlash.frame(s.melee, view: true, ready: true) : s.knifeOut ? KnifeSlash.frame(s.melee, view: true) : SlashFrame()
+        let cut = bare ? KnifeSlash.frame(s.melee, view: true, ready: true, draw: s.anim.knifeDraw) : s.knifeOut ? KnifeSlash.frame(s.melee, view: true) : SlashFrame()
         // What moves the gun (the bob, the sway, a landing, sprinting, putting it away) moves the knife hand with nothing else.
         let knifeMotion = bare ? off - w.viewOffset : .zero
         if cut.gunDip > 0.001 {
@@ -2573,7 +2592,7 @@ final class Presenter {
             f.vmSkins.append(SkinItem(matrix: rigRoot, palette: vmPalette, outfit: outfit(for: s), baked: baked, castsShadow: false))
         }
 
-        if let k = knifeAt { f.vmItems.append(DrawItem(model: knifeKit.model, matrix: rigRoot * k, baked: baked)) }
+        if let k = knifeAt { f.vmItems.append(DrawItem(model: knifeModel(s), matrix: rigRoot * k, baked: baked)) }
 
         if s.anim.muzzleFlash > 0 && !bare {
             let tip = gunWorld.transformPoint(w.muzzle)

@@ -238,6 +238,7 @@ final class GameView: MTKView, MTKViewDelegate {
     private let pingInput = PingInput()
     /// The knife key, for the next command.
     private var meleePressed = false
+    private var katanaPressed = false
     private var mouseUI = float2.zero
     private var clicked = false
     private var fpsAccum: Float = 0
@@ -557,9 +558,9 @@ final class GameView: MTKView, MTKViewDelegate {
         case .fragSlot: slotRequest = 2
         case .flashSlot: slotRequest = 3
         case .knife: slotRequest = 4
-        // In the anti-mech suit there is nothing to swap to: the key fires the grapple.
+        // In the anti-mech suit there is nothing to swap to: the key draws the katana, or puts it away.
         case .swap:
-            if game.player.kit.suit { grapplePressed = true } else { slotRequest = game.player.swapTarget(before: heldBefore) }
+            if game.player.kit.suit { katanaPressed = true } else { slotRequest = game.player.swapTarget(before: heldBefore) }
         case .scope:
             if game.player.alive { scopePressed = true } else if !presenter.falling { presenter.spectateNext(-1) }
         case .drop: dropPressed = true
@@ -573,9 +574,11 @@ final class GameView: MTKView, MTKViewDelegate {
                 presenter.cycleSpectateMode()
                 saveSpectateMode()
             }
-        // The knife; dead, the spectate view, as V always did.
+        // The knife (in the anti-mech suit, which has none, the grapple); dead, the spectate view, as V always did.
         case .melee:
-            if game.player.alive {
+            if game.player.alive && game.player.kit.suit {
+                grapplePressed = true
+            } else if game.player.alive {
                 meleePressed = true
             } else if !presenter.falling {
                 presenter.cycleSpectateMode()
@@ -1213,6 +1216,8 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         cmd.melee = meleePressed
         meleePressed = false
+        cmd.katana = katanaPressed
+        katanaPressed = false
         lastPlayerCmd = cmd
         return cmd
     }
@@ -1453,7 +1458,15 @@ final class GameView: MTKView, MTKViewDelegate {
         // The locker's gun, drawn by itself: the one being looked at, or the one just out of a pack.
         if screen == .locker {
             let shown = packReveal.map { ($0.skin.kind, $0.skin.id) } ?? (lockerGun, lockerSkin)
-            presenter.showcases = [("locker", shown.0, shown.1, 0.3 + sin(lockerTime * 0.7) * 0.45, GunMods())]
+            let turn = 0.3 + sin(lockerTime * 0.7) * 0.45
+            if shown.0 == WeaponSkin.knifeKind {
+                // The knife: its own model, in its finish.
+                presenter.showcases = []
+                presenter.modelShowcases = [("locker", Knife.model + (WeaponSkin.skin(shown.1).map { "@" + $0.folder } ?? ""), turn)]
+            } else {
+                presenter.showcases = [("locker", shown.0, shown.1, turn, GunMods())]
+                presenter.modelShowcases = []
+            }
         } else {
             presenter.showcases = buyCenter.showcases()
             presenter.modelShowcases = buyCenter.modelShowcases()
@@ -2329,17 +2342,18 @@ final class GameView: MTKView, MTKViewDelegate {
         ui.text("LOCKER", 60, 26, size: 46)
         drawLevel(ui, x: W - 330, y: 26, w: 300)
 
-        // The guns, down the left.
+        // The guns and the knife, down the left.
         var y: Float = 130
-        for kind in WeaponSkin.guns {
+        for kind in WeaponSkin.lockerList {
             let on = career.equipped[kind.rawValue]
             let finish = WeaponSkin.skin(on)?.name ?? "Standard"
-            if button(ui, WeaponDef.def(kind).name, x: 60, y: y, w: 330, h: 46, selected: kind == lockerGun, size: 20) {
+            // Nine to a column (the guns and the knife), in the room eight had.
+            if button(ui, WeaponSkin.lockerName(kind), x: 60, y: y, w: 330, h: 42, selected: kind == lockerGun, size: 20) {
                 lockerGun = kind
                 lockerSkin = on
             }
-            ui.text(finish, 60 + 330 + 14, y + 14, size: 15, color: on == 0 ? label : gold)
-            y += 54
+            ui.text(finish, 60 + 330 + 14, y + 12, size: 15, color: on == 0 ? label : gold)
+            y += 48
         }
         var packY = y + 16
         for rarity in [Rarity.gold, .common] {
@@ -2365,7 +2379,7 @@ final class GameView: MTKView, MTKViewDelegate {
         let left: Float = 560
         let w = Swift.min(W - left - 40, 1000), h = w / 2
         let shown = WeaponSkin.skin(lockerSkin)
-        ui.text(shown?.title ?? WeaponDef.def(lockerGun).name, left + w / 2, 122, size: 38, align: .center)
+        ui.text(shown?.title ?? WeaponSkin.lockerName(lockerGun), left + w / 2, 122, size: 38, align: .center)
         ui.image(picture, left, 170, w, h)
         // Standard and the eight finishes, in two rows of five and four.
         let by = 170 + h + 16

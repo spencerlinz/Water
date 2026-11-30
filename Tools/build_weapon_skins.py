@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Paints every finish for every gun: seven camouflages and gold. The models don't change: a finish is a second set
+"""Paints every finish for every gun, and the knife: seven camouflages and gold. The models don't change: a finish is a second set
 of pictures for the same model, written to Assets/models/<gun>/skins/<finish>/ under the names of the pictures they
 stand in for.
 
@@ -43,6 +43,9 @@ GUNS = {
     "service_pistol": dict(length=0.20, seed=67, fine=2.3),
     "desert_eagle": dict(length=0.27, seed=79, fine=2.1, leave=["Grip", "Magazine", "Accessories"]),
     "fal_rifle": dict(length=1.14, seed=89, fine=0.95),
+    # The knife: the same finishes on the blade's flats, guard and grip; its sharpened edge, bright against the rest,
+    # comes through as a worn edge does.
+    "combat_knife": dict(length=0.31, seed=97, fine=2.2),
 }
 
 # Each finish, by its folder: the colours from the ground up, with how much of the gun each later one covers and how

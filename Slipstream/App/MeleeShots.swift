@@ -7,7 +7,7 @@ import simd
 /// `--melee-shots <dir>`: the knife, rendered headless. The knife close up from each side; first-person frames across a
 /// forehand and the backhand after it (and with a pistol and a grenade in the other hand), strung into strips; the same
 /// pair of slashes seen from outside, from the side, the front and behind, as strips; close-ups of the knife hand from
-/// outside and in first person; with only the knife, held ready and on guard (`bare_*`); and the kill feed with a knife
+/// outside and in first person; with only the knife, drawn from the hip, held ready and on guard (`bare_*`); and the kill feed with a knife
 /// kill in it. Prints how the body moves over the two
 /// slashes (shoulders, head, knees, feet) and how straight the knife hand's wrist is at every frame.
 ///
@@ -344,6 +344,18 @@ enum MeleeShots {
         }
         MoveShots.stitch(walking, columns: 4, to: "\(directory)/bare_fp_walk_strip.png")
         me.vel = .zero
+        settle(30)
+        // Taken in hand: the knife drawn from the hip, in eight steps (`KnifeSlash.frame`'s `draw`).
+        func drawn(_ s: Soldier, _ k: Int) {
+            s.anim.knifeDraw = Swift.max(0, Float(k) / 7 - (1 / 60) / Knife.drawShown)
+            presenter.buildFrame(frame, dt: 1 / 60)
+        }
+        var drawFP: [String] = []
+        for k in 0..<8 {
+            drawn(me, k)
+            drawFP.append(render(String(format: "bare_fp_draw_%02d", k), width: 960, height: 540))
+        }
+        MoveShots.stitch(drawFP, columns: 4, to: "\(directory)/bare_fp_draw_strip.png")
 
         // From outside.
         enemy.pos = float3(0, -50, 0)
@@ -368,6 +380,20 @@ enum MeleeShots {
             stills.append(render("bare_tp_ready_\(view)", width: 960, height: 720))
         }
         MoveShots.stitch(stills, columns: 4, to: "\(directory)/bare_tp_ready_strip.png")
+        // The draw from outside: from the front quarter, then from the knife's side.
+        var drawTP: [String] = []
+        for (view, side) in [("front", Float.pi - 0.5), ("side", Float.pi / 2)] {
+            for k in 0..<8 {
+                drawn(model, k)
+                frame.vmItems.removeAll()
+                frame.vmSkins.removeAll()
+                let target = model.pos + float3(0, 1.0, 0)
+                look(from: target + float3(sin(side) * 2.6, 0.3, cos(side) * 2.6), at: target, fov: 0.75)
+                drawTP.append(render(String(format: "bare_tp_draw_%@_%02d", view, k), width: 960, height: 720))
+            }
+        }
+        MoveShots.stitch(drawTP, columns: 8, to: "\(directory)/bare_tp_draw_strip.png")
+        settle(30)
         var bareTP: [String] = []
         for k in 0..<16 {
             let t = Float(k) / 15 * (pair - 0.02)

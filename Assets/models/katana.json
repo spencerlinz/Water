@@ -1,0 +1,35 @@
+{
+  "note": "Katana (Tools/build_katana.py), in the loaded model's space (the loader centres X and Z and stands it on y = 0). The blade runs along +X, spine up (+Y), edge down (-Y), the handle back along -X. gripFront: where the right hand closes, by the guard; gripBack: the left, by the cap; guard: the guard's middle; tip: the point; edgeStart and edgeEnd: the lit edge's two ends.",
+  "model": "katana",
+  "gripFront": [
+    -0.257,
+    0.03939,
+    0.0
+  ],
+  "gripBack": [
+    -0.407,
+    0.04363,
+    0.0
+  ],
+  "guard": [
+    -0.2085,
+    0.03883,
+    0.0
+  ],
+  "tip": [
+    0.478,
+    0.08853,
+    0.0
+  ],
+  "edgeStart": [
+    -0.172,
+    0.02106,
+    0.0
+  ],
+  "edgeEnd": [
+    0.458,
+    0.06643,
+    0.0
+  ],
+  "length": 0.956
+}

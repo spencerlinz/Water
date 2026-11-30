@@ -213,8 +213,11 @@ extension Presenter {
         for p in look.pieces[fit] ?? [] {
             f.items.append(DrawItem(model: p.model, matrix: carried(p.joint) * p.place, baked: baked, visibleInScene: !isViewer))
         }
-        // The guns, out in the hands, unless the body is falling in a skydive or knocked down.
-        if s.alive && s.anim.skyW < 0.5 && s.anim.downW < 0.5 {
+        // The katana in both hands, with the guns put away; or the guns, out in the hands, unless the body is falling
+        // in a skydive or knocked down.
+        if s.alive && s.anim.katana != nil {
+            addKatana(f, s, root: root, baked: baked, isViewer: isViewer)
+        } else if s.alive && s.anim.skyW < 0.5 && s.anim.downW < 0.5 {
             for (gun, frame, flash, size) in [(look.uzi, s.anim.suitGunL, s.anim.muzzleFlash, Float(0.12)), (look.rocketPistol, s.anim.suitGunR, s.anim.rocketFlash, 0.2)] {
                 let at = root * frame
                 f.items.append(DrawItem(model: gun.model, matrix: at * gun.align, baked: baked, visibleInScene: !isViewer))

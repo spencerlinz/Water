@@ -63,6 +63,8 @@ enum GameSound {
     case ping(PingCue)
     /// The ANVIL (`MechAnvil.swift`): a plasma cannon firing, a bolt bursting, its cannons venting their heat.
     case plasma(float3, own: Bool)
+    /// The anti-mech suit's katana drawn or put away, and swung (`Katana.swift`).
+    case katana(KatanaSound, float3, own: Bool)
     /// A mech's thrusters firing for a dash, and a round from its cannon (`Mech.swift`).
     case mechDash(float3, own: Bool)
     case mechCannon(float3, own: Bool)
@@ -927,7 +929,8 @@ final class Game {
         applyViewKick(s, dt: dt)
         // The anti-mech suit's two guns, in place of anything in hand (`Suit.swift`).
         if s.kit.suit {
-            suitWeapons(s, cmd: given, dt: dt)
+            // The katana in hand (or going back), or both guns (`Katana.swift`).
+            if !katanaLogic(s, cmd: given, dt: dt) { suitWeapons(s, cmd: given, dt: dt) }
             return
         }
         var cmd = given

@@ -221,7 +221,7 @@ extension Game {
                 }
             }
             add(.antiMechSuit, "ANTI-MECH SUIT", Suit.price,
-                s.kit.suit ? "You're wearing it." : "2x speed, 3x jump, double jump, grapple. Uzi and rocket pistol. Worn till death.", canBuySuit(s))
+                s.kit.suit ? "You're wearing it." : "1.5x speed, 3x jump, double jump, grapple. Uzi, rocket pistol and a laser katana (Q). Worn till death.", canBuySuit(s))
             let mine = ownMech(s) != nil || s.mechID != nil
             // Both kinds while they have none; while theirs stands, only its own kind.
             let owned = ownMech(s)?.kind

@@ -84,6 +84,8 @@ final class BotBrain {
     var suitRocketT: Float = 0
     var suitGrappleT: Float = 0
     private var burstT: Float = 0
+    /// In the suit, until the next cut with the katana.
+    private var katanaT: Float = 0
     private var burstOn = true
 
     var stuckT: Float = 0
@@ -315,7 +317,10 @@ final class BotBrain {
             // In the suit, a mech is what it's for, and one fifteen metres tall is seen wherever it is.
             let mechForSuit = me.kit.suit && e.mechID != nil
             if !isCurrent && facing < (me.mechID != nil ? -0.6 : 0.28) && dist > 3.5 && !mechForSuit { continue }
-            if world(game).canSee(eye, e.headCenter) || world(game).canSee(eye, e.chest) {
+            // Someone in a mech is seen by its hull as much as by their place up in its cockpit, which an awning or a
+            // roof's edge can hide while the rest of a machine fifteen metres tall stands in plain view.
+            let hull = e.mechID.flatMap { game.mech($0) }.map(BotBrain.hullPoint)
+            if world(game).canSee(eye, e.headCenter) || world(game).canSee(eye, e.chest) || hull.map({ world(game).canSee(eye, $0) }) == true {
                 // Someone still on their feet is the danger; a downed enemy is finished off when nobody else is about.
                 let score = dist - (isCurrent ? 12 : 0) - facing * 6 + (e.kit.downed ? 40 : 0) - (mechForSuit ? 120 : 0)
                 if score < bestScore {
@@ -346,6 +351,9 @@ final class BotBrain {
     }
 
     private func world(_ g: Game) -> World { g.world }
+
+    /// The middle of a mech's hull: where a bot looks for it and aims at it.
+    static func hullPoint(_ m: Mech) -> float3 { m.shownPos + float3(0, m.spec.hipHeight + m.spec.waist + 0.6 * Mech.size, 0) }
 
     // MARK: objective logic
 
@@ -493,7 +501,7 @@ final class BotBrain {
         let head = skillAim.headshotEvery > 0 && (me.id + Int(g.time * 0.5)) % skillAim.headshotEvery == 0
         // Someone in a mech is out of reach inside it: the mech's hull is what to hit.
         let theirMech = t.mechID.flatMap { g.mech($0) }
-        let aimPoint = theirMech.map { $0.shownPos + float3(0, $0.spec.hipHeight + $0.spec.waist + 0.6 * Mech.size, 0) } ?? (head ? t.headCenter : t.chest)
+        let aimPoint = theirMech.map(BotBrain.hullPoint) ?? (head ? t.headCenter : t.chest)
         // A bullet takes time to get there and drops past its zero (`Bullets.swift`): a moving target is led, a far one
         // held over, the better bots nearer right.
         var aimAt = aimPoint
@@ -541,18 +549,32 @@ final class BotBrain {
                 }
             }
             if me.kit.suit {
-                // The uzi at people; at a mech, the rocket pistol, a rocket a press.
-                cmd.fire = burstOn && t.mechID == nil
-                suitRocketT -= dt
-                if t.mechID != nil && suitRocketT <= 0 && dist < Suit.rocketRange {
-                    suitRocketT = randf(0.45, 0.7)
-                    cmd.scopeToggle = true
+                // Close in, the katana: drawn within reach of someone or a mech's legs, a cut every so often (the
+                // combo runs on), and put away again once they are out of reach (`Katana.swift`).
+                // (To a mech, how far its hull is, not its pilot's own place.)
+                let reach = theirMech.map { length(float2($0.pos.x - me.pos.x, $0.pos.z - me.pos.z)) } ?? dist
+                let close = reach < (theirMech != nil ? 7 : 4.5)
+                katanaT -= dt
+                if close != me.katana.drawn && me.katana.strike == nil && me.katana.drawT <= 0 && (close || reach > 9) {
+                    cmd.katana = true
                 }
-                // And now and then the grapple, straight onto its hull.
-                suitGrappleT -= dt
-                if t.mechID != nil && suitGrappleT <= 0 && dist > 14 && dist < Suit.grappleRange - 3 && me.motion.grappleCool <= 0 && me.motion.hook == .none {
-                    suitGrappleT = randf(5, 9)
-                    cmd.grapple = true
+                if me.katana.drawn {
+                    cmd.fire = close && katanaT <= 0
+                    if cmd.fire { katanaT = randf(0.3, 0.55) }
+                } else {
+                    // The uzi at people; at a mech, the rocket pistol, a rocket a press.
+                    cmd.fire = burstOn && t.mechID == nil
+                    suitRocketT -= dt
+                    if t.mechID != nil && suitRocketT <= 0 && dist < Suit.rocketRange {
+                        suitRocketT = randf(0.45, 0.7)
+                        cmd.scopeToggle = true
+                    }
+                    // And now and then the grapple, straight onto its hull.
+                    suitGrappleT -= dt
+                    if t.mechID != nil && suitGrappleT <= 0 && dist > 14 && dist < Suit.grappleRange - 3 && me.motion.grappleCool <= 0 && me.motion.hook == .none {
+                        suitGrappleT = randf(5, 9)
+                        cmd.grapple = true
+                    }
                 }
             } else if !w.automatic {
                 cmd.fire = burstOn && me.cooldown <= 0 && !me.triggerHeld

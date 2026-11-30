@@ -63,6 +63,8 @@ enum Knife {
     // meets `strikeU` of the way through it; the follow-through held a moment, which is when a second press carries on
     // into the next slash; then the knife goes away and the hand back to the gun.
     static let drawTime: Float = 0.08
+    /// How long the knife takes to come up from the hip into the hand, taken in hand from a gun (or at the start).
+    static let drawShown: Float = 0.32
     static let chainedWind: Float = 0.04
     static let sweepTime: Float = 0.12
     static let strikeU: Float = 0.42

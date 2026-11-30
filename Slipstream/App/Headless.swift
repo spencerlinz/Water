@@ -1502,7 +1502,7 @@ enum Headless {
 
     /// `--fp-shots <dir>`: the first-person view with every gun, in sun and shade, standing, walking and firing, and
     /// close-ups of the hands. `--fov <degrees>` sets the camera's field of view.
-    /// Every gun as it comes and in its finish, each drawn by itself as the locker draws it: two sheets.
+    /// Every gun and the knife as it comes and in its finish, each drawn by itself as the locker draws it: a sheet each.
     static func skinShots(directory: String) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
@@ -1531,6 +1531,29 @@ enum Headless {
                 cb.waitUntilCompleted()
                 renderer.savePNG(to: "\(directory)/skins_\(sheet + 1).png")
             }
+        }
+        // The knife's sheet, drawn as the locker draws it (a model showcase, "name@finish").
+        do {
+            let knives = [("knife", Knife.model, Knife.name)]
+                + WeaponSkin.skins(for: WeaponSkin.knifeKind).map { ("knife \($0.id)", Knife.model + "@" + $0.folder, $0.title) }
+            presenter.showcases = []
+            presenter.modelShowcases = knives.map { ($0.0, $0.1, 0.3) }
+            presenter.buildFrame(frame, dt: 1 / 60)
+            let rows = (knives.count + 2) / 3
+            let ui = renderer.ui
+            ui.begin(size: float2(1800, Float(rows) * 300))
+            ui.rect(0, 0, 1800, Float(rows) * 300, float4(0.05, 0.06, 0.07, 1))
+            for (i, k) in knives.enumerated() {
+                let x = Float(i % 3) * 600, y = Float(i / 3) * 300
+                ui.image(renderer.showcaseTexture(k.0), x, y, 600, 300)
+                ui.text(k.2, x + 14, y + 10, size: 20)
+            }
+            if let cb = renderer.render(frame: frame, width: 1800, height: rows * 300) {
+                cb.commit()
+                cb.waitUntilCompleted()
+                renderer.savePNG(to: "\(directory)/skins_\(WeaponSkin.guns.count + 1)_knife.png")
+            }
+            presenter.modelShowcases = []
         }
         // What reaching a level looks like in a match.
         presenter.showcases = []

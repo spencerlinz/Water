@@ -1063,6 +1063,7 @@ extension UserCmd {
         flash = b.contains(.flash)
         grapple = b.contains(.grapple)
         melee = b.contains(.melee)
+        katana = b.contains(.katana)
         selectSlot = n.selectSlot >= 0 ? Int(n.selectSlot) : nil
         heal = n.heal >= 0 ? Int(n.heal) : nil
         ping = n.ping
@@ -1092,6 +1093,7 @@ extension NetCommand {
         if c.flash { b.insert(.flash) }
         if c.grapple { b.insert(.grapple) }
         if c.melee { b.insert(.melee) }
+        if c.katana { b.insert(.katana) }
         buttons = b.rawValue
         selectSlot = Int8(c.selectSlot ?? -1)
         heal = Int8(clamping: c.heal ?? -1)
@@ -1156,6 +1158,7 @@ extension Soldier {
         if kit.aboard { mb |= SoldierState.moveAboard }
         if kit.downed { mb |= SoldierState.moveDowned }
         if holdingKnife { mb |= SoldierState.moveKnife }
+        if katana.drawn { mb |= SoldierState.moveKatana }
         st.moveBits = mb
         st.bleed = UInt8(simd_clamp(kit.bleed, 0, 100).rounded(.up))
         st.revive = UInt8(simd_clamp(kit.reviveT / Royale.reviveTime, 0, 1) * 255)
@@ -1246,6 +1249,12 @@ extension Soldier {
         kit.placement = Int(st.placement)
         kit.aboard = st.moveBits & SoldierState.moveAboard != 0
         holdingKnife = st.moveBits & SoldierState.moveKnife != 0
+        // The katana out or away, as the host has it (the swing itself comes as its own event).
+        let katanaOut = st.moveBits & SoldierState.moveKatana != 0
+        if katanaOut != katana.drawn && katana.strike == nil {
+            katana.drawn = katanaOut
+            katana.drawT = Katana.drawTime
+        }
         let wasDowned = kit.downed
         kit.downed = st.moveBits & SoldierState.moveDowned != 0
         // Just knocked: crouch counts as held, so the prediction doesn't take it as a press and slide.
@@ -1487,6 +1496,7 @@ extension Game {
             s.deaf = Swift.max(0, s.deaf - dt)
         }
         stepOthersMelee(dt: dt)
+        stepOthersKatana(dt: dt)
         switch phase {
         case .freeze, .ended:
             phaseTime = Swift.max(0, phaseTime - dt)
@@ -1640,6 +1650,9 @@ extension Game {
             if Int(id) != you, let s = soldier(id), s.alive { showSlash(s, code: swing) }
         case let .knifeHit(pos, dir, kind):
             presentKnifeHit(at: pos, dir: dir, kind: KnifeSound(rawValue: kind) ?? .flesh)
+        case let .katana(id, strike):
+            // The player's own cuts are already under way here.
+            if Int(id) != you, let s = soldier(id), s.alive { showKatanaCut(s, strike: strike) }
         case let .blinded(id, tenths):
             // The host works out who a flashbang caught. This player's own screen is what it is for.
             if Int(id) == you, let me = player, me.alive { me.blind = Swift.max(me.blind, Float(tenths) / 10) }

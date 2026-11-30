@@ -238,9 +238,12 @@ enum BotMechTest {
                         let aimAt = m.shownPos + float3(0, m.spec.hipHeight + m.spec.waist + 0.6 * Mech.size, 0)
                         let to = aimAt - game.suitPivot(suited)
                         let wantYaw = atan2(-to.x, -to.z)
-                        print(String(format: "  suit: %.0f m, target %d los %d reaction %.2f, yaw off %.2f, pitch %.2f, state %@, suit %d, knife-only %d, slot %d, mode %@",
-                                     length(suited.pos - m.pos), b.target?.id ?? -1, b.hasLOS ? 1 : 0, b.reaction, wrapAngle(wantYaw - b.aimYaw), b.aimPitch,
-                                     "\(suited.moveState)", suited.kit.suit ? 1 : 0, suited.knifeOnly ? 1 : 0, suited.slot, b.royaleMind.mode))
+                        print(String(format: "  suit: %.0f m, target %d (in mech %d) los %d reaction %.2f, yaw off %.2f, pitch %.2f want %.2f, state %@, suit %d, knife-only %d, slot %d, katana %d/%.2f, rockets %d, hook %d, mode %@",
+                                     length(suited.pos - m.pos), b.target?.id ?? -1, b.target?.mechID ?? -1, b.hasLOS ? 1 : 0, b.reaction, wrapAngle(wantYaw - b.aimYaw), b.aimPitch,
+                                     asin(to.y / length(to)), "\(suited.moveState)", suited.kit.suit ? 1 : 0, suited.knifeOnly ? 1 : 0, suited.slot,
+                                     suited.katana.drawn ? 1 : 0, suited.katana.drawT, suited.suitGuns.rockets, suited.motion.hook == .none ? 0 : 1, b.royaleMind.mode)
+                              + String(format: ", sees pilot %d/%d hull %d", game.world.canSee(suited.eye, pilot.headCenter) ? 1 : 0,
+                                       game.world.canSee(suited.eye, pilot.chest) ? 1 : 0, game.world.canSee(suited.eye, BotBrain.hullPoint(m)) ? 1 : 0))
                     }
                     return m.health < hull - 2000
                 }

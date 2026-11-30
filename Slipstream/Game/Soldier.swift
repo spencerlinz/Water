@@ -492,6 +492,8 @@ struct UserCmd {
     var ping: PingRequest? = nil
     /// The knife (pressed): a slash, or the next one after it (`Knife.swift`).
     var melee = false
+    /// In the anti-mech suit: the katana drawn or put away (the swap key, pressed). See `Katana.swift`.
+    var katana = false
     /// Not input: the push toward someone a slash gave while this command was played, kept so the client's prediction
     /// replays it (`Game.replayMove`). Never sent.
     var lunge: float3? = nil
@@ -659,6 +661,8 @@ final class Soldier {
     var throwT: Float = 0
     /// The knife's slash under way, if any (`Knife.swift`).
     var melee = MeleeState()
+    /// The anti-mech suit's katana: out or not, and the cut under way (`Katana.swift`).
+    var katana = KatanaState()
     /// Where a bot means its next throw to land. A person's goes where they are looking.
     var grenadeTarget: float3?
     /// Whether they carry a sidearm. Without one `sidearm` only remembers the last; with no gun at all they have the knife

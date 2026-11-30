@@ -387,6 +387,9 @@ final class AudioSystem {
             if own { play2D(buffers["plasma"]!, volume: 0.6) } else if inEarshot(pos, 320) { play3D(buffers["plasma"]!, at: pos, volume: 1.0) }
         case let .plasmaHit(pos):
             if inEarshot(pos, 160) { play3D(buffers["plasmaHit"]!, at: pos, volume: 0.85) }
+        case let .katana(kind, pos, own):
+            let b = buffers[kind == .draw ? "katanaDraw" : "katanaSwing"]!
+            if own { play2D(b, volume: kind == .draw ? 0.45 : 0.55) } else if inEarshot(pos, 45) { play3D(b, at: pos + float3(0, 1.2, 0), volume: 0.8) }
         case let .mechDash(pos, own):
             if own { play2D(buffers["mechDash"]!, volume: 0.7) } else if inEarshot(pos, 400) { playMech(buffers["mechDash"]!, at: pos, volume: 1.0) }
         case let .mechCannon(pos, own):
@@ -889,6 +892,31 @@ final class AudioSystem {
                 return soft(chirp + thump + fizz + low + body, 1.7)
             }, peak: 0.8)
         }
+        // The katana: drawn, a bright ring of steel off the guard and the laser's hum coming up under it; a cut, a
+        // quick rush of air past the blade, a low hum of the laser riding it, and a faint fizz.
+        var drawPh: Double = 0, humPh: Double = 0
+        buffers["katanaDraw"] = normalized(make(0.7) { t, _ in
+            drawPh += 2 * .pi * (2600 + 900 * Swift.min(t / 0.25, 1)) / AudioSystem.sampleRate
+            let ring = Float(sin(drawPh) + 0.5 * sin(drawPh * 1.51)) * env(t, 0.004, 7) * 0.35
+            let scrape = Float.random(in: -1...1) * env(t, 0.01, 18) * Float(Swift.min(t / 0.12, 1)) * 0.25
+            humPh += 2 * .pi * (95 + 25 * Swift.min(t / 0.3, 1)) / AudioSystem.sampleRate
+            let hum = Float(sin(humPh) + 0.3 * sin(humPh * 2)) * Float(Swift.min(t / 0.18, 1)) * env(t, 0.2, 2.5) * 0.45
+            return soft(ring + scrape + hum, 1.3)
+        }, peak: 0.7)
+        var swLP: Float = 0, swHP: Float = 0, swPh: Double = 0
+        buffers["katanaSwing"] = normalized(make(0.45) { t, _ in
+            let n = Float.random(in: -1...1)
+            // The rush: noise swept up through a band and down again as the blade comes past.
+            let sweep = Float(exp(-pow((t - 0.12) / 0.07, 2)))
+            swLP += (n - swLP) * coef(900 + 2400 * Double(sweep))
+            swHP += (swLP - swHP) * coef(250)
+            let air = (swLP - swHP) * sweep * 1.4
+            swPh += 2 * .pi * (120 + 60 * Double(sweep)) / AudioSystem.sampleRate
+            let hum = Float(sin(swPh) + 0.25 * sin(swPh * 3)) * sweep * 0.35
+            let fizz = (n - swLP) * sweep * 0.08
+            return soft(air + hum + fizz, 1.4)
+        }, peak: 0.65)
+
         mechCannon = (0..<3).map { _ in
             pulse(top: 1100, floor: 110, thumpFrom: 75, thumpTo: 34, sub: 42, subAmount: 0.6, chirpAmount: 0.42, length: 0.5)
         }

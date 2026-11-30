@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-/// `--suit-test`: the anti-mech suit, headless. Sold for $15,000, and only on a map with mechs; twice the speed on the
+/// `--suit-test`: the anti-mech suit, headless. Sold for $15,000, and only on a map with mechs; half as fast again on the
 /// ground, three times the jump, a double jump; the grapple bites, hauls, keeps their speed when let go, reaches only
 /// so far and waits out its cooldown, and bites a mech; no sights; the uzi hurts people and the rocket pistol drifts onto
 /// a dashing mech and hurts it badly. Its state crosses the network, and a client predicting a grapple ends up where
@@ -92,7 +92,8 @@ enum SuitTest {
         let plainApex = C.jumpApex(rig)
         suit(true)
         let fast = measureSpeeds()
-        check("twice as fast: jog, sprint and crouch", abs(fast.jog / plain.jog - 2) < 0.03 && abs(fast.sprint / plain.sprint - 2) < 0.03 && abs(fast.crouch / plain.crouch - 2) < 0.05,
+        let k = Suit.speedScale
+        check("half as fast again: jog, sprint and crouch", abs(fast.jog / plain.jog - k) < 0.03 && abs(fast.sprint / plain.sprint - k) < 0.03 && abs(fast.crouch / plain.crouch - k) < 0.05,
               "\(f(fast.jog)) / \(f(fast.sprint)) / \(f(fast.crouch)) m/s against \(f(plain.jog)) / \(f(plain.sprint)) / \(f(plain.crouch))")
         rig.place(float3(0, 0, 60), yaw: north)
         var reached: Float = -1
@@ -499,6 +500,10 @@ enum SuitTest {
         let lootAtDeath = r.loot.count
         royale.kill(p, by: enemy, weapon: "test", headshot: false)
         check("it is worn until death, and not left to be looted", !p.alive && !r.loot[lootAtDeath...].contains { $0.type == .gun } && !royale.suitMoving(p))
+
+        // The katana (`KatanaTest.swift`).
+        print("== The katana ==")
+        KatanaTest.run(check)
 
         print(failures == 0 ? "ALL SUIT CHECKS PASSED" : "\(failures) SUIT CHECK(S) FAILED")
         return failures == 0

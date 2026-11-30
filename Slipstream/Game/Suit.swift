@@ -4,7 +4,7 @@ import simd
 // The anti-mech suit: bought at a buy station for $15,000 on a battle royale map that has mechs, and worn until
 // death. It is never dropped and never looted. Putting it on, the main gun goes down at the wearer's feet.
 //
-// In it they move at twice the speed on their feet, jump three times as high, have a second jump in the air from the
+// In it they move at half as fast again on their feet, jump three times as high, have a second jump in the air from the
 // thrusters on their back, and a grapple on the swap key (`SuitMovement.swift`). Nobody aims down sights in it: the
 // view is over the right shoulder, and both guns are always out, converging on what the middle of the view meets. The
 // left hand has an uzi on the trigger, for people; the right a pistol-shaped rocket launcher on the sights key, four
@@ -15,7 +15,7 @@ enum Suit {
 
     // On their feet
     /// Ground speeds (jog, sprint, crouch) and the slide are this many times anyone's.
-    static let speedScale: Float = 2
+    static let speedScale: Float = 1.5
     /// And the feet push harder, so the doubled speed comes as quickly.
     static let accelScale: Float = 2.4
     /// A jump three times as high: the speed off the ground goes up by √3.
@@ -129,6 +129,7 @@ extension Game {
         }
         s.kit.suit = true
         s.suitGuns = SuitGuns()
+        s.katana = KatanaState()
         s.scoped = false
         s.adsT = 0
         s.reloadT = 0

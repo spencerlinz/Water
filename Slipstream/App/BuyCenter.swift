@@ -631,8 +631,8 @@ final class BuyCenter {
                 guard let sp = mech else { return [] }
                 return [BuyStat(name: "ARMOR", value: sp.maxHealth / 16000, text: "+\(Int(sp.maxHealth - sp.baseHealth))")]
             case .antiMechSuit:
-                return [BuyStat(name: "SPEED", value: 1, text: "2x"), BuyStat(name: "JUMP", value: 1, text: "3x, and again in the air"),
-                        BuyStat(name: "GUNS", value: 1, text: "uzi, rocket pistol")]
+                return [BuyStat(name: "SPEED", value: 0.75, text: "1.5x"), BuyStat(name: "JUMP", value: 1, text: "3x, and again in the air"),
+                        BuyStat(name: "GUNS", value: 1, text: "uzi, rocket pistol"), BuyStat(name: "BLADE", value: 1, text: "laser katana (Q)")]
             case .rockets: return [BuyStat(name: "ROCKETS", value: 0.5, text: "2")]
             default: return []
             }

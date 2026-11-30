@@ -19,6 +19,13 @@ struct WeaponSkin: Equatable {
 
     /// The guns that can have a finish, in the order the locker lists them.
     static let guns: [WeaponKind] = [.rifle, .carbine, .smg, .machineGun, .marksman, .pistol, .heavyPistol, .fal]
+    /// The knife has no kind of its own: its finishes take the frag grenade's place (a grenade has none), so they are
+    /// kept, put on, checked and sent to other players as any gun's are.
+    static let knifeKind = WeaponKind.frag
+    /// What the locker lists: every gun, then the knife.
+    static let lockerList: [WeaponKind] = guns + [knifeKind]
+    /// A locker entry's name: the gun's, or the knife's.
+    static func lockerName(_ kind: WeaponKind) -> String { kind == knifeKind ? Knife.name : WeaponDef.def(kind).name }
 
     /// The finishes there are, each made for every gun: seven camouflages, and gold.
     static let finishes: [(name: String, folder: String, rarity: Rarity)] = [
@@ -27,8 +34,8 @@ struct WeaponSkin: Equatable {
         ("Copperhead", "copperhead", .common), ("Gold", "gold", .gold),
     ]
 
-    /// Every finish on every gun. A gun's are numbered together, eight to a gun, from 1.
-    static let all: [WeaponSkin] = guns.enumerated().flatMap { g, kind in
+    /// Every finish on every gun, then the knife's. A gun's are numbered together, eight to a gun, from 1.
+    static let all: [WeaponSkin] = lockerList.enumerated().flatMap { g, kind in
         finishes.enumerated().map { f, finish in
             WeaponSkin(id: UInt8(g * 8 + f + 1), kind: kind, name: finish.name, folder: finish.folder, rarity: finish.rarity)
         }
@@ -40,8 +47,8 @@ struct WeaponSkin: Equatable {
     static func skins(for kind: WeaponKind) -> [WeaponSkin] { all.filter { $0.kind == kind } }
     static func count(_ rarity: Rarity) -> Int { all.filter { $0.rarity == rarity }.count }
 
-    /// "WOODLAND AKM RIFLE"
-    var title: String { "\(name.uppercased()) \(WeaponDef.def(kind).name)" }
+    /// "WOODLAND AKM RIFLE", "GOLD KNIFE"
+    var title: String { "\(name.uppercased()) \(WeaponSkin.lockerName(kind))" }
 }
 
 /// What earns experience, and how much.

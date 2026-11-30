@@ -185,6 +185,24 @@ to a mech), so they have to be led. Firing non-stop overheats them in about 4 s;
 Reload vents early. Bolts set cars alight, and three to one spot melt a hole through a wall. A salvo is six rockets,
 three from each box, reloading in 9 s. A third of the bots save up for an ANVIL.
 
+**The katana** (`Game/Katana.swift`, model by `Tools/build_katana.py`, after an officer's sword of the 1930s and 40s:
+a deep curve from cap to point, brass fittings, olive cord over cream diamonds, a thin blue laser lit along its edge).
+In the anti-mech suit, Q puts both guns away and draws it two-handed; Q again puts it back. The grapple moves to V in
+the suit, which has no knife. The trigger cuts, a press a cut, and the cuts run on into combos: on the ground a cut
+straight down, a sweep from high on the right across to high on the left, then a spin that cuts all the way round (a
+press within half a second of a cut ending carries on, any later starts again); in the air a sweep, then a cleave
+that drives you down with it, and no more until you land. A cut takes 75 in a team match and 110 in a royale (the
+spin 60 and 90), each target once a cut; a mech takes 900 a cut (the spin 700), so a suit that gets in under a
+mech's cannon takes it apart. It reaches 2.9 m, the ground's first two cuts dash you in at someone just out of
+reach, and walls stop it. Bots in the suit draw it when someone is within 4.5 m or a mech within 7 m. The suit now
+runs at one and a half times anyone's speed (it was twice). `--katana-shots <dir>` renders someone in the suit
+through each cut, from the side and in front.
+
+**The knife is drawn**: taken in hand it comes up from the hip into the ready hold over a third of a second, rather
+than appearing there. **It is in the locker** too, under the guns, with the same eight finishes (seven camouflages and
+gold) from the same packs; the finish put on it is the one in your hand and the one others see. Its finishes are kept
+in the frag grenade's place, which has none, so saves and the network carry them as they are.
+
 ### Barrels
 
 On the team maps, a red barrel takes three bullets, or a blast close by, and goes up like a big grenade (half as far
@@ -550,9 +568,10 @@ None of these opens a window.
 | `Slipstream --pixel-report <dir>` | What is drawn against what is hit, pixel by pixel: from standing spots all over each map (`--map <id>` for one), the view rendered and its depth read back, and a ray through every second pixel the way a bullet goes and the way a body meets things. Bullet walls (a bullet stopped short of anything drawn), shots through drawn things, body walls (collision standing out from what is drawn, within 6 m at body height) and walk-throughs, each a share of the pixels and marked on the worst views; the worst spots listed |
 | `Slipstream --comms-shots <dir>` | Stills of the same with the HUD: the compass in a team match and on Austin, a location ping, an enemy ping, loot, mech and station pings, the ping wheel, pings off the screen, name tags at a few distances, behind a wall and on a downed squadmate, the callouts, and pings on the minimap and the full map |
 | `Slipstream --melee-test` | The knife: reach, the sweep, walls, damage in each mode, from behind, finishing the downed, the lunge, mechs and the suit, timing with reloads and grenades, bots knifing up close and rushing with only the knife; the knife first (a team match and a royale start everyone with only it, the trigger cuts, the $200 P9, bots buying it, the fallen leaving it); the `!god` and `!all` cheats; and a host and client over loopback (port 0) |
-| `Slipstream --melee-shots <dir>` | The knife close up, and first- and third-person strips of a slash, with the hand from four sides; and with only the knife (`bare_*`), held ready and on guard, still, walking and slashing, with the HUD's knife panel and dot |
+| `Slipstream --melee-shots <dir>` | The knife close up, and first- and third-person strips of a slash, with the hand from four sides; and with only the knife (`bare_*`), drawn from the hip (`bare_fp_draw_strip`, `bare_tp_draw_strip`), held ready and on guard, still, walking and slashing, with the HUD's knife panel and dot |
 | `Slipstream --edge-test` | Walks soldiers along walls, past corners and into tree trunks on Austin, fires shots at and just beside the edges, and compares where they stop with what is drawn |
 | `Slipstream --edge-shots <dir>` | The same places and runs, with the collision drawn over the picture |
+| `Slipstream --katana-shots <dir>` | Someone in the anti-mech suit with the katana on Saltline, from the side and in front: drawing it, on guard, and through each cut of both combos |
 | `Slipstream --barrel-shots <dir>` | A plain barrel on Saltline close up, shot with real rounds: standing, dented with its holes, tipping over from a FAL round high on it, on its side, rolled by a round across it; and a red barrel with two rounds in it |
 | `Slipstream --fal-shots <dir>` | The FAL from the hip, aimed, scoped, firing and reloading in first person, carried and aimed in third person, on the ground, and its scope at a buy station |
 | `Slipstream --anvil-shots <dir>` | The ANVIL dropping, beside the first mech, from all sides, walking and running (with frame strips), its plasma, rockets and punch, and a wall melted through |

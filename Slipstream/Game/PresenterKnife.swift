@@ -114,16 +114,19 @@ enum KnifeSlash {
 
     /// Where a slash has got to: as the body shows it, or (`view`) as the first-person arms do. `ready` is for someone
     /// with only the knife: it is in hand, held ready, between slashes too.
-    static func frame(_ m: MeleeState, view: Bool = false, ready: Bool = false) -> SlashFrame {
+    static func frame(_ m: MeleeState, view: Bool = false, ready: Bool = false, draw: Float = 1) -> SlashFrame {
         var f = SlashFrame()
         let rest = view ? viewReady : self.ready
         guard m.active else {
             guard ready else { return f }
-            f.weight = 1
-            f.knifeShown = true
-            f.wrist = rest.wrist
-            f.roll = rest.roll * .pi / 180
-            f.twist = rest.twist
+            // Drawn: up from the hip into the hand's ready hold, the blade turning up as it comes.
+            let k = smoothstep(0, 1, draw)
+            let key = draw < 1 ? mix(view ? viewStow : stow, rest, k) : rest
+            f.weight = draw < 1 ? smoothstep(0, 0.35, draw) : 1
+            f.knifeShown = draw > 0.25
+            f.wrist = key.wrist
+            f.roll = key.roll * .pi / 180
+            f.twist = key.twist
             return f
         }
         let fore = view ? viewForehand : forehand, back = view ? viewBackhand : backhand
@@ -215,6 +218,13 @@ struct KnifeKit {
 }
 
 extension Presenter {
+    /// Someone's knife, in the finish they put on it in the locker (kept where a grenade's would be).
+    func knifeModel(_ s: Soldier) -> Model {
+        let id = s.weaponSkins[WeaponSkin.knifeKind.rawValue]
+        guard id != 0, let skin = WeaponSkin.skin(id) else { return knifeKit.model }
+        return renderer.models.model(Knife.model, skin: skin.folder)
+    }
+
     func makeKnifeKit() -> KnifeKit {
         let fist = closedHand("Left", shape: KnifeSlash.hold.shape)
         let arm = [rig.lArm, rig.lFore, rig.lHand] + fist.map(\.joint)

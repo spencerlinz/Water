@@ -704,11 +704,13 @@ enum FeatureTest {
             check("a finish goes only on the gun it is for, and only if they have it", got != nil && c.equip(got!.id, on: got!.kind) && c.equipped[got!.kind.rawValue] == got!.id
                   && !c.equip(got!.id, on: other.kind) && !c.equip(other.id, on: other.kind) && c.equip(0, on: got!.kind) && c.equipped.allSatisfy { $0 == 0 })
             c.equip(got!.id, on: got!.kind)
-            check("every finish is made for every gun: seven camouflages and gold", WeaponSkin.guns.count == 8 && WeaponSkin.all.count == 64 && Set(WeaponSkin.all.map(\.id)).count == 64
-                  && WeaponSkin.guns.allSatisfy { kind in
+            check("every finish is made for every gun and the knife: seven camouflages and gold", WeaponSkin.guns.count == 8 && WeaponSkin.all.count == 72
+                  && Set(WeaponSkin.all.map(\.id)).count == 72 && WeaponSkin.lockerList.last == WeaponSkin.knifeKind
+                  && WeaponSkin.skins(for: WeaponSkin.knifeKind).first?.title == "WOODLAND KNIFE"
+                  && WeaponSkin.lockerList.allSatisfy { kind in
                       let its = WeaponSkin.skins(for: kind)
                       return its.count == 8 && its.filter { $0.rarity == .gold }.count == 1 && Set(its.map(\.name)).count == 8
-                  } && WeaponSkin.all.allSatisfy { WeaponSkin.skin($0.id) == $0 } && WeaponSkin.skin(0) == nil && WeaponSkin.skin(65) == nil)
+                  } && WeaponSkin.all.allSatisfy { WeaponSkin.skin($0.id) == $0 } && WeaponSkin.skin(0) == nil && WeaponSkin.skin(73) == nil)
             // Gold packs, and the top.
             let tenth = c.add(Career.experience(for: 10) - c.xp)
             check("level 10 brings a gold pack as well", c.level == 10 && tenth.golds == 1 && tenth.packs == 5 && c.packsWaiting(.gold) == 1 && c.nextGoldLevel == 20)
@@ -719,7 +721,7 @@ enum FeatureTest {
                   && c.packsWaiting(.gold) == 3 && c.nextGoldLevel == 100 && Career.experience(for: 100) == 252_450, "level \(c.level)")
             var opened = 0
             while c.openPack() != nil { opened += 1 }
-            check("there is a common pack for every common finish and no more", opened == 55 && c.ownedCount(.common) == 56 && c.packsWaiting(.common) == 0 && !c.commonsLeft, "\(opened) more opened")
+            check("there is a common pack for every common finish and no more", opened == 62 && c.ownedCount(.common) == 63 && c.packsWaiting(.common) == 0 && !c.commonsLeft, "\(opened) more opened")
             let top = c.add(1 + 30)
             check("level 100 gives a star and a gold pack, and starts them again at level 1", top.top && top.reached.last == 100 && top.golds == 1 && c.stars == 1 && c.veteran && c.level == 1
                   && c.xp == 30 && c.packsWaiting(.gold) == 4)
@@ -734,7 +736,7 @@ enum FeatureTest {
             while c.openPack(.gold) != nil {}
             check("a second time at level 100 is a bandana for another character", c.bandanasToGive == 1 && !c.giveBandana(to: first8) && c.giveBandana(to: second8) && c.bandanas.count == 2
                   && Career.wears(c.bandanaMask, character: second8))
-            check("twice through and every gun is gold", c.stars == 2 && c.ownedCount(.gold) == 8 && c.nextGoldLevel == nil && Set(c.owned).count == 64)
+            check("twice through and every gun and the knife is gold", c.stars == 2 && c.ownedCount(.gold) == 9 && c.nextGoldLevel == nil && Set(c.owned).count == 72)
 
             // Kept on this Mac, in a file of its own.
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("strike-career-test-\(ProcessInfo.processInfo.processIdentifier).json")
@@ -764,7 +766,17 @@ enum FeatureTest {
                   && painted.submeshes[0].material.normal === plain.submeshes[0].material.normal)
             check("a finish there are no pictures for is the gun as it comes", renderer.models.model("ak_rifle", skin: "nothing") === plain)
             let shown = Presenter(game: game, renderer: renderer, staticItems: [])
-            check("every finish has its pictures", WeaponSkin.all.allSatisfy { shown.weaponModel($0.kind, skin: $0.id) !== shown.weaponModel($0.kind, skin: 0) })
+            check("every finish has its pictures", WeaponSkin.all.allSatisfy { skin in
+                skin.kind == WeaponSkin.knifeKind ? renderer.models.model(Knife.model, skin: skin.folder) !== renderer.models.model(Knife.model)
+                                                   : shown.weaponModel(skin.kind, skin: skin.id) !== shown.weaponModel(skin.kind, skin: 0)
+            })
+            do {
+                let holder = Soldier(id: 900, name: "Edge", team: .attackers, isPlayer: false)
+                let plainKnife = shown.knifeModel(holder)
+                holder.weaponSkins[WeaponSkin.knifeKind.rawValue] = WeaponSkin.skins(for: WeaponSkin.knifeKind).last!.id
+                check("the knife in hand is in the finish put on it", plainKnife === renderer.models.model(Knife.model)
+                      && shown.knifeModel(holder) === renderer.models.model(Knife.model, skin: "gold"))
+            }
             check("a finish for another gun is not put on this one", shown.weaponModel(.carbine, skin: 1) === shown.weaponModel(.carbine, skin: 0))
             check("only real finishes get through", Game.cleanSkins([9, 1, 1, 9]) == [0, 1, 0, 9] + [UInt8](repeating: 0, count: WeaponKind.allCases.count - 4))
 

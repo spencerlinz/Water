@@ -16,8 +16,22 @@ extension HUD {
         ui.rect(x, top, 4, 150, cyan)
         ui.text("ANTI-MECH SUIT", x + 16, top + 8, size: 14, color: cyan)
 
-        // The uzi: rounds, or its reload filling.
+        // The katana out: what the trigger does, and where the combo has got to, in place of the guns.
         var y = top + 30
+        if p.katana.drawn || p.katana.drawT > 0 {
+            ui.text("\(inputName(.fire))  KATANA", x + 16, y + 6, size: 14, color: faint)
+            let k = p.katana
+            let names = p.onGround ? ["DOWN", "ACROSS", "SPIN"] : ["SWEEP", "CLEAVE"]
+            let next = p.onGround ? (k.comboT > 0 || k.strike != nil ? k.comboStep % 3 : 0) : k.airStrikes
+            for (i, n) in names.enumerated() {
+                let on = i < next || (k.strike != nil && i == next - 1)
+                ui.text(n, x + 140 + Float(i) * 58, y + 7, size: 12, color: on ? cyan : (i == next ? white : faint))
+            }
+            y += 32
+            ui.text("\(inputName(.swap))  GUNS", x + 16, y + 6, size: 14, color: faint)
+            ui.text("PUT AWAY", x + w - 14, y + 6, size: 12, color: faint, align: .right)
+        } else {
+        // The uzi: rounds, or its reload filling.
         ui.text("\(inputName(.fire))  UZI", x + 16, y + 6, size: 14, color: faint)
         if g.uziReload > 0 {
             let f = 1 - saturate(g.uziReload / Suit.uzi.reloadTime)
@@ -45,10 +59,11 @@ extension HUD {
                 if k < g.rockets { ui.rect(px + 2, y + 8, 16, 10, float4(1, 0.72, 0.3, 1)) }
             }
         }
+        }
 
         // The grapple: ready, out, holding, or coming back round.
         y += 30
-        ui.text("\(inputName(.swap))  GRAPPLE", x + 16, y + 6, size: 14, color: faint)
+        ui.text("\(inputName(.melee))  GRAPPLE", x + 16, y + 6, size: 14, color: faint)
         let state: String, color: float4
         switch m.hook {
         case .flying: (state, color) = ("FIRING", cyan)

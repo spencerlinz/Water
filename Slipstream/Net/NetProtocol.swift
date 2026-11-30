@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 48
+    static let version: UInt8 = 49
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -177,6 +177,8 @@ struct NetCommand: Equatable {
         static let grapple = Buttons(rawValue: 1024)
         /// The knife (`Knife.swift`), pressed. A high bit, clear of the next ones taken in order.
         static let melee = Buttons(rawValue: 1 << 14)
+        /// The anti-mech suit's katana (`Katana.swift`), drawn or put away.
+        static let katana = Buttons(rawValue: 2048)
     }
 
     var seq: UInt32 = 0
@@ -567,6 +569,8 @@ struct SoldierState: Equatable {
     static let moveDowned: UInt8 = 16
     /// The knife taken in hand, the guns put away.
     static let moveKnife: UInt8 = 32
+    /// The anti-mech suit's katana out, its guns put away.
+    static let moveKatana: UInt8 = 64
 
     static let flagAlive: UInt8 = 1
     static let flagOnGround: UInt8 = 2
@@ -800,6 +804,8 @@ enum NetEvent: Equatable {
     /// blade struck something and what (`KnifeSound`: flesh, metal or a wall), tag 66.
     case melee(soldier: UInt8, swing: UInt8)
     case knifeHit(pos: float3, dir: float3, kind: UInt8)
+    /// The anti-mech suit's katana (`Katana.swift`): someone started a cut (`Katana.Strike`), tag 73.
+    case katana(soldier: UInt8, strike: UInt8)
 
     func encode(_ w: inout ByteWriter) {
         switch self {
@@ -908,6 +914,8 @@ enum NetEvent: Equatable {
             w.u8(65); w.u8(s); w.u8(swing)
         case let .knifeHit(pos, dir, kind):
             w.u8(66); w.vec(pos); w.vec(dir); w.u8(kind)
+        case let .katana(s, strike):
+            w.u8(73); w.u8(s); w.u8(strike)
         }
     }
 
@@ -1035,6 +1043,9 @@ enum NetEvent: Equatable {
         case 66:
             let p = r.vec(), d = r.vec(), k = r.u8()
             self = .knifeHit(pos: p, dir: d, kind: k)
+        case 73:
+            let s = r.u8(), strike = r.u8()
+            self = .katana(soldier: s, strike: strike)
         default: return nil
         }
         if !r.ok { return nil }

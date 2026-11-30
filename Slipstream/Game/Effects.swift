@@ -39,7 +39,12 @@ final class Effects {
         var right: float3
         var up: float3
         var color: float4
+        /// The barrel it is on (`Game.barrels`), which carries it as it slides and turns; -1 on what stays put.
+        var barrel = -1
     }
+
+    /// Which barrel a bullet's mark at this point is on, if any (`Barrels.swift`): the mark goes where the barrel goes.
+    var decalBarrel: ((float3) -> Int?)?
 
     private(set) var particles: [Particle] = []
     private(set) var tracers: [Tracer] = []
@@ -181,6 +186,20 @@ final class Effects {
         decals.removeAll { gone($0.center) }
     }
 
+    /// The marks on barrel `i`, moved as it has: `m` takes where it was to where it is.
+    func carryDecals(onBarrel i: Int, by m: float4x4) {
+        for k in decals.indices where decals[k].barrel == i {
+            decals[k].center = m.transformPoint(decals[k].center)
+            decals[k].right = m.transformDir(decals[k].right)
+            decals[k].up = m.transformDir(decals[k].up)
+        }
+    }
+
+    /// The marks on barrel `i` (every barrel's, with nil) taken away: it has gone up, or they are all back home.
+    func removeDecals(onBarrel i: Int?) {
+        decals.removeAll { i == nil ? $0.barrel >= 0 : $0.barrel == i }
+    }
+
     /// A particle made elsewhere: the trailer's smoke trails and dust.
     func add(_ p: Particle) {
         particles.append(p)
@@ -195,18 +214,18 @@ final class Effects {
         tracers.append(Tracer(a: a, b: b, life: 0.05))
     }
 
-    private func addDecal(at p: float3, normal: float3, size: Float, color: float4) {
+    private func addDecal(at p: float3, normal: float3, size: Float, color: float4, barrel: Int = -1) {
         if decals.count >= maxDecals { decals.removeFirst() }
         var t = abs(normal.y) > 0.9 ? float3(1, 0, 0) : normalize(cross(float3(0, 1, 0), normal))
         let a = randf(0, 2 * .pi)
         let b0 = cross(normal, t)
         t = t * cos(a) + b0 * sin(a)
         let b = cross(normal, t)
-        decals.append(Decal(center: p + normal * 0.012, right: t * size, up: b * size, color: color))
+        decals.append(Decal(center: p + normal * 0.012, right: t * size, up: b * size, color: color, barrel: barrel))
     }
 
     func addImpact(at p: float3, normal: float3, metal: Bool) {
-        addDecal(at: p, normal: normal, size: 0.055, color: float4(0.0, 0.0, 0.0, 0.85))
+        addDecal(at: p, normal: normal, size: 0.055, color: float4(0.0, 0.0, 0.0, 0.85), barrel: decalBarrel?(p) ?? -1)
         let dust = metal ? float3(0.5, 0.5, 0.5) : float3(0.55, 0.47, 0.36)
         for _ in 0..<5 {
             let v = normal * randf(0.4, 1.8) + float3(randf(-0.7, 0.7), randf(-0.2, 0.9), randf(-0.7, 0.7))

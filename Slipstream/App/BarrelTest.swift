@@ -5,8 +5,8 @@ import simd
 /// Part of `--destruction-test`: barrels on Saltline. Their events cross the network; every barrel is found; two
 /// bullets don't set a red one off and the third does; it hurts an enemy beside it and not a teammate; it is gone from
 /// what is shot and what is walked into; the one beside it catches; a frag beside another sets it off; it stays gone the
-/// next round. Any other barrel slides when shot, never goes off, and its collision goes with it. A new match brings
-/// them all back where they stood.
+/// next round. Its bullet holes go with it. Any other barrel slides when shot, never goes off, and its collision and
+/// the holes in it go with it. A new match brings them all back where they stood.
 enum BarrelTest {
     static func run(_ report: (String, Bool, String) -> Void) {
         func check(_ name: String, _ ok: Bool, _ detail: String = "") { report(name, ok, detail) }
@@ -114,11 +114,14 @@ enum BarrelTest {
             frames += 2
         }
         check("barrels: two bullets don't set one off", g.barrels[i].hits == 2 && !g.barrels[i].blown, "\(g.barrels[i].hits) hits")
+        let marks = g.effects.decals.filter { $0.barrel == i }.count
+        check("barrels: their holes are on it", marks >= 2, "\(marks) holes")
         while !g.barrels[i].blown && frames < 240 {
             pull(2)
             frames += 2
         }
         check("barrels: the third does", g.barrels[i].blown && g.barrels[i].hits == Game.barrelHits)
+        check("barrels: and its holes go with it, not left in the air", !g.effects.decals.contains { $0.barrel == i })
         check("barrels: and the host tells everyone", events.contains { if case .barrelBlown(UInt16(b.prop), _) = $0 { return true }; return false })
         check("barrels: it goes off like a big grenade, hurting an enemy beside it", enemy.health < 30 || !enemy.alive, String(format: "%.0f health", enemy.health))
         check("barrels: and not a teammate", mate.health == 100 && mate.alive)
@@ -163,9 +166,18 @@ enum BarrelTest {
             let before = other.offset
             let start = other.center
             let half = (other.box.max.x - other.box.min.x) * 0.4
+            // A bullet's hole in its side, as the bullet that shoves it leaves (`Bullets.swift`: the mark, then the shove).
+            let hole = start - d * half + float3(0, 0.15, 0)
+            g.effects.addImpact(at: hole, normal: -d, metal: true)
+            let mark = g.effects.decals.last!
             for _ in 0..<3 { g.shootBarrel(at: start - d * half, dir: d, by: p) }
             for _ in 0..<120 { g.update(dt: dt, playerCmd: UserCmd(yaw: p.yaw, pitch: p.pitch)) }
             let now = g.barrels[k]
+            let carried = g.effects.decals.first { $0.barrel == k }
+            let before2 = mark.center - start, after2 = (carried?.center ?? .zero) - now.center
+            check("barrels: a hole in one slides and turns with it, staying on its side", mark.barrel == k && carried != nil
+                  && abs(length(after2) - length(before2)) < 0.03 && abs(after2.y - before2.y) < 0.03,
+                  String(format: "%.2f m from its middle before, %.2f m after; the barrel turned %.0f degrees", length(before2), length(after2), now.turn * 180 / .pi))
             let along = dot(now.offset - before, d)
             check("barrels: another one shot slides the way the bullets went, and comes to a stop", along > 0.15 && !now.moving,
                   String(format: "moved %.2f m along, %.2f across", along, length(now.offset - before - d * along)))

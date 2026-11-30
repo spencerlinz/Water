@@ -111,6 +111,18 @@ extension Game {
             barrels.append(MapBarrel(prop: i, explosive: p.name == Game.barrelModel, home: AABB(min: lo, max: hi)))
         }
         settlePushables()
+        // A bullet's mark on a barrel stays on it: carried as it slides, gone when it goes up.
+        effects.removeDecals(onBarrel: nil)
+        effects.decalBarrel = barrels.isEmpty ? nil : { [unowned self] p in self.barrelMarked(at: p) }
+    }
+
+    /// The barrel a bullet's mark at `p` is on: on its side or top as it stands now, not the ground at its foot.
+    private func barrelMarked(at p: float3) -> Int? {
+        barrels.indices.first { i in
+            let b = barrels[i].box
+            return !barrels[i].blown && p.x > b.min.x - 0.03 && p.x < b.max.x + 0.03 && p.y > b.min.y + 0.02 && p.y < b.max.y + 0.03
+                && p.z > b.min.z - 0.03 && p.z < b.max.z + 0.03
+        }
     }
 
     /// The barrels that slide take their collision from a thing placed for the match, which moves with them, in place of
@@ -177,6 +189,8 @@ extension Game {
     /// On a client: a barrel as the host has it, sliding on from there.
     func applyBarrelPush(prop: Int, offset: float3, vel: float2, turn: Float, spin: Float) {
         guard let i = barrels.firstIndex(where: { $0.prop == prop }), !barrels[i].explosive else { return }
+        let was = barrelPlacement(barrels[i])
+        defer { effects.carryDecals(onBarrel: i, by: barrelPlacement(barrels[i]) * was.inverse) }
         barrels[i].offset = offset
         barrels[i].vel = vel
         barrels[i].turn = turn
@@ -223,6 +237,8 @@ extension Game {
             return
         }
         var b = barrels[i]
+        let was = barrelPlacement(b)
+        defer { effects.carryDecals(onBarrel: i, by: barrelPlacement(barrels[i]) * was.inverse) }
         // Its own collision out of the way while it looks where it can go.
         world.replaceShotProp(slot.shot, group: slot.group, with: barrelPieces(b).map { Prism(points: $0.points, y0: -1e5, y1: -1e5 + 0.01) })
         let step = b.vel * dt
@@ -324,6 +340,7 @@ extension Game {
         guard let i = barrels.firstIndex(where: { $0.prop == prop }), barrels[i].explosive, !barrels[i].blown else { return false }
         barrels[i].blown = true
         pendingBarrelBlasts.removeAll { $0.barrel == i }
+        effects.removeDecals(onBarrel: i)
         world.damage.change { $0.gone.insert(Int32(prop)) }
         world.removeProps(inside: barrels[i].home)
         return true

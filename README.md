@@ -191,7 +191,8 @@ On the team maps, a red barrel takes three bullets, or a blast close by, and goe
 again as a frag, a third harder), credited to whoever set it off; the red one beside it catches a moment later. It is
 gone for the rest of the match, every round of it, and back for the next match. Every other barrel (the rusty steel
 drums, the wine barrels) is shoved along the ground by each bullet the way it was going, and thrown by a blast, but never
-goes off; its collision and what bullets meet go with it (`Game/Barrels.swift`).
+goes off; its collision, what bullets meet and the bullet holes in it go with it (`Game/Barrels.swift`). A red barrel's
+holes go when it does.
 
 ### Aiming down the sights
 

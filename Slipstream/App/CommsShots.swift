@@ -271,17 +271,18 @@ enum CommsShots {
         snap("name_tags_distances")
 
         // One behind a wall, one down, one in the open for comparison.
+        // From the middle of the view outward: a wall 10-35 m off, someone a few metres behind it, out of sight.
         var behind: float3?
-        for k in 0..<36 where behind == nil {
-            let off = (Float(k % 18) - 9) * 0.06 * (k < 18 ? 1 : 1)
-            let yaw = open + off
-            let d = viewForward(yaw: yaw, pitch: 0)
-            if let hit = map.world.raycast(origin: me.eye, dir: d, maxT: 40), hit.t > 8, hit.t < 30 {
-                var p = me.eye + d * (hit.t + 4)
-                p.y = map.world.groundHeight(at: float3(p.x, me.pos.y + 2, p.z), radius: 0.2)
-                if abs(p.y - me.pos.y) < 3 { behind = p }
-            }
+        let offsets: [Float] = [0.1, -0.1, 0.16, -0.16, 0.22, -0.22, 0.28, -0.28, 0.34, -0.34, 0.4, -0.4]
+        for off in offsets where behind == nil {
+            let d = viewForward(yaw: open + off, pitch: 0)
+            guard let hit = map.world.raycast(origin: me.eye, dir: d, maxT: 45), hit.t > 10, hit.t < 35, abs(hit.normal.y) < 0.3 else { continue }
+            var p = me.eye + d * (hit.t + 5)
+            p.y = map.world.groundHeight(at: float3(p.x, me.pos.y + 2, p.z), radius: 0.2)
+            let head = p + float3(0, 1.7, 0)
+            if abs(p.y - me.pos.y) < 3 && !map.world.lineOfSight(me.eye, head) { behind = p }
         }
+        print(behind == nil ? "no wall in view to put someone behind" : "someone behind a wall")
         if behind == nil {
             // Down a side street instead: turn until a wall is close in front.
             for j in 0..<24 where behind == nil {

@@ -475,8 +475,13 @@ extension HUD {
                 drawPingIcon(ui, .ourMech, at: float2(q.x, laneY), r: 6.5, color: commsColor(p), alpha: q.a)
             }
         }
-        // Squadmates: a small mark in their colour, red and blinking when down.
-        for s in nameTagSubjects(for: p) {
+        // Squadmates: a small mark in their colour, red and blinking when down. A team match's team can be sixteen
+        // strong: only the six nearest.
+        var mates = nameTagSubjects(for: p)
+        if !game.isRoyale && mates.count > 6 {
+            mates = Array(mates.sorted { length($0.pos - p.pos) < length($1.pos - p.pos) }.prefix(6))
+        }
+        for s in mates {
             guard let q = place(s.pos, clampToEnds: false) else { continue }
             let c: float4 = s.kit.downed ? float4(1, 0.3, 0.25, 0.6 + 0.4 * sin(comms.clock * 7)) : commsColor(s)
             let tip = float2(q.x, laneY + 5)

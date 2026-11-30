@@ -210,6 +210,8 @@ extension Game {
 
     /// Where a mark on someone goes: just over their head, so the marker doesn't hide them.
     static func markOver(_ s: Soldier) -> float3 { s.headCenter + float3(0, s.kit.suit ? 0.6 : 0.3, 0) }
+    /// On a mech, its chest: fifteen metres up, its top is off the screen from the street.
+    static func markOver(_ m: Mech) -> float3 { m.shownPos + float3(0, Mech.hipHeight + Mech.waist * 2, 0) }
 
     /// The name of a loot item, as a ping says it.
     static func lootName(_ item: LootItem) -> String {
@@ -408,9 +410,9 @@ extension Game {
             } else {
                 ours = soldier(m.owner).map { $0.team == s.team } ?? false
             }
-            let top = m.shownPos + float3(0, Mech.height + 0.5, 0)
+            let chest = Game.markOver(m)
             consider(c, radius: Mech.radius * 1.5, minAngle: 0.02, reach: 900, priority: 0.5) {
-                PingRequest(kind: ours ? .ourMech : .enemyMech, pos: top, target: Int32(m.id))
+                PingRequest(kind: ours ? .ourMech : .enemyMech, pos: chest, target: Int32(m.id))
             }
         }
         if let r = royale {
@@ -483,7 +485,7 @@ extension Game {
         if let last = comms.sideEnemyAt[side], comms.clock - last < gap { return }
         guard soldiers.contains(where: { $0 !== bot && $0.alive && isHuman($0) && commsSide($0) == side }) else { return }
         var pos = Game.markOver(enemy)
-        if let m = mech(piloting: enemy) { pos = m.shownPos + float3(0, Mech.height + 0.5, 0) }
+        if let m = mech(piloting: enemy) { pos = Game.markOver(m) }
         guard length(pos - bot.pos) < 150 else { return }
         let marked = comms.pings.contains { p in
             p.kind.isEnemy && p.age < 4 && length(p.pos - pos) < 15 && (soldier(p.owner).map { commsSide($0) == side } ?? false)

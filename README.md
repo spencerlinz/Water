@@ -46,6 +46,7 @@ bundle id (`com.spencerlinz.Slipstream`), separate from Strike's. LAN games use 
 | Main gun / sidearm / frag | 2 / 1 / 3 |
 | Patch kit / med pack / shield cell / shield pack | 5 / 6 / 7 / 8 |
 | Map (hold) | Tab |
+| Ping: tap for what the crosshair is on, double tap for danger, hold for the wheel | Z or middle click |
 | Jump out of the dropship | Space |
 | Pause | Esc |
 
@@ -170,6 +171,33 @@ fetches only what has changed from the host over the game's own connection, chec
 swaps it in, restarts and rejoins (Strike's README, "Updating a friend's game from the host's", explains the safety
 checks; Slipstream's are the same with its own key). Friends need one copy from this version on, installed by hand,
 before updates can reach them.
+
+### Pinging, the compass and name tags
+
+A squad talks without voice the way Apex made standard. **Tap the ping key** (Z, or the middle mouse button while
+nothing else is bound to it) and it pings what the crosshair is on, out to 600 m: an enemy ("Enemy!", red, for 6 s),
+an enemy mech or someone in the suit ("Enemy mech!"), your side's mech ("Our mech"), loot or a gun on the ground
+("M249 SAW here"), a buy station, or else the place itself: "Going here" on a floor, "Looking here" on a wall or far
+off (15 s). Tap your own marker to take it down. **Tap twice** quickly for "Enemy spotted here". **Hold** for a wheel
+of Going here, Enemy here, Looting here, Defending here, Watching here, Need ammo and Need healing: move the mouse
+(or right stick) toward one and let go, or let go in the middle to cancel. Each person has one place pinged at a
+time (a new one replaces it) and four markers at most; a burst of four pings, then one every 1.25 s.
+
+Pings go to your squad in a royale and your team in the other modes, never to the other side: the host blanks
+other sides' pings out of each player's events. Each person's pings are in their colour. Squadmates see a marker in
+the world with its distance (held at the screen's edge, pointing round, when it's off it), the same marker on the
+compass, a callout at the left ("Reyes: Enemy here") and a short sound, a sharper one for enemies. Bots ping the
+enemies they spot when there's a person on their side, head for a person's "Going here" when they aren't fighting
+(one says "On my way"), and call out a better gun or plate they pass over that you could use.
+
+The **compass** runs across the top, under the ring box or the score: ticks every 5 degrees, the degrees every 15,
+N, NE, E and so on every 45, and the bearing you face under the middle. Along it slide the pings, your squadmates, the next
+safe circle while you're outside it, your own mech, and the nearest buy station, with a caret for anything well
+above or below you.
+
+**Name tags** float over every squadmate or teammate, never an enemy: their name in their colour with a thin shield
+and health bar, a red cross when they're down, over the machine when they're in a mech or the suit. They get smaller
+and fainter with distance and still show, faintly and without the bars, through walls.
 
 ## Movement
 
@@ -384,6 +412,8 @@ None of these opens a window.
 
 | Command | What it does |
 | --- | --- |
+| `Slipstream --comms-test` | Squad comms: a ping reaches the squad and not the enemy, makes its callout and expires; pinging your own marker takes it down; a tap on an enemy marks them; the rate limit; a bot pings an enemy it sees and heads for a person's "Going here"; the compass's bearings and where markers sit on it; name tags for friendlies only; the ping key's tap, double tap and wheel. Then online, between copies in one process on loopback (port 0), in a team match and a royale: pings reach the pinger's side and never the other, are taken down again, and expire on the clients too |
+| `Slipstream --comms-shots <dir>` | Stills of the same with the HUD: the compass in a team match and on Austin, a location ping, an enemy ping, loot, mech and station pings, the ping wheel, pings off the screen, name tags at a few distances, behind a wall and on a downed squadmate, and the callouts |
 | `Slipstream --revive-test` | Knockdowns and revives: knocked down rather than killed while a squadmate stands, crawling, no shooting, bleeding and being shot while down, a revive that takes 5 s of Use and restarts if let go, bleeding out, the squad going out with its last one standing, and the 100-player squad layout. Also that plates are full when found and a swapped-out plate keeps its charge |
 | `Slipstream --gunfire-test [--wav <dir>]` | Gunfire in a busy royale, rendered offline: that a shot is heard first and louder (in its highs) by the ear nearer it, alone and in the middle of fights at 20 m to 2 km; that the battle comes in distinct shots rather than a roar; and that far fights sit well under a near one. `--wav` writes the renders to listen to |
 | `Slipstream --move-test` | Scripted movement on the Proving Ground: measures speeds, distances and heights for every move at 30, 60 and 144 Hz, and fails if any is out of range |

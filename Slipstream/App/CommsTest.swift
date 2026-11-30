@@ -161,7 +161,14 @@ enum CommsTest {
         // An enemy 30 m ahead, in the open.
         game.comms.pings.removeAll { $0.owner == me.id }
         let e = enemies[0]
-        put(e, spot.pos + ahead * 30, yaw: spot.yaw + .pi)
+        // Somewhere from 18 to 40 m ahead where they can be seen whole: the test map is hilly.
+        var range: Float = 18
+        while range <= 40 {
+            put(e, spot.pos + ahead * range, yaw: spot.yaw + .pi)
+            if game.world.lineOfSight(me.eye, e.chest) && game.world.lineOfSight(me.eye, e.headCenter) && game.world.lineOfSight(me.eye, e.pos + float3(0, 0.3, 0)) { break }
+            range += 2
+        }
+        print(String(format: "the enemy stands %.0f m ahead", range))
         let onEnemy = game.resolvePing(.quick, by: me, eye: me.eye, dir: e.chest - me.eye)
         check("a tap on an enemy is \"Enemy!\" on them", onEnemy?.kind == .enemy && onEnemy?.target == Int32(e.id), "\(onEnemy.map { "\($0.kind)" } ?? "nothing")")
         // A little off them still counts at that range.

@@ -1489,14 +1489,8 @@ final class Presenter {
     private var leftClosings: [String: [(joint: Int, q: simd_quatf)]] = [:]
 
     /// How the FAL is held for its magazine change, in first person: moved (right, up, back) and turned (muzzle up, top
-    /// over to the right, muzzle round to the left), so its magazine well is in view. `SLIPSTREAM_FAL_RELOAD` (six
-    /// numbers) tries others.
-    static let falReloadPose: [Float] = {
-        let standard: [Float] = [-0.06, 0.035, 0.04, 0.12, 0.3, 0.7]
-        guard let s = ProcessInfo.processInfo.environment["SLIPSTREAM_FAL_RELOAD"] else { return standard }
-        let v = s.split(separator: " ").compactMap { Float($0) }
-        return v.count == 6 ? v : standard
-    }()
+    /// over to the right, muzzle round to the left), side on, so its magazine and the well it goes into are in view.
+    static let falReloadPose: [Float] = [-0.06, 0.035, 0.04, 0.12, 0.3, 0.7]
 
     /// Where the off hand takes the FAL's magazine: round the lower part of its front edge, like a fore grip, in weapon
     /// space, leaving its top and the well it goes into in sight.

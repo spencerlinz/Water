@@ -243,6 +243,12 @@ enum FalShots {
         thirdPerson("tp_aim_left", eye: chest - mRight * 1.4 + mFwd * 0.5 + float3(0, 0.25, 0), at: chest + mFwd * 0.3 + float3(0, 0.25, 0))
         model.scoped = false
         model.adsT = 0
+        // In its gold finish, as someone who has it equipped carries it.
+        model.weaponSkins[WeaponKind.fal.rawValue] = WeaponSkin.skins(for: .fal).first { $0.rarity == .gold }?.id ?? 0
+        thirdPerson("tp_carry_gold", eye: chest + mRight * 1.6 + mFwd * 0.5 + float3(0, 0.1, 0), at: chest + mFwd * 0.2)
+        model.weaponSkins[WeaponKind.fal.rawValue] = WeaponSkin.skins(for: .fal).first { $0.folder == "woodland" }?.id ?? 0
+        thirdPerson("tp_carry_woodland", eye: chest - mRight * 1.5 + mFwd * 0.6 + float3(0, 0.15, 0), at: chest + mFwd * 0.25)
+        model.weaponSkins[WeaponKind.fal.rawValue] = 0
         model.mods[0] = GunMods()
         thirdPerson("tp_carry_plain", eye: chest + mRight * 1.6 + mFwd * 0.5 + float3(0, 0.1, 0), at: chest + mFwd * 0.2)
         model.pos = float3(0, -200, 0)

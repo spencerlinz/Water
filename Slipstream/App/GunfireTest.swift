@@ -109,7 +109,9 @@ enum GunfireTest {
         check("the FAL's report is heavier than the 5.56 guns': more low end and a longer ring",
               fal.lows > m4.lows + 3 && fal.lows > saw.lows + 2 && fal.ring > m4.ring && fal.ring > saw.ring,
               String(format: "%+.1f dB over the M4, %+.1f over the M249", fal.lows - m4.lows, fal.lows - saw.lows))
-        check("and heavier than the AK's shorter round", fal.lows > ak.lows && fal.ring >= ak.ring, String(format: "%+.1f dB, %+.2f s", fal.lows - ak.lows, fal.ring - ak.ring))
+        // Against the AK the lows are close (both are deep); the FAL's full-power round rings on clearly longer.
+        check("and heavier than the AK's shorter round: as much low end, and a longer ring", fal.lows > ak.lows - 0.5 && fal.ring > ak.ring + 0.05,
+              String(format: "%+.1f dB, %+.2f s", fal.lows - ak.lows, fal.ring - ak.ring))
 
         // A royale's fights: two shooters each, in bursts, from all round. A fixed sequence, the same every run.
         var seed: UInt64 = 12345

@@ -153,6 +153,18 @@ if let i = arguments.firstIndex(of: "--map-report"), i + 1 < arguments.count {
 if arguments.contains("--move-test") {
     exit(MoveTest.run() ? 0 : 1)
 }
+if arguments.contains("--edge-test") {
+    exit(EdgeTest.run() ? 0 : 1)
+}
+if let i = arguments.firstIndex(of: "--edge-shots"), i + 1 < arguments.count {
+    EdgeShots.run(directory: arguments[i + 1])
+    exit(0)
+}
+if arguments.contains("--edge-shots") {
+    // Without a folder it would fall through to opening the game.
+    print("--edge-shots needs a folder to put the pictures in")
+    exit(1)
+}
 if let i = arguments.firstIndex(of: "--move-shots"), i + 1 < arguments.count {
     exit(MoveShots.run(directory: arguments[i + 1]) ? 0 : 1)
 }

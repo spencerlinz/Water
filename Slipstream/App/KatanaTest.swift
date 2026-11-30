@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 /// Part of `--suit-test`: the anti-mech suit's katana (`Katana.swift`), on the Proving Ground. Its key and cut cross the
-/// network; Q draws it and the guns stop; the ground combo runs down, across, spin, and starts again after a pause; a
+/// network; Q draws it and the guns stop; a click (the trigger down, held as long as a mouse button is) is one cut; the ground combo runs down, across, spin, and starts again after a pause; a
 /// press during a cut is kept for when it ends; in the air two cuts and then none until they land, the second driving
 /// them down; a cut takes 75 from someone in front, the spin catches someone behind, and one cuts a mech.
 enum KatanaTest {
@@ -70,15 +70,27 @@ enum KatanaTest {
                 return c
             }
         }
-        let fire = press { $0.fire = true; $0.firePressed = true }
+        // A click as the game makes one from the mouse: the trigger down, with nothing else to say it was just pressed.
+        let fire = press { $0.fire = true }
 
         // Drawn on Q; the guns stop.
         step(0.05, press { $0.katana = true })
         let drawing = p.katana.drawn && p.katana.drawT > 0
         step(Katana.drawTime)
         check("katana: Q draws it", drawing && p.katana.drawn && p.katana.drawT == 0)
+        // The trigger held down, as a mouse button is for a few frames or a long while: one cut, however long it is held.
         let mag = p.suitGuns.uziMag
-        step(0.3) { _ in var c = UserCmd(); c.fire = true; return c }
+        var started = 0, cutting = p.katana.strike != nil
+        for _ in 0..<Int((0.9 / dt).rounded()) {
+            var c = UserCmd()
+            c.fire = true
+            c.yaw = p.yaw
+            c.pitch = p.pitch
+            g.update(dt: dt, playerCmd: c)
+            if p.katana.strike != nil && !cutting { started += 1 }
+            cutting = p.katana.strike != nil
+        }
+        check("katana: a click from the mouse cuts, once however long it is held", started == 1, "\(started) cuts")
         check("katana: and the uzi doesn't fire while it is out", p.suitGuns.uziMag == mag, "\(mag - p.suitGuns.uziMag) rounds")
         step(1)
 
@@ -169,5 +181,16 @@ enum KatanaTest {
         step(0.02, press { $0.katana = true })
         step(Katana.drawTime + 0.05)
         check("katana: Q again puts it away", !p.katana.drawn && p.katana.drawT == 0)
+        // A click while it is still coming out isn't lost: it cuts as soon as it is out.
+        step(0.02, press { $0.katana = true })
+        step(0.1)
+        step(0.02, fire)
+        let early = p.katana.strike
+        step(Katana.drawTime - 0.1)
+        check("katana: a click as it comes out cuts as soon as it is out", early == nil && p.katana.strike == .down,
+              "\(String(describing: early)), then \(String(describing: p.katana.strike))")
+        step(1)
+        step(0.02, press { $0.katana = true })
+        step(Katana.drawTime + 0.05)
     }
 }

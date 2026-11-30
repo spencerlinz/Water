@@ -155,7 +155,14 @@ extension Game {
             k.comboStep = 0
             onSound?(.katana(.draw, s.pos, own: s === player))
         }
-        guard k.drawn else { return k.drawT > 0 }
+        // A cut a click: the trigger going down, as a semi-automatic gun's (a held trigger doesn't run the combo on by
+        // itself). The trigger is the katana's to keep track of while it is out or being put away; the guns', after.
+        let pressed = cmd.fire && !s.triggerHeld
+        guard k.drawn else {
+            if k.drawT > 0 { s.triggerHeld = cmd.fire }
+            return k.drawT > 0
+        }
+        s.triggerHeld = cmd.fire
 
         // The dash into a ground cut.
         if k.lungeT > 0 {
@@ -164,12 +171,17 @@ extension Game {
             s.vel += k.lungeDir * Swift.min(along, Katana.lungeSpeed * dt * 12)
         }
 
-        if cmd.firePressed {
+        // A click while it is still coming out, or during a cut, is kept: it cuts as the draw or the cut ends.
+        if pressed {
             if k.strike == nil && k.drawT <= 0 {
                 startCut(s, &k)
-            } else if k.strike != nil {
+            } else {
                 k.queued = true
             }
+        }
+        if k.strike == nil && k.queued && k.drawT <= 0 {
+            k.queued = false
+            startCut(s, &k)
         }
         if let strike = k.strike {
             k.t += dt

@@ -406,9 +406,6 @@ final class Mech {
         return saturate(t / 0.2) * (1 - saturate((t - 0.85) / 0.15))
     }
 
-    /// Half a step's length at a speed: longer strides as it goes faster.
-    static func strideHalf(_ speed: Float) -> Float { size * (0.45 + 0.035 * Swift.min(speed, 20)) }
-
     /// The knee of a leg from its hip to its ankle, bent forward.
     static func knee(hip: float3, ankle: float3, forward: float3, thigh a: Float = Mech.thigh, shin b: Float = Mech.shin) -> float3 {
         let d = ankle - hip

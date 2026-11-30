@@ -153,6 +153,17 @@ enum AnvilShots {
         // The ANVIL called down, watched from a little way off.
         guard game.royaleBuy(RoyaleShopItem.anvil.rawValue, me), let m = game.mechs.first(where: { $0.isAnvil }) else { print("no ANVIL"); return }
         put(me, station.pos + face * 1.5 - normalize(float3(m.pos.x - station.pos.x, 0, m.pos.z - station.pos.z)) * 14)
+        // The street it lands in: down the way with the most room.
+        let ways = (0..<16).map { Float($0) * .pi / 8 }
+        func room(_ from: float3, _ yaw: Float) -> Float {
+            let d = viewForward(yaw: yaw, pitch: 0)
+            return [Float(3), 8, 14].map { h in world.raycast(origin: from + float3(0, h, 0), dir: d, maxT: 140)?.t ?? 140 }.min()!
+        }
+        let open = ways.max { room(m.pos, $0) < room(m.pos, $1) }!
+        let dir = viewForward(yaw: open, pitch: 0)
+        let across = float3(cos(open), 0, -sin(open))
+        print(String(format: "the street: %.0f m clear", room(m.pos, open)))
+        let streetStart = m.pos
         /// Looking up at it as it comes down.
         func watch(_ seconds: Float) {
             var t: Float = 0
@@ -165,9 +176,14 @@ enum AnvilShots {
                 t += 1 / 60
             }
         }
-        watch(1.25)
+        // From down the street, and from where its caller stands.
+        let dropCam = { () -> Camera in Camera(eye: streetStart + dir * 70 + float3(0, 3, 0), at: m.shownPos + float3(0, 6, 0), fov: 55) }
+        play(1.0, follow: dropCam)
         snap("drop_falling")
-        watch(Mech.dropTime - 1.25 + 0.05)
+        play(0.5, follow: dropCam)
+        snap("drop_falling_2")
+        camera = nil
+        watch(Mech.dropTime - 1.5 + 0.05)
         snap("drop_landed")
         play(0.7)
         snap("drop_dust")
@@ -184,17 +200,7 @@ enum AnvilShots {
 
         // MARK: standing, beside the first mech
 
-        // Down the street with the most room from where it landed, both facing down it.
-        let ways = (0..<16).map { Float($0) * .pi / 8 }
-        func room(_ from: float3, _ yaw: Float) -> Float {
-            let d = viewForward(yaw: yaw, pitch: 0)
-            return [Float(3), 8, 14].map { h in world.raycast(origin: from + float3(0, h, 0), dir: d, maxT: 140)?.t ?? 140 }.min()!
-        }
-        let open = ways.max { room(m.pos, $0) < room(m.pos, $1) }!
-        let dir = viewForward(yaw: open, pitch: 0)
-        let across = float3(cos(open), 0, -sin(open))
-        print(String(format: "the street: %.0f m clear", room(m.pos, open)))
-        let streetStart = m.pos
+        // Down the street, both facing down it.
         func stand(_ q: float3, _ mech: Mech) {
             mech.pos = float3(q.x, game.mechGround(q + float3(0, 3, 0)), q.z)
             mech.vel = .zero
@@ -237,14 +243,15 @@ enum AnvilShots {
         camera = view(of: mid, [0, 0.12, -0.12, 0.25, -0.25], distance: 50, height: 6, whole: [m.pos, first.pos])
         settle()
         snap("beside_the_first_mech_front")
-        camera = view(of: mid, [0.75, -0.75, 0.6, -0.6, 0.9, -0.9, 0.45, -0.45], distance: 48, height: 9, whole: [m.pos, first.pos])
+        // From over the trees that line the street.
+        camera = view(of: mid, [0.6, -0.6, 0.75, -0.75, 0.45, -0.45], distance: 46, height: 20, whole: [m.pos, first.pos])
         settle()
         snap("beside_the_first_mech_three_quarter")
         game.mechs.removeAll { $0 === first }
         camera = view(of: m.pos, [0, 0.15, -0.15], distance: 24, height: 7, fov: 50)
         settle()
         snap("anvil_front")
-        camera = view(of: m.pos, [0.7, -0.7, 0.55, -0.55, 0.85, -0.85, 0.4, -0.4], distance: 28, height: 7, fov: 50)
+        camera = view(of: m.pos, [0.6, -0.6, 0.45, -0.45, 0.75, -0.75], distance: 28, height: 14, fov: 50)
         settle()
         snap("anvil_three_quarter")
         camera = view(of: m.pos, [.pi * 0.8, -.pi * 0.8, .pi], distance: 26, height: 10, fov: 50)
@@ -308,14 +315,14 @@ enum AnvilShots {
         run.sprint = true
         backToStart()
         let walkSide = stride("walk_side", cmd: walk, frames: 16, view: sideView)
-        camera = Camera(eye: m.pos + side() * sideSign * 26 + ahead() * 10 + float3(0, 6, 0), at: m.pos + float3(0, 7, 0), fov: 50)
+        camera = Camera(eye: m.pos + side() * sideSign * 26 + ahead() * 10 + float3(0, 13, 0), at: m.pos + float3(0, 7, 0), fov: 50)
         snap("walking")
         strip(walkSide, columns: 8, name: "walk_strip_side")
         backToStart()
         strip(stride("walk_front", cmd: walk, frames: 16, view: frontView), columns: 8, name: "walk_strip_front")
         backToStart()
         let runSide = stride("run_side", cmd: run, frames: 16, view: sideView)
-        camera = Camera(eye: m.pos + side() * sideSign * 26 + ahead() * 12 + float3(0, 6, 0), at: m.pos + float3(0, 7, 0), fov: 50)
+        camera = Camera(eye: m.pos + side() * sideSign * 26 + ahead() * 12 + float3(0, 13, 0), at: m.pos + float3(0, 7, 0), fov: 50)
         snap("running")
         strip(runSide, columns: 8, name: "run_strip_side")
         backToStart()
@@ -372,9 +379,11 @@ enum AnvilShots {
         // At a building's wall: scorched where they burst, and a few to one spot melt through it.
         do {
             var plan: (at: float3, n: float3, from: float3)?
+            var tried = [0, 0, 0, 0, 0]
             for b in city.boxes where plan == nil && Game.isWallBox(b) && b.flags & CityBox.interior == 0 {
                 let sz = b.max - b.min
-                guard sz.y > 2.8, sz.x > 5 || sz.z > 5, length(b.center - m.pos) < 2500 else { continue }
+                guard sz.y > 2.4, sz.x > 4 || sz.z > 4, length(b.center - m.pos) < 2500 else { continue }
+                tried[0] += 1
                 for (n, off) in (sz.x < sz.z ? [float3(1, 0, 0), float3(-1, 0, 0)] : [float3(0, 0, 1), float3(0, 0, -1)]).flatMap({ n in [Float(24), 30, 36].map { (n, $0) } })
                     where plan == nil {
                     var at = b.center
@@ -382,10 +391,15 @@ enum AnvilShots {
                     at.y = b.min.y + 1.6
                     let from = at + n * off
                     let g = game.mechGround(from + float3(0, 3, 0))
-                    guard abs(g - b.min.y) < 2.5, !game.mechBlocked(float3(from.x, g, from.z), .anvil),
-                          let h = world.shotCast(origin: at + n * 4, dir: -n, maxT: 5), abs(h.t - 4) < 0.25,
-                          game.planHole(at: h.position, normal: h.normal, kind: Projectile.Kind.plasma.rawValue) != nil,
-                          world.lineOfSight(float3(from.x, g + 9, from.z), at + n * 0.3), sees(at + n * 14 + float3(0, 3, 0), at) else { continue }
+                    guard abs(g - b.min.y) < 2.5 else { continue }
+                    tried[1] += 1
+                    guard !game.mechBlocked(float3(from.x, g, from.z), .anvil) else { continue }
+                    tried[2] += 1
+                    guard let h = world.shotCast(origin: at + n * 4, dir: -n, maxT: 5), abs(h.t - 4) < 0.25 else { continue }
+                    tried[3] += 1
+                    guard game.planHole(at: h.position, normal: h.normal, kind: Projectile.Kind.plasma.rawValue) != nil else { continue }
+                    tried[4] += 1
+                    guard world.lineOfSight(float3(from.x, g + 9, from.z), at + n * 0.3), sees(at + n * 14 + float3(0, 3, 0), at) else { continue }
                     plan = (at, n, float3(from.x, g, from.z))
                 }
             }
@@ -398,15 +412,29 @@ enum AnvilShots {
                 play(0.6, cmd: UserCmd(yaw: at.yaw, pitch: at.pitch))
                 var shoot = UserCmd(yaw: at.yaw, pitch: at.pitch)
                 shoot.fire = true
+                let holes = world.damage.current.holes.count
+                var hits: [String] = []
+                let was = game.onNetEvent
+                game.onNetEvent = { e in
+                    if case let .plasmaHit(q, _) = e { hits.append(String(format: "%.1f", length(q - p.at))) }
+                    was?(e)
+                }
                 play(1.6, cmd: shoot)
+                game.onNetEvent = was
+                print("plasma at the wall: \(world.damage.current.holes.count - holes) holes melted; bolts burst \(hits.joined(separator: ", ")) m from where it aimed")
                 let sideways = float3(p.n.z, 0, -p.n.x)
                 camera = Camera(eye: p.at + p.n * 13 + sideways * 5 + float3(0, 2, 0), at: p.at + float3(0, 0.5, 0), fov: 55)
                 play(0.5, cmd: UserCmd(yaw: at.yaw, pitch: at.pitch))
                 snap("plasma_wall_scorched_and_melted")
+                // Once the dust has settled: the hole, and the room through it.
+                play(3, cmd: UserCmd(yaw: at.yaw, pitch: at.pitch))
+                camera = Camera(eye: p.at + p.n * 7 + sideways * 2 + float3(0, 0.5, 0), at: p.at - p.n * 2, fov: 55)
+                settle()
+                snap("plasma_wall_melted_through")
                 camera = nil
                 play(Mech.ventTime, cmd: UserCmd(yaw: at.yaw, pitch: at.pitch))
             } else {
-                print("no wall for the plasma to melt")
+                print("no wall for the plasma to melt: \(tried)")
             }
         }
         backToStart()

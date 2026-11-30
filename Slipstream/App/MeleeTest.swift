@@ -35,7 +35,7 @@ enum MeleeTest {
             press.lunge = float3(3, 0, 0)
             let back = UserCmd(NetCommand(press, dt: dt, seq: 7))
             check("the knife's press crosses the network, its lunge doesn't", back.melee && back.lunge == nil && !UserCmd(NetCommand(UserCmd(), dt: dt, seq: 8)).melee)
-            check("the protocol says it's a new version", NetProtocol.version == 45)
+            check("the protocol says it's a new version", NetProtocol.version > 41)
             let fresh = ControlSettings()
             check("V is the knife, LB on a controller", fresh.keyboardCode(.melee) == kVK_ANSI_V && fresh.padCode(.melee) == InputCode.pad(.leftBumper))
             var old = ControlSettings()

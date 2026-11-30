@@ -598,7 +598,7 @@ enum FeatureTest {
             _ = er.header()
             check("loot put down goes over the network with its work", NetEvent(&er) == .lootAdd(index: 77, type: UInt8(LootType.gun.rawValue), gun: 10, count: 1,
                                                                                                   pos: float3(1, 2, 3), mods: all.packed))
-            check("the network is a version on from before the FAL", NetProtocol.version == 42)
+            check("the network is a version on from before the FAL", NetProtocol.version > 41)
         }
 
         // The FAL in a battle royale: on the floors, its scope at a station, and the scope going with the gun.

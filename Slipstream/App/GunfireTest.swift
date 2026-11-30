@@ -90,16 +90,17 @@ enum GunfireTest {
         // fallen 35 dB.
         func report(_ kind: WeaponKind) -> (lows: Double, ring: Double) {
             var lows = 0.0, ring = 0.0
-            // Each shot is a fresh take with its own noise: three of each, averaged.
-            for _ in 0..<3 {
+            // Each shot is a fresh take with its own noise: ten of each, averaged, so one take's noise can't flip it.
+            let takes = 10
+            for _ in 0..<takes {
                 let s = render(seconds: 1.0) { f, a in if f == 2 { a.handle(.shot(kind, float3(0, 0, -15), own: false)) } }
                 var lp = 0.0, sum = 0.0
                 for x in s.l { lp += (Double(x) - lp) * 0.021; sum += lp * lp }
-                lows += db(sum) / 3
+                lows += db(sum) / Double(takes)
                 let n = Int(0.01 * AudioSystem.sampleRate)
                 let levels = stride(from: 0, to: s.l.count - n, by: n).map { db(energy(s.l[$0..<($0 + n)])) }
                 let peak = levels.max() ?? 0
-                ring += Double(levels.lastIndex { $0 > peak - 35 } ?? 0) * 0.01 / 3
+                ring += Double(levels.lastIndex { $0 > peak - 35 } ?? 0) * 0.01 / Double(takes)
             }
             return (lows, ring)
         }

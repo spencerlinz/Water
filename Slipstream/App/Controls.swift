@@ -7,6 +7,9 @@ enum GameAction: String, CaseIterable, Codable {
     /// Saved as "walk", the name it had in Strike, so bindings people chose carry over.
     case sprint = "walk"
     case fire, scope, reload, use, drop, sidearm, primary, fragSlot, flashSlot, swap, grenade, flash, buy, scores, spectateView, chat, talk
+    /// Tap, double tap or hold for the wheel (`PingInput.swift`). The middle mouse button pings too, while it isn't bound
+    /// to anything else.
+    case ping
 
     var title: String {
         switch self {
@@ -34,6 +37,7 @@ enum GameAction: String, CaseIterable, Codable {
         case .spectateView: return "Change spectate view"
         case .chat: return "Chat"
         case .talk: return "Talk to your team (hold)"
+        case .ping: return "Ping (hold: wheel)"
         }
     }
 }
@@ -131,7 +135,7 @@ struct ControlSettings: Codable, Equatable {
         "jump": kVK_Space, "crouch": kVK_Control, "walk": kVK_Shift,
         "fire": InputCode.mouse(0), "scope": kVK_ANSI_F, "reload": kVK_ANSI_R, "use": kVK_ANSI_E, "drop": kVK_ANSI_G, "grenade": kVK_ANSI_T, "flash": kVK_ANSI_X,
         "swap": kVK_ANSI_Q, "sidearm": kVK_ANSI_1, "primary": kVK_ANSI_2, "fragSlot": kVK_ANSI_3, "flashSlot": kVK_ANSI_4, "buy": kVK_ANSI_B, "scores": kVK_Tab,
-        "spectateView": kVK_ANSI_V, "chat": kVK_ANSI_Y, "talk": kVK_ANSI_C,
+        "spectateView": kVK_ANSI_V, "chat": kVK_ANSI_Y, "talk": kVK_ANSI_C, "ping": kVK_ANSI_Z,
     ]
 
     /// Movement and aim are on the sticks, so the movement actions have no controller button by default.

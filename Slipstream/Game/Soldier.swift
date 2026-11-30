@@ -448,6 +448,8 @@ struct UserCmd {
     var heal: Int? = nil
     /// In the anti-mech suit: fire the grapple, or let go of it (the swap key, pressed). See `SuitMovement.swift`.
     var grapple = false
+    /// A ping, or taking one down (`Comms.swift`).
+    var ping: PingRequest? = nil
 }
 
 /// A piece of a soldier that bullets hit: a capsule, or a ball where the ends meet, in the soldier's own space (x

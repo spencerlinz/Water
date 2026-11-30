@@ -300,6 +300,13 @@ final class AudioSystem {
             play2D(buffers["knockedDown"]!, volume: 0.7)
         case .revived:
             play2D(buffers["revived"]!, volume: 0.55)
+        case let .ping(cue):
+            switch cue {
+            case .location: play2D(buffers["pingPlace"]!, volume: 0.42)
+            case .enemy: play2D(buffers["pingEnemy"]!, volume: 0.5)
+            case .reply: play2D(buffers["pingReply"]!, volume: 0.3)
+            case .cancel: play2D(buffers["pingCancel"]!, volume: 0.3)
+            }
         case let .move(kind, pos, own):
             let (name, volume, range): (String, Float, Float) = {
                 switch kind {
@@ -768,6 +775,41 @@ final class AudioSystem {
             let f = [523.25, 659.25, 783.99][i]
             let x = t - Double(i) * 0.13
             return Float(sin(2 * .pi * f * t) * exp(-x * (i == 2 ? 6 : 14))) * 0.4
+        }
+        // Pings (`Comms.swift`). A place or a thing: two soft bell notes rising, a fifth apart. An enemy: three quick
+        // hard notes, lower and reedy, the last one up, which cuts through gunfire. A bot's answer: one low soft note.
+        // A marker taken down: the place sound's two notes falling.
+        buffers["pingPlace"] = make(0.42) { t, _ in
+            let second: Bool = t >= 0.07
+            let f: Double = second ? 1567.98 : 1046.5
+            let x: Double = second ? t - 0.07 : t
+            let w: Double = 2 * Double.pi * f * x
+            let bell: Double = sin(w) + 0.25 * sin(w * 2.76) * exp(-x * 30)
+            let decay: Double = second ? 9 : 22
+            return Float(bell * exp(-x * decay)) * 0.42
+        }
+        buffers["pingEnemy"] = make(0.4) { t, _ in
+            let i: Int = Swift.min(2, Int(t / 0.075))
+            let notes: [Double] = [740.0, 740.0, 987.77]
+            let x: Double = t - Double(i) * 0.075
+            let w: Double = 2 * Double.pi * notes[i] * x
+            let reed: Double = sin(w) + 0.45 * sin(w * 3) + 0.22 * sin(w * 5)
+            let decay: Double = i == 2 ? 11 : 34
+            let env: Double = Swift.min(x / 0.004, 1) * exp(-x * decay)
+            return Float(reed * env) * 0.34
+        }
+        buffers["pingReply"] = make(0.25) { t, _ in
+            let w: Double = 2 * Double.pi * 587.33 * t
+            let tone: Double = sin(w) + 0.2 * sin(w * 2)
+            let env: Double = Swift.min(t / 0.01, 1) * exp(-t * 16)
+            return Float(tone * env) * 0.4
+        }
+        buffers["pingCancel"] = make(0.25) { t, _ in
+            let second: Bool = t >= 0.06
+            let f: Double = second ? 783.99 : 1046.5
+            let x: Double = second ? t - 0.06 : t
+            let decay: Double = second ? 18 : 30
+            return Float(sin(2 * Double.pi * f * x) * exp(-x * decay)) * 0.35
         }
         buffers["kill"] = make(0.22) { t, _ in
             let f = t < 0.08 ? 1400.0 : 2100.0

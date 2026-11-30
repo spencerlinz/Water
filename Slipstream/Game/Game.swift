@@ -59,6 +59,8 @@ enum GameSound {
     case knock
     case knockedDown
     case revived
+    /// A ping for the player's side (`Comms.swift`).
+    case ping(PingCue)
 }
 
 enum NetRole {
@@ -205,6 +207,8 @@ final class Game {
     var directedCommand: ((Soldier) -> UserCmd?)?
     /// The battle royale in progress, in a royale match.
     var royale: RoyaleState?
+    /// Pings and their callouts (`Comms.swift`).
+    let comms = SquadComms()
 
     // Stats for the headless simulation check
     var statsShots = 0
@@ -695,6 +699,7 @@ final class Game {
         pathSearchesLeft = Game.pathSearchesPerFrame
         effects.update(dt: dt)
         updateGrenades(dt: dt)
+        updateComms(dt: dt)
         hitMarker = Swift.max(0, hitMarker - dt)
         shake = Swift.max(0, shake - dt * 3)
         for i in noiseEvents.indices { noiseEvents[i].age += dt }
@@ -758,8 +763,9 @@ final class Game {
                 s.vel = .zero
                 continue
             }
-            // Aboard the dropship nobody moves: Jump leaves it.
+            // Aboard the dropship nobody moves: Jump leaves it. They can ping where to land.
             if s.kit.aboard {
+                takePing(s, &cmd)
                 s.yaw = cmd.yaw
                 s.pitch = cmd.pitch
                 if s.isPlayer && !playerAutopilot && cmd.jump { playerJump() }
@@ -805,6 +811,7 @@ final class Game {
 
     /// One soldier, one command. On a client this is prediction, and only the host's objective logic counts.
     func simulate(_ s: Soldier, cmd: inout UserCmd, dt: Float) {
+        takePing(s, &cmd)
         s.yaw = cmd.yaw
         s.pitch = cmd.pitch
         if phase == .freeze {

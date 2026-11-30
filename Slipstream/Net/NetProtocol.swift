@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 41
+    static let version: UInt8 = 44
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -188,6 +188,8 @@ struct NetCommand: Equatable {
     var buy: UInt8 = 0
     /// Royale: a heal to start (`Consumable`), or -1.
     var heal: Int8 = -1
+    /// A ping, or taking one down (`Comms.swift`): one byte when there is none.
+    var ping: PingRequest?
 
     func encode(_ w: inout ByteWriter) {
         w.u32(seq)
@@ -200,6 +202,15 @@ struct NetCommand: Equatable {
         w.i8(selectSlot)
         w.u8(buy)
         w.i8(heal)
+        if let p = ping {
+            w.u8(1)
+            w.u8(p.kind.rawValue)
+            w.vec(p.pos)
+            w.u32(UInt32(bitPattern: p.target))
+            w.string(p.label)
+        } else {
+            w.u8(0)
+        }
     }
 
     init() {}
@@ -215,6 +226,10 @@ struct NetCommand: Equatable {
         selectSlot = r.i8()
         buy = r.u8()
         heal = r.i8()
+        if r.u8() == 1 {
+            let kind = r.u8(), pos = r.vec(), target = Int32(bitPattern: r.u32()), label = r.string()
+            if let k = PingKind(rawValue: kind) { ping = PingRequest(kind: k, pos: pos, target: target, label: label) }
+        }
     }
 }
 
@@ -755,6 +770,12 @@ enum NetEvent: Equatable {
     case carBlown(prop: UInt32, pos: float3)
     /// A hole blown through a building's wall (tag 41).
     case wallHole(WallHole)
+    /// A ping for the pinger's side (tag 60): its number, who, what (`PingKind`), where, on what, and an item's name.
+    case ping(id: UInt16, owner: UInt8, kind: UInt8, pos: float3, target: Int32, label: String)
+    /// A ping taken down by whoever made it (61).
+    case pingCancel(id: UInt16)
+    /// Another side's ping, blanked out by the host for this player so the events still count the same (62).
+    case pingHidden
 
     func encode(_ w: inout ByteWriter) {
         switch self {
@@ -840,6 +861,12 @@ enum NetEvent: Equatable {
             w.u8(40); w.u32(prop); w.vec(pos)
         case let .wallHole(h):
             w.u8(41); h.encode(&w)
+        case let .ping(id, owner, kind, pos, target, label):
+            w.u8(60); w.u16(id); w.u8(owner); w.u8(kind); w.vec(pos); w.u32(UInt32(bitPattern: target)); w.string(label)
+        case let .pingCancel(id):
+            w.u8(61); w.u16(id)
+        case .pingHidden:
+            w.u8(62)
         }
     }
 
@@ -937,6 +964,11 @@ enum NetEvent: Equatable {
             self = .carBlown(prop: i, pos: p)
         case 41:
             self = .wallHole(WallHole(&r))
+        case 60:
+            let id = r.u16(), owner = r.u8(), kind = r.u8(), pos = r.vec(), target = Int32(bitPattern: r.u32()), label = r.string()
+            self = .ping(id: id, owner: owner, kind: kind, pos: pos, target: target, label: label)
+        case 61: self = .pingCancel(id: r.u16())
+        case 62: self = .pingHidden
         default: return nil
         }
         if !r.ok { return nil }

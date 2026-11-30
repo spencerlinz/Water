@@ -187,6 +187,12 @@ final class BotBrain {
             moveGoal = gun.pos
             shouldStop = false
         }
+        // A human squadmate's "Going here", and loot worth their calling out (`BotComms.swift`).
+        if let goal = commsThink(game, engaged: engaged, dt: dt) {
+            moveGoal = goal
+            lookPoint = nil
+            shouldStop = false
+        }
         if let t = target, !hasLOS, let last = lastSeenPos, lastSeenAge < 3.5 {
             // Lost sight: keep the angle covered and push the last known spot a little.
             lookPoint = last + float3(0, 1.4, 0)
@@ -322,6 +328,8 @@ final class BotBrain {
                 reaction = aim.reaction + randf(0, aim.reactionSpread) + dist * aim.reactionPerMetre
                 // Surprised from the side takes longer to turn too.
                 aimErr = float2(randf(-1, 1), randf(-0.5, 0.5)) * aim.sightingError
+                // And it tells its side (`Comms.swift`).
+                game.botSpotted(me, b)
             }
             target = b
             hasLOS = true

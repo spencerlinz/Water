@@ -224,6 +224,8 @@ final class GameView: MTKView, MTKViewDelegate {
     private var healRequest: Int?
     /// In the anti-mech suit: the swap key, which fires the grapple or lets it go, for the next command.
     private var grapplePressed = false
+    /// The ping key's taps, double taps and the wheel (`PingInput.swift`).
+    private let pingInput = PingInput()
     private var mouseUI = float2.zero
     private var clicked = false
     private var fpsAccum: Float = 0
@@ -356,6 +358,9 @@ final class GameView: MTKView, MTKViewDelegate {
         hud.inputName = { [unowned self] action in
             InputCode.label(self.usingController ? self.controls.padCode(action) : self.controls.keyboardCode(action))
         }
+        // Where the camera is, for markers and name tags in the world, and the ping wheel (`HUDComms.swift`).
+        hud.comms.camera = renderFrameData
+        hud.comms.pingInput = pingInput
         colorPixelFormat = .bgra8Unorm
         framebufferOnly = false
         depthStencilPixelFormat = .invalid
@@ -477,6 +482,7 @@ final class GameView: MTKView, MTKViewDelegate {
             } else {
                 screen = .paused
                 setCapture(false)
+                pingInput.reset()
             }
         case .paused:
             screen = .playing
@@ -1043,8 +1049,24 @@ final class GameView: MTKView, MTKViewDelegate {
         return sprintToggled
     }
 
+    /// The ping key this frame: the middle mouse button pings too while nothing else has it. While the wheel is up it
+    /// takes the mouse and the stick, and the view holds still.
+    private func stepPing(dt: Float) -> PingIntent? {
+        let middle = InputCode.mouse(2)
+        let middleFree = held.contains(middle) && controls.action(for: middle) == nil
+        let down = !hud.showBuy && game.player.alive && (isHeld(.ping) || middleFree)
+        let stick = float2(padLook.x, -padLook.y) * (900 * dt)
+        let intent = pingInput.step(down: down, look: mouseDelta + stick, dt: dt)
+        if pingInput.wheelOpen {
+            mouseDelta = .zero
+            padLook = .zero
+        }
+        return intent
+    }
+
     private func playerCmd(dt: Float) -> UserCmd {
         let p = game.player!
+        let pingIntent = stepPing(dt: dt)
         var cmd = UserCmd()
         // Through the scope, and down open sights, the view turns slower in step with how much narrower it is.
         let aimScale = p.scoped && p.weapon.hasScope ? 0.28 : lerp(1, p.aim.zoom, presenter.adsPose)
@@ -1109,6 +1131,11 @@ final class GameView: MTKView, MTKViewDelegate {
         healRequest = nil
         cmd.grapple = grapplePressed
         grapplePressed = false
+        // What the crosshair is on, seen from where the camera is (over the shoulder, in the suit).
+        if let intent = pingIntent {
+            let f = renderFrameData
+            cmd.ping = game.resolvePing(intent, by: p, eye: f.eye, dir: viewForward(yaw: f.yaw, pitch: f.pitch))
+        }
         return cmd
     }
 
@@ -2470,8 +2497,8 @@ final class GameView: MTKView, MTKViewDelegate {
         ui.text("KEYBOARD / MOUSE", tableX + actionW, ty, size: 15, color: float4(1, 1, 1, 0.6))
         ui.text("CONTROLLER", tableX + actionW + keyW + 8, ty, size: 15, color: float4(1, 1, 1, 0.6))
         ty += 24
-        // Twenty-four of them, in the room there is above BACK.
-        let row: Float = 31
+        // Twenty-five of them, in the room there is above BACK.
+        let row: Float = Swift.min(31, (H - 50 - ty) / Float(GameAction.allCases.count))
         for action in GameAction.allCases {
             ui.text(action.title, tableX, ty + 5, size: 16)
             let waitingKey = capturing == action && !capturingPad

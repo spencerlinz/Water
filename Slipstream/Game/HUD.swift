@@ -43,6 +43,8 @@ final class HUD {
     private var deadFor: Float = 0
     /// The sad trombone has played for the worst card on the screen.
     private var worstSounded = false
+    /// Name tags, ping markers, the compass and the ping wheel (`HUDComms.swift`).
+    var comms = HUDComms()
 
     init(game: Game) {
         self.game = game
@@ -199,6 +201,7 @@ final class HUD {
             drawRoyale(ui, dt: dt, cameraYaw: cameraYaw, showMap: showScoreboard)
             return
         }
+        drawCommsUnder(ui, dt: dt)
         if p.alive {
             cueSubject = nil
             drawAim(ui, for: p)
@@ -210,6 +213,7 @@ final class HUD {
         }
 
         drawTopBar(ui)
+        drawCommsOver(ui, dt: dt, cameraYaw: cameraYaw)
         drawRadar(ui)
         drawKillFeed(ui)
         drawBanner(ui)
@@ -939,17 +943,17 @@ final class HUD {
             drawAreas(ui)
         } else if game.phase == .freeze {
             let msg = game.player.team == .attackers ? "Plant the charge at A or B, or eliminate the defenders" : "Protect sites A and B"
-            ui.text(msg, cx, 80, size: 19, color: float4(1, 1, 1, 0.85), align: .center)
+            ui.text(msg, cx, 80 + HUD.compassBand, size: 19, color: float4(1, 1, 1, 0.85), align: .center)
         }
         // The underdog bonus, said as the round begins and for a few seconds into it.
         if let team = game.underdogTeam, game.mode == .charge, game.phase == .freeze || (game.phase == .live && game.timeLeft > Game.roundTime - 8) {
             let mine = team == game.player.team
             ui.text(mine ? "UNDERDOG BONUS: three rounds lost in a row. Your whole team has $\(Game.maxMoney) to spend this round."
                          : "The other team has the underdog bonus: $\(Game.maxMoney) each to spend this round.",
-                    cx, 106, size: 17, color: mine ? float4(1, 0.8, 0.45, 1) : float4(1, 1, 1, 0.8), align: .center)
+                    cx, 106 + HUD.compassBand, size: 17, color: mine ? float4(1, 0.8, 0.45, 1) : float4(1, 1, 1, 0.8), align: .center)
         }
         if game.phase == .planted {
-            ui.text("CHARGE PLANTED AT SITE \(game.bombSite == 0 ? "A" : "B")", cx, 76, size: 20, color: float4(1, 0.45, 0.3, 1), align: .center)
+            ui.text("CHARGE PLANTED AT SITE \(game.bombSite == 0 ? "A" : "B")", cx, 76 + HUD.compassBand, size: 20, color: float4(1, 0.45, 0.3, 1), align: .center)
         }
     }
 
@@ -964,7 +968,7 @@ final class HUD {
         let here = game.areaAround(p)
         let grey = float4(0.45, 0.45, 0.45, 0.85)
         for i in 0..<n where i < game.areaOwner.count {
-            let x = x0 + Float(i) * (w + gap), y: Float = 78
+            let x = x0 + Float(i) * (w + gap), y: Float = 78 + HUD.compassBand
             let owner = game.team(owning: i)
             ui.rect(x, y, w, 30, (owner?.color ?? grey) * float4(1, 1, 1, 0.85))
             if let taker = Team(rawValue: game.areaCapturer[i]), game.areaProgress[i] > 0 {
@@ -975,7 +979,7 @@ final class HUD {
             ui.text("\(i + 1)", x + w / 2, y + 2, size: 24, color: float4(0.05, 0.05, 0.05, 1), align: .center, shadow: false)
         }
         if game.phase == .freeze {
-            ui.text("Take ground by standing on it. Each area you hold drains the enemy's points; at none, they lose.", cx, 118, size: 17, color: float4(1, 1, 1, 0.85), align: .center)
+            ui.text("Take ground by standing on it. Each area you hold drains the enemy's points; at none, they lose.", cx, 118 + HUD.compassBand, size: 17, color: float4(1, 1, 1, 0.85), align: .center)
         } else if !p.alive && game.phase == .live {
             // Not at once: first they watch themselves fall.
             if !showBuy && deadFor >= Game.deathWatch { drawSpawnMap(ui) }
@@ -988,10 +992,10 @@ final class HUD {
             else if taker != nil { text = "LOSING \(area.name)" }
             else if mine { text = "\(area.name): HELD" }
             else { text = "\(area.name): CLEAR THE ENEMY OUT TO TAKE IT" }
-            ui.text(text, cx, 118, size: 19, color: taker.map { $0.color } ?? white, align: .center)
+            ui.text(text, cx, 118 + HUD.compassBand, size: 19, color: taker.map { $0.color } ?? white, align: .center)
             if taker != nil {
-                ui.rect(cx - 120, 144, 240, 8, float4(1, 1, 1, 0.18))
-                ui.rect(cx - 120, 144, 240 * saturate(game.areaProgress[i]), 8, taker!.color)
+                ui.rect(cx - 120, 144 + HUD.compassBand, 240, 8, float4(1, 1, 1, 0.18))
+                ui.rect(cx - 120, 144 + HUD.compassBand, 240 * saturate(game.areaProgress[i]), 8, taker!.color)
             }
         }
     }

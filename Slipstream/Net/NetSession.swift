@@ -478,7 +478,8 @@ final class NetHost {
                 if first {
                     let (firstSeq, events) = log.unacknowledged(after: c.ackEvent)
                     p.firstEvent = firstSeq
-                    p.events = Array(events)
+                    // Pings only for the player's own side (`Comms.swift`).
+                    p.events = game.commsFiltered(Array(events), for: id)
                 }
                 server.send(p.encode(), to: peer)
                 first = false
@@ -1062,6 +1063,7 @@ extension UserCmd {
         grapple = b.contains(.grapple)
         selectSlot = n.selectSlot >= 0 ? Int(n.selectSlot) : nil
         heal = n.heal >= 0 ? Int(n.heal) : nil
+        ping = n.ping
     }
 }
 
@@ -1090,6 +1092,7 @@ extension NetCommand {
         buttons = b.rawValue
         selectSlot = Int8(c.selectSlot ?? -1)
         heal = Int8(clamping: c.heal ?? -1)
+        ping = c.ping
     }
 
     var forwardValue: Float { Float(forward) / 127 }
@@ -1460,6 +1463,7 @@ extension Game {
         resultsTime = matchResultsShowing ? resultsTime + dt : 0
         effects.update(dt: dt)
         updateGrenades(dt: dt)
+        updateComms(dt: dt)
         hitMarker = Swift.max(0, hitMarker - dt)
         shake = Swift.max(0, shake - dt * 3)
         for i in noiseEvents.indices { noiseEvents[i].age += dt }
@@ -1592,6 +1596,8 @@ extension Game {
             if prop < UInt32(Int32.max), wreckCar(Int32(prop)) != nil { presentCarBlast(at: pos, stomped: false) }
         case let .wallHole(h):
             if applyHole(h) { presentHole(h) }
+        case .ping, .pingCancel, .pingHidden:
+            applyPingEvent(e)
         case let .blinded(id, tenths):
             // The host works out who a flashbang caught. This player's own screen is what it is for.
             if Int(id) == you, let me = player, me.alive { me.blind = Swift.max(me.blind, Float(tenths) / 10) }

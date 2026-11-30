@@ -13,6 +13,7 @@ extension HUD {
         guard let r = game.royale, let p = game.player else { return }
         let W = ui.size.x, H = ui.size.y
 
+        drawCommsUnder(ui, dt: dt)
         if p.alive && !p.kit.aboard && !p.kit.downed {
             drawAim(ui, for: p)
         } else if !p.alive {
@@ -88,6 +89,7 @@ extension HUD {
                 ui.text(text, cx, y + 6, size: 18, align: .center)
             }
         }
+        drawCommsOver(ui, dt: dt, cameraYaw: cameraYaw)
         drawBanner(ui)
         if game.hitMarker > 0 { drawHitMarker(ui) }
         if let from = p.lastHitFrom, p.hurtFlash > 0.02, p.alive { drawDamageArrow(ui, from: from, yaw: cameraYaw) }

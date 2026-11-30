@@ -11,6 +11,24 @@ final class AudioSystem {
     /// Only ever play the player's own gunfire, so nothing else can cut it off, however much is going on.
     private var ownShots: [AVAudioPlayerNode] = []
     private var nextOwnShot = 0
+    /// Beside each gunshot (and every other sound) placed in the world, the same sound panned plainly left or right.
+    /// The head's own cues (HRTF) place a sound well in its highs, but a gunshot's weight is in its lows, which a head
+    /// barely shadows, and on speakers those cues blur: panned as well (the environment's equal-power panning, so it
+    /// falls off with distance the same), which side a shot came from is plain with your eyes shut, on headphones or
+    /// speakers. In front or behind is still the head's cues' to tell. (Through a mixer of their own beside the
+    /// environment, these voices left the environment's own placing undone: everything came out in the middle.)
+    private var panVoices: [AVAudioPlayerNode] = []
+    private var spatialPan: [AVAudioPlayerNode] = []
+    private var listenerRight = float3(1, 0, 0)
+    private var listenerForward = float3(0, 0, -1)
+    /// How loud the panned layer is, against the world's own fall-off, and how much of the placed sound is kept.
+    static let panShare: Float = 0.6
+    static let placedShare: Float = 0.8
+    /// The mechs' own sounds (`Mech.swift`): the cannon's rounds and the dash's thrusters, placed and panned.
+    private var mechVoices: [AVAudioPlayerNode] = []
+    private var mechPan: [AVAudioPlayerNode] = []
+    private var nextMechVoice = 0
+    private var mechCannon: [AVAudioPCMBuffer] = []
     /// While the player fires, the world around them drops by this fraction, and comes back over `duckRecovery` seconds.
     var duckDepth: Float = 0.5
     private let duckRecovery: Float = 0.3
@@ -65,6 +83,25 @@ final class AudioSystem {
             n.renderingAlgorithm = .HRTFHQ
             shotVoices.append(ShotVoice(node: n))
         }
+        func panNode() -> AVAudioPlayerNode {
+            let n = AVAudioPlayerNode()
+            engine.attach(n)
+            engine.connect(n, to: environment, format: format)
+            n.renderingAlgorithm = .equalPowerPanning
+            n.reverbBlend = 0
+            return n
+        }
+        panVoices = (0..<AudioSystem.shotVoiceCount).map { _ in panNode() }
+        spatialPan = spatial.map { _ in panNode() }
+        for _ in 0..<10 {
+            let n = AVAudioPlayerNode()
+            engine.attach(n)
+            engine.connect(n, to: environment, format: format)
+            n.renderingAlgorithm = .HRTFHQ
+            n.reverbBlend = 0.12
+            mechVoices.append(n)
+            mechPan.append(panNode())
+        }
         for _ in 0..<12 {
             let n = AVAudioPlayerNode()
             engine.attach(n)
@@ -107,7 +144,7 @@ final class AudioSystem {
             running = true
             // Voices play for as long as the engine runs, and are only ever given new sounds. See `start(_:_:)`.
             startLoops()
-            (spatial + flat + ownShots + loops + waterLoops + shipLoops + shotVoices.map(\.node)).forEach { $0.play() }
+            (spatial + flat + ownShots + loops + waterLoops + shipLoops + shotVoices.map(\.node) + panVoices + spatialPan + mechVoices + mechPan).forEach { $0.play() }
         } catch {
             running = false
             print("audio disabled: \(error)")
@@ -154,6 +191,8 @@ final class AudioSystem {
         environment.listenerPosition = AVAudio3DPoint(x: position.x, y: position.y, z: position.z)
         // Up square to the view, so looking up or down doesn't skew where things sound.
         let side = cross(forward, float3(0, 1, 0))
+        listenerRight = length_squared(side) > 1e-6 ? normalize(side) : float3(1, 0, 0)
+        listenerForward = forward
         let up = length_squared(side) > 1e-6 ? normalize(cross(normalize(side), forward)) : float3(0, 0, 1)
         environment.listenerVectorOrientation = AVAudio3DVectorOrientation(
             forward: AVAudio3DVector(x: forward.x, y: forward.y, z: forward.z),
@@ -162,11 +201,45 @@ final class AudioSystem {
 
     private func play3D(_ b: AVAudioPCMBuffer, at p: float3, volume: Float = 1) {
         guard running else { return }
-        let n = spatial[nextSpatial]
+        let k = nextSpatial
         nextSpatial = (nextSpatial + 1) % spatial.count
+        let n = spatial[k]
         n.position = AVAudio3DPoint(x: p.x, y: p.y, z: p.z)
-        n.volume = volume
+        // Some reverb close, none far off: it has no direction, and it doesn't fall away with distance as the sound does.
+        let d = length(p - listener)
+        n.reverbBlend = d < 40 ? 0.15 : d < 150 ? 0.06 : 0
+        n.volume = volume * AudioSystem.placedShare
         start(n, b)
+        panned(spatialPan[k], b, from: p, volume: volume, reverb: n.reverbBlend)
+    }
+
+    /// A mech's sound, placed and panned, from its own voices so a cannon's rounds don't take everyone else's.
+    private func playMech(_ b: AVAudioPCMBuffer, at p: float3, volume: Float) {
+        guard running else { return }
+        let k = nextMechVoice
+        nextMechVoice = (nextMechVoice + 1) % mechVoices.count
+        let n = mechVoices[k]
+        n.position = AVAudio3DPoint(x: p.x, y: p.y, z: p.z)
+        n.volume = volume * AudioSystem.placedShare
+        start(n, b)
+        panned(mechPan[k], b, from: p, volume: volume, reverb: n.reverbBlend)
+    }
+
+    /// The panned layer of a sound placed at `p`: the same place, panned by the environment (equal power), as loud
+    /// as the world's fall-off would have it.
+    private func panned(_ node: AVAudioPlayerNode, _ b: AVAudioPCMBuffer, from p: float3, volume: Float, reverb: Float = 0) {
+        node.position = AVAudio3DPoint(x: p.x, y: p.y, z: p.z)
+        // As much of the room as the placed sound has, so the two together keep its ring.
+        node.reverbBlend = reverb
+        node.volume = volume * AudioSystem.panShare
+        start(node, b)
+    }
+
+    /// How much of a sound is left this far off: the environment's own fall-off (inverse, from 3 m).
+    private func distanceGain(_ d: Float) -> Float {
+        let p = environment.distanceAttenuationParameters
+        let ref = p.referenceDistance, roll = p.rolloffFactor
+        return ref / (ref + roll * (Swift.max(d, ref) - ref))
     }
 
     private func playOwnShot(_ b: AVAudioPCMBuffer) {
@@ -277,7 +350,10 @@ final class AudioSystem {
             play2D(buffers["pin"]!, volume: 0.5)
         case let .explosion(pos):
             play3D(buffers["boom"]!, at: pos, volume: 1.0)
-            play2D(buffers["boom"]!, volume: 0.6)
+            // Close by, a blast is felt as much as heard, all round you: that goes by 40 m. Further off it is only
+            // where it is, as loud as its distance leaves it (a car going up across the map is a far thud).
+            let near = saturate(1 - length(pos - listener) / 40)
+            if near > 0 { play2D(buffers["boom"]!, volume: 0.6 * near * near) }
         case .defused:
             play2D(buffers["defused"]!, volume: 0.6)
         case .roundStart:
@@ -311,6 +387,13 @@ final class AudioSystem {
             if own { play2D(buffers["plasma"]!, volume: 0.6) } else if inEarshot(pos, 320) { play3D(buffers["plasma"]!, at: pos, volume: 1.0) }
         case let .plasmaHit(pos):
             if inEarshot(pos, 160) { play3D(buffers["plasmaHit"]!, at: pos, volume: 0.85) }
+        case let .mechDash(pos, own):
+            if own { play2D(buffers["mechDash"]!, volume: 0.7) } else if inEarshot(pos, 400) { playMech(buffers["mechDash"]!, at: pos, volume: 1.0) }
+        case let .mechCannon(pos, own):
+            guard !mechCannon.isEmpty else { return }
+            let b = mechCannon[Int.random(in: 0..<mechCannon.count)]
+            // In the cockpit: ahead and a little right, where the cannon is on its arm.
+            if own { playMech(b, at: listener + listenerForward * 2 + listenerRight * 0.6, volume: 0.55) } else if inEarshot(pos, 700) { playMech(b, at: pos, volume: 1.0) }
         case let .vent(pos):
             if inEarshot(pos, 120) { play3D(buffers["vent"]!, at: pos, volume: 0.9) }
         case let .move(kind, pos, own):
@@ -385,10 +468,7 @@ final class AudioSystem {
 
     /// How loud a shot arrives, in dB: the environment's own fall-off (inverse, 3 m reference) and the band's level.
     private func arrivingLevel(_ d: Float, _ band: ShotBand) -> Float {
-        let p = environment.distanceAttenuationParameters
-        let ref = p.referenceDistance, roll = p.rolloffFactor
-        let gain = ref / (ref + roll * (Swift.max(d, ref) - ref))
-        return 20 * log10(Swift.max(gain * AudioSystem.bandGain[band.rawValue], 1e-6))
+        20 * log10(Swift.max(distanceGain(d) * AudioSystem.bandGain[band.rawValue], 1e-6))
     }
 
     private func queueShot(_ kind: WeaponKind, at p: float3) {
@@ -440,8 +520,10 @@ final class AudioSystem {
         let n = shotVoices[k].node
         n.position = AVAudio3DPoint(x: p.x, y: p.y, z: p.z)
         n.reverbBlend = AudioSystem.bandReverb[band.rawValue]
-        n.volume = AudioSystem.bandGain[band.rawValue] * Float.random(in: 0.88...1.0)
+        let take = AudioSystem.bandGain[band.rawValue] * Float.random(in: 0.88...1.0)
+        n.volume = take * AudioSystem.placedShare
         start(n, b)
+        panned(panVoices[k], b, from: p, volume: take, reverb: n.reverbBlend)
         shotVoices[k].started = clock
         shotVoices[k].ends = clock + Double(b.frameLength) / AudioSystem.sampleRate
         shotVoices[k].level = level
@@ -752,6 +834,66 @@ final class AudioSystem {
         }
     }
 
+    /// A buffer scaled so its loudest moment is `peak`.
+    private func normalized(_ b: AVAudioPCMBuffer, peak: Float) -> AVAudioPCMBuffer {
+        let d = b.floatChannelData![0], n = Int(b.frameLength)
+        var top: Float = 0
+        for i in 0..<n { top = Swift.max(top, abs(d[i])) }
+        guard top > 0 else { return b }
+        let k = peak / top
+        for i in 0..<n { d[i] *= k }
+        return b
+    }
+
+    /// The mechs': the dash's thrusters and the cannon's rounds (picked by ear from a few made to sample).
+    private func buildMechSounds() {
+        func coef(_ hz: Double) -> Float { Float(1 - exp(-2 * .pi * hz / AudioSystem.sampleRate)) }
+        func env(_ t: Double, _ attack: Double, _ decay: Double) -> Float { Float(Swift.min(t / attack, 1) * exp(-Swift.max(t - attack, 0) * decay)) }
+        func soft(_ x: Float, _ drive: Float) -> Float { tanh(x * drive) / tanh(drive) }
+
+        // The dash ("jet burst"): an ignition crack, a roaring blast of thrust that opens up and dies away, a rumble,
+        // and a deep thump under it.
+        var hp: Float = 0, roarLP: Float = 0, rumbleLP: Float = 0, phase: Double = 0
+        buffers["mechDash"] = normalized(make(1.3) { t, _ in
+            let n = Float.random(in: -1...1), n2 = Float.random(in: -1...1)
+            hp += (n - hp) * coef(2500)
+            let crack = (n - hp) * env(t, 0.001, 70) * 0.9
+            let cutoff = 500 + 3200 * exp(-pow((t - 0.12) / 0.16, 2)) + 600 * exp(-t * 3)
+            roarLP += (n - roarLP) * coef(cutoff)
+            let roar = roarLP * env(t, 0.02, 3.2) * 1.6
+            rumbleLP += (n2 - rumbleLP) * coef(120)
+            let rumble = rumbleLP * env(t, 0.03, 2.5) * 3.0
+            phase += 2 * .pi * (38 + 52 * exp(-t * 9)) / AudioSystem.sampleRate
+            let thump = Float(sin(phase)) * env(t, 0.003, 9) * 0.9
+            return soft(crack + roar + rumble + thump, 1.6)
+        }, peak: 0.85)
+
+        // The cannon ("pulse cannon", deeper): a hard chirp dropping like a stone to a low growl, a deep thump with a
+        // sub under it, the body of the blast, and a quick electric fizz. Three takes, so a burst isn't one sound
+        // repeated.
+        func pulse(top: Double, floor: Double, thumpFrom: Double, thumpTo: Double, sub: Double, subAmount: Float, chirpAmount: Float,
+                   length: Double) -> AVAudioPCMBuffer {
+            var chirpPh: Double = 0, thumpPh: Double = 0, hpS: Float = 0, fizzLP: Float = 0, bodyLP: Float = 0
+            return normalized(make(length) { t, _ in
+                let n = Float.random(in: -1...1)
+                chirpPh += 2 * .pi * (floor + top * exp(-t * 42)) / AudioSystem.sampleRate
+                let chirp = Float(tanh(sin(chirpPh) * 3) * exp(-t * 14)) * chirpAmount
+                thumpPh += 2 * .pi * (thumpTo + (thumpFrom - thumpTo) * exp(-t * 22)) / AudioSystem.sampleRate
+                let thump = Float(sin(thumpPh)) * env(t, 0.001, 14) * 1.15
+                hpS += (n - hpS) * coef(2500)
+                fizzLP += ((n - hpS) - fizzLP) * coef(7000)
+                let fizz = fizzLP * env(t, 0.0008, 55) * 0.35
+                let low = Float(sin(2 * .pi * sub * t)) * env(t, 0.004, 9) * subAmount
+                bodyLP += (n - bodyLP) * coef(450)
+                let body = bodyLP * env(t, 0.002, 20) * 0.5
+                return soft(chirp + thump + fizz + low + body, 1.7)
+            }, peak: 0.8)
+        }
+        mechCannon = (0..<3).map { _ in
+            pulse(top: 1100, floor: 110, thumpFrom: 75, thumpTo: 34, sub: 42, subAmount: 0.6, chirpAmount: 0.42, length: 0.5)
+        }
+    }
+
     private func buildSounds() {
         let guns = [
             GunVoice(crack: 0.75, body: 0.5, bodyFreq: 170, tail: 0.3, tailDecay: 11, brightness: 0.55, length: 0.55),
@@ -773,7 +915,7 @@ final class AudioSystem {
             GunVoice(crack: 0, body: 0, bodyFreq: 100, tail: 0, tailDecay: 10, brightness: 0.5, length: 0.1),
             // FAL: a full-power 7.62 NATO round, heavier than any of the 5.56s and the AK. A hard crack, a deep chest
             // punch lower than the AK's, and a long rolling tail; short of the marksman rifle's boom only in its length.
-            GunVoice(crack: 1.0, body: 1.0, bodyFreq: 80, tail: 0.88, tailDecay: 4.5, brightness: 0.7, length: 1.3),
+            GunVoice(crack: 1.0, body: 1.15, bodyFreq: 76, tail: 0.95, tailDecay: 3.0, brightness: 0.7, length: 1.6),
         ]
         assert(guns.count == WeaponKind.allCases.count)
         // Your own gun, close up and in full.
@@ -906,6 +1048,7 @@ final class AudioSystem {
             let rumble = Float(sin(2 * .pi * 48 * t) * exp(-t * 2.5)) * 0.25
             return Swift.max(-1, Swift.min(1, hiss + rumble))
         }
+        buildMechSounds()
         buffers["kill"] = make(0.22) { t, _ in
             let f = t < 0.08 ? 1400.0 : 2100.0
             return Float(sin(2 * .pi * f * t) * exp(-(t < 0.08 ? t : t - 0.08) * 26)) * 0.5

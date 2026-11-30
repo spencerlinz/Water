@@ -58,8 +58,8 @@ enum GunfireTest {
 
         // Direction: how the two ears differ over the first 60 ms of a shot. The ear nearer it hears it first (by up
         // to about 0.7 ms) and, in its highs, louder: the head shadows the far ear.
-        func ears(_ at: float3, facing: float3 = float3(0, 0, -1)) -> (level: Double, highs: Double, lead: Double) {
-            let s = render(seconds: 0.8, facing: facing) { f, a in if f == 3 { a.handle(.shot(.rifle, at - float3(0, 1.4, 0), own: false)) } }
+        func ears(_ at: float3, facing: float3 = float3(0, 0, -1), sound: GameSound? = nil) -> (level: Double, highs: Double, lead: Double) {
+            let s = render(seconds: 0.8, facing: facing) { f, a in if f == 3 { a.handle(sound ?? .shot(.rifle, at - float3(0, 1.4, 0), own: false)) } }
             guard let o = onset(s) else { return (0, 0, 0) }
             let n = Int(0.06 * AudioSystem.sampleRate)
             let a = Swift.max(o - 64, 1), e = Swift.min(o + n, s.l.count)
@@ -84,6 +84,23 @@ enum GunfireTest {
         check("a shot to the right: the right ear hears it first and its highs louder", right.lead > 0.3 && right.highs > 6, String(format: "%+.2f ms, %+.1f dB", right.lead, right.highs))
         check("a shot to the left: the left ear hears it first and its highs louder", left.lead < -0.3 && left.highs < -6, String(format: "%+.2f ms, %+.1f dB", left.lead, left.highs))
         check("turned to face it, it's in the middle", abs(ahead.highs) < 3 && abs(ahead.lead) < 0.15, String(format: "%+.2f ms, %+.1f dB", ahead.lead, ahead.highs))
+        // Plainly from one side with your eyes shut, on speakers as well as headphones: the whole shot, its lows and
+        // all, louder in the near ear, not only its highs (`AudioSystem.panned`).
+        check("a shot to one side is plainly louder on that side, lows and all", right.level > 6 && left.level < -6,
+              String(format: "%+.1f dB right, %+.1f dB left", right.level, left.level))
+
+        // A blast: as loud as its distance leaves it. One across the map is a far thud, not one beside you.
+        func blast(_ d: Float) -> Double {
+            let s = render(seconds: 1.5) { f, a in if f == 2 { a.handle(.explosion(float3(0, 0, -d))) } }
+            return db(energy(s.l[...]) + energy(s.r[...]))
+        }
+        let blastNear = blast(10), blastFar = blast(300)
+        check("a blast 300 m off is far quieter than one 10 m off", blastNear - blastFar > 20, String(format: "%.1f dB quieter", blastNear - blastFar))
+        // A mech's dash and cannon: their own sounds, and from the side they are on.
+        let dash = ears(float3(14, 1.4, 0), sound: .mechDash(float3(14, 1.4, 0), own: false))
+        let cannon = ears(float3(-30, 1.4, 0), sound: .mechCannon(float3(-30, 1.4, 0), own: false))
+        check("a mech dashing to the right is heard on the right, its cannon to the left on the left", dash.level > 4 && cannon.level < -4,
+              String(format: "dash %+.1f dB, cannon %+.1f dB", dash.level, cannon.level))
 
         // The FAL's full-power 7.62 against the 5.56s and the AK's 7.62 short: one shot each from 15 m, as heard. The FAL
         // has to be the heaviest: the most energy in its lows (under about 150 Hz), and the longest ring before it has

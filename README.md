@@ -191,17 +191,30 @@ On the team maps, a red barrel takes three bullets, or a blast close by, and goe
 again as a frag, a third harder), credited to whoever set it off; the red one beside it catches a moment later. It is
 gone for the rest of the match, every round of it, and back for the next match. Every other barrel (the rusty steel
 drums, the wine barrels) is shoved along the ground by each bullet the way it was going, and thrown by a blast, but never
-goes off; its collision, what bullets meet and the bullet holes in it go with it (`Game/Barrels.swift`). A red barrel's
-holes go when it does.
+goes off. Hit high it rocks, and hit hard enough it tips over the edge of its base onto its side: one FAL, marksman or
+Desert Eagle round near the top, two quick AK rounds, or a blast beside it; a pistol round only rocks it. On its side a
+shot across it rolls it, turning as it goes, and one along it slides it a little. Its collision, what bullets meet and
+the bullet holes in it go with it (`Game/Barrels.swift`). A red barrel's holes go when it does.
+
+Every barrel dents where a bullet strikes it, the steel pushed in round the hole, and bullets meet it dented: its mesh
+is cut finer so there is something to push in (`Game/BarrelShape.swift`), the same for what is drawn and what is shot.
+The round matters: how hard it shoves or tips a barrel goes by its momentum and how deep it dents by its energy, so the
+M4's light 5.56 does about half what an AK round does and the FAL's 7.62 or the Desert Eagle's .50 half as much again;
+and every bullet hole is as wide as its round (`WeaponDef.round`). `--barrel-shots <dir>` renders it close up.
 
 ### Aiming down the sights
 
 From the hip a spray climbs past the crosshair and the view settles back after. Down the sights each shot kicks the
 view itself, in the gun's own pattern, five times as hard as before and with nothing pulling it back: the sights stay
 where the next bullet goes, and keeping them on target is the whole of it. Held on and left alone, an AK's magazine
-climbs about 40 degrees, the M4's 25, the FAL a few degrees a shot; an SMG hardly moves. Each kick comes into the view
+climbs about 40 degrees, the M4's 25, the FAL a few degrees a shot. The MP5 climbs straight up and never aside, about
+7.5 degrees over a magazine, aimed and from the hip alike: all of it is pulling down. Each kick comes into the view
 over a few hundredths of a second rather than all at once, from the hip too, so the sights climb rather than jump.
 Bots fight it the same way, pulling most of it back down (easy 70%, normal 80%, hard 92%).
+
+What scatters the rounds around the sights is small aimed: the M249 SAW, which used to spread up to 1.6 degrees through
+a long burst (its rounds visibly missing where it was pointed), now stays within about half a degree; what moves is
+the view, and the sights with it.
 
 ### Bullets
 
@@ -240,12 +253,22 @@ Gunfire is mixed the way the big battle royales do it, so a busy match stays rea
 - A little reverb close, none far, and a short room rather than a concert hall: reverb has no direction.
 - Shots fade with distance right across the map (they used to stop getting quieter at 160 m) and aren't heard past
   1.3 km.
+- Where a shot came from is plain with your eyes shut. Each shot is placed by the head's own cues (HRTF: the near ear
+  hears it about 0.7 ms sooner and its highs louder), and played again beside that, panned by the same environment
+  (equal power), so the whole of it, lows and all, is louder on its side: on headphones and on speakers. Every other
+  sound placed in the world (steps, blasts, impacts, the mechs) is placed the same way.
+- A blast is as loud as its distance leaves it: one across the map is a far thud, not one beside you (close by, within
+  40 m, it is felt all round as well).
+- The mechs have their own sounds: a dash is a jet burst (an ignition crack, a roar of thrust and a deep thump), and the
+  cannon a deep pulse (a hard chirp dropping to a growl over a thump and a sub), chosen by ear from a few made to sample.
 
 Measured by `--gunfire-test`, before and after:
 
 | | Before | After |
 | --- | --- | --- |
-| A shot 15 m to the right, in the middle of six fights: how much louder the right ear hears its highs | +2.7 dB | +12 dB |
+| A shot 15 m to the right, in the middle of six fights: how much louder the right ear hears its highs | +2.7 dB | +15 dB |
+| A shot 12 m to the right, by itself: how much louder the right ear hears all of it | +2 dB | +7.5 dB |
+| A blast 300 m off against one 10 m off | as loud | 35 dB quieter |
 | A busy battle: loud moments against quiet ones | 5.3 dB | 24 dB |
 | Fights 200 m to 2 km away together, against one burst 25 m away | 5 dB louder | 20 dB quieter |
 
@@ -530,6 +553,7 @@ None of these opens a window.
 | `Slipstream --melee-shots <dir>` | The knife close up, and first- and third-person strips of a slash, with the hand from four sides; and with only the knife (`bare_*`), held ready and on guard, still, walking and slashing, with the HUD's knife panel and dot |
 | `Slipstream --edge-test` | Walks soldiers along walls, past corners and into tree trunks on Austin, fires shots at and just beside the edges, and compares where they stop with what is drawn |
 | `Slipstream --edge-shots <dir>` | The same places and runs, with the collision drawn over the picture |
+| `Slipstream --barrel-shots <dir>` | A plain barrel on Saltline close up, shot with real rounds: standing, dented with its holes, tipping over from a FAL round high on it, on its side, rolled by a round across it; and a red barrel with two rounds in it |
 | `Slipstream --fal-shots <dir>` | The FAL from the hip, aimed, scoped, firing and reloading in first person, carried and aimed in third person, on the ground, and its scope at a buy station |
 | `Slipstream --anvil-shots <dir>` | The ANVIL dropping, beside the first mech, from all sides, walking and running (with frame strips), its plasma, rockets and punch, and a wall melted through |
 | `Slipstream --revive-test` | Knockdowns and revives: knocked down rather than killed while a squadmate stands, crawling, no shooting, bleeding and being shot while down, a revive that takes 5 s of Use and restarts if let go, bleeding out, the squad going out with its last one standing, and the 100-player squad layout. Also that plates are full when found and a swapped-out plate keeps its charge |

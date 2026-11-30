@@ -336,6 +336,48 @@ final class World {
         return (group, shotProps.count - 1)
     }
 
+    /// A thing placed for the match that is walked into and moves (a barrel knocked about): its collision alone (bullets
+    /// meet it as a `ShotMesh`). Returns where it is kept in `props`, for `moveProp`.
+    func addMovingProp(_ pieces: [Prism], metal: Bool = true) -> Int {
+        let group = props.count
+        addProp(pieces, metal: metal)
+        return group
+    }
+
+    /// Moves a thing placed for the match: the same number of pieces, somewhere else.
+    func moveProp(_ g: Int, to pieces: [Prism]) {
+        guard g >= 0, g < props.count, let first = pieces.first, pieces.count == props[g].range.count else { return }
+        for (k, i) in props[g].range.enumerated() { prisms[i] = pieces[k] }
+        props[g].box = pieces.dropFirst().reduce(first.bounds) { AABB(min: simd_min($0.min, $1.bounds.min), max: simd_max($0.max, $1.bounds.max)) }
+    }
+
+    /// Things placed for the match that bullets meet as their own triangles, wherever they are moved (the barrels:
+    /// `Barrels.swift`). The shot scene, built from the map alone, has them taken out (`CityDamage.gone`).
+    private(set) var shotMeshes: [ShotMesh] = []
+
+    func addShotMesh(_ mesh: ShotMesh) -> Int {
+        shotMeshes.append(mesh)
+        return shotMeshes.count - 1
+    }
+
+    /// One of them moved, given new triangles (dented), or taken away (`on` false: a barrel gone up).
+    func updateShotMesh(_ i: Int, _ change: (inout ShotMesh) -> Void) {
+        guard shotMeshes.indices.contains(i) else { return }
+        change(&shotMeshes[i])
+    }
+
+    /// Where a ray first meets one of them.
+    func castShotMeshes(origin: float3, dir: float3, maxT: Float) -> RayHit? {
+        var hit: RayHit?
+        let inv = float3(1 / (abs(dir.x) < 1e-7 ? 1e-7 : dir.x), 1 / (abs(dir.y) < 1e-7 ? 1e-7 : dir.y), 1 / (abs(dir.z) < 1e-7 ? 1e-7 : dir.z))
+        for m in shotMeshes where m.on && m.box.raycast(origin: origin, invDir: inv, maxT: hit?.t ?? maxT) != nil {
+            if let h = m.cast(origin: origin, dir: dir, maxT: hit?.t ?? maxT) {
+                hit = RayHit(t: h.t, position: origin + dir * h.t, normal: h.normal, isMetal: m.metal)
+            }
+        }
+        return hit
+    }
+
     /// Moves a thing placed for the match (a shoved barrel): the same number of pieces, somewhere else.
     func replaceShotProp(_ shot: Int, group g: Int, with pieces: [Prism]) {
         guard g >= 0, g < props.count, shot >= 0, shot < shotProps.count, let first = pieces.first, pieces.count == props[g].range.count else { return }
@@ -666,6 +708,8 @@ final class World {
                 }
             }
         }
+        // The barrels, as drawn, dented and wherever they have got to.
+        if !shotMeshes.isEmpty, let h = castShotMeshes(origin: origin, dir: dir, maxT: hit?.t ?? maxT) { hit = h }
         return hit
     }
 

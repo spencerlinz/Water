@@ -566,7 +566,11 @@ final class Presenter {
         let standStride = lerp(a.stride(walkClip), a.stride(runClip), runW) * standStretch
         let crouchStride = clips.crouchWalk.map { a.stride($0) * clips.crouchStretch } ?? standStride
         let stretch = lerp(standStretch, clips.crouchStretch, crouchW)
-        s.anim.phase += s.anim.speed / lerp(standStride, crouchStride, crouchW) * dt * direction
+        // In the air the feet don't walk: the cycle holds where it was (what is left of it under the jump's pose would
+        // otherwise run at the speed of the flight, a crouched one's short steps fast enough to shake the legs). Never
+        // more than five strides a second, however fast the anti-mech suit goes.
+        let cycles = Swift.min(s.anim.speed / lerp(standStride, crouchStride, crouchW), 5)
+        s.anim.phase += cycles * dt * direction * (1 - s.anim.airW)
         s.anim.phase -= floor(s.anim.phase)
 
         a.sample(clips.idle, time: s.anim.idleT, into: &pose)
@@ -1421,6 +1425,9 @@ final class Presenter {
     var showcases: [(id: String, kind: WeaponKind, skin: UInt8, turn: Float, mods: GunMods)] = []
     /// Other things to picture the same way, by model name (the buy center's plates, heals, ammo, a scope).
     var modelShowcases: [(id: String, model: String, turn: Float)] = []
+    /// Each dented barrel's own copy of its model, by its place in the map's props, and the dents it was made for
+    /// (`PresenterBarrels.swift`).
+    var dentedBarrels: [Int: (model: Model, serial: Int, count: Int)] = [:]
     /// Mechs to picture, standing as bought (`mechShowcaseItems`).
     var mechShowcases: [(id: String, kind: Mech.Kind, turn: Float)] = []
 
@@ -1940,18 +1947,8 @@ final class Presenter {
         f.reset()
         f.time = game.time
         f.items.append(contentsOf: staticItems)
-        // The barrels still standing, where they are now (`Barrels.swift`).
-        if !game.map.barrelItems.isEmpty {
-            if game.barrels.isEmpty {
-                f.items.append(contentsOf: game.map.barrelItems.values)
-            } else {
-                for b in game.barrels where !b.blown {
-                    guard var item = game.map.barrelItems[b.prop] else { continue }
-                    if b.offset != .zero || b.turn != 0 { item.matrix = game.barrelPlacement(b) }
-                    f.items.append(item)
-                }
-            }
-        }
+        // The barrels still standing, where they are now and as dented (`PresenterBarrels.swift`).
+        addBarrels(f)
         addPortraits(f, dt: dt)
 
         let player = game.player!

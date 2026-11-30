@@ -756,7 +756,7 @@ extension Game {
             m.dashes -= 1
             m.dashT = sp.dashTime
             m.dashDir = length(wish) > 0.1 ? normalize(wish) : fwd
-            onSound?(.move(.land, m.pos, own: s === player))
+            onSound?(.mechDash(m.pos + float3(0, Mech.size * 2, 0), own: s === player))
         }
         s.motion.jumpHeld = cmd.jump
         if m.dashT > 0 {
@@ -1029,7 +1029,7 @@ extension Game {
         let up = cross(side, dir)
         dir = normalize(dir + side * randf(-spread, spread) + up * randf(-spread, spread))
         traceMechShot(s, m, from: muzzle, dir: dir, soldierDamage: Mech.gunDamage, mechDamage: Mech.gunVsMech, weapon: "Mech cannon")
-        onSound?(.shot(.machineGun, muzzle, own: s === player))
+        onSound?(.mechCannon(muzzle, own: s === player))
         noiseEvents.append((muzzle, s.team, 0))
     }
 

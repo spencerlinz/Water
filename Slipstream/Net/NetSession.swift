@@ -1534,12 +1534,13 @@ extension Game {
             // Someone else's bullet, drawn on its way (`Bullets.swift`); this player's own is drawn as they fire.
             guard Int(id) != you, let s = soldier(id), let kind = WeaponKind(rawValue: Int(weapon)) else { return }
             showBullet(kind, muzzle: muzzle, toward: end)
-            onSound?(.shot(kind, s.pos, own: false))
+            // A mech's cannon has its own sound (`Audio.swift`).
+            onSound?(s.mechID != nil ? .mechCannon(muzzle, own: false) : .shot(kind, s.pos, own: false))
             s.anim.fireKick = 1
             s.anim.muzzleFlash = 0.05
             noiseEvents.append((s.pos, s.team, 0))
-        case let .impact(pos, normal, metal):
-            effects.addImpact(at: pos, normal: normal, metal: metal)
+        case let .impact(pos, normal, metal, size):
+            effects.addImpact(at: pos, normal: normal, metal: metal, size: Float(size) / 1000)
             onSound?(.impact(pos, metal: metal))
         case let .hitSmoke(pos, dir, headshot):
             effects.addHitSmoke(at: pos, dir: dir, headshot: headshot)
@@ -1617,8 +1618,10 @@ extension Game {
             if applyHole(h) { presentHole(h) }
         case let .barrelBlown(prop, pos):
             if removeBarrel(prop: Int(prop)) { presentBarrelBlast(at: pos) }
-        case let .barrelPushed(prop, offset, vel, turn, spin):
-            applyBarrelPush(prop: Int(prop), offset: offset, vel: vel, turn: turn, spin: spin)
+        case let .barrelPushed(prop, offset, vel, turn, spin, tilt, tiltVel, tipDir):
+            applyBarrelPush(prop: Int(prop), offset: offset, vel: vel, turn: turn, spin: spin, tilt: tilt, tiltVel: tiltVel, tipDir: tipDir)
+        case let .barrelDented(prop, at, dir, radius, depth):
+            applyBarrelDent(prop: Int(prop), BarrelDent(at: at, dir: dir, radius: radius, depth: depth))
         case .ping, .pingCancel, .pingHidden:
             applyPingEvent(e)
         case let .plasmaShot(id, side, pos, vel):

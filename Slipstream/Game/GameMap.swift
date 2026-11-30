@@ -81,6 +81,8 @@ final class GameMap {
     /// The shoved barrels' collision and shape for bullets, by their place in `props`: where the world keeps them
     /// (`World.addShotProp`), made once for the map.
     var movableBarrels: [Int: (group: Int, shot: Int)] = [:]
+    /// Every barrel's shape for bullets (`World.shotMeshes`), by its place in `props`, made once for the map.
+    var barrelShotMeshes: [Int: Int] = [:]
     let world = World()
     var environment = MapEnvironment()
 

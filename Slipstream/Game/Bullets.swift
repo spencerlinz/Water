@@ -48,6 +48,29 @@ extension WeaponDef {
     }
 }
 
+extension WeaponDef {
+    /// The round it fires: its width (mm) and weight (g). How hard a hit shoves or tips a barrel goes by its momentum,
+    /// how deep it dents one by its energy, and its hole by its width.
+    var round: (mm: Float, grams: Float) {
+        switch kind {
+        case .pistol, .smg: return (9.0, 8.0)          // 9 mm
+        case .heavyPistol: return (12.7, 19.4)         // .50 AE
+        case .rifle: return (7.9, 7.9)                 // 7.62x39
+        case .carbine, .machineGun: return (5.7, 4.0)  // 5.56 NATO
+        case .fal: return (7.8, 9.5)                   // 7.62 NATO
+        case .marksman: return (7.9, 9.6)              // 7.62x54R
+        case .frag, .rocketLauncher, .grenadeLauncher: return (0, 0)
+        }
+    }
+
+    /// Its round's momentum at `speed`, against an AK round leaving the muzzle: how hard it shoves.
+    func roundPush(at speed: Float) -> Float { round.grams * speed / (7.9 * 650) }
+    /// Its round's energy at `speed`, against an AK round leaving the muzzle: how much it dents.
+    func roundEnergy(at speed: Float) -> Float { round.grams * speed * speed / (7.9 * 650 * 650) }
+    /// Half across the hole it leaves (m): an AK round's 5.5 cm, by the round's width.
+    var holeSize: Float { round.mm > 0 ? 0.055 * round.mm / 7.9 : 0.055 }
+}
+
 extension Game {
     /// The drop, from this far on (m); its pull (m/s²); the speed lost each second to the air, a share of it; how long a
     /// bullet lasts and how far it goes at most.
@@ -170,11 +193,11 @@ extension Game {
             onNetEvent?(.hitSmoke(pos: end, dir: -dir, headshot: zone == 0))
         } else if let h = wall {
             let at = from + dir * h.t
-            effects.addImpact(at: at, normal: h.normal, metal: h.isMetal)
+            effects.addImpact(at: at, normal: h.normal, metal: h.isMetal, size: w.holeSize)
             onSound?(.impact(at, metal: h.isMetal))
-            onNetEvent?(.impact(pos: at, normal: h.normal, metal: h.isMetal))
-            // A barrel takes it (`Barrels.swift`).
-            if !barrels.isEmpty { shootBarrel(at: at, dir: dir, by: s) }
+            onNetEvent?(.impact(pos: at, normal: h.normal, metal: h.isMetal, size: UInt8(clamping: Int((w.holeSize * 1000).rounded()))))
+            // A barrel takes it (`Barrels.swift`): dented, shoved and tipped by how heavy and fast the round is.
+            if !barrels.isEmpty { shootBarrel(at: at, dir: dir, normal: h.normal, weapon: b.weapon, speed: length(b.vel), by: s) }
         }
         return false
     }

@@ -195,6 +195,11 @@ final class Effects {
         }
     }
 
+    /// The marks on barrel `i` moved where `f` takes them (a dent pushing in the surface under them).
+    func moveDecals(onBarrel i: Int, _ f: (float3) -> float3) {
+        for k in decals.indices where decals[k].barrel == i { decals[k].center = f(decals[k].center) }
+    }
+
     /// The marks on barrel `i` (every barrel's, with nil) taken away: it has gone up, or they are all back home.
     func removeDecals(onBarrel i: Int?) {
         decals.removeAll { i == nil ? $0.barrel >= 0 : $0.barrel == i }
@@ -224,8 +229,9 @@ final class Effects {
         decals.append(Decal(center: p + normal * 0.012, right: t * size, up: b * size, color: color, barrel: barrel))
     }
 
-    func addImpact(at p: float3, normal: float3, metal: Bool) {
-        addDecal(at: p, normal: normal, size: 0.055, color: float4(0.0, 0.0, 0.0, 0.85), barrel: decalBarrel?(p) ?? -1)
+    /// A bullet's strike: its hole (`size` half across, by the round's width: `WeaponDef.holeSize`), dust and sparks.
+    func addImpact(at p: float3, normal: float3, metal: Bool, size: Float = 0.055) {
+        addDecal(at: p, normal: normal, size: size, color: float4(0.0, 0.0, 0.0, 0.85), barrel: decalBarrel?(p) ?? -1)
         let dust = metal ? float3(0.5, 0.5, 0.5) : float3(0.55, 0.47, 0.36)
         for _ in 0..<5 {
             let v = normal * randf(0.4, 1.8) + float3(randf(-0.7, 0.7), randf(-0.2, 0.9), randf(-0.7, 0.7))

@@ -2291,7 +2291,17 @@ enum FeatureTest {
                 let reach = a1.map { length($0) }.max() ?? 1
                 let aimedApart = apart(a1, a2) / reach, hipApart = apart(h1, h2) / Swift.max(h1.map { length($0) }.max() ?? 1, 1e-6)
                 check("\(w.name) aimed sprays follow the same pattern", n >= 10 && aimedApart < 0.15, String(format: "%d shots, %.0f%% apart", n, aimedApart * 100))
-                check("\(w.name) hip sprays differ more", w.automatic ? hipApart > aimedApart : true, String(format: "%.0f%% apart from the hip", hipApart * 100))
+                check("\(w.name) hip sprays differ more", w.automatic && w.aim.side > 0 ? hipApart > aimedApart : true, String(format: "%.0f%% apart from the hip", hipApart * 100))
+                if kind == .smg {
+                    let top = a1.last ?? .zero, aside = (a1.map { abs($0.x) }.max() ?? 0) * 180 / .pi
+                    check("the MP5 aimed climbs straight up, about 7 degrees a magazine, never aside", top.y * 180 / .pi > 6 && aside < 0.03
+                          && (h1.map { abs($0.x) }.max() ?? 1) < 0.0005, String(format: "%.1f degrees up, %.2f aside at most", top.y * 180 / .pi, aside))
+                }
+                if kind == .machineGun {
+                    let worst = w.spreadBase * w.aim.spread + w.heatMax * w.aim.heat
+                    check("the M249 aimed through a long burst keeps its rounds on its sights", worst < 0.0105,
+                          String(format: "%.2f degrees of scatter at most", worst * 180 / .pi))
+                }
                 // For the pattern charts: where each shot of the aimed and hip sprays went, in degrees from the start.
                 func line(_ x: [float2]) -> String { x.map { String(format: "%.3f,%.3f", -$0.x * 180 / .pi, $0.y * 180 / .pi) }.joined(separator: " ") }
                 print("pattern \(kind) aimed \(line(a1))")

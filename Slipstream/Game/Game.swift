@@ -63,6 +63,9 @@ enum GameSound {
     case ping(PingCue)
     /// The ANVIL (`MechAnvil.swift`): a plasma cannon firing, a bolt bursting, its cannons venting their heat.
     case plasma(float3, own: Bool)
+    /// A mech's thrusters firing for a dash, and a round from its cannon (`Mech.swift`).
+    case mechDash(float3, own: Bool)
+    case mechCannon(float3, own: Bool)
     case plasmaHit(float3)
     case vent(float3)
     /// The knife: its cut through the air, and what it meets (`Knife.swift`).
@@ -1149,14 +1152,14 @@ final class Game {
             let aim = s.aim
             let k = w.kick * aim.kick * Game.aimedKick
             let step = aim.pattern.step(n)
-            kickView(s, up: step.y * k * randf(0.93, 1.07), side: (step.x + randf(-0.06, 0.06)) * k * 0.6)
+            kickView(s, up: step.y * k * randf(0.93, 1.07), side: (step.x + randf(-0.06, 0.06)) * k * 0.6 * aim.side)
         } else {
             // From the hip: a straight climb, then a loose side-to-side wander that's different every time. A recoil
             // kit on the gun takes some of it out.
             let k = Float(n)
             let kick = w.kick * GunMods.hipKick[mods(of: s, firing: w).stock]
             s.recoil.y += kick * (k < 8 ? 1.0 : 0.25)
-            s.recoil.x += kick * 0.6 * (k < 4 ? randf(-0.3, 0.3) : sin(k * 0.55) * 1.3 + randf(-0.35, 0.35))
+            s.recoil.x += kick * 0.6 * (k < 4 ? randf(-0.3, 0.3) : sin(k * 0.55) * 1.3 + randf(-0.35, 0.35)) * s.aim.side
             s.recoil.y = Swift.min(s.recoil.y, 0.14)
         }
         s.shotIndex += 1

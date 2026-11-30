@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 47
+    static let version: UInt8 = 48
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -727,7 +727,8 @@ struct SoldierState: Equatable {
 /// Something that happened at one moment, as opposed to state that persists.
 enum NetEvent: Equatable {
     case shot(soldier: UInt8, weapon: UInt8, muzzle: float3, end: float3)
-    case impact(pos: float3, normal: float3, metal: Bool)
+    /// A bullet's strike on the world: its hole half `size` mm across (`WeaponDef.holeSize`).
+    case impact(pos: float3, normal: float3, metal: Bool, size: UInt8 = 55)
     case hitSmoke(pos: float3, dir: float3, headshot: Bool)
     case kill(killer: Int8, victim: UInt8, weapon: String, headshot: Bool)
     case hurt(victim: UInt8, from: float3)
@@ -779,8 +780,11 @@ enum NetEvent: Equatable {
     case wallHole(WallHole)
     /// A red barrel on a team map gone up (tag 70), by its place in `GameMap.props`.
     case barrelBlown(prop: UInt16, pos: float3)
-    /// Another barrel shoved (71): where it has got to, how it is sliding and turning.
-    case barrelPushed(prop: UInt16, offset: float3, vel: float2, turn: Float, spin: Float)
+    /// Another barrel shoved (71): where it has got to, how it is sliding and turning, and how far over it has tipped
+    /// toward which way, and how fast.
+    case barrelPushed(prop: UInt16, offset: float3, vel: float2, turn: Float, spin: Float, tilt: Float, tiltVel: Float, tipDir: float2)
+    /// A barrel dented (72): where, which way, how wide and deep, in the barrel's own space (`BarrelDent`).
+    case barrelDented(prop: UInt16, at: float3, dir: float3, radius: Float, depth: Float)
     /// A ping for the pinger's side (tag 60): its number, who, what (`PingKind`), where, on what, and an item's name.
     case ping(id: UInt16, owner: UInt8, kind: UInt8, pos: float3, target: Int32, label: String)
     /// A ping taken down by whoever made it (61).
@@ -801,8 +805,8 @@ enum NetEvent: Equatable {
         switch self {
         case let .shot(s, weapon, muzzle, end):
             w.u8(1); w.u8(s); w.u8(weapon); w.vec(muzzle); w.vec(end)
-        case let .impact(pos, normal, metal):
-            w.u8(2); w.vec(pos); w.vec(normal); w.bool(metal)
+        case let .impact(pos, normal, metal, size):
+            w.u8(2); w.vec(pos); w.vec(normal); w.bool(metal); w.u8(size)
         case let .hitSmoke(pos, dir, headshot):
             w.u8(3); w.vec(pos); w.vec(dir); w.bool(headshot)
         case let .kill(killer, victim, weapon, headshot):
@@ -883,8 +887,11 @@ enum NetEvent: Equatable {
             w.u8(41); h.encode(&w)
         case let .barrelBlown(prop, pos):
             w.u8(70); w.u16(prop); w.vec(pos)
-        case let .barrelPushed(prop, offset, vel, turn, spin):
+        case let .barrelPushed(prop, offset, vel, turn, spin, tilt, tiltVel, tipDir):
             w.u8(71); w.u16(prop); w.vec(offset); w.f32(vel.x); w.f32(vel.y); w.f32(turn); w.f32(spin)
+            w.f32(tilt); w.f32(tiltVel); w.f32(tipDir.x); w.f32(tipDir.y)
+        case let .barrelDented(prop, at, dir, radius, depth):
+            w.u8(72); w.u16(prop); w.vec(at); w.vec(dir); w.f32(radius); w.f32(depth)
         case let .ping(id, owner, kind, pos, target, label):
             w.u8(60); w.u16(id); w.u8(owner); w.u8(kind); w.vec(pos); w.u32(UInt32(bitPattern: target)); w.string(label)
         case let .pingCancel(id):
@@ -910,8 +917,8 @@ enum NetEvent: Equatable {
             let s = r.u8(), wp = r.u8(), m = r.vec(), e = r.vec()
             self = .shot(soldier: s, weapon: wp, muzzle: m, end: e)
         case 2:
-            let p = r.vec(), n = r.vec(), mt = r.bool()
-            self = .impact(pos: p, normal: n, metal: mt)
+            let p = r.vec(), n = r.vec(), mt = r.bool(), size = r.u8()
+            self = .impact(pos: p, normal: n, metal: mt, size: size)
         case 3:
             let p = r.vec(), d = r.vec(), h = r.bool()
             self = .hitSmoke(pos: p, dir: d, headshot: h)
@@ -1003,7 +1010,11 @@ enum NetEvent: Equatable {
             self = .barrelBlown(prop: prop, pos: pos)
         case 71:
             let prop = r.u16(), offset = r.vec(), vx = r.f32(), vz = r.f32(), turn = r.f32(), spin = r.f32()
-            self = .barrelPushed(prop: prop, offset: offset, vel: float2(vx, vz), turn: turn, spin: spin)
+            let tilt = r.f32(), tiltVel = r.f32(), tx = r.f32(), tz = r.f32()
+            self = .barrelPushed(prop: prop, offset: offset, vel: float2(vx, vz), turn: turn, spin: spin, tilt: tilt, tiltVel: tiltVel, tipDir: float2(tx, tz))
+        case 72:
+            let prop = r.u16(), at = r.vec(), dir = r.vec(), radius = r.f32(), depth = r.f32()
+            self = .barrelDented(prop: prop, at: at, dir: dir, radius: radius, depth: depth)
         case 60:
             let id = r.u16(), owner = r.u8(), kind = r.u8(), pos = r.vec(), target = Int32(bitPattern: r.u32()), label = r.string()
             self = .ping(id: id, owner: owner, kind: kind, pos: pos, target: target, label: label)

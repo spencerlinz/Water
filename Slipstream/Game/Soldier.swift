@@ -220,6 +220,8 @@ struct WeaponDef {
         var eyeRelief: Float
         /// The line through the sights rises this much over the gun's own length axis (front sight above rear).
         var sightRise: Float = 0
+        /// How much of its kick goes aside, aimed and from the hip: 0 for a gun that only climbs.
+        var side: Float = 1
     }
 
     var aim: Aim {
@@ -235,13 +237,15 @@ struct WeaponDef {
                        pattern: .legs([(1, 0, 1.0), (7, -0.08, 1.0), (6, -0.32, 0.55), (8, 0.35, 0.4), (8, -0.3, 0.35)], loop: 16),
                        walk: 0.58, sight: float3(0.027, 0.1525, -0.001), eyeRelief: 0.16, sightRise: 0.0133)
         case .smg:
-            // The MP5 barely climbs: a short rise, a drift right, then a small side-to-side.
-            return Aim(time: 0.18, zoom: 0.8, spread: 0.3, moveSpread: 0.6, heat: 0.5, kick: 1.2,
-                       pattern: .legs([(1, 0, 1.0), (5, 0.1, 1.0), (6, 0.4, 0.7), (8, -0.4, 0.5), (10, 0.3, 0.45)], loop: 18),
-                       walk: 0.68, sight: float3(0.01, 0.1469, 0.0004), eyeRelief: 0.2, sightRise: -0.004)
+            // The MP5 climbs straight up and never aside: hard for its first ten rounds, then a little less, about 7.5
+            // degrees over a magazine aimed. All of it is pulling down.
+            return Aim(time: 0.18, zoom: 0.8, spread: 0.3, moveSpread: 0.6, heat: 0.5, kick: 1.4,
+                       pattern: .legs([(1, 0, 1.0), (9, 0, 1.0), (20, 0, 0.85)], loop: 20),
+                       walk: 0.68, sight: float3(0.01, 0.1469, 0.0004), eyeRelief: 0.2, sightRise: -0.004, side: 0)
         case .machineGun:
-            // The SAW climbs steadily for a few seconds, then swings wide either way on the bipod-less hold.
-            return Aim(time: 0.4, zoom: 0.76, spread: 0.3, moveSpread: 0.6, heat: 0.5, kick: 0.75,
+            // The SAW climbs steadily for a few seconds, then swings wide either way on the bipod-less hold. Its rounds
+            // stay on the sights through a long burst (about half a degree of scatter at most): what moves is the view.
+            return Aim(time: 0.4, zoom: 0.76, spread: 0.2, moveSpread: 0.6, heat: 0.15, kick: 0.75,
                        pattern: .legs([(1, 0, 1.0), (9, 0.05, 0.9), (10, 0.55, 0.35), (10, -0.6, 0.25), (10, 0.5, 0.2)], loop: 20),
                        walk: 0.5, sight: float3(0.03, 0.1465, -0.0002), eyeRelief: 0.22)
         case .pistol:
@@ -334,8 +338,9 @@ struct WeaponDef {
         damage: 25, headMultiplier: 3.2, rangeFalloff: 0.1,
         interval: 0.06, automatic: true, magazine: 30, reserve: 120,
         reloadTime: 2.2, drawTime: 0.45, price: 1500,
-        // Sprayed, it stays close to a line: about a third of the scatter, climb and wander it used to have.
-        spreadBase: 0.0012, spreadMove: 0.0085, heatPerShot: 0.0009, heatMax: 0.0095, kick: 0.0016,
+        // Sprayed, it stays close to a line: about a third of the scatter it used to have, and it climbs straight up,
+        // never aside (`aim.side`).
+        spreadBase: 0.0012, spreadMove: 0.0085, heatPerShot: 0.0009, heatMax: 0.0095, kick: 0.0035,
         moveScale: 0.98, killReward: 600, armorPen: 0.45,
         modelScale: 1.0,
         modelRotation: .identity,

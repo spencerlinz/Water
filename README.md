@@ -122,7 +122,39 @@ yellow top, and a green $ on the maps) stands on open ground at every named plac
 | 6 | Frag grenade | $200 |
 | 7 | A box of rounds for the gun in hand | $100 |
 
-Upgrades stay with the gun while you carry it, and are lost if you swap it for another.
+Upgrades stay with the gun: drop it or swap it off the floor and they lie on the ground with it, for whoever picks it
+up.
+
+### The FAL, the knife and the ANVIL
+
+**The FN FAL** (`Tools/build_fal.py`): a full-power 7.62 battle rifle in oiled wood and phosphate-black steel, an
+L1A1 with a ring rear sight. Semi-automatic, one shot a pull, 20 rounds. In the team modes it is key 9 in the buy menu
+($3,500): two body shots kill without armour, three with it, and a headshot kills. Fired faster than about four a
+second it throws shots wide, so it doesn't beat the AK up close. In a royale it is on the floors and takes heavy
+rounds (34 a hit). **Its 6x scope** (PSO-style, on a side mount; the FAL takes only this scope) costs $1,200 at a
+buy station or in the gunsmith, once you hold a FAL. Bots take FALs over SMGs and buy the scope.
+
+**The knife** (`Game/Knife.swift`): V (LB on a controller) from whatever is in hand, and again for the backhand. Two
+slashes kill (60 each in the team modes, 85% of it through Kevlar; 90 in a royale, shield first); a cut from behind
+kills outright, and in a royale one cut finishes someone knocked down. It reaches 2 m and lunges up to 1.4 m at
+someone just out of reach. A knife kill pays $1,500 in a team match. It glances off mechs and the anti-mech suit, and
+in a mech V swings the sword (the ANVIL's punch). The spectate view moved to N; V still changes it while you're dead.
+
+**The ANVIL** (`Game/MechAnvil.swift`, model by `Tools/build_mech_anvil.py`), drawn from a sketch by the game's
+players: a second mech beside the first, a heavier brawler, with plasma cannons in its fists, a nine-tube rocket box
+on each shoulder and a punch. It is bought and called down at a buy station like the first, a feature at a time:
+
+| | ANVIL | First mech |
+| --- | --- | --- |
+| Chassis, with half armour | $12,000 | $10,000 |
+| Armour | 8,000, to 16,000 for $6,000 | 6,000, to 12,000 |
+| Walk / run | 9 / 15 m/s | 12 / 20 m/s |
+| Weapons | plasma cannons $3,500, shoulder rockets $3,500, boost $2,000, punch $2,000 | cannon, rockets, boost, sword |
+
+The plasma cannons fire a fist at a time, a bolt every 0.17 s at 130 m/s (48 to a soldier with a 2.6 m splash, 160
+to a mech), so they have to be led. Firing non-stop overheats them in about 4 s; they lock and vent for 2.4 s, and
+Reload vents early. Bolts set cars alight, and three to one spot melt a hole through a wall. A salvo is six rockets,
+three from each box, reloading in 9 s. A third of the bots save up for an ANVIL.
 
 ### Hearing a fight
 
@@ -231,6 +263,12 @@ Movement has its own sounds, made in code like the rest: a scuff for a jump, a t
 long fall or a skydive), grit as a slide starts, a slap for a wall kick, hands and a scrape for a mantle, the clack
 of a zip line, a whoomp from a jump pad and a splash. Other people's are heard where they are. Your own wind in free
 fall, the cable's whine on a zip line and the scrape under a slide rise and fall with your speed.
+
+**Edges.** Trees collide as their drawn trunks do (`Game/TreeTrunks.swift` reads each tree model and follows its
+stems), and bullets stop at the trunk up to its height. A body stopped by something it only clips, by up to 30 cm (a
+corner, a sill, a pipe, a plinth, a trunk), slides round it instead of stopping dead. Bots' sight, blasts and flashes
+go by what is drawn once a big map's bullet scene is built, and grenades bounce off what is drawn. `--edge-test`
+measures all of it against the drawn geometry.
 
 `--move-test` checks all of it on the **Proving Ground**, a test course (`--map proving`) that isn't in the menus:
 flat ground, 20° and 30° slopes, walls from 1 to 4 m, a wall-kick corridor, a zip line, a jump tower and a pool.
@@ -415,6 +453,12 @@ None of these opens a window.
 | --- | --- |
 | `Slipstream --comms-test` | Squad comms: a ping reaches the squad and not the enemy, makes its callout and expires; pinging your own marker takes it down; a tap on an enemy marks them; the rate limit; a bot pings an enemy it sees and heads for a person's "Going here"; the compass's bearings and where markers sit on it; name tags for friendlies only; the ping key's tap, double tap and wheel. Then online, between copies in one process on loopback (port 0), in a team match and a royale: pings reach the pinger's side and never the other, are taken down again, and expire on the clients too |
 | `Slipstream --comms-shots <dir>` | Stills of the same with the HUD: the compass in a team match and on Austin, a location ping, an enemy ping, loot, mech and station pings, the ping wheel, pings off the screen, name tags at a few distances, behind a wall and on a downed squadmate, and the callouts |
+| `Slipstream --melee-test` | The knife: reach, the sweep, walls, damage in each mode, from behind, finishing the downed, the lunge, mechs and the suit, timing with reloads and grenades, bots knifing up close, and a host and client over loopback (port 0) |
+| `Slipstream --melee-shots <dir>` | The knife close up, and first- and third-person strips of a slash, with the hand from four sides |
+| `Slipstream --edge-test` | Walks soldiers along walls, past corners and into tree trunks on Austin, fires shots at and just beside the edges, and compares where they stop with what is drawn |
+| `Slipstream --edge-shots <dir>` | The same places and runs, with the collision drawn over the picture |
+| `Slipstream --fal-shots <dir>` | The FAL from the hip, aimed, scoped, firing and reloading in first person, carried and aimed in third person, on the ground, and its scope at a buy station |
+| `Slipstream --anvil-shots <dir>` | The ANVIL dropping, beside the first mech, from all sides, walking and running (with frame strips), its plasma, rockets and punch, and a wall melted through |
 | `Slipstream --revive-test` | Knockdowns and revives: knocked down rather than killed while a squadmate stands, crawling, no shooting, bleeding and being shot while down, a revive that takes 5 s of Use and restarts if let go, bleeding out, the squad going out with its last one standing, and the 100-player squad layout. Also that plates are full when found and a swapped-out plate keeps its charge |
 | `Slipstream --gunfire-test [--wav <dir>]` | Gunfire in a busy royale, rendered offline: that a shot is heard first and louder (in its highs) by the ear nearer it, alone and in the middle of fights at 20 m to 2 km; that the battle comes in distinct shots rather than a roar; and that far fights sit well under a near one. `--wav` writes the renders to listen to |
 | `Slipstream --move-test` | Scripted movement on the Proving Ground: measures speeds, distances and heights for every move at 30, 60 and 144 Hz, and fails if any is out of range |
@@ -454,3 +498,7 @@ The Strike checks (`--feature-test`, `--sim`, `--bench`, `--fp-shots`, …) stil
   heavy over a slow internet upload. Far-off soldiers aren't yet sent less often.
 - The knocked-down pose is posed by inverse kinematics (the animation library has no crawl); the reviver just
   crouches beside them.
+- Nobody has played the FAL, the knife or the ANVIL yet: their numbers are first estimates. Others reloading a FAL
+  show the generic lowering (only first person has its magazine change), and a car set alight by plasma burns only on
+  the host (clients see it blow up).
+- A client's own ping shows after the round trip to the host; enemy pings mark where the enemy was, not where they go.

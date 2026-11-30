@@ -10,6 +10,8 @@ import simd
 ///   much of the time is near the top.
 /// - Distance: the fights 200 m and further off, together, against one burst 25 m away. Far fights should sit well
 ///   under a near one, not pile up to match it.
+/// - Weight: one FAL shot against the M4's, the M249's and the AK's: the FAL's full-power 7.62 has the most low end and
+///   rings the longest.
 /// With `--wav`, writes the renders as stereo WAVs to listen to.
 enum GunfireTest {
     static func run(wavDirectory: String?) -> Bool {
@@ -82,6 +84,32 @@ enum GunfireTest {
         check("a shot to the right: the right ear hears it first and its highs louder", right.lead > 0.3 && right.highs > 6, String(format: "%+.2f ms, %+.1f dB", right.lead, right.highs))
         check("a shot to the left: the left ear hears it first and its highs louder", left.lead < -0.3 && left.highs < -6, String(format: "%+.2f ms, %+.1f dB", left.lead, left.highs))
         check("turned to face it, it's in the middle", abs(ahead.highs) < 3 && abs(ahead.lead) < 0.15, String(format: "%+.2f ms, %+.1f dB", ahead.lead, ahead.highs))
+
+        // The FAL's full-power 7.62 against the 5.56s and the AK's 7.62 short: one shot each from 15 m, as heard. The FAL
+        // has to be the heaviest: the most energy in its lows (under about 150 Hz), and the longest ring before it has
+        // fallen 35 dB.
+        func report(_ kind: WeaponKind) -> (lows: Double, ring: Double) {
+            var lows = 0.0, ring = 0.0
+            // Each shot is a fresh take with its own noise: three of each, averaged.
+            for _ in 0..<3 {
+                let s = render(seconds: 1.0) { f, a in if f == 2 { a.handle(.shot(kind, float3(0, 0, -15), own: false)) } }
+                var lp = 0.0, sum = 0.0
+                for x in s.l { lp += (Double(x) - lp) * 0.021; sum += lp * lp }
+                lows += db(sum) / 3
+                let n = Int(0.01 * AudioSystem.sampleRate)
+                let levels = stride(from: 0, to: s.l.count - n, by: n).map { db(energy(s.l[$0..<($0 + n)])) }
+                let peak = levels.max() ?? 0
+                ring += Double(levels.lastIndex { $0 > peak - 35 } ?? 0) * 0.01 / 3
+            }
+            return (lows, ring)
+        }
+        let fal = report(.fal), m4 = report(.carbine), saw = report(.machineGun), ak = report(.rifle)
+        print(String(format: "      one shot at 15 m: lows FAL %.1f, M4 %.1f, M249 %.1f, AK %.1f dB; ringing FAL %.2f, M4 %.2f, M249 %.2f, AK %.2f s",
+                     fal.lows, m4.lows, saw.lows, ak.lows, fal.ring, m4.ring, saw.ring, ak.ring))
+        check("the FAL's report is heavier than the 5.56 guns': more low end and a longer ring",
+              fal.lows > m4.lows + 3 && fal.lows > saw.lows + 2 && fal.ring > m4.ring && fal.ring > saw.ring,
+              String(format: "%+.1f dB over the M4, %+.1f over the M249", fal.lows - m4.lows, fal.lows - saw.lows))
+        check("and heavier than the AK's shorter round", fal.lows > ak.lows && fal.ring >= ak.ring, String(format: "%+.1f dB, %+.2f s", fal.lows - ak.lows, fal.ring - ak.ring))
 
         // A royale's fights: two shooters each, in bursts, from all round. A fixed sequence, the same every run.
         var seed: UInt64 = 12345

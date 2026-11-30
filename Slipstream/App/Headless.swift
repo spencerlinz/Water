@@ -1667,7 +1667,7 @@ enum Headless {
             p.yaw = yaw
             p.pitch = 0
         }
-        let guns: [(String, WeaponKind)] = [("ak", .rifle), ("m4", .carbine), ("mp5", .smg), ("m249", .machineGun), ("marksman", .marksman), ("pistol", .pistol), ("deagle", .heavyPistol),
+        let guns: [(String, WeaponKind)] = [("ak", .rifle), ("m4", .carbine), ("mp5", .smg), ("m249", .machineGun), ("marksman", .marksman), ("pistol", .pistol), ("deagle", .heavyPistol), ("fal", .fal),
                                             ("rocket", .rocketLauncher), ("gl", .grenadeLauncher)]
         let only = CommandLine.arguments.firstIndex(of: "--guns").map { CommandLine.arguments[$0 + 1].split(separator: ",").map(String.init) }
 

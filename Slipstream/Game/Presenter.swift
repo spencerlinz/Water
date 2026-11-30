@@ -969,13 +969,25 @@ final class Presenter {
 
     /// `grasp` closes the off hand's fingers round a long gun's handguard one by one; worth it only up close.
     /// `wristBend` overrides how far the right wrist may bend in first person (the gun's own `viewWristBend`).
+    /// `leftOverride` takes the off hand somewhere else on the gun, as much as its weight says: a hold in weapon space
+    /// (the FAL's magazine, coming out and going in).
     private func holdWeapon(_ w: WeaponDef, gun: float4x4, leftPole: float3, rightPole: float3, firstPerson: Bool = false,
-                            wristBend: Float? = nil, grasp: Bool = true, pose: inout Pose, globals g: inout [float4x4]) {
+                            wristBend: Float? = nil, grasp: Bool = true, leftOverride: (hold: WeaponDef.Hold, weight: Float)? = nil,
+                            pose: inout Pose, globals g: inout [float4x4]) {
         let wristBend = wristBend ?? w.viewWristBend
         let a = rig
         let grip = w.grip
         for f in closedHands[w.kind.rawValue] { pose.q[f.joint] = f.q }
+        let away = saturate(leftOverride?.weight ?? 0)
+        if let o = leftOverride, away > 0.5 { for f in closedHand(o.hold.shape) { pose.q[f.joint] = f.q } }
         var leftWrist = gun.transformPoint(w.support + grip.left.wrist(leftHand: true))
+        var leftFingers = normalize(grip.left.fingers), leftThumb = normalize(grip.left.thumb)
+        if let o = leftOverride, away > 0 {
+            let k = float3(repeating: smoothstep(0, 1, away))
+            leftWrist = simd_mix(leftWrist, gun.transformPoint(o.hold.wrist(leftHand: true)), k)
+            leftFingers = normalize(simd_mix(leftFingers, normalize(o.hold.fingers), k))
+            leftThumb = normalize(simd_mix(leftThumb, normalize(o.hold.thumb), k))
+        }
         let rightWrist = gun.transformPoint(grip.right.wrist(leftHand: false))
         let rightFingers = gun.transformDir(grip.right.fingers), rightThumb = gun.transformDir(grip.right.thumb)
         // In first person the shoulders are out of sight behind the eye. A gun held out further than the arm reaches
@@ -1011,8 +1023,8 @@ final class Presenter {
         func solveLeft() {
             reach(a.lArm, a.lFore, a.lHand, leftWrist)
             a.solveTwoBone(upper: a.lArm, lower: a.lFore, end: a.lHand, target: leftWrist, pole: leftPole, pose: &pose, globals: &g)
-            a.orientHand(hand: a.lHand, middle: a.lMiddle, index: a.lIndex, pinky: a.lPinky, fingers: gun.transformDir(grip.left.fingers),
-                         thumbSide: gun.transformDir(grip.left.thumb), pose: &pose, globals: &g)
+            a.orientHand(hand: a.lHand, middle: a.lMiddle, index: a.lIndex, pinky: a.lPinky, fingers: gun.transformDir(leftFingers),
+                         thumbSide: gun.transformDir(leftThumb), pose: &pose, globals: &g)
             lastSupportMiss = length(g[a.lHand].translation - leftWrist)
         }
         lastGripMiss = length(g[a.rHand].translation - rightWrist)
@@ -1037,7 +1049,7 @@ final class Presenter {
         }
         // Under a handguard, fit the off hand to the gun's real shape: slide it along its palm until the nearest
         // finger or the palm just touches, so none sinks in and none hangs off in the air.
-        guard !w.isHandgun, !handguards[w.kind.rawValue].isEmpty else { return }
+        guard !w.isHandgun, !handguards[w.kind.rawValue].isEmpty, away < 0.01 else { return }
         let palmToGun = gun.transformDir(normalize(cross(normalize(grip.left.fingers), grip.left.thumb)))
         let toWeapon = gun.inverse
         for _ in 0..<3 {
@@ -1401,7 +1413,8 @@ final class Presenter {
     /// slide, ahead of the sight or behind it); the shape is otherwise the same, the same buffer of points drawn with
     /// fewer triangles.
     func fitted(_ model: Model, _ w: WeaponDef, _ mods: GunMods) -> Model {
-        guard mods.sight != .iron, mods.sight.fits(w), let mount = w.opticMount, mods.sight.optic(handgun: w.isHandgun) != nil else { return model }
+        // The FAL's scope stands on its mount well clear of the iron sights, which stay as they are.
+        guard mods.sight != .iron, !mods.sight.isScope, mods.sight.fits(w), let mount = w.opticMount, mods.sight.optic(handgun: w.isHandgun) != nil else { return model }
         let key = ObjectIdentifier(model)
         if let made = foldedIrons[key] { return made }
         let count = model.vertexBuffer.length / MemoryLayout<Vertex>.stride
@@ -1449,6 +1462,62 @@ final class Presenter {
         return made
     }
     private var foldedIrons: [ObjectIdentifier: Model] = [:]
+
+    /// A gun model whose magazine is a material of its own (the FAL's: `Tools/build_fal.py`), as two models on the same
+    /// buffers: the gun without its magazine, and the magazine.
+    func magazineParts(_ model: Model) -> (body: Model, magazine: Model)? {
+        let key = ObjectIdentifier(model)
+        if let made = magazineSplits[key] { return made }
+        guard model.submeshes.count == 2 else { return nil }
+        let body = Model(name: model.name + "@body", vertexBuffer: model.vertexBuffer, indexBuffer: model.indexBuffer,
+                         submeshes: [model.submeshes[0]], bounds: model.bounds)
+        let magazine = Model(name: model.name + "@magazine", vertexBuffer: model.vertexBuffer, indexBuffer: model.indexBuffer,
+                             submeshes: [model.submeshes[1]], bounds: model.bounds)
+        magazineSplits[key] = (body, magazine)
+        return (body, magazine)
+    }
+    private var magazineSplits: [ObjectIdentifier: (body: Model, magazine: Model)] = [:]
+
+    /// A left hand closed in a shape, worked out once.
+    private func closedHand(_ shape: WeaponDef.HandShape) -> [(joint: Int, q: simd_quatf)] {
+        let key = "\(shape.fingers)\(shape.index)"
+        if let made = leftClosings[key] { return made }
+        let made = closedHand("Left", shape: shape)
+        leftClosings[key] = made
+        return made
+    }
+    private var leftClosings: [String: [(joint: Int, q: simd_quatf)]] = [:]
+
+    /// Where the off hand takes the FAL's magazine: round its front edge, like a fore grip, in weapon space.
+    static let falMagazineGrip = float3(WeaponDef.falMagazinePivot.x - 0.013, WeaponDef.falMagazineMiddle.y, 0)
+
+    /// The FAL's magazine change, from 0 (the reload starts) to 1: where the magazine is, as a move in weapon space,
+    /// and how far the off hand has gone from the handguard to it. The hand goes to the magazine; the catch is pressed and
+    /// the magazine rocked forward off its front lug and pulled down and away; the hand goes down out of sight to the
+    /// pouch and comes back with a full one, tipped nose up; its front lug is hooked into the front of the well, and it
+    /// is rocked back until it clicks; the hand goes back under the handguard.
+    static func falReload(_ t: Float) -> (magazine: float4x4, hand: Float) {
+        let pivot = WeaponDef.falMagazinePivot
+        var angle: Float = 0
+        var shift = float3.zero
+        // Out: rocked forward about the lug, then down and away to the left.
+        let rock = smoothstep(0.13, 0.22, t)
+        let drop = smoothstep(0.2, 0.36, t)
+        // In: up from below already tipped, hooked on, then rocked home.
+        let rise = smoothstep(0.5, 0.66, t)
+        let hook = smoothstep(0.64, 0.73, t)
+        let home = smoothstep(0.74, 0.83, t)
+        if t < 0.43 {
+            angle = 0.36 * rock + 0.5 * drop
+            shift = float3(0.02, -0.32, -0.16) * drop * drop + float3(0.008, -0.012, 0) * rock
+        } else {
+            angle = 0.38 * (1 - home) + 0.45 * (1 - rise)
+            shift = float3(0.012, -0.022, -0.004) * (1 - hook) + float3(0.03, -0.3, -0.14) * (1 - rise) * (1 - rise)
+        }
+        let m = float4x4(translation: pivot + shift) * float4x4(rotationZ: angle) * float4x4(translation: -pivot)
+        let hand = smoothstep(0.03, 0.13, t) * (1 - smoothstep(0.84, 0.95, t))
+        return (m, hand)
+    }
 
     /// Where the gunsmith's marks go on a gun, in weapon space: the sight on its rail, the barrel along the handguard,
     /// and the magazine and the stock (a handgun's grip) found in the gun's own shape.
@@ -1965,9 +2034,14 @@ final class Presenter {
             let aim = v.aim
             let raised = v.scoped && v.reloadT <= 0 && v.drawT <= 0 && v.grenadeInHand == 0 && v.throwT <= 0 && !v.kit.downed
             adsPose = raised ? Swift.min(1, adsPose + dt / aim.time) : Swift.max(0, adsPose - dt / (aim.time * 0.8))
-            if v.scoped && v.weapon.hasScope && v.grenadeInHand == 0 && v.throwT <= 0 {
-                // The rocket launcher's sight magnifies less: a mech fills it.
-                targetFov = v.weapon.kind == .rocketLauncher ? 34 : 17
+            if v.throughScope {
+                // The rocket launcher's sight magnifies less: a mech fills it. The FAL's scope brings the view in six
+                // times from whatever it is set to.
+                if v.weapon.hasScope {
+                    targetFov = v.weapon.kind == .rocketLauncher ? 34 : 17
+                } else {
+                    targetFov = 2 * atan(tan(targetFov * .pi / 360) / v.sight.magnification) * 180 / .pi
+                }
             } else {
                 // A 2x or 3x red dot brings the whole view in by just that much, the sight's frame still round the
                 // middle of it as at 1x; iron sights and 1x sights narrow it a little.
@@ -2106,7 +2180,8 @@ final class Presenter {
                 }
                 if s.anim.muzzleFlash > 0 && !isViewer {
                     let tip = (root * gunMS).transformPoint(w.muzzle)
-                    addFlash(to: &f.particles, at: tip, size: 0.14, right: float3(view: yaw, axis: 0, pitch: pitch), up: float3(view: yaw, axis: 1, pitch: pitch))
+                    let flashSize: Float = w.kind == .fal ? 0.19 : 0.14
+                    addFlash(to: &f.particles, at: tip, size: flashSize, right: float3(view: yaw, axis: 0, pitch: pitch), up: float3(view: yaw, axis: 1, pitch: pitch))
                     f.lights.append(DynamicLight(position: tip, radius: 7, color: float3(9, 6, 3)))
                 }
             }
@@ -2191,7 +2266,7 @@ final class Presenter {
 
     private func addViewModel(_ f: RenderFrame, soldier s: Soldier, dt frameDt: Float) {
         // Knocked down there's no gun in hand, and through the scope it's out of sight.
-        guard !(s.scoped && s.weapon.hasScope && s.grenadeInHand == 0 && s.throwT <= 0), !s.kit.downed else { return }
+        guard !s.throughScope, !s.kit.downed else { return }
         let w = s.heldWeapon
         let dt = Swift.min(frameDt, 1 / 20)
         if s !== vmSoldier {
@@ -2247,7 +2322,7 @@ final class Presenter {
 
         // Firing: a shove back and the muzzle thrown up, each shot adding to what's left of the last.
         if s.anim.fireKick > lastFireKick + 0.01 {
-            let heavy: Float = w.kind == .marksman ? 2.4 : w.kind == .heavyPistol ? 2.0 : w.isHandgun ? 1.3 : w.kind == .machineGun ? 0.85 : 1
+            let heavy = Presenter.kickWeight(w)
             kickMove.v += float3(randf(-0.15, 0.15), 0.2, 1.3) * heavy
             kickTurn.v += float3(randf(-0.5, 0.5), 1.7, randf(-1.2, 1.2)) * heavy
         }
@@ -2268,17 +2343,32 @@ final class Presenter {
         var yawTilt = lerp(w.viewYaw, 0, e) + sway.x.x * still + kickTurn.x.x * kickTilt
         var pitchTilt = lerp(w.viewPitch, adsPitch, e) + (sway.x.y + breath * 0.004 - landing * 0.03) * still + kickTurn.x.y * kickTilt
         var rollTilt = (bobRoll + strafeRoll * 0.07 + sway.x.z) * still + kickTurn.x.z * 0.6 * kickTilt
-        // Reload: lower and tilt the weapon, draw: raise from below.
+        // Reload: lower and tilt the weapon, draw: raise from below. The FAL is turned over toward the eye instead, its
+        // magazine well in view, and its magazine is changed by hand (`falReload`).
+        var magazineMove: float4x4?
+        var magazineHand: Float = 0
         if s.reloadT > 0 {
             let total = s.reloadTime
             let t = 1 - s.reloadT / total
             let k = smoothstep(0, 0.15, t) * (1 - smoothstep(0.85, 1, t))
-            off.y -= 0.07 * k
-            off.x -= 0.04 * k
-            off.z += 0.03 * k
-            pitchTilt += 0.3 * k
-            rollTilt += 0.55 * k
-            yawTilt += 0.15 * k
+            if w.kind == .fal {
+                off.y -= 0.035 * k
+                off.x -= 0.075 * k
+                off.z += 0.06 * k
+                pitchTilt += 0.16 * k
+                rollTilt += 0.62 * k
+                yawTilt += 0.28 * k
+                let r = Presenter.falReload(t)
+                magazineMove = r.magazine
+                magazineHand = r.hand
+            } else {
+                off.y -= 0.07 * k
+                off.x -= 0.04 * k
+                off.z += 0.03 * k
+                pitchTilt += 0.3 * k
+                rollTilt += 0.55 * k
+                yawTilt += 0.15 * k
+            }
         }
         // The throw: comes up from below to behind the ear, then drives forward out of the hand.
         if s.throwT > 0 {
@@ -2325,7 +2415,14 @@ final class Presenter {
         let baked = float4(s.lampLight.x, s.lampLight.y, s.lampLight.z, s.skyVis)
         let held = inHand(s, w)
         let mods = game.mods(of: s, firing: w)
-        f.vmItems.append(DrawItem(model: w.kind == .frag ? held.model : fitted(held.model, w, mods), matrix: gunWorld * held.align, baked: baked))
+        let model = w.kind == .frag ? held.model : fitted(held.model, w, mods)
+        if let move = magazineMove, let parts = magazineParts(model) {
+            // The magazine on its own way, out and in, the gun without it.
+            f.vmItems.append(DrawItem(model: parts.body, matrix: gunWorld * held.align, baked: baked))
+            f.vmItems.append(DrawItem(model: parts.magazine, matrix: gunWorld * move * held.align, baked: baked))
+        } else {
+            f.vmItems.append(DrawItem(model: model, matrix: gunWorld * held.align, baked: baked))
+        }
         if let optic = opticItem(w, mods, at: gunWorld, baked: baked) { f.vmItems.append(optic) }
 
         // Arms: the soldier's own mesh, with everything but the arms collapsed out of sight. The shoulders are put
@@ -2344,8 +2441,14 @@ final class Presenter {
             * float4x4(rotationY: w.viewBlade) * float4x4(translation: -shoulderMid)
         // A handgun at eye level is held out with the wrists cocked up a little, so the forearms come up to it from below
         // rather than running straight back along the line of sight into the eye.
+        // Changing the FAL's magazine, the off hand leaves the handguard and takes the magazine by its front.
+        let magazineHold = magazineMove.map { m in
+            (hold: WeaponDef.Hold(center: m.transformPoint(Presenter.falMagazineGrip), fingers: m.transformDir(float3(0.96, -0.05, 0.28)),
+                                  thumb: m.transformDir(float3(0.05, 1, 0)), shape: .onThickGrip), weight: magazineHand)
+        }
         holdWeapon(w, gun: rigRoot.inverse * gunWorld, leftPole: w.viewLeftElbow, rightPole: w.viewRightElbow, firstPerson: true,
-                   wristBend: w.isHandgun ? lerp(w.viewWristBend, w.kind == .pistol ? 0.75 : 0.6, e) : w.viewWristBend, pose: &vmPose, globals: &vmGlobals)
+                   wristBend: w.isHandgun ? lerp(w.viewWristBend, w.kind == .pistol ? 0.75 : 0.6, e) : w.viewWristBend,
+                   leftOverride: magazineHold, pose: &vmPose, globals: &vmGlobals)
         viewModelHands = (gunWorld, rigRoot, vmGlobals)
         // Pistols are held in both hands, the left cupped under the grip. A grenade is thrown with the right alone.
         let id = characterID(of: s)
@@ -2369,9 +2472,31 @@ final class Presenter {
             let view = float4x4.lookAt(eye: f.eye, target: f.eye + viewForward(yaw: f.yaw, pitch: f.pitch), up: float3(0, 1, 0))
             let right = float3(view.columns.0.x, view.columns.1.x, view.columns.2.x)
             let up = float3(view.columns.0.y, view.columns.1.y, view.columns.2.y)
-            let size: Float = w.isHandgun ? 0.028 : 0.042
+            let size: Float = w.isHandgun ? 0.028 : w.kind == .fal ? 0.058 : 0.042
             addFlash(to: &f.vmParticles, at: tip, size: size * randf(0.8, 1.3), right: right, up: up, color: float4(3.2, 2.2, 1.0, 0))
-            f.lights.append(DynamicLight(position: s.eye + s.forward * 1.2, radius: 7, color: float3(6, 4, 2)))
+            if w.kind == .fal {
+                // The slotted flash hider throws the flash out sideways in a star round the muzzle.
+                let a = randf(0, .pi)
+                for k in 0..<3 {
+                    let turn = a + Float(k) * .pi / 3
+                    let r2 = right * cos(turn) + up * sin(turn), u2 = up * cos(turn) - right * sin(turn)
+                    addFlash(to: &f.vmParticles, at: tip, size: size * 0.55, right: r2 * 1.6, up: u2 * 0.32, color: float4(2.6, 1.7, 0.7, 0))
+                }
+            }
+            let flashRadius: Float = w.kind == .fal ? 9 : 7
+            let flashColour: float3 = w.kind == .fal ? float3(8, 5.2, 2.4) : float3(6, 4, 2)
+            f.lights.append(DynamicLight(position: s.eye + s.forward * 1.2, radius: flashRadius, color: flashColour))
+        }
+    }
+
+    /// How hard a shot throws the gun in first person, against a rifle's.
+    static func kickWeight(_ w: WeaponDef) -> Float {
+        switch w.kind {
+        case .marksman: return 2.4
+        case .heavyPistol: return 2.0
+        case .fal: return 1.75
+        case .machineGun: return 0.85
+        default: return w.isHandgun ? 1.3 : 1
         }
     }
 

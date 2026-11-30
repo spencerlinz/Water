@@ -64,8 +64,13 @@ extension Presenter {
                 let spin = Float(i % 16) * 0.4
                 if item.type == .gun {
                     let def = WeaponDef.def(item.gun)
-                    let m = float4x4(translation: item.pos + float3(0, 0.06, 0)) * float4x4(rotationY: spin) * float4x4(rotationX: .pi / 2) * float4x4(scale: float3(repeating: 1.12)) * def.align
-                    f.items.append(DrawItem(model: weaponModels[item.gun.rawValue], matrix: m, baked: light, castsShadow: false))
+                    let lying = float4x4(translation: item.pos + float3(0, 0.06, 0)) * float4x4(rotationY: spin) * float4x4(rotationX: .pi / 2) * float4x4(scale: float3(repeating: 1.12))
+                    f.items.append(DrawItem(model: fitted(weaponModels[item.gun.rawValue], def, item.mods), matrix: lying * def.align, baked: light, castsShadow: false))
+                    // A scope (or any sight) the gunsmith put on it lies on it still.
+                    if var optic = opticItem(def, item.mods, at: lying, baked: light) {
+                        optic.castsShadow = false
+                        f.items.append(optic)
+                    }
                 } else if let look = lootLooks[item.type.rawValue] {
                     // Its own thing, a little larger than life so it reads at a distance, casting a shadow close up.
                     let m = float4x4(translation: item.pos) * float4x4(rotationY: spin) * float4x4(scale: float3(repeating: LootLook.scale)) * look.align

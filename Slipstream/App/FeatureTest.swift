@@ -497,6 +497,167 @@ enum FeatureTest {
             check("and packs into 16 bits and back", GunMods(packed: every.packed) == every)
         }
 
+        // The FN FAL: a 7.62 battle rifle between the automatic rifles and the bolt-action, one shot a pull, and the 6x
+        // scope that fits it and nothing else, bought in a match's buy menu and at a royale station.
+        do {
+            let fal = WeaponDef.fal
+            check("the FAL is kind 10, a long gun with a 20-round magazine, one shot a pull", WeaponKind.fal.rawValue == 10 && WeaponDef.def(.fal).kind == .fal
+                  && fal.magazine == 20 && !fal.automatic && !fal.isHandgun && fal.model == "fal_rifle")
+            check("it fires a shot every 0.17 s at most: slower than the automatic rifles, eight times the bolt-action's rate",
+                  fal.interval == 0.17 && fal.interval > WeaponDef.rifle.interval && fal.interval * 7.9 < WeaponDef.marksman.interval,
+                  String(format: "%.0f rounds a minute", 60 / fal.interval))
+            check("a shot hits harder than the automatic rifles' and softer than the marksman's, here and in a royale",
+                  fal.damage > WeaponDef.rifle.damage && fal.damage < WeaponDef.marksman.damage
+                  && fal.royale.damage > WeaponDef.rifle.royale.damage && fal.royale.damage < WeaponDef.marksman.royale.damage)
+            let g = Game(map: GameMap(id: .saltline))
+            g.settings.setBotCount(2, team: .attackers)
+            g.settings.setBotCount(2, team: .defenders)
+            g.setupTeams(player: CharacterRoster.fallback, name: "Tester")
+            g.startMatch()
+            for s in g.soldiers { s.brain = nil }
+            let p = g.player!, mate = g.soldiers.first { $0.team == p.team && $0 !== p }!, enemy = g.soldiers.first { $0.team != p.team }!
+            p.primary = nil
+            p.money = 16000
+            check("the FAL is in the buy menu, on 9, and comes plain and full", g.buy(9) && p.primary == .fal && p.mag[0] == 20 && p.mods[0].isPlain && p.money == 16000 - fal.price,
+                  "\(p.primary.map { "\($0)" } ?? "none") $\(p.money)")
+            func hurt(armor: Float, zone: Int = 1, distance: Float = 0, health: Float = 1000) -> Float {
+                enemy.alive = true
+                enemy.health = health
+                enemy.armor = armor
+                g.applyDamage(enemy, from: p, weapon: fal, zone: zone, distance: distance, dir: float3(0, 0, 1))
+                return health - enemy.health
+            }
+            let bare = hurt(armor: 0), far = hurt(armor: 0, distance: 100), armoured = hurt(armor: 100)
+            check("two body shots kill someone without armour, out past 100 m", bare * 2 >= 100 && bare < 100 && far * 2 >= 100, "\(bare), \(far) at 100 m")
+            check("three kill someone with armour; two don't", armoured * 3 >= 100 && armoured * 2 < 100, "\(armoured)")
+            _ = hurt(armor: 100, zone: 0, distance: 120, health: 100)
+            check("a headshot kills outright, through a helmet", enemy.health <= 0)
+            enemy.alive = true
+            enemy.health = 100
+            // Firing: one round a pull, no faster than its interval, and holding the trigger fires only once.
+            p.slot = 0
+            p.drawT = 0
+            p.reloadT = 0
+            p.cooldown = 0
+            p.mag[0] = 20
+            p.triggerHeld = false
+            var held = UserCmd(yaw: p.yaw, pitch: p.pitch)
+            held.fire = true
+            for _ in 0..<60 { g.weaponLogic(p, cmd: held, dt: 1 / 60) }
+            check("holding the trigger fires one round", p.mag[0] == 19, "\(p.mag[0])")
+            var pulls = 0
+            for frame in 0..<60 {
+                var c = UserCmd(yaw: p.yaw, pitch: p.pitch)
+                c.fire = frame % 2 == 0
+                let before = p.mag[0]
+                g.weaponLogic(p, cmd: c, dt: 1 / 60)
+                if p.mag[0] < before { pulls += 1 }
+            }
+            check("pulled as fast as a finger can, it fires five or six times a second", pulls >= 5 && pulls <= 6, "\(pulls) in a second")
+
+            // The scope: the FAL's own, on nothing else, and nothing else on the FAL.
+            check("the sniper scope is sight 5, 6x, and fits the FAL alone", Sight.sniper.rawValue == 5 && Sight.sniper.magnification == 6
+                  && WeaponKind.allCases.filter { Sight.sniper.fits(WeaponDef.def($0)) } == [.fal])
+            check("the FAL takes no other sight", Sight.allCases.filter { $0.fits(fal) } == [.iron, .sniper])
+            let scope = Game.modCode(slot: 0, part: .sight, value: Int(Sight.sniper.rawValue))
+            p.money = 5000
+            check("the gunsmith fits it in the buy zone, for its price", g.buy(scope) && p.mods[0].sight == .sniper && p.sight == .sniper && p.money == 5000 - Sight.sniper.price(on: fal),
+                  "$\(p.money)")
+            p.scoped = true
+            p.adsT = 0.5
+            p.heat = 0
+            p.vel = .zero
+            p.onGround = true
+            let rising = p.throughScope
+            p.adsT = 1
+            check("its picture takes the view once the gun is nearly at the eye", !rising && p.throughScope)
+            check("and aimed it is all but pin-point", p.aim.spread < fal.aim.spread * 0.4 && g.currentSpread(p) < 0.0005, String(format: "%.5f", g.currentSpread(p)))
+            p.scoped = false
+            p.adsT = 0
+            mate.give(WeaponDef.teamRifle(mate.team))
+            mate.money = 5000
+            check("it can't go on another gun", !g.buy(scope, for: mate) && mate.mods[0].sight == .iron)
+            // Dropped and picked up, the scope goes with the gun.
+            let worked = p.mods[0]
+            g.phase = .live
+            g.dropCurrentWeapon(p)
+            check("dropped, the scope stays on the FAL", g.worldWeapons.last?.kind == .fal && g.worldWeapons.last?.mods.sight == .sniper)
+            mate.primary = nil
+            mate.pos = g.worldWeapons.last!.pos
+            g.handleWorldWeapons(mate, cmd: UserCmd())
+            check("and whoever picks it up has it scoped", mate.primary == .fal && mate.mods[0] == worked, "\(mate.mods[0])")
+            var all = GunMods()
+            all.sight = .sniper
+            all.magazine = 3
+            all.barrel = 3
+            all.stock = 3
+            check("a scoped gun's work packs into 16 bits and back, for the network", GunMods(packed: all.packed) == all)
+            var ew = ByteWriter(kind: .snapshot)
+            NetEvent.lootAdd(index: 77, type: UInt8(LootType.gun.rawValue), gun: UInt8(WeaponKind.fal.rawValue), count: 1, pos: float3(1, 2, 3), mods: all.packed).encode(&ew)
+            var er = ByteReader(ew.data)
+            _ = er.header()
+            check("loot put down goes over the network with its work", NetEvent(&er) == .lootAdd(index: 77, type: UInt8(LootType.gun.rawValue), gun: 10, count: 1,
+                                                                                                  pos: float3(1, 2, 3), mods: all.packed))
+            check("the network is a version on from before the FAL", NetProtocol.version == 42)
+        }
+
+        // The FAL in a battle royale: on the floors, its scope at a station, and the scope going with the gun.
+        do {
+            let map = GameMap(id: .timberfall)
+            if map.royale == nil { map.royale = RoyaleSim.makeTestLayout(map) }
+            let g = Game(map: map)
+            g.setupRoyale(player: CharacterRoster.fallback, squads: 4, size: 2, seed: 4)
+            let r = g.royale!
+            check("FALs lie about with the other guns, with heavy rounds beside them", r.loot.contains { $0.type == .gun && $0.gun == .fal } && AmmoType.of(.fal) == .heavy,
+                  "\(r.loot.filter { $0.type == .gun && $0.gun == .fal }.count) of \(r.loot.filter { $0.type == .gun }.count) guns")
+            for s in g.soldiers where s.kit.aboard { g.leaveShip(s, r) }
+            r.phase = .live
+            for s in g.soldiers { s.brain = nil }
+            let p = g.player!
+            let st = r.stations[0]
+            let face = float3(sin(st.yaw), 0, cos(st.yaw))
+            p.pos = st.pos + face * 1.5
+            p.pos.y = g.world.groundHeight(at: p.pos + float3(0, 2, 0))
+            p.vel = .zero
+            p.kit.downed = false
+            p.alive = true
+            p.money = 5000
+            check("at a station, no scope is offered to someone without a FAL", g.royaleCanBuy(p) && !g.royaleShop(for: p).contains { $0.item == .falScope })
+            p.equip(.fal, mag: 20, reserve: 0)
+            let row = g.royaleShop(for: p).first { $0.item == .falScope }
+            check("with a FAL it is: code 51, $1200", row != nil && row!.available && row!.code == 51 && row!.price == Sight.sniper.price(on: WeaponDef.fal))
+            check("bought, it goes on the FAL", g.buy(RoyaleShopItem.falScope.rawValue) && p.mods[0].sight == .sniper && p.money == 5000 - 1200, "$\(p.money)")
+            check("and isn't sold twice", !g.buy(RoyaleShopItem.falScope.rawValue) && p.money == 3800 && g.royaleShop(for: p).first { $0.item == .falScope }?.available == false)
+            // Swapped for another gun off the floor, the scoped FAL goes down scoped, and comes back up scoped.
+            let feet = p.pos + float3(0, 0.05, 0)
+            r.addLoot(LootItem(type: .gun, gun: .carbine, pos: feet))
+            p.pitch = -1.3
+            p.useWasHeld = false
+            _ = g.royaleUse(p)
+            let down = r.loot.lastIndex { $0.type == .gun && $0.gun == .fal && !$0.taken }
+            check("swapped for a carbine, the FAL lies there with its scope", p.primary == .carbine && down.map { r.loot[$0].mods.sight == .sniper } == true && p.mods[0].isPlain)
+            _ = g.royaleUse(p)
+            check("and picked up again, it is scoped still", p.primary == .fal && p.mods[0].sight == .sniper && p.mag[0] == 20)
+            // Fallen, the one carrying it leaves it scoped.
+            let other = g.soldiers.first { !$0.isPlayer && $0.squad != p.squad }!
+            var scoped = GunMods()
+            scoped.sight = .sniper
+            other.equip(.fal, mag: 20, reserve: 0, mods: scoped)
+            let before = r.loot.count
+            g.kill(other, by: p, weapon: "test", headshot: false)
+            check("someone killed with one drops it scoped", r.loot[before...].contains { $0.type == .gun && $0.gun == .fal && $0.mods.sight == .sniper })
+            // Bots with a FAL and the money go for the scope; without either, they don't.
+            let bot = g.soldiers.first { !$0.isPlayer && $0.squad == p.squad && $0.alive }!
+            bot.brain = BotBrain(soldier: bot)
+            bot.pos = st.pos + face * 30
+            bot.equip(.fal, mag: 20, reserve: 0)
+            bot.money = 2000
+            let trip = bot.brain!.shoppingTrip(g, bot.brain!.royaleMind)
+            check("a bot carrying a FAL with money to spare goes to a station for its scope", trip?.code == RoyaleShopItem.falScope.rawValue)
+            bot.money = 900
+            check("but not without the money", bot.brain!.shoppingTrip(g, bot.brain!.royaleMind)?.code != RoyaleShopItem.falScope.rawValue)
+        }
+
         // Bots don't see through leaves: a big oak between two soldiers hides one from the other, though a bullet
         // would go through, and they see each other again with it gone.
         do {
@@ -530,11 +691,11 @@ enum FeatureTest {
             check("a finish goes only on the gun it is for, and only if they have it", got != nil && c.equip(got!.id, on: got!.kind) && c.equipped[got!.kind.rawValue] == got!.id
                   && !c.equip(got!.id, on: other.kind) && !c.equip(other.id, on: other.kind) && c.equip(0, on: got!.kind) && c.equipped.allSatisfy { $0 == 0 })
             c.equip(got!.id, on: got!.kind)
-            check("every finish is made for every gun: seven camouflages and gold", WeaponSkin.guns.count == 7 && WeaponSkin.all.count == 56 && Set(WeaponSkin.all.map(\.id)).count == 56
+            check("every finish is made for every gun: seven camouflages and gold", WeaponSkin.guns.count == 8 && WeaponSkin.all.count == 64 && Set(WeaponSkin.all.map(\.id)).count == 64
                   && WeaponSkin.guns.allSatisfy { kind in
                       let its = WeaponSkin.skins(for: kind)
                       return its.count == 8 && its.filter { $0.rarity == .gold }.count == 1 && Set(its.map(\.name)).count == 8
-                  } && WeaponSkin.all.allSatisfy { WeaponSkin.skin($0.id) == $0 } && WeaponSkin.skin(0) == nil && WeaponSkin.skin(57) == nil)
+                  } && WeaponSkin.all.allSatisfy { WeaponSkin.skin($0.id) == $0 } && WeaponSkin.skin(0) == nil && WeaponSkin.skin(65) == nil)
             // Gold packs, and the top.
             let tenth = c.add(Career.experience(for: 10) - c.xp)
             check("level 10 brings a gold pack as well", c.level == 10 && tenth.golds == 1 && tenth.packs == 5 && c.packsWaiting(.gold) == 1 && c.nextGoldLevel == 20)
@@ -545,7 +706,7 @@ enum FeatureTest {
                   && c.packsWaiting(.gold) == 3 && c.nextGoldLevel == 100 && Career.experience(for: 100) == 252_450, "level \(c.level)")
             var opened = 0
             while c.openPack() != nil { opened += 1 }
-            check("there is a common pack for every common finish and no more", opened == 48 && c.ownedCount(.common) == 49 && c.packsWaiting(.common) == 0 && !c.commonsLeft, "\(opened) more opened")
+            check("there is a common pack for every common finish and no more", opened == 55 && c.ownedCount(.common) == 56 && c.packsWaiting(.common) == 0 && !c.commonsLeft, "\(opened) more opened")
             let top = c.add(1 + 30)
             check("level 100 gives a star and a gold pack, and starts them again at level 1", top.top && top.reached.last == 100 && top.golds == 1 && c.stars == 1 && c.veteran && c.level == 1
                   && c.xp == 30 && c.packsWaiting(.gold) == 4)
@@ -560,7 +721,7 @@ enum FeatureTest {
             while c.openPack(.gold) != nil {}
             check("a second time at level 100 is a bandana for another character", c.bandanasToGive == 1 && !c.giveBandana(to: first8) && c.giveBandana(to: second8) && c.bandanas.count == 2
                   && Career.wears(c.bandanaMask, character: second8))
-            check("twice through and every gun is gold", c.stars == 2 && c.ownedCount(.gold) == 7 && c.nextGoldLevel == nil && Set(c.owned).count == 56)
+            check("twice through and every gun is gold", c.stars == 2 && c.ownedCount(.gold) == 8 && c.nextGoldLevel == nil && Set(c.owned).count == 64)
 
             // Kept on this Mac, in a file of its own.
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("strike-career-test-\(ProcessInfo.processInfo.processIdentifier).json")
@@ -1996,7 +2157,7 @@ enum FeatureTest {
         // Joining at any time: what the host tells someone arriving part way through, and what a game master match says.
         do {
             var items: [LootSyncPacket.Item] = []
-            for i in 0..<100 { items.append(.init(index: UInt32(i * 3), type: UInt8(i % 12), gun: UInt8(i % 7), count: UInt16(i), taken: i % 2 == 0, pos: float3(Float(i), 1, -2))) }
+            for i in 0..<100 { items.append(.init(index: UInt32(i * 3), type: UInt8(i % 12), gun: UInt8(i % 11), count: UInt16(i), taken: i % 2 == 0, pos: float3(Float(i), 1, -2), mods: UInt16(i * 37 % 512))) }
             let parts = LootSyncPacket.parts(matchId: 7, seq: 900, items: items)
             var back: [LootSyncPacket.Item] = []
             var whole = true

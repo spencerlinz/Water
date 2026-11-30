@@ -708,7 +708,14 @@ final class AudioSystem {
             GunVoice(crack: 0.95, body: 0.85, bodyFreq: 118, tail: 0.5, tailDecay: 7.5, brightness: 0.68, length: 0.8),
             // Grenades aren't fired, but the list is indexed by weapon kind.
             GunVoice(crack: 0, body: 0, bodyFreq: 100, tail: 0, tailDecay: 10, brightness: 0.5, length: 0.1),
+            // The launchers make their own sounds (`Launchers.swift`): these only keep the list in step with the kinds.
+            GunVoice(crack: 0, body: 0, bodyFreq: 100, tail: 0, tailDecay: 10, brightness: 0.5, length: 0.1),
+            GunVoice(crack: 0, body: 0, bodyFreq: 100, tail: 0, tailDecay: 10, brightness: 0.5, length: 0.1),
+            // FAL: a full-power 7.62 NATO round, heavier than any of the 5.56s and the AK. A hard crack, a deep chest
+            // punch lower than the AK's, and a long rolling tail; short of the marksman rifle's boom only in its length.
+            GunVoice(crack: 1.0, body: 1.0, bodyFreq: 80, tail: 0.78, tailDecay: 4.8, brightness: 0.7, length: 1.3),
         ]
+        assert(guns.count == WeaponKind.allCases.count)
         // Your own gun, close up and in full.
         shotSounds = guns.map { gunshot(duration: $0.length, crack: $0.crack, body: $0.body, bodyFreq: $0.bodyFreq, tail: $0.tail, tailDecay: $0.tailDecay, brightness: $0.brightness) }
         buildShotBank(guns)

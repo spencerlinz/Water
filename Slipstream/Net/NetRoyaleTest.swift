@@ -106,6 +106,9 @@ enum NetRoyaleTest {
         var jumpedAt: Float?
         // Before the third player joins, the host blows up a car and a hole in a wall (as well as whatever the bots do).
         var destroyedEarly = false
+        // A FAL with its scope, put down and carried, once the match is under way: whether the client sees the scope.
+        var scopeCheck: (soldier: Int, loot: Int, at: Float)?
+        var scopeLootSeen = false, scopeCarriedSeen = false, scopeLooked = false
         let start = CACurrentMediaTime()
         // Big Austin's ring runs about 32 minutes, and squadmates bought back keep squads in it longer.
         while hr.phase != .ended && hr.time < 2200 && CACurrentMediaTime() - start < 600 {
@@ -132,6 +135,22 @@ enum NetRoyaleTest {
                     let at = float3(b.max.x, b.min.y + 1.2, b.center.z)
                     if hostGame.blastWall(at: at, hit: RayHit(t: 0, position: at, normal: float3(1, 0, 0), isMetal: false), kind: Projectile.Kind.rocket.rawValue) != nil { break }
                 }
+            }
+            if scopeCheck == nil && hr.time > 120 && hr.phase == .live,
+               let bot = hostGame.soldiers.first(where: { $0 !== remote && $0.alive && !$0.kit.downed && !$0.kit.aboard && $0.mechID == nil && !$0.kit.suit && !$0.npc }) {
+                var scoped = GunMods()
+                scoped.sight = .sniper
+                bot.equip(.fal, mag: 20, reserve: 0, mods: scoped)
+                hr.addLoot(LootItem(type: .gun, gun: .fal, mods: scoped, pos: bot.pos + float3(0, 0.05, 0)))
+                scopeCheck = (bot.id, hr.loot.count - 1, hr.time)
+            }
+            if let sc = scopeCheck, !scopeLooked, hr.time > sc.at + 3 {
+                scopeLooked = true
+                scopeLootSeen = sc.loot < cr.loot.count && cr.loot[sc.loot].gun == .fal && cr.loot[sc.loot].mods.sight == .sniper
+                // Unless the bot has already swapped it or fallen.
+                let h = hostGame.soldiers[sc.soldier], o = clientGame.soldiers[sc.soldier]
+                let still = h.alive && h.primary == .fal && h.mods[0].sight == .sniper
+                scopeCarriedSeen = !still || (o.primary == .fal && o.mods[0].sight == .sniper)
             }
             // A third player joins once everyone has landed and the loot has been picked over for a while.
             if late == nil && hr.time > 150 && hr.phase == .live {
@@ -200,6 +219,8 @@ enum NetRoyaleTest {
         if let lr = lateGame.royale {
             let lateFinal = lr.loot.count == hr.loot.count && zip(hr.loot, lr.loot).allSatisfy { $0.taken == $1.taken && $0.count == $1.count && $0.type == $1.type }
             check("the late player's loot agrees at the end too", lateFinal, "\(lr.loot.count) / \(hr.loot.count) items")
+            check("down to the scopes on the guns", zip(hr.loot, lr.loot).allSatisfy { $0.mods == $1.mods },
+                  "\(zip(hr.loot, lr.loot).filter { $0.mods != $1.mods }.count) differ")
         }
         // What was destroyed: the same cars wrecked and the same holes, for the client and for the one who joined late.
         let hostDamage = hostGame.world.damage.current, clientDamage = clientGame.world.damage.current
@@ -216,6 +237,10 @@ enum NetRoyaleTest {
         check("the client picked things up through the host", hostSawUse, "gun \(remote.primary.map { "\($0)" } ?? "none"), plate \(remote.kit.plate)")
         let finalLoot = cr.loot.count == hr.loot.count && zip(hr.loot, cr.loot).allSatisfy { $0.taken == $1.taken && $0.count == $1.count && $0.type == $1.type }
         check("the loot agrees at the end", finalLoot, "\(cr.loot.count) / \(hr.loot.count) items")
+        check("a FAL put down with its scope reaches the client scoped", scopeLooked && scopeLootSeen)
+        check("and a bot carrying one is seen with it", scopeLooked && scopeCarriedSeen)
+        check("the scopes and the rest of the gunsmith's work on the loot agree at the end", zip(hr.loot, cr.loot).allSatisfy { $0.mods == $1.mods },
+              "\(zip(hr.loot, cr.loot).filter { $0.mods != $1.mods }.count) differ")
         // A sample is behind when any one of thousands of items has changed and not yet arrived: with an item on every
         // floor of every building, that's often. What matters is that it's only ever a few, briefly. At worst a whole
         // squad's kits spill at once (about a dozen items each).

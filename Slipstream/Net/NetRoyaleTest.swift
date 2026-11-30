@@ -270,9 +270,10 @@ enum NetRoyaleTest {
         check("the scopes and the rest of the gunsmith's work on the loot agree at the end", zip(hr.loot, cr.loot).allSatisfy { $0.mods == $1.mods },
               "\(zip(hr.loot, cr.loot).filter { $0.mods != $1.mods }.count) differ")
         // A sample is behind when any one of thousands of items has changed and not yet arrived: with an item on every
-        // floor of every building, that's often. What matters is that it's only ever a few, briefly. At worst a whole
-        // squad's kits spill at once (about a dozen items each).
-        check("and rarely lags", worstBehind <= 36 && Double(itemsBehind) / Double(Swift.max(lootSamples, 1)) < 1.5,
+        // floor of every building, that's often. What matters is that it's only ever a few, briefly: the average. At
+        // worst a whole squad's kits spill at once, up to 13 items each (four ammo types, four heals, a plate, frags,
+        // two guns and the cash: `dropKit`), so three of them and a few more in flight.
+        check("and rarely lags", worstBehind <= 3 * 13 + 5 && Double(itemsBehind) / Double(Swift.max(lootSamples, 1)) < 1.5,
               String(format: "%d of %d samples had something in flight; %.2f items behind on average, %d at worst", lootMismatch, lootSamples,
                      Double(itemsBehind) / Double(Swift.max(lootSamples, 1)), worstBehind))
         let meanRing = ringSamples > 0 ? ringError / Float(ringSamples) : 99

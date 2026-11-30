@@ -38,7 +38,14 @@ enum Sight: UInt8, CaseIterable {
     }
 
     /// How much closer things look down this sight than from the hip, past what the iron sights give.
-    var magnification: Float { self == .redDot2x ? 2 : self == .redDot3x ? 3 : self == .sniper ? 6 : 1 }
+    var magnification: Float {
+        switch self {
+        case .redDot2x: return 2
+        case .redDot3x: return 3
+        case .sniper: return 6
+        default: return 1
+        }
+    }
 
     /// A scope whose own picture takes the place of the gun when it is at the eye.
     var isScope: Bool { self == .sniper }

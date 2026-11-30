@@ -264,7 +264,7 @@ struct WeaponDef {
             // wanders. The aperture is close to the eye (`Tools/build_fal.py` prints the sights).
             return Aim(time: 0.3, zoom: 0.68, spread: 0.18, moveSpread: 0.5, heat: 0.45, kick: 0.75,
                        pattern: .legs([(1, 0.06, 1.0), (3, 0.16, 0.95), (4, -0.2, 0.9), (12, 0.14, 0.85)], loop: 8),
-                       walk: 0.55, sight: float3(-0.0307, 0.1244, 0), eyeRelief: 0.12, sightRise: 0.001)
+                       walk: 0.55, sight: float3(-0.0307, 0.1244, 0), eyeRelief: 0.16, sightRise: 0.001)
         case .frag:
             return Aim(time: 0.2, zoom: 1, spread: 1, moveSpread: 1, heat: 1, kick: 1, pattern: .legs([], loop: 1),
                        walk: 1, sight: .zero, eyeRelief: 0.3)
@@ -444,8 +444,6 @@ struct WeaponDef {
     /// Where the FAL's magazine rocks about as it goes in and out: the lug at its front top, which hooks into the front
     /// of the magazine well, in weapon space (`Tools/build_fal.py`).
     static let falMagazinePivot = float3(0.2183, 0.0476, 0)
-    /// The middle of the magazine's body, in weapon space: where the off hand takes it.
-    static let falMagazineMiddle = float3(0.176, -0.035, 0)
 
     static let marksman = WeaponDef(
         kind: .marksman, name: "M62 MARKSMAN", model: "bolt_action_rifle_7_62",

@@ -1051,7 +1051,12 @@ final class GameView: MTKView, MTKViewDelegate {
         var cmd = UserCmd()
         // Through the scope, and down open sights, the view turns slower in step with how much narrower it is.
         let throughSniper = p.throughScope && p.sight.isScope && !p.weapon.hasScope
-        let scopeTurn: Float? = p.scoped && p.weapon.hasScope ? 0.28 : throughSniper ? 1 / (p.sight.magnification * 0.85) : nil
+        var scopeTurn: Float?
+        if p.scoped && p.weapon.hasScope {
+            scopeTurn = 0.28
+        } else if throughSniper {
+            scopeTurn = 1 / (p.sight.magnification * 0.85)
+        }
         let aimScale = scopeTurn ?? lerp(1, p.aim.zoom, presenter.adsPose)
         let scale = sensitivity * aimScale
         var yaw = p.yaw

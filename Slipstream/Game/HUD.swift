@@ -766,7 +766,7 @@ final class HUD {
         }
         for i in 0..<n { ui.quad(rim(i, r), rim(i + 1, r), rim(i + 1, r * 2.2), rim(i, r * 2.2), color: black) }
         // The vignette: the glass darkening toward its edge, in bands.
-        let bands = 10
+        let bands = 20
         for b in 0..<bands {
             let f0 = Float(b) / Float(bands), f1 = Float(b + 1) / Float(bands)
             let r0 = r * (0.8 + 0.2 * f0), r1 = r * (0.8 + 0.2 * f1)

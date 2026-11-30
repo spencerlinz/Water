@@ -49,7 +49,7 @@ L.MATS.update({
     "parkerized": (lin(50, 51, 48), 0.62, 0.55),   # phosphated steel: receiver, gas block, sights, mount
     "barrel":     (lin(42, 43, 44), 0.46, 0.75),   # the barrel's darker, smoother black
     "magsteel":   (lin(56, 57, 55), 0.58, 0.55),   # the magazine's pressed steel
-    "wood":       (lin(142, 70, 34), 0.5, 0.0),     # oiled beech/walnut furniture
+    "wood":       (lin(116, 58, 30), 0.5, 0.0),     # oiled beech/walnut furniture
     "brass":      (lin(196, 150, 78), 0.34, 1.0),
     "anodblack":  (lin(26, 27, 28), 0.5, 0.3),     # the scope's black enamel
 })
@@ -214,13 +214,14 @@ def fal_rifle():
     box(m, rx0, 0.032, -0.0145, 0.0205, -0.0166, 0.0166, "parkerized", bevel=0.0028,
         face_tags={"-z": {"stencil": [{"text": "7.62MM", "at": (-0.088, 0.0112, -0.0166), "h": 0.0048, "colour": "light"},
                                       {"text": "L1A1", "at": (-0.16, 0.0112, -0.0166), "h": 0.0048, "colour": "light"}]},
-                   "+z": {"stencil": [{"text": "UE 41207", "at": (-0.06, 0.009, 0.0166), "h": 0.0042, "colour": "light"}]}})
+                   "+z": {"stencil": [{"text": "UE 41207", "at": (-0.15, 0.009, 0.0166), "h": 0.0042, "colour": "light"}]}})
     box(m, 0.03, 0.066, -0.0158, 0.0215, -0.0176, 0.0176, "parkerized", bevel=0.006)
     for zs in (-1, 1):
         box(m, -0.232, 0.028, 0.0138, 0.0198, min(zs * 0.0166, zs * 0.0172), max(zs * 0.0166, zs * 0.0172), "parkerized", bevel=0.0005)
         box(m, -0.24, 0.026, -0.0142, -0.0128, min(zs * 0.0176, zs * 0.0181), max(zs * 0.0176, zs * 0.0181), "parkerized", bevel=0.0004)
-    box(m, -0.062, -0.004, -0.0035, 0.0118, 0.0161, 0.0167, "dark", bevel=0.0)
-    box(m, -0.058, -0.008, -0.0015, 0.0098, 0.0158, 0.0164, "steel", bevel=0.0006)
+    box(m, -0.062, -0.004, -0.0035, 0.0118, 0.0161, 0.0168, "dark", bevel=0.0)
+    box(m, -0.056, -0.01, -0.0012, 0.0095, 0.0166, 0.0171, "steel", bevel=0.0005)
+    box(m, -0.05, -0.04, 0.0005, 0.0055, 0.0171, 0.0174, "dark", bevel=0.0)
     # The dust cover: a sheet-steel lid over the top, narrower, with a ridge down its middle.
     taper(m, "y", 0.0205, 0.0282, (-0.226, 0.03, -0.0152, 0.0152), (-0.226, 0.028, -0.0118, 0.0118), "parkerized", bevel=0.0018)
     box(m, -0.21, 0.02, 0.0282, 0.0295, -0.0035, 0.0035, "parkerized", bevel=0.0007)
@@ -244,26 +245,20 @@ def fal_rifle():
     # The magazine release, a paddle behind the magazine.
     box(m, -0.084, -0.075, -0.052, -0.0352, -0.0075, 0.0075, "steel", bevel=0.0012)
 
-    # --- the rear sight: a base on the receiver's rear, two ears, and the aperture leaf between them.
+    # --- the rear sight: a base on the receiver's rear, two low ears guarding it, and between them the aperture: a round
+    # disc with a hole through it on a narrow slide, which the eye looks through as a ring with the front post in it.
     box(m, -0.247, -0.219, 0.0205, 0.0285, -0.0128, 0.0128, "parkerized", bevel=0.0015)
     for zs in (-1, 1):
-        taper(m, "y", 0.0285, 0.0505, (-0.246, -0.221, zs * 0.0094, zs * 0.0122), (-0.244, -0.224, zs * 0.0094, zs * 0.0116),
+        taper(m, "y", 0.0285, 0.0472, (-0.245, -0.222, zs * 0.0104, zs * 0.0128), (-0.243, -0.225, zs * 0.0106, zs * 0.0124),
               "parkerized", bevel=0.0009)
-    # The aperture: a plate with a hole through it.
-    ax0, ax1, ay, ar = -0.2345, -0.2305, 0.0452, 0.00175
-    plate_outline = [np.array(p) for p in ((-0.0075, -0.017), (0.0075, -0.017), (0.0075, 0.005), (0.0045, 0.0065), (-0.0045, 0.0065), (-0.0075, 0.005))]
+    ax0, ax1, ay, ar, dr = -0.2345, -0.2305, 0.0452, 0.0024, 0.0054
+    disc_outline = [np.array([dr * math.cos(t), dr * math.sin(t)]) for t in np.linspace(0, 2 * np.pi, 29)[:-1]]
     for x, nx in ((ax1, 1.0), (ax0, -1.0)):
-        L.holed_face(m, (x, ay, 0), (0, 0, nx), (0, 1, 0), (nx, 0, 0), plate_outline, (0.0, 0.0), ar, "parkerized",
-                     tags={"role": "sight_rear"})
-    for (za, zb) in ((-0.0075, -0.0075), (0.0075, 0.0075)):
-        polygon(m, [(ax0, ay - 0.017, za), (ax1, ay - 0.017, za), (ax1, ay + 0.005, za), (ax0, ay + 0.005, za)], "parkerized",
-                (0, 0, np.sign(za)))
-    polygon(m, [(ax0, ay + 0.0065, -0.0045), (ax1, ay + 0.0065, -0.0045), (ax1, ay + 0.0065, 0.0045), (ax0, ay + 0.0065, 0.0045)],
-            "parkerized", (0, 1, 0))
-    for zs in (-1, 1):
-        polygon(m, [(ax0, ay + 0.005, zs * 0.0075), (ax1, ay + 0.005, zs * 0.0075), (ax1, ay + 0.0065, zs * 0.0045), (ax0, ay + 0.0065, zs * 0.0045)],
-                "parkerized", (0, 0.6, zs * 0.8))
-    lathe(m, (ax0, ay, 0), (1, 0, 0), [(0, ar), (ax1 - ax0, ar)], "dark", 12, inside=True, caps=False)
+        L.holed_face(m, (x, ay, 0), (0, 0, nx), (0, 1, 0), (nx, 0, 0), disc_outline, (0.0, 0.0), ar, "parkerized",
+                     tags={"role": "sight_rear"}, sides=28)
+    lathe(m, (ax0, ay, 0), (1, 0, 0), [(0, dr), (ax1 - ax0, dr)], "parkerized", 28, caps=False)
+    lathe(m, (ax0, ay, 0), (1, 0, 0), [(0, ar), (ax1 - ax0, ar)], "dark", 16, inside=True, caps=False)
+    box(m, ax0 - 0.0006, ax1 + 0.0006, 0.0283, ay - dr + 0.0008, -0.0024, 0.0024, "parkerized", bevel=0.0006)
     # The elevation drum on the right of the base.
     disc(m, (-0.233, 0.0245, 0.0128), (0, 0, 1), 0.005, 0.003, "steel", 18)
 
@@ -328,6 +323,7 @@ def fal_rifle():
 
     # --- the magazine: pressed steel, two ribs down each side, a floor plate, its catch lug at the front and the top
     # round showing between the feed lips. Its own material, so the game can move it.
+    first = len(m.charts)
     mx0, mx1, my0, my1, mz = -0.066, 0.0165, -0.168, -0.031, 0.0128
     box(m, mx0, mx1, my0, my1, -mz, mz, "magsteel", bevel=0.0018, tags=MAG,
         face_tags={"-z": {"stencil": [{"text": "20", "at": (-0.025, -0.15, -mz), "h": 0.006, "colour": "light"}]}})
@@ -342,6 +338,9 @@ def fal_rifle():
     lathe(m, (mx0 + 0.006, my1 + 0.0055, 0.002), (1, 0, 0), [(0, 0.0), (0, 0.0058), (0.05, 0.0058), (0.054, 0.0052), (0.06, 0.0046),
                                                            (0.072, 0.0028), (0.078, 0.0)],
           ["brass", "brass", "brass", "copper", "copper", "copper"], 14, tags=MAG)
+    # Every piece made for it is the magazine's, the bevels round its boxes too (which `hexa` doesn't tag).
+    for ch in m.charts[first:]:
+        ch.tags["part"] = "magazine"
     return m
 
 

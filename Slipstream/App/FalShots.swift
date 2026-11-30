@@ -75,17 +75,34 @@ enum FalShots {
             }
         }
 
-        // A station in the open, facing out over open ground: the first person shots look the way it faces.
-        let station = r.stations.max { a, b in
-            func room(_ st: BuyStation) -> Float {
-                let d = float3(sin(st.yaw), 0, cos(st.yaw))
-                return map.world.raycast(origin: st.pos + float3(0, 1.6, 0) + d * 2, dir: d, maxT: 60)?.t ?? 60
+        // A spot by a station with open sky over it and a long clear view one way, with ground to stand someone on 45 m
+        // out along it: the first person shots look that way.
+        let w = map.world
+        var choice: (station: BuyStation, spot: float3, yaw: Float, room: Float)?
+        for st in r.stations {
+            let face = float3(sin(st.yaw), 0, cos(st.yaw))
+            for step in 0..<4 {
+                let q = st.pos + face * (4 + Float(step) * 3)
+                let p = float3(q.x, w.groundHeight(at: q + float3(0, 2, 0), radius: 0.2), q.z)
+                let eye = p + float3(0, Body.standEye, 0)
+                guard w.raycast(origin: eye, dir: float3(0, 1, 0), maxT: 60) == nil else { continue }
+                for k in 0..<16 {
+                    let yaw = Float(k) * .pi / 8
+                    let d = viewForward(yaw: yaw, pitch: 0)
+                    let room = w.raycast(origin: eye, dir: d, maxT: 70)?.t ?? 70
+                    let far = p + d * 45
+                    let farGround = w.groundHeight(at: far + float3(0, 3, 0), radius: 0.2)
+                    guard room > 50, abs(farGround - p.y) < 3, w.lineOfSight(eye, float3(far.x, farGround + 1.4, far.z)) else { continue }
+                    if room > (choice?.room ?? 0) { choice = (st, p, yaw, room) }
+                }
             }
-            return room(a) < room(b)
-        } ?? BuyStation(pos: float3(0, map.world.groundHeight(at: float3(0, 60, 0)), 0), yaw: 0)
+        }
+        let fallbackStation = r.stations.first ?? BuyStation(pos: float3(0, w.groundHeight(at: float3(0, 60, 0)), 0), yaw: 0)
+        let station = choice?.station ?? fallbackStation
         let face = float3(sin(station.yaw), 0, cos(station.yaw))
-        let lookOut = atan2(-face.x, -face.z) + .pi
-        let spot = station.pos + face * 6
+        let spot = choice?.spot ?? station.pos + face * 6
+        let lookOut = choice?.yaw ?? atan2(-face.x, -face.z)
+        print("first person from \(spot), looking \(Int(lookOut * 180 / .pi)) degrees round, \(Int(choice?.room ?? 0)) m clear")
         put(me, spot, yaw: lookOut)
         me.equip(.pistol, mag: 12, reserve: 24)
         me.equip(.fal, mag: 20, reserve: 60)
@@ -102,10 +119,37 @@ enum FalShots {
         target.health = 100
         target.give(.rifle)
 
+        /// The hands on the gun up close, from its left, its right and underneath, as first person last drew them.
+        func closeups(_ name: String) {
+            guard let vm = presenter.viewModelHands else { return }
+            let saved = (frame.eye, frame.yaw, frame.pitch, frame.vmFovY)
+            for (view, focus, offset) in [("left", float3(0.2, 0.02, 0), float3(0.02, 0.05, -0.42)), ("right", float3(0.1, 0.0, 0), float3(0.0, 0.04, 0.42)),
+                                          ("under", float3(0.2, -0.02, 0), float3(0.03, -0.42, 0.04)), ("grip", float3(0.0, 0.0, 0), float3(0.03, 0.03, -0.3))] {
+                let eye = vm.gun.transformPoint(focus + offset), at = vm.gun.transformPoint(focus)
+                let d = normalize(at - eye)
+                frame.eye = eye
+                frame.yaw = atan2(-d.x, -d.z)
+                frame.pitch = simd_clamp(asin(d.y), -1.45, 1.45)
+                frame.vmFovY = 0.75
+                snap("\(name)_hands_\(view)", hud: false)
+            }
+            (frame.eye, frame.yaw, frame.pitch, frame.vmFovY) = saved
+        }
+
+        // For comparison: the AK at the hip, as it has always been held.
+        me.equip(.rifle, mag: 30, reserve: 90)
+        me.drawT = 0
+        settle(60)
+        snap("compare_ak_hip")
+        hands("ak hip")
+        me.equip(.fal, mag: 20, reserve: 60)
+        me.drawT = 0
+
         // First person: the hip, the iron sights and close on them, a shot.
         settle(60)
         snap("fp_hip")
         hands("hip")
+        closeups("fp_hip")
         me.scoped = true
         me.adsT = 1
         settle(40)
@@ -134,6 +178,7 @@ enum FalShots {
             settle(3)
             snap("fp_\(name)")
             hands(name)
+            if name == "reload_5_hook" { closeups("fp_reload") }
         }
         me.reloadT = 0
         settle(20)
@@ -168,9 +213,14 @@ enum FalShots {
         model.equip(.fal, mag: 20, reserve: 60, mods: scoped)
         model.slot = 0
         model.drawT = 0
-        put(me, spot - ahead * 30, yaw: lookOut)
+        model.motion = Motion()
+        model.anim.reset()
         func thirdPerson(_ name: String, eye: float3, at point: float3, fov: Float = 0.6) {
-            settle(8)
+            // The player out of the way under the ground, but near enough that what is shown is drawn in full detail
+            // (soldiers further than 7 m from the player's eye are drawn lighter).
+            me.pos = point + float3(0, -4.5, 0)
+            me.vel = .zero
+            settle(45)
             frame.vmItems.removeAll()
             frame.vmSkins.removeAll()
             frame.vmParticles.removeAll()
@@ -205,7 +255,6 @@ enum FalShots {
         r.addLoot(LootItem(type: .gun, gun: .fal, pos: g0 + across * 0.55 + ahead * 0.3))
         game.spawnWorldWeapon(.fal, mag: 20, reserve: 0, near: g0 + ahead * 1.6, yaw: lookOut + 0.4, droppedBy: 99, mods: scoped)
         game.worldWeapons[game.worldWeapons.count - 1].bornAt = game.time - 5
-        put(me, spot, yaw: lookOut)
         thirdPerson("ground", eye: g0 - ahead * 1.6 + float3(0, 1.3, 0), at: g0 + ahead * 0.5, fov: 0.85)
         thirdPerson("ground_close", eye: g0 - across * 0.45 - ahead * 0.5 + float3(0.05, 0.55, 0.05), at: g0 - across * 0.45, fov: 0.75)
 

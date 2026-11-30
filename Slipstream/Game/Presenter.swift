@@ -1488,8 +1488,19 @@ final class Presenter {
     }
     private var leftClosings: [String: [(joint: Int, q: simd_quatf)]] = [:]
 
-    /// Where the off hand takes the FAL's magazine: round its front edge, like a fore grip, in weapon space.
-    static let falMagazineGrip = float3(WeaponDef.falMagazinePivot.x - 0.013, WeaponDef.falMagazineMiddle.y, 0)
+    /// How the FAL is held for its magazine change, in first person: moved (right, up, back) and turned (muzzle up, top
+    /// over to the right, muzzle round to the left), so its magazine well is in view. `SLIPSTREAM_FAL_RELOAD` (six
+    /// numbers) tries others.
+    static let falReloadPose: [Float] = {
+        let standard: [Float] = [-0.06, 0.035, 0.04, 0.12, 0.3, 0.7]
+        guard let s = ProcessInfo.processInfo.environment["SLIPSTREAM_FAL_RELOAD"] else { return standard }
+        let v = s.split(separator: " ").compactMap { Float($0) }
+        return v.count == 6 ? v : standard
+    }()
+
+    /// Where the off hand takes the FAL's magazine: round the lower part of its front edge, like a fore grip, in weapon
+    /// space, leaving its top and the well it goes into in sight.
+    static let falMagazineGrip = float3(WeaponDef.falMagazinePivot.x - 0.014, -0.062, 0)
 
     /// The FAL's magazine change, from 0 (the reload starts) to 1: where the magazine is, as a move in weapon space,
     /// and how far the off hand has gone from the handguard to it. The hand goes to the magazine; the catch is pressed and
@@ -2045,7 +2056,8 @@ final class Presenter {
             } else {
                 // A 2x or 3x red dot brings the whole view in by just that much, the sight's frame still round the
                 // middle of it as at 1x; iron sights and 1x sights narrow it a little.
-                let m = v.sight.magnification
+                // (A scope's magnification is its own picture's: coming up to it, the view narrows as iron sights do.)
+                let m: Float = v.sight.isScope ? 1 : v.sight.magnification
                 let zoomed = m > 1 ? 2 * atan(tan(targetFov * .pi / 360) / m) * 180 / .pi : targetFov * aim.zoom
                 targetFov = lerp(targetFov, zoomed, smoothstep(0, 1, adsPose))
             }
@@ -2352,12 +2364,11 @@ final class Presenter {
             let t = 1 - s.reloadT / total
             let k = smoothstep(0, 0.15, t) * (1 - smoothstep(0.85, 1, t))
             if w.kind == .fal {
-                off.y -= 0.035 * k
-                off.x -= 0.075 * k
-                off.z += 0.06 * k
-                pitchTilt += 0.16 * k
-                rollTilt += 0.62 * k
-                yawTilt += 0.28 * k
+                let pose = Presenter.falReloadPose
+                off += float3(pose[0], pose[1], pose[2]) * k
+                pitchTilt += pose[3] * k
+                rollTilt += pose[4] * k
+                yawTilt += pose[5] * k
                 let r = Presenter.falReload(t)
                 magazineMove = r.magazine
                 magazineHand = r.hand

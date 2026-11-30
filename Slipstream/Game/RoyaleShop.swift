@@ -31,23 +31,36 @@ enum RoyaleShopItem: Int, CaseIterable {
     /// What a mech of their own is bought, a feature at a time (`Mech.Features`).
     case mechArmor, mechCannon, mechRockets, mechBoost, mechSword
 
-    /// The mech feature this item is, if it is one.
+    /// The mech feature this item is, if it is one, and the kind of mech it is for.
     var mechFeature: Mech.Features? {
         switch self {
-        case .mechArmor: return .armor
-        case .mechCannon: return .cannon
-        case .mechRockets: return .rockets
-        case .mechBoost: return .boost
-        case .mechSword: return .sword
+        case .mechArmor, .anvilArmor: return .armor
+        case .mechCannon, .anvilPlasma: return .cannon
+        case .mechRockets, .anvilRockets: return .rockets
+        case .mechBoost, .anvilBoost: return .boost
+        case .mechSword, .anvilPunch: return .sword
+        default: return nil
+        }
+    }
+    var mechKind: Mech.Kind? {
+        switch self {
+        case .mech, .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword: return .standard
+        case .anvil, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch: return .anvil
         default: return nil
         }
     }
 
-    static func item(for f: Mech.Features) -> RoyaleShopItem {
-        [Mech.Features.armor: RoyaleShopItem.mechArmor, .cannon: .mechCannon, .rockets: .mechRockets, .boost: .mechBoost, .sword: .mechSword][f]!
+    static func item(for f: Mech.Features, kind: Mech.Kind = .standard) -> RoyaleShopItem {
+        if kind == .anvil {
+            return [Mech.Features.armor: RoyaleShopItem.anvilArmor, .cannon: .anvilPlasma, .rockets: .anvilRockets, .boost: .anvilBoost, .sword: .anvilPunch][f]!
+        }
+        return [Mech.Features.armor: RoyaleShopItem.mechArmor, .cannon: .mechCannon, .rockets: .mechRockets, .boost: .mechBoost, .sword: .mechSword][f]!
     }
     /// The anti-mech suit (`Suit.swift`). Numbered apart from the rest, clear of what else may be added after them.
     case antiMechSuit = 50
+    /// The ANVIL (`MechAnvil.swift`), dropped in front of the station as a mech is, and what it is bought a feature at a
+    /// time: its armour, the plasma cannons in its fists, the rocket boxes on its shoulders, its thrusters and its punch.
+    case anvil = 60, anvilArmor, anvilPlasma, anvilRockets, anvilBoost, anvilPunch
 
     static let platePrices = [0, 400, 900, 1600]
     static let rechargePrice = 300
@@ -193,16 +206,24 @@ extension Game {
         // In the suit its own guns are all there is: no gun in hand to buy for.
         let gun: WeaponKind? = s.kit.suit ? nil : s.slot == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)
         if royaleRules.mechs {
-            // A mech of their own standing: its features, those not bought yet first.
+            // A mech of their own standing: its features, those not bought yet first (only its own kind's).
             if let m = ownMech(s) ?? mech(piloting: s), m.owner == s.id {
-                for f in Mech.Features.shop where !m.features.contains(f.feature) {
-                    add(RoyaleShopItem.item(for: f.feature), f.name, f.price, f.note, m.landed)
+                for f in m.spec.shop where !m.features.contains(f.feature) {
+                    add(RoyaleShopItem.item(for: f.feature, kind: m.kind), f.name, f.price, f.note, m.landed)
                 }
             }
             add(.antiMechSuit, "ANTI-MECH SUIT", Suit.price,
                 s.kit.suit ? "You're wearing it." : "2x speed, 3x jump, double jump, grapple. Uzi and rocket pistol. Worn till death.", canBuySuit(s))
             let mine = ownMech(s) != nil || s.mechID != nil
-            add(.mech, "MECH", Mech.price, mine ? "Yours is still standing." : "Walks, runs and crushes; half armor. Buy its guns and the rest after.", canBuyMech(s))
+            // Both kinds while they have none; while theirs stands, only its own kind.
+            let owned = ownMech(s)?.kind
+            if owned != .anvil {
+                add(.mech, "MECH", Mech.price, mine ? "Yours is still standing." : "Walks, runs and crushes; half armor. Buy its guns and the rest after.", canBuyMech(s))
+            }
+            if owned != .standard {
+                add(.anvil, Mech.Spec.anvil.name, Mech.Spec.anvil.price,
+                    mine ? "Yours is still standing." : "Heavy and slow: armor to spare, plasma fists, shoulder rockets. Half armor; the rest after.", canBuyMech(s))
+            }
             let rockets = s.kit.ammo[AmmoType.rocket.rawValue]
             add(.rocketLauncher, "ROCKET LAUNCHER", WeaponDef.rocketLauncher.price,
                 s.primary == .rocketLauncher ? "You have one." : "Locks onto a mech, sights up. Comes with 3 rockets.", s.primary != .rocketLauncher && !s.kit.suit)
@@ -234,8 +255,8 @@ extension Game {
             s.kit.consumables[Consumable.battery.rawValue] += 1
         case .frag:
             s.grenades += 1
-        case .mech:
-            guard callMech(for: s) != nil else { return false }
+        case .mech, .anvil:
+            guard callMech(for: s, kind: row.item == .anvil ? .anvil : .standard) != nil else { return false }
         case .antiMechSuit:
             wearSuit(s)
         case .rocketLauncher, .grenadeLauncher:
@@ -250,11 +271,11 @@ extension Game {
             }
         case .rockets:
             s.kit.ammo[AmmoType.rocket.rawValue] = Swift.min(AmmoType.rocket.carryMax, s.kit.ammo[AmmoType.rocket.rawValue] + 2)
-        case .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword:
-            guard let f = row.item.mechFeature, let m = ownMech(s), !m.features.contains(f) else { return false }
+        case .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch:
+            guard let f = row.item.mechFeature, let m = ownMech(s), m.kind == row.item.mechKind, !m.features.contains(f) else { return false }
             m.features.insert(f)
             // The other half of its armour goes on whole.
-            if f == .armor { m.health += Mech.maxHealth - Mech.baseHealth }
+            if f == .armor { m.health += m.spec.maxHealth - m.spec.baseHealth }
         case .buyBack:
             let members = squadMembers(s.squad)
             let i = code - Royale.buyBackCode

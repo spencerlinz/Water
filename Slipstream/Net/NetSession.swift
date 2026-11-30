@@ -1560,8 +1560,9 @@ extension Game {
         case let .grenadeBlast(id, pos, flash):
             thrownGrenades.removeAll { $0.id == id }
             if flash { presentFlash(at: pos) } else { presentGrenadeBlast(at: pos) }
-            // A mech's rocket: the one that went off there stops being drawn.
-            if id == UInt16.max, let k = projectiles.indices.min(by: { length(projectiles[$0].pos - pos) < length(projectiles[$1].pos - pos) }),
+            // A mech's rocket: the one that went off there stops being drawn (not a plasma bolt: `plasmaHit` says of those).
+            if id == UInt16.max, let k = projectiles.indices.filter({ projectiles[$0].kind != .plasma })
+                .min(by: { length(projectiles[$0].pos - pos) < length(projectiles[$1].pos - pos) }),
                length(projectiles[k].pos - pos) < 12 {
                 projectiles.remove(at: k)
             }
@@ -1573,6 +1574,10 @@ extension Game {
             let k = Projectile.Kind(rawValue: kind) ?? .mechRocket
             projectiles.append(Projectile(kind: k, pos: pos, vel: vel, shooter: -1, mech: -1, life: k.life, target: target == 255 ? nil : Int(target)))
             onSound?(.grenadePin)
+            // Out of an ANVIL's shoulder box: its flash and smoke.
+            if k == .mechRocket, mechs.contains(where: { $0.isAnvil && length($0.shownPos - pos) < 25 }), length(vel) > 1 {
+                effects.addRocketLaunch(at: pos, dir: normalize(vel))
+            }
         case let .suitShot(id, rocket):
             guard Int(id) != you, let s = soldier(id) else { return }
             if rocket {
@@ -1592,6 +1597,17 @@ extension Game {
             if prop < UInt32(Int32.max), wreckCar(Int32(prop)) != nil { presentCarBlast(at: pos, stomped: false) }
         case let .wallHole(h):
             if applyHole(h) { presentHole(h) }
+        case let .plasmaShot(id, side, pos, vel):
+            clientPlasmaShot(mech: Int(id), side: Int(side), pos: pos, vel: vel, own: mechs.first { $0.id & 255 == Int(id) }?.pilot == you)
+        case let .plasmaHit(pos, normal):
+            // The bolt that struck there stops being drawn.
+            if let k = projectiles.indices.filter({ projectiles[$0].kind == .plasma }).min(by: { length(projectiles[$0].pos - pos) < length(projectiles[$1].pos - pos) }),
+               length(projectiles[k].pos - pos) < 12 {
+                projectiles.remove(at: k)
+            }
+            presentPlasmaHit(at: pos, normal: normal)
+        case let .mechPunch(id, pos):
+            presentPunch(at: pos, mech: mechs.first { $0.id & 255 == Int(id) })
         case let .blinded(id, tenths):
             // The host works out who a flashbang caught. This player's own screen is what it is for.
             if Int(id) == you, let me = player, me.alive { me.blind = Swift.max(me.blind, Float(tenths) / 10) }

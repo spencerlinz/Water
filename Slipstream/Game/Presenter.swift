@@ -154,6 +154,7 @@ final class Presenter {
     let lightSamples = hemisphereSamples(14)
     /// The mech's parts (`Tools/build_mech.py`), or nil before they are made: then it is drawn as blocks.
     lazy var mechLook = MechLook.load(renderer.models)
+    lazy var anvilLook = MechLook.load(renderer.models, kind: .anvil)
     /// The anti-mech suit's parts (`PresenterSuit.swift`), whatever of them has been made.
     lazy var suitLook = SuitLook.load(renderer.models, rig: rig, weaponModels: weaponModels)
     /// The suit's two fists closed on their grips, worked out once.

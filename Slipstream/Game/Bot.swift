@@ -476,7 +476,7 @@ final class BotBrain {
         let head = skillAim.headshotEvery > 0 && (me.id + Int(g.time * 0.5)) % skillAim.headshotEvery == 0
         // Someone in a mech is out of reach inside it: the mech's hull is what to hit.
         let theirMech = t.mechID.flatMap { g.mech($0) }
-        let aimPoint = theirMech.map { $0.shownPos + float3(0, Mech.hipHeight + Mech.waist + 0.6 * Mech.size, 0) } ?? (head ? t.headCenter : t.chest)
+        let aimPoint = theirMech.map { $0.shownPos + float3(0, $0.spec.hipHeight + $0.spec.waist + 0.6 * Mech.size, 0) } ?? (head ? t.headCenter : t.chest)
         // In the suit the guns converge on what the middle of the view over its shoulder meets.
         let to = aimPoint - (me.kit.suit ? g.suitPivot(me) : me.eye)
         let d = length(to)

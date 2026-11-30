@@ -59,6 +59,10 @@ enum GameSound {
     case knock
     case knockedDown
     case revived
+    /// The ANVIL (`MechAnvil.swift`): a plasma cannon firing, a bolt bursting, its cannons venting their heat.
+    case plasma(float3, own: Bool)
+    case plasmaHit(float3)
+    case vent(float3)
 }
 
 enum NetRole {
@@ -103,6 +107,9 @@ final class Game {
     var projectiles: [Projectile] = []
     /// Cars set alight by one beside them going off, about to go up themselves (`GameDestruction.swift`).
     var pendingCarBlasts: [PendingCarBlast] = []
+    /// Where the ANVIL's plasma bolts have struck a wall lately, how many, and when the last did (`MechAnvil.swift`): a
+    /// few to one spot melt a hole through it.
+    var plasmaMarks: [(pos: float3, hits: Int, t: Float)] = []
     var mechSerial = 0
     var nextGrenadeId: UInt16 = 0
     var statsGrenades = 0

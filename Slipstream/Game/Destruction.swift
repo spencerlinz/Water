@@ -59,6 +59,7 @@ struct WallHole: Equatable {
         case Projectile.Kind.mechRocket.rawValue: return 1.2
         case Projectile.Kind.rocket.rawValue: return 1.1
         case Projectile.Kind.grenade.rawValue: return 0.9
+        case Projectile.Kind.plasma.rawValue: return Mech.plasmaHole
         default: return 0.75
         }
     }

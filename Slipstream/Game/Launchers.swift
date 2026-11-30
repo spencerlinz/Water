@@ -101,14 +101,14 @@ extension Game {
         let fwd = viewForward(yaw: s.yaw, pitch: s.pitch)
         var best: (m: Mech, off: Float)?
         for m in mechs where m.landed && m.squad != s.squad {
-            let centre = m.pos + float3(0, Mech.hipHeight + Mech.waist, 0)
+            let centre = m.pos + float3(0, m.spec.hipHeight + m.spec.waist, 0)
             let to = centre - s.eye
             let d = length(to)
             guard d > 4, d < Launchers.lockRange else { continue }
             // Off the middle of the view by less than the cone, or than the mech's own breadth seen from here.
             let off = acos(simd_clamp(dot(to / d, fwd), -1, 1))
-            guard off < Swift.max(Launchers.lockCone, atan(Mech.radius * 1.2 / d)), best.map({ off < $0.off }) ?? true else { continue }
-            guard world.lineOfSight(s.eye, centre) || world.lineOfSight(s.eye, m.pos + float3(0, Mech.hipHeight * 0.6, 0)) else { continue }
+            guard off < Swift.max(Launchers.lockCone, atan(m.spec.radius * 1.2 / d)), best.map({ off < $0.off }) ?? true else { continue }
+            guard world.lineOfSight(s.eye, centre) || world.lineOfSight(s.eye, m.pos + float3(0, m.spec.hipHeight * 0.6, 0)) else { continue }
             best = (m, off)
         }
         return best?.m

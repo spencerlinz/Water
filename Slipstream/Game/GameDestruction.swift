@@ -30,6 +30,7 @@ extension Game {
         case Projectile.Kind.mechRocket.rawValue: return 2.2
         case Projectile.Kind.rocket.rawValue: return 2.0
         case Projectile.Kind.grenade.rawValue: return 1.6
+        case Projectile.Kind.plasma.rawValue: return Mech.plasmaCarReach
         default: return 1.3
         }
     }
@@ -53,7 +54,7 @@ extension Game {
     func crushCars(under m: Mech) {
         guard let cars = map.city?.cars else { return }
         var any = false
-        cars.near(m.pos, radius: Mech.radius * 2.5) { _ in any = true }
+        cars.near(m.pos, radius: m.spec.radius * 2.5) { _ in any = true }
         guard any else { return }
         let p = pose(of: m)
         let fwd = float3(-sin(m.legYaw), 0, -cos(m.legYaw))
@@ -61,11 +62,11 @@ extension Game {
         var crushed: [Int32] = []
         for i in 0..<2 {
             // The foot, heel to toe, as wide as its toes spread (a little wider than its shape for bullets, `Mech.shapes`):
-            // a car between a mech's feet as it walks is stamped on, not stepped over.
+            // a car between a mech's feet as it walks is stamped on, not stepped over. The ANVIL's claws spread wider.
             let heel = p.ankle[i] + float3(0, -0.12, 0) * k
-            let toe = heel + fwd * 0.5 * k
-            let r: Float = 0.36 * k
-            let sole = p.ankle[i].y - Mech.ankle
+            let toe = heel + fwd * (m.isAnvil ? 0.4 : 0.5) * k
+            let r: Float = (m.isAnvil ? 0.5 : 0.36) * k
+            let sole = p.ankle[i].y - m.spec.ankle
             let lo = simd_min(heel, toe) - r, hi = simd_max(heel, toe) + r
             cars.near((heel + toe) * 0.5, radius: 0.6 * k) { c in
                 guard c.bounds.min.x < hi.x, c.bounds.max.x > lo.x, c.bounds.min.z < hi.z, c.bounds.max.z > lo.z,
@@ -84,7 +85,7 @@ extension Game {
     func crushCars(landing m: Mech) -> Bool {
         guard role != .client, let cars = map.city?.cars else { return false }
         var under: [Int32] = []
-        cars.near(m.pos, radius: Mech.radius * 0.95) { c in
+        cars.near(m.pos, radius: m.spec.radius * 0.95) { c in
             if c.bounds.min.y < m.pos.y + 1 && c.bounds.max.y > m.pos.y - 3 { under.append(c.prop) }
         }
         for prop in under { blowCar(prop, by: soldier(m.owner), crushedBy: m) }

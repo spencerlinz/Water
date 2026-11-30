@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 41
+    static let version: UInt8 = 43
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -755,6 +755,11 @@ enum NetEvent: Equatable {
     case carBlown(prop: UInt32, pos: float3)
     /// A hole blown through a building's wall (tag 41).
     case wallHole(WallHole)
+    /// Royale, the ANVIL (`MechAnvil.swift`): a bolt left one of its plasma cannons (`side` 0 the right fist, 1 the left)
+    /// (tag 50); a bolt struck something there, facing `normal` (tag 51); a punch landed there (tag 52).
+    case plasmaShot(mech: UInt8, side: UInt8, pos: float3, vel: float3)
+    case plasmaHit(pos: float3, normal: float3)
+    case mechPunch(mech: UInt8, pos: float3)
 
     func encode(_ w: inout ByteWriter) {
         switch self {
@@ -840,6 +845,12 @@ enum NetEvent: Equatable {
             w.u8(40); w.u32(prop); w.vec(pos)
         case let .wallHole(h):
             w.u8(41); h.encode(&w)
+        case let .plasmaShot(m, side, pos, vel):
+            w.u8(50); w.u8(m); w.u8(side); w.vec(pos); w.vec(vel)
+        case let .plasmaHit(pos, normal):
+            w.u8(51); w.vec(pos); w.vec(normal)
+        case let .mechPunch(m, pos):
+            w.u8(52); w.u8(m); w.vec(pos)
         }
     }
 
@@ -937,6 +948,15 @@ enum NetEvent: Equatable {
             self = .carBlown(prop: i, pos: p)
         case 41:
             self = .wallHole(WallHole(&r))
+        case 50:
+            let m = r.u8(), side = r.u8(), p = r.vec(), v = r.vec()
+            self = .plasmaShot(mech: m, side: side, pos: p, vel: v)
+        case 51:
+            let p = r.vec(), n = r.vec()
+            self = .plasmaHit(pos: p, normal: n)
+        case 52:
+            let m = r.u8(), p = r.vec()
+            self = .mechPunch(mech: m, pos: p)
         default: return nil
         }
         if !r.ok { return nil }
@@ -1236,9 +1256,13 @@ struct MechNet: Equatable {
     var heat: UInt8 = 0
     var embark: UInt8 = 0
     var rocketCool: UInt8 = 0
-    /// What has been bought for it (`Mech.Features`), and how far through a sword stroke it is, in 255ths.
+    /// What has been bought for it (`Mech.Features`), and how far through a sword stroke (or punch) it is, in 255ths.
     var features: UInt8 = 0
     var swing: UInt8 = 0
+    /// Which kind it is (`Mech.Kind`), and for the ANVIL, how long its plasma cannons have still to vent their heat, in
+    /// fiftieths of a second. (Flag 4: its punch is thrown with the left fist.)
+    var kind: UInt8 = 0
+    var vent: UInt8 = 0
 
     func encode(_ w: inout ByteWriter) {
         w.u8(id); w.u8(owner); w.u8(squad); w.u8(pilot)
@@ -1247,6 +1271,7 @@ struct MechNet: Equatable {
         w.u16(health); w.f32(dropT); w.f32(stride)
         w.u8(flags); w.u8(dashes); w.u8(heat); w.u8(embark); w.u8(rocketCool)
         w.u8(features); w.u8(swing)
+        w.u8(kind); w.u8(vent)
     }
 
     init() {}
@@ -1258,6 +1283,7 @@ struct MechNet: Equatable {
         health = r.u16(); dropT = r.f32(); stride = r.f32()
         flags = r.u8(); dashes = r.u8(); heat = r.u8(); embark = r.u8(); rocketCool = r.u8()
         features = r.u8(); swing = r.u8()
+        kind = r.u8(); vent = r.u8()
     }
 }
 

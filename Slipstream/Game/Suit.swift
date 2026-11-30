@@ -201,13 +201,13 @@ extension Game {
         let fwd = viewForward(yaw: s.yaw, pitch: s.pitch)
         var best: (id: Int, off: Float)?
         for m in mechs where m.landed && m.squad != s.squad {
-            let centre = m.shownPos + float3(0, Mech.hipHeight + Mech.waist, 0)
+            let centre = m.shownPos + float3(0, m.spec.hipHeight + m.spec.waist, 0)
             let to = centre - o
             let d = length(to)
             guard d > 3, d < Suit.rocketRange else { continue }
             let off = acos(simd_clamp(dot(to / d, fwd), -1, 1))
-            guard off < Swift.max(Suit.rocketCone, atan(Mech.radius * 1.3 / d)), best.map({ off < $0.off }) ?? true else { continue }
-            guard world.lineOfSight(o, centre) || world.lineOfSight(o, m.shownPos + float3(0, Mech.hipHeight * 0.6, 0)) else { continue }
+            guard off < Swift.max(Suit.rocketCone, atan(m.spec.radius * 1.3 / d)), best.map({ off < $0.off }) ?? true else { continue }
+            guard world.lineOfSight(o, centre) || world.lineOfSight(o, m.shownPos + float3(0, m.spec.hipHeight * 0.6, 0)) else { continue }
             best = (m.id, off)
         }
         return best?.id

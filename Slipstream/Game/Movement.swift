@@ -120,6 +120,11 @@ enum Move {
     static let swimFloat: Float = 1.3
 
     static let stepHeight: Float = 0.46
+    /// A body stopped by something it only clips, by no more than this across (a corner, a sill, a pipe, a plinth, a
+    /// tree's trunk, the jamb of a door it is a little off), glances off it as a round one would: it is pushed aside
+    /// round the edge, as far as it was held back (at 45 degrees), and goes on with the speed it had. Half its width:
+    /// as round as it is wide.
+    static let glance: Float = Body.halfWidth
     /// The longest slice of time moved at once.
     static let maxStep: Float = 1 / 120
 }
@@ -743,10 +748,78 @@ extension Game {
         return sign > 0 ? b.max[axis] >= k.max[axis] - 0.01 : b.min[axis] <= k.min[axis] + 0.01
     }
 
-    private func moveHorizontal(_ s: Soldier, delta: float3) -> float3 {
-        let mx = sweep(s, axis: 0, amount: delta.x)
-        let mz = sweep(s, axis: 2, amount: delta.z)
-        return float3(mx.moved, 0, mz.moved)
+    /// Across, x then z. Stopped short on one of them by something the body only clips, it glances off (`glance`):
+    /// `glanced` says on which, and how far aside it was pushed isn't in what is returned.
+    private func moveHorizontal(_ s: Soldier, delta: float3, glanced: inout (x: Bool, z: Bool)) -> float3 {
+        var moved = float3.zero
+        for axis in [0, 2] {
+            let r = sweep(s, axis: axis, amount: delta[axis])
+            moved[axis] = r.moved
+            guard r.hit, abs(r.moved) < abs(delta[axis]) - 1e-5 else { continue }
+            if let on = glance(s, axis: axis, amount: delta[axis] - r.moved, lateral: delta[2 - axis]) {
+                moved[axis] += on
+                if axis == 0 { glanced.x = true } else { glanced.z = true }
+            }
+        }
+        return moved
+    }
+
+    /// A body held back along `axis` (by `amount` still to go) by something it only clips: pushed aside round its edge,
+    /// toward whichever side is nearer (by no more than `Move.glance`) and clear, by as much as it was held back, then on
+    /// along the axis with what is left. How far on it got, or nil (and nowhere moved) when it doesn't glance.
+    /// `lateral` is its move across this step: pressing back the other way (into the wall a sill stands out from) is
+    /// made up for, so that it still gets round, as a rounded body pressed into the wall would.
+    private func glance(_ s: Soldier, axis: Int, amount: Float, lateral: Float) -> Float? {
+        let other = 2 - axis
+        let box = s.box
+        let forward: Float = amount > 0 ? 1 : -1
+        // What stands in the way along the next stretch: how far it reaches across, either way.
+        let front = forward > 0 ? box.max[axis] : box.min[axis]
+        let near = front - forward * 0.002, far = front + amount + forward * 0.01
+        let lo = Swift.min(near, far), hi = Swift.max(near, far)
+        var reachLow = Float.greatestFiniteMagnitude, reachHigh = -Float.greatestFiniteMagnitude
+        var found = false
+        func ahead(_ o0: Float, _ o1: Float) -> Bool { o1 > lo && o0 < hi }
+        var x0 = box.min.x, x1 = box.max.x, z0 = box.min.z, z1 = box.max.z
+        if axis == 0 { x0 = Swift.min(x0, lo); x1 = Swift.max(x1, hi) } else { z0 = Swift.min(z0, lo); z1 = Swift.max(z1, hi) }
+        world.eachSolid(x0: x0, x1: x1, z0: z0, z1: z1) { o in
+            guard o.max.y > box.min.y, o.min.y < box.max.y, o.max[other] > box.min[other], o.min[other] < box.max[other],
+                  ahead(o.min[axis], o.max[axis]) else { return }
+            reachLow = Swift.min(reachLow, o.min[other])
+            reachHigh = Swift.max(reachHigh, o.max[other])
+            found = true
+        }
+        let strip = AABB(min: float3(x0, box.min.y, z0), max: float3(x1, box.max.y, z1))
+        world.eachPrism(where: { $0.overlaps(strip) }) { i in
+            let p = world.prisms[i]
+            guard p.y1 > box.min.y, p.y0 < box.max.y, let (a, b) = p.extent(along: other, from: lo, to: hi),
+                  b > box.min[other], a < box.max[other] else { return }
+            reachLow = Swift.min(reachLow, a)
+            reachHigh = Swift.max(reachHigh, b)
+            found = true
+        }
+        guard found else { return nil }
+        // Past its high side, or its low side: the nearer, if it is near enough.
+        let up = reachHigh - box.min[other], down = box.max[other] - reachLow
+        let side: Float
+        let need: Float
+        if up <= down {
+            side = 1
+            need = up
+        } else {
+            side = -1
+            need = down
+        }
+        guard need > 0, need <= Move.glance else { return nil }
+        let before = s.pos
+        let push = Swift.min(need + 0.002, abs(amount) + Swift.max(0, -side * lateral))
+        let aside = sweep(s, axis: other, amount: side * push)
+        guard abs(aside.moved) > 1e-5 else {
+            s.pos = before
+            return nil
+        }
+        let left = amount - forward * abs(aside.moved)
+        return abs(left) > 1e-6 ? sweep(s, axis: axis, amount: left).moved : 0
     }
 
     /// Moves a soldier by their velocity through the world: across, with a step up onto anything low when on their feet
@@ -754,16 +827,19 @@ extension Game {
     func travel(_ s: Soldier, rise: Float, dt: Float, stepUp: Bool) {
         let delta = float3(s.vel.x, 0, s.vel.z) * dt
         let start = s.pos
-        var moved = moveHorizontal(s, delta: delta)
+        var glanced = (x: false, z: false)
+        var moved = moveHorizontal(s, delta: delta, glanced: &glanced)
         // Step up: retry the move from a raised position and keep whichever got further.
         if stepUp && length_squared(moved) + 1e-7 < length_squared(delta) {
             let flat = s.pos
             s.pos = start
             let up = sweep(s, axis: 1, amount: Move.stepHeight)
-            let raisedMoved = moveHorizontal(s, delta: delta)
+            var raisedGlanced = (x: false, z: false)
+            let raisedMoved = moveHorizontal(s, delta: delta, glanced: &raisedGlanced)
             if length_squared(raisedMoved) > length_squared(moved) + 1e-6 {
                 _ = sweep(s, axis: 1, amount: -up.moved)
                 moved = raisedMoved
+                glanced = raisedGlanced
             } else {
                 s.pos = flat
             }
@@ -781,15 +857,18 @@ extension Game {
             if !terrain.walkable(from: start, to: wanted) || !climb() {
                 s.pos = start
                 moved = .zero
+                glanced = (x: false, z: false)
                 for axis in abs(wanted.x - start.x) > abs(wanted.z - start.z) ? [0, 2] : [2, 0] {
                     var along = start
                     along[axis] = wanted[axis]
                     guard along[axis] != start[axis], terrain.walkable(from: start, to: along) else { continue }
                     var step = float3.zero
                     step[axis] = along[axis] - start[axis]
-                    let got = moveHorizontal(s, delta: step)
+                    var aside = (x: false, z: false)
+                    let got = moveHorizontal(s, delta: step, glanced: &aside)
                     if climb() {
                         moved = got
+                        glanced = aside
                         break
                     }
                     s.pos = start
@@ -803,6 +882,8 @@ extension Game {
                 s.vel[axis] = 0
                 continue
             }
+            // Going round an edge it only clipped: not stopped, and no wall to kick off.
+            if axis == 0 ? glanced.x : glanced.z { continue }
             blocked[axis] = delta[axis] > 0 ? -1 : 1
         }
         if blocked != .zero {

@@ -124,7 +124,7 @@ struct Foliage {
 }
 
 extension World {
-    /// Whether one point can be seen from another: nothing solid in the way, and not too many leaves.
+    /// Whether one point can be seen from another: nothing drawn in the way (`lineOfSight`), and not too many leaves.
     func canSee(_ a: float3, _ b: float3) -> Bool {
         if !foliage.isEmpty && foliage.cover(a, b, stopAt: Foliage.cover) >= Foliage.cover { return false }
         return lineOfSight(a, b)

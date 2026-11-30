@@ -1134,8 +1134,9 @@ enum FeatureTest {
                 s.armor = 0
                 s.pos = at
             }
-            // A wall between the grenade and the third enemy
-            game.world.addSolid(AABB(min: spot + float3(-2, -1, -3), max: spot + float3(2, 5, -2.5)))
+            // A wall between the grenade and the third enemy: solid, and drawn, which is what a blast reaches by.
+            let wall = [float2(spot.x - 2, spot.z - 3), float2(spot.x + 2, spot.z - 3), float2(spot.x + 2, spot.z - 2.5), float2(spot.x - 2, spot.z - 2.5)]
+            game.world.addShotProp([Prism(points: wall, y0: spot.y - 1, y1: spot.y + 5)], metal: false)
             let friend = friends[0]
             friend.alive = true
             friend.health = 100

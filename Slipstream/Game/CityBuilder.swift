@@ -380,16 +380,11 @@ final class CityBuilder {
             let span = alongX ? s.z1 - s.z0 : s.x1 - s.x0
             let ridge = span * 0.32
             let ey = base + Float(n) * fh
+            // Stood on as drawn: the slope collides as the boxes that fill it (`World.settle`), within a few centimetres of
+            // it. (It used to stand on three hidden steps as well, whose edges stood up to a metre out of the slope:
+            // invisible ledges on every pitched roof, that hid people behind them from bots.)
             box(s.x0 - over, s.x1 + over, s.z0 - over, s.z1 + over, ey, ey + ridge, s.roofMat, tint: s.roofTint, flags: 0,
                 shape: alongX ? .gableX : .gableZ)
-            // Something to stand on: steps under the slope.
-            for k in 0..<3 {
-                let inset = span * 0.5 * Float(k) / 3
-                let h0 = ey + ridge * Float(k) / 3, h1 = ey + ridge * Float(k + 1) / 3 - 0.1
-                if alongX { box(s.x0, s.x1, s.z0 + inset, s.z1 - inset, h0, h1, .roof, flags: CityBox.solid | CityBox.hidden) } else {
-                    box(s.x0 + inset, s.x1 - inset, s.z0, s.z1, h0, h1, .roof, flags: CityBox.solid | CityBox.hidden)
-                }
-            }
         } else {
             // Something on the roof: units and a hatch housing.
             let roofY = base + Float(n) * fh

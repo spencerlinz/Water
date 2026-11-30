@@ -756,7 +756,11 @@ final class Renderer {
         var lightPos = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
         var lightCol = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
         var nLights = 0
-        for l in f.lights.prefix(Int(MAX_DYNAMIC_LIGHTS)) {
+        // More than the shaders take (a battle's worth of muzzle flashes, plasma bolts and fires): the nearest to the eye.
+        let eye = f.eye
+        let lights = f.lights.count <= Int(MAX_DYNAMIC_LIGHTS) ? f.lights
+            : f.lights.sorted { length($0.position - eye) - $0.radius < length($1.position - eye) - $1.radius }
+        for l in lights.prefix(Int(MAX_DYNAMIC_LIGHTS)) {
             lightPos[nLights] = float4(l.position.x, l.position.y, l.position.z, l.radius)
             lightCol[nLights] = float4(l.color.x, l.color.y, l.color.z, 0)
             nLights += 1

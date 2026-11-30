@@ -307,6 +307,12 @@ final class AudioSystem {
             case .reply: play2D(buffers["pingReply"]!, volume: 0.3)
             case .cancel: play2D(buffers["pingCancel"]!, volume: 0.3)
             }
+        case let .plasma(pos, own):
+            if own { play2D(buffers["plasma"]!, volume: 0.6) } else if inEarshot(pos, 320) { play3D(buffers["plasma"]!, at: pos, volume: 1.0) }
+        case let .plasmaHit(pos):
+            if inEarshot(pos, 160) { play3D(buffers["plasmaHit"]!, at: pos, volume: 0.85) }
+        case let .vent(pos):
+            if inEarshot(pos, 120) { play3D(buffers["vent"]!, at: pos, volume: 0.9) }
         case let .move(kind, pos, own):
             let (name, volume, range): (String, Float, Float) = {
                 switch kind {
@@ -817,6 +823,41 @@ final class AudioSystem {
             let x: Double = second ? t - 0.06 : t
             let decay: Double = second ? 18 : 30
             return Float(sin(2 * Double.pi * f * x) * exp(-x * decay)) * 0.35
+        }
+        // The ANVIL's plasma cannon: a falling electric zap over a heavy low thump, with a crackle as it leaves the fist.
+        var zapPhase: Double = 0, zapLP: Float = 0
+        buffers["plasma"] = make(0.5) { t, _ in
+            let f = 165 + 1250 * exp(-t * 17)
+            zapPhase += 2 * .pi * f / AudioSystem.sampleRate
+            let zap = Float(sin(zapPhase + 2.4 * sin(zapPhase * 0.5)) * exp(-t * 8.5)) * 0.5
+            let thump = Float(sin(2 * .pi * (70 - 25 * Swift.min(t, 0.2)) * t) * exp(-t * 13)) * 0.7
+            let n = Float.random(in: -1...1)
+            zapLP += (n - zapLP) * 0.25
+            let crackle = (n - zapLP) * Float(exp(-t * 32)) * 0.45
+            let hum = Float(sin(2 * .pi * 110 * t) * sin(2 * .pi * 7 * t) * exp(-t * 6)) * 0.12
+            return Swift.max(-1, Swift.min(1, (zap + thump + crackle + hum) * 0.95))
+        }
+        // A bolt bursting: a sharp crack, a hiss that sizzles away, and a soft whump under it.
+        var hitLP: Float = 0, hitHP: Float = 0
+        buffers["plasmaHit"] = make(0.6) { t, _ in
+            let n = Float.random(in: -1...1)
+            hitLP += (n - hitLP) * 0.5
+            hitHP += (n - hitHP) * 0.08
+            let crack = (n - hitHP) * Float(exp(-t * 60)) * 0.7
+            let sizzle = (hitLP - hitHP) * Float(exp(-t * 7)) * (Float.random(in: 0...1) < 0.9 ? 0.5 : 1.2)
+            let whump = Float(sin(2 * .pi * (95 - 50 * Swift.min(t, 0.25)) * t) * exp(-t * 16)) * 0.6
+            return Swift.max(-1, Swift.min(1, crack + sizzle + whump))
+        }
+        // Venting: a release of steam, loud at first and dying away, with a low rumble of the pumps behind it.
+        var ventLP: Float = 0, ventHP: Float = 0
+        buffers["vent"] = make(2.0) { t, _ in
+            let n = Float.random(in: -1...1)
+            ventLP += (n - ventLP) * 0.35
+            ventHP += (ventLP - ventHP) * 0.04
+            let attack = Float(Swift.min(t / 0.04, 1))
+            let hiss = (ventLP - ventHP) * attack * Float(exp(-t * 1.6)) * 0.9
+            let rumble = Float(sin(2 * .pi * 48 * t) * exp(-t * 2.5)) * 0.25
+            return Swift.max(-1, Swift.min(1, hiss + rumble))
         }
         buffers["kill"] = make(0.22) { t, _ in
             let f = t < 0.08 ? 1400.0 : 2100.0

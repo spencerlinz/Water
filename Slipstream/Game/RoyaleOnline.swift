@@ -109,7 +109,9 @@ extension Game {
             x.health = UInt16(clamping: Int(m.health.rounded(.up)))
             x.dropT = m.dropT
             x.stride = m.stride
-            x.flags = (m.firing ? 1 : 0) | (m.overheated ? 2 : 0)
+            x.flags = (m.firing ? 1 : 0) | (m.overheated ? 2 : 0) | (m.punchSide == 1 ? 4 : 0)
+            x.kind = m.kind.rawValue
+            x.vent = UInt8(clamping: Int((m.venting * 50).rounded(.up)))
             x.dashes = UInt8(clamping: Int(m.dashes * 100))
             x.heat = UInt8(clamping: Int(m.heat * 255))
             x.embark = UInt8(clamping: Int(m.embarkT * 255))
@@ -130,7 +132,7 @@ extension Game {
             if let known = mechs.first(where: { $0.id & 255 == Int(n.id) }) {
                 m = known
             } else {
-                m = Mech(id: Int(n.id), owner: Int(n.owner), squad: Int(n.squad), at: n.pos, yaw: n.yaw)
+                m = Mech(id: Int(n.id), owner: Int(n.owner), squad: Int(n.squad), at: n.pos, yaw: n.yaw, kind: Mech.Kind(rawValue: n.kind) ?? .standard)
                 m.legYaw = n.legYaw
                 m.stride = n.stride
                 mechs.append(m)
@@ -150,6 +152,8 @@ extension Game {
             m.dropT = n.dropT
             m.firing = n.flags & 1 != 0
             m.overheated = n.flags & 2 != 0
+            m.punchSide = n.flags & 4 != 0 ? 1 : 0
+            m.venting = Float(n.vent) / 50
             m.dashes = Float(n.dashes) / 100
             m.heat = Float(n.heat) / 255
             m.embarkT = Float(n.embark) / 255
@@ -169,11 +173,15 @@ extension Game {
             if m.dropT > 0 { m.dropT = Swift.max(0, m.dropT - dt) }
             m.pos += m.vel * dt
             if let target = m.netPos { m.pos += (target + m.vel * 0.05 - m.pos) * Swift.min(1, dt * 10) }
-            if m.speed > 0.6 { m.stride += m.speed * .pi / (2 * Mech.strideHalf(m.speed)) * dt }
+            if m.speed > 0.6 { m.stride += m.speed * .pi / (2 * m.spec.strideHalf(m.speed)) * dt }
             m.spin = m.firing ? Swift.min(1, m.spin + dt / Mech.spinUp) : Swift.max(0, m.spin - dt / (Mech.spinUp * 2))
             m.barrels += m.spin * dt * 40
             m.hurtFlash = Swift.max(0, m.hurtFlash - dt * 3)
             if m.swingT > 0 { m.swingT = Swift.min(m.swingT + dt, Mech.swingTime - 0.001) }
+            if m.isAnvil {
+                m.venting = Swift.max(0, m.venting - dt)
+                anvilEffects(m, dt: dt)
+            }
         }
         // What is in the air here is only to be seen: the host decides where it goes off.
         projectiles = projectiles.compactMap { r in

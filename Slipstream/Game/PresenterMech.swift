@@ -2,8 +2,9 @@ import Foundation
 import Metal
 import simd
 
-/// The mech's drawn parts (`Tools/build_mech.py`), read with `Assets/models/mech_parts.json`, which says where each
-/// part's joint ended up when the loader re-centred it, and where its other joints and muzzles are.
+/// A mech's drawn parts (`Tools/build_mech.py`, `Tools/build_mech_anvil.py`), read with the file its kind names
+/// (`Mech.Spec.parts`: `Assets/models/mech_parts.json`, `anvil_parts.json`), which says where each part's joint ended up
+/// when the loader re-centred it, and where its other joints and muzzles are.
 struct MechLook {
     struct Part {
         var model: Model
@@ -28,25 +29,49 @@ struct MechLook {
     }
     var sword: Sword?
 
-    static func load(_ models: ModelLibrary) -> MechLook? {
-        let file = AssetPath.root.appendingPathComponent("models/mech_parts.json")
+    /// The parts each kind can't be drawn without.
+    static func needed(_ kind: Mech.Kind) -> [String] {
+        switch kind {
+        case .standard: return ["pelvis", "torso", "thigh", "shin", "foot", "arm_gun", "arm_rockets"]
+        case .anvil: return ["pelvis", "hull", "thigh", "shin", "foot", "upper_arm", "fist", "pod"]
+        }
+    }
+
+    /// A kind's parts file, as written: each part's model, pivot and points. Nil if it isn't there. (Read without the
+    /// models, for checking the file against the game's numbers.)
+    static func manifest(_ kind: Mech.Kind) -> [String: (model: String, pivot: float3, points: [String: float3])]? {
+        let file = AssetPath.root.appendingPathComponent("models/\(kind.spec.parts)")
         guard let data = try? Data(contentsOf: file), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let list = json["parts"] as? [String: [String: Any]] else { return nil }
         func vec(_ a: Any?) -> float3? {
             guard let n = a as? [NSNumber], n.count == 3 else { return nil }
             return float3(n[0].floatValue, n[1].floatValue, n[2].floatValue)
         }
-        var parts: [String: Part] = [:]
+        var out: [String: (model: String, pivot: float3, points: [String: float3])] = [:]
         for (name, p) in list {
-            guard let modelName = p["model"] as? String, let pivot = vec(p["pivot"]),
-                  FileManager.default.fileExists(atPath: AssetPath.root.appendingPathComponent("models/\(modelName)/\(modelName).gltf").path) else { continue }
+            guard let modelName = p["model"] as? String, let pivot = vec(p["pivot"]) else { continue }
             var points: [String: float3] = [:]
             for (k, v) in p["points"] as? [String: Any] ?? [:] { if let q = vec(v) { points[k] = q } }
-            parts[name] = Part(model: models.model(modelName), pivot: pivot, points: points)
+            out[name] = (modelName, pivot, points)
         }
-        let needed = ["pelvis", "torso", "thigh", "shin", "foot", "arm_gun", "arm_rockets"]
-        guard needed.allSatisfy({ parts[$0] != nil }) else { return nil }
+        return out
+    }
+
+    static func load(_ models: ModelLibrary, kind: Mech.Kind = .standard) -> MechLook? {
+        guard let list = manifest(kind) else { return nil }
+        func vec(_ a: Any?) -> float3? {
+            guard let n = a as? [NSNumber], n.count == 3 else { return nil }
+            return float3(n[0].floatValue, n[1].floatValue, n[2].floatValue)
+        }
+        var parts: [String: Part] = [:]
+        for (name, p) in list {
+            guard FileManager.default.fileExists(atPath: AssetPath.root.appendingPathComponent("models/\(p.model)/\(p.model).gltf").path) else { continue }
+            parts[name] = Part(model: models.model(p.model), pivot: p.pivot, points: p.points)
+        }
+        guard needed(kind).allSatisfy({ parts[$0] != nil }) else { return nil }
         var look = MechLook(parts: parts)
+        // The sword is the first mech's alone.
+        guard kind == .standard else { return look }
         let swordFile = AssetPath.root.appendingPathComponent("models/mech_sword.json")
         func exists(_ name: String) -> Bool { FileManager.default.fileExists(atPath: AssetPath.root.appendingPathComponent("models/\(name)/\(name).gltf").path) }
         if let data = try? Data(contentsOf: swordFile), let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -73,6 +98,10 @@ extension Presenter {
             let tint = float4(1 + m.hurtFlash * 0.6, 1 + m.hurtFlash * 0.25, 1, 1)
             func put(_ model: Model, _ matrix: float4x4) {
                 f.items.append(DrawItem(model: model, matrix: matrix, baked: baked, tint: tint))
+            }
+            if m.isAnvil {
+                addAnvil(f, m, p, put: put, right: right, up: up)
+                continue
             }
             if let look = mechLook, let pelvis = look.parts["pelvis"], let torso = look.parts["torso"], let thigh = look.parts["thigh"],
                let shin = look.parts["shin"], let foot = look.parts["foot"], let gun = look.parts["arm_gun"], let pod = look.parts["arm_rockets"] {
@@ -149,6 +178,10 @@ extension Presenter {
         }
         for r in game.projectiles where length(r.pos - eye) < 600 {
             let dir = normalize(r.vel)
+            if r.kind == .plasma {
+                addPlasmaBolt(f, r, dir: dir, right: right, up: up)
+                continue
+            }
             let side = normalize(cross(dir, abs(dir.y) > 0.95 ? float3(1, 0, 0) : float3(0, 1, 0)))
             let upv = cross(side, dir)
             // The round itself, nose first (`Tools/build_launchers.py`: nose along +X, on its axis this high).
@@ -175,5 +208,92 @@ extension Presenter {
             addFlash(to: &f.particles, at: tail, size: 0.35 * scale, right: right, up: up, color: float4(9, 5, 2, 0))
             f.lights.append(DynamicLight(position: tail, radius: 6, color: float3(6, 3.5, 1.5)))
         }
+    }
+
+    /// The ANVIL (`MechAnvil.swift`): its parts as posed, each fist kicking back along its forearm as it fires; the
+    /// cannons' flash and the glow of their heat; a hot streak off the fist that punches; fire under it as it falls, and
+    /// its thrusters as it dashes.
+    private func addAnvil(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, put: (Model, float4x4) -> Void, right: float3, up: float3) {
+        let k = Mech.size
+        if let look = anvilLook, let pelvis = look.parts["pelvis"], let hull = look.parts["hull"], let thigh = look.parts["thigh"],
+           let shin = look.parts["shin"], let foot = look.parts["foot"], let arm = look.parts["upper_arm"], let fist = look.parts["fist"],
+           let pod = look.parts["pod"] {
+            put(pelvis.model, pelvis.matrix(p.pelvis))
+            put(hull.model, hull.matrix(p.torso))
+            for i in 0..<2 {
+                put(thigh.model, thigh.matrix(p.thigh[i]))
+                put(shin.model, shin.matrix(p.shin[i]))
+                put(foot.model, foot.matrix(p.foot[i]))
+                put(arm.model, arm.matrix(i == 0 ? p.armR : p.armL))
+                let kick = m.fistKick[i] * m.fistKick[i]
+                put(fist.model, fist.matrix(p.fore[i] * float4x4(translation: float3(0, 0, 0.14 * kick * k))))
+                put(pod.model, pod.matrix(p.pod[i]))
+            }
+        } else {
+            // The parts not made yet: blocks the size of them.
+            func block(_ frame: float4x4, _ centre: float3, _ size: float3) {
+                put(unitCube, frame * float4x4(translation: centre * k) * float4x4(scale: size * k) * float4x4(translation: float3(0, 0, -0.5)))
+            }
+            block(p.pelvis, float3(0, 0, 0), float3(1.6, 0.6, 1.0))
+            block(p.torso, float3(0, 0.75, 0), float3(1.9, 1.5, 1.6))
+            for i in 0..<2 {
+                block(p.thigh[i], float3(0, -0.5, 0), float3(0.55, 1.0, 0.6))
+                block(p.shin[i], float3(0, -0.47, 0), float3(0.5, 0.95, 0.55))
+                block(p.foot[i], float3(0, -0.16, -0.2), float3(1.0, 0.32, 1.2))
+                block(i == 0 ? p.armR : p.armL, float3(0, -0.42, 0), float3(0.45, 0.85, 0.45))
+                block(p.fore[i], float3(0, 0, -0.65), float3(0.75, 0.75, 1.3))
+                block(p.pod[i], float3(0, 0.1, 0), float3(0.8, 0.8, 0.95))
+            }
+        }
+        for i in 0..<2 {
+            let muzzle = m.fistMuzzle(p, i)
+            // A shot: a hard blue-white flash at the fist, lighting what is round it.
+            if m.fistKick[i] > 0.6 {
+                let a = (m.fistKick[i] - 0.6) / 0.4
+                addFlash(to: &f.particles, at: muzzle, size: 0.55 * k * a, right: right, up: up, color: float4(4, 7, 14, 0))
+                addFlash(to: &f.particles, at: muzzle, size: 0.25 * k * a, right: right, up: up, color: float4(9, 10, 12, 0))
+                f.lights.append(DynamicLight(position: muzzle, radius: 22, color: float3(4, 8, 18) * a))
+            }
+            // The heat: the emitters glow brighter as they heat, and flicker hot while venting.
+            let glow = m.venting > 0 ? 0.6 + 0.3 * sin(f.time * 31 + Float(i) * 2) : m.heat
+            if glow > 0.15 && m.features.contains(.cannon) {
+                addFlash(to: &f.particles, at: muzzle, size: 0.32 * k * glow, right: right, up: up, color: float4(0.7, 1.4, 4, 0) * glow)
+            }
+        }
+        // The punch: a hot streak off the fist as it drives home.
+        if m.swingT > 0 {
+            let t = m.swingT / Mech.swingTime
+            if t > 0.42 && t < 0.62 {
+                let tip = m.fistMuzzle(p, m.punchSide)
+                addFlash(to: &f.particles, at: tip, size: 0.5 * k, right: right, up: up, color: float4(7, 5, 3, 0))
+            }
+        }
+        // Falling from the sky: burning underneath it.
+        if !m.landed {
+            let under = m.shownPos + float3(0, -0.4, 0)
+            addFlash(to: &f.particles, at: under, size: 2.2 * k, right: right, up: up, color: float4(9, 5, 2, 0))
+            f.lights.append(DynamicLight(position: under, radius: 25, color: float3(12, 7, 3)))
+        }
+        // Dashing: its two thruster nozzles.
+        if m.speed > m.spec.runSpeed + 2 {
+            for s: Float in [-1, 1] {
+                let nozzle = p.torso.transformPoint(float3(s * 0.36, 0.78, 1.2) * k)
+                addFlash(to: &f.particles, at: nozzle, size: 0.7 * k, right: right, up: up, color: float4(3, 5, 9, 0))
+            }
+        }
+    }
+
+    /// A plasma bolt: a white-hot core in a blue sheath, a streak of fading light behind it, and the light it throws on
+    /// everything it passes.
+    private func addPlasmaBolt(_ f: RenderFrame, _ r: Projectile, dir: float3, right: float3, up: float3) {
+        let flicker = 0.85 + 0.15 * sin(f.time * 90 + r.pos.x)
+        addFlash(to: &f.particles, at: r.pos, size: 1.15, right: right, up: up, color: float4(0.35, 0.9, 3.2, 0) * flicker)
+        addFlash(to: &f.particles, at: r.pos, size: 0.42, right: right, up: up, color: float4(3.2, 5.2, 9, 0))
+        for k in 1...14 {
+            let t = Float(k) / 14
+            addFlash(to: &f.particles, at: r.pos - dir * (t * 4.5), size: 0.52 * (1 - t * 0.6), right: right, up: up,
+                     color: float4(0.25, 0.7, 2.4, 0) * (1 - t) * flicker)
+        }
+        f.lights.append(DynamicLight(position: r.pos, radius: 16, color: float3(1.8, 4, 11)))
     }
 }

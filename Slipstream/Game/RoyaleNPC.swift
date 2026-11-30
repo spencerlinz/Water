@@ -253,9 +253,9 @@ extension Game {
         m.rocketT -= dt
         if m.lookT >= 0.24 || m.mech >= 0 && mech(m.mech) == nil {
             // Looked for at the same pace as people.
-            let hull = { (o: Mech) in o.shownPos + float3(0, Mech.hipHeight + Mech.waist, 0) }
+            let hull = { (o: Mech) in o.shownPos + float3(0, o.spec.hipHeight + o.spec.waist, 0) }
             let seen = mechs.filter { o in
-                o.landed && length(o.pos - s.pos) < Game.npcMechSight && (world.lineOfSight(s.eye, hull(o)) || world.lineOfSight(s.eye, o.pos + float3(0, Mech.hipHeight * 0.5, 0)))
+                o.landed && length(o.pos - s.pos) < Game.npcMechSight && (world.lineOfSight(s.eye, hull(o)) || world.lineOfSight(s.eye, o.pos + float3(0, o.spec.hipHeight * 0.5, 0)))
             }.min { length($0.pos - s.pos) < length($1.pos - s.pos) }
             if let o = seen {
                 if m.mech != o.id { m.react = 0.8 + randf(0, 0.8) }
@@ -287,7 +287,7 @@ extension Game {
             let spread: Float = 0.06 - 0.04 * s.skill
             m.miss = float2(randf(-spread, spread), randf(-spread * 0.5, spread * 0.5))
         }
-        let aimAt = o.shownPos + float3(0, Mech.hipHeight + Mech.waist + 0.6 * Mech.size, 0)
+        let aimAt = o.shownPos + float3(0, o.spec.hipHeight + o.spec.waist + 0.6 * Mech.size, 0)
         let to = aimAt - s.eye
         let d = length(to)
         // A rocket is slow: they lead a moving mech a little.

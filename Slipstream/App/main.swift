@@ -69,6 +69,10 @@ if let i = arguments.firstIndex(of: "--fal-shots"), i + 1 < arguments.count {
     FalShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--anvil-shots"), i + 1 < arguments.count {
+    AnvilShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if arguments.contains("--mech-test") {
     exit(MechTest.run() ? 0 : 1)
 }

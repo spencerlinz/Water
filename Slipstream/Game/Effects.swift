@@ -281,6 +281,95 @@ final class Effects {
         addDecal(at: p, normal: normal, size: 0.8, color: float4(0, 0, 0, 0.6))
     }
 
+    // MARK: the ANVIL's
+
+    /// A plasma bolt bursting: a hard blue-white flash that lights what is round it, a spray of hot sparks, a puff of
+    /// ionised haze, and on a surface (`normal` not zero) a scorch with a glowing rim for a moment.
+    func addPlasmaHit(at p: float3, normal: float3) {
+        let surface = length_squared(normal) > 0.25
+        let n = surface ? normalize(normal) : float3(0, 1, 0)
+        addLight(p + n * 0.6, color: float3(4, 8, 20), radius: 13, life: 0.3)
+        // A small hot core that blooms and is gone, and a spray of sparks.
+        for _ in 0..<5 {
+            let d = normalize(n * randf(0.3, 1) + float3(randf(-1, 1), randf(-0.5, 1), randf(-1, 1)))
+            particles.append(Particle(pos: p + n * 0.1, vel: d * randf(0.3, 1.5), life: randf(0.08, 0.18), maxLife: 0.18,
+                                      size: randf(0.18, 0.32), growth: 2.4, color: float4(0.9, 1.9, 5.2, 0), gravity: 0, drag: 6))
+        }
+        for _ in 0..<22 {
+            let d = normalize(n * randf(0.2, 1.2) + float3(randf(-1, 1), randf(-0.6, 1), randf(-1, 1)))
+            particles.append(Particle(pos: p + n * 0.05, vel: d * randf(5, 15), life: randf(0.15, 0.5), maxLife: 0.5,
+                                      size: 0.025, growth: -0.03, color: float4(2.2, 3.8, 8, 0), gravity: 7, drag: 1.2))
+        }
+        for _ in 0..<7 {
+            let d = normalize(n + float3(randf(-0.8, 0.8), randf(0, 0.8), randf(-0.8, 0.8)))
+            let grey = randf(0.05, 0.09)
+            particles.append(Particle(pos: p + n * 0.15, vel: d * randf(0.5, 2), life: randf(0.7, 1.5), maxLife: 1.5,
+                                      size: randf(0.2, 0.4), growth: 0.8, color: float4(grey, grey * 1.05, grey * 1.2, 0.3), gravity: -0.4, drag: 2))
+        }
+        guard surface else { return }
+        addDecal(at: p, normal: n, size: 0.45, color: float4(0, 0, 0, 0.7))
+        // The rim stays hot a moment.
+        for _ in 0..<5 {
+            let a = randf(0, 2 * .pi)
+            let t = abs(n.y) > 0.9 ? float3(1, 0, 0) : normalize(cross(float3(0, 1, 0), n))
+            let b = cross(n, t)
+            particles.append(Particle(pos: p + n * 0.04 + (t * cos(a) + b * sin(a)) * randf(0.1, 0.3), vel: .zero, life: randf(0.4, 0.9), maxLife: 0.9,
+                                      size: randf(0.05, 0.1), growth: -0.05, color: float4(2.6, 1.2, 0.35, 0), gravity: 0, drag: 0))
+        }
+    }
+
+    /// The ANVIL's cannons venting: `amount` puffs of steam (fractions carry over at random) blown out along `dir`, lit
+    /// blue-white from inside while it is too hot.
+    func addVentSteam(at p: float3, dir: float3, amount: Float, hot: Bool) {
+        var n = Int(amount)
+        if randf(0, 1) < amount - Float(n) { n += 1 }
+        for _ in 0..<n {
+            // Thin and fast out of the vent, slowing and spreading as it rises.
+            let v = dir * randf(4, 9) + float3(randf(-0.7, 0.7), randf(-0.2, 0.6), randf(-0.7, 0.7))
+            let white = randf(0.55, 0.75)
+            let alpha = randf(0.1, 0.18)
+            particles.append(Particle(pos: p + float3(randf(-0.25, 0.25), 0, randf(-0.25, 0.25)), vel: v, life: randf(1, 2), maxLife: 2,
+                                      size: randf(0.15, 0.3), growth: 1.6, color: float4(white * alpha, white * alpha, white * alpha * 1.04, alpha),
+                                      gravity: -0.8, drag: 1.4))
+            if hot && randf(0, 1) < 0.25 {
+                particles.append(Particle(pos: p, vel: v * 0.5, life: randf(0.08, 0.2), maxLife: 0.2, size: randf(0.12, 0.25), growth: 1.0,
+                                          color: float4(0.5, 1.0, 2.6, 0), gravity: 0, drag: 3))
+            }
+        }
+    }
+
+    /// A rocket leaving one of the ANVIL's shoulder boxes: a flash at the tube and a puff of smoke blown back out of it.
+    func addRocketLaunch(at p: float3, dir: float3) {
+        addLight(p, color: float3(10, 6, 2.5), radius: 9, life: 0.12)
+        for _ in 0..<6 {
+            particles.append(Particle(pos: p, vel: dir * randf(2, 6) + float3(randf(-1, 1), randf(-0.5, 1), randf(-1, 1)), life: randf(0.06, 0.14), maxLife: 0.14,
+                                      size: randf(0.25, 0.45), growth: 1.5, color: float4(4, 2.4, 0.8, 0), gravity: 0, drag: 6))
+        }
+        for _ in 0..<10 {
+            let grey = randf(0.12, 0.2)
+            let back = -dir * randf(2, 6) + float3(randf(-1.2, 1.2), randf(-0.3, 1.2), randf(-1.2, 1.2))
+            particles.append(Particle(pos: p - dir * 0.3, vel: back, life: randf(0.8, 1.8), maxLife: 1.8, size: randf(0.3, 0.6), growth: 1.4,
+                                      color: float4(grey * 0.4, grey * 0.38, grey * 0.36, 0.4), gravity: -0.3, drag: 1.8))
+        }
+    }
+
+    /// The ANVIL's punch landing: a flash and a burst of sparks off the fist, and a ring of dust thrown out ahead of it.
+    func addPunch(at p: float3, dir: float3) {
+        addLight(p, color: float3(18, 13, 8), radius: 14, life: 0.2)
+        for _ in 0..<36 {
+            let d = normalize(dir * randf(0.3, 1.4) + float3(randf(-1, 1), randf(-0.5, 1), randf(-1, 1)))
+            particles.append(Particle(pos: p, vel: d * randf(6, 18), life: randf(0.15, 0.5), maxLife: 0.5,
+                                      size: 0.03, growth: -0.04, color: float4(3.6, 2.4, 0.9, 0), gravity: 9, drag: 1))
+        }
+        for k in 0..<28 {
+            let a = Float(k) / 28 * 2 * .pi
+            let d = normalize(float3(cos(a), 0.15, sin(a)) + dir * 0.6)
+            let shade = randf(0.16, 0.26)
+            particles.append(Particle(pos: p + d * 0.5, vel: d * randf(5, 11), life: randf(0.6, 1.3), maxLife: 1.3,
+                                      size: randf(0.45, 0.9), growth: 1.8, color: float4(shade, shade * 0.95, shade * 0.85, 0.5), gravity: -0.2, drag: 2.6))
+        }
+    }
+
     /// Appends all visible effects as billboards.
     func build(into frame: RenderFrame, eye: float3, right: float3, up: float3) {
         func vert(_ p: float3, _ u: Float, _ v: Float, _ mode: Float, _ c: float4) -> ParticleVertex {

@@ -546,6 +546,7 @@ extension Game {
             s.brain?.reset()
         }
         mechs.removeAll()
+        plasmaMarks.removeAll()
         placeNPCs(r)
         planDrops(r)
         r.log.append("ship from (\(Int(r.shipStart.x)), \(Int(r.shipStart.z))) to (\(Int(r.shipEnd.x)), \(Int(r.shipEnd.z))), \(r.loot.count) loot")

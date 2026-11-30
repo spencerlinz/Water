@@ -13,6 +13,10 @@ import simd
 //
 // The host runs it like everything else; the others are told where it is and what it is doing (`MechNet`), and pose its
 // legs themselves from the same numbers. Its shape for bullets is the pose it is drawn in.
+//
+// There are two kinds (`Mech.Kind`), sold side by side: the first mech, all of the above, and the ANVIL
+// (`MechAnvil.swift`), a heavier, slower brawler with a plasma cannon in each fist, rocket boxes on its shoulders and a
+// hydraulic punch. What differs between them is in their `Spec`; the static numbers below are the first mech's.
 
 final class Mech {
     static let price = 10000
@@ -27,7 +31,8 @@ final class Mech {
         static let sword = Features(rawValue: 16)
         static let all: Features = [.armor, .cannon, .rockets, .boost, .sword]
 
-        /// What each costs, what it is called at a station, and what it does, in the order a station lists them.
+        /// What each costs, what it is called at a station, and what it does, in the order a station lists them (the
+        /// first mech's; each kind has its own, `Spec.shop`).
         static let shop: [(feature: Features, price: Int, name: String, note: String)] = [
             (.armor, 5000, "MECH ARMOR", "The other half of its armor: 12,000 in all."),
             (.cannon, 3000, "MECH CANNON", "The rotary cannon on its right arm."),
@@ -35,6 +40,114 @@ final class Mech {
             (.boost, 2000, "MECH BOOST", "Thrusters: Jump dashes, two charges."),
             (.sword, 2500, "MECH SWORD", "A great blade on the left forearm."),
         ]
+    }
+
+    /// Which machine it is.
+    enum Kind: UInt8, CaseIterable {
+        /// The first mech: the rotary cannon, the rocket pod and the sword.
+        case standard = 0
+        /// The ANVIL (`MechAnvil.swift`): plasma fists, shoulder rockets and a punch.
+        case anvil = 1
+
+        var spec: Spec { self == .anvil ? Spec.anvil : Spec.standard }
+    }
+
+    /// What a kind of mech is: its price and armour, its body (in metres, at its full size), how it walks, and how its
+    /// pilot sees. A class, so that a mech carries its own without copying it about.
+    final class Spec {
+        let kind: Kind
+        /// What a station calls it, and its price with half its armour.
+        let name: String
+        let price: Int
+        let maxHealth: Float
+        let baseHealth: Float
+        /// Its column for walking (`Mech.radius`, `Mech.height`).
+        let radius: Float
+        let height: Float
+        let walkSpeed: Float
+        let runSpeed: Float
+        let dashSpeed: Float
+        let dashTime: Float
+        let dashCharges: Float
+        let dashRecharge: Float
+        /// How hard it gets up to speed, in metres a second each second.
+        let accel: Float
+        let reach: Float
+        let embarkTime: Float
+        // The body, standing straight.
+        let hipHeight: Float
+        let hipHalf: Float
+        let thigh: Float
+        let shin: Float
+        let ankle: Float
+        let waist: Float
+        let shoulder: float3
+        let cockpit: float3
+        /// Its legs' shape for bullets: how thick the thigh, the shin and the foot.
+        let thighR: Float
+        let shinR: Float
+        let footR: Float
+        // Its walk (`Mech.pose`): half a step's length (`strideHalf`), how far the body bobs and leans, how high and how
+        // far out each foot goes; how far the hips sway over the foot that is down and roll with it, how far the hull
+        // twists with each step, and how far the feet turn out and dip their toes as they swing through.
+        let strideBase: Float
+        let strideGain: Float
+        let bob: Float
+        let lean: Float
+        let liftBase: Float
+        let liftGain: Float
+        let footOut: Float
+        let sway: Float
+        let roll: Float
+        let twist: Float
+        let toeOut: Float
+        let toeDip: Float
+        /// Stepping on someone: how close to a foot coming down.
+        let stompRadius: Float
+        /// Its pilot's view (`Mech.view`): how far over the waist and to the right of it the middle of the view turns
+        /// about, and how far behind that the eye is.
+        let viewUp: Float
+        let viewSide: Float
+        let viewBack: Float
+        /// Its parts (`Tools/build_mech.py`, `Tools/build_mech_anvil.py`): the file that says where their joints are.
+        let parts: String
+        /// Its features, as `Features.shop`.
+        let shop: [(feature: Features, price: Int, name: String, note: String)]
+
+        init(kind: Kind, name: String, price: Int, maxHealth: Float, baseHealth: Float, radius: Float, height: Float,
+             walkSpeed: Float, runSpeed: Float, dashSpeed: Float, dashTime: Float, dashCharges: Float, dashRecharge: Float,
+             accel: Float, reach: Float, embarkTime: Float, hipHeight: Float, hipHalf: Float, thigh: Float, shin: Float,
+             ankle: Float, waist: Float, shoulder: float3, cockpit: float3, thighR: Float, shinR: Float, footR: Float,
+             strideBase: Float, strideGain: Float, bob: Float, lean: Float, liftBase: Float, liftGain: Float, footOut: Float,
+             sway: Float, roll: Float, twist: Float, toeOut: Float, toeDip: Float, stompRadius: Float,
+             viewUp: Float, viewSide: Float, viewBack: Float, parts: String,
+             shop: [(feature: Features, price: Int, name: String, note: String)]) {
+            self.kind = kind; self.name = name; self.price = price; self.maxHealth = maxHealth; self.baseHealth = baseHealth
+            self.radius = radius; self.height = height; self.walkSpeed = walkSpeed; self.runSpeed = runSpeed
+            self.dashSpeed = dashSpeed; self.dashTime = dashTime; self.dashCharges = dashCharges; self.dashRecharge = dashRecharge
+            self.accel = accel; self.reach = reach; self.embarkTime = embarkTime; self.hipHeight = hipHeight; self.hipHalf = hipHalf
+            self.thigh = thigh; self.shin = shin; self.ankle = ankle; self.waist = waist; self.shoulder = shoulder; self.cockpit = cockpit
+            self.thighR = thighR; self.shinR = shinR; self.footR = footR; self.strideBase = strideBase; self.strideGain = strideGain
+            self.bob = bob; self.lean = lean; self.liftBase = liftBase; self.liftGain = liftGain; self.footOut = footOut
+            self.sway = sway; self.roll = roll; self.twist = twist; self.toeOut = toeOut; self.toeDip = toeDip
+            self.stompRadius = stompRadius; self.viewUp = viewUp; self.viewSide = viewSide; self.viewBack = viewBack
+            self.parts = parts; self.shop = shop
+        }
+
+        /// Half a step's length at a speed: longer strides as it goes faster.
+        func strideHalf(_ speed: Float) -> Float { Mech.size * (strideBase + strideGain * Swift.min(speed, 20)) }
+
+        /// The first mech, from the numbers above.
+        static let standard = Spec(
+            kind: .standard, name: "MECH", price: Mech.price, maxHealth: Mech.maxHealth, baseHealth: Mech.baseHealth,
+            radius: Mech.radius, height: Mech.height, walkSpeed: Mech.walkSpeed, runSpeed: Mech.runSpeed, dashSpeed: Mech.dashSpeed,
+            dashTime: Mech.dashTime, dashCharges: Mech.dashCharges, dashRecharge: Mech.dashRecharge, accel: 28,
+            reach: Mech.reach, embarkTime: Mech.embarkTime, hipHeight: Mech.hipHeight, hipHalf: Mech.hipHalf, thigh: Mech.thigh,
+            shin: Mech.shin, ankle: Mech.ankle, waist: Mech.waist, shoulder: Mech.shoulder, cockpit: Mech.cockpit,
+            thighR: 0.42 * Mech.size, shinR: 0.36 * Mech.size, footR: 0.45 * Mech.size,
+            strideBase: 0.45, strideGain: 0.035, bob: 0.12, lean: 0.06, liftBase: 0.25, liftGain: 0.02, footOut: 0.05,
+            sway: 0, roll: 0, twist: 0, toeOut: 0, toeDip: 0, stompRadius: Mech.stompRadius,
+            viewUp: 2.2 * Mech.size, viewSide: 1.3 * Mech.size, viewBack: 8.5 * Mech.size, parts: "mech_parts.json", shop: Features.shop)
     }
     /// How much bigger it is built than the parts were drawn: three times, a fifteen-metre machine.
     static let size: Float = 3
@@ -114,6 +227,9 @@ final class Mech {
     static let stompRadius: Float = 1.7
 
     let id: Int
+    /// Which kind it is, and that kind's numbers.
+    let kind: Kind
+    let spec: Spec
     /// Who bought it, and their squad, whose members may climb in.
     let owner: Int
     let squad: Int
@@ -126,13 +242,13 @@ final class Mech {
     var yaw: Float
     var pitch: Float = 0
     var legYaw: Float
-    var health = Mech.baseHealth
-    var maxHealth: Float { features.contains(.armor) ? Mech.maxHealth : Mech.baseHealth }
+    var health: Float
+    var maxHealth: Float { features.contains(.armor) ? spec.maxHealth : spec.baseHealth }
     /// Seconds of its fall from the sky still to go.
     var dropT: Float = Mech.dropTime
     /// Its walk: how far round the stride is, in radians.
     var stride: Float = 0
-    var dashes = Mech.dashCharges
+    var dashes: Float
     var dashT: Float = 0
     var dashDir = float2.zero
     /// The cannon: how far spun up (0 to 1), its barrels' turn, until its next shot, how hot (1 is too hot to fire
@@ -148,7 +264,7 @@ final class Mech {
     var salvoLeft = 0
     var salvoT: Float = 0
     var embarkT: Float = 0
-    /// The sword: how far through a swing (0 for none), and until it can swing again.
+    /// The sword (the ANVIL's punch): how far through a swing (0 for none), and until it can swing again.
     var swingT: Float = 0
     var swingCool: Float = 0
     var hurtFlash: Float = 0
@@ -156,18 +272,31 @@ final class Mech {
     var useHeld = true
     /// On a client: where the host last had it.
     var netPos: float3?
+    // The ANVIL's (`MechAnvil.swift`): which fist fires next (0 right, 1 left) and until it may; seconds of venting the
+    // plasma cannons' heat still to go; which fist the punch is thrown with; and for drawing, how far each fist has
+    // just kicked back from a shot (1 just fired, easing to 0).
+    var plasmaSide = 0
+    var plasmaCool: Float = 0
+    var venting: Float = 0
+    var punchSide = 0
+    var fistKick: [Float] = [0, 0]
 
-    init(id: Int, owner: Int, squad: Int, at p: float3, yaw: Float) {
+    init(id: Int, owner: Int, squad: Int, at p: float3, yaw: Float, kind: Kind = .standard) {
         self.id = id
+        self.kind = kind
+        spec = kind.spec
         self.owner = owner
         self.squad = squad
         pos = p
         self.yaw = yaw
         legYaw = yaw
+        health = spec.baseHealth
+        dashes = spec.dashCharges
     }
 
     var landed: Bool { dropT <= 0 }
     var speed: Float { length(float2(vel.x, vel.z)) }
+    var isAnvil: Bool { kind == .anvil }
 
     /// Where it is drawn and shot at while it falls.
     var shownPos: float3 { pos + float3(0, Mech.dropHeight * pow(Swift.max(dropT, 0) / Mech.dropTime, 2), 0) }
@@ -187,39 +316,61 @@ final class Mech {
         var hip = [float3](repeating: .zero, count: 2)
         var knee = [float3](repeating: .zero, count: 2)
         var ankle = [float3](repeating: .zero, count: 2)
+        // The ANVIL's (`MechAnvil.swift`): each forearm and fist, at its elbow, and each rocket box, at its mount; right
+        // then left. (`armR` and `armL` are its upper arms.)
+        var fore = [float4x4](repeating: .identity, count: 2)
+        var pod = [float4x4](repeating: .identity, count: 2)
     }
 
     func pose(ground: (float3) -> Float) -> Pose {
         var p = Pose()
+        let sp = spec
         let base = shownPos
         let legs = float4x4(translation: base) * float4x4(rotationY: legYaw)
         let fwd = float3(-sin(legYaw), 0, -cos(legYaw)), right = float3(cos(legYaw), 0, -sin(legYaw))
-        let moving = saturate(speed / Mech.walkSpeed)
+        let moving = saturate(speed / sp.walkSpeed)
         // Forward or back along the legs, to step that way.
         let along = dot(float2(vel.x, vel.z), float2(fwd.x, fwd.z))
-        let half = Mech.strideHalf(speed)
-        let bob = 0.12 * Mech.size * moving * abs(cos(stride))
-        p.pelvis = legs * float4x4(translation: float3(0, Mech.hipHeight - bob, 0))
+        let half = sp.strideHalf(speed)
+        let bob = sp.bob * Mech.size * moving * abs(cos(stride))
+        // The ANVIL drops into a punch, bending its knees.
+        let blow = isAnvil ? punchPose : nil
+        p.pelvis = legs * float4x4(translation: float3(0, sp.hipHeight - bob - (blow?.crouch ?? 0), 0))
+        if sp.sway > 0 {
+            // A heavy walker's weight goes over the foot that is down: its hips shift that way and roll a little.
+            let s = sin(stride) * moving
+            p.pelvis = p.pelvis * float4x4(translation: float3(-sp.sway * Mech.size * s, 0, 0)) * float4x4(rotationZ: sp.roll * s)
+        }
         for i in 0..<2 {
             let side: Float = i == 0 ? -1 : 1
-            let hip = p.pelvis.transformPoint(float3(side * Mech.hipHalf, 0, 0))
+            let hip = p.pelvis.transformPoint(float3(side * sp.hipHalf, 0, 0))
             let phase = stride + (i == 0 ? 0 : .pi)
-            let ahead = cos(phase) * half * moving * (along < -0.5 ? -1 : 1)
-            let lift = Swift.max(0, -sin(phase)) * (0.25 + 0.02 * Swift.min(speed, 20)) * Mech.size * moving
-            var foot = base + right * (side * (Mech.hipHalf + 0.05 * Mech.size)) + fwd * ahead
+            // The first mech's feet go round on a cosine; the ANVIL's are planted while they bear its weight.
+            let ahead = (isAnvil ? Mech.plantedStep(phase) : cos(phase)) * half * moving * (along < -0.5 ? -1 : 1)
+            let raised = Swift.max(0, -sin(phase))
+            let lift = raised * (sp.liftBase + sp.liftGain * Swift.min(speed, 20)) * Mech.size * moving
+            var foot = base + right * (side * (sp.hipHalf + sp.footOut * Mech.size)) + fwd * ahead
             foot.y = landed ? ground(foot) + lift : base.y
-            var ankle = foot + float3(0, Mech.ankle, 0)
+            var ankle = foot + float3(0, sp.ankle, 0)
             // Never further than the leg reaches.
-            let reach = Mech.thigh + Mech.shin - 0.02 * Mech.size
+            let reach = sp.thigh + sp.shin - 0.02 * Mech.size
             let d = ankle - hip
             if length(d) > reach { ankle = hip + normalize(d) * reach }
-            let knee = Mech.knee(hip: hip, ankle: ankle, forward: fwd)
+            let knee = Mech.knee(hip: hip, ankle: ankle, forward: fwd, thigh: sp.thigh, shin: sp.shin)
             p.hip[i] = hip
             p.knee[i] = knee
             p.ankle[i] = ankle
             p.thigh[i] = Mech.bone(from: hip, to: knee, right: right)
             p.shin[i] = Mech.bone(from: knee, to: ankle, right: right)
             p.foot[i] = float4x4(translation: ankle) * float4x4(rotationY: legYaw)
+            if sp.toeOut != 0 || sp.toeDip != 0 {
+                // Splayed claws turn out a little, and dip their points as the foot swings through.
+                p.foot[i] = p.foot[i] * float4x4(rotationY: -side * sp.toeOut) * float4x4(rotationX: -sp.toeDip * raised * moving)
+            }
+        }
+        if isAnvil {
+            anvilUpperBody(&p, moving: moving)
+            return p
         }
         // The body turns to where it aims, leaning into a run; the arms raise and lower the guns.
         let lean = 0.06 * moving
@@ -255,12 +406,8 @@ final class Mech {
         return saturate(t / 0.2) * (1 - saturate((t - 0.85) / 0.15))
     }
 
-    /// Half a step's length at a speed: longer strides as it goes faster.
-    static func strideHalf(_ speed: Float) -> Float { size * (0.45 + 0.035 * Swift.min(speed, 20)) }
-
     /// The knee of a leg from its hip to its ankle, bent forward.
-    static func knee(hip: float3, ankle: float3, forward: float3) -> float3 {
-        let a = thigh, b = shin
+    static func knee(hip: float3, ankle: float3, forward: float3, thigh a: Float = Mech.thigh, shin b: Float = Mech.shin) -> float3 {
         let d = ankle - hip
         let l = simd_clamp(length(d), abs(a - b) + 0.01, a + b - 0.003)
         let down = d / Swift.max(length(d), 1e-4)
@@ -279,13 +426,15 @@ final class Mech {
         return float4x4(columns: (float4(x, 0), float4(y, 0), float4(z, 0), float4(a, 1)))
     }
 
-    /// Where the pilot looks out, and the muzzles, as posed.
-    func cockpit(_ p: Pose) -> float3 { p.torso.transformPoint(Mech.cockpit) }
-    func gunMuzzle(_ p: Pose) -> float3 { p.armR.transformPoint(Mech.gunMuzzle) }
-    func rocketMuzzle(_ p: Pose) -> float3 { p.armL.transformPoint(Mech.rocketMuzzle) }
+    /// Where the pilot looks out, and the muzzles, as posed: the first mech's cannon and rocket pod, or the ANVIL's right
+    /// fist and the middle of its right rocket box.
+    func cockpit(_ p: Pose) -> float3 { p.torso.transformPoint(spec.cockpit) }
+    func gunMuzzle(_ p: Pose) -> float3 { isAnvil ? fistMuzzle(p, 0) : p.armR.transformPoint(Mech.gunMuzzle) }
+    func rocketMuzzle(_ p: Pose) -> float3 { isAnvil ? podTube(p, 0, 4) : p.armL.transformPoint(Mech.rocketMuzzle) }
 
     /// Its shape for bullets: capsules round the hull, the arms and each leg, as posed.
     func shapes(_ p: Pose) -> [(a: float3, b: float3, r: Float)] {
+        if isAnvil { return anvilShapes(p) }
         let k = Mech.size
         var out: [(float3, float3, Float)] = [
             (p.torso.transformPoint(float3(-0.75, 0.95, 0.05) * k), p.torso.transformPoint(float3(0.75, 0.95, 0.05) * k), 1.0 * k),
@@ -307,12 +456,14 @@ final class Mech {
     static func view(of m: Mech, yaw: Float, pitch: Float) -> (eye: float3, forward: float3, pivot: float3) {
         let fwd = viewForward(yaw: yaw, pitch: pitch)
         let pivot = viewPivot(of: m, yaw: yaw)
-        return (pivot - fwd * 8.5 * Mech.size, fwd, pivot)
+        return (pivot - fwd * m.spec.viewBack, fwd, pivot)
     }
 
-    /// What the middle of a pilot's view turns about: over the hull's right shoulder.
+    /// What the middle of a pilot's view turns about: over the hull's right shoulder (the ANVIL's, over its dome,
+    /// between its rocket boxes).
     static func viewPivot(of m: Mech, yaw: Float) -> float3 {
-        m.shownPos + float3(0, Mech.hipHeight + Mech.waist + 2.2 * Mech.size, 0) + float3(cos(yaw), 0, -sin(yaw)) * 1.3 * Mech.size
+        let sp = m.spec
+        return m.shownPos + float3(0, sp.hipHeight + sp.waist + sp.viewUp, 0) + float3(cos(yaw), 0, -sin(yaw)) * sp.viewSide
     }
 
     /// The yaw and pitch that put the middle of a pilot's view, and so its guns, on a point. The view's pivot moves
@@ -339,6 +490,8 @@ struct Projectile {
         case suitRocket = 3
         /// A local's rocket, fired from the hip at a mech (`RoyaleNPC.swift`).
         case localRocket = 4
+        /// A bolt from one of the ANVIL's plasma cannons (`MechAnvil.swift`): no round, only light, quick and straight.
+        case plasma = 5
 
         /// What it does going off: to soldiers within `radius` (most at the middle), and to a mech.
         var blast: (radius: Float, soldier: Float, mech: Float) {
@@ -348,6 +501,7 @@ struct Projectile {
             case .grenade: return (4.5, 105, Launchers.grenadeVsMech)
             case .suitRocket: return (Suit.rocketBlast, Suit.rocketVsSoldier, Suit.rocketVsMech)
             case .localRocket: return (4.5, 90, Game.npcRocketVsMech)
+            case .plasma: return (Mech.plasmaSplash, Mech.plasmaDamage, Mech.plasmaVsMech)
             }
         }
         /// How fast it turns onto the mech it homes on, in radians a second.
@@ -358,11 +512,12 @@ struct Projectile {
             case .rocket, .localRocket: return "ROCKET LAUNCHER"
             case .grenade: return "GRENADE LAUNCHER"
             case .suitRocket: return Suit.rocketName
+            case .plasma: return "Plasma cannon"
             }
         }
         /// How hard it falls, as a share of everything else's.
         var gravity: Float { self == .grenade ? 1 : 0 }
-        var life: Float { self == .grenade ? 6 : 5 }
+        var life: Float { self == .grenade ? 6 : self == .plasma ? Mech.plasmaLife : 5 }
     }
 
     var kind: Kind = .mechRocket
@@ -388,7 +543,7 @@ extension Game {
         guard s.alive, !s.kit.downed, s.mechID == nil else { return nil }
         return mechs.first { m in
             m.landed && m.pilot == nil && (m.owner == s.id || m.squad == s.squad)
-                && length(float2(m.pos.x - s.pos.x, m.pos.z - s.pos.z)) < Mech.reach && abs(m.pos.y - s.pos.y) < 3
+                && length(float2(m.pos.x - s.pos.x, m.pos.z - s.pos.z)) < m.spec.reach && abs(m.pos.y - s.pos.y) < 3
         }
     }
 
@@ -399,9 +554,10 @@ extension Game {
         royaleRules.mechs && s.mechID == nil && ownMech(s) == nil
     }
 
-    /// Calls a mech down in front of the station a soldier is at. On the host.
+    /// Calls a mech (of `kind`) down in front of the station a soldier is at. On the host.
     @discardableResult
-    func callMech(for s: Soldier) -> Mech? {
+    func callMech(for s: Soldier, kind: Mech.Kind = .standard) -> Mech? {
+        let sp = kind.spec
         guard let st = buyStation(near: s) else { return nil }
         let face = float2(sin(st.yaw), cos(st.yaw))
         // Somewhere open in front of the station, then further round it.
@@ -412,15 +568,15 @@ extension Game {
             let y = mechGround(float3(q.x, st.pos.y + 1, q.y))
             guard abs(y - st.pos.y) < 2.5, world.waterLevel(q.x, q.y).map({ $0 < y + 0.5 }) ?? true else { continue }
             let p = float3(q.x, y, q.y)
-            guard !mechBlocked(p) else { continue }
-            if world.raycast(origin: p + float3(0, Mech.height + 0.2, 0), dir: float3(0, 1, 0), maxT: 60) != nil { continue }
+            guard !mechBlocked(p, sp) else { continue }
+            if world.raycast(origin: p + float3(0, sp.height + 0.2, 0), dir: float3(0, 1, 0), maxT: 60) != nil { continue }
             spot = p
         }
         guard let p = spot else { return nil }
         mechSerial += 1
         let toStation = float2(st.pos.x - p.x, st.pos.z - p.z)
         // Facing whoever called it.
-        let m = Mech(id: mechSerial, owner: s.id, squad: s.squad, at: p, yaw: atan2(-toStation.x, -toStation.y))
+        let m = Mech(id: mechSerial, owner: s.id, squad: s.squad, at: p, yaw: atan2(-toStation.x, -toStation.y), kind: kind)
         mechs.append(m)
         return m
     }
@@ -457,7 +613,7 @@ extension Game {
         }
         // Beside it, on whichever side there is room.
         for side in [float3](arrayLiteral: right, -right, float3(sin(m.yaw), 0, cos(m.yaw)), float3(-sin(m.yaw), 0, -cos(m.yaw))) {
-            let q = m.pos + side * (Mech.radius + 1.2)
+            let q = m.pos + side * (m.spec.radius + 1.2)
             let g = world.groundHeight(at: q + float3(0, 3.5, 0), radius: 0.3)
             if !world.overlaps(AABB(min: float3(q.x - 0.3, g + 0.1, q.z - 0.3), max: float3(q.x + 0.3, g + 1.75, q.z + 0.3))) {
                 s.pos = float3(q.x, g, q.z)
@@ -465,7 +621,7 @@ extension Game {
                 return
             }
         }
-        s.pos = m.pos + float3(0, Mech.height + 0.3, 0)
+        s.pos = m.pos + float3(0, m.spec.height + 0.3, 0)
         s.vel = .zero
     }
 
@@ -480,11 +636,12 @@ extension Game {
     func pushOutOfMechs(_ s: Soldier) {
         for m in mechs where m.landed && m.id != s.mechID {
             let d0 = float2(s.pos.x - m.pos.x, s.pos.z - m.pos.z)
-            guard length(d0) < Mech.radius * 1.6, s.pos.y < m.pos.y + Mech.hipHeight else { continue }
+            let sp = m.spec
+            guard length(d0) < sp.radius * 1.6, s.pos.y < m.pos.y + sp.hipHeight else { continue }
             let p = pose(of: m)
             let at = s.pos + float3(0, 0.9, 0)
             for i in 0..<2 {
-                for (a, b, r) in [(p.hip[i], p.knee[i], 0.42 * Mech.size), (p.knee[i], p.ankle[i], 0.36 * Mech.size), (p.ankle[i], p.ankle[i] - float3(0, Mech.ankle, 0), 0.45 * Mech.size)] {
+                for (a, b, r) in [(p.hip[i], p.knee[i], sp.thighR), (p.knee[i], p.ankle[i], sp.shinR), (p.ankle[i], p.ankle[i] - float3(0, sp.ankle, 0), sp.footR)] {
                     let ab = b - a
                     let t = simd_clamp(dot(at - a, ab) / Swift.max(dot(ab, ab), 1e-4), 0, 1)
                     let c = a + ab * t
@@ -531,9 +688,9 @@ extension Game {
                     if m.pos.y <= g { m.vel.y = 0 }
                 }
             }
-            m.dashes = Swift.min(Mech.dashCharges, m.dashes + dt / Mech.dashRecharge)
+            m.dashes = Swift.min(m.spec.dashCharges, m.dashes + dt / m.spec.dashRecharge)
             m.rocketCool = Swift.max(0, m.rocketCool - dt)
-            if !m.firing { cool(m, dt) }
+            if m.isAnvil { anvilIdle(m, dt) } else if !m.firing { cool(m, dt) }
         }
         // A pilot who has gone (died, left the game) leaves it standing empty.
         for m in mechs where m.pilot != nil {
@@ -560,7 +717,7 @@ extension Game {
         onSound?(.explosion(m.pos))
         if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - m.pos) / 30)) }
         for s in soldiers where s.alive && !s.kit.aboard && s.mechID == nil {
-            if length(float2(s.pos.x - m.pos.x, s.pos.z - m.pos.z)) < Mech.radius + 0.6 && abs(s.pos.y - m.pos.y) < 4 {
+            if length(float2(s.pos.x - m.pos.x, s.pos.z - m.pos.z)) < m.spec.radius + 0.6 && abs(s.pos.y - m.pos.y) < 4 {
                 kill(s, by: soldier(m.owner), weapon: "Mech drop", headshot: false)
             }
         }
@@ -574,7 +731,8 @@ extension Game {
         m.pitch = simd_clamp(cmd.pitch, -0.95, 0.75)
         s.yaw = cmd.yaw
         s.pitch = cmd.pitch
-        m.embarkT = Swift.min(1, m.embarkT + dt / Mech.embarkTime)
+        let sp = m.spec
+        m.embarkT = Swift.min(1, m.embarkT + dt / sp.embarkTime)
         let ready = m.embarkT >= 1
         // Use again, once let go of, climbs out.
         if cmd.use && !m.useHeld && ready && m.dashT <= 0 {
@@ -589,20 +747,20 @@ extension Game {
         var wish = fwd * cmd.forward + right * cmd.strafe
         if length(wish) > 1 { wish = normalize(wish) }
         let running = cmd.sprint && cmd.forward > 0.3
-        var target = wish * (running ? Mech.runSpeed : Mech.walkSpeed) * (ready ? 1 : 0)
+        var target = wish * (running ? sp.runSpeed : sp.walkSpeed) * (ready ? 1 : 0)
         // Jump dashes, the way it is going (or straight ahead), while there is a charge, with the thrusters bought.
         if cmd.jump && !s.motion.jumpHeld && ready && m.features.contains(.boost) && m.dashes >= 1 && m.dashT <= 0 {
             m.dashes -= 1
-            m.dashT = Mech.dashTime
+            m.dashT = sp.dashTime
             m.dashDir = length(wish) > 0.1 ? normalize(wish) : fwd
             onSound?(.move(.land, m.pos, own: s === player))
         }
         s.motion.jumpHeld = cmd.jump
         if m.dashT > 0 {
             m.dashT -= dt
-            target = m.dashDir * Mech.dashSpeed
+            target = m.dashDir * sp.dashSpeed
         }
-        let accel: Float = m.dashT > 0 ? 200 : 28
+        let accel: Float = m.dashT > 0 ? 200 : sp.accel
         var v = float2(m.vel.x, m.vel.z)
         let dv = target - v
         let most = accel * dt
@@ -616,7 +774,7 @@ extension Game {
             var moveYaw = atan2(-m.vel.x, -m.vel.z)
             if cos(wrapAngle(moveYaw - m.yaw)) < -0.2 { moveYaw += .pi }
             m.legYaw += wrapAngle(moveYaw - m.legYaw) * Swift.min(1, dt * 5)
-            m.stride += m.speed * .pi / (2 * Mech.strideHalf(m.speed)) * dt
+            m.stride += m.speed * .pi / (2 * sp.strideHalf(m.speed)) * dt
         } else {
             // Standing, the legs come round under the body when it has turned too far, and the feet settle.
             let twist = wrapAngle(m.yaw - m.legYaw)
@@ -638,6 +796,33 @@ extension Game {
         // Coming down on someone: they're under its foot.
         stomp(s, m, p)
 
+        if m.isAnvil {
+            // The plasma cannons and the shoulder rockets (`MechAnvil.swift`).
+            anvilWeapons(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
+        } else {
+            mechGuns(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
+        }
+        // The sword (the ANVIL's punch, a fist at a time), on the drop key or the swap key.
+        m.swingCool = Swift.max(0, m.swingCool - dt)
+        if (cmd.drop || cmd.selectSlot != nil) && ready && m.features.contains(.sword) && m.swingT <= 0 && m.swingCool <= 0 {
+            m.swingT = dt
+            if m.isAnvil { m.punchSide = 1 - m.punchSide }
+            onSound?(.move(.mantle, m.pos, own: s === player))
+        } else if m.swingT > 0 {
+            let before = m.swingT
+            m.swingT += dt
+            if before < Mech.swingStrike && m.swingT >= Mech.swingStrike {
+                if m.isAnvil { punchStrike(s, m) } else { swordStrike(s, m) }
+            }
+            if m.swingT >= Mech.swingTime {
+                m.swingT = 0
+                m.swingCool = Mech.swingCooldown
+            }
+        }
+    }
+
+    /// The first mech's cannon and rocket pod, for its pilot's input.
+    private func mechGuns(_ s: Soldier, _ m: Mech, cmd: UserCmd, pose p: Mech.Pose, ready: Bool, dt: Float) {
         // The cannon spins up while the trigger is held and fires once it is up to speed, until it is too hot.
         m.firing = cmd.fire && ready && m.features.contains(.cannon)
         m.spin = m.firing ? Swift.min(1, m.spin + dt / Mech.spinUp) : Swift.max(0, m.spin - dt / (Mech.spinUp * 2))
@@ -671,60 +856,54 @@ extension Game {
                 fireRocket(s, m, p)
             }
         }
-        // The sword, on the drop key or the swap key.
-        m.swingCool = Swift.max(0, m.swingCool - dt)
-        if (cmd.drop || cmd.selectSlot != nil) && ready && m.features.contains(.sword) && m.swingT <= 0 && m.swingCool <= 0 {
-            m.swingT = dt
-            onSound?(.move(.mantle, m.pos, own: s === player))
-        } else if m.swingT > 0 {
-            let before = m.swingT
-            m.swingT += dt
-            if before < Mech.swingStrike && m.swingT >= Mech.swingStrike { swordStrike(s, m) }
-            if m.swingT >= Mech.swingTime {
-                m.swingT = 0
-                m.swingCool = Mech.swingCooldown
-            }
-        }
     }
 
     /// The sword's cut lands: everyone and every other squad's mech in front of it, within its reach, is struck.
     private func swordStrike(_ s: Soldier, _ m: Mech) {
         let fwd = float2(-sin(m.yaw), -cos(m.yaw))
-        let at2 = float2(m.pos.x, m.pos.z)
-        func inCut(_ q: float3, extra: Float) -> Bool {
-            let d = float2(q.x, q.z) - at2
-            let l = length(d)
-            guard l < Mech.swordReach + extra, l > 1, q.y < m.pos.y + Mech.height else { return l <= 1 }
-            return acos(simd_clamp(dot(d / l, fwd), -1, 1)) < Mech.swordArc
-        }
         let tip = m.pos + float3(fwd.x, 0, fwd.y) * Mech.swordReach * 0.6 + float3(0, 1, 0)
         effects.addGrenadeBlast(at: tip)
         onSound?(.explosion(tip))
         if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - tip) / 40) * 0.6) }
-        for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && isEnemy(v, s) && inCut(v.pos, extra: 0) {
-            var dmg = Mech.swordDamage
-            hurtByMech(v, &dmg, by: s, weapon: "Mech sword", headshot: false)
-            effects.addHitSmoke(at: v.chest, dir: float3(fwd.x, 0.3, fwd.y), headshot: false)
-            onNetEvent?(.hitSmoke(pos: v.chest, dir: float3(fwd.x, 0.3, fwd.y), headshot: false))
-        }
-        for o in mechs where o !== m && o.landed && o.squad != m.squad && inCut(o.pos, extra: Mech.radius) {
-            damageMech(o, Mech.swordVsMech, by: s, at: o.pos + float3(0, Mech.hipHeight, 0))
-        }
+        meleeStrike(s, m, reach: Mech.swordReach, arc: Mech.swordArc, soldierDamage: Mech.swordDamage, mechDamage: Mech.swordVsMech, weapon: "Mech sword")
         onNetEvent?(.grenadeBlast(id: UInt16.max, pos: tip, flash: false))
         // Cars in the way of the blade go up.
         blastCars(at: tip, reach: Mech.swordReach * 0.45, by: s)
     }
 
+    /// A blow lands (the sword's, the ANVIL's punch): everyone and every other squad's mech in front of it, within
+    /// `reach` and `arc` either side of where it faces, is struck.
+    func meleeStrike(_ s: Soldier, _ m: Mech, reach: Float, arc: Float, soldierDamage: Float, mechDamage: Float, weapon: String) {
+        let fwd = float2(-sin(m.yaw), -cos(m.yaw))
+        let at2 = float2(m.pos.x, m.pos.z)
+        func inCut(_ q: float3, extra: Float) -> Bool {
+            let d = float2(q.x, q.z) - at2
+            let l = length(d)
+            guard l < reach + extra, l > 1, q.y < m.pos.y + m.spec.height else { return l <= 1 }
+            return acos(simd_clamp(dot(d / l, fwd), -1, 1)) < arc
+        }
+        for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && isEnemy(v, s) && inCut(v.pos, extra: 0) {
+            var dmg = soldierDamage
+            hurtByMech(v, &dmg, by: s, weapon: weapon, headshot: false)
+            effects.addHitSmoke(at: v.chest, dir: float3(fwd.x, 0.3, fwd.y), headshot: false)
+            onNetEvent?(.hitSmoke(pos: v.chest, dir: float3(fwd.x, 0.3, fwd.y), headshot: false))
+        }
+        for o in mechs where o !== m && o.landed && o.squad != m.squad && inCut(o.pos, extra: o.spec.radius) {
+            damageMech(o, mechDamage, by: s, at: o.pos + float3(0, o.spec.hipHeight, 0))
+        }
+    }
+
     /// Whoever a foot comes down on, moving, is crushed: the enemies of its pilot, and the map's own people.
     private func stomp(_ s: Soldier, _ m: Mech, _ p: Mech.Pose) {
         guard m.speed > 1.5 else { return }
+        let sp = m.spec
         for i in 0..<2 {
             let foot = p.ankle[i]
             // Only a foot on its way down, near the ground.
-            guard foot.y - mechGround(float3(foot.x, m.pos.y, foot.z)) < Mech.ankle + 0.6 * Mech.size else { continue }
+            guard foot.y - mechGround(float3(foot.x, m.pos.y, foot.z)) < sp.ankle + 0.6 * Mech.size else { continue }
             for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && isEnemy(v, s) {
                 let d = length(float2(v.pos.x - foot.x, v.pos.z - foot.z))
-                guard d < Mech.stompRadius, v.pos.y < foot.y + 0.5, v.pos.y > foot.y - Mech.ankle - 2 else { continue }
+                guard d < sp.stompRadius, v.pos.y < foot.y + 0.5, v.pos.y > foot.y - sp.ankle - 2 else { continue }
                 if v.kit.downed {
                     kill(v, by: s, weapon: "Mech stomp", headshot: false)
                 } else {
@@ -737,8 +916,8 @@ extension Game {
 
     /// Moves it by its velocity: up steps lower than `step`, down to the ground, sliding along walls.
     private func moveMech(_ m: Mech, dt: Float) {
-        let r = Mech.radius
-        func blocked(_ p: float3) -> Bool { mechBlocked(p) }
+        let r = m.spec.radius
+        func blocked(_ p: float3) -> Bool { mechBlocked(p, m.spec) }
         func ground(_ p: float3) -> Float { mechGround(p) }
         let move = float3(m.vel.x, 0, m.vel.z) * dt
         // In pieces no longer than a quarter metre, so it can't step through something thin.
@@ -781,9 +960,9 @@ extension Game {
     /// Whether a mech standing at `p` would be in something big: a wall, a building, the hillside. What is smaller
     /// across than `Mech.trample` (posts, trunks, kiosks, every prop) it walks through, and what is lower than its step
     /// it walks over.
-    func mechBlocked(_ p: float3) -> Bool {
-        let r = Mech.radius
-        let box = AABB(min: p + float3(-r, Mech.step, -r), max: p + float3(r, Mech.height, r))
+    func mechBlocked(_ p: float3, _ sp: Mech.Spec = .standard) -> Bool {
+        let r = sp.radius
+        let box = AABB(min: p + float3(-r, Mech.step, -r), max: p + float3(r, sp.height, r))
         if let k = world.keepIn, !(p.x - r >= k.min.x && p.x + r <= k.max.x && p.z - r >= k.min.z && p.z + r <= k.max.z) { return true }
         var hit = false
         world.eachSolid(x0: box.min.x, x1: box.max.x, z0: box.min.z, z1: box.max.z) { s in
@@ -826,7 +1005,7 @@ extension Game {
     /// Where a ray first meets a mech, within `maxT`.
     func mechHit(_ m: Mech, origin o: float3, dir d: float3, maxT: Float) -> Float? {
         // Nowhere near it.
-        let middle = m.shownPos + float3(0, Mech.height * 0.5, 0)
+        let middle = m.shownPos + float3(0, m.spec.height * 0.5, 0)
         guard length(o + d * Swift.max(dot(middle - o, d), 0) - middle) < 4.5 * Mech.size else { return nil }
         var best: Float?
         for c in m.shapes(pose(of: m)) {
@@ -911,8 +1090,8 @@ extension Game {
         if v.health <= 0 { fall(v, by: s, weapon: weapon, headshot: headshot) }
     }
 
-    private func fireRocket(_ s: Soldier, _ m: Mech, _ p: Mech.Pose) {
-        let muzzle = m.rocketMuzzle(p)
+    func fireRocket(_ s: Soldier, _ m: Mech, _ p: Mech.Pose, from tube: float3? = nil) {
+        let muzzle = tube ?? m.rocketMuzzle(p)
         let aim = mechAim(m)
         var dir = normalize(aim - muzzle)
         let side = normalize(cross(dir, float3(0, 1, 0)))
@@ -941,12 +1120,17 @@ extension Game {
                 if let d = mechHit(m, origin: r.pos, dir: dir, maxT: t ?? len) { t = d; struckWall = false }
             }
             if let d = t {
-                projectileBlast(r, at: r.pos + dir * Swift.max(d - 0.1, 0), wall: struckWall ? wall : nil)
+                if r.kind == .plasma {
+                    plasmaImpact(r, at: r.pos + dir * Swift.max(d - 0.05, 0), dir: dir, wall: struckWall ? wall : nil)
+                } else {
+                    projectileBlast(r, at: r.pos + dir * Swift.max(d - 0.1, 0), wall: struckWall ? wall : nil)
+                }
                 continue
             }
             r.pos += step
             if r.life <= 0 {
-                projectileBlast(r, at: r.pos)
+                // A plasma bolt that meets nothing fades out; anything else goes off.
+                if r.kind != .plasma { projectileBlast(r, at: r.pos) }
                 continue
             }
             keep.append(r)
@@ -959,7 +1143,7 @@ extension Game {
     func steer(_ r: inout Projectile, dt: Float) {
         r.vel.y -= Body.gravity * r.kind.gravity * dt
         guard let id = r.target, let m = mechs.first(where: { $0.id & 255 == id & 255 }), m.landed else { return }
-        let aim = m.pos + float3(0, Mech.hipHeight + Mech.waist + 0.9 * Mech.size, 0) - r.pos
+        let aim = m.pos + float3(0, m.spec.hipHeight + m.spec.waist + 0.9 * Mech.size, 0) - r.pos
         let speed = length(r.vel)
         guard speed > 1, length(aim) > 0.5 else { return }
         let have = r.vel / speed, want = normalize(aim)
@@ -972,7 +1156,7 @@ extension Game {
     }
 
     /// One going off: soldiers and mechs round it hurt by how close they are, if nothing solid is between.
-    private func projectileBlast(_ r: Projectile, at p: float3, wall: RayHit? = nil) {
+    func projectileBlast(_ r: Projectile, at p: float3, wall: RayHit? = nil) {
         if Mech.debug { print(String(format: "blast %d from %d at (%.1f %.1f %.1f), %.1f m from where it was fired", r.kind.rawValue, r.shooter, p.x, p.y, p.z, length(p - (soldier(r.shooter)?.eye ?? p)))) }
         presentGrenadeBlast(at: p)
         onNetEvent?(.grenadeBlast(id: UInt16.max, pos: p, flash: false))

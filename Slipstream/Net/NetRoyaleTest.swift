@@ -109,6 +109,8 @@ enum NetRoyaleTest {
         // A FAL with its scope, put down and carried, once the match is under way: whether the client sees the scope.
         var scopeCheck: (soldier: Int, loot: Int, at: Float)?
         var scopeLootSeen = false, scopeCarriedSeen = false, scopeLooked = false
+        // And calls an ANVIL down for a bot, which fires its plasma cannons now and then: the client sees both.
+        var anvil: Mech?, anvilSeen = false, plasmaSeen = false
         let start = CACurrentMediaTime()
         // Big Austin's ring runs about 32 minutes, and squadmates bought back keep squads in it longer.
         while hr.phase != .ended && hr.time < 2200 && CACurrentMediaTime() - start < 600 {
@@ -152,6 +154,30 @@ enum NetRoyaleTest {
                 let still = h.alive && h.primary == .fal && h.mods[0].sight == .sniper
                 scopeCarriedSeen = !still || (o.primary == .fal && o.mods[0].sight == .sniper)
             }
+            if anvil == nil && hr.time > 140 && hr.phase == .live,
+               let bot = hostGame.soldiers.first(where: { $0.alive && !$0.npc && !$0.remoteControlled && !$0.isPlayer && !$0.kit.aboard && $0.mechID == nil
+                                                     && !$0.kit.downed && hostGame.ownMech($0) == nil }) {
+                hostGame.mechSerial += 1
+                // Standing on open ground near them (not on them).
+                var at = bot.pos
+                for k in 0..<16 {
+                    let ang = Float(k) * 0.785
+                    let q = bot.pos + float3(cos(ang), 0, sin(ang)) * (12 + Float(k / 8) * 8)
+                    let g = hostGame.mechGround(q + float3(0, 3, 0))
+                    if abs(g - bot.pos.y) < 2, !hostGame.mechBlocked(float3(q.x, g, q.z), .anvil) { at = float3(q.x, g, q.z); break }
+                }
+                let a = Mech(id: hostGame.mechSerial, owner: bot.id, squad: bot.squad, at: at, yaw: bot.yaw, kind: .anvil)
+                a.features = .all
+                a.health = a.spec.maxHealth
+                a.dropT = 0
+                hostGame.mechs.append(a)
+                anvil = a
+            }
+            if let a = anvil, frames % 45 == 0, hostGame.mechs.contains(where: { $0 === a }), a.landed, let owner = hostGame.soldier(a.owner) {
+                hostGame.firePlasma(owner, a, hostGame.pose(of: a), side: frames % 90 == 0 ? 0 : 1)
+            }
+            if clientGame.mechs.contains(where: { $0.isAnvil && $0.features == .all }) { anvilSeen = true }
+            if clientGame.projectiles.contains(where: { $0.kind == .plasma }) { plasmaSeen = true }
             // A third player joins once everyone has landed and the loot has been picked over for a while.
             if late == nil && hr.time > 150 && hr.phase == .live {
                 let socket = NetClient(host: "127.0.0.1", port: host.server.boundPort)!
@@ -232,6 +258,8 @@ enum NetRoyaleTest {
         let lateDamage = lateGame.world.damage.current
         check("and so does the one who joined part way, sent what was destroyed before they came", sameHoles(lateDamage.holes, hostDamage.holes)
               && Set(lateDamage.wrecks.keys) == Set(hostDamage.wrecks.keys), "\(lateDamage.wrecks.count) wrecks, \(lateDamage.holes.count) holes")
+        check("the client sees an ANVIL as the host has it, and the bolts from its plasma cannons fly", anvilSeen && plasmaSeen,
+              "ANVIL \(anvilSeen ? "seen" : "not seen"), bolts \(plasmaSeen ? "seen" : "not seen")")
         check("the client hears it's over", cr.phase == .ended && clientGame.matchOver && cr.winnerSquad == hr.winnerSquad && !clientGame.banner.isEmpty, "\(cr.phase) \"\(clientGame.banner)\"")
         check("the client's jump from the ship reached the host", jumpedAt != nil && (jumpedAt ?? 999) < 200)
         check("the client picked things up through the host", hostSawUse, "gun \(remote.primary.map { "\($0)" } ?? "none"), plate \(remote.kit.plate)")

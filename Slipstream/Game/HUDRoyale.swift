@@ -424,10 +424,10 @@ extension HUD {
     private func drawMechPrompt(_ ui: UIBatch, _ p: Soldier) -> Bool {
         let cx = ui.size.x * 0.5, y = ui.size.y * 0.58
         let text: String
-        if game.mechToBoard(p) != nil {
-            text = "\(inputName(.use))  PILOT MECH"
+        if let m = game.mechToBoard(p) {
+            text = "\(inputName(.use))  PILOT \(m.spec.name)"
         } else if let m = game.ownMech(p), !m.landed {
-            text = "MECH INBOUND  \(String(format: "%.0f", m.dropT.rounded(.up)))"
+            text = "\(m.spec.name) INBOUND  \(String(format: "%.0f", m.dropT.rounded(.up)))"
         } else {
             return false
         }
@@ -447,11 +447,11 @@ extension HUD {
         let frac = saturate(m.health / m.maxHealth)
         let hull = frac > 0.35 ? float4(1, 0.78, 0.3, 1) : float4(1, 0.35, 0.25, 0.75 + 0.25 * sin(pulse * 8))
         let armored = m.features.contains(.armor)
-        ui.text(armored ? "MECH" : "MECH  -  HALF ARMOR", x + 14, y + 8, size: 16, color: float4(1, 1, 1, 0.7))
+        ui.text(armored ? m.spec.name : "\(m.spec.name)  -  HALF ARMOR", x + 14, y + 8, size: 16, color: float4(1, 1, 1, 0.7))
         ui.text("\(Int(m.health.rounded(.up)))", x + 586, y + 4, size: 22, color: hull, align: .right)
         // The bar is the whole of what it could have: without the armour bought, half of it is hollow.
         let full: Float = 572
-        let have = full * m.maxHealth / Mech.maxHealth
+        let have = full * m.maxHealth / m.spec.maxHealth
         ui.rect(x + 14, y + 30, full, 12, float4(1, 1, 1, 0.06))
         ui.rect(x + 14, y + 30, have, 12, float4(1, 1, 1, 0.12))
         ui.rect(x + 14, y + 30, have * frac, 12, hull)
@@ -468,13 +468,65 @@ extension HUD {
                 ui.text("BUY AT A STATION", sx, y + 66, size: 9, color: float4(1, 1, 1, 0.3))
             }
         }
-        slot(0, .boost, inputName(.jump), "DASH", m.dashes / Mech.dashCharges, false)
-        slot(1, .cannon, inputName(.fire), "CANNON", m.overheated ? m.heat : 1 - m.heat, m.overheated)
-        slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / Mech.rocketReload, false)
-        slot(3, .sword, inputName(.drop), "SWORD", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.swingCooldown, false)
-        ui.text("\(inputName(.sprint)) RUN    \(inputName(.use)) CLIMB OUT    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
+        slot(0, .boost, inputName(.jump), "DASH", m.dashes / m.spec.dashCharges, false)
+        if m.isAnvil {
+            // The plasma cannons' bar is how cool they are; venting, how far through it.
+            let venting = m.venting > 0
+            slot(1, .cannon, inputName(.fire), venting ? "VENTING" : "PLASMA", venting ? 1 - m.venting / Mech.ventTime : 1 - m.heat, venting || m.heat > 0.8)
+            slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / Mech.anvilRocketReload, false)
+            slot(3, .sword, inputName(.drop), "PUNCH", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.swingCooldown, false)
+            ui.text("\(inputName(.sprint)) RUN    \(inputName(.reload)) VENT    \(inputName(.use)) CLIMB OUT    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13,
+                    color: float4(1, 1, 1, 0.5), align: .center)
+            drawAnvilGauges(ui, m)
+        } else {
+            slot(1, .cannon, inputName(.fire), "CANNON", m.overheated ? m.heat : 1 - m.heat, m.overheated)
+            slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / Mech.rocketReload, false)
+            slot(3, .sword, inputName(.drop), "SWORD", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.swingCooldown, false)
+            ui.text("\(inputName(.sprint)) RUN    \(inputName(.use)) CLIMB OUT    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
+        }
         if m.embarkT < 1 {
             ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+        }
+    }
+
+    /// Beside the crosshair, in an ANVIL: the plasma cannons' heat on the left, filling from blue through orange to red,
+    /// and the shoulder rockets on the right, a pip a rocket, with the reload under them.
+    private func drawAnvilGauges(_ ui: UIBatch, _ m: Mech) {
+        let cx = ui.size.x * 0.5, cy = ui.size.y * 0.5
+        let barH: Float = 86, barW: Float = 7
+        if m.features.contains(.cannon) {
+            let x = cx - 74, top = cy - barH * 0.5
+            let heat = saturate(m.heat)
+            let venting = m.venting > 0
+            let warm: float4 = heat < 0.55 ? float4(0.45, 0.75, 1, 0.9) : heat < 0.8 ? float4(1, 0.72, 0.3, 0.95) : float4(1, 0.32, 0.25, 1)
+            ui.rect(x - 1, top - 1, barW + 2, barH + 2, float4(0, 0, 0, 0.45))
+            ui.rect(x, top, barW, barH, float4(1, 1, 1, 0.12))
+            ui.rect(x, top + barH * (1 - heat), barW, barH * heat, venting ? float4(1, 0.35, 0.25, 0.55 + 0.45 * sin(pulse * 10)) : warm)
+            ui.text("HEAT", x + barW * 0.5, top + barH + 6, size: 11, color: float4(1, 1, 1, 0.55), align: .center)
+            if venting {
+                ui.text(m.overheated ? "OVERHEATED  -  VENTING" : "VENTING", cx, cy + 58, size: 16,
+                        color: float4(1, 0.45, 0.3, 0.7 + 0.3 * sin(pulse * 10)), align: .center)
+            } else if heat > 0.8 {
+                ui.text("\(inputName(.reload))  VENT", cx, cy + 58, size: 14, color: float4(1, 0.7, 0.35, 0.85), align: .center)
+            }
+        }
+        if m.features.contains(.rockets) {
+            let x = cx + 66, pip: Float = 10, gap: Float = 4
+            let loaded = m.rocketCool <= 0 ? Mech.anvilSalvo : m.salvoLeft
+            let rows = Mech.anvilSalvo / 2
+            let top = cy - (Float(rows) * (pip + gap)) * 0.5
+            for k in 0..<Mech.anvilSalvo {
+                let px = x + Float(k % 2) * (pip + gap), py = top + Float(k / 2) * (pip + gap)
+                ui.rect(px - 1, py - 1, pip + 2, pip + 2, float4(0, 0, 0, 0.45))
+                ui.rect(px, py, pip, pip, k < loaded ? float4(1, 0.78, 0.3, 0.95) : float4(1, 1, 1, 0.12))
+            }
+            let below = top + Float(rows) * (pip + gap) + 2
+            if m.rocketCool > 0 {
+                let w = pip * 2 + gap
+                ui.rect(x, below, w, 4, float4(1, 1, 1, 0.12))
+                ui.rect(x, below, w * saturate(1 - m.rocketCool / Mech.anvilRocketReload), 4, float4(0.45, 0.8, 1, 0.8))
+            }
+            ui.text("RKT", x + pip + gap * 0.5, below + 8, size: 11, color: float4(1, 1, 1, 0.55), align: .center)
         }
     }
 

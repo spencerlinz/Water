@@ -5,7 +5,8 @@ import simd
 /// low wreck that collides and is shot as drawn) and hurts someone beside it; a mech landing on a car and a rocket
 /// coming down on one do too. A rocket against a building's wall blows a hole in it that a soldier walks through and a
 /// bullet passes, while one at the wall beside it stops; a frag makes a smaller one; floors, the ground and solid towers
-/// are never holed. The events and the catch-up for someone joining part way cross the network, and the catch-up
+/// are never holed. The ANVIL landing on a car crushes it; its plasma bolts set cars alight and, three to one spot, melt
+/// a hole through a wall. The events and the catch-up for someone joining part way cross the network, and the catch-up
 /// rebuilds the same world; a new match puts it all back.
 enum DestructionTest {
     static func run() -> Bool {
@@ -395,6 +396,59 @@ enum DestructionTest {
         }
         check("a frag going off against a wall blows a smaller hole in it", fragHole.map { $0.weapon == WallHole.frag && $0.radius < hole.radius } ?? false,
               fragHole.map { String(format: "radius %.2f m against the rocket's %.2f", $0.radius, hole.radius) } ?? "none")
+
+        // MARK: the ANVIL's
+
+        // Coming down from the sky onto a car, as the first mech does.
+        if let c = cars.cars.first(where: { c in
+            !blown(c.prop) && c.solids.count > 0 && length(c.bounds.center - mid) > 60 && c.bounds.max.y - c.bounds.min.y < 2.0
+                && !game.mechBlocked(float3(c.bounds.center.x, c.bounds.min.y, c.bounds.center.z), .anvil)
+        }) {
+            let a = Mech(id: 3, owner: me.id, squad: me.squad, at: float3(c.bounds.center.x, c.bounds.min.y, c.bounds.center.z), yaw: 0, kind: .anvil)
+            a.dropT = 0.05
+            game.mechs.append(a)
+            step(0.2)
+            check("an ANVIL landing on a car crushes it, and stands on the wreck", blown(c.prop) && a.landed && a.pos.y < c.bounds.max.y - 0.3,
+                  String(format: "stands %.2f m over the car's foot", a.pos.y - c.bounds.min.y))
+            game.mechs.removeAll()
+        }
+        // A plasma bolt bursting on a car sets it alight, and it goes up a moment later.
+        if let c = cars.cars.first(where: { !blown($0.prop) && $0.solids.count > 0 && length($0.bounds.center - mid) > 40 }) {
+            let top = float3(c.bounds.center.x, c.bounds.max.y + 5, c.bounds.center.z)
+            game.projectiles.append(Projectile(kind: .plasma, pos: top, vel: float3(0, -Mech.plasmaSpeed, 0), shooter: me.id, mech: -1, life: 1))
+            step(0.1)
+            let alight = game.pendingCarBlasts.contains { $0.prop == c.prop } && !blown(c.prop)
+            step(1.2)
+            check("a plasma bolt bursting on a car sets it alight, and it goes up a moment later", alight && blown(c.prop), "")
+        }
+        // Bolts at a building's wall: one only scorches it; three to one spot melt a hole through it.
+        var melted: WallHole?, oneHoled = true, plasmaTried = 0
+        for b in city.boxes where melted == nil && plasmaTried < 30 && Game.isWallBox(b) && b.flags & CityBox.interior == 0 {
+            let sz = b.max - b.min
+            guard sz.y > 2.6, sz.x > 4 || sz.z > 4, length(b.center - wp.box.center) > 40,
+                  fragHole.map({ length(b.center - $0.center) > 30 }) ?? true else { continue }
+            let face: FacadeFace = sz.x < sz.z ? .east : .south
+            let nn = face.out
+            var at = b.center
+            if sz.x < sz.z { at.x = b.max.x } else { at.z = b.max.z }
+            at.y = b.min.y + 1.4
+            let from = at + nn * 4
+            guard let h = world.shotCast(origin: from, dir: -nn, maxT: 5), abs(h.t - 4) < 0.25, dot(h.normal, nn) > 0.7,
+                  game.planHole(at: h.position, normal: h.normal, kind: Projectile.Kind.plasma.rawValue) != nil else { continue }
+            plasmaTried += 1
+            let count = world.damage.current.holes.count
+            game.projectiles.append(Projectile(kind: .plasma, pos: from, vel: -nn * Mech.plasmaSpeed, shooter: me.id, mech: -1, life: 1))
+            step(0.25)
+            if world.damage.current.holes.count != count { oneHoled = false }
+            for _ in 0..<2 {
+                game.projectiles.append(Projectile(kind: .plasma, pos: from + float3(0, 0.2, 0), vel: -nn * Mech.plasmaSpeed, shooter: me.id, mech: -1, life: 1))
+                step(0.25)
+            }
+            if world.damage.current.holes.count == count + 1 { melted = world.damage.current.holes.last }
+        }
+        check("a plasma bolt only scorches a wall, but three to one spot melt a hole through it", oneHoled && melted.map {
+            $0.weapon == Projectile.Kind.plasma.rawValue && abs($0.radius - Mech.plasmaHole) < 0.3 } ?? false,
+              melted.map { String(format: "radius %.2f m", $0.radius) } ?? "none, \(plasmaTried) walls tried")
 
         // MARK: never floors, the ground or a tower
 

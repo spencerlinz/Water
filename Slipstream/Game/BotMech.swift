@@ -10,6 +10,11 @@ import simd
 // ring, and stays near the person playing in its squad. If a squadmate is down with nobody else to get them up, it
 // climbs out and does it, then goes back to its mech.
 //
+// Some bots (a third of them) would rather have the ANVIL (`MechAnvil.swift`), and save up the more for it. In one, a bot
+// fights closer: the plasma cannons in bursts it lets cool (venting them when they get too hot and nobody is in
+// sight), aimed ahead of whoever it fights by as far as they will move while a bolt flies, the shoulder rockets as the
+// first mech's, and its punch for anyone who comes close.
+//
 // Bots also buy squadmates back: the richest of a squad goes to a station once one is out. With enemy mechs about and
 // $15,000, a bot buys the anti-mech suit instead of a mech, and fights in it (`Bot.swift`): the uzi at people, the
 // rocket pistol and the grapple at mechs.
@@ -59,6 +64,10 @@ extension BotBrain {
         royaleMind.hurt -= dt
         let guns = m.features.contains(.cannon) || m.features.contains(.rockets)
         let sword = m.features.contains(.sword)
+        let anvil = m.isAnvil
+        // How far it can strike in front with the sword (the ANVIL's punch).
+        let melee: Float = anvil ? Mech.punchReach : Mech.swordReach
+        let meleeArc: Float = anvil ? Mech.punchArc : Mech.swordArc
         let me2 = float2(m.pos.x, m.pos.z)
         let foe: Soldier? = hasLOS && target?.alive == true ? target : nil
         if foe == nil { mind.tracked = nil }
@@ -68,7 +77,7 @@ extension BotBrain {
         // not too close; after someone seen or heard; near the person playing; otherwise about the ring.
         var goal: float3?
         if let r = g.royale {
-            let runTime = Swift.max(0, length(me2 - r.nextCenter) - r.nextRadius * 0.85) / Mech.walkSpeed
+            let runTime = Swift.max(0, length(me2 - r.nextCenter) - r.nextRadius * 0.85) / m.spec.walkSpeed
             let arrival = r.edgeArrival(me2)
             if runTime > 0 && (arrival < 1 || runTime + 15 > arrival) {
                 let dir = normalize(r.nextCenter - me2 + float2(0.001, 0))
@@ -95,9 +104,10 @@ extension BotBrain {
             } else if !guns {
                 // The sword or its feet: right up to them.
                 if d > 5 { goal = t.pos }
-            } else if d > 110 {
+            } else if d > (anvil ? 70 : 110) {
+                // In range: the ANVIL, a brawler, wants to be closer.
                 goal = t.pos
-            } else if d < 26 && !(sword && d < Mech.swordReach) {
+            } else if d < (anvil ? 16 : 26) && !(sword && d < melee) {
                 let away = float2(m.pos.x - t.pos.x, m.pos.z - t.pos.z)
                 let dir = length(away) > 0.1 ? normalize(away) : float2(1, 0)
                 goal = m.pos + float3(dir.x, 0, dir.y) * 30
@@ -158,8 +168,18 @@ extension BotBrain {
         let right = float2(cos(aimYaw), -sin(aimYaw))
         if let t = foe {
             // On a mech, its hull; on someone on foot, their chest.
-            let point = g.mech(piloting: t).map { $0.shownPos + float3(0, Mech.hipHeight + Mech.waist + 0.9 * Mech.size, 0) } ?? t.chest
+            let theirs = g.mech(piloting: t)
+            var point = theirs.map { $0.shownPos + float3(0, $0.spec.hipHeight + $0.spec.waist + 0.9 * Mech.size, 0) } ?? t.chest
             let d = length(point - m.pos)
+            // The ANVIL's plasma bolts take time to fly: ahead of where they're going, by how far they'll go while one
+            // flies there (twice, the second time to where they'll be).
+            if anvil && m.features.contains(.cannon) {
+                let v = theirs?.vel ?? t.vel
+                let from = m.gunMuzzle(g.pose(of: m))
+                var lead = point
+                for _ in 0..<2 { lead = point + float3(v.x, v.y * 0.3, v.z) * (length(lead - from) / Mech.plasmaSpeed) }
+                point = lead
+            }
             // As steady as it is on foot at range in a royale: the cockpit is a steady seat, and the cannon scatters
             // its own shells.
             aimErrT -= dt
@@ -189,7 +209,13 @@ extension BotBrain {
                 mind.burstOn.toggle()
                 mind.burstT = mind.burstOn ? randf(2.0, 3.5) : randf(0.4, 0.8)
             }
-            cmd.fire = onTarget && d < 260 && mind.burstOn && !m.overheated && m.heat < 0.85 && m.features.contains(.cannon)
+            if anvil {
+                // The plasma cannons in bursts, resting before they're too hot to fire.
+                cmd.fire = onTarget && d < 200 && mind.burstOn && m.venting <= 0 && m.heat < 0.9 && m.features.contains(.cannon)
+                if m.heat >= 0.9 { mind.burstOn = false; mind.burstT = randf(0.6, 1.0) }
+            } else {
+                cmd.fire = onTarget && d < 260 && mind.burstOn && !m.overheated && m.heat < 0.85 && m.features.contains(.cannon)
+            }
             // Rockets: into a mech whenever they're loaded, into people now and then.
             if onTarget && m.features.contains(.rockets) && m.rocketCool <= 0 && m.salvoLeft == 0 && mind.rocketT <= 0 && d > 18 && d < 220 {
                 mind.rocketT = randf(1.5, 3)
@@ -200,10 +226,10 @@ extension BotBrain {
                 mind.strafeT = randf(1.5, 3)
                 mind.strafe = -mind.strafe
             }
-            // In reach of the sword, and in front: cut.
+            // In reach of the sword (the punch), and in front: cut.
             let flatD = flat(t.pos)
-            if sword && mind.swordT <= 0 && m.swingT <= 0 && m.swingCool <= 0 && flatD < Mech.swordReach * 0.85
-                && abs(wrapAngle(atan2(-(t.pos.x - m.pos.x), -(t.pos.z - m.pos.z)) - m.yaw)) < Mech.swordArc * 0.6 {
+            if sword && mind.swordT <= 0 && m.swingT <= 0 && m.swingCool <= 0 && flatD < melee * 0.85
+                && abs(wrapAngle(atan2(-(t.pos.x - m.pos.x), -(t.pos.z - m.pos.z)) - m.yaw)) < meleeArc * 0.6 {
                 cmd.drop = true
                 mind.swordT = 0.3
             }
@@ -227,6 +253,8 @@ extension BotBrain {
         } else if heardAge < 4, let h = heardPos {
             turn(toYaw: Mech.aim(at: h, from: m, yaw: aimYaw).yaw, toPitch: -0.05, dt: dt, rate: 3)
         }
+        // Nobody in sight and the ANVIL's cannons hot: vent them now, rather than in the next fight.
+        if anvil && foe == nil && m.heat > 0.45 && m.venting <= 0 && m.features.contains(.cannon) { cmd.reload = true }
         if length_squared(move) > 1e-4 {
             let f = float2(-sin(aimYaw), -cos(aimYaw))
             cmd.forward = dot(move, f)
@@ -251,10 +279,10 @@ extension BotBrain {
         let keep = g.buyBackOpen && !g.buyBackChoices(for: me).isEmpty ? Royale.buyBackPrice : 0
         let order: [Mech.Features] = [.cannon, .armor, .rockets, .boost, .sword]
         guard let next = order.first(where: { !m.features.contains($0) }),
-              let price = Mech.Features.shop.first(where: { $0.feature == next })?.price, me.money >= price + keep,
+              let price = m.spec.shop.first(where: { $0.feature == next })?.price, me.money >= price + keep,
               let st = g.royale?.stations.filter({ length(float2($0.pos.x - m.pos.x, $0.pos.z - m.pos.z)) < 400 })
                 .min(by: { length($0.pos - m.pos) < length($1.pos - m.pos) }) else { return nil }
-        return (st, RoyaleShopItem.item(for: next).rawValue)
+        return (st, RoyaleShopItem.item(for: next, kind: m.kind).rawValue)
     }
 
     /// Which way to walk a mech toward a goal: along a path over the mechs' own map, or straight at it.
@@ -315,12 +343,17 @@ extension BotBrain {
            let st = nearestStation(g, within: 700) {
             return (st, RoyaleShopItem.antiMechSuit.rawValue)
         }
-        if g.royaleRules.mechs, !me.kit.suit, g.canBuyMech(me), me.money >= Mech.price + keep, let st = nearestStation(g, within: 700) {
-            return (st, RoyaleShopItem.mech.rawValue)
+        // A mech of its own: the ANVIL for those who'd rather have it (saving the more for it), otherwise the first.
+        let kind = wantsAnvil ? Mech.Kind.anvil : .standard
+        if g.royaleRules.mechs, !me.kit.suit, g.canBuyMech(me), me.money >= kind.spec.price + keep, let st = nearestStation(g, within: 700) {
+            return (st, (kind == .anvil ? RoyaleShopItem.anvil : RoyaleShopItem.mech).rawValue)
         }
         // Or a scope for its FAL (`BotRoyale.swift`).
         return scopeTrip(g, keep: keep)
     }
+
+    /// Whether this bot would rather have the ANVIL than the first mech: a third of them, by their number.
+    var wantsAnvil: Bool { me.id % 3 == 1 }
 
     private func nearestStation(_ g: Game, within reach: Float) -> BuyStation? {
         g.royale?.stations.filter { length(float2($0.pos.x - me.pos.x, $0.pos.z - me.pos.z)) < reach }
@@ -334,10 +367,10 @@ extension BotBrain {
         // Its own mech standing empty: back in.
         if let m = g.ownMech(me), m.landed, m.pilot == nil, length(m.pos - me.pos) < 250 {
             let d = length(float2(m.pos.x - me.pos.x, m.pos.z - me.pos.z))
-            if d < Mech.reach * 0.7 {
+            if d < m.spec.reach * 0.7 {
                 cmd.use = mind.usePulse
                 note("mech-board", dt)
-                return (nil, m.pos + float3(0, Mech.hipHeight, 0), true)
+                return (nil, m.pos + float3(0, m.spec.hipHeight, 0), true)
             }
             note("mech-walk", dt)
             mind.exactGoal = false

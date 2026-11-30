@@ -311,7 +311,9 @@ final class HUD {
         if spectate.mode == .firstPerson, let s = spectate.subject {
             drawAim(ui, for: s)
         }
-        let change = "\(inputName(.spectateView)): \(spectate.mode.next.title.lowercased())"
+        // The knife's key (V) changes the view too, as V always did: it is the one shown, the view's own key if it has none.
+        let viewKey = inputName(.melee) == "-" ? inputName(.spectateView) : inputName(.melee)
+        let change = "\(viewKey): \(spectate.mode.next.title.lowercased())"
         // Through someone's eyes, a neighbour's view can look much the same: say clearly that it changed.
         if spectate.subject !== cueSubject {
             cueSubject = spectate.subject
@@ -1171,14 +1173,22 @@ final class HUD {
         for e in game.killFeed {
             let a = saturate((7 - e.age) * 2)
             let tag = e.knock ? (e.headshot ? "  ^HS^ DOWN  " : "  DOWN  ") : e.headshot ? "  ^HS^ " : "  > "
-            let weapon = e.killer.isEmpty ? "\(e.weapon)  > " : "\(e.weapon)\(tag)"
-            let totalW = ui.measure(e.killer + " ", size: 18) + ui.measure(weapon, size: 15) + ui.measure(e.victim, size: 18)
+            // A knife is drawn, not named.
+            let knife = e.weapon == Knife.name
+            let named = knife ? "" : e.weapon
+            let weapon = e.killer.isEmpty ? "\(named)  > " : "\(named)\(tag)"
+            let icon: Float = knife ? HUD.knifeIconWidth : 0
+            let totalW = ui.measure(e.killer + " ", size: 18) + icon + ui.measure(weapon, size: 15) + ui.measure(e.victim, size: 18)
             let x = right - totalW
             ui.rect(x - 10, y - 2, totalW + 20, 26, float4(0, 0, 0, 0.5 * a))
             var pen = x
             if !e.killer.isEmpty {
                 ui.text(e.killer, pen, y, size: 18, color: e.killerTeam.color * float4(1, 1, 1, a))
                 pen += ui.measure(e.killer + " ", size: 18)
+            }
+            if knife {
+                drawKnifeIcon(ui, x: pen, y: y + 4, color: float4(1, 1, 1, 0.9 * a))
+                pen += icon
             }
             ui.text(weapon, pen, y + 3, size: 15, color: float4(1, 1, 1, 0.75 * a))
             pen += ui.measure(weapon, size: 15)

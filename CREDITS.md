@@ -68,6 +68,12 @@ The two anti-mech shoulder weapons and their rounds (`Assets/models/rocket_launc
 sight, a six-shot revolver 40 mm grenade launcher with its reflex sight, the rocket and the grenade in flight) are
 original work, modelled and textured from scratch by `Tools/build_launchers.py`, and are CC0.
 
+The combat knife every soldier carries for the quick melee (`Assets/models/combat_knife/`, with
+`Assets/models/combat_knife.json` saying where its grip and point are): a 7-inch clip-point blade with a blackened finish,
+a fuller, a swedge and a bright sharpened edge, an oval steel guard, a grip of stacked leather washers and a steel pommel,
+is original work, modelled and textured from scratch (geometry, albedo, roughness/metal and normal atlases) by
+`Tools/build_knife.py`, and is CC0. Rebuild with `python3 -I Tools/build_knife.py .` (needs numpy and Pillow).
+
 The anti-mech suit and its weapons are original work, modelled and textured from scratch by `Tools/build_suit_kit.py`
 (with `Tools/suitlib.py` and `Tools/build_suit_fit.py`), and are CC0: the left-hand machine pistol (`Assets/models/uzi/`),
 the right-hand rocket pistol, its four-round drum and its rocket (`Assets/models/rocket_pistol/`,

@@ -802,9 +802,9 @@ extension Game {
         } else {
             mechGuns(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
         }
-        // The sword (the ANVIL's punch, a fist at a time), on the drop key or the swap key.
+        // The sword (the ANVIL's punch, a fist at a time), on the drop key or the swap key, or the knife's.
         m.swingCool = Swift.max(0, m.swingCool - dt)
-        if (cmd.drop || cmd.selectSlot != nil) && ready && m.features.contains(.sword) && m.swingT <= 0 && m.swingCool <= 0 {
+        if (cmd.drop || cmd.selectSlot != nil || cmd.melee) && ready && m.features.contains(.sword) && m.swingT <= 0 && m.swingCool <= 0 {
             m.swingT = dt
             if m.isAnvil { m.punchSide = 1 - m.punchSide }
             onSound?(.move(.mantle, m.pos, own: s === player))

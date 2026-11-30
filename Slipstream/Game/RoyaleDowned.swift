@@ -110,6 +110,7 @@ extension Game {
         cmd.scopeToggle = false
         cmd.grapple = false
         cmd.drop = false
+        cmd.melee = false
         cmd.crouch = true
         cmd.forward *= Royale.crawl
         cmd.strafe *= Royale.crawl

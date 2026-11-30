@@ -65,6 +65,8 @@ enum GameSound {
     case plasma(float3, own: Bool)
     case plasmaHit(float3)
     case vent(float3)
+    /// The knife: its cut through the air, and what it meets (`Knife.swift`).
+    case knife(KnifeSound, float3, own: Bool)
 }
 
 enum NetRole {
@@ -834,6 +836,7 @@ final class Game {
             cmd.firePressed = false
             cmd.use = false
             cmd.grenade = false
+            cmd.melee = false
         }
         if mode == .royale {
             // Aboard the dropship (someone playing over the network, or a client predicting): Jump leaves it, and
@@ -865,7 +868,7 @@ final class Game {
             let reviving = reviveStep(s, cmd: &cmd, dt: dt)
             move(s, cmd: cmd, dt: dt)
             if !mechs.isEmpty { pushOutOfMechs(s) }
-            if s.kit.using == nil && !reviving { weaponLogic(s, cmd: cmd, dt: dt) }
+            if s.kit.using == nil && !reviving { weaponLogic(s, cmd: cmd, dt: dt) } else if s.knifeOut { s.melee = MeleeState() }
             let pressedUse = heldUse && !s.useWasHeld && !reviving
             s.useWasHeld = heldUse
             if pressedUse { _ = royaleUse(s) }
@@ -918,6 +921,12 @@ final class Game {
         if recover > 0 || !w.automatic {
             s.recoil = s.recoil * exp(-dt * 7)
             s.heat = Swift.max(0, s.heat - dt * 0.09)
+        }
+
+        // The knife (`Knife.swift`): while it is out the hands are busy with it, and a reload waits.
+        if meleeLogic(s, cmd: cmd, dt: dt) {
+            s.triggerHeld = cmd.fire
+            return
         }
 
         // A grenade taken in hand is thrown with the trigger, like firing a gun.
@@ -1235,6 +1244,7 @@ final class Game {
         v.blind = 0
         v.deaf = 0
         v.grenadeInHand = 0
+        v.melee = MeleeState()
         // The one shot in the head hears it.
         if v === player && headshot { onSound?(.headshotDeath) }
         v.scoped = false

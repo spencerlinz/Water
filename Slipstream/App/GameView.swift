@@ -229,6 +229,8 @@ final class GameView: MTKView, MTKViewDelegate {
     private var grapplePressed = false
     /// The ping key's taps, double taps and the wheel (`PingInput.swift`).
     private let pingInput = PingInput()
+    /// The knife key, for the next command.
+    private var meleePressed = false
     private var mouseUI = float2.zero
     private var clicked = false
     private var fpsAccum: Float = 0
@@ -559,6 +561,14 @@ final class GameView: MTKView, MTKViewDelegate {
         case .fire: if !game.player.alive && !presenter.falling { presenter.spectateNext() }
         case .spectateView:
             if !game.player.alive {
+                presenter.cycleSpectateMode()
+                saveSpectateMode()
+            }
+        // The knife; dead, the spectate view, as V always did.
+        case .melee:
+            if game.player.alive {
+                meleePressed = true
+            } else if !presenter.falling {
                 presenter.cycleSpectateMode()
                 saveSpectateMode()
             }
@@ -1165,6 +1175,8 @@ final class GameView: MTKView, MTKViewDelegate {
             let f = renderFrameData
             cmd.ping = game.resolvePing(intent, by: p, eye: f.eye, dir: viewForward(yaw: f.yaw, pitch: f.pitch))
         }
+        cmd.melee = meleePressed
+        meleePressed = false
         return cmd
     }
 
@@ -2526,7 +2538,7 @@ final class GameView: MTKView, MTKViewDelegate {
         ui.text("KEYBOARD / MOUSE", tableX + actionW, ty, size: 15, color: float4(1, 1, 1, 0.6))
         ui.text("CONTROLLER", tableX + actionW + keyW + 8, ty, size: 15, color: float4(1, 1, 1, 0.6))
         ty += 24
-        // Twenty-five of them, in the room there is above BACK.
+        // As many as there are, in the room there is above BACK.
         let row: Float = Swift.min(31, (H - 50 - ty) / Float(GameAction.allCases.count))
         for action in GameAction.allCases {
             ui.text(action.title, tableX, ty + 5, size: 16)

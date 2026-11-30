@@ -333,6 +333,17 @@ final class AudioSystem {
             }()
             guard let b = buffers[name] else { return }
             if own { play2D(b, volume: volume * 0.6) } else if inEarshot(pos, range) { play3D(b, at: pos + float3(0, 0.5, 0), volume: volume) }
+        case let .knife(kind, pos, own):
+            let (name, volume, range): (String, Float, Float) = {
+                switch kind {
+                case .swing: return ("k.swing", 0.5, 18)
+                case .flesh: return ("k.flesh", 0.85, 30)
+                case .metal: return ("k.metal", 0.6, 45)
+                case .wall: return ("k.wall", 0.5, 25)
+                }
+            }()
+            guard let b = buffers[name] else { return }
+            if own { play2D(b, volume: volume * 0.8) } else if inEarshot(pos, range) { play3D(b, at: pos, volume: volume) }
         }
     }
 
@@ -670,6 +681,42 @@ final class AudioSystem {
 
     // MARK: synthesis
 
+    /// The knife: a short swish through the air that rises as the blade speeds up; the dull, wet thud of a blade going
+    /// in, with a tear of cloth on top; a bright clang off a mech or the suit; a gritty scrape off a wall.
+    private func buildKnifeSounds() {
+        var low: Float = 0, lower: Float = 0
+        buffers["k.swing"] = make(0.24) { t, _ in
+            let n = Float.random(in: -1...1)
+            let k: Float = 0.08 + 0.5 * Float(Swift.min(t / 0.12, 1))
+            low += (n - low) * k
+            lower += (low - lower) * 0.08
+            let env = Float(sin(Double.pi * Swift.min(t / 0.2, 1)))
+            return (low - lower) * env * env * 1.4
+        }
+        var wet: Float = 0
+        buffers["k.flesh"] = make(0.22) { t, _ in
+            let n = Float.random(in: -1...1)
+            wet += (n - wet) * 0.12
+            let thud = Float(sin(2 * Double.pi * (140 - 200 * t) * t) * exp(-t * 28)) * 0.7
+            let body = wet * 2.2 * Float(exp(-t * 22))
+            let tear = n * 0.35 * Float(exp(-t * 60))
+            return thud + body + tear
+        }
+        buffers["k.metal"] = make(0.5) { t, _ in
+            let w = 2 * Double.pi * t
+            let ring = sin(w * 1630) + 0.7 * sin(w * 2470) + 0.45 * sin(w * 3910) + 0.3 * sin(w * 5230)
+            return Float(ring * exp(-t * 9)) * 0.28 + Float.random(in: -1...1) * 0.5 * Float(exp(-t * 150))
+        }
+        var grit: Float = 0
+        buffers["k.wall"] = make(0.18) { t, _ in
+            let n = Float.random(in: -1...1)
+            grit += (n - grit) * 0.45
+            let rasp = grit * Float(exp(-t * 18)) * (0.6 + 0.4 * Float(sin(2 * Double.pi * 90 * t)))
+            let tick = Float(sin(2 * Double.pi * 2900 * t) * exp(-t * 70)) * 0.3
+            return rasp + tick
+        }
+    }
+
     private func make(_ seconds: Double, _ gen: (Double, Int) -> Float) -> AVAudioPCMBuffer {
         let n = Int(seconds * AudioSystem.sampleRate)
         let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n))!
@@ -863,6 +910,7 @@ final class AudioSystem {
             let f = t < 0.08 ? 1400.0 : 2100.0
             return Float(sin(2 * .pi * f * t) * exp(-(t < 0.08 ? t : t - 0.08) * 26)) * 0.5
         }
+        buildKnifeSounds()
         func click(_ t: Double, at: Double, _ freq: Double, _ gain: Float) -> Float {
             guard t >= at else { return 0 }
             let x = t - at

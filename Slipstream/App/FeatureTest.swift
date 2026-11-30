@@ -905,15 +905,15 @@ enum FeatureTest {
 
         // Controls saved by an older version ------------------------------------------------------
         var older = ControlSettings()
-        older.keyboard["spectateView"] = nil
-        older.pad["spectateView"] = nil
+        older.keyboard["melee"] = nil
+        older.pad["melee"] = nil
         older.addMissingDefaults()
-        check("old saved controls get the new action's keys", older.keyboardCode(.spectateView) == ControlSettings.defaultKeyboard["spectateView"] && older.padCode(.spectateView) == ControlSettings.defaultPad["spectateView"])
+        check("old saved controls get the new action's keys", older.keyboardCode(.melee) == ControlSettings.defaultKeyboard["melee"] && older.padCode(.melee) == ControlSettings.defaultPad["melee"])
         var rebound = ControlSettings()
-        rebound.keyboard["spectateView"] = nil
-        rebound.keyboard["reload"] = ControlSettings.defaultKeyboard["spectateView"]
+        rebound.keyboard["melee"] = nil
+        rebound.keyboard["reload"] = ControlSettings.defaultKeyboard["melee"]
         rebound.addMissingDefaults()
-        check("but never take a key the player has used", rebound.keyboardCode(.spectateView) == -1 && rebound.keyboardCode(.reload) == ControlSettings.defaultKeyboard["spectateView"])
+        check("but never take a key the player has used", rebound.keyboardCode(.melee) == -1 && rebound.keyboardCode(.reload) == ControlSettings.defaultKeyboard["melee"])
         // The number keys: 1 the sidearm, 2 the main gun, 3 a frag, 4 a flashbang.
         let fresh = ControlSettings()
         check("1 is the pistol, 2 the gun, 3 the frag and 4 the flashbang", fresh.keyboardCode(.sidearm) == kVK_ANSI_1 && fresh.keyboardCode(.primary) == kVK_ANSI_2

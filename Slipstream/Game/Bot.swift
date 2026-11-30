@@ -691,6 +691,8 @@ final class BotBrain {
                                  m.localReached ? 1 : 0, me.onGround ? 1 : 0, desiredMove.x, desiredMove.y, hasLOS ? 1 : 0)
                           + String(format: " nearest %.1f", game.soldiers.filter { $0 !== me && $0.alive && !$0.kit.aboard }.map { length($0.pos - me.pos) }.min() ?? 99))
                 }
+                // Over and over at one spot: close the way it can't take (`noteJam`).
+                if game.mode == .royale { noteJam(game) }
                 // Sidestep and jump, then re-plan.
                 let a = randf(0, 2 * .pi)
                 unstickDir = float2(cos(a), sin(a))

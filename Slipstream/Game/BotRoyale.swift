@@ -51,6 +51,12 @@ struct RoyaleMind {
     /// A trip to a buy station (`BotMech.swift`): how long it has been going, and how long before trying another.
     var shopT: Float = 0
     var shopPause: Float = 0
+    /// Stuck at the same spot again and again (`noteJam`): where, how many times running, and the points of the fine
+    /// path it couldn't get to from there (a gap the fine map leaves open that a body doesn't fit, a little under its
+    /// width between a shelf and a crate), with when, kept out of for a while.
+    var stuckAt: float3?
+    var stuckRun = 0
+    var jammed: [(pos: float3, at: Float)] = []
 }
 
 extension BotBrain {
@@ -531,6 +537,28 @@ extension BotBrain {
 
     // MARK: getting about the city
 
+    /// How long a point it couldn't get to stays closed to it.
+    static let jamMemory: Float = 90
+
+    /// Stuck again (`checkStuck`): the third time running at the same spot, the next point of its fine path that it
+    /// can't get to is closed to it, so the next fine path goes another way, or finds there is none and it gives the
+    /// goal up. Sidestepping and jumping get it past most things; this is for the gap the fine map says it fits.
+    func noteJam(_ g: Game) {
+        guard let r = g.royale else { return }
+        if let last = royaleMind.stuckAt, length(last - me.pos) < 0.6 { royaleMind.stuckRun += 1 } else { royaleMind.stuckRun = 1 }
+        royaleMind.stuckAt = me.pos
+        guard royaleMind.stuckRun >= 3 else { return }
+        let m = royaleMind
+        let me2 = float2(me.pos.x, me.pos.z)
+        guard m.localIndex < m.local.count,
+              let next = m.local[m.localIndex...].first(where: { length(float2($0.pos.x, $0.pos.z) - me2) >= 0.3 }),
+              length(float2(next.pos.x, next.pos.z) - me2) < 1.5 else { return }
+        royaleMind.jammed.removeAll { r.time - $0.at > BotBrain.jamMemory }
+        royaleMind.jammed.append((next.pos, r.time))
+        if royaleMind.jammed.count > 8 { royaleMind.jammed.removeFirst() }
+        royaleMind.stuckRun = 0
+    }
+
     /// The way to a goal: the coarse grid's path across the city, and the fine map round the bot for the next stretch
     /// of it (doorways, steps, furniture). Feelers only when there's no fine path.
     func royaleSteer(to goal: float3, game g: Game, dt: Float) -> float2 {
@@ -584,7 +612,9 @@ extension BotBrain {
             let t2 = float2(target.x, target.z)
             let exact = final && m.exactGoal
             let ty = exact ? target.y : me.pos.y
-            r.local.build(world: g.world, centre: (me2 + t2) * 0.5, low: Swift.min(me.pos.y, ty) - 2, high: Swift.max(me.pos.y, ty) + 2)
+            m.jammed.removeAll { r.time - $0.at > BotBrain.jamMemory }
+            r.local.build(world: g.world, centre: (me2 + t2) * 0.5, low: Swift.min(me.pos.y, ty) - 2, high: Swift.max(me.pos.y, ty) + 2,
+                          closed: m.jammed.map(\.pos))
             let found = r.local.findPath(from: me.pos, to: target, anyLevel: !exact)
             m.local = found?.steps ?? []
             m.localReached = found?.reached ?? false

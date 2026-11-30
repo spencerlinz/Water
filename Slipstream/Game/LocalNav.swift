@@ -119,7 +119,9 @@ final class LocalNav {
     private(set) var buildWorst: Double = 0
     private(set) var buildTotal: Double = 0
 
-    func build(world: World, centre c: float2, low: Float, high: Float) {
+    /// `closed`: points this bot has found it can't get to although the map says it can (`RoyaleMind.jammed`), each
+    /// kept out of as though a post stood there.
+    func build(world: World, centre c: float2, low: Float, high: Float, closed: [float3] = []) {
         let t0 = CACurrentMediaTime()
         defer {
             let dt = CACurrentMediaTime() - t0
@@ -176,6 +178,12 @@ final class LocalNav {
             b.min.z -= LocalNav.body
             b.max.x += LocalNav.body
             b.max.z += LocalNav.body
+            if b.min.x < x1 && b.max.x > mx && b.min.z < z1 && b.max.z > mz { boxes.append(b) }
+        }
+        // A post at each closed point, grown like the rest: its square and no more, from knee height to over a head.
+        for q in closed {
+            let r: Float = 0.06 + LocalNav.body
+            let b = AABB(min: float3(q.x - r, q.y + 0.25, q.z - r), max: float3(q.x + r, q.y + 1.9, q.z + r))
             if b.min.x < x1 && b.max.x > mx && b.min.z < z1 && b.max.z > mz { boxes.append(b) }
         }
         // The squares a box covers: those whose centres are inside it, or, across a box thinner than a square, all it

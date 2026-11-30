@@ -41,6 +41,7 @@ bundle id (`com.spencerlinz.Slipstream`), separate from Strike's. LAN games use 
 | Action | Keyboard / mouse |
 | --- | --- |
 | Fire / scope | Left click / F |
+| Knife (quick melee; press again to cut back; LB on a controller) | V |
 | Reload | R |
 | Pick up (guns, plates), ride a zip line, use a jump tower | E |
 | Main gun / sidearm / frag | 2 / 1 / 3 |

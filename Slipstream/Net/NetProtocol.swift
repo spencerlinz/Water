@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 41
+    static let version: UInt8 = 45
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -175,6 +175,8 @@ struct NetCommand: Equatable {
         static let flash = Buttons(rawValue: 512)
         /// The anti-mech suit's grapple: fired, or let go of.
         static let grapple = Buttons(rawValue: 1024)
+        /// The knife (`Knife.swift`), pressed. A high bit, clear of the next ones taken in order.
+        static let melee = Buttons(rawValue: 1 << 14)
     }
 
     var seq: UInt32 = 0
@@ -755,6 +757,10 @@ enum NetEvent: Equatable {
     case carBlown(prop: UInt32, pos: float3)
     /// A hole blown through a building's wall (tag 41).
     case wallHole(WallHole)
+    /// The knife (`Knife.swift`): someone started a slash (`MeleeState.code`: backhand, chained), tag 65; and where a
+    /// blade struck something and what (`KnifeSound`: flesh, metal or a wall), tag 66.
+    case melee(soldier: UInt8, swing: UInt8)
+    case knifeHit(pos: float3, dir: float3, kind: UInt8)
 
     func encode(_ w: inout ByteWriter) {
         switch self {
@@ -840,6 +846,10 @@ enum NetEvent: Equatable {
             w.u8(40); w.u32(prop); w.vec(pos)
         case let .wallHole(h):
             w.u8(41); h.encode(&w)
+        case let .melee(s, swing):
+            w.u8(65); w.u8(s); w.u8(swing)
+        case let .knifeHit(pos, dir, kind):
+            w.u8(66); w.vec(pos); w.vec(dir); w.u8(kind)
         }
     }
 
@@ -937,6 +947,12 @@ enum NetEvent: Equatable {
             self = .carBlown(prop: i, pos: p)
         case 41:
             self = .wallHole(WallHole(&r))
+        case 65:
+            let s = r.u8(), swing = r.u8()
+            self = .melee(soldier: s, swing: swing)
+        case 66:
+            let p = r.vec(), d = r.vec(), k = r.u8()
+            self = .knifeHit(pos: p, dir: d, kind: k)
         default: return nil
         }
         if !r.ok { return nil }

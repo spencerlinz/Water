@@ -568,6 +568,8 @@ final class BotBrain {
                 desiredMove = followPath(to: t.pos, game: g, dt: dt)
             }
         }
+        // Up close, the knife, when it is the better choice (`Knife.swift`).
+        _ = knifeChoice(g, t, cmd: &cmd, desiredMove: &desiredMove)
     }
 
     /// Which way to run from the nearest grenade close enough to matter, once it has had a moment to notice it.

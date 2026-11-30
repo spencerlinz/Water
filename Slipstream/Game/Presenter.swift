@@ -73,8 +73,11 @@ struct SoldierAnim {
     var hairPos: [float3] = []
     var hairPrev: [float3] = []
     var hairHeld: float3?
+    /// The knife in the off hand as last posed, in the body's own space, while a slash shows it (`PresenterKnife.swift`).
+    var knife: float4x4?
 
     mutating func reset() {
+        knife = nil
         hairPos = []
         hairPrev = []
         hairHeld = nil
@@ -156,6 +159,8 @@ final class Presenter {
     lazy var mechLook = MechLook.load(renderer.models)
     /// The anti-mech suit's parts (`PresenterSuit.swift`), whatever of them has been made.
     lazy var suitLook = SuitLook.load(renderer.models, rig: rig, weaponModels: weaponModels)
+    /// The knife's model and the fist that holds it (`PresenterKnife.swift`), worked out once.
+    lazy var knifeKit = makeKnifeKit()
     /// The suit's two fists closed on their grips, worked out once.
     lazy var suitHands = (left: closedHand("Left", shape: suitLook.uzi.hold.shape), right: closedHand("Right", shape: suitLook.rocketPistol.hold.shape))
     /// The third-person view's pivot height, eased over steps.
@@ -431,6 +436,8 @@ final class Presenter {
         for k in WeaponKind.allCases {
             weaponModels.append(renderer.models.model(WeaponDef.def(k).model))
         }
+        // The knife too, so the first slash doesn't wait on it (`PresenterKnife.swift`).
+        _ = renderer.models.model(Knife.model)
         vmPose = rig.restPose
         vmGlobals = [float4x4](repeating: .identity, count: rig.jointCount)
         vmPalette = vmGlobals
@@ -748,6 +755,8 @@ final class Presenter {
             groundDrop = Swift.max(0, -Swift.min(gL, gR))
         }
 
+        // A knife's slash (`PresenterKnife.swift`): the chest turns into it, and leans and dips as the blade comes through.
+        let cut = s.knifeOut && !s.kit.suit ? KnifeSlash.frame(s.melee) : SlashFrame()
         // Lean into speeding up, slowing down and turning, and forward when running.
         let accel = (horizontal - s.anim.lastVel) / Swift.max(dt, 1e-3)
         s.anim.lastVel = horizontal
@@ -756,9 +765,10 @@ final class Presenter {
         let leanSide = simd_clamp(dot(s.anim.accel, rgt) * 0.006, -0.09, 0.09) * (1 - skyW)
         // Leaning back into a slide, in over a ledge, flat out face down in a skydive, forward to swim.
         leanForward = leanForward * (1 - skyW) - slideW * 0.55 + mantleW * (0.25 + 0.3 * smoothstep(0.4, 0.8, mantleU)) + skyW * 1.35 + swimW * 0.7
+        leanForward += cut.lean
 
         // Drop the hips for a crouch, a landing or a lower foot, lean, and fold the legs back onto their targets.
-        var drop = Swift.max(0, s.crouch * 0.46 - crouchedBy) + landing + groundDrop
+        var drop = Swift.max(0, s.crouch * 0.46 - crouchedBy) + landing + groundDrop + cut.dip
         // A slide sits low, its hips nearly on the ground.
         drop += slideW * Swift.max(0, pose.t[a.hips].y - drop - 0.44)
         // A skydiver lies level about the middle of their box.
@@ -809,7 +819,7 @@ final class Presenter {
         let aimPitch = s.pitch + kickAngle
         // In the suit, square on behind both guns.
         let suited = s.kit.suit
-        let blade = suited ? 0 : Presenter.stanceBlade(s.heldWeapon)
+        let blade = (suited ? 0 : Presenter.stanceBlade(s.heldWeapon)) + cut.twist
         // Aimed with a long gun, the chest leans in over it a little more.
         // (A crouch is bent over already.)
         let aimLean = s.heldWeapon.isHandgun || suited ? 0 : -0.07 * s.anim.aimShown * (1 - s.crouch)
@@ -842,6 +852,7 @@ final class Presenter {
         // Arms: the gun is held out from the shoulders along the aim line, hands solved onto it.
         let gun = gunModelSpace(s, globals: s.anim.globals)
         let w = s.heldWeapon
+        s.anim.knife = nil
         if skyW < 0.5 && suited {
             let kicks = (left: s.anim.fireKick, right: s.anim.rocketKick)
             let guns = holdSuitGuns(pitch: s.pitch, kick: kicks, pose: &pose, globals: &s.anim.globals)
@@ -850,6 +861,7 @@ final class Presenter {
         } else if skyW < 0.5 {
             holdWeapon(w, gun: gun, leftPole: float3(-0.3, -1, -0.8), rightPole: float3(-0.3, -1, 0.8),
                        grasp: length_squared(s.pos - shownEye) < 30 * 30, pose: &pose, globals: &s.anim.globals)
+            if cut.weight > 0 { s.anim.knife = knifeArm(cut, aim: knifeAim(s), firstPerson: false, pose: &pose, globals: &s.anim.globals) }
         } else {
             // Skydiving: the gun is put away and the arms spread, elbows bent, hands up by the head.
             let tilt = simd_quatf(angle: -leanForward, axis: float3(0, 0, 1))
@@ -1282,9 +1294,10 @@ final class Presenter {
     private func gunModelSpace(_ s: Soldier, globals g: [float4x4]) -> float4x4 {
         let la = g[rig.lArm].translation, ra = g[rig.rArm].translation
         let mid = (la + ra) * 0.5
-        let aim = float4x4(rotationZ: s.pitch + s.anim.fireKick * 0.06)
+        let dip = knifeGunDip(s)
+        let aim = float4x4(rotationZ: s.pitch + s.anim.fireKick * 0.06 - dip.tilt)
         let w = s.heldWeapon
-        var local = Presenter.heldGunOffset(w)
+        var local = Presenter.heldGunOffset(w) + dip.offset
         if s.reloadT > 0 {
             local += float3(-0.08, -0.12, 0)
         } else if s.drawT > 0 {
@@ -2104,6 +2117,9 @@ final class Presenter {
                     optic.visibleInScene = !isViewer
                     f.items.append(optic)
                 }
+                if let k = s.anim.knife {
+                    f.items.append(DrawItem(model: knifeKit.model, matrix: root * k, baked: baked, visibleInScene: !isViewer))
+                }
                 if s.anim.muzzleFlash > 0 && !isViewer {
                     let tip = (root * gunMS).transformPoint(w.muzzle)
                     addFlash(to: &f.particles, at: tip, size: 0.14, right: float3(view: yaw, axis: 0, pitch: pitch), up: float3(view: yaw, axis: 1, pitch: pitch))
@@ -2315,6 +2331,15 @@ final class Presenter {
             pitchTilt -= 0.7 * k
             rollTilt += 0.3 * k
         }
+        // The knife (`PresenterKnife.swift`): the gun dips down and right, out of the off hand's way.
+        let cut = s.knifeOut ? KnifeSlash.frame(s.melee, view: true) : SlashFrame()
+        if cut.gunDip > 0.001 {
+            let k = smoothstep(0, 1, cut.gunDip)
+            off += KnifeSlash.viewGunDip * k
+            pitchTilt += KnifeSlash.viewGunTurn.x * k
+            rollTilt += KnifeSlash.viewGunTurn.y * k
+            yawTilt += KnifeSlash.viewGunTurn.z * k
+        }
 
         let cam = float4x4(translation: f.eye) * float4x4(rotationY: f.yaw) * float4x4(rotationX: f.pitch)
         let local = float4x4(translation: off)
@@ -2346,10 +2371,11 @@ final class Presenter {
         // rather than running straight back along the line of sight into the eye.
         holdWeapon(w, gun: rigRoot.inverse * gunWorld, leftPole: w.viewLeftElbow, rightPole: w.viewRightElbow, firstPerson: true,
                    wristBend: w.isHandgun ? lerp(w.viewWristBend, w.kind == .pistol ? 0.75 : 0.6, e) : w.viewWristBend, pose: &vmPose, globals: &vmGlobals)
+        let knifeAt = cut.weight > 0 ? knifeArm(cut, aim: rigRoot.inverse * cam, firstPerson: true, pose: &vmPose, globals: &vmGlobals) : nil
         viewModelHands = (gunWorld, rigRoot, vmGlobals)
         // Pistols are held in both hands, the left cupped under the grip. A grenade is thrown with the right alone.
         let id = characterID(of: s)
-        if let arms = w.kind == .frag ? rig.rightArm(id: id) : rig.arms(id: id) {
+        if let arms = w.kind == .frag && cut.weight <= 0 ? rig.rightArm(id: id) : rig.arms(id: id) {
             // The character's own detailed arms: nothing else to hide, so every joint keeps its real place, and the
             // palette stays rigid for dual-quaternion skinning.
             for j in 0..<rig.jointCount { vmPalette[j] = vmGlobals[j] * rig.invBind[j] }
@@ -2357,12 +2383,14 @@ final class Presenter {
         } else {
             // The body's own mesh, with everything but the arms collapsed out of sight.
             let hidden = float4x4(translation: vmGlobals[rig.spine2].translation + float3(-0.2, -0.3, 0)) * float4x4(scale: float3(repeating: 0.0001))
-            let visibleArms = w.isHandgun ? rightArmMask : armMask
+            let visibleArms = w.isHandgun && cut.weight <= 0 ? rightArmMask : armMask
             for j in 0..<rig.jointCount {
                 vmPalette[j] = visibleArms[j] ? vmGlobals[j] * rig.invBind[j] : hidden * rig.invBind[j]
             }
             f.vmSkins.append(SkinItem(matrix: rigRoot, palette: vmPalette, outfit: outfit(for: s), baked: baked, castsShadow: false))
         }
+
+        if let k = knifeAt { f.vmItems.append(DrawItem(model: knifeKit.model, matrix: rigRoot * k, baked: baked)) }
 
         if s.anim.muzzleFlash > 0 {
             let tip = gunWorld.transformPoint(w.muzzle)

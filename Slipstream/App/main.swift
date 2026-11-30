@@ -58,6 +58,13 @@ if let i = arguments.firstIndex(of: "--mech-shots"), i + 1 < arguments.count {
     MechShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if arguments.contains("--melee-test") {
+    exit(MeleeTest.run() ? 0 : 1)
+}
+if let i = arguments.firstIndex(of: "--melee-shots"), i + 1 < arguments.count {
+    MeleeShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if arguments.contains("--mech-test") {
     exit(MechTest.run() ? 0 : 1)
 }

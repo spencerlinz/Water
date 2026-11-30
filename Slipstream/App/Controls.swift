@@ -7,6 +7,8 @@ enum GameAction: String, CaseIterable, Codable {
     /// Saved as "walk", the name it had in Strike, so bindings people chose carry over.
     case sprint = "walk"
     case fire, scope, reload, use, drop, sidearm, primary, fragSlot, flashSlot, swap, grenade, flash, buy, scores, spectateView, chat, talk
+    /// The knife, from whatever is in hand (`Knife.swift`). Dead, it changes the spectate view as well.
+    case melee
 
     var title: String {
         switch self {
@@ -34,6 +36,7 @@ enum GameAction: String, CaseIterable, Codable {
         case .spectateView: return "Change spectate view"
         case .chat: return "Chat"
         case .talk: return "Talk to your team (hold)"
+        case .melee: return "Knife (quick melee)"
         }
     }
 }
@@ -131,7 +134,9 @@ struct ControlSettings: Codable, Equatable {
         "jump": kVK_Space, "crouch": kVK_Control, "walk": kVK_Shift,
         "fire": InputCode.mouse(0), "scope": kVK_ANSI_F, "reload": kVK_ANSI_R, "use": kVK_ANSI_E, "drop": kVK_ANSI_G, "grenade": kVK_ANSI_T, "flash": kVK_ANSI_X,
         "swap": kVK_ANSI_Q, "sidearm": kVK_ANSI_1, "primary": kVK_ANSI_2, "fragSlot": kVK_ANSI_3, "flashSlot": kVK_ANSI_4, "buy": kVK_ANSI_B, "scores": kVK_Tab,
-        "spectateView": kVK_ANSI_V, "chat": kVK_ANSI_Y, "talk": kVK_ANSI_C,
+        "spectateView": kVK_ANSI_N, "chat": kVK_ANSI_Y, "talk": kVK_ANSI_C,
+        // V is the knife, and dead it changes the spectate view as it always did (N does too).
+        "melee": kVK_ANSI_V,
     ]
 
     /// Movement and aim are on the sticks, so the movement actions have no controller button by default.
@@ -139,7 +144,8 @@ struct ControlSettings: Codable, Equatable {
         "jump": InputCode.pad(.a), "crouch": InputCode.pad(.b), "walk": InputCode.pad(.leftStick),
         "fire": InputCode.pad(.rightTrigger), "scope": InputCode.pad(.leftTrigger), "reload": InputCode.pad(.x), "use": InputCode.pad(.rightBumper),
         "drop": InputCode.pad(.dpadDown), "grenade": InputCode.pad(.rightStick), "swap": InputCode.pad(.y), "primary": InputCode.pad(.dpadLeft), "sidearm": InputCode.pad(.dpadRight),
-        "buy": InputCode.pad(.dpadUp), "scores": InputCode.pad(.view), "spectateView": InputCode.pad(.leftBumper),
+        "buy": InputCode.pad(.dpadUp), "scores": InputCode.pad(.view),
+        "melee": InputCode.pad(.leftBumper),
     ]
 
     private static let key = "controlSettings"
@@ -153,17 +159,26 @@ struct ControlSettings: Codable, Equatable {
     }
 
     /// Which arrangement of the number keys these settings were saved under. 2: 1 the sidearm, 2 the main gun, 3 a
-    /// frag, 4 a flashbang.
+    /// frag, 4 a flashbang. 3: V (LB) the knife, which changes the spectate view as well.
     var layout: Int? = ControlSettings.currentLayout
-    static let currentLayout = 2
+    static let currentLayout = 3
 
     /// Settings saved when 1 was the main gun and 2 the sidearm, and never changed from that, take the new order.
     /// Anyone who chose their own keys keeps them.
     mutating func bringUpToDate() {
         guard (layout ?? 1) < ControlSettings.currentLayout else { return }
-        if keyboard["primary"] == kVK_ANSI_1 && keyboard["sidearm"] == kVK_ANSI_2 {
+        if (layout ?? 1) < 2 && keyboard["primary"] == kVK_ANSI_1 && keyboard["sidearm"] == kVK_ANSI_2 {
             keyboard["primary"] = kVK_ANSI_2
             keyboard["sidearm"] = kVK_ANSI_1
+        }
+        // The spectate view's old keys go to the knife, which still changes the view while dead; the view gets N.
+        if keyboard["melee"] == nil && keyboard["spectateView"] == kVK_ANSI_V {
+            keyboard["spectateView"] = keyboard.values.contains(kVK_ANSI_N) ? nil : kVK_ANSI_N
+            keyboard["melee"] = kVK_ANSI_V
+        }
+        if pad["melee"] == nil && pad["spectateView"] == InputCode.pad(.leftBumper) {
+            pad["spectateView"] = nil
+            pad["melee"] = InputCode.pad(.leftBumper)
         }
         layout = ControlSettings.currentLayout
     }

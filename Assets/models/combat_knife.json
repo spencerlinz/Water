@@ -1,0 +1,30 @@
+{
+  "note": "Combat knife (Tools/build_knife.py), in the loaded model's space (the loader centres X and Z and stands it on y = 0). The blade runs along +X, spine up (+Y), edge down (-Y). grip: the middle of where the hand closes; tip: the point; guard: the middle of the guard; pommel: the end of the tang nut; edge: the middle of the straight edge.",
+  "model": "combat_knife",
+  "grip": [
+    -0.0733,
+    0.036,
+    0.0
+  ],
+  "tip": [
+    0.1567,
+    0.0345,
+    0.0
+  ],
+  "guard": [
+    -0.02355,
+    0.031,
+    0.0
+  ],
+  "pommel": [
+    -0.1567,
+    0.036,
+    0.0
+  ],
+  "edge": [
+    0.0387,
+    0.0125,
+    0.0
+  ],
+  "length": 0.3134
+}

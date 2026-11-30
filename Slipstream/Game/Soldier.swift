@@ -448,6 +448,11 @@ struct UserCmd {
     var heal: Int? = nil
     /// In the anti-mech suit: fire the grapple, or let go of it (the swap key, pressed). See `SuitMovement.swift`.
     var grapple = false
+    /// The knife (pressed): a slash, or the next one after it (`Knife.swift`).
+    var melee = false
+    /// Not input: the push toward someone a slash gave while this command was played, kept so the client's prediction
+    /// replays it (`Game.replayMove`). Never sent.
+    var lunge: float3? = nil
 }
 
 /// A piece of a soldier that bullets hit: a capsule, or a ball where the ends meet, in the soldier's own space (x
@@ -610,6 +615,8 @@ final class Soldier {
     var bank: Int?
     /// Time left in a throw: pin out, arm back. The grenade leaves the hand when this runs out.
     var throwT: Float = 0
+    /// The knife's slash under way, if any (`Knife.swift`).
+    var melee = MeleeState()
     /// Where a bot means its next throw to land. A person's goes where they are looking.
     var grenadeTarget: float3?
     /// A soldier can drop their sidearm while they have a primary. `sidearm` then only remembers the last one.
@@ -803,6 +810,7 @@ final class Soldier {
         lastHitFrom = nil
         hurtFlash = 0
         throwT = 0
+        melee = MeleeState()
         grenadeTarget = nil
         slot = primary != nil ? 0 : 1
         let side = WeaponDef.def(sidearm)

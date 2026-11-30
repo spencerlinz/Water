@@ -1060,6 +1060,7 @@ extension UserCmd {
         grenade = b.contains(.grenade)
         flash = b.contains(.flash)
         grapple = b.contains(.grapple)
+        melee = b.contains(.melee)
         selectSlot = n.selectSlot >= 0 ? Int(n.selectSlot) : nil
         heal = n.heal >= 0 ? Int(n.heal) : nil
     }
@@ -1087,6 +1088,7 @@ extension NetCommand {
         if c.grenade { b.insert(.grenade) }
         if c.flash { b.insert(.flash) }
         if c.grapple { b.insert(.grapple) }
+        if c.melee { b.insert(.melee) }
         buttons = b.rawValue
         selectSlot = Int8(c.selectSlot ?? -1)
         heal = Int8(clamping: c.heal ?? -1)
@@ -1190,6 +1192,7 @@ extension Soldier {
         alive = st.flags & SoldierState.flagAlive != 0
         if alive && !wasAlive {
             anim.reset()
+            melee = MeleeState()
             pos = st.pos
         }
         hasBomb = st.flags & SoldierState.flagBomb != 0
@@ -1474,6 +1477,7 @@ extension Game {
             s.blind = Swift.max(0, s.blind - dt)
             s.deaf = Swift.max(0, s.deaf - dt)
         }
+        stepOthersMelee(dt: dt)
         switch phase {
         case .freeze, .ended:
             phaseTime = Swift.max(0, phaseTime - dt)
@@ -1500,6 +1504,9 @@ extension Game {
             return
         }
         simulate(s, cmd: &cmd, dt: dt)
+        // A knife's lunge is kept with the command, for the replay to give it again.
+        cmd.lunge = s.melee.lunge
+        s.melee.lunge = nil
     }
 
     /// Replays one command's movement during reconciliation: no sounds and no weapon logic.
@@ -1508,6 +1515,7 @@ extension Game {
         s.yaw = cmd.yaw
         s.pitch = cmd.pitch
         move(s, cmd: cmd, dt: dt)
+        if let push = cmd.lunge { s.vel += push }
     }
 
     func applyNetEvent(_ e: NetEvent, you: Int) {
@@ -1592,6 +1600,11 @@ extension Game {
             if prop < UInt32(Int32.max), wreckCar(Int32(prop)) != nil { presentCarBlast(at: pos, stomped: false) }
         case let .wallHole(h):
             if applyHole(h) { presentHole(h) }
+        case let .melee(id, swing):
+            // The player's own slashes are already under way here.
+            if Int(id) != you, let s = soldier(id), s.alive { showSlash(s, code: swing) }
+        case let .knifeHit(pos, dir, kind):
+            presentKnifeHit(at: pos, dir: dir, kind: KnifeSound(rawValue: kind) ?? .flesh)
         case let .blinded(id, tenths):
             // The host works out who a flashbang caught. This player's own screen is what it is for.
             if Int(id) == you, let me = player, me.alive { me.blind = Swift.max(me.blind, Float(tenths) / 10) }

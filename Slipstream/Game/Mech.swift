@@ -671,9 +671,9 @@ extension Game {
                 fireRocket(s, m, p)
             }
         }
-        // The sword, on the drop key or the swap key.
+        // The sword, on the drop key or the swap key, or the knife's.
         m.swingCool = Swift.max(0, m.swingCool - dt)
-        if (cmd.drop || cmd.selectSlot != nil) && ready && m.features.contains(.sword) && m.swingT <= 0 && m.swingCool <= 0 {
+        if (cmd.drop || cmd.selectSlot != nil || cmd.melee) && ready && m.features.contains(.sword) && m.swingT <= 0 && m.swingCool <= 0 {
             m.swingT = dt
             onSound?(.move(.mantle, m.pos, own: s === player))
         } else if m.swingT > 0 {

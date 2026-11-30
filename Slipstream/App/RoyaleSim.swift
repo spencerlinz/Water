@@ -37,6 +37,10 @@ enum RoyaleSim {
         let t0 = CACurrentMediaTime()
         let map = GameMap(id: mapID)
         if map.royale == nil { map.royale = makeTestLayout(map) }
+        // The world as drawn is built in the background (`prepareShots`), and bots see by it once it is there. In a
+        // match the flight in covers it; here the match runs many times faster than that, so it would arrive at a
+        // different moment of the match each run, depending on how busy the machine is. Waited for, a run repeats.
+        while map.city != nil && map.world.shots == nil { usleep(20_000) }
         let game = Game(map: map)
         print(String(format: "map %@ ready in %.2f s", mapID.rawValue, CACurrentMediaTime() - t0))
         game.playerAutopilot = true

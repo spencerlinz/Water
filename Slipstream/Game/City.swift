@@ -615,30 +615,45 @@ final class CityModel {
             cars[key(p.position.x, p.position.z), default: []].append(i)
         }
         guard !cars.isEmpty else { return }
-        var shapes: [Int: (bounds: AABB, inside: (float3) -> Bool)] = [:]
-        let before = trees.count
-        trees.removeAll { t in
-            guard let trunk = TreeSpecies(rawValue: t.kind)?.trunk else { return false }
-            let r = trunk.radius * t.scale
+        // The trees standing within a car's length of one.
+        var near: [(tree: Int, car: Int)] = []
+        for (ti, t) in trees.enumerated() where TreeSpecies(rawValue: t.kind)?.trunk != nil {
             let k = key(t.position.x, t.position.z)
             for dx in Int32(-1)...Int32(1) {
                 for dz in Int32(-1)...Int32(1) {
                     for i in cars[k &+ SIMD2(dx, dz)] ?? [] {
-                        if shapes[i] == nil { shapes[i] = drawnProp(i) }
-                        guard let car = shapes[i], t.position.x + r > car.bounds.min.x, t.position.x - r < car.bounds.max.x,
-                              t.position.z + r > car.bounds.min.z, t.position.z - r < car.bounds.max.z else { continue }
-                        // Its trunk, round its middle, half way up the car.
-                        let y = (car.bounds.min.y + car.bounds.max.y) * 0.5
-                        for a in 0..<9 {
-                            let q = a == 8 ? float2.zero : float2(cos(Float(a) * .pi / 4), sin(Float(a) * .pi / 4)) * r
-                            if car.inside(float3(t.position.x + q.x, y, t.position.z + q.y)) { return true }
-                        }
+                        let q = props[i].position
+                        if length(float2(t.position.x - q.x, t.position.z - q.z)) < 4.5 { near.append((ti, i)) }
                     }
                 }
             }
-            return false
         }
-        if trees.count < before { print("city: \(before - trees.count) trees planted in parked cars taken away") }
+        guard !near.isEmpty else { return }
+        // Those cars' models fitted all at once (as `addCollision` fits every prop's), then each trunk looked at in its car.
+        let names = Array(Set(near.map { propModels[Int(props[$0.car].model)] })).sorted()
+        DispatchQueue.concurrentPerform(iterations: names.count) { k in _ = CityModel.localShape(names[k]) }
+        var shapes: [Int: (bounds: AABB, inside: (float3) -> Bool)] = [:]
+        var gone = Set<Int>()
+        for (ti, i) in near where !gone.contains(ti) {
+            let t = trees[ti]
+            guard let trunk = TreeSpecies(rawValue: t.kind)?.trunk else { continue }
+            let r = trunk.radius * t.scale
+            if shapes[i] == nil { shapes[i] = drawnProp(i) }
+            guard let car = shapes[i], t.position.x + r > car.bounds.min.x, t.position.x - r < car.bounds.max.x,
+                  t.position.z + r > car.bounds.min.z, t.position.z - r < car.bounds.max.z else { continue }
+            // Its trunk, round its middle, half way up the car.
+            let y = (car.bounds.min.y + car.bounds.max.y) * 0.5
+            for a in 0..<9 {
+                let q = a == 8 ? float2.zero : float2(cos(Float(a) * .pi / 4), sin(Float(a) * .pi / 4)) * r
+                if car.inside(float3(t.position.x + q.x, y, t.position.z + q.y)) {
+                    gone.insert(ti)
+                    break
+                }
+            }
+        }
+        guard !gone.isEmpty else { return }
+        trees = trees.indices.filter { !gone.contains($0) }.map { trees[$0] }
+        print("city: \(gone.count) trees planted in parked cars taken away")
     }
 
     static func treeHeight(_ t: CityTree) -> Float {
@@ -673,8 +688,11 @@ final class CityModel {
             world.addSolid(b.aabb, metal: b.mat.isMetal, tag: SolidTag.box)
         }
         // The trunks, each model's fitted once, all at the same time.
+        let tTrunks = Date()
         let models = Array(Set(trees.compactMap { TreeTrunks.model($0) })).sorted()
         DispatchQueue.concurrentPerform(iterations: models.count) { k in _ = TreeTrunks.shape(models[k]) }
+        let tFitted = Date()
+        let solidsBefore = world.solids.count
         for t in trees {
             world.foliage.addTree(TreeSpecies(rawValue: t.kind) ?? .liveOak, at: t.position, scale: t.scale)
             guard let trunk = (TreeSpecies(rawValue: t.kind) ?? .liveOak).trunk else { continue }
@@ -686,6 +704,8 @@ final class CityModel {
             let r = trunk.radius * t.scale, h = trunk.height * t.scale
             world.addSolid(AABB(min: t.position - float3(r, 0.3, r), max: t.position + float3(r, h, r)), tag: SolidTag.tree)
         }
+        print(String(format: "collision: %d tree models' trunks fitted in %.2f s; %d trees, %d boxes of trunk, in %.2f s", models.count,
+                     tFitted.timeIntervalSince(tTrunks), trees.count, world.solids.count - solidsBefore, Date().timeIntervalSince(tTrunks)))
         let t0 = Date()
         let rest = boxes.indices.filter { !CityModel.collides(boxes[$0]) && CityModel.drawnClose(boxes[$0]) && boxes[$0].walk == nil }
         _ = world.overlaps(AABB(min: .zero, max: .zero))  // the grid, built before the threads share it

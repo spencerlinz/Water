@@ -51,6 +51,9 @@ enum TreeTrunks {
     static let gate: Float = 1.0
     /// A stem starts this low on its model or lower, or forks from one that did.
     static let startBelow: Float = 2.6
+    /// The models are cut this high and no higher (in their units): bodies meet a trunk up to 1.9 m on the smallest
+    /// tree (half size: 3.8 of the model's metres), bullets up to the species' trunk height (5 at most).
+    static let cutTop: Float = 6
     /// What people bump into: the stems over the height of a body (above the root flare at the foot, which only the
     /// feet would touch): each that stands on its own, and those that fork from one at knee height or lower (a crepe
     /// myrtle's vase). A limb forking higher is passed under or through, like the leaves: a live oak's, spreading over a
@@ -216,7 +219,7 @@ enum TreeTrunks {
         guard !tris.isEmpty else { return Shape(name: name, stems: [], forked: [], wood: []) }
         var top: Float = 0
         for t in tris { top = Swift.max(top, t.0.y, t.1.y, t.2.y) }
-        let count = Swift.max(1, Int((top / step).rounded(.up)))
+        let count = Swift.max(1, Int((Swift.min(top, cutTop) / step).rounded(.up)))
         // Which triangles each cut crosses.
         var crossing = [[Int32]](repeating: [], count: count)
         for (i, t) in tris.enumerated() {
@@ -333,18 +336,20 @@ enum TreeTrunks {
             return i
         }
         let tol: Float = 0.002
-        var at: [SIMD2<Int32>: Int] = [:]
+        var at: [Int64: Int] = [:]
+        at.reserveCapacity(ends.count * 2)
+        func key(_ x: Int64, _ z: Int64) -> Int64 { x << 32 | (z & 0xFFFF_FFFF) }
         for (i, e) in ends.enumerated() {
             for p in [e.0, e.1] {
-                let key = SIMD2<Int32>(Int32((p.x / tol).rounded()), Int32((p.y / tol).rounded()))
-                for dx in Int32(-1)...Int32(1) {
-                    for dz in Int32(-1)...Int32(1) {
-                        guard let j = at[key &+ SIMD2<Int32>(dx, dz)] else { continue }
+                let kx = Int64((p.x / tol).rounded()), kz = Int64((p.y / tol).rounded())
+                for dx in Int64(-1)...Int64(1) {
+                    for dz in Int64(-1)...Int64(1) {
+                        guard let j = at[key(kx + dx, kz + dz)] else { continue }
                         let a = find(i), b = find(j)
                         if a != b { parent[a] = b }
                     }
                 }
-                at[key] = i
+                at[key(kx, kz)] = i
             }
         }
         // In the order of each piece's first segment, the same on every Mac.

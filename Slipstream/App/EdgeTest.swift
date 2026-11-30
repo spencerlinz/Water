@@ -109,6 +109,11 @@ enum EdgeTest {
         let game = Game(map: map)
         quiet(game)
         print(String(format: "%@ loaded in %.1f s: %d solids", id.title, Date().timeIntervalSince(t0), map.world.solids.count))
+        if let city = map.city {
+            let trunked = city.trees.filter { TreeSpecies(rawValue: $0.kind)?.trunk != nil }
+            let posts = trunked.filter { TreeTrunks.boxes($0) == nil }.count
+            print("trees whose drawn trunk wasn't found, left on the species' post: \(posts) of \(trunked.count)")
+        }
 
         var failures = 0
         func check(_ name: String, _ ok: Bool, _ detail: String) {

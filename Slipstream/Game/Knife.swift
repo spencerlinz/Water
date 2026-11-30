@@ -390,9 +390,9 @@ extension Game {
 // MARK: bots
 
 extension BotBrain {
-    /// Up close, the knife when it is the better choice: someone knocked down to finish, the gun empty or being reloaded,
-    /// a grenade in hand, someone's back turned within reach, or someone right in front. Sets the press and says
-    /// whether it did.
+    /// Up close, the knife when it is the better choice: someone within reach who is knocked down (one cut finishes
+    /// them), the gun empty or being reloaded, a grenade in hand, someone's back turned, or someone right in front. Sets
+    /// the press and says whether it did.
     func knifeChoice(_ g: Game, _ t: Soldier, cmd: inout UserCmd, desiredMove: inout float2) -> Bool {
         guard g.canKnife(me), t.alive, t.mechID == nil, !t.kit.suit, !t.kit.aboard, reaction <= 0 else { return false }
         let to = t.pos - me.pos
@@ -403,13 +403,8 @@ extension BotBrain {
         let behind = g.isBehind(me, t)
         let pointBlank = flat < 1.5
         guard finish || empty || behind || pointBlank || me.grenadeInHand != 0 else { return false }
-        // Someone knocked down a few steps away: walk up to them rather than spend rounds.
-        if finish && flat > 1.6 && flat < 4.5 {
-            desiredMove = float2(to.x, to.z) / flat
-            cmd.fire = false
-            cmd.firePressed = false
-            return true
-        }
+        // Only within reach: further off the gun is quicker, and a bot that walked up to everyone it had knocked down
+        // would change how a whole royale plays out.
         guard flat < Knife.reach + 0.2 else { return false }
         // Facing them: it aims at their chest already.
         let facing = dot(float2(-sin(me.yaw), -cos(me.yaw)), float2(to.x, to.z) / Swift.max(flat, 0.01))

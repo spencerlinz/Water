@@ -429,7 +429,7 @@ enum MeleeTest {
             k.kit.downed = false
             for s in rg.soldiers where s !== k && s !== e2 && s.squad == 0 { s.pos = here + float3(-60, 0, 0) }
             put(k, here, look: here + float3(1, 0, 0))
-            put(e2, here + float3(3.6, 0, 0.4), look: here)
+            put(e2, here + float3(1.8, 0, 0.3), look: here)
             // Down, but the squad still has someone standing far off.
             e1.alive = true
             e1.health = 100
@@ -456,7 +456,7 @@ enum MeleeTest {
                 tt += dt
             }
             let b = k.brain!
-            check("royale: a bot walks up to someone knocked down and finishes them with the knife",
+            check("royale: a bot finishes someone knocked down within reach with the knife",
                   !e2.alive && rg.killFeed.contains { $0.weapon == Knife.name },
                   String(format: "%.1f s, downed %@, gap %.2f -> %.2f m (height %.2f), target %@, sees %@, reaction %.2f, pressed %d, slashes %d",
                          tt, e2.kit.downed ? "yes" : "no", startGap, length(e2.pos - k.pos), e2.pos.y - k.pos.y,

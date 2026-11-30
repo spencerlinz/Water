@@ -212,9 +212,10 @@ enum MeleeShots {
             turn.append(atan2(line.x, line.z) * 180 / .pi)
             tilt.append(atan2(line.y, length(float2(line.x, line.z))) * 180 / .pi)
             head.append(g[rig.head].translation)
-            let face = simd_quatf(g[rig.head]) * simd_quatf(rig.bindGlobal[rig.head]).inverse
-            let ahead = face.act(float3(1, 0, 0))
-            headYaw.append(atan2(-ahead.z, ahead.x) * 180 / .pi)
+            // Which way the face points: from the middle of the skull to the eye, carried by the head.
+            let carried = g[rig.head] * rig.invBind[rig.head]
+            let ahead = carried.transformPoint(Presenter.rightEye) - carried.transformPoint(Presenter.skullCentre)
+            headYaw.append(atan2(ahead.z, ahead.x) * 180 / .pi)
             for (up, leg, foot) in [(rig.lUp, rig.lLeg, rig.lFoot), (rig.rUp, rig.rLeg, rig.rFoot)] {
                 let thigh = normalize(g[up].translation - g[leg].translation), shin = normalize(g[foot].translation - g[leg].translation)
                 knees.append(acos(simd_clamp(dot(thigh, shin), -1, 1)) * 180 / .pi)

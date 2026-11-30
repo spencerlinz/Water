@@ -118,7 +118,8 @@ final class RoyaleNav {
             }
         }
         if forMechs {
-            for s in world.solids { blockMech(s) }
+            // A tree it walks through, however thick its trunk (`Mech.mechBlocked`).
+            for (i, s) in world.solids.enumerated() where world.solidTags[i] != SolidTag.tree { blockMech(s) }
             for p in world.prisms { blockMech(p.bounds) }
             // A square further round everything that blocks: the middle of an open square is then at least 4.5 m from
             // anything in the way, more than a mech's half-width.

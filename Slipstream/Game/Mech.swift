@@ -779,15 +779,16 @@ extension Game {
     }
 
     /// Whether a mech standing at `p` would be in something big: a wall, a building, the hillside. What is smaller
-    /// across than `Mech.trample` (posts, trunks, kiosks, every prop) it walks through, and what is lower than its step
-    /// it walks over.
+    /// across than `Mech.trample` (posts, kiosks, every prop) it walks through, and what is lower than its step it
+    /// walks over; a tree too, however thick its trunk (a bald cypress's is up to four metres across as drawn).
     func mechBlocked(_ p: float3) -> Bool {
         let r = Mech.radius
         let box = AABB(min: p + float3(-r, Mech.step, -r), max: p + float3(r, Mech.height, r))
         if let k = world.keepIn, !(p.x - r >= k.min.x && p.x + r <= k.max.x && p.z - r >= k.min.z && p.z + r <= k.max.z) { return true }
         var hit = false
-        world.eachSolid(x0: box.min.x, x1: box.max.x, z0: box.min.z, z1: box.max.z) { s in
-            guard !hit, s.overlaps(box) else { return }
+        world.eachSolidIndex(x0: box.min.x, x1: box.max.x, z0: box.min.z, z1: box.max.z) { i in
+            let s = world.solids[i]
+            guard !hit, world.solidTags[i] != SolidTag.tree, s.overlaps(box) else { return }
             if Swift.max(s.max.x - s.min.x, s.max.z - s.min.z) >= Mech.trample { hit = true }
         }
         return hit
@@ -798,9 +799,10 @@ extension Game {
         var y = world.terrain?.height(p.x, p.z) ?? 0
         let r = Mech.radius * 0.5
         let top = p.y + Mech.step + 0.1
-        world.eachSolid(x0: p.x - r, x1: p.x + r, z0: p.z - r, z1: p.z + r) { s in
+        world.eachSolidIndex(x0: p.x - r, x1: p.x + r, z0: p.z - r, z1: p.z + r) { i in
+            let s = world.solids[i]
             guard s.max.y <= top, s.max.y > y, p.x + r > s.min.x, p.x - r < s.max.x, p.z + r > s.min.z, p.z - r < s.max.z,
-                  Swift.max(s.max.x - s.min.x, s.max.z - s.min.z) >= Mech.trample else { return }
+                  Swift.max(s.max.x - s.min.x, s.max.z - s.min.z) >= Mech.trample, world.solidTags[i] != SolidTag.tree else { return }
             y = s.max.y
         }
         return y

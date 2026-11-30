@@ -51,6 +51,11 @@ The piloted mech (`Assets/models/mech_*`: its pelvis, cockpit hull, thigh, shin,
 and the rocket-pod arm, with `mech_parts.json` saying where their joints are) is original work, modelled and textured
 from scratch by `Tools/build_mech.py`, and is CC0.
 
+The second piloted mech, the ANVIL (`Assets/models/anvil_*`: its pelvis and segmented waist, the hull with its ribbed
+dome canopy and two sensor eyes, thigh, shin, splayed claw foot, upper arm, the hexagonal fist with its plasma cannon,
+and the shoulder rocket box, with `anvil_parts.json` saying where their joints are), drawn from a sketch by the game's
+players, is original work, modelled and textured from scratch by `Tools/build_mech_anvil.py`, and is CC0.
+
 The two anti-mech shoulder weapons and their rounds (`Assets/models/rocket_launcher/`, `Assets/models/grenade_launcher/`,
 `Assets/models/rocket_projectile/`, `Assets/models/launcher_grenade/`: an 84 mm recoilless launcher with its fire-control
 sight, a six-shot revolver 40 mm grenade launcher with its reflex sight, the rocket and the grenade in flight) are

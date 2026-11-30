@@ -277,8 +277,9 @@ final class Game {
     private var bombPlacesAt = float3.zero
 
     private func standingPlaces(around centre: float3, radius: Float) -> [float3] {
+        // By the collision: on a big map the drawn scene may not be built yet, and these must come out the same every time.
         nav.standingPlaces(around: centre, radius: radius, spacing: 2.6) { [world] place, middle in
-            world.lineOfSight(middle + float3(0, 1.4, 0), place + float3(0, 1.4, 0))
+            world.collisionClear(middle + float3(0, 1.4, 0), place + float3(0, 1.4, 0))
         }
     }
 

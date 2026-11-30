@@ -644,11 +644,27 @@ final class World {
 
     /// Whether a lamp's light reaches a point: nothing in the way but the lamp's own fixture (`fixture(of:)`).
     func lampReaches(_ p: float3, _ l: Lamp, fixture: Int?) -> Bool {
-        lineOfSight(p, l.position, skipping: fixture)
+        collisionClear(p, l.position, skipping: fixture)
     }
 
-    /// Nothing solid between two points. `skipping` leaves out one prop's collision (`props` index).
+    /// Nothing between two points, as the player sees it: nothing drawn, nothing a bullet fired from one at the other
+    /// would strike (`shotCast`). Bots see by this, and blasts and flashes reach by it. The collision stands proud of
+    /// the picture in places (a tree's trunk as the outline round it over a body's height, a prop wrapped in prisms) and
+    /// leaves out trim close enough to a wall, so it was seen and shot through where nothing was drawn, and hid
+    /// what was in plain sight. Until a big map's drawn scene is built, and with `skipping` (one prop's collision left
+    /// out, a `props` index), the collision (`collisionClear`).
     func lineOfSight(_ a: float3, _ b: float3, skipping: Int? = nil) -> Bool {
+        if skipping == nil && shots != nil {
+            let d = b - a
+            let l = length(d)
+            if l < 1e-4 { return true }
+            return shotCast(origin: a, dir: d / l, maxT: l) == nil
+        }
+        return collisionClear(a, b, skipping: skipping)
+    }
+
+    /// Nothing solid between two points, as the collision has it. `skipping` leaves out one prop's collision.
+    func collisionClear(_ a: float3, _ b: float3, skipping: Int? = nil) -> Bool {
         let d = b - a
         let l = length(d)
         if l < 1e-4 { return true }

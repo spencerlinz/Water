@@ -135,7 +135,10 @@ extension Game {
         let distance = length(travel)
         guard distance > 1e-5 else { return }
         let dir = travel / distance
-        guard let hit = world.raycast(origin: g.pos, dir: dir, maxT: distance + Game.grenadeRadius) else {
+        // It bounces off what is drawn, as bullets strike it: not off the collision, which stands proud of the
+        // picture in places (a trunk as the outline round it over a body's height, a prop wrapped in prisms, a dome as
+        // the boxes that fill it) and faces only six ways.
+        guard let hit = world.shotCast(origin: g.pos, dir: dir, maxT: distance + Game.grenadeRadius) else {
             g.pos += travel
             if g.pos.y < world.bounds.min.y { g.fuse = Swift.min(g.fuse, 0) }
             return

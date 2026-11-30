@@ -629,16 +629,24 @@ final class CityModel {
     /// Why a box may be walked through, if it may.
     static func walkThrough(_ b: CityBox) -> WalkThrough? { b.walk }
 
-    /// Registers all collision with a world: every solid box, a trunk for each tree and its leaves for sight; then
-    /// everything else drawn close up, which is solid unless it is walk-through (`World.settle`): the builders' `solid`
-    /// only says what counts as in the way while the city is laid out.
+    /// Registers all collision with a world: every solid box, each tree's trunk as it is drawn (`TreeTrunks`) and its
+    /// leaves for sight; then everything else drawn close up, which is solid unless it is walk-through (`World.settle`):
+    /// the builders' `solid` only says what counts as in the way while the city is laid out.
     func addCollision(to world: World) {
         for b in boxes where CityModel.collides(b) {
             world.addSolid(b.aabb, metal: b.mat.isMetal, tag: SolidTag.box)
         }
+        // The trunks, each model's fitted once, all at the same time.
+        let models = Array(Set(trees.compactMap { TreeTrunks.model($0) })).sorted()
+        DispatchQueue.concurrentPerform(iterations: models.count) { k in _ = TreeTrunks.shape(models[k]) }
         for t in trees {
             world.foliage.addTree(TreeSpecies(rawValue: t.kind) ?? .liveOak, at: t.position, scale: t.scale)
             guard let trunk = (TreeSpecies(rawValue: t.kind) ?? .liveOak).trunk else { continue }
+            if let fitted = TreeTrunks.boxes(t) {
+                for b in fitted { world.addSolid(b, tag: SolidTag.tree) }
+                continue
+            }
+            // A model whose trunk can't be found: a post as thick as the species' trunk.
             let r = trunk.radius * t.scale, h = trunk.height * t.scale
             world.addSolid(AABB(min: t.position - float3(r, 0.3, r), max: t.position + float3(r, h, r)), tag: SolidTag.tree)
         }

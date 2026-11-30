@@ -122,11 +122,12 @@ enum TreeTrunks {
 
     /// What people bump into, in the world: each stem that leaves the ground or forks below the waist, as the outline
     /// wrapped round its cross-sections over the height of a body (`bodyLow` to `bodyHigh` above the tree's foot), and
-    /// how high above the foot it starts.
+    /// how high above the foot it starts. Stems closer together than a body is wide (`Body.halfWidth * 2`), which
+    /// nobody could pass between, are one: the outline wrapped round them all.
     static func footprint(_ t: CityTree) -> [(outline: [float2], from: Float)] {
         guard let shape = shape(t) else { return [] }
         let m = CityModel.treeMatrix(t)
-        var out: [(outline: [float2], from: Float)] = []
+        var stems: [(outline: [float2], from: Float)] = []
         for stem in shape.stems {
             guard let first = stem.first, first.y * t.scale <= forkBelow else { continue }
             var pts: [float2] = []
@@ -139,24 +140,59 @@ enum TreeTrunks {
                 }
             }
             let h = hull(pts)
-            if h.count >= 3 { out.append((h, Swift.max(0, (first.y - step * 0.5) * t.scale))) }
+            if h.count >= 3 { stems.append((h, Swift.max(0, (first.y - step * 0.5) * t.scale))) }
         }
-        return out
+        // Join those too close to pass between, until no two are.
+        var joined = true
+        while joined {
+            joined = false
+            search: for i in stems.indices {
+                for j in stems.indices where j > i && apart(stems[i].outline, stems[j].outline) < Body.halfWidth * 2 {
+                    stems[i] = (hull(stems[i].outline + stems[j].outline), Swift.min(stems[i].from, stems[j].from))
+                    stems.remove(at: j)
+                    joined = true
+                    break search
+                }
+            }
+        }
+        return stems
     }
 
-    /// The boxes a tree's trunk collides as: each stem's footprint (`footprint`) standing from where it starts (from
-    /// just under the ground, for one that leaves it) to the trunk's height, as rows of boxes. Nil for a tree whose
-    /// drawn trunk can't be found: its old post stands.
+    /// How far apart two convex outlines are, along the direction they are furthest apart in among their sides' (less
+    /// than nothing when they overlap).
+    static func apart(_ a: [float2], _ b: [float2]) -> Float {
+        var best = -Float.greatestFiniteMagnitude
+        for poly in [a, b] {
+            for i in poly.indices {
+                let e = poly[(i + 1) % poly.count] - poly[i]
+                let l = length(e)
+                guard l > 1e-6 else { continue }
+                let n = float2(-e.y, e.x) / l
+                var a0 = Float.greatestFiniteMagnitude, a1 = -Float.greatestFiniteMagnitude
+                var b0 = Float.greatestFiniteMagnitude, b1 = -Float.greatestFiniteMagnitude
+                for p in a {
+                    a0 = Swift.min(a0, dot(p, n))
+                    a1 = Swift.max(a1, dot(p, n))
+                }
+                for p in b {
+                    b0 = Swift.min(b0, dot(p, n))
+                    b1 = Swift.max(b1, dot(p, n))
+                }
+                best = Swift.max(best, Swift.max(b0 - a1, a0 - b1))
+            }
+        }
+        return best
+    }
+
+    /// The boxes a tree's trunk collides as: each stem's footprint (`footprint`), standing from just under the ground
+    /// (one that forks from another above it as well: nothing to stoop under, or for a bot's map to see a way under)
+    /// to the trunk's height, as rows of boxes. Nil for a tree whose drawn trunk can't be found: its old post stands.
     static func boxes(_ t: CityTree) -> [AABB]? {
         guard let kind = TreeSpecies(rawValue: t.kind), let trunk = kind.trunk else { return nil }
         let stems = footprint(t)
         guard !stems.isEmpty else { return nil }
         let top = t.position.y + Swift.max(trunk.height * t.scale, bodyHigh)
-        let prisms = stems.map { (s: (outline: [float2], from: Float)) -> Prism in
-            let y0: Float = s.from < 0.4 ? t.position.y - 0.3 : t.position.y + s.from
-            return Prism(points: s.outline, y0: y0, y1: top)
-        }
-        return World.boxes(of: prisms)
+        return World.boxes(of: stems.map { Prism(points: $0.outline, y0: t.position.y - 0.3, y1: top) })
     }
 
     /// The drawn wood a tree's bullets meet, as a model of its own (`ShotScene` places a copy with the tree's matrix).

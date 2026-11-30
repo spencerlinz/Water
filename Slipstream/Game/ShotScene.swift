@@ -2,12 +2,13 @@ import Foundation
 import simd
 
 /// What bullets meet: the static world as it is drawn, not the collision people bump into. Collision is made to walk
-/// against (a prop wrapped in convex prisms, a car's footprint, steps hidden under a gable roof), so it stands proud of
-/// what is drawn in places, and a shot at what looks like open air struck it: an invisible wall. Here every prop and
+/// against (a prop wrapped in convex prisms, a car's footprint, a trunk as the outline round it over a body's height), so
+/// it stands proud of what is drawn in places, and a shot at what looks like open air struck it: an invisible wall. Grenades
+/// bounce off this, and bots see and blasts reach by it too (`World.lineOfSight`). Here every prop and
 /// facade piece is its own drawn triangles, every city shape the triangles it is drawn with, and every box the box it is
 /// drawn as. What is walked through is shot through too (leaves, water, glass, curtains, cables, paint).
 ///
-/// One bounding volume hierarchy holds it all: boxes, round trunks, prisms (a tree's trunk on the small maps),
+/// One bounding volume hierarchy holds it all: boxes, round posts, prisms (a tree's trunk on the small maps),
 /// triangles placed in the world, and instances of a model (each model's triangles in their own hierarchy, shared by every
 /// copy). `cast` finds the nearest. It is read-only once built, so any thread may cast at once.
 final class ShotScene {
@@ -590,8 +591,14 @@ extension ShotScene {
             let sv = normalize(cross(dir, up)) * bm.radius, tv = normalize(cross(sv, dir)) * bm.radius
             add(instance: beamMesh, at: float4x4(columns: (float4(sv, 0), float4(tv, 0), float4(d, 0), float4(bm.a, 1))), metal: bm.mat.isMetal, flags: building)
         }
+        // A tree is its drawn wood: its trunk, and its limbs thick enough to stop a bullet (`TreeTrunks`). The leaves
+        // are shot through.
         for t in city.trees {
             guard let trunk = (TreeSpecies(rawValue: t.kind) ?? .liveOak).trunk else { continue }
+            if let wood = TreeTrunks.mesh(t), let mesh = self.mesh(wood.key, { wood.triangles }) {
+                add(instance: mesh, at: CityModel.treeMatrix(t))
+                continue
+            }
             let r = trunk.radius * t.scale, h = trunk.height * t.scale
             add(capsule: t.position + float3(0, r - 0.3, 0), t.position + float3(0, h - r, 0), radius: r)
         }

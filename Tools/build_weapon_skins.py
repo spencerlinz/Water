@@ -42,6 +42,7 @@ GUNS = {
     "bolt_action_rifle_7_62": dict(length=1.10, seed=53, fine=0.95, leave=["glass"]),
     "service_pistol": dict(length=0.20, seed=67, fine=2.3),
     "desert_eagle": dict(length=0.27, seed=79, fine=2.1, leave=["Grip", "Magazine", "Accessories"]),
+    "fal_rifle": dict(length=1.14, seed=89, fine=0.95),
 }
 
 # Each finish, by its folder: the colours from the ground up, with how much of the gun each later one covers and how

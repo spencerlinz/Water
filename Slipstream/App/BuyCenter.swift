@@ -90,6 +90,7 @@ final class BuyCenter {
                        enabled: p.grenades < Game.maxGrenades && p.money >= Game.grenadePrice, gun: .frag),
                 BuyRow(code: 8, title: "FLASHBANG", note: "Carry 1. Blinds all who see it go off.", price: Game.flashPrice,
                        status: p.flashbangs >= Game.maxFlashbangs ? "FULL" : nil, enabled: p.flashbangs < Game.maxFlashbangs && p.money >= Game.flashPrice),
+                gun(9, .fal, "7.62 battle rifle: two body shots. 20 rounds. Takes a 6x scope at the gunsmith."),
             ]
         case .royale:
             return game.royaleShop(for: p).map {
@@ -411,11 +412,20 @@ final class BuyCenter {
         func stats(_ m: GunMods) -> [(String, Float, String)] {
             let a = w.aim(with: m.sight)
             let mag = Game.moddedMagazine(base, level: m.magazine)
+            var zoom: Float = 1 / a.zoom
+            var zoomText = String(format: "%.1fx", zoom)
+            if w.hasScope {
+                zoom = 4
+                zoomText = "SCOPE"
+            } else if m.sight.isScope {
+                zoom = m.sight.magnification
+                zoomText = String(format: "%.0fx SCOPE", zoom)
+            }
             return [
                 ("DAMAGE", w.damage * GunMods.damageScales[m.barrel], String(format: "%.0f", w.damage * GunMods.damageScales[m.barrel])),
                 ("MAGAZINE", Float(mag), "\(mag)"),
                 ("HIP RECOIL", GunMods.hipKick[m.stock] * 100, "\(Int(GunMods.hipKick[m.stock] * 100 + 0.5))%"),
-                ("AIMED ZOOM", w.hasScope ? 4 : 1 / a.zoom, w.hasScope ? "SCOPE" : String(format: "%.1fx", 1 / a.zoom)),
+                ("AIMED ZOOM", zoom, zoomText),
                 ("AIMED SPREAD", -a.spread, "\(Int(a.spread * 100 + 0.5))%"),
                 ("TIME TO AIM", -a.time, String(format: "%.2f s", a.time)),
             ]
@@ -509,7 +519,9 @@ final class BuyCenter {
         ui.text(part.title(on: w), px, oy, size: 20, color: gold)
         let partNote: String
         switch part {
-        case .sight: partNote = w.isHandgun ? "A small red dot fits on the slide." : "Fitted on the rail; one at a time, and changing it is paid again."
+        case .sight: partNote = w.isHandgun ? "A small red dot fits on the slide."
+            : w.kind == .fal ? "No rail: its own scope clamps to the side of the receiver."
+            : "Fitted on the rail; one at a time, and changing it is paid again."
         case .magazine: partNote = "More rounds in each magazine, and as many magazines."
         case .barrel: partNote = "A better barrel: more damage at every range."
         case .stock: partNote = "A recoil kit: less kick from the hip. Aimed, the pattern stays the one you learned."

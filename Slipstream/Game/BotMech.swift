@@ -318,7 +318,8 @@ extension BotBrain {
         if g.royaleRules.mechs, !me.kit.suit, g.canBuyMech(me), me.money >= Mech.price + keep, let st = nearestStation(g, within: 700) {
             return (st, RoyaleShopItem.mech.rawValue)
         }
-        return nil
+        // Or a scope for its FAL (`BotRoyale.swift`).
+        return scopeTrip(g, keep: keep)
     }
 
     private func nearestStation(_ g: Game, within reach: Float) -> BuyStation? {

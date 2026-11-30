@@ -18,7 +18,7 @@ struct WeaponSkin: Equatable {
     let rarity: Rarity
 
     /// The guns that can have a finish, in the order the locker lists them.
-    static let guns: [WeaponKind] = [.rifle, .carbine, .smg, .machineGun, .marksman, .pistol, .heavyPistol]
+    static let guns: [WeaponKind] = [.rifle, .carbine, .smg, .machineGun, .marksman, .pistol, .heavyPistol, .fal]
 
     /// The finishes there are, each made for every gun: seven camouflages, and gold.
     static let finishes: [(name: String, folder: String, rarity: Rarity)] = [

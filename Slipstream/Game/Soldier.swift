@@ -14,6 +14,9 @@ enum WeaponKind: Int, CaseIterable {
     /// Battle royale, on a map with mechs: a shoulder-fired launcher whose rockets home on a mech it has locked onto,
     /// and a six-shot launcher that fires the frag grenades its carrier has (`Launchers.swift`).
     case rocketLauncher, grenadeLauncher
+    /// The FN FAL: a 7.62 mm battle rifle, one shot a pull from a 20-round magazine, between the automatic rifles and the
+    /// bolt-action marksman. It alone takes the 6x sniper scope (`Sight.sniper`).
+    case fal
 
     var isLauncher: Bool { self == .rocketLauncher || self == .grenadeLauncher }
 }
@@ -160,6 +163,10 @@ struct WeaponDef {
             // Both hands closed round grips: the pistol grip, leaning back, and the upright foregrip ahead of it.
             return Grip(right: Hold(center: float3(0, 0, 0), fingers: float3(0.974, -0.225, -0.18), thumb: float3(0.225, 0.974, 0), shape: .onThickGrip),
                         left: Hold(center: float3(0, 0, 0), fingers: float3(0.96, 0, 0.28), thumb: float3(0, 1, 0), shape: .onThickGrip))
+        case .fal:
+            // The FAL's grip leans back further than the AK's, 22 degrees; the off hand rides under the deep wood handguard.
+            return Grip(right: Hold(center: float3(0.002, 0.012, 0), fingers: float3(0.927, -0.375, -0.18), thumb: float3(0.375, 0.927, 0), shape: .onThickGrip),
+                        left: WeaponDef.underneath(0.022))
         case .marksman:
             // No pistol grip: the hand takes the narrow wrist of the stock, thumb over the top.
             return Grip(right: Hold(center: float3(-0.115, 0.006, -0.006), fingers: float3(0.95, -0.22, -0.2), thumb: float3(0.34, 0.94, 0), shape: .onGrip),
@@ -252,6 +259,12 @@ struct WeaponDef {
             return Aim(time: 0.22, zoom: 1, spread: 1, moveSpread: 1, heat: 1, kick: 1,
                        pattern: .legs([(1, 0.05, 1.0)], loop: 1),
                        walk: 0.55, sight: float3(0, 0.09, 0), eyeRelief: 0.1)
+        case .fal:
+            // A heavy single kick each pull, leaning right, then back left as the shots come quick: paced, it barely
+            // wanders. The aperture is close to the eye (`Tools/build_fal.py` prints the sights).
+            return Aim(time: 0.3, zoom: 0.68, spread: 0.18, moveSpread: 0.5, heat: 0.45, kick: 0.75,
+                       pattern: .legs([(1, 0.06, 1.0), (3, 0.16, 0.95), (4, -0.2, 0.9), (12, 0.14, 0.85)], loop: 8),
+                       walk: 0.55, sight: float3(-0.0307, 0.1244, 0), eyeRelief: 0.16, sightRise: 0.001)
         case .frag:
             return Aim(time: 0.2, zoom: 1, spread: 1, moveSpread: 1, heat: 1, kick: 1, pattern: .legs([], loop: 1),
                        walk: 1, sight: .zero, eyeRelief: 0.3)
@@ -267,7 +280,7 @@ struct WeaponDef {
     /// The sight is a scope with its own view in place of the gun in hand.
     var hasScope: Bool { kind == .marksman || kind == .rocketLauncher }
 
-    static let all: [WeaponDef] = [pistol, rifle, marksman, carbine, smg, heavyPistol, machineGun, frag, rocketLauncher, grenadeLauncher]
+    static let all: [WeaponDef] = [pistol, rifle, marksman, carbine, smg, heavyPistol, machineGun, frag, rocketLauncher, grenadeLauncher, fal]
     static func def(_ k: WeaponKind) -> WeaponDef { all[k.rawValue] }
 
     /// Each team's assault rifle: the AK for attackers, the M4 for defenders.
@@ -409,6 +422,28 @@ struct WeaponDef {
         muzzle: float3(0.4842, 0.2165, 0),
         support: float3(0.3292, 0.1125, 0),
         viewOffset: float3(0.19, -0.25, -0.42), viewYaw: 0.07, viewPitch: 0.03)
+
+    /// 7.62 x 51 mm from a 533 mm barrel, one shot a pull. Two body shots kill someone without armour and three someone
+    /// with it, out to a hundred metres; a headshot kills outright. Firing as fast as the trigger goes builds heat that
+    /// opens the scatter: paced at about four a second it stays on target. 20 rounds and a slow magazine change pay
+    /// for it. The magazine's pivot for the reload is `falMagazinePivot`.
+    static let fal = WeaponDef(
+        kind: .fal, name: "FN FAL", model: "fal_rifle",
+        damage: 58, headMultiplier: 3.2, rangeFalloff: 0.012,
+        interval: 0.17, automatic: false, magazine: 20, reserve: 60,
+        reloadTime: 3.0, drawTime: 0.8, price: 3500,
+        spreadBase: 0.004, spreadMove: 0.06, heatPerShot: 0.022, heatMax: 0.04, kick: 0.02,
+        moveScale: 0.88, killReward: 300, armorPen: 0.68, headshotKills: true,
+        modelScale: 1.0,
+        modelRotation: .identity,
+        gripOffset: float3(-0.2498, 0.0969, 0.0065),
+        muzzle: float3(0.8218, 0.0786, 0),
+        support: float3(0.40, 0.079, 0),
+        viewOffset: float3(0.165, -0.12, -0.34), viewYaw: 0.075, viewPitch: 0.02)
+
+    /// Where the FAL's magazine rocks about as it goes in and out: the lug at its front top, which hooks into the front
+    /// of the magazine well, in weapon space (`Tools/build_fal.py`).
+    static let falMagazinePivot = float3(0.2183, 0.0476, 0)
 
     static let marksman = WeaponDef(
         kind: .marksman, name: "M62 MARKSMAN", model: "bolt_action_rifle_7_62",

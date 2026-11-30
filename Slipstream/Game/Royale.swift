@@ -76,7 +76,9 @@ enum AmmoType: Int {
     static func of(_ k: WeaponKind) -> AmmoType {
         switch k {
         case .pistol, .smg, .heavyPistol, .frag: return .light
-        case .rifle, .carbine, .machineGun: return .heavy
+        // The FAL's 7.62 is a marksman's round, but a 20-round magazine on 12-round boxes would run dry by the second
+        // fight: it takes the rifles' heavy rounds.
+        case .rifle, .carbine, .machineGun, .fal: return .heavy
         case .marksman: return .marksman
         case .rocketLauncher, .grenadeLauncher: return .rocket
         }
@@ -161,6 +163,9 @@ extension WeaponDef {
         case .heavyPistol: return (36, 1.75)
         case .machineGun: return (15, 1.5)
         case .marksman: return (65, 1.75)
+        // Six body shots through a full shield, about the time the automatic rifles take when paced, less sprayed;
+        // three headshots.
+        case .fal: return (34, 1.75)
         case .frag: return (damage, headMultiplier)
         case .rocketLauncher, .grenadeLauncher: return (0, 1)
         }
@@ -171,6 +176,8 @@ extension WeaponDef {
 struct LootItem {
     var type: LootType
     var gun: WeaponKind = .pistol
+    /// What the gunsmith did to a gun lying here: it goes with the gun to whoever picks it up.
+    var mods = GunMods()
     /// How many, for ammo, heals and grenades. For a shield plate, its charge: 1 (the default) is full, as plates
     /// are found on the ground and in what the fallen leave; a plate dropped for a better one keeps what it had.
     var count = 1
@@ -310,7 +317,8 @@ final class RoyaleState {
         let i = Int32(loot.count)
         loot.append(item)
         lootGrid[RoyaleState.key(item.pos), default: []].append(i)
-        notify?(.lootAdd(index: UInt32(i), type: UInt8(item.type.rawValue), gun: UInt8(item.gun.rawValue), count: UInt16(clamping: item.count), pos: item.pos))
+        notify?(.lootAdd(index: UInt32(i), type: UInt8(item.type.rawValue), gun: UInt8(item.gun.rawValue), count: UInt16(clamping: item.count), pos: item.pos,
+                         mods: item.mods.packed))
     }
 
     static func key(_ p: float3) -> SIMD2<Int32> {
@@ -570,7 +578,7 @@ extension Game {
     private func scatterLoot(_ r: RoyaleState) {
         r.loot.removeAll()
         r.lootGrid.removeAll()
-        let longGuns: [WeaponKind] = [.smg, .rifle, .carbine, .smg, .rifle, .carbine, .marksman, .machineGun]
+        let longGuns: [WeaponKind] = [.smg, .rifle, .carbine, .smg, .rifle, .carbine, .marksman, .machineGun, .fal]
         let handguns: [WeaponKind] = [.pistol, .heavyPistol, .heavyPistol]
 
         func gun(at p: float3, tier: Int) {
@@ -911,8 +919,8 @@ extension Game {
         }
         if v.kit.plate > 0 { put(LootItem(type: [.plate1, .plate2, .plate3][v.kit.plate - 1], pos: v.pos)) }
         if v.grenades > 0 { put(LootItem(type: .frag, count: v.grenades, pos: v.pos)) }
-        if let p = v.primary { put(LootItem(type: .gun, gun: p, pos: v.pos)) }
-        if v.hasSidearm && v.sidearm != .pistol { put(LootItem(type: .gun, gun: v.sidearm, pos: v.pos)) }
+        if let p = v.primary { put(LootItem(type: .gun, gun: p, mods: v.mods[0], pos: v.pos)) }
+        if v.hasSidearm && v.sidearm != .pistol { put(LootItem(type: .gun, gun: v.sidearm, mods: v.mods[1], pos: v.pos)) }
         // All the money they had: they are out, and it is whoever gets there first's.
         if v.money > 0 {
             put(LootItem(type: .cash, count: Swift.min(v.money, Int(UInt16.max)), pos: v.pos))
@@ -1039,9 +1047,11 @@ extension Game {
                 // launcher's are the carrier's own frags).
                 let a = AmmoType.of(old)
                 if old != .grenadeLauncher { s.kit.ammo[a.rawValue] = Swift.min(a.carryMax, s.kit.ammo[a.rawValue] + s.mag[slotIndex]) }
-                r.addLoot(LootItem(type: .gun, gun: old, pos: item.pos + float3(0.3, 0, -0.3)))
+                // With what the gunsmith did to it: a scope stays on its gun.
+                r.addLoot(LootItem(type: .gun, gun: old, mods: s.mods[slotIndex], pos: item.pos + float3(0.3, 0, -0.3)))
             }
-            s.equip(item.gun, mag: def.magazine, reserve: s.kit.ammo[AmmoType.of(item.gun).rawValue])
+            s.equip(item.gun, mag: Game.moddedMagazine(def.magazine, level: item.mods.magazine), reserve: s.kit.ammo[AmmoType.of(item.gun).rawValue],
+                    mods: item.mods)
             item.taken = true
         case .lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets:
             let a = [LootType.lightAmmo: AmmoType.light, .heavyAmmo: .heavy, .marksmanAmmo: .marksman, .rockets: .rocket][item.type]!

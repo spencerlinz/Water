@@ -500,7 +500,8 @@ final class NetHost {
             if packets == nil {
                 let items = r.changedLoot.map { i -> LootSyncPacket.Item in
                     let it = r.loot[i]
-                    return .init(index: UInt32(i), type: UInt8(it.type.rawValue), gun: UInt8(it.gun.rawValue), count: UInt16(clamping: it.count), taken: it.taken, pos: it.pos)
+                    return .init(index: UInt32(i), type: UInt8(it.type.rawValue), gun: UInt8(it.gun.rawValue), count: UInt16(clamping: it.count), taken: it.taken, pos: it.pos,
+                                 mods: it.mods.packed)
                 }
                 // And what has been destroyed: cars blown up, holes in walls.
                 let destroyed = game.destructionRecords
@@ -861,7 +862,7 @@ final class NetGameClient {
             let items = parts.flatMap(\.items).sorted { $0.index < $1.index }
             for it in items {
                 guard let type = LootType(rawValue: Int(it.type)) else { continue }
-                let item = LootItem(type: type, gun: WeaponKind(rawValue: Int(it.gun)) ?? .pistol, count: Int(it.count), pos: it.pos, taken: it.taken)
+                let item = LootItem(type: type, gun: WeaponKind(rawValue: Int(it.gun)) ?? .pistol, mods: GunMods(packed: it.mods), count: Int(it.count), pos: it.pos, taken: it.taken)
                 let i = Int(it.index)
                 if i < r.loot.count {
                     r.loot[i] = item
@@ -1664,9 +1665,9 @@ extension Game {
             guard let r = royale, Int(index) < r.loot.count else { return }
             r.loot[Int(index)].count = Int(count)
             r.loot[Int(index)].taken = taken
-        case let .lootAdd(index, type, gun, count, pos):
+        case let .lootAdd(index, type, gun, count, pos, mods):
             guard let r = royale, let t = LootType(rawValue: Int(type)) else { return }
-            let item = LootItem(type: t, gun: WeaponKind(rawValue: Int(gun)) ?? .pistol, count: Int(count), pos: pos)
+            let item = LootItem(type: t, gun: WeaponKind(rawValue: Int(gun)) ?? .pistol, mods: GunMods(packed: mods), count: Int(count), pos: pos)
             if Int(index) == r.loot.count {
                 r.addLoot(item)
             } else if Int(index) < r.loot.count {

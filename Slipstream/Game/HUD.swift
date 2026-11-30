@@ -661,8 +661,8 @@ final class HUD {
 
     /// The scope's view through the marksman rifle; otherwise the crosshair, fading as open sights come up to the eye.
     func drawAim(_ ui: UIBatch, for p: Soldier) {
-        if p.scoped && p.weapon.hasScope && p.grenadeInHand == 0 && p.throwT <= 0 {
-            drawScope(ui)
+        if p.throughScope {
+            if p.sight.isScope && !p.weapon.hasScope { drawSniperScope(ui, for: p) } else { drawScope(ui) }
         } else {
             drawCrosshair(ui, for: p)
             drawReticle(ui, for: p)
@@ -693,6 +693,9 @@ final class HUD {
             ui.disc(c, 4.8 * k, edge)
             ui.disc(c, 4.2 * k, red)
             ui.disc(c, 2.4 * k, hot)
+        case .sniper:
+            // Its reticle is in its own picture (`drawSniperScope`).
+            break
         }
     }
 
@@ -736,6 +739,95 @@ final class HUD {
         }
         ui.rect(cx - r, cy - 0.75, r * 2, 1.5, float4(0, 0, 0, 0.9))
         ui.rect(cx - 0.75, cy - r, 1.5, r * 2, float4(0, 0, 0, 0.9))
+    }
+
+    /// Looking through the FAL's 6x scope: a round field of view in black, its edge falling off into a dark vignette,
+    /// and a PSO-style reticle in the glass: the aiming chevron, three smaller holdover chevrons under it and a short
+    /// post, the windage scale out either side, and the rangefinder's curve at lower left, numbered in hundreds of metres
+    /// for a man's height. The reticle stays in the middle of the tube; the breathing moves the view behind it
+    /// (`GameView.scopeSway`). On the move the eye can't hold the line through the scope exactly: the field's circle
+    /// drifts off the middle a little and a crescent of shadow comes in from one side.
+    func drawSniperScope(_ ui: UIBatch, for p: Soldier) {
+        let W = ui.size.x, H = ui.size.y
+        let k = H / 900
+        let speed: Float = length(float2(p.vel.x, p.vel.z))
+        var wobble: Float = saturate(speed / 5) * 0.022 * H
+        if !p.onGround { wobble += 0.015 * H }
+        let t: Float = pulse
+        let c = float2(W * 0.5, H * 0.5)
+        let wx: Float = sin(t * 6.1) * wobble
+        let wy: Float = abs(cos(t * 6.1)) * wobble * 0.8
+        let field = c + float2(wx, wy)
+        let r = H * 0.47
+        let black = float4(0, 0, 0, 1)
+        // Everything outside the field, then a ring of wedges round its edge out past the screen's corners.
+        ui.rect(0, 0, Swift.max(0, field.x - r), H, black)
+        ui.rect(field.x + r, 0, Swift.max(0, W - field.x - r), H, black)
+        let n = 96
+        func rim(_ i: Int, _ radius: Float) -> float2 {
+            let a = Float(i) / Float(n) * 2 * .pi
+            return field + float2(cos(a), sin(a)) * radius
+        }
+        for i in 0..<n { ui.quad(rim(i, r), rim(i + 1, r), rim(i + 1, r * 2.2), rim(i, r * 2.2), color: black) }
+        // The vignette: the glass darkening toward its edge, in bands.
+        let bands = 20
+        for b in 0..<bands {
+            let f0 = Float(b) / Float(bands), f1 = Float(b + 1) / Float(bands)
+            let r0 = r * (0.8 + 0.2 * f0), r1 = r * (0.8 + 0.2 * f1)
+            let a = 0.08 + 0.75 * f1 * f1
+            for i in 0..<n { ui.quad(rim(i, r0), rim(i + 1, r0), rim(i + 1, r1), rim(i, r1), color: float4(0, 0, 0, a)) }
+        }
+        // Off the line through the scope, a crescent of shadow on the far side of the field.
+        if wobble > 0.5 {
+            let toward = normalize(field - c + float2(0.001, 0))
+            let shade = saturate(wobble / (0.03 * H))
+            for i in 0..<n {
+                let a = Float(i) / Float(n) * 2 * .pi
+                let facing = dot(float2(cos(a), sin(a)), -toward)
+                guard facing > 0 else { continue }
+                ui.quad(rim(i, r * 0.72), rim(i + 1, r * 0.72), rim(i + 1, r), rim(i, r), color: float4(0, 0, 0, 0.55 * shade * facing))
+            }
+        }
+        // The reticle, at the middle of the tube (not of the drifting field): thin black lines, crisp.
+        let ink = float4(0.02, 0.02, 0.02, 0.95)
+        let w = Swift.max(1.2, 1.6 * k)
+        let u = r * 0.03                     // a step of the scales
+        func chevron(_ tip: float2, _ size: Float, _ width: Float) {
+            ui.line(tip, tip + float2(-size, size * 1.25), width, ink)
+            ui.line(tip, tip + float2(size, size * 1.25), width, ink)
+        }
+        chevron(c, u * 1.7, w * 1.3)
+        for j in 1...3 { chevron(c + float2(0, u * (2.8 + 1.9 * Float(j - 1))), u * 0.95, w) }
+        ui.line(c + float2(0, u * 8.3), c + float2(0, u * 12.5), w, ink)
+        // The windage scale: a tick every step out to ten either side, longer at five and ten.
+        ui.line(c + float2(-u * 10, 0), c + float2(-u * 2.2, 0), w, ink)
+        ui.line(c + float2(u * 2.2, 0), c + float2(u * 10, 0), w, ink)
+        for j in 1...10 {
+            let h = j == 10 ? u * 1.1 : j == 5 ? u * 0.75 : u * 0.42
+            for side: Float in [-1, 1] {
+                let x = c.x + side * u * Float(j)
+                ui.line(float2(x, c.y - h), float2(x, c.y), w, ink)
+            }
+        }
+        ui.text("10", c.x - u * 10, c.y - u * 2.3, size: 11 * k, color: ink, align: .center, shadow: false)
+        ui.text("10", c.x + u * 10, c.y - u * 2.3, size: 11 * k, color: ink, align: .center, shadow: false)
+        // The rangefinder: a baseline, and over it a curve falling toward the right, numbered 2 to 10.
+        let base = c + float2(-u * 13.5, u * 7.5)
+        let span = u * 10
+        ui.line(base, base + float2(span, 0), w, ink)
+        var last = base + float2(0, -u * 4.2)
+        for j in 1...20 {
+            let f = Float(j) / 20
+            let next = base + float2(span * f, -u * 4.2 / (1 + f * 4))
+            ui.line(last, next, w, ink)
+            last = next
+        }
+        for (j, label) in ["2", "4", "6", "8", "10"].enumerated() {
+            let f = Float(j) / 4
+            let x = base.x + span * f
+            ui.line(float2(x, base.y), float2(x, base.y + u * 0.5), w, ink)
+            ui.text(label, x, base.y + u * 0.7, size: 10 * k, color: ink, align: .center, shadow: false)
+        }
     }
 
     func drawHitMarker(_ ui: UIBatch) {

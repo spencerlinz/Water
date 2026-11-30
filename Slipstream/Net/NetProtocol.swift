@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 44
+    static let version: UInt8 = 45
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -386,6 +386,8 @@ struct LootSyncPacket: Equatable {
         var count: UInt16
         var taken: Bool
         var pos: float3
+        /// A gun's gunsmith work (`GunMods.packed`): a scope lying on its FAL.
+        var mods: UInt16 = 0
     }
 
     var matchId: UInt16 = 0
@@ -399,7 +401,7 @@ struct LootSyncPacket: Equatable {
     var holes: [WallHole] = []
 
     /// Items to a packet: about a thousand bytes. Wrecks and holes likewise.
-    static let perPart = 44
+    static let perPart = 40
     static let wrecksPerPart = 220
     static let holesPerPart = 26
 
@@ -417,6 +419,7 @@ struct LootSyncPacket: Equatable {
             w.u16(it.count)
             w.bool(it.taken)
             w.vec(it.pos)
+            w.u16(it.mods)
         }
         w.u16(UInt16(clamping: wrecks.count))
         for c in wrecks.prefix(Int(UInt16.max)) { w.u32(c) }
@@ -435,8 +438,8 @@ struct LootSyncPacket: Equatable {
         let n = Int(r.u16())
         guard n <= 4096 else { return nil }
         for _ in 0..<n {
-            let index = r.u32(), type = r.u8(), gun = r.u8(), count = r.u16(), taken = r.bool(), pos = r.vec()
-            items.append(Item(index: index, type: type, gun: gun, count: count, taken: taken, pos: pos))
+            let index = r.u32(), type = r.u8(), gun = r.u8(), count = r.u16(), taken = r.bool(), pos = r.vec(), mods = r.u16()
+            items.append(Item(index: index, type: type, gun: gun, count: count, taken: taken, pos: pos, mods: mods))
         }
         let w = Int(r.u16())
         guard w <= 4096 else { return nil }
@@ -754,7 +757,7 @@ enum NetEvent: Equatable {
     /// Royale loot: an item's count changed (taken whole when `taken`), or a new one was put down. Both keep the
     /// client's list in step with the host's, index for index.
     case lootSet(index: UInt32, count: UInt16, taken: Bool)
-    case lootAdd(index: UInt32, type: UInt8, gun: UInt8, count: UInt16, pos: float3)
+    case lootAdd(index: UInt32, type: UInt8, gun: UInt8, count: UInt16, pos: float3, mods: UInt16)
     /// A jump, landing, slide and so on (`MoveSound`).
     case moveSound(soldier: UInt8, kind: UInt8)
     /// Royale: knocked down (not killed), and back on their feet.
@@ -841,8 +844,8 @@ enum NetEvent: Equatable {
             w.u8(27); w.u8(s); w.u8(stars)
         case let .lootSet(i, count, taken):
             w.u8(28); w.u32(i); w.u16(count); w.bool(taken)
-        case let .lootAdd(i, type, gun, count, pos):
-            w.u8(29); w.u32(i); w.u8(type); w.u8(gun); w.u16(count); w.vec(pos)
+        case let .lootAdd(i, type, gun, count, pos, mods):
+            w.u8(29); w.u32(i); w.u8(type); w.u8(gun); w.u16(count); w.vec(pos); w.u16(mods)
         case let .moveSound(s, kind):
             w.u8(30); w.u8(s); w.u8(kind)
         case let .knock(k, v, weapon, headshot):
@@ -940,8 +943,8 @@ enum NetEvent: Equatable {
             let i = r.u32(), c = r.u16(), t = r.bool()
             self = .lootSet(index: i, count: c, taken: t)
         case 29:
-            let i = r.u32(), t = r.u8(), g = r.u8(), c = r.u16(), p = r.vec()
-            self = .lootAdd(index: i, type: t, gun: g, count: c, pos: p)
+            let i = r.u32(), t = r.u8(), g = r.u8(), c = r.u16(), p = r.vec(), m = r.u16()
+            self = .lootAdd(index: i, type: t, gun: g, count: c, pos: p, mods: m)
         case 30: self = .moveSound(soldier: r.u8(), kind: r.u8())
         case 31:
             let k = r.i8(), v = r.u8(), wp = r.string(), h = r.bool()

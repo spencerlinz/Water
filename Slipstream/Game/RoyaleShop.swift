@@ -48,6 +48,8 @@ enum RoyaleShopItem: Int, CaseIterable {
     }
     /// The anti-mech suit (`Suit.swift`). Numbered apart from the rest, clear of what else may be added after them.
     case antiMechSuit = 50
+    /// The FAL's 6x sniper scope (`Sight.sniper`), put on the FAL they carry. Offered only to someone carrying one.
+    case falScope = 51
 
     static let platePrices = [0, 400, 900, 1600]
     static let rechargePrice = 300
@@ -190,6 +192,12 @@ extension Game {
         add(.medpack, "MED PACK", 300, "Full health. Carry 2.", s.kit.consumables[Consumable.medpack.rawValue] < Consumable.medpack.carryMax)
         add(.battery, "SHIELD BATTERY", 350, "Full shield. Carry 2.", s.kit.consumables[Consumable.battery.rawValue] < Consumable.battery.carryMax)
         add(.frag, "FRAG GRENADE", 200, "Carry \(Royale.fragCarry).", s.grenades < Royale.fragCarry)
+        // Carrying a FAL: its scope.
+        if !s.kit.suit, s.primary == .fal {
+            let fitted = s.mods[0].sight == .sniper
+            add(.falScope, "FAL SNIPER SCOPE", Sight.sniper.price(on: .fal),
+                fitted ? "Your FAL has it." : "6x on a side mount, for your FAL. Goes where the gun goes.", !fitted)
+        }
         // In the suit its own guns are all there is: no gun in hand to buy for.
         let gun: WeaponKind? = s.kit.suit ? nil : s.slot == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)
         if royaleRules.mechs {
@@ -240,9 +248,9 @@ extension Game {
             wearSuit(s)
         case .rocketLauncher, .grenadeLauncher:
             let kind: WeaponKind = row.item == .rocketLauncher ? .rocketLauncher : .grenadeLauncher
-            // The gun it takes the place of goes down at their feet.
+            // The gun it takes the place of goes down at their feet, as it was.
             if let old = s.primary, let r = royale {
-                r.addLoot(LootItem(type: .gun, gun: old, pos: s.pos + float3(0.4, 0.05, 0)))
+                r.addLoot(LootItem(type: .gun, gun: old, mods: s.mods[0], pos: s.pos + float3(0.4, 0.05, 0)))
             }
             s.equip(kind, mag: kind == .rocketLauncher ? 1 : 0, reserve: 0)
             if kind == .rocketLauncher {
@@ -250,6 +258,11 @@ extension Game {
             }
         case .rockets:
             s.kit.ammo[AmmoType.rocket.rawValue] = Swift.min(AmmoType.rocket.carryMax, s.kit.ammo[AmmoType.rocket.rawValue] + 2)
+        case .falScope:
+            guard s.primary == .fal, s.mods[0].sight != .sniper else { return false }
+            var m = s.mods[0]
+            m.sight = .sniper
+            fitMods(s, slot: 0, m)
         case .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword:
             guard let f = row.item.mechFeature, let m = ownMech(s), !m.features.contains(f) else { return false }
             m.features.insert(f)

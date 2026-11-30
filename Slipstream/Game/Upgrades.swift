@@ -11,6 +11,9 @@ import simd
 /// The sights a gun can wear in place of its iron sights.
 enum Sight: UInt8, CaseIterable {
     case iron = 0, holo, redDot, redDot2x, redDot3x
+    /// The FAL's 6x scope on its side mount (`Tools/build_fal.py`): looked through, its own picture fills the view
+    /// (`HUD.drawSniperScope`), and it sways with each breath. It fits the FAL and nothing else.
+    case sniper
 
     var title: String {
         switch self {
@@ -19,6 +22,7 @@ enum Sight: UInt8, CaseIterable {
         case .redDot: return "RED DOT"
         case .redDot2x: return "RED DOT 2X"
         case .redDot3x: return "RED DOT 3X"
+        case .sniper: return "SNIPER SCOPE"
         }
     }
 
@@ -29,11 +33,22 @@ enum Sight: UInt8, CaseIterable {
         case .redDot: return "A clear red dot in an open frame. Tighter aimed."
         case .redDot2x: return "The open red dot with twice the zoom. Tighter still, a little slower up."
         case .redDot3x: return "The open red dot with three times the zoom, for range. Slowest to bring up."
+        case .sniper: return "6x on a side mount, a range chevron in the glass. Pin-point aimed; it sways as you breathe."
         }
     }
 
     /// How much closer things look down this sight than from the hip, past what the iron sights give.
-    var magnification: Float { self == .redDot2x ? 2 : self == .redDot3x ? 3 : 1 }
+    var magnification: Float {
+        switch self {
+        case .redDot2x: return 2
+        case .redDot3x: return 3
+        case .sniper: return 6
+        default: return 1
+        }
+    }
+
+    /// A scope whose own picture takes the place of the gun when it is at the eye.
+    var isScope: Bool { self == .sniper }
 
     func price(on w: WeaponDef) -> Int {
         switch self {
@@ -42,11 +57,17 @@ enum Sight: UInt8, CaseIterable {
         case .redDot: return w.isHandgun ? 300 : 350
         case .redDot2x: return 700
         case .redDot3x: return 1000
+        // The strongest sight there is, on a gun that already reaches: a little over the 3x red dot. The same at a royale
+        // buy station (`RoyaleShopItem.falScope`), where money comes slower but so does everything else.
+        case .sniper: return 1200
         }
     }
 
-    /// A handgun takes only the small red dot on its slide; the marksman rifle keeps its scope.
+    /// A handgun takes only the small red dot on its slide; the marksman rifle keeps its scope. The FAL has no rail: it
+    /// takes only its own scope, on a side mount, and nothing else takes that.
     func fits(_ w: WeaponDef) -> Bool {
+        if self == .sniper { return w.kind == .fal }
+        if w.kind == .fal { return self == .iron }
         if w.kind == .marksman || w.kind == .frag { return self == .iron }
         if w.isHandgun { return self == .iron || self == .redDot }
         return true
@@ -60,6 +81,8 @@ enum Sight: UInt8, CaseIterable {
         // The 2x and the 3x are the same open red dot: what they change is how close the view comes in, not what is
         // in front of the eye.
         case .redDot, .redDot2x, .redDot3x: return handgun ? ("optic_mini", 0.0178, 0.047) : ("optic_reddot", 0.044, 0.048)
+        // Its axis over the bottom of the mount's clamp plate, which is the model's lowest point.
+        case .sniper: return ("optic_sniper", 0.079, 0.393)
         }
     }
 }
@@ -174,9 +197,15 @@ extension WeaponDef {
         case .machineGun: return float3(0.10, 0.138, 0)
         case .pistol: return float3(0.05, 0.071, 0)
         case .heavyPistol: return float3(0.075, 0.096, 0)
+        // The FAL's scope model is the scope and its side mount together, built where it sits on the gun: this is where
+        // that model's origin (the middle of its footprint, the bottom of the clamp) goes.
+        case .fal: return float3(0.0803, 0.0741, -0.0045)
         case .marksman, .frag, .rocketLauncher, .grenadeLauncher: return nil
         }
     }
+
+    /// The FAL's scope: the middle of its eyepiece lens, in weapon space (`Tools/build_fal.py`).
+    static let falScopeEye = float3(-0.0882, 0.1531, 0)
 
     /// Aiming down this gun's sights with a sight fitted: the same gun, seen through the sight. The eye stays where
     /// the stock puts it on a handgun (a little closer in, to see the sight well), and a short way back from the
@@ -187,7 +216,11 @@ extension WeaponDef {
         let eyeX = a.sight.x - a.eyeRelief
         a.sight = mount + float3(0, optic.height, 0)
         a.sightRise = 0
-        if isHandgun {
+        if sight == .sniper {
+            // The eye comes up behind the eyepiece; once it is there the scope's picture takes over (`throughScope`).
+            a.sight = WeaponDef.falScopeEye
+            a.eyeRelief = 0.07
+        } else if isHandgun {
             // Held out a little closer than the iron sights: the sight looks about a third bigger.
             a.eyeRelief = (mount.x - eyeX) / 1.3
         } else {
@@ -215,6 +248,14 @@ extension WeaponDef {
             a.spread *= 0.7
             a.heat *= 0.85
             a.walk *= 0.9
+        case .sniper:
+            // Slow up, and the turning slows to match the 6x while it is at the eye. Standing still, the scatter all but
+            // goes, as the marksman's does; on the move it is no better than iron sights.
+            a.zoom = Swift.min(a.zoom, 0.6)
+            a.time += 0.14
+            a.spread *= 0.3
+            a.heat *= 0.8
+            a.walk *= 0.85
         }
         return a
     }
@@ -229,6 +270,15 @@ extension Soldier {
 
     /// Aiming down the sights of the gun in hand, as it is fitted.
     var aim: WeaponDef.Aim { weapon.aim(with: sight) }
+
+    /// Looking through a scope's own picture, in place of the gun: the marksman's or the rocket launcher's as soon as
+    /// it is up, the FAL's sniper scope once the gun is most of the way to the eye.
+    var throughScope: Bool {
+        guard scoped, grenadeInHand == 0, throwT <= 0 else { return false }
+        if weapon.hasScope { return true }
+        return sight.isScope && adsT >= Soldier.scopeShownAt
+    }
+    static let scopeShownAt: Float = 0.8
 }
 
 extension Game {

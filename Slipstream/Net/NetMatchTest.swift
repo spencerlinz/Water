@@ -79,6 +79,36 @@ enum NetMatchTest {
         let remote = hostGame.soldiers[you.id]
         check("host marks them as a remote player", remote.remoteControlled && remote.name == "TestClient")
         check("rosters agree", hostGame.soldiers.map(\.name) == clientGame.soldiers.map(\.name), clientGame.soldiers.map(\.name).joined(separator: " "))
+        // In the freeze, the client buys the FAL and has the gunsmith scope it: the host decides, and the gun and its scope
+        // come back to the client, and are what everyone sees it carrying.
+        do {
+            remote.money = 16000
+            func play(_ seconds: Double, until done: () -> Bool) -> Bool {
+                wait(seconds) {
+                    stepHost()
+                    client.tick(dt: dt, cmd: UserCmd(yaw: you.yaw, pitch: you.pitch))
+                    return done()
+                }
+            }
+            _ = play(1) { you.money == 16000 }
+            _ = clientGame.buy(9)
+            check("the client buys the FAL through the host", play(4) { remote.primary == .fal && you.primary == .fal }, "\(remote.primary.map { "\($0)" } ?? "none")")
+            _ = clientGame.buy(Game.modCode(slot: 0, part: .sight, value: Int(Sight.sniper.rawValue)))
+            check("and has it scoped, which the client sees on its own gun", play(4) { remote.mods[0].sight == .sniper && you.mods[0].sight == .sniper },
+                  "host \(remote.mods[0].sight), client \(you.mods[0].sight)")
+            let seen = clientGame.soldiers[you.id]
+            check("the scope is on the money the host took", remote.money == 16000 - WeaponDef.fal.price - Sight.sniper.price(on: WeaponDef.fal) && seen.money == remote.money,
+                  "$\(remote.money)")
+            let other = hostGame.soldiers.first { !$0.remoteControlled && $0.alive }!
+            var scoped = GunMods()
+            scoped.sight = .sniper
+            other.equip(.pistol, mag: 12, reserve: 24)
+            other.equip(.fal, mag: 20, reserve: 60, mods: scoped)
+            check("a host soldier's scoped FAL reaches the client too", play(3) {
+                let o = clientGame.soldiers[other.id]
+                return o.primary == .fal && o.mods[0].sight == .sniper
+            })
+        }
         you.brain = BotBrain(soldier: you)
         you.brain?.reset()
         you.brain?.holdSpot = hostMap.holdA[0]

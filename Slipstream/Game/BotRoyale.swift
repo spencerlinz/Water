@@ -172,6 +172,7 @@ extension BotBrain {
         if me.kit.suit { return target?.mechID != nil ? 200 : 35 }
         switch (me.primary != nil && me.mag[0] + me.kit.ammo[AmmoType.of(me.primary!).rawValue] > 0 ? me.primary! : me.weapon.kind) {
         case .marksman: return 110
+        case .fal: return me.mods[0].sight.isScope ? 95 : 80
         case .rifle, .carbine, .machineGun: return 55
         case .smg: return 32
         default: return 22
@@ -477,6 +478,8 @@ extension BotBrain {
             if def.isHandgun { return me.sidearm == .pistol && item.gun != .pistol ? 4 : 0 }
             if me.primary == nil { return 10 }
             if let p = me.primary, gunRank(item.gun) > gunRank(p) { return 5 }
+            // A FAL with its scope on is worth a rifle without one.
+            if let p = me.primary, item.gun == .fal, item.mods.sight.isScope, gunRank(item.gun) == gunRank(p), !me.mods[0].sight.isScope { return 4 }
             return 0
         case .lightAmmo, .heavyAmmo, .marksmanAmmo:
             let a = item.type == .lightAmmo ? AmmoType.light : item.type == .heavyAmmo ? .heavy : .marksman
@@ -510,10 +513,20 @@ extension BotBrain {
         case .heavyPistol: return 1
         case .smg: return 3
         case .marksman: return 3
-        case .carbine, .rifle: return 4
+        case .carbine, .rifle, .fal: return 4
         case .machineGun: return 5
         case .frag, .rocketLauncher, .grenadeLauncher: return 0
         }
+    }
+
+    /// A trip to a station for its FAL's scope: when it carries one without, has the money and some to spare, and a
+    /// station is not far off. `keep` is what it must keep for buying back a squadmate.
+    func scopeTrip(_ g: Game, keep: Int) -> (station: BuyStation, code: Int)? {
+        guard me.primary == .fal, !me.kit.suit, me.mods[0].sight != .sniper,
+              me.money >= Sight.sniper.price(on: WeaponDef.fal) + keep + 300, let r = g.royale else { return nil }
+        let st = r.stations.filter { length(float2($0.pos.x - me.pos.x, $0.pos.z - me.pos.z)) < 320 }
+            .min { length($0.pos - me.pos) < length($1.pos - me.pos) }
+        return st.map { ($0, RoyaleShopItem.falScope.rawValue) }
     }
 
     // MARK: getting about the city

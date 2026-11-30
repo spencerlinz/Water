@@ -497,7 +497,8 @@ final class BotBrain {
 
         // The marksman scopes in for anything past arm's length; other guns come up to the eye for a fight at range,
         // and go back to the hip when it's close.
-        let aimRange: Float = w.hasScope ? 6 : w.isHandgun ? 14 : 18
+        // A 6x scope is no help up close: the FAL wearing one comes up to the eye only for a fight further off.
+        let aimRange: Float = w.hasScope ? 6 : me.sight.isScope ? 24 : w.isHandgun ? 14 : 18
         let wantAim = reaction < 0.15 && dist > aimRange && me.grenadeInHand == 0
         // The suit has no sights (its sights key fires the rocket pistol: see below).
         if !me.kit.suit && wantAim != me.scoped && (wantAim || dist < aimRange * 0.6) { wantsScope = wantAim; cmd.scopeToggle = true }
@@ -536,6 +537,8 @@ final class BotBrain {
                 }
             } else if !w.automatic {
                 cmd.fire = burstOn && me.cooldown <= 0 && !me.triggerHeld
+                // The FAL at range: a shot, then wait for the muzzle to settle, rather than spraying its heat wide.
+                if w.kind == .fal && dist > 18 && me.heat > 0.006 { cmd.fire = false }
             } else {
                 cmd.fire = burstOn
             }
@@ -565,6 +568,7 @@ final class BotBrain {
             let range: Float
             switch me.kit.suit ? (t.mechID != nil ? WeaponKind.marksman : .smg) : w.kind {
             case .marksman: range = 160
+            case .fal: range = me.sight.isScope ? 140 : 110
             case .rifle, .carbine, .machineGun: range = 75
             case .smg: range = 38
             default: range = 30

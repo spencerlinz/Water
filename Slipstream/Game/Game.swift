@@ -488,6 +488,10 @@ final class Game {
             if s.money >= WeaponDef.marksman.price + 1000 && Int.random(in: 0..<10) == 0 {
                 s.money -= WeaponDef.marksman.price
                 s.give(.marksman)
+            } else if s.money >= WeaponDef.fal.price + Game.armorPrice && Int.random(in: 0..<7) == 0 {
+                // Now and then the FAL, with armour still to buy; the gunsmith below may scope it.
+                s.money -= WeaponDef.fal.price
+                s.give(.fal)
             } else if s.money >= WeaponDef.machineGun.price + Game.armorPrice && Int.random(in: 0..<4) == 0 {
                 statsMachineGuns += 1
                 s.money -= WeaponDef.machineGun.price
@@ -548,9 +552,9 @@ final class Game {
             return true
         }
         switch item {
-        case 1, 2, 3, 4, 6:
-            // Armor keeps 5, so that the keys people already know don't move.
-            let kinds: [Int: WeaponKind] = [1: WeaponDef.teamRifle(p.team), 2: .smg, 3: .marksman, 4: .heavyPistol, 6: .machineGun]
+        case 1, 2, 3, 4, 6, 9:
+            // Armor keeps 5, so that the keys people already know don't move; the FAL came later and is 9.
+            let kinds: [Int: WeaponKind] = [1: WeaponDef.teamRifle(p.team), 2: .smg, 3: .marksman, 4: .heavyPistol, 6: .machineGun, 9: .fal]
             let k = kinds[item]!
             let d = WeaponDef.def(k)
             let owned = d.isHandgun ? p.sidearm == k : p.primary == k

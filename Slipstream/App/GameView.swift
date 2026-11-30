@@ -166,6 +166,9 @@ final class GameView: MTKView, MTKViewDelegate {
     private var padMove = float2.zero
     private var padLook = float2.zero
     private var lookBoost: Float = 0
+    /// The FAL's scope at the eye: how far each breath has moved the view (yaw, pitch), and the time it keeps.
+    private var scopeSway = float2.zero
+    private var scopeSwayT: Float = 0
     private var navCooldown: Float = 0
     private var padActivate = false
     /// The buy center: supplies and the gunsmith (`BuyCenter.swift`).
@@ -1069,7 +1072,14 @@ final class GameView: MTKView, MTKViewDelegate {
         let pingIntent = stepPing(dt: dt)
         var cmd = UserCmd()
         // Through the scope, and down open sights, the view turns slower in step with how much narrower it is.
-        let aimScale = p.scoped && p.weapon.hasScope ? 0.28 : lerp(1, p.aim.zoom, presenter.adsPose)
+        let throughSniper = p.throughScope && p.sight.isScope && !p.weapon.hasScope
+        var scopeTurn: Float?
+        if p.scoped && p.weapon.hasScope {
+            scopeTurn = 0.28
+        } else if throughSniper {
+            scopeTurn = 1 / (p.sight.magnification * 0.85)
+        }
+        let aimScale = scopeTurn ?? lerp(1, p.aim.zoom, presenter.adsPose)
         let scale = sensitivity * aimScale
         var yaw = p.yaw
         var pitch = p.pitch
@@ -1084,7 +1094,7 @@ final class GameView: MTKView, MTKViewDelegate {
             let magnitude = length(padLook)
             var look = lookResponse(padLook)
             lookBoost = magnitude > 0.9 ? Swift.min(1, lookBoost + dt / 0.1) : Swift.max(0, lookBoost - dt * 8)
-            let rate = 3.6 * controls.padSensitivity * (p.scoped && p.weapon.hasScope ? 0.32 : lerp(1, p.aim.zoom, presenter.adsPose) * (1 + controls.fullStickBoost * lookBoost))
+            let rate = 3.6 * controls.padSensitivity * (scopeTurn.map { $0 * 1.15 } ?? lerp(1, p.aim.zoom, presenter.adsPose) * (1 + controls.fullStickBoost * lookBoost))
             if usingController {
                 let assist = aimAssist.update(game: game, me: p, strength: controls.aimAssistStrength, stickActive: magnitude > 0,
                                               moving: length(padMove) > 0.1, firing: firing, dt: dt)
@@ -1099,6 +1109,25 @@ final class GameView: MTKView, MTKViewDelegate {
             pitch = Swift.min(Swift.max(pitch, -1.5), 1.5)
         }
         mouseDelta = .zero
+        // Breathing, through the FAL's scope: the view drifts in a slow figure of eight, more standing than crouched,
+        // more after running about. Applied as the change since last frame, so the player's own aim is kept; it
+        // settles back once the scope comes down.
+        scopeSwayT += dt
+        var swayAmount: Float = 0
+        if throughSniper {
+            let still: Float = p.crouch > 0.5 ? 0.0011 : 0.0019
+            let moving: Float = saturate(length(float2(p.vel.x, p.vel.z)) / 4)
+            swayAmount = still * (1 + moving)
+        }
+        let st: Float = scopeSwayT
+        let swayX: Float = sin(st * 1.05) * 0.8 + sin(st * 0.37) * 0.35
+        let swayY: Float = sin(st * 2.1) * 0.45 + cos(st * 0.83) * 0.55
+        let swayTarget = float2(swayX, swayY) * swayAmount
+        let swayGoal = throughSniper ? swayTarget : float2.zero
+        let swayNext = scopeSway + (swayGoal - scopeSway) * Swift.min(1, dt * 5)
+        yaw = wrapAngle(yaw + swayNext.x - scopeSway.x)
+        pitch = Swift.min(Swift.max(pitch + swayNext.y - scopeSway.y, -1.5), 1.5)
+        scopeSway = swayNext
         cmd.yaw = yaw
         cmd.pitch = pitch
         if isHeld(.forward) { cmd.forward += 1 }

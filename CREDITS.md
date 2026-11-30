@@ -51,6 +51,13 @@ The piloted mech (`Assets/models/mech_*`: its pelvis, cockpit hull, thigh, shin,
 and the rocket-pod arm, with `mech_parts.json` saying where their joints are) is original work, modelled and textured
 from scratch by `Tools/build_mech.py`, and is CC0.
 
+The FN FAL battle rifle (`Assets/models/fal_rifle/`: an L1A1-pattern FAL with oiled wood furniture, a parkerized
+receiver, its folding carry handle and cocking handle on the left, the 20-round magazine as a part of its own for the
+reload, the slotted flash hider, and its eight finishes) and the 6x PSO-style sniper scope on its side mount
+(`Assets/models/optic_sniper/`) are original work, modelled and textured from scratch by `Tools/build_fal.py` (on the
+framework of `Tools/build_launchers.py`), with the finishes painted by `Tools/build_weapon_skins.py`, and are CC0. No
+free CC0 FAL was found to use instead.
+
 The two anti-mech shoulder weapons and their rounds (`Assets/models/rocket_launcher/`, `Assets/models/grenade_launcher/`,
 `Assets/models/rocket_projectile/`, `Assets/models/launcher_grenade/`: an 84 mm recoilless launcher with its fire-control
 sight, a six-shot revolver 40 mm grenade launcher with its reflex sight, the rocket and the grenade in flight) are

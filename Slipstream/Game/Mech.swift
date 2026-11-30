@@ -30,6 +30,9 @@ final class Mech {
         static let boost = Features(rawValue: 8)
         static let sword = Features(rawValue: 16)
         static let all: Features = [.armor, .cannon, .rockets, .boost, .sword]
+        /// What every mech comes with: its main gun on the trigger (the first mech's rotary cannon, the ANVIL's plasma
+        /// fists). Everything else is bought. (The gun keeps its line in the shops below, never shown while it's fitted.)
+        static let starting: Features = [.cannon]
 
         /// What each costs, what it is called at a station, and what it does, in the order a station lists them (the
         /// first mech's; each kind has its own, `Spec.shop`).
@@ -234,7 +237,7 @@ final class Mech {
     let owner: Int
     let squad: Int
     var pilot: Int?
-    var features: Features = []
+    var features: Features = .starting
     /// Where it stands (between its feet, on the ground) and how it is moving.
     var pos: float3
     var vel = float3.zero
@@ -1197,6 +1200,8 @@ extension Game {
     /// Takes damage, and is wrecked at none left: it blows up and throws its pilot clear.
     func damageMech(_ m: Mech, _ amount: Float, by s: Soldier?, at p: float3) {
         guard m.health > 0 else { return }
+        // A pilot in god mode (`Cheats.swift`): their mech can't be hurt either.
+        if let pilot = m.pilot.flatMap(soldier), pilot.god { return }
         m.health -= amount
         m.hurtFlash = 1
         if let s, s === player {

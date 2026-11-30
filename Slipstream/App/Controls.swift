@@ -12,6 +12,8 @@ enum GameAction: String, CaseIterable, Codable {
     case ping
     /// The knife, from whatever is in hand (`Knife.swift`). Dead, it changes the spectate view as well.
     case melee
+    /// The knife taken in hand, the guns put away: the trigger cuts with it (`Knife.swift`).
+    case knife
 
     var title: String {
         switch self {
@@ -41,6 +43,7 @@ enum GameAction: String, CaseIterable, Codable {
         case .talk: return "Talk to your team (hold)"
         case .ping: return "Ping (hold: wheel)"
         case .melee: return "Knife (quick melee)"
+        case .knife: return "Knife in hand"
         }
     }
 }
@@ -137,7 +140,8 @@ struct ControlSettings: Codable, Equatable {
         "forward": kVK_ANSI_W, "back": kVK_ANSI_S, "left": kVK_ANSI_A, "right": kVK_ANSI_D,
         "jump": kVK_Space, "crouch": kVK_Control, "walk": kVK_Shift,
         "fire": InputCode.mouse(0), "scope": kVK_ANSI_F, "reload": kVK_ANSI_R, "use": kVK_ANSI_E, "drop": kVK_ANSI_G, "grenade": kVK_ANSI_T, "flash": kVK_ANSI_X,
-        "swap": kVK_ANSI_Q, "sidearm": kVK_ANSI_1, "primary": kVK_ANSI_2, "fragSlot": kVK_ANSI_3, "flashSlot": kVK_ANSI_4, "buy": kVK_ANSI_B, "scores": kVK_Tab,
+        "swap": kVK_ANSI_Q, "knife": kVK_ANSI_1, "primary": kVK_ANSI_2, "sidearm": kVK_ANSI_3, "fragSlot": kVK_ANSI_4, "flashSlot": kVK_ANSI_5,
+        "buy": kVK_ANSI_B, "scores": kVK_Tab,
         "spectateView": kVK_ANSI_N, "chat": kVK_ANSI_Y, "talk": kVK_ANSI_C, "ping": kVK_ANSI_Z,
         // V is the knife, and dead it changes the spectate view as it always did (N does too).
         "melee": kVK_ANSI_V,
@@ -163,9 +167,10 @@ struct ControlSettings: Codable, Equatable {
     }
 
     /// Which arrangement of the number keys these settings were saved under. 2: 1 the sidearm, 2 the main gun, 3 a
-    /// frag, 4 a flashbang. 3: V (LB) the knife, which changes the spectate view as well.
+    /// frag, 4 a flashbang. 3: V (LB) the knife, which changes the spectate view as well. 4: 1 the knife in hand, 2 the
+    /// main gun, 3 the sidearm, 4 a frag, 5 a flashbang.
     var layout: Int? = ControlSettings.currentLayout
-    static let currentLayout = 3
+    static let currentLayout = 4
 
     /// Settings saved when 1 was the main gun and 2 the sidearm, and never changed from that, take the new order.
     /// Anyone who chose their own keys keeps them.
@@ -183,6 +188,17 @@ struct ControlSettings: Codable, Equatable {
         if pad["melee"] == nil && pad["spectateView"] == InputCode.pad(.leftBumper) {
             pad["spectateView"] = nil
             pad["melee"] = InputCode.pad(.leftBumper)
+        }
+        // The number keys as they came (1 sidearm, 2 main gun, 3 frag, 4 flashbang), 5 free: the knife takes 1 and the
+        // rest move along one.
+        // (Saved before the grenades had keys, they have none yet.)
+        if (layout ?? 1) < 4 && keyboard["knife"] == nil && keyboard["sidearm"] == kVK_ANSI_1 && keyboard["primary"] == kVK_ANSI_2
+            && (keyboard["fragSlot"] ?? kVK_ANSI_3) == kVK_ANSI_3 && (keyboard["flashSlot"] ?? kVK_ANSI_4) == kVK_ANSI_4
+            && !keyboard.values.contains(kVK_ANSI_5) {
+            keyboard["knife"] = kVK_ANSI_1
+            keyboard["sidearm"] = kVK_ANSI_3
+            keyboard["fragSlot"] = kVK_ANSI_4
+            keyboard["flashSlot"] = kVK_ANSI_5
         }
         layout = ControlSettings.currentLayout
     }

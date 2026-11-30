@@ -323,6 +323,17 @@ enum MeleeTest {
             a.drawT = 0
         }
         check("but shoots someone further off", away.killed && !away.byKnife)
+        let shotsBefore = game.statsShots
+        let rush = botFight(6) {
+            stage(distance: 8, at: float3(20, 0, 20))
+            a.primary = nil
+            a.hasSidearm = false
+            a.mag = [0, 0]
+            a.reserve = [0, 0]
+            a.drawT = 0
+        }
+        check("a bot with only the knife runs at someone and cuts them down", rush.killed && rush.byKnife && game.statsShots == shotsBefore)
+        a.hasSidearm = true
 
         // A battle royale: shields, the knocked down, mechs and the suit --------------------------------
         do {
@@ -464,6 +475,7 @@ enum MeleeTest {
         }
 
         // Online: a client's slash, decided by the host; a host bot's slash, seen on the client ----------
+        KnifeDefaultTest.run(check)
         online(check)
 
         print(failures == 0 ? "melee test: all passed" : "melee test: \(failures) failed")

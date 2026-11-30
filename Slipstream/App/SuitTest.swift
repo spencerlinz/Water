@@ -100,7 +100,8 @@ enum SuitTest {
             if reached < 0 && rig.speed >= fast.sprint * 0.95 { reached = t }
             return C.command(yaw: north, forward: 1, sprint: true)
         }
-        check("and up to it as quickly", reached > 0 && reached < 0.35, "95% of a sprint in \(f(reached)) s")
+        // (After the sprint's wind-up, as on foot.)
+        check("and up to it as quickly", reached > 0 && reached < 0.35 + Move.sprintWindUp, "95% of a sprint in \(f(reached)) s")
         rig.place(float3(0, 0, 60), yaw: north)
         rig.run(1.5) { _ in
             var c = C.command(yaw: north, forward: 1, sprint: true)

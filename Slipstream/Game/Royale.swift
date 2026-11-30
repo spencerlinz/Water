@@ -165,7 +165,7 @@ extension WeaponDef {
         case .marksman: return (65, 1.75)
         // Six body shots through a full shield, about the time the automatic rifles take when paced, less sprayed;
         // three headshots.
-        case .fal: return (34, 1.75)
+        case .fal: return (23, 1.75)
         case .frag: return (damage, headMultiplier)
         case .rocketLauncher, .grenadeLauncher: return (0, 1)
         }
@@ -530,10 +530,11 @@ extension Game {
             s.mods = [GunMods(), GunMods()]
             s.grenades = 0
             s.flashbangs = 0
+            // They land with the knife and nothing else (`Knife.swift`): every gun is found.
             s.sidearm = .pistol
-            s.hasSidearm = true
+            s.hasSidearm = false
             s.slot = 1
-            s.mag = [0, WeaponDef.pistol.magazine]
+            s.mag = [0, 0]
             s.reserve = [0, 0]
             s.kit = RoyaleKit()
             s.kit.ammo[AmmoType.light.rawValue] = 24
@@ -580,7 +581,8 @@ extension Game {
         r.loot.removeAll()
         r.lootGrid.removeAll()
         let longGuns: [WeaponKind] = [.smg, .rifle, .carbine, .smg, .rifle, .carbine, .marksman, .machineGun, .fal]
-        let handguns: [WeaponKind] = [.pistol, .heavyPistol, .heavyPistol]
+        // Everyone lands with only the knife: the P9 is the handgun most often found.
+        let handguns: [WeaponKind] = [.pistol, .pistol, .heavyPistol]
 
         func gun(at p: float3, tier: Int) {
             var item = LootItem(type: .gun, pos: p)
@@ -921,7 +923,7 @@ extension Game {
         if v.kit.plate > 0 { put(LootItem(type: [.plate1, .plate2, .plate3][v.kit.plate - 1], pos: v.pos)) }
         if v.grenades > 0 { put(LootItem(type: .frag, count: v.grenades, pos: v.pos)) }
         if let p = v.primary { put(LootItem(type: .gun, gun: p, mods: v.mods[0], pos: v.pos)) }
-        if v.hasSidearm && v.sidearm != .pistol { put(LootItem(type: .gun, gun: v.sidearm, mods: v.mods[1], pos: v.pos)) }
+        if v.hasSidearm { put(LootItem(type: .gun, gun: v.sidearm, mods: v.mods[1], pos: v.pos)) }
         // All the money they had: they are out, and it is whoever gets there first's.
         if v.money > 0 {
             put(LootItem(type: .cash, count: Swift.min(v.money, Int(UInt16.max)), pos: v.pos))

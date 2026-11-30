@@ -1,7 +1,12 @@
 import Foundation
 import simd
 
-// The combat knife: a quick melee on its own key (V), from whatever is in hand. The off hand lets go of the gun, takes
+// The combat knife: everyone's own weapon, and all they have until they find or buy a gun. A soldier starts with nothing
+// else (in a team match each round they start dead or new, in a royale from the drop), and the P9 is bought ($200) or
+// found like any other gun; a territory class still comes with its guns. With no gun the knife is held ready in the off
+// hand, the other up on guard, and the trigger cuts (held, it keeps cutting).
+//
+// With a gun, it is a quick melee on its own key (V), from whatever is in hand. The off hand lets go of the gun, takes
 // the knife and cuts across in front; a second press cuts back the other way; then the knife goes away and the hand
 // goes back to the gun. The gun stays in the right hand, dipped out of the way, and a reload under way waits for it
 // (it carries on where it was). Sights that were up come back up afterwards.
@@ -63,6 +68,9 @@ enum Knife {
     static let strikeU: Float = 0.42
     static let holdTime: Float = 0.07
     static let stowTime: Float = 0.22
+
+    /// How far a bot with only the knife will run at someone with a gun.
+    static let botRushRange: Float = 16
 }
 
 /// One slash: where it has got to, and what comes after it.
@@ -113,6 +121,10 @@ enum KnifeSound: UInt8 {
 extension Soldier {
     /// The knife is out: the off hand is busy with it.
     var knifeOut: Bool { melee.t > 0 }
+    /// No gun of either kind: the knife is all they have.
+    var knifeOnly: Bool { !hasPrimary && !hasSidearm }
+    /// The knife is what is in their hand: taken in hand (1) or all there is, with nothing to throw in it, not in the suit.
+    var knifeInHand: Bool { (knifeOnly || holdingKnife) && grenadeInHand == 0 && throwT <= 0 && !kit.suit }
 }
 
 extension Game {
@@ -390,6 +402,27 @@ extension Game {
 // MARK: bots
 
 extension BotBrain {
+    /// Only the knife in hand: face them, run at them (flat out until close), and cut once in reach.
+    func knifeRush(_ g: Game, _ t: Soldier, cmd: inout UserCmd, desiredMove: inout float2, dt: Float) {
+        let to = t.chest - me.eye
+        let d = Swift.max(length(to), 0.01)
+        turn(toYaw: atan2(-to.x, -to.z), toPitch: asin(simd_clamp(to.y / d, -1, 1)), dt: dt, rate: aim.turnRate)
+        let gap = float2(t.pos.x - me.pos.x, t.pos.z - me.pos.z)
+        let flat = length(gap)
+        // In sight and close: straight at them. Otherwise the way round.
+        if flat <= Knife.lungeStop {
+            desiredMove = .zero
+        } else if hasLOS && flat < 12 {
+            desiredMove = gap / flat
+        } else {
+            desiredMove = followPath(to: t.pos, game: g, dt: dt)
+        }
+        cmd.sprint = flat > 4
+        cmd.fire = false
+        cmd.firePressed = false
+        _ = knifeChoice(g, t, cmd: &cmd, desiredMove: &desiredMove)
+    }
+
     /// Up close, the knife when it is the better choice: someone within reach who is knocked down (one cut finishes
     /// them), the gun empty or being reloaded, a grenade in hand, someone's back turned, or someone right in front. Sets
     /// the press and says whether it did.

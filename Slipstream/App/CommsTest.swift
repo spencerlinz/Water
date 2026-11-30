@@ -382,21 +382,25 @@ enum CommsTest {
         c.ping = PingRequest(kind: .going, pos: at)
         cmdA = c
         var hostHas = false, allyHas = false
+        // (The callout is looked for all along: bots on the same side call out what they see, and the list keeps six.)
+        var calledOut = false
         _ = wait(3) {
             step()
             hostHas = hostGame.comms.pings.contains { $0.owner == youA.id && $0.kind == .going }
             allyHas = gameA.comms.pings.contains { $0.owner == youA.id && $0.kind == .going }
+            calledOut = calledOut || gameA.comms.callouts.contains { $0.owner == youA.id && $0.text == "Going here" }
             return hostHas && allyHas
         }
         check("online: a client's ping reaches the host", hostHas)
         check("online: and comes back to the pinger and their team", allyHas && hostGame.pings(seenBy: hostGame.player).contains { $0.owner == youA.id })
         _ = wait(1) {
             step()
+            calledOut = calledOut || gameA.comms.callouts.contains { $0.owner == youA.id && $0.text == "Going here" }
             return false
         }
         check("online: the other team never hears of it", !gameB.comms.pings.contains { $0.owner == youA.id } && !gameB.comms.callouts.contains { $0.owner == youA.id },
               "\(gameB.comms.pings.count) pings on their side")
-        check("online: the callout reaches the pinger's team", gameA.comms.callouts.contains { $0.owner == youA.id && $0.text == "Going here" })
+        check("online: the callout reaches the pinger's team", calledOut)
         let numbered = gameA.comms.pings.first { $0.owner == youA.id }
         // Taken down again.
         if let p = numbered {

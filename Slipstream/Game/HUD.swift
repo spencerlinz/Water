@@ -253,6 +253,11 @@ final class HUD {
         chatRaise += (Float(game.moneyToasts.count) * 31 - chatRaise) * saturate(dt * 10)
         let w = Swift.min(480, ui.size.x * 0.4)
         var y = ui.size.y - 112 - chatRaise
+        // In a royale the squad's list is down there: above it.
+        if game.isRoyale, let p = game.player {
+            let mates = game.soldiers.filter { $0.squad == p.squad && $0 !== p }.count
+            if mates > 0 { y = Swift.min(y, ui.size.y - 150 - Float(mates - 1) * 34 - 10) }
+        }
         if let draft = chatDraft {
             y -= 30
             drawChatInput(ui, draft, x: 24, y: y, w: w, h: 28)
@@ -706,6 +711,12 @@ final class HUD {
         let fade = p.scoped && p.grenadeInHand == 0 ? 1 - smoothstep(0.25, 0.75, p.adsT) : 1
         guard fade > 0.01 else { return }
         let cx = ui.size.x * 0.5, cy = ui.size.y * 0.5
+        if p.knifeInHand {
+            // The knife has no spread: a dot, ringed, where the cut goes.
+            ui.disc(float2(cx, cy), 3.4, float4(0, 0, 0, 0.55), segments: 12)
+            ui.disc(float2(cx, cy), 2.2, float4(0.45, 1.0, 0.55, 0.95), segments: 12)
+            return
+        }
         let spread = game.currentSpread(p)
         let gap = 4 + spread * 620
         let len: Float = 8
@@ -912,6 +923,8 @@ final class HUD {
             ui.text(frag ? "FRAG GRENADE" : "FLASHBANG", W - 292, y + 15, size: 18, color: float4(1, 1, 1, 0.75))
             ui.text("x\(frag ? p.grenades : p.flashbangs)", W - 40, y + 3, size: 42, align: .right)
             ui.text("\(inputName(.fire)) to throw", W - 292, y - 22, size: 14, color: float4(1, 1, 1, 0.7))
+        } else if p.knifeInHand {
+            drawKnifeOnly(ui, x: W - 304, y: y, w: 280)
         } else {
             // A gun the gunsmith has worked on says so, and how much.
             let m = game.mods(of: p, firing: w)
@@ -928,12 +941,14 @@ final class HUD {
             ui.text("GRENADE!", ui.size.x * 0.5, ui.size.y * 0.4, size: 26, color: float4(1, 0.55, 0.2, 1), align: .center)
         }
         // What they carry, each with the key that takes it in hand: the one in hand brightest.
-        var carried: [(key: GameAction, name: String, held: Int)] = []
-        if p.hasSidearm { carried.append((.sidearm, WeaponDef.def(p.sidearm).name, 1)) }
+        // In the keys' order, top down: the knife, the main gun, the sidearm, a frag, a flashbang.
+        var carried: [(key: GameAction, name: String, held: Int)] = [(.knife, Knife.name, 4)]
         if let prim = p.primary { carried.append((.primary, WeaponDef.def(prim).name, 0)) }
+        if p.hasSidearm { carried.append((.sidearm, WeaponDef.def(p.sidearm).name, 1)) }
         if p.grenades > 0 { carried.append((.fragSlot, "FRAG x\(p.grenades)", 2)) }
         if p.flashbangs > 0 { carried.append((.flashSlot, "FLASH x\(p.flashbangs)", 3)) }
-        var iy = y - 28
+        // Under the knife's line saying how to get a gun, when that is all there is.
+        var iy = y - 28 - (p.knifeInHand ? 24 : 0)
         for item in carried.reversed() {
             let key = inputName(item.key)
             ui.text("\(key == "-" ? "" : key + "  ")\(item.name)", W - 28, iy, size: 15, color: float4(1, 1, 1, item.held == p.holding ? 0.95 : 0.45), align: .right)
@@ -942,6 +957,27 @@ final class HUD {
         if p.hasBomb {
             ui.text("YOU CARRY THE CHARGE", W - 28, iy, size: 16, color: float4(1, 0.7, 0.2, 1), align: .right)
         }
+    }
+
+    /// Only the knife: its name and picture where the gun's rounds would be, and how to get a gun.
+    func drawKnifeOnly(_ ui: UIBatch, x: Float, y: Float, w: Float) {
+        ui.text(Knife.name, x + 12, y + 15, size: 18, color: float4(1, 1, 1, 0.75))
+        ui.setTransform(scale: float2(1.6, 1.6), about: float2(x + w - 24, y + 26))
+        drawKnifeIcon(ui, x: x + w - 24 - HUD.knifeIconWidth, y: y + 26 - 7.5, color: white)
+        ui.clearTransform()
+        let how: String
+        let p = game.player!
+        if !p.knifeOnly {
+            let keys = [p.hasPrimary ? inputName(.primary) : nil, p.hasSidearm ? inputName(.sidearm) : nil].compactMap { $0 }.joined(separator: " or ")
+            how = "\(inputName(.fire)) to cut.  \(keys) for a gun"
+        } else {
+            switch game.mode {
+            case .charge: how = "\(inputName(.fire)) to cut.  Buy a pistol with \(inputName(.buy))"
+            case .royale: how = "\(inputName(.fire)) to cut.  Find a gun"
+            case .territory: how = "\(inputName(.fire)) to cut"
+            }
+        }
+        ui.text(how, x + 12, y - 22, size: 14, color: float4(1, 1, 1, 0.7))
     }
 
     private func progressBar(_ ui: UIBatch, label: String, frac: Float) {
@@ -1157,6 +1193,7 @@ final class HUD {
             let c = float4(1, 0.2, 0.15, 0.6 + 0.4 * sin(pulse * 7))
             ui.rect(q.x - 4, q.y - 4, 8, 8, c)
         }
+        drawMapPings(ui, at: map, clip: (ox, oy, panelW, panelH), r: 6)
         if me.alive {
             let q = map(me.pos)
             let d = float2(-sin(me.yaw), -cos(me.yaw))

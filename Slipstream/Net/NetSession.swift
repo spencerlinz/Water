@@ -1155,6 +1155,7 @@ extension Soldier {
         if motion.climbing { mb |= SoldierState.moveClimbing }
         if kit.aboard { mb |= SoldierState.moveAboard }
         if kit.downed { mb |= SoldierState.moveDowned }
+        if holdingKnife { mb |= SoldierState.moveKnife }
         st.moveBits = mb
         st.bleed = UInt8(simd_clamp(kit.bleed, 0, 100).rounded(.up))
         st.revive = UInt8(simd_clamp(kit.reviveT / Royale.reviveTime, 0, 1) * 255)
@@ -1244,6 +1245,7 @@ extension Soldier {
         kit.useT = st.useT
         kit.placement = Int(st.placement)
         kit.aboard = st.moveBits & SoldierState.moveAboard != 0
+        holdingKnife = st.moveBits & SoldierState.moveKnife != 0
         let wasDowned = kit.downed
         kit.downed = st.moveBits & SoldierState.moveDowned != 0
         // Just knocked: crouch counts as held, so the prediction doesn't take it as a press and slide.
@@ -1277,6 +1279,8 @@ extension Soldier {
         if !isYou {
             motion.state = MoveState(rawValue: st.moveState) ?? .ground
             motion.sprinting = st.moveBits & SoldierState.moveSprinting != 0
+            // The wind-up isn't sent: a sprint under way has finished it, anything else starts it again.
+            motion.sprintWind = motion.sprinting ? Move.sprintWindUp : 0
             motion.launching = st.moveBits & SoldierState.moveLaunching != 0
             motion.climbing = st.moveBits & SoldierState.moveClimbing != 0
             motion.mantleT = st.mantleT
@@ -1527,8 +1531,9 @@ extension Game {
         func soldier(_ i: UInt8) -> Soldier? { Int(i) < soldiers.count ? soldiers[Int(i)] : nil }
         switch e {
         case let .shot(id, weapon, muzzle, end):
-            effects.addTracer(from: muzzle, to: end)
+            // Someone else's bullet, drawn on its way (`Bullets.swift`); this player's own is drawn as they fire.
             guard Int(id) != you, let s = soldier(id), let kind = WeaponKind(rawValue: Int(weapon)) else { return }
+            showBullet(kind, muzzle: muzzle, toward: end)
             onSound?(.shot(kind, s.pos, own: false))
             s.anim.fireKick = 1
             s.anim.muzzleFlash = 0.05
@@ -1610,6 +1615,10 @@ extension Game {
             if prop < UInt32(Int32.max), wreckCar(Int32(prop)) != nil { presentCarBlast(at: pos, stomped: false) }
         case let .wallHole(h):
             if applyHole(h) { presentHole(h) }
+        case let .barrelBlown(prop, pos):
+            if removeBarrel(prop: Int(prop)) { presentBarrelBlast(at: pos) }
+        case let .barrelPushed(prop, offset, vel, turn, spin):
+            applyBarrelPush(prop: Int(prop), offset: offset, vel: vel, turn: turn, spin: spin)
         case .ping, .pingCancel, .pingHidden:
             applyPingEvent(e)
         case let .plasmaShot(id, side, pos, vel):

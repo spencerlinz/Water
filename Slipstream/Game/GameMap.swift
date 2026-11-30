@@ -75,6 +75,12 @@ final class GameMap {
     var lamps: [Lamp] = []
     /// The prop each lamp shines out of (`World.fixture(of:)`), once the props collide.
     var lampFixtures: [Int?] = []
+    /// The barrels as drawn, by their place in `props`: drawn each frame where they are now, while they stand, not with
+    /// the rest (`Barrels.swift`).
+    var barrelItems: [Int: DrawItem] = [:]
+    /// The shoved barrels' collision and shape for bullets, by their place in `props`: where the world keeps them
+    /// (`World.addShotProp`), made once for the map.
+    var movableBarrels: [Int: (group: Int, shot: Int)] = [:]
     let world = World()
     var environment = MapEnvironment()
 
@@ -416,7 +422,8 @@ final class MapBuilder {
             let m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: float3(repeating: p.scale))
             placed.append((p, model, m))
         }
-        for (p, model, m) in placed {
+        map.barrelItems.removeAll()
+        for (k, (p, model, m)) in placed.enumerated() {
             // Sample above the prop so its own collider doesn't black it out.
             let top = m.transformPoint(float3(0, model.bounds.max.y, 0)) + float3(0, 0.05, 0)
             var vis = map.world.skyVisibility(at: top, samples: samples)
@@ -430,8 +437,13 @@ final class MapBuilder {
                     lamp += l.color * f * f * 0.6
                 }
             }
-            _ = p
-            items.append(DrawItem(model: model, matrix: m, baked: float4(lamp.x, lamp.y, lamp.z, vis * 0.85 + 0.05)))
+            let item = DrawItem(model: model, matrix: m, baked: float4(lamp.x, lamp.y, lamp.z, vis * 0.85 + 0.05))
+            // A barrel on a team map can be blown up or shoved: drawn apart, where it is.
+            if map.city == nil && p.walk == nil && (p.name == Game.barrelModel || Game.pushableBarrels.contains(p.name)) {
+                map.barrelItems[k] = item
+            } else {
+                items.append(item)
+            }
         }
 
         var buckets = [Bucket](repeating: Bucket(), count: Mat.allCases.count)

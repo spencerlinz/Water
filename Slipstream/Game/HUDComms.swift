@@ -286,6 +286,32 @@ extension HUD {
         }
     }
 
+    /// The pings this player can see, on a map: each one's icon at its place, small, in the pinger's colour (an enemy
+    /// mark red), with a ring going out from it as it arrives. One past the edge of a panel that shows only part of the
+    /// map (the minimap) is held at the edge, fainter, so the way to it still shows.
+    func drawMapPings(_ ui: UIBatch, at: (float3) -> float2, clip: (Float, Float, Float, Float), r: Float) {
+        guard let p = game.player else { return }
+        for ping in game.pings(seenBy: p) where ping.kind.hasMarker {
+            guard let owner = game.soldier(ping.owner) else { continue }
+            let place = ping.kind.followsOwner ? owner.pos : ping.pos
+            var q = at(place)
+            let pad = r + 3
+            let x0 = clip.0 + pad, x1 = clip.0 + clip.2 - pad, y0 = clip.1 + pad, y1 = clip.1 + clip.3 - pad
+            let inside = q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1
+            if !inside {
+                q.x = simd_clamp(q.x, x0, x1)
+                q.y = simd_clamp(q.y, y0, y1)
+            }
+            let a: Float = saturate(ping.left / 1.0) * (inside ? 1 : 0.7)
+            let color = ping.kind.isEnemy ? float4(1, 0.23, 0.18, 1) : commsColor(owner)
+            if ping.age < 0.8 {
+                let t: Float = ping.age / 0.8
+                drawRing(ui, q, r + 3 + r * 1.6 * t, 2, float4(color.x, color.y, color.z, (1 - t) * 0.85 * a))
+            }
+            drawPingIcon(ui, ping.kind, at: q, r: r, color: color, ring: ping.kind.isEnemy ? commsColor(owner) : nil, alpha: a)
+        }
+    }
+
     /// Where the callouts are on the screen (x0, y0, x1, y1), while there are any.
     func calloutBox(_ ui: UIBatch) -> float4? {
         let lines = game.comms.callouts.suffix(4)

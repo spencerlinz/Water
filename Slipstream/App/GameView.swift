@@ -154,6 +154,12 @@ final class GameView: MTKView, MTKViewDelegate {
     /// The key that opened chat, whose key repeats mustn't type anything.
     private var chatOpenKey: Int?
     private static let chatKey = "chatVisible"
+    /// Diagnostics (`Diagnostics.swift`): every match written down for going over afterwards.
+    private static let diagnosticsKey = "diagnostics"
+    private var diagnosticsOn = UserDefaults.standard.bool(forKey: GameView.diagnosticsKey)
+    private let recorder = MatchRecorder()
+    /// The player's command this frame, for the recorder to see what they were trying to do.
+    private var lastPlayerCmd: UserCmd?
     private var chatVisible = UserDefaults.standard.object(forKey: GameView.chatKey) as? Bool ?? true
     /// Every input being held right now, as InputCode numbers.
     private var held = Set<Int>()
@@ -213,7 +219,8 @@ final class GameView: MTKView, MTKViewDelegate {
     private var lastTime = CACurrentMediaTime()
     private var captured = false
     private static let sensitivityKey = "mouseSensitivity"
-    private static let sensitivityRange: ClosedRange<Float> = 0.0005...0.006
+    /// Shown a thousand times larger: 0.1 to 6.
+    private static let sensitivityRange: ClosedRange<Float> = 0.0001...0.006
     private var sensitivity: Float = {
         let saved = UserDefaults.standard.float(forKey: GameView.sensitivityKey)
         return saved > 0 ? saved : 0.0021
@@ -465,14 +472,15 @@ final class GameView: MTKView, MTKViewDelegate {
             returnToLobby()
             return
         }
-        if code == kVK_Return && chatAvailable {
+        if code == kVK_Return && chatPossible {
             openChat(key: code)
             return
         }
         if code == kVK_ANSI_LeftBracket && controls.action(for: code) == nil {
-            setSensitivity(sensitivity - 0.0002)
+            // Finer steps down low, where a step is a bigger share of it.
+            setSensitivity(sensitivity - (sensitivity <= 0.001 + 1e-6 ? 0.0001 : 0.0002))
         } else if code == kVK_ANSI_RightBracket && controls.action(for: code) == nil {
-            setSensitivity(sensitivity + 0.0002)
+            setSensitivity(sensitivity + (sensitivity < 0.001 - 1e-6 ? 0.0001 : 0.0002))
         } else {
             inputPressed(code)
         }
@@ -548,6 +556,7 @@ final class GameView: MTKView, MTKViewDelegate {
         case .sidearm: slotRequest = 1
         case .fragSlot: slotRequest = 2
         case .flashSlot: slotRequest = 3
+        case .knife: slotRequest = 4
         // In the anti-mech suit there is nothing to swap to: the key fires the grapple.
         case .swap:
             if game.player.kit.suit { grapplePressed = true } else { slotRequest = game.player.swapTarget(before: heldBefore) }
@@ -619,10 +628,13 @@ final class GameView: MTKView, MTKViewDelegate {
     // MARK: chat
 
     /// There's someone to talk to, and the player wants to see it.
-    private var chatAvailable: Bool { isOnline && chatVisible && netClient?.state != .connecting }
+    /// Somewhere chat goes: online, or offline during a match for the cheats (`Cheats.swift`).
+    private var chatPossible: Bool { (isOnline || screen == .playing) && netClient?.state != .connecting }
 
+    /// The chat key or Return: the box opens, and hidden chat shows again (pressing it is asking for chat).
     private func openChat(key: Int) {
-        guard chatAvailable, chatInput == nil else { return }
+        guard chatPossible, chatInput == nil else { return }
+        if !chatVisible { setChatVisible(true) }
         chatInput = ""
         chatOpenKey = key
         // Whatever was held would otherwise carry on with no way of noticing its release.
@@ -639,8 +651,14 @@ final class GameView: MTKView, MTKViewDelegate {
         case kVK_Return, kVK_ANSI_KeypadEnter:
             guard !e.isARepeat else { return }
             if let text = chatInput {
-                netHost?.say(text)
-                netClient?.say(text)
+                if let cheat = Cheat.parse(text), screen == .playing {
+                    useCheat(cheat)
+                } else if isOnline {
+                    netHost?.say(text)
+                    netClient?.say(text)
+                } else if let clean = ChatLine.clean(text) {
+                    game.addChat(name: playerName, team: game.player?.team ?? .attackers, text: clean)
+                }
             }
             chatInput = nil
         case kVK_Delete:
@@ -649,6 +667,22 @@ final class GameView: MTKView, MTKViewDelegate {
             guard !e.modifierFlags.contains(.command), !e.modifierFlags.contains(.control), let c = e.characters else { return }
             let printable = c.filter { $0.asciiValue.map { $0 >= 32 && $0 < 127 } == true }
             chatInput = String(((chatInput ?? "") + printable).prefix(ChatLine.maxLength))
+        }
+    }
+
+    /// A cheat typed in chat: run here offline or when hosting, and said in chat so that everyone in the match knows.
+    /// Someone else's match is theirs: a client is told so.
+    private func useCheat(_ c: Cheat) {
+        guard let p = game.player else { return }
+        if netClient != nil {
+            game.addChat(name: "CHEATS", team: p.team, text: "only in a match you host or play offline")
+            return
+        }
+        let said = "used \(c.rawValue): " + game.runCheat(c, for: p)
+        if let host = netHost {
+            host.say(said)
+        } else {
+            game.addChat(name: playerName, team: p.team, text: said)
         }
     }
 
@@ -1044,7 +1078,8 @@ final class GameView: MTKView, MTKViewDelegate {
         held.contains(controls.keyboardCode(action)) || held.contains(controls.padCode(action))
     }
 
-    /// Sprint on toggle: a press turns it on and it stays on until they stop going forward, crouch or press it again.
+    /// Sprint on toggle: a press turns it on and it stays on until they stop going forward, crouch, aim down the sights,
+    /// shoot or press it again.
     private var sprintToggled = false
     private var sprintWasHeld = false
     private func sprintHeld() -> Bool {
@@ -1058,7 +1093,8 @@ final class GameView: MTKView, MTKViewDelegate {
         guard controls.toggleSprint else { return down }
         if down && !sprintWasHeld { sprintToggled.toggle() }
         let forward = isHeld(.forward) || padMove.y > 0.3
-        if !forward || isHeld(.crouch) { sprintToggled = false }
+        let p = game.player
+        if !forward || isHeld(.crouch) || isHeld(.fire) || p?.scoped == true || (p?.adsT ?? 0) > 0 { sprintToggled = false }
         return sprintToggled
     }
 
@@ -1177,6 +1213,7 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         cmd.melee = meleePressed
         meleePressed = false
+        lastPlayerCmd = cmd
         return cmd
     }
 
@@ -1393,9 +1430,15 @@ final class GameView: MTKView, MTKViewDelegate {
         simulate(dt: dt)
         stepLoading(dt: dt)
         recordMatch()
+        if diagnosticsOn && !selfTesting {
+            recorder.frame(game: game, playing: screen == .playing, cmd: lastPlayerCmd, rawDt: raw,
+                           online: netHost != nil ? "host" : netClient != nil ? "client" : "offline", network: nil)
+        } else {
+            recorder.close(game: game, reason: "diagnostics turned off")
+        }
 
         game.ageChat(dt: dt)
-        hud.chatShown = isOnline && chatVisible
+        hud.chatShown = (isOnline || screen == .playing) && chatVisible
         hud.chatDraft = chatInput
         presenter.showLineUp = false
         presenter.creatorLook = screen == .creator ? creatorLook.id : nil
@@ -1413,6 +1456,8 @@ final class GameView: MTKView, MTKViewDelegate {
             presenter.showcases = [("locker", shown.0, shown.1, 0.3 + sin(lockerTime * 0.7) * 0.45, GunMods())]
         } else {
             presenter.showcases = buyCenter.showcases()
+            presenter.modelShowcases = buyCenter.modelShowcases()
+            presenter.mechShowcases = buyCenter.mechShowcases()
         }
         let f = renderFrameData
         presenter.buildFrame(f, dt: screen == .paused ? 0 : dt)
@@ -2520,12 +2565,21 @@ final class GameView: MTKView, MTKViewDelegate {
             saveSpectateMode()
         }
         y += 44
-        if button(ui, "CHAT: \(chatVisible ? "ON" : "OFF")", x: leftX, y: y, w: half, h: 36, size: 17) { setChatVisible(!chatVisible) }
-        if button(ui, "VOICE: \(controls.voiceOn ? "ON" : "OFF")", x: leftX + half + 8, y: y, w: half, h: 36, size: 17) {
+        let third = (leftW - 16) / 3
+        if button(ui, "CHAT: \(chatVisible ? "ON" : "OFF")", x: leftX, y: y, w: third, h: 36, size: 15) { setChatVisible(!chatVisible) }
+        if button(ui, "VOICE: \(controls.voiceOn ? "ON" : "OFF")", x: leftX + third + 8, y: y, w: third, h: 36, size: 15) {
             controls.voiceOff = controls.voiceOn
             saveControls()
         }
-        ui.text("With other people: typed chat at the bottom left; voice while you hold the talk key.", leftX, y + 39, size: 13, color: float4(1, 1, 1, 0.5))
+        if button(ui, "DIAGNOSTICS: \(diagnosticsOn ? "ON" : "OFF")", x: leftX + 2 * (third + 8), y: y, w: third, h: 36, size: 15) {
+            diagnosticsOn.toggle()
+            if !selfTesting { UserDefaults.standard.set(diagnosticsOn, forKey: GameView.diagnosticsKey) }
+        }
+        if diagnosticsOn {
+            ui.text("Diagnostics: every match is saved in Application Support/Slipstream/Diagnostics.", leftX, y + 39, size: 13, color: float4(0.6, 1, 0.65, 0.7))
+        } else {
+            ui.text("With other people: typed chat at the bottom left; voice while you hold the talk key.", leftX, y + 39, size: 13, color: float4(1, 1, 1, 0.5))
+        }
         ui.text("Sticks always move and aim. Numbers 1-9 always buy in the armory.", leftX, y + 58, size: 13, color: float4(1, 1, 1, 0.5))
         // Which key this copy takes updates from: the same on every copy from the same maker.
         ui.text("Build \(BuildInfo.number). Updates are taken only if signed with key \(BuildInfo.keyFingerprint).", leftX, y + 77, size: 13, color: float4(1, 1, 1, 0.5))
@@ -2801,11 +2855,10 @@ final class GameView: MTKView, MTKViewDelegate {
                 shot("chat_hidden")
                 press(kVK_ANSI_Y)
             }
-            step("frames pass", ready: { self.buttonRects["SHOW CHAT"] != nil }) {
-                check("hidden chat can't be typed into", self.chatInput == nil)
-                _ = click("SHOW CHAT")
+            step("the chat key shows hidden chat again and opens the box", ready: { self.chatVisible && self.chatInput != nil }) {
+                press(kVK_Escape)
             }
-            step("and shown again", ready: { self.chatVisible }) {}
+            step("and Esc closes it", ready: { self.chatInput == nil }) {}
         }
         step("the next match starts on this machine", timeout: 60, ready: { self.screen == .playing && !self.game.matchOver && self.game.scores == [0, 0] && self.game.soldiers.contains { $0.name == "BobJoin" } && self.game.soldiers.contains { $0.name == "AliceHost" } }) {
             shot("second_match")
@@ -3434,7 +3487,11 @@ final class GameView: MTKView, MTKViewDelegate {
             click("START MATCH")
         }
         step { press(kVK_ANSI_Y, characters: "y") }
-        step { check("no chat in a game on your own", self.chatInput == nil && self.screen == .playing) }
+        step {
+            check("chat opens in a game on your own, for the cheats", self.chatInput == "" && self.screen == .playing, self.chatInput ?? "closed")
+            press(kVK_Escape)
+        }
+        step { check("and Esc closes it", self.chatInput == nil) }
         step {
             check("the match starts with the chosen numbers", self.game.soldiers.count == 20, "\(self.game.soldiers.count) soldiers")
             check("the player has their name", self.game.player.name == "Alex Z", self.game.player.name)

@@ -7,7 +7,8 @@ import simd
 /// `--melee-shots <dir>`: the knife, rendered headless. The knife close up from each side; first-person frames across a
 /// forehand and the backhand after it (and with a pistol and a grenade in the other hand), strung into strips; the same
 /// pair of slashes seen from outside, from the side, the front and behind, as strips; close-ups of the knife hand from
-/// outside and in first person; and the kill feed with a knife kill in it. Prints how the body moves over the two
+/// outside and in first person; with only the knife, held ready and on guard (`bare_*`); and the kill feed with a knife
+/// kill in it. Prints how the body moves over the two
 /// slashes (shoulders, head, knees, feet) and how straight the knife hand's wrist is at every frame.
 ///
 /// For tuning without a rebuild, `SLIPSTREAM_KNIFE_TUNE` may name a JSON file of slash keys and hold numbers
@@ -268,6 +269,149 @@ enum MeleeShots {
         }
         model.melee = MeleeState()
 
+        // Only the knife -----------------------------------------------------------------------------------
+        // No gun at all: the knife held ready in the off hand and the other up on guard, in first person (still, walking,
+        // through a slash pair, and the hand close up) and from outside (still from four sides, through the pair, walking,
+        // and both hands close up), with the HUD's knife panel and dot. Prints how straight both wrists are.
+        func bareStage(_ s: Soldier) {
+            s.alive = true
+            s.primary = nil
+            s.hasSidearm = false
+            s.mag = [0, 0]
+            s.reserve = [0, 0]
+            s.grenadeInHand = 0
+            s.throwT = 0
+            s.drawT = 0
+            s.reloadT = 0
+            s.scoped = false
+            s.adsT = 0
+            s.melee = MeleeState()
+        }
+        func rightWristBend(_ joints: [float4x4]) -> Float {
+            let hand = rig.rHand, fore = rig.parents[hand]
+            let rest = normalize(rig.bindGlobal[hand].translation - rig.bindGlobal[fore].translation)
+            let neutral = (simd_quatf(joints[hand]) * simd_quatf(rig.bindGlobal[hand]).inverse).act(rest)
+            let actual = normalize(joints[hand].translation - joints[fore].translation)
+            return acos(simd_clamp(dot(neutral, actual), -1, 1)) * 180 / .pi
+        }
+        game.playerAutopilot = false
+        model.pos = float3(0, -50, 0)
+        bareStage(me)
+        me.pos = ground(spot)
+        me.vel = .zero
+        me.yaw = 0
+        me.pitch = -0.05
+        enemy.alive = true
+        enemy.pos = ground(spot + float3(0.6, 0, -2.4))
+        enemy.yaw = .pi
+        settle(40)
+        let bareHUD = render("bare_fp_ready", withHUD: true)
+        crop(bareHUD, CGRect(x: 1920 - 640, y: 1080 - 230, width: 640, height: 230), scale: 2, to: "\(directory)/bare_hud_close.png")
+        crop(bareHUD, CGRect(x: 960 - 60, y: 540 - 60, width: 120, height: 120), scale: 3, to: "\(directory)/bare_crosshair_close.png")
+        if let vm = presenter.viewModelHands {
+            print(String(format: "only the knife, first person, held ready: knife wrist bent %.0f°", leftWristBend(vm.joints)))
+        }
+        var bareFiles: [String] = []
+        var bareWrists: [String] = []
+        for (k, t) in fpTimes.enumerated() where t < pair {
+            me.melee = state(at: t)
+            presenter.buildFrame(frame, dt: 1 / 60)
+            if let vm = presenter.viewModelHands { bareWrists.append(String(format: "%.2f s %.0f°", t, leftWristBend(vm.joints))) }
+            bareFiles.append(render(String(format: "bare_fp_slash_%02d", k), withHUD: true))
+        }
+        print("only the knife, first person, knife wrist through the two slashes: " + bareWrists.joined(separator: ", "))
+        MoveShots.stitch(bareFiles, columns: 4, to: "\(directory)/bare_fp_strip.png")
+        me.melee = MeleeState()
+        for (k, t) in [Float(0), 0.13].enumerated() {
+            me.melee = t > 0 ? state(at: t) : MeleeState()
+            for (j, turn) in [Float(0), 1.3, -1.3].enumerated() {
+                presenter.buildFrame(frame, dt: 1 / 60)
+                guard let vm = presenter.viewModelHands else { continue }
+                let hand = ((vm.rig * vm.joints[rig.lHand]).translation + (vm.rig * vm.joints[rig.lMiddle]).translation) * 0.5
+                let around = simd_quatf(angle: turn, axis: float3(0, 1, 0)).act(frame.eye - hand)
+                look(from: hand + normalize(around) * 0.32, at: hand, fov: 0.6)
+                frame.vmFovY = 0.6
+                _ = render("bare_fp_hand_\(k == 0 ? "ready" : "strike")_\(j)", width: 960, height: 720)
+            }
+        }
+        me.melee = MeleeState()
+        me.vel = float3(0, 0, -4)
+        me.onGround = true
+        var walking: [String] = []
+        for k in 0..<4 {
+            settle(9)
+            walking.append(render("bare_fp_walk_\(k)", width: 960, height: 540))
+        }
+        MoveShots.stitch(walking, columns: 4, to: "\(directory)/bare_fp_walk_strip.png")
+        me.vel = .zero
+
+        // From outside.
+        enemy.pos = float3(0, -50, 0)
+        me.pos = ground(spot + float3(30, 0, 0))
+        bareStage(model)
+        model.pos = ground(spot)
+        model.vel = .zero
+        model.yaw = 0
+        model.pitch = -0.05
+        model.onGround = true
+        game.playerAutopilot = true
+        settle(90)
+        let g0 = model.anim.globals
+        print(String(format: "only the knife, from outside, held ready: knife wrist bent %.0f°, guard wrist %.0f°", leftWristBend(g0), rightWristBend(g0)))
+        var stills: [String] = []
+        for (view, side) in [("front", Float.pi - 0.5), ("side_left", Float.pi / 2), ("back", 0.4), ("side_right", -Float.pi / 2)] {
+            presenter.buildFrame(frame, dt: 1 / 60)
+            frame.vmItems.removeAll()
+            frame.vmSkins.removeAll()
+            let target = model.pos + float3(0, 1.0, 0)
+            look(from: target + float3(sin(side) * 2.6, 0.3, cos(side) * 2.6), at: target, fov: 0.75)
+            stills.append(render("bare_tp_ready_\(view)", width: 960, height: 720))
+        }
+        MoveShots.stitch(stills, columns: 4, to: "\(directory)/bare_tp_ready_strip.png")
+        var bareTP: [String] = []
+        for k in 0..<16 {
+            let t = Float(k) / 15 * (pair - 0.02)
+            model.melee = state(at: Swift.max(t, 0.005))
+            presenter.buildFrame(frame, dt: 1 / 60)
+            frame.vmItems.removeAll()
+            frame.vmSkins.removeAll()
+            let target = model.pos + float3(0, 1.0, 0)
+            look(from: target + float3(sin(Float.pi - 0.5) * 2.5, 0.25, cos(Float.pi - 0.5) * 2.5), at: target, fov: 0.75)
+            bareTP.append(render(String(format: "bare_tp_slash_%02d", k), width: 960, height: 720))
+        }
+        MoveShots.stitch(bareTP, columns: 8, to: "\(directory)/bare_tp_slash_strip.png")
+        model.melee = MeleeState()
+        // Walking on the spot, a full stride, from the front quarter: the arms, shoulders and head as it goes.
+        model.vel = float3(0, 0, -1.8)
+        settle(60)
+        var walkTP: [String] = []
+        var guardBends: [Float] = []
+        for k in 0..<16 {
+            settle(4)
+            guardBends.append(rightWristBend(model.anim.globals))
+            frame.vmItems.removeAll()
+            frame.vmSkins.removeAll()
+            let target = model.pos + float3(0, 1.0, 0)
+            look(from: target + float3(sin(Float.pi - 0.7) * 2.8, 0.3, cos(Float.pi - 0.7) * 2.8), at: target, fov: 0.75)
+            walkTP.append(render(String(format: "bare_tp_walk_%02d", k), width: 960, height: 720))
+        }
+        print(String(format: "only the knife, walking: guard wrist bent %.0f° to %.0f°", guardBends.min() ?? 0, guardBends.max() ?? 0))
+        MoveShots.stitch(walkTP, columns: 8, to: "\(directory)/bare_tp_walk_strip.png")
+        model.vel = .zero
+        settle(30)
+        for (name, joint) in [("knife", rig.lHand), ("guard", rig.rHand)] {
+            let root = presenter.rootMatrix(model)
+            let hand = root.transformPoint(model.anim.globals[joint].translation)
+            for (k, a) in [Float(0.2), 1.6, 3.0, 4.4].enumerated() {
+                presenter.buildFrame(frame, dt: 0)
+                frame.vmItems.removeAll()
+                frame.vmSkins.removeAll()
+                look(from: hand + float3(sin(a) * 0.55, 0.12, cos(a) * 0.55), at: hand, fov: 0.5)
+                _ = render("bare_tp_hand_\(name)_\(k)", width: 960, height: 720)
+            }
+        }
+        model.give(WeaponDef.teamRifle(model.team))
+
         // The kill feed --------------------------------------------------------------------------------
         game.playerAutopilot = false
         me.pos = ground(spot)
@@ -320,6 +464,12 @@ enum MeleeShots {
         if let k = keys(json["viewBackhand"]) { KnifeSlash.viewBackhand = k }
         if let f = floats(json["viewStow"]), let k = key(f) { KnifeSlash.viewStow = k }
         if let v = vec(json["elbowPole"]) { KnifeSlash.elbowPole = v }
+        if let f = floats(json["ready"]), let k = key(f) { KnifeSlash.ready = k }
+        if let f = floats(json["viewReady"]), let k = key(f) { KnifeSlash.viewReady = k }
+        if let v = vec(json["guardFist"]) { KnifeSlash.guardFist = v }
+        if let v = vec(json["guardPole"]) { KnifeSlash.guardPole = v }
+        if let v = vec(json["viewGuard"]) { KnifeSlash.viewGuard = v }
+        if let v = (json["knifeBlade"] as? NSNumber)?.floatValue { KnifeSlash.knifeBlade = v }
         if let v = vec(json["viewGunDip"]) { KnifeSlash.viewGunDip = v }
         if let v = vec(json["viewGunTurn"]) { KnifeSlash.viewGunTurn = v }
         if let v = vec(json["bodyGunDip"]) { KnifeSlash.bodyGunDip = v }

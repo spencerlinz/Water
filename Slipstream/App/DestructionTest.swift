@@ -526,6 +526,8 @@ enum DestructionTest {
         let without = time()
         print(String(format: "  a shot costs %.2f us with %d holes and %d wrecks about, %.2f us without", withHoles, damaged.holes.count, damaged.wrecks.count, without))
         _ = r
+        // Red barrels on the team maps (`Barrels.swift`).
+        BarrelTest.run(check)
         print(failures == 0 ? "ALL DESTRUCTION CHECKS PASSED" : "\(failures) FAILED")
         return failures == 0
     }

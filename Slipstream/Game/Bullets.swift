@@ -1,0 +1,181 @@
+import Foundation
+import simd
+
+// Bullets that travel, the way Apex Legends has them (its weapons are all projectiles: a launch speed for each gun, a
+// little drag, gravity that only starts past a zeroing distance, and a bullet that grows a little as it goes, so a long
+// shot isn't a pixel hunt; the server decides what each hits, the shooter's own machine drawing it at once).
+//
+// Here: each gun's bullet leaves the muzzle at its own speed (`WeaponDef.muzzleVelocity`: a pistol's 450 m/s, the AK's
+// 650, the M4's 700, the FAL's 760, the marksman rifle's 820), loses a little of it to drag, and drops at 12 m/s² once it
+// has gone 25 m: nothing in a fight across a room or a street, about a metre at 300 m, which takes it most of half a
+// second to cross. It is 6 cm wider at 100 m against people (not walls). Each step the host sweeps the stretch it covered
+// against what is drawn (`World.shotCast`), the soldiers, mechs and barrels, and the first thing it meets takes it as a
+// hitscan shot did. Its first step is taken as it is fired, so anything within 11 m is hit at once. A client draws its
+// own bullets the moment it fires; everyone's are drawn on every machine from the `shot` event. Launchers, the anti-mech
+// suit's guns and the mechs' cannons are their own.
+
+/// A bullet in flight: whose, from what gun (and its barrel work), where it is and how fast it goes, how far it has come.
+/// A drawn one (`visual`) is only seen: a client's, which hits nothing.
+struct Bullet {
+    var shooter: Int
+    var weapon: WeaponKind
+    var mods: GunMods
+    var pos: float3
+    var vel: float3
+    var travelled: Float = 0
+    var age: Float = 0
+    var visual: Bool
+    /// The tracer's start for its first step: the muzzle, not the eye it is fired from.
+    var muzzle: float3?
+    /// A bot's target as it fired, for the shot statistics.
+    var target: Int = -1
+}
+
+extension WeaponDef {
+    /// How fast its bullet leaves the muzzle, m/s. Zero for what isn't a gun's bullet.
+    var muzzleVelocity: Float {
+        switch kind {
+        case .pistol: return 450
+        case .heavyPistol: return 420
+        case .smg: return 430
+        case .rifle: return 650
+        case .carbine: return 700
+        case .machineGun: return 640
+        case .fal: return 760
+        case .marksman: return 820
+        case .frag, .rocketLauncher, .grenadeLauncher: return 0
+        }
+    }
+}
+
+extension Game {
+    /// The drop, from this far on (m); its pull (m/s²); the speed lost each second to the air, a share of it; how long a
+    /// bullet lasts and how far it goes at most.
+    static let bulletZero: Float = 25
+    static let bulletGravity: Float = 12
+    static let bulletDrag: Float = 0.06
+    static let bulletLife: Float = 1.6
+    static let bulletRange: Float = 700
+    /// The step a bullet is first taken as it is fired: a frame's worth.
+    static let bulletFirstStep: Float = 1 / 60
+
+    /// How much wider than a point a bullet is against people, having come this far: up to 6 cm at 100 m.
+    static func bulletPad(_ travelled: Float) -> Float { Swift.min(0.06, travelled * 0.0006) }
+
+    /// How far below its line a bullet at `speed` has dropped by `distance`: what to hold over by.
+    static func bulletDrop(over distance: Float, speed: Float) -> Float {
+        guard speed > 0 else { return 0 }
+        let t = distance / speed, t0 = bulletZero / speed
+        let falling = Swift.max(0, t - t0)
+        return 0.5 * bulletGravity * falling * falling
+    }
+
+    /// A shot leaves `origin` along `dir`. It is taken its first step at once.
+    func spawnBullet(_ s: Soldier, _ w: WeaponDef, origin: float3, dir: float3, muzzle: float3, visual: Bool) {
+        let speed = w.muzzleVelocity
+        guard speed > 0 else { return }
+        var b = Bullet(shooter: s.id, weapon: w.kind, mods: visual ? GunMods() : mods(of: s, firing: w), pos: origin, vel: dir * speed,
+                       visual: visual, muzzle: muzzle)
+        b.target = s.brain?.target?.id ?? -1
+        if stepBullet(&b, dt: Game.bulletFirstStep) { bullets.append(b) }
+    }
+
+    /// On a client: someone else's shot, from the host's word of it, drawn on its way.
+    func showBullet(_ kind: WeaponKind, muzzle: float3, toward end: float3) {
+        let d = end - muzzle
+        guard length(d) > 0.01 else { return }
+        let speed = WeaponDef.def(kind).muzzleVelocity
+        guard speed > 0 else {
+            effects.addTracer(from: muzzle, to: end)
+            return
+        }
+        var b = Bullet(shooter: -1, weapon: kind, mods: GunMods(), pos: muzzle, vel: normalize(d) * speed, visual: true)
+        if stepBullet(&b, dt: Game.bulletFirstStep) { bullets.append(b) }
+    }
+
+    /// Each step: every bullet on its way.
+    func updateBullets(dt: Float) {
+        guard !bullets.isEmpty else { return }
+        var i = 0
+        while i < bullets.count {
+            if stepBullet(&bullets[i], dt: dt) { i += 1 } else { bullets.remove(at: i) }
+        }
+    }
+
+    /// One bullet one step on: the stretch it covers swept for what it meets. Returns whether it flies on.
+    private func stepBullet(_ b: inout Bullet, dt: Float) -> Bool {
+        var v = b.vel
+        if b.travelled > Game.bulletZero { v.y -= Game.bulletGravity * dt }
+        v *= Swift.max(0, 1 - Game.bulletDrag * dt)
+        let step = (b.vel + v) * 0.5 * dt
+        b.vel = v
+        let len = length(step)
+        guard len > 1e-5 else { return false }
+        let dir = step / len
+        let from = b.pos
+        let drawFrom = b.muzzle ?? from
+        b.muzzle = nil
+        b.age += dt
+
+        // What is drawn, not the collision: a shot over a car's bonnet or between a chair's legs goes where it looks to.
+        let wall = world.shotCast(origin: from, dir: dir, maxT: len)
+        var best = wall?.t ?? len
+        var victim: Soldier?, zone = 0
+        var struckMech: Mech?
+        let shooter = soldier(b.shooter)
+        if !b.visual, let s = shooter {
+            let pad = Game.bulletPad(b.travelled)
+            for t in soldiers where t.alive && isEnemy(t, s) && !t.kit.aboard && t.mechID == nil {
+                if let (d, z) = hitTest(t, origin: from, dir: dir, maxT: best, pad: pad) {
+                    best = d
+                    victim = t
+                    zone = z
+                }
+            }
+            // A mech in the way takes it, its pilot safe inside.
+            for m in mechs where m.landed && m.squad != s.squad {
+                if let d = mechHit(m, origin: from, dir: dir, maxT: best) {
+                    best = d
+                    struckMech = m
+                    victim = nil
+                }
+            }
+        }
+        let end = from + dir * best
+        effects.addTracer(from: drawFrom, to: end)
+        let struck = victim != nil || struckMech != nil || wall != nil
+        guard struck else {
+            b.pos = end
+            b.travelled += len
+            return b.age < Game.bulletLife && b.travelled < Game.bulletRange
+        }
+        guard !b.visual, let s = shooter else { return false }
+        let w = WeaponDef.def(b.weapon)
+        let distance = b.travelled + best
+        statsShotDist += distance
+        if victim != nil { statsHits += 1 }
+        if BotBrain.debugLoot, b.target >= 0, let t = soldier(b.target) {
+            let d = length(t.pos - s.pos)
+            let key = String(format: "%@ %3d-%3dm", w.name, Int(d / 15) * 15, Int(d / 15) * 15 + 15)
+            statsShotTable[key, default: .zero] &+= SIMD2(1, victim === t ? 1 : 0)
+        }
+        if let m = struckMech {
+            let royaleStats = mode == .royale ? w.royale : nil
+            damageMech(m, (royaleStats?.damage ?? w.damage) * GunMods.damageScales[b.mods.barrel] * Mech.smallArms, by: s, at: end)
+            onSound?(.impact(end, metal: true))
+        } else if let v = victim {
+            applyDamage(v, from: s, weapon: w, zone: zone, distance: distance, dir: dir, barrel: b.mods.barrel)
+            effects.addHitSmoke(at: end, dir: -dir, headshot: zone == 0)
+            onSound?(.hit(end))
+            onNetEvent?(.hitSmoke(pos: end, dir: -dir, headshot: zone == 0))
+        } else if let h = wall {
+            let at = from + dir * h.t
+            effects.addImpact(at: at, normal: h.normal, metal: h.isMetal)
+            onSound?(.impact(at, metal: h.isMetal))
+            onNetEvent?(.impact(pos: at, normal: h.normal, metal: h.isMetal))
+            // A barrel takes it (`Barrels.swift`).
+            if !barrels.isEmpty { shootBarrel(at: at, dir: dir, by: s) }
+        }
+        return false
+    }
+}

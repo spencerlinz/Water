@@ -612,6 +612,8 @@ extension Game {
     /// the surface it struck, if any) and the cars it reaches. Before anyone is hurt, so the blast reaches through
     /// the hole it makes.
     func blastDestruction(at p: float3, wall: RayHit?, kind: UInt8, by owner: Soldier?) {
+        // On the team maps, red barrels close by catch (`Barrels.swift`).
+        if !barrels.isEmpty { blastBarrels(at: p, by: owner) }
         guard role != .client, map.city != nil else { return }
         blastWall(at: p, hit: wall, kind: kind)
         blastCars(at: p, reach: Game.carReach(kind), by: owner)

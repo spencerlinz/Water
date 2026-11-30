@@ -103,6 +103,9 @@ final class WorldStream {
     private(set) var props: PropField?
     /// Trees, shrubs, grass and limestone (`Vegetation.swift`); without its assets, the simple trees below.
     private(set) var vegetation: Vegetation?
+    /// Leaves the trees, bushes and grass out of the scene (their shadows stay): for `--pixel-report`, where what bullets
+    /// pass through on purpose would hide the rest.
+    var hideVegetation = false
     /// The size of ground patch drawn over each 64 m square this frame, so what stands on the ground stands on the
     /// ground as drawn (`GroundLOD.swift`).
     private(set) var groundLOD: GroundLODMap?
@@ -1123,7 +1126,7 @@ final class WorldStream {
         }
         bindGround(enc)
         props?.encodeScene(enc)
-        if let veg = vegetation {
+        if let veg = vegetation, !hideVegetation {
             veg.encodeScene(enc, cityUniforms: uniforms, heights: heightTex, cover: coverTex)
             stats.drawCalls += veg.stats.drawCalls
             stats.triangles += veg.stats.triangles

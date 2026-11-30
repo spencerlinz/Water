@@ -110,22 +110,28 @@ enum BotMechTest {
         // With money, it goes to a station and buys its mech features, the cannon first.
         pilot.money = 16000
         let tFeatures = step(90) { m.features == .all }
-        check("piloting, a bot buys its mech each feature at a station as the money comes", m.features == .all && pilot.money == 500,
+        // (The cannon it came with.)
+        check("piloting, a bot buys its mech each feature at a station as the money comes", m.features == .all && pilot.money == 3500,
               String(format: "%.0f s, features %d, $%d left", tFeatures, m.features.rawValue, pilot.money))
 
         // Someone on foot in front of it: it shoots them.
         let foe = fighters.first { $0.squad != pilot.squad && $0.squad != me.squad }!
-        /// Open ground `d` away in sight of the mech's cockpit: in front of it if there is any, then further round, since
-        /// from its seat a pilot sees everything but what is behind it.
-        func open(from p: float3, distance d: Float) -> float3? {
+        /// Open, dry ground `d` away in sight of the mech's cockpit and of the pilot's own eyes (what a bot sees by): in
+        /// front of it if there is any, then further round, since from its seat a pilot sees everything but what is
+        /// behind it.
+        func open(from p: float3, distance d: Float, seeHeight: Float? = nil, level: Float = 3) -> float3? {
             let ahead: Float = atan2(-cos(m.yaw), -sin(m.yaw))
             for k in 0..<32 {
                 let side: Float = k % 2 == 0 ? 1 : -1
                 let ang: Float = ahead + Float((k + 1) / 2) * side * (2 * Float.pi / 32)
                 let q = p + float3(cos(ang), 0, sin(ang)) * d
                 let g = map.world.groundHeight(at: q + float3(0, 3, 0), radius: 0.3)
-                guard abs(g - p.y) < 3 else { continue }
+                // Near the mech's own level (`level`: for someone to be reached on foot, not up on a ledge a bot can't
+                // climb), and dry.
+                guard abs(g - p.y) < level, map.world.waterLevel(q.x, q.z) == nil else { continue }
                 let pivot = Mech.viewPivot(of: m, yaw: atan2(-(q.x - p.x), -(q.z - p.z)))
+                // (Where the pilot has to see it, from its own eyes: past the street's trees too.)
+                if let h = seeHeight, !map.world.canSee(pilot.eye, float3(q.x, g + h, q.z)) { continue }
                 if map.world.lineOfSight(pivot, float3(q.x, g + 1.3, q.z)) { return float3(q.x, g, q.z) }
             }
             return nil
@@ -151,7 +157,9 @@ enum BotMechTest {
 
         // An enemy mech: rockets go into it.
         let rival = fighters.first { $0.squad != pilot.squad && $0.squad != me.squad && $0.squad != foe.squad }!
-        if let spot = open(from: m.pos, distance: 95) {
+        // In it, the rival sits up in its cockpit: that is what the pilot has to see.
+        let seat = Mech.Kind.standard.spec.hipHeight + Mech.Kind.standard.spec.waist + Mech.Kind.standard.spec.viewUp
+        if let spot = [95, 85, 105, 75, 115].lazy.compactMap({ open(from: m.pos, distance: Float($0), seeHeight: seat) }).first {
             let theirs = Mech(id: 90, owner: rival.id, squad: rival.squad, at: spot, yaw: 0)
             theirs.dropT = 0
             theirs.pos.y = game.mechGround(spot + float3(0, 3, 0))
@@ -161,8 +169,19 @@ enum BotMechTest {
             let health = theirs.health
             var rockets = 0
             var seen = Set<Float>()
+            // `BOT_MECH_TRACE=1`: the pilot, its money and whether it can see the rival, twice a second.
+            let trace = ProcessInfo.processInfo.environment["BOT_MECH_TRACE"] != nil
+            var traceT: Float = 0
+            if trace { print("  rival \(rival.id) in mech \(theirs.id) at \(Int(length(theirs.pos - m.pos))) m; pilot $\(pilot.money)") }
             _ = step(15) {
                 for p in game.projectiles where p.mech == m.id && !seen.contains(p.life + p.pos.x) { seen.insert(p.life + p.pos.x); rockets += 1 }
+                traceT += dt
+                if trace && traceT >= 0.5 {
+                    traceT = 0
+                    print(String(format: "  pilot $%d, mech moved to %.0f m from the rival, sees head %d chest %d, rival alive %d aboard %d mech %d",
+                                 pilot.money, length(m.pos - theirs.pos), game.world.canSee(pilot.eye, rival.headCenter) ? 1 : 0,
+                                 game.world.canSee(pilot.eye, rival.chest) ? 1 : 0, rival.alive ? 1 : 0, rival.kit.aboard ? 1 : 0, rival.mechID ?? -1))
+                }
                 return theirs.health < health - 2500
             }
             check("piloting, a bot fights an enemy mech, rockets and all", theirs.health < health - 1500 && rockets > 0,
@@ -180,7 +199,7 @@ enum BotMechTest {
         do {
             let mate = mates[0]
             for o in mates where o !== mate { o.pos = parking + float3(400, 0, 0) }
-            if let spot = open(from: m.pos, distance: 25) {
+            if let spot = open(from: m.pos, distance: 25, level: 0.6) {
                 put(mate, spot)
                 game.fall(mate, by: nil, weapon: "test", headshot: false)
                 let tOut = step(30) { pilot.mechID == nil }
@@ -208,9 +227,21 @@ enum BotMechTest {
                 put(suited, spot)
                 let hull = m.health
                 var rockets = 0, grappled = false
+                let trace = ProcessInfo.processInfo.environment["BOT_MECH_TRACE"] != nil
+                var traceT: Float = 0
                 _ = step(15) {
                     rockets = Swift.max(rockets, game.projectiles.filter { $0.kind == .suitRocket && $0.shooter == suited.id }.count)
                     if suited.motion.hook != .none { grappled = true }
+                    traceT += dt
+                    if trace && traceT >= 0.5, let b = suited.brain {
+                        traceT = 0
+                        let aimAt = m.shownPos + float3(0, m.spec.hipHeight + m.spec.waist + 0.6 * Mech.size, 0)
+                        let to = aimAt - game.suitPivot(suited)
+                        let wantYaw = atan2(-to.x, -to.z)
+                        print(String(format: "  suit: %.0f m, target %d los %d reaction %.2f, yaw off %.2f, pitch %.2f, state %@, suit %d, knife-only %d, slot %d, mode %@",
+                                     length(suited.pos - m.pos), b.target?.id ?? -1, b.hasLOS ? 1 : 0, b.reaction, wrapAngle(wantYaw - b.aimYaw), b.aimPitch,
+                                     "\(suited.moveState)", suited.kit.suit ? 1 : 0, suited.knifeOnly ? 1 : 0, suited.slot, b.royaleMind.mode))
+                    }
                     return m.health < hull - 2000
                 }
                 let b = suited.brain

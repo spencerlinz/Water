@@ -37,6 +37,8 @@ enum Move {
     // Running
     static let jogSpeed: Float = 4.6
     static let sprintSpeed: Float = 7.2
+    /// How long the sprint takes to get into: everything it needs has to hold this long first (`Motion.sprintWind`).
+    static let sprintWindUp: Float = 0.3
     static let crouchSpeed: Float = 2.2
     /// How fast the feet bring them up to speed, in m/s² at full stick, and how hard they stop.
     static let groundAccel: Float = 60
@@ -133,6 +135,9 @@ enum Move {
 struct Motion: Equatable {
     var state = MoveState.ground
     var sprinting = false
+    /// How long everything a sprint needs has held, up to `Move.sprintWindUp`, when it starts. Back to 0 the moment
+    /// any of it stops.
+    var sprintWind: Float = 0
     /// Buttons as they were last command, to see presses.
     var jumpHeld = false
     var crouchHeld = false
@@ -362,11 +367,17 @@ extension Game {
         let crouchTarget: Float = s.motion.state == .slide || cmd.crouch ? 1 : 0
         updateCrouch(s, toward: crouchTarget, rate: s.motion.state == .slide ? 11 : 7, dt: dt)
 
-        // Pulling the trigger drops a sprint to a jog for as long as it's held: nobody shoots at a sprint. In the suit
-        // the legs are the suit's and the guns are steadied for it: it runs and shoots.
+        // A sprint takes a moment to get into (`Move.sprintWindUp`), and none of it while aiming down the sights (or
+        // with the sights still coming down), with the trigger held, or while the gun cycles between shots: nobody
+        // shoots at a sprint, and a sniper's bolt between shots, the scope off the eye, isn't the moment to break into
+        // one. Held, toggled or automatic, it is the same. In the suit the legs are the suit's and the guns are
+        // steadied for it: it runs and shoots.
         let suit = suitMoving(s)
         let scale: Float = suit ? Suit.speedScale : 1
-        s.motion.sprinting = cmd.sprint && cmd.forward > 0.2 && !cmd.crouch && !s.scoped && (!cmd.fire || suit) && s.motion.state != .slide
+        let aiming = !suit && (s.scoped || s.adsT > 0 || cmd.fire || s.cooldown > 0)
+        let canSprint = cmd.sprint && cmd.forward > 0.2 && !cmd.crouch && !aiming && s.motion.state != .slide
+        s.motion.sprintWind = canSprint ? Swift.min(s.motion.sprintWind + dt, Move.sprintWindUp) : 0
+        s.motion.sprinting = canSprint && s.motion.sprintWind >= Move.sprintWindUp
         var horizontal = float3(s.vel.x, 0, s.vel.z)
         var speed = length(horizontal)
 
@@ -531,6 +542,7 @@ extension Game {
         }
         s.motion.slideT = 0
         s.motion.sprinting = false
+        s.motion.sprintWind = 0
         setState(s, .slide)
     }
 
@@ -1126,6 +1138,7 @@ extension Game {
         }
         updateCrouch(s, toward: 0, rate: 7, dt: dt)
         s.motion.sprinting = false
+        s.motion.sprintWind = 0
         let yawF = float3(-sin(s.yaw), 0, -cos(s.yaw))
         let yawR = float3(cos(s.yaw), 0, -sin(s.yaw))
         var wish = yawF * cmd.forward + yawR * cmd.strafe

@@ -534,11 +534,12 @@ extension ShotScene {
             s.addCity(city)
         } else {
             for mb in map.boxes where mb.walk == nil { s.add(box: mb.box, metal: mb.mat.isMetal) }
-            for p in map.props {
+            for (i, p) in map.props.enumerated() {
                 let m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: float3(repeating: p.scale))
                 switch p.walk {
                 case nil:
-                    if let mesh = s.mesh("model:" + p.name, { ShapeReader.model(p.name) }) { s.add(instance: mesh, at: m) }
+                    // Tagged with its place in the props, so that one blown up (a red barrel) is shot through after.
+                    if let mesh = s.mesh("model:" + p.name, { ShapeReader.model(p.name) }) { s.add(instance: mesh, at: m, prop: Int32(i)) }
                 case .foliage?:
                     // A tree: only its trunk, the leaves are shot through.
                     let local = PropCollider.fit(key: p.name, triangles: ShapeReader.model(p.name))

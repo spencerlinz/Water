@@ -50,14 +50,14 @@ extension BotMechTest {
         }
         check("the bot climbs into its ANVIL once it lands", true, String(format: "%.0f s", tBoard))
 
-        // Features, as the money comes: the plasma cannons first.
+        // Features, as the money comes (the plasma cannons it came with).
         bot.money = 17000
         var first: Mech.Features?
         let tFeatures = step(90) {
             if first == nil && !m.features.isEmpty { first = m.features }
             return m.features == .all
         }
-        check("piloting, it buys the ANVIL's features at a station as the money comes, the plasma cannons first", m.features == .all && bot.money == 0 && first == .cannon,
+        check("piloting, it buys the ANVIL's features at a station as the money comes", m.features == .all && bot.money == 3500 && first != nil,
               String(format: "%.0f s, features %d, $%d left", tFeatures, m.features.rawValue, bot.money))
 
         // Someone running back and forth across its front, 50 m off: it leads them with its bolts and brings them down.

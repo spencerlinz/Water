@@ -44,9 +44,11 @@ bundle id (`com.spencerlinz.Slipstream`), separate from Strike's. LAN games use 
 | Knife (quick melee; press again to cut back; LB on a controller) | V |
 | Reload | R |
 | Pick up (guns, plates), ride a zip line, use a jump tower | E |
-| Main gun / sidearm / frag | 2 / 1 / 3 |
+| Knife in hand / main gun / sidearm / frag / flashbang | 1 / 2 / 3 / 4 / 5 |
 | Patch kit / med pack / shield cell / shield pack | 5 / 6 / 7 / 8 |
 | Map (hold) | Tab |
+| Chat (shows chat again if it was hidden; offline too, for the cheats) | Y or Enter |
+| Mouse sensitivity, down to 0.1 | Settings, or [ and ] |
 | Ping: tap for what the crosshair is on, double tap for danger, hold for the wheel | Z or middle click |
 | Jump out of the dropship | Space |
 | Pause | Esc |
@@ -66,7 +68,7 @@ show above it. The minimap
 and the full map (M) show the city from above: roads, the river, parks, woods and every building, drawn from the
 map itself (`Game/MapPicture.swift`).
 
-Everyone lands with a sidearm and one magazine. Every floor of every building, and every roof you can get onto, has
+Everyone lands with only the knife (and a magazine's worth of light rounds for the first handgun they find). Every floor of every building, and every roof you can get onto, has
 two guns, each with a box of its rounds, and at least two more things: heals, shield cells and batteries, plates,
 grenades, ammo. A floor with too few loot spots has the rest set down beside the ones it has, so a two-storey house
 has at least four guns. Most spots outdoors have something too. Better gear at the hot places (Downtown, the Capitol,
@@ -125,14 +127,24 @@ yellow top, and a green $ on the maps) stands on open ground at every named plac
 Upgrades stay with the gun: drop it or swap it off the floor and they lie on the ground with it, for whoever picks it
 up.
 
+The buy page shows everything pictured (the guns, plates, heals, ammo, the scope and the mechs as their own models; the
+suit and a squadmate to buy back drawn), and beside the tiles the one pointed at large, with what it is and its numbers
+as bars: a gun's damage, fire rate, magazine, bullet speed, recoil and handling; a plate's shield; a heal's healing and
+use time; a mech's armour, speed and gun.
+
+A mech's features are bought at a station on foot wherever it is parked, or from its cockpit with it standing within
+16 m of the station: with a mech of your own, every station near has that ring drawn round it on the ground, green
+while yours is inside it.
+
 ### The FAL, the knife and the ANVIL
 
 **The FN FAL** (`Tools/build_fal.py`): a full-power 7.62 battle rifle in oiled wood and phosphate-black steel, an
 L1A1 with a ring rear sight. Semi-automatic, one shot a pull, 20 rounds. In the team modes it is key 9 in the buy menu
-($3,500): two body shots kill without armour, three with it, and a headshot kills. Fired faster than about four a
+($3,500): 39 a hit, so three body shots kill without armour, and a headshot kills. Fired faster than about four a
 second it throws shots wide, so it doesn't beat the AK up close. In a royale it is on the floors and takes heavy
-rounds (34 a hit). **Its 6x scope** (PSO-style, on a side mount; the FAL takes only this scope) costs $1,200 at a
-buy station or in the gunsmith, once you hold a FAL. Bots take FALs over SMGs and buy the scope.
+rounds (23 a hit). **Its 6x scope** (PSO-style, on a side mount) costs $1,200 at a buy station or in the gunsmith,
+once you hold a FAL; the gunsmith also fits it the 2x or 3x red dot, on its dust cover as on a top-cover rail. Bots
+take FALs over SMGs and buy the scope.
 
 **The knife** (`Game/Knife.swift`): V (LB on a controller) from whatever is in hand, and again for the backhand. Two
 slashes kill (60 each in the team modes, 85% of it through Kevlar; 90 in a royale, shield first); a cut from behind
@@ -140,21 +152,78 @@ kills outright, and in a royale one cut finishes someone knocked down. It reache
 someone just out of reach. A knife kill pays $1,500 in a team match. It glances off mechs and the anti-mech suit, and
 in a mech V swings the sword (the ANVIL's punch). The spectate view moved to N; V still changes it while you're dead.
 
+**The knife comes first.** It is everyone's own weapon, always on 1: in hand it puts the guns away and the trigger
+cuts; 2 and 3 take the guns back. It is all anyone has until they get a gun. A team match starts
+everyone with only the knife, and anyone who died starts the next round with it again: the P9 costs $200 (key 0 in
+the buy menu; the other keys stay where they were), or pick one up. In a royale everyone lands with only the knife
+and every gun is found; the fallen leave their P9 with the rest. A territory class still comes with its guns. With no
+gun the knife is held ready in the left hand, the right up on guard; the trigger cuts, and held keeps cutting; the
+crosshair is a dot. You can throw away your last gun too. Bots buy a P9 with their first $800 (or now and then the
+Desert Eagle), go for a gun lying nearby, and with only the knife run at anyone within 16 m.
+
+**Cheats**, typed in chat (Enter or Y), in a match you play offline or host: `!god` and nothing hurts you (no death,
+no knock-down, your mech takes no damage) and your money stays at $50,000; type it again to turn it off. `!all` lays
+one of every gun on the ground round you (in a royale with a box of every kind of ammunition). Online, chat tells
+everyone who used one; in someone else's match they do nothing.
+
 **The ANVIL** (`Game/MechAnvil.swift`, model by `Tools/build_mech_anvil.py`), drawn from a sketch by the game's
 players: a second mech beside the first, a heavier brawler, with plasma cannons in its fists, a nine-tube rocket box
-on each shoulder and a punch. It is bought and called down at a buy station like the first, a feature at a time:
+on each shoulder and a punch. It is bought and called down at a buy station like the first. Every mech comes with its
+main gun on the trigger (the first mech's rotary cannon, the ANVIL's plasma fists); the rest is bought a feature at a
+time:
 
 | | ANVIL | First mech |
 | --- | --- | --- |
 | Chassis, with half armour | $12,000 | $10,000 |
 | Armour | 8,000, to 16,000 for $6,000 | 6,000, to 12,000 |
 | Walk / run | 9 / 15 m/s | 12 / 20 m/s |
-| Weapons | plasma cannons $3,500, shoulder rockets $3,500, boost $2,000, punch $2,000 | cannon, rockets, boost, sword |
+| Comes with | plasma cannons | rotary cannon |
+| Bought after | shoulder rockets $3,500, boost $2,000, punch $2,000 | rockets $3,000, boost $2,000, sword $2,500 |
 
 The plasma cannons fire a fist at a time, a bolt every 0.17 s at 130 m/s (48 to a soldier with a 2.6 m splash, 160
 to a mech), so they have to be led. Firing non-stop overheats them in about 4 s; they lock and vent for 2.4 s, and
 Reload vents early. Bolts set cars alight, and three to one spot melt a hole through a wall. A salvo is six rockets,
 three from each box, reloading in 9 s. A third of the bots save up for an ANVIL.
+
+### Barrels
+
+On the team maps, a red barrel takes three bullets, or a blast close by, and goes up like a big grenade (half as far
+again as a frag, a third harder), credited to whoever set it off; the red one beside it catches a moment later. It is
+gone for the rest of the match, every round of it, and back for the next match. Every other barrel (the rusty steel
+drums, the wine barrels) is shoved along the ground by each bullet the way it was going, and thrown by a blast, but never
+goes off; its collision and what bullets meet go with it (`Game/Barrels.swift`).
+
+### Aiming down the sights
+
+From the hip a spray climbs past the crosshair and the view settles back after. Down the sights each shot kicks the
+view itself, in the gun's own pattern, five times as hard as before and with nothing pulling it back: the sights stay
+where the next bullet goes, and keeping them on target is the whole of it. Held on and left alone, an AK's magazine
+climbs about 40 degrees, the M4's 25, the FAL a few degrees a shot; an SMG hardly moves. Each kick comes into the view
+over a few hundredths of a second rather than all at once, from the hip too, so the sights climb rather than jump.
+Bots fight it the same way, pulling most of it back down (easy 70%, normal 80%, hard 92%).
+
+### Bullets
+
+Bullets travel, as in Apex (`Game/Bullets.swift`): each gun's leaves the muzzle at its own speed (a pistol's 450 m/s,
+the AK's 650, the M4's 700, the FAL's 760, the marksman rifle's 820), loses a little to drag, and drops at 12 m/s²
+once it has gone 25 m: nothing across a room or a street, about a metre at 300 m, which it takes most of half a second
+to cross, so a far target is led and held over. Against people a bullet is up to 6 cm wider by 100 m, so a long shot
+isn't a pixel hunt. The host decides what each one hits; your own are drawn the moment you fire, everyone else's on
+their way. Bots lead a moving target and hold over a far one. Launchers, the anti-mech suit's guns and the mechs'
+cannons are their own. `--feature-test` checks it: a shot at 8 m lands as it is fired, one at 200 m as long after as
+its speed says, the drop at 25 m and 300 m, a head 300 m off hit only when held over, and a client's drawn bullet
+hurting nobody.
+
+### Diagnostics
+
+Settings → **DIAGNOSTICS: ON** and every match you play is written down, a line of JSON at a time, in
+`~/Library/Application Support/Slipstream/Diagnostics/`, one file a match (`App/Diagnostics.swift`): what the match was,
+a sample of you each second (where, how you move, health, gun, aimed, frame rate and worst frame, shots and hits), every
+kill and knock-down (who, with what, from how far, bot or person), you being hurt, dying and coming back, what you buy,
+frames over 50 ms, and every time you push to move and get nowhere, with what the collision and what is drawn say is
+ahead at three heights (an invisible wall shows as collision much nearer than anything drawn). The end has every
+soldier's kills, deaths and damage and where bots got stuck most. Nothing leaves the Mac; it is for going over matches
+to make the bots, movement and collision better.
 
 ### Hearing a fight
 
@@ -219,7 +288,8 @@ time (a new one replaces it) and four markers at most; a burst of four pings, th
 Pings go to your squad in a royale and your team in the other modes, never to the other side: the host blanks
 other sides' pings out of each player's events. Each person's pings are in their colour. Squadmates see a marker in
 the world with its distance (held at the screen's edge, pointing round, when it's off it), the same marker on the
-compass, a callout at the left ("Reyes: Enemy here") and a short sound, a sharper one for enemies. Bots ping the
+compass and on the minimap and the full map (the team modes' map too; one past the minimap's edge is held there,
+fainter), a callout at the left ("Reyes: Enemy here") and a short sound, a sharper one for enemies. Bots ping the
 enemies they spot when there's a person on their side, head for a person's "Going here" when they aren't fighting
 (one says "On my way"), and call out a better gun or plate they pass over that you could use.
 
@@ -452,9 +522,11 @@ None of these opens a window.
 | Command | What it does |
 | --- | --- |
 | `Slipstream --comms-test` | Squad comms: a ping reaches the squad and not the enemy, makes its callout and expires; pinging your own marker takes it down; a tap on an enemy marks them; the rate limit; a bot pings an enemy it sees and heads for a person's "Going here"; the compass's bearings and where markers sit on it; name tags for friendlies only; the ping key's tap, double tap and wheel. Then online, between copies in one process on loopback (port 0), in a team match and a royale: pings reach the pinger's side and never the other, are taken down again, and expire on the clients too |
-| `Slipstream --comms-shots <dir>` | Stills of the same with the HUD: the compass in a team match and on Austin, a location ping, an enemy ping, loot, mech and station pings, the ping wheel, pings off the screen, name tags at a few distances, behind a wall and on a downed squadmate, and the callouts |
-| `Slipstream --melee-test` | The knife: reach, the sweep, walls, damage in each mode, from behind, finishing the downed, the lunge, mechs and the suit, timing with reloads and grenades, bots knifing up close, and a host and client over loopback (port 0) |
-| `Slipstream --melee-shots <dir>` | The knife close up, and first- and third-person strips of a slash, with the hand from four sides |
+| `Slipstream --diagnostics-test` | The match recorder, writing to a folder in the temporary directory: a match opened with what it is, a sample a second, a kill and the player being hurt as they happen, walking into a wall as blocked with what is ahead, and the end with every soldier |
+| `Slipstream --pixel-report <dir>` | What is drawn against what is hit, pixel by pixel: from standing spots all over each map (`--map <id>` for one), the view rendered and its depth read back, and a ray through every second pixel the way a bullet goes and the way a body meets things. Bullet walls (a bullet stopped short of anything drawn), shots through drawn things, body walls (collision standing out from what is drawn, within 6 m at body height) and walk-throughs, each a share of the pixels and marked on the worst views; the worst spots listed |
+| `Slipstream --comms-shots <dir>` | Stills of the same with the HUD: the compass in a team match and on Austin, a location ping, an enemy ping, loot, mech and station pings, the ping wheel, pings off the screen, name tags at a few distances, behind a wall and on a downed squadmate, the callouts, and pings on the minimap and the full map |
+| `Slipstream --melee-test` | The knife: reach, the sweep, walls, damage in each mode, from behind, finishing the downed, the lunge, mechs and the suit, timing with reloads and grenades, bots knifing up close and rushing with only the knife; the knife first (a team match and a royale start everyone with only it, the trigger cuts, the $200 P9, bots buying it, the fallen leaving it); the `!god` and `!all` cheats; and a host and client over loopback (port 0) |
+| `Slipstream --melee-shots <dir>` | The knife close up, and first- and third-person strips of a slash, with the hand from four sides; and with only the knife (`bare_*`), held ready and on guard, still, walking and slashing, with the HUD's knife panel and dot |
 | `Slipstream --edge-test` | Walks soldiers along walls, past corners and into tree trunks on Austin, fires shots at and just beside the edges, and compares where they stop with what is drawn |
 | `Slipstream --edge-shots <dir>` | The same places and runs, with the collision drawn over the picture |
 | `Slipstream --fal-shots <dir>` | The FAL from the hip, aimed, scoped, firing and reloading in first person, carried and aimed in third person, on the ground, and its scope at a buy station |

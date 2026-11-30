@@ -171,6 +171,9 @@ final class BotBrain {
             // In the water nobody hits anything: get out first.
             if me.motion.state == .swim { engaged = false }
         }
+        // With only the knife, someone further off than a short dash isn't worth running at across open ground, unless
+        // they have only a knife too.
+        if engaged, me.knifeInHand, let t = target, length(t.pos - me.pos) > Knife.botRushRange, !t.knifeOnly { engaged = false }
 
         var moveGoal: float3? = nil
         var lookPoint: float3? = nil
@@ -182,8 +185,9 @@ final class BotBrain {
         } else if game.phase != .freeze {
             (moveGoal, lookPoint, shouldStop) = objective(game, cmd: &cmd, engaged: engaged, dt: dt)
         }
-        // Caught with only a sidearm: a gun lying nearby is worth the walk.
-        if game.phase != .freeze, game.mode == .charge, !me.hasPrimary, !engaged, !me.hasBomb, let gun = game.nearestLongGun(to: me.pos, within: 14) {
+        // Caught with only a sidearm, or only the knife: a gun lying nearby is worth the walk.
+        if game.phase != .freeze, game.mode == .charge, !me.hasPrimary, !engaged, !me.hasBomb,
+           let gun = game.nearestLongGun(to: me.pos, within: 14, orHandgun: me.knifeOnly) {
             moveGoal = gun.pos
             shouldStop = false
         }
@@ -450,6 +454,11 @@ final class BotBrain {
 
     private func combat(_ g: Game, cmd: inout UserCmd, dt: Float, desiredMove: inout float2) {
         guard let t = target else { return }
+        // Only the knife: run at them and cut (`Knife.swift`).
+        if me.knifeInHand {
+            knifeRush(g, t, cmd: &cmd, desiredMove: &desiredMove, dt: dt)
+            return
+        }
         let dist = length(t.pos - me.pos)
         let w = me.weapon
         let skillAim = aim
@@ -485,8 +494,18 @@ final class BotBrain {
         // Someone in a mech is out of reach inside it: the mech's hull is what to hit.
         let theirMech = t.mechID.flatMap { g.mech($0) }
         let aimPoint = theirMech.map { $0.shownPos + float3(0, $0.spec.hipHeight + $0.spec.waist + 0.6 * Mech.size, 0) } ?? (head ? t.headCenter : t.chest)
+        // A bullet takes time to get there and drops past its zero (`Bullets.swift`): a moving target is led, a far one
+        // held over, the better bots nearer right.
+        var aimAt = aimPoint
+        let speed = me.kit.suit ? 0 : w.muzzleVelocity
+        if theirMech == nil && speed > 0 {
+            let far = length(aimPoint - me.eye)
+            let lead = simd_clamp(0.7 + 0.2 * skillAim.recoilControl, 0, 1)
+            aimAt += float3(t.vel.x, 0, t.vel.z) * (far / speed) * lead
+            aimAt.y += Game.bulletDrop(over: far, speed: speed)
+        }
         // In the suit the guns converge on what the middle of the view over its shoulder meets.
-        let to = aimPoint - (me.kit.suit ? g.suitPivot(me) : me.eye)
+        let to = aimAt - (me.kit.suit ? g.suitPivot(me) : me.eye)
         let d = length(to)
         let wantYaw = atan2(-to.x, -to.z) + aimErr.x
         // The control is reckoned for the hip, where the bullets go 1.6 times the recoil; down the sights they go 1 times it.

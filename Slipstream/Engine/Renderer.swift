@@ -1198,6 +1198,28 @@ final class Renderer {
     }
 
     /// Saves the last frame drawn: a JPEG when the path ends in .jpg, else a PNG.
+    /// The last frame's depth as distances along the view's axis from the eye, in metres, row by row from the top; 0
+    /// where nothing was drawn (the sky). For checks that set what is drawn against what is hit (`--pixel-report`).
+    func readDepth(near: Float = 0.05) -> (width: Int, height: Int, viewZ: [Float])? {
+        guard let d = depth else { return nil }
+        let w = d.width, h = d.height
+        guard let buffer = device.makeBuffer(length: w * h * 4, options: .storageModeShared), let cb = queue.makeCommandBuffer(),
+              let blit = cb.makeBlitCommandEncoder() else { return nil }
+        blit.copy(from: d, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: MTLSize(width: w, height: h, depth: 1),
+                  to: buffer, destinationOffset: 0, destinationBytesPerRow: w * 4, destinationBytesPerImage: w * h * 4)
+        blit.endEncoding()
+        cb.commit()
+        cb.waitUntilCompleted()
+        let raw = buffer.contents().bindMemory(to: Float.self, capacity: w * h)
+        // Reversed depth, infinitely far at 0: `near` over it is the distance.
+        var out = [Float](repeating: 0, count: w * h)
+        for i in 0..<(w * h) {
+            let z = raw[i]
+            out[i] = z > 1e-7 ? near / z : 0
+        }
+        return (w, h, out)
+    }
+
     func savePNG(to path: String) {
         guard let t = final else { return }
         let jpeg = path.hasSuffix(".jpg")

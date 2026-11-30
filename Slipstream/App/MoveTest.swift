@@ -359,6 +359,40 @@ enum MoveTest {
         check("firing at a sprint drops to a jog", !stillSprinting && abs(firing - Move.jogSpeed) < 0.15, "\(f(firing)) m/s")
         r.run(2) { _ in command(yaw: north, forward: 1, sprint: true) }
         check("and letting go sprints again", abs(r.speed - Move.sprintSpeed) < 0.1, "\(f(r.speed)) m/s")
+        // A sprint takes a moment to get into, and none at all down the sights or while the gun cycles between shots
+        // (held, toggled or automatic: they all come here as the sprint asked for).
+        r.place(float3(0, 0, 60), yaw: north)
+        var startedAt: Float = -1
+        r.run(1) { t in
+            if startedAt < 0 && r.s.motion.sprinting { startedAt = t }
+            return command(yaw: north, forward: 1, sprint: true)
+        }
+        check("a sprint takes a moment to get into", startedAt >= Move.sprintWindUp - r.dt * 1.5 && startedAt < Move.sprintWindUp + r.dt * 2, "\(f(startedAt)) s")
+        r.s.scoped = true
+        r.s.adsT = 1
+        var sprintedAiming = false
+        r.run(1.5) { t in
+            // (Read before each step: from the second on, it is what the steps so far left.)
+            if t > 0 && r.s.motion.sprinting { sprintedAiming = true }
+            return command(yaw: north, forward: 1, sprint: true)
+        }
+        check("no sprint down the sights: it drops to the sights' walk", !sprintedAiming && r.speed < Move.jogSpeed, "\(f(r.speed)) m/s")
+        r.s.scoped = false
+        r.s.adsT = 0
+        r.s.cooldown = 1.2
+        var sprintedCycling = false
+        r.run(1) { t in
+            if t > 0 && r.s.motion.sprinting { sprintedCycling = true }
+            return command(yaw: north, forward: 1, sprint: true)
+        }
+        check("nor while the gun cycles between shots (a sniper's bolt)", !sprintedCycling)
+        r.s.cooldown = 0
+        var resumedAt: Float = -1
+        r.run(1) { t in
+            if resumedAt < 0 && r.s.motion.sprinting { resumedAt = t }
+            return command(yaw: north, forward: 1, sprint: true)
+        }
+        check("and after it, the wind-up again", resumedAt >= Move.sprintWindUp - r.dt * 1.5, "\(f(resumedAt)) s")
 
         let flat = slide(r, from: float3(0, 0, 60), yaw: north)
         check("slide boost on flat", flat.peak > 9.4 && flat.peak < 10.3, "entry \(f(flat.entry)), peak \(f(flat.peak)) m/s")

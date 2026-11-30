@@ -18,6 +18,10 @@ struct BuyCenterState {
     var hover: (part: GunPart, value: Int)?
     /// The supplies' gun pictures, drawn once each time the center opens.
     var picturesDrawn = false
+    /// The supplies' pictures drawn since it opened, by id.
+    var drawn = Set<String>()
+    /// The supply last pointed at, by code: what the detail panel shows.
+    var detail: Int?
     /// A refusal to show for a moment: why something couldn't be had.
     var notice = ""
     var noticeAge: Float = 9
@@ -34,6 +38,29 @@ struct BuyRow {
     var status: String?
     var enabled: Bool
     var gun: WeaponKind?
+    /// At a royale station, what it is.
+    var royaleItem: RoyaleShopItem? = nil
+}
+
+/// What a supply shows of itself: a picture of the real thing (a gun, or another model by name), or a drawn icon where
+/// there is no one model (a mech, the suit, a squadmate).
+enum BuyPicture: Equatable {
+    case gun(WeaponKind)
+    case model(String)
+    case icon(BuyIcon)
+    /// A mech of this kind standing, from its own parts (`Presenter.mechShowcaseItems`).
+    case mech(Mech.Kind)
+}
+
+enum BuyIcon {
+    case suit, buyBack, armor, upgrade
+}
+
+/// One of a supply's numbers: its name, how much of the most there is (0 to 1, for its bar), and how it reads.
+struct BuyStat {
+    var name: String
+    var value: Float
+    var text: String
 }
 
 final class BuyCenter {
@@ -73,7 +100,7 @@ final class BuyCenter {
             let rifle = WeaponDef.teamRifle(p.team)
             func gun(_ code: Int, _ k: WeaponKind, _ note: String) -> BuyRow {
                 let d = WeaponDef.def(k)
-                let owned = d.isHandgun ? p.sidearm == k : p.primary == k
+                let owned = d.isHandgun ? p.hasSidearm && p.sidearm == k : p.primary == k
                 return BuyRow(code: code, title: d.name, note: note, price: d.price, status: owned ? "OWNED" : nil, enabled: !owned && p.money >= d.price, gun: k)
             }
             let rifleNote = rifle == .rifle ? "Attackers only. Hits hard, kicks hard." : "Defenders only. Accurate with light recoil."
@@ -91,11 +118,13 @@ final class BuyCenter {
                 BuyRow(code: 8, title: "FLASHBANG", note: "Carry 1. Blinds all who see it go off.", price: Game.flashPrice,
                        status: p.flashbangs >= Game.maxFlashbangs ? "FULL" : nil, enabled: p.flashbangs < Game.maxFlashbangs && p.money >= Game.flashPrice),
                 gun(9, .fal, "7.62 battle rifle: two body shots. 20 rounds. Takes a 6x scope at the gunsmith."),
+                // Last, on 0, so that the keys people know stay where they were.
+                gun(10, .pistol, "Sidearm. 12 rounds, quick and steady. Without a gun you have only the knife."),
             ]
         case .royale:
             return game.royaleShop(for: p).map {
                 BuyRow(code: $0.code, title: $0.name, note: $0.note, price: $0.available ? $0.price : nil,
-                       status: $0.available ? nil : "-", enabled: $0.available && p.money >= $0.price)
+                       status: $0.available ? nil : "-", enabled: $0.available && p.money >= $0.price, royaleItem: $0.item)
             }
         case .territory:
             var rows: [BuyRow] = []
@@ -134,6 +163,7 @@ final class BuyCenter {
             changed = open
             state.open = open
             state.picturesDrawn = false
+            state.drawn.removeAll()
             state.hover = nil
             state.noticeAge = 9
             if open {
@@ -157,16 +187,50 @@ final class BuyCenter {
         guard state.open, let p = game.player else { return [] }
         switch state.tab {
         case .supplies:
-            guard !state.picturesDrawn else { return [] }
-            state.picturesDrawn = true
-            return buyRows().compactMap { row in
-                row.gun.map { ("buy \($0.rawValue)", $0, p.weaponSkins[$0.rawValue], 0.32, GunMods()) }
+            // Each picture once while the center is open, and any new one as soon as a row asks for it (the next plate up,
+            // once one is bought).
+            var out: [(id: String, kind: WeaponKind, skin: UInt8, turn: Float, mods: GunMods)] = []
+            for row in buyRows() {
+                guard case let .gun(k)? = picture(for: row) else { continue }
+                let id = "buy \(k.rawValue)"
+                guard !state.drawn.contains(id) else { continue }
+                state.drawn.insert(id)
+                out.append((id, k, p.weaponSkins[k.rawValue], 0.32, GunMods()))
             }
+            return out
         case .gunsmith:
             state.picturesDrawn = false
             guard let t = game.gunsmithTarget(p, slot: state.slot) else { return [] }
             return [("gunsmith", t.kind, p.weaponSkins[t.kind.rawValue], gunsmithTurn, previewMods(t.mods))]
         }
+    }
+
+    /// The supplies that aren't guns, pictured from their own models (`Presenter.modelShowcases`): those not drawn yet.
+    func modelShowcases() -> [(id: String, model: String, turn: Float)] {
+        guard state.open, state.tab == .supplies else { return [] }
+        var out: [(id: String, model: String, turn: Float)] = []
+        for row in buyRows() {
+            guard case let .model(name)? = picture(for: row) else { continue }
+            let id = "buy model \(name)"
+            guard !state.drawn.contains(id) else { continue }
+            state.drawn.insert(id)
+            out.append((id, name, 0.5))
+        }
+        return out
+    }
+
+    /// The mechs on sale, pictured from their own parts (`Presenter.mechShowcases`): those not drawn yet.
+    func mechShowcases() -> [(id: String, kind: Mech.Kind, turn: Float)] {
+        guard state.open, state.tab == .supplies else { return [] }
+        var out: [(id: String, kind: Mech.Kind, turn: Float)] = []
+        for row in buyRows() {
+            guard case let .mech(kind)? = picture(for: row) else { continue }
+            let id = "buy mech \(kind.rawValue)"
+            guard !state.drawn.contains(id) else { continue }
+            state.drawn.insert(id)
+            out.append((id, kind, .pi + 0.55))
+        }
+        return out
     }
 
     /// The gun turns a little, slowly, so it reads as a thing and not a picture.
@@ -188,7 +252,7 @@ final class BuyCenter {
             switchBuyTab()
             return
         }
-        let numbers = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
+        let numbers = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9, kVK_ANSI_0]
         guard let n = numbers.firstIndex(of: code) else { return }
         let rows = buyRows()
         guard n < rows.count else { return }
@@ -279,7 +343,7 @@ final class BuyCenter {
         }
         guard state.open, let p = game.player else { return }
         let W = ui.size.x, H = ui.size.y
-        ui.rect(0, 0, W, H, float4(0.015, 0.02, 0.028, 0.82))
+        ui.rect(0, 0, W, H, float4(0.015, 0.02, 0.028, 0.9))
         ui.gradient(0, 0, W, 120, top: float4(0, 0, 0, 0.5), bottom: float4(0, 0, 0, 0))
 
         let title = game.mode == .royale ? "BUY STATION" : game.mode == .territory ? "LOADOUT" : "ARMORY"
@@ -315,49 +379,64 @@ final class BuyCenter {
             ui.text(state.notice, W * 0.5, H - 92, size: 19, color: float4(1, 0.5, 0.42, a), align: .center)
         }
         let keys = usingController ? "D-pad to move, A to choose, bumpers to turn the page, B to close"
-            : "Click to choose.  1-\(buyRows().count) buy supplies.  Tab turns the page.  \(hud.inputName(.buy)) or Esc closes."
+            : "Click to choose.  \(buyRows().count > 9 ? "1-9 and 0" : "1-\(buyRows().count)") buy supplies.  Tab turns the page.  \(hud.inputName(.buy)) or Esc closes."
         ui.text(keys, W * 0.5, H - 40, size: 14, color: float4(1, 1, 1, 0.5), align: .center)
     }
 
+    /// The number key that buys the supply at this place in the list: 1 to 9, then 0; none past ten.
+    static func keyLabel(_ i: Int) -> String { i < 9 ? "\(i + 1)" : i == 9 ? "0" : "" }
+
+    /// The supplies: a grid of tiles on the left, each the thing itself pictured, its name and price, and on the right
+    /// the one pointed at (or last pointed at) large, with what it is and its numbers.
     private func drawSupplies(_ ui: UIBatch, _ p: Soldier) {
         let W = ui.size.x, H = ui.size.y
         let rows = buyRows()
-        let cols = rows.count > 6 ? 4 : 3
-        let gap: Float = 16
-        let cw = Swift.min(330, (W - 96 - gap * Float(cols - 1)) / Float(cols))
-        let hasGuns = rows.contains { $0.gun != nil }
-        let ch: Float = hasGuns ? 236 : 150
+        guard !rows.isEmpty else { return }
+        let top: Float = 112, bottom: Float = H - 112
+        let panelW = Swift.min(520, W * 0.34)
+        let gridW = W - 96 - panelW - 28
+        let cols = rows.count > 9 ? 4 : 3
+        let gap: Float = 12
+        let cw = (gridW - gap * Float(cols - 1)) / Float(cols)
         let lines = (rows.count + cols - 1) / cols
-        let x0 = (W - (cw * Float(cols) + gap * Float(cols - 1))) * 0.5
-        let y0: Float = Swift.max(116, (H - 120 - (ch * Float(lines) + gap * Float(lines - 1))) * 0.5 + 40)
+        let ch = Swift.min(176, (bottom - top - gap * Float(lines - 1)) / Float(lines))
+        var pointed: Int?
         for (i, row) in rows.enumerated() {
-            let x = x0 + Float(i % cols) * (cw + gap), y = y0 + Float(i / cols) * (ch + gap)
+            let x = 48 + Float(i % cols) * (cw + gap), y = top + Float(i / cols) * (ch + gap)
             let h = hit(x, y, cw, ch, name: "supply \(row.code)")
+            if h.hover || h.focused { pointed = row.code }
             let a: Float = row.enabled ? 1 : 0.45
+            let shown = state.detail == row.code
             let chosenClass = row.status == "CHOSEN"
-            ui.rect(x, y, cw, ch, float4(1, 1, 1, h.hover && row.enabled ? 0.16 : chosenClass ? 0.13 : 0.06))
+            ui.rect(x, y, cw, ch, float4(1, 1, 1, h.hover && row.enabled ? 0.15 : shown ? 0.11 : chosenClass ? 0.12 : 0.055))
             ui.rect(x, y, 4, ch, row.enabled ? gold : float4(1, 1, 1, 0.2))
-            if h.focused { ui.frame(x - 2, y - 2, cw + 4, ch + 4, 2.5, float4(1, 1, 1, 0.95)) }
-            ui.text("\(i + 1)", x + 18, y + 12, size: 26, color: float4(1, 0.8, 0.35, a))
-            ui.text(row.title, x + 48, y + 15, size: 20, color: float4(1, 1, 1, a))
-            let pictureH = Swift.min((cw - 40) * 0.5, 120)
-            let noteY = hasGuns ? y + 44 + pictureH + 6 : y + 50
-            if let g = row.gun {
-                ui.image(renderer.showcaseTexture("buy \(g.rawValue)"), x + (cw - pictureH * 2) * 0.5, y + 44, pictureH * 2, pictureH,
-                         tint: float4(1, 1, 1, row.enabled || row.status != nil ? 1 : 0.55))
-            }
-            for (k, line) in wrap(row.note, width: cw - 36, size: 14).prefix(2).enumerated() {
-                ui.text(line, x + 18, noteY + Float(k) * 18, size: 14, color: float4(1, 1, 1, 0.65 * a))
-            }
+            if h.focused || shown { ui.frame(x - 1.5, y - 1.5, cw + 3, ch + 3, 1.5, float4(1, 1, 1, h.focused ? 0.95 : 0.35)) }
+            let key = BuyCenter.keyLabel(i)
+            if !key.isEmpty { ui.text(key, x + 14, y + 8, size: 20, color: float4(1, 0.8, 0.35, a)) }
+            ui.text(row.title, key.isEmpty ? x + 16 : x + 38, y + 10, size: 15, color: float4(1, 1, 1, a))
+            // The thing itself, as large as the tile lets it be, over a soft floor.
+            let picH = Swift.max(30, ch - 70)
+            let picW = Swift.min(cw - 24, picH * 2)
+            drawPicture(ui, picture(for: row), x + (cw - picW) * 0.5, y + 34, picW, picW * 0.5, alpha: row.enabled || row.status != nil ? 1 : 0.8)
             if let status = row.status, !status.isEmpty, status != "-" {
                 let good = ["OWNED", "CHOSEN", "YOURS", "FULL", "FREE", "UNLOCK", "UPGRADE"].contains(status)
-                ui.text(status, x + cw - 16, y + ch - 32, size: 18, color: good ? float4(0.6, 1, 0.6, 0.95) : float4(1, 1, 1, 0.5), align: .right)
+                ui.text(status, x + cw - 12, y + ch - 26, size: 15, color: good ? float4(0.6, 1, 0.6, 0.95) : float4(1, 1, 1, 0.5), align: .right)
             } else if let price = row.price {
-                ui.text("$\(price)", x + cw - 16, y + ch - 34, size: 22, color: p.money >= price ? money : float4(1, 0.45, 0.4, 0.9), align: .right)
+                ui.text("$\(price)", x + cw - 12, y + ch - 28, size: 19, color: p.money >= price ? money : float4(1, 0.45, 0.4, 0.9), align: .right)
             }
             if h.chosen {
                 if row.enabled { buySupply(row) } else if let price = row.price, p.money < price { refuse("Not enough money.") }
             }
+        }
+        // The detail panel: what is pointed at, else what was last, else the first that can be had.
+        if let c = pointed { state.detail = c }
+        if state.detail == nil || !rows.contains(where: { $0.code == state.detail }) {
+            state.detail = (rows.first { $0.enabled } ?? rows[0]).code
+        }
+        if let i = rows.firstIndex(where: { $0.code == state.detail }) {
+            // As tall as the grid, or as what it says needs.
+            let gridH = Float(lines) * ch + Float(lines - 1) * gap
+            drawDetail(ui, rows[i], key: BuyCenter.keyLabel(i), p, x: W - 48 - panelW, y: top, w: panelW, minH: gridH, maxH: bottom - top)
         }
         if game.mode == .territory {
             let how = "Kills earn \(Game.killPoints), taking an area \(Game.capturePoints): an advance opens a class or upgrades yours. Kills and areas taken pay money for the gunsmith."
@@ -366,6 +445,200 @@ final class BuyCenter {
             ui.text("Kills, knockdowns and squad wipes pay. The gunsmith works on the gun itself: dropped, the work goes with it.",
                     W * 0.5, H - 70, size: 14, color: float4(1, 1, 1, 0.6), align: .center)
         }
+    }
+
+    /// One supply large: its picture, name, what it is, its numbers as bars, and its price.
+    private func drawDetail(_ ui: UIBatch, _ row: BuyRow, key: String, _ p: Soldier, x: Float, y: Float, w: Float, minH: Float, maxH: Float) {
+        let picW = w - 40
+        let note = Array(wrap(row.note, width: w - 40, size: 15).prefix(3))
+        let numbers = stats(for: row)
+        let needed = 28 + picW * 0.5 + 36 + Float(note.count) * 20 + 12 + Float(numbers.count) * 24 + 24 + 56
+        let h = Swift.min(maxH, Swift.max(minH, needed))
+        ui.rect(x, y, w, h, float4(0.03, 0.035, 0.04, 0.85))
+        ui.rect(x, y, w, 3, row.enabled ? gold : float4(1, 1, 1, 0.25))
+        // A floor of light under it.
+        ui.gradient(x + 1, y + 3, w - 2, picW * 0.5 + 26, top: float4(1, 1, 1, 0.07), bottom: float4(1, 1, 1, 0))
+        drawPicture(ui, picture(for: row), x + 20, y + 16, picW, picW * 0.5, alpha: 1)
+        var ty = y + 28 + picW * 0.5
+        ui.text(row.title, x + 20, ty, size: 26)
+        ty += 36
+        for line in note {
+            ui.text(line, x + 20, ty, size: 15, color: float4(1, 1, 1, 0.72))
+            ty += 20
+        }
+        ty += 12
+        for stat in numbers {
+            ui.text(stat.name, x + 20, ty, size: 13, color: float4(1, 1, 1, 0.6))
+            let bx = x + 150, bw = w - 150 - 120
+            ui.rect(bx, ty + 5, bw, 7, float4(1, 1, 1, 0.1))
+            ui.rect(bx, ty + 5, bw * saturate(stat.value), 7, float4(0.95, 0.68, 0.25, 0.95))
+            ui.text(stat.text, x + w - 20, ty, size: 13, color: float4(1, 1, 1, 0.85), align: .right)
+            ty += 24
+        }
+        // The price, and how to have it.
+        let by = y + h - 56
+        if let status = row.status, !status.isEmpty, status != "-" {
+            ui.text(status, x + 20, by, size: 24, color: float4(0.6, 1, 0.6, 0.95))
+        } else if let price = row.price {
+            ui.text("$\(price)", x + 20, by, size: 30, color: p.money >= price ? money : float4(1, 0.45, 0.4, 0.95))
+            let how = !row.enabled ? (p.money < price ? "NOT ENOUGH MONEY" : "") : usingController ? "A TO BUY"
+                : key.isEmpty ? "CLICK TO BUY" : "PRESS \(key) OR CLICK TO BUY"
+            ui.text(how, x + w - 20, by + 10, size: 14, color: float4(1, 1, 1, row.enabled ? 0.75 : 0.5), align: .right)
+        } else if row.status == "-" {
+            ui.text("NOT NOW", x + 20, by + 4, size: 20, color: float4(1, 1, 1, 0.45))
+        }
+    }
+
+    /// A supply's picture in a box twice as wide as tall: its showcase, or its icon.
+    private func drawPicture(_ ui: UIBatch, _ pic: BuyPicture?, _ x: Float, _ y: Float, _ w: Float, _ h: Float, alpha: Float) {
+        guard let pic else { return }
+        switch pic {
+        case let .gun(k):
+            ui.image(renderer.showcaseTexture("buy \(k.rawValue)"), x, y, w, h, tint: float4(1, 1, 1, alpha))
+        case let .model(name):
+            ui.image(renderer.showcaseTexture("buy model \(name)"), x, y, w, h, tint: float4(1, 1, 1, alpha))
+        case let .icon(icon):
+            drawIcon(ui, icon, center: float2(x + w * 0.5, y + h * 0.5), size: h * 0.8, alpha: alpha)
+        case let .mech(kind):
+            // Tall in a wide picture: drawn a quarter larger about its middle, the empty sides of it past the box.
+            let k: Float = 1.25
+            ui.image(renderer.showcaseTexture("buy mech \(kind.rawValue)"), x - w * (k - 1) * 0.5, y - h * (k - 1) * 0.5, w * k, h * k,
+                     tint: float4(1, 1, 1, alpha))
+        }
+    }
+
+    /// What has no one model, drawn: flat shapes in the gold of the page, on a dark edge.
+    private func drawIcon(_ ui: UIBatch, _ icon: BuyIcon, center c: float2, size s: Float, alpha a: Float) {
+        let col = float4(0.95, 0.72, 0.32, 0.95 * a), dark = float4(0, 0, 0, 0.5 * a), light = float4(1, 1, 1, 0.9 * a)
+        func box(_ x: Float, _ y: Float, _ w: Float, _ h: Float, _ color: float4) {
+            ui.rect(c.x + x * s - 1.5, c.y + y * s - 1.5, w * s + 3, h * s + 3, dark)
+            ui.rect(c.x + x * s, c.y + y * s, w * s, h * s, color)
+        }
+        switch icon {
+        case .suit:
+            ui.disc(float2(c.x, c.y - 0.32 * s), 0.1 * s, col)
+            box(-0.03, -0.34, 0.06, 0.03, light)
+            box(-0.13, -0.2, 0.26, 0.3, col)
+            box(-0.22, -0.18, 0.07, 0.24, col)
+            box(0.15, -0.18, 0.07, 0.24, col)
+            box(-0.12, 0.1, 0.09, 0.32, col)
+            box(0.03, 0.1, 0.09, 0.32, col)
+            box(0.2, -0.04, 0.2, 0.05, light)                                       // the rocket pistol
+        case .buyBack:
+            ui.disc(float2(c.x - 0.1 * s, c.y - 0.22 * s), 0.1 * s, col)
+            box(-0.22, -0.08, 0.24, 0.42, col)
+            box(0.16, -0.12, 0.06, 0.4, light)                                      // an arrow up: back in
+            ui.quad(float2(c.x + 0.07 * s, c.y - 0.1 * s), float2(c.x + 0.19 * s, c.y - 0.34 * s), float2(c.x + 0.31 * s, c.y - 0.1 * s),
+                    float2(c.x + 0.19 * s, c.y - 0.1 * s), color: light)
+        case .armor:
+            box(-0.2, -0.3, 0.4, 0.55, col)
+            box(-0.08, -0.36, 0.16, 0.1, dark)
+            box(-0.14, -0.18, 0.28, 0.04, dark)
+            box(-0.14, -0.04, 0.28, 0.04, dark)
+            ui.disc(float2(c.x, c.y - 0.42 * s), 0.12 * s, col)
+        case .upgrade:
+            for k in 0..<3 {
+                let yy = c.y + (0.18 - Float(k) * 0.2) * s
+                ui.quad(float2(c.x - 0.3 * s, yy), float2(c.x, yy - 0.22 * s), float2(c.x + 0.3 * s, yy), float2(c.x, yy - 0.08 * s), color: col)
+            }
+        }
+    }
+
+    /// The picture for a supply.
+    func picture(for row: BuyRow) -> BuyPicture? {
+        let p = game.player!
+        if let item = row.royaleItem {
+            switch item {
+            case .betterPlate: return .model("loot_plate\(Swift.min(p.kit.plate + 1, 3))")
+            case .rechargeShield: return .model("loot_cell")
+            case .medpack: return .model("loot_medpack")
+            case .battery: return .model("loot_battery")
+            case .frag: return .gun(.frag)
+            case .ammo:
+                let g = p.slot == 0 ? p.primary : (p.hasSidearm ? p.sidearm : nil)
+                switch g.map(AmmoType.of) {
+                case .heavy?: return .model("loot_ammo_heavy")
+                case .marksman?: return .model("loot_ammo_marksman")
+                default: return .model("loot_ammo_light")
+                }
+            case .falScope: return .model("optic_sniper")
+            case .rocketLauncher: return .gun(.rocketLauncher)
+            case .grenadeLauncher: return .gun(.grenadeLauncher)
+            case .rockets: return .model("rocket_projectile")
+            case .buyBack: return .icon(.buyBack)
+            case .antiMechSuit: return .icon(.suit)
+            case .anvil, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch: return .mech(.anvil)
+            case .mech, .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword: return .mech(.standard)
+            }
+        }
+        if let g = row.gun { return .gun(g) }
+        switch game.mode {
+        case .charge:
+            if row.code == 5 { return .icon(.armor) }
+            if row.code == 8 { return .model("flashbang") }
+        case .territory:
+            if row.code == 5 { return .icon(.upgrade) }
+        case .royale:
+            break
+        }
+        return nil
+    }
+
+    /// A supply's numbers.
+    func stats(for row: BuyRow) -> [BuyStat] {
+        let royale = game.mode == .royale
+        let pic = picture(for: row)
+        if case let .gun(k)? = pic, k != .frag, !k.isLauncher {
+            let w = WeaponDef.def(k)
+            let dmg = royale ? w.royale.damage : w.damage
+            let rpm = 60 / w.interval
+            let kick = w.kick * w.aim.kick
+            return [
+                BuyStat(name: "DAMAGE", value: dmg / 120, text: "\(Int(dmg.rounded())) a hit"),
+                BuyStat(name: "FIRE RATE", value: rpm / 1000, text: "\(Int(rpm.rounded())) rpm\(w.automatic ? "" : ", semi")"),
+                BuyStat(name: "MAGAZINE", value: Float(w.magazine) / 60, text: "\(w.magazine)"),
+                BuyStat(name: "BULLET SPEED", value: w.muzzleVelocity / 850, text: "\(Int(w.muzzleVelocity)) m/s"),
+                BuyStat(name: "RECOIL", value: kick / 0.024, text: kick < 0.006 ? "LOW" : kick < 0.013 ? "MEDIUM" : "HIGH"),
+                BuyStat(name: "HANDLING", value: 1 - (w.aim.time - 0.1) / 0.4, text: String(format: "%.2f s to aim", w.aim.time)),
+            ]
+        }
+        if case .gun(.frag)? = pic {
+            return [BuyStat(name: "DAMAGE", value: Game.blastDamage / 175, text: "\(Int(Game.blastDamage)) at the middle"),
+                    BuyStat(name: "RADIUS", value: Game.blastRadius / 14, text: "\(Int(Game.blastRadius)) m")]
+        }
+        func use(_ c: Consumable) -> BuyStat { BuyStat(name: "USE TIME", value: c.useTime / 8, text: String(format: "%.0f s", c.useTime)) }
+        if let item = row.royaleItem {
+            let p = game.player!
+            let mech = item.mechKind?.spec
+            switch item {
+            case .betterPlate:
+                let n = Swift.min(p.kit.plate + 1, 3)
+                return [BuyStat(name: "SHIELD", value: Float(n) / 3, text: "\(n * 25)")]
+            case .rechargeShield: return [BuyStat(name: "SHIELD", value: 1, text: "fills the plate")]
+            case .medpack: return [BuyStat(name: "HEALS", value: 1, text: "\(Int(Consumable.medpack.heals))"), use(.medpack)]
+            case .battery: return [BuyStat(name: "SHIELD", value: 1, text: "\(Int(Consumable.battery.shields))"), use(.battery)]
+            case .ammo:
+                let g = p.slot == 0 ? p.primary : (p.hasSidearm ? p.sidearm : nil)
+                let a = g.map(AmmoType.of) ?? .light
+                return [BuyStat(name: "ROUNDS", value: Float(a.perBox) / 40, text: "\(a.perBox)")]
+            case .falScope: return [BuyStat(name: "ZOOM", value: 1, text: "6x")]
+            case .mech, .anvil:
+                guard let sp = mech else { return [] }
+                return [BuyStat(name: "ARMOR", value: sp.baseHealth / 16000, text: "\(Int(sp.baseHealth)) / \(Int(sp.maxHealth))"),
+                        BuyStat(name: "SPEED", value: sp.runSpeed / 20, text: String(format: "%.0f / %.0f m/s", sp.walkSpeed, sp.runSpeed)),
+                        BuyStat(name: "GUN", value: 1, text: item == .anvil ? "plasma fists" : "rotary cannon")]
+            case .mechArmor, .anvilArmor:
+                guard let sp = mech else { return [] }
+                return [BuyStat(name: "ARMOR", value: sp.maxHealth / 16000, text: "+\(Int(sp.maxHealth - sp.baseHealth))")]
+            case .antiMechSuit:
+                return [BuyStat(name: "SPEED", value: 1, text: "2x"), BuyStat(name: "JUMP", value: 1, text: "3x, and again in the air"),
+                        BuyStat(name: "GUNS", value: 1, text: "uzi, rocket pistol")]
+            case .rockets: return [BuyStat(name: "ROCKETS", value: 0.5, text: "2")]
+            default: return []
+            }
+        }
+        if game.mode == .charge && row.code == 5 { return [BuyStat(name: "ARMOR", value: 1, text: "100, and a helmet")] }
+        return []
     }
 
     // MARK: the gunsmith

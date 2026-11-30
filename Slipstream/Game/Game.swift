@@ -111,6 +111,11 @@ final class Game {
     var projectiles: [Projectile] = []
     /// Cars set alight by one beside them going off, about to go up themselves (`GameDestruction.swift`).
     var pendingCarBlasts: [PendingCarBlast] = []
+    /// The team maps' barrels, and the red ones set alight a moment ago (`Barrels.swift`).
+    var barrels: [MapBarrel] = []
+    var pendingBarrelBlasts: [PendingBarrelBlast] = []
+    /// Bullets on their way (`Bullets.swift`).
+    var bullets: [Bullet] = []
     /// Where the ANVIL's plasma bolts have struck a wall lately, how many, and when the last did (`MechAnvil.swift`): a
     /// few to one spot melt a hole through it.
     var plasmaMarks: [(pos: float3, hits: Int, t: Float)] = []
@@ -239,6 +244,7 @@ final class Game {
         nav = NavGrid(world: world, area: map.playArea, ceiling: map.navCeiling)
         print("nav: \(nav.walkableCount) walkable cells")
         buildSpawnPlaces()
+        findBarrels()
         setupTeams(player: CharacterRoster.fallback)
     }
 
@@ -251,6 +257,7 @@ final class Game {
         world = newMap.world
         nav = NavGrid(world: world, area: newMap.playArea, ceiling: newMap.navCeiling)
         buildSpawnPlaces()
+        findBarrels()
         droppedOnLoad()
     }
 
@@ -351,6 +358,8 @@ final class Game {
         matchOver = false
         resultsTime = 0
         roundNumber = 0
+        // Red barrels are one use a match, not a round: back for a new match.
+        resetBarrels()
         for s in soldiers {
             s.money = Game.startingMoney
             s.kills = 0
@@ -398,6 +407,7 @@ final class Game {
         bombPlanter = nil
         moneyToasts.removeAll()
         worldWeapons.removeAll()
+        bullets.removeAll()
         worldWeaponRevision &+= 1
         thrownGrenades.removeAll()
         banner = ""
@@ -515,13 +525,18 @@ final class Game {
                 s.give(.smg)
             }
         }
-        // Pistol rounds and well-off soldiers sometimes spring for the Desert Eagle.
+        // Pistol rounds and well-off soldiers sometimes spring for the Desert Eagle. Anyone with no sidearm buys the P9
+        // otherwise, while they can: it is that or the knife.
         let spare = s.primary == nil ? 0 : Game.armorPrice
-        if s.sidearm == .pistol && s.money >= WeaponDef.heavyPistol.price + spare
+        let basic = !s.hasSidearm || s.sidearm == .pistol
+        if basic && s.money >= WeaponDef.heavyPistol.price + spare
             && Int.random(in: 0..<(s.primary == nil ? 2 : 4)) == 0 {
             s.money -= WeaponDef.heavyPistol.price
             dropForPurchase(of: .heavyPistol, by: s)
             s.give(.heavyPistol, draw: s.primary == nil)
+        } else if !s.hasSidearm && s.money >= WeaponDef.pistol.price {
+            s.money -= WeaponDef.pistol.price
+            s.give(.pistol, draw: s.primary == nil)
         }
         if s.armor < 50 && s.money >= Game.armorPrice {
             s.money -= Game.armorPrice
@@ -562,12 +577,13 @@ final class Game {
             return true
         }
         switch item {
-        case 1, 2, 3, 4, 6, 9:
-            // Armor keeps 5, so that the keys people already know don't move; the FAL came later and is 9.
-            let kinds: [Int: WeaponKind] = [1: WeaponDef.teamRifle(p.team), 2: .smg, 3: .marksman, 4: .heavyPistol, 6: .machineGun, 9: .fal]
+        case 1, 2, 3, 4, 6, 9, 10:
+            // Armor keeps 5, so that the keys people already know don't move; the FAL came later and is 9, the P9 (once
+            // everyone had one free) 10.
+            let kinds: [Int: WeaponKind] = [1: WeaponDef.teamRifle(p.team), 2: .smg, 3: .marksman, 4: .heavyPistol, 6: .machineGun, 9: .fal, 10: .pistol]
             let k = kinds[item]!
             let d = WeaponDef.def(k)
-            let owned = d.isHandgun ? p.sidearm == k : p.primary == k
+            let owned = d.isHandgun ? p.hasSidearm && p.sidearm == k : p.primary == k
             guard !owned, p.money >= d.price else { return false }
             p.money -= d.price
             dropForPurchase(of: k, by: p)
@@ -699,6 +715,8 @@ final class Game {
 
     func update(dt: Float, playerCmd: UserCmd?) {
         time += dt
+        updateBullets(dt: dt)
+        updateBarrels(dt: dt)
         for s in soldiers where s.blind > 0 || s.deaf > 0 {
             s.blind = Swift.max(0, s.blind - dt)
             s.deaf = Swift.max(0, s.deaf - dt)
@@ -787,6 +805,7 @@ final class Game {
             }
             simulate(s, cmd: &cmd, dt: dt)
         }
+        keepGods()
         checkElimination()
     }
 
@@ -901,11 +920,20 @@ final class Game {
 
     // MARK: weapons
 
-    func weaponLogic(_ s: Soldier, cmd: UserCmd, dt: Float) {
+    func weaponLogic(_ s: Soldier, cmd given: UserCmd, dt: Float) {
+        applyViewKick(s, dt: dt)
         // The anti-mech suit's two guns, in place of anything in hand (`Suit.swift`).
         if s.kit.suit {
-            suitWeapons(s, cmd: cmd, dt: dt)
+            suitWeapons(s, cmd: given, dt: dt)
             return
+        }
+        var cmd = given
+        // Nothing but the knife in hand: the trigger cuts with it, and held, keeps cutting (`Knife.swift`).
+        if s.knifeInHand {
+            if cmd.fire { cmd.melee = true }
+            cmd.reload = false
+            cmd.scopeToggle = false
+            s.scoped = false
         }
         s.cooldown = Swift.max(0, s.cooldown - dt)
         s.drawT = Swift.max(0, s.drawT - dt)
@@ -939,9 +967,19 @@ final class Game {
             return
         }
 
-        // What is in hand: 0 the main gun, 1 the sidearm, 2 a frag, 3 a flashbang.
+        // What is in hand: 0 the main gun, 1 the sidearm, 2 a frag, 3 a flashbang, 4 the knife.
         if let slot = cmd.selectSlot {
-            if slot >= 2 {
+            if slot == 4 {
+                // The knife: the guns put away.
+                if !s.holdingKnife || s.grenadeInHand != 0 {
+                    s.holdingKnife = true
+                    s.grenadeInHand = 0
+                    s.reloadT = 0
+                    s.scoped = false
+                    s.heat = 0
+                    s.drawT = Knife.drawTime
+                }
+            } else if slot >= 2 {
                 let kind: UInt8 = slot == 2 ? 1 : 2
                 if kind != s.grenadeInHand, (kind == 1 ? s.grenades : s.flashbangs) > 0 {
                     s.grenadeInHand = kind
@@ -950,7 +988,12 @@ final class Game {
                     s.drawT = WeaponDef.frag.drawTime
                     s.heat = 0
                 }
-            } else if slot != s.slot || s.grenadeInHand != 0, slot == 1 ? s.hasSidearm : s.hasPrimary {
+            } else if s.knifeOnly && s.grenadeInHand != 0 {
+                // No gun to go back to: the grenade goes away and the knife is in hand again.
+                s.grenadeInHand = 0
+                s.drawT = Knife.drawTime
+            } else if slot != s.slot || s.grenadeInHand != 0 || s.holdingKnife, slot == 1 ? s.hasSidearm : s.hasPrimary {
+                s.holdingKnife = false
                 s.grenadeInHand = 0
                 s.slot = slot
                 s.reloadT = 0
@@ -961,7 +1004,7 @@ final class Game {
         }
         // One that has gone some other way (the last frag thrown with the grenade key) is not still in hand.
         if s.grenadeInHand != 0, role != .client, (s.grenadeInHand == 1 ? s.grenades : s.flashbangs) == 0 { s.grenadeInHand = 0 }
-        if s.grenadeInHand != 0 {
+        if s.grenadeInHand != 0 || s.knifeInHand {
             s.triggerHeld = cmd.fire
             return
         }
@@ -1024,6 +1067,42 @@ final class Game {
     /// How far bullets follow the view's recoil: past it from the hip, onto it down the sights.
     static func recoilFollow(adsT: Float) -> Float { lerp(1.6, 1.0, saturate(adsT)) }
 
+    /// How much harder a shot kicks down the sights than the gun's pattern alone: into the view itself, for good.
+    static let aimedKick: Float = 5
+
+    /// A shot fired down the sights turns the view: up by `up`, right by `side` (radians), where it stays. The player's
+    /// view is the soldier's own (the next command carries it on); a bot's aim takes it too, less what it pulls back down.
+    /// A player on another Mac kicks their own view, there.
+    func kickView(_ s: Soldier, up: Float, side: Float) {
+        // (Replaying predicted commands, the kick was had already: it is still coming in.)
+        guard !s.remoteControlled, !replayingPrediction else { return }
+        var held: Float = 0
+        if let b = s.brain {
+            // A bot pulls most of it back down as it fires, as a player's hand does on the mouse, the better ones more
+            // (easy 70%, normal 80%, hard 92%): what is left over is what throws its aim off.
+            held = simd_clamp(0.55 + 0.25 * b.aim.recoilControl, 0, 0.95)
+        }
+        s.viewKick += float2(side, up) * (1 - held)
+    }
+
+    /// How long a kick takes to come into the view: most of it in this long, all of it in about twice.
+    static let kickTime: Float = 0.04
+
+    /// Each step: some of what is left of the kicks comes into the view (and a bot's aim), so the sights climb rather
+    /// than jump from one place to the next.
+    func applyViewKick(_ s: Soldier, dt: Float) {
+        guard s.viewKick != .zero, !replayingPrediction else { return }
+        var d = s.viewKick * (1 - exp(-dt / Game.kickTime))
+        if length(s.viewKick - d) < 1e-5 { d = s.viewKick }
+        s.viewKick -= d
+        s.pitch = Swift.min(1.5, s.pitch + d.y)
+        s.yaw = wrapAngle(s.yaw - d.x)
+        if let b = s.brain {
+            b.aimPitch = Swift.min(1.4, b.aimPitch + d.y)
+            b.aimYaw = wrapAngle(b.aimYaw - d.x)
+        }
+    }
+
     func currentSpread(_ s: Soldier) -> Float {
         if s.kit.suit { return suitSpread(s) }
         let w = s.weapon
@@ -1063,12 +1142,14 @@ final class Game {
 
         let n = s.shotIndex
         if aimed >= 0.5 {
-            // Down the sights: the gun's own pattern, the same every time, give or take a little.
+            // Down the sights: the gun's own pattern, the same every time, give or take a little, kicks the view itself up
+            // (and a little aside), and the sights go with it, so they are always where the next shot goes. Nothing
+            // brings it back down but the hand on the mouse: held on, a spray climbs and climbs (an AK's magazine about
+            // 40 degrees, the M4's 25, an SMG's hardly at all). Controlling it is the whole of firing aimed.
             let aim = s.aim
-            let step = aim.pattern.step(n) * (w.kick * aim.kick)
-            s.recoil.y += step.y * randf(0.93, 1.07)
-            s.recoil.x -= step.x + w.kick * aim.kick * randf(-0.06, 0.06)
-            s.recoil.y = Swift.min(s.recoil.y, 0.16)
+            let k = w.kick * aim.kick * Game.aimedKick
+            let step = aim.pattern.step(n)
+            kickView(s, up: step.y * k * randf(0.93, 1.07), side: (step.x + randf(-0.06, 0.06)) * k * 0.6)
         } else {
             // From the hip: a straight climb, then a loose side-to-side wander that's different every time. A recoil
             // kit on the gun takes some of it out.
@@ -1086,68 +1167,22 @@ final class Game {
 
         onSound?(.shot(w.kind, s.pos, own: s === player))
         noiseEvents.append((s.pos, s.team, 0))
-        if role == .client { return }
-
-        // Trace against the world, then against enemies.
-        let maxRange: Float = 300
-        // What is drawn, not the collision: a shot over a car's bonnet or between a chair's legs goes where it looks to.
-        let wall = world.shotCast(origin: origin, dir: dir, maxT: maxRange)
-        var best = wall?.t ?? maxRange
-        var victim: Soldier?
-        var zone = 0
-        for t in soldiers where t.alive && isEnemy(t, s) && !t.kit.aboard && t.mechID == nil {
-            if let (d, z) = hitTest(t, origin: origin, dir: dir, maxT: best) {
-                best = d
-                victim = t
-                zone = z
-            }
-        }
-        // A mech in the way takes it, its pilot safe inside.
-        var struckMech: Mech?
-        for m in mechs where m.landed && m.squad != s.squad {
-            if let d = mechHit(m, origin: origin, dir: dir, maxT: best) {
-                best = d
-                struckMech = m
-                victim = nil
-            }
-        }
-        let end = origin + dir * best
-        statsShotDist += best
-        if let t = s.brain?.target {
-            let d = length(t.pos - s.pos)
-            statsTargetDist += d
-            statsTargetShots += 1
-            if BotBrain.debugLoot {
-                let speed = length(float2(s.vel.x, s.vel.z))
-                let key = String(format: "%@ %3d-%3dm %@%@", w.name, Int(d / 15) * 15, Int(d / 15) * 15 + 15, s.onGround ? "" : "\(s.motion.state) ", speed > 3 ? "moving" : "still")
-                if !s.onGround && statsShotTable[key]?.x ?? 0 == 100 {
-                    print(String(format: "air shot %d t=%.0f at (%.1f %.2f %.1f) state %@ target (%.1f %.1f %.1f)", s.id, royale?.time ?? 0, s.pos.x, s.pos.y, s.pos.z, "\(s.motion.state)", t.pos.x, t.pos.y, t.pos.z))
-                }
-                statsShotTable[key, default: .zero] &+= SIMD2(1, victim === t ? 1 : 0)
-            }
-        }
-        if victim != nil { statsHits += 1 }
-        // The tracer starts at the muzzle, not the eye.
+        // The bullet goes from the eye, as the sights see it; its tracer from the muzzle.
         let muzzle = s === player && !playerAutopilot
             ? origin + viewForward(yaw: s.yaw, pitch: s.pitch) * 0.6 + float3(0, -0.08, 0)
             : s.eye + float3(0, -0.2, 0) + viewForward(yaw: s.yaw, pitch: s.pitch) * 0.8
-        effects.addTracer(from: muzzle, to: end)
-        onNetEvent?(.shot(soldier: UInt8(s.id), weapon: UInt8(w.kind.rawValue), muzzle: muzzle, end: end))
-
-        if let m = struckMech {
-            let royaleStats = mode == .royale ? w.royale : nil
-            damageMech(m, (royaleStats?.damage ?? w.damage) * GunMods.damageScales[mods(of: s, firing: w).barrel] * Mech.smallArms, by: s, at: end)
-            onSound?(.impact(end, metal: true))
-        } else if let v = victim {
-            applyDamage(v, from: s, weapon: w, zone: zone, distance: best, dir: dir)
-            effects.addHitSmoke(at: end, dir: -dir, headshot: zone == 0)
-            onSound?(.hit(end))
-            onNetEvent?(.hitSmoke(pos: end, dir: -dir, headshot: zone == 0))
-        } else if let h = wall {
-            effects.addImpact(at: h.position, normal: h.normal, metal: h.isMetal)
-            onSound?(.impact(h.position, metal: h.isMetal))
-            onNetEvent?(.impact(pos: h.position, normal: h.normal, metal: h.isMetal))
+        if role == .client {
+            // A client draws its own at once; the host decides what it hits.
+            if s === player { spawnBullet(s, w, origin: origin, dir: dir, muzzle: muzzle, visual: true) }
+            return
         }
+        if let t = s.brain?.target {
+            statsTargetDist += length(t.pos - s.pos)
+            statsTargetShots += 1
+        }
+        onNetEvent?(.shot(soldier: UInt8(s.id), weapon: UInt8(w.kind.rawValue), muzzle: muzzle, end: muzzle + dir * 100))
+        // It travels (`Bullets.swift`).
+        spawnBullet(s, w, origin: origin, dir: dir, muzzle: muzzle, visual: false)
     }
 
     /// zone: 0 head, 1 body and arms, 2 legs. Normally the pieces of the soldier as last drawn (`SoldierAnim.hitShapes`),
@@ -1155,7 +1190,7 @@ final class Game {
     /// (nothing drawing, as in the tests) a simpler figure: a ball round the skull from the chin to the crown, and a
     /// capsule from the hips up to the base of the neck with a bar across the shoulders, so that the body stops short of
     /// the head and a shot at the face is a headshot from any side.
-    func hitTest(_ t: Soldier, origin: float3, dir: float3, maxT: Float) -> (Float, Int)? {
+    func hitTest(_ t: Soldier, origin: float3, dir: float3, maxT: Float, pad: Float = 0) -> (Float, Int)? {
         let h = t.height
         let p = t.pos
         // Nowhere near them
@@ -1168,23 +1203,24 @@ final class Game {
         if time - t.anim.posedAt < 0.25 && !t.anim.hitShapes.isEmpty {
             let root = float4x4(translation: p) * float4x4(rotationY: t.yaw + .pi / 2)
             for s in t.anim.hitShapes {
-                nearer(rayCapsule(origin: origin, dir: dir, a: root.transformPoint(s.a), b: root.transformPoint(s.b), r: s.radius), s.zone)
+                nearer(rayCapsule(origin: origin, dir: dir, a: root.transformPoint(s.a), b: root.transformPoint(s.b), r: s.radius + pad), s.zone)
             }
             return result
         }
         let across = normalize(cross(viewForward(yaw: t.yaw, pitch: 0), float3(0, 1, 0))) * 0.17
         let shoulders = p + float3(0, h - 0.36, 0)
-        nearer(raySphere(origin: origin, dir: dir, center: t.headCenter, r: 0.145), 0)
-        nearer(rayCapsule(origin: origin, dir: dir, a: p + float3(0, h * 0.52, 0), b: p + float3(0, h - 0.52, 0), r: 0.25), 1)
-        nearer(rayCapsule(origin: origin, dir: dir, a: shoulders - across, b: shoulders + across, r: 0.075), 1)
-        nearer(rayCapsule(origin: origin, dir: dir, a: p + float3(0, 0.12, 0), b: p + float3(0, h * 0.5, 0), r: 0.2), 2)
+        nearer(raySphere(origin: origin, dir: dir, center: t.headCenter, r: 0.145 + pad), 0)
+        nearer(rayCapsule(origin: origin, dir: dir, a: p + float3(0, h * 0.52, 0), b: p + float3(0, h - 0.52, 0), r: 0.25 + pad), 1)
+        nearer(rayCapsule(origin: origin, dir: dir, a: shoulders - across, b: shoulders + across, r: 0.075 + pad), 1)
+        nearer(rayCapsule(origin: origin, dir: dir, a: p + float3(0, 0.12, 0), b: p + float3(0, h * 0.5, 0), r: 0.2 + pad), 2)
         return result
     }
 
-    func applyDamage(_ v: Soldier, from s: Soldier, weapon w: WeaponDef, zone: Int, distance: Float, dir: float3) {
+    /// `barrel` is the barrel work on the gun the bullet came from, when it may not be the one in hand now.
+    func applyDamage(_ v: Soldier, from s: Soldier, weapon w: WeaponDef, zone: Int, distance: Float, dir: float3, barrel: Int? = nil) {
         // A royale has its own numbers: fights there are against health and a shield, and last longer.
         let royaleStats = mode == .royale ? w.royale : nil
-        var dmg = (royaleStats?.damage ?? w.damage) * GunMods.damageScales[mods(of: s, firing: w).barrel] * Swift.max(0.4, 1 - w.rangeFalloff * distance / 10)
+        var dmg = (royaleStats?.damage ?? w.damage) * GunMods.damageScales[barrel ?? mods(of: s, firing: w).barrel] * Swift.max(0.4, 1 - w.rangeFalloff * distance / 10)
         switch zone {
         case 0: dmg *= royaleStats?.head ?? w.headMultiplier
         case 2: dmg *= 0.75
@@ -1234,6 +1270,10 @@ final class Game {
 
     /// `reward` is what the kill pays, for a weapon that isn't the one in the killer's hands.
     func kill(_ v: Soldier, by s: Soldier?, weapon: String, headshot: Bool, reward: Int? = nil) {
+        if v.god && v.alive {
+            v.health = 100
+            return
+        }
         guard v.alive else { return }
         v.alive = false
         v.health = 0

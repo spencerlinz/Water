@@ -94,87 +94,7 @@ extension Presenter {
             let at = m.shownPos + float3(0, 3, 0)
             let vis = game.world.skyVisibility(at: at, samples: lightSamples)
             let baked = float4(0.05, 0.05, 0.05, vis * 0.9 + 0.08)
-            // Hit: a moment's glint of hot metal.
-            let tint = float4(1 + m.hurtFlash * 0.6, 1 + m.hurtFlash * 0.25, 1, 1)
-            func put(_ model: Model, _ matrix: float4x4) {
-                f.items.append(DrawItem(model: model, matrix: matrix, baked: baked, tint: tint))
-            }
-            if m.isAnvil {
-                addAnvil(f, m, p, put: put, right: right, up: up)
-                continue
-            }
-            if let look = mechLook, let pelvis = look.parts["pelvis"], let torso = look.parts["torso"], let thigh = look.parts["thigh"],
-               let shin = look.parts["shin"], let foot = look.parts["foot"], let gun = look.parts["arm_gun"], let pod = look.parts["arm_rockets"] {
-                put(pelvis.model, pelvis.matrix(p.pelvis))
-                put(torso.model, torso.matrix(p.torso))
-                for i in 0..<2 {
-                    put(thigh.model, thigh.matrix(p.thigh[i]))
-                    put(shin.model, shin.matrix(p.shin[i]))
-                    put(foot.model, foot.matrix(p.foot[i]))
-                }
-                put(gun.model, gun.matrix(p.armR))
-                put(pod.model, pod.matrix(p.armL))
-                if let barrels = look.parts["barrels"], let mount = gun.points["barrels"] {
-                    put(barrels.model, barrels.matrix(p.armR * float4x4(translation: mount * Mech.size) * float4x4(rotationZ: m.barrels)))
-                }
-            } else {
-                // The parts not made yet: blocks the size of them.
-                func block(_ frame: float4x4, _ centre: float3, _ size: float3) {
-                    let k = Mech.size
-                    put(unitCube, frame * float4x4(translation: centre * k) * float4x4(scale: size * k) * float4x4(translation: float3(0, 0, -0.5)))
-                }
-                block(p.pelvis, float3(0, 0, 0), float3(1.5, 0.6, 1.0))
-                block(p.torso, float3(0, 1.0, 0), float3(2.4, 2.0, 1.8))
-                for i in 0..<2 {
-                    block(p.thigh[i], float3(0, -0.625, 0), float3(0.6, 1.25, 0.7))
-                    block(p.shin[i], float3(0, -0.65, 0), float3(0.5, 1.3, 0.6))
-                    block(p.foot[i], float3(0, -0.13, -0.2), float3(0.8, 0.25, 1.3))
-                }
-                block(p.armR, float3(0, -0.35, -0.8), float3(0.55, 0.55, 2.2))
-                block(p.armL, float3(0, -0.2, -0.5), float3(0.8, 0.8, 1.6))
-            }
-            // The sword, folded under the left forearm, or swung out through a stroke with a hot streak off its edge.
-            if m.features.contains(.sword) {
-                // Folded back along the forearm (pi), it swings up through pointing straight up to straight out (0),
-                // and on a little past it as the cut lands.
-                let t = m.swingT / Mech.swingTime
-                let angle = Float.pi * (1 - m.bladeOut) - 0.3 * saturate((t - 0.45) / 0.1) * (1 - saturate((t - 0.7) / 0.2))
-                let mount = mechLook?.sword?.mountOnArm ?? Mech.swordHinge
-                let hinge = p.armL * float4x4(translation: mount * Mech.size) * float4x4(rotationX: angle)
-                let length = Mech.swordLength
-                if let sword = mechLook?.sword {
-                    put(sword.blade, hinge * float4x4(scale: float3(repeating: Mech.size)) * float4x4(translation: -sword.hinge))
-                    if let bracket = sword.bracket {
-                        put(bracket, p.armL * float4x4(translation: mount * Mech.size) * float4x4(scale: float3(repeating: Mech.size)) * float4x4(translation: -sword.bracketHinge))
-                    }
-                } else {
-                    f.items.append(DrawItem(model: unitCube, matrix: hinge * float4x4(scale: float3(0.08 * Mech.size, 0.34 * Mech.size, length)) * float4x4(translation: float3(0, -0.5, -0.5)),
-                                            baked: baked, tint: float4(0.5, 0.52, 0.55, 1) * tint))
-                }
-                if t > 0.3 && t < 0.62 {
-                    let tip = hinge.transformPoint(float3(0, 0, -length))
-                    let mid = hinge.transformPoint(float3(0, 0, -length * 0.6))
-                    addFlash(to: &f.particles, at: tip, size: 0.55 * Mech.size, right: right, up: up, color: float4(9, 6, 3, 0))
-                    addFlash(to: &f.particles, at: mid, size: 0.35 * Mech.size, right: right, up: up, color: float4(6, 4, 2, 0))
-                }
-            }
-            // The cannon's flash while it fires, flickering with the barrels.
-            if m.firing && m.spin >= 1 && !m.overheated && Int(m.barrels * 3) % 2 == 0 {
-                let tip = m.gunMuzzle(p)
-                addFlash(to: &f.particles, at: tip, size: 0.45 * Mech.size, right: right, up: up)
-                f.lights.append(DynamicLight(position: tip, radius: 20, color: float3(9, 6, 3)))
-            }
-            // Falling from the sky: burning underneath it.
-            if !m.landed {
-                let under = m.shownPos + float3(0, -0.4, 0)
-                addFlash(to: &f.particles, at: under, size: 2.2 * Mech.size, right: right, up: up, color: float4(9, 5, 2, 0))
-                f.lights.append(DynamicLight(position: under, radius: 25, color: float3(12, 7, 3)))
-            }
-            // Dashing: its thrusters.
-            if m.speed > Mech.runSpeed + 2 {
-                let back = p.torso.transformPoint(float3(0, 1.0, 1.0) * Mech.size)
-                addFlash(to: &f.particles, at: back, size: 0.9 * Mech.size, right: right, up: up, color: float4(3, 5, 9, 0))
-            }
+            addMech(f, m, p, baked: baked, right: right, up: up)
         }
         for r in game.projectiles where length(r.pos - eye) < 600 {
             let dir = normalize(r.vel)
@@ -207,6 +127,124 @@ extension Presenter {
             let tail = r.pos - dir * 0.4 * scale
             addFlash(to: &f.particles, at: tail, size: 0.35 * scale, right: right, up: up, color: float4(9, 5, 2, 0))
             f.lights.append(DynamicLight(position: tail, radius: 6, color: float3(6, 3.5, 1.5)))
+        }
+    }
+
+    /// One mech as posed: its parts, and the flashes and lights of what it is doing. Also how the buy center pictures
+    /// one (`mechShowcaseItems`).
+    func addMech(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, baked: float4, right: float3, up: float3) {
+        // Hit: a moment's glint of hot metal.
+        let tint = float4(1 + m.hurtFlash * 0.6, 1 + m.hurtFlash * 0.25, 1, 1)
+        func put(_ model: Model, _ matrix: float4x4) {
+            f.items.append(DrawItem(model: model, matrix: matrix, baked: baked, tint: tint))
+        }
+        if m.isAnvil {
+            addAnvil(f, m, p, put: put, right: right, up: up)
+            return
+        }
+        if let look = mechLook, let pelvis = look.parts["pelvis"], let torso = look.parts["torso"], let thigh = look.parts["thigh"],
+           let shin = look.parts["shin"], let foot = look.parts["foot"], let gun = look.parts["arm_gun"], let pod = look.parts["arm_rockets"] {
+            put(pelvis.model, pelvis.matrix(p.pelvis))
+            put(torso.model, torso.matrix(p.torso))
+            for i in 0..<2 {
+                put(thigh.model, thigh.matrix(p.thigh[i]))
+                put(shin.model, shin.matrix(p.shin[i]))
+                put(foot.model, foot.matrix(p.foot[i]))
+            }
+            put(gun.model, gun.matrix(p.armR))
+            put(pod.model, pod.matrix(p.armL))
+            if let barrels = look.parts["barrels"], let mount = gun.points["barrels"] {
+                put(barrels.model, barrels.matrix(p.armR * float4x4(translation: mount * Mech.size) * float4x4(rotationZ: m.barrels)))
+            }
+        } else {
+            // The parts not made yet: blocks the size of them.
+            func block(_ frame: float4x4, _ centre: float3, _ size: float3) {
+                let k = Mech.size
+                put(unitCube, frame * float4x4(translation: centre * k) * float4x4(scale: size * k) * float4x4(translation: float3(0, 0, -0.5)))
+            }
+            block(p.pelvis, float3(0, 0, 0), float3(1.5, 0.6, 1.0))
+            block(p.torso, float3(0, 1.0, 0), float3(2.4, 2.0, 1.8))
+            for i in 0..<2 {
+                block(p.thigh[i], float3(0, -0.625, 0), float3(0.6, 1.25, 0.7))
+                block(p.shin[i], float3(0, -0.65, 0), float3(0.5, 1.3, 0.6))
+                block(p.foot[i], float3(0, -0.13, -0.2), float3(0.8, 0.25, 1.3))
+            }
+            block(p.armR, float3(0, -0.35, -0.8), float3(0.55, 0.55, 2.2))
+            block(p.armL, float3(0, -0.2, -0.5), float3(0.8, 0.8, 1.6))
+        }
+        // The sword, folded under the left forearm, or swung out through a stroke with a hot streak off its edge.
+        if m.features.contains(.sword) {
+            // Folded back along the forearm (pi), it swings up through pointing straight up to straight out (0),
+            // and on a little past it as the cut lands.
+            let t = m.swingT / Mech.swingTime
+            let angle = Float.pi * (1 - m.bladeOut) - 0.3 * saturate((t - 0.45) / 0.1) * (1 - saturate((t - 0.7) / 0.2))
+            let mount = mechLook?.sword?.mountOnArm ?? Mech.swordHinge
+            let hinge = p.armL * float4x4(translation: mount * Mech.size) * float4x4(rotationX: angle)
+            let length = Mech.swordLength
+            if let sword = mechLook?.sword {
+                put(sword.blade, hinge * float4x4(scale: float3(repeating: Mech.size)) * float4x4(translation: -sword.hinge))
+                if let bracket = sword.bracket {
+                    put(bracket, p.armL * float4x4(translation: mount * Mech.size) * float4x4(scale: float3(repeating: Mech.size)) * float4x4(translation: -sword.bracketHinge))
+                }
+            } else {
+                f.items.append(DrawItem(model: unitCube, matrix: hinge * float4x4(scale: float3(0.08 * Mech.size, 0.34 * Mech.size, length)) * float4x4(translation: float3(0, -0.5, -0.5)),
+                                        baked: baked, tint: float4(0.5, 0.52, 0.55, 1) * tint))
+            }
+            if t > 0.3 && t < 0.62 {
+                let tip = hinge.transformPoint(float3(0, 0, -length))
+                let mid = hinge.transformPoint(float3(0, 0, -length * 0.6))
+                addFlash(to: &f.particles, at: tip, size: 0.55 * Mech.size, right: right, up: up, color: float4(9, 6, 3, 0))
+                addFlash(to: &f.particles, at: mid, size: 0.35 * Mech.size, right: right, up: up, color: float4(6, 4, 2, 0))
+            }
+        }
+        // The cannon's flash while it fires, flickering with the barrels.
+        if m.firing && m.spin >= 1 && !m.overheated && Int(m.barrels * 3) % 2 == 0 {
+            let tip = m.gunMuzzle(p)
+            addFlash(to: &f.particles, at: tip, size: 0.45 * Mech.size, right: right, up: up)
+            f.lights.append(DynamicLight(position: tip, radius: 20, color: float3(9, 6, 3)))
+        }
+        // Falling from the sky: burning underneath it.
+        if !m.landed {
+            let under = m.shownPos + float3(0, -0.4, 0)
+            addFlash(to: &f.particles, at: under, size: 2.2 * Mech.size, right: right, up: up, color: float4(9, 5, 2, 0))
+            f.lights.append(DynamicLight(position: under, radius: 25, color: float3(12, 7, 3)))
+        }
+        // Dashing: its thrusters.
+        if m.speed > Mech.runSpeed + 2 {
+            let back = p.torso.transformPoint(float3(0, 1.0, 1.0) * Mech.size)
+            addFlash(to: &f.particles, at: back, size: 0.9 * Mech.size, right: right, up: up, color: float4(3, 5, 9, 0))
+        }
+    }
+
+    /// A mech of this kind standing, as bought, by itself for a picture in the buy center: its parts fitted the way
+    /// `showcaseFit` fits one model, turned a little toward the camera.
+    func mechShowcaseItems(_ kind: Mech.Kind, turn: Float) -> [DrawItem] {
+        let m = Mech(id: -1, owner: -1, squad: -1, at: .zero, yaw: 0, kind: kind)
+        m.dropT = 0
+        let scratch = RenderFrame()
+        addMech(scratch, m, m.pose { _ in 0 }, baked: float4(0.04, 0.04, 0.04, 1), right: float3(1, 0, 0), up: float3(0, 1, 0))
+        let r = float4x4(rotationX: 0.12) * float4x4(rotationY: turn)
+        var low = float3(repeating: .greatestFiniteMagnitude), high = -low
+        for item in scratch.items {
+            let b = item.model.bounds
+            for x in [b.min.x, b.max.x] {
+                for y in [b.min.y, b.max.y] {
+                    for z in [b.min.z, b.max.z] {
+                        let q = (r * item.matrix).transformPoint(float3(x, y, z))
+                        low = simd_min(low, q)
+                        high = simd_max(high, q)
+                    }
+                }
+            }
+        }
+        guard !scratch.items.isEmpty else { return [] }
+        let size = high - low
+        let scale = Swift.min(0.9 / Swift.max(size.x, 0.001), 0.46 / Swift.max(size.y, 0.001))
+        let fit = float4x4(scale: float3(repeating: scale)) * float4x4(translation: -(low + high) * 0.5) * r
+        return scratch.items.map { item in
+            var v = item
+            v.matrix = fit * item.matrix
+            return v
         }
     }
 

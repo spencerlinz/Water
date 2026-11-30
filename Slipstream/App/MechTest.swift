@@ -169,8 +169,8 @@ enum MechTest {
         check("Use beside it climbs in", me.mechID == mech.id && mech.pilot == me.id)
         step(Mech.embarkTime)
         // (Less a little if it came down on a car, which blows up under it.)
-        check("it comes with half its armor and nothing else", mech.health > Mech.baseHealth - 400 && mech.health <= Mech.baseHealth
-              && mech.maxHealth == Mech.baseHealth && mech.features.isEmpty, "health \(Int(mech.health))")
+        check("it comes with half its armor and its cannon, nothing else", mech.health > Mech.baseHealth - 400 && mech.health <= Mech.baseHealth
+              && mech.maxHealth == Mech.baseHealth && mech.features == .starting, "health \(Int(mech.health))")
         let landedHealth = mech.health
         do {
             var bare = UserCmd(yaw: mech.yaw, pitch: 0)
@@ -179,19 +179,19 @@ enum MechTest {
             bare.grenade = true
             bare.drop = true
             step(0.6, cmd: bare)
-            check("bare, it has no cannon, rockets, dash or sword", !mech.firing && mech.spin == 0 && mech.salvoLeft == 0 && mech.rocketCool == 0
-                  && mech.dashes == Mech.dashCharges && mech.swingT == 0 && game.projectiles.isEmpty)
+            check("as it comes, the trigger fires its cannon, and it has no rockets, dash or sword", mech.spin > 0 && mech.salvoLeft == 0 && mech.rocketCool == 0
+                  && mech.dashes == Mech.dashCharges && mech.swingT == 0 && !game.projectiles.contains { $0.mech == mech.id })
             step(0.3)
         }
         // Each feature, bought for it at the station it stands over, from the cockpit.
         me.money = 20000
         let featureRows = game.royaleShop(for: me).filter { $0.item.mechFeature != nil }
-        check("the station sells its pilot each feature it hasn't got, armor first", featureRows.map(\.item) == [.mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword]
+        check("the station sells its pilot each feature it hasn't got, armor first", featureRows.map(\.item) == [.mechArmor, .mechRockets, .mechBoost, .mechSword]
               && featureRows.first?.price == 5000, featureRows.map { "\($0.name) $\($0.price)" }.joined(separator: ", "))
         var spent = 0
         for row in featureRows where game.buy(row.code, for: me) { spent += row.price }
         check("bought, it has them all, and the other half of its armor is on", mech.features == .all && mech.health == landedHealth + Mech.maxHealth - Mech.baseHealth
-              && me.money == 20000 - spent && spent == 15500,
+              && me.money == 20000 - spent && spent == 12500,
               "$\(spent), health \(Int(mech.health))")
         check("nothing more to buy for it", !game.royaleShop(for: me).contains { $0.item.mechFeature != nil })
         me.money = 1000

@@ -176,6 +176,7 @@ extension BotBrain {
     func royaleFightRange() -> Float {
         // The suit: the uzi up close, the rocket pistol at a mech from far off.
         if me.kit.suit { return target?.mechID != nil ? 200 : 35 }
+        if me.knifeInHand { return Knife.botRushRange }
         switch (me.primary != nil && me.mag[0] + me.kit.ammo[AmmoType.of(me.primary!).rawValue] > 0 ? me.primary! : me.weapon.kind) {
         case .marksman: return 110
         case .fal: return me.mods[0].sight.isScope ? 95 : 80
@@ -481,7 +482,8 @@ extension BotBrain {
             // Launchers are for people fighting mechs.
             if item.gun.isLauncher { return 0 }
             let def = WeaponDef.def(item.gun)
-            if def.isHandgun { return me.sidearm == .pistol && item.gun != .pistol ? 4 : 0 }
+            // With only the knife, any gun is the first thing they want.
+            if def.isHandgun { return !me.hasSidearm ? (me.primary == nil ? 9 : 4) : me.sidearm == .pistol && item.gun != .pistol ? 4 : 0 }
             if me.primary == nil { return 10 }
             if let p = me.primary, gunRank(item.gun) > gunRank(p) { return 5 }
             // A FAL with its scope on is worth a rifle without one.

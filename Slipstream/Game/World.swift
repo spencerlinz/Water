@@ -324,12 +324,25 @@ final class World {
     /// The buy stations, once placed on this map: they go in the same places every match, and are only added once.
     var buyStations: [BuyStation]?
 
-    /// A thing placed on the map that people and bullets meet: its collision, and its shape for shots.
-    func addShotProp(_ pieces: [Prism], metal: Bool = true) {
-        guard let first = pieces.first else { return }
+    /// A thing placed on the map that people and bullets meet: its collision, and its shape for shots. Returns where they
+    /// are kept (in `props` and `shotProps`), for `replaceShotProp`.
+    @discardableResult
+    func addShotProp(_ pieces: [Prism], metal: Bool = true) -> (group: Int, shot: Int) {
+        guard let first = pieces.first else { return (-1, -1) }
+        let group = props.count
         addProp(pieces, metal: metal)
         let box = pieces.dropFirst().reduce(first.bounds) { AABB(min: simd_min($0.min, $1.bounds.min), max: simd_max($0.max, $1.bounds.max)) }
         shotProps.append((box, pieces))
+        return (group, shotProps.count - 1)
+    }
+
+    /// Moves a thing placed for the match (a shoved barrel): the same number of pieces, somewhere else.
+    func replaceShotProp(_ shot: Int, group g: Int, with pieces: [Prism]) {
+        guard g >= 0, g < props.count, shot >= 0, shot < shotProps.count, let first = pieces.first, pieces.count == props[g].range.count else { return }
+        for (k, i) in props[g].range.enumerated() { prisms[i] = pieces[k] }
+        let box = pieces.dropFirst().reduce(first.bounds) { AABB(min: simd_min($0.min, $1.bounds.min), max: simd_max($0.max, $1.bounds.max)) }
+        props[g].box = box
+        shotProps[shot] = (box, pieces)
     }
 
     func addSolid(_ b: AABB, metal: Bool = false, tag: UInt8 = SolidTag.other) {
@@ -350,6 +363,32 @@ final class World {
             box = AABB(min: simd_min(box.min, p.bounds.min), max: simd_max(box.max, p.bounds.max))
         }
         props.append((box, start..<prisms.count))
+    }
+
+    /// Props taken away (a red barrel blown up), as they were, by their place in `props`.
+    private var removedProps: [Int: (box: AABB, prisms: [Prism])] = [:]
+
+    /// Takes away the collision of every prop that sits inside `box` (give or take a little), but those in `except`: its
+    /// prisms buried far under the map, where nothing meets them. `restoreProps` puts them back, unless `remember` is off
+    /// (gone for good: a shoved barrel's own collision moves with it instead).
+    func removeProps(inside box: AABB, remember: Bool = true, except: Set<Int> = []) {
+        let lo = box.min - 0.2, hi = box.max + 0.2
+        for g in props.indices where removedProps[g] == nil && !except.contains(g) {
+            let b = props[g].box
+            guard b.min.x >= lo.x, b.min.y >= lo.y, b.min.z >= lo.z, b.max.x <= hi.x, b.max.y <= hi.y, b.max.z <= hi.z else { continue }
+            if remember { removedProps[g] = (b, props[g].range.map { prisms[$0] }) }
+            for i in props[g].range { prisms[i] = Prism(points: prisms[i].points, y0: -1e5, y1: -1e5 + 0.01) }
+            props[g].box = World.buried(b)
+        }
+    }
+
+    /// Every prop `removeProps` took away, back as it was built.
+    func restoreProps() {
+        for (g, old) in removedProps {
+            for (k, i) in props[g].range.enumerated() { prisms[i] = old.prisms[k] }
+            props[g].box = old.box
+        }
+        removedProps.removeAll()
     }
 
     /// The prisms of each prop whose box passes `test`.

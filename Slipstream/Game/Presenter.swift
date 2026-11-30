@@ -239,6 +239,9 @@ final class Presenter {
     private var shownPitch: Float = 0
     var menuOrbit: Float = 0
     var showMenuCamera = false
+    /// The hip recoil as the view shows it, catching up with the soldier's own, and whose.
+    private var shownRecoil = float2.zero
+    private weak var recoilViewer: Soldier?
     /// When set, the camera follows this soldier in first person even if the game is on autopilot.
     var viewedFirstPerson = true
     /// The gun and arms in first person; off for pictures that look at someone else (`--suit-shots`).
@@ -757,7 +760,9 @@ final class Presenter {
         }
 
         // A knife's slash (`PresenterKnife.swift`): the chest turns into it, and leans and dips as the blade comes through.
-        let cut = s.knifeOut && !s.kit.suit ? KnifeSlash.frame(s.melee) : SlashFrame()
+        // With only the knife (`Knife.swift`) it is in hand, held ready, all the time.
+        let knifeOnly = s.knifeInHand
+        let cut = knifeOnly ? KnifeSlash.frame(s.melee, ready: true) : s.knifeOut && !s.kit.suit ? KnifeSlash.frame(s.melee) : SlashFrame()
         // Lean into speeding up, slowing down and turning, and forward when running.
         let accel = (horizontal - s.anim.lastVel) / Swift.max(dt, 1e-3)
         s.anim.lastVel = horizontal
@@ -820,7 +825,7 @@ final class Presenter {
         let aimPitch = s.pitch + kickAngle
         // In the suit, square on behind both guns.
         let suited = s.kit.suit
-        let blade = (suited ? 0 : Presenter.stanceBlade(s.heldWeapon)) + cut.twist
+        let blade = (suited ? 0 : knifeOnly ? KnifeSlash.knifeBlade : Presenter.stanceBlade(s.heldWeapon)) + cut.twist
         // Aimed with a long gun, the chest leans in over it a little more.
         // (A crouch is bent over already.)
         let aimLean = s.heldWeapon.isHandgun || suited ? 0 : -0.07 * s.anim.aimShown * (1 - s.crouch)
@@ -859,6 +864,11 @@ final class Presenter {
             let guns = holdSuitGuns(pitch: s.pitch, kick: kicks, pose: &pose, globals: &s.anim.globals)
             s.anim.suitGunL = guns.left
             s.anim.suitGunR = guns.right
+        } else if skyW < 0.5 && knifeOnly {
+            // No gun: the right hand up on guard, the knife ready in the left.
+            let aim = knifeAim(s)
+            guardArm(wrist: KnifeSlash.guardFist, pole: KnifeSlash.guardPole, aim: aim, pose: &pose, globals: &s.anim.globals)
+            s.anim.knife = knifeArm(cut, aim: aim, firstPerson: false, pose: &pose, globals: &s.anim.globals)
         } else if skyW < 0.5 {
             holdWeapon(w, gun: gun, leftPole: float3(-0.3, -1, -0.8), rightPole: float3(-0.3, -1, 0.8),
                        grasp: length_squared(s.pos - shownEye) < 30 * 30, pose: &pose, globals: &s.anim.globals)
@@ -882,6 +892,8 @@ final class Presenter {
         if zipW > 0.3 {
             a.solveTwoBone(upper: a.lArm, lower: a.lFore, end: a.lHand, target: float3(0.02, Zipline.hang - 0.02, -0.06), pole: float3(0.2, 0, -1), pose: &pose, globals: &s.anim.globals)
         }
+        // The off hand gone to a ledge or the cable has let go of any knife.
+        if mantleW > 0.3 || zipW > 0.3 { s.anim.knife = nil }
         s.anim.supportMiss = lastSupportMiss
 
         a.palette(from: s.anim.globals, into: &s.anim.palette)
@@ -1407,10 +1419,14 @@ final class Presenter {
     /// Guns to draw by themselves for the menus this frame: each a name for its picture, the gun, its finish, and
     /// how far it is turned from side on.
     var showcases: [(id: String, kind: WeaponKind, skin: UInt8, turn: Float, mods: GunMods)] = []
+    /// Other things to picture the same way, by model name (the buy center's plates, heals, ammo, a scope).
+    var modelShowcases: [(id: String, model: String, turn: Float)] = []
+    /// Mechs to picture, standing as bought (`mechShowcaseItems`).
+    var mechShowcases: [(id: String, kind: Mech.Kind, turn: Float)] = []
 
     /// The sight fitted to a gun, drawn on it: `weapon` is the gun's weapon space (before `align`).
     func opticItem(_ w: WeaponDef, _ mods: GunMods, at weapon: float4x4, baked: float4) -> DrawItem? {
-        guard mods.sight != .iron, mods.sight.fits(w), let mount = w.opticMount, let optic = mods.sight.optic(handgun: w.isHandgun) else { return nil }
+        guard mods.sight != .iron, mods.sight.fits(w), let mount = w.opticMount(for: mods.sight), let optic = mods.sight.optic(handgun: w.isHandgun) else { return nil }
         let model: Model
         if let m = opticModels[optic.model] {
             model = m
@@ -1427,8 +1443,9 @@ final class Presenter {
     /// slide, ahead of the sight or behind it); the shape is otherwise the same, the same buffer of points drawn with
     /// fewer triangles.
     func fitted(_ model: Model, _ w: WeaponDef, _ mods: GunMods) -> Model {
-        // The FAL's scope stands on its mount well clear of the iron sights, which stay as they are.
-        guard mods.sight != .iron, !mods.sight.isScope, mods.sight.fits(w), let mount = w.opticMount, mods.sight.optic(handgun: w.isHandgun) != nil else { return model }
+        // The FAL's scope stands on its mount well clear of the iron sights, which stay as they are; under a red dot on
+        // its dust cover they fold away like any other gun's.
+        guard mods.sight != .iron, !mods.sight.isScope, mods.sight.fits(w), let mount = w.opticMount(for: mods.sight), mods.sight.optic(handgun: w.isHandgun) != nil else { return model }
         let key = ObjectIdentifier(model)
         if let made = foldedIrons[key] { return made }
         let count = model.vertexBuffer.length / MemoryLayout<Vertex>.stride
@@ -1544,7 +1561,7 @@ final class Presenter {
         let w = WeaponDef.def(kind)
         switch part {
         case .sight:
-            if let m = w.opticMount, let o = mods.sight.optic(handgun: w.isHandgun) { return m + float3(0, o.height, 0) }
+            if let m = w.opticMount(for: mods.sight), let o = mods.sight.optic(handgun: w.isHandgun) { return m + float3(0, o.height, 0) }
             return w.opticMount.map { $0 + float3(0, 0.012, 0) } ?? w.aim.sight
         case .barrel:
             return float3(w.support.x + (w.muzzle.x - w.support.x) * 0.55, w.muzzle.y, 0)
@@ -1582,6 +1599,25 @@ final class Presenter {
         let clip = Renderer.showcaseViewProj * showcaseMatrix(w, model, turn: turn) * w.align.inverse * float4(p, 1)
         let ndc = float2(clip.x, clip.y) / clip.w
         return float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5)
+    }
+
+    /// Puts any model at the origin, turned about the upright and tipped toward the camera a little so a flat thing (a
+    /// plate) shows its face, as large as fits a showcase's picture.
+    static func showcaseFit(_ model: Model, turn: Float) -> float4x4 {
+        let r = float4x4(rotationX: 0.42) * float4x4(rotationY: turn)
+        var low = float3(repeating: .greatestFiniteMagnitude), high = -low
+        for x in [model.bounds.min.x, model.bounds.max.x] {
+            for y in [model.bounds.min.y, model.bounds.max.y] {
+                for z in [model.bounds.min.z, model.bounds.max.z] {
+                    let p = r.transformPoint(float3(x, y, z))
+                    low = simd_min(low, p)
+                    high = simd_max(high, p)
+                }
+            }
+        }
+        let size = high - low
+        let scale = Swift.min(0.9 / Swift.max(size.x, 0.001), 0.46 / Swift.max(size.y, 0.001))
+        return float4x4(scale: float3(repeating: scale)) * float4x4(translation: -(low + high) * 0.5) * r
     }
 
     /// Puts a gun at the origin, about one unit long with its muzzle to the right, turned about the upright.
@@ -1904,6 +1940,18 @@ final class Presenter {
         f.reset()
         f.time = game.time
         f.items.append(contentsOf: staticItems)
+        // The barrels still standing, where they are now (`Barrels.swift`).
+        if !game.map.barrelItems.isEmpty {
+            if game.barrels.isEmpty {
+                f.items.append(contentsOf: game.map.barrelItems.values)
+            } else {
+                for b in game.barrels where !b.blown {
+                    guard var item = game.map.barrelItems[b.prop] else { continue }
+                    if b.offset != .zero || b.turn != 0 { item.matrix = game.barrelPlacement(b) }
+                    f.items.append(item)
+                }
+            }
+        }
         addPortraits(f, dt: dt)
 
         let player = game.player!
@@ -2027,8 +2075,13 @@ final class Presenter {
         } else if let v = viewer, firstPerson {
             // Watching through a remote player's eyes on the host goes by where they are drawn, like their body.
             eye = v.viewEye + ((v.anim.drawnPos ?? v.pos) - v.pos)
-            yaw = (v.anim.drawnPos == nil ? v.yaw : v.anim.drawnYaw) + v.recoil.x
-            pitch = (v.anim.drawnPos == nil ? v.pitch : v.anim.drawnPitch) + v.recoil.y
+            // The hip's recoil climbs into the view over a few hundredths of a second, as an aimed kick does
+            // (`Game.applyViewKick`), rather than jumping a step a shot.
+            if v !== recoilViewer || length(v.recoil - shownRecoil) > 0.3 { shownRecoil = v.recoil }
+            recoilViewer = v
+            shownRecoil += (v.recoil - shownRecoil) * (1 - exp(-dt / Game.kickTime))
+            yaw = (v.anim.drawnPos == nil ? v.yaw : v.anim.drawnYaw) + shownRecoil.x
+            pitch = (v.anim.drawnPos == nil ? v.pitch : v.anim.drawnPitch) + shownRecoil.y
             // The eye eases up a step or onto a ledge rather than jumping, and follows exactly in the air and in big
             // moves (a teleport, a respawn).
             if let y = smoothEyeY, abs(eye.y - y) < 0.8, v.onGround || v.moveState == .slide {
@@ -2154,6 +2207,14 @@ final class Presenter {
             if let optic = opticItem(w, s.mods, at: at * w.align.inverse, baked: baked) { items.append(optic) }
             f.showcases.append(ShowcaseRequest(id: s.id, items: items))
         }
+        for s in modelShowcases {
+            let model = renderer.models.model(s.model)
+            f.showcases.append(ShowcaseRequest(id: s.id, items: [DrawItem(model: model, matrix: Presenter.showcaseFit(model, turn: s.turn),
+                                                                           baked: float4(0.04, 0.04, 0.04, 1))]))
+        }
+        for s in mechShowcases {
+            f.showcases.append(ShowcaseRequest(id: s.id, items: mechShowcaseItems(s.kind, turn: s.turn)))
+        }
         f.exposure = game.map.environment.exposure
 
         // Soldiers --------------------------------------------------------------------------
@@ -2190,18 +2251,22 @@ final class Presenter {
             } else if s.alive && s.anim.skyW < 0.5 && s.anim.downW < 0.5 {
                 let w = s.heldWeapon
                 let gunMS = gunModelSpace(s, globals: s.anim.globals)
+                // With only the knife there is no gun to draw.
+                let gunShown = !s.knifeInHand
                 let held = inHand(s, w)
                 let m = root * gunMS * held.align
                 let mods = game.mods(of: s, firing: w)
-                f.items.append(DrawItem(model: w.kind == .frag ? held.model : fitted(held.model, w, mods), matrix: m, baked: baked, visibleInScene: !isViewer))
-                if var optic = opticItem(w, mods, at: root * gunMS, baked: baked) {
+                if gunShown {
+                    f.items.append(DrawItem(model: w.kind == .frag ? held.model : fitted(held.model, w, mods), matrix: m, baked: baked, visibleInScene: !isViewer))
+                }
+                if gunShown, var optic = opticItem(w, mods, at: root * gunMS, baked: baked) {
                     optic.visibleInScene = !isViewer
                     f.items.append(optic)
                 }
                 if let k = s.anim.knife {
                     f.items.append(DrawItem(model: knifeKit.model, matrix: root * k, baked: baked, visibleInScene: !isViewer))
                 }
-                if s.anim.muzzleFlash > 0 && !isViewer {
+                if gunShown && s.anim.muzzleFlash > 0 && !isViewer {
                     let tip = (root * gunMS).transformPoint(w.muzzle)
                     let flashSize: Float = w.kind == .fal ? 0.19 : 0.14
                     addFlash(to: &f.particles, at: tip, size: flashSize, right: float3(view: yaw, axis: 0, pitch: pitch), up: float3(view: yaw, axis: 1, pitch: pitch))
@@ -2290,7 +2355,10 @@ final class Presenter {
     private func addViewModel(_ f: RenderFrame, soldier s: Soldier, dt frameDt: Float) {
         // Knocked down there's no gun in hand, and through the scope it's out of sight.
         guard !s.throughScope, !s.kit.downed else { return }
-        let w = s.heldWeapon
+        // With only the knife (`Knife.swift`) there is no gun: the arms are laid out as for the P9, and the knife held
+        // ready in the off hand moves as the gun would have.
+        let bare = s.knifeInHand
+        let w = bare ? WeaponDef.pistol : s.heldWeapon
         let dt = Swift.min(frameDt, 1 / 20)
         if s !== vmSoldier {
             // Someone new in view: start from rest, not from whatever the last one was doing.
@@ -2428,7 +2496,9 @@ final class Presenter {
             rollTilt += 0.3 * k
         }
         // The knife (`PresenterKnife.swift`): the gun dips down and right, out of the off hand's way.
-        let cut = s.knifeOut ? KnifeSlash.frame(s.melee, view: true) : SlashFrame()
+        let cut = bare ? KnifeSlash.frame(s.melee, view: true, ready: true) : s.knifeOut ? KnifeSlash.frame(s.melee, view: true) : SlashFrame()
+        // What moves the gun (the bob, the sway, a landing, sprinting, putting it away) moves the knife hand with nothing else.
+        let knifeMotion = bare ? off - w.viewOffset : .zero
         if cut.gunDip > 0.001 {
             let k = smoothstep(0, 1, cut.gunDip)
             off += KnifeSlash.viewGunDip * k
@@ -2447,14 +2517,16 @@ final class Presenter {
         let held = inHand(s, w)
         let mods = game.mods(of: s, firing: w)
         let model = w.kind == .frag ? held.model : fitted(held.model, w, mods)
-        if let move = magazineMove, let parts = magazineParts(model) {
+        if bare {
+            // No gun.
+        } else if let move = magazineMove, let parts = magazineParts(model) {
             // The magazine on its own way, out and in, the gun without it.
             f.vmItems.append(DrawItem(model: parts.body, matrix: gunWorld * held.align, baked: baked))
             f.vmItems.append(DrawItem(model: parts.magazine, matrix: gunWorld * move * held.align, baked: baked))
         } else {
             f.vmItems.append(DrawItem(model: model, matrix: gunWorld * held.align, baked: baked))
         }
-        if let optic = opticItem(w, mods, at: gunWorld, baked: baked) { f.vmItems.append(optic) }
+        if !bare, let optic = opticItem(w, mods, at: gunWorld, baked: baked) { f.vmItems.append(optic) }
 
         // Arms: the soldier's own mesh, with everything but the arms collapsed out of sight. The shoulders are put
         // about where a real body's are, below and just behind the eye, and turned as in a rifle stance, the left
@@ -2477,10 +2549,15 @@ final class Presenter {
             (hold: WeaponDef.Hold(center: m.transformPoint(Presenter.falMagazineGrip), fingers: m.transformDir(float3(0.96, -0.05, 0.28)),
                                   thumb: m.transformDir(float3(0.05, 1, 0)), shape: .onThickGrip), weight: magazineHand)
         }
-        holdWeapon(w, gun: rigRoot.inverse * gunWorld, leftPole: w.viewLeftElbow, rightPole: w.viewRightElbow, firstPerson: true,
-                   wristBend: w.isHandgun ? lerp(w.viewWristBend, w.kind == .pistol ? 0.75 : 0.6, e) : w.viewWristBend,
-                   leftOverride: magazineHold, pose: &vmPose, globals: &vmGlobals)
-        let knifeAt = cut.weight > 0 ? knifeArm(cut, aim: rigRoot.inverse * cam, firstPerson: true, pose: &vmPose, globals: &vmGlobals) : nil
+        if bare {
+            guardArm(wrist: KnifeSlash.viewGuard, pole: KnifeSlash.guardPole, aim: rigRoot.inverse * cam, pose: &vmPose, globals: &vmGlobals)
+        } else {
+            holdWeapon(w, gun: rigRoot.inverse * gunWorld, leftPole: w.viewLeftElbow, rightPole: w.viewRightElbow, firstPerson: true,
+                       wristBend: w.isHandgun ? lerp(w.viewWristBend, w.kind == .pistol ? 0.75 : 0.6, e) : w.viewWristBend,
+                       leftOverride: magazineHold, pose: &vmPose, globals: &vmGlobals)
+        }
+        let knifeView = rigRoot.inverse * cam * float4x4(translation: knifeMotion)
+        let knifeAt = cut.weight > 0 ? knifeArm(cut, aim: knifeView, firstPerson: true, pose: &vmPose, globals: &vmGlobals) : nil
         viewModelHands = (gunWorld, rigRoot, vmGlobals)
         // Pistols are held in both hands, the left cupped under the grip. A grenade is thrown with the right alone.
         let id = characterID(of: s)
@@ -2501,7 +2578,7 @@ final class Presenter {
 
         if let k = knifeAt { f.vmItems.append(DrawItem(model: knifeKit.model, matrix: rigRoot * k, baked: baked)) }
 
-        if s.anim.muzzleFlash > 0 {
+        if s.anim.muzzleFlash > 0 && !bare {
             let tip = gunWorld.transformPoint(w.muzzle)
             let view = float4x4.lookAt(eye: f.eye, target: f.eye + viewForward(yaw: f.yaw, pitch: f.pitch), up: float3(0, 1, 0))
             let right = float3(view.columns.0.x, view.columns.1.x, view.columns.2.x)

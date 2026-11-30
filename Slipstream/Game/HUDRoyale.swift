@@ -64,6 +64,7 @@ extension HUD {
         }
 
         noteDeaths(r, p)
+        if p.alive && !p.kit.aboard { drawMechParking(ui, r, p) }
         drawRoyaleMinimap(ui, r, p)
         drawKillFeedBelowMap(ui)
         if p.alive && !p.kit.aboard {
@@ -106,6 +107,44 @@ extension HUD {
         ui.clearTransform()
     }
 
+    // MARK: where a mech is upgraded
+
+    /// With a mech of your own: round each buy station near, a ring on the ground as wide as the reach a mech must stand
+    /// in for the station to serve its pilot (`Royale.mechStationReach`), green while yours is inside it, and over the
+    /// nearest, what it is for.
+    private func drawMechParking(_ ui: UIBatch, _ r: RoyaleState, _ p: Soldier) {
+        guard let mine = game.mech(piloting: p) ?? game.ownMech(p), let v = commsView(ui) else { return }
+        let reach = Royale.mechStationReach
+        let nearest = r.stations.min { length($0.pos - v.eye) < length($1.pos - v.eye) }
+        for st in r.stations {
+            let far = length(float2(st.pos.x - v.eye.x, st.pos.z - v.eye.z))
+            guard far < 180 else { continue }
+            let inside = length(float2(mine.pos.x - st.pos.x, mine.pos.z - st.pos.z)) < reach && abs(mine.pos.y - st.pos.y) < 4
+            let fade: Float = saturate((180 - far) / 60)
+            let col = inside ? float4(0.45, 1, 0.5, 0.95 * fade) : float4(0.7, 1, 0.75, 0.6 * fade)
+            let n = 64
+            var last: (float2, Bool)?
+            for k in 0...n {
+                let a = Float(k) / Float(n) * 2 * .pi
+                var q = st.pos + float3(cos(a), 0, sin(a)) * reach
+                q.y = game.world.groundHeight(at: float3(q.x, st.pos.y + 3, q.z), radius: 0.2) + 0.08
+                let s = v.project(q)
+                if let l = last, l.1 && s.front {
+                    ui.line(l.0, s.pos, 4, float4(0, 0, 0, 0.35 * fade))
+                    ui.line(l.0, s.pos, 2, col)
+                }
+                last = (s.pos, s.front)
+            }
+            if let n = nearest, n.pos == st.pos, far < 90 {
+                let label = v.project(st.pos + float3(0, 3.4, 0))
+                if label.front {
+                    ui.text(inside ? "YOUR MECH CAN BE UPGRADED HERE" : "PARK YOUR MECH IN THE RING TO UPGRADE", label.pos.x, label.pos.y,
+                            size: 14, color: col, align: .center)
+                }
+            }
+        }
+    }
+
     // MARK: minimap
 
     private func drawRoyaleMinimap(_ ui: UIBatch, _ r: RoyaleState, _ p: Soldier) {
@@ -141,6 +180,7 @@ extension HUD {
             guard q.x > ox && q.x < ox + size && q.y > oy && q.y < oy + size else { continue }
             ui.disc(q, 4, squadColor(s))
         }
+        drawMapPings(ui, at: { at(float2($0.x, $0.z)) }, clip: (ox, oy, size, size), r: 7)
         let q = at(float2(center.x, center.z))
         let d = float2(-sin(p.yaw), -cos(p.yaw))
         let rr = float2(-d.y, d.x)
@@ -197,6 +237,7 @@ extension HUD {
         for s in game.soldiers where s.squad == p.squad && s.alive && !s.kit.aboard {
             ui.disc(at(float2(s.pos.x, s.pos.z)), s === p ? 6 : 4.5, squadColor(s))
         }
+        drawMapPings(ui, at: { at(float2($0.x, $0.z)) }, clip: (ox, oy, side, side), r: small ? 7 : 9)
         if !small { ui.text("MAP", ox + side * 0.5, oy - 30, size: 22, align: .center) }
     }
 
@@ -571,6 +612,20 @@ extension HUD {
         let W = ui.size.x, H = ui.size.y
         let y = H - 74
         ui.rect(W - 324, y, 300, 54, dim)
+        if p.knifeInHand {
+            drawKnifeOnly(ui, x: W - 324, y: y, w: 300)
+            var ky = y - 48
+            for (key, name, slot) in [(GameAction.sidearm, p.hasSidearm ? WeaponDef.def(p.sidearm).name : nil, 1), (.primary, p.primary.map { WeaponDef.def($0).name }, 0)] {
+                guard let name else { continue }
+                ui.text("\(inputName(key))  \(name)", W - 28, ky, size: 14, color: float4(1, 1, 1, 0.45), align: .right)
+                ky -= 21
+                _ = slot
+            }
+            if p.grenades > 0 {
+                ui.text("\(inputName(.fragSlot))  FRAG x\(p.grenades)", W - 28, ky, size: 14, color: float4(1, 1, 1, 0.6), align: .right)
+            }
+            return
+        }
         let w = p.weapon
         ui.text(w.name, W - 312, y + 16, size: 17, color: float4(1, 1, 1, 0.8))
         // A grenade launcher fires the frags carried; a rocket launcher shows the one loaded and the rockets carried.
@@ -591,6 +646,10 @@ extension HUD {
         }
         if let prim = p.primary {
             ui.text("\(inputName(.primary))  \(WeaponDef.def(prim).name)", W - 28, iy, size: 14, color: float4(1, 1, 1, p.slot == 0 ? 0.95 : 0.45), align: .right)
+            iy -= 21
+        }
+        if !p.kit.suit {
+            ui.text("\(inputName(.knife))  \(Knife.name)", W - 28, iy, size: 14, color: float4(1, 1, 1, 0.45), align: .right)
             iy -= 21
         }
     }

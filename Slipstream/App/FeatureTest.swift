@@ -65,7 +65,11 @@ enum FeatureTest {
         var c = UserCmd()
         c.drop = true
         step(c)
-        check("can't throw away your only weapon", game.worldWeapons.isEmpty && p.hasSidearm && p.slot == 1)
+        check("throwing away your only gun leaves the knife in hand", game.worldWeapons.count == 1 && game.worldWeapons[0].kind == .pistol
+              && p.knifeOnly && p.knifeInHand)
+        step(c)
+        check("and the knife can't be thrown away", game.worldWeapons.count == 1 && p.knifeOnly)
+        game.worldWeapons.removeAll()
 
         p.give(.rifle)
         p.mag[0] = 17
@@ -146,7 +150,7 @@ enum FeatureTest {
         check("a new round clears the ground", game.worldWeapons.isEmpty)
         for i in 0..<100 { game.spawnWorldWeapon(.rifle, mag: i, reserve: 0, near: float3(0, 0, 20), yaw: 0, droppedBy: 99) }
         check("the number of guns on the ground is capped", game.worldWeapons.count == Game.maxWorldWeapons && game.worldWeapons.last?.mag == 99)
-        check("everyone's sidearm comes back next round", { () -> Bool in
+        check("a sidearm thrown away doesn't come back next round: the knife is what everyone has", { () -> Bool in
             let s = freshRound()
             s.give(.rifle)
             s.drawT = 0
@@ -156,7 +160,14 @@ enum FeatureTest {
             step(drop)
             let lost = !s.hasSidearm
             s.resetForRound(at: .zero, facing: 0)
-            return lost && s.hasSidearm && s.sidearm == .pistol
+            return lost && !s.hasSidearm && s.primary == .rifle && s.slot == 0
+        }())
+        check("the dead start the next round with only the knife", { () -> Bool in
+            let s = freshRound()
+            s.give(.rifle)
+            s.alive = false
+            s.resetForRound(at: .zero, facing: 0)
+            return s.knifeOnly && s.knifeInHand && s.mag == [0, 0] && s.reserve == [0, 0]
         }())
 
         // Bots use guns on the ground.
@@ -398,6 +409,8 @@ enum FeatureTest {
             for s in g.soldiers { s.brain = nil }
             let p = g.player!, mate = g.soldiers.first { $0.team == p.team && $0 !== p }!, enemy = g.soldiers.first { $0.team != p.team }!
             let rifle = WeaponDef.teamRifle(p.team), def = WeaponDef.def(rifle)
+            // (A match starts with only the knife: a P9 first, for the sidearm's checks.)
+            p.give(.pistol)
             p.primary = nil
             p.money = 16000
             g.buy(1)
@@ -528,8 +541,8 @@ enum FeatureTest {
                 return health - enemy.health
             }
             let bare = hurt(armor: 0), far = hurt(armor: 0, distance: 100), armoured = hurt(armor: 100)
-            check("two body shots kill someone without armour, out past 100 m", bare * 2 >= 100 && bare < 100 && far * 2 >= 100, "\(bare), \(far) at 100 m")
-            check("three kill someone with armour; two don't", armoured * 3 >= 100 && armoured * 2 < 100, "\(armoured)")
+            check("three body shots kill someone without armour, out past 100 m; two don't", bare * 3 >= 100 && bare * 2 < 100 && far * 3 >= 100, "\(bare), \(far) at 100 m")
+            check("four kill someone with armour; three don't", armoured * 4 >= 100 && armoured * 3 < 100, "\(armoured)")
             _ = hurt(armor: 100, zone: 0, distance: 120, health: 100)
             check("a headshot kills outright, through a helmet", enemy.health <= 0)
             enemy.alive = true
@@ -558,7 +571,7 @@ enum FeatureTest {
             // The scope: the FAL's own, on nothing else, and nothing else on the FAL.
             check("the sniper scope is sight 5, 6x, and fits the FAL alone", Sight.sniper.rawValue == 5 && Sight.sniper.magnification == 6
                   && WeaponKind.allCases.filter { Sight.sniper.fits(WeaponDef.def($0)) } == [.fal])
-            check("the FAL takes no other sight", Sight.allCases.filter { $0.fits(fal) } == [.iron, .sniper])
+            check("the FAL takes its scope and the 2x and 3x red dots, nothing else", Sight.allCases.filter { $0.fits(fal) } == [.iron, .redDot2x, .redDot3x, .sniper])
             let scope = Game.modCode(slot: 0, part: .sight, value: Int(Sight.sniper.rawValue))
             p.money = 5000
             check("the gunsmith fits it in the buy zone, for its price", g.buy(scope) && p.mods[0].sight == .sniper && p.sight == .sniper && p.money == 5000 - Sight.sniper.price(on: fal),
@@ -914,12 +927,25 @@ enum FeatureTest {
         rebound.keyboard["reload"] = ControlSettings.defaultKeyboard["melee"]
         rebound.addMissingDefaults()
         check("but never take a key the player has used", rebound.keyboardCode(.melee) == -1 && rebound.keyboardCode(.reload) == ControlSettings.defaultKeyboard["melee"])
-        // The number keys: 1 the sidearm, 2 the main gun, 3 a frag, 4 a flashbang.
+        // The number keys: 1 the knife, 2 the main gun, 3 the sidearm, 4 a frag, 5 a flashbang.
         let fresh = ControlSettings()
-        check("1 is the pistol, 2 the gun, 3 the frag and 4 the flashbang", fresh.keyboardCode(.sidearm) == kVK_ANSI_1 && fresh.keyboardCode(.primary) == kVK_ANSI_2
-              && fresh.keyboardCode(.fragSlot) == kVK_ANSI_3 && fresh.keyboardCode(.flashSlot) == kVK_ANSI_4 && fresh.keyboardCode(.swap) == kVK_ANSI_Q)
+        check("1 is the knife, 2 the gun, 3 the pistol, 4 the frag and 5 the flashbang", fresh.keyboardCode(.knife) == kVK_ANSI_1
+              && fresh.keyboardCode(.primary) == kVK_ANSI_2 && fresh.keyboardCode(.sidearm) == kVK_ANSI_3 && fresh.keyboardCode(.fragSlot) == kVK_ANSI_4
+              && fresh.keyboardCode(.flashSlot) == kVK_ANSI_5 && fresh.keyboardCode(.swap) == kVK_ANSI_Q)
+        var layout3 = ControlSettings()
+        layout3.layout = 3
+        layout3.keyboard["knife"] = nil
+        layout3.keyboard["sidearm"] = kVK_ANSI_1
+        layout3.keyboard["primary"] = kVK_ANSI_2
+        layout3.keyboard["fragSlot"] = kVK_ANSI_3
+        layout3.keyboard["flashSlot"] = kVK_ANSI_4
+        layout3.bringUpToDate()
+        layout3.addMissingDefaults()
+        check("controls saved with 1 the pistol take the knife on 1, the rest along one", layout3.keyboard == fresh.keyboard && layout3.layout == ControlSettings.currentLayout)
         var asItWas = ControlSettings()
         asItWas.layout = nil
+        // (Saved before the knife had a key of its own.)
+        asItWas.keyboard["knife"] = nil
         asItWas.keyboard["primary"] = kVK_ANSI_1
         asItWas.keyboard["sidearm"] = kVK_ANSI_2
         asItWas.keyboard["fragSlot"] = nil
@@ -2211,14 +2237,23 @@ enum FeatureTest {
                 var path: [float2] = []
                 var last = p.mag[p.slot]
                 var frames = 0
+                // Where the next shot goes, from where the spray began: the view itself (aimed, the kicks go into it,
+                // some still to come in) and the hip's recoil on top of it.
+                p.viewKick = .zero
+                let yaw0 = p.yaw, pitch0 = p.pitch
                 while path.count < shots && frames < 60 * 20 {
                     var c = UserCmd()
                     c.fire = w.automatic || frames % Int(ceil(w.interval * 60) + 2) == 0
                     step(c)
                     frames += 1
-                    if p.mag[p.slot] < last { path.append(p.recoil * Game.recoilFollow(adsT: p.adsT)) }
+                    if p.mag[p.slot] < last {
+                        let f = Game.recoilFollow(adsT: p.adsT)
+                        path.append(float2(wrapAngle(p.yaw - yaw0) - p.viewKick.x, p.pitch - pitch0 + p.viewKick.y) + p.recoil * f)
+                    }
                     last = p.mag[p.slot]
                 }
+                p.yaw = yaw0
+                p.pitch = pitch0
                 step(frames: 30)
                 return path
             }
@@ -2388,6 +2423,9 @@ enum FeatureTest {
         } else {
             check("a match map has its shapes for bullets as soon as it is built", false)
         }
+
+        // Bullets that travel and drop (`BulletTest.swift`).
+        BulletTest.run(check)
 
         print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
         return failures == 0

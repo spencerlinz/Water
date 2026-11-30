@@ -44,7 +44,8 @@ extension Game {
         }
     }
 
-    /// Brings a squadmate back, falling from the sky over a station, with what everyone starts with. On the host.
+    /// Brings a squadmate back, falling from the sky over a station, with a P9 and a magazine: more than the knife
+    /// everyone lands with, since they were paid for. On the host.
     func buyBack(_ v: Soldier, over st: BuyStation, by buyer: Soldier) {
         guard royale != nil, !v.alive else { return }
         let a = randf(0, 2 * .pi)

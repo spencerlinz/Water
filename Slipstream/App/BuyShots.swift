@@ -2,15 +2,16 @@ import Foundation
 import Metal
 import simd
 
-/// `--buy-shots <dir>`: the buy center without a window, in a charge match, a battle royale and a territory match:
+/// `--buy-shots <dir>`: the buy center without a window, in a charge match, a battle royale (on Austin, with mechs) and a territory match:
 /// the supplies, and the gunsmith with each part chosen and a sight under the pointer.
 enum BuyShots {
     static func run(directory: String) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        for id in [MapID.saltline, .zarichne, .timberfall] {
+        // (Austin for the battle royale: the map with mechs, so they are on sale.)
+        for id in [MapID.saltline, .zarichne, .austin] {
             let map = GameMap(id: id)
-            let royale = id == .timberfall
+            let royale = id == .austin
             if royale && map.royale == nil { map.royale = RoyaleSim.makeTestLayout(map) }
             let items = MapBuilder.buildGeometry(map: map, renderer: renderer)
             let game = Game(map: map)
@@ -35,7 +36,7 @@ enum BuyShots {
                 p.equip(.carbine, mag: 30, reserve: 90)
                 p.equip(.pistol, mag: 12, reserve: 24)
                 p.slot = 0
-                p.money = 2400
+                p.money = 5000
             } else if game.mode == .territory {
                 game.buy(1)
                 game.equip(p)
@@ -51,6 +52,8 @@ enum BuyShots {
                     if k == 1, let area = area, let r = center.rects[area] { center.mouse = float2(r.x + r.z * 0.5, r.y + r.w * 0.5) }
                     center.sync(open: true, dt: 1 / 60)
                     presenter.showcases = center.showcases()
+                    presenter.modelShowcases = center.modelShowcases()
+                    presenter.mechShowcases = center.mechShowcases()
                     presenter.buildFrame(frame, dt: 1 / 60)
                     renderer.ui.begin(size: float2(1600, 900))
                     hud.draw(renderer.ui, dt: 1 / 60, cameraYaw: frame.yaw)
@@ -67,6 +70,14 @@ enum BuyShots {
             hud.showBuy = true
             center.state.tab = .supplies
             snap("supplies", pointing: "supply 2")
+            if royale {
+                // A plate, a heal and the mech, each large in the detail panel.
+                snap("supplies_plate", pointing: "supply \(RoyaleShopItem.betterPlate.rawValue)")
+                snap("supplies_medpack", pointing: "supply \(RoyaleShopItem.medpack.rawValue)")
+                snap("supplies_mech", pointing: "supply \(RoyaleShopItem.mech.rawValue)")
+                snap("supplies_suit", pointing: "supply \(RoyaleShopItem.antiMechSuit.rawValue)")
+                snap("supplies_launcher", pointing: "supply \(RoyaleShopItem.rocketLauncher.rawValue)")
+            }
             center.state.tab = .gunsmith
             center.state.part = .sight
             center.mouse = float2(-1, -1)

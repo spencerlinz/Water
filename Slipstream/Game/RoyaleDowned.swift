@@ -14,6 +14,10 @@ extension Game {
 
     /// Health ran out: knocked down if a squadmate is still standing (in a royale), killed otherwise.
     func fall(_ v: Soldier, by s: Soldier?, weapon: String, headshot: Bool, reward: Int? = nil) {
+        if v.god {
+            v.health = 100
+            return
+        }
         guard mode == .royale, v.alive, !v.kit.downed, role != .client, !v.npc,
               soldiers.contains(where: { $0 !== v && $0.squad == v.squad && $0.alive && !$0.kit.downed && !$0.kit.aboard }) else {
             kill(v, by: s, weapon: weapon, headshot: headshot, reward: reward)

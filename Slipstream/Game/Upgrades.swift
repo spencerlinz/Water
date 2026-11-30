@@ -63,11 +63,11 @@ enum Sight: UInt8, CaseIterable {
         }
     }
 
-    /// A handgun takes only the small red dot on its slide; the marksman rifle keeps its scope. The FAL has no rail: it
-    /// takes only its own scope, on a side mount, and nothing else takes that.
+    /// A handgun takes only the small red dot on its slide; the marksman rifle keeps its scope. The FAL takes its own
+    /// scope, on a side mount (and nothing else takes that), or the 2x or 3x red dot on its dust cover.
     func fits(_ w: WeaponDef) -> Bool {
         if self == .sniper { return w.kind == .fal }
-        if w.kind == .fal { return self == .iron }
+        if w.kind == .fal { return self == .iron || self == .redDot2x || self == .redDot3x }
         if w.kind == .marksman || w.kind == .frag { return self == .iron }
         if w.isHandgun { return self == .iron || self == .redDot }
         return true
@@ -206,13 +206,23 @@ extension WeaponDef {
 
     /// The FAL's scope: the middle of its eyepiece lens, in weapon space (`Tools/build_fal.py`).
     static let falScopeEye = float3(-0.0882, 0.1531, 0)
+    /// The FAL's dust cover: the top of its ridge over the middle of the receiver, in weapon space (`Tools/build_fal.py`,
+    /// less the grip's middle), where a red dot clamps on as to a top-cover rail. Its line of sight then runs at about
+    /// the scope's height, so the cheek sits the same.
+    static let falTopMount = float3(0.082, 0.108, 0)
+
+    /// Where `sight` sits on this gun: the FAL's red dots on its dust cover, its scope on the side mount.
+    func opticMount(for sight: Sight) -> float3? {
+        if kind == .fal && sight != .sniper { return WeaponDef.falTopMount }
+        return opticMount
+    }
 
     /// Aiming down this gun's sights with a sight fitted: the same gun, seen through the sight. The eye stays where
     /// the stock puts it on a handgun (a little closer in, to see the sight well), and a short way back from the
     /// sight on everything else.
     func aim(with sight: Sight) -> Aim {
         var a = aim
-        guard sight != .iron, sight.fits(self), let mount = opticMount, let optic = sight.optic(handgun: isHandgun) else { return a }
+        guard sight != .iron, sight.fits(self), let mount = opticMount(for: sight), let optic = sight.optic(handgun: isHandgun) else { return a }
         let eyeX = a.sight.x - a.eyeRelief
         a.sight = mount + float3(0, optic.height, 0)
         a.sightRise = 0

@@ -6,7 +6,7 @@ import simd
 /// the compass under the score and the messages moved below it; then Big Austin: the compass with squadmates, your
 /// mech, a buy station and the next ring on it; a location ping in the world and on the compass; an enemy ping; loot,
 /// mech and station pings; the ping wheel; a ping off the screen held at its edge; name tags at a few distances, one
-/// behind a wall and one on a downed squadmate; and the callouts.
+/// behind a wall and one on a downed squadmate; the callouts; and pings on the minimap and the full map.
 enum CommsShots {
     static func run(directory: String) {
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
@@ -321,5 +321,28 @@ enum CommsShots {
         }
         settle(0.6)
         snap("callouts")
+
+        // Chat in a royale (Y, or Enter): above the squad's list, with a line being typed.
+        hud.chatShown = true
+        game.addChat(name: "Reyes", team: me.team, text: "two squads fighting at the Capitol")
+        game.addChat(name: "Spencer", team: me.team, text: "used !all: dropped every gun")
+        hud.chatDraft = "on my way"
+        settle(0.2)
+        snap("royale_chat")
+        hud.chatDraft = nil
+
+        // The same pings on the minimap and the full map, with one far off the minimap's edge.
+        clearPings()
+        _ = game.requestPing(PingRequest(kind: .going, pos: stand + f3 * 60 + r3 * 20), by: me)
+        _ = game.requestPing(PingRequest(kind: .enemyHere, pos: stand + f3 * 120 - r3 * 40), by: mates[0])
+        _ = game.requestPing(PingRequest(kind: .looting, pos: stand - f3 * 50 + r3 * 70), by: mates[2])
+        _ = game.requestPing(PingRequest(kind: .defending, pos: stand + f3 * 900 + r3 * 300), by: mates[1])
+        settle(1.0)
+        snap("map_pings_minimap")
+        // The full map is up while the scoreboard key is held.
+        hud.showScoreboard = true
+        settle(0.3)
+        snap("map_pings_full")
+        hud.showScoreboard = false
     }
 }

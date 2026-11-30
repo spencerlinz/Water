@@ -61,6 +61,17 @@ if let i = arguments.firstIndex(of: "--mech-shots"), i + 1 < arguments.count {
 if arguments.contains("--comms-test") {
     exit(CommsTest.run() ? 0 : 1)
 }
+if arguments.contains("--diagnostics-test") {
+    exit(DiagnosticsTest.run() ? 0 : 1)
+}
+if let i = arguments.firstIndex(of: "--day-shots"), i + 1 < arguments.count {
+    DayShots.run(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--pixel-report"), i + 1 < arguments.count {
+    PixelReport.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--comms-shots"), i + 1 < arguments.count {
     CommsShots.run(directory: arguments[i + 1])
     exit(0)

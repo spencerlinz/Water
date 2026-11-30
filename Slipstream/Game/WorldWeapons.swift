@@ -41,11 +41,10 @@ extension Game {
         return from + flat * reach
     }
 
-    /// Drops the weapon in hand. You always keep one: a soldier holding only one gun can't throw it away, but can
-    /// still swap it for another by picking one up.
+    /// Drops the gun in hand. The last one can go too: the knife is always left (`Knife.swift`).
     @discardableResult
     func dropCurrentWeapon(_ s: Soldier) -> Bool {
-        guard s.alive, s.hasPrimary && s.hasSidearm else { return false }
+        guard s.alive, s.slot == 0 ? s.hasPrimary : s.hasSidearm else { return false }
         let slot = s.slot
         let kind = s.weapon.kind
         let target = tossTarget(s)
@@ -140,10 +139,10 @@ extension Game {
     }
 
     /// For bots: the nearest rifle-class gun lying about, if it's worth a short walk.
-    func nearestLongGun(to p: float3, within range: Float) -> WorldWeapon? {
+    func nearestLongGun(to p: float3, within range: Float, orHandgun: Bool = false) -> WorldWeapon? {
         var best: WorldWeapon?
         var bestD = range
-        for w in worldWeapons where !WeaponDef.def(w.kind).isHandgun {
+        for w in worldWeapons where orHandgun || !WeaponDef.def(w.kind).isHandgun {
             let d = length(w.pos - p)
             // A gun that fell onto a crate is out of reach for a bot, which can't climb up to it.
             if d < bestD && nav.isOnMainArea(w.pos) {

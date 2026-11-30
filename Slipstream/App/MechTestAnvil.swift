@@ -101,11 +101,11 @@ extension MechTest {
         check("with the money, an ANVIL is sold at a station, and comes down where it was called", me.money == 500 && m.owner == me.id && m.dropT > 0, "")
         let owned = game.royaleShop(for: me)
         check("while it stands, the station shows its features and not the first mech's, nor another mech",
-              owned.filter { $0.item.mechFeature != nil }.map(\.item) == [.anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch]
+              owned.filter { $0.item.mechFeature != nil }.map(\.item) == [.anvilArmor, .anvilRockets, .anvilBoost, .anvilPunch]
                 && !owned.contains { $0.item == .mech } && owned.first { $0.item == .anvil }?.available == false,
               owned.filter { $0.item.mechKind != nil }.map(\.name).joined(separator: ", "))
         me.money = 50000
-        check("and won't sell it the first mech's cannon", !game.royaleBuy(RoyaleShopItem.mechCannon.rawValue, me) && m.features.isEmpty, "")
+        check("and won't sell it the first mech's cannon", !game.royaleBuy(RoyaleShopItem.mechCannon.rawValue, me) && m.features == .starting, "")
         let victim = fighters.first { $0 !== me && $0.squad != me.squad }!
         put(victim, m.pos)
         revive(victim)
@@ -121,7 +121,7 @@ extension MechTest {
         step(0.1)
         check("Use beside it climbs in", me.mechID == m.id && m.pilot == me.id, "")
         step(m.spec.embarkTime)
-        check("it comes with half its armor (8,000) and nothing else", m.health > 7600 && m.health <= 8000 && m.maxHealth == 8000 && m.features.isEmpty,
+        check("it comes with half its armor (8,000) and its plasma fists, nothing else", m.health > 7600 && m.health <= 8000 && m.maxHealth == 8000 && m.features == .starting,
               "health \(Int(m.health))")
         do {
             var bare = UserCmd(yaw: m.yaw, pitch: 0)
@@ -130,8 +130,8 @@ extension MechTest {
             bare.grenade = true
             bare.drop = true
             step(0.6, cmd: bare)
-            check("bare, it has no plasma, rockets, dash or punch", !m.firing && !game.projectiles.contains { $0.mech == m.id } && m.salvoLeft == 0 && m.dashes == m.spec.dashCharges
-                  && m.swingT == 0 && m.heat == 0, "")
+            check("as it comes, the trigger fires its plasma, and it has no rockets, dash or punch", m.heat > 0 && m.salvoLeft == 0 && m.dashes == m.spec.dashCharges
+                  && m.swingT == 0 && !game.projectiles.contains { $0.mech == m.id && $0.kind == .mechRocket }, "")
             step(0.3)
         }
         let landedHealth = m.health
@@ -139,8 +139,8 @@ extension MechTest {
         let featureRows = game.royaleShop(for: me).filter { $0.item.mechFeature != nil }
         var spent = 0
         for row in featureRows where game.buy(row.code, for: me) { spent += row.price }
-        check("bought from the cockpit a feature at a time, it has them all, and the other half of its armor is on: $17,000",
-              m.features == .all && m.health == landedHealth + 8000 && spent == 17000 && me.money == 3000,
+        check("bought from the cockpit a feature at a time, it has them all, and the other half of its armor is on: $13,500",
+              m.features == .all && m.health == landedHealth + 8000 && spent == 13500 && me.money == 6500,
               featureRows.map { "\($0.name) $\($0.price)" }.joined(separator: ", ") + ", health \(Int(m.health))")
 
         // MARK: walking

@@ -290,7 +290,7 @@ struct WeaponDef {
         kind: .pistol, name: "P9 SIDEARM", model: "service_pistol",
         damage: 31, headMultiplier: 3.6, rangeFalloff: 0.09,
         interval: 0.16, automatic: false, magazine: 12, reserve: 48,
-        reloadTime: 2.0, drawTime: 0.45, price: 0,
+        reloadTime: 2.0, drawTime: 0.45, price: 200,
         spreadBase: 0.0055, spreadMove: 0.018, heatPerShot: 0.008, heatMax: 0.03, kick: 0.011,
         moveScale: 1.0, killReward: 300,
         modelScale: 1.0,
@@ -429,7 +429,7 @@ struct WeaponDef {
     /// for it. The magazine's pivot for the reload is `falMagazinePivot`.
     static let fal = WeaponDef(
         kind: .fal, name: "FN FAL", model: "fal_rifle",
-        damage: 58, headMultiplier: 3.2, rangeFalloff: 0.012,
+        damage: 39, headMultiplier: 3.2, rangeFalloff: 0.012,
         interval: 0.17, automatic: false, magazine: 20, reserve: 60,
         reloadTime: 3.0, drawTime: 0.8, price: 3500,
         spreadBase: 0.004, spreadMove: 0.06, heatPerShot: 0.022, heatMax: 0.04, kick: 0.02,
@@ -656,7 +656,8 @@ final class Soldier {
     var melee = MeleeState()
     /// Where a bot means its next throw to land. A person's goes where they are looking.
     var grenadeTarget: float3?
-    /// A soldier can drop their sidearm while they have a primary. `sidearm` then only remembers the last one.
+    /// Whether they carry a sidearm. Without one `sidearm` only remembers the last; with no gun at all they have the knife
+    /// in hand (`knifeOnly`).
     var hasSidearm = true
     var useWasHeld = false
     var slot = 1 // 0 primary, 1 sidearm
@@ -667,6 +668,9 @@ final class Soldier {
     var drawT: Float = 0
     var heat: Float = 0
     var recoil = float2.zero
+    /// Of the kicks of shots fired down the sights, what is still to come into the view (right, up; radians): each comes
+    /// in over a few hundredths of a second rather than all at once (`Game.applyViewKick`).
+    var viewKick = float2.zero
     var shotIndex = 0
     /// Aiming down the sights (looking through the scope, on the marksman rifle). It stays on through a reload, the gun
     /// coming back up after it.
@@ -676,6 +680,8 @@ final class Soldier {
     var triggerHeld = false
 
     var hasBomb = false
+    /// The `!god` cheat: nothing hurts them and their money doesn't run out (`Cheats.swift`).
+    var god = false
     var plantT: Float = 0
     var defuseT: Float = 0
 
@@ -726,6 +732,7 @@ final class Soldier {
         mag[newSlot] = newMag
         reserve[newSlot] = newReserve
         slot = newSlot
+        holdingKnife = false
         reloadT = 0
         scoped = false
         heat = 0
@@ -742,8 +749,11 @@ final class Soldier {
     var heldWeapon: WeaponDef { throwT > 0 || grenadeInHand != 0 ? WeaponDef.frag : weapon }
     /// Whether the grenade in their hand, held or being thrown, is a flashbang.
     var flashInHand: Bool { grenadeInHand == 2 || (throwT > 0 && throwingFlash) }
-    /// What is in their hands, as the number keys count it: 0 the main gun, 1 the sidearm, 2 a frag, 3 a flashbang.
-    var holding: Int { grenadeInHand == 0 ? slot : Int(grenadeInHand) + 1 }
+    /// What is in their hands, as the number keys count it: 0 the main gun, 1 the sidearm, 2 a frag, 3 a flashbang, 4 the
+    /// knife (taken in hand, or all there is).
+    var holding: Int { grenadeInHand != 0 ? Int(grenadeInHand) + 1 : holdingKnife || knifeOnly ? 4 : slot }
+    /// The knife taken in hand on its own key, the guns put away (`Knife.swift`).
+    var holdingKnife = false
 
     /// What the quick swap takes in hand: whatever was there before, grenades included. If that has gone (thrown,
     /// dropped) or is what they are holding, the other gun.
@@ -753,7 +763,8 @@ final class Soldier {
         case 0: have = hasPrimary
         case 1: have = hasSidearm
         case 2: have = grenades > 0
-        default: have = flashbangs > 0
+        case 3: have = flashbangs > 0
+        default: have = !kit.suit
         }
         if before != holding && have { return before }
         return slot == 0 || !hasPrimary ? 1 : 0
@@ -785,6 +796,9 @@ final class Soldier {
     func give(_ k: WeaponKind, draw: Bool = true) {
         let d = WeaponDef.def(k)
         let newSlot = d.isHandgun ? 1 : 0
+        // Someone with only the knife takes their first gun in hand whatever is asked.
+        let draw = draw || knifeOnly
+        if draw { holdingKnife = false }
         if d.isHandgun {
             sidearm = k
             hasSidearm = true
@@ -813,9 +827,10 @@ final class Soldier {
         wantsCrouch = false
         motion = Motion()
         if !alive {
-            // Dead soldiers lose their kit.
+            // Dead soldiers lose their kit, pistol and all: they start again with the knife (`Knife.swift`).
             primary = nil
             sidearm = .pistol
+            hasSidearm = false
             mods = [GunMods(), GunMods()]
             armor = 0
             grenades = 0
@@ -824,11 +839,7 @@ final class Soldier {
         blind = 0
         deaf = 0
         grenadeInHand = 0
-        // Everyone starts a round with at least a sidearm, even one who threw theirs away.
-        if !hasSidearm {
-            sidearm = .pistol
-            hasSidearm = true
-        }
+        holdingKnife = false
         useWasHeld = false
         alive = true
         health = 100
@@ -840,6 +851,7 @@ final class Soldier {
         drawT = 0
         heat = 0
         recoil = .zero
+        viewKick = .zero
         shotIndex = 0
         scoped = false
         adsT = 0
@@ -851,12 +863,15 @@ final class Soldier {
         grenadeTarget = nil
         slot = primary != nil ? 0 : 1
         let side = WeaponDef.def(sidearm)
-        mag[1] = magazineSize(of: 1)
-        reserve[1] = side.reserve
+        mag[1] = hasSidearm ? magazineSize(of: 1) : 0
+        reserve[1] = hasSidearm ? side.reserve : 0
         if let p = primary {
             let d = WeaponDef.def(p)
             mag[0] = magazineSize(of: 0)
             reserve[0] = d.reserve
+        } else {
+            mag[0] = 0
+            reserve[0] = 0
         }
         anim.reset()
     }

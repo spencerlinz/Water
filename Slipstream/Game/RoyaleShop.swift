@@ -226,11 +226,11 @@ extension Game {
             // Both kinds while they have none; while theirs stands, only its own kind.
             let owned = ownMech(s)?.kind
             if owned != .anvil {
-                add(.mech, "MECH", Mech.price, mine ? "Yours is still standing." : "Walks, runs and crushes; half armor. Buy its guns and the rest after.", canBuyMech(s))
+                add(.mech, "MECH", Mech.price, mine ? "Yours is still standing." : "Walks, runs and crushes, its rotary cannon fitted; half armor. The rest after.", canBuyMech(s))
             }
             if owned != .standard {
                 add(.anvil, Mech.Spec.anvil.name, Mech.Spec.anvil.price,
-                    mine ? "Yours is still standing." : "Heavy and slow: armor to spare, plasma fists, shoulder rockets. Half armor; the rest after.", canBuyMech(s))
+                    mine ? "Yours is still standing." : "Heavy and slow, its plasma fists fitted: armor to spare. Half armor; rockets and the rest after.", canBuyMech(s))
             }
             let rockets = s.kit.ammo[AmmoType.rocket.rawValue]
             add(.rocketLauncher, "ROCKET LAUNCHER", WeaponDef.rocketLauncher.price,

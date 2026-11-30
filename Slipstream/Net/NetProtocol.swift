@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 46
+    static let version: UInt8 = 47
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -565,6 +565,8 @@ struct SoldierState: Equatable {
     static let moveClimbing: UInt8 = 4
     static let moveAboard: UInt8 = 8
     static let moveDowned: UInt8 = 16
+    /// The knife taken in hand, the guns put away.
+    static let moveKnife: UInt8 = 32
 
     static let flagAlive: UInt8 = 1
     static let flagOnGround: UInt8 = 2
@@ -775,6 +777,10 @@ enum NetEvent: Equatable {
     case carBlown(prop: UInt32, pos: float3)
     /// A hole blown through a building's wall (tag 41).
     case wallHole(WallHole)
+    /// A red barrel on a team map gone up (tag 70), by its place in `GameMap.props`.
+    case barrelBlown(prop: UInt16, pos: float3)
+    /// Another barrel shoved (71): where it has got to, how it is sliding and turning.
+    case barrelPushed(prop: UInt16, offset: float3, vel: float2, turn: Float, spin: Float)
     /// A ping for the pinger's side (tag 60): its number, who, what (`PingKind`), where, on what, and an item's name.
     case ping(id: UInt16, owner: UInt8, kind: UInt8, pos: float3, target: Int32, label: String)
     /// A ping taken down by whoever made it (61).
@@ -875,6 +881,10 @@ enum NetEvent: Equatable {
             w.u8(40); w.u32(prop); w.vec(pos)
         case let .wallHole(h):
             w.u8(41); h.encode(&w)
+        case let .barrelBlown(prop, pos):
+            w.u8(70); w.u16(prop); w.vec(pos)
+        case let .barrelPushed(prop, offset, vel, turn, spin):
+            w.u8(71); w.u16(prop); w.vec(offset); w.f32(vel.x); w.f32(vel.y); w.f32(turn); w.f32(spin)
         case let .ping(id, owner, kind, pos, target, label):
             w.u8(60); w.u16(id); w.u8(owner); w.u8(kind); w.vec(pos); w.u32(UInt32(bitPattern: target)); w.string(label)
         case let .pingCancel(id):
@@ -988,6 +998,12 @@ enum NetEvent: Equatable {
             self = .carBlown(prop: i, pos: p)
         case 41:
             self = .wallHole(WallHole(&r))
+        case 70:
+            let prop = r.u16(), pos = r.vec()
+            self = .barrelBlown(prop: prop, pos: pos)
+        case 71:
+            let prop = r.u16(), offset = r.vec(), vx = r.f32(), vz = r.f32(), turn = r.f32(), spin = r.f32()
+            self = .barrelPushed(prop: prop, offset: offset, vel: float2(vx, vz), turn: turn, spin: spin)
         case 60:
             let id = r.u16(), owner = r.u8(), kind = r.u8(), pos = r.vec(), target = Int32(bitPattern: r.u32()), label = r.string()
             self = .ping(id: id, owner: owner, kind: kind, pos: pos, target: target, label: label)

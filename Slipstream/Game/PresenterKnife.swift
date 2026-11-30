@@ -79,6 +79,22 @@ enum KnifeSlash {
         SlashKey(u: 1, wrist: float3(-0.24, -0.04, -0.42), roll: 35, twist: 0),
     ]
     static var viewStow = SlashKey(u: 0, wrist: float3(-0.14, -0.50, -0.26), roll: -20, twist: 0)
+
+    // With nothing but the knife it is held ready, and a fresh slash starts from there and comes back to it rather than
+    // from and to the hip: out in front of the left shoulder at chest height, the blade standing up out of the fist and
+    // leaning a little in; in first person, low and left of the middle of the view. The other hand is up on guard, a
+    // fist by the right of the chin and close in (the forehand's follow-through passes under and in front of it; in
+    // first person it is down out of sight), and the chest is turned a little, the knife's side forward.
+    static var ready = SlashKey(u: 0, wrist: float3(-0.22, -0.42, -0.40), roll: 10, twist: 0)
+    static var viewReady = SlashKey(u: 0, wrist: float3(-0.17, -0.22, -0.54), roll: 15, twist: 0)
+    static var guardFist = float3(0.13, -0.24, -0.16)
+    static var guardPole = float3(0.5, -1, 0.3)
+    static var viewGuard = float3(0.26, -0.8, 0.05)
+    static var knifeBlade: Float = -0.2
+    /// The empty fist on guard: closed tight, the thumb across the first two fingers.
+    static var guardShape = WeaponDef.HandShape(index: float3(80, 95, 55), fingers: float3(86, 100, 60),
+                                                thumb: (float3(0.45, 0.1, 0.89), float3(0.35, -0.7, 0.62), float3(0.0, -0.98, 0.2)),
+                                                reach: 0.092, depth: 0.022)
     /// Which way the elbow hangs, in aim space: down, out to the left and a little back.
     static var elbowPole = float3(-0.35, -1, 0.15)
 
@@ -96,12 +112,22 @@ enum KnifeSlash {
     static var bodyGunDip = float3(-0.06, -0.18, 0.06)
     static var bodyGunTilt: Float = 0.6
 
-    /// Where a slash has got to: as the body shows it, or (`view`) as the first-person arms do.
-    static func frame(_ m: MeleeState, view: Bool = false) -> SlashFrame {
+    /// Where a slash has got to: as the body shows it, or (`view`) as the first-person arms do. `ready` is for someone
+    /// with only the knife: it is in hand, held ready, between slashes too.
+    static func frame(_ m: MeleeState, view: Bool = false, ready: Bool = false) -> SlashFrame {
         var f = SlashFrame()
-        guard m.active else { return f }
+        let rest = view ? viewReady : self.ready
+        guard m.active else {
+            guard ready else { return f }
+            f.weight = 1
+            f.knifeShown = true
+            f.wrist = rest.wrist
+            f.roll = rest.roll * .pi / 180
+            f.twist = rest.twist
+            return f
+        }
         let fore = view ? viewForehand : forehand, back = view ? viewBackhand : backhand
-        let stow = view ? viewStow : self.stow
+        let stow = ready ? rest : view ? viewStow : self.stow
         let keys = m.backhand ? back : fore
         let t = m.t
         var key: SlashKey
@@ -134,6 +160,13 @@ enum KnifeSlash {
         f.dip = 0.035 * bump
         let down = m.chained ? 1 : smoothstep(0, 0.06, t)
         f.gunDip = down * (1 - smoothstep(m.chainTime + Knife.stowTime * 0.3, m.duration, t))
+        if ready {
+            // Never put away: there is no gun to go back to.
+            f.weight = 1
+            f.knifeShown = true
+            f.twist = key.twist
+            f.gunDip = 0
+        }
         return f
     }
 
@@ -169,6 +202,8 @@ struct KnifeKit {
     let grip: float3
     let fist: [(joint: Int, q: simd_quatf)]
     let arm: [Int]
+    /// The other hand's fist, on guard while the knife is all there is.
+    let guardFist: [(joint: Int, q: simd_quatf)]
 
     /// Where the grip is in the model, as `Tools/build_knife.py` measured it.
     static func gripPoint() -> float3 {
@@ -183,7 +218,30 @@ extension Presenter {
     func makeKnifeKit() -> KnifeKit {
         let fist = closedHand("Left", shape: KnifeSlash.hold.shape)
         let arm = [rig.lArm, rig.lFore, rig.lHand] + fist.map(\.joint)
-        return KnifeKit(model: renderer.models.model(Knife.model), grip: KnifeKit.gripPoint(), fist: fist, arm: arm)
+        return KnifeKit(model: renderer.models.model(Knife.model), grip: KnifeKit.gripPoint(), fist: fist, arm: arm,
+                        guardFist: closedHand("Right", shape: KnifeSlash.guardShape))
+    }
+
+    /// With only the knife, the right hand: a fist at `wrist` (aim space, through `aim`), the forearm straight into it
+    /// and the thumb up, the elbow toward `pole`.
+    func guardArm(wrist: float3, pole: float3, aim: float4x4, pose: inout Pose, globals g: inout [float4x4]) {
+        let a = rig
+        a.solveTwoBone(upper: a.rArm, lower: a.rFore, end: a.rHand, target: aim.transformPoint(wrist), pole: aim.transformDir(pole),
+                       pose: &pose, globals: &g)
+        let along = normalize(g[a.rHand].translation - g[a.rFore].translation)
+        let upAim = aim.transformDir(float3(0, 1, 0))
+        var up = upAim - along * dot(upAim, along)
+        if length_squared(up) < 1e-6 {
+            let back = aim.transformDir(float3(0, 0, 1))
+            up = back - along * dot(back, along)
+        }
+        let knuckles = normalize(up)
+        let straight = a.straightForearm(hand: a.rHand, middle: a.rMiddle, index: a.rIndex, pinky: a.rPinky, fingers: along, thumbSide: knuckles)
+        let fix = simd_quatf(from: straight, to: along)
+        a.orientHand(hand: a.rHand, middle: a.rMiddle, index: a.rIndex, pinky: a.rPinky, fingers: fix.act(along), thumbSide: fix.act(knuckles),
+                     pose: &pose, globals: &g)
+        for finger in knifeKit.guardFist { pose.q[finger.joint] = finger.q }
+        a.globals(from: pose, into: &g)
     }
 
     /// Takes the off arm from the gun into the knife's hold for a slash, as far as the frame's weight says. `aim` takes aim

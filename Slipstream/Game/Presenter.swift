@@ -1970,8 +1970,6 @@ final class Presenter {
         f.reset()
         f.time = game.time
         f.items.append(contentsOf: staticItems)
-        // The barrels still standing, where they are now and as dented (`PresenterBarrels.swift`).
-        addBarrels(f)
         addPortraits(f, dt: dt)
 
         let player = game.player!
@@ -2219,6 +2217,9 @@ final class Presenter {
         f.roll = roll
         f.fovY = scopeFov * .pi / 180
         f.vmFovY = Presenter.viewModelFov * .pi / 180
+        // The barrels still standing, where they are now and as dented (`PresenterBarrels.swift`): once the camera is
+        // placed, which a city's are culled by.
+        addBarrels(f)
         for s in showcases {
             let w = WeaponDef.def(s.kind), model = weaponModel(s.kind, skin: s.skin)
             let at = showcaseMatrix(w, weaponModels[s.kind.rawValue], turn: s.turn)

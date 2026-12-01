@@ -249,6 +249,8 @@ enum FrameBench {
                 views.append(("12_rooftop", p + float3(0, 1.7, 0), float3(0, 90, 60)))
             }
         }
+        // The barrels, as a match draws them where they stand (no game here to draw them).
+        frame.items = Array(map.barrelItems.values)
         for (name, eye, target) in views {
             let (yaw, pitch) = look(from: eye, at: target)
             frame.eye = eye

@@ -23,7 +23,7 @@ enum SuitTest {
             st.name = "Suit"; st.outfit = "rook"; st.pos = float3(1, 2, 3); st.reviver = 7
             st.suit = SoldierState.suitWorn | SoldierState.suitHookHolding | SoldierState.suitAirJumped | SoldierState.suitBoosting
             st.hook = float3(10, 20, -30); st.hookMech = 9; st.grappleCool = 37; st.uziMag = 17; st.suitRockets = 2
-            st.uziReload = 44; st.rocketReload = 90
+            st.uziReload = 44; st.rocketReload = 90; st.suitShield = 63
             var plain = SoldierState()
             plain.name = "Plain"; plain.outfit = "kade"; plain.pos = float3(-4, 0, 9)
             var ok = true

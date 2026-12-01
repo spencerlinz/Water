@@ -18,7 +18,7 @@ extension Presenter {
             f.items.append(contentsOf: game.map.barrelItems.values)
             return
         }
-        // A city's are all over it: only those near enough to see (from where the camera was last frame).
+        // A city's are all over it: only those near enough to see.
         let far: Float? = game.map.city != nil ? 220 : nil
         for b in game.barrels where !b.blown {
             if let far, length_squared((b.box.min + b.box.max) * 0.5 - f.eye) > far * far { continue }

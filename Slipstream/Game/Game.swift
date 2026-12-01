@@ -78,6 +78,8 @@ enum GameSound {
     /// Mech Royale: a hex wall struck, and a bomber passing over as it lets a bomb go (`HexGame.swift`).
     case wallPing(float3)
     case jetPass(float3)
+    /// Mech Royale: a hex's bomb (`HexGame.swift`): a blast heard and felt across the city.
+    case megaBlast(float3)
     /// The announcer, saying what is happening (`Assets/audio/announcer/`).
     case announce(AnnouncerLine)
 }

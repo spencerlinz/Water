@@ -279,35 +279,19 @@ extension Game {
 
     // MARK: the bombers
 
-    /// Bombs for the hexes left behind, one after another a fraction of a second apart, taking the hexes in turn: on
-    /// buildings, where there are any. The last on each hex is marked: anyone left there after it is gone too.
+    /// One huge bomb for each hex left behind, on its middle, the hexes in a shuffled order a second or so apart.
     func hexSchedule(_ r: RoyaleState, _ hx: HexState, _ left: [Int]) {
         guard !left.isEmpty else { return }
         var die = SplitMix(r.seed ^ UInt64(hx.stage) &* 0x9E37_79B9)
-        var targets = [[float3]](repeating: [], count: HexBoard.count)
-        for spot in r.layout.loot where spot.building >= 0 {
-            let p = float2(spot.position.x, spot.position.z)
-            // Well inside: a blast a couple of hundred metres across stays in the hex it is for.
-            if let h = hx.board.hex(at: p), left.contains(h), hx.board.contains(h, p, margin: 170) { targets[h].append(spot.position) }
-        }
+        var order = left
+        for i in order.indices.reversed() { order.swapAt(i, die.int(i + 1)) }
         var t = hx.bombs.last?.at ?? hx.bombClock
-        // The jets over each hex come in from one side of it, a little either way.
-        let headings = left.map { _ in die.range(0, 2 * .pi) }
-        for k in 0..<HexRules.bombsPerHex {
-            for (i, h) in left.enumerated() {
-                var q: float3
-                if !targets[h].isEmpty && k < HexRules.bombsPerHex - 2 {
-                    q = targets[h][die.int(targets[h].count)]
-                } else {
-                    let c = hx.board.centers[h], ang = die.range(0, 2 * .pi), d = die.range(0, 0.55) * hx.board.inradius
-                    q = float3(c.x + cos(ang) * d, 0, c.y + sin(ang) * d)
-                }
-                q.y = world.groundHeight(at: float3(q.x, 600, q.z))
-                t += die.range(HexRules.bombGap.0, HexRules.bombGap.1)
-                let a = headings[i] + die.range(-0.35, 0.35)
-                hx.bombs.append(HexBomb(at: t + HexRules.bombFall + 4, hex: h, pos: q, last: k == HexRules.bombsPerHex - 1,
-                                        heading: float2(cos(a), sin(a))))
-            }
+        for h in order {
+            let c = hx.board.centers[h]
+            let q = float3(c.x, world.groundHeight(at: float3(c.x, 600, c.y)), c.y)
+            t += die.range(HexRules.bombGap.0, HexRules.bombGap.1)
+            let a = die.range(0, 2 * .pi)
+            hx.bombs.append(HexBomb(at: t + HexRules.bombFall + 4, hex: h, pos: q, last: true, heading: float2(cos(a), sin(a))))
         }
     }
 
@@ -346,23 +330,15 @@ extension Game {
         hx.bombs.removeAll { $0.at <= hx.bombClock }
     }
 
-    /// One bomb: for whoever is still in that hex if anyone is, otherwise where it was aimed. Everyone in reach dies,
-    /// and can't be bought back; mechs in reach are wrecked. After the last on a hex, nobody is left in it.
+    /// The bomb on a hex: everyone still in it dies and can't be bought back, and every mech in it is wrecked.
     private func hexBomb(_ r: RoyaleState, _ hx: HexState, _ b: HexBomb) {
         func inHex(_ p: float3) -> Bool { hx.board.hex(at: float2(p.x, p.z)) == b.hex }
-        var at = b.pos
-        if let v = soldiers.first(where: { $0.alive && inHex($0.pos) }) {
-            at = v.mechID.flatMap { id in mechs.first { $0.id == id } }?.pos ?? v.pos
-        } else if let m = mechs.first(where: { $0.landed && inHex($0.pos) }) {
-            at = m.pos
-        }
-        presentHexBomb(at: at)
-        onNetEvent?(.hexBomb(pos: at))
-        effects.addFire(at: at + float3(0, 0.5, 0), size: 18, life: 90)
-        for m in mechs where m.landed && inHex(m.pos) && (b.last || length(m.pos - at) < HexRules.bombReach + m.spec.radius) {
+        presentHexBomb(at: b.pos)
+        onNetEvent?(.hexBomb(pos: b.pos))
+        for m in mechs where m.landed && inHex(m.pos) {
             wreckMech(m, by: nil)
         }
-        for s in soldiers where s.alive && inHex(s.pos) && (b.last || length(s.pos - at) < HexRules.bombReach) {
+        for s in soldiers where s.alive && inHex(s.pos) {
             if !s.npc { hx.lost.insert(s.id) }
             kill(s, by: nil, weapon: "Bombed", headshot: false)
         }
@@ -372,17 +348,26 @@ extension Game {
         }
     }
 
-    /// A bomb going off, as everyone sees and hears it: a blast bigger than a rocket's, felt from a long way off.
+    /// A hex's bomb going off, as everyone sees and hears it: a blinding flash, a fireball the size of a city block, a
+    /// mushroom cloud and a shockwave, and the hex brought down under the flash (`hexRuin` in the shaders). Fires burn on
+    /// in the ruins.
     func presentHexBomb(at p: float3) {
-        if let hx = royale?.hexes, let h = hx.board.hex(at: float2(p.x, p.z)), hx.struckAt[h] < 0 { hx.struckAt[h] = time }
-        // Only where it could be seen: the city is 4 km across.
-        let eye = player.map { $0.pos } ?? p
-        if length(eye - p) < 2500 {
-            effects.addBombBlast(at: p)
-            effects.addExplosion(at: p + float3(randf(-6, 6), 3, randf(-6, 6)))
+        if let hx = royale?.hexes {
+            if let h = hx.board.hex(at: float2(p.x, p.z)), hx.struckAt[h] < 0 { hx.struckAt[h] = time }
+            hx.blasts.removeAll { time - $0.at > 6 }
+            hx.blasts.append((p, time))
         }
-        onSound?(.explosion(p))
-        if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - p) / 900) * 1.4) }
+        let eye = player.map { $0.pos } ?? p
+        if length(eye - p) < 4000 {
+            effects.addMegaBlast(at: p)
+            for k in 0..<4 {
+                let a = Float(k) * 1.7 + randf(0, 1), d = randf(60, 220)
+                let q = p + float3(cos(a) * d, 0, sin(a) * d)
+                effects.addFire(at: float3(q.x, world.groundHeight(at: q + float3(0, 300, 0)) + 0.5, q.z), size: 24, life: 120)
+            }
+        }
+        onSound?(.megaBlast(p))
+        if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - p) / 1500) * 1.8) }
     }
 
     /// A hex wall struck where `p` is: it lights up there, and pings. On the host it is passed on.
@@ -463,7 +448,7 @@ extension GameSound {
         case let .shot(_, p, _), let .step(p, _), let .impact(p, _), let .hit(p), let .bombBeep(p), let .explosion(p),
              let .grenadeBlast(p), let .flashBang(p), let .move(_, p, _), let .plasma(p, _), let .katana(_, p, _),
              let .mechDash(p, _), let .mechCannon(p, _), let .plasmaHit(p), let .vent(p), let .sniperCharge(p, _),
-             let .sniperShot(p, _), let .knife(_, p, _), let .wallPing(p), let .jetPass(p):
+             let .sniperShot(p, _), let .knife(_, p, _), let .wallPing(p), let .jetPass(p), let .megaBlast(p):
             return p
         default:
             return nil

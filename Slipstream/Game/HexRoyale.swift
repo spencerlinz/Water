@@ -52,10 +52,9 @@ enum HexRules {
     static let finalDamage: (from: Float, to: Float) = (10, 30)
     /// Paid to everyone who makes it out of a hex and into the next.
     static let survivalPay = 5000
-    /// The bombers: a bomb every so often over the hexes left behind, so many to a hex, and how close to one is death.
-    static let bombGap: (Float, Float) = (0.2, 0.7)
-    static let bombsPerHex = 12
-    static let bombReach: Float = 32
+    /// The bombers: one huge bomb for each hex left behind, the hexes one after another this far apart. It brings the
+    /// whole hex down under its flash and kills everyone still in it.
+    static let bombGap: (Float, Float) = (0.8, 1.8)
     /// Each bomb is dropped by a jet passing over at `bombAltitude` above the ground at `jetSpeed`, and falls for
     /// `bombFall` seconds, carried `bombDrift` metres on along the jet's heading.
     static let jetSpeed: Float = 160
@@ -427,6 +426,8 @@ final class HexState {
     var walks: [Int: Float] = [:]
     /// Each mech's hex, as a soldier's is `RoyaleKit.hex`.
     var mechHex: [Int: Int] = [:]
+    /// The bombs gone off lately, where and when (`Game.time`): their flash is drawn over the picture (`addHexBombers`).
+    var blasts: [(p: float3, at: Float)] = []
     /// Where walls were struck lately, which way the wall faces there, and when (the royale's clock), to be drawn.
     var pings: [(p: float3, n: float3, born: Float)] = []
     /// Bumped whenever a wall rises or falls: bots' maps of the ground are told.

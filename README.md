@@ -540,11 +540,12 @@ players a match holds (120). The playable square is cut into 19 hexes laid like 
 - **The move.** Then the rings go, the walls along each hex's way out come down, and there is the walk out (measured
   round buildings and water) plus 15 seconds to get into the next hex. Once through you can't step back. Making it
   through pays $5,000.
-- **The bombers.** When the walls go back up, delta-wing jets (`Tools/blender/build_bomber.py`) come over the hexes left
-  behind, a bomb every 0.2–0.7 s, each a fireball a couple of hundred metres across with a smoke column and a ring of
-  dust. Each hex is brought down and charred a piece at a time (in the shaders: buildings
-  sink into charred heaps, the ground blackens and smoulders, trees lose their leaves), and anyone left in it dies and
-  can't be bought back.
+- **The bombers.** When the walls go back up, a delta-wing jet (`Tools/blender/build_bomber.py`) comes over each hex
+  left behind and drops one huge bomb on its middle, the hexes a second or so apart. It goes off in a blinding white
+  flash (full from the hex next door, fading with distance), a fireball the size of a city block, a mushroom cloud
+  half a kilometre high and a shockwave of dust across the hex. The whole hex is brought down under the flash (in the
+  shaders: buildings, props and their shadows sink into charred heaps, the ground blackens and smoulders, trees lose
+  their leaves), fires burn on in the ruins, and anyone left in it dies and can't be bought back.
 - **The final three.** Their walls stay down, and one ring closes over all three until nothing is left.
 - **The announcer.** A woman's voice calls the stages (`Assets/audio/announcer/`). It was designed from a written
   description with Qwen3-TTS VoiceDesign and performed with Fish Audio Drama 3, both run on this Mac; every line was

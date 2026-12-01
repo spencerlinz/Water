@@ -367,26 +367,39 @@ final class Effects {
         }
     }
 
-    /// A bomb from Mech Royale's bombers (`HexGame.swift`): a fireball a couple of hundred metres across, a column of
-    /// black smoke climbing a few hundred metres and drifting, a ring of dust racing out along the ground, and a flash
-    /// seen across the city. Big things, rather than many: a few hundred particles.
-    func addBombBlast(at p: float3) {
-        addLight(p + float3(0, 60, 0), color: float3(260, 150, 52), radius: 700, life: 1.2)
+    /// Mech Royale's bomb on a hex (`HexGame.swift`): a fireball the size of a city block rising as it burns, a column
+    /// of smoke climbing into a mushroom cap half a kilometre up with its underside lit for the first seconds, and a
+    /// shockwave of dust racing out across the hex. The flash over the picture is drawn by the presenter.
+    func addMegaBlast(at p: float3) {
+        addLight(p + float3(0, 150, 0), color: float3(2600, 2000, 1300), radius: 2000, life: 2.5)
         for _ in 0..<70 {
-            let d = normalize(float3(randf(-1, 1), randf(0.1, 1.3), randf(-1, 1)))
-            particles.append(Particle(pos: p + float3(0, 15, 0) + d * randf(0, 40), vel: d * randf(80, 360), life: randf(1.0, 3.0), maxLife: 3.0,
-                                      size: randf(25, 60), growth: 3.5, color: float4(3.6, 1.7, 0.45, 0), gravity: 3, drag: 2.6, floor: p.y))
+            let d = normalize(float3(randf(-1, 1), randf(0.05, 1.0), randf(-1, 1)))
+            particles.append(Particle(pos: p + float3(0, 30, 0) + d * randf(0, 60), vel: d * randf(60, 240), life: randf(2.0, 4.5), maxLife: 4.5,
+                                      size: randf(80, 170), growth: 2.5, color: float4(7, 4.2, 1.6, 0), gravity: -8, drag: 1.8, floor: p.y))
         }
-        for _ in 0..<70 {
-            let d = normalize(float3(randf(-0.6, 0.6), randf(0.6, 1.6), randf(-0.6, 0.6)))
-            particles.append(Particle(pos: p + float3(0, 30, 0), vel: d * randf(40, 220), life: randf(8, 16), maxLife: 16,
-                                      size: randf(40, 90), growth: 2.2, color: float4(0.06, 0.055, 0.05, 0.6), gravity: -12, drag: 0.9, floor: p.y))
+        for k in 0..<45 {
+            let h = Float(k) / 45
+            particles.append(Particle(pos: p + float3(randf(-40, 40), h * 60, randf(-40, 40)), vel: float3(randf(-6, 6), 60 + 140 * h, randf(-6, 6)),
+                                      life: randf(14, 22), maxLife: 22, size: randf(70, 120), growth: 1.6, color: float4(0.09, 0.08, 0.07, 0.65),
+                                      gravity: 0, drag: 0.35, floor: p.y))
         }
-        for k in 0..<48 {
-            let a = Float(k) / 48 * 2 * .pi + randf(-0.05, 0.05)
-            let d = float3(cos(a), 0.04, sin(a))
-            particles.append(Particle(pos: p + float3(0, 4, 0) + d * 20, vel: d * randf(150, 250), life: randf(2, 3.5), maxLife: 3.5,
-                                      size: randf(18, 32), growth: 2.5, color: float4(0.35, 0.3, 0.24, 0.45), gravity: 0, drag: 1.8, floor: p.y))
+        for k in 0..<60 {
+            let a = Float(k) / 60 * 2 * .pi, r = randf(0.3, 1)
+            let spread = float3(cos(a), 0, sin(a))
+            particles.append(Particle(pos: p + spread * 40 * r + float3(0, 80, 0), vel: spread * randf(30, 70) + float3(0, randf(150, 220), 0),
+                                      life: randf(16, 26), maxLife: 26, size: randf(140, 240), growth: 1.4, color: float4(0.12, 0.1, 0.09, 0.6),
+                                      gravity: 0, drag: 0.4, floor: p.y))
+            if k % 2 == 0 {
+                particles.append(Particle(pos: p + spread * 40 * r + float3(0, 70, 0), vel: spread * randf(30, 60) + float3(0, randf(140, 200), 0),
+                                          life: randf(3, 5), maxLife: 5, size: randf(120, 200), growth: 1.3, color: float4(4, 1.8, 0.45, 0),
+                                          gravity: 0, drag: 0.4, floor: p.y))
+            }
+        }
+        for k in 0..<90 {
+            let a = Float(k) / 90 * 2 * .pi + randf(-0.03, 0.03)
+            let d = float3(cos(a), 0.03, sin(a))
+            particles.append(Particle(pos: p + float3(0, 8, 0) + d * 40, vel: d * randf(300, 420), life: randf(3, 6), maxLife: 6,
+                                      size: randf(50, 90), growth: 2.2, color: float4(0.4, 0.34, 0.27, 0.5), gravity: 0, drag: 1.0, floor: p.y))
         }
     }
 

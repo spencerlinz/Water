@@ -76,7 +76,7 @@ enum NetHexTest {
         cx.pace = 0.35
         you.brain?.reset()
         var explosions = 0
-        clientGame.onSound = { s in if case .explosion = s { explosions += 1 } }
+        clientGame.onSound = { s in if case .megaBlast = s { explosions += 1 } }
         let remote = hostGame.soldiers[you.id]
         var clockSamples = 0, clockOff = 0, wallSamples = 0, wallOff = 0
         var crossed = 0, lastHex = -1
@@ -120,6 +120,11 @@ enum NetHexTest {
                 }
                 paid = you.money >= Swift.min(moneyBefore + HexRules.survivalPay, Game.maxMoney)
             }
+        }
+        // The last bomb's news is a moment on its way to the joiner.
+        _ = wait(3) {
+            step()
+            return (0..<19).allSatisfy { hx.struckAt[$0] < 0 || cx.struckAt[$0] >= 0 }
         }
         print(String(format: "host at %.0f s: stage %d, %@; the joiner %@", hr.time, hx.stage + 1, "\(hx.phase)", madeIt ? "got through" : cutOff ? "was cut off" : "was out"))
         check("the clock agrees", clockSamples > 1000 && clockOff * 50 < clockSamples, "\(clockOff) of \(clockSamples) off by more than half a second")

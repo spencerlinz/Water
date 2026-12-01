@@ -410,6 +410,11 @@ final class AudioSystem {
             if inEarshot(pos, 150) { play3D(buffers["wallPing"]!, at: pos, volume: 0.8) }
         case let .jetPass(pos):
             if inEarshot(pos, 2500) { play3D(buffers["jet"]!, at: pos, volume: 1.0) }
+        case let .megaBlast(pos):
+            play3D(buffers["megaboom"]!, at: pos, volume: 1.0)
+            // Felt as much as heard, all round you, a long way off.
+            let near = saturate(1 - length(pos - listener) / 2500)
+            if near > 0 { play2D(buffers["megaboom"]!, volume: 0.75 * near) }
         case let .announce(line):
             announce(line.rawValue)
         case let .sniperCharge(pos, own):
@@ -1046,6 +1051,20 @@ final class AudioSystem {
             let n = Float.random(in: -1...1)
             lp2 += (n - lp2) * 0.1
             return lp2 * 2.5 * Float(exp(-t * 40)) + Float(sin(2 * .pi * 110 * t) * exp(-t * 30)) * 0.5
+        }
+        // A hex's bomb (`HexGame.swift`): a hard crack, a roar, then a deep rumble rolling on for seconds under a falling
+        // sub-bass sweep.
+        var mlp: Float = 0, mlp2: Float = 0, mlp3: Float = 0
+        buffers["megaboom"] = make(8.0) { t, _ in
+            let n = Float.random(in: -1...1)
+            mlp += (n - mlp) * 0.25
+            mlp2 += (n - mlp2) * 0.03
+            mlp3 += (n - mlp3) * 0.006
+            let crack = n * Float(exp(-t * 28)) * 0.9 + mlp * Float(exp(-t * 6)) * 1.4
+            let roar = mlp2 * 5 * Float(exp(-t * 1.1))
+            let rumble = mlp3 * 18 * Float(exp(-t * 0.45)) * Float(1 - exp(-t * 3))
+            let sub = Float(sin(2 * .pi * (48 * t - 2.4 * t * t))) * Float(exp(-t * 0.6)) * 0.7
+            return Swift.max(-1, Swift.min(1, crack + roar + rumble + sub))
         }
         // A bomber going over (`HexGame.swift`): a tearing roar that swells and fades, a turbine's whine falling under it.
         var jlp: Float = 0, jlp2: Float = 0

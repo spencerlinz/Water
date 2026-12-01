@@ -106,6 +106,19 @@ extension Presenter {
     /// The bombers over the hexes left behind (`HexGame.hexSchedule`): a jet for each bomb, coming in low over the city
     /// with its burners lit, and the bomb falling from it. Where each goes off is the game's (`presentHexBomb`).
     func addHexBombers(_ f: RenderFrame, _ hx: HexState, eye: float3) {
+        // A hex's bomb: a white flash over everything, full for a moment and fading over a couple of seconds, more the
+        // nearer it is and the more it is in front. The hex comes down under it.
+        let look = viewForward(yaw: f.yaw, pitch: f.pitch)
+        for b in hx.blasts {
+            let age = game.time - b.at
+            guard age >= 0, age < 4 else { continue }
+            let to = b.p + float3(0, 120, 0) - eye
+            // Full from the hex next door (its middle is under a kilometre off), gone by the far side of the city.
+            let near = saturate((2200 - length(to)) / 1400)
+            let facing = Swift.max(0, dot(look, normalize(to)))
+            let w = 0.97 * near * (0.55 + 0.45 * facing) * (age < 0.15 ? 1 : exp(-(age - 0.15) * 1.5))
+            if w > f.flash.w { f.flash = float4(1, 0.96, 0.88, Swift.min(w, 0.97)) }
+        }
         guard !hx.bombs.isEmpty else { return }
         let jet = renderer.models.model("bomber"), bomb = renderer.models.model("bomber_bomb")
         for b in hx.bombs {

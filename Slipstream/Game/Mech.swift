@@ -14,9 +14,11 @@ import simd
 // The host runs it like everything else; the others are told where it is and what it is doing (`MechNet`), and pose its
 // legs themselves from the same numbers. Its shape for bullets is the pose it is drawn in.
 //
-// There are two kinds (`Mech.Kind`), sold side by side: the first mech, all of the above, and the ANVIL
+// There are three kinds (`Mech.Kind`), sold side by side: the first mech, all of the above; the ANVIL
 // (`MechAnvil.swift`), a heavier, slower brawler with a plasma cannon in each fist, rocket boxes on its shoulders and a
-// hydraulic punch. What differs between them is in their `Spec`; the static numbers below are the first mech's.
+// hydraulic punch; and SYLVARA (`MechSylvara.swift`), a slender winged sniper that flies for a while and fires a rifle
+// that charges for two seconds behind a laser, sold whole for a high price with nothing more to buy, and half as tough
+// as the first. What differs between them is in their `Spec`; the static numbers below are the first mech's.
 
 final class Mech {
     static let price = 10000
@@ -51,8 +53,16 @@ final class Mech {
         case standard = 0
         /// The ANVIL (`MechAnvil.swift`): plasma fists, shoulder rockets and a punch.
         case anvil = 1
+        /// SYLVARA (`MechSylvara.swift`): wings and a charged sniper rifle, bought whole.
+        case sylvara = 2
 
-        var spec: Spec { self == .anvil ? Spec.anvil : Spec.standard }
+        var spec: Spec {
+            switch self {
+            case .standard: return Spec.standard
+            case .anvil: return Spec.anvil
+            case .sylvara: return Spec.sylvara
+            }
+        }
     }
 
     /// What a kind of mech is: its price and armour, its body (in metres, at its full size), how it walks, and how its
@@ -112,7 +122,8 @@ final class Mech {
         let viewUp: Float
         let viewSide: Float
         let viewBack: Float
-        /// Its parts (`Tools/build_mech.py`, `Tools/build_mech_anvil.py`): the file that says where their joints are.
+        /// Its parts (`Tools/build_mech.py`, `Tools/build_mech_anvil.py`, `Tools/build_mech_sylvara.py`): the file that
+        /// says where their joints are.
         let parts: String
         /// Its features, as `Features.shop`.
         let shop: [(feature: Features, price: Int, name: String, note: String)]
@@ -283,6 +294,18 @@ final class Mech {
     var venting: Float = 0
     var punchSide = 0
     var fistKick: [Float] = [0, 0]
+    // SYLVARA's (`MechSylvara.swift`): its flight's fuel (1 full); whether its thrusters hold it up, and whether they're
+    // lifting it (Jump held); how far through its rifle's charge it is (seconds, 0 for none); for drawing, how far its
+    // wings are spread (0 folded, 1 out) and their beat; when its jets were last heard; and where its laser falls while
+    // it charges.
+    var fuel: Float = 1
+    var aloft = false
+    var thrust = false
+    var chargeT: Float = 0
+    var wings: Float = 0
+    var flap: Float = 0
+    var jetT: Float = 0
+    var laserEnd: float3?
 
     init(id: Int, owner: Int, squad: Int, at p: float3, yaw: Float, kind: Kind = .standard) {
         self.id = id
@@ -295,11 +318,14 @@ final class Mech {
         legYaw = yaw
         health = spec.baseHealth
         dashes = spec.dashCharges
+        // SYLVARA comes whole: its rifle and its wings, nothing more to buy.
+        if kind == .sylvara { features = [.cannon, .boost] }
     }
 
     var landed: Bool { dropT <= 0 }
     var speed: Float { length(float2(vel.x, vel.z)) }
     var isAnvil: Bool { kind == .anvil }
+    var isSylvara: Bool { kind == .sylvara }
 
     /// Where it is drawn and shot at while it falls.
     var shownPos: float3 { pos + float3(0, Mech.dropHeight * pow(Swift.max(dropT, 0) / Mech.dropTime, 2), 0) }
@@ -323,6 +349,8 @@ final class Mech {
         // then left. (`armR` and `armL` are its upper arms.)
         var fore = [float4x4](repeating: .identity, count: 2)
         var pod = [float4x4](repeating: .identity, count: 2)
+        /// SYLVARA's wings (`MechSylvara.swift`), each at its hinge: right, then left.
+        var wing = [float4x4](repeating: .identity, count: 2)
     }
 
     func pose(ground: (float3) -> Float) -> Pose {
@@ -331,7 +359,9 @@ final class Mech {
         let base = shownPos
         let legs = float4x4(translation: base) * float4x4(rotationY: legYaw)
         let fwd = float3(-sin(legYaw), 0, -cos(legYaw)), right = float3(cos(legYaw), 0, -sin(legYaw))
-        let moving = saturate(speed / sp.walkSpeed)
+        // SYLVARA in the air: its legs hang, trailing a little, and don't walk.
+        let airborne = isSylvara && (aloft || base.y > ground(base) + 0.8)
+        let moving = airborne ? 0 : saturate(speed / sp.walkSpeed)
         // Forward or back along the legs, to step that way.
         let along = dot(float2(vel.x, vel.z), float2(fwd.x, fwd.z))
         let half = sp.strideHalf(speed)
@@ -352,8 +382,8 @@ final class Mech {
             let ahead = (isAnvil ? Mech.plantedStep(phase) : cos(phase)) * half * moving * (along < -0.5 ? -1 : 1)
             let raised = Swift.max(0, -sin(phase))
             let lift = raised * (sp.liftBase + sp.liftGain * Swift.min(speed, 20)) * Mech.size * moving
-            var foot = base + right * (side * (sp.hipHalf + sp.footOut * Mech.size)) + fwd * ahead
-            foot.y = landed ? ground(foot) + lift : base.y
+            var foot = base + right * (side * (sp.hipHalf + sp.footOut * Mech.size)) + fwd * (airborne ? -0.4 * Mech.size : ahead)
+            foot.y = airborne ? base.y + 0.15 * Mech.size : landed ? ground(foot) + lift : base.y
             var ankle = foot + float3(0, sp.ankle, 0)
             // Never further than the leg reaches.
             let reach = sp.thigh + sp.shin - 0.02 * Mech.size
@@ -379,10 +409,11 @@ final class Mech {
         let lean = 0.06 * moving
         // A sword stroke: the body winds back, then turns through the cut; the left arm goes up and comes down across.
         let cut = swingPose
-        p.torso = p.pelvis * float4x4(translation: float3(0, Mech.waist, 0)) * float4x4(rotationY: yaw - legYaw + cut.twist) * float4x4(rotationX: -lean - cut.bow)
+        p.torso = p.pelvis * float4x4(translation: float3(0, sp.waist, 0)) * float4x4(rotationY: yaw - legYaw + cut.twist) * float4x4(rotationX: -lean - cut.bow)
         let aimPitch = simd_clamp(pitch + lean, -0.95, 0.7)
-        p.armR = p.torso * float4x4(translation: Mech.shoulder) * float4x4(rotationX: aimPitch)
-        p.armL = p.torso * float4x4(translation: Mech.shoulder * float3(-1, 1, 1)) * float4x4(rotationY: cut.sweep) * float4x4(rotationX: aimPitch + cut.raise)
+        p.armR = p.torso * float4x4(translation: sp.shoulder) * float4x4(rotationX: aimPitch)
+        p.armL = p.torso * float4x4(translation: sp.shoulder * float3(-1, 1, 1)) * float4x4(rotationY: cut.sweep) * float4x4(rotationX: aimPitch + cut.raise)
+        if isSylvara { sylvaraWings(&p) }
         return p
     }
 
@@ -429,15 +460,20 @@ final class Mech {
         return float4x4(columns: (float4(x, 0), float4(y, 0), float4(z, 0), float4(a, 1)))
     }
 
-    /// Where the pilot looks out, and the muzzles, as posed: the first mech's cannon and rocket pod, or the ANVIL's right
-    /// fist and the middle of its right rocket box.
+    /// Where the pilot looks out, and the muzzles, as posed: the first mech's cannon and rocket pod, the ANVIL's right
+    /// fist and the middle of its right rocket box, SYLVARA's rifle.
     func cockpit(_ p: Pose) -> float3 { p.torso.transformPoint(spec.cockpit) }
-    func gunMuzzle(_ p: Pose) -> float3 { isAnvil ? fistMuzzle(p, 0) : p.armR.transformPoint(Mech.gunMuzzle) }
-    func rocketMuzzle(_ p: Pose) -> float3 { isAnvil ? podTube(p, 0, 4) : p.armL.transformPoint(Mech.rocketMuzzle) }
+    func gunMuzzle(_ p: Pose) -> float3 {
+        isAnvil ? fistMuzzle(p, 0) : isSylvara ? p.armR.transformPoint(Mech.sylvaraMuzzle) : p.armR.transformPoint(Mech.gunMuzzle)
+    }
+    func rocketMuzzle(_ p: Pose) -> float3 {
+        isAnvil ? podTube(p, 0, 4) : isSylvara ? p.armR.transformPoint(Mech.sylvaraMuzzle) : p.armL.transformPoint(Mech.rocketMuzzle)
+    }
 
     /// Its shape for bullets: capsules round the hull, the arms and each leg, as posed.
     func shapes(_ p: Pose) -> [(a: float3, b: float3, r: Float)] {
         if isAnvil { return anvilShapes(p) }
+        if isSylvara { return sylvaraShapes(p) }
         let k = Mech.size
         var out: [(float3, float3, Float)] = [
             (p.torso.transformPoint(float3(-0.75, 0.95, 0.05) * k), p.torso.transformPoint(float3(0.75, 0.95, 0.05) * k), 1.0 * k),
@@ -684,6 +720,9 @@ extension Game {
                 m.vel.z *= exp(-dt * 6)
                 m.firing = false
                 m.spin = Swift.max(0, m.spin - dt * 2)
+                m.aloft = false
+                m.thrust = false
+                m.chargeT = 0
                 let g = mechGround(m.pos)
                 if g < m.pos.y - 0.02 {
                     m.vel.y -= Body.gravity * dt
@@ -693,7 +732,7 @@ extension Game {
             }
             m.dashes = Swift.min(m.spec.dashCharges, m.dashes + dt / m.spec.dashRecharge)
             m.rocketCool = Swift.max(0, m.rocketCool - dt)
-            if m.isAnvil { anvilIdle(m, dt) } else if !m.firing { cool(m, dt) }
+            if m.isAnvil { anvilIdle(m, dt) } else if m.isSylvara { sylvaraIdle(m, dt) } else if !m.firing { cool(m, dt) }
         }
         // A pilot who has gone (died, left the game) leaves it standing empty.
         for m in mechs where m.pilot != nil {
@@ -738,7 +777,7 @@ extension Game {
         m.embarkT = Swift.min(1, m.embarkT + dt / sp.embarkTime)
         let ready = m.embarkT >= 1
         // Use again, once let go of, climbs out.
-        if cmd.use && !m.useHeld && ready && m.dashT <= 0 {
+        if cmd.use && !m.useHeld && ready && m.dashT <= 0 && !(m.isSylvara && m.pos.y > mechGround(m.pos) + 1) {
             leaveMech(s, m, ejected: false)
             s.useWasHeld = true
             return
@@ -751,15 +790,20 @@ extension Game {
         if length(wish) > 1 { wish = normalize(wish) }
         let running = cmd.sprint && cmd.forward > 0.3
         var target = wish * (running ? sp.runSpeed : sp.walkSpeed) * (ready ? 1 : 0)
+        // SYLVARA flies on Jump in place of dashing (`MechSylvara.swift`).
+        if m.isSylvara {
+            sylvaraFlight(s, m, cmd: cmd, wish: wish, running: running, ready: ready, dt: dt)
+            target = float2(m.vel.x, m.vel.z)
+        }
         // Jump dashes, the way it is going (or straight ahead), while there is a charge, with the thrusters bought.
-        if cmd.jump && !s.motion.jumpHeld && ready && m.features.contains(.boost) && m.dashes >= 1 && m.dashT <= 0 {
+        if !m.isSylvara && cmd.jump && !s.motion.jumpHeld && ready && m.features.contains(.boost) && m.dashes >= 1 && m.dashT <= 0 {
             m.dashes -= 1
             m.dashT = sp.dashTime
             m.dashDir = length(wish) > 0.1 ? normalize(wish) : fwd
             onSound?(.mechDash(m.pos + float3(0, Mech.size * 2, 0), own: s === player))
         }
         s.motion.jumpHeld = cmd.jump
-        if m.dashT > 0 {
+        if m.dashT > 0 && !m.isSylvara {
             m.dashT -= dt
             target = m.dashDir * sp.dashSpeed
         }
@@ -772,8 +816,11 @@ extension Game {
         m.vel.z = v.y
         moveMech(m, dt: dt)
 
-        // The legs walk the way it moves, turning to face that way (or away, walking backwards).
-        if m.speed > 0.6 {
+        // The legs walk the way it moves, turning to face that way (or away, walking backwards). In the air (SYLVARA)
+        // they hang, turning with the body.
+        if m.isSylvara && m.pos.y > mechGround(m.pos) + 0.8 {
+            m.legYaw += wrapAngle(m.yaw - m.legYaw) * Swift.min(1, dt * 3)
+        } else if m.speed > 0.6 {
             var moveYaw = atan2(-m.vel.x, -m.vel.z)
             if cos(wrapAngle(moveYaw - m.yaw)) < -0.2 { moveYaw += .pi }
             m.legYaw += wrapAngle(moveYaw - m.legYaw) * Swift.min(1, dt * 5)
@@ -794,7 +841,12 @@ extension Game {
         s.vel = m.vel
         s.onGround = true
         s.crouch = 0
-        s.scoped = false
+        // SYLVARA's scope: the sights key zooms its view in and out. No other mech has one.
+        if m.isSylvara {
+            if cmd.scopeToggle { s.scoped.toggle() }
+        } else {
+            s.scoped = false
+        }
 
         // Coming down on someone: they're under its foot.
         stomp(s, m, p)
@@ -802,6 +854,9 @@ extension Game {
         if m.isAnvil {
             // The plasma cannons and the shoulder rockets (`MechAnvil.swift`).
             anvilWeapons(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
+        } else if m.isSylvara {
+            // The charged rifle (`MechSylvara.swift`).
+            sylvaraWeapons(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
         } else {
             mechGuns(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
         }
@@ -946,13 +1001,23 @@ extension Game {
             m.pos.x = next.x
             m.pos.z = next.z
             let g = ground(m.pos)
-            if g >= m.pos.y - 0.05 {
+            // Onto the ground underfoot (not while thrusters lift it off it).
+            if g >= m.pos.y - 0.05 && !(m.aloft && m.vel.y > 0) {
                 m.pos.y = g
                 m.vel.y = 0
+            } else if g > m.pos.y {
+                m.pos.y = g
             }
         }
-        // Falling off something, or down a slope steeper than it walks.
         let g = ground(m.pos)
+        if m.aloft {
+            // Held up by its thrusters (SYLVARA): up or down as fast as they take it, never into what is overhead.
+            let next = m.pos + float3(0, m.vel.y * dt, 0)
+            if m.vel.y > 0 && blocked(next) { m.vel.y = 0 } else { m.pos.y = Swift.max(g, next.y) }
+            if m.pos.y <= g && m.vel.y < 0 { m.vel.y = 0 }
+            return
+        }
+        // Falling off something, or down a slope steeper than it walks (or out of the sky, its flight spent).
         if m.pos.y > g + 0.02 {
             m.vel.y -= Body.gravity * dt
             m.pos.y = Swift.max(g, m.pos.y + m.vel.y * dt)

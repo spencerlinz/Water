@@ -34,6 +34,7 @@ struct MechLook {
         switch kind {
         case .standard: return ["pelvis", "torso", "thigh", "shin", "foot", "arm_gun", "arm_rockets"]
         case .anvil: return ["pelvis", "hull", "thigh", "shin", "foot", "upper_arm", "fist", "pod"]
+        case .sylvara: return ["pelvis", "torso", "thigh", "shin", "foot", "arm_rifle", "arm_left", "wing_r", "wing_l"]
         }
     }
 
@@ -140,6 +141,10 @@ extension Presenter {
         }
         if m.isAnvil {
             addAnvil(f, m, p, put: put, right: right, up: up)
+            return
+        }
+        if m.isSylvara {
+            addSylvara(f, m, p, put: put, right: right, up: up)
             return
         }
         if let look = mechLook, let pelvis = look.parts["pelvis"], let torso = look.parts["torso"], let thigh = look.parts["thigh"],
@@ -319,6 +324,108 @@ extension Presenter {
                 addFlash(to: &f.particles, at: nozzle, size: 0.7 * k, right: right, up: up, color: float4(3, 5, 9, 0))
             }
         }
+    }
+
+    /// SYLVARA (`MechSylvara.swift`): its parts as posed, wings and all; while its rifle charges, the laser from the
+    /// emitter to where the shot will land, a glowing dot there and a ring the size of the blast round it, all pulsing
+    /// faster as the charge runs out, and the rifle's glow building at the muzzle; its jets while it flies; fire under it
+    /// as it falls from the sky.
+    private func addSylvara(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, put: (Model, float4x4) -> Void, right: float3, up: float3) {
+        let k = Mech.size
+        if let look = sylvaraLook, let pelvis = look.parts["pelvis"], let torso = look.parts["torso"], let thigh = look.parts["thigh"],
+           let shin = look.parts["shin"], let foot = look.parts["foot"], let rifle = look.parts["arm_rifle"], let left = look.parts["arm_left"],
+           let wingR = look.parts["wing_r"], let wingL = look.parts["wing_l"] {
+            put(pelvis.model, pelvis.matrix(p.pelvis))
+            put(torso.model, torso.matrix(p.torso))
+            for i in 0..<2 {
+                put(thigh.model, thigh.matrix(p.thigh[i]))
+                put(shin.model, shin.matrix(p.shin[i]))
+                put(foot.model, foot.matrix(p.foot[i]))
+            }
+            put(rifle.model, rifle.matrix(p.armR))
+            put(left.model, left.matrix(p.armL))
+            put(wingR.model, wingR.matrix(p.wing[0]))
+            put(wingL.model, wingL.matrix(p.wing[1]))
+        } else {
+            // The parts not made yet: blocks the size of them.
+            func block(_ frame: float4x4, _ centre: float3, _ size: float3) {
+                put(unitCube, frame * float4x4(translation: centre * k) * float4x4(scale: size * k) * float4x4(translation: float3(0, 0, -0.5)))
+            }
+            block(p.pelvis, float3(0, 0, 0), float3(1.0, 0.5, 0.8))
+            block(p.torso, float3(0, 1.0, 0), float3(1.3, 2.0, 1.0))
+            for i in 0..<2 {
+                block(p.thigh[i], float3(0, -0.6, 0), float3(0.45, 1.2, 0.5))
+                block(p.shin[i], float3(0, -0.62, 0), float3(0.4, 1.25, 0.45))
+                block(p.foot[i], float3(0, -0.13, -0.2), float3(0.5, 0.2, 1.2))
+                block(p.wing[i], float3(Float(1 - 2 * i) * 1.0, 0.3, 0), float3(2.0, 1.2, 0.1))
+            }
+            block(p.armR, float3(-0.5, -0.46, -2.0), float3(0.2, 0.25, 3.0))
+            block(p.armL, float3(0.5, -0.5, -0.8), float3(0.2, 0.2, 1.5))
+        }
+        // The charge: a laser for everyone to see, from the emitter to where the shot will land.
+        if m.chargeT > 0, let end = m.laserEnd {
+            let t = saturate(m.chargeT / Mech.chargeTime)
+            // Pulsing four times a second at first, sixteen at the end, and brighter as it goes.
+            let pulse = 0.6 + 0.4 * sin(f.time * (8 + 24 * t * t) * .pi)
+            let from = p.armR.transformPoint(Mech.sylvaraLaser)
+            let red = float4(9, 0.5, 0.35, 0) * (0.55 + 0.45 * t) * pulse
+            addBeamQuad(f, from: from, to: end, width: 0.045 + 0.04 * t, color: red)
+            addBeamQuad(f, from: from, to: end, width: 0.012, color: float4(9, 4, 3.5, 0) * pulse)
+            addFlash(to: &f.particles, at: end, size: 0.35 + 0.35 * t, right: right, up: up, color: float4(10, 0.8, 0.5, 0) * pulse)
+            f.lights.append(DynamicLight(position: end + float3(0, 0.5, 0), radius: 5, color: float3(6, 0.4, 0.3) * pulse))
+            // The blast's reach, on whatever it lands on: a ring of red points, turning.
+            let n = game.world.raycast(origin: end + float3(0, 0.6, 0), dir: float3(0, -1, 0), maxT: 1.4).map { _ in float3(0, 1, 0) }
+                ?? normalize(from - end)
+            let a = abs(n.y) > 0.9 ? float3(1, 0, 0) : normalize(cross(float3(0, 1, 0), n))
+            let b = cross(n, a)
+            for j in 0..<24 {
+                let ang = Float(j) / 24 * 2 * .pi + f.time * 0.8
+                let q = end + n * 0.08 + (a * cos(ang) + b * sin(ang)) * Mech.sniperBlast
+                addFlash(to: &f.particles, at: q, size: 0.1 + 0.06 * t, right: right, up: up, color: float4(7, 0.5, 0.35, 0) * pulse)
+            }
+            // The rifle gathering itself: blue light growing at the muzzle.
+            let muzzle = m.gunMuzzle(p)
+            addFlash(to: &f.particles, at: muzzle, size: (0.15 + 0.5 * t * t) * k, right: right, up: up, color: float4(1.2, 2.4, 6, 0) * (0.4 + 0.6 * t))
+        }
+        // Its jets: the two on its back and one down each calf, burning blue while it flies, long while it climbs.
+        if m.aloft || m.speed > m.spec.runSpeed + 2 {
+            let power: Float = m.thrust ? 1 : 0.55
+            let flicker = 0.85 + 0.15 * sin(f.time * 47)
+            let back = normalize(p.torso.transformDir(float3(0, -0.6, 1)))
+            for s: Float in [-1, 1] {
+                let nozzle = p.torso.transformPoint(float3(s * 0.17, 0.66, 0.78) * k)
+                addFlash(to: &f.particles, at: nozzle, size: 0.32 * k * power * flicker, right: right, up: up, color: float4(2, 4.5, 10, 0))
+                addFlash(to: &f.particles, at: nozzle + back * 0.6 * k * power, size: 0.22 * k * power, right: right, up: up, color: float4(0.8, 1.8, 5, 0))
+            }
+            for i in 0..<2 {
+                let jet = p.shin[i].transformPoint(float3(0, -1.02, 0.2) * k)
+                let down = normalize(p.shin[i].transformDir(float3(0, -1, 0)))
+                addFlash(to: &f.particles, at: jet, size: 0.2 * k * power * flicker, right: right, up: up, color: float4(2, 4.5, 10, 0))
+                addFlash(to: &f.particles, at: jet + down * 0.45 * k * power, size: 0.14 * k * power, right: right, up: up, color: float4(0.8, 1.8, 5, 0))
+            }
+            f.lights.append(DynamicLight(position: p.torso.transformPoint(float3(0, 0.3, 1.2) * k), radius: 18, color: float3(2, 4, 9) * power))
+        }
+        if !m.landed {
+            let under = m.shownPos + float3(0, -0.4, 0)
+            addFlash(to: &f.particles, at: under, size: 2.2 * k, right: right, up: up, color: float4(9, 5, 2, 0))
+            f.lights.append(DynamicLight(position: under, radius: 25, color: float3(12, 7, 3)))
+        }
+    }
+
+    /// A ribbon of light from one point to another, turned to face the eye.
+    private func addBeamQuad(_ f: RenderFrame, from a: float3, to b: float3, width: Float, color: float4) {
+        let d = b - a
+        let len = length(d)
+        guard len > 0.1 else { return }
+        var side = cross(d / len, f.eye - (a + b) * 0.5)
+        let l = length(side)
+        guard l > 1e-3 else { return }
+        side = side / l * width
+        func v(_ x: float3, _ u: Float, _ w: Float) -> ParticleVertex {
+            ParticleVertex(px: x.x, py: x.y, pz: x.z, u: u, v: w, mode: 1, r: color.x, g: color.y, b: color.z, a: color.w)
+        }
+        let va = v(a + side, 0, 0), vb = v(b + side, 1, 0), vc = v(b - side, 1, 1), vd = v(a - side, 0, 1)
+        f.particles.append(contentsOf: [va, vb, vc, va, vc, vd])
     }
 
     /// A plasma bolt: a white-hot core in a blue sheath, a streak of fading light behind it, and the light it throws on

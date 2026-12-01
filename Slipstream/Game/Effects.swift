@@ -34,6 +34,14 @@ final class Effects {
         var life: Float
     }
 
+    /// SYLVARA's shot (`MechSylvara.swift`): a bolt of blue-white light from the rifle to where it landed, fading.
+    struct Beam {
+        var a: float3
+        var b: float3
+        var life: Float
+        static let time: Float = 0.45
+    }
+
     struct Decal {
         var center: float3
         var right: float3
@@ -48,6 +56,7 @@ final class Effects {
 
     private(set) var particles: [Particle] = []
     private(set) var tracers: [Tracer] = []
+    private(set) var beams: [Beam] = []
     private(set) var decals: [Decal] = []
     private(set) var fires: [Fire] = []
     private(set) var pendingLights: [(DynamicLight, Float)] = []
@@ -58,6 +67,7 @@ final class Effects {
         fires.removeAll()
         particles.removeAll(keepingCapacity: true)
         tracers.removeAll(keepingCapacity: true)
+        beams.removeAll(keepingCapacity: true)
         decals.removeAll(keepingCapacity: true)
         lights.removeAll(keepingCapacity: true)
     }
@@ -84,6 +94,8 @@ final class Effects {
         }
         for t in tracers.indices { tracers[t].life -= dt }
         tracers.removeAll { $0.life <= 0 }
+        for k in beams.indices { beams[k].life -= dt }
+        beams.removeAll { $0.life <= 0 }
         for l in lights.indices { lights[l].life -= dt }
         lights.removeAll { $0.life <= 0 }
         updateFires(dt: dt)
@@ -212,6 +224,35 @@ final class Effects {
 
     func addLight(_ pos: float3, color: float3, radius: Float, life: Float) {
         lights.append((DynamicLight(position: pos, radius: radius, color: color), life, life))
+    }
+
+    func addBeam(from a: float3, to b: float3) {
+        if beams.count > 8 { beams.removeFirst() }
+        beams.append(Beam(a: a, b: b, life: Beam.time))
+        // Sparks of light hanging along it a moment, and the air lit round the muzzle.
+        let d = b - a
+        let n = Int(Swift.min(40, length(d) / 6))
+        for k in 0..<n {
+            let p = a + d * (Float(k) + randf(0, 1)) / Float(Swift.max(n, 1))
+            particles.append(Particle(pos: p, vel: float3(randf(-0.4, 0.4), randf(0, 0.6), randf(-0.4, 0.4)), life: randf(0.25, 0.6), maxLife: 0.6,
+                                      size: randf(0.08, 0.16), growth: 0.3, color: float4(1.2, 2.6, 6, 0), gravity: 0, drag: 2))
+        }
+    }
+
+    /// SYLVARA's rifle firing: a hard blue-white flash at the muzzle brake, a ring of smoke blown out of its ports.
+    func addSylvaraFlash(at p: float3) {
+        addLight(p, color: float3(6, 10, 18), radius: 24, life: 0.2)
+        for _ in 0..<4 {
+            particles.append(Particle(pos: p, vel: float3(randf(-1, 1), randf(-1, 1), randf(-1, 1)), life: randf(0.06, 0.12), maxLife: 0.12,
+                                      size: randf(0.9, 1.6), growth: 4, color: float4(3, 5.5, 11, 0), gravity: 0, drag: 8))
+        }
+        for k in 0..<14 {
+            let a = Float(k) / 14 * 2 * .pi
+            let d = float3(cos(a), sin(a) * 0.6 + 0.2, sin(a) * 0.3)
+            let shade = randf(0.2, 0.3)
+            particles.append(Particle(pos: p, vel: d * randf(3, 7), life: randf(0.6, 1.2), maxLife: 1.2,
+                                      size: randf(0.4, 0.8), growth: 1.6, color: float4(shade, shade, shade * 1.05, 0.4), gravity: -0.3, drag: 2.4))
+        }
     }
 
     func addTracer(from a: float3, to b: float3) {
@@ -476,6 +517,20 @@ final class Effects {
             side = side / l * 0.018
             let k = saturate(t.life / 0.05)
             quad(t.a + side, t.b + side, t.b - side, t.a - side, mode: 1, color: float4(6, 4.6, 2.4, 0) * k)
+        }
+        for t in beams {
+            let dir = t.b - t.a
+            let len = length(dir)
+            guard len > 0.1 else { continue }
+            let toEye = eye - (t.a + t.b) * 0.5
+            var side = cross(dir / len, toEye)
+            let l = length(side)
+            guard l > 1e-3 else { continue }
+            let k = saturate(t.life / Beam.time)
+            // A wide soft glow, and a white-hot core that thins as it fades.
+            side = side / l
+            quad(t.a + side * 0.32 * k, t.b + side * 0.32 * k, t.b - side * 0.32 * k, t.a - side * 0.32 * k, mode: 1, color: float4(1.2, 2.6, 7, 0) * k)
+            quad(t.a + side * 0.07, t.b + side * 0.07, t.b - side * 0.07, t.a - side * 0.07, mode: 1, color: float4(9, 11, 14, 0) * k * k)
         }
         for l in lights {
             var light = l.light

@@ -109,11 +109,12 @@ extension Game {
             x.health = UInt16(clamping: Int(m.health.rounded(.up)))
             x.dropT = m.dropT
             x.stride = m.stride
-            x.flags = (m.firing ? 1 : 0) | (m.overheated ? 2 : 0) | (m.punchSide == 1 ? 4 : 0)
+            x.flags = (m.firing ? 1 : 0) | (m.overheated ? 2 : 0) | (m.punchSide == 1 ? 4 : 0) | (m.aloft ? 8 : 0) | (m.thrust ? 16 : 0)
             x.kind = m.kind.rawValue
-            x.vent = UInt8(clamping: Int((m.venting * 50).rounded(.up)))
+            // SYLVARA's charge and fuel go where the ANVIL's vent and heat do.
+            x.vent = UInt8(clamping: Int(((m.isSylvara ? m.chargeT : m.venting) * 50).rounded(.up)))
             x.dashes = UInt8(clamping: Int(m.dashes * 100))
-            x.heat = UInt8(clamping: Int(m.heat * 255))
+            x.heat = UInt8(clamping: Int((m.isSylvara ? m.fuel : m.heat) * 255))
             x.embark = UInt8(clamping: Int(m.embarkT * 255))
             x.rocketCool = UInt8(clamping: Int(m.rocketCool * 20))
             x.features = m.features.rawValue
@@ -153,9 +154,23 @@ extension Game {
             m.firing = n.flags & 1 != 0
             m.overheated = n.flags & 2 != 0
             m.punchSide = n.flags & 4 != 0 ? 1 : 0
-            m.venting = Float(n.vent) / 50
             m.dashes = Float(n.dashes) / 100
-            m.heat = Float(n.heat) / 255
+            if m.isSylvara {
+                m.aloft = n.flags & 8 != 0
+                m.thrust = n.flags & 16 != 0
+                m.fuel = Float(n.heat) / 255
+                // The charge runs on here from where the host has it; a new one is heard starting.
+                let charge = Float(n.vent) / 50
+                if n.vent == 0 {
+                    m.chargeT = 0
+                } else if m.chargeT == 0 || abs(m.chargeT - charge) > 0.15 {
+                    if m.chargeT == 0 && charge < Mech.chargeTime * 0.5 { clientSylvaraCharge(m, you: player?.id ?? -1) }
+                    m.chargeT = charge
+                }
+            } else {
+                m.venting = Float(n.vent) / 50
+                m.heat = Float(n.heat) / 255
+            }
             m.embarkT = Float(n.embark) / 255
             m.rocketCool = Float(n.rocketCool) / 20
             m.features = Mech.Features(rawValue: n.features)
@@ -181,6 +196,11 @@ extension Game {
             if m.isAnvil {
                 m.venting = Swift.max(0, m.venting - dt)
                 anvilEffects(m, dt: dt)
+            }
+            if m.isSylvara {
+                if m.chargeT > 0 { m.chargeT = Swift.min(m.chargeT + dt, Mech.chargeTime - 0.001) }
+                m.rocketCool = Swift.max(0, m.rocketCool - dt)
+                sylvaraEffects(m, dt: dt)
             }
         }
         // What is in the air here is only to be seen: the host decides where it goes off.

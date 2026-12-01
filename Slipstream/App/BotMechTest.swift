@@ -266,6 +266,10 @@ enum BotMechTest {
         game.mechs.removeAll()
         for s in fighters { s.brain = nil }
         anvilBots(game: game, map: map, me: me, fighters: fighters, station: station, parking: parking, check: check)
+        // And SYLVARA (`BotMechTestSylvara.swift`).
+        game.mechs.removeAll()
+        for s in fighters { s.brain = nil }
+        sylvaraBots(game: game, map: map, me: me, fighters: fighters, station: station, parking: parking, check: check)
 
         // Buying back: the player, at a station, a squadmate who is out.
         for s in fighters { s.brain = nil }

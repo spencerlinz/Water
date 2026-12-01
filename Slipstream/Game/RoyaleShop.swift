@@ -46,6 +46,7 @@ enum RoyaleShopItem: Int, CaseIterable {
         switch self {
         case .mech, .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword: return .standard
         case .anvil, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch: return .anvil
+        case .sylvara: return .sylvara
         default: return nil
         }
     }
@@ -63,6 +64,8 @@ enum RoyaleShopItem: Int, CaseIterable {
     /// The ANVIL (`MechAnvil.swift`), dropped in front of the station as a mech is, and what it is bought a feature at a
     /// time: its armour, the plasma cannons in its fists, the rocket boxes on its shoulders, its thrusters and its punch.
     case anvil = 60, anvilArmor, anvilPlasma, anvilRockets, anvilBoost, anvilPunch
+    /// SYLVARA (`MechSylvara.swift`): bought whole, with nothing to add to it after.
+    case sylvara = 70
 
     static let platePrices = [0, 400, 900, 1600]
     static let rechargePrice = 300
@@ -223,14 +226,19 @@ extension Game {
             add(.antiMechSuit, "ANTI-MECH SUIT", Suit.price,
                 s.kit.suit ? "You're wearing it." : "1.5x speed, 3x jump, double jump, grapple. Uzi, rocket pistol and a laser katana (Q). Worn till death.", canBuySuit(s))
             let mine = ownMech(s) != nil || s.mechID != nil
-            // Both kinds while they have none; while theirs stands, only its own kind.
+            // Every kind while they have none; while theirs stands, only its own kind.
             let owned = ownMech(s)?.kind
-            if owned != .anvil {
+            if owned == nil || owned == .standard {
                 add(.mech, "MECH", Mech.price, mine ? "Yours is still standing." : "Walks, runs and crushes, its rotary cannon fitted; half armor. The rest after.", canBuyMech(s))
             }
-            if owned != .standard {
+            if owned == nil || owned == .anvil {
                 add(.anvil, Mech.Spec.anvil.name, Mech.Spec.anvil.price,
                     mine ? "Yours is still standing." : "Heavy and slow, its plasma fists fitted: armor to spare. Half armor; rockets and the rest after.", canBuyMech(s))
+            }
+            if owned == nil || owned == .sylvara {
+                add(.sylvara, Mech.Spec.sylvara.name, Mech.Spec.sylvara.price,
+                    mine ? "Yours is still standing." : "Flies, then drops. A sniper that charges 2 s behind a laser: a 5-yard blast. Fragile; bought whole, no upgrades.",
+                    canBuyMech(s))
             }
             let rockets = s.kit.ammo[AmmoType.rocket.rawValue]
             add(.rocketLauncher, "ROCKET LAUNCHER", WeaponDef.rocketLauncher.price,
@@ -263,8 +271,8 @@ extension Game {
             s.kit.consumables[Consumable.battery.rawValue] += 1
         case .frag:
             s.grenades += 1
-        case .mech, .anvil:
-            guard callMech(for: s, kind: row.item == .anvil ? .anvil : .standard) != nil else { return false }
+        case .mech, .anvil, .sylvara:
+            guard callMech(for: s, kind: row.item.mechKind ?? .standard) != nil else { return false }
         case .antiMechSuit:
             wearSuit(s)
         case .rocketLauncher, .grenadeLauncher:

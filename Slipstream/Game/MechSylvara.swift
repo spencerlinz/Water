@@ -1,0 +1,279 @@
+import Foundation
+import simd
+
+// SYLVARA: the third mech (`Tools/build_mech_sylvara.py`). Tall and slender, in pearl-white armour lit in blue, with
+// two great feathered wings on its back and a long sniper rifle held in both hands.
+//
+// It is bought whole: $16,000 at a station, everything fitted, nothing more to buy. It is the most fragile machine of
+// the three, with half the armour the first mech is dropped with (3,000). What it has instead:
+//  - It flies. Jump lifts it on its thrusters, its wings spreading; held, it climbs, let go, it glides slowly down, and
+//    Crouch drops it faster. The fuel lasts `flightTime` seconds of being up; when it runs out the thrusters cut and it
+//    falls. It fills again on the ground.
+//  - Its rifle charges for two seconds before each shot. While it charges, a laser runs from the rifle to where the
+//    shot will land, for everyone to see, with a ring on the ground the size of the blast: whoever is in it and doesn't
+//    move is hit. The shot lands where the laser was at the end: a blast five yards across (`sniperBlast`) that kills
+//    anyone on foot in it and hurts a mech badly. Then the rifle needs `sniperReload` seconds before it can charge again.
+//  - The sights key zooms its view four times.
+// It walks and runs as the first mech does, a little quicker, and stomps people the same.
+//
+// The host runs it; the others are told its fuel, charge and flight (`MechNet`, as the ANVIL's heat and vent), and
+// where each shot went (`NetEvent.sylvaraShot`). Each Mac traces the laser for itself.
+
+extension Mech {
+    // Flight: seconds of fuel, full; seconds on the ground to fill it from empty; how much it needs to lift off; how
+    // fast it climbs, glides down and drops on Crouch, and how quickly it gets to that; how fast it flies and turns;
+    // and how high over the ground under it it can go.
+    static let flightTime: Float = 7
+    static let flightRefill: Float = 8
+    static let takeoffFuel: Float = 0.25
+    static let climbSpeed: Float = 11
+    static let glideSink: Float = 2.5
+    static let diveSpeed: Float = 14
+    static let climbAccel: Float = 18
+    static let flySpeed: Float = 22
+    static let flyAccel: Float = 16
+    static let ceiling: Float = 60
+    // The rifle: seconds of charge, seconds before it charges again, how far it reaches, the blast (five yards across),
+    // and what it does to soldiers anywhere in it and to a mech.
+    static let chargeTime: Float = 2
+    static let sniperReload: Float = 2.5
+    static let sniperRange: Float = 600
+    static let sniperBlast: Float = 2.3
+    static let sniperDamage: Float = 1000
+    static let sniperVsMech: Float = 2200
+    static let sniperName = "SYLVARA rifle"
+    /// The view through the rifle's scope (the sights key): this many times closer.
+    static let sylvaraZoom: Float = 4
+
+    // Its body (`Assets/models/sylvara_parts.json`, at the parts' size times `size`): the rifle's muzzle and the laser's
+    // emitter from the right shoulder, and each wing's hinge on the torso (the right's; the left's is its mirror).
+    static let sylvaraMuzzle = float3(-0.5, -0.46, -3.5) * size
+    static let sylvaraLaser = float3(-0.5, -0.595, -2.32) * size
+    static let sylvaraWingRoot = float3(0.3, 1.25, 0.56) * size
+
+    /// The wings, as posed: spread straight out as they were built (`wings` 1) and beating slowly while it flies;
+    /// folded (0), swept back along its back and drooping.
+    func sylvaraWings(_ p: inout Pose) {
+        let fold = 1 - saturate(wings)
+        let beat = sin(flap) * 0.1 * saturate(wings)
+        for i in 0..<2 {
+            let s: Float = i == 0 ? 1 : -1
+            p.wing[i] = p.torso * float4x4(translation: Mech.sylvaraWingRoot * float3(s, 1, 1))
+                * float4x4(rotationY: -s * 1.35 * fold) * float4x4(rotationZ: -s * (0.95 * fold - beat))
+        }
+    }
+
+    /// SYLVARA's shape for bullets: capsules round the chest and head, the hips, each arm and the rifle, each wing and
+    /// each leg. Slimmer all round than the others.
+    func sylvaraShapes(_ p: Pose) -> [(a: float3, b: float3, r: Float)] {
+        let k = Mech.size
+        var out: [(float3, float3, Float)] = [
+            (p.torso.transformPoint(float3(-0.42, 1.0, 0.0) * k), p.torso.transformPoint(float3(0.42, 1.0, 0.0) * k), 0.62 * k),
+            (p.torso.transformPoint(float3(0, 1.75, -0.04) * k), p.torso.transformPoint(float3(0, 1.98, -0.04) * k), 0.2 * k),
+            (p.pelvis.transformPoint(float3(-0.32, 0.0, 0) * k), p.pelvis.transformPoint(float3(0.32, 0.0, 0) * k), 0.34 * k),
+            (p.armR.transformPoint(float3(0.05, -0.3, -0.2) * k), p.armR.transformPoint(float3(-0.45, -0.68, -1.05) * k), 0.17 * k),
+            (p.armR.transformPoint(float3(-0.5, -0.4, -0.6) * k), p.armR.transformPoint(Mech.sylvaraMuzzle), 0.15 * k),
+            (p.armL.transformPoint(float3(0, -0.3, -0.25) * k), p.armL.transformPoint(float3(0.9, -0.6, -1.5) * k), 0.17 * k),
+        ]
+        for i in 0..<2 {
+            let s: Float = i == 0 ? 1 : -1
+            out.append((p.wing[i].transformPoint(float3(s * 0.2, 0.1, 0.05) * k), p.wing[i].transformPoint(float3(s * 1.9, 0.6, 0.6) * k), 0.32 * k))
+            out.append((p.hip[i], p.knee[i], spec.thighR))
+            out.append((p.knee[i], p.ankle[i], spec.shinR))
+            let heel = p.ankle[i] + float3(0, -0.1, 0) * k
+            out.append((heel, heel + float3(-sin(legYaw), 0, -cos(legYaw)) * 0.6 * k, 0.18 * k))
+        }
+        return out
+    }
+}
+
+extension Mech.Spec {
+    /// SYLVARA: the dearest of the three and the frailest (half the first mech's armour as it is dropped, and no more to
+    /// buy), a little quicker on its feet, tall and narrow.
+    static let sylvara = Mech.Spec(
+        kind: .sylvara, name: "SYLVARA", price: 16000, maxHealth: 3000, baseHealth: 3000,
+        radius: 1.1 * Mech.size, height: 5.0 * Mech.size, walkSpeed: 13, runSpeed: 21, dashSpeed: 0, dashTime: 0, dashCharges: 0,
+        dashRecharge: 1, accel: 30, reach: 1.1 * Mech.size + 3, embarkTime: 0.9,
+        hipHeight: 2.58 * Mech.size, hipHalf: 0.45 * Mech.size, thigh: 1.2 * Mech.size, shin: 1.25 * Mech.size, ankle: 0.2 * Mech.size,
+        waist: 0.32 * Mech.size, shoulder: float3(0.72, 1.32, 0) * Mech.size, cockpit: float3(0, 1.5, -0.4) * Mech.size,
+        thighR: 0.27 * Mech.size, shinR: 0.22 * Mech.size, footR: 0.3 * Mech.size,
+        strideBase: 0.45, strideGain: 0.035, bob: 0.1, lean: 0.07, liftBase: 0.25, liftGain: 0.02, footOut: 0.03,
+        sway: 0, roll: 0, twist: 0, toeOut: 0, toeDip: 0, stompRadius: 1.5,
+        viewUp: 2.1 * Mech.size, viewSide: 1.1 * Mech.size, viewBack: 8.5 * Mech.size, parts: "sylvara_parts.json", shop: [])
+}
+
+extension Game {
+    // MARK: flight
+
+    /// Its pilot's input in the air: Jump lifts it off (with fuel enough) and, held, climbs; let go, it glides down,
+    /// faster on Crouch; it flies where they steer. Sets its velocity, all three ways. On the host.
+    func sylvaraFlight(_ s: Soldier, _ m: Mech, cmd: UserCmd, wish: float2, running: Bool, ready: Bool, dt: Float) {
+        let sp = m.spec
+        let g = mechGround(m.pos)
+        let height = m.pos.y - g
+        if !m.aloft && ready && cmd.jump && !s.motion.jumpHeld && m.fuel >= Mech.takeoffFuel {
+            m.aloft = true
+            m.vel.y = Swift.max(m.vel.y, 4)
+            onSound?(.mechDash(m.pos + float3(0, Mech.size * 2, 0), own: s === player))
+            m.jetT = 0
+        }
+        if m.aloft {
+            m.fuel -= dt / Mech.flightTime
+            if m.fuel <= 0 {
+                // Spent: the thrusters cut and it falls.
+                m.fuel = 0
+                m.aloft = false
+                onSound?(.vent(m.pos + float3(0, sp.hipHeight + sp.waist, 0)))
+            }
+        }
+        m.thrust = m.aloft && cmd.jump
+        // Across: flying, as fast as it flies; falling with nothing holding it up, it keeps going as it was.
+        let onGround = height < 0.05
+        var v = float2(m.vel.x, m.vel.z)
+        if m.aloft || onGround {
+            let target = wish * (m.aloft ? Mech.flySpeed : running ? sp.runSpeed : sp.walkSpeed) * (ready ? 1 : 0)
+            let dv = target - v
+            let most = (m.aloft ? Mech.flyAccel : sp.accel) * dt
+            v += length(dv) > most ? normalize(dv) * most : dv
+        }
+        m.vel.x = v.x
+        m.vel.z = v.y
+        guard m.aloft else { return }
+        // Up and down.
+        var want: Float = cmd.jump ? Mech.climbSpeed : cmd.crouch ? -Mech.diveSpeed : -Mech.glideSink
+        if height > Mech.ceiling { want = Swift.min(want, 0) }
+        let dv = want - m.vel.y
+        m.vel.y += simd_clamp(dv, -Mech.climbAccel * dt, Mech.climbAccel * dt)
+        // Settled back onto the ground with Jump let go: down, and walking again.
+        if onGround && !cmd.jump && m.vel.y <= 0 {
+            m.aloft = false
+            m.thrust = false
+            m.vel.y = 0
+        }
+    }
+
+    // MARK: the rifle
+
+    /// The fire key starts a charge (when the rifle is ready); two seconds later it fires, wherever the laser is then.
+    /// On the host.
+    func sylvaraWeapons(_ s: Soldier, _ m: Mech, cmd: UserCmd, pose p: Mech.Pose, ready: Bool, dt: Float) {
+        if m.chargeT > 0 {
+            m.chargeT += dt
+            if m.chargeT >= Mech.chargeTime {
+                m.chargeT = 0
+                m.rocketCool = Mech.sniperReload
+                fireSylvara(s, m, p)
+            }
+        } else if cmd.fire && ready && m.rocketCool <= 0 {
+            m.chargeT = dt
+            onSound?(.sniperCharge(m.gunMuzzle(p), own: s === player))
+        }
+        m.firing = m.chargeT > 0
+    }
+
+    /// Each step, piloted or not, on the host: the rifle reloads (`updateMechs`), fuel fills on the ground, and what is
+    /// only to be seen.
+    func sylvaraIdle(_ m: Mech, _ dt: Float) {
+        if !m.aloft && m.pos.y <= mechGround(m.pos) + 0.05 { m.fuel = Swift.min(1, m.fuel + dt / Mech.flightRefill) }
+        sylvaraEffects(m, dt: dt)
+    }
+
+    /// On every Mac: the wings spread as it flies and fold as it lands, beating slowly; the jets roar now and then while
+    /// they lift it; and where the laser falls while it charges.
+    func sylvaraEffects(_ m: Mech, dt: Float) {
+        m.wings += ((m.aloft ? 1 : 0) - m.wings) * Swift.min(1, dt * 3.5)
+        m.flap += dt * (m.thrust ? 6 : 2.2)
+        if m.flap > 1000 { m.flap -= 2 * .pi * 159 }
+        if m.aloft && m.thrust {
+            m.jetT -= dt
+            if m.jetT <= 0 {
+                m.jetT = 1.1
+                onSound?(.mechDash(m.shownPos + float3(0, m.spec.hipHeight, 0), own: m.pilot != nil && m.pilot == player?.id))
+            }
+        } else {
+            m.jetT = 0
+        }
+        m.laserEnd = m.chargeT > 0 && m.landed ? sylvaraTrace(m, pose(of: m)).point : nil
+    }
+
+    /// Where a shot from it would land now: from the muzzle toward where its pilot aims (`mechAim`), the first wall,
+    /// enemy on foot or other squad's mech in the way. What the laser shows, and where the shot goes.
+    func sylvaraTrace(_ m: Mech, _ p: Mech.Pose) -> (point: float3, dir: float3, wall: RayHit?) {
+        let muzzle = m.gunMuzzle(p)
+        let shooter = m.pilot.flatMap(soldier)
+        let dir = normalize(mechAim(m) - muzzle + float3(0, 1e-4, 0))
+        let wall = world.shotCast(origin: muzzle, dir: dir, maxT: Mech.sniperRange)
+        var best = wall?.t ?? Mech.sniperRange
+        var struck = wall
+        for t in soldiers where t.alive && t.mechID == nil && !t.kit.aboard && (shooter.map({ isEnemy(t, $0) }) ?? true) {
+            if let (d, _) = hitTest(t, origin: muzzle, dir: dir, maxT: best) {
+                best = d
+                struck = nil
+            }
+        }
+        for o in mechs where o !== m && o.landed && o.squad != m.squad {
+            if let d = mechHit(o, origin: muzzle, dir: dir, maxT: best) {
+                best = d
+                struck = nil
+            }
+        }
+        return (muzzle + dir * best, dir, struck)
+    }
+
+    /// The shot: down the laser to where it falls, and the blast there. On the host.
+    private func fireSylvara(_ s: Soldier, _ m: Mech, _ p: Mech.Pose) {
+        let trace = sylvaraTrace(m, p)
+        let muzzle = m.gunMuzzle(p)
+        presentSylvaraShot(from: muzzle, to: trace.point, mech: m, own: s === player)
+        onNetEvent?(.sylvaraShot(mech: UInt8(truncatingIfNeeded: m.id), from: muzzle, to: trace.point))
+        noiseEvents.append((muzzle, s.team, 0))
+        sylvaraBlast(at: trace.point, dir: trace.dir, wall: trace.wall, by: s)
+    }
+
+    /// The blast where a shot lands: the wall and cars there (as a mech rocket's), everyone on foot of another side in
+    /// it and in sight of it killed outright, and other squads' mechs badly hurt. On the host.
+    func sylvaraBlast(at p: float3, dir: float3, wall: RayHit?, by owner: Soldier) {
+        blastDestruction(at: p, wall: wall, kind: Projectile.Kind.mechRocket.rawValue, by: owner)
+        let R = Mech.sniperBlast
+        // Seen from just off what it struck, so the wall itself doesn't hide those standing at it.
+        let from = p - dir * 0.2
+        for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && isEnemy(v, owner) {
+            let exposed = [v.chest, v.headCenter, v.pos + float3(0, 0.3, 0)].filter { world.lineOfSight(from, $0) }
+            guard let d = exposed.map({ length($0 - p) }).min(), d < R else { continue }
+            var dmg = Mech.sniperDamage
+            hurtByMech(v, &dmg, by: owner, weapon: Mech.sniperName, headshot: false)
+        }
+        blastMechs(at: p, by: owner, radius: R, damage: Mech.sniperVsMech)
+    }
+
+    /// Everything you see and hear of a shot, on the host and on clients alike: the flash at the muzzle, the bolt of
+    /// light down to where it lands, the blast there, and the kick of it for anyone near either end.
+    func presentSylvaraShot(from a: float3, to b: float3, mech m: Mech?, own: Bool) {
+        effects.addBeam(from: a, to: b)
+        effects.addGrenadeBlast(at: b)
+        effects.addSylvaraFlash(at: a)
+        effects.addLight(b + float3(0, 1, 0), color: float3(5, 9, 16), radius: 18, life: 0.4)
+        if let ground = world.raycast(origin: b + float3(0, 0.3, 0), dir: float3(0, -1, 0), maxT: 1.2) {
+            effects.addScorch(at: ground.position, normal: ground.normal)
+        }
+        onSound?(.sniperShot(a, own: own))
+        onSound?(.explosion(b))
+        if let m { m.chargeT = 0; m.laserEnd = nil }
+        if let me = player, me.alive {
+            let near = Swift.max(saturate(1 - length(me.pos - b) / 30), own ? 0.35 : 0)
+            shake = Swift.max(shake, near * 0.8)
+        }
+    }
+
+    /// On a client: a shot the host fired.
+    func clientSylvaraShot(mech id: Int, from a: float3, to b: float3, you: Int) {
+        let m = mechs.first { $0.id & 255 == id }
+        presentSylvaraShot(from: a, to: b, mech: m, own: m?.pilot == you)
+        if let m { m.rocketCool = Mech.sniperReload }
+    }
+
+    /// On a client, when the host says a SYLVARA has begun to charge: the whine of it.
+    func clientSylvaraCharge(_ m: Mech, you: Int) {
+        onSound?(.sniperCharge(m.gunMuzzle(pose(of: m)), own: m.pilot == you))
+    }
+}

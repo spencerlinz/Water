@@ -209,6 +209,24 @@ to a mech), so they have to be led. Firing non-stop overheats them in about 4 s;
 Reload vents early. Bolts set cars alight, and three to one spot melt a hole through a wall. A salvo is six rockets,
 three from each box, reloading in 9 s. A third of the bots save up for an ANVIL.
 
+**SYLVARA** (`Game/MechSylvara.swift`, model by `Tools/build_mech_sylvara.py`): the third mech, a tall, slender winged
+sniper in pearl-white armour lit in blue, with swept-back fins on its helmet and a long rifle held in both hands. It
+is $16,000 and comes whole: nothing more to buy, and no more armour than it comes with, 3,000, half what the first
+mech is dropped with. What it has instead:
+
+- **It flies.** Jump lifts it off (it needs a quarter of its fuel to), its wings spreading; held, it climbs at 11 m/s;
+  let go, it glides slowly down; Crouch dives. It flies at 22 m/s, up to 60 m over the ground under it. Seven seconds
+  of being up and the fuel is gone: the thrusters cut and it drops. The fuel fills again on the ground, in 8 s from
+  empty. It can't be climbed out of in the air.
+- **Its rifle charges for two seconds before each shot.** Fire starts the charge; a red laser runs from the rifle to
+  where the shot will land, for everyone to see, pulsing faster as the charge runs out, with a ring on the ground the
+  size of the blast. Anyone on foot the laser falls by sees TARGETED - MOVE! The shot lands where the laser is at the
+  end: a blast 5 yards (4.6 m) across that kills anyone on foot in it, shield and all, and does 2,200 to a mech. Then
+  2.5 s to reload. The scope (the sights key) zooms the view 4x.
+
+It walks at 13 m/s and runs at 21. A sixth of the bots save up for one; in it they keep their distance and put the laser
+at their target's feet.
+
 **The katana** (`Game/Katana.swift`, model by `Tools/build_katana.py`, after an officer's sword of the 1930s and 40s:
 a deep curve from cap to point, brass fittings, olive cord over cream diamonds, a thin blue laser lit along its edge).
 In the anti-mech suit, Q puts both guns away and draws it two-handed; Q again puts it back. The grapple moves to V in
@@ -643,6 +661,7 @@ None of these opens a window.
 | `Slipstream --barrel-shots <dir>` | A plain barrel on Saltline close up, shot with real rounds: standing, dented with its holes, tipping over from a FAL round high on it, on its side, rolled by a round across it; and a red barrel with two rounds in it |
 | `Slipstream --fal-shots <dir>` | The FAL from the hip, aimed, scoped, firing and reloading in first person, carried and aimed in third person, on the ground, and its scope at a buy station |
 | `Slipstream --anvil-shots <dir>` | The ANVIL dropping, beside the first mech, from all sides, walking and running (with frame strips), its plasma, rockets and punch, and a wall melted through |
+| `Slipstream --sylvara-shots <dir>` | SYLVARA at a station, beside the first mech, from all sides and close, the pilot's view and scope, walking (a frame strip), lifting off and flying, its laser on someone from the side, the cockpit and their own eyes, and the shot landing |
 | `Slipstream --revive-test` | Knockdowns and revives: knocked down rather than killed while a squadmate stands, crawling, no shooting, bleeding and being shot while down, a revive that takes 5 s of Use and restarts if let go, bleeding out, the squad going out with its last one standing, and the 100-player squad layout. Also that plates are full when found and a swapped-out plate keeps its charge |
 | `Slipstream --gunfire-test [--wav <dir>]` | Gunfire in a busy royale, rendered offline: that a shot is heard first and louder (in its highs) by the ear nearer it, alone and in the middle of fights at 20 m to 2 km; that the battle comes in distinct shots rather than a roar; and that far fights sit well under a near one. `--wav` writes the renders to listen to |
 | `Slipstream --move-test` | Scripted movement on the Proving Ground: measures speeds, distances and heights for every move at 30, 60 and 144 Hz, and fails if any is out of range |

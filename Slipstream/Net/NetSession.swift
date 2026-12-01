@@ -1666,6 +1666,8 @@ extension Game {
             presentPlasmaHit(at: pos, normal: normal)
         case let .mechPunch(id, pos):
             presentPunch(at: pos, mech: mechs.first { $0.id & 255 == Int(id) })
+        case let .sylvaraShot(id, from, to):
+            clientSylvaraShot(mech: Int(id), from: from, to: to, you: you)
         case let .melee(id, swing):
             // The player's own slashes are already under way here.
             if Int(id) != you, let s = soldier(id), s.alive { showSlash(s, code: swing) }

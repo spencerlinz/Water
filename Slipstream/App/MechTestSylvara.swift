@@ -1,0 +1,342 @@
+import Foundation
+import simd
+
+/// `--mech-test`, SYLVARA (`MechSylvara.swift`): its state and its shot cross the network and a client takes them in;
+/// its parts file agrees with the game's numbers; a station sells it beside the other two for $16,000, whole, with
+/// nothing more to buy; it has half the armour the first mech is dropped with; it walks; it flies on Jump, climbing
+/// while it is held, its wings out and its legs hanging, and can't be climbed out of up there; its fuel runs out after
+/// `flightTime` seconds and it drops to the ground, where the fuel fills again; its rifle charges for two seconds with
+/// the laser on where the shot will land, then fires there; the blast (five yards across) kills those on foot in it,
+/// not those outside it, and someone who moves out of the laser's way while it charges lives; it reloads; it hurts a
+/// mech badly; its sights key zooms; and wrecked, it throws its pilot clear.
+extension MechTest {
+    static func sylvaraChecks(game: Game, map: GameMap, me: Soldier, fighters: [Soldier], station: BuyStation, check: (String, Bool, String) -> Void) {
+        let dt: Float = 1 / 60
+        let k = Mech.size
+        func put(_ s: Soldier, _ p: float3) {
+            s.pos = float3(p.x, map.world.groundHeight(at: p + float3(0, 2, 0), radius: 0.2), p.z)
+            s.vel = .zero
+            s.kit.aboard = false
+            s.onGround = true
+            s.motion = Motion()
+        }
+        func step(_ seconds: Float, cmd: UserCmd? = nil) {
+            for _ in 0..<Int((seconds / dt).rounded()) { game.update(dt: dt, playerCmd: cmd ?? UserCmd(yaw: me.yaw, pitch: me.pitch)) }
+        }
+        func revive(_ s: Soldier) {
+            s.alive = true
+            s.health = 100
+            s.kit = RoyaleKit()
+        }
+
+        // MARK: the network
+
+        do {
+            var n = MechNet()
+            n.id = 11; n.kind = Mech.Kind.sylvara.rawValue; n.vent = 60; n.flags = 1 | 8 | 16; n.heat = 100; n.rocketCool = 30
+            n.features = Mech.Features([.cannon, .boost]).rawValue
+            var w = ByteWriter(kind: .snapshot)
+            n.encode(&w)
+            var r = ByteReader(w.data)
+            _ = (r.u32(), r.u8(), r.u8())
+            check("SYLVARA's kind, charge, fuel and flight cross the network in a mech's state", MechNet(&r) == n && r.ok && NetProtocol.version >= 53, "")
+            let e = NetEvent.sylvaraShot(mech: 11, from: float3(1, 20, 3), to: float3(-40, 2, -300))
+            var ew = ByteWriter(kind: .snapshot)
+            let head = ew.count
+            e.encode(&ew)
+            let tag = ew.data[ew.data.startIndex + head]
+            var er = ByteReader(ew.data)
+            _ = (er.u32(), er.u8(), er.u8())
+            check("and its shot, as event 74", NetEvent(&er) == e && er.remaining == 0 && tag == 74, "tag \(tag)")
+        }
+
+        // MARK: its parts
+
+        if let parts = MechLook.manifest(.sylvara) {
+            let s = Mech.Spec.sylvara
+            func near(_ a: float3?, _ b: float3) -> Bool { a.map { length($0 - b / k) < 1e-3 } ?? false }
+            let have = MechLook.needed(.sylvara).allSatisfy { parts[$0] != nil }
+            let joints = near(parts["pelvis"]?.points["hipR"], float3(s.hipHalf, 0, 0)) && near(parts["pelvis"]?.points["waist"], float3(0, s.waist, 0))
+                && near(parts["torso"]?.points["shoulderR"], s.shoulder) && near(parts["torso"]?.points["eye"], s.cockpit)
+                && near(parts["torso"]?.points["wingR"], Mech.sylvaraWingRoot) && near(parts["thigh"]?.points["knee"], float3(0, -s.thigh, 0))
+                && near(parts["shin"]?.points["ankle"], float3(0, -s.shin, 0)) && near(parts["foot"]?.points["sole"], float3(0, -s.ankle, 0))
+                && near(parts["arm_rifle"]?.points["muzzle"], Mech.sylvaraMuzzle) && near(parts["arm_rifle"]?.points["laser"], Mech.sylvaraLaser)
+            check("SYLVARA's parts are all made, and their joints, muzzle and laser are where the game poses them", have && joints, "\(parts.count) parts")
+        } else {
+            check("SYLVARA's parts file is there", false, "")
+        }
+
+        // MARK: buying
+
+        guard let r = game.royale else { return }
+        game.mechs.removeAll()
+        game.projectiles.removeAll()
+        for s in game.soldiers where s.npc { s.alive = false }
+        revive(me)
+        me.mechID = nil
+        put(me, station.pos + float3(sin(station.yaw), 0, cos(station.yaw)) * 1.5)
+        me.money = 0
+        let rows = game.royaleShop(for: me)
+        check("a station sells SYLVARA beside the other two, for $16,000", rows.contains { $0.item == .mech } && rows.contains { $0.item == .anvil }
+              && rows.contains { $0.item == .sylvara && $0.price == 16000 && $0.code == 70 },
+              rows.filter { $0.item.mechKind != nil }.map { "\($0.name) $\($0.price)" }.joined(separator: ", "))
+        me.money = 15999
+        check("not to someone without the money", !game.royaleBuy(RoyaleShopItem.sylvara.rawValue, me) && game.mechs.isEmpty, "")
+        me.money = 16500
+        guard game.royaleBuy(RoyaleShopItem.sylvara.rawValue, me), let m = game.mechs.first, m.isSylvara else {
+            check("with the money, a SYLVARA is sold at a station", false, "")
+            return
+        }
+        check("with the money, a SYLVARA is sold at a station, and comes down where it was called", me.money == 500 && m.owner == me.id && m.dropT > 0, "")
+        me.money = 50000
+        let owned = game.royaleShop(for: me)
+        check("it comes whole: while it stands, the station has nothing more to sell for it, nor another mech",
+              !owned.contains { $0.item.mechFeature != nil } && !owned.contains { $0.item == .mech || $0.item == .anvil }
+                && owned.first { $0.item == .sylvara }?.available == false && !game.royaleBuy(RoyaleShopItem.mechArmor.rawValue, me),
+              owned.filter { $0.item.mechKind != nil }.map(\.name).joined(separator: ", "))
+        step(Mech.dropTime + 0.3)
+
+        // MARK: climbing in
+
+        put(me, m.pos + float3(cos(m.yaw), 0, -sin(m.yaw)) * (m.spec.radius + 1.5))
+        var use = UserCmd(yaw: me.yaw, pitch: 0)
+        use.use = true
+        step(0.1, cmd: use)
+        step(0.1)
+        check("Use beside it climbs in", me.mechID == m.id && m.pilot == me.id, "")
+        step(m.spec.embarkTime)
+        check("it has half the armor the first mech is dropped with (3,000), and its rifle and wings", m.health == Mech.baseHealth / 2
+              && m.maxHealth == 3000 && m.features == [.cannon, .boost], "health \(Int(m.health)) of \(Int(m.maxHealth))")
+
+        // Open ground in front of it, to walk, fly and shoot over.
+        let ground0 = game.mechGround(m.pos)
+        var walk = UserCmd(yaw: m.yaw, pitch: 0)
+        walk.forward = 1
+        step(2, cmd: walk)
+        check("it walks, a little quicker than the first mech", m.speed > Mech.walkSpeed && m.speed <= m.spec.walkSpeed + 0.5,
+              String(format: "%.1f m/s", m.speed))
+        step(1)
+
+        // MARK: flight
+
+        let startY = m.pos.y
+        var climb = UserCmd(yaw: m.yaw, pitch: 0)
+        climb.jump = true
+        let liftedAt = game.time
+        step(3, cmd: climb)
+        let p = game.pose(of: m)
+        let footUp = Swift.min(p.ankle[0].y, p.ankle[1].y) - game.mechGround(m.pos)
+        check("Jump lifts it off, and held, it climbs, its wings spread and its legs hanging",
+              m.aloft && m.pos.y - startY > 18 && m.wings > 0.8 && footUp > 15 && m.fuel < 1 - 2.5 / Mech.flightTime,
+              String(format: "%.0f m up, wings %.2f, feet %.0f m off the ground, fuel %.2f", m.pos.y - startY, m.wings, footUp, m.fuel))
+        step(0.1, cmd: use)
+        step(0.1, cmd: climb)
+        check("it can't be climbed out of in the air", me.mechID == m.id, "")
+        // Let go: it stops climbing, then glides slowly down.
+        step(1)
+        let glideFrom = m.pos.y
+        step(1)
+        check("let go, it glides slowly down", m.aloft && glideFrom - m.pos.y > 1.5 && glideFrom - m.pos.y < 4, String(format: "%.1f m down in a second", glideFrom - m.pos.y))
+        // Held up till the fuel is gone: then it falls.
+        var cut = false
+        while game.time - liftedAt < 12 && !cut {
+            game.update(dt: dt, playerCmd: climb)
+            cut = !m.aloft
+        }
+        let flewFor = game.time - liftedAt
+        check("its fuel runs out after \(Int(Mech.flightTime)) seconds up, and its thrusters cut", cut && abs(flewFor - Mech.flightTime) < 0.1 && m.fuel == 0,
+              String(format: "after %.2f s", flewFor))
+        var fastest: Float = 0, fell: Float = 0
+        while fell < 12 && m.pos.y > game.mechGround(m.pos) + 0.05 {
+            game.update(dt: dt, playerCmd: climb)
+            fell += dt
+            fastest = Swift.min(fastest, m.vel.y)
+        }
+        check("and it drops to the ground, Jump or not", m.pos.y <= game.mechGround(m.pos) + 0.05 && fastest < -15 && !m.aloft && me.alive,
+              String(format: "%.1f s falling, %.0f m/s at the fastest", fell, -fastest))
+        step(0.1)
+        step(0.4, cmd: climb)
+        check("on the ground with no fuel, it can't lift off", !m.aloft, String(format: "fuel %.2f", m.fuel))
+        step(Mech.flightRefill * 0.5)
+        check("the fuel fills again on the ground", m.fuel > 0.45 && m.fuel < 0.65, String(format: "%.2f after %.0f s", m.fuel, Mech.flightRefill * 0.5))
+        step(0.1, cmd: climb)
+        check("and with enough, it lifts off again", m.aloft, "")
+        var dive = UserCmd(yaw: m.yaw, pitch: 0)
+        dive.crouch = true
+        step(3, cmd: dive)
+        check("Crouch brings it down, and it lands and walks again", !m.aloft && m.pos.y <= game.mechGround(m.pos) + 0.05, "")
+        m.fuel = 1
+        _ = ground0
+
+        // MARK: the rifle
+
+        func aimAt(_ point: float3) -> UserCmd {
+            let a = Mech.aim(at: point, from: m, yaw: m.yaw)
+            return UserCmd(yaw: a.yaw, pitch: a.pitch)
+        }
+        // Open, level ground 60 m in front.
+        let ahead = viewForward(yaw: m.yaw, pitch: 0)
+        let across = float3(cos(m.yaw), 0, -sin(m.yaw))
+        var spot: float3?
+        for d: Float in [60, 50, 70, 40, 80, 35] where spot == nil {
+            for turn: Float in [0, 0.3, -0.3, 0.6, -0.6, 1, -1, 1.5, -1.5, 2.2, -2.2, 3] {
+                let dir = normalize(ahead * cos(turn) + across * sin(turn))
+                let q = m.pos + dir * d
+                let g = map.world.groundHeight(at: q + float3(0, 3, 0), radius: 0.3)
+                let flat = [float3(1, 0, 0), float3(-1, 0, 0), float3(0, 0, 1), float3(0, 0, -1)].allSatisfy { o in
+                    abs(map.world.groundHeight(at: q + o * 6 + float3(0, 3, 0), radius: 0.3) - g) < 0.6
+                }
+                let pivot = Mech.viewPivot(of: m, yaw: atan2(-dir.x, -dir.z))
+                if flat && abs(g - m.pos.y) < 4 && map.world.lineOfSight(pivot, float3(q.x, g + 0.2, q.z))
+                    && map.world.lineOfSight(m.gunMuzzle(game.pose(of: m)), float3(q.x, g + 0.2, q.z)) {
+                    spot = float3(q.x, g, q.z)
+                    break
+                }
+            }
+        }
+        guard let at = spot else {
+            check("open ground in front of SYLVARA to shoot at", false, "")
+            return
+        }
+        let foes = fighters.filter { $0 !== me && $0.squad != me.squad }
+        guard foes.count >= 3 else { check("three enemies to shoot at", false, ""); return }
+        let (inside, outside, mover) = (foes[0], foes[1], foes[2])
+        for v in [inside, outside, mover] { revive(v); v.brain = nil; v.kit.plate = 3; v.kit.shield = 75 }
+        // Turn to face it first, then the charge. Where its laser falls (on whatever the middle of the view meets there:
+        // the ground as it is drawn, a kerb) is the mark.
+        step(1, cmd: aimAt(at))
+        let mark = game.sylvaraTrace(m, game.pose(of: m)).point
+        check("aimed at a spot, its laser falls on it", length(mark - at) < 4, String(format: "%.2f m off", length(mark - at)))
+        let side = normalize(cross(float3(0, 1, 0), normalize(at - m.pos)))
+        put(inside, mark + side * 1.4)
+        put(outside, mark + side * 4.2)
+        put(mover, float3(0, -60, 0))
+        mover.alive = false
+        var fire = aimAt(at)
+        fire.fire = true
+        game.update(dt: dt, playerCmd: fire)
+        let started = m.chargeT > 0
+        var laserOn = 0, firedAt: Float = -1
+        var lastLaser: float3?, landed: float3?
+        var t: Float = dt
+        let reloadBefore = m.rocketCool
+        while t < 2.6 {
+            game.update(dt: dt, playerCmd: aimAt(at))
+            t += dt
+            if m.chargeT > 0, let e = m.laserEnd {
+                laserOn += 1
+                lastLaser = e
+            }
+            if firedAt < 0 && m.rocketCool > reloadBefore {
+                firedAt = t
+                landed = game.effects.beams.last?.b
+            }
+        }
+        let laserToShot = lastLaser.flatMap { a in landed.map { length(a - $0) } } ?? 99
+        check("Fire starts a two-second charge, its laser on where the shot lands", started && laserOn > Int(1.8 / dt) && laserToShot < 0.3
+              && length((landed ?? .zero) - mark) < 0.5, String(format: "laser on %d frames; the shot landed %.2f m from where the laser last was",
+                                                                laserOn, laserToShot))
+        check("and it fires at the end of the charge, not before", abs(firedAt - Mech.chargeTime) < 0.05, String(format: "after %.2f s", firedAt))
+        check("the blast kills whoever is in it, shield and all", !inside.alive || inside.kit.downed, String(format: "health %.0f", inside.health))
+        check("and no one outside it: it is five yards across", outside.alive && !outside.kit.downed && outside.health == 100 && outside.kit.shield == 75,
+              String(format: "health %.0f, shield %.0f", outside.health, outside.kit.shield))
+        // Right after, the trigger held: not until it has reloaded.
+        var hold = aimAt(at)
+        hold.fire = true
+        game.update(dt: dt, playerCmd: hold)
+        let early = m.chargeT > 0
+        var waited: Float = dt
+        while m.chargeT <= 0 && waited < 5 {
+            game.update(dt: dt, playerCmd: hold)
+            waited += dt
+        }
+        let sinceShot = waited + (t - firedAt)
+        check("it reloads before it can charge again", !early && abs(sinceShot - Mech.sniperReload) < 0.1,
+              String(format: "charging again %.2f s after the shot", sinceShot))
+        // Someone standing where the laser falls who moves away while it charges lives.
+        revive(mover)
+        put(mover, mark)
+        while m.chargeT > 0 && m.chargeT < 1 { game.update(dt: dt, playerCmd: aimAt(at)) }
+        put(mover, mark + side * 7)
+        while m.chargeT > 0 { game.update(dt: dt, playerCmd: aimAt(at)) }
+        step(0.2, cmd: aimAt(at))
+        check("someone who moves out of the laser's way while it charges lives", mover.alive && !mover.kit.downed && mover.health == 100,
+              String(format: "health %.0f", mover.health))
+        for v in [inside, outside, mover] { v.alive = false; v.kit = RoyaleKit() }
+        step(Mech.sniperReload)
+
+        // MARK: at a mech
+
+        let rival = foes.count > 3 ? foes[3] : foes[0]
+        revive(rival)
+        let theirs = Mech(id: 89, owner: rival.id, squad: rival.squad, at: at, yaw: m.yaw + .pi)
+        theirs.dropT = 0
+        theirs.pos.y = game.mechGround(theirs.pos + float3(0, 3, 0))
+        game.mechs.append(theirs)
+        put(rival, theirs.pos)
+        game.boardMech(rival, theirs)
+        theirs.embarkT = 1
+        let hull = theirs.health
+        let chest = theirs.pos + float3(0, Mech.hipHeight + Mech.waist + 0.9 * k, 0)
+        var shoot = aimAt(chest)
+        shoot.fire = true
+        game.update(dt: dt, playerCmd: shoot)
+        step(Mech.chargeTime + 0.1, cmd: aimAt(chest))
+        check("a shot into another mech hurts it badly", hull - theirs.health > Mech.sniperVsMech * 0.8, String(format: "hull %.0f to %.0f", hull, theirs.health))
+        game.mechs.removeAll { $0 === theirs }
+        rival.mechID = nil
+        rival.alive = false
+
+        step(Mech.sniperReload)
+
+        // MARK: the scope
+
+        var scope = UserCmd(yaw: m.yaw, pitch: 0)
+        scope.scopeToggle = true
+        game.update(dt: dt, playerCmd: scope)
+        let zoomed = me.scoped
+        game.update(dt: dt, playerCmd: UserCmd(yaw: m.yaw, pitch: 0))
+        game.update(dt: dt, playerCmd: scope)
+        check("its sights key zooms the view in, and out again", zoomed && !me.scoped, "")
+
+        // MARK: the client's view of it
+
+        do {
+            var up = UserCmd(yaw: m.yaw, pitch: 0)
+            up.jump = true
+            step(1, cmd: up)
+            var charge = up
+            charge.fire = true
+            game.update(dt: dt, playerCmd: charge)
+            step(0.5, cmd: up)
+            let saved = game.role
+            let net = game.royaleNet()?.mechs ?? []
+            let hostMech = m
+            game.mechs.removeAll()
+            game.role = .client
+            game.applyMechNet(net)
+            let c = game.mechs.first
+            check("a client takes it in as SYLVARA, flying and charging as the host has it", c?.isSylvara == true && c?.aloft == true
+                  && c?.thrust == true && abs((c?.fuel ?? 0) - hostMech.fuel) < 0.01 && abs((c?.chargeT ?? 0) - hostMech.chargeT) < 0.03,
+                  String(format: "charge %.2f / %.2f", c?.chargeT ?? -1, hostMech.chargeT))
+            game.clientStepMechs(dt: 0.2)
+            let runsOn = (c?.chargeT ?? 0) > hostMech.chargeT + 0.15 && c?.laserEnd != nil
+            if let c { game.applyNetEvent(.sylvaraShot(mech: UInt8(c.id & 255), from: c.pos + float3(0, 12, 0), to: at), you: -1) }
+            check("and its charge runs on there, the laser drawn, until the host says it fired", runsOn && c?.chargeT == 0 && (c?.rocketCool ?? 0) > 0, "")
+            game.mechs = [hostMech]
+            game.role = saved
+            me.mechID = hostMech.id
+            step(Mech.chargeTime)
+        }
+
+        // MARK: wrecked
+
+        var land = UserCmd(yaw: m.yaw, pitch: 0)
+        land.crouch = true
+        step(3, cmd: land)
+        game.damageMech(m, m.health + 1, by: nil, at: m.pos + float3(0, 3, 0))
+        check("wrecked, it blows up and throws its pilot clear", game.mechs.isEmpty && me.mechID == nil && me.alive, "")
+        step(4)
+        check("and they may buy another", game.canBuyMech(me) && r.phase == .live, "")
+    }
+}

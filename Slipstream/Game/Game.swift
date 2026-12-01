@@ -70,6 +70,9 @@ enum GameSound {
     case mechCannon(float3, own: Bool)
     case plasmaHit(float3)
     case vent(float3)
+    /// SYLVARA's rifle (`MechSylvara.swift`): the two seconds of its charge, and the shot.
+    case sniperCharge(float3, own: Bool)
+    case sniperShot(float3, own: Bool)
     /// The knife: its cut through the air, and what it meets (`Knife.swift`).
     case knife(KnifeSound, float3, own: Bool)
 }

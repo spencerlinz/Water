@@ -79,6 +79,7 @@ extension HUD {
             }
         }
         if p.alive && !p.kit.aboard {
+            drawSylvaraWarning(ui, p)
             drawAimedMate(ui, p)
             drawMoney(ui, p)
             if game.royaleCanBuy(p) && !showBuy {
@@ -487,7 +488,8 @@ extension HUD {
         ui.rect(x, y, 600, 82, dim)
         let frac = saturate(m.health / m.maxHealth)
         let hull = frac > 0.35 ? float4(1, 0.78, 0.3, 1) : float4(1, 0.35, 0.25, 0.75 + 0.25 * sin(pulse * 8))
-        let armored = m.features.contains(.armor)
+        // SYLVARA comes with all the armour it will ever have.
+        let armored = m.features.contains(.armor) || m.spec.shop.isEmpty
         ui.text(armored ? m.spec.name : "\(m.spec.name)  -  HALF ARMOR", x + 14, y + 8, size: 16, color: float4(1, 1, 1, 0.7))
         ui.text("\(Int(m.health.rounded(.up)))", x + 586, y + 4, size: 22, color: hull, align: .right)
         // The bar is the whole of what it could have: without the armour bought, half of it is hollow.
@@ -509,6 +511,23 @@ extension HUD {
                 ui.text("BUY AT A STATION", sx, y + 66, size: 9, color: float4(1, 1, 1, 0.3))
             }
         }
+        if m.isSylvara {
+            // Flight's fuel (red while too little to lift off), the rifle (charging, reloading, ready), the scope.
+            let low = !m.aloft && m.fuel < Mech.takeoffFuel
+            slot(0, .boost, inputName(.jump), m.aloft ? (m.fuel < 0.2 ? "FLY  -  LOW" : "FLYING") : "FLY", m.fuel, low || (m.aloft && m.fuel < 0.2))
+            let rifle = m.chargeT > 0 ? "CHARGING" : m.rocketCool > 0 ? "RELOADING" : "SNIPER"
+            let fill = m.chargeT > 0 ? m.chargeT / Mech.chargeTime : 1 - m.rocketCool / Mech.sniperReload
+            slot(1, .cannon, inputName(.fire), rifle, fill, false)
+            let scoped = game.player?.scoped == true
+            ui.text("\(inputName(.scope))  \(scoped ? "ZOOM 4x" : "ZOOM")", x + 14 + 2 * slotW, y + 50, size: 13, color: float4(1, 1, 1, 0.8))
+            ui.text("\(inputName(.jump)) LIFT OFF, HOLD TO CLIMB    \(inputName(.crouch)) DIVE    \(inputName(.sprint)) RUN    \(inputName(.use)) CLIMB OUT (ON THE GROUND)",
+                    W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
+            drawSylvaraCharge(ui, m)
+            if m.embarkT < 1 {
+                ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+            }
+            return
+        }
         slot(0, .boost, inputName(.jump), "DASH", m.dashes / m.spec.dashCharges, false)
         if m.isAnvil {
             // The plasma cannons' bar is how cool they are; venting, how far through it.
@@ -527,6 +546,40 @@ extension HUD {
         }
         if m.embarkT < 1 {
             ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+        }
+    }
+
+    /// Under the crosshair, in a SYLVARA: the rifle's charge filling, and the time to the shot.
+    private func drawSylvaraCharge(_ ui: UIBatch, _ m: Mech) {
+        let cx = ui.size.x * 0.5, cy = ui.size.y * 0.5
+        guard m.chargeT > 0 else {
+            if m.rocketCool > 0 {
+                ui.rect(cx - 40, cy + 34, 80, 4, float4(1, 1, 1, 0.12))
+                ui.rect(cx - 40, cy + 34, 80 * saturate(1 - m.rocketCool / Mech.sniperReload), 4, float4(0.45, 0.8, 1, 0.7))
+            }
+            return
+        }
+        let t = saturate(m.chargeT / Mech.chargeTime)
+        ui.rect(cx - 61, cy + 33, 122, 8, float4(0, 0, 0, 0.45))
+        ui.rect(cx - 60, cy + 34, 120 * t, 6, float4(1, 0.3 + 0.5 * (1 - t), 0.25, 0.95))
+        ui.text(String(format: "%.1f", Swift.max(0, Mech.chargeTime - m.chargeT)), cx, cy + 46, size: 14, color: float4(1, 0.5, 0.4, 0.9), align: .center)
+    }
+
+    /// On foot, with a SYLVARA's laser on you (where its shot will land is in reach of you): move!
+    private func drawSylvaraWarning(_ ui: UIBatch, _ p: Soldier) {
+        guard p.mechID == nil else { return }
+        for m in game.mechs where m.isSylvara && m.chargeT > 0 {
+            // Its pilot's enemies (as the laser and the shot go: `sylvaraTrace`).
+            guard let pilot = m.pilot.flatMap({ game.soldier($0) }), game.isEnemy(p, pilot), let end = m.laserEnd, length(end - (p.pos + float3(0, 0.9, 0))) < Mech.sniperBlast + 2.5 else { continue }
+            let t = saturate(m.chargeT / Mech.chargeTime)
+            let blink = 0.6 + 0.4 * sin(pulse * (8 + 20 * t))
+            let cx = ui.size.x * 0.5, y = ui.size.y * 0.3
+            let text = "TARGETED  -  MOVE!"
+            let w = ui.measure(text, size: 26) + 48
+            ui.rect(cx - w * 0.5, y, w, 44, float4(0.35, 0, 0, 0.55 * blink))
+            ui.rect(cx - w * 0.5, y, w, 3, float4(1, 0.2, 0.15, blink))
+            ui.text(text, cx, y + 8, size: 26, color: float4(1, 0.35, 0.3, blink), align: .center)
+            return
         }
     }
 

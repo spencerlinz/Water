@@ -171,6 +171,7 @@ final class Presenter {
     /// The mech's parts (`Tools/build_mech.py`), or nil before they are made: then it is drawn as blocks.
     lazy var mechLook = MechLook.load(renderer.models)
     lazy var anvilLook = MechLook.load(renderer.models, kind: .anvil)
+    lazy var sylvaraLook = MechLook.load(renderer.models, kind: .sylvara)
     /// The anti-mech suit's parts (`PresenterSuit.swift`), whatever of them has been made.
     lazy var suitLook = SuitLook.load(renderer.models, rig: rig, weaponModels: weaponModels)
     /// The knife's model and the fist that holds it (`PresenterKnife.swift`), worked out once.
@@ -2090,6 +2091,10 @@ final class Presenter {
             viewer = nil
             speedFov = damp(speedFov, saturate((m.speed - 9) / 20) * 8, 5, dt)
             targetFov += speedFov
+            // SYLVARA's scope (the sights key): four times closer.
+            if m.isSylvara && player.scoped {
+                targetFov = 2 * atan(tan(targetFov * .pi / 360) / Mech.sylvaraZoom) * 180 / .pi
+            }
         } else if let v = viewer, firstPerson, v.alive, v.kit.suit, !v.kit.aboard, v.mechID == nil {
             // In the anti-mech suit: over its right shoulder (the player, or someone watched), further back the faster.
             eye = suitCamera(v, dt: dt)

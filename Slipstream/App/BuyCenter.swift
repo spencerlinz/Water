@@ -568,6 +568,7 @@ final class BuyCenter {
             case .buyBack: return .icon(.buyBack)
             case .antiMechSuit: return .icon(.suit)
             case .anvil, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch: return .mech(.anvil)
+            case .sylvara: return .mech(.sylvara)
             case .mech, .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword: return .mech(.standard)
             }
         }
@@ -634,6 +635,12 @@ final class BuyCenter {
                 return [BuyStat(name: "ARMOR", value: sp.baseHealth / 16000, text: "\(Int(sp.baseHealth)) / \(Int(sp.maxHealth))"),
                         BuyStat(name: "SPEED", value: sp.runSpeed / 20, text: String(format: "%.0f / %.0f m/s", sp.walkSpeed, sp.runSpeed)),
                         BuyStat(name: "GUN", value: 1, text: item == .anvil ? "plasma fists" : "rotary cannon")]
+            case .sylvara:
+                let sp = Mech.Spec.sylvara
+                return [BuyStat(name: "ARMOR", value: sp.maxHealth / 16000, text: "\(Int(sp.maxHealth)), no more to buy"),
+                        BuyStat(name: "SPEED", value: sp.runSpeed / 20, text: String(format: "%.0f / %.0f m/s", sp.walkSpeed, sp.runSpeed)),
+                        BuyStat(name: "FLIGHT", value: Mech.flightTime / 10, text: String(format: "%.0f s, then it drops", Mech.flightTime)),
+                        BuyStat(name: "GUN", value: 1, text: "charged sniper: 2 s, 5-yard blast")]
             case .mechArmor, .anvilArmor:
                 guard let sp = mech else { return [] }
                 return [BuyStat(name: "ARMOR", value: sp.maxHealth / 16000, text: "+\(Int(sp.maxHealth - sp.baseHealth))")]

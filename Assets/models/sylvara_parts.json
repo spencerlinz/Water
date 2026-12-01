@@ -1,0 +1,22 @@
+{
+  "parts": {
+    "pelvis": {"model": "sylvara_pelvis", "pivot": [0.0, 0.62, 0.03039],
+                "points": {"hipL": [-0.45, 0.0, 0.0], "hipR": [0.45, 0.0, 0.0], "waist": [0.0, 0.32, 0.0]}},
+    "torso": {"model": "sylvara_torso", "pivot": [0.0, 0.0, -0.13913],
+               "points": {"shoulderL": [-0.72, 1.32, 0.0], "shoulderR": [0.72, 1.32, 0.0], "eye": [0.0, 1.5, -0.4], "back": [0.0, 0.6765, 0.8058], "wingL": [-0.3, 1.25, 0.56], "wingR": [0.3, 1.25, 0.56]}},
+    "thigh": {"model": "sylvara_thigh", "pivot": [0.0, 1.38, 0.06461],
+               "points": {"knee": [0.0, -1.2, 0.0]}},
+    "shin": {"model": "sylvara_shin", "pivot": [0.0, 1.38, 0.01298],
+              "points": {"ankle": [0.0, -1.25, 0.0], "jet": [0.0, -1.02, 0.2]}},
+    "foot": {"model": "sylvara_foot", "pivot": [0.0, 0.2, 0.2],
+              "points": {"sole": [0.0, -0.2, 0.0]}},
+    "arm_rifle": {"model": "sylvara_arm_rifle", "pivot": [0.1085, 0.89043, 1.54043],
+                   "points": {"muzzle": [-0.5, -0.46, -3.5], "laser": [-0.5, -0.595, -2.32], "scope": [-0.5, -0.21, -1.0]}},
+    "arm_left": {"model": "sylvara_arm_left", "pivot": [-0.3275, 0.72243, 0.65843],
+                  "points": {"hand": [0.94, -0.63, -1.62]}},
+    "wing_r": {"model": "sylvara_wing_r", "pivot": [-1.6229, 0.84256, -0.48678],
+                "points": {"tip": [1.95, 1.12, 0.46]}},
+    "wing_l": {"model": "sylvara_wing_l", "pivot": [1.6229, 0.84256, -0.48678],
+                "points": {"tip": [-1.95, 1.12, 0.46]}}
+  }
+}

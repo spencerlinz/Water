@@ -406,6 +406,11 @@ final class AudioSystem {
             if own { playMech(b, at: listener + listenerForward * 2 + listenerRight * 0.6, volume: 0.55) } else if inEarshot(pos, 700) { playMech(b, at: pos, volume: 1.0) }
         case let .vent(pos):
             if inEarshot(pos, 120) { play3D(buffers["vent"]!, at: pos, volume: 0.9) }
+        case let .sniperCharge(pos, own):
+            // Heard a long way off: it is the warning.
+            if own { play2D(buffers["sniperCharge"]!, volume: 0.45) } else if inEarshot(pos, 450) { playMech(buffers["sniperCharge"]!, at: pos, volume: 1.0) }
+        case let .sniperShot(pos, own):
+            if own { play2D(buffers["sniperShot"]!, volume: 0.75) } else if inEarshot(pos, 900) { playMech(buffers["sniperShot"]!, at: pos, volume: 1.0) }
         case let .move(kind, pos, own):
             let (name, volume, range): (String, Float, Float) = {
                 switch kind {
@@ -1101,6 +1106,34 @@ final class AudioSystem {
             let rumble = Float(sin(2 * .pi * 48 * t) * exp(-t * 2.5)) * 0.25
             return Swift.max(-1, Swift.min(1, hiss + rumble))
         }
+        // SYLVARA's rifle charging: a whine climbing for two seconds over a hum, beeping faster and faster to the end.
+        var chargePhase: Double = 0, beepPhase: Double = 0
+        buffers["sniperCharge"] = make(2.05) { t, _ in
+            let x = Swift.min(t / 2.0, 1)
+            let f = 220 + 1500 * x * x
+            chargePhase += 2 * .pi * f / AudioSystem.sampleRate
+            let whine = Float(sin(chargePhase) + 0.3 * sin(chargePhase * 2.01)) * Float(0.18 + 0.22 * x)
+            let hum = Float(sin(2 * .pi * 82 * t) * (0.5 + 0.5 * sin(2 * .pi * (3 + 9 * x) * t))) * 0.16
+            // Beeps: four a second at first, sixteen at the end.
+            beepPhase += (4 + 12 * x * x) / AudioSystem.sampleRate
+            let inBeep = beepPhase.truncatingRemainder(dividingBy: 1) < 0.35
+            let beep = inBeep ? Float(sin(2 * .pi * 2350 * t)) * 0.16 : 0
+            let tail = Float(Swift.min(1, (2.05 - t) / 0.03))
+            return Swift.max(-1, Swift.min(1, (whine + hum + beep) * tail))
+        }
+        // The shot: a hard crack, an electric snap, and a deep boom that rolls away.
+        var shotLP: Float = 0, shotHP: Float = 0, snapPhase: Double = 0
+        buffers["sniperShot"] = normalized(make(2.2) { t, _ in
+            let n = Float.random(in: -1...1)
+            shotLP += (n - shotLP) * 0.12
+            shotHP += (n - shotHP) * 0.6
+            let crack = (n - shotHP * 0.5) * Float(exp(-t * 55)) * 0.9
+            snapPhase += 2 * .pi * (3200 * exp(-t * 30) + 140) / AudioSystem.sampleRate
+            let snap = Float(sin(snapPhase)) * Float(exp(-t * 18)) * 0.45
+            let boom = Float(sin(2 * .pi * (58 - 22 * Swift.min(t, 0.6)) * t)) * Float(exp(-t * 3.2)) * 0.8
+            let roll = shotLP * Float(exp(-t * 1.6)) * 1.4
+            return Swift.max(-1, Swift.min(1, crack + snap + boom + roll))
+        }, peak: 0.95)
         buildMechSounds()
         buffers["kill"] = make(0.22) { t, _ in
             let f = t < 0.08 ? 1400.0 : 2100.0

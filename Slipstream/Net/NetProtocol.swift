@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 52
+    static let version: UInt8 = 53
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -816,6 +816,8 @@ enum NetEvent: Equatable {
     case knifeHit(pos: float3, dir: float3, kind: UInt8)
     /// The anti-mech suit's katana (`Katana.swift`): someone started a cut (`Katana.Strike`), tag 73.
     case katana(soldier: UInt8, strike: UInt8)
+    /// Royale, SYLVARA (`MechSylvara.swift`): its rifle fired, from its muzzle to where the shot landed (tag 74).
+    case sylvaraShot(mech: UInt8, from: float3, to: float3)
 
     func encode(_ w: inout ByteWriter) {
         switch self {
@@ -926,6 +928,8 @@ enum NetEvent: Equatable {
             w.u8(66); w.vec(pos); w.vec(dir); w.u8(kind)
         case let .katana(s, strike):
             w.u8(73); w.u8(s); w.u8(strike)
+        case let .sylvaraShot(m, from, to):
+            w.u8(74); w.u8(m); w.vec(from); w.vec(to)
         }
     }
 
@@ -1056,6 +1060,9 @@ enum NetEvent: Equatable {
         case 73:
             let s = r.u8(), strike = r.u8()
             self = .katana(soldier: s, strike: strike)
+        case 74:
+            let m = r.u8(), a = r.vec(), b = r.vec()
+            self = .sylvaraShot(mech: m, from: a, to: b)
         default: return nil
         }
         if !r.ok { return nil }
@@ -1348,7 +1355,7 @@ struct MechNet: Equatable {
     var health: UInt16 = 0
     var dropT: Float = 0
     var stride: Float = 0
-    /// 1 firing, 2 too hot.
+    /// 1 firing (SYLVARA: charging), 2 too hot; 8 SYLVARA held up by its thrusters, 16 climbing.
     var flags: UInt8 = 0
     /// Dashes in hundredths, heat and the climb in from 0 to 255, the rockets' reload in twentieths of a second.
     var dashes: UInt8 = 0
@@ -1359,7 +1366,8 @@ struct MechNet: Equatable {
     var features: UInt8 = 0
     var swing: UInt8 = 0
     /// Which kind it is (`Mech.Kind`), and for the ANVIL, how long its plasma cannons have still to vent their heat, in
-    /// fiftieths of a second. (Flag 4: its punch is thrown with the left fist.)
+    /// fiftieths of a second (flag 4: its punch is thrown with the left fist). For SYLVARA, `vent` is how far its rifle
+    /// has charged, in fiftieths of a second, `heat` its flight's fuel and `rocketCool` the rifle's reload.
     var kind: UInt8 = 0
     var vent: UInt8 = 0
 

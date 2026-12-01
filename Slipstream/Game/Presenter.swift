@@ -2450,6 +2450,10 @@ final class Presenter {
         // raised from below.
         var magazineMove: float4x4?
         var magazineHand: Float = 0
+        // The bolt-action's (`RoundsReload`): how far back its bolt is, the round in hand, and the off hand on it.
+        var boltBack: Float = 0
+        var roundAt: float3?
+        var roundHand: Float = 0
         if s.reloadT > 0 {
             let total = s.reloadTime
             let t = 1 - s.reloadT / total
@@ -2463,6 +2467,16 @@ final class Presenter {
                 let r = Presenter.falReload(t)
                 magazineMove = r.magazine
                 magazineHand = r.hand
+            } else if w.kind == .marksman {
+                let p = RoundsReload.pose
+                off += float3(p[0], p[1], p[2]) * k
+                pitchTilt += p[3] * k
+                rollTilt += p[4] * k
+                yawTilt += p[5] * k
+                let r = RoundsReload.at(t)
+                boltBack = r.bolt
+                roundAt = r.round
+                roundHand = r.hand
             } else if let r = MagazineReload.of(w.kind) {
                 off += float3(r.pose[0], r.pose[1], r.pose[2]) * k
                 pitchTilt += r.pose[3] * k
@@ -2539,6 +2553,15 @@ final class Presenter {
         let model = w.kind == .frag ? held.model : fitted(held.model, w, mods)
         if bare {
             // No gun.
+        } else if w.kind == .marksman && s.reloadT > 0, let parts = boltParts(model, w) {
+            // The bolt drawn back, and the round in hand on its way into the action.
+            f.vmItems.append(DrawItem(model: parts.body, matrix: gunWorld * held.align, baked: baked))
+            f.vmItems.append(DrawItem(model: parts.magazine, matrix: gunWorld * float4x4(translation: float3(-RoundsReload.boltBack * boltBack, 0, 0)) * held.align,
+                                      baked: baked))
+            if let at = roundAt, let round = renderer.models.part(w.model, RoundsReload.roundPart) {
+                let middle = held.align.transformPoint((round.bounds.min + round.bounds.max) * 0.5)
+                f.vmItems.append(DrawItem(model: round, matrix: gunWorld * float4x4(translation: at - middle) * held.align, baked: baked))
+            }
         } else if let move = magazineMove, let parts = magazineParts(model, w) {
             // The magazine on its own way, out and in, the gun without it.
             f.vmItems.append(DrawItem(model: parts.body, matrix: gunWorld * held.align, baked: baked))
@@ -2573,12 +2596,18 @@ final class Presenter {
             return (WeaponDef.Hold(center: m.transformPoint(Presenter.falMagazineGrip), fingers: m.transformDir(float3(0.96, -0.05, 0.28)),
                                    thumb: m.transformDir(float3(0.05, 1, 0)), shape: .onThickGrip), magazineHand)
         }
+        // Loading the bolt-action, the off hand brings each round in from the left side of the action, fingers forward
+        // round it and the thumb on top to press it down.
+        let roundHold: (hold: WeaponDef.Hold, weight: Float)? = roundHand > 0
+            ? (WeaponDef.Hold(center: (roundAt ?? RoundsReload.port + float3(0, 0.03, 0)) + float3(-0.01, 0.008, -0.022),
+                              fingers: float3(0.5, -0.35, 0.8), thumb: float3(0, 1, 0.45), shape: .onThickGrip), roundHand)
+            : nil
         if bare {
             guardArm(wrist: KnifeSlash.viewGuard, pole: KnifeSlash.guardPole, aim: rigRoot.inverse * cam, pose: &vmPose, globals: &vmGlobals)
         } else {
             holdWeapon(w, gun: rigRoot.inverse * gunWorld, leftPole: w.viewLeftElbow, rightPole: w.viewRightElbow, firstPerson: true,
                        wristBend: w.isHandgun ? lerp(w.viewWristBend, w.kind == .pistol ? 0.75 : 0.6, e) : w.viewWristBend,
-                       leftOverride: magazineHold, pose: &vmPose, globals: &vmGlobals)
+                       leftOverride: magazineHold ?? roundHold, pose: &vmPose, globals: &vmGlobals)
         }
         let knifeView = rigRoot.inverse * cam * float4x4(translation: knifeMotion)
         let knifeAt = cut.weight > 0 ? knifeArm(cut, aim: knifeView, firstPerson: true, pose: &vmPose, globals: &vmGlobals) : nil

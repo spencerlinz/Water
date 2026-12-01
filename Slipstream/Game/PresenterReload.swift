@@ -23,6 +23,9 @@ struct MagazineReload {
     let grip: float3
     let fingers: float3
     let thumb: float3
+    /// The magazine as a part of its own in the model's file (`ModelLibrary.part`), for a gun whose model has none in
+    /// it (the P9's); `box` is not used then.
+    var part: String? = nil
 
     /// The gun's, if its magazine is changed by hand.
     static func of(_ kind: WeaponKind) -> MagazineReload? { table[kind] }
@@ -48,6 +51,10 @@ struct MagazineReload {
                                     box: AABB(min: float3(0.085, -0.115, -0.1), max: float3(0.245, 0.035, 0.036)),
                                     pivot: float3(0.164, 0.035, -0.03), rock: 0, out: float3(0, -1, 0),
                                     grip: float3(0.164, -0.04, -0.098), fingers: float3(1, 0, 0), thumb: float3(0, 1, 0)),
+        // The P9's, out of the bottom of its grip and a full one pushed up into it: its own magazine, from its model's file.
+        .pistol: MagazineReload(pose: [-0.03, 0.05, 0.03, 0.3, 0.35, 0.25], box: AABB(min: .zero, max: .zero),
+                                pivot: float3(0.016, 0.057, 0), rock: 0, out: normalize(float3(-0.16, -1, 0)),
+                                grip: float3(0.0, -0.054, 0), fingers: float3(1, 0.1, 0), thumb: float3(0, 0, 1), part: "magazine_loaded"),
         // The Desert Eagle's, out of the bottom of its grip and a full one pushed up into it by the heel of the hand.
         .heavyPistol: MagazineReload(pose: [-0.03, 0.05, 0.03, 0.3, 0.35, 0.25],
                                      box: AABB(min: float3(-0.032, -0.06, -0.0125), max: float3(0.038, 0.08, 0.0125)),
@@ -95,6 +102,9 @@ extension Presenter {
                           submeshes: [model.submeshes[0]], bounds: model.bounds),
                     Model(name: model.name + "@magazine", vertexBuffer: model.vertexBuffer, indexBuffer: model.indexBuffer,
                           submeshes: [model.submeshes[1]], bounds: model.bounds))
+        } else if let r = MagazineReload.of(w.kind), let part = r.part {
+            // A gun drawn without its magazine: the gun as it is, and the magazine from its file.
+            made = renderer.models.part(w.model, part).map { (model, $0) }
         } else if let r = MagazineReload.of(w.kind) {
             made = Presenter.split(model, inside: r.box, align: w.align)
         } else {
@@ -174,5 +184,49 @@ extension Presenter {
         let mib = device.makeBuffer(bytes: magIndices, length: magIndices.count * 4, options: .storageModeShared)!
         return (Model(name: model.name + "@body", vertexBuffer: model.vertexBuffer, indexBuffer: bib, submeshes: bodySubs, bounds: model.bounds),
                 Model(name: model.name + "@magazine", vertexBuffer: model.vertexBuffer, indexBuffer: mib, submeshes: magSubs, bounds: model.bounds))
+    }
+}
+
+/// The bolt-action's (the marksman's): no magazine to change. The bolt is drawn back, rounds are pushed down into the
+/// action one at a time by the off hand, each brought up from below, and the bolt is run home. Weapon space.
+enum RoundsReload {
+    /// The gun held for it: down a little and turned, its top toward the eye (as `MagazineReload.pose`).
+    static let pose: [Float] = [0.0, -0.07, -0.03, 0.08, -0.25, 0.35]
+    /// The bolt: the pieces of the model inside this box, drawn back this far.
+    static let boltBox = AABB(min: float3(-0.072, 0.024, -0.016), max: float3(0.038, 0.068, 0.031))
+    static let boltBack: Float = 0.045
+    /// The top of the action, where the rounds go in.
+    static let port = float3(-0.005, 0.068, -0.002)
+    static let rounds = 4
+    /// The round, a part of its own in the model's file (`ModelLibrary.part`).
+    static let roundPart = "bullet_54mm"
+
+    /// From 0 to 1: how far back the bolt is (0 to 1), where the middle of the round in hand is (nil while none is in
+    /// sight), and how far the off hand has gone from its hold to the rounds.
+    static func at(_ t: Float) -> (bolt: Float, round: float3?, hand: Float) {
+        let bolt = smoothstep(0.06, 0.14, t) * (1 - smoothstep(0.84, 0.92, t))
+        var round: float3?
+        if t > 0.18 && t < 0.82 {
+            let u = (t - 0.18) / 0.64 * Float(rounds)
+            let k = u - floor(u)
+            // Each: up from below and the left (to 0.45), pressed down into the action (to 0.8), gone (the rest).
+            if k < 0.8 {
+                let up = smoothstep(0, 0.45, k), down = smoothstep(0.45, 0.8, k)
+                round = port + float3(0, 0.03 * (1 - down) - 0.012 * down, 0) + float3(0, -0.16, -0.12) * (1 - up) * (1 - up)
+            }
+        }
+        let hand = smoothstep(0.12, 0.2, t) * (1 - smoothstep(0.8, 0.88, t))
+        return (bolt, round, hand)
+    }
+}
+
+extension Presenter {
+    /// The bolt-action cut for its reload: the rest of it, and its bolt.
+    func boltParts(_ model: Model, _ w: WeaponDef) -> (body: Model, magazine: Model)? {
+        let key = ObjectIdentifier(model)
+        if let made = magazineSplits[key] { return made }
+        let made = Presenter.split(model, inside: RoundsReload.boltBox, align: w.align)
+        magazineSplits[key] = made
+        return made
     }
 }

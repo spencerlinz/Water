@@ -130,7 +130,9 @@ enum GLTFLoader {
         "bolt_action_rifle_7_62": ["bolt_b", "bullet"],
     ]
 
-    static func load(name: String, device: MTLDevice, textures: TextureLibrary) -> Model? {
+    /// `part`: instead of the model, the one node of it named so (one `excluded` from the model, laid out beside it for
+    /// show), where it belongs in the model: its own offset dropped, and moved as the model is to stand centred.
+    static func load(name: String, device: MTLDevice, textures: TextureLibrary, part: String? = nil) -> Model? {
         let dir = AssetPath.root.appendingPathComponent("models/\(name)")
         let file = dir.appendingPathComponent("\(name).gltf")
         guard let data = try? Data(contentsOf: file),
@@ -237,6 +239,7 @@ enum GLTFLoader {
         }
 
         var perMaterial: [Int: (verts: [Vertex], indices: [UInt32])] = [:]
+        var partMaterial: [Int: (verts: [Vertex], indices: [UInt32])] = [:]
 
         func nodeMatrix(_ n: [String: Any]) -> float4x4 {
             if let m = n["matrix"] as? [NSNumber], m.count == 16 {
@@ -257,13 +260,8 @@ enum GLTFLoader {
             return out
         }
 
-        func visit(_ index: Int, _ parent: float4x4) {
-            let n = nodes[index]
-            if let nodeName = n["name"] as? String, let skip = excluded[name], skip.contains(where: { nodeName.contains($0) }) {
-                return
-            }
-            let world = parent * nodeMatrix(n)
-            if let mi = n["mesh"] as? Int {
+        func gather(_ mi: Int, _ world: float4x4) {
+            do {
                 let normalMat = world
                 for prim in meshes[mi]["primitives"] as? [[String: Any]] ?? [] {
                     let attrs = prim["attributes"] as? [String: Int] ?? [:]
@@ -296,6 +294,24 @@ enum GLTFLoader {
                     perMaterial[mat] = bucket
                 }
             }
+        }
+
+        func visit(_ index: Int, _ parent: float4x4) {
+            let n = nodes[index]
+            if let part, let nodeName = n["name"] as? String, nodeName.hasSuffix(part) {
+                // The part asked for: gathered apart, where it belongs (its own offset was only for show).
+                let kept = perMaterial
+                perMaterial = partMaterial
+                if let mi = n["mesh"] as? Int { gather(mi, parent) }
+                partMaterial = perMaterial
+                perMaterial = kept
+                return
+            }
+            if let nodeName = n["name"] as? String, let skip = excluded[name], skip.contains(where: { nodeName.contains($0) }) {
+                return
+            }
+            let world = parent * nodeMatrix(n)
+            if let mi = n["mesh"] as? Int { gather(mi, world) }
             for c in n["children"] as? [Int] ?? [] { visit(c, world) }
         }
 
@@ -323,6 +339,27 @@ enum GLTFLoader {
             mx = simd_max(mx, p)
         }
         let shift = float3(-(mn.x + mx.x) * 0.5, -mn.y, -(mn.z + mx.z) * 0.5)
+        if part != nil {
+            // The part instead, moved as the model is.
+            allVerts = []
+            allIndices = []
+            subs = []
+            for key in partMaterial.keys.sorted() {
+                let b = partMaterial[key]!
+                let base = UInt32(allVerts.count)
+                subs.append(Submesh(indexStart: allIndices.count, indexCount: b.indices.count,
+                                    material: materials[Swift.min(key, materials.count - 1)]))
+                allVerts.append(contentsOf: b.verts)
+                allIndices.append(contentsOf: b.indices.map { $0 + base })
+            }
+            guard !allVerts.isEmpty else { return nil }
+            mn = float3(repeating: .greatestFiniteMagnitude)
+            mx = -mn
+            for v in allVerts {
+                mn = simd_min(mn, float3(v.px, v.py, v.pz))
+                mx = simd_max(mx, float3(v.px, v.py, v.pz))
+            }
+        }
         for i in allVerts.indices {
             allVerts[i].px += shift.x
             allVerts[i].py += shift.y
@@ -355,6 +392,21 @@ final class ModelLibrary {
         cache[name] = m
         return m
     }
+
+    /// One part of a model, laid out apart in its file for show (a pistol's magazine), where it belongs in the model
+    /// (`GLTFLoader.load`'s `part`). Nil if there is no such part.
+    func part(_ name: String, _ node: String) -> Model? {
+        let key = name + "#" + node
+        if let m = cache[key] { return m }
+        guard !missingParts.contains(key) else { return nil }
+        guard let m = GLTFLoader.load(name: name, device: device, textures: textures, part: node) else {
+            missingParts.insert(key)
+            return nil
+        }
+        cache[key] = m
+        return m
+    }
+    private var missingParts: Set<String> = []
 
     /// The same model in another finish: the same shape, drawn with the pictures in `models/<name>/skins/<skin>`
     /// wherever that folder has one of the same name as the model's own. Without any, it is the model as it comes.

@@ -7,7 +7,7 @@ import simd
 /// and the gun by itself from the side with its magazine pulled out below it, for checking what of the model is taken
 /// for the magazine.
 enum ReloadShots {
-    static let kinds: [WeaponKind] = [.rifle, .carbine, .smg, .machineGun, .heavyPistol, .fal]
+    static let kinds: [WeaponKind] = [.rifle, .carbine, .smg, .machineGun, .pistol, .heavyPistol, .marksman, .fal]
 
     static func run(directory: String) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
@@ -70,7 +70,7 @@ enum ReloadShots {
 
             // The gun by itself, side on, its magazine drawn 12 cm under where it sits.
             let model = presenter.weaponModel(kind, skin: 0)
-            if let parts = presenter.magazineParts(model, w) {
+            if let parts = kind == .marksman ? presenter.boltParts(model, w) : presenter.magazineParts(model, w) {
                 let place = float4x4(translation: at + float3(0, 1.4, -2)) * float4x4(rotationY: .pi / 2) * w.align
                 frame.items.removeAll()
                 frame.vmItems.removeAll()

@@ -60,6 +60,10 @@ enum NetSelfTest {
             .grenadeThrown(id: 301, owner: 5, pos: float3(1, 2, 3), vel: float3(4, 5, 6), flash: true), .grenadeBlast(id: 301, pos: float3(7, 8, 9), flash: true),
             .blinded(soldier: 6, tenths: 47), .flashEarned(soldier: 2), .underdog(team: 1), .topReached(soldier: 3, stars: 2),
             .career(soldier: 3, reason: CareerReason.capture.rawValue),
+            // Territory: what a player has earned and chosen, every class's level and the work on all six class guns.
+            .progress(soldier: 4, xp: 1234, taken: 6, levels: [0, 4, 1, 2], mods: [1, 2, 3, 4, 5, 600]),
+            .classChosen(soldier: 5, gun: UInt8(WeaponKind.fal.rawValue), spawn: -1),
+            .classChosen(soldier: 6, gun: UInt8(WeaponKind.machineGun.rawValue), spawn: 3),
         ]
         var snap = SnapshotPacket()
         snap.tick = 77

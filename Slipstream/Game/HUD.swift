@@ -886,7 +886,7 @@ final class HUD {
         ui.rect(130, y + 30, 80 * saturate(p.armor / 100), 6, float4(0.5, 0.75, 1, 1))
         if game.mode == .territory {
             // From what they carry: on another Mac's game that is all this one is told.
-            let carried = SoldierClass.allCases.first { $0.primary(for: p.team) == p.primary } ?? p.soldierClass
+            let carried = p.primary.flatMap { SoldierClass(gun: $0) } ?? p.soldierClass
             ui.text(carried.title, 24, y - 30, size: 20, color: float4(1, 0.8, 0.35, 0.95))
         } else {
             ui.text("$\(p.money)", 24, y - 34, size: 28, color: float4(0.55, 0.95, 0.55, 1))
@@ -1006,8 +1006,8 @@ final class HUD {
             let swap = held.map { " (drops your \($0))" } ?? ""
             ui.text("Press \(inputName(.use)) to pick up \(def.name)\(w.mods.isPlain ? "" : " (worked on)")\(swap)", cx, y, size: 20, color: float4(0.9, 0.95, 1, 1), align: .center)
         } else if game.mode == .territory {
-            if game.canAdvance(p) && !showBuy && (game.canUpgrade(p) || SoldierClass.allCases.contains { game.canUnlock(p, $0) }) {
-                ui.text("ADVANCE READY: \(inputName(.buy)) to unlock a class or upgrade", cx, ui.size.y - 118, size: 17, color: float4(1, 0.8, 0.35, 0.6 + 0.4 * sin(pulse * 5)), align: .center)
+            if game.canUpgrade(p) && !showBuy {
+                ui.text("ADVANCE READY: \(inputName(.buy)) to upgrade your class", cx, ui.size.y - 118, size: 17, color: float4(1, 0.8, 0.35, 0.6 + 0.4 * sin(pulse * 5)), align: .center)
             } else if game.phase == .freeze && !showBuy {
                 ui.text("Press \(inputName(.buy)) to choose a class", cx, ui.size.y - 118, size: 17, color: float4(0.6, 1, 0.6, 0.9), align: .center)
             }
@@ -1278,11 +1278,10 @@ final class HUD {
             ui.rect(q.x - 3, q.y - 3, 6, 6, s.team.color)
         }
         let where_ = going.map { game.map.areas[$0].name } ?? "NOWHERE: YOUR TEAM HOLDS NOTHING"
-        ui.text("Coming back at \(where_) as \(p.wantedClass.title)", ui.size.x / 2, oy + h + 22, size: 18, color: white, align: .center)
+        ui.text("Coming back at \(where_) as \(p.wantedClass.title) with the \(WeaponDef.def(p.classGun).name)", ui.size.x / 2, oy + h + 22, size: 18, color: white, align: .center)
         ui.text("Press an area's number to come back there   ·   \(inputName(.buy)) to change class", ui.size.x / 2, oy + h + 44, size: 15, color: float4(1, 1, 1, 0.65), align: .center)
     }
 
-    /// Territory: the classes, which of them are open to you, and the next upgrade for the one you are.
     func drawScoreboard(_ ui: UIBatch) {
         let cx = ui.size.x * 0.5
         // Side by side, and rows shrink so the biggest teams still fit on screen.

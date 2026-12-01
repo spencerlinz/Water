@@ -374,17 +374,16 @@ final class Game {
             s.matchHeadshots = 0
             s.primary = nil
             s.mods = [GunMods(), GunMods()]
-            s.classMods = [GunMods](repeating: GunMods(), count: 4)
+            s.classGunMods = [GunMods](repeating: GunMods(), count: SoldierClass.choices.count)
             s.armor = 0
             s.alive = false
-            if !s.isPlayer && !s.remoteControlled { s.wantedClass = botClass() }
+            // A player keeps the class they chose last time; each bot picks one, and the gun it takes it with.
+            if !s.isPlayer && !s.remoteControlled { s.wantedGun = botChoice() }
             s.spawnChoice = -1
-            s.classUnlocked = 0
             s.classLevel = [0, 0, 0, 0]
             s.xp = 0
             s.advancesTaken = 0
             s.bigMagazine = 0
-            if mode == .territory && !s.isPlayer && !s.remoteControlled { s.classUnlocked = 1 << UInt8(s.wantedClass.rawValue) }
         }
         startRound()
     }
@@ -1227,6 +1226,7 @@ final class Game {
         // A royale has its own numbers: fights there are against health and a shield, and last longer.
         let royaleStats = mode == .royale ? w.royale : nil
         var dmg = (royaleStats?.damage ?? w.damage) * GunMods.damageScales[barrel ?? mods(of: s, firing: w).barrel] * Swift.max(0.4, 1 - w.rangeFalloff * distance / 10)
+            * classDamage(s, firing: w)
         switch zone {
         case 0: dmg *= royaleStats?.head ?? w.headMultiplier
         case 2: dmg *= 0.75

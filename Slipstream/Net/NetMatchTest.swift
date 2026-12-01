@@ -482,6 +482,76 @@ enum NetMatchTest {
         friend.stop()
         opened.stop()
 
+        // Territory online: a client picks a class, and the gun it comes with, through the host ---------------------
+        do {
+            let hostTerritory = GameMap(id: .zarichne), clientTerritory = GameMap(id: .zarichne)
+            _ = MapBuilder.buildGeometry(map: clientTerritory, renderer: renderer)
+            _ = MapBuilder.buildGeometry(map: hostTerritory, renderer: renderer)
+            let tHostGame = Game(map: hostTerritory), tClientGame = Game(map: clientTerritory)
+            tHostGame.playerAutopilot = true
+            tHostGame.settings.setBotCount(2, team: .attackers)
+            tHostGame.settings.setBotCount(2, team: .defenders)
+            let tHost = NetHost(game: tHostGame, hostName: "TerritoryHost", hostCharacter: "rook")
+            tHost.start(port: 0, advertise: false)
+            _ = wait(3) { tHost.server.boundPort != 0 }
+            let tSocket = NetClient(host: "127.0.0.1", port: tHost.server.boundPort)!
+            tSocket.simulatedDelay = delay
+            tSocket.simulatedLoss = loss
+            let tClient = NetGameClient(client: tSocket, game: tClientGame, name: "Picker", characterId: "osei")
+            tClient.onMapChange = { print("unexpected map change to \($0)") }
+            tClient.start()
+            func stepBoth(_ cmd: UserCmd?) {
+                tHost.pump()
+                if tHost.started { tHostGame.update(dt: dt, playerCmd: nil) }
+                tHost.flush(dt: dt)
+                tClient.tick(dt: dt, cmd: cmd)
+            }
+            _ = wait(5) {
+                stepBoth(nil)
+                return tClient.state == .lobby && tClient.lobby.players.count == 2
+            }
+            tHost.beginMatch()
+            // The freeze is where a class is taken there and then: it is held long enough for the picks (the host runs
+            // faster than the clock here).
+            tHostGame.phaseTime = 600
+            let inMatch = wait(5) {
+                stepBoth(nil)
+                return tClient.state == .playing
+            }
+            let me = tClientGame.player!, them = tHostGame.soldiers[me.id]
+            check("an online territory match starts", inMatch && tHostGame.mode == .territory && tClientGame.mode == .territory && them.remoteControlled
+                  && tHostGame.phase == .freeze, "\(tClient.state)")
+            func play(_ seconds: Double, until done: () -> Bool) -> Bool {
+                wait(seconds) {
+                    stepBoth(UserCmd(yaw: me.yaw, pitch: me.pitch))
+                    return done()
+                }
+            }
+            _ = play(0.5) { false }
+            _ = tClientGame.buy(5)
+            check("a client takes the sniper with the FAL through the host", play(4) { them.classGun == .fal && them.primary == .fal && me.primary == .fal && me.classGun == .fal },
+                  "host \(them.primary.map { "\($0)" } ?? "none"), client \(me.primary.map { "\($0)" } ?? "none")")
+            _ = tClientGame.buy(4)
+            check("then the machine gunner, light on both sides: a \(Game.lightBelt)-round belt", play(4) {
+                them.primary == .machineGun && me.primary == .machineGun && me.wantedClass == .machineGunner
+                    && them.magazineSize(of: 0) == Game.lightBelt && me.magazineSize(of: 0) == Game.lightBelt && me.mag[0] == Game.lightBelt
+            }, "host \(them.mag[0])/\(them.magazineSize(of: 0)), client \(me.mag[0])/\(me.magazineSize(of: 0))")
+            tHostGame.earn(them, 3)
+            _ = tClientGame.buy(Game.upgradeChoice)
+            check("and its upgrade, which the client sees in its belt", play(4) {
+                me.classLevel[SoldierClass.machineGunner.rawValue] == 1 && me.armor == 100 && me.magazineSize(of: 0) == 62 && me.mag[0] == 62
+            }, "client level \(me.classLevel), belt \(me.mag[0])/\(me.magazineSize(of: 0))")
+            _ = tClientGame.buy(2)
+            check("and the rifleman with the M4, whichever side they are on", play(4) { them.primary == .carbine && me.primary == .carbine && me.magazineSize(of: 0) == 30 },
+                  "\(me.team.name)")
+            let bots = tHostGame.soldiers.filter { !$0.isPlayer && !$0.remoteControlled }
+            check("each of the host's bots has a class and carries its gun", !bots.isEmpty && bots.allSatisfy { $0.primary != nil && $0.primary == $0.classGun },
+                  bots.map { "\($0.primary.map { "\($0)" } ?? "none")" }.joined(separator: " "))
+            check("and the client sees the guns they carry", bots.allSatisfy { tClientGame.soldiers[$0.id].primary == $0.primary })
+            tClient.stop()
+            tHost.stop()
+        }
+
         print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
         return failures == 0
     }

@@ -612,15 +612,14 @@ final class Soldier {
 
     var primary: WeaponKind? = nil
     var sidearm: WeaponKind = .pistol
-    /// Territory matches: the class they are, the one they will be the next time they come back, and whether that
-    /// is to be at their team's own end rather than the front.
+    /// Territory matches: the class they are, and the gun they chose to come back with the next time, which says the
+    /// class (nil until they choose: `classGun`).
     var soldierClass = SoldierClass.rifleman
-    var wantedClass = SoldierClass.rifleman
+    var wantedGun: WeaponKind?
     /// The area they asked to come back in, or -1 for wherever is nearest the fighting.
     var spawnChoice = -1
-    /// Territory progress, for one match: which classes they have opened (a bit each), how far each is upgraded
-    /// (0 to 4), points earned and not yet spent, and how many advances they have taken, which sets the next one's price.
-    var classUnlocked: UInt8 = 0
+    /// Territory progress, for one match: how far each class is upgraded (0 to 4), points earned and not yet spent,
+    /// and how many advances they have taken, which sets the next one's price.
     var classLevel = [0, 0, 0, 0]
     var xp = 0
     var advancesTaken = 0
@@ -629,8 +628,8 @@ final class Soldier {
     /// What the gunsmith has done to each gun, by slot: the main gun, then the sidearm. It is the gun's, and goes
     /// where the gun goes (`Game.buyMod`).
     var mods = [GunMods(), GunMods()]
-    /// Territory: the work done on each class's gun, fitted to it each time it is handed out.
-    var classMods = [GunMods](repeating: GunMods(), count: 4)
+    /// Territory: the work done on each class gun (`SoldierClass.choices`), fitted to it each time it is handed out.
+    var classGunMods = [GunMods](repeating: GunMods(), count: SoldierClass.choices.count)
     var magazineSize: Int { magazineSize(of: slot) }
     /// What the magazine of the gun in a slot holds, whichever is in hand.
     func magazineSize(of slot: Int) -> Int {

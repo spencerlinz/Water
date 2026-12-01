@@ -1886,24 +1886,61 @@ enum FeatureTest {
             let p = t.player!
             check("a map with areas is a territory match, and 5 is 500 points", t.mode == .territory && t.areaOwner == [0, -1, -1, -1, -1, -1, 1] && t.tickets == [500, 500], "\(t.areaOwner)")
             check("nobody carries a charge or money matters", !t.soldiers.contains { $0.hasBomb })
-            check("nobody starts with the machine gun", !t.buy(3) && p.classUnlocked == 0)
-            check("the first class is free", t.buy(2) && p.primary == .smg && p.xp == 0)
+            // Four classes, any of which can be taken at any time; the rifleman and the sniper each with one of two guns.
+            check("four classes and six guns to take them with: the rifleman's AKM or M4, the MP5, the M249, the sniper's FAL or M62",
+                  SoldierClass.allCases.count == 4 && SoldierClass.choices == [.rifle, .carbine, .smg, .machineGun, .fal, .marksman]
+                  && SoldierClass.choices.allSatisfy { SoldierClass(gun: $0) != nil } && Game.upgradeChoice == 7)
+            check("before choosing, a player is the rifleman with their team's own rifle", p.wantedGun == nil && p.wantedClass == .rifleman
+                  && p.primary == WeaponDef.teamRifle(p.team), "\(p.primary.map { "\($0)" } ?? "none")")
+            let bots = t.soldiers.filter { !$0.isPlayer }
+            check("every bot has picked a class and a gun of it, and carries that gun", bots.allSatisfy { $0.wantedGun != nil && $0.primary == $0.classGun && $0.soldierClass == $0.wantedClass },
+                  bots.map { "\($0.primary.map { "\($0)" } ?? "none")" }.joined(separator: " "))
+            let picks = (0..<600).map { _ in t.botChoice() }
+            check("bots take every class, the machine gun too, and both guns where there are two", Set(picks) == Set(SoldierClass.choices),
+                  "\(Set(picks).count) of \(SoldierClass.choices.count)")
+            check("the machine gun can be had from the start, for nothing", t.buy(4) && p.primary == .machineGun && p.wantedClass == .machineGunner && p.xp == 0 && p.advancesTaken == 0)
+            check("but it starts light: a \(Game.lightBelt)-round belt and two more besides", p.mag[0] == 50 && p.magazineSize(of: 0) == 50 && p.reserve[0] == 100,
+                  "\(p.mag[0]) / \(p.reserve[0])")
+            let target = t.soldiers.first { $0.team != p.team }!
+            func hitFor(_ w: WeaponDef) -> Float {
+                target.alive = true
+                target.health = 100
+                target.armor = 0
+                t.applyDamage(target, from: p, weapon: w, zone: 1, distance: 0, dir: float3(0, 0, -1))
+                return 100 - target.health
+            }
+            check("and does a little less damage: 27 a hit where the M249 does 30", abs(hitFor(.machineGun) - 27) < 0.01 && WeaponDef.machineGun.damage == 30,
+                  "\(hitFor(.machineGun))")
+            check("only for the machine gunner: the others do what their guns do", abs(hitFor(.rifle) - 35) < 0.01 && abs(hitFor(.fal) - 39) < 0.01)
+            check("a class is taken with its gun: the MP5 for the submachine gunner", t.buy(3) && p.primary == .smg && p.xp == 0)
             check("a class starts bare: no kevlar, no grenades, a plain pistol", p.armor == 0 && p.grenades == 0 && p.sidearm == .pistol && p.mag[0] == 30)
-            check("nothing more without earning it", !t.buy(1) && !t.buy(5))
+            check("nothing more without earning it", !t.buy(Game.upgradeChoice))
             t.earn(p, 3)
-            check("an advance upgrades the class: kevlar first, and a bigger magazine", t.buy(5) && p.armor == 100 && p.grenades == 0 && p.mag[0] == 40 && p.xp == 0, "\(p.mag[0])")
-            check("the submachine gun gains ten rounds a magazine each time, and magazines to match", p.reserve[0] == 160 && Game.magazine(of: .submachineGunner, team: p.team, level: 4) == 70, "\(p.reserve[0])")
-            check("the other guns gain a tenth", Game.magazine(of: .rifleman, team: p.team, level: 1) == 33 && Game.magazine(of: .sniper, team: p.team, level: 4) == 7 && Game.magazine(of: .machineGunner, team: p.team, level: 2) == 120)
+            check("an advance upgrades the class: kevlar first, and a bigger magazine", t.buy(Game.upgradeChoice) && p.armor == 100 && p.grenades == 0 && p.mag[0] == 40 && p.xp == 0, "\(p.mag[0])")
+            check("the submachine gun gains ten rounds a magazine each time, and magazines to match", p.reserve[0] == 160 && Game.magazine(of: .smg, level: 4) == 70, "\(p.reserve[0])")
+            check("the other guns gain a tenth", Game.magazine(of: .rifle, level: 1) == 33 && Game.magazine(of: .carbine, level: 2) == 36
+                  && Game.magazine(of: .marksman, level: 4) == 7 && Game.magazine(of: .fal, level: 1) == 22)
+            check("the M249's belt grows a quarter of the way to the full hundred with each", (0...4).map { Game.magazine(of: .machineGun, level: $0) } == [50, 62, 75, 87, 100]
+                  && Game.reserve(of: .machineGun, level: 4) == 200)
             t.earn(p, 4)
-            check("the next costs more", !t.buy(5) && Game.advanceCost(taken: 1) == 5)
+            check("the next costs more", !t.buy(Game.upgradeChoice) && Game.advanceCost(taken: 1) == 5)
             t.earn(p, 1)
-            check("with one upgrade made, an advance can open the machine gun instead", t.buy(3) && p.primary == .machineGun && p.armor == 0)
-            t.buy(2)
-            for _ in 0..<3 { t.earn(p, 20); t.buy(5) }
+            check("upgrades are each class's own: the machine gunner is still light", t.buy(4) && p.primary == .machineGun && p.armor == 0 && p.mag[0] == 50)
+            check("and its first upgrade gives it full damage", t.buy(Game.upgradeChoice) && p.mag[0] == 62 && p.armor == 100 && abs(hitFor(.machineGun) - 30) < 0.01,
+                  "\(p.mag[0]), \(hitFor(.machineGun)) a hit")
+            t.buy(3)
+            for _ in 0..<3 { t.earn(p, 20); t.buy(Game.upgradeChoice) }
             check("then a grenade, the Desert Eagle, and a second grenade", p.primary == .smg && p.grenades == 2 && p.sidearm == .heavyPistol && p.armor == 100 && p.mag[0] == 70, "\(p.grenades) \(p.mag[0])")
-            check("and that is all of them", !t.buy(5))
-            p.classUnlocked = 0b1111
-            t.buy(4)
+            check("and that is all of them", !t.buy(Game.upgradeChoice))
+            // The rifleman and the sniper: the gun is picked with the class, whichever side the player is on.
+            check("the rifleman with the M4", t.buy(2) && p.primary == .carbine && p.wantedClass == .rifleman && p.mag[0] == 30)
+            check("or with the AKM", t.buy(1) && p.primary == .rifle && p.wantedClass == .rifleman)
+            check("the sniper with the FAL", t.buy(5) && p.primary == .fal && p.wantedClass == .sniper && p.mag[0] == 20 && p.reserve[0] == 60)
+            t.earn(p, 20)
+            check("the sniper upgraded with the FAL", t.buy(Game.upgradeChoice) && p.mag[0] == 22 && p.armor == 100)
+            check("or with the M62, which shares the class's upgrades", t.buy(6) && p.primary == .marksman && p.wantedClass == .sniper && p.armor == 100 && p.mag[0] == 6,
+                  "\(p.mag[0])")
+            check("choices past the six aren't classes", !t.buy(8) && !t.buy(0))
             for s in t.soldiers { s.brain = nil }
             t.phase = .live
             var areasEarned = 0
@@ -1944,17 +1981,21 @@ enum FeatureTest {
             check("no flashbangs are sold in a territory match", !t.buy(8) && p.flashbangs == 0)
             // The gunsmith works here too, on the class's gun, paid for with what kills and areas earn.
             do {
-                let c = p.wantedClass, gun = c.primary(for: p.team)
+                let gun = p.classGun, kept = SoldierClass.choice(of: gun)!
                 let earned = p.money
                 check("kills pay money in a territory match too", earned >= Game.territoryKillPay, "$\(earned)")
                 p.money = 2000
                 let bought = t.buy(Game.modCode(slot: 0, part: .barrel, value: 1))
-                check("the gunsmith works on the class's gun", bought && p.classMods[c.rawValue].barrel == 1 && p.money == 2000 - GunPart.price(.barrel, level: 1))
+                check("the gunsmith works on the class's gun", bought && p.classGunMods[kept].barrel == 1 && p.money == 2000 - GunPart.price(.barrel, level: 1))
                 check("and the gun in hand, if it is that gun", p.primary != gun || p.mods[0].barrel == 1)
                 t.equip(p)
                 check("and the class's gun comes with the work each life", p.primary == gun && p.mods[0].barrel == 1)
+                t.buy(5)
+                check("the work is the gun's: the sniper's FAL has none of what the M62 has", gun == .marksman && t.gunsmithTarget(p, slot: 0)?.kind == .fal
+                      && t.gunsmithTarget(p, slot: 0)?.mods.barrel == 0)
+                t.buy(6)
                 p.money = 0
-                check("but not without the money", !t.buy(Game.modCode(slot: 0, part: .barrel, value: 2)) && p.classMods[c.rawValue].barrel == 1)
+                check("but not without the money", !t.buy(Game.modCode(slot: 0, part: .barrel, value: 2)) && p.classGunMods[kept].barrel == 1)
             }
             fed.alive = true
             fed.health = 100
@@ -1992,11 +2033,10 @@ enum FeatureTest {
             for s in t.soldiers { s.brain = nil }
             t.phase = .live
             t.areaOwner[1] = p.team.rawValue
-            p.classUnlocked = 0b1111
-            t.buy(4)
+            t.buy(6)
             t.equip(p)
             // Dead, they come back with the next wave, in the area just taken, as the class they asked for.
-            t.buy(2)
+            t.buy(3)
             check("a class chosen in play waits for the next life", p.primary == .marksman)
             t.kill(p, by: enemy, weapon: "test", headshot: false)
             check("no gun is left on the ground", t.worldWeapons.isEmpty)

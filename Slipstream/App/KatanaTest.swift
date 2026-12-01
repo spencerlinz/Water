@@ -184,35 +184,47 @@ enum KatanaTest {
         check("katana: it cuts a mech", mech.health < before - 300, String(format: "%.0f off", before - mech.health))
         // On its hull, held there by the hook: cut after cut, the ground's combo, for as long as they keep cutting.
         do {
+            // Out on the street, the grapple fired at its hull, reeled in until they ride it.
             let hull = BotBrain.hullPoint(mech)
-            var side = p.pos - mech.pos
+            var side = spot - mech.pos
             side.y = 0
             side = length(side) > 0.1 ? normalize(side) : float3(0, 0, 1)
-            p.pos = hull + side * (mech.spec.radius + 1.6) - float3(0, 1.5, 0)
+            p.pos = ground(mech.pos + side * (mech.spec.radius + 9))
             p.vel = .zero
-            p.onGround = false
+            p.onGround = true
+            p.motion.grappleCool = 0
             p.katana.comboT = 0
-            let toHull = normalize(hull - p.eye)
-            if let t = g.mechHit(mech, origin: p.eye, dir: toHull, maxT: 30) {
-                p.motion.hook = .holding
-                p.motion.hookMech = mech.id & 255
-                p.motion.hookAt = simd_quatf(angle: -mech.yaw, axis: float3(0, 1, 0)).act(p.eye + toHull * t - mech.shownPos)
-                p.motion.hookRide = 0.01
-                p.motion.hookT = 0
-            }
-            let hullBefore = mech.health
-            var cuts = 0
-            for _ in 0..<10 {
+            func aimAtHull() {
                 let to = hull - p.eye
                 p.yaw = atan2(-to.x, -to.z)
                 p.pitch = asin(simd_clamp(to.y / length(to), -1, 1))
+            }
+            aimAtHull()
+            step(0.02, press { $0.grapple = true })
+            var reel: Float = 0
+            while p.motion.hookRide <= 0 && reel < 4 {
+                aimAtHull()
+                step(0.05)
+                reel += 0.05
+            }
+            let riding = p.motion.hookRide > 0
+            // Hull enough for ten cuts (one with less is wrecked under them, and they drop with it).
+            mech.health = 40_000
+            let hullBefore = mech.health
+            var cuts = 0
+            var ride: [String] = []
+            for _ in 0..<10 {
+                aimAtHull()
                 step(0.02, fire)
                 if p.katana.strike != nil { cuts += 1 }
                 step(0.6)
+                ride.append(String(format: "%@ %.2f %@", p.motion.hook == .holding ? "on" : p.motion.hook == .flying ? "fly" : "off", p.motion.hookRide,
+                                   p.onGround ? "ground" : "air"))
             }
             check("katana: on a mech's hull, held by the hook, it cuts again and again, and they stay on",
-                  cuts == 10 && p.motion.hook == .holding && p.motion.hookRide > 0 && mech.health < hullBefore - 3000,
-                  String(format: "%d cuts, %@, %.0f off", cuts, p.motion.hook == .holding ? "still on" : "fell off", hullBefore - mech.health))
+                  riding && cuts == 10 && p.motion.hook == .holding && p.motion.hookRide > 0 && mech.health < hullBefore - 3000,
+                  String(format: "%@ after %.1f s, %d cuts, %@, %.0f off", riding ? "on the hull" : "never got on", reel, cuts,
+                         p.motion.hook == .holding ? "still on" : "fell off", hullBefore - mech.health) + "; " + ride.joined(separator: ", "))
             if p.motion.hook != .none { g.letGo(p) }
             step(1)
         }

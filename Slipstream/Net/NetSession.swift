@@ -1201,6 +1201,7 @@ extension Soldier {
             st.uziReload = UInt8(clamping: Int((suitGuns.uziReload * 50).rounded(.up)))
             st.rocketReload = UInt8(clamping: Int((suitGuns.rocketReload * 50).rounded(.up)))
             st.suitShield = UInt8(clamping: Int(suitGuns.shield.rounded(.up)))
+            st.suitBattery = UInt8(clamping: Int((suitGuns.battery * 255).rounded(.up)))
         }
         return st
     }
@@ -1284,8 +1285,9 @@ extension Soldier {
                 suitGuns.uziReload = Float(st.uziReload) / 50
                 suitGuns.rocketReload = Float(st.rocketReload) / 50
             }
-            // The shield is the host's to count, for the player too.
+            // The shield and the battery are the host's to count, for the player too.
             suitGuns.shield = Float(st.suitShield)
+            suitGuns.battery = Float(st.suitBattery) / 255
             if !isYou {
                 let b = st.suit
                 motion.hook = b & SoldierState.suitHookFlying != 0 ? .flying : b & SoldierState.suitHookHolding != 0 ? .holding : .none

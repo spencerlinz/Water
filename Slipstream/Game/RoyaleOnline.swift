@@ -122,7 +122,30 @@ extension Game {
             x.swing = UInt8(clamping: Int(m.swingT / Mech.swingTime * 255))
             return x
         }
+        n.suits = emptySuits.map { e in
+            var x = SuitNet()
+            x.id = UInt16(truncatingIfNeeded: e.id)
+            x.pos = e.pos
+            x.yaw = e.yaw
+            x.battery = UInt8(clamping: Int((e.guns.battery * 255).rounded(.up)))
+            x.shield = UInt8(clamping: Int(e.guns.shield.rounded(.up)))
+            x.uziMag = UInt8(clamping: e.guns.uziMag)
+            x.rockets = UInt8(clamping: e.guns.rockets)
+            return x
+        }
         return n
+    }
+
+    /// On a client: the suits standing empty as the host has them.
+    func applySuitNet(_ list: [SuitNet]) {
+        emptySuits = list.map { x in
+            var g = SuitGuns()
+            g.battery = Float(x.battery) / 255
+            g.shield = Float(x.shield)
+            g.uziMag = Int(x.uziMag)
+            g.rockets = Int(x.rockets)
+            return EmptySuit(id: Int(x.id), pos: x.pos, yaw: x.yaw, guns: g)
+        }
     }
 
     /// On a client: the mechs as the host has them, eased toward between snapshots (`clientStepMechs`).
@@ -261,6 +284,7 @@ extension Game {
         r.squadsLeft = Int(n.squadsLeft)
         r.winnerSquad = n.winner >= 0 ? Int(n.winner) : nil
         applyMechNet(n.mechs)
+        applySuitNet(n.suits)
         if r.phase == .ended && !wasEnded, let winner = r.winnerSquad, let me = player {
             showRoyaleResult(r, winner: winner, me: me, placement: Swift.max(me.kit.placement, 2))
         }

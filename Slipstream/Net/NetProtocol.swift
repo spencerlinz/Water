@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 55
+    static let version: UInt8 = 56
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -557,8 +557,9 @@ struct SoldierState: Equatable {
     var suitRockets: UInt8 = 0
     var uziReload: UInt8 = 0
     var rocketReload: UInt8 = 0
-    /// The suit's own shield, 0 to `Suit.shieldMax`.
+    /// The suit's own shield, 0 to `Suit.shieldMax`, and its battery, 0 to 255 full.
     var suitShield: UInt8 = 0
+    var suitBattery: UInt8 = 0
 
     static let suitWorn: UInt8 = 1
     static let suitHookFlying: UInt8 = 2
@@ -592,7 +593,7 @@ struct SoldierState: Equatable {
     static let flagFlashInHand: UInt8 = 128
 
     func encodedSize(full: Bool) -> Int {
-        119 + (suit & SoldierState.suitWorn != 0 ? 19 : 0) + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
+        119 + (suit & SoldierState.suitWorn != 0 ? 20 : 0) + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
     }
 
     /// Names and outfits never change mid-round, so they are only sent in `full` snapshots.
@@ -659,6 +660,7 @@ struct SoldierState: Equatable {
             w.u8(uziReload)
             w.u8(rocketReload)
             w.u8(suitShield)
+            w.u8(suitBattery)
         }
     }
 
@@ -733,6 +735,7 @@ struct SoldierState: Equatable {
             uziReload = r.u8()
             rocketReload = r.u8()
             suitShield = r.u8()
+            suitBattery = r.u8()
         }
     }
 
@@ -1313,6 +1316,8 @@ struct RoyaleNet: Equatable {
     var squadsLeft: UInt8 = 0
     var winner: Int8 = -1
     var mechs: [MechNet] = []
+    /// Anti-mech suits standing empty.
+    var suits: [SuitNet] = []
 
     func encode(_ w: inout ByteWriter) {
         w.u32(UInt32(truncatingIfNeeded: seed))
@@ -1326,6 +1331,8 @@ struct RoyaleNet: Equatable {
         w.f32(damage); w.u8(squadsLeft); w.i8(winner); w.u8(players)
         w.u8(UInt8(clamping: mechs.count))
         for m in mechs.prefix(255) { m.encode(&w) }
+        w.u8(UInt8(clamping: suits.count))
+        for s in suits.prefix(255) { s.encode(&w) }
     }
 
     init() {}
@@ -1340,10 +1347,35 @@ struct RoyaleNet: Equatable {
         nextCenter = float2(r.f32(), r.f32()); nextRadius = r.f32()
         damage = r.f32(); squadsLeft = r.u8(); winner = r.i8(); players = r.u8()
         for _ in 0..<Int(r.u8()) { mechs.append(MechNet(&r)) }
+        for _ in 0..<Int(r.u8()) { suits.append(SuitNet(&r)) }
     }
 }
 
 /// A mech as the host sends it, in the royale's state: enough to draw and pose it, and for its pilot's screen.
+/// An anti-mech suit standing empty (`EmptySuit`): its number, where it stands and faces, its battery (255 full) and
+/// shield, and its guns' rounds and rockets.
+struct SuitNet: Equatable {
+    var id: UInt16 = 0
+    var pos = float3.zero
+    var yaw: Float = 0
+    var battery: UInt8 = 0
+    var shield: UInt8 = 0
+    var uziMag: UInt8 = 0
+    var rockets: UInt8 = 0
+
+    func encode(_ w: inout ByteWriter) {
+        w.u16(id); w.vec(pos); w.f32(yaw)
+        w.u8(battery); w.u8(shield); w.u8(uziMag); w.u8(rockets)
+    }
+
+    init() {}
+
+    init(_ r: inout ByteReader) {
+        id = r.u16(); pos = r.vec(); yaw = r.f32()
+        battery = r.u8(); shield = r.u8(); uziMag = r.u8(); rockets = r.u8()
+    }
+}
+
 struct MechNet: Equatable {
     var id: UInt8 = 0
     var owner: UInt8 = 0

@@ -253,6 +253,14 @@ blasts, blades, a mech's guns) before your health does, and fills by itself once
 health still takes health packs. `--katana-shots <dir>` renders someone in the suit
 through each cut, from the side and in front.
 
+**The suit runs on a battery.** Sprinting, jumping (the thrusters' second jump the most) and both guns run it down; the
+katana doesn't, though a jump with it out still does. A full one sprints for a minute and a half, or makes forty jumps,
+or fires about 660 rounds or 50 rockets. Flat, the suit is dead weight: half anyone's speed, no sprint, no jump, no
+guns, no grapple, until a station charges it full again for $10,000 (the SUIT RECHARGE row, while you wear one; bots
+in one go and charge it when it's low). G (D-pad down) steps out of it, and it stays standing where you were, down on
+one knee, with whatever battery, shield and rounds it had; Use beside a suit standing empty climbs in, yours or anyone's.
+One whose wearer falls stays standing where they fell. The suit's panel shows the battery, red when low.
+
 **Every gun's magazine is changed by hand** in first person, as the FAL's was first: the gun turned to show its well,
 the off hand takes the magazine out (the AK's rocked off its front lug, the M4's, the MP5's and the Desert Eagle's
 straight down, the M249's ammunition box unhooked from under it, the P9's out of its grip: its own magazine, a part

@@ -267,5 +267,25 @@ enum SuitShots {
             beside()
             snap("jump_\(k)")
         }
+
+        // Stepped out of: the suit left standing empty, and its wearer beside it; then the panel with a low battery.
+        put(me, here)
+        settle(0.6, UserCmd(yaw: along, pitch: 0))
+        var out = UserCmd(yaw: along, pitch: 0)
+        out.drop = true
+        settle(dt, out)
+        put(me, here + side * 1.6 - ahead * 0.6)
+        settle(0.8, UserCmd(yaw: along + 0.6, pitch: 0))
+        look(from: here + ahead * 4.5 + side * 1.2 + float3(0, 1.6, 0), at: here + float3(0, 0.8, 0))
+        snap("left_standing_empty")
+        var back = UserCmd(yaw: along, pitch: 0)
+        back.use = true
+        put(me, here + side * 0.5)
+        settle(dt, back)
+        me.suitGuns.battery = 0.12
+        settle(0.5, UserCmd(yaw: along, pitch: 0))
+        watcher = nil
+        showHUD = true
+        snap("battery_low")
     }
 }

@@ -413,6 +413,10 @@ final class Presenter {
     var lineUpAspect: Float = 16.0 / 9.0
     /// Above any match soldier's number (a royale has up to 301), so a line-up soldier is never taken for one.
     static let lineUpIDBase = 100_000
+    /// Anti-mech suits standing empty, each drawn as a soldier in the suit would be (`PresenterSuit.swift`), by the
+    /// suit's number; and where their numbers start, clear of everyone else's.
+    var suitStands: [Int: Soldier] = [:]
+    static let emptySuitIDBase = 400_000
     /// Where each stands along the row, in the roster's order: the attackers, a gap, the defenders.
     private static let lineUpX: [Float] = [-4.25, -3.2, -2.15, -1.1, 1.1, 2.15, 3.2, 4.25]
     private var lineUpOrigin: float3 { game.map.lineUpOrigin }
@@ -1996,7 +2000,7 @@ final class Presenter {
             creatorZoomShown = damp(creatorZoomShown, creatorZoom, 5, dt)
             creating = [c]
         }
-        let shownSoldiers = creating ?? squadShowcase ?? (showLineUp ? lineUpSoldiers : game.soldiers.filter { !$0.kit.aboard })
+        let shownSoldiers = creating ?? squadShowcase ?? (showLineUp ? lineUpSoldiers : game.soldiers.filter { !$0.kit.aboard } + emptySuitStands())
         for s in shownSoldiers {
             followRemote(s, dt: dt)
             updatePose(s, dt: dt)

@@ -1,8 +1,14 @@
 import Foundation
 import simd
 
-// The anti-mech suit: bought at a buy station for $15,000 on a battle royale map that has mechs, and worn until
-// death. It is never dropped and never looted. Putting it on, the main gun goes down at the wearer's feet.
+// The anti-mech suit: bought at a buy station for $15,000 on a battle royale map that has mechs. Putting it on, the
+// main gun goes down at the wearer's feet.
+//
+// It runs on a battery. Sprinting, jumping (the thrusters' second jump the most) and both guns use it; the katana
+// doesn't, though a jump with it out still does. Flat, the suit is dead weight: half the speed anyone has, no sprint, no
+// jump, no guns, no grapple, until a station charges it full again for $10,000. The drop key steps out of it, and it
+// stays standing there with whatever it had; anyone not in one may climb into a suit left standing (Use), theirs or
+// anyone's, and has what it had. One whose wearer falls stays standing where they fell.
 //
 // In it they move at half as fast again on their feet, jump three times as high, have a second jump in the air from the
 // thrusters on their back, and a grapple on the swap key (`SuitMovement.swift`). Nobody aims down sights in it: the
@@ -108,6 +114,29 @@ enum Suit {
     static let rocketBlast: Float = 3.2
     static let rocketVsSoldier: Float = 40
     static let rocketName = "ROCKET PISTOL"
+
+    // The battery, 1 full: what each thing takes of it. A full one sprints for a minute and a half, or makes forty
+    // jumps, or fires about six hundred and sixty rounds, or fifty rockets.
+    static let sprintDrain: Float = 1 / 90
+    static let jumpDrain: Float = 0.025
+    static let airJumpDrain: Float = 0.04
+    static let uziDrain: Float = 0.0015
+    static let rocketDrain: Float = 0.02
+    /// Flat: their speed on their feet, of anyone's.
+    static let flatSpeed: Float = 0.5
+    /// A full charge at a station.
+    static let chargePrice = 10000
+    /// How close to a suit standing empty one must be to climb in.
+    static let enterReach: Float = 2.2
+}
+
+/// A suit standing empty: stepped out of, or left where its wearer fell. Whoever climbs in has what it had: its battery,
+/// its shield and its guns as they were.
+struct EmptySuit: Equatable {
+    var id: Int
+    var pos: float3
+    var yaw: Float
+    var guns: SuitGuns
 }
 
 /// The suit's two guns, as they are now. Counted by the host; a client is told.
@@ -121,6 +150,8 @@ struct SuitGuns: Equatable {
     /// The suit's shield (`Suit.shieldMax` full), and how long till it starts to come back.
     var shield = Suit.shieldMax
     var shieldWait: Float = 0
+    /// Its battery, 1 full.
+    var battery: Float = 1
 }
 
 extension Game {
@@ -159,14 +190,69 @@ extension Game {
         royaleRules.mechs && !s.kit.suit && s.mechID == nil
     }
 
-    /// Puts it on: the main gun goes down at their feet, and both of the suit's guns are full. On the host.
-    func wearSuit(_ s: Soldier) {
+    // MARK: the battery
+
+    /// Whether the suit they're in has charge left. (Out of one, nothing to run down.)
+    func suitPowered(_ s: Soldier) -> Bool { !s.kit.suit || s.suitGuns.battery > 0 }
+
+    /// Runs the battery down by so much. The host counts it; a client is told.
+    func drainSuit(_ s: Soldier, _ amount: Float) {
+        guard role != .client, s.kit.suit else { return }
+        s.suitGuns.battery = Swift.max(0, s.suitGuns.battery - amount)
+    }
+
+    /// Whether a station may charge their suit now: wearing one that isn't full.
+    func canChargeSuit(_ s: Soldier) -> Bool { s.kit.suit && s.suitGuns.battery < 0.995 }
+
+    // MARK: stepping out, and climbing in
+
+    /// The drop key in the suit: out they step, on their feet, and it stays standing where they were, with what it had.
+    /// They have their sidearm and knife, as before they put it on. On the host.
+    func leaveSuit(_ s: Soldier) {
+        guard role != .client, s.kit.suit, s.alive, !s.kit.downed, s.onGround, s.motion.hook == .none, s.mechID == nil else { return }
+        standSuitEmpty(s)
+        s.slot = 1
+        s.drawT = 0
+        if s === player { onSound?(.pickup) }
+    }
+
+    /// Takes the suit off them and leaves it standing where they are, facing where they faced.
+    func standSuitEmpty(_ s: Soldier) {
+        guard s.kit.suit else { return }
+        nextSuitID += 1
+        var guns = s.suitGuns
+        guns.shieldWait = 0
+        emptySuits.append(EmptySuit(id: nextSuitID, pos: s.pos, yaw: s.yaw, guns: guns))
+        s.kit.suit = false
+        s.katana = KatanaState()
+        s.motion.hook = .none
+        s.motion.airJumps = 0
+        s.heat = 0
+    }
+
+    /// The suit standing empty nearest them, in reach, that they could climb into.
+    func suitToEnter(_ s: Soldier) -> EmptySuit? {
+        guard royaleRules.mechs, s.alive, !s.kit.downed, !s.kit.suit, s.mechID == nil, !s.kit.aboard else { return nil }
+        return emptySuits.filter { length($0.pos - s.pos) < Suit.enterReach }.min { length($0.pos - s.pos) < length($1.pos - s.pos) }
+    }
+
+    /// In they climb: as putting one on (the main gun down at their feet), with what that suit had. On the host.
+    func enterSuit(_ s: Soldier, _ suit: EmptySuit) {
+        guard role != .client, emptySuits.contains(where: { $0.id == suit.id }) else { return }
+        emptySuits.removeAll { $0.id == suit.id }
+        wearSuit(s, guns: suit.guns)
+        s.yaw = suit.yaw
+        if s === player { onSound?(.pickup) }
+    }
+
+    /// Puts it on: the main gun goes down at their feet, and the suit's guns are as given (a new one's, full). On the host.
+    func wearSuit(_ s: Soldier, guns: SuitGuns = SuitGuns()) {
         if let old = s.primary {
             if let r = royale { r.addLoot(LootItem(type: .gun, gun: old, pos: s.pos + float3(0.4, 0.05, 0))) }
             s.remove(slot: 0)
         }
         s.kit.suit = true
-        s.suitGuns = SuitGuns()
+        s.suitGuns = guns
         s.katana = KatanaState()
         s.scoped = false
         s.adsT = 0
@@ -286,9 +372,11 @@ extension Game {
             if g.rockets < Suit.rocketShots && g.rocketReload <= 0 { g.rocketReload = Suit.rocketReload }
         }
 
+        // Flat, neither gun fires.
+        let powered = g.battery > 0
         // The uzi: as fast as its rate allows at any frame rate, the time between shots carried over.
         g.uziCool -= dt
-        if cmd.fire && g.uziReload <= 0 {
+        if cmd.fire && g.uziReload <= 0 && powered {
             var shots = 0
             while g.uziCool <= 0 && shots < 3 {
                 if g.uziMag <= 0 {
@@ -304,7 +392,7 @@ extension Game {
 
         // The rocket pistol: a rocket a press.
         g.rocketCool = Swift.max(0, g.rocketCool - dt)
-        if cmd.scopeToggle && g.rocketReload <= 0 && g.rocketCool <= 0 {
+        if cmd.scopeToggle && g.rocketReload <= 0 && g.rocketCool <= 0 && powered {
             if g.rockets > 0 {
                 fireSuitRocket(s, &g)
             } else if role != .client {
@@ -324,8 +412,11 @@ extension Game {
     private func fireUzi(_ s: Soldier, _ g: inout SuitGuns) {
         let w = Suit.uzi
         statsShots += 1
-        // A client only feels it: the host counts the rounds and decides what it hit.
-        if role != .client { g.uziMag -= 1 }
+        // A client only feels it: the host counts the rounds (and the battery) and decides what it hit.
+        if role != .client {
+            g.uziMag -= 1
+            g.battery = Swift.max(0, g.battery - Suit.uziDrain)
+        }
         s.heat = Swift.min(s.heat + w.heatPerShot, w.heatMax)
         s.anim.fireKick = 1
         s.anim.muzzleFlash = 0.05
@@ -400,6 +491,7 @@ extension Game {
         // A client only feels it: the host fires it and says where it goes.
         if role == .client { return }
         g.rockets -= 1
+        g.battery = Swift.max(0, g.battery - Suit.rocketDrain)
         if g.rockets <= 0 { g.rocketReload = Suit.rocketReload * (s.veteran ? Career.veteranReload : 1) }
         let muzzle = suitMuzzle(s, right: true)
         let aim = suitAim(s)

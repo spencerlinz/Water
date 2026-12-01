@@ -203,6 +203,28 @@ extension Presenter {
     // MARK: drawing
 
     /// The suit on a soldier: its armour, both guns and their flashes, the thrusters, and the grapple's rope.
+    /// Suits standing empty (`Game.emptySuits`), each as a figure in the suit with nobody in it: down on one knee where it
+    /// was left, powered down, its guns lowered. Kept from frame to frame so they settle into the pose once.
+    func emptySuitStands() -> [Soldier] {
+        var kept: [Int: Soldier] = [:]
+        for e in game.emptySuits {
+            let s = suitStands[e.id] ?? Soldier(id: Presenter.emptySuitIDBase + e.id, name: "", team: .attackers, isPlayer: false)
+            s.pos = e.pos
+            s.yaw = e.yaw
+            s.pitch = -0.6
+            s.vel = .zero
+            s.alive = true
+            s.onGround = true
+            s.squad = -1
+            s.kit.suit = true
+            s.suitGuns = e.guns
+            s.crouch = 1
+            kept[e.id] = s
+        }
+        suitStands = kept
+        return Array(kept.values)
+    }
+
     func addSuit(_ f: RenderFrame, _ s: Soldier, root: float4x4, baked: float4, isViewer: Bool, dt: Float) {
         let look = suitLook
         let g = s.anim.globals

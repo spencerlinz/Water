@@ -61,6 +61,8 @@ enum RoyaleShopItem: Int, CaseIterable {
     case antiMechSuit = 50
     /// The FAL's 6x sniper scope (`Sight.sniper`), put on the FAL they carry. Offered only to someone carrying one.
     case falScope = 51
+    /// The anti-mech suit's battery charged full (`Suit.swift`). Offered to someone wearing one.
+    case suitCharge = 52
     /// The ANVIL (`MechAnvil.swift`), dropped in front of the station as a mech is, and what it is bought a feature at a
     /// time: its armour, the plasma cannons in its fists, the rocket boxes on its shoulders, its thrusters and its punch.
     case anvil = 60, anvilArmor, anvilPlasma, anvilRockets, anvilBoost, anvilPunch
@@ -224,7 +226,14 @@ extension Game {
                 }
             }
             add(.antiMechSuit, "ANTI-MECH SUIT", Suit.price,
-                s.kit.suit ? "You're wearing it." : "1.5x speed, 3x jump, double jump, grapple. Uzi, rocket pistol and a laser katana (Q). Worn till death.", canBuySuit(s))
+                s.kit.suit ? "You're wearing it." : "1.5x speed, 3x jump, double jump, grapple. Uzi, rocket pistol and a laser katana (Q). Runs on a battery.",
+                canBuySuit(s))
+            if s.kit.suit {
+                let left = Int((s.suitGuns.battery * 100).rounded())
+                add(.suitCharge, "SUIT RECHARGE", Suit.chargePrice,
+                    canChargeSuit(s) ? "Its battery full again (\(left)% now). Sprinting, jumping and both guns run it down." : "Its battery is full.",
+                    canChargeSuit(s))
+            }
             let mine = ownMech(s) != nil || s.mechID != nil
             // Every kind while they have none; while theirs stands, only its own kind.
             let owned = ownMech(s)?.kind
@@ -275,6 +284,8 @@ extension Game {
             guard callMech(for: s, kind: row.item.mechKind ?? .standard) != nil else { return false }
         case .antiMechSuit:
             wearSuit(s)
+        case .suitCharge:
+            s.suitGuns.battery = 1
         case .rocketLauncher, .grenadeLauncher:
             let kind: WeaponKind = row.item == .rocketLauncher ? .rocketLauncher : .grenadeLauncher
             // The gun it takes the place of goes down at their feet, as it was.

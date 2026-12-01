@@ -556,6 +556,7 @@ extension Game {
             s.brain?.reset()
         }
         mechs.removeAll()
+        emptySuits.removeAll()
         plasmaMarks.removeAll()
         placeNPCs(r)
         planDrops(r)
@@ -878,8 +879,9 @@ extension Game {
         }
         // Whoever they were reviving is on their own now.
         if v.kit.reviving >= 0, let t = soldier(v.kit.reviving), t.kit.reviver == v.id { t.kit.reviveT = 0; t.kit.reviver = -1 }
-        // Their kit spills where they fell.
+        // Their kit spills where they fell, and a suit they wore stays standing there.
         dropKit(v, r)
+        if v.kit.suit && role != .client { standSuitEmpty(v) }
         v.kit.ringDamageTaken = ringTaken
         // One of the map's own people: their cash is all there is to it.
         if v.npc { return }
@@ -1037,6 +1039,11 @@ extension Game {
         // Beside a mech of their own or their squad's: in they get.
         if role != .client, let m = mechToBoard(s) {
             boardMech(s, m)
+            return true
+        }
+        // Beside a suit standing empty: into it.
+        if role != .client, let suit = suitToEnter(s) {
+            enterSuit(s, suit)
             return true
         }
         guard let r = royale, let i = royaleUseTarget(s) else { return false }

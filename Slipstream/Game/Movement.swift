@@ -297,7 +297,8 @@ extension Game {
 
         // The suit's grapple: fired or let go, the hook flying out, and holding on, which pulls them in its place.
         if suitMoving(s) {
-            if grapplePressed { pressGrapple(s) }
+            // A flat battery fires no hook.
+            if grapplePressed && (suitPowered(s) || s.motion.hook != .none) { pressGrapple(s) }
             if s.motion.hook == .flying { flyHook(s, dt: dt) }
             if s.motion.hook == .holding, s.motion.state != .mantle && s.motion.state != .zipline && s.motion.state != .skydive {
                 grappleSlice(s, cmd: cmd, dt: dt)
@@ -373,11 +374,15 @@ extension Game {
         // one. Held, toggled or automatic, it is the same. In the suit the legs are the suit's and the guns are
         // steadied for it: it runs and shoots.
         let suit = suitMoving(s)
-        let scale: Float = suit ? Suit.speedScale : 1
+        // A flat suit is dead weight: half anyone's speed, and no sprint, no jump (`Suit.swift`).
+        let powered = suitPowered(s)
+        let scale: Float = suit ? (powered ? Suit.speedScale : Suit.flatSpeed) : 1
         let aiming = !suit && (s.scoped || s.adsT > 0 || cmd.fire || s.cooldown > 0)
-        let canSprint = cmd.sprint && cmd.forward > 0.2 && !cmd.crouch && !aiming && s.motion.state != .slide
+        let canSprint = cmd.sprint && cmd.forward > 0.2 && !cmd.crouch && !aiming && s.motion.state != .slide && powered
         s.motion.sprintWind = canSprint ? Swift.min(s.motion.sprintWind + dt, Move.sprintWindUp) : 0
         s.motion.sprinting = canSprint && s.motion.sprintWind >= Move.sprintWindUp
+        if suit && s.motion.sprinting { drainSuit(s, Suit.sprintDrain * dt) }
+        if suit && !powered { s.motion.jumpBuffer = 0 }
         var horizontal = float3(s.vel.x, 0, s.vel.z)
         var speed = length(horizontal)
 
@@ -399,7 +404,7 @@ extension Game {
                     let drop = Swift.max(speed, Move.stopSpeed) * Move.groundFriction * dt
                     horizontal *= Swift.max(speed - drop, 0) / speed
                 }
-                accelerate(&horizontal, dir: wishDir, wishSpeed: wishLen * maxSpeed, accel: Move.groundAccel * (suit ? Suit.accelScale : 1) * dt)
+                accelerate(&horizontal, dir: wishDir, wishSpeed: wishLen * maxSpeed, accel: Move.groundAccel * (suit && powered ? Suit.accelScale : 1) * dt)
             }
         case .slide:
             s.motion.slideT += dt
@@ -519,8 +524,9 @@ extension Game {
 
     private func jump(_ s: Soldier) {
         s.motion.jumpBuffer = 0
-        // The suit's legs throw them three times as high.
+        // The suit's legs throw them three times as high, on its battery.
         s.vel.y = suitMoving(s) ? Suit.jumpSpeed : Body.jumpSpeed
+        if suitMoving(s) { drainSuit(s, Suit.jumpDrain) }
         s.motion.airJumps = 0
         s.onGround = false
         s.motion.jumped = true
@@ -611,6 +617,7 @@ extension Game {
         s.vel.y = Swift.max(s.vel.y, Move.wallKickUp)
         s.motion.jumpBuffer = 0
         s.motion.wallKicks += 1
+        if suitMoving(s) { drainSuit(s, Suit.jumpDrain) }
         moveSound(s, .kick)
         s.motion.lastKickNormal = n
         s.motion.kickT = 0

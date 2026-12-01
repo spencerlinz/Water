@@ -23,7 +23,7 @@ enum SuitTest {
             st.name = "Suit"; st.outfit = "rook"; st.pos = float3(1, 2, 3); st.reviver = 7
             st.suit = SoldierState.suitWorn | SoldierState.suitHookHolding | SoldierState.suitAirJumped | SoldierState.suitBoosting
             st.hook = float3(10, 20, -30); st.hookMech = 9; st.grappleCool = 37; st.uziMag = 17; st.suitRockets = 2
-            st.uziReload = 44; st.rocketReload = 90; st.suitShield = 63
+            st.uziReload = 44; st.rocketReload = 90; st.suitShield = 63; st.suitBattery = 201
             var plain = SoldierState()
             plain.name = "Plain"; plain.outfit = "kade"; plain.pos = float3(-4, 0, 9)
             var ok = true
@@ -58,6 +58,16 @@ enum SuitTest {
             var cr = ByteReader(cw.data)
             _ = (cr.u32(), cr.u8(), cr.u8())
             check("the grapple key crosses the network", UserCmd(NetCommand(&cr)).grapple && !UserCmd(NetCommand(UserCmd(), dt: dt, seq: 6)).grapple)
+            var rn = RoyaleNet()
+            var standing = SuitNet()
+            standing.id = 513; standing.pos = float3(12, 3, -40); standing.yaw = 1.25; standing.battery = 77; standing.shield = 40
+            standing.uziMag = 9; standing.rockets = 1
+            rn.suits = [standing, SuitNet()]
+            var rw = ByteWriter(kind: .snapshot)
+            rn.encode(&rw)
+            var rr = ByteReader(rw.data)
+            _ = (rr.u32(), rr.u8(), rr.u8())
+            check("suits standing empty cross the network with the battle royale", RoyaleNet(&rr) == rn && rr.ok && rr.remaining == 0)
             check("the rocket keeps its old raw values and the suit's rocket is 3", Projectile.Kind.mechRocket.rawValue == 0 && Projectile.Kind.rocket.rawValue == 1
                   && Projectile.Kind.grenade.rawValue == 2 && Projectile.Kind.suitRocket.rawValue == 3)
         }
@@ -292,6 +302,35 @@ enum SuitTest {
         }
 
         // MARK: Big Austin: buying, the guns, and mechs
+        // MARK: the battery
+        print("== The battery ==")
+        do {
+            suit(true)
+            me.suitGuns = SuitGuns()
+            rig.place(float3(0, 0, 60), yaw: north)
+            rig.run(9) { _ in C.command(yaw: north, forward: 1, sprint: true) }
+            let sprinted = 1 - me.suitGuns.battery
+            check("sprinting runs the battery down: a full one lasts a minute and a half", sprinted > 8 * Suit.sprintDrain && sprinted < 9.2 * Suit.sprintDrain,
+                  "\(f(sprinted * 100))% in 9 s")
+            me.suitGuns.battery = 1
+            _ = C.jumpApex(rig)
+            let jumped = 1 - me.suitGuns.battery
+            check("a jump takes a little of it", abs(jumped - Suit.jumpDrain) < 0.001, "\(f(jumped * 100))%")
+            me.suitGuns.battery = 0
+            let flat = measureSpeeds()
+            let flatApex = C.jumpApex(rig)
+            rig.place(float3(0, 0, 60), yaw: north)
+            rig.run(0.5) { t in
+                var c = C.command(yaw: north)
+                c.grapple = t < 0.02
+                return c
+            }
+            check("flat, the suit is dead weight: half anyone's speed, no sprint, no jump, no grapple",
+                  abs(flat.jog / plain.jog - Suit.flatSpeed) < 0.03 && abs(flat.sprint - flat.jog) < 0.1 && flatApex < 0.05 && me.motion.hook == .none,
+                  "\(f(flat.jog)) / \(f(flat.sprint)) m/s against \(f(plain.jog)), up \(f(flatApex)) m")
+            me.suitGuns.battery = 1
+        }
+
         print("== On Big Austin ==")
         let t0 = Date()
         let austin = GameMap(id: .austin)
@@ -496,10 +535,69 @@ enum SuitTest {
         royale.update(dt: dt, playerCmd: looking)
         check("jumping off lets go, thrown clear", p.motion.hook == .none && p.vel.y > 3, "\(f(p.vel.y)) m/s up")
 
-        // Worn until death: the body keeps it, and nothing of it is left to loot.
+        // MARK: the battery, at a station, and stepping out
+        print("== The battery, stepping out and climbing in ==")
+        put(p, station.pos + face * 1.5)
+        p.motion = Motion()
+        p.suitGuns = SuitGuns()
+        p.suitGuns.battery = 0
+        let magFull = p.suitGuns.uziMag, rocketsFull = p.suitGuns.rockets
+        var trigger = UserCmd(yaw: p.yaw, pitch: 0)
+        trigger.fire = true
+        step(0.4, trigger)
+        var rocketKey = UserCmd(yaw: p.yaw, pitch: 0)
+        rocketKey.scopeToggle = true
+        royale.update(dt: dt, playerCmd: rocketKey)
+        check("flat, neither gun fires", p.suitGuns.uziMag == magFull && p.suitGuns.rockets == rocketsFull, "\(p.suitGuns.uziMag) rounds, \(p.suitGuns.rockets) rockets")
+        step(0.2, UserCmd(yaw: p.yaw, pitch: 0))
+        p.suitGuns.battery = 0.3
+        p.money = Suit.chargePrice - 1
+        let charge = RoyaleShopItem.suitCharge.rawValue
+        let row = royale.royaleShop(for: p).first { $0.item == .suitCharge }
+        check("a station charges the suit's battery for $10,000", row?.price == Suit.chargePrice && row?.available == true
+              && !royale.royaleBuy(charge, p) && p.suitGuns.battery == 0.3, "")
+        p.money = Suit.chargePrice + 40
+        check("full again, with the money", royale.royaleBuy(charge, p) && p.suitGuns.battery == 1 && p.money == 40
+              && royale.royaleShop(for: p).first { $0.item == .suitCharge }?.available == false, "")
+        // Off with it: the drop key, and it stands there with what it had; Use beside it, and back in.
+        p.suitGuns.battery = 0.6
+        p.suitGuns.uziMag = 11
+        var stepOut = UserCmd(yaw: p.yaw, pitch: 0)
+        stepOut.drop = true
+        royale.update(dt: dt, playerCmd: stepOut)
+        step(0.2, UserCmd(yaw: p.yaw, pitch: 0))
+        let left = royale.emptySuits.first
+        check("the drop key steps out of the suit, and it stays standing there with what it had", !p.kit.suit && royale.emptySuits.count == 1
+              && left.map { length($0.pos - p.pos) < 0.5 && $0.guns.battery == 0.6 && $0.guns.uziMag == 11 } == true && p.alive, "")
+        var useKey = UserCmd(yaw: p.yaw, pitch: 0)
+        useKey.use = true
+        royale.update(dt: dt, playerCmd: useKey)
+        step(0.2, UserCmd(yaw: p.yaw, pitch: 0))
+        check("Use beside it, and they're back in it, with what it had", p.kit.suit && royale.emptySuits.isEmpty && p.suitGuns.battery == 0.6
+              && p.suitGuns.uziMag == 11, "")
+        // Anyone's: left standing, someone else climbs into it.
+        royale.update(dt: dt, playerCmd: stepOut)
+        step(0.2, UserCmd(yaw: p.yaw, pitch: 0))
+        let taker = royale.soldiers.first { !$0.npc && $0 !== p && $0.squad == p.squad } ?? enemy
+        put(taker, p.pos + float3(1, 0, 0))
+        taker.kit = RoyaleKit()
+        taker.health = 100
+        check("anyone may climb into a suit left standing, and has what it had", royale.royaleUse(taker) && taker.kit.suit && taker.suitGuns.battery == 0.6
+              && royale.emptySuits.isEmpty, "")
+        // Its wearer falls: it stays standing where they fell.
+        royale.kill(taker, by: enemy, weapon: "test", headshot: false)
+        check("one whose wearer falls stays standing where they fell", !taker.alive && !taker.kit.suit
+              && royale.emptySuits.first.map { length($0.pos - taker.pos) < 0.5 && $0.guns.battery == 0.6 } == true, "")
+        royale.emptySuits.removeAll()
+        put(p, station.pos + face * 1.5)
+        p.motion = Motion()
+        royale.wearSuit(p)
+
+        // The player's own suit as they die: left standing too, and no gun of theirs to loot.
         let lootAtDeath = r.loot.count
         royale.kill(p, by: enemy, weapon: "test", headshot: false)
-        check("it is worn until death, and not left to be looted", !p.alive && !r.loot[lootAtDeath...].contains { $0.type == .gun } && !royale.suitMoving(p))
+        check("it stays standing where its wearer died, with nothing to loot from it", !p.alive && !r.loot[lootAtDeath...].contains { $0.type == .gun }
+              && !royale.suitMoving(p) && royale.emptySuits.count == 1)
 
         // The katana (`KatanaTest.swift`).
         print("== The katana ==")

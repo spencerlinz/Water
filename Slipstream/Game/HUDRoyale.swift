@@ -468,6 +468,8 @@ extension HUD {
         let text: String
         if let m = game.mechToBoard(p) {
             text = "\(inputName(.use))  PILOT \(m.spec.name)"
+        } else if let suit = game.suitToEnter(p) {
+            text = "\(inputName(.use))  CLIMB INTO THE SUIT  -  BATTERY \(Int((suit.guns.battery * 100).rounded()))%"
         } else if let m = game.ownMech(p), !m.landed {
             text = "\(m.spec.name) INBOUND  \(String(format: "%.0f", m.dropT.rounded(.up)))"
         } else {

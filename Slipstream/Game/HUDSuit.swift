@@ -11,9 +11,9 @@ extension HUD {
         let g = p.suitGuns, m = p.motion
         let cyan = HUD.suitCyan
         let faint = float4(1, 1, 1, 0.45)
-        let x = W - 344, w: Float = 320, top = H - 168
-        ui.rect(x, top, w, 150, dim)
-        ui.rect(x, top, 4, 150, cyan)
+        let x = W - 344, w: Float = 320, top = H - 196
+        ui.rect(x, top, w, 178, dim)
+        ui.rect(x, top, 4, 178, cyan)
         ui.text("ANTI-MECH SUIT", x + 16, top + 8, size: 14, color: cyan)
         // Its shield: four bars, filled as far as it holds.
         let shield = g.shield / Suit.shieldMax * Float(Suit.shieldBars)
@@ -96,6 +96,22 @@ extension HUD {
         ui.text("\(inputName(.jump)) x2  THRUSTERS", x + 16, y + 6, size: 14, color: faint)
         let ready = m.airJumps < Suit.airJumps
         ui.text(ready ? "READY" : "SPENT", x + w - 14, y + 6, size: 14, color: ready ? cyan : faint, align: .right)
+
+        // The battery: what's left, red once it's low and flashing once it's flat; and the key to step out.
+        y += 28
+        let b = g.battery
+        let flat = b <= 0
+        let low = b < 0.2
+        let barColor = flat ? float4(1, 0.3, 0.25, 0.6 + 0.4 * sin(pulse * 8)) : low ? float4(1, 0.4, 0.3, 1) : cyan
+        ui.text("BATTERY", x + 16, y + 6, size: 14, color: flat || low ? barColor : faint)
+        ui.rect(x + 100, y + 10, 140, 8, float4(1, 1, 1, 0.15))
+        ui.rect(x + 100, y + 10, 140 * saturate(b), 8, barColor)
+        ui.text(flat ? "FLAT" : "\(Int((b * 100).rounded()))%", x + w - 14, y + 6, size: 14, color: flat || low ? barColor : white, align: .right)
+        if flat {
+            ui.text("BATTERY FLAT  -  RECHARGE AT A STATION ($\(Suit.chargePrice / 1000),000)", W * 0.5, H * 0.66, size: 16, color: barColor,
+                    align: .center)
+        }
+        ui.text("\(inputName(.drop))  STEP OUT", x + w - 14, top - 18, size: 12, color: faint, align: .right)
 
         drawSuitAim(ui, p)
     }

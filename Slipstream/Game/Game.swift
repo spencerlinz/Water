@@ -117,6 +117,9 @@ final class Game {
     /// Royale: the mechs bought this match (`Mech.swift`), the rockets they have fired, and the last mech's number.
     var mechs: [Mech] = []
     var projectiles: [Projectile] = []
+    /// Royale: anti-mech suits standing empty (`Suit.swift`), and the last one's number.
+    var emptySuits: [EmptySuit] = []
+    var nextSuitID = 0
     /// Cars set alight by one beside them going off, about to go up themselves (`GameDestruction.swift`).
     var pendingCarBlasts: [PendingCarBlast] = []
     /// The team maps' barrels, and the red ones set alight a moment ago (`Barrels.swift`).
@@ -929,7 +932,9 @@ final class Game {
 
     func weaponLogic(_ s: Soldier, cmd given: UserCmd, dt: Float) {
         applyViewKick(s, dt: dt)
-        // The anti-mech suit's two guns, in place of anything in hand (`Suit.swift`).
+        // The drop key steps out of the anti-mech suit, on the host (`Suit.swift`).
+        if s.kit.suit && given.drop && role != .client { leaveSuit(s) }
+        // The anti-mech suit's two guns, in place of anything in hand.
         if s.kit.suit {
             suitShieldTick(s, dt: dt)
             // The katana in hand (or going back), or both guns (`Katana.swift`).

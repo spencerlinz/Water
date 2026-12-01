@@ -22,6 +22,7 @@ extension Game {
     func airJump(_ s: Soldier, horizontal: inout float3, wishDir: float3, wishLen: Float) {
         s.motion.jumpBuffer = 0
         s.motion.airJumps += 1
+        drainSuit(s, Suit.airJumpDrain)
         s.motion.boostT = 0
         s.vel.y = Swift.max(s.vel.y, Suit.airJumpSpeed)
         if wishLen > 0.1 {

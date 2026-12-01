@@ -566,7 +566,7 @@ final class BuyCenter {
             case .grenadeLauncher: return .gun(.grenadeLauncher)
             case .rockets: return .model("rocket_projectile")
             case .buyBack: return .icon(.buyBack)
-            case .antiMechSuit: return .icon(.suit)
+            case .antiMechSuit, .suitCharge: return .icon(.suit)
             case .anvil, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch: return .mech(.anvil)
             case .sylvara: return .mech(.sylvara)
             case .mech, .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword: return .mech(.standard)
@@ -647,6 +647,9 @@ final class BuyCenter {
             case .antiMechSuit:
                 return [BuyStat(name: "SPEED", value: 0.75, text: "1.5x"), BuyStat(name: "JUMP", value: 1, text: "3x, and again in the air"),
                         BuyStat(name: "GUNS", value: 1, text: "uzi, rocket pistol"), BuyStat(name: "BLADE", value: 1, text: "laser katana (Q)")]
+            case .suitCharge:
+                let b = game.player?.suitGuns.battery ?? 1
+                return [BuyStat(name: "BATTERY", value: b, text: "\(Int((b * 100).rounded()))% to 100%")]
             case .rockets: return [BuyStat(name: "ROCKETS", value: 0.5, text: "2")]
             default: return []
             }

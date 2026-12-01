@@ -388,6 +388,10 @@ extension BotBrain {
             if richest === me, let st = nearestStation(g, within: 700) { return (st, first.code) }
         }
         let keep = out.isEmpty || !g.buyBackOpen ? 0 : Royale.buyBackPrice
+        // In the suit with its battery low: charged again, with the money for it.
+        if me.kit.suit, me.suitGuns.battery < 0.25, me.money >= Suit.chargePrice + keep, let st = nearestStation(g, within: 700) {
+            return (st, RoyaleShopItem.suitCharge.rawValue)
+        }
         // The suit when there are enemy mechs about to fight and the money for it; otherwise a mech of its own.
         let enemyMechs = g.mechs.contains { $0.squad != me.squad }
         if g.royaleRules.mechs, enemyMechs, g.canBuySuit(me), g.ownMech(me) == nil, me.money >= Suit.price + keep,

@@ -351,16 +351,16 @@ extension Presenter {
             func block(_ frame: float4x4, _ centre: float3, _ size: float3) {
                 put(unitCube, frame * float4x4(translation: centre * k) * float4x4(scale: size * k) * float4x4(translation: float3(0, 0, -0.5)))
             }
-            block(p.pelvis, float3(0, 0, 0), float3(1.0, 0.5, 0.8))
-            block(p.torso, float3(0, 1.0, 0), float3(1.3, 2.0, 1.0))
+            block(p.pelvis, float3(0, 0, 0), float3(0.5, 0.35, 0.35))
+            block(p.torso, float3(0, 0.6, 0), float3(0.7, 1.4, 0.5))
             for i in 0..<2 {
-                block(p.thigh[i], float3(0, -0.6, 0), float3(0.45, 1.2, 0.5))
-                block(p.shin[i], float3(0, -0.62, 0), float3(0.4, 1.25, 0.45))
-                block(p.foot[i], float3(0, -0.13, -0.2), float3(0.5, 0.2, 1.2))
-                block(p.wing[i], float3(Float(1 - 2 * i) * 1.0, 0.3, 0), float3(2.0, 1.2, 0.1))
+                block(p.thigh[i], float3(0, -0.42, 0), float3(0.36, 0.84, 0.4))
+                block(p.shin[i], float3(0, -0.48, 0), float3(0.28, 0.96, 0.32))
+                block(p.foot[i], float3(0, -0.15, -0.2), float3(0.24, 0.14, 0.6))
+                block(p.wing[i], float3(Float(1 - 2 * i) * 0.6, 0.4, 0.4), float3(1.2, 0.8, 0.06))
             }
-            block(p.armR, float3(-0.5, -0.46, -2.0), float3(0.2, 0.25, 3.0))
-            block(p.armL, float3(0.5, -0.5, -0.8), float3(0.2, 0.2, 1.5))
+            block(p.armR, float3(-0.2, -0.1, -1.5), float3(0.17, 0.24, 2.5))
+            block(p.armL, float3(0.35, -0.2, -0.45), float3(0.15, 0.15, 1.0))
         }
         // The charge: a laser for everyone to see, from the emitter to where the shot will land.
         if m.chargeT > 0, let end = m.laserEnd {
@@ -387,23 +387,25 @@ extension Presenter {
             let muzzle = m.gunMuzzle(p)
             addFlash(to: &f.particles, at: muzzle, size: (0.15 + 0.5 * t * t) * k, right: right, up: up, color: float4(1.2, 2.4, 6, 0) * (0.4 + 0.6 * t))
         }
-        // Its jets: the two on its back and one down each calf, burning blue while it flies, long while it climbs.
+        // Its jets: the two on its back, one under each wing and one down each calf, burning blue while it flies, long
+        // while it climbs.
         if m.aloft || m.speed > m.spec.runSpeed + 2 {
             let power: Float = m.thrust ? 1 : 0.55
             let flicker = 0.85 + 0.15 * sin(f.time * 47)
-            let back = normalize(p.torso.transformDir(float3(0, -0.6, 1)))
-            for s: Float in [-1, 1] {
-                let nozzle = p.torso.transformPoint(float3(s * 0.17, 0.66, 0.78) * k)
-                addFlash(to: &f.particles, at: nozzle, size: 0.32 * k * power * flicker, right: right, up: up, color: float4(2, 4.5, 10, 0))
-                addFlash(to: &f.particles, at: nozzle + back * 0.6 * k * power, size: 0.22 * k * power, right: right, up: up, color: float4(0.8, 1.8, 5, 0))
+            func jet(_ at: float3, _ dir: float3, _ size: Float) {
+                addFlash(to: &f.particles, at: at, size: size * k * power * flicker, right: right, up: up, color: float4(2, 4.5, 10, 0))
+                addFlash(to: &f.particles, at: at + dir * size * 2.2 * k * power, size: size * 0.7 * k * power, right: right, up: up,
+                         color: float4(0.8, 1.8, 5, 0))
             }
+            let back = normalize(p.torso.transformDir(float3(0, -0.75, 0.66)))
             for i in 0..<2 {
-                let jet = p.shin[i].transformPoint(float3(0, -1.02, 0.2) * k)
-                let down = normalize(p.shin[i].transformDir(float3(0, -1, 0)))
-                addFlash(to: &f.particles, at: jet, size: 0.2 * k * power * flicker, right: right, up: up, color: float4(2, 4.5, 10, 0))
-                addFlash(to: &f.particles, at: jet + down * 0.45 * k * power, size: 0.14 * k * power, right: right, up: up, color: float4(0.8, 1.8, 5, 0))
+                let s: Float = i == 0 ? 1 : -1
+                jet(p.torso.transformPoint(Mech.sylvaraNozzle * float3(s, 1, 1)), back, 0.2)
+                jet(p.wing[i].transformPoint(Mech.sylvaraWingJet * float3(s, 1, 1)),
+                    normalize(p.wing[i].transformDir(float3(s * 0.15, -0.8, 0.58))), 0.17)
+                jet(p.shin[i].transformPoint(Mech.sylvaraCalfJet), normalize(p.shin[i].transformDir(float3(0, -0.82, 0.57))), 0.15)
             }
-            f.lights.append(DynamicLight(position: p.torso.transformPoint(float3(0, 0.3, 1.2) * k), radius: 18, color: float3(2, 4, 9) * power))
+            f.lights.append(DynamicLight(position: p.torso.transformPoint(float3(0, 0.3, 0.8) * k), radius: 16, color: float3(2, 4, 9) * power))
         }
         if !m.landed {
             let under = m.shownPos + float3(0, -0.4, 0)

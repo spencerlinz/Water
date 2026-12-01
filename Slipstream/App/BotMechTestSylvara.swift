@@ -50,8 +50,11 @@ extension BotMechTest {
         check("the bot climbs into its SYLVARA once it lands", true, String(format: "%.0f s", tBoard))
         _ = step(m.spec.embarkTime + 0.2)
 
-        // Someone standing in the open, 90 m off: it charges, holds the laser on them, and brings them down.
-        func open(from p: float3, distance d: Float) -> float3? {
+        // Someone standing in the open, 90 m off: it charges, holds the laser on them, and brings them down. In the open
+        // from the bot's own eye up in the cockpit, from the middle of its view and from the rifle's muzzle, which is
+        // lower and nearer the middle (the laser runs from there), with nobody else near the line who would stop the
+        // laser first.
+        func open(from p: float3, distance d: Float, for foe: Soldier) -> float3? {
             let ahead: Float = atan2(-cos(m.yaw), -sin(m.yaw))
             for k in 0..<32 {
                 let side: Float = k % 2 == 0 ? 1 : -1
@@ -59,32 +62,73 @@ extension BotMechTest {
                 let q = p + float3(cos(ang), 0, sin(ang)) * d
                 let g = map.world.groundHeight(at: q + float3(0, 3, 0), radius: 0.3)
                 guard abs(g - p.y) < 3 else { continue }
-                let pivot = Mech.viewPivot(of: m, yaw: atan2(-(q.x - p.x), -(q.z - p.z)))
-                if map.world.lineOfSight(pivot, float3(q.x, g + 0.3, q.z)) && map.world.lineOfSight(pivot, float3(q.x, g + 1.3, q.z)) {
-                    return float3(q.x, g, q.z)
+                let yaw = atan2(-(q.x - p.x), -(q.z - p.z))
+                let pivot = Mech.viewPivot(of: m, yaw: yaw)
+                let was = (m.yaw, m.legYaw)
+                (m.yaw, m.legYaw) = (yaw, yaw)
+                let muzzle = m.gunMuzzle(game.pose(of: m))
+                (m.yaw, m.legYaw) = was
+                let feet = float3(q.x, g + 0.3, q.z), chest = float3(q.x, g + 1.3, q.z)
+                let head = float3(q.x, g + 1.65, q.z)
+                // Its eye moves about as it turns and steps, so: no leaves at all between them from anywhere near it.
+                let eyes = [float3(0, 0, 0), float3(3, 0, 0), float3(-3, 0, 0), float3(0, 0, 3), float3(0, 0, -3), float3(0, -2, 0)].map { bot.eye + $0 }
+                let clear = [pivot, muzzle].allSatisfy { map.world.lineOfSight($0, feet) && map.world.lineOfSight($0, chest) }
+                    && eyes.allSatisfy { e in [chest, head].allSatisfy { map.world.lineOfSight(e, $0) && map.world.foliage.cover(e, $0) == 0 } }
+                let alone = game.soldiers.allSatisfy { o in
+                    guard o.alive && o !== foe && o !== bot else { return true }
+                    let c = o.pos + float3(0, 1, 0)
+                    let t = simd_clamp(dot(c - muzzle, feet - muzzle) / length_squared(feet - muzzle), 0, 1)
+                    return length(muzzle + (feet - muzzle) * t - c) > 4
                 }
+                if clear && alone { return float3(q.x, g, q.z) }
             }
             return nil
         }
         guard let foe = fighters.first(where: { $0.squad != bot.squad && $0.squad != me.squad && $0.mechID == nil && !$0.kit.suit && game.ownMech($0) == nil }),
-              let spot = open(from: m.pos, distance: 90) else {
+              let spot = open(from: m.pos, distance: 90, for: foe) else {
             check("open ground in front of SYLVARA to put someone on", false, "")
             return
         }
         foe.brain = nil
         put(foe, spot)
         foe.kit = RoyaleKit()
-        var charges = 0, lasered = 0
+        // The laser on them: all told, and through the last charge, the one that brings them down.
+        var charges = 0, lasered = 0, lastLasered = 0, charging = 0, blind = 0
         var wasCharging = false
+        let toward = normalize(float3(foe.pos.x - m.pos.x, 0, foe.pos.z - m.pos.z))
+        let across = float3(-toward.z, 0, toward.x)
+        // At the end of each charge: where the view's aim and the laser were, from their feet (beyond, to the side, up),
+        // and whether the laser was on a wall.
+        var lastAim = float3.zero, lastLaser = float3.zero, lastWall = false
+        var shots: [String] = []
+        func local(_ o: float3) -> float3 { float3(dot(o, toward), dot(o, across), o.y) }
         let tDown = step(25) {
-            if m.chargeT > 0 && !wasCharging { charges += 1 }
+            if m.chargeT <= 0 && wasCharging {
+                shots.append(String(format: "aim (%.1f %.1f %.1f) laser (%.1f %.1f %.1f)%@", lastAim.x, lastAim.y, lastAim.z,
+                                    lastLaser.x, lastLaser.y, lastLaser.z, lastWall ? " on a wall" : ""))
+            }
+            if m.chargeT > 0 && !wasCharging { charges += 1; lastLasered = 0 }
             wasCharging = m.chargeT > 0
-            if let e = m.laserEnd, length(e - foe.pos) < Mech.sniperBlast { lasered += 1 }
+            if m.chargeT > 0 {
+                if brain.hasLOS == false { blind += 1 }
+                let tr = game.sylvaraTrace(m, game.pose(of: m))
+                lastAim = local(game.mechAim(m) - foe.pos)
+                lastLaser = local(tr.point - foe.pos)
+                lastWall = tr.wall != nil
+                charging += 1
+            }
+            if let e = m.laserEnd, length(e - foe.pos) < Mech.sniperBlast { lasered += 1; lastLasered += 1 }
             return !foe.alive || foe.kit.downed
         }
+        if shots.count < charges {
+            shots.append(String(format: "aim (%.1f %.1f %.1f) laser (%.1f %.1f %.1f)%@", lastAim.x, lastAim.y, lastAim.z,
+                                lastLaser.x, lastLaser.y, lastLaser.z, lastWall ? " on a wall" : ""))
+        }
         check("piloting SYLVARA, a bot holds its laser on someone through the charge and brings them down from 90 m",
-              (!foe.alive || foe.kit.downed) && charges > 0 && lasered > Int(1.5 / dt),
-              String(format: "%.1f s, %d charges, the laser on them %.1f s, health %.0f", tDown, charges, Float(lasered) * dt, foe.health))
+              (!foe.alive || foe.kit.downed) && charges > 0 && lastLasered > Int(Mech.chargeTime * 0.5 / dt),
+              String(format: "%.1f s, %d charges, the laser on them %.1f s of the last, %.1f s of %.1f in all (them out of its sight %.1f s); health %.0f; at each shot, from their feet (beyond, aside, up): %@",
+                     tDown, charges, Float(lastLasered) * dt, Float(lasered) * dt, Float(charging) * dt, Float(blind) * dt, foe.health,
+                     shots.joined(separator: ", ")))
         foe.alive = false
 
         bot.brain = nil

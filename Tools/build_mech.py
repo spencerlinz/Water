@@ -98,6 +98,8 @@ STENCIL = lin(214, 208, 186)
 GRIME = lin(36, 33, 27)
 DUST = lin(112, 100, 82)
 SOOT = lin(16, 15, 14)
+# How worn the paint is: 1 the first mech's chipped edges; less, cleaner.
+WEAR = 1.0
 
 
 # MARK: geometry
@@ -659,6 +661,12 @@ def paint(mesh, size, dens, maps, ground, seed):
                         head = (r < 0.011) & ok
                         bolt[idx[head]] = 1
                         bolt_shade[idx[head]] = np.clip((uv[head, axis] - bx) / 0.011 * 0.5, -1, 1)
+        if "cuts" in ch.tags:
+            # Panel lines where planes (a point, a normal) cut the surface: drawn in space, so they run on across a
+            # curved shell and from one face to the next.
+            for q, nv in ch.tags["cuts"]:
+                dist = np.abs((p[idx] - np.asarray(q, dtype=np.float64)) @ unit(np.asarray(nv, dtype=np.float64)))
+                seam[idx] = np.maximum(seam[idx], np.clip(1 - dist / 0.0045, 0, 1))
         if ch.mat in PAINTED and ch.kind == "face" and big > 0.15:
             for _ in range(rng.integers(0, 4)):
                 a = np.array([rng.uniform(ch.lo[0], ch.hi[0]), rng.uniform(ch.lo[1], ch.hi[1])])
@@ -748,6 +756,7 @@ def paint(mesh, size, dens, maps, ground, seed):
     near = np.clip(1 - edge_d / 0.03, 0, 1)
     wear = np.where(kind == "edge", 0.38 + 0.3 * chip, np.where(kind == "corner", 0.55 + 0.3 * chip, near * (0.4 + 0.45 * chip)))
     wear += 0.25 * np.clip(fbm(p, 6, 2, seed + 6), 0, 1) * near
+    wear *= WEAR
     paintlike = painted | hz
     primer = paintlike & (wear > 0.5)
     bare = paintlike & ((wear > 0.62) | (scratch > 0))

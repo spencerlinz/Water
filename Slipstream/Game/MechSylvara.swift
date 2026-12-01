@@ -1,8 +1,9 @@
 import Foundation
 import simd
 
-// SYLVARA: the third mech (`Tools/build_mech_sylvara.py`). Tall and slender, in pearl-white armour lit in blue, with
-// two great feathered wings on its back and a long sniper rifle held in both hands.
+// SYLVARA: the third mech (`Tools/build_mech_sylvara.py`). Slender and about ten metres tall, a third shorter than the
+// other two, in pearl-white armour over grey lit in small blue lights, its shells swept and pointed; two wings of long
+// angular blades fanning up and back from behind its shoulders, and a long sniper rifle held at the shoulder.
 //
 // It is bought whole: $16,000 at a station, everything fitted, nothing more to buy. It is the most fragile machine of
 // the three, with half the armour the first mech is dropped with (3,000). What it has instead:
@@ -46,42 +47,61 @@ extension Mech {
     static let sylvaraZoom: Float = 4
 
     // Its body (`Assets/models/sylvara_parts.json`, at the parts' size times `size`): the rifle's muzzle and the laser's
-    // emitter from the right shoulder, and each wing's hinge on the torso (the right's; the left's is its mirror).
-    static let sylvaraMuzzle = float3(-0.5, -0.46, -3.5) * size
-    static let sylvaraLaser = float3(-0.5, -0.595, -2.32) * size
-    static let sylvaraWingRoot = float3(0.3, 1.25, 0.56) * size
+    // emitter from the right shoulder; each wing's hinge on the torso (the right's; the left's is its mirror); the right
+    // of the two thruster nozzles on its back (the left its mirror), and the jet down each calf, from the knee.
+    static let sylvaraMuzzle = float3(-0.2, -0.1, -2.76) * size
+    static let sylvaraLaser = float3(-0.2, -0.228, -1.775) * size
+    static let sylvaraWingRoot = float3(0.3, 0.84, 0.24) * size
+    static let sylvaraNozzle = float3(0.11, 0.4, 0.33) * size
+    static let sylvaraCalfJet = float3(0, -0.62, 0.24) * size
+    /// The nozzle of the thruster pod under each wing's hub (the right's; the left's its mirror).
+    static let sylvaraWingJet = float3(0.08, -0.2301, 0.1561) * size
+    /// The wings on the ground, as fractions of a radian: swept back this much, and dropped this much.
+    static let wingSweep: Float = 0.35
+    static let wingDroop: Float = 0.25
+    /// Flying, as the wings spread: each foot (left, then right) out from under its hip, up from the bottom of the body
+    /// and ahead of it, at the parts' size (the left leg trailing, the right knee drawn up); the toes pointed down, the
+    /// hips tipped forward, and the body leaning on into the flight. The rifle stays where it's aimed.
+    static let flyFeet = [float3(0, 0.35, -0.55), float3(0, 0.6, 0.12)]
+    static let flyToe: Float = 0.7
+    static let flyHips: Float = 0.2
+    static let flyLean: Float = 0.15
 
-    /// The wings, as posed: spread straight out as they were built (`wings` 1) and beating slowly while it flies;
-    /// folded (0), swept back along its back and drooping.
+    /// The wings, as posed: spread as they were built (`wings` 1) and beating slowly while it flies; on the ground (0),
+    /// swept back a little and lowered.
     func sylvaraWings(_ p: inout Pose) {
         let fold = 1 - saturate(wings)
-        let beat = sin(flap) * 0.1 * saturate(wings)
+        let beat = sin(flap) * 0.08 * saturate(wings)
         for i in 0..<2 {
             let s: Float = i == 0 ? 1 : -1
             p.wing[i] = p.torso * float4x4(translation: Mech.sylvaraWingRoot * float3(s, 1, 1))
-                * float4x4(rotationY: -s * 1.35 * fold) * float4x4(rotationZ: -s * (0.95 * fold - beat))
+                * float4x4(rotationY: -s * Mech.wingSweep * fold) * float4x4(rotationZ: -s * (Mech.wingDroop * fold - beat))
         }
     }
 
-    /// SYLVARA's shape for bullets: capsules round the chest and head, the hips, each arm and the rifle, each wing and
-    /// each leg. Slimmer all round than the others.
+    /// SYLVARA's shape for bullets: capsules round the chest, the head and the hips, each arm and the rifle, each wing's
+    /// two longest blades, and each leg and foot. Slimmer all round than the others.
     func sylvaraShapes(_ p: Pose) -> [(a: float3, b: float3, r: Float)] {
         let k = Mech.size
         var out: [(float3, float3, Float)] = [
-            (p.torso.transformPoint(float3(-0.42, 1.0, 0.0) * k), p.torso.transformPoint(float3(0.42, 1.0, 0.0) * k), 0.62 * k),
-            (p.torso.transformPoint(float3(0, 1.75, -0.04) * k), p.torso.transformPoint(float3(0, 1.98, -0.04) * k), 0.2 * k),
-            (p.pelvis.transformPoint(float3(-0.32, 0.0, 0) * k), p.pelvis.transformPoint(float3(0.32, 0.0, 0) * k), 0.34 * k),
-            (p.armR.transformPoint(float3(0.05, -0.3, -0.2) * k), p.armR.transformPoint(float3(-0.45, -0.68, -1.05) * k), 0.17 * k),
-            (p.armR.transformPoint(float3(-0.5, -0.4, -0.6) * k), p.armR.transformPoint(Mech.sylvaraMuzzle), 0.15 * k),
-            (p.armL.transformPoint(float3(0, -0.3, -0.25) * k), p.armL.transformPoint(float3(0.9, -0.6, -1.5) * k), 0.17 * k),
+            (p.torso.transformPoint(float3(-0.24, 0.55, 0.0) * k), p.torso.transformPoint(float3(0.24, 0.55, 0.0) * k), 0.34 * k),
+            (p.torso.transformPoint(float3(0, 0.98, -0.02) * k), p.torso.transformPoint(float3(0, 1.22, 0.02) * k), 0.14 * k),
+            (p.pelvis.transformPoint(float3(-0.24, 0.0, 0) * k), p.pelvis.transformPoint(float3(0.24, 0.0, 0) * k), 0.22 * k),
+            (p.armR.transformPoint(float3(0.06, -0.08, 0) * k), p.armR.transformPoint(float3(0.22, -0.42, -0.24) * k), 0.12 * k),
+            (p.armR.transformPoint(float3(0.22, -0.42, -0.24) * k), p.armR.transformPoint(float3(-0.19, -0.25, -0.46) * k), 0.11 * k),
+            (p.armR.transformPoint(float3(-0.2, -0.1, -0.3) * k), p.armR.transformPoint(Mech.sylvaraMuzzle), 0.1 * k),
+            (p.armL.transformPoint(float3(-0.06, -0.08, 0) * k), p.armL.transformPoint(float3(0.19, -0.29, -0.46) * k), 0.12 * k),
+            (p.armL.transformPoint(float3(0.19, -0.29, -0.46) * k), p.armL.transformPoint(float3(0.66, -0.27, -0.86) * k), 0.11 * k),
         ]
         for i in 0..<2 {
             let s: Float = i == 0 ? 1 : -1
-            out.append((p.wing[i].transformPoint(float3(s * 0.2, 0.1, 0.05) * k), p.wing[i].transformPoint(float3(s * 1.9, 0.6, 0.6) * k), 0.32 * k))
+            let hub = p.wing[i].transformPoint(float3(s * 0.15, 0.05, 0.03) * k)
+            out.append((hub, p.wing[i].transformPoint(float3(s * 0.96, 0.66, 0.66) * k), 0.16 * k))
+            out.append((hub, p.wing[i].transformPoint(float3(s * 0.75, 0.14, 0.62) * k), 0.14 * k))
             out.append((p.hip[i], p.knee[i], spec.thighR))
             out.append((p.knee[i], p.ankle[i], spec.shinR))
-            let heel = p.ankle[i] + float3(0, -0.1, 0) * k
-            out.append((heel, heel + float3(-sin(legYaw), 0, -cos(legYaw)) * 0.6 * k, 0.18 * k))
+            let heel = p.foot[i].transformPoint(float3(0, -0.12, 0.06) * k)
+            out.append((heel, p.foot[i].transformPoint(float3(0, -0.17, -0.42) * k), 0.12 * k))
         }
         return out
     }
@@ -89,17 +109,17 @@ extension Mech {
 
 extension Mech.Spec {
     /// SYLVARA: the dearest of the three and the frailest (half the first mech's armour as it is dropped, and no more to
-    /// buy), a little quicker on its feet, tall and narrow.
+    /// buy), a little quicker on its feet, a third shorter and narrow. Its legs are shorter too, so its strides are.
     static let sylvara = Mech.Spec(
         kind: .sylvara, name: "SYLVARA", price: 16000, maxHealth: 3000, baseHealth: 3000,
-        radius: 1.1 * Mech.size, height: 5.0 * Mech.size, walkSpeed: 13, runSpeed: 21, dashSpeed: 0, dashTime: 0, dashCharges: 0,
-        dashRecharge: 1, accel: 30, reach: 1.1 * Mech.size + 3, embarkTime: 0.9,
-        hipHeight: 2.58 * Mech.size, hipHalf: 0.45 * Mech.size, thigh: 1.2 * Mech.size, shin: 1.25 * Mech.size, ankle: 0.2 * Mech.size,
-        waist: 0.32 * Mech.size, shoulder: float3(0.72, 1.32, 0) * Mech.size, cockpit: float3(0, 1.5, -0.4) * Mech.size,
-        thighR: 0.27 * Mech.size, shinR: 0.22 * Mech.size, footR: 0.3 * Mech.size,
-        strideBase: 0.45, strideGain: 0.035, bob: 0.1, lean: 0.07, liftBase: 0.25, liftGain: 0.02, footOut: 0.03,
+        radius: 0.85 * Mech.size, height: 3.6 * Mech.size, walkSpeed: 13, runSpeed: 21, dashSpeed: 0, dashTime: 0, dashCharges: 0,
+        dashRecharge: 1, accel: 30, reach: 0.85 * Mech.size + 3, embarkTime: 0.9,
+        hipHeight: 1.98 * Mech.size, hipHalf: 0.28 * Mech.size, thigh: 0.84 * Mech.size, shin: 0.96 * Mech.size, ankle: 0.22 * Mech.size,
+        waist: 0.2 * Mech.size, shoulder: float3(0.46, 0.7, 0.02) * Mech.size, cockpit: float3(0, 1.06, -0.1) * Mech.size,
+        thighR: 0.2 * Mech.size, shinR: 0.16 * Mech.size, footR: 0.2 * Mech.size,
+        strideBase: 0.33, strideGain: 0.026, bob: 0.08, lean: 0.07, liftBase: 0.2, liftGain: 0.016, footOut: 0.02,
         sway: 0, roll: 0, twist: 0, toeOut: 0, toeDip: 0, stompRadius: 1.5,
-        viewUp: 2.1 * Mech.size, viewSide: 1.1 * Mech.size, viewBack: 8.5 * Mech.size, parts: "sylvara_parts.json", shop: [])
+        viewUp: 1.3 * Mech.size, viewSide: 0.95 * Mech.size, viewBack: 6.8 * Mech.size, parts: "sylvara_parts.json", shop: [])
 }
 
 extension Game {

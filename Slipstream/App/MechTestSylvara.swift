@@ -61,7 +61,11 @@ extension MechTest {
                 && near(parts["torso"]?.points["wingR"], Mech.sylvaraWingRoot) && near(parts["thigh"]?.points["knee"], float3(0, -s.thigh, 0))
                 && near(parts["shin"]?.points["ankle"], float3(0, -s.shin, 0)) && near(parts["foot"]?.points["sole"], float3(0, -s.ankle, 0))
                 && near(parts["arm_rifle"]?.points["muzzle"], Mech.sylvaraMuzzle) && near(parts["arm_rifle"]?.points["laser"], Mech.sylvaraLaser)
+            let jets = near(parts["torso"]?.points["nozzleR"], Mech.sylvaraNozzle) && near(parts["shin"]?.points["jet"], Mech.sylvaraCalfJet)
+                && near(parts["wing_r"]?.points["jet"], Mech.sylvaraWingJet)
+                && near(parts["wing_l"]?.points["jet"], Mech.sylvaraWingJet * float3(-1, 1, 1))
             check("SYLVARA's parts are all made, and their joints, muzzle and laser are where the game poses them", have && joints, "\(parts.count) parts")
+            check("and its thrusters' nozzles are where the game lights them", jets, "")
         } else {
             check("SYLVARA's parts file is there", false, "")
         }

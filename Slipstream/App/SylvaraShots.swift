@@ -189,8 +189,8 @@ enum SylvaraShots {
         game.effects.clear()
         let mid = (m.pos + first.pos) * 0.5
         put(me, streetStart - dir * 20)
-        func view(of target: float3, _ angles: [Float], distance: Float, height: Float, fov: Float = 55, look: Float = 7.5, whole: [float3]? = nil) -> Camera {
-            let marks = (whole ?? [target]).flatMap { [$0 + float3(0, 1.5, 0), $0 + float3(0, 7, 0), $0 + float3(0, 13, 0)] }
+        func view(of target: float3, _ angles: [Float], distance: Float, height: Float, fov: Float = 55, look: Float = 5.2, whole: [float3]? = nil) -> Camera {
+            let marks = (whole ?? [target]).flatMap { [$0 + float3(0, 1.5, 0), $0 + float3(0, 5, 0), $0 + float3(0, 9.5, 0)] }
             for k in [Float(1), 0.8, 1.2, 0.65] {
                 for a in angles {
                     let d = dir * cos(a) + across * sin(a)
@@ -202,26 +202,26 @@ enum SylvaraShots {
             let a = angles[0]
             return Camera(eye: target + (dir * cos(a) + across * sin(a)) * distance + float3(0, height, 0), at: target + float3(0, look, 0), fov: fov)
         }
-        camera = view(of: mid, [0, 0.12, -0.12, 0.25, -0.25], distance: 50, height: 6, whole: [m.pos, first.pos])
+        camera = view(of: mid, [0, 0.12, -0.12, 0.25, -0.25], distance: 50, height: 6, look: 7, whole: [m.pos, first.pos])
         settle()
         snap("beside_the_first_mech")
         game.mechs.removeAll { $0 === first }
-        camera = view(of: m.pos, [0, 0.15, -0.15], distance: 26, height: 7, fov: 50)
+        camera = view(of: m.pos, [0, 0.15, -0.15], distance: 19, height: 5, fov: 50)
         settle()
         snap("front")
-        camera = view(of: m.pos, [0.6, -0.6, 0.45, -0.45, 0.75, -0.75], distance: 28, height: 12, fov: 50)
+        camera = view(of: m.pos, [0.6, -0.6, 0.45, -0.45, 0.75, -0.75], distance: 20, height: 8, fov: 50)
         settle()
         snap("three_quarter")
-        camera = view(of: m.pos, [-0.7, 0.7, -0.5, 0.5], distance: 22, height: 4, fov: 50)
+        camera = view(of: m.pos, [-0.7, 0.7, -0.5, 0.5], distance: 16, height: 3, fov: 50)
         settle()
         snap("three_quarter_other_side")
-        camera = view(of: m.pos, [.pi * 0.8, -.pi * 0.8, .pi], distance: 26, height: 10, fov: 50)
+        camera = view(of: m.pos, [.pi * 0.8, -.pi * 0.8, .pi], distance: 19, height: 7, fov: 50)
         settle()
         snap("back")
-        camera = Camera(eye: m.pos + (dir * 0.85 + across * 0.5) * 11 + float3(0, 13, 0), at: m.pos + float3(0, 12, 0), fov: 45)
+        camera = Camera(eye: m.pos + (dir * 0.85 + across * 0.5) * 8 + float3(0, 9, 0), at: m.pos + float3(0, 8.2, 0), fov: 45)
         settle()
         snap("upper_body_close")
-        camera = Camera(eye: m.pos + (dir * 0.7 - across * 0.7) * 8 + float3(0, 14.5, 0), at: m.pos + float3(0, 14.2, 0), fov: 40)
+        camera = Camera(eye: m.pos + (dir * 0.7 - across * 0.7) * 5.5 + float3(0, 10.2, 0), at: m.pos + float3(0, 9.8, 0), fov: 40)
         settle()
         snap("head_close")
 
@@ -244,7 +244,7 @@ enum SylvaraShots {
 
         // Walking, a stride from the side.
         func side() -> float3 { float3(cos(m.legYaw), 0, -sin(m.legYaw)) }
-        let sideView = { () -> Camera in Camera(eye: m.pos + side() * 32 + float3(0, 12, 0), at: m.pos + float3(0, 7, 0), fov: 38) }
+        let sideView = { () -> Camera in Camera(eye: m.pos + side() * 24 + float3(0, 8, 0), at: m.pos + float3(0, 5, 0), fov: 38) }
         var walk = UserCmd(yaw: open, pitch: 0)
         walk.forward = 1
         play(1.6, cmd: walk, follow: sideView)
@@ -267,15 +267,17 @@ enum SylvaraShots {
 
         var climb = UserCmd(yaw: open, pitch: 0)
         climb.jump = true
-        let liftCam = Camera(eye: m.pos + across * 34 + dir * 8 + float3(0, 6, 0), at: m.pos + float3(0, 12, 0), fov: 50)
+        let liftCam = Camera(eye: m.pos + across * 26 + dir * 6 + float3(0, 5, 0), at: m.pos + float3(0, 8, 0), fov: 50)
         play(0.5, cmd: climb, follow: { liftCam })
         snap("lift_off")
-        play(1.5, cmd: climb, follow: { Camera(eye: m.pos + across * 36 + dir * 10 + float3(0, -2, 0), at: m.pos + float3(0, 8, 0), fov: 50) })
+        play(1.5, cmd: climb, follow: { Camera(eye: m.pos + across * 26 + dir * 8 + float3(0, -1, 0), at: m.pos + float3(0, 5.5, 0), fov: 50) })
         snap("flying_side")
-        play(0.6, cmd: UserCmd(yaw: open, pitch: 0), follow: { Camera(eye: m.pos - dir * 30 + across * 14 + float3(0, -14, 0), at: m.pos + float3(0, 9, 0), fov: 50) })
+        play(0.6, cmd: UserCmd(yaw: open, pitch: 0), follow: { Camera(eye: m.pos - dir * 22 + across * 10 + float3(0, -10, 0), at: m.pos + float3(0, 6, 0), fov: 50) })
         snap("flying_from_below_behind")
-        play(0.5, cmd: UserCmd(yaw: open, pitch: 0), follow: { Camera(eye: m.pos + dir * 30 + across * 10 + float3(0, 4, 0), at: m.pos + float3(0, 8, 0), fov: 50) })
+        play(0.5, cmd: UserCmd(yaw: open, pitch: 0), follow: { Camera(eye: m.pos + dir * 22 + across * 8 + float3(0, 3, 0), at: m.pos + float3(0, 6, 0), fov: 50) })
         snap("flying_front")
+        play(0.4, cmd: UserCmd(yaw: open, pitch: 0), follow: { Camera(eye: m.pos + dir * 12 - across * 13 + float3(0, 1, 0), at: m.pos + float3(0, 6, 0), fov: 50) })
+        snap("flying_close")
         camera = nil
         play(0.3, cmd: UserCmd(yaw: open, pitch: -0.3))
         snap("pilot_view_flying")

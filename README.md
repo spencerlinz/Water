@@ -209,9 +209,11 @@ to a mech), so they have to be led. Firing non-stop overheats them in about 4 s;
 Reload vents early. Bolts set cars alight, and three to one spot melt a hole through a wall. A salvo is six rockets,
 three from each box, reloading in 9 s. A third of the bots save up for an ANVIL.
 
-**SYLVARA** (`Game/MechSylvara.swift`, model by `Tools/build_mech_sylvara.py`): the third mech, a tall, slender winged
-sniper in pearl-white armour lit in blue, with swept-back fins on its helmet and a long rifle held in both hands. It
-is $16,000 and comes whole: nothing more to buy, and no more armour than it comes with, 3,000, half what the first
+**SYLVARA** (`Game/MechSylvara.swift`, model by `Tools/build_mech_sylvara.py`): the third mech, a slender winged sniper
+about ten metres tall, a third shorter than the other two, in pearl-white armour over grey lit in small blue lights. Its
+shells are swept and pointed: a tall helmet with a crest and long fins swept back from it, a chest coming to a keel,
+blade-like skirts down its hips, and two wings of long angular blades fanning up and back from behind its shoulders.
+It holds a long rifle at the shoulder, and flying it leans on into the flight, one knee drawn up. It is $16,000 and comes whole: nothing more to buy, and no more armour than it comes with, 3,000, half what the first
 mech is dropped with. What it has instead:
 
 - **It flies.** Jump lifts it off (it needs a quarter of its fuel to), its wings spreading; held, it climbs at 11 m/s;

@@ -359,8 +359,11 @@ final class Mech {
         let base = shownPos
         let legs = float4x4(translation: base) * float4x4(rotationY: legYaw)
         let fwd = float3(-sin(legYaw), 0, -cos(legYaw)), right = float3(cos(legYaw), 0, -sin(legYaw))
-        // SYLVARA in the air: its legs hang, trailing a little, and don't walk.
-        let airborne = isSylvara && (aloft || base.y > ground(base) + 0.8)
+        // SYLVARA in the air: its legs hang, trailing a little, and don't walk; flying, as its wings spread and with room
+        // under it, it leans on into the flight, one knee drawn up and its toes pointed (`MechSylvara.swift`).
+        let above = isSylvara ? base.y - ground(base) : 0
+        let airborne = isSylvara && (aloft || above > 0.8)
+        let fly = isSylvara ? saturate(wings) * saturate(above / (2 * Mech.size)) : 0
         let moving = airborne ? 0 : saturate(speed / sp.walkSpeed)
         // Forward or back along the legs, to step that way.
         let along = dot(float2(vel.x, vel.z), float2(fwd.x, fwd.z))
@@ -369,6 +372,7 @@ final class Mech {
         // The ANVIL drops into a punch, bending its knees.
         let blow = isAnvil ? punchPose : nil
         p.pelvis = legs * float4x4(translation: float3(0, sp.hipHeight - bob - (blow?.crouch ?? 0), 0))
+        if fly > 0 { p.pelvis = p.pelvis * float4x4(rotationX: -Mech.flyHips * fly) }
         if sp.sway > 0 {
             // A heavy walker's weight goes over the foot that is down: its hips shift that way and roll a little.
             let s = sin(stride) * moving
@@ -384,6 +388,11 @@ final class Mech {
             let lift = raised * (sp.liftBase + sp.liftGain * Swift.min(speed, 20)) * Mech.size * moving
             var foot = base + right * (side * (sp.hipHalf + sp.footOut * Mech.size)) + fwd * (airborne ? -0.4 * Mech.size : ahead)
             foot.y = airborne ? base.y + 0.15 * Mech.size : landed ? ground(foot) + lift : base.y
+            if fly > 0 {
+                let f = Mech.flyFeet[i] * Mech.size
+                let flying = base + right * (side * (sp.hipHalf + sp.footOut * Mech.size) + f.x) + fwd * f.z + float3(0, f.y, 0)
+                foot += (flying - foot) * fly
+            }
             var ankle = foot + float3(0, sp.ankle, 0)
             // Never further than the leg reaches.
             let reach = sp.thigh + sp.shin - 0.02 * Mech.size
@@ -396,6 +405,7 @@ final class Mech {
             p.thigh[i] = Mech.bone(from: hip, to: knee, right: right)
             p.shin[i] = Mech.bone(from: knee, to: ankle, right: right)
             p.foot[i] = float4x4(translation: ankle) * float4x4(rotationY: legYaw)
+            if fly > 0 { p.foot[i] = p.foot[i] * float4x4(rotationX: -Mech.flyToe * fly) }
             if sp.toeOut != 0 || sp.toeDip != 0 {
                 // Splayed claws turn out a little, and dip their points as the foot swings through.
                 p.foot[i] = p.foot[i] * float4x4(rotationY: -side * sp.toeOut) * float4x4(rotationX: -sp.toeDip * raised * moving)
@@ -406,11 +416,12 @@ final class Mech {
             return p
         }
         // The body turns to where it aims, leaning into a run; the arms raise and lower the guns.
-        let lean = 0.06 * moving
+        let lean = 0.06 * moving + Mech.flyLean * fly
         // A sword stroke: the body winds back, then turns through the cut; the left arm goes up and comes down across.
         let cut = swingPose
         p.torso = p.pelvis * float4x4(translation: float3(0, sp.waist, 0)) * float4x4(rotationY: yaw - legYaw + cut.twist) * float4x4(rotationX: -lean - cut.bow)
-        let aimPitch = simd_clamp(pitch + lean, -0.95, 0.7)
+        // Flying, the arms take back what the body and hips lean, so the rifle stays on its aim.
+        let aimPitch = simd_clamp(pitch + 0.06 * moving, -0.95, 0.7) + (Mech.flyLean + Mech.flyHips) * fly
         p.armR = p.torso * float4x4(translation: sp.shoulder) * float4x4(rotationX: aimPitch)
         p.armL = p.torso * float4x4(translation: sp.shoulder * float3(-1, 1, 1)) * float4x4(rotationY: cut.sweep) * float4x4(rotationX: aimPitch + cut.raise)
         if isSylvara { sylvaraWings(&p) }

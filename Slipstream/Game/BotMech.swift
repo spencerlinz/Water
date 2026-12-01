@@ -47,6 +47,8 @@ struct MechMind {
     /// SYLVARA: how long to hold Jump yet (climbing), and until it may take off again.
     var flyT: Float = 0
     var flyPause: Float = 0
+    /// SYLVARA: the aim it had when its charge began, held through the charge.
+    var chargeAim: float2?
     /// The yaw and pitch that were on whoever it's fighting last step (`trackedID`), to swing its aim with them.
     var tracked: float2?
     var trackedID = -1
@@ -79,7 +81,8 @@ extension BotBrain {
         let melee: Float = anvil ? Mech.punchReach : Mech.swordReach
         let meleeArc: Float = anvil ? Mech.punchArc : Mech.swordArc
         let me2 = float2(m.pos.x, m.pos.z)
-        let foe: Soldier? = hasLOS && target?.alive == true ? target : nil
+        // SYLVARA keeps who it is charging at even if it loses sight of them for a moment (it aims where it last saw them).
+        let foe: Soldier? = (hasLOS || (sylvara && m.chargeT > 0)) && target?.alive == true ? target : nil
         if foe == nil { mind.tracked = nil }
         func flat(_ p: float3) -> Float { length(float2(p.x, p.z) - me2) }
 
@@ -181,7 +184,8 @@ extension BotBrain {
             let theirs = g.mech(piloting: t)
             var point = theirs.map { $0.shownPos + float3(0, $0.spec.hipHeight + $0.spec.waist + 0.9 * Mech.size, 0) } ?? t.chest
             // SYLVARA's blast takes in whoever it lands by: at the feet of someone on foot.
-            if sylvara && theirs == nil { point = t.pos + float3(0, 0.3, 0) }
+            // Through a charge it has lost sight of them in, at where it last saw them.
+            if sylvara && theirs == nil { point = (hasLOS ? t.pos : lastSeenPos ?? t.pos) + float3(0, 0.3, 0) }
             let d = length(point - m.pos)
             // The ANVIL's plasma bolts take time to fly: ahead of where they're going, by how far they'll go while one
             // flies there (twice, the second time to where they'll be).
@@ -199,6 +203,17 @@ extension BotBrain {
                 aimErrT = randf(0.15, 0.35)
                 let amt = Swift.max(aim.drift * 0.5, aim.missAtTarget / Swift.max(d, 5))
                 aimErr = aimErr * 0.5 + float2(randf(-amt, amt), randf(-amt, amt) * 0.6)
+            }
+            // SYLVARA holds its aim through a charge, whatever it sees meanwhile: as it was when the charge began,
+            // settling to half as far off by the end.
+            if sylvara {
+                if m.chargeT <= 0 {
+                    mind.chargeAim = nil
+                } else {
+                    let held = mind.chargeAim ?? aimErr
+                    mind.chargeAim = held
+                    aimErr = held * (1 - 0.5 * saturate(m.chargeT / Mech.chargeTime))
+                }
             }
             let want = Mech.aim(at: point, from: m, yaw: aimYaw)
             // Tracking: as the mech strafes and they move, the line to them swings, and its aim swings with it the way a
@@ -251,6 +266,8 @@ extension BotBrain {
             if guns {
                 move = goal == nil ? right * mind.strafe : normalize(move + right * mind.strafe * 0.4)
             }
+            // SYLVARA stands its ground through a charge, to hold the laser on them.
+            if sylvara && m.chargeT > 0 { move = .zero }
             if sylvara {
                 // Being hurt: up and away for a while.
                 if royaleMind.hurt > 2.5 && !m.aloft && m.fuel > 0.6 && mind.flyPause <= 0 {

@@ -541,13 +541,20 @@ extension ShotScene {
                     // Tagged with its place in the props, so that one blown up (a red barrel) is shot through after.
                     if let mesh = s.mesh("model:" + p.name, { ShapeReader.model(p.name) }) { s.add(instance: mesh, at: m, prop: Int32(i)) }
                 case .foliage?:
-                    // A tree: only its trunk, the leaves are shot through.
+                    // A tree: only its trunk, as drawn (`TreeTrunks`), as high as it stands on its own; the limbs once
+                    // they spread, the leaves and the crown are shot through. A slice round its foot where no trunk can
+                    // be found; nothing for a hedge.
                     let local = PropCollider.fit(key: p.name, triangles: ShapeReader.model(p.name))
                     let placed = local.map { pr in
                         Prism(points: pr.points.map { let w = m.transformPoint(float3($0.x, 0, $0.y)); return float2(w.x, w.z) },
                               y0: m.transformPoint(float3(0, pr.y0, 0)).y, y1: m.transformPoint(float3(0, pr.y1, 0)).y)
                     }
-                    for pr in PropCollider.trunk(placed) { s.add(prism: pr) }
+                    let foot = PropCollider.trunk(placed)
+                    if !foot.isEmpty, let wood = TreeTrunks.mesh(prop: p), let mesh = s.mesh(wood.key, { wood.triangles }) {
+                        s.add(instance: mesh, at: m, clipTop: wood.clipTop)
+                    } else {
+                        for pr in foot { s.add(prism: pr) }
+                    }
                 default: break
                 }
             }

@@ -531,7 +531,15 @@ final class MapBuilder {
             let fitted = PropCollider.placed(models.model(p.name), at: m)
             switch p.walk {
             case nil: map.world.addProp(fitted)
-            case .foliage?: map.world.addProp(PropCollider.trunk(fitted))
+            case .foliage?:
+                // A tree: its trunk as drawn, as a city tree's (`TreeTrunks`); a slice round its foot only where none can
+                // be found. A hedge or a bush (no trunk under it) is walked through.
+                let foot = PropCollider.trunk(fitted)
+                if !foot.isEmpty, let boxes = TreeTrunks.boxes(prop: p) {
+                    for b in boxes { map.world.addSolid(b, tag: SolidTag.tree) }
+                } else {
+                    map.world.addProp(foot)
+                }
             default: break
             }
         }

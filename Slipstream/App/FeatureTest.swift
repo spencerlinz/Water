@@ -2469,17 +2469,28 @@ enum FeatureTest {
                 func apart(_ x: [float2], _ y: [float2]) -> Float { (0..<n).map { length(x[$0] - y[$0]) }.max() ?? 0 }
                 let reach = a1.map { length($0) }.max() ?? 1
                 let aimedApart = apart(a1, a2) / reach, hipApart = apart(h1, h2) / Swift.max(h1.map { length($0) }.max() ?? 1, 1e-6)
-                check("\(w.name) aimed sprays follow the same pattern", n >= 10 && aimedApart < 0.15, String(format: "%d shots, %.0f%% apart", n, aimedApart * 100))
-                check("\(w.name) hip sprays differ more", w.automatic && w.aim.side > 0 ? hipApart > aimedApart : true, String(format: "%.0f%% apart from the hip", hipApart * 100))
+                // (The M249 bucks aimed, never quite the same twice: `Aim.jitter`.)
+                let bucks = w.aim.jitter > 0.2
+                check("\(w.name) aimed sprays follow the same pattern", n >= 10 && aimedApart < (bucks ? 0.8 : 0.15), String(format: "%d shots, %.0f%% apart", n, aimedApart * 100))
+                check("\(w.name) hip sprays differ more", w.automatic && w.aim.side > 0 && !bucks ? hipApart > aimedApart : true, String(format: "%.0f%% apart from the hip", hipApart * 100))
+                // Down the sights the rounds go where the sights point: a quarter of a degree of scatter at most, after the
+                // longest burst (the M249 alone bucks more, standing).
+                let worstAimed = w.spreadBase * w.aim.spread + w.heatMax * w.aim.heat
+                if !bucks {
+                    check("\(w.name) aimed puts its rounds where its sights point", worstAimed < 0.0046, String(format: "%.2f degrees of scatter at most", worstAimed * 180 / .pi))
+                }
                 if kind == .smg {
                     let top = a1.last ?? .zero, aside = (a1.map { abs($0.x) }.max() ?? 0) * 180 / .pi
-                    check("the MP5 aimed climbs straight up, about 7 degrees a magazine, never aside", top.y * 180 / .pi > 6 && aside < 0.03
+                    check("the MP5 aimed climbs straight up, about 10 degrees a magazine, never aside", top.y * 180 / .pi > 9 && aside < 0.03
                           && (h1.map { abs($0.x) }.max() ?? 1) < 0.0005, String(format: "%.1f degrees up, %.2f aside at most", top.y * 180 / .pi, aside))
                 }
                 if kind == .machineGun {
-                    let worst = w.spreadBase * w.aim.spread + w.heatMax * w.aim.heat
-                    check("the M249 aimed through a long burst keeps its rounds on its sights", worst < 0.0105,
-                          String(format: "%.2f degrees of scatter at most", worst * 180 / .pi))
+                    // Standing it is wild; crouched it settles right down.
+                    let standing = worstAimed, crouched = worstAimed * w.aim.crouch
+                    check("the M249 is wild standing, aimed: over a degree of scatter after a long burst and a kick that bucks", standing > 0.0175
+                          && w.aim.jitter >= 0.4 && w.aim.kick > 1.2, String(format: "%.2f degrees", standing * 180 / .pi))
+                    check("and far steadier crouched: a quarter of the scatter and under half the kick", crouched < 0.0075 && w.aim.crouchKick < 0.5,
+                          String(format: "%.2f degrees", crouched * 180 / .pi))
                 }
                 // For the pattern charts: where each shot of the aimed and hip sprays went, in degrees from the start.
                 func line(_ x: [float2]) -> String { x.map { String(format: "%.3f,%.3f", -$0.x * 180 / .pi, $0.y * 180 / .pi) }.joined(separator: " ") }
@@ -2617,6 +2628,8 @@ enum FeatureTest {
         BulletTest.run(check)
         // Bots' three skills (`BotSkillTest.swift`).
         BotSkillTest.run(check)
+        // A team map's trees met as drawn (`TreeShotTest.swift`).
+        TreeShotTest.run(check, renderer: renderer)
 
         print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
         return failures == 0

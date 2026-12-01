@@ -222,40 +222,50 @@ struct WeaponDef {
         var sightRise: Float = 0
         /// How much of its kick goes aside, aimed and from the hip: 0 for a gun that only climbs.
         var side: Float = 1
+        /// How much each aimed kick differs from the pattern's, up and aside: a few percent for most guns, a lot for a
+        /// gun that bucks (the M249).
+        var jitter: Float = 0
+        /// Crouched: how much of its scatter is left, and of its kick (and the kick's jitter), aimed and from the hip.
+        var crouch: Float = 0.75
+        var crouchKick: Float = 1
     }
 
+    /// Down the sights every gun's rounds go where its sights point: of its scatter and of the heat a spray builds
+    /// only a tenth is left (a quarter of a degree at most), and moving costs it far less than from the hip. What moves
+    /// is the view, by the gun's own kick (`Game.kickView`), with the sights on it; the rest is the round's own flight.
     var aim: Aim {
         switch kind {
         case .rifle:
             // The AK climbs hard for the first third of the magazine, then pulls right, swings left and wanders.
-            return Aim(time: 0.26, zoom: 0.72, spread: 0.22, moveSpread: 0.55, heat: 0.45, kick: 0.8,
+            return Aim(time: 0.26, zoom: 0.72, spread: 0.1, moveSpread: 0.22, heat: 0.1, kick: 0.8,
                        pattern: .legs([(1, 0, 1.0), (7, 0.08, 1.05), (4, 0.45, 0.6), (5, -0.65, 0.35), (6, 0.55, 0.3), (7, -0.45, 0.25)], loop: 13),
                        walk: 0.58, sight: float3(0.20, 0.1395, 0.0005), eyeRelief: 0.29)
         case .carbine:
             // The M4 goes mostly straight up, leaning a little left, then sways gently either way.
-            return Aim(time: 0.24, zoom: 0.72, spread: 0.22, moveSpread: 0.55, heat: 0.45, kick: 0.85,
+            return Aim(time: 0.24, zoom: 0.72, spread: 0.1, moveSpread: 0.22, heat: 0.1, kick: 0.85,
                        pattern: .legs([(1, 0, 1.0), (7, -0.08, 1.0), (6, -0.32, 0.55), (8, 0.35, 0.4), (8, -0.3, 0.35)], loop: 16),
                        walk: 0.58, sight: float3(0.027, 0.1525, -0.001), eyeRelief: 0.16, sightRise: 0.0133)
         case .smg:
-            // The MP5 climbs straight up and never aside: hard for its first ten rounds, then a little less, about 7.5
+            // The MP5 climbs straight up and never aside: hard for its first ten rounds, then a little less, about 10.5
             // degrees over a magazine aimed. All of it is pulling down.
-            return Aim(time: 0.18, zoom: 0.8, spread: 0.3, moveSpread: 0.6, heat: 0.5, kick: 1.4,
+            return Aim(time: 0.18, zoom: 0.8, spread: 0.1, moveSpread: 0.24, heat: 0.1, kick: 1.95,
                        pattern: .legs([(1, 0, 1.0), (9, 0, 1.0), (20, 0, 0.85)], loop: 20),
                        walk: 0.68, sight: float3(0.01, 0.1469, 0.0004), eyeRelief: 0.2, sightRise: -0.004, side: 0)
         case .machineGun:
-            // The SAW climbs steadily for a few seconds, then swings wide either way on the bipod-less hold. Its rounds
-            // stay on the sights through a long burst (about half a degree of scatter at most): what moves is the view.
-            return Aim(time: 0.4, zoom: 0.76, spread: 0.2, moveSpread: 0.6, heat: 0.15, kick: 0.75,
+            // The SAW climbs steadily for a few seconds, then swings wide either way. Standing it is wild: a heavy kick that
+            // is never the same twice, up or aside, and more scatter left aimed than any other gun's (a degree and a
+            // half after a long burst). Crouched it settles right down: a quarter of the scatter and under half the kick.
+            return Aim(time: 0.4, zoom: 0.76, spread: 0.35, moveSpread: 0.24, heat: 0.45, kick: 1.5,
                        pattern: .legs([(1, 0, 1.0), (9, 0.05, 0.9), (10, 0.55, 0.35), (10, -0.6, 0.25), (10, 0.5, 0.2)], loop: 20),
-                       walk: 0.5, sight: float3(0.03, 0.1465, -0.0002), eyeRelief: 0.22)
+                       walk: 0.5, sight: float3(0.03, 0.1465, -0.0002), eyeRelief: 0.22, jitter: 0.45, crouch: 0.25, crouchKick: 0.4)
         case .pistol:
             // Each shot flips the muzzle up and a touch right; quick taps walk it up, then drift back left.
-            return Aim(time: 0.15, zoom: 0.86, spread: 0.4, moveSpread: 0.65, heat: 0.6, kick: 0.75,
+            return Aim(time: 0.15, zoom: 0.86, spread: 0.1, moveSpread: 0.26, heat: 0.1, kick: 0.75,
                        pattern: .legs([(1, 0.1, 1.0), (4, 0.15, 0.9), (6, -0.15, 0.8)], loop: 6),
                        walk: 0.75, sight: float3(0.0, 0.078, 0), eyeRelief: 0.46)
         case .heavyPistol:
             // A big straight flip every shot, leaning right.
-            return Aim(time: 0.18, zoom: 0.84, spread: 0.35, moveSpread: 0.65, heat: 0.6, kick: 0.8,
+            return Aim(time: 0.18, zoom: 0.84, spread: 0.1, moveSpread: 0.26, heat: 0.1, kick: 0.8,
                        pattern: .legs([(1, 0.15, 1.0), (6, 0.22, 0.9)], loop: 6),
                        walk: 0.72, sight: float3(-0.01, 0.103, 0), eyeRelief: 0.4)
         case .marksman:
@@ -266,7 +276,7 @@ struct WeaponDef {
         case .fal:
             // A heavy single kick each pull, leaning right, then back left as the shots come quick: paced, it barely
             // wanders. The aperture is close to the eye (`Tools/build_fal.py` prints the sights).
-            return Aim(time: 0.3, zoom: 0.68, spread: 0.18, moveSpread: 0.5, heat: 0.45, kick: 0.75,
+            return Aim(time: 0.3, zoom: 0.68, spread: 0.1, moveSpread: 0.2, heat: 0.1, kick: 0.75,
                        pattern: .legs([(1, 0.06, 1.0), (3, 0.16, 0.95), (4, -0.2, 0.9), (12, 0.14, 0.85)], loop: 8),
                        walk: 0.55, sight: float3(-0.0307, 0.1244, 0), eyeRelief: 0.16, sightRise: 0.001)
         case .frag:
@@ -340,7 +350,7 @@ struct WeaponDef {
         reloadTime: 2.2, drawTime: 0.45, price: 1500,
         // Sprayed, it stays close to a line: about a third of the scatter it used to have, and it climbs straight up,
         // never aside (`aim.side`).
-        spreadBase: 0.0012, spreadMove: 0.0085, heatPerShot: 0.0009, heatMax: 0.0095, kick: 0.0035,
+        spreadBase: 0.0012, spreadMove: 0.0085, heatPerShot: 0.0009, heatMax: 0.0095, kick: 0.0049,
         moveScale: 0.98, killReward: 600, armorPen: 0.45,
         modelScale: 1.0,
         modelRotation: .identity,

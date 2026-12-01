@@ -276,9 +276,16 @@ From the hip a spray climbs past the crosshair and the view settles back after. 
 view itself, in the gun's own pattern, five times as hard as before and with nothing pulling it back: the sights stay
 where the next bullet goes, and keeping them on target is the whole of it. Held on and left alone, an AK's magazine
 climbs about 40 degrees, the M4's 25, the FAL a few degrees a shot. The MP5 climbs straight up and never aside, about
-7.5 degrees over a magazine, aimed and from the hip alike: all of it is pulling down. Each kick comes into the view
+10.5 degrees over a magazine, aimed and from the hip alike: all of it is pulling down. Each kick comes into the view
 over a few hundredths of a second rather than all at once, from the hip too, so the sights climb rather than jump.
 Bots fight it the same way, pulling most of it back down (easy 70%, normal 80%, hard 92%).
+
+**Down the sights the rounds go where the sights point**, on every gun: of a gun's scatter, and of the heat a spray
+builds, only a tenth is left aimed (a quarter of a degree at most), and moving aimed costs far less than from the hip.
+What is left to you is the kick, the round's flight time and its drop. `--sight-shots <dir>` renders each gun down its
+iron sights with the true middle marked. The M249 is the exception: standing, aimed, it is wild, a heavy kick never
+the same twice up or aside and a degree and a half of scatter after a long burst; crouched it settles right down, a
+quarter of the scatter and under half the kick, from the hip too.
 
 What scatters the rounds around the sights is small aimed: the M249 SAW, which used to spread up to 1.6 degrees through
 a long burst (its rounds visibly missing where it was pointed), now stays within about half a degree; what moves is
@@ -431,6 +438,16 @@ stems), and bullets stop at the trunk up to its height. A body stopped by someth
 corner, a sill, a pipe, a plinth, a trunk), slides round it instead of stopping dead. Bots' sight, blasts and flashes
 go by what is drawn once a big map's bullet scene is built, and grenades bounce off what is drawn. `--edge-test`
 measures all of it against the drawn geometry.
+
+The team maps' trees (Cloister's olives and cypresses, those on Zarichne, Timberfall and Hill Country, placed as props)
+are met the same way: bodies bump into the outline of the drawn trunk, and bullets stop on its bark up to where it
+stands on its own, so there is no wall of air round a gnarled olive where its foot's outline used to stand to two
+metres. A hedge or a bush is walked and shot through as before.
+
+**Guns that flicker.** Where two parts of a gun's model shared a face exactly (the MP5's end cap and the piece under
+it, both their backs to the eye), the picture flickered between them as the view moved. `Tools/separate_coplanar.py`
+finds such faces and lifts the smaller part a third of a millimetre clear; it has been run on the MP5, the AK, the M4,
+the M249, the P9 and the FAL (`--check` reports without changing anything).
 
 `--move-test` checks all of it on the **Proving Ground**, a test course (`--map proving`) that isn't in the menus:
 flat ground, 20° and 30° slopes, walls from 1 to 4 m, a wall-kick corridor, a zip line, a jump tower and a pool.

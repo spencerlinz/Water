@@ -135,13 +135,17 @@ enum TreeTrunks {
     /// nobody could pass between, are one: the outline wrapped round them all.
     static func footprint(_ t: CityTree) -> [(outline: [float2], from: Float)] {
         guard let shape = shape(t) else { return [] }
-        let m = CityModel.treeMatrix(t)
+        return footprint(shape, at: CityModel.treeMatrix(t), scale: t.scale)
+    }
+
+    /// The same for any trunk placed by `m` (its size `scale`): a city tree's, or a prop tree's on a team map.
+    static func footprint(_ shape: Shape, at m: float4x4, scale: Float) -> [(outline: [float2], from: Float)] {
         var stems: [(outline: [float2], from: Float)] = []
         for (k, stem) in shape.stems.enumerated() {
-            guard let first = stem.first, !shape.forked[k] || first.y * t.scale <= forkBelow else { continue }
+            guard let first = stem.first, !shape.forked[k] || first.y * scale <= forkBelow else { continue }
             var pts: [float2] = []
             for r in stem {
-                let y = r.y * t.scale
+                let y = r.y * scale
                 guard y >= bodyLow && y <= bodyHigh else { continue }
                 for p in r.outline {
                     let w = m.transformPoint(float3(p.x, 0, p.y))
@@ -149,7 +153,7 @@ enum TreeTrunks {
                 }
             }
             let h = hull(pts)
-            if h.count >= 3 { stems.append((h, Swift.max(0, (first.y - step * 0.5) * t.scale))) }
+            if h.count >= 3 { stems.append((h, Swift.max(0, (first.y - step * 0.5) * scale))) }
         }
         // Join those too close to pass between, until no two are.
         var joined = true
@@ -484,5 +488,53 @@ enum TreeTrunks {
             }
         }
         return (wood, all)
+    }
+}
+
+// MARK: the team maps' trees
+
+extension TreeTrunks {
+    /// A tree placed as a prop on a team map (an olive, a cypress, a pine: `WalkThrough.foliage`), fitted from its model
+    /// as a city tree's is, the first time it is asked for. Nil when it has no trunk to find.
+    static func shape(prop name: String) -> Shape? {
+        let key = "model:" + name
+        lock.lock()
+        if let s = cache[key] {
+            lock.unlock()
+            return s.stems.isEmpty ? nil : s
+        }
+        lock.unlock()
+        let s = fit(key, ShapeReader.model(name), least: minLooseArea)
+        lock.lock()
+        cache[key] = s
+        lock.unlock()
+        return s.stems.isEmpty ? nil : s
+    }
+
+    /// Where its trunk stands on its own to (in the model's units): the highest cross-section of a stem that rose from
+    /// low down rather than forking from another.
+    static func trunkTop(_ s: Shape) -> Float {
+        s.stems.indices.filter { !s.forked[$0] }.compactMap { s.stems[$0].last?.y }.max() ?? 0
+    }
+
+    static func matrix(_ p: PropPlacement) -> float4x4 {
+        float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: float3(repeating: p.scale))
+    }
+
+    /// What people bump into for a prop tree, as for a city tree (`boxes(_:)`): its stems' outline over a body's height,
+    /// standing to the trunk's own height. Nil when its trunk can't be found.
+    static func boxes(prop p: PropPlacement) -> [AABB]? {
+        guard let s = shape(prop: p.name) else { return nil }
+        let stems = footprint(s, at: matrix(p), scale: p.scale)
+        guard !stems.isEmpty else { return nil }
+        let top = p.position.y + Swift.max(trunkTop(s) * p.scale, bodyHigh)
+        return World.boxes(of: stems.map { Prism(points: $0.outline, y0: p.position.y - 0.3, y1: top) })
+    }
+
+    /// The drawn wood a prop tree's bullets meet, and where it is cut off (in the model's units): its trunk's height, or
+    /// `shotAbove` at least.
+    static func mesh(prop p: PropPlacement) -> (key: String, triangles: [ShapeReader.Tri], clipTop: Float)? {
+        guard let s = shape(prop: p.name), !s.wood.isEmpty else { return nil }
+        return ("trunk:model:" + p.name, s.wood, Swift.max(trunkTop(s), shotAbove / Swift.max(p.scale, 0.1)))
     }
 }

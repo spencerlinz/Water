@@ -1122,7 +1122,7 @@ final class Game {
         spread += w.spreadMove * t * t * lerp(1, aim.moveSpread, a)
         if !s.onGround { spread += w.spreadMove * 1.4 + (w.kind == .smg ? 0.008 : 0.03) }
         spread += s.heat * lerp(1, aim.heat, a)
-        if s.crouch > 0.5 { spread *= 0.75 }
+        if s.crouch > 0.5 { spread *= aim.crouch }
         return spread
     }
 
@@ -1153,14 +1153,17 @@ final class Game {
             // brings it back down but the hand on the mouse: held on, a spray climbs and climbs (an AK's magazine about
             // 40 degrees, the M4's 25, an SMG's hardly at all). Controlling it is the whole of firing aimed.
             let aim = s.aim
-            let k = w.kick * aim.kick * Game.aimedKick
+            // Crouched, a gun that bucks standing settles (`Aim.crouchKick`).
+            let steady = s.crouch > 0.5 ? aim.crouchKick : 1
+            let k = w.kick * aim.kick * Game.aimedKick * steady
             let step = aim.pattern.step(n)
-            kickView(s, up: step.y * k * randf(0.93, 1.07), side: (step.x + randf(-0.06, 0.06)) * k * 0.6 * aim.side)
+            let j = aim.jitter * steady
+            kickView(s, up: step.y * k * randf(0.93 - j, 1.07 + j), side: (step.x + randf(-0.06 - j, 0.06 + j)) * k * 0.6 * aim.side)
         } else {
             // From the hip: a straight climb, then a loose side-to-side wander that's different every time. A recoil
             // kit on the gun takes some of it out.
             let k = Float(n)
-            let kick = w.kick * GunMods.hipKick[mods(of: s, firing: w).stock]
+            let kick = w.kick * GunMods.hipKick[mods(of: s, firing: w).stock] * (s.crouch > 0.5 ? s.aim.crouchKick : 1)
             s.recoil.y += kick * (k < 8 ? 1.0 : 0.25)
             s.recoil.x += kick * 0.6 * (k < 4 ? randf(-0.3, 0.3) : sin(k * 0.55) * 1.3 + randf(-0.35, 0.35)) * s.aim.side
             s.recoil.y = Swift.min(s.recoil.y, 0.14)

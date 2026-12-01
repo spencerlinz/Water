@@ -14,7 +14,8 @@ struct CaptureArea {
     var home: Team?
 }
 
-/// What a soldier carries in a territory match. Nobody buys anything: they pick one of these.
+/// What a soldier carries in a territory match. Nobody buys anything: they pick one of these, any of the four at any
+/// time, and for the rifleman and the sniper which of two guns they take it with.
 enum SoldierClass: Int, CaseIterable {
     case rifleman, submachineGunner, machineGunner, sniper
 
@@ -27,26 +28,65 @@ enum SoldierClass: Int, CaseIterable {
         }
     }
 
-    func primary(for team: Team) -> WeaponKind {
+    /// The guns the class can be taken with. Choosing the class is choosing one of them.
+    var guns: [WeaponKind] {
         switch self {
-        case .rifleman: return WeaponDef.teamRifle(team)
-        case .submachineGunner: return .smg
-        case .machineGunner: return .machineGun
-        case .sniper: return .marksman
+        case .rifleman: return [.rifle, .carbine]
+        case .submachineGunner: return [.smg]
+        case .machineGunner: return [.machineGun]
+        case .sniper: return [.fal, .marksman]
         }
+    }
+
+    /// Every class with each of its guns, as the loadout lists them: choice 1 is the first here.
+    static let choices: [WeaponKind] = allCases.flatMap { $0.guns }
+
+    /// Where a class gun is among the choices, which is also where the gunsmith's work on it is kept.
+    static func choice(of gun: WeaponKind) -> Int? { choices.firstIndex(of: gun) }
+
+    /// The class a gun is taken with. Each class gun belongs to one class.
+    init?(gun: WeaponKind) {
+        guard let c = SoldierClass.allCases.first(where: { $0.guns.contains(gun) }) else { return nil }
+        self = c
     }
 
     /// What each upgrade adds, in the order they come. Every class starts with its gun and a pistol and nothing else.
     static let upgrades = ["KEVLAR", "A FRAG GRENADE", "THE DESERT EAGLE", "A SECOND GRENADE"]
 
-    func note(for team: Team) -> String {
-        switch self {
-        case .rifleman: return WeaponDef.def(primary(for: team)).name
-        case .submachineGunner: return "MP5: fast, and it stays on target"
-        case .machineGunner: return "M249 with a 100-round belt. Needs one upgrade first."
-        case .sniper: return "Scoped rifle"
+    /// The loadout's name for a class taken with a gun: the gun is named where there is a choice of two.
+    static func title(for gun: WeaponKind) -> String {
+        guard let c = SoldierClass(gun: gun) else { return WeaponDef.def(gun).name }
+        guard c.guns.count > 1 else { return c.title }
+        let short: String
+        switch gun {
+        case .rifle: short = "AKM"
+        case .carbine: short = "M4"
+        case .fal: short = "FAL"
+        case .marksman: short = "M62"
+        default: short = WeaponDef.def(gun).name
+        }
+        return c.title + " · " + short
+    }
+
+    static func note(for gun: WeaponKind) -> String {
+        switch gun {
+        case .rifle: return "AKM rifle: hits hard, kicks hard, and a headshot kills."
+        case .carbine: return "M4 carbine: accurate, with light recoil."
+        case .smg: return "MP5: fast, and it stays on target."
+        case .machineGun:
+            return "A light M249 to start: a \(Game.lightBelt)-round belt and a little less damage. Upgrades bring it to the full hundred."
+        case .fal: return "FN FAL: semi-automatic 7.62, two body shots. Takes the 6x scope at the gunsmith."
+        case .marksman: return "M62 bolt-action, scoped: one body shot kills."
+        default: return WeaponDef.def(gun).name
         }
     }
+}
+
+extension Soldier {
+    /// Territory: the gun they will come back with, which says their class. Until they choose, the rifleman with their
+    /// team's own rifle.
+    var classGun: WeaponKind { wantedGun.flatMap { SoldierClass(gun: $0) == nil ? nil : $0 } ?? WeaponDef.teamRifle(team) }
+    var wantedClass: SoldierClass { SoldierClass(gun: classGun) ?? .rifleman }
 }
 
 extension Game {
@@ -87,58 +127,74 @@ extension Game {
 
     /// Gives a soldier what their class carries, new and full.
     func equip(_ s: Soldier) {
+        let gun = s.classGun
         let c = s.wantedClass
         s.soldierClass = c
         s.primary = nil
         let level = s.classLevel[c.rawValue]
         s.give(level >= 3 ? .heavyPistol : .pistol, draw: false)
-        s.give(c.primary(for: s.team))
+        s.give(gun)
         s.drawT = 0
         s.armor = level >= 1 ? 100 : 0
         s.grenades = (level >= 2 ? 1 : 0) + (level >= 4 ? 1 : 0)
-        // The work the gunsmith has done on the class's gun.
-        s.mods[0] = s.classMods[c.rawValue]
+        // The work the gunsmith has done on the gun.
+        s.mods[0] = SoldierClass.choice(of: gun).map { s.classGunMods[$0] } ?? GunMods()
         // And more rounds in the magazine for each upgrade, with as many magazines to follow as the gun always has.
         fitMagazine(s)
         s.mag[0] = s.magazineSize(of: 0)
-        s.reserve[0] = Game.reserve(of: c, team: s.team, level: level)
+        s.reserve[0] = Game.reserve(of: gun, level: level)
     }
 
-    /// The rounds a class's magazine holds at a level. Each upgrade adds a tenth of what the gun comes with; for the
-    /// submachine gun it adds a third, so a fully upgraded one holds seventy.
-    static func magazine(of c: SoldierClass, team: Team, level: Int) -> Int {
-        let size = WeaponDef.def(c.primary(for: team)).magazine
+    /// The machine gunner's M249 starts light: this many rounds on the belt, and `lightMachineGunDamage` of its damage
+    /// until the class's first upgrade. Each of the four upgrades adds a quarter of the way to the full hundred.
+    static let lightBelt = 50
+    static let lightMachineGunDamage: Float = 0.9
+
+    /// The rounds a class gun's magazine holds at its class's level. Each upgrade adds a tenth of what the gun comes
+    /// with; for the submachine gun it adds a third, so a fully upgraded one holds seventy.
+    static func magazine(of gun: WeaponKind, level: Int) -> Int {
+        let size = WeaponDef.def(gun).magazine
+        if gun == .machineGun { return lightBelt + (size - lightBelt) * Swift.min(level, SoldierClass.upgrades.count) / SoldierClass.upgrades.count }
         guard level > 0 else { return size }
-        return size + Swift.max(1, c == .submachineGunner ? size * level / 3 : size * level / 10)
+        return size + Swift.max(1, gun == .smg ? size * level / 3 : size * level / 10)
     }
 
     /// The rounds carried besides: the same number of magazines whatever size they have grown to.
-    static func reserve(of c: SoldierClass, team: Team, level: Int) -> Int {
-        let d = WeaponDef.def(c.primary(for: team))
-        return d.reserve * magazine(of: c, team: team, level: level) / d.magazine
+    static func reserve(of gun: WeaponKind, level: Int) -> Int {
+        let d = WeaponDef.def(gun)
+        return d.reserve * magazine(of: gun, level: level) / d.magazine
+    }
+
+    /// What a class gun's hits are worth at its class's level, as a share of the gun's own: less only for the light
+    /// M249 a machine gunner starts with.
+    static func classDamage(of gun: WeaponKind, level: Int) -> Float {
+        gun == .machineGun && level == 0 ? lightMachineGunDamage : 1
+    }
+
+    /// The share of a gun's damage a soldier's hits do: in a territory match, what their class's level allows.
+    func classDamage(_ s: Soldier, firing w: WeaponDef) -> Float {
+        guard mode == .territory, let c = SoldierClass(gun: w.kind) else { return 1 }
+        return Game.classDamage(of: w.kind, level: s.classLevel[c.rawValue])
     }
 
     /// The class a soldier's main gun belongs to.
-    private func classOfPrimary(_ s: Soldier) -> SoldierClass? {
-        guard let gun = s.primary else { return nil }
-        return SoldierClass.allCases.first { $0.primary(for: s.team) == gun }
-    }
+    private func classOfPrimary(_ s: Soldier) -> SoldierClass? { s.primary.flatMap { SoldierClass(gun: $0) } }
 
     /// Sets the size of a soldier's magazine from their class's upgrades. A client works this out for itself from
     /// what the host tells it of their progress.
     func fitMagazine(_ s: Soldier) {
-        guard mode == .territory, let c = classOfPrimary(s) else {
+        guard mode == .territory, let gun = s.primary, let c = SoldierClass(gun: gun) else {
             s.bigMagazine = 0
             return
         }
-        let size = Game.magazine(of: c, team: s.team, level: s.classLevel[c.rawValue])
-        s.bigMagazine = size == WeaponDef.def(c.primary(for: s.team)).magazine ? 0 : size
+        let size = Game.magazine(of: gun, level: s.classLevel[c.rawValue])
+        s.bigMagazine = size == WeaponDef.def(gun).magazine ? 0 : size
     }
 
     /// A kill hands the killer another magazine for their main gun, up to twice what they set out with.
     func resupply(_ s: Soldier) {
-        guard s.alive, let c = classOfPrimary(s) else { return }
-        let most = 2 * Game.reserve(of: c, team: s.team, level: s.classLevel[c.rawValue])
+        guard s.alive, let gun = s.primary, let c = classOfPrimary(s) else { return }
+        let most = 2 * Game.reserve(of: gun, level: s.classLevel[c.rawValue])
         s.reserve[0] = Swift.min(s.reserve[0] + s.magazineSize(of: 0), Swift.max(most, s.reserve[0]))
     }
 
@@ -167,42 +223,35 @@ extension Game {
 
     func sendProgress(_ s: Soldier) {
         guard s.remoteControlled else { return }
-        onNetEvent?(.progress(soldier: UInt8(s.id), xp: UInt16(clamping: s.xp), taken: UInt8(clamping: s.advancesTaken), unlocked: s.classUnlocked,
-                              levels: s.classLevel.map { UInt8($0) }, mods: s.classMods.map { $0.packed }))
+        onNetEvent?(.progress(soldier: UInt8(s.id), xp: UInt16(clamping: s.xp), taken: UInt8(clamping: s.advancesTaken),
+                              levels: s.classLevel.map { UInt8($0) }, mods: s.classGunMods.map { $0.packed }))
     }
 
-    func hasClass(_ s: Soldier, _ c: SoldierClass) -> Bool { s.classUnlocked & (1 << UInt8(c.rawValue)) != 0 }
-
-    /// Can they open this class now? The first is free, but not the machine gun, which also wants one upgrade made.
-    func canUnlock(_ s: Soldier, _ c: SoldierClass) -> Bool {
-        if hasClass(s, c) { return false }
-        if c == .machineGunner && !s.classLevel.contains(where: { $0 > 0 }) { return false }
-        return s.classUnlocked == 0 || canAdvance(s)
-    }
+    /// The loadout's choices: 1 up to the number of class guns (`SoldierClass.choices`) a class and the gun it is taken
+    /// with, then the next upgrade for the class they are set to be.
+    static var upgradeChoice: Int { SoldierClass.choices.count + 1 }
 
     func canUpgrade(_ s: Soldier) -> Bool {
-        hasClass(s, s.wantedClass) && s.classLevel[s.wantedClass.rawValue] < SoldierClass.upgrades.count && canAdvance(s)
+        s.classLevel[s.wantedClass.rawValue] < SoldierClass.upgrades.count && canAdvance(s)
     }
 
-    /// A bot spends what it earns as it comes back: mostly on its own class, now and then on another.
+    /// A bot spends what it earns as it comes back: mostly on its own class; now and then it takes up another, with a
+    /// gun of its choosing, and puts the advance into that instead.
     private func botAdvance(_ s: Soldier) {
         while canAdvance(s) {
-            let other = SoldierClass.allCases.filter { canUnlock(s, $0) }.randomElement()
-            if canUpgrade(s) && (other == nil || Int.random(in: 0..<3) > 0) {
-                spendAdvance(s)
-                s.classLevel[s.wantedClass.rawValue] += 1
-            } else if let c = other {
-                spendAdvance(s)
-                s.classUnlocked |= 1 << UInt8(c.rawValue)
-                s.wantedClass = c
-            } else {
-                break
+            if !canUpgrade(s) || Int.random(in: 0..<4) == 0 {
+                let others = SoldierClass.allCases.filter { $0 != s.wantedClass && s.classLevel[$0.rawValue] < SoldierClass.upgrades.count }
+                guard let c = others.randomElement() else { break }
+                s.wantedGun = c.guns.randomElement()
             }
+            guard canUpgrade(s) else { break }
+            spendAdvance(s)
+            s.classLevel[s.wantedClass.rawValue] += 1
         }
     }
 
-    /// A choice: 1 to 4 a class (taking it if they have it, opening it if they can); 5 the next upgrade for the class
-    /// they are set to be; 11 and up the area to come back in (11 the first), 10 wherever is nearest the fighting.
+    /// A choice: 1 to 6 a class and its gun (`SoldierClass.choices`), any of them at any time; 7 the next upgrade for
+    /// the class they are set to be; 11 and up the area to come back in (11 the first), 10 wherever is nearest the fighting.
     func chooseInTerritory(_ item: Int, for p: Soldier) -> Bool {
         if role == .client {
             // The host decides, and says what came of it.
@@ -214,15 +263,9 @@ extension Game {
             if p === player { onSound?(.buy) }
             return true
         }
-        if (1...SoldierClass.allCases.count).contains(item) {
-            let c = SoldierClass(rawValue: item - 1)!
-            if !hasClass(p, c) {
-                guard canUnlock(p, c) else { return false }
-                if p.classUnlocked != 0 { spendAdvance(p) }
-                p.classUnlocked |= 1 << UInt8(c.rawValue)
-            }
-            p.wantedClass = c
-        } else if item == 5 {
+        if (1...SoldierClass.choices.count).contains(item) {
+            p.wantedGun = SoldierClass.choices[item - 1]
+        } else if item == Game.upgradeChoice {
             guard canUpgrade(p) else { return false }
             spendAdvance(p)
             p.classLevel[p.wantedClass.rawValue] += 1
@@ -234,20 +277,23 @@ extension Game {
             return false
         }
         // Still standing where they started: they can change there and then. Otherwise it's for next time.
-        if p.alive && phase == .freeze && item <= 5 { equip(p) }
+        if p.alive && phase == .freeze && item <= Game.upgradeChoice { equip(p) }
         if p === player { onSound?(.buy) }
         sendProgress(p)
-        if p.remoteControlled { onNetEvent?(.classChosen(soldier: UInt8(p.id), wanted: UInt8(p.wantedClass.rawValue), spawn: Int8(p.spawnChoice))) }
+        if p.remoteControlled { onNetEvent?(.classChosen(soldier: UInt8(p.id), gun: UInt8(p.classGun.rawValue), spawn: Int8(p.spawnChoice))) }
         return true
     }
 
-    /// What a bot starts as. Nobody starts with the machine gun.
-    func botClass() -> SoldierClass {
+    /// What a bot starts as: a class, and which of its guns.
+    func botChoice() -> WeaponKind {
+        let c: SoldierClass
         switch Int.random(in: 0..<20) {
-        case 0..<11: return .rifleman
-        case 11..<17: return .submachineGunner
-        default: return .sniper
+        case 0..<9: c = .rifleman
+        case 9..<14: c = .submachineGunner
+        case 14..<17: c = .sniper
+        default: c = .machineGunner
         }
+        return c.guns.randomElement()!
     }
 
     func enemiesInside(_ area: Int, of team: Team) -> Int {
@@ -310,9 +356,6 @@ extension Game {
             botAdvance(s)
             botGunsmith(s, slot: 0, keep: 0)
         }
-        // Someone who never chose comes back as a rifleman rather than as nothing.
-        if s.classUnlocked == 0 { s.classUnlocked = 1; s.wantedClass = .rifleman }
-        if !hasClass(s, s.wantedClass) { s.wantedClass = SoldierClass.allCases.first { hasClass(s, $0) } ?? .rifleman }
         s.resetForRound(at: place, facing: facing)
         equip(s)
         s.brain?.reset()

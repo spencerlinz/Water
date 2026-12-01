@@ -127,26 +127,25 @@ final class BuyCenter {
                        status: $0.available ? nil : "-", enabled: $0.available && p.money >= $0.price, royaleItem: $0.item)
             }
         case .territory:
+            // Every class, any of them, with each gun it can be taken with: the rifleman and the sniper twice.
             var rows: [BuyRow] = []
-            for c in SoldierClass.allCases {
-                let level = p.classLevel[c.rawValue]
-                let has = game.hasClass(p, c)
-                let status: String, bright: Bool
-                if has { status = p.wantedClass == c ? "CHOSEN" : "YOURS"; bright = true }
-                else if game.canUnlock(p, c) { status = p.classUnlocked == 0 ? "FREE" : "UNLOCK"; bright = true }
-                else { status = c == .machineGunner && !p.classLevel.contains(where: { $0 > 0 }) ? "NEEDS AN UPGRADE" : "LOCKED"; bright = false }
+            for (i, gun) in SoldierClass.choices.enumerated() {
+                let level = SoldierClass(gun: gun).map { p.classLevel[$0.rawValue] } ?? 0
                 let extras = level > 0 ? "  +  " + SoldierClass.upgrades.prefix(level).joined(separator: ", ").lowercased() : ""
-                rows.append(BuyRow(code: c.rawValue + 1, title: c.title, note: c.note(for: p.team) + extras, price: nil, status: status,
-                                   enabled: bright, gun: c.primary(for: p.team)))
+                rows.append(BuyRow(code: i + 1, title: SoldierClass.title(for: gun), note: SoldierClass.note(for: gun) + extras, price: nil,
+                                   status: p.classGun == gun ? "CHOSEN" : "", enabled: true, gun: gun))
             }
-            let level = game.hasClass(p, p.wantedClass) ? p.classLevel[p.wantedClass.rawValue] : 0
+            let c = p.wantedClass, gun = p.classGun
+            let level = p.classLevel[c.rawValue]
             if level < SoldierClass.upgrades.count {
-                let more = Game.magazine(of: p.wantedClass, team: p.team, level: level + 1) - Game.magazine(of: p.wantedClass, team: p.team, level: level)
-                rows.append(BuyRow(code: 5, title: "UPGRADE \(p.wantedClass.title)",
-                                   note: "Adds \(SoldierClass.upgrades[level].lowercased()) and \(more) more round\(more == 1 ? "" : "s") a magazine.",
+                let more = Game.magazine(of: gun, level: level + 1) - Game.magazine(of: gun, level: level)
+                let belt = gun == .machineGun
+                let damage = Game.classDamage(of: gun, level: level + 1) > Game.classDamage(of: gun, level: level) ? ", and full damage" : ""
+                rows.append(BuyRow(code: Game.upgradeChoice, title: "UPGRADE \(c.title)",
+                                   note: "Adds \(SoldierClass.upgrades[level].lowercased()), \(more) more round\(more == 1 ? "" : "s") \(belt ? "on the belt" : "a magazine")\(damage).",
                                    price: nil, status: game.canUpgrade(p) ? "UPGRADE" : "NEEDS AN ADVANCE", enabled: game.canUpgrade(p)))
             } else {
-                rows.append(BuyRow(code: 5, title: "\(p.wantedClass.title) IS FULLY UPGRADED", note: "Spend advances on another class.", price: nil, status: "", enabled: false))
+                rows.append(BuyRow(code: Game.upgradeChoice, title: "\(c.title) IS FULLY UPGRADED", note: "Spend advances on another class.", price: nil, status: "", enabled: false))
             }
             return rows
         }
@@ -171,7 +170,8 @@ final class BuyCenter {
                 // The gun in hand is the one to work on, unless there is none.
                 let p = game.player!
                 state.slot = game.mode == .territory ? 0 : (p.slot == 1 || !p.hasPrimary ? 1 : 0)
-                if game.mode == .territory && !game.hasClass(p, p.wantedClass) { state.tab = .supplies }
+                // The start of a territory match is for choosing a class.
+                if game.mode == .territory && game.phase == .freeze { state.tab = .supplies }
                 focus = 0
             }
         }
@@ -282,7 +282,7 @@ final class BuyCenter {
     private func buySupply(_ row: BuyRow) {
         let chosen = game.buy(row.code)
         // Choosing a class closes the list; an upgrade leaves it open to see what it did.
-        if game.mode == .territory && chosen && row.code <= SoldierClass.allCases.count { hud.showBuy = false }
+        if game.mode == .territory && chosen && row.code < Game.upgradeChoice { hud.showBuy = false }
         if !chosen { refuse(row.price.map { game.player.money < $0 ? "Not enough money." : "" } ?? "") }
     }
 
@@ -439,7 +439,7 @@ final class BuyCenter {
             drawDetail(ui, rows[i], key: BuyCenter.keyLabel(i), p, x: W - 48 - panelW, y: top, w: panelW, minH: gridH, maxH: bottom - top)
         }
         if game.mode == .territory {
-            let how = "Kills earn \(Game.killPoints), taking an area \(Game.capturePoints): an advance opens a class or upgrades yours. Kills and areas taken pay money for the gunsmith."
+            let how = "Any class, any time: it is yours the next time you come back. Kills earn \(Game.killPoints), taking an area \(Game.capturePoints): an advance upgrades your class. Kills and areas taken pay money for the gunsmith."
             ui.text(how, W * 0.5, H - 70, size: 14, color: float4(1, 1, 1, 0.6), align: .center)
         } else if game.mode == .royale {
             ui.text("Kills, knockdowns and squad wipes pay. The gunsmith works on the gun itself: dropped, the work goes with it.",
@@ -577,7 +577,7 @@ final class BuyCenter {
             if row.code == 5 { return .icon(.armor) }
             if row.code == 8 { return .model("flashbang") }
         case .territory:
-            if row.code == 5 { return .icon(.upgrade) }
+            if row.code == Game.upgradeChoice { return .icon(.upgrade) }
         case .royale:
             break
         }
@@ -590,13 +590,20 @@ final class BuyCenter {
         let pic = picture(for: row)
         if case let .gun(k)? = pic, k != .frag, !k.isLauncher {
             let w = WeaponDef.def(k)
-            let dmg = royale ? w.royale.damage : w.damage
+            var dmg = royale ? w.royale.damage : w.damage
+            var magazine = w.magazine
+            // A class gun as the player's class has it: the machine gunner's starts light.
+            if game.mode == .territory, let c = SoldierClass(gun: k) {
+                let level = game.player.classLevel[c.rawValue]
+                dmg *= Game.classDamage(of: k, level: level)
+                magazine = Game.magazine(of: k, level: level)
+            }
             let rpm = 60 / w.interval
             let kick = w.kick * w.aim.kick
             return [
                 BuyStat(name: "DAMAGE", value: dmg / 120, text: "\(Int(dmg.rounded())) a hit"),
                 BuyStat(name: "FIRE RATE", value: rpm / 1000, text: "\(Int(rpm.rounded())) rpm\(w.automatic ? "" : ", semi")"),
-                BuyStat(name: "MAGAZINE", value: Float(w.magazine) / 60, text: "\(w.magazine)"),
+                BuyStat(name: "MAGAZINE", value: Float(magazine) / 60, text: "\(magazine)"),
                 BuyStat(name: "BULLET SPEED", value: w.muzzleVelocity / 850, text: "\(Int(w.muzzleVelocity)) m/s"),
                 BuyStat(name: "RECOIL", value: kick / 0.024, text: kick < 0.006 ? "LOW" : kick < 0.013 ? "MEDIUM" : "HIGH"),
                 BuyStat(name: "HANDLING", value: 1 - (w.aim.time - 0.1) / 0.4, text: String(format: "%.2f s to aim", w.aim.time)),
@@ -681,7 +688,8 @@ final class BuyCenter {
         ly += 14
         ui.text("THE GUN", 48, ly, size: 14, color: float4(1, 1, 1, 0.55))
         ly += 24
-        let base = game.mode == .territory ? Game.magazine(of: p.wantedClass, team: p.team, level: p.classLevel[p.wantedClass.rawValue]) : w.magazine
+        let base = game.mode == .territory ? Game.magazine(of: t.kind, level: p.classLevel[p.wantedClass.rawValue]) : w.magazine
+        let classDamage = game.mode == .territory ? Game.classDamage(of: t.kind, level: p.classLevel[p.wantedClass.rawValue]) : 1
         func stats(_ m: GunMods) -> [(String, Float, String)] {
             let a = w.aim(with: m.sight)
             let mag = Game.moddedMagazine(base, level: m.magazine)
@@ -695,7 +703,7 @@ final class BuyCenter {
                 zoomText = String(format: "%.0fx SCOPE", zoom)
             }
             return [
-                ("DAMAGE", w.damage * GunMods.damageScales[m.barrel], String(format: "%.0f", w.damage * GunMods.damageScales[m.barrel])),
+                ("DAMAGE", w.damage * classDamage * GunMods.damageScales[m.barrel], String(format: "%.0f", w.damage * classDamage * GunMods.damageScales[m.barrel])),
                 ("MAGAZINE", Float(mag), "\(mag)"),
                 ("HIP RECOIL", GunMods.hipKick[m.stock] * 100, "\(Int(GunMods.hipKick[m.stock] * 100 + 0.5))%"),
                 ("AIMED ZOOM", zoom, zoomText),
@@ -718,7 +726,7 @@ final class BuyCenter {
             ly += 32
         }
         ui.text("Work stays on the gun. Dropped,", 48, ly + 10, size: 13, color: float4(1, 1, 1, 0.45))
-        ui.text(game.mode == .territory ? "it's kept for the class." : "it goes with it.", 48, ly + 27, size: 13, color: float4(1, 1, 1, 0.45))
+        ui.text(game.mode == .territory ? "it's kept for the class's gun." : "it goes with it.", 48, ly + 27, size: 13, color: float4(1, 1, 1, 0.45))
 
         // The gun, large.
         let areaX = 48 + leftW + 32, areaW = W - areaX - 48

@@ -324,8 +324,8 @@ extension Game {
     /// class they are set to be.
     func gunsmithTarget(_ s: Soldier, slot: Int) -> (kind: WeaponKind, mods: GunMods)? {
         if mode == .territory {
-            guard slot == 0, hasClass(s, s.wantedClass) else { return nil }
-            return (s.wantedClass.primary(for: s.team), s.classMods[s.wantedClass.rawValue])
+            guard slot == 0, let i = SoldierClass.choice(of: s.classGun) else { return nil }
+            return (s.classGun, s.classGunMods[i])
         }
         if slot == 0 { return s.primary.map { ($0, s.mods[0]) } }
         return s.hasSidearm ? (s.sidearm, s.mods[1]) : nil
@@ -357,11 +357,10 @@ extension Game {
         s.money -= offer.price
         var m = t.mods
         m.set(part, value)
-        if mode == .territory {
-            let c = s.wantedClass
-            s.classMods[c.rawValue] = m
-            // Their class's gun in their hands now gets it now.
-            if s.alive, s.soldierClass == c, s.primary == t.kind { fitMods(s, slot: 0, m) }
+        if mode == .territory, let i = SoldierClass.choice(of: t.kind) {
+            s.classGunMods[i] = m
+            // That gun in their hands now gets it now.
+            if s.alive, s.primary == t.kind { fitMods(s, slot: 0, m) }
             sendProgress(s)
         } else {
             fitMods(s, slot: slot, m)

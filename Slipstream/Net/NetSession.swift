@@ -947,7 +947,11 @@ final class NetGameClient {
         for (offset, st) in s.soldiers.enumerated() {
             let i = Int(s.firstSoldier) + offset
             guard i < game.soldiers.count else { continue }
+            let had = game.soldiers[i].primary
             game.soldiers[i].applyNetState(st, isYou: i == you, keepWeaponState: i == you && unsure, firstOfRound: newRound)
+            // A territory class's magazine follows from its gun and its upgrades. Events come before the state, so
+            // progress sent with a new gun was fitted to the old one: worked out again now the gun has changed.
+            if game.soldiers[i].primary != had { game.fitMagazine(game.soldiers[i]) }
             if i == you { reconcile(st, motion: s.yourMotion) }
         }
         // The last part of a tick completes the picture other soldiers are blended from.
@@ -1712,20 +1716,19 @@ extension Game {
                 // A royale squadmate bought back: the squad is told (and the sound is theirs).
                 if mode == .royale { royaleBackIn(s, by: nil) } else if Int(id) == you { onSound?(.roundStart) }
             }
-        case let .progress(id, xp, taken, unlocked, levels, mods):
+        case let .progress(id, xp, taken, levels, mods):
             if let s = soldier(id) {
                 s.xp = Int(xp)
                 s.advancesTaken = Int(taken)
-                s.classUnlocked = unlocked
                 s.classLevel = levels.map { Int($0) }
-                s.classMods = mods.map { GunMods(packed: $0) }
+                s.classGunMods = mods.map { GunMods(packed: $0) }
                 fitMagazine(s)
             }
         case let .career(id, reason):
             if Int(id) == you, let why = CareerReason(rawValue: reason) { onCareer?(why) }
-        case let .classChosen(id, wanted, spawn):
+        case let .classChosen(id, gun, spawn):
             if let s = soldier(id) {
-                s.wantedClass = SoldierClass(rawValue: Int(wanted)) ?? s.wantedClass
+                if let g = WeaponKind(rawValue: Int(gun)), SoldierClass(gun: g) != nil { s.wantedGun = g }
                 s.spawnChoice = Int(spawn)
             }
         case let .lootSet(index, count, taken):

@@ -161,6 +161,20 @@ gun the knife is held ready in the left hand, the right up on guard; the trigger
 crosshair is a dot. You can throw away your last gun too. Bots buy a P9 with their first $800 (or now and then the
 Desert Eagle), go for a gun lying nearby, and with only the knife run at anyone within 16 m.
 
+**Territory classes** (`Game/Territory.swift`): nobody buys in a territory match. The buy key opens the loadout, and
+any of the four classes can be taken at any time: there and then during the freeze, otherwise the next time you come
+back. Choosing the rifleman or the sniper is choosing its gun: the rifleman with the AKM or the M4 (whichever side you
+are on), the sniper with the FN FAL or the M62 bolt-action. The submachine gunner has the MP5 and the machine gunner the
+M249. Keys 1 to 6 take a class and gun, and 7 upgrades the class you are set to be. Until you choose you are a rifleman
+with your side's own rifle. The machine gunner's M249 starts light: a 50-round belt with 100 rounds besides, and 27 a hit
+instead of 30. Advances (a kill earns 1, taking an area 3) upgrade your class: Kevlar, a frag, the Desert Eagle, then a
+second frag. Each also adds to the magazine: a tenth for most guns, a third for the MP5. For the M249 each adds a quarter
+of the way to the full 100-round belt (62, 75, 87, 100), and the first upgrade also brings it to full damage. A class's
+two guns share its upgrades; the gunsmith's work stays on the gun it was done to. Each bot picks a class and a gun (the
+machine gun too), and now and then takes up another as it comes back. Online, the host decides each pick and tells
+everyone (protocol 50). `--feature-test` checks the classes, guns, belts and damage offline; `--net-match` ends with an
+online territory match in which a joiner takes the FAL, then the light M249 and its first upgrade, then the M4.
+
 **Cheats**, typed in chat (Enter or Y), in a match you play offline or host: `!god` and nothing hurts you (no death,
 no knock-down, your mech takes no damage) and your money stays at $50,000; type it again to turn it off. `!all` lays
 one of every gun on the ground round you (in a royale with a box of every kind of ammunition). Online, chat tells

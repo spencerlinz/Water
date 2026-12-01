@@ -759,8 +759,10 @@ enum NetEvent: Equatable {
     case money(soldier: UInt8, amount: UInt16, reason: UInt8)
     case respawn(soldier: UInt8)
     case areaTaken(area: UInt8, team: UInt8)
-    case progress(soldier: UInt8, xp: UInt16, taken: UInt8, unlocked: UInt8, levels: [UInt8], mods: [UInt16])
-    case classChosen(soldier: UInt8, wanted: UInt8, spawn: Int8)
+    /// Territory: a player's experience, advances taken, each class's level, and the gunsmith's work on each class gun.
+    case progress(soldier: UInt8, xp: UInt16, taken: UInt8, levels: [UInt8], mods: [UInt16])
+    /// Territory: the class gun a player will come back with (a `WeaponKind`, which says the class), and where.
+    case classChosen(soldier: UInt8, gun: UInt8, spawn: Int8)
     /// Experience for a player's career: a `CareerReason`.
     case career(soldier: UInt8, reason: UInt8)
     /// A flashbang caught them: how long they can't see, in tenths of a second.
@@ -861,12 +863,12 @@ enum NetEvent: Equatable {
             w.u8(19); w.u8(s)
         case let .areaTaken(area, team):
             w.u8(20); w.u8(area); w.u8(team)
-        case let .progress(s, xp, taken, unlocked, levels, mods):
-            w.u8(21); w.u8(s); w.u16(xp); w.u8(taken); w.u8(unlocked)
-            for i in 0..<4 { w.u8(i < levels.count ? levels[i] : 0) }
-            for i in 0..<4 { w.u16(i < mods.count ? mods[i] : 0) }
-        case let .classChosen(s, wanted, spawn):
-            w.u8(22); w.u8(s); w.u8(wanted); w.i8(spawn)
+        case let .progress(s, xp, taken, levels, mods):
+            w.u8(21); w.u8(s); w.u16(xp); w.u8(taken)
+            for i in 0..<SoldierClass.allCases.count { w.u8(i < levels.count ? levels[i] : 0) }
+            for i in 0..<SoldierClass.choices.count { w.u16(i < mods.count ? mods[i] : 0) }
+        case let .classChosen(s, gun, spawn):
+            w.u8(22); w.u8(s); w.u8(gun); w.i8(spawn)
         case let .career(s, reason):
             w.u8(23); w.u8(s); w.u8(reason)
         case let .blinded(s, tenths):
@@ -978,12 +980,12 @@ enum NetEvent: Equatable {
             let a = r.u8(), t = r.u8()
             self = .areaTaken(area: a, team: t)
         case 21:
-            let s = r.u8(), xp = r.u16(), taken = r.u8(), unlocked = r.u8()
-            let levels = (0..<4).map { _ in r.u8() }
-            self = .progress(soldier: s, xp: xp, taken: taken, unlocked: unlocked, levels: levels, mods: (0..<4).map { _ in r.u16() })
+            let s = r.u8(), xp = r.u16(), taken = r.u8()
+            let levels = SoldierClass.allCases.map { _ in r.u8() }
+            self = .progress(soldier: s, xp: xp, taken: taken, levels: levels, mods: SoldierClass.choices.map { _ in r.u16() })
         case 22:
-            let s = r.u8(), wanted = r.u8(), spawn = r.i8()
-            self = .classChosen(soldier: s, wanted: wanted, spawn: spawn)
+            let s = r.u8(), gun = r.u8(), spawn = r.i8()
+            self = .classChosen(soldier: s, gun: gun, spawn: spawn)
         case 23:
             let s = r.u8(), reason = r.u8()
             self = .career(soldier: s, reason: reason)

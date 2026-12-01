@@ -42,6 +42,9 @@ enum BotMechTest {
 
         // Everyone off the ship and standing still where they are; the locals gone.
         let fighters = game.soldiers.filter { !$0.npc }
+        // Every bot here a normal one all round: what is measured is what they do in and against mechs, not a roll of
+        // their skills (`BotSkills`).
+        for s in fighters { s.botSkills = BotSkills() }
         for s in fighters where s.kit.aboard { game.leaveShip(s, r) }
         r.phase = .live
         for s in game.soldiers where s.npc { s.alive = false }

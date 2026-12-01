@@ -193,7 +193,7 @@ final class MatchRecorder {
     private func writeEnd(game: Game, reason: String) {
         let soldiers: [[String: Any]] = game.soldiers.filter { !$0.npc }.map { s in
             ["name": s.name, "bot": s.brain != nil, "you": s === game.player, "team": s.team.rawValue, "squad": s.squad,
-             "kills": s.matchKills, "deaths": s.deaths, "damage": Int(s.matchDamage), "headshots": s.matchHeadshots, "skill": round2(s.skill)]
+             "kills": s.matchKills, "deaths": s.deaths, "damage": Int(s.matchDamage), "headshots": s.matchHeadshots, "skill": round2(s.skill), "skills": s.botSkills.label]
         }
         var line: [String: Any] = ["type": "end", "reason": reason, "seconds": Int(clock), "scores": game.scores, "soldiers": soldiers,
                                    "shots": game.statsShots, "hits": game.statsHits, "kills": game.statsKills,

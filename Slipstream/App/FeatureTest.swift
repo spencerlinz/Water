@@ -285,7 +285,7 @@ enum FeatureTest {
         var big = MatchSettings()
         big.setBotCount(99, team: .attackers)
         big.setBotCount(32, team: .defenders)
-        big.bots[1] = big.bots[1].enumerated().map { $0.offset % 2 == 0 ? .hard : .easy }
+        big.bots[1] = big.bots[1].enumerated().map { $0.offset % 2 == 0 ? .hard : .newb }
         check("teams are capped at 32 bots", big.bots[0].count == 32 && big.bots[1].count == 32)
         let g3 = Game(map: map)
         g3.settings = big
@@ -293,7 +293,7 @@ enum FeatureTest {
         check("32 bots plus the human", g3.soldiers.count == 65, "\(g3.soldiers.count)")
         check("every soldier has a unique id in order", g3.soldiers.enumerated().allSatisfy { $0.offset == $0.element.id })
         check("each bot gets its own difficulty", g3.soldiers.filter { $0.team == .defenders && !$0.isPlayer }.enumerated().allSatisfy { i, s in
-            s.skill == (i % 2 == 0 ? BotDifficulty.hard : .easy).skill
+            s.skill == (i % 2 == 0 ? BotDifficulty.hard : .newb).skill && s.botSkills.tier == (i % 2 == 0 ? BotDifficulty.hard : .newb)
         })
         g3.startMatch()
         let attackersAt = g3.soldiers.filter { $0.team == .attackers }.map(\.pos)
@@ -1098,7 +1098,7 @@ enum FeatureTest {
         // Bot aim up close ------------------------------------------------------------------------
         if let d = Headless.makeDuel(renderer: renderer) {
             let rifle = WeaponDef.teamRifle(d.bot.team)
-            let easy = Headless.duel(d, difficulty: .easy, weapon: rifle, armor: 100, range: 4, trials: 100)
+            let easy = Headless.duel(d, difficulty: .newb, weapon: rifle, armor: 100, range: 4, trials: 100)
             let normal = Headless.duel(d, difficulty: .normal, weapon: rifle, armor: 100, range: 4, trials: 100)
             let hard = Headless.duel(d, difficulty: .hard, weapon: rifle, armor: 100, range: 4, trials: 100)
             func describe(_ r: Headless.DuelResult) -> String { String(format: "first shot %.2f s, hits %.0f%%, kill %.2f s", r.firstShot, r.hitRate * 100, r.medianKill) }
@@ -1868,7 +1868,7 @@ enum FeatureTest {
             // Settings saved before these rules existed
             let old = #"{"map":"foundry","bots":[[2,0],[1]]}"#
             let loaded = try? JSONDecoder().decode(MatchSettings.self, from: Data(old.utf8))
-            check("older saved settings keep their map and bots", loaded?.map == .foundry && loaded?.bots == [[.hard, .easy], [.normal]], old)
+            check("older saved settings keep their map and bots", loaded?.map == .foundry && loaded?.bots == [[.hard, .newb], [.normal]], old)
             check("and get the new rules' defaults", loaded?.pointsToWin == 8 && loaded?.teamAllowance == 2 && loaded?.randomMap == false)
             var saved = MatchSettings()
             saved.randomMap = true
@@ -2615,6 +2615,8 @@ enum FeatureTest {
 
         // Bullets that travel and drop (`BulletTest.swift`).
         BulletTest.run(check)
+        // Bots' three skills (`BotSkillTest.swift`).
+        BotSkillTest.run(check)
 
         print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
         return failures == 0

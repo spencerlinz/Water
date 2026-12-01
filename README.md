@@ -259,6 +259,17 @@ The round matters: how hard it shoves or tips a barrel goes by its momentum and 
 M4's light 5.56 does about half what an AK round does and the FAL's 7.62 or the Desert Eagle's .50 half as much again;
 and every bullet hole is as wide as its round (`WeaponDef.round`). `--barrel-shots <dir>` renders it close up.
 
+### Bot skills
+
+Every bot moves, aims and plays at a level of 1 to 3 each (`BotSkills`, `Game/Bot.swift`), and its tier is what they add
+up to: a **NEWB** is 1/1/1, a **NORMAL** bot anything from 4 to 7, a **HARD** one 8 and an **EVIL** one 3/3/3. In the
+lobby each bot is set to a tier and rolls a set of skills that adds up to it at the start of the match; a royale's bots
+roll each skill round the match's own level. Movement: a newb stands and shoots and runs only on a long way; a quick
+mover never stops sidestepping in a fight, runs sooner, and hops when it is shot. Aim: the easy, normal and hard aim.
+Strategy: a newb throws no grenades, doesn't turn for what it hears, forgets someone two seconds after losing sight of
+them and keeps to whoever it first went for; a sharp one throws more often, hears a fight 55 m off (35 m for a normal
+one), keeps after someone for eight seconds, and goes for whoever is weakest.
+
 ### Aiming down the sights
 
 From the hip a spray climbs past the crosshair and the view settles back after. Down the sights each shot kicks the

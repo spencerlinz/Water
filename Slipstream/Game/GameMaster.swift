@@ -131,10 +131,11 @@ struct GameMaster {
 
     static func label(_ list: [BotDifficulty]) -> String {
         guard !list.isEmpty else { return "no" }
-        let hard = list.filter { $0 == .hard }.count, easy = list.filter { $0 == .easy }.count
+        let hard = list.filter { $0 == .hard || $0 == .evil }.count, newb = list.filter { $0 == .newb }.count
+        if list.allSatisfy({ $0 == .evil }) { return "evil" }
         if hard * 2 > list.count { return "hard" }
-        if easy * 2 > list.count { return "easy" }
-        return hard > 0 ? "normal and hard" : easy > 0 ? "easy and normal" : "normal"
+        if newb * 2 > list.count { return "newb" }
+        return hard > 0 ? "normal and hard" : newb > 0 ? "newb and normal" : "normal"
     }
 
     // MARK: choosing
@@ -180,7 +181,7 @@ struct GameMaster {
         var enemy: [BotDifficulty] = []
         for _ in 0..<theirs {
             let v = challenge + Float.random(in: -0.15...0.15, using: &rng)
-            enemy.append(v < 0.33 ? .easy : v < 0.66 ? .normal : .hard)
+            enemy.append(v < 0.33 ? .newb : v < 0.66 ? .normal : v < 0.92 ? .hard : .evil)
         }
         let friends = Array(repeating: BotDifficulty.normal, count: Swift.max(side - 1, 0))
         var bots: [[BotDifficulty]] = [[], []]

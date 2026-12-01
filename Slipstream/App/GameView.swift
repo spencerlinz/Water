@@ -2426,7 +2426,10 @@ final class GameView: MTKView, MTKViewDelegate {
         ui.rect(0, 0, W, H, float4(0.02, 0.03, 0.04, 0.72))
         ui.text("BOTS", W * 0.5, 14, size: 40, align: .center)
         let readOnly = netClient != nil
-        ui.text("Up to \(MatchSettings.maxBotsPerTeam) on each team, in addition to the human players. Click a bot to change its difficulty.", W * 0.5, 62, size: 15, color: float4(1, 1, 1, 0.7), align: .center)
+        ui.text("Up to \(MatchSettings.maxBotsPerTeam) on each team, in addition to the human players. Click a bot to change its difficulty.", W * 0.5, 54, size: 15, color: float4(1, 1, 1, 0.7), align: .center)
+        // What the tiers mean (`BotSkills`).
+        ui.text("Each bot moves, aims and plays at 1 to 3: a NEWB's add up to 3, a NORMAL bot's 4 to 7, a HARD one's 8, an EVIL one's 9.",
+                W * 0.5, 72, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
         let panelW: Float = 460
         for team in [Team.attackers, .defenders] {
             let px = team == .attackers ? W * 0.5 - panelW - 16 : W * 0.5 + 16
@@ -2445,7 +2448,7 @@ final class GameView: MTKView, MTKViewDelegate {
             ui.text("ALL:", px, y + 4, size: 15, color: float4(1, 1, 1, 0.7))
             for (i, d) in BotDifficulty.allCases.enumerated() {
                 let label = team == .attackers ? d.label : " \(d.label) "
-                if button(ui, label, x: px + 40 + Float(i) * 106, y: y, w: 100, h: 26, size: 14), !readOnly {
+                if button(ui, label, x: px + 40 + Float(i) * 104, y: y, w: 96, h: 26, size: 14), !readOnly {
                     settings.bots[team.rawValue] = settings.bots[team.rawValue].map { _ in d }
                     saveSettings()
                 }
@@ -3313,7 +3316,7 @@ final class GameView: MTKView, MTKViewDelegate {
             click(" EASY ")
         }
         step {
-            check("a whole team can be set at once", self.settings.bots[1].allSatisfy { $0 == .easy })
+            check("a whole team can be set at once", self.settings.bots[1].allSatisfy { $0 == .newb })
             self.settings.setBotCount(32, team: .attackers)
             self.settings.setBotCount(32, team: .defenders)
         }

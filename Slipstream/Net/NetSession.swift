@@ -1362,6 +1362,8 @@ extension Game {
                 namedLooks.insert(outfit)
                 let s = Soldier(id: soldiers.count, name: name, team: team, isPlayer: false)
                 s.skill = difficulty.skill
+                // Its three skills, any set adding up to its tier's totals.
+                s.botSkills = BotSkills.roll(difficulty)
                 s.brain = BotBrain(soldier: s)
                 soldiers.append(s)
                 characterIDs.append(outfit)

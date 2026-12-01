@@ -445,6 +445,10 @@ extension Game {
                 let s = Soldier(id: soldiers.count, name: isPlayer ? name : botName, team: look.team, isPlayer: isPlayer)
                 s.squad = sq
                 s.skill = Swift.min(1, Swift.max(0.15, botSkill + state.rng.range(-0.2, 0.2)))
+                // Its three skills, each round its skill, a little either way: from a die of its own (by its place in
+                // the match), so the match's own draws come out as they always have.
+                var die = SplitMix(UInt64(s.id) &* 0x9E37_79B9_7F4A_7C15 &+ 0x5151)
+                s.botSkills = BotSkills.around(s.skill) { die.range(-0.25, 0.25) }
                 s.brain = BotBrain(soldier: s)
                 if isPlayer {
                     player = s

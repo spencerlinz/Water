@@ -533,8 +533,11 @@ final class Soldier {
     var name: String
     let team: Team
     var isPlayer: Bool
-    /// How good this soldier is when a bot plays them: 0 a beginner, 1 sharp reactions and tight aim.
+    /// How good this soldier is when a bot plays them: 0 a beginner, 1 sharp reactions and tight aim (the old single
+    /// number, still what the map's own people go by and the match recorder notes).
     var skill: Float = 0.65
+    /// When a bot plays them: how it moves, aims and plays, each 1 to 3 (`BotSkills`).
+    var botSkills = BotSkills()
     /// Played by someone on another machine: their input arrives over the network (host only).
     var remoteControlled = false
     /// The finish on each of their guns, by the gun's kind: 0 as it comes, otherwise a `WeaponSkin` id. Theirs to

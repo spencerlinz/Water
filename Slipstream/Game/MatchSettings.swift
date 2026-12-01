@@ -1,26 +1,76 @@
 import Foundation
 
+/// A bot's tier, from what its three skills add up to (`BotSkills`, each 1 to 3): a newb's are 3 (1, 1, 1), a normal
+/// bot's 4 to 7, a hard one's 8, an evil one's 9 (3, 3, 3). (Kept as 0 to 3, so a newb is what was saved as easy.)
 enum BotDifficulty: Int, Codable, CaseIterable {
-    case easy, normal, hard
+    case newb, normal, hard, evil
 
     var label: String {
         switch self {
-        case .easy: return "EASY"
+        case .newb: return "NEWB"
         case .normal: return "NORMAL"
         case .hard: return "HARD"
+        case .evil: return "EVIL"
         }
     }
 
-    /// 0 is a beginner, 1 sharp reactions and tight aim.
+    /// What its skills add up to.
+    var totals: ClosedRange<Int> {
+        switch self {
+        case .newb: return 3...3
+        case .normal: return 4...7
+        case .hard: return 8...8
+        case .evil: return 9...9
+        }
+    }
+
+    /// The old single number, 0 a beginner and 1 sharp (what the match recorder notes, and the map's own people use).
     var skill: Float {
         switch self {
-        case .easy: return 0.25
+        case .newb: return 0.25
         case .normal: return 0.65
-        case .hard: return 1.0
+        case .hard: return 0.85
+        case .evil: return 1.0
         }
     }
 
-    var next: BotDifficulty { BotDifficulty(rawValue: (rawValue + 1) % 3)! }
+    var next: BotDifficulty { BotDifficulty(rawValue: (rawValue + 1) % BotDifficulty.allCases.count)! }
+
+    /// A bot set to a tier by its aim alone, moving and playing as a normal bot does: for the duels that measure aim.
+    var byAim: BotSkills { BotSkills(movement: 2, aim: self == .newb ? 1 : self == .normal ? 2 : 3, strategy: 2) }
+}
+
+/// A bot's three skills, each from 1 (a beginner's) to 3: how it moves (sidestepping in a fight, running, a hop when
+/// shot), how it aims (`BotAim`), and how it plays (grenades, how far it hears, how long it keeps after someone it
+/// lost sight of, whom it goes for). See `Bot.swift`.
+struct BotSkills: Equatable {
+    var movement = 2
+    var aim = 2
+    var strategy = 2
+
+    var total: Int { movement + aim + strategy }
+    /// The tier they add up to.
+    var tier: BotDifficulty { BotDifficulty.allCases.first { $0.totals.contains(total) } ?? .normal }
+    /// "M2 A3 S1"
+    var label: String { "M\(movement) A\(aim) S\(strategy)" }
+
+    /// Every set of skills there is.
+    static let all: [BotSkills] = (1...3).flatMap { m in (1...3).flatMap { a in (1...3).map { s in BotSkills(movement: m, aim: a, strategy: s) } } }
+
+    /// A bot's skills for a tier: any set that adds up to one of its totals, each as likely as the next.
+    static func roll(_ tier: BotDifficulty) -> BotSkills {
+        let fits = all.filter { tier.totals.contains($0.total) }
+        return fits[Int.random(in: 0..<fits.count, using: &simRandom)]
+    }
+
+    /// A royale's bot: each skill on its own, round `skill` (0 to 1), a little either way.
+    static func around(_ skill: Float, jitter: () -> Float) -> BotSkills {
+        func level() -> Int {
+            let v = skill + jitter()
+            return v < 0.45 ? 1 : v < 0.8 ? 2 : 3
+        }
+        return BotSkills(movement: level(), aim: level(), strategy: level())
+    }
 }
 
 /// A choice of map in the lobby: a particular one, or whichever comes up when the match starts.

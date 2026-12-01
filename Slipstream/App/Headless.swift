@@ -547,6 +547,7 @@ enum Headless {
             bot.alive = true
             bot.health = 100
             bot.skill = difficulty.skill
+            bot.botSkills = difficulty.byAim
             bot.pos = float3(range, 0, 0)
             bot.vel = .zero
             bot.yaw = .pi / 2
@@ -609,7 +610,10 @@ enum Headless {
         // `--difficulty hard` and so on, for telling what comes from aim and what from anything else.
         if let i = CommandLine.arguments.firstIndex(of: "--difficulty"), i + 1 < CommandLine.arguments.count,
            let difficulty = BotDifficulty.allCases.first(where: { $0.label.lowercased() == CommandLine.arguments[i + 1] }) {
-            for s in game.soldiers { s.skill = difficulty.skill }
+            for s in game.soldiers {
+                s.skill = difficulty.skill
+                s.botSkills = difficulty.byAim
+            }
         }
         game.startMatch()
         game.phaseTime = 0

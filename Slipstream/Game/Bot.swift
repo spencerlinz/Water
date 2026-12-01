@@ -38,6 +38,9 @@ struct BotAim: Equatable {
         if skill >= BotDifficulty.hard.skill { return hard }
         return skill >= BotDifficulty.normal.skill ? normal : easy
     }
+
+    /// A bot's aim at its aim skill (`BotSkills.aim`, 1 to 3).
+    static func forLevel(_ level: Int) -> BotAim { level >= 3 ? hard : level == 2 ? normal : easy }
 }
 
 /// Per-soldier AI. It produces a UserCmd, so bots obey exactly the same movement and weapon rules
@@ -61,7 +64,12 @@ final class BotBrain {
     var teamSize = 1
     /// Seconds into the round before it sets off.
     var departDelay: Float = 0
-    var aim: BotAim { BotAim.forSkill(me.skill) }
+    var aim: BotAim { BotAim.forLevel(me.botSkills.aim) }
+    /// Its other two skills (`BotSkills`), 1 to 3: how it moves, and how it plays.
+    var movement: Int { me.botSkills.movement }
+    var strategy: Int { me.botSkills.strategy }
+    /// Shot just now, a quick mover hops out of the line of fire (once).
+    private var dodge = false
 
     var target: Soldier?
     var reaction: Float = 0
@@ -146,6 +154,7 @@ final class BotBrain {
         heardPos = s.pos
         heardAge = 0
         royaleMind.hurt = 3
+        if movement >= 3 && me.onGround { dodge = true }
     }
 
     // MARK: think
@@ -224,8 +233,8 @@ final class BotBrain {
             me.scoped = me.scoped && lastSeenAge < 2
             if let g = moveGoal, !shouldStop {
                 desiredMove = followPath(to: g, game: game, dt: dt)
-                // Far to go and nobody in sight: run flat out.
-                cmd.sprint = length(float2(g.x - me.pos.x, g.z - me.pos.z)) > 10
+                // Far to go and nobody in sight: run flat out (a newb only on a long way, a quick mover sooner).
+                cmd.sprint = length(float2(g.x - me.pos.x, g.z - me.pos.z)) > BotBrain.sprintFrom[movement - 1]
             }
             if let l = lookPoint {
                 lookAt(l, dt: dt, rate: 7)
@@ -257,6 +266,10 @@ final class BotBrain {
             unstickT -= dt
             desiredMove = unstickDir
             if unstickT > 0.4 { cmd.jump = true }
+        } else if dodge {
+            dodge = false
+            cmd.jump = true
+            checkStuck(desiredMove: desiredMove, game: game, dt: dt)
         } else if game.mode == .royale && royaleMind.hop {
             royaleMind.hop = false
             cmd.jump = true
@@ -289,8 +302,9 @@ final class BotBrain {
         }
         // Hearing
         for n in game.noiseEvents where n.age < 0.1 && (game.mode == .royale ? !game.soldiers.contains { $0.squad == me.squad && length($0.pos - n.pos) < 2.5 } : n.team != me.team) {
+            // A newb doesn't turn for what it hears; a sharp one hears further off.
             let d = length(n.pos - me.pos)
-            if d < 35 && heardAge > 0.4 {
+            if d < BotBrain.hearing[strategy - 1] && heardAge > 0.4 {
                 heardPos = n.pos
                 heardAge = 0
             }
@@ -322,7 +336,9 @@ final class BotBrain {
             let hull = e.mechID.flatMap { game.mech($0) }.map(BotBrain.hullPoint)
             if world(game).canSee(eye, e.headCenter) || world(game).canSee(eye, e.chest) || hull.map({ world(game).canSee(eye, $0) }) == true {
                 // Someone still on their feet is the danger; a downed enemy is finished off when nobody else is about.
-                let score = dist - (isCurrent ? 12 : 0) - facing * 6 + (e.kit.downed ? 40 : 0) - (mechForSuit ? 120 : 0)
+                // A newb keeps to whoever it first went for; a sharp one goes for whoever is weakest.
+                var score = dist - (isCurrent ? (strategy == 1 ? 30 : 12) : 0) - facing * 6 + (e.kit.downed ? 40 : 0) - (mechForSuit ? 120 : 0)
+                if strategy >= 3 { score -= (100 - Swift.min(e.health, 100)) * 0.12 }
                 if score < bestScore {
                     bestScore = score
                     best = e
@@ -346,11 +362,18 @@ final class BotBrain {
             lastSeenAge = 0
         } else {
             hasLOS = false
-            if lastSeenAge > 5 { target = nil }
+            if lastSeenAge > BotBrain.memory[strategy - 1] { target = nil }
         }
     }
 
     private func world(_ g: Game) -> World { g.world }
+
+    /// By strategy skill (1 to 3): how far off it turns for a shot or a step it hears (a newb not at all), and how
+    /// long it keeps after someone it lost sight of.
+    static let hearing: [Float] = [0, 35, 55]
+    static let memory: [Float] = [2, 5, 8]
+    /// By movement skill: how far it has to go before it runs.
+    static let sprintFrom: [Float] = [25, 10, 6]
 
     /// The middle of a mech's hull: where a bot looks for it and aims at it.
     static func hullPoint(_ m: Mech) -> float3 { m.shownPos + float3(0, m.spec.hipHeight + m.spec.waist + 0.6 * Mech.size, 0) }
@@ -477,11 +500,12 @@ final class BotBrain {
         if me.mag[me.slot] == 0 && me.reserve[me.slot] == 0 && me.slot == 0 { cmd.selectSlot = 1 }
 
         // Now and then, a grenade at someone it can see from a safe distance.
+        // A newb never throws one; a sharp one more often.
         grenadeT -= dt
-        if grenadeT <= 0 && (me.grenades > 0 || me.flashbangs > 0) && me.throwT <= 0 && me.reloadT <= 0 && dist > 9 && dist < 22 {
-            grenadeT = randf(3, 7)
+        if strategy >= 2 && grenadeT <= 0 && (me.grenades > 0 || me.flashbangs > 0) && me.throwT <= 0 && me.reloadT <= 0 && dist > 9 && dist < 22 {
+            grenadeT = strategy >= 3 ? randf(2, 4.5) : randf(3, 7)
             let landing = t.pos + float3(randf(-1.5, 1.5), 0, randf(-1.5, 1.5))
-            if Int.random(in: 0..<3, using: &simRandom) == 0 && g.canLob(me, at: landing) {
+            if Int.random(in: 0..<(strategy >= 3 ? 2 : 3), using: &simRandom) == 0 && g.canLob(me, at: landing) {
                 me.grenadeTarget = landing
                 cmd.grenade = true
             }
@@ -587,10 +611,20 @@ final class BotBrain {
         }
 
         // Footwork: stutter-strafe at close range, plant feet for long shots.
+        // A newb stands and shoots; a quick mover never stands still, and changes way more often.
         strafeT -= dt
         if strafeT <= 0 {
-            strafeT = randf(0.25, 0.7)
-            strafe = [-1, 0, 1].randomElement(using: &simRandom)! as Float
+            switch movement {
+            case 1:
+                strafeT = 1
+                strafe = 0
+            case 2:
+                strafeT = randf(0.25, 0.7)
+                strafe = [-1, 0, 1].randomElement(using: &simRandom)! as Float
+            default:
+                strafeT = randf(0.14, 0.42)
+                strafe = strafe > 0 ? -1 : 1
+            }
         }
         let right = float2(cos(aimYaw), -sin(aimYaw))
         if w.kind == .marksman || dist > 28 {

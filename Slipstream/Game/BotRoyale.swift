@@ -22,6 +22,9 @@ struct RoyaleMind {
     var pathIndex = 0
     var pathGoal: float3?
     var repathT: Float = 0
+    /// Since its last search for a way, and how long it has wanted one and waited for its turn.
+    var searchAge: Float = 99
+    var searchWait: Float = 0
     /// The ring is coming: keep moving even while fighting.
     var ringUrgent = false
     /// Closest it has got to its loot, and when that last improved.
@@ -579,6 +582,7 @@ extension BotBrain {
         guard let r = g.royale else { return royaleFeel(to: goal, game: g) }
         var m = royaleMind
         m.repathT -= dt
+        m.searchAge += dt
         m.localT -= dt
         m.localAge += dt
         let me2 = float2(me.pos.x, me.pos.z)
@@ -589,14 +593,27 @@ extension BotBrain {
         var target = goal
         if length(float2(goal.x, goal.z) - me2) > (holding ? 42 : reach), let nav = r.nav {
             let moved = m.pathGoal.map { length($0 - goal) > 8 } ?? true
-            if (moved || m.repathT <= 0 || m.pathIndex >= m.path.count), r.searchesLeft > 0 {
-                r.searchesLeft -= 1
-                // A long search leaves less of the frame for the fine map.
-                r.localLeft = Swift.min(r.localLeft, 1)
-                m.path = nav.findPath(from: me.pos, to: goal, budget: 20000) ?? []
-                m.pathIndex = 0
-                m.pathGoal = goal
-                m.repathT = randf(5, 8)
+            // There is one search a frame for every bot. One that found no way to its goal tries again only when its
+            // time comes round, and a goal on the move is searched for at most a couple of times a second: otherwise
+            // a bot that can't get somewhere takes the search every frame and every other bot keeps to its old way (in
+            // a Mech Royale move, a squad walked away from the way through for 24 s while one did).
+            if (moved && m.searchAge > 0.4) || m.repathT <= 0 {
+                if r.searchesLeft > 0 {
+                    r.searchesLeft -= 1
+                    // A long search leaves less of the frame for the fine map.
+                    r.localLeft = Swift.min(r.localLeft, 1)
+                    m.path = nav.findPath(from: me.pos, to: goal, budget: 20000) ?? []
+                    m.pathIndex = 0
+                    m.pathGoal = goal
+                    m.repathT = m.path.isEmpty ? randf(1.5, 2.5) : randf(5, 8)
+                    m.searchAge = 0
+                    m.searchWait = 0
+                } else {
+                    m.searchWait += dt
+                    r.statsSearchWait = Swift.max(r.statsSearchWait, m.searchWait)
+                }
+            } else {
+                m.searchWait = 0
             }
             while m.pathIndex < m.path.count - 1 && length(float2(m.path[m.pathIndex].x, m.path[m.pathIndex].z) - me2) < 3 {
                 m.pathIndex += 1

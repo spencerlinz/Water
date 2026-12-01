@@ -5,11 +5,27 @@ import simd
 /// A top-down picture of a royale map for the minimap and the full map: the ground's own cover (grass, woods, roads,
 /// pavements, plazas), water, hills shaded by the afternoon sun, and every building's roof with a short shadow, as
 /// a satellite view drawn plainly. Made once per map, in about a tenth of a second.
+///
+/// Mech Royale has a second picture of the same ground bombed flat (`makeRuined`): the HUD shows it in each hex that has
+/// been bombed (`HUDHex.swift`).
 enum MapPicture {
     static let size = 1024
 
     /// The picture, covering `playable` (x across, z down).
     static func make(device: MTLDevice, game: Game) -> MTLTexture? {
+        paint(game: game, ruined: false).flatMap { texture(device: device, $0) }
+    }
+
+    /// Mech Royale: the whole board as it is once bombed. The buildings are gone to rubble where they stood, the
+    /// ground is burnt black with soot drifted over it and embers still glowing, darker toward the middle where the
+    /// bomb fell; the streets show faintly through, and the water is left. Nil without the hexes.
+    static func makeRuined(device: MTLDevice, game: Game) -> MTLTexture? {
+        guard game.royale?.hexes != nil else { return nil }
+        return paint(game: game, ruined: true).flatMap { texture(device: device, $0) }
+    }
+
+    /// The picture as colours on the screen, row by row from the north-west corner (`size` square).
+    static func paint(game: Game, ruined: Bool) -> [float3]? {
         guard let r = game.royale else { return nil }
         let L = r.layout.playable
         let span = Swift.max(L.max.x - L.min.x, L.max.z - L.min.z)
@@ -26,12 +42,14 @@ enum MapPicture {
             }
         }
         let sun = normalize(float3(-0.6, 0.75, -0.5))
+        var wet = [Bool](repeating: false, count: n * n)
         for j in 0..<n {
             for i in 0..<n {
                 let k = j * n + i
                 let x = L.min.x + (Float(i) + 0.5) * cell, z = L.min.z + (Float(j) + 0.5) * cell
                 if world.waterLevel(x, z) != nil {
                     rgb[k] = float3(0.16, 0.36, 0.5)
+                    wet[k] = true
                     continue
                 }
                 var c = colour(city?.groundType(x, z) ?? .grass)
@@ -57,6 +75,10 @@ enum MapPicture {
                 for j in j0...j1 { for i in i0...i1 where h > top[j * n + i] { top[j * n + i] = h } }
             }
         }
+        if ruined {
+            ruin(&rgb, wet: wet, top: top, n: n, cell: cell, from: float2(L.min.x, L.min.z), board: r.hexes?.board)
+            return rgb
+        }
         // Shadows first, so the roofs cover the parts of them under a neighbouring roof.
         for j in 0..<n {
             for i in 0..<n where top[j * n + i] > 0 {
@@ -80,7 +102,61 @@ enum MapPicture {
             }
         }
 
-        // To the texture, in the linear light the HUD's tone mapping turns back into these colours.
+        return rgb
+    }
+
+    /// The picture bombed flat: see `makeRuined`. `top` is the height of the building over each pixel (below 0 none).
+    private static func ruin(_ rgb: inout [float3], wet: [Bool], top: [Float], n: Int, cell: Float, from o: float2, board: HexBoard?) {
+        func hash(_ i: Int, _ j: Int) -> Float {
+            var h = UInt32(truncatingIfNeeded: i &* 374_761_393 &+ j &* 668_265_263)
+            h = (h ^ (h >> 13)) &* 1_274_126_177
+            return Float((h ^ (h >> 16)) & 0xFFFF) / 65535
+        }
+        func noise(_ x: Float, _ y: Float) -> Float {
+            let fi = floor(x), fj = floor(y), i = Int(fi), j = Int(fj)
+            let u = (x - fi) * (x - fi) * (3 - 2 * (x - fi)), v = (y - fj) * (y - fj) * (3 - 2 * (y - fj))
+            let a = hash(i, j), b = hash(i + 1, j), c = hash(i, j + 1), d = hash(i + 1, j + 1)
+            let top = a + (b - a) * u, bottom = c + (d - c) * u
+            return top + (bottom - top) * v
+        }
+        for j in 0..<n {
+            for i in 0..<n {
+                let k = j * n + i
+                let q = o + float2(Float(i) + 0.5, Float(j) + 0.5) * cell
+                if wet[k] {
+                    // Ash on the water.
+                    rgb[k] = rgb[k] * 0.72 + float3(0.03, 0.03, 0.03)
+                    continue
+                }
+                let soot = 0.6 * noise(q.x / 90, q.y / 90) + 0.4 * noise(q.x / 23, q.y / 23)
+                let grain = hash(i, j)
+                let lum = dot(rgb[k], float3(0.3, 0.59, 0.11))
+                // Burnt black, the streets and pavements still faintly there.
+                var c = float3(0.12, 0.105, 0.095) * (0.6 + 0.8 * soot) + float3(repeating: lum * 0.16)
+                var embers: Float = 0.994
+                if top[k] > 0 {
+                    // Rubble where a building stood: a lighter heap the taller it was, broken up; its edge darker.
+                    let heap = saturate(top[k] / 80)
+                    c = simd_mix(float3(0.23, 0.21, 0.19), float3(0.33, 0.3, 0.27), float3(repeating: heap)) * (0.72 + 0.5 * grain)
+                    let edge = i == 0 || j == 0 || top[k - 1] < 0 || top[k - n] < 0 || (i < n - 1 && top[k + 1] < 0) || (j < n - 1 && top[k + n] < 0)
+                    if edge { c *= 0.75 }
+                    embers = 0.985
+                }
+                // Scorched darker toward the middle, where the bomb fell.
+                if let board {
+                    let h = board.nearest(q)
+                    let d = length(q - board.centers[h]) / board.size
+                    c *= 0.62 + 0.38 * smoothstep(0.05, 0.6, d)
+                }
+                if hash(i &* 7 &+ 3, j &* 13 &+ 5) > embers { c = float3(1, 0.42, 0.1) * (0.75 + 0.25 * grain) }
+                rgb[k] = c
+            }
+        }
+    }
+
+    /// To the texture, in the linear light the HUD's tone mapping turns back into these colours.
+    private static func texture(device: MTLDevice, _ rgb: [float3]) -> MTLTexture? {
+        let n = size
         var pixels = [Float16](repeating: 0, count: n * n * 4)
         var lut = [Float](repeating: 0, count: 256)
         for v in 0..<256 { lut[v] = untone(Float(v) / 255) }

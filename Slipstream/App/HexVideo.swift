@@ -7,8 +7,9 @@ import simd
 /// `--hex-video <dir>`: a film of Mech Royale (`HexRoyale.swift`) on Big Austin, rendered with no window and written to
 /// `<dir>/mech_royale.mp4` (H.264, 1280x720, 30 frames a second): the board from the air, a hex wall from the ground and
 /// a shot lighting it up, the walls coming down for the move and the run through, then from the next hex the bombers
-/// coming over the one left behind and bringing it down (at twice the speed), and that hex charred from the air. A
-/// caption names each part.
+/// coming over the one left behind and bringing it down (at twice the speed), that hex charred from the air, and the map. A
+/// caption names each part. The game's own sound plays along, rendered offline where the camera is (`AudioSystem(offline:)`),
+/// the announcer's lines with it; `<dir>/sfx.wav` is kept.
 enum HexVideo {
     struct Camera {
         var eye: float3
@@ -29,6 +30,9 @@ enum HexVideo {
         let presenter = Presenter(game: game, renderer: renderer, staticItems: items)
         let hud = HUD(game: game)
         hud.inputName = { InputCode.label(ControlSettings().keyboardCode($0)) }
+        let picture = MapPicture.make(device: device, game: game), ruins = MapPicture.makeRuined(device: device, game: game)
+        hud.mapPicture = { picture }
+        hud.ruinedMapPicture = { ruins }
         let frame = RenderFrame()
         hud.comms.camera = frame
         guard let r = game.royale, let hx = r.hexes, let me = game.player else { return }
@@ -76,9 +80,16 @@ enum HexVideo {
 
         // MARK: the film
 
-        let url = URL(fileURLWithPath: "\(directory)/mech_royale.mp4")
+        let final = URL(fileURLWithPath: "\(directory)/mech_royale.mp4")
+        let url = URL(fileURLWithPath: "\(directory)/picture.mp4"), sfx = URL(fileURLWithPath: "\(directory)/sfx.wav")
         try? FileManager.default.removeItem(at: url)
         guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { print("no writer"); return }
+        // The sound: what the game plays, heard where the camera is, as it would be in the game (only the hex the
+        // camera is in and the ones touching it).
+        let audio = AudioSystem(offline: true)
+        game.onSound = { s in if game.hearable(s, from: audio.listener) { audio.handle(s) } }
+        var left: [Float] = [], right: [Float] = []
+        let perFrame = Int(AudioSystem.sampleRate / 30)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: W, AVVideoHeightKey: H,
             AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 12_000_000],
@@ -106,8 +117,16 @@ enum HexVideo {
             adaptor.append(pb, withPresentationTime: CMTime(value: CMTimeValue(frames), timescale: 30))
             frames += 1
         }
+        /// A frame's worth of sound, heard from the camera; `wind` high up.
+        func listen(wind: Float) {
+            audio.setListener(position: frame.eye, forward: viewForward(yaw: frame.yaw, pitch: frame.pitch), dt: 1 / 30)
+            audio.setMovementLoops(wind: wind, zip: 0, slide: 0, dt: 1 / 30)
+            let s = audio.renderStereo(seconds: 1 / 30)
+            left += (s.left + [Float](repeating: 0, count: perFrame)).prefix(perFrame)
+            right += (s.right + [Float](repeating: 0, count: perFrame)).prefix(perFrame)
+        }
         /// Plays the game on for so long of film, `speed` times as fast, a frame filmed every so many steps.
-        func film(_ title: String, _ seconds: Float, speed: Int = 1, cmd: (Float) -> UserCmd, cam: (Float) -> Camera?) {
+        func film(_ title: String, _ seconds: Float, speed: Int = 1, wind: Float = 0, cmd: (Float) -> UserCmd, cam: (Float) -> Camera?) {
             caption = title
             var t: Float = 0
             var step = 0
@@ -118,6 +137,7 @@ enum HexVideo {
                 if step % every == 0 {
                     render()
                     record()
+                    listen(wind: wind)
                 } else {
                     presenter.buildFrame(frame, dt: dt)
                 }
@@ -137,13 +157,14 @@ enum HexVideo {
         // Let the city stream in round each place before filming it.
         film("", 0.6, cmd: { _ in face(wallAhead) }, cam: { _ in nil })
 
-        film("MECH ROYALE  -  19 WALLED HEXES", 6, cmd: { _ in face(wallAhead) }, cam: { t in
+        film("MECH ROYALE  -  19 WALLED HEXES", 6, wind: 0.4, cmd: { _ in face(wallAhead) }, cam: { t in
             let a = 0.9 + t * 0.08
             return Camera(eye: mid + float3(cos(a) * 1700, 1500, sin(a) * 1700), at: mid, fov: 60)
         })
         film("THE WALLS  -  NOTHING CROSSES, NOTHING SHOOTS THROUGH", 4, cmd: { t in
             var c = face(wallAhead + float3(0, 2 + t * 0.4, 0))
             if t > 1.2 && Int(t * 60) % 9 == 0 {
+                game.onSound?(.shot(.rifle, me.eye, own: true))
                 game.spawnBullet(me, WeaponDef.def(.rifle), origin: me.eye, dir: normalize(wallAhead + float3(Float(Int(t * 60) % 5) - 2, 2 + t * 0.4, 0) - me.eye),
                                  muzzle: me.eye, visual: false)
             }
@@ -167,19 +188,37 @@ enum HexVideo {
         me.vel = .zero
         me.kit.hex = -1
         let across = float3(b.centers[home].x, watch.y + 30, b.centers[home].y)
-        film("WALLS UP  -  THE BOMBERS COME FOR THE HEX LEFT BEHIND", 26, speed: 2, cmd: { _ in face(across) }, cam: { t in
+        film("WALLS UP  -  THE BOMBERS COME FOR THE HEX LEFT BEHIND", 26, speed: 2, wind: 0.15, cmd: { _ in face(across) }, cam: { t in
             Camera(eye: watch + float3(0, 28, 0) + n3 * Swift.min(t, 20) * 1.5, at: across + float3(0, -20, 0), fov: 68)
         })
-        film("BOMBED FLAT", 5, cmd: { _ in face(across) }, cam: { t in
+        film("BOMBED FLAT", 5, wind: 0.3, cmd: { _ in face(across) }, cam: { t in
             let a = Float(t) * 0.06
             let over = across + float3(0, 300, 0) - n3 * 380
             return Camera(eye: over + float3(cos(a), 0, sin(a)) * 40, at: across - float3(0, 30, 0), fov: 60)
         })
+        hud.showScoreboard = true
+        film("ON THE MAP  -  WHAT WAS BOMBED IS GONE", 4, cmd: { _ in face(across) }, cam: { _ in nil })
+        hud.showScoreboard = false
 
         input.markAsFinished()
         let done = DispatchSemaphore(value: 0)
         writer.finishWriting { done.signal() }
         done.wait()
-        print(writer.status == .completed ? "saved \(url.path), \(frames) frames" : "failed: \(writer.error.map { "\($0)" } ?? "?")")
+        guard writer.status == .completed else { print("failed: \(writer.error.map { "\($0)" } ?? "?")"); return }
+        // Kept from clipping, and put with the picture.
+        let peak = zip(left, right).reduce(Float(0)) { Swift.max($0, abs($1.0), abs($1.1)) }
+        if peak > 0.95 {
+            let k = 0.95 / peak
+            left = left.map { $0 * k }
+            right = right.map { $0 * k }
+        }
+        print(String(format: "sound: %.1f s, peak %.2f", Double(left.count) / AudioSystem.sampleRate, peak))
+        AudioSystemWAV.write(left: left, right: right, rate: AudioSystem.sampleRate, float: true, to: sfx)
+        if TrailerMovie.mux(video: url, audio: sfx, to: final) {
+            try? FileManager.default.removeItem(at: url)
+            print("saved \(final.path), \(frames) frames")
+        } else {
+            print("couldn't put the sound with the picture: \(url.path)")
+        }
     }
 }

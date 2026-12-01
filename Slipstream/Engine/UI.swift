@@ -190,6 +190,19 @@ final class UIBatch {
         imageRuns.append((start, vertices.count - start, texture))
     }
 
+    /// Triangles cut from a picture, three corners at a time: each corner where it goes on the screen and the place in
+    /// the picture (0 to 1) shown there. For a picture in a shape that isn't a rectangle, such as a hex on a map.
+    func image(_ texture: MTLTexture, triangles: [(at: float2, uv: float2)], tint: float4 = float4(1, 1, 1, 1)) {
+        guard triangles.count >= 3 else { return }
+        let start = vertices.count
+        let a = tint.w * opacity
+        for (p, uv) in triangles.prefix(triangles.count - triangles.count % 3) {
+            let q = place(p)
+            vertices.append(UIVertex(x: q.x, y: q.y, u: uv.x, v: uv.y, r: tint.x, g: tint.y, b: tint.z, a: a))
+        }
+        imageRuns.append((start, vertices.count - start, texture))
+    }
+
     func rect(_ x: Float, _ y: Float, _ w: Float, _ h: Float, _ color: float4) {
         quad(float2(x, y), float2(x + w, y), float2(x + w, y + h), float2(x, y + h), color: color)
     }

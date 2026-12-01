@@ -193,7 +193,14 @@ enum HexTest {
         var lastHex = [Int](repeating: -1, count: game.soldiers.count)
         var wasAlive = game.soldiers.map(\.alive)
         var report: Float = 0
+        var searchWaits: [Float] = []
+        var inMove = false
         while r.phase != .ended && r.time < 1800 {
+            // The longest any bot waits for its turn to search for a way, through each move.
+            if hx.phase == .move && !inMove {
+                r.statsSearchWait = 0
+                inMove = true
+            }
             // Who is where as the walls stand, before.
             let openBefore = (0..<19).map { x in (0..<19).map { hx.open(x, $0) } }
             let moving = hx.phase == .move
@@ -203,16 +210,22 @@ enum HexTest {
                 let made = alive.filter { s in b.hex(at: float2(s.pos.x, s.pos.z)).map { hx.isMember($0, stage: hx.stage + 1) } == true }.count
                 beforeMove = (made, alive.count - made)
             }
-            let money = game.soldiers.map(\.money)
+            // Their own money: with the underdog bonus it is put by (`Soldier.bank`), and what they earn goes there.
+            let money = game.soldiers.map { $0.bank ?? $0.money }
+            let placeBefore = game.soldiers.map { s in (s.pos, b.hex(at: float2(s.pos.x, s.pos.z)) ?? -1, s.kit.hex) }
             // Through each move, where every bot is every three seconds and what it is doing.
             if moving && Int(hx.t * 30) % 90 == 0 {
                 for s in game.soldiers where s.alive && !s.npc {
                     let m = s.brain?.royaleMind
                     let h = b.hex(at: float2(s.pos.x, s.pos.z)) ?? -1
                     let d = hx.arrival[s.kit.hex >= 0 ? s.kit.hex : 0].map { length(float2(s.pos.x, s.pos.z) - $0.c) } ?? -1
+                    // Where it is, the goal of its path, and the next point along it.
+                    let goal = m?.pathGoal.map { String(format: "(%.0f,%.0f)", $0.x, $0.z) } ?? "-"
+                    let next = m.flatMap { $0.pathIndex < $0.path.count ? $0.path[$0.pathIndex] : nil }.map { String(format: "(%.0f,%.0f)", $0.x, $0.z) } ?? "-"
                     moveTrace[s.id, default: []].append(String(format: "%.0fs hex %d %.0fm %@%@%@%@ path %d", hx.t, h, d, m?.ringUrgent == true ? "U" : "-",
                                                                s.brain?.target != nil && s.brain?.hasLOS == true ? "E" : "-", s.kit.using != nil ? "H" : "-",
-                                                               s.kit.downed ? "D" : "-", m?.path.count ?? -1) + " " + (m?.mode ?? ""))
+                                                               s.kit.downed ? "D" : "-", m?.path.count ?? -1) + " " + (m?.mode ?? "")
+                                                        + String(format: " at (%.0f,%.0f) to %@ via %@", s.pos.x, s.pos.z, goal, next))
                 }
             }
             let a = CACurrentMediaTime()
@@ -234,10 +247,26 @@ enum HexTest {
                 wasAlive[s.id] = s.alive
             }
             if hx.stage != lastStage {
+                searchWaits.append(r.statsSearchWait)
+                inMove = false
+                // Anyone paid other than they were owed, and why.
+                for (i, s) in game.soldiers.enumerated() where s.alive && !s.npc {
+                    let inside = b.hex(at: float2(s.pos.x, s.pos.z)).map { hx.isMember($0) } == true
+                    let paid = hx.paidAtWalls[s.id] ?? 0, owed = inside ? Swift.min(HexRules.survivalPay, Game.maxMoney - money[i]) : 0
+                    if paid != owed {
+                        let was = placeBefore[i]
+                        print("  paid \(paid), owed \(owed): \(s.name), money \(money[i]) -> \(s.money), bank \(s.bank.map(String.init) ?? "-"), in a hex played now \(inside)"
+                              + String(format: "; before the walls rose at (%.1f, %.1f, %.1f) over hex %d (its hex %d), now (%.1f, %.1f, %.1f) over hex %d (its hex %d); mech %@, downed %d, player %d",
+                                       was.0.x, was.0.y, was.0.z, was.1, was.2, s.pos.x, s.pos.y, s.pos.z, b.hex(at: float2(s.pos.x, s.pos.z)) ?? -1, s.kit.hex,
+                                       s.mechID.map(String.init) ?? "-", s.kit.downed ? 1 : 0, s.isPlayer ? 1 : 0))
+                    }
+                }
                 if let m = beforeMove { through.append(m) }
                 // What everyone was paid as the walls went up, against what they were owed (no more than takes them to
                 // the most anyone can hold).
-                paidAtWalls.append(zip(game.soldiers.map(\.money), money).reduce(0) { $0 + max(0, $1.0 - $1.1) })
+                // As the game paid them (`HexState.paidAtWalls`): a bot may spend it the moment it has it, on a mech's
+                // upgrade say.
+                paidAtWalls.append(hx.paidAtWalls.values.reduce(0, +))
                 owedAtWalls.append(game.soldiers.indices.filter { i in
                     let s = game.soldiers[i]
                     return s.alive && !s.npc && b.hex(at: float2(s.pos.x, s.pos.z)).map { hx.isMember($0) } == true
@@ -299,6 +328,8 @@ enum HexTest {
             let share = Float(m.made) / Float(Swift.max(m.made + m.cut, 1))
             check("move \(i + 1): nearly everyone still standing got through", share >= 0.85, "\(m.made) through, \(m.cut) cut off")
         }
+        check("in each move every bot got its turn to find a way within 2 s", searchWaits.count == 2 && searchWaits.allSatisfy { $0 < 2 },
+              searchWaits.map { String(format: "%.1f s", $0) }.joined(separator: ", "))
         check("everyone through was paid $5,000 (or up to the most they can hold)", paidAtWalls.count == 2 && zip(paidAtWalls, owedAtWalls).allSatisfy { $0 >= $1 },
               "\(paidAtWalls) paid, \(owedAtWalls) owed, for \(through.map(\.made))")
         check("the hexes left behind were bombed flat", hx.flattened.filter { $0 }.count == 16, "\(hx.flattened.filter { $0 }.count) of 16")
@@ -363,6 +394,62 @@ enum HexTest {
             }
             for l in results { print("  " + l) }
             check("a bot alone 150 m from the way through gets into the next hex", tries > 0 && made == tries, "\(made) of \(tries)")
+
+            // Both moves, every way through: from inside the hex's last circle, as everyone is when the walls come
+            // down, into the next hex in the window the game gives, keen to go as every bot is when they drop.
+            var late: [String] = []
+            var made2 = 0, tries2 = 0, slowest: Float = 0
+            for stage in 0..<2 {
+                hx.stage = stage
+                hx.phase = .move
+                hx.refreshWalls()
+                game.hexNavFence(r, hx)
+                let window = game.hexMoveWindow(r, hx)
+                for h in hx.members(stage) where hx.next[h] != h && hx.circles[h].count == 4 {
+                    let to = hx.next[h], c = hx.circles[h][3]
+                    for k in 0..<5 {
+                        let q = k == 0 ? c.c : c.c + float2(cos(Float(k) * 1.2566), sin(Float(k) * 1.2566)) * c.r * 0.85
+                        guard r.nav?.passable(float3(q.x, 0, q.y)) == true, map.world.waterLevel(q.x, q.y) == nil else { continue }
+                        let g = map.world.groundHeight(at: float3(q.x, 300, q.y))
+                        guard g - (map.world.terrain?.height(q.x, q.y) ?? 0) < 0.5 else { continue }
+                        tries2 += 1
+                        bot.alive = true
+                        bot.health = 100
+                        bot.kit = RoyaleKit()
+                        bot.kit.hex = h
+                        bot.pos = float3(q.x, g, q.y)
+                        bot.vel = .zero
+                        bot.onGround = true
+                        bot.motion = Motion()
+                        bot.brain?.reset()
+                        bot.brain?.royaleMind.ringUrgent = true
+                        hx.t = 0
+                        hx.window = window
+                        var trace = String(format: "stage %d hex %d to %d from (%.0f, %.0f), window %.0f s:", stage + 1, h, to, q.x, q.y, window)
+                        var crossedAt: Float?
+                        var step = 0
+                        while hx.t < window - 0.1 && crossedAt == nil {
+                            game.update(dt: 1 / 30, playerCmd: nil)
+                            if b.hex(at: float2(bot.pos.x, bot.pos.z)) == to { crossedAt = hx.t }
+                            if step % 90 == 0 {
+                                let a = hx.arrival[h]!
+                                trace += String(format: " %.0fs %.0fm (%.0f,%.0f) p%d", hx.t, length(float2(bot.pos.x, bot.pos.z) - a.c), bot.pos.x, bot.pos.z,
+                                                bot.brain?.royaleMind.path.count ?? -1)
+                            }
+                            step += 1
+                        }
+                        if let t = crossedAt {
+                            made2 += 1
+                            slowest = Swift.max(slowest, t / window)
+                        } else {
+                            late.append(trace)
+                        }
+                    }
+                }
+            }
+            for l in late { print("  NOT THROUGH: " + l) }
+            check("from inside each hex's last circle, through in the move's window, both moves", tries2 > 0 && made2 == tries2,
+                  String(format: "%d of %d, the slowest using %.0f%% of the window", made2, tries2, slowest * 100))
         }
 
         print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")

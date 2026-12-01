@@ -131,6 +131,10 @@ if let i = arguments.firstIndex(of: "--hex-video"), i + 1 < arguments.count {
     HexVideo.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--hex-maps"), i + 1 < arguments.count {
+    HexMaps.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--hex-shots"), i + 1 < arguments.count {
     HexShots.run(directory: arguments[i + 1])
     exit(0)

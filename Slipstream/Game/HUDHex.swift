@@ -37,8 +37,9 @@ extension HUD {
         }
     }
 
-    /// The board on a map: the hexes no longer (or not yet) played shaded, the walls that stand, the rings in each hex
-    /// played, and the way each hex moves on. `fill` shades the hexes (the full map); without it, lines only.
+    /// The board on a map: the hexes bombed flat as they are now, charred and in rubble (with a flash as each goes),
+    /// the ones about to be bombed throbbing red, the walls that stand, the rings in each hex played, and the way each
+    /// hex moves on. `fill` also shades the hexes no longer (or not yet) played (the full map).
     func drawHexBoard(_ ui: UIBatch, _ hx: HexState, at: (float2) -> float2, clip: (Float, Float, Float, Float), fill: Bool) {
         let b = hx.board
         func inside(_ q: float2) -> Bool { q.x >= clip.0 && q.x <= clip.0 + clip.2 && q.y >= clip.1 && q.y <= clip.1 + clip.3 }
@@ -59,22 +60,65 @@ extension HUD {
                 if inside(p0) && inside(p1) { ui.line(p0, p1, width, color) }
             }
         }
-        let mine = game.player.flatMap { b.hex(at: float2($0.pos.x, $0.pos.z)) }
-        if fill {
-            for h in 0..<HexBoard.count {
-                var color: float4?
-                if hx.flattened[h] {
-                    color = float4(0.22, 0.05, 0.03, 0.6)
-                } else if hx.doomed[h] {
-                    color = float4(0.85, 0.12, 0.06, 0.3 + 0.12 * sin(pulse * 5))
-                } else if !hx.isMember(h) && !(hx.phase == .move && hx.isMember(h, stage: hx.stage + 1)) {
-                    color = float4(0, 0, 0, 0.38)
-                } else if h == mine {
-                    color = float4(1, 0.85, 0.4, 0.08)
+        // The panel on the ground: the maps are drawn north up, so it is a rectangle there too.
+        let o = at(.zero), ex = at(float2(1, 0)).x - o.x, ez = at(float2(0, 1)).y - o.y
+        let ga = float2((clip.0 - o.x) / ex, (clip.1 - o.y) / ez), gb = float2((clip.0 + clip.2 - o.x) / ex, (clip.1 + clip.3 - o.y) / ez)
+        let lo = simd_min(ga, gb), hi = simd_max(ga, gb)
+        /// Hex `h` cut to the panel, its corners on the ground (Sutherland-Hodgman, an edge of the panel at a time).
+        func shape(_ h: Int) -> [float2] {
+            var poly = (0..<6).map { b.corner(h, $0) }
+            for (axis, bound, above) in [(0, lo.x, true), (0, hi.x, false), (1, lo.y, true), (1, hi.y, false)] where poly.count >= 3 {
+                func keep(_ p: float2) -> Bool { above ? p[axis] >= bound : p[axis] <= bound }
+                var out: [float2] = []
+                for i in poly.indices {
+                    let a = poly[i], c = poly[(i + 1) % poly.count]
+                    if keep(a) { out.append(a) }
+                    if keep(a) != keep(c) { out.append(a + (c - a) * ((bound - a[axis]) / (c[axis] - a[axis]))) }
                 }
-                guard let col = color else { continue }
-                let c = at(b.centers[h])
-                for k in 0..<6 { ui.quad(c, c, at(b.corner(h, k)), at(b.corner(h, k + 1)), color: col) }
+                poly = out
+            }
+            return poly.count >= 3 ? poly : []
+        }
+        func shade(_ h: Int, _ color: float4) {
+            let s = shape(h)
+            guard s.count >= 3 else { return }
+            for i in 1..<(s.count - 1) { ui.quad(at(s[0]), at(s[0]), at(s[i]), at(s[i + 1]), color: color) }
+        }
+        // The hexes bombed: the picture of the ground bombed flat, coming through as the flash fades.
+        if let ruins = ruinedMapPicture(), let L = game.royale?.layout.playable {
+            let span = Swift.max(L.max.x - L.min.x, L.max.z - L.min.z), from = float2(L.min.x, L.min.z)
+            for h in 0..<HexBoard.count where hx.flattened[h] {
+                let s = shape(h)
+                guard s.count >= 3 else { continue }
+                let age = hx.struckAt[h] < -100 ? 99 : game.time - hx.struckAt[h]
+                var tris: [(at: float2, uv: float2)] = []
+                for i in 1..<(s.count - 1) {
+                    for q in [s[0], s[i], s[i + 1]] { tris.append((at(q), (q - from) / span)) }
+                }
+                ui.image(ruins, triangles: tris, tint: float4(1, 1, 1, 0.97 * saturate((age - 0.3) / 1.5)))
+            }
+        }
+        let mine = game.player.flatMap { b.hex(at: float2($0.pos.x, $0.pos.z)) }
+        for h in 0..<HexBoard.count {
+            var color: float4?
+            if hx.flattened[h] {
+                // Without the picture, plainly; with it, a red-brown wash over the rubble: out of the match.
+                color = ruinedMapPicture() == nil ? float4(0.22, 0.05, 0.03, 0.6) : float4(0.3, 0.06, 0.02, 0.16)
+            } else if hx.doomed[h] {
+                color = float4(0.85, 0.12, 0.06, 0.3 + 0.12 * sin(pulse * 5))
+            } else if fill && !hx.isMember(h) && !(hx.phase == .move && hx.isMember(h, stage: hx.stage + 1)) {
+                color = float4(0, 0, 0, 0.38)
+            } else if fill && h == mine {
+                color = float4(1, 0.85, 0.4, 0.08)
+            }
+            if let col = color { shade(h, col) }
+            // The bomb going off: the hex white, fading to orange and out.
+            if hx.flattened[h] && hx.struckAt[h] > -100 {
+                let age = game.time - hx.struckAt[h]
+                if age >= 0 && age < 2.5 {
+                    let k = 1 - age / 2.5
+                    shade(h, float4(1, 0.5 + 0.45 * k, 0.2 + 0.6 * k, 0.9 * k * k))
+                }
             }
         }
         // Every side: a wall that stands bright, one that is down dashed.

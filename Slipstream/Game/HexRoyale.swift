@@ -424,6 +424,9 @@ final class HexState {
     /// For each hex that is left, the walk from its last circle to the way into the next (round what is in the way),
     /// measured during its rings, a hex a frame (`Game.hexMeasureWalks`).
     var walks: [Int: Float] = [:]
+    /// What each soldier was paid for getting through, as the walls last went up, by soldier: told apart from what they
+    /// may spend in the same moment.
+    var paidAtWalls: [Int: Int] = [:]
     /// Each mech's hex, as a soldier's is `RoyaleKit.hex`.
     var mechHex: [Int: Int] = [:]
     /// The bombs gone off lately, where and when (`Game.time`): their flash is drawn over the picture (`addHexBombers`).

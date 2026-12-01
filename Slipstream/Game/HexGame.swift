@@ -4,13 +4,6 @@ import simd
 // Mech Royale in the match (`HexRoyale.swift` has the board and the plan): the drop, the walls holding soldiers and
 // mechs in, the clock, the pay for making it through, and the bombers.
 
-/// The announcer's lines (`Assets/audio/announcer/<rawValue>.m4a`): designed with Qwen3-TTS VoiceDesign and performed
-/// with Fish Audio Drama 3 on this Mac, every word checked by whisper (README, "Mech Royale").
-enum AnnouncerLine: String, CaseIterable {
-    case welcome, ringClosing = "ring_closing", wallsDown = "walls_down", wallsUp = "walls_up", hexSurvived = "hex_survived"
-    case bombers, finalThree = "final_three", victory
-}
-
 extension Game {
     /// Whether this royale is Mech Royale (`HexRoyale.swift`).
     var isHexRoyale: Bool { royale?.hexes != nil }
@@ -220,9 +213,12 @@ extension Game {
     /// left behind are given to the bombers.
     func hexWallsUp(_ r: RoyaleState, _ hx: HexState) {
         let left = hx.raiseWalls()
+        hx.paidAtWalls.removeAll()
         for s in soldiers where s.alive && !s.npc {
             guard let h = hx.board.hex(at: float2(s.pos.x, s.pos.z)), hx.isMember(h) else { continue }
+            let before = s.bank ?? s.money
             pay(s, HexRules.survivalPay, .hexSurvived)
+            hx.paidAtWalls[s.id] = (s.bank ?? s.money) - before
         }
         hexSchedule(r, hx, left)
         hexAnnounce(hx, .wallsUp)
@@ -288,7 +284,10 @@ extension Game {
         var t = hx.bombs.last?.at ?? hx.bombClock
         for h in order {
             let c = hx.board.centers[h]
-            let q = float3(c.x, world.groundHeight(at: float3(c.x, 600, c.y)), c.y)
+            // On the ground (or the water), not a roof: the fireball and the cloud rise from the street as the
+            // buildings come down round them.
+            let floor = world.terrain?.height(c.x, c.y) ?? world.groundHeight(at: float3(c.x, 600, c.y))
+            let q = float3(c.x, Swift.max(floor, world.waterLevel(c.x, c.y) ?? floor), c.y)
             t += die.range(HexRules.bombGap.0, HexRules.bombGap.1)
             let a = die.range(0, 2 * .pi)
             hx.bombs.append(HexBomb(at: t + HexRules.bombFall + 4, hex: h, pos: q, last: true, heading: float2(cos(a), sin(a))))
@@ -363,7 +362,11 @@ extension Game {
             for k in 0..<4 {
                 let a = Float(k) * 1.7 + randf(0, 1), d = randf(60, 220)
                 let q = p + float3(cos(a) * d, 0, sin(a) * d)
-                effects.addFire(at: float3(q.x, world.groundHeight(at: q + float3(0, 300, 0)) + 0.5, q.z), size: 24, life: 120)
+                // On the ground itself, not a roof: the buildings come down under the flash, and a fire on a roof
+                // would be left burning in the sky.
+                guard world.waterLevel(q.x, q.z) == nil else { continue }
+                let floor = world.terrain?.height(q.x, q.z) ?? world.groundHeight(at: q + float3(0, 300, 0))
+                effects.addFire(at: float3(q.x, floor + 0.5, q.z), size: 24, life: 120)
             }
         }
         onSound?(.megaBlast(p))
@@ -433,8 +436,13 @@ extension Game {
 
     // MARK: sound
 
-    /// In Mech Royale only the hex you are listening from and the ones touching it are heard.
+    /// In Mech Royale only the hex you are listening from and the ones touching it are heard; but the bombers and their
+    /// bombs are heard right across the city, as their flash is seen.
     func hearable(_ sound: GameSound, from ear: float3) -> Bool {
+        switch sound {
+        case .megaBlast, .jetPass: return true
+        default: break
+        }
         guard let hx = royale?.hexes, let p = sound.position else { return true }
         guard let mine = hx.board.hex(at: float2(ear.x, ear.z)), let there = hx.board.hex(at: float2(p.x, p.z)) else { return true }
         return mine == there || hx.board.touch(mine, there)

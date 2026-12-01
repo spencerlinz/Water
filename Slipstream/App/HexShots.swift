@@ -20,6 +20,9 @@ enum HexShots {
         let presenter = Presenter(game: game, renderer: renderer, staticItems: items)
         let hud = HUD(game: game)
         hud.inputName = { InputCode.label(ControlSettings().keyboardCode($0)) }
+        let picture = MapPicture.make(device: device, game: game), ruins = MapPicture.makeRuined(device: device, game: game)
+        hud.mapPicture = { picture }
+        hud.ruinedMapPicture = { ruins }
         let frame = RenderFrame()
         guard let r = game.royale, let hx = r.hexes, let me = game.player else { return }
         let b = hx.board
@@ -126,6 +129,12 @@ enum HexShots {
             settle(mark - t)
             t = mark
             snap(String(format: "bombers_%04.1fs", mark))
+            if mark == 8.5 || mark == 12 {
+                // The map as they go: each hex flashes and comes through bombed flat.
+                hud.showScoreboard = true
+                snap(String(format: "bombers_map_%04.1fs", mark))
+                hud.showScoreboard = false
+            }
         }
         // The rest of the bombing, unseen, then the hexes bombed flat.
         while !hx.bombs.isEmpty { settle(1, drawing: false) }

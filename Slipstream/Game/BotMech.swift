@@ -348,12 +348,14 @@ extension BotBrain {
         guard dist > 4 else { return .zero }
         if let r = g.royale, let nav = r.mechNav {
             let moved = mind.pathGoal.map { length($0 - goal) > 12 } ?? true
-            if (mind.repathT <= 0 || (moved && mind.repathT < 3.5) || mind.pathIndex >= mind.path.count), r.searchesLeft > 0 {
+            // One that found no way waits its turn to try again, rather than taking every bot's search every frame
+            // (`BotBrain.royaleSteer`).
+            if (mind.repathT <= 0 || (moved && mind.repathT < 3.5)), r.searchesLeft > 0 {
                 r.searchesLeft -= 1
                 mind.path = nav.findPath(from: m.pos, to: goal, budget: 30000) ?? []
                 mind.pathIndex = 0
                 mind.pathGoal = goal
-                mind.repathT = randf(4, 6)
+                mind.repathT = mind.path.isEmpty ? randf(1.5, 2.5) : randf(4, 6)
             }
             while mind.pathIndex < mind.path.count - 1 && length(float2(mind.path[mind.pathIndex].x, mind.path[mind.pathIndex].z) - me2) < 5 {
                 mind.pathIndex += 1

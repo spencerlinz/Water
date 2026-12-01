@@ -182,6 +182,7 @@ final class AudioSystem {
         clock += Double(dt)
         hdrTop -= 15 * dt
         playDueShots()
+        if !announcerDue.isEmpty { sayDueLines() }
         if duck > 0 || deafness > 0 || wasDeaf {
             duck = Swift.max(0, duck - dt / duckRecovery)
             // Deafened by a flashbang, the world is all but silent and comes back as the ringing fades.
@@ -684,10 +685,21 @@ final class AudioSystem {
     private var announcerLines: [String: AVAudioPlayer] = [:]
     private var announcerFreeAt: Double = 0
     private static let announcerVolume: Float = 0.95
+    /// A line that would have to wait longer than this behind the others is left unsaid.
+    private static let announcerStale: Double = 6
+
+    /// Offline (a film's sound track): the lines as sounds through the mix, each started on the render's own clock.
+    private var announcerBuffers: [String: AVAudioPCMBuffer] = [:]
+    private var announcerDue: [(at: Double, buffer: AVAudioPCMBuffer)] = []
+    private var announcerNode: AVAudioPlayerNode?
 
     /// Says one of the announcer's lines (`Assets/audio/announcer/<name>.m4a`), after any she is still saying.
     private func announce(_ name: String) {
-        guard running, !offline, !muted else { return }
+        guard running, !muted else { return }
+        if offline {
+            announceOffline(name)
+            return
+        }
         let player: AVAudioPlayer
         if let known = announcerLines[name] {
             player = known
@@ -700,6 +712,8 @@ final class AudioSystem {
         }
         let now = ProcessInfo.processInfo.systemUptime
         let start = Swift.max(now, announcerFreeAt + 0.3)
+        // Too many at once: one that would come this late is old news.
+        guard start - now < AudioSystem.announcerStale else { return }
         announcerFreeAt = start + player.duration
         player.volume = AudioSystem.announcerVolume
         if start <= now + 0.01 {
@@ -711,6 +725,41 @@ final class AudioSystem {
                 player.currentTime = 0
                 player.play()
             }
+        }
+    }
+
+    private func announceOffline(_ name: String) {
+        let buffer: AVAudioPCMBuffer
+        if let known = announcerBuffers[name] {
+            buffer = known
+        } else {
+            let url = AssetPath.root.appendingPathComponent("audio/announcer/\(name).m4a")
+            guard let file = try? AVAudioFile(forReading: url),
+                  let made = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+                  (try? file.read(into: made)) != nil else { return }
+            announcerBuffers[name] = made
+            buffer = made
+        }
+        let start = Swift.max(clock, announcerFreeAt + 0.3)
+        guard start - clock < AudioSystem.announcerStale else { return }
+        announcerFreeAt = start + Double(buffer.frameLength) / buffer.format.sampleRate
+        announcerDue.append((start, buffer))
+    }
+
+    /// Offline: the lines due by now, started.
+    private func sayDueLines() {
+        // In the order said: each starts after the last.
+        while let due = announcerDue.first, due.at <= clock + 0.004 {
+            if announcerNode == nil {
+                let n = AVAudioPlayerNode()
+                engine.attach(n)
+                engine.connect(n, to: engine.mainMixerNode, format: due.buffer.format)
+                n.volume = AudioSystem.announcerVolume
+                n.play()
+                announcerNode = n
+            }
+            announcerNode?.scheduleBuffer(due.buffer, at: nil, options: [], completionHandler: nil)
+            announcerDue.removeFirst()
         }
     }
 

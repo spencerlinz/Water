@@ -307,6 +307,8 @@ final class RoyaleState {
     var unreachable: Set<Int> = []
     var localLeft = 2
     var statsLootGiveUps = 0
+    /// The longest any bot has wanted a search for a way and waited for its turn (`BotBrain.royaleSteer`), seconds.
+    var statsSearchWait: Float = 0
     var statsKnocks = 0
     var statsRevives = 0
     var statsBledOut = 0
@@ -412,7 +414,7 @@ extension Game {
             bannerSub = mine ? "Your squad won the match" : "Your squad finished #\(placement)"
         }
         bannerColor = mine ? float4(1, 0.85, 0.3, 1) : float4(0.9, 0.9, 0.9, 1)
-        if mine && r.hexes != nil { onSound?(.announce(.victory)) }
+        if mine { onSound?(.announce(r.solo ? .victorySolo : .victory)) }
     }
 
     /// Someone playing, here or over the network, rather than a bot.

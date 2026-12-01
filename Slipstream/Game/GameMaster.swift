@@ -1,14 +1,19 @@
 import Foundation
 
-/// The three kinds of match: rounds over a charge, a fight for territory, and a battle royale. The map decides which.
+/// The kinds of match: rounds over a charge, a fight for territory, a battle royale, and Mech Royale (the battle royale
+/// on big Austin's walled hexes, `HexRoyale.swift`). The map decides which.
 enum GameKind: Int, CaseIterable {
-    case charge, territory, royale
+    case charge, territory, royale, mechRoyale
+
+    /// Either battle royale: squads, bots and a drop.
+    var isRoyale: Bool { self == .royale || self == .mechRoyale }
 
     var title: String {
         switch self {
         case .charge: return "CHARGE"
         case .territory: return "TERRITORY"
         case .royale: return "BATTLE ROYALE"
+        case .mechRoyale: return "MECH ROYALE"
         }
     }
 
@@ -18,6 +23,7 @@ enum GameKind: Int, CaseIterable {
         case .charge: return "Rounds: plant the charge or stop it. Buy between rounds."
         case .territory: return "Take and hold ground. Pick a class, come back when you fall."
         case .royale: return "Drop in, find a gun, be the last one standing."
+        case .mechRoyale: return "Big Austin in 19 walled hexes. Survive each one or be bombed."
         }
     }
 
@@ -25,7 +31,7 @@ enum GameKind: Int, CaseIterable {
 }
 
 extension MapID {
-    var kind: GameKind { isRoyale ? .royale : isTerritory ? .territory : .charge }
+    var kind: GameKind { self == .austin ? .mechRoyale : isRoyale ? .royale : isTerritory ? .territory : .charge }
 
     /// The blurb without the kind it opens with, for where the kind is already plain.
     var shortBlurb: String {
@@ -63,10 +69,11 @@ struct GameMaster {
                 let mine = bots[playerTeam.rawValue].count + 1, theirs = bots[playerTeam.other.rawValue].count
                 let goal = kind == .charge ? "First to \(pointsToWin) rounds" : "\(pointsToWin * Game.ticketsPerPoint) tickets each"
                 return "\(goal)  -  \(mine) v \(theirs)  -  \(GameMaster.label(bots[playerTeam.other.rawValue])) bots"
-            case .royale:
+            case .royale, .mechRoyale:
                 let squads = squadSize == 1 ? "solo" : squadSize == 2 ? "duos" : "trios"
                 let skill = royaleSkill < 0.5 ? "easy" : royaleSkill < 0.68 ? "normal" : "hard"
-                return "\(royaleBots + 1) players  -  \(squads)  -  \(skill) bots"
+                // Mech Royale always has the most a match holds.
+                return "\(kind == .mechRoyale ? HexRules.players : royaleBots + 1) players  -  \(squads)  -  \(skill) bots"
             }
         }
     }
@@ -104,7 +111,7 @@ struct GameMaster {
             plan.pointsToWin = Int.random(in: 3...5, using: &rng)
             let side = Int.random(in: 6...10, using: &rng)
             plan.bots = teams(side: side, playerTeam: playerTeam)
-        case .royale:
+        case .royale, .mechRoyale:
             plan.squadSize = pickSquadSize()
             var low: Float = 69, high: Float = 99
             if map == .austinCompact {
@@ -142,11 +149,12 @@ struct GameMaster {
 
     private mutating func pickKind() -> GameKind {
         let recent = played.suffix(3).map(\.kind)
-        var weights: [GameKind: Float] = [.charge: 1, .territory: 0.85, .royale: 1]
+        // Mech Royale is the longest match (about twenty minutes): it comes up less often.
+        var weights: [GameKind: Float] = [.charge: 1, .territory: 0.85, .royale: 1, .mechRoyale: 0.6]
         if let last = recent.last { weights[last, default: 1] *= 0.15 }
         if recent.count >= 2 { weights[recent[recent.count - 2], default: 1] *= 0.6 }
         // A couple of short team matches in a row, and the big one is due.
-        if recent.suffix(2).count == 2 && !recent.suffix(2).contains(.royale) { weights[.royale, default: 1] *= 1.6 }
+        if recent.suffix(2).count == 2 && !recent.suffix(2).contains(where: \.isRoyale) { weights[.royale, default: 1] *= 1.6 }
         if recent.count >= 2 && recent.suffix(2).allSatisfy({ $0 == recent.last }) { weights[recent.last!] = 0 }
         var options: [(GameKind, Float)] = []
         for k in GameKind.allCases { options.append((k, weights[k] ?? 1)) }
@@ -168,7 +176,7 @@ struct GameMaster {
     }
 
     private mutating func pickSquadSize() -> Int {
-        let last = played.last { $0.kind == .royale }?.squadSize
+        let last = played.last { $0.kind.isRoyale }?.squadSize
         var options: [(Int, Float)] = [(1, 1), (2, 0.8), (3, 1)]
         for i in options.indices where options[i].0 == last { options[i].1 *= 0.4 }
         return weighted(options)

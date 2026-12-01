@@ -24,6 +24,8 @@ final class HUD {
     var portrait: (String) -> MTLTexture? = { _ in nil }
     /// The royale map from above (`MapPicture`), for the minimap and the full map.
     var mapPicture: () -> MTLTexture? = { nil }
+    /// Mech Royale: the same ground bombed flat (`MapPicture.makeRuined`), shown in each hex bombed.
+    var ruinedMapPicture: () -> MTLTexture? = { nil }
     /// Royale: where squadmates died, and where enemies the squad killed spilled their kit, by soldier.
     var deathMarks: [Int: DeathMark] = [:]
     /// After a royale: the squad on show and where each member stands on screen (fractions of the width).

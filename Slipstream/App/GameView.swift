@@ -370,6 +370,7 @@ final class GameView: MTKView, MTKViewDelegate {
         super.init(frame: frame, device: device)
         hud.portrait = { [unowned self] id in self.renderer.portraitTexture(id) }
         hud.mapPicture = { [unowned self] in self.royaleMapPicture() }
+        hud.ruinedMapPicture = { [unowned self] in self.ruinedMapPicture() }
         hud.inputName = { [unowned self] action in
             InputCode.label(self.usingController ? self.controls.padCode(action) : self.controls.keyboardCode(action))
         }
@@ -1006,6 +1007,10 @@ final class GameView: MTKView, MTKViewDelegate {
 
     /// The royale map from above, made the first time it's wanted on each map.
     private var mapPictures: [MapID: MTLTexture] = [:]
+    /// What the announcer has seen of the match so far.
+    private var announcer = AnnouncerWatch()
+    /// Mech Royale's picture of the same ground bombed flat, made the first time it's wanted.
+    private var ruinedMapPictures: [MapID: MTLTexture] = [:]
     /// After a royale: the player's squad on show, then the champions, then the results.
     private func updateRoyaleShowcase(dt: Float) {
         // The player's soldiers stand on the same stage, three at a time.
@@ -1047,6 +1052,14 @@ final class GameView: MTKView, MTKViewDelegate {
         return t
     }
 
+    private func ruinedMapPicture() -> MTLTexture? {
+        guard game.royale?.hexes != nil else { return nil }
+        if let t = ruinedMapPictures[game.map.id] { return t }
+        let t = MapPicture.makeRuined(device: renderer.device, game: game)
+        ruinedMapPictures[game.map.id] = t
+        return t
+    }
+
     /// Starts the match the lobby (or the game master) has set up: for everyone in it when hosting.
     private func beginPlaying() {
         var s = gameMasterPlaying.map { apply($0, to: settings) } ?? settings
@@ -1054,7 +1067,7 @@ final class GameView: MTKView, MTKViewDelegate {
         gameMasterMatch = gameMasterPlaying != nil
         // With friends, each side stays the size the game master made it: they take bots' places, rather than making
         // their side bigger.
-        if let plan = gameMasterPlaying, netHost != nil, plan.kind != .royale {
+        if let plan = gameMasterPlaying, netHost != nil, !plan.kind.isRoyale {
             let people = LobbyPacket.people(lobbyPlayers)
             for t in [Team.attackers, .defenders] {
                 let side = plan.bots[t.rawValue].count + (t == character.team ? 1 : 0)
@@ -1462,6 +1475,7 @@ final class GameView: MTKView, MTKViewDelegate {
         simulate(dt: dt)
         stepLoading(dt: dt)
         recordMatch()
+        announceMatch()
         if diagnosticsOn && !selfTesting {
             recorder.frame(game: game, playing: screen == .playing, cmd: lastPlayerCmd, rawDt: raw,
                            online: netHost != nil ? "host" : netClient != nil ? "client" : "offline", network: nil)
@@ -1613,6 +1627,7 @@ final class GameView: MTKView, MTKViewDelegate {
             ("lobby_territory", { self.pickKind(.territory) }),
             ("lobby_royale", { self.pickKind(.royale) }),
             ("lobby_royale_random", { self.pickMap(.random) }),
+            ("lobby_mech_royale", { self.pickKind(.mechRoyale) }),
             ("lobby_royale_squads", {
                 // Hosting, with friends who have picked squads: on a port of its own, never the game's.
                 self.pickMap(.map(.austinCompact))
@@ -1646,7 +1661,7 @@ final class GameView: MTKView, MTKViewDelegate {
         for i in 0..<12 {
             let plan = master.next(playerTeam: character.team)
             master.begin(plan)
-            master.record(plan, won: i % 3 != 2, place: plan.kind == .royale ? Float(i % 4) / 4 : nil)
+            master.record(plan, won: i % 3 != 2, place: plan.kind.isRoyale ? Float(i % 4) / 4 : nil)
             print(String(format: "game master %2d: %@  -  %@  (challenge %.2f)", i + 1, plan.title, plan.detail(playerTeam: character.team), master.challenge))
         }
     }
@@ -2249,6 +2264,12 @@ final class GameView: MTKView, MTKViewDelegate {
 
     /// The player's soldier's record, kept as the match goes: kills and deaths as they happen, rounds and matches as
     /// they end, badges the moment they are earned.
+    /// The announcer, in every kind of match (`AnnouncerWatch`; Mech Royale's own moments come through `onSound`).
+    private func announceMatch() {
+        guard screen == .playing || screen == .paused, loading == nil, game.player != nil, !game.playerAutopilot else { return }
+        for line in announcer.observe(game) { audio.handle(.announce(line)) }
+    }
+
     private func recordMatch() {
         guard screen == .playing || screen == .paused, loading == nil, !game.playerAutopilot, game.player != nil,
               let step = ledger.observe(game) else { return }
@@ -4106,7 +4127,7 @@ final class GameView: MTKView, MTKViewDelegate {
     /// How the match just played went, in a line for the loading screen.
     private func gameMasterResult(_ plan: GameMaster.Plan) -> String? {
         guard let p = game.player else { return nil }
-        if plan.kind == .royale, let r = game.royale {
+        if plan.kind.isRoyale, let r = game.royale {
             let place: Int = p.kit.placement > 0 ? p.kit.placement : r.winnerSquad == p.squad ? 1 : Swift.max(r.squadsLeft, 1)
             if place == 1 { return r.solo ? "LAST MATCH: YOU WON IT" : "LAST MATCH: YOUR SQUAD WON IT" }
             return "LAST MATCH: #\(place) OF \(r.squadCount)"
@@ -4172,7 +4193,7 @@ final class GameView: MTKView, MTKViewDelegate {
     /// How the game master's match went, for the next one: won or lost, or for a royale the place.
     private func recordGameMaster(_ plan: GameMaster.Plan) {
         guard let p = game.player else { return }
-        if plan.kind == .royale, let r = game.royale {
+        if plan.kind.isRoyale, let r = game.royale {
             let place: Int = p.kit.placement > 0 ? p.kit.placement : r.winnerSquad == p.squad ? 1 : Swift.max(r.squadsLeft, 1)
             let share = Float(place - 1) / Float(Swift.max(r.squadCount - 1, 1))
             gameMaster.record(plan, won: place == 1, place: share)
@@ -4472,7 +4493,7 @@ final class GameView: MTKView, MTKViewDelegate {
 
         // The kinds of match, side by side, and the game master that picks them for you.
         let tileTop: Float = 96, tileH: Float = 92, gap: Float = 12
-        let tileCount: Float = 4
+        let tileCount = Float(GameKind.allCases.count + 1)
         let tileW: Float = (contentW - gap * (tileCount - 1)) / tileCount
         for (i, k) in GameKind.allCases.enumerated() {
             let x: Float = left + Float(i) * (tileW + gap)
@@ -4482,7 +4503,7 @@ final class GameView: MTKView, MTKViewDelegate {
             }
         }
         do {
-            let x: Float = left + 3 * (tileW + gap)
+            let x: Float = left + Float(GameKind.allCases.count) * (tileW + gap)
             if kindTile(ui, "GAME MASTER", "Match after match, picked for you. The only matches that earn badges.", x: x, y: tileTop, w: tileW, h: tileH,
                         color: float4(1, 0.82, 0.35, 1), selected: mastering, enabled: decides) {
                 settings.gameMaster = true
@@ -4501,10 +4522,12 @@ final class GameView: MTKView, MTKViewDelegate {
         let listTop = top + 54, listBottom = chatTop - (netHost != nil || !isOnline ? 56 : 8)
         if mastering {
             drawGameMasterPanel(ui, x: left, y: top, w: isOnline ? leftW : contentW, hostPicks: !decides)
-        } else if kind == .royale {
-            ui.rect(left, top, leftW, 4, kindColor(.royale))
-            ui.text("PLAYERS", left, top + 10, size: 22, color: kindColor(.royale))
-            let botCount: Int = decides ? settings.royaleBots : Int(l?.botsAttackers ?? 0)
+        } else if kind.isRoyale {
+            ui.rect(left, top, leftW, 4, kindColor(kind))
+            ui.text("PLAYERS", left, top + 10, size: 22, color: kindColor(kind))
+            // Mech Royale always has the most a match holds: bots make up the rest.
+            let botCount: Int = kind == .mechRoyale ? Swift.max(HexRules.players - players.count, 0)
+                : decides ? settings.royaleBots : Int(l?.botsAttackers ?? 0)
             let size: Int = decides ? settings.royaleSquadSize : Int(l?.squadSize ?? 3)
             let squads: String = size == 1 ? "everyone for themselves" : size == 2 ? "in squads of two" : "in squads of three"
             ui.text("\(players.count) \(players.count == 1 ? "person" : "people") + \(botCount) bots, \(squads)", left, top + 36, size: 14, color: label)
@@ -4630,7 +4653,8 @@ final class GameView: MTKView, MTKViewDelegate {
         } else {
             shownPick = .map(game.map.id)
         }
-        let picks: [MapPick] = kind.maps.map { .map($0) } + [.random]
+        // A kind with one map (Mech Royale) has nothing to be surprised by.
+        let picks: [MapPick] = kind.maps.map { .map($0) } + (kind.maps.count > 1 ? [.random] : [])
         for pick in picks {
             var name = "SURPRISE ME", blurb = "Another \(kind.title.lowercased()) map, chosen when the match starts"
             if case .map(let id) = pick {
@@ -4712,18 +4736,23 @@ final class GameView: MTKView, MTKViewDelegate {
                     saveSettings()
                 }
             }
-        case .royale:
-            // How many bots, in steps.
-            let most = isOnline ? MatchSettings.royaleOnlineMax - people.reduce(0, +) : MatchSettings.royaleBotsRange.upperBound
-            let count = decides ? Swift.min(settings.royaleBots, most) : Int(l?.botsAttackers ?? 0)
-            ui.text("BOTS", rightX, ry + 8, size: 15, color: label)
-            ui.text("\(count)", decides ? rightX + rightW - 150 : rightX + rightW, ry + 2, size: 26, align: decides ? .center : .right)
-            if decides {
-                for (i, step) in [-25, -5, 5, 25].enumerated() {
-                    let bx: Float = rightX + rightW - 300 + Float(i < 2 ? i : i + 2) * 50
-                    if button(ui, step > 0 ? "+\(step)" : "\(step)", x: bx, y: ry, w: 46, h: 34, size: 15) {
-                        settings.royaleBots = Swift.min(Swift.max(count + step, MatchSettings.royaleBotsRange.lowerBound), most)
-                        saveSettings()
+        case .royale, .mechRoyale:
+            // How many bots, in steps; Mech Royale always has the most a match holds.
+            if kind == .mechRoyale {
+                ui.text("PLAYERS", rightX, ry + 8, size: 15, color: label)
+                ui.text("\(HexRules.players)", rightX + rightW, ry + 2, size: 26, align: .right)
+            } else {
+                let most = isOnline ? MatchSettings.royaleOnlineMax - people.reduce(0, +) : MatchSettings.royaleBotsRange.upperBound
+                let count = decides ? Swift.min(settings.royaleBots, most) : Int(l?.botsAttackers ?? 0)
+                ui.text("BOTS", rightX, ry + 8, size: 15, color: label)
+                ui.text("\(count)", decides ? rightX + rightW - 150 : rightX + rightW, ry + 2, size: 26, align: decides ? .center : .right)
+                if decides {
+                    for (i, step) in [-25, -5, 5, 25].enumerated() {
+                        let bx: Float = rightX + rightW - 300 + Float(i < 2 ? i : i + 2) * 50
+                        if button(ui, step > 0 ? "+\(step)" : "\(step)", x: bx, y: ry, w: 46, h: 34, size: 15) {
+                            settings.royaleBots = Swift.min(Swift.max(count + step, MatchSettings.royaleBotsRange.lowerBound), most)
+                            saveSettings()
+                        }
                     }
                 }
             }
@@ -4749,7 +4778,8 @@ final class GameView: MTKView, MTKViewDelegate {
                 ui.text(title, rightX + rightW, ry + 4, size: 20, align: .right)
             }
             ry += 42
-            let note: String = isOnline ? "Online matches hold up to \(MatchSettings.royaleOnlineMax) players." : "Up to \(MatchSettings.royaleBotsRange.upperBound) bots."
+            let note: String = kind == .mechRoyale ? "Always \(HexRules.players): the hexes are made for a full city. Bots fill the places nobody takes."
+                : isOnline ? "Online matches hold up to \(MatchSettings.royaleOnlineMax) players." : "Up to \(MatchSettings.royaleBotsRange.upperBound) bots."
             ui.text(note, rightX, ry, size: 13, color: faint)
         }
     }
@@ -4760,6 +4790,7 @@ final class GameView: MTKView, MTKViewDelegate {
         case .charge: return float4(0.95, 0.55, 0.2, 1)
         case .territory: return float4(0.45, 0.85, 0.45, 1)
         case .royale: return float4(0.45, 0.65, 1, 1)
+        case .mechRoyale: return float4(1, 0.4, 0.38, 1)
         }
     }
 

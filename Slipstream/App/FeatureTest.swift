@@ -2630,6 +2630,8 @@ enum FeatureTest {
         BotSkillTest.run(check)
         // A team map's trees met as drawn (`TreeShotTest.swift`).
         TreeShotTest.run(check, renderer: renderer)
+        // What the announcer says in each kind of match (`AnnouncerTest.swift`).
+        AnnouncerTest.run(check)
 
         print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
         return failures == 0

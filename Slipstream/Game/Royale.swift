@@ -277,6 +277,10 @@ final class RoyaleState {
     var players = 0
     var squadsLeft = 0
     var winnerSquad: Int?
+    /// Squad by squad, the squad of whoever made the latest kill on it (or knocked that one down): once it is out, the
+    /// squad that wiped it out. Kills nobody else is credited with (the ring, a fall, their own grenade, one of the
+    /// map's own people) leave it as it was. The dead follow this from squad to squad (`RoyaleSpectate.swift`).
+    var wipedBy: [Int: Int] = [:]
     var endedAt: Float = 0
     var log: [String] = []
     /// Where bots can go: built once per map and kept across matches.
@@ -513,6 +517,7 @@ extension Game {
         // Everyone boards with a sidearm and one magazine.
         r.squadsLeft = r.squadCount
         r.winnerSquad = nil
+        r.wipedBy.removeAll()
         for s in soldiers {
             s.alive = true
             s.health = 100
@@ -876,6 +881,7 @@ extension Game {
         if v.npc { return }
         // In a mech: it goes down with them.
         if let m = mech(piloting: v) { leaveMech(v, m, ejected: false) }
+        noteRoyaleKill(v, by: killer)
         let squad = v.squad
         // Nobody left standing to get the downed ones up: they're out too, credited to whoever knocked them.
         let downedMates = soldiers.filter { $0.squad == squad && $0.alive && $0.kit.downed }

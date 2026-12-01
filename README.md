@@ -99,6 +99,16 @@ revive's progress. Bots revive their squadmates (you included) when they aren't 
 they're down, and shoot standing enemies before finishing downed ones. In a 100-player bot match about 80 soldiers
 are knocked down; about 15 get revived.
 
+**Watching once you're out.** Dead in a royale, you watch only your own squad while anyone in it is alive (down counts),
+by squad and never by the colour a character wears. Once your squad is out, you watch the squad that wiped it out (whoever
+made the last kill on it, or knocked that one down); once that squad is out too, the squad that wiped *them* out, and so
+on. A kill nobody is credited with (the ring, a fall, your own grenade, one of the map's own people) leaves the credit
+with whoever killed one of them last; a squad nobody touched hands you to the squad still in nearest where you were
+looking. The fire and scope keys go round the living of that squad only, and V (or N) switches between first and third
+person: there is no free camera in a royale (a free view chosen for the team modes shows as third person there). The host notes each kill
+as it makes it and every client notes the same kills from their events, so it works the same online with nothing more
+on the wire (`Game/RoyaleSpectate.swift`). `--feature-test` and `--net-royale` check it.
+
 Bots drop on a place the ship passes within gliding reach of, weighted toward places with guns nearby, and squads
 spread out over the map. They loot what they land on, upstairs and on roofs too (guns first, then plates, ammo for
 their guns, heals); heal between fights; stay near their squad and join a squadmate's fight; only shoot within
@@ -626,7 +636,7 @@ None of these opens a window.
 | `Slipstream --ground-check [--map id]` | Whether what stands on the ground meets it: the gap under each trunk's foot (worst, 99th percentile, how many with air under them), the air under each rock's base, and how far the ground as drawn far off is from the exact ground at the trees' feet by distance from the eye, before and after they are moved onto it |
 | `Slipstream --ground-shots <dir> [--map id]` | Pictures of the same: a tree on the steepest slope, rocks from four sides, far hillsides, and on Hill Country the ranch and the Lime Kiln draw |
 | `Slipstream --veg-shots <dir> [--map austin-compact]` | The vegetation close up: a live oak in a yard and under it, lawn at a sidewalk, the cedar brakes, limestone on Mount Bonnell and in the greenbelt, cypress by the river, a street of trees, one tree at every level of detail, and from the air |
-| `Slipstream --net-royale` | A whole online royale on Austin: a host and a joiner in one process over UDP on loopback (port 0), with 30 ms of delay and 5% loss each way, the joiner played by a bot brain through the normal input path. Checks the loot item for item, the ring, everyone's kit and placing, the end, the joiner's pickups and jump, movement states and sounds arriving, and prediction (mean correction about 0.01 m) |
+| `Slipstream --net-royale` | A whole online royale on Austin: a host and a joiner in one process over UDP on loopback (port 0), with 30 ms of delay and 5% loss each way, the joiner played by a bot brain through the normal input path. Checks the loot item for item, the ring, everyone's kit and placing, which squad wiped out which (and so whom the dead watch) on the joiner and on someone who joined late, the end, the joiner's pickups and jump, movement states and sounds arriving, and prediction (mean correction about 0.01 m) |
 
 The Strike checks (`--feature-test`, `--sim`, `--bench`, `--fp-shots`, …) still work on Strike's maps.
 

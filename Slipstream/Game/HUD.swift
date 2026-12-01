@@ -318,7 +318,7 @@ final class HUD {
         }
         // The knife's key (V) changes the view too, as V always did: it is the one shown, the view's own key if it has none.
         let viewKey = inputName(.melee) == "-" ? inputName(.spectateView) : inputName(.melee)
-        let change = "\(viewKey): \(spectate.mode.next.title.lowercased())"
+        let change = "\(viewKey): \(spectate.next.title.lowercased())"
         // Through someone's eyes, a neighbour's view can look much the same: say clearly that it changed.
         if spectate.subject !== cueSubject {
             cueSubject = spectate.subject
@@ -328,7 +328,7 @@ final class HUD {
         if cueTime > 0, let s = cueSubject, spectate.mode != .free {
             let a = saturate(cueTime * 2.5)
             let c = s.team.color
-            ui.text(s.team == game.player.team ? "NOW WATCHING" : "NOW WATCHING AN ENEMY", W * 0.5, H * 0.17, size: 18, color: float4(1, 1, 1, 0.85 * a), align: .center)
+            ui.text(game.isEnemy(s, game.player) ? "NOW WATCHING AN ENEMY" : "NOW WATCHING", W * 0.5, H * 0.17, size: 18, color: float4(1, 1, 1, 0.85 * a), align: .center)
             ui.text(s.name.uppercased(), W * 0.5, H * 0.17 + 22, size: 44, color: float4(c.x, c.y, c.z, a), align: .center)
         }
         var title = "YOU DIED"
@@ -345,7 +345,8 @@ final class HUD {
             title = "WATCHING \(s.name.uppercased())  -  \(Int(ceil(s.health))) HP"
             let c = s.team.color
             titleColor = float4(c.x, c.y, c.z, 1)
-            help = spectate.canSwitch ? "\(inputName(.fire)): next    \(inputName(.scope)): previous    \(change)" : "No other teammates alive    \(change)"
+            let alone = game.isEnemy(s, game.player) ? (game.mode == .royale ? "No one else in their squad alive" : "No one else alive") : "No other teammates alive"
+            help = spectate.canSwitch ? "\(inputName(.fire)): next    \(inputName(.scope)): previous    \(change)" : "\(alone)    \(change)"
         }
         // Falling, there is nothing to press yet.
         if spectate.falling {

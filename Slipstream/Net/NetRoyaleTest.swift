@@ -102,6 +102,8 @@ enum NetRoyaleTest {
         var ringError: Float = 0, ringSamples = 0
         var lootMismatch = 0, lootSamples = 0, itemsBehind = 0, worstBehind = 0
         var groundError: Float = 0, groundSamples = 0
+        // Squad by squad, once it is out: whom its dead watch, on the client against the host (`RoyaleSpectate.swift`).
+        var watchSamples = 0, watchDiffer = 0
         var frames = 0
         var jumpedAt: Float?
         // Before the third player joins, the host blows up a car and a hole in a wall (as well as whatever the bots do).
@@ -224,6 +226,13 @@ enum NetRoyaleTest {
                 if behind > 0 { lootMismatch += 1 }
                 itemsBehind += behind
                 worstBehind = Swift.max(worstBehind, behind)
+                if hr.phase == .live {
+                    let centre = float3(hr.center.x, 0, hr.center.y)
+                    for sq in 0..<hr.squadCount where !hostGame.royaleSquadIn(sq) {
+                        watchSamples += 1
+                        if hostGame.royaleWatchedSquad(from: sq, near: centre) != clientGame.royaleWatchedSquad(from: sq, near: centre) { watchDiffer += 1 }
+                    }
+                }
             }
             Thread.sleep(forTimeInterval: 0.0012)
         }
@@ -282,6 +291,15 @@ enum NetRoyaleTest {
             $0.kit.ammo == $1.kit.ammo && $0.kit.consumables == $1.kit.consumables && $0.kit.plate == $1.kit.plate && $0.alive == $1.alive && $0.kit.placement == $1.kit.placement
         }
         check("everyone's kit and placing agree", kitsSame)
+        // Who wiped out whom, from the kill events alone: the dead follow it from squad to squad, with no free camera.
+        check("the client knows which squad wiped out which, as the host does", !hr.wipedBy.isEmpty && cr.wipedBy == hr.wipedBy,
+              "\(hr.wipedBy.count) squads on the host, \(cr.wipedBy.count) on the client, \(hr.wipedBy.filter { cr.wipedBy[$0.key] != $0.value }.count) differ")
+        check("so a dead player there watches the same squad as the host would have them watch", watchSamples > 0 && watchDiffer * 20 <= watchSamples,
+              "\(watchDiffer) of \(watchSamples) samples differ (a death on its way)")
+        if let lr = lateGame.royale {
+            check("and the one who joined late knows it for every squad hit since", !lr.wipedBy.isEmpty && lr.wipedBy.allSatisfy { hr.wipedBy[$0.key] == $0.value },
+                  "\(lr.wipedBy.count) squads, \(lr.wipedBy.filter { hr.wipedBy[$0.key] != $0.value }.count) differ")
+        }
         check("the client sees others skydive, run and more", otherStates.isSuperset(of: [.skydive, .ground, .air]), otherStates.map { "\($0)" }.sorted().joined(separator: " "))
         check("the client's own movement goes through the new states", ownStates.isSuperset(of: [.skydive, .ground]), ownStates.map { "\($0)" }.sorted().joined(separator: " "))
         check("movement sounds arrive from others", heardMoves > 20, "\(heardMoves)")

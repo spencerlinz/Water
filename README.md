@@ -522,19 +522,27 @@ drops any spot that would be blocked, floating or under a floor. Logos and brand
 On Austin the battle royale is **Mech Royale** (`Game/HexRoyale.swift`, `Game/HexGame.swift`), always with the most
 players a match holds (120). The playable square is cut into 19 hexes laid like a Catan board, 878 m across:
 
-- **The drop.** No ship: every squad falls from high over one of the 12 outer hexes, three or four squads to a hex.
-  You can't start in a mech.
+- **Where it ends** moves from match to match, never the same twice running (`HexPlan`): the final three are any
+  three hexes that touch each other with two of them in the middle seven, 12 choices, half round the centre and half
+  reaching out to the edge of the city. Everything funnels toward them in two moves, and the plan is built so there
+  is always a way through: every hex played second touches the final three (or is one of them), every hex played
+  first touches a hex played second, and each goes to the one beside it with the fewest coming so far. Of the sets
+  that work, the one that leaves the most hexes to start in and feeds them most evenly is chosen (all 4,096 are
+  tried). A hex too far from the end to make it in two moves (three of them, when it ends at the edge) starts out
+  already bombed.
+- **The drop.** No ship: every squad falls from high over one of the first stage's 11 or 12 hexes, three or four
+  squads to a hex. You can't start in a mech.
 - **The walls.** Glowing honeycomb walls stand between the hexes from the start. Nobody crosses them, and shots,
   blasts and sight stop at them (a hit lights the wall with a ring of light and a ping). Only the hexes next to yours
   are heard.
 - **The rings.** Each hex has three rings of two minutes (`HexRules`), closing toward the side it will be left by, down
   to about one big building.
 - **The move.** Then the rings go, the walls along each hex's way out come down, and there is the walk out (measured
-  round buildings and water) plus 15 seconds to get into the next hex. Once through you can't step back. Two outer
-  hexes feed each inner one; the inner six feed the final three (the centre and two of its neighbours). Making it
+  round buildings and water) plus 15 seconds to get into the next hex. Once through you can't step back. Making it
   through pays $5,000.
 - **The bombers.** When the walls go back up, delta-wing jets (`Tools/blender/build_bomber.py`) come over the hexes left
-  behind, a bomb every 0.2–0.7 s. Each hex is brought down and charred a piece at a time (in the shaders: buildings
+  behind, a bomb every 0.2–0.7 s, each a fireball a couple of hundred metres across with a smoke column and a ring of
+  dust. Each hex is brought down and charred a piece at a time (in the shaders: buildings
   sink into charred heaps, the ground blackens and smoulders, trees lose their leaves), and anyone left in it dies and
   can't be bought back.
 - **The final three.** Their walls stay down, and one ring closes over all three until nothing is left.

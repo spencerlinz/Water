@@ -15,9 +15,20 @@ extension Game {
     /// Whether this royale is Mech Royale (`HexRoyale.swift`).
     var isHexRoyale: Bool { royale?.hexes != nil }
 
+    /// A seed near `seed` whose Mech Royale ends somewhere other than the last one did on this Mac: the end moves from
+    /// match to match. The host chooses it; clients are sent it.
+    func freshHexSeed(_ seed: UInt64) -> UInt64 {
+        guard let layout = map.royale else { return seed }
+        let board = HexBoard(playable: layout.playable)
+        var s = seed
+        while HexPlan.trio(board, seed: s) == lastHexTrio { s &+= 1 }
+        return s
+    }
+
     /// A new Mech Royale's board and plan, and the walls in the world. On the host and every client alike.
     func setupHexes(_ r: RoyaleState) {
         let hx = HexState(board: HexBoard(playable: r.layout.playable), seed: r.seed, world: world, spots: r.layout.loot)
+        lastHexTrio = hx.trio
         hx.pace = r.pace
         r.hexes = hx
         world.fence = { [weak hx] o, d, maxT in hx?.wallCast(o, d, maxT: maxT) }
@@ -42,16 +53,20 @@ extension Game {
     /// building in it, spread from the other squads there; a person wherever they steer.
     func hexDrop(_ r: RoyaleState, _ hx: HexState) {
         var die = SplitMix(r.seed ^ 0x0D20_9B0B)
-        var outer = Array(7...18)
+        var outer = hx.members(0)
         for i in outer.indices.reversed() { outer.swapAt(i, die.int(i + 1)) }
         let height = r.layout.dropHeight
         // Landing spots: buildings well inside each hex.
         var spots = [[float3]](repeating: [], count: HexBoard.count)
         for spot in r.layout.loot where spot.building >= 0 {
             let p = float2(spot.position.x, spot.position.z)
-            if let h = hx.board.hex(at: p), h >= 7, hx.board.contains(h, p, margin: 70) { spots[h].append(spot.position) }
+            if let h = hx.board.hex(at: p), hx.isMember(h, stage: 0), hx.board.contains(h, p, margin: 70) { spots[h].append(spot.position) }
         }
         var taken = [[float3]](repeating: [], count: HexBoard.count)
+        // The map's own people in a hex bombed from the start were never there.
+        for s in soldiers where s.npc {
+            if let h = hx.board.hex(at: float2(s.pos.x, s.pos.z)), hx.flattened[h] { s.alive = false }
+        }
         for sq in 0..<r.squadCount {
             let h = outer[sq % outer.count]
             let centre = hx.board.centers[h]
@@ -86,7 +101,7 @@ extension Game {
                 beginSkydive(s, velocity: float3(0, -12, 0))
             }
         }
-        r.log.append("hexes: \(r.squadCount) squads over 12 hexes; the final three are \(hx.trio)")
+        r.log.append("hexes: \(r.squadCount) squads over \(outer.count) hexes; the final three are \(hx.trio), bombed from the start \(hx.plan.ruined)")
         hexAnnounce(hx, .start)
     }
 
@@ -272,7 +287,8 @@ extension Game {
         var targets = [[float3]](repeating: [], count: HexBoard.count)
         for spot in r.layout.loot where spot.building >= 0 {
             let p = float2(spot.position.x, spot.position.z)
-            if let h = hx.board.hex(at: p), left.contains(h), hx.board.contains(h, p, margin: 20) { targets[h].append(spot.position) }
+            // Well inside: a blast a couple of hundred metres across stays in the hex it is for.
+            if let h = hx.board.hex(at: p), left.contains(h), hx.board.contains(h, p, margin: 170) { targets[h].append(spot.position) }
         }
         var t = hx.bombs.last?.at ?? hx.bombClock
         // The jets over each hex come in from one side of it, a little either way.
@@ -283,7 +299,7 @@ extension Game {
                 if !targets[h].isEmpty && k < HexRules.bombsPerHex - 2 {
                     q = targets[h][die.int(targets[h].count)]
                 } else {
-                    let c = hx.board.centers[h], ang = die.range(0, 2 * .pi), d = die.range(0, 0.75) * hx.board.inradius
+                    let c = hx.board.centers[h], ang = die.range(0, 2 * .pi), d = die.range(0, 0.55) * hx.board.inradius
                     q = float3(c.x + cos(ang) * d, 0, c.y + sin(ang) * d)
                 }
                 q.y = world.groundHeight(at: float3(q.x, 600, q.z))
@@ -342,7 +358,7 @@ extension Game {
         }
         presentHexBomb(at: at)
         onNetEvent?(.hexBomb(pos: at))
-        effects.addFire(at: at + float3(0, 0.5, 0), size: 6, life: 90)
+        effects.addFire(at: at + float3(0, 0.5, 0), size: 18, life: 90)
         for m in mechs where m.landed && inHex(m.pos) && (b.last || length(m.pos - at) < HexRules.bombReach + m.spec.radius) {
             wreckMech(m, by: nil)
         }
@@ -366,7 +382,7 @@ extension Game {
             effects.addExplosion(at: p + float3(randf(-6, 6), 3, randf(-6, 6)))
         }
         onSound?(.explosion(p))
-        if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - p) / 90) * 1.4) }
+        if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - p) / 900) * 1.4) }
     }
 
     /// A hex wall struck where `p` is: it lights up there, and pings. On the host it is passed on.

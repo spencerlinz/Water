@@ -3,15 +3,21 @@ import simd
 
 // Mech Royale: big Austin cut into 19 walled hexagons, laid out like a Catan board.
 //
-// Every squad drops into one of the 12 outer hexes, three or four squads to a hex. The walls between the hexes
-// stand from the start: nobody crosses them, and no shot, blast or look goes through (a hit lights the wall up
-// where it struck, with a ping). Each hex has its own ring: three of them, two minutes apiece, closing toward the
-// side the hex will be left by, down to about one big building. Then the rings go, the walls along each hex's way
-// out come down, and there is the time it takes to run across plus 15 seconds to get through into the next hex
-// before they go back up. Two outer hexes feed each of the 6 inner ones. Whoever is left in an old hex when the
-// walls rise is cut off, and the bombers come for it; nobody bombed out can be bought back. Making it into the next
-// hex pays $5,000. The inner hexes play the same three rings, then feed the final three: the centre and two of its
-// neighbours, whose walls between them stay down for good. One ring closes over all three until nothing is left.
+// Where it ends moves from match to match: the final three are any three hexes that touch each other with two of
+// them in the middle seven (`HexPlan`), never the same three twice running. Everything funnels toward them in two
+// moves: every hex played first touches a hex played second, and every hex played second touches the three (or is
+// one of them), so there is always a way through. Hexes too far from the three to get there in two moves start out
+// already bombed.
+//
+// Every squad drops into one of the first stage's hexes (eleven or twelve), three or four squads to a hex. The walls
+// between the hexes stand from the start: nobody crosses them, and no shot, blast or look goes through (a hit lights
+// the wall up where it struck, with a ping). Each hex has its own ring: three of them, two minutes apiece, closing
+// toward the side the hex will be left by, down to about one big building. Then the rings go, the walls along each
+// hex's way out come down, and there is the time it takes to run across plus 15 seconds to get through into the next
+// hex before they go back up. Whoever is left in an old hex when the walls rise is cut off, and the bombers come for
+// it; nobody bombed out can be bought back. Making it into the next hex pays $5,000. The second stage's hexes play
+// the same three rings, then feed the final three, whose walls between them stay down for good. One ring closes over
+// all three until nothing is left.
 //
 // The plan (where each hex leads, and every ring's circles) comes from the match's seed and the map, so a client
 // works out the same one. Only the clock is sent (`HexNet`).
@@ -104,10 +110,10 @@ struct HexBoard {
         }
     }
 
-    /// The hex a point is in, or nil off the board.
+    /// The hex a point is in, or nil off the board. A point right on a side (within 5 cm) is in the nearer hex.
     func hex(at p: float2) -> Int? {
         let h = nearest(p)
-        return contains(h, p) ? h : nil
+        return contains(h, p, margin: -0.05) ? h : nil
     }
 
     /// The hex whose centre is nearest a point: the one it is in, on the board.
@@ -220,8 +226,6 @@ struct HexBoard {
         return (q + 2) * 5 + (r + 2)
     }
 
-    /// The stage a hex is first played in: the outer twelve, then the inner six, then the centre.
-    func firstStage(_ h: Int) -> Int { h == 0 ? 2 : h <= 6 ? 1 : 0 }
 }
 
 enum HexPhase: UInt8 {
@@ -260,14 +264,132 @@ struct HexBomb {
     }
 }
 
+/// Where everything goes in a match: the final three, the hexes played first and second, where each leads, and the
+/// ones that start out bombed. From the seed alone, so a client works out the same.
+///
+/// The three are chosen from the trios of hexes that all touch each other with at least two in the middle seven (12
+/// of the board's 24): the six round the centre and the six reaching out from it to the edge. The second stage is the
+/// set of hexes touching the three (or in them) that leaves the most hexes touching it to play first, then feeds
+/// them most evenly, found by trying every such set (at most 4,096). Every first-stage hex goes to the second-stage hex
+/// beside it with the fewest so far, and every second-stage hex to the one of the three beside it that has the fewest
+/// (one of the three stays where it is). Any hex touching no second-stage hex can't get to the end in two moves: it
+/// starts bombed.
+struct HexPlan {
+    let trio: [Int]
+    /// Played in the first stage (where everyone lands), and the second.
+    let first: [Int]
+    let second: [Int]
+    /// Never played: bombed from the start.
+    let ruined: [Int]
+    /// Where each hex's players go at the end of its stage (itself, for a hex of the three played second).
+    let next: [Int]
+    /// The hex each hex's rings close toward: the one it is left for; for one of the three played second, another of them.
+    let toward: [Int]
+
+    /// Every three hexes that touch each other with at least two in the middle seven, in a fixed order.
+    static func trios(_ board: HexBoard) -> [[Int]] {
+        var out: [[Int]] = []
+        for a in 0..<HexBoard.count {
+            for b in (a + 1)..<HexBoard.count where board.touch(a, b) {
+                for c in (b + 1)..<HexBoard.count where board.touch(a, c) && board.touch(b, c) && [a, b, c].filter({ $0 <= 6 }).count >= 2 {
+                    out.append([a, b, c])
+                }
+            }
+        }
+        return out
+    }
+
+    /// The three a seed ends at.
+    static func trio(_ board: HexBoard, seed: UInt64) -> [Int] {
+        var die = SplitMix(seed ^ 0x4845_5850_4C41_4E21)
+        let all = trios(board)
+        return all[die.int(all.count)]
+    }
+
+    /// Plans worked out already, by their three: a plan depends on nothing else.
+    private static var made: [[Int]: HexPlan] = [:]
+    private static let madeLock = NSLock()
+
+    init(board: HexBoard, seed: UInt64) {
+        let trio = HexPlan.trio(board, seed: seed)
+        HexPlan.madeLock.lock()
+        let known = HexPlan.made[trio]
+        HexPlan.madeLock.unlock()
+        if let known {
+            self = known
+            return
+        }
+        self.init(board: board, trio: trio)
+        HexPlan.madeLock.lock()
+        HexPlan.made[trio] = self
+        HexPlan.madeLock.unlock()
+    }
+
+    private init(board: HexBoard, trio: [Int]) {
+        let n = HexBoard.count
+        self.trio = trio
+        let inTrio = (0..<n).map { trio.contains($0) }
+        // Candidates for the second stage: the three and every hex touching them.
+        let cand = (0..<n).filter { h in inTrio[h] || trio.contains { board.touch(h, $0) } }
+        var best: (score: [Int], first: [Int], second: [Int], feed: [Int])?
+        for mask in 1..<(1 << cand.count) {
+            let second = cand.indices.filter { mask >> $0 & 1 != 0 }.map { cand[$0] }
+            let first = (0..<n).filter { h in !inTrio[h] && !second.contains(h) && second.contains { board.touch(h, $0) } }
+            // Fed most evenly: the hexes with the fewest ways on first, each to the one beside it with the fewest.
+            var load = [Int](repeating: 0, count: n), feed = [Int](repeating: -1, count: n)
+            for h in first.sorted(by: { a, b in
+                let na = second.filter { board.touch(a, $0) }.count, nb = second.filter { board.touch(b, $0) }.count
+                return na != nb ? na < nb : a < b
+            }) {
+                let to = second.filter { board.touch(h, $0) }.min { load[$0] != load[$1] ? load[$0] < load[$1] : $0 < $1 }!
+                load[to] += 1
+                feed[h] = to
+            }
+            let empty = second.filter { load[$0] == 0 }.count
+            let worst = second.map { load[$0] }.max() ?? 0
+            let score = [first.count, -empty, -worst, -abs(second.count - 6)]
+            if best == nil || best!.score.lexicographicallyPrecedes(score) { best = (score, first, second, feed) }
+        }
+        let plan = best!
+        let second = plan.second
+        var next = plan.feed
+        // Second stage to the three: each to the one beside it with the fewest so far, the three's own staying put.
+        var load = [Int](repeating: 0, count: n)
+        for h in second where inTrio[h] {
+            next[h] = h
+            load[h] += 1
+        }
+        for h in second where !inTrio[h] {
+            let to = trio.filter { board.touch(h, $0) }.min { load[$0] != load[$1] ? load[$0] < load[$1] : $0 < $1 }!
+            load[to] += 1
+            next[h] = to
+        }
+        for h in trio { next[h] = h }
+        // The three's own close toward another of them: the one played only at the end, if there is one.
+        var toward = next
+        for h in second where inTrio[h] {
+            toward[h] = trio.first { $0 != h && !second.contains($0) } ?? trio.first { $0 != h }!
+        }
+        first = plan.first
+        self.second = second
+        ruined = (0..<n).filter { !inTrio[$0] && !plan.first.contains($0) && !second.contains($0) }
+        self.next = next
+        self.toward = toward
+    }
+}
+
 /// Mech Royale's state: the plan for the match and where it has got to.
 final class HexState {
     let board: HexBoard
-    /// The final three: the centre and two inner hexes side by side.
+    /// Where everything goes (`HexPlan`).
+    let plan: HexPlan
+    /// The final three: hexes all touching each other.
     let trio: [Int]
-    /// Where each hex's players go at the end of its stage (itself, for the two inner hexes in the final three).
+    /// Which stage each hex is played in, by stage (0 first, 1 second, 2 the final three).
+    private let playedIn: [[Bool]]
+    /// Where each hex's players go at the end of its stage (itself, for one of the three played second).
     let next: [Int]
-    /// The hex each hex's rings close toward: the one it is left for (the centre, for the final three's inner two).
+    /// The hex each hex's rings close toward: the one it is left for (another of the three, for one of them).
     let toward: [Int]
     /// Each played hex's rings: the circle it starts from (round the whole hex), then the three it closes to.
     let circles: [[GroundCircle]]
@@ -277,7 +399,7 @@ final class HexState {
     let finalFrom: GroundCircle
     let finalTo: GroundCircle
 
-    /// 0 the outer twelve, 1 the inner six, 2 the final three.
+    /// 0 the first hexes, 1 the second, 2 the final three.
     var stage = 0
     var phase = HexPhase.rings
     /// Which of the stage's three rings, and whether it is closing (or still holding).
@@ -322,31 +444,13 @@ final class HexState {
         self.board = board
         let n = HexBoard.count
         var die = SplitMix(seed ^ 0x4845_5852_4F59_414C)
-        // The final three: the centre and inner hexes A and B, which touch each other.
-        let a = die.int(6)
-        let A = 1 + a, B = 1 + (a + 1) % 6
-        trio = [0, A, B]
-        var next = [Int](repeating: -1, count: n)
-        // Outer to inner: each hex straight beyond an inner one goes to it; each between two goes to one of them, the
-        // same way round for all, so every inner hex takes two.
-        let lean = die.int(2)
-        for k in 0..<6 {
-            next[7 + 2 * k] = 1 + k
-            next[8 + 2 * k] = 1 + (k + lean) % 6
-        }
-        // Inner to the final three: A and B stay; the hex either side of them goes to it; the two across go to the centre.
-        next[A] = A
-        next[B] = B
-        next[1 + (a + 2) % 6] = B
-        next[1 + (a + 5) % 6] = A
-        next[1 + (a + 3) % 6] = 0
-        next[1 + (a + 4) % 6] = 0
-        next[0] = 0
-        self.next = next
-        var toward = next
-        toward[A] = 0
-        toward[B] = 0
-        self.toward = toward
+        let plan = HexPlan(board: board, seed: seed)
+        self.plan = plan
+        trio = plan.trio
+        next = plan.next
+        toward = plan.toward
+        playedIn = [(0..<n).map { plan.first.contains($0) }, (0..<n).map { plan.second.contains($0) }, (0..<n).map { plan.trio.contains($0) }]
+        let toward = plan.toward
 
         // Indoor loot spots by hex, near the side each is left by: the last circle likes a building.
         let scale = board.size / 440
@@ -354,13 +458,13 @@ final class HexState {
         var near = [[float2]](repeating: [], count: n)
         for spot in spots where spot.building >= 0 {
             let p = float2(spot.position.x, spot.position.z)
-            guard let h = board.hex(at: p), h > 0, let side = board.side(between: h, toward[h]) else { continue }
+            guard let h = board.hex(at: p), toward[h] != h, let side = board.side(between: h, toward[h]) else { continue }
             let fromSide = board.inradius - dot(p - board.centers[h], HexBoard.normal(side))
             if fromSide < 160 * scale { near[h].append(p) }
         }
         var circles = [[GroundCircle]](repeating: [], count: n)
         var arrival = [GroundCircle?](repeating: nil, count: n)
-        for h in 1..<n {
+        for h in plan.first + plan.second {
             let c = board.centers[h]
             guard let side = board.side(between: h, toward[h]) else { continue }
             let out = HexBoard.normal(side), along = float2(-out.y, out.x)
@@ -393,7 +497,7 @@ final class HexState {
             circles[h] = [GroundCircle(c: c, r: board.size), GroundCircle(c: c1, r: radii[0]),
                           GroundCircle(c: c2, r: radii[1]), GroundCircle(c: c3, r: radii[2])]
             // Where to make for in the move: straight across from the last circle, well inside the next hex.
-            if next[h] != h, let way = board.side(between: h, next[h]) {
+            if plan.next[h] != h, let way = board.side(between: h, plan.next[h]) {
                 let o = HexBoard.normal(way), sideways = float2(-o.y, o.x)
                 let door = c + o * board.inradius
                 let off = simd_clamp(dot(c3 - door, sideways), -0.35 * board.size, 0.35 * board.size)
@@ -403,13 +507,13 @@ final class HexState {
         self.circles = circles
         self.arrival = arrival
         // The final ring: round all three from the corner they share, closing to a dry spot near it.
-        let corner = (board.centers[0] + board.centers[A] + board.centers[B]) / 3
+        let corner = (board.centers[trio[0]] + board.centers[trio[1]] + board.centers[trio[2]]) / 3
         finalFrom = GroundCircle(c: corner, r: board.size * 2.02)
         var end = corner
         for _ in 0..<16 {
             let ang = die.range(0, 2 * .pi), d = die.range(0, 0.5) * board.size
             let q = corner + float2(cos(ang), sin(ang)) * d
-            if world.waterLevel(q.x, q.y) == nil, let h = board.hex(at: q), [0, A, B].contains(h) {
+            if world.waterLevel(q.x, q.y) == nil, let h = board.hex(at: q), trio.contains(h) {
                 end = q
                 break
             }
@@ -430,18 +534,26 @@ final class HexState {
             travel[k] = circles.filter { $0.count == 4 }.map { $0[k].r - $0[k + 1].r + length($0[k].c - $0[k + 1].c) }.max() ?? 0
         }
         finalTravel = finalFrom.r + length(finalTo.c - finalFrom.c)
+        // Hexes too far to get to the end in two moves start out bombed flat.
+        for h in plan.ruined {
+            flattened[h] = true
+            struckAt[h] = -1000
+        }
         refreshWalls()
     }
 
     // MARK: who plays where
 
     /// The hexes played in a stage.
-    func members(_ stage: Int) -> [Int] { stage == 0 ? Array(7...18) : stage == 1 ? Array(1...6) : trio }
+    func members(_ stage: Int) -> [Int] { stage == 0 ? plan.first : stage == 1 ? plan.second : trio }
     var members: [Int] { members(stage) }
     func isMember(_ h: Int, stage s: Int? = nil) -> Bool {
-        let st = s ?? stage
-        return st == 0 ? h >= 7 : st == 1 ? h >= 1 && h <= 6 : trio.contains(h)
+        let st = Swift.min(s ?? stage, 2)
+        return h >= 0 && h < HexBoard.count && playedIn[st][h]
     }
+
+    /// The stage a hex is first played in, or -1 for one never played (bombed from the start).
+    func firstStage(_ h: Int) -> Int { (0...2).first { playedIn[$0][h] } ?? -1 }
 
     // MARK: walls
 
@@ -622,12 +734,12 @@ final class HexState {
         if doomed[h] { return false }
         switch phase {
         case .rings:
-            if !isMember(h) { return board.firstStage(h) <= stage }
+            if !isMember(h) { return firstStage(h) <= stage }
             guard let c = circle(h) else { return true }
             return !c.contains(p)
         case .move:
             if isMember(h) || isMember(h, stage: stage + 1) { return false }
-            return board.firstStage(h) <= stage
+            return firstStage(h) <= stage
         case .final:
             guard trio.contains(h) else { return true }
             return !finalCircle.contains(p)

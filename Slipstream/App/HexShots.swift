@@ -77,7 +77,7 @@ enum HexShots {
         }
 
         // On the ground, facing the wall toward the hex this one moves on to.
-        let home = 7, onward = hx.next[7]
+        let home = hx.members(0)[0], onward = hx.next[home]
         let n = HexBoard.normal(b.side(between: home, onward)!), n3 = float3(n.x, 0, n.y)
         let start = spot(home, toward: onward, inward: 28)
         let wallPoint = float3(start.x, start.y, start.z) + n3 * (b.inradius - dot(float2(start.x, start.z) - b.centers[home], n))

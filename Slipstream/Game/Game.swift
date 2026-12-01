@@ -240,6 +240,8 @@ final class Game {
     /// Whether the next royale set up is Mech Royale (`HexRoyale.swift`): big Austin's, in the game; off for the tests
     /// that use the map, unless they ask for it.
     var royaleHexes = false
+    /// The last Mech Royale's final three on this Mac, so the next ends somewhere else (`freshHexSeed`).
+    var lastHexTrio: [Int] = []
     /// Pings and their callouts (`Comms.swift`).
     let comms = SquadComms()
 

@@ -9,7 +9,7 @@ extension HUD {
         let hot = float4(1, 0.55, 0.35, 1)
         switch hx.phase {
         case .rings:
-            let ring = "\(hx.stage == 0 ? "OUTER" : "INNER") HEX  RING \(hx.ring + 1)/3"
+            let ring = "HEX \(hx.stage + 1)/3  RING \(hx.ring + 1)/3"
             return hx.closing ? ("\(ring) CLOSING  \(left)", hot) : ("\(ring) CLOSES IN  \(left)", white)
         case .move:
             return ("WALLS DOWN  MOVE  \(left)", float4(1, 0.82, 0.3, 1))

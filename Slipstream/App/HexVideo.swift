@@ -127,7 +127,7 @@ enum HexVideo {
             print(String(format: "%@: %.1f s", title, seconds))
         }
 
-        let home = 7, onward = hx.next[7]
+        let home = hx.members(0)[0], onward = hx.next[home]
         let n2 = HexBoard.normal(b.side(between: home, onward)!), n3 = float3(n2.x, 0, n2.y)
         let start = spot(home, toward: onward, inward: 26)
         me.pos = start

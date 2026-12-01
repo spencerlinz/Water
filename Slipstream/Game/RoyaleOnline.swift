@@ -43,7 +43,7 @@ extension Game {
         let local = humans.first { $0.isLocal }
         let look = CharacterRoster.character(id: local?.characterId) ?? CharacterRoster.fallback
         setupRoyale(player: look, name: local?.name ?? "Host", size: size, players: players,
-                    seed: UInt64.random(in: 1...(UInt64.max >> 1)), skill: skill)
+                    seed: royaleHexes ? freshHexSeed(UInt64.random(in: 1...(UInt64.max >> 2))) : UInt64.random(in: 1...(UInt64.max >> 1)), skill: skill)
         var assignment: [Int: Int] = [:]
         let squadsOf = Game.placeInSquads(choices: humans.map(\.squad), room: Game.squadRoom(players: soldiers.count, size: size))
         // The host plays the first soldier: in another squad, they trade places with one of its bots.

@@ -54,6 +54,30 @@ enum HexTest {
                   b.contains(7, float2(p.x, p.z), margin: 0.29) && dot(float2(v.x, v.z), n) <= 0 && pushed > 1)
         }
 
+        // MARK: plans, for many seeds
+        print("== Where it ends, over 400 seeds ==")
+        do {
+            var trios = Set<[Int]>(), bad: [String] = [], firsts: [Int] = [], withCentre = 0
+            for seed in UInt64(1)...400 {
+                let p = HexPlan(board: b, seed: seed)
+                trios.insert(p.trio)
+                if p.trio.contains(0) { withCentre += 1 }
+                firsts.append(p.first.count)
+                let all = Set(p.first + p.second + p.trio + p.ruined)
+                func touch(_ x: Int, _ y: Int) -> Bool { b.touch(x, y) }
+                if !p.trio.allSatisfy({ x in p.trio.allSatisfy { $0 == x || touch(x, $0) } }) { bad.append("\(seed): three not touching") }
+                if !p.first.allSatisfy({ p.second.contains(p.next[$0]) && touch($0, p.next[$0]) }) { bad.append("\(seed): a first hex with no way on") }
+                if !p.second.allSatisfy({ p.trio.contains(p.next[$0]) && (p.next[$0] == $0 || touch($0, p.next[$0])) }) { bad.append("\(seed): a second hex with no way on") }
+                if !Set(p.first).isDisjoint(with: p.second) || !Set(p.first).isDisjoint(with: p.trio) { bad.append("\(seed): a hex played twice") }
+                if !p.second.allSatisfy({ s in p.first.contains { p.next[$0] == s } }) { bad.append("\(seed): a second hex nobody comes to") }
+                if all.count != 19 { bad.append("\(seed): hexes left out") }
+            }
+            check("every plan has a way on from every hex to the final three", bad.isEmpty, bad.prefix(3).joined(separator: "; "))
+            check("the end moves round the board", trios.count >= 10 && withCentre > 50 && withCentre < 350,
+                  "\(trios.count) different final threes, \(withCentre) of 400 with the middle hex")
+            check("everyone starts spread over eleven or twelve hexes", firsts.allSatisfy { $0 >= 11 }, "\(Set(firsts).sorted())")
+        }
+
         // MARK: big Austin
         print("== On Big Austin ==")
         let t0 = Date()
@@ -69,24 +93,40 @@ enum HexTest {
             check("big Austin plays Mech Royale when asked", false)
             return false
         }
+        do {
+            let kept = game.lastHexTrio
+            var last: [Int] = [], repeats = 0
+            for k in 0..<60 {
+                let s = game.freshHexSeed(UInt64(1000 + k * 7))
+                let t = HexPlan.trio(b, seed: s)
+                if t == last { repeats += 1 }
+                last = t
+                game.lastHexTrio = t
+            }
+            game.lastHexTrio = kept
+            check("never the same final three twice running", repeats == 0, "\(repeats) repeats in 60 matches")
+        }
         check("everyone in the match: always the most a match holds", game.soldiers.filter { !$0.npc }.count == HexRules.players,
               "\(game.soldiers.filter { !$0.npc }.count)")
-        check("no ship: everyone falls from high over a hex", r.shipT >= 1 && game.soldiers.allSatisfy { !$0.kit.aboard }
-              && game.soldiers.filter { !$0.npc }.allSatisfy { $0.pos.y > r.layout.dropHeight - 1 && $0.kit.hex >= 7 })
-        let squadsPer = (7...18).map { h in Set(game.soldiers.filter { !$0.npc && $0.kit.hex == h }.map(\.squad)).count }
-        check("each outer hex has three or four squads", squadsPer.allSatisfy { $0 == 3 || $0 == 4 }, "\(squadsPer)")
+        check("no ship: everyone falls from high over a hex played first", r.shipT >= 1 && game.soldiers.allSatisfy { !$0.kit.aboard }
+              && game.soldiers.filter { !$0.npc }.allSatisfy { $0.pos.y > r.layout.dropHeight - 1 && hx.isMember($0.kit.hex, stage: 0) })
+        let squadsPer = hx.members(0).map { h in Set(game.soldiers.filter { !$0.npc && $0.kit.hex == h }.map(\.squad)).count }
+        check("each first hex has three or four squads", squadsPer.allSatisfy { $0 == 3 || $0 == 4 }, "\(squadsPer)")
         check("each squad in one hex", (0..<r.squadCount).allSatisfy { sq in Set(game.soldiers.filter { $0.squad == sq }.map(\.kit.hex)).count == 1 })
 
         print("== The plan ==")
-        let into = (1...6).map { inner in (7...18).filter { hx.next[$0] == inner }.count }
-        check("each outer hex goes to an inner hex it touches, two to each", (7...18).allSatisfy { b.touch($0, hx.next[$0]) && hx.next[$0] <= 6 }
-              && into.allSatisfy { $0 == 2 }, "\(into)")
+        print("this match: first \(hx.members(0)), second \(hx.members(1)), final three \(hx.trio), bombed from the start \(hx.plan.ruined)")
+        let into = hx.members(1).map { s in hx.members(0).filter { hx.next[$0] == s }.count }
+        check("each first hex goes to a second hex it touches, each of those fed", hx.members(0).allSatisfy { b.touch($0, hx.next[$0]) && hx.isMember(hx.next[$0], stage: 1) }
+              && into.allSatisfy { $0 >= 1 && $0 <= 3 }, "\(into)")
         let trio = hx.trio
-        check("the final three touch each other, the centre among them", trio.contains(0) && trio.allSatisfy { x in trio.allSatisfy { $0 == x || b.touch(x, $0) } })
-        check("each inner hex goes to one of the final three it touches, or stays",
-              (1...6).allSatisfy { trio.contains(hx.next[$0]) && (hx.next[$0] == $0 || b.touch($0, hx.next[$0])) })
+        check("the final three touch each other", trio.allSatisfy { x in trio.allSatisfy { $0 == x || b.touch(x, $0) } })
+        check("each second hex goes to one of the final three it touches, or stays",
+              hx.members(1).allSatisfy { trio.contains(hx.next[$0]) && (hx.next[$0] == $0 || b.touch($0, hx.next[$0])) })
+        check("hexes too far to get there start bombed flat", hx.plan.ruined.allSatisfy { hx.flattened[$0] })
         var nested = true, lastBySide = true, dryEnds = 0
-        for h in 1..<19 {
+        let played = hx.members(0) + hx.members(1)
+        for h in played {
             let c = hx.circles[h]
             guard c.count == 4 else { nested = false; continue }
             for k in 1..<3 where length(c[k].c - c[k + 1].c) > c[k].r - c[k + 1].r + 0.5 { nested = false }
@@ -97,8 +137,8 @@ enum HexTest {
         }
         check("each hex's rings sit one inside the last", nested)
         check("each hex's last circle is against the side it's left by", lastBySide)
-        check("the last circles are on dry ground", dryEnds >= 16, "\(dryEnds) of 18")
-        check("the way into each next hex is just over the side, inside it", (1..<19).filter { hx.next[$0] != $0 }.allSatisfy { h in
+        check("the last circles are on dry ground", dryEnds >= played.count - 2, "\(dryEnds) of \(played.count)")
+        check("the way into each next hex is just over the side, inside it", played.filter { hx.next[$0] != $0 }.allSatisfy { h in
             hx.arrival[h].map { b.hex(at: $0.c) == hx.next[h] } == true })
         let client = HexState(board: HexBoard(playable: r.layout.playable), seed: r.seed, world: map.world, spots: r.layout.loot)
         check("a client works out the same plan from the seed", client.trio == hx.trio && client.next == hx.next && client.circles == hx.circles
@@ -114,19 +154,20 @@ enum HexTest {
         }
 
         print("== The walls ==")
-        let side = b.side(between: 7, hx.next[7])!
+        let h0 = hx.members(0)[0]
+        let side = b.side(between: h0, hx.next[h0])!
         let n = HexBoard.normal(side), n3 = float3(n.x, 0, n.y)
-        let edge = b.centers[7] + n * b.inradius
+        let edge = b.centers[h0] + n * b.inradius
         let high = float3(edge.x, 300, edge.y)
         let hit = map.world.shotCast(origin: high - n3 * 10, dir: n3, maxT: 40)
         check("a shot meets the wall", hit?.fence == true && abs((hit?.t ?? 0) - 10) < 0.5)
         check("nothing is seen through it", !map.world.lineOfSight(high - n3 * 10, high + n3 * 10) && map.world.lineOfSight(high - n3 * 10, high - n3 * 2))
         if let nav = r.nav {
-            var a = b.centers[7] + n * (b.inradius - 120), c = b.centers[7] + n * (b.inradius + 120)
+            var a = b.centers[h0] + n * (b.inradius - 120), c = b.centers[h0] + n * (b.inradius + 120)
             a += float2(-n.y, n.x) * 60
             c += float2(-n.y, n.x) * 60
             let path = nav.findPath(from: float3(a.x, 0, a.y), to: float3(c.x, 0, c.y)) ?? []
-            check("a bot's path stops at the wall", !path.isEmpty && path.allSatisfy { b.hex(at: float2($0.x, $0.z)) == 7 }, "\(path.count) points")
+            check("a bot's path stops at the wall", !path.isEmpty && path.allSatisfy { b.hex(at: float2($0.x, $0.z)) == h0 }, "\(path.count) points")
         }
         // A shot at the wall lights it up.
         let shooter = game.soldiers.first { !$0.npc }!
@@ -284,7 +325,7 @@ enum HexTest {
             game.matchOver = false
             var results: [String] = []
             var made = 0, tries = 0
-            for h in [7, 8, 11, 14, 17] {
+            for h in hx.members(0).prefix(5) {
                 let to = hx.next[h], side = b.side(between: h, to)!
                 let n = HexBoard.normal(side), along = float2(-n.y, n.x)
                 // Open ground 150 m in from the side.

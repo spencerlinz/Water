@@ -1076,8 +1076,10 @@ final class GameView: MTKView, MTKViewDelegate {
             // size chosen there (the last one or two short), the player leading the first; or solo.
             // Big Austin is Mech Royale (`HexRoyale.swift`), always with the most players a match holds.
             game.royaleHexes = game.map.id == .austin
+            let seed = UInt64(Date().timeIntervalSince1970)
             game.setupRoyale(player: character, name: playerName, size: settings.royaleSquadSize,
-                             players: game.royaleHexes ? HexRules.players : 1 + settings.royaleBots, skill: skill)
+                             players: game.royaleHexes ? HexRules.players : 1 + settings.royaleBots,
+                             seed: game.royaleHexes ? game.freshHexSeed(seed) : seed, skill: skill)
             aimAssist.reset()
             presenter.showMenuCamera = false
             screen = .playing

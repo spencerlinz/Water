@@ -889,7 +889,8 @@ static float valueNoise(float2 p) {
 
 // Mech Royale (Game/HexRoyale.swift): how far the bombers have brought down what stands at a point, 0 to 1, and the
 // ground its ruins sink toward. The hex is found by rounding the point's axial place on the board (flat sides up and
-// down in x/z). Each 40 m of a hex goes at its own moment in the half minute after the bombs begin on it, as each is hit.
+// down in x/z). The destruction sweeps across the hex from one side (its own way for each hex) over the half minute
+// after the bombs begin on it, smoothly, so a building comes down whole rather than in shards.
 static float hexRuin(float3 world, constant HexRuinUniforms &h, thread float &base) {
     base = 0.0;
     if (h.board.w < 0.5) return 0.0;
@@ -904,8 +905,14 @@ static float hexRuin(float3 world, constant HexRuinUniforms &h, thread float &ba
     float t0 = h.struck[slot / 4][slot % 4];
     if (t0 < 0.0) return 0.0;
     base = h.base[slot / 4][slot % 4];
-    float delay = 28.0 * hash21(floor(world.xz / 40.0) + float2(float(slot) * 7.0, 3.0));
-    return saturate((h.time.x - t0 - delay) / 2.5);
+    float2 centre = h.board.xy + h.board.z * float2(1.5 * float(iq), 1.7320508 * (float(ir) + 0.5 * float(iq)));
+    float a = 6.2831853 * hash21(float2(float(slot) * 3.7, 11.0));
+    float across = dot(world.xz - centre, float2(cos(a), sin(a))) / (2.0 * h.board.z) + 0.5;
+    float delay = 26.0 * saturate(across) + 3.0 * valueNoise(world.xz / 150.0);
+    // Less of it over the last 40 m to the hex's edge, so a building across the line slopes down rather than tearing.
+    float2 off = world.xz - centre;
+    float edge = h.board.z * 0.8660254 - max(abs(off.y), max(abs(dot(off, float2(0.8660254, 0.5))), abs(dot(off, float2(0.8660254, -0.5)))));
+    return saturate((h.time.x - t0 - delay) / 3.0) * smoothstep(0.0, 40.0, edge);
 }
 
 static float hexRuin(float3 world, constant FrameUniforms &frame) {
@@ -913,13 +920,13 @@ static float hexRuin(float3 world, constant FrameUniforms &frame) {
     return hexRuin(world, frame.hexRuin, base);
 }
 
-// What stood brought down: sunk toward the hex's lowest ground to a jagged fifth or so of its height (buried, on
-// higher ground).
+// What stood brought down: sunk toward the hex's lowest ground to between a tenth and a quarter of its height, varying
+// smoothly over the hex (buried, on higher ground).
 static float3 hexCollapse(float3 world, constant HexRuinUniforms &h) {
     float base;
     float ruin = hexRuin(world, h, base);
     if (ruin <= 0.0) return world;
-    float k = 0.1 + 0.18 * hash21(floor(world.xz / 9.0) + float2(5.0, 1.0));
+    float k = 0.1 + 0.15 * valueNoise(world.xz / 120.0 + float2(5.0, 1.0));
     float y = base + (world.y - base) * k;
     return float3(world.x, mix(world.y, min(world.y, y), ruin * ruin), world.z);
 }

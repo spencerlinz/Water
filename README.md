@@ -219,6 +219,11 @@ blasts, blades, a mech's guns) before your health does, and fills by itself once
 health still takes health packs. `--katana-shots <dir>` renders someone in the suit
 through each cut, from the side and in front.
 
+**Every gun's magazine is changed by hand** in first person, as the FAL's was first: the gun turned to show its well,
+the off hand takes the magazine out (the AK's rocked off its front lug, the M4's, the MP5's and the Desert Eagle's
+straight down, the M249's ammunition box unhooked from under it), down out of sight, and brings a full one up and in.
+The magazine is found in each gun's own model: the pieces of it inside a box drawn round it (`Game/PresenterReload.swift`).
+
 **The knife is drawn**: taken in hand it comes up from the hip into the ready hold over a third of a second, rather
 than appearing there. **It is in the locker** too, under the guns, with the same eight finishes (seven camouflages and
 gold) from the same packs; the finish put on it is the one in your hand and the one others see. Its finishes are kept
@@ -593,6 +598,7 @@ None of these opens a window.
 | `Slipstream --melee-shots <dir>` | The knife close up, and first- and third-person strips of a slash, with the hand from four sides; and with only the knife (`bare_*`), drawn from the hip (`bare_fp_draw_strip`, `bare_tp_draw_strip`), held ready and on guard, still, walking and slashing, with the HUD's knife panel and dot |
 | `Slipstream --edge-test` | Walks soldiers along walls, past corners and into tree trunks on Austin, fires shots at and just beside the edges, and compares where they stop with what is drawn |
 | `Slipstream --edge-shots <dir>` | The same places and runs, with the collision drawn over the picture |
+| `Slipstream --reload-shots <dir>` | Every gun's magazine change in first person (`Game/PresenterReload.swift`), as a strip of frames each, and each gun by itself with the magazine it changes pulled out below it |
 | `Slipstream --katana-shots <dir>` | Someone in the anti-mech suit with the katana on Saltline, from the side and in front: drawing it, on guard, and through each cut of both combos |
 | `Slipstream --barrel-shots <dir>` | A plain barrel on Saltline close up, shot with real rounds: standing, dented with its holes, tipping over from a FAL round high on it, on its side, rolled by a round across it; and a red barrel with two rounds in it |
 | `Slipstream --fal-shots <dir>` | The FAL from the hip, aimed, scoped, firing and reloading in first person, carried and aimed in third person, on the ground, and its scope at a buy station |

@@ -1,0 +1,178 @@
+import Foundation
+import Metal
+import simd
+
+// Every gun's magazine changed by hand in first person, as the FAL's was first (`Presenter.falReload`): the gun turned
+// to show its magazine well, the magazine itself (found in the gun's own model: the pieces of it inside a box, or a
+// part of its own) taken out by the off hand, carried down out of sight, and a full one brought up and put in.
+
+/// How one gun's magazine is changed. Weapon space throughout (x forward, y up, z right; the firing grip at 0).
+struct MagazineReload {
+    /// The gun held for it: moved (right, up, back) and turned (muzzle up, top over to the right, muzzle round to the
+    /// left), as `Presenter.falReloadPose`.
+    let pose: [Float]
+    /// What of the model is the magazine: every piece of it wholly inside this box.
+    let box: AABB
+    /// Where it turns about: a magazine rocked in and out (the AK's), its front lug; one that goes straight, its top.
+    let pivot: float3
+    /// How far it is rocked forward to come free and back to go home (radians); none for one that goes straight.
+    let rock: Float
+    /// The way it comes out: down its own length (a curved one's, forward of straight down).
+    let out: float3
+    /// Where the off hand takes it, as it sits in the gun; the hand's fingers' and thumb's ways.
+    let grip: float3
+    let fingers: float3
+    let thumb: float3
+
+    /// The gun's, if its magazine is changed by hand.
+    static func of(_ kind: WeaponKind) -> MagazineReload? { table[kind] }
+
+    static let table: [WeaponKind: MagazineReload] = [
+        // Rocked forward off its front lug and pulled away, a full one hooked on by its lug and rocked back to click.
+        .rifle: MagazineReload(pose: [-0.06, 0.035, 0.04, 0.12, 0.3, 0.7],
+                               box: AABB(min: float3(0.108, -0.115, -0.02), max: float3(0.26, 0.08, 0.02)),
+                               pivot: float3(0.168, 0.072, 0), rock: 0.5, out: normalize(float3(0.06, -1, 0)),
+                               grip: float3(0.2, -0.015, 0), fingers: float3(0.96, -0.05, 0.28), thumb: float3(0.05, 1, 0)),
+        // Straight down out of the well when the button is pressed, a full one pushed straight up and slapped home.
+        .carbine: MagazineReload(pose: [-0.05, 0.03, 0.04, 0.1, 0.32, 0.6],
+                                 box: AABB(min: float3(0.105, -0.11, -0.0125), max: float3(0.2, 0.085, 0.0105)),
+                                 pivot: float3(0.146, 0.081, -0.0024), rock: 0, out: normalize(float3(0.05, -1, 0)),
+                                 grip: float3(0.158, -0.02, -0.0024), fingers: float3(0.96, -0.05, 0.28), thumb: float3(0.05, 1, 0)),
+        // The MP5's curved one, down its curve and back up it.
+        .smg: MagazineReload(pose: [-0.05, 0.03, 0.04, 0.1, 0.32, 0.6],
+                             box: AABB(min: float3(0.09, -0.14, -0.016), max: float3(0.178, 0.04, 0.016)),
+                             pivot: float3(0.112, 0.035, 0), rock: 0, out: normalize(float3(0.145, -1, 0)),
+                             grip: float3(0.13, -0.05, 0), fingers: float3(0.96, -0.05, 0.28), thumb: float3(0.05, 1, 0)),
+        // The SAW's ammunition box, unhooked from under it and a full one hung on.
+        .machineGun: MagazineReload(pose: [-0.05, 0.04, 0.05, 0.08, 0.38, 0.5],
+                                    box: AABB(min: float3(0.085, -0.115, -0.1), max: float3(0.245, 0.035, 0.036)),
+                                    pivot: float3(0.164, 0.035, -0.03), rock: 0, out: float3(0, -1, 0),
+                                    grip: float3(0.164, -0.04, -0.098), fingers: float3(1, 0, 0), thumb: float3(0, 1, 0)),
+        // The Desert Eagle's, out of the bottom of its grip and a full one pushed up into it by the heel of the hand.
+        .heavyPistol: MagazineReload(pose: [-0.03, 0.05, 0.03, 0.3, 0.35, 0.25],
+                                     box: AABB(min: float3(-0.032, -0.06, -0.0125), max: float3(0.038, 0.08, 0.0125)),
+                                     pivot: float3(0.016, 0.078, 0), rock: 0, out: normalize(float3(-0.12, -1, 0)),
+                                     grip: float3(0.0, -0.062, 0), fingers: float3(1, 0.1, 0), thumb: float3(0, 0, 1)),
+    ]
+
+    /// From 0 (the reload starts) to 1: where the magazine is, as a move in weapon space, and how far the off hand has
+    /// gone from its hold to the magazine. The hand goes to it; it is freed (rocked forward, or let drop a little) and
+    /// pulled down and away to the left; the hand goes down out of sight and comes back with a full one, up from below
+    /// already on its way in; it goes in (hooked on and rocked back, or pushed straight up) and home; the hand goes back.
+    func at(_ t: Float) -> (magazine: float4x4, hand: Float) {
+        let free = smoothstep(0.13, 0.22, t)
+        let drop = smoothstep(0.2, 0.36, t)
+        let rise = smoothstep(0.5, 0.66, t)
+        let seat = smoothstep(0.64, 0.8, t)
+        let home = smoothstep(0.74, 0.83, t)
+        // Down and away to the left, out of sight.
+        let away = out * 0.3 + float3(0.01, 0, -0.15)
+        var angle: Float = 0
+        var shift = float3.zero
+        if t < 0.43 {
+            angle = rock * (0.72 * free + drop)
+            shift = out * 0.03 * free + away * drop * drop
+        } else {
+            angle = rock * (0.76 * (1 - home) + 0.9 * (1 - rise))
+            shift = out * 0.03 * (1 - seat) + away * (1 - rise) * (1 - rise)
+        }
+        let m = float4x4(translation: pivot + shift) * float4x4(rotationZ: angle) * float4x4(translation: -pivot)
+        let hand = smoothstep(0.03, 0.13, t) * (1 - smoothstep(0.84, 0.95, t))
+        return (m, hand)
+    }
+}
+
+extension Presenter {
+    /// A gun model cut in two on its own buffers, for its magazine change: the rest of it, and its magazine (the FAL's
+    /// is a part of its own; the others' the pieces of the model inside `MagazineReload.box`). Worked out once a model.
+    func magazineParts(_ model: Model, _ w: WeaponDef) -> (body: Model, magazine: Model)? {
+        let key = ObjectIdentifier(model)
+        if let made = magazineSplits[key] { return made }
+        let made: (body: Model, magazine: Model)?
+        if w.kind == .fal {
+            guard model.submeshes.count == 2 else { return nil }
+            made = (Model(name: model.name + "@body", vertexBuffer: model.vertexBuffer, indexBuffer: model.indexBuffer,
+                          submeshes: [model.submeshes[0]], bounds: model.bounds),
+                    Model(name: model.name + "@magazine", vertexBuffer: model.vertexBuffer, indexBuffer: model.indexBuffer,
+                          submeshes: [model.submeshes[1]], bounds: model.bounds))
+        } else if let r = MagazineReload.of(w.kind) {
+            made = Presenter.split(model, inside: r.box, align: w.align)
+        } else {
+            made = nil
+        }
+        magazineSplits[key] = made
+        return made
+    }
+
+    /// The pieces of a model (triangles joined by shared corners) wholly inside `box`, in the space `align` takes the
+    /// model to, as a model of their own; and the rest. Nil if there are none.
+    static func split(_ model: Model, inside box: AABB, align: float4x4) -> (body: Model, magazine: Model)? {
+        let count = model.vertexBuffer.length / MemoryLayout<Vertex>.stride
+        let verts = model.vertexBuffer.contents().bindMemory(to: Vertex.self, capacity: count)
+        let indexCount = model.indexBuffer.length / 4
+        let indices = model.indexBuffer.contents().bindMemory(to: UInt32.self, capacity: indexCount)
+        // Corners at the same place are one corner (a piece's seams split its points).
+        var welded: [SIMD3<Int32>: Int32] = [:]
+        var corner = [Int32](repeating: 0, count: count)
+        var points: [float3] = []
+        for i in 0..<count {
+            let p = align.transformPoint(float3(verts[i].px, verts[i].py, verts[i].pz))
+            let q = SIMD3<Int32>(Int32((p.x * 1e5).rounded()), Int32((p.y * 1e5).rounded()), Int32((p.z * 1e5).rounded()))
+            if let k = welded[q] {
+                corner[i] = k
+            } else {
+                corner[i] = Int32(points.count)
+                welded[q] = Int32(points.count)
+                points.append(p)
+            }
+        }
+        var parent = Array(0..<points.count)
+        func find(_ a: Int) -> Int {
+            var a = a
+            while parent[a] != a {
+                parent[a] = parent[parent[a]]
+                a = parent[a]
+            }
+            return a
+        }
+        var t = 0
+        while t + 2 < indexCount {
+            let a = find(Int(corner[Int(indices[t])]))
+            for k in 1...2 {
+                let b = find(Int(corner[Int(indices[t + k])]))
+                if a != b { parent[b] = a }
+            }
+            t += 3
+        }
+        var low: [Int: float3] = [:], high: [Int: float3] = [:]
+        for (i, p) in points.enumerated() {
+            let r = find(i)
+            low[r] = simd_min(low[r] ?? p, p)
+            high[r] = simd_max(high[r] ?? p, p)
+        }
+        let lo = box.min - 0.002, hi = box.max + 0.002
+        func inBox(_ r: Int) -> Bool {
+            let a = low[r]!, b = high[r]!
+            return a.x >= lo.x && a.y >= lo.y && a.z >= lo.z && b.x <= hi.x && b.y <= hi.y && b.z <= hi.z
+        }
+        var bodyIndices: [UInt32] = [], magIndices: [UInt32] = []
+        var bodySubs: [Submesh] = [], magSubs: [Submesh] = []
+        for sub in model.submeshes {
+            let b0 = bodyIndices.count, m0 = magIndices.count
+            var t = sub.indexStart
+            while t + 2 < sub.indexStart + sub.indexCount {
+                let tri = [indices[t], indices[t + 1], indices[t + 2]]
+                if inBox(find(Int(corner[Int(tri[0])]))) { magIndices += tri } else { bodyIndices += tri }
+                t += 3
+            }
+            if bodyIndices.count > b0 { bodySubs.append(Submesh(indexStart: b0, indexCount: bodyIndices.count - b0, material: sub.material)) }
+            if magIndices.count > m0 { magSubs.append(Submesh(indexStart: m0, indexCount: magIndices.count - m0, material: sub.material)) }
+        }
+        guard !magIndices.isEmpty, !bodyIndices.isEmpty else { return nil }
+        let device = model.indexBuffer.device
+        let bib = device.makeBuffer(bytes: bodyIndices, length: bodyIndices.count * 4, options: .storageModeShared)!
+        let mib = device.makeBuffer(bytes: magIndices, length: magIndices.count * 4, options: .storageModeShared)!
+        return (Model(name: model.name + "@body", vertexBuffer: model.vertexBuffer, indexBuffer: bib, submeshes: bodySubs, bounds: model.bounds),
+                Model(name: model.name + "@magazine", vertexBuffer: model.vertexBuffer, indexBuffer: mib, submeshes: magSubs, bounds: model.bounds))
+    }
+}

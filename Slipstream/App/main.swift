@@ -72,6 +72,10 @@ if let i = arguments.firstIndex(of: "--pixel-report"), i + 1 < arguments.count {
     PixelReport.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--reload-shots"), i + 1 < arguments.count {
+    ReloadShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--katana-shots"), i + 1 < arguments.count {
     KatanaShots.run(directory: arguments[i + 1])
     exit(0)

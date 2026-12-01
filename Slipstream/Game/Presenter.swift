@@ -1522,20 +1522,8 @@ final class Presenter {
     }
     private var foldedIrons: [ObjectIdentifier: Model] = [:]
 
-    /// A gun model whose magazine is a material of its own (the FAL's: `Tools/build_fal.py`), as two models on the same
-    /// buffers: the gun without its magazine, and the magazine.
-    func magazineParts(_ model: Model) -> (body: Model, magazine: Model)? {
-        let key = ObjectIdentifier(model)
-        if let made = magazineSplits[key] { return made }
-        guard model.submeshes.count == 2 else { return nil }
-        let body = Model(name: model.name + "@body", vertexBuffer: model.vertexBuffer, indexBuffer: model.indexBuffer,
-                         submeshes: [model.submeshes[0]], bounds: model.bounds)
-        let magazine = Model(name: model.name + "@magazine", vertexBuffer: model.vertexBuffer, indexBuffer: model.indexBuffer,
-                             submeshes: [model.submeshes[1]], bounds: model.bounds)
-        magazineSplits[key] = (body, magazine)
-        return (body, magazine)
-    }
-    private var magazineSplits: [ObjectIdentifier: (body: Model, magazine: Model)] = [:]
+    /// Each gun model cut for its magazine change (`magazineParts`, `PresenterReload.swift`), or nil where it can't be.
+    var magazineSplits: [ObjectIdentifier: (body: Model, magazine: Model)?] = [:]
 
     /// A left hand closed in a shape, worked out once.
     private func closedHand(_ shape: WeaponDef.HandShape) -> [(joint: Int, q: simd_quatf)] {
@@ -2457,8 +2445,9 @@ final class Presenter {
         var yawTilt = lerp(w.viewYaw, 0, e) + sway.x.x * still + kickTurn.x.x * kickTilt
         var pitchTilt = lerp(w.viewPitch, adsPitch, e) + (sway.x.y + breath * 0.004 - landing * 0.03) * still + kickTurn.x.y * kickTilt
         var rollTilt = (bobRoll + strafeRoll * 0.07 + sway.x.z) * still + kickTurn.x.z * 0.6 * kickTilt
-        // Reload: lower and tilt the weapon, draw: raise from below. The FAL is turned over toward the eye instead, its
-        // magazine well in view, and its magazine is changed by hand (`falReload`).
+        // Reload: the gun turned over toward the eye, its magazine well in view, and its magazine changed by hand (the
+        // FAL's `falReload`, every other's `MagazineReload`); a gun with none to change is lowered and tilted. Draw:
+        // raised from below.
         var magazineMove: float4x4?
         var magazineHand: Float = 0
         if s.reloadT > 0 {
@@ -2474,6 +2463,14 @@ final class Presenter {
                 let r = Presenter.falReload(t)
                 magazineMove = r.magazine
                 magazineHand = r.hand
+            } else if let r = MagazineReload.of(w.kind) {
+                off += float3(r.pose[0], r.pose[1], r.pose[2]) * k
+                pitchTilt += r.pose[3] * k
+                rollTilt += r.pose[4] * k
+                yawTilt += r.pose[5] * k
+                let m = r.at(t)
+                magazineMove = m.magazine
+                magazineHand = m.hand
             } else {
                 off.y -= 0.07 * k
                 off.x -= 0.04 * k
@@ -2542,7 +2539,7 @@ final class Presenter {
         let model = w.kind == .frag ? held.model : fitted(held.model, w, mods)
         if bare {
             // No gun.
-        } else if let move = magazineMove, let parts = magazineParts(model) {
+        } else if let move = magazineMove, let parts = magazineParts(model, w) {
             // The magazine on its own way, out and in, the gun without it.
             f.vmItems.append(DrawItem(model: parts.body, matrix: gunWorld * held.align, baked: baked))
             f.vmItems.append(DrawItem(model: parts.magazine, matrix: gunWorld * move * held.align, baked: baked))
@@ -2568,9 +2565,13 @@ final class Presenter {
         // A handgun at eye level is held out with the wrists cocked up a little, so the forearms come up to it from below
         // rather than running straight back along the line of sight into the eye.
         // Changing the FAL's magazine, the off hand leaves the handguard and takes the magazine by its front.
-        let magazineHold = magazineMove.map { m in
-            (hold: WeaponDef.Hold(center: m.transformPoint(Presenter.falMagazineGrip), fingers: m.transformDir(float3(0.96, -0.05, 0.28)),
-                                  thumb: m.transformDir(float3(0.05, 1, 0)), shape: .onThickGrip), weight: magazineHand)
+        let magazineHold = magazineMove.map { m -> (hold: WeaponDef.Hold, weight: Float) in
+            if let r = MagazineReload.of(w.kind) {
+                return (WeaponDef.Hold(center: m.transformPoint(r.grip), fingers: m.transformDir(r.fingers), thumb: m.transformDir(r.thumb),
+                                       shape: .onThickGrip), magazineHand)
+            }
+            return (WeaponDef.Hold(center: m.transformPoint(Presenter.falMagazineGrip), fingers: m.transformDir(float3(0.96, -0.05, 0.28)),
+                                   thumb: m.transformDir(float3(0.05, 1, 0)), shape: .onThickGrip), magazineHand)
         }
         if bare {
             guardArm(wrist: KnifeSlash.viewGuard, pole: KnifeSlash.guardPole, aim: rigRoot.inverse * cam, pose: &vmPose, globals: &vmGlobals)

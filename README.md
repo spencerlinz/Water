@@ -220,6 +220,10 @@ mech is dropped with. What it has instead:
   let go, it glides slowly down; Crouch dives. It flies at 22 m/s, up to 60 m over the ground under it. Seven seconds
   of being up and the fuel is gone: the thrusters cut and it drops. The fuel fills again on the ground, in 8 s from
   empty. It can't be climbed out of in the air.
+- **Moves in the air.** Q and E (LB and RB on a controller) throw it into a barrel roll to the left or the right:
+  about 14 m sideways in 0.6 s, turned right over, for a tenth of its fuel, to dodge a laser or rockets. Jump twice
+  quickly to hover: it holds its height and hardly drifts, for a steady shot; Jump again flies on, Crouch drops out of
+  it. Bots in one roll out of the way when they're hurt up there.
 - **Its rifle charges for two seconds before each shot.** Fire starts the charge; a red laser runs from the rifle to
   where the shot will land, for everyone to see, pulsing faster as the charge runs out, with a ring on the ground the
   size of the blast. Anyone on foot the laser falls by sees TARGETED - MOVE! The shot lands where the laser is at the

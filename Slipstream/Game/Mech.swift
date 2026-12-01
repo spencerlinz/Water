@@ -306,6 +306,17 @@ final class Mech {
     var flap: Float = 0
     var jetT: Float = 0
     var laserEnd: float3?
+    // Its moves in the air: how far through a barrel roll it is (seconds, 0 for none) and which way (-1 left, 1 right),
+    // and how soon it may roll again; whether it hovers, and for drawing, how far it has settled into it; and the time
+    // since Jump was last pressed (for a double tap).
+    var rollT: Float = 0
+    var rollDir: Float = 1
+    var rollWait: Float = 0
+    var hover = false
+    var hoverK: Float = 0
+    var jumpTapT: Float = 9
+    /// On a client: whether the host's last word was that it was rolling.
+    var rollHeard = false
 
     init(id: Int, owner: Int, squad: Int, at p: float3, yaw: Float, kind: Kind = .standard) {
         self.id = id
@@ -363,7 +374,7 @@ final class Mech {
         // under it, it leans on into the flight, one knee drawn up and its toes pointed (`MechSylvara.swift`).
         let above = isSylvara ? base.y - ground(base) : 0
         let airborne = isSylvara && (aloft || above > 0.8)
-        let fly = isSylvara ? saturate(wings) * saturate(above / (2 * Mech.size)) : 0
+        let fly = isSylvara ? saturate(wings) * saturate(above / (2 * Mech.size)) * (1 - 0.75 * saturate(hoverK)) : 0
         let moving = airborne ? 0 : saturate(speed / sp.walkSpeed)
         // Forward or back along the legs, to step that way.
         let along = dot(float2(vel.x, vel.z), float2(fwd.x, fwd.z))
@@ -424,7 +435,10 @@ final class Mech {
         let aimPitch = simd_clamp(pitch + 0.06 * moving, -0.95, 0.7) + (Mech.flyLean + Mech.flyHips) * fly
         p.armR = p.torso * float4x4(translation: sp.shoulder) * float4x4(rotationX: aimPitch)
         p.armL = p.torso * float4x4(translation: sp.shoulder * float3(-1, 1, 1)) * float4x4(rotationY: cut.sweep) * float4x4(rotationX: aimPitch + cut.raise)
-        if isSylvara { sylvaraWings(&p) }
+        if isSylvara {
+            sylvaraWings(&p)
+            if rollT > 0 { sylvaraRoll(&p) }
+        }
         return p
     }
 
@@ -733,6 +747,8 @@ extension Game {
                 m.spin = Swift.max(0, m.spin - dt * 2)
                 m.aloft = false
                 m.thrust = false
+                m.hover = false
+                m.rollT = 0
                 m.chargeT = 0
                 let g = mechGround(m.pos)
                 if g < m.pos.y - 0.02 {

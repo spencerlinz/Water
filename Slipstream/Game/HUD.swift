@@ -16,6 +16,8 @@ final class HUD {
     var showScoreboard = false
     /// The name of the input for an action on the device being used, for on-screen prompts.
     var inputName: (GameAction) -> String = { _ in "?" }
+    /// Whether a controller is what's being played with (for prompts that use different inputs on one).
+    var usingController: () -> Bool = { false }
     /// Highlights a row in the buy menu when it is being driven by a controller; nil with a keyboard.
     var spectate = SpectateStatus()
     /// The picture of a character's portrait, for the cards between rounds.

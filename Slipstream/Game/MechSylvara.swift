@@ -34,6 +34,16 @@ extension Mech {
     static let flySpeed: Float = 22
     static let flyAccel: Float = 16
     static let ceiling: Float = 60
+    // Moves in the air. A barrel roll to either side (swap and Use: Q and E, the bumpers on a controller): it throws it
+    // sideways at up to this speed, easing off, over this long (about fourteen metres), for this much of a tank of fuel,
+    // and then it can't roll again for a moment. Hovering (Jump twice, quickly): it holds its height, drifting no faster
+    // than this, for a steady shot; fuel burns as it does flying.
+    static let rollTime: Float = 0.6
+    static let rollSpeed: Float = 36
+    static let rollFuel: Float = 0.1
+    static let rollRest: Float = 0.35
+    static let doubleTap: Float = 0.3
+    static let hoverDrift: Float = 5
     // The rifle: seconds of charge, seconds before it charges again, how far it reaches, the blast (five yards across),
     // and what it does to soldiers anywhere in it and to a mech.
     static let chargeTime: Float = 2
@@ -76,6 +86,28 @@ extension Mech {
             let s: Float = i == 0 ? 1 : -1
             p.wing[i] = p.torso * float4x4(translation: Mech.sylvaraWingRoot * float3(s, 1, 1))
                 * float4x4(rotationY: -s * Mech.wingSweep * fold) * float4x4(rotationZ: -s * (Mech.wingDroop * fold - beat))
+        }
+    }
+
+    /// A barrel roll, as posed: the whole of it turned once round the way it faces, about its middle, easing in and out.
+    func sylvaraRoll(_ p: inout Pose) {
+        let t = saturate(rollT / Mech.rollTime)
+        let turn = rollDir * 2 * .pi * t * t * (3 - 2 * t)
+        let c = shownPos + float3(0, spec.hipHeight + spec.waist, 0)
+        let r = float4x4(translation: c) * float4x4(rotationY: yaw) * float4x4(rotationZ: -turn) * float4x4(rotationY: -yaw)
+            * float4x4(translation: -c)
+        p.pelvis = r * p.pelvis
+        p.torso = r * p.torso
+        p.armR = r * p.armR
+        p.armL = r * p.armL
+        for i in 0..<2 {
+            p.thigh[i] = r * p.thigh[i]
+            p.shin[i] = r * p.shin[i]
+            p.foot[i] = r * p.foot[i]
+            p.wing[i] = r * p.wing[i]
+            p.hip[i] = r.transformPoint(p.hip[i])
+            p.knee[i] = r.transformPoint(p.knee[i])
+            p.ankle[i] = r.transformPoint(p.ankle[i])
         }
     }
 
@@ -126,17 +158,26 @@ extension Game {
     // MARK: flight
 
     /// Its pilot's input in the air: Jump lifts it off (with fuel enough) and, held, climbs; let go, it glides down,
-    /// faster on Crouch; it flies where they steer. Sets its velocity, all three ways. On the host.
+    /// faster on Crouch; it flies where they steer. Jump twice quickly hovers (once more, or Crouch, and it flies on);
+    /// swap and Use roll it to the left and the right. Sets its velocity, all three ways. On the host.
     func sylvaraFlight(_ s: Soldier, _ m: Mech, cmd: UserCmd, wish: float2, running: Bool, ready: Bool, dt: Float) {
         let sp = m.spec
         let g = mechGround(m.pos)
         let height = m.pos.y - g
-        if !m.aloft && ready && cmd.jump && !s.motion.jumpHeld && m.fuel >= Mech.takeoffFuel {
+        let tap = cmd.jump && !s.motion.jumpHeld && ready
+        m.jumpTapT += dt
+        if !m.aloft && tap && m.fuel >= Mech.takeoffFuel {
             m.aloft = true
             m.vel.y = Swift.max(m.vel.y, 4)
             onSound?(.mechDash(m.pos + float3(0, Mech.size * 2, 0), own: s === player))
             m.jetT = 0
+            m.jumpTapT = 0
+        } else if m.aloft && tap {
+            // A second press soon after the first hovers; a press while hovering flies on.
+            m.hover = !m.hover && m.jumpTapT < Mech.doubleTap
+            m.jumpTapT = 0
         }
+        if cmd.crouch { m.hover = false }
         if m.aloft {
             m.fuel -= dt / Mech.flightTime
             if m.fuel <= 0 {
@@ -146,21 +187,43 @@ extension Game {
                 onSound?(.vent(m.pos + float3(0, sp.hipHeight + sp.waist, 0)))
             }
         }
-        m.thrust = m.aloft && cmd.jump
-        // Across: flying, as fast as it flies; falling with nothing holding it up, it keeps going as it was.
+        if !m.aloft { m.hover = false }
+        m.thrust = m.aloft && (cmd.jump || m.hover)
+        // A barrel roll, in the air, with the fuel for it.
+        m.rollWait = Swift.max(0, m.rollWait - dt)
+        if m.aloft && cmd.roll != 0 && m.rollT <= 0 && m.rollWait <= 0 && m.fuel > Mech.rollFuel {
+            m.rollT = 1e-4
+            m.rollDir = cmd.roll < 0 ? -1 : 1
+            m.fuel -= Mech.rollFuel
+            onSound?(.mechDash(m.pos + float3(0, Mech.size * 2, 0), own: s === player))
+        }
+        // Across: flying, as fast as it flies (hovering, hardly at all); falling with nothing holding it up, it keeps
+        // going as it was.
         let onGround = height < 0.05
         var v = float2(m.vel.x, m.vel.z)
         if m.aloft || onGround {
-            let target = wish * (m.aloft ? Mech.flySpeed : running ? sp.runSpeed : sp.walkSpeed) * (ready ? 1 : 0)
+            let fly = m.hover ? Mech.hoverDrift : Mech.flySpeed
+            let target = wish * (m.aloft ? fly : running ? sp.runSpeed : sp.walkSpeed) * (ready ? 1 : 0)
             let dv = target - v
             let most = (m.aloft ? Mech.flyAccel : sp.accel) * dt
             v += length(dv) > most ? normalize(dv) * most : dv
         }
+        if m.rollT > 0 {
+            // Thrown to the side, easing off through the roll.
+            let side = float2(cos(m.yaw), -sin(m.yaw)) * m.rollDir
+            let f = m.rollT / Mech.rollTime
+            v += side * (Mech.rollSpeed * (1 - f * f) - dot(v, side))
+            m.rollT += dt
+            if m.rollT >= Mech.rollTime {
+                m.rollT = 0
+                m.rollWait = Mech.rollRest
+            }
+        }
         m.vel.x = v.x
         m.vel.z = v.y
         guard m.aloft else { return }
-        // Up and down.
-        var want: Float = cmd.jump ? Mech.climbSpeed : cmd.crouch ? -Mech.diveSpeed : -Mech.glideSink
+        // Up and down: hovering, held where it is.
+        var want: Float = m.hover ? 0 : cmd.jump ? Mech.climbSpeed : cmd.crouch ? -Mech.diveSpeed : -Mech.glideSink
         if height > Mech.ceiling { want = Swift.min(want, 0) }
         let dv = want - m.vel.y
         m.vel.y += simd_clamp(dv, -Mech.climbAccel * dt, Mech.climbAccel * dt)
@@ -168,6 +231,8 @@ extension Game {
         if onGround && !cmd.jump && m.vel.y <= 0 {
             m.aloft = false
             m.thrust = false
+            m.hover = false
+            m.rollT = 0
             m.vel.y = 0
         }
     }
@@ -202,6 +267,7 @@ extension Game {
     /// they lift it; and where the laser falls while it charges.
     func sylvaraEffects(_ m: Mech, dt: Float) {
         m.wings += ((m.aloft ? 1 : 0) - m.wings) * Swift.min(1, dt * 3.5)
+        m.hoverK += ((m.aloft && m.hover ? 1 : 0) - m.hoverK) * Swift.min(1, dt * 4)
         m.flap += dt * (m.thrust ? 6 : 2.2)
         if m.flap > 1000 { m.flap -= 2 * .pi * 159 }
         if m.aloft && m.thrust {

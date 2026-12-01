@@ -110,6 +110,7 @@ extension Game {
             x.dropT = m.dropT
             x.stride = m.stride
             x.flags = (m.firing ? 1 : 0) | (m.overheated ? 2 : 0) | (m.punchSide == 1 ? 4 : 0) | (m.aloft ? 8 : 0) | (m.thrust ? 16 : 0)
+                | (m.rollT > 0 ? 32 : 0) | (m.rollDir > 0 ? 64 : 0) | (m.hover ? 128 : 0)
             x.kind = m.kind.rawValue
             // SYLVARA's charge and fuel go where the ANVIL's vent and heat do.
             x.vent = UInt8(clamping: Int(((m.isSylvara ? m.chargeT : m.venting) * 50).rounded(.up)))
@@ -158,6 +159,14 @@ extension Game {
             if m.isSylvara {
                 m.aloft = n.flags & 8 != 0
                 m.thrust = n.flags & 16 != 0
+                m.hover = n.flags & 128 != 0
+                // A roll the host has begun plays through here (`clientStepMechs`), once, as the host's begins.
+                let rolling = n.flags & 32 != 0
+                if rolling && !m.rollHeard {
+                    m.rollT = 1e-4
+                    m.rollDir = n.flags & 64 != 0 ? 1 : -1
+                }
+                m.rollHeard = rolling
                 m.fuel = Float(n.heat) / 255
                 // The charge runs on here from where the host has it; a new one is heard starting.
                 let charge = Float(n.vent) / 50
@@ -199,6 +208,7 @@ extension Game {
             }
             if m.isSylvara {
                 if m.chargeT > 0 { m.chargeT = Swift.min(m.chargeT + dt, Mech.chargeTime - 0.001) }
+                if m.rollT > 0 { m.rollT = m.rollT + dt < Mech.rollTime ? m.rollT + dt : 0 }
                 m.rocketCool = Swift.max(0, m.rocketCool - dt)
                 sylvaraEffects(m, dt: dt)
             }

@@ -239,6 +239,8 @@ final class GameView: MTKView, MTKViewDelegate {
     /// The knife key, for the next command.
     private var meleePressed = false
     private var katanaPressed = false
+    /// Flying SYLVARA's barrel roll, for the next command: -1 left, 1 right.
+    private var rollRequest = 0
     private var mouseUI = float2.zero
     private var clicked = false
     private var fpsAccum: Float = 0
@@ -371,6 +373,7 @@ final class GameView: MTKView, MTKViewDelegate {
         hud.inputName = { [unowned self] action in
             InputCode.label(self.usingController ? self.controls.padCode(action) : self.controls.keyboardCode(action))
         }
+        hud.usingController = { [unowned self] in self.usingController }
         // Where the camera is, for markers and name tags in the world, and the ping wheel (`HUDComms.swift`).
         hud.comms.camera = renderFrameData
         hud.comms.pingInput = pingInput
@@ -550,6 +553,15 @@ final class GameView: MTKView, MTKViewDelegate {
         if game.isRoyale, let n = [kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8].firstIndex(of: Int(code)) {
             healRequest = n
             return
+        }
+        // Flying SYLVARA: swap (Q, Y) and the knife (LB) roll it to the left, Use (E, RB) to the right. Up there there is
+        // nothing to swap, cut or climb out of.
+        if game.player.alive, let m = game.mech(piloting: game.player), m.isSylvara, m.aloft {
+            switch action {
+            case .swap, .melee: rollRequest = -1; return
+            case .use: rollRequest = 1; return
+            default: break
+            }
         }
         switch action {
         case .reload: reloadPressed = true
@@ -1220,6 +1232,8 @@ final class GameView: MTKView, MTKViewDelegate {
         meleePressed = false
         cmd.katana = katanaPressed
         katanaPressed = false
+        cmd.roll = rollRequest
+        rollRequest = 0
         lastPlayerCmd = cmd
         return cmd
     }

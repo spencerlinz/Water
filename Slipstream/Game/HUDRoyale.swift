@@ -520,8 +520,17 @@ extension HUD {
             slot(1, .cannon, inputName(.fire), rifle, fill, false)
             let scoped = game.player?.scoped == true
             ui.text("\(inputName(.scope))  \(scoped ? "ZOOM 4x" : "ZOOM")", x + 14 + 2 * slotW, y + 50, size: 13, color: float4(1, 1, 1, 0.8))
-            ui.text("\(inputName(.jump)) LIFT OFF, HOLD TO CLIMB    \(inputName(.crouch)) DIVE    \(inputName(.sprint)) RUN    \(inputName(.use)) CLIMB OUT (ON THE GROUND)",
-                    W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
+            if m.aloft {
+                // In the air: the rolls (on a controller, the bumpers), hovering, and down.
+                let left = inputName(usingController() ? .melee : .swap)
+                let jump = inputName(.jump)
+                let hover = m.hover ? "HOVERING  -  \(jump) CLIMB" : "\(jump) TWICE HOVER    \(jump) HOLD TO CLIMB"
+                ui.text("\(left) / \(inputName(.use)) ROLL    \(hover)    \(inputName(.crouch)) DIVE",
+                        W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
+            } else {
+                ui.text("\(inputName(.jump)) LIFT OFF, HOLD TO CLIMB    \(inputName(.crouch)) DIVE    \(inputName(.sprint)) RUN    \(inputName(.use)) CLIMB OUT (ON THE GROUND)",
+                        W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
+            }
             drawSylvaraCharge(ui, m)
             if m.embarkT < 1 {
                 ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)

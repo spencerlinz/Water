@@ -508,6 +508,8 @@ struct UserCmd {
     var katana = false
     /// In the anti-mech suit with the katana out: on guard (the sights key, right click, held). See `Katana.swift`.
     var katanaGuard = false
+    /// Flying SYLVARA: a barrel roll to the left (-1) or the right (1), pressed (`MechSylvara.swift`).
+    var roll = 0
     /// Not input: the push toward someone a slash gave while this command was played, kept so the client's prediction
     /// replays it (`Game.replayMove`). Never sent.
     var lunge: float3? = nil

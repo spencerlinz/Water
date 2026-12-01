@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 54
+    static let version: UInt8 = 55
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -181,6 +181,9 @@ struct NetCommand: Equatable {
         static let katana = Buttons(rawValue: 2048)
         /// The katana on guard (`Katana.swift`), held.
         static let katanaGuard = Buttons(rawValue: 4096)
+        /// Flying SYLVARA's barrel roll (`MechSylvara.swift`), to the left or the right, pressed.
+        static let rollLeft = Buttons(rawValue: 1 << 13)
+        static let rollRight = Buttons(rawValue: 1 << 15)
     }
 
     var seq: UInt32 = 0
@@ -1355,7 +1358,8 @@ struct MechNet: Equatable {
     var health: UInt16 = 0
     var dropT: Float = 0
     var stride: Float = 0
-    /// 1 firing (SYLVARA: charging), 2 too hot; 8 SYLVARA held up by its thrusters, 16 climbing.
+    /// 1 firing (SYLVARA: charging), 2 too hot; 8 SYLVARA held up by its thrusters, 16 climbing, 32 rolling (64: to the
+    /// right), 128 hovering.
     var flags: UInt8 = 0
     /// Dashes in hundredths, heat and the climb in from 0 to 255, the rockets' reload in twentieths of a second.
     var dashes: UInt8 = 0

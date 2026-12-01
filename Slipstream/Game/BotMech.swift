@@ -47,8 +47,9 @@ struct MechMind {
     /// SYLVARA: how long to hold Jump yet (climbing), and until it may take off again.
     var flyT: Float = 0
     var flyPause: Float = 0
-    /// SYLVARA: the aim it had when its charge began, held through the charge.
+    /// SYLVARA: the aim it had when its charge began, held through the charge; and until it may roll out of the way again.
     var chargeAim: float2?
+    var dodgeT: Float = 0
     /// The yaw and pitch that were on whoever it's fighting last step (`trackedID`), to swing its aim with them.
     var tracked: float2?
     var trackedID = -1
@@ -72,6 +73,7 @@ extension BotBrain {
         mind.shopPause -= dt
         mind.flyT -= dt
         mind.flyPause -= dt
+        mind.dodgeT -= dt
         royaleMind.hurt -= dt
         let guns = m.features.contains(.cannon) || m.features.contains(.rockets)
         let sword = m.features.contains(.sword)
@@ -273,6 +275,11 @@ extension BotBrain {
                 if royaleMind.hurt > 2.5 && !m.aloft && m.fuel > 0.6 && mind.flyPause <= 0 {
                     mind.flyT = randf(1.2, 2.2)
                     mind.flyPause = randf(8, 14)
+                }
+                // Being hurt up there: a roll out of the way, now and then, but not through a charge.
+                if royaleMind.hurt > 1.5 && m.aloft && m.chargeT <= 0 && m.fuel > 0.3 && mind.dodgeT <= 0 {
+                    cmd.roll = randf(0, 1) < 0.5 ? -1 : 1
+                    mind.dodgeT = randf(2.5, 4.5)
                 }
             } else if royaleMind.hurt > 2.5 && m.features.contains(.boost) && m.dashes >= 1 && mind.dashT <= 0 {
                 mind.dashT = randf(2.5, 5)

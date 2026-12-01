@@ -48,6 +48,16 @@ extension MechTest {
             var er = ByteReader(ew.data)
             _ = (er.u32(), er.u8(), er.u8())
             check("and its shot, as event 74", NetEvent(&er) == e && er.remaining == 0 && tag == 74, "tag \(tag)")
+            func sent(_ roll: Int) -> Int {
+                var c = UserCmd()
+                c.roll = roll
+                var cw = ByteWriter(kind: .input)
+                NetCommand(c, dt: dt, seq: 3).encode(&cw)
+                var cr = ByteReader(cw.data)
+                _ = (cr.u32(), cr.u8(), cr.u8())
+                return UserCmd(NetCommand(&cr)).roll
+            }
+            check("and its barrel rolls, either way, in its pilot's input", sent(-1) == -1 && sent(1) == 1 && sent(0) == 0, "")
         }
 
         // MARK: its parts
@@ -169,6 +179,72 @@ extension MechTest {
         dive.crouch = true
         step(3, cmd: dive)
         check("Crouch brings it down, and it lands and walks again", !m.aloft && m.pos.y <= game.mechGround(m.pos) + 0.05, "")
+        m.fuel = 1
+
+        // MARK: moves in the air
+
+        var rollRight = UserCmd(yaw: m.yaw, pitch: 0)
+        rollRight.roll = 1
+        var rollLeft = rollRight
+        rollLeft.roll = -1
+        step(dt, cmd: rollRight)
+        step(0.2)
+        check("on the ground, the roll keys do nothing", m.rollT == 0 && !m.aloft && m.fuel == 1, "")
+        // Up, then a roll to the right: thrown about fourteen metres sideways and turned right over, for a tenth of a tank.
+        step(1.2, cmd: climb)
+        step(0.4)
+        let sideways = float3(cos(m.yaw), 0, -sin(m.yaw))
+        var from = m.pos
+        let fuelBefore = m.fuel
+        let t0 = game.time
+        var upright: Float = 1
+        var turned = 0
+        step(dt, cmd: rollRight)
+        while m.rollT > 0 && game.time - t0 < 2 {
+            game.update(dt: dt, playerCmd: UserCmd(yaw: m.yaw, pitch: 0))
+            upright = Swift.min(upright, game.pose(of: m).torso.transformDir(float3(0, 1, 0)).y)
+            turned += 1
+        }
+        var moved = dot(m.pos - from, sideways)
+        let spent = fuelBefore - m.fuel - (game.time - t0) / Mech.flightTime
+        check("in the air, a roll throws it sideways and turns it right over, for a tenth of its fuel",
+              m.aloft && moved > 11 && moved < 18 && upright < -0.8 && abs(spent - Mech.rollFuel) < 0.01 && abs(Float(turned) * dt - Mech.rollTime) < 0.05,
+              String(format: "%.1f m to the right in %.2f s, upright down to %.2f, %.2f of a tank", moved, Float(turned) * dt, upright, spent))
+        step(dt, cmd: rollLeft)
+        check("not again straight away", m.rollT == 0, "")
+        step(Mech.rollRest)
+        from = m.pos
+        step(dt, cmd: rollLeft)
+        step(Mech.rollTime)
+        moved = dot(m.pos - from, sideways)
+        check("then to the left", moved < -11 && moved > -18, String(format: "%.1f m", moved))
+        // Jump twice, quickly: it hovers, holding its height and hardly drifting, for a steady shot.
+        m.fuel = 1
+        var tap = UserCmd(yaw: m.yaw, pitch: 0)
+        tap.jump = true
+        step(0.05, cmd: tap)
+        step(0.1)
+        step(0.05, cmd: tap)
+        step(1)
+        var drift = UserCmd(yaw: m.yaw, pitch: 0)
+        drift.forward = 1
+        let hoverY = m.pos.y
+        step(1.5, cmd: drift)
+        check("Jump twice quickly hovers: it holds its height and hardly drifts", m.aloft && m.hover && m.thrust && abs(m.pos.y - hoverY) < 0.5
+              && m.speed <= Mech.hoverDrift + 0.2, String(format: "%.2f m off its height, %.1f m/s", m.pos.y - hoverY, m.speed))
+        step(dt, cmd: drift)
+        step(0.6, cmd: tap)
+        check("Jump again and it flies on, climbing", m.aloft && !m.hover && m.vel.y > 3, String(format: "%.1f m/s up", m.vel.y))
+        step(0.2)
+        step(0.05, cmd: tap)
+        step(0.1)
+        step(0.05, cmd: tap)
+        let rehovered = m.hover
+        var down = UserCmd(yaw: m.yaw, pitch: 0)
+        down.crouch = true
+        step(dt, cmd: down)
+        check("and Crouch takes it out of a hover too", rehovered && !m.hover, "")
+        step(3, cmd: down)
         m.fuel = 1
         _ = ground0
 
@@ -327,6 +403,14 @@ extension MechTest {
             let runsOn = (c?.chargeT ?? 0) > hostMech.chargeT + 0.15 && c?.laserEnd != nil
             if let c { game.applyNetEvent(.sylvaraShot(mech: UInt8(c.id & 255), from: c.pos + float3(0, 12, 0), to: at), you: -1) }
             check("and its charge runs on there, the laser drawn, until the host says it fired", runsOn && c?.chargeT == 0 && (c?.rocketCool ?? 0) > 0, "")
+            // A roll and a hover, as the host has them: the roll plays through once there, the hover is seen.
+            var rolling = net
+            if !rolling.isEmpty { rolling[0].flags |= 32 | 128 }
+            game.applyMechNet(rolling)
+            let began = (c?.rollT ?? 0) > 0 && c?.rollDir == -1 && c?.hover == true
+            game.clientStepMechs(dt: Mech.rollTime + 0.05)
+            game.applyMechNet(rolling)
+            check("and a roll the host has it doing plays through there once, its hovering is seen", began && c?.rollT == 0, "")
             game.mechs = [hostMech]
             game.role = saved
             me.mechID = hostMech.id

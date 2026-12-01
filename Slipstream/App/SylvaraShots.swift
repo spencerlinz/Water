@@ -278,6 +278,22 @@ enum SylvaraShots {
         snap("flying_front")
         play(0.4, cmd: UserCmd(yaw: open, pitch: 0), follow: { Camera(eye: m.pos + dir * 12 - across * 13 + float3(0, 1, 0), at: m.pos + float3(0, 6, 0), fov: 50) })
         snap("flying_close")
+        // A barrel roll to the right, half way round; then hovering.
+        var roll = UserCmd(yaw: open, pitch: 0)
+        roll.roll = 1
+        let rollCam = { Camera(eye: m.pos + dir * 20 - across * 6 + float3(0, 3, 0), at: m.pos + float3(0, 6, 0), fov: 50) }
+        play(1 / 60, cmd: roll, follow: rollCam)
+        play(Mech.rollTime * 0.45, cmd: UserCmd(yaw: open, pitch: 0), follow: rollCam)
+        snap("rolling")
+        play(Mech.rollTime, cmd: UserCmd(yaw: open, pitch: 0), follow: rollCam)
+        var tap = UserCmd(yaw: open, pitch: 0)
+        tap.jump = true
+        play(0.05, cmd: tap, follow: rollCam)
+        play(0.1, cmd: UserCmd(yaw: open, pitch: 0), follow: rollCam)
+        play(0.05, cmd: tap, follow: rollCam)
+        play(1.2, cmd: UserCmd(yaw: open, pitch: 0), follow: { Camera(eye: m.pos + dir * 16 + across * 9 + float3(0, 2, 0), at: m.pos + float3(0, 6, 0), fov: 50) })
+        snap("hovering")
+        m.fuel = 1
         camera = nil
         play(0.3, cmd: UserCmd(yaw: open, pitch: -0.3))
         snap("pilot_view_flying")

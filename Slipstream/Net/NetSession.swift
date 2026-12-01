@@ -1069,6 +1069,7 @@ extension UserCmd {
         melee = b.contains(.melee)
         katana = b.contains(.katana)
         katanaGuard = b.contains(.katanaGuard)
+        roll = b.contains(.rollRight) ? 1 : b.contains(.rollLeft) ? -1 : 0
         selectSlot = n.selectSlot >= 0 ? Int(n.selectSlot) : nil
         heal = n.heal >= 0 ? Int(n.heal) : nil
         ping = n.ping
@@ -1100,6 +1101,8 @@ extension NetCommand {
         if c.melee { b.insert(.melee) }
         if c.katana { b.insert(.katana) }
         if c.katanaGuard { b.insert(.katanaGuard) }
+        if c.roll < 0 { b.insert(.rollLeft) }
+        if c.roll > 0 { b.insert(.rollRight) }
         buttons = b.rawValue
         selectSlot = Int8(c.selectSlot ?? -1)
         heal = Int8(clamping: c.heal ?? -1)

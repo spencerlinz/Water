@@ -221,6 +221,11 @@ enum FrameBench {
             ("16_south_mall_roofs", float3(30, g(30, -1060) + 34, -1060), float3(-80, g(-80, -1140) + 8, -1140)),
             ("17_campus_halls", float3(120, g(120, -1000) + 60, -1000), float3(60, g(60, -1250), -1250)),
         ]
+        // A barrel of the city's, now drawn as the barrels' own (`Barrels.swift`), close up.
+        if let barrel = map.props.first(where: { Game.isBarrel($0.name) }) {
+            let p = barrel.position
+            views.append(("18_city_barrel", stand(p.x + 3.2, p.z + 2.4), p + float3(0, 0.5, 0)))
+        }
         // Mount Bonnell: from its top toward downtown.
         if let bonnell = map.royale?.pois.first(where: { $0.name == "Mount Bonnell" }) {
             let p = bonnell.center + float3(9, 0, 7)

@@ -190,12 +190,19 @@ a deep curve from cap to point, brass fittings, olive cord over cream diamonds, 
 In the anti-mech suit, Q puts both guns away and draws it two-handed; Q again puts it back. The grapple moves to V in
 the suit, which has no knife. The trigger cuts, a press a cut, and the cuts run on into combos: on the ground a cut
 straight down, a sweep from high on the right across to high on the left, then a spin that cuts all the way round (a
-press within half a second of a cut ending carries on, any later starts again); in the air a sweep, then a cleave
-that drives you down with it, and no more until you land. A cut takes 75 in a team match and 110 in a royale (the
+press within half a second of a cut ending carries on, any later starts again); in the air a sweep that throws you forward with it, then a
+cleave that drives you down with it and cracks the ground where you land in a little dust, and no more until you
+land. A cut takes 75 in a team match and 110 in a royale (the
 spin 60 and 90), each target once a cut; a mech takes 900 a cut (the spin 700), so a suit that gets in under a
 mech's cannon takes it apart. It reaches 2.9 m, the ground's first two cuts dash you in at someone just out of
-reach, and walls stop it. Bots in the suit draw it when someone is within 4.5 m or a mech within 7 m. The suit now
-runs at one and a half times anyone's speed (it was twice). `--katana-shots <dir>` renders someone in the suit
+reach, and walls stop it. Bots in the suit draw it when someone is within 4.5 m or a mech within 7 m. Right click held with it out is the guard: the blade comes up across the front, never
+quite still, and 70% of the bullets that would hit you (guns, the suit's uzi, a mech's cannon), from any side, glance
+off it in a burst of sparks and a ring of steel; a cut drops the guard until it ends, and with the katana out right
+click fires no rocket. Hooked onto a mech's hull, you have your footing: the ground's combo, cut after cut, and each
+cut keeps you up there a while longer, for as long as you keep cutting. The suit now
+runs at one and a half times anyone's speed (it was twice). The suit has its own shield, four bars of 25: it takes a blow (bullets,
+blasts, blades, a mech's guns) before your health does, and fills by itself once you have gone 20 seconds unhurt;
+health still takes health packs. `--katana-shots <dir>` renders someone in the suit
 through each cut, from the side and in front.
 
 **The knife is drawn**: taken in hand it comes up from the hip into the ready hold over a third of a second, rather
@@ -205,7 +212,8 @@ in the frag grenade's place, which has none, so saves and the network carry them
 
 ### Barrels
 
-On the team maps, a red barrel takes three bullets, or a blast close by, and goes up like a big grenade (half as far
+On every map and in every mode (the city maps' barrels too, taken out of the city as it is built and given to the
+barrels' own code), a red barrel takes three bullets, or a blast close by, and goes up like a big grenade (half as far
 again as a frag, a third harder), credited to whoever set it off; the red one beside it catches a moment later. It is
 gone for the rest of the match, every round of it, and back for the next match. Every other barrel (the rusty steel
 drums, the wine barrels) is shoved along the ground by each bullet the way it was going, and thrown by a blast, but never

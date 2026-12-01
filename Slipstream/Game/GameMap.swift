@@ -407,6 +407,16 @@ final class MapBuilder {
             renderer.clearMap()
             renderer.stencils = []
             renderer.attach(city: city)
+            // Its barrels, the map's only props: drawn apart, where they are now (`PresenterBarrels.swift`).
+            map.barrelItems.removeAll()
+            let samples = hemisphereSamples(12)
+            for (k, p) in map.props.enumerated() where p.walk == nil && Game.isBarrel(p.name) {
+                let model = renderer.models.model(p.name)
+                let m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: float3(repeating: p.scale))
+                let top = m.transformPoint(float3(0, model.bounds.max.y, 0)) + float3(0, 0.05, 0)
+                let vis = map.world.skyVisibility(at: top, samples: samples)
+                map.barrelItems[k] = DrawItem(model: model, matrix: m, baked: float4(0, 0, 0, vis * 0.85 + 0.05))
+            }
             return []
         }
         renderer.detachCity()

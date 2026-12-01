@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 49
+    static let version: UInt8 = 50
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -179,6 +179,8 @@ struct NetCommand: Equatable {
         static let melee = Buttons(rawValue: 1 << 14)
         /// The anti-mech suit's katana (`Katana.swift`), drawn or put away.
         static let katana = Buttons(rawValue: 2048)
+        /// The katana on guard (`Katana.swift`), held.
+        static let katanaGuard = Buttons(rawValue: 4096)
     }
 
     var seq: UInt32 = 0
@@ -552,6 +554,8 @@ struct SoldierState: Equatable {
     var suitRockets: UInt8 = 0
     var uziReload: UInt8 = 0
     var rocketReload: UInt8 = 0
+    /// The suit's own shield, 0 to `Suit.shieldMax`.
+    var suitShield: UInt8 = 0
 
     static let suitWorn: UInt8 = 1
     static let suitHookFlying: UInt8 = 2
@@ -571,6 +575,8 @@ struct SoldierState: Equatable {
     static let moveKnife: UInt8 = 32
     /// The anti-mech suit's katana out, its guns put away.
     static let moveKatana: UInt8 = 64
+    /// The katana on guard: bullets glancing off it.
+    static let moveKatanaGuard: UInt8 = 128
 
     static let flagAlive: UInt8 = 1
     static let flagOnGround: UInt8 = 2
@@ -649,6 +655,7 @@ struct SoldierState: Equatable {
             w.u8(suitRockets)
             w.u8(uziReload)
             w.u8(rocketReload)
+            w.u8(suitShield)
         }
     }
 
@@ -722,6 +729,7 @@ struct SoldierState: Equatable {
             suitRockets = r.u8()
             uziReload = r.u8()
             rocketReload = r.u8()
+            suitShield = r.u8()
         }
     }
 

@@ -242,12 +242,10 @@ extension Game {
                 hurtDowned(v, damage, by: owner, weapon: "FRAG", headshot: false, reward: WeaponDef.frag.killReward)
                 continue
             }
-            var soaked: Float = 0
-            if mode == .royale {
-                let before = damage
-                damage = royaleAbsorb(v, damage)
-                soaked = before - damage
-            }
+            // The suit's shield, then a royale's (`shieldAbsorb`).
+            let unshielded = damage
+            damage = shieldAbsorb(v, damage)
+            let soaked = unshielded - damage
             if v !== owner && isEnemy(v, owner) { owner.credit(damage: soaked + Swift.min(damage, Swift.max(v.health, 0))) }
             v.health -= damage
             if v !== owner { statsGrenadeHits += 1 }

@@ -388,7 +388,7 @@ def write():
             textures.append({"source": ti + 2})
             mat["emissiveTexture"] = {"index": ti + 2}
             mat["emissiveFactor"] = [1.0, 1.0, 1.0]
-            mat["extensions"] = {"KHR_materials_emissive_strength": {"emissiveStrength": 2.2}}
+            mat["extensions"] = {"KHR_materials_emissive_strength": {"emissiveStrength": 1.1}}
         materials.append(mat)
     open(os.path.join(out, NAME + ".bin"), "wb").write(blob)
     g = {

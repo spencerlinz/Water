@@ -929,6 +929,7 @@ final class Game {
         applyViewKick(s, dt: dt)
         // The anti-mech suit's two guns, in place of anything in hand (`Suit.swift`).
         if s.kit.suit {
+            suitShieldTick(s, dt: dt)
             // The katana in hand (or going back), or both guns (`Katana.swift`).
             if !katanaLogic(s, cmd: given, dt: dt) { suitWeapons(s, cmd: given, dt: dt) }
             return
@@ -1247,10 +1248,16 @@ final class Game {
         }
         // What a shield soaks up counts as damage done, as the royale's end screen and badges reckon it.
         var soaked: Float = 0
+        // The anti-mech suit's shield first (`Suit.swift`).
+        do {
+            let before = dmg
+            dmg = suitAbsorb(v, dmg)
+            soaked = before - dmg
+        }
         if mode == .royale {
             let before = dmg
             dmg = royaleAbsorb(v, dmg)
-            soaked = before - dmg
+            soaked += before - dmg
         } else if v.armor > 0 {
             let reduced = dmg * w.armorPen
             v.armor = Swift.max(0, v.armor - (dmg - reduced) * 0.5)
@@ -1429,7 +1436,7 @@ final class Game {
         for s in soldiers where s.alive {
             let d = length(s.pos - bombPos)
             if d < 22 {
-                let damage = 220 * (1 - d / 22)
+                let damage = suitAbsorb(s, 220 * (1 - d / 22))
                 s.health -= damage
                 s.hurtFlash = 1
                 if s.health <= 0 {

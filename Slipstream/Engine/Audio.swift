@@ -388,8 +388,15 @@ final class AudioSystem {
         case let .plasmaHit(pos):
             if inEarshot(pos, 160) { play3D(buffers["plasmaHit"]!, at: pos, volume: 0.85) }
         case let .katana(kind, pos, own):
-            let b = buffers[kind == .draw ? "katanaDraw" : "katanaSwing"]!
-            if own { play2D(b, volume: kind == .draw ? 0.45 : 0.55) } else if inEarshot(pos, 45) { play3D(b, at: pos + float3(0, 1.2, 0), volume: 0.8) }
+            switch kind {
+            case .deflect:
+                // A bullet off the blade: heard well off, as a ricochet is.
+                let b = buffers["katanaDeflect"]!
+                if own { play2D(b, volume: 0.6) } else if inEarshot(pos, 90) { play3D(b, at: pos, volume: 1.0) }
+            case .draw, .swing:
+                let b = buffers[kind == .draw ? "katanaDraw" : "katanaSwing"]!
+                if own { play2D(b, volume: kind == .draw ? 0.45 : 0.55) } else if inEarshot(pos, 45) { play3D(b, at: pos + float3(0, 1.2, 0), volume: 0.8) }
+            }
         case let .mechDash(pos, own):
             if own { play2D(buffers["mechDash"]!, volume: 0.7) } else if inEarshot(pos, 400) { playMech(buffers["mechDash"]!, at: pos, volume: 1.0) }
         case let .mechCannon(pos, own):
@@ -916,6 +923,24 @@ final class AudioSystem {
             let fizz = (n - swLP) * sweep * 0.08
             return soft(air + hum + fizz, 1.4)
         }, peak: 0.65)
+
+        // A bullet glancing off the blade: a hard click, then the steel ringing high and inharmonic, a whine of the
+        // round going off, and the laser's buzz knocked.
+        var dfPh = [Double](repeating: 0, count: 4), whinePh: Double = 0, dfLP: Float = 0
+        let partials: [(Double, Float, Double)] = [(2870, 0.5, 9), (4410, 0.36, 12), (6230, 0.24, 16), (8120, 0.14, 22)]
+        buffers["katanaDeflect"] = normalized(make(0.55) { t, _ in
+            let n = Float.random(in: -1...1)
+            dfLP += (n - dfLP) * coef(5000)
+            let click = (n - dfLP) * env(t, 0.0003, 160) * 0.9
+            var ring: Float = 0
+            for (k, p) in partials.enumerated() {
+                dfPh[k] += 2 * .pi * p.0 / AudioSystem.sampleRate
+                ring += Float(sin(dfPh[k])) * p.1 * env(t, 0.0008, p.2)
+            }
+            whinePh += 2 * .pi * (3300 - 1700 * Swift.min(t / 0.18, 1)) / AudioSystem.sampleRate
+            let whine = Float(sin(whinePh)) * env(t, 0.01, 11) * 0.12
+            return soft(click + ring + whine, 1.5)
+        }, peak: 0.75)
 
         mechCannon = (0..<3).map { _ in
             pulse(top: 1100, floor: 110, thumpFrom: 75, thumpTo: 34, sub: 42, subAmount: 0.6, chirpAmount: 0.42, length: 0.5)

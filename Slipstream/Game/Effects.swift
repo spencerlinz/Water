@@ -248,6 +248,56 @@ final class Effects {
         }
     }
 
+    /// A small crack in the ground (a blade driven down into it): a dark bruise, thin dark lines running out from it
+    /// unevenly, chips thrown up, and a low ring of dust rolling out.
+    func addCrack(at p: float3, normal n: float3) {
+        let t0 = abs(n.y) > 0.9 ? float3(1, 0, 0) : normalize(cross(float3(0, 1, 0), n))
+        let b0 = cross(n, t0)
+        func mark(_ c: float3, along d: float3, length: Float, width: Float, alpha: Float) {
+            if decals.count >= maxDecals { decals.removeFirst() }
+            decals.append(Decal(center: c + n * 0.012, right: d * length, up: cross(n, d) * width, color: float4(0, 0, 0, alpha)))
+        }
+        mark(p, along: t0, length: 0.2, width: 0.2, alpha: 0.5)
+        let arms = 6 + Int(randf(0, 3))
+        for k in 0..<arms {
+            var a = Float(k) / Float(arms) * 2 * .pi + randf(-0.3, 0.3)
+            var c = p
+            // Each line in two or three short kinked pieces, thinning as it goes.
+            for piece in 0..<(2 + Int(randf(0, 2))) {
+                a += randf(-0.45, 0.45)
+                let d = t0 * cos(a) + b0 * sin(a)
+                let len = randf(0.12, 0.24) * (1 - Float(piece) * 0.2)
+                c += d * len
+                mark(c, along: d, length: len, width: randf(0.012, 0.022) * (1 - Float(piece) * 0.25), alpha: 0.75)
+                c += d * len
+            }
+        }
+        // Chips, and dust rolling out low.
+        for _ in 0..<10 {
+            let v = n * randf(1.5, 3.5) + (t0 * randf(-1, 1) + b0 * randf(-1, 1)) * 1.6
+            particles.append(Particle(pos: p + n * 0.05, vel: v, life: randf(0.35, 0.7), maxLife: 0.7, size: randf(0.02, 0.04), growth: 0,
+                                      color: float4(0.22, 0.2, 0.18, 1), gravity: 9, drag: 0.6))
+        }
+        for k in 0..<14 {
+            let a = Float(k) / 14 * 2 * .pi + randf(-0.2, 0.2)
+            let d = t0 * cos(a) + b0 * sin(a)
+            particles.append(Particle(pos: p + n * 0.08 + d * 0.15, vel: d * randf(1.2, 2.6) + n * randf(0.1, 0.5),
+                                      life: randf(0.6, 1.2), maxLife: 1.2, size: randf(0.12, 0.22), growth: 0.9,
+                                      color: float4(0.55, 0.5, 0.43, 0.32), gravity: -0.1, drag: 2.6))
+        }
+    }
+
+    /// A bullet glancing off a blade: a burst of bright sparks thrown back the way it came, and a flash. No hole.
+    func addDeflect(at p: float3, normal: float3) {
+        addLight(p, color: float3(9, 7, 4), radius: 4, life: 0.07)
+        for _ in 0..<14 {
+            let v = normal * randf(2, 6) + float3(randf(-2.5, 2.5), randf(-1, 3.5), randf(-2.5, 2.5))
+            particles.append(Particle(pos: p, vel: v, life: randf(0.1, 0.32), maxLife: 0.32,
+                                      size: randf(0.014, 0.024), growth: -0.03,
+                                      color: float4(3.8, 2.8, 1.3, 0), gravity: 9, drag: 1))
+        }
+    }
+
     /// A soldier was hit: a soft puff of grey smoke.
     func addHitSmoke(at p: float3, dir: float3, headshot: Bool) {
         for _ in 0..<(headshot ? 12 : 7) {

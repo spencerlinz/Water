@@ -90,6 +90,13 @@ enum Suit {
     static let rocketShots = 4
     static let rocketInterval: Float = 0.4
     static let rocketReload: Float = 2.2
+    /// Its own shield, four bars of 25: it takes a blow before their health does (`suitAbsorb`), and comes back by
+    /// itself once they have gone `shieldDelay` without being hurt, filling at `shieldRefill` a second. Health is for
+    /// health packs, as ever.
+    static let shieldMax: Float = 100
+    static let shieldBars = 4
+    static let shieldDelay: Float = 20
+    static let shieldRefill: Float = 50
     static let rocketSpeed: Float = 70
     /// How fast a rocket turns onto the mech it drifts toward, in radians a second: gently (a launcher's lock turns at
     /// 2.4), and how far off the crosshair a mech may be to be the one.
@@ -111,9 +118,40 @@ struct SuitGuns: Equatable {
     var rockets = Suit.rocketShots
     var rocketReload: Float = 0
     var rocketCool: Float = 0
+    /// The suit's shield (`Suit.shieldMax` full), and how long till it starts to come back.
+    var shield = Suit.shieldMax
+    var shieldWait: Float = 0
 }
 
 extension Game {
+    // MARK: the shield
+
+    /// What a soldier's shields take of a blow before their health does: the suit's own first, then in a royale the
+    /// shield their plate holds. Gives back what is left for their health.
+    func shieldAbsorb(_ v: Soldier, _ dmg: Float) -> Float {
+        let left = suitAbsorb(v, dmg)
+        return mode == .royale ? royaleAbsorb(v, left) : left
+    }
+
+    /// The anti-mech suit's shield takes what it can of a blow, and any blow puts off its coming back.
+    func suitAbsorb(_ v: Soldier, _ dmg: Float) -> Float {
+        guard v.kit.suit, dmg > 0 else { return dmg }
+        v.suitGuns.shieldWait = Suit.shieldDelay
+        let soaked = Swift.min(v.suitGuns.shield, dmg)
+        v.suitGuns.shield -= soaked
+        return dmg - soaked
+    }
+
+    /// Every tick in the suit, on the host: the shield comes back once they have gone long enough unhurt.
+    func suitShieldTick(_ s: Soldier, dt: Float) {
+        guard role != .client else { return }
+        if s.suitGuns.shieldWait > 0 {
+            s.suitGuns.shieldWait = Swift.max(0, s.suitGuns.shieldWait - dt)
+        } else if s.suitGuns.shield < Suit.shieldMax {
+            s.suitGuns.shield = Swift.min(Suit.shieldMax, s.suitGuns.shield + Suit.shieldRefill * dt)
+        }
+    }
+
     // MARK: buying
 
     /// Whether a soldier may put the suit on now: on a map with mechs, not wearing one, not in a mech.
@@ -326,6 +364,12 @@ extension Game {
                 struck = m
                 victim = nil
             }
+        }
+        // Another suit's katana on guard may turn it aside (`katanaGlance`).
+        if let v = victim, let glance = katanaGlance(v, hit: o + dir * best, dir: dir) {
+            effects.addTracer(from: o, to: glance)
+            onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(WeaponKind.smg.rawValue), muzzle: o, end: glance))
+            return
         }
         let end = o + dir * best
         statsShotDist += best

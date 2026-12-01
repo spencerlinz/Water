@@ -526,6 +526,51 @@ enum DestructionTest {
         let without = time()
         print(String(format: "  a shot costs %.2f us with %d holes and %d wrecks about, %.2f us without", withHoles, damaged.holes.count, damaged.wrecks.count, without))
         _ = r
+        // Its barrels are live, as on any map and in any mode (`Barrels.swift`): found, red ones among them; what is
+        // shot meets them; three bullets set a red one off; a plain one slides when shot. Then all back for a new match.
+        do {
+            let reds = game.barrels.indices.filter { game.barrels[$0].explosive }
+            let plain = game.barrels.indices.filter { !game.barrels[$0].explosive }
+            check("Austin's barrels are live: found, red ones among them", !reds.isEmpty && !plain.isEmpty, "\(reds.count) red, \(plain.count) others")
+            let me = game.player!
+            /// A clear shot at barrel `i` from a couple of metres off: where the bullet meets it, and its way.
+            func shot(at i: Int) -> (float3, float3, float3)? {
+                let b = game.barrels[i].box
+                let c = (b.min + b.max) * 0.5
+                for k in 0..<12 {
+                    let a = Float(k) * .pi / 6
+                    let dir = -float3(cos(a), 0.15, sin(a))
+                    let from = c - dir * 2.5
+                    if let h = world.shotCast(origin: from, dir: dir, maxT: 3), h.t > 1.7, length(from + dir * h.t - c) < 0.6 {
+                        return (from + dir * h.t, dir, h.normal)
+                    }
+                }
+                return nil
+            }
+            var blew = false, tried = 0
+            for i in reds where !blew && tried < 6 {
+                guard let (at, dir, n) = shot(at: i) else { continue }
+                tried += 1
+                for _ in 0..<2 { game.shootBarrel(at: at, dir: dir, normal: n, weapon: .rifle, by: me) }
+                let held = !game.barrels[i].blown
+                game.shootBarrel(at: at, dir: dir, normal: n, weapon: .rifle, by: me)
+                blew = held && game.barrels[i].blown
+            }
+            check("a red one there meets bullets, and three set it off", blew, "\(tried) tried")
+            var slid = false
+            tried = 0
+            for i in plain where !slid && tried < 6 {
+                guard let (at, dir, n) = shot(at: i) else { continue }
+                tried += 1
+                game.shootBarrel(at: at, dir: dir, normal: n, weapon: .rifle, by: me)
+                for _ in 0..<30 { game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: me.yaw, pitch: me.pitch)) }
+                slid = length(game.barrels[i].offset) > 0.02 || game.barrels[i].turn != 0 || game.barrels[i].tilt > 0.01
+            }
+            check("a plain one there is shoved by a bullet", slid, "\(tried) tried")
+            game.resetBarrels()
+            check("and a new match brings them all back whole, where they stood",
+                  game.barrels.allSatisfy { !$0.blown && $0.offset == .zero && $0.dents.isEmpty } && game.barrels.count == reds.count + plain.count)
+        }
         // Red barrels on the team maps (`Barrels.swift`).
         BarrelTest.run(check)
         print(failures == 0 ? "ALL DESTRUCTION CHECKS PASSED" : "\(failures) FAILED")

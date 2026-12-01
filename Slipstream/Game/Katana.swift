@@ -37,6 +37,11 @@ enum Katana {
     static let armorPen: Float = 0.85
     static let killReward = 1500
     /// After a cut ends, how long the next press has to carry the combo on.
+    /// On guard, the share of the bullets that would hit them that glance off the blade instead, from wherever they come.
+    static let deflectShare: Float = 0.7
+    /// The air's first cut throws them forward, this fast along the ground (and a little up).
+    static let airLaunch: Float = 11
+    static let airLaunchLift: Float = 3
     static let comboWindow: Float = 0.55
     /// The dash into a ground cut: toward someone this close in front, this fast, for this long.
     static let lungeRange: Float = 4.5
@@ -105,7 +110,8 @@ enum Katana {
 
 /// What is heard of it: drawn (or put away), and a cut through the air.
 enum KatanaSound: UInt8 {
-    case draw, swing
+    /// A bullet off the blade on guard: a sharp ring of steel.
+    case draw, swing, deflect
 }
 
 /// The katana on a soldier: out or not (and coming or going), the cut under way and how far into it, where the combo
@@ -131,6 +137,10 @@ struct KatanaState: Equatable {
     /// passes (the spin's three).
     var struck: Set<Int> = []
     var struckMechs: Set<Int> = []
+    /// On guard (right click held, the katana out and no cut under way): bullets glance off it (`katanaGlance`).
+    var guarding = false
+    /// Coming down from the air's cleave: where they land, the ground cracks (`katanaLanding`).
+    var cleaving = false
 
     /// How far round the spin has turned them, for the body drawn (0 to 2 pi), or 0.
     var spinTurn: Float {
@@ -145,7 +155,12 @@ extension Game {
     func katanaLogic(_ s: Soldier, cmd: UserCmd, dt: Float) -> Bool {
         var k = s.katana
         defer { s.katana = k }
-        if s.onGround { k.airStrikes = 0 }
+        if s.katanaFooting { k.airStrikes = 0 }
+        // Down from a cleave: the ground cracks where they land.
+        if k.cleaving && s.onGround {
+            k.cleaving = false
+            katanaLanding(s)
+        }
         k.drawT = Swift.max(0, k.drawT - dt)
         k.comboT = Swift.max(0, k.comboT - dt)
         if cmd.katana && k.strike == nil {
@@ -158,7 +173,10 @@ extension Game {
         // A cut a click: the trigger going down, as a semi-automatic gun's (a held trigger doesn't run the combo on by
         // itself). The trigger is the katana's to keep track of while it is out or being put away; the guns', after.
         let pressed = cmd.fire && !s.triggerHeld
+        // On guard while right click is held, the katana out and still; a cut drops the guard till it ends.
+        defer { k.guarding = k.drawn && k.drawT <= 0 && k.strike == nil && cmd.katanaGuard }
         guard k.drawn else {
+            k.cleaving = false
             if k.drawT > 0 { s.triggerHeld = cmd.fire }
             return k.drawT > 0
         }
@@ -206,7 +224,7 @@ extension Game {
     /// the sweep then the cleave, and then nothing until they land.
     private func startCut(_ s: Soldier, _ k: inout KatanaState) {
         let strike: Katana.Strike
-        if s.onGround {
+        if s.katanaFooting {
             if k.comboT <= 0 { k.comboStep = 0 }
             strike = [Katana.Strike.down, .diagonal, .spin][k.comboStep % 3]
             k.comboStep = (k.comboStep + 1) % 3
@@ -220,8 +238,18 @@ extension Game {
         k.cutsMade = 0
         k.struck = []
         k.struckMechs = []
+        k.cleaving = strike == .airCleave
         if strike == .airCleave { s.vel.y = Swift.min(s.vel.y, -Katana.cleaveDrop) }
-        if strike == .down || strike == .diagonal, let dir = katanaLunge(s) {
+        // The air's first cut throws them forward with it, at least this fast, and a little up.
+        if strike == .airSweep {
+            let fwd = float3(-sin(s.yaw), 0, -cos(s.yaw))
+            let along = Swift.max(Katana.airLaunch, dot(float3(s.vel.x, 0, s.vel.z), fwd))
+            s.vel = float3(fwd.x * along, Swift.max(s.vel.y, Katana.airLaunchLift), fwd.z * along)
+        }
+        // On a mech's hull, each cut keeps them up there a while longer (`grappleSlice` lets go once a ride has gone on
+        // `Suit.mechRideTime`): they can cut as long as they keep cutting.
+        if s.motion.hookRide > 0 { s.motion.hookRide = Swift.min(s.motion.hookRide, 0.05) }
+        if s.onGround && (strike == .down || strike == .diagonal), let dir = katanaLunge(s) {
             k.lungeDir = dir
             k.lungeT = Katana.lungeTime
         }
@@ -235,6 +263,7 @@ extension Game {
         s.katana.drawn = true
         s.katana.drawT = 0
         s.katana.strike = strike
+        s.katana.cleaving = strike == .airCleave
         s.katana.t = 0
         s.katana.cutsMade = strike.cuts.count
         onSound?(.katana(.swing, s.pos, own: false))
@@ -245,6 +274,11 @@ extension Game {
         for s in soldiers where s !== player && s.katana.strike != nil {
             s.katana.t += dt
             if let strike = s.katana.strike, s.katana.t >= strike.duration { s.katana.strike = nil }
+        }
+        // Theirs down from a cleave: the crack where they land, as their host has them land.
+        for s in soldiers where s !== player && s.katana.cleaving && s.onGround {
+            s.katana.cleaving = false
+            katanaLanding(s)
         }
     }
 
@@ -326,10 +360,15 @@ extension Game {
             return
         }
         var soaked: Float = 0
+        do {
+            let before = dmg
+            dmg = suitAbsorb(v, dmg)
+            soaked = before - dmg
+        }
         if mode == .royale {
             let before = dmg
             dmg = royaleAbsorb(v, dmg)
-            soaked = before - dmg
+            soaked += before - dmg
         } else if v.armor > 0 {
             let reduced = dmg * Katana.armorPen
             v.armor = Swift.max(0, v.armor - (dmg - reduced) * 0.5)
@@ -338,5 +377,40 @@ extension Game {
         if isEnemy(v, s) { s.credit(damage: soaked + Swift.min(dmg, Swift.max(v.health, 0))) }
         v.health -= dmg
         if v.health <= 0 { fall(v, by: s, weapon: Katana.name, headshot: false, reward: Katana.killReward) }
+    }
+}
+
+extension Game {
+    /// A bullet (a gun's, the suit's uzi's, a mech cannon's) that would hit someone on guard with the katana: most of
+    /// them (`Katana.deflectShare`) glance off the blade instead, wherever they come from. Gives back where it struck
+    /// the blade, sparks flying and the steel ringing there, or nil when it gets through. Only the host decides.
+    func katanaGlance(_ v: Soldier, hit: float3, dir: float3) -> float3? {
+        guard v.alive, v.kit.suit, v.katana.guarding, role != .client else { return nil }
+        guard randf(0, 1) < Katana.deflectShare else { return nil }
+        // The blade is up across the front of them, turned to meet the shot: a little short of where it would have hit.
+        let at = hit - dir * 0.32
+        effects.addDeflect(at: at, normal: -dir)
+        onSound?(.katana(.deflect, at, own: v === player))
+        // To everyone else as an impact of no size: a spark off the blade, no hole.
+        onNetEvent?(.impact(pos: at, normal: -dir, metal: true, size: 0))
+        return at
+    }
+}
+
+extension Soldier {
+    /// Where the katana's ground combo is theirs: on their feet, or on a mech's hull held there by the hook (the air's
+    /// two cuts, and no more till they land, are for a jump).
+    var katanaFooting: Bool { onGround || motion.hookRide > 0 }
+}
+
+extension Game {
+    /// Down from the air's cleave: a small crack in the ground where they land, and a little dust thrown up round it.
+    /// Seen, not sent: every Mac makes its own as it has them land.
+    func katanaLanding(_ s: Soldier) {
+        guard !replayingPrediction else { return }
+        let at = s.pos + viewForward(yaw: s.yaw, pitch: 0) * 0.55
+        guard let g = world.raycast(origin: at + float3(0, 0.6, 0), dir: float3(0, -1, 0), maxT: 1.6) else { return }
+        effects.addCrack(at: g.position, normal: g.normal)
+        if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - g.position) / 14) * 0.35) }
     }
 }

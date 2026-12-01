@@ -84,6 +84,14 @@ enum KatanaPose {
         }
     }
 
+    /// On guard: up in front of the chest, the blade across them with its point high on the left and its edge out,
+    /// never quite still, turning a little all the time as it meets what comes. `time` runs on.
+    static func guarding(_ time: Float) -> KatanaKey {
+        let weave = sin(time * 7.3) * 0.12 + sin(time * 12.1) * 0.06
+        return KatanaKey(u: 0, hands: float3(0.4, -0.16 + 0.025 * sin(time * 9.0), 0.14 + 0.03 * weave),
+                         blade: float3(0.25, 0.85, -0.5 + weave), edge: float3(1, -0.1, 0.3))
+    }
+
     /// Between two keys, eased.
     static func mix(_ a: KatanaKey, _ b: KatanaKey, _ t: Float) -> KatanaKey {
         let k = smoothstep(0, 1, t)
@@ -119,10 +127,14 @@ extension Presenter {
 
     /// Both hands on the katana where it is now, the arms solved to them. Gives back the katana's frame: its model space
     /// to the body's own.
-    func holdKatana(_ s: Soldier, pose: inout Pose, globals g: inout [float4x4]) -> float4x4 {
+    /// `guardW`: how far into its guard it is (`SoldierAnim.katanaGuard`), passed in because `g` is the soldier's own
+    /// pose, held for writing all through this.
+    func holdKatana(_ s: Soldier, guardW: Float, pose: inout Pose, globals g: inout [float4x4]) -> float4x4 {
         let a = rig
         let kit = katanaKit
-        let key = KatanaPose.now(s.katana)
+        // On guard, the guard over whatever else it is doing, as far as it has come up into it.
+        let key = guardW > 0.001 ? KatanaPose.mix(KatanaPose.now(s.katana), KatanaPose.guarding(game.time + Float(s.id) * 0.7), guardW)
+                                 : KatanaPose.now(s.katana)
         let blade = normalize(key.blade)
         var edge = key.edge - blade * dot(key.edge, blade)
         edge = length(edge) > 1e-4 ? normalize(edge) : normalize(cross(blade, float3(0, 0, 1)))
@@ -174,7 +186,7 @@ extension Presenter {
                 let w = Float(j) / Float(across)
                 let p = simd_mix(simd_mix(pa, a, float3(repeating: w)), simd_mix(pb, b, float3(repeating: w)), float3(repeating: t))
                 let k = (0.35 + 0.65 * t) * (0.4 + 0.6 * w)
-                addFlash(to: &f.particles, at: p, size: 0.035 + 0.02 * t, right: right, up: up, color: float4(0.25, 0.75, 1.2, 0) * k * 0.35)
+                addFlash(to: &f.particles, at: p, size: 0.035 + 0.02 * t, right: right, up: up, color: float4(0.25, 0.75, 1.2, 0) * k * 0.2)
             }
         }
     }

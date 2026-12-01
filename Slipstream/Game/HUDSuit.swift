@@ -15,19 +15,32 @@ extension HUD {
         ui.rect(x, top, w, 150, dim)
         ui.rect(x, top, 4, 150, cyan)
         ui.text("ANTI-MECH SUIT", x + 16, top + 8, size: 14, color: cyan)
+        // Its shield: four bars, filled as far as it holds.
+        let shield = g.shield / Suit.shieldMax * Float(Suit.shieldBars)
+        for i in 0..<Suit.shieldBars {
+            let bx = x + w - 14 - Float(Suit.shieldBars - i) * 34 + 4
+            let fill = saturate(shield - Float(i))
+            ui.rect(bx, top + 11, 30, 8, float4(1, 1, 1, 0.12))
+            if fill > 0 { ui.rect(bx, top + 11, 30 * fill, 8, cyan) }
+        }
 
-        // The katana out: what the trigger does, and where the combo has got to, in place of the guns.
+        // The katana out: what the trigger does, where the combo has got to, and the guard, in place of the guns.
         var y = top + 30
         if p.katana.drawn || p.katana.drawT > 0 {
             ui.text("\(inputName(.fire))  KATANA", x + 16, y + 6, size: 14, color: faint)
             let k = p.katana
-            let names = p.onGround ? ["DOWN", "ACROSS", "SPIN"] : ["SWEEP", "CLEAVE"]
-            let next = p.onGround ? (k.comboT > 0 || k.strike != nil ? k.comboStep % 3 : 0) : k.airStrikes
+            let names = p.katanaFooting ? ["DOWN", "ACROSS", "SPIN"] : ["SWEEP", "CLEAVE"]
+            let next = p.katanaFooting ? (k.comboT > 0 || k.strike != nil ? k.comboStep % 3 : 0) : k.airStrikes
             for (i, n) in names.enumerated() {
                 let on = i < next || (k.strike != nil && i == next - 1)
                 ui.text(n, x + 140 + Float(i) * 58, y + 7, size: 12, color: on ? cyan : (i == next ? white : faint))
             }
-            y += 32
+            // Right click held: on guard, bullets glancing off the blade.
+            y += 21
+            ui.text("\(inputName(.scope))  GUARD", x + 16, y + 6, size: 14, color: faint)
+            ui.text(k.guarding ? "ON GUARD" : "TURNS \(Int((Katana.deflectShare * 100).rounded()))%", x + w - 14, y + 6, size: 12,
+                    color: k.guarding ? cyan : faint, align: .right)
+            y += 21
             ui.text("\(inputName(.swap))  GUNS", x + 16, y + 6, size: 14, color: faint)
             ui.text("PUT AWAY", x + w - 14, y + 6, size: 12, color: faint, align: .right)
         } else {

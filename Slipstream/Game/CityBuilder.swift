@@ -146,6 +146,12 @@ final class CityBuilder {
     /// A model. It collides as the shape it is drawn (`CityModel.addCollision`), unless `walk` says it can be walked
     /// through; `solidSize` adds a box of collision as well, there while the city is laid out.
     func prop(_ name: String, _ x: Float, _ z: Float, y: Float? = nil, yaw: Float = 0, scale: Float = 1, solidSize: float3? = nil, walk: WalkThrough? = nil) {
+        // A barrel is the barrels' own (`Barrels.swift`): shot, shoved and blown up, so it is none of the city's props,
+        // which are drawn and walked into as part of it and never move (nor its box of collision).
+        if walk == nil && Game.isBarrel(name) {
+            city.barrelProps.append(PropPlacement(name: name, position: float3(x, y ?? ground(x, z), z), yaw: yaw, scale: scale, walk: nil))
+            return
+        }
         var index = city.propModels.firstIndex(of: name)
         if index == nil {
             city.propModels.append(name)

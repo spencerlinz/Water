@@ -368,6 +368,9 @@ final class CityModel {
     var beams: [CityBeam] = []
     var trees: [CityTree] = []
     var props: [CityProp] = []
+    /// Its barrels, kept apart from `props` as it is built: the barrels' own to shoot, shove and blow up
+    /// (`Barrels.swift`), given to the map's props when it is finished.
+    var barrelProps: [PropPlacement] = []
     /// The buildings' outsides, dressed (`Facades.swift`): window units, trim, glass and weathering. Decoration only.
     var facades: FacadeSet?
     /// Model names for `CityProp.model`, and for each tree kind.

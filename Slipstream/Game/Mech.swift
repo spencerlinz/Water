@@ -1055,6 +1055,12 @@ extension Game {
                 victim = nil
             }
         }
+        // A suit's katana on guard may turn even this aside (`katanaGlance`).
+        if let v = victim, let glance = katanaGlance(v, hit: o + dir * best, dir: dir) {
+            effects.addTracer(from: o, to: glance)
+            onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(WeaponKind.machineGun.rawValue), muzzle: o, end: glance))
+            return
+        }
         let end = o + dir * best
         if Mech.debug { print(String(format: "mech shot from (%.1f %.1f %.1f) dir (%.2f %.2f %.2f) %.1f m: %@", o.x, o.y, o.z, dir.x, dir.y, dir.z, best, victim.map { "soldier \($0.id)" } ?? struck.map { _ in "mech" } ?? (wall != nil ? "wall" : "nothing"))) }
         effects.addTracer(from: o, to: end)
@@ -1088,7 +1094,7 @@ extension Game {
             return
         }
         let before = dmg
-        dmg = royaleAbsorb(v, dmg)
+        dmg = shieldAbsorb(v, dmg)
         s.credit(damage: before - dmg + Swift.min(dmg, Swift.max(v.health, 0)), headshot: headshot)
         v.health -= dmg
         v.brain?.notifyHit(by: s)

@@ -386,10 +386,15 @@ extension Game {
             return
         }
         var soaked: Float = 0
+        do {
+            let before = dmg
+            dmg = suitAbsorb(v, dmg)
+            soaked = before - dmg
+        }
         if mode == .royale {
             let before = dmg
             dmg = royaleAbsorb(v, dmg)
-            soaked = before - dmg
+            soaked += before - dmg
         } else if v.armor > 0 {
             let reduced = dmg * Knife.armorPen
             v.armor = Swift.max(0, v.armor - (dmg - reduced) * 0.5)

@@ -79,6 +79,8 @@ struct SoldierAnim {
     /// last frame, for the sweep a cut leaves (`PresenterKatana.swift`).
     var katana: float4x4?
     var katanaEdge: (float3, float3)?
+    /// How far into its guard the katana is, 0 to 1 (`KatanaPose.guarding`).
+    var katanaGuard: Float = 0
     /// How far the knife has come out of its sheath into the hand, 0 to 1, since it was last taken in hand.
     var knifeDraw: Float = 0
 
@@ -86,6 +88,7 @@ struct SoldierAnim {
         knife = nil
         katana = nil
         katanaEdge = nil
+        katanaGuard = 0
         hairPos = []
         hairPrev = []
         hairHeld = nil
@@ -777,6 +780,8 @@ final class Presenter {
         let knifeOnly = s.knifeInHand
         // Taken in hand, the knife is drawn from the hip (`KnifeSlash.frame`'s `draw`).
         s.anim.knifeDraw = knifeOnly ? Swift.min(1, s.anim.knifeDraw + dt / Knife.drawShown) : 0
+        // The katana comes up into its guard quickly, and drops out of it as fast for a cut.
+        s.anim.katanaGuard = damp(s.anim.katanaGuard, s.katana.guarding ? 1 : 0, 16, dt)
         let cut = knifeOnly ? KnifeSlash.frame(s.melee, ready: true, draw: s.anim.knifeDraw) : s.knifeOut && !s.kit.suit ? KnifeSlash.frame(s.melee) : SlashFrame()
         // Lean into speeding up, slowing down and turning, and forward when running.
         let accel = (horizontal - s.anim.lastVel) / Swift.max(dt, 1e-3)
@@ -877,7 +882,8 @@ final class Presenter {
         s.anim.katana = nil
         if skyW < 0.5 && suited && (s.katana.drawn || s.katana.drawT > 0) && s.anim.downW < 0.5 {
             // The katana in both hands, the guns put away (`PresenterKatana.swift`).
-            s.anim.katana = holdKatana(s, pose: &pose, globals: &s.anim.globals)
+            let guardW = s.anim.katanaGuard
+            s.anim.katana = holdKatana(s, guardW: guardW, pose: &pose, globals: &s.anim.globals)
         } else if skyW < 0.5 && suited {
             let kicks = (left: s.anim.fireKick, right: s.anim.rocketKick)
             let guns = holdSuitGuns(pitch: s.pitch, kick: kicks, pose: &pose, globals: &s.anim.globals)

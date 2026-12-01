@@ -1064,6 +1064,7 @@ extension UserCmd {
         grapple = b.contains(.grapple)
         melee = b.contains(.melee)
         katana = b.contains(.katana)
+        katanaGuard = b.contains(.katanaGuard)
         selectSlot = n.selectSlot >= 0 ? Int(n.selectSlot) : nil
         heal = n.heal >= 0 ? Int(n.heal) : nil
         ping = n.ping
@@ -1094,6 +1095,7 @@ extension NetCommand {
         if c.grapple { b.insert(.grapple) }
         if c.melee { b.insert(.melee) }
         if c.katana { b.insert(.katana) }
+        if c.katanaGuard { b.insert(.katanaGuard) }
         buttons = b.rawValue
         selectSlot = Int8(c.selectSlot ?? -1)
         heal = Int8(clamping: c.heal ?? -1)
@@ -1159,6 +1161,7 @@ extension Soldier {
         if kit.downed { mb |= SoldierState.moveDowned }
         if holdingKnife { mb |= SoldierState.moveKnife }
         if katana.drawn { mb |= SoldierState.moveKatana }
+        if katana.guarding { mb |= SoldierState.moveKatanaGuard }
         st.moveBits = mb
         st.bleed = UInt8(simd_clamp(kit.bleed, 0, 100).rounded(.up))
         st.revive = UInt8(simd_clamp(kit.reviveT / Royale.reviveTime, 0, 1) * 255)
@@ -1190,6 +1193,7 @@ extension Soldier {
             st.suitRockets = UInt8(clamping: suitGuns.rockets)
             st.uziReload = UInt8(clamping: Int((suitGuns.uziReload * 50).rounded(.up)))
             st.rocketReload = UInt8(clamping: Int((suitGuns.rocketReload * 50).rounded(.up)))
+            st.suitShield = UInt8(clamping: Int(suitGuns.shield.rounded(.up)))
         }
         return st
     }
@@ -1255,6 +1259,7 @@ extension Soldier {
             katana.drawn = katanaOut
             katana.drawT = Katana.drawTime
         }
+        katana.guarding = st.moveBits & SoldierState.moveKatanaGuard != 0
         let wasDowned = kit.downed
         kit.downed = st.moveBits & SoldierState.moveDowned != 0
         // Just knocked: crouch counts as held, so the prediction doesn't take it as a press and slide.
@@ -1272,6 +1277,8 @@ extension Soldier {
                 suitGuns.uziReload = Float(st.uziReload) / 50
                 suitGuns.rocketReload = Float(st.rocketReload) / 50
             }
+            // The shield is the host's to count, for the player too.
+            suitGuns.shield = Float(st.suitShield)
             if !isYou {
                 let b = st.suit
                 motion.hook = b & SoldierState.suitHookFlying != 0 ? .flying : b & SoldierState.suitHookHolding != 0 ? .holding : .none
@@ -1550,8 +1557,14 @@ extension Game {
             s.anim.muzzleFlash = 0.05
             noiseEvents.append((s.pos, s.team, 0))
         case let .impact(pos, normal, metal, size):
-            effects.addImpact(at: pos, normal: normal, metal: metal, size: Float(size) / 1000)
-            onSound?(.impact(pos, metal: metal))
+            if size == 0 {
+                // No size: a bullet glancing off a katana on guard (`katanaGlance`), sparks and a ring, no hole.
+                effects.addDeflect(at: pos, normal: normal)
+                onSound?(.katana(.deflect, pos, own: false))
+            } else {
+                effects.addImpact(at: pos, normal: normal, metal: metal, size: Float(size) / 1000)
+                onSound?(.impact(pos, metal: metal))
+            }
         case let .hitSmoke(pos, dir, headshot):
             effects.addHitSmoke(at: pos, dir: dir, headshot: headshot)
             onSound?(.hit(pos))

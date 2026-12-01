@@ -2,9 +2,10 @@ import Foundation
 import Metal
 import simd
 
-/// `--katana-shots <dir>`: someone in the anti-mech suit with the katana on Saltline, seen from outside: drawing it, on
-/// guard, and through each cut (the ground's down, across and spin; the air's sweep and cleave) at the moments that
-/// matter, from the side and from in front. For checking the hands on the handle and the body through each cut.
+/// `--katana-shots <dir>`: someone in the anti-mech suit with the katana on Saltline, seen from outside: drawing it, at
+/// the ready, on guard against bullets, and through each cut (the ground's down, across and spin; the air's sweep and
+/// cleave) at the moments that matter, from the side and from in front. For checking the hands on the handle and the
+/// body through each cut.
 enum KatanaShots {
     static func run(directory: String) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
@@ -68,6 +69,15 @@ enum KatanaShots {
         pose(k, "00_drawing")
         k.drawT = 0
         pose(k, "01_guard")
+        // On guard against bullets (right click held), at two moments of its weave.
+        k.guarding = true
+        for (i, t) in [Float(0), 0.21].enumerated() {
+            game.time = 40 + t
+            model.anim.katanaGuard = 1
+            pose(k, "01b_on_guard_\(i)")
+        }
+        k.guarding = false
+        model.anim.katanaGuard = 0
         let moments: [Katana.Strike: [Float]] = [.down: [0.28, 0.46, 0.62], .diagonal: [0.26, 0.46, 0.64], .spin: [0.3, 0.5, 0.7],
                                                 .airSweep: [0.24, 0.48, 0.66], .airCleave: [0.3, 0.5, 0.7]]
         var n = 2

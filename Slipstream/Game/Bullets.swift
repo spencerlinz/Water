@@ -164,6 +164,11 @@ extension Game {
                 }
             }
         }
+        // Someone on guard with the katana may turn it aside (`katanaGlance`): it stops on the blade.
+        if let v = victim, let glance = katanaGlance(v, hit: from + dir * best, dir: dir) {
+            effects.addTracer(from: drawFrom, to: glance)
+            return false
+        }
         let end = from + dir * best
         effects.addTracer(from: drawFrom, to: end)
         let struck = victim != nil || struckMech != nil || wall != nil

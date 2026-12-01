@@ -4,7 +4,8 @@ import simd
 /// Part of `--suit-test`: the anti-mech suit's katana (`Katana.swift`), on the Proving Ground. Its key and cut cross the
 /// network; Q draws it and the guns stop; a click (the trigger down, held as long as a mouse button is) is one cut; the ground combo runs down, across, spin, and starts again after a pause; a
 /// press during a cut is kept for when it ends; in the air two cuts and then none until they land, the second driving
-/// them down; a cut takes 75 from someone in front, the spin catches someone behind, and one cuts a mech.
+/// them down; a cut takes 75 from someone in front, the spin catches someone behind, and one cuts a mech; on guard
+/// (right click held) most bullets glance off.
 enum KatanaTest {
     static func run(_ report: (String, Bool, String) -> Void) {
         func check(_ name: String, _ ok: Bool, _ detail: String = "") { report(name, ok, detail) }
@@ -117,8 +118,10 @@ enum KatanaTest {
         p.pos.y += 6
         p.onGround = false
         p.vel = float3(0, 3, 0)
+        let marksBefore = g.effects.decals.count
         step(0.02, fire)
         let first = p.katana.strike
+        let launch = length(float2(p.vel.x, p.vel.z))
         step(Katana.Strike.airSweep.duration)
         step(0.02, fire)
         let second = p.katana.strike, dive = p.vel.y
@@ -133,7 +136,10 @@ enum KatanaTest {
         check("katana: in the air, a sweep then a cleave that drives them down", first == .airSweep && second == .airCleave && dive <= -Katana.cleaveDrop + 0.5,
               "\(String(describing: first)), \(String(describing: second)), \(String(format: "%.1f", dive)) m/s")
         check("katana: and no third until they land", third == nil, "\(String(describing: third))")
+        check("katana: the air's first cut throws them forward", launch >= Katana.airLaunch - 0.5, String(format: "%.1f m/s", launch))
         step(2)
+        check("katana: and the cleave cracks the ground where they land", p.onGround && g.effects.decals.count >= marksBefore + 8,
+              "\(g.effects.decals.count - marksBefore) marks")
 
         // Someone in front: a cut takes 75.
         reset()
@@ -176,7 +182,106 @@ enum KatanaTest {
         step(0.02, fire)
         step(0.5)
         check("katana: it cuts a mech", mech.health < before - 300, String(format: "%.0f off", before - mech.health))
+        // On its hull, held there by the hook: cut after cut, the ground's combo, for as long as they keep cutting.
+        do {
+            let hull = BotBrain.hullPoint(mech)
+            var side = p.pos - mech.pos
+            side.y = 0
+            side = length(side) > 0.1 ? normalize(side) : float3(0, 0, 1)
+            p.pos = hull + side * (mech.spec.radius + 1.6) - float3(0, 1.5, 0)
+            p.vel = .zero
+            p.onGround = false
+            p.katana.comboT = 0
+            let toHull = normalize(hull - p.eye)
+            if let t = g.mechHit(mech, origin: p.eye, dir: toHull, maxT: 30) {
+                p.motion.hook = .holding
+                p.motion.hookMech = mech.id & 255
+                p.motion.hookAt = simd_quatf(angle: -mech.yaw, axis: float3(0, 1, 0)).act(p.eye + toHull * t - mech.shownPos)
+                p.motion.hookRide = 0.01
+                p.motion.hookT = 0
+            }
+            let hullBefore = mech.health
+            var cuts = 0
+            for _ in 0..<10 {
+                let to = hull - p.eye
+                p.yaw = atan2(-to.x, -to.z)
+                p.pitch = asin(simd_clamp(to.y / length(to), -1, 1))
+                step(0.02, fire)
+                if p.katana.strike != nil { cuts += 1 }
+                step(0.6)
+            }
+            check("katana: on a mech's hull, held by the hook, it cuts again and again, and they stay on",
+                  cuts == 10 && p.motion.hook == .holding && p.motion.hookRide > 0 && mech.health < hullBefore - 3000,
+                  String(format: "%d cuts, %@, %.0f off", cuts, p.motion.hook == .holding ? "still on" : "fell off", hullBefore - mech.health))
+            if p.motion.hook != .none { g.letGo(p) }
+            step(1)
+        }
         g.mechs.removeAll { $0 === mech }
+
+        // On guard, right click held: most bullets glance off the blade, from wherever they come; off guard none do; a
+        // cut drops the guard till it ends; and right click with the katana out fires no rocket.
+        do {
+            var held = UserCmd()
+            held.katanaGuard = true
+            var cw = ByteWriter(kind: .input)
+            NetCommand(held, dt: dt, seq: 9).encode(&cw)
+            var cr = ByteReader(cw.data)
+            _ = (cr.u32(), cr.u8(), cr.u8())
+            check("katana: the guard crosses the network", UserCmd(NetCommand(&cr)).katanaGuard)
+        }
+        reset()
+        step(0.5)
+        let onGuard: (Int) -> UserCmd = { k in
+            var c = UserCmd()
+            c.katanaGuard = true
+            c.scopeToggle = k == 0
+            return c
+        }
+        let rockets = p.suitGuns.rockets
+        step(0.3, onGuard)
+        check("katana: right click with it out is the guard, and fires no rocket", p.katana.guarding && p.suitGuns.rockets == rockets,
+              "\(rockets - p.suitGuns.rockets) rockets")
+        var glanced = 0
+        for k in 0..<1000 {
+            let from = float3(sin(Float(k)), 0.1, cos(Float(k)))
+            if g.katanaGlance(p, hit: p.chest, dir: -from) != nil { glanced += 1 }
+        }
+        check("katana: on guard, about 70 in 100 bullets glance off, from any side", glanced >= 640 && glanced <= 760, "\(glanced) of 1000")
+        enemy.alive = true
+        enemy.health = 100
+        enemy.pos = ground(spot + float3(0, 0, -8))
+        let pistol = WeaponDef.def(.pistol)
+        func volley(_ shots: Int, guarded: Bool) -> Int {
+            var hits = 0
+            for _ in 0..<shots {
+                p.health = 100
+                p.armor = 0
+                let o = enemy.eye
+                g.spawnBullet(enemy, pistol, origin: o, dir: normalize(p.chest - o), muzzle: o, visual: false)
+                step(0.1) { _ in
+                    var c = UserCmd()
+                    c.katanaGuard = guarded
+                    return c
+                }
+                if p.health < 100 { hits += 1 }
+            }
+            return hits
+        }
+        let throughGuard = volley(40, guarded: true)
+        check("katana: and so do real bullets from someone shooting at them", throughGuard >= 2 && throughGuard <= 22, "\(throughGuard) of 40 hit")
+        step(0.1)
+        let offGuard = volley(10, guarded: false)
+        check("katana: off guard every one hits", offGuard == 10, "\(offGuard) of 10")
+        p.health = 100
+        enemy.pos = float3(0, -60, 0)
+        step(0.02) { _ in
+            var c = UserCmd()
+            c.katanaGuard = true
+            c.fire = true
+            return c
+        }
+        check("katana: a cut drops the guard till it ends", p.katana.strike != nil && !p.katana.guarding)
+        step(1)
 
         // Put away on Q.
         step(0.02, press { $0.katana = true })
@@ -193,5 +298,30 @@ enum KatanaTest {
         step(1)
         step(0.02, press { $0.katana = true })
         step(Katana.drawTime + 0.05)
+
+        // The suit's own shield: four bars, full; a blow takes shield before health; once it is gone health takes it;
+        // nothing comes back for 20 s unhurt, then the shield fills by itself and health doesn't.
+        reset()
+        p.armor = 0
+        p.suitGuns = SuitGuns()
+        let full = p.suitGuns.shield == Suit.shieldMax && Suit.shieldBars == 4
+        let sidearm = WeaponDef.def(.pistol)
+        g.applyDamage(p, from: enemy, weapon: sidearm, zone: 1, distance: 5, dir: float3(0, 0, 1))
+        check("suit shield: four bars, full, and a bullet takes shield, not health", full && p.health == 100 && p.suitGuns.shield < Suit.shieldMax,
+              String(format: "health %.0f, shield %.0f", p.health, p.suitGuns.shield))
+        var blows = 0
+        while p.suitGuns.shield > 0 && blows < 20 {
+            g.applyDamage(p, from: enemy, weapon: sidearm, zone: 1, distance: 5, dir: float3(0, 0, 1))
+            blows += 1
+        }
+        g.applyDamage(p, from: enemy, weapon: sidearm, zone: 1, distance: 5, dir: float3(0, 0, 1))
+        let hurt = p.health
+        check("suit shield: once it is gone, health takes it", p.suitGuns.shield == 0 && hurt < 100 && p.alive, String(format: "health %.0f", hurt))
+        step(19)
+        check("suit shield: nothing comes back for 20 s", p.suitGuns.shield == 0 && p.health == hurt, String(format: "shield %.0f", p.suitGuns.shield))
+        step(3.5)
+        check("suit shield: then it fills by itself, and health doesn't", p.suitGuns.shield == Suit.shieldMax && p.health == hurt,
+              String(format: "shield %.0f, health %.0f", p.suitGuns.shield, p.health))
+        p.health = 100
     }
 }

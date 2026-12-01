@@ -1210,6 +1210,7 @@ final class HillCountryGenerator {
     func finish() {
         let c = city!
         map.city = c
+        map.props.append(contentsOf: c.barrelProps)
         map.terrain = terrain
         map.world.bounds = AABB(min: float3(-c.half, -20, -c.half), max: float3(c.half, 700, c.half))
         c.addCollision(to: map.world)

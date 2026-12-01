@@ -85,6 +85,8 @@ extension Game {
     static let barrelModel = "Barrel_01"
     /// The barrels that are shoved about and never go off.
     static let pushableBarrels: Set<String> = ["barrel_03", "wine_barrel_01"]
+    /// Whether a model is one of the barrels: the red one, or one that is shoved about.
+    static func isBarrel(_ name: String) -> Bool { name == barrelModel || pushableBarrels.contains(name) }
     /// Bullets it takes to set a red one off.
     static let barrelHits = 3
     /// A big grenade: half as far again as a frag, and a third harder.
@@ -186,12 +188,12 @@ extension Game {
     /// A piece far under the map, where nothing meets it.
     private static func buried(_ p: Prism) -> Prism { Prism(points: p.points, y0: -1e5, y1: -1e5 + 0.01) }
 
-    /// The map's barrels, all where they stood and whole. On every Mac, as the map is loaded.
+    /// The map's barrels, all where they stood and whole. On every Mac, as the map is loaded. On a city map too, where
+    /// they were kept out of the city's own props as it was built (`CityBuilder.prop`), for every mode.
     func findBarrels() {
         barrels.removeAll()
         pendingBarrelBlasts.removeAll()
-        guard map.city == nil else { return }
-        for (i, p) in map.props.enumerated() where p.walk == nil && (p.name == Game.barrelModel || Game.pushableBarrels.contains(p.name)) {
+        for (i, p) in map.props.enumerated() where p.walk == nil && Game.isBarrel(p.name) {
             guard let s = Game.barrelShape(p.name) else { continue }
             let m = float4x4(translation: p.position) * float4x4(rotationY: p.yaw) * float4x4(scale: float3(repeating: p.scale))
             var lo = float3(repeating: .greatestFiniteMagnitude), hi = -lo
@@ -242,7 +244,9 @@ extension Game {
                     map.barrelShotMeshes[b.prop] = world.addShotMesh(ShotMesh(s.fine, at: m))
                 }
             }
-            guard !b.explosive else { continue }
+            // A red one on a team map collides as the map's other props do, until it goes up; on a city map, where it
+            // is no prop of the city's, it has collision of its own like any other barrel (it never moves).
+            guard !b.explosive || map.city != nil else { continue }
             world.removeProps(inside: b.home, remember: false, except: mine)
             let pieces = barrelPieces(b)
             if let slot = map.movableBarrels[b.prop] {
@@ -251,8 +255,9 @@ extension Game {
                 map.movableBarrels[b.prop] = (world.addMovingProp(pieces, metal: true), -1)
             }
         }
+        // (A city's shot scene has its own props, numbered apart, and its barrels were never among them.)
         let missing = gone.subtracting(world.damage.current.gone)
-        if !missing.isEmpty { world.damage.change { $0.gone.formUnion(missing) } }
+        if map.city == nil && !missing.isEmpty { world.damage.change { $0.gone.formUnion(missing) } }
     }
 
     /// A new match: every barrel back where it stood, whole.
@@ -553,12 +558,10 @@ extension Game {
                 v.armor = Swift.max(0, v.armor - (damage - reduced) * 0.5)
                 damage = reduced
             }
-            var soaked: Float = 0
-            if mode == .royale {
-                let before = damage
-                damage = royaleAbsorb(v, damage)
-                soaked = before - damage
-            }
+            // The suit's shield, then a royale's (`shieldAbsorb`).
+            let unshielded = damage
+            damage = shieldAbsorb(v, damage)
+            let soaked = unshielded - damage
             if let o = owner, v !== o, isEnemy(v, o) { o.credit(damage: soaked + Swift.min(damage, Swift.max(v.health, 0))) }
             v.health -= damage
             v.lastHitFrom = at

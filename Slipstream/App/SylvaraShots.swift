@@ -31,6 +31,7 @@ enum SylvaraShots {
         hud.inputName = { InputCode.label(ControlSettings().keyboardCode($0)) }
         let center = BuyCenter(game: game, hud: hud, presenter: presenter, renderer: renderer)
         let frame = RenderFrame()
+        hud.comms.camera = frame
         guard let r = game.royale, let me = game.player, let ws = renderer.worldStream else { return }
         let world = map.world
         let waitStart = Date()

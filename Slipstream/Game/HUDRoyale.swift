@@ -14,6 +14,18 @@ extension HUD {
         let W = ui.size.x, H = ui.size.y
 
         drawCommsUnder(ui, dt: dt)
+        // Through SYLVARA's scope, the scope is the crosshair (`drawSylvaraScope`).
+        let sylvaraScope = p.scoped && game.mech(piloting: p)?.isSylvara == true
+        if p.alive, sylvaraScope, let m = game.mech(piloting: p) {
+            // Through it the scope is all there is on screen, with the ring's warning.
+            noteDeaths(r, p)
+            drawSylvaraScope(ui, m)
+            if r.outside(p.pos) {
+                let a = 0.55 + 0.45 * sin(pulse * 6)
+                ui.text("OUTSIDE THE RING  -\(Int(r.damage)) HP/s", W * 0.5, H * 0.12, size: 22, color: float4(0.5, 0.75, 1, a), align: .center)
+            }
+            return
+        }
         if p.alive && !p.kit.aboard && !p.kit.downed {
             drawAim(ui, for: p)
         } else if !p.alive {
@@ -560,9 +572,20 @@ extension HUD {
         }
     }
 
-    /// Under the crosshair, in a SYLVARA: the rifle's charge filling, and the time to the shot.
+    /// Under the crosshair, in a SYLVARA: the rifle's charge filling, and the time to the shot; and red brackets round
+    /// the crosshair when a shot now would catch someone.
     private func drawSylvaraCharge(_ ui: UIBatch, _ m: Mech) {
         let cx = ui.size.x * 0.5, cy = ui.size.y * 0.5
+        let hit = game.sylvaraWouldHit(m)
+        if !hit.soldiers.isEmpty || !hit.mechs.isEmpty {
+            let red = float4(1, 0.25, 0.2, 0.75 + 0.25 * sin(pulse * 10))
+            for (sx, sy) in [(Float(-1), Float(-1)), (1, -1), (1, 1), (-1, 1)] {
+                let x = cx + sx * 22, y = cy + sy * 22
+                ui.rect(sx < 0 ? x : x - 8, y - 1, 8, 2, red)
+                ui.rect(x - 1, sy < 0 ? y : y - 8, 2, 8, red)
+            }
+            ui.text("HIT", cx, cy - 40, size: 13, color: red, align: .center)
+        }
         guard m.chargeT > 0 else {
             if m.rocketCool > 0 {
                 ui.rect(cx - 40, cy + 34, 80, 4, float4(1, 1, 1, 0.12))
@@ -574,6 +597,126 @@ extension HUD {
         ui.rect(cx - 61, cy + 33, 122, 8, float4(0, 0, 0, 0.45))
         ui.rect(cx - 60, cy + 34, 120 * t, 6, float4(1, 0.3 + 0.5 * (1 - t), 0.25, 0.95))
         ui.text(String(format: "%.1f", Swift.max(0, Mech.chargeTime - m.chargeT)), cx, cy + 46, size: 14, color: float4(1, 0.5, 0.4, 0.9), align: .center)
+    }
+
+    /// Through SYLVARA's scope (the sights key, 4x): a round lens in a dark housing, scan lines over it, a fine reticle
+    /// with its marks, and what the shot would do read out round it: the range to where it would land, the charge, and
+    /// that it flies dead straight (no drop). When a shot now would catch someone, the reticle goes red, the blast's
+    /// reach is drawn where it would land, and each one it would catch is bracketed with what it would do to them.
+    private func drawSylvaraScope(_ ui: UIBatch, _ m: Mech) {
+        let W = ui.size.x, H = ui.size.y
+        let c = float2(W * 0.5, H * 0.5)
+        let R = H * 0.44
+        let hit = game.sylvaraWouldHit(m)
+        let on = !hit.soldiers.isEmpty || !hit.mechs.isEmpty
+        let beat = 0.75 + 0.25 * sin(pulse * 10)
+        let cyan = float4(0.35, 0.9, 1, 0.9)
+        let red = float4(1, 0.25, 0.2, 0.95 * beat)
+        let ink = on ? red : cyan
+        func at(_ r: Float, _ a: Float) -> float2 { c + float2(cos(a), sin(a)) * r }
+        // The housing round the lens.
+        let housing = float4(0.01, 0.02, 0.03, 1)
+        ui.rect(0, 0, c.x - R, H, housing)
+        ui.rect(c.x + R, 0, W - c.x - R, H, housing)
+        let n = 96
+        for i in 0..<n {
+            let a0 = Float(i) / Float(n) * 2 * .pi, a1 = Float(i + 1) / Float(n) * 2 * .pi
+            ui.quad(at(R, a0), at(R, a1), at(R * 1.7, a1), at(R * 1.7, a0), color: housing)
+        }
+        // Scan lines, and one brighter line sweeping down through the lens.
+        var y = c.y - R
+        while y < c.y + R {
+            let dy = y - c.y
+            let half = (R * R - dy * dy).squareRoot()
+            ui.rect(c.x - half, y, half * 2, 1, float4(0.4, 0.9, 1, 0.03))
+            y += 5
+        }
+        let sweepY = c.y - R + (pulse * 0.4).truncatingRemainder(dividingBy: 1) * 2 * R
+        let sweepHalf = (R * R - (sweepY - c.y) * (sweepY - c.y)).squareRoot()
+        ui.rect(c.x - sweepHalf, sweepY, sweepHalf * 2, 2, float4(0.4, 0.95, 1, 0.08))
+        // The rim: two rings, and a tick every ten degrees, longer every thirty.
+        for i in 0..<n {
+            let a0 = Float(i) / Float(n) * 2 * .pi, a1 = Float(i + 1) / Float(n) * 2 * .pi
+            ui.line(at(R - 1, a0), at(R - 1, a1), 2, ink * float4(1, 1, 1, 0.9))
+            ui.line(at(R - 12, a0), at(R - 12, a1), 1, ink * float4(1, 1, 1, 0.35))
+        }
+        for d in stride(from: 0, to: 360, by: 10) {
+            let a = Float(d) * .pi / 180
+            ui.line(at(R - 12, a), at(R - 12 - (d % 30 == 0 ? 14 : 6), a), d % 30 == 0 ? 2 : 1, ink * float4(1, 1, 1, 0.6))
+        }
+        // The reticle: heavy posts from the rim, thin lines in to a gap, marks along them, and a diamond in the middle.
+        let gap: Float = 16
+        for (dx, dy) in [(Float(1), Float(0)), (-1, 0), (0, 1), (0, -1)] {
+            let dir = float2(dx, dy)
+            ui.line(c + dir * (R - 14), c + dir * (R * 0.55), 4, ink)
+            ui.line(c + dir * (R * 0.55), c + dir * gap, 1, ink)
+            for k in 1..<5 {
+                let q = c + dir * (gap + Float(k) * (R * 0.55 - gap) / 5)
+                let across = float2(-dy, dx) * (k % 2 == 0 ? 7 : 4)
+                ui.line(q - across, q + across, 1, ink * float4(1, 1, 1, 0.7))
+            }
+        }
+        let d: Float = on ? 9 * (0.9 + 0.2 * beat) : 6
+        ui.line(c + float2(0, -d), c + float2(d, 0), 1.5, ink)
+        ui.line(c + float2(d, 0), c + float2(0, d), 1.5, ink)
+        ui.line(c + float2(0, d), c + float2(-d, 0), 1.5, ink)
+        ui.line(c + float2(-d, 0), c + float2(0, -d), 1.5, ink)
+        ui.disc(c, 1.5, ink)
+        // What it would do, read out inside the rim.
+        let muzzle = m.gunMuzzle(game.pose(of: m))
+        let range = Int(length(hit.point - muzzle).rounded())
+        let left = c.x - R * 0.62, right = c.x + R * 0.62, top = c.y - R * 0.62, low = c.y + R * 0.55
+        ui.text("SYLVARA  SV-01", left, top, size: 13, color: cyan)
+        ui.text("ZOOM \(String(format: "%.1f", Mech.sylvaraZoom))x", left, top + 18, size: 13, color: cyan * float4(1, 1, 1, 0.7))
+        ui.text("RNG  \(range) M", right, top, size: 15, color: ink, align: .right)
+        ui.text("DROP  NONE", right, top + 20, size: 12, color: cyan * float4(1, 1, 1, 0.7), align: .right)
+        ui.text("BLAST  \(String(format: "%.1f", Mech.sniperBlast * 2)) M", right, top + 36, size: 12, color: cyan * float4(1, 1, 1, 0.7), align: .right)
+        if m.chargeT > 0 {
+            let t = saturate(m.chargeT / Mech.chargeTime)
+            ui.text("CHARGING  \(String(format: "%.1f", Swift.max(0, Mech.chargeTime - m.chargeT)))", left, low, size: 14, color: red)
+            ui.rect(left, low + 20, 140, 5, float4(1, 1, 1, 0.12))
+            ui.rect(left, low + 20, 140 * t, 5, red)
+        } else if m.rocketCool > 0 {
+            ui.text("RELOADING", left, low, size: 14, color: cyan * float4(1, 1, 1, 0.6))
+            ui.rect(left, low + 20, 140, 5, float4(1, 1, 1, 0.12))
+            ui.rect(left, low + 20, 140 * saturate(1 - m.rocketCool / Mech.sniperReload), 5, cyan)
+        } else {
+            ui.text("READY  -  \(inputName(.fire)) CHARGE", left, low, size: 14, color: cyan)
+        }
+        if on {
+            let what = hit.mechs.isEmpty ? (hit.soldiers.count > 1 ? "\(hit.soldiers.count) TARGETS" : "TARGET") : "MECH"
+            ui.text(what, c.x, c.y + 40, size: 16, color: red, align: .center)
+            ui.text("ON THE SHOT", right, low, size: 14, color: red, align: .right)
+        }
+        // Where it would land: the blast's reach on the ground there, and brackets round each one it would catch.
+        guard let view = commsView(ui) else { return }
+        var ring: [float2] = []
+        for i in 0...32 {
+            let a = Float(i) / 32 * 2 * .pi
+            let q = view.project(hit.point + float3(cos(a), 0, sin(a)) * Mech.sniperBlast + float3(0, 0.1, 0))
+            if q.front { ring.append(q.pos) }
+        }
+        if ring.count > 30 {
+            for i in 0..<(ring.count - 1) { ui.line(ring[i], ring[i + 1], 1.5, ink * float4(1, 1, 1, on ? 0.9 : 0.4)) }
+        }
+        func bracket(_ lowPoint: float3, _ highPoint: float3, _ label: String) {
+            let a = view.project(lowPoint), b = view.project(highPoint)
+            guard a.front && b.front else { return }
+            let h = Swift.max(abs(a.pos.y - b.pos.y), 18)
+            let w = h * 0.55
+            let mid = float2((a.pos.x + b.pos.x) * 0.5, (a.pos.y + b.pos.y) * 0.5)
+            let arm = Swift.min(w, h) * 0.3
+            for (sx, sy) in [(Float(-1), Float(-1)), (1, -1), (1, 1), (-1, 1)] {
+                let x = mid.x + sx * w * 0.5, y = mid.y + sy * h * 0.5
+                ui.rect(sx < 0 ? x : x - arm, y - 1, arm, 2, red)
+                ui.rect(x - 1, sy < 0 ? y : y - arm, 2, arm, red)
+            }
+            ui.text(label, mid.x, mid.y - h * 0.5 - 16, size: 11, color: red, align: .center)
+        }
+        for s in hit.soldiers { bracket(s.pos, s.headCenter + float3(0, 0.2, 0), "KILL") }
+        for o in hit.mechs {
+            bracket(o.shownPos, o.shownPos + float3(0, o.spec.height, 0), "-\(Int(Mech.sniperVsMech))")
+        }
     }
 
     /// On foot, with a SYLVARA's laser on you (where its shot will land is in reach of you): move!

@@ -225,6 +225,10 @@ extension Presenter {
         return Array(kept.values)
     }
 
+    /// How brightly a suit's lights shine: with its battery, a little dimmer as it runs down, dark once it's flat. The
+    /// host tells everyone everyone's battery, so enemies' suits dim too.
+    static func suitGlow(_ s: Soldier) -> Float { saturate(s.suitGuns.battery) }
+
     func addSuit(_ f: RenderFrame, _ s: Soldier, root: float4x4, baked: float4, isViewer: Bool, dt: Float) {
         let look = suitLook
         let g = s.anim.globals
@@ -232,8 +236,12 @@ extension Presenter {
         let right = float3(view: f.yaw, axis: 0, pitch: f.pitch), up = float3(view: f.yaw, axis: 1, pitch: f.pitch)
         func carried(_ j: Int) -> float4x4 { root * (g[j] * rig.invBind[j]) }
         let fit = look.fitting(characterID(of: s))
+        // Its lights dim with its battery, on anyone's suit (`suitGlow`).
+        let charge = Presenter.suitGlow(s)
         for p in look.pieces[fit] ?? [] {
-            f.items.append(DrawItem(model: p.model, matrix: carried(p.joint) * p.place, baked: baked, visibleInScene: !isViewer))
+            var item = DrawItem(model: p.model, matrix: carried(p.joint) * p.place, baked: baked, visibleInScene: !isViewer)
+            item.glow = 0.04 + 0.96 * charge
+            f.items.append(item)
         }
         // The katana in both hands, with the guns put away; or the guns, out in the hands, unless the body is falling
         // in a skydive or knocked down.
@@ -259,14 +267,15 @@ extension Presenter {
             }
         }
         guard s.alive else { return }
-        // The thrusters: a blue-white flame for a moment after a double jump, a faint glow the rest of the time.
+        // The thrusters: a blue-white flame for a moment after a double jump, a faint glow the rest of the time (as faint
+        // as the battery is low; none once it's flat).
         let burn = 1 - smoothstep(0.05, 0.4, s.motion.boostT)
-        let nozzles = look.nozzles[fit] ?? Presenter.packNozzles(rig)
+        let nozzles = charge > 0 ? look.nozzles[fit] ?? Presenter.packNozzles(rig) : []
         for n in nozzles {
             let m = carried(n.joint)
             let at = m.transformPoint(n.point)
             let dir = normalize(m.transformDir(n.dir))
-            addFlash(to: &f.particles, at: at, size: 0.045 + burn * 0.03, right: right, up: up, color: float4(0.3, 1.1, 1.6, 0))
+            addFlash(to: &f.particles, at: at, size: 0.045 + burn * 0.03, right: right, up: up, color: float4(0.3, 1.1, 1.6, 0) * (0.25 + 0.75 * charge))
             if burn > 0.01 {
                 // A tight blue cone, hot white at the nozzle, thinning and dimming down its length: overlapping, so it
                 // reads as one flame.

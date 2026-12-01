@@ -1285,14 +1285,18 @@ extension Game {
     /// Mechs of other squads caught in a blast: hurt by how close it was to their body.
     func blastMechs(at p: float3, by owner: Soldier, radius: Float, damage: Float) {
         for m in mechs where m.landed && m.squad != owner.squad {
-            let p0 = pose(of: m)
-            let d = m.shapes(p0).map { c -> Float in
-                let ab = c.b - c.a
-                let t = simd_clamp(dot(p - c.a, ab) / Swift.max(dot(ab, ab), 1e-4), 0, 1)
-                return Swift.max(0, length(p - (c.a + ab * t)) - c.r)
-            }.min() ?? .greatestFiniteMagnitude
+            let d = blastDistance(m, p)
             if d < radius { damageMech(m, damage * (1 - 0.6 * d / radius), by: owner, at: p) }
         }
+    }
+
+    /// How far a point is from a mech's body (its shape for bullets), 0 inside it.
+    func blastDistance(_ m: Mech, _ p: float3) -> Float {
+        m.shapes(pose(of: m)).map { c -> Float in
+            let ab = c.b - c.a
+            let t = simd_clamp(dot(p - c.a, ab) / Swift.max(dot(ab, ab), 1e-4), 0, 1)
+            return Swift.max(0, length(p - (c.a + ab * t)) - c.r)
+        }.min() ?? .greatestFiniteMagnitude
     }
 
     /// Takes damage, and is wrecked at none left: it blows up and throws its pilot clear.

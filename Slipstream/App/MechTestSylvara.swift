@@ -292,6 +292,10 @@ extension MechTest {
         put(outside, mark + side * 4.2)
         put(mover, float3(0, -60, 0))
         mover.alive = false
+        // The scope's word on it: who a shot now would catch, as the blast takes them.
+        let foresee = game.sylvaraWouldHit(m)
+        check("its scope foresees who the shot would catch: the one by the mark, not the one out of reach",
+              foresee.soldiers.contains { $0 === inside } && !foresee.soldiers.contains { $0 === outside } && length(foresee.point - mark) < 0.01, "")
         var fire = aimAt(at)
         fire.fire = true
         game.update(dt: dt, playerCmd: fire)

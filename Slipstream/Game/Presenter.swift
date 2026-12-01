@@ -189,6 +189,9 @@ final class Presenter {
     /// A camera placed from outside, in place of every view the game picks itself: the trailer's (`--trailer`). Nobody
     /// is looked out of, so everyone is drawn whole; the game's own shake, hurt tint and flash are left off. Nil in play.
     var directedCamera: DirectedCamera?
+    /// The mech whose body isn't drawn this frame: the player's SYLVARA while they look through its scope, from its
+    /// eyepiece (its laser and the rest still are).
+    var hiddenMech: Int?
     /// How brightly the ring's wall glows: the trailer turns it up so it reads in daylight. 1 in the game.
     var ringGlow: Float = 1
     static let fieldOfViewRange: ClosedRange<Float> = 50...90
@@ -2008,6 +2011,7 @@ final class Presenter {
         }
 
         // Camera ------------------------------------------------------------------------
+        hiddenMech = nil
         var watching: Soldier?
         if player.alive {
             deathCamT = 0
@@ -2095,9 +2099,16 @@ final class Presenter {
             viewer = nil
             speedFov = damp(speedFov, saturate((m.speed - 9) / 20) * 8, 5, dt)
             targetFov += speedFov
-            // SYLVARA's scope (the sights key): four times closer.
+            // SYLVARA's scope (the sights key): four times closer, from its eyepiece, looking straight at where the shot
+            // would land, so the middle of the reticle is the shot; SYLVARA itself out of the way.
             if m.isSylvara && player.scoped {
                 targetFov = 2 * atan(tan(targetFov * .pi / 360) / Mech.sylvaraZoom) * 180 / .pi
+                let p = game.pose(of: m)
+                eye = p.armR.transformPoint(Mech.sylvaraScopeEye)
+                let d = normalize(game.sylvaraTrace(m, p).point - eye + float3(0, 1e-4, 0))
+                yaw = atan2(-d.x, -d.z)
+                pitch = asin(simd_clamp(d.y, -1, 1))
+                hiddenMech = m.id
             }
         } else if let v = viewer, firstPerson, v.alive, v.kit.suit, !v.kit.aboard, v.mechID == nil {
             // In the anti-mech suit: over its right shoulder (the player, or someone watched), further back the faster.
@@ -2274,7 +2285,10 @@ final class Presenter {
                                 baked: baked, visibleInScene: !isViewer, dualQuaternion: true)
             // The anti-mech suit: dark polished metal over the whole body, under its armour.
             skin.suit = s.kit.suit
-            if s.kit.suit { skin.suitHides = suitLook.hides[suitLook.fitting(characterID(of: s))] ?? [] }
+            if s.kit.suit {
+                skin.suitHides = suitLook.hides[suitLook.fitting(characterID(of: s))] ?? []
+                skin.suitGlow = Presenter.suitGlow(s)
+            }
             if let hc = skin.outfit.hairChain, let chain = swingHair(s, hc, root: root, dt: dt) { skin.hairChain = chain }
             // In a royale your squadmates have a faint teal outline, so you know them at a glance in a fight.
             if game.mode == .royale, let v = viewer, s !== v, s.squad == v.squad, s.alive {

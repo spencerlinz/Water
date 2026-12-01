@@ -332,7 +332,10 @@ extension Presenter {
     /// as it falls from the sky.
     private func addSylvara(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, put: (Model, float4x4) -> Void, right: float3, up: float3) {
         let k = Mech.size
-        if let look = sylvaraLook, let pelvis = look.parts["pelvis"], let torso = look.parts["torso"], let thigh = look.parts["thigh"],
+        // Through its own scope, its pilot sees past it.
+        let hidden = hiddenMech == m.id
+        if hidden {
+        } else if let look = sylvaraLook, let pelvis = look.parts["pelvis"], let torso = look.parts["torso"], let thigh = look.parts["thigh"],
            let shin = look.parts["shin"], let foot = look.parts["foot"], let rifle = look.parts["arm_rifle"], let left = look.parts["arm_left"],
            let wingR = look.parts["wing_r"], let wingL = look.parts["wing_l"] {
             put(pelvis.model, pelvis.matrix(p.pelvis))
@@ -383,9 +386,11 @@ extension Presenter {
                 let q = end + n * 0.08 + (a * cos(ang) + b * sin(ang)) * Mech.sniperBlast
                 addFlash(to: &f.particles, at: q, size: 0.1 + 0.06 * t, right: right, up: up, color: float4(7, 0.5, 0.35, 0) * pulse)
             }
-            // The rifle gathering itself: blue light growing at the muzzle.
+            // The rifle gathering itself: blue light growing at the muzzle (not in its own pilot's scope).
             let muzzle = m.gunMuzzle(p)
-            addFlash(to: &f.particles, at: muzzle, size: (0.15 + 0.5 * t * t) * k, right: right, up: up, color: float4(1.2, 2.4, 6, 0) * (0.4 + 0.6 * t))
+            if !hidden {
+                addFlash(to: &f.particles, at: muzzle, size: (0.15 + 0.5 * t * t) * k, right: right, up: up, color: float4(1.2, 2.4, 6, 0) * (0.4 + 0.6 * t))
+            }
         }
         // Its jets: the two on its back, one under each wing and one down each calf, burning blue while it flies, long
         // while it climbs.

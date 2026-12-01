@@ -14,6 +14,9 @@ struct DrawItem {
     var visibleInScene = true
     /// Lit by the sky visibility in its own vertices (a model that carries `_AO`) instead of by `baked`.
     var vertexLight = false
+    /// How strongly its own light (an emissive texture) shines, of its full strength: the anti-mech suit's armour
+    /// dims with its battery.
+    var glow: Float = 1
 }
 
 struct SkinItem {
@@ -35,6 +38,8 @@ struct SkinItem {
     var suit = false
     /// And the outfit's parts it covers, by name (`OutfitPart.name`), not drawn.
     var suitHides: Set<String> = []
+    /// How bright the suit's seams glow, 1 full: with its battery, down to a faint line when it's flat.
+    var suitGlow: Float = 1
 }
 
 /// A character posed for a card, drawn on nothing into its own picture. They stand at the world origin.
@@ -927,7 +932,7 @@ final class Renderer {
                 if !item.visibleInScene || (cull && !visible(item, view: view, cosCone: cosCone)) { continue }
                 for sub in item.model.submeshes {
                     // A model's own light rides in `hairChain.w`, which nothing unskinned uses (`scene_fs`).
-                    let glow = sub.material.emissive.map { _ in sub.material.emissiveStrength } ?? 0
+                    let glow = sub.material.emissive.map { _ in sub.material.emissiveStrength * item.glow } ?? 0
                     var u = DrawUniforms(model: item.matrix, tint: item.tint, baked: item.baked,
                                          metallic: sub.material.metallic, roughness: sub.material.roughness,
                                          useBaked: item.vertexLight ? 0 : 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
@@ -969,7 +974,8 @@ final class Renderer {
                         u.subsurface = 0
                         u.specular = 1
                         u.normalStrength = part.material.normalStrength * 0.6
-                        u.hair = float4(0.05, 0.055, 0.065, -1)
+                        // Below -1 by how bright its seams glow (`scene_fs`).
+                        u.hair = float4(0.05, 0.055, 0.065, -1 - simd_clamp(s.suitGlow, 0, 1))
                     }
                     enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)

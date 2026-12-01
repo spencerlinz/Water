@@ -61,6 +61,8 @@ extension Mech {
     // of the two thruster nozzles on its back (the left its mirror), and the jet down each calf, from the knee.
     static let sylvaraMuzzle = float3(-0.2, -0.1, -2.76) * size
     static let sylvaraLaser = float3(-0.2, -0.228, -1.775) * size
+    /// Just behind its scope's eyepiece, from the right shoulder: where its pilot looks from through it.
+    static let sylvaraScopeEye = float3(-0.2, 0.16, -0.3) * size
     static let sylvaraWingRoot = float3(0.3, 0.84, 0.24) * size
     static let sylvaraNozzle = float3(0.11, 0.4, 0.33) * size
     static let sylvaraCalfJet = float3(0, -0.62, 0.24) * size
@@ -320,16 +322,32 @@ extension Game {
     /// it and in sight of it killed outright, and other squads' mechs badly hurt. On the host.
     func sylvaraBlast(at p: float3, dir: float3, wall: RayHit?, by owner: Soldier) {
         blastDestruction(at: p, wall: wall, kind: Projectile.Kind.mechRocket.rawValue, by: owner)
-        let R = Mech.sniperBlast
-        // Seen from just off what it struck, so the wall itself doesn't hide those standing at it.
-        let from = p - dir * 0.2
-        for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && isEnemy(v, owner) {
-            let exposed = [v.chest, v.headCenter, v.pos + float3(0, 0.3, 0)].filter { world.lineOfSight(from, $0) }
-            guard let d = exposed.map({ length($0 - p) }).min(), d < R else { continue }
+        for v in sylvaraCaught(at: p, dir: dir, by: owner) {
             var dmg = Mech.sniperDamage
             hurtByMech(v, &dmg, by: owner, weapon: Mech.sniperName, headshot: false)
         }
-        blastMechs(at: p, by: owner, radius: R, damage: Mech.sniperVsMech)
+        blastMechs(at: p, by: owner, radius: Mech.sniperBlast, damage: Mech.sniperVsMech)
+    }
+
+    /// Those on foot a blast at `p` takes: its owner's enemies with a part of them in reach and in sight of it, seen from
+    /// just off what it struck, so the wall itself doesn't hide those standing at it.
+    func sylvaraCaught(at p: float3, dir: float3, by owner: Soldier) -> [Soldier] {
+        let from = p - dir * 0.2
+        return soldiers.filter { v in
+            guard v.alive && v.mechID == nil && !v.kit.aboard && isEnemy(v, owner) else { return false }
+            let exposed = [v.chest, v.headCenter, v.pos + float3(0, 0.3, 0)].filter { world.lineOfSight(from, $0) }
+            return (exposed.map { length($0 - p) }.min() ?? .greatestFiniteMagnitude) < Mech.sniperBlast
+        }
+    }
+
+    /// What a shot fired now would do, for its pilot's scope: where it would land, and who on foot and which mechs its
+    /// blast would catch, as `sylvaraBlast` takes them.
+    func sylvaraWouldHit(_ m: Mech) -> (point: float3, soldiers: [Soldier], mechs: [Mech]) {
+        let trace = sylvaraTrace(m, pose(of: m))
+        guard let pilot = m.pilot.flatMap(soldier) else { return (trace.point, [], []) }
+        let caught = sylvaraCaught(at: trace.point, dir: trace.dir, by: pilot)
+        let hulls = mechs.filter { $0 !== m && $0.landed && $0.squad != m.squad && blastDistance($0, trace.point) < Mech.sniperBlast }
+        return (trace.point, caught, hulls)
     }
 
     /// Everything you see and hear of a shot, on the host and on clients alike: the flash at the muzzle, the bolt of

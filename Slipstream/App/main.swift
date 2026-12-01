@@ -104,6 +104,10 @@ if let i = arguments.firstIndex(of: "--sylvara-shots"), i + 1 < arguments.count 
     SylvaraShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--sylvara-video"), i + 1 < arguments.count {
+    SylvaraVideo.run(directory: arguments[i + 1])
+    exit(0)
+}
 if arguments.contains("--melee-test") {
     exit(MeleeTest.run() ? 0 : 1)
 }

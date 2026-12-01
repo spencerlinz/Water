@@ -111,7 +111,7 @@ final class BuyCenter {
                 gun(4, .heavyPistol, "Sidearm. Huge damage, 7 rounds, big kick."),
                 BuyRow(code: 5, title: "KEVLAR + HELMET", note: "Takes roughly half the damage.", price: Game.armorPrice,
                        status: p.armor >= 100 ? "OWNED" : nil, enabled: p.armor < 100 && p.money >= Game.armorPrice),
-                gun(6, .machineGun, "100-round belt. Slow to walk with and to reload."),
+                gun(6, .machineGun, "50-round belt. Slow to walk with and to reload."),
                 BuyRow(code: 7, title: "FRAG GRENADE", note: "Carry \(Game.maxGrenades). \(hud.inputName(.fragSlot)), then fire to throw.",
                        price: Game.grenadePrice, status: p.grenades >= Game.maxGrenades ? "FULL" : nil,
                        enabled: p.grenades < Game.maxGrenades && p.money >= Game.grenadePrice, gun: .frag),

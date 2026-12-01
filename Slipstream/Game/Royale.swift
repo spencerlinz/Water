@@ -161,7 +161,7 @@ extension WeaponDef {
         case .carbine: return (14, 1.75)
         case .smg: return (11, 1.5)
         case .heavyPistol: return (36, 1.75)
-        case .machineGun: return (15, 1.5)
+        case .machineGun: return (13.5, 1.5)
         case .marksman: return (65, 1.75)
         // Six body shots through a full shield, about the time the automatic rifles take when paced, less sprayed;
         // three headshots.

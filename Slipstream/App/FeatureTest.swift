@@ -1112,7 +1112,8 @@ enum FeatureTest {
             if p.team == .defenders { p.pos = (game.map.defenderBuy.min + game.map.defenderBuy.max) * 0.5 }
             p.pos.y = 0
             game.timeLeft = Game.roundTime
-            check("the M249 can be bought", game.buy(6) && p.primary == .machineGun && p.mag[0] == 100, "\(p.primary.map { "\($0)" } ?? "none")")
+            check("the M249 can be bought, light: a 50-round belt and two more", game.buy(6) && p.primary == .machineGun && p.mag[0] == 50 && p.reserve[0] == 100
+                  && p.magazineSize(of: 0) == 50, "\(p.primary.map { "\($0)" } ?? "none") \(p.mag[0]) / \(p.reserve[0])")
             check("a second M249 is refused", !game.buy(6))
             let money = p.money
             check("grenades can be bought", game.buy(7) && game.buy(7) && p.grenades == 2 && p.money == money - 2 * Game.grenadePrice, "\(p.grenades), $\(p.money)")
@@ -1374,10 +1375,13 @@ enum FeatureTest {
             }
             for k in [WeaponKind.carbine, .machineGun] {
                 let near = headshot(k, at: 5, armor: 100), far = headshot(k, at: 60, armor: 100)
-                check("one headshot from the \(WeaponDef.def(k).name) through a helmet leaves only a few health", near > 0 && near < 12 && far > near && far < 25,
+                // The M249 hits a little lighter than the M4 and leaves a little more.
+                let most: (Float, Float) = k == .machineGun ? (22, 33) : (12, 25)
+                check("one headshot from the \(WeaponDef.def(k).name) through a helmet leaves only a few health", near > 0 && near < most.0 && far > near && far < most.1,
                       String(format: "%.1f at 5 m, %.1f at 60 m", near, far))
                 check("and with no armor it kills up close", headshot(k, at: 5, armor: 0) <= 0)
             }
+            check("the M249 hits a little lighter than the M4", headshot(.machineGun, at: 5, armor: 100) > headshot(.carbine, at: 5, armor: 100))
             check("a pistol headshot still doesn't kill through a helmet", headshot(.pistol, at: 5, armor: 100) > 30)
             check("nor does a body shot from the AK", { target.alive = true; target.health = 100; target.armor = 100
                 game.applyDamage(target, from: p, weapon: WeaponDef.def(.rifle), zone: 1, distance: 5, dir: float3(0, 0, -1))
@@ -1899,7 +1903,7 @@ enum FeatureTest {
             check("bots take every class, the machine gun too, and both guns where there are two", Set(picks) == Set(SoldierClass.choices),
                   "\(Set(picks).count) of \(SoldierClass.choices.count)")
             check("the machine gun can be had from the start, for nothing", t.buy(4) && p.primary == .machineGun && p.wantedClass == .machineGunner && p.xp == 0 && p.advancesTaken == 0)
-            check("but it starts light: a \(Game.lightBelt)-round belt and two more besides", p.mag[0] == 50 && p.magazineSize(of: 0) == 50 && p.reserve[0] == 100,
+            check("light, as it is everywhere: a 50-round belt and two more besides", p.mag[0] == 50 && p.magazineSize(of: 0) == 50 && p.reserve[0] == 100,
                   "\(p.mag[0]) / \(p.reserve[0])")
             let target = t.soldiers.first { $0.team != p.team }!
             func hitFor(_ w: WeaponDef) -> Float {
@@ -1909,7 +1913,7 @@ enum FeatureTest {
                 t.applyDamage(target, from: p, weapon: w, zone: 1, distance: 0, dir: float3(0, 0, -1))
                 return 100 - target.health
             }
-            check("and does a little less damage: 27 a hit where the M249 does 30", abs(hitFor(.machineGun) - 27) < 0.01 && WeaponDef.machineGun.damage == 30,
+            check("and 27 a hit, a little less than the full gun's 30", abs(hitFor(.machineGun) - 27) < 0.01 && WeaponDef.machineGun.damage == 27 && Game.fullMachineGunDamage == 30,
                   "\(hitFor(.machineGun))")
             check("only for the machine gunner: the others do what their guns do", abs(hitFor(.rifle) - 35) < 0.01 && abs(hitFor(.fal) - 39) < 0.01)
             check("a class is taken with its gun: the MP5 for the submachine gunner", t.buy(3) && p.primary == .smg && p.xp == 0)

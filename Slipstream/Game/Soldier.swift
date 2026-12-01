@@ -363,12 +363,14 @@ struct WeaponDef {
         support: float3(0, -0.01, -0.035),
         viewOffset: float3(0.1, -0.09, -0.33), viewYaw: 0.05, viewPitch: 0.04)
 
-    /// A hundred rounds and a fast cyclic rate, paid for in a long reload, a slow walk and poor accuracy on the move.
+    /// A light gun to start: a 50-round belt and a fast cyclic rate, paid for in a long reload, a slow walk and poor
+    /// accuracy on the move. A territory machine gunner's upgrades take it to a 100-round belt and 30 a hit
+    /// (`Game.fullBelt`).
     static let machineGun = WeaponDef(
         kind: .machineGun, name: "M249 SAW", model: "m249_lmg",
-        // Like the M4, a headshot through a helmet leaves about 8 health up close.
-        damage: 30, headMultiplier: 5.1, rangeFalloff: 0.025,
-        interval: 0.08, automatic: true, magazine: 100, reserve: 200,
+        // A little lighter than the M4: a headshot through a helmet leaves about 18 health up close.
+        damage: 27, headMultiplier: 5.1, rangeFalloff: 0.025,
+        interval: 0.08, automatic: true, magazine: 50, reserve: 100,
         reloadTime: 5.2, drawTime: 1.05, price: 5200,
         spreadBase: 0.006, spreadMove: 0.085, heatPerShot: 0.0034, heatMax: 0.055, kick: 0.0066,
         moveScale: 0.78, killReward: 200, armorPen: 0.6,

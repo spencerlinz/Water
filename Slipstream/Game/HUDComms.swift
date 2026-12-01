@@ -484,10 +484,11 @@ extension HUD {
             if let st = near, length(st.pos - p.pos) < 600, let m = place(st.pos, clampToEnds: false) {
                 drawPingIcon(ui, .station, at: float2(m.x, laneY), r: 6.5, color: float4(1, 1, 1, 1), alpha: m.a * 0.9)
             }
-            // The next safe circle, while outside it.
-            let next3 = float3(r.nextCenter.x, v.eye.y, r.nextCenter.y)
+            // The next safe circle, while outside it: in Mech Royale, the hex's, or in the move the way into the next hex.
             let me2 = float2(p.pos.x, p.pos.z)
-            if r.phase != .ended && length(me2 - r.nextCenter) > r.nextRadius, let m = place(next3, clampToEnds: true) {
+            let safe = r.safeCircle(me2)
+            let next3 = float3(safe.c.x, v.eye.y, safe.c.y)
+            if r.phase != .ended && length(me2 - safe.c) > safe.r, let m = place(next3, clampToEnds: true) {
                 let c = float2(m.x, laneY)
                 ui.disc(c, 7.5, float4(0, 0, 0, 0.6 * m.a))
                 drawRing(ui, c, 5.5, 2.2, float4(0.45, 0.75, 1, m.a))

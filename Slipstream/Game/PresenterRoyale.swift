@@ -71,6 +71,15 @@ extension Presenter {
                         optic.castsShadow = false
                         f.items.append(optic)
                     }
+                } else if item.type == .tag {
+                    // Two steel tags on their chain, flat on the ground, one a little over the other.
+                    let base = float4x4(translation: item.pos + float3(0, 0.012, 0)) * float4x4(rotationY: spin)
+                    for (k, off) in [float3(0, 0, 0), float3(0.018, 0.006, 0.012)].enumerated() {
+                        let m = base * float4x4(translation: off) * float4x4(rotationY: Float(k) * 0.35) * float4x4(scale: float3(0.06, 0.004, 0.034))
+                        f.items.append(DrawItem(model: unitCube, matrix: m, baked: float4(0.2, 0.2, 0.2, 0.9), tint: float4(0.78, 0.76, 0.7, 1), castsShadow: false))
+                    }
+                    let chain = base * float4x4(translation: float3(-0.07, 0.003, 0)) * float4x4(scale: float3(0.09, 0.003, 0.004))
+                    f.items.append(DrawItem(model: unitCube, matrix: chain, baked: float4(0.2, 0.2, 0.2, 0.9), tint: float4(0.6, 0.58, 0.52, 1), castsShadow: false))
                 } else if let look = lootLooks[item.type.rawValue] {
                     // Its own thing, a little larger than life so it reads at a distance, casting a shadow close up.
                     let m = float4x4(translation: item.pos) * float4x4(rotationY: spin) * float4x4(scale: float3(repeating: LootLook.scale)) * look.align
@@ -88,6 +97,12 @@ extension Presenter {
             // Only the faintest sheen round it, close up, steady: enough to catch the eye in a dark corner, not a beacon.
             // Now that each kind has a shape of its own, it is small and sits on the thing itself, not a haze above it.
             if d < 22 { quad(item.pos + float3(0, 0.09, 0), right * 0.15, up * 0.15, mode: 0, 0.13 * saturate(1 - d / 22)) }
+            // A fallen squadmate's dog tag: a glint, and a thin gold beam over it for their squad to find it by.
+            if item.type == .tag, let me = game.player, let owner = game.soldier(item.count), owner.squad == me.squad, !owner.alive {
+                let pulse = 0.75 + 0.25 * sin(game.time * 4)
+                quad(item.pos + float3(0, 0.12, 0), right * 0.35, up * 0.35, mode: 0, 0.9 * pulse)
+                quad(item.pos + float3(0, 2.2, 0), right * 0.05, up * 2.2, mode: 1, 0.5 * pulse, u0: 1, u1: 0)
+            }
         }
 
         // Buy stations: the supply terminal on its skid, its screen and "$" box lit, the beacon on its mast turning; the
@@ -120,8 +135,52 @@ extension Presenter {
             }
         }
 
-        // The ring's wall, where it passes near: a glowing curtain from below the ground to high in the sky.
-        let c = r.center, rad = r.radius
+        // The ring's wall, where it passes near: a glowing curtain from below the ground to high in the sky. In Mech
+        // Royale, the ring of each hex near, and the walls between hexes (`addHexWalls`).
+        if let hx = r.hexes {
+            addHexWalls(f, hx, eye: eye)
+            if hx.phase == .final {
+                ringCurtain(f, hx.finalCircle.c, hx.finalCircle.r, eye: eye)
+            } else {
+                for h in hx.members {
+                    guard let c = hx.circle(h), length(float2(eye.x, eye.z) - hx.board.centers[h]) < hx.board.size * 1.6 else { continue }
+                    ringCurtain(f, c.c, c.r, eye: eye)
+                }
+            }
+        } else {
+            ringCurtain(f, r.center, r.radius, eye: eye)
+        }
+
+        // The ship, while it is still over the map: the airframe, its four propellers turning, and its lights.
+        let ship = r.shipT < 1 ? dropshipTransform(r) : nil
+        if let ship {
+            f.items.append(DrawItem(model: dropshipModel, matrix: ship * float4x4(translation: -dropshipModel.bounds.center), vertexLight: true))
+            let spin = r.time * Presenter.propTurnsPerSecond * 2 * .pi
+            let hubToProp = float4x4(rotationX: -.pi / 2)
+            let centred = float4x4(translation: -dropshipProp.bounds.center)
+            for (k, hub) in Presenter.dropshipHubs.enumerated() {
+                let m = ship * float4x4(translation: hub) * hubToProp * float4x4(rotationY: spin + Float(k) * 0.37) * centred
+                f.items.append(DrawItem(model: dropshipProp, matrix: m, vertexLight: true))
+            }
+            // A dim red lamp in the hold, over the lowered ramp.
+            f.lights.append(DynamicLight(position: ship.transformPoint(float3(0, 0.8, 6.5)), radius: 9, color: float3(2.4, 0.35, 0.25)))
+        }
+
+        // Aboard: the camera rides behind and above the ship, looking where the player looks.
+        if directedCamera == nil, let p = game.player, p.kit.aboard {
+            let fwd = viewForward(yaw: p.yaw, pitch: p.pitch)
+            f.eye = r.shipPos - fwd * Presenter.chaseDistance + float3(0, Presenter.chaseHeight, 0)
+            f.yaw = p.yaw
+            f.pitch = p.pitch
+            f.vmItems.removeAll()
+            f.vmSkins.removeAll()
+            f.vmParticles.removeAll()
+        }
+        if let ship { addDropshipLights(f, ship: ship, time: r.time) }
+    }
+
+    /// A ring's wall where it passes near the eye: a glowing curtain from below the ground to high in the sky.
+    func ringCurtain(_ f: RenderFrame, _ c: float2, _ rad: Float, eye: float3) {
         let toEye = float2(eye.x, eye.z) - c
         let distToWall = abs(length(toEye) - rad)
         if distToWall < 600 && rad > 1 {
@@ -156,33 +215,6 @@ extension Presenter {
                 }
             }
         }
-
-        // The ship, while it is still over the map: the airframe, its four propellers turning, and its lights.
-        let ship = r.shipT < 1 ? dropshipTransform(r) : nil
-        if let ship {
-            f.items.append(DrawItem(model: dropshipModel, matrix: ship * float4x4(translation: -dropshipModel.bounds.center), vertexLight: true))
-            let spin = r.time * Presenter.propTurnsPerSecond * 2 * .pi
-            let hubToProp = float4x4(rotationX: -.pi / 2)
-            let centred = float4x4(translation: -dropshipProp.bounds.center)
-            for (k, hub) in Presenter.dropshipHubs.enumerated() {
-                let m = ship * float4x4(translation: hub) * hubToProp * float4x4(rotationY: spin + Float(k) * 0.37) * centred
-                f.items.append(DrawItem(model: dropshipProp, matrix: m, vertexLight: true))
-            }
-            // A dim red lamp in the hold, over the lowered ramp.
-            f.lights.append(DynamicLight(position: ship.transformPoint(float3(0, 0.8, 6.5)), radius: 9, color: float3(2.4, 0.35, 0.25)))
-        }
-
-        // Aboard: the camera rides behind and above the ship, looking where the player looks.
-        if directedCamera == nil, let p = game.player, p.kit.aboard {
-            let fwd = viewForward(yaw: p.yaw, pitch: p.pitch)
-            f.eye = r.shipPos - fwd * Presenter.chaseDistance + float3(0, Presenter.chaseHeight, 0)
-            f.yaw = p.yaw
-            f.pitch = p.pitch
-            f.vmItems.removeAll()
-            f.vmSkins.removeAll()
-            f.vmParticles.removeAll()
-        }
-        if let ship { addDropshipLights(f, ship: ship, time: r.time) }
     }
 
     /// Where the dropship's propeller hubs are on the airframe (fuselage axis at the origin, nose toward -Z), as
@@ -260,6 +292,7 @@ struct LootLook {
         case .battery: return "loot_battery"
         case .frag: return "frag_grenade"
         case .cash: return "loot_cash"
+        case .tag: return nil
         case .rockets:
             let made = FileManager.default.fileExists(atPath: AssetPath.root.appendingPathComponent("models/rocket_projectile/rocket_projectile.gltf").path)
             return made ? "rocket_projectile" : "loot_ammo_heavy"

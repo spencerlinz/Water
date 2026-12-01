@@ -27,6 +27,9 @@ enum LootType: Int, CaseIterable {
     case cash
     /// Rockets for the rocket launcher.
     case rockets
+    /// A fallen soldier's dog tag: `count` is whose. Their squadmates pick it up by walking over it, and take it to a buy
+    /// station to buy them back (`RoyaleBuyBack.swift`).
+    case tag
 
     var name: String {
         switch self {
@@ -44,6 +47,7 @@ enum LootType: Int, CaseIterable {
         case .frag: return "Frag grenade"
         case .cash: return "Cash"
         case .rockets: return "Rockets"
+        case .tag: return "Dog tag"
         }
     }
 
@@ -61,6 +65,7 @@ enum LootType: Int, CaseIterable {
         case .frag: return float4(1, 0.5, 0.3, 1)
         case .cash: return float4(0.45, 0.95, 0.4, 1)
         case .rockets: return float4(1, 0.45, 0.25, 1)
+        case .tag: return float4(1, 0.82, 0.35, 1)
         }
     }
 
@@ -134,6 +139,10 @@ struct RoyaleKit {
     var knockedBy = -1
     /// The downed squadmate this soldier is reviving, if any.
     var reviving = -1
+    /// Mech Royale: the hex they are in, which its walls keep them in (`HexGame.swift`); -1 until worked out.
+    var hex = -1
+    /// The dog tags of fallen squadmates they carry, by soldier id: what buys those squadmates back.
+    var tags: [Int] = []
 }
 
 /// Knockdowns and revives.
@@ -261,6 +270,8 @@ final class RoyaleState {
     /// loot and is sent the rest (`changedLoot`).
     var seededLoot = 0
     var touchedLoot = Set<Int>()
+    /// The dog tags among the loot, by index: found without going through it all.
+    var tagLoot: [Int] = []
     /// The items that are no longer as the seed left them, in order.
     var changedLoot: [Int] { touchedLoot.filter { $0 < seededLoot }.sorted() + Array(Swift.min(seededLoot, loot.count)..<loot.count) }
     /// Loot by 16 m square, so nearby items are found without looking at all of them.
@@ -304,6 +315,8 @@ final class RoyaleState {
     var statsBought: [RoyaleShopItem: Int] = [:]
     /// Who died when, how, and where: for the headless report.
     var deaths: [(id: Int, time: Float, cause: String, at: float3)] = []
+    /// Mech Royale's board and clock, in place of the one ring (`HexRoyale.swift`).
+    var hexes: HexState?
 
     init(layout: RoyaleLayout, seed: UInt64) {
         self.layout = layout
@@ -312,6 +325,7 @@ final class RoyaleState {
     }
 
     func timeToNextEvent() -> Float {
+        if let hx = hexes { return hx.timeLeft }
         guard stage < stages.count else { return 0 }
         let s = stages[stage]
         return (shrinking ? s.shrink : s.wait) * pace - stageT
@@ -319,6 +333,7 @@ final class RoyaleState {
 
     func addLoot(_ item: LootItem) {
         let i = Int32(loot.count)
+        if item.type == .tag { tagLoot.append(Int(i)) }
         loot.append(item)
         lootGrid[RoyaleState.key(item.pos), default: []].append(i)
         notify?(.lootAdd(index: UInt32(i), type: UInt8(item.type.rawValue), gun: UInt8(item.gun.rawValue), count: UInt16(clamping: item.count), pos: item.pos,
@@ -343,6 +358,7 @@ final class RoyaleState {
     /// Seconds until the closing ring's edge reaches a point, for someone standing there: 0 if outside already, and
     /// infinity if it never will this stage (the point is inside the circle it's closing to).
     func edgeArrival(_ p: float2) -> Float {
+        if let hx = hexes { return hx.edgeArrival(p) }
         guard stage < stages.count else { return outside(float3(p.x, 0, p.y)) ? 0 : .infinity }
         let s = stages[stage]
         let c0 = shrinking ? fromCenter : center, r0 = shrinking ? fromRadius : radius
@@ -360,8 +376,25 @@ final class RoyaleState {
         return .infinity
     }
 
-    /// Whether a point is outside the ring (in x/z).
-    func outside(_ p: float3) -> Bool { length(float2(p.x, p.z) - center) > radius }
+    /// Whether a point is outside the ring (in x/z). In Mech Royale, its hex's ring (`HexState.outside`).
+    func outside(_ p: float3) -> Bool {
+        if let hx = hexes { return hx.outside(float2(p.x, p.z)) }
+        return length(float2(p.x, p.z) - center) > radius
+    }
+
+    /// Whether someone in hex `home` can get to `p` without crossing a hex wall that stands: always, off Mech Royale.
+    func within(_ home: Int, _ p: float3) -> Bool {
+        guard let hx = hexes, home >= 0 else { return true }
+        guard let h = hx.board.hex(at: float2(p.x, p.z)) else { return false }
+        return h == home || hx.passable(from: home, to: h)
+    }
+
+    /// Where someone at `p` should be making for to stay ahead of the ring: the next circle; in Mech Royale, their own
+    /// hex's, or in the move, the way into the next hex (`HexState.safeCircle`).
+    func safeCircle(_ p: float2) -> GroundCircle {
+        if let hx = hexes { return hx.safeCircle(p) }
+        return GroundCircle(c: nextCenter, r: nextRadius)
+    }
 }
 
 extension Game {
@@ -379,6 +412,7 @@ extension Game {
             bannerSub = mine ? "Your squad won the match" : "Your squad finished #\(placement)"
         }
         bannerColor = mine ? float4(1, 0.85, 0.3, 1) : float4(0.9, 0.9, 0.9, 1)
+        if mine && r.hexes != nil { onSound?(.announce(.victory)) }
     }
 
     /// Someone playing, here or over the network, rather than a bot.
@@ -502,6 +536,7 @@ extension Game {
         r.shrinking = false
         r.damage = 1
         pickNextRing(r)
+        clearHexes(r)
 
         // The ship crosses at a random heading, off-centre by up to a quarter of the map.
         let a = r.rng.range(0, 2 * .pi)
@@ -559,7 +594,13 @@ extension Game {
         emptySuits.removeAll()
         plasmaMarks.removeAll()
         placeNPCs(r)
-        planDrops(r)
+        // Mech Royale: the board instead of the ship, everyone over their own hex.
+        if royaleHexes, map.royale != nil {
+            setupHexes(r)
+            if role != .client, let hx = r.hexes { hexDrop(r, hx) }
+        } else {
+            planDrops(r)
+        }
         r.log.append("ship from (\(Int(r.shipStart.x)), \(Int(r.shipStart.z))) to (\(Int(r.shipEnd.x)), \(Int(r.shipEnd.z))), \(r.loot.count) loot")
     }
 
@@ -781,7 +822,7 @@ extension Game {
         case .live:
             if r.shipT < 1 { r.shipT += dt * r.shipSpeed / r.shipLength }
             updateMechs(dt: dt)
-            advanceRing(r, dt: dt)
+            if let hx = r.hexes { updateHexes(r, hx, dt: dt) } else { advanceRing(r, dt: dt) }
             ringDamage(r, dt: dt)
             updateDowned(r, dt: dt)
         case .ended:
@@ -869,7 +910,8 @@ extension Game {
     func royaleDeath(_ v: Soldier, by killer: Soldier? = nil) {
         guard let r = royale, r.phase != .ended else { return }
         let ringTaken = v.kit.ringDamageTaken
-        r.deaths.append((v.id, r.time, ringTaken > 0 && r.outside(v.pos) ? "ring" : "shot", v.pos))
+        let cause = r.hexes?.lost.contains(v.id) == true ? "bombed" : ringTaken > 0 && r.outside(v.pos) ? "ring" : "shot"
+        r.deaths.append((v.id, r.time, cause, v.pos))
         if BotBrain.debugLoot, let b = v.brain {
             let m = b.royaleMind
             print(String(format: "death %d t=%.0f %@ at (%.1f %.1f %.1f) mode %@ urgent %d ringdmg %.0f local %d/%d reached %d goal %@ edge %.0f m",
@@ -885,6 +927,12 @@ extension Game {
         v.kit.ringDamageTaken = ringTaken
         // One of the map's own people: their cash is all there is to it.
         if v.npc { return }
+        // Their dog tag, where they fell, for a squadmate to pick up and take to a station: not solo, and not someone
+        // bombed out of a hex in Mech Royale, who can't come back.
+        if !r.solo && r.hexes?.lost.contains(v.id) != true && role != .client {
+            let at = float3(v.pos.x, world.groundHeight(at: v.pos + float3(0, 1, 0)) + 0.05, v.pos.z)
+            r.addLoot(LootItem(type: .tag, count: v.id, pos: at))
+        }
         // In a mech: it goes down with them.
         if let m = mech(piloting: v) { leaveMech(v, m, ejected: false) }
         noteRoyaleKill(v, by: killer)
@@ -941,6 +989,8 @@ extension Game {
             put(LootItem(type: .cash, count: Swift.min(v.money, Int(UInt16.max)), pos: v.pos))
             v.money = 0
         }
+        // The dog tags they carried go down with the rest.
+        for id in v.kit.tags { put(LootItem(type: .tag, count: id, pos: v.pos)) }
         // The anti-mech suit isn't loot: it stays on the body, and goes with it.
         let suited = v.kit.suit
         v.kit = RoyaleKit()
@@ -1111,6 +1161,11 @@ extension Game {
             s.grenades += got
             item.count -= got
             item.taken = item.count <= 0
+        case .tag:
+            // Only by a squadmate of whoever it was, while they are out.
+            guard let owner = soldier(item.count), owner !== s, owner.squad == s.squad, !owner.alive, !s.kit.tags.contains(owner.id) else { return false }
+            s.kit.tags.append(owner.id)
+            item.taken = true
         }
         r.loot[i] = item
         r.touchedLoot.insert(i)

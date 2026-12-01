@@ -35,7 +35,8 @@ vertex FacadeOut facade_vs(uint vid [[vertex_id]],
                            constant FrameUniforms &frame [[buffer(1)]]) {
     constant FacadeVertex &v = verts[vid];
     FacadeOut o;
-    o.world = float3(v.px, v.py, v.pz);
+    // Mech Royale: brought down where the bombers have been.
+    o.world = hexCollapse(float3(v.px, v.py, v.pz), frame);
     o.position = frame.viewProj * float4(o.world, 1.0);
     o.normal = facadeNormal(v.nrm);
     o.uv = float2(v.u, v.v);
@@ -46,18 +47,20 @@ vertex FacadeOut facade_vs(uint vid [[vertex_id]],
 
 vertex float4 facade_shadow_vs(uint vid [[vertex_id]],
                                constant FacadeVertex *verts [[buffer(0)]],
-                               constant matrix_float4x4 &lightVP [[buffer(1)]]) {
+                               constant matrix_float4x4 &lightVP [[buffer(1)]],
+                               constant HexRuinUniforms &ruin [[buffer(9)]]) {
     constant FacadeVertex &v = verts[vid];
-    return lightVP * float4(v.px, v.py, v.pz, 1.0);
+    return lightVP * float4(hexCollapse(float3(v.px, v.py, v.pz), ruin), 1.0);
 }
 
 // For a cell with a hole blown in a wall: what is in the hole (`hole_shadow_fs`) casts no shadow.
 vertex HoleShadowOut facade_shadow_holes_vs(uint vid [[vertex_id]],
                                             constant FacadeVertex *verts [[buffer(0)]],
-                                            constant matrix_float4x4 &lightVP [[buffer(1)]]) {
+                                            constant matrix_float4x4 &lightVP [[buffer(1)]],
+                                            constant HexRuinUniforms &ruin [[buffer(9)]]) {
     constant FacadeVertex &v = verts[vid];
     HoleShadowOut o;
-    o.world = float3(v.px, v.py, v.pz);
+    o.world = hexCollapse(float3(v.px, v.py, v.pz), ruin);
     o.position = lightVP * float4(o.world, 1.0);
     o.normal = facadeNormal(v.nrm);
     return o;
@@ -132,6 +135,8 @@ static float4 facadeOpaque(FacadeOut in, constant FrameUniforms &frame, constant
                            constant float4 *uniforms, texture2d_array<float> albedoArr, texture2d_array<float> normalArr,
                            texture2d_array<float> armArr, texture2d<float> sky, depth2d_array<float> shadowMap,
                            texture2d_array<float> kitAlbedo, texture2d_array<float> kitNormal, texture2d_array<float> kitArm, float soot) {
+    // Mech Royale: bombed flat, charred through (`hexRuin`).
+    soot = max(soot, 0.94 * hexRuin(in.world, frame));
     float camDist = length(frame.cameraPos - in.world);
     if (fade.z > 0.5) {
         // Near and far versions crossfade: one drops out where the other comes in.
@@ -262,6 +267,8 @@ fragment float4 facade_glass_fs(FacadeOut in [[stage_in]],
                                 constant CityUniforms &city [[buffer(3)]],
                                 texture2d<float> sky [[texture(3)]],
                                 depth2d_array<float> shadowMap [[texture(4)]]) {
+    // Mech Royale: bombed, every window is blown out.
+    if (hexRuin(in.world, frame) > 0.3) discard_fragment();
     return facadeGlassShade(in, frame, city, sky, shadowMap);
 }
 

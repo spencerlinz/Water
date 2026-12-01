@@ -389,7 +389,12 @@ final class GameView: MTKView, MTKViewDelegate {
         if Presenter.fieldOfViewRange.contains(savedFov) { presenter.fieldOfView = savedFov }
         presenter.lineUpSelected = CharacterRoster.all.firstIndex { $0.id == character.id } ?? -1
         idleMatch()
-        game.onSound = { [weak self] s in self?.audio.handle(s) }
+        game.onSound = { [weak self] s in
+            guard let self else { return }
+            // In Mech Royale only your hex and the ones touching it are heard.
+            if self.game.royale?.hexes != nil && !self.game.hearable(s, from: self.audio.listener) { return }
+            self.audio.handle(s)
+        }
         game.onCareer = { [weak self] reason in self?.earned(reason) }
         game.onTopReached = { [weak self] s in
             guard let self, s !== self.game.player else { return }
@@ -1069,7 +1074,10 @@ final class GameView: MTKView, MTKViewDelegate {
         if game.map.royale != nil {
             // The big maps are always a battle royale: the player and the bots chosen in the lobby, in squads of the
             // size chosen there (the last one or two short), the player leading the first; or solo.
-            game.setupRoyale(player: character, name: playerName, size: settings.royaleSquadSize, players: 1 + settings.royaleBots, skill: skill)
+            // Big Austin is Mech Royale (`HexRoyale.swift`), always with the most players a match holds.
+            game.royaleHexes = game.map.id == .austin
+            game.setupRoyale(player: character, name: playerName, size: settings.royaleSquadSize,
+                             players: game.royaleHexes ? HexRules.players : 1 + settings.royaleBots, skill: skill)
             aimAssist.reset()
             presenter.showMenuCamera = false
             screen = .playing
@@ -4036,6 +4044,8 @@ final class GameView: MTKView, MTKViewDelegate {
         aimAssist.reset()
         h.hostName = playerName
         h.gameMaster = gameMasterMatch
+        // Big Austin is Mech Royale (`HexRoyale.swift`).
+        game.royaleHexes = game.map.id == .austin
         h.beginMatch(skill: skill)
         presenter.showMenuCamera = false
         screen = .playing

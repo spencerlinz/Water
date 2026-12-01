@@ -7,6 +7,8 @@ enum MoneyReason: UInt8, CaseIterable {
     case cash
     /// One of the map's own people brought down.
     case local
+    /// Mech Royale: out of one hex and into the next (`HexGame.swift`).
+    case hexSurvived
 
     var text: String {
         switch self {
@@ -21,6 +23,7 @@ enum MoneyReason: UInt8, CaseIterable {
         case .areaTaken: return "AREA TAKEN"
         case .cash: return "CASH"
         case .local: return "LOCAL DOWN"
+        case .hexSurvived: return "HEX SURVIVED"
         }
     }
 }

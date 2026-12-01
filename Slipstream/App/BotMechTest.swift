@@ -276,7 +276,25 @@ enum BotMechTest {
         let mine = fighters.filter { $0.squad == me.squad && $0 !== me }
         let gone = mine[0]
         gone.brain = BotBrain(soldier: gone)
+        put(gone, station.pos + front * 12)
         game.kill(gone, by: nil, weapon: "test", headshot: false)
+        // Their dog tag: where they fell, not for an enemy, picked up by walking over it, and what buying them back takes.
+        let tag = r.tagLoot.last { r.loot[$0].count == gone.id && !r.loot[$0].taken }
+        check("a fallen soldier's dog tag lies where they fell", tag.map { length(r.loot[$0].pos - gone.pos) < 2 } == true)
+        put(me, station.pos + front * 1.5)
+        let noTag = game.royaleShop(for: me).first { $0.item == .buyBack }
+        check("without it, they can't be bought back", noTag != nil && !noTag!.available && noTag!.note.contains("tag") && !game.buy(noTag?.code ?? 0, for: me),
+              noTag?.note ?? "no row")
+        if let t = tag {
+            let enemy = fighters.first { $0.squad != me.squad }!
+            put(enemy, r.loot[t].pos)
+            _ = step(0.2)
+            check("an enemy walking over it leaves it", enemy.kit.tags.isEmpty && !r.loot[t].taken)
+            put(enemy, parking + float3(0, 0, 60))
+            put(me, r.loot[t].pos)
+            _ = step(0.2)
+            check("walking over it picks it up", me.kit.tags == [gone.id] && r.loot[t].taken, "\(me.kit.tags)")
+        }
         put(me, station.pos + front * 1.5)
         me.money = 1400
         let row = game.royaleShop(for: me).first { $0.item == .buyBack }
@@ -285,6 +303,7 @@ enum BotMechTest {
         check("buying back needs the money", !game.buy(row?.code ?? 0, for: me) && !gone.alive)
         me.money = 2000
         let bought = game.buy(row?.code ?? 0, for: me)
+        check("the tag is spent", !me.kit.tags.contains(gone.id))
         check("bought back, they're alive again, high over the station, falling", bought && gone.alive && gone.moveState == .skydive
               && gone.pos.y > station.pos.y + 200 && length(float2(gone.pos.x - station.pos.x, gone.pos.z - station.pos.z)) < 40 && me.money == 500,
               String(format: "%.0f m up, $%d left", gone.pos.y - station.pos.y, me.money))
@@ -306,11 +325,12 @@ enum BotMechTest {
             buyer.brain = BotBrain(soldier: buyer)
             buyer.brain?.reset()
             put(buyer, station.pos + front * 40)
+            buyer.equip(.rifle, mag: 30, reserve: 60)
             buyer.money = 2500
             let boughtBefore = r.statsBought[.buyBack] ?? 0
             game.kill(me, by: nil, weapon: "test", headshot: false)
             let tBack = step(90) { me.alive }
-            check("a bot squadmate goes to a station and buys the player back", me.alive && me.moveState == .skydive && r.statsBought[.buyBack] == boughtBefore + 1,
+            check("a bot squadmate fetches the player's tag, goes to a station and buys them back", me.alive && me.moveState == .skydive && r.statsBought[.buyBack] == boughtBefore + 1,
                   String(format: "%.0f s, notice %@, alive %d, state %@, buyer $%d", tBack, game.royaleNotice?.title ?? "-", me.alive ? 1 : 0, "\(me.moveState)", buyer.money))
             buyer.brain = nil
         }
@@ -321,6 +341,7 @@ enum BotMechTest {
         me.money = 5000
         let stage = r.stage
         r.stage = r.stages.count - 2
+        me.kit.tags = [gone.id]
         let late = game.royaleShop(for: me).first { $0.item == .buyBack }
         check("in the last circles nobody can be bought back", late != nil && !late!.available && !game.buy(late!.code, for: me) && !gone.alive)
         r.stage = stage

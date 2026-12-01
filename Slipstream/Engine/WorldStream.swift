@@ -989,8 +989,14 @@ final class WorldStream {
         enc.setVertexTexture(heightTex, index: 11)
     }
 
+    /// Mech Royale's ruins this frame (`HexRuinUniforms`): what the shadows of the city, its facades, props and models
+    /// are brought down by, as they are in the picture.
+    var hexRuin = HexRuinUniforms()
+
     func encodeShadow(_ enc: MTLRenderCommandEncoder, cascade: Int, lightVP: float4x4) {
         var vp = lightVP
+        var ruin = hexRuin
+        enc.setVertexBytes(&ruin, length: MemoryLayout<HexRuinUniforms>.stride, index: 9)
         if let (nb, no) = nodeBuffer, !nodes.isEmpty {
             enc.setRenderPipelineState(pTerrainShadow)
             enc.setVertexBuffer(gridVB, offset: 0, index: 0)

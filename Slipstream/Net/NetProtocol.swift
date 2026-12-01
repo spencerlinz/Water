@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 56
+    static let version: UInt8 = 58
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -560,6 +560,8 @@ struct SoldierState: Equatable {
     /// The suit's own shield, 0 to `Suit.shieldMax`, and its battery, 0 to 255 full.
     var suitShield: UInt8 = 0
     var suitBattery: UInt8 = 0
+    /// Royale: the dog tags of fallen squadmates they carry, by soldier id.
+    var tags: [UInt8] = []
 
     static let suitWorn: UInt8 = 1
     static let suitHookFlying: UInt8 = 2
@@ -593,7 +595,7 @@ struct SoldierState: Equatable {
     static let flagFlashInHand: UInt8 = 128
 
     func encodedSize(full: Bool) -> Int {
-        119 + (suit & SoldierState.suitWorn != 0 ? 20 : 0) + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
+        120 + Swift.min(tags.count, 255) + (suit & SoldierState.suitWorn != 0 ? 20 : 0) + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
     }
 
     /// Names and outfits never change mid-round, so they are only sent in `full` snapshots.
@@ -662,6 +664,8 @@ struct SoldierState: Equatable {
             w.u8(suitShield)
             w.u8(suitBattery)
         }
+        w.u8(UInt8(clamping: tags.count))
+        for t in tags.prefix(255) { w.u8(t) }
     }
 
     /// `previous` supplies the identity fields when the snapshot isn't a full one.
@@ -737,6 +741,7 @@ struct SoldierState: Equatable {
             suitShield = r.u8()
             suitBattery = r.u8()
         }
+        for _ in 0..<Int(r.u8()) { tags.append(r.u8()) }
     }
 
     init() {}
@@ -824,6 +829,10 @@ enum NetEvent: Equatable {
     case katana(soldier: UInt8, strike: UInt8)
     /// Royale, SYLVARA (`MechSylvara.swift`): its rifle fired, from its muzzle to where the shot landed (tag 74).
     case sylvaraShot(mech: UInt8, from: float3, to: float3)
+    /// Mech Royale (`HexGame.swift`): a hex wall struck by a shot, where (tag 75); a bomb from the bombers going off over a
+    /// hex left behind (tag 76).
+    case wallPing(pos: float3)
+    case hexBomb(pos: float3)
 
     func encode(_ w: inout ByteWriter) {
         switch self {
@@ -936,6 +945,10 @@ enum NetEvent: Equatable {
             w.u8(73); w.u8(s); w.u8(strike)
         case let .sylvaraShot(m, from, to):
             w.u8(74); w.u8(m); w.vec(from); w.vec(to)
+        case let .wallPing(pos):
+            w.u8(75); w.vec(pos)
+        case let .hexBomb(pos):
+            w.u8(76); w.vec(pos)
         }
     }
 
@@ -1069,6 +1082,10 @@ enum NetEvent: Equatable {
         case 74:
             let m = r.u8(), a = r.vec(), b = r.vec()
             self = .sylvaraShot(mech: m, from: a, to: b)
+        case 75:
+            self = .wallPing(pos: r.vec())
+        case 76:
+            self = .hexBomb(pos: r.vec())
         default: return nil
         }
         if !r.ok { return nil }
@@ -1318,6 +1335,8 @@ struct RoyaleNet: Equatable {
     var mechs: [MechNet] = []
     /// Anti-mech suits standing empty.
     var suits: [SuitNet] = []
+    /// Mech Royale's clock, in a Mech Royale (`HexRoyale.swift`).
+    var hex: HexNet?
 
     func encode(_ w: inout ByteWriter) {
         w.u32(UInt32(truncatingIfNeeded: seed))
@@ -1333,6 +1352,8 @@ struct RoyaleNet: Equatable {
         for m in mechs.prefix(255) { m.encode(&w) }
         w.u8(UInt8(clamping: suits.count))
         for s in suits.prefix(255) { s.encode(&w) }
+        w.bool(hex != nil)
+        hex?.encode(&w)
     }
 
     init() {}
@@ -1348,6 +1369,39 @@ struct RoyaleNet: Equatable {
         damage = r.f32(); squadsLeft = r.u8(); winner = r.i8(); players = r.u8()
         for _ in 0..<Int(r.u8()) { mechs.append(MechNet(&r)) }
         for _ in 0..<Int(r.u8()) { suits.append(SuitNet(&r)) }
+        if r.bool() { hex = HexNet(&r) }
+    }
+}
+
+/// Mech Royale's clock as the host has it (`HexState`): the plan itself a client works out from the seed. Which stage,
+/// phase and ring, whether it is closing, how far into it, the move's length, the hexes waiting for the bombers and
+/// those bombed flat (a bit each), and who was cut off and can't be bought back.
+struct HexNet: Equatable {
+    var stage: UInt8 = 0
+    var phase: UInt8 = 0
+    var ring: UInt8 = 0
+    var closing = false
+    var t: Float = 0
+    var window: Float = 0
+    var doomed: UInt32 = 0
+    var flattened: UInt32 = 0
+    var lost: [UInt8] = []
+
+    func encode(_ w: inout ByteWriter) {
+        w.u8(stage); w.u8(phase); w.u8(ring); w.bool(closing)
+        w.f32(t); w.f32(window)
+        w.u32(doomed); w.u32(flattened)
+        w.u8(UInt8(clamping: lost.count))
+        for id in lost.prefix(255) { w.u8(id) }
+    }
+
+    init() {}
+
+    init(_ r: inout ByteReader) {
+        stage = r.u8(); phase = r.u8(); ring = r.u8(); closing = r.bool()
+        t = r.f32(); window = r.f32()
+        doomed = r.u32(); flattened = r.u32()
+        for _ in 0..<Int(r.u8()) { lost.append(r.u8()) }
     }
 }
 

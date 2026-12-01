@@ -95,6 +95,7 @@ extension Game {
         n.damage = r.damage
         n.squadsLeft = UInt8(clamping: r.squadsLeft)
         n.winner = Int8(clamping: r.winnerSquad ?? -1)
+        if let hx = r.hexes { n.hex = hexNet(hx) }
         n.mechs = mechs.map { m in
             var x = MechNet()
             x.id = UInt8(truncatingIfNeeded: m.id)
@@ -252,6 +253,7 @@ extension Game {
     /// roster that follows.
     func buildClientRoyale(_ n: RoyaleNet) {
         guard map.royale != nil, n.squads > 0, n.size > 0 else { return }
+        royaleHexes = n.hex != nil
         setupRoyale(player: CharacterRoster.fallback, name: "", squads: Int(n.squads), size: Int(n.size),
                     players: n.players > 0 ? Int(n.players) : nil, seed: n.seed)
         role = .client
@@ -285,6 +287,7 @@ extension Game {
         r.winnerSquad = n.winner >= 0 ? Int(n.winner) : nil
         applyMechNet(n.mechs)
         applySuitNet(n.suits)
+        if let h = n.hex, let hx = r.hexes { applyHexNet(h, r, hx) }
         if r.phase == .ended && !wasEnded, let winner = r.winnerSquad, let me = player {
             showRoyaleResult(r, winner: winner, me: me, placement: Swift.max(me.kit.placement, 2))
         }

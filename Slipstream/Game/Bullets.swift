@@ -196,6 +196,9 @@ extension Game {
             effects.addHitSmoke(at: end, dir: -dir, headshot: zone == 0)
             onSound?(.hit(end))
             onNetEvent?(.hitSmoke(pos: end, dir: -dir, headshot: zone == 0))
+        } else if let h = wall, h.fence {
+            // A hex wall: it lights up where it was struck, with a ping (`HexGame.swift`).
+            hexWallStruck(at: from + dir * h.t)
         } else if let h = wall {
             let at = from + dir * h.t
             effects.addImpact(at: at, normal: h.normal, metal: h.isMetal, size: w.holeSize)

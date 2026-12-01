@@ -92,6 +92,11 @@ final class RenderFrame {
     var damage: Float = 0
     var time: Float = 0
     var aoStrength: Float = 0.8
+    /// Mech Royale's bombed hexes, brought down and charred (`HexRuinUniforms`: the board, and by slot when the bombs
+    /// began and the lowest ground): set each frame, or nothing.
+    var hexBoard = float4.zero
+    var hexStruck = [Float](repeating: -1, count: 28)
+    var hexBase = [Float](repeating: 0, count: 28)
 
     func reset() {
         items.removeAll(keepingCapacity: true)
@@ -103,6 +108,7 @@ final class RenderFrame {
         lights.removeAll(keepingCapacity: true)
         portraits.removeAll(keepingCapacity: true)
         showcases.removeAll(keepingCapacity: true)
+        hexBoard = .zero
     }
 }
 
@@ -754,6 +760,15 @@ final class Renderer {
         uniforms.time = f.time
         uniforms.shadowParams = shadowParams
         uniforms.shadowDepthBias = shadowDepthBias
+        var ruin = HexRuinUniforms()
+        ruin.board = f.hexBoard
+        ruin.time = float4(f.time, 0, 0, 0)
+        if f.hexBoard.w > 0.5 {
+            withUnsafeMutableBytes(of: &ruin.struck) { $0.copyBytes(from: f.hexStruck.withUnsafeBytes { Array($0) }) }
+            withUnsafeMutableBytes(of: &ruin.base) { $0.copyBytes(from: f.hexBase.withUnsafeBytes { Array($0) }) }
+        }
+        uniforms.hexRuin = ruin
+        worldStream?.hexRuin = ruin
         if worldStream != nil {
             // Thinning with height: about the map's haze at the river, half that 170 m up.
             uniforms.heightFog = float4(environment.fogDensity * 1.1, 0.004, 1, 0)

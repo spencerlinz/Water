@@ -506,6 +506,20 @@ fragment float4 particle_fs(ParticleOut in [[stage_in]],
         mask = (1.0 - d) * (1.0 - d) * saturate(in.uv.x * 6.0) ;
     } else if (in.mode < 2.5) {
         mask = tex.sample(linearClamp, in.uv).r;
+    } else if (in.mode > 3.5) {
+        // A hex wall (Game/PresenterHex.swift), uv in metres along it and up it: a honeycomb of bright lines over a faint
+        // sheet. Far off, where the lines would be finer than a pixel, the sheet takes their average instead.
+        float2 p = in.uv / 2.6;
+        const float2 cell = float2(1.0, 1.7320508);
+        float2 a = p - cell * floor(p / cell) - cell * 0.5;
+        float2 q = p - cell * 0.5;
+        float2 b = q - cell * floor(q / cell) - cell * 0.5;
+        float2 g = dot(a, a) < dot(b, b) ? a : b;
+        float d = max(dot(abs(g), float2(0.5, 0.8660254)), abs(g).x);
+        float w = fwidth(d);
+        float line = smoothstep(0.43 - w, 0.49, d);
+        float sharp = saturate(1.0 - w * 10.0);
+        mask = 0.24 + mix(0.32, 1.5 * line, sharp);
     }
     return in.color * mask;
 }
@@ -867,6 +881,59 @@ static void scorch(thread float3 &albedo, thread float &rough, thread float &spe
     specular *= 1.0 - 0.7 * soot;
 }
 
+static float valueNoise(float2 p) {
+    float2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + float2(1.0, 0.0)), f.x), mix(hash21(i + float2(0.0, 1.0)), hash21(i + float2(1.0, 1.0)), f.x), f.y);
+}
+
+// Mech Royale (Game/HexRoyale.swift): how far the bombers have brought down what stands at a point, 0 to 1, and the
+// ground its ruins sink toward. The hex is found by rounding the point's axial place on the board (flat sides up and
+// down in x/z). Each 40 m of a hex goes at its own moment in the half minute after the bombs begin on it, as each is hit.
+static float hexRuin(float3 world, constant HexRuinUniforms &h, thread float &base) {
+    base = 0.0;
+    if (h.board.w < 0.5) return 0.0;
+    float2 d = (world.xz - h.board.xy) / h.board.z;
+    float q = 2.0 / 3.0 * d.x, r = -1.0 / 3.0 * d.x + 0.57735027 * d.y, s = -q - r;
+    float rq = rint(q), rr = rint(r), rs = rint(s);
+    float dq = abs(rq - q), dr = abs(rr - r), ds = abs(rs - s);
+    if (dq > dr && dq > ds) rq = -rr - rs; else if (dr > ds) rr = -rq - rs;
+    int iq = int(rq), ir = int(rr);
+    if (abs(iq) > 2 || abs(ir) > 2 || abs(iq + ir) > 2) return 0.0;
+    int slot = (iq + 2) * 5 + (ir + 2);
+    float t0 = h.struck[slot / 4][slot % 4];
+    if (t0 < 0.0) return 0.0;
+    base = h.base[slot / 4][slot % 4];
+    float delay = 28.0 * hash21(floor(world.xz / 40.0) + float2(float(slot) * 7.0, 3.0));
+    return saturate((h.time.x - t0 - delay) / 2.5);
+}
+
+static float hexRuin(float3 world, constant FrameUniforms &frame) {
+    float base;
+    return hexRuin(world, frame.hexRuin, base);
+}
+
+// What stood brought down: sunk toward the hex's lowest ground to a jagged fifth or so of its height (buried, on
+// higher ground).
+static float3 hexCollapse(float3 world, constant HexRuinUniforms &h) {
+    float base;
+    float ruin = hexRuin(world, h, base);
+    if (ruin <= 0.0) return world;
+    float k = 0.1 + 0.18 * hash21(floor(world.xz / 9.0) + float2(5.0, 1.0));
+    float y = base + (world.y - base) * k;
+    return float3(world.x, mix(world.y, min(world.y, y), ruin * ruin), world.z);
+}
+
+static float3 hexCollapse(float3 world, constant FrameUniforms &frame) { return hexCollapse(world, frame.hexRuin); }
+
+// Embers smouldering in what was bombed: small glowing patches that flicker, more in some places than others.
+static float3 emberGlow(float3 world, float time) {
+    float n = valueNoise(world.xz * 0.45 + float2(world.y * 0.3, -world.y * 0.2));
+    float m = valueNoise(world.xz * 0.09 - world.y * 0.04);
+    float flick = 0.65 + 0.35 * sin(time * 3.1 + m * 23.0 + n * 7.0);
+    return float3(2.4, 0.62, 0.12) * smoothstep(0.8, 0.97, n) * smoothstep(0.42, 0.7, m) * flick;
+}
+
 struct HoleShadowOut {
     float4 position [[position]];
     float3 world;
@@ -896,7 +963,8 @@ vertex CityOut city_vs(uint vid [[vertex_id]],
                        constant FrameUniforms &frame [[buffer(1)]]) {
     constant CityVertex &v = verts[vid];
     CityOut o;
-    float4 world = float4(v.px, v.py, v.pz, 1.0);
+    // Mech Royale: brought down where the bombers have been.
+    float4 world = float4(hexCollapse(float3(v.px, v.py, v.pz), frame), 1.0);
     o.position = frame.viewProj * world;
     o.world = world.xyz;
     o.normal = float3(v.nx, v.ny, v.nz);
@@ -909,17 +977,19 @@ vertex CityOut city_vs(uint vid [[vertex_id]],
 
 vertex float4 city_shadow_vs(uint vid [[vertex_id]],
                              constant CityVertex *verts [[buffer(0)]],
-                             constant matrix_float4x4 &lightVP [[buffer(1)]]) {
+                             constant matrix_float4x4 &lightVP [[buffer(1)]],
+                             constant HexRuinUniforms &ruin [[buffer(9)]]) {
     constant CityVertex &v = verts[vid];
-    return lightVP * float4(v.px, v.py, v.pz, 1.0);
+    return lightVP * float4(hexCollapse(float3(v.px, v.py, v.pz), ruin), 1.0);
 }
 
 vertex HoleShadowOut city_shadow_holes_vs(uint vid [[vertex_id]],
                                           constant CityVertex *verts [[buffer(0)]],
-                                          constant matrix_float4x4 &lightVP [[buffer(1)]]) {
+                                          constant matrix_float4x4 &lightVP [[buffer(1)]],
+                                          constant HexRuinUniforms &ruin [[buffer(9)]]) {
     constant CityVertex &v = verts[vid];
     HoleShadowOut o;
-    o.world = float3(v.px, v.py, v.pz);
+    o.world = hexCollapse(float3(v.px, v.py, v.pz), ruin);
     o.position = lightVP * float4(o.world, 1.0);
     o.normal = float3(v.nx, v.ny, v.nz);
     return o;
@@ -975,6 +1045,9 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
                         texture2d_array<float> albedoArr, texture2d_array<float> normalArr, texture2d_array<float> armArr,
                         texture2d<float> sky, depth2d_array<float> shadowMap, texture2d_array<float> artArr,
                         texture2d<float> waterLevels, float soot) {
+    // Mech Royale: bombed flat, it is charred through, with embers in it.
+    float burnt = hexRuin(in.world, frame);
+    soot = max(soot, 0.94 * burnt);
     uint mat = in.info & 0xFFu;
     uint tint = (in.info >> 8) & 0xFFu;
     uint fac = (in.info >> 16) & 0xFFu;
@@ -1013,6 +1086,7 @@ static float4 cityShade(CityOut in, constant FrameUniforms &frame, constant City
         scorch(albedo, rough, specular, soot);
         emit *= 1.0 - soot;
     }
+    if (burnt > 0.0) emit += emberGlow(in.world, frame.time) * burnt;
     float3 color = shadeWorld(albedo, rough, metal, specular, occl, in.ao, N, Ng, in.world, frame, sky, shadowMap);
     if (any(emit != 0.0)) {
         // What the glass shows besides the sky, hazed like the rest: mix(c + e, fog, f) = mix(c, fog, f) + e (1 - f).
@@ -1183,7 +1257,15 @@ fragment float4 terrain_fs(TerrainOut in [[stage_in]],
     float3 N = perturb(Ng, in.world, tuv, normalize(s.ts), 0.8);
     float rough = clamp(s.arm.g, 0.3, 1.0);
     wetten(s.albedo, rough, wetness(in.world, city, waterLevels, frame.time));
-    return float4(shadeWorld(s.albedo, rough, 0.0, 0.6, s.arm.r, vis, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+    // Mech Royale: bombed ground, scorched black with embers in it.
+    float burnt = hexRuin(in.world, frame);
+    if (burnt > 0.0) {
+        s.albedo *= 1.0 - 0.85 * burnt;
+        rough = mix(rough, 1.0, burnt);
+    }
+    float3 ground = shadeWorld(s.albedo, rough, 0.0, 0.6, s.arm.r, vis, N, Ng, in.world, frame, sky, shadowMap);
+    if (burnt > 0.0) ground += emberGlow(in.world, frame.time) * burnt * 0.7;
+    return float4(ground, 1.0);
 }
 
 // ---------------------------------------------------------- instanced models
@@ -1195,7 +1277,7 @@ vertex SceneOut inst_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     constant Vertex &v = verts[vid];
     ModelInstance m = inst[iid];
     float4 p = float4(v.px, v.py, v.pz, 1.0);
-    float3 world = float3(dot(m.r0, p), dot(m.r1, p), dot(m.r2, p));
+    float3 world = hexCollapse(float3(dot(m.r0, p), dot(m.r1, p), dot(m.r2, p)), frame);
     float3 n = float3(v.nx, v.ny, v.nz);
     SceneOut o;
     o.position = frame.viewProj * float4(world, 1.0);
@@ -1210,11 +1292,12 @@ vertex SceneOut inst_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
 vertex float4 inst_shadow_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
                              constant Vertex *verts [[buffer(0)]],
                              constant matrix_float4x4 &lightVP [[buffer(1)]],
-                             constant ModelInstance *inst [[buffer(4)]]) {
+                             constant ModelInstance *inst [[buffer(4)]],
+                             constant HexRuinUniforms &ruin [[buffer(9)]]) {
     constant Vertex &v = verts[vid];
     ModelInstance m = inst[iid];
     float4 p = float4(v.px, v.py, v.pz, 1.0);
-    return lightVP * float4(dot(m.r0, p), dot(m.r1, p), dot(m.r2, p), 1.0);
+    return lightVP * float4(hexCollapse(float3(dot(m.r0, p), dot(m.r1, p), dot(m.r2, p)), ruin), 1.0);
 }
 
 // Copies a texture into one slice of an array at another size (the city's material arrays).

@@ -985,4 +985,6 @@ def main():
         print(f"  float3({x:.3f}, {y:.3f}, {z:.3f}),")
 
 
-main()
+# Imported by build_bomber.py for its helpers, it builds nothing.
+if __name__ == "__main__":
+    main()

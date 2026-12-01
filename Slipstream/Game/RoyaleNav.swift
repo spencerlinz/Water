@@ -27,6 +27,18 @@ final class RoyaleNav {
     private let heapCap = 1 << 19
     private(set) var searches = 0
     private(set) var expanded = 0
+    /// Mech Royale's walls (`HexRoyale.swift`): each square's hex (`HexBoard.count` off the board), and whether a path
+    /// may step from one hex into another, for each pair. Nil off Mech Royale.
+    private var hexOf: UnsafeMutablePointer<UInt8>?
+    private var hexBoardKey = float3.zero
+    private let pass: UnsafeMutablePointer<Bool> = {
+        let p = UnsafeMutablePointer<Bool>.allocate(capacity: RoyaleNav.hexSlots * RoyaleNav.hexSlots)
+        p.initialize(repeating: true, count: RoyaleNav.hexSlots * RoyaleNav.hexSlots)
+        return p
+    }()
+    private static let hexSlots = HexBoard.count + 1
+    /// The walls' state last told (`HexState.wallRevision`), -1 for none.
+    private(set) var fenceRevision = -1
 
     init(world: World, area: AABB, forMechs: Bool = false) {
         let tStart = Date()
@@ -152,6 +164,8 @@ final class RoyaleNav {
     }
 
     deinit {
+        hexOf?.deallocate()
+        pass.deallocate()
         g.deallocate()
         from.deallocate()
         stamp.deallocate()
@@ -159,6 +173,37 @@ final class RoyaleNav {
         heapF.deallocate()
         heapI.deallocate()
         cost.deallocate()
+    }
+
+    /// Tells the map which hex walls stand, or with nil that there are none. Each square's hex is worked out once for a
+    /// board.
+    func fence(_ hx: HexState?) {
+        guard let hx else {
+            hexOf?.deallocate()
+            hexOf = nil
+            fenceRevision = -1
+            return
+        }
+        let b = hx.board
+        let key = float3(b.centers[0].x, b.centers[0].y, b.size)
+        if hexOf == nil || key != hexBoardKey {
+            let t0 = Date()
+            let map = hexOf ?? .allocate(capacity: nx * nz)
+            for j in 0..<nz {
+                for i in 0..<nx {
+                    let c = center(i, j)
+                    map[j * nx + i] = UInt8(b.hex(at: float2(c.x, c.z)) ?? HexBoard.count)
+                }
+            }
+            hexOf = map
+            hexBoardKey = key
+            print(String(format: "royale nav: hexes marked in %.2f s", Date().timeIntervalSince(t0)))
+        }
+        let n = RoyaleNav.hexSlots
+        for a in 0..<n {
+            for c in 0..<n { pass[a * n + c] = a == c || (a < HexBoard.count && c < HexBoard.count && hx.open(a, c)) }
+        }
+        fenceRevision = hx.wallRevision
     }
 
     @inline(__always) func index(_ p: float3) -> (Int, Int) {
@@ -206,6 +251,7 @@ final class RoyaleNav {
         search &+= 1
         let s = search
         let cost = self.cost, g = self.g, from = self.from, stamp = self.stamp, closed = self.closed, nx = self.nx, nz = self.nz
+        let hexOf = self.hexOf, pass = self.pass, slots = RoyaleNav.hexSlots
         let gi = goal % nx, gj = goal / nx
         @inline(__always) func h(_ k: Int) -> Float {
             let dx = Float(abs(k % nx - gi)), dz = Float(abs(k / nx - gj))
@@ -277,6 +323,11 @@ final class RoyaleNav {
                 let k = nj * nx + ni
                 let c = cost[k]
                 guard c != 0, closed[k] != s else { continue }
+                // No stepping through a hex wall that stands.
+                if let hm = hexOf {
+                    let ha = Int(hm[cur]), hb = Int(hm[k])
+                    if ha != hb && !pass[ha * slots + hb] { continue }
+                }
                 // No cutting a corner between two blocked squares.
                 if di != 0 && dj != 0 && (cost[cj * nx + ni] == 0 || cost[nj * nx + ci] == 0) { continue }
                 let ng = g[cur] + Float(c) * len
@@ -319,9 +370,15 @@ final class RoyaleNav {
         let dx = abs(x1 - x0), dz = -abs(z1 - z0)
         let sx = x0 < x1 ? 1 : -1, sz = z0 < z1 ? 1 : -1
         var err = dx + dz
+        var lastHex = hexOf.map { Int($0[z0 * nx + x0]) } ?? 0
         while true {
             let c = cost[z0 * nx + x0]
             if c == 0 || c > 10 { return false }
+            if let hm = hexOf {
+                let h = Int(hm[z0 * nx + x0])
+                if h != lastHex && !pass[lastHex * RoyaleNav.hexSlots + h] { return false }
+                lastHex = h
+            }
             if x0 == x1 && z0 == z1 { return true }
             let e2 = 2 * err
             if e2 >= dz { err += dz; x0 += sx }

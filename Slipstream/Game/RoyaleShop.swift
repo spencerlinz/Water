@@ -198,8 +198,10 @@ extension Game {
         }
         let open = buyBackOpen
         for (mate, code) in buyBackChoices(for: s) {
+            let tag = holdsTag(s, of: mate)
             add(.buyBack, "BUY BACK \(mate.name.uppercased())", Royale.buyBackPrice,
-                open ? "Drops in from the sky over this station, with a pistol." : "Too late: the ring is nearly closed.", open, code: code)
+                !open ? "Too late: the ring is nearly closed." : !tag ? "Bring their dog tag: it's where they fell."
+                    : "Drops in from the sky over this station, with a pistol.", open && tag, code: code)
         }
         let next = Swift.min(s.kit.plate + 1, 3)
         add(.betterPlate, s.kit.plate >= 3 ? "SHIELD PLATE III" : "SHIELD PLATE \(["I", "II", "III"][next - 1])",

@@ -304,6 +304,8 @@ final class BotBrain {
         for n in game.noiseEvents where n.age < 0.1 && (game.mode == .royale ? !game.soldiers.contains { $0.squad == me.squad && length($0.pos - n.pos) < 2.5 } : n.team != me.team) {
             // A newb doesn't turn for what it hears; a sharp one hears further off.
             let d = length(n.pos - me.pos)
+            // Behind a hex wall it is no business of this one's.
+            if let r = game.royale, r.hexes != nil, !r.within(me.kit.hex, n.pos) { continue }
             if d < BotBrain.hearing[strategy - 1] && heardAge > 0.4 {
                 heardPos = n.pos
                 heardAge = 0

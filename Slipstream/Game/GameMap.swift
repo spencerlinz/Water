@@ -46,7 +46,7 @@ enum MapID: String, CaseIterable, Codable {
         case .cloister: return "A stone hill monastery: terraces, alleys, cloister and chapel"
         case .zarichne: return "Territory: a Ukrainian village from the grain depot to the apartment blocks"
         case .timberfall: return "Territory: a big forest of hills, a creek, cabins and a fire tower"
-        case .austin: return "Battle royale: the city of Austin, from the Capitol to Lady Bird Lake"
+        case .austin: return "Mech Royale: Austin from the Capitol to Lady Bird Lake, cut into 19 walled hexes. Survive each, move on, or be bombed"
         case .austinCompact: return "Battle royale: all of Austin's best places in a quarter of the ground"
         case .hillCountry: return "Battle royale: mesas, a river canyon and a dam in the Hill Country west of Austin"
         case .proving: return "A movement test course: hills, walls, a wall-kick corridor, a zipline, a jump tower and a pool"

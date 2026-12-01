@@ -33,8 +33,12 @@ extension HUD {
         }
 
         // Top: the ring's clock and how many are left.
-        let stageText: String
-        if r.stage >= r.stages.count {
+        var stageText: String
+        var stageColor = r.shrinking ? float4(1, 0.55, 0.35, 1) : white
+        if let hx = r.hexes {
+            // Mech Royale's clock (`HUDHex.swift`).
+            (stageText, stageColor) = hexStageText(hx)
+        } else if r.stage >= r.stages.count {
             stageText = "FINAL RING"
         } else if r.shrinking {
             stageText = "RING \(r.stage + 1) CLOSING  \(clock(r.timeToNextEvent()))"
@@ -43,7 +47,7 @@ extension HUD {
         }
         let alive = game.soldiers.filter { $0.alive && !$0.npc }.count
         ui.rect(W * 0.5 - 230, 14, 460, 58, dim)
-        ui.text(stageText, W * 0.5, 20, size: 22, color: r.shrinking ? float4(1, 0.55, 0.35, 1) : white, align: .center)
+        ui.text(stageText, W * 0.5, 20, size: 22, color: stageColor, align: .center)
         let standing = r.solo ? "ALIVE \(alive)    KILLS \(p.kills)" : "SQUADS \(r.squadsLeft)    ALIVE \(alive)    KILLS \(p.kills)"
         ui.text(standing, W * 0.5, 47, size: 16, color: float4(1, 1, 1, 0.75), align: .center)
 
@@ -53,6 +57,7 @@ extension HUD {
             ui.gradient(0, 0, W, H * 0.12, top: float4(0.1, 0.3, 0.9, 0.35), bottom: float4(0, 0, 0, 0))
             ui.gradient(0, H * 0.88, W, H * 0.12, top: float4(0, 0, 0, 0), bottom: float4(0.1, 0.3, 0.9, 0.35))
         }
+        if let hx = r.hexes { drawHexPrompt(ui, hx, p) }
 
         // Someone in the squad bought back.
         if var n = game.royaleNotice {
@@ -64,7 +69,9 @@ extension HUD {
         }
         // Out, with the squad still in it: they can bring you back.
         if !p.alive && !r.solo && game.buyBackOpen && game.soldiers.contains(where: { $0.squad == p.squad && $0.alive }) && !spectate.falling {
-            ui.text("Your squad can buy you back at a buy station for $\(Royale.buyBackPrice).", W * 0.5, H - 122, size: 16,
+            let carried = game.soldiers.contains { $0.squad == p.squad && $0.alive && game.holdsTag($0, of: p) }
+            ui.text(carried ? "A squadmate has your dog tag: they can buy you back at a buy station for $\(Royale.buyBackPrice)."
+                    : "Your dog tag is where you fell. A squadmate who picks it up can buy you back for $\(Royale.buyBackPrice).", W * 0.5, H - 122, size: 16,
                     color: float4(0.6, 1, 0.65, 0.9), align: .center)
         }
 
@@ -188,6 +195,7 @@ extension HUD {
             stationIcon(ui, q, small: true)
         }
         drawDeathMarks(ui, r, at: at, clip: (ox, oy, size, size), labels: false)
+        drawSquadTags(ui, r, p, at: at, clip: (ox, oy, size, size), r: 5)
         for s in game.soldiers where s.squad == p.squad && s.alive && s !== p && !s.kit.aboard {
             let q = at(float2(s.pos.x, s.pos.z))
             guard q.x > ox && q.x < ox + size && q.y > oy && q.y < oy + size else { continue }
@@ -201,7 +209,12 @@ extension HUD {
     }
 
     /// The current ring (solid) and the next one (thin), as polylines clipped to a panel.
-    private func drawRings(_ ui: UIBatch, _ r: RoyaleState, at: (float2) -> float2, scale: Float, clip: (Float, Float, Float, Float)) {
+    private func drawRings(_ ui: UIBatch, _ r: RoyaleState, at: (float2) -> float2, scale: Float, clip: (Float, Float, Float, Float), fill: Bool = false) {
+        // Mech Royale: the board, its walls and each hex's ring (`HUDHex.swift`).
+        if let hx = r.hexes {
+            drawHexBoard(ui, hx, at: at, clip: clip, fill: fill)
+            return
+        }
         func circle(_ c: float2, _ radius: Float, _ width: Float, _ color: float4) {
             let n = 96
             for k in 0..<n {
@@ -213,6 +226,21 @@ extension HUD {
         }
         circle(r.center, r.radius, 2.5, float4(0.35, 0.65, 1, 0.95))
         if r.stage < r.stages.count { circle(r.nextCenter, r.nextRadius, 1.5, float4(1, 1, 1, 0.85)) }
+    }
+
+    /// Fallen squadmates' dog tags lying where they fell, as gold diamonds: someone has to fetch one to buy them back.
+    private func drawSquadTags(_ ui: UIBatch, _ r: RoyaleState, _ p: Soldier, at: (float2) -> float2, clip: (Float, Float, Float, Float), r size: Float) {
+        guard !r.tagLoot.isEmpty else { return }
+        let gold = float4(1, 0.82, 0.35, 0.6 + 0.4 * sin(pulse * 5))
+        for i in r.tagLoot where i < r.loot.count && !r.loot[i].taken {
+            let item = r.loot[i]
+            guard let owner = game.soldier(item.count), owner.squad == p.squad, !owner.alive else { continue }
+            let q = at(float2(item.pos.x, item.pos.z))
+            guard q.x > clip.0 && q.x < clip.0 + clip.2 && q.y > clip.1 && q.y < clip.1 + clip.3 else { continue }
+            ui.quad(q + float2(0, -size), q + float2(size, 0), q + float2(0, size), q + float2(-size, 0), color: float4(0, 0, 0, 0.6))
+            let k = size * 0.7
+            ui.quad(q + float2(0, -k), q + float2(k, 0), q + float2(0, k), q + float2(-k, 0), color: gold)
+        }
     }
 
     func squadColor(_ s: Soldier) -> float4 {
@@ -240,13 +268,14 @@ extension HUD {
             ui.line(at(float2(r.shipStart.x, r.shipStart.z)), at(float2(r.shipEnd.x, r.shipEnd.z)), 2, float4(1, 0.85, 0.35, 0.7))
             ui.disc(at(float2(r.shipPos.x, r.shipPos.z)), 5, float4(1, 0.85, 0.35, 1))
         }
-        drawRings(ui, r, at: at, scale: scale, clip: (ox, oy, side, side))
+        drawRings(ui, r, at: at, scale: scale, clip: (ox, oy, side, side), fill: true)
         for poi in r.layout.pois {
             let q = at(float2(poi.center.x, poi.center.z))
             ui.text(poi.name.uppercased(), q.x, q.y - (small ? 19 : 26), size: small ? 11 : 15, color: poi.tier >= 2 ? float4(1, 0.8, 0.45, 0.95) : float4(1, 1, 1, 0.8), align: .center)
         }
         for st in r.stations { stationIcon(ui, at(float2(st.pos.x, st.pos.z)), small: small) }
         drawDeathMarks(ui, r, at: at, clip: (ox, oy, side, side), labels: !small)
+        drawSquadTags(ui, r, p, at: at, clip: (ox, oy, side, side), r: small ? 5 : 7)
         for s in game.soldiers where s.squad == p.squad && s.alive && !s.kit.aboard {
             ui.disc(at(float2(s.pos.x, s.pos.z)), s === p ? 6 : 4.5, squadColor(s))
         }
@@ -299,8 +328,10 @@ extension HUD {
                 bar(ui, 150, y + 7, 110, 6, s.kit.shield / 100, shieldColor(s.kit.plate), s.kit.maxShield / 100)
                 bar(ui, 150, y + 16, 110, 6, s.health / 100, float4(0.92, 0.92, 0.92, 1), 1)
             } else if game.buyBackOpen {
-                // Out: a station can bring them back.
-                ui.text("OUT  -  BUY BACK $\(Royale.buyBackPrice)", 150, y + 8, size: 11, color: float4(0.6, 1, 0.65, 0.75))
+                // Out: with their dog tag, a station can bring them back.
+                let mine = game.holdsTag(p, of: s), held = mine || game.soldiers.contains { $0.squad == p.squad && $0.alive && game.holdsTag($0, of: s) }
+                ui.text(mine ? "OUT  -  YOU HAVE THEIR TAG: BUY BACK $\(Royale.buyBackPrice)" : held ? "OUT  -  A SQUADMATE HAS THEIR TAG" : "OUT  -  PICK UP THEIR TAG",
+                        150, y + 8, size: 11, color: mine ? float4(1, 0.82, 0.35, 0.95) : float4(0.6, 1, 0.65, 0.75))
             }
             y -= 34
         }

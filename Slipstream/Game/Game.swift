@@ -75,6 +75,11 @@ enum GameSound {
     case sniperShot(float3, own: Bool)
     /// The knife: its cut through the air, and what it meets (`Knife.swift`).
     case knife(KnifeSound, float3, own: Bool)
+    /// Mech Royale: a hex wall struck, and a bomber passing over as it lets a bomb go (`HexGame.swift`).
+    case wallPing(float3)
+    case jetPass(float3)
+    /// The announcer, saying what is happening (`Assets/audio/announcer/`).
+    case announce(AnnouncerLine)
 }
 
 enum NetRole {
@@ -232,6 +237,9 @@ final class Game {
     var directedCommand: ((Soldier) -> UserCmd?)?
     /// The battle royale in progress, in a royale match.
     var royale: RoyaleState?
+    /// Whether the next royale set up is Mech Royale (`HexRoyale.swift`): big Austin's, in the game; off for the tests
+    /// that use the map, unless they ask for it.
+    var royaleHexes = false
     /// Pings and their callouts (`Comms.swift`).
     let comms = SquadComms()
 

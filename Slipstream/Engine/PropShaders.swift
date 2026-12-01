@@ -43,6 +43,9 @@ vertex PropOut prop_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     float3 world = float3(dot(m.r0, p), dot(m.r1, p), dot(m.r2, p));
     // A prop standing on the ground (extra.w) stands on it as drawn.
     if ((int(m.extra.w + 0.5) & 1) != 0) world.y += groundShift(float2(m.r0.w, m.r2.w), gl, lodSizes, lodHeights);
+    // Mech Royale: brought down and burnt where the bombers have been.
+    float ruin = hexRuin(world, frame);
+    world = hexCollapse(world, frame);
     float3 n = float3(v.nx, v.ny, v.nz);
     // Rows of the inverse transpose for a scale that differs by axis (a stretched fence panel).
     float3 c0 = float3(m.r0.x, m.r1.x, m.r2.x), c1 = float3(m.r0.y, m.r1.y, m.r2.y), c2 = float3(m.r0.z, m.r1.z, m.r2.z);
@@ -56,7 +59,7 @@ vertex PropOut prop_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     o.skyVis = m.extra.y * v.ao;
     uchar4 c = as_type<uchar4>(m.extra.z);
     o.paint = c.a > 0 ? pow(float3(c.rgb) / 255.0, 2.2) : float3(1.0);
-    o.burnt = m.extra.w > 1.5 ? 1.0 : 0.0;
+    o.burnt = m.extra.w > 1.5 || ruin > 0.5 ? 1.0 : 0.0;
     return o;
 }
 
@@ -138,6 +141,7 @@ vertex PropShadowOut prop_shadow_vs(uint vid [[vertex_id]], uint iid [[instance_
                                     constant matrix_float4x4 &lightVP [[buffer(1)]],
                                     constant PropInstance *inst [[buffer(4)]],
                                     constant GroundLOD &gl [[buffer(7)]],
+                                    constant HexRuinUniforms &ruin [[buffer(9)]],
                                     texture2d<float> lodSizes [[texture(10)]],
                                     texture2d<float> lodHeights [[texture(11)]]) {
     constant Vertex &v = verts[vid];
@@ -145,6 +149,7 @@ vertex PropShadowOut prop_shadow_vs(uint vid [[vertex_id]], uint iid [[instance_
     float4 p = float4(v.px, v.py, v.pz, 1.0);
     float3 world = float3(dot(m.r0, p), dot(m.r1, p), dot(m.r2, p));
     if ((int(m.extra.w + 0.5) & 1) != 0) world.y += groundShift(float2(m.r0.w, m.r2.w), gl, lodSizes, lodHeights);
+    world = hexCollapse(world, ruin);
     PropShadowOut o;
     o.position = lightVP * float4(world, 1.0);
     o.uv = float2(v.u, v.v);

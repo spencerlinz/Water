@@ -137,6 +137,13 @@ yellow top, and a green $ on the maps) stands on open ground at every named plac
 Upgrades stay with the gun: drop it or swap it off the floor and they lie on the ground with it, for whoever picks it
 up.
 
+**Buying a squadmate back takes their dog tag** (`Game/RoyaleBuyBack.swift`), in every royale. Someone who falls
+drops their tag where they fell, with a thin gold beam over it and a gold diamond on the maps that only their squad
+sees. A squadmate picks it up by walking over it (an enemy can't), and whoever carries it can buy them back at any
+station for $1,500 while the ring allows. Anyone who falls carrying tags drops them too. Bots fetch a fallen
+squadmate's tag (the nearest of the squad goes) and buy them back with it. In Mech Royale nobody bombed out of a hex
+drops a tag.
+
 The buy page shows everything pictured (the guns, plates, heals, ammo, the scope and the mechs as their own models; the
 suit and a squadmate to buy back drawn), and beside the tiles the one pointed at large, with what it is and its numbers
 as bars: a gun's damage, fire rate, magazine, bullet speed, recoil and handling; a plate's shield; a heal's healing and
@@ -510,6 +517,35 @@ down from Mount Bonnell and the UT tower, across the lake, along the greenbelt).
 map screen and the bots' drop choices, and about 16,600 loot spots, more and better at the hot places; the generator
 drops any spot that would be blocked, floating or under a floor. Logos and brand names are left off buildings.
 
+### Mech Royale
+
+On Austin the battle royale is **Mech Royale** (`Game/HexRoyale.swift`, `Game/HexGame.swift`), always with the most
+players a match holds (120). The playable square is cut into 19 hexes laid like a Catan board, 878 m across:
+
+- **The drop.** No ship: every squad falls from high over one of the 12 outer hexes, three or four squads to a hex.
+  You can't start in a mech.
+- **The walls.** Glowing honeycomb walls stand between the hexes from the start. Nobody crosses them, and shots,
+  blasts and sight stop at them (a hit lights the wall with a ring of light and a ping). Only the hexes next to yours
+  are heard.
+- **The rings.** Each hex has three rings of two minutes (`HexRules`), closing toward the side it will be left by, down
+  to about one big building.
+- **The move.** Then the rings go, the walls along each hex's way out come down, and there is the walk out (measured
+  round buildings and water) plus 15 seconds to get into the next hex. Once through you can't step back. Two outer
+  hexes feed each inner one; the inner six feed the final three (the centre and two of its neighbours). Making it
+  through pays $5,000.
+- **The bombers.** When the walls go back up, delta-wing jets (`Tools/blender/build_bomber.py`) come over the hexes left
+  behind, a bomb every 0.2–0.7 s. Each hex is brought down and charred a piece at a time (in the shaders: buildings
+  sink into charred heaps, the ground blackens and smoulders, trees lose their leaves), and anyone left in it dies and
+  can't be bought back.
+- **The final three.** Their walls stay down, and one ring closes over all three until nothing is left.
+- **The announcer.** A woman's voice calls the stages (`Assets/audio/announcer/`). It was designed from a written
+  description with Qwen3-TTS VoiceDesign and performed with Fish Audio Drama 3, both run on this Mac; every line was
+  checked with whisper. Built with Fish Audio (see `CREDITS.md`).
+
+Bots follow their own hex's ring, loot and fight only inside their hex, and cross in the move. A client works out the
+same board, plan and bombing from the match's seed; only the clock is sent (`HexNet`). A whole Mech Royale takes
+about 20 minutes.
+
 ### Austin Compact
 
 `MapID.austinCompact` (`--map austin-compact`; **Austin Compact** in the map list), built by the same generator from
@@ -677,6 +713,10 @@ None of these opens a window.
 | `Slipstream --anvil-shots <dir>` | The ANVIL dropping, beside the first mech, from all sides, walking and running (with frame strips), its plasma, rockets and punch, and a wall melted through |
 | `Slipstream --sylvara-shots <dir>` | SYLVARA at a station, beside the first mech, from all sides and close, the pilot's view and scope, walking (a frame strip), lifting off and flying, its laser on someone from the side, the cockpit and their own eyes, and the shot landing |
 | `Slipstream --sylvara-video <dir>` | A film of SYLVARA (`<dir>/sylvara.mp4`, 1280x720 at 30 frames a second, written with AVFoundation): standing, walking, running, lifting off, flying, a barrel roll each way, hovering, landing, then through its scope onto someone down the street (the reticle red on them, the laser, the shot) and a shot from the side |
+| `Slipstream --hex-test` | Mech Royale: the board and its sides; the plan (two outer hexes to each inner one, the final three touching, each hex's rings closing toward its way out on dry ground, the same plan worked out by a client); the walls stopping shots, sight and the bots' paths, and a shot lighting one up; a whole 120-player match between bots in which nobody crosses a standing wall, nearly everyone gets through each move and is paid, the hexes left are bombed flat with nobody alive in them and nobody bombed out can be bought back; and a lone bot crossing from 150 m out |
+| `Slipstream --net-hex` | Mech Royale online: a host and a joiner in one process over UDP on loopback (port 0), with 30 ms of delay and 5% loss each way, the joiner played by a bot brain, at three times the pace through the first move and the bombing: the same board and plan from the seed, the clock and the walls agreeing, the joiner never predicting itself through a standing wall, paid for getting through, and the same bombers and bombs |
+| `Slipstream --hex-video <dir>` | A film of Mech Royale (`<dir>/mech_royale.mp4`, 1280x720 at 30 frames a second, written with AVFoundation): the board from the air, a wall from the ground being shot, the walls coming down and the run through, the bombers bringing down the hex left behind (at twice the speed), and that hex from the air |
+| `Slipstream --hex-shots <dir>` | Mech Royale with the HUD: facing a wall and shooting it, the board from the air and on the map, the move, cut off, the bombers coming over frame by frame, and a hex bombed flat from across the wall and from the air |
 | `Slipstream --revive-test` | Knockdowns and revives: knocked down rather than killed while a squadmate stands, crawling, no shooting, bleeding and being shot while down, a revive that takes 5 s of Use and restarts if let go, bleeding out, the squad going out with its last one standing, and the 100-player squad layout. Also that plates are full when found and a swapped-out plate keeps its charge |
 | `Slipstream --gunfire-test [--wav <dir>]` | Gunfire in a busy royale, rendered offline: that a shot is heard first and louder (in its highs) by the ear nearer it, alone and in the middle of fights at 20 m to 2 km; that the battle comes in distinct shots rather than a roar; and that far fights sit well under a near one. `--wav` writes the renders to listen to |
 | `Slipstream --move-test` | Scripted movement on the Proving Ground: measures speeds, distances and heights for every move at 30, 60 and 144 Hz, and fails if any is out of range |
@@ -704,6 +744,8 @@ The Strike checks (`--feature-test`, `--sim`, `--bench`, `--fp-shots`, …) stil
 
 ## Not done yet
 
+- Mech Royale's ruins are drawn, not built: what is brought down still stands for collision (nobody can get into a
+  bombed hex), and its shadows stay as they were. The announcer is only in Mech Royale so far.
 - Someone can't join a royale already under way; they wait in the lobby for the next one.
 - Leaving the dropship isn't predicted: the joiner's jump waits for the host, and the first moment of the fall
   snaps to where the host put them (a few metres on a home network).

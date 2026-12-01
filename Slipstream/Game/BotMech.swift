@@ -92,11 +92,13 @@ extension BotBrain {
         // not too close; after someone seen or heard; near the person playing; otherwise about the ring.
         var goal: float3?
         if let r = g.royale {
-            let runTime = Swift.max(0, length(me2 - r.nextCenter) - r.nextRadius * 0.85) / m.spec.walkSpeed
+            // In Mech Royale, its hex's next circle, or in the move the way into the next hex.
+            let safe = r.safeCircle(me2)
+            let runTime = Swift.max(0, length(me2 - safe.c) - safe.r * 0.85) / m.spec.walkSpeed
             let arrival = r.edgeArrival(me2)
             if runTime > 0 && (arrival < 1 || runTime + 15 > arrival) {
-                let dir = normalize(r.nextCenter - me2 + float2(0.001, 0))
-                let c = r.nextCenter - dir * r.nextRadius * 0.4
+                let dir = normalize(safe.c - me2 + float2(0.001, 0))
+                let c = safe.c - dir * safe.r * 0.4
                 goal = float3(c.x, m.pos.y, c.y)
             }
         }
@@ -148,9 +150,11 @@ extension BotBrain {
             if mind.wander == nil || mind.wanderT <= 0 || flat(mind.wander!) < 12 {
                 mind.wanderT = randf(25, 45)
                 let a = randf(0, 2 * .pi)
-                let c = r.nextCenter + float2(cos(a), sin(a)) * randf(0, r.nextRadius * 0.6)
+                let safe = r.safeCircle(me2)
+                let c = safe.c + float2(cos(a), sin(a)) * randf(0, safe.r * 0.6)
                 mind.wander = float3(c.x, 0, c.y)
-                if let poi = r.layout.pois.filter({ length(float2($0.center.x, $0.center.z) - r.nextCenter) < r.nextRadius * 0.8 }).randomElement(using: &simRandom) {
+                if let poi = r.layout.pois.filter({ length(float2($0.center.x, $0.center.z) - safe.c) < safe.r * 0.8 && r.within(me.kit.hex, $0.center) })
+                    .randomElement(using: &simRandom) {
                     mind.wander = poi.center
                 }
             }
@@ -377,15 +381,31 @@ extension BotBrain {
 
     // MARK: on foot: shopping, and back to the mech
 
+    /// A fallen squadmate's dog tag lying within reach, while they could still be bought back and nobody in the squad
+    /// carries it, that this bot is the nearest of its squad to: its index in the loot. Without a gun yet, only one
+    /// close by: a gun comes first.
+    func tagToFetch(_ g: Game, skipping: Set<Int> = []) -> Int? {
+        guard let r = g.royale, r.phase == .live, g.buyBackOpen, !r.solo else { return nil }
+        let mates = g.soldiers.filter { $0.squad == me.squad && $0.alive && !$0.kit.downed && !$0.npc }
+        for i in r.tagLoot where i < r.loot.count && !r.loot[i].taken && !skipping.contains(i) {
+            let item = r.loot[i]
+            guard let owner = g.soldier(item.count), owner.squad == me.squad, !owner.alive, r.hexes?.lost.contains(owner.id) != true,
+                  !mates.contains(where: { g.holdsTag($0, of: owner) }), r.within(me.kit.hex, item.pos) else { continue }
+            let d = length(item.pos - me.pos)
+            guard d < (me.primary == nil && !me.kit.suit ? 40 : 400), !mates.contains(where: { $0 !== me && !g.isHuman($0) && length(item.pos - $0.pos) < d }) else { continue }
+            return i
+        }
+        return nil
+    }
+
     /// A trip to a buy station worth making now: the station, and the shop code to buy there. First a squadmate who is
     /// out (the richest bot of the squad goes), then a mech of its own.
     func shoppingTrip(_ g: Game, _ mind: RoyaleMind) -> (station: BuyStation, code: Int)? {
         guard let r = g.royale, r.phase == .live, mind.shopPause <= 0 else { return nil }
-        let out = g.buyBackChoices(for: me)
-        if g.buyBackOpen, let first = out.first, me.money >= Royale.buyBackPrice {
-            let buyers = g.soldiers.filter { $0.squad == me.squad && $0.alive && !$0.kit.downed && !g.isHuman($0) && !$0.npc && $0.money >= Royale.buyBackPrice }
-            let richest = buyers.max { $0.money < $1.money || ($0.money == $1.money && $0.id > $1.id) }
-            if richest === me, let st = nearestStation(g, within: 700) { return (st, first.code) }
+        // A squadmate whose tag it carries.
+        let out = g.buyBackChoices(for: me).filter { g.holdsTag(me, of: $0.mate) }
+        if g.buyBackOpen, let first = out.first, me.money >= Royale.buyBackPrice, let st = nearestStation(g, within: 700) {
+            return (st, first.code)
         }
         let keep = out.isEmpty || !g.buyBackOpen ? 0 : Royale.buyBackPrice
         // In the suit with its battery low: charged again, with the money for it.
@@ -439,6 +459,23 @@ extension BotBrain {
         if let m = g.ownMech(me), !m.landed {
             note("mech-wait", dt)
             return (nil, m.shownPos, true)
+        }
+        // A squadmate out with their tag lying where they fell: the nearest of the squad goes and picks it up, giving up
+        // after half a minute if it can't get to it.
+        if let i = tagToFetch(g, skipping: mind.tagSkip) {
+            if mind.tagIndex != i {
+                mind.tagIndex = i
+                mind.tagT = 0
+            }
+            mind.tagT += dt
+            if mind.tagT > 30 {
+                mind.tagSkip.insert(i)
+                mind.tagIndex = -1
+            } else {
+                note("tag", dt)
+                mind.exactGoal = true
+                return (g.royale!.loot[i].pos, nil, false)
+            }
         }
         guard let trip = shoppingTrip(g, mind) else {
             mind.shopT = 0

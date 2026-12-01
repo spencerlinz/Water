@@ -21,7 +21,7 @@ typedef struct {
 typedef struct {
     float px, py, pz;
     float u, v;
-    float mode; // 0 radial mask, 1 streak mask, 2 textured, 3 solid
+    float mode; // 0 radial mask, 1 streak mask, 2 textured, 3 solid, 4 a hex wall's honeycomb (uv in metres)
     float r, g, b, a; // premultiplied; a == 0 is purely additive
 } ParticleVertex;
 
@@ -30,6 +30,18 @@ typedef struct {
     float u, v;
     float r, g, b, a;
 } UIVertex;
+
+// Mech Royale (Game/HexRoyale.swift), what the bombers have brought down: x, y the board's middle (world x, z), z its
+// hexes' size (centre to corner), w 1 if they have begun on any hex. By each hex's slot (its axial place on the board,
+// (q + 2) * 5 + (r + 2), 25 in all): when they began on it (`time`'s clock, or -1 if they haven't), and the lowest
+// ground in it, which its ruins sink toward. `time.x` is the frame's time. The frame's uniforms carry it, and the
+// shadow passes get it on its own (vertex buffer 9).
+typedef struct {
+    vector_float4 board;
+    vector_float4 struck[7];
+    vector_float4 base[7];
+    vector_float4 time;
+} HexRuinUniforms;
 
 typedef struct {
     matrix_float4x4 viewProj;
@@ -54,6 +66,8 @@ typedef struct {
     vector_float2 shadowDepthBias;
     // Height fog for big maps: x density at sea level, y how fast it thins with height (per metre), z: 1 if used.
     vector_float4 heightFog;
+    // Mech Royale: what the bombers have brought down (`HexRuinUniforms`).
+    HexRuinUniforms hexRuin;
 } FrameUniforms;
 
 // ---------------------------------------------------------------- streamed world (WorldStream)

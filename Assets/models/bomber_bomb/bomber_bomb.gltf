@@ -1,0 +1,244 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream Tools/blender/build_dropship.py",
+  "copyright": "CC0 1.0, made for Slipstream"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "bomber_bomb",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "bomber_bomb",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2,
+      "_AO": 3
+     },
+     "indices": 4,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 5,
+      "NORMAL": 6,
+      "TEXCOORD_0": 7,
+      "_AO": 8
+     },
+     "indices": 9,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "metal",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   }
+  },
+  {
+   "name": "soot",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 2
+    },
+    "metallicRoughnessTexture": {
+     "index": 3
+    },
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  },
+  {
+   "source": 2
+  },
+  {
+   "source": 3
+  }
+ ],
+ "images": [
+  {
+   "uri": "../dropship/textures/metal_albedo.jpg"
+  },
+  {
+   "uri": "../dropship/textures/metal_orm.jpg"
+  },
+  {
+   "uri": "../dropship/textures/soot_albedo.jpg"
+  },
+  {
+   "uri": "../dropship/textures/soot_orm.jpg"
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "bomber_bomb.bin",
+   "byteLength": 22824
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 4332
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 4332,
+   "byteLength": 4332
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 8664,
+   "byteLength": 2888
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 11552,
+   "byteLength": 1444
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 12996,
+   "byteLength": 6912
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 19908,
+   "byteLength": 684
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 20592,
+   "byteLength": 684
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 21276,
+   "byteLength": 456
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 21732,
+   "byteLength": 228
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 21960,
+   "byteLength": 864
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 361,
+   "type": "VEC3",
+   "min": [
+    -0.3415325880050659,
+    -0.3415325880050659,
+    -1.5080000162124634
+   ],
+   "max": [
+    0.3415325880050659,
+    0.3415325880050659,
+    1.5080000162124634
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 361,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 361,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 361,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5125,
+   "count": 1728,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 57,
+   "type": "VEC3",
+   "min": [
+    -0.1845424473285675,
+    -0.1873892992734909,
+    -1.4500000476837158
+   ],
+   "max": [
+    0.1845424473285675,
+    0.1873892992734909,
+    -1.108823537826538
+   ]
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 57,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5126,
+   "count": 57,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 57,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5125,
+   "count": 216,
+   "type": "SCALAR"
+  }
+ ]
+}

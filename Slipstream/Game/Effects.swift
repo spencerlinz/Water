@@ -367,6 +367,22 @@ final class Effects {
         }
     }
 
+    /// A bomb from Mech Royale's bombers (`HexGame.swift`): a fireball tens of metres across, a column of black smoke
+    /// climbing high and drifting, and a flash seen from the next hex over.
+    func addBombBlast(at p: float3) {
+        addLight(p + float3(0, 10, 0), color: float3(140, 80, 28), radius: 110, life: 0.9)
+        for _ in 0..<150 {
+            let d = normalize(float3(randf(-1, 1), randf(0.1, 1.3), randf(-1, 1)))
+            particles.append(Particle(pos: p + float3(0, 2, 0) + d * randf(0, 4), vel: d * randf(8, 36), life: randf(0.5, 1.6), maxLife: 1.6,
+                                      size: randf(2.5, 6), growth: 3.5, color: float4(5.5, 2.6, 0.7, 0), gravity: 0.3, drag: 2.6))
+        }
+        for _ in 0..<100 {
+            let d = normalize(float3(randf(-0.6, 0.6), randf(0.6, 1.6), randf(-0.6, 0.6)))
+            particles.append(Particle(pos: p + float3(0, 3, 0), vel: d * randf(4, 22), life: randf(4, 9), maxLife: 9,
+                                      size: randf(4, 9), growth: 2.2, color: float4(0.06, 0.055, 0.05, 0.6), gravity: -1.2, drag: 0.9))
+        }
+    }
+
     /// Much smaller than the charge: a hard flash, a burst of hot fragments and a quick ball of dirty smoke.
     func addGrenadeBlast(at p: float3) {
         addLight(p + float3(0, 0.6, 0), color: float3(24, 15, 6), radius: 15, life: 0.28)

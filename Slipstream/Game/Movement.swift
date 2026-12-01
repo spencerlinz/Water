@@ -238,6 +238,8 @@ extension Game {
             moveSlice(s, cmd: cmd, dt: h, crouchPressed: i == 0 && crouchPressed, usePressed: i == 0 && usePressed,
                       grapplePressed: i == 0 && grapplePressed)
         }
+        // Mech Royale's walls hold everyone in their hex (`HexGame.swift`).
+        if let hx = royale?.hexes { hexKeep(s, hx) }
 
         // Footsteps
         let speed = length(float2(s.vel.x, s.vel.z))

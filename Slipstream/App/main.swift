@@ -124,6 +124,17 @@ if arguments.contains("--bot-mech-test") {
 if arguments.contains("--suit-test") {
     exit(SuitTest.run() ? 0 : 1)
 }
+if arguments.contains("--hex-test") {
+    exit(HexTest.run() ? 0 : 1)
+}
+if let i = arguments.firstIndex(of: "--hex-video"), i + 1 < arguments.count {
+    HexVideo.run(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--hex-shots"), i + 1 < arguments.count {
+    HexShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--suit-shots"), i + 1 < arguments.count {
     SuitShots.run(directory: arguments[i + 1])
     exit(0)
@@ -250,6 +261,9 @@ if arguments.contains("--decor-check") {
 }
 if arguments.contains("--net-royale") {
     exit(NetRoyaleTest.run() ? 0 : 1)
+}
+if arguments.contains("--net-hex") {
+    exit(NetHexTest.run() ? 0 : 1)
 }
 if arguments.contains("--net-match") {
     exit(NetMatchTest.run() ? 0 : 1)

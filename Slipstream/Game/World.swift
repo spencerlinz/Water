@@ -151,6 +151,8 @@ struct RayHit {
     var position: float3
     var normal: float3
     var isMetal: Bool
+    /// One of Mech Royale's hex walls (`World.fence`).
+    var fence = false
 }
 
 /// A solid that isn't an axis-aligned box: an outline seen from above, convex, standing straight up from `y0` to `y1`.
@@ -281,6 +283,16 @@ final class World {
     /// all the way up, so climbing a roof or an outer wall never takes anyone off the map, and it is no wall to kick
     /// off, climb or pull up over (`Movement`). Only x and z count.
     var keepIn: AABB?
+    /// Walls that are no part of the city: Mech Royale's between its hexes (`HexRoyale.swift`). Where a ray first meets
+    /// one, if it does within `maxT`, and the face it meets. They stop shots, sight and blasts like any wall; soldiers
+    /// and mechs are kept in by `Game.hexKeep`.
+    var fence: ((float3, float3, Float) -> (t: Float, normal: float3)?)?
+
+    /// A fence wall nearer than `maxT` along a ray, as a hit.
+    @inline(__always) private func fenceHit(_ origin: float3, _ dir: float3, _ maxT: Float) -> RayHit? {
+        guard let f = fence, let h = f(origin, dir, maxT) else { return nil }
+        return RayHit(t: h.t, position: origin + dir * h.t, normal: h.normal, isMetal: false, fence: true)
+    }
 
     /// Whether a soldier's box at a spot lies within the map's edge.
     func withinEdge(_ box: AABB) -> Bool {
@@ -626,6 +638,13 @@ final class World {
     }
 
     func raycast(origin: float3, dir: float3, maxT: Float) -> RayHit? {
+        if fence != nil, let wall = fenceHit(origin, dir, maxT) {
+            return raycastCity(origin: origin, dir: dir, maxT: wall.t) ?? wall
+        }
+        return raycastCity(origin: origin, dir: dir, maxT: maxT)
+    }
+
+    private func raycastCity(origin: float3, dir: float3, maxT: Float) -> RayHit? {
         var best = maxT
         var bestI = -1
         // The ground first: whatever else is hit has to be nearer than that.
@@ -688,7 +707,14 @@ final class World {
 
     /// Where a bullet fired along a ray first strikes the world: what is drawn there, or the ground.
     func shotCast(origin: float3, dir: float3, maxT: Float) -> RayHit? {
-        guard let scene = shots else { return raycast(origin: origin, dir: dir, maxT: maxT) }
+        if fence != nil, let wall = fenceHit(origin, dir, maxT) {
+            return shotCastCity(origin: origin, dir: dir, maxT: wall.t) ?? wall
+        }
+        return shotCastCity(origin: origin, dir: dir, maxT: maxT)
+    }
+
+    private func shotCastCity(origin: float3, dir: float3, maxT: Float) -> RayHit? {
+        guard let scene = shots else { return raycastCity(origin: origin, dir: dir, maxT: maxT) }
         let ground = terrain?.raycast(origin: origin, dir: dir, maxT: maxT)
         var hit: RayHit?
         // What is drawn, less what has been blown out of it.
@@ -753,6 +779,7 @@ final class World {
         if l < 1e-4 { return true }
         let dir = d / l
         if let t = terrain, t.raycast(origin: a, dir: dir, maxT: l) != nil { return false }
+        if fence != nil, fenceHit(a, dir, l) != nil { return false }
         let inv = float3(1 / (abs(dir.x) < 1e-7 ? 1e-7 : dir.x),
                          1 / (abs(dir.y) < 1e-7 ? 1e-7 : dir.y),
                          1 / (abs(dir.z) < 1e-7 ? 1e-7 : dir.z))

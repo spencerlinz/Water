@@ -29,7 +29,7 @@ extension MapID {
 
     /// The blurb without the kind it opens with, for where the kind is already plain.
     var shortBlurb: String {
-        for lead in ["Battle royale: ", "Territory: "] where blurb.hasPrefix(lead) {
+        for lead in ["Battle royale: ", "Mech Royale: ", "Territory: "] where blurb.hasPrefix(lead) {
             let rest = blurb.dropFirst(lead.count)
             return rest.prefix(1).uppercased() + rest.dropFirst()
         }

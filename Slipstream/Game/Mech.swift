@@ -1025,6 +1025,8 @@ extension Game {
                 next.x = simd_clamp(next.x, k.min.x + r, k.max.x - r)
                 next.z = simd_clamp(next.z, k.min.z + r, k.max.z - r)
             }
+            // Mech Royale's walls hold it in its hex (`HexGame.swift`).
+            if let hx = royale?.hexes { hexKeepMech(m, &next, hx) }
             m.pos.x = next.x
             m.pos.z = next.z
             let g = ground(m.pos)

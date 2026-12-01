@@ -12,6 +12,11 @@ struct RoyaleMind {
     var healT: Float = 0
     /// Recently blocked loot it should not go back for.
     var skipped: Set<Int> = []
+    /// A fallen squadmate's dog tag it is going for (its loot index, -1 none), how long it has been at it, and tags it
+    /// has given up on (out of reach: on a roof, in the water).
+    var tagIndex = -1
+    var tagT: Float = 0
+    var tagSkip: Set<Int> = []
     /// The long way round: a path from the navigation grid, and where it leads.
     var path: [float3] = []
     var pathIndex = 0
@@ -141,7 +146,7 @@ extension BotBrain {
         let c0 = float3(centre.x, w.terrain?.height(centre.x, centre.z) ?? centre.y, centre.z)
         r.eachLoot(near: c0, within: radius + 20) { i in
             let it = r.loot[i]
-            guard it.type == .gun, !WeaponDef.def(it.gun).isHandgun, !taken.contains(i), !r.unreachable.contains(i) else { return }
+            guard it.type == .gun, !WeaponDef.def(it.gun).isHandgun, !taken.contains(i), !r.unreachable.contains(i), r.within(me.kit.hex, it.pos) else { return }
             let d = length(float2(it.pos.x - centre.x, it.pos.z - centre.z))
             guard d < radius else { return }
             let ground = w.terrain?.height(it.pos.x, it.pos.z) ?? 0
@@ -225,7 +230,9 @@ extension BotBrain {
 
         // The ring comes first: get inside the next circle with room to spare.
         let me2 = float2(me.pos.x, me.pos.z)
-        let safeCenter = r.nextCenter, safeR = r.nextRadius
+        // In Mech Royale, its own hex's next circle, or in the move the way into the next hex.
+        let safe = r.safeCircle(me2)
+        let safeCenter = safe.c, safeR = safe.r
         // Time it would take to run well inside the next circle, against the time before the edge gets here.
         let runTime = Swift.max(0, length(me2 - safeCenter) - safeR * 0.9) / 5.0
         let arrival = r.edgeArrival(me2)
@@ -419,6 +426,7 @@ extension BotBrain {
         r.eachLoot(near: me.pos, within: 45) { i in
             guard !skipping.contains(i) && !r.unreachable.contains(i) else { return }
             let item = r.loot[i]
+            guard r.within(me.kit.hex, item.pos) else { return }
             // Up to three floors up the stairs, or on the floor it's on.
             let itemGround = g.world.terrain?.height(item.pos.x, item.pos.z) ?? 0
             guard item.pos.y - itemGround < 11.5 || abs(item.pos.y - me.pos.y) < 0.8 else { return }
@@ -431,6 +439,7 @@ extension BotBrain {
             r.eachLoot(near: me.pos, within: 130) { i in
                 guard !skipping.contains(i) && !r.unreachable.contains(i) else { return }
                 let item = r.loot[i]
+                guard r.within(me.kit.hex, item.pos) else { return }
                 guard item.type == .gun || item.type == .plate1 || item.type == .plate2 || item.type == .plate3 else { return }
                 let itemGround = g.world.terrain?.height(item.pos.x, item.pos.z) ?? 0
                 guard item.pos.y - itemGround < 11.5 else { return }
@@ -508,6 +517,9 @@ extension BotBrain {
         case .frag:
             return me.grenades < 3 ? 1.5 : 0
         case .rockets:
+            return 0
+        case .tag:
+            // Fetched on purpose, by the nearest of the squad (`tagToFetch`).
             return 0
         case .cash:
             // Money buys plates, heals and a mech: worth a short way round, more the more there is.

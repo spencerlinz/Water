@@ -38,7 +38,7 @@ final class AudioSystem {
     private var nextFlat = 0
     private let format: AVAudioFormat
     private var running = false
-    private var listener = float3.zero
+    private(set) var listener = float3.zero
     static let sampleRate: Double = 44100
     static let ownStepVolume: Float = 0.11
     static let otherStepVolume: Float = 0.28
@@ -406,6 +406,12 @@ final class AudioSystem {
             if own { playMech(b, at: listener + listenerForward * 2 + listenerRight * 0.6, volume: 0.55) } else if inEarshot(pos, 700) { playMech(b, at: pos, volume: 1.0) }
         case let .vent(pos):
             if inEarshot(pos, 120) { play3D(buffers["vent"]!, at: pos, volume: 0.9) }
+        case let .wallPing(pos):
+            if inEarshot(pos, 150) { play3D(buffers["wallPing"]!, at: pos, volume: 0.8) }
+        case let .jetPass(pos):
+            if inEarshot(pos, 2500) { play3D(buffers["jet"]!, at: pos, volume: 1.0) }
+        case let .announce(line):
+            announce(line.rawValue)
         case let .sniperCharge(pos, own):
             // Heard a long way off: it is the warning.
             if own { play2D(buffers["sniperCharge"]!, volume: 0.45) } else if inEarshot(pos, 450) { playMech(buffers["sniperCharge"]!, at: pos, volume: 1.0) }
@@ -664,6 +670,42 @@ final class AudioSystem {
         if let off = musicOffAt, now >= off {
             music?.stop()
             musicOffAt = nil
+        }
+    }
+
+    // MARK: the announcer
+
+    /// The announcer's lines as loaded, and when the one speaking now finishes: the next waits its turn.
+    private var announcerLines: [String: AVAudioPlayer] = [:]
+    private var announcerFreeAt: Double = 0
+    private static let announcerVolume: Float = 0.95
+
+    /// Says one of the announcer's lines (`Assets/audio/announcer/<name>.m4a`), after any she is still saying.
+    private func announce(_ name: String) {
+        guard running, !offline, !muted else { return }
+        let player: AVAudioPlayer
+        if let known = announcerLines[name] {
+            player = known
+        } else {
+            let url = AssetPath.root.appendingPathComponent("audio/announcer/\(name).m4a")
+            guard let made = try? AVAudioPlayer(contentsOf: url) else { return }
+            made.prepareToPlay()
+            announcerLines[name] = made
+            player = made
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        let start = Swift.max(now, announcerFreeAt + 0.3)
+        announcerFreeAt = start + player.duration
+        player.volume = AudioSystem.announcerVolume
+        if start <= now + 0.01 {
+            player.currentTime = 0
+            player.play()
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + (start - now)) { [weak self] in
+                guard let self, self.running, !self.muted else { return }
+                player.currentTime = 0
+                player.play()
+            }
         }
     }
 
@@ -1004,6 +1046,23 @@ final class AudioSystem {
             let n = Float.random(in: -1...1)
             lp2 += (n - lp2) * 0.1
             return lp2 * 2.5 * Float(exp(-t * 40)) + Float(sin(2 * .pi * 110 * t) * exp(-t * 30)) * 0.5
+        }
+        // A bomber going over (`HexGame.swift`): a tearing roar that swells and fades, a turbine's whine falling under it.
+        var jlp: Float = 0, jlp2: Float = 0
+        buffers["jet"] = make(5.0) { t, _ in
+            let n = Float.random(in: -1...1)
+            jlp += (n - jlp) * 0.09
+            jlp2 += (n - jlp2) * 0.018
+            let env = Float(exp(-pow((t - 1.6) / 1.0, 2))) + 0.35 * Float(exp(-pow((t - 2.6) / 1.6, 2)))
+            let whine = Float(sin(2 * .pi * (1150 - 140 * t) * t)) * 0.05
+            return Swift.max(-1, Swift.min(1, (jlp * 1.6 + jlp2 * 4.0 + whine) * env))
+        }
+        // A hex wall struck (`HexGame.swift`): a bright electric ping falling away, with a crackle under it.
+        buffers["wallPing"] = make(0.7) { t, _ in
+            let f = 1800 * exp(-t * 2.2) + 700
+            let a = sin(2 * .pi * f * t) + 0.45 * sin(2 * .pi * f * 1.51 * t) + 0.25 * sin(2 * .pi * 260 * t)
+            let crackle = Float.random(in: -1...1) * 0.25 * Float(exp(-t * 26))
+            return Float(a * exp(-t * 6.5)) * 0.42 + crackle
         }
         buffers["confirm"] = make(0.05) { t, _ in Float(sin(2 * .pi * 1900 * t) * exp(-t * 90)) * 0.7 }
         buffers["ding"] = make(0.35) { t, _ in

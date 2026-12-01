@@ -139,7 +139,9 @@ final class NetHost {
             clients[k]?.ackEvent = log.nextSeq &- 1
             clients[k]?.needsLootSync = false
         }
-        let royalePlayers = Swift.min(MatchSettings.royaleOnlineMax, Swift.max(humans.count + game.settings.royaleBots, humans.count))
+        // Mech Royale (big Austin, set by the game's lobby) is always full.
+        let royalePlayers = game.royaleHexes ? MatchSettings.royaleOnlineMax
+            : Swift.min(MatchSettings.royaleOnlineMax, Swift.max(humans.count + game.settings.royaleBots, humans.count))
         let assignment = game.map.royale != nil ? game.setupRoyaleOnline(humans: humans, players: royalePlayers, size: game.settings.royaleSquadSize, skill: skill) : game.setupTeams(humans: humans)
         for (peer, soldier) in assignment { clients[peer]?.soldier = soldier }
         game.role = .host
@@ -1203,6 +1205,7 @@ extension Soldier {
             st.suitShield = UInt8(clamping: Int(suitGuns.shield.rounded(.up)))
             st.suitBattery = UInt8(clamping: Int((suitGuns.battery * 255).rounded(.up)))
         }
+        st.tags = kit.tags.map { UInt8(clamping: $0) }
         return st
     }
 
@@ -1273,6 +1276,7 @@ extension Soldier {
         // Just knocked: crouch counts as held, so the prediction doesn't take it as a press and slide.
         if kit.downed && !wasDowned { motion.crouchHeld = true }
         kit.bleed = Float(st.bleed)
+        kit.tags = st.tags.map(Int.init)
         kit.reviveT = Float(st.revive) / 255 * Royale.reviveTime
         kit.reviver = st.reviver == 255 ? -1 : Int(st.reviver)
         // The anti-mech suit: worn or not, its guns (the player's own as the host counts them, unless they have just
@@ -1493,6 +1497,11 @@ extension Game {
             r.time += dt
             if r.shipT < 1 && r.shipLength > 0 { r.shipT = Swift.min(1, r.shipT + dt * r.shipSpeed / r.shipLength) }
             for s in soldiers where s.kit.aboard { s.pos = r.shipPos }
+            // Mech Royale's clock runs on here between snapshots.
+            if let hx = r.hexes {
+                hx.t += dt
+                hexClientStep(hx, dt: dt)
+            }
             clientStepMechs(dt: dt)
         }
         resultsTime = matchResultsShowing ? resultsTime + dt : 0
@@ -1673,6 +1682,10 @@ extension Game {
             presentPunch(at: pos, mech: mechs.first { $0.id & 255 == Int(id) })
         case let .sylvaraShot(id, from, to):
             clientSylvaraShot(mech: Int(id), from: from, to: to, you: you)
+        case let .wallPing(pos):
+            hexWallStruck(at: pos, sendOn: false)
+        case let .hexBomb(pos):
+            presentHexBomb(at: pos)
         case let .melee(id, swing):
             // The player's own slashes are already under way here.
             if Int(id) != you, let s = soldier(id), s.alive { showSlash(s, code: swing) }

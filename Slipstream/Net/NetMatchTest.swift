@@ -532,9 +532,10 @@ enum NetMatchTest {
             check("a client takes the sniper with the FAL through the host", play(4) { them.classGun == .fal && them.primary == .fal && me.primary == .fal && me.classGun == .fal },
                   "host \(them.primary.map { "\($0)" } ?? "none"), client \(me.primary.map { "\($0)" } ?? "none")")
             _ = tClientGame.buy(4)
-            check("then the machine gunner, light on both sides: a \(Game.lightBelt)-round belt", play(4) {
+            let light = WeaponDef.machineGun.magazine
+            check("then the machine gunner, light on both sides: a \(light)-round belt", play(4) {
                 them.primary == .machineGun && me.primary == .machineGun && me.wantedClass == .machineGunner
-                    && them.magazineSize(of: 0) == Game.lightBelt && me.magazineSize(of: 0) == Game.lightBelt && me.mag[0] == Game.lightBelt
+                    && them.magazineSize(of: 0) == light && me.magazineSize(of: 0) == light && me.mag[0] == light
             }, "host \(them.mag[0])/\(them.magazineSize(of: 0)), client \(me.mag[0])/\(me.magazineSize(of: 0))")
             tHostGame.earn(them, 3)
             _ = tClientGame.buy(Game.upgradeChoice)

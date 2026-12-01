@@ -74,7 +74,7 @@ enum SoldierClass: Int, CaseIterable {
         case .carbine: return "M4 carbine: accurate, with light recoil."
         case .smg: return "MP5: fast, and it stays on target."
         case .machineGun:
-            return "A light M249 to start: a \(Game.lightBelt)-round belt and a little less damage. Upgrades bring it to the full hundred."
+            return "M249, light to start: a \(WeaponDef.machineGun.magazine)-round belt. Upgrades bring it to the full \(Game.fullBelt), and \(Int(Game.fullMachineGunDamage)) a hit."
         case .fal: return "FN FAL: semi-automatic 7.62, two body shots. Takes the 6x scope at the gunsmith."
         case .marksman: return "M62 bolt-action, scoped: one body shot kills."
         default: return WeaponDef.def(gun).name
@@ -145,16 +145,16 @@ extension Game {
         s.reserve[0] = Game.reserve(of: gun, level: level)
     }
 
-    /// The machine gunner's M249 starts light: this many rounds on the belt, and `lightMachineGunDamage` of its damage
-    /// until the class's first upgrade. Each of the four upgrades adds a quarter of the way to the full hundred.
-    static let lightBelt = 50
-    static let lightMachineGunDamage: Float = 0.9
+    /// The M249 is light everywhere: a 50-round belt and 27 a hit. A machine gunner's upgrades make it the full gun:
+    /// each of the four adds a quarter of the way to this belt, and the first brings it to this much a hit.
+    static let fullBelt = 100
+    static let fullMachineGunDamage: Float = 30
 
     /// The rounds a class gun's magazine holds at its class's level. Each upgrade adds a tenth of what the gun comes
     /// with; for the submachine gun it adds a third, so a fully upgraded one holds seventy.
     static func magazine(of gun: WeaponKind, level: Int) -> Int {
         let size = WeaponDef.def(gun).magazine
-        if gun == .machineGun { return lightBelt + (size - lightBelt) * Swift.min(level, SoldierClass.upgrades.count) / SoldierClass.upgrades.count }
+        if gun == .machineGun { return size + (fullBelt - size) * Swift.min(level, SoldierClass.upgrades.count) / SoldierClass.upgrades.count }
         guard level > 0 else { return size }
         return size + Swift.max(1, gun == .smg ? size * level / 3 : size * level / 10)
     }
@@ -165,10 +165,10 @@ extension Game {
         return d.reserve * magazine(of: gun, level: level) / d.magazine
     }
 
-    /// What a class gun's hits are worth at its class's level, as a share of the gun's own: less only for the light
-    /// M249 a machine gunner starts with.
+    /// What a class gun's hits are worth at its class's level, as a share of the gun's own: more only for the M249
+    /// once the machine gunner has an upgrade.
     static func classDamage(of gun: WeaponKind, level: Int) -> Float {
-        gun == .machineGun && level == 0 ? lightMachineGunDamage : 1
+        gun == .machineGun && level > 0 ? fullMachineGunDamage / WeaponDef.machineGun.damage : 1
     }
 
     /// The share of a gun's damage a soldier's hits do: in a territory match, what their class's level allows.

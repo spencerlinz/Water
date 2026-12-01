@@ -399,6 +399,129 @@ enum FeatureTest {
             check("back alive: the camera returns to the player", length(frame.eye - p.viewEye) < 0.01 && presenter.spectateStatus.subject == nil)
         }
 
+        // Spectating in a battle royale: by squad, never by the colour a character wears; the player's own squad, then the
+        // squad that wiped it out, then the squad that wiped that one out; and no free camera ----------------------------
+        do {
+            let map = GameMap(id: .timberfall)
+            if map.royale == nil { map.royale = RoyaleSim.makeTestLayout(map) }
+            let g = Game(map: map)
+            g.setupRoyale(player: CharacterRoster.fallback, squads: 5, size: 3, seed: 9)
+            let r = g.royale!
+            for s in g.soldiers where s.kit.aboard { g.leaveShip(s, r) }
+            r.phase = .live
+            let p = g.player!
+            func squad(_ n: Int) -> [Soldier] { g.soldiers.filter { $0.squad == n && !$0.npc } }
+            // The colours crossed on purpose: the player's squadmates all wear the other one, and the player's is worn in
+            // other squads, so going by colour would pick the wrong people.
+            for m in squad(0) where m !== p && m.team == p.team {
+                if let o = g.soldiers.first(where: { !$0.npc && $0.squad != 0 && $0.team != p.team }) { (m.squad, o.squad) = (o.squad, m.squad) }
+            }
+            let crossed = squad(0).allSatisfy { $0 === p || $0.team != p.team } && g.soldiers.contains { !$0.npc && $0.squad != 0 && $0.team == p.team }
+            // Each squad on the ground in a row of its own, 8 m on from the last.
+            let base = r.stations[0].pos
+            for s in g.soldiers where !s.npc {
+                s.brain = nil
+                s.kit.aboard = false
+                s.vel = .zero
+                let k = squad(s.squad).firstIndex { $0 === s } ?? 0
+                s.pos = base + float3(Float(s.squad) * 8, 0, Float(k) * 2)
+                s.pos.y = g.world.groundHeight(at: s.pos + float3(0, 2, 0))
+            }
+            let presenter = Presenter(game: g, renderer: renderer, staticItems: [])
+            let frame = RenderFrame()
+            func show() { presenter.buildFrame(frame, dt: dt) }
+            func watched() -> Soldier? { presenter.spectateStatus.subject }
+            /// Whom the next (or previous) key goes through, from here, over two rounds of it.
+            func goRound(_ step: Int) -> [Soldier] {
+                var seen: [Soldier] = []
+                for _ in 0..<6 {
+                    presenter.spectateNext(step)
+                    show()
+                    if let s = watched() { seen.append(s) }
+                }
+                return seen
+            }
+            func everyOne(of list: [Soldier], in sq: Int) -> Bool {
+                let living = squad(sq).filter(\.alive)
+                return list.allSatisfy { $0.squad == sq && $0.alive } && living.allSatisfy { m in list.contains { $0 === m } }
+            }
+            show()
+            presenter.spectateMode = .firstPerson
+            // Killed by squad 1; their two squadmates still up.
+            g.kill(p, by: squad(1)[0], weapon: "Test", headshot: false)
+            show()
+            presenter.endFall()
+            show()
+            let first = watched()
+            check("royale, dead: the camera watches a squadmate, by squad and not by colour", crossed && first?.squad == 0 && first !== p && first?.team != p.team,
+                  "squad \(first?.squad ?? -1)\(crossed ? "" : ", colours not crossed")")
+            let around = goRound(1), back = goRound(-1)
+            check("royale: next and previous go round the living squadmates and nobody else", everyOne(of: around, in: 0) && everyOne(of: back, in: 0)
+                  && presenter.spectateStatus.canSwitch, around.map { "\($0.squad)" }.joined(separator: " "))
+
+            // No free camera: the view key goes between first and third person, and a free view chosen elsewhere is third
+            // person here, on the same squadmate, which the free camera's keys don't move.
+            presenter.spectateMode = .thirdPerson
+            presenter.cycleSpectateMode()
+            let thirdToFirst = presenter.spectateMode == .firstPerson
+            presenter.cycleSpectateMode()
+            check("royale: the view key goes first, third, first: never the free camera", thirdToFirst && presenter.spectateMode == .thirdPerson)
+            presenter.spectateMode = .free
+            show()
+            let eye = frame.eye
+            presenter.flyFreeCamera(look: float2(0.4, 0.2), move: float3(1, 1, 1), fast: true, dt: 1)
+            show()
+            let subject = watched()
+            let toHead = subject.map { length(frame.eye - ($0.pos + float3(0, 1.5, 0))) } ?? 99
+            check("royale: a free view chosen for other modes is third person here, on a squadmate, and doesn't fly",
+                  presenter.spectateView == .thirdPerson && presenter.spectateStatus.mode == .thirdPerson && subject?.squad == 0
+                  && toHead <= 3.7 && length(frame.eye - eye) < 0.05, String(format: "%.2f m from their head", toHead))
+            check("royale: the view key says it goes to first person from there", presenter.spectateStatus.next == .firstPerson)
+            presenter.cycleSpectateMode()
+            check("and does", presenter.spectateMode == .firstPerson)
+
+            // Squad 2 puts the squad out (squad 1 only killed the player): the camera goes to squad 2.
+            let mates = squad(0).filter { $0 !== p }
+            for (k, m) in mates.enumerated() { g.kill(m, by: squad(2)[k], weapon: "Test", headshot: false) }
+            show()
+            let second = watched()
+            check("royale: with the squad out, the camera goes to the squad that wiped it out (not whoever killed the player)",
+                  r.wipedBy[0] == 2 && second?.squad == 2, "watching squad \(second?.squad ?? -1), wiped by \(r.wipedBy[0] ?? -1)")
+            let theirs = goRound(1)
+            check("royale: next and previous go round that squad's living and nobody else", everyOne(of: theirs, in: 2) && everyOne(of: goRound(-1), in: 2),
+                  theirs.map { "\($0.squad)" }.joined(separator: " "))
+            presenter.spectateMode = .free
+            show()
+            check("royale: still no free camera watching them", presenter.spectateStatus.mode == .thirdPerson && watched()?.squad == 2)
+            presenter.spectateMode = .firstPerson
+
+            // Squad 3 puts squad 2 out, the ring taking the last of them: the squad that did the killing is credited.
+            let twos = squad(2)
+            g.kill(twos[0], by: squad(3)[0], weapon: "Test", headshot: false)
+            g.kill(twos[1], by: squad(3)[1], weapon: "Test", headshot: false)
+            show()
+            check("royale: one of the squad watched dying leaves the camera on that squad", watched()?.squad == 2 && watched()?.alive == true)
+            g.kill(twos[2], by: nil, weapon: "Ring", headshot: false)
+            show()
+            let third = watched()
+            check("royale: when that squad is out too, the squad that wiped them out", r.wipedBy[2] == 3 && third?.squad == 3,
+                  "watching squad \(third?.squad ?? -1)")
+
+            // The ring takes all of squad 3, so nobody is credited: the camera goes to the squad still in nearest to
+            // where it was (squad 4's row is 8 m on, squad 1's 16 m back).
+            for m in squad(3) { g.kill(m, by: nil, weapon: "Ring", headshot: false) }
+            show()
+            check("royale: a squad nobody wiped out hands over to the nearest squad still in", r.wipedBy[3] == nil && watched()?.squad == 4,
+                  "watching squad \(watched()?.squad ?? -1)")
+            check("royale: the line of who wiped out whom is followed from the player's squad", g.royaleWatchedSquad(from: 0, near: squad(1)[0].pos) == 1
+                  && g.royaleWatchedSquad(from: 2, near: squad(4)[0].pos) == 4 && g.royaleWatchedSquad(from: 1, near: .zero) == 1)
+            // And it goes in a circle no further than once: squads that wiped each other out hand over the same way.
+            r.wipedBy[3] = 2
+            check("royale: a loop in the line still ends on a squad still in", [1, 4].contains(g.royaleWatchedSquad(from: 0, near: base) ?? -1))
+            r.wipedBy[3] = nil
+            // Team modes keep all three views and their teammates-then-anyone rule (checked above).
+        }
+
         // Paying to make a gun better: it is the gun's, and goes where the gun goes ---------------------
         do {
             let g = Game(map: GameMap(id: .saltline))

@@ -1579,6 +1579,8 @@ extension Game {
             if killer != -1 && Int(UInt8(bitPattern: killer)) == you { onSound?(.kill) }
             if Int(victim) == you && headshot { onSound?(.headshotDeath) }
             if v.npc { return }
+            // Who put whose squad out, as the host keeps it: the dead here watch along it.
+            if mode == .royale { noteRoyaleKill(v, by: k) }
             killFeed.append(KillEntry(killer: k?.name ?? "", killerTeam: k?.team ?? v.team, victim: v.name, victimTeam: v.team,
                                       weapon: weapon, headshot: headshot))
             if killFeed.count > 6 { killFeed.removeFirst() }

@@ -1344,9 +1344,10 @@ final class GameView: MTKView, MTKViewDelegate {
         screen == .playing || screen == .paused || (screen == .settings && returnTo == .paused)
     }
 
-    /// While the player is dead, the free camera takes the same inputs that would have moved and aimed them.
+    /// While the player is dead, the free camera takes the same inputs that would have moved and aimed them. There is
+    /// none in a royale (`Presenter.spectateView`).
     private func flyFreeCamera(dt: Float) {
-        guard !game.player.alive, presenter.spectateMode == .free else { return }
+        guard !game.player.alive, presenter.spectateView == .free else { return }
         var move = float3(padMove.x, 0, padMove.y)
         if isHeld(.forward) { move.z += 1 }
         if isHeld(.back) { move.z -= 1 }
@@ -2576,8 +2577,9 @@ final class GameView: MTKView, MTKViewDelegate {
             window?.toggleFullScreen(nil)
         }
         y += 44
+        // The view chosen for every mode, the free camera too, though a royale shows that as third person.
         if button(ui, "SPECTATE VIEW: \(presenter.spectateMode.title.uppercased())", x: leftX, y: y, w: leftW, h: 36, size: 17) {
-            presenter.cycleSpectateMode()
+            presenter.spectateMode = presenter.spectateMode.next
             saveSpectateMode()
         }
         y += 44

@@ -139,6 +139,8 @@ struct SpectateStatus {
     var subject: Soldier?
     /// Whether there is anyone else to move to.
     var canSwitch = false
+    /// What the view key changes to: in a royale it goes between first and third person only.
+    var next = SpectateMode.thirdPerson
     /// Still falling: looking out of their own eyes, with nothing to choose yet.
     var falling = false
 }
@@ -1879,8 +1881,22 @@ final class Presenter {
 
     // MARK: spectating
 
-    /// Living teammates, or anyone still alive if the whole team is down.
+    /// In a royale the dead watch only the squad they follow (`RoyaleSpectate.swift`): no free camera.
+    var freeCameraAllowed: Bool { game.mode != .royale }
+
+    /// The view the dead get: the one chosen, but third person where it is the free camera and that isn't allowed.
+    var spectateView: SpectateMode { spectateMode == .free && !freeCameraAllowed ? .thirdPerson : spectateMode }
+
+    /// What the view key goes to from here, past the free camera where it isn't allowed.
+    private var nextSpectateView: SpectateMode {
+        let next = spectateView.next
+        return next == .free && !freeCameraAllowed ? next.next : next
+    }
+
+    /// Living teammates, or anyone still alive if the whole team is down. In a royale, by squad and not the colour
+    /// anyone wears: the living of their own squad, then of the squad that wiped it out, and so on down the line.
     private var teammatesFirst: [Soldier] {
+        if game.mode == .royale { return game.royaleWatchable(for: game.player.squad, near: spectated?.pos ?? game.player.pos) }
         let team = game.player.team
         let mates = game.soldiers.filter { $0.alive && $0.team == team }
         return mates.isEmpty ? game.soldiers.filter { $0.alive } : mates
@@ -1888,10 +1904,10 @@ final class Presenter {
 
     /// Who the next and previous keys go through. Against bots that carries on to the other team once it has been
     /// through the teammates, so there's always someone to switch to. Online a dead player could tell their team what
-    /// they see, so it stays with teammates while any are alive.
+    /// they see, so it stays with teammates while any are alive. In a royale it never leaves the squad being followed.
     private var spectateCandidates: [Soldier] {
         let first = teammatesFirst
-        guard game.role == .offline else { return first }
+        guard game.role == .offline, game.mode != .royale else { return first }
         return first + game.soldiers.filter { s in s.alive && !s.npc && !first.contains { $0 === s } }
     }
 
@@ -1907,9 +1923,10 @@ final class Presenter {
         deathCamT = Swift.max(deathCamT, Presenter.deathOrbitTime)
     }
 
-    /// Changes how the dead watch. It doesn't cut the fall short: the new view is what comes after it.
+    /// Changes how the dead watch. It doesn't cut the fall short: the new view is what comes after it. In a royale it
+    /// goes between first and third person.
     func cycleSpectateMode() {
-        spectateMode = spectateMode.next
+        spectateMode = nextSpectateView
     }
 
     /// The player has just died and is still looking out of their own eyes as they fall. Nothing they press moves
@@ -1937,11 +1954,14 @@ final class Presenter {
         freeEye.z = simd_clamp(freeEye.z, area.min.z - 15, area.max.z + 15)
     }
 
-    /// Who to watch this frame. When someone being watched dies, it moves to whoever is closest to them.
+    /// Who to watch this frame. When someone being watched dies, it moves to whoever is closest to them. In a royale
+    /// that is in the squad being followed, which is the next one down the line once theirs is out.
     private func spectateSubject() -> Soldier? {
-        if let s = spectated, s.alive, game.soldiers.contains(where: { $0 === s }) { return s }
+        let allowed = teammatesFirst
+        if let s = spectated, s.alive, game.soldiers.contains(where: { $0 === s }),
+           game.mode != .royale || allowed.contains(where: { $0 === s }) { return s }
         let from = spectated?.pos ?? game.player.pos
-        spectated = teammatesFirst.min { length_squared($0.pos - from) < length_squared($1.pos - from) }
+        spectated = allowed.min { length_squared($0.pos - from) < length_squared($1.pos - from) }
         return spectated
     }
 
@@ -2005,16 +2025,17 @@ final class Presenter {
         } else if cameraSoldierOverride == nil && !staged && !showMenuCamera {
             deathCamT += dt
             let orbiting = deathCamT < Presenter.deathOrbitTime
-            if spectateMode != .free {
+            if spectateView != .free {
                 let s = spectateSubject()
                 watching = orbiting ? nil : s
-                if spectateMode == .firstPerson, let s = watching {
+                if spectateView == .firstPerson, let s = watching {
                     viewer = s
                     firstPerson = true
                 }
             }
         }
-        spectateStatus = SpectateStatus(mode: spectateMode, subject: watching, canSwitch: !player.alive && spectateCandidates.count > 1, falling: falling && cameraSoldierOverride == nil)
+        spectateStatus = SpectateStatus(mode: spectateView, subject: watching, canSwitch: !player.alive && spectateCandidates.count > 1,
+                                        next: nextSpectateView, falling: falling && cameraSoldierOverride == nil)
         var eye: float3
         var yaw: Float
         var pitch: Float
@@ -2171,7 +2192,7 @@ final class Presenter {
             viewer = player
             firstPerson = false
             ownEyes = true
-        } else if !player.alive && spectateMode == .free && cameraSoldierOverride == nil {
+        } else if !player.alive && spectateView == .free && cameraSoldierOverride == nil {
             if !freeCameraPlaced {
                 freeEye = shownEye
                 freeYaw = shownYaw

@@ -221,7 +221,9 @@ through each cut, from the side and in front.
 
 **Every gun's magazine is changed by hand** in first person, as the FAL's was first: the gun turned to show its well,
 the off hand takes the magazine out (the AK's rocked off its front lug, the M4's, the MP5's and the Desert Eagle's
-straight down, the M249's ammunition box unhooked from under it), down out of sight, and brings a full one up and in.
+straight down, the M249's ammunition box unhooked from under it, the P9's out of its grip: its own magazine, a part
+laid out beside it in its model's file), down out of sight, and brings a full one up and in. The bolt-action marksman
+has none to change: its bolt is drawn back, four rounds are pressed into the action one at a time, and the bolt run home.
 The magazine is found in each gun's own model: the pieces of it inside a box drawn round it (`Game/PresenterReload.swift`).
 
 **The knife is drawn**: taken in hand it comes up from the hip into the ready hold over a third of a second, rather

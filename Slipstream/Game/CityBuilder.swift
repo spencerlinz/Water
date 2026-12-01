@@ -378,7 +378,10 @@ final class CityBuilder {
         if s.roof == .gable {
             let over: Float = 0.5
             let span = alongX ? s.z1 - s.z0 : s.x1 - s.x0
-            let ridge = span * 0.32
+            // A third of the span makes a house's roof; over a hall thirty or forty metres deep it would stand taller than
+            // the walls under it. A big building's roof is pitched lower, no taller than half its walls (a house's, with
+            // a span under 11 m, is as it was).
+            let ridge = Swift.min(span * 0.32, Swift.max(3.6, Float(n) * fh * 0.5))
             let ey = base + Float(n) * fh
             // Stood on as drawn: the slope collides as the boxes that fill it (`World.settle`), within a few centimetres of
             // it. (It used to stand on three hidden steps as well, whose edges stood up to a metre out of the slope:

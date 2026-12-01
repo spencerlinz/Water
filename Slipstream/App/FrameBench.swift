@@ -217,6 +217,9 @@ enum FrameBench {
             ("13_greenbelt", float3(-1330, g(-1330, 1230) + 4, 1230), float3(-1500, g(-1500, 1380) + 10, 1380)),
             ("14_aerial_downtown", float3(300, 260, 420), float3(-20, 40, -250)),
             ("15_bridges", float3(-330, 60, 560), float3(-120, 15, 320)),
+            // The pitched roofs of the South Mall's halls (forty metres deep) and the campus round it.
+            ("16_south_mall_roofs", float3(30, g(30, -1060) + 34, -1060), float3(-80, g(-80, -1140) + 8, -1140)),
+            ("17_campus_halls", float3(120, g(120, -1000) + 60, -1000), float3(60, g(60, -1250), -1250)),
         ]
         // Mount Bonnell: from its top toward downtown.
         if let bonnell = map.royale?.pois.first(where: { $0.name == "Mount Bonnell" }) {

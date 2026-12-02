@@ -246,6 +246,8 @@ final class Presenter {
     private var spectated: Soldier?
     /// How long the dead look out of their own eyes as they fall, before anything else can be watched.
     static let deathOrbitTime: Float = Game.deathWatch
+    /// Watching a pilot over the shoulder: how much further back than their own view of their mech.
+    static let watchedMechPullBack: Float = 1.5
     private var deathCamT: Float = 0
     private var freeCameraPlaced = false
     private var freeEye = float3.zero
@@ -2087,21 +2089,27 @@ final class Presenter {
             pitch = asin(to.y)
             firstPerson = false
             viewer = nil
-        } else if cameraSoldierOverride == nil, player.alive, let m = game.mech(piloting: player) {
+        } else if let pilot = cameraSoldierOverride == nil ? (player.alive ? player : watching) : nil, pilot.alive,
+                  let m = game.mech(piloting: pilot) {
             // Piloting a mech: from behind and above it, over its shoulder, pulled in where something is in the way.
-            let v = Mech.view(of: m, yaw: player.yaw, pitch: player.pitch)
-            var back = length(v.eye - v.pivot)
+            // Watching someone who pilots one is the same view as theirs ("through their eyes" is never from inside the
+            // hull, with the gun they had on foot); over their shoulder, the same from further back.
+            let theirs = pilot === player || spectateView == .firstPerson
+            let pilotYaw = pilot.anim.drawnPos == nil ? pilot.yaw : pilot.anim.drawnYaw
+            let pilotPitch = pilot.anim.drawnPos == nil ? pilot.pitch : pilot.anim.drawnPitch
+            let v = Mech.view(of: m, yaw: pilotYaw, pitch: pilotPitch)
+            var back = length(v.eye - v.pivot) * (theirs ? 1 : Presenter.watchedMechPullBack)
             if let h = game.world.raycast(origin: v.pivot, dir: -v.forward, maxT: back + 0.3) { back = Swift.max(h.t - 0.3, 1.5) }
             eye = v.pivot - v.forward * back
-            yaw = player.yaw
-            pitch = player.pitch
+            yaw = pilotYaw
+            pitch = pilotPitch
             firstPerson = false
             viewer = nil
             speedFov = damp(speedFov, saturate((m.speed - 9) / 20) * 8, 5, dt)
             targetFov += speedFov
             // SYLVARA's scope (the sights key): four times closer, from its eyepiece, looking straight at where the shot
             // would land, so the middle of the reticle is the shot; SYLVARA itself out of the way.
-            if m.isSylvara && player.scoped {
+            if m.isSylvara && pilot.scoped && theirs {
                 targetFov = 2 * atan(tan(targetFov * .pi / 360) / Mech.sylvaraZoom) * 180 / .pi
                 let p = game.pose(of: m)
                 eye = p.armR.transformPoint(Mech.sylvaraScopeEye)

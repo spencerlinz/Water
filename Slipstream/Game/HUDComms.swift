@@ -152,8 +152,10 @@ extension HUD {
             } else if s.kit.suit {
                 head.y += 0.35
             }
+            // The one being watched in first person has no tag to read (one in a mech is watched from behind it).
+            if spectate.mode == .firstPerson && s === spectate.subject { continue }
             let dist = length(head - v.eye)
-            // The one being watched in first person, or anyone at the camera, has no tag to read.
+            // Nor has anyone at the camera.
             guard dist > 2.2, dist < 900 else { continue }
             let (at, front) = v.project(head)
             guard front, at.x > -60, at.x < ui.size.x + 60, at.y > -30, at.y < ui.size.y + 30 else { continue }

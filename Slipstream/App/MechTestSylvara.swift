@@ -190,7 +190,7 @@ extension MechTest {
         step(dt, cmd: rollRight)
         step(0.2)
         check("on the ground, the roll keys do nothing", m.rollT == 0 && !m.aloft && m.fuel == 1, "")
-        // Up, then a roll to the right: thrown about fourteen metres sideways and turned right over, for a tenth of a tank.
+        // Up, then a roll to the right: thrown about twenty-nine metres sideways and turned right over, for a tenth of a tank.
         step(1.2, cmd: climb)
         step(0.4)
         let sideways = float3(cos(m.yaw), 0, -sin(m.yaw))
@@ -208,7 +208,7 @@ extension MechTest {
         var moved = dot(m.pos - from, sideways)
         let spent = fuelBefore - m.fuel - (game.time - t0) / Mech.flightTime
         check("in the air, a roll throws it sideways and turns it right over, for a tenth of its fuel",
-              m.aloft && moved > 11 && moved < 18 && upright < -0.8 && abs(spent - Mech.rollFuel) < 0.01 && abs(Float(turned) * dt - Mech.rollTime) < 0.05,
+              m.aloft && moved > 24 && moved < 34 && upright < -0.8 && abs(spent - Mech.rollFuel) < 0.01 && abs(Float(turned) * dt - Mech.rollTime) < 0.05,
               String(format: "%.1f m to the right in %.2f s, upright down to %.2f, %.2f of a tank", moved, Float(turned) * dt, upright, spent))
         step(dt, cmd: rollLeft)
         check("not again straight away", m.rollT == 0, "")
@@ -217,7 +217,7 @@ extension MechTest {
         step(dt, cmd: rollLeft)
         step(Mech.rollTime)
         moved = dot(m.pos - from, sideways)
-        check("then to the left", moved < -11 && moved > -18, String(format: "%.1f m", moved))
+        check("then to the left", moved < -24 && moved > -34, String(format: "%.1f m", moved))
         // Jump twice, quickly: it hovers, holding its height and hardly drifting, for a steady shot.
         m.fuel = 1
         var tap = UserCmd(yaw: m.yaw, pitch: 0)

@@ -35,11 +35,11 @@ extension Mech {
     static let flyAccel: Float = 16
     static let ceiling: Float = 60
     // Moves in the air. A barrel roll to either side (swap and Use: Q and E, the bumpers on a controller): it throws it
-    // sideways at up to this speed, easing off, over this long (about fourteen metres), for this much of a tank of fuel,
+    // sideways at up to this speed, easing off, over this long (about twenty-nine metres), for this much of a tank of fuel,
     // and then it can't roll again for a moment. Hovering (Jump twice, quickly): it holds its height, drifting no faster
     // than this, for a steady shot; fuel burns as it does flying.
-    static let rollTime: Float = 0.6
-    static let rollSpeed: Float = 36
+    static let rollTime: Float = 0.85
+    static let rollSpeed: Float = 51
     static let rollFuel: Float = 0.1
     static let rollRest: Float = 0.35
     static let doubleTap: Float = 0.3

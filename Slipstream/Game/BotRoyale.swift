@@ -52,6 +52,8 @@ struct RoyaleMind {
     /// The gun it's coming down by (-1: none found), and the middle of where its squad is landing.
     var dropGun: Int?
     var dropArea: float3?
+    /// Its spot is its own choice (nobody planned one or leads it down), so it looks further round for a gun.
+    var ownDrop = false
     var armedAt: Float?
     var platedAt: Float?
     /// The goal is a thing at a height (loot, a soldier), not just a place on the map.
@@ -97,6 +99,8 @@ extension BotBrain {
             target = lead.pos + float3(Float(me.id % 3) - 1, 0, 1) * 6
             if !lead.onGround && lead.vel.y < -1 { target = lead.pos + lead.vel * 3 }
         }
+        // Nobody to follow and no spot planned: it chooses one itself (`chooseOwnDrop`).
+        if target == nil, royaleMind.dropGun == nil, let r = g.royale { chooseOwnDrop(r, ground: ground) }
         // Off the ship: pick where exactly to come down. The squad's leader looks round the planned spot for the
         // place with the most guns lying about; the rest each take a gun of their own near it. Each lands on open
         // ground beside its gun (or right on it, out in the open), not on a roof it may not get down from.
@@ -107,7 +111,8 @@ extension BotBrain {
                 r.localLeft = 0
                 let centre = lead === me ? me.kit.dropTarget! : (leadMind?.dropArea ?? lead.kit.dropTarget ?? me.pos)
                 // Close round the planned spot: the plan has already spread the squads out over the ring.
-                if let pick = pickLanding(g, r, around: centre, radius: lead === me ? 80 : 45) {
+                let radius: Float = royaleMind.ownDrop ? 160 : (lead === me ? 80 : 45)
+                if let pick = pickLanding(g, r, around: centre, radius: radius) {
                     royaleMind.dropGun = pick.gun
                     royaleMind.dropArea = lead === me ? r.loot[pick.gun].pos : leadMind?.dropArea
                     me.kit.dropTarget = pick.spot
@@ -137,6 +142,22 @@ extension BotBrain {
         cmd.pitch = aimPitch
         cmd.forward = dist > 8 ? 1 : 0
         return cmd
+    }
+
+    /// A bot standing in for a person (the host's own player on autopilot) leads a squad nobody plans a drop for, as
+    /// people choose their own, and the squad follows it down. Rather than glide on wherever it happens to point, it
+    /// chooses as a squad's leader does: the best gun round where it is coming down, inside the next circle.
+    /// (Kept out of `royaleSkydive`: inlined there, these few lines made the Release build take three times as long.)
+    @inline(never)
+    private func chooseOwnDrop(_ r: RoyaleState, ground: Float) {
+        let here = float2(me.pos.x, me.pos.z)
+        var ring: GroundCircle = r.safeCircle(here)
+        if ring.r <= 1 { ring = GroundCircle(c: r.center, r: r.radius) }
+        let out: float2 = here - ring.c
+        let limit: Float = ring.r * 0.8
+        let c: float2 = length(out) > limit ? ring.c + normalize(out) * limit : here
+        me.kit.dropTarget = float3(c.x, ground, c.y)
+        royaleMind.ownDrop = true
     }
 
     /// A long gun near `centre` worth landing by (the most guns and plates round it, the fewest other squads heading

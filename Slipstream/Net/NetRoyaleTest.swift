@@ -106,6 +106,12 @@ enum NetRoyaleTest {
         var watchSamples = 0, watchDiffer = 0
         var frames = 0
         var jumpedAt: Float?
+        // As the client lands, the host puts a carbine down at its feet. The bot driving it finds its own loot well enough
+        // in most matches, but not all: it can come down beside guns it can't get to (in a building with the door round
+        // the block), or into a fight, and die without one. This way each match checks a pickup through the host: the
+        // gun has to reach the client, and the client's Use the host. When it landed, the carbine (its loot index), and
+        // when the host first saw it holding a long gun or wearing a plate.
+        var landedAt: Float?, handed: Int?, handedSeen = false, armedAt: Float?
         // Before the third player joins, the host blows up a car and a hole in a wall (as well as whatever the bots do).
         var destroyedEarly = false
         // A FAL with its scope, put down and carried, once the match is under way: whether the client sees the scope.
@@ -212,7 +218,23 @@ enum NetRoyaleTest {
             for s in clientGame.soldiers where s !== you && s.alive && !s.kit.aboard { otherStates.insert(s.moveState) }
             for s in clientGame.soldiers where s.alive && s.kit.downed { downedSeen.insert(s.id) }
             for s in clientGame.soldiers where s.kit.reviver >= 0 { revivesSeen.insert(s.id) }
-            if remote.primary != nil || remote.kit.plate > 0 { hostSawUse = true }
+            if landedAt == nil && remote.alive && !remote.kit.aboard && remote.onGround {
+                landedAt = hr.time
+                if remote.primary == nil && remote.kit.plate == 0 {
+                    let ahead = normalize(float3(remote.forward.x, 0, remote.forward.z) + float3(0.001, 0, 0))
+                    hr.addLoot(LootItem(type: .gun, gun: .carbine, pos: remote.pos + ahead * 0.5 + float3(0, 0.05, 0)))
+                    handed = hr.loot.count - 1
+                }
+            }
+            // Once the client has heard of it, its bot looks round again (it may have set off for something else).
+            if let h = handed, !handedSeen, h < cr.loot.count, cr.loot[h].gun == .carbine {
+                handedSeen = true
+                you.brain?.reset()
+            }
+            if remote.primary != nil || remote.kit.plate > 0 {
+                hostSawUse = true
+                if armedAt == nil { armedAt = hr.time }
+            }
             if you.alive && remote.alive && !you.kit.aboard && !remote.kit.aboard && you.moveState == .ground && remote.moveState == .ground {
                 groundError += length(you.pos - remote.pos)
                 groundSamples += 1
@@ -271,7 +293,10 @@ enum NetRoyaleTest {
               "ANVIL \(anvilSeen ? "seen" : "not seen"), bolts \(plasmaSeen ? "seen" : "not seen")")
         check("the client hears it's over", cr.phase == .ended && clientGame.matchOver && cr.winnerSquad == hr.winnerSquad && !clientGame.banner.isEmpty, "\(cr.phase) \"\(clientGame.banner)\"")
         check("the client's jump from the ship reached the host", jumpedAt != nil && (jumpedAt ?? 999) < 200)
-        check("the client picked things up through the host", hostSawUse, "gun \(remote.primary.map { "\($0)" } ?? "none"), plate \(remote.kit.plate)")
+        var picked = "gun \(remote.primary.map { "\($0)" } ?? "none"), plate \(remote.kit.plate)"
+        if let a = armedAt, let l = landedAt { picked += String(format: ", %.1f s after it landed", a - l) }
+        if handed == nil { picked += "; nothing put down for it" } else if !handedSeen { picked += "; the carbine put down for it never reached it" }
+        check("the client picked things up through the host", hostSawUse, picked)
         let finalLoot = cr.loot.count == hr.loot.count && zip(hr.loot, cr.loot).allSatisfy { $0.taken == $1.taken && $0.count == $1.count && $0.type == $1.type }
         check("the loot agrees at the end", finalLoot, "\(cr.loot.count) / \(hr.loot.count) items")
         check("a FAL put down with its scope reaches the client scoped", scopeLooked && scopeLootSeen)

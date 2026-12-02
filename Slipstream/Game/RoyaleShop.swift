@@ -3,14 +3,16 @@ import simd
 
 // Money and buy stations, in a battle royale.
 //
-// Everyone starts with nothing. Knocking an enemy down pays, finishing one pays more, and wiping out a squad pays
+// Everyone starts with $1,000. Knocking an enemy down pays, finishing one pays more, and wiping out a squad pays
 // whoever did it and their squad. A buy station stands in the open at each named place on the map: stand at one
 // and press Buy for the menu, then pay the gunsmith to work on a gun (`Upgrades.swift`), get a better shield plate,
 // recharge the shield, or buy heals, grenades and rounds.
 
 extension Royale {
+    /// What everyone has as a match starts, in either battle royale.
+    static let startMoney = 1000
     static let knockPay = 150
-    static let killPay = 250
+    static let killPay = 350
     static let wipePay = 500
     static let wipeMatePay = 200
     /// How close to a station's front you have to be to use it, and how close a mech's feet, for its pilot.

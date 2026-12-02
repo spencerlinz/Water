@@ -73,7 +73,7 @@ enum HexTest {
                 if all.count != 19 { bad.append("\(seed): hexes left out") }
             }
             check("every plan has a way on from every hex to the final three", bad.isEmpty, bad.prefix(3).joined(separator: "; "))
-            check("the end moves round the board", trios.count >= 10 && withCentre > 50 && withCentre < 350,
+            check("the end moves round the board, never in the middle", trios.count == 6 && withCentre == 0,
                   "\(trios.count) different final threes, \(withCentre) of 400 with the middle hex")
             check("everyone starts spread over eleven or twelve hexes", firsts.allSatisfy { $0 >= 11 }, "\(Set(firsts).sorted())")
         }
@@ -108,10 +108,12 @@ enum HexTest {
         }
         check("everyone in the match: always the most a match holds", game.soldiers.filter { !$0.npc }.count == HexRules.players,
               "\(game.soldiers.filter { !$0.npc }.count)")
-        check("no ship: everyone falls from high over a hex played first", r.shipT >= 1 && game.soldiers.allSatisfy { !$0.kit.aboard }
-              && game.soldiers.filter { !$0.npc }.allSatisfy { $0.pos.y > r.layout.dropHeight - 1 && hx.isMember($0.kit.hex, stage: 0) })
-        let squadsPer = hx.members(0).map { h in Set(game.soldiers.filter { !$0.npc && $0.kit.hex == h }.map(\.squad)).count }
-        check("each first hex has three or four squads", squadsPer.allSatisfy { $0 == 3 || $0 == 4 }, "\(squadsPer)")
+        check("no ship: everyone falls from high over a hex played first or second", r.shipT >= 1 && game.soldiers.allSatisfy { !$0.kit.aboard }
+              && game.soldiers.filter { !$0.npc }.allSatisfy { $0.pos.y > r.layout.dropHeight - 1 && (hx.isMember($0.kit.hex, stage: 0) || hx.isMember($0.kit.hex, stage: 1)) })
+        let dropHexes = hx.members(0) + hx.members(1).filter { !hx.isMember($0, stage: 0) }
+        let squadsPer = dropHexes.map { h in Set(game.soldiers.filter { !$0.npc && $0.kit.hex == h }.map(\.squad)).count }
+        check("squads land in every hex played first or second, two or three to each", squadsPer.allSatisfy { $0 == 2 || $0 == 3 },
+              "\(squadsPer) over \(hx.members(0).count) first and \(dropHexes.count - hx.members(0).count) second")
         check("each squad in one hex", (0..<r.squadCount).allSatisfy { sq in Set(game.soldiers.filter { $0.squad == sq }.map(\.kit.hex)).count == 1 })
 
         print("== The plan ==")
@@ -450,6 +452,41 @@ enum HexTest {
             for l in late { print("  NOT THROUGH: " + l) }
             check("from inside each hex's last circle, through in the move's window, both moves", tries2 > 0 && made2 == tries2,
                   String(format: "%d of %d, the slowest using %.0f%% of the window", made2, tries2, slowest * 100))
+        }
+
+        // Someone dying in the river leaves what they had floating up on it (`Game.lootRest`).
+        do {
+            let world = map.world
+            var wet: float3?
+            let lo = r.layout.playable.min, hi = r.layout.playable.max
+            search: for z in stride(from: lo.z, to: hi.z, by: 8) {
+                for x in stride(from: lo.x, to: hi.x, by: 8) {
+                    // A metre deep at least, with water all round, so nothing spilled lands on the bank.
+                    func deep(_ x: Float, _ z: Float) -> Bool {
+                        guard let level = world.waterLevel(x, z) else { return false }
+                        return level > world.groundHeight(at: float3(x, level + 1, z)) + 1
+                    }
+                    guard deep(x, z), deep(x + 4, z), deep(x - 4, z), deep(x, z + 4), deep(x, z - 4) else { continue }
+                    let level = world.waterLevel(x, z)!
+                    wet = float3(x, world.groundHeight(at: float3(x, level + 1, z)), z)
+                    break search
+                }
+            }
+            if let p = wet, let v = game.soldiers.first(where: { !$0.npc && !$0.isPlayer }) {
+                v.alive = true
+                v.pos = p
+                v.primary = .rifle
+                v.kit.consumables[0] = 2
+                let before = r.loot.count
+                game.royaleDeath(v)
+                let dropped = r.loot[before...]
+                check("items dropped by someone who dies in the river float up to its surface", !dropped.isEmpty
+                      && dropped.allSatisfy { abs($0.pos.y - (world.waterLevel($0.pos.x, $0.pos.z) ?? -99)) < 0.1 },
+                      String(format: "%d items, the water at %.2f, the bed at %.2f, the items at %@", dropped.count, world.waterLevel(p.x, p.z) ?? 0, p.y,
+                             dropped.map { String(format: "%.2f", $0.pos.y) }.joined(separator: " ")))
+            } else {
+                check("items dropped by someone who dies in the river float up to its surface", false, "no deep water found")
+            }
         }
 
         print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")

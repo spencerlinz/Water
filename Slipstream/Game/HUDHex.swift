@@ -106,7 +106,8 @@ extension HUD {
                 color = ruinedMapPicture() == nil ? float4(0.22, 0.05, 0.03, 0.6) : float4(0.3, 0.06, 0.02, 0.16)
             } else if hx.doomed[h] {
                 color = float4(0.85, 0.12, 0.06, 0.3 + 0.12 * sin(pulse * 5))
-            } else if fill && !hx.isMember(h) && !(hx.phase == .move && hx.isMember(h, stage: hx.stage + 1)) {
+            } else if fill && !hx.isMember(h) && hx.firstStage(h) <= hx.stage && !(hx.phase == .move && hx.isMember(h, stage: hx.stage + 1)) {
+                // Left behind (one played later, with people waiting in it, is not shaded).
                 color = float4(0, 0, 0, 0.38)
             } else if fill && h == mine {
                 color = float4(1, 0.85, 0.4, 0.08)

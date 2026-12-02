@@ -285,10 +285,12 @@ struct HexPlan {
     /// The hex each hex's rings close toward: the one it is left for; for one of the three played second, another of them.
     let toward: [Int]
 
-    /// Every three hexes that touch each other with at least two in the middle seven, in a fixed order.
+    /// Every three hexes that touch each other with at least two in the middle seven, but never the middle one itself
+    /// (a match that just closes in on the centre is too plain): two neighbours in the ring round it and the outer hex
+    /// touching both, six of them round the board. In a fixed order.
     static func trios(_ board: HexBoard) -> [[Int]] {
         var out: [[Int]] = []
-        for a in 0..<HexBoard.count {
+        for a in 1..<HexBoard.count {
             for b in (a + 1)..<HexBoard.count where board.touch(a, b) {
                 for c in (b + 1)..<HexBoard.count where board.touch(a, c) && board.touch(b, c) && [a, b, c].filter({ $0 <= 6 }).count >= 2 {
                     out.append([a, b, c])

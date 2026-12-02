@@ -567,8 +567,8 @@ extension Game {
             s.deaths = 0
             s.matchKills = 0
             s.matchDamage = 0
-            // Money is earned in the match, from nothing.
-            s.money = 0
+            // Everyone starts with the same; the rest is earned in the match.
+            s.money = Royale.startMoney
             s.bank = nil
             s.mods = [GunMods(), GunMods()]
             s.matchHeadshots = 0
@@ -932,7 +932,7 @@ extension Game {
         // Their dog tag, where they fell, for a squadmate to pick up and take to a station: not solo, and not someone
         // bombed out of a hex in Mech Royale, who can't come back.
         if !r.solo && r.hexes?.lost.contains(v.id) != true && role != .client {
-            let at = float3(v.pos.x, world.groundHeight(at: v.pos + float3(0, 1, 0)) + 0.05, v.pos.z)
+            let at = float3(v.pos.x, lootRest(v.pos) + 0.05, v.pos.z)
             r.addLoot(LootItem(type: .tag, count: v.id, pos: at))
         }
         // In a mech: it goes down with them.
@@ -966,13 +966,22 @@ extension Game {
         }
     }
 
+    /// How high something put down at `p` comes to rest: on the ground, or, where there is water over the ground, up
+    /// on its surface, floating (`PresenterRoyale` bobs it there).
+    func lootRest(_ p: float3) -> Float {
+        let ground = world.groundHeight(at: p + float3(0, 1, 0))
+        if let level = world.waterLevel(p.x, p.z), level > ground { return level }
+        return ground
+    }
+
     private func dropKit(_ v: Soldier, _ r: RoyaleState) {
         var spot = 0
         func put(_ item: LootItem) {
             var it = item
             let a = Float(spot) * 2.4
             it.pos = v.pos + float3(cos(a), 0, sin(a)) * (0.5 + Float(spot) * 0.08)
-            it.pos.y = world.groundHeight(at: it.pos + float3(0, 1, 0))
+            // Someone who dies in the water: what they had floats up.
+            it.pos.y = lootRest(it.pos)
             r.addLoot(it)
             spot += 1
         }

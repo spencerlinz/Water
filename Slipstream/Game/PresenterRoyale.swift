@@ -57,7 +57,11 @@ extension Presenter {
         // takes. No columns of light or glowing pools: the player has to look.
         let up = float3(0, 1, 0)
         r.eachLoot(near: eye, within: 45) { i in
-            let item = r.loot[i]
+            var item = r.loot[i]
+            // Floating on water (`Game.lootRest`): it bobs, a little low in it.
+            if let level = game.world.waterLevel(item.pos.x, item.pos.z), abs(level - item.pos.y) < 0.12 {
+                item.pos.y = level - 0.03 + 0.035 * sin(game.time * 1.7 + Float(i % 64) * 1.3)
+            }
             let d = length(item.pos - eye)
             if d < 45 {
                 let light = float4(0.06, 0.06, 0.06, 0.85)

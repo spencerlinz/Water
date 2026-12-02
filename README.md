@@ -120,7 +120,7 @@ a plate, about 1 death in 70 is to the ring, bots hit about 20% of their shots, 
 
 ### Money and buy stations
 
-Everyone starts a match with $0. Knocking an enemy down pays $150, finishing one $250, and wiping out a squad pays
+Everyone starts a match with $1,000. Knocking an enemy down pays $150, finishing one $350, and wiping out a squad pays
 whoever did it $500 and each of their squad still alive $200. A buy station (a grey kiosk with a green screen and a
 yellow top, and a green $ on the maps) stands on open ground at every named place. Stand at one and press Buy (B):
 
@@ -523,16 +523,17 @@ drops any spot that would be blocked, floating or under a floor. Logos and brand
 Austin (`Game/HexRoyale.swift`, `Game/HexGame.swift`), always with the most
 players a match holds (120). The playable square is cut into 19 hexes laid like a Catan board, 878 m across:
 
-- **Where it ends** moves from match to match, never the same twice running (`HexPlan`): the final three are any
-  three hexes that touch each other with two of them in the middle seven, 12 choices, half round the centre and half
-  reaching out to the edge of the city. Everything funnels toward them in two moves, and the plan is built so there
-  is always a way through: every hex played second touches the final three (or is one of them), every hex played
-  first touches a hex played second, and each goes to the one beside it with the fewest coming so far. Of the sets
-  that work, the one that leaves the most hexes to start in and feeds them most evenly is chosen (all 4,096 are
-  tried). A hex too far from the end to make it in two moves (three of them, when it ends at the edge) starts out
-  already bombed.
-- **The drop.** No ship: every squad falls from high over one of the first stage's 11 or 12 hexes, three or four
-  squads to a hex. You can't start in a mech.
+- **Where it ends** moves from match to match, never the same twice running (`HexPlan`): the final three are two
+  neighbouring hexes of the ring round the middle and the outer hex touching both, six choices round the board. It
+  never ends in the middle hex itself: a match that just closes in on the centre is too plain. Everything funnels
+  toward them in two moves, and the plan is built so there is always a way through: every hex played second touches
+  the final three (or is one of them), every hex played first touches a hex played second, and each goes to the one
+  beside it with the fewest coming so far. Of the sets that work, the one that leaves the most hexes to start in and
+  feeds them most evenly is chosen (every set is tried). The three hexes too far from the end to make it in two moves
+  start out already bombed.
+- **The drop.** No ship: every squad falls from high over one of the hexes played first or second, two or three
+  squads to a hex. Land in one played second and you're in luck: no ring there this stage, and everyone else comes
+  to you when the walls drop. You can't start in a mech.
 - **The walls.** Glowing honeycomb walls stand between the hexes from the start. Nobody crosses them, and shots,
   blasts and sight stop at them (a hit lights the wall with a ring of light and a ping). Only the hexes next to yours
   are heard, apart from the bombers and their bombs, heard right across the city.

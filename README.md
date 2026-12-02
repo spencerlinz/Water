@@ -107,7 +107,9 @@ with whoever killed one of them last; a squad nobody touched hands you to the sq
 looking. The fire and scope keys go round the living of that squad only, and V (or N) switches between first and third
 person: there is no free camera in a royale (a free view chosen for the team modes shows as third person there). The host notes each kill
 as it makes it and every client notes the same kills from their events, so it works the same online with nothing more
-on the wire (`Game/RoyaleSpectate.swift`). `--feature-test` and `--net-royale` check it.
+on the wire (`Game/RoyaleSpectate.swift`). Watching someone in a mech, first person is the view they have of it themselves
+(over its shoulder, through SYLVARA's scope when they're scoped in, with its hull in the title) and third person the same line
+from further back, never from their head inside the hull. `--feature-test` and `--net-royale` check it.
 
 Bots drop on a place the ship passes within gliding reach of, weighted toward places with guns nearby, and squads
 spread out over the map. They loot what they land on, upstairs and on roofs too (guns first, then plates, ammo for

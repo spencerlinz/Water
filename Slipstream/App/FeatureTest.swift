@@ -519,6 +519,61 @@ enum FeatureTest {
             r.wipedBy[3] = 2
             check("royale: a loop in the line still ends on a squad still in", [1, 4].contains(g.royaleWatchedSquad(from: 0, near: base) ?? -1))
             r.wipedBy[3] = nil
+
+            // One of them in a mech. Through their eyes is the view they have of it themselves, from behind and over its
+            // shoulder (not from their head inside the hull, with the rifle they had on foot); over their shoulder, the
+            // same line from further back.
+            presenter.spectateMode = .firstPerson
+            let pilot = squad(4)[0]
+            for _ in 0..<4 where watched() !== pilot {
+                presenter.spectateNext(1)
+                show()
+            }
+            let gunOnFoot = watched() === pilot && !frame.vmItems.isEmpty
+            pilot.yaw = 0.7
+            pilot.pitch = -0.1
+            let mech = Mech(id: 77, owner: pilot.id, squad: pilot.squad, at: pilot.pos, yaw: pilot.yaw)
+            mech.dropT = 0
+            mech.pos.y = g.mechGround(mech.pos + float3(0, 3, 0))
+            g.mechs.append(mech)
+            g.boardMech(pilot, mech)
+            mech.embarkT = 1
+            show()
+            let view = Mech.view(of: mech, yaw: pilot.yaw, pitch: pilot.pitch)
+            var reach = mech.spec.viewBack
+            if let h = g.world.raycast(origin: view.pivot, dir: -view.forward, maxT: reach + 0.3) { reach = Swift.max(h.t - 0.3, 1.5) }
+            let theirView = view.pivot - view.forward * reach
+            check("royale: watching a pilot through their eyes is their own view of the mech, from behind it, with no rifle drawn",
+                  gunOnFoot && watched() === pilot && length(frame.eye - theirView) < 0.05 && frame.vmItems.isEmpty && frame.vmSkins.isEmpty,
+                  String(format: "%.2f m from their view, %d gun parts drawn%@", length(frame.eye - theirView), frame.vmItems.count, gunOnFoot ? "" : ", no gun on foot before"))
+            presenter.spectateMode = .thirdPerson
+            show()
+            let out = frame.eye - view.pivot
+            let alongTheirs = length(out) > 0.1 && dot(normalize(out), -view.forward) > 0.999
+            check("royale: over a pilot's shoulder, behind their mech on the same line, at least as far back, no rifle drawn",
+                  watched() === pilot && alongTheirs && length(out) >= reach - 0.01 && frame.vmItems.isEmpty,
+                  String(format: "%.1f m back (theirs %.1f)", length(out), reach))
+            // SYLVARA scoped in: through their eyes is through its scope, as they see it; over the shoulder it isn't.
+            let sniper = squad(4)[1]
+            let sylvara = Mech(id: 78, owner: sniper.id, squad: sniper.squad, at: sniper.pos + float3(0, 0, 6), yaw: 0.3, kind: .sylvara)
+            sylvara.dropT = 0
+            sylvara.pos.y = g.mechGround(sylvara.pos + float3(0, 3, 0))
+            g.mechs.append(sylvara)
+            g.boardMech(sniper, sylvara)
+            sylvara.embarkT = 1
+            sniper.scoped = true
+            presenter.spectateMode = .firstPerson
+            for _ in 0..<4 where watched() !== sniper {
+                presenter.spectateNext(1)
+                show()
+            }
+            let scopeEye = g.pose(of: sylvara).armR.transformPoint(Mech.sylvaraScopeEye)
+            let throughScope = watched() === sniper && presenter.hiddenMech == sylvara.id && length(frame.eye - scopeEye) < 0.05
+            presenter.spectateMode = .thirdPerson
+            show()
+            check("royale: watching SYLVARA scoped in, through their eyes is its scope; over their shoulder isn't",
+                  throughScope && presenter.hiddenMech == nil && watched() === sniper)
+            presenter.spectateMode = .firstPerson
             // Team modes keep all three views and their teammates-then-anyone rule (checked above).
         }
 

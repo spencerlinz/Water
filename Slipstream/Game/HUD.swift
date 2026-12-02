@@ -323,7 +323,8 @@ final class HUD {
 
     func drawSpectating(_ ui: UIBatch, dt: Float) {
         let W = ui.size.x, H = ui.size.y
-        if spectate.mode == .firstPerson, let s = spectate.subject {
+        // Through the eyes of someone scoped in on SYLVARA, its scope is the crosshair (`drawRoyale`).
+        if spectate.mode == .firstPerson, let s = spectate.subject, !(s.scoped && game.mech(piloting: s)?.isSylvara == true) {
             drawAim(ui, for: s)
         }
         // The knife's key (V) changes the view too, as V always did: it is the one shown, the view's own key if it has none.
@@ -352,7 +353,12 @@ final class HUD {
                 : "\(inputName(.forward))/\(inputName(.left))/\(inputName(.back))/\(inputName(.right))"
             help = "\(fly): fly    \(inputName(.jump)): up    \(inputName(.crouch)): down    \(inputName(.sprint)): faster    \(change)"
         } else if let s = spectate.subject {
-            title = "WATCHING \(s.name.uppercased())  -  \(Int(ceil(s.health))) HP"
+            // In a mech, the mech's hull is what is left of them.
+            if let m = game.mech(piloting: s) {
+                title = "WATCHING \(s.name.uppercased())  -  \(m.spec.name) \(Int(m.health.rounded(.up))) HP"
+            } else {
+                title = "WATCHING \(s.name.uppercased())  -  \(Int(ceil(s.health))) HP"
+            }
             let c = s.team.color
             titleColor = float4(c.x, c.y, c.z, 1)
             let alone = game.isEnemy(s, game.player) ? (game.mode == .royale ? "No one else in their squad alive" : "No one else alive") : "No other teammates alive"

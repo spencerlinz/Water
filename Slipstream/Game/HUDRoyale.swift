@@ -35,6 +35,10 @@ extension HUD {
         if p.alive && !p.kit.aboard && !p.kit.downed {
             drawAim(ui, for: p)
         } else if !p.alive {
+            // Through the eyes of someone scoped in on SYLVARA: its scope, as they see it.
+            if spectate.mode == .firstPerson, let s = spectate.subject, s.alive, s.scoped, let m = game.mech(piloting: s), m.isSylvara {
+                drawSylvaraScope(ui, m)
+            }
             drawSpectating(ui, dt: dt)
         }
 

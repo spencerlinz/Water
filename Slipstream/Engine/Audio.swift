@@ -418,6 +418,11 @@ final class AudioSystem {
             if near > 0 { play2D(buffers["megaboom"]!, volume: 0.75 * near) }
         case let .announce(line):
             announce(line.rawValue)
+        case let .mechHit(low):
+            play2D(buffers["mechHit"]!, volume: 0.7)
+            if low { play2D(buffers["mechLow"]!, volume: 0.35) }
+        case let .lockTone(locked):
+            play2D(buffers[locked ? "locked" : "locking"]!, volume: 0.4)
         case let .sniperCharge(pos, own):
             // Heard a long way off: it is the warning.
             if own { play2D(buffers["sniperCharge"]!, volume: 0.45) } else if inEarshot(pos, 450) { playMech(buffers["sniperCharge"]!, at: pos, volume: 1.0) }
@@ -1101,6 +1106,23 @@ final class AudioSystem {
             lp2 += (n - lp2) * 0.1
             return lp2 * 2.5 * Float(exp(-t * 40)) + Float(sin(2 * .pi * 110 * t) * exp(-t * 30)) * 0.5
         }
+        // The pilot's own mech hit: a heavy blow on the hull and the plate ringing after it; and, with its armour low,
+        // two short alarm tones.
+        var hlp: Float = 0
+        buffers["mechHit"] = make(0.45) { t, _ in
+            let n = Float.random(in: -1...1)
+            hlp += (n - hlp) * 0.18
+            let blow = hlp * 2.2 * Float(exp(-t * 55)) + Float(sin(2 * .pi * 58 * t) * exp(-t * 14)) * 0.8
+            let ring = Float(sin(2 * .pi * 830 * t) * 0.18 + sin(2 * .pi * 1390 * t) * 0.1) * Float(exp(-t * 9))
+            return blow + ring
+        }
+        buffers["mechLow"] = make(0.42) { t, _ in
+            let on = (t > 0.18 && t < 0.3) || t < 0.12
+            return on ? (sin(2 * .pi * 990 * t) > 0 ? Float(0.32) : -0.32) : 0
+        }
+        // A rocket locking on: a short tone over and over; locked, a higher, harder one.
+        buffers["locking"] = make(0.07) { t, _ in Float(sin(2 * .pi * 1250 * t)) * 0.4 * Float(exp(-t * 20)) }
+        buffers["locked"] = make(0.1) { t, _ in (sin(2 * .pi * 1900 * t) > 0 ? Float(0.36) : -0.36) * Float(exp(-t * 12)) }
         // A hex's bomb (`HexGame.swift`): a hard crack, a roar, then a deep rumble rolling on for seconds under a falling
         // sub-bass sweep.
         var mlp: Float = 0, mlp2: Float = 0, mlp3: Float = 0

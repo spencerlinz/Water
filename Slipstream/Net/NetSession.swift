@@ -1584,6 +1584,12 @@ extension Game {
             } else {
                 effects.addImpact(at: pos, normal: normal, metal: metal, size: Float(size) / 1000)
                 onSound?(.impact(pos, metal: metal))
+                // On the player's own mech: the side it struck, which is where the shot came from near enough, for the
+                // marks round their sights (`HUDRoyale.watchMechHits`). The host knows the shooter (`damageMech`).
+                if metal, let me = player, let m = mech(piloting: me), blastDistance(m, pos) < 1.5 {
+                    let out = float3(pos.x - m.pos.x, 0, pos.z - m.pos.z)
+                    me.lastHitFrom = m.pos + (length(out) > 0.1 ? normalize(out) : float3(0, 0, -1)) * 40
+                }
             }
         case let .hitSmoke(pos, dir, headshot):
             effects.addHitSmoke(at: pos, dir: dir, headshot: headshot)

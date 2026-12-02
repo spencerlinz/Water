@@ -216,6 +216,13 @@ to a mech), so they have to be led. Firing non-stop overheats them in about 4 s;
 Reload vents early. Bolts set cars alight, and three to one spot melt a hole through a wall. A salvo is six rockets,
 three from each box, reloading in 9 s. A third of the bots save up for an ANVIL.
 
+**Under fire in a mech**, the pilot sees what is coming (`HUDRoyale.watchMechHits`): a red mark round the crosshair
+toward each hit, brightest when new and gone in under three seconds, the circle flashing as one lands, HULL HIT with
+the armour left, and a heavy blow on the hull in the cockpit (an alarm under it when the armour is low). An enemy
+SYLVARA's laser on the mech shows TARGETED - MOVE! with a pulsing mark toward it, and a rocket locking on shows ROCKET
+LOCKING (then LOCKED ON) with an amber mark and a lock tone. Through SYLVARA's scope the marks sit on the scope's rim,
+with the armour low in the lens. Lock-ons are known offline and to the host; someone who joined isn't told of them.
+
 **SYLVARA** (`Game/MechSylvara.swift`, model by `Tools/build_mech_sylvara.py`): the third mech, a slender winged sniper
 about ten metres tall, a third shorter than the other two, in pearl-white armour over grey lit in small blue lights. Its
 shells are swept and pointed: a tall helmet with a crest and long fins swept back from it, a chest coming to a keel,
@@ -744,7 +751,7 @@ None of these opens a window.
 | `Slipstream --barrel-shots <dir>` | A plain barrel on Saltline close up, shot with real rounds: standing, dented with its holes, tipping over from a FAL round high on it, on its side, rolled by a round across it; and a red barrel with two rounds in it |
 | `Slipstream --fal-shots <dir>` | The FAL from the hip, aimed, scoped, firing and reloading in first person, carried and aimed in third person, on the ground, and its scope at a buy station |
 | `Slipstream --anvil-shots <dir>` | The ANVIL dropping, beside the first mech, from all sides, walking and running (with frame strips), its plasma, rockets and punch, and a wall melted through |
-| `Slipstream --sylvara-shots <dir>` | SYLVARA at a station, beside the first mech, from all sides and close, the pilot's view and scope, walking (a frame strip), lifting off and flying, its laser on someone from the side, the cockpit and their own eyes, and the shot landing |
+| `Slipstream --sylvara-shots <dir>` | SYLVARA at a station, beside the first mech, from all sides and close, the pilot's view and scope (and both under fire), walking (a frame strip), lifting off and flying, its laser on someone from the side, the cockpit and their own eyes, and the shot landing |
 | `Slipstream --sylvara-video <dir>` | A film of SYLVARA (`<dir>/sylvara.mp4`, 1280x720 at 30 frames a second, written with AVFoundation): standing, walking, running, lifting off, flying, a barrel roll each way, hovering, landing, then through its scope onto someone down the street (the reticle red on them, the laser, the shot) and a shot from the side |
 | `Slipstream --hex-test` | Mech Royale: the board and its sides; the plan (two outer hexes to each inner one, the final three touching, each hex's rings closing toward its way out on dry ground, the same plan worked out by a client); the walls stopping shots, sight and the bots' paths, and a shot lighting one up; a whole 120-player match between bots in which nobody crosses a standing wall, nearly everyone gets through each move and is paid, the hexes left are bombed flat with nobody alive in them and nobody bombed out can be bought back, every bot getting its turn to search for a way within 2 s in each move; a lone bot crossing from 150 m out; and a lone bot from inside each hex's last circle getting through every way of both moves within the window the game gives |
 | `Slipstream --net-hex` | Mech Royale online: a host and a joiner in one process over UDP on loopback (port 0), with 30 ms of delay and 5% loss each way, the joiner played by a bot brain, at three times the pace through the first move and the bombing: the same board and plan from the seed, the clock and the walls agreeing, the joiner never predicting itself through a standing wall, paid for getting through, and the same bombers and bombs |

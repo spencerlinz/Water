@@ -30,6 +30,12 @@ final class HUD {
     var deathMarks: [Int: DeathMark] = [:]
     /// After a royale: the squad on show and where each member stands on screen (fractions of the width).
     var showcase: (shown: RoyaleShowcase.Shown, xs: [Float])?
+    /// The pilot's mech under fire (`HUDRoyale.watchMechHits`): where each recent hit came from and how long ago, the
+    /// mech's armour last frame, and when the cockpit's hit and lock tones may sound again.
+    var mechHits: [(from: float3, age: Float)] = []
+    var mechHitWatch: (id: Int, health: Float)?
+    var mechHitToneT: Float = 0
+    var lockToneT: Float = 0
     var wasAlive: [Bool] = []
     var lastRoyaleTime: Float = 0
     /// There's a chat to show: playing online, with it switched on.

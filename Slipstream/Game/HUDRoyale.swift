@@ -12,6 +12,7 @@ extension HUD {
         }
         guard let r = game.royale, let p = game.player else { return }
         let W = ui.size.x, H = ui.size.y
+        watchMechHits(p, dt: dt)
 
         drawCommsUnder(ui, dt: dt)
         // Through SYLVARA's scope, the scope is the crosshair (`drawSylvaraScope`).
@@ -20,6 +21,11 @@ extension HUD {
             // Through it the scope is all there is on screen, with the ring's warning.
             noteDeaths(r, p)
             drawSylvaraScope(ui, m)
+            // Under fire through the scope: marks on its rim toward each hit, the armour left, and what is coming.
+            let R = H * 0.44
+            drawMechHits(ui, m, centre: float2(W * 0.5, H * 0.5), radius: R, cameraYaw: cameraYaw)
+            drawScopeArmor(ui, m, centre: float2(W * 0.5, H * 0.5), radius: R)
+            drawMechAlerts(ui, m, y: H * 0.5 - R * 0.66)
             if r.outside(p.pos) {
                 let a = 0.55 + 0.45 * sin(pulse * 6)
                 ui.text("OUTSIDE THE RING  -\(Int(r.damage)) HP/s", W * 0.5, H * 0.12, size: 22, color: float4(0.5, 0.75, 1, a), align: .center)
@@ -92,6 +98,8 @@ extension HUD {
                 drawDowned(ui, p)
             } else if let m = game.mech(piloting: p) {
                 drawMech(ui, m)
+                drawMechHits(ui, m, centre: float2(W * 0.5, H * 0.5), radius: 210, cameraYaw: cameraYaw)
+                drawMechAlerts(ui, m, y: H * 0.2)
             } else {
                 drawRoyaleKit(ui, p)
                 if !drawRevivePrompt(ui, p) && !drawMechPrompt(ui, p) { drawLootPrompt(ui, r, p) }
@@ -113,7 +121,8 @@ extension HUD {
         drawCommsOver(ui, dt: dt, cameraYaw: cameraYaw)
         drawBanner(ui)
         if game.hitMarker > 0 { drawHitMarker(ui) }
-        if let from = p.lastHitFrom, p.hurtFlash > 0.02, p.alive { drawDamageArrow(ui, from: from, yaw: cameraYaw) }
+        // A pilot has the marks round the crosshair instead (`drawMechHits`).
+        if let from = p.lastHitFrom, p.hurtFlash > 0.02, p.alive, game.mech(piloting: p) == nil { drawDamageArrow(ui, from: from, yaw: cameraYaw) }
         if showMap || p.kit.aboard || r.phase == .ended { drawFullMap(ui, r, p, small: p.kit.aboard && !showMap) }
         if game.matchOver { drawResults(ui, r, p) }
         drawGameChat(ui, dt: dt)
@@ -748,6 +757,139 @@ extension HUD {
         for o in hit.mechs {
             bracket(o.shownPos, o.shownPos + float3(0, o.spec.height, 0), "-\(Int(Mech.sniperVsMech))")
         }
+    }
+
+    // MARK: a mech under fire
+
+    /// Each frame: the hits on the pilot's mech, from its armour dropping (the same on a host and a client), each kept a
+    /// few seconds by where it came from (hits from much the same way are one mark, renewed); a blow on the hull heard
+    /// in the cockpit; and the lock tone while a rocket locks on, faster as it closes, steady once locked.
+    private func watchMechHits(_ p: Soldier, dt: Float) {
+        for i in mechHits.indices { mechHits[i].age += dt }
+        mechHits.removeAll { $0.age > HUD.mechHitLife }
+        mechHitToneT -= dt
+        lockToneT -= dt
+        guard p.alive, let m = game.mech(piloting: p) else {
+            mechHitWatch = nil
+            return
+        }
+        defer { mechHitWatch = (m.id, m.health) }
+        if let w = mechHitWatch, w.id == m.id, m.health < w.health - 0.5 {
+            let from = p.lastHitFrom ?? m.pos + viewForward(yaw: p.yaw, pitch: 0) * 40
+            func bearing(_ q: float3) -> Float { atan2(-(q.x - m.pos.x), -(q.z - m.pos.z)) }
+            if let k = mechHits.firstIndex(where: { abs(wrapAngle(bearing($0.from) - bearing(from))) < 0.3 }) {
+                mechHits[k] = (from, 0)
+            } else {
+                mechHits.append((from, 0))
+                if mechHits.count > 6 { mechHits.removeFirst() }
+            }
+            if mechHitToneT <= 0 {
+                game.onSound?(.mechHit(low: m.health < m.maxHealth * 0.35))
+                mechHitToneT = 0.22
+            }
+        }
+        if let lock = rocketLock(on: m), lockToneT <= 0 {
+            game.onSound?(.lockTone(locked: lock.locked))
+            lockToneT = lock.locked ? 0.13 : 0.5 - 0.32 * lock.progress
+        }
+    }
+
+    /// How long a hit's mark stays, fading.
+    static let mechHitLife: Float = 2.6
+
+    /// The surest rocket lock on a mech, from someone set against its pilot: how far along (0 to 1), whether locked,
+    /// and where it comes from. Worked out where the shooter is simulated: offline and on the host.
+    func rocketLock(on m: Mech) -> (progress: Float, locked: Bool, from: float3)? {
+        guard let pilot = m.pilot.flatMap({ game.soldier($0) }) else { return nil }
+        var best: (progress: Float, locked: Bool, from: float3)?
+        for s in game.soldiers where s.alive && s.lockMech == m.id && s.lockT > 0 && game.isEnemy(s, pilot) {
+            let f = saturate(s.lockT / Launchers.lockTime)
+            if best == nil || f > best!.progress { best = (f, f >= 1, s.pos) }
+        }
+        return best
+    }
+
+    /// An enemy SYLVARA's laser on a mech, where its shot would hit it: its charge (0 to 1) and where it is.
+    func sylvaraLaser(on m: Mech) -> (charge: Float, from: float3)? {
+        guard let pilot = m.pilot.flatMap({ game.soldier($0) }) else { return nil }
+        for o in game.mechs where o.isSylvara && o !== m && o.chargeT > 0 {
+            guard let shooter = o.pilot.flatMap({ game.soldier($0) }), game.isEnemy(shooter, pilot), let end = o.laserEnd,
+                  game.blastDistance(m, end) < Mech.sniperBlast + 1 else { continue }
+            return (saturate(o.chargeT / Mech.chargeTime), o.pos)
+        }
+        return nil
+    }
+
+    /// Marks for what is coming at the pilot's mech, round a circle (the scope's rim, or round the crosshair), each
+    /// toward where it comes from: red for each hit, brightest when new; a pulsing red one for a SYLVARA's laser on it,
+    /// amber for a rocket locking on (red once locked). The whole circle flashes as a hit lands.
+    private func drawMechHits(_ ui: UIBatch, _ m: Mech, centre c: float2, radius R: Float, cameraYaw: Float) {
+        func at(_ r: Float, _ a: Float) -> float2 { c + float2(cos(a), sin(a)) * r }
+        func screenAngle(_ from: float3) -> Float {
+            let to = from - m.pos
+            return -wrapAngle(atan2(-to.x, -to.z) - cameraYaw) - .pi / 2
+        }
+        func mark(_ ang: Float, _ col: float4, span: Float = 0.22) {
+            let n = 12
+            for j in 0..<n {
+                let a0 = ang - span + 2 * span * Float(j) / Float(n), a1 = ang - span + 2 * span * Float(j + 1) / Float(n)
+                ui.quad(at(R - 3, a0), at(R - 3, a1), at(R - 15, a1), at(R - 15, a0), color: col)
+            }
+            // A chevron inside it, pointing out toward where it comes from.
+            let tip = at(R - 20, ang), dir = float2(cos(ang), sin(ang)), side = float2(-dir.y, dir.x)
+            ui.quad(tip, tip - dir * 14 + side * 13, tip - dir * 9, tip - dir * 14 - side * 13, color: col)
+        }
+        if let newest = mechHits.map(\.age).min(), newest < 0.3 {
+            let k = 1 - newest / 0.3
+            let n = 96
+            for i in 0..<n {
+                let a0 = Float(i) / Float(n) * 2 * .pi, a1 = Float(i + 1) / Float(n) * 2 * .pi
+                ui.quad(at(R, a0), at(R, a1), at(R - 26, a1), at(R - 26, a0), color: float4(1, 0.12, 0.06, 0.3 * k))
+            }
+        }
+        for h in mechHits {
+            let k = 1 - h.age / HUD.mechHitLife
+            mark(screenAngle(h.from), float4(1, 0.18, 0.12, 0.95 * (h.age < 0.15 ? 1 : 0.35 + 0.65 * k * k)))
+        }
+        let blink = 0.55 + 0.45 * sin(pulse * 12)
+        if let laser = sylvaraLaser(on: m) {
+            mark(screenAngle(laser.from), float4(1, 0.15, 0.1, blink), span: 0.12 + 0.2 * laser.charge)
+        }
+        if let lock = rocketLock(on: m) {
+            mark(screenAngle(lock.from), lock.locked ? float4(1, 0.2, 0.15, blink) : float4(1, 0.75, 0.25, 0.5 + 0.5 * lock.progress), span: 0.14)
+        }
+    }
+
+    /// The pilot's warnings, one under another: a SYLVARA's laser on them, a rocket locking on, and a hit just taken
+    /// with the armour left.
+    private func drawMechAlerts(_ ui: UIBatch, _ m: Mech, y: Float) {
+        let cx = ui.size.x * 0.5
+        let blink = 0.6 + 0.4 * sin(pulse * 14)
+        var lines: [(String, float4)] = []
+        if sylvaraLaser(on: m) != nil { lines.append(("TARGETED  -  MOVE!", float4(1, 0.3, 0.25, blink))) }
+        if let lock = rocketLock(on: m) {
+            lines.append(lock.locked ? ("ROCKET LOCKED ON", float4(1, 0.3, 0.25, blink)) : ("ROCKET LOCKING", float4(1, 0.78, 0.3, 0.9)))
+        }
+        if let newest = mechHits.map(\.age).min(), newest < 1.4 {
+            lines.append(("HULL HIT  -  ARMOR \(Int(m.health.rounded(.up)))", float4(1, 0.4, 0.3, 1 - 0.5 * newest / 1.4)))
+        }
+        for (k, line) in lines.enumerated() {
+            let w = ui.measure(line.0, size: 20) + 40, top = y + Float(k) * 38
+            ui.rect(cx - w * 0.5, top, w, 32, float4(0.3, 0, 0, 0.55 * line.1.w))
+            ui.rect(cx - w * 0.5, top, w, 3, line.1)
+            ui.text(line.0, cx, top + 6, size: 20, color: line.1, align: .center)
+        }
+    }
+
+    /// Through SYLVARA's scope: the armour left, low in the lens, flashing as a hit lands.
+    private func drawScopeArmor(_ ui: UIBatch, _ m: Mech, centre c: float2, radius R: Float) {
+        let frac = saturate(m.health / m.maxHealth)
+        let w: Float = 200, x = c.x - w * 0.5, y = c.y + R * 0.8
+        let hit = (mechHits.map(\.age).min() ?? 9) < 0.2
+        let col: float4 = hit ? float4(1, 1, 1, 1) : frac > 0.35 ? float4(1, 0.78, 0.3, 0.9) : float4(1, 0.35, 0.25, 0.75 + 0.25 * sin(pulse * 8))
+        ui.text("ARMOR  \(Int(m.health.rounded(.up)))", c.x, y - 22, size: 15, color: col, align: .center)
+        ui.rect(x, y, w, 6, float4(1, 1, 1, 0.15))
+        ui.rect(x, y, w * frac, 6, col)
     }
 
     /// On foot, with a SYLVARA's laser on you (where its shot will land is in reach of you): move!

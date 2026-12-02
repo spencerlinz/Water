@@ -240,6 +240,38 @@ enum SylvaraShots {
         play(1 / 60, cmd: scope)
         play(0.5, cmd: UserCmd(yaw: open, pitch: -0.05))
         snap("pilot_view_scoped")
+        // Under fire through the scope: hit from the left, then from behind, with a rocket locking on from the right; then
+        // the same out of it.
+        if let shooter = game.soldiers.first(where: { $0 !== me && $0.squad != me.squad && !$0.npc }) {
+            let fwd = viewForward(yaw: open, pitch: 0), right = normalize(cross(fwd, float3(0, 1, 0)))
+            let was = (shooter.alive, shooter.pos)
+            shooter.alive = true
+            func hit(from: float3) {
+                shooter.pos = from
+                let toward = normalize(float3(from.x - m.pos.x, 0, from.z - m.pos.z))
+                game.damageMech(m, 35, by: shooter, at: m.pos + float3(0, m.spec.hipHeight, 0) + toward * m.spec.radius)
+            }
+            func underFire(_ name: String, aim: UserCmd) {
+                hit(from: m.pos - right * 60)
+                play(0.6, cmd: aim)
+                hit(from: m.pos - fwd * 70)
+                play(0.1, cmd: aim)
+                shooter.pos = m.pos + right * 80
+                shooter.lockMech = m.id
+                shooter.lockT = Launchers.lockTime * 0.6
+                snap(name)
+                shooter.lockMech = nil
+                shooter.lockT = 0
+            }
+            underFire("pilot_view_scoped_under_fire", aim: UserCmd(yaw: open, pitch: -0.05))
+            play(1 / 60, cmd: scope)
+            play(0.4, cmd: UserCmd(yaw: open, pitch: -0.05))
+            play(3, cmd: UserCmd(yaw: open, pitch: -0.05))
+            underFire("pilot_view_under_fire", aim: UserCmd(yaw: open, pitch: -0.05))
+            m.health = m.maxHealth
+            (shooter.alive, shooter.pos) = was
+            play(1 / 60, cmd: scope)
+        }
         play(1 / 60, cmd: scope)
         play(0.3, cmd: UserCmd(yaw: open, pitch: -0.05))
 

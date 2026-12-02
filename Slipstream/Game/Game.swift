@@ -82,6 +82,10 @@ enum GameSound {
     case megaBlast(float3)
     /// The announcer, saying what is happening (`Assets/audio/announcer/`).
     case announce(AnnouncerLine)
+    /// In the cockpit (`HUDRoyale.watchMechHits`): the pilot's mech hit, with an alarm under it when its armour is low;
+    /// and a rocket locking onto it, faster once locked.
+    case mechHit(low: Bool)
+    case lockTone(locked: Bool)
 }
 
 enum NetRole {

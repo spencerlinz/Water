@@ -284,8 +284,10 @@ final class Mech {
     var hurtFlash: Float = 0
     /// A held use that got the pilot in shouldn't also get them out.
     var useHeld = true
-    /// On a client: where the host last had it.
+    /// On a client: where the host last had it; and for its own pilot there, how far it is drawn from where it is
+    /// after the host's word put it somewhere a little different, easing away (`NetGameClient.reconcileMech`).
     var netPos: float3?
+    var visualOffset = float3.zero
     // The ANVIL's (`MechAnvil.swift`): which fist fires next (0 right, 1 left) and until it may; seconds of venting the
     // plasma cannons' heat still to go; which fist the punch is thrown with; and for drawing, how far each fist has
     // just kicked back from a shot (1 just fired, easing to 0).
@@ -339,7 +341,7 @@ final class Mech {
     var isSylvara: Bool { kind == .sylvara }
 
     /// Where it is drawn and shot at while it falls.
-    var shownPos: float3 { pos + float3(0, Mech.dropHeight * pow(Swift.max(dropT, 0) / Mech.dropTime, 2), 0) }
+    var shownPos: float3 { pos + visualOffset + float3(0, Mech.dropHeight * pow(Swift.max(dropT, 0) / Mech.dropTime, 2), 0) }
 
     // MARK: its pose
 
@@ -667,6 +669,8 @@ extension Game {
         m.pilot = nil
         m.firing = false
         s.mechID = nil
+        // Out of SYLVARA's scope too: still scoped, they would be aiming down their own sights on foot, and no sprint.
+        s.scoped = false
         let p = pose(of: m)
         let right = float3(cos(m.yaw), 0, -sin(m.yaw))
         if ejected {
@@ -796,13 +800,7 @@ extension Game {
     /// A pilot's input, in place of their own movement and guns: walking, running and dashing, the cannon and the
     /// rockets, and Use to climb out. On the host, for whoever pilots it.
     func mechSimulate(_ s: Soldier, _ m: Mech, cmd: UserCmd, dt: Float) {
-        m.yaw = cmd.yaw
-        m.pitch = simd_clamp(cmd.pitch, -0.95, 0.75)
-        s.yaw = cmd.yaw
-        s.pitch = cmd.pitch
-        let sp = m.spec
-        m.embarkT = Swift.min(1, m.embarkT + dt / sp.embarkTime)
-        let ready = m.embarkT >= 1
+        let ready = mechTakeAim(s, m, cmd: cmd, dt: dt)
         // Use again, once let go of, climbs out.
         if cmd.use && !m.useHeld && ready && m.dashT <= 0 && !(m.isSylvara && m.pos.y > mechGround(m.pos) + 1) {
             leaveMech(s, m, ejected: false)
@@ -810,7 +808,47 @@ extension Game {
             return
         }
         m.useHeld = cmd.use
+        let p = mechMove(s, m, cmd: cmd, ready: ready, dt: dt)
 
+        // Coming down on someone: they're under its foot.
+        stomp(s, m, p)
+
+        if m.isAnvil {
+            // The plasma cannons and the shoulder rockets (`MechAnvil.swift`).
+            anvilWeapons(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
+        } else if m.isSylvara {
+            // The charged rifle (`MechSylvara.swift`).
+            sylvaraWeapons(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
+        } else {
+            mechGuns(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
+        }
+        mechSword(s, m, cmd: cmd, ready: ready, dt: dt)
+    }
+
+    /// On a client, for the player's own mech: it turns and moves here at once, as the host will turn and move it
+    /// (`NetGameClient.reconcileMech` puts it where the host has it when the host's word comes, and plays on again the
+    /// input the host hasn't had yet). Its guns, its sword and getting out are the host's.
+    func mechPredict(_ s: Soldier, _ m: Mech, cmd: UserCmd, dt: Float) {
+        let ready = mechTakeAim(s, m, cmd: cmd, dt: dt)
+        m.useHeld = cmd.use
+        mechMove(s, m, cmd: cmd, ready: ready, dt: dt)
+    }
+
+    /// Where the pilot aims is where it aims; and how far its pilot is through climbing in. Whether it is ready to go.
+    private func mechTakeAim(_ s: Soldier, _ m: Mech, cmd: UserCmd, dt: Float) -> Bool {
+        m.yaw = cmd.yaw
+        m.pitch = simd_clamp(cmd.pitch, -0.95, 0.75)
+        s.yaw = cmd.yaw
+        s.pitch = cmd.pitch
+        m.embarkT = Swift.min(1, m.embarkT + dt / m.spec.embarkTime)
+        return m.embarkT >= 1
+    }
+
+    /// How it moves for its pilot's input: walking, running, dashing (SYLVARA flying), the legs, the pilot carried in
+    /// the cockpit and SYLVARA's scope. Everything of it a client predicts. Its pose as it now stands.
+    @discardableResult
+    private func mechMove(_ s: Soldier, _ m: Mech, cmd: UserCmd, ready: Bool, dt: Float) -> Mech.Pose {
+        let sp = m.spec
         // Where it wants to go, in the world.
         let fwd = float2(-sin(m.yaw), -cos(m.yaw)), right = float2(cos(m.yaw), -sin(m.yaw))
         var wish = fwd * cmd.forward + right * cmd.strafe
@@ -827,7 +865,7 @@ extension Game {
             m.dashes -= 1
             m.dashT = sp.dashTime
             m.dashDir = length(wish) > 0.1 ? normalize(wish) : fwd
-            onSound?(.mechDash(m.pos + float3(0, Mech.size * 2, 0), own: s === player))
+            if !replayingPrediction { onSound?(.mechDash(m.pos + float3(0, Mech.size * 2, 0), own: s === player)) }
         }
         s.motion.jumpHeld = cmd.jump
         if m.dashT > 0 && !m.isSylvara {
@@ -868,26 +906,18 @@ extension Game {
         s.vel = m.vel
         s.onGround = true
         s.crouch = 0
-        // SYLVARA's scope: the sights key zooms its view in and out. No other mech has one.
+        // SYLVARA's scope: the sights key zooms its view in and out (not again as a client plays input on again). No
+        // other mech has one.
         if m.isSylvara {
-            if cmd.scopeToggle { s.scoped.toggle() }
+            if cmd.scopeToggle && !replayingPrediction { s.scoped.toggle() }
         } else {
             s.scoped = false
         }
+        return p
+    }
 
-        // Coming down on someone: they're under its foot.
-        stomp(s, m, p)
-
-        if m.isAnvil {
-            // The plasma cannons and the shoulder rockets (`MechAnvil.swift`).
-            anvilWeapons(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
-        } else if m.isSylvara {
-            // The charged rifle (`MechSylvara.swift`).
-            sylvaraWeapons(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
-        } else {
-            mechGuns(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
-        }
-        // The sword (the ANVIL's punch, a fist at a time), on the drop key or the swap key, or the knife's.
+    /// The sword (the ANVIL's punch, a fist at a time), on the drop key or the swap key, or the knife's.
+    private func mechSword(_ s: Soldier, _ m: Mech, cmd: UserCmd, ready: Bool, dt: Float) {
         m.swingCool = Swift.max(0, m.swingCool - dt)
         if (cmd.drop || cmd.selectSlot != nil || cmd.melee) && ready && m.features.contains(.sword) && m.swingT <= 0 && m.swingCool <= 0 {
             m.swingT = dt

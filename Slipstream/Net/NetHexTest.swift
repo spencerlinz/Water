@@ -136,6 +136,9 @@ enum NetHexTest {
         check("the hexes the bombs began on are brought down on the joiner too", (0..<19).allSatisfy { hx.struckAt[$0] < 0 || cx.struckAt[$0] >= 0 })
         if madeIt { check("the joiner was paid $5,000 for getting through", paid, "\(moneyBefore) -> \(you.money)") }
         client.stop()
+        let sentMean = host.server.sentPackets > 0 ? Double(host.server.sentBytes) / Double(host.server.sentPackets) : 0
+        check("nothing the host sends is too big for one Wi-Fi frame", host.server.fragmentedSent == 0,
+              String(format: "%d of %d too big, the biggest %d bytes, %.0f on average", host.server.fragmentedSent, host.server.sentPackets, host.server.largestSent, sentMean))
         host.stop()
         print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
         return failures == 0

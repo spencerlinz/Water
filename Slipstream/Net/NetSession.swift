@@ -445,6 +445,14 @@ final class NetHost {
         game.fillNetState(&base)
         base.royale = game.royaleNet()
         let royale = base.royale != nil
+        // What each part carries besides soldiers and events: the header, the royale's state (with the mechs and suits
+        // in the first part only) and, in the player's own part, how they move. The soldiers get what is left of one
+        // Wi-Fi frame, or less.
+        var probe = base
+        probe.yourMotion = Motion()
+        let fixedFirst = probe.encode().count
+        probe.royale?.mechsHere = false
+        let fixedRest = probe.encode().count
         for (peer, c) in clients where c.hasSaidHello {
             guard let id = c.soldier else { continue }
             // Names can change mid-match. Until a client confirms it has everyone, it gets full snapshots.
@@ -453,6 +461,7 @@ final class NetHost {
             var first = true
             repeat {
                 var p = base
+                if !first { p.royale?.mechsHere = false }
                 p.you = UInt8(id)
                 // What has been played, not what has arrived: the rest is still theirs to predict.
                 p.ackCommand = id < game.soldiers.count ? Swift.min(game.soldiers[id].appliedCommand, c.lastCommand) : c.lastCommand
@@ -463,12 +472,14 @@ final class NetHost {
                 // In a royale, with events piling up (a landing rush: a hundred people taking loot off every floor while
                 // they shoot), the first packet gives most of its room to them and the soldiers go in the next ones.
                 let backlog = first && royale ? log.unacknowledged(after: c.ackEvent).events.count : 0
-                let budget = royale ? (first ? (backlog > 24 ? 120 : 450) : 1000) : (first ? 600 : 1100)
+                let room = NetConfig.maxPacket - (first ? fixedFirst : fixedRest)
+                let budget = Swift.min(royale ? (first ? (backlog > 24 ? 120 : 450) : 1000) : (first ? 600 : 1100), room)
                 var size = 0
                 var chunk: [SoldierState] = []
                 while index < states.count {
                     let cost = states[index].encodedSize(full: full)
-                    if size + cost > budget && !chunk.isEmpty { break }
+                    // At least one soldier a part, but the first may have no room for any beside the mechs.
+                    if size + cost > budget && (!chunk.isEmpty || (first && room < cost)) { break }
                     chunk.append(states[index])
                     size += cost
                     index += 1
@@ -655,6 +666,15 @@ final class NetGameClient {
     private(set) var correctionTotal: Float = 0
     private(set) var correctionCount = 0
     private(set) var largestCorrection: Float = 0
+    /// The same for the player's own mech.
+    private(set) var mechCorrectionTotal: Float = 0
+    private(set) var mechCorrectionCount = 0
+    private(set) var largestMechCorrection: Float = 0
+    var averageMechCorrection: Float { mechCorrectionCount > 0 ? mechCorrectionTotal / Float(mechCorrectionCount) : 0 }
+    /// The tick the player's own mech was last put where the host has it, and whether Jump was held as of the last
+    /// command the host had played.
+    private var mechReconciled: UInt32 = 0
+    private var ackedJump = false
 
     static let timeout: Double = 5
     static var traceCorrections = ProcessInfo.processInfo.environment["NR_CORR"] != nil
@@ -940,9 +960,18 @@ final class NetGameClient {
             game.netRoundReset()
             pending.removeAll()
         }
+        // Whether Jump was held as of the last command the host has played: where a replay of the mech's input starts.
+        if let last = pending.last(where: { $0.net.seq <= s.ackCommand }) { ackedJump = last.cmd.jump }
         pending.removeAll { $0.net.seq <= s.ackCommand }
         game.applyNetGameState(s)
-        if let rn = s.royale { game.applyRoyaleNet(rn) }
+        if let rn = s.royale {
+            game.applyRoyaleNet(rn)
+            // The player's own mech, once a tick, from the part that carries the mechs.
+            if rn.mechsHere && s.tick != mechReconciled {
+                mechReconciled = s.tick
+                reconcileMech(rn.mechs)
+            }
+        }
         let unsure = pending.contains {
             $0.cmd.reload || $0.cmd.selectSlot != nil || $0.cmd.scopeToggle || $0.cmd.drop || $0.cmd.grenade || $0.cmd.flash
         }
@@ -974,12 +1003,18 @@ final class NetGameClient {
             if let m = motion { me.motion = m }
             return
         }
-        // In a mech: it is the host's mech that moves, and the pilot rides in it.
-        if me.mechID != nil {
-            me.pos = st.pos
-            me.vel = st.vel
+        // In a mech: it is the mech that moves, and the pilot rides in it. Their own moves here as they steer it
+        // (`reconcileMech`), and carries them; Jump held stays as they hold it now, for a double tap's sake.
+        if let m = game.mech(piloting: me) {
             me.visualOffset = .zero
-            if let m = motion { me.motion = m }
+            let held = me.motion.jumpHeld
+            if let mo = motion { me.motion = mo }
+            if game.predictsMech(m) {
+                me.motion.jumpHeld = held
+            } else {
+                me.pos = st.pos
+                me.vel = st.vel
+            }
             return
         }
         let predicted = me.pos
@@ -1004,6 +1039,32 @@ final class NetGameClient {
         largestCorrection = Swift.max(largestCorrection, size)
         // Small corrections melt away; a big one (a teleport or new round) just snaps.
         me.visualOffset = size < 1.5 ? me.visualOffset + error : .zero
+    }
+
+    /// The player's own mech: put where the host has it, then the input the host hasn't played yet played on again from
+    /// there, as `reconcile` does for them on foot. A small difference is eased away on screen (`Mech.visualOffset`).
+    private func reconcileMech(_ list: [MechNet]) {
+        guard let me = game.player, let m = game.mech(piloting: me), game.predictsMech(m),
+              let n = list.first(where: { Int($0.id) == m.id & 255 }) else { return }
+        let predicted = m.pos
+        let yaw = me.yaw, pitch = me.pitch, scoped = me.scoped
+        game.takeHostMovement(m, n)
+        me.motion.jumpHeld = ackedJump
+        game.replayingPrediction = true
+        for p in pending { game.mechPredict(me, m, cmd: p.cmd, dt: p.net.dt) }
+        game.replayingPrediction = false
+        // Where they look is theirs now, whatever the replay ended on.
+        me.yaw = yaw
+        me.pitch = pitch
+        m.yaw = yaw
+        m.pitch = simd_clamp(pitch, -0.95, 0.75)
+        me.scoped = scoped
+        let error = predicted - m.pos
+        let size = length(error)
+        mechCorrectionTotal += size
+        mechCorrectionCount += 1
+        largestMechCorrection = Swift.max(largestMechCorrection, size)
+        m.visualOffset = size < 6 ? m.visualOffset + error : .zero
     }
 
     /// Puts everyone else where they were at the playhead: between the two snapshots either side of it, or, when the

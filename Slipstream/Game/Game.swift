@@ -890,9 +890,13 @@ final class Game {
                 if cmd.jump && role != .client, let r = royale, r.phase == .dropship { leaveShip(s, r) }
                 return
             }
-            // In a mech: it is the mech that moves and shoots. A client is shown where the host has it.
+            // In a mech: it is the mech that moves and shoots. A client turns and moves its own at once, as the host
+            // will (`mechPredict`); the host shoots.
             if let m = mech(piloting: s) {
-                if role == .client { return }
+                if role == .client {
+                    if s === player && predictsMech(m) { mechPredict(s, m, cmd: cmd, dt: dt) }
+                    return
+                }
                 if s.kit.downed {
                     leaveMech(s, m, ejected: false)
                 } else {

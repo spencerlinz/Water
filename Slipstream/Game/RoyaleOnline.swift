@@ -121,6 +121,11 @@ extension Game {
             x.rocketCool = UInt8(clamping: Int(m.rocketCool * 20))
             x.features = m.features.rawValue
             x.swing = UInt8(clamping: Int(m.swingT / Mech.swingTime * 255))
+            x.dashT = UInt8(clamping: Int((m.dashT * 200).rounded(.up)))
+            x.dashDir = UInt8(truncatingIfNeeded: Int((atan2(m.dashDir.y, m.dashDir.x) / (2 * .pi) * 256).rounded()))
+            x.rollT = UInt8(clamping: Int((m.rollT * 200).rounded(.up)))
+            x.rollWait = UInt8(clamping: Int((m.rollWait * 200).rounded(.up)))
+            x.jumpTap = UInt8(clamping: Int((m.jumpTapT * 100).rounded()))
             return x
         }
         n.suits = emptySuits.map { e in
@@ -164,34 +169,39 @@ extension Game {
                 mechs.append(m)
             }
             m.netPos = n.pos
-            if length(m.pos - n.pos) > 6 { m.pos = n.pos }
-            m.vel = n.vel
             m.pilot = n.pilot == 255 ? nil : Int(n.pilot)
-            // The pilot here turns it themselves; everyone else's is the host's word.
-            if m.pilot == nil || m.pilot != player?.id {
+            m.dropT = n.dropT
+            // The player's own turns and moves here as they steer it, and is put where the host has it only with the
+            // input since played on again (`NetGameClient.reconcileMech`). Everyone else's is the host's word.
+            let own = predictsMech(m)
+            if !own {
+                if length(m.pos - n.pos) > 6 { m.pos = n.pos }
+                m.vel = n.vel
                 m.yaw = n.yaw
                 m.pitch = n.pitch
+                m.legYaw = n.legYaw
+                if abs(n.stride - m.stride) > 1.5 { m.stride = n.stride } else { m.stride += (n.stride - m.stride) * 0.3 }
+                m.dashes = Float(n.dashes) / 100
+                m.embarkT = Float(n.embark) / 255
             }
-            m.legYaw = n.legYaw
-            if abs(n.stride - m.stride) > 1.5 { m.stride = n.stride } else { m.stride += (n.stride - m.stride) * 0.3 }
             m.health = Float(n.health)
-            m.dropT = n.dropT
             m.firing = n.flags & 1 != 0
             m.overheated = n.flags & 2 != 0
             m.punchSide = n.flags & 4 != 0 ? 1 : 0
-            m.dashes = Float(n.dashes) / 100
             if m.isSylvara {
-                m.aloft = n.flags & 8 != 0
-                m.thrust = n.flags & 16 != 0
-                m.hover = n.flags & 128 != 0
-                // A roll the host has begun plays through here (`clientStepMechs`), once, as the host's begins.
-                let rolling = n.flags & 32 != 0
-                if rolling && !m.rollHeard {
-                    m.rollT = 1e-4
-                    m.rollDir = n.flags & 64 != 0 ? 1 : -1
+                if !own {
+                    m.aloft = n.flags & 8 != 0
+                    m.thrust = n.flags & 16 != 0
+                    m.hover = n.flags & 128 != 0
+                    // A roll the host has begun plays through here (`clientStepMechs`), once, as the host's begins.
+                    let rolling = n.flags & 32 != 0
+                    if rolling && !m.rollHeard {
+                        m.rollT = 1e-4
+                        m.rollDir = n.flags & 64 != 0 ? 1 : -1
+                    }
+                    m.rollHeard = rolling
+                    m.fuel = Float(n.heat) / 255
                 }
-                m.rollHeard = rolling
-                m.fuel = Float(n.heat) / 255
                 // The charge runs on here from where the host has it; a new one is heard starting.
                 let charge = Float(n.vent) / 50
                 if n.vent == 0 {
@@ -204,7 +214,6 @@ extension Game {
                 m.venting = Float(n.vent) / 50
                 m.heat = Float(n.heat) / 255
             }
-            m.embarkT = Float(n.embark) / 255
             m.rocketCool = Float(n.rocketCool) / 20
             m.features = Mech.Features(rawValue: n.features)
             // A stroke plays on here from where the host has it.
@@ -214,14 +223,48 @@ extension Game {
         for s in soldiers { s.mechID = mechs.first { $0.pilot == s.id }?.id }
     }
 
-    /// On a client, each frame: mechs move on at the speed they were going, eased onto where the host has them; their
-    /// guns spin; rockets fly on until they meet something.
+    /// On a client, for the player's own mech: everything about how it moves, exactly as the host has it, for their
+    /// input since to be played on again from (`NetGameClient.reconcileMech`).
+    func takeHostMovement(_ m: Mech, _ n: MechNet) {
+        m.pos = n.pos
+        m.vel = n.vel
+        m.legYaw = n.legYaw
+        m.stride = n.stride
+        m.dashes = Float(n.dashes) / 100
+        m.embarkT = Float(n.embark) / 255
+        m.dashT = Float(n.dashT) / 200
+        let turn = Float(n.dashDir) / 256 * 2 * .pi
+        m.dashDir = float2(cos(turn), sin(turn))
+        m.jumpTapT = Float(n.jumpTap) / 100
+        guard m.isSylvara else { return }
+        m.aloft = n.flags & 8 != 0
+        m.thrust = n.flags & 16 != 0
+        m.hover = n.flags & 128 != 0
+        m.rollT = Float(n.rollT) / 200
+        m.rollDir = n.flags & 64 != 0 ? 1 : -1
+        m.rollWait = Float(n.rollWait) / 200
+        m.rollHeard = m.rollT > 0
+        m.fuel = Float(n.heat) / 255
+    }
+
+    /// On a client: whether this is the player's own mech, which moves here as they steer it (`mechPredict`).
+    func predictsMech(_ m: Mech) -> Bool {
+        guard role == .client, m.landed, let me = player, me.alive, !me.kit.downed else { return false }
+        return m.pilot == me.id
+    }
+
+    /// On a client, each frame: mechs move on at the speed they were going, eased onto where the host has them (all
+    /// but the player's own, which moves as they steer it); their guns spin; rockets fly on until they meet something.
     func clientStepMechs(dt: Float) {
         for m in mechs {
             if m.dropT > 0 { m.dropT = Swift.max(0, m.dropT - dt) }
-            m.pos += m.vel * dt
-            if let target = m.netPos { m.pos += (target + m.vel * 0.05 - m.pos) * Swift.min(1, dt * 10) }
-            if m.speed > 0.6 { m.stride += m.speed * .pi / (2 * m.spec.strideHalf(m.speed)) * dt }
+            let own = predictsMech(m)
+            m.visualOffset = own ? m.visualOffset * exp(-dt * 12) : .zero
+            if !own {
+                m.pos += m.vel * dt
+                if let target = m.netPos { m.pos += (target + m.vel * 0.05 - m.pos) * Swift.min(1, dt * 10) }
+                if m.speed > 0.6 { m.stride += m.speed * .pi / (2 * m.spec.strideHalf(m.speed)) * dt }
+            }
             m.spin = m.firing ? Swift.min(1, m.spin + dt / Mech.spinUp) : Swift.max(0, m.spin - dt / (Mech.spinUp * 2))
             m.barrels += m.spin * dt * 40
             m.hurtFlash = Swift.max(0, m.hurtFlash - dt * 3)
@@ -232,7 +275,7 @@ extension Game {
             }
             if m.isSylvara {
                 if m.chargeT > 0 { m.chargeT = Swift.min(m.chargeT + dt, Mech.chargeTime - 0.001) }
-                if m.rollT > 0 { m.rollT = m.rollT + dt < Mech.rollTime ? m.rollT + dt : 0 }
+                if m.rollT > 0 && !own { m.rollT = m.rollT + dt < Mech.rollTime ? m.rollT + dt : 0 }
                 m.rocketCool = Swift.max(0, m.rocketCool - dt)
                 sylvaraEffects(m, dt: dt)
             }
@@ -285,8 +328,10 @@ extension Game {
         r.damage = n.damage
         r.squadsLeft = Int(n.squadsLeft)
         r.winnerSquad = n.winner >= 0 ? Int(n.winner) : nil
-        applyMechNet(n.mechs)
-        applySuitNet(n.suits)
+        if n.mechsHere {
+            applyMechNet(n.mechs)
+            applySuitNet(n.suits)
+        }
         if let h = n.hex, let hx = r.hexes { applyHexNet(h, r, hx) }
         if r.phase == .ended && !wasEnded, let winner = r.winnerSquad, let me = player {
             showRoyaleResult(r, winner: winner, me: me, placement: Swift.max(me.kit.placement, 2))

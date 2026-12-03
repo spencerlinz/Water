@@ -161,7 +161,8 @@ extension Game {
 
     /// Its pilot's input in the air: Jump lifts it off (with fuel enough) and, held, climbs; let go, it glides down,
     /// faster on Crouch; it flies where they steer. Jump twice quickly hovers (once more, or Crouch, and it flies on);
-    /// swap and Use roll it to the left and the right. Sets its velocity, all three ways. On the host.
+    /// swap and Use roll it to the left and the right. Sets its velocity, all three ways. On the host, and on a client
+    /// for its own pilot (`mechPredict`), where what is played on again is not heard again.
     func sylvaraFlight(_ s: Soldier, _ m: Mech, cmd: UserCmd, wish: float2, running: Bool, ready: Bool, dt: Float) {
         let sp = m.spec
         let g = mechGround(m.pos)
@@ -171,8 +172,10 @@ extension Game {
         if !m.aloft && tap && m.fuel >= Mech.takeoffFuel {
             m.aloft = true
             m.vel.y = Swift.max(m.vel.y, 4)
-            onSound?(.mechDash(m.pos + float3(0, Mech.size * 2, 0), own: s === player))
-            m.jetT = 0
+            if !replayingPrediction {
+                onSound?(.mechDash(m.pos + float3(0, Mech.size * 2, 0), own: s === player))
+                m.jetT = 0
+            }
             m.jumpTapT = 0
         } else if m.aloft && tap {
             // A second press soon after the first hovers; a press while hovering flies on.
@@ -186,7 +189,7 @@ extension Game {
                 // Spent: the thrusters cut and it falls.
                 m.fuel = 0
                 m.aloft = false
-                onSound?(.vent(m.pos + float3(0, sp.hipHeight + sp.waist, 0)))
+                if !replayingPrediction { onSound?(.vent(m.pos + float3(0, sp.hipHeight + sp.waist, 0))) }
             }
         }
         if !m.aloft { m.hover = false }
@@ -197,7 +200,7 @@ extension Game {
             m.rollT = 1e-4
             m.rollDir = cmd.roll < 0 ? -1 : 1
             m.fuel -= Mech.rollFuel
-            onSound?(.mechDash(m.pos + float3(0, Mech.size * 2, 0), own: s === player))
+            if !replayingPrediction { onSound?(.mechDash(m.pos + float3(0, Mech.size * 2, 0), own: s === player)) }
         }
         // Across: flying, as fast as it flies (hovering, hardly at all); falling with nothing holding it up, it keeps
         // going as it was.

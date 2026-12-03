@@ -350,6 +350,9 @@ enum NetRoyaleTest {
         }, "\(client.state)")
         client.stop()
         late?.stop()
+        let sentMean = host.server.sentPackets > 0 ? Double(host.server.sentBytes) / Double(host.server.sentPackets) : 0
+        check("nothing the host sends is too big for one Wi-Fi frame", host.server.fragmentedSent == 0,
+              String(format: "%d of %d too big, the biggest %d bytes, %.0f on average", host.server.fragmentedSent, host.server.sentPackets, host.server.largestSent, sentMean))
         host.stop()
         print(failures == 0 ? "ALL ONLINE ROYALE CHECKS PASSED" : "\(failures) FAILED")
         return failures == 0

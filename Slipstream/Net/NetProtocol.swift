@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 58
+    static let version: UInt8 = 59
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -1332,6 +1332,10 @@ struct RoyaleNet: Equatable {
     var damage: Float = 0
     var squadsLeft: UInt8 = 0
     var winner: Int8 = -1
+    /// Whether the mechs and the empty suits are in this part of a snapshot. They go once a tick, in its first part;
+    /// with a big royale's soldiers spread over several, every part carrying them all made some too big for one Wi-Fi
+    /// frame.
+    var mechsHere = true
     var mechs: [MechNet] = []
     /// Anti-mech suits standing empty.
     var suits: [SuitNet] = []
@@ -1348,10 +1352,15 @@ struct RoyaleNet: Equatable {
         w.f32(fromCenter.x); w.f32(fromCenter.y); w.f32(fromRadius)
         w.f32(nextCenter.x); w.f32(nextCenter.y); w.f32(nextRadius)
         w.f32(damage); w.u8(squadsLeft); w.i8(winner); w.u8(players)
-        w.u8(UInt8(clamping: mechs.count))
-        for m in mechs.prefix(255) { m.encode(&w) }
-        w.u8(UInt8(clamping: suits.count))
-        for s in suits.prefix(255) { s.encode(&w) }
+        // 255 mechs: the mechs and the empty suits are in another part of this tick (`mechsHere`).
+        if mechsHere {
+            w.u8(UInt8(Swift.min(mechs.count, 254)))
+            for m in mechs.prefix(254) { m.encode(&w) }
+            w.u8(UInt8(clamping: suits.count))
+            for s in suits.prefix(255) { s.encode(&w) }
+        } else {
+            w.u8(255)
+        }
         w.bool(hex != nil)
         hex?.encode(&w)
     }
@@ -1367,8 +1376,13 @@ struct RoyaleNet: Equatable {
         fromCenter = float2(r.f32(), r.f32()); fromRadius = r.f32()
         nextCenter = float2(r.f32(), r.f32()); nextRadius = r.f32()
         damage = r.f32(); squadsLeft = r.u8(); winner = r.i8(); players = r.u8()
-        for _ in 0..<Int(r.u8()) { mechs.append(MechNet(&r)) }
-        for _ in 0..<Int(r.u8()) { suits.append(SuitNet(&r)) }
+        let mechCount = Int(r.u8())
+        if mechCount == 255 {
+            mechsHere = false
+        } else {
+            for _ in 0..<mechCount { mechs.append(MechNet(&r)) }
+            for _ in 0..<Int(r.u8()) { suits.append(SuitNet(&r)) }
+        }
         if r.bool() { hex = HexNet(&r) }
     }
 }
@@ -1460,6 +1474,14 @@ struct MechNet: Equatable {
     /// has charged, in fiftieths of a second, `heat` its flight's fuel and `rocketCool` the rifle's reload.
     var kind: UInt8 = 0
     var vent: UInt8 = 0
+    /// What its own pilot's Mac needs to play their input on from where the host has it (`reconcileMech`): how much of
+    /// a dash is left and which way (in 200ths of a second, and 256ths of a turn); SYLVARA's roll so far and the wait
+    /// before the next (200ths of a second); and the time since Jump was last pressed (100ths, for a double tap).
+    var dashT: UInt8 = 0
+    var dashDir: UInt8 = 0
+    var rollT: UInt8 = 0
+    var rollWait: UInt8 = 0
+    var jumpTap: UInt8 = 0
 
     func encode(_ w: inout ByteWriter) {
         w.u8(id); w.u8(owner); w.u8(squad); w.u8(pilot)
@@ -1469,6 +1491,7 @@ struct MechNet: Equatable {
         w.u8(flags); w.u8(dashes); w.u8(heat); w.u8(embark); w.u8(rocketCool)
         w.u8(features); w.u8(swing)
         w.u8(kind); w.u8(vent)
+        w.u8(dashT); w.u8(dashDir); w.u8(rollT); w.u8(rollWait); w.u8(jumpTap)
     }
 
     init() {}
@@ -1481,10 +1504,15 @@ struct MechNet: Equatable {
         flags = r.u8(); dashes = r.u8(); heat = r.u8(); embark = r.u8(); rocketCool = r.u8()
         features = r.u8(); swing = r.u8()
         kind = r.u8(); vent = r.u8()
+        dashT = r.u8(); dashDir = r.u8(); rollT = r.u8(); rollWait = r.u8(); jumpTap = r.u8()
     }
 }
 
 extension Motion {
+    /// How many fields `Motion` has, all of them sent. A new one has to be sent too, or the client's prediction starts
+    /// from it as nothing every time the host's word comes (as the sprint's wind-up once did: no client ever sprinted).
+    static let fieldsSent = 46
+
     /// Every field, for prediction on the client to start from exactly where the host's movement was.
     func encode(_ w: inout ByteWriter) {
         w.u8(state.rawValue)
@@ -1492,7 +1520,7 @@ extension Motion {
         for (i, b) in [sprinting, jumpHeld, crouchHeld, useHeld, jumped, climbing, climbUsed, launching].enumerated() where b { bits |= 1 << UInt8(i) }
         w.u8(bits)
         for f in [jumpBuffer, airT, slideT, slideCooldown, wallT, kickT, kickSide, climbT, mantleT, mantleTime,
-                  zipAlong, zipDir, zipSpeed, zipCooldown, landPenalty, landSpeed, landT, eyeDrop, stateT] { w.f32(f) }
+                  zipAlong, zipDir, zipSpeed, zipCooldown, landPenalty, landSpeed, landT, eyeDrop, stateT, sprintWind] { w.f32(f) }
         for v in [wallNormal, wallApproach, lastKickNormal, mantleFrom, mantleTo, mantleExit] { w.vec(v) }
         w.u8(UInt8(clamping: wallKicks))
         w.i16(Int16(clamping: zip))
@@ -1515,7 +1543,7 @@ extension Motion {
         jumpBuffer = r.f32(); airT = r.f32(); slideT = r.f32(); slideCooldown = r.f32(); wallT = r.f32()
         kickT = r.f32(); kickSide = r.f32(); climbT = r.f32(); mantleT = r.f32(); mantleTime = r.f32()
         zipAlong = r.f32(); zipDir = r.f32(); zipSpeed = r.f32(); zipCooldown = r.f32(); landPenalty = r.f32()
-        landSpeed = r.f32(); landT = r.f32(); eyeDrop = r.f32(); stateT = r.f32()
+        landSpeed = r.f32(); landT = r.f32(); eyeDrop = r.f32(); stateT = r.f32(); sprintWind = r.f32()
         wallNormal = r.vec(); wallApproach = r.vec(); lastKickNormal = r.vec()
         mantleFrom = r.vec(); mantleTo = r.vec(); mantleExit = r.vec()
         wallKicks = Int(r.u8())

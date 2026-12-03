@@ -7,6 +7,9 @@ enum NetConfig {
     static let serviceType = "_slipstream._udp"
     static let defaultPort: UInt16 = 27787
     static let maxPacket = 1400
+    /// The most a UDP datagram can carry in one Wi-Fi or Ethernet frame (1,500 bytes less the IP and UDP headers). One
+    /// bigger goes in pieces, and losing any piece loses all of it.
+    static let unfragmented = 1472
 }
 
 /// A game found on the local network.
@@ -129,7 +132,17 @@ final class NetServer {
         return inbox
     }
 
+    /// What has gone out, for the tests: datagrams, bytes, the biggest, and how many were too big for one frame.
+    private(set) var sentPackets = 0
+    private(set) var sentBytes = 0
+    private(set) var largestSent = 0
+    private(set) var fragmentedSent = 0
+
     func send(_ data: Data, to peer: Int) {
+        sentPackets += 1
+        sentBytes += data.count
+        largestSent = Swift.max(largestSent, data.count)
+        if data.count > NetConfig.unfragmented { fragmentedSent += 1 }
         if simulatedLoss > 0 && Double.random(in: 0...1) < simulatedLoss { return }
         let deliver: () -> Void = { [weak self] in
             self?.peers[peer]?.send(content: data, completion: .contentProcessed { _ in })
@@ -222,7 +235,11 @@ final class NetClient {
         return failed
     }
 
+    /// The biggest datagram sent, for the tests.
+    private(set) var largestSent = 0
+
     func send(_ data: Data) {
+        largestSent = Swift.max(largestSent, data.count)
         if simulatedLoss > 0 && Double.random(in: 0...1) < simulatedLoss { return }
         if simulatedDelay > 0 {
             queue.asyncAfter(deadline: .now() + simulatedDelay * Double.random(in: 0.7...1.3)) { [connection] in

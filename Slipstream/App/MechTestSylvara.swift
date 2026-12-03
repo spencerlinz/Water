@@ -394,7 +394,12 @@ extension MechTest {
             game.update(dt: dt, playerCmd: charge)
             step(0.5, cmd: up)
             let saved = game.role
-            let net = game.royaleNet()?.mechs ?? []
+            // Someone else's, as a client sees it (their own, a client steers itself: `--net-mech`).
+            let net = (game.royaleNet()?.mechs ?? []).map { n -> MechNet in
+                var x = n
+                x.pilot = 254
+                return x
+            }
             let hostMech = m
             game.mechs.removeAll()
             game.role = .client

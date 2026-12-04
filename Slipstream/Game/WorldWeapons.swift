@@ -44,7 +44,7 @@ extension Game {
     /// Drops the gun in hand. The last one can go too: the knife is always left (`Knife.swift`).
     @discardableResult
     func dropCurrentWeapon(_ s: Soldier) -> Bool {
-        guard s.alive, s.slot == 0 ? s.hasPrimary : s.hasSidearm else { return false }
+        guard s.alive, s.has(slot: s.slot) else { return false }
         let slot = s.slot
         let kind = s.weapon.kind
         let target = tossTarget(s)
@@ -56,9 +56,8 @@ extension Game {
     /// Buying a gun puts the one it replaces on the ground in front of you, with its ammunition and upgrades, for
     /// anyone to pick up.
     func dropForPurchase(of kind: WeaponKind, by s: Soldier) {
-        let slot = WeaponDef.def(kind).isHandgun ? 1 : 0
-        guard slot == 0 ? s.hasPrimary : s.hasSidearm else { return }
-        let old = slot == 0 ? s.primary! : s.sidearm
+        let slot = Soldier.slot(for: kind)
+        guard let old = s.gun(in: slot) else { return }
         spawnWorldWeapon(old, mag: s.mag[slot], reserve: s.reserve[slot], near: tossTarget(s), yaw: s.yaw + randf(-0.5, 0.5),
                          droppedBy: s.id, mods: s.mods[slot])
     }
@@ -96,11 +95,8 @@ extension Game {
     private func take(_ w: WorldWeapon, by s: Soldier) {
         worldWeapons.removeAll { $0.id == w.id }
         worldWeaponRevision &+= 1
-        let def = WeaponDef.def(w.kind)
-        let slot = def.isHandgun ? 1 : 0
-        let occupied = slot == 0 ? s.hasPrimary : s.hasSidearm
-        if occupied {
-            let old = slot == 0 ? s.primary! : s.sidearm
+        let slot = Soldier.slot(for: w.kind)
+        if let old = s.gun(in: slot) {
             spawnWorldWeapon(old, mag: s.mag[slot], reserve: s.reserve[slot], near: s.pos + float3(0.2, 0, 0.2), yaw: s.yaw + 1.2, droppedBy: s.id, mods: s.mods[slot])
         }
         s.equip(w.kind, mag: w.mag, reserve: w.reserve, mods: w.mods)
@@ -127,8 +123,7 @@ extension Game {
         // Walking over a gun fills an empty slot, except one you only just threw down.
         guard !s.hasPrimary || !s.hasSidearm else { return }
         for w in worldWeapons {
-            let def = WeaponDef.def(w.kind)
-            let wanted = def.isHandgun ? !s.hasSidearm : !s.hasPrimary
+            let wanted = !s.has(slot: Soldier.slot(for: w.kind))
             guard wanted, !(w.droppedBy == s.id && time - w.bornAt < 2) else { continue }
             let to = w.pos - s.pos
             if length(float2(to.x, to.z)) < Game.walkOverReach && abs(to.y) < 1.2 {

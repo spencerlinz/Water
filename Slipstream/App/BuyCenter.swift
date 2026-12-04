@@ -555,8 +555,7 @@ final class BuyCenter {
             case .battery: return .model("loot_battery")
             case .frag: return .gun(.frag)
             case .ammo:
-                let g = p.slot == 0 ? p.primary : (p.hasSidearm ? p.sidearm : nil)
-                switch g.map(AmmoType.of) {
+                switch p.ammoGun.map(AmmoType.of) {
                 case .heavy?: return .model("loot_ammo_heavy")
                 case .marksman?: return .model("loot_ammo_marksman")
                 default: return .model("loot_ammo_light")
@@ -626,8 +625,7 @@ final class BuyCenter {
             case .medpack: return [BuyStat(name: "HEALS", value: 1, text: "\(Int(Consumable.medpack.heals))"), use(.medpack)]
             case .battery: return [BuyStat(name: "SHIELD", value: 1, text: "\(Int(Consumable.battery.shields))"), use(.battery)]
             case .ammo:
-                let g = p.slot == 0 ? p.primary : (p.hasSidearm ? p.sidearm : nil)
-                let a = g.map(AmmoType.of) ?? .light
+                let a = p.ammoGun.map(AmmoType.of) ?? .light
                 return [BuyStat(name: "ROUNDS", value: Float(a.perBox) / 40, text: "\(a.perBox)")]
             case .falScope: return [BuyStat(name: "ZOOM", value: 1, text: "6x")]
             case .mech, .anvil:

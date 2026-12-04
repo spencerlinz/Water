@@ -862,7 +862,7 @@ enum TrailerScenes {
             let s = st.local(i)
             // Quick on the trigger, one after another.
             let at: Float = 0.75 + Float(i) * 0.3
-            if t > at - 0.05 && t < at && s.primary == .rocketLauncher {
+            if t > at - 0.05 && t < at && s.launcher == .rocketLauncher {
                 s.npcMind.rocketT = 0
                 s.npcMind.react = 0
             }

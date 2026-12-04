@@ -245,11 +245,16 @@ extension Game {
         if s === player { onSound?(.pickup) }
     }
 
-    /// Puts it on: the main gun goes down at their feet, and the suit's guns are as given (a new one's, full). On the host.
+    /// Puts it on: the main gun and any launcher go down at their feet, and the suit's guns are as given (a new one's,
+    /// full). On the host.
     func wearSuit(_ s: Soldier, guns: SuitGuns = SuitGuns()) {
         if let old = s.primary {
             if let r = royale { r.addLoot(LootItem(type: .gun, gun: old, pos: s.pos + float3(0.4, 0.05, 0))) }
             s.remove(slot: 0)
+        }
+        if let old = s.launcher {
+            if let r = royale { r.addLoot(LootItem(type: .gun, gun: old, pos: s.pos + float3(-0.4, 0.05, 0))) }
+            s.remove(slot: 2)
         }
         s.kit.suit = true
         s.suitGuns = guns

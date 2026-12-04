@@ -34,10 +34,8 @@ struct NPCMind {
     /// A spot near home they are walking to, and how long they stand once there.
     var wander: float3?
     var idle: Float = 0
-    /// The mech they are going for (its id), the gun they put away for the rocket launcher, until their next rocket,
-    /// and how long since they last saw a mech.
+    /// The mech they are going for (its id), until their next rocket, and how long since they last saw a mech.
     var mech = -1
-    var gun: WeaponKind?
     var rocketT: Float = 0
     var mechLost: Float = 0
 }
@@ -112,7 +110,7 @@ extension Game {
                     s.hasSidearm = true
                     s.sidearm = gun
                     s.slot = 1
-                    s.mag = [0, WeaponDef.def(gun).magazine]
+                    s.mag = [0, WeaponDef.def(gun).magazine, 0]
                 } else {
                     s.equip(gun, mag: WeaponDef.def(gun).magazine, reserve: 9999)
                     s.slot = 0
@@ -267,17 +265,12 @@ extension Game {
             }
         }
         guard m.mech >= 0, let o = mech(m.mech) else {
-            // None about any more: the gun they had comes back out.
-            if let g = m.gun, s.primary == .rocketLauncher {
-                s.equip(g, mag: WeaponDef.def(g).magazine, reserve: 9999)
-                m.gun = nil
-            }
+            // None about any more: the launcher goes away and the gun they had comes back out.
+            if s.launcher == .rocketLauncher { s.remove(slot: 2) }
             return nil
         }
-        if s.primary != .rocketLauncher {
-            if m.gun == nil { m.gun = s.primary ?? (s.hasSidearm ? s.sidearm : .pistol) }
+        if s.launcher != .rocketLauncher {
             s.equip(.rocketLauncher, mag: 1, reserve: 0)
-            s.slot = 0
             m.rocketT = Swift.max(m.rocketT, 1.2)
         }
         var cmd = UserCmd(yaw: s.yaw, pitch: s.pitch)

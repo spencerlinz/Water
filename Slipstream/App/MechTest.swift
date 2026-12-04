@@ -311,6 +311,9 @@ enum MechTest {
         // A rocket launcher, sights up on the mech: it locks on, and the rocket follows the mech as it dashes aside.
         shooter.equip(.rocketLauncher, mag: 1, reserve: 0)
         shooter.kit.ammo[AmmoType.rocket.rawValue] = 2
+        check("a rocket launcher goes in a slot of its own, in hand, and the main gun is still carried",
+              shooter.slot == 2 && shooter.holding == 5 && shooter.launcher == .rocketLauncher && shooter.primary == .rifle && shooter.weapon.kind == .rocketLauncher,
+              "slot \(shooter.slot), main gun \(shooter.primary.map { "\($0)" } ?? "-")")
         shooter.scoped = true
         shooter.drawT = 0
         func aimAtMech() -> UserCmd {
@@ -341,7 +344,54 @@ enum MechTest {
         }
         check("a locked rocket homes on the mech through a dash and hits hard", homing && hullBeforeRocket - mech.health >= Launchers.rocketVsMech * 0.6,
               String(format: "hull %.0f to %.0f", hullBeforeRocket, mech.health))
-        check("the next rocket goes in from those carried", shooter.reloadT > 0 || shooter.mag[0] == 1)
+        check("the next rocket goes in from those carried", shooter.reloadT > 0 || shooter.mag[2] == 1)
+
+        // The main gun's key and the launcher's go between them.
+        for _ in 0..<Int(3 / dt) {
+            var idle = UserCmd(yaw: shooter.yaw, pitch: shooter.pitch)
+            game.simulate(shooter, cmd: &idle, dt: dt)
+        }
+        var toGun = UserCmd(yaw: shooter.yaw, pitch: shooter.pitch)
+        toGun.selectSlot = 0
+        game.simulate(shooter, cmd: &toGun, dt: dt)
+        let gunInHand = shooter.weapon.kind == .rifle && shooter.holding == 0
+        var toLauncher = UserCmd(yaw: shooter.yaw, pitch: shooter.pitch)
+        toLauncher.selectSlot = 5
+        game.simulate(shooter, cmd: &toLauncher, dt: dt)
+        check("the main gun's key takes the rifle in hand, and the launcher's the rocket launcher again",
+              gunInHand && shooter.weapon.kind == .rocketLauncher && shooter.holding == 5 && shooter.swapTarget(before: 0) == 0)
+
+        // A launcher found on the ground takes the place of the one carried, which goes down with its rocket counted
+        // back in with the rest; the rifle is still carried.
+        do {
+            shooter.pitch = -0.9
+            let flat = float3(-sin(shooter.yaw), 0, -cos(shooter.yaw))
+            let spot = shooter.pos + flat * 0.9 + float3(0, 0.05, 0)
+            let rockets = shooter.kit.ammo[AmmoType.rocket.rawValue], loaded = shooter.mag[2]
+            r.addLoot(LootItem(type: .gun, gun: .grenadeLauncher, pos: spot))
+            let took = game.royaleUse(shooter)
+            check("picking up a grenade launcher swaps it for the rocket launcher, and keeps the rifle",
+                  took && shooter.launcher == .grenadeLauncher && shooter.primary == .rifle && shooter.slot == 2
+                  && r.loot.contains { !$0.taken && $0.type == .gun && $0.gun == .rocketLauncher && length($0.pos - spot) < 1.5 }
+                  && shooter.kit.ammo[AmmoType.rocket.rawValue] == Swift.min(AmmoType.rocket.carryMax, rockets + loaded),
+                  "took \(took), launcher \(shooter.launcher.map { "\($0)" } ?? "-"), rockets \(rockets)+\(loaded) to \(shooter.kit.ammo[AmmoType.rocket.rawValue])")
+            var st = shooter.netState(outfit: "rook")
+            var w = ByteWriter(kind: .snapshot)
+            st.mag2 = 4
+            st.encode(&w, full: false)
+            var rd = ByteReader(w.data)
+            _ = rd.header()
+            let back = SoldierState(&rd, full: false, previous: st)
+            let copy = Soldier(id: 250, name: "copy", team: shooter.team, isPlayer: false)
+            copy.applyNetState(back, isYou: false, keepWeaponState: false, firstOfRound: false)
+            check("the launcher and what it has loaded go to the other players", copy.launcher == .grenadeLauncher && copy.mag[2] == 4
+                  && copy.primary == .rifle && copy.slot == 2 && w.data.count - 6 == st.encodedSize(full: false), "\(w.data.count)")
+        }
+
+        // Over an enemy mech, its armour; over your own squad's, nothing.
+        let hud = HUD(game: game)
+        check("enemy mechs get an armour bar and your own squad's don't",
+              !hud.mechBarSubjects(for: me).contains { $0 === mech } && hud.mechBarSubjects(for: shooter).contains { $0 === mech })
 
         // A grenade launcher fires the frags its carrier has, and they go off where they land.
         let lobber = fighters.first { $0 !== me && $0.squad != me.squad && $0 !== victim && $0 !== target && $0 !== shooter }!
@@ -399,16 +449,16 @@ enum MechTest {
                 game.update(dt: dt, playerCmd: UserCmd(yaw: mech.yaw, pitch: 0))
                 rocketsSeen = Swift.max(rocketsSeen, game.projectiles.filter { $0.kind == .localRocket }.count)
             }
-            check("locals in sight of a mech whip out rocket launchers and fire at it", placed >= 2 && locals.contains { $0.primary == .rocketLauncher }
+            check("locals in sight of a mech whip out rocket launchers and fire at it", placed >= 2 && locals.contains { $0.launcher == .rocketLauncher }
                   && rocketsSeen > 0 && mech.health < hull, "\(placed) placed, hull \(Int(hull)) to \(Int(mech.health))")
             let money = me.money
-            if let n = locals.first(where: { $0.alive && $0.primary == .rocketLauncher }) {
+            if let n = locals.first(where: { $0.alive && $0.launcher == .rocketLauncher }) {
                 game.kill(n, by: me, weapon: "test", headshot: false)
                 check("bringing a local down pays, and they drop the rocket launcher", me.money == money + Game.npcPay
                       && r.loot.suffix(6).contains { $0.type == .gun && $0.gun == .rocketLauncher })
             } else {
                 check("bringing a local down pays, and they drop the rocket launcher", false,
-                      "no local left standing with one: \(locals.map { "\($0.alive ? "up" : "down") \($0.primary.map { "\($0)" } ?? "-")" })")
+                      "no local left standing with one: \(locals.map { "\($0.alive ? "up" : "down") \($0.launcher.map { "\($0)" } ?? "-")" })")
             }
             check("locals are easier to kill than anyone playing", Game.npcHealth < 100 && npcs.dropFirst(4).allSatisfy { !$0.alive || $0.health <= Game.npcHealth })
         }

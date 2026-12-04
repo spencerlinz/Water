@@ -277,8 +277,8 @@ enum MeleeShots {
             s.alive = true
             s.primary = nil
             s.hasSidearm = false
-            s.mag = [0, 0]
-            s.reserve = [0, 0]
+            s.mag = [0, 0, 0]
+            s.reserve = [0, 0, 0]
             s.grenadeInHand = 0
             s.throwT = 0
             s.drawT = 0

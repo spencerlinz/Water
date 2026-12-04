@@ -123,8 +123,8 @@ enum KnifeSound: UInt8 {
 extension Soldier {
     /// The knife is out: the off hand is busy with it.
     var knifeOut: Bool { melee.t > 0 }
-    /// No gun of either kind: the knife is all they have.
-    var knifeOnly: Bool { !hasPrimary && !hasSidearm }
+    /// No gun of any kind: the knife is all they have.
+    var knifeOnly: Bool { !hasPrimary && !hasSidearm && !hasLauncher }
     /// The knife is what is in their hand: taken in hand (1) or all there is, with nothing to throw in it, not in the suit.
     var knifeInHand: Bool { (knifeOnly || holdingKnife) && grenadeInHand == 0 && throwT <= 0 && !kit.suit }
 }

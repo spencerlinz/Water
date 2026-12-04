@@ -1220,6 +1220,8 @@ extension Soldier {
         st.flashbangs = UInt8(clamping: flashbangs)
         st.mods0 = mods[0].packed
         st.mods1 = mods[1].packed
+        st.launcher = launcher.map { Int8($0.rawValue) } ?? -1
+        st.mag2 = UInt8(clamping: mag[2])
         st.throwT = throwT
         st.squad = UInt8(clamping: squad)
         st.moveState = motion.state.rawValue
@@ -1288,13 +1290,14 @@ extension Soldier {
         primary = st.primary >= 0 ? WeaponKind(rawValue: Int(st.primary)) : nil
         sidearm = WeaponKind(rawValue: Int(st.sidearm)) ?? .pistol
         hasSidearm = st.flags & SoldierState.flagNoSidearm == 0
-        mag = [Int(st.mag0), Int(st.mag1)]
-        reserve = [Int(st.reserve0), Int(st.reserve1)]
+        launcher = st.launcher >= 0 ? WeaponKind(rawValue: Int(st.launcher)) : nil
+        mag = [Int(st.mag0), Int(st.mag1), Int(st.mag2)]
+        reserve = [Int(st.reserve0), Int(st.reserve1), 0]
         plantT = st.plantT
         defuseT = st.defuseT
         grenades = Int(st.grenades)
         flashbangs = Int(st.flashbangs)
-        mods = [GunMods(packed: st.mods0), GunMods(packed: st.mods1)]
+        mods = [GunMods(packed: st.mods0), GunMods(packed: st.mods1), GunMods()]
         let inHand: UInt8 = st.flags & SoldierState.flagFragInHand != 0 ? 1 : st.flags & SoldierState.flagFlashInHand != 0 ? 2 : 0
         if !isYou {
             onGround = st.flags & SoldierState.flagOnGround != 0

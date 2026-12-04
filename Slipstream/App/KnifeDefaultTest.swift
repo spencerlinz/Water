@@ -20,7 +20,7 @@ enum KnifeDefaultTest {
         g.setupTeams(player: CharacterRoster.fallback, name: "Knifer")
         g.startMatch()
         let p = g.player!
-        check("a team match starts you with only the knife, in hand", p.knifeOnly && p.knifeInHand && p.mag == [0, 0] && p.reserve == [0, 0],
+        check("a team match starts you with only the knife, in hand", p.knifeOnly && p.knifeInHand && p.mag == [0, 0, 0] && p.reserve == [0, 0, 0],
               "primary \(String(describing: p.primary)), sidearm \(p.hasSidearm)")
         let bots = g.soldiers.filter { $0 !== p }
         check("the bots buy a pistol with their first $800", bots.allSatisfy { $0.hasSidearm && $0.mag[1] > 0 },
@@ -37,8 +37,8 @@ enum KnifeDefaultTest {
 
         // The trigger cuts with the knife when it is all there is.
         p.hasSidearm = false
-        p.mag = [0, 0]
-        p.reserve = [0, 0]
+        p.mag = [0, 0, 0]
+        p.reserve = [0, 0, 0]
         g.phase = .live
         g.timeLeft = Game.roundTime
         // Everyone else stands still.
@@ -109,7 +109,7 @@ enum KnifeDefaultTest {
             return
         }
         rg.startRoyale()
-        check("royale: everyone lands with only the knife", rg.soldiers.filter { !$0.npc }.allSatisfy { $0.knifeOnly && $0.mag == [0, 0] })
+        check("royale: everyone lands with only the knife", rg.soldiers.filter { !$0.npc }.allSatisfy { $0.knifeOnly && $0.mag == [0, 0, 0] })
         let pistolsLying = r.loot.filter { $0.type == .gun && $0.gun == .pistol }.count
         let eagles = r.loot.filter { $0.type == .gun && $0.gun == .heavyPistol }.count
         check("royale: there are pistols to find, more than Desert Eagles", pistolsLying > 0 && pistolsLying >= eagles, "\(pistolsLying) P9s, \(eagles) Desert Eagles")

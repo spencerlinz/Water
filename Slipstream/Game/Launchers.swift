@@ -1,7 +1,8 @@
 import Foundation
 import simd
 
-// The two weapons a soldier fights a mech with, on a battle royale map that has mechs. Both go in the main gun's slot.
+// The two weapons a soldier fights a mech with, on a battle royale map that has mechs. Either goes in a slot of its own,
+// carried as well as the main gun, the sidearm and the knife (H, or on a controller the main gun's button again).
 //
 // The rocket launcher fires one rocket at a time and reloads from the rockets carried. Up to the eye and held on an
 // enemy mech for `lockTime`, it locks on: the rocket then homes on that mech, turning hard enough to follow one that

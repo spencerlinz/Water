@@ -395,7 +395,8 @@ final class Game {
             s.matchDamage = 0
             s.matchHeadshots = 0
             s.primary = nil
-            s.mods = [GunMods(), GunMods()]
+            s.launcher = nil
+            s.mods = [GunMods(), GunMods(), GunMods()]
             s.classGunMods = [GunMods](repeating: GunMods(), count: SoldierClass.choices.count)
             s.armor = 0
             s.alive = false
@@ -1001,9 +1002,11 @@ final class Game {
             return
         }
 
-        // What is in hand: 0 the main gun, 1 the sidearm, 2 a frag, 3 a flashbang, 4 the knife.
-        if let slot = cmd.selectSlot {
-            if slot == 4 {
+        // What is in hand: 0 the main gun, 1 the sidearm, 2 a frag, 3 a flashbang, 4 the knife, 5 the launcher.
+        if let pick = cmd.selectSlot {
+            // The guns' own slots: the launcher's is 2.
+            let slot = pick == 5 ? 2 : pick
+            if pick == 4 {
                 // The knife: the guns put away.
                 if !s.holdingKnife || s.grenadeInHand != 0 {
                     s.holdingKnife = true
@@ -1013,8 +1016,8 @@ final class Game {
                     s.heat = 0
                     s.drawT = Knife.drawTime
                 }
-            } else if slot >= 2 {
-                let kind: UInt8 = slot == 2 ? 1 : 2
+            } else if pick == 2 || pick == 3 {
+                let kind: UInt8 = pick == 2 ? 1 : 2
                 if kind != s.grenadeInHand, (kind == 1 ? s.grenades : s.flashbangs) > 0 {
                     s.grenadeInHand = kind
                     s.reloadT = 0
@@ -1026,7 +1029,7 @@ final class Game {
                 // No gun to go back to: the grenade goes away and the knife is in hand again.
                 s.grenadeInHand = 0
                 s.drawT = Knife.drawTime
-            } else if slot != s.slot || s.grenadeInHand != 0 || s.holdingKnife, slot == 1 ? s.hasSidearm : s.hasPrimary {
+            } else if slot != s.slot || s.grenadeInHand != 0 || s.holdingKnife, s.has(slot: slot) {
                 s.holdingKnife = false
                 s.grenadeInHand = 0
                 s.slot = slot

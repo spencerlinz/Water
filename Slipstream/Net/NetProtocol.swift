@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 59
+    static let version: UInt8 = 60
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -520,6 +520,9 @@ struct SoldierState: Equatable {
     /// What the gunsmith did to each gun (`GunMods.packed`).
     var mods0: UInt16 = 0
     var mods1: UInt16 = 0
+    /// The launcher carried (a `WeaponKind`, -1 none) and what it has loaded.
+    var launcher: Int8 = -1
+    var mag2: UInt8 = 0
     /// The finish on each of their guns, by the gun's kind. Sent with the names.
     var skins = [UInt8](repeating: 0, count: WeaponKind.allCases.count)
     /// How many times they have reached level 100. Sent with the names.
@@ -595,7 +598,7 @@ struct SoldierState: Equatable {
     static let flagFlashInHand: UInt8 = 128
 
     func encodedSize(full: Bool) -> Int {
-        120 + Swift.min(tags.count, 255) + (suit & SoldierState.suitWorn != 0 ? 20 : 0) + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
+        122 + Swift.min(tags.count, 255) + (suit & SoldierState.suitWorn != 0 ? 20 : 0) + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
     }
 
     /// Names and outfits never change mid-round, so they are only sent in `full` snapshots.
@@ -635,6 +638,8 @@ struct SoldierState: Equatable {
         w.f32(throwT)
         w.u16(mods0)
         w.u16(mods1)
+        w.i8(launcher)
+        w.u8(mag2)
         w.u8(squad)
         w.u8(moveState)
         w.u8(moveBits)
@@ -712,6 +717,8 @@ struct SoldierState: Equatable {
         throwT = r.f32()
         mods0 = r.u16()
         mods1 = r.u16()
+        launcher = r.i8()
+        mag2 = r.u8()
         squad = r.u8()
         moveState = r.u8()
         moveBits = r.u8()

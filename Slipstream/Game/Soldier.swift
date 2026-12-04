@@ -631,6 +631,9 @@ final class Soldier {
 
     var primary: WeaponKind? = nil
     var sidearm: WeaponKind = .pistol
+    /// The anti-mech weapon, carried as well as the main gun and the sidearm: a rocket or grenade launcher, or none
+    /// (`Launchers.swift`).
+    var launcher: WeaponKind? = nil
     /// Territory matches: the class they are, and the gun they chose to come back with the next time, which says the
     /// class (nil until they choose: `classGun`).
     var soldierClass = SoldierClass.rifleman
@@ -644,9 +647,9 @@ final class Soldier {
     var advancesTaken = 0
     /// A bigger magazine for the primary, from upgrades. 0 leaves it as the gun comes.
     var bigMagazine = 0
-    /// What the gunsmith has done to each gun, by slot: the main gun, then the sidearm. It is the gun's, and goes
-    /// where the gun goes (`Game.buyMod`).
-    var mods = [GunMods(), GunMods()]
+    /// What the gunsmith has done to each gun, by slot: the main gun, the sidearm, then the launcher (which has
+    /// nothing done to it). It is the gun's, and goes where the gun goes (`Game.buyMod`).
+    var mods = [GunMods(), GunMods(), GunMods()]
     /// Territory: the work done on each class gun (`SoldierClass.choices`), fitted to it each time it is handed out.
     var classGunMods = [GunMods](repeating: GunMods(), count: SoldierClass.choices.count)
     var magazineSize: Int { magazineSize(of: slot) }
@@ -656,6 +659,7 @@ final class Soldier {
             let base = bigMagazine > 0 ? bigMagazine : primary.map { WeaponDef.def($0).magazine } ?? 0
             return Game.moddedMagazine(base, level: mods[0].magazine)
         }
+        if slot == 2 { return launcher.map { WeaponDef.def($0).magazine } ?? 0 }
         return Game.moddedMagazine(WeaponDef.def(sidearm).magazine, level: mods[1].magazine)
     }
     /// Seconds since they died, and whether a wave of the returning dead went without them: see `Game.deathWatch`.
@@ -687,9 +691,10 @@ final class Soldier {
     /// in hand (`knifeOnly`).
     var hasSidearm = true
     var useWasHeld = false
-    var slot = 1 // 0 primary, 1 sidearm
-    var mag = [0, WeaponDef.pistol.magazine]
-    var reserve = [0, WeaponDef.pistol.reserve]
+    /// The gun in hand, by slot: 0 the main gun, 1 the sidearm, 2 the launcher. `mag`, `reserve` and `mods` go by it.
+    var slot = 1
+    var mag = [0, WeaponDef.pistol.magazine, 0]
+    var reserve = [0, WeaponDef.pistol.reserve, 0]
     var cooldown: Float = 0
     var reloadT: Float = 0
     var drawT: Float = 0
@@ -728,10 +733,34 @@ final class Soldier {
     }
 
     var hasPrimary: Bool { primary != nil }
+    var hasLauncher: Bool { launcher != nil }
 
-    /// Empties a slot and puts the other weapon in hand.
+    /// The gun carried in a slot (0 the main gun, 1 the sidearm, 2 the launcher), if any.
+    func gun(in slot: Int) -> WeaponKind? {
+        switch slot {
+        case 0: return primary
+        case 1: return hasSidearm ? sidearm : nil
+        default: return launcher
+        }
+    }
+
+    func has(slot: Int) -> Bool { gun(in: slot) != nil }
+
+    /// The gun a box of rounds is for: the one in hand, or with the launcher in hand (its rockets are bought on their
+    /// own) the main gun, else the sidearm.
+    var ammoGun: WeaponKind? { slot == 2 ? primary ?? gun(in: 1) : gun(in: slot) }
+
+    /// The slot a gun goes in: launchers their own, handguns the sidearm's, the rest the main gun's.
+    static func slot(for k: WeaponKind) -> Int { k.isLauncher ? 2 : WeaponDef.def(k).isHandgun ? 1 : 0 }
+
+    /// Empties a slot and puts another weapon in hand: from the main gun the sidearm, from the sidearm the main gun,
+    /// from the launcher the main gun, whichever of the others they have (with none, the knife).
     func remove(slot removed: Int) {
-        if removed == 0 { primary = nil } else { hasSidearm = false }
+        switch removed {
+        case 0: primary = nil
+        case 1: hasSidearm = false
+        default: launcher = nil
+        }
         mods[removed] = GunMods()
         mag[removed] = 0
         reserve[removed] = 0
@@ -740,17 +769,20 @@ final class Soldier {
         heat = 0
         shotIndex = 0
         if slot == removed {
-            slot = removed == 0 ? 1 : 0
-            drawT = alive && (slot == 0 ? hasPrimary : hasSidearm) ? weapon.drawTime : 0
+            let order = removed == 0 ? [1, 2] : removed == 1 ? [0, 2] : [0, 1]
+            slot = order.first { has(slot: $0) } ?? 1
+            drawT = alive && has(slot: slot) ? weapon.drawTime : 0
         }
     }
 
     /// Takes a specific gun, with the ammunition it was found with, and readies it.
     func equip(_ k: WeaponKind, mag newMag: Int, reserve newReserve: Int, mods newMods: GunMods = GunMods()) {
         let d = WeaponDef.def(k)
-        let newSlot = d.isHandgun ? 1 : 0
+        let newSlot = Soldier.slot(for: k)
         mods[newSlot] = newMods
-        if d.isHandgun {
+        if k.isLauncher {
+            launcher = k
+        } else if d.isHandgun {
             sidearm = k
             hasSidearm = true
         } else {
@@ -769,6 +801,7 @@ final class Soldier {
 
     var weapon: WeaponDef {
         if slot == 0, let p = primary { return WeaponDef.def(p) }
+        if slot == 2, let l = launcher { return WeaponDef.def(l) }
         return WeaponDef.def(sidearm)
     }
 
@@ -777,8 +810,8 @@ final class Soldier {
     /// Whether the grenade in their hand, held or being thrown, is a flashbang.
     var flashInHand: Bool { grenadeInHand == 2 || (throwT > 0 && throwingFlash) }
     /// What is in their hands, as the number keys count it: 0 the main gun, 1 the sidearm, 2 a frag, 3 a flashbang, 4 the
-    /// knife (taken in hand, or all there is).
-    var holding: Int { grenadeInHand != 0 ? Int(grenadeInHand) + 1 : holdingKnife || knifeOnly ? 4 : slot }
+    /// knife (taken in hand, or all there is), 5 the launcher.
+    var holding: Int { grenadeInHand != 0 ? Int(grenadeInHand) + 1 : holdingKnife || knifeOnly ? 4 : slot == 2 ? 5 : slot }
     /// The knife taken in hand on its own key, the guns put away (`Knife.swift`).
     var holdingKnife = false
 
@@ -791,9 +824,11 @@ final class Soldier {
         case 1: have = hasSidearm
         case 2: have = grenades > 0
         case 3: have = flashbangs > 0
+        case 5: have = hasLauncher
         default: have = !kit.suit
         }
         if before != holding && have { return before }
+        if holding == 5 { return hasPrimary ? 0 : 1 }
         return slot == 0 || !hasPrimary ? 1 : 0
     }
 
@@ -818,15 +853,17 @@ final class Soldier {
 
     var forward: float3 { viewForward(yaw: yaw, pitch: pitch) }
 
-    /// Hands over a weapon. Handguns replace the sidearm and everything else the primary. With `draw` the
+    /// Hands over a weapon. Handguns replace the sidearm, launchers the launcher and everything else the primary. With `draw` the
     /// soldier also switches to it.
     func give(_ k: WeaponKind, draw: Bool = true) {
         let d = WeaponDef.def(k)
-        let newSlot = d.isHandgun ? 1 : 0
+        let newSlot = Soldier.slot(for: k)
         // Someone with only the knife takes their first gun in hand whatever is asked.
         let draw = draw || knifeOnly
         if draw { holdingKnife = false }
-        if d.isHandgun {
+        if k.isLauncher {
+            launcher = k
+        } else if d.isHandgun {
             sidearm = k
             hasSidearm = true
         } else {
@@ -858,7 +895,8 @@ final class Soldier {
             primary = nil
             sidearm = .pistol
             hasSidearm = false
-            mods = [GunMods(), GunMods()]
+            launcher = nil
+            mods = [GunMods(), GunMods(), GunMods()]
             armor = 0
             grenades = 0
             flashbangs = 0
@@ -900,6 +938,8 @@ final class Soldier {
             mag[0] = 0
             reserve[0] = 0
         }
+        mag[2] = magazineSize(of: 2)
+        reserve[2] = 0
         anim.reset()
     }
 }

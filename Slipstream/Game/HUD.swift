@@ -36,6 +36,8 @@ final class HUD {
     var mechHitWatch: (id: Int, health: Float)?
     var mechHitToneT: Float = 0
     var lockToneT: Float = 0
+    /// Enemy mechs' armour bars, by mech (`HUDRoyale.drawMechBars`).
+    var mechBars: [Int: MechBar] = [:]
     var wasAlive: [Bool] = []
     var lastRoyaleTime: Float = 0
     /// There's a chat to show: playing online, with it switched on.
@@ -958,16 +960,17 @@ final class HUD {
             ui.text("GRENADE!", ui.size.x * 0.5, ui.size.y * 0.4, size: 26, color: float4(1, 0.55, 0.2, 1), align: .center)
         }
         // What they carry, each with the key that takes it in hand: the one in hand brightest.
-        // In the keys' order, top down: the knife, the main gun, the sidearm, a frag, a flashbang.
-        var carried: [(key: GameAction, name: String, held: Int)] = [(.knife, Knife.name, 4)]
-        if let prim = p.primary { carried.append((.primary, WeaponDef.def(prim).name, 0)) }
-        if p.hasSidearm { carried.append((.sidearm, WeaponDef.def(p.sidearm).name, 1)) }
-        if p.grenades > 0 { carried.append((.fragSlot, "FRAG x\(p.grenades)", 2)) }
-        if p.flashbangs > 0 { carried.append((.flashSlot, "FLASH x\(p.flashbangs)", 3)) }
+        // In the keys' order, top down: the knife, the main gun, the sidearm, a frag, a flashbang, then the launcher.
+        var carried: [(key: String, name: String, held: Int)] = [(inputName(.knife), Knife.name, 4)]
+        if let prim = p.primary { carried.append((inputName(.primary), WeaponDef.def(prim).name, 0)) }
+        if p.hasSidearm { carried.append((inputName(.sidearm), WeaponDef.def(p.sidearm).name, 1)) }
+        if p.grenades > 0 { carried.append((inputName(.fragSlot), "FRAG x\(p.grenades)", 2)) }
+        if p.flashbangs > 0 { carried.append((inputName(.flashSlot), "FLASH x\(p.flashbangs)", 3)) }
+        if let l = p.launcher { carried.append((launcherKey, WeaponDef.def(l).name, 5)) }
         // Under the knife's line saying how to get a gun, when that is all there is.
         var iy = y - 28 - (p.knifeInHand ? 24 : 0)
         for item in carried.reversed() {
-            let key = inputName(item.key)
+            let key = item.key
             ui.text("\(key == "-" ? "" : key + "  ")\(item.name)", W - 28, iy, size: 15, color: float4(1, 1, 1, item.held == p.holding ? 0.95 : 0.45), align: .right)
             iy -= 22
         }
@@ -977,6 +980,12 @@ final class HUD {
     }
 
     /// Only the knife: its name and picture where the gun's rounds would be, and how to get a gun.
+    /// The launcher's key: its own, or on a controller, which has no button for it, the main gun's pressed again.
+    var launcherKey: String {
+        let own = inputName(.launcher)
+        return own == "-" ? "\(inputName(.primary)) x2" : own
+    }
+
     func drawKnifeOnly(_ ui: UIBatch, x: Float, y: Float, w: Float) {
         ui.text(Knife.name, x + 12, y + 15, size: 18, color: float4(1, 1, 1, 0.75))
         ui.setTransform(scale: float2(1.6, 1.6), about: float2(x + w - 24, y + 26))
@@ -985,7 +994,8 @@ final class HUD {
         let how: String
         let p = game.player!
         if !p.knifeOnly {
-            let keys = [p.hasPrimary ? inputName(.primary) : nil, p.hasSidearm ? inputName(.sidearm) : nil].compactMap { $0 }.joined(separator: " or ")
+            let keys = [p.hasPrimary ? inputName(.primary) : nil, p.hasSidearm ? inputName(.sidearm) : nil, p.hasLauncher ? launcherKey : nil]
+                .compactMap { $0 }.joined(separator: " or ")
             how = "\(inputName(.fire)) to cut.  \(keys) for a gun"
         } else {
             switch game.mode {
@@ -1019,7 +1029,7 @@ final class HUD {
             ui.text("Hold \(inputName(.use)) to defuse", cx, y, size: 20, color: float4(1, 0.8, 0.35, 1), align: .center)
         } else if let w = game.weaponInReach(of: p) {
             let def = WeaponDef.def(w.kind)
-            let held = def.isHandgun ? (p.hasSidearm ? WeaponDef.def(p.sidearm).name : nil) : p.primary.map { WeaponDef.def($0).name }
+            let held = p.gun(in: Soldier.slot(for: w.kind)).map { WeaponDef.def($0).name }
             let swap = held.map { " (drops your \($0))" } ?? ""
             ui.text("Press \(inputName(.use)) to pick up \(def.name)\(w.mods.isPlain ? "" : " (worked on)")\(swap)", cx, y, size: 20, color: float4(0.9, 0.95, 1, 1), align: .center)
         } else if game.mode == .territory {

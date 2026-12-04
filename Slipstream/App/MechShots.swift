@@ -17,6 +17,8 @@ enum MechShots {
         let hud = HUD(game: game)
         hud.inputName = { InputCode.label(ControlSettings().keyboardCode($0)) }
         let frame = RenderFrame()
+        // The camera, for what the HUD puts over the world: name tags, and enemy mechs' armour.
+        hud.comms.camera = frame
         guard let r = game.royale, let me = game.player else { return }
         for s in game.soldiers where s.kit.aboard { game.leaveShip(s, r) }
         r.phase = .live

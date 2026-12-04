@@ -273,7 +273,7 @@ extension WeaponDef {
 
 extension Soldier {
     /// What has been done to the gun in a slot.
-    func mods(of slot: Int) -> GunMods { mods[Swift.min(Swift.max(slot, 0), 1)] }
+    func mods(of slot: Int) -> GunMods { mods[Swift.min(Swift.max(slot, 0), mods.count - 1)] }
 
     /// The gun in hand's sight, or iron sights with a grenade in hand.
     var sight: Sight { throwT > 0 || grenadeInHand != 0 ? .iron : mods[slot].sight }

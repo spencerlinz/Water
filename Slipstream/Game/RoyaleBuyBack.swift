@@ -66,10 +66,11 @@ extension Game {
         v.primary = nil
         v.sidearm = .pistol
         v.hasSidearm = true
+        v.launcher = nil
         v.slot = 1
-        v.mag = [0, WeaponDef.pistol.magazine]
-        v.reserve = [0, 0]
-        v.mods = [GunMods(), GunMods()]
+        v.mag = [0, WeaponDef.pistol.magazine, 0]
+        v.reserve = [0, 0, 0]
+        v.mods = [GunMods(), GunMods(), GunMods()]
         v.grenades = 0
         v.flashbangs = 0
         v.kit = RoyaleKit()

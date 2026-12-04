@@ -570,18 +570,18 @@ extension Game {
             // Everyone starts with the same; the rest is earned in the match.
             s.money = Royale.startMoney
             s.bank = nil
-            s.mods = [GunMods(), GunMods()]
             s.matchHeadshots = 0
             s.primary = nil
-            s.mods = [GunMods(), GunMods()]
+            s.launcher = nil
+            s.mods = [GunMods(), GunMods(), GunMods()]
             s.grenades = 0
             s.flashbangs = 0
             // They land with the knife and nothing else (`Knife.swift`): every gun is found.
             s.sidearm = .pistol
             s.hasSidearm = false
             s.slot = 1
-            s.mag = [0, 0]
-            s.reserve = [0, 0]
+            s.mag = [0, 0, 0]
+            s.reserve = [0, 0, 0]
             s.kit = RoyaleKit()
             s.kit.ammo[AmmoType.light.rawValue] = 24
             s.kit.aboard = !s.npc
@@ -995,6 +995,7 @@ extension Game {
         if v.grenades > 0 { put(LootItem(type: .frag, count: v.grenades, pos: v.pos)) }
         if let p = v.primary { put(LootItem(type: .gun, gun: p, mods: v.mods[0], pos: v.pos)) }
         if v.hasSidearm { put(LootItem(type: .gun, gun: v.sidearm, mods: v.mods[1], pos: v.pos)) }
+        if let l = v.launcher { put(LootItem(type: .gun, gun: l, pos: v.pos)) }
         // All the money they had: they are out, and it is whoever gets there first's.
         if v.money > 0 {
             put(LootItem(type: .cash, count: Swift.min(v.money, Int(UInt16.max)), pos: v.pos))
@@ -1012,10 +1013,9 @@ extension Game {
 
     /// Ammunition lives in the kit; the guns' `reserve` is a view of it for the duration of a command.
     func royaleBefore(_ s: Soldier, cmd: inout UserCmd, dt: Float) -> [Int] {
-        for i in 0..<2 {
-            let k: WeaponKind? = i == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)
+        for i in 0..<3 {
             // A launcher keeps its own count (`Launchers.swift`).
-            s.reserve[i] = k.map { $0.isLauncher ? 0 : s.kit.ammo[AmmoType.of($0).rawValue] } ?? 0
+            s.reserve[i] = s.gun(in: i).map { $0.isLauncher ? 0 : s.kit.ammo[AmmoType.of($0).rawValue] } ?? 0
         }
         // Using a heal: slow and no shooting, and anything else that takes the hands stops it.
         if let c = s.kit.using {
@@ -1034,9 +1034,8 @@ extension Game {
     }
 
     func royaleAfter(_ s: Soldier, before: [Int]) {
-        for i in 0..<2 {
-            let k: WeaponKind? = i == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)
-            guard let kind = k, !kind.isLauncher else { continue }
+        for i in 0..<3 {
+            guard let kind = s.gun(in: i), !kind.isLauncher else { continue }
             let spent = before[i] - s.reserve[i]
             if spent > 0 {
                 let a = AmmoType.of(kind).rawValue
@@ -1121,9 +1120,9 @@ extension Game {
         case .gun:
             guard !s.kit.suit else { return false }
             let def = WeaponDef.def(item.gun)
-            let slotIndex = def.isHandgun ? 1 : 0
-            let had: WeaponKind? = slotIndex == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)
-            if let old = had {
+            // Into its own slot: a launcher is carried as well as the main gun and the sidearm.
+            let slotIndex = Soldier.slot(for: item.gun)
+            if let old = s.gun(in: slotIndex) {
                 // Swapped: the old gun goes down where the new one was, keeping its magazine as rounds (the grenade
                 // launcher's are the carrier's own frags).
                 let a = AmmoType.of(old)

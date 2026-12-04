@@ -221,7 +221,7 @@ extension Game {
                 fitted ? "Your FAL has it." : "6x on a side mount, for your FAL. Goes where the gun goes.", !fitted)
         }
         // In the suit its own guns are all there is: no gun in hand to buy for.
-        let gun: WeaponKind? = s.kit.suit ? nil : s.slot == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil)
+        let gun: WeaponKind? = s.kit.suit ? nil : s.ammoGun
         if royaleRules.mechs {
             // A mech of their own standing: its features, those not bought yet first (only its own kind's).
             if let m = ownMech(s) ?? mech(piloting: s), m.owner == s.id {
@@ -255,10 +255,12 @@ extension Game {
             }
             let rockets = s.kit.ammo[AmmoType.rocket.rawValue]
             add(.rocketLauncher, "ROCKET LAUNCHER", WeaponDef.rocketLauncher.price,
-                s.primary == .rocketLauncher ? "You have one." : "Locks onto a mech, sights up. Comes with 3 rockets.", s.primary != .rocketLauncher && !s.kit.suit)
+                s.launcher == .rocketLauncher ? "You have one." : "Locks onto a mech, sights up. Comes with 3 rockets. Carried as well as your guns.",
+                s.launcher != .rocketLauncher && !s.kit.suit)
             add(.rockets, "ROCKETS x2", 500, "Carry \(AmmoType.rocket.carryMax).", rockets < AmmoType.rocket.carryMax)
             add(.grenadeLauncher, "GRENADE LAUNCHER", WeaponDef.grenadeLauncher.price,
-                s.primary == .grenadeLauncher ? "You have one." : "Fires the frags you carry.", s.primary != .grenadeLauncher && !s.kit.suit)
+                s.launcher == .grenadeLauncher ? "You have one." : "Fires the frags you carry. Carried as well as your guns.",
+                s.launcher != .grenadeLauncher && !s.kit.suit)
         }
         if let g = gun {
             let a = AmmoType.of(g)
@@ -292,9 +294,13 @@ extension Game {
             s.suitGuns.battery = 1
         case .rocketLauncher, .grenadeLauncher:
             let kind: WeaponKind = row.item == .rocketLauncher ? .rocketLauncher : .grenadeLauncher
-            // The gun it takes the place of goes down at their feet, as it was.
-            if let old = s.primary, let r = royale {
-                r.addLoot(LootItem(type: .gun, gun: old, mods: s.mods[0], pos: s.pos + float3(0.4, 0.05, 0)))
+            // It goes in the launcher's own slot: the one it takes the place of, if any, goes down at their feet (a rocket
+            // loaded back with the rest).
+            if let old = s.launcher, let r = royale {
+                if old == .rocketLauncher {
+                    s.kit.ammo[AmmoType.rocket.rawValue] = Swift.min(AmmoType.rocket.carryMax, s.kit.ammo[AmmoType.rocket.rawValue] + s.mag[2])
+                }
+                r.addLoot(LootItem(type: .gun, gun: old, pos: s.pos + float3(0.4, 0.05, 0)))
             }
             s.equip(kind, mag: kind == .rocketLauncher ? 1 : 0, reserve: 0)
             if kind == .rocketLauncher {
@@ -318,7 +324,7 @@ extension Game {
             guard i >= 0, i < members.count, let st = buyStation(near: s) else { return false }
             buyBack(members[i], over: st, by: s)
         case .ammo:
-            guard let g = s.slot == 0 ? s.primary : (s.hasSidearm ? s.sidearm : nil) else { return false }
+            guard let g = s.ammoGun else { return false }
             let a = AmmoType.of(g)
             s.kit.ammo[a.rawValue] = Swift.min(a.carryMax, s.kit.ammo[a.rawValue] + a.perBox)
         }

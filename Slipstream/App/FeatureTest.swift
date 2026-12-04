@@ -46,8 +46,8 @@ enum FeatureTest {
             p.slot = 1
             p.drawT = 0
             p.reloadT = 0
-            p.mag = [0, WeaponDef.pistol.magazine]
-            p.reserve = [0, WeaponDef.pistol.reserve]
+            p.mag = [0, WeaponDef.pistol.magazine, 0]
+            p.reserve = [0, WeaponDef.pistol.reserve, 0]
             p.sidearm = .pistol
             p.hasSidearm = true
             return p
@@ -167,7 +167,7 @@ enum FeatureTest {
             s.give(.rifle)
             s.alive = false
             s.resetForRound(at: .zero, facing: 0)
-            return s.knifeOnly && s.knifeInHand && s.mag == [0, 0] && s.reserve == [0, 0]
+            return s.knifeOnly && s.knifeInHand && s.mag == [0, 0, 0] && s.reserve == [0, 0, 0]
         }())
 
         // Bots use guns on the ground.
@@ -593,7 +593,7 @@ enum FeatureTest {
             p.money = 16000
             g.buy(1)
             let after = p.money
-            check("a bought gun is plain", p.primary == rifle && p.mods == [GunMods(), GunMods()] && p.magazineSize == def.magazine)
+            check("a bought gun is plain", p.primary == rifle && p.mods == [GunMods(), GunMods(), GunMods()] && p.magazineSize == def.magazine)
             func hurt(by s: Soldier) -> Float {
                 enemy.health = 1000
                 enemy.armor = 0

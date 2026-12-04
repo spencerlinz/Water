@@ -14,6 +14,9 @@ enum GameAction: String, CaseIterable, Codable {
     case melee
     /// The knife taken in hand, the guns put away: the trigger cuts with it (`Knife.swift`).
     case knife
+    /// The rocket or grenade launcher, carried as well as the main gun and the sidearm (`Launchers.swift`). A controller
+    /// has no button for it: the main gun's, pressed with the main gun already in hand, takes it.
+    case launcher
 
     var title: String {
         switch self {
@@ -44,6 +47,7 @@ enum GameAction: String, CaseIterable, Codable {
         case .ping: return "Ping (hold: wheel)"
         case .melee: return "Knife (quick melee)"
         case .knife: return "Knife in hand"
+        case .launcher: return "Rocket or grenade launcher"
         }
     }
 }
@@ -145,6 +149,8 @@ struct ControlSettings: Codable, Equatable {
         "spectateView": kVK_ANSI_N, "chat": kVK_ANSI_Y, "talk": kVK_ANSI_C, "ping": kVK_ANSI_Z,
         // V is the knife, and dead it changes the spectate view as it always did (N does too).
         "melee": kVK_ANSI_V,
+        // The launcher: every number key is something already (5 to 8 the heals in a royale).
+        "launcher": kVK_ANSI_H,
     ]
 
     /// Movement and aim are on the sticks, so the movement actions have no controller button by default.

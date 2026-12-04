@@ -15,6 +15,7 @@ extension HUD {
         watchMechHits(p, dt: dt)
 
         drawCommsUnder(ui, dt: dt)
+        drawMechBars(ui, dt: dt)
         // Through SYLVARA's scope, the scope is the crosshair (`drawSylvaraScope`).
         let sylvaraScope = p.scoped && game.mech(piloting: p)?.isSylvara == true
         if p.alive, sylvaraScope, let m = game.mech(piloting: p) {
@@ -999,11 +1000,11 @@ extension HUD {
         if p.knifeInHand {
             drawKnifeOnly(ui, x: W - 324, y: y, w: 300)
             var ky = y - 48
-            for (key, name, slot) in [(GameAction.sidearm, p.hasSidearm ? WeaponDef.def(p.sidearm).name : nil, 1), (.primary, p.primary.map { WeaponDef.def($0).name }, 0)] {
+            for (key, name) in [(launcherKey, p.launcher.map { WeaponDef.def($0).name }), (inputName(.sidearm), p.hasSidearm ? WeaponDef.def(p.sidearm).name : nil),
+                                (inputName(.primary), p.primary.map { WeaponDef.def($0).name })] {
                 guard let name else { continue }
-                ui.text("\(inputName(key))  \(name)", W - 28, ky, size: 14, color: float4(1, 1, 1, 0.45), align: .right)
+                ui.text("\(key)  \(name)", W - 28, ky, size: 14, color: float4(1, 1, 1, 0.45), align: .right)
                 ky -= 21
-                _ = slot
             }
             if p.grenades > 0 {
                 ui.text("\(inputName(.fragSlot))  FRAG x\(p.grenades)", W - 28, ky, size: 14, color: float4(1, 1, 1, 0.6), align: .right)
@@ -1020,6 +1021,10 @@ extension HUD {
         ui.text(spare, W - 96, y + 19, size: 20, color: float4(1, 1, 1, 0.65))
         if w.kind == .rocketLauncher { drawLock(ui, p) }
         var iy = y - 26
+        if let l = p.launcher {
+            ui.text("\(launcherKey)  \(WeaponDef.def(l).name)", W - 28, iy, size: 14, color: float4(1, 1, 1, p.slot == 2 ? 0.95 : 0.45), align: .right)
+            iy -= 21
+        }
         if p.grenades > 0 {
             ui.text("\(inputName(.fragSlot))  FRAG x\(p.grenades)", W - 28, iy, size: 14, color: float4(1, 1, 1, 0.6), align: .right)
             iy -= 21
@@ -1094,4 +1099,87 @@ struct DeathMark {
     var time: Float
     var mate: Bool
     var name: String
+}
+
+/// What the HUD keeps between frames for one enemy mech's armour bar: the armour the bar shows (it drains down to the
+/// real figure, so a hit's size can be seen), whether the mech could be seen, and when that was looked at.
+struct MechBar {
+    var shown: Float
+    var seen: Bool
+    var checked: Float
+}
+
+// Enemy mechs' armour: a bar over each other squad's mech in sight, its kind over it ("EMPTY" with no one in it), red
+// on dark, marked every thousand, with what it has just lost draining away in white. Smaller and fainter with
+// distance, never through walls, and none over the mech being looked out of.
+extension HUD {
+    static let mechBarRange: Float = 520
+
+    /// The mechs that get a bar for this viewer: every other squad's that has landed, piloted or standing empty.
+    func mechBarSubjects(for viewer: Soldier) -> [Mech] {
+        game.mechs.filter { $0.landed && $0.squad != viewer.squad && $0.health > 0 }
+    }
+
+    func drawMechBars(_ ui: UIBatch, dt: Float) {
+        guard let p = game.player, let v = commsView(ui) else { return }
+        let subjects = mechBarSubjects(for: p)
+        guard !subjects.isEmpty else {
+            mechBars.removeAll()
+            return
+        }
+        let now = comms.clock
+        // Watching its pilot in first person, the camera is in it.
+        let inside = !p.alive && spectate.mode == .firstPerson ? spectate.subject.flatMap { game.mech(piloting: $0) } : nil
+        var kept: [Int: MechBar] = [:]
+        for m in subjects where m !== inside {
+            let top = m.shownPos + float3(0, m.spec.height + 1.0, 0)
+            let dist = length(top - v.eye)
+            guard dist > 4, dist < HUD.mechBarRange else { continue }
+            let (at, front) = v.project(top)
+            guard front, at.x > -90, at.x < ui.size.x + 90, at.y > -40, at.y < ui.size.y + 40 else { continue }
+            var bar = mechBars[m.id] ?? MechBar(shown: m.health, seen: false, checked: -1)
+            // In sight: its body or its top, looked at again a few times a second.
+            if now - bar.checked > 0.15 || now < bar.checked {
+                bar.seen = game.world.lineOfSight(v.eye, m.shownPos + float3(0, m.spec.height * 0.55, 0))
+                    || game.world.lineOfSight(v.eye, m.shownPos + float3(0, m.spec.height * 0.95, 0))
+                bar.checked = now
+            }
+            // What it has just lost drains away, the quicker the more there is.
+            if m.health >= bar.shown {
+                bar.shown = m.health
+            } else {
+                bar.shown = Swift.max(m.health, bar.shown - (m.maxHealth * 0.12 + (bar.shown - m.health) * 2.5) * dt)
+            }
+            kept[m.id] = bar
+            if bar.seen { drawMechBar(ui, m, at: at, dist: dist, shown: bar.shown) }
+        }
+        mechBars = kept
+    }
+
+    private func drawMechBar(_ ui: UIBatch, _ m: Mech, at: float2, dist: Float, shown: Float) {
+        let k: Float = 1 - 0.45 * saturate((dist - 25) / 300)
+        let a: Float = dist < 200 ? 1 : Swift.max(0.55, 1 - (dist - 200) / 600)
+        let full = Swift.max(m.maxHealth, m.health, 1)
+        let w: Float = 132 * k
+        let h: Float = Swift.max(4, 8 * k)
+        let x0 = at.x - w * 0.5
+        let y = at.y
+        let red = float4(0.93, 0.2, 0.15, a)
+        let size: Float = 13 * k
+        ui.text(m.pilot == nil ? "\(m.spec.name)  EMPTY" : m.spec.name, at.x, y - size - 4, size: size,
+                color: float4(1, 0.45, 0.38, a), align: .center)
+        ui.rect(x0 - 1.5, y - 1.5, w + 3, h + 3, float4(0, 0, 0, 0.6 * a))
+        ui.rect(x0, y, w, h, float4(0.22, 0.05, 0.04, 0.6 * a))
+        ui.rect(x0, y, w * saturate(shown / full), h, float4(1, 0.95, 0.9, 0.85 * a))
+        ui.rect(x0, y, w * saturate(m.health / full), h, red)
+        // A mark every thousand (two thousand on the heaviest), where they don't crowd.
+        let step: Float = full > 24000 ? 2000 : 1000
+        if w * step / full >= 5 {
+            var t = step
+            while t < full - 1 {
+                ui.rect(x0 + w * t / full - 0.5, y, 1, h, float4(0, 0, 0, 0.5 * a))
+                t += step
+            }
+        }
+    }
 }

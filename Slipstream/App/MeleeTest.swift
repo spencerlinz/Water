@@ -328,8 +328,8 @@ enum MeleeTest {
             stage(distance: 8, at: float3(20, 0, 20))
             a.primary = nil
             a.hasSidearm = false
-            a.mag = [0, 0]
-            a.reserve = [0, 0]
+            a.mag = [0, 0, 0]
+            a.reserve = [0, 0, 0]
             a.drawT = 0
         }
         check("a bot with only the knife runs at someone and cuts them down", rush.killed && rush.byKnife && game.statsShots == shotsBefore)

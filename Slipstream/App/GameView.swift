@@ -188,7 +188,7 @@ final class GameView: MTKView, MTKViewDelegate {
     private var grenadePressed = false
     private var flashPressed = false
     /// What the player has in hand and what they had before it, for the quick swap: 0 the main gun, 1 the sidearm,
-    /// 2 a frag, 3 a flashbang.
+    /// 2 a frag, 3 a flashbang, 4 the knife, 5 the launcher.
     private var heldNow = 1
     private var heldBefore = 0
 
@@ -571,7 +571,16 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         switch action {
         case .reload: reloadPressed = true
-        case .primary: slotRequest = 0
+        // On a controller the main gun's button, pressed with it in hand, takes the launcher, and from the launcher the
+        // main gun again (there is no button to spare for it).
+        case .primary:
+            let p = game.player!
+            if InputCode.isPad(code) && p.hasLauncher && (p.holding == 0 || !p.hasPrimary) {
+                slotRequest = 5
+            } else {
+                slotRequest = 0
+            }
+        case .launcher: slotRequest = 5
         case .sidearm: slotRequest = 1
         case .fragSlot: slotRequest = 2
         case .flashSlot: slotRequest = 3

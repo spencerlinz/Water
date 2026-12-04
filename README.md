@@ -45,6 +45,7 @@ bundle id (`com.spencerlinz.Slipstream`), separate from Strike's. LAN games use 
 | Reload | R |
 | Pick up (guns, plates), ride a zip line, use a jump tower | E |
 | Knife in hand / main gun / sidearm / frag / flashbang | 1 / 2 / 3 / 4 / 5 |
+| Rocket or grenade launcher (on a controller: the main gun's button again) | H |
 | Patch kit / med pack / shield cell / shield pack | 5 / 6 / 7 / 8 |
 | Map (hold) | Tab |
 | Chat (shows chat again if it was hidden; offline too, for the cheats) | Y or Enter |
@@ -224,6 +225,16 @@ the armour left, and a heavy blow on the hull in the cockpit (an alarm under it 
 SYLVARA's laser on the mech shows TARGETED - MOVE! with a pulsing mark toward it, and a rocket locking on shows ROCKET
 LOCKING (then LOCKED ON) with an amber mark and a lock tone. Through SYLVARA's scope the marks sit on the scope's rim,
 with the armour low in the lens. Lock-ons are known offline and to the host; someone who joined isn't told of them.
+
+**Enemy mechs' armour** (`HUDRoyale.drawMechBars`): over every other squad's mech in sight, piloted or standing EMPTY,
+a red bar of the armour it has left, marked every thousand, with what a hit just took draining away in white, and its
+kind over it. Smaller and fainter with distance, out to 520 m, and never through walls.
+
+**Launchers are a weapon of their own** (`Game/Launchers.swift`): the rocket and grenade launchers go in a fourth
+slot, carried as well as the knife, the sidearm and the main gun, and taken in hand with H (on a controller, the main
+gun's button pressed with the main gun already in hand, and again to go back). Picking one up or buying one replaces
+only the launcher carried, which goes down with its loaded rocket counted back in with the rest. The anti-mech suit
+leaves it on the ground with the main gun. Online, the launcher and what it has loaded go to everyone (protocol 60).
 
 **SYLVARA** (`Game/MechSylvara.swift`, model by `Tools/build_mech_sylvara.py`): the third mech, a slender winged sniper
 about ten metres tall, a third shorter than the other two, in pearl-white armour over grey lit in small blue lights. Its

@@ -8,10 +8,19 @@ final class AudioSystem {
     private let engine = AVAudioEngine()
     private let environment = AVAudioEnvironmentNode()
     private var spatial: [AVAudioPlayerNode] = []
+    /// Sounds in both ears, placed nowhere: each one's last volume, and when its sound ends, so a sound can go on one
+    /// that needs no time to settle (`play2D`).
     private var flat: [AVAudioPlayerNode] = []
-    /// Only ever play the player's own gunfire, so nothing else can cut it off, however much is going on.
+    private var flatVolume: [Float] = []
+    private var flatEnds: [Double] = []
+    /// Only ever play the player's own gunfire, so nothing else can cut it off, however much is going on: their guns'
+    /// (and their ANVIL's plasma fists'), and on voices of its own their mech's cannon, a little to the right where it is
+    /// on its arm. Neither ever changes volume or side (`tuneOwnGuns`), so a shot of theirs never waits for a voice to
+    /// settle (`play2D`) nor starts at the level or on the side of the sound before it.
     private var ownShots: [AVAudioPlayerNode] = []
     private var nextOwnShot = 0
+    private var ownCannon: [AVAudioPlayerNode] = []
+    private var nextOwnCannon = 0
     /// Beside each gunshot (and every other sound) placed in the world, the same sound panned plainly left or right.
     /// The head's own cues (HRTF) place a sound well in its highs, but a gunshot's weight is in its lows, which a head
     /// barely shadows, and on speakers those cues blur: panned as well (the environment's equal-power panning, so it
@@ -83,9 +92,11 @@ final class AudioSystem {
     var duckDepth: Float = 0.5
     private let duckRecovery: Float = 0.3
     private var duck: Float = 0
-    var ownShotVolume: Float = 0.85
+    var ownShotVolume: Float = 0.85 { didSet { tuneOwnGuns() } }
+    /// The player's own ANVIL's plasma fists, on the voices of their own gunfire: made this much quieter in the sound
+    /// itself (`buffers["ownPlasma"]`), so those voices keep the one volume.
+    static let ownPlasmaVolume: Float = 0.6
     private var nextSpatial = 0
-    private var nextFlat = 0
     private let format: AVAudioFormat
     private var running = false
     private(set) var listener = float3.zero
@@ -165,13 +176,18 @@ final class AudioSystem {
             engine.connect(n, to: out, format: format)
             flat.append(n)
         }
-        // A rifle's tail outlasts the next few shots (and a mech cannon's round the next five).
-        for _ in 0..<6 {
+        // A new voice is at full volume.
+        flatVolume = flat.map { _ in 1 }
+        flatEnds = flat.map { _ in -10 }
+        func ownVoice() -> AVAudioPlayerNode {
             let n = AVAudioPlayerNode()
             engine.attach(n)
             engine.connect(n, to: out, format: format)
-            ownShots.append(n)
+            return n
         }
+        // A rifle's tail outlasts the next few shots (and a mech cannon's round the next five).
+        ownShots = (0..<6).map { _ in ownVoice() }
+        ownCannon = (0..<6).map { _ in ownVoice() }
         engine.attach(limiter)
         engine.attach(master)
         connectLimiter()
@@ -200,6 +216,8 @@ final class AudioSystem {
     }
 
     private func startEngine() {
+        // Here, not in `init`: a change of output device starts the engine again, and can't leave them unset.
+        tuneOwnGuns()
         do {
             try engine.start()
             running = true
@@ -207,7 +225,7 @@ final class AudioSystem {
             startLoops()
             let mechNodes = (mechLong + mechGuns + mechFeet).flatMap { [$0.node, $0.pan] } + ownMech + cockpitLoops
                 + jetVoices.flatMap { [$0.low, $0.high, $0.wind] }
-            (spatial + flat + ownShots + loops + waterLoops + shipLoops + shotVoices.map(\.node) + panVoices + spatialPan + mechNodes).forEach { $0.play() }
+            (spatial + flat + ownShots + ownCannon + loops + waterLoops + shipLoops + shotVoices.map(\.node) + panVoices + spatialPan + mechNodes).forEach { $0.play() }
         } catch {
             running = false
             print("audio disabled: \(error)")
@@ -297,13 +315,29 @@ final class AudioSystem {
 
     private func playOwnShot(_ b: AVAudioPCMBuffer) {
         guard running else { return }
-        let n = ownShots[nextOwnShot]
-        nextOwnShot = (nextOwnShot + 1) % ownShots.count
-        n.volume = ownShotVolume
-        n.pan = 0
-        start(n, b)
+        playOwnGun(b)
         duck = 1
         environment.outputVolume = 1 - duckDepth
+    }
+
+    /// One of the player's own gunshots (or plasma bolts) on the voices of their own gunfire, at once.
+    private func playOwnGun(_ b: AVAudioPCMBuffer) {
+        guard running else { return }
+        start(ownShots[nextOwnShot], b)
+        nextOwnShot = (nextOwnShot + 1) % ownShots.count
+    }
+
+    /// The volume and side of the voices of the player's own gunfire: set here, not with each shot, so there is never a
+    /// change for a shot to wait on.
+    private func tuneOwnGuns() {
+        for n in ownShots {
+            n.volume = ownShotVolume
+            n.pan = 0
+        }
+        for n in ownCannon {
+            n.volume = AudioSystem.ownCannonVolume
+            n.pan = 0.2
+        }
     }
 
     /// Renders `seconds` of the mix, for measuring. Returns its loudness and its highest peak, with 1 being full scale.
@@ -358,12 +392,22 @@ final class AudioSystem {
         if let file = try? AVAudioFile(forWriting: url, settings: settings) { try? file.write(from: b) }
     }
 
+    /// A sound in both ears. The main mixer eases a voice to a new volume over the first stretch it plays after the
+    /// change (`AudioSystem.unsettled`), so a quiet sound on a voice last used for a loud one started as loud as that one
+    /// (`--mech-sound-report`: a hit's confirm 8 dB over, your footstep after a headshot's sting 24). It goes on a free
+    /// voice already at its volume, to start at once; else on any free one, or the one nearest done, after a moment of
+    /// silence that takes the change (`startSettled`). The environment's voices, placed in the world, take a new volume
+    /// or place at once, and need none of this.
     private func play2D(_ b: AVAudioPCMBuffer, volume: Float = 1) {
         guard running else { return }
-        let n = flat[nextFlat]
-        nextFlat = (nextFlat + 1) % flat.count
-        n.volume = volume
-        start(n, b)
+        let free = flat.indices.filter { flatEnds[$0] <= clock }
+        let k = free.first { !AudioSystem.unsettled(flatVolume[$0], volume) } ?? free.first
+            ?? flat.indices.min { flatEnds[$0] < flatEnds[$1] }!
+        let settle = AudioSystem.unsettled(flatVolume[k], volume)
+        flat[k].volume = volume
+        flatVolume[k] = volume
+        flatEnds[k] = clock + Double(b.frameLength) / AudioSystem.sampleRate + (settle ? AudioSystem.settleTime : 0)
+        startSettled(flat[k], b, settle)
     }
 
     func handle(_ e: GameSound) {
@@ -439,7 +483,7 @@ final class AudioSystem {
             case .cancel: play2D(buffers["pingCancel"]!, volume: 0.3)
             }
         case let .plasma(pos, own):
-            if own { play2D(buffers["plasma"]!, volume: 0.6) } else if inEarshot(pos, 320) { play3D(buffers["plasma"]!, at: pos, volume: 1.0) }
+            if own { playOwnGun(buffers["ownPlasma"]!) } else if inEarshot(pos, 320) { play3D(buffers["plasma"]!, at: pos, volume: 1.0) }
         case let .plasmaHit(pos):
             if onOwnHull(pos) { playOwnMech(buffers["plasmaHit"]!, volume: AudioSystem.ownHullPlasma) } else if inEarshot(pos, 160) { play3D(buffers["plasmaHit"]!, at: pos, volume: 0.85) }
         case let .katana(kind, pos, own):
@@ -1278,6 +1322,14 @@ final class AudioSystem {
             let hum = Float(sin(2 * .pi * 110 * t) * sin(2 * .pi * 7 * t) * exp(-t * 6)) * 0.12
             return Swift.max(-1, Swift.min(1, (zap + thump + crackle + hum) * 0.95))
         }
+        // The pilot's own: on the voices of their own gunfire (`playOwnGun`), which keep the one volume, so as much
+        // quieter as it was played (`ownPlasmaVolume`) in the sound itself.
+        if let p = buffers["plasma"], let own = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: p.frameLength) {
+            own.frameLength = p.frameLength
+            let k = AudioSystem.ownPlasmaVolume / ownShotVolume
+            for i in 0..<Int(p.frameLength) { own.floatChannelData![0][i] = p.floatChannelData![0][i] * k }
+            buffers["ownPlasma"] = own
+        }
         // A bolt bursting: a sharp crack, a hiss that sizzles away, and a soft whump under it.
         var hitLP: Float = 0, hitHP: Float = 0
         buffers["plasmaHit"] = make(0.6) { t, _ in
@@ -1774,15 +1826,12 @@ extension AudioSystem {
         node.scheduleBuffer(b, at: nil, options: [], completionHandler: nil)
     }
 
-    /// The pilot's own cannon: on the voices of their own gunfire (nothing else takes them), a little to the right where
-    /// the cannon is on its arm. It doesn't hush the world as a rifle does: they fire it for seconds at a time.
+    /// The pilot's own cannon: on voices of its own (nothing else takes them), a little to the right where the cannon is on
+    /// its arm (`tuneOwnGuns`). It doesn't hush the world as a rifle does: they fire it for seconds at a time.
     fileprivate func playOwnCannon(_ b: AVAudioPCMBuffer) {
         guard running else { return }
-        let n = ownShots[nextOwnShot]
-        nextOwnShot = (nextOwnShot + 1) % ownShots.count
-        n.volume = AudioSystem.ownCannonVolume
-        n.pan = 0.2
-        start(n, b)
+        start(ownCannon[nextOwnCannon], b)
+        nextOwnCannon = (nextOwnCannon + 1) % ownCannon.count
     }
 
     /// Whether something sounds on the player's own mech (its vents, a bolt or bullets on its hull).

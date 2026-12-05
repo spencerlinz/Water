@@ -100,6 +100,7 @@ enum MechSoundReport {
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         var table: [String] = ["name,distance_m,peak_dbfs,loudest300ms_dbfs,active_rms_dbfs,sounding_s"]
         var eventLog: [String] = []
+        var reuseTable: [String] = ["name,clean_start_ms,clean_peak_dbfs,clean_first12ms_dbfs,clean_right_ear_db,after_loud_start_ms,after_loud_peak_dbfs,after_loud_first12ms_dbfs,after_loud_right_ear_db"]
 
         func save(_ name: String, _ s: Stereo, distance: Float?, note: String = "") {
             AudioSystem.writeWAV(left: s.l, right: s.r, to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".wav"))
@@ -225,6 +226,91 @@ enum MechSoundReport {
         for d in distances {
             save("ref_other_rifle_\(Int(d))m", render(seconds: 1.4) { f, a in if f == 3 { a.handle(.shot(.rifle, at(d, 0), own: false)) } }, distance: d)
         }
+
+        // MARK: a voice used again
+
+        // The mixer eases a voice to a new volume or place over the first stretch it plays after the change, so a quiet
+        // sound on a voice that last played a loud one (or one close by, for one far off) can start as loud as that one.
+        // Each case renders the quiet sound twice in one mix: first with every voice of its pool last given the quiet
+        // sound itself ("clean"), then with every voice last given the loud one ("after loud"). For each: when it starts
+        // after it was raised, its peak, its peak over its first 12 ms, and its two ears over its first 3 ms.
+        print("== a voice used again: a quiet sound after a loud one ==")
+        func reuse(_ name: String, voices: Int, wait: Int = 150, tail: Int = 45, note: String,
+                   loud: @escaping (AudioSystem, Int) -> Void, quiet: @escaping (AudioSystem, Int) -> Void) {
+            let perFrame = Int((frame * AudioSystem.sampleRate).rounded())
+            let cleanAt = 3 + wait, loudAt = cleanAt + tail + 60, dirtyAt = loudAt + wait
+            let s = render(seconds: Double(dirtyAt + tail) * frame) { f, a in
+                if f == 3 { for i in 0..<voices { quiet(a, i) } }
+                if f == cleanAt { quiet(a, 0) }
+                if f == loudAt { for i in 0..<voices { loud(a, i) } }
+                if f == dirtyAt { quiet(a, 0) }
+            }
+            func window(_ at: Int) -> (s: Stereo, floor: Float) {
+                let a = at * perFrame, e = Swift.min((at + tail) * perFrame, s.l.count)
+                var floor: Float = 0
+                for i in Swift.max(a - perFrame * 3, 0)..<a { floor = Swift.max(floor, abs(s.l[i]), abs(s.r[i])) }
+                return ((Array(s.l[a..<e]), Array(s.r[a..<e])), floor)
+            }
+            func db(_ v: Float) -> Double { 20 * log10(Swift.max(Double(v), 1e-10)) }
+            func onset(_ w: (s: Stereo, floor: Float)) -> (start: Double, peak: Double, first: Double, ears: Double, steps: String) {
+                let x = w.s, n = x.l.count
+                let threshold = Swift.max(1e-4, w.floor * 3)
+                guard let o = (0..<n).first(where: { abs(x.l[$0]) > threshold || abs(x.r[$0]) > threshold }) else { return (-1, -200, -200, 0, "") }
+                var peak: Float = 0, first: Float = 0
+                for i in o..<n { peak = Swift.max(peak, abs(x.l[i]), abs(x.r[i])) }
+                let ms12 = Int(0.012 * AudioSystem.sampleRate), ms3 = Int(0.003 * AudioSystem.sampleRate), ms2 = Int(0.002 * AudioSystem.sampleRate)
+                for i in o..<Swift.min(o + ms12, n) { first = Swift.max(first, abs(x.l[i]), abs(x.r[i])) }
+                var el = 0.0, er = 0.0
+                for i in o..<Swift.min(o + ms3, n) { el += Double(x.l[i] * x.l[i]); er += Double(x.r[i] * x.r[i]) }
+                // Its peak every 2 ms over its first 24, to see how it comes in.
+                let steps = (0..<12).map { k -> String in
+                    var p: Float = 0
+                    for i in (o + k * ms2)..<Swift.min(o + (k + 1) * ms2, n) { p = Swift.max(p, abs(x.l[i]), abs(x.r[i])) }
+                    return String(format: "%.0f", db(p))
+                }.joined(separator: " ")
+                return (Double(o) / AudioSystem.sampleRate * 1000, db(peak), db(first), 10 * log10(Swift.max(er, 1e-20) / Swift.max(el, 1e-20)), steps)
+            }
+            let clean = window(cleanAt), dirty = window(dirtyAt)
+            save("reuse_\(name)_clean", clean.s, distance: nil, note: note)
+            save("reuse_\(name)_after_loud", dirty.s, distance: nil)
+            let c = onset(clean), d = onset(dirty)
+            print(String(format: "      clean:      starts %6.1f ms  peak %6.1f  first 12 ms %6.1f dBFS  right ear %+5.1f dB  | 2 ms peaks: %@", c.start, c.peak, c.first, c.ears, c.steps))
+            print(String(format: "      after loud: starts %6.1f ms  peak %6.1f  first 12 ms %6.1f dBFS  right ear %+5.1f dB  | 2 ms peaks: %@", d.start, d.peak, d.first, d.ears, d.steps))
+            print(String(format: "      => %+.1f dB at its peak, %+.1f dB over its first 12 ms, %+.1f ms later", d.peak - c.peak, d.first - c.first, d.start - c.start))
+            reuseTable.append(String(format: "%@,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f", name, c.start, c.peak, c.first, c.ears, d.start, d.peak, d.first, d.ears))
+        }
+        /// A ring of `count` places `r` metres round the listener, the first straight ahead.
+        func ring(_ i: Int, _ count: Int, _ r: Float) -> float3 {
+            let a = Float(i) / Float(count) * 2 * .pi
+            return float3(r * sin(a), 0, -r * cos(a))
+        }
+        // The flat voices (12): a hit after a headshot kill's sting; your own footstep after it.
+        reuse("flat_hit_confirm_after_headshot", voices: 12, note: "0.3 after 0.8",
+              loud: { a, _ in a.handle(.headshotDeath) }, quiet: { a, _ in a.handle(.hitConfirm(headshot: false)) })
+        reuse("flat_own_step_after_headshot", voices: 12, note: "0.11 after 0.8 (a random take each)",
+              loud: { a, _ in a.handle(.headshotDeath) }, quiet: { a, _ in a.handle(.step(.zero, own: true)) })
+        // The voices placed in the world, through the environment, take a new volume or place at once (these four came out
+        // the same clean or after loud before any fix, its side too): kept to show it stays so.
+        // The placed voices (20, each with its panned twin): a bullet striking someone 20 m off, after a bomb's beep 2 m off.
+        reuse("placed_hit_20m_after_beep_2m", voices: 20, note: "thud 0.7 at 20 m after beep 1.0 at 2 m",
+              loud: { a, _ in a.handle(.bombBeep(at(2, 1.5))) }, quiet: { a, _ in a.handle(.hit(at(20, 1))) })
+        // The shot voices (20, each with its panned twin): someone's rifle 300 m off, after rifles 10 m off.
+        reuse("shot_300m_after_shots_10m", voices: 20, tail: 100, note: "a shot 300 m off after shots 10 m off (0.87 s on its way)",
+              loud: { a, i in a.handle(.shot(.rifle, ring(i, 20, 10), own: false)) },
+              quiet: { a, i in a.handle(.shot(.rifle, ring(i, 20, 300), own: false)) })
+        // The same distance, the other side: 12 m to the left after 12 m to the right (the first free voice either way).
+        reuse("shot_12m_left_after_12m_right", voices: 1, note: "which side its first moments are on",
+              loud: { a, _ in a.handle(.shot(.rifle, float3(12, 0, 0), own: false)) },
+              quiet: { a, _ in a.handle(.shot(.rifle, float3(-12, 0, 0), own: false)) })
+        // Your own gunfire (6 voices): your rifle after your mech's cannon, the cannon after the rifle, and the ANVIL's
+        // fists after a headshot's sting.
+        reuse("own_rifle_after_own_cannon", voices: 6, note: "your rifle after your cannon",
+              loud: { a, _ in a.handle(.mechCannon(.zero, own: true)) }, quiet: { a, _ in a.handle(.shot(.rifle, .zero, own: true)) })
+        reuse("own_cannon_after_own_rifle", voices: 6, note: "your cannon after your rifle",
+              loud: { a, _ in a.handle(.shot(.rifle, .zero, own: true)) }, quiet: { a, _ in a.handle(.mechCannon(.zero, own: true)) })
+        reuse("own_plasma_after_headshot", voices: 12, note: "your plasma fist after a headshot's sting",
+              loud: { a, _ in a.handle(.headshotDeath) }, quiet: { a, _ in a.handle(.plasma(.zero, own: true)) })
+        try? reuseTable.joined(separator: "\n").write(toFile: directory + "/reuse.csv", atomically: true, encoding: .utf8)
 
         // MARK: over and over
 

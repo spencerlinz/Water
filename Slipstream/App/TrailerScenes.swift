@@ -830,6 +830,9 @@ enum TrailerScenes {
             st.kick(1, flash: 0.9)
             st.cue("thud", 1)
             st.game.damageMech(b, 5000, by: st.cast(0), at: chest(b))
+            // Blown apart on the music's hit, not collapsing first as a wreck does in the game (`MechStates.swift`):
+            // the shot is over before the collapse would be.
+            st.game.wreckMech(b, by: st.cast(0), now: true)
         }
     }, camera: { st, time in
         let c = st.at(hero.x + 2, hero.y - 40)

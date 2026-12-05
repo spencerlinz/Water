@@ -192,6 +192,7 @@ extension Game {
                 m.pitch = n.pitch
                 m.legYaw = n.legYaw
                 // Its stride eased toward the host's, the feet it keeps down going along (`carryFeet`).
+                m.netStride = n.stride
                 let strideWas = m.stride
                 if abs(n.stride - m.stride) > 1.5 { m.stride = n.stride } else { m.stride += (n.stride - m.stride) * 0.3 }
                 carryFeet(m, strideFrom: strideWas)
@@ -300,7 +301,15 @@ extension Game {
                 let v = m.speed
                 if let was = m.seenSpeed, dt > 0 { m.seenAccel += ((v - was) / dt - m.seenAccel) * Swift.min(1, dt * 10) }
                 m.seenSpeed = v
-                m.strideOn(dt, accel: m.seenAccel)
+                if m.speed <= 0.6, let hs = m.netStride, abs(hs - (hs / .pi).rounded() * .pi) <= 0.02 {
+                    // Standing with both feet down on the host: settled onto the host's stride, not stepped round here
+                    // from a little off it (which, its legs turned from its hull, never came to rest, so it never knelt).
+                    let was = m.stride
+                    m.stride += (hs - m.stride) * Swift.min(1, dt * 12)
+                    carryFeet(m, strideFrom: was)
+                } else {
+                    m.strideOn(dt, accel: m.seenAccel)
+                }
                 if m.dashT > 0 { m.dashT = Swift.max(0, m.dashT - dt) }
             }
             noteLanding(m, dt: dt)

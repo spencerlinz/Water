@@ -307,6 +307,8 @@ final class Mech {
     /// On a client: where the host last had it; and for its own pilot there, how far it is drawn from where it is
     /// after the host's word put it somewhere a little different, easing away (`NetGameClient.reconcileMech`).
     var netPos: float3?
+    /// On a client, for everyone else's: its stride as the host last had it (`applyMechNet`).
+    var netStride: Float?
     var visualOffset = float3.zero
     // The ANVIL's (`MechAnvil.swift`): which fist fires next (0 right, 1 left) and until it may; seconds of venting the
     // plasma cannons' heat still to go; which fist the punch is thrown with; and for drawing, how far each fist has

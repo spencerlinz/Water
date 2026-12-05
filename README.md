@@ -226,6 +226,13 @@ SYLVARA's laser on the mech shows TARGETED - MOVE! with a pulsing mark toward it
 LOCKING (then LOCKED ON) with an amber mark and a lock tone. Through SYLVARA's scope the marks sit on the scope's rim,
 with the armour low in the lens. Lock-ons are known offline and to the host; someone who joined isn't told of them.
 
+**A stuck mech** (`Game/MechStuck.swift`): wedged part way into a wall (walked off a ledge beside it, or come down out
+of the air next to a building), a mech slides out by itself, the shortest way, at 6 m/s. Penned in (down in a hole it
+can't climb out of, boxed in between buildings) or caught however it turns: once its pilot has pushed it for 2 s
+without it getting 3 m from where it was, the HUD says STUCK? HOLD C TO BREAK FREE. Held for 1.2 s (the bar fills),
+its thrusters lift it out onto the nearest open ground it couldn't have walked to, with room round it; if it wasn't
+penned in after all, a few metres off where there is room to turn. In Mech Royale it never leaves its hex.
+
 **Enemy mechs' armour** (`HUDRoyale.drawMechBars`): over every other squad's mech in sight, piloted or standing EMPTY,
 a red bar of the armour it has left, marked every thousand, with what a hit just took draining away in white, and its
 kind over it. Smaller and fainter with distance, out to 520 m, and never through walls.
@@ -246,7 +253,10 @@ mech is dropped with. What it has instead:
 - **It flies.** Jump lifts it off (it needs a quarter of its fuel to), its wings spreading; held, it climbs at 11 m/s;
   let go, it glides slowly down; Crouch dives. It flies at 22 m/s, up to 60 m over the ground under it. Seven seconds
   of being up and the fuel is gone: the thrusters cut and it drops. The fuel fills again on the ground, in 8 s from
-  empty. It can't be climbed out of in the air.
+  empty. It can't be climbed out of in the air. Its legs reach down for the ground as it comes in; landing, its knees
+  give and its hips drop (up to 1.65 m, as hard as it came down), its body bowing over them and its wings drooping,
+  then it stands up again in under a second, and a little dust rolls out from under it. Its jets roar softer than a
+  dash (about 6 dB under as they hold it up, 3 dB as they light), no oftener than every 1.1 s.
 - **Moves in the air.** Q and E (LB and RB on a controller) throw it into a barrel roll to the left or the right:
   about 29 m sideways in 0.85 s, turned right over, for a tenth of its fuel, to dodge a laser or rockets. Jump twice
   quickly to hover: it holds its height and hardly drifts, for a steady shot; Jump again flies on, Crouch drops out of

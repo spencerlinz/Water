@@ -27,6 +27,7 @@ extension HUD {
             drawMechHits(ui, m, centre: float2(W * 0.5, H * 0.5), radius: R, cameraYaw: cameraYaw)
             drawScopeArmor(ui, m, centre: float2(W * 0.5, H * 0.5), radius: R)
             drawMechAlerts(ui, m, y: H * 0.5 - R * 0.66)
+            drawStuckPrompt(ui, m, y: H * 0.5 + R * 0.45)
             if r.outside(p.pos) {
                 let a = 0.55 + 0.45 * sin(pulse * 6)
                 ui.text("OUTSIDE THE RING  -\(Int(r.damage)) HP/s", W * 0.5, H * 0.12, size: 22, color: float4(0.5, 0.75, 1, a), align: .center)
@@ -105,6 +106,7 @@ extension HUD {
                 drawMech(ui, m)
                 drawMechHits(ui, m, centre: float2(W * 0.5, H * 0.5), radius: 210, cameraYaw: cameraYaw)
                 drawMechAlerts(ui, m, y: H * 0.2)
+                drawStuckPrompt(ui, m, y: H * 0.6)
             } else {
                 drawRoyaleKit(ui, p)
                 if !drawRevivePrompt(ui, p) && !drawMechPrompt(ui, p) { drawLootPrompt(ui, r, p) }
@@ -884,6 +886,21 @@ extension HUD {
             ui.rect(cx - w * 0.5, top, w, 3, line.1)
             ui.text(line.0, cx, top + 6, size: 20, color: line.1, align: .center)
         }
+    }
+
+    /// A mech its pilot has pushed a while without it getting anywhere (`MechStuck.swift`): how to break it free, and
+    /// the hold filling under it.
+    private func drawStuckPrompt(_ ui: UIBatch, _ m: Mech, y: Float) {
+        guard m.stuckT >= Mech.stuckShow else { return }
+        let cx = ui.size.x * 0.5
+        let text = "STUCK?  HOLD \(inputName(.crouch))  TO BREAK FREE"
+        let col = float4(1, 0.78, 0.3, 0.95)
+        let w = ui.measure(text, size: 20) + 48
+        ui.rect(cx - w * 0.5, y, w, 42, float4(0.12, 0.08, 0, 0.6))
+        ui.rect(cx - w * 0.5, y, w, 3, col)
+        ui.text(text, cx, y + 7, size: 20, color: col, align: .center)
+        ui.rect(cx - w * 0.5 + 14, y + 33, w - 28, 4, float4(1, 1, 1, 0.15))
+        ui.rect(cx - w * 0.5 + 14, y + 33, (w - 28) * saturate(m.freeT / Mech.freeTime), 4, col)
     }
 
     /// Through SYLVARA's scope: the armour left, low in the lens, flashing as a hit lands.

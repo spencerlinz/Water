@@ -232,6 +232,55 @@ enum MechTest {
         step(0.5, cmd: run)
         check("the pilot rides in the cockpit", length(me.eye - game.cockpit(of: mech, game.pose(of: mech))) < 0.3)
 
+        // Stuck (`MechStuck.swift`). Wedged part way into a wall (walked off a ledge beside it, come down out of the air
+        // next to it), it slides out by itself, the shortest way.
+        do {
+            step(1)
+            let w = map.world
+            let kept = w.solids.count
+            let r = mech.spec.radius
+            let axes = [float3(1, 0, 0), float3(-1, 0, 0), float3(0, 0, 1), float3(0, 0, -1)]
+            let away = axes.first { a in (1...4).allSatisfy { !game.mechBlocked(mech.pos + a * Float($0), mech.spec) } } ?? axes[0]
+            let side = float3(abs(away.z), 0, abs(away.x))
+            let c = mech.pos - away * (r * 0.5 + 3)
+            w.addSolid(AABB(min: c - float3(3, 0, 3) - side * 6 - float3(0, 1, 0), max: c + float3(3, 0, 3) + side * 6 + float3(0, 25, 0)))
+            let from = mech.pos
+            let wedged = game.mechBlocked(mech.pos, mech.spec)
+            step(1, cmd: UserCmd(yaw: mech.yaw, pitch: 0))
+            let slid = dot(mech.pos - from, away)
+            check("wedged into a wall, a mech slides out of it by itself, the shortest way", wedged && !game.mechBlocked(mech.pos, mech.spec)
+                  && slid > r * 0.5 - 0.1 && slid < r * 0.5 + 0.6, String(format: "%.2f m out", slid))
+            w.removeSolids(keepingFirst: kept)
+
+            // Penned in (walls all round, too high to step over): pushed and getting nowhere, its pilot is told how to
+            // break free, and held, it is lifted out onto the nearest open ground.
+            let pen = mech.pos, inner = r + 1.5
+            for a in axes {
+                let mid = pen + a * (inner + 1)
+                let along = float3(abs(a.z), 0, abs(a.x)) * (inner + 2)
+                w.addSolid(AABB(min: mid - float3(1, 0, 1) - along - float3(0, 1, 0), max: mid + float3(1, 0, 1) + along + float3(0, 30, 0)))
+            }
+            var push = UserCmd(yaw: mech.yaw, pitch: 0)
+            push.forward = 1
+            step(Mech.stuckShow - 0.3, cmd: push)
+            let early = mech.stuckT >= Mech.stuckShow
+            step(0.6, cmd: push)
+            let told = mech.stuckT >= Mech.stuckShow && length(float2(mech.pos.x - pen.x, mech.pos.z - pen.z)) < inner
+            let stuckFor = mech.stuckT
+            var hold = push
+            hold.crouch = true
+            step(Mech.freeTime * 0.5, cmd: hold)
+            let filling = mech.freeT > 0 && mech.freeT < Mech.freeTime && length(float2(mech.pos.x - pen.x, mech.pos.z - pen.z)) < inner
+            step(Mech.freeTime * 0.5 + 0.1, cmd: hold)
+            step(1.5)
+            let out = length(float2(mech.pos.x - pen.x, mech.pos.z - pen.z))
+            check("penned in and pushed, its pilot is told how to break free, not straight away", !early && told, String(format: "stuck for %.1f s", stuckFor))
+            check("held, it is lifted out onto the nearest open ground, and stands there", filling && out > inner + 2 + r && out < 30
+                  && !game.mechBlocked(mech.pos, mech.spec) && mech.pos.y <= game.mechGround(mech.pos) + 0.05 && me.mechID == mech.id && mech.stuckT < Mech.stuckShow,
+                  String(format: "%.1f m from where it was penned", out))
+            w.removeSolids(keepingFirst: kept)
+        }
+
         // The cannon, at an enemy in front of it.
         step(1)
         let target = fighters.first { $0 !== me && $0.squad != me.squad && $0 !== victim }!

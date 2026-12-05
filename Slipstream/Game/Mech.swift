@@ -319,6 +319,18 @@ final class Mech {
     var jumpTapT: Float = 9
     /// On a client: whether the host's last word was that it was rolling.
     var rollHeard = false
+    // Stuck (`MechStuck.swift`): how long its pilot has pushed it without it getting anywhere from where it was
+    // (`stuckAt`), and how long they have held Crouch since to break free.
+    var stuckT: Float = 0
+    var freeT: Float = 0
+    var stuckAt: float3?
+    // SYLVARA coming down to the ground (`MechSylvara.swift`): the time since it last touched down (seconds) and how
+    // hard, 0–1; for telling a touchdown, whether it was up last step, its height then and how fast it was sinking.
+    var landT: Float = 9
+    var landK: Float = 0
+    var wasUp = false
+    var lastY: Float?
+    var sink: Float = 0
 
     init(id: Int, owner: Int, squad: Int, at p: float3, yaw: Float, kind: Kind = .standard) {
         self.id = id
@@ -373,19 +385,23 @@ final class Mech {
         let legs = float4x4(translation: base) * float4x4(rotationY: legYaw)
         let fwd = float3(-sin(legYaw), 0, -cos(legYaw)), right = float3(cos(legYaw), 0, -sin(legYaw))
         // SYLVARA in the air: its legs hang, trailing a little, and don't walk; flying, as its wings spread and with room
-        // under it, it leans on into the flight, one knee drawn up and its toes pointed (`MechSylvara.swift`).
+        // under it, it leans on into the flight, one knee drawn up and its toes pointed (`MechSylvara.swift`). They hang
+        // all the way from a little under a metre up, reaching down for the ground as it comes in and leaving it as it
+        // lifts off. Come down, its knees give and its hips drop (`landingDip`).
         let above = isSylvara ? base.y - ground(base) : 0
-        let airborne = isSylvara && (aloft || above > 0.8)
+        let hang = isSylvara ? saturate((above - 0.05) / 0.75) : 0
         let fly = isSylvara ? saturate(wings) * saturate(above / (2 * Mech.size)) * (1 - 0.75 * saturate(hoverK)) : 0
-        let moving = airborne ? 0 : saturate(speed / sp.walkSpeed)
+        let dip = isSylvara ? landingDip : 0
+        let moving = saturate(speed / sp.walkSpeed) * (1 - hang)
         // Forward or back along the legs, to step that way.
         let along = dot(float2(vel.x, vel.z), float2(fwd.x, fwd.z))
         let half = sp.strideHalf(speed)
         let bob = sp.bob * Mech.size * moving * abs(cos(stride))
         // The ANVIL drops into a punch, bending its knees.
         let blow = isAnvil ? punchPose : nil
-        p.pelvis = legs * float4x4(translation: float3(0, sp.hipHeight - bob - (blow?.crouch ?? 0), 0))
+        p.pelvis = legs * float4x4(translation: float3(0, sp.hipHeight - bob - (blow?.crouch ?? 0) - dip * Mech.landDrop, 0))
         if fly > 0 { p.pelvis = p.pelvis * float4x4(rotationX: -Mech.flyHips * fly) }
+        if dip > 0 { p.pelvis = p.pelvis * float4x4(rotationX: -Mech.landHips * dip) }
         if sp.sway > 0 {
             // A heavy walker's weight goes over the foot that is down: its hips shift that way and roll a little.
             let s = sin(stride) * moving
@@ -399,8 +415,9 @@ final class Mech {
             let ahead = (isAnvil ? Mech.plantedStep(phase) : cos(phase)) * half * moving * (along < -0.5 ? -1 : 1)
             let raised = Swift.max(0, -sin(phase))
             let lift = raised * (sp.liftBase + sp.liftGain * Swift.min(speed, 20)) * Mech.size * moving
-            var foot = base + right * (side * (sp.hipHalf + sp.footOut * Mech.size)) + fwd * (airborne ? -0.4 * Mech.size : ahead)
-            foot.y = airborne ? base.y + 0.15 * Mech.size : landed ? ground(foot) + lift : base.y
+            var foot = base + right * (side * (sp.hipHalf + sp.footOut * Mech.size)) + fwd * (ahead + (-0.4 * Mech.size - ahead) * hang)
+            let standing = landed ? ground(foot) + lift : base.y
+            foot.y = standing + (base.y + 0.15 * Mech.size - standing) * hang
             if fly > 0 {
                 let f = Mech.flyFeet[i] * Mech.size
                 let flying = base + right * (side * (sp.hipHalf + sp.footOut * Mech.size) + f.x) + fwd * f.z + float3(0, f.y, 0)
@@ -432,9 +449,11 @@ final class Mech {
         let lean = 0.06 * moving + Mech.flyLean * fly
         // A sword stroke: the body winds back, then turns through the cut; the left arm goes up and comes down across.
         let cut = swingPose
-        p.torso = p.pelvis * float4x4(translation: float3(0, sp.waist, 0)) * float4x4(rotationY: yaw - legYaw + cut.twist) * float4x4(rotationX: -lean - cut.bow)
-        // Flying, the arms take back what the body and hips lean, so the rifle stays on its aim.
+        p.torso = p.pelvis * float4x4(translation: float3(0, sp.waist, 0)) * float4x4(rotationY: yaw - legYaw + cut.twist) * float4x4(rotationX: -lean - cut.bow - Mech.landBow * dip)
+        // Flying, the arms take back what the body and hips lean, so the rifle stays on its aim; come down hard, most of
+        // it, the rifle dipping a little with the jolt.
         let aimPitch = simd_clamp(pitch + 0.06 * moving, -0.95, 0.7) + (Mech.flyLean + Mech.flyHips) * fly
+            + (Mech.landHips + Mech.landBow - Mech.landJolt) * dip
         p.armR = p.torso * float4x4(translation: sp.shoulder) * float4x4(rotationX: aimPitch)
         p.armL = p.torso * float4x4(translation: sp.shoulder * float3(-1, 1, 1)) * float4x4(rotationY: cut.sweep) * float4x4(rotationX: aimPitch + cut.raise)
         if isSylvara {
@@ -880,6 +899,8 @@ extension Game {
         m.vel.x = v.x
         m.vel.z = v.y
         moveMech(m, dt: dt)
+        // Pushed and getting nowhere: the way out (`MechStuck.swift`).
+        noteStuck(m, cmd: cmd, wish: wish, ready: ready, dt: dt)
 
         // The legs walk the way it moves, turning to face that way (or away, walking backwards). In the air (SYLVARA)
         // they hang, turning with the body.
@@ -1034,6 +1055,19 @@ extension Game {
         let r = m.spec.radius
         func blocked(_ p: float3) -> Bool { mechBlocked(p, m.spec) }
         func ground(_ p: float3) -> Float { mechGround(p) }
+        // Wedged into something big (off a ledge whose wall it now stands part way into, down out of the air beside a
+        // building), it slides out the shortest way first (`MechStuck.swift`).
+        if let out = mechPushOut(m.pos, m.spec), length(out) > 1e-4 {
+            var next = m.pos + out * (Swift.min(length(out), Mech.pushOutSpeed * dt) / length(out))
+            if let k = world.keepIn {
+                next.x = simd_clamp(next.x, k.min.x + r, k.max.x - r)
+                next.z = simd_clamp(next.z, k.min.z + r, k.max.z - r)
+            }
+            if let hx = royale?.hexes { hexKeepMech(m, &next, hx) }
+            m.pos.x = next.x
+            m.pos.z = next.z
+            m.pos.y = Swift.max(m.pos.y, ground(m.pos))
+        }
         let move = float3(m.vel.x, 0, m.vel.z) * dt
         // In pieces no longer than a quarter metre, so it can't step through something thin.
         let n = Swift.max(1, Int((length(move) / 0.25).rounded(.up)))

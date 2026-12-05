@@ -67,6 +67,9 @@ enum GameSound {
     case katana(KatanaSound, float3, own: Bool)
     /// A mech's thrusters firing for a dash, and a round from its cannon (`Mech.swift`).
     case mechDash(float3, own: Bool)
+    /// SYLVARA's jets (`MechSylvara.swift`): the same roar as a dash, softer, as they hold it up (`burst` false), a
+    /// little louder as they light for a takeoff or a roll.
+    case sylvaraJet(float3, own: Bool, burst: Bool)
     case mechCannon(float3, own: Bool)
     case plasmaHit(float3)
     case vent(float3)

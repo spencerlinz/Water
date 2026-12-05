@@ -180,6 +180,49 @@ extension MechTest {
         step(3, cmd: dive)
         check("Crouch brings it down, and it lands and walks again", !m.aloft && m.pos.y <= game.mechGround(m.pos) + 0.05, "")
         m.fuel = 1
+        // Up, and down again hard: its feet reach down for the ground as it comes in, and leave it as it lifts, with no
+        // jump from hanging to standing; its knees give and its hips drop as hard as it came down, the feet staying put;
+        // a little dust rolls out from under it; and it stands up again.
+        func ankles() -> [float3] {
+            let q = game.pose(of: m)
+            return [q.ankle[0] - m.shownPos, q.ankle[1] - m.shownPos]
+        }
+        func dust() -> Int { game.effects.particles.filter { $0.drag == 1.8 && $0.gravity == -0.15 }.count }
+        var footJump: Float = 0
+        var lastAnkles = ankles()
+        func watch(_ seconds: Float, _ cmd: UserCmd, _ each: () -> Void = {}) {
+            for _ in 0..<Int((seconds / dt).rounded()) {
+                game.update(dt: dt, playerCmd: cmd)
+                let now = ankles()
+                footJump = Swift.max(footJump, length(now[0] - lastAnkles[0]), length(now[1] - lastAnkles[1]))
+                lastAnkles = now
+                each()
+            }
+        }
+        watch(2, climb)
+        let liftJump = footJump
+        footJump = 0
+        let dustBefore = dust()
+        var hardest: Float = 0, deepest: Float = 0, footOff: Float = 0, dustAfter = 0
+        watch(4, dive) {
+            if m.landT == 0 {
+                hardest = m.landK
+                dustAfter = dust()
+            }
+            let q = game.pose(of: m)
+            deepest = Swift.max(deepest, m.spec.hipHeight - (q.pelvis.columns.3.y - m.shownPos.y))
+            if m.landT < Mech.landTime {
+                footOff = Swift.max(footOff, abs(Swift.min(q.ankle[0].y, q.ankle[1].y) - game.mechGround(m.pos) - m.spec.ankle))
+            }
+        }
+        let standsAgain = m.spec.hipHeight - (game.pose(of: m).pelvis.columns.3.y - m.shownPos.y)
+        check("its feet reach down for the ground and leave it, never jumping between hanging and standing",
+              footJump < 0.6 && liftJump < 0.6, String(format: "at most %.2f m a step coming down, %.2f m lifting off", footJump, liftJump))
+        check("come down hard, its knees give and its hips drop, the feet staying put, and it stands up again",
+              hardest > 0.8 && deepest > 0.7 * Mech.landDrop && footOff < 0.3 && abs(standsAgain) < 0.05 && !m.aloft,
+              String(format: "%.2f hard, hips down %.2f m, feet %.2f m off, %.2f m down after", hardest, deepest, footOff, standsAgain))
+        check("and a little dust rolls out from under it", dustAfter - dustBefore >= 14, "\(dustAfter - dustBefore) puffs")
+        m.fuel = 1
 
         // MARK: moves in the air
 
@@ -428,12 +471,14 @@ extension MechTest {
 
         // MARK: wrecked
 
+        // Those its shots above left down are brought round, so none of them bleeding out ends the match first.
+        for s in game.soldiers where s.alive && s.kit.downed { revive(s) }
         var land = UserCmd(yaw: m.yaw, pitch: 0)
         land.crouch = true
         step(3, cmd: land)
         game.damageMech(m, m.health + 1, by: nil, at: m.pos + float3(0, 3, 0))
         check("wrecked, it blows up and throws its pilot clear", game.mechs.isEmpty && me.mechID == nil && me.alive, "")
         step(4)
-        check("and they may buy another", game.canBuyMech(me) && r.phase == .live, "")
+        check("and they may buy another", game.canBuyMech(me) && r.phase == .live, "\(r.phase), \(r.squadsLeft) squads left")
     }
 }

@@ -30,6 +30,8 @@ enum MechSoundReport {
         let own: float3?
         let others: Bool
         let event: (float3, Bool) -> GameSound
+        /// For one heard on the pilot's own hull: where its feet are, from the listener (the cockpit's hull is there).
+        var hullFeet: float3? = nil
     }
 
     static let frame = 1.0 / 60
@@ -39,6 +41,12 @@ enum MechSoundReport {
 
     /// Somewhere `d` metres off across the ground, 30 degrees to the right, `h` metres up.
     static func at(_ d: Float, _ h: Float) -> float3 { float3(d * 0.5, h, -d * 0.8660254) }
+
+    /// The cockpit of a standard mech standing with its feet at `feet`, from the listener: not yet powered, still.
+    static func cockpit(_ feet: float3, low: Bool = false, spin: Float = 0, power: Float = 0) -> MechAmbience {
+        MechAmbience(cockpit: MechAmbience.Cockpit(kind: .standard, pos: ear + feet, radius: Mech.radius, height: Mech.height,
+                                                   power: power, speed: 0, turn: 0, spin: spin, low: low))
+    }
 
     /// A scene played a frame at a time: `events(frameIndex, audio)` makes its sounds.
     static func render(seconds: Double, ear: float3 = MechSoundReport.ear, facing: float3 = float3(0, 0, -1),
@@ -118,64 +126,86 @@ enum MechSoundReport {
         let anvilFeet = float3(0, -14.61, -25.5)
         let sylvaraFeet = float3(-2.85, -10.44, -20.4)
         let sounds: [Sound] = [
-            // The dash; also SYLVARA's takeoff, its roll and its jets while they hold it up, every 1.1 s.
+            // A footfall of each mech, walking (as hard as it walks: 0.78).
+            Sound(name: "step_standard", seconds: 1.3, height: 0, own: .zero, others: true, event: { p, o in .mechStep(p, kind: .standard, foot: 0, strength: 0.78, own: o) }),
+            Sound(name: "step_anvil", seconds: 1.4, height: 0, own: .zero, others: true, event: { p, o in .mechStep(p, kind: .anvil, foot: 0, strength: 0.78, own: o) }),
+            Sound(name: "step_sylvara", seconds: 1.1, height: 0, own: .zero, others: true, event: { p, o in .mechStep(p, kind: .sylvara, foot: 0, strength: 0.78, own: o) }),
+            // Coming down hard (a drop from the sky, off a ledge, SYLVARA out of the air), each mech.
+            Sound(name: "land_standard", seconds: 2.2, height: 0, own: .zero, others: true, event: { p, o in .mechLand(p, kind: .standard, strength: 1, own: o) }),
+            Sound(name: "land_anvil", seconds: 2.4, height: 0, own: .zero, others: true, event: { p, o in .mechLand(p, kind: .anvil, strength: 1, own: o) }),
+            Sound(name: "land_sylvara", seconds: 2.0, height: 0, own: .zero, others: true, event: { p, o in .mechLand(p, kind: .sylvara, strength: 1, own: o) }),
+            // The dash.
             Sound(name: "dash", seconds: 1.8, height: 6, own: .zero, others: true, event: { p, o in .mechDash(p, own: o) }),
-            // One round of the first mech's rotary cannon (15 a second).
+            // SYLVARA's jets lighting, for a takeoff or a roll.
+            Sound(name: "sylvara_jet_ignite", seconds: 1.5, height: 6, own: .zero, others: true, event: { p, o in .sylvaraJet(p, own: o, burst: true) }),
+            // One round of the first mech's rotary cannon (12 a second).
             Sound(name: "cannon_round", seconds: 0.8, height: 10, own: .zero, others: true, event: { p, o in .mechCannon(p, own: o) }),
             // A bolt from one of the ANVIL's plasma fists.
             Sound(name: "plasma_fist", seconds: 0.8, height: 9, own: .zero, others: true, event: { p, o in .plasma(p, own: o) }),
             // SYLVARA's rifle charging, and its shot.
             Sound(name: "sylvara_charge", seconds: 2.4, height: 9, own: .zero, others: true, event: { p, o in .sniperCharge(p, own: o) }),
             Sound(name: "sylvara_shot", seconds: 2.6, height: 9, own: .zero, others: true, event: { p, o in .sniperShot(p, own: o) }),
-            // The ANVIL venting its fists' heat: placed on the hull even for its own pilot.
-            Sound(name: "anvil_vent", seconds: 2.4, height: 8, own: anvilFeet + float3(0, 7.86, 0), others: true, event: { p, _ in .vent(p) }),
+            // The ANVIL venting its fists' heat, on its own hull: heard in the cockpit by its pilot.
+            Sound(name: "anvil_vent", seconds: 2.4, height: 8, own: anvilFeet + float3(0, 7.86, 0), others: true, event: { p, _ in .vent(p) }, hullFeet: anvilFeet),
             // SYLVARA's thrusters cutting out, its fuel spent: the same vent.
-            Sound(name: "sylvara_flameout", seconds: 2.4, height: 6.5, own: sylvaraFeet + float3(0, 6.54, 0), others: false, event: { p, _ in .vent(p) }),
-            // The big blast (`explosion`): a mech coming down from the sky, the sword's cut and the punch landing, SYLVARA's
-            // shot landing, a mech wrecked. Own: the sword's cut, 9 m ahead of its feet.
-            Sound(name: "big_blast", seconds: 3.8, height: 1, own: standardFeet + float3(0, 1, -9), others: true, event: { p, _ in .explosion(p) }),
+            Sound(name: "sylvara_flameout", seconds: 2.4, height: 6.5, own: sylvaraFeet + float3(0, 6.54, 0), others: false, event: { p, _ in .vent(p) }, hullFeet: sylvaraFeet),
+            // The big blast (`explosion`): a mech coming down from the sky (with its landing), SYLVARA's shot landing, a
+            // mech wrecked.
+            Sound(name: "big_blast", seconds: 3.8, height: 1, own: nil, others: true, event: { p, _ in .explosion(p) }),
             // A mech rocket going off (`grenadeBlast`).
             Sound(name: "rocket_blast", seconds: 2.0, height: 1, own: nil, others: true, event: { p, _ in .grenadeBlast(p) }),
-            // A mech rocket leaving its pod (`grenadePin`): it has no place, so it is played flat for everyone.
-            Sound(name: "rocket_launch", seconds: 0.5, height: 9, own: .zero, others: true, event: { _, _ in .grenadePin }),
-            // The sword raised or the punch drawn back (`move(.mantle)`), from its feet.
-            Sound(name: "sword_swing_start", seconds: 0.6, height: 0, own: .zero, others: true, event: { p, o in .move(.mantle, p, own: o) }),
-            // A bullet striking a hull (`impact(metal)`); your own from the camera.
-            Sound(name: "hull_hit_bullet", seconds: 0.5, height: 7, own: standardFeet + float3(0, 9, 0), others: true, event: { p, _ in .impact(p, metal: true) }),
+            // A mech rocket leaving its pod.
+            Sound(name: "rocket_launch", seconds: 1.4, height: 9, own: .zero, others: true, event: { p, o in .mechRocket(p, own: o) }),
+            // The sword raised or the punch drawn back, and the cut or the punch landing.
+            Sound(name: "sword_swing_start", seconds: 1.0, height: 8, own: .zero, others: true, event: { p, o in .mechSwing(p, own: o) }),
+            Sound(name: "sword_strike", seconds: 2.0, height: 1, own: .zero, others: true, event: { p, o in .mechStrike(p, punch: false, own: o) }),
+            Sound(name: "punch_strike", seconds: 1.8, height: 6, own: .zero, others: true, event: { p, o in .mechStrike(p, punch: true, own: o) }),
+            // A bullet striking a hull (`impact(metal)`); your own in the cockpit.
+            Sound(name: "hull_hit_bullet", seconds: 0.5, height: 7, own: standardFeet + float3(0, 9, 0), others: true, event: { p, _ in .impact(p, metal: true) },
+                  hullFeet: standardFeet),
             // A plasma bolt bursting where it strikes.
             Sound(name: "plasma_bolt_burst", seconds: 0.9, height: 1, own: nil, others: true, event: { p, _ in .plasmaHit(p) }),
-            // In the cockpit: a blow on the hull; with the armour low, the alarm with it; a rocket locking on, and locked.
-            Sound(name: "cockpit_hull_hit", seconds: 0.7, height: 0, own: .zero, others: false, event: { _, _ in .mechHit(low: false) }),
-            Sound(name: "cockpit_hull_hit_low_armour", seconds: 0.7, height: 0, own: .zero, others: false, event: { _, _ in .mechHit(low: true) }),
+            // In the cockpit: a round's blow on the hull (and with the armour low: the alarm is a loop now, not with the
+            // hit), small arms, a rocket's; an enemy laser on it; a rocket locking on, and locked.
+            Sound(name: "cockpit_hull_hit", seconds: 0.7, height: 0, own: .zero, others: false, event: { _, _ in .mechHit(damage: 60, low: false) }),
+            Sound(name: "cockpit_hull_hit_low_armour", seconds: 0.7, height: 0, own: .zero, others: false, event: { _, _ in .mechHit(damage: 60, low: true) }),
+            Sound(name: "cockpit_hull_hit_small_arms", seconds: 0.5, height: 0, own: .zero, others: false, event: { _, _ in .mechHit(damage: 15, low: false) }),
+            Sound(name: "cockpit_hull_hit_rocket", seconds: 1.3, height: 0, own: .zero, others: false, event: { _, _ in .mechHit(damage: 900, low: false) }),
+            Sound(name: "cockpit_targeted", seconds: 0.5, height: 0, own: .zero, others: false, event: { _, _ in .mechTargeted }),
             Sound(name: "cockpit_lock_locking", seconds: 0.3, height: 0, own: .zero, others: false, event: { _, _ in .lockTone(locked: false) }),
             Sound(name: "cockpit_lock_locked", seconds: 0.3, height: 0, own: .zero, others: false, event: { _, _ in .lockTone(locked: true) }),
-            // Climbing in (`pickup`).
-            Sound(name: "boarding", seconds: 0.3, height: 0, own: .zero, others: false, event: { _, _ in .pickup }),
+            // Climbing in, and out.
+            Sound(name: "boarding", seconds: 1.8, height: 0, own: .zero, others: false, event: { _, _ in .mechBoard(.standard) }),
+            Sound(name: "leaving", seconds: 1.8, height: 0, own: .zero, others: false, event: { _, _ in .mechLeave(.standard) }),
         ]
         print("== each sound alone (own: as the pilot hears it; other: another mech's, 30 degrees right) ==")
         for s in sounds {
             if let o = s.own {
                 let p = ear + o
                 let flat = o == .zero
-                save("own_" + s.name, render(seconds: s.seconds) { f, a in if f == 3 { a.handle(s.event(p, true)) } },
-                     distance: flat ? nil : length(o), note: flat ? "flat or cockpit" : "placed, heard from the pilot's camera")
+                save("own_" + s.name, render(seconds: s.seconds) { f, a in
+                    if let feet = s.hullFeet { a.setMechAmbience(cockpit(feet), dt: Float(frame)) }
+                    if f == 3 { a.handle(s.event(p, true)) }
+                }, distance: flat ? nil : length(o), note: flat ? "flat or cockpit" : s.hullFeet != nil ? "on its own hull" : "placed, heard from the pilot's camera")
             }
             if s.others {
                 for d in distances {
                     let p = at(d, s.height)
-                    save("other_\(s.name)_\(Int(d))m", render(seconds: s.seconds) { f, a in if f == 3 { a.handle(s.event(p, false)) } },
+                    // As long again as the sound takes to get there.
+                    let late = Double(length(p - ear) / AudioSystem.speedOfSound)
+                    save("other_\(s.name)_\(Int(d))m", render(seconds: s.seconds + late) { f, a in if f == 3 { a.handle(s.event(p, false)) } },
                          distance: length(p - ear))
                 }
             }
         }
-        // Bursts as the guns fire them: the cannon 15 rounds a second for 1.5 s, the plasma fists a bolt every 0.17 s.
+        // Bursts as the guns fire them: the cannon 12 rounds a second for 1.5 s, the plasma fists a bolt every 0.17 s.
         func cannonBurst(_ own: Bool, _ p: float3) -> Stereo {
-            render(seconds: 2.4) { f, a in if f >= 3 && f < 93 && (f - 3) % 4 == 0 { a.handle(.mechCannon(p, own: own)) } }
+            render(seconds: 3.0) { f, a in if f >= 3 && f < 93 && (f - 3) % 5 == 0 { a.handle(.mechCannon(p, own: own)) } }
         }
         func plasmaBurst(_ own: Bool, _ p: float3) -> Stereo {
             render(seconds: 2.4) { f, a in if f >= 3 && f < 93 && (f - 3) % 10 == 0 { a.handle(.plasma(p, own: own)) } }
         }
-        save("own_cannon_burst_1.5s", cannonBurst(true, .zero), distance: nil, note: "23 rounds")
+        save("own_cannon_burst_1.5s", cannonBurst(true, .zero), distance: nil, note: "18 rounds")
         save("own_plasma_burst_1.5s", plasmaBurst(true, .zero), distance: nil, note: "9 bolts")
         for d in distances {
             save("other_cannon_burst_1.5s_\(Int(d))m", cannonBurst(false, at(d, 10)), distance: length(at(d, 10) - ear))
@@ -199,17 +229,23 @@ enum MechSoundReport {
         // MARK: over and over
 
         print("== the same sound again and again ==")
-        save("repeat_own_hull_hit_x4", render(seconds: 1.6) { f, a in if [6, 24, 42, 60].contains(f) { a.handle(.mechHit(low: false)) } }, distance: nil)
+        save("repeat_own_hull_hit_x4", render(seconds: 1.6) { f, a in if [6, 24, 42, 60].contains(f) { a.handle(.mechHit(damage: 60, low: false)) } }, distance: nil)
+        save("repeat_own_step_x6", render(seconds: 3.4) { f, a in
+            if f >= 6 && f < 186 && (f - 6) % 26 == 0 { a.handle(.mechStep(.zero, kind: .standard, foot: ((f - 6) / 26) % 2, strength: 0.78, own: true)) }
+        }, distance: nil, note: "walking, 0.43 s apart")
+        save("repeat_other_step_x6_30m", render(seconds: 3.6) { f, a in
+            if f >= 6 && f < 186 && (f - 6) % 26 == 0 { a.handle(.mechStep(at(30, 0), kind: .standard, foot: ((f - 6) / 26) % 2, strength: 0.78, own: false)) }
+        }, distance: 30)
         save("repeat_own_dash_x3", render(seconds: 4.2) { f, a in if [3, 75, 147].contains(f) { a.handle(.mechDash(.zero, own: true)) } }, distance: nil)
         save("repeat_other_dash_x3_60m", render(seconds: 4.2) { f, a in if [3, 75, 147].contains(f) { a.handle(.mechDash(at(60, 6), own: false)) } }, distance: 60)
         save("repeat_own_plasma_x4", render(seconds: 2.0) { f, a in if [3, 33, 63, 93].contains(f) { a.handle(.plasma(.zero, own: true)) } }, distance: nil)
 
         // MARK: sharing voices, and the whole mix
 
-        // The mechs' sounds share ten voices, each new one cutting off whatever the oldest was playing: another SYLVARA's
-        // two-second charge (the warning) 60 m off, alone, then with your own cannon firing half a second into it, and
-        // with another mech's cannon 30 m off on the other side.
-        print("== ten voices shared, and the whole mix ==")
+        // Another SYLVARA's two-second charge (the warning) 60 m off, alone, then with your own cannon firing half a second
+        // into it, and with another mech's cannon 30 m off on the other side: it had shared ten voices with them, each
+        // round cutting off whatever the oldest was playing.
+        print("== voices shared, and the whole mix ==")
         let warning = at(60, 9)
         let otherGun = float3(-15, 10, -26)
         save("steal_sylvara_charge_60m_alone", render(seconds: 3) { f, a in if f == 3 { a.handle(.sniperCharge(warning, own: false)) } }, distance: 60)
@@ -221,13 +257,33 @@ enum MechSoundReport {
             if f == 3 { a.handle(.sniperCharge(warning, own: false)) }
             if f >= 33 && f < 93 && (f - 33) % 4 == 0 { a.handle(.mechCannon(otherGun, own: false)) }
         }, distance: 60, note: "another's cannon 30 m off from 0.55 s")
-        // A pilot under fire while firing: their cannon, the hull struck every 0.25 s with the armour low, and a rocket
-        // going off 15 m away. Is the sum over full scale (the mix has no limiter)?
+        // A pilot under fire while firing: their cannon (spun up), the hull struck every 0.25 s with the armour low (its
+        // alarm sounding), a rocket's blow on it, and a rocket going off 15 m away. Is the sum over full scale?
         save("mix_pilot_under_fire", render(seconds: 2.4) { f, a in
-            if f >= 3 && f < 93 && (f - 3) % 4 == 0 { a.handle(.mechCannon(.zero, own: true)) }
-            if f >= 10 && f < 100 && (f - 10) % 15 == 0 { a.handle(.mechHit(low: true)) }
+            a.setMechAmbience(cockpit(standardFeet, low: true, spin: f >= 3 && f < 93 ? 1 : 0, power: 1), dt: Float(frame))
+            if f >= 3 && f < 93 && (f - 3) % 5 == 0 { a.handle(.mechCannon(.zero, own: true)) }
+            if f >= 10 && f < 100 && (f - 10) % 15 == 0 { a.handle(.mechHit(damage: 60, low: true)) }
             if f == 40 { a.handle(.grenadeBlast(at(15, 1))) }
+            if f == 41 { a.handle(.mechHit(damage: 900, low: true)) }
         }, distance: nil, note: "peak over 0 dBFS clips at the speakers")
+
+        // SYLVARA's jets held for 4.4 s 40 m off and as its own pilot: as main had them (a dash's roar, softer, every
+        // 1.1 s), and as the loop, lifting and gliding.
+        print("== SYLVARA's jets ==")
+        let jetAt = at(40, 8)
+        func jet(_ own: Bool, thrust: Float) -> MechAmbience {
+            MechAmbience(jets: [MechAmbience.Jet(id: 1, pos: own ? ear + sylvaraFeet + float3(0, 6, 0) : jetAt, own: own, thrust: thrust, fuel: 0.8, airspeed: 18)])
+        }
+        save("jets_pulsed_as_before_40m", render(seconds: 4.4) { f, a in if f % 66 == 3 { a.handle(.sylvaraJet(jetAt, own: false, burst: false)) } }, distance: 40)
+        save("jets_loop_lifting_40m", render(seconds: 4.4) { f, a in a.setMechAmbience(jet(false, thrust: 1), dt: Float(frame)) }, distance: 40)
+        save("jets_loop_gliding_40m", render(seconds: 4.4) { f, a in a.setMechAmbience(jet(false, thrust: 0), dt: Float(frame)) }, distance: 40)
+        save("jets_pulsed_as_before_own", render(seconds: 4.4) { f, a in if f % 66 == 3 { a.handle(.sylvaraJet(.zero, own: true, burst: false)) } }, distance: nil)
+        save("jets_loop_lifting_own", render(seconds: 4.4) { f, a in a.setMechAmbience(jet(true, thrust: 1), dt: Float(frame)) }, distance: nil)
+        save("jets_loop_sputtering_own", render(seconds: 4.4) { f, a in
+            var j = jet(true, thrust: 1)
+            j.jets[0].fuel = 0.08
+            a.setMechAmbience(j, dt: Float(frame))
+        }, distance: nil, note: "the last of its fuel")
 
         // MARK: scenes, from the game itself
 
@@ -347,6 +403,7 @@ enum MechSoundReport {
         func beside(_ along: Float, _ side: Float) -> (float3, float3) {
             (street.p + dir * along + across * side + float3(0, 1.7, 0), -across)
         }
+        var takes: [String: Stereo] = [:]
         func scene(_ name: String, seconds: Float, note: String, listener: () -> (float3, float3),
                    mine: (Float) -> UserCmd?, theirs: (Float) -> UserCmd?) {
             let a = AudioSystem(offline: true)
@@ -362,12 +419,14 @@ enum MechSoundReport {
                 let (pos, fwd) = listener()
                 listenAt = pos
                 a.setListener(position: pos, forward: fwd, dt: dt)
+                a.setMechAmbience(game.mechAmbience(dt: dt), dt: dt)
                 let out = a.renderStereo(seconds: frame)
                 l += out.left
                 rr += out.right
                 t += dt
             }
             audio = nil
+            takes[name] = (l, rr)
             save("scene_" + name, (l, rr), distance: nil, note: note)
             var counts: [String: Int] = [:]
             for h in heard { counts[h.what, default: 0] += 1 }
@@ -449,6 +508,54 @@ enum MechSoundReport {
         scene("other_rocket_salvo_200m", seconds: 4, note: "a salvo of four down the street, from 200 m to the side", listener: { beside(0, 200) },
               mine: { _ in nil }, theirs: { t in var c = UserCmd(yaw: street.yaw, pitch: 0); c.grenade = t > 0.3 && t < 0.35; return c })
 
+        // Another's salvo from 60 m, and yours.
+        clear()
+        _ = mech(.standard, at: street.p, pilot: mate)
+        scene("other_rocket_salvo_60m", seconds: 3, note: "a salvo of four down the street, from 60 m to the side", listener: { beside(0, 60) },
+              mine: { _ in nil }, theirs: { t in var c = UserCmd(yaw: street.yaw, pitch: 0); c.grenade = t > 0.3 && t < 0.35; return c })
+        clear()
+        let launcher = mech(.standard, at: street.p, pilot: me)
+        scene("own_rocket_salvo", seconds: 3, note: "a salvo of four down the street", listener: { pilotEar(launcher, me) },
+              mine: { t in var c = UserCmd(yaw: street.yaw, pitch: 0); c.grenade = t > 0.3 && t < 0.35; return c }, theirs: { _ in nil })
+
+        // Coming down off a height: yours, 8 m up, and another's from 40 m.
+        clear()
+        let faller = mech(.standard, at: street.p, pilot: me)
+        faller.pos.y += 8
+        scene("own_mech_fall_8m_land", seconds: 3, note: "let go 8 m up", listener: { pilotEar(faller, me) }, mine: { _ in nil }, theirs: { _ in nil })
+        clear()
+        let otherFaller = mech(.anvil, at: street.p, pilot: mate)
+        otherFaller.pos.y += 8
+        scene("other_anvil_fall_8m_land_40m", seconds: 3, note: "another's ANVIL, let go 8 m up, from 40 m", listener: { beside(0, 40) },
+              mine: { _ in nil }, theirs: { _ in UserCmd(yaw: street.yaw, pitch: 0) })
+
+        // The cockpit: climbing in, powering up, turning, the cannon spinning up and firing and down, the armour going
+        // low, and climbing out.
+        clear()
+        game.mechSerial += 1
+        let cab = Mech(id: game.mechSerial, owner: me.id, squad: me.squad, at: ground(street.p), yaw: street.yaw, kind: .standard)
+        cab.dropT = 0
+        cab.features = .all
+        cab.health = cab.maxHealth
+        game.mechs.append(cab)
+        put(me, street.p + across * (cab.spec.radius + 1.5))
+        var boarded = false
+        scene("own_cockpit_board_turn_fire_low_leave", seconds: 8.5,
+              note: "in at 0.3 s, turn 1.6-2.6 s, fire 3-4.4 s, armour low 5-6.5 s, out at 7 s",
+              listener: { boarded ? pilotEar(cab, me) : (me.eye, viewForward(yaw: me.yaw, pitch: 0)) },
+              mine: { t in
+                  if t >= 0.3 && !boarded {
+                      game.boardMech(me, cab)
+                      boarded = true
+                  }
+                  cab.health = t > 5 && t < 6.5 ? cab.maxHealth * 0.2 : cab.maxHealth
+                  let turn: Float = t > 1.6 && t < 2.6 ? (t - 1.6) * 2.4 : t >= 2.6 ? 2.4 : 0
+                  var c = UserCmd(yaw: street.yaw + turn, pitch: 0)
+                  c.fire = t > 3 && t < 4.4
+                  c.use = t > 7 && t < 7.1
+                  return c
+              }, theirs: { _ in nil })
+
         // The ANVIL's fists, yours, firing until they lock and vent.
         clear()
         let anvil = mech(.anvil, at: street.p, pilot: me)
@@ -468,6 +575,28 @@ enum MechSoundReport {
         clear()
         game.onSound = nil
         game.directedCommand = nil
+
+        // MARK: one to listen to
+
+        // The mechs' sounds back to back, a second of quiet between: your own walking, running and dashing; another
+        // walking past; your cannon; another's rockets from 60 m; coming down off a height; your sword.
+        var demoL: [Float] = [], demoR: [Float] = []
+        var marks: [String] = []
+        let gap = [Float](repeating: 0, count: Int(AudioSystem.sampleRate))
+        for (name, label) in [("own_mech_walk_run_dash", "your mech: walk, run, dash"), ("other_mech_walks_past_30m", "another mech walking past 30 m off"),
+                              ("own_cannon_burst_2s", "your cannon, 2 s"), ("other_rocket_salvo_60m", "another's rocket salvo, 60 m"),
+                              ("own_mech_fall_8m_land", "your mech dropping 8 m and landing"), ("own_sword_swing", "your sword: the swing and the strike")] {
+            guard let take = takes[name] else { continue }
+            marks.append(String(format: "%6.2f s  %@", Double(demoL.count) / AudioSystem.sampleRate, label))
+            demoL += take.l + gap
+            demoR += take.r + gap
+        }
+        if !demoL.isEmpty {
+            AudioSystem.writeWAV(left: demoL, right: demoR, to: URL(fileURLWithPath: directory).appendingPathComponent("demo_mech_sounds.wav"))
+            marks.append(String(format: "%6.2f s  end", Double(demoL.count) / AudioSystem.sampleRate))
+            try? marks.joined(separator: "\n").write(toFile: directory + "/demo_timestamps.txt", atomically: true, encoding: .utf8)
+            print("demo_mech_sounds.wav:\n" + marks.joined(separator: "\n"))
+        }
         finish()
     }
 }

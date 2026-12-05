@@ -269,8 +269,8 @@ extension Game {
     }
 
     /// Everything you see and hear of a blast, on the host and on clients alike.
-    func presentGrenadeBlast(at p: float3) {
-        onSound?(.grenadeBlast(p))
+    func presentGrenadeBlast(at p: float3, heard: GameSound? = nil) {
+        onSound?(heard ?? .grenadeBlast(p))
         effects.addGrenadeBlast(at: p)
         if let ground = world.raycast(origin: p, dir: float3(0, -1, 0), maxT: 0.5) {
             effects.addScorch(at: ground.position, normal: ground.normal)

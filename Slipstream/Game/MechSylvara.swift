@@ -298,12 +298,9 @@ extension Game {
         m.hoverK += ((m.aloft && m.hover ? 1 : 0) - m.hoverK) * Swift.min(1, dt * 4)
         m.flap += dt * (m.thrust ? 6 : 2.2)
         if m.flap > 1000 { m.flap -= 2 * .pi * 159 }
-        // Never oftener than `jetEvery`, however often Jump is pressed and let go.
+        // The jets' roar while they hold it up is a loop of its own, following its thrust and fuel
+        // (`Game.mechAmbience`); only their lighting is heard from here.
         m.jetT = Swift.max(0, m.jetT - dt)
-        if m.aloft && m.thrust && m.jetT <= 0 {
-            m.jetT = Mech.jetEvery
-            onSound?(.sylvaraJet(m.shownPos + float3(0, m.spec.hipHeight, 0), own: m.pilot != nil && m.pilot == player?.id, burst: false))
-        }
         // Coming down onto the ground (from flight, or off something high): its knees give (`landingDip`) as hard as it
         // was coming down, and a little dust rolls out from under it (none on water). How fast it was coming down is
         // smoothed over about a quarter of a second, so stepping down off a kerb isn't a landing.
@@ -318,6 +315,7 @@ extension Game {
         if m.wasUp && !up && m.landed && m.sink > Mech.landSink {
             m.landK = 0.3 + 0.7 * saturate((m.sink - 2) / 12)
             m.landT = 0
+            onSound?(.mechLand(m.shownPos, kind: m.kind, strength: m.landK, own: m.pilot != nil && m.pilot == player?.id))
             if world.waterLevel(m.pos.x, m.pos.z).map({ $0 < g - 0.1 }) ?? true {
                 effects.addLandingDust(at: m.pos, ground: g, radius: m.spec.radius * 0.8, strength: m.landK)
             }

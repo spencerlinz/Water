@@ -286,6 +286,8 @@ extension Game {
                 m.rocketCool = Swift.max(0, m.rocketCool - dt)
                 sylvaraEffects(m, dt: dt)
             }
+            mechFootfalls(m, strideBefore: m.heard.stride)
+            mechClientSounds(m, own: own)
         }
         // What is in the air here is only to be seen: the host decides where it goes off.
         projectiles = projectiles.compactMap { r in

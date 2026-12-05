@@ -1634,6 +1634,11 @@ extension Game {
         func soldier(_ i: UInt8) -> Soldier? { Int(i) < soldiers.count ? soldiers[Int(i)] : nil }
         switch e {
         case let .shot(id, weapon, muzzle, end):
+            // The player's own mech's cannon is fired on the host: heard here as its rounds come back.
+            if Int(id) == you, soldier(id)?.mechID != nil {
+                onSound?(.mechCannon(muzzle, own: true))
+                return
+            }
             // Someone else's bullet, drawn on its way (`Bullets.swift`); this player's own is drawn as they fire.
             guard Int(id) != you, let s = soldier(id), let kind = WeaponKind(rawValue: Int(weapon)) else { return }
             showBullet(kind, muzzle: muzzle, toward: end)
@@ -1695,21 +1700,38 @@ extension Game {
             thrownGrenades.append(ThrownGrenade(id: id, owner: Int(owner), pos: pos, vel: vel, fuse: flash ? Game.flashFuse : Game.grenadeFuse, flash: flash))
         case let .grenadeBlast(id, pos, flash):
             thrownGrenades.removeAll { $0.id == id }
-            if flash { presentFlash(at: pos) } else { presentGrenadeBlast(at: pos) }
+            // A sword's cut (a mech swinging one, close by) is heard as the blade striking, not a grenade.
+            let sword = id == UInt16.max && !flash ? mechs.first { !$0.isAnvil && $0.swingT > 0.15
+                && length(float2($0.pos.x - pos.x, $0.pos.z - pos.z)) < Mech.swordReach + 4 } : nil
+            if flash {
+                presentFlash(at: pos)
+            } else if let m = sword {
+                presentGrenadeBlast(at: pos, heard: .mechStrike(pos, punch: false, own: m.pilot == you))
+            } else {
+                presentGrenadeBlast(at: pos)
+            }
             // A mech's rocket: the one that went off there stops being drawn (not a plasma bolt: `plasmaHit` says of those).
             if id == UInt16.max, let k = projectiles.indices.filter({ projectiles[$0].kind != .plasma })
                 .min(by: { length(projectiles[$0].pos - pos) < length(projectiles[$1].pos - pos) }),
                length(projectiles[k].pos - pos) < 12 {
                 projectiles.remove(at: k)
             }
-        case let .mechLanded(_, pos):
+        case let .mechLanded(id, pos):
             effects.addGrenadeBlast(at: pos + float3(0, 0.3, 0))
             onSound?(.explosion(pos))
+            onSound?(.mechLand(pos, kind: mechs.first { $0.id & 255 == Int(id) }?.kind ?? .standard, strength: 1, own: false))
             if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - pos) / 30)) }
         case let .rocket(kind, pos, vel, target):
             let k = Projectile.Kind(rawValue: kind) ?? .mechRocket
             projectiles.append(Projectile(kind: k, pos: pos, vel: vel, shooter: -1, mech: -1, life: k.life, target: target == 255 ? nil : Int(target)))
-            onSound?(.grenadePin)
+            if k == .mechRocket {
+                // Out of the pod of the mech nearest where it left (the player's own, heard as their own).
+                let from = mechs.filter { $0.landed }.min { length($0.shownPos - pos) < length($1.shownPos - pos) }
+                let own = from.map { $0.pilot != nil && $0.pilot == you && length($0.shownPos - pos) < 30 } ?? false
+                onSound?(.mechRocket(pos, own: own))
+            } else {
+                onSound?(.grenadePin)
+            }
             // Out of an ANVIL's shoulder box: its flash and smoke.
             if k == .mechRocket, mechs.contains(where: { $0.isAnvil && length($0.shownPos - pos) < 25 }), length(vel) > 1 {
                 effects.addRocketLaunch(at: pos, dir: normalize(vel))

@@ -114,6 +114,23 @@ enum GunfireTest {
         check("SYLVARA's jets are softer than a dash: about 6 dB as they hold it up, 3 dB as they light, for its pilot too",
               dashLoud - holdLoud > 4.5 && dashLoud - holdLoud < 8 && dashLoud - lightLoud > 2 && dashLoud - lightLoud < 4.5 && ownDash - ownHold > 4.5,
               String(format: "%.1f, %.1f and %.1f dB under", dashLoud - holdLoud, dashLoud - lightLoud, ownDash - ownHold))
+        // Held up, in the game they are a loop (`AudioSystem.setMechAmbience`) following the thrust: over 4.4 s no louder
+        // than those softer roars every 1.1 s were (the user found the jets too loud), and quieter gliding than lifting.
+        func held(thrust: Float, own: Bool) -> Double {
+            let jet = MechAmbience.Jet(id: 1, pos: own ? float3(0, 1.4, -2) : jetAt, own: own, thrust: thrust, fuel: 0.8, airspeed: 18)
+            let s = render(seconds: 4.4) { _, a in a.setMechAmbience(MechAmbience(jets: [jet]), dt: Float(frame)) }
+            return db(energy(s.l[...]) + energy(s.r[...]))
+        }
+        func pulsed(own: Bool) -> Double {
+            let s = render(seconds: 4.4) { f, a in if f % 66 == 3 { a.handle(.sylvaraJet(own ? .zero : jetAt, own: own, burst: false)) } }
+            return db(energy(s.l[...]) + energy(s.r[...]))
+        }
+        let lifting = held(thrust: 1, own: false), gliding = held(thrust: 0, own: false), ownLifting = held(thrust: 1, own: true)
+        let pulses = pulsed(own: false), ownPulses = pulsed(own: true)
+        check("SYLVARA's jets held are a loop no louder than they were pulsed, and quieter gliding",
+              lifting <= pulses + 0.5 && ownLifting <= ownPulses + 0.5 && gliding < lifting - 3,
+              String(format: "lifting %+.1f dB and its pilot's %+.1f dB against the pulses; gliding %.1f dB under lifting",
+                     lifting - pulses, ownLifting - ownPulses, lifting - gliding))
 
         // The FAL's full-power 7.62 against the 5.56s and the AK's 7.62 short: one shot each from 15 m, as heard. The FAL
         // has to be the heaviest: the most energy in its lows (under about 150 Hz), and the longest ring before it has

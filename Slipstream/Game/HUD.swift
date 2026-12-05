@@ -36,6 +36,7 @@ final class HUD {
     var mechHitWatch: (id: Int, health: Float)?
     var mechHitToneT: Float = 0
     var lockToneT: Float = 0
+    var targetedToneT: Float = 0
     /// Enemy mechs' armour bars, by mech (`HUDRoyale.drawMechBars`).
     var mechBars: [Int: MechBar] = [:]
     var wasAlive: [Bool] = []

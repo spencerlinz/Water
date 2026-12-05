@@ -1546,6 +1546,8 @@ final class GameView: MTKView, MTKViewDelegate {
         var ship: float3?
         if inRoyale, let r = game.royale, r.phase != .ended, r.shipT < 1 { ship = r.shipPos }
         audio.setDropship(aboard: aboard, ship: ship, dt: dt)
+        // The player's own mech humming, whining and turning under them, and SYLVARA's jets (`MechSounds.swift`).
+        audio.setMechAmbience(screen == .playing || screen == .paused ? game.mechAmbience(dt: dt) : MechAmbience(), dt: dt)
         // The menus and the lobby have music of their own.
         audio.setLobby(screen != .playing && screen != .paused)
         // Running water near the eye: riffles babbling, the spillway roaring.

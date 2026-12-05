@@ -1,4 +1,5 @@
 import AVFoundation
+import AudioToolbox
 import Foundation
 import simd
 
@@ -24,11 +25,59 @@ final class AudioSystem {
     /// How loud the panned layer is, against the world's own fall-off, and how much of the placed sound is kept.
     static let panShare: Float = 0.6
     static let placedShare: Float = 0.8
-    /// The mechs' own sounds (`Mech.swift`): the cannon's rounds and the dash's thrusters, placed and panned.
-    private var mechVoices: [AVAudioPlayerNode] = []
-    private var mechPan: [AVAudioPlayerNode] = []
-    private var nextMechVoice = 0
-    private var mechCannon: [AVAudioPCMBuffer] = []
+    /// The mechs' sounds (`Mech.swift`), each placed and panned, from voices of their own so a cannon's rounds don't
+    /// take everyone else's: long ones (a dash, a charge, a shot, a landing, a stroke), which never cut off a charge
+    /// still sounding if anything else can go; the cannons' rounds and the rockets; and their feet. The player's own
+    /// mech's feet and landings are in both ears, on voices of their own.
+    fileprivate struct MechVoice {
+        let node: AVAudioPlayerNode
+        let pan: AVAudioPlayerNode
+        var ends: Double = -10
+        var charge = false
+        /// How loud its last sound reached the listener (its volume and distance), to tell whether the next needs time
+        /// to settle (`startSettled`).
+        var gain: Float = 0
+    }
+    fileprivate var mechLong: [MechVoice] = []
+    fileprivate var mechGuns: [MechVoice] = []
+    fileprivate var mechFeet: [MechVoice] = []
+    fileprivate var nextMechGun = 0
+    fileprivate var nextMechFoot = 0
+    fileprivate var ownMech: [AVAudioPlayerNode] = []
+    fileprivate var ownMechGain: [Float] = Array(repeating: 0, count: 8)
+    fileprivate var ownMechEnds: [Double] = Array(repeating: -10, count: 8)
+    /// Each mech sound by how far off it is heard from (`MechBand`), a few takes of each.
+    fileprivate var mechBank: [String: [[AVAudioPCMBuffer]]] = [:]
+    /// Mech sounds on their way here at the speed of sound.
+    fileprivate var pendingMech: [(at: Double, play: () -> Void)] = []
+    /// The footfall take last played for each kind and foot, so the same one doesn't come twice running.
+    fileprivate var lastStep: [Int: Int] = [:]
+    /// The player's own mech, while they pilot one: where its hull is, so what sounds on it is heard in the cockpit.
+    fileprivate var ownHull: (pos: float3, radius: Float, height: Float)?
+    /// The cockpit's loops (`setMechAmbience`): its reactor, its servos and its cannon spinning (each pitched by a
+    /// varispeed), and the armour alarm; and the voices for SYLVARA's jets (the player's own first, in both ears; then
+    /// the two nearest others, placed): each a low roar, a high one (pitched) and the wind.
+    fileprivate var cockpitLoops: [AVAudioPlayerNode] = []
+    fileprivate var cockpitSpeed: [AVAudioUnitVarispeed] = []
+    fileprivate var cockpitLevels: [Float] = [0, 0, 0, 0]
+    fileprivate struct JetVoice {
+        let low: AVAudioPlayerNode
+        let high: AVAudioPlayerNode
+        let wind: AVAudioPlayerNode
+        let speed: AVAudioUnitVarispeed
+        let mix: AVAudioMixerNode
+        var id: Int?
+        var level: [Float] = [0, 0, 0]
+        var sputter: Float = 1
+        var sputterT: Float = 0
+    }
+    fileprivate var jetVoices: [JetVoice] = []
+    /// Nothing reaches the speakers over full scale, however much is going off at once: the limiter holds peaks at full
+    /// scale, and `master` takes them a decibel under.
+    private let limiter = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
+        componentType: kAudioUnitType_Effect, componentSubType: kAudioUnitSubType_PeakLimiter,
+        componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0))
+    private let master = AVAudioMixerNode()
     /// While the player fires, the world around them drops by this fraction, and comes back over `duckRecovery` seconds.
     var duckDepth: Float = 0.5
     private let duckRecovery: Float = 0.3
@@ -93,14 +142,21 @@ final class AudioSystem {
         }
         panVoices = (0..<AudioSystem.shotVoiceCount).map { _ in panNode() }
         spatialPan = spatial.map { _ in panNode() }
-        for _ in 0..<10 {
+        func mechVoice(_ algorithm: AVAudio3DMixingRenderingAlgorithm) -> MechVoice {
             let n = AVAudioPlayerNode()
             engine.attach(n)
             engine.connect(n, to: environment, format: format)
-            n.renderingAlgorithm = .HRTFHQ
-            n.reverbBlend = 0.12
-            mechVoices.append(n)
-            mechPan.append(panNode())
+            n.renderingAlgorithm = algorithm
+            return MechVoice(node: n, pan: panNode())
+        }
+        mechLong = (0..<10).map { _ in mechVoice(.HRTFHQ) }
+        mechGuns = (0..<10).map { _ in mechVoice(.HRTFHQ) }
+        mechFeet = (0..<6).map { _ in mechVoice(.HRTF) }
+        for _ in 0..<8 {
+            let n = AVAudioPlayerNode()
+            engine.attach(n)
+            engine.connect(n, to: out, format: format)
+            ownMech.append(n)
         }
         for _ in 0..<12 {
             let n = AVAudioPlayerNode()
@@ -108,16 +164,20 @@ final class AudioSystem {
             engine.connect(n, to: out, format: format)
             flat.append(n)
         }
-        // A rifle's tail outlasts the next few shots.
-        for _ in 0..<4 {
+        // A rifle's tail outlasts the next few shots (and a mech cannon's round the next five).
+        for _ in 0..<6 {
             let n = AVAudioPlayerNode()
             engine.attach(n)
             engine.connect(n, to: out, format: format)
             ownShots.append(n)
         }
+        engine.attach(limiter)
+        engine.attach(master)
+        connectLimiter()
         startEngine()
         // Plugging in headphones, say, stops the engine and every voice with it.
         NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            self?.connectLimiter()
             self?.startEngine()
         }
     }
@@ -144,7 +204,9 @@ final class AudioSystem {
             running = true
             // Voices play for as long as the engine runs, and are only ever given new sounds. See `start(_:_:)`.
             startLoops()
-            (spatial + flat + ownShots + loops + waterLoops + shipLoops + shotVoices.map(\.node) + panVoices + spatialPan + mechVoices + mechPan).forEach { $0.play() }
+            let mechNodes = (mechLong + mechGuns + mechFeet).flatMap { [$0.node, $0.pan] } + ownMech + cockpitLoops
+                + jetVoices.flatMap { [$0.low, $0.high, $0.wind] }
+            (spatial + flat + ownShots + loops + waterLoops + shipLoops + shotVoices.map(\.node) + panVoices + spatialPan + mechNodes).forEach { $0.play() }
         } catch {
             running = false
             print("audio disabled: \(error)")
@@ -182,6 +244,7 @@ final class AudioSystem {
         clock += Double(dt)
         hdrTop -= 15 * dt
         playDueShots()
+        playDueMech()
         if !announcerDue.isEmpty { sayDueLines() }
         if duck > 0 || deafness > 0 || wasDeaf {
             duck = Swift.max(0, duck - dt / duckRecovery)
@@ -214,18 +277,6 @@ final class AudioSystem {
         panned(spatialPan[k], b, from: p, volume: volume, reverb: n.reverbBlend)
     }
 
-    /// A mech's sound, placed and panned, from its own voices so a cannon's rounds don't take everyone else's.
-    private func playMech(_ b: AVAudioPCMBuffer, at p: float3, volume: Float) {
-        guard running else { return }
-        let k = nextMechVoice
-        nextMechVoice = (nextMechVoice + 1) % mechVoices.count
-        let n = mechVoices[k]
-        n.position = AVAudio3DPoint(x: p.x, y: p.y, z: p.z)
-        n.volume = volume * AudioSystem.placedShare
-        start(n, b)
-        panned(mechPan[k], b, from: p, volume: volume, reverb: n.reverbBlend)
-    }
-
     /// The panned layer of a sound placed at `p`: the same place, panned by the environment (equal power), as loud
     /// as the world's fall-off would have it.
     private func panned(_ node: AVAudioPlayerNode, _ b: AVAudioPCMBuffer, from p: float3, volume: Float, reverb: Float = 0) {
@@ -248,6 +299,7 @@ final class AudioSystem {
         let n = ownShots[nextOwnShot]
         nextOwnShot = (nextOwnShot + 1) % ownShots.count
         n.volume = ownShotVolume
+        n.pan = 0
         start(n, b)
         duck = 1
         environment.outputVolume = 1 - duckDepth
@@ -322,7 +374,8 @@ final class AudioSystem {
             let b = steps.randomElement()!
             if own { play2D(b, volume: AudioSystem.ownStepVolume) } else if inEarshot(pos, 25) { play3D(b, at: pos, volume: AudioSystem.otherStepVolume) }
         case let .impact(pos, metal):
-            if inEarshot(pos, 40) { play3D(buffers[metal ? "ping" : "tick"]!, at: pos, volume: 0.45) }
+            // On the player's own mech's hull: in the cockpit, not from where the camera is.
+            if metal && onOwnHull(pos) { playOwnMech(buffers["ping"]!, volume: AudioSystem.ownHullPing) } else if inEarshot(pos, 40) { play3D(buffers[metal ? "ping" : "tick"]!, at: pos, volume: 0.45) }
         case let .hit(pos):
             if inEarshot(pos, 60) { play3D(buffers["thud"]!, at: pos, volume: 0.7) }
         case let .hitConfirm(headshot):
@@ -387,7 +440,7 @@ final class AudioSystem {
         case let .plasma(pos, own):
             if own { play2D(buffers["plasma"]!, volume: 0.6) } else if inEarshot(pos, 320) { play3D(buffers["plasma"]!, at: pos, volume: 1.0) }
         case let .plasmaHit(pos):
-            if inEarshot(pos, 160) { play3D(buffers["plasmaHit"]!, at: pos, volume: 0.85) }
+            if onOwnHull(pos) { playOwnMech(buffers["plasmaHit"]!, volume: AudioSystem.ownHullPlasma) } else if inEarshot(pos, 160) { play3D(buffers["plasmaHit"]!, at: pos, volume: 0.85) }
         case let .katana(kind, pos, own):
             switch kind {
             case .deflect:
@@ -399,17 +452,17 @@ final class AudioSystem {
                 if own { play2D(b, volume: kind == .draw ? 0.45 : 0.55) } else if inEarshot(pos, 45) { play3D(b, at: pos + float3(0, 1.2, 0), volume: 0.8) }
             }
         case let .mechDash(pos, own):
-            if own { play2D(buffers["mechDash"]!, volume: 0.7) } else if inEarshot(pos, 400) { playMech(buffers["mechDash"]!, at: pos, volume: 1.0) }
+            if own { playOwnMech(buffers["mechDash"]!, volume: 0.7) } else { placeMech("mechDash", at: pos, volume: 1.0, pool: .long, range: 400) }
         case let .sylvaraJet(pos, own, burst):
-            // About 6 dB under a dash while they hold it up, 3 dB as they light: heard all match long, they mustn't tire.
-            if own { play2D(buffers["mechDash"]!, volume: burst ? 0.5 : 0.35) } else if inEarshot(pos, 400) { playMech(buffers["mechDash"]!, at: pos, volume: burst ? 0.7 : 0.5) }
+            // Lighting (a takeoff, a roll): about 3 dB under a dash. Their roar as they hold it up is a loop
+            // (`setMechAmbience`); held as a one-off (`burst` false), about 6 dB under. Heard all match long, they mustn't tire.
+            let name = burst ? "jetIgnite" : "mechDash"
+            if own { playOwnMech(buffers[name]!, volume: burst ? 0.5 : 0.35) } else { placeMech(name, at: pos, volume: burst ? 0.7 : 0.5, pool: .long, range: 400) }
         case let .mechCannon(pos, own):
-            guard !mechCannon.isEmpty else { return }
-            let b = mechCannon[Int.random(in: 0..<mechCannon.count)]
-            // In the cockpit: ahead and a little right, where the cannon is on its arm.
-            if own { playMech(b, at: listener + listenerForward * 2 + listenerRight * 0.6, volume: 0.55) } else if inEarshot(pos, 700) { playMech(b, at: pos, volume: 1.0) }
+            // The pilot's own: on the voices of their own gunfire, a little to the right where the cannon is.
+            if own, let b = mechBank["cannon"]?[0].randomElement() { playOwnCannon(b) } else if !own { placeMech("cannon", at: pos, volume: 1.0, pool: .guns, range: 700) }
         case let .vent(pos):
-            if inEarshot(pos, 120) { play3D(buffers["vent"]!, at: pos, volume: 0.9) }
+            if onOwnHull(pos) { playOwnMech(buffers["vent"]!, volume: AudioSystem.ownHullVent) } else if inEarshot(pos, 120) { play3D(buffers["vent"]!, at: pos, volume: 0.9) }
         case let .wallPing(pos):
             if inEarshot(pos, 150) { play3D(buffers["wallPing"]!, at: pos, volume: 0.8) }
         case let .jetPass(pos):
@@ -421,16 +474,39 @@ final class AudioSystem {
             if near > 0 { play2D(buffers["megaboom"]!, volume: 0.75 * near) }
         case let .announce(line):
             announce(line.rawValue)
-        case let .mechHit(low):
-            play2D(buffers["mechHit"]!, volume: 0.7)
-            if low { play2D(buffers["mechLow"]!, volume: 0.35) }
+        case let .mechHit(damage, _):
+            // A rattle of small arms, a clang (a round, a bolt), or a heavy blow (a rocket, a sword); the armour alarm is
+            // a loop of its own (`setMechAmbience`).
+            let tier = damage >= 400 ? 2 : damage >= 50 ? 1 : 0
+            if let b = mechBank["hullHit\(tier)"]?[0].randomElement() { playOwnMech(b, volume: AudioSystem.hullHitVolume[tier]) }
+        case .mechTargeted:
+            playOwnMech(buffers["mechTargeted"]!, volume: 0.32)
+        case let .mechStep(pos, kind, foot, strength, own):
+            mechStep(at: pos, kind: kind, foot: foot, strength: strength, own: own)
+        case let .mechLand(pos, kind, strength, own):
+            let name = "land\(kind.rawValue)"
+            let v = 0.35 + 0.65 * saturate(strength)
+            if own, let b = mechBank[name]?[0].randomElement() { playOwnMech(b, volume: AudioSystem.ownLandVolume * v) } else if !own {
+                placeMech(name, at: pos + float3(0, 0.5, 0), volume: v, pool: .long, range: 600)
+            }
+        case let .mechRocket(pos, own):
+            if own { playOwnMech(buffers["mechRocket"]!, volume: AudioSystem.ownRocketVolume) } else { placeMech("mechRocket", at: pos, volume: 1.0, pool: .guns, range: 500) }
+        case let .mechSwing(pos, own):
+            if own { playOwnMech(buffers["mechSwing"]!, volume: 0.55) } else { placeMech("mechSwing", at: pos, volume: 1.0, pool: .long, range: 250) }
+        case let .mechStrike(pos, punch, own):
+            let name = punch ? "mechPunch" : "mechSword"
+            if own { playOwnMech(buffers[name]!, volume: 0.7) } else { placeMech(name, at: pos, volume: 1.0, pool: .long, range: 700) }
+        case .mechBoard:
+            playOwnMech(buffers["mechBoard"]!, volume: 0.42)
+        case .mechLeave:
+            playOwnMech(buffers["mechLeave"]!, volume: 0.42)
         case let .lockTone(locked):
             play2D(buffers[locked ? "locked" : "locking"]!, volume: 0.4)
         case let .sniperCharge(pos, own):
             // Heard a long way off: it is the warning.
-            if own { play2D(buffers["sniperCharge"]!, volume: 0.45) } else if inEarshot(pos, 450) { playMech(buffers["sniperCharge"]!, at: pos, volume: 1.0) }
+            if own { playOwnMech(buffers["sniperCharge"]!, volume: 0.45) } else { placeMech("sniperCharge", at: pos, volume: 1.0, pool: .long, range: 450, charge: true) }
         case let .sniperShot(pos, own):
-            if own { play2D(buffers["sniperShot"]!, volume: 0.75) } else if inEarshot(pos, 900) { playMech(buffers["sniperShot"]!, at: pos, volume: 1.0) }
+            if own { playOwnMech(buffers["sniperShot"]!, volume: 0.75) } else { placeMech("sniperShot", at: pos, volume: 1.0, pool: .long, range: 900) }
         case let .move(kind, pos, own):
             let (name, volume, range): (String, Float, Float) = {
                 switch kind {
@@ -868,6 +944,7 @@ final class AudioSystem {
             outside.scheduleBuffer(b, at: nil, options: .loops, completionHandler: nil)
             shipLoops = [inside, outside]
         }
+        startMechLoops()
         guard loops.isEmpty else { return }
         for name in ["m.wind", "m.zipwhine", "m.scrape"] {
             guard let b = buffers[name] else { continue }
@@ -964,7 +1041,8 @@ final class AudioSystem {
         return b
     }
 
-    /// The mechs': the dash's thrusters and the cannon's rounds (picked by ear from a few made to sample).
+    /// The mechs': the dash's thrusters (picked by ear from a few made to sample), and the katana; the rest of the mechs'
+    /// sounds are made in `buildMechBanks`.
     private func buildMechSounds() {
         func coef(_ hz: Double) -> Float { Float(1 - exp(-2 * .pi * hz / AudioSystem.sampleRate)) }
         func env(_ t: Double, _ attack: Double, _ decay: Double) -> Float { Float(Swift.min(t / attack, 1) * exp(-Swift.max(t - attack, 0) * decay)) }
@@ -987,27 +1065,6 @@ final class AudioSystem {
             return soft(crack + roar + rumble + thump, 1.6)
         }, peak: 0.85)
 
-        // The cannon ("pulse cannon", deeper): a hard chirp dropping like a stone to a low growl, a deep thump with a
-        // sub under it, the body of the blast, and a quick electric fizz. Three takes, so a burst isn't one sound
-        // repeated.
-        func pulse(top: Double, floor: Double, thumpFrom: Double, thumpTo: Double, sub: Double, subAmount: Float, chirpAmount: Float,
-                   length: Double) -> AVAudioPCMBuffer {
-            var chirpPh: Double = 0, thumpPh: Double = 0, hpS: Float = 0, fizzLP: Float = 0, bodyLP: Float = 0
-            return normalized(make(length) { t, _ in
-                let n = Float.random(in: -1...1)
-                chirpPh += 2 * .pi * (floor + top * exp(-t * 42)) / AudioSystem.sampleRate
-                let chirp = Float(tanh(sin(chirpPh) * 3) * exp(-t * 14)) * chirpAmount
-                thumpPh += 2 * .pi * (thumpTo + (thumpFrom - thumpTo) * exp(-t * 22)) / AudioSystem.sampleRate
-                let thump = Float(sin(thumpPh)) * env(t, 0.001, 14) * 1.15
-                hpS += (n - hpS) * coef(2500)
-                fizzLP += ((n - hpS) - fizzLP) * coef(7000)
-                let fizz = fizzLP * env(t, 0.0008, 55) * 0.35
-                let low = Float(sin(2 * .pi * sub * t)) * env(t, 0.004, 9) * subAmount
-                bodyLP += (n - bodyLP) * coef(450)
-                let body = bodyLP * env(t, 0.002, 20) * 0.5
-                return soft(chirp + thump + fizz + low + body, 1.7)
-            }, peak: 0.8)
-        }
         // The katana: drawn, a bright ring of steel off the guard and the laser's hum coming up under it; a cut, a
         // quick rush of air past the blade, a low hum of the laser riding it, and a faint fizz.
         var drawPh: Double = 0, humPh: Double = 0
@@ -1051,9 +1108,7 @@ final class AudioSystem {
             return soft(click + ring + whine, 1.5)
         }, peak: 0.75)
 
-        mechCannon = (0..<3).map { _ in
-            pulse(top: 1100, floor: 110, thumpFrom: 75, thumpTo: 34, sub: 42, subAmount: 0.6, chirpAmount: 0.42, length: 0.5)
-        }
+        buildMechBanks()
     }
 
     private func buildSounds() {
@@ -1108,20 +1163,6 @@ final class AudioSystem {
             let n = Float.random(in: -1...1)
             lp2 += (n - lp2) * 0.1
             return lp2 * 2.5 * Float(exp(-t * 40)) + Float(sin(2 * .pi * 110 * t) * exp(-t * 30)) * 0.5
-        }
-        // The pilot's own mech hit: a heavy blow on the hull and the plate ringing after it; and, with its armour low,
-        // two short alarm tones.
-        var hlp: Float = 0
-        buffers["mechHit"] = make(0.45) { t, _ in
-            let n = Float.random(in: -1...1)
-            hlp += (n - hlp) * 0.18
-            let blow = hlp * 2.2 * Float(exp(-t * 55)) + Float(sin(2 * .pi * 58 * t) * exp(-t * 14)) * 0.8
-            let ring = Float(sin(2 * .pi * 830 * t) * 0.18 + sin(2 * .pi * 1390 * t) * 0.1) * Float(exp(-t * 9))
-            return blow + ring
-        }
-        buffers["mechLow"] = make(0.42) { t, _ in
-            let on = (t > 0.18 && t < 0.3) || t < 0.12
-            return on ? (sin(2 * .pi * 990 * t) > 0 ? Float(0.32) : -0.32) : 0
         }
         // A rocket locking on: a short tone over and over; locked, a higher, harder one.
         buffers["locking"] = make(0.07) { t, _ in Float(sin(2 * .pi * 1250 * t)) * 0.4 * Float(exp(-t * 20)) }
@@ -1580,6 +1621,769 @@ final class AudioSystem {
             let n = Float.random(in: -1...1)
             scrape += (n - scrape) * 0.22
             return scrape * Float(0.8 + 0.2 * sin(2 * .pi * 11 * t)) * 1.1
+        }
+    }
+}
+
+// MARK: - mechs
+
+extension AudioSystem {
+    /// How far off a mech sound is heard from: close, in full; a way off, dulled, its highs gone; far off, only its
+    /// low end. Each band has takes of its own (`mechBank`).
+    fileprivate enum MechBand: Int { case near, mid, far }
+    fileprivate enum MechPool { case long, guns, feet }
+    fileprivate static func mechBand(_ d: Float) -> MechBand { d < 60 ? .near : d < 200 ? .mid : .far }
+    /// Some reverb close, little a way off, none far: it has no direction and doesn't fall away with distance as the
+    /// sound does (at 0.12 everywhere, a dash 200 m off was as loud as one 60 m off, and from nowhere in particular).
+    fileprivate static let mechReverb: [Float] = [0.1, 0.025, 0]
+
+    // How loud, set by ear and measured (`--mech-sound-report`): the player's own mech's feet about -22 dBFS (its
+    // loudest 300 ms) walking; another's at 15 m about as loud as its cannon's round there.
+    static let ownMechStepVolume: Float = 0.6
+    static let otherMechStepVolume: Float = 1.0
+    static let ownLandVolume: Float = 0.6
+    static let ownRocketVolume: Float = 0.4
+    static let ownCannonVolume: Float = 0.5
+    /// In the cockpit: a small-arms rattle, a round's clang and a heavy blow on the hull (about 4 dB under the one
+    /// sound they had before); and what sounds on its hull.
+    static let hullHitVolume: [Float] = [0.32, 0.6, 0.72]
+    static let ownHullPing: Float = 0.15
+    static let ownHullPlasma: Float = 0.45
+    static let ownHullVent: Float = 0.4
+    /// The cockpit's loops at full: reactor, servos, cannon spinning, armour alarm.
+    static let cockpitVolume: [Float] = [0.12, 0.16, 0.22, 0.12]
+    /// SYLVARA's jets held: the player's own and another's, under main's pulses of a dash (0.35 and 0.5) on average.
+    static let ownJetVolume: Float = 0.2
+    static let otherJetVolume: Float = 0.42
+
+    /// A mech's sound from `p`, from its own pool of voices: heard after the time sound takes to get here, as dulled
+    /// as the distance leaves it, a take at random (or `take`), pitched by `rate`. `charge`: one not to be cut off.
+    fileprivate func placeMech(_ name: String, at p: float3, volume: Float, pool: MechPool, range: Float,
+                               take: Int? = nil, rate: Float = 1, charge: Bool = false) {
+        guard running, let bank = mechBank[name] else { return }
+        let d = length(p - listener)
+        guard d < range else { return }
+        let band = AudioSystem.mechBand(d)
+        let takes = bank[band.rawValue]
+        guard !takes.isEmpty else { return }
+        let k = take.map { $0 % takes.count } ?? Int.random(in: 0..<takes.count)
+        let b = rate == 1 ? takes[k] : varied(takes[k], rate: rate)
+        let play: () -> Void = { [weak self] in self?.startMech(b, at: p, volume: volume, pool: pool, band: band, charge: charge) }
+        if d < 20 { play() } else { pendingMech.append((clock + Double(d / AudioSystem.speedOfSound), play)) }
+    }
+
+    fileprivate func playDueMech() {
+        guard !pendingMech.isEmpty else { return }
+        let now = clock + 0.004
+        let due = pendingMech.filter { $0.at <= now }
+        guard !due.isEmpty else { return }
+        pendingMech.removeAll { $0.at <= now }
+        for d in due { d.play() }
+    }
+
+    private func startMech(_ b: AVAudioPCMBuffer, at p: float3, volume: Float, pool: MechPool, band: MechBand, charge: Bool) {
+        func use(_ v: inout MechVoice) {
+            let d = Swift.max(length(p - listener), 3)
+            let gain = volume * 3 / (3 + 1.1 * (d - 3))
+            let settle = AudioSystem.unsettled(v.gain, gain)
+            v.node.position = AVAudio3DPoint(x: p.x, y: p.y, z: p.z)
+            v.node.reverbBlend = AudioSystem.mechReverb[band.rawValue]
+            v.node.volume = volume * AudioSystem.placedShare
+            v.pan.position = v.node.position
+            v.pan.reverbBlend = v.node.reverbBlend
+            v.pan.volume = volume * AudioSystem.panShare
+            startSettled(v.node, b, settle)
+            startSettled(v.pan, b, settle)
+            v.ends = clock + Double(b.frameLength) / AudioSystem.sampleRate + (settle ? AudioSystem.settleTime : 0)
+            v.charge = charge
+            v.gain = gain
+        }
+        switch pool {
+        case .long:
+            // A free voice; else the one with least left to play, a charge still sounding only if all of them are.
+            var k = mechLong.indices.first { mechLong[$0].ends <= clock }
+            if k == nil {
+                k = mechLong.indices.min { a, c in
+                    let x = mechLong[a], y = mechLong[c]
+                    if x.charge != y.charge { return !x.charge }
+                    return x.ends < y.ends
+                }
+            }
+            if let k { use(&mechLong[k]) }
+        case .guns:
+            use(&mechGuns[nextMechGun])
+            nextMechGun = (nextMechGun + 1) % mechGuns.count
+        case .feet:
+            use(&mechFeet[nextMechFoot])
+            nextMechFoot = (nextMechFoot + 1) % mechFeet.count
+        }
+    }
+
+    /// The same sound a little higher or lower (`rate` over 1 higher, and shorter).
+    fileprivate func varied(_ b: AVAudioPCMBuffer, rate: Float) -> AVAudioPCMBuffer {
+        let n = Int(b.frameLength)
+        let m = Swift.max(1, Int(Float(n) / rate))
+        let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(m))!
+        out.frameLength = AVAudioFrameCount(m)
+        let s = b.floatChannelData![0], d = out.floatChannelData![0]
+        for i in 0..<m {
+            let x = Float(i) * rate
+            let j = Swift.min(Int(x), n - 1)
+            let f = x - Float(j)
+            let a = s[j], c = s[Swift.min(j + 1, n - 1)]
+            d[i] = a + (c - a) * f
+        }
+        return out
+    }
+
+    /// One of the player's own mech's sounds, in both ears: on a voice that has finished, else the one nearest done.
+    fileprivate func playOwnMech(_ b: AVAudioPCMBuffer, volume: Float) {
+        guard running, !ownMech.isEmpty else { return }
+        let k = ownMechEnds.indices.first { ownMechEnds[$0] <= clock } ?? ownMechEnds.indices.min { ownMechEnds[$0] < ownMechEnds[$1] }!
+        let settle = AudioSystem.unsettled(ownMechGain[k], volume)
+        ownMech[k].volume = volume
+        ownMechGain[k] = volume
+        ownMechEnds[k] = clock + Double(b.frameLength) / AudioSystem.sampleRate + (settle ? AudioSystem.settleTime : 0)
+        startSettled(ownMech[k], b, settle)
+    }
+
+    /// The mixer eases a voice to a new volume or place over about 12 ms rather than at once, so a quiet sound on a
+    /// voice last used for a loud one (or one far off, for one close by) starts with a click as loud as that one was.
+    /// Changed by more than this, the sound waits until it has settled (`settleTime`).
+    fileprivate static func unsettled(_ was: Float, _ now: Float) -> Bool {
+        guard was > 1e-4 && now > 1e-4 else { return was > 1e-4 }
+        return abs(20 * log10(now / was)) > 2
+    }
+    fileprivate static let settleFrames: AVAudioFramePosition = 1152
+    fileprivate static var settleTime: Double { Double(settleFrames) / AudioSystem.sampleRate }
+
+    /// `b` on `node` now, or once its new volume and place have settled.
+    fileprivate func startSettled(_ node: AVAudioPlayerNode, _ b: AVAudioPCMBuffer, _ settle: Bool) {
+        guard settle, let nt = node.lastRenderTime, nt.isSampleTimeValid, let pt = node.playerTime(forNodeTime: nt) else {
+            start(node, b)
+            return
+        }
+        let at = AVAudioTime(sampleTime: pt.sampleTime + AudioSystem.settleFrames, atRate: pt.sampleRate)
+        node.scheduleBuffer(b, at: at, options: .interrupts, completionHandler: nil)
+    }
+
+    /// The pilot's own cannon: on the voices of their own gunfire (nothing else takes them), a little to the right where
+    /// the cannon is on its arm. It doesn't hush the world as a rifle does: they fire it for seconds at a time.
+    fileprivate func playOwnCannon(_ b: AVAudioPCMBuffer) {
+        guard running else { return }
+        let n = ownShots[nextOwnShot]
+        nextOwnShot = (nextOwnShot + 1) % ownShots.count
+        n.volume = AudioSystem.ownCannonVolume
+        n.pan = 0.2
+        start(n, b)
+    }
+
+    /// Whether something sounds on the player's own mech (its vents, a bolt or bullets on its hull).
+    fileprivate func onOwnHull(_ p: float3) -> Bool {
+        guard let h = ownHull else { return false }
+        let across = length(float2(p.x - h.pos.x, p.z - h.pos.z))
+        return across < h.radius * 1.8 + 1 && p.y > h.pos.y - 1 && p.y < h.pos.y + h.height + 2
+    }
+
+    /// A footfall: its foot's own takes (each foot alternate ones, never the same twice running), a little higher or
+    /// lower and louder or softer each time, as hard as it is going.
+    fileprivate func mechStep(at p: float3, kind: Mech.Kind, foot: Int, strength: Float, own: Bool) {
+        let name = "step\(kind.rawValue)"
+        guard let takes = mechBank[name]?[0], takes.count >= 6 else { return }
+        let key = Int(kind.rawValue) * 2 + foot
+        var k = 2 * Int.random(in: 0..<3) + foot
+        if k == lastStep[key] { k = (k + 2) % 6 }
+        lastStep[key] = k
+        let rate = Float.random(in: 0.96...1.04)
+        let gain = pow(10, Float.random(in: -1.5...1.5) / 20) * simd_clamp(strength, 0.3, 1.25)
+        if own {
+            playOwnMech(varied(takes[k], rate: rate), volume: AudioSystem.ownMechStepVolume * gain)
+        } else {
+            placeMech(name, at: p + float3(0, 0.5, 0), volume: AudioSystem.otherMechStepVolume * gain, pool: .feet, range: 350, take: k, rate: rate)
+        }
+    }
+
+    /// Every frame: the player's own mech (its reactor humming as it powers up, its servos whining as it turns, its
+    /// cannon spinning, its armour alarm), and SYLVARA's jets in the air (the player's own in both ears, the two nearest
+    /// others where they are): a low roar and a high one as they push, pitched by how hard and how much fuel is left,
+    /// sputtering on the last of it; and the wind gliding.
+    func setMechAmbience(_ a: MechAmbience, dt: Float) {
+        guard running else { return }
+        ownHull = a.cockpit.map { ($0.pos, $0.radius, $0.height) }
+        if cockpitLoops.count == 4 && cockpitSpeed.count == 2 {
+            let c = a.cockpit
+            let power: Float = c.map { saturate($0.power) } ?? 0
+            let reactor: Float = c == nil ? 0 : 0.3 + 0.7 * power
+            let servo: Float = c.map { saturate($0.turn / 1.6) * power } ?? 0
+            let spin: Float = c.map { pow(saturate($0.spin), 0.8) } ?? 0
+            let alarm: Float = c.map { $0.low ? 1 : 0 } ?? 0
+            let targets = [reactor, servo, spin, alarm]
+            let rise: [Float] = [3, 14, 25, 10], fall: [Float] = [1.5, 6, 25, 4]
+            for i in 0..<4 {
+                let rate = targets[i] > cockpitLevels[i] ? rise[i] : fall[i]
+                cockpitLevels[i] += (targets[i] - cockpitLevels[i]) * Swift.min(1, rate * dt)
+                cockpitLoops[i].volume = cockpitLevels[i] * AudioSystem.cockpitVolume[i]
+            }
+            cockpitSpeed[0].rate = 0.8 + 0.5 * saturate((c?.turn ?? 0) / 2.5)
+            cockpitSpeed[1].rate = 0.45 + 0.7 * saturate(c?.spin ?? 0)
+        }
+        guard jetVoices.count == 3 else { return }
+        // The player's own in the first voice; each of the others keeps the mech it had while it is still near enough.
+        var others = a.jets.filter { !$0.own && length($0.pos - listener) < 450 }
+            .sorted { length($0.pos - listener) < length($1.pos - listener) }
+        others = Array(others.prefix(2))
+        var assigned: [MechAmbience.Jet?] = [a.jets.first { $0.own }, nil, nil]
+        for i in 1...2 {
+            if let id = jetVoices[i].id, let k = others.firstIndex(where: { $0.id == id }) { assigned[i] = others.remove(at: k) }
+        }
+        for i in 1...2 where assigned[i] == nil && !others.isEmpty { assigned[i] = others.removeFirst() }
+        for i in 0..<3 {
+            var v = jetVoices[i]
+            let j = assigned[i]
+            if j?.id != v.id { v.level = [0, 0, 0] }
+            v.id = j?.id
+            let thrust: Float = j?.thrust ?? 0
+            let fuel: Float = j?.fuel ?? 1
+            let low = saturate(fuel / 0.3)
+            // On the last of its fuel the jets cough and catch.
+            v.sputterT -= dt
+            if v.sputterT <= 0 {
+                v.sputterT = Float.random(in: 0.05...0.13)
+                let coughing = j != nil && thrust > 0.5 && fuel < 0.15
+                v.sputter = coughing && Float.random(in: 0...1) < 0.4 ? 0.15 : 1
+            }
+            var targets: [Float] = [0, 0, 0]
+            if let j {
+                targets[0] = (0.4 + 0.6 * thrust) * (0.6 + 0.4 * low)
+                targets[1] = thrust * (0.5 + 0.5 * low)
+                targets[2] = saturate((j.airspeed - 6) / 20) * (1 - 0.6 * thrust)
+            }
+            for k in 0..<3 {
+                let rate: Float = targets[k] > v.level[k] ? 8 : 3
+                v.level[k] += (targets[k] - v.level[k]) * Swift.min(1, rate * dt)
+            }
+            let base = i == 0 ? AudioSystem.ownJetVolume : AudioSystem.otherJetVolume
+            v.low.volume = v.level[0] * base * v.sputter
+            v.high.volume = v.level[1] * base * 0.8 * v.sputter
+            v.wind.volume = v.level[2] * base * 0.7
+            v.speed.rate = 0.85 + 0.2 * thrust - 0.12 * (1 - low)
+            if i > 0, let p = j?.pos {
+                v.mix.position = AVAudio3DPoint(x: p.x, y: p.y, z: p.z)
+                let d = length(p - listener)
+                v.mix.reverbBlend = d < 40 ? 0.08 : d < 150 ? 0.02 : 0
+            }
+            jetVoices[i] = v
+        }
+    }
+
+    /// The cockpit's loops and the jets' voices: made once the sounds are, each playing silently until wanted.
+    fileprivate func startMechLoops() {
+        guard cockpitLoops.isEmpty else { return }
+        for (i, name) in ["c.reactor", "c.servo", "c.spin", "c.alarm"].enumerated() {
+            guard let b = buffers[name] else { return }
+            let n = AVAudioPlayerNode()
+            engine.attach(n)
+            if i == 1 || i == 2 {
+                let v = AVAudioUnitVarispeed()
+                engine.attach(v)
+                engine.connect(n, to: v, format: format)
+                engine.connect(v, to: engine.mainMixerNode, format: format)
+                cockpitSpeed.append(v)
+            } else {
+                engine.connect(n, to: engine.mainMixerNode, format: format)
+            }
+            n.volume = 0
+            n.scheduleBuffer(b, at: nil, options: .loops, completionHandler: nil)
+            cockpitLoops.append(n)
+        }
+        guard let lowB = buffers["j.low"], let highB = buffers["j.high"], let windB = buffers["m.wind"] else { return }
+        for i in 0..<3 {
+            let mix = AVAudioMixerNode()
+            let speed = AVAudioUnitVarispeed()
+            engine.attach(mix)
+            engine.attach(speed)
+            if i == 0 {
+                engine.connect(mix, to: engine.mainMixerNode, format: format)
+            } else {
+                engine.connect(mix, to: environment, format: format)
+                mix.renderingAlgorithm = .HRTFHQ
+            }
+            let players = [lowB, highB, windB].map { b -> AVAudioPlayerNode in
+                let n = AVAudioPlayerNode()
+                engine.attach(n)
+                n.volume = 0
+                return n
+            }
+            engine.connect(players[0], to: mix, fromBus: 0, toBus: mix.nextAvailableInputBus, format: format)
+            engine.connect(players[1], to: speed, format: format)
+            engine.connect(speed, to: mix, fromBus: 0, toBus: mix.nextAvailableInputBus, format: format)
+            engine.connect(players[2], to: mix, fromBus: 0, toBus: mix.nextAvailableInputBus, format: format)
+            for (n, b) in zip(players, [lowB, highB, windB]) { n.scheduleBuffer(b, at: nil, options: .loops, completionHandler: nil) }
+            jetVoices.append(JetVoice(low: players[0], high: players[1], wind: players[2], speed: speed, mix: mix))
+        }
+    }
+
+    /// The limiter between everything and the speakers (again after the output changes, a different device's format).
+    fileprivate func connectLimiter() {
+        let out: AVAudioFormat
+        if offline {
+            out = engine.manualRenderingFormat
+        } else {
+            let hw = engine.outputNode.outputFormat(forBus: 0)
+            guard hw.sampleRate > 0, hw.channelCount > 0,
+                  let f = AVAudioFormat(standardFormatWithSampleRate: hw.sampleRate, channels: hw.channelCount) else { return }
+            out = f
+        }
+        engine.disconnectNodeOutput(engine.mainMixerNode)
+        engine.disconnectNodeOutput(limiter)
+        engine.disconnectNodeOutput(master)
+        engine.connect(engine.mainMixerNode, to: limiter, format: out)
+        engine.connect(limiter, to: master, format: out)
+        engine.connect(master, to: engine.outputNode, format: out)
+        // Fast enough for a blast's first crack. It holds peaks at full scale; then a decibel under that.
+        AudioUnitSetParameter(limiter.audioUnit, kLimiterParam_AttackTime, kAudioUnitScope_Global, 0, 0.002, 0)
+        AudioUnitSetParameter(limiter.audioUnit, kLimiterParam_DecayTime, kAudioUnitScope_Global, 0, 0.04, 0)
+        AudioUnitSetParameter(limiter.audioUnit, kLimiterParam_PreGain, kAudioUnitScope_Global, 0, 0, 0)
+        master.outputVolume = pow(10, -1.0 / 20)
+    }
+
+    // MARK: making them
+
+    fileprivate static func coef(_ hz: Double) -> Float { Float(1 - exp(-2 * .pi * hz / AudioSystem.sampleRate)) }
+    fileprivate static func env(_ t: Double, _ attack: Double, _ decay: Double) -> Float {
+        Float(Swift.min(t / attack, 1) * exp(-Swift.max(t - attack, 0) * decay))
+    }
+    fileprivate static func soft(_ x: Float, _ drive: Float) -> Float { tanh(x * drive) / tanh(drive) }
+
+    /// A buffer from samples, its tail faded so it doesn't click.
+    fileprivate func pcm(_ samples: [Float]) -> AVAudioPCMBuffer {
+        let n = samples.count
+        let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(Swift.max(n, 1)))!
+        b.frameLength = AVAudioFrameCount(n)
+        let d = b.floatChannelData![0]
+        for i in 0..<n { d[i] = samples[i] }
+        let fade = Swift.min(800, n)
+        for i in 0..<fade { d[n - 1 - i] *= Float(i) / Float(fade) }
+        return b
+    }
+
+    fileprivate func energy(_ b: AVAudioPCMBuffer) -> Float {
+        let d = b.floatChannelData![0]
+        var e: Float = 0
+        for i in 0..<Int(b.frameLength) { e += d[i] * d[i] }
+        return e
+    }
+
+    /// `b` scaled to carry as much sound in all as `reference` does (times `k` in level).
+    fileprivate func matched(_ b: AVAudioPCMBuffer, to reference: AVAudioPCMBuffer, by k: Float = 1) -> AVAudioPCMBuffer {
+        let e = energy(b)
+        guard e > 0 else { return b }
+        let g = k * (energy(reference) / e).squareRoot()
+        let d = b.floatChannelData![0]
+        for i in 0..<Int(b.frameLength) { d[i] *= g }
+        return b
+    }
+
+    /// A sound as heard from a way off: through two poles at `cutoff`, and with its echo off the buildings, if `echo`.
+    fileprivate func dulled(_ b: AVAudioPCMBuffer, cutoff: Double, echo: Float = 0) -> AVAudioPCMBuffer {
+        let n = Int(b.frameLength), s = b.floatChannelData![0]
+        let echoAt = Int(Double.random(in: 0.12...0.2) * AudioSystem.sampleRate)
+        let total = n + (echo > 0 ? echoAt : 0)
+        var out = [Float](repeating: 0, count: total)
+        let k = AudioSystem.coef(cutoff)
+        var a: Float = 0, c: Float = 0
+        for i in 0..<total {
+            let x: Float = i < n ? s[i] : 0
+            a += (x - a) * k
+            c += (a - c) * k
+            out[i] += c
+            if echo > 0 && i + echoAt < total { out[i + echoAt] += c * echo }
+        }
+        return pcm(out)
+    }
+
+    /// One mech's footfall, or (`landing`) coming down onto both feet from a height. A deep thud as the weight goes
+    /// down, the plate of the foot ringing, grit crunching under it and a rumble through the ground, then the
+    /// hydraulics taking the weight. Three ways: whole (close by), its thud and rumble (a way off), its sub alone.
+    fileprivate struct FootVoice {
+        var thudFrom: Double, thudTo: Double, thudDecay: Double
+        var partials: [Double], ringDecay: Double, ring: Float
+        var hissLow: Double, hissHigh: Double, hiss: Float
+        var debris: Float
+        var rumbleHz: Double, rumble: Float, rumbleDecay: Double
+        var length: Double
+    }
+
+    fileprivate func footfall(_ v: FootVoice, landing: Bool) -> [AVAudioPCMBuffer] {
+        let sr = AudioSystem.sampleRate
+        let length = landing ? v.length + 0.9 : v.length
+        let n = Int(length * sr)
+        var full = [Float](repeating: 0, count: n), mid = full, far = full
+        let pitch = Double.random(in: 0.94...1.06)
+        let amps = v.partials.map { _ in Float.random(in: 0.6...1.4) }
+        let phases = v.partials.map { _ in Double.random(in: 0...(2 * .pi)) }
+        let hissAt = landing ? Double.random(in: 0.28...0.36) : Double.random(in: 0.08...0.14)
+        let second = Double.random(in: 0.05...0.08)
+        let cRumble = AudioSystem.coef(v.rumbleHz), cHi = AudioSystem.coef(v.hissHigh), cLo = AudioSystem.coef(v.hissLow)
+        let cD1 = AudioSystem.coef(1400), cD2 = AudioSystem.coef(250), cSub = AudioSystem.coef(110), cDeb = AudioSystem.coef(400)
+        var ph1 = 0.0, ph2 = 0.0
+        var r1: Float = 0, r2: Float = 0, d1: Float = 0, d2: Float = 0, h1: Float = 0, h2: Float = 0
+        var s1: Float = 0, s2: Float = 0, db: Float = 0
+        let rumbleDecay = landing ? v.rumbleDecay * 0.45 : v.rumbleDecay
+        let debrisDecay: Double = landing ? 12 : 30
+        for i in 0..<n {
+            let t = Double(i) / sr
+            let nz = Float.random(in: -1...1)
+            ph1 += 2 * .pi * (v.thudTo + (v.thudFrom - v.thudTo) * exp(-t * 28)) * pitch / sr
+            var thud = Float(sin(ph1)) * AudioSystem.env(t, 0.002, v.thudDecay)
+            if landing && t > second {
+                let x = t - second
+                ph2 += 2 * .pi * (v.thudTo + (v.thudFrom - v.thudTo) * exp(-x * 28)) * pitch * 0.93 / sr
+                thud += Float(sin(ph2)) * AudioSystem.env(x, 0.002, v.thudDecay) * 0.8
+            }
+            r1 += (nz - r1) * cRumble
+            r2 += (r1 - r2) * cRumble
+            let rumble = r2 * AudioSystem.env(t, 0.008, rumbleDecay) * v.rumble * 6
+            d1 += (nz - d1) * cD1
+            d2 += (d1 - d2) * cD2
+            let crunch = (d1 - d2) * AudioSystem.env(t, 0.001, debrisDecay) * v.debris * (landing ? 1.8 : 1)
+            var ring: Float = 0
+            let tr = t - 0.004
+            if tr > 0 {
+                for (j, f) in v.partials.enumerated() {
+                    let e = AudioSystem.env(tr, 0.0005, v.ringDecay * (1 + Double(j) * 0.35))
+                    ring += Float(sin(2 * .pi * f * pitch * tr + phases[j])) * amps[j] * e
+                }
+            }
+            ring *= v.ring
+            var hiss: Float = 0
+            if t > hissAt {
+                h1 += (nz - h1) * cHi
+                h2 += (h1 - h2) * cLo
+                hiss = (h1 - h2) * AudioSystem.env(t - hissAt, landing ? 0.08 : 0.03, landing ? 3 : 9) * v.hiss
+            }
+            s1 += (thud + rumble - s1) * cSub
+            s2 += (s1 - s2) * cSub
+            db += (crunch - db) * cDeb
+            full[i] = thud + rumble + crunch + ring + hiss
+            mid[i] = thud + rumble + db * 1.5
+            far[i] = s2
+        }
+        // One scale for all three: each band as loud as what is left of it.
+        var top: Float = 1e-6
+        for x in full { top = Swift.max(top, abs(x)) }
+        let k: Float = 0.8 / top
+        return [full, mid, far].map { band in pcm(band.map { AudioSystem.soft($0 * k, 1.2) }) }
+    }
+
+    /// Everything of the mechs' made here: each sound by distance band (`mechBank`), and the cockpit's.
+    fileprivate func buildMechBanks() {
+        let sr = AudioSystem.sampleRate
+        func c(_ hz: Double) -> Float { AudioSystem.coef(hz) }
+        func env(_ t: Double, _ a: Double, _ d: Double) -> Float { AudioSystem.env(t, a, d) }
+        func soft(_ x: Float, _ k: Float) -> Float { AudioSystem.soft(x, k) }
+        func bands(_ near: [AVAudioPCMBuffer], mid: Double, far: Double, echo: Float = 0.35) -> [[AVAudioPCMBuffer]] {
+            [near, near.map { dulled($0, cutoff: mid) }, near.map { dulled($0, cutoff: far, echo: echo) }]
+        }
+
+        // Feet: the first mech, the ANVIL (heavier, lower, longer) and SYLVARA (lighter, higher, quicker).
+        let feet: [Mech.Kind: FootVoice] = [
+            .standard: FootVoice(thudFrom: 85, thudTo: 40, thudDecay: 9, partials: [290, 470, 690, 1040, 1520], ringDecay: 9, ring: 0.16,
+                                 hissLow: 2200, hissHigh: 6000, hiss: 0.1, debris: 0.6, rumbleHz: 140, rumble: 1.0, rumbleDecay: 4, length: 0.9),
+            .anvil: FootVoice(thudFrom: 70, thudTo: 33, thudDecay: 7, partials: [205, 340, 515, 780, 1170], ringDecay: 7, ring: 0.15,
+                              hissLow: 1300, hissHigh: 3800, hiss: 0.12, debris: 0.8, rumbleHz: 120, rumble: 1.3, rumbleDecay: 3.2, length: 1.05),
+            .sylvara: FootVoice(thudFrom: 110, thudTo: 52, thudDecay: 13, partials: [470, 770, 1190, 1760, 2480], ringDecay: 13, ring: 0.14,
+                                hissLow: 3000, hissHigh: 8000, hiss: 0.06, debris: 0.35, rumbleHz: 170, rumble: 0.6, rumbleDecay: 5.5, length: 0.7),
+        ]
+        for (kind, v) in feet {
+            let steps = (0..<6).map { _ in footfall(v, landing: false) }
+            mechBank["step\(kind.rawValue)"] = (0..<3).map { b in steps.map { $0[b] } }
+            let lands = (0..<2).map { _ in footfall(v, landing: true) }
+            mechBank["land\(kind.rawValue)"] = (0..<3).map { b in lands.map { $0[b] } }
+        }
+
+        // The cannon's round: a hard crack and the bark of the blast out of the barrel over a deep thump, what is left
+        // of the old chirp a quick electric drop, and a tick of the links. Far off, a dull thump and its echo.
+        func round() -> AVAudioPCMBuffer {
+            var chirpPh = 0.0, thumpPh = 0.0, hp: Float = 0, bk1: Float = 0, bk2: Float = 0, fz: Float = 0
+            let pitch = Double.random(in: 0.95...1.05)
+            return normalized(make(0.42) { t, _ in
+                let nz = Float.random(in: -1...1)
+                hp += (nz - hp) * c(1800)
+                let crack = (nz - hp) * env(t, 0.0003, 230) * 1.1
+                bk1 += (nz - bk1) * c(950)
+                bk2 += (bk1 - bk2) * c(260)
+                let barkTone = Float(sin(2 * .pi * (420 + 260 * exp(-t * 60)) * pitch * t)) * env(t, 0.001, 32) * 0.3
+                let bark = (bk1 - bk2) * env(t, 0.0008, 38) * 2.6 + barkTone
+                chirpPh += 2 * .pi * (110 + 900 * exp(-t * 95)) * pitch / sr
+                let chirp = Float(tanh(sin(chirpPh) * 2.5)) * env(t, 0.001, 30) * 0.2
+                thumpPh += 2 * .pi * (34 + 41 * exp(-t * 22)) * pitch / sr
+                let thump = Float(sin(thumpPh)) * env(t, 0.001, 15)
+                let sub = Float(sin(2 * .pi * 42 * t)) * env(t, 0.004, 13) * 0.4
+                fz += ((nz - hp) - fz) * c(7000)
+                let fizz = fz * env(t, 0.0008, 70) * 0.2
+                let link: Float = t > 0.02 ? Float(sin(2 * .pi * 3300 * (t - 0.02))) * env(t - 0.02, 0.0004, 110) * 0.08 : 0
+                return soft(crack + bark + chirp + thump + sub + fizz + link, 1.6)
+            }, peak: 0.8)
+        }
+        func thump(_ freq: Double, length: Double) -> AVAudioPCMBuffer {
+            var lp1: Float = 0, lp2: Float = 0, lpe: Float = 0
+            let echoAt = Double.random(in: 0.14...0.24)
+            let pitch = Double.random(in: 0.95...1.05)
+            return make(length) { t, _ in
+                let nz = Float.random(in: -1...1)
+                lp1 += (nz - lp1) * 0.025
+                lp2 += (lp1 - lp2) * 0.025
+                let tone = Float(sin(2 * .pi * freq * pitch * t)) * 0.6
+                let body = (lp2 * 9 + tone) * Float(exp(-t * 20)) * Float(Swift.min(1, t / 0.003))
+                var echo: Float = 0
+                if t > echoAt {
+                    let te = t - echoAt
+                    lpe += (nz - lpe) * 0.02
+                    echo = lpe * 4 * Float(exp(-te * 14)) * Float(Swift.min(1, te / 0.01))
+                }
+                return body + echo
+            }
+        }
+        let rounds = (0..<3).map { _ in round() }
+        mechBank["cannon"] = [rounds, rounds.map { dulled($0, cutoff: 1600) },
+                              rounds.map { matched(thump(55, length: 0.6), to: dulled($0, cutoff: 350)) }]
+
+        // The dash: close, as it is; far off, the roar's rumble and a deep thump.
+        if let dash = buffers["mechDash"] {
+            var rl1: Float = 0, rl2: Float = 0, ph = 0.0
+            let rumble = make(1.6) { t, _ in
+                let nz = Float.random(in: -1...1)
+                rl1 += (nz - rl1) * c(240)
+                rl2 += (rl1 - rl2) * c(240)
+                ph += 2 * .pi * (36 + 30 * exp(-t * 8)) / sr
+                return rl2 * env(t, 0.06, 2.4) * 8 + Float(sin(ph)) * env(t, 0.004, 7) * 0.5
+            }
+            mechBank["mechDash"] = [[dash], [dulled(dash, cutoff: 1800)], [matched(rumble, to: dulled(dash, cutoff: 300))]]
+        }
+
+        // SYLVARA's jets lighting: a crack, a roar opening up and dying quickly, a thump; as much sound in all as a dash.
+        var jh: Float = 0, jr: Float = 0, jph = 0.0
+        let ignite = make(1.1) { t, _ in
+            let nz = Float.random(in: -1...1)
+            jh += (nz - jh) * c(3000)
+            let crack = (nz - jh) * env(t, 0.0008, 60) * 0.8
+            let cutoff = 900 + 3800 * exp(-pow((t - 0.08) / 0.12, 2)) + 500 * exp(-t * 4)
+            jr += (nz - jr) * c(cutoff)
+            let roar = jr * env(t, 0.015, 3.6) * 1.5
+            jph += 2 * .pi * (45 + 60 * exp(-t * 10)) / sr
+            let boom = Float(sin(jph)) * env(t, 0.003, 10) * 0.7
+            return soft(crack + roar + boom, 1.5)
+        }
+        if let dash = buffers["mechDash"] { buffers["jetIgnite"] = matched(ignite, to: dash) }
+        if let b = buffers["jetIgnite"] { mechBank["jetIgnite"] = bands([b], mid: 1800, far: 500) }
+        // Their roar held, a loop each: low, and high (pitched by how hard they push).
+        var jl1: Float = 0, jl2: Float = 0
+        buffers["j.low"] = normalized(seamless(3) { t in
+            let nz = Float.random(in: -1...1)
+            jl1 += (nz - jl1) * c(650)
+            jl2 += (jl1 - jl2) * c(90)
+            let flutter = Float(0.85 + 0.15 * sin(2 * .pi * 3 * t))
+            return (jl1 * 2.2 + jl2 * 4) * flutter
+        }, peak: 0.8)
+        var jg1: Float = 0, jg2: Float = 0
+        buffers["j.high"] = normalized(seamless(3) { t in
+            let nz = Float.random(in: -1...1)
+            jg1 += (nz - jg1) * c(3200)
+            jg2 += (jg1 - jg2) * c(500)
+            return (jg1 - jg2) * 1.8 + Float(sin(2 * .pi * 1180 * t) * 0.04)
+        }, peak: 0.8)
+
+        // SYLVARA's rifle: the charge's beeps carry (they are the warning); the shot far off is a boom and its echo.
+        if let b = buffers["sniperCharge"] { mechBank["sniperCharge"] = [[b], [dulled(b, cutoff: 3500)], [dulled(b, cutoff: 2800)]] }
+        if let b = buffers["sniperShot"] { mechBank["sniperShot"] = bands([b], mid: 2200, far: 700, echo: 0.4) }
+
+        // A rocket leaving its pod: a pop, a whoomp swelling as it lights, and the motor's roar going away with a crackle.
+        var rh: Float = 0, rr: Float = 0, rr2: Float = 0, rph = 0.0
+        buffers["mechRocket"] = normalized(make(1.1) { t, _ in
+            let nz = Float.random(in: -1...1)
+            rh += (nz - rh) * c(2500)
+            let pop = (nz - rh) * env(t, 0.0005, 80) * 0.6
+            rph += 2 * .pi * (60 + 80 * Swift.min(t / 0.06, 1)) / sr
+            let whoomp = Float(sin(rph)) * env(t, 0.01, 9) * 0.9
+            let cutoff = 700 + 3600 * exp(-t * 2.4)
+            rr += (nz - rr) * c(cutoff)
+            rr2 += (rr - rr2) * c(cutoff * 1.5)
+            let crackle: Float = Float.random(in: 0...1) < 0.004 ? Float.random(in: -1...1) * 0.7 : 0
+            let roar = (rr2 * 1.6 + crackle * env(t, 0.02, 3)) * env(t, 0.03, 2.4)
+            return soft(pop + whoomp + roar, 1.4)
+        }, peak: 0.8)
+        if let b = buffers["mechRocket"] { mechBank["mechRocket"] = bands([b], mid: 1600, far: 500) }
+
+        // A stroke starting: a heavy whoosh swept up and down as the blade (the fist) comes round, its servos whining.
+        var sw1: Float = 0, sw2: Float = 0, sph = 0.0
+        buffers["mechSwing"] = normalized(make(0.75) { t, _ in
+            let nz = Float.random(in: -1...1)
+            let sweep = exp(-pow((t - 0.3) / 0.14, 2))
+            let f = 140 + 650 * sweep
+            sw1 += (nz - sw1) * c(f * 1.6)
+            sw2 += (sw1 - sw2) * c(f * 0.5)
+            let air = (sw1 - sw2) * Float(sweep) * 2.4 + sw2 * Float(sweep) * 1.2
+            sph += 2 * .pi * (520 + 520 * Swift.min(t / 0.35, 1)) / sr
+            let whine = Float(sin(sph) * 0.6 + sin(sph * 2.02) * 0.3 + sin(sph * 3.01) * 0.12)
+            let servo = whine * env(t, 0.04, 4) * 0.22
+            let hiss = (nz - sw1) * env(t, 0.01, 18) * 0.06
+            return soft(air + servo + hiss, 1.3)
+        }, peak: 0.75)
+        if let b = buffers["mechSwing"] { mechBank["mechSwing"] = bands([b], mid: 1500, far: 400, echo: 0) }
+
+        // Landing: the blade shearing metal (a high tearing scream sweeping down) and ringing, or the fist's hard
+        // clang; under either a deep thud, what it hit giving way, and a rumble.
+        func strike(punch: Bool) -> AVAudioPCMBuffer {
+            let partials: [Double] = punch ? [380, 615, 925, 1370, 2050] : [1240, 1870, 2930, 4120]
+            let decays: [Double] = punch ? [5, 6.5, 8, 11, 14] : [6, 8, 11, 15]
+            let phases = partials.map { _ in Double.random(in: 0...(2 * .pi)) }
+            var sh1: Float = 0, sh2: Float = 0, cr1: Float = 0, cr2: Float = 0, rb1: Float = 0, rb2: Float = 0, thPh = 0.0
+            return normalized(make(punch ? 1.3 : 1.5) { t, _ in
+                let nz = Float.random(in: -1...1)
+                let shearF: Double = punch ? 3000 : 7000 * exp(-t * 6) + 1800
+                sh1 += (nz - sh1) * c(shearF)
+                sh2 += (sh1 - sh2) * c(shearF * 0.4)
+                let shear = (sh1 - sh2) * (punch ? env(t, 0.0005, 70) : env(t, 0.004, 9) * 0.9)
+                var ring: Float = 0
+                for (j, f) in partials.enumerated() { ring += Float(sin(2 * .pi * f * t + phases[j])) * env(t, 0.0008, decays[j]) }
+                ring *= punch ? 0.16 : 0.1
+                thPh += 2 * .pi * (48 + 70 * exp(-t * 22)) / sr
+                let thud = Float(sin(thPh)) * env(t, 0.002, 6)
+                cr1 += (nz - cr1) * c(1600)
+                cr2 += (cr1 - cr2) * c(200)
+                let crunch = (cr1 - cr2) * env(t, 0.003, 11) * 1.2
+                rb1 += (nz - rb1) * c(120)
+                rb2 += (rb1 - rb2) * c(120)
+                let rumble = rb2 * env(t, 0.02, 2.4) * 7
+                return soft(shear + ring + thud + crunch + rumble, 1.5)
+            }, peak: 0.85)
+        }
+        buffers["mechSword"] = strike(punch: false)
+        buffers["mechPunch"] = strike(punch: true)
+        if let b = buffers["mechSword"] { mechBank["mechSword"] = bands([b], mid: 1800, far: 450) }
+        if let b = buffers["mechPunch"] { mechBank["mechPunch"] = bands([b], mid: 1800, far: 450) }
+
+        // Hits on the pilot's own hull, two takes each: small arms ticking off it; a round's clang; a heavy blow and the
+        // frame groaning after it.
+        func hullHit(_ tier: Int) -> AVAudioPCMBuffer {
+            switch tier {
+            case 0:
+                let ticks = (0..<Int.random(in: 2...3)).map { _ in (Double.random(in: 0...0.04), Double.random(in: 2300...3900)) }
+                var l1: Float = 0
+                return normalized(make(0.3) { t, _ in
+                    let nz = Float.random(in: -1...1)
+                    l1 += (nz - l1) * c(2500)
+                    var v: Float = Float(sin(2 * .pi * 90 * t)) * env(t, 0.002, 30) * 0.3
+                    for (at, f) in ticks where t >= at {
+                        let x = t - at
+                        v += Float(sin(2 * .pi * f * x)) * env(x, 0.0003, 45) * 0.35 + (nz - l1) * env(x, 0.0002, 300) * 0.5
+                    }
+                    return v
+                }, peak: 0.85)
+            case 1:
+                let partials: [Double] = [520, 830, 1310, 1960].map { $0 * Double.random(in: 0.92...1.08) }
+                var m1: Float = 0
+                return normalized(make(0.55) { t, _ in
+                    let nz = Float.random(in: -1...1)
+                    m1 += (nz - m1) * c(1800)
+                    let knock = Float(sin(2 * .pi * (70 + 40 * exp(-t * 30)) * t)) * env(t, 0.002, 16) * 0.8
+                    let blow = m1 * env(t, 0.0008, 50) * 2.0 + knock
+                    var ring: Float = 0
+                    for (j, f) in partials.enumerated() { ring += Float(sin(2 * .pi * f * t)) * env(t, 0.001, 10 + Double(j) * 3) }
+                    return soft(blow + ring * 0.14, 1.3)
+                }, peak: 0.85)
+            default:
+                var h1: Float = 0, h2: Float = 0, ph = 0.0
+                let creakF = Double.random(in: 260...340)
+                return normalized(make(1.1) { t, _ in
+                    let nz = Float.random(in: -1...1)
+                    h1 += (nz - h1) * c(2000)
+                    h2 += (h1 - h2) * c(160)
+                    ph += 2 * .pi * (44 + 60 * exp(-t * 18)) / sr
+                    let blow = Float(sin(ph)) * env(t, 0.002, 5) + (h1 - h2) * env(t, 0.001, 13) * 1.6 + h2 * env(t, 0.01, 3) * 4
+                    let plates = sin(2 * .pi * 180 * t) + 0.7 * sin(2 * .pi * 291 * t) + 0.45 * sin(2 * .pi * 455 * t)
+                    let ring = Float(plates) * env(t, 0.002, 4) * 0.14
+                    let creak: Float = t > 0.15 ? Float(sin(2 * .pi * creakF * (t + 0.004 * sin(2 * .pi * 7 * t)))) * env(t - 0.15, 0.08, 4) * 0.08 : 0
+                    return soft(blow + ring + creak, 1.4)
+                }, peak: 0.85)
+            }
+        }
+        for tier in 0..<3 { mechBank["hullHit\(tier)"] = [(0..<2).map { _ in hullHit(tier) }] }
+
+        // An enemy SYLVARA's laser on it: two short rising beeps.
+        buffers["mechTargeted"] = make(0.3) { t, _ in
+            let second = t >= 0.14
+            let x = second ? t - 0.14 : t
+            let f: Double = second ? 1900 : 1500
+            guard x < 0.1 else { return 0 }
+            let e = Float(Swift.min(x / 0.006, 1) * exp(-x * 14))
+            return Float(sin(2 * .pi * f * x) + 0.3 * sin(4 * .pi * f * x)) * e * 0.5
+        }
+        // Climbing in: the hatch shutting with a clunk and its latch, then its power spooling up to its running note.
+        var bph = 0.0, bh: Float = 0
+        buffers["mechBoard"] = normalized(make(1.6) { t, _ in
+            let nz = Float.random(in: -1...1)
+            bh += (nz - bh) * c(1500)
+            let plate = Float(sin(2 * .pi * 410 * t) + 0.6 * sin(2 * .pi * 760 * t)) * env(t, 0.001, 22) * 0.18
+            let clunk = Float(sin(2 * .pi * 62 * t)) * env(t, 0.002, 18) * 0.8 + bh * env(t, 0.001, 45) * 1.2 + plate
+            let latch: Float = t > 0.12 ? (nz - bh) * env(t - 0.12, 0.0005, 160) * 0.4 : 0
+            let x = Swift.min(Swift.max((t - 0.2) / 1.1, 0), 1)
+            bph += 2 * .pi * (70 + 330 * (1 - pow(1 - x, 2))) / sr
+            let note = Float(sin(bph) + 0.4 * sin(bph * 2) + 0.15 * sin(bph * 3))
+            let spool = note * Float(Swift.min(x * 3, 1)) * env(Swift.max(t - 0.2, 0), 0.4, 1.4) * 0.35
+            return soft(clunk + latch + spool, 1.3)
+        }, peak: 0.75)
+        // Climbing out: its power winding down, the air let out, the hatch.
+        var lph = 0.0, lh1: Float = 0, lh2: Float = 0, lb: Float = 0
+        buffers["mechLeave"] = normalized(make(1.5) { t, _ in
+            let nz = Float.random(in: -1...1)
+            let x = Swift.min(t / 1.0, 1)
+            lph += 2 * .pi * (400 - 340 * x * (2 - x)) / sr
+            let spool = Float(sin(lph) + 0.4 * sin(lph * 2)) * Float(Swift.max(0, 1 - x)) * 0.35
+            lh1 += (nz - lh1) * c(5000)
+            lh2 += (lh1 - lh2) * c(900)
+            let hiss: Float = t > 0.55 ? (lh1 - lh2) * env(t - 0.55, 0.02, 4) * 0.6 : 0
+            lb += (nz - lb) * c(1500)
+            let te = t - 0.95
+            let clunk: Float = te > 0 ? Float(sin(2 * .pi * 58 * te)) * env(te, 0.002, 16) * 0.8 + lb * env(te, 0.001, 45) * 1.1 : 0
+            return soft(spool + hiss + clunk, 1.3)
+        }, peak: 0.75)
+
+        // The cockpit's loops: the reactor's hum, slowly beating; the servos' whine and their gears; the cannon's barrels
+        // spinning; the armour alarm, two soft tones a second.
+        var ra: Float = 0
+        buffers["c.reactor"] = normalized(seamless(4) { t in
+            let nz = Float.random(in: -1...1)
+            ra += (nz - ra) * 0.01
+            let beat = 0.8 + 0.2 * sin(2 * .pi * 0.5 * t)
+            let hum = (sin(2 * .pi * 55 * t) * 0.6 + sin(2 * .pi * 110 * t) * 0.35 + sin(2 * .pi * 165.5 * t) * 0.12) * beat
+            let whine = sin(2 * .pi * 2210 * t) * 0.025 * (0.6 + 0.4 * sin(2 * .pi * 0.25 * t))
+            return Float(hum + whine) * 0.5 + ra * 3
+        }, peak: 0.8)
+        var sg: Float = 0
+        buffers["c.servo"] = normalized(seamless(2) { t in
+            let nz = Float.random(in: -1...1)
+            sg += (nz - sg) * 0.15
+            let teeth = Float(0.6 + 0.4 * sin(2 * .pi * 40 * t))
+            let whine = Float(sin(2 * .pi * 880 * t) * 0.5 + sin(2 * .pi * 1760 * t) * 0.22 + sin(2 * .pi * 2640 * t) * 0.08)
+            return whine * 0.35 + (nz - sg) * teeth * 0.08 + sg * 0.2
+        }, peak: 0.8)
+        var sp1: Float = 0
+        buffers["c.spin"] = normalized(seamless(2) { t in
+            let nz = Float.random(in: -1...1)
+            sp1 += (nz - sp1) * 0.05
+            let rattle = Float(0.7 + 0.3 * sin(2 * .pi * 30 * t))
+            let whine = Float(sin(2 * .pi * 1100 * t) * 0.45 + sin(2 * .pi * 2200 * t) * 0.2 + sin(2 * .pi * 550 * t) * 0.25)
+            return whine * rattle * 0.35 + sp1 * 2.5 * rattle
+        }, peak: 0.8)
+        buffers["c.alarm"] = seamless(2) { t in
+            let x = t.truncatingRemainder(dividingBy: 1)
+            guard x < 0.32 else { return 0 }
+            let f: Double = x < 0.16 ? 880 : 660
+            let local = x < 0.16 ? x : x - 0.16
+            let e = Float(Swift.min(local / 0.015, 1) * Swift.min((0.16 - local) / 0.03, 1))
+            return Float(sin(2 * .pi * f * t) + 0.25 * sin(4 * .pi * f * t)) * e * 0.6
         }
     }
 }

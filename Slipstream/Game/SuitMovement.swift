@@ -147,9 +147,13 @@ extension Game {
         let flat = float3(d.x, 0, d.z)
         let flatLength = length(flat)
         let mech = hookedMech(s)
+        let turnedAway = flatLength > 0.35 && dot(flat / flatLength, look) < Suit.grappleBreakCos
 
         // Up close to a mech's hull: held there where the hook bit, carried with it, until they jump off or it lets go.
-        if let m = mech, dist < Suit.mechRideReach || s.motion.hookRide > 0 {
+        // Reeled in fast with nothing in the way (between its legs, say), they can fly on past close under that point;
+        // they catch hold then too, rather than the line behind them letting go.
+        let flungPast = turnedAway && dist < Suit.mechRideReach * 1.5
+        if let m = mech, dist < Suit.mechRideReach || s.motion.hookRide > 0 || flungPast {
             s.motion.hookRide += dt
             let kickOff = s.motion.jumpBuffer > 0
             if kickOff || s.motion.hookRide > Suit.mechRideTime {
@@ -175,7 +179,6 @@ extension Game {
         }
 
         // It lets go: held too long, stretched too far (a mech walking off with it), or turned away from.
-        let turnedAway = flatLength > 0.35 && dot(flat / flatLength, look) < Suit.grappleBreakCos
         if s.motion.hookT > Suit.grappleMaxTime || dist > Suit.grappleBreakLength || turnedAway { return free() }
         // Reached the point: let go with what they have, and over the top if it was above them.
         if mech == nil && dist < Suit.grappleArrive {

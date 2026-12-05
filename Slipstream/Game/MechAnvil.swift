@@ -58,14 +58,6 @@ extension Mech {
     /// The tubes each salvo fires from, in each box (numbered from the top left, seen from in front).
     static let salvoTubes = [4, 0, 8]
 
-    /// How far ahead of the hips a foot is through a stride (`phase`), from 1 (as far forward as it steps) to -1: down
-    /// from the front of a step to the back it goes straight and steady, as fast as the body goes over it, so that a
-    /// foot bearing the weight stays where it was put down; lifted, it swings forward again, easing out and in.
-    static func plantedStep(_ phase: Float) -> Float {
-        let f = phase - 2 * .pi * (phase / (2 * .pi)).rounded(.down)
-        return f <= .pi ? 1 - 2 * f / .pi : cos(f)
-    }
-
     /// A fist's muzzle (0 the right, 1 the left), as posed.
     func fistMuzzle(_ p: Pose, _ side: Int) -> float3 { p.fore[side].transformPoint(Mech.anvilMuzzle) }
 
@@ -108,16 +100,15 @@ extension Mech {
     }
 
     /// The hull, arms and rocket boxes, over hips already posed. The hull turns to where it aims, twisting a little with
-    /// each step and into a punch; the arms hang from the shoulders, turned out, their forearms raised level to point
-    /// the fists' cannons where it aims; the boxes tip up a little with the aim.
-    func anvilUpperBody(_ p: inout Pose, moving: Float) {
+    /// each step (`twist`) and into a punch, leaning into a walk (`lean`) and a dash or over a landing (`bend`); the arms
+    /// hang from the shoulders, turned out, their forearms raised level to point the fists' cannons where it aims,
+    /// taking back the lean and all but the jolt of a landing (`settle`); the boxes tip up a little with the aim.
+    func anvilUpperBody(_ p: inout Pose, lean: Float, bend: Float, settle: Float, twist walkTwist: Float) {
         let sp = spec
-        let lean = sp.lean * moving
         let blow = punchPose ?? Blow()
-        let walkTwist = sp.twist * moving * cos(stride)
         p.torso = p.pelvis * float4x4(translation: float3(0, sp.waist, 0)) * float4x4(rotationY: yaw - legYaw + walkTwist + blow.twist)
-            * float4x4(rotationX: -lean - blow.bow)
-        let aimPitch = simd_clamp(pitch + lean, -0.95, 0.7)
+            * float4x4(rotationX: -lean - bend - blow.bow)
+        let aimPitch = simd_clamp(pitch + lean, -0.95, 0.7) + bend + settle
         for i in 0..<2 {
             let side: Float = i == 0 ? 1 : -1
             let arm = p.torso * float4x4(translation: sp.shoulder * float3(side, 1, 1)) * float4x4(rotationX: aimPitch + blow.raise[i])
@@ -163,7 +154,7 @@ extension Mech.Spec {
         hipHeight: 2.12 * Mech.size, hipHalf: 0.88 * Mech.size, thigh: 1.0 * Mech.size, shin: 0.95 * Mech.size, ankle: 0.32 * Mech.size,
         waist: 0.5 * Mech.size, shoulder: float3(1.12, 1.0, 0) * Mech.size, cockpit: float3(0, 1.3, -0.3) * Mech.size,
         thighR: 0.4 * Mech.size, shinR: 0.36 * Mech.size, footR: 0.55 * Mech.size,
-        strideBase: 0.5, strideGain: 0.03, bob: 0.16, lean: 0.04, liftBase: 0.2, liftGain: 0.015, footOut: 0.08,
+        strideBase: 0.5, strideGain: 0.03, bob: 0.12, lean: 0.04, liftBase: 0.2, liftGain: 0.015, footOut: 0.08,
         sway: 0.09, roll: 0.05, twist: 0.06, toeOut: 0.14, toeDip: 0.35, stompRadius: 2.1,
         viewUp: 2.25 * Mech.size, viewSide: 0, viewBack: 8.5 * Mech.size, parts: "anvil_parts.json",
         shop: [

@@ -207,6 +207,8 @@ final class Presenter {
     /// The first-person eye's height, eased over steps and stance changes; and the speed widening as it is now.
     private var smoothEyeY: Float?
     private var speedFov: Float = 0
+    /// The weight of the mech being piloted in its pilot's view (`PresenterMechFeel.swift`).
+    var mechFeelState = MechFeel()
     /// The sprint pose of the gun in first person, eased in and out, and how far it is put away (mantling, ziplines,
     /// skydiving, swimming).
     private var sprintPose: Float = 0
@@ -2100,11 +2102,19 @@ final class Presenter {
             let pilotYaw = pilot.anim.drawnPos == nil ? pilot.yaw : pilot.anim.drawnYaw
             let pilotPitch = pilot.anim.drawnPos == nil ? pilot.pitch : pilot.anim.drawnPitch
             let v = Mech.view(of: m, yaw: pilotYaw, pitch: pilotPitch)
-            var back = length(v.eye - v.pivot) * (theirs ? 1 : Presenter.watchedMechPullBack)
+            // Its weight: a little of the hips' rise and fall, a dip at each footfall, dropping back behind a dash, the
+            // guns' kick. The eye only moves up and down and along the view, so turning back onto where the guns aim
+            // is in pitch alone.
+            let feel = mechFeel(m, dt: dt)
+            var back = length(v.eye - v.pivot) * (theirs ? 1 : Presenter.watchedMechPullBack) + feel.back
             if let h = game.world.raycast(origin: v.pivot, dir: -v.forward, maxT: back + 0.3) { back = Swift.max(h.t - 0.3, 1.5) }
-            eye = v.pivot - v.forward * back
+            eye = v.pivot - v.forward * back + float3(0, feel.up, 0)
             yaw = pilotYaw
             pitch = pilotPitch
+            if abs(feel.up) > 1e-4 || abs(feel.back) > 1e-4 {
+                let aim = v.pivot + v.forward * Swift.max(8, length(game.mechAim(m) - v.pivot))
+                pitch = asin(simd_clamp(normalize(aim - eye).y, -1, 1))
+            }
             firstPerson = false
             viewer = nil
             speedFov = damp(speedFov, saturate((m.speed - 9) / 20) * 8, 5, dt)

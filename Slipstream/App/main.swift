@@ -58,6 +58,10 @@ if let i = arguments.firstIndex(of: "--mech-shots"), i + 1 < arguments.count {
     MechShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--mech-gait"), i + 1 < arguments.count {
+    MechGait.run(directory: arguments[i + 1])
+    exit(0)
+}
 if arguments.contains("--comms-test") {
     exit(CommsTest.run() ? 0 : 1)
 }

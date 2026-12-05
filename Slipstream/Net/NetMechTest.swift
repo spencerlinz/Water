@@ -64,10 +64,12 @@ enum NetMechTest {
         // In real time, as a person plays: each frame waits its turn, so the link's delay is as long as it would be.
         let dt: Float = 1 / 60
         var cmd: UserCmd?
+        // The host's own player's input, when they pilot a mech for the joiner to watch.
+        var hostCmd: UserCmd?
         var frameAt = CACurrentMediaTime()
         func step() {
             host.pump()
-            if host.started { hostGame.update(dt: dt, playerCmd: nil) }
+            if host.started { hostGame.update(dt: dt, playerCmd: hostCmd) }
             host.flush(dt: dt)
             client.tick(dt: dt, cmd: cmd)
             frameAt += Double(dt)
@@ -131,6 +133,7 @@ enum NetMechTest {
             check("a SYLVARA comes down at a station with room to run", false)
             return false
         }
+        let start = mech.pos
         for (k, s) in hostGame.soldiers.enumerated() where s !== me {
             s.brain = nil
             s.pos = ground(mech.pos + float3(300 + Float(k) * 20, 0, 300))
@@ -289,6 +292,90 @@ enum NetMechTest {
             play(2, run)
             check("on foot with sprint always on, they sprint", you.motion.sprinting && me.motion.sprinting && length(float2(you.vel.x, you.vel.z)) > Move.jogSpeed + 0.5,
                   "here: " + footState(you) + "; host: " + footState(me))
+        }
+
+        // Someone else's mech as the joiner sees it, walking and then stepping sideways: drawn as the host draws it at
+        // each point of its stride (`Mech.pose`, from what is synced, the stride run on between the host's word).
+        if let pilot = hostGame.player {
+            // Steered by `hostCmd` meanwhile, not by the autopilot.
+            hostGame.playerAutopilot = false
+            pilot.alive = true
+            pilot.pos = start
+            let other = Mech(id: hostGame.mechSerial + 1, owner: pilot.id, squad: pilot.squad, at: start, yaw: runYaw, kind: .sylvara)
+            hostGame.mechSerial += 1
+            other.dropT = 0
+            other.pos.y = hostGame.mechGround(start + float3(0, 3, 0))
+            hostGame.mechs.append(other)
+            hostGame.boardMech(pilot, other)
+            other.embarkT = 1
+            other.useHeld = false
+            hostCmd = UserCmd(yaw: runYaw, pitch: 0)
+            play(0.6)
+            struct Shape { var phase: Float; var at: [float3] }
+            func shape(_ g: Game, _ m: Mech) -> Shape {
+                let p = g.pose(of: m)
+                let b = m.shownPos
+                let r = float3(cos(m.legYaw), 0, -sin(m.legYaw)), back = float3(sin(m.legYaw), 0, cos(m.legYaw))
+                func local(_ q: float3) -> float3 { let d = q - b; return float3(dot(d, r), d.y, dot(d, back)) }
+                let phase = m.stride - 2 * .pi * (m.stride / (2 * .pi)).rounded(.down)
+                return Shape(phase: phase, at: [local(p.ankle[0]), local(p.ankle[1]), local(p.knee[0]), local(p.knee[1]), local(p.pelvis.translation)])
+            }
+            /// For each of the joiner's, the host's at the same point in the stride (between the two of its frames either
+            /// side of it): how far apart the feet, knees and hips are, the furthest of them.
+            func compare(_ theirs: [Shape], _ host: [Shape]) -> (mean: Float, worst: Float, n: Int) {
+                var errs: [Float] = []
+                for c in theirs {
+                    var best = Float.greatestFiniteMagnitude
+                    for (h0, h1) in zip(host, host.dropFirst()) {
+                        let span = wrapAngle(h1.phase - h0.phase), into = wrapAngle(c.phase - h0.phase)
+                        guard span > 1e-4, span < 0.4, into >= 0, into <= span else { continue }
+                        let t = into / span
+                        best = Swift.min(best, zip(c.at, zip(h0.at, h1.at)).map { length($0 - ($1.0 + ($1.1 - $1.0) * t)) }.max() ?? 0)
+                    }
+                    if best < .greatestFiniteMagnitude { errs.append(best) }
+                }
+                errs.sort()
+                let mean = errs.isEmpty ? 99 : errs.reduce(0, +) / Float(errs.count)
+                return (mean, errs.isEmpty ? 99 : errs[Int(Float(errs.count - 1) * 0.9)], errs.count)
+            }
+            /// How far apart, and how far it went on the host meanwhile (metres).
+            func walk(_ seconds: Float, _ c: UserCmd) -> (mean: Float, worst: Float, n: Int, moved: Float) {
+                hostCmd = c
+                play(0.8)
+                let from = other.pos
+                var host: [Shape] = [], theirs: [Shape] = []
+                for _ in 0..<Int(seconds / dt) {
+                    step()
+                    host.append(shape(hostGame, other))
+                    if let seen = clientGame.mechs.first(where: { $0.id & 255 == other.id & 255 }), !clientGame.predictsMech(seen) {
+                        theirs.append(shape(clientGame, seen))
+                    }
+                }
+                let e = compare(theirs, host)
+                return (e.mean, e.worst, e.n, length(float2(other.pos.x - from.x, other.pos.z - from.z)))
+            }
+            var ahead = UserCmd(yaw: runYaw, pitch: 0)
+            ahead.forward = 1
+            let walked = walk(1.6, ahead)
+            let side = float3(cos(runYaw), 0, -sin(runYaw))
+            let strafe: Float = room(other.pos, side, 26) ? 1 : room(other.pos, -side, 26) ? -1 : 0
+            var across = UserCmd(yaw: runYaw, pitch: 0)
+            across.strafe = strafe
+            let crabbed = strafe == 0 ? (mean: Float(0), worst: Float(0), n: 1, moved: Float(9)) : walk(1.2, across)
+            hostCmd = UserCmd(yaw: runYaw, pitch: 0)
+            play(0.6)
+            check("someone else's mech walks on the joiner's Mac as on the host: feet, knees and hips where the host has them at each point of its stride",
+                  walked.n > 40 && walked.moved > 4 && walked.mean < 0.12 && walked.worst < 0.3
+                    && crabbed.n > 0 && crabbed.moved > 2 && crabbed.mean < 0.15 && crabbed.worst < 0.4,
+                  String(format: "walking %.1f m: %.2f m apart on average, %.2f at most (90th), %d frames; stepping sideways %.1f m: %.2f, %.2f, %d frames%@",
+                         walked.moved, walked.mean, walked.worst, walked.n, crabbed.moved, crabbed.mean, crabbed.worst, crabbed.n,
+                         strafe == 0 ? " (no room: not tried)" : ""))
+            var out = UserCmd(yaw: runYaw, pitch: 0)
+            out.use = true
+            hostCmd = out
+            play(0.2)
+            hostCmd = nil
+            hostGame.playerAutopilot = true
         }
 
         let mean = host.server.sentPackets > 0 ? Double(host.server.sentBytes) / Double(host.server.sentPackets) : 0

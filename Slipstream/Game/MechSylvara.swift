@@ -44,8 +44,9 @@ extension Mech {
     static let rollRest: Float = 0.35
     static let doubleTap: Float = 0.3
     static let hoverDrift: Float = 5
-    // Its jets hold it up with a roar no oftener than this (seconds). Coming down onto the ground, its knees give for this
-    // long (seconds), dropping its hips up to this far (metres) at the hardest landing.
+    // Its jets hold it up with a roar no oftener than this (seconds). Coming down onto the ground, a mech's knees give for
+    // this long (seconds), dropping SYLVARA's hips up to this far (metres) at the hardest landing (the others' in
+    // proportion to their height, `Spec.landDrop`).
     static let jetEvery: Float = 1.1
     static let landTime: Float = 0.8
     static let landDrop: Float = 0.55 * size
@@ -173,8 +174,8 @@ extension Mech.Spec {
         hipHeight: 1.98 * Mech.size, hipHalf: 0.28 * Mech.size, thigh: 0.84 * Mech.size, shin: 0.96 * Mech.size, ankle: 0.22 * Mech.size,
         waist: 0.2 * Mech.size, shoulder: float3(0.46, 0.7, 0.02) * Mech.size, cockpit: float3(0, 1.06, -0.1) * Mech.size,
         thighR: 0.2 * Mech.size, shinR: 0.16 * Mech.size, footR: 0.2 * Mech.size,
-        strideBase: 0.33, strideGain: 0.026, bob: 0.08, lean: 0.07, liftBase: 0.2, liftGain: 0.016, footOut: 0.02,
-        sway: 0, roll: 0, twist: 0, toeOut: 0, toeDip: 0, stompRadius: 1.5,
+        strideBase: 0.307, strideGain: 0.0331, bob: 0.08, lean: 0.07, liftBase: 0.2, liftGain: 0.016, footOut: 0.02,
+        sway: 0.03, roll: 0.04, twist: 0.08, toeOut: 0, toeDip: 0, stompRadius: 1.5,
         viewUp: 1.3 * Mech.size, viewSide: 0.95 * Mech.size, viewBack: 6.8 * Mech.size, parts: "sylvara_parts.json", shop: [])
 }
 
@@ -304,25 +305,7 @@ extension Game {
             m.jetT = Mech.jetEvery
             onSound?(.sylvaraJet(m.shownPos + float3(0, m.spec.hipHeight, 0), own: m.pilot != nil && m.pilot == player?.id, burst: false))
         }
-        // Coming down onto the ground (from flight, or off something high): its knees give (`landingDip`) as hard as it
-        // was coming down, and a little dust rolls out from under it (none on water). How fast it was coming down is
-        // smoothed over about a quarter of a second, so stepping down off a kerb isn't a landing.
-        let g = mechGround(m.pos)
-        let up = m.pos.y - g > 0.15
-        if let y = m.lastY, dt > 0 {
-            let fall = simd_clamp((y - m.pos.y) / dt, -30, 30)
-            m.sink += (fall - m.sink) * Swift.min(1, dt * 4)
-        }
-        m.lastY = m.pos.y
-        m.landT = Swift.min(m.landT + dt, 9)
-        if m.wasUp && !up && m.landed && m.sink > Mech.landSink {
-            m.landK = 0.3 + 0.7 * saturate((m.sink - 2) / 12)
-            m.landT = 0
-            if world.waterLevel(m.pos.x, m.pos.z).map({ $0 < g - 0.1 }) ?? true {
-                effects.addLandingDust(at: m.pos, ground: g, radius: m.spec.radius * 0.8, strength: m.landK)
-            }
-        }
-        m.wasUp = up
+        // Coming down onto the ground, its knees give, as every mech's do (`Game.noteLanding`, `landingDip`).
         m.laserEnd = m.chargeT > 0 && m.landed ? sylvaraTrace(m, pose(of: m)).point : nil
     }
 

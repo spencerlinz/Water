@@ -167,8 +167,10 @@ extension Game {
         mechs.removeAll { !ids.contains($0.id & 255) }
         for n in list {
             let m: Mech
+            var seen = false
             if let known = mechs.first(where: { $0.id & 255 == Int(n.id) }) {
                 m = known
+                seen = true
             } else {
                 m = Mech(id: Int(n.id), owner: Int(n.owner), squad: Int(n.squad), at: n.pos, yaw: n.yaw, kind: Mech.Kind(rawValue: n.kind) ?? .standard)
                 m.legYaw = n.legYaw
@@ -190,8 +192,19 @@ extension Game {
                 if abs(n.stride - m.stride) > 1.5 { m.stride = n.stride } else { m.stride += (n.stride - m.stride) * 0.3 }
                 m.dashes = Float(n.dashes) / 100
                 m.embarkT = Float(n.embark) / 255
+                // A dash plays on here as the host's does (its lean and glide, `Mech.surge`).
+                let dash = Float(n.dashT) / 200
+                if dash == 0 || abs(dash - m.dashT) > 0.05 { m.dashT = dash }
+                let turn = Float(n.dashDir) / 256 * 2 * .pi
+                m.dashDir = float2(cos(turn), sin(turn))
             }
-            m.health = Float(n.health)
+            // Hit since the host last said: its glint and jolt as hard as the blow, and its pilot's view shaken.
+            let health = Float(n.health)
+            if seen && health < m.health - 0.5 {
+                m.noteHit(m.health - health)
+                if let me = player, m.pilot == me.id { shake = Swift.max(shake, Mech.hitShake(m.health - health)) }
+            }
+            m.health = health
             m.firing = n.flags & 1 != 0
             m.overheated = n.flags & 2 != 0
             m.punchSide = n.flags & 4 != 0 ? 1 : 0
@@ -221,7 +234,9 @@ extension Game {
                 m.venting = Float(n.vent) / 50
                 m.heat = Float(n.heat) / 255
             }
-            m.rocketCool = Float(n.rocketCool) / 20
+            // Counted down here between the host's word (`clientStepMechs`), so the guns' kick plays smoothly.
+            let cool = Float(n.rocketCool) / 20
+            if cool == 0 || abs(cool - m.rocketCool) > 0.1 { m.rocketCool = cool }
             m.features = Mech.Features(rawValue: n.features)
             // A stroke plays on here from where the host has it.
             let swing = Float(n.swing) / 255 * Mech.swingTime
@@ -270,8 +285,13 @@ extension Game {
             if !own {
                 m.pos += m.vel * dt
                 if let target = m.netPos { m.pos += (target + m.vel * 0.05 - m.pos) * Swift.min(1, dt * 10) }
-                if m.speed > 0.6 { m.stride += m.speed * .pi / (2 * m.spec.strideHalf(m.speed)) * dt }
+                // Its stride runs on here as on the host (`Mech.strideOn`), its legs as the host has them.
+                m.strideOn(dt)
+                if m.dashT > 0 { m.dashT = Swift.max(0, m.dashT - dt) }
             }
+            noteLanding(m, dt: dt)
+            turnFeet(m, dt: dt)
+            m.rocketCool = Swift.max(0, m.rocketCool - dt)
             m.spin = m.firing ? Swift.min(1, m.spin + dt / Mech.spinUp) : Swift.max(0, m.spin - dt / (Mech.spinUp * 2))
             m.barrels += m.spin * dt * 40
             m.hurtFlash = Swift.max(0, m.hurtFlash - dt * 3)
@@ -283,7 +303,6 @@ extension Game {
             if m.isSylvara {
                 if m.chargeT > 0 { m.chargeT = Swift.min(m.chargeT + dt, Mech.chargeTime - 0.001) }
                 if m.rollT > 0 && !own { m.rollT = m.rollT + dt < Mech.rollTime ? m.rollT + dt : 0 }
-                m.rocketCool = Swift.max(0, m.rocketCool - dt)
                 sylvaraEffects(m, dt: dt)
             }
         }

@@ -91,7 +91,8 @@ extension Presenter {
         let eye = f.eye
         let right = float3(view: f.yaw, axis: 0, pitch: f.pitch), up = float3(view: f.yaw, axis: 1, pitch: f.pitch)
         for m in game.mechs where length(m.shownPos - eye) < 900 {
-            let p = game.pose(of: m)
+            // As posed, with the jolt of a hit and the kick of its guns (only to be seen).
+            let p = game.drawnPose(of: m)
             let at = m.shownPos + float3(0, 3, 0)
             let vis = game.world.skyVisibility(at: at, samples: lightSamples)
             let baked = float4(0.05, 0.05, 0.05, vis * 0.9 + 0.08)
@@ -182,9 +183,8 @@ extension Presenter {
             // Folded back along the forearm (pi), it swings up through pointing straight up to straight out (0),
             // and on a little past it as the cut lands.
             let t = m.swingT / Mech.swingTime
-            let angle = Float.pi * (1 - m.bladeOut) - 0.3 * saturate((t - 0.45) / 0.1) * (1 - saturate((t - 0.7) / 0.2))
             let mount = mechLook?.sword?.mountOnArm ?? Mech.swordHinge
-            let hinge = p.armL * float4x4(translation: mount * Mech.size) * float4x4(rotationX: angle)
+            let hinge = m.blade(p).hinge
             let length = Mech.swordLength
             if let sword = mechLook?.sword {
                 put(sword.blade, hinge * float4x4(scale: float3(repeating: Mech.size)) * float4x4(translation: -sword.hinge))
@@ -202,8 +202,8 @@ extension Presenter {
                 addFlash(to: &f.particles, at: mid, size: 0.35 * Mech.size, right: right, up: up, color: float4(6, 4, 2, 0))
             }
         }
-        // The cannon's flash while it fires, flickering with the barrels.
-        if m.firing && m.spin >= 1 && !m.overheated && Int(m.barrels * 3) % 2 == 0 {
+        // The cannon's flash while it fires, on and off fifteen times a second.
+        if m.cannonFlash(time: game.time) {
             let tip = m.gunMuzzle(p)
             addFlash(to: &f.particles, at: tip, size: 0.45 * Mech.size, right: right, up: up)
             f.lights.append(DynamicLight(position: tip, radius: 20, color: float3(9, 6, 3)))

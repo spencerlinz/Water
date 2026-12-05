@@ -57,6 +57,8 @@ struct PortraitRequest {
 struct ShowcaseRequest {
     var id: String
     var items: [DrawItem]
+    /// Bodies in it, posed (the anti-mech suit's picture: a soldier in it).
+    var skins: [SkinItem] = []
 }
 
 struct DynamicLight {
@@ -558,10 +560,14 @@ final class Renderer {
             for item in s.items {
                 enc.setVertexBuffer(item.model.vertexBuffer, offset: 0, index: 0)
                 for sub in item.model.submeshes {
+                    // Lit parts glow as they do in the world (the suit's seams): the light rides in `hairChain.w`.
+                    let glow = sub.material.emissive.map { _ in sub.material.emissiveStrength * item.glow } ?? 0
                     var u = DrawUniforms(model: item.matrix, tint: item.tint, baked: item.baked,
                                          metallic: sub.material.metallic, roughness: sub.material.roughness,
                                          useBaked: 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
-                                         specular: sub.material.specular, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero, hairChain: .zero)
+                                         specular: sub.material.specular, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero,
+                                         hairChain: float4(0, 0, 0, glow))
+                    if let e = sub.material.emissive, glow > 0 { enc.setFragmentTexture(e, index: 8) }
                     enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentTexture(sub.material.albedo, index: 0)
@@ -571,12 +577,55 @@ final class Renderer {
                                               indexBuffer: item.model.indexBuffer, indexBufferOffset: sub.indexStart * 4)
                 }
             }
+            for skin in s.skins {
+                drawShowcaseSkin(skin, enc)
+            }
             enc.endEncoding()
             if let blit = cb.makeBlitCommandEncoder() {
                 blit.generateMipmaps(for: target)
                 blit.endEncoding()
             }
         }
+    }
+
+    /// A posed body in a showcase, drawn as in the world: in the anti-mech suit, dark polished metal with its seams lit
+    /// and the hair and whatever the suit covers left out.
+    private func drawShowcaseSkin(_ skin: SkinItem, _ enc: MTLRenderCommandEncoder) {
+        enc.setRenderPipelineState(skin.dualQuaternion ? pSkinDQ : pSkin)
+        let (pb, po) = skin.dualQuaternion ? upload(Renderer.dualQuaternions(skin.palette)) : upload(skin.palette)
+        enc.setVertexBuffer(skin.outfit.vertexBuffer, offset: 0, index: 0)
+        enc.setVertexBuffer(skin.outfit.skinBuffer, offset: 0, index: 3)
+        enc.setVertexBuffer(pb, offset: po, index: 4)
+        bindHairChain(enc, skin.hairChain)
+        for part in skin.outfit.parts {
+            if skin.suit && (part.alphaCut > 0 || skin.suitHides.contains(part.name)) { continue }
+            var u = DrawUniforms(model: skin.matrix, tint: part.tint, baked: skin.baked,
+                                 metallic: part.material.metallic, roughness: part.material.roughness,
+                                 useBaked: 1, normalStrength: part.material.normalStrength, alphaCut: part.alphaCut,
+                                 specular: part.material.specular, viewModel: 0, subsurface: part.material.subsurface, rim: skin.rim, hair: part.hair,
+                                 hairChain: part.sways && !skin.hairChain.isEmpty ? float4(1, 0, 0, 0) : .zero)
+            if skin.suit {
+                u.tint = float4(1, 1, 1, 1)
+                u.metallic = 0.94
+                u.roughness = 0.3
+                u.subsurface = 0
+                u.specular = 1
+                u.normalStrength = part.material.normalStrength * 0.6
+                u.hair = float4(0.05, 0.055, 0.065, -1 - simd_clamp(skin.suitGlow, 0, 1))
+            }
+            enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+            enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+            enc.setFragmentTexture(part.material.albedo, index: 0)
+            enc.setFragmentTexture(part.material.normal, index: 1)
+            enc.setFragmentTexture(part.material.arm, index: 2)
+            enc.setFragmentTexture(part.hairMask ?? part.material.albedo, index: 6)
+            enc.setFragmentTexture(part.beardMask ?? part.material.albedo, index: 7)
+            enc.setCullMode(part.twoSided ? .none : .back)
+            enc.drawIndexedPrimitives(type: .triangle, indexCount: part.count, indexType: .uint32,
+                                      indexBuffer: skin.outfit.indexBuffer, indexBufferOffset: part.start * 4)
+        }
+        enc.setCullMode(.back)
+        enc.setRenderPipelineState(pScene)
     }
 
     // MARK: dynamic data ring

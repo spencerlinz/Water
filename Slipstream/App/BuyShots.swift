@@ -54,6 +54,7 @@ enum BuyShots {
                     presenter.showcases = center.showcases()
                     presenter.modelShowcases = center.modelShowcases()
                     presenter.mechShowcases = center.mechShowcases()
+                    presenter.suitShowcases = center.suitShowcases()
                     presenter.buildFrame(frame, dt: 1 / 60)
                     renderer.ui.begin(size: float2(1600, 900))
                     hud.draw(renderer.ui, dt: 1 / 60, cameraYaw: frame.yaw)

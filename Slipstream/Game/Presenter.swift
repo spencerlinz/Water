@@ -536,7 +536,7 @@ final class Presenter {
     /// The joints a hit flinch moves: the trunk, neck and head. The arms stay on the gun.
     private lazy var flinchJoints: [Int] = [rig.spine, rig.spine1, rig.spine2, rig.neck, rig.head]
 
-    private func updatePose(_ s: Soldier, dt: Float) {
+    func updatePose(_ s: Soldier, dt: Float) {
         if s.anim.pose == nil {
             s.anim.pose = rig.restPose
             s.anim.scratch = rig.restPose
@@ -777,7 +777,7 @@ final class Presenter {
             footR = simd_mix(footR, float3(0.18, 0.18, 0.1), float3(repeating: zipW))
         }
         var groundDrop: Float = 0
-        if s.onGround && s.alive && length_squared(s.pos - shownEye) < 30 * 30 {
+        if s.onGround && s.alive && !posingForPicture && length_squared(s.pos - shownEye) < 30 * 30 {
             let root = rootMatrix(s)
             func ground(_ p: float3) -> Float {
                 let w = root.transformPoint(p)
@@ -1326,7 +1326,7 @@ final class Presenter {
 
     /// `distance` from the camera picks a lighter version of an outfit that has them (`HumanRig.outfit(id:distance:)`);
     /// nil is the full one, for the line-up, the cards and the first-person view.
-    private func outfit(for s: Soldier, distance: Float? = nil) -> Outfit {
+    func outfit(for s: Soldier, distance: Float? = nil) -> Outfit {
         if let o = rig.outfit(id: characterID(of: s), distance: distance) { return o }
         let list = rig.outfits[s.team.rawValue]
         return list[s.id % list.count]
@@ -1465,6 +1465,10 @@ final class Presenter {
     var dentedBarrels: [Int: (model: Model, serial: Int, count: Int)] = [:]
     /// Mechs to picture, standing as bought (`mechShowcaseItems`).
     var mechShowcases: [(id: String, kind: Mech.Kind, turn: Float)] = []
+    /// The anti-mech suit to picture, worn (`suitShowcase`).
+    var suitShowcases: [(id: String, turn: Float)] = []
+    /// While a soldier is posed for a picture: their feet stay on a level floor, not on the map's ground where they stand.
+    var posingForPicture = false
     /// Each kind of mech as the buy center pictures it (`mechShowcaseScene`), made once.
     var mechShowcaseCache: [Mech.Kind: (turn: Float, items: [DrawItem], fit: float4x4, pose: Mech.Pose)] = [:]
 
@@ -2286,6 +2290,10 @@ final class Presenter {
         }
         for s in mechShowcases {
             f.showcases.append(ShowcaseRequest(id: s.id, items: mechShowcaseItems(s.kind, turn: s.turn)))
+        }
+        for s in suitShowcases {
+            let worn = suitShowcase(turn: s.turn)
+            f.showcases.append(ShowcaseRequest(id: s.id, items: worn.items, skins: worn.skins))
         }
         f.exposure = game.map.environment.exposure
 

@@ -240,6 +240,24 @@ final class Effects {
     }
 
     /// SYLVARA's rifle firing: a hard blue-white flash at the muzzle brake, a ring of smoke blown out of its ports.
+    /// A mech coming down onto the ground: a low ring of dust rolling out from under it, rising a little and hanging.
+    /// `strength` 0–1, how hard it came down.
+    func addLandingDust(at p: float3, ground: Float, radius r: Float, strength k: Float) {
+        // Grey-brown street dust, thin: lit by the sun, anything paler reads as a pool of light.
+        let dust = float3(0.17, 0.155, 0.135)
+        for _ in 0..<Int(14 + 22 * k) {
+            let a = randf(0, 2 * .pi)
+            let out = float3(cos(a), 0, sin(a))
+            let at = float3(p.x, ground + randf(0.2, 0.8), p.z) + out * (r * randf(0.4, 1.0))
+            let v = out * randf(1.5, 5) * (0.6 + 0.8 * k) + float3(0, randf(0.8, 2.6) * (0.6 + 0.4 * k), 0)
+            let alpha = randf(0.1, 0.22)
+            let life = randf(1.4, 2.8)
+            particles.append(Particle(pos: at, vel: v, life: life, maxLife: 2.8, size: randf(0.6, 1.3) * (0.7 + 0.5 * k), growth: 1.8,
+                                      color: float4(dust.x * alpha, dust.y * alpha, dust.z * alpha, alpha), gravity: -0.15, drag: 1.8,
+                                      floor: ground + 0.05))
+        }
+    }
+
     func addSylvaraFlash(at p: float3) {
         addLight(p, color: float3(6, 10, 18), radius: 24, life: 0.2)
         for _ in 0..<4 {

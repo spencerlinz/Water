@@ -77,6 +77,22 @@ enum BuyShots {
                 snap("supplies_mech", pointing: "supply \(RoyaleShopItem.mech.rawValue)")
                 snap("supplies_suit", pointing: "supply \(RoyaleShopItem.antiMechSuit.rawValue)")
                 snap("supplies_launcher", pointing: "supply \(RoyaleShopItem.rocketLauncher.rawValue)")
+                snap("supplies_station", pointing: "supply \(RoyaleShopItem.mobileStation.rawValue)")
+                // Their own mech standing: pointing at its kind shows it large with its upgrades marked on it, and a mark
+                // pointed at lights its line.
+                for kind in [Mech.Kind.standard, .anvil] {
+                    let own = Mech(id: 900 + Int(kind.rawValue), owner: p.id, squad: p.squad, at: p.pos + float3(30, 0, 0), yaw: 0, kind: kind)
+                    own.dropT = 0
+                    own.features.insert(.boost)
+                    own.health = own.maxHealth * 0.7
+                    game.mechs.append(own)
+                    let code = kind == .anvil ? RoyaleShopItem.anvil.rawValue : RoyaleShopItem.mech.rawValue
+                    let tag = kind == .anvil ? "anvil" : "mech"
+                    center.mouse = float2(-1, -1)
+                    snap("supplies_\(tag)_owned", pointing: "supply \(code)")
+                    snap("supplies_\(tag)_owned_rockets", pointing: "mech part \(Mech.Features.rockets.rawValue)")
+                    game.mechs.removeAll()
+                }
             }
             center.state.tab = .gunsmith
             center.state.part = .sight

@@ -101,6 +101,19 @@ enum GunfireTest {
         let cannon = ears(float3(-30, 1.4, 0), sound: .mechCannon(float3(-30, 1.4, 0), own: false))
         check("a mech dashing to the right is heard on the right, its cannon to the left on the left", dash.level > 4 && cannon.level < -4,
               String(format: "dash %+.1f dB, cannon %+.1f dB", dash.level, cannon.level))
+        // SYLVARA's jets: a dash's roar, softer, heard all the time it flies (`.sylvaraJet`): about 6 dB under a dash as
+        // they hold it up, 3 dB as they light; its own pilot's too.
+        func loud(_ sound: GameSound) -> Double {
+            let s = render(seconds: 1.5) { f, a in if f == 2 { a.handle(sound) } }
+            return db(energy(s.l[...]) + energy(s.r[...]))
+        }
+        let jetAt = float3(0, 1.4, -40)
+        let dashLoud = loud(.mechDash(jetAt, own: false)), holdLoud = loud(.sylvaraJet(jetAt, own: false, burst: false))
+        let lightLoud = loud(.sylvaraJet(jetAt, own: false, burst: true))
+        let ownDash = loud(.mechDash(jetAt, own: true)), ownHold = loud(.sylvaraJet(jetAt, own: true, burst: false))
+        check("SYLVARA's jets are softer than a dash: about 6 dB as they hold it up, 3 dB as they light, for its pilot too",
+              dashLoud - holdLoud > 4.5 && dashLoud - holdLoud < 8 && dashLoud - lightLoud > 2 && dashLoud - lightLoud < 4.5 && ownDash - ownHold > 4.5,
+              String(format: "%.1f, %.1f and %.1f dB under", dashLoud - holdLoud, dashLoud - lightLoud, ownDash - ownHold))
 
         // The FAL's full-power 7.62 against the 5.56s and the AK's 7.62 short: one shot each from 15 m, as heard. The FAL
         // has to be the heaviest: the most energy in its lows (under about 150 Hz), and the longest ring before it has

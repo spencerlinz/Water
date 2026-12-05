@@ -27,6 +27,7 @@ extension HUD {
             drawMechHits(ui, m, centre: float2(W * 0.5, H * 0.5), radius: R, cameraYaw: cameraYaw)
             drawScopeArmor(ui, m, centre: float2(W * 0.5, H * 0.5), radius: R)
             drawMechAlerts(ui, m, y: H * 0.5 - R * 0.66)
+            drawStuckPrompt(ui, m, y: H * 0.5 + R * 0.45)
             if r.outside(p.pos) {
                 let a = 0.55 + 0.45 * sin(pulse * 6)
                 ui.text("OUTSIDE THE RING  -\(Int(r.damage)) HP/s", W * 0.5, H * 0.12, size: 22, color: float4(0.5, 0.75, 1, a), align: .center)
@@ -105,6 +106,7 @@ extension HUD {
                 drawMech(ui, m)
                 drawMechHits(ui, m, centre: float2(W * 0.5, H * 0.5), radius: 210, cameraYaw: cameraYaw)
                 drawMechAlerts(ui, m, y: H * 0.2)
+                drawStuckPrompt(ui, m, y: H * 0.6)
             } else {
                 drawRoyaleKit(ui, p)
                 if !drawRevivePrompt(ui, p) && !drawMechPrompt(ui, p) { drawLootPrompt(ui, r, p) }
@@ -121,6 +123,15 @@ extension HUD {
                 ui.rect(cx - w * 0.5, y, w, 32, dim)
                 ui.rect(cx - w * 0.5, y, 4, 32, float4(0.55, 0.95, 0.55, 1))
                 ui.text(text, cx, y + 6, size: 18, align: .center)
+            } else if p.kit.mobileStation && !showBuy && !p.kit.downed && game.mech(piloting: p) == nil {
+                // A mobile station folded on their back: where it would go now, or that there's no room for it here.
+                let ok = game.plantSpot(for: p) != nil
+                let text = ok ? "\(inputName(.buy))  PLANT MOBILE STATION" : "MOBILE STATION  -  FIND LEVEL OPEN GROUND TO PLANT IT"
+                let w = ui.measure(text, size: ok ? 18 : 15) + 40
+                let cx = ui.size.x * 0.5, y = ui.size.y * 0.64
+                ui.rect(cx - w * 0.5, y, w, 32, dim)
+                ui.rect(cx - w * 0.5, y, 4, 32, float4(0.55, 0.95, 0.55, ok ? 1 : 0.4))
+                ui.text(text, cx, y + (ok ? 6 : 8), size: ok ? 18 : 15, color: float4(1, 1, 1, ok ? 1 : 0.6), align: .center)
             }
         }
         drawCommsOver(ui, dt: dt, cameraYaw: cameraYaw)
@@ -339,7 +350,11 @@ extension HUD {
                 let k: Int = (Int(eighth.rounded()) % 8 + 8) % 8
                 ui.text("\(arrows[k]) \(Int(dist)) m", 282, y + 7, size: 14, color: float4(1, 0.45, 0.4, 1))
             } else if s.alive {
-                bar(ui, 150, y + 7, 110, 6, s.kit.shield / 100, shieldColor(s.kit.plate), s.kit.maxShield / 100)
+                if s.kit.suit {
+                    bar(ui, 150, y + 7, 110, 6, s.suitGuns.shield / Suit.shieldMax, HUD.suitCyan, 1)
+                } else {
+                    bar(ui, 150, y + 7, 110, 6, s.kit.shield / 100, shieldColor(s.kit.plate), s.kit.maxShield / 100)
+                }
                 bar(ui, 150, y + 16, 110, 6, s.health / 100, float4(0.92, 0.92, 0.92, 1), 1)
             } else if game.buyBackOpen {
                 // Out: with their dog tag, a station can bring them back.
@@ -352,8 +367,14 @@ extension HUD {
         let by = H - 74
         ui.rect(24, by, 330, 54, dim)
         ui.text(p.name, 36, by + 4, size: 15, color: float4(1, 1, 1, 0.8))
-        ui.text(p.kit.plate > 0 ? "PLATE \(["I", "II", "III"][p.kit.plate - 1])" : "NO PLATE", 340, by + 4, size: 13, color: shieldColor(p.kit.plate), align: .right)
-        bar(ui, 36, by + 24, 306, 9, p.kit.shield / 100, shieldColor(p.kit.plate), p.kit.maxShield / 100)
+        if p.kit.suit {
+            // In the anti-mech suit, its own four bars of armour, in the suit's cyan: the plate is set aside till it's off.
+            ui.text("SUIT ARMOR", 340, by + 4, size: 13, color: HUD.suitCyan, align: .right)
+            bar(ui, 36, by + 24, 306, 9, p.suitGuns.shield / Suit.shieldMax, HUD.suitCyan, 1)
+        } else {
+            ui.text(p.kit.plate > 0 ? "PLATE \(["I", "II", "III"][p.kit.plate - 1])" : "NO PLATE", 340, by + 4, size: 13, color: shieldColor(p.kit.plate), align: .right)
+            bar(ui, 36, by + 24, 306, 9, p.kit.shield / 100, shieldColor(p.kit.plate), p.kit.maxShield / 100)
+        }
         if p.kit.downed {
             bar(ui, 36, by + 37, 306, 9, p.kit.bleed / 100, float4(1, 0.3, 0.25, 1), 1)
         } else {
@@ -884,6 +905,21 @@ extension HUD {
             ui.rect(cx - w * 0.5, top, w, 3, line.1)
             ui.text(line.0, cx, top + 6, size: 20, color: line.1, align: .center)
         }
+    }
+
+    /// A mech its pilot has pushed a while without it getting anywhere (`MechStuck.swift`): how to break it free, and
+    /// the hold filling under it.
+    private func drawStuckPrompt(_ ui: UIBatch, _ m: Mech, y: Float) {
+        guard m.stuckT >= Mech.stuckShow else { return }
+        let cx = ui.size.x * 0.5
+        let text = "STUCK?  HOLD \(inputName(.crouch))  TO BREAK FREE"
+        let col = float4(1, 0.78, 0.3, 0.95)
+        let w = ui.measure(text, size: 20) + 48
+        ui.rect(cx - w * 0.5, y, w, 42, float4(0.12, 0.08, 0, 0.6))
+        ui.rect(cx - w * 0.5, y, w, 3, col)
+        ui.text(text, cx, y + 7, size: 20, color: col, align: .center)
+        ui.rect(cx - w * 0.5 + 14, y + 33, w - 28, 4, float4(1, 1, 1, 0.15))
+        ui.rect(cx - w * 0.5 + 14, y + 33, (w - 28) * saturate(m.freeT / Mech.freeTime), 4, col)
     }
 
     /// Through SYLVARA's scope: the armour left, low in the lens, flashing as a hit lands.

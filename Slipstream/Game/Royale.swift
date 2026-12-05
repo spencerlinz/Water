@@ -110,6 +110,8 @@ enum Consumable: Int, CaseIterable {
 struct RoyaleKit {
     /// Wearing the anti-mech suit (`Suit.swift`): bought at a station, worn until death, never dropped.
     var suit = false
+    /// Carrying a mobile buy station, folded, to plant (`RoyaleShop.swift`): one at a time.
+    var mobileStation = false
     var ammo = [0, 0, 0, 0]
     var consumables = [0, 0, 0, 0]
     /// The best shield plate worn: 0 none, 1 to 3. The shield holds 25 points a level.
@@ -1187,7 +1189,8 @@ extension Game {
 
     /// Damage to a soldier in a royale match comes off the shield first.
     func royaleAbsorb(_ v: Soldier, _ dmg: Float) -> Float {
-        guard v.kit.shield > 0 else { return dmg }
+        // In the anti-mech suit the plate is set aside: the suit's own armour takes blows (`suitAbsorb`).
+        guard v.kit.shield > 0, !v.kit.suit else { return dmg }
         let soaked = Swift.min(v.kit.shield, dmg)
         v.kit.shield -= soaked
         return dmg - soaked

@@ -85,9 +85,10 @@ enum HexVideo {
         try? FileManager.default.removeItem(at: url)
         guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { print("no writer"); return }
         // The sound: what the game plays, heard where the camera is, as it would be in the game (only the hex the
-        // camera is in and the ones touching it).
+        // camera is in and the ones touching it). The camera is nobody's, so none of it is the listener's own
+        // (`GameSound.outside`): the player's mech is heard from outside like the rest.
         let audio = AudioSystem(offline: true)
-        game.onSound = { s in if game.hearable(s, from: audio.listener) { audio.handle(s) } }
+        game.onSound = { s in if game.hearable(s, from: audio.listener) { audio.handle(s.outside) } }
         var left: [Float] = [], right: [Float] = []
         let perFrame = Int(AudioSystem.sampleRate / 30)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -121,6 +122,8 @@ enum HexVideo {
         func listen(wind: Float) {
             audio.setListener(position: frame.eye, forward: viewForward(yaw: frame.yaw, pitch: frame.pitch), dt: 1 / 30)
             audio.setMovementLoops(wind: wind, zip: 0, slide: 0, dt: 1 / 30)
+            // The mechs' held loops (SYLVARAs' jets holding them up), as in the game, heard from outside.
+            audio.setMechAmbience(game.mechAmbience(dt: 1 / 30).outside, dt: 1 / 30)
             let s = audio.renderStereo(seconds: 1 / 30)
             left += (s.left + [Float](repeating: 0, count: perFrame)).prefix(perFrame)
             right += (s.right + [Float](repeating: 0, count: perFrame)).prefix(perFrame)

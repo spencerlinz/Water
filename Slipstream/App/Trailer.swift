@@ -142,6 +142,10 @@ enum Trailer {
                     let amb = scene.ambience(stage, time)
                     audio.setMovementLoops(wind: amb.wind, zip: 0, slide: 0, dt: 1 / Float(fps))
                     audio.setDropship(aboard: false, ship: amb.ship, dt: 1 / Float(fps))
+                    // The mechs' held loops (a SYLVARA's jets holding it up; in a HUD shot from a cockpit, its hum), as
+                    // in the game (`GameView`).
+                    let mech = stage.game.mechAmbience(dt: fdt)
+                    audio.setMechAmbience(hud ? mech : mech.outside, dt: 1 / Float(fps))
                     let s = audio.renderStereo(seconds: 1 / Double(fps))
                     let gain = scene.sound
                     var l = s.left, r = s.right
@@ -185,17 +189,49 @@ enum Trailer {
         }
     }
 
-    /// What of the game's sounds a shot keeps. Away from the HUD nobody is "you": shots and steps are placed where
-    /// they happen, and the HUD's own beeps go.
+    /// What of the game's sounds a shot keeps. Away from the HUD nobody is "you": everything heard in the world (shots,
+    /// steps, the mechs' feet, guns, jets and blades) is placed where it happens (`GameSound.outside`), and the HUD's
+    /// own beeps and the cockpit's alarms go.
     static func heard(_ e: GameSound, hud: Bool) -> GameSound? {
         if hud { return e }
-        switch e {
+        return e.position == nil ? nil : e.outside
+    }
+}
+
+extension GameSound {
+    /// The same sound heard by a camera that is nobody's (a film's): placed where it happens, none of it the
+    /// listener's own. Sounds with no place in the world are left as they are.
+    var outside: GameSound {
+        switch self {
         case let .shot(k, p, _): return .shot(k, p, own: false)
         case let .step(p, _): return .step(p, own: false)
         case let .move(m, p, _): return .move(m, p, own: false)
-        case .impact, .hit, .explosion, .grenadeBlast, .flashBang, .bombBeep: return e
-        default: return nil
+        case let .plasma(p, _): return .plasma(p, own: false)
+        case let .katana(k, p, _): return .katana(k, p, own: false)
+        case let .knife(k, p, _): return .knife(k, p, own: false)
+        case let .mechDash(p, _): return .mechDash(p, own: false)
+        case let .sylvaraJet(p, _, burst): return .sylvaraJet(p, own: false, burst: burst)
+        case let .mechCannon(p, _): return .mechCannon(p, own: false)
+        case let .sniperCharge(p, _): return .sniperCharge(p, own: false)
+        case let .sniperShot(p, _): return .sniperShot(p, own: false)
+        case let .mechStep(p, kind, foot, strength, _): return .mechStep(p, kind: kind, foot: foot, strength: strength, own: false)
+        case let .mechLand(p, kind, strength, _): return .mechLand(p, kind: kind, strength: strength, own: false)
+        case let .mechRocket(p, _): return .mechRocket(p, own: false)
+        case let .mechSwing(p, _): return .mechSwing(p, own: false)
+        case let .mechStrike(p, punch, _): return .mechStrike(p, punch: punch, own: false)
+        default: return self
         }
+    }
+}
+
+extension MechAmbience {
+    /// The held loops as a camera that is nobody's hears them: no cockpit, and no SYLVARA's jets the listener's own.
+    var outside: MechAmbience {
+        MechAmbience(cockpit: nil, jets: jets.map { j in
+            var j = j
+            j.own = false
+            return j
+        })
     }
 }
 

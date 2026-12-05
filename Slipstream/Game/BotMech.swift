@@ -427,8 +427,9 @@ extension BotBrain {
             let item: RoyaleShopItem = kind == .anvil ? .anvil : kind == .sylvara ? .sylvara : .mech
             return (st, item.rawValue)
         }
-        // Or a scope for its FAL (`BotRoyale.swift`).
-        return scopeTrip(g, keep: keep)
+        // A launcher or rockets for it, with an enemy mech near (`BotLaunchers.swift`); or a scope for its FAL
+        // (`BotRoyale.swift`).
+        return launcherTrip(g, keep: keep) ?? scopeTrip(g, keep: keep)
     }
 
     /// Whether this bot would rather have the ANVIL than the first mech: a third of them, by their number.

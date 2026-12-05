@@ -95,6 +95,8 @@ final class BotBrain {
     /// In the suit, until the next cut with the katana.
     private var katanaT: Float = 0
     private var burstOn = true
+    /// Seconds the rocket launcher's sights have been held on a mech without a lock (`BotLaunchers.swift`).
+    var launcherAim: Float = 0
 
     var stuckT: Float = 0
     private var stuckCheck = float3.zero
@@ -142,6 +144,7 @@ final class BotBrain {
         wanderOffset = float3(randf(-2.5, 2.5), 0, randf(-2.5, 2.5))
         royaleMind = RoyaleMind()
         mechMind = MechMind()
+        launcherAim = 0
     }
 
     func notifyHit(by s: Soldier) {
@@ -249,7 +252,8 @@ final class BotBrain {
             }
             // Top up the magazine in quiet moments.
             if me.mag[me.slot] < me.magazineSize / 2 && me.reserve[me.slot] > 0 { cmd.reload = true }
-            if me.slot == 1 && me.primary != nil && me.mag[0] + me.reserve[0] > 0 { cmd.selectSlot = 0 }
+            // The launcher loaded and put away (`BotLaunchers.swift`), or the sidearm put away for the main gun.
+            if !launcherQuiet(game, cmd: &cmd), me.slot == 1 && me.primary != nil && me.mag[0] + me.reserve[0] > 0 { cmd.selectSlot = 0 }
         }
 
         // Nothing matters more than getting away from a grenade it can see.
@@ -332,14 +336,16 @@ final class BotBrain {
             // nearly all the way round.
             // In the suit, a mech is what it's for, and one fifteen metres tall is seen wherever it is.
             let mechForSuit = me.kit.suit && e.mechID != nil
-            if !isCurrent && facing < (me.mechID != nil ? -0.6 : 0.28) && dist > 3.5 && !mechForSuit { continue }
+            // With a launcher that has something to fire, so is a mech in its reach rather than someone else further off.
+            let mechForLauncher = !me.kit.suit && e.mechID != nil && game.mode == .royale && launcherReach.map { dist < $0 } == true
+            if !isCurrent && facing < (me.mechID != nil ? -0.6 : 0.28) && dist > 3.5 && !mechForSuit && !mechForLauncher { continue }
             // Someone in a mech is seen by its hull as much as by their place up in its cockpit, which an awning or a
             // roof's edge can hide while the rest of a machine fifteen metres tall stands in plain view.
             let hull = e.mechID.flatMap { game.mech($0) }.map(BotBrain.hullPoint)
             if world(game).canSee(eye, e.headCenter) || world(game).canSee(eye, e.chest) || hull.map({ world(game).canSee(eye, $0) }) == true {
                 // Someone still on their feet is the danger; a downed enemy is finished off when nobody else is about.
                 // A newb keeps to whoever it first went for; a sharp one goes for whoever is weakest.
-                var score = dist - (isCurrent ? (strategy == 1 ? 30 : 12) : 0) - facing * 6 + (e.kit.downed ? 40 : 0) - (mechForSuit ? 120 : 0)
+                var score = dist - (isCurrent ? (strategy == 1 ? 30 : 12) : 0) - facing * 6 + (e.kit.downed ? 40 : 0) - (mechForSuit ? 120 : 0) - (mechForLauncher ? 40 : 0)
                 if strategy >= 3 { score -= (100 - Swift.min(e.health, 100)) * 0.12 }
                 if score < bestScore {
                     bestScore = score
@@ -523,10 +529,15 @@ final class BotBrain {
             aimErr = aimErr * 0.5 + float2(randf(-amt, amt), randf(-amt, amt) * 0.6)
         }
 
-        // Aim for the upper chest; better bots favour the head sometimes.
-        let head = skillAim.headshotEvery > 0 && (me.id + Int(g.time * 0.5)) % skillAim.headshotEvery == 0
         // Someone in a mech is out of reach inside it: the mech's hull is what to hit.
         let theirMech = t.mechID.flatMap { g.mech($0) }
+        // With a launcher that has something to fire and the mech in its reach, that rather than the gun
+        // (`BotLaunchers.swift`); with the launcher in hand and it not the thing for this, back to the gun.
+        if let m = theirMech, launcherFight(g, t, m, cmd: &cmd, dt: dt, desiredMove: &desiredMove) { return }
+        if me.slot == 2 && !me.kit.suit && me.grenadeInHand == 0 && me.has(slot: gunToGoBackTo) { cmd.selectSlot = gunToGoBackTo }
+
+        // Aim for the upper chest; better bots favour the head sometimes.
+        let head = skillAim.headshotEvery > 0 && (me.id + Int(g.time * 0.5)) % skillAim.headshotEvery == 0
         let aimPoint = theirMech.map(BotBrain.hullPoint) ?? (head ? t.headCenter : t.chest)
         // A bullet takes time to get there and drops past its zero (`Bullets.swift`): a moving target is led, a far one
         // held over, the better bots nearer right.

@@ -206,6 +206,8 @@ extension BotBrain {
         // The suit: the uzi up close, the rocket pistol at a mech from far off.
         if me.kit.suit { return target?.mechID != nil ? 200 : 35 }
         if me.knifeInHand { return Knife.botRushRange }
+        // Someone in a mech, and a launcher with something to fire: as far as that reaches (`BotLaunchers.swift`).
+        if target?.mechID != nil, let reach = launcherReach { return reach }
         switch (me.primary != nil && me.mag[0] + me.kit.ammo[AmmoType.of(me.primary!).rawValue] > 0 ? me.primary! : me.weapon.kind) {
         case .marksman: return 110
         case .fal: return me.mods[0].sight.isScope ? 95 : 80
@@ -454,7 +456,7 @@ extension BotBrain {
             // Up to three floors up the stairs, or on the floor it's on.
             let itemGround = g.world.terrain?.height(item.pos.x, item.pos.z) ?? 0
             guard item.pos.y - itemGround < 11.5 || abs(item.pos.y - me.pos.y) < 0.8 else { return }
-            let value = lootValue(item)
+            let value = lootValue(item, g)
             guard value > 0 else { return }
             cands.append((i, value, length(item.pos - me.pos)))
         }
@@ -464,10 +466,11 @@ extension BotBrain {
                 guard !skipping.contains(i) && !r.unreachable.contains(i) else { return }
                 let item = r.loot[i]
                 guard r.within(me.kit.hex, item.pos) else { return }
-                guard item.type == .gun || item.type == .plate1 || item.type == .plate2 || item.type == .plate3 else { return }
+                // (Not a launcher: that is only worth a short way round.)
+                guard item.type == .gun && !item.gun.isLauncher || item.type == .plate1 || item.type == .plate2 || item.type == .plate3 else { return }
                 let itemGround = g.world.terrain?.height(item.pos.x, item.pos.z) ?? 0
                 guard item.pos.y - itemGround < 11.5 else { return }
-                let value = lootValue(item)
+                let value = lootValue(item, g)
                 guard value > 0 else { return }
                 cands.append((i, value, length(item.pos - me.pos)))
             }
@@ -507,13 +510,18 @@ extension BotBrain {
         return best
     }
 
-    private func lootValue(_ item: LootItem) -> Float {
+    private func lootValue(_ item: LootItem, _ g: Game) -> Float {
         // In the suit, its own guns are all it has: no guns or rounds to pick up.
         if me.kit.suit && [LootType.gun, .lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets].contains(item.type) { return 0 }
         switch item.type {
         case .gun:
-            // Launchers are for people fighting mechs.
-            if item.gun.isLauncher { return 0 }
+            // A launcher, on a map with mechs, once it has a long gun: a short way round, after plates and a first gun.
+            // The rocket launcher is the one a mech fears most, and is worth swapping a grenade launcher for.
+            if item.gun.isLauncher {
+                guard g.royaleRules.mechs, me.primary != nil else { return 0 }
+                if me.launcher == nil { return item.gun == .rocketLauncher ? 4.5 : 3.5 }
+                return me.launcher == .grenadeLauncher && item.gun == .rocketLauncher ? 2 : 0
+            }
             let def = WeaponDef.def(item.gun)
             // With only the knife, any gun is the first thing they want.
             if def.isHandgun { return !me.hasSidearm ? (me.primary == nil ? 9 : 4) : me.sidearm == .pistol && item.gun != .pistol ? 4 : 0 }
@@ -539,9 +547,14 @@ extension BotBrain {
             if (c == .cell || c == .battery) && me.kit.plate == 0 && me.kit.consumables[c.rawValue] >= 2 { return 0 }
             return me.kit.consumables[c.rawValue] < c.carryMax ? (me.primary == nil ? 1.5 : 3) : 0
         case .frag:
+            // With a grenade launcher every frag is another round for it.
+            if me.launcher == .grenadeLauncher { return me.grenades < 3 ? 4 : me.grenades < Royale.fragCarry ? 2 : 0 }
             return me.grenades < 3 ? 1.5 : 0
         case .rockets:
-            return 0
+            // Only for a rocket launcher it carries: worth the way round when it is down to its last, a little after.
+            guard me.launcher == .rocketLauncher else { return 0 }
+            let have = me.kit.ammo[AmmoType.rocket.rawValue] + me.mag[2]
+            return have < 2 ? 5 : have < AmmoType.rocket.carryMax ? 1.5 : 0
         case .tag:
             // Fetched on purpose, by the nearest of the squad (`tagToFetch`).
             return 0

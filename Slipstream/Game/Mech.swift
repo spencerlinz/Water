@@ -979,13 +979,14 @@ extension Game {
     /// The first mech's cannon and rocket pod, for its pilot's input.
     private func mechGuns(_ s: Soldier, _ m: Mech, cmd: UserCmd, pose p: Mech.Pose, ready: Bool, dt: Float) {
         // The cannon spins up while the trigger is held and fires once it is up to speed, until it is too hot.
+        let wasShooting = m.firing && m.spin >= 1 && !m.overheated
         m.firing = cmd.fire && ready && m.features.contains(.cannon)
         m.spin = m.firing ? Swift.min(1, m.spin + dt / Mech.spinUp) : Swift.max(0, m.spin - dt / (Mech.spinUp * 2))
         m.barrels += m.spin * dt * 40
-        // What is left over carries to the next round, so they come evenly at any frame rate (a hair's float error isn't
-        // a frame's wait).
-        m.gunCool -= dt
         if m.firing && m.spin >= 1 && !m.overheated {
+            // What is left over carries to the next round, so they come evenly at any frame rate (a hair's float error
+            // isn't a frame's wait); a burst starts afresh.
+            m.gunCool = wasShooting ? m.gunCool - dt : Swift.max(0, m.gunCool - dt)
             while m.gunCool <= 1e-4 {
                 m.gunCool += Mech.gunInterval
                 fireMechGun(s, m, p)
@@ -997,7 +998,7 @@ extension Game {
             }
         } else {
             cool(m, dt)
-            m.gunCool = Swift.max(m.gunCool, 0)
+            m.gunCool = Swift.max(0, m.gunCool - dt)
         }
         // A salvo of rockets on the grenade key or the sights key, a rocket at a time.
         if (cmd.grenade || cmd.scopeToggle) && ready && m.features.contains(.rockets) && m.rocketCool <= 0 && m.salvoLeft == 0 {

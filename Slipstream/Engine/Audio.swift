@@ -35,8 +35,8 @@ final class AudioSystem {
         var ends: Double = -10
         var charge = false
         /// How loud its last sound reached the listener (its volume and distance), to tell whether the next needs time
-        /// to settle (`startSettled`).
-        var gain: Float = 0
+        /// to settle (`startSettled`). A new voice is at full volume.
+        var gain: Float = 1
     }
     fileprivate var mechLong: [MechVoice] = []
     fileprivate var mechGuns: [MechVoice] = []
@@ -44,8 +44,9 @@ final class AudioSystem {
     fileprivate var nextMechGun = 0
     fileprivate var nextMechFoot = 0
     fileprivate var ownMech: [AVAudioPlayerNode] = []
-    fileprivate var ownMechGain: [Float] = Array(repeating: 0, count: 8)
+    fileprivate var ownMechGain: [Float] = Array(repeating: 1, count: 8)
     fileprivate var ownMechEnds: [Double] = Array(repeating: -10, count: 8)
+    fileprivate var settleQuiet: AVAudioPCMBuffer?
     /// Each mech sound by how far off it is heard from (`MechBand`), a few takes of each.
     fileprivate var mechBank: [String: [[AVAudioPCMBuffer]]] = [:]
     /// Mech sounds on their way here at the speed of sound.
@@ -1638,23 +1639,23 @@ extension AudioSystem {
     fileprivate static let mechReverb: [Float] = [0.1, 0.025, 0]
 
     // How loud, set by ear and measured (`--mech-sound-report`): the player's own mech's feet about -22 dBFS (its
-    // loudest 300 ms) walking; another's at 15 m about as loud as its cannon's round there.
+    // loudest 300 ms) walking; another's at 15 m about -35 (an ANVIL's -29), under its cannon's round there (-27).
     static let ownMechStepVolume: Float = 0.6
     static let otherMechStepVolume: Float = 1.0
     static let ownLandVolume: Float = 0.6
     static let ownRocketVolume: Float = 0.4
-    static let ownCannonVolume: Float = 0.5
+    static let ownCannonVolume: Float = 0.65
     /// In the cockpit: a small-arms rattle, a round's clang and a heavy blow on the hull (about 4 dB under the one
     /// sound they had before); and what sounds on its hull.
-    static let hullHitVolume: [Float] = [0.32, 0.6, 0.72]
+    static let hullHitVolume: [Float] = [0.32, 0.52, 0.72]
     static let ownHullPing: Float = 0.15
     static let ownHullPlasma: Float = 0.45
     static let ownHullVent: Float = 0.4
     /// The cockpit's loops at full: reactor, servos, cannon spinning, armour alarm.
     static let cockpitVolume: [Float] = [0.12, 0.16, 0.22, 0.12]
     /// SYLVARA's jets held: the player's own and another's, under main's pulses of a dash (0.35 and 0.5) on average.
-    static let ownJetVolume: Float = 0.2
-    static let otherJetVolume: Float = 0.42
+    static let ownJetVolume: Float = 0.24
+    static let otherJetVolume: Float = 0.5
 
     /// A mech's sound from `p`, from its own pool of voices: heard after the time sound takes to get here, as dulled
     /// as the distance leaves it, a take at random (or `take`), pitched by `rate`. `charge`: one not to be cut off.
@@ -1747,24 +1748,30 @@ extension AudioSystem {
         startSettled(ownMech[k], b, settle)
     }
 
-    /// The mixer eases a voice to a new volume or place over about 12 ms rather than at once, so a quiet sound on a
-    /// voice last used for a loud one (or one far off, for one close by) starts with a click as loud as that one was.
-    /// Changed by more than this, the sound waits until it has settled (`settleTime`).
+    /// The mixer eases a voice to a new volume or place over the first stretch it plays after the change (one render,
+    /// 512 to 1024 frames) rather than at once, so a quiet sound on a voice last used for a loud one (or one far off,
+    /// for one close by) would start with a click as loud as that one was. Changed by more than this, the sound plays
+    /// after a moment of silence (`settleTime`) that takes the change.
     fileprivate static func unsettled(_ was: Float, _ now: Float) -> Bool {
-        guard was > 1e-4 && now > 1e-4 else { return was > 1e-4 }
-        return abs(20 * log10(now / was)) > 2
+        abs(20 * log10(Swift.max(now, 1e-3) / Swift.max(was, 1e-3))) > 2
     }
-    fileprivate static let settleFrames: AVAudioFramePosition = 1152
+    fileprivate static let settleFrames = 1152
     fileprivate static var settleTime: Double { Double(settleFrames) / AudioSystem.sampleRate }
 
-    /// `b` on `node` now, or once its new volume and place have settled.
+    /// `b` on `node` now, or after the silence that settles its new volume and place.
     fileprivate func startSettled(_ node: AVAudioPlayerNode, _ b: AVAudioPCMBuffer, _ settle: Bool) {
-        guard settle, let nt = node.lastRenderTime, nt.isSampleTimeValid, let pt = node.playerTime(forNodeTime: nt) else {
+        guard settle else {
             start(node, b)
             return
         }
-        let at = AVAudioTime(sampleTime: pt.sampleTime + AudioSystem.settleFrames, atRate: pt.sampleRate)
-        node.scheduleBuffer(b, at: at, options: .interrupts, completionHandler: nil)
+        if settleQuiet == nil {
+            settleQuiet = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(AudioSystem.settleFrames))
+            settleQuiet?.frameLength = AVAudioFrameCount(AudioSystem.settleFrames)
+            if let q = settleQuiet { for i in 0..<AudioSystem.settleFrames { q.floatChannelData![0][i] = 0 } }
+        }
+        guard let q = settleQuiet else { return start(node, b) }
+        node.scheduleBuffer(q, at: nil, options: .interrupts, completionHandler: nil)
+        node.scheduleBuffer(b, at: nil, options: [], completionHandler: nil)
     }
 
     /// The pilot's own cannon: on the voices of their own gunfire (nothing else takes them), a little to the right where
@@ -2124,7 +2131,7 @@ extension AudioSystem {
                 let fizz = fz * env(t, 0.0008, 70) * 0.2
                 let link: Float = t > 0.02 ? Float(sin(2 * .pi * 3300 * (t - 0.02))) * env(t - 0.02, 0.0004, 110) * 0.08 : 0
                 return soft(crack + bark + chirp + thump + sub + fizz + link, 1.6)
-            }, peak: 0.8)
+            }, peak: 1)
         }
         func thump(_ freq: Double, length: Double) -> AVAudioPCMBuffer {
             var lp1: Float = 0, lp2: Float = 0, lpe: Float = 0
@@ -2195,7 +2202,11 @@ extension AudioSystem {
         }, peak: 0.8)
 
         // SYLVARA's rifle: the charge's beeps carry (they are the warning); the shot far off is a boom and its echo.
-        if let b = buffers["sniperCharge"] { mechBank["sniperCharge"] = [[b], [dulled(b, cutoff: 3500)], [dulled(b, cutoff: 2800)]] }
+        // The charge is the warning: a way off it keeps its beep, and a little more than distance alone would leave it.
+        if let b = buffers["sniperCharge"] {
+            let mid = dulled(b, cutoff: 3500), far = dulled(b, cutoff: 2800)
+            mechBank["sniperCharge"] = [[b], [matched(mid, to: mid, by: 1.6)], [matched(far, to: far, by: 1.6)]]
+        }
         if let b = buffers["sniperShot"] { mechBank["sniperShot"] = bands([b], mid: 2200, far: 700, echo: 0.4) }
 
         // A rocket leaving its pod: a pop, a whoomp swelling as it lights, and the motor's roar going away with a crackle.

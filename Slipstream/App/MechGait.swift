@@ -47,6 +47,19 @@ enum MechGait {
         var camEye: float3?
         var camAimErr: Float = 0
         var camForward = float3.zero
+        /// Each foot: whether it bears the weight (its stride says it is down), and how far its sole is over the ground
+        /// under it, at its lowest and highest point (below 0: into the ground).
+        var down = [false, false]
+        var gapLo: [Float] = [0, 0]
+        var gapHi: [Float] = [0, 0]
+        /// The rifle's (the main gun's) muzzle in the world, and where it would be without the kicks drawn on top
+        /// (`Mech.addKicks`); which way the right arm points; how much armour is left.
+        var muzzleW = float3.zero
+        var muzzleBare = float3.zero
+        /// How far the hips roll, the right one up (degrees).
+        var hipRoll: Float = 0
+        var armFwd = float3.zero
+        var health: Float = 1
     }
 
     struct Touch {
@@ -63,6 +76,31 @@ enum MechGait {
         // A platform to walk off, 8 m up, clear of the course.
         let ledge: (x0: Float, x1: Float, z0: Float, z1: Float, h: Float) = (-40, -20, 18, 60, 8)
         map.b(ledge.x0, ledge.x1, ledge.z0, ledge.z1, 0, ledge.h, .concrete)
+        // Ground that isn't level, clear of the course: the side of a hill rising east at 20° to a top 14 m up, wide
+        // enough to walk up, down and across; a flight of steps up onto a platform and down off it; and a kerb.
+        let slope = (x0: Float(-160), z0: Float(120), z1: Float(240), degrees: Float(20), top: Float(14))
+        let slopeEnd = slope.x0 + slope.top / tan(slope.degrees * .pi / 180)
+        let hills = Terrain(area: AABB(min: float3(-300, 0, -300), max: float3(300, 0, 300)), cell: 2) { x, z in
+            var h = ProvingGround.height(x, z)
+            if z >= slope.z0 && z <= slope.z1 { h = Swift.max(h, Swift.min(slope.top, Swift.max(0, (x - slope.x0) * tan(slope.degrees * .pi / 180)))) }
+            return h
+        }
+        let cover = map.groundCover
+        map.terrain = hills
+        map.groundCover = { x, z in hills.normal(x, z).y < 0.99 ? .dirt : (cover?(x, z) ?? .lawn) }
+        let stairs = (x0: Float(-20), x1: Float(20), z: Float(-105), rise: Float(0.5), tread: Float(4), count: 5, top: Float(12))
+        for i in 0..<stairs.count {
+            map.b(stairs.x0, stairs.x1, stairs.z - stairs.tread * Float(i + 1), stairs.z - stairs.tread * Float(i), 0, stairs.rise * Float(i + 1), .concrete)
+        }
+        let landing = stairs.z - stairs.tread * Float(stairs.count)
+        map.b(stairs.x0, stairs.x1, landing - stairs.top, landing, 0, stairs.rise * Float(stairs.count), .concrete)
+        for i in 0..<(stairs.count - 1) {
+            let z1 = landing - stairs.top - stairs.tread * Float(i)
+            map.b(stairs.x0, stairs.x1, z1 - stairs.tread, z1, 0, stairs.rise * Float(stairs.count - 1 - i), .concrete)
+        }
+        let stairsEnd = landing - stairs.top - stairs.tread * Float(stairs.count - 1)
+        let kerb = (x0: Float(45), x1: Float(75), z0: Float(-140), z1: Float(-110), h: Float(0.35))
+        map.b(kerb.x0, kerb.x1, kerb.z0, kerb.z1, 0, kerb.h, .concrete)
         let game = Game(map: map)
         let presenter = Presenter(game: game, renderer: renderer, staticItems: MapBuilder.buildGeometry(map: map, renderer: renderer))
         let frame = RenderFrame()
@@ -97,6 +135,20 @@ enum MechGait {
             return tip
         }
         func cannonFlash(_ m: Mech) -> Bool { m.cannonFlash(time: game.time) }
+        /// The ground right under a point, as a mech stands on it: the land, or the top of something big no higher than
+        /// it steps (`Game.mechGround` without its reach round the point).
+        func floorAt(_ x: Float, _ z: Float, top: Float) -> Float {
+            var y = game.world.terrain?.height(x, z) ?? 0
+            game.world.eachSolidIndex(x0: x, x1: x, z0: z, z1: z) { i in
+                let s = game.world.solids[i]
+                guard s.max.y <= top, s.max.y > y, x >= s.min.x, x <= s.max.x, z >= s.min.z, z <= s.max.z,
+                      Swift.max(s.max.x - s.min.x, s.max.z - s.min.z) >= Mech.trample, game.world.solidTags[i] != SolidTag.tree else { return }
+                y = s.max.y
+            }
+            return y
+        }
+        /// Whether a foot bears the weight now, as its stride has it.
+        func isDown(_ m: Mech, _ i: Int) -> Bool { m.footDown(i) }
 
         // MARK: running a move
 
@@ -163,6 +215,28 @@ enum MechGait {
                     let a = normalize(pose.hip[i] - pose.knee[i]), b = normalize(pose.ankle[i] - pose.knee[i])
                     s.knee[i] = acos(simd_clamp(dot(a, b), -1, 1)) * 180 / .pi
                 }
+                // Each sole at its middle and four corners, against the ground right under each point.
+                let sole = sp.sole, top = m.pos.y + Mech.step + 0.1
+                let corners: [float2] = [.zero, float2(-0.9 * sole.half, -0.9 * sole.toe), float2(0.9 * sole.half, -0.9 * sole.toe),
+                                         float2(-0.9 * sole.half, 0.9 * sole.heel), float2(0.9 * sole.half, 0.9 * sole.heel)]
+                for i in 0..<2 {
+                    var lo = Float.greatestFiniteMagnitude, hi = -Float.greatestFiniteMagnitude
+                    for c in corners {
+                        let q = pose.foot[i].transformPoint(float3(c.x, -sp.ankle, c.y))
+                        let gap = q.y - floorAt(q.x, q.z, top: top)
+                        lo = Swift.min(lo, gap)
+                        hi = Swift.max(hi, gap)
+                    }
+                    s.gapLo[i] = lo
+                    s.gapHi[i] = hi
+                    s.down[i] = isDown(m, i)
+                }
+                s.muzzleW = m.gunMuzzle(look)
+                s.muzzleBare = m.gunMuzzle(pose)
+                let across = pose.hip[1] - pose.hip[0]
+                s.hipRoll = atan2(across.y, length(float2(across.x, across.z))) * 180 / .pi
+                s.armFwd = look.armR.transformDir(float3(0, 0, -1))
+                s.health = m.health / m.maxHealth
                 s.torso = look.torso
                 s.cockpit = m.cockpit(look)
                 s.muzzle = look.torso.inverse.transformPoint(m.gunMuzzle(look))
@@ -301,6 +375,31 @@ enum MechGait {
             let up = spread(c.map { ($0.camEye!.y - $0.base.y) * 100 })
             let fore = spread(c.map { dot($0.camEye! - $0.base, normalize(float3($0.camForward.x, 0, $0.camForward.z))) * 100 })
             return (up.hi - up.lo, fore.hi - fore.lo, c.map(\.camAimErr).max() ?? 0)
+        }
+
+        /// Feet on uneven ground, while they bear the weight (as the stride has it): how fast they slide, how far into the
+        /// ground a sole goes at its deepest, and how far its lowest point is over the ground (floating); and the least a
+        /// swinging sole clears the ground by (below 0: through it).
+        func soles(_ s: [Sample]) -> (slide: Float, worst: Float, into: Float, float: Float, floatMean: Float, clear: Float) {
+            var speeds: [Float] = [], worst: Float = 0, into: Float = 0, up: Float = 0, ups: [Float] = []
+            var clear = Float.greatestFiniteMagnitude
+            for k in s.indices {
+                for i in 0..<2 {
+                    guard s[k].down[i] else {
+                        clear = Swift.min(clear, s[k].gapLo[i])
+                        continue
+                    }
+                    into = Swift.max(into, -s[k].gapLo[i])
+                    up = Swift.max(up, s[k].gapLo[i])
+                    ups.append(Swift.max(0, s[k].gapLo[i]))
+                    guard k > 0, s[k - 1].down[i] else { continue }
+                    let d = length(float2(s[k].sole[i].x - s[k - 1].sole[i].x, s[k].sole[i].z - s[k - 1].sole[i].z)) / dt
+                    speeds.append(d)
+                    worst = Swift.max(worst, d)
+                }
+            }
+            func mean(_ v: [Float]) -> Float { v.isEmpty ? 0 : v.reduce(0, +) / Float(v.count) }
+            return (mean(speeds), worst, into, up, mean(ups), clear == .greatestFiniteMagnitude ? 0 : clear)
         }
 
         func gaitLine(_ name: String, _ s: [Sample]) {
@@ -474,7 +573,24 @@ enum MechGait {
                 }
                 let s = play(kind, at: lane, yaw: 0, seconds: 4, cmd: go)
                 let a = feet(window(s, 0, 1.2)), b = feet(window(s, 1.6, 4))
+                let a2 = soles(window(s, 0, 1.2)), b2 = soles(window(s, 1.6, 4))
                 say("  start/stop  feet skate \(fmt(a.skate)) m starting (worst \(fmt(a.worst, 1)) m/s), \(fmt(b.skate)) m stopping (worst \(fmt(b.worst, 1)) m/s)")
+                // The first foot up, the steps it takes once told to stop, when its feet are last moving, and how it
+                // stands at the end: its feet apart along its legs and across them.
+                let firstUp = s.first(where: { !$0.down[0] || !$0.down[1] })?.t ?? 0
+                let stops = touches(window(s, 1.6, 4)).count
+                var still: Float = 1.6
+                for k in 1..<s.count where s[k].t > 1.6 {
+                    if (0..<2).contains(where: { length(s[k].sole[$0] - s[k - 1].sole[$0]) > 0.004 }) { still = s[k].t }
+                }
+                let end = s[s.count - 1]
+                let fwd = float3(-sin(end.legYaw), 0, -cos(end.legYaw))
+                let apart = end.sole[0] - end.sole[1]
+                var a3 = "             planted feet slide \(fmt(a2.slide)) m/s on average starting (worst \(fmt(a2.worst, 1))), \(fmt(b2.slide)) stopping (worst \(fmt(b2.worst, 1)))  "
+                a3 += "first foot up at \(fmt(firstUp)) s; \(stops) steps after letting go, still by \(fmt(still)) s; "
+                a3 += "stands with its feet \(fmt(abs(dot(apart, fwd)))) m apart along its legs, \(fmt(abs(dot(apart, end.right)))) m across  "
+                a3 += "knees \(fmt(a.knee.lo, 0))-\(fmt(a.knee.hi, 0))° / \(fmt(b.knee.lo, 0))-\(fmt(b.knee.hi, 0))°  full reach \(fmt(a.reach * 100, 0))% / \(fmt(b.reach * 100, 0))%"
+                say(a3)
                 film(kind, at: lane, yaw: 0, seconds: 3.6, cmd: go,
                      strips: [makeStrip("\(tag)_startstop_side", times: evenly(0.1, 3.5, 16), camera: camera(.side, s, 0, 3.5, height: tall))], pins: pins(s))
             }
@@ -669,6 +785,29 @@ enum MechGait {
                 a += "  \(kind == .sylvara ? "shot" : "rockets"): muzzle \(fmt(range(after), 0)) cm, hull lean \(fmt(after2.lean.lo, 1))-\(fmt(after2.lean.hi, 1))°  "
                 a += "camera fore-aft \(fmt(c1.fore, 0))/\(fmt(c2.fore, 0)) cm, off aim ≤\(fmt(Swift.max(c1.err, c2.err), 2))°"
                 say(a)
+                if kind == .sylvara, let pre = s.last(where: { $0.t < shotAt - 0.05 }), let stand = s.first {
+                    // The shot's kick in the world: how far the hull's chest and the muzzle go from where they were
+                    // braced, how far the rifle pitches up, and when they are back; and the brace over the charge.
+                    let w = window(s, shotAt - 0.05, shotAt + 1.2)
+                    let chest = float3(0, 0.6 * Mech.size, 0)
+                    let hullBack = w.map { length($0.torso.transformPoint(chest) - pre.torso.transformPoint(chest)) }.max() ?? 0
+                    let muzzle = w.map { length($0.muzzleW - pre.muzzleW) }
+                    let most = muzzle.max() ?? 0
+                    let rise = w.map { deg(asin(simd_clamp($0.armFwd.y, -1, 1)) - asin(simd_clamp(pre.armFwd.y, -1, 1))) }.max() ?? 0
+                    let peak = muzzle.indices.max(by: { muzzle[$0] < muzzle[$1] }) ?? 0
+                    // Back: the kick alone (what is drawn on top of the pose) within a tenth of its most, while the
+                    // brace eases off under it.
+                    let kick = w.map { length($0.muzzleW - $0.muzzleBare) }
+                    let kickMost = kick.max() ?? 0
+                    let back = w.indices.first(where: { $0 > peak && kick[$0] < 0.1 * kickMost }).map { w[$0].t } ?? (w.last?.t ?? shotAt)
+                    let braced = window(s, 0.6, shotAt - 0.1)
+                    let hipsDown = stand.hipY - (braced.map(\.hipY).min() ?? stand.hipY)
+                    let bow = hull(braced).lean.hi - hull([stand]).lean.hi
+                    var k = "  kick       hull's chest moves \(fmt(hullBack * 100, 0)) cm, the muzzle \(fmt(most * 100, 0)) cm, the rifle up \(fmt(rise, 1))°; "
+                    k += "furthest at \(fmt(w[peak].t - shotAt)) s, back within a tenth by \(fmt(back - shotAt)) s; "
+                    k += "braced over the charge: hips down \(fmt(hipsDown)) m, bowed \(fmt(bow, 1))° further"
+                    say(k)
+                }
                 film(kind, at: float3(0, 0, 0), yaw: 0, seconds: shotAt + 0.9, cmd: fire,
                      strips: [makeStrip("\(tag)_fire_side", times: evenly(shotAt - 0.1, shotAt + 0.8, 12), camera: camera(.side, s, 0, shotAt + 0.8, height: tall))], pins: [])
             }
@@ -689,6 +828,156 @@ enum MechGait {
                 var a = "  hit        60: hull top moves \(fmt(jolt(small), 0)) cm, shake \(fmt(small.map(\.shake).max() ?? 0)); "
                 a += "3000: \(fmt(jolt(big), 0)) cm, shake \(fmt(big.map(\.shake).max() ?? 0))"
                 say(a)
+            }
+
+            // Uneven ground: up and down the side of the hill, across it, up and down the steps, and over the kerb.
+            do {
+                let pace = Swift.max(sp.walkSpeed, 1)
+                func walk(_ yaw: Float) -> (Float, Mech) -> UserCmd? {
+                    { _, _ in
+                        var c = UserCmd(yaw: yaw, pitch: 0)
+                        c.forward = 1
+                        return c
+                    }
+                }
+                let mid = (slope.z0 + slope.z1) / 2
+                let onSlope: (float3) -> Bool = { $0.x > slope.x0 + 6 && $0.x < slopeEnd - 6 && $0.z > slope.z0 + 8 && $0.z < slope.z1 - 8 }
+                let onStairs: (float3) -> Bool = { $0.z < stairs.z + 2 && $0.z > stairsEnd - 2 }
+                let onKerb: (float3) -> Bool = { $0.z < kerb.z1 + 6 && $0.z > kerb.z0 - 6 }
+                let across = slope.x0 + (slopeEnd - slope.x0) / 2
+                let walks: [(String, float3, Float, Float, (float3) -> Bool, View)] = [
+                    ("up 20°", float3(slope.x0 - 12, 0, mid), -.pi / 2, (slopeEnd - slope.x0 + 18) / pace, onSlope, .side),
+                    ("down 20°", float3(slopeEnd + 10, slope.top, mid), .pi / 2, (slopeEnd - slope.x0 + 18) / pace, onSlope, .side),
+                    ("across", float3(across, 0, slope.z1 - 10), 0, 70 / pace, onSlope, .behind),
+                    ("steps", float3(0, 0, stairs.z + 8), 0, (stairs.z + 14 - stairsEnd) / pace, onStairs, .side),
+                    ("kerb", float3((kerb.x0 + kerb.x1) / 2, 0, kerb.z1 + 10), 0, (kerb.z1 - kerb.z0 + 22) / pace, onKerb, .side),
+                ]
+                for (name, at, yaw, secs, on, view) in walks {
+                    let s = play(kind, at: at, yaw: yaw, seconds: secs, cmd: walk(yaw))
+                    let w = s.filter { on($0.base) && $0.t > 0.8 }
+                    guard w.count > 20 else { say("  \(name.padding(toLength: 10, withPad: " ", startingAt: 0)) never got onto it"); continue }
+                    let f = feet(w), o = soles(w), b = hull(w), h = spread(w.map(\.hipY))
+                    var line = "  " + name.padding(toLength: 10, withPad: " ", startingAt: 0)
+                    line += " slide \(fmt(o.slide)) m/s (worst \(fmt(o.worst, 1)))  soles down: into the ground ≤\(fmt(o.into)) m, lowest point up ≤\(fmt(o.float)) m "
+                    line += "(mean \(fmt(o.floatMean))); swinging, clear of it by ≥\(fmt(o.clear)) m  knees \(fmt(f.knee.lo, 0))-\(fmt(f.knee.hi, 0))°  "
+                    line += "full reach \(fmt(f.reach * 100, 0))%  hips \(fmt(h.lo))-\(fmt(h.hi)) m over the ground under it  lean \(fmt(b.lean.lo, 1))-\(fmt(b.lean.hi, 1))°  "
+                    line += "roll ±\(fmt(b.roll, 1))°"
+                    // The knees of feet that are down, and of feet swinging; how far the hips roll (the right one up).
+                    var downK: [Float] = [], upK: [Float] = []
+                    for x in w { for i in 0..<2 { if x.down[i] { downK.append(x.knee[i]) } else { upK.append(x.knee[i]) } } }
+                    let r = spread(w.map(\.hipRoll))
+                    line += "  knees down \(fmt(downK.min() ?? 0, 0))-\(fmt(downK.max() ?? 0, 0))°, swinging ≥\(fmt(upK.min() ?? 0, 0))°  hips rolled \(fmt(r.lo, 1))-\(fmt(r.hi, 1))°"
+                    say(line)
+                    let a = w[0].t, z = w[w.count - 1].t
+                    let c = (a + z) / 2
+                    let tag2 = name.split(separator: " ").first.map(String.init) ?? name
+                    film(kind, at: at, yaw: yaw, seconds: c + 0.65, cmd: walk(yaw),
+                         strips: [makeStrip("\(tag)_\(tag2)_\(view.rawValue)", times: evenly(c - 0.6, c + 0.6, 12), camera: camera(view, s, c - 0.6, c + 0.6, height: tall))],
+                         pins: pins(window(s, c - 1.2, c + 1.2)))
+                }
+            }
+
+            // Limping, its armour low: walking at a quarter of it, and at a tenth.
+            for share: Float in [0.25, 0.1] {
+                let s = play(kind, at: lane, yaw: 0, seconds: 6.5, camera: true, prepare: { $0.health = $0.maxHealth * share }, cmd: walkCmd(1))
+                let ww = window(s, 2, 6.5)
+                gaitLine("limp \(fmt(share * 100, 0))%", ww)
+                // Time alone and the roll over whole strides only, from a left foot down to a left foot down.
+                let lefts = touches(ww).filter { $0.foot == 0 }
+                let from = lefts.first?.t ?? 2, to = lefts.count >= 2 ? lefts[lefts.count - 1].t - dt * 0.5 : 6.5
+                // Each foot: how long it is down at a time, and alone; the hips' lowest while it is down; the hull's
+                // roll then (to the right, +).
+                var downFor: [[Float]] = [[], []], alone: [Float] = [0, 0], lowest: [Float] = [9e9, 9e9], rollAt: [[Float]] = [[], []]
+                // A stance counts once it is seen from its start to its end.
+                var run: [Float?] = [nil, nil]
+                for x in ww {
+                    let r = x.torso.transformDir(float3(1, 0, 0))
+                    let whole = x.t >= from && x.t <= to
+                    for i in 0..<2 {
+                        if x.down[i] {
+                            if let d = run[i] { run[i] = d + dt }
+                            lowest[i] = Swift.min(lowest[i], x.hipY)
+                            if whole {
+                                rollAt[i].append(deg(asin(simd_clamp(-r.y, -1, 1))))
+                                if !x.down[1 - i] { alone[i] += dt }
+                            }
+                        } else {
+                            if let d = run[i], d > 0 { downFor[i].append(d) }
+                            run[i] = 0
+                        }
+                    }
+                }
+                func mean(_ v: [Float]) -> Float { v.isEmpty ? 0 : v.reduce(0, +) / Float(v.count) }
+                var l = "             left foot down \(fmt(mean(downFor[0]))) s at a time, right \(fmt(mean(downFor[1]))) s; "
+                l += "each alone \(fmt(alone[0])) / \(fmt(alone[1])) s over \(Swift.max(lefts.count - 1, 0)) strides; hips lowest \(fmt(lowest[0])) / \(fmt(lowest[1])) m; "
+                l += "hull rolled \(fmt(mean(rollAt[0]), 1))° / \(fmt(mean(rollAt[1]), 1))° on average (right +)"
+                say(l)
+                if share < 0.2, let ab = cycle(s, after: 2) {
+                    let (a, b) = ab
+                    film(kind, at: lane, yaw: 0, seconds: b + 0.05, prepare: { $0.health = $0.maxHealth * share }, cmd: walkCmd(1),
+                         strips: [makeStrip("\(tag)_limp_behind", times: evenly(a, b, 12), camera: camera(.behind, s, a, b, height: tall)),
+                                  makeStrip("\(tag)_limp_side", times: evenly(a, b, 12), camera: camera(.side, s, a, b, height: tall))], pins: pins(s))
+                }
+            }
+
+            // SYLVARA's barrel roll, high over the ground: how far its feet swing out through it from where they hang
+            // with the body, how far they go round, and how close its legs come to its arms, rifle and wings.
+            if kind == .sylvara {
+                let rollAt: Float = 2.2
+                let fly: (Float, Mech) -> UserCmd? = { t, _ in
+                    var c = UserCmd(yaw: 0, pitch: 0)
+                    c.jump = t < 1.6
+                    c.roll = abs(t - rollAt) < dt * 0.5 ? 1 : 0
+                    return c
+                }
+                var hang: [float3] = [.zero, .zero], swing: Float = 0, round: Float = 0, last: [float3]?
+                var nearArms = Float.greatestFiniteMagnitude, nearWings = Float.greatestFiniteMagnitude
+                var nearArms0 = Float.greatestFiniteMagnitude, nearWings0 = Float.greatestFiniteMagnitude
+                var height: Float = 0
+                func segments(_ a0: float3, _ a1: float3, _ b0: float3, _ b1: float3) -> Float {
+                    // The closest two points of two segments, sampled finely enough for capsules this size.
+                    var best = Float.greatestFiniteMagnitude
+                    for u in 0...16 {
+                        let p = a0 + (a1 - a0) * (Float(u) / 16)
+                        let ab = b1 - b0
+                        let v = simd_clamp(dot(p - b0, ab) / Swift.max(dot(ab, ab), 1e-6), 0, 1)
+                        best = Swift.min(best, length(p - (b0 + ab * v)))
+                    }
+                    return best
+                }
+                let s = play(kind, at: float3(0, 0, -10), yaw: 0, seconds: rollAt + Mech.rollTime + 0.3, cmd: fly) { t, m in
+                    let p = drawn(m)
+                    let yaw = m.yaw
+                    let r = float3(cos(yaw), 0, -sin(yaw)), f = float3(-sin(yaw), 0, -cos(yaw))
+                    func local(_ q: float3) -> float3 { let d = q - m.shownPos; return float3(dot(d, r), d.y, dot(d, f)) }
+                    let feet = [local(p.ankle[0]), local(p.ankle[1])]
+                    let shapes = m.shapes(p)
+                    let legs = [10, 11, 12, 15, 16, 17], arms = [3, 4, 5, 6, 7], wings = [8, 9, 13, 14]
+                    func near(_ group: [Int]) -> Float {
+                        var best = Float.greatestFiniteMagnitude
+                        for a in legs { for b in group { best = Swift.min(best, segments(shapes[a].a, shapes[a].b, shapes[b].a, shapes[b].b) - shapes[a].r - shapes[b].r) } }
+                        return best
+                    }
+                    if t < rollAt - dt {
+                        hang = feet
+                        nearArms0 = near(arms)
+                        nearWings0 = near(wings)
+                        height = m.shownPos.y - game.mechGround(m.shownPos)
+                    } else if m.rollT > 0 {
+                        for i in 0..<2 { swing = Swift.max(swing, length(feet[i] - hang[i])) }
+                        if let l = last { round += Swift.max(length(feet[0] - l[0]), length(feet[1] - l[1])) }
+                        last = feet
+                        nearArms = Swift.min(nearArms, near(arms))
+                        nearWings = Swift.min(nearWings, near(wings))
+                    }
+                }
+                var a = "  roll       \(fmt(height, 1)) m up: its feet swing up to \(fmt(swing, 1)) m from where they hang and go \(fmt(round, 1)) m round; "
+                a += "its legs come within \(fmt(nearArms)) m of its arms and rifle (\(fmt(nearArms0)) hanging) and \(fmt(nearWings)) m of its wings (\(fmt(nearWings0)))"
+                say(a)
+                film(kind, at: float3(0, 0, -10), yaw: 0, seconds: rollAt + Mech.rollTime + 0.1, cmd: fly,
+                     strips: [makeStrip("\(tag)_roll_behind", times: evenly(rollAt - 0.05, rollAt + Mech.rollTime, 12), camera: camera(.behind, s, rollAt - 0.1, rollAt + Mech.rollTime, height: tall)),
+                              makeStrip("\(tag)_roll_side", times: evenly(rollAt - 0.05, rollAt + Mech.rollTime, 12), camera: camera(.side, s, rollAt - 0.1, rollAt + Mech.rollTime, height: tall))],
+                     pins: [])
             }
         }
 

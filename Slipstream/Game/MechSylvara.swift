@@ -42,6 +42,10 @@ extension Mech {
     static let rollSpeed: Float = 51
     static let rollFuel: Float = 0.1
     static let rollRest: Float = 0.35
+    /// Rolling, each ankle tucked in this far below its hip and behind it (of the leg's length), and the toes pointed
+    /// (radians).
+    static let rollTuck = float3(0, 0.47, 0.15)
+    static let rollToe: Float = 0.5
     static let doubleTap: Float = 0.3
     static let hoverDrift: Float = 5
     // Its jets hold it up with a roar no oftener than this (seconds). Coming down onto the ground, a mech's knees give for
@@ -114,11 +118,33 @@ extension Mech {
         return landK * down * (1 - c * c * (3 - 2 * c))
     }
 
-    /// A barrel roll, as posed: the whole of it turned once round the way it faces, about its middle, easing in and out.
+    /// A barrel roll, as posed: its knees tucked up under it as it goes over (in over the first fifth of the roll, out
+    /// again over the last third), and the whole of it turned once round the way it faces about its hips, easing in and
+    /// out, so its legs go round close in rather than sweeping wide.
     func sylvaraRoll(_ p: inout Pose) {
         let t = saturate(rollT / Mech.rollTime)
         let turn = rollDir * 2 * .pi * t * t * (3 - 2 * t)
-        let c = shownPos + float3(0, spec.hipHeight + spec.waist, 0)
+        let a = saturate(t / 0.2), b = saturate((t - 0.67) / 0.33)
+        let tuck = a * a * (3 - 2 * a) * (1 - b * b * (3 - 2 * b))
+        if tuck > 0 {
+            let sp = spec
+            let leg = sp.thigh + sp.shin
+            let down = -normalize(p.pelvis.transformDir(float3(0, 1, 0))), behind = normalize(p.pelvis.transformDir(float3(0, 0, 1)))
+            let ahead = -behind, across = normalize(p.pelvis.transformDir(float3(1, 0, 0)))
+            for i in 0..<2 {
+                let hip = p.hip[i]
+                let ankle = p.ankle[i] + (hip + down * (Mech.rollTuck.y * leg) + behind * (Mech.rollTuck.z * leg) - p.ankle[i]) * tuck
+                let knee = Mech.knee(hip: hip, ankle: ankle, forward: ahead, thigh: sp.thigh, shin: sp.shin)
+                p.knee[i] = knee
+                p.ankle[i] = ankle
+                p.thigh[i] = Mech.bone(from: hip, to: knee, right: across)
+                p.shin[i] = Mech.bone(from: knee, to: ankle, right: across)
+                var f = p.foot[i]
+                f.columns.3 = float4(ankle, 1)
+                p.foot[i] = f * float4x4(rotationX: -Mech.rollToe * tuck)
+            }
+        }
+        let c = p.pelvis.transformPoint(.zero)
         let r = float4x4(translation: c) * float4x4(rotationY: yaw) * float4x4(rotationZ: -turn) * float4x4(rotationY: -yaw)
             * float4x4(translation: -c)
         p.pelvis = r * p.pelvis

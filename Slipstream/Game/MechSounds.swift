@@ -66,8 +66,10 @@ extension Game {
     /// `strideBefore` is its stride as last heard (`MechHeard.stride`). Not while its stride only settles under it
     /// standing, in the air, coming down from the sky, or played on again.
     func mechFootfalls(_ m: Mech, strideBefore: Float) {
-        m.heard.stride = m.stride
-        let k = Int(((m.stride - Mech.strikeOffset) / .pi).rounded(.down))
+        // The stride as its feet keep it (`Mech.footStride`: limping, the good foot comes down early).
+        let stride = m.footStride
+        m.heard.stride = stride
+        let k = Int(((stride - Mech.strikeOffset) / .pi).rounded(.down))
         let was = m.heard.step ?? Int(((strideBefore - Mech.strikeOffset) / .pi).rounded(.down))
         // Each foot once: a stride eased back a little by the host's word and on again isn't heard twice, and one put
         // somewhere else entirely (a new mech, the stride wrapped round) starts afresh.

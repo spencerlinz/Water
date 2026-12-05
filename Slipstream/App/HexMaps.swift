@@ -69,7 +69,7 @@ enum HexMaps {
                     "alive": players.filter(\.alive).map { [round1($0.pos.x), round1($0.pos.z), Double($0.squad)] },
                     "flattened": (0..<HexBoard.count).filter { hx.flattened[$0] },
                     "doomed": (0..<HexBoard.count).filter { hx.doomed[$0] },
-                    "rings": hx.members.compactMap { h in hx.circle(h).map { [Double(h), round1($0.c.x), round1($0.c.y), round1($0.r)] } },
+                    "rings": hx.ringedHexes.compactMap { h in hx.circle(h).map { [Double(h), round1($0.c.x), round1($0.c.y), round1($0.r)] } },
                 ])
             }
             var trails: [[[Double]]] = players.map { _ in [] }
@@ -99,6 +99,8 @@ enum HexMaps {
                 "first": hx.members(0), "second": hx.members(1), "trio": hx.trio, "ruined": hx.plan.ruined,
                 "next": hx.next,
                 "circles": (0..<HexBoard.count).map { h in hx.circles[h].map { [round1($0.c.x), round1($0.c.y), round1($0.r)] } },
+                "early": (0..<HexBoard.count).map { h in hx.earlyCircles[h].map { [round1($0.c.x), round1($0.c.y), round1($0.r)] } },
+                "lastSpots": (0..<HexBoard.count).map { h in hx.lastSpots[h].map { "\($0)" } ?? "" },
                 "finalFrom": [round1(hx.finalFrom.c.x), round1(hx.finalFrom.c.y), round1(hx.finalFrom.r)],
                 "finalTo": [round1(hx.finalTo.c.x), round1(hx.finalTo.c.y), round1(hx.finalTo.r)],
                 "struckAt": hx.struckAt.map(round1),

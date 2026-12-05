@@ -126,25 +126,70 @@ enum HexTest {
         check("each second hex goes to one of the final three it touches, or stays",
               hx.members(1).allSatisfy { trio.contains(hx.next[$0]) && (hx.next[$0] == $0 || b.touch($0, hx.next[$0])) })
         check("hexes too far to get there start bombed flat", hx.plan.ruined.allSatisfy { hx.flattened[$0] })
-        var nested = true, lastBySide = true, dryEnds = 0
+        // Where a hex's last circle should be, by the place it was given (`LastSpot`): just in from the side it's left
+        // by, about the middle, or just in from the side across from that; in its hex whichever.
+        func inPlace(_ x: HexState, _ h: Int) -> Bool {
+            let c = x.circles[h], board = x.board
+            guard c.count == 4, let kind = x.lastSpots[h], let side = board.side(between: h, x.toward[h]), board.contains(h, c[3].c) else { return false }
+            let d = dot(c[3].c - board.centers[h], HexBoard.normal(side)), room = 40 * Swift.max(1, board.size / 440)
+            switch kind {
+            case .exit: return board.inradius - d > c[3].r && board.inradius - d < c[3].r + room
+            case .far: return board.inradius + d > c[3].r && board.inradius + d < c[3].r + room
+            case .middle: return length(c[3].c - board.centers[h]) < 0.4 * board.size
+            }
+        }
+        var nested = true, placed = true, dryEnds = 0
         let played = hx.members(0) + hx.members(1)
         for h in played {
             let c = hx.circles[h]
             guard c.count == 4 else { nested = false; continue }
             for k in 1..<3 where length(c[k].c - c[k + 1].c) > c[k].r - c[k + 1].r + 0.5 { nested = false }
-            let side = b.side(between: h, hx.toward[h])!
-            let fromSide = b.inradius - dot(c[3].c - b.centers[h], HexBoard.normal(side))
-            if !(fromSide > c[3].r && fromSide < c[3].r + 40 && b.contains(h, c[3].c)) { lastBySide = false }
+            if !inPlace(hx, h) { placed = false }
             if map.world.waterLevel(c[3].c.x, c[3].c.y) == nil { dryEnds += 1 }
         }
+        print("last circles: " + Set(played).sorted().map { "\($0) \(hx.lastSpots[$0].map { "\($0)" } ?? "-")" }.joined(separator: ", "))
         check("each hex's rings sit one inside the last", nested)
-        check("each hex's last circle is against the side it's left by", lastBySide)
+        // Over many matches, every place comes up, and the far side often enough to matter.
+        var spread: [LastSpot: Int] = [:]
+        for k in 0..<20 {
+            let other = HexState(board: HexBoard(playable: r.layout.playable), seed: UInt64(5000 + k * 13), world: map.world, spots: r.layout.loot)
+            for h in Set(other.members(0) + other.members(1)) {
+                if let kind = other.lastSpots[h] { spread[kind, default: 0] += 1 }
+                if !inPlace(other, h) { placed = false }
+            }
+        }
+        let spreadText = "by the way out \(spread[.exit] ?? 0), middle \(spread[.middle] ?? 0), far side \(spread[.far] ?? 0)"
+        check("each hex's last circle is in its place: by the side it's left by, about the middle, or by the side across", placed)
+        check("over 20 matches the last circles end up in all three places, the far side at least one in ten", (spread[.exit] ?? 0) > 0 && (spread[.middle] ?? 0) > 0
+              && Float(spread[.far] ?? 0) >= 0.1 * Float(spread.values.reduce(0, +)), spreadText)
+        // A hex played next (the final three among them) has rings of its own while the first stage plays, for the
+        // squads dropped in it; no other hex has.
+        let onlySecond = Set(hx.members(1)).subtracting(hx.members(0))
+        var early = !onlySecond.isEmpty
+        for h in 0..<HexBoard.count {
+            let e = hx.earlyCircles[h]
+            guard onlySecond.contains(h) else {
+                if !e.isEmpty { early = false }
+                continue
+            }
+            guard e.count == 4, length(e[0].c - b.centers[h]) < 0.01, b.contains(h, e[3].c) else {
+                early = false
+                continue
+            }
+            for k in 1..<3 where length(e[k].c - e[k + 1].c) > e[k].r - e[k + 1].r + 0.5 { early = false }
+        }
+        check("each hex played next has three rings of its own in the first stage, one inside the last, ending in it", early, "\(onlySecond.sorted())")
+        check("every hex dropped into has a ring from the start, the final three's among them", hx.stage == 0 && hx.phase == .rings
+              && dropHexes.allSatisfy { hx.circle($0) != nil && hx.ringed($0) }, "without: \(dropHexes.filter { hx.circle($0) == nil }), final three \(hx.trio)")
+        let heaviest = WeaponDef.all.map(\.moveScale).min() ?? 1
+        check("the move is timed at a sprint with the heaviest gun, plus 10 seconds", HexRules.runPace <= Move.sprintSpeed * heaviest && HexRules.spare == 10,
+              String(format: "%.1f m/s against %.1f", HexRules.runPace, Move.sprintSpeed * heaviest))
         check("the last circles are on dry ground", dryEnds >= played.count - 2, "\(dryEnds) of \(played.count)")
         check("the way into each next hex is just over the side, inside it", played.filter { hx.next[$0] != $0 }.allSatisfy { h in
             hx.arrival[h].map { b.hex(at: $0.c) == hx.next[h] } == true })
         let client = HexState(board: HexBoard(playable: r.layout.playable), seed: r.seed, world: map.world, spots: r.layout.loot)
         check("a client works out the same plan from the seed", client.trio == hx.trio && client.next == hx.next && client.circles == hx.circles
-              && client.finalTo == hx.finalTo)
+              && client.lastSpots == hx.lastSpots && client.earlyCircles == hx.earlyCircles && client.finalTo == hx.finalTo)
         do {
             var n = game.royaleNet()!
             n.hex?.lost = [3, 140]
@@ -407,6 +452,9 @@ enum HexTest {
                 hx.refreshWalls()
                 game.hexNavFence(r, hx)
                 let window = game.hexMoveWindow(r, hx)
+                print(String(format: "  move %d: %.0f s; ", stage + 1, window) + hx.members(stage).filter { hx.next[$0] != $0 }.map { h in
+                    "\(h) \(hx.lastSpots[h].map { "\($0)" } ?? "-") " + (hx.walks[h].map { String(format: "%.0f m", $0) } ?? "unwalked")
+                }.joined(separator: ", "))
                 for h in hx.members(stage) where hx.next[h] != h && hx.circles[h].count == 4 {
                     let to = hx.next[h], c = hx.circles[h][3]
                     for k in 0..<5 {

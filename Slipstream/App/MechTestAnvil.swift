@@ -404,7 +404,10 @@ extension MechTest {
         // MARK: wrecked
 
         game.damageMech(hostMech, hostMech.health + 1, by: nil, at: hostMech.pos + float3(0, 3, 0))
-        check("wrecked, it blows up and throws its pilot clear, alive", game.mechs.isEmpty && me.mechID == nil && me.alive && me.vel.y > 10, "")
+        check("wrecked, it throws its pilot clear, alive, and collapses", game.mechs.contains { $0 === hostMech } && hostMech.wrecked
+              && me.mechID == nil && me.alive && me.vel.y > 10, "")
+        step(Mech.wreckTime + 0.1)
+        check("and goes up a moment later", game.mechs.isEmpty, "")
         step(4)
         check("and they may buy another, of either kind", game.canBuyMech(me) && r.phase == .live, "")
     }

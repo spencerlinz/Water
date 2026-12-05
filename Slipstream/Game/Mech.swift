@@ -339,6 +339,8 @@ final class Mech {
     var sink: Float = 0
     /// What it last made heard (`MechSounds.swift`).
     var heard = MechHeard()
+    /// Wrecked, kneeling, smoking, hopping (`MechStates.swift`).
+    var states = MechState()
 
     init(id: Int, owner: Int, squad: Int, at p: float3, yaw: Float, kind: Kind = .standard) {
         self.id = id
@@ -652,7 +654,7 @@ extension Game {
     func mech(_ id: Int?) -> Mech? { id.flatMap { i in mechs.first { $0.id == i } } }
     func mech(piloting s: Soldier) -> Mech? { mech(s.mechID) }
     /// The mech the soldier bought last that is still standing (they may have bought another while one stood).
-    func ownMech(_ s: Soldier) -> Mech? { mechs.filter { $0.owner == s.id }.max { $0.id < $1.id } }
+    func ownMech(_ s: Soldier) -> Mech? { mechs.filter { $0.owner == s.id && !$0.wrecked }.max { $0.id < $1.id } }
     /// The mech a station's upgrades are for: the one of their own they pilot, else the one they bought last.
     func upgradeMech(_ s: Soldier) -> Mech? {
         if let m = mech(piloting: s), m.owner == s.id { return m }
@@ -665,11 +667,12 @@ extension Game {
         Game.priceForShare(Int(Float(m.spec.price) * RoyaleShopItem.mechBatteryShare), of: 1 - m.health / Swift.max(m.maxHealth, 1))
     }
 
-    /// The mech a soldier could climb into from where they are: their own or their squad's, landed and empty.
+    /// The mech a soldier could climb into from where they are: their own or their squad's, landed and empty (not
+    /// wrecked, not in a hop).
     func mechToBoard(_ s: Soldier) -> Mech? {
         guard s.alive, !s.kit.downed, s.mechID == nil else { return nil }
         return mechs.first { m in
-            m.landed && m.pilot == nil && (m.owner == s.id || m.squad == s.squad)
+            m.landed && m.pilot == nil && !m.wrecked && !m.hopping && (m.owner == s.id || m.squad == s.squad)
                 && length(float2(m.pos.x - s.pos.x, m.pos.z - s.pos.z)) < m.spec.reach && abs(m.pos.y - s.pos.y) < 3
         }
     }
@@ -759,7 +762,9 @@ extension Game {
     }
 
     func pose(of m: Mech) -> Mech.Pose {
-        m.pose { [unowned self] p in self.mechGround(float3(p.x, m.pos.y, p.z)) }
+        var p = m.pose { [unowned self] p in self.mechGround(float3(p.x, m.pos.y, p.z)) }
+        applyStates(m, &p)
+        return p
     }
 
     func cockpit(of m: Mech, _ p: Mech.Pose) -> float3 { m.cockpit(p) }
@@ -807,6 +812,7 @@ extension Game {
             m.visualOffset *= exp(-dt * 12)
             noteLanding(m, dt: dt)
             turnFeet(m, dt: dt)
+            if mechStates(m, dt: dt) { continue }
             if !m.landed {
                 m.dropT -= dt
                 if m.landed { mechLanded(m) }
@@ -1100,6 +1106,7 @@ extension Game {
 
     /// Moves it by its velocity: up steps lower than `step`, down to the ground, sliding along walls.
     private func moveMech(_ m: Mech, dt: Float) {
+        if hopHolds(m) { return }
         let fall = m.vel.y
         defer { mechTouchdown(m, fall: fall) }
         let r = m.spec.radius
@@ -1417,7 +1424,7 @@ extension Game {
         }.min() ?? .greatestFiniteMagnitude
     }
 
-    /// Takes damage, and is wrecked at none left: it blows up and throws its pilot clear.
+    /// Takes damage, and is wrecked at none left: it throws its pilot clear, collapses and blows up (`wreckMech`).
     func damageMech(_ m: Mech, _ amount: Float, by s: Soldier?, at p: float3) {
         guard m.health > 0 else { return }
         // A pilot in god mode (`Cheats.swift`): their mech can't be hurt either.
@@ -1435,17 +1442,6 @@ extension Game {
         onNetEvent?(.impact(pos: p, normal: float3(0, 1, 0), metal: true))
         if let pilot = m.pilot.flatMap(soldier) { pilot.lastHitFrom = s?.pos ?? p; pilot.hurtFlash = Swift.max(pilot.hurtFlash, 0.4) }
         guard m.health <= 0 else { return }
-        wreckMech(m, by: s)
-    }
-
-    func wreckMech(_ m: Mech, by s: Soldier?) {
-        let centre = m.pos + float3(0, 3, 0)
-        effects.addExplosion(at: centre)
-        onSound?(.explosion(centre))
-        if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - centre) / 40)) }
-        if let pilot = m.pilot.flatMap(soldier) { leaveMech(pilot, m, ejected: true) }
-        if let s, s.squad != m.squad { pay(s, 1000, .kill) }
-        onNetEvent?(.mechWrecked(id: UInt8(truncatingIfNeeded: m.id), pos: centre))
-        mechs.removeAll { $0 === m }
+        wreckMech(m, by: s, from: p)
     }
 }

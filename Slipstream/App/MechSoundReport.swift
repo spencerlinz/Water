@@ -13,8 +13,9 @@ import simd
 /// - Scenes from the game itself on Big Austin, its own events heard as they are raised, from where a player would hear
 ///   them: another mech walking past 30 m away; your own walking, running and dashing; SYLVARA lifting off, jetting,
 ///   rolling and coming down (yours, and another's 40 m away); cannon bursts (yours, and another's 60 m away); another's
-///   rockets 200 m away; the ANVIL's plasma fists until they vent; the sword and the punch. Each scene lists the events
-///   the game raised (`events.txt`).
+///   rockets 200 m away; a mech wrecked (another's 60 m away, and yours); another's rising as it is climbed into and
+///   kneeling as it is left, 30 m away; the ANVIL's plasma fists until they vent; the sword and the punch. Each scene
+///   lists the events the game raised (`events.txt`).
 ///
 /// `levels.csv` has every render's numbers: its peak, its loudest 300 ms, its level while it sounds and how long that is.
 enum MechSoundReport {
@@ -177,6 +178,15 @@ enum MechSoundReport {
             // Climbing in, and out.
             Sound(name: "boarding", seconds: 1.8, height: 0, own: .zero, others: false, event: { _, _ in .mechBoard(.standard) }),
             Sound(name: "leaving", seconds: 1.8, height: 0, own: .zero, others: false, event: { _, _ in .mechLeave(.standard) }),
+            // A mech wrecked (`MechStates.swift`): its power dying as its knees give, and its hull hitting the ground,
+            // each mech (pitched: the ANVIL lower, SYLVARA higher).
+            Sound(name: "wreck_power_down", seconds: 2.0, height: 8, own: nil, others: true, event: { p, _ in .mechPowerDown(p, kind: .standard) }),
+            Sound(name: "wreck_collapse_standard", seconds: 2.8, height: 1, own: nil, others: true, event: { p, _ in .mechCollapse(p, kind: .standard) }),
+            Sound(name: "wreck_collapse_anvil", seconds: 3.1, height: 1, own: nil, others: true, event: { p, _ in .mechCollapse(p, kind: .anvil) }),
+            Sound(name: "wreck_collapse_sylvara", seconds: 2.6, height: 1, own: nil, others: true, event: { p, _ in .mechCollapse(p, kind: .sylvara) }),
+            // Kneeling standing empty, and rising as its pilot climbs in (yours, as you climb in).
+            Sound(name: "kneel", seconds: 1.6, height: 6, own: nil, others: true, event: { p, _ in .mechKneel(p, kind: .standard, rising: false, own: false) }),
+            Sound(name: "rise", seconds: 1.6, height: 6, own: .zero, others: true, event: { p, o in .mechKneel(p, kind: .standard, rising: true, own: o) }),
         ]
         print("== each sound alone (own: as the pilot hears it; other: another mech's, 30 degrees right) ==")
         for s in sounds {
@@ -556,6 +566,47 @@ enum MechSoundReport {
                   return c
               }, theirs: { _ in nil })
 
+        // Wrecked (`MechStates.swift`): another's, walking 60 m off, its power dying, its hull coming down and going up;
+        // and yours, from the cockpit and then thrown clear.
+        clear()
+        let doomed = mech(.standard, at: street.p - dir * 6, pilot: mate)
+        scene("other_mech_wrecked_60m", seconds: 4.5, note: "walking, wrecked at 1 s: power down, crunch at 1.8 s, blows up at 2.3 s",
+              listener: { beside(0, 60) },
+              mine: { t in
+                  if abs(t - 1) < 0.5 * Float(frame), game.mechs.contains(where: { $0 === doomed }) {
+                      game.damageMech(doomed, doomed.health + 1, by: nil, at: doomed.pos + float3(0, doomed.spec.hipHeight, 0) + dir * doomed.spec.radius)
+                  }
+                  return nil
+              }, theirs: { t in var c = UserCmd(yaw: street.yaw, pitch: 0); c.forward = t < 1 ? 1 : 0; return c })
+        clear()
+        let ownWreck = mech(.standard, at: street.p, pilot: me)
+        scene("own_mech_wrecked", seconds: 4.5, note: "wrecked at 1 s, thrown clear: from the cockpit, then where you are",
+              listener: { me.mechID != nil ? pilotEar(ownWreck, me) : (me.eye, viewForward(yaw: street.yaw, pitch: 0)) },
+              mine: { t in
+                  if abs(t - 1) < 0.5 * Float(frame), game.mechs.contains(where: { $0 === ownWreck }) {
+                      game.damageMech(ownWreck, ownWreck.health + 1, by: nil, at: ownWreck.pos + float3(0, ownWreck.spec.hipHeight, 0) + dir * ownWreck.spec.radius)
+                  }
+                  return UserCmd(yaw: street.yaw, pitch: 0)
+              }, theirs: { _ in nil })
+
+        // Kneeling and rising (`MechStates.swift`): another's, 30 m off, standing empty (knelt), climbed into at 0.5 s
+        // (it rises), and out again at 3 s (it kneels).
+        clear()
+        game.mechSerial += 1
+        let kneeler = Mech(id: game.mechSerial, owner: mate.id, squad: mate.squad, at: ground(street.p), yaw: street.yaw, kind: .standard)
+        kneeler.dropT = 0
+        kneeler.features = .all
+        kneeler.health = kneeler.maxHealth
+        game.mechs.append(kneeler)
+        put(mate, street.p + across * (kneeler.spec.radius + 1.5))
+        scene("other_mech_rise_and_kneel_30m", seconds: 5, note: "knelt empty; climbed into at 0.5 s, it rises; out at 3 s, it kneels",
+              listener: { beside(0, 30) },
+              mine: { t in
+                  if abs(t - 0.5) < 0.5 * Float(frame) { game.boardMech(mate, kneeler); otherPilot = mate }
+                  if abs(t - 3) < 0.5 * Float(frame), mate.mechID == kneeler.id { game.leaveMech(mate, kneeler, ejected: false); otherPilot = nil }
+                  return nil
+              }, theirs: { _ in UserCmd(yaw: street.yaw, pitch: 0) })
+
         // The ANVIL's fists, yours, firing until they lock and vent.
         clear()
         let anvil = mech(.anvil, at: street.p, pilot: me)
@@ -585,7 +636,8 @@ enum MechSoundReport {
         let gap = [Float](repeating: 0, count: Int(AudioSystem.sampleRate))
         for (name, label) in [("own_mech_walk_run_dash", "your mech: walk, run, dash"), ("other_mech_walks_past_30m", "another mech walking past 30 m off"),
                               ("own_cannon_burst_2s", "your cannon, 2 s"), ("other_rocket_salvo_60m", "another's rocket salvo, 60 m"),
-                              ("own_mech_fall_8m_land", "your mech dropping 8 m and landing"), ("own_sword_swing", "your sword: the swing and the strike")] {
+                              ("own_mech_fall_8m_land", "your mech dropping 8 m and landing"), ("own_sword_swing", "your sword: the swing and the strike"),
+                              ("other_mech_wrecked_60m", "another mech wrecked 60 m off"), ("other_mech_rise_and_kneel_30m", "another's rising and kneeling, 30 m")] {
             guard let take = takes[name] else { continue }
             marks.append(String(format: "%6.2f s  %@", Double(demoL.count) / AudioSystem.sampleRate, label))
             demoL += take.l + gap

@@ -515,8 +515,15 @@ enum MechTest {
         mark.alive = true
         mark.health = 100
         mark.kit = RoyaleKit()
-        put(lobber, mech.pos + float3(cos(mech.yaw), 0, -sin(mech.yaw)) * 40)
-        put(mark, lobber.pos + float3(12, 0, 0))
+        // 40 m off the mech, on level ground with nothing between them (the street's kerbs and furniture can be in the way
+        // of the lob, wherever the mech has got to by now).
+        let across = float3(cos(mech.yaw), 0, -sin(mech.yaw)), along = viewForward(yaw: mech.yaw, pitch: 0)
+        for off in [across * 40, -across * 40, along * 40, -along * 40, across * 30, -across * 30] {
+            put(lobber, mech.pos + off)
+            put(mark, lobber.pos + float3(12, 0, 0))
+            let d = mark.chest - lobber.eye
+            if abs(mark.pos.y - lobber.pos.y) < 0.3 && map.world.raycast(origin: lobber.eye, dir: normalize(d), maxT: length(d)) == nil { break }
+        }
         lobber.equip(.grenadeLauncher, mag: 0, reserve: 0)
         lobber.grenades = 3
         lobber.drawT = 0
@@ -578,16 +585,28 @@ enum MechTest {
             check("locals are easier to kill than anyone playing", Game.npcHealth < 100 && npcs.dropFirst(4).allSatisfy { !$0.alive || $0.health <= Game.npcHealth })
         }
 
-        // Wrecked: the pilot is thrown clear and it is gone.
+        // Wrecked: the pilot is thrown clear, it collapses where it stands, and a moment later it goes up.
+        let standingHips = game.pose(of: mech).pelvis.translation.y - mech.pos.y
         game.damageMech(mech, mech.health + 1, by: shooter, at: mech.pos + float3(0, 3, 0))
-        check("wrecked, it blows up and throws its pilot clear, alive", game.mechs.isEmpty && me.mechID == nil && me.alive && me.vel.y > 10)
+        let left = mech.health
+        game.damageMech(mech, 500, by: shooter, at: mech.pos + float3(0, 3, 0))
+        check("wrecked, it throws its pilot clear, alive, and stays where it stood, past hurting, nobody's to climb into",
+              game.mechs.contains { $0 === mech } && mech.wrecked && mech.health == left && me.mechID == nil && me.alive && me.vel.y > 10
+                && game.ownMech(me) == nil)
+        step(1)
+        let downHips = game.pose(of: mech).pelvis.translation.y - mech.pos.y
+        check("its knees give and its hull comes down", game.mechs.contains { $0 === mech } && downHips < standingHips * 0.75,
+              String(format: "hips %.1f m up standing, %.1f m a second after the blow", standingHips, downHips))
+        step(Mech.wreckTime - 1 + 0.1)
+        check("and it goes up", game.mechs.isEmpty)
         step(4)
         check("the pilot comes down again", me.alive && me.onGround, String(format: "at %.1f m", me.pos.y - map.world.groundHeight(at: me.pos + float3(0, 1, 0))))
         check("and may buy another", game.canBuyMech(me))
-        check("a mech's features and sword stroke cross the network", {
+        check("a mech's features, sword stroke and states cross the network", {
             var n = MechNet()
             n.features = Mech.Features.all.rawValue
             n.swing = 128
+            n.states = 0xA5
             var w = ByteWriter(kind: .snapshot)
             n.encode(&w)
             var rd = ByteReader(w.data)

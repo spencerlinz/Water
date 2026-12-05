@@ -7,7 +7,8 @@ import simd
 /// turns the moment they aim and moves the moment they steer, as the host's does for its own pilot (`mechPredict`),
 /// and the host's word puts it right without jumps (`reconcileMech`): walking and running with sprint always on, taking
 /// off, rolling and hovering, the scope. Climbed out of with the scope up, they are not left aiming down their own
-/// sights on foot, and sprint there. And nothing the host sends is too big for one Wi-Fi frame.
+/// sights on foot, and sprint there. Someone else's mech walks there as on the host, kneels there when its pilot climbs
+/// out, and wrecked, comes down there the same way. And nothing the host sends is too big for one Wi-Fi frame.
 enum NetMechTest {
     static func run() -> Bool {
         var failures = 0
@@ -375,6 +376,36 @@ enum NetMechTest {
             hostCmd = out
             play(0.2)
             hostCmd = nil
+
+            // Left standing empty, it kneels on the joiner's Mac as on the host (`MechStates.swift`); wrecked from in
+            // front, it comes down the same way on both, and goes up on both.
+            func seen() -> Mech? { clientGame.mechs.first { $0.id & 255 == other.id & 255 } }
+            func hips(_ g: Game, _ m: Mech) -> Float { g.pose(of: m).pelvis.translation.y - m.pos.y }
+            play(Mech.kneelTime + 0.8)
+            let hostHips = hips(hostGame, other), joinerHips = seen().map { hips(clientGame, $0) } ?? 99
+            check("left empty, it kneels on the joiner's Mac as on the host", hostHips < other.spec.hipHeight * 0.75 && abs(joinerHips - hostHips) < 0.15,
+                  String(format: "hips %.2f m up on the host, %.2f on the joiner's Mac (%.2f standing)", hostHips, joinerHips, other.spec.hipHeight))
+            func body(_ g: Game, _ m: Mech) -> [float3] {
+                let p = g.pose(of: m)
+                return [p.pelvis.translation, p.torso.transformPoint(float3(0, 1, 0) * Mech.size), p.knee[0], p.knee[1], p.armR.translation]
+            }
+            let front = viewForward(yaw: other.legYaw, pitch: 0)
+            hostGame.damageMech(other, other.health + 1, by: nil, at: other.pos + front * other.spec.radius + float3(0, other.spec.hipHeight, 0))
+            var hostDown: [float3]?, joinerDown: [float3]?
+            var collapsedThere = false
+            for _ in 0..<Int(2 / dt) {
+                step()
+                if hostDown == nil, other.states.wreckT >= 1.15, hostGame.mechs.contains(where: { $0 === other }) { hostDown = body(hostGame, other) }
+                if let c = seen(), c.states.wreckT >= 0 {
+                    collapsedThere = true
+                    if joinerDown == nil && c.states.wreckT >= 1.15 { joinerDown = body(clientGame, c) }
+                }
+            }
+            let apart = hostDown.flatMap { h in joinerDown.map { j in zip(h, j).map { length($0 - $1) }.max() ?? 99 } } ?? 99
+            check("wrecked, it comes down on the joiner's Mac as on the host, and goes up on both",
+                  collapsedThere && apart < 0.35 && !hostGame.mechs.contains { $0 === other } && seen() == nil,
+                  String(format: "down %@ on the host, %@ on the joiner's Mac, %.2f m apart at most; gone on the host %@, there %@",
+                         "\(hostDown != nil)", "\(joinerDown != nil)", apart, "\(!hostGame.mechs.contains { $0 === other })", "\(seen() == nil)"))
             hostGame.playerAutopilot = true
         }
 

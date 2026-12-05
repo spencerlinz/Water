@@ -263,13 +263,15 @@ enum MechGaitStates {
             }
             print("saved \(path)")
         }
-        enum View { case side, front, high }
-        /// A camera fixed to the ground looking at `mid`, `facing` the way the mech faces (side: from its right).
+        enum View { case side, left, front, high }
+        /// A camera fixed to the ground looking at `mid`, `facing` the way the mech faces (side: from its right; left:
+        /// from its left).
         func camera(_ view: View, at mid: float3, facing yaw: Float, height: Float, distance: Float = 46) -> DirectedCamera {
             let fwd = viewForward(yaw: yaw, pitch: 0), right = float3(cos(yaw), 0, -sin(yaw))
             let target = float3(mid.x, mid.y + height * 0.5, mid.z)
             switch view {
             case .side: return DirectedCamera(eye: target + right * distance + float3(0, 5, 0), target: target, fov: 32)
+            case .left: return DirectedCamera(eye: target - right * distance + float3(0, 5, 0), target: target, fov: 32)
             case .front: return DirectedCamera(eye: target + fwd * distance * 0.85 + float3(0, 5, 0), target: target, fov: 34)
             case .high: return DirectedCamera(eye: target + (right * 0.6 + fwd * 0.8) * distance * 0.8 + float3(0, distance * 0.45, 0), target: target, fov: 36)
             }
@@ -317,10 +319,19 @@ enum MechGaitStates {
                     slide = Swift.max(slide, length(float2(x.sole[i].x - first.sole[i].x, x.sole[i].z - first.sole[i].z)))
                 }
             }
+            // And the most a foot slid while down, from where it came down (each time it is lifted it may land elsewhere).
+            var planted: Float = 0
+            var down: [float3?] = [nil, nil]
+            for x in s {
+                for i in 0..<2 {
+                    guard x.soleLift[i] < 0.1 else { down[i] = nil; continue }
+                    if let d = down[i] { planted = Swift.max(planted, length(float2(x.sole[i].x - d.x, x.sole[i].z - d.z))) } else { down[i] = x.sole[i] }
+                }
+            }
             let ahead = s.flatMap(\.kneeAhead).min() ?? 0
             let angles = s.flatMap(\.kneeAngle)
             let lift = s.flatMap(\.soleLift)
-            var a = "feet slide ≤\(fmt(slide)) m, soles \(fmt(lift.min() ?? 0))..\(fmt(lift.max() ?? 0)) m off the ground; "
+            var a = "feet slide ≤\(fmt(slide)) m (≤\(fmt(planted)) m while down), soles \(fmt(lift.min() ?? 0))..\(fmt(lift.max() ?? 0)) m off the ground; "
             a += "knees \(fmt(angles.min() ?? 0, 0))-\(fmt(angles.max() ?? 0, 0))°, ahead of hip-ankle ≥\(fmt(ahead)) m\(ahead < -0.01 ? " (BACKWARDS)" : ""); "
             a += "lowest knee \(fmt(s.map(\.kneeLow).min() ?? 0)) m, hull/arms \(fmt(s.map(\.hullLow).min() ?? 0)) m over the ground; "
             a += "cockpit ≥\(fmt(s.map(\.cockpitToLegs).min() ?? 0)) m from the legs"
@@ -356,6 +367,8 @@ enum MechGaitStates {
                     guard abs(t - hitAt) < dt * 0.5 else { return }
                     let toward = viewForward(yaw: m.legYaw + from, pitch: 0)
                     hitPoint = m.pos + float3(0, sp.hipHeight + sp.waist, 0) + toward * sp.radius
+                    shooter.bank = nil
+                    shooter.money = 0
                     paidBefore = shooter.money
                     game.damageMech(m, m.health + 1, by: shooter, at: hitPoint)
                     paidAfter = shooter.money
@@ -415,7 +428,7 @@ enum MechGaitStates {
                 say("             hips/cockpit (m) over time: \(timeline(s, from: 0.2, to: end, step: 0.4))")
                 say("             \(hull(s)); \(body(s))")
                 film({ newMech(kind, at: spot, yaw: 0, piloted: false) }, seconds: end, event: steps,
-                     strips: [makeStrip("\(tag)_kneel_side", times: evenly(0.1, end - 0.05, 16), camera: camera(.side, at: spot, facing: 0, height: tall)),
+                     strips: [makeStrip("\(tag)_kneel_side", times: evenly(0.1, end - 0.05, 16), camera: camera(.left, at: spot, facing: 0, height: tall)),
                               makeStrip("\(tag)_kneel_front", times: evenly(0.1, end - 0.05, 16), camera: camera(.front, at: spot, facing: 0, height: tall))])
             }
 
@@ -434,7 +447,7 @@ enum MechGaitStates {
                 say(a)
                 say("             \(body(after))")
                 film({ newMech(kind, at: spot, yaw: 0, piloted: false, falling: true) }, seconds: down + 3.0,
-                     strips: [makeStrip("\(tag)_dropkneel_side", times: evenly(down - 0.2, down + 2.9, 12), camera: camera(.side, at: spot, facing: 0, height: tall))])
+                     strips: [makeStrip("\(tag)_dropkneel_side", times: evenly(down - 0.2, down + 2.9, 12), camera: camera(.left, at: spot, facing: 0, height: tall))])
             }
 
             // Breaking free of the pit: pushed against its walls until it is stuck, Crouch held to break free.
@@ -471,7 +484,9 @@ enum MechGaitStates {
                 if let d = down {
                     let land = window(s, d.t, d.t + 1)
                     let standing = s.last?.hipY ?? sp.hipHeight
-                    say("             coming down: landing \(fmt(d.landK)) hard (\(d.landT < 0.2 ? "the shared landing" : "no landing")), hips \(fmt(standing - (land.map(\.hipY).min() ?? standing))) m down; \(body(land))")
+                    // The landing is noted the step after it touches down.
+                    let noted = window(s, d.t, d.t + 0.15).filter { $0.landT < 0.2 }.max { $0.landK < $1.landK }
+                    say("             coming down: landing \(fmt(noted?.landK ?? 0)) hard (\(noted != nil ? "the shared landing" : "no landing")), hips \(fmt(standing - (land.map(\.hipY).min() ?? standing))) m down; \(body(land))")
                 }
                 say("             feet over where it started (m) over time: " + timeline(s, from: broke, to: Swift.min(end, broke + 1.6), step: 0.1) { fmt($0.base.y - ground0, 1) })
                 let path = s.filter { $0.t >= broke && $0.t <= (down?.t ?? end) && Int(($0.t - broke) / 0.1 + 0.5) != Int(($0.t - broke - dt) / 0.1 + 0.5) }
@@ -481,8 +496,11 @@ enum MechGaitStates {
                 let mid = (start + (down?.base ?? end3)) * 0.5
                 let way = atan2(-(end3.x - start.x), -(end3.z - start.z))
                 let toEnd = (down?.t ?? (broke + 1.2)) + 0.5
+                // From whichever side has open ground to stand on (not up a hill), framing the top of the hop too.
+                let cams = [View.side, .left].map { camera($0, at: mid, facing: way, height: tall + 6, distance: 64) }
+                let flat = cams.min { game.mechGround($0.eye) < game.mechGround($1.eye) }!
                 film({ newMech(kind, at: pit, yaw: 0, piloted: true) }, seconds: toEnd + 0.05, cmd: drive,
-                     strips: [makeStrip("\(tag)_pit_side", times: evenly(broke - 0.1, toEnd, 12), camera: camera(.side, at: mid, facing: way, height: tall, distance: 60)),
+                     strips: [makeStrip("\(tag)_pit_side", times: evenly(broke - 0.1, toEnd, 12), camera: flat),
                               makeStrip("\(tag)_pit_high", times: evenly(broke - 0.1, toEnd, 12), camera: camera(.high, at: mid, facing: way, height: tall, distance: 60))],
                      pins: pins)
             }

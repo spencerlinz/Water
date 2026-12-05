@@ -140,6 +140,15 @@ yellow top, and a green $ on the maps) stands on open ground at every named plac
 Upgrades stay with the gun: drop it or swap it off the floor and they lie on the ground with it, for whoever picks it
 up.
 
+**A mobile buy station** ($2,000, `Game/RoyaleShop.swift`) folds up to carry, one at a time. Away from every station,
+the HUD says B PLANT MOBILE STATION (or to find level open ground), and Buy plants it on the ground in front of you,
+facing you: a station like the rest from then on, a little smaller, for anyone, to the end of the match, and on the
+maps. Planted, you may buy another. (It has no collision: you walk through it.)
+
+**Batteries are priced by what's been used.** At a station, SUIT BATTERY charges the anti-mech suit's battery full for
+as much of $10,000 as it has run down (70% used, $7,000), and MECH BATTERY charges a mech's armour full, the one you
+pilot or else your own, for as much of half the mech's price as it has lost (half gone on the first mech, $2,500).
+
 **Buying a squadmate back takes their dog tag** (`Game/RoyaleBuyBack.swift`), in every royale. Someone who falls
 drops their tag where they fell, with a thin gold beam over it and a gold diamond on the maps that only their squad
 sees. A squadmate picks it up by walking over it (an enemy can't), and whoever carries it can buy them back at any
@@ -204,7 +213,12 @@ everyone who used one; in someone else's match they do nothing.
 players: a second mech beside the first, a heavier brawler, with plasma cannons in its fists, a nine-tube rocket box
 on each shoulder and a punch. It is bought and called down at a buy station like the first. Every mech comes with its
 main gun on the trigger (the first mech's rotary cannon, the ANVIL's plasma fists); the rest is bought a feature at a
-time:
+time, on the mech itself: point at its kind in the buy center and the panel beside the supplies shows yours large,
+each upgrade marked where it goes on it (armour on the body, guns on the arms, thrusters on the back), fitted or with
+its price, and listed under it; click a mark or a line to buy it (`BuyCenter.drawMechDetail`). With one of your own
+standing, or from its cockpit, you may still buy another of any kind: the tile asks twice, it drops in by the station
+clear of yours, and the first stays where it stands, still yours. The station upgrades the one you pilot, else the one
+you bought last.
 
 | | ANVIL | First mech |
 | --- | --- | --- |
@@ -275,16 +289,18 @@ quite still, and 70% of the bullets that would hit you (guns, the suit's uzi, a 
 off it in a burst of sparks and a ring of steel; a cut drops the guard until it ends, and with the katana out right
 click fires no rocket. Hooked onto a mech's hull, you have your footing: the ground's combo, cut after cut, and each
 cut keeps you up there a while longer, for as long as you keep cutting. The suit now
-runs at one and a half times anyone's speed (it was twice). The suit has its own shield, four bars of 25: it takes a blow (bullets,
-blasts, blades, a mech's guns) before your health does, and fills by itself once you have gone 20 seconds unhurt;
-health still takes health packs. `--katana-shots <dir>` renders someone in the suit
+runs at one and a half times anyone's speed (it was twice). The suit has its own armour, four bars of 25, in the
+HUD's armour bar in the suit's cyan (SUIT ARMOR): it takes a blow (bullets, blasts, blades, a mech's guns) before your
+health does, in place of the shield plate, which is set aside while the suit is on. Once you have gone 10 seconds
+unhurt it comes back by itself, a bar a second, on the battery (four bars from empty use 12% of it); flat, it doesn't
+come back. Health still takes health packs. `--katana-shots <dir>` renders someone in the suit
 through each cut, from the side and in front.
 
 **The suit runs on a battery.** Sprinting, jumping (the thrusters' second jump the most) and both guns run it down; the
 katana doesn't, though a jump with it out still does. A full one sprints for a minute and a half, or makes forty jumps,
 or fires about 660 rounds or 50 rockets. Flat, the suit is dead weight: half anyone's speed, no sprint, no jump, no
-guns, no grapple, until a station charges it full again for $10,000 (the SUIT RECHARGE row, while you wear one; bots
-in one go and charge it when it's low). G (D-pad down) steps out of it, and it stays standing where you were, down on
+guns, no grapple, until a station charges it full again (the SUIT BATTERY row while you wear one, $10,000 from flat,
+less as less is used; bots in one go and charge it when it's low). G (D-pad down) steps out of it, and it stays standing where you were, down on
 one knee, with whatever battery, shield and rounds it had; Use beside a suit standing empty climbs in, yours or anyone's.
 One whose wearer falls stays standing where they fell. The suit's panel shows the battery, red when low.
 

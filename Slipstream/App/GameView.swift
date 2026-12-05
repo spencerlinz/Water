@@ -543,6 +543,8 @@ final class GameView: MTKView, MTKViewDelegate {
             return
         }
         if action == .buy {
+            // Away from a station with a mobile one folded: Buy plants it (`Game.plantStation`).
+            if !game.canBuy && !hud.showBuy && game.plantFromBuyKey() { return }
             hud.showBuy = game.canBuy ? !hud.showBuy : false
             return
         }

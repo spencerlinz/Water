@@ -100,9 +100,9 @@ extension MechTest {
         }
         check("with the money, an ANVIL is sold at a station, and comes down where it was called", me.money == 500 && m.owner == me.id && m.dropT > 0, "")
         let owned = game.royaleShop(for: me)
-        check("while it stands, the station shows its features and not the first mech's, nor another mech",
+        check("while it stands, the station shows its features and not the first mech's, and another mech of any kind",
               owned.filter { $0.item.mechFeature != nil }.map(\.item) == [.anvilArmor, .anvilRockets, .anvilBoost, .anvilPunch]
-                && !owned.contains { $0.item == .mech } && owned.first { $0.item == .anvil }?.available == false,
+                && [RoyaleShopItem.mech, .anvil, .sylvara].allSatisfy { k in owned.first { $0.item == k }?.available == true },
               owned.filter { $0.item.mechKind != nil }.map(\.name).joined(separator: ", "))
         me.money = 50000
         check("and won't sell it the first mech's cannon", !game.royaleBuy(RoyaleShopItem.mechCannon.rawValue, me) && m.features == .starting, "")

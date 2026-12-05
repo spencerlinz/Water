@@ -411,7 +411,7 @@ extension BotBrain {
         }
         let keep = out.isEmpty || !g.buyBackOpen ? 0 : Royale.buyBackPrice
         // In the suit with its battery low: charged again, with the money for it.
-        if me.kit.suit, me.suitGuns.battery < 0.25, me.money >= Suit.chargePrice + keep, let st = nearestStation(g, within: 700) {
+        if me.kit.suit, me.suitGuns.battery < 0.25, me.money >= g.suitChargePrice(me) + keep, let st = nearestStation(g, within: 700) {
             return (st, RoyaleShopItem.suitCharge.rawValue)
         }
         // The suit when there are enemy mechs about to fight and the money for it; otherwise a mech of its own.
@@ -423,7 +423,7 @@ extension BotBrain {
         // A mech of its own: the ANVIL or SYLVARA for those who'd rather have one (saving the more for it), otherwise the
         // first.
         let kind = mechChoice
-        if g.royaleRules.mechs, !me.kit.suit, g.canBuyMech(me), me.money >= kind.spec.price + keep, let st = nearestStation(g, within: 700) {
+        if g.royaleRules.mechs, !me.kit.suit, g.canBuyMech(me), g.ownMech(me) == nil, me.mechID == nil, me.money >= kind.spec.price + keep, let st = nearestStation(g, within: 700) {
             let item: RoyaleShopItem = kind == .anvil ? .anvil : kind == .sylvara ? .sylvara : .mech
             return (st, item.rawValue)
         }

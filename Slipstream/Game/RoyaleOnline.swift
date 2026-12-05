@@ -139,6 +139,13 @@ extension Game {
             x.rockets = UInt8(clamping: e.guns.rockets)
             return x
         }
+        n.planted = r.stations.filter(\.planted).map { st in
+            var x = PlantedNet()
+            x.pos = st.pos
+            x.yaw = st.yaw
+            x.owner = UInt8(clamping: st.owner)
+            return x
+        }
         return n
     }
 
@@ -331,6 +338,7 @@ extension Game {
         if n.mechsHere {
             applyMechNet(n.mechs)
             applySuitNet(n.suits)
+            applyPlantedNet(n.planted)
         }
         if let h = n.hex, let hx = r.hexes { applyHexNet(h, r, hx) }
         if r.phase == .ended && !wasEnded, let winner = r.winnerSquad, let me = player {

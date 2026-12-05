@@ -601,8 +601,19 @@ extension Game {
 
     func mech(_ id: Int?) -> Mech? { id.flatMap { i in mechs.first { $0.id == i } } }
     func mech(piloting s: Soldier) -> Mech? { mech(s.mechID) }
-    /// A mech the soldier has bought that is still standing.
-    func ownMech(_ s: Soldier) -> Mech? { mechs.first { $0.owner == s.id } }
+    /// The mech the soldier bought last that is still standing (they may have bought another while one stood).
+    func ownMech(_ s: Soldier) -> Mech? { mechs.filter { $0.owner == s.id }.max { $0.id < $1.id } }
+    /// The mech a station's upgrades are for: the one of their own they pilot, else the one they bought last.
+    func upgradeMech(_ s: Soldier) -> Mech? {
+        if let m = mech(piloting: s), m.owner == s.id { return m }
+        return ownMech(s)
+    }
+    /// The mech a station's battery is for: the one they pilot (anyone's), else the one they bought last.
+    func batteryMech(_ s: Soldier) -> Mech? { mech(piloting: s) ?? ownMech(s) }
+    /// Its armour charged full: `RoyaleShopItem.mechBatteryShare` of what it costs, for as much as it has lost.
+    func mechBatteryPrice(_ m: Mech) -> Int {
+        Game.priceForShare(Int(Float(m.spec.price) * RoyaleShopItem.mechBatteryShare), of: 1 - m.health / Swift.max(m.maxHealth, 1))
+    }
 
     /// The mech a soldier could climb into from where they are: their own or their squad's, landed and empty.
     func mechToBoard(_ s: Soldier) -> Mech? {
@@ -615,9 +626,10 @@ extension Game {
 
     // MARK: buying
 
-    /// Whether a soldier may buy a mech now: on a map with them, with the money, and none of their own standing.
+    /// Whether a soldier may buy a mech now: on a map with them. One of their own still standing, or in a mech, they may
+    /// still buy another: it drops in by the station, and the first stays where it is, still theirs.
     func canBuyMech(_ s: Soldier) -> Bool {
-        royaleRules.mechs && s.mechID == nil && ownMech(s) == nil
+        royaleRules.mechs
     }
 
     /// Calls a mech (of `kind`) down in front of the station a soldier is at. On the host.
@@ -636,6 +648,8 @@ extension Game {
             let p = float3(q.x, y, q.y)
             guard !mechBlocked(p, sp) else { continue }
             if world.raycast(origin: p + float3(0, sp.height + 0.2, 0), dir: float3(0, 1, 0), maxT: 60) != nil { continue }
+            // Not onto another mech (theirs, standing by the station they buy another at).
+            if mechs.contains(where: { length(float2($0.pos.x - p.x, $0.pos.z - p.z)) < $0.spec.radius + sp.radius + 1.5 }) { continue }
             spot = p
         }
         guard let p = spot else { return nil }

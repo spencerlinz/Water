@@ -145,12 +145,47 @@ enum MechTest {
         me.alive = true
         me.health = 100
         me.kit.downed = false
+
+        // A mobile buy station: bought at a station, carried one at a time, planted with Buy away from the stations; a
+        // station for anyone from then on.
+        do {
+            let before = r.stations.count
+            let code = RoyaleShopItem.mobileStation.rawValue, plant = RoyaleShopItem.plantStation.rawValue
+            me.money = RoyaleShopItem.mobileStationPrice + 100
+            check("a station sells a mobile buy station for $2,000, and they carry it", game.royaleBuy(code, me) && me.kit.mobileStation && me.money == 100)
+            me.money = 5000
+            check("one carried at a time", game.royaleShop(for: me).first { $0.item == .mobileStation }?.available == false && !game.royaleBuy(code, me))
+            check("at a station, Buy doesn't plant it", !game.buy(plant, for: me) && r.stations.count == before && me.kit.mobileStation)
+            // Out in the open, well away from every station.
+            var open = false
+            for k in 0..<48 where !open {
+                let a = Float(k) * 2.39996, d = 30 + Float(k) * 2
+                let q = station.pos + float3(cos(a), 0, sin(a)) * d
+                guard !r.stations.contains(where: { length(float2($0.pos.x - q.x, $0.pos.z - q.z)) < 12 }) else { continue }
+                put(me, q)
+                me.yaw = a
+                open = game.plantSpot(for: me) != nil
+            }
+            check("open ground away from the stations to plant it on", open)
+            let planted = game.buy(plant, for: me)
+            let st = r.stations.last
+            check("Buy there plants it in front of them: a station like the rest, theirs no longer to carry", planted && r.stations.count == before + 1
+                  && st?.planted == true && st?.owner == me.id && !me.kit.mobileStation && st.map { length(float2($0.pos.x - me.pos.x, $0.pos.z - me.pos.z)) < 3.5 } == true, "")
+            if let st {
+                put(me, st.pos + float3(sin(st.yaw), 0, cos(st.yaw)) * 1.5)
+                check("at its front, it's a station to buy at, and another mobile one can be bought there", game.royaleCanBuy(me) && game.royaleBuy(code, me) && me.kit.mobileStation)
+            }
+            me.kit.mobileStation = false
+            r.stations.removeAll { $0.planted }
+            put(me, station.pos + float3(sin(station.yaw), 0, cos(station.yaw)) * 1.5)
+        }
+
         me.money = Mech.price - 1
         check("a mech isn't sold to someone without the money", !game.royaleBuy(RoyaleShopItem.mech.rawValue, me))
         me.money = Mech.price + 1000
         check("with the money ($10,000), a mech is sold at a station", game.royaleBuy(RoyaleShopItem.mech.rawValue, me) && me.money == 1000 && game.mechs.count == 1)
         guard let mech = game.mechs.first else { return false }
-        check("only one mech of your own at a time", !game.canBuyMech(me))
+        check("with one of their own standing, they may still buy another", game.canBuyMech(me))
         // Someone standing where it comes down.
         let victim = fighters.first { $0 !== me && $0.squad != me.squad }!
         put(victim, mech.pos)
@@ -194,6 +229,37 @@ enum MechTest {
               && me.money == 20000 - spent && spent == 12500,
               "$\(spent), health \(Int(mech.health))")
         check("nothing more to buy for it", !game.royaleShop(for: me).contains { $0.item.mechFeature != nil })
+
+        // Its battery: its armour back for as much as it has lost.
+        do {
+            // (Full first: it may have come down on a car.)
+            mech.health = mech.maxHealth
+            let full = mech.health
+            mech.health = full * 0.5
+            let row = game.royaleShop(for: me).first { $0.item == .mechBattery }
+            let price = Game.priceForShare(Int(Float(Mech.price) * RoyaleShopItem.mechBatteryShare), of: 0.5)
+            me.money = price + 10
+            check("a mech's battery is priced by the armor it has lost: half gone, $2,500", price == 2500 && row?.price == price && row?.available == true,
+                  "\(row.map { "$\($0.price)" } ?? "none")")
+            check("bought, its armor is full again", game.buy(RoyaleShopItem.mechBattery.rawValue, for: me) && mech.health == full && me.money == 10)
+            check("full, there is nothing to charge", game.royaleShop(for: me).first { $0.item == .mechBattery }?.available == false)
+            mech.health = full - mech.maxHealth * 0.1
+            check("a tenth gone costs a tenth as much", game.royaleShop(for: me).first { $0.item == .mechBattery }?.price == 500)
+            mech.health = full
+        }
+
+        // Another mech while this one stands, bought from its cockpit: it drops in by the station, clear of this one,
+        // and this one is still theirs, the one the station's upgrades are for while they pilot it.
+        do {
+            me.money = Mech.price + 100
+            let bought = game.buy(RoyaleShopItem.mech.rawValue, for: me)
+            let second = game.mechs.first { $0 !== mech }
+            check("a second mech can be bought while the first stands, from its cockpit", bought && game.mechs.count == 2 && second?.owner == me.id && me.money == 100
+                  && second.map { length(float2($0.pos.x - mech.pos.x, $0.pos.z - mech.pos.z)) > Mech.radius * 2 } == true, "")
+            check("both are theirs: the station upgrades the one they pilot; the last bought is their own mech", mech.owner == me.id
+                  && game.upgradeMech(me) === mech && game.ownMech(me) === second, "")
+            game.mechs.removeAll { $0 !== mech }
+        }
         me.money = 1000
 
         // Walking, running and dashing: along the street, the way with the most room.

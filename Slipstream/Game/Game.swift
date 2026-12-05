@@ -585,6 +585,18 @@ final class Game {
     func buy(_ item: Int, for buyer: Soldier? = nil) -> Bool {
         let p = buyer ?? player!
         if mode == .territory { return !matchOver && chooseInTerritory(item, for: p) }
+        // Planting a mobile buy station: away from the stations, so before asking whether they're at one.
+        if mode == .royale && item == RoyaleShopItem.plantStation.rawValue {
+            guard p.kit.mobileStation, plantSpot(for: p) != nil else { return false }
+            if role == .client {
+                pendingBuy = item
+                return true
+            }
+            guard plantStation(p) else { return false }
+            if p === player { onSound?(.buy) }
+            onNetEvent?(.buy(soldier: UInt8(p.id)))
+            return true
+        }
         guard canBuy(p) else { return false }
         if role == .client {
             // The host decides; its answer arrives with the next snapshot.
@@ -636,6 +648,13 @@ final class Game {
     }
 
     var canBuy: Bool { canBuy(player) }
+
+    /// Buy pressed away from a station, carrying a mobile one: plants it where there is room. Whether it did (or, on a
+    /// client, asked the host to).
+    func plantFromBuyKey() -> Bool {
+        guard mode == .royale, let p = player, p.kit.mobileStation, !canBuy(p) else { return false }
+        return buy(RoyaleShopItem.plantStation.rawValue)
+    }
 
     func canBuy(_ p: Soldier) -> Bool {
         if mode == .royale { return royaleCanBuy(p) }

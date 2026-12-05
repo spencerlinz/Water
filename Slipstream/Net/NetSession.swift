@@ -1268,6 +1268,7 @@ extension Soldier {
             st.suitShield = UInt8(clamping: Int(suitGuns.shield.rounded(.up)))
             st.suitBattery = UInt8(clamping: Int((suitGuns.battery * 255).rounded(.up)))
         }
+        if kit.mobileStation { st.suit |= SoldierState.carriesStation }
         st.tags = kit.tags.map { UInt8(clamping: $0) }
         return st
     }
@@ -1346,6 +1347,7 @@ extension Soldier {
         // The anti-mech suit: worn or not, its guns (the player's own as the host counts them, unless they have just
         // fired or reloaded and the host hasn't heard yet), and how the others' grapples and thrusters look.
         kit.suit = st.suit & SoldierState.suitWorn != 0
+        kit.mobileStation = st.suit & SoldierState.carriesStation != 0
         if kit.suit {
             if !isYou || !keepWeaponState {
                 suitGuns.uziMag = Int(st.uziMag)

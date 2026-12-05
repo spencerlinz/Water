@@ -196,6 +196,9 @@ final class BotBrain {
         if game.mode == .royale {
             if let sky = royaleSkydive(game, dt: dt) { return sky }
             (moveGoal, lookPoint, shouldStop) = royaleObjective(game, cmd: &cmd, engaged: engaged, dt: dt)
+            // A flat anti-mech suit is dead weight, half speed and no guns (`Suit.swift`): with the ring or a hex's move
+            // to outrun, it steps out of it and runs on its own feet.
+            if me.kit.suit && me.suitGuns.battery <= 0 && royaleMind.ringUrgent && me.onGround { cmd.drop = true }
         } else if game.phase != .freeze {
             (moveGoal, lookPoint, shouldStop) = objective(game, cmd: &cmd, engaged: engaged, dt: dt)
         }

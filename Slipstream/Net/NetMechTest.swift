@@ -410,16 +410,11 @@ enum NetMechTest {
         }
 
         // A bot's launcher in hand on the host is in its hand on the joiner's Mac too, and so is the rifle its brain puts
-        // the launcher away for, with nothing to fight (`BotLaunchers.swift`). One of the joiner's squad, beside them.
-        if let bot = hostGame.soldiers.first(where: { !$0.npc && !$0.isPlayer && !$0.remoteControlled && $0.squad == me.squad && $0.mechID == nil }) {
+        // the launcher away for (`BotLaunchers.swift`). Any bot on its feet, where it stands: the host sends everyone.
+        let bots = hostGame.soldiers.filter { !$0.npc && !$0.isPlayer && !$0.remoteControlled && $0.alive && !$0.kit.downed && $0.mechID == nil && !$0.kit.suit }
+        if let bot = bots.first(where: { $0.squad == me.squad }) ?? bots.first {
             let oldBrain = bot.brain
             bot.brain = nil
-            bot.pos = ground(me.pos + float3(4, 0, 3))
-            bot.vel = .zero
-            bot.alive = true
-            bot.health = 100
-            bot.kit.downed = false
-            bot.kit.suit = false
             bot.equip(.rifle, mag: WeaponDef.rifle.magazine, reserve: 0)
             bot.kit.ammo[AmmoType.of(.rifle).rawValue] = 60
             bot.equip(.rocketLauncher, mag: 1, reserve: 0)
@@ -437,8 +432,10 @@ enum NetMechTest {
                 }
             }
             check("a bot's launcher in its hand on the host is in its hand on the joiner's Mac, and so is the rifle it puts it away for",
-                  outThere && hostAway && joinerAway, "launcher out there \(outThere), away on the host \(hostAway), on the joiner's Mac \(joinerAway)")
+                  outThere && hostAway && joinerAway, "soldier \(bot.id): launcher out there \(outThere), away on the host \(hostAway), on the joiner's Mac \(joinerAway)")
             bot.brain = oldBrain
+        } else {
+            check("a bot on its feet on the host, for its launcher", false, "")
         }
 
         let mean = host.server.sentPackets > 0 ? Double(host.server.sentBytes) / Double(host.server.sentPackets) : 0

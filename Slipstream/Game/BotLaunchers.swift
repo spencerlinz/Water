@@ -26,9 +26,10 @@ extension BotBrain {
         return k == .rocketLauncher ? me.mag[2] > 0 || me.kit.ammo[AmmoType.rocket.rawValue] > 0 : me.grenades > 0
     }
 
-    /// How far off it takes on someone in a mech with its launcher, if it has one with something to fire.
+    /// How far off it takes on someone in a mech with its launcher, if it has one with something to fire. Not while the
+    /// ring is coming: that outranks the fight, and the gun runs quicker than a launcher up to the eye.
     var launcherReach: Float? {
-        guard let k = me.launcher, !me.kit.suit, launcherLoaded else { return nil }
+        guard let k = me.launcher, !me.kit.suit, launcherLoaded, !royaleMind.ringUrgent else { return nil }
         return k == .rocketLauncher ? BotBrain.rocketReach : BotBrain.grenadeReach
     }
 
@@ -45,7 +46,7 @@ extension BotBrain {
     /// its reach (once in hand, it keeps it out and gets back into reach rather than swapping back and forth). Aims and
     /// fires it, and moves. False when the gun is the thing: then the caller fights as it would.
     func launcherFight(_ g: Game, _ t: Soldier, _ m: Mech, cmd: inout UserCmd, dt: Float, desiredMove: inout float2) -> Bool {
-        guard g.mode == .royale, let kind = me.launcher, !me.kit.suit, launcherLoaded, m.landed, !m.wrecked, m.squad != me.squad else {
+        guard g.mode == .royale, let kind = me.launcher, !me.kit.suit, launcherLoaded, !royaleMind.ringUrgent, m.landed, !m.wrecked, m.squad != me.squad else {
             launcherAim = 0
             return false
         }
@@ -141,24 +142,25 @@ extension BotBrain {
     }
 
     /// Not fighting: the launcher put away for the gun, unless it is a mech it lost sight of a moment ago; an empty
-    /// rocket launcher taken out and loaded first, with rockets to load and enemy mechs about. True when it has seen to
-    /// what is in hand.
+    /// rocket launcher taken out and loaded first, with rockets to load and enemy mechs about. With the ring coming, only
+    /// put away. True when it has seen to what is in hand.
     func launcherQuiet(_ g: Game, cmd: inout UserCmd) -> Bool {
         // (Never in the middle of a heal: taking something else in hand would stop it.)
         guard g.mode == .royale, let kind = me.launcher, !me.kit.suit, me.grenadeInHand == 0, !me.holdingKnife, me.kit.using == nil else { return false }
-        let mechAbout = target.map { $0.alive && $0.mechID != nil && lastSeenAge < 3 } ?? false
+        let urgent = g.royale != nil && royaleMind.ringUrgent
+        let mechAbout = !urgent && (target.map { $0.alive && $0.mechID != nil && lastSeenAge < 3 } ?? false)
         if me.slot == 2 && mechAbout && launcherLoaded { return true }
         let enemyMechs = g.mechs.contains { $0.landed && !$0.wrecked && $0.squad != me.squad }
-        let toLoad = kind == .rocketLauncher && me.mag[2] == 0 && me.kit.ammo[AmmoType.rocket.rawValue] > 0 && enemyMechs && lastSeenAge > 4
+        let toLoad = !urgent && kind == .rocketLauncher && me.mag[2] == 0 && me.kit.ammo[AmmoType.rocket.rawValue] > 0 && enemyMechs && lastSeenAge > 4
         if toLoad {
             if me.slot != 2 { cmd.selectSlot = 5 } else if me.reloadT <= 0 && me.drawT <= 0 { cmd.reload = true }
             return true
         }
-        if me.slot == 2 && me.reloadT <= 0 && me.has(slot: gunToGoBackTo) {
+        if me.slot == 2 && (me.reloadT <= 0 || urgent) && me.has(slot: gunToGoBackTo) {
             cmd.selectSlot = gunToGoBackTo
             return true
         }
-        return me.slot == 2 && me.reloadT > 0
+        return me.slot == 2 && me.reloadT > 0 && !urgent
     }
 
     /// The pitch that lobs something leaving at `speed` onto a point `x` off on the flat and `y` up (falling as a

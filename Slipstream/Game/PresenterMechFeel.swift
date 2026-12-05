@@ -29,7 +29,7 @@ extension Presenter {
     func mechFeel(_ m: Mech, dt: Float) -> (up: Float, back: Float) {
         let sp = m.spec
         let surging = Swift.max(0, m.speed - sp.runSpeed)
-        let footfall = ((m.stride - Mech.footfallPhase) / .pi).rounded(.down)
+        let footfall = ((m.footStride - Mech.footfallPhase) / .pi).rounded(.down)
         if mechFeelState.mech != m.id {
             mechFeelState = MechFeel()
             mechFeelState.mech = m.id
@@ -59,7 +59,7 @@ extension Presenter {
         let rockets = m.rocketKick
         let cannon: Float = !m.isAnvil && !m.isSylvara && m.firing && m.spin >= 1 && !m.overheated ? 0.15 : 0
         let plasma: Float = m.isAnvil ? 0.2 * Swift.max(m.fistKick[0], m.fistKick[1]) : 0
-        let shove = cannon + plasma + 0.3 * Swift.max(rockets.right, rockets.left) + 0.6 * m.shotKick
+        let shove = cannon + plasma + 0.3 * Swift.max(rockets.right, rockets.left) + 0.35 * m.shotKick
         s.push = shove > s.push ? damp(s.push, shove, 40, dt) : damp(s.push, shove, 8, dt)
         back += s.push
         mechFeelState = s

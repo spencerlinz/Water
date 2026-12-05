@@ -102,11 +102,13 @@ extension Mech {
     /// The hull, arms and rocket boxes, over hips already posed. The hull turns to where it aims, twisting a little with
     /// each step (`twist`) and into a punch, leaning into a walk (`lean`) and a dash or over a landing (`bend`); the arms
     /// hang from the shoulders, turned out, their forearms raised level to point the fists' cannons where it aims,
-    /// taking back the lean and all but the jolt of a landing (`settle`); the boxes tip up a little with the aim.
-    func anvilUpperBody(_ p: inout Pose, lean: Float, bend: Float, settle: Float, twist walkTwist: Float) {
+    /// taking back the lean and all but the jolt of a landing (`settle`); the boxes tip up a little with the aim. Upright
+    /// over hips rolled with a slope (`upright`, their roll).
+    func anvilUpperBody(_ p: inout Pose, lean: Float, bend: Float, settle: Float, twist walkTwist: Float, upright: Float = 0) {
         let sp = spec
         let blow = punchPose ?? Blow()
-        p.torso = p.pelvis * float4x4(translation: float3(0, sp.waist, 0)) * float4x4(rotationY: yaw - legYaw + walkTwist + blow.twist)
+        p.torso = p.pelvis * float4x4(translation: float3(0, sp.waist, 0)) * float4x4(rotationZ: -upright)
+            * float4x4(rotationY: yaw - legYaw + walkTwist + blow.twist)
             * float4x4(rotationX: -lean - bend - blow.bow)
         let aimPitch = simd_clamp(pitch + lean, -0.95, 0.7) + bend + settle
         for i in 0..<2 {

@@ -288,6 +288,20 @@ final class Mech {
     /// (`Game.turnFeet`), and the legs' yaw that was last seen there. Only to be seen: each Mac keeps its own.
     var footTurn: [Float] = [0, 0]
     var footTurnYaw: Float?
+    /// Each foot where it stands while it is down (its sole's middle, on the ground) and which way the ground faces
+    /// there, kept from when it came down; whether it was down when last seen; and, once lifted, how far it was from
+    /// where its stride had it, made up as it swings (`Game.turnFeet`, `pose`). Only to be seen: each Mac keeps its own.
+    var footAt: [float3?] = [nil, nil]
+    var footNormal: [float3] = [float3(0, 1, 0), float3(0, 1, 0)]
+    var footWasDown = [false, false]
+    var footOff: [float3] = [.zero, .zero]
+    /// The lie of the ground it walks on, eased: how far it rises for each metre east and south (`Game.turnFeet`). Its
+    /// steps go shorter up and down a slope and its hips lower over it (`stepHalf`, `pose`). Each Mac's own.
+    var grade = float2.zero
+    /// On a client: someone else's mech's speed when last seen there, and how fast it is changing (metres a second each
+    /// second), for its stride (`strideOn`).
+    var seenSpeed: Float?
+    var seenAccel: Float = 0
     /// A held use that got the pilot in shouldn't also get them out.
     var useHeld = true
     /// On a client: where the host last had it; and for its own pilot there, how far it is drawn from where it is
@@ -395,92 +409,206 @@ final class Mech {
     }
 
     func pose(ground: (float3) -> Float) -> Pose {
+        pose(ground: ground) { xs, zs in
+            var h = SIMD8<Float>(repeating: 0)
+            for k in 0..<8 { h[k] = ground(float3(xs[k], 0, zs[k])) }
+            return (h, h)
+        }
+    }
+
+    /// Its pose, `ground` giving the height under its body and `soles` the ground under each point of a sole
+    /// (`Game.mechSoles`).
+    func pose(ground: (float3) -> Float, soles: (SIMD8<Float>, SIMD8<Float>) -> (land: SIMD8<Float>, top: SIMD8<Float>)) -> Pose {
         var p = Pose()
         let sp = spec
         let base = shownPos
         let legs = float4x4(translation: base) * float4x4(rotationY: legYaw)
         let fwd = float3(-sin(legYaw), 0, -cos(legYaw)), right = float3(cos(legYaw), 0, -sin(legYaw))
         // In the air its legs hang, trailing a little, and don't walk: all the way from a little over a metre up (SYLVARA's
-        // from under one), reaching down for the ground as it comes in and leaving it as it lifts off. SYLVARA flying, as
-        // its wings spread and with room under it, leans on into the flight, one knee drawn up and its toes pointed
-        // (`MechSylvara.swift`). Come down, its knees give and its hips drop (`landingDip`).
+        // flying in from under one), reaching down for the ground as it comes in and leaving it as it lifts off. SYLVARA
+        // flying, as its wings spread and with room under it, leans on into the flight, one knee drawn up and its toes
+        // pointed (`MechSylvara.swift`). Come down, its knees give and its hips drop (`landingDip`).
         let above = base.y - ground(base)
-        let hang = isSylvara ? saturate((above - 0.05) / 0.75) : saturate((above - 0.6) / 1.2)
+        let hang = isSylvara && aloft ? saturate((above - 0.05) / 0.75) : saturate((above - 0.6) / 1.2)
         let fly = isSylvara ? saturate(wings) * saturate(above / (2 * Mech.size)) * (1 - 0.75 * saturate(hoverK)) : 0
         let dip = landingDip
         let moving = saturate(speed / sp.walkSpeed) * (1 - hang)
         let sf = surge
         let g = gait(hang: hang)
+        let stride = footStride
         let drop = Mech.bobDrop(stride, g.bob)
         // The ANVIL drops into a punch, bending its knees; the first mech lunges into a sword's cut; SYLVARA braces to
-        // fire; dashing, it crouches low on its thrusters.
+        // fire; dashing, it crouches low on its thrusters; limping, its hips dip as the bad leg takes the weight.
         let blow = isAnvil ? punchPose : nil
         let lunge = swingLunge
         let braced = brace * (1 - hang)
+        let lame = limp * moving * (1 - sf)
+        let badSide: Float = badLeg == 0 ? 1 : -1
+        let onBad = lame > 0 ? pow(Swift.max(0, sin(stride - Mech.footfallPhase) * badSide), 2) * lame : 0
         let low = drop + g.sink + (blow?.crouch ?? 0) + dip * sp.landDrop + 0.18 * Mech.size * sf + 0.08 * Mech.size * braced
-            + 0.2 * Mech.size * lunge
-        p.pelvis = legs * float4x4(translation: float3(0, sp.hipHeight - low, -0.3 * Mech.size * lunge))
-        if fly > 0 { p.pelvis = p.pelvis * float4x4(rotationX: -Mech.flyHips * fly) }
-        if dip > 0 { p.pelvis = p.pelvis * float4x4(rotationX: -Mech.landHips * dip) }
-        if sp.sway > 0 {
-            // Its weight goes over the foot that is down: its hips shift that way and roll a little.
-            let s = sin(stride - Mech.footfallPhase) * moving * (1 - sf)
-            p.pelvis = p.pelvis * float4x4(translation: float3(-sp.sway * Mech.size * s, 0, 0)) * float4x4(rotationZ: sp.roll * s)
-        }
+            + 0.2 * Mech.size * lunge + Mech.limpDip * sp.hipHeight * onBad
+
+        // The feet first: each that is down where it came down (`footAt`), on the ground under it with its sole to the
+        // lie of the land; each swinging from where it lifted to where its stride puts it down, clear of the ground
+        // under its way.
+        var ankle = [float3](repeating: .zero, count: 2), level = [float3](repeating: .zero, count: 2)
+        var facing = [float3](repeating: float3(0, 1, 0), count: 2)
+        // How far a swinging sole is over what is under it, so a claw dipping its point doesn't dig into a step.
+        var room = [Float](repeating: .greatestFiniteMagnitude, count: 2)
+        let up = float3(0, 1, 0)
+        let keep = landed && sf < 0.5 ? 1 - 2 * sf : 0
         for i in 0..<2 {
             let side: Float = i == 0 ? -1 : 1
-            let hip = p.pelvis.transformPoint(float3(side * sp.hipHalf, 0, 0))
-            let phase = stride - Mech.footfallPhase + (i == 0 ? 0 : .pi)
-            let path = Mech.footPath(phase, duty: g.duty)
-            // Each foot planted while it bears the weight, along the way it moves, facing the way it was put down as the
-            // legs turn over it (`footTurn`).
+            let plan = footPlan(i, g, base: base)
             let turn = legYaw + footTurn[i]
-            let footRight = float3(cos(turn), 0, -sin(turn)), footFwd = float3(-sin(turn), 0, -cos(turn))
-            let lift = path.up * g.lift
-            let planted = base + footRight * (side * g.width) + g.dir * (g.reach * path.ahead)
-            var foot = planted + (base + right * (side * (sp.hipHalf + sp.footOut * Mech.size)) - fwd * (0.4 * Mech.size) - planted) * hang
-            let standing = landed ? ground(foot) + lift : base.y
+            let footRight = float3(cos(turn), 0, -sin(turn))
+            let lift = plan.up * g.lift * (i == badLeg ? 1 - 0.3 * lame : 1)
+            var foot = plan.at, n = up
+            var standing = base.y
+            if landed {
+                let kept = keep > 0 ? footAt[i] : nil
+                if plan.down {
+                    if footWasDown[i], let a = kept {
+                        foot = float3(plan.at.x + (a.x - plan.at.x) * keep, a.y, plan.at.z + (a.z - plan.at.z) * keep)
+                        n = footNormal[i]
+                    } else {
+                        let r = soleRest(plan.at, turn: turn, soles: soles)
+                        foot.y = r.y
+                        n = r.n
+                    }
+                } else {
+                    // How far it was from where its stride had it as it lifted, made up over the swing.
+                    var off = float3.zero
+                    if let a = kept { off = footWasDown[i] ? float3(a.x - plan.at.x, 0, a.z - plan.at.z) : footOff[i] * keep }
+                    let k = plan.swing
+                    let ease = k * k * (3 - 2 * k)
+                    foot = plan.at + off * (1 - ease)
+                    // Where it comes down: where its stride puts it, as far on as the mech goes meanwhile.
+                    let rate = stepsRound ? Mech.turnStepRate : strideRate * (1 - sf)
+                    let soon = Swift.min(plan.toLand / Swift.max(rate, 0.5), 1)
+                    let land = base + footRight * (side * g.width) + g.dir * g.reach + float3(vel.x, 0, vel.z) * soon
+                    let there = soleRest(land, turn: turn, soles: soles)
+                    let here = soleRest(foot, turn: turn, soles: soles)
+                    let from = kept ?? float3(foot.x, here.y, foot.z)
+                    let fromN = kept != nil ? footNormal[i] : here.n
+                    let way = float2(land.x - from.x, land.z - from.z)
+                    let along = dot(way, way) > 0.01 ? simd_clamp(dot(float2(foot.x - from.x, foot.z - from.z), way) / dot(way, way), 0, 1) : ease
+                    n = normalize(fromN + (there.n - fromN) * along)
+                    var y = Swift.max(from.y + (there.y - from.y) * along + lift, here.y + 0.3 * lift)
+                    // Setting down onto the ground right under it.
+                    let settle = saturate((k - 0.8) / 0.2)
+                    y += (here.y + lift - y) * settle * settle * (3 - 2 * settle)
+                    foot.y = y - lift
+                    room[i] = y - here.y
+                }
+                standing = foot.y + lift
+            }
+            level[i] = float3(plan.at.x, base.y + sp.ankle + lift, plan.at.z)
+            foot += (base + right * (side * (sp.hipHalf + sp.footOut * Mech.size)) - fwd * (0.4 * Mech.size) - foot) * hang
             foot.y = standing + (base.y + 0.15 * Mech.size - standing) * hang
+            n = normalize(n + (up - n) * Swift.max(hang, fly))
             if fly > 0 {
                 let f = Mech.flyFeet[i] * Mech.size
                 let flying = base + right * (side * (sp.hipHalf + sp.footOut * Mech.size) + f.x) + fwd * f.z + float3(0, f.y, 0)
                 foot += (flying - foot) * fly
             }
-            var ankle = foot + float3(0, sp.ankle, 0)
+            ankle[i] = foot + n * sp.ankle
+            facing[i] = n
+        }
+
+        // Its weight going over the foot that is down: how far through its sway it is (-1–1) and how far its hips
+        // roll with it (limping, further to the bad side).
+        let sway = sp.sway > 0 ? sin(stride - Mech.footfallPhase) * moving * (1 - sf) : 0
+        let swayRoll = sp.roll * sway + Mech.limpRoll * onBad * badSide
+        // The hips low enough over the feet that neither leg reaches past a knee bent to 150° any more than it would on
+        // level ground, swayed and rolled as they are. On a slope (`grade`), as low as either foot needs at either end
+        // of its step, the whole stride through, so they don't pump up and down with each step; lower still over a foot
+        // that is down a step, or kept further off than its stride has it. A slope across them, they roll a little with
+        // it, the hull upright.
+        let slope = landed ? grade * (1 - hang) : .zero
+        let slopeRoll = simd_clamp(atan(slope.x * right.x + slope.y * right.z) * Mech.slopeRoll, -Mech.slopeRollMost, Mech.slopeRollMost)
+        var under: Float = 0
+        if landed && hang < 1 {
+            let want = base.y + sp.hipHeight - low, r2 = sp.walkReach * sp.walkReach
+            let middle = base + fwd * (0.3 * Mech.size * lunge)
+            // At either end of a step on the slope, the hips swayed and rolled as far from the foot as they go.
+            let swayMost = sp.sway * Mech.size * moving, rollMost = sp.roll * moving + Mech.limpRoll * lame
+            for i in 0..<2 {
+                let side: Float = i == 0 ? -1 : 1
+                func over(_ a: float3, out: Float, raised: Float) -> Float {
+                    let hip = middle + right * (side * sp.hipHalf + out)
+                    let h2 = (a.x - hip.x) * (a.x - hip.x) + (a.z - hip.z) * (a.z - hip.z)
+                    return Swift.max(0, want + raised - a.y - (r2 - Swift.min(h2, r2)).squareRoot())
+                }
+                let out = -sp.sway * Mech.size * sway, raised = side * sp.hipHalf * sin(slopeRoll + swayRoll)
+                under = Swift.max(under, over(ankle[i], out: out, raised: raised) - over(level[i], out: out, raised: raised))
+                let outMost = -side * swayMost, raisedMost = side * sp.hipHalf * sin(slopeRoll) + sp.hipHalf * sin(rollMost)
+                for end: Float in [-1, 1] {
+                    let off = right * (side * g.width) + g.dir * (end * g.reach)
+                    let flat = base + off + float3(0, sp.ankle, 0)
+                    let onSlope = flat + float3(0, slope.x * off.x + slope.y * off.z, 0)
+                    under = Swift.max(under, over(onSlope, out: outMost, raised: raisedMost) - over(flat, out: outMost, raised: raisedMost))
+                }
+            }
+            under = Swift.min(under, Mech.slopeDropMost * sp.hipHeight) * (1 - hang)
+        }
+        p.pelvis = legs * float4x4(translation: float3(0, sp.hipHeight - low - under, -0.3 * Mech.size * lunge))
+            * float4x4(rotationZ: slopeRoll)
+        if fly > 0 { p.pelvis = p.pelvis * float4x4(rotationX: -Mech.flyHips * fly) }
+        if dip > 0 { p.pelvis = p.pelvis * float4x4(rotationX: -Mech.landHips * dip) }
+        if sp.sway > 0 {
+            // Its weight goes over the foot that is down: its hips shift that way and roll a little.
+            p.pelvis = p.pelvis * float4x4(translation: float3(-sp.sway * Mech.size * sway, 0, 0)) * float4x4(rotationZ: swayRoll)
+        }
+        for i in 0..<2 {
+            let side: Float = i == 0 ? -1 : 1
+            let hip = p.pelvis.transformPoint(float3(side * sp.hipHalf, 0, 0))
+            let turn = legYaw + footTurn[i]
+            let footRight = float3(cos(turn), 0, -sin(turn)), footFwd = float3(-sin(turn), 0, -cos(turn))
+            var a = ankle[i]
             // Never further than the leg reaches.
             let reach = sp.thigh + sp.shin - 0.02 * Mech.size
-            let d = ankle - hip
-            if length(d) > reach { ankle = hip + normalize(d) * reach }
-            let knee = Mech.knee(hip: hip, ankle: ankle, forward: footFwd, thigh: sp.thigh, shin: sp.shin)
+            let d = a - hip
+            if length(d) > reach { a = hip + normalize(d) * reach }
+            let knee = Mech.knee(hip: hip, ankle: a, forward: footFwd, thigh: sp.thigh, shin: sp.shin)
             p.hip[i] = hip
             p.knee[i] = knee
-            p.ankle[i] = ankle
+            p.ankle[i] = a
             p.thigh[i] = Mech.bone(from: hip, to: knee, right: footRight)
-            p.shin[i] = Mech.bone(from: knee, to: ankle, right: footRight)
-            p.foot[i] = float4x4(translation: ankle) * float4x4(rotationY: turn)
+            p.shin[i] = Mech.bone(from: knee, to: a, right: footRight)
+            // The foot turned the way it was put down, its sole to the ground it stands on.
+            let n = facing[i]
+            let back = normalize(n * dot(footFwd, n) - footFwd)
+            p.foot[i] = float4x4(columns: (float4(cross(n, back), 0), float4(n, 0), float4(back, 0), float4(a, 1)))
             if fly > 0 { p.foot[i] = p.foot[i] * float4x4(rotationX: -Mech.flyToe * fly) }
             if sp.toeOut != 0 || sp.toeDip != 0 {
-                // Splayed claws turn out a little, and dip their points as the foot swings through.
-                p.foot[i] = p.foot[i] * float4x4(rotationY: -side * sp.toeOut) * float4x4(rotationX: -sp.toeDip * path.up * moving)
+                // Splayed claws turn out a little, and dip their points as the foot swings through, never into what is
+                // under it.
+                let path = Mech.footPath(stride - Mech.footfallPhase + (i == 0 ? 0 : .pi), duty: g.duty)
+                let dip = Swift.min(sp.toeDip * path.up * moving, asin(saturate(0.8 * room[i] / Swift.max(sp.sole.toe, 0.1))))
+                p.foot[i] = p.foot[i] * float4x4(rotationY: -side * sp.toeOut) * float4x4(rotationX: -dip)
             }
         }
-        // Leaning into a run; dashing, into the thrust and then back against it as it slows; bowed over a landing and
-        // braced to fire. The arms take all but the jolt of a landing back, so the guns stay on their aim.
+        // Leaning into a run and a climb (back, going down); dashing, into the thrust and then back against it as it
+        // slows; bowed over a landing and braced to fire. The arms take all but the jolt of a landing back, so the guns
+        // stay on their aim.
         let run = saturate((speed - sp.walkSpeed) / Swift.max(sp.runSpeed - sp.walkSpeed, 1))
         let into = saturate(dashT / 0.1)
         let walkLean = sp.lean * moving + 0.05 * run * moving * (1 - sf)
+            + Mech.slopeLean * (slope.x * g.dir.x + slope.y * g.dir.z) * moving
         let bend = sf * (0.18 * into - 0.1 * (1 - into)) + Mech.landBow * dip + 0.06 * braced
         let settle = (Mech.landHips - Mech.landJolt) * dip
         // The hull twists a little against the legs with each step, the arms turning back so the guns stay on the aim.
         let walkTwist = sp.twist * moving * (1 - sf) * cos(stride - Mech.footfallPhase)
         if isAnvil {
-            anvilUpperBody(&p, lean: walkLean, bend: bend, settle: settle, twist: walkTwist)
+            anvilUpperBody(&p, lean: walkLean, bend: bend, settle: settle, twist: walkTwist, upright: slopeRoll)
             return p
         }
         let lean = walkLean + Mech.flyLean * fly
         // A sword stroke: the body winds back, then turns through the cut; the left arm goes up and comes down across.
         let cut = swingPose
-        p.torso = p.pelvis * float4x4(translation: float3(0, sp.waist, 0)) * float4x4(rotationY: yaw - legYaw + cut.twist + walkTwist)
+        p.torso = p.pelvis * float4x4(translation: float3(0, sp.waist, 0)) * float4x4(rotationZ: -slopeRoll)
+            * float4x4(rotationY: yaw - legYaw + cut.twist + walkTwist)
             * float4x4(rotationX: -lean - cut.bow - bend)
         // Flying, the arms take back what the body and hips lean, so the rifle stays on its aim.
         let aimPitch = simd_clamp(pitch + walkLean, -0.95, 0.7) + (Mech.flyLean + Mech.flyHips) * fly + bend + settle
@@ -759,7 +887,9 @@ extension Game {
     }
 
     func pose(of m: Mech) -> Mech.Pose {
-        m.pose { [unowned self] p in self.mechGround(float3(p.x, m.pos.y, p.z)) }
+        let top = m.pos.y + Mech.step + 0.1
+        return m.pose(ground: { [unowned self] p in self.mechGround(float3(p.x, m.pos.y, p.z)) },
+                      soles: { [unowned self] xs, zs in self.mechSoles(xs, zs, top: top) })
     }
 
     func cockpit(of m: Mech, _ p: Mech.Pose) -> float3 { m.cockpit(p) }
@@ -944,6 +1074,7 @@ extension Game {
             target = m.dashDir * sp.dashSpeed
         }
         let accel: Float = m.dashT > 0 ? 200 : sp.accel
+        let speedWas = m.speed
         var v = float2(m.vel.x, m.vel.z)
         let dv = target - v
         let most = accel * dt
@@ -961,7 +1092,7 @@ extension Game {
             m.legYaw += wrapAngle(m.yaw - m.legYaw) * Swift.min(1, dt * 3)
         } else {
             m.legsOn(wish: wish, dt: dt)
-            m.strideOn(dt)
+            m.strideOn(dt, accel: dt > 0 ? (m.speed - speedWas) / dt : 0)
         }
 
         // The pilot rides in the cockpit, out of reach of bullets but there for everything else.
@@ -1144,8 +1275,14 @@ extension Game {
             m.pos.x = next.x
             m.pos.z = next.z
             let g = ground(m.pos)
-            // Up a step, it is drawn rising onto it over a moment (`visualOffset`, eased away), not in one frame.
+            // Up a step, it is drawn rising onto it over a moment (`visualOffset`, eased away), not in one frame. Walking
+            // on the ground, down a slope or off a step no deeper than half what it steps up, it keeps to the ground,
+            // drawn stepping down over a moment the same way, rather than falling.
             if g > m.pos.y + 0.25 && !replayingPrediction { m.visualOffset.y -= g - m.pos.y }
+            if g < m.pos.y && m.pos.y - g < Mech.step * 0.5 && m.vel.y == 0 && !m.aloft && m.landed {
+                if m.pos.y - g > 0.25 && !replayingPrediction { m.visualOffset.y += m.pos.y - g }
+                m.pos.y = g
+            }
             // Onto the ground underfoot (not while thrusters lift it off it).
             if g >= m.pos.y - 0.05 && !(m.aloft && m.vel.y > 0) {
                 m.pos.y = g

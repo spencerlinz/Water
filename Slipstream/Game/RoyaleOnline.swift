@@ -189,7 +189,10 @@ extension Game {
                 m.yaw = n.yaw
                 m.pitch = n.pitch
                 m.legYaw = n.legYaw
+                // Its stride eased toward the host's, the feet it keeps down going along (`carryFeet`).
+                let strideWas = m.stride
                 if abs(n.stride - m.stride) > 1.5 { m.stride = n.stride } else { m.stride += (n.stride - m.stride) * 0.3 }
+                carryFeet(m, strideFrom: strideWas)
                 m.dashes = Float(n.dashes) / 100
                 m.embarkT = Float(n.embark) / 255
                 // A dash plays on here as the host's does (its lean and glide, `Mech.surge`).
@@ -284,9 +287,18 @@ extension Game {
             m.visualOffset = own ? m.visualOffset * exp(-dt * 12) : .zero
             if !own {
                 m.pos += m.vel * dt
-                if let target = m.netPos { m.pos += (target + m.vel * 0.05 - m.pos) * Swift.min(1, dt * 10) }
-                // Its stride runs on here as on the host (`Mech.strideOn`), its legs as the host has them.
-                m.strideOn(dt)
+                if let target = m.netPos {
+                    // Eased onto where the host has it, the feet it keeps down going along (`carryFeet`).
+                    let pull = (target + m.vel * 0.05 - m.pos) * Swift.min(1, dt * 10)
+                    m.pos += pull
+                    carryFeet(m, shift: pull)
+                }
+                // Its stride runs on here as on the host (`Mech.strideOn`), its legs as the host has them; how fast it
+                // speeds up from how its speed changes between the host's word, smoothed.
+                let v = m.speed
+                if let was = m.seenSpeed, dt > 0 { m.seenAccel += ((v - was) / dt - m.seenAccel) * Swift.min(1, dt * 10) }
+                m.seenSpeed = v
+                m.strideOn(dt, accel: m.seenAccel)
                 if m.dashT > 0 { m.dashT = Swift.max(0, m.dashT - dt) }
             }
             noteLanding(m, dt: dt)

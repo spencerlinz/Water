@@ -249,9 +249,16 @@ penned in after all, a few metres off where there is room to turn. In Mech Royal
 
 **How a mech walks** (`Game/MechStep.swift`, measured by `--mech-gait`): each foot stays planted where it came down
 while it bears the weight and swings forward to land again at a fixed point in the stride (the left foot as the stride
-passes each even multiple of pi, the right each odd one), the steps shorter and quicker below a walk. Its hips sit low
-enough that a leg never locks straight, lowest just after a foot comes down, swaying over the foot that is down, the
-hull twisting a little against each step with the guns held on the aim. Strafing, its legs turn at most 50° from where
+passes each even multiple of pi, the right each odd one), the steps shorter and quicker below a walk. It gets going
+with a quick first step off the foot it pushes from, and stopping it finishes the step it is in and takes another if a
+foot is left out of place, so it stands square. On uneven ground each sole that is down sits on what is under it,
+pitched and rolled to the land (level on a kerb, a step or a roof), and the swinging foot keeps clear of the ground
+along its way; up and down a slope its steps go shorter and quicker and it leans into the climb, its hips held low
+enough for the lie of the ground the whole stride through and rolled a little with a slope across them, the hull
+upright. Its hips sit low enough that a leg never locks straight, lowest just after a foot comes down, swaying over the
+foot that is down, the hull twisting a little against each step with the guns held on the aim. Below 35% of its armour
+it limps, worse the less it has left: the bad leg's stance cut short, the hip dipping that side and the hull rolling
+with it (from its health, so the same for everyone). Strafing, its legs turn at most 50° from where
 it aims and it steps across; turning where it stands, they come round under it a step at a time. A dash holds its feet
 and it glides low on its thrusters, leaning in. Every landing (off a ledge, out of the sky, SYLVARA out of the air)
 buckles its knees as hard as it came down. Hits jolt the hull back, harder for a heavier blow, and the guns kick. The
@@ -283,14 +290,16 @@ mech is dropped with. What it has instead:
   then it stands up again in under a second, and a little dust rolls out from under it. Its jets roar softer than a
   dash (about 6 dB under as they hold it up, 3 dB as they light), no oftener than every 1.1 s.
 - **Moves in the air.** Q and E (LB and RB on a controller) throw it into a barrel roll to the left or the right:
-  about 29 m sideways in 0.85 s, turned right over, for a tenth of its fuel, to dodge a laser or rockets. Jump twice
+  about 29 m sideways in 0.85 s, turned right over about its hips with its knees tucked up, for a tenth of its fuel,
+  to dodge a laser or rockets. Jump twice
   quickly to hover: it holds its height and hardly drifts, for a steady shot; Jump again flies on, Crouch drops out of
   it. Bots in one roll out of the way when they're hurt up there.
 - **Its rifle charges for two seconds before each shot.** Fire starts the charge; a red laser runs from the rifle to
   where the shot will land, for everyone to see, pulsing faster as the charge runs out, with a ring on the ground the
   size of the blast. Anyone on foot the laser falls by sees TARGETED - MOVE! The shot lands where the laser is at the
-  end: a blast 5 yards (4.6 m) across that kills anyone on foot in it, shield and all, and does 2,200 to a mech. Then
-  2.5 s to reload. The scope (the sights key) zooms the view 4x.
+  end: a blast 5 yards (4.6 m) across that kills anyone on foot in it, shield and all, and does 2,200 to a mech. It
+  braces over the charge, and the shot kicks the rifle arm up and rocks the hull back a little, settled again within
+  about a third of a second. Then 2.5 s to reload. The scope (the sights key) zooms the view 4x.
 
 It walks at 13 m/s and runs at 21. A sixth of the bots save up for one; in it they keep their distance and put the laser
 at their target's feet.
@@ -808,7 +817,7 @@ None of these opens a window.
 | `Slipstream --fal-shots <dir>` | The FAL from the hip, aimed, scoped, firing and reloading in first person, carried and aimed in third person, on the ground, and its scope at a buy station |
 | `Slipstream --anvil-shots <dir>` | The ANVIL dropping, beside the first mech, from all sides, walking and running (with frame strips), its plasma, rockets and punch, and a wall melted through |
 | `Slipstream --sylvara-shots <dir>` | SYLVARA at a station, beside the first mech, from all sides and close, the pilot's view and scope (and both under fire), walking (a frame strip), lifting off and flying, its laser on someone from the side, the cockpit and their own eyes, and the shot landing |
-| `Slipstream --mech-gait <dir>` | Each mech's moves measured as the game poses them (`<dir>/gait.txt`): walking, running and at half speed, starting and stopping, a quarter turn where it stands, strafing and swapping sides, a dash, an 8 m ledge, the drop from the sky, its sword or punch, its guns and being hit. For each: how far a planted foot slides, time at full reach, the knees' range, how low the hips go and where in the stride, steps a second, the hull's twist and sway, where each foot lands in the stride (`Mech.footfallPhase`) and the pilot's camera; with side and behind frame strips from cameras fixed to the ground, the footfalls pinned |
+| `Slipstream --mech-gait <dir>` | Each mech's moves measured as the game poses them (`<dir>/gait.txt`): walking, running and at half speed, starting and stopping, a quarter turn where it stands, strafing and swapping sides, a dash, an 8 m ledge, the drop from the sky, its sword or punch, its guns and being hit. For each: how far a planted foot slides, time at full reach, the knees' range, how low the hips go and where in the stride, steps a second, the hull's twist and sway, where each foot lands in the stride (`Mech.footfallPhase`) and the pilot's camera; with side and behind frame strips from cameras fixed to the ground, the footfalls pinned. Starting and stopping also give how fast a planted foot slides, when the first foot lifts, the steps after letting go and how square it stands at the end. On uneven ground built on the Proving Ground: up and down a 20° slope, across it, up and down a flight of steps and over a kerb, each giving how far a sole that is down goes into the ground under it or stands off it, how clear the swinging foot keeps of it, the knees, the hips over the ground and how far a planted foot slides. Limping at 25% and 10% of its armour: each foot's time down and alone, how low the hips go and how far the hull rolls with each. SYLVARA's barrel roll (how far its feet sweep, and how clear its legs keep of its arms, rifle and wings) and its rifle's kick (how far the hull's chest and the muzzle go, how far the rifle pitches up, how soon the kick is gone, and how far it braces over the charge) |
 | `Slipstream --sylvara-video <dir>` | A film of SYLVARA (`<dir>/sylvara.mp4`, 1280x720 at 30 frames a second, written with AVFoundation): standing, walking, running, lifting off, flying, a barrel roll each way, hovering, landing, then through its scope onto someone down the street (the reticle red on them, the laser, the shot) and a shot from the side |
 | `Slipstream --hex-test` | Mech Royale: the board and its sides; the plan (two outer hexes to each inner one, the final three touching, each hex's rings closing toward its way out on dry ground, the same plan worked out by a client); the walls stopping shots, sight and the bots' paths, and a shot lighting one up; a whole 120-player match between bots in which nobody crosses a standing wall, nearly everyone gets through each move and is paid, the hexes left are bombed flat with nobody alive in them and nobody bombed out can be bought back, every bot getting its turn to search for a way within 2 s in each move; a lone bot crossing from 150 m out; and a lone bot from inside each hex's last circle getting through every way of both moves within the window the game gives |
 | `Slipstream --net-hex` | Mech Royale online: a host and a joiner in one process over UDP on loopback (port 0), with 30 ms of delay and 5% loss each way, the joiner played by a bot brain, at three times the pace through the first move and the bombing: the same board and plan from the seed, the clock and the walls agreeing, the joiner never predicting itself through a standing wall, paid for getting through, and the same bombers and bombs; and nothing the host sends too big for one Wi-Fi frame |

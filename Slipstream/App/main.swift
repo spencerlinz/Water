@@ -104,6 +104,10 @@ if let i = arguments.firstIndex(of: "--sylvara-shots"), i + 1 < arguments.count 
     SylvaraShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--mech-sound-report"), i + 1 < arguments.count {
+    MechSoundReport.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--sylvara-video"), i + 1 < arguments.count {
     SylvaraVideo.run(directory: arguments[i + 1])
     exit(0)

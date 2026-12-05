@@ -131,13 +131,13 @@ extension HUD {
                 if nb >= 0 && hx.open(h, nb) {
                     ground(a, c, 2, float4(0.55, 1, 0.6, 0.9), dashed: true)
                 } else {
-                    let played = hx.isMember(h) || (nb >= 0 && hx.isMember(nb))
+                    let played = hx.isMember(h) || hx.ringed(h) || (nb >= 0 && (hx.isMember(nb) || hx.ringed(nb)))
                     ground(a, c, played ? 2.4 : 1.2, float4(0.25, 1, 0.8, played ? 0.9 : 0.4))
                 }
             }
         }
         // The rings: now (solid) and next (thin).
-        for h in hx.members {
+        for h in hx.ringedHexes {
             // Not while it is still the circle round the whole hex: the walls are the edge then.
             if let c = hx.circle(h), hx.phase != .final, c.r < b.size * 0.98 { circle(c, 2.2, float4(0.35, 0.65, 1, 0.95)) }
             if let c = hx.nextCircle(h), hx.phase == .rings { circle(c, 1.4, float4(1, 1, 1, 0.8)) }

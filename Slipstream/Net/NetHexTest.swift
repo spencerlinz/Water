@@ -70,7 +70,7 @@ enum NetHexTest {
         check("the client plays Mech Royale, with the most players a match holds", clientGame.royaleHexes && clientGame.soldiers.filter { !$0.npc }.count == HexRules.players,
               "\(clientGame.soldiers.filter { !$0.npc }.count)")
         check("the client works out the same plan", cx.trio == hx.trio && cx.next == hx.next && cx.plan.first == hx.plan.first && cx.plan.ruined == hx.plan.ruined
-              && cx.circles == hx.circles && cx.finalTo == hx.finalTo, "ends at \(hx.trio)")
+              && cx.circles == hx.circles && cx.earlyCircles == hx.earlyCircles && cx.finalTo == hx.finalTo, "ends at \(hx.trio)")
         // Quicker than in the game, the same on both.
         hx.pace = 0.35
         cx.pace = 0.35

@@ -146,7 +146,7 @@ extension Presenter {
             if hx.phase == .final {
                 ringCurtain(f, hx.finalCircle.c, hx.finalCircle.r, eye: eye)
             } else {
-                for h in hx.members {
+                for h in hx.ringedHexes {
                     guard let c = hx.circle(h), length(float2(eye.x, eye.z) - hx.board.centers[h]) < hx.board.size * 1.6 else { continue }
                     ringCurtain(f, c.c, c.r, eye: eye)
                 }

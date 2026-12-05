@@ -46,8 +46,8 @@ extension Game {
     /// bots toward a building in it, spread from the other squads there; a person wherever they steer.
     func hexDrop(_ r: RoyaleState, _ hx: HexState) {
         var die = SplitMix(r.seed ^ 0x0D20_9B0B)
-        // The hexes played first, and those played second that the rest move into: a squad dropped in one of those is
-        // in luck, with no ring this stage and the others coming to it.
+        // The hexes played first, and those played second that the rest move into: a squad dropped in one of those has
+        // rings of its own this stage (`HexState.earlyCircles`), and the others coming to it after.
         var outer = hx.members(0) + hx.members(1).filter { !hx.isMember($0, stage: 0) }
         for i in outer.indices.reversed() { outer.swapAt(i, die.int(i + 1)) }
         let height = r.layout.dropHeight
@@ -110,13 +110,13 @@ extension Game {
             let mine = hx.board.hex(at: float2(me.pos.x, me.pos.z)) ?? me.kit.hex
             royaleNotice = hx.isMember(mine, stage: 0) || mine < 0
                 ? RoyaleNotice(title: "MECH ROYALE", sub: "Your hex is walled in. Three rings, then the walls drop and you move on.")
-                : RoyaleNotice(title: "MECH ROYALE", sub: "Your hex is played next: no ring here yet. Gear up: the others come through when the walls drop.")
+                : RoyaleNotice(title: "MECH ROYALE", sub: "Your hex is played next. Three rings here too, then the others come through when the walls drop.")
             onSound?(.announce(.welcome))
             return
         case .closing:
-            // Only where there is a ring: a hex played next has none yet.
+            // Only where there is a ring.
             let here = hx.board.hex(at: float2(me.pos.x, me.pos.z))
-            if me.alive && (hx.phase == .final || here.map { hx.isMember($0) } == true) {
+            if me.alive && (hx.phase == .final || here.map { hx.ringed($0) } == true) {
                 onSound?(.announce(hx.phase == .final ? .finalThree : .ringClosing))
             }
             return

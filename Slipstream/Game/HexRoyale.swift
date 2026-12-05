@@ -9,12 +9,14 @@ import simd
 // one of them), so there is always a way through. Hexes too far from the three to get there in two moves start out
 // already bombed.
 //
-// Every squad drops into one of the first stage's hexes (eleven or twelve), three or four squads to a hex. The walls
-// between the hexes stand from the start: nobody crosses them, and no shot, blast or look goes through (a hit lights
-// the wall up where it struck, with a ping). Each hex has its own ring: three of them, two minutes apiece, closing
-// toward the side the hex will be left by, down to about one big building. Then the rings go, the walls along each
-// hex's way out come down, and there is the time it takes to run across plus 15 seconds to get through into the next
-// hex before they go back up. Whoever is left in an old hex when the walls rise is cut off, and the bombers come for
+// Every squad drops into one of the first or second stage's hexes, three or four squads to a hex. The walls between
+// the hexes stand from the start: nobody crosses them, and no shot, blast or look goes through (a hit lights the wall
+// up where it struck, with a ping). Each hex has its own ring: three of them, two minutes apiece, down to about one
+// big building, which may end up by the side the hex will be left by, in the middle, or right across it from there
+// (`LastSpot`). A hex played next has three rings of its own while the first stage plays, for the squads dropped in
+// it, ending anywhere in it. Then the rings go, the walls along each hex's way out come down, and there is the time it
+// takes to run from the far edge of the furthest last circle into the next hex, at a sprint with the heaviest gun,
+// plus 10 seconds, before they go back up. Whoever is left in an old hex when the walls rise is cut off, and the bombers come for
 // it; nobody bombed out can be bought back. Making it into the next hex pays $5,000. The second stage's hexes play
 // the same three rings, then feed the final three, whose walls between them stay down for good. One ring closes over
 // all three until nothing is left.
@@ -42,10 +44,12 @@ enum HexRules {
     static let radii: [Float] = [300, 140, 40]
     /// Damage a second outside them, by stage and then ring.
     static let damage: [[Float]] = [[2, 4, 6], [6, 9, 12]]
-    /// The move: the time to run from the far side of the last circle to well inside the next hex at this pace, plus
-    /// `spare`.
-    static let runPace: Float = 6
-    static let spare: Float = 15
+    /// The move: the time to run from the far side of the last circle to well inside the next hex at this pace (a sprint
+    /// with the heaviest gun in hand: 7.2 m/s at 0.78, a touch under), plus `spare`.
+    static let runPace: Float = 5.5
+    static let spare: Float = 10
+    /// Where a hex's last circle ends up, of every ten: by the side it is left by, in the middle, across from it.
+    static let lastSpotOdds: (exit: Float, middle: Float) = (0.4, 0.35)
     /// The final three: a pause once the walls are back up, then one ring closing all the way down.
     static let finalHold: Float = 30
     static let finalClose: Float = 330
@@ -236,6 +240,12 @@ enum HexPhase: UInt8 {
     case final
 }
 
+/// Where a hex's last circle is, against the way it is left by (`HexState.toward`): by that side, so the move is short;
+/// in the middle; or right across the hex from it, with the whole hex to cross when the walls come down.
+enum LastSpot: UInt8 {
+    case exit, middle, far
+}
+
 /// A bomb still to fall on a hex left behind: when (seconds into the bombing), on which hex, and where.
 struct HexBomb {
     var at: Float
@@ -394,6 +404,11 @@ final class HexState {
     let toward: [Int]
     /// Each played hex's rings: the circle it starts from (round the whole hex), then the three it closes to.
     let circles: [[GroundCircle]]
+    /// Where each played hex's last circle is (`LastSpot`).
+    let lastSpots: [LastSpot?]
+    /// Each hex played second, while the first stage plays: its own three rings, for the squads dropped in it, the same
+    /// sizes and times, ending anywhere in it. Empty for every other hex.
+    let earlyCircles: [[GroundCircle]]
     /// For each hex that is left, a circle just over the side into the next one: where to make for in the move.
     let arrival: [GroundCircle?]
     /// The final ring: round all three hexes, closing to nothing.
@@ -458,28 +473,49 @@ final class HexState {
         playedIn = [(0..<n).map { plan.first.contains($0) }, (0..<n).map { plan.second.contains($0) }, (0..<n).map { plan.trio.contains($0) }]
         let toward = plan.toward
 
-        // Indoor loot spots by hex, near the side each is left by: the last circle likes a building.
+        // Indoor loot spots by hex: the last circle likes a building.
         let scale = board.size / 440
         let radii = HexRules.radii.map { $0 * scale }
         var near = [[float2]](repeating: [], count: n)
         for spot in spots where spot.building >= 0 {
             let p = float2(spot.position.x, spot.position.z)
-            guard let h = board.hex(at: p), toward[h] != h, let side = board.side(between: h, toward[h]) else { continue }
-            let fromSide = board.inradius - dot(p - board.centers[h], HexBoard.normal(side))
-            if fromSide < 160 * scale { near[h].append(p) }
+            if let h = board.hex(at: p) { near[h].append(p) }
         }
+        // Each circle before the last a little further in toward the middle of the hex, wholly round the next.
+        func lead(_ c3: float2, _ c: float2) -> (float2, float2) {
+            func toward(_ from: float2, _ most: Float) -> float2 {
+                let d = c - from, l = length(d)
+                return l <= most ? c : from + d / l * most
+            }
+            let c2 = toward(c3, (radii[1] - radii[2]) * 0.85)
+            return (toward(c2, (radii[0] - radii[1]) * 0.85), c2)
+        }
+        // Which of the three places each hex's last circle goes: a die of its own, so the rest of the plan is as it was.
+        var spotDie = SplitMix(seed ^ 0x4C41_5354_5350_4F54)
         var circles = [[GroundCircle]](repeating: [], count: n)
+        var lastSpots = [LastSpot?](repeating: nil, count: n)
         var arrival = [GroundCircle?](repeating: nil, count: n)
         for h in plan.first + plan.second {
             let c = board.centers[h]
             guard let side = board.side(between: h, toward[h]) else { continue }
             let out = HexBoard.normal(side), along = float2(-out.y, out.x)
             let mid = c + out * board.inradius
-            // The last circle: against the side it's left by, somewhere along it, on dry ground and by buildings.
-            var best = mid - out * (radii[2] + 20 * scale)
+            let roll = spotDie.float()
+            let kind: LastSpot = roll < HexRules.lastSpotOdds.exit ? .exit : roll < HexRules.lastSpotOdds.exit + HexRules.lastSpotOdds.middle ? .middle : .far
+            lastSpots[h] = kind
+            // The last circle, on dry ground and by buildings: against the side it's left by, somewhere along it; about
+            // the middle; or against the side across from it.
+            func spot(_ a: Float, _ b: Float) -> float2 {
+                switch kind {
+                case .exit: return mid + along * a * board.size - out * (radii[2] + b * scale)
+                case .middle: return c + along * a * 0.75 * board.size + out * (b - 21) / 9 * 0.25 * board.size
+                case .far: return c - out * board.inradius + along * a * board.size + out * (radii[2] + b * scale)
+                }
+            }
+            var best = spot(0, 20)
             var bestScore = -Float.greatestFiniteMagnitude
             for _ in 0..<16 {
-                let q = mid + along * die.range(-0.4, 0.4) * board.size - out * (radii[2] + die.range(12, 30) * scale)
+                let q = spot(die.range(-0.4, 0.4), die.range(12, 30))
                 var score = die.float()
                 if world.waterLevel(q.x, q.y) != nil { score -= 20 }
                 // Water between it and the way out makes the move a swim or a long way round.
@@ -495,11 +531,8 @@ final class HexState {
                     best = q
                 }
             }
-            // Each circle before it a little further in, wholly round the next.
             let c3 = best
-            let inward = normalize(c - c3)
-            let c2 = c3 + inward * (radii[1] - radii[2]) * 0.85
-            let c1 = c2 + inward * (radii[0] - radii[1]) * 0.85
+            let (c1, c2) = lead(c3, c)
             circles[h] = [GroundCircle(c: c, r: board.size), GroundCircle(c: c1, r: radii[0]),
                           GroundCircle(c: c2, r: radii[1]), GroundCircle(c: c3, r: radii[2])]
             // Where to make for in the move: straight across from the last circle, well inside the next hex.
@@ -511,7 +544,32 @@ final class HexState {
             }
         }
         self.circles = circles
+        self.lastSpots = lastSpots
         self.arrival = arrival
+        // A hex played next, while the first stage plays: its own rings, ending anywhere in it that is dry and by
+        // buildings (nobody leaves it, so there is no side to end by).
+        var early = [[GroundCircle]](repeating: [], count: n)
+        var earlyDie = SplitMix(seed ^ 0x4541_524C_5952_494E)
+        for h in plan.second where !plan.first.contains(h) {
+            let c = board.centers[h]
+            var best = c
+            var bestScore = -Float.greatestFiniteMagnitude
+            for _ in 0..<16 {
+                let a = earlyDie.range(0, 2 * .pi), d = earlyDie.float().squareRoot() * (board.inradius - radii[2] - 15 * scale)
+                let q = c + float2(cos(a), sin(a)) * d
+                var score = earlyDie.float()
+                if world.waterLevel(q.x, q.y) != nil { score -= 20 }
+                score += Swift.min(Float(near[h].filter { length_squared($0 - q) < radii[2] * radii[2] }.count), 12) * 0.5
+                if score > bestScore {
+                    bestScore = score
+                    best = q
+                }
+            }
+            let (c1, c2) = lead(best, c)
+            early[h] = [GroundCircle(c: c, r: board.size), GroundCircle(c: c1, r: radii[0]),
+                        GroundCircle(c: c2, r: radii[1]), GroundCircle(c: best, r: radii[2])]
+        }
+        earlyCircles = early
         // The final ring: round all three from the corner they share, closing to a dry spot near it.
         let corner = (board.centers[trio[0]] + board.centers[trio[1]] + board.centers[trio[2]]) / 3
         finalFrom = GroundCircle(c: corner, r: board.size * 2.02)
@@ -537,7 +595,7 @@ final class HexState {
             return low == .greatestFiniteMagnitude ? 0 : low - 1
         }
         for k in 0..<3 {
-            travel[k] = circles.filter { $0.count == 4 }.map { $0[k].r - $0[k + 1].r + length($0[k].c - $0[k + 1].c) }.max() ?? 0
+            travel[k] = (circles + early).filter { $0.count == 4 }.map { $0[k].r - $0[k + 1].r + length($0[k].c - $0[k + 1].c) }.max() ?? 0
         }
         finalTravel = finalFrom.r + length(finalTo.c - finalFrom.c)
         // Hexes too far to get to the end in two moves start out bombed flat.
@@ -560,6 +618,22 @@ final class HexState {
 
     /// The stage a hex is first played in, or -1 for one never played (bombed from the start).
     func firstStage(_ h: Int) -> Int { (0...2).first { playedIn[$0][h] } ?? -1 }
+
+    /// The circles hex `h`'s rings run through now, if it has rings: a hex played this stage its own; while the first
+    /// stage plays, a hex played next (where squads drop too) its early ones (`earlyCircles`).
+    func ringCircles(_ h: Int) -> [GroundCircle]? {
+        guard phase == .rings, h >= 0, h < HexBoard.count else { return nil }
+        if isMember(h) { return circles[h].count == 4 ? circles[h] : nil }
+        if stage == 0 && earlyCircles[h].count == 4 { return earlyCircles[h] }
+        return nil
+    }
+
+    /// Whether hex `h` has a ring now: in the rings, a hex played this stage or (in the first) one played next; in the
+    /// final three, those three.
+    func ringed(_ h: Int) -> Bool { phase == .final ? trio.contains(h) : ringCircles(h) != nil }
+
+    /// The hexes with a ring now.
+    var ringedHexes: [Int] { (0..<HexBoard.count).filter { ringed($0) } }
 
     // MARK: walls
 
@@ -710,8 +784,8 @@ final class HexState {
     func circle(_ h: Int) -> GroundCircle? {
         switch phase {
         case .rings:
-            guard isMember(h), circles[h].count == 4 else { return nil }
-            let from = circles[h][ring], to = circles[h][ring + 1]
+            guard let cs = ringCircles(h) else { return nil }
+            let from = cs[ring], to = cs[ring + 1]
             return closing ? from.lerp(to, saturate(t / closeTime(ring))) : from
         case .move:
             return nil
@@ -724,8 +798,7 @@ final class HexState {
     func nextCircle(_ h: Int) -> GroundCircle? {
         switch phase {
         case .rings:
-            guard isMember(h), circles[h].count == 4 else { return nil }
-            return circles[h][ring + 1]
+            return ringCircles(h)?[ring + 1]
         case .move:
             return nil
         case .final:
@@ -740,9 +813,8 @@ final class HexState {
         if doomed[h] { return false }
         switch phase {
         case .rings:
-            if !isMember(h) { return firstStage(h) <= stage }
-            guard let c = circle(h) else { return true }
-            return !c.contains(p)
+            if let c = circle(h) { return !c.contains(p) }
+            return isMember(h) || firstStage(h) <= stage
         case .move:
             if isMember(h) || isMember(h, stage: stage + 1) { return false }
             return firstStage(h) <= stage
@@ -767,8 +839,8 @@ final class HexState {
         }
         switch phase {
         case .rings:
-            guard isMember(h), circles[h].count == 4 else { return .infinity }
-            let from = circles[h][ring], to = circles[h][ring + 1], dur = closeTime(ring)
+            guard let cs = ringCircles(h) else { return .infinity }
+            let from = cs[ring], to = cs[ring + 1], dur = closeTime(ring)
             if closing { return sweep(from, to, f0: saturate(t / dur), duration: dur, wait: 0) }
             return sweep(from, to, f0: 0, duration: dur, wait: Swift.max(0, holdTime - t))
         case .move:

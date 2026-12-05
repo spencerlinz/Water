@@ -555,16 +555,19 @@ players a match holds (120). The playable square is cut into 19 hexes laid like 
   feeds them most evenly is chosen (every set is tried). The three hexes too far from the end to make it in two moves
   start out already bombed.
 - **The drop.** No ship: every squad falls from high over one of the hexes played first or second, two or three
-  squads to a hex. Land in one played second and you're in luck: no ring there this stage, and everyone else comes
-  to you when the walls drop. You can't start in a mech.
+  squads to a hex. Land in one played second (the final three among them) and it has three rings of its own while
+  the first stage plays, ending anywhere in it, and everyone else comes to you when the walls drop. You can't start
+  in a mech.
 - **The walls.** Glowing honeycomb walls stand between the hexes from the start. Nobody crosses them, and shots,
   blasts and sight stop at them (a hit lights the wall with a ring of light and a ping). Only the hexes next to yours
   are heard, apart from the bombers and their bombs, heard right across the city.
-- **The rings.** Each hex has three rings of two minutes (`HexRules`), closing toward the side it will be left by, down
-  to about one big building.
-- **The move.** Then the rings go, the walls along each hex's way out come down, and there is the walk out (measured
-  round buildings and water) plus 15 seconds to get into the next hex. Once through you can't step back. Making it
-  through pays $5,000.
+- **The rings.** Each hex has three rings of two minutes (`HexRules`), down to about one big building. Where that ends
+  is a roll for each hex (`LastSpot`): four times in ten by the side it will be left by, a short move; a little over
+  three in ten about the middle; and a quarter of the time right across from it, with the whole hex to cross.
+- **The move.** Then the rings go, the walls along each hex's way out come down, and there is the time to get from
+  the far edge of the furthest last circle into the next hex (the walk measured round buildings and water, at 5.5 m/s,
+  a sprint with the heaviest gun) plus 10 seconds: about 40 seconds when every last circle is by its way out, two and
+  a half minutes when one is across its hex. Once through you can't step back. Making it through pays $5,000.
 - **The bombers.** When the walls go back up, a delta-wing jet (`Tools/blender/build_bomber.py`) comes over each hex
   left behind and drops one huge bomb on its middle, the hexes a second or so apart. It goes off in a blinding white
   flash (full from the hex next door, fading with distance), a fireball the size of a city block, a mushroom cloud

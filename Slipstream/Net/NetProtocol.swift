@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 61
+    static let version: UInt8 = 62
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -1513,6 +1513,9 @@ struct MechNet: Equatable {
     var rollT: UInt8 = 0
     var rollWait: UInt8 = 0
     var jumpTap: UInt8 = 0
+    /// Its states (`Game.statesByte`, `MechStates.swift`): 1 in a hop breaking free; above that, which way it falls
+    /// wrecked, in 128ths of a turn.
+    var states: UInt8 = 0
 
     func encode(_ w: inout ByteWriter) {
         w.u8(id); w.u8(owner); w.u8(squad); w.u8(pilot)
@@ -1523,6 +1526,7 @@ struct MechNet: Equatable {
         w.u8(features); w.u8(swing)
         w.u8(kind); w.u8(vent)
         w.u8(dashT); w.u8(dashDir); w.u8(rollT); w.u8(rollWait); w.u8(jumpTap)
+        w.u8(states)
     }
 
     init() {}
@@ -1536,6 +1540,7 @@ struct MechNet: Equatable {
         features = r.u8(); swing = r.u8()
         kind = r.u8(); vent = r.u8()
         dashT = r.u8(); dashDir = r.u8(); rollT = r.u8(); rollWait = r.u8(); jumpTap = r.u8()
+        states = r.u8()
     }
 }
 

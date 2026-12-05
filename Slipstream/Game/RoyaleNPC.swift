@@ -253,7 +253,7 @@ extension Game {
             // Looked for at the same pace as people.
             let hull = { (o: Mech) in o.shownPos + float3(0, o.spec.hipHeight + o.spec.waist, 0) }
             let seen = mechs.filter { o in
-                o.landed && length(o.pos - s.pos) < Game.npcMechSight && (world.lineOfSight(s.eye, hull(o)) || world.lineOfSight(s.eye, o.pos + float3(0, o.spec.hipHeight * 0.5, 0)))
+                o.landed && !o.wrecked && length(o.pos - s.pos) < Game.npcMechSight && (world.lineOfSight(s.eye, hull(o)) || world.lineOfSight(s.eye, o.pos + float3(0, o.spec.hipHeight * 0.5, 0)))
             }.min { length($0.pos - s.pos) < length($1.pos - s.pos) }
             if let o = seen {
                 if m.mech != o.id { m.react = 0.8 + randf(0, 0.8) }

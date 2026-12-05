@@ -104,6 +104,11 @@ enum GameSound {
     /// The player climbing into a mech (its hatch and its power coming up), and out (powering down).
     case mechBoard(Mech.Kind)
     case mechLeave(Mech.Kind)
+    /// A mech wrecked (`MechStates.swift`): its power dying with a whine and its frame groaning as its knees give, and
+    /// its hull hitting the ground; kneeling, empty, or rising as its pilot climbs in, on its hydraulics.
+    case mechPowerDown(float3, kind: Mech.Kind)
+    case mechCollapse(float3, kind: Mech.Kind)
+    case mechKneel(float3, kind: Mech.Kind, rising: Bool, own: Bool)
 }
 
 enum NetRole {

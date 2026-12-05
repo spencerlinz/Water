@@ -219,6 +219,7 @@ extension GameSound {
         case let .mechRocket(p, _): return .mechRocket(p, own: false)
         case let .mechSwing(p, _): return .mechSwing(p, own: false)
         case let .mechStrike(p, punch, _): return .mechStrike(p, punch: punch, own: false)
+        case let .mechKneel(p, kind, rising, _): return .mechKneel(p, kind: kind, rising: rising, own: false)
         default: return self
         }
     }

@@ -390,6 +390,9 @@ extension MechTest {
         check("someone who moves out of the laser's way while it charges lives", mover.alive && !mover.kit.downed && mover.health == 100,
               String(format: "health %.0f", mover.health))
         for v in [inside, outside, mover] { v.alive = false; v.kit = RoyaleKit() }
+        // Anyone left down so far (by its blasts, or in the other mechs' checks before these) is brought round now,
+        // before they can bleed out and end the match.
+        for s in game.soldiers where s.alive && s.kit.downed { revive(s) }
         step(Mech.sniperReload)
 
         // MARK: at a mech
@@ -413,6 +416,7 @@ extension MechTest {
         game.mechs.removeAll { $0 === theirs }
         rival.mechID = nil
         rival.alive = false
+        for s in game.soldiers where s.alive && s.kit.downed { revive(s) }
 
         step(Mech.sniperReload)
 
@@ -477,7 +481,9 @@ extension MechTest {
         land.crouch = true
         step(3, cmd: land)
         game.damageMech(m, m.health + 1, by: nil, at: m.pos + float3(0, 3, 0))
-        check("wrecked, it blows up and throws its pilot clear", game.mechs.isEmpty && me.mechID == nil && me.alive, "")
+        check("wrecked, it throws its pilot clear and collapses", game.mechs.contains { $0 === m } && m.wrecked && me.mechID == nil && me.alive, "")
+        step(Mech.wreckTime + 0.1)
+        check("and goes up a moment later", game.mechs.isEmpty, "")
         step(4)
         check("and they may buy another", game.canBuyMech(me) && r.phase == .live, "\(r.phase), \(r.squadsLeft) squads left")
     }

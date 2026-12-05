@@ -126,6 +126,7 @@ extension Game {
             x.rollT = UInt8(clamping: Int((m.rollT * 200).rounded(.up)))
             x.rollWait = UInt8(clamping: Int((m.rollWait * 200).rounded(.up)))
             x.jumpTap = UInt8(clamping: Int((m.jumpTapT * 100).rounded()))
+            x.states = statesByte(m)
             return x
         }
         n.suits = emptySuits.map { e in
@@ -180,6 +181,7 @@ extension Game {
             m.netPos = n.pos
             m.pilot = n.pilot == 255 ? nil : Int(n.pilot)
             m.dropT = n.dropT
+            takeStates(m, n.states)
             // The player's own turns and moves here as they steer it, and is put where the host has it only with the
             // input since played on again (`NetGameClient.reconcileMech`). Everyone else's is the host's word.
             let own = predictsMech(m)
@@ -274,7 +276,7 @@ extension Game {
 
     /// On a client: whether this is the player's own mech, which moves here as they steer it (`mechPredict`).
     func predictsMech(_ m: Mech) -> Bool {
-        guard role == .client, m.landed, let me = player, me.alive, !me.kit.downed else { return false }
+        guard role == .client, m.landed, !m.hopping, let me = player, me.alive, !me.kit.downed else { return false }
         return m.pilot == me.id
     }
 
@@ -303,6 +305,7 @@ extension Game {
             }
             noteLanding(m, dt: dt)
             turnFeet(m, dt: dt)
+            mechStates(m, dt: dt)
             m.rocketCool = Swift.max(0, m.rocketCool - dt)
             m.spin = m.firing ? Swift.min(1, m.spin + dt / Mech.spinUp) : Swift.max(0, m.spin - dt / (Mech.spinUp * 2))
             m.barrels += m.spin * dt * 40

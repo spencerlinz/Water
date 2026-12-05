@@ -10,9 +10,10 @@ import simd
 //    higher than its step can leave it standing part way into the wall it came off.
 //  - Penned in (down in a hole it can't climb out of, boxed in between buildings) or caught on something however it
 //    turns: once its pilot has pushed it for `stuckShow` seconds and it hasn't gone anywhere, the HUD says STUCK? HOLD
-//    (Crouch) TO BREAK FREE. Held for `freeTime`, its thrusters lift it out and set it down a little above the nearest
-//    open ground it couldn't have walked to; if it isn't penned in at all, a few metres off where there is room to turn
-//    (`breakFree`). The host does it; the pilot's own Mac shows the hold filling as it goes.
+//    (Crouch) TO BREAK FREE. Held for `freeTime`, it hops out on its thrusters, an arc over what pens it in, down onto
+//    the nearest open ground it couldn't have walked to; if it isn't penned in at all, a few metres off where there is
+//    room to turn (`breakFree`, the hop in `MechStates.swift`). The host does it; the pilot's own Mac shows the hold
+//    filling as it goes, and the hop where the host has it.
 
 extension Mech {
     static let pushOutSpeed: Float = 6
@@ -78,18 +79,24 @@ extension Game {
         if m.freeT >= Mech.freeTime && role != .client { breakFree(m) }
     }
 
-    /// Lifts a stuck mech out (`freeSpot`) and sets it down a little above where it goes, to drop onto it. On the host.
+    /// Hops a stuck mech out on its thrusters (`startHop`), over what pens it in, down where `freeSpot` says; where no
+    /// arc clears it, sets it down a little above there, to drop onto it. On the host.
     @discardableResult
     func breakFree(_ m: Mech) -> Bool {
         m.freeT = 0
         guard let to = freeSpot(for: m) else { return false }
         m.stuckT = 0
         m.stuckAt = nil
-        m.pos = to + float3(0, 1.5, 0)
-        m.vel = .zero
         m.dashT = 0
+        var from = m.pos
+        if !startHop(m, to: to) {
+            m.pos = to + float3(0, 1.5, 0)
+            m.vel = .zero
+            from = to
+        }
         let own = m.pilot != nil && m.pilot == player?.id
-        onSound?(m.isSylvara ? .sylvaraJet(to + float3(0, Mech.size * 2, 0), own: own, burst: true) : .mechDash(to + float3(0, Mech.size * 2, 0), own: own))
+        let top = from + float3(0, Mech.size * 2, 0)
+        onSound?(m.isSylvara ? .sylvaraJet(top, own: own, burst: true) : .mechDash(top, own: own))
         return true
     }
 

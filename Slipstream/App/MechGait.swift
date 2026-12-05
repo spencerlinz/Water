@@ -72,6 +72,7 @@ enum MechGait {
     static func run(directory: String) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        if MechGaitStates.run(directory: directory, renderer: renderer) { return }
         let map = GameMap(id: .proving)
         // A platform to walk off, 8 m up, clear of the course.
         let ledge: (x0: Float, x1: Float, z0: Float, z1: Float, h: Float) = (-40, -20, 18, 60, 8)

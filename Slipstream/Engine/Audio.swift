@@ -501,6 +501,13 @@ final class AudioSystem {
             playOwnMech(buffers["mechBoard"]!, volume: 0.42)
         case .mechLeave:
             playOwnMech(buffers["mechLeave"]!, volume: 0.42)
+        case let .mechPowerDown(pos, kind):
+            placeMech("mechPowerDown", at: pos, volume: 0.85, pool: .long, range: 450, rate: AudioSystem.kindPitch(kind))
+        case let .mechCollapse(pos, kind):
+            placeMech("mechCollapse", at: pos, volume: 1.0, pool: .long, range: 800, rate: AudioSystem.kindPitch(kind))
+        case let .mechKneel(pos, kind, rising, own):
+            let name = rising ? "mechRise" : "mechKneel"
+            if own { playOwnMech(buffers[name]!, volume: 0.3) } else { placeMech(name, at: pos, volume: 0.75, pool: .long, range: 180, rate: AudioSystem.kindPitch(kind)) }
         case let .lockTone(locked):
             play2D(buffers[locked ? "locked" : "locking"]!, volume: 0.4)
         case let .sniperCharge(pos, own):
@@ -1956,6 +1963,9 @@ extension AudioSystem {
 
     // MARK: making them
 
+    /// A wreck's and kneeling's sounds pitched by the mech: the ANVIL lower, SYLVARA higher.
+    fileprivate static func kindPitch(_ k: Mech.Kind) -> Float { k == .anvil ? 0.85 : k == .sylvara ? 1.15 : 1 }
+
     fileprivate static func coef(_ hz: Double) -> Float { Float(1 - exp(-2 * .pi * hz / AudioSystem.sampleRate)) }
     fileprivate static func env(_ t: Double, _ attack: Double, _ decay: Double) -> Float {
         Float(Swift.min(t / attack, 1) * exp(-Swift.max(t - attack, 0) * decay))
@@ -2360,6 +2370,87 @@ extension AudioSystem {
             let clunk: Float = te > 0 ? Float(sin(2 * .pi * 58 * te)) * env(te, 0.002, 16) * 0.8 + lb * env(te, 0.001, 45) * 1.1 : 0
             return soft(spool + hiss + clunk, 1.3)
         }, peak: 0.75)
+
+        // A mech wrecked, its power dying: the relays' clunk, its reactor's whine falling away, sparks crackling as they
+        // short, and its frame groaning lower as its knees give.
+        var pdPh = 0.0, pdL: Float = 0, pdH: Float = 0, pdCrk: Float = 0, gr1: Float = 0, gr2: Float = 0, grPh = 0.0
+        buffers["mechPowerDown"] = normalized(make(1.6) { t, _ in
+            let nz = Float.random(in: -1...1)
+            pdL += (nz - pdL) * c(900)
+            let clunk = Float(sin(2 * .pi * 70 * t)) * env(t, 0.002, 14) * 0.7 + pdL * env(t, 0.001, 40) * 0.9
+            pdPh += 2 * .pi * (60 + 1250 * exp(-t * 2.6)) / sr
+            let whine = Float(sin(pdPh) + 0.45 * sin(pdPh * 2.01) + 0.2 * sin(pdPh * 3.02)) * Float(exp(-t * 1.6) * Swift.min(1, t / 0.01)) * 0.32
+            pdH += (nz - pdH) * c(3500)
+            if Double.random(in: 0...1) < 0.0009 * exp(-t * 2.2) { pdCrk = Float.random(in: 0.5...1) }
+            pdCrk *= 0.995
+            let crackle = (nz - pdH) * pdCrk * 0.9
+            let g = t - 0.2
+            var groan: Float = 0
+            if g > 0 {
+                grPh += 2 * .pi * (95 - 30 * Swift.min(g / 1.1, 1) + 6 * sin(2 * .pi * 5.5 * g)) / sr
+                let saw = Float(grPh.truncatingRemainder(dividingBy: 2 * .pi) / .pi - 1)
+                gr1 += (saw - gr1) * c(420)
+                gr2 += (gr1 - gr2) * c(260)
+                groan = gr2 * env(g, 0.18, 1.6) * Float(0.7 + 0.3 * sin(2 * .pi * 3.1 * g)) * 2.2
+            }
+            return soft(clunk + whine + crackle + groan, 1.4)
+        }, peak: 0.8)
+        // Its hull hitting the ground: a deep thud to feel, plates crumpling and ringing, pieces clattering down after,
+        // and the rumble of it.
+        let plates: [Double] = [173, 268, 419, 611, 887, 1290]
+        let platePhases = plates.map { _ in Double.random(in: 0...(2 * .pi)) }
+        var coPh = 0.0, cr1: Float = 0, cr2: Float = 0, rb1: Float = 0, rb2: Float = 0, db1: Float = 0, clat: Float = 0, clatF = 2000.0, clatPh = 0.0
+        buffers["mechCollapse"] = normalized(make(2.4) { t, _ in
+            let nz = Float.random(in: -1...1)
+            coPh += 2 * .pi * (28 + 34 * exp(-t * 9)) / sr
+            let thud = Float(sin(coPh)) * env(t, 0.003, 3.2) * 1.2
+            cr1 += (nz - cr1) * c(1700)
+            cr2 += (cr1 - cr2) * c(240)
+            let gate = Float(0.6 + 0.4 * sin(2 * .pi * 23 * t + 3 * sin(2 * .pi * 7 * t)))
+            let crumple = (cr1 - cr2) * env(t, 0.002, 6) * gate * 1.6
+            var ring: Float = 0
+            for (j, f) in plates.enumerated() { ring += Float(sin(2 * .pi * f * t + platePhases[j])) * env(t, 0.002, 2.2 + Double(j) * 0.9) }
+            if t > 0.15 && t < 1.4 && Double.random(in: 0...1) < 0.00025 * exp(-(t - 0.15) * 1.5) {
+                clat = 1
+                clatF = Double.random(in: 900...3200)
+            }
+            clat *= 0.9993
+            clatPh += 2 * .pi * clatF / sr
+            db1 += (nz - db1) * c(2500)
+            let debris = (Float(sin(clatPh)) * 0.5 + (nz - db1)) * clat * 0.35
+            rb1 += (nz - rb1) * c(110)
+            rb2 += (rb1 - rb2) * c(110)
+            let rumble = rb2 * env(t, 0.02, 1.3) * 9
+            return soft(thud + crumple + ring * 0.12 + debris + rumble, 1.5)
+        }, peak: 0.9)
+        // Its hydraulics: kneeling, the servos' note falling and the air let out; rising, the note climbing and the
+        // pressure let in first. A lock's clunk as it settles.
+        func hydraulics(rising: Bool) -> AVAudioPCMBuffer {
+            var ph = 0.0, h1: Float = 0, h2: Float = 0, gb: Float = 0
+            return normalized(make(1.25) { t, _ in
+                let nz = Float.random(in: -1...1)
+                let x = Swift.min(t / 0.95, 1)
+                ph += 2 * .pi * (rising ? 380 + 520 * x : 880 - 470 * x) / sr
+                let teeth = Float(0.65 + 0.35 * sin(2 * .pi * 34 * t))
+                let whine = Float(sin(ph) * 0.55 + sin(ph * 2) * 0.22 + sin(ph * 3) * 0.08) * teeth
+                let servo = whine * env(t, 0.05, 0.9) * Float(t < 0.95 ? 1 : Swift.max(0, 1 - (t - 0.95) / 0.06)) * 0.3
+                h1 += (nz - h1) * c(6500)
+                h2 += (h1 - h2) * c(1500)
+                let hiss = (h1 - h2) * (rising ? env(t, 0.01, 7) * 0.7 + env(t, 0.15, 1.6) * 0.25 : env(t, 0.08, 1.4) * 0.55)
+                let te = t - 0.97
+                gb += (nz - gb) * c(1200)
+                let clunk: Float = te > 0 ? Float(sin(2 * .pi * 64 * te)) * env(te, 0.002, 18) * 0.85 + gb * env(te, 0.001, 50) * 0.8
+                    + Float(sin(2 * .pi * 1540 * te)) * env(te, 0.0005, 60) * 0.12 : 0
+                return soft(servo + hiss + clunk, 1.3)
+            }, peak: 0.75)
+        }
+        buffers["mechKneel"] = hydraulics(rising: false)
+        buffers["mechRise"] = hydraulics(rising: true)
+        for name in ["mechKneel", "mechRise"] {
+            if let b = buffers[name] { mechBank[name] = bands([b], mid: 1800, far: 500, echo: 0.2) }
+        }
+        if let b = buffers["mechPowerDown"] { mechBank["mechPowerDown"] = bands([b], mid: 1600, far: 450) }
+        if let b = buffers["mechCollapse"] { mechBank["mechCollapse"] = bands([b], mid: 1500, far: 350, echo: 0.4) }
 
         // The cockpit's loops: the reactor's hum, slowly beating; the servos' whine and their gears; the cannon's barrels
         // spinning; the armour alarm, two soft tones a second.

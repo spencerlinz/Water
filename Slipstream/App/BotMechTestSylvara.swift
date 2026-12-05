@@ -94,6 +94,10 @@ extension BotMechTest {
         foe.kit = RoyaleKit()
         // The laser on them: all told, and through the last charge, the one that brings them down.
         var charges = 0, lasered = 0, lastLasered = 0, charging = 0, blind = 0
+        // Through the last charge: from when the laser first lands on them, how long, and how much of that it stays on.
+        // It holds the aim it had as the charge began, settling to half as far off by the end, so how soon the laser is
+        // on them is as lucky as that aim was; staying on once there is what holding it is.
+        var lastFrames = 0, firstOn: Int?, held = 0, heldOn = 0
         var wasCharging = false
         let toward = normalize(float3(foe.pos.x - m.pos.x, 0, foe.pos.z - m.pos.z))
         let across = float3(-toward.z, 0, toward.x)
@@ -107,7 +111,14 @@ extension BotMechTest {
                 shots.append(String(format: "aim (%.1f %.1f %.1f) laser (%.1f %.1f %.1f)%@", lastAim.x, lastAim.y, lastAim.z,
                                     lastLaser.x, lastLaser.y, lastLaser.z, lastWall ? " on a wall" : ""))
             }
-            if m.chargeT > 0 && !wasCharging { charges += 1; lastLasered = 0 }
+            if m.chargeT > 0 && !wasCharging {
+                charges += 1
+                lastLasered = 0
+                lastFrames = 0
+                firstOn = nil
+                held = 0
+                heldOn = 0
+            }
             wasCharging = m.chargeT > 0
             if m.chargeT > 0 {
                 if brain.hasLOS == false { blind += 1 }
@@ -117,7 +128,16 @@ extension BotMechTest {
                 lastWall = tr.wall != nil
                 charging += 1
             }
-            if let e = m.laserEnd, length(e - foe.pos) < Mech.sniperBlast { lasered += 1; lastLasered += 1 }
+            let on = m.laserEnd.map { length($0 - foe.pos) < Mech.sniperBlast } ?? false
+            if on { lasered += 1; lastLasered += 1 }
+            if m.chargeT > 0 {
+                lastFrames += 1
+                if on && firstOn == nil { firstOn = lastFrames }
+                if firstOn != nil {
+                    held += 1
+                    if on { heldOn += 1 }
+                }
+            }
             return !foe.alive || foe.kit.downed
         }
         if shots.count < charges {
@@ -125,9 +145,10 @@ extension BotMechTest {
                                 lastLaser.x, lastLaser.y, lastLaser.z, lastWall ? " on a wall" : ""))
         }
         check("piloting SYLVARA, a bot holds its laser on someone through the charge and brings them down from 90 m",
-              (!foe.alive || foe.kit.downed) && charges > 0 && lastLasered > Int(Mech.chargeTime * 0.5 / dt),
-              String(format: "%.1f s, %d charges, the laser on them %.1f s of the last, %.1f s of %.1f in all (them out of its sight %.1f s); health %.0f; at each shot, from their feet (beyond, aside, up): %@",
-                     tDown, charges, Float(lastLasered) * dt, Float(lasered) * dt, Float(charging) * dt, Float(blind) * dt, foe.health,
+              (!foe.alive || foe.kit.downed) && charges > 0 && held >= Int(0.2 / dt) && Float(heldOn) >= Float(held) * 0.9,
+              String(format: "%.1f s, %d charges, the laser on them %.1f s of the last (on from %.1f s, held %.0f%% from there), %.1f s of %.1f in all (them out of its sight %.1f s); health %.0f; at each shot, from their feet (beyond, aside, up): %@",
+                     tDown, charges, Float(lastLasered) * dt, Float((firstOn ?? 0)) * dt, held > 0 ? Float(heldOn) / Float(held) * 100 : 0,
+                     Float(lasered) * dt, Float(charging) * dt, Float(blind) * dt, foe.health,
                      shots.joined(separator: ", ")))
         foe.alive = false
 

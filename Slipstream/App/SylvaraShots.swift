@@ -330,9 +330,33 @@ enum SylvaraShots {
         camera = nil
         play(0.3, cmd: UserCmd(yaw: open, pitch: -0.3))
         snap("pilot_view_flying")
+        // Diving down onto the street, from the side: a strip from just before it touches down until it stands again
+        // (its feet reaching down, its knees giving, the hips dropping and coming back up), and the dust, close.
         var dive = UserCmd(yaw: open, pitch: 0)
         dive.crouch = true
-        play(3, cmd: dive)
+        let landCam = { () -> Camera in
+            let g = game.mechGround(m.pos)
+            return Camera(eye: float3(m.pos.x, g, m.pos.z) + across * 26 + float3(0, 5, 0), at: float3(m.pos.x, g + 5, m.pos.z), fov: 42)
+        }
+        var landPaths: [String] = []
+        var dusted = false, frames = 0, tl: Float = 0
+        while tl < 8 && landPaths.count < 16 {
+            game.update(dt: 1 / 60, playerCmd: dive)
+            tl += 1 / 60
+            frames += 1
+            if m.pos.y - game.mechGround(m.pos) < 3 && frames % 4 == 0 {
+                camera = landCam()
+                landPaths.append(snap(String(format: "land_%02d", landPaths.count), into: stripDir))
+            }
+            if !dusted && m.landT >= 0.3 && m.landT < 1 {
+                dusted = true
+                let g = game.mechGround(m.pos)
+                camera = Camera(eye: float3(m.pos.x, g, m.pos.z) + across * 16 - dir * 7 + float3(0, 2.5, 0), at: float3(m.pos.x, g + 3, m.pos.z), fov: 55)
+                snap("landing_dust")
+            }
+        }
+        strip(landPaths, columns: 4, name: "landing_strip")
+        play(1, cmd: UserCmd(yaw: open, pitch: 0))
         stand(streetStart, m)
         m.fuel = 1
 

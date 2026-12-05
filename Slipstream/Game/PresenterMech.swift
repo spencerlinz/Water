@@ -224,10 +224,39 @@ extension Presenter {
     /// A mech of this kind standing, as bought, by itself for a picture in the buy center: its parts fitted the way
     /// `showcaseFit` fits one model, turned a little toward the camera.
     func mechShowcaseItems(_ kind: Mech.Kind, turn: Float) -> [DrawItem] {
+        let (items, fit, _) = mechShowcaseScene(kind, turn: turn)
+        return items.map { item in
+            var v = item
+            v.matrix = fit * item.matrix
+            return v
+        }
+    }
+
+    /// Where a mech's showcase puts a point of it, posed as there (`Mech.Pose`, in the world as it stands at the origin
+    /// facing -Z), in its picture: 0 to 1 across and down. For marking its parts in the buy center.
+    func mechShowcasePoint(_ kind: Mech.Kind, turn: Float, _ point: (Mech.Pose) -> float3) -> float2 {
+        let (_, fit, pose) = mechShowcaseScene(kind, turn: turn)
+        let clip = Renderer.showcaseViewProj * fit * float4(point(pose), 1)
+        let ndc = float2(clip.x, clip.y) / clip.w
+        return float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5)
+    }
+
+    /// The middle of one of the first mech's drawn parts as posed (by its name in its look: `arm_gun`, `arm_rockets`),
+    /// on the frame it hangs from; nil without the look. For marking where an upgrade goes on it.
+    func mechPartMiddle(_ name: String, on frame: float4x4) -> float3? {
+        guard let part = mechLook?.parts[name] else { return nil }
+        return part.matrix(frame).transformPoint(part.model.bounds.center)
+    }
+
+    /// A mech of this kind standing as bought, its parts, and how they are fitted into a showcase's picture (kept, by
+    /// kind and turn: it is the same every time).
+    private func mechShowcaseScene(_ kind: Mech.Kind, turn: Float) -> (items: [DrawItem], fit: float4x4, pose: Mech.Pose) {
+        if let c = mechShowcaseCache[kind], c.turn == turn { return (c.items, c.fit, c.pose) }
         let m = Mech(id: -1, owner: -1, squad: -1, at: .zero, yaw: 0, kind: kind)
         m.dropT = 0
         let scratch = RenderFrame()
-        addMech(scratch, m, m.pose { _ in 0 }, baked: float4(0.04, 0.04, 0.04, 1), right: float3(1, 0, 0), up: float3(0, 1, 0))
+        let pose = m.pose { _ in 0 }
+        addMech(scratch, m, pose, baked: float4(0.04, 0.04, 0.04, 1), right: float3(1, 0, 0), up: float3(0, 1, 0))
         let r = float4x4(rotationX: 0.12) * float4x4(rotationY: turn)
         var low = float3(repeating: .greatestFiniteMagnitude), high = -low
         for item in scratch.items {
@@ -242,15 +271,12 @@ extension Presenter {
                 }
             }
         }
-        guard !scratch.items.isEmpty else { return [] }
+        guard !scratch.items.isEmpty else { return ([], .identity, pose) }
         let size = high - low
         let scale = Swift.min(0.9 / Swift.max(size.x, 0.001), 0.46 / Swift.max(size.y, 0.001))
         let fit = float4x4(scale: float3(repeating: scale)) * float4x4(translation: -(low + high) * 0.5) * r
-        return scratch.items.map { item in
-            var v = item
-            v.matrix = fit * item.matrix
-            return v
-        }
+        mechShowcaseCache[kind] = (turn, scratch.items, fit, pose)
+        return (scratch.items, fit, pose)
     }
 
     /// The ANVIL (`MechAnvil.swift`): its parts as posed, each fist kicking back along its forearm as it fires; the

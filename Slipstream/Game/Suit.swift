@@ -96,13 +96,15 @@ enum Suit {
     static let rocketShots = 4
     static let rocketInterval: Float = 0.4
     static let rocketReload: Float = 2.2
-    /// Its own shield, four bars of 25: it takes a blow before their health does (`suitAbsorb`), and comes back by
-    /// itself once they have gone `shieldDelay` without being hurt, filling at `shieldRefill` a second. Health is for
-    /// health packs, as ever.
+    /// Its own armour, four bars of 25: it takes a blow before their health does (`suitAbsorb`), in place of the
+    /// shield plate (set aside while the suit is on), and comes back by itself once they have gone `shieldDelay`
+    /// without being hurt, a bar a second, on the battery: four bars from empty take `shieldBatteryCost` of it. Flat,
+    /// it doesn't come back. Health is for health packs, as ever.
     static let shieldMax: Float = 100
     static let shieldBars = 4
-    static let shieldDelay: Float = 20
-    static let shieldRefill: Float = 50
+    static let shieldDelay: Float = 10
+    static let shieldRefill: Float = 25
+    static let shieldBatteryCost: Float = 0.12
     static let rocketSpeed: Float = 70
     /// How fast a rocket turns onto the mech it drifts toward, in radians a second: gently (a launcher's lock turns at
     /// 2.4), and how far off the crosshair a mech may be to be the one.
@@ -124,7 +126,7 @@ enum Suit {
     static let rocketDrain: Float = 0.02
     /// Flat: their speed on their feet, of anyone's.
     static let flatSpeed: Float = 0.5
-    /// A full charge at a station.
+    /// A full charge at a station, from flat: less as it is less run down (`suitChargePrice`).
     static let chargePrice = 10000
     /// How close to a suit standing empty one must be to climb in.
     static let enterReach: Float = 2.2
@@ -157,11 +159,11 @@ struct SuitGuns: Equatable {
 extension Game {
     // MARK: the shield
 
-    /// What a soldier's shields take of a blow before their health does: the suit's own first, then in a royale the
-    /// shield their plate holds. Gives back what is left for their health.
+    /// What a soldier's shield takes of a blow before their health does: in the suit, the suit's own armour; out of
+    /// it, in a royale, the shield their plate holds. Gives back what is left for their health.
     func shieldAbsorb(_ v: Soldier, _ dmg: Float) -> Float {
-        let left = suitAbsorb(v, dmg)
-        return mode == .royale ? royaleAbsorb(v, left) : left
+        if v.kit.suit { return suitAbsorb(v, dmg) }
+        return mode == .royale ? royaleAbsorb(v, dmg) : dmg
     }
 
     /// The anti-mech suit's shield takes what it can of a blow, and any blow puts off its coming back.
@@ -173,13 +175,16 @@ extension Game {
         return dmg - soaked
     }
 
-    /// Every tick in the suit, on the host: the shield comes back once they have gone long enough unhurt.
+    /// Every tick in the suit, on the host: the armour comes back once they have gone long enough unhurt, while the
+    /// battery lasts, and runs it down as it does.
     func suitShieldTick(_ s: Soldier, dt: Float) {
         guard role != .client else { return }
         if s.suitGuns.shieldWait > 0 {
             s.suitGuns.shieldWait = Swift.max(0, s.suitGuns.shieldWait - dt)
-        } else if s.suitGuns.shield < Suit.shieldMax {
-            s.suitGuns.shield = Swift.min(Suit.shieldMax, s.suitGuns.shield + Suit.shieldRefill * dt)
+        } else if s.suitGuns.shield < Suit.shieldMax && s.suitGuns.battery > 0 {
+            let filled = Swift.min(Suit.shieldMax, s.suitGuns.shield + Suit.shieldRefill * dt)
+            s.suitGuns.battery = Swift.max(0, s.suitGuns.battery - (filled - s.suitGuns.shield) / Suit.shieldMax * Suit.shieldBatteryCost)
+            s.suitGuns.shield = filled
         }
     }
 
@@ -203,6 +208,18 @@ extension Game {
 
     /// Whether a station may charge their suit now: wearing one that isn't full.
     func canChargeSuit(_ s: Soldier) -> Bool { s.kit.suit && s.suitGuns.battery < 0.995 }
+
+    /// What charging their suit full costs: the full price for as much of the battery as is gone, to the $50 above.
+    func suitChargePrice(_ s: Soldier) -> Int {
+        Game.priceForShare(Suit.chargePrice, of: 1 - s.suitGuns.battery)
+    }
+
+    /// So much of a full price, to the $50 above (at least $50 for anything at all).
+    static func priceForShare(_ full: Int, of share: Float) -> Int {
+        let raw = Float(full) * simd_clamp(share, 0, 1)
+        // (Less a cent: a tenth used is $1,000, not $1,050 because a tenth isn't quite a tenth in floating point.)
+        return raw <= 0.5 ? 0 : Swift.max(50, Int(((raw - 0.01) / 50).rounded(.up)) * 50)
+    }
 
     // MARK: stepping out, and climbing in
 

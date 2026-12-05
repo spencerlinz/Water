@@ -558,7 +558,7 @@ extension Game {
                 v.armor = Swift.max(0, v.armor - (damage - reduced) * 0.5)
                 damage = reduced
             }
-            // The suit's shield, then a royale's (`shieldAbsorb`).
+            // The suit's armour, or out of it a royale's plate (`shieldAbsorb`).
             let unshielded = damage
             damage = shieldAbsorb(v, damage)
             let soaked = unshielded - damage

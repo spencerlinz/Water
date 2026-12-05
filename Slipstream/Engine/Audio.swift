@@ -400,6 +400,9 @@ final class AudioSystem {
             }
         case let .mechDash(pos, own):
             if own { play2D(buffers["mechDash"]!, volume: 0.7) } else if inEarshot(pos, 400) { playMech(buffers["mechDash"]!, at: pos, volume: 1.0) }
+        case let .sylvaraJet(pos, own, burst):
+            // About 6 dB under a dash while they hold it up, 3 dB as they light: heard all match long, they mustn't tire.
+            if own { play2D(buffers["mechDash"]!, volume: burst ? 0.5 : 0.35) } else if inEarshot(pos, 400) { playMech(buffers["mechDash"]!, at: pos, volume: burst ? 0.7 : 0.5) }
         case let .mechCannon(pos, own):
             guard !mechCannon.isEmpty else { return }
             let b = mechCannon[Int.random(in: 0..<mechCannon.count)]

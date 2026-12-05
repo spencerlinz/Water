@@ -204,7 +204,11 @@ extension HUD {
         }
         let shield: Float
         let shieldColor: float4
-        if game.isRoyale {
+        if s.kit.suit {
+            // The anti-mech suit's own armour, in its cyan.
+            shield = s.suitGuns.shield / Suit.shieldMax
+            shieldColor = HUD.suitCyan
+        } else if game.isRoyale {
             shield = s.kit.shield / 100
             let colors = [float4(0.5, 0.5, 0.5, 1), float4(0.92, 0.92, 0.92, 1), float4(0.35, 0.65, 1, 1), float4(0.75, 0.4, 1, 1)]
             shieldColor = colors[Swift.min(Swift.max(s.kit.plate, 0), 3)]

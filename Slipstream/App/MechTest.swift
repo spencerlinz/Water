@@ -145,12 +145,47 @@ enum MechTest {
         me.alive = true
         me.health = 100
         me.kit.downed = false
+
+        // A mobile buy station: bought at a station, carried one at a time, planted with Buy away from the stations; a
+        // station for anyone from then on.
+        do {
+            let before = r.stations.count
+            let code = RoyaleShopItem.mobileStation.rawValue, plant = RoyaleShopItem.plantStation.rawValue
+            me.money = RoyaleShopItem.mobileStationPrice + 100
+            check("a station sells a mobile buy station for $2,000, and they carry it", game.royaleBuy(code, me) && me.kit.mobileStation && me.money == 100)
+            me.money = 5000
+            check("one carried at a time", game.royaleShop(for: me).first { $0.item == .mobileStation }?.available == false && !game.royaleBuy(code, me))
+            check("at a station, Buy doesn't plant it", !game.buy(plant, for: me) && r.stations.count == before && me.kit.mobileStation)
+            // Out in the open, well away from every station.
+            var open = false
+            for k in 0..<48 where !open {
+                let a = Float(k) * 2.39996, d = 30 + Float(k) * 2
+                let q = station.pos + float3(cos(a), 0, sin(a)) * d
+                guard !r.stations.contains(where: { length(float2($0.pos.x - q.x, $0.pos.z - q.z)) < 12 }) else { continue }
+                put(me, q)
+                me.yaw = a
+                open = game.plantSpot(for: me) != nil
+            }
+            check("open ground away from the stations to plant it on", open)
+            let planted = game.buy(plant, for: me)
+            let st = r.stations.last
+            check("Buy there plants it in front of them: a station like the rest, theirs no longer to carry", planted && r.stations.count == before + 1
+                  && st?.planted == true && st?.owner == me.id && !me.kit.mobileStation && st.map { length(float2($0.pos.x - me.pos.x, $0.pos.z - me.pos.z)) < 3.5 } == true, "")
+            if let st {
+                put(me, st.pos + float3(sin(st.yaw), 0, cos(st.yaw)) * 1.5)
+                check("at its front, it's a station to buy at, and another mobile one can be bought there", game.royaleCanBuy(me) && game.royaleBuy(code, me) && me.kit.mobileStation)
+            }
+            me.kit.mobileStation = false
+            r.stations.removeAll { $0.planted }
+            put(me, station.pos + float3(sin(station.yaw), 0, cos(station.yaw)) * 1.5)
+        }
+
         me.money = Mech.price - 1
         check("a mech isn't sold to someone without the money", !game.royaleBuy(RoyaleShopItem.mech.rawValue, me))
         me.money = Mech.price + 1000
         check("with the money ($10,000), a mech is sold at a station", game.royaleBuy(RoyaleShopItem.mech.rawValue, me) && me.money == 1000 && game.mechs.count == 1)
         guard let mech = game.mechs.first else { return false }
-        check("only one mech of your own at a time", !game.canBuyMech(me))
+        check("with one of their own standing, they may still buy another", game.canBuyMech(me))
         // Someone standing where it comes down.
         let victim = fighters.first { $0 !== me && $0.squad != me.squad }!
         put(victim, mech.pos)
@@ -194,6 +229,37 @@ enum MechTest {
               && me.money == 20000 - spent && spent == 12500,
               "$\(spent), health \(Int(mech.health))")
         check("nothing more to buy for it", !game.royaleShop(for: me).contains { $0.item.mechFeature != nil })
+
+        // Its battery: its armour back for as much as it has lost.
+        do {
+            // (Full first: it may have come down on a car.)
+            mech.health = mech.maxHealth
+            let full = mech.health
+            mech.health = full * 0.5
+            let row = game.royaleShop(for: me).first { $0.item == .mechBattery }
+            let price = Game.priceForShare(Int(Float(Mech.price) * RoyaleShopItem.mechBatteryShare), of: 0.5)
+            me.money = price + 10
+            check("a mech's battery is priced by the armor it has lost: half gone, $2,500", price == 2500 && row?.price == price && row?.available == true,
+                  "\(row.map { "$\($0.price)" } ?? "none")")
+            check("bought, its armor is full again", game.buy(RoyaleShopItem.mechBattery.rawValue, for: me) && mech.health == full && me.money == 10)
+            check("full, there is nothing to charge", game.royaleShop(for: me).first { $0.item == .mechBattery }?.available == false)
+            mech.health = full - mech.maxHealth * 0.1
+            check("a tenth gone costs a tenth as much", game.royaleShop(for: me).first { $0.item == .mechBattery }?.price == 500)
+            mech.health = full
+        }
+
+        // Another mech while this one stands, bought from its cockpit: it drops in by the station, clear of this one,
+        // and this one is still theirs, the one the station's upgrades are for while they pilot it.
+        do {
+            me.money = Mech.price + 100
+            let bought = game.buy(RoyaleShopItem.mech.rawValue, for: me)
+            let second = game.mechs.first { $0 !== mech }
+            check("a second mech can be bought while the first stands, from its cockpit", bought && game.mechs.count == 2 && second?.owner == me.id && me.money == 100
+                  && second.map { length(float2($0.pos.x - mech.pos.x, $0.pos.z - mech.pos.z)) > Mech.radius * 2 } == true, "")
+            check("both are theirs: the station upgrades the one they pilot; the last bought is their own mech", mech.owner == me.id
+                  && game.upgradeMech(me) === mech && game.ownMech(me) === second, "")
+            game.mechs.removeAll { $0 !== mech }
+        }
         me.money = 1000
 
         // Walking, running and dashing: along the street, the way with the most room.
@@ -231,6 +297,55 @@ enum MechTest {
         check("Jump dashes, using a charge", mech.dashes < dashesBefore && (mech.speed > Mech.runSpeed + 4 || mech.dashT > 0), String(format: "%.1f m/s", mech.speed))
         step(0.5, cmd: run)
         check("the pilot rides in the cockpit", length(me.eye - game.cockpit(of: mech, game.pose(of: mech))) < 0.3)
+
+        // Stuck (`MechStuck.swift`). Wedged part way into a wall (walked off a ledge beside it, come down out of the air
+        // next to it), it slides out by itself, the shortest way.
+        do {
+            step(1)
+            let w = map.world
+            let kept = w.solids.count
+            let r = mech.spec.radius
+            let axes = [float3(1, 0, 0), float3(-1, 0, 0), float3(0, 0, 1), float3(0, 0, -1)]
+            let away = axes.first { a in (1...4).allSatisfy { !game.mechBlocked(mech.pos + a * Float($0), mech.spec) } } ?? axes[0]
+            let side = float3(abs(away.z), 0, abs(away.x))
+            let c = mech.pos - away * (r * 0.5 + 3)
+            w.addSolid(AABB(min: c - float3(3, 0, 3) - side * 6 - float3(0, 1, 0), max: c + float3(3, 0, 3) + side * 6 + float3(0, 25, 0)))
+            let from = mech.pos
+            let wedged = game.mechBlocked(mech.pos, mech.spec)
+            step(1, cmd: UserCmd(yaw: mech.yaw, pitch: 0))
+            let slid = dot(mech.pos - from, away)
+            check("wedged into a wall, a mech slides out of it by itself, the shortest way", wedged && !game.mechBlocked(mech.pos, mech.spec)
+                  && slid > r * 0.5 - 0.1 && slid < r * 0.5 + 0.6, String(format: "%.2f m out", slid))
+            w.removeSolids(keepingFirst: kept)
+
+            // Penned in (walls all round, too high to step over): pushed and getting nowhere, its pilot is told how to
+            // break free, and held, it is lifted out onto the nearest open ground.
+            let pen = mech.pos, inner = r + 1.5
+            for a in axes {
+                let mid = pen + a * (inner + 1)
+                let along = float3(abs(a.z), 0, abs(a.x)) * (inner + 2)
+                w.addSolid(AABB(min: mid - float3(1, 0, 1) - along - float3(0, 1, 0), max: mid + float3(1, 0, 1) + along + float3(0, 30, 0)))
+            }
+            var push = UserCmd(yaw: mech.yaw, pitch: 0)
+            push.forward = 1
+            step(Mech.stuckShow - 0.3, cmd: push)
+            let early = mech.stuckT >= Mech.stuckShow
+            step(0.6, cmd: push)
+            let told = mech.stuckT >= Mech.stuckShow && length(float2(mech.pos.x - pen.x, mech.pos.z - pen.z)) < inner
+            let stuckFor = mech.stuckT
+            var hold = push
+            hold.crouch = true
+            step(Mech.freeTime * 0.5, cmd: hold)
+            let filling = mech.freeT > 0 && mech.freeT < Mech.freeTime && length(float2(mech.pos.x - pen.x, mech.pos.z - pen.z)) < inner
+            step(Mech.freeTime * 0.5 + 0.1, cmd: hold)
+            step(1.5)
+            let out = length(float2(mech.pos.x - pen.x, mech.pos.z - pen.z))
+            check("penned in and pushed, its pilot is told how to break free, not straight away", !early && told, String(format: "stuck for %.1f s", stuckFor))
+            check("held, it is lifted out onto the nearest open ground, and stands there", filling && out > inner + 2 + r && out < 30
+                  && !game.mechBlocked(mech.pos, mech.spec) && mech.pos.y <= game.mechGround(mech.pos) + 0.05 && me.mechID == mech.id && mech.stuckT < Mech.stuckShow,
+                  String(format: "%.1f m from where it was penned", out))
+            w.removeSolids(keepingFirst: kept)
+        }
 
         // The cannon, at an enemy in front of it.
         step(1)

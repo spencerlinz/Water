@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 60
+    static let version: UInt8 = 61
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -574,6 +574,8 @@ struct SoldierState: Equatable {
     static let suitBoosting: UInt8 = 16
     /// Up against a mech's hull, held there by the hook.
     static let suitRiding: UInt8 = 32
+    /// Carrying a mobile buy station to plant, in a suit or not (`RoyaleKit.mobileStation`).
+    static let carriesStation: UInt8 = 64
 
     static let moveSprinting: UInt8 = 1
     static let moveLaunching: UInt8 = 2
@@ -1346,6 +1348,8 @@ struct RoyaleNet: Equatable {
     var mechs: [MechNet] = []
     /// Anti-mech suits standing empty.
     var suits: [SuitNet] = []
+    /// Mobile buy stations planted (`Game.plantStation`).
+    var planted: [PlantedNet] = []
     /// Mech Royale's clock, in a Mech Royale (`HexRoyale.swift`).
     var hex: HexNet?
 
@@ -1365,6 +1369,8 @@ struct RoyaleNet: Equatable {
             for m in mechs.prefix(254) { m.encode(&w) }
             w.u8(UInt8(clamping: suits.count))
             for s in suits.prefix(255) { s.encode(&w) }
+            w.u8(UInt8(clamping: planted.count))
+            for p in planted.prefix(255) { p.encode(&w) }
         } else {
             w.u8(255)
         }
@@ -1389,6 +1395,7 @@ struct RoyaleNet: Equatable {
         } else {
             for _ in 0..<mechCount { mechs.append(MechNet(&r)) }
             for _ in 0..<Int(r.u8()) { suits.append(SuitNet(&r)) }
+            for _ in 0..<Int(r.u8()) { planted.append(PlantedNet(&r)) }
         }
         if r.bool() { hex = HexNet(&r) }
     }
@@ -1423,6 +1430,23 @@ struct HexNet: Equatable {
         t = r.f32(); window = r.f32()
         doomed = r.u32(); flattened = r.u32()
         for _ in 0..<Int(r.u8()) { lost.append(r.u8()) }
+    }
+}
+
+/// A mobile buy station planted: where it stands, which way it faces, and who planted it.
+struct PlantedNet: Equatable {
+    var pos = float3.zero
+    var yaw: Float = 0
+    var owner: UInt8 = 0
+
+    func encode(_ w: inout ByteWriter) {
+        w.vec(pos); w.f32(yaw); w.u8(owner)
+    }
+
+    init() {}
+
+    init(_ r: inout ByteReader) {
+        pos = r.vec(); yaw = r.f32(); owner = r.u8()
     }
 }
 

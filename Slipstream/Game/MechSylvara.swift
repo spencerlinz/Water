@@ -44,6 +44,19 @@ extension Mech {
     static let rollRest: Float = 0.35
     static let doubleTap: Float = 0.3
     static let hoverDrift: Float = 5
+    // Its jets hold it up with a roar no oftener than this (seconds). Coming down onto the ground, its knees give for this
+    // long (seconds), dropping its hips up to this far (metres) at the hardest landing.
+    static let jetEvery: Float = 1.1
+    static let landTime: Float = 0.8
+    static let landDrop: Float = 0.55 * size
+    /// Come down, how far its hips tip and its body bows forward over them, and how far its rifle dips with the jolt
+    /// (radians, at the hardest landing); how much further its folding wings droop; and how fast it has to be coming
+    /// down (metres a second) for its knees to give at all.
+    static let landHips: Float = 0.12
+    static let landBow: Float = 0.18
+    static let landJolt: Float = 0.1
+    static let landWings: Float = 0.3
+    static let landSink: Float = 1.2
     // The rifle: seconds of charge, seconds before it charges again, how far it reaches, the blast (five yards across),
     // and what it does to soldiers anywhere in it and to a mech.
     static let chargeTime: Float = 2
@@ -87,8 +100,17 @@ extension Mech {
         for i in 0..<2 {
             let s: Float = i == 0 ? 1 : -1
             p.wing[i] = p.torso * float4x4(translation: Mech.sylvaraWingRoot * float3(s, 1, 1))
-                * float4x4(rotationY: -s * Mech.wingSweep * fold) * float4x4(rotationZ: -s * (Mech.wingDroop * fold - beat))
+                * float4x4(rotationY: -s * Mech.wingSweep * fold) * float4x4(rotationZ: -s * (Mech.wingDroop * fold + Mech.landWings * landingDip - beat))
         }
+    }
+
+    /// How far its knees have given (0–1), come down onto the ground: down hard in the first tenth of a second, then
+    /// slowly back up, over `landTime`, as deep as it came down hard (`landK`).
+    var landingDip: Float {
+        guard landT < Mech.landTime else { return 0 }
+        let down = 1 - pow(1 - saturate(landT / 0.1), 2)
+        let c = saturate((landT - 0.1) / (Mech.landTime - 0.1))
+        return landK * down * (1 - c * c * (3 - 2 * c))
     }
 
     /// A barrel roll, as posed: the whole of it turned once round the way it faces, about its middle, easing in and out.
@@ -173,8 +195,9 @@ extension Game {
             m.aloft = true
             m.vel.y = Swift.max(m.vel.y, 4)
             if !replayingPrediction {
-                onSound?(.mechDash(m.pos + float3(0, Mech.size * 2, 0), own: s === player))
-                m.jetT = 0
+                onSound?(.sylvaraJet(m.pos + float3(0, Mech.size * 2, 0), own: s === player, burst: true))
+                // The roar as they hold it up comes after, not on top of this one.
+                m.jetT = Mech.jetEvery
             }
             m.jumpTapT = 0
         } else if m.aloft && tap {
@@ -200,7 +223,7 @@ extension Game {
             m.rollT = 1e-4
             m.rollDir = cmd.roll < 0 ? -1 : 1
             m.fuel -= Mech.rollFuel
-            if !replayingPrediction { onSound?(.mechDash(m.pos + float3(0, Mech.size * 2, 0), own: s === player)) }
+            if !replayingPrediction { onSound?(.sylvaraJet(m.pos + float3(0, Mech.size * 2, 0), own: s === player, burst: true)) }
         }
         // Across: flying, as fast as it flies (hovering, hardly at all); falling with nothing holding it up, it keeps
         // going as it was.
@@ -275,15 +298,31 @@ extension Game {
         m.hoverK += ((m.aloft && m.hover ? 1 : 0) - m.hoverK) * Swift.min(1, dt * 4)
         m.flap += dt * (m.thrust ? 6 : 2.2)
         if m.flap > 1000 { m.flap -= 2 * .pi * 159 }
-        if m.aloft && m.thrust {
-            m.jetT -= dt
-            if m.jetT <= 0 {
-                m.jetT = 1.1
-                onSound?(.mechDash(m.shownPos + float3(0, m.spec.hipHeight, 0), own: m.pilot != nil && m.pilot == player?.id))
-            }
-        } else {
-            m.jetT = 0
+        // Never oftener than `jetEvery`, however often Jump is pressed and let go.
+        m.jetT = Swift.max(0, m.jetT - dt)
+        if m.aloft && m.thrust && m.jetT <= 0 {
+            m.jetT = Mech.jetEvery
+            onSound?(.sylvaraJet(m.shownPos + float3(0, m.spec.hipHeight, 0), own: m.pilot != nil && m.pilot == player?.id, burst: false))
         }
+        // Coming down onto the ground (from flight, or off something high): its knees give (`landingDip`) as hard as it
+        // was coming down, and a little dust rolls out from under it (none on water). How fast it was coming down is
+        // smoothed over about a quarter of a second, so stepping down off a kerb isn't a landing.
+        let g = mechGround(m.pos)
+        let up = m.pos.y - g > 0.15
+        if let y = m.lastY, dt > 0 {
+            let fall = simd_clamp((y - m.pos.y) / dt, -30, 30)
+            m.sink += (fall - m.sink) * Swift.min(1, dt * 4)
+        }
+        m.lastY = m.pos.y
+        m.landT = Swift.min(m.landT + dt, 9)
+        if m.wasUp && !up && m.landed && m.sink > Mech.landSink {
+            m.landK = 0.3 + 0.7 * saturate((m.sink - 2) / 12)
+            m.landT = 0
+            if world.waterLevel(m.pos.x, m.pos.z).map({ $0 < g - 0.1 }) ?? true {
+                effects.addLandingDust(at: m.pos, ground: g, radius: m.spec.radius * 0.8, strength: m.landK)
+            }
+        }
+        m.wasUp = up
         m.laserEnd = m.chargeT > 0 && m.landed ? sylvaraTrace(m, pose(of: m)).point : nil
     }
 

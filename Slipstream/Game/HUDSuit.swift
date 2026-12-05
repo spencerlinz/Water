@@ -15,7 +15,7 @@ extension HUD {
         ui.rect(x, top, w, 178, dim)
         ui.rect(x, top, 4, 178, cyan)
         ui.text("ANTI-MECH SUIT", x + 16, top + 8, size: 14, color: cyan)
-        // Its shield: four bars, filled as far as it holds.
+        // Its armour: four bars, filled as far as it holds.
         let shield = g.shield / Suit.shieldMax * Float(Suit.shieldBars)
         for i in 0..<Suit.shieldBars {
             let bx = x + w - 14 - Float(Suit.shieldBars - i) * 34 + 4

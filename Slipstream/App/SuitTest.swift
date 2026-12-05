@@ -552,14 +552,33 @@ enum SuitTest {
         check("flat, neither gun fires", p.suitGuns.uziMag == magFull && p.suitGuns.rockets == rocketsFull, "\(p.suitGuns.uziMag) rounds, \(p.suitGuns.rockets) rockets")
         step(0.2, UserCmd(yaw: p.yaw, pitch: 0))
         p.suitGuns.battery = 0.3
-        p.money = Suit.chargePrice - 1
+        p.money = 7000 - 1
         let charge = RoyaleShopItem.suitCharge.rawValue
         let row = royale.royaleShop(for: p).first { $0.item == .suitCharge }
-        check("a station charges the suit's battery for $10,000", row?.price == Suit.chargePrice && row?.available == true
-              && !royale.royaleBuy(charge, p) && p.suitGuns.battery == 0.3, "")
-        p.money = Suit.chargePrice + 40
+        check("a station charges the suit's battery for what it has used: 70% for $7,000 ($10,000 from flat)", row?.price == 7000 && row?.available == true
+              && !royale.royaleBuy(charge, p) && p.suitGuns.battery == 0.3, "\(row.map { "$\($0.price)" } ?? "none")")
+        p.money = 7000 + 40
         check("full again, with the money", royale.royaleBuy(charge, p) && p.suitGuns.battery == 1 && p.money == 40
               && royale.royaleShop(for: p).first { $0.item == .suitCharge }?.available == false, "")
+        p.suitGuns.battery = 0.9
+        check("a tenth used costs $1,000", royale.royaleShop(for: p).first { $0.item == .suitCharge }?.price == 1000)
+        p.suitGuns.battery = 1
+        // In the suit its own armor takes blows, and the shield plate is set aside till it's off.
+        do {
+            p.kit.plate = 3
+            p.kit.shield = 75
+            p.suitGuns.shield = Suit.shieldMax
+            let enemy = royale.soldiers.first { $0.squad != p.squad }!
+            royale.applyDamage(p, from: enemy, weapon: WeaponDef.def(.pistol), zone: 1, distance: 5, dir: float3(0, 0, 1))
+            check("in the suit a bullet takes its armor, and the plate is set aside", p.suitGuns.shield < Suit.shieldMax && p.kit.shield == 75 && p.health == 100,
+                  String(format: "suit %.0f, plate %.0f, health %.0f", p.suitGuns.shield, p.kit.shield, p.health))
+            p.suitGuns.shield = 0
+            royale.applyDamage(p, from: enemy, weapon: WeaponDef.def(.pistol), zone: 1, distance: 5, dir: float3(0, 0, 1))
+            check("its armor gone, health takes it, not the plate", p.kit.shield == 75 && p.health < 100, String(format: "plate %.0f, health %.0f", p.kit.shield, p.health))
+            p.health = 100
+            p.suitGuns.shield = Suit.shieldMax
+            p.suitGuns.shieldWait = 0
+        }
         // Off with it: the drop key, and it stands there with what it had; Use beside it, and back in.
         p.suitGuns.battery = 0.6
         p.suitGuns.uziMag = 11

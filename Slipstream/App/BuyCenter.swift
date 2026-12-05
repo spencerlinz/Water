@@ -59,6 +59,8 @@ enum BuyPicture: Equatable {
     case icon(BuyIcon)
     /// A mech of this kind standing, from its own parts (`Presenter.mechShowcaseItems`).
     case mech(Mech.Kind)
+    /// The anti-mech suit, worn by the player's own character (`Presenter.suitShowcase`).
+    case suit
 }
 
 enum BuyIcon {
@@ -246,6 +248,16 @@ final class BuyCenter {
             out.append((id, kind, BuyCenter.mechTurn))
         }
         return out
+    }
+
+    /// How the anti-mech suit is turned in its picture, from facing the camera.
+    static let suitTurn: Float = 0.5
+
+    /// The anti-mech suit, worn, pictured (`Presenter.suitShowcase`): if it is on sale and not drawn yet.
+    func suitShowcases() -> [(id: String, turn: Float)] {
+        guard state.open, state.tab == .supplies, buyRows().contains(where: { picture(for: $0) == .suit }), !state.drawn.contains("buy suit") else { return [] }
+        state.drawn.insert("buy suit")
+        return [("buy suit", BuyCenter.suitTurn)]
     }
 
     /// The gun turns a little, slowly, so it reads as a thing and not a picture.
@@ -685,6 +697,9 @@ final class BuyCenter {
             let k: Float = 1.25
             ui.image(renderer.showcaseTexture("buy mech \(kind.rawValue)"), x - w * (k - 1) * 0.5, y - h * (k - 1) * 0.5, w * k, h * k,
                      tint: float4(1, 1, 1, alpha))
+        case .suit:
+            let k: Float = 1.25
+            ui.image(renderer.showcaseTexture("buy suit"), x - w * (k - 1) * 0.5, y - h * (k - 1) * 0.5, w * k, h * k, tint: float4(1, 1, 1, alpha))
         }
     }
 
@@ -758,8 +773,9 @@ final class BuyCenter {
             case .grenadeLauncher: return .gun(.grenadeLauncher)
             case .rockets: return .model("rocket_projectile")
             case .buyBack: return .icon(.buyBack)
-            case .antiMechSuit: return .icon(.suit)
-            case .suitCharge, .mechBattery: return .icon(.battery)
+            case .antiMechSuit: return .suit
+            case .mechBattery: return .model("mech_battery")
+            case .suitCharge: return .icon(.battery)
             case .mobileStation, .plantStation: return BuyStation.drawn ? .model("buy_station") : .icon(.station)
             case .anvil, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch: return .mech(.anvil)
             case .sylvara: return .mech(.sylvara)
@@ -838,7 +854,7 @@ final class BuyCenter {
                 guard let sp = mech else { return [] }
                 return [BuyStat(name: "ARMOR", value: sp.maxHealth / 16000, text: "+\(Int(sp.maxHealth - sp.baseHealth))")]
             case .antiMechSuit:
-                return [BuyStat(name: "SPEED", value: 0.75, text: "1.5x"), BuyStat(name: "JUMP", value: 1, text: "3x, and again in the air"),
+                return [BuyStat(name: "SPEED", value: 0.75, text: "1.5x"), BuyStat(name: "JUMP", value: 1, text: "3x, double"),
                         BuyStat(name: "GUNS", value: 1, text: "uzi, rocket pistol"), BuyStat(name: "BLADE", value: 1, text: "laser katana (Q)")]
             case .suitCharge:
                 let b = game.player?.suitGuns.battery ?? 1

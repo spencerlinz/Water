@@ -1523,6 +1523,7 @@ final class GameView: MTKView, MTKViewDelegate {
             presenter.showcases = buyCenter.showcases()
             presenter.modelShowcases = buyCenter.modelShowcases()
             presenter.mechShowcases = buyCenter.mechShowcases()
+            presenter.suitShowcases = buyCenter.suitShowcases()
         }
         let f = renderFrameData
         presenter.buildFrame(f, dt: screen == .paused ? 0 : dt)

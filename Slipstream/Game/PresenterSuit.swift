@@ -200,6 +200,69 @@ extension Presenter {
     /// How far the elbows are bent off straight with the guns out, in radians.
     static let suitElbowBend: Float = 0.38
 
+    // MARK: its picture
+
+    /// The anti-mech suit for its picture in the buy center: the player's own character in it, standing square behind
+    /// both guns, turned `turn` from facing the camera, lit at full charge. The body, its armour and the guns are fitted
+    /// together the way `showcaseFit` fits one model.
+    func suitShowcase(turn: Float) -> (items: [DrawItem], skins: [SkinItem]) {
+        let me = game.player
+        let s = Soldier(id: me?.id ?? 0, name: "", team: me?.team ?? .attackers, isPlayer: false)
+        s.give(WeaponDef.teamRifle(s.team))
+        s.slot = 0
+        s.drawT = 0
+        s.kit.suit = true
+        s.suitGuns = SuitGuns()
+        s.alive = true
+        s.onGround = true
+        s.pos = .zero
+        s.yaw = .pi + turn
+        s.pitch = -0.04
+        // Settle into the stance before it is pictured, on a level floor (not the map's ground where it stands).
+        posingForPicture = true
+        for _ in 0..<30 { updatePose(s, dt: 1 / 30) }
+        posingForPicture = false
+        let root = rootMatrix(s)
+        let baked = float4(0.04, 0.04, 0.04, 1)
+        let scratch = RenderFrame()
+        addSuit(scratch, s, root: root, baked: baked, isViewer: false, dt: 0)
+        var skin = SkinItem(matrix: root, palette: s.anim.palette, outfit: outfit(for: s), baked: baked, dualQuaternion: true)
+        skin.suit = true
+        skin.suitHides = suitLook.hides[suitLook.fitting(characterID(of: s))] ?? []
+        skin.suitGlow = 1
+        // Its extent: every joint of the body, the soles at the floor, and every part and gun as drawn, turned the way
+        // the picture looks at it.
+        let r = float4x4(rotationX: 0.06)
+        var low = float3(repeating: .greatestFiniteMagnitude), high = -low
+        func take(_ q: float3) {
+            low = simd_min(low, q)
+            high = simd_max(high, q)
+        }
+        for g in s.anim.globals { take((r * root).transformPoint(g.translation)) }
+        take(r.transformPoint(.zero))
+        for item in scratch.items {
+            let b = item.model.bounds
+            for x in [b.min.x, b.max.x] {
+                for y in [b.min.y, b.max.y] {
+                    for z in [b.min.z, b.max.z] { take((r * item.matrix).transformPoint(float3(x, y, z))) }
+                }
+            }
+        }
+        // (A joint is inside the body: a little more all round for the flesh and the suit over it.)
+        low -= float3(repeating: 0.06)
+        high += float3(repeating: 0.06)
+        let size = high - low
+        let scale = Swift.min(0.9 / Swift.max(size.x, 0.001), 0.46 / Swift.max(size.y, 0.001))
+        let fit = float4x4(scale: float3(repeating: scale)) * float4x4(translation: -(low + high) * 0.5) * r
+        skin.matrix = fit * root
+        let items = scratch.items.map { item -> DrawItem in
+            var v = item
+            v.matrix = fit * item.matrix
+            return v
+        }
+        return (items, [skin])
+    }
+
     // MARK: drawing
 
     /// The suit on a soldier: its armour, both guns and their flashes, the thrusters, and the grapple's rope.

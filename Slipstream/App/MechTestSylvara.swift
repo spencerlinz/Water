@@ -104,9 +104,9 @@ extension MechTest {
         check("with the money, a SYLVARA is sold at a station, and comes down where it was called", me.money == 500 && m.owner == me.id && m.dropT > 0, "")
         me.money = 50000
         let owned = game.royaleShop(for: me)
-        check("it comes whole: while it stands, the station has nothing more to sell for it, nor another mech",
-              !owned.contains { $0.item.mechFeature != nil } && !owned.contains { $0.item == .mech || $0.item == .anvil }
-                && owned.first { $0.item == .sylvara }?.available == false && !game.royaleBuy(RoyaleShopItem.mechArmor.rawValue, me),
+        check("it comes whole: while it stands, the station has nothing more to sell for it, but another mech of any kind",
+              !owned.contains { $0.item.mechFeature != nil } && [RoyaleShopItem.mech, .anvil, .sylvara].allSatisfy { k in owned.first { $0.item == k }?.available == true }
+                && !game.royaleBuy(RoyaleShopItem.mechArmor.rawValue, me),
               owned.filter { $0.item.mechKind != nil }.map(\.name).joined(separator: ", "))
         step(Mech.dropTime + 0.3)
 

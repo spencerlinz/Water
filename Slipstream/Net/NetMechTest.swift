@@ -152,6 +152,29 @@ enum NetMechTest {
                   "here: " + footState(you) + "; host: " + footState(me))
             play(0.5, UserCmd(yaw: runYaw, pitch: 0))
         }
+        // A mobile buy station, planted from the joiner's own Mac: Buy away from a station asks the host, which plants
+        // it, and it stands on both.
+        do {
+            me.kit.mobileStation = true
+            _ = wait(2) {
+                step()
+                return you.kit.mobileStation
+            }
+            let spot = clientGame.plantSpot(for: you) != nil
+            let asked = clientGame.plantFromBuyKey()
+            let seen = wait(3) {
+                step()
+                return clientGame.royale?.stations.contains { $0.planted && $0.owner == you.id } == true
+            }
+            check("the joiner plants a mobile buy station from their own Mac: the host plants it, and it stands on both",
+                  spot && asked && seen && hr.stations.contains { $0.planted && $0.owner == me.id } && !me.kit.mobileStation && !you.kit.mobileStation,
+                  "room here \(spot), asked \(asked), seen \(seen)")
+            hr.stations.removeAll { $0.planted }
+            check("taken away on the host, it goes on the joiner's Mac too", wait(2) {
+                step()
+                return clientGame.royale?.stations.contains { $0.planted } == false
+            })
+        }
         mech.dropT = 0
         mech.yaw = me.yaw
         hostGame.boardMech(me, mech)

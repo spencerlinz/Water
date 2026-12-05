@@ -242,7 +242,7 @@ extension Game {
                 hurtDowned(v, damage, by: owner, weapon: "FRAG", headshot: false, reward: WeaponDef.frag.killReward)
                 continue
             }
-            // The suit's shield, then a royale's (`shieldAbsorb`).
+            // The suit's armour, or out of it a royale's plate (`shieldAbsorb`).
             let unshielded = damage
             damage = shieldAbsorb(v, damage)
             let soaked = unshielded - damage

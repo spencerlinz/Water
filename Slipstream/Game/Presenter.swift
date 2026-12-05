@@ -1463,6 +1463,8 @@ final class Presenter {
     var dentedBarrels: [Int: (model: Model, serial: Int, count: Int)] = [:]
     /// Mechs to picture, standing as bought (`mechShowcaseItems`).
     var mechShowcases: [(id: String, kind: Mech.Kind, turn: Float)] = []
+    /// Each kind of mech as the buy center pictures it (`mechShowcaseScene`), made once.
+    var mechShowcaseCache: [Mech.Kind: (turn: Float, items: [DrawItem], fit: float4x4, pose: Mech.Pose)] = [:]
 
     /// The sight fitted to a gun, drawn on it: `weapon` is the gun's weapon space (before `align`).
     func opticItem(_ w: WeaponDef, _ mods: GunMods, at weapon: float4x4, baked: float4) -> DrawItem? {

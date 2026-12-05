@@ -7,6 +7,11 @@ import simd
 // whoever did it and their squad. A buy station stands in the open at each named place on the map: stand at one
 // and press Buy for the menu, then pay the gunsmith to work on a gun (`Upgrades.swift`), get a better shield plate,
 // recharge the shield, or buy heals, grenades and rounds.
+//
+// A mobile buy station is sold folded, one carried at a time: Buy anywhere away from a station plants it on the ground
+// in front of them (`plantStation`), and from then on it is a station like the rest, for anyone, to the end of the match.
+// Planted, another may be bought. A suit's battery and a mech's armour are charged at a station for as much as they
+// have lost (`Game.priceForShare`).
 
 extension Royale {
     /// What everyone has as a match starts, in either battle royale.
@@ -63,8 +68,13 @@ enum RoyaleShopItem: Int, CaseIterable {
     case antiMechSuit = 50
     /// The FAL's 6x sniper scope (`Sight.sniper`), put on the FAL they carry. Offered only to someone carrying one.
     case falScope = 51
-    /// The anti-mech suit's battery charged full (`Suit.swift`). Offered to someone wearing one.
+    /// The anti-mech suit's battery charged full (`Suit.swift`), for as much as it has run down. Offered to someone
+    /// wearing one.
     case suitCharge = 52
+    /// A mobile buy station, folded, to plant; and planting it (no line of its own: Buy away from a station).
+    case mobileStation = 53, plantStation = 54
+    /// A mech's armour charged full: the one they pilot, else their own, for as much as it has lost.
+    case mechBattery = 55
     /// The ANVIL (`MechAnvil.swift`), dropped in front of the station as a mech is, and what it is bought a feature at a
     /// time: its armour, the plasma cannons in its fists, the rocket boxes on its shoulders, its thrusters and its punch.
     case anvil = 60, anvilArmor, anvilPlasma, anvilRockets, anvilBoost, anvilPunch
@@ -72,6 +82,9 @@ enum RoyaleShopItem: Int, CaseIterable {
     case sylvara = 70
 
     static let platePrices = [0, 400, 900, 1600]
+    static let mobileStationPrice = 2000
+    /// A mech's armour charged full from nothing costs this share of what the mech does.
+    static let mechBatteryShare: Float = 0.5
     static let rechargePrice = 300
     static let ammoPrice = 100
 }
@@ -158,6 +171,47 @@ extension Game {
         return p
     }
 
+    // MARK: mobile stations
+
+    /// Where a mobile station would stand if they planted it now: on the ground a couple of metres in front of them,
+    /// level, dry, clear of anything and of every other station, facing them. Nil when there is no room, or they can't
+    /// (in a mech, in the air, down, at a station already).
+    func plantSpot(for s: Soldier) -> BuyStation? {
+        guard let r = royale, r.phase == .live, s.alive, !s.kit.downed, !s.kit.aboard, s.mechID == nil, s.onGround, buyStation(near: s) == nil else { return nil }
+        let fwd = float2(-sin(s.yaw), -cos(s.yaw))
+        for d: Float in [2.4, 1.9, 3.0] {
+            let q = float2(s.pos.x, s.pos.z) + fwd * d
+            let y = world.groundHeight(at: float3(q.x, s.pos.y + 1.2, q.y))
+            guard abs(y - s.pos.y) < 0.6, world.waterLevel(q.x, q.y).map({ $0 < y + 0.2 }) ?? true else { continue }
+            let p = float3(q.x, y, q.y)
+            var level = true
+            for o in [float2(0.7, 0), float2(-0.7, 0), float2(0, 0.7), float2(0, -0.7)] {
+                if abs(world.groundHeight(at: float3(q.x + o.x, y + 1.2, q.y + o.y)) - y) > 0.3 { level = false }
+            }
+            guard level, !world.overlaps(AABB(min: p + float3(-0.6, 0.25, -0.5), max: p + float3(0.6, 2.2, 0.5))),
+                  !r.stations.contains(where: { length($0.pos - p) < 4 }) else { continue }
+            // Its screen toward them.
+            return BuyStation(pos: p, yaw: atan2(fwd.x, fwd.y) + .pi, owner: s.id)
+        }
+        return nil
+    }
+
+    /// Plants the mobile station they carry, there. On the host. False if they carry none or there is no room.
+    @discardableResult
+    func plantStation(_ s: Soldier) -> Bool {
+        guard let r = royale, s.kit.mobileStation, let st = plantSpot(for: s) else { return false }
+        s.kit.mobileStation = false
+        r.stations.append(st)
+        return true
+    }
+
+    /// On a client: the stations planted, as the host has them, after the map's own.
+    func applyPlantedNet(_ list: [PlantedNet]) {
+        guard let r = royale else { return }
+        r.stations.removeAll { $0.planted }
+        r.stations += list.map { BuyStation(pos: $0.pos, yaw: $0.yaw, owner: Int($0.owner)) }
+    }
+
     /// The station a soldier is at, if any: on foot, at its front; piloting a mech, with the mech standing over it.
     func buyStation(near s: Soldier) -> BuyStation? {
         guard let r = royale else { return nil }
@@ -224,35 +278,36 @@ extension Game {
         let gun: WeaponKind? = s.kit.suit ? nil : s.ammoGun
         if royaleRules.mechs {
             // A mech of their own standing: its features, those not bought yet first (only its own kind's).
-            if let m = ownMech(s) ?? mech(piloting: s), m.owner == s.id {
+            // (The buy center shows these on the mech itself, `BuyCenter.drawMechDetail`.)
+            if let m = upgradeMech(s) {
                 for f in m.spec.shop where !m.features.contains(f.feature) {
                     add(RoyaleShopItem.item(for: f.feature, kind: m.kind), f.name, f.price, f.note, m.landed)
                 }
+            }
+            // The mech they pilot, else their own: its armour charged back for what it has lost.
+            if let m = batteryMech(s) {
+                let lost = 1 - m.health / m.maxHealth
+                add(.mechBattery, "MECH BATTERY", mechBatteryPrice(m),
+                    lost > 0.001 ? "Its armor full again: \(Int(m.health.rounded())) of \(Int(m.maxHealth)) now. You pay for what it has lost." : "Its armor is full.",
+                    m.landed && lost > 0.001)
             }
             add(.antiMechSuit, "ANTI-MECH SUIT", Suit.price,
                 s.kit.suit ? "You're wearing it." : "1.5x speed, 3x jump, double jump, grapple. Uzi, rocket pistol and a laser katana (Q). Runs on a battery.",
                 canBuySuit(s))
             if s.kit.suit {
                 let left = Int((s.suitGuns.battery * 100).rounded())
-                add(.suitCharge, "SUIT RECHARGE", Suit.chargePrice,
-                    canChargeSuit(s) ? "Its battery full again (\(left)% now). Sprinting, jumping and both guns run it down." : "Its battery is full.",
+                add(.suitCharge, "SUIT BATTERY", suitChargePrice(s),
+                    canChargeSuit(s) ? "Its battery full again (\(left)% now): you pay for what it has used. Running, jumping, both guns and its armor coming back use it." : "Its battery is full.",
                     canChargeSuit(s))
             }
-            let mine = ownMech(s) != nil || s.mechID != nil
-            // Every kind while they have none; while theirs stands, only its own kind.
-            let owned = ownMech(s)?.kind
-            if owned == nil || owned == .standard {
-                add(.mech, "MECH", Mech.price, mine ? "Yours is still standing." : "Walks, runs and crushes, its rotary cannon fitted; half armor. The rest after.", canBuyMech(s))
-            }
-            if owned == nil || owned == .anvil {
-                add(.anvil, Mech.Spec.anvil.name, Mech.Spec.anvil.price,
-                    mine ? "Yours is still standing." : "Heavy and slow, its plasma fists fitted: armor to spare. Half armor; rockets and the rest after.", canBuyMech(s))
-            }
-            if owned == nil || owned == .sylvara {
-                add(.sylvara, Mech.Spec.sylvara.name, Mech.Spec.sylvara.price,
-                    mine ? "Yours is still standing." : "Flies, then drops. A sniper that charges 2 s behind a laser: a 5-yard blast. Fragile; bought whole, no upgrades.",
-                    canBuyMech(s))
-            }
+            // Every kind, always: another while theirs still stands, which stays where it is.
+            let again = ownMech(s) != nil ? "Another, dropped here: yours stays where it stands. " : ""
+            add(.mech, "MECH", Mech.price, again + "Walks, runs and crushes, its rotary cannon fitted; half armor. The rest after.", canBuyMech(s))
+            add(.anvil, Mech.Spec.anvil.name, Mech.Spec.anvil.price,
+                again + "Heavy and slow, its plasma fists fitted: armor to spare. Half armor; rockets and the rest after.", canBuyMech(s))
+            add(.sylvara, Mech.Spec.sylvara.name, Mech.Spec.sylvara.price,
+                again + "Flies, then drops. A sniper that charges 2 s behind a laser: a 5-yard blast. Fragile; bought whole, no upgrades.",
+                canBuyMech(s))
             let rockets = s.kit.ammo[AmmoType.rocket.rawValue]
             add(.rocketLauncher, "ROCKET LAUNCHER", WeaponDef.rocketLauncher.price,
                 s.launcher == .rocketLauncher ? "You have one." : "Locks onto a mech, sights up. Comes with 3 rockets. Carried as well as your guns.",
@@ -262,6 +317,9 @@ extension Game {
                 s.launcher == .grenadeLauncher ? "You have one." : "Fires the frags you carry. Carried as well as your guns.",
                 s.launcher != .grenadeLauncher && !s.kit.suit)
         }
+        add(.mobileStation, "MOBILE BUY STATION", RoyaleShopItem.mobileStationPrice,
+            s.kit.mobileStation ? "You're carrying one. Press Buy away from a station to plant it." : "Folds up to carry, one at a time. Press Buy away from a station to plant it: a station for anyone, to the end.",
+            !s.kit.mobileStation)
         if let g = gun {
             let a = AmmoType.of(g)
             add(.ammo, "\(a.loot.name.uppercased())", RoyaleShopItem.ammoPrice, "A box of rounds for the gun in hand.", s.kit.ammo[a.rawValue] < a.carryMax)
@@ -292,6 +350,14 @@ extension Game {
             wearSuit(s)
         case .suitCharge:
             s.suitGuns.battery = 1
+        case .mechBattery:
+            guard let m = batteryMech(s), m.landed else { return false }
+            m.health = m.maxHealth
+        case .mobileStation:
+            guard !s.kit.mobileStation else { return false }
+            s.kit.mobileStation = true
+        case .plantStation:
+            return false
         case .rocketLauncher, .grenadeLauncher:
             let kind: WeaponKind = row.item == .rocketLauncher ? .rocketLauncher : .grenadeLauncher
             // It goes in the launcher's own slot: the one it takes the place of, if any, goes down at their feet (a rocket
@@ -314,7 +380,7 @@ extension Game {
             m.sight = .sniper
             fitMods(s, slot: 0, m)
         case .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch:
-            guard let f = row.item.mechFeature, let m = ownMech(s), m.kind == row.item.mechKind, !m.features.contains(f) else { return false }
+            guard let f = row.item.mechFeature, let m = upgradeMech(s), m.kind == row.item.mechKind, !m.features.contains(f) else { return false }
             m.features.insert(f)
             // The other half of its armour goes on whole.
             if f == .armor { m.health += m.spec.maxHealth - m.spec.baseHealth }
@@ -349,12 +415,15 @@ struct RoyaleShopRow {
 struct BuyStation {
     var pos: float3
     var yaw: Float
+    /// Who planted it, for a mobile one (`Game.plantStation`); -1 for the map's own.
+    var owner = -1
+    var planted: Bool { owner >= 0 }
 
     /// Whether its model has been made (`Tools/build_buy_station.py`).
     static let drawn = FileManager.default.fileExists(atPath: AssetPath.root.appendingPathComponent("models/buy_station/buy_station.gltf").path)
 
-    /// Its frame: the middle of its base, its screen facing +Z.
-    var frame: float4x4 { float4x4(translation: pos) * float4x4(rotationY: yaw) }
+    /// Its frame: the middle of its base, its screen facing +Z. A mobile one stands a little smaller.
+    var frame: float4x4 { float4x4(translation: pos) * float4x4(rotationY: yaw) * (planted ? float4x4(scale: float3(repeating: 0.85)) : .identity) }
 
     /// Its collision, in its own frame: the boxes `Assets/models/buy_station.json` gives (cabinet, console, hood, mast,
     /// sign, crates), or the cabinet alone without it.

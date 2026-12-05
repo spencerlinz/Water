@@ -312,7 +312,7 @@ enum KatanaTest {
         step(Katana.drawTime + 0.05)
 
         // The suit's own shield: four bars, full; a blow takes shield before health; once it is gone health takes it;
-        // nothing comes back for 20 s unhurt, then the shield fills by itself and health doesn't.
+        // nothing comes back for 10 s unhurt, then the armor fills by itself, a bar a second, and health doesn't.
         reset()
         p.armor = 0
         p.suitGuns = SuitGuns()
@@ -329,11 +329,22 @@ enum KatanaTest {
         g.applyDamage(p, from: enemy, weapon: sidearm, zone: 1, distance: 5, dir: float3(0, 0, 1))
         let hurt = p.health
         check("suit shield: once it is gone, health takes it", p.suitGuns.shield == 0 && hurt < 100 && p.alive, String(format: "health %.0f", hurt))
-        step(19)
-        check("suit shield: nothing comes back for 20 s", p.suitGuns.shield == 0 && p.health == hurt, String(format: "shield %.0f", p.suitGuns.shield))
-        step(3.5)
-        check("suit shield: then it fills by itself, and health doesn't", p.suitGuns.shield == Suit.shieldMax && p.health == hurt,
-              String(format: "shield %.0f, health %.0f", p.suitGuns.shield, p.health))
+        step(9)
+        check("suit armor: nothing comes back for 10 s", p.suitGuns.shield == 0 && p.health == hurt, String(format: "shield %.0f", p.suitGuns.shield))
+        let charged = p.suitGuns.battery
+        step(2.6)
+        let half = p.suitGuns.shield
+        step(2.6)   // (four bars take 4 s; a little over, so a frame either way doesn't matter)
+        check("suit armor: then its four bars come back by themselves, a bar a second, and health doesn't", half > 25 && half < 75
+              && p.suitGuns.shield == Suit.shieldMax && p.health == hurt, String(format: "%.0f after 1.6 s, then %.0f; health %.0f", half, p.suitGuns.shield, p.health))
+        check("suit armor: coming back runs the battery down", abs((charged - p.suitGuns.battery) - Suit.shieldBatteryCost) < 0.01,
+              String(format: "%.3f of it", charged - p.suitGuns.battery))
+        p.suitGuns.shield = 30
+        p.suitGuns.battery = 0
+        p.suitGuns.shieldWait = 0
+        step(2)
+        check("suit armor: flat, it doesn't come back", p.suitGuns.shield == 30, String(format: "shield %.0f", p.suitGuns.shield))
+        p.suitGuns.battery = 1
         p.health = 100
     }
 }

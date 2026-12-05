@@ -789,12 +789,14 @@ extension HUD {
 
     /// Each frame: the hits on the pilot's mech, from its armour dropping (the same on a host and a client), each kept a
     /// few seconds by where it came from (hits from much the same way are one mark, renewed); a blow on the hull heard
-    /// in the cockpit; and the lock tone while a rocket locks on, faster as it closes, steady once locked.
+    /// in the cockpit, as hard as it struck; the lock tone while a rocket locks on, faster as it closes, steady once
+    /// locked; and a short tone now and then while an enemy SYLVARA's laser is on it.
     private func watchMechHits(_ p: Soldier, dt: Float) {
         for i in mechHits.indices { mechHits[i].age += dt }
         mechHits.removeAll { $0.age > HUD.mechHitLife }
         mechHitToneT -= dt
         lockToneT -= dt
+        targetedToneT -= dt
         guard p.alive, let m = game.mech(piloting: p) else {
             mechHitWatch = nil
             return
@@ -809,10 +811,20 @@ extension HUD {
                 mechHits.append((from, 0))
                 if mechHits.count > 6 { mechHits.removeFirst() }
             }
-            if mechHitToneT <= 0 {
-                game.onSound?(.mechHit(low: m.health < m.maxHealth * 0.35))
+            // A heavy blow is heard even straight after a lighter one.
+            let damage = w.health - m.health
+            if mechHitToneT <= 0 || damage >= 300 {
+                game.onSound?(.mechHit(damage: damage, low: m.health < m.maxHealth * 0.35))
                 mechHitToneT = 0.22
             }
+        }
+        if sylvaraLaser(on: m) != nil {
+            if targetedToneT <= 0 {
+                game.onSound?(.mechTargeted)
+                targetedToneT = 0.9
+            }
+        } else {
+            targetedToneT = 0
         }
         if let lock = rocketLock(on: m), lockToneT <= 0 {
             game.onSound?(.lockTone(locked: lock.locked))

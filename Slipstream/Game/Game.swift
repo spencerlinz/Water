@@ -87,8 +87,23 @@ enum GameSound {
     case announce(AnnouncerLine)
     /// In the cockpit (`HUDRoyale.watchMechHits`): the pilot's mech hit, with an alarm under it when its armour is low;
     /// and a rocket locking onto it, faster once locked.
-    case mechHit(low: Bool)
+    /// `damage` is how much armour the blow took (a round, a rocket, a sword), for how hard it sounds.
+    case mechHit(damage: Float, low: Bool)
     case lockTone(locked: Bool)
+    /// An enemy SYLVARA's laser on the pilot's mech (`HUDRoyale.watchMechHits`).
+    case mechTargeted
+    /// A mech's foot coming down (`MechSounds.swift`): which foot (0 or 1), and how hard (about 0.5 walking, 1
+    /// running); and coming down to the ground from a height (0 to 1 by how hard).
+    case mechStep(float3, kind: Mech.Kind, foot: Int, strength: Float, own: Bool)
+    case mechLand(float3, kind: Mech.Kind, strength: Float, own: Bool)
+    /// A mech's rocket leaving its pod (`Mech.fireRocket`).
+    case mechRocket(float3, own: Bool)
+    /// A sword stroke or a punch starting, and landing (`Mech.swordStrike`, `MechAnvil.presentPunch`).
+    case mechSwing(float3, own: Bool)
+    case mechStrike(float3, punch: Bool, own: Bool)
+    /// The player climbing into a mech (its hatch and its power coming up), and out (powering down).
+    case mechBoard(Mech.Kind)
+    case mechLeave(Mech.Kind)
 }
 
 enum NetRole {

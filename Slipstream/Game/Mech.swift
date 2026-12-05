@@ -207,7 +207,7 @@ final class Mech {
     static let cockpit = float3(0, 1.45, -0.55) * size
 
     // The cannon.
-    static let gunInterval: Float = 1 / 15
+    static let gunInterval: Float = 1 / 12
     static let gunDamage: Float = 15
     static let gunHead: Float = 1.3
     static let gunVsMech: Float = 60
@@ -337,6 +337,8 @@ final class Mech {
     var wasUp = false
     var lastY: Float?
     var sink: Float = 0
+    /// What it last made heard (`MechSounds.swift`).
+    var heard = MechHeard()
 
     init(id: Int, owner: Int, squad: Int, at p: float3, yaw: Float, kind: Kind = .standard) {
         self.id = id
@@ -723,7 +725,7 @@ extension Game {
         s.reloadT = 0
         s.grenadeInHand = 0
         s.kit.using = nil
-        if s === player { onSound?(.pickup) }
+        if s === player { onSound?(.mechBoard(m.kind)) }
     }
 
     /// Gets out, beside it, or thrown up and clear when it is wrecked.
@@ -731,6 +733,7 @@ extension Game {
         m.pilot = nil
         m.firing = false
         s.mechID = nil
+        if s === player && !ejected { onSound?(.mechLeave(m.kind)) }
         // Out of SYLVARA's scope too: still scoped, they would be aiming down their own sights on foot, and no sprint.
         s.scoped = false
         let p = pose(of: m)
@@ -809,6 +812,7 @@ extension Game {
                 if m.landed { mechLanded(m) }
                 continue
             }
+            mechFootfalls(m, strideBefore: m.heard.stride)
             // Left standing empty, it settles, down onto whatever is left if what it stood on was blown away.
             if m.pilot == nil {
                 m.vel.x *= exp(-dt * 6)
@@ -854,6 +858,7 @@ extension Game {
         if crushCars(landing: m) { m.pos.y = mechGround(m.pos + float3(0, 3, 0)) }
         effects.addGrenadeBlast(at: m.pos + float3(0, 0.3, 0))
         onSound?(.explosion(m.pos))
+        onSound?(.mechLand(m.pos, kind: m.kind, strength: 1, own: false))
         if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - m.pos) / 30)) }
         for s in soldiers where s.alive && !s.kit.aboard && s.mechID == nil {
             if length(float2(s.pos.x - m.pos.x, s.pos.z - m.pos.z)) < m.spec.radius + 0.6 && abs(s.pos.y - m.pos.y) < 4 {
@@ -982,7 +987,7 @@ extension Game {
         if (cmd.drop || cmd.selectSlot != nil || cmd.melee) && ready && m.features.contains(.sword) && m.swingT <= 0 && m.swingCool <= 0 {
             m.swingT = dt
             if m.isAnvil { m.punchSide = 1 - m.punchSide }
-            onSound?(.move(.mantle, m.pos, own: s === player))
+            onSound?(.mechSwing(m.pos + float3(0, m.spec.hipHeight, 0), own: s === player))
         } else if m.swingT > 0 {
             let before = m.swingT
             m.swingT += dt
@@ -999,12 +1004,15 @@ extension Game {
     /// The first mech's cannon and rocket pod, for its pilot's input.
     private func mechGuns(_ s: Soldier, _ m: Mech, cmd: UserCmd, pose p: Mech.Pose, ready: Bool, dt: Float) {
         // The cannon spins up while the trigger is held and fires once it is up to speed, until it is too hot.
+        let wasShooting = m.firing && m.spin >= 1 && !m.overheated
         m.firing = cmd.fire && ready && m.features.contains(.cannon)
         m.spin = m.firing ? Swift.min(1, m.spin + dt / Mech.spinUp) : Swift.max(0, m.spin - dt / (Mech.spinUp * 2))
         m.barrels += m.spin * dt * 40
-        m.gunCool = Swift.max(0, m.gunCool - dt)
         if m.firing && m.spin >= 1 && !m.overheated {
-            while m.gunCool <= 0 {
+            // What is left over carries to the next round, so they come evenly at any frame rate (a hair's float error
+            // isn't a frame's wait); a burst starts afresh.
+            m.gunCool = wasShooting ? m.gunCool - dt : Swift.max(0, m.gunCool - dt)
+            while m.gunCool <= 1e-4 {
                 m.gunCool += Mech.gunInterval
                 fireMechGun(s, m, p)
                 m.heat += Mech.heatPerShot
@@ -1015,7 +1023,7 @@ extension Game {
             }
         } else {
             cool(m, dt)
-            m.gunCool = Swift.max(m.gunCool, 0)
+            m.gunCool = Swift.max(0, m.gunCool - dt)
         }
         // A salvo of rockets on the grenade key or the sights key, a rocket at a time.
         if (cmd.grenade || cmd.scopeToggle) && ready && m.features.contains(.rockets) && m.rocketCool <= 0 && m.salvoLeft == 0 {
@@ -1039,7 +1047,7 @@ extension Game {
         var tip = m.blade(pose(of: m)).tip
         tip.y = Swift.max(tip.y, mechGround(tip) + 1)
         effects.addGrenadeBlast(at: tip)
-        onSound?(.explosion(tip))
+        onSound?(.mechStrike(tip, punch: false, own: s === player))
         if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - tip) / 40) * 0.6) }
         meleeStrike(s, m, reach: Mech.swordReach, arc: Mech.swordArc, soldierDamage: Mech.swordDamage, mechDamage: Mech.swordVsMech, weapon: "Mech sword")
         onNetEvent?(.grenadeBlast(id: UInt16.max, pos: tip, flash: false))
@@ -1092,6 +1100,8 @@ extension Game {
 
     /// Moves it by its velocity: up steps lower than `step`, down to the ground, sliding along walls.
     private func moveMech(_ m: Mech, dt: Float) {
+        let fall = m.vel.y
+        defer { mechTouchdown(m, fall: fall) }
         let r = m.spec.radius
         func blocked(_ p: float3) -> Bool { mechBlocked(p, m.spec) }
         func ground(_ p: float3) -> Float { mechGround(p) }
@@ -1308,7 +1318,7 @@ extension Game {
         let side = normalize(cross(dir, float3(0, 1, 0)))
         dir = normalize(dir + side * randf(-0.02, 0.02) + float3(0, randf(-0.01, 0.015), 0))
         projectiles.append(Projectile(pos: muzzle, vel: dir * Mech.rocketSpeed, shooter: s.id, mech: m.id))
-        onSound?(.grenadePin)
+        onSound?(.mechRocket(muzzle, own: s === player))
         onNetEvent?(.rocket(kind: 0, pos: muzzle, vel: dir * Mech.rocketSpeed, target: 255))
     }
 

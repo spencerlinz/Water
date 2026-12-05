@@ -299,13 +299,11 @@ extension Game {
         m.hoverK += ((m.aloft && m.hover ? 1 : 0) - m.hoverK) * Swift.min(1, dt * 4)
         m.flap += dt * (m.thrust ? 6 : 2.2)
         if m.flap > 1000 { m.flap -= 2 * .pi * 159 }
-        // Never oftener than `jetEvery`, however often Jump is pressed and let go.
+        // The jets' roar while they hold it up is a loop of its own, following its thrust and fuel
+        // (`Game.mechAmbience`); only their lighting is heard from here.
         m.jetT = Swift.max(0, m.jetT - dt)
-        if m.aloft && m.thrust && m.jetT <= 0 {
-            m.jetT = Mech.jetEvery
-            onSound?(.sylvaraJet(m.shownPos + float3(0, m.spec.hipHeight, 0), own: m.pilot != nil && m.pilot == player?.id, burst: false))
-        }
-        // Coming down onto the ground, its knees give, as every mech's do (`Game.noteLanding`, `landingDip`).
+        // Coming down onto the ground, its knees give, as every mech's do (`Game.noteLanding`, `landingDip`); its held
+        // jets are a loop the audio follows (`setMechAmbience`), not a sound played here.
         m.laserEnd = m.chargeT > 0 && m.landed ? sylvaraTrace(m, pose(of: m)).point : nil
     }
 

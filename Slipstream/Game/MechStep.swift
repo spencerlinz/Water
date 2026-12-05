@@ -373,6 +373,10 @@ extension Game {
         if m.wasUp && !up && m.sink > Mech.landSink {
             m.landK = 0.3 + 0.7 * saturate((m.sink - 2) / 12)
             m.landT = 0
+            // SYLVARA is heard landing here, on every Mac; the others from `mechTouchdown` and `mechClientSounds`.
+            if m.isSylvara && !replayingPrediction {
+                onSound?(.mechLand(m.shownPos, kind: m.kind, strength: m.landK, own: pilotedByPlayer(m)))
+            }
             if world.waterLevel(m.pos.x, m.pos.z).map({ $0 < g - 0.1 }) ?? true {
                 // Only to be seen: the random numbers a headless run is seeded with are left as they were, so a landing
                 // doesn't reshuffle everything after it there.

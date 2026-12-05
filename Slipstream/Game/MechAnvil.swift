@@ -338,8 +338,8 @@ extension Game {
     func presentPunch(at p: float3, mech m: Mech?) {
         let dir = m.map { float3(-sin($0.yaw), 0, -cos($0.yaw)) } ?? float3(0, 0, -1)
         effects.addPunch(at: p, dir: dir)
-        onSound?(.impact(p, metal: true))
-        onSound?(.explosion(p))
+        let own = m.map { $0.pilot != nil && $0.pilot == player?.id } ?? false
+        onSound?(.mechStrike(p, punch: true, own: own))
         if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - p) / 40) * 0.7) }
     }
 }

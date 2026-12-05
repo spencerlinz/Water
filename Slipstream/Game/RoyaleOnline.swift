@@ -305,6 +305,8 @@ extension Game {
                 if m.rollT > 0 && !own { m.rollT = m.rollT + dt < Mech.rollTime ? m.rollT + dt : 0 }
                 sylvaraEffects(m, dt: dt)
             }
+            mechFootfalls(m, strideBefore: m.heard.stride)
+            mechClientSounds(m, own: own)
         }
         // What is in the air here is only to be seen: the host decides where it goes off.
         projectiles = projectiles.compactMap { r in

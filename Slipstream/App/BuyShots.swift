@@ -112,6 +112,15 @@ enum BuyShots {
                 center.state.part = .sight
                 snap("gunsmith_sidearm", pointing: "option SIGHT \(Sight.redDot.rawValue)")
                 snap("gunsmith_sidearm_digital", pointing: "option SIGHT \(Sight.digital.rawValue)")
+                // A FAL and then the marksman rifle in hand: the digital scope among their sights.
+                for (kind, label) in [(WeaponKind.fal, "fal"), (.marksman, "marksman")] {
+                    p.give(kind, draw: true)
+                    p.mods[0] = GunMods()
+                    center.state.slot = 0
+                    center.state.part = .sight
+                    center.mouse = float2(-1, -1)
+                    snap("gunsmith_\(label)_digitalScope", pointing: "option SIGHT \(Sight.digitalScope.rawValue)")
+                }
             }
         }
     }

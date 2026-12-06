@@ -15,7 +15,7 @@ struct CaptureArea {
 }
 
 /// What a soldier carries in a territory match. Nobody buys anything: they pick one of these, any of the four at any
-/// time, and for the rifleman and the sniper which of two guns they take it with.
+/// time, and for the rifleman and the sniper which of their guns they take it with.
 enum SoldierClass: Int, CaseIterable {
     case rifleman, submachineGunner, machineGunner, sniper
 
@@ -34,7 +34,7 @@ enum SoldierClass: Int, CaseIterable {
         case .rifleman: return [.rifle, .carbine]
         case .submachineGunner: return [.smg]
         case .machineGunner: return [.machineGun]
-        case .sniper: return [.fal, .marksman]
+        case .sniper: return [.fal, .marksman, .fifty]
         }
     }
 
@@ -63,6 +63,7 @@ enum SoldierClass: Int, CaseIterable {
         case .carbine: short = "M4"
         case .fal: short = "FAL"
         case .marksman: short = "M62"
+        case .fifty: short = ".50"
         default: short = WeaponDef.def(gun).name
         }
         return c.title + " · " + short
@@ -77,6 +78,7 @@ enum SoldierClass: Int, CaseIterable {
             return "M249, light to start: a \(WeaponDef.machineGun.magazine)-round belt. Upgrades bring it to the full \(Game.fullBelt), and \(Int(Game.fullMachineGunDamage)) a hit."
         case .fal: return "FN FAL: semi-automatic 7.62, two body shots. Takes the 6x scope at the gunsmith."
         case .marksman: return "M62 bolt-action, scoped: one body shot kills."
+        case .fifty: return "AM-50 .50 cal: one hit kills, anywhere. Twelve rounds a life, loaded one at a time."
         default: return WeaponDef.def(gun).name
         }
     }
@@ -154,6 +156,8 @@ extension Game {
     /// with; for the submachine gun it adds a third, so a fully upgraded one holds seventy.
     static func magazine(of gun: WeaponKind, level: Int) -> Int {
         let size = WeaponDef.def(gun).magazine
+        // The .50's twelve rounds stay twelve.
+        if gun.ownRounds { return size }
         if gun == .machineGun { return size + (fullBelt - size) * Swift.min(level, SoldierClass.upgrades.count) / SoldierClass.upgrades.count }
         guard level > 0 else { return size }
         return size + Swift.max(1, gun == .smg ? size * level / 3 : size * level / 10)
@@ -193,7 +197,7 @@ extension Game {
 
     /// A kill hands the killer another magazine for their main gun, up to twice what they set out with.
     func resupply(_ s: Soldier) {
-        guard s.alive, let gun = s.primary, let c = classOfPrimary(s) else { return }
+        guard s.alive, let gun = s.primary, !gun.ownRounds, let c = classOfPrimary(s) else { return }
         let most = 2 * Game.reserve(of: gun, level: s.classLevel[c.rawValue])
         s.reserve[0] = Swift.min(s.reserve[0] + s.magazineSize(of: 0), Swift.max(most, s.reserve[0]))
     }
@@ -242,7 +246,7 @@ extension Game {
             if !canUpgrade(s) || Int.random(in: 0..<4) == 0 {
                 let others = SoldierClass.allCases.filter { $0 != s.wantedClass && s.classLevel[$0.rawValue] < SoldierClass.upgrades.count }
                 guard let c = others.randomElement() else { break }
-                s.wantedGun = c.guns.randomElement()
+                s.wantedGun = Game.botGun(for: c)
             }
             guard canUpgrade(s) else { break }
             spendAdvance(s)
@@ -250,7 +254,7 @@ extension Game {
         }
     }
 
-    /// A choice: 1 to 6 a class and its gun (`SoldierClass.choices`), any of them at any time; 7 the next upgrade for
+    /// A choice: 1 to 7 a class and its gun (`SoldierClass.choices`), any of them at any time; 8 the next upgrade for
     /// the class they are set to be; 11 and up the area to come back in (11 the first), 10 wherever is nearest the fighting.
     func chooseInTerritory(_ item: Int, for p: Soldier) -> Bool {
         if role == .client {
@@ -293,6 +297,12 @@ extension Game {
         case 14..<17: c = .sniper
         default: c = .machineGunner
         }
+        return Game.botGun(for: c)
+    }
+
+    /// Which of a class's guns a bot takes it with: any, but a sniper only one time in five the .50.
+    static func botGun(for c: SoldierClass) -> WeaponKind {
+        if c == .sniper { return Int.random(in: 0..<5) == 0 ? .fifty : [.fal, .marksman].randomElement()! }
         return c.guns.randomElement()!
     }
 

@@ -646,6 +646,8 @@ final class BotBrain {
                 cmd.fire = burstOn && me.cooldown <= 0 && !me.triggerHeld
                 // The FAL at range: a shot, then wait for the muzzle to settle, rather than spraying its heat wide.
                 if w.kind == .fal && dist > 18 && me.heat > 0.006 { cmd.fire = false }
+                // The .50's rounds are few and never more: past arm's length, only through the scope once it is up.
+                if w.kind == .fifty && dist > 8 && !(me.scoped && me.adsT >= 1) { cmd.fire = false }
             } else {
                 cmd.fire = burstOn
             }
@@ -669,9 +671,10 @@ final class BotBrain {
             }
         }
         let right = float2(cos(aimYaw), -sin(aimYaw))
-        if w.kind == .marksman || dist > 28 {
+        let boltGun = w.kind == .marksman || w.kind == .fifty
+        if boltGun || dist > 28 {
             if me.health < 40 && Int(g.time) % 3 == 0 { desiredMove = right * strafe * 0.8 }
-            if dist > 28 && w.kind != .marksman { cmd.crouch = Int(g.time * 0.7 + Float(me.id)) % 2 == 0 }
+            if dist > 28 && !boltGun { cmd.crouch = Int(g.time * 0.7 + Float(me.id)) % 2 == 0 }
         } else {
             desiredMove = right * strafe * (burstOn ? skillAim.moveWhileFiring : 1)
         }
@@ -685,6 +688,7 @@ final class BotBrain {
             let range: Float
             switch me.kit.suit ? (t.mechID != nil ? WeaponKind.marksman : .smg) : w.kind {
             case .marksman: range = 160
+            case .fifty: range = 220
             case .fal: range = me.sight.isScope ? 140 : 110
             case .rifle, .carbine, .machineGun: range = 75
             case .smg: range = 38

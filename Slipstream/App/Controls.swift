@@ -14,12 +14,19 @@ enum GameAction: String, CaseIterable, Codable {
     case melee
     /// The knife taken in hand, the guns put away: the trigger cuts with it (`Knife.swift`).
     case knife
-    /// The rocket or grenade launcher, carried as well as the main gun and the sidearm (`Launchers.swift`). A controller
-    /// has no button for it: the main gun's, pressed with the main gun already in hand, takes it.
+    /// The rocket or grenade launcher, carried as well as the main gun and the sidearm (`Launchers.swift`). On a
+    /// controller, holding Y.
     case launcher
     /// A smoke grenade taken in hand, and one thrown at once (`Smoke.swift`). The flashbang's key throws one too when
     /// there is no flashbang, and the frag's when there is neither.
     case smokeSlot, smoke
+    /// The inventory (a battle royale's and zombie mode's). Until it has a screen of its own it does what Buy does:
+    /// the shop at a station, the mobile station planted, the buy menu or class list in a team match.
+    case inventory
+    /// The selected heal used, and the next heal chosen (a royale's and zombie mode's).
+    case healUse, healCycle
+    /// The explosive slot: a tap takes it in hand (frag, then flashbang, then smoke); held, a wheel to choose from.
+    case explosive
 
     var title: String {
         switch self {
@@ -53,8 +60,29 @@ enum GameAction: String, CaseIterable, Codable {
         case .melee: return "Knife (quick melee)"
         case .knife: return "Knife in hand"
         case .launcher: return "Rocket or grenade launcher"
+        case .inventory: return "Inventory"
+        case .healUse: return "Use the selected heal"
+        case .healCycle: return "Next heal"
+        case .explosive: return "Explosive (hold: wheel)"
         }
     }
+
+    /// Movement is on the left stick and typing on the keyboard: these have no place on a controller's list.
+    var onController: Bool {
+        switch self {
+        case .forward, .back, .left, .right, .chat: return false
+        default: return true
+        }
+    }
+}
+
+/// How long a controller button is held before its hold counts (`InputCode.padHold`), and how long when choosing a
+/// binding (so a tap isn't taken for a hold); and how soon after a tap a second one makes a double tap
+/// (`InputCode.padDouble`).
+enum ControllerHolds {
+    static let time: Float = 0.25
+    static let captureTime: Float = 0.45
+    static let doubleTap: Float = 0.3
 }
 
 enum PadButton: Int, CaseIterable {
@@ -66,12 +94,25 @@ enum PadButton: Int, CaseIterable {
 enum InputCode {
     static func mouse(_ button: Int) -> Int { 1000 + button }
     static func pad(_ button: PadButton) -> Int { 2000 + button.rawValue }
+    /// A controller button held down (`ControllerHolds`): the same button's tap is then only a tap.
+    static func padHold(_ button: PadButton) -> Int { 2100 + button.rawValue }
+    /// A controller button tapped twice quickly (`ControllerHolds.doubleTap`): the first tap still does what a tap
+    /// does, and the second does this instead.
+    static func padDouble(_ button: PadButton) -> Int { 2200 + button.rawValue }
     static func isPad(_ code: Int) -> Bool { code >= 2000 }
+    static func isPadHold(_ code: Int) -> Bool { code >= 2100 && code < 2200 }
+    static func isPadDouble(_ code: Int) -> Bool { code >= 2200 }
+    /// The button behind a controller code, tapped, held or tapped twice.
+    static func padButton(_ code: Int) -> PadButton? {
+        code >= 2000 ? PadButton(rawValue: (code - 2000) % 100) : nil
+    }
 
     static func label(_ code: Int) -> String {
         if code < 0 { return "-" }
         if code >= 2000 {
-            guard let b = PadButton(rawValue: code - 2000) else { return "?" }
+            guard let b = padButton(code) else { return "?" }
+            if isPadHold(code) { return "Hold " + label(pad(b)) }
+            if isPadDouble(code) { return "Double-tap " + label(pad(b)) }
             switch b {
             case .a: return "A"
             case .b: return "B"
@@ -120,12 +161,57 @@ enum InputCode {
     ]
 }
 
-/// The player's controls and controller feel, saved between launches.
+/// Which hands a match is played with. Chosen in the lobby before each match; for the match, only that one plays
+/// (`GameView.matchInput`). Menus take both.
+enum InputDevice: Int, Codable, CaseIterable {
+    case keyboardMouse = 0, controller = 1
+
+    var title: String { self == .controller ? "CONTROLLER" : "KEYBOARD & MOUSE" }
+    /// A few letters for the lobby's list of who is playing.
+    var tag: String { self == .controller ? "CONTROLLER" : "MOUSE" }
+}
+
+/// How hard the right stick turns the view for how far it is pushed, past its dead zone.
+enum StickCurve: Int, CaseIterable, Codable {
+    /// A small floor, then a gentle curve: fine aim near the middle, full speed well before the edge.
+    case standard = 0
+    /// Straight in proportion to the push.
+    case linear = 1
+    /// Slow over most of the travel, fast only near the edge: for small corrections at range.
+    case precise = 2
+
+    var title: String {
+        switch self {
+        case .standard: return "STANDARD"
+        case .linear: return "LINEAR"
+        case .precise: return "PRECISE"
+        }
+    }
+
+    /// Share of full speed for a push `m` from 0 (just past the dead zone) to 1 (all the way over).
+    func speed(_ m: Float) -> Float {
+        guard m > 0 else { return 0 }
+        switch self {
+        case .standard: return lookFloor + (1 - lookFloor) * pow(m, 1.4)
+        case .linear: return lookFloor + (1 - lookFloor) * m
+        case .precise: return 0.03 + 0.97 * pow(m, 2.2)
+        }
+    }
+}
+
+/// The player's controls and controller feel, saved between launches. Everything added after the first version is
+/// optional, so settings saved before it still load (and take its default).
 struct ControlSettings: Codable, Equatable {
     var keyboard: [String: Int] = ControlSettings.defaultKeyboard
     var pad: [String: Int] = ControlSettings.defaultPad
-    /// Right-stick speed multiplier.
+    /// Right-stick speed at the hip, as a multiplier.
     var padSensitivity: Float = 1
+    /// Right-stick speed when aimed, through any sight or scope, on the same scale; nil is the same as the hip's. Aimed,
+    /// the turn is also slowed by just as much as the view is brought in, so a 6x scope moves the picture as the hip does.
+    var padAdsSensitivityValue: Float?
+    var padAdsSensitivity: Float { padAdsSensitivityValue ?? padSensitivity }
+    /// Mouse turn when aimed, in radians a point like the hip's (`GameView.sensitivity`); nil is the same as the hip's.
+    var mouseAdsSensitivityValue: Float?
     /// How much faster the view turns with the stick held right over, on top of the base speed: 0.8 is nearly
     /// twice as fast. Optional so that settings saved before it existed still load.
     var padBoost: Float?
@@ -144,6 +230,22 @@ struct ControlSettings: Codable, Equatable {
     /// over toggle sprint.
     var autoSprintOn: Bool?
     var autoSprint: Bool { autoSprintOn == true }
+    /// The sticks' dead zones, as a share of their travel: how far each is pushed before it counts.
+    var moveDeadZoneValue: Float?
+    var lookDeadZoneValue: Float?
+    var moveDeadZone: Float { moveDeadZoneValue ?? 0.14 }
+    var lookDeadZone: Float { lookDeadZoneValue ?? 0.08 }
+    static let deadZoneRange: ClosedRange<Float> = 0.02...0.3
+    var stickCurveValue: Int?
+    var stickCurve: StickCurve { StickCurve(rawValue: stickCurveValue ?? 0) ?? .standard }
+    /// Controller vibration: 0 off, 1 low, 2 normal, 3 strong.
+    var vibrationLevelValue: Int?
+    var vibrationLevel: Int { Swift.min(Swift.max(vibrationLevelValue ?? 2, 0), 3) }
+    var vibrationStrength: Float { [0, 0.45, 0.8, 1.15][vibrationLevel] }
+    /// What the last match was played with: the lobby offers it first next time.
+    var playWithValue: Int?
+    var playWith: InputDevice? { playWithValue.flatMap(InputDevice.init(rawValue:)) }
+    static let padSensitivityRange: ClosedRange<Float> = 0.3...2.5
 
     static let defaultKeyboard: [String: Int] = [
         "forward": kVK_ANSI_W, "back": kVK_ANSI_S, "left": kVK_ANSI_A, "right": kVK_ANSI_D,
@@ -159,10 +261,27 @@ struct ControlSettings: Codable, Equatable {
         // A smoke in hand on 6 (a heal in a royale: there 4 pressed again takes it, or X throws one at once), and thrown at
         // once on a mouse's side button.
         "smokeSlot": kVK_ANSI_6, "smoke": InputCode.mouse(3),
+        // The inventory's: I, and a heal used, the next heal and the explosive on keys nothing else has.
+        "inventory": kVK_ANSI_I, "healUse": kVK_ANSI_K, "healCycle": kVK_ANSI_L, "explosive": kVK_ANSI_J,
     ]
 
-    /// Movement and aim are on the sticks, so the movement actions have no controller button by default.
+    /// Movement and aim are on the sticks, so the movement actions have no controller button by default. A button
+    /// can carry one action tapped, another held (`InputCode.padHold`) and a third tapped twice (`InputCode.padDouble`).
+    /// The d-pad's down, left and right and the View button are the inventory's: the selected heal, the next heal, the
+    /// explosive (held: its wheel) and the inventory itself (held: the scoreboard).
     static let defaultPad: [String: Int] = [
+        "jump": InputCode.pad(.a), "crouch": InputCode.pad(.b), "walk": InputCode.pad(.leftStick),
+        "fire": InputCode.pad(.rightTrigger), "scope": InputCode.pad(.leftTrigger), "reload": InputCode.pad(.x), "use": InputCode.pad(.rightBumper),
+        "drop": InputCode.padHold(.x), "grenade": InputCode.pad(.rightStick),
+        // Y the weapons: tapped, the other gun; tapped twice, the knife; held, the launcher.
+        "swap": InputCode.pad(.y), "knife": InputCode.padDouble(.y), "launcher": InputCode.padHold(.y),
+        "ping": InputCode.pad(.dpadUp), "scores": InputCode.padHold(.view), "inventory": InputCode.pad(.view),
+        "healUse": InputCode.pad(.dpadDown), "healCycle": InputCode.pad(.dpadLeft), "explosive": InputCode.pad(.dpadRight),
+        "melee": InputCode.pad(.leftBumper),
+    ]
+
+    /// The controller's buttons as they came before layout 5, to tell a map nobody changed from one they chose.
+    static let layout4Pad: [String: Int] = [
         "jump": InputCode.pad(.a), "crouch": InputCode.pad(.b), "walk": InputCode.pad(.leftStick),
         "fire": InputCode.pad(.rightTrigger), "scope": InputCode.pad(.leftTrigger), "reload": InputCode.pad(.x), "use": InputCode.pad(.rightBumper),
         "drop": InputCode.pad(.dpadDown), "grenade": InputCode.pad(.rightStick), "swap": InputCode.pad(.y), "primary": InputCode.pad(.dpadLeft), "sidearm": InputCode.pad(.dpadRight),
@@ -182,9 +301,10 @@ struct ControlSettings: Codable, Equatable {
 
     /// Which arrangement of the number keys these settings were saved under. 2: 1 the sidearm, 2 the main gun, 3 a
     /// frag, 4 a flashbang. 3: V (LB) the knife, which changes the spectate view as well. 4: 1 the knife in hand, 2 the
-    /// main gun, 3 the sidearm, 4 a frag, 5 a flashbang.
+    /// main gun, 3 the sidearm, 4 a frag, 5 a flashbang. 5: the controller's d-pad and View button for the inventory,
+    /// ping on d-pad up, drop and the launcher on X and Y held.
     var layout: Int? = ControlSettings.currentLayout
-    static let currentLayout = 4
+    static let currentLayout = 5
 
     /// Settings saved when 1 was the main gun and 2 the sidearm, and never changed from that, take the new order.
     /// Anyone who chose their own keys keeps them.
@@ -213,6 +333,20 @@ struct ControlSettings: Codable, Equatable {
             keyboard["sidearm"] = kVK_ANSI_3
             keyboard["fragSlot"] = kVK_ANSI_4
             keyboard["flashSlot"] = kVK_ANSI_5
+        }
+        // The controller's map as it came: each button still where it was put goes where it is now (or nowhere, the
+        // main gun and the sidearm, which Y swaps between). Buttons the player moved are left alone, and nothing new
+        // takes one of theirs.
+        if (layout ?? 1) < 5 {
+            var moved = pad
+            for (action, old) in ControlSettings.layout4Pad where pad[action] == old {
+                moved[action] = nil
+            }
+            let theirs = Set(moved.values)
+            for (action, old) in ControlSettings.layout4Pad where pad[action] == old {
+                if let now = ControlSettings.defaultPad[action], !theirs.contains(now) { moved[action] = now }
+            }
+            pad = moved
         }
         layout = ControlSettings.currentLayout
     }

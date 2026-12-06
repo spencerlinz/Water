@@ -272,11 +272,12 @@ extension Game {
         add(.frag, "FRAG GRENADE", 200, "Carry \(Royale.fragCarry).", s.grenades < Royale.fragCarry)
         add(.smoke, "SMOKE GRENADE", 250, "Carry \(Royale.smokeCarry). A cloud nobody sees through for 15 s, but a digital sight does.",
             s.smokes < Royale.smokeCarry)
-        // Carrying a FAL: its scope.
+        // Carrying a FAL: its scope (not over the digital scope, which is as strong and dearer).
         if !s.kit.suit, s.primary == .fal {
-            let fitted = s.mods[0].sight == .sniper
+            let fitted = s.mods[0].sight.isScope
             add(.falScope, "FAL SNIPER SCOPE", Sight.sniper.price(on: .fal),
-                fitted ? "Your FAL has it." : "6x on a side mount, for your FAL. Goes where the gun goes.", !fitted)
+                fitted ? (s.mods[0].sight == .sniper ? "Your FAL has it." : "Your FAL has a digital scope.")
+                    : "6x on a side mount, for your FAL. Goes where the gun goes.", !fitted)
         }
         // In the suit its own guns are all there is: no gun in hand to buy for.
         let gun: WeaponKind? = s.kit.suit ? nil : s.ammoGun
@@ -324,7 +325,9 @@ extension Game {
         add(.mobileStation, "MOBILE BUY STATION", RoyaleShopItem.mobileStationPrice,
             s.kit.mobileStation ? "You're carrying one. Press Buy away from a station to plant it." : "Folds up to carry, one at a time. Press Buy away from a station to plant it: a station for anyone, to the end.",
             !s.kit.mobileStation)
-        if let g = gun {
+        if let g = gun, g.ownRounds {
+            add(.ammo, "AMMO", RoyaleShopItem.ammoPrice, "No .50 rounds are sold: what is in the gun is all it will ever have.", false)
+        } else if let g = gun {
             let a = AmmoType.of(g)
             add(.ammo, "\(a.loot.name.uppercased())", RoyaleShopItem.ammoPrice, "A box of rounds for the gun in hand.", s.kit.ammo[a.rawValue] < a.carryMax)
         } else {
@@ -381,7 +384,7 @@ extension Game {
         case .rockets:
             s.kit.ammo[AmmoType.rocket.rawValue] = Swift.min(AmmoType.rocket.carryMax, s.kit.ammo[AmmoType.rocket.rawValue] + 2)
         case .falScope:
-            guard s.primary == .fal, s.mods[0].sight != .sniper else { return false }
+            guard s.primary == .fal, !s.mods[0].sight.isScope else { return false }
             var m = s.mods[0]
             m.sight = .sniper
             fitMods(s, slot: 0, m)
@@ -396,7 +399,7 @@ extension Game {
             guard i >= 0, i < members.count, let st = buyStation(near: s) else { return false }
             buyBack(members[i], over: st, by: s)
         case .ammo:
-            guard let g = s.ammoGun else { return false }
+            guard let g = s.ammoGun, !g.ownRounds else { return false }
             let a = AmmoType.of(g)
             s.kit.ammo[a.rawValue] = Swift.min(a.carryMax, s.kit.ammo[a.rawValue] + a.perBox)
         }

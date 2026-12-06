@@ -1226,6 +1226,9 @@ final class AudioSystem {
             // FAL: a full-power 7.62 NATO round, heavier than any of the 5.56s and the AK. A hard crack, a deep chest
             // punch lower than the AK's, and a long rolling tail; short of the marksman rifle's boom only in its length.
             GunVoice(crack: 1.0, body: 1.15, bodyFreq: 76, tail: 0.95, tailDecay: 3.0, brightness: 0.7, length: 1.6),
+            // .50 cal: the biggest round there is, through a muzzle brake. A hard, bright blast from the brake's ports,
+            // a body lower than anything else and a long thunder of a tail.
+            GunVoice(crack: 1.0, body: 1.3, bodyFreq: 56, tail: 1.0, tailDecay: 2.2, brightness: 0.85, length: 2.3),
         ]
         assert(guns.count == WeaponKind.allCases.count)
         // Your own gun, close up and in full.

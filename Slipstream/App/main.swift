@@ -205,6 +205,17 @@ if let i = arguments.firstIndex(of: "--lobby-shots"), i + 1 < arguments.count, l
     view.lobbyShots(directory: arguments[i + 1])
     exit(0)
 }
+// The controller and input-choice checks, offscreen: the lobby's input choice, a controller match and a keyboard one,
+// and the settings for each. Pictures go into the folder given; without one it says so and stops (it never opens the
+// game).
+if let i = arguments.firstIndex(of: "--controls-test") {
+    guard i + 1 < arguments.count, !arguments[i + 1].hasPrefix("-"), let device = MTLCreateSystemDefaultDevice() else {
+        print("--controls-test needs a folder for its pictures, e.g. --controls-test /tmp/controls")
+        exit(1)
+    }
+    let view = GameView(frame: NSRect(x: 0, y: 0, width: 1600, height: 900), device: device)
+    exit(view.controlsTest(directory: arguments[i + 1]) ? 0 : 1)
+}
 if let i = arguments.firstIndex(of: "--creator-shots"), i + 1 < arguments.count, let device = MTLCreateSystemDefaultDevice() {
     let view = GameView(frame: NSRect(x: 0, y: 0, width: 1600, height: 900), device: device)
     view.creatorShots(directory: arguments[i + 1])
@@ -266,6 +277,9 @@ if arguments.contains("--edge-shots") {
 }
 if let i = arguments.firstIndex(of: "--move-shots"), i + 1 < arguments.count {
     exit(MoveShots.run(directory: arguments[i + 1]) ? 0 : 1)
+}
+if arguments.contains("--aim-test") {
+    exit(AimTest.run() ? 0 : 1)
 }
 if arguments.contains("--feature-test") {
     exit(FeatureTest.run() ? 0 : 1)

@@ -13,6 +13,10 @@ import simd
 /// With `--pistol`, the same down a P9 with the handgun's smaller digital sight, beside its small red dot; then by day the
 /// hands round the grip from either side, at the hip and aimed, for the P9 and the heavy pistol, with how far each wrist
 /// bends and where the support hand is (`Headless.reportHands`).
+///
+/// With `--scope`, the digital scope (`Sight.digitalScope`): down the FAL beside its sniper scope and down the marksman
+/// rifle beside its own scope, at night and by day, at the group and the far ones; one of the dead hidden behind cover;
+/// each gun from the hip with the digital scope on it; and a squadmate carrying each in third person.
 enum DigitalShots {
     static func run(directory: String) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
@@ -34,7 +38,8 @@ enum DigitalShots {
         let W = 1600, H = 900
         // The gun, and the sight the digital one is set beside: the holographic on a rifle, the small red dot on a handgun.
         let pistol = CommandLine.arguments.contains("--pistol")
-        let gun: WeaponKind = pistol ? .pistol : .rifle
+        let scopes = CommandLine.arguments.contains("--scope")
+        let gun: WeaponKind = pistol ? .pistol : scopes ? .fal : .rifle
         let slot = Soldier.slot(for: gun)
         let other: Sight = pistol ? .redDot : .holo
         var shot = 0
@@ -170,41 +175,139 @@ enum DigitalShots {
             }
         }
 
-        views("night")
-
         // One of the dead behind cover (a trunk, a building), out of sight: nothing in the screen should light up. Found by
         // looking along the line ahead for a place where none of a grid of points over the whole body can be seen.
-        if let hidden = pool.dropFirst(5).first {
-            var spot: float3? = nil
-            for k in 0..<400 where spot == nil {
-                let a = best.yaw + (Float(k % 40) - 20) * 0.03, dist = 8 + Float(k / 40) * 4
-                let p = best.eye + float3(-sin(a), 0, -cos(a)) * dist
-                let g = w.groundHeight(at: p + float3(0, 40, 0))
-                let c = float3(p.x, g + 1.3, p.z)
-                guard abs(g - best.eye.y) < 4, !w.overlaps(AABB(min: c - float3(0.4, 1.1, 0.4), max: c + float3(0.4, 0.5, 0.4))) else { continue }
-                let side = normalize(float3(-(c - me.eye).z, 0, (c - me.eye).x))
-                var seen = false
-                for dy in stride(from: Float(-1.15), through: 0.45, by: 0.2) {
-                    for dx in stride(from: Float(-0.5), through: 0.5, by: 0.125) where !seen {
-                        if w.lineOfSight(me.eye, c + float3(0, dy, 0) + side * dx) { seen = true }
+        func hiddenShot(_ sight: Sight, _ name: String) {
+            if let hidden = pool.dropFirst(5).first {
+                var spot: float3? = nil
+                for k in 0..<400 where spot == nil {
+                    let a = best.yaw + (Float(k % 40) - 20) * 0.03, dist = 8 + Float(k / 40) * 4
+                    let p = best.eye + float3(-sin(a), 0, -cos(a)) * dist
+                    let g = w.groundHeight(at: p + float3(0, 40, 0))
+                    let c = float3(p.x, g + 1.3, p.z)
+                    guard abs(g - best.eye.y) < 4, !w.overlaps(AABB(min: c - float3(0.4, 1.1, 0.4), max: c + float3(0.4, 0.5, 0.4))) else { continue }
+                    let side = normalize(float3(-(c - me.eye).z, 0, (c - me.eye).x))
+                    var seen = false
+                    for dy in stride(from: Float(-1.15), through: 0.45, by: 0.2) {
+                        for dx in stride(from: Float(-0.5), through: 0.5, by: 0.125) where !seen {
+                            if w.lineOfSight(me.eye, c + float3(0, dy, 0) + side * dx) { seen = true }
+                        }
                     }
+                    if !seen { spot = p }
                 }
-                if !seen { spot = p }
-            }
-            if let p = spot {
-                for s in targets { s.pos.y -= 300 }
-                mate?.pos.y -= 300
-                stand(hidden, p, facing: best.eye)
-                print("one of the dead hidden \(String(format: "%.1f", length(p - best.eye))) m out")
-                down(.digital, "night_digital_hidden", at: chest(hidden))
-                hidden.pos.y -= 300
-                hidden.alive = false
-                for (i, (dist, side)) in laid.enumerated() where i < targets.count { stand(targets[i], best.eye + ahead * dist + across * side, facing: best.eye) }
-                if let m = mate { stand(m, best.eye + ahead * mateAt.0 + across * mateAt.1, facing: best.eye + ahead * 60) }
-            } else {
-                print("no hidden spot found")
+                if let p = spot {
+                    for s in targets { s.pos.y -= 300 }
+                    mate?.pos.y -= 300
+                    stand(hidden, p, facing: best.eye)
+                    print("one of the dead hidden \(String(format: "%.1f", length(p - best.eye))) m out")
+                    down(sight, name, at: chest(hidden))
+                    hidden.pos.y -= 300
+                    hidden.alive = false
+                    for (i, (dist, side)) in laid.enumerated() where i < targets.count { stand(targets[i], best.eye + ahead * dist + across * side, facing: best.eye) }
+                    if let m = mate { stand(m, best.eye + ahead * mateAt.0 + across * mateAt.1, facing: best.eye + ahead * 60) }
+                } else {
+                    print("no hidden spot found")
+                }
             }
         }
+
+        let night = game.map.environment
+        let day = GameMap(id: .timberfall).environment
+        if scopes {
+            func light(day isDay: Bool) {
+                let e = isDay ? day : night
+                game.map.environment = e
+                renderer.apply(environment: e, area: map.playArea)
+            }
+            func label(_ s: Sight) -> String { s == .iron ? "own" : "\(s)" }
+            for kind in [WeaponKind.fal, .marksman] {
+                let name = kind == .fal ? "fal" : "marksman"
+                me.equip(kind, mag: WeaponDef.def(kind).magazine, reserve: 30)
+                me.slot = 0
+                me.drawT = 0
+                // The scope each gun comes to the gunsmith with: the FAL's sniper scope, the marksman rifle's own.
+                let plain: Sight = kind == .fal ? .sniper : .iron
+                for isDay in [false, true] {
+                    light(day: isDay)
+                    let when = isDay ? "day" : "night"
+                    for sight in [plain, .digitalScope] {
+                        down(sight, "\(when)_\(name)_\(label(sight))_group", at: chest(targets[min(2, targets.count - 1)]))
+                    }
+                    if targets.count >= 5 {
+                        for sight in [plain, .digitalScope] {
+                            down(sight, "\(when)_\(name)_\(label(sight))_far", at: (chest(targets[3]) + chest(targets[4])) * 0.5)
+                        }
+                    }
+                    if !isDay && kind == .fal { hiddenShot(.digitalScope, "night_fal_digitalScope_hidden") }
+                    fit(.digitalScope)
+                    me.scoped = false
+                    me.adsT = 0
+                    aim(at: chest(targets[min(1, targets.count - 1)]))
+                    settle()
+                    snap("\(when)_\(name)_digitalScope_hip")
+                    guard isDay else { continue }
+                    if kind == .fal {
+                        // Coming up to the eye, before the scope's picture takes over: the eyepiece should be in the
+                        // middle of the view, each scope.
+                        for sight in [plain, .digitalScope] {
+                            fit(sight)
+                            me.scoped = true
+                            me.adsT = Soldier.scopeShownAt - 0.05
+                            settle()
+                            snap("day_fal_\(label(sight))_rising", hud: false)
+                        }
+                        me.scoped = false
+                        me.adsT = 0
+                    } else {
+                        // Loading: the bolt drawn back and a round going in, under the digital scope's rail.
+                        fit(.digitalScope)
+                        me.reloadT = me.reloadTime * 0.4
+                        settle(2)
+                        let fov = frame.vmFovY
+                        frame.vmFovY = fov * 0.6
+                        snap("day_marksman_digitalScope_loading", hud: false)
+                        me.reloadT = 0
+                        settle()
+                    }
+                }
+            }
+            // Third person, by day: a squadmate carrying each gun with the digital scope, from its side and close on it.
+            if let m = mate {
+                light(day: true)
+                presenter.showViewModel = false
+                for kind in [WeaponKind.fal, .marksman] {
+                    var mods = GunMods()
+                    mods.sight = .digitalScope
+                    stand(m, best.eye + ahead * 3, facing: best.eye + ahead * 3 + across)
+                    m.equip(kind, mag: WeaponDef.def(kind).magazine, reserve: 30, mods: mods)
+                    m.slot = 0
+                    m.drawT = 0
+                    let c = m.pos + float3(0, 1.3, 0)
+                    let fwd = viewForward(yaw: m.yaw, pitch: 0), right = float3(cos(m.yaw), 0, -sin(m.yaw))
+                    for (view, eye, at, fov) in [("carry", c + right * 1.4 + fwd * 0.6 + float3(0, 0.15, 0), c + fwd * 0.2, Float(0.55)),
+                                                 ("close", c - right * 0.9 + fwd * 0.45 + float3(0, 0.2, 0), c + fwd * 0.35 + float3(0, 0.05, 0), Float(0.3))] {
+                        me.pos = at + float3(0, -4.5, 0)
+                        settle(45)
+                        frame.vmItems.removeAll()
+                        frame.vmSkins.removeAll()
+                        frame.vmParticles.removeAll()
+                        frame.sightOn = 0
+                        frame.sightFullView = false
+                        let d = normalize(at - eye)
+                        frame.eye = eye
+                        frame.yaw = atan2(-d.x, -d.z)
+                        frame.pitch = asin(d.y)
+                        frame.fovY = fov
+                        snap("day_tp_\(kind == .fal ? "fal" : "marksman")_\(view)", hud: false)
+                    }
+                }
+                presenter.showViewModel = true
+            }
+            return
+        }
+
+        views("night")
+        hiddenShot(.digital, "night_digital_hidden")
 
         // At the hip, the screen still on; and close on the gun, each sight.
         fit(.digital)
@@ -225,8 +328,6 @@ enum DigitalShots {
         }
 
         // By day.
-        let night = game.map.environment
-        let day = GameMap(id: .timberfall).environment
         game.map.environment = day
         renderer.apply(environment: day, area: map.playArea)
         views("day")

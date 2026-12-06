@@ -108,6 +108,41 @@ enum NetMatchTest {
                 let o = clientGame.soldiers[other.id]
                 return o.primary == .fal && o.mods[0].sight == .sniper
             })
+
+            // The .50 (`FiftyCal.swift`): bought through the host with its twelve rounds, loaded a round at a time with
+            // the client seeing each go in as the host has it, and a kill with it reaching the client by its name.
+            remote.money = 16000
+            _ = play(1) { you.money == 16000 }
+            _ = clientGame.buy(11)
+            check("the client buys the .50 through the host, with its twelve rounds", play(4) {
+                remote.primary == .fifty && you.primary == .fifty && remote.mag[0] == 5 && remote.reserve[0] == 7 && you.mag[0] + you.reserve[0] == FiftyCal.rounds
+            }, "host \(remote.mag[0])/\(remote.reserve[0]), client \(you.mag[0])/\(you.reserve[0])")
+            remote.mag[0] = 1
+            remote.reserve[0] = 6
+            remote.slot = 0
+            _ = play(2) { you.mag[0] == 1 && you.reserve[0] == 6 }
+            var seenOnClient: [Int] = [you.mag[0]]
+            var asked = 0
+            let loaded = wait(12) {
+                stepHost()
+                var c = UserCmd(yaw: you.yaw, pitch: you.pitch)
+                // Asked for a few frames, so that a lost packet doesn't lose it.
+                if asked < 6 && remote.reloadT <= 0 && remote.mag[0] < 5 { c.reload = true; asked += 1 }
+                client.tick(dt: dt, cmd: c)
+                if you.mag[0] != seenOnClient.last { seenOnClient.append(you.mag[0]) }
+                return remote.mag[0] == 5 && remote.reloadT <= 0 && you.mag[0] == 5 && you.reserve[0] == 2
+            }
+            let steps = zip(seenOnClient, seenOnClient.dropFirst()).map { $1 - $0 }
+            check("its reload loads a round at a time on the host, and the client sees each go in", loaded && steps.allSatisfy { $0 == 1 } && seenOnClient.count >= 4
+                  && remote.reserve[0] == 2, "client saw \(seenOnClient), host \(remote.mag[0])/\(remote.reserve[0])")
+            if let foe = hostGame.soldiers.first(where: { !$0.remoteControlled && $0.alive && $0.team != remote.team }) {
+                foe.health = 100
+                foe.armor = 100
+                hostGame.applyDamage(foe, from: remote, weapon: WeaponDef.fifty, zone: 1, distance: 120, dir: float3(0, 0, 1))
+                check("one .50 hit kills an armoured soldier, and the client sees them fall to it", !foe.alive && play(3) {
+                    !clientGame.soldiers[foe.id].alive && clientGame.killFeed.contains { $0.weapon == WeaponDef.fifty.name }
+                }, "host alive \(foe.alive), client alive \(clientGame.soldiers[foe.id].alive)")
+            }
         }
         you.brain = BotBrain(soldier: you)
         you.brain?.reset()

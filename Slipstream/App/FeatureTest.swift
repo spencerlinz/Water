@@ -872,6 +872,250 @@ enum FeatureTest {
             check("but not without the money", bot.brain!.shoppingTrip(g, bot.brain!.royaleMind)?.code != RoyaleShopItem.falScope.rawValue)
         }
 
+        // The .50 (`FiftyCal.swift`): one hit kills anyone on foot, twelve rounds a gun and never any more, and they are
+        // loaded a round at a time.
+        do {
+            let fifty = WeaponDef.fifty
+            check("the .50 is kind 11, a scoped bolt-action: five in it and seven to load, its own model",
+                  WeaponKind.fifty.rawValue == 11 && WeaponDef.def(.fifty).kind == .fifty && fifty.magazine == 5 && fifty.reserve == 7 && FiftyCal.rounds == 12
+                  && !fifty.automatic && !fifty.isHandgun && fifty.hasScope && fifty.model == "fifty_cal" && WeaponKind.allCases.filter { $0.ownRounds } == [.fifty])
+            check("250 a hit and 500 to the head, here and in a royale", fifty.damage == 250 && fifty.damage * fifty.headMultiplier == 500
+                  && fifty.royale.damage * fifty.royale.head == 500)
+            check("a mech takes 350 a hit, far more than small arms' share of any bullet", FiftyCal.vsMech == 350
+                  && FiftyCal.vsMech > WeaponDef.marksman.damage * Mech.smallArms * 3)
+            let g = Game(map: GameMap(id: .saltline))
+            g.settings.setBotCount(2, team: .attackers)
+            g.settings.setBotCount(2, team: .defenders)
+            g.setupTeams(player: CharacterRoster.fallback, name: "Tester")
+            g.startMatch()
+            for s in g.soldiers { s.brain = nil }
+            let p = g.player!, mate = g.soldiers.first { $0.team == p.team && $0 !== p }!, enemy = g.soldiers.first { $0.team != p.team }!
+            p.primary = nil
+            p.money = 16000
+            check("it is in the buy menu as 11, at $6500, with its twelve rounds", g.buy(11) && p.primary == .fifty && p.mag[0] == 5 && p.reserve[0] == 7
+                  && p.money == 16000 - 6500 && fifty.price == 6500, "\(p.primary.map { "\($0)" } ?? "none") \(p.mag[0])/\(p.reserve[0]) $\(p.money)")
+            check("and isn't sold again to someone carrying one: no more rounds that way", !g.buy(11) && p.money == 16000 - 6500)
+            func hurt(zone: Int, distance: Float, health: Float = 100, armor: Float = 100) {
+                enemy.alive = true
+                enemy.health = health
+                enemy.armor = armor
+                g.applyDamage(enemy, from: p, weapon: fifty, zone: zone, distance: distance, dir: float3(0, 0, 1))
+            }
+            let kills = [(1, 0), (1, 300), (2, 300), (0, 300)].map { (zone: Int, d: Float) -> Bool in
+                hurt(zone: zone, distance: d)
+                return enemy.health <= 0
+            }
+            check("one hit kills through kevlar: to the body, at 300 m, in the legs there, and to the head", kills == [true, true, true, true], "\(kills)")
+            // Someone in the anti-mech suit has its own numbers.
+            enemy.kit.suit = true
+            enemy.suitGuns.shield = Suit.shieldMax
+            hurt(zone: 1, distance: 0, armor: 0)
+            let suitBody = (enemy.health, enemy.suitGuns.shield)
+            enemy.suitGuns.shield = Suit.shieldMax
+            hurt(zone: 0, distance: 0, armor: 0)
+            let suitHead = enemy.health
+            enemy.kit.suit = false
+            check("someone in the anti-mech suit lives through a body shot, on 50 with its shield gone, but not one to the head",
+                  abs(suitBody.0 - 50) < 0.01 && suitBody.1 == 0 && suitHead <= 0, "\(suitBody.0) left, shield \(suitBody.1); \(suitHead) after the head")
+            enemy.alive = true
+            enemy.health = 100
+            // Firing: a shot, then the bolt worked before the next.
+            p.slot = 0
+            p.drawT = 0
+            p.reloadT = 0
+            p.cooldown = 0
+            p.mag[0] = 5
+            p.reserve[0] = 7
+            p.triggerHeld = false
+            let idle = UserCmd(yaw: p.yaw, pitch: p.pitch)
+            var pull = idle
+            pull.fire = true
+            var reload = idle
+            reload.reload = true
+            var pulls = 0
+            for frame in 0..<120 {
+                let before = p.mag[0]
+                g.weaponLogic(p, cmd: frame % 2 == 0 ? pull : idle, dt: 1 / 60)
+                if p.mag[0] < before { pulls += 1 }
+            }
+            check("pulled as fast as a finger can, two shots in two seconds: the bolt is worked between", pulls == 2 && fifty.interval == 1.6, "\(pulls)")
+            // Loading: a round at a time, from what it has left.
+            p.mag[0] = 1
+            p.reserve[0] = 6
+            p.cooldown = 0
+            g.weaponLogic(p, cmd: reload, dt: 1 / 60)
+            let length = p.reloadT
+            var seen = [p.mag[0]], t: Float = 0
+            while p.reloadT > 0 && t < 10 {
+                g.weaponLogic(p, cmd: idle, dt: 1 / 60)
+                t += 1 / 60
+                if p.mag[0] != seen.last! { seen.append(p.mag[0]) }
+            }
+            check("it loads a round at a time: four into the one left, in 4.1 s, and has two left to load",
+                  seen == [1, 2, 3, 4, 5] && p.mag[0] == 5 && p.reserve[0] == 2 && abs(length - FiftyCal.reloadTime(p, rounds: 4)) < 0.02
+                  && abs(FiftyCal.open + 4 * FiftyCal.perRound + FiftyCal.close - 4.1) < 0.001,
+                  "\(seen), \(p.mag[0])/\(p.reserve[0]), \(length) s")
+            check("full, there is nothing to load", { g.weaponLogic(p, cmd: reload, dt: 1 / 60); return p.reloadT == 0 }())
+            // A pull of the trigger partway stops it: the rounds in stay in, and it fires.
+            p.mag[0] = 1
+            p.reserve[0] = 6
+            g.weaponLogic(p, cmd: reload, dt: 1 / 60)
+            t = 0
+            while p.mag[0] < 2 && t < 5 {
+                g.weaponLogic(p, cmd: idle, dt: 1 / 60)
+                t += 1 / 60
+            }
+            g.weaponLogic(p, cmd: pull, dt: 1 / 60)
+            let stopped = p.reloadT
+            t = 0
+            while p.reloadT > 0 && t < 2 {
+                g.weaponLogic(p, cmd: pull, dt: 1 / 60)
+                t += 1 / 60
+            }
+            let afterStop = [p.mag[0], p.reserve[0]]
+            g.weaponLogic(p, cmd: idle, dt: 1 / 60)
+            g.weaponLogic(p, cmd: pull, dt: 1 / 60)
+            check("a pull of the trigger partway stops the loading: the bolt runs home, the round loaded stays, and the next pull fires",
+                  abs(stopped - FiftyCal.timing(p).close) < 0.001 && afterStop == [2, 5] && p.mag[0] == 1 && p.reserve[0] == 5,
+                  "\(stopped) s to go, \(afterStop), then \(p.mag[0])/\(p.reserve[0])")
+            // Kept through a round, dropped and picked up: always just what is left.
+            p.mag[0] = 2
+            p.reserve[0] = 3
+            p.resetForRound(at: p.pos, facing: p.yaw)
+            check("living through a round, it keeps what is left: nothing tops it up", p.primary == .fifty && p.mag[0] == 2 && p.reserve[0] == 3, "\(p.mag[0])/\(p.reserve[0])")
+            g.phase = .live
+            p.slot = 0
+            _ = g.dropCurrentWeapon(p)
+            let lying = g.worldWeapons.last
+            check("dropped, its rounds stay in it", lying?.kind == .fifty && lying?.mag == 2 && lying?.reserve == 3)
+            mate.primary = nil
+            mate.pos = lying!.pos
+            g.handleWorldWeapons(mate, cmd: UserCmd())
+            check("and whoever picks it up has just those", mate.primary == .fifty && mate.mag[0] == 2 && mate.reserve[0] == 3, "\(mate.mag[0])/\(mate.reserve[0])")
+            mate.money = 9000
+            check("the gunsmith won't give it a bigger magazine, and no sight goes on it but its own scope",
+                  g.gunsmithOffer(mate, slot: 0, part: .magazine, value: 1).refusal != nil && Sight.allCases.filter { $0.fits(fifty) } == [.iron])
+            // In a territory match it is the sniper's third gun, and its rounds don't grow or come back.
+            check("in a territory match its rounds stay twelve, upgraded or not", (0...4).allSatisfy { Game.magazine(of: .fifty, level: $0) == 5 && Game.reserve(of: .fifty, level: $0) == 7 })
+            // Over the network, a .50 put down in a royale carries its rounds in its count.
+            var ew = ByteWriter(kind: .snapshot)
+            let packed = FiftyCal.lootCount(mag: 5, reserve: 7)
+            NetEvent.lootAdd(index: 9, type: UInt8(LootType.gun.rawValue), gun: 11, count: UInt16(packed), pos: float3(1, 2, 3), mods: 0).encode(&ew)
+            var er = ByteReader(ew.data)
+            _ = er.header()
+            let full = FiftyCal.rounds(fromLoot: packed), fresh = FiftyCal.rounds(fromLoot: 1), empty = FiftyCal.rounds(fromLoot: FiftyCal.lootCount(mag: 0, reserve: 0))
+            check("a .50 lying in a royale keeps its rounds in its count, and that goes over the network",
+                  NetEvent(&er) == .lootAdd(index: 9, type: UInt8(LootType.gun.rawValue), gun: 11, count: 1507, pos: float3(1, 2, 3), mods: 0)
+                  && full.mag == 5 && full.reserve == 7 && fresh.mag == 5 && fresh.reserve == 7 && empty.mag == 0 && empty.reserve == 0)
+            check("the network is a version on from before the .50", NetProtocol.version > 63)
+        }
+
+        // The .50 in a battle royale: rare on the floors with nothing beside it, no rounds at a station, its rounds going
+        // with it wherever it goes, and a hit that kills outright.
+        do {
+            let map = GameMap(id: .timberfall)
+            if map.royale == nil { map.royale = RoyaleSim.makeTestLayout(map) }
+            let g = Game(map: map)
+            g.setupRoyale(player: CharacterRoster.fallback, squads: 4, size: 2, seed: 4)
+            let r = g.royale!
+            let fifties = r.loot.filter { $0.type == .gun && $0.gun == .fifty }
+            let marksmen = r.loot.filter { $0.type == .gun && $0.gun == .marksman }.count, guns = r.loot.filter { $0.type == .gun }.count
+            let boxes = r.loot.filter { $0.type == .marksmanAmmo }
+            check("a .50 lies about here and there, in place of one marksman rifle in four (the second, the sixth...), and no rounds lie beside it",
+                  !fifties.isEmpty && fifties.count < marksmen && fifties.allSatisfy { f in f.count < FiftyCal.lootMark && !boxes.contains { length($0.pos - f.pos) < 1.2 } },
+                  "\(fifties.count) .50s, \(marksmen) M62s, \(guns) guns")
+            for s in g.soldiers where s.kit.aboard { g.leaveShip(s, r) }
+            r.phase = .live
+            for s in g.soldiers { s.brain = nil }
+            let p = g.player!
+            let st = r.stations[0]
+            let face = float3(sin(st.yaw), 0, cos(st.yaw))
+            p.pos = st.pos + face * 1.5
+            p.pos.y = g.world.groundHeight(at: p.pos + float3(0, 2, 0))
+            p.vel = .zero
+            p.kit.downed = false
+            p.alive = true
+            p.money = 5000
+            let marksmanRounds = AmmoType.marksman.rawValue
+            p.kit.ammo[marksmanRounds] = 24
+            p.equip(.carbine, mag: 30, reserve: 0)
+            // Picked up as it was left: two in it and three to load.
+            let feet = p.pos + float3(0, 0.05, 0)
+            r.addLoot(LootItem(type: .gun, gun: .fifty, count: FiftyCal.lootCount(mag: 2, reserve: 3), pos: feet))
+            p.pitch = -1.3
+            p.useWasHeld = false
+            _ = g.royaleUse(p)
+            check("picked up, a .50 has what was left in it", p.primary == .fifty && p.mag[0] == 2 && p.reserve[0] == 3, "\(p.mag[0])/\(p.reserve[0])")
+            if let carbine = r.loot.lastIndex(where: { $0.type == .gun && $0.gun == .carbine && !$0.taken }) { r.loot[carbine].taken = true }
+            p.slot = 0
+            p.drawT = 0
+            for _ in 0..<30 { g.update(dt: 1 / 60, playerCmd: UserCmd(yaw: p.yaw, pitch: p.pitch)) }
+            check("marksman rounds carried don't become its spares", p.mag[0] == 2 && p.reserve[0] == 3 && p.kit.ammo[marksmanRounds] == 24,
+                  "\(p.mag[0])/\(p.reserve[0]), \(p.kit.ammo[marksmanRounds]) carried")
+            p.drawT = 0
+            var reload = UserCmd(yaw: p.yaw, pitch: p.pitch)
+            reload.reload = true
+            g.update(dt: 1 / 60, playerCmd: reload)
+            for _ in 0..<400 { g.update(dt: 1 / 60, playerCmd: UserCmd(yaw: p.yaw, pitch: p.pitch)) }
+            check("loaded, it takes its own three and nothing carried", p.mag[0] == 5 && p.reserve[0] == 0 && p.kit.ammo[marksmanRounds] == 24,
+                  "\(p.mag[0])/\(p.reserve[0]), \(p.kit.ammo[marksmanRounds]) carried")
+            let row = g.royaleShop(for: p).first { $0.item == .ammo }
+            p.money = 5000
+            check("at a station no rounds are sold for it", g.royaleCanBuy(p) && row?.available == false && !g.buy(RoyaleShopItem.ammo.rawValue)
+                  && p.money == 5000 && p.reserve[0] == 0 && p.kit.ammo[marksmanRounds] == 24)
+            // Swapped for another gun, it goes down with its rounds, and comes back up with them.
+            p.mag[0] = 3
+            p.reserve[0] = 1
+            r.addLoot(LootItem(type: .gun, gun: .carbine, pos: feet))
+            p.useWasHeld = false
+            _ = g.royaleUse(p)
+            let down = r.loot.lastIndex { $0.type == .gun && $0.gun == .fifty && !$0.taken }
+            let left = down.map { FiftyCal.rounds(fromLoot: r.loot[$0].count) }
+            check("swapped for a carbine, the .50 lies there with its rounds, and none of them go into the pack",
+                  p.primary == .carbine && left?.mag == 3 && left?.reserve == 1 && p.kit.ammo[marksmanRounds] == 24, "\(left.map { "\($0.mag)/\($0.reserve)" } ?? "none")")
+            _ = g.royaleUse(p)
+            check("and picked up again, it has them still", p.primary == .fifty && p.mag[0] == 3 && p.reserve[0] == 1, "\(p.mag[0])/\(p.reserve[0])")
+            // The fallen leave it with what was in it.
+            let other = g.soldiers.first { !$0.isPlayer && $0.squad != p.squad }!
+            other.equip(.fifty, mag: 1, reserve: 4)
+            let before = r.loot.count
+            g.kill(other, by: p, weapon: "test", headshot: false)
+            check("someone killed with one leaves it with what was in it", r.loot[before...].contains {
+                $0.type == .gun && $0.gun == .fifty && FiftyCal.rounds(fromLoot: $0.count).mag == 1 && FiftyCal.rounds(fromLoot: $0.count).reserve == 4 })
+            // A hit kills outright through a full shield, squadmates up or not; an M62's doesn't.
+            let foes = g.soldiers.filter { !$0.isPlayer && $0.squad != p.squad && $0.squad != other.squad }
+            check("two others to shoot", foes.count >= 2, "\(foes.count)")
+            for f in foes.prefix(2) where foes.count >= 2 {
+                f.alive = true
+                f.health = 100
+                f.kit.downed = false
+                f.kit.plate = 3
+                f.kit.shield = f.kit.maxShield
+            }
+            if foes.count >= 2 {
+                g.applyDamage(foes[1], from: p, weapon: WeaponDef.marksman, zone: 1, distance: 150, dir: float3(0, 0, 1))
+                g.applyDamage(foes[0], from: p, weapon: WeaponDef.fifty, zone: 2, distance: 150, dir: float3(0, 0, 1))
+                let matesUp = g.soldiers.contains { $0.squad == foes[0].squad && $0 !== foes[0] && $0.alive }
+                check("a .50 in the legs at 150 m kills through a full shield outright, squadmates up: no knock, and the feed names it",
+                      !foes[0].alive && !foes[0].kit.downed && matesUp && g.killFeed.last?.weapon == WeaponDef.fifty.name,
+                      "alive \(foes[0].alive) downed \(foes[0].kit.downed) mates up \(matesUp) feed \(g.killFeed.last?.weapon ?? "none")")
+                check("an M62 to the body doesn't", foes[1].alive && !foes[1].kit.downed, "\(foes[1].health) health, shield \(foes[1].kit.shield)")
+                // The dead in a zombies match (a royale underneath) take its plain damage: 250, and 500 to the head.
+                let dead = foes[1]
+                dead.zombie = ZombieTraits(kind: .brute)
+                dead.kit.shield = 0
+                dead.health = 420
+                g.applyDamage(dead, from: p, weapon: WeaponDef.fifty, zone: 1, distance: 0, dir: float3(0, 0, 1))
+                let body = dead.health
+                dead.health = 600
+                g.applyDamage(dead, from: p, weapon: WeaponDef.fifty, zone: 0, distance: 0, dir: float3(0, 0, 1))
+                let head = 600 - dead.health
+                dead.zombie = nil
+                check("the dead in a zombies match take its plain damage: 250 off a brute's 420 to the body, 500 to the head",
+                      abs(body - 170) < 0.01 && abs(head - 500) < 0.01 && dead.alive, "\(420 - body), \(head)")
+            }
+        }
+
         // Bots don't see through leaves: a big oak between two soldiers hides one from the other, though a bullet
         // would go through, and they see each other again with it gone.
         do {
@@ -2092,9 +2336,9 @@ enum FeatureTest {
             check("a map with areas is a territory match, and 5 is 500 points", t.mode == .territory && t.areaOwner == [0, -1, -1, -1, -1, -1, 1] && t.tickets == [500, 500], "\(t.areaOwner)")
             check("nobody carries a charge or money matters", !t.soldiers.contains { $0.hasBomb })
             // Four classes, any of which can be taken at any time; the rifleman and the sniper each with one of two guns.
-            check("four classes and six guns to take them with: the rifleman's AKM or M4, the MP5, the M249, the sniper's FAL or M62",
-                  SoldierClass.allCases.count == 4 && SoldierClass.choices == [.rifle, .carbine, .smg, .machineGun, .fal, .marksman]
-                  && SoldierClass.choices.allSatisfy { SoldierClass(gun: $0) != nil } && Game.upgradeChoice == 7)
+            check("four classes and seven guns to take them with: the rifleman's AKM or M4, the MP5, the M249, the sniper's FAL, M62 or .50",
+                  SoldierClass.allCases.count == 4 && SoldierClass.choices == [.rifle, .carbine, .smg, .machineGun, .fal, .marksman, .fifty]
+                  && SoldierClass.choices.allSatisfy { SoldierClass(gun: $0) != nil } && Game.upgradeChoice == 8)
             check("before choosing, a player is the rifleman with their team's own rifle", p.wantedGun == nil && p.wantedClass == .rifleman
                   && p.primary == WeaponDef.teamRifle(p.team), "\(p.primary.map { "\($0)" } ?? "none")")
             let bots = t.soldiers.filter { !$0.isPlayer }
@@ -2145,7 +2389,13 @@ enum FeatureTest {
             check("the sniper upgraded with the FAL", t.buy(Game.upgradeChoice) && p.mag[0] == 22 && p.armor == 100)
             check("or with the M62, which shares the class's upgrades", t.buy(6) && p.primary == .marksman && p.wantedClass == .sniper && p.armor == 100 && p.mag[0] == 6,
                   "\(p.mag[0])")
-            check("choices past the six aren't classes", !t.buy(8) && !t.buy(0))
+            check("or with the .50, five in it and seven to load however far the class is upgraded", t.buy(7) && p.primary == .fifty && p.wantedClass == .sniper
+                  && p.mag[0] == 5 && p.reserve[0] == 7 && p.magazineSize(of: 0) == 5, "\(p.mag[0])/\(p.reserve[0])")
+            p.reserve[0] = 3
+            t.resupply(p)
+            check("and a kill hands it no more rounds", p.reserve[0] == 3, "\(p.reserve[0])")
+            check("choices past the seven aren't classes", !t.buy(9) && !t.buy(0))
+            check("back to the M62", t.buy(6) && p.primary == .marksman)
             for s in t.soldiers { s.brain = nil }
             t.phase = .live
             var areasEarned = 0
@@ -2183,7 +2433,8 @@ enum FeatureTest {
             p.alive = true
             p.health = 100
             p.flashbangs = 0
-            check("no flashbangs are sold in a territory match", !t.buy(8) && p.flashbangs == 0)
+            // (8, the flashbang in a round-based match, is the upgrade here.)
+            check("no flashbangs are sold in a territory match", Game.upgradeChoice == 8 && !t.buy(9) && p.flashbangs == 0)
             // The gunsmith works here too, on the class's gun, paid for with what kills and areas earn.
             do {
                 let gun = p.classGun, kept = SoldierClass.choice(of: gun)!

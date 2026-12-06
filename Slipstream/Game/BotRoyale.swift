@@ -212,7 +212,8 @@ extension BotBrain {
         if me.knifeInHand { return Knife.botRushRange }
         // Someone in a mech, and a launcher with something to fire: as far as that reaches (`BotLaunchers.swift`).
         if target?.mechID != nil, let reach = launcherReach { return reach }
-        switch (me.primary != nil && me.mag[0] + me.kit.ammo[AmmoType.of(me.primary!).rawValue] > 0 ? me.primary! : me.weapon.kind) {
+        switch (me.primary != nil && me.royaleRounds(slot: 0) > 0 ? me.primary! : me.weapon.kind) {
+        case .fifty: return 140
         case .marksman: return 110
         case .fal: return me.mods[0].sight.isScope ? 95 : 80
         case .rifle, .carbine, .machineGun: return 55
@@ -296,7 +297,7 @@ extension BotBrain {
 
         // Armed: close on an enemy in sight but out of range, or on the one a squadmate is fighting.
         // (Not in zombie mode: the squad holds and lets the dead come, `BotZombies.swift`.)
-        if !engaged && r.zombies == nil && (me.kit.suit || me.primary != nil && me.mag[0] + me.kit.ammo[AmmoType.of(me.primary!).rawValue] > 0) {
+        if !engaged && r.zombies == nil && (me.kit.suit || me.primary != nil && me.royaleRounds(slot: 0) > 0) {
             let range = royaleFightRange()
             var foe: Soldier?
             if let t = target, t.alive, hasLOS, length(t.pos - me.pos) < range * 1.8 { foe = t }
@@ -568,14 +569,17 @@ extension BotBrain {
             let def = WeaponDef.def(item.gun)
             // With only the knife, any gun is the first thing they want.
             if def.isHandgun { return !me.hasSidearm ? (me.primary == nil ? 9 : 4) : me.sidearm == .pistol && item.gun != .pistol ? 4 : 0 }
+            // A .50 with nothing left in it is no gun at all (`FiftyCal.swift`).
+            if item.gun.ownRounds && FiftyCal.rounds(fromLoot: item.count).mag + FiftyCal.rounds(fromLoot: item.count).reserve == 0 { return 0 }
             if me.primary == nil { return 10 }
-            if let p = me.primary, gunRank(item.gun) > gunRank(p) { return 5 }
+            if let p = me.primary, lootRank(item) > heldRank(p) { return 5 }
             // A FAL with its scope on is worth a rifle without one.
             if let p = me.primary, item.gun == .fal, item.mods.sight.isScope, gunRank(item.gun) == gunRank(p), !me.mods[0].sight.isScope { return 4 }
             return 0
         case .lightAmmo, .heavyAmmo, .marksmanAmmo:
             let a = item.type == .lightAmmo ? AmmoType.light : item.type == .heavyAmmo ? .heavy : .marksman
-            let uses = [me.primary, me.hasSidearm ? me.sidearm : nil].contains { $0.map(AmmoType.of) == a }
+            // (The .50 takes none: its rounds are its own. `FiftyCal.swift`.)
+            let uses = [me.primary, me.hasSidearm ? me.sidearm : nil].contains { $0.map { !$0.ownRounds && AmmoType.of($0) == a } ?? false }
             // For the sidearm alone it's hardly worth a detour: a long gun comes first.
             if me.primary == nil { return uses && me.kit.ammo[a.rawValue] < 48 ? 1 : 0 }
             if uses && me.kit.ammo[a.rawValue] < a.carryMax / 2 { return 6 }
@@ -614,12 +618,25 @@ extension BotBrain {
         }
     }
 
+    /// A main gun in hand: an empty .50 is worth less than anything (it gets no more rounds).
+    private func heldRank(_ k: WeaponKind) -> Int {
+        k.ownRounds && me.roundsLeft(slot: 0) == 0 ? -1 : gunRank(k)
+    }
+
+    /// A gun lying there: a .50 with only a few rounds left is worth less than one with plenty.
+    private func lootRank(_ item: LootItem) -> Int {
+        guard item.gun.ownRounds else { return gunRank(item.gun) }
+        let r = FiftyCal.rounds(fromLoot: item.count)
+        return r.mag + r.reserve >= 4 ? gunRank(item.gun) : 2
+    }
+
     private func gunRank(_ k: WeaponKind) -> Int {
         switch k {
         case .pistol: return 0
         case .heavyPistol: return 1
         case .smg: return 3
         case .marksman: return 3
+        case .fifty: return 4
         case .carbine, .rifle, .fal: return 4
         case .machineGun: return 5
         case .frag, .rocketLauncher, .grenadeLauncher: return 0

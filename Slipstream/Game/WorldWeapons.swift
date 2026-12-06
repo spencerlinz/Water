@@ -137,7 +137,8 @@ extension Game {
     func nearestLongGun(to p: float3, within range: Float, orHandgun: Bool = false) -> WorldWeapon? {
         var best: WorldWeapon?
         var bestD = range
-        for w in worldWeapons where orHandgun || !WeaponDef.def(w.kind).isHandgun {
+        // (Not an empty .50: it will never have rounds again. `FiftyCal.swift`.)
+        for w in worldWeapons where (orHandgun || !WeaponDef.def(w.kind).isHandgun) && !(w.kind.ownRounds && w.mag + w.reserve == 0) {
             let d = length(w.pos - p)
             // A gun that fell onto a crate is out of reach for a bot, which can't climb up to it.
             if d < bestD && nav.isOnMainArea(w.pos) {

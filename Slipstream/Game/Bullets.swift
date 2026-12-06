@@ -43,6 +43,7 @@ extension WeaponDef {
         case .machineGun: return 640
         case .fal: return 760
         case .marksman: return 820
+        case .fifty: return 880
         case .frag, .rocketLauncher, .grenadeLauncher: return 0
         }
     }
@@ -59,6 +60,7 @@ extension WeaponDef {
         case .carbine, .machineGun: return (5.7, 4.0)  // 5.56 NATO
         case .fal: return (7.8, 9.5)                   // 7.62 NATO
         case .marksman: return (7.9, 9.6)              // 7.62x54R
+        case .fifty: return (12.7, 42)                 // .50 BMG
         case .frag, .rocketLauncher, .grenadeLauncher: return (0, 0)
         }
     }
@@ -189,7 +191,9 @@ extension Game {
         }
         if let m = struckMech {
             let royaleStats = mode == .royale ? w.royale : nil
-            damageMech(m, (royaleStats?.damage ?? w.damage) * GunMods.damageScales[b.mods.barrel] * Mech.smallArms, by: s, at: end)
+            // (The .50's own number: it is made for this. `FiftyCal.swift`.)
+            let base = w.kind == .fifty ? FiftyCal.vsMech : (royaleStats?.damage ?? w.damage) * Mech.smallArms
+            damageMech(m, base * GunMods.damageScales[b.mods.barrel], by: s, at: end)
             onSound?(.impact(end, metal: true))
         } else if let v = victim {
             applyDamage(v, from: s, weapon: w, zone: zone, distance: distance, dir: dir, barrel: b.mods.barrel)

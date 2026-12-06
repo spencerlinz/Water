@@ -17,8 +17,13 @@ enum WeaponKind: Int, CaseIterable {
     /// The FN FAL: a 7.62 mm battle rifle, one shot a pull from a 20-round magazine, between the automatic rifles and the
     /// bolt-action marksman. It alone takes the 6x sniper scope (`Sight.sniper`).
     case fal
+    /// The .50 cal: a heavy bolt-action anti-materiel rifle that kills anyone on foot with one hit. It carries its own
+    /// twelve rounds and no more are found or sold: loaded one at a time, and they go with the gun (`FiftyCal.swift`).
+    case fifty
 
     var isLauncher: Bool { self == .rocketLauncher || self == .grenadeLauncher }
+    /// Its rounds are its own, in the gun, and never come from a carried or bought supply (`FiftyCal.swift`).
+    var ownRounds: Bool { self == .fifty }
 }
 
 struct WeaponDef {
@@ -171,6 +176,10 @@ struct WeaponDef {
             // No pistol grip: the hand takes the narrow wrist of the stock, thumb over the top.
             return Grip(right: Hold(center: float3(-0.115, 0.006, -0.006), fingers: float3(0.95, -0.22, -0.2), thumb: float3(0.34, 0.94, 0), shape: .onGrip),
                         left: WeaponDef.underneath(0.013, across: 0.006))
+        case .fifty:
+            // A thick polymer pistol grip leaning back 18 degrees; the off hand flat under the wide slotted handguard.
+            return Grip(right: Hold(center: float3(0.002, 0.008, 0), fingers: float3(0.951, -0.309, -0.18), thumb: float3(0.309, 0.951, 0), shape: .onThickGrip),
+                        left: WeaponDef.underneath(0.032))
         }
     }
 
@@ -279,6 +288,12 @@ struct WeaponDef {
             return Aim(time: 0.3, zoom: 0.68, spread: 0.1, moveSpread: 0.2, heat: 0.1, kick: 0.75,
                        pattern: .legs([(1, 0.06, 1.0), (3, 0.16, 0.95), (4, -0.2, 0.9), (12, 0.14, 0.85)], loop: 8),
                        walk: 0.55, sight: float3(-0.0307, 0.1244, 0), eyeRelief: 0.16, sightRise: 0.001)
+        case .fifty:
+            // The same scope as the marksman's, slower up to the eye under the weight; one huge kick, and the bolt
+            // takes it off the eye.
+            return Aim(time: 0.32, zoom: 1, spread: 1, moveSpread: 1, heat: 1, kick: 1,
+                       pattern: .legs([(1, 0.08, 1.0)], loop: 1),
+                       walk: 0.45, sight: float3(-0.0687, 0.1602, 0), eyeRelief: 0.09)
         case .frag:
             return Aim(time: 0.2, zoom: 1, spread: 1, moveSpread: 1, heat: 1, kick: 1, pattern: .legs([], loop: 1),
                        walk: 1, sight: .zero, eyeRelief: 0.3)
@@ -292,9 +307,9 @@ struct WeaponDef {
     }
 
     /// The sight is a scope with its own view in place of the gun in hand.
-    var hasScope: Bool { kind == .marksman || kind == .rocketLauncher }
+    var hasScope: Bool { kind == .marksman || kind == .fifty || kind == .rocketLauncher }
 
-    static let all: [WeaponDef] = [pistol, rifle, marksman, carbine, smg, heavyPistol, machineGun, frag, rocketLauncher, grenadeLauncher, fal]
+    static let all: [WeaponDef] = [pistol, rifle, marksman, carbine, smg, heavyPistol, machineGun, frag, rocketLauncher, grenadeLauncher, fal, fifty]
     static func def(_ k: WeaponKind) -> WeaponDef { all[k.rawValue] }
 
     /// Each team's assault rifle: the AK for attackers, the M4 for defenders.
@@ -475,6 +490,23 @@ struct WeaponDef {
         muzzle: float3(0.675, 0.052, 0),
         support: float3(0.28, 0.05, -0.006),
         viewOffset: float3(0.16, -0.105, -0.36), viewYaw: 0.08, viewPitch: 0.017)
+
+    /// .50 BMG from a 737 mm fluted barrel. One hit kills anyone on foot, full health and armour or not; a headshot
+    /// does 500. Five in the gun and seven more to load, and that is all it ever has: no box of them is found or sold
+    /// (`FiftyCal.swift`). Slow to bring up, slower to walk with.
+    static let fifty = WeaponDef(
+        kind: .fifty, name: "AM-50 .50 CAL", model: "fifty_cal",
+        damage: 250, headMultiplier: 2, rangeFalloff: 0.002,
+        interval: 1.6, automatic: false, magazine: 5, reserve: 7,
+        reloadTime: FiftyCal.open + 5 * FiftyCal.perRound + FiftyCal.close, drawTime: 1.4, price: 6500,
+        spreadBase: 0.07, spreadMove: 0.14, heatPerShot: 0, heatMax: 0.0, kick: 0.045,
+        moveScale: 0.75, killReward: 100, armorPen: 1, headshotKills: true,
+        modelScale: 1.0,
+        modelRotation: .identity,
+        gripOffset: float3(-0.3534, 0.0564, 0.0248),
+        muzzle: float3(1.1313, 0.0782, 0),
+        support: float3(0.40, 0.0782, 0),
+        viewOffset: float3(0.17, -0.12, -0.34), viewYaw: 0.075, viewPitch: 0.015)
 }
 
 struct UserCmd {
@@ -941,8 +973,11 @@ final class Soldier {
         reserve[1] = hasSidearm ? side.reserve : 0
         if let p = primary {
             let d = WeaponDef.def(p)
-            mag[0] = magazineSize(of: 0)
-            reserve[0] = d.reserve
+            // The .50 keeps what it has left: its twelve rounds are all it gets (`FiftyCal.swift`).
+            if !p.ownRounds {
+                mag[0] = magazineSize(of: 0)
+                reserve[0] = d.reserve
+            }
         } else {
             mag[0] = 0
             reserve[0] = 0

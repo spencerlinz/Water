@@ -1062,7 +1062,10 @@ final class HUD {
         } else if game.canBuy && !showBuy {
             ui.text("Press \(inputName(.buy)) to buy", cx, ui.size.y - 118, size: 17, color: float4(0.6, 1, 0.6, 0.9), align: .center)
         }
-        if p.reloadT > 0 {
+        if p.reloadT > 0 && p.weapon.kind.ownRounds && p.mag[p.slot] > 0 {
+            // The .50 loads a round at a time: firing stops it (`FiftyCal.swift`).
+            ui.text("LOADING  -  \(inputName(.fire)) TO STOP", cx, ui.size.y * 0.56, size: 17, color: float4(1, 1, 1, 0.75), align: .center)
+        } else if p.reloadT > 0 {
             ui.text("RELOADING", cx, ui.size.y * 0.56, size: 17, color: float4(1, 1, 1, 0.75), align: .center)
         } else if p.mag[p.slot] == 0 && p.reserve[p.slot] > 0 {
             ui.text("Press \(inputName(.reload)) to reload", cx, ui.size.y * 0.56, size: 17, color: float4(1, 0.5, 0.35, 0.95), align: .center)

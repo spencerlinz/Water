@@ -7,7 +7,8 @@ import simd
 /// A bot on foot picks up a rocket launcher and takes it to an enemy mech, and lobs a grenade launcher's frags onto one
 /// (`BotMechTestLaunchers.swift`). A hurt bot heals to full before moving on, gets out of sight to heal in a fight, goes
 /// further for heals when it has none, and after a kill takes the better plate and the heals from the body
-/// (`BotMechTestCare.swift`).
+/// (`BotMechTestCare.swift`). A bot picks up a .50 and kills with it at range through the scope, leaves ammunition it
+/// can't use, and swaps it empty for another gun (`BotMechTestFifty.swift`).
 /// A squadmate who is out can be bought back at a station, by the player or by a bot: they fall from the sky over it
 /// and land by it. Not in the last circles, and never in a solo match.
 enum BotMechTest {
@@ -282,6 +283,10 @@ enum BotMechTest {
         game.mechs.removeAll()
         for s in fighters { s.brain = nil }
         careBots(game: game, map: map, me: me, fighters: fighters, station: station, parking: parking, check: check)
+        // And a bot with the .50 (`BotMechTestFifty.swift`).
+        game.mechs.removeAll()
+        for s in fighters { s.brain = nil }
+        fiftyBots(game: game, map: map, me: me, fighters: fighters, station: station, parking: parking, check: check)
 
         // Buying back: the player, at a station, a squadmate who is out.
         for s in fighters { s.brain = nil }

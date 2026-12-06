@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 import simd
 
 /// `--zombie-test`: zombie mode without a window, on Timberfall at night. The map and its night; the squad of up to
@@ -351,7 +352,16 @@ enum ZombieTest {
     /// The dead leap twice a soldier's height, and climb: someone up on a roof, a woodpile or a rock near the lodge is
     /// no safer. One of the dead sent in at the foot of the wall below them gets up to them.
     private static func climbing(_ check: (String, Bool, String) -> Void) {
-        let game = Game(map: GameMap(id: .timberfallNight))
+        // With the props' collision as the game has it (`MapBuilder.addPropColliders`): the cabins' pitched roofs and
+        // their eaves, the rocks.
+        let map = GameMap(id: .timberfallNight)
+        if let device = MTLCreateSystemDefaultDevice() {
+            let textures = TextureLibrary(device: device)
+            textures.geometryOnly = true
+            MapBuilder.addPropColliders(map: map, models: ModelLibrary(device: device, textures: textures))
+        }
+        check("the props collide as in the game, roofs and all", map.propCollidersAdded, "")
+        let game = Game(map: map)
         game.playerAutopilot = true
         game.setupRoyale(player: CharacterRoster.fallback, size: 1, players: 1, seed: 23, skill: 0.7)
         guard let r = game.royale, let z = r.zombies, let me = game.player else { return check("a night to climb in", false, "") }
@@ -425,6 +435,85 @@ enum ZombieTest {
         }
         check("someone up on a roof or a rock is climbed to", spots.count >= 2 && reached * 4 >= spots.count * 3,
               "\(reached) of \(spots.count): " + notes.joined(separator: ", ") + ", \(z.statsClimbs - climbsBefore) leaps")
+
+        // Someone on the very top of a cabin's roof, one of the dead on the ground off one of its walls: up the wall like
+        // a spider (`Movement.spiderSlice`), out round the eave and over it, and up the roof to them.
+        let roofs = roofSpots(game)
+        var onRoof = 0, roundEave = 0, roofNotes: [String] = []
+        for spot in roofs {
+            put(me, spot.top + float3(0, 0.01, 0), facing: spot.foot)
+            me.alive = true
+            me.health = 100
+            put(dead, spot.foot + float3(0, 0.01, 0), facing: spot.top)
+            dead.alive = true
+            dead.health = 500
+            var m = ZombieMind()
+            m.target = me.id
+            m.retargetT = 30
+            dead.zombieMind = m
+            var highest: Float = 0, spidered = false, outMost: Float = 0, clock: Float = 0, firstClimb: Float = -1
+            var trace: [String] = []
+            let took = run(20) {
+                clock += dt
+                // Where it was each second, from them, and the foot it was making for: told if it never gets there.
+                if Int(clock / dt) % 60 == 0 {
+                    let o = dead.pos - me.pos
+                    let foot = dead.zombieMind.climbFoot.map { String(format: " for (%.1f, %.1f, %.1f)", $0.x - me.pos.x, $0.y - me.pos.y, $0.z - me.pos.z) } ?? " no foot"
+                    trace.append(String(format: "%.0f s (%.1f, %.1f, %.1f) %@", clock, o.x, o.y, o.z, dead.motion.spider ? "spider" : "\(dead.motion.state)") + foot)
+                }
+                highest = Swift.max(highest, dead.pos.y - spot.foot.y)
+                if dead.motion.spider {
+                    if !spidered { firstClimb = clock }
+                    spidered = true
+                    outMost = Swift.max(outMost, dead.motion.spiderOut)
+                }
+                // Standing up there by them, not hanging off the edge.
+                return dead.onGround && !dead.motion.spider && dead.pos.y > spot.top.y - 0.7
+                    && length(float2(dead.pos.x - me.pos.x, dead.pos.z - me.pos.z)) < 2.2
+            }
+            let up = took < 20
+            if up { onRoof += 1 }
+            if up && spidered && outMost > 0.1 { roundEave += 1 }
+            // Not there: where each of them ended, from the foot and the top.
+            let away = String(format: ", them %.1f m off the top, it %.1f m across from them, %@", me.pos.y - spot.top.y,
+                              length(float2(dead.pos.x - me.pos.x, dead.pos.z - me.pos.z)),
+                              dead.motion.spider ? "on the wall" : dead.onGround ? "standing" : "\(dead.motion.state)") + ": " + trace.joined(separator: ", ")
+            roofNotes.append(String(format: "%@ %.1f m: %@%@", spot.name, spot.rise, up ? String(format: "in %.1f s", took) : String(format: "no (up %.1f m, ended %.1f m%@)", highest, dead.pos.y - spot.foot.y, away),
+                                    spidered ? String(format: ", climbed at %.1f s, out %.1f m", firstClimb, outMost) : ", never climbed"))
+        }
+        check("someone on top of a cabin's roof: the dead go up the wall like spiders, round the eave and over, to them",
+              roofs.count >= 4 && onRoof == roofs.count && roundEave == roofs.count,
+              "\(onRoof) of \(roofs.count), \(roundEave) up the wall and round the eave: " + roofNotes.joined(separator: "; "))
+    }
+
+    /// The very top of Timberfall's cabins' roofs (`TimberfallMap`), each with a place on the ground off one of its walls,
+    /// the middle of a side with room to stand, and how high the top is over it. The lodge and its bunkhouse, the ford
+    /// cabin, the ridge cabins and the trapper's.
+    static func roofSpots(_ game: Game) -> [(name: String, top: float3, foot: float3, rise: Float)] {
+        let cabins: [(String, Float, Float, Float, Float)] = [
+            ("lodge", -117, -101, -38, -29), ("bunkhouse", -98, -91, -38, -31), ("ford cabin", -2, 6, 21, 28),
+            ("ridge cabin", -48, -40, 46, 53), ("trapper's cabin", 26.5, 34.5, -8, -1), ("north-west cabin", -108, -100, 53, 60),
+        ]
+        var out: [(name: String, top: float3, foot: float3, rise: Float)] = []
+        for (k, (name, x0, x1, z0, z1)) in cabins.enumerated() {
+            let c = float3((x0 + x1) * 0.5, 0, (z0 + z1) * 0.5)
+            let topY = game.world.groundHeight(at: float3(c.x, 90, c.z))
+            // A different side for each, round the four.
+            for j in 0..<4 {
+                let side = (k + j) % 4
+                let (dx, dz): (Float, Float) = [(1, 0), (0, 1), (-1, 0), (0, -1)][side]
+                let foot0 = float3(dx > 0 ? x1 + 2.5 : dx < 0 ? x0 - 2.5 : c.x, 0, dz > 0 ? z1 + 2.5 : dz < 0 ? z0 - 2.5 : c.z)
+                // On the ground, with sky over it (not under another roof's eave).
+                let y = game.world.groundHeight(at: float3(foot0.x, topY + 3, foot0.z))
+                let land = game.world.terrain?.height(foot0.x, foot0.z) ?? 0
+                let body = AABB(min: float3(foot0.x - 0.4, y + 0.05, foot0.z - 0.4), max: float3(foot0.x + 0.4, topY + 2, foot0.z + 0.4))
+                let rise = topY - y
+                guard rise > 2.5, rise < 12, y - land < 0.7, !game.world.overlaps(body) else { continue }
+                out.append((name, float3(c.x, topY, c.z), float3(foot0.x, y, foot0.z), rise))
+                break
+            }
+        }
+        return out
     }
 
     /// Tops 2 to 4.5 m above the ground beside them, with room to stand, near a place: where each is, the foot of its

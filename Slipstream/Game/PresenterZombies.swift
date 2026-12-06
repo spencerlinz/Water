@@ -49,6 +49,21 @@ extension Presenter {
         // A wider stance the further gone.
         footL.z -= 0.035 * look.decay
         footR.z += 0.035 * look.decay
+        // Up a wall: the feet on it, each knee coming up in turn and pushing down, the leg opposite the hand that
+        // reaches (`zombieBody`'s claw), as a spider's go.
+        let climbW = smoothstep(0, 1, s.zombieMind.climbShown)
+        if climbW > 0.01 {
+            let mine = Float(s.id) * 1.37 + look.seed
+            for (side, foot) in [(Float(-1), 0), (Float(1), 1)] {
+                // The left foot with the right hand, the right with the left.
+                let push = sin(Float(game.time) * 9 + mine + (side > 0 ? 0 : .pi))
+                let lift = 0.5 + 0.5 * push
+                // Against the face (it is a body's half width ahead), knees out.
+                let onWall = float3(0.26 + 0.04 * lift, ankle + 0.22 + 0.45 * lift, side * 0.17)
+                if foot == 0 { footL = simd_mix(footL, onWall, float3(repeating: climbW)) } else { footR = simd_mix(footR, onWall, float3(repeating: climbW)) }
+            }
+            return 0
+        }
         guard look.limp != 0 else { return 0 }
         let bad = abs(look.limp)
         let lifted: Float

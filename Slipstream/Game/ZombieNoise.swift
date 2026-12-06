@@ -85,7 +85,8 @@ extension Game {
             }
             // How far it has walked, from where it is (the snapshots' word on a client): a footfall each stride.
             if let at = m.heardAt {
-                let moved = length(float2(s.pos.x - at.x, s.pos.z - at.z))
+                // Up a wall, every way it moves is a scrabble of hands and feet.
+                let moved = s.motion.climbing ? length(s.pos - at) : length(float2(s.pos.x - at.x, s.pos.z - at.z))
                 // A jump to a new place (sent back to the pool and in again) is no walk.
                 if moved < 3 { m.stride += moved }
             }

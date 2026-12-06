@@ -154,6 +154,14 @@ struct ZombieMind {
     /// into something on the ground without getting anywhere.
     var climbT: Float = 0
     var pushT: Float = 0
+    /// How high whoever it is after is, when they are above it with no way up to them (a roof, a rock): high enough, at
+    /// a wall it goes up it like a spider (`Movement.spiderSlice`). Out of mind otherwise.
+    var climbTo: Float = -.greatestFiniteMagnitude
+    /// Whoever it is after up on something (a roof, a rock): the foot of it it goes up from, the nearest of the places
+    /// to (`zombieClimbFeet`), and the way into the wall there; until it looks again.
+    var climbFoot: float3?
+    var climbInto = float3.zero
+    var climbFootT: Float = 0
     /// How far into its climbing pose it is shown, 0 to 1 (`PresenterZombies`): hands up the wall, then on the ledge.
     var climbShown: Float = 0
     /// Since it went down, for using its place in the pool again.
@@ -213,6 +221,9 @@ final class ZombieState {
     var rng: SeededRandom
     /// Path searches left this step.
     var pathsLeft = 0
+    /// Each of the squad up on top of something, the places to go up to them from (`zombieClimbFeet`), found for
+    /// where they stood, shared by all the dead after them.
+    var climbFeet: [Int: (at: float3, feet: [(foot: float3, into: float3)])] = [:]
     var waveStart: Float = 0
     var endedAt: Float = 0
     /// What the player has been told: the wave and phase it was about.

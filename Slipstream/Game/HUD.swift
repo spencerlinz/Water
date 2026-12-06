@@ -725,6 +725,24 @@ final class HUD {
         case .sniper:
             // Its reticle is in its own picture (`drawSniperScope`).
             break
+        case .digital:
+            // Drawn on its screen: a small square dot in four corner brackets, cool white against the orange it lights
+            // people in, each line with a dark edge so it reads over a bright sky.
+            let ink = float4(0.72, 1, 0.94, a), shade = float4(0, 0.05, 0.05, 0.55 * a)
+            let gap = 9 * k, arm = 5 * k, t = 1.5 * k
+            for (col, grow) in [(shade, 1 * k), (ink, 0)] {
+                ui.rect(c.x - 1.5 * k - grow, c.y - 1.5 * k - grow, 3 * k + grow * 2, 3 * k + grow * 2, col)
+                for sx in [Float(-1), 1] {
+                    for sy in [Float(-1), 1] {
+                        let cx = c.x + sx * gap, cy = c.y + sy * gap
+                        // Each bracket's two arms run in from its corner, toward the middle.
+                        let hx = sx < 0 ? cx : cx - arm
+                        let vy = sy < 0 ? cy : cy - arm
+                        ui.rect(hx - grow, cy - t * 0.5 - grow, arm + grow * 2, t + grow * 2, col)
+                        ui.rect(cx - t * 0.5 - grow, vy - grow, t + grow * 2, arm + grow * 2, col)
+                    }
+                }
+            }
         }
     }
 

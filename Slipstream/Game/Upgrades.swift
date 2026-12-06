@@ -14,6 +14,10 @@ enum Sight: UInt8, CaseIterable {
     /// The FAL's 6x scope on its side mount (`Tools/build_fal.py`): looked through, its own picture fills the view
     /// (`HUD.drawSniperScope`), and it sways with each breath. It fits the FAL and nothing else.
     case sniper
+    /// A screen in the holographic's housing (`optic_digital`), fed by a camera in its nose: people seen through its window
+    /// are picked out, bright, and the rest of the picture is dimmed (`Renderer.drawSightMarks`, `composite_fs`), by day
+    /// or by night. Fits whatever the holographic fits. Six: it still goes in the three bits a gun's work has on the wire.
+    case digital
 
     var title: String {
         switch self {
@@ -23,6 +27,7 @@ enum Sight: UInt8, CaseIterable {
         case .redDot2x: return "RED DOT 2X"
         case .redDot3x: return "RED DOT 3X"
         case .sniper: return "SNIPER SCOPE"
+        case .digital: return "DIGITAL SIGHT"
         }
     }
 
@@ -34,6 +39,7 @@ enum Sight: UInt8, CaseIterable {
         case .redDot2x: return "The open red dot with twice the zoom. Tighter still, a little slower up."
         case .redDot3x: return "The open red dot with three times the zoom, for range. Slowest to bring up."
         case .sniper: return "6x on a side mount, a range chevron in the glass. Pin-point aimed; it sways as you breathe."
+        case .digital: return "A screen that lights up people in its window, day or night."
         }
     }
 
@@ -50,6 +56,12 @@ enum Sight: UInt8, CaseIterable {
     /// A scope whose own picture takes the place of the gun when it is at the eye.
     var isScope: Bool { self == .sniper }
 
+    /// The digital sight's screen in its model (`Tools/build_optics.py`, digital): the inside of its bezel, where its
+    /// picture is seen, corner by corner round it.
+    static let digitalScreen: [float3] = [
+        float3(-0.003, 0.0314, -0.0186), float3(-0.003, 0.0314, 0.0186), float3(-0.003, 0.0626, 0.0186), float3(-0.003, 0.0626, -0.0186),
+    ]
+
     func price(on w: WeaponDef) -> Int {
         switch self {
         case .iron: return 0
@@ -60,6 +72,8 @@ enum Sight: UInt8, CaseIterable {
         // The strongest sight there is, on a gun that already reaches: a little over the 3x red dot. The same at a royale
         // buy station (`RoyaleShopItem.falScope`), where money comes slower but so does everything else.
         case .sniper: return 1200
+        // Between the 2x and the 3x red dot: what it shows is worth a zoom, though it is no tighter aimed than the holographic.
+        case .digital: return 950
         }
     }
 
@@ -78,6 +92,8 @@ enum Sight: UInt8, CaseIterable {
         switch self {
         case .iron: return nil
         case .holo: return ("optic_holo", 0.047, 0.100)
+        // The holographic's housing and window: the same line of sight and length.
+        case .digital: return ("optic_digital", 0.047, 0.100)
         // The 2x and the 3x are the same open red dot: what they change is how close the view comes in, not what is
         // in front of the eye.
         case .redDot, .redDot2x, .redDot3x: return handgun ? ("optic_mini", 0.0178, 0.047) : ("optic_reddot", 0.044, 0.048)
@@ -244,6 +260,11 @@ extension WeaponDef {
         case .holo:
             a.spread *= 0.9
             a.moveSpread *= 0.92
+        case .digital:
+            // The holographic's window, a moment slower up while its screen catches up.
+            a.spread *= 0.9
+            a.moveSpread *= 0.92
+            a.time += 0.03
         case .redDot:
             a.spread *= isHandgun ? 0.85 : 0.88
         case .redDot2x:

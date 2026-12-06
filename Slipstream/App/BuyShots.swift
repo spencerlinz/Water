@@ -100,6 +100,7 @@ enum BuyShots {
             center.mouse = float2(-1, -1)
             snap("gunsmith")
             snap("gunsmith_hover_2x", pointing: "option SIGHT \(Sight.redDot2x.rawValue)")
+            snap("gunsmith_hover_digital", pointing: "option SIGHT \(Sight.digital.rawValue)")
             game.buy(Game.modCode(slot: 0, part: .sight, value: Int(Sight.holo.rawValue)))
             game.buy(Game.modCode(slot: 0, part: .magazine, value: 1))
             center.state.part = .barrel

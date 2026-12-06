@@ -2333,6 +2333,8 @@ final class Presenter {
                 skin.rim = float4(0.018, 0.055, 0.05, 1)
             }
             skin.zombie = zombieDraw(s)
+            // Who a digital sight picks out, seen through it: the living (the downed too), as foes or friends.
+            if s.alive, let v = viewer, s !== v { skin.sightMark = game.isEnemy(s, v) ? 1 : 2 }
             f.skins.append(skin)
             readyFinishes(of: s)
             // (Not over the suit's helmet: it is tied to the head as it is without one.)
@@ -2653,6 +2655,12 @@ final class Presenter {
             f.vmItems.append(DrawItem(model: model, matrix: gunWorld * held.align, baked: baked))
         }
         if !bare, let optic = opticItem(w, mods, at: gunWorld, baked: baked) { f.vmItems.append(optic) }
+        // A digital sight's screen, on whenever it is in view: the renderer picks out the people seen in it.
+        if !bare, mods.sight == .digital, Sight.digital.fits(w), let mount = w.opticMount(for: .digital) {
+            let at = gunWorld * float4x4(translation: mount)
+            f.sightScreen = Sight.digitalScreen.map { at.transformPoint($0) }
+            f.sightOn = 1
+        }
 
         // Arms: the soldier's own mesh, with everything but the arms collapsed out of sight. The shoulders are put
         // about where a real body's are, below and just behind the eye, and turned as in a rifle stance, the left

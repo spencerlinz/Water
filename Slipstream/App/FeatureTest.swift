@@ -611,6 +611,29 @@ enum FeatureTest {
             check("a sight goes on the gun", g.buy(Game.modCode(slot: 0, part: .sight, value: Int(Sight.redDot2x.rawValue))) && p.mods[0].sight == .redDot2x && p.sight == .redDot2x)
             check("and zooms and tightens the aim", p.aim.zoom == 0.5 && p.aim.spread < def.aim.spread && p.aim.sight.y > def.aim.sight.y + 0.01, "\(p.aim.zoom) \(p.aim.sight)")
             check("another sight takes its place", g.buy(Game.modCode(slot: 0, part: .sight, value: Int(Sight.holo.rawValue))) && p.mods[0].sight == .holo && p.aim.zoom == def.aim.zoom)
+            // The digital sight: the holographic's housing and window, a screen that picks people out (`Renderer.drawSightMarks`).
+            do {
+                let holoAim = p.aim
+                p.money += Sight.digital.price(on: def)
+                let before = p.money
+                check("the digital sight is sight 6 and fits just what the holographic fits", Sight.digital.rawValue == 6
+                      && WeaponKind.allCases.allSatisfy { Sight.digital.fits(WeaponDef.def($0)) == Sight.holo.fits(WeaponDef.def($0)) })
+                check("it goes on in the holographic's place, for $950, looked through the same window from the same place",
+                      g.buy(Game.modCode(slot: 0, part: .sight, value: Int(Sight.digital.rawValue))) && p.mods[0].sight == .digital && p.sight == .digital
+                      && p.money == before - 950 && p.aim.sight == holoAim.sight && p.aim.eyeRelief == holoAim.eyeRelief && p.aim.zoom == holoAim.zoom
+                      && p.aim.spread == holoAim.spread && p.aim.time > holoAim.time, "$\(before - p.money)")
+                let optic = Sight.digital.optic(handgun: false)
+                check("its model is the holographic's size, with the same line of sight, and is in the game's files",
+                      optic?.model == "optic_digital" && optic?.height == Sight.holo.optic(handgun: false)?.height && optic?.length == Sight.holo.optic(handgun: false)?.length
+                      && FileManager.default.fileExists(atPath: AssetPath.root.appendingPathComponent("models/optic_digital/optic_digital.gltf").path))
+                check("its screen is the inside of the window, round the line of sight", Sight.digitalScreen.count == 4
+                      && abs(Sight.digitalScreen.map(\.y).reduce(0, +) / 4 - (optic?.height ?? 0)) < 0.001 && Sight.digitalScreen.allSatisfy { abs($0.z) < 0.02 })
+                var m = GunMods()
+                m.sight = .digital
+                m.magazine = 3
+                m.stock = 2
+                check("and it packs into a gun's sixteen bits and back with the rest of the work", GunMods(packed: m.packed) == m)
+            }
             check("the sidearm is worked on apart", g.buy(Game.modCode(slot: 1, part: .stock, value: 1)) && p.mods[1].stock == 1 && p.mods[0].stock == 0)
             check("a handgun takes only the small red dot", !g.buy(Game.modCode(slot: 1, part: .sight, value: Int(Sight.holo.rawValue)))
                   && g.buy(Game.modCode(slot: 1, part: .sight, value: Int(Sight.redDot.rawValue))) && p.mods[1].sight == .redDot)

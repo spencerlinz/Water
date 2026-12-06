@@ -9,7 +9,6 @@ struct RoyaleMind {
     var wander: float3?
     var wanderT: Float = 0
     var usePulse = false
-    var healT: Float = 0
     /// Recently blocked loot it should not go back for.
     var skipped: Set<Int> = []
     /// A fallen squadmate's dog tag it is going for (its loot index, -1 none), how long it has been at it, and tags it
@@ -67,6 +66,11 @@ struct RoyaleMind {
     var stuckAt: float3?
     var stuckRun = 0
     var jammed: [(pos: float3, at: Float)] = []
+    /// Deaths it knows of, to look the bodies over (`BotCare.swift`): the one it is going to (an index), and how long
+    /// it has left to get there.
+    var bodies: [BodyNote] = []
+    var body: Int?
+    var bodyT: Float = 0
 }
 
 extension BotBrain {
@@ -232,27 +236,16 @@ extension BotBrain {
         mind.lootGiveUp -= dt
         mind.lootScanT -= dt
         mind.wanderT -= dt
-        mind.healT -= dt
         mind.hurt -= dt
         BotBrain.debugNow = r.time
         mind.exactGoal = true
         mind.usePulse.toggle()
 
-        // Heal up between fights.
-        if !engaged && me.kit.using == nil && mind.healT <= 0 {
-            mind.healT = 1
-            let c = me.kit.consumables
-            if me.health < 55 && c[Consumable.medpack.rawValue] > 0 { cmd.heal = Consumable.medpack.rawValue }
-            else if me.health < 85 && c[Consumable.patch.rawValue] > 0 { cmd.heal = Consumable.patch.rawValue }
-            else if me.kit.plate > 0 && me.kit.shield < me.kit.maxShield - 40 && c[Consumable.battery.rawValue] > 0 { cmd.heal = Consumable.battery.rawValue }
-            else if me.kit.plate > 0 && me.kit.shield < me.kit.maxShield - 10 && c[Consumable.cell.rawValue] > 0 { cmd.heal = Consumable.cell.rawValue }
-        }
         if me.kit.aboard || !me.onGround && me.pos.y - g.world.groundHeight(at: me.pos) > 12 { return (nil, nil, true) }
         if mind.landedAt == nil && me.onGround { mind.landedAt = r.time }
         if mind.armedAt == nil && me.primary != nil { mind.armedAt = r.time }
         if mind.platedAt == nil && me.kit.plate > 0 { mind.platedAt = r.time }
         if engaged { note("engaged", dt) }
-        if me.kit.using != nil && !engaged { note("healing", dt); return (nil, nil, true) }
 
         // The ring comes first: get inside the next circle with room to spare.
         let me2 = float2(me.pos.x, me.pos.z)
@@ -265,6 +258,13 @@ extension BotBrain {
         // Once on the move it keeps going until well inside, rather than turning back for loot at the margin.
         let urgent = runTime > 0 && (arrival < 1 || runTime + 18 > arrival || (mind.ringUrgent && runTime + 30 > arrival))
         mind.ringUrgent = urgent
+        // Healing first, out of a fight (`BotCare.swift`): to full, health and then the shield, before anything but a
+        // downed squadmate. With the ring coming, only with time in hand, and on the move.
+        let mateDown = !engaged && downedMateToRevive(g) != nil
+        if !engaged, let plan = healFirst(g, cmd: &cmd, mateDown: mateDown, slack: urgent ? arrival - runTime : nil, dt: dt) {
+            mind.lootTarget = nil
+            return plan
+        }
         if urgent {
             mind.lootTarget = nil
             let dir = normalize(safeCenter - me2 + float2(0.001, 0))
@@ -312,6 +312,29 @@ extension BotBrain {
                 mind.lootTarget = nil
                 note("assist", dt)
                 return (f.pos, nil, false)
+            }
+        }
+
+        // Nobody in sight: a body it knows of, to look over (`BotCare.swift`). There, what it wants of what lies round
+        // it is taken as loot, one thing after another, until nothing there is worth having.
+        if !engaged && !(target.map { $0.alive && hasLOS } ?? false) && lastSeenAge > 2, let at = bodyTrip(g, r, mind: &mind, dt: dt) {
+            let near = length(float2(at.x - me.pos.x, at.z - me.pos.z)) < 6 && abs(at.y - me.pos.y) < 2
+            if near, let i = bestAtBody(g, r, at, skipping: mind.skipped) {
+                if mind.lootTarget != i {
+                    mind.lootTarget = i
+                    mind.lootGiveUp = 15
+                    mind.why = "body"
+                    mind.lootBest = .greatestFiniteMagnitude
+                    mind.lootProgressT = 0
+                }
+            } else if !near {
+                // Already going for something in the pile on the way: that's the way there.
+                if let t = mind.lootTarget, t < r.loot.count, length(r.loot[t].pos - at) < BotBrain.bodyPile {
+                } else {
+                    mind.lootTarget = nil
+                    note("body-walk", dt)
+                    return (at, nil, false)
+                }
             }
         }
 
@@ -464,6 +487,22 @@ extension BotBrain {
             guard value > 0 else { return }
             cands.append((i, value, length(item.pos - me.pos)))
         }
+        // Hurt with nothing to heal it (or the shield down with nothing to fill it), and no heal near: heals further off.
+        let wantHeals = healthHeals == 0 && me.health < 75
+        let wantCells = me.kit.plate > 0 && shieldHeals == 0 && me.kit.shield < me.kit.maxShield * 0.5
+        if (wantHeals || wantCells) && !cands.contains(where: { [LootType.patch, .medpack, .cell, .battery].contains(r.loot[$0.i].type) }) {
+            r.eachLoot(near: me.pos, within: 110) { i in
+                guard !skipping.contains(i) && !r.unreachable.contains(i) else { return }
+                let item = r.loot[i]
+                guard wantHeals && (item.type == .patch || item.type == .medpack) || wantCells && (item.type == .cell || item.type == .battery) else { return }
+                guard length(item.pos - me.pos) >= 45, r.within(me.kit.hex, item.pos) else { return }
+                let itemGround = g.world.terrain?.height(item.pos.x, item.pos.z) ?? 0
+                guard item.pos.y - itemGround < 11.5 else { return }
+                let value = lootValue(item, g)
+                guard value > 0 else { return }
+                cands.append((i, value, length(item.pos - me.pos)))
+            }
+        }
         // Nothing near and no gun or plate yet: look further for one.
         if cands.isEmpty && (me.primary == nil || me.kit.plate == 0) {
             r.eachLoot(near: me.pos, within: 130) { i in
@@ -514,7 +553,7 @@ extension BotBrain {
         return best
     }
 
-    private func lootValue(_ item: LootItem, _ g: Game) -> Float {
+    func lootValue(_ item: LootItem, _ g: Game) -> Float {
         // In the suit, its own guns are all it has: no guns or rounds to pick up.
         if me.kit.suit && [LootType.gun, .lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets].contains(item.type) { return 0 }
         switch item.type {
@@ -549,7 +588,14 @@ extension BotBrain {
             let c = [LootType.patch: Consumable.patch, .medpack: .medpack, .cell: .cell, .battery: .battery][item.type]!
             // Shield cells are no use without a plate.
             if (c == .cell || c == .battery) && me.kit.plate == 0 && me.kit.consumables[c.rawValue] >= 2 { return 0 }
-            return me.kit.consumables[c.rawValue] < c.carryMax ? (me.primary == nil ? 1.5 : 3) : 0
+            guard me.kit.consumables[c.rawValue] < c.carryMax else { return 0 }
+            // Hurt with nothing to heal it, or the shield down with nothing to fill it: what it wants most, the more
+            // the worse it is (`BotCare.swift`).
+            if c.heals > 0 && healthHeals == 0 && me.health < 98 { return 4 + (100 - me.health) / 100 * 7 }
+            if c.shields > 0 && me.kit.plate > 0 && shieldHeals == 0 && me.kit.shield < me.kit.maxShield - 10 {
+                return 3.5 + (me.kit.maxShield - me.kit.shield) / me.kit.maxShield * 4
+            }
+            return me.primary == nil ? 1.5 : 3
         case .frag:
             // With a grenade launcher every frag is another round for it.
             if me.launcher == .grenadeLauncher { return me.grenades < 3 ? 4 : me.grenades < Royale.fragCarry ? 2 : 0 }

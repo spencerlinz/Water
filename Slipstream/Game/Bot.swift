@@ -97,6 +97,10 @@ final class BotBrain {
     private var burstOn = true
     /// Seconds the rocket launcher's sights have been held on a mech without a lock (`BotLaunchers.swift`).
     var launcherAim: Float = 0
+    /// Low in a fight, or healing in sight of someone: where it is getting out of their sight, and until it looks again
+    /// (`BotCare.swift`).
+    var coverSpot: float3?
+    var coverT: Float = 0
 
     var stuckT: Float = 0
     private var stuckCheck = float3.zero
@@ -145,6 +149,8 @@ final class BotBrain {
         royaleMind = RoyaleMind()
         mechMind = MechMind()
         launcherAim = 0
+        coverSpot = nil
+        coverT = 0
     }
 
     func notifyHit(by s: Soldier) {
@@ -225,7 +231,18 @@ final class BotBrain {
         }
 
         var desiredMove = float2.zero
-        if engaged {
+        // Low on health in a fight, with something to heal it: off out of their sight rather than trade shots, to heal
+        // there (`BotCare.swift`).
+        if engaged, let spot = fightCover(game, dt: dt) {
+            royaleMind.mode = "cover"
+            desiredMove = followPath(to: spot, game: game, dt: dt)
+            if length_squared(desiredMove) > 0.01 {
+                let dir = normalize(float3(desiredMove.x, 0, desiredMove.y))
+                turn(toYaw: atan2(-dir.x, -dir.z), toPitch: 0, dt: dt, rate: 9)
+            }
+            if me.scoped { cmd.scopeToggle = true }
+            cmd.sprint = true
+        } else if engaged {
             combat(game, cmd: &cmd, dt: dt, desiredMove: &desiredMove)
             // The dead close in: back off while shooting (`BotZombies.swift`).
             if let z = game.royale?.zombies { zombieKite(game, z, desiredMove: &desiredMove) }
@@ -255,10 +272,12 @@ final class BotBrain {
                 let y = aimYaw + sin(game.time * 0.5 + Float(me.id) * 1.7) * dt * 0.7
                 turn(toYaw: y, toPitch: 0, dt: dt, rate: 3)
             }
-            // Top up the magazine in quiet moments.
-            if me.mag[me.slot] < me.magazineSize / 2 && me.reserve[me.slot] > 0 { cmd.reload = true }
-            // The launcher loaded and put away (`BotLaunchers.swift`), or the sidearm put away for the main gun.
-            if !launcherQuiet(game, cmd: &cmd), me.slot == 1 && me.primary != nil && me.mag[0] + me.reserve[0] > 0 { cmd.selectSlot = 0 }
+            // Top up the magazine in quiet moments; the launcher loaded and put away (`BotLaunchers.swift`), or the
+            // sidearm put away for the main gun. Not in the middle of a heal, or starting one: either would stop it.
+            if me.kit.using == nil && cmd.heal == nil {
+                if me.mag[me.slot] < me.magazineSize / 2 && me.reserve[me.slot] > 0 { cmd.reload = true }
+                if !launcherQuiet(game, cmd: &cmd), me.slot == 1 && me.primary != nil && me.mag[0] + me.reserve[0] > 0 { cmd.selectSlot = 0 }
+            }
         }
 
         // Nothing matters more than getting away from a grenade it can see.

@@ -16,7 +16,8 @@ enum Sight: UInt8, CaseIterable {
     case sniper
     /// A screen in the holographic's housing (`optic_digital`), fed by a camera in its nose: people seen through its window
     /// are picked out, bright, and the rest of the picture is dimmed (`Renderer.drawSightMarks`, `composite_fs`), by day
-    /// or by night. Fits whatever the holographic fits. Six: it still goes in the three bits a gun's work has on the wire.
+    /// or by night. Fits whatever the holographic fits, and a handgun's slide too, made three quarters the size there
+    /// (`optic_digital_mini`). Six: it still goes in the three bits a gun's work has on the wire.
     case digital
 
     var title: String {
@@ -61,6 +62,13 @@ enum Sight: UInt8, CaseIterable {
     static let digitalScreen: [float3] = [
         float3(-0.003, 0.0314, -0.0186), float3(-0.003, 0.0314, 0.0186), float3(-0.003, 0.0626, 0.0186), float3(-0.003, 0.0626, -0.0186),
     ]
+    /// How big the handgun's digital sight is against the rifle's, every way (`Tools/build_optics.py`, digital_mini).
+    static let digitalMiniScale: Float = 0.75
+
+    /// The digital sight's screen on a gun: the rifle's, or the handgun's smaller one.
+    static func digitalScreen(handgun: Bool) -> [float3] {
+        handgun ? digitalScreen.map { $0 * digitalMiniScale } : digitalScreen
+    }
 
     func price(on w: WeaponDef) -> Int {
         switch self {
@@ -73,17 +81,19 @@ enum Sight: UInt8, CaseIterable {
         // buy station (`RoyaleShopItem.falScope`), where money comes slower but so does everything else.
         case .sniper: return 1200
         // Between the 2x and the 3x red dot: what it shows is worth a zoom, though it is no tighter aimed than the holographic.
-        case .digital: return 950
+        // On a handgun, the 2x red dot's price: well over the small red dot, which is all a handgun takes otherwise, and
+        // under the rifle's, its screen being smaller.
+        case .digital: return w.isHandgun ? 700 : 950
         }
     }
 
-    /// A handgun takes only the small red dot on its slide; the marksman rifle keeps its scope. The FAL takes its own
-    /// scope, on a side mount (and nothing else takes that), or the 2x or 3x red dot on its dust cover.
+    /// A handgun takes only the small red dot or the small digital sight on its slide; the marksman rifle keeps its scope.
+    /// The FAL takes its own scope, on a side mount (and nothing else takes that), or the 2x or 3x red dot on its dust cover.
     func fits(_ w: WeaponDef) -> Bool {
         if self == .sniper { return w.kind == .fal }
         if w.kind == .fal { return self == .iron || self == .redDot2x || self == .redDot3x }
         if w.kind == .marksman || w.kind == .frag { return self == .iron }
-        if w.isHandgun { return self == .iron || self == .redDot }
+        if w.isHandgun { return self == .iron || self == .redDot || self == .digital }
         return true
     }
 
@@ -92,8 +102,8 @@ enum Sight: UInt8, CaseIterable {
         switch self {
         case .iron: return nil
         case .holo: return ("optic_holo", 0.047, 0.100)
-        // The holographic's housing and window: the same line of sight and length.
-        case .digital: return ("optic_digital", 0.047, 0.100)
+        // The holographic's housing and window: the same line of sight and length. A handgun's is three quarters the size.
+        case .digital: return handgun ? ("optic_digital_mini", 0.03525, 0.075) : ("optic_digital", 0.047, 0.100)
         // The 2x and the 3x are the same open red dot: what they change is how close the view comes in, not what is
         // in front of the eye.
         case .redDot, .redDot2x, .redDot3x: return handgun ? ("optic_mini", 0.0178, 0.047) : ("optic_reddot", 0.044, 0.048)

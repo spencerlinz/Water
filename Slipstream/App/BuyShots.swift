@@ -106,9 +106,12 @@ enum BuyShots {
             center.state.part = .barrel
             snap("gunsmith_barrel", pointing: "option BARREL 1")
             if !royale && game.mode != .territory {
+                // A P9 to work on, if they came without one: its sights, the digital among them.
+                if !p.hasSidearm { p.give(.pistol, draw: false) }
                 center.state.slot = 1
                 center.state.part = .sight
                 snap("gunsmith_sidearm", pointing: "option SIGHT \(Sight.redDot.rawValue)")
+                snap("gunsmith_sidearm_digital", pointing: "option SIGHT \(Sight.digital.rawValue)")
             }
         }
     }

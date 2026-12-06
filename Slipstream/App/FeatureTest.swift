@@ -616,8 +616,11 @@ enum FeatureTest {
                 let holoAim = p.aim
                 p.money += Sight.digital.price(on: def)
                 let before = p.money
-                check("the digital sight is sight 6 and fits just what the holographic fits", Sight.digital.rawValue == 6
-                      && WeaponKind.allCases.allSatisfy { Sight.digital.fits(WeaponDef.def($0)) == Sight.holo.fits(WeaponDef.def($0)) })
+                check("the digital sight is sight 6 and fits what the holographic fits, and handguns", Sight.digital.rawValue == 6
+                      && WeaponKind.allCases.allSatisfy { k in
+                          let d = WeaponDef.def(k)
+                          return Sight.digital.fits(d) == (Sight.holo.fits(d) || k == .pistol || k == .heavyPistol)
+                      })
                 check("it goes on in the holographic's place, for $950, looked through the same window from the same place",
                       g.buy(Game.modCode(slot: 0, part: .sight, value: Int(Sight.digital.rawValue))) && p.mods[0].sight == .digital && p.sight == .digital
                       && p.money == before - 950 && p.aim.sight == holoAim.sight && p.aim.eyeRelief == holoAim.eyeRelief && p.aim.zoom == holoAim.zoom
@@ -635,8 +638,39 @@ enum FeatureTest {
                 check("and it packs into a gun's sixteen bits and back with the rest of the work", GunMods(packed: m.packed) == m)
             }
             check("the sidearm is worked on apart", g.buy(Game.modCode(slot: 1, part: .stock, value: 1)) && p.mods[1].stock == 1 && p.mods[0].stock == 0)
-            check("a handgun takes only the small red dot", !g.buy(Game.modCode(slot: 1, part: .sight, value: Int(Sight.holo.rawValue)))
+            check("a handgun takes no holographic, but the small red dot", !g.buy(Game.modCode(slot: 1, part: .sight, value: Int(Sight.holo.rawValue)))
                   && g.buy(Game.modCode(slot: 1, part: .sight, value: Int(Sight.redDot.rawValue))) && p.mods[1].sight == .redDot)
+            // The digital sight on a handgun's slide: the rifle's at three quarters of its size.
+            do {
+                let pistol = WeaponDef.def(.pistol)
+                p.money += 700
+                let before = p.money
+                check("and the digital sight, for $700 on either handgun", g.buy(Game.modCode(slot: 1, part: .sight, value: Int(Sight.digital.rawValue)))
+                      && p.mods[1].sight == .digital && p.money == before - 700 && Sight.digital.price(on: WeaponDef.def(.heavyPistol)) == 700, "$\(before - p.money)")
+                let small = Sight.digital.optic(handgun: true), big = Sight.digital.optic(handgun: false)
+                /// A model's bounds, as its file gives them.
+                func span(_ name: String) -> [Double] {
+                    guard let d = try? Data(contentsOf: AssetPath.root.appendingPathComponent("models/\(name)/\(name).gltf")),
+                          let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let a = (j["accessors"] as? [[String: Any]])?.first,
+                          let lo = a["min"] as? [Double], let hi = a["max"] as? [Double], lo.count == 3, hi.count == 3 else { return [] }
+                    return (0..<3).map { hi[$0] - lo[$0] }
+                }
+                let smallSpan = span("optic_digital_mini"), bigSpan = span("optic_digital")
+                check("its model is three quarters of the rifle's every way, its line of sight too",
+                      small?.model == "optic_digital_mini" && abs((small?.height ?? 0) - (big?.height ?? 0) * 0.75) < 1e-5
+                      && abs((small?.length ?? 0) - (big?.length ?? 0) * 0.75) < 1e-5 && smallSpan.count == 3 && bigSpan.count == 3
+                      && (0..<3).allSatisfy { abs(smallSpan[$0] - bigSpan[$0] * 0.75) < 0.0005 } && abs(smallSpan[0] - Double(small?.length ?? 0)) < 0.0005,
+                      "\(smallSpan) against \(bigSpan)")
+                let screen = Sight.digitalScreen(handgun: true)
+                check("its screen is three quarters as wide and as tall, round its line of sight, and the rifle's is as it was",
+                      screen.count == 4 && zip(screen, Sight.digitalScreen).allSatisfy { simd_length($0 - $1 * 0.75) < 1e-6 }
+                      && Sight.digitalScreen(handgun: false) == Sight.digitalScreen && abs(screen.map(\.y).reduce(0, +) / 4 - (small?.height ?? 0)) < 0.001)
+                let aimed = pistol.aim(with: .digital)
+                check("a handgun looks along its line of sight, a moment slower up than with the small red dot",
+                      aimed.sight.y == pistol.opticMount!.y + (small?.height ?? 0) && aimed.time > pistol.aim(with: .redDot).time, "\(aimed.sight)")
+                // The red dot back on, for the checks after.
+                p.mods[1].sight = .redDot
+            }
             p.money = 16000
             for part in [GunPart.magazine, .barrel, .stock] {
                 for level in 1...3 { g.buy(Game.modCode(slot: 0, part: part, value: level)) }

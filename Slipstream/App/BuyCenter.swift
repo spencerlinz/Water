@@ -1024,7 +1024,7 @@ final class BuyCenter {
         ui.text(part.title(on: w), px, oy, size: 20, color: gold)
         let partNote: String
         switch part {
-        case .sight: partNote = w.isHandgun ? "A small red dot fits on the slide."
+        case .sight: partNote = w.isHandgun ? "A small red dot or a small digital sight fits on the slide."
             : w.kind == .fal ? "No rail: its own scope clamps to the side of the receiver."
             : "Fitted on the rail; one at a time, and changing it is paid again."
         case .magazine: partNote = "More rounds in each magazine, and as many magazines."

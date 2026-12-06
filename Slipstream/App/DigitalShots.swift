@@ -9,6 +9,10 @@ import simd
 /// digital sight at the hip and close on the gun, and a squadmate carrying it in third person. For each picture it
 /// prints how many pixels are the sight's foe orange and its friend teal, so a holographic picture (none) and a
 /// digital one can be set side by side in numbers too.
+///
+/// With `--pistol`, the same down a P9 with the handgun's smaller digital sight, beside its small red dot; then by day the
+/// hands round the grip from either side, at the hip and aimed, for the P9 and the heavy pistol, with how far each wrist
+/// bends and where the support hand is (`Headless.reportHands`).
 enum DigitalShots {
     static func run(directory: String) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
@@ -28,6 +32,11 @@ enum DigitalShots {
             return
         }
         let W = 1600, H = 900
+        // The gun, and the sight the digital one is set beside: the holographic on a rifle, the small red dot on a handgun.
+        let pistol = CommandLine.arguments.contains("--pistol")
+        let gun: WeaponKind = pistol ? .pistol : .rifle
+        let slot = Soldier.slot(for: gun)
+        let other: Sight = pistol ? .redDot : .holo
         var shot = 0
         func settle(_ frames: Int = 40) {
             for _ in 0..<frames { presenter.buildFrame(frame, dt: 1 / 60) }
@@ -110,10 +119,10 @@ enum DigitalShots {
             let d = to - s.pos
             s.yaw = atan2(-d.x, -d.z)
         }
-        // Me, with a rifle.
+        // Me, with the gun.
         stand(me, best.eye, facing: best.eye + ahead)
-        me.equip(.rifle, mag: 30, reserve: 90)
-        me.slot = 0
+        me.equip(gun, mag: WeaponDef.def(gun).magazine, reserve: 90)
+        me.slot = slot
         me.drawT = 0
         me.reloadT = 0
         // The dead out across the clearing, a little to either side so they are spread over the sight's window (about
@@ -140,7 +149,7 @@ enum DigitalShots {
         func fit(_ sight: Sight) {
             var m = GunMods()
             m.sight = sight
-            me.mods[0] = m
+            me.mods[slot] = m
         }
         func down(_ sight: Sight, _ name: String, at p: float3) {
             fit(sight)
@@ -151,11 +160,11 @@ enum DigitalShots {
             snap(name)
         }
         func views(_ when: String) {
-            for sight in [Sight.holo, .digital] {
+            for sight in [other, .digital] {
                 down(sight, "\(when)_\(sight)_group", at: chest(targets[min(2, targets.count - 1)]))
             }
             if targets.count >= 5 {
-                for sight in [Sight.holo, .digital] {
+                for sight in [other, .digital] {
                     down(sight, "\(when)_\(sight)_far", at: (chest(targets[3]) + chest(targets[4])) * 0.5)
                 }
             }
@@ -205,7 +214,7 @@ enum DigitalShots {
         settle()
         snap("night_digital_hip")
         let fov = Presenter.viewModelFov
-        for sight in [Sight.holo, .digital] {
+        for sight in [other, .digital] {
             fit(sight)
             me.scoped = true
             me.adsT = 1
@@ -233,18 +242,54 @@ enum DigitalShots {
         settle()
         frame.vmFovY = fov * 0.35 * .pi / 180
         snap("day_digital_close", hud: false)
-        fit(.holo)
+        fit(other)
         settle()
         frame.vmFovY = fov * 0.35 * .pi / 180
-        snap("day_holo_close", hud: false)
+        snap("day_\(other)_close", hud: false)
 
-        // Third person: the squadmate carrying a rifle with the digital sight, and aiming it, close by.
+        if pistol {
+            // The grip with the sight on, by day: the hands from either side, at the hip and aimed, for each handgun, and
+            // how far each wrist bends (straight is right) and whether the support hand is under the fist.
+            for (kind, label) in [(WeaponKind.pistol, "pistol"), (.heavyPistol, "heavy")] {
+                var mods = GunMods()
+                mods.sight = .digital
+                me.equip(kind, mag: WeaponDef.def(kind).magazine, reserve: 30, mods: mods)
+                me.drawT = 0
+                for aimed in [false, true] {
+                    me.scoped = aimed
+                    me.adsT = aimed ? 1 : 0
+                    aim(at: chest(targets[min(2, targets.count - 1)]))
+                    settle()
+                    let state = "\(label)_\(aimed ? "aimed" : "hip")"
+                    Headless.reportHands(state, presenter: presenter, rig: renderer.rig)
+                    if kind == .heavyPistol { snap("day_\(state)_digital") }
+                    guard let vm = presenter.viewModelHands else { continue }
+                    let saved = (frame.eye, frame.yaw, frame.pitch, frame.vmFovY)
+                    for (view, offset) in [("left", float3(0, 0.03, -0.42)), ("right", float3(0, 0.03, 0.42))] {
+                        // The middle of the gun and its sight, so the sight is seen standing on the slide over the hands.
+                        let focus = float3(0.03, 0.0, 0)
+                        let eye = vm.gun.transformPoint(focus + offset), target = vm.gun.transformPoint(focus)
+                        let d = normalize(target - eye)
+                        frame.eye = eye
+                        frame.yaw = atan2(-d.x, -d.z)
+                        frame.pitch = simd_clamp(asin(d.y), -1.45, 1.45)
+                        frame.vmFovY = 0.62
+                        snap("day_grip_\(state)_\(view)", hud: false)
+                    }
+                    (frame.eye, frame.yaw, frame.pitch, frame.vmFovY) = saved
+                }
+            }
+            me.equip(gun, mag: WeaponDef.def(gun).magazine, reserve: 90)
+            me.slot = slot
+        }
+
+        // Third person: the squadmate carrying the gun with the digital sight, and aiming it, close by.
         if let m = mate {
             var mods = GunMods()
             mods.sight = .digital
             stand(m, best.eye + ahead * 3, facing: best.eye + ahead * 3 + across)
-            m.equip(.rifle, mag: 30, reserve: 90, mods: mods)
-            m.slot = 0
+            m.equip(gun, mag: WeaponDef.def(gun).magazine, reserve: 90, mods: mods)
+            m.slot = slot
             m.drawT = 0
             presenter.showViewModel = false
             func thirdPerson(_ name: String, eye: float3, at point: float3, fov: Float = 0.55) {

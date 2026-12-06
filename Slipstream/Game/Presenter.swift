@@ -2658,7 +2658,7 @@ final class Presenter {
         // A digital sight's screen, on whenever it is in view: the renderer picks out the people seen in it.
         if !bare, mods.sight == .digital, Sight.digital.fits(w), let mount = w.opticMount(for: .digital) {
             let at = gunWorld * float4x4(translation: mount)
-            f.sightScreen = Sight.digitalScreen.map { at.transformPoint($0) }
+            f.sightScreen = Sight.digitalScreen(handgun: w.isHandgun).map { at.transformPoint($0) }
             f.sightOn = 1
         }
 

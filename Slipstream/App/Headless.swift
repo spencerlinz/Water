@@ -1645,6 +1645,47 @@ enum Headless {
         }
     }
 
+    /// The first-person hands on the gun as the view stands: the off hand's fingers, knuckles and palm, how far each wrist
+    /// bends (0 is straight), where the two palms are against the grip hand's fist, and whether the hands overlap.
+    static func reportHands(_ name: String, presenter: Presenter, rig: HumanRig) {
+        guard let vm = presenter.viewModelHands else { return }
+        let toWeapon = vm.gun.inverse * vm.rig
+        let at = { (n: String) in toWeapon.transformPoint(vm.joints[rig.names.firstIndex(of: n)!].translation) }
+        let fingers = normalize(at("LeftHandMiddle1") - at("LeftHand"))
+        let knuckles = normalize(at("LeftHandIndex1") - at("LeftHandPinky1"))
+        let palm = normalize(cross(fingers, knuckles))
+        print(String(format: "%@: left hand fingers (%.2f %.2f %.2f) knuckles (%.2f %.2f %.2f) palm (%.2f %.2f %.2f), wrist at (%.3f %.3f %.3f)",
+                     name, fingers.x, fingers.y, fingers.z, knuckles.x, knuckles.y, knuckles.z, palm.x, palm.y, palm.z,
+                     at("LeftHand").x, at("LeftHand").y, at("LeftHand").z))
+        // How far each wrist bends away from the hand's line, as the bind pose has it: 0 is a straight wrist.
+        for side in ["Left", "Right"] {
+            let hand = rig.names.firstIndex(of: "\(side)Hand")!, fore = rig.parents[hand]
+            let rest = normalize(rig.bindGlobal[hand].translation - rig.bindGlobal[fore].translation)
+            let neutral = (simd_quatf(vm.joints[hand]) * simd_quatf(rig.bindGlobal[hand]).inverse).act(rest)
+            let actual = normalize(vm.joints[hand].translation - vm.joints[fore].translation)
+            print(String(format: "%@: %@ wrist bent %.0f degrees", name, side.lowercased(), acos(simd_clamp(dot(neutral, actual), -1, 1)) * 180 / .pi))
+        }
+        // Where the off hand is against the grip hand: the middle of each palm, and the bottom of the grip
+        // hand's fist.
+        func palmCentre(_ side: String) -> float3 { at("\(side)Hand") + (at("\(side)HandMiddle1") - at("\(side)Hand")) * 0.55 }
+        let fist = ["Index", "Middle", "Ring", "Pinky"].flatMap { f in (1...3).map { at("RightHand\(f)\($0)") } }
+        let right = palmCentre("Right"), left = palmCentre("Left")
+        print(String(format: "%@: right palm at (%.3f %.3f %.3f), its fist from y %.3f to %.3f and x %.3f to %.3f; left palm at (%.3f %.3f %.3f)",
+                     name, right.x, right.y, right.z, fist.map(\.y).min()!, fist.map(\.y).max()!, fist.map(\.x).min()!, fist.map(\.x).max()!,
+                     left.x, left.y, left.z))
+        // The two hands against each other: joints as balls, a finger's thickness or a palm's.
+        func balls(_ side: String) -> [(p: float3, r: Float, name: String)] {
+            ["Index", "Middle", "Ring", "Pinky", "Thumb"].flatMap { f in (1...3).map { (at("\(side)Hand\(f)\($0)"), Float(0.009), "\(f)\($0)") } }
+                + [(palmCentre(side), Float(0.016), "palm")]
+        }
+        var closest = (Float.greatestFiniteMagnitude, "")
+        for l in balls("Left") { for r in balls("Right") {
+            let d = length(l.p - r.p) - l.r - r.r
+            if d < closest.0 { closest = (d, "left \(l.name) and right \(r.name)") }
+        } }
+        print(String(format: "%@: hands %@, closest %@ at %.1f mm", name, closest.0 < 0 ? "OVERLAP" : "clear", closest.1, closest.0 * 1000))
+    }
+
     static func fpShots(directory: String) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
@@ -1888,43 +1929,7 @@ enum Headless {
                 }
                 print(line)
             }
-            if let vm = presenter.viewModelHands {
-                let toWeapon = vm.gun.inverse * vm.rig
-                let at = { (n: String) in toWeapon.transformPoint(vm.joints[rig.names.firstIndex(of: n)!].translation) }
-                let fingers = normalize(at("LeftHandMiddle1") - at("LeftHand"))
-                let knuckles = normalize(at("LeftHandIndex1") - at("LeftHandPinky1"))
-                let palm = normalize(cross(fingers, knuckles))
-                print(String(format: "%@: left hand fingers (%.2f %.2f %.2f) knuckles (%.2f %.2f %.2f) palm (%.2f %.2f %.2f), wrist at (%.3f %.3f %.3f)",
-                             name, fingers.x, fingers.y, fingers.z, knuckles.x, knuckles.y, knuckles.z, palm.x, palm.y, palm.z,
-                             at("LeftHand").x, at("LeftHand").y, at("LeftHand").z))
-                // How far each wrist bends away from the hand's line, as the bind pose has it: 0 is a straight wrist.
-                for side in ["Left", "Right"] {
-                    let hand = rig.names.firstIndex(of: "\(side)Hand")!, fore = rig.parents[hand]
-                    let rest = normalize(rig.bindGlobal[hand].translation - rig.bindGlobal[fore].translation)
-                    let neutral = (simd_quatf(vm.joints[hand]) * simd_quatf(rig.bindGlobal[hand]).inverse).act(rest)
-                    let actual = normalize(vm.joints[hand].translation - vm.joints[fore].translation)
-                    print(String(format: "%@: %@ wrist bent %.0f degrees", name, side.lowercased(), acos(simd_clamp(dot(neutral, actual), -1, 1)) * 180 / .pi))
-                }
-                // Where the off hand is against the grip hand: the middle of each palm, and the bottom of the grip
-                // hand's fist.
-                func palmCentre(_ side: String) -> float3 { at("\(side)Hand") + (at("\(side)HandMiddle1") - at("\(side)Hand")) * 0.55 }
-                let fist = ["Index", "Middle", "Ring", "Pinky"].flatMap { f in (1...3).map { at("RightHand\(f)\($0)") } }
-                let right = palmCentre("Right"), left = palmCentre("Left")
-                print(String(format: "%@: right palm at (%.3f %.3f %.3f), its fist from y %.3f to %.3f and x %.3f to %.3f; left palm at (%.3f %.3f %.3f)",
-                             name, right.x, right.y, right.z, fist.map(\.y).min()!, fist.map(\.y).max()!, fist.map(\.x).min()!, fist.map(\.x).max()!,
-                             left.x, left.y, left.z))
-                // The two hands against each other: joints as balls, a finger's thickness or a palm's.
-                func balls(_ side: String) -> [(p: float3, r: Float, name: String)] {
-                    ["Index", "Middle", "Ring", "Pinky", "Thumb"].flatMap { f in (1...3).map { (at("\(side)Hand\(f)\($0)"), Float(0.009), "\(f)\($0)") } }
-                        + [(palmCentre(side), Float(0.016), "palm")]
-                }
-                var closest = (Float.greatestFiniteMagnitude, "")
-                for l in balls("Left") { for r in balls("Right") {
-                    let d = length(l.p - r.p) - l.r - r.r
-                    if d < closest.0 { closest = (d, "left \(l.name) and right \(r.name)") }
-                } }
-                print(String(format: "%@: hands %@, closest %@ at %.1f mm", name, closest.0 < 0 ? "OVERLAP" : "clear", closest.1, closest.0 * 1000))
-            }
+            reportHands(name, presenter: presenter, rig: rig)
             for hand in ["Left", "Right"] {
                 if let (d, joint) = clearance(def, hand: hand) {
                     print(String(format: "%@: %@ hand %@, closest finger joint %@ is %.1f mm from the gun's surface",

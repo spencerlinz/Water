@@ -412,7 +412,9 @@ is seen in the screen is picked out: foes filled in hot orange with a near-white
 pixels, so one in the dark or a speck 120 m off still stands out; squadmates in teal; the rest of the picture greyed
 and dimmed. Only what is really in view lights up (a wall, a tree or the gun in front hides them, as the scene's depth
 says: `Renderer.drawSightMarks`, `composite_fs`); the smoke of a burning wreck and the night do not. Its reticle is a dot in four corner
-brackets. `--digital-shots <dir>` sets it beside the holographic in zombie mode at night and by day.
+brackets. `--digital-shots <dir>` sets it beside the holographic in zombie mode at night and by day. A handgun takes it
+too, for $700 (`optic_digital_mini`): the same sight at three quarters of the size every way, screen and all, screwed
+to the slide; `--digital-shots <dir> --pistol` sets that beside the handgun's small red dot and shows the grip with it on.
 
 What scatters the rounds around the sights is small aimed: the M249 SAW, which used to spread up to 1.6 degrees through
 a long burst (its rounds visibly missing where it was pointed), now stays within about half a degree; what moves is
@@ -898,7 +900,7 @@ None of these opens a window.
 | `Slipstream --reload-shots <dir>` | Every gun's magazine change in first person (`Game/PresenterReload.swift`), as a strip of frames each, and each gun by itself with the magazine it changes pulled out below it |
 | `Slipstream --katana-shots <dir>` | Someone in the anti-mech suit with the katana on Saltline, from the side and in front: drawing it, on guard, and through each cut of both combos |
 | `Slipstream --barrel-shots <dir>` | A plain barrel on Saltline close up, shot with real rounds: standing, dented with its holes, tipping over from a FAL round high on it, on its side, rolled by a round across it; and a red barrel with two rounds in it |
-| `Slipstream --digital-shots <dir> [--seed n]` | The digital sight beside the holographic, in zombie mode on Timberfall at night and again by day: the dead at 12 to 120 m and a squadmate, down each sight into the middle of them and at the far ones; one of the dead hidden behind cover (nothing should light up); the digital sight at the hip and close on the gun; a squadmate carrying and aiming it in third person. Prints each picture's count of foe-orange and friend-teal pixels |
+| `Slipstream --digital-shots <dir> [--seed n] [--pistol]` | The digital sight beside the holographic, in zombie mode on Timberfall at night and again by day: the dead at 12 to 120 m and a squadmate, down each sight into the middle of them and at the far ones; one of the dead hidden behind cover (nothing should light up); the digital sight at the hip and close on the gun; a squadmate carrying and aiming it in third person. Prints each picture's count of foe-orange and friend-teal pixels. With `--pistol`, the same down a P9 with the handgun's smaller digital sight beside its small red dot, then by day the hands round the grip of the P9 and the heavy pistol from either side, hip and aimed, with each wrist's bend and where the support hand is |
 | `Slipstream --fal-shots <dir>` | The FAL from the hip, aimed, scoped, firing and reloading in first person, carried and aimed in third person, on the ground, and its scope at a buy station |
 | `Slipstream --anvil-shots <dir>` | The ANVIL dropping, beside the first mech, from all sides, walking and running (with frame strips), its plasma, rockets and punch, and a wall melted through |
 | `Slipstream --sylvara-shots <dir>` | SYLVARA at a station, beside the first mech, from all sides and close, the pilot's view and scope (and both under fire), walking (a frame strip), lifting off and flying, its laser on someone from the side, the cockpit and their own eyes, and the shot landing |

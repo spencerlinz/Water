@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Makes the sights a gun can be fitted with at a buy station: a holographic sight (a window on a box, with a ring and
 dot), a digital sight on the holographic's housing (its window a screen fed by a camera in the nose), a tube red dot,
-a 2x magnified red dot, a 3x prism sight, and a small red dot for a handgun's slide.
+a 2x magnified red dot, a 3x prism sight, and for a handgun's slide a small red dot and the digital sight at three
+quarters of its size.
 
 Usage: python3 -I Tools/build_optics.py <project root> [name ...]   (no names: all of them)
 
@@ -169,12 +170,13 @@ def holo():
     return m, axis
 
 
-def digital():
+def digital(scale=1.0, lever=True):
     """A digital sight, on the holographic's housing: the same long, low box and the same wide window in its thin hood,
     so it is looked through the same way, but the window is a screen, fed by a camera whose round lens looks out of a
     taller housing at the front, and that picks people out of the picture. It is the same size overall as the
     holographic, so it stands on a gun just where that does. Its finish (`pictures`, digital) is flat dark earth, with
-    the lens's glass where the others have bright steel."""
+    the lens's glass where the others have bright steel. `scale` makes it smaller all over; without `lever` it has no
+    throw lever, being screwed down rather than clamped to a rail."""
     m = Mesh()
     win_lo, win_hi, half = 0.0300, 0.0640, 0.0200
     axis = (win_lo + win_hi) / 2
@@ -201,8 +203,17 @@ def digital():
     for z in (-0.0135, 0.0135):
         box(m, (-0.049, 0.0145, z - 0.0022), (-0.046, 0.0205, z + 0.0022), RUBBER)
     cylinder_z(m, (-0.022, 0.0190), 0.0065, 0.0175, 0.0205, ALU)
-    box(m, (-0.030, 0.0015, 0.0125), (-0.006, 0.0075, 0.0158), RUBBER)
-    return m, axis
+    if lever:
+        box(m, (-0.030, 0.0015, 0.0125), (-0.006, 0.0075, 0.0158), RUBBER)
+    if scale != 1.0:
+        m.p = [q * scale for q in m.p]
+    return m, axis * scale
+
+
+def digital_mini():
+    """The digital sight for a handgun's slide: the rifle's at three quarters of its size every way, so its screen is
+    three quarters as wide and as tall, screwed to the slide through its foot (no lever)."""
+    return digital(0.75, lever=False)
 
 
 def mini_red_dot():
@@ -276,7 +287,7 @@ def pictures(out, name, digital=False):
 def write(name, mesh, axis):
     out = os.path.join(ROOT, "Assets", "models", name)
     os.makedirs(out, exist_ok=True)
-    pictures(out, name, digital=name == "optic_digital")
+    pictures(out, name, digital=name.startswith("optic_digital"))
     p, n, uv, idx = mesh.finish()
     blob = p.tobytes() + n.tobytes() + uv.tobytes() + idx.tobytes()
     open(os.path.join(out, name + ".bin"), "wb").write(blob)
@@ -307,7 +318,7 @@ def write(name, mesh, axis):
 
 def main():
     wanted = set(sys.argv[2:])
-    for name, make in [("optic_reddot", red_dot), ("optic_holo", holo), ("optic_digital", digital), ("optic_mini", mini_red_dot)]:
+    for name, make in [("optic_reddot", red_dot), ("optic_holo", holo), ("optic_digital", digital), ("optic_digital_mini", digital_mini), ("optic_mini", mini_red_dot)]:
         if wanted and name not in wanted:
             continue
         mesh, axis = make()

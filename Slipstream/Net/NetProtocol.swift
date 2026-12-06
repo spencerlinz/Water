@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 62
+    static let version: UInt8 = 63
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -576,6 +576,8 @@ struct SoldierState: Equatable {
     static let suitRiding: UInt8 = 32
     /// Carrying a mobile buy station to plant, in a suit or not (`RoyaleKit.mobileStation`).
     static let carriesStation: UInt8 = 64
+    /// Zombie mode: one of the dead swiping (`ZombieMind.swinging`).
+    static let zombieSwinging: UInt8 = 128
 
     static let moveSprinting: UInt8 = 1
     static let moveLaunching: UInt8 = 2
@@ -1352,6 +1354,8 @@ struct RoyaleNet: Equatable {
     var planted: [PlantedNet] = []
     /// Mech Royale's clock, in a Mech Royale (`HexRoyale.swift`).
     var hex: HexNet?
+    /// Zombie mode's wave, in zombie mode (`Zombies.swift`).
+    var zombies: ZombieNet?
 
     func encode(_ w: inout ByteWriter) {
         w.u32(UInt32(truncatingIfNeeded: seed))
@@ -1376,6 +1380,8 @@ struct RoyaleNet: Equatable {
         }
         w.bool(hex != nil)
         hex?.encode(&w)
+        w.bool(zombies != nil)
+        zombies?.encode(&w)
     }
 
     init() {}
@@ -1398,6 +1404,28 @@ struct RoyaleNet: Equatable {
             for _ in 0..<Int(r.u8()) { planted.append(PlantedNet(&r)) }
         }
         if r.bool() { hex = HexNet(&r) }
+        if r.bool() { zombies = ZombieNet(&r) }
+    }
+}
+
+/// Zombie mode's night as the host has it (`ZombieState`): the wave, whether it is on or a breather (`ZombiePhase`),
+/// the breather's seconds left, the wave's dead still to put down and all of them, and how many the squad has put down.
+struct ZombieNet: Equatable {
+    var wave: UInt16 = 0
+    var phase: UInt8 = 0
+    var timer: Float = 0
+    var left: UInt16 = 0
+    var total: UInt16 = 0
+    var killed: UInt16 = 0
+
+    func encode(_ w: inout ByteWriter) {
+        w.u16(wave); w.u8(phase); w.f32(timer); w.u16(left); w.u16(total); w.u16(killed)
+    }
+
+    init() {}
+
+    init(_ r: inout ByteReader) {
+        wave = r.u16(); phase = r.u8(); timer = r.f32(); left = r.u16(); total = r.u16(); killed = r.u16()
     }
 }
 

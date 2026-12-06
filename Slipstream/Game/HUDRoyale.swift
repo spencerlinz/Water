@@ -47,7 +47,10 @@ extension HUD {
         // Top: the ring's clock and how many are left.
         var stageText: String
         var stageColor = r.shrinking ? float4(1, 0.55, 0.35, 1) : white
-        if let hx = r.hexes {
+        if let z = r.zombies {
+            // Zombie mode's wave (`HUDZombies.swift`).
+            (stageText, stageColor) = zombieStageText(z)
+        } else if let hx = r.hexes {
             // Mech Royale's clock (`HUDHex.swift`).
             (stageText, stageColor) = hexStageText(hx)
         } else if r.stage >= r.stages.count {
@@ -60,7 +63,8 @@ extension HUD {
         let alive = game.soldiers.filter { $0.alive && !$0.npc }.count
         ui.rect(W * 0.5 - 230, 14, 460, 58, dim)
         ui.text(stageText, W * 0.5, 20, size: 22, color: stageColor, align: .center)
-        let standing = r.solo ? "ALIVE \(alive)    KILLS \(p.kills)" : "SQUADS \(r.squadsLeft)    ALIVE \(alive)    KILLS \(p.kills)"
+        let standing = r.zombies.map { zombieStanding($0, p) }
+            ?? (r.solo ? "ALIVE \(alive)    KILLS \(p.kills)" : "SQUADS \(r.squadsLeft)    ALIVE \(alive)    KILLS \(p.kills)")
         ui.text(standing, W * 0.5, 47, size: 16, color: float4(1, 1, 1, 0.75), align: .center)
 
         if p.alive && r.outside(p.pos) && !p.kit.aboard {
@@ -70,6 +74,7 @@ extension HUD {
             ui.gradient(0, H * 0.88, W, H * 0.12, top: float4(0, 0, 0, 0), bottom: float4(0.1, 0.3, 0.9, 0.35))
         }
         if let hx = r.hexes { drawHexPrompt(ui, hx, p) }
+        if let z = r.zombies { drawZombiePrompt(ui, z, p) }
 
         // Someone in the squad bought back.
         if var n = game.royaleNotice {
@@ -139,8 +144,9 @@ extension HUD {
         if game.hitMarker > 0 { drawHitMarker(ui) }
         // A pilot has the marks round the crosshair instead (`drawMechHits`).
         if let from = p.lastHitFrom, p.hurtFlash > 0.02, p.alive, game.mech(piloting: p) == nil { drawDamageArrow(ui, from: from, yaw: cameraYaw) }
-        if showMap || p.kit.aboard || r.phase == .ended { drawFullMap(ui, r, p, small: p.kit.aboard && !showMap) }
-        if game.matchOver { drawResults(ui, r, p) }
+        // At the end of a zombie night the night itself stays behind the results, not the map.
+        if showMap || p.kit.aboard || (r.phase == .ended && r.zombies == nil) { drawFullMap(ui, r, p, small: p.kit.aboard && !showMap) }
+        if game.matchOver { if let z = r.zombies { drawZombieResults(ui, z, p) } else { drawResults(ui, r, p) } }
         drawGameChat(ui, dt: dt)
         drawVoice(ui)
     }
@@ -330,7 +336,12 @@ extension HUD {
     private func drawSquadAndVitals(_ ui: UIBatch, _ r: RoyaleState, _ p: Soldier, cameraYaw: Float) {
         let H = ui.size.y
         var y = H - 150
-        for s in game.soldiers where s.squad == p.squad && s !== p {
+        // A big squad (zombie mode's fifteen) in slimmer rows.
+        let mates = game.soldiers.filter { $0.squad == p.squad && $0 !== p && !$0.npc }
+        if mates.count > 6 {
+            drawSquadRows(ui, mates, p, cameraYaw: cameraYaw)
+        }
+        for s in game.soldiers where s.squad == p.squad && s !== p && mates.count <= 6 {
             ui.rect(24, y, 250, 30, dim)
             ui.disc(float2(36, y + 15), 5, s.alive ? squadColor(s) : float4(0.5, 0.5, 0.5, 1))
             ui.text(s.name, 48, y + 2, size: 14, color: s.alive ? white : float4(1, 1, 1, 0.4))

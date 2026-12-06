@@ -18,6 +18,12 @@ enum RoyaleShowcase {
     /// is shown once, as the champions.
     static func shown(_ game: Game, _ r: RoyaleState, t: Float) -> Shown? {
         guard t >= squadStart, t < end, let p = game.player else { return nil }
+        // Zombie mode: the squad, and how far it got (`Zombies.swift`).
+        if let z = r.zombies {
+            let lived = Swift.max(0, z.wave - 1)
+            return t < championsStart ? Shown(squad: p.squad, champions: false, title: "YOUR SQUAD",
+                                              subtitle: "LIVED THROUGH \(lived) WAVE\(lived == 1 ? "" : "S")") : nil
+        }
         let winner = r.winnerSquad ?? -1
         let place = Swift.max(p.kit.placement, 1)
         if p.squad == winner {

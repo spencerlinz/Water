@@ -142,7 +142,10 @@ final class NetHost {
         // Mech Royale (big Austin, set by the game's lobby) is always full.
         let royalePlayers = game.royaleHexes ? MatchSettings.royaleOnlineMax
             : Swift.min(MatchSettings.royaleOnlineMax, Swift.max(humans.count + game.settings.royaleBots, humans.count))
-        let assignment = game.map.royale != nil ? game.setupRoyaleOnline(humans: humans, players: royalePlayers, size: game.settings.royaleSquadSize, skill: skill) : game.setupTeams(humans: humans)
+        // Zombie mode: one squad, everyone here in it and bots for the rest (`Zombies.swift`).
+        let zombieSquad = Swift.min(MatchSettings.zombieSquadMax, Swift.max(game.settings.zombieSquad, humans.count))
+        let assignment = game.zombieMode ? game.setupRoyaleOnline(humans: humans, players: zombieSquad, size: zombieSquad, skill: skill)
+            : game.map.royale != nil ? game.setupRoyaleOnline(humans: humans, players: royalePlayers, size: game.settings.royaleSquadSize, skill: skill) : game.setupTeams(humans: humans)
         for (peer, soldier) in assignment { clients[peer]?.soldier = soldier }
         game.role = .host
         game.onNetEvent = { [weak self] e in self?.log.append(e) }
@@ -565,7 +568,7 @@ final class NetHost {
             l.lastWinner = lastWinner
             l.botsAttackers = UInt8(clamping: game.settings.map.isRoyale ? game.settings.royaleBots : game.settings.bots[0].count)
             l.botsDefenders = UInt8(game.settings.bots[1].count)
-            l.squadSize = UInt8(clamping: game.settings.royaleSquadSize)
+            l.squadSize = UInt8(clamping: game.zombieMode ? game.settings.zombieSquad : game.settings.royaleSquadSize)
             l.gameMaster = gameMaster
             l.loading = loadingNext != nil
             l.nextTitle = loadingNext?.title ?? ""
@@ -1269,6 +1272,7 @@ extension Soldier {
             st.suitBattery = UInt8(clamping: Int((suitGuns.battery * 255).rounded(.up)))
         }
         if kit.mobileStation { st.suit |= SoldierState.carriesStation }
+        if zombieMind.swinging { st.suit |= SoldierState.zombieSwinging }
         st.tags = kit.tags.map { UInt8(clamping: $0) }
         return st
     }
@@ -1348,6 +1352,7 @@ extension Soldier {
         // fired or reloaded and the host hasn't heard yet), and how the others' grapples and thrusters look.
         kit.suit = st.suit & SoldierState.suitWorn != 0
         kit.mobileStation = st.suit & SoldierState.carriesStation != 0
+        zombieMind.swinging = st.suit & SoldierState.zombieSwinging != 0
         if kit.suit {
             if !isYou || !keepWeaponState {
                 suitGuns.uziMag = Int(st.uziMag)

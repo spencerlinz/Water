@@ -125,13 +125,17 @@ struct MatchSettings: Codable, Equatable {
     static let royaleSquadSizes = [1, 2, 3]
     /// Let the game master pick each match, one after another (playing alone).
     var gameMaster = false
+    /// Zombie mode: how many in the one squad, people and bots together (`Zombies.swift`).
+    var zombieSquad = 8
+    static let zombieSquadMax = 15
+    static let zombieSquadRange = 1...zombieSquadMax
     /// Online, soldiers are numbered in one byte (and a killer in a signed one), so a match holds at most this many.
     static let royaleOnlineMax = 120
 
     var mapPick: MapPick { randomMap ? .random : .map(map) }
 
     private enum CodingKeys: String, CodingKey {
-        case map, bots, randomMap, pointsToWin, teamAllowance, underdogBonus, royaleBots, royaleSquadSize, gameMaster
+        case map, bots, randomMap, pointsToWin, teamAllowance, underdogBonus, royaleBots, royaleSquadSize, gameMaster, zombieSquad
     }
 
     private static let key = "matchSettings"
@@ -169,6 +173,8 @@ extension MatchSettings {
         let size = try c.decodeIfPresent(Int.self, forKey: .royaleSquadSize) ?? 3
         royaleSquadSize = MatchSettings.royaleSquadSizes.contains(size) ? size : 3
         gameMaster = try c.decodeIfPresent(Bool.self, forKey: .gameMaster) ?? false
+        let squad = try c.decodeIfPresent(Int.self, forKey: .zombieSquad) ?? 8
+        zombieSquad = Swift.min(Swift.max(squad, MatchSettings.zombieSquadRange.lowerBound), MatchSettings.zombieSquadMax)
     }
 
     /// Can someone join `team`, with `people` already on each side not counting them? Joining the smaller side is

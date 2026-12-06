@@ -81,6 +81,8 @@ struct OutfitPart {
     var sways = false
     /// What it was made from (`Soldier.pack`, or a made character's `helmet`): what the anti-mech suit hides by name.
     var name = ""
+    /// A made character's piece by what it is (custom.json's material: "skin", "eyes", "uniform", "soft" and so on).
+    var kind = ""
 }
 
 /// A made character's longer hair, simulated (`Presenter.swingHair`): a chain of points down it, from where it is

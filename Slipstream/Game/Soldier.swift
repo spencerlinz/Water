@@ -578,6 +578,11 @@ final class Soldier {
     /// (`RoyaleNPC.swift`). They are in no squad and nobody counts them toward who is left.
     var npc = false
     var npcMind = NPCMind()
+    /// Zombie mode: one of the dead, and what kind (`Zombies.swift`); nil for everyone else. Each is an `npc` too.
+    var zombie: ZombieTraits?
+    var zombieMind = ZombieMind()
+    /// And how it looks and carries itself (`ZombieLook`), the same on every Mac.
+    var zombieLook: ZombieLook?
     /// Royale: the mech they are in (`Game.mechs` id), if any.
     var mechID: Int?
     /// Royale, a rocket launcher up to the eye: the mech it is locking onto, and for how long (`Launchers.swift`).

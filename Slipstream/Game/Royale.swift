@@ -321,6 +321,8 @@ final class RoyaleState {
     var deaths: [(id: Int, time: Float, cause: String, at: float3)] = []
     /// Mech Royale's board and clock, in place of the one ring (`HexRoyale.swift`).
     var hexes: HexState?
+    /// Zombie mode's waves, in place of the ring and the other squads (`Zombies.swift`).
+    var zombies: ZombieState?
 
     init(layout: RoyaleLayout, seed: UInt64) {
         self.layout = layout
@@ -597,9 +599,18 @@ extension Game {
         mechs.removeAll()
         emptySuits.removeAll()
         plasmaMarks.removeAll()
-        placeNPCs(r)
+        // Zombie mode: the dead's pool in place of the map's people, and the squad on the ground at the lodge.
+        if zombieMode {
+            placeZombies(r)
+            startZombies(r)
+        } else {
+            r.zombies = nil
+            placeNPCs(r)
+        }
         // Mech Royale: the board instead of the ship, everyone over their own hex.
-        if royaleHexes, map.royale != nil {
+        if r.zombies != nil {
+            // (No ship: the squad starts on the ground.)
+        } else if royaleHexes, map.royale != nil {
             setupHexes(r)
             if role != .client, let hx = r.hexes { hexDrop(r, hx) }
         } else {
@@ -826,8 +837,14 @@ extension Game {
         case .live:
             if r.shipT < 1 { r.shipT += dt * r.shipSpeed / r.shipLength }
             updateMechs(dt: dt)
-            if let hx = r.hexes { updateHexes(r, hx, dt: dt) } else { advanceRing(r, dt: dt) }
-            ringDamage(r, dt: dt)
+            if let z = r.zombies {
+                updateZombies(r, z, dt: dt)
+            } else if let hx = r.hexes {
+                updateHexes(r, hx, dt: dt)
+            } else {
+                advanceRing(r, dt: dt)
+            }
+            if r.zombies == nil { ringDamage(r, dt: dt) }
             updateDowned(r, dt: dt)
         case .ended:
             if r.shipT < 1 { r.shipT += dt * r.shipSpeed / r.shipLength }
@@ -931,6 +948,11 @@ extension Game {
         v.kit.ringDamageTaken = ringTaken
         // One of the map's own people: their cash is all there is to it.
         if v.npc { return }
+        // Zombie mode: no tags (the fallen come back between waves), and the night ends with the squad.
+        if let z = r.zombies {
+            zombieSquadDeath(v, r, z)
+            return
+        }
         // Their dog tag, where they fell, for a squadmate to pick up and take to a station: not solo, and not someone
         // bombed out of a hex in Mech Royale, who can't come back.
         if !r.solo && r.hexes?.lost.contains(v.id) != true && role != .client {

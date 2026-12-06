@@ -227,6 +227,8 @@ final class BotBrain {
         var desiredMove = float2.zero
         if engaged {
             combat(game, cmd: &cmd, dt: dt, desiredMove: &desiredMove)
+            // The dead close in: back off while shooting (`BotZombies.swift`).
+            if let z = game.royale?.zombies { zombieKite(game, z, desiredMove: &desiredMove) }
             // In a royale match the ring outranks the fight: run for safety and shoot on the way.
             if game.mode == .royale && royaleMind.ringUrgent, let g = moveGoal {
                 desiredMove = followPath(to: g, game: game, dt: dt)
@@ -328,7 +330,8 @@ final class BotBrain {
         var bestScore = Float.greatestFiniteMagnitude
         // Blinded by a flashbang, it sees nobody until the worst of it has passed.
         // From a mech's cockpit, high over the street, further.
-        let sightRange: Float = game.mode == .royale ? (me.mechID != nil ? 220 : 150) : 52
+        // At night in zombie mode, not so far.
+        let sightRange: Float = game.mode == .royale ? (me.mechID != nil ? 220 : game.royale?.zombies != nil ? 85 : 150) : 52
         for e in game.soldiers where e.alive && game.isEnemy(e, me) && !e.kit.aboard && me.blind < 0.6 {
             let to = e.chest - eye
             let dist = length(to)

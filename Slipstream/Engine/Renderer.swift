@@ -40,6 +40,8 @@ struct SkinItem {
     var suitHides: Set<String> = []
     /// How bright the suit's seams glow, 1 full: with its battery, down to a faint line when it's flat.
     var suitGlow: Float = 1
+    /// One of the dead: how it is drawn over the made character it was built from (`ZombieDraw`).
+    var zombie: ZombieDraw?
 }
 
 /// A character posed for a card, drawn on nothing into its own picture. They stand at the world origin.
@@ -894,7 +896,7 @@ final class Renderer {
                 enc.setVertexBuffer(s.outfit.skinBuffer, offset: 0, index: 3)
                 enc.setVertexBuffer(skinBuffers[i].0, offset: skinBuffers[i].1, index: 4)
                 bindHairChain(enc, s.hairChain)
-                for part in s.outfit.parts where part.castsShadow && !(s.suit && s.suitHides.contains(part.name)) {
+                for part in s.outfit.parts where part.castsShadow && !(s.suit && s.suitHides.contains(part.name)) && !(s.zombie?.hides(part) ?? false) {
                     enc.drawIndexedPrimitives(type: .triangle, indexCount: part.count, indexType: .uint32,
                                               indexBuffer: s.outfit.indexBuffer, indexBufferOffset: part.start * 4)
                 }
@@ -1026,6 +1028,7 @@ final class Renderer {
                 for part in s.outfit.parts {
                     // Hair, brows and lashes are under the suit's helmet.
                     if s.suit && (part.alphaCut > 0 || s.suitHides.contains(part.name)) { continue }
+                    if let z = s.zombie, z.hides(part) { continue }
                     var u = DrawUniforms(model: s.matrix, tint: part.tint, baked: s.baked,
                                          metallic: part.material.metallic, roughness: part.material.roughness,
                                          useBaked: 1, normalStrength: part.material.normalStrength, alphaCut: part.alphaCut,
@@ -1041,6 +1044,13 @@ final class Renderer {
                         // Below -1 by how bright its seams glow (`scene_fs`).
                         u.hair = float4(0.05, 0.055, 0.065, -1 - simd_clamp(s.suitGlow, 0, 1))
                     }
+                    // One of the dead: its own look painted over (`zombieSurface`); with a limb gone, both sides drawn,
+                    // for the inside of what is left of it.
+                    var twoSided = part.twoSided
+                    if let z = s.zombie {
+                        z.apply(to: &u, part: part)
+                        if z.cut != .zero { twoSided = true }
+                    }
                     enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentTexture(part.material.albedo, index: 0)
@@ -1048,7 +1058,7 @@ final class Renderer {
                     enc.setFragmentTexture(part.material.arm, index: 2)
                     enc.setFragmentTexture(part.hairMask ?? part.material.albedo, index: 6)
                     enc.setFragmentTexture(part.beardMask ?? part.material.albedo, index: 7)
-                    enc.setCullMode(part.twoSided ? .none : .back)
+                    enc.setCullMode(twoSided ? .none : .back)
                     enc.drawIndexedPrimitives(type: .triangle, indexCount: part.count, indexType: .uint32,
                                               indexBuffer: s.outfit.indexBuffer, indexBufferOffset: part.start * 4)
                 }

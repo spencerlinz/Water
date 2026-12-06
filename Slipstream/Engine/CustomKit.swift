@@ -470,6 +470,7 @@ final class CustomKit {
             part.beardMask = beardMask
             part.sways = chains[sub.group] != nil
             part.name = sub.group
+            part.kind = sub.kind
             out.append(part)
         }
         return out

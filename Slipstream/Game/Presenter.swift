@@ -697,7 +697,7 @@ final class Presenter {
                 a.palette(from: s.anim.globals, into: &s.anim.palette)
                 s.anim.pose = pose
                 s.anim.scratch = scratch
-                let shapes = hitShapes(s.anim.globals)
+                let shapes = zombieScaled(hitShapes(s.anim.globals), s)
                 s.anim.hitShapes = shapes
                 s.anim.headPoint = shapes[0].a
                 s.anim.chestPoint = shapes[1].a + (shapes[1].b - shapes[1].a) * 0.75
@@ -788,10 +788,12 @@ final class Presenter {
             footR.y += gR
             groundDrop = Swift.max(0, -Swift.min(gL, gR))
         }
+        // One of the dead: its shuffle and the leg it drags (`PresenterZombies.swift`).
+        if let look = s.zombieLook { groundDrop += zombieFeet(s, look, footL: &footL, footR: &footR) }
 
         // A knife's slash (`PresenterKnife.swift`): the chest turns into it, and leans and dips as the blade comes through.
         // With only the knife (`Knife.swift`) it is in hand, held ready, all the time.
-        let knifeOnly = s.knifeInHand
+        let knifeOnly = s.knifeInHand && s.zombie == nil
         // Taken in hand, the knife is drawn from the hip (`KnifeSlash.frame`'s `draw`).
         s.anim.knifeDraw = knifeOnly ? Swift.min(1, s.anim.knifeDraw + dt / Knife.drawShown) : 0
         // The katana comes up into its guard quickly, and drops out of it as fast for a cut.
@@ -859,7 +861,7 @@ final class Presenter {
         let aimPitch = s.pitch + kickAngle
         // In the suit, square on behind both guns.
         let suited = s.kit.suit
-        let blade = (suited ? 0 : knifeOnly ? KnifeSlash.knifeBlade : Presenter.stanceBlade(s.heldWeapon)) + cut.twist
+        let blade = s.zombie != nil ? 0 : (suited ? 0 : knifeOnly ? KnifeSlash.knifeBlade : Presenter.stanceBlade(s.heldWeapon)) + cut.twist
         // Aimed with a long gun, the chest leans in over it a little more.
         // (A crouch is bent over already.)
         let aimLean = s.heldWeapon.isHandgun || suited ? 0 : -0.07 * s.anim.aimShown * (1 - s.crouch)
@@ -894,7 +896,11 @@ final class Presenter {
         let w = s.heldWeapon
         s.anim.knife = nil
         s.anim.katana = nil
-        if skyW < 0.5 && suited && (s.katana.drawn || s.katana.drawT > 0) && s.anim.downW < 0.5 {
+        if skyW < 0.5, let look = s.zombieLook {
+            // One of the dead: no gun, its own way of holding itself (`PresenterZombies.swift`).
+            let speed = s.anim.speed, phase = s.anim.phase
+            zombieBody(s, look, speed: speed, phase: phase, dt: dt, pose: &pose, globals: &s.anim.globals)
+        } else if skyW < 0.5 && suited && (s.katana.drawn || s.katana.drawT > 0) && s.anim.downW < 0.5 {
             // The katana in both hands, the guns put away (`PresenterKatana.swift`).
             let guardW = s.anim.katanaGuard
             s.anim.katana = holdKatana(s, guardW: guardW, pose: &pose, globals: &s.anim.globals)
@@ -938,7 +944,7 @@ final class Presenter {
         a.palette(from: s.anim.globals, into: &s.anim.palette)
         s.anim.pose = pose
         s.anim.scratch = scratch
-        let shapes = hitShapes(s.anim.globals)
+        let shapes = zombieScaled(hitShapes(s.anim.globals), s)
         s.anim.hitShapes = shapes
         s.anim.headPoint = shapes[0].a
         s.anim.chestPoint = shapes[1].a + (shapes[1].b - shapes[1].a) * 0.75
@@ -1781,7 +1787,10 @@ final class Presenter {
         if let at = s.anim.drawnPos { return float4x4(translation: at) * float4x4(rotationY: s.anim.drawnYaw + .pi / 2) }
         // (The katana's spin turns the whole body round under the blade.)
         let spin = s.kit.suit ? s.katana.spinTurn : 0
-        return float4x4(translation: s.pos) * float4x4(rotationY: s.yaw + .pi / 2 + spin)
+        let root = float4x4(translation: s.pos) * float4x4(rotationY: s.yaw + .pi / 2 + spin)
+        // A brute stands bigger than the rest (`ZombieLook.scale`).
+        if let k = s.zombieLook?.scale, k != 1 { return root * float4x4(scale: float3(repeating: k)) }
+        return root
     }
 
     /// On the host, someone playing from another machine moves a command at a time: at their frame rate, not this
@@ -2013,7 +2022,7 @@ final class Presenter {
             creatorZoomShown = damp(creatorZoomShown, creatorZoom, 5, dt)
             creating = [c]
         }
-        let shownSoldiers = creating ?? squadShowcase ?? (showLineUp ? lineUpSoldiers : game.soldiers.filter { !$0.kit.aboard } + emptySuitStands())
+        let shownSoldiers = creating ?? squadShowcase ?? (showLineUp ? lineUpSoldiers : game.soldiers.filter { !$0.kit.aboard && !zombieHidden($0) } + emptySuitStands())
         for s in shownSoldiers {
             followRemote(s, dt: dt)
             updatePose(s, dt: dt)
@@ -2297,6 +2306,7 @@ final class Presenter {
         }
         f.exposure = game.map.environment.exposure
 
+        addZombieLights(f)
         // Soldiers --------------------------------------------------------------------------
         for s in shownSoldiers where s.mechID == nil {
             // Soldiers walk through each other, and in a crowd the camera ends up inside a teammate's head. Enemies stay
@@ -2322,6 +2332,7 @@ final class Presenter {
             if game.mode == .royale, let v = viewer, s !== v, s.squad == v.squad, s.alive {
                 skin.rim = float4(0.018, 0.055, 0.05, 1)
             }
+            skin.zombie = zombieDraw(s)
             f.skins.append(skin)
             readyFinishes(of: s)
             // (Not over the suit's helmet: it is tied to the head as it is without one.)
@@ -2331,7 +2342,7 @@ final class Presenter {
             }
             if s.kit.suit {
                 addSuit(f, s, root: root, baked: baked, isViewer: isViewer, dt: dt)
-            } else if s.alive && s.anim.skyW < 0.5 && s.anim.downW < 0.5 {
+            } else if s.alive && s.anim.skyW < 0.5 && s.anim.downW < 0.5 && s.zombie == nil {
                 let w = s.heldWeapon
                 let gunMS = gunModelSpace(s, globals: s.anim.globals)
                 // With only the knife there is no gun to draw.

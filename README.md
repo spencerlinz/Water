@@ -645,6 +645,43 @@ Bots follow their own hex's ring, loot and fight only inside their hex, and cros
 same board, plan and bombing from the match's seed; only the clock is sent (`HexNet`). A whole Mech Royale takes
 about 20 minutes.
 
+### Zombies
+
+**Zombies** is a kind of match of its own on the new-game screen (never one the game master picks), on **Timberfall at
+night** (`Game/Zombies.swift`, `Game/ZombieBrain.swift`, `Game/Maps/TimberfallNight.swift`). One squad of up to 15,
+people and bots together (the stepper on the new-game screen; online, everyone joins the one squad and bots fill the
+rest), holds out at the lodge against waves of the dead, until the whole squad is down.
+
+- **The night.** A dark blue sky with a low moon, stars and a faint band of the galaxy (`Tools/make_night_sky.py`), a
+  dim cold moonlight, a thick dark haze. The lodge's porch lamps, the camp's fire and the old fire rings burn warm;
+  each of the squad carries a torch. The ground's bounce light follows the sky's own brightness, so trees stay dark
+  green at night rather than yellow (`skyAmbient` in the shaders).
+- **The start.** Everyone in the lodge's yard with a gun and a pistol, no ship and no ring, and a 30-second breather to
+  loot the cabins and use the buy station before the first wave comes out of the trees.
+- **The waves.** Each is bigger than the last (a squad of 15: 18, 25, 33, 40, 48 ...; a bigger squad gets more), at most
+  48 about at once, and each wave's dead are faster, tougher, harder-hitting and cleverer (`Zombies.speedScale`,
+  `healthScale`, `clawScale`, `smarts`). The first shamble straight at whoever is nearest; cleverer ones find their way
+  round the cabins on the bots' grid, come at the squad from the sides, and go for whoever is alone, hurt or down.
+  A wave ends when its last one is down; a 20-second breather follows, everyone standing is paid $400 and topped up
+  with ammunition, and the fallen come back at the lodge with a pistol. Each one put down pays its bounty.
+- **The kinds.** Rotters (slow and many) from the start; runners (flat out) from the third wave; brutes (big, slow,
+  hard to put down, a swipe that knocks you back) from the fourth; lurkers (quick and clever, round the side for
+  whoever is alone) from the fifth.
+- **How they look** (`Game/ZombieLook.swift`). Each of the dead is made the way the character creator makes the
+  living: one of 16 made faces and builds, then how far gone it is (from someone you might pass in the street, a
+  little pale and upright, to grey-green and veined with clouded eyes, blood down its front, hunched and twitching),
+  how torn and bloodied, the clothes it died in (plain, checked or striped shirts; jeans, khakis, cords) or a soldier's
+  uniform and helmet, a hand, forearm or whole arm it has lost (the limb cut away in the shaders with a ragged, bloody
+  stump: `zombieCut`), a leg it drags, how it holds its head and arms (reaching, hanging, one out, clutching a wound,
+  flailing). Each kind has its own run of them: rotters are anyone, a third missing something; runners the freshly
+  dead, flailing; brutes big and far gone; lurkers nearly alive. The same on every Mac from the match's seed. Drawn by
+  `zombieSurface` in the shaders and posed in `Game/PresenterZombies.swift` (the shamble, the limp, the swipe).
+- **The end.** The night is over when nobody in the squad is left standing or down: "THE DEAD TOOK THE NIGHT", with
+  how many waves the squad lived through and how many of the dead it put down.
+
+The dead are soldiers too (`npc`), a pool of 48 made at the start and kept down until the host sends one in. Only the
+host runs them; a client sees them in the snapshots like anyone else, and the wave in `ZombieNet`.
+
 ### The announcer
 
 One voice calls every kind of match (`Game/Announcer.swift`, `Assets/audio/announcer/`): a gritty, smoky woman's voice
@@ -862,6 +899,9 @@ None of these opens a window.
 | `Slipstream --ground-shots <dir> [--map id]` | Pictures of the same: a tree on the steepest slope, rocks from four sides, far hillsides, and on Hill Country the ranch and the Lime Kiln draw |
 | `Slipstream --veg-shots <dir> [--map austin-compact]` | The vegetation close up: a live oak in a yard and under it, lawn at a sidewalk, the cedar brakes, limestone on Mount Bonnell and in the greenbelt, cypress by the river, a street of trees, one tree at every level of detail, and from the air |
 | `Slipstream --net-royale` | A whole online royale on Austin: a host and a joiner in one process over UDP on loopback (port 0), with 30 ms of delay and 5% loss each way, the joiner played by a bot brain through the normal input path. Checks the loot item for item, the ring, everyone's kit and placing, which squad wiped out which (and so whom the dead watch) on the joiner and on someone who joined late, the end, the joiner's pickups and jump, movement states and sounds arriving, prediction (mean correction about 0.01 m), and nothing the host sends too big for one Wi-Fi frame |
+| `Slipstream --zombie-test` | Zombie mode without a window: Timberfall at night and its sky; the game master never picking it; a squad of 15 armed at the lodge and the pool of 48 dead; their looks (the same from the same seed, each kind its own run of them, clothes, lost limbs cutting only the joints below them); the waves' numbers; then a night played out by bots: the breather, five waves each bigger than the last and its dead faster, tougher and cleverer, runners, brutes and lurkers coming in, flanking and pathing round the cabins, the dead clawing, the bots putting them down and paid for it while holding round the lodge, the fallen coming back, few of the dead stuck; and the night ending, with no winner, when the whole squad is down |
+| `Slipstream --net-zombies` | Zombie mode online: a host, a joiner played by a bot brain, and a third who joins in the first breather, in one process over UDP on loopback (port 0) with 30 ms of delay and 5% loss each way, a squad of 15. Checks the same night (the squad, the pool of the dead, every one of their looks), the wave and its count, who of the dead is up and where, the claws, the one joining part way taking over one of the squad, the end reaching everyone, and nothing the host sends too big for one Wi-Fi frame |
+| `Slipstream --zombie-shots <dir> [--seed n] [--looks]` | Zombie mode at night with the HUD (the breather, a wave coming, up close, between waves, a later wave, the end), then the dead in rows at night and in daylight, faces close up, a lost arm, and frame strips (`strip_*`) of each kind walking, a limp, a lost arm and a swipe; each look printed. `--looks` skips the match |
 
 The Strike checks (`--feature-test`, `--sim`, `--bench`, `--fp-shots`, …) still work on Strike's maps.
 

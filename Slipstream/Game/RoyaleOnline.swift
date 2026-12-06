@@ -45,7 +45,7 @@ extension Game {
         setupRoyale(player: look, name: local?.name ?? "Host", size: size, players: players,
                     seed: royaleHexes ? freshHexSeed(UInt64.random(in: 1...(UInt64.max >> 2))) : UInt64.random(in: 1...(UInt64.max >> 1)), skill: skill)
         var assignment: [Int: Int] = [:]
-        let squadsOf = Game.placeInSquads(choices: humans.map(\.squad), room: Game.squadRoom(players: soldiers.count, size: size))
+        let squadsOf = Game.placeInSquads(choices: humans.map(\.squad), room: Game.squadRoom(players: soldiers.filter { !$0.npc }.count, size: size))
         // The host plays the first soldier: in another squad, they trade places with one of its bots.
         var taken: Set<Int> = player.map { [$0.id] } ?? []
         if let k = humans.firstIndex(where: { $0.isLocal }), let p = player, squadsOf[k] != p.squad,
@@ -53,8 +53,8 @@ extension Game {
             (bot.squad, p.squad) = (p.squad, bot.squad)
         }
         for (k, h) in humans.enumerated() where !h.isLocal {
-            guard let s = soldiers.first(where: { $0.squad == squadsOf[k] && !taken.contains($0.id) && !$0.isPlayer })
-                    ?? soldiers.first(where: { !taken.contains($0.id) && !$0.isPlayer }) else { break }
+            guard let s = soldiers.first(where: { $0.squad == squadsOf[k] && !taken.contains($0.id) && !$0.isPlayer && !$0.npc })
+                    ?? soldiers.first(where: { !taken.contains($0.id) && !$0.isPlayer && !$0.npc }) else { break }
             taken.insert(s.id)
             s.remoteControlled = true
             s.isPlayer = false
@@ -96,6 +96,7 @@ extension Game {
         n.squadsLeft = UInt8(clamping: r.squadsLeft)
         n.winner = Int8(clamping: r.winnerSquad ?? -1)
         if let hx = r.hexes { n.hex = hexNet(hx) }
+        if let z = r.zombies { n.zombies = zombieNet(z) }
         n.mechs = mechs.map { m in
             var x = MechNet()
             x.id = UInt8(truncatingIfNeeded: m.id)
@@ -386,7 +387,12 @@ extension Game {
             applyPlantedNet(n.planted)
         }
         if let h = n.hex, let hx = r.hexes { applyHexNet(h, r, hx) }
-        if r.phase == .ended && !wasEnded, let winner = r.winnerSquad, let me = player {
+        if let zn = n.zombies, let z = r.zombies {
+            applyZombieNet(zn, z)
+            updateZombies(r, z, dt: 0)
+            if r.phase == .ended && !wasEnded { showZombieResult(z) }
+        }
+        if r.phase == .ended && !wasEnded, r.zombies == nil, let winner = r.winnerSquad, let me = player {
             showRoyaleResult(r, winner: winner, me: me, placement: Swift.max(me.kit.placement, 2))
         }
     }

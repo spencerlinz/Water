@@ -1101,9 +1101,15 @@ final class GameView: MTKView, MTKViewDelegate {
             // Big Austin is Mech Royale (`HexRoyale.swift`), always with the most players a match holds.
             game.royaleHexes = game.map.id == .austin
             let seed = UInt64(Date().timeIntervalSince1970)
-            game.setupRoyale(player: character, name: playerName, size: settings.royaleSquadSize,
-                             players: game.royaleHexes ? HexRules.players : 1 + settings.royaleBots,
-                             seed: game.royaleHexes ? game.freshHexSeed(seed) : seed, skill: skill)
+            if game.zombieMode {
+                // Zombie mode: one squad, the player and bots for the rest (`Zombies.swift`).
+                let n = Swift.min(Swift.max(settings.zombieSquad, 1), MatchSettings.zombieSquadMax)
+                game.setupRoyale(player: character, name: playerName, size: n, players: n, seed: seed, skill: Swift.max(skill, 0.65))
+            } else {
+                game.setupRoyale(player: character, name: playerName, size: settings.royaleSquadSize,
+                                 players: game.royaleHexes ? HexRules.players : 1 + settings.royaleBots,
+                                 seed: game.royaleHexes ? game.freshHexSeed(seed) : seed, skill: skill)
+            }
             aimAssist.reset()
             presenter.showMenuCamera = false
             screen = .playing
@@ -2285,7 +2291,8 @@ final class GameView: MTKView, MTKViewDelegate {
     }
 
     private func recordMatch() {
-        guard screen == .playing || screen == .paused, loading == nil, !game.playerAutopilot, game.player != nil,
+        // Zombie mode keeps no record: a night's hundreds of the dead would swamp a soldier's battle royale numbers.
+        guard screen == .playing || screen == .paused, loading == nil, !game.playerAutopilot, game.player != nil, !game.zombieMode,
               let step = ledger.observe(game) else { return }
         let counted = step.kills > 0 || step.deaths > 0 || step.roundWon != nil || step.matchEnded
         // A badge already earned this match is offered again every frame it still holds: only new ones count.
@@ -4536,6 +4543,24 @@ final class GameView: MTKView, MTKViewDelegate {
         let listTop = top + 54, listBottom = chatTop - (netHost != nil || !isOnline ? 56 : 8)
         if mastering {
             drawGameMasterPanel(ui, x: left, y: top, w: isOnline ? leftW : contentW, hostPicks: !decides)
+        } else if kind == .zombies {
+            // One squad: everyone here, and bots for the rest of it.
+            ui.rect(left, top, leftW, 4, kindColor(kind))
+            ui.text("SQUAD", left, top + 10, size: 22, color: kindColor(kind))
+            let size: Int = decides ? settings.zombieSquad : Int(l?.squadSize ?? 8)
+            let botCount = Swift.max(size - players.count, 0)
+            ui.text("\(players.count) \(players.count == 1 ? "person" : "people") + \(botCount) bots, one squad against the dead", left, top + 36, size: 14, color: label)
+            let rowH: Float = Swift.min(40, (listBottom - listTop) / Float(Swift.max(players.count, 1)))
+            var y = listTop
+            for (i, p) in players.enumerated() {
+                ui.rect(left, y, leftW, rowH - 2, i == you ? float4(0.2, 0.32, 0.18, 0.9) : float4(1, 1, 1, 0.08))
+                ui.text(p.name + (p.isHost && isOnline ? "  (host)" : ""), left + 10, y + (rowH - 2 - 20 * 1.15) * 0.5, size: 20)
+                ui.text(Career.label(p.level), left + leftW * 0.6, y + (rowH - 2 - 18) * 0.5, size: 15, color: gold)
+                if talking.contains(i) || (i == you && hud.talking) {
+                    ui.disc(float2(left - 9, y + (rowH - 2) * 0.5), 5, float4(0.45, 1, 0.5, 1))
+                }
+                y += rowH
+            }
         } else if kind.isRoyale {
             ui.rect(left, top, leftW, 4, kindColor(kind))
             ui.text("PLAYERS", left, top + 10, size: 22, color: kindColor(kind))
@@ -4795,6 +4820,16 @@ final class GameView: MTKView, MTKViewDelegate {
             let note: String = kind == .mechRoyale ? "Always \(HexRules.players): the hexes are made for a full city. Bots fill the places nobody takes."
                 : isOnline ? "Online matches hold up to \(MatchSettings.royaleOnlineMax) players." : "Up to \(MatchSettings.royaleBotsRange.upperBound) bots."
             ui.text(note, rightX, ry, size: 13, color: faint)
+        case .zombies:
+            // How many in the squad, people and bots together: the waves grow with it.
+            let size: Int = decides ? settings.zombieSquad : Int(l?.squadSize ?? 8)
+            stepper("IN THE SQUAD, PEOPLE AND BOTS", value: size, minus: "-", plus: "+") { v in
+                settings.zombieSquad = Swift.min(Swift.max(v, MatchSettings.zombieSquadRange.lowerBound), MatchSettings.zombieSquadMax)
+                saveSettings()
+            }
+            ui.text("Up to \(MatchSettings.zombieSquadMax). The bigger the squad, the bigger every wave.", rightX, ry, size: 13, color: faint)
+            ry += 22
+            ui.text("Waves until the squad falls: each faster, tougher and cleverer.", rightX, ry, size: 13, color: faint)
         }
     }
 
@@ -4805,6 +4840,7 @@ final class GameView: MTKView, MTKViewDelegate {
         case .territory: return float4(0.45, 0.85, 0.45, 1)
         case .royale: return float4(0.45, 0.65, 1, 1)
         case .mechRoyale: return float4(1, 0.4, 0.38, 1)
+        case .zombies: return float4(0.7, 0.95, 0.32, 1)
         }
     }
 

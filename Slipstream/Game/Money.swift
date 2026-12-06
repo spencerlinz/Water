@@ -9,6 +9,8 @@ enum MoneyReason: UInt8, CaseIterable {
     case local
     /// Mech Royale: out of one hex and into the next (`HexGame.swift`).
     case hexSurvived
+    /// Zombie mode (`Zombies.swift`): one of the dead put down, and a wave lived through.
+    case zombie, waveSurvived
 
     var text: String {
         switch self {
@@ -24,6 +26,8 @@ enum MoneyReason: UInt8, CaseIterable {
         case .cash: return "CASH"
         case .local: return "LOCAL DOWN"
         case .hexSurvived: return "HEX SURVIVED"
+        case .zombie: return "ZOMBIE DOWN"
+        case .waveSurvived: return "WAVE SURVIVED"
         }
     }
 }

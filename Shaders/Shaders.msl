@@ -118,7 +118,23 @@ struct SceneOut {
     float2 uv;
     float4 light;
     float3 local;   // where the point is in its own model; for a soldier, on the body as it was bound
+    float cut;      // one of the dead: how much the point moves with the joints it has lost (`zombieCut`), 0..1
 };
+
+// How much a vertex moves with the joints one of the dead has lost (`DrawUniforms.zombieCut`, a bit per joint).
+static float cutWeight(constant SkinVertex &s, constant DrawUniforms &draw) {
+    uint2 bits = draw.zombieCut.xy;
+    if ((bits.x | bits.y) == 0u) return 0.0;
+    float j[4] = {s.j0, s.j1, s.j2, s.j3};
+    float w[4] = {s.w0, s.w1, s.w2, s.w3};
+    float cut = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        uint i = uint(j[k] + 0.5);
+        uint on = i < 32u ? (bits.x >> i) & 1u : (bits.y >> (i - 32u)) & 1u;
+        cut += on != 0u ? w[k] : 0.0;
+    }
+    return cut;
+}
 
 vertex SceneOut scene_vs(uint vid [[vertex_id]],
                          constant Vertex *verts [[buffer(0)]],
@@ -133,6 +149,7 @@ vertex SceneOut scene_vs(uint vid [[vertex_id]],
     o.uv = float2(v.u, v.v);
     o.light = draw.useBaked != 0 ? draw.baked : float4(v.lr, v.lg, v.lb, v.ao);
     o.local = float3(v.px, v.py, v.pz);
+    o.cut = 0.0;
     return o;
 }
 
@@ -155,6 +172,7 @@ vertex SceneOut skin_vs(uint vid [[vertex_id]],
     o.uv = float2(v.u, v.v);
     o.light = draw.baked * v.ao;   // the occlusion baked into each vertex: under the vest, the armpits, between gear and body
     o.local = float3(v.px, v.py, v.pz);
+    o.cut = cutWeight(skin[vid], draw);
     return o;
 }
 
@@ -175,6 +193,7 @@ vertex SceneOut skin_dq_vs(uint vid [[vertex_id]],
     o.uv = float2(v.u, v.v);
     o.light = draw.baked * v.ao;   // the occlusion baked into each vertex: under the vest, the armpits, between gear and body
     o.local = float3(v.px, v.py, v.pz);
+    o.cut = cutWeight(skin[vid], draw);
     return o;
 }
 
@@ -242,9 +261,12 @@ static float vmShadowAt(float3 world, float3 n, constant FrameUniforms &frame, d
 }
 
 static float3 skyAmbient(float3 n, texture2d<float> sky) {
-    // A very blurred sky above the horizon; warm sand bounce below it.
+    // A very blurred sky above the horizon; warm sand bounce below it, as bright as the sky lights the ground: full
+    // under any day's sky (its upper half averages a luminance of 0.3 or more), next to nothing under the night's
+    // (about 0.013), whose dark ground gives nothing back.
     float3 up = sky.sample(linearClamp, equirect(normalize(float3(n.x, abs(n.y) + 0.25, n.z))), level(7.0)).rgb;
-    float3 ground = float3(0.42, 0.34, 0.25);
+    float3 whole = sky.sample(linearClamp, float2(0.5, 0.25), level(10.0)).rgb;
+    float3 ground = float3(0.42, 0.34, 0.25) * saturate(dot(whole, float3(0.3, 0.6, 0.1)) * 6.0);
     return mix(ground, up, smoothstep(-0.6, 0.45, n.y));
 }
 
@@ -289,6 +311,131 @@ static float hairAt(texture2d<float> hair, texture2d<float> beard, float2 uv) {
     return max(hair.sample(linearRepeat, uv).r, beard.sample(linearRepeat, uv).r);
 }
 
+// ------------------------------------------------------------- the dead's look
+
+// One of the dead (Game/ZombieLook.swift, `DrawUniforms.zombie`): painted over the made character it was built from,
+// on the body as it was bound (`SceneOut.local`: x forward, y up from the feet, z to its right), so it stays where it is
+// as the body moves. Nothing here is a texture: only noise and where things are on a body.
+static float zHash(float3 p) {
+    p = fract(p * 0.3183099 + 0.1);
+    p *= 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+static float zNoise(float3 x) {
+    float3 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(zHash(i), zHash(i + float3(1, 0, 0)), f.x),
+                   mix(zHash(i + float3(0, 1, 0)), zHash(i + float3(1, 1, 0)), f.x), f.y),
+               mix(mix(zHash(i + float3(0, 0, 1)), zHash(i + float3(1, 0, 1)), f.x),
+                   mix(zHash(i + float3(0, 1, 1)), zHash(i + float3(1, 1, 1)), f.x), f.y), f.z);
+}
+
+static float zFbm(float3 p) {
+    return zNoise(p) * 0.55 + zNoise(p * 2.13 + 7.3) * 0.3 + zNoise(p * 4.37 + 1.7) * 0.15;
+}
+
+// `flesh` how near the ragged edge of a lost limb the point is; `inside` the inside of what is left of it, seen through
+// the cut.
+static void zombieSurface(thread float3 &albedo, thread float &rough, thread float &sss, float3 p, float flesh, bool inside,
+                          constant DrawUniforms &draw) {
+    float decay = draw.zombie.x, seed = draw.zombie.y, wounds = draw.zombie.z;
+    int part = int(draw.zombie.w + 0.5);
+    float3 s3 = float3(seed * 13.1, seed * 7.7, seed * 3.3);
+    float lum = dot(albedo, float3(0.3, 0.6, 0.1));
+    float3 dried = float3(0.055, 0.024, 0.016);
+    if (inside) {
+        // Torn meat, darker deep in, a pale knob of bone at the middle of an arm.
+        float n = zNoise(p * 70.0 + s3);
+        albedo = mix(float3(0.16, 0.018, 0.014), float3(0.36, 0.08, 0.06), n);
+        rough = 0.32;
+        sss = 0.0;
+        return;
+    }
+    if (part == 1) {
+        // The blood gone out of it: paler and greyer, its warmth with it, and every skin toward the same ashen
+        // green-grey the further gone.
+        float3 ash = mix(float3(0.3, 0.29, 0.27), float3(0.24, 0.27, 0.2), decay) * (0.65 + 1.1 * lum);
+        float3 pale = mix(float3(lum) * float3(1.06, 1.0, 0.93), ash, decay);
+        albedo = mix(albedo, pale, 0.3 + 0.6 * decay);
+        // Blotches where the blood has settled: bruise-purple on some, livid green on others.
+        float m = zFbm(p * 7.0 + s3);
+        float3 bruise = fract(seed * 3.7) < 0.5 ? float3(0.6, 0.45, 0.62) : float3(0.66, 0.8, 0.48);
+        albedo *= mix(float3(1.0), bruise, smoothstep(0.48, 0.72, m) * (0.25 + 0.75 * decay));
+        // The veins showing through, dark threads.
+        float v = 1.0 - abs(zNoise(p * float3(18.0, 34.0, 18.0) + s3) * 2.0 - 1.0);
+        albedo = mix(albedo, albedo * float3(0.35, 0.38, 0.45), smoothstep(0.9, 0.985, v) * decay * 0.6);
+        // Sunk round the eyes, dark.
+        float2 e = float2(p.y - 1.668, abs(p.z) - 0.033);
+        float socket = (1.0 - smoothstep(0.014, 0.04, length(e))) * smoothstep(0.04, 0.08, p.x);
+        albedo *= 1.0 - socket * (0.25 + 0.35 * decay);
+        sss *= 1.0 - 0.75 * decay;
+        rough = mix(rough, 0.8, decay * 0.6);
+    } else if (part == 2) {
+        // Clouded over, milky, the further gone.
+        albedo = mix(albedo, float3(0.34, 0.36, 0.31) * (0.7 + 0.6 * lum), smoothstep(0.15, 0.6, decay) * 0.9);
+    } else if (part == 3) {
+        // Matted, dulled, greying.
+        albedo = mix(albedo, float3(lum) * 0.8, 0.3 * decay);
+        rough = 1.0;
+    } else {
+        if (part == 0) {
+            // The clothes it died in: shirt above the belt, trousers below, the fabric's own folds and weave kept in
+            // them; or the uniform as it was.
+            bool legs = p.y < 0.975 + 0.012 * sin(p.z * 40.0);
+            float3 cloth = legs ? draw.zombieLegs.rgb : draw.zombieShirt.rgb;
+            int pattern = int(draw.zombieLegs.a + 0.5);
+            if (!legs && pattern == 1) {
+                // Checks: bands round the body and up it, darker where they cross.
+                float a = step(0.5, fract(p.y * 13.0)), b = step(0.5, fract(atan2(p.z, p.x + 0.02) * 4.5));
+                cloth *= 0.5 + 0.25 * a + 0.25 * b + 0.15 * a * b;
+            } else if (!legs && pattern == 2) {
+                cloth *= 0.68 + 0.32 * step(0.45, fract(p.y * 16.0));
+            }
+            float3 plain = cloth * (0.35 + 1.6 * lum);
+            // The kit's gloves are its bare hands: past the wrist (the forearms reach forward and out in the bind
+            // pose), grey flesh.
+            float side = p.z < 0.0 ? -1.0 : 1.0;
+            float pastWrist = dot(p - float3(0.215, 1.11, 0.517 * side), float3(0.71, -0.48, 0.5 * side));
+            if (pastWrist > -0.02 && abs(p.z) > 0.38) {
+                plain = mix(float3(0.36, 0.28, 0.24), float3(0.24, 0.26, 0.2), decay) * (0.6 + 1.0 * lum);
+            }
+            albedo = mix(plain, albedo, draw.zombieShirt.a);
+        }
+        // Dirt: blotched all over, worse the further gone, and the mud of the woods low down.
+        float g = zFbm(p * 5.0 + s3 + 3.0);
+        float grime = (0.2 + 0.55 * decay) * smoothstep(0.38, 0.75, g) + 0.5 * (0.3 + decay) * (1.0 - smoothstep(0.05, 0.55, p.y));
+        albedo = mix(albedo, albedo * float3(0.4, 0.34, 0.27), saturate(grime));
+        rough = mix(rough, 1.0, 0.35);
+    }
+    if (part == 2 || part == 3) return;
+    // Wounds: torn, bloody patches, more of them the more it is hurt; wet red at the heart, dried brown round it. On
+    // skin the heart is open meat.
+    float w = zFbm(p * float3(5.5, 3.4, 5.5) + s3 * 1.7);
+    float th = 0.8 - wounds * 0.17;
+    float stain = smoothstep(th - 0.08, th, w);
+    float core = smoothstep(th + 0.02, th + 0.07, w);
+    float3 meat = mix(float3(0.2, 0.03, 0.022), float3(0.38, 0.11, 0.085), zNoise(p * 90.0 + s3));
+    float3 heart = part == 1 ? meat : float3(0.085, 0.012, 0.01);
+    albedo = mix(albedo, dried * (0.7 + 0.6 * lum), stain * 0.85);
+    albedo = mix(albedo, heart, core);
+    rough = mix(rough, part == 1 ? 0.32 : 0.45, core);
+    sss *= 1.0 - core;
+    // Blood from the mouth down the chin and the front, on the further gone and the hurt.
+    float run = saturate(decay * 1.3 - 0.35) * (0.5 + wounds);
+    if (run > 0.0 && p.x > 0.0) {
+        float across = abs(p.z + 0.012 * sin(p.y * 37.0 + seed * 9.0));
+        float width = 0.012 + 0.05 * zNoise(float3(p.y * 24.0, seed * 5.0, 0.0)) * (1.62 - p.y) * 3.0;
+        float drip = (1.0 - smoothstep(width * 0.6, width, across)) * (1.0 - smoothstep(1.6, 1.625, p.y))
+                   * smoothstep(1.62 - 0.55 * run, 1.62 - 0.4 * run, p.y);
+        albedo = mix(albedo, float3(0.06, 0.012, 0.01), saturate(drip) * 0.9);
+        rough = mix(rough, 0.35, saturate(drip));
+    }
+    // Next to a lost limb: the ragged end of it.
+    albedo = mix(albedo, float3(0.22, 0.03, 0.02), flesh);
+    rough = mix(rough, 0.3, flesh);
+}
+
 fragment float4 scene_fs(SceneOut in [[stage_in]],
                          constant FrameUniforms &frame [[buffer(1)]],
                          constant DrawUniforms &draw [[buffer(2)]],
@@ -300,9 +447,21 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
                          depth2d<float> vmShadowMap [[texture(5)]],
                          texture2d<float> hairMask [[texture(6)]],
                          texture2d<float> beardMask [[texture(7)]],
-                         texture2d<float> emissiveTex [[texture(8)]]) {
+                         texture2d<float> emissiveTex [[texture(8)]],
+                         bool frontFacing [[front_facing]]) {
     float4 base = albedoTex.sample(linearRepeat, in.uv) * draw.tint;
     if (draw.alphaCut > 0.0 && base.a < draw.alphaCut) discard_fragment();
+    // One of the dead missing a hand or an arm: cut off along a ragged line through where the joint it lost bends.
+    bool dead = draw.zombie.x > 0.0;
+    float flesh = 0.0;
+    if (dead && in.cut > 0.02) {
+        float edge = 0.5 + (zNoise(in.local * 42.0 + draw.zombie.y * 11.0) - 0.5) * 0.4;
+        // (Left at once: carried on past the discard, the lost limb still blotted out what was behind it.)
+        if (in.cut > edge) { discard_fragment(); return float4(0.0); }
+        flesh = smoothstep(edge - 0.16, edge - 0.01, in.cut);
+    }
+    // (Only one that has lost something is drawn from both sides, for the inside of what is left.)
+    bool stump = dead && !frontFacing && (draw.zombieCut.x | draw.zombieCut.y) != 0u && draw.alphaCut <= 0.0;
     float3 arm = armTex.sample(linearRepeat, in.uv).rgb;
     float ao = arm.r;
     float rough = clamp(arm.g * draw.roughness, 0.06, 1.0);
@@ -327,8 +486,17 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
         rough = mix(rough, 0.9, cover);
     }
     float metal = suit ? draw.metallic : clamp(arm.b * draw.metallic, 0.0, 1.0);
+    float subsurface = draw.subsurface;
+    if (dead) {
+        float3 looked = base.rgb;
+        zombieSurface(looked, rough, subsurface, in.local, flesh, stump, draw);
+        base.rgb = looked;
+        metal = stump ? 0.0 : metal;
+    }
 
     float3 N = normalize(in.normal);
+    // Seen through a cut: the inside of what is left, lit as its own side.
+    if (stump) N = -N;
     float3 toCam = frame.cameraPos - in.world;
     float camDist = length(toCam);
     float3 V = toCam / max(camDist, 1e-4);
@@ -369,12 +537,12 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     float shadow = shadowAt(in.world, normalize(in.normal), frame.sunDir, camDist, frame, shadowMap);
     if (draw.viewModel > 0.5) shadow *= vmShadowAt(in.world, normalize(in.normal), frame, vmShadowMap);
     color += brdf(frame.sunDir, frame.sunColor, N, V, NoV, rough, F0, diffuseColor, spec) * shadow;
-    bool skin = draw.subsurface > 0.5;
-    if (draw.subsurface > 0.0) {
+    bool skin = subsurface > 0.5;
+    if (subsurface > 0.0) {
         // Skin: sunlight carries on a little past the shadow line, reddened by the blood under it.
         float NoLs = dot(N, frame.sunDir);
         float bleed = max(saturate((NoLs + 0.45) / 1.45) - saturate(NoLs), 0.0);
-        color += diffuseColor / M_PI_F * frame.sunColor * bleed * float3(0.85, 0.32, 0.22) * draw.subsurface * max(shadow, 0.25);
+        color += diffuseColor / M_PI_F * frame.sunColor * bleed * float3(0.85, 0.32, 0.22) * subsurface * max(shadow, 0.25);
         // And its oily surface gives a second, tighter highlight over the broad one: the sheen on a forehead, nose and
         // cheekbones.
         color += brdf(frame.sunDir, frame.sunColor, N, V, NoV, clamp(rough * 0.55, 0.2, 1.0), F0, float3(0.0), spec) * shadow * 0.45;
@@ -1290,6 +1458,7 @@ vertex SceneOut inst_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
     o.uv = float2(v.u, v.v);
     o.light = m.light;
     o.local = float3(v.px, v.py, v.pz);
+    o.cut = 0.0;
     return o;
 }
 

@@ -26,6 +26,10 @@ if let i = arguments.firstIndex(of: "--royale-shots"), i + 1 < arguments.count {
     RoyaleShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--zombie-shots"), i + 1 < arguments.count {
+    ZombieShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--dropship-shots"), i + 1 < arguments.count {
     DropshipShots.run(directory: arguments[i + 1])
     exit(0)
@@ -158,6 +162,9 @@ if let i = arguments.firstIndex(of: "--destruction-shots"), i + 1 < arguments.co
     DestructionShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if arguments.contains("--zombie-test") {
+    exit(ZombieTest.run() ? 0 : 1)
+}
 if arguments.contains("--revive-test") {
     exit(ReviveTest.run() ? 0 : 1)
 }
@@ -270,6 +277,9 @@ if arguments.contains("--art-shots") {
 if arguments.contains("--decor-check") {
     DecorTools.check()
     exit(0)
+}
+if arguments.contains("--net-zombies") {
+    exit(NetZombieTest.run() ? 0 : 1)
 }
 if arguments.contains("--net-royale") {
     exit(NetRoyaleTest.run() ? 0 : 1)

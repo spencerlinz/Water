@@ -16,8 +16,11 @@ enum MapID: String, CaseIterable, Codable {
     /// The movement test course (`ProvingMap.swift`). Not a map to play a match on, so not among `allCases`, which
     /// is what the map choice, the rotation and the network go by.
     case proving
+    /// Timberfall at night, for zombie mode (`TimberfallNight.swift`): one squad against waves of the dead. Last in
+    /// `allCases`, so every other map's network number stays as it was.
+    case timberfallNight = "timberfall-night"
 
-    static var allCases: [MapID] { [.saltline, .foundry, .cloister, .zarichne, .timberfall, .austin, .austinCompact, .hillCountry] }
+    static var allCases: [MapID] { [.saltline, .foundry, .cloister, .zarichne, .timberfall, .austin, .austinCompact, .hillCountry, .timberfallNight] }
 
     /// The battle royale maps.
     var isRoyale: Bool { self == .austin || self == .austinCompact || self == .hillCountry }
@@ -34,6 +37,7 @@ enum MapID: String, CaseIterable, Codable {
         case .austinCompact: return "Austin"
         case .hillCountry: return "Hill Country"
         case .proving: return "Proving Ground"
+        case .timberfallNight: return "Timberfall"
         }
     }
 
@@ -51,6 +55,7 @@ enum MapID: String, CaseIterable, Codable {
         case .austinCompact: return "Battle royale: all of Austin's best places in a quarter of the ground"
         case .hillCountry: return "Battle royale: mesas, a river canyon and a dam in the Hill Country west of Austin"
         case .proving: return "A movement test course: hills, walls, a wall-kick corridor, a zipline, a jump tower and a pool"
+        case .timberfallNight: return "Zombies: the forest of hills and cabins at night, held from the lodge against the dead"
         }
     }
 }
@@ -163,6 +168,7 @@ final class GameMap {
         case .austinCompact: buildAustinCompact()
         case .hillCountry: buildHillCountry()
         case .proving: buildProving()
+        case .timberfallNight: buildTimberfallNight()
         }
         // A match map keeps everyone inside what is fought over, however high they climb. The battle royale maps have
         // their own edge (the ring), and the Proving Ground is a course to try movement on.

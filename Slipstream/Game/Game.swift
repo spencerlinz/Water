@@ -857,7 +857,7 @@ final class Game {
             } else if s.isPlayer && !playerAutopilot {
                 cmd = playerCmd ?? UserCmd(yaw: s.yaw, pitch: s.pitch)
             } else {
-                cmd = s.npc ? npcThink(s, dt: dt) : s.brain?.think(game: self, dt: dt) ?? UserCmd(yaw: s.yaw, pitch: s.pitch)
+                cmd = s.zombie != nil ? zombieThink(s, dt: dt) : s.npc ? npcThink(s, dt: dt) : s.brain?.think(game: self, dt: dt) ?? UserCmd(yaw: s.yaw, pitch: s.pitch)
             }
             s.hurtFlash = Swift.max(0, s.hurtFlash - dt * 2)
             if !s.alive {
@@ -925,6 +925,11 @@ final class Game {
             cmd.use = false
             cmd.grenade = false
             cmd.melee = false
+        }
+        // One of the dead only walks (`ZombieBrain.swift`): no guns, no loot, nothing used.
+        if s.zombie != nil {
+            move(s, cmd: cmd, dt: dt)
+            return
         }
         if mode == .royale {
             // Aboard the dropship (someone playing over the network, or a client predicting): Jump leaves it, and
@@ -1386,8 +1391,12 @@ final class Game {
         if v.npc {
             if Mech.debug { print("local \(v.id) killed by \(s?.id ?? -1) with \(weapon)") }
             if s === player { onSound?(.kill) }
-            // Bringing one down pays, whoever does it.
-            if let s, !s.npc, mode == .royale { pay(s, Game.npcPay, .local) }
+            // Bringing one down pays, whoever does it. One of the dead pays by its kind (`Zombies.swift`).
+            if v.zombie != nil {
+                zombieDown(v, by: s)
+            } else if let s, !s.npc, mode == .royale {
+                pay(s, Game.npcPay, .local)
+            }
             if mode == .royale { royaleDeath(v, by: s) }
             return
         }

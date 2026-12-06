@@ -1,9 +1,10 @@
 import Foundation
 
 /// The kinds of match: rounds over a charge, a fight for territory, a battle royale, and Mech Royale (the battle royale
-/// on big Austin's walled hexes, `HexRoyale.swift`). The map decides which.
+/// on big Austin's walled hexes, `HexRoyale.swift`), and zombies (one squad against waves of the dead, at night on
+/// Timberfall, `Zombies.swift`). The map decides which.
 enum GameKind: Int, CaseIterable {
-    case charge, territory, royale, mechRoyale
+    case charge, territory, royale, mechRoyale, zombies
 
     /// Either battle royale: squads, bots and a drop.
     var isRoyale: Bool { self == .royale || self == .mechRoyale }
@@ -14,6 +15,7 @@ enum GameKind: Int, CaseIterable {
         case .territory: return "TERRITORY"
         case .royale: return "BATTLE ROYALE"
         case .mechRoyale: return "MECH ROYALE"
+        case .zombies: return "ZOMBIES"
         }
     }
 
@@ -24,6 +26,7 @@ enum GameKind: Int, CaseIterable {
         case .territory: return "Take and hold ground. Pick a class, come back when you fall."
         case .royale: return "Drop in, find a gun, be the last one standing."
         case .mechRoyale: return "Big Austin in 19 walled hexes. Survive each one or be bombed."
+        case .zombies: return "One squad of up to 15 against waves of the dead, all night long."
         }
     }
 
@@ -31,11 +34,11 @@ enum GameKind: Int, CaseIterable {
 }
 
 extension MapID {
-    var kind: GameKind { self == .austin ? .mechRoyale : isRoyale ? .royale : isTerritory ? .territory : .charge }
+    var kind: GameKind { self == .timberfallNight ? .zombies : self == .austin ? .mechRoyale : isRoyale ? .royale : isTerritory ? .territory : .charge }
 
     /// The blurb without the kind it opens with, for where the kind is already plain.
     var shortBlurb: String {
-        for lead in ["Battle royale: ", "Mech Royale: ", "Territory: "] where blurb.hasPrefix(lead) {
+        for lead in ["Battle royale: ", "Mech Royale: ", "Territory: ", "Zombies: "] where blurb.hasPrefix(lead) {
             let rest = blurb.dropFirst(lead.count)
             return rest.prefix(1).uppercased() + rest.dropFirst()
         }
@@ -74,6 +77,8 @@ struct GameMaster {
                 let skill = royaleSkill < 0.5 ? "easy" : royaleSkill < 0.68 ? "normal" : "hard"
                 // Mech Royale always has the most a match holds.
                 return "\(kind == .mechRoyale ? HexRules.players : royaleBots + 1) players  -  \(squads)  -  \(skill) bots"
+            case .zombies:
+                return "A squad of \(squadSize)  -  waves of the dead until the squad falls"
             }
         }
     }
@@ -111,6 +116,9 @@ struct GameMaster {
             plan.pointsToWin = Int.random(in: 3...5, using: &rng)
             let side = Int.random(in: 6...10, using: &rng)
             plan.bots = teams(side: side, playerTeam: playerTeam)
+        case .zombies:
+            // Never picked (`pickKind`), but whole all the same.
+            plan.squadSize = MatchSettings.zombieSquadMax
         case .royale, .mechRoyale:
             plan.squadSize = pickSquadSize()
             var low: Float = 69, high: Float = 99
@@ -157,7 +165,8 @@ struct GameMaster {
         if recent.suffix(2).count == 2 && !recent.suffix(2).contains(where: \.isRoyale) { weights[.royale, default: 1] *= 1.6 }
         if recent.count >= 2 && recent.suffix(2).allSatisfy({ $0 == recent.last }) { weights[recent.last!] = 0 }
         var options: [(GameKind, Float)] = []
-        for k in GameKind.allCases { options.append((k, weights[k] ?? 1)) }
+        // Zombies is a night in of its own, chosen from the menu, not one match among others.
+        for k in GameKind.allCases where k != .zombies { options.append((k, weights[k] ?? 1)) }
         return weighted(options)
     }
 

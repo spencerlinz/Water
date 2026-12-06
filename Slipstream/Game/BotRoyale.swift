@@ -295,7 +295,8 @@ extension BotBrain {
         }
 
         // Armed: close on an enemy in sight but out of range, or on the one a squadmate is fighting.
-        if !engaged && (me.kit.suit || me.primary != nil && me.mag[0] + me.kit.ammo[AmmoType.of(me.primary!).rawValue] > 0) {
+        // (Not in zombie mode: the squad holds and lets the dead come, `BotZombies.swift`.)
+        if !engaged && r.zombies == nil && (me.kit.suit || me.primary != nil && me.mag[0] + me.kit.ammo[AmmoType.of(me.primary!).rawValue] > 0) {
             let range = royaleFightRange()
             var foe: Soldier?
             if let t = target, t.alive, hasLOS, length(t.pos - me.pos) < range * 1.8 { foe = t }
@@ -334,6 +335,7 @@ extension BotBrain {
             if mind.lootTarget == nil && mind.lootScanT <= 0 && r.localLeft > 0 && !airborne {
                 mind.lootScanT = randf(0.6, 1.2)
                 mind.lootTarget = bestLoot(g, r, skipping: &mind.skipped)
+                if let z = r.zombies, let t = mind.lootTarget, !zombieMayLoot(g, z, r.loot[t]) { mind.lootTarget = nil }
                 if mind.lootTarget != nil { r.statsLootTrips += 1 }
                 mind.lootGiveUp = 40
                 mind.why = "timeout"
@@ -374,6 +376,8 @@ extension BotBrain {
             }
         }
 
+        // Zombie mode: its place round the squad's anchor.
+        if let z = r.zombies { return zombieHold(g, z, mind: &mind, dt: dt) }
         // Otherwise stay with the squad, and drift toward the middle of the next ring.
         if let lead = g.soldiers.first(where: { $0.squad == me.squad && $0.alive && $0 !== me && ($0.isPlayer || $0.id < me.id) }),
            length(lead.pos - me.pos) > (mind.following ? 9 : 20) {

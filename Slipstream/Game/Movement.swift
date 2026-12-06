@@ -401,6 +401,8 @@ extension Game {
                 if s.crouch > 0.5 || cmd.crouch { maxSpeed = Move.crouchSpeed }
                 if s.motion.landPenalty > 0 { maxSpeed *= Move.landPenaltyScale }
                 maxSpeed *= scale
+                // One of the dead goes at its own pace (`Zombies.swift`).
+                if let z = s.zombie { maxSpeed = z.speed }
                 // Friction, then the feet push toward the wanted speed.
                 if speed > 1e-3 {
                     let drop = Swift.max(speed, Move.stopSpeed) * Move.groundFriction * dt

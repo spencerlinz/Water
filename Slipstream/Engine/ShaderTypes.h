@@ -163,6 +163,12 @@ typedef struct {
                               // (`HAIR_SEGMENTS` segments, three float4 each: where it starts at rest, where it is
                               // now, and how it is turned). Each vertex's `lr` is how far down the chain it is, 0..1,
                               // and `lg` how much it follows it; skinned meshes don't otherwise use them.
+    vector_float4 zombie;     // one of the dead (Game/ZombieLook.swift): x how far gone, 0..1 (0 for anyone else), y where
+                              // on it its wounds fall, z how torn and bloodied it is, w which part this is: 0 clothes,
+                              // 1 skin, 2 eyes, 3 hair, 4 boots, 5 the kit (vest, pouches, helmet)
+    vector_float4 zombieShirt; // rgb the shirt it died in; a 1 to keep the uniform's own print (a dead soldier's)
+    vector_float4 zombieLegs; // rgb its trousers; a the shirt's pattern: 0 plain, 1 checked, 2 striped
+    vector_uint4 zombieCut;   // x, y the joints left off it, a bit each (a missing hand or arm); z, w unused
 } DrawUniforms;
 
 typedef struct {

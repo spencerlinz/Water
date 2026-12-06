@@ -500,7 +500,7 @@ struct WeaponDef {
         interval: 1.6, automatic: false, magazine: 5, reserve: 7,
         reloadTime: FiftyCal.open + 5 * FiftyCal.perRound + FiftyCal.close, drawTime: 1.4, price: 6500,
         spreadBase: 0.07, spreadMove: 0.14, heatPerShot: 0, heatMax: 0.0, kick: 0.045,
-        moveScale: 0.75, killReward: 100, armorPen: 1, headshotKills: true,
+        moveScale: 0.78, killReward: 100, armorPen: 1, headshotKills: true,
         modelScale: 1.0,
         modelRotation: .identity,
         gripOffset: float3(-0.3534, 0.0564, 0.0248),

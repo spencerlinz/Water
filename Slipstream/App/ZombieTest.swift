@@ -55,9 +55,10 @@ enum ZombieTest {
         check("each kind in its places in the pool", ZombieKind.allCases.allSatisfy { k in
             pool.enumerated().filter { $0.element.zombie?.kind == k }.allSatisfy { Zombies.slots[k]!.contains($0.offset) }
         })
-        check("everyone in the squad starts in the lodge's yard with a gun and a pistol", squad.allSatisfy {
-            length(float2($0.pos.x - z.camp.x, $0.pos.z - z.camp.z)) < 9 && $0.primary != nil && $0.hasSidearm && !$0.kit.aboard
-        })
+        check("everyone in the squad starts in the lodge's yard with only a pistol, in hand", squad.allSatisfy {
+            length(float2($0.pos.x - z.camp.x, $0.pos.z - z.camp.z)) < 9 && $0.primary == nil && $0.hasSidearm && $0.sidearm == .pistol && $0.slot == 1
+                && $0.mag[1] == WeaponDef.pistol.magazine && !$0.kit.aboard
+        }, squad.map { "\($0.primary.map { "\($0)" } ?? "-")/\($0.slot)" }.joined(separator: " "))
         check("no ship and no ring", r.phase == .live && r.stages.isEmpty && r.radius > 10_000)
         check("the dead have places to come from all round", z.spawnPoints.count > 40, "\(z.spawnPoints.count)")
 
@@ -113,8 +114,21 @@ enum ZombieTest {
         var cameBack = false, deadMidWave = Set<Int>()
         var seenLeft = false
         var lastWave = 0
+        // What the night sounds like where the player is (`ZombieNoise.swift`).
+        var heard: [String: Int] = [:]
+        var mostArmed = 0
+        game.onSound = { e in
+            switch e {
+            case let .zombie(cry, _, _, _): heard["\(cry)", default: 0] += 1
+            case .zombieStep: heard["step", default: 0] += 1
+            case .zombieClaw: heard["claw", default: 0] += 1
+            case let .zombieWave(start): heard[start ? "horn" : "cleared", default: 0] += 1
+            default: break
+            }
+        }
         while r.time < 900 && z.wave < 6 && z.phase != .over {
             game.update(dt: dt, playerCmd: nil)
+            mostArmed = Swift.max(mostArmed, squad.filter { $0.alive && $0.primary != nil }.count)
             if z.phase == .breather && z.wave == 0 { breatherSeenAt = r.time }
             if z.phase == .wave {
                 if z.left > 0 { seenLeft = true }
@@ -154,15 +168,26 @@ enum ZombieTest {
         }
         check("from the third wave on, runners among them", z.wave < 3 || (z.statsWave[3]?.kinds.contains(ZombieKind.runner.rawValue) ?? false)
               || (z.statsWave[4]?.kinds.contains(ZombieKind.runner.rawValue) ?? false))
+        print("  \(z.statsClimbs) leaps at walls in the night")
         check("the cleverer ones come round the side and keep to the grid round what's in the way", z.statsFlanked > 0 && z.statsPaths > 0,
               "\(z.statsFlanked) flanked, \(z.statsPaths) paths searched")
-        check("the dead claw at the squad", z.statsSwipes > 0, "\(z.statsSwipes) swipes")
+        // A full squad of bots often holds them off altogether in the first waves: the swipes are counted to the end.
+        let swipesInWaves = z.statsSwipes
         check("the squad's bots put the dead down", z.statsBotKills > 10, "\(z.statsBotKills) by bots, \(z.killed) in all")
         check("and are paid for it", squad.contains { $0.money > 1000 }, squad.map { "\($0.money)" }.joined(separator: " "))
         check("the bots hold round the lodge in a wave", holdSamples > 50 && holdFar * 5 < holdSamples, "\(holdFar) of \(holdSamples) samples more than 30 m out")
         check("the dead left this wave are counted", seenLeft)
         check("the dead never outnumber the most allowed at once", pool.filter(\.alive).count <= Zombies.cap(wave: Swift.max(z.wave, 1), squad: 15))
         if !deadMidWave.isEmpty { check("those who fall in a wave come back at the lodge after it", cameBack, "\(deadMidWave.count) fell") }
+        let wavesDone = z.phase == .breather ? z.wave : z.wave - 1
+        check("the dead are heard coming: groans, footfalls, snarls as they swipe, and their last breath",
+              (heard["groan"] ?? 0) > 20 && (heard["step"] ?? 0) > 50 && (heard["death"] ?? 0) > 10
+                && (heard["snarl"] ?? 0) * 2 >= z.statsSwipes && (z.statsSwipes == 0 || (heard["snarl"] ?? 0) > 0),
+              heard.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
+        check("the dead leave guns, one time in seven or so, and the squad takes them up", z.statsGunDrops * 12 > z.killed && mostArmed >= 5,
+              "\(z.statsGunDrops) guns from \(z.killed) put down, at most \(mostArmed) of the squad with one")
+        check("a horn as each wave comes, and a sign each one is put down", heard["horn"] == z.wave && heard["cleared"] == wavesDone,
+              "\(heard["horn"] ?? 0) horns in \(z.wave) waves, \(heard["cleared"] ?? 0) cleared of \(wavesDone)")
         check("few of the dead get stuck for good", z.statsUnstuck <= z.killed / 5 + 2, "\(z.statsUnstuck) sent back to the pool of \(z.killed) put down")
 
         // The end: the squad falls. Disarmed and worn down, so the dead can finish the job.
@@ -187,7 +212,146 @@ enum ZombieTest {
               "\(z.phase), \(squad.filter(\.alive).count) still in")
         check("and says how far they got", game.banner == "THE DEAD TOOK THE NIGHT" && game.bannerSub.contains("\(z.killed)"), game.bannerSub)
         check("nobody is called the winner", r.winnerSquad == nil && squad.allSatisfy { $0.kit.placement >= 1 })
+        check("the dead claw at the squad", z.statsSwipes > 0, "\(swipesInWaves) swipes in the waves, \(z.statsSwipes) by the end")
+        check("their claws are heard landing", z.statsClaws > 0 && (heard["claw"] ?? 0) * 2 >= z.statsClaws, "\(heard["claw"] ?? 0) heard of \(z.statsClaws) that landed")
+        game.onSound = nil
+
+        // The best night, for the main menu: people only, never the squad's bots.
+        let people = game.zombiePeople(lobby: ["Somebody not here"])
+        check("the night's people are the player, not the squad's bots", people == [game.player!.name] && squad.count == 15, people.joined(separator: ", "))
+        let bot = squad.first { !$0.isPlayer }!
+        let withFriend = game.zombiePeople(lobby: [bot.name])
+        check("and anyone in it by a name from the lobby (how a client knows them)", withFriend == [game.player!.name, bot.name], withFriend.joined(separator: ", "))
+        if let night = ZombieRecord(z, people: people) {
+            check("the record is the waves lived through and the dead put down", night.waves == Swift.max(0, z.wave - 1) && night.killed == z.killed
+                  && night.squad == 15 && night.names == people, "\(night.waves) waves, \(night.killed)")
+            var fewer = night, sameFewerDead = night, sameMoreDead = night
+            fewer.waves -= 1
+            sameFewerDead.killed -= 1
+            sameMoreDead.killed += 1
+            check("a night beats the best for more waves, or as many and more of the dead", night.beats(nil) && night.beats(fewer) && night.beats(sameFewerDead)
+                  && !night.beats(sameMoreDead) && !night.beats(night) && !fewer.beats(night))
+            let suite = "zombie-test-\(UUID().uuidString)"
+            if let d = UserDefaults(suiteName: suite) {
+                night.save(d)
+                let back = ZombieRecord.load(d)
+                d.removePersistentDomain(forName: suite)
+                check("the best night is kept", back?.waves == night.waves && back?.killed == night.killed && back?.names == night.names)
+            }
+        } else {
+            check("the night makes a record", false)
+        }
+        z.phase = .breather
+        check("left in a breather, every wave so far counts", ZombieRecord(z, people: people)?.waves == z.wave)
+        z.phase = .over
+        check("a night with nobody to name makes no record", ZombieRecord(z, people: []) == nil)
+        climbing(check)
         print(failures == 0 ? "ALL ZOMBIE CHECKS PASSED" : "\(failures) FAILED")
         return failures == 0
+    }
+
+    /// The dead leap twice a soldier's height, and climb: someone up on a roof, a woodpile or a rock near the lodge is
+    /// no safer. One of the dead sent in at the foot of the wall below them gets up to them.
+    private static func climbing(_ check: (String, Bool, String) -> Void) {
+        let game = Game(map: GameMap(id: .timberfallNight))
+        game.playerAutopilot = true
+        game.setupRoyale(player: CharacterRoster.fallback, size: 1, players: 1, seed: 23, skill: 0.7)
+        guard let r = game.royale, let z = r.zombies, let me = game.player else { return check("a night to climb in", false, "") }
+        let dt: Float = 1 / 60
+        z.wave = 3
+        var hold = true
+        game.directedCommand = { s in s === me && hold ? UserCmd(yaw: s.yaw, pitch: 0) : nil }
+        guard game.sendInZombie(z, r), let dead = game.soldiers.first(where: { $0.zombie != nil && $0.alive }) else {
+            return check("one of the dead to climb with", false, "")
+        }
+        func run(_ seconds: Float, until done: () -> Bool = { false }) -> Float {
+            var t: Float = 0
+            while t < seconds && !done() {
+                z.phase = .breather
+                z.timer = 999
+                game.update(dt: dt, playerCmd: nil)
+                t += dt
+            }
+            return t
+        }
+        func put(_ s: Soldier, _ p: float3, facing to: float3) {
+            s.pos = p
+            s.vel = .zero
+            s.onGround = true
+            s.motion = Motion()
+            s.yaw = atan2(-(to.x - p.x), -(to.z - p.z))
+        }
+        // How high it leaps on open ground, beside a soldier's jump: the player far off, out of its way.
+        let open = z.camp + float3(0, 0, 40)
+        let ground = float3(open.x, game.world.groundHeight(at: open + float3(0, 30, 0)), open.z)
+        put(me, ground + float3(0, 0, 60), facing: ground)
+        put(dead, ground, facing: ground + float3(1, 0, 0))
+        dead.zombieMind = ZombieMind()
+        hold = true
+        var leapCmd = true
+        let brain = game.directedCommand
+        game.directedCommand = { s in
+            if s === dead {
+                var c = UserCmd(yaw: s.yaw, pitch: 0)
+                c.jump = leapCmd
+                leapCmd = false
+                return c
+            }
+            return brain?(s)
+        }
+        var top: Float = 0
+        _ = run(1.2) {
+            top = Swift.max(top, dead.pos.y - ground.y)
+            return false
+        }
+        check("the dead leap twice as high as a soldier", abs(top - 2 * Body.jumpHeight) < 0.25, String(format: "%.2f m (a soldier's is %.1f)", top, Body.jumpHeight))
+        game.directedCommand = brain
+
+        let spots = climbSpots(game, near: z.camp, out: 2.5)
+        var reached = 0
+        var notes: [String] = []
+        let climbsBefore = z.statsClimbs
+        for spot in spots {
+            put(me, spot.top + float3(0, 0.01, 0), facing: spot.foot)
+            put(dead, spot.foot + float3(0, 0.01, 0), facing: spot.top)
+            dead.alive = true
+            dead.health = 500
+            var m = ZombieMind()
+            m.target = me.id
+            m.retargetT = 5
+            dead.zombieMind = m
+            let took = run(14) { dead.pos.y > spot.top.y - 0.4 && length(float2(dead.pos.x - me.pos.x, dead.pos.z - me.pos.z)) < 3 }
+            let up = took < 14
+            if up { reached += 1 }
+            notes.append(String(format: "%.1f m %@", spot.rise, up ? String(format: "in %.1f s", took) : String(format: "no (got to %.1f m)", dead.pos.y - spot.foot.y)))
+        }
+        check("someone up on a roof or a rock is climbed to", spots.count >= 2 && reached * 4 >= spots.count * 3,
+              "\(reached) of \(spots.count): " + notes.joined(separator: ", ") + ", \(z.statsClimbs - climbsBefore) leaps")
+    }
+
+    /// Tops 2 to 4.5 m above the ground beside them, with room to stand, near a place: where each is, the foot of its
+    /// wall `out` metres from it on its first open side, and how high it is.
+    static func climbSpots(_ game: Game, near: float3, out gap: Float) -> [(top: float3, foot: float3, rise: Float)] {
+        var spots: [(top: float3, foot: float3, rise: Float)] = []
+        for b in game.world.solids where b.max.x - b.min.x > 1.4 && b.max.z - b.min.z > 1.4 && spots.count < 6 {
+            let c = (b.min + b.max) * 0.5
+            guard length(float2(c.x - near.x, c.z - near.z)) < 80 else { continue }
+            let topY = game.world.groundHeight(at: float3(c.x, b.max.y + 0.4, c.z))
+            guard abs(topY - b.max.y) < 0.05 else { continue }
+            let stand = AABB(min: float3(c.x - 0.4, topY + 0.05, c.z - 0.4), max: float3(c.x + 0.4, topY + 1.8, c.z + 0.4))
+            guard !game.world.overlaps(stand) else { continue }
+            var found: (float3, Float)?
+            for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] as [(Float, Float)] where found == nil {
+                let out = float3(dx < 0 ? b.min.x - gap : dx > 0 ? b.max.x + gap : c.x, 0, dz < 0 ? b.min.z - gap : dz > 0 ? b.max.z + gap : c.z)
+                let y = game.world.groundHeight(at: float3(out.x, b.min.y + 0.6, out.z))
+                let rise = topY - y
+                let body = AABB(min: float3(out.x - 0.4, y + 0.05, out.z - 0.4), max: float3(out.x + 0.4, y + 1.8, out.z + 0.4))
+                if rise >= 2, rise <= 4.5, !game.world.overlaps(body) { found = (float3(out.x, y, out.z), rise) }
+            }
+            if let (foot, rise) = found, !spots.contains(where: { length($0.top - float3(c.x, topY, c.z)) < 6 }) {
+                spots.append((float3(c.x, topY, c.z), foot, rise))
+            }
+        }
+        return spots
     }
 }

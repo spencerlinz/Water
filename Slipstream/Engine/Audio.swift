@@ -5,8 +5,10 @@ import simd
 
 /// Every sound in the game is synthesized at launch, so there are no audio assets to license.
 final class AudioSystem {
-    private let engine = AVAudioEngine()
-    private let environment = AVAudioEnvironmentNode()
+    let engine = AVAudioEngine()
+    let environment = AVAudioEnvironmentNode()
+    /// Zombie mode's voices and sounds (`ZombieAudio.swift`).
+    let zombieKit = ZombieAudioKit()
     private var spatial: [AVAudioPlayerNode] = []
     /// Sounds in both ears, placed nowhere: each one's last volume, and when its sound ends, so a sound can go on one
     /// that needs no time to settle (`play2D`).
@@ -97,8 +99,8 @@ final class AudioSystem {
     /// itself (`buffers["ownPlasma"]`), so those voices keep the one volume.
     static let ownPlasmaVolume: Float = 0.6
     private var nextSpatial = 0
-    private let format: AVAudioFormat
-    private var running = false
+    let format: AVAudioFormat
+    private(set) var running = false
     private(set) var listener = float3.zero
     static let sampleRate: Double = 44100
     static let ownStepVolume: Float = 0.11
@@ -188,6 +190,7 @@ final class AudioSystem {
         // A rifle's tail outlasts the next few shots (and a mech cannon's round the next five).
         ownShots = (0..<6).map { _ in ownVoice() }
         ownCannon = (0..<6).map { _ in ownVoice() }
+        buildZombieAudio()
         engine.attach(limiter)
         engine.attach(master)
         connectLimiter()
@@ -225,7 +228,7 @@ final class AudioSystem {
             startLoops()
             let mechNodes = (mechLong + mechGuns + mechFeet).flatMap { [$0.node, $0.pan] } + ownMech + cockpitLoops
                 + jetVoices.flatMap { [$0.low, $0.high, $0.wind] }
-            (spatial + flat + ownShots + ownCannon + loops + waterLoops + shipLoops + shotVoices.map(\.node) + panVoices + spatialPan + mechNodes).forEach { $0.play() }
+            (spatial + flat + ownShots + ownCannon + loops + waterLoops + shipLoops + shotVoices.map(\.node) + panVoices + spatialPan + mechNodes + zombieKit.nodes).forEach { $0.play() }
         } catch {
             running = false
             print("audio disabled: \(error)")
@@ -235,7 +238,7 @@ final class AudioSystem {
     /// Starts a sound on a voice, cutting off whatever it was playing. `stop()` and `play()` on a player node both make
     /// the caller wait for the sound card's next cycle: at 32v32 that was the worst stutter in the game, up to 400 ms
     /// in one frame. Scheduling a buffer doesn't wait for anything.
-    private func start(_ node: AVAudioPlayerNode, _ buffer: AVAudioPCMBuffer) {
+    func start(_ node: AVAudioPlayerNode, _ buffer: AVAudioPCMBuffer) {
         node.scheduleBuffer(buffer, at: nil, options: .interrupts, completionHandler: nil)
     }
 
@@ -398,7 +401,7 @@ final class AudioSystem {
     /// voice already at its volume, to start at once; else on any free one, or the one nearest done, after a moment of
     /// silence that takes the change (`startSettled`). The environment's voices, placed in the world, take a new volume
     /// or place at once, and need none of this.
-    private func play2D(_ b: AVAudioPCMBuffer, volume: Float = 1) {
+    func play2D(_ b: AVAudioPCMBuffer, volume: Float = 1) {
         guard running else { return }
         let free = flat.indices.filter { flatEnds[$0] <= clock }
         let k = free.first { !AudioSystem.unsettled(flatVolume[$0], volume) } ?? free.first
@@ -412,6 +415,8 @@ final class AudioSystem {
 
     func handle(_ e: GameSound) {
         switch e {
+        case .zombie, .zombieStep, .zombieClaw, .zombieWave:
+            handleZombie(e)
         case let .shot(kind, pos, own):
             let b = shotSounds[kind.rawValue]
             if own { playOwnShot(b) } else { queueShot(kind, at: pos + float3(0, 1.4, 0)) }
@@ -623,7 +628,7 @@ final class AudioSystem {
     private static let bandGain: [Float] = [1.0, 0.9, 1.3, 1.6]
     private static let bandReverb: [Float] = [0.1, 0.05, 0, 0]
     private var pendingShots: [(at: Double, kind: WeaponKind, pos: float3)] = []
-    private var clock: Double = 0
+    private(set) var clock: Double = 0
     /// The level of the loudest shot heard lately, in dB, falling 15 dB a second.
     private var hdrTop: Float = -200
 
@@ -997,6 +1002,7 @@ final class AudioSystem {
             shipLoops = [inside, outside]
         }
         startMechLoops()
+        startZombieLoops()
         guard loops.isEmpty else { return }
         for name in ["m.wind", "m.zipwhine", "m.scrape"] {
             guard let b = buffers[name] else { continue }
@@ -1083,7 +1089,7 @@ final class AudioSystem {
     }
 
     /// A buffer scaled so its loudest moment is `peak`.
-    private func normalized(_ b: AVAudioPCMBuffer, peak: Float) -> AVAudioPCMBuffer {
+    func normalized(_ b: AVAudioPCMBuffer, peak: Float) -> AVAudioPCMBuffer {
         let d = b.floatChannelData![0], n = Int(b.frameLength)
         var top: Float = 0
         for i in 0..<n { top = Swift.max(top, abs(d[i])) }
@@ -1515,7 +1521,7 @@ final class AudioSystem {
     }
 
     /// A loop with no seam: made a little long, then its overrun faded into its start.
-    private func seamless(_ seconds: Double, _ gen: (Double) -> Float) -> AVAudioPCMBuffer {
+    func seamless(_ seconds: Double, _ gen: (Double) -> Float) -> AVAudioPCMBuffer {
         let n = Int(seconds * AudioSystem.sampleRate), over = Int(0.4 * AudioSystem.sampleRate)
         var raw = [Float](repeating: 0, count: n + over)
         for i in raw.indices { raw[i] = gen(Double(i) / AudioSystem.sampleRate) }

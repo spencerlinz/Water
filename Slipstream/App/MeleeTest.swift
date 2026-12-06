@@ -143,7 +143,7 @@ enum MeleeTest {
 
         stage(distance: 1.4)
         slash()
-        check("a slash from the front takes 60", abs(d.health - 40) < 0.01, String(format: "%.1f health left", d.health))
+        check("a slash from the front takes 20", abs(d.health - 80) < 0.01, String(format: "%.1f health left", d.health))
         check("the hit goes out: hurt, a hit marker, a knife strike", events.contains { if case .hitConfirm(UInt8(a.id), false) = $0 { return true }; return false }
               && events.contains { if case .knifeHit(_, _, KnifeSound.flesh.rawValue) = $0 { return true }; return false })
         check("the slash goes out to everyone", events.contains { if case .melee(UInt8(a.id), 0) = $0 { return true }; return false })
@@ -151,24 +151,30 @@ enum MeleeTest {
 
         stage(distance: 1.4)
         d.armor = 100
+        events.removeAll()
+        slash(pressAgain: 0.15)
+        check("two slashes through full armour take 17 each", abs(d.health - 66) < 0.01, String(format: "%.1f health, %.0f armour", d.health, d.armor))
+        check("the second press cuts back the other way", events.contains { if case .melee(UInt8(a.id), 3) = $0 { return true }; return false })
+        stage(distance: 1.4)
+        d.armor = 100
+        d.health = 30
         a.money = 1000
         events.removeAll()
         game.killFeed.removeAll()
         slash(pressAgain: 0.15)
-        check("two slashes kill from the front through full armour", !d.alive, String(format: "%.1f health, %.0f armour", d.health, d.armor))
-        check("the second press cuts back the other way", events.contains { if case .melee(UInt8(a.id), 3) = $0 { return true }; return false })
+        check("and kill someone they leave with nothing", !d.alive, String(format: "%.1f health, %.0f armour", d.health, d.armor))
         check("the kill feed has the knife", game.killFeed.last?.weapon == Knife.name && game.killFeed.last?.killer == a.name)
         check("a knife kill pays $1500 in a team match", a.money == 2500, "$\(a.money)")
         check("and counts as a kill", a.kills >= 1 && a.matchKills >= 1)
 
         stage(distance: 1.3, back: true)
-        d.armor = 100
+        d.armor = 0
         slash()
-        check("from behind, one cut kills through full armour", !d.alive, String(format: "%.1f health", d.health))
+        check("from behind, a cut takes twice as much: 40", d.alive && abs(d.health - 60) < 0.01, String(format: "%.1f health", d.health))
         stage(distance: 1.3, angle: 0.5, back: false)
         d.yaw = facing(d.pos, a.pos) + 1.4
         slash()
-        check("side on isn't behind", d.alive && abs(d.health - 40) < 0.01, String(format: "%.1f health", d.health))
+        check("side on isn't behind", d.alive && abs(d.health - 80) < 0.01, String(format: "%.1f health", d.health))
 
         // Reach and sweep. Off to the side (out of the lunge's cone) there's no lunge.
         let side: Float = 0.38
@@ -303,13 +309,13 @@ enum MeleeTest {
         }
         game.playerAutopilot = true
         for s in game.soldiers where s !== a && s !== d { s.alive = false }
-        let close = botFight(4) {
+        let close = botFight(8) {
             stage(distance: 1.2, at: float3(20, 0, 20))
             a.give(WeaponDef.teamRifle(a.team))
             a.drawT = 0
         }
-        check("a bot knifes someone right in front of it", close.killed && close.byKnife)
-        let reloading = botFight(4) {
+        check("a bot with a loaded gun shoots someone right in front of it: the knife is no quicker now", close.killed && !close.byKnife)
+        let reloading = botFight(8) {
             stage(distance: 1.9, at: float3(20, 0, 20))
             a.give(WeaponDef.teamRifle(a.team))
             a.drawT = 0
@@ -324,7 +330,7 @@ enum MeleeTest {
         }
         check("but shoots someone further off", away.killed && !away.byKnife)
         let shotsBefore = game.statsShots
-        let rush = botFight(6) {
+        let rush = botFight(10) {
             stage(distance: 8, at: float3(20, 0, 20))
             a.primary = nil
             a.hasSidearm = false
@@ -387,10 +393,12 @@ enum MeleeTest {
             e1.health = 100
             e1.kit.shield = 75
             cut(1)
-            check("royale: a slash takes 90, the shield first", e1.kit.shield == 0 && abs(e1.health - 85) < 0.01, String(format: "shield %.0f, health %.0f", e1.kit.shield, e1.health))
+            check("royale: a slash takes 30, the shield first", e1.kit.shield == 45 && abs(e1.health - 100) < 0.01, String(format: "shield %.0f, health %.0f", e1.kit.shield, e1.health))
             put(k, here, look: here + float3(1, 0, 0))
+            e1.kit.shield = 0
+            e1.health = 25
             cut(1)
-            check("royale: two slashes put someone at full health and shield down", e1.kit.downed && e1.alive)
+            check("royale: a cut that takes the last of them puts them down", e1.kit.downed && e1.alive)
             rg.killFeed.removeAll()
             let paid = k.money
             k.pitch = -0.45
@@ -548,7 +556,7 @@ enum MeleeTest {
         remote.pos = spot
         victim.pos = spot + float3(1.3, 0, 0)
         victim.yaw = atan2(1.3, 0)
-        victim.health = 100
+        victim.health = 40
         victim.armor = 0
         watched.pos = spot + float3(-3, 0, 3)
         let yaw: Float = atan2(-1.3, 0)
@@ -574,7 +582,7 @@ enum MeleeTest {
             Thread.sleep(forTimeInterval: 0.004)
             return !victim.alive && clientGame.killFeed.contains { $0.weapon == Knife.name }
         }
-        check("online: the client's two slashes kill on the host", !victim.alive, String(format: "%.0f health", victim.health))
+        check("online: the client's two slashes kill someone at 40 on the host", !victim.alive, String(format: "%.0f health", victim.health))
         check("online: the client gets the hit marker and hears the cut", sawMarker && fleshHeard, "")
         check("online: the knife kill reaches the client's kill feed", clientGame.killFeed.contains { $0.weapon == Knife.name && $0.killer == "Knifer" },
               clientGame.killFeed.map { "\($0.killer) \($0.weapon) \($0.victim)" }.joined(separator: ", "))

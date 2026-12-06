@@ -33,6 +33,8 @@ enum AnnouncerLine: String, CaseIterable {
 /// - Battle royale: the welcome aboard the ship, each ring closing and the final one, ten, five and two squads (or
 ///   players) left, the player's squad out, bought back (them or a squadmate), and the win. Mech Royale shares the
 ///   counts, the out, the buy-backs and the win.
+/// - Zombie mode: none of the battle royale's (no ship, ring or squads to count; the waves have their own horn): only
+///   the player the last of the squad on their feet in a wave, the fallen back at the lodge, and the night lost.
 struct AnnouncerWatch {
     private var serial = -1
     private var mode = GameMode.charge
@@ -52,6 +54,8 @@ struct AnnouncerWatch {
     private var squadsLeft = 0
     private var out = false
     private var alive: [Int: Bool] = [:]
+    private var lastOneWave = -1
+    private var nightOver = false
 
     mutating func observe(_ g: Game) -> [AnnouncerLine] {
         guard let me = g.player else { return [] }
@@ -177,12 +181,30 @@ struct AnnouncerWatch {
         if fresh || id != royale {
             royale = id
             alive.removeAll()
+            lastOneWave = -1
+            nightOver = r.phase == .ended
             squadsLeft = r.squadsLeft
             // Mech Royale says its own welcome.
             if r.hexes == nil && r.phase == .dropship { said.append(.royaleWelcome) }
             return
         }
+        if r.zombies != nil && r.phase == .ended && !nightOver {
+            nightOver = true
+            said.append(.matchLost)
+        }
         guard r.phase != .ended else { return }
+        // Zombie mode: the player the last of the squad on their feet in a wave, once a wave; and the fallen coming back.
+        if let z = r.zombies {
+            let standing = mates.filter { $0.alive && !$0.kit.downed }
+            if z.phase == .wave && mates.count > 1 && standing.count == 1 && standing[0] === me && lastOneWave != z.wave {
+                lastOneWave = z.wave
+                said.append(.lastOne)
+            }
+            // The fallen come back together after a wave: one line for all of them.
+            let back = mates.filter { alive[$0.id] == false && $0.alive }
+            if back.contains(where: { $0 === me }) { said.append(.backIn) } else if !back.isEmpty { said.append(.mateBack) }
+            return
+        }
         // Out: the squad's place is set as it goes.
         if !out && me.kit.placement > 1 {
             said.append(.youreOut)

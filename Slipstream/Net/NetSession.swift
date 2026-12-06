@@ -1563,6 +1563,8 @@ extension Game {
         if let r = royale {
             r.searchesLeft = 1
             r.localLeft = 3
+            // The dead's groans and footfalls, from what the snapshots say of them (`ZombieNoise.swift`).
+            if let z = r.zombies { zombieNoise(z, dt: dt) }
             // The ship flies on smoothly between snapshots (`applyRoyaleNet` keeps it near the host's), and
             // whoever is aboard rides with it.
             r.time += dt

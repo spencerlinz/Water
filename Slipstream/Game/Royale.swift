@@ -839,6 +839,7 @@ extension Game {
             updateMechs(dt: dt)
             if let z = r.zombies {
                 updateZombies(r, z, dt: dt)
+                zombieNoise(z, dt: dt)
             } else if let hx = r.hexes {
                 updateHexes(r, hx, dt: dt)
             } else {

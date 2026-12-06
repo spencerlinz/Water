@@ -9,6 +9,8 @@ final class HUD {
 
     let game: Game
     var showBuy = false
+    /// Zombie mode: the night just over is the best on this Mac (`GameView.noteZombieNight`), said under the banner.
+    var bestNight = false
     /// Voice chat: who is talking, whether this player's microphone is open, and why it isn't if it can't be.
     var talkers: [String] = []
     var talking = false
@@ -1268,6 +1270,10 @@ final class HUD {
         ui.rect(0, y - 8, ui.size.x, 84, float4(0, 0, 0, 0.45))
         ui.text(game.banner, cx, y, size: 46, color: game.bannerColor, align: .center)
         ui.text(game.bannerSub, cx, y + 50, size: 20, color: float4(1, 1, 1, 0.85), align: .center)
+        if bestNight && game.zombieMode {
+            ui.rect(0, y + 80, ui.size.x, 36, float4(0, 0, 0, 0.45))
+            ui.text("A NEW BEST NIGHT  -  it's on the main menu", cx, y + 86, size: 20, color: float4(1, 0.8, 0.45, 1), align: .center)
+        }
     }
 
     // MARK: buy + score

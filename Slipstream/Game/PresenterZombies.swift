@@ -128,6 +128,13 @@ extension Presenter {
         turn(a.head, look.tilt + roll + m.jerk.z * 0.8, fwd)
         turn(a.head, m.jerk.y * 0.6, up)
 
+        // Up a wall: both hands up it, clawing turn about, as it climbs (and leaps at it); on the ledge as it pulls itself
+        // over. A client knows the climb and the pull-up from the snapshots.
+        let mantling = s.motion.state == .mantle
+        let climbing = s.motion.climbing || mantling || (s.motion.state == .air && s.vel.y > 1.5 && s.motion.wallT < 0.2)
+        m.climbShown = simd_clamp(m.climbShown + (climbing ? dt * 9 : -dt * 5), 0, 1)
+        let climbW = smoothstep(0, 1, m.climbShown)
+
         // The arms: each to where its way of holding them puts its hand, then the swipe over that.
         let hips = g[a.hips].translation
         let reachOut = look.arms == .reach || look.arms == .clutch || look.arms == .one
@@ -182,6 +189,13 @@ extension Presenter {
                 let swipe = u < 0.45 ? back : through
                 target = simd_mix(target, swipe, float3(repeating: swipeW))
                 pole = simd_mix(pole, float3(-0.4, -0.3, side), float3(repeating: swipeW))
+            }
+            if climbW > 0 {
+                let claw = sin(t * 9 + mine + (side > 0 ? .pi : 0))
+                let upWall = shoulder + up * (0.42 + 0.1 * claw) + fwd * (0.3 - 0.04 * claw) + right * (side * 0.17)
+                let onLedge = shoulder + fwd * 0.38 - up * 0.14 + right * (side * 0.2)
+                target = simd_mix(target, mantling ? onLedge : upWall, float3(repeating: climbW))
+                pole = simd_mix(pole, float3(-0.2, -1, side * 0.9), float3(repeating: climbW))
             }
             a.solveTwoBone(upper: upper, lower: lower, end: hand, target: target, pole: pole, pose: &pose, globals: &g)
         }

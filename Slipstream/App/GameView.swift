@@ -334,6 +334,12 @@ final class GameView: MTKView, MTKViewDelegate {
     }
     /// Watches the player through a match for their soldier's record and badges.
     private var ledger = MatchLedger()
+    /// Zombie mode: the best night on this Mac (`ZombieRecord`), for the main menu; and tonight's, as it goes: the night
+    /// being watched, the people seen in its squad (never its bots), and whether it is on the record yet.
+    private var zombieBest = ZombieRecord.load()
+    private var nightWatched: ObjectIdentifier?
+    private var nightPeople: [String] = []
+    private var nightNoted = false
     /// The locker: the gun being looked at, the finish shown on it, how long it has been open, and a finish just
     /// out of a pack, while it is being shown off.
     private var lockerGun = WeaponKind.rifle
@@ -1492,6 +1498,7 @@ final class GameView: MTKView, MTKViewDelegate {
         simulate(dt: dt)
         stepLoading(dt: dt)
         recordMatch()
+        watchZombieNight()
         announceMatch()
         if diagnosticsOn && !selfTesting {
             recorder.frame(game: game, playing: screen == .playing, cmd: lastPlayerCmd, rawDt: raw,
@@ -1563,6 +1570,10 @@ final class GameView: MTKView, MTKViewDelegate {
         } else {
             audio.setWater(babble: nil, roar: nil, dt: dt)
         }
+        // A zombie night: the wind and crickets, the lodge's fire, the drone while a wave is on (`ZombieAudio.swift`).
+        let zombieNight = (screen == .playing || screen == .paused) && game.zombieMode && game.royale?.zombies != nil
+        audio.setZombieNight(on: zombieNight, fire: zombieNight ? game.zombieFirePosition : nil,
+                             wave: game.royale?.zombies?.phase == .wave, dt: dt)
 
         let w = Int(sizePx.width), h = Int(sizePx.height)
         guard w > 0, h > 0 else { return }
@@ -2221,6 +2232,7 @@ final class GameView: MTKView, MTKViewDelegate {
         if button(ui, packs > 0 ? "LOCKER: \(packs) PACK\(packs == 1 ? "" : "S") TO OPEN" : "LOCKER", x: x, y: y, w: bw, h: 44, selected: packs > 0, size: 20) { openLocker() }
         y += 52
         drawLevel(ui, x: W - 330, y: 26, w: 300)
+        drawZombieBest(ui, x: 30, y: 26, w: 300)
         if button(ui, "SETTINGS AND CONTROLS", x: x, y: y, w: bw, h: 44, size: 20) { openSubmenu(.settings, from: .menu) }
         y += 52
         if button(ui, "QUIT GAME", x: x, y: y, w: bw, h: 40, size: 18) { NSApp.terminate(nil) }
@@ -2303,6 +2315,68 @@ final class GameView: MTKView, MTKViewDelegate {
             if b.tier >= .epic { audio.handle(.fanfare) }
         }
         if counted || !got.isEmpty { saveProfiles() }
+    }
+
+    /// Zombie mode, each frame: who of the squad are people, and the night on the record when it ends.
+    private func watchZombieNight() {
+        guard game.zombieMode, let z = game.royale?.zombies, screen == .playing || screen == .paused, loading == nil,
+              !game.playerAutopilot, !selfTesting, game.player != nil else { return }
+        if nightWatched != ObjectIdentifier(z) {
+            nightWatched = ObjectIdentifier(z)
+            nightPeople = []
+            nightNoted = false
+            hud.bestNight = false
+        }
+        for n in game.zombiePeople(lobby: Set(lobbyPlayers.map(\.name))) where !nightPeople.contains(n) { nightPeople.append(n) }
+        if z.phase == .over { noteZombieNight() }
+    }
+
+    /// Tonight on the record, once: as it ends, or as the player leaves it (the waves lived through so far), if it is
+    /// the best night yet.
+    private func noteZombieNight() {
+        guard game.zombieMode, let z = game.royale?.zombies, nightWatched == ObjectIdentifier(z), !nightNoted,
+              !game.playerAutopilot, !selfTesting else { return }
+        nightNoted = true
+        guard let night = ZombieRecord(z, people: nightPeople), night.beats(zombieBest) else { return }
+        zombieBest = night
+        night.save()
+        hud.bestNight = z.phase == .over
+    }
+
+    /// The main menu's best zombie night: how far, how many of the dead, and who.
+    private func drawZombieBest(_ ui: UIBatch, x: Float, y: Float, w: Float) {
+        let green = float4(0.75, 0.95, 0.6, 1), dim = float4(1, 1, 1, 0.6)
+        guard let b = zombieBest else {
+            ui.rect(x - 14, y - 10, w + 28, 62, float4(0.03, 0.04, 0.05, 0.6))
+            ui.text("BEST ZOMBIE NIGHT", x, y, size: 15, color: green)
+            ui.text("None yet: ZOMBIES, on Timberfall at night", x, y + 22, size: 14, color: dim)
+            return
+        }
+        // The names, as many lines as they need (three at most, then how many more).
+        var lines: [String] = []
+        var line = ""
+        var shown = 0
+        for n in b.names {
+            let next = line.isEmpty ? n : line + ", " + n
+            if ui.measure(next, size: 15) <= w || line.isEmpty {
+                line = next
+            } else {
+                if lines.count == 2 { break }
+                lines.append(line + ",")
+                line = n
+            }
+            shown += 1
+        }
+        if shown < b.names.count { line += "  +\(b.names.count - shown) more" }
+        lines.append(line)
+        ui.rect(x - 14, y - 10, w + 28, 88 + Float(lines.count) * 20, float4(0.03, 0.04, 0.05, 0.6))
+        ui.text("BEST ZOMBIE NIGHT", x, y, size: 15, color: green)
+        ui.text("\(b.killed) of the dead", x + w, y, size: 15, color: dim, align: .right)
+        ui.text(b.waves == 1 ? "1 WAVE" : "\(b.waves) WAVES", x, y + 20, size: 30, color: float4(1, 0.8, 0.45, 1))
+        ui.text("lived through", x + ui.measure(b.waves == 1 ? "1 WAVE" : "\(b.waves) WAVES", size: 30) + 10, y + 32, size: 15, color: dim)
+        for (k, l) in lines.enumerated() { ui.text(l, x, y + 58 + Float(k) * 20, size: 15, color: float4(1, 1, 1, 0.9)) }
+        let when = DateFormatter.localizedString(from: b.date, dateStyle: .medium, timeStyle: .none)
+        ui.text("Squad of \(b.squad)  -  \(when)", x, y + 60 + Float(lines.count) * 20, size: 13, color: float4(1, 1, 1, 0.45))
     }
 
     /// Level 100. The whole screen says so, everyone in the match is told, and the bandana goes on at once.
@@ -5015,6 +5089,7 @@ final class GameView: MTKView, MTKViewDelegate {
                 y += 56
             }
             if button(ui, "BACK TO THE LOBBY", x: x, y: y, w: bw, h: 44, size: 20) {
+                noteZombieNight()
                 stopGameMaster()
                 returnToLobby()
             }
@@ -5022,6 +5097,7 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         mainMenuButton = (x, y, bw, 44)
         if button(ui, "MAIN MENU", x: x, y: y, w: bw, h: 44, size: 20) {
+            noteZombieNight()
             stopGameMaster()
             hud.showBuy = false
             if isOnline {

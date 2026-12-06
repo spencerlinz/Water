@@ -30,6 +30,10 @@ if let i = arguments.firstIndex(of: "--zombie-shots"), i + 1 < arguments.count {
     ZombieShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--zombie-sound"), i + 1 < arguments.count {
+    ZombieSound.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--dropship-shots"), i + 1 < arguments.count {
     DropshipShots.run(directory: arguments[i + 1])
     exit(0)

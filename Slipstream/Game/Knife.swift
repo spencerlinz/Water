@@ -12,13 +12,12 @@ import simd
 // (it carries on where it was). Sights that were up come back up afterwards.
 //
 // What it does, and why:
-// - A slash from the front takes 60 in a team match and 90 in a battle royale, through armour and shields by the same
-//   rules as a bullet: in a team match 85% of it gets through Kevlar (a rifle round's is 55-60%: a blade is meant to be
-//   up close and personal), in a royale the shield soaks it first. Either way two slashes kill someone at full health
-//   and full armour (2 x 51 = 102 against 100 health behind Kevlar; 2 x 90 = 180 against 100 health and a 75 shield), and
-//   the second follows the first in about a quarter of a second, so the knife kills in about 0.36 s at arm's length:
-//   about what a rifle takes against armour, and only there.
-// - From behind (within 60 degrees of straight behind them), one cut kills: 250, more than anyone can have.
+// - A slash from the front takes 20 in a team match and 30 in a battle royale (a third of the 60 and 90 it once did,
+//   which made it too strong), through armour and shields by the same rules as a bullet: in a team match 85% of it
+//   gets through Kevlar (a rifle round's is 55-60%: a blade is meant to be up close and personal), in a royale the
+//   shield soaks it first. Against full health and armour that is six slashes in a team match (6 x 17 = 102) and six in
+//   a royale (6 x 30 = 180 against 100 health and a 75 shield), a cut about every quarter of a second.
+// - From behind (within 60 degrees of straight behind them), twice that: 40 in a team match, 60 in a royale.
 // - Someone knocked down (royale) is finished by one cut, whatever they have left.
 // - A mech, or anyone in the anti-mech suit, it can't cut: the blade glances off with a clang and sparks.
 // - Reach is 2 m from the eye to the body, over a sweep of about 70 degrees across and a little up and down. Someone in
@@ -37,9 +36,10 @@ enum Knife {
     /// What the kill feed and the cards call it. The HUD draws a knife there instead of the word.
     static let name = "KNIFE"
     static let model = "combat_knife"
-    static let slashDamage: Float = 60
-    static let royaleSlashDamage: Float = 90
-    static let backstabDamage: Float = 250
+    static let slashDamage: Float = 20
+    static let royaleSlashDamage: Float = 30
+    /// From behind, this many times a slash.
+    static let backstabScale: Float = 2
     static let armorPen: Float = 0.85
     static let killReward = 1500
     /// From the eye to the body.
@@ -368,7 +368,7 @@ extension Game {
     func knifeDamage(_ v: Soldier, from s: Soldier, at p: float3) {
         let back = isBehind(s, v)
         let toward = normalize(p - s.eye)
-        var dmg = back ? Knife.backstabDamage : mode == .royale ? Knife.royaleSlashDamage : Knife.slashDamage
+        var dmg = (mode == .royale ? Knife.royaleSlashDamage : Knife.slashDamage) * (back ? Knife.backstabScale : 1)
         knifeEffect(at: p, dir: -toward, kind: .flesh)
         v.lastHitFrom = s.pos
         v.hurtFlash = 1
@@ -431,8 +431,9 @@ extension BotBrain {
     }
 
     /// Up close, the knife when it is the better choice: someone within reach who is knocked down (one cut finishes
-    /// them), the gun empty or being reloaded, a grenade in hand, someone's back turned, or someone right in front. Sets
-    /// the press and says whether it did.
+    /// them), the gun empty or being reloaded, a grenade in hand, or someone's back turned. Someone right in front gets
+    /// the gun: at a third of what it once did the knife is no quicker than a loaded gun there. Sets the press and says
+    /// whether it did.
     func knifeChoice(_ g: Game, _ t: Soldier, cmd: inout UserCmd, desiredMove: inout float2) -> Bool {
         guard g.canKnife(me), t.alive, t.mechID == nil, !t.kit.suit, !t.kit.aboard, reaction <= 0 else { return false }
         let to = t.pos - me.pos
@@ -441,8 +442,7 @@ extension BotBrain {
         let empty = me.mag[me.slot] == 0 || me.reloadT > 0
         let finish = t.kit.downed
         let behind = g.isBehind(me, t)
-        let pointBlank = flat < 1.5
-        guard finish || empty || behind || pointBlank || me.grenadeInHand != 0 else { return false }
+        guard finish || empty || behind || me.grenadeInHand != 0 else { return false }
         // Only within reach: further off the gun is quicker, and a bot that walked up to everyone it had knocked down
         // would change how a whole royale plays out.
         guard flat < Knife.reach + 0.2 else { return false }

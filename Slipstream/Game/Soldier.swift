@@ -538,6 +538,10 @@ enum Body {
     static let gravity: Float = 17
     static let jumpHeight: Float = 1.0
     static let jumpSpeed: Float = (2 * gravity * jumpHeight).squareRoot()
+    /// Zombie mode: the dead leap twice as high, and claw their way up a wall twice as long (`Movement`), so that a
+    /// roof or a rock is no refuge (`ZombieBrain`'s climbing).
+    static let zombieJumpSpeed: Float = (2 * gravity * jumpHeight * 2).squareRoot()
+    static let zombieClimbScale: Float = 2
 }
 
 final class Soldier {

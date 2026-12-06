@@ -116,6 +116,37 @@ extension Game {
             cmd.strafe = sin(time * 5 + m.phase) * t.smarts
         }
 
+        // Up to them, or over what is in the way. At a wall, a leap twice a soldier's, and held square into it the
+        // movement climbs it and pulls up over the top (`Movement`'s wall climb and mantle): someone above and close
+        // with no way round to them (a roof, a porch, a rock) is gone after at once; a fence, a crate or a wall it has
+        // been pushing into, after a moment.
+        let touching = s.motion.wallT < 0.15 && length_squared(s.motion.wallNormal) > 0.5
+        let pace = length(float2(s.vel.x, s.vel.z))
+        // Walking into it, not along it: a wall brushed past on the way round is no reason to go up it.
+        let into = touching ? dot(float3(-sin(cmd.yaw), 0, -cos(cmd.yaw)), -s.motion.wallNormal) : 0
+        if s.onGround { m.pushT = into > 0.6 && pace < 0.35 * t.speed ? m.pushT + dt : 0 }
+        let noWay = m.direct || m.pathIndex >= m.path.count
+        let wallBetween = touching && dot(float3(flat.x, 0, flat.y) / Swift.max(d, 0.01), -s.motion.wallNormal) > 0.3
+        let above = to.y > 0.9 && d < 9 && noWay && wallBetween
+        if s.onGround && m.hopT <= 0 && touching && (above || m.pushT > 0.5) {
+            cmd.jump = true
+            m.hopT = 0.9
+            m.climbT = 1.6
+            m.pushT = 0
+            z.statsClimbs += 1
+        }
+        if m.climbT > 0 {
+            m.climbT -= dt
+            if !s.onGround && s.motion.wallT < 0.15 {
+                let n = s.motion.wallNormal
+                cmd.yaw = atan2(n.x, n.z)
+            }
+            cmd.forward = 1
+            cmd.strafe = 0
+            // Back on the ground, on top or not: done with this one.
+            if s.onGround && m.climbT < 1.3 { m.climbT = 0 }
+        }
+
         // Getting no closer for a while: a hop, and a fresh search; much longer, and it gives up on that one.
         if d < m.bestDistance - 1 {
             m.bestDistance = d
@@ -185,6 +216,7 @@ extension Game {
     /// throws them back.
     private func zombieClaw(_ s: Soldier, _ v: Soldier, _ z: ZombieState) {
         guard let t = s.zombie else { return }
+        z.statsClaws += 1
         var dmg = t.claw
         v.lastHitFrom = s.pos
         v.hurtFlash = 1

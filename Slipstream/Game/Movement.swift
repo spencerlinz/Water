@@ -247,8 +247,11 @@ extension Game {
             s.moveStepAccum += speed * dt
             if s.moveStepAccum > 2.3 {
                 s.moveStepAccum = 0
-                onSound?(.step(s.pos, own: s === player))
-                onNetEvent?(.step(soldier: UInt8(s.id)))
+                // The dead's footfalls are their own, made on every Mac from where they go (`ZombieNoise.swift`).
+                if s.zombie == nil {
+                    onSound?(.step(s.pos, own: s === player))
+                    onNetEvent?(.step(soldier: UInt8(s.id)))
+                }
                 noiseEvents.append((s.pos, s.team, 2.2))
             }
         }
@@ -447,7 +450,7 @@ extension Game {
                 if canClimb {
                     s.motion.climbing = s.vel.y - Body.gravity * dt < Move.climbSpeed
                     if s.motion.climbing { s.motion.climbT += dt }
-                    if s.motion.climbT >= Move.climbTime {
+                    if s.motion.climbT >= Move.climbTime * (s.zombie != nil ? Body.zombieClimbScale : 1) {
                         s.motion.climbUsed = true
                         s.motion.climbing = false
                     }
@@ -529,7 +532,7 @@ extension Game {
     private func jump(_ s: Soldier) {
         s.motion.jumpBuffer = 0
         // The suit's legs throw them three times as high, on its battery.
-        s.vel.y = suitMoving(s) ? Suit.jumpSpeed : Body.jumpSpeed
+        s.vel.y = suitMoving(s) ? Suit.jumpSpeed : s.zombie != nil ? Body.zombieJumpSpeed : Body.jumpSpeed
         if suitMoving(s) { drainSuit(s, Suit.jumpDrain) }
         s.motion.airJumps = 0
         s.onGround = false

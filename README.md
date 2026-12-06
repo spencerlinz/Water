@@ -175,9 +175,9 @@ rounds (23 a hit). **Its 6x scope** (PSO-style, on a side mount) costs $1,200 at
 once you hold a FAL; the gunsmith also fits it the 2x or 3x red dot, on its dust cover as on a top-cover rail. Bots
 take FALs over SMGs and buy the scope.
 
-**The knife** (`Game/Knife.swift`): V (LB on a controller) from whatever is in hand, and again for the backhand. Two
-slashes kill (60 each in the team modes, 85% of it through Kevlar; 90 in a royale, shield first); a cut from behind
-kills outright, and in a royale one cut finishes someone knocked down. It reaches 2 m and lunges up to 1.4 m at
+**The knife** (`Game/Knife.swift`): V (LB on a controller) from whatever is in hand, and again for the backhand. A
+slash takes 20 in the team modes (85% of it through Kevlar) and 30 in a royale (shield first), a third of what it once
+did; a cut from behind takes twice that, and in a royale one cut still finishes someone knocked down. It reaches 2 m and lunges up to 1.4 m at
 someone just out of reach. A knife kill pays $1,500 in a team match. It glances off mechs and the anti-mech suit, and
 in a mech V swings the sword (the ANVIL's punch). The spectate view moved to N; V still changes it while you're dead.
 
@@ -678,6 +678,18 @@ rest), holds out at the lodge against waves of the dead, until the whole squad i
   `zombieSurface` in the shaders and posed in `Game/PresenterZombies.swift` (the shamble, the limp, the swipe).
 - **The end.** The night is over when nobody in the squad is left standing or down: "THE DEAD TOOK THE NIGHT", with
   how many waves the squad lived through and how many of the dead it put down.
+- **The best night** (`Game/ZombieRecord.swift`) is on the main menu, top left: the most waves lived through (as many
+  and more of the dead put down breaks a tie), and the people who played it, never the squad's bots. Each Mac keeps its
+  own, in its defaults, from a night ended or left part way; a bot playing for the player, or a test, never writes it.
+- **How it sounds** (`Game/ZombieNoise.swift`, `Engine/ZombieAudio.swift`). Every sound is made in code. Each kind has
+  its own voice, from a throat-like source shaped by changing vowels: rotters moan, runners rasp and shriek as they are
+  sent in, brutes bellow, lurkers hiss and click. Each groans every few seconds as it comes, snarls as it swipes, and
+  breathes its last as it goes down; their footfalls scuff (a dragged leg scrapes), and their claws land. Under it, the
+  night: wind in the pines, crickets, owls far off, the lodge's fire, a low drone while a wave is on, a horn as each
+  wave comes and a tone when it is put down. The sounds come from what every Mac already knows (who of the dead is
+  up, where, and swinging), timed by hashes rather than the match's random numbers, so a client hears the same night
+  as the host with nothing more sent. Only the nearest are voiced: cries within 60 m, the footfalls of the nearest six
+  within 26 m.
 
 The dead are soldiers too (`npc`), a pool of 48 made at the start and kept down until the host sends one in. Only the
 host runs them; a client sees them in the snapshots like anyone else, and the wave in `ZombieNet`.
@@ -899,8 +911,9 @@ None of these opens a window.
 | `Slipstream --ground-shots <dir> [--map id]` | Pictures of the same: a tree on the steepest slope, rocks from four sides, far hillsides, and on Hill Country the ranch and the Lime Kiln draw |
 | `Slipstream --veg-shots <dir> [--map austin-compact]` | The vegetation close up: a live oak in a yard and under it, lawn at a sidewalk, the cedar brakes, limestone on Mount Bonnell and in the greenbelt, cypress by the river, a street of trees, one tree at every level of detail, and from the air |
 | `Slipstream --net-royale` | A whole online royale on Austin: a host and a joiner in one process over UDP on loopback (port 0), with 30 ms of delay and 5% loss each way, the joiner played by a bot brain through the normal input path. Checks the loot item for item, the ring, everyone's kit and placing, which squad wiped out which (and so whom the dead watch) on the joiner and on someone who joined late, the end, the joiner's pickups and jump, movement states and sounds arriving, prediction (mean correction about 0.01 m), and nothing the host sends too big for one Wi-Fi frame |
-| `Slipstream --zombie-test` | Zombie mode without a window: Timberfall at night and its sky; the game master never picking it; a squad of 15 armed at the lodge and the pool of 48 dead; their looks (the same from the same seed, each kind its own run of them, clothes, lost limbs cutting only the joints below them); the waves' numbers; then a night played out by bots: the breather, five waves each bigger than the last and its dead faster, tougher and cleverer, runners, brutes and lurkers coming in, flanking and pathing round the cabins, the dead clawing, the bots putting them down and paid for it while holding round the lodge, the fallen coming back, few of the dead stuck; and the night ending, with no winner, when the whole squad is down |
+| `Slipstream --zombie-test` | Zombie mode without a window: Timberfall at night and its sky; the game master never picking it; a squad of 15 armed at the lodge and the pool of 48 dead; their looks (the same from the same seed, each kind its own run of them, clothes, lost limbs cutting only the joints below them); the waves' numbers; then a night played out by bots: the breather, five waves each bigger than the last and its dead faster, tougher and cleverer, runners, brutes and lurkers coming in, flanking and pathing round the cabins, the dead clawing, the bots putting them down and paid for it while holding round the lodge, the fallen coming back, few of the dead stuck; what is heard (groans, footfalls, snarls, last breaths, claws, a horn for each wave and a sign for each put down); the night ending, with no winner, when the whole squad is down; and the best night: people only, how it is ranked, kept |
 | `Slipstream --net-zombies` | Zombie mode online: a host, a joiner played by a bot brain, and a third who joins in the first breather, in one process over UDP on loopback (port 0) with 30 ms of delay and 5% loss each way, a squad of 15. Checks the same night (the squad, the pool of the dead, every one of their looks), the wave and its count, who of the dead is up and where, the claws, the one joining part way taking over one of the squad, the end reaching everyone, and nothing the host sends too big for one Wi-Fi frame |
+| `Slipstream --zombie-sound <dir> [--seconds n] [--map id] [--samples] [--levels]` | A zombie night's sound rendered offline where the player is, as the game plays it, to `<dir>/zombies.wav`, with how loud each second is and the count of each kind of sound. `--samples` writes each of zombie mode's sounds by itself to `<dir>/samples/`; `--levels` prints how loud each is at set distances beside gunfire and footsteps |
 | `Slipstream --zombie-shots <dir> [--seed n] [--looks]` | Zombie mode at night with the HUD (the breather, a wave coming, up close, between waves, a later wave, the end), then the dead in rows at night and in daylight, faces close up, a lost arm, and frame strips (`strip_*`) of each kind walking, a limp, a lost arm and a swipe; each look printed. `--looks` skips the match |
 
 The Strike checks (`--feature-test`, `--sim`, `--bench`, `--fp-shots`, …) still work on Strike's maps.

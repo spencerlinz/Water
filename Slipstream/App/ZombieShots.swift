@@ -198,6 +198,55 @@ enum ZombieShots {
                 snap("strip_\(name)_\(k + 1)", hud: false, dt: 0)
             }
         }
+        // A climb, from the side: one of the dead leaping at a wall near the lodge (twice a soldier's height), clawing
+        // up it and over the top, a frame each tenth of a second. Moved as its brain moves it at a wall (`ZombieBrain`).
+        func climb(_ spot: (top: float3, foot: float3, rise: Float), shoot: Bool) -> Bool {
+            let s = slot(3)
+            s.alive = true
+            s.health = 100
+            s.pos = spot.foot + float3(0, 0.01, 0)
+            s.vel = .zero
+            s.onGround = true
+            s.motion = Motion()
+            var into = spot.top - spot.foot
+            into.y = 0
+            into = normalize(into)
+            s.yaw = atan2(-into.x, -into.z)
+            let side = float3(-into.z, 0, into.x)
+            let mid = spot.foot + float3(0, spot.rise * 0.55, 0) + into * 0.8
+            // From the side and back a little, somewhere open with the wall in sight.
+            let eye = [side * 6.5 - into * 2, -side * 6.5 - into * 2, -into * 7 + side * 2, -into * 7 - side * 2, side * 5, -side * 5].map { mid + $0 }.first {
+                !game.world.overlaps(AABB(min: $0 - float3(0.3, 0.3, 0.3), max: $0 + float3(0.3, 0.3, 0.3))) && game.world.canSee($0, mid)
+                    && game.world.canSee($0, spot.top + float3(0, 1, 0))
+            } ?? mid + side * 6.5 - into * 2
+            var frames = 0
+            for f in 0..<240 where frames < 20 {
+                var cmd = UserCmd(yaw: s.yaw, pitch: 0)
+                cmd.forward = 1
+                cmd.jump = f == 3
+                if !s.onGround && s.motion.wallT < 0.15 { cmd.yaw = atan2(s.motion.wallNormal.x, s.motion.wallNormal.z) }
+                game.time += 1 / 60
+                game.simulate(s, cmd: &cmd, dt: 1 / 60)
+                guard shoot else { continue }
+                p.pos = eye - float3(0, 1.6, 0)
+                let to = mid - eye
+                p.yaw = atan2(-to.x, -to.z)
+                p.pitch = atan2(to.y, length(float2(to.x, to.z)))
+                presenter.buildFrame(frame, dt: 1 / 60)
+                if f >= 2 && f % 6 == 2 {
+                    frames += 1
+                    snap("strip_climb_\(frames)", hud: false, dt: 0)
+                }
+            }
+            return s.pos.y > spot.top.y - 0.3
+        }
+        // The first top near the lodge it gets onto, played out unseen first.
+        if let spot = ZombieTest.climbSpots(game, near: z.camp, out: 1.0).first(where: { climb($0, shoot: false) }) {
+            print(String(format: "climb strip: a %.1f m top", spot.rise))
+            _ = climb(spot, shoot: true)
+        } else {
+            print("climb strip: no top it got onto")
+        }
         game.map.environment = night
         renderer.apply(environment: night, area: map.playArea)
     }

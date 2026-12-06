@@ -55,6 +55,13 @@ enum GameSound {
     case pickup
     /// Jumps, landings, slides and the rest (`Movement.swift`).
     case move(MoveSound, float3, own: Bool)
+    /// Zombie mode (`ZombieNoise.swift`, heard in `ZombieAudio.swift`): one of the dead crying out (its kind, a
+    /// `ZombieKind`'s raw value, and a number to pick a take by), a footfall (dragging a leg or not), its claws landing
+    /// on someone (`own` on the player), and a wave coming or put down.
+    case zombie(ZombieCry, float3, kind: Int, take: Int)
+    case zombieStep(float3, kind: Int, drag: Bool)
+    case zombieClaw(float3, own: Bool)
+    case zombieWave(start: Bool)
     /// Royale: the player knocked someone down; the player was knocked down; someone got back up.
     case knock
     case knockedDown

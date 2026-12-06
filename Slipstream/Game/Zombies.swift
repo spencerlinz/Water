@@ -144,6 +144,12 @@ struct ZombieMind {
     var bestDistance: Float = .greatestFiniteMagnitude
     var stuckT: Float = 0
     var hopT: Float = 0
+    /// Climbing (`ZombieBrain`): seconds left of a leap at a wall, held square to it; and how long it has been pushing
+    /// into something on the ground without getting anywhere.
+    var climbT: Float = 0
+    var pushT: Float = 0
+    /// How far into its climbing pose it is shown, 0 to 1 (`PresenterZombies`): hands up the wall, then on the ledge.
+    var climbShown: Float = 0
     /// Since it went down, for using its place in the pool again.
     var deadT: Float = 0
     /// A little sway in its walk, its own.
@@ -155,6 +161,17 @@ struct ZombieMind {
     var wasSwinging = false
     var jerk = float3.zero
     var jerkT: Float = 0
+    /// Its sounds' own (`ZombieNoise.swift`), on every Mac: until its next cry (below 0 not yet set), whether it was up
+    /// and swinging when last heard, when a swipe under way lands, how far it has walked since its last footfall and
+    /// which foot, where it was, and how many times it has cried out.
+    var noiseT: Float = -1
+    var heardUp = false
+    var heardSwing = false
+    var clawDue: Float = 0
+    var stride: Float = 0
+    var foot = 0
+    var heardAt: float3?
+    var cries = 0
 }
 
 enum ZombiePhase: UInt8 {
@@ -169,6 +186,8 @@ enum ZombiePhase: UInt8 {
 final class ZombieState {
     var wave = 0
     var phase = ZombiePhase.breather
+    /// The phase last heard (`ZombieNoise.swift`): a wave coming or put down sounds once.
+    var heardPhase: ZombiePhase?
     /// Seconds left of the breather.
     var timer: Float = Zombies.firstBreather
     /// This wave's dead still to come, and all of them.
@@ -199,6 +218,9 @@ final class ZombieState {
     var statsFlanked = 0
     var statsPaths = 0
     var statsSwipes = 0
+    var statsClaws = 0
+    var statsGunDrops = 0
+    var statsClimbs = 0
     var statsUnstuck = 0
     var statsBotKills = 0
     var statsPeopleKills = 0
@@ -225,7 +247,16 @@ enum Zombies {
     static let corpseTime: Float = 7
     static let wavePay = 400
     /// The start: a gun each, by place in the squad, with a few magazines' worth.
-    static let startGuns: [WeaponKind] = [.rifle, .smg, .carbine, .rifle, .machineGun, .smg, .fal, .carbine]
+    /// One of the dead leaves a gun this often (a brute half the time): the squad starts with only pistols.
+    static let gunDrop: Float = 1.0 / 7
+    /// The guns the dead leave by the wave: sub-machine guns, carbines and rifles at first, the marksman rifle and
+    /// the FAL from the third, the machine gun from the sixth.
+    static func dropGuns(wave w: Int) -> [WeaponKind] {
+        var guns: [WeaponKind] = [.smg, .smg, .carbine, .rifle, .heavyPistol]
+        if w >= 3 { guns += [.rifle, .carbine, .marksman, .fal] }
+        if w >= 6 { guns += [.machineGun, .fal, .machineGun] }
+        return guns
+    }
 
     /// How many come in wave `w` for a squad of `n`.
     static func total(wave w: Int, squad n: Int) -> Int {
@@ -311,7 +342,8 @@ extension Game {
         }
     }
 
-    /// The squad at the start: in the lodge's yard round the fire, each with a gun and a pistol.
+    /// The squad at the start: in the lodge's yard round the fire, each with only a pistol. Guns are found, bought, or
+    /// taken from the dead (`zombieDown`).
     func startZombies(_ r: RoyaleState) {
         guard let z = r.zombies else { return }
         r.phase = .live
@@ -327,7 +359,7 @@ extension Game {
             s.kit.aboard = false
             s.kit.dropTarget = nil
             placeAtCamp(s, z, index: k)
-            arm(s, with: Zombies.startGuns[k % Zombies.startGuns.count])
+            arm(s)
         }
         z.phase = .breather
         z.timer = Zombies.firstBreather
@@ -348,15 +380,12 @@ extension Game {
         s.motion = Motion()
     }
 
-    /// A gun in hand with three magazines' worth to carry, and the pistol with two.
-    private func arm(_ s: Soldier, with gun: WeaponKind) {
-        let def = WeaponDef.def(gun)
-        let ammo = AmmoType.of(gun)
-        s.kit.ammo[ammo.rawValue] = Swift.min(ammo.carryMax, s.kit.ammo[ammo.rawValue] + def.magazine * 3)
-        s.kit.ammo[AmmoType.light.rawValue] = Swift.min(AmmoType.light.carryMax, s.kit.ammo[AmmoType.light.rawValue] + WeaponDef.pistol.magazine * 2)
+    /// The pistol in hand, with three magazines' worth to carry.
+    private func arm(_ s: Soldier) {
+        s.primary = nil
+        s.kit.ammo[AmmoType.light.rawValue] = Swift.min(AmmoType.light.carryMax, s.kit.ammo[AmmoType.light.rawValue] + WeaponDef.pistol.magazine * 3)
         s.equip(.pistol, mag: WeaponDef.pistol.magazine, reserve: s.kit.ammo[AmmoType.light.rawValue])
-        s.equip(gun, mag: def.magazine, reserve: s.kit.ammo[ammo.rawValue])
-        s.slot = 0
+        s.slot = 1
         s.drawT = 0
     }
 
@@ -477,7 +506,7 @@ extension Game {
 
     /// Sends one of the dead in: a kind this wave has, from a place out of the squad's sight. False if there was no
     /// free place in the pool, or nowhere to come from.
-    private func sendInZombie(_ z: ZombieState, _ r: RoyaleState) -> Bool {
+    func sendInZombie(_ z: ZombieState, _ r: RoyaleState) -> Bool {
         let squad = soldiers.filter { !$0.npc && $0.alive }
         guard !squad.isEmpty, !z.spawnPoints.isEmpty else { return false }
         // The kind: by this wave's mix, a brute every fifth wave to begin it, and a rotter when none of a kind is free.
@@ -576,9 +605,20 @@ extension Game {
             pay(s, kind.bounty, .zombie)
             if isHuman(s) { z.statsPeopleKills += 1 } else { z.statsBotKills += 1 }
         }
-        // Rounds, a patch or a cell, one time in five; a brute always leaves something.
+        // What it carried when it died: a gun with a box of its rounds, one time in seven (a brute's, one in two),
+        // better ones as the night goes on; otherwise rounds, a patch or a cell, one time in five, and a brute always
+        // leaves something.
         let roll = z.rng.float()
-        if kind == .brute || roll < 0.2 {
+        if roll < (kind == .brute ? 0.5 : Zombies.gunDrop) {
+            let guns = Zombies.dropGuns(wave: z.wave)
+            let gun = guns[z.rng.int(guns.count)]
+            let at = float3(v.pos.x, lootRest(v.pos) + 0.05, v.pos.z)
+            r.addLoot(LootItem(type: .gun, gun: gun, pos: at))
+            let ammo = AmmoType.of(gun)
+            let box = float3(v.pos.x + 0.45, 0, v.pos.z + 0.2)
+            r.addLoot(LootItem(type: ammo.loot, count: ammo.perBox, pos: float3(box.x, lootRest(box) + 0.05, box.z)))
+            z.statsGunDrops += 1
+        } else if kind == .brute || roll < 0.2 + Zombies.gunDrop {
             let pick = z.rng.int(5)
             let at = float3(v.pos.x, lootRest(v.pos) + 0.05, v.pos.z)
             let item: LootItem
@@ -637,17 +677,16 @@ extension Game {
         switch z.phase {
         case .breather where z.wave == 0:
             royaleNotice = RoyaleNotice(title: "ZOMBIES", sub: "Hold the lodge. The dead come out of the trees at full dark: grab what you can first.")
-            onSound?(.announce(.royaleWelcome))
         case .breather:
             royaleNotice = RoyaleNotice(title: "WAVE \(z.wave) SURVIVED",
                                         sub: "+$\(Zombies.wavePay). The fallen are back at the lodge. \(Int(Zombies.breather)) seconds to restock.")
-            onSound?(.announce(.hexSurvived))
         case .wave:
             let kinds = ZombieKind.allCases.filter { $0.firstWave == z.wave && $0 != .rotter }
             let sub = kinds.isEmpty ? (z.wave >= 5 && z.wave % 5 == 0 ? "A brute leads them in." : "Faster, tougher and cleverer than the last.")
                 : "\(kinds.map { $0.name + "s" }.joined(separator: " and ")) among them now."
+            // The radio says nothing here: her lines are the battle royale's (the drop, the ring, a hex survived). The
+            // wave's own horn and the cleared tone (`ZombieAudio.swift`) mark them, and `AnnouncerWatch` says what fits.
             royaleNotice = RoyaleNotice(title: "WAVE \(z.wave)", sub: sub)
-            onSound?(.announce(.ringClosing))
         case .over:
             break
         }

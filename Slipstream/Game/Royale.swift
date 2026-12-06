@@ -698,7 +698,8 @@ extension Game {
             if spot.building < 0 {
                 // Outdoors: most spots have something; a gun on about one in four.
                 if r.rng.float() > 0.75 + 0.08 * Float(spot.tier) { continue }
-                if r.rng.float() < 0.25 { gun(at: spot.position, tier: spot.tier) } else { supplies(at: spot.position, tier: spot.tier) }
+                // (Zombie mode: no guns lying about, only what the dead leave: `zombieDown`.)
+                if r.rng.float() < 0.25 && !zombieMode { gun(at: spot.position, tier: spot.tier) } else { supplies(at: spot.position, tier: spot.tier) }
                 continue
             }
             let key = SIMD2(spot.building, Int32(spot.floor))
@@ -721,7 +722,7 @@ extension Game {
                 k += 1
             }
             for (j, p) in places.enumerated() {
-                if j < 2 { gun(at: p, tier: tier) } else { supplies(at: p, tier: tier) }
+                if j < 2 && !zombieMode { gun(at: p, tier: tier) } else { supplies(at: p, tier: tier) }
             }
             // On a map with mechs, something to fight them with: now and then a launcher, and rockets.
             if royaleRules.mechs {

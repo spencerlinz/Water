@@ -60,6 +60,37 @@ enum ZombieTest {
                 && $0.mag[1] == WeaponDef.pistol.magazine && !$0.kit.aboard
         }, squad.map { "\($0.primary.map { "\($0)" } ?? "-")/\($0.slot)" }.joined(separator: " "))
         check("no ship and no ring", r.phase == .live && r.stages.isEmpty && r.radius > 10_000)
+        check("no guns lie about, only supplies: guns come from the dead", !r.loot.contains { $0.type == .gun } && r.loot.count > 40,
+              "\(r.loot.filter { $0.type == .gun }.count) guns in \(r.loot.count) loot")
+
+        // What the dead leave, by how good they are (`Zombies.drops`).
+        func share(_ g: Float, _ pick: (ZombieDrop) -> Bool) -> Float {
+            let w = Zombies.dropWeights(grade: g)
+            return w.filter { pick($0.drop) }.reduce(0) { $0 + $1.weight } / w.reduce(0) { $0 + $1.weight }
+        }
+        func top(_ g: Float) -> [ZombieDrop] { Zombies.dropWeights(grade: g).sorted { $0.weight > $1.weight }.map(\.drop) }
+        let longGuns: Set<WeaponKind> = [.smg, .rifle, .carbine, .marksman, .fal, .machineGun]
+        func isLong(_ d: ZombieDrop) -> Bool { if case let .gun(k) = d { return longGuns.contains(k) } else { return false } }
+        let basics: Set<ZombieDrop> = [.gun(.heavyPistol), .cell, .patch, .rounds]
+        check("the first rotters are the lowest grade, brutes tough as they come, and elite later in the night",
+              Zombies.grade(.rotter, wave: 1) == 0 && Zombies.grade(.runner, wave: 3) < 0.5 && Zombies.grade(.brute, wave: 4) >= 1
+                && Zombies.grade(.brute, wave: 7) >= 1.5 && Zombies.grade(.brute, wave: 11) == 2 && Zombies.grade(.rotter, wave: 6) < 1,
+              ZombieKind.allCases.map { k in "\(k.name) " + [1, 4, 8, 12].map { String(format: "%.1f", Zombies.grade(k, wave: $0)) }.joined(separator: "/") }.joined(separator: ", "))
+        let grades: [Float] = [0, 0.5, 1, 1.5, 2]
+        check("anything can come from any of them", grades.allSatisfy { g in Zombies.dropWeights(grade: g).allSatisfy { $0.weight > 0 } }
+                && abs(Zombies.drops.reduce(0) { $0 + $1.common } - 100) < 0.01 && abs(Zombies.drops.reduce(0) { $0 + $1.tough } - 100) < 0.01
+                && abs(Zombies.drops.reduce(0) { $0 + $1.elite } - 100) < 0.01)
+        check("the first leave mostly Desert Eagles, shield cells, patch kits and rounds", share(0) { basics.contains($0) } >= 0.75,
+              String(format: "%.0f%%", 100 * share(0) { basics.contains($0) }))
+        check("the tough, AKs and M4s above all", Set(top(1).prefix(2)) == [.gun(.rifle), .gun(.carbine)] && share(1) { $0 == .gun(.rifle) || $0 == .gun(.carbine) } >= 0.35,
+              String(format: "%.0f%%", 100 * share(1) { $0 == .gun(.rifle) || $0 == .gun(.carbine) }))
+        check("the elite, machine guns above all, and the big rifles", top(2).first == .gun(.machineGun)
+                && share(2) { $0 == .gun(.machineGun) || $0 == .gun(.fal) || $0 == .gun(.marksman) } >= 0.45,
+              String(format: "%.0f%%", 100 * share(2) { $0 == .gun(.machineGun) || $0 == .gun(.fal) || $0 == .gun(.marksman) }))
+        check("the better they are, the more often they leave something, and the likelier a long gun",
+              zip(grades, grades.dropFirst()).allSatisfy { Zombies.dropChance(grade: $0) < Zombies.dropChance(grade: $1) && share($0, isLong) < share($1, isLong) }
+                && Zombies.dropChance(grade: 2) == 1,
+              grades.map { String(format: "%.0f%%/%.0f%%", 100 * Zombies.dropChance(grade: $0), 100 * share($0, isLong)) }.joined(separator: " "))
         check("the dead have places to come from all round", z.spawnPoints.count > 40, "\(z.spawnPoints.count)")
 
         // The dead's looks.
@@ -73,6 +104,53 @@ enum ZombieTest {
         let other = Game(map: map)
         other.setupRoyale(player: CharacterRoster.fallback, size: 4, players: 4, seed: 22, skill: 0.7)
         check("and another night, others", other.soldiers.compactMap(\.zombieLook) != looks)
+
+        // What the dead leave as they are put down (`zombieDown`), four hundred at a time, on that other night: the first
+        // rotters, brutes as they first come, and brutes late in the night.
+        func sample(_ kind: ZombieKind, wave: Int) -> (rate: Float, drops: [LootItem], boxed: Bool) {
+            guard let or = other.royale, let oz = or.zombies, let v = other.soldiers.first(where: { $0.zombie?.kind == kind }) else { return (0, [], false) }
+            oz.wave = wave
+            v.pos = oz.camp + float3(12, 0, 0)
+            var drops: [LootItem] = [], boxed = true
+            for _ in 0..<400 {
+                let before = or.loot.count
+                other.zombieDown(v, by: nil)
+                guard or.loot.count > before else { continue }
+                let d = or.loot[before]
+                drops.append(d)
+                // A gun comes with a box of its rounds.
+                if d.type == .gun && (or.loot.count != before + 2 || or.loot[before + 1].type != AmmoType.of(d.gun).loot) { boxed = false }
+            }
+            return (Float(drops.count) / 400, drops, boxed)
+        }
+        func part(_ list: [LootItem], _ pick: (LootItem) -> Bool) -> Float { list.isEmpty ? 0 : Float(list.filter(pick).count) / Float(list.count) }
+        func gunCount(_ list: [LootItem]) -> [(WeaponKind, Int)] {
+            Dictionary(grouping: list.filter { $0.type == .gun }, by: \.gun).map { ($0.key, $0.value.count) }.sorted { $0.1 > $1.1 }
+        }
+        func tallyLoot(_ s: (rate: Float, drops: [LootItem], boxed: Bool)) -> String {
+            String(format: "%.0f%% leave something: ", 100 * s.rate) + Dictionary(grouping: s.drops) { $0.type == .gun ? WeaponDef.all[$0.gun.rawValue].name : $0.type.name }
+                .map { ($0.key, $0.value.count) }.sorted { $0.1 > $1.1 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
+        }
+        let isAmmo: (LootItem) -> Bool = { [.lightAmmo, .heavyAmmo, .marksmanAmmo].contains($0.type) }
+        let longKinds: Set<WeaponKind> = [.smg, .rifle, .carbine, .marksman, .fal, .machineGun]
+        let firstRotters = sample(.rotter, wave: 1)
+        check("the first rotters leave something two times in five, mostly Desert Eagles, shield cells, patch kits and rounds",
+              firstRotters.rate > 0.3 && firstRotters.rate < 0.5
+                && part(firstRotters.drops) { ($0.type == .gun && $0.gun == .heavyPistol) || $0.type == .cell || $0.type == .patch || isAmmo($0) } >= 0.7
+                && firstRotters.drops.contains { $0.type == .gun && longKinds.contains($0.gun) },
+              tallyLoot(firstRotters))
+        let newBrutes = sample(.brute, wave: 4)
+        check("brutes as they come leave something most times, AKs and M4s above all",
+              newBrutes.rate > 0.7 && Set(gunCount(newBrutes.drops).prefix(2).map(\.0)) == [.rifle, .carbine]
+                && part(newBrutes.drops) { $0.type == .gun && ($0.gun == .rifle || $0.gun == .carbine) } >= 0.25,
+              tallyLoot(newBrutes))
+        let eliteBrutes = sample(.brute, wave: 11)
+        check("brutes late in the night always do, machine guns above all, and long guns most of the time",
+              eliteBrutes.rate == 1 && gunCount(eliteBrutes.drops).first?.0 == .machineGun
+                && part(eliteBrutes.drops) { $0.type == .gun && $0.gun == .machineGun } >= 0.15
+                && part(eliteBrutes.drops) { $0.type == .gun && longKinds.contains($0.gun) } >= 0.55,
+              tallyLoot(eliteBrutes))
+        check("every gun the dead leave comes with a box of its rounds", firstRotters.boxed && newBrutes.boxed && eliteBrutes.boxed)
         func kindLooks(_ k: ZombieKind) -> [ZombieLook] { pool.filter { $0.zombie?.kind == k }.compactMap(\.zombieLook) }
         let rotters = kindLooks(.rotter), runners = kindLooks(.runner), brutes = kindLooks(.brute), lurkers = kindLooks(.lurker)
         check("lurkers look nearly alive: upright, hardly turned, whole", lurkers.allSatisfy { $0.decay < 0.3 && $0.hunch < 0.1 && $0.missing == .none && $0.limp == 0 })
@@ -187,8 +265,18 @@ enum ZombieTest {
               (heard["groan"] ?? 0) > 20 && (heard["step"] ?? 0) > 50 && (heard["death"] ?? 0) > 10
                 && (heard["snarl"] ?? 0) * 2 >= z.statsSwipes && (z.statsSwipes == 0 || (heard["snarl"] ?? 0) > 0),
               heard.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
-        check("the dead leave guns, one time in seven or so, and the squad takes them up", z.statsGunDrops * 12 > z.killed && mostArmed >= 5,
-              "\(z.statsGunDrops) guns from \(z.killed) put down, at most \(mostArmed) of the squad with one")
+        let lowDrops = z.statsDrops.filter { $0.grade < 0.5 }
+        let lowBasics = lowDrops.filter { basics.contains($0.drop) }.count
+        func tally(_ list: [(grade: Float, drop: ZombieDrop)]) -> String {
+            Dictionary(grouping: list) { d -> String in if case let .gun(k) = d.drop { return WeaponDef.all[k.rawValue].name } else { return "\(d.drop)" } }
+                .map { ($0.key, $0.value.count) }.sorted { $0.1 > $1.1 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
+        }
+        check("in the night, the first of the dead leave mostly Desert Eagles, cells, patches and rounds", lowDrops.count > 20 && lowBasics * 2 > lowDrops.count,
+              "\(lowDrops.count) things from the first grade, \(z.statsDrops.count) in all from \(z.killed) put down: \(tally(lowDrops)); from the tough: \(tally(z.statsDrops.filter { $0.grade >= 1 }))")
+        // With none lying about at the start, every gun on the ground came from the dead or the fallen.
+        let takenGuns = r.loot.filter { $0.type == .gun && $0.taken }.count
+        check("and the squad takes up the guns they leave", takenGuns >= 3 && mostArmed >= 5,
+              "\(takenGuns) of \(r.loot.filter { $0.type == .gun }.count) guns on the ground taken; at most \(mostArmed) of the squad with a long gun")
         check("a horn as each wave comes, and a sign each one is put down", heard["horn"] == z.wave && heard["cleared"] == wavesDone,
               "\(heard["horn"] ?? 0) horns in \(z.wave) waves, \(heard["cleared"] ?? 0) cleared of \(wavesDone)")
         var called: [AnnouncerLine] = [.nightFalls]

@@ -3,8 +3,9 @@ import simd
 
 // Zombie mode: one squad of up to 15 (people, and bots for the rest) holds out at night on Timberfall against waves of
 // the dead. It runs as a battle royale with one squad (`RoyaleState.zombies`): the royale's kit, loot, buy station,
-// knockdowns and revives, with no ship, no ring and no other squads. The squad starts in the lodge's yard with a gun
-// each; the first wave comes after a breather to loot and buy. Each wave is bigger than the last, and its dead faster,
+// knockdowns and revives, with no ship, no ring and no other squads. The squad starts in the lodge's yard with only a
+// pistol each, and no guns lie about: they come from the dead, better from the tougher ones (`Zombies.drops`). The
+// first wave comes after a breather to loot and buy. Each wave is bigger than the last, and its dead faster,
 // tougher, harder-hitting and cleverer: the first shamble straight at whoever is nearest; later ones go round the
 // cabins on the grid the bots use, come at the squad from the sides, and pick off whoever is alone, hurt or down. Runners,
 // brutes and lurkers join the rotters as the waves go on. A wave ends when its last one is down: a breather follows,
@@ -14,6 +15,11 @@ import simd
 // Mac from the match's seed (so a client knows each one's kind), and kept dead until the host sends one in. The host
 // runs the waves and the dead (`ZombieBrain.swift`); a client sees them in the snapshots like anyone else, and the
 // wave's state in `ZombieNet`.
+
+/// What one of the dead can leave when it goes down (`Zombies.drops`).
+enum ZombieDrop: Hashable {
+    case gun(WeaponKind), rounds, patch, medpack, cell, battery, frag
+}
 
 enum ZombieKind: Int, CaseIterable {
     /// Slow and many: they shamble.
@@ -220,6 +226,8 @@ final class ZombieState {
     var statsSwipes = 0
     var statsClaws = 0
     var statsGunDrops = 0
+    /// Everything the dead left, with how good each was.
+    var statsDrops: [(grade: Float, drop: ZombieDrop)] = []
     var statsClimbs = 0
     var statsUnstuck = 0
     var statsBotKills = 0
@@ -246,16 +254,60 @@ enum Zombies {
     /// Seconds one of the dead lies before its place in the pool is used again.
     static let corpseTime: Float = 7
     static let wavePay = 400
-    /// The start: a gun each, by place in the squad, with a few magazines' worth.
-    /// One of the dead leaves a gun this often (a brute half the time): the squad starts with only pistols.
-    static let gunDrop: Float = 1.0 / 7
-    /// The guns the dead leave by the wave: sub-machine guns, carbines and rifles at first, the marksman rifle and
-    /// the FAL from the third, the machine gun from the sixth.
-    static func dropGuns(wave w: Int) -> [WeaponKind] {
-        var guns: [WeaponKind] = [.smg, .smg, .carbine, .rifle, .heavyPistol]
-        if w >= 3 { guns += [.rifle, .carbine, .marksman, .fal] }
-        if w >= 6 { guns += [.machineGun, .fal, .machineGun] }
-        return guns
+    /// How good one of the dead is, 0 to 2, for what it leaves when it goes down: 0 the first rotters and runners, 1 the
+    /// tough (brutes as they come, lurkers a wave or so on, everyone further into the night), 2 the elite (brutes from
+    /// about the seventh wave are most of the way there; the rest only very late). Each wave adds a tenth.
+    static func grade(_ kind: ZombieKind, wave w: Int) -> Float {
+        let base: Float
+        switch kind {
+        case .rotter: base = 0
+        case .runner: base = 0.15
+        case .lurker: base = 0.55
+        case .brute: base = 1.0
+        }
+        return Swift.min(2, base + 0.1 * Float(Swift.max(0, w - 1)))
+    }
+
+    /// How often one of the dead leaves something: two times in five at the bottom, always at the top.
+    static func dropChance(grade g: Float) -> Float { Swift.min(1, 0.4 + 0.3 * g) }
+
+    /// What the dead leave, in parts of a hundred, at grade 0, 1 and 2 (in between, between the two). Anything can come
+    /// from any of them, but the first leave mostly Desert Eagles, shield cells, patch kits and rounds; the tough, AKs and
+    /// M4s; the elite, machine guns, FALs and marksman rifles, with shield packs and med packs. A gun comes with a box of
+    /// its rounds. Each column adds up to 100.
+    static let drops: [(drop: ZombieDrop, common: Float, tough: Float, elite: Float)] = [
+        (.gun(.heavyPistol), 20, 6, 1),
+        (.cell, 18, 7, 3),
+        (.patch, 18, 5, 1),
+        (.rounds, 24, 12, 8),
+        (.medpack, 3, 3, 7),
+        (.battery, 2, 3, 9),
+        (.frag, 3, 2, 6),
+        (.gun(.smg), 4, 6, 1),
+        (.gun(.rifle), 2.5, 20, 8),
+        (.gun(.carbine), 2.5, 20, 8),
+        (.gun(.marksman), 1, 5, 12),
+        (.gun(.fal), 1, 7, 14),
+        (.gun(.machineGun), 1, 4, 22),
+    ]
+
+    /// Each drop's chance at grade `g`, out of 100.
+    static func dropWeights(grade g: Float) -> [(drop: ZombieDrop, weight: Float)] {
+        let g = Swift.max(0, Swift.min(2, g))
+        return drops.map { d in
+            (d.drop, g <= 1 ? d.common + (d.tough - d.common) * g : d.tough + (d.elite - d.tough) * (g - 1))
+        }
+    }
+
+    /// The drop a roll of 0..<1 lands on at grade `g`.
+    static func drop(grade g: Float, roll: Float) -> ZombieDrop {
+        let w = dropWeights(grade: g)
+        var left = roll * w.reduce(0) { $0 + $1.weight }
+        for d in w {
+            left -= d.weight
+            if left < 0 { return d.drop }
+        }
+        return w.last!.drop
     }
 
     /// How many come in wave `w` for a squad of `n`.
@@ -605,32 +657,30 @@ extension Game {
             pay(s, kind.bounty, .zombie)
             if isHuman(s) { z.statsPeopleKills += 1 } else { z.statsBotKills += 1 }
         }
-        // What it carried when it died: a gun with a box of its rounds, one time in seven (a brute's, one in two),
-        // better ones as the night goes on; otherwise rounds, a patch or a cell, one time in five, and a brute always
-        // leaves something.
-        let roll = z.rng.float()
-        if roll < (kind == .brute ? 0.5 : Zombies.gunDrop) {
-            let guns = Zombies.dropGuns(wave: z.wave)
-            let gun = guns[z.rng.int(guns.count)]
-            let at = float3(v.pos.x, lootRest(v.pos) + 0.05, v.pos.z)
+        // What it carried when it died, by how good it was (`Zombies.grade`): more often, and better, the tougher it was.
+        let g = Zombies.grade(kind, wave: z.wave)
+        guard z.rng.float() < Zombies.dropChance(grade: g) else { return }
+        let drop = Zombies.drop(grade: g, roll: z.rng.float())
+        let at = float3(v.pos.x, lootRest(v.pos) + 0.05, v.pos.z)
+        switch drop {
+        case .gun(let gun):
             r.addLoot(LootItem(type: .gun, gun: gun, pos: at))
             let ammo = AmmoType.of(gun)
             let box = float3(v.pos.x + 0.45, 0, v.pos.z + 0.2)
             r.addLoot(LootItem(type: ammo.loot, count: ammo.perBox, pos: float3(box.x, lootRest(box) + 0.05, box.z)))
             z.statsGunDrops += 1
-        } else if kind == .brute || roll < 0.2 + Zombies.gunDrop {
-            let pick = z.rng.int(5)
-            let at = float3(v.pos.x, lootRest(v.pos) + 0.05, v.pos.z)
-            let item: LootItem
-            switch pick {
-            case 0: item = LootItem(type: .lightAmmo, count: AmmoType.light.perBox, pos: at)
-            case 1: item = LootItem(type: .heavyAmmo, count: AmmoType.heavy.perBox, pos: at)
-            case 2: item = LootItem(type: Consumable.patch.loot, count: 1, pos: at)
-            case 3: item = LootItem(type: Consumable.cell.loot, count: 1, pos: at)
-            default: item = LootItem(type: .marksmanAmmo, count: AmmoType.marksman.perBox, pos: at)
-            }
-            r.addLoot(item)
+        case .rounds:
+            // Light rounds for the pistols mostly at first, the rifles' heavy rounds and marksman rounds later.
+            let roll = z.rng.float()
+            let t: AmmoType = roll < 0.1 * g ? .marksman : roll < 0.25 + 0.3 * g ? .heavy : .light
+            r.addLoot(LootItem(type: t.loot, count: t.perBox, pos: at))
+        case .patch: r.addLoot(LootItem(type: Consumable.patch.loot, count: 1, pos: at))
+        case .medpack: r.addLoot(LootItem(type: Consumable.medpack.loot, count: 1, pos: at))
+        case .cell: r.addLoot(LootItem(type: Consumable.cell.loot, count: 1, pos: at))
+        case .battery: r.addLoot(LootItem(type: Consumable.battery.loot, count: 1, pos: at))
+        case .frag: r.addLoot(LootItem(type: .frag, count: 1 + z.rng.int(2), pos: at))
         }
+        z.statsDrops.append((g, drop))
     }
 
     /// One of the squad out (from `royaleDeath`, once their kit is down): with nobody left standing, the downed are

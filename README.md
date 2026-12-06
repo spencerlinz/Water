@@ -666,8 +666,10 @@ rest), holds out at the lodge against waves of the dead, until the whole squad i
   dim cold moonlight, a thick dark haze. The lodge's porch lamps, the camp's fire and the old fire rings burn warm;
   each of the squad carries a torch. The ground's bounce light follows the sky's own brightness, so trees stay dark
   green at night rather than yellow (`skyAmbient` in the shaders).
-- **The start.** Everyone in the lodge's yard with a gun and a pistol, no ship and no ring, and a 30-second breather to
-  loot the cabins and use the buy station before the first wave comes out of the trees.
+- **The start.** Everyone in the lodge's yard with only a pistol (the P9, three magazines), no ship and no ring, and a
+  30-second breather to loot the cabins and use the buy station before the first wave comes out of the trees. No guns
+  lie about on a zombie night: the cabins and the yard have supplies (rounds, heals, shield cells and packs, plates,
+  grenades), and every gun comes from the dead (or a fallen squadmate).
 - **The waves.** Each is bigger than the last (a squad of 15: 18, 25, 33, 40, 48 ...; a bigger squad gets more), at most
   48 about at once, and each wave's dead are faster, tougher, harder-hitting and cleverer (`Zombies.speedScale`,
   `healthScale`, `clawScale`, `smarts`). The first shamble straight at whoever is nearest; cleverer ones find their way
@@ -677,6 +679,30 @@ rest), holds out at the lodge against waves of the dead, until the whole squad i
 - **The kinds.** Rotters (slow and many) from the start; runners (flat out) from the third wave; brutes (big, slow,
   hard to put down, a swipe that knocks you back) from the fourth; lurkers (quick and clever, round the side for
   whoever is alone) from the fifth.
+- **What the dead leave** (`Zombies.grade`, `Zombies.drops`, `zombieDown`). Each of the dead has a grade from 0 to 2:
+  rotters 0, runners 0.15, lurkers 0.55 and brutes 1, and every wave adds a tenth (so a brute is 1.3 when brutes first
+  come in the fourth wave and 2 by the eleventh, and rotters reach 1 only in the eleventh). The higher the grade, the
+  more often it leaves something (two times in five at 0, seven in ten at 1, always at 2) and the better it is. Anything
+  can come from any of them, in these parts of a hundred, mixed between the columns for a grade in between:
+
+  | Drop | Grade 0 (the first) | Grade 1 (tough) | Grade 2 (elite) |
+  |---|---|---|---|
+  | Desert Eagle | 20 | 6 | 1 |
+  | Shield cell | 18 | 7 | 3 |
+  | Patch kit | 18 | 5 | 1 |
+  | A box of rounds | 24 | 12 | 8 |
+  | Med pack | 3 | 3 | 7 |
+  | Shield pack | 2 | 3 | 9 |
+  | Frag grenades | 3 | 2 | 6 |
+  | MP5 | 4 | 6 | 1 |
+  | AKM | 2.5 | 20 | 8 |
+  | M4 | 2.5 | 20 | 8 |
+  | M62 marksman | 1 | 5 | 12 |
+  | FN FAL | 1 | 7 | 14 |
+  | M249 | 1 | 4 | 22 |
+
+  A gun comes with a box of its rounds. The rounds are light ones (the pistols') mostly at first, and heavy and
+  marksman rounds as the grade rises.
 - **How they look** (`Game/ZombieLook.swift`). Each of the dead is made the way the character creator makes the
   living: one of 16 made faces and builds, then how far gone it is (from someone you might pass in the street, a
   little pale and upright, to grey-green and veined with clouded eyes, blood down its front, hunched and twitching),
@@ -935,7 +961,7 @@ None of these opens a window.
 | `Slipstream --ground-shots <dir> [--map id]` | Pictures of the same: a tree on the steepest slope, rocks from four sides, far hillsides, and on Hill Country the ranch and the Lime Kiln draw |
 | `Slipstream --veg-shots <dir> [--map austin-compact]` | The vegetation close up: a live oak in a yard and under it, lawn at a sidewalk, the cedar brakes, limestone on Mount Bonnell and in the greenbelt, cypress by the river, a street of trees, one tree at every level of detail, and from the air |
 | `Slipstream --net-royale` | A whole online royale on Austin: a host and a joiner in one process over UDP on loopback (port 0), with 30 ms of delay and 5% loss each way, the joiner played by a bot brain through the normal input path. Checks the loot item for item, the ring, everyone's kit and placing, which squad wiped out which (and so whom the dead watch) on the joiner and on someone who joined late, the end, the joiner's pickups and jump, movement states and sounds arriving, prediction (mean correction about 0.01 m), and nothing the host sends too big for one Wi-Fi frame |
-| `Slipstream --zombie-test` | Zombie mode without a window: Timberfall at night and its sky; the game master never picking it; a squad of 15 armed at the lodge and the pool of 48 dead; their looks (the same from the same seed, each kind its own run of them, clothes, lost limbs cutting only the joints below them); the waves' numbers; then a night played out by bots: the breather, five waves each bigger than the last and its dead faster, tougher and cleverer, runners, brutes and lurkers coming in, flanking and pathing round the cabins, the dead clawing, the bots putting them down and paid for it while holding round the lodge, the fallen coming back, few of the dead stuck; what is heard (groans, footfalls, snarls, last breaths, claws, a horn for each wave and a sign for each put down); what the radio says (the night falling, each wave and who is new in it, each put down, in order); the night ending, with no winner, when the whole squad is down; and the best night: people only, how it is ranked, kept |
+| `Slipstream --zombie-test` | Zombie mode without a window: Timberfall at night and its sky; the game master never picking it; a squad of 15 at the lodge with only a pistol each and the pool of 48 dead; no guns lying about; what the dead leave by grade (the table, then four hundred first rotters, brutes as they come and brutes late in the night put down, and what each left); their looks (the same from the same seed, each kind its own run of them, clothes, lost limbs cutting only the joints below them); the waves' numbers; then a night played out by bots: the breather, five waves each bigger than the last and its dead faster, tougher and cleverer, runners, brutes and lurkers coming in, flanking and pathing round the cabins, the dead clawing, the bots putting them down and paid for it while holding round the lodge, what the dead left and the squad taking up their guns, the fallen coming back, few of the dead stuck; what is heard (groans, footfalls, snarls, last breaths, claws, a horn for each wave and a sign for each put down); what the radio says (the night falling, each wave and who is new in it, each put down, in order); the night ending, with no winner, when the whole squad is down; and the best night: people only, how it is ranked, kept |
 | `Slipstream --net-zombies` | Zombie mode online: a host, a joiner played by a bot brain, and a third who joins in the first breather, in one process over UDP on loopback (port 0) with 30 ms of delay and 5% loss each way, a squad of 15. Checks the same night (the squad, the pool of the dead, every one of their looks), the wave and its count, who of the dead is up and where, the claws, the one joining part way taking over one of the squad, the end reaching everyone, and nothing the host sends too big for one Wi-Fi frame |
 | `Slipstream --zombie-sound <dir> [--seconds n] [--map id] [--samples] [--levels]` | A zombie night's sound rendered offline where the player is, as the game plays it, to `<dir>/zombies.wav`, with how loud each second is and the count of each kind of sound. `--samples` writes each of zombie mode's sounds by itself to `<dir>/samples/`; `--levels` prints how loud each is at set distances beside gunfire and footsteps |
 | `Slipstream --zombie-shots <dir> [--seed n] [--looks]` | Zombie mode at night with the HUD (the breather, a wave coming, up close, between waves, a later wave, the end), then the dead in rows at night and in daylight, faces close up, a lost arm, and frame strips (`strip_*`) of each kind walking, a limp, a lost arm and a swipe; each look printed. `--looks` skips the match |

@@ -179,8 +179,13 @@ final class GameView: MTKView, MTKViewDelegate {
     /// the hold has fired. Its tap fires on letting go before `ControllerHolds.time`.
     private var padHeldFor: [PadButton: Float] = [:]
     private var padHoldFired = Set<PadButton>()
-    /// Choosing a controller binding: the button being held, and for how long (a long hold binds the hold).
-    private var capturePad: (button: PadButton, time: Float)?
+    /// Choosing a controller binding: the button, and how long it has been held (a long hold binds the hold) or, once
+    /// let go, how long since (pressed again in time, it binds the double tap).
+    private var capturePad: (button: PadButton, time: Float, released: Bool)?
+    /// Seconds of controller input, and when each button's tap last fired: pressed again within
+    /// `ControllerHolds.doubleTap`, its double tap fires instead (`InputCode.padDouble`).
+    private var padClock: Float = 0
+    private var padLastTap: [PadButton: Float] = [:]
     /// For rumble: the player's health last frame, and how long since the last shot's buzz.
     private var rumbleHealth: Float?
     private var padState = PadState()
@@ -336,6 +341,7 @@ final class GameView: MTKView, MTKViewDelegate {
         held = held.filter { InputCode.isPad($0) == pad }
         padHeldFor.removeAll()
         padHoldFired.removeAll()
+        padLastTap.removeAll()
         mouseDelta = .zero
         padLost = pad && !controller.connected
         if padLost {
@@ -629,6 +635,7 @@ final class GameView: MTKView, MTKViewDelegate {
             padWasLost = true
             held = held.filter { !InputCode.isPad($0) }
             padHeldFor.removeAll()
+            padLastTap.removeAll()
             if screen == .playing {
                 if hud.showBuy { hud.showBuy = false }
                 screen = .paused
@@ -1050,9 +1057,10 @@ final class GameView: MTKView, MTKViewDelegate {
     /// Reads the controller once a frame and turns changes into the same presses a keyboard makes.
     private func pollController(dt: Float) {
         let state = controller.read()
+        padClock += dt
         padMove = applyDeadZone(state.move, controls.moveDeadZone)
         padLook = applyDeadZone(state.look, controls.lookDeadZone)
-        let pressedNow = state.pressed.subtracting(padState.pressed)
+        var pressedNow = state.pressed.subtracting(padState.pressed)
         let releasedNow = padState.pressed.subtracting(state.pressed)
         padState = state
         if screen == .playing && chosenInput == .keyboardMouse {
@@ -1066,16 +1074,28 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         let stickInput = length(padMove) > 0 || length(padLook) > 0
         if !pressedNow.isEmpty || stickInput { usingController = true }
-        // Choosing a controller binding: a button tapped binds the tap, held a moment binds the hold.
+        // Choosing a controller binding: a button tapped binds the tap, held a moment the hold, tapped twice the double
+        // tap. Nothing pressed as it's bound does anything else.
         if var c = capturePad, capturing != nil, capturingPad {
             c.time += dt
-            if c.time >= ControllerHolds.captureTime {
-                finishCapture(InputCode.padHold(c.button))
+            var bound: Int?
+            if !c.released {
+                if c.time >= ControllerHolds.captureTime {
+                    bound = InputCode.padHold(c.button)
+                    padHoldFired.insert(c.button)
+                } else if releasedNow.contains(c.button) {
+                    c.released = true
+                    c.time = 0
+                }
+            } else if pressedNow.contains(c.button) {
+                bound = InputCode.padDouble(c.button)
+            } else if c.time >= ControllerHolds.doubleTap || !pressedNow.isEmpty {
+                bound = InputCode.pad(c.button)
+            }
+            if let code = bound {
+                finishCapture(code)
                 capturePad = nil
-                padHoldFired.insert(c.button)
-            } else if releasedNow.contains(c.button) {
-                finishCapture(InputCode.pad(c.button))
-                capturePad = nil
+                pressedNow.removeAll()
             } else {
                 capturePad = c
             }
@@ -1130,7 +1150,7 @@ final class GameView: MTKView, MTKViewDelegate {
         let code = InputCode.pad(b)
         if capturing != nil {
             if capturingPad {
-                capturePad = (b, 0)
+                capturePad = (b, 0, false)
             } else if b == .b {
                 capturing = nil
             }
@@ -1171,6 +1191,13 @@ final class GameView: MTKView, MTKViewDelegate {
             inventoryScreen.pad(b, action: controls.action(for: code))
             return
         }
+        // Tapped again soon after a tap: its double tap, if it has one, in place of a second tap or a hold.
+        if controls.action(for: InputCode.padDouble(b)) != nil, let last = padLastTap[b], padClock - last <= ControllerHolds.doubleTap {
+            held.remove(code)
+            padLastTap[b] = nil
+            inputPressed(InputCode.padDouble(b))
+            return
+        }
         // A button that does something else held: wait to see which (`padTapped` on letting go, or the hold).
         if controls.action(for: InputCode.padHold(b)) != nil {
             held.remove(code)
@@ -1178,6 +1205,7 @@ final class GameView: MTKView, MTKViewDelegate {
             return
         }
         inputPressed(code)
+        padLastTap[b] = padClock
         if b == .a && !game.player.alive && !presenter.falling { presenter.spectateNext() }
     }
 
@@ -1185,6 +1213,7 @@ final class GameView: MTKView, MTKViewDelegate {
     private func padTapped(_ b: PadButton) {
         guard !hud.showBuy, !inventoryScreen.isOpen, chatInput == nil else { return }
         inputPressed(InputCode.pad(b))
+        padLastTap[b] = padClock
         if b == .a && !game.player.alive && !presenter.falling { presenter.spectateNext() }
     }
 
@@ -3153,7 +3182,7 @@ final class GameView: MTKView, MTKViewDelegate {
         ui.text("ACTION", tableX, ty, size: 15, color: float4(1, 1, 1, 0.6))
         ui.text(device == .controller ? "CONTROLLER" : "KEYBOARD / MOUSE", tableX + actionW, ty, size: 15, color: float4(1, 1, 1, 0.6))
         ty += 20
-        ui.text(device == .controller ? "Click, then press a button, or hold it to bind the hold." : "Click, then press a key or mouse button.",
+        ui.text(device == .controller ? "Click, then press a button. Hold it to bind its hold, tap it twice for a double tap." : "Click, then press a key or mouse button.",
                 tableX, ty, size: 12, color: faint)
         ty += 20
         let actions = GameAction.allCases.filter { device == .keyboardMouse || $0.onController }
@@ -3171,7 +3200,8 @@ final class GameView: MTKView, MTKViewDelegate {
                 }
             } else {
                 let waitingPad = capturing == action && capturingPad
-                let padLabel = waitingPad ? (capturePad == nil ? "Press..." : "Hold to bind the hold") : InputCode.label(controls.padCode(action))
+                let padLabel = waitingPad ? (capturePad == nil ? "Press..." : capturePad!.released ? "Again: double tap" : "Hold to bind the hold")
+                    : InputCode.label(controls.padCode(action))
                 if button(ui, "\(padLabel) ", x: tableX + actionW, y: ty, w: codeW, h: row - 3, selected: waitingPad, size: textSize - 1) {
                     capturing = action
                     capturingPad = true
@@ -4181,6 +4211,8 @@ final class GameView: MTKView, MTKViewDelegate {
             padDown(.y)
         }
         step { padUp(.y) }
+        // Apart, so the second is another swap rather than a double tap (the knife).
+        for _ in 0..<Int(ControllerHolds.doubleTap * 60) + 6 { step {} }
         step {
             check("Y swaps weapon", self.game.player.slot == 1)
             padDown(.y)
@@ -6399,6 +6431,36 @@ extension GameView {
         pad()
         frame(3)
         check("X held drops the gun instead", game.worldWeapons.count == guns + 1 && !p.hasPrimary, "\(guns) -> \(game.worldWeapons.count)")
+        // Y: tapped, the other gun; tapped twice quickly, the knife.
+        // (A pistol as well, the sidearm last in hand before the rifle: the swap's way back.)
+        p = quietRound()
+        p.hasSidearm = true
+        slotRequest = 1
+        frame(15)
+        slotRequest = 0
+        frame(20)
+        let before = (slot: p.slot, knife: p.holdingKnife)
+        pad([.y])
+        frame(3)
+        pad()
+        frame(Int(ControllerHolds.doubleTap * 60) + 10)
+        check("Y tapped swaps to the other gun", p.slot == 1 && before.slot == 0 && !p.holdingKnife, "slot \(before.slot) -> \(p.slot)")
+        check("prompts say the knife is a double tap of Y", hud.inputName(.knife) == "Double-tap Y", hud.inputName(.knife))
+        let swapped = p.slot
+        pad([.y])
+        frame(3)
+        pad()
+        frame(3)
+        pad([.y])
+        frame(3)
+        pad()
+        frame(20)
+        check("Y tapped twice takes out the knife", p.holdingKnife, "slot \(swapped) -> \(p.slot), knife \(p.holdingKnife)")
+        pad([.y])
+        frame(3)
+        pad()
+        frame(Int(ControllerHolds.doubleTap * 60) + 10)
+        check("and a tap from the knife goes back to a gun", !p.holdingKnife)
         p = quietRound()
         // View held: the scoreboard (tapped, the inventory).
         pad([.view])
@@ -6530,8 +6592,21 @@ extension GameView {
         pad([.dpadUp])
         frame(3)
         pad()
-        frame(2)
+        frame(Int(ControllerHolds.doubleTap * 60) + 4)
         check("and a tap binds the tap", controls.padCode(.ping) == InputCode.pad(.dpadUp) && capturing == nil, InputCode.label(controls.padCode(.ping)))
+        capturing = .ping
+        capturingPad = true
+        pad([.dpadUp])
+        frame(3)
+        pad()
+        frame(3)
+        pad([.dpadUp])
+        frame(3)
+        pad()
+        frame(2)
+        check("and tapping twice binds the double tap", controls.padCode(.ping) == InputCode.padDouble(.dpadUp) && capturing == nil,
+              InputCode.label(controls.padCode(.ping)))
+        controls.bind(.ping, to: InputCode.pad(.dpadUp))
         handleEscape()
         frame(1)
         // Leave the match.

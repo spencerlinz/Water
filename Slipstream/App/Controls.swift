@@ -72,10 +72,12 @@ enum GameAction: String, CaseIterable, Codable {
 }
 
 /// How long a controller button is held before its hold counts (`InputCode.padHold`), and how long when choosing a
-/// binding (so a tap isn't taken for a hold).
+/// binding (so a tap isn't taken for a hold); and how soon after a tap a second one makes a double tap
+/// (`InputCode.padDouble`).
 enum ControllerHolds {
     static let time: Float = 0.25
     static let captureTime: Float = 0.45
+    static let doubleTap: Float = 0.3
 }
 
 enum PadButton: Int, CaseIterable {
@@ -89,11 +91,15 @@ enum InputCode {
     static func pad(_ button: PadButton) -> Int { 2000 + button.rawValue }
     /// A controller button held down (`ControllerHolds`): the same button's tap is then only a tap.
     static func padHold(_ button: PadButton) -> Int { 2100 + button.rawValue }
+    /// A controller button tapped twice quickly (`ControllerHolds.doubleTap`): the first tap still does what a tap
+    /// does, and the second does this instead.
+    static func padDouble(_ button: PadButton) -> Int { 2200 + button.rawValue }
     static func isPad(_ code: Int) -> Bool { code >= 2000 }
-    static func isPadHold(_ code: Int) -> Bool { code >= 2100 }
-    /// The button behind a controller code, tapped or held.
+    static func isPadHold(_ code: Int) -> Bool { code >= 2100 && code < 2200 }
+    static func isPadDouble(_ code: Int) -> Bool { code >= 2200 }
+    /// The button behind a controller code, tapped, held or tapped twice.
     static func padButton(_ code: Int) -> PadButton? {
-        code >= 2100 ? PadButton(rawValue: code - 2100) : code >= 2000 ? PadButton(rawValue: code - 2000) : nil
+        code >= 2000 ? PadButton(rawValue: (code - 2000) % 100) : nil
     }
 
     static func label(_ code: Int) -> String {
@@ -101,6 +107,7 @@ enum InputCode {
         if code >= 2000 {
             guard let b = padButton(code) else { return "?" }
             if isPadHold(code) { return "Hold " + label(pad(b)) }
+            if isPadDouble(code) { return "Double-tap " + label(pad(b)) }
             switch b {
             case .a: return "A"
             case .b: return "B"
@@ -251,13 +258,15 @@ struct ControlSettings: Codable, Equatable {
     ]
 
     /// Movement and aim are on the sticks, so the movement actions have no controller button by default. A button
-    /// can carry one action tapped and another held (`InputCode.padHold`). The d-pad's down, left and right and the
-    /// View button are the inventory's: the selected heal, the next heal, the explosive (held: its wheel) and the
-    /// inventory itself (held: the scoreboard).
+    /// can carry one action tapped, another held (`InputCode.padHold`) and a third tapped twice (`InputCode.padDouble`).
+    /// The d-pad's down, left and right and the View button are the inventory's: the selected heal, the next heal, the
+    /// explosive (held: its wheel) and the inventory itself (held: the scoreboard).
     static let defaultPad: [String: Int] = [
         "jump": InputCode.pad(.a), "crouch": InputCode.pad(.b), "walk": InputCode.pad(.leftStick),
         "fire": InputCode.pad(.rightTrigger), "scope": InputCode.pad(.leftTrigger), "reload": InputCode.pad(.x), "use": InputCode.pad(.rightBumper),
-        "drop": InputCode.padHold(.x), "grenade": InputCode.pad(.rightStick), "swap": InputCode.pad(.y), "launcher": InputCode.padHold(.y),
+        "drop": InputCode.padHold(.x), "grenade": InputCode.pad(.rightStick),
+        // Y the weapons: tapped, the other gun; tapped twice, the knife; held, the launcher.
+        "swap": InputCode.pad(.y), "knife": InputCode.padDouble(.y), "launcher": InputCode.padHold(.y),
         "ping": InputCode.pad(.dpadUp), "scores": InputCode.padHold(.view), "inventory": InputCode.pad(.view),
         "healUse": InputCode.pad(.dpadDown), "healCycle": InputCode.pad(.dpadLeft), "explosive": InputCode.pad(.dpadRight),
         "melee": InputCode.pad(.leftBumper),

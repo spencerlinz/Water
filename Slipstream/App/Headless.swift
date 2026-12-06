@@ -1736,7 +1736,7 @@ enum Headless {
             p.pitch = 0
         }
         let guns: [(String, WeaponKind)] = [("ak", .rifle), ("m4", .carbine), ("mp5", .smg), ("m249", .machineGun), ("marksman", .marksman), ("pistol", .pistol), ("deagle", .heavyPistol), ("fal", .fal),
-                                            ("rocket", .rocketLauncher), ("gl", .grenadeLauncher)]
+                                            ("fifty", .fifty), ("rocket", .rocketLauncher), ("gl", .grenadeLauncher)]
         let only = CommandLine.arguments.firstIndex(of: "--guns").map { CommandLine.arguments[$0 + 1].split(separator: ",").map(String.init) }
 
         var triangles: [String: [float3]] = [:]
@@ -1830,7 +1830,23 @@ enum Headless {
             p.drawT = 0
             settle()
             shot("fp_\(name)")
-            if kind != .marksman {
+            if kind == .fifty {
+                // Through its scope; then the bolt worked after a shot, drawn back with the off hand on its knob.
+                p.scoped = true
+                p.adsT = 1
+                settle()
+                shot("fp_\(name)_scoped")
+                p.scoped = false
+                p.adsT = 0
+                settle()
+                for (tag, c) in [("bolt_up", Float(0.32)), ("bolt_back", 0.5)] {
+                    p.cooldown = WeaponDef.fifty.interval * (1 - c)
+                    settle(3)
+                    shot("fp_\(name)_\(tag)")
+                }
+                p.cooldown = 0
+                settle()
+            } else if kind != .marksman {
                 // Down the sights, and the sights up close.
                 p.scoped = true
                 p.adsT = 1

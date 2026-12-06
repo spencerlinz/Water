@@ -132,7 +132,8 @@ enum GLTFLoader {
 
     /// `part`: instead of the model, the one node of it named so (one `excluded` from the model, laid out beside it for
     /// show), where it belongs in the model: its own offset dropped, and moved as the model is to stand centred.
-    static func load(name: String, device: MTLDevice, textures: TextureLibrary, part: String? = nil) -> Model? {
+    /// `without`: the model less the node named so (the marksman rifle's scope), still moved as the whole model is.
+    static func load(name: String, device: MTLDevice, textures: TextureLibrary, part: String? = nil, without: String? = nil) -> Model? {
         let dir = AssetPath.root.appendingPathComponent("models/\(name)")
         let file = dir.appendingPathComponent("\(name).gltf")
         guard let data = try? Data(contentsOf: file),
@@ -240,6 +241,7 @@ enum GLTFLoader {
 
         var perMaterial: [Int: (verts: [Vertex], indices: [UInt32])] = [:]
         var partMaterial: [Int: (verts: [Vertex], indices: [UInt32])] = [:]
+        var droppedMaterial: [Int: (verts: [Vertex], indices: [UInt32])] = [:]
 
         func nodeMatrix(_ n: [String: Any]) -> float4x4 {
             if let m = n["matrix"] as? [NSNumber], m.count == 16 {
@@ -310,6 +312,15 @@ enum GLTFLoader {
             if let nodeName = n["name"] as? String, let skip = excluded[name], skip.contains(where: { nodeName.contains($0) }) {
                 return
             }
+            if let without, let nodeName = n["name"] as? String, nodeName.hasSuffix(without) {
+                // Left out of the model, but where it was still counts for where the model stands.
+                let kept = perMaterial
+                perMaterial = droppedMaterial
+                if let mi = n["mesh"] as? Int { gather(mi, parent * nodeMatrix(n)) }
+                droppedMaterial = perMaterial
+                perMaterial = kept
+                return
+            }
             let world = parent * nodeMatrix(n)
             if let mi = n["mesh"] as? Int { gather(mi, world) }
             for c in n["children"] as? [Int] ?? [] { visit(c, world) }
@@ -337,6 +348,12 @@ enum GLTFLoader {
             let p = float3(v.px, v.py, v.pz)
             mn = simd_min(mn, p)
             mx = simd_max(mx, p)
+        }
+        for b in droppedMaterial.values {
+            for v in b.verts {
+                mn = simd_min(mn, float3(v.px, v.py, v.pz))
+                mx = simd_max(mx, float3(v.px, v.py, v.pz))
+            }
         }
         let shift = float3(-(mn.x + mx.x) * 0.5, -mn.y, -(mn.z + mx.z) * 0.5)
         if part != nil {
@@ -413,7 +430,24 @@ final class ModelLibrary {
     func model(_ name: String, skin: String) -> Model {
         let key = name + "@" + skin
         if let m = cache[key] { return m }
-        let base = model(name)
+        let made = reskin(model(name), name: name, skin: skin, key: key)
+        cache[key] = made
+        return made
+    }
+
+    /// The model with one of its nodes left out (the marksman rifle's own scope, for the digital one), standing just where
+    /// the whole model does, in a finish as `model(_:skin:)` gives it.
+    func model(_ name: String, skin: String?, without node: String) -> Model {
+        let key = name + "-" + node + (skin.map { "@" + $0 } ?? "")
+        if let m = cache[key] { return m }
+        guard let base = GLTFLoader.load(name: name, device: device, textures: textures, without: node) else { return model(name) }
+        let made = skin.map { reskin(base, name: name, skin: $0, key: key) } ?? base
+        cache[key] = made
+        return made
+    }
+
+    /// `base`, drawn with the pictures in `models/<name>/skins/<skin>` in place of its own wherever there is one.
+    private func reskin(_ base: Model, name: String, skin: String, key: String) -> Model {
         let folder = AssetPath.root.appendingPathComponent("models/\(name)/skins/\(skin)")
         func standIn(for file: URL?) -> URL? {
             guard let file else { return nil }
@@ -442,9 +476,7 @@ final class ModelLibrary {
             remade[ObjectIdentifier(was)] = now
             return Submesh(indexStart: sub.indexStart, indexCount: sub.indexCount, material: now)
         }
-        let made = changed ? Model(name: key, vertexBuffer: base.vertexBuffer, indexBuffer: base.indexBuffer, submeshes: submeshes, bounds: base.bounds) : base
-        cache[key] = made
-        return made
+        return changed ? Model(name: key, vertexBuffer: base.vertexBuffer, indexBuffer: base.indexBuffer, submeshes: submeshes, bounds: base.bounds) : base
     }
 }
 

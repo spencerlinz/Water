@@ -60,8 +60,8 @@ enum NetSelfTest {
             .grenadeThrown(id: 301, owner: 5, pos: float3(1, 2, 3), vel: float3(4, 5, 6), flash: true), .grenadeBlast(id: 301, pos: float3(7, 8, 9), flash: true),
             .blinded(soldier: 6, tenths: 47), .flashEarned(soldier: 2), .underdog(team: 1), .topReached(soldier: 3, stars: 2),
             .career(soldier: 3, reason: CareerReason.capture.rawValue),
-            // Territory: what a player has earned and chosen, every class's level and the work on all six class guns.
-            .progress(soldier: 4, xp: 1234, taken: 6, levels: [0, 4, 1, 2], mods: [1, 2, 3, 4, 5, 600]),
+            // Territory: what a player has earned and chosen, every class's level and the work on all seven class guns.
+            .progress(soldier: 4, xp: 1234, taken: 6, levels: [0, 4, 1, 2], mods: [1, 2, 3, 4, 5, 600, 700]),
             .classChosen(soldier: 5, gun: UInt8(WeaponKind.fal.rawValue), spawn: -1),
             .classChosen(soldier: 6, gun: UInt8(WeaponKind.machineGun.rawValue), spawn: 3),
         ]
@@ -134,10 +134,16 @@ enum NetSelfTest {
             lobby.teamAllowance = 10
             lobby.lastResult = "DEFENDERS WON 3 - 8"
             lobby.lastWinner = 1
-            lobby.players = [.init(name: "A", characterId: "rook", isHost: true, level: 23), .init(name: "B", characterId: "osei", isHost: false, nomination: MapPick.random.code)]
+            lobby.players = [.init(name: "A", characterId: "rook", isHost: true, level: 23, input: 1), .init(name: "B", characterId: "osei", isHost: false, nomination: MapPick.random.code)]
             var lr = ByteReader(lobby.encode())
             check("lobby header", lr.header() == .lobby)
-            check("lobby round trip", LobbyPacket(&lr) == lobby)
+            let back = LobbyPacket(&lr)
+            check("lobby round trip", back == lobby)
+            check("the lobby says what each player plays with", back?.players.map(\.input) == [1, 0])
+            var ir = ByteReader(HelloPacket(name: "A", characterId: "mina", squad: 2, input: 1).encode())
+            _ = ir.header()
+            let pad = HelloPacket(&ir)
+            check("hello says they play on a controller", pad?.input == 1 && pad?.squad == 2)
             var hr = ByteReader(HelloPacket(name: "Sp\u{00E9}ncer", characterId: "mina").encode())
             check("hello header", hr.header() == .hello)
             check("hello keeps non-ASCII names", HelloPacket(&hr)?.name == "Sp\u{00E9}ncer")

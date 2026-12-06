@@ -562,7 +562,11 @@ final class Game {
         let rifle = WeaponDef.teamRifle(s.team)
         let rifleDef = WeaponDef.def(rifle)
         if s.primary == nil {
-            if s.money >= WeaponDef.marksman.price + 1000 && Int.random(in: 0..<10) == 0 {
+            if s.money >= WeaponDef.fifty.price + 1000 && Int.random(in: 0..<40) == 0 {
+                // Rarely the .50, when there is a lot to spend.
+                s.money -= WeaponDef.fifty.price
+                s.give(.fifty)
+            } else if s.money >= WeaponDef.marksman.price + 1000 && Int.random(in: 0..<10) == 0 {
                 s.money -= WeaponDef.marksman.price
                 s.give(.marksman)
             } else if s.money >= WeaponDef.fal.price + Game.armorPrice && Int.random(in: 0..<7) == 0 {
@@ -646,10 +650,10 @@ final class Game {
             return true
         }
         switch item {
-        case 1, 2, 3, 4, 6, 9, 10:
+        case 1, 2, 3, 4, 6, 9, 10, 11:
             // Armor keeps 5, so that the keys people already know don't move; the FAL came later and is 9, the P9 (once
-            // everyone had one free) 10.
-            let kinds: [Int: WeaponKind] = [1: WeaponDef.teamRifle(p.team), 2: .smg, 3: .marksman, 4: .heavyPistol, 6: .machineGun, 9: .fal, 10: .pistol]
+            // everyone had one free) 10, the .50 11.
+            let kinds: [Int: WeaponKind] = [1: WeaponDef.teamRifle(p.team), 2: .smg, 3: .marksman, 4: .heavyPistol, 6: .machineGun, 9: .fal, 10: .pistol, 11: .fifty]
             let k = kinds[item]!
             let d = WeaponDef.def(k)
             let owned = d.isHandgun ? p.hasSidearm && p.sidearm == k : p.primary == k
@@ -1109,6 +1113,12 @@ final class Game {
             return
         }
 
+        // The .50 loads a round at a time, and a pull of the trigger can stop it (`FiftyCal.swift`).
+        if s.reloadT > 0 && held.kind.ownRounds {
+            fiftyReloadStep(s, cmd: cmd, dt: dt)
+            s.triggerHeld = cmd.fire
+            return
+        }
         if s.reloadT > 0 {
             s.reloadT -= dt
             if s.reloadT <= 0 && role != .client {
@@ -1148,7 +1158,8 @@ final class Game {
     }
 
     func startReload(_ s: Soldier) {
-        s.reloadT = s.reloadTime
+        // The .50's is as long as the rounds it will load.
+        s.reloadT = s.weapon.kind.ownRounds ? FiftyCal.reloadTime(s, rounds: FiftyCal.toLoad(s)) : s.reloadTime
         // The scope comes off the eye to work the bolt and load; open sights come back up after the reload.
         if s.weapon.hasScope { s.scoped = false }
         onSound?(.reload(own: s === player))
@@ -1255,7 +1266,7 @@ final class Game {
         }
         s.shotIndex += 1
         s.heat = Swift.min(s.heat + w.heatPerShot, w.heatMax)
-        if w.kind == .marksman { s.scoped = false }
+        if w.kind == .marksman || w.kind == .fifty { s.scoped = false }
         s.anim.fireKick = 1
         s.anim.muzzleFlash = 0.05
 
@@ -1321,6 +1332,13 @@ final class Game {
         case 2: dmg *= 0.75
         default: break
         }
+        // The .50: nobody on foot lives through a hit; the suit and the dead have their own numbers (`FiftyCal.swift`).
+        var fiftyKills = false
+        if w.kind == .fifty {
+            let hit = fiftyHit(on: v, zone: zone, damage: dmg)
+            dmg = hit.damage
+            fiftyKills = hit.kills
+        }
         if mode == .royale && v.kit.downed {
             v.lastHitFrom = s.pos
             v.hurtFlash = 1
@@ -1352,6 +1370,7 @@ final class Game {
             dmg = reduced
         }
         if zone == 0 && w.headshotKills && mode != .royale { dmg = Swift.max(dmg, v.health) }
+        if fiftyKills { dmg = Swift.max(dmg, v.health) }
         if isEnemy(v, s) { s.credit(damage: soaked + Swift.min(dmg, Swift.max(v.health, 0)), headshot: zone == 0) }
         v.health -= dmg
         v.lastHitFrom = s.pos
@@ -1365,7 +1384,8 @@ final class Game {
             onSound?(.hitConfirm(headshot: zone == 0))
         }
         if v.health <= 0 {
-            fall(v, by: s, weapon: w.name, headshot: zone == 0)
+            // A .50 hit kills outright: no knock first, even with squadmates up.
+            if fiftyKills { kill(v, by: s, weapon: w.name, headshot: zone == 0) } else { fall(v, by: s, weapon: w.name, headshot: zone == 0) }
         }
     }
 

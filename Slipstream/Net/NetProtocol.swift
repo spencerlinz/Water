@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 63
+    static let version: UInt8 = 64
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -122,6 +122,8 @@ struct HelloPacket: Equatable {
     var bandanas: UInt8 = 0
     /// The battle royale squad they'd like to be in, from 1; 0 for wherever there's room.
     var squad: UInt8 = 0
+    /// What they'll play with (`InputDevice`): 0 the keyboard and mouse, 1 a controller. For the lobby's list.
+    var input: UInt8 = 0
 
     func encode() -> Data {
         var w = ByteWriter(kind: .hello)
@@ -132,12 +134,15 @@ struct HelloPacket: Equatable {
         for i in 0..<WeaponKind.allCases.count { w.u8(i < skins.count ? skins[i] : 0) }
         w.u8(bandanas)
         w.u8(squad)
+        w.u8(input)
         return w.data
     }
 
-    init(name: String, characterId: String, nomination: UInt8 = 0, level: UInt16 = 1, skins: [UInt8] = [], bandanas: UInt8 = 0, squad: UInt8 = 0) {
+    init(name: String, characterId: String, nomination: UInt8 = 0, level: UInt16 = 1, skins: [UInt8] = [], bandanas: UInt8 = 0, squad: UInt8 = 0,
+         input: UInt8 = 0) {
         self.bandanas = bandanas
         self.squad = squad
+        self.input = input
         self.name = name
         self.characterId = characterId
         self.nomination = nomination
@@ -153,6 +158,7 @@ struct HelloPacket: Equatable {
         skins = Game.cleanSkins((0..<WeaponKind.allCases.count).map { _ in r.u8() })
         bandanas = r.u8()
         squad = r.u8()
+        input = Swift.min(r.u8(), 1)
         // No more bandanas than times at the top.
         if bandanas.nonzeroBitCount > Int(level >> 8) { bandanas = 0 }
         if !r.ok { return nil }
@@ -284,6 +290,8 @@ struct LobbyPacket: Equatable {
         var level: UInt16 = 1
         /// The royale squad they asked for, from 1, or 0 for any.
         var squad: UInt8 = 0
+        /// What they play with (`InputDevice`): 0 the keyboard and mouse, 1 a controller.
+        var input: UInt8 = 0
     }
 
     var hostName = ""
@@ -350,6 +358,7 @@ struct LobbyPacket: Equatable {
             w.u8(p.nomination)
             w.u16(p.level)
             w.u8(p.squad)
+            w.u8(p.input)
         }
         return w.data
     }
@@ -377,8 +386,8 @@ struct LobbyPacket: Equatable {
         nextDetail = r.string()
         let n = Int(r.u8())
         for _ in 0..<n {
-            let name = r.string(), id = r.string(), host = r.bool(), nomination = r.u8(), level = r.u16(), squad = r.u8()
-            players.append(Player(name: name, characterId: id, isHost: host, nomination: nomination, level: level, squad: squad))
+            let name = r.string(), id = r.string(), host = r.bool(), nomination = r.u8(), level = r.u16(), squad = r.u8(), input = Swift.min(r.u8(), 1)
+            players.append(Player(name: name, characterId: id, isHost: host, nomination: nomination, level: level, squad: squad, input: input))
         }
         if !r.ok { return nil }
     }

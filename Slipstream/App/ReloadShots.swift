@@ -7,7 +7,7 @@ import simd
 /// and the gun by itself from the side with its magazine pulled out below it, for checking what of the model is taken
 /// for the magazine.
 enum ReloadShots {
-    static let kinds: [WeaponKind] = [.rifle, .carbine, .smg, .machineGun, .pistol, .heavyPistol, .marksman, .fal]
+    static let kinds: [WeaponKind] = [.rifle, .carbine, .smg, .machineGun, .pistol, .heavyPistol, .marksman, .fal, .fifty]
 
     static func run(directory: String) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
@@ -60,8 +60,16 @@ enum ReloadShots {
             me.reloadT = 0
             settle(40)
             var files: [String] = []
+            // The .50 loads five, a round at a time (`FiftyReload`): the bolt opened (the hand to its knob, turned up,
+            // drawn back), the first round (the hand down for it, up with it, pressing it in), the bolt closed (run
+            // home, turned down, the hand back). Its own times, from the end of the reload.
+            let fifty = FiftyCal.timing(me)
+            let fiftyTimes: [Float] = [0.2, 0.45, 0.75].map { fifty.close + 5 * fifty.round + fifty.open * (1 - $0) }
+                + [0.15, 0.5, 0.8].map { fifty.close + 5 * fifty.round - $0 * fifty.round }
+                + [0.3, 0.65, 0.9].map { fifty.close * (1 - $0) }
+            if kind == .fifty { me.mag[0] = 0 }
             for (i, t) in moments.enumerated() {
-                me.reloadT = me.reloadTime * (1 - t)
+                me.reloadT = kind == .fifty ? fiftyTimes[i] : me.reloadTime * (1 - t)
                 settle(3)
                 files.append(save(String(format: "%@_fp_%02d", "\(kind)", i), width: 960, height: 540))
             }
@@ -70,7 +78,7 @@ enum ReloadShots {
 
             // The gun by itself, side on, its magazine drawn 12 cm under where it sits.
             let model = presenter.weaponModel(kind, skin: 0)
-            if let parts = kind == .marksman ? presenter.boltParts(model, w) : presenter.magazineParts(model, w) {
+            if let parts = kind == .fifty ? presenter.fiftyParts(model).map({ (body: $0.body, magazine: $0.bolt) }) : kind == .marksman ? presenter.boltParts(model, w) : presenter.magazineParts(model, w) {
                 let place = float4x4(translation: at + float3(0, 1.4, -2)) * float4x4(rotationY: .pi / 2) * w.align
                 frame.items.removeAll()
                 frame.vmItems.removeAll()

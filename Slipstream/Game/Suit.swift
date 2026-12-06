@@ -266,7 +266,7 @@ extension Game {
     /// full). On the host.
     func wearSuit(_ s: Soldier, guns: SuitGuns = SuitGuns()) {
         if let old = s.primary {
-            if let r = royale { r.addLoot(LootItem(type: .gun, gun: old, pos: s.pos + float3(0.4, 0.05, 0))) }
+            if let r = royale { r.addLoot(LootItem(type: .gun, gun: old, count: s.gunLootCount(slot: 0), pos: s.pos + float3(0.4, 0.05, 0))) }
             s.remove(slot: 0)
         }
         if let old = s.launcher {

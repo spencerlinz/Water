@@ -305,9 +305,9 @@ enum NetRoyaleTest {
               "\(zip(hr.loot, cr.loot).filter { $0.mods != $1.mods }.count) differ")
         // A sample is behind when any one of thousands of items has changed and not yet arrived: with an item on every
         // floor of every building, that's often. What matters is that it's only ever a few, briefly: the average. At
-        // worst a whole squad's kits spill at once, up to 13 items each (four ammo types, four heals, a plate, frags,
-        // two guns and the cash: `dropKit`), so three of them and a few more in flight.
-        check("and rarely lags", worstBehind <= 3 * 13 + 5 && Double(itemsBehind) / Double(Swift.max(lootSamples, 1)) < 1.5,
+        // worst a whole squad's kits spill at once, each a death box of up to 14 items (the box, two kinds of rounds,
+        // four heals, a plate, frags, two guns and the cash: `dropKit`), so three of them and a few more in flight.
+        check("and rarely lags", worstBehind <= 3 * 14 + 5 && Double(itemsBehind) / Double(Swift.max(lootSamples, 1)) < 1.5,
               String(format: "%d of %d samples had something in flight; %.2f items behind on average, %d at worst", lootMismatch, lootSamples,
                      Double(itemsBehind) / Double(Swift.max(lootSamples, 1)), worstBehind))
         let meanRing = ringSamples > 0 ? ringError / Float(ringSamples) : 99
@@ -315,7 +315,12 @@ enum NetRoyaleTest {
         let kitsSame = zip(hostGame.soldiers, clientGame.soldiers).allSatisfy {
             $0.kit.ammo == $1.kit.ammo && $0.kit.consumables == $1.kit.consumables && $0.kit.plate == $1.kit.plate && $0.alive == $1.alive && $0.kit.placement == $1.kit.placement
         }
-        check("everyone's kit and placing agree", kitsSame)
+        let kitDiffer = zip(hostGame.soldiers, clientGame.soldiers).filter {
+            $0.kit.ammo != $1.kit.ammo || $0.kit.consumables != $1.kit.consumables || $0.kit.plate != $1.kit.plate || $0.alive != $1.alive || $0.kit.placement != $1.kit.placement
+        }.prefix(3).map { h, c in
+            "\(h.name)\(h.npc ? " (npc)" : ""): ammo \(h.kit.ammo)/\(c.kit.ammo) heals \(h.kit.consumables)/\(c.kit.consumables) plate \(h.kit.plate)/\(c.kit.plate) alive \(h.alive)/\(c.alive) placed \(h.kit.placement)/\(c.kit.placement)"
+        }
+        check("everyone's kit and placing agree", kitsSame, kitDiffer.joined(separator: "; "))
         // Who wiped out whom, from the kill events alone: the dead follow it from squad to squad, with no free camera.
         check("the client knows which squad wiped out which, as the host does", !hr.wipedBy.isEmpty && cr.wipedBy == hr.wipedBy,
               "\(hr.wipedBy.count) squads on the host, \(cr.wipedBy.count) on the client, \(hr.wipedBy.filter { cr.wipedBy[$0.key] != $0.value }.count) differ")

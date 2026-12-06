@@ -1,0 +1,147 @@
+{
+ "ammo_heavy": {
+  "w": 384,
+  "h": 345,
+  "tint": false
+ },
+ "ammo_light": {
+  "w": 349,
+  "h": 384,
+  "tint": false
+ },
+ "ammo_marksman": {
+  "w": 235,
+  "h": 384,
+  "tint": false
+ },
+ "cash": {
+  "w": 384,
+  "h": 292,
+  "tint": false
+ },
+ "death_box": {
+  "w": 384,
+  "h": 288,
+  "tint": false
+ },
+ "dog_tag": {
+  "w": 155,
+  "h": 384,
+  "tint": false
+ },
+ "flashbang": {
+  "w": 170,
+  "h": 384,
+  "tint": false
+ },
+ "frag": {
+  "w": 217,
+  "h": 384,
+  "tint": false
+ },
+ "gun_carbine": {
+  "w": 384,
+  "h": 111,
+  "tint": false
+ },
+ "gun_fal": {
+  "w": 384,
+  "h": 71,
+  "tint": false
+ },
+ "gun_grenade_launcher": {
+  "w": 384,
+  "h": 116,
+  "tint": false
+ },
+ "gun_heavy_pistol": {
+  "w": 384,
+  "h": 199,
+  "tint": false
+ },
+ "gun_machine_gun": {
+  "w": 384,
+  "h": 116,
+  "tint": false
+ },
+ "gun_marksman": {
+  "w": 384,
+  "h": 88,
+  "tint": false
+ },
+ "gun_pistol": {
+  "w": 384,
+  "h": 249,
+  "tint": false
+ },
+ "gun_rifle": {
+  "w": 384,
+  "h": 110,
+  "tint": false
+ },
+ "gun_rocket_launcher": {
+  "w": 384,
+  "h": 114,
+  "tint": false
+ },
+ "gun_smg": {
+  "w": 384,
+  "h": 127,
+  "tint": false
+ },
+ "knife": {
+  "w": 384,
+  "h": 85,
+  "tint": false
+ },
+ "med_pack": {
+  "w": 384,
+  "h": 335,
+  "tint": false
+ },
+ "mobile_station": {
+  "w": 365,
+  "h": 384,
+  "tint": false
+ },
+ "patch_kit": {
+  "w": 384,
+  "h": 286,
+  "tint": false
+ },
+ "plate_1": {
+  "w": 303,
+  "h": 384,
+  "tint": false
+ },
+ "plate_2": {
+  "w": 338,
+  "h": 384,
+  "tint": false
+ },
+ "plate_3": {
+  "w": 295,
+  "h": 384,
+  "tint": false
+ },
+ "rockets": {
+  "w": 267,
+  "h": 384,
+  "tint": false
+ },
+ "shield_cell": {
+  "w": 384,
+  "h": 118,
+  "tint": false
+ },
+ "shield_pack": {
+  "w": 252,
+  "h": 384,
+  "tint": false
+ },
+ "smoke": {
+  "w": 124,
+  "h": 384,
+  "tint": false
+ }
+}

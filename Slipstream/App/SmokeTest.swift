@@ -316,23 +316,35 @@ enum SmokeTest {
             me.money = 2000
             let row = g.royaleShop(for: me).first { $0.item == .smoke }
             check("the buy station sells them: code 56, $250", row != nil && row!.available && row!.code == 56 && row!.price == 250)
-            check("two can be carried", g.buy(RoyaleShopItem.smoke.rawValue) && g.buy(RoyaleShopItem.smoke.rawValue) && !g.buy(RoyaleShopItem.smoke.rawValue)
-                  && me.smokes == Royale.smokeCarry && me.money == 1500, "\(me.smokes), $\(me.money)")
-            // Walked over with two, a pile stays where it is; with one, one is taken.
+            // In the inventory: one to a space (`Inventory.swift`).
+            me.kit.bag.clear()
+            check("one is bought into a space of the inventory", g.buy(RoyaleShopItem.smoke.rawValue) && me.smokes == 1 && me.kit.bag.used == 1
+                  && me.money == 1750, "\(me.smokes), \(me.kit.bag.used) spaces, $\(me.money)")
+            check("a second takes a second space", g.buy(RoyaleShopItem.smoke.rawValue) && me.smokes == 2 && me.kit.bag.used == 2, "\(me.kit.bag.used) spaces")
+            while me.kit.bag.free > 0 { _ = me.kit.bag.add(.medpack, 2) }
+            let fullRow = g.royaleShop(for: me).first { $0.item == .smoke }
+            check("with the inventory full, the station won't sell one", fullRow?.available == false && !g.buy(RoyaleShopItem.smoke.rawValue)
+                  && me.smokes == 2 && me.money == 1500, "\(me.smokes), $\(me.money)")
+            // Walked over: taken while there's room, left lying with none.
             r.addLoot(LootItem(type: .smoke, count: 2, pos: me.pos + float3(0, 0.05, 0)))
             let pile = r.loot.count - 1
             g.royaleAfter(me, before: me.reserve)
-            check("walked over with two already, a pile is left", !r.loot[pile].taken && r.loot[pile].count == 2 && me.smokes == 2)
-            me.smokes = 1
+            check("full, walked over, a pile is left", !r.loot[pile].taken && r.loot[pile].count == 2 && me.smokes == 2)
+            me.kit.bag.clear()
+            _ = me.kit.bag.add(.medpack, 2 * (Bag.spaces - 1))
             g.royaleAfter(me, before: me.reserve)
-            check("with room for one, one is taken", me.smokes == 2 && r.loot[pile].count == 1 && !r.loot[pile].taken)
-            // Someone killed with smokes leaves them.
+            check("with one space free, one is taken and one left", me.smokes == 1 && r.loot[pile].count == 1 && !r.loot[pile].taken,
+                  "\(me.smokes) carried, \(r.loot[pile].count) left")
+            me.kit.bag.clear()
+            g.royaleAfter(me, before: me.reserve)
+            check("with room, the rest is taken", me.smokes == 1 && r.loot[pile].taken, "\(me.smokes) carried, \(r.loot[pile].count) left")
+            // Someone killed with smokes leaves them, in the death box.
             let other = g.soldiers.first { !$0.isPlayer && $0.squad != me.squad }!
             other.alive = true
             other.smokes = 2
             let before = r.loot.count
             g.kill(other, by: me, weapon: "test", headshot: false)
-            check("someone killed with smokes leaves them", r.loot[before...].contains { $0.type == .smoke && $0.count == 2 })
+            check("someone killed with smokes leaves them, in the death box", r.loot[before...].contains { $0.type == .smoke && $0.count == 2 && $0.box >= 0 })
 
             // A bot hurt in a fight, getting out of it, throws one between itself and them; and one going to a squadmate
             // the enemy can see, between them.
@@ -430,10 +442,10 @@ enum SmokeTest {
             bot.smokes = 0
             check("and without one, nothing", !decide(engaged: false).thrown)
             mate.kit.downed = false
-            // Bots value smokes lying about, and buy one at a station with money to spare.
-            bot.smokes = 0
-            check("a bot without a smoke wants one off the floor", b.lootValue(LootItem(type: .smoke, count: 1, pos: bot.pos), g) > 1
-                  && { bot.smokes = 2; return b.lootValue(LootItem(type: .smoke, count: 1, pos: bot.pos), g) == 0 }())
+            // Bots value smokes lying about, while they have none and room to spare.
+            bot.kit.bag.clear()
+            check("a bot without a smoke wants one off the floor", b.lootValue(LootItem(type: .smoke, count: 1, pos: bot.pos), g) > 0
+                  && { bot.smokes = 1; return b.lootValue(LootItem(type: .smoke, count: 1, pos: bot.pos), g) == 0 }())
         }
 
         // Bots in a 5v5 match buy smokes and throw them -------------------------------------------------------------

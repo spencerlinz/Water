@@ -978,6 +978,8 @@ final class Game {
                     return
                 }
             }
+            // Something done in the inventory screen (on the host: a client hears of it in the snapshot).
+            if let a = cmd.inv, role != .client { inventoryAction(a, by: s) }
             let before = royaleBefore(s, cmd: &cmd, dt: dt)
             if s.kit.downed {
                 downedCommand(&cmd)

@@ -532,6 +532,8 @@ struct UserCmd {
     var smoke = false
     /// Royale: start using a heal (a `Consumable` raw value).
     var heal: Int? = nil
+    /// Royale: something done in the inventory screen, or a slot's pick changed (`Inventory.swift`). The host does it.
+    var inv: InvAction? = nil
     /// In the anti-mech suit: fire the grapple, or let go of it (the swap key, pressed). See `SuitMovement.swift`.
     var grapple = false
     /// A ping, or taking one down (`Comms.swift`).
@@ -708,17 +710,31 @@ final class Soldier {
     /// Seconds since they died, and whether a wave of the returning dead went without them: see `Game.deathWatch`.
     var deadFor: Float = 0
     var missedWave = false
-    var grenades = 0
+    /// Frag grenades carried: in the inventory's spaces (`Inventory.swift`), in every mode.
+    var grenades: Int {
+        get { kit.bag.count(.frag) }
+        set { kit.bag.set(.frag, newValue) }
+    }
     /// A grenade taken in hand to throw with the trigger, like a gun: 0 none, else its `GrenadeKind` (1 a frag, 2 a
     /// flashbang, 3 a smoke).
     var grenadeInHand: UInt8 = 0
-    /// Flashbangs carried, and whether the grenade leaving the hand just now is one.
-    var flashbangs = 0
+    /// Flashbangs carried, likewise, and whether the grenade leaving the hand just now is one.
+    var flashbangs: Int {
+        get { kit.bag.count(.flash) }
+        set { kit.bag.set(.flash, newValue) }
+    }
     var throwingFlash: Bool { throwing == .flash }
-    /// Smoke grenades carried (`Smoke.swift`).
-    var smokes = 0
+    /// Smoke grenades carried, likewise (`Smoke.swift`).
+    var smokes: Int {
+        get { kit.bag.count(.smoke) }
+        set { kit.bag.set(.smoke, newValue) }
+    }
     /// What the grenade leaving the hand just now is.
     var throwing = GrenadeKind.frag
+    /// Royale: the heal picked for the healing slot and the explosive for the explosive slot (`Inventory.swift`): what
+    /// the heal key uses and the explosive key throws, takes in hand or plants. Each falls back to another they carry.
+    var healPick = Consumable.patch
+    var explosivePick = Explosive.frag
     /// Seconds of blindness and of deafness left, from a flashbang.
     var blind: Float = 0
     var deaf: Float = 0

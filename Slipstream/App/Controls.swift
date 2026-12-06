@@ -20,12 +20,13 @@ enum GameAction: String, CaseIterable, Codable {
     /// A smoke grenade taken in hand, and one thrown at once (`Smoke.swift`). The flashbang's key throws one too when
     /// there is no flashbang, and the frag's when there is neither.
     case smokeSlot, smoke
-    /// The inventory (a battle royale's and zombie mode's). Until it has a screen of its own it does what Buy does:
-    /// the shop at a station, the mobile station planted, the buy menu or class list in a team match.
+    /// The inventory (a battle royale's, Mech Royale's and zombie mode's: `InventoryScreen`). In a team match it does
+    /// what Buy does.
     case inventory
     /// The selected heal used, and the next heal chosen (a royale's and zombie mode's).
     case healUse, healCycle
-    /// The explosive slot: a tap takes it in hand (frag, then flashbang, then smoke); held, a wheel to choose from.
+    /// The explosive slot: a tap uses the one selected (frag, flashbang or smoke); held, a wheel to choose from
+    /// (`ExplosiveInput`).
     case explosive
 
     var title: String {

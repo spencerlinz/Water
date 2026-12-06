@@ -20,6 +20,12 @@ final class HUD {
     var inputName: (GameAction) -> String = { _ in "?" }
     /// Whether a controller is what's being played with (for prompts that use different inputs on one).
     var usingController: () -> Bool = { false }
+    /// The explosive slot's wheel, drawn while it is held open (`ExplosiveInput`, `HUDInventory.swift`).
+    weak var explosiveInput: ExplosiveInput?
+    /// The inventory screen is open over the match: the prompts in the world are left off under it.
+    var inventoryOpen = false
+    /// A short line over the inventory's slots, for a moment (`notice`).
+    var slotNotice: (text: String, age: Float)?
     /// Highlights a row in the buy menu when it is being driven by a controller; nil with a keyboard.
     var spectate = SpectateStatus()
     /// The picture of a character's portrait, for the cards between rounds.
@@ -229,6 +235,7 @@ final class HUD {
 
         drawTopBar(ui)
         drawCommsOver(ui, dt: dt, cameraYaw: cameraYaw)
+        if p.alive { drawExplosiveWheel(ui, p) }
         drawRadar(ui)
         drawKillFeed(ui)
         drawBanner(ui)

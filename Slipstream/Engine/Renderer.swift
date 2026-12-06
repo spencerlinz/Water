@@ -155,7 +155,7 @@ final class Renderer {
     private var skyTexture: MTLTexture
 
     private var pScene, pSkin, pSkinDQ, pSky, pParticle, pShadow, pShadowSkin, pShadowSkinDQ: MTLRenderPipelineState!
-    private var pSSAO, pSSAOBlur, pBloomDown, pBloomUp, pComposite, pFXAA, pUI, pUIImage: MTLRenderPipelineState!
+    private var pSSAO, pSSAOBlur, pBloomDown, pBloomUp, pComposite, pFXAA, pUI, pUIImage, pUIIcon: MTLRenderPipelineState!
     /// The people a digital sight picks out, drawn again into `sightMask` (`drawSightMarks`).
     private var pSightMark, pSightMarkDQ: MTLRenderPipelineState!
     /// Smoke grenades' clouds, ray-marched over the scene (`Shaders/Smoke.msl`), and the cube of noise they billow by,
@@ -252,6 +252,7 @@ final class Renderer {
             ring.append(device.makeBuffer(length: ringSize, options: .storageModeShared)!)
         }
         guard buildPipelines() else { return nil }
+        Icons.load(device: device)
     }
 
     private func buildPipelines() -> Bool {
@@ -340,6 +341,7 @@ final class Renderer {
         pFXAA = make("fullscreen_vs", "fxaa_fs", color: .bgra8Unorm, depth: false)
         pUI = make("ui_vs", "ui_fs", color: .bgra8Unorm, depth: false, blend: true)
         pUIImage = make("ui_vs", "ui_image_fs", color: .bgra8Unorm, depth: false, blend: true)
+        pUIIcon = make("ui_vs", "ui_icon_fs", color: .bgra8Unorm, depth: false, blend: true)
         pSightMark = make("skin_vs", "sight_mark_fs", color: .rg8Unorm, depth: false)
         pSightMarkDQ = make("skin_dq_vs", "sight_mark_fs", color: .rg8Unorm, depth: false)
         // Smoke: at half size, premultiplied, and the same into how much of each pixel it hides. No depth attachment:
@@ -364,7 +366,7 @@ final class Renderer {
             pSmokeApply = make("fullscreen_vs", "smoke_apply_fs", color: .rgba16Float, depth: true, blend: true)
             if pSmoke == nil || pSmokeNoise == nil || pSmokeApply == nil { print("Smoke pipelines failed: smoke is not drawn") }
         }
-        return pUIImage != nil && pSightMark != nil && pSightMarkDQ != nil && pScene != nil && pSkin != nil && pSkinDQ != nil && pShadowSkinDQ != nil && pSky != nil && pParticle != nil && pShadow != nil && pShadowSkin != nil
+        return pUIImage != nil && pUIIcon != nil && pSightMark != nil && pSightMarkDQ != nil && pScene != nil && pSkin != nil && pSkinDQ != nil && pShadowSkinDQ != nil && pSky != nil && pParticle != nil && pShadow != nil && pShadowSkin != nil
             && pSSAO != nil && pSSAOBlur != nil && pBloomDown != nil && pBloomUp != nil && pComposite != nil && pFXAA != nil && pUI != nil
     }
 
@@ -1404,7 +1406,7 @@ final class Renderer {
                 }
                 for run in ui.imageRuns {
                     drawGlyphs(upTo: run.start)
-                    e.setRenderPipelineState(pUIImage)
+                    e.setRenderPipelineState(run.icon ? pUIIcon : pUIImage)
                     e.setFragmentTexture(run.texture, index: 0)
                     e.drawPrimitives(type: .triangle, vertexStart: run.start, vertexCount: run.count)
                     drawn = run.start + run.count

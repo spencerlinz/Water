@@ -1021,6 +1021,13 @@ fragment float4 ui_image_fs(UIOut in [[stage_in]], texture2d<float> image [[text
     return float4(rgb, 1.0) * saturate(c.a) * in.color.a;
 }
 
+// An icon (`Icons`): display colours already multiplied by coverage, times the tint (a mask is white, so it takes the
+// tint's colour).
+fragment float4 ui_icon_fs(UIOut in [[stage_in]], texture2d<float> image [[texture(0)]]) {
+    float4 c = image.sample(linearClamp, in.uv);
+    return float4(c.rgb * in.color.rgb, c.a) * in.color.a;
+}
+
 // ============================================================ streamed world (the big map)
 
 // Light for the big map's surfaces: the sun with its shadow, the sky and a little reflection, then the haze.

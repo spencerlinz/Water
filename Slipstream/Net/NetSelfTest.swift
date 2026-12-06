@@ -37,8 +37,9 @@ enum NetSelfTest {
             s.mag1 = 12
             s.reserve0 = 90
             s.reserve1 = 48
-            s.flashbangs = UInt8(i % 3)
-            s.smokes = UInt8((i + 1) % 3)
+            // A full inventory on some, an empty one on others (`Bag`).
+            s.bag = (0..<(i % 2 == 0 ? Bag.spaces : i % 3)).map { BagStack(item: BagItem.allCases[$0 % BagItem.allCases.count], count: 1 + $0 % 4) }
+            s.picks = UInt8(i % 4) | UInt8(i % 6) << 2
             s.reloadT = 0.5
             return s
         }

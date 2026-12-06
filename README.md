@@ -426,18 +426,19 @@ the FAL it clamps to the sniper scope's side mount (`optic_sniper_digital`); on 
 (`optic_marksman_digital`). Both are built by `Tools/build_fal.py`. `--digital-shots <dir> --scope` sets each beside
 the gun's usual scope.
 
-**Smoke grenades** (`Smoke.swift`, `Shaders/Smoke.msl`): an olive can, thrown like the frag and the flashbang (6 takes one
-in hand, the side mouse button throws one at once; in a royale 4 pressed again, or X with no flashbang). It lands, pops
-and hisses, and in a second and a half pours out a cloud five or six metres across that sits on the ground, stays on its
-own side of a wall and under a ceiling, drifts a little, holds for about thirteen seconds and thins away by twenty.
-Nobody sees through it, either way: players, bots (`World.canSee`), aim assist and pings all count it as solid, but
-bullets and blasts go through. A digital sight still picks out whoever is in it or behind it, in its screen, over the
-smoke. It is $400 in a 5v5 match (one carried) and $250 at a royale's buy station (two), lies about with the supplies
-and drops from the fallen; bots buy them and throw one to cover a revive or to break off a fight they are losing (with
-a softer arc than a frag's, so it lands where it is thrown). Online the throw and the cloud go to everyone (protocol 65).
-The cloud is ray-marched at half the picture's size through the same shape the game judges sight by, heaped and frayed
-with noise that rolls up out of it, lit by the sun and sky through itself, by the map's lamps, torches and muzzle
-flashes near it, and hazed like everything else. `--smoke-test` checks it all; `--smoke-shots <dir>` shows it.
+**Smoke grenades** (`Smoke.swift`, `Shaders/Smoke.msl`): an olive can, thrown like the frag and the flashbang (6 takes
+one in hand, the side mouse button throws one at once; in a royale the explosive slot, 4 pressed again, or X with no
+flashbang). It lands, pops and hisses, and in a second and a half pours out a cloud five or six metres across that sits
+on the ground, stays on its own side of a wall and under a ceiling, drifts a little, holds for about thirteen seconds
+and thins away by twenty. Nobody sees through it, either way: players, bots (`World.canSee`), aim assist and pings all
+count it as solid, but bullets and blasts go through. A digital sight still picks out whoever is in it or behind it, in
+its screen, over the smoke. It is $400 in a 5v5 match (one carried) and $250 at a royale's buy station (one to an
+inventory space), lies about with the supplies and drops from the fallen; bots buy them and throw one to cover a revive
+or to break off a fight they are losing (with a softer arc than a frag's, so it lands where it is thrown). Online the
+throw and the cloud go to everyone (protocol 66). The cloud is ray-marched at half the picture's size through the same
+shape the game judges sight by, heaped and frayed with noise that rolls up out of it, lit by the sun and sky through
+itself, by the map's lamps, torches and muzzle flashes near it, and hazed like everything else. `--smoke-test` checks it
+all; `--smoke-shots <dir>` shows it.
 
 What scatters the rounds around the sights is small aimed: the M249 SAW, which used to spread up to 1.6 degrees through
 a long burst (its rounds visibly missing where it was pointed), now stays within about half a degree; what moves is

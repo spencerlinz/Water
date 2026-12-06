@@ -806,7 +806,46 @@ enum FeatureTest {
             // The scope: the FAL's own, on nothing else, and nothing else on the FAL.
             check("the sniper scope is sight 5, 6x, and fits the FAL alone", Sight.sniper.rawValue == 5 && Sight.sniper.magnification == 6
                   && WeaponKind.allCases.filter { Sight.sniper.fits(WeaponDef.def($0)) } == [.fal])
-            check("the FAL takes its scope and the 2x and 3x red dots, nothing else", Sight.allCases.filter { $0.fits(fal) } == [.iron, .redDot2x, .redDot3x, .sniper])
+            check("the FAL takes its scope, the digital scope and the 2x and 3x red dots, nothing else",
+                  Sight.allCases.filter { $0.fits(fal) } == [.iron, .redDot2x, .redDot3x, .sniper, .digitalScope])
+            // The digital scope: the sniper scope's 6x with the digital sight's screen, on the FAL's side mount or in place
+            // of the marksman rifle's own scope.
+            do {
+                let marksman = WeaponDef.marksman
+                check("the digital scope is sight 7, a 6x scope, and fits the FAL and the marksman rifle alone",
+                      Sight.digitalScope.rawValue == 7 && Sight.digitalScope.magnification == 6 && Sight.digitalScope.isScope
+                      && Set(WeaponKind.allCases.filter { Sight.digitalScope.fits(WeaponDef.def($0)) }) == [.fal, .marksman])
+                check("it costs $1500 on either, over the sniper scope", Sight.digitalScope.price(on: fal) == 1500
+                      && Sight.digitalScope.price(on: marksman) == 1500 && Sight.sniper.price(on: fal) < 1500)
+                check("the marksman rifle keeps its own scope or takes the digital one, nothing else",
+                      Sight.allCases.filter { $0.fits(marksman) } == [.iron, .digitalScope] && Sight.iron.title(on: marksman) == "ITS OWN SCOPE")
+                let scoped = fal.aim(with: .sniper), digital = fal.aim(with: .digitalScope)
+                check("on the FAL it aims as the sniper scope does, from its own eyepiece, a moment slower up",
+                      digital.zoom == scoped.zoom && digital.spread == scoped.spread && digital.heat == scoped.heat && digital.walk == scoped.walk
+                      && digital.eyeRelief == scoped.eyeRelief && digital.sight == WeaponDef.falDigitalScopeEye && digital.time > scoped.time,
+                      "\(digital.time) against \(scoped.time)")
+                let own = marksman.aim, screen = marksman.aim(with: .digitalScope)
+                check("on the marksman rifle it aims as the rifle's own scope, a moment slower up", screen.spread == own.spread
+                      && screen.sight == own.sight && screen.zoom == own.zoom && abs(screen.time - own.time - 0.03) < 1e-6)
+                check("each gun has its own model of it, in the game's files, where the builder put it",
+                      Sight.digitalScope.optic(on: fal)?.model == "optic_sniper_digital" && Sight.digitalScope.optic(on: marksman)?.model == "optic_marksman_digital"
+                      && ["optic_sniper_digital", "optic_marksman_digital"].allSatisfy {
+                          FileManager.default.fileExists(atPath: AssetPath.root.appendingPathComponent("models/\($0)/\($0).gltf").path)
+                      }
+                      && fal.opticMount(for: .digitalScope) == WeaponDef.falDigitalScopeMount && marksman.opticMount(for: .digitalScope) == WeaponDef.marksmanDigitalScopeMount)
+                let sniper = Soldier(id: 990, name: "Scope", team: .attackers, isPlayer: false)
+                sniper.give(.marksman)
+                sniper.mods[0].sight = .digitalScope
+                sniper.scoped = true
+                sniper.adsT = 0
+                check("on the marksman rifle its picture comes up at once, as the rifle's own does", sniper.throughScope && sniper.sight == .digitalScope)
+                var m = GunMods()
+                m.sight = .digitalScope
+                m.magazine = 3
+                m.barrel = 2
+                m.stock = 3
+                check("and it packs into a gun's sixteen bits and back with the rest of the work", GunMods(packed: m.packed) == m)
+            }
             let scope = Game.modCode(slot: 0, part: .sight, value: Int(Sight.sniper.rawValue))
             p.money = 5000
             check("the gunsmith fits it in the buy zone, for its price", g.buy(scope) && p.mods[0].sight == .sniper && p.sight == .sniper && p.money == 5000 - Sight.sniper.price(on: fal),
@@ -876,6 +915,10 @@ enum FeatureTest {
             check("with a FAL it is: code 51, $1200", row != nil && row!.available && row!.code == 51 && row!.price == Sight.sniper.price(on: WeaponDef.fal))
             check("bought, it goes on the FAL", g.buy(RoyaleShopItem.falScope.rawValue) && p.mods[0].sight == .sniper && p.money == 5000 - 1200, "$\(p.money)")
             check("and isn't sold twice", !g.buy(RoyaleShopItem.falScope.rawValue) && p.money == 3800 && g.royaleShop(for: p).first { $0.item == .falScope }?.available == false)
+            p.mods[0].sight = .digitalScope
+            check("nor over the digital scope", !g.buy(RoyaleShopItem.falScope.rawValue) && p.mods[0].sight == .digitalScope && p.money == 3800
+                  && g.royaleShop(for: p).first { $0.item == .falScope }?.available == false)
+            p.mods[0].sight = .sniper
             // Swapped for another gun off the floor, the scoped FAL goes down scoped, and comes back up scoped.
             let feet = p.pos + float3(0, 0.05, 0)
             r.addLoot(LootItem(type: .gun, gun: .carbine, pos: feet))

@@ -268,11 +268,12 @@ extension Game {
         add(.medpack, "MED PACK", 300, "Full health. Carry 2.", s.kit.consumables[Consumable.medpack.rawValue] < Consumable.medpack.carryMax)
         add(.battery, "SHIELD BATTERY", 350, "Full shield. Carry 2.", s.kit.consumables[Consumable.battery.rawValue] < Consumable.battery.carryMax)
         add(.frag, "FRAG GRENADE", 200, "Carry \(Royale.fragCarry).", s.grenades < Royale.fragCarry)
-        // Carrying a FAL: its scope.
+        // Carrying a FAL: its scope (not over the digital scope, which is as strong and dearer).
         if !s.kit.suit, s.primary == .fal {
-            let fitted = s.mods[0].sight == .sniper
+            let fitted = s.mods[0].sight.isScope
             add(.falScope, "FAL SNIPER SCOPE", Sight.sniper.price(on: .fal),
-                fitted ? "Your FAL has it." : "6x on a side mount, for your FAL. Goes where the gun goes.", !fitted)
+                fitted ? (s.mods[0].sight == .sniper ? "Your FAL has it." : "Your FAL has a digital scope.")
+                    : "6x on a side mount, for your FAL. Goes where the gun goes.", !fitted)
         }
         // In the suit its own guns are all there is: no gun in hand to buy for.
         let gun: WeaponKind? = s.kit.suit ? nil : s.ammoGun
@@ -375,7 +376,7 @@ extension Game {
         case .rockets:
             s.kit.ammo[AmmoType.rocket.rawValue] = Swift.min(AmmoType.rocket.carryMax, s.kit.ammo[AmmoType.rocket.rawValue] + 2)
         case .falScope:
-            guard s.primary == .fal, s.mods[0].sight != .sniper else { return false }
+            guard s.primary == .fal, !s.mods[0].sight.isScope else { return false }
             var m = s.mods[0]
             m.sight = .sniper
             fitMods(s, slot: 0, m)

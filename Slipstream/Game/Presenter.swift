@@ -1486,7 +1486,7 @@ final class Presenter {
 
     /// The sight fitted to a gun, drawn on it: `weapon` is the gun's weapon space (before `align`).
     func opticItem(_ w: WeaponDef, _ mods: GunMods, at weapon: float4x4, baked: float4) -> DrawItem? {
-        guard mods.sight != .iron, mods.sight.fits(w), let mount = w.opticMount(for: mods.sight), let optic = mods.sight.optic(handgun: w.isHandgun) else { return nil }
+        guard mods.sight != .iron, mods.sight.fits(w), let mount = w.opticMount(for: mods.sight), let optic = mods.sight.optic(on: w) else { return nil }
         let model: Model
         if let m = opticModels[optic.model] {
             model = m
@@ -1503,9 +1503,14 @@ final class Presenter {
     /// slide, ahead of the sight or behind it); the shape is otherwise the same, the same buffer of points drawn with
     /// fewer triangles.
     func fitted(_ model: Model, _ w: WeaponDef, _ mods: GunMods) -> Model {
-        // The FAL's scope stands on its mount well clear of the iron sights, which stay as they are; under a red dot on
+        // The marksman rifle's own scope comes off for the digital one: the model without its scope, in the same finish.
+        if w.hasScope, mods.sight == .digitalScope, mods.sight.fits(w) {
+            let skin = model.name.split(separator: "@", maxSplits: 1).dropFirst().first.map(String.init)
+            return renderer.models.model(w.model, skin: skin, without: "_scope")
+        }
+        // The FAL's scopes stand on their mount well clear of the iron sights, which stay as they are; under a red dot on
         // its dust cover they fold away like any other gun's.
-        guard mods.sight != .iron, !mods.sight.isScope, mods.sight.fits(w), let mount = w.opticMount(for: mods.sight), mods.sight.optic(handgun: w.isHandgun) != nil else { return model }
+        guard mods.sight != .iron, !mods.sight.isScope, mods.sight.fits(w), let mount = w.opticMount(for: mods.sight), mods.sight.optic(on: w) != nil else { return model }
         let key = ObjectIdentifier(model)
         if let made = foldedIrons[key] { return made }
         let count = model.vertexBuffer.length / MemoryLayout<Vertex>.stride
@@ -1609,7 +1614,7 @@ final class Presenter {
         let w = WeaponDef.def(kind)
         switch part {
         case .sight:
-            if let m = w.opticMount(for: mods.sight), let o = mods.sight.optic(handgun: w.isHandgun) { return m + float3(0, o.height, 0) }
+            if let m = w.opticMount(for: mods.sight), let o = mods.sight.optic(on: w) { return m + float3(0, o.height, 0) }
             return w.opticMount.map { $0 + float3(0, 0.012, 0) } ?? w.aim.sight
         case .barrel:
             return float3(w.support.x + (w.muzzle.x - w.support.x) * 0.55, w.muzzle.y, 0)
@@ -2420,6 +2425,11 @@ final class Presenter {
         // First-person weapon --------------------------------------------------------------
         if firstPerson, showViewModel, let v = viewer {
             addViewModel(f, soldier: v, dt: dt)
+        }
+        // Through a digital scope its screen is the whole view: the renderer picks out the people in it.
+        if firstPerson, let v = viewer, v.throughScope, v.sight == .digitalScope {
+            f.sightFullView = true
+            f.sightOn = 1
         }
 
         // Effects

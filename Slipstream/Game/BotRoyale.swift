@@ -626,10 +626,10 @@ extension BotBrain {
         }
     }
 
-    /// A trip to a station for its FAL's scope: when it carries one without, has the money and some to spare, and a
-    /// station is not far off. `keep` is what it must keep for buying back a squadmate.
+    /// A trip to a station for its FAL's scope: when it carries one without a scope (the sniper or the digital), has the
+    /// money and some to spare, and a station is not far off. `keep` is what it must keep for buying back a squadmate.
     func scopeTrip(_ g: Game, keep: Int) -> (station: BuyStation, code: Int)? {
-        guard me.primary == .fal, !me.kit.suit, me.mods[0].sight != .sniper,
+        guard me.primary == .fal, !me.kit.suit, !me.mods[0].sight.isScope,
               me.money >= Sight.sniper.price(on: WeaponDef.fal) + keep + 300, let r = g.royale else { return nil }
         let st = r.stations.filter { length(float2($0.pos.x - me.pos.x, $0.pos.z - me.pos.z)) < 320 }
             .min { length($0.pos - me.pos) < length($1.pos - me.pos) }

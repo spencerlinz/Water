@@ -416,6 +416,15 @@ brackets. `--digital-shots <dir>` sets it beside the holographic in zombie mode 
 too, for $700 (`optic_digital_mini`): the same sight at three quarters of the size every way, screen and all, screwed
 to the slide; `--digital-shots <dir> --pistol` sets that beside the handgun's small red dot and shows the grip with it on.
 
+**The digital scope** (`Sight.digitalScope`, $1500, on the FAL and the M62 marksman rifle only): the sniper scope's 6x
+and pin-point aim with the digital sight's screen. Looked through, its picture fills the view in a round field
+(`HUD.drawDigitalScope`: a dot in corner brackets, holdover ticks, battery and zoom readout), and the whole picture is
+the screen, so foes light orange and squadmates teal anywhere in it (`RenderFrame.sightFullView`), by day or night. On
+the FAL it clamps to the sniper scope's side mount (`optic_sniper_digital`); on the M62 the rifle's own scope comes off
+(`ModelLibrary.model(_:skin:without:)` drops the `_scope` node) and it stands on a rail of its own
+(`optic_marksman_digital`). Both are built by `Tools/build_fal.py`. `--digital-shots <dir> --scope` sets each beside
+the gun's usual scope.
+
 What scatters the rounds around the sights is small aimed: the M249 SAW, which used to spread up to 1.6 degrees through
 a long burst (its rounds visibly missing where it was pointed), now stays within about half a degree; what moves is
 the view, and the sights with it.
@@ -900,7 +909,7 @@ None of these opens a window.
 | `Slipstream --reload-shots <dir>` | Every gun's magazine change in first person (`Game/PresenterReload.swift`), as a strip of frames each, and each gun by itself with the magazine it changes pulled out below it |
 | `Slipstream --katana-shots <dir>` | Someone in the anti-mech suit with the katana on Saltline, from the side and in front: drawing it, on guard, and through each cut of both combos |
 | `Slipstream --barrel-shots <dir>` | A plain barrel on Saltline close up, shot with real rounds: standing, dented with its holes, tipping over from a FAL round high on it, on its side, rolled by a round across it; and a red barrel with two rounds in it |
-| `Slipstream --digital-shots <dir> [--seed n] [--pistol]` | The digital sight beside the holographic, in zombie mode on Timberfall at night and again by day: the dead at 12 to 120 m and a squadmate, down each sight into the middle of them and at the far ones; one of the dead hidden behind cover (nothing should light up); the digital sight at the hip and close on the gun; a squadmate carrying and aiming it in third person. Prints each picture's count of foe-orange and friend-teal pixels. With `--pistol`, the same down a P9 with the handgun's smaller digital sight beside its small red dot, then by day the hands round the grip of the P9 and the heavy pistol from either side, hip and aimed, with each wrist's bend and where the support hand is |
+| `Slipstream --digital-shots <dir> [--seed n] [--pistol \| --scope]` | The digital sight beside the holographic, in zombie mode on Timberfall at night and again by day: the dead at 12 to 120 m and a squadmate, down each sight into the middle of them and at the far ones; one of the dead hidden behind cover (nothing should light up); the digital sight at the hip and close on the gun; a squadmate carrying and aiming it in third person. Prints each picture's count of foe-orange and friend-teal pixels. With `--pistol`, the same down a P9 with the handgun's smaller digital sight beside its small red dot, then by day the hands round the grip of the P9 and the heavy pistol from either side, hip and aimed, with each wrist's bend and where the support hand is. With `--scope`, the digital scope down the FAL beside its sniper scope and down the M62 beside its own scope, night and day, group and far; one of the dead hidden behind it; each gun from the hip; a squadmate carrying each in third person |
 | `Slipstream --fal-shots <dir>` | The FAL from the hip, aimed, scoped, firing and reloading in first person, carried and aimed in third person, on the ground, and its scope at a buy station |
 | `Slipstream --anvil-shots <dir>` | The ANVIL dropping, beside the first mech, from all sides, walking and running (with frame strips), its plasma, rockets and punch, and a wall melted through |
 | `Slipstream --sylvara-shots <dir>` | SYLVARA at a station, beside the first mech, from all sides and close, the pilot's view and scope (and both under fire), walking (a frame strip), lifting off and flying, its laser on someone from the side, the cockpit and their own eyes, and the shot landing |

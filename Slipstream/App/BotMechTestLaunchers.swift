@@ -63,10 +63,10 @@ extension BotMechTest {
         gunner.mods = [GunMods(), GunMods(), GunMods()]
         gunner.equip(.rifle, mag: WeaponDef.rifle.magazine, reserve: 0)
         let light = AmmoType.of(.rifle)
-        gunner.kit.ammo[light.rawValue] = light.carryMax
+        gunner.kit.bag.add(light.item, light.item.perSpace * 2)
         gunner.kit.plate = 3
         gunner.kit.shield = gunner.kit.maxShield
-        for c in Consumable.allCases { gunner.kit.consumables[c.rawValue] = c.carryMax }
+        for c in Consumable.allCases { gunner.kit.bag.add(c.item, c.item.perSpace) }
         gunner.grenades = 3
         gunner.money = 0
         gunner.drawT = 0
@@ -144,7 +144,7 @@ extension BotMechTest {
         // A grenade launcher and six frags, closer in: it lobs them onto the mech.
         gunner.remove(slot: 2)
         gunner.equip(.grenadeLauncher, mag: 0, reserve: 0)
-        gunner.grenades = Royale.fragCarry
+        gunner.grenades = 6
         gunner.slot = 0
         gunner.drawT = 0
         if let lobFrom = [42, 50, 35, 58].lazy.compactMap({ d in spot(around: theirs.pos, distance: Float(d), sees: { q in mechSeen(from: q)(theirs.pos) }) }).first {
@@ -160,8 +160,8 @@ extension BotMechTest {
             }
             _ = step(3)
             check("with a grenade launcher, it lobs frags onto an enemy mech and hurts it",
-                  lobbed != nil && gunner.grenades < Royale.fragCarry && theirs.health < before - 400,
-                  String(format: "%d frags fired, hull %.0f to %.0f, %.0f m off", Royale.fragCarry - gunner.grenades, before, theirs.health, length(theirs.pos - gunner.pos)))
+                  lobbed != nil && gunner.grenades < 6 && theirs.health < before - 400,
+                  String(format: "%d frags fired, hull %.0f to %.0f, %.0f m off", 6 - gunner.grenades, before, theirs.health, length(theirs.pos - gunner.pos)))
         } else {
             check("open ground in sight of the mech for the grenade launcher", false, "")
         }

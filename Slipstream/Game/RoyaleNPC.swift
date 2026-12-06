@@ -103,7 +103,8 @@ extension Game {
                 s.health = Game.npcHealth
                 s.kit = RoyaleKit()
                 s.kit.aboard = false
-                for t in [AmmoType.light, .heavy, .marksman] { s.kit.ammo[t.rawValue] = 9999 }
+                // Rounds without end, and no inventory to count them in.
+                s.kit.bag.endless = true
                 let gun = guns[rng.int(guns.count)]
                 if WeaponDef.def(gun).isHandgun {
                     s.primary = nil

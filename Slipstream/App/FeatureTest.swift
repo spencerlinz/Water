@@ -841,11 +841,11 @@ enum FeatureTest {
             all.stock = 3
             check("a scoped gun's work packs into 16 bits and back, for the network", GunMods(packed: all.packed) == all)
             var ew = ByteWriter(kind: .snapshot)
-            NetEvent.lootAdd(index: 77, type: UInt8(LootType.gun.rawValue), gun: UInt8(WeaponKind.fal.rawValue), count: 1, pos: float3(1, 2, 3), mods: all.packed).encode(&ew)
+            NetEvent.lootAdd(index: 77, type: UInt8(LootType.gun.rawValue), gun: UInt8(WeaponKind.fal.rawValue), count: 1, pos: float3(1, 2, 3), mods: all.packed, box: 5).encode(&ew)
             var er = ByteReader(ew.data)
             _ = er.header()
             check("loot put down goes over the network with its work", NetEvent(&er) == .lootAdd(index: 77, type: UInt8(LootType.gun.rawValue), gun: 10, count: 1,
-                                                                                                  pos: float3(1, 2, 3), mods: all.packed))
+                                                                                                  pos: float3(1, 2, 3), mods: all.packed, box: 5))
             check("the network is a version on from before the FAL", NetProtocol.version > 41)
         }
 

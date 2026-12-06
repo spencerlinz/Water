@@ -383,9 +383,10 @@ extension BotBrain {
                     // From the ground there's no way to it for anyone (on a roof with no stairs, say).
                     if me.onGround && me.pos.y - (g.world.terrain?.height(me.pos.x, me.pos.z) ?? 0) < 1 { r.unreachable.insert(t) }
                 }
-                let reach: Float = item.type.walkOver ? 0.5 : 1.3
+                let use = needsUse(item)
+                let reach: Float = use ? 1.3 : 0.5
                 if d < reach && abs(item.pos.y - me.pos.y) < 1.5 {
-                    if !item.type.walkOver { cmd.use = mind.usePulse }
+                    if use { cmd.use = mind.usePulse }
                     note("loot-pick", dt)
                     if me.id == BotBrain.traceID, Int(r.time * 60) % 30 == 0 {
                         let ut = g.royaleUseTarget(me)
@@ -477,7 +478,8 @@ extension BotBrain {
     private func bestLoot(_ g: Game, _ r: RoyaleState, skipping: inout Set<Int>) -> Int? {
         var cands: [(i: Int, value: Float, d: Float)] = []
         r.eachLoot(near: me.pos, within: 45) { i in
-            guard !skipping.contains(i) && !r.unreachable.contains(i) else { return }
+            // (Not what it put down itself for something better, a moment ago.)
+            guard !skipping.contains(i) && !r.unreachable.contains(i) && !me.kit.dropped.contains(i) else { return }
             let item = r.loot[i]
             guard r.within(me.kit.hex, item.pos) else { return }
             // Up to three floors up the stairs, or on the floor it's on.
@@ -553,7 +555,35 @@ extension BotBrain {
         return best
     }
 
+    /// What a thing is worth to it, weighed against the room it has: one for the spaces that doesn't fit is worth only
+    /// what it is over the stack it would swap out for it (`Game.swapPlan`), and nothing if nothing would make room.
     func lootValue(_ item: LootItem, _ g: Game) -> Float {
+        let v = plainLootValue(item, g)
+        guard v > 0, let b = BagItem(item.type), me.kit.bag.room(for: b) == 0 else { return v }
+        guard let k = g.swapPlan(for: b, me) else { return 0 }
+        let st = me.kit.bag.stacks[k]
+        let worth = g.keepWorth(st, me, stacksOfIt: me.kit.bag.stacks.filter { $0.item == st.item }.count)
+        return v > worth + 1.5 ? v - worth : 0
+    }
+
+    /// Whether it takes something it walks over: anything while it has room to spare; with four spaces or fewer free,
+    /// only what tops up a stack it carries or is worth something to it. (So rounds for a gun it doesn't carry don't fill
+    /// its last spaces.)
+    func takesWalkingOver(_ item: LootItem, _ g: Game) -> Bool {
+        guard let b = BagItem(item.type) else { return true }
+        let bag = me.kit.bag
+        if bag.free > 4 || bag.stacks.contains(where: { $0.item == b && $0.count < b.perSpace }) { return true }
+        return plainLootValue(item, g) > 0
+    }
+
+    /// Whether it needs Use for a thing (a gun, a plate, or something for the spaces it has no room for: a swap).
+    func needsUse(_ item: LootItem) -> Bool {
+        if !item.type.walkOver { return true }
+        guard let b = BagItem(item.type) else { return false }
+        return me.kit.bag.room(for: b) == 0
+    }
+
+    private func plainLootValue(_ item: LootItem, _ g: Game) -> Float {
         // In the suit, its own guns are all it has: no guns or rounds to pick up.
         if me.kit.suit && [LootType.gun, .lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets].contains(item.type) { return 0 }
         switch item.type {
@@ -576,10 +606,12 @@ extension BotBrain {
         case .lightAmmo, .heavyAmmo, .marksmanAmmo:
             let a = item.type == .lightAmmo ? AmmoType.light : item.type == .heavyAmmo ? .heavy : .marksman
             let uses = [me.primary, me.hasSidearm ? me.sidearm : nil].contains { $0.map(AmmoType.of) == a }
-            // For the sidearm alone it's hardly worth a detour: a long gun comes first.
-            if me.primary == nil { return uses && me.kit.ammo[a.rawValue] < 48 ? 1 : 0 }
-            if uses && me.kit.ammo[a.rawValue] < a.carryMax / 2 { return 6 }
-            if uses && me.kit.ammo[a.rawValue] < a.carryMax { return 2 }
+            // For the sidearm alone it's hardly worth a detour: a long gun comes first. Two spaces of its rounds it wants,
+            // a third will do.
+            let have = me.kit.bag.count(a.item), space = a.item.perSpace
+            if me.primary == nil { return uses && have < 48 ? 1 : 0 }
+            if uses && have < space * 2 { return 6 }
+            if uses && have < space * 3 { return 2 }
             return 0
         case .plate1, .plate2, .plate3:
             let level = item.type == .plate1 ? 1 : item.type == .plate2 ? 2 : 3
@@ -588,7 +620,8 @@ extension BotBrain {
             let c = [LootType.patch: Consumable.patch, .medpack: .medpack, .cell: .cell, .battery: .battery][item.type]!
             // Shield cells are no use without a plate.
             if (c == .cell || c == .battery) && me.kit.plate == 0 && me.kit.consumables[c.rawValue] >= 2 { return 0 }
-            guard me.kit.consumables[c.rawValue] < c.carryMax else { return 0 }
+            // A space of each it wants, no more.
+            guard me.kit.consumables[c.rawValue] < c.item.perSpace else { return 0 }
             // Hurt with nothing to heal it, or the shield down with nothing to fill it: what it wants most, the more
             // the worse it is (`BotCare.swift`).
             if c.heals > 0 && healthHeals == 0 && me.health < 98 { return 4 + (100 - me.health) / 100 * 7 }
@@ -598,13 +631,18 @@ extension BotBrain {
             return me.primary == nil ? 1.5 : 3
         case .frag:
             // With a grenade launcher every frag is another round for it.
-            if me.launcher == .grenadeLauncher { return me.grenades < 3 ? 4 : me.grenades < Royale.fragCarry ? 2 : 0 }
+            if me.launcher == .grenadeLauncher { return me.grenades < 3 ? 4 : me.grenades < 6 ? 2 : 0 }
             return me.grenades < 3 ? 1.5 : 0
+        case .flash, .smoke:
+            // One to throw, while there's room to spare.
+            return me.kit.bag.count(BagItem(item.type)!) == 0 && me.kit.bag.free > 3 ? 1 : 0
+        case .station, .box:
+            return 0
         case .rockets:
             // Only for a rocket launcher it carries: worth the way round when it is down to its last, a little after.
             guard me.launcher == .rocketLauncher else { return 0 }
-            let have = me.kit.ammo[AmmoType.rocket.rawValue] + me.mag[2]
-            return have < 2 ? 5 : have < AmmoType.rocket.carryMax ? 1.5 : 0
+            let have = me.kit.bag.count(.rockets) + me.mag[2]
+            return have < 2 ? 5 : have < 6 ? 1.5 : 0
         case .tag:
             // Fetched on purpose, by the nearest of the squad (`tagToFetch`).
             return 0

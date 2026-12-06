@@ -113,7 +113,7 @@ extension HUD {
                 drawMechAlerts(ui, m, y: H * 0.2)
                 drawStuckPrompt(ui, m, y: H * 0.6)
             } else {
-                drawRoyaleKit(ui, p)
+                drawInventoryKit(ui, p, dt: dt)
                 if !drawRevivePrompt(ui, p) && !drawMechPrompt(ui, p) { drawLootPrompt(ui, r, p) }
             }
         }
@@ -128,10 +128,11 @@ extension HUD {
                 ui.rect(cx - w * 0.5, y, w, 32, dim)
                 ui.rect(cx - w * 0.5, y, 4, 32, float4(0.55, 0.95, 0.55, 1))
                 ui.text(text, cx, y + 6, size: 18, align: .center)
-            } else if p.kit.mobileStation && !showBuy && !p.kit.downed && game.mech(piloting: p) == nil {
-                // A mobile station folded on their back: where it would go now, or that there's no room for it here.
+            } else if p.kit.mobileStation && p.explosive == .station && !showBuy && !p.kit.downed && game.mech(piloting: p) == nil {
+                // A mobile station in the explosive slot: where it would go now, or that there's no room for it here.
                 let ok = game.plantSpot(for: p) != nil
-                let text = ok ? "\(inputName(.buy))  PLANT MOBILE STATION" : "MOBILE STATION  -  FIND LEVEL OPEN GROUND TO PLANT IT"
+                let key = inputName(.explosive) == "-" ? inputName(.buy) : inputName(.explosive)
+                let text = ok ? "\(key)  PLANT MOBILE STATION" : "MOBILE STATION  -  FIND LEVEL OPEN GROUND TO PLANT IT"
                 let w = ui.measure(text, size: ok ? 18 : 15) + 40
                 let cx = ui.size.x * 0.5, y = ui.size.y * 0.64
                 ui.rect(cx - w * 0.5, y, w, 32, dim)
@@ -140,6 +141,7 @@ extension HUD {
             }
         }
         drawCommsOver(ui, dt: dt, cameraYaw: cameraYaw)
+        if p.alive { drawExplosiveWheel(ui, p) }
         drawBanner(ui)
         if game.hitMarker > 0 { drawHitMarker(ui) }
         // A pilot has the marks round the crosshair instead (`drawMechHits`).
@@ -531,7 +533,7 @@ extension HUD {
     // MARK: mechs
 
     /// A rocket launcher up to the eye: brackets that close in on the crosshair as it locks onto a mech.
-    private func drawLock(_ ui: UIBatch, _ p: Soldier) {
+    func drawLock(_ ui: UIBatch, _ p: Soldier) {
         guard p.scoped, p.adsT >= 0.9 else { return }
         let cx = ui.size.x * 0.5, cy = ui.size.y * 0.5
         guard let id = p.lockMech, let m = game.mech(id) else {
@@ -1028,83 +1030,20 @@ extension HUD {
 
     // MARK: guns and heals
 
-    private func drawRoyaleKit(_ ui: UIBatch, _ p: Soldier) {
-        let W = ui.size.x, H = ui.size.y
-        if p.kit.suit { drawSuit(ui, p) } else { drawGuns(ui, p) }
-        // Heals, each with its key.
-        let keys = ["5", "6", "7", "8"]
-        var hx = W * 0.5 - 220
-        for c in Consumable.allCases {
-            let n = p.kit.consumables[c.rawValue]
-            let col = c.heals > 0 ? float4(0.45, 1, 0.5, n > 0 ? 1 : 0.35) : float4(0.4, 0.7, 1, n > 0 ? 1 : 0.35)
-            ui.rect(hx, H - 52, 104, 34, dim)
-            ui.text("\(keys[c.rawValue])", hx + 8, H - 46, size: 13, color: float4(1, 1, 1, 0.55))
-            ui.text("\(c.name.uppercased())", hx + 24, H - 47, size: 11, color: col)
-            ui.text("x\(n)", hx + 24, H - 34, size: 13, color: float4(1, 1, 1, n > 0 ? 0.9 : 0.4))
-            hx += 110
-        }
-        if let c = p.kit.using {
-            let cx = W * 0.5, by = H * 0.62
-            ui.text("USING \(c.name.uppercased())", cx, by - 26, size: 18, align: .center)
-            ui.rect(cx - 130, by, 260, 10, dim)
-            ui.rect(cx - 128, by + 2, 256 * saturate(p.kit.useT / c.useTime), 6, c.heals > 0 ? float4(0.45, 1, 0.5, 1) : float4(0.4, 0.7, 1, 1))
-        }
-    }
-
-    /// The gun in hand and what else is carried, bottom right.
-    private func drawGuns(_ ui: UIBatch, _ p: Soldier) {
-        let W = ui.size.x, H = ui.size.y
-        let y = H - 74
-        ui.rect(W - 324, y, 300, 54, dim)
-        if p.knifeInHand {
-            drawKnifeOnly(ui, x: W - 324, y: y, w: 300)
-            var ky = y - 48
-            for (key, name) in [(launcherKey, p.launcher.map { WeaponDef.def($0).name }), (inputName(.sidearm), p.hasSidearm ? WeaponDef.def(p.sidearm).name : nil),
-                                (inputName(.primary), p.primary.map { WeaponDef.def($0).name })] {
-                guard let name else { continue }
-                ui.text("\(key)  \(name)", W - 28, ky, size: 14, color: float4(1, 1, 1, 0.45), align: .right)
-                ky -= 21
-            }
-            if p.grenades > 0 {
-                ui.text("\(inputName(.fragSlot))  FRAG x\(p.grenades)", W - 28, ky, size: 14, color: float4(1, 1, 1, 0.6), align: .right)
-            }
-            return
-        }
-        let w = p.weapon
-        ui.text(w.name, W - 312, y + 16, size: 17, color: float4(1, 1, 1, 0.8))
-        // A grenade launcher fires the frags carried; a rocket launcher shows the one loaded and the rockets carried.
-        let mag = w.kind == .grenadeLauncher ? p.grenades : p.mag[p.slot]
-        let low = w.kind.isLauncher ? mag == 0 : mag <= p.magazineSize / 4
-        ui.text("\(mag)", W - 104, y + 4, size: 40, color: low ? float4(1, 0.45, 0.35, 1) : white, align: .right)
-        let spare = w.kind == .grenadeLauncher ? "FRAGS" : "/ \(p.kit.ammo[AmmoType.of(w.kind).rawValue])"
-        ui.text(spare, W - 96, y + 19, size: 20, color: float4(1, 1, 1, 0.65))
-        if w.kind == .rocketLauncher { drawLock(ui, p) }
-        var iy = y - 26
-        if let l = p.launcher {
-            ui.text("\(launcherKey)  \(WeaponDef.def(l).name)", W - 28, iy, size: 14, color: float4(1, 1, 1, p.slot == 2 ? 0.95 : 0.45), align: .right)
-            iy -= 21
-        }
-        if p.grenades > 0 {
-            ui.text("\(inputName(.fragSlot))  FRAG x\(p.grenades)", W - 28, iy, size: 14, color: float4(1, 1, 1, 0.6), align: .right)
-            iy -= 21
-        }
-        if p.hasSidearm {
-            ui.text("\(inputName(.sidearm))  \(WeaponDef.def(p.sidearm).name)", W - 28, iy, size: 14, color: float4(1, 1, 1, p.slot == 1 ? 0.95 : 0.45), align: .right)
-            iy -= 21
-        }
-        if let prim = p.primary {
-            ui.text("\(inputName(.primary))  \(WeaponDef.def(prim).name)", W - 28, iy, size: 14, color: float4(1, 1, 1, p.slot == 0 ? 0.95 : 0.45), align: .right)
-            iy -= 21
-        }
-        if !p.kit.suit {
-            ui.text("\(inputName(.knife))  \(Knife.name)", W - 28, iy, size: 14, color: float4(1, 1, 1, 0.45), align: .right)
-            iy -= 21
-        }
-    }
-
     private func drawLootPrompt(_ ui: UIBatch, _ r: RoyaleState, _ p: Soldier) {
         guard let i = game.royaleUseTarget(p) else { return }
         let item = r.loot[i]
+        // A death box to open, or a stack to swap for one carried (`HUDInventory.swift`).
+        if let (text, sub) = inventoryPrompt(item, p) {
+            let cx = ui.size.x * 0.5, y = ui.size.y * 0.58
+            let w = Swift.max(ui.measure(text, size: 18), sub.map { ui.measure($0, size: 13) } ?? 0) + 30
+            let h: Float = sub == nil ? 32 : 50
+            ui.rect(cx - w * 0.5, y, w, h, dim)
+            ui.rect(cx - w * 0.5, y, 4, h, item.type == .box ? float4(1, 0.8, 0.35, 1) : item.type.color)
+            ui.text(text, cx, y + 6, size: 18, align: .center)
+            if let sub { ui.text(sub, cx, y + 30, size: 13, color: float4(1, 0.65, 0.5, 0.95), align: .center) }
+            return
+        }
         let name = item.type == .gun ? WeaponDef.def(item.gun).name + (item.mods.sight.isScope ? " + SCOPE" : item.mods.isPlain ? "" : " +")
             : item.plateLevel > 0 ? item.type.name + (item.count >= 2 ? " \(Int(item.plateCharge))/\(item.plateLevel * 25)" : "")
             : item.type.name + (item.count > 1 ? " x\(item.count)" : "")

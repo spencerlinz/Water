@@ -176,6 +176,9 @@ if arguments.contains("--zombie-test") {
 if arguments.contains("--revive-test") {
     exit(ReviveTest.run() ? 0 : 1)
 }
+if arguments.contains("--inventory-test") {
+    exit(InventoryTest.run() ? 0 : 1)
+}
 if arguments.contains("--royale-sim") {
     exit(RoyaleSim.run() ? 0 : 1)
 }
@@ -214,6 +217,10 @@ if let i = arguments.firstIndex(of: "--showcase"), i + 1 < arguments.count, let 
 if let i = arguments.firstIndex(of: "--hair-run"), i + 1 < arguments.count, let device = MTLCreateSystemDefaultDevice() {
     let view = GameView(frame: NSRect(x: 0, y: 0, width: 1600, height: 900), device: device)
     view.hairRunShots(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--inventory-shots"), i + 1 < arguments.count {
+    InventoryShots.run(directory: arguments[i + 1])
     exit(0)
 }
 if let i = arguments.firstIndex(of: "--buy-shots"), i + 1 < arguments.count {

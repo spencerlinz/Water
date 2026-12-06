@@ -17,6 +17,13 @@ enum GameAction: String, CaseIterable, Codable {
     /// The rocket or grenade launcher, carried as well as the main gun and the sidearm (`Launchers.swift`). A controller
     /// has no button for it: the main gun's, pressed with the main gun already in hand, takes it.
     case launcher
+    /// The inventory (a battle royale's, Mech Royale's and zombie mode's: `InventoryScreen`). In a team match it does
+    /// what Buy does.
+    case inventory
+    /// The selected heal used, and the next heal chosen (a royale's and zombie mode's).
+    case healUse, healCycle
+    /// The explosive slot: a tap uses the one selected; held, a wheel to choose from (`ExplosiveInput`).
+    case explosive
 
     var title: String {
         switch self {
@@ -48,6 +55,10 @@ enum GameAction: String, CaseIterable, Codable {
         case .melee: return "Knife (quick melee)"
         case .knife: return "Knife in hand"
         case .launcher: return "Rocket or grenade launcher"
+        case .inventory: return "Inventory"
+        case .healUse: return "Use the selected heal"
+        case .healCycle: return "Next heal"
+        case .explosive: return "Explosive (hold: wheel)"
         }
     }
 }
@@ -151,6 +162,8 @@ struct ControlSettings: Codable, Equatable {
         "melee": kVK_ANSI_V,
         // The launcher: every number key is something already (5 to 8 the heals in a royale).
         "launcher": kVK_ANSI_H,
+        // The inventory's: I, and a heal used, the next heal and the explosive on keys nothing else has.
+        "inventory": kVK_ANSI_I, "healUse": kVK_ANSI_K, "healCycle": kVK_ANSI_L, "explosive": kVK_ANSI_J,
     ]
 
     /// Movement and aim are on the sticks, so the movement actions have no controller button by default.

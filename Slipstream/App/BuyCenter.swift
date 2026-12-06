@@ -762,6 +762,7 @@ final class BuyCenter {
             case .medpack: return .model("loot_medpack")
             case .battery: return .model("loot_battery")
             case .frag: return .gun(.frag)
+            case .flash: return .model("flashbang")
             case .ammo:
                 switch p.ammoGun.map(AmmoType.of) {
                 case .heavy?: return .model("loot_ammo_heavy")

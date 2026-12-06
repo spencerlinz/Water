@@ -80,6 +80,8 @@ enum RoyaleShopItem: Int, CaseIterable {
     case anvil = 60, anvilArmor, anvilPlasma, anvilRockets, anvilBoost, anvilPunch
     /// SYLVARA (`MechSylvara.swift`): bought whole, with nothing to add to it after.
     case sylvara = 70
+    /// A flashbang, one to a space in the inventory (`Inventory.swift`).
+    case flash = 58
 
     static let platePrices = [0, 400, 900, 1600]
     static let mobileStationPrice = 2000
@@ -265,9 +267,14 @@ extension Game {
             s.kit.plate < 3)
         add(.rechargeShield, "RECHARGE SHIELD", RoyaleShopItem.rechargePrice, s.kit.plate == 0 ? "No plate to charge." : "Fills your plate.",
             s.kit.plate > 0 && s.kit.shield < s.kit.maxShield)
-        add(.medpack, "MED PACK", 300, "Full health. Carry 2.", s.kit.consumables[Consumable.medpack.rawValue] < Consumable.medpack.carryMax)
-        add(.battery, "SHIELD BATTERY", 350, "Full shield. Carry 2.", s.kit.consumables[Consumable.battery.rawValue] < Consumable.battery.carryMax)
-        add(.frag, "FRAG GRENADE", 200, "Carry \(Royale.fragCarry).", s.grenades < Royale.fragCarry)
+        // What goes in the inventory's spaces needs room there (`Inventory.swift`).
+        let bag = s.kit.bag
+        func fits(_ i: BagItem, _ n: Int = 1) -> Bool { bag.room(for: i) >= n }
+        let full = "No room in your inventory: drop something first."
+        add(.medpack, "MED PACK", 300, fits(.medpack) ? "Full health. Two to a space." : full, fits(.medpack))
+        add(.battery, "SHIELD BATTERY", 350, fits(.battery) ? "Full shield. Two to a space." : full, fits(.battery))
+        add(.frag, "FRAG GRENADE", 200, fits(.frag) ? "Two to a space. Your explosive slot throws it." : full, fits(.frag))
+        add(.flash, "FLASHBANG", 250, fits(.flash) ? "Blinds all who see it go off. One to a space." : full, fits(.flash))
         // Carrying a FAL: its scope.
         if !s.kit.suit, s.primary == .fal {
             let fitted = s.mods[0].sight == .sniper
@@ -312,17 +319,19 @@ extension Game {
             add(.rocketLauncher, "ROCKET LAUNCHER", WeaponDef.rocketLauncher.price,
                 s.launcher == .rocketLauncher ? "You have one." : "Locks onto a mech, sights up. Comes with 3 rockets. Carried as well as your guns.",
                 s.launcher != .rocketLauncher && !s.kit.suit)
-            add(.rockets, "ROCKETS x2", 500, "Carry \(AmmoType.rocket.carryMax).", rockets < AmmoType.rocket.carryMax)
+            add(.rockets, "ROCKETS x2", 500, fits(.rockets, 2) ? "Four to a space. \(rockets) carried." : full, fits(.rockets, 2))
             add(.grenadeLauncher, "GRENADE LAUNCHER", WeaponDef.grenadeLauncher.price,
                 s.launcher == .grenadeLauncher ? "You have one." : "Fires the frags you carry. Carried as well as your guns.",
                 s.launcher != .grenadeLauncher && !s.kit.suit)
         }
         add(.mobileStation, "MOBILE BUY STATION", RoyaleShopItem.mobileStationPrice,
-            s.kit.mobileStation ? "You're carrying one. Press Buy away from a station to plant it." : "Folds up to carry, one at a time. Press Buy away from a station to plant it: a station for anyone, to the end.",
-            !s.kit.mobileStation)
+            s.kit.mobileStation ? "You're carrying one. Plant it from your explosive slot, away from a station."
+                : !fits(.station) ? full : "Folds into a space, one at a time. Plant it from your explosive slot: a station for anyone, to the end.",
+            !s.kit.mobileStation && fits(.station))
         if let g = gun {
             let a = AmmoType.of(g)
-            add(.ammo, "\(a.loot.name.uppercased())", RoyaleShopItem.ammoPrice, "A box of rounds for the gun in hand.", s.kit.ammo[a.rawValue] < a.carryMax)
+            add(.ammo, "\(a.loot.name.uppercased())", RoyaleShopItem.ammoPrice, fits(a.item, a.perBox) ? "A box of \(a.perBox) rounds for the gun in hand." : full,
+                fits(a.item, a.perBox))
         } else {
             add(.ammo, "AMMO", RoyaleShopItem.ammoPrice, s.kit.suit ? "The suit's guns load themselves." : "Take a gun in hand to buy its rounds.", false)
         }
@@ -339,11 +348,13 @@ extension Game {
         case .rechargeShield:
             s.kit.shield = s.kit.maxShield
         case .medpack:
-            s.kit.consumables[Consumable.medpack.rawValue] += 1
+            guard s.kit.bag.add(.medpack, 1) == 1 else { return false }
         case .battery:
-            s.kit.consumables[Consumable.battery.rawValue] += 1
+            guard s.kit.bag.add(.battery, 1) == 1 else { return false }
         case .frag:
-            s.grenades += 1
+            guard s.kit.bag.add(.frag, 1) == 1 else { return false }
+        case .flash:
+            guard s.kit.bag.add(.flash, 1) == 1 else { return false }
         case .mech, .anvil, .sylvara:
             guard callMech(for: s, kind: row.item.mechKind ?? .standard) != nil else { return false }
         case .antiMechSuit:
@@ -354,26 +365,28 @@ extension Game {
             guard let m = batteryMech(s), m.landed else { return false }
             m.health = m.maxHealth
         case .mobileStation:
-            guard !s.kit.mobileStation else { return false }
-            s.kit.mobileStation = true
+            guard !s.kit.mobileStation, s.kit.bag.add(.station, 1) == 1 else { return false }
         case .plantStation:
             return false
         case .rocketLauncher, .grenadeLauncher:
             let kind: WeaponKind = row.item == .rocketLauncher ? .rocketLauncher : .grenadeLauncher
             // It goes in the launcher's own slot: the one it takes the place of, if any, goes down at their feet (a rocket
             // loaded back with the rest).
+            // (Rockets that don't fit in the spaces go down at their feet.)
             if let old = s.launcher, let r = royale {
                 if old == .rocketLauncher {
-                    s.kit.ammo[AmmoType.rocket.rawValue] = Swift.min(AmmoType.rocket.carryMax, s.kit.ammo[AmmoType.rocket.rawValue] + s.mag[2])
+                    let back = s.mag[2], got = s.kit.bag.add(.rockets, back)
+                    if back > got { putDown(BagStack(item: .rockets, count: back - got), by: s, into: nil) }
                 }
                 r.addLoot(LootItem(type: .gun, gun: old, pos: s.pos + float3(0.4, 0.05, 0)))
             }
             s.equip(kind, mag: kind == .rocketLauncher ? 1 : 0, reserve: 0)
             if kind == .rocketLauncher {
-                s.kit.ammo[AmmoType.rocket.rawValue] = Swift.min(AmmoType.rocket.carryMax, s.kit.ammo[AmmoType.rocket.rawValue] + 2)
+                let got = s.kit.bag.add(.rockets, 2)
+                if got < 2 { putDown(BagStack(item: .rockets, count: 2 - got), by: s, into: nil) }
             }
         case .rockets:
-            s.kit.ammo[AmmoType.rocket.rawValue] = Swift.min(AmmoType.rocket.carryMax, s.kit.ammo[AmmoType.rocket.rawValue] + 2)
+            guard s.kit.bag.add(.rockets, 2) > 0 else { return false }
         case .falScope:
             guard s.primary == .fal, s.mods[0].sight != .sniper else { return false }
             var m = s.mods[0]
@@ -392,7 +405,7 @@ extension Game {
         case .ammo:
             guard let g = s.ammoGun else { return false }
             let a = AmmoType.of(g)
-            s.kit.ammo[a.rawValue] = Swift.min(a.carryMax, s.kit.ammo[a.rawValue] + a.perBox)
+            guard s.kit.bag.add(a.item, a.perBox) > 0 else { return false }
         }
         s.money -= row.price
         royale?.statsBought[row.item, default: 0] += 1

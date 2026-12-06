@@ -100,6 +100,10 @@ if let i = arguments.firstIndex(of: "--comms-shots"), i + 1 < arguments.count {
     CommsShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--digital-shots"), i + 1 < arguments.count {
+    DigitalShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--fal-shots"), i + 1 < arguments.count {
     FalShots.run(directory: arguments[i + 1])
     exit(0)

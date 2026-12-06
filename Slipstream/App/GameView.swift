@@ -1842,6 +1842,7 @@ final class GameView: MTKView, MTKViewDelegate {
         // The buy center and the inventory free the pointer to be used while one is open.
         inventoryScreen.update(dt: dt)
         let inventoryOpen = screen == .playing && inventoryScreen.isOpen
+        hud.inventoryOpen = inventoryOpen
         if inventoryOpen != inventoryWasOpen {
             inventoryWasOpen = inventoryOpen
             if inventoryOpen { setCapture(false) } else if screen == .playing && !hud.showBuy { setCapture(true) }

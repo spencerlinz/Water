@@ -114,21 +114,21 @@ extension HUD {
                 drawStuckPrompt(ui, m, y: H * 0.6)
             } else {
                 drawInventoryKit(ui, p, dt: dt)
-                if !drawRevivePrompt(ui, p) && !drawMechPrompt(ui, p) { drawLootPrompt(ui, r, p) }
+                if !inventoryOpen && !drawRevivePrompt(ui, p) && !drawMechPrompt(ui, p) { drawLootPrompt(ui, r, p) }
             }
         }
         if p.alive && !p.kit.aboard {
             drawSylvaraWarning(ui, p)
             drawAimedMate(ui, p)
             drawMoney(ui, p)
-            if game.royaleCanBuy(p) && !showBuy {
+            if game.royaleCanBuy(p) && !showBuy && !inventoryOpen {
                 let text = "\(inputName(.buy))  BUY STATION"
                 let w = ui.measure(text, size: 18) + 40
                 let cx = ui.size.x * 0.5, y = ui.size.y * 0.64
                 ui.rect(cx - w * 0.5, y, w, 32, dim)
                 ui.rect(cx - w * 0.5, y, 4, 32, float4(0.55, 0.95, 0.55, 1))
                 ui.text(text, cx, y + 6, size: 18, align: .center)
-            } else if p.kit.mobileStation && p.explosive == .station && !showBuy && !p.kit.downed && game.mech(piloting: p) == nil {
+            } else if p.kit.mobileStation && p.explosive == .station && !showBuy && !inventoryOpen && !p.kit.downed && game.mech(piloting: p) == nil {
                 // A mobile station in the explosive slot: where it would go now, or that there's no room for it here.
                 let ok = game.plantSpot(for: p) != nil
                 let key = inputName(.explosive) == "-" ? inputName(.buy) : inputName(.explosive)

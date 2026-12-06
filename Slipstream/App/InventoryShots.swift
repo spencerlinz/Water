@@ -70,6 +70,7 @@ enum InventoryShots {
             for k in 0..<frames {
                 before?(k)
                 screen.update(dt: dt)
+                hud.inventoryOpen = showScreen && screen.isOpen
                 presenter.buildFrame(frame, dt: dt)
                 renderer.ui.begin(size: float2(1600, 900))
                 hud.draw(renderer.ui, dt: dt, cameraYaw: frame.yaw)

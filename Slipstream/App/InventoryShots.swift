@@ -7,11 +7,6 @@ import simd
 /// prompt with the pack full, the prompt over a death box, and the inventory screen with the mouse (a space chosen) and
 /// with a controller (a death box open beside the pack).
 enum InventoryShots {
-    /// The controller's buttons as the controller session lays them out (`ControlSettings.defaultPad` there): the d-pad's
-    /// down, left and right the heal used, the next heal and the explosive, View the inventory, Y the swap between guns.
-    static let padLabels: [GameAction: PadButton] = [.inventory: .view, .healUse: .dpadDown, .healCycle: .dpadLeft, .explosive: .dpadRight,
-                                                     .swap: .y, .use: .rightBumper, .reload: .x, .melee: .leftBumper, .grenade: .rightStick]
-
     static func run(directory: String) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
@@ -26,8 +21,7 @@ enum InventoryShots {
         let hud = HUD(game: game)
         var pad = false
         hud.inputName = { a in
-            if pad { return InventoryShots.padLabels[a].map { InputCode.label(InputCode.pad($0)) } ?? "-" }
-            return InputCode.label(ControlSettings().keyboardCode(a))
+            InputCode.label(pad ? ControlSettings().padCode(a) : ControlSettings().keyboardCode(a))
         }
         hud.usingController = { pad }
         let wheel = ExplosiveInput()

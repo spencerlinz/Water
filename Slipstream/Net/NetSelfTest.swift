@@ -136,10 +136,16 @@ enum NetSelfTest {
             lobby.teamAllowance = 10
             lobby.lastResult = "DEFENDERS WON 3 - 8"
             lobby.lastWinner = 1
-            lobby.players = [.init(name: "A", characterId: "rook", isHost: true, level: 23), .init(name: "B", characterId: "osei", isHost: false, nomination: MapPick.random.code)]
+            lobby.players = [.init(name: "A", characterId: "rook", isHost: true, level: 23, input: 1), .init(name: "B", characterId: "osei", isHost: false, nomination: MapPick.random.code)]
             var lr = ByteReader(lobby.encode())
             check("lobby header", lr.header() == .lobby)
-            check("lobby round trip", LobbyPacket(&lr) == lobby)
+            let back = LobbyPacket(&lr)
+            check("lobby round trip", back == lobby)
+            check("the lobby says what each player plays with", back?.players.map(\.input) == [1, 0])
+            var ir = ByteReader(HelloPacket(name: "A", characterId: "mina", squad: 2, input: 1).encode())
+            _ = ir.header()
+            let pad = HelloPacket(&ir)
+            check("hello says they play on a controller", pad?.input == 1 && pad?.squad == 2)
             var hr = ByteReader(HelloPacket(name: "Sp\u{00E9}ncer", characterId: "mina").encode())
             check("hello header", hr.header() == .hello)
             check("hello keeps non-ASCII names", HelloPacket(&hr)?.name == "Sp\u{00E9}ncer")

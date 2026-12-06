@@ -38,6 +38,8 @@ final class NetHost {
         var bandanas: UInt8 = 0
         /// The royale squad they asked for, from 1, or 0 for any.
         var squad: UInt8 = 0
+        /// What they play with (`InputDevice`), for the lobby's list.
+        var input: UInt8 = 0
         /// Joined a battle royale part way: the loot as it is now goes to them until they say they have it all, from
         /// at least event `lootSyncFloor`.
         var needsLootSync = false
@@ -76,6 +78,8 @@ final class NetHost {
     var hostLevel: UInt16 = 1
     /// The royale squad the host asked for, from 1, or 0 for any.
     var hostSquad: UInt8 = 0
+    /// What the host plays with (`InputDevice`).
+    var hostInput: UInt8 = 0
 
     static let snapshotInterval: Float = 1 / 30
     static let timeout: Double = 6
@@ -93,10 +97,10 @@ final class NetHost {
 
     /// Everyone in the lobby, host first.
     var lobbyPlayers: [LobbyPacket.Player] {
-        var out = [LobbyPacket.Player(name: hostName, characterId: hostCharacter, isHost: true, level: hostLevel, squad: hostSquad)]
+        var out = [LobbyPacket.Player(name: hostName, characterId: hostCharacter, isHost: true, level: hostLevel, squad: hostSquad, input: hostInput)]
         for k in clients.keys.sorted() where clients[k]!.hasSaidHello {
             out.append(.init(name: clients[k]!.name, characterId: clients[k]!.characterId, isHost: false, nomination: clients[k]!.nomination, level: clients[k]!.level,
-                             squad: clients[k]!.squad))
+                             squad: clients[k]!.squad, input: clients[k]!.input))
         }
         return out
     }
@@ -243,6 +247,7 @@ final class NetHost {
             if started, let id = clients[peer]?.soldier, id < game.soldiers.count { game.soldiers[id].bandanas = hello.bandanas }
             if !started { clients[peer]?.nomination = hello.nomination }
             clients[peer]?.squad = hello.squad
+            clients[peer]?.input = hello.input
             if !started || isNew {
                 let look = placed(peer, wanted: hello.characterId)
                 clients[peer]?.characterId = look
@@ -620,6 +625,8 @@ final class NetGameClient {
     var nomination: UInt8 = 0
     /// The battle royale squad this player asked for, from 1, or 0 for any.
     var squad: UInt8 = 0
+    /// What this player plays with (`InputDevice`), for the lobby's list.
+    var input: UInt8 = 0
     private var choiceTime: Double = 0
     /// The newest match the host has told us about, and the one we know has finished.
     private var matchSeen: UInt16 = 0
@@ -718,7 +725,8 @@ final class NetGameClient {
         helloAccum += dt
         if helloAccum >= 0.5 {
             helloAccum = 0
-            client.send(HelloPacket(name: name, characterId: characterId, nomination: nomination, level: level, skins: skins, bandanas: bandanas, squad: squad).encode())
+            client.send(HelloPacket(name: name, characterId: characterId, nomination: nomination, level: level, skins: skins, bandanas: bandanas, squad: squad,
+                                    input: input).encode())
         }
         if state != .connecting { sendChat(dt: dt) }
         guard state == .playing, haveRoster else { return }

@@ -167,7 +167,22 @@ final class GameView: MTKView, MTKViewDelegate {
     private var settings = MatchSettings.load()
     private let controller = ControllerInput()
     private let aimAssist = AimAssist()
+    /// What the last frame's aim assist took as its target, for tests.
+    private(set) var aimAssistTarget: Int?
     private var usingController = false
+    /// The controller was unplugged in a match played on it: the match waits (alone, paused; online, standing still)
+    /// until it is back, rather than handing the soldier to the mouse.
+    private(set) var padLost = false
+    /// It was, since the menu last let them back in: the menu says it's back.
+    private var padWasLost = false
+    /// Controller buttons with a hold binding as well (`InputCode.padHold`): how long each has been down, and whether
+    /// the hold has fired. Its tap fires on letting go before `ControllerHolds.time`.
+    private var padHeldFor: [PadButton: Float] = [:]
+    private var padHoldFired = Set<PadButton>()
+    /// Choosing a controller binding: the button being held, and for how long (a long hold binds the hold).
+    private var capturePad: (button: PadButton, time: Float)?
+    /// For rumble: the player's health last frame, and how long since the last shot's buzz.
+    private var rumbleHealth: Float?
     private var padState = PadState()
     private var padMove = float2.zero
     private var padLook = float2.zero
@@ -225,6 +240,8 @@ final class GameView: MTKView, MTKViewDelegate {
         let saved = UserDefaults.standard.float(forKey: GameView.sensitivityKey)
         return saved > 0 ? saved : 0.0021
     }()
+    /// The mouse's turn when aimed: the player's own, or the hip's.
+    private var mouseAdsSensitivity: Float { controls.mouseAdsSensitivityValue ?? sensitivity }
     private var mouseHeld = false
     private var draggingSlider = false
     private var sliderTrack = (x: Float(0), y: Float(0), w: Float(0))
@@ -295,6 +312,47 @@ final class GameView: MTKView, MTKViewDelegate {
     private var lastSimulation = CACurrentMediaTime()
     private var networkClock: Timer?
     private var isOnline: Bool { netHost != nil || netClient != nil }
+    /// What the player picked in the lobby to play with, and so what plays the match (`InputDevice`). Before they have
+    /// ever picked, a controller if one is connected. Tests that don't pick play on the keyboard and mouse.
+    private var chosenInput: InputDevice {
+        controls.playWith ?? (selfTesting || !controller.connected ? .keyboardMouse : .controller)
+    }
+    /// The match underway is played on the controller (or, outside a match, the controller was the last thing used).
+    private var padPlays: Bool { inMatch ? chosenInput == .controller : usingController }
+
+    /// Picks what to play with, in the lobby. Kept for next time.
+    private func pickInput(_ device: InputDevice) {
+        controls.playWithValue = device.rawValue
+        saveControls()
+        netHost?.hostInput = UInt8(device.rawValue)
+        netClient?.input = UInt8(device.rawValue)
+    }
+
+    /// A match is starting (or being returned to): only the chosen hands play it from here.
+    private func enterPlay() {
+        if controls.playWithValue == nil { pickInput(chosenInput) }
+        let pad = chosenInput == .controller
+        usingController = pad
+        held = held.filter { InputCode.isPad($0) == pad }
+        padHeldFor.removeAll()
+        padHoldFired.removeAll()
+        mouseDelta = .zero
+        padLost = pad && !controller.connected
+        if padLost {
+            padWasLost = true
+            screen = .paused
+            setCapture(false)
+        }
+    }
+
+    /// Whether a key does anything during play: everything on the keyboard and mouse, but playing on a controller,
+    /// only Esc (the menu), Return and the chat and talk keys.
+    private func keyboardPlays(_ code: Int) -> Bool {
+        if chosenInput != .controller { return true }
+        if code == kVK_Escape || code == kVK_Return { return true }
+        let action = controls.action(for: code)
+        return action == .chat || action == .talk
+    }
     /// How the last match in this lobby ended, for the host or someone playing alone. Clients hear it from the host.
     private var lastResult: (text: String, winner: Team?) = ("", nil)
     /// Seconds since a royale ended, and the squad on show then.
@@ -387,9 +445,9 @@ final class GameView: MTKView, MTKViewDelegate {
         hud.mapPicture = { [unowned self] in self.royaleMapPicture() }
         hud.ruinedMapPicture = { [unowned self] in self.ruinedMapPicture() }
         hud.inputName = { [unowned self] action in
-            InputCode.label(self.usingController ? self.controls.padCode(action) : self.controls.keyboardCode(action))
+            InputCode.label(self.padPlays ? self.controls.padCode(action) : self.controls.keyboardCode(action))
         }
-        hud.usingController = { [unowned self] in self.usingController }
+        hud.usingController = { [unowned self] in self.padPlays }
         // Where the camera is, for markers and name tags in the world, and the ping wheel (`HUDComms.swift`).
         hud.comms.camera = renderFrameData
         hud.comms.pingInput = pingInput
@@ -414,6 +472,7 @@ final class GameView: MTKView, MTKViewDelegate {
             // In Mech Royale only your hex and the ones touching it are heard.
             if self.game.royale?.hexes != nil && !self.game.hearable(s, from: self.audio.listener) { return }
             self.audio.handle(s)
+            self.rumble(for: s)
         }
         game.onCareer = { [weak self] reason in self?.earned(reason) }
         game.onTopReached = { [weak self] s in
@@ -451,7 +510,7 @@ final class GameView: MTKView, MTKViewDelegate {
         if ignoringRealInput { return }
         // Nothing to press behind the loading screen.
         if loading != nil { return }
-        usingController = false
+        if screen != .playing { usingController = false }
         let code = Int(e.keyCode)
         if editingName {
             typeName(e)
@@ -470,6 +529,8 @@ final class GameView: MTKView, MTKViewDelegate {
             }
             return
         }
+        // Playing on a controller, the keyboard only opens the menu, chats and talks.
+        if screen == .playing && !keyboardPlays(code) { return }
         held.insert(code)
         if code == kVK_Escape {
             handleEscape()
@@ -515,6 +576,70 @@ final class GameView: MTKView, MTKViewDelegate {
         }
     }
 
+    /// Controller rumble, in a match played on the controller, as strong as the player set it: their own shots (the
+    /// heavier the round the harder), blasts near them, being knocked down.
+    private func rumble(for s: GameSound) {
+        guard screen == .playing, chosenInput == .controller, controls.vibrationLevel > 0 else { return }
+        let k = controls.vibrationStrength
+        let near: (float3) -> Float = { [unowned self] p in 1 - saturate(length(p - self.audio.listener) / 30) }
+        switch s {
+        case .shot(let w, _, let own) where own:
+            let kick: Float = w.isLauncher ? 0.9 : Swift.min(Swift.max(WeaponDef.def(w).damage / 120, 0.15), 0.85)
+            controller.rumble(kick * k, sharpness: 0.75, seconds: 0.05 + 0.08 * kick)
+        case .explosion(let p), .grenadeBlast(let p):
+            let n = near(p)
+            if n > 0 { controller.rumble(n * k, sharpness: 0.15, seconds: 0.25 + 0.25 * n) }
+        case .knockedDown:
+            controller.rumble(0.8 * k, sharpness: 0.2, seconds: 0.45)
+        case .mechCannon(_, let own) where own:
+            controller.rumble(0.85 * k, sharpness: 0.3, seconds: 0.18)
+        default:
+            break
+        }
+    }
+
+    /// Rumble for the player's health going down this frame, in proportion to the hurt.
+    private func rumbleForHurt() {
+        guard let p = game.player else { return }
+        defer { rumbleHealth = p.alive ? p.health : nil }
+        guard screen == .playing, chosenInput == .controller, controls.vibrationLevel > 0, let before = rumbleHealth, p.health < before - 0.5 else { return }
+        let hurt = saturate((before - p.health) / 60)
+        controller.rumble((0.25 + 0.6 * hurt) * controls.vibrationStrength, sharpness: 0.35, seconds: 0.1 + 0.15 * hurt)
+    }
+
+    /// Back into the match from the menu: not while the controller it is played on is unplugged.
+    private func resume() {
+        guard !padLost else { return }
+        padWasLost = false
+        screen = .playing
+        setCapture(true)
+        enterPlay()
+    }
+
+    /// Watches the controller a match is played on: unplugged, the match waits in the menu (alone, paused; online,
+    /// the soldier standing still) rather than going to the mouse; back, they resume when they're ready.
+    private func watchController() {
+        guard inMatch, chosenInput == .controller else {
+            padLost = false
+            return
+        }
+        if !controller.connected {
+            guard !padLost else { return }
+            padLost = true
+            padWasLost = true
+            held = held.filter { !InputCode.isPad($0) }
+            padHeldFor.removeAll()
+            if screen == .playing {
+                if hud.showBuy { hud.showBuy = false }
+                screen = .paused
+                setCapture(false)
+                pingInput.reset()
+            }
+        } else if padLost {
+            padLost = false
+        }
+    }
+
     /// Back out of whatever is open. Esc on a keyboard; Menu on a controller.
     private func handleEscape() {
         switch screen {
@@ -530,8 +655,7 @@ final class GameView: MTKView, MTKViewDelegate {
                 explosiveInput.reset()
             }
         case .paused:
-            screen = .playing
-            setCapture(true)
+            resume()
         case .creator:
             closeCreator(wear: false)
         case .soldiers:
@@ -808,7 +932,8 @@ final class GameView: MTKView, MTKViewDelegate {
                     finishCapture(code)
                     return
                 }
-                usingController = false
+                if screen == .playing && !keyboardPlays(code) { return }
+                if screen != .playing { usingController = false }
                 held.insert(code)
                 if screen == .playing { inputPressed(code) }
             } else {
@@ -844,6 +969,8 @@ final class GameView: MTKView, MTKViewDelegate {
     private func addMouse(_ e: NSEvent) {
         if ignoringRealInput { return }
         if captured {
+            // A match played on a controller: the mouse doesn't aim it.
+            if screen == .playing && chosenInput == .controller { return }
             mouseDelta += float2(Float(e.deltaX), Float(e.deltaY))
             if abs(e.deltaX) + abs(e.deltaY) > 1 { usingController = false }
         } else {
@@ -866,6 +993,8 @@ final class GameView: MTKView, MTKViewDelegate {
             return true
         }
         guard captured else { return false }
+        // Swallowed, in a match played on a controller.
+        if screen == .playing && chosenInput == .controller { return true }
         usingController = false
         held.insert(code)
         inputPressed(code)
@@ -887,6 +1016,7 @@ final class GameView: MTKView, MTKViewDelegate {
         held.remove(InputCode.mouse(0))
         mouseHeld = false
         draggingSlider = false
+        draggingAdsSlider = false
     }
 
     override func rightMouseDown(with e: NSEvent) {
@@ -914,15 +1044,57 @@ final class GameView: MTKView, MTKViewDelegate {
     /// Reads the controller once a frame and turns changes into the same presses a keyboard makes.
     private func pollController(dt: Float) {
         let state = controller.read()
-        padMove = applyDeadZone(state.move)
-        padLook = applyDeadZone(state.look, 0.08)
+        padMove = applyDeadZone(state.move, controls.moveDeadZone)
+        padLook = applyDeadZone(state.look, controls.lookDeadZone)
         let pressedNow = state.pressed.subtracting(padState.pressed)
         let releasedNow = padState.pressed.subtracting(state.pressed)
+        padState = state
+        if screen == .playing && chosenInput == .keyboardMouse {
+            // A match played on the keyboard and mouse: the controller only opens the menu.
+            padMove = .zero
+            padLook = .zero
+            held = held.filter { !InputCode.isPad($0) }
+            padHeldFor.removeAll()
+            if pressedNow.contains(.menu) { padPressed(.menu) }
+            return
+        }
         let stickInput = length(padMove) > 0 || length(padLook) > 0
         if !pressedNow.isEmpty || stickInput { usingController = true }
-        for b in releasedNow { held.remove(InputCode.pad(b)) }
-        padState = state
+        // Choosing a controller binding: a button tapped binds the tap, held a moment binds the hold.
+        if var c = capturePad, capturing != nil, capturingPad {
+            c.time += dt
+            if c.time >= ControllerHolds.captureTime {
+                finishCapture(InputCode.padHold(c.button))
+                capturePad = nil
+                padHoldFired.insert(c.button)
+            } else if releasedNow.contains(c.button) {
+                finishCapture(InputCode.pad(c.button))
+                capturePad = nil
+            } else {
+                capturePad = c
+            }
+        } else {
+            capturePad = nil
+        }
+        for b in releasedNow {
+            held.remove(InputCode.pad(b))
+            held.remove(InputCode.padHold(b))
+            let wasHolding = padHoldFired.remove(b) != nil
+            if padHeldFor.removeValue(forKey: b) != nil, !wasHolding, screen == .playing { padTapped(b) }
+        }
         for b in pressedNow { padPressed(b) }
+        // A button held long enough: its hold, once.
+        for (b, t) in padHeldFor {
+            let now = t + dt
+            padHeldFor[b] = now
+            if now >= ControllerHolds.time && !padHoldFired.contains(b) {
+                padHoldFired.insert(b)
+                guard screen == .playing else { continue }
+                let code = InputCode.padHold(b)
+                held.insert(code)
+                inputPressed(code)
+            }
+        }
 
         // The left stick also moves around menus, repeating while held.
         navCooldown = Swift.max(0, navCooldown - dt)
@@ -952,7 +1124,7 @@ final class GameView: MTKView, MTKViewDelegate {
         let code = InputCode.pad(b)
         if capturing != nil {
             if capturingPad {
-                finishCapture(code)
+                capturePad = (b, 0)
             } else if b == .b {
                 capturing = nil
             }
@@ -993,7 +1165,20 @@ final class GameView: MTKView, MTKViewDelegate {
             inventoryScreen.pad(b, action: controls.action(for: code))
             return
         }
+        // A button that does something else held: wait to see which (`padTapped` on letting go, or the hold).
+        if controls.action(for: InputCode.padHold(b)) != nil {
+            held.remove(code)
+            padHeldFor[b] = 0
+            return
+        }
         inputPressed(code)
+        if b == .a && !game.player.alive && !presenter.falling { presenter.spectateNext() }
+    }
+
+    /// A button with a hold binding let go before the hold: its tap.
+    private func padTapped(_ b: PadButton) {
+        guard !hud.showBuy, !inventoryScreen.isOpen, chatInput == nil else { return }
+        inputPressed(InputCode.pad(b))
         if b == .a && !game.player.alive && !presenter.falling { presenter.spectateNext() }
     }
 
@@ -1200,6 +1385,7 @@ final class GameView: MTKView, MTKViewDelegate {
             presenter.showMenuCamera = false
             screen = .playing
             setCapture(true)
+            enterPlay()
             return
         }
         game.royale = nil
@@ -1209,6 +1395,7 @@ final class GameView: MTKView, MTKViewDelegate {
         game.startMatch()
         screen = .playing
         setCapture(true)
+        enterPlay()
     }
 
     // MARK: frame loop
@@ -1308,16 +1495,13 @@ final class GameView: MTKView, MTKViewDelegate {
         let pingIntent = stepPing(dt: dt)
         stepExplosive(dt: dt)
         var cmd = UserCmd()
-        // Through the scope, and down open sights, the view turns slower in step with how much narrower it is.
+        // Aimed, through any sight or scope, the ADS sensitivity takes over from the hip's; and the turn is slowed by
+        // just as much as the view is brought in, so the picture moves at the same speed through a 6x scope as at the
+        // hip (`Presenter.viewZoom`).
         let throughSniper = p.throughScope && p.sight.isScope && !p.weapon.hasScope
-        var scopeTurn: Float?
-        if p.scoped && p.weapon.hasScope {
-            scopeTurn = 0.28
-        } else if throughSniper {
-            scopeTurn = 1 / (p.sight.magnification * 0.85)
-        }
-        let aimScale = scopeTurn ?? lerp(1, p.aim.zoom, presenter.adsPose)
-        let scale = sensitivity * aimScale
+        let aimed = Swift.max(presenter.adsPose, p.throughScope ? 1 : 0)
+        let zoom = presenter.viewZoom
+        let scale = lerp(sensitivity, mouseAdsSensitivity, aimed) * zoom
         var yaw = p.yaw
         var pitch = p.pitch
         let firing = isHeld(.fire) && !overlayOpen
@@ -1329,17 +1513,22 @@ final class GameView: MTKView, MTKViewDelegate {
             // fine aim, so it answers at once; and the boost on top when it is held right over, there almost
             // immediately rather than after a wind-up.
             let magnitude = length(padLook)
-            var look = lookResponse(padLook)
+            var look = lookResponse(padLook, curve: controls.stickCurve)
             lookBoost = magnitude > 0.9 ? Swift.min(1, lookBoost + dt / 0.1) : Swift.max(0, lookBoost - dt * 8)
-            let rate = 3.6 * controls.padSensitivity * (scopeTurn.map { $0 * 1.15 } ?? lerp(1, p.aim.zoom, presenter.adsPose) * (1 + controls.fullStickBoost * lookBoost))
-            if usingController {
+            // The boost at full stick, but not through a scope's picture.
+            let boost: Float = p.throughScope ? 1 : 1 + controls.fullStickBoost * lookBoost
+            let rate = 3.6 * lerp(controls.padSensitivity, controls.padAdsSensitivity, aimed) * zoom * boost
+            // Aim assist only ever for a match played on the controller.
+            if padPlays {
                 let assist = aimAssist.update(game: game, me: p, strength: controls.aimAssistStrength, stickActive: magnitude > 0,
                                               moving: length(padMove) > 0.1, firing: firing, dt: dt)
                 look *= assist.lookScale
                 yaw = wrapAngle(yaw + assist.yaw)
                 pitch += assist.pitch
+                aimAssistTarget = assist.target
             } else {
                 aimAssist.reset()
+                aimAssistTarget = nil
             }
             yaw = wrapAngle(yaw - look.x * rate * dt)
             pitch += (controls.invertY ? -look.y : look.y) * rate * dt
@@ -1456,6 +1645,7 @@ final class GameView: MTKView, MTKViewDelegate {
         // Whether the match being played (or, in the lobby, the next) counts for badges, for anyone who joined.
         netHost?.gameMaster = inMatch ? gameMasterMatch : settings.gameMaster
         pollController(dt: dt)
+        watchController()
         switch screen {
         case .playing:
             flyFreeCamera(dt: dt)
@@ -1464,6 +1654,7 @@ final class GameView: MTKView, MTKViewDelegate {
             // Likewise while they're typing.
             if game.highlightAge != nil || chatInput != nil { cmd = UserCmd(yaw: cmd.yaw, pitch: cmd.pitch) }
             stepGame(dt: dt, cmd: cmd)
+            rumbleForHurt()
             hud.showScoreboard = isHeld(.scores)
             if !game.canBuy { hud.showBuy = false }
             // Joining a territory match starts with choosing a class.
@@ -1546,7 +1737,7 @@ final class GameView: MTKView, MTKViewDelegate {
         if isHeld(.left) { move.x -= 1 }
         if isHeld(.jump) { move.y += 1 }
         if isHeld(.crouch) { move.y -= 1 }
-        let stick = lookResponse(padLook) * 3.6 * controls.padSensitivity * dt
+        let stick = lookResponse(padLook, curve: controls.stickCurve) * 3.6 * controls.padSensitivity * dt
         let look = float2(-mouseDelta.x * sensitivity - stick.x, -mouseDelta.y * sensitivity + (controls.invertY ? -stick.y : stick.y))
         presenter.flyFreeCamera(look: look, move: simd_clamp(move, float3(repeating: -1), float3(repeating: 1)), fast: isHeld(.sprint), dt: dt)
     }
@@ -1580,6 +1771,7 @@ final class GameView: MTKView, MTKViewDelegate {
                 presenter.showMenuCamera = false
                 screen = .playing
                 setCapture(true)
+                enterPlay()
             }
         case .lobby:
             if inMatch { enterLobbyScreen() }
@@ -2341,7 +2533,7 @@ final class GameView: MTKView, MTKViewDelegate {
             setSensitivity(r.lowerBound + (r.upperBound - r.lowerBound) * t)
         }
         let t = (sensitivity - r.lowerBound) / (r.upperBound - r.lowerBound)
-        ui.text("MOUSE SENSITIVITY", x, y, size: 16, color: float4(1, 1, 1, 0.7))
+        ui.text("LOOK SENSITIVITY", x, y, size: 16, color: float4(1, 1, 1, 0.7))
         ui.text(String(format: "%.1f", sensitivity * 1000), x + w, y - 2, size: 19, align: .right)
         ui.rect(x, trackY, w, h, float4(1, 1, 1, 0.16))
         ui.rect(x, trackY, w * t, h, float4(0.9, 0.6, 0.18, 0.95))
@@ -2751,78 +2943,142 @@ final class GameView: MTKView, MTKViewDelegate {
         if button(ui, "BACK", x: W * 0.5 - 150, y: H - 44, w: 300, h: 36, size: 19) { handleEscape() }
     }
 
+    /// The settings screen's device: whose settings and bindings are shown. In a match only the one it is played on.
+    private var settingsDevice: InputDevice?
+    private var shownSettingsDevice: InputDevice { inMatch ? chosenInput : settingsDevice ?? chosenInput }
+    /// Dragging the mouse's ADS slider.
+    private var draggingAdsSlider = false
+
     private func drawSettings(_ ui: UIBatch) {
         let W = ui.size.x, H = ui.size.y
         ui.rect(0, 0, W, H, float4(0.02, 0.03, 0.04, 0.72))
         ui.text("SETTINGS AND CONTROLS", W * 0.5, 14, size: 40, align: .center)
-        let leftX = W * 0.5 - 560, leftW: Float = 400
+        let label = float4(1, 1, 1, 0.7), faint = float4(1, 1, 1, 0.5)
+        let leftW: Float = 400, midW: Float = 330, actionW: Float = 230, codeW: Float = 180
+        let total = leftW + 40 + midW + 40 + actionW + codeW
+        let leftX = W * 0.5 - total * 0.5
+        let midX = leftX + leftW + 40
+        let tableX = midX + midW + 40
+        let device = shownSettingsDevice
         var y: Float = 78
 
-        ui.text("YOUR NAME", leftX, y, size: 16, color: float4(1, 1, 1, 0.7))
-        y += 22
-        let shown = editingName ? savedName + (Int(CACurrentMediaTime() * 2) % 2 == 0 ? "|" : " ") : playerName
-        if button(ui, shown, x: leftX, y: y, w: leftW, h: 44, selected: editingName, size: 22) { editingName.toggle() }
-        ui.text(editingName ? "Type a name, then press Return" : "Click to change", leftX, y + 47, size: 13, color: float4(1, 1, 1, 0.5))
-        y += 80
-
-        sensitivitySlider(ui, x: leftX, y: y, w: leftW)
-        y += 66
-
-        let fov = presenter.fieldOfView
-        ui.text(String(format: "FIELD OF VIEW  %.0f", fov), leftX, y, size: 16, color: float4(1, 1, 1, 0.7))
-        ui.text(String(format: "%.0f across a widescreen", Presenter.wideFieldOfView(fov)), leftX + leftW, y + 1, size: 14,
-                color: float4(1, 1, 1, 0.5), align: .right)
-        y += 22
-        let halfFov = (leftW - 8) / 2
-        if button(ui, "NARROWER", x: leftX, y: y, w: halfFov, h: 36, size: 17) { setFieldOfView(fov - 2) }
-        if button(ui, "WIDER", x: leftX + halfFov + 8, y: y, w: halfFov, h: 36, size: 17) { setFieldOfView(fov + 2) }
-        y += 56
-
-        ui.text(String(format: "CONTROLLER TURN BOOST AT FULL STICK  +%.0f%%", controls.fullStickBoost * 100), leftX, y, size: 16, color: float4(1, 1, 1, 0.7))
-        y += 22
-        if button(ui, "LESS BOOST", x: leftX, y: y, w: (leftW - 8) / 2, h: 36, size: 17) {
-            controls.padBoost = Swift.max(0, controls.fullStickBoost - 0.1)
-            saveControls()
+        // Whose controls: both to choose from between matches, only the match's own during one.
+        if inMatch {
+            ui.text("THIS MATCH IS PLAYED WITH", leftX, y, size: 15, color: label)
+            ui.text(device.title, leftX, y + 20, size: 24, color: float4(1, 0.8, 0.45, 1))
+        } else {
+            ui.text("CONTROLS FOR", leftX, y, size: 15, color: label)
+            let half = (leftW - 8) / 2
+            for (i, d) in [InputDevice.controller, .keyboardMouse].enumerated() {
+                if button(ui, d.title, x: leftX + Float(i) * (half + 8), y: y + 20, w: half, h: 34, selected: device == d, size: 16) { settingsDevice = d }
+            }
         }
-        if button(ui, "MORE BOOST", x: leftX + (leftW - 8) / 2 + 8, y: y, w: (leftW - 8) / 2, h: 36, size: 17) {
-            controls.padBoost = Swift.min(2, controls.fullStickBoost + 0.1)
-            saveControls()
-        }
-        y += 50
+        y += 72
 
-        ui.text(String(format: "CONTROLLER BASE AIM SPEED  %.1f", controls.padSensitivity), leftX, y, size: 16, color: float4(1, 1, 1, 0.7))
-        y += 22
-        let half = (leftW - 8) / 2
-        if button(ui, "SLOWER", x: leftX, y: y, w: half, h: 36, size: 17) {
-            controls.padSensitivity = Swift.max(0.3, controls.padSensitivity - 0.1)
-            saveControls()
+        /// A setting with a value and two buttons under it.
+        func stepper(_ title: String, _ value: String, less: String, more: String, note: String? = nil, _ change: (Float) -> Void) {
+            ui.text(title, leftX, y, size: 15, color: label)
+            ui.text(value, leftX + leftW, y - 2, size: 18, align: .right)
+            let half = (leftW - 8) / 2
+            if button(ui, less, x: leftX, y: y + 21, w: half, h: 30, size: 15) { change(-1) }
+            if button(ui, more, x: leftX + half + 8, y: y + 21, w: half, h: 30, size: 15) { change(1) }
+            if let note { ui.text(note, leftX, y + 54, size: 12, color: faint) }
+            y += note == nil ? 60 : 74
         }
-        if button(ui, "FASTER", x: leftX + half + 8, y: y, w: half, h: 36, size: 17) {
-            controls.padSensitivity = Swift.min(2.5, controls.padSensitivity + 0.1)
-            saveControls()
+        /// A setting with a few named choices side by side.
+        func choices(_ title: String, _ names: [String], selected: Int, note: String? = nil, _ pick: (Int) -> Void) {
+            ui.text(title, leftX, y, size: 15, color: label)
+            let n = Float(names.count)
+            let bw = (leftW - 8 * (n - 1)) / n
+            for (i, name) in names.enumerated() {
+                if button(ui, name, x: leftX + Float(i) * (bw + 8), y: y + 21, w: bw, h: 30, selected: selected == i, size: 14) { pick(i) }
+            }
+            if let note { ui.text(note, leftX, y + 54, size: 12, color: faint) }
+            y += note == nil ? 60 : 74
         }
-        y += 56
 
-        ui.text("CONTROLLER AIM ASSIST", leftX, y, size: 16, color: float4(1, 1, 1, 0.7))
-        y += 22
-        let quarter = (leftW - 24) / 4
-        for (i, label) in ["OFF", "LOW", "NORMAL", "STRONG"].enumerated() {
-            if button(ui, label, x: leftX + Float(i) * (quarter + 8), y: y, w: quarter, h: 36, selected: controls.aimAssistLevel == i, size: 15) {
+        if device == .controller {
+            let r = ControlSettings.padSensitivityRange
+            stepper("LOOK SENSITIVITY", String(format: "%.1f", controls.padSensitivity), less: "SLOWER", more: "FASTER") { d in
+                controls.padSensitivity = Swift.min(Swift.max((controls.padSensitivity + d * 0.1) * 10, r.lowerBound * 10), r.upperBound * 10).rounded() / 10
+                saveControls()
+            }
+            stepper("ADS SENSITIVITY", String(format: "%.1f", controls.padAdsSensitivity), less: "SLOWER AIMED", more: "FASTER AIMED",
+                    note: "Aimed, through any sight or scope. Also slowed as much as the view zooms.") { d in
+                controls.padAdsSensitivityValue = Swift.min(Swift.max((controls.padAdsSensitivity + d * 0.1) * 10, r.lowerBound * 10), r.upperBound * 10).rounded() / 10
+                saveControls()
+            }
+            stepper("TURN BOOST AT FULL STICK", String(format: "+%.0f%%", controls.fullStickBoost * 100), less: "LESS BOOST", more: "MORE BOOST") { d in
+                controls.padBoost = Swift.min(Swift.max(controls.fullStickBoost + d * 0.1, 0), 2)
+                saveControls()
+            }
+            choices("RESPONSE CURVE", StickCurve.allCases.map(\.title), selected: controls.stickCurve.rawValue,
+                    note: controls.stickCurve == .precise ? "Slow over most of the stick, fast at the edge." :
+                        controls.stickCurve == .linear ? "Turn in straight proportion to the push." : "Fine aim near the middle, full speed before the edge.") { i in
+                controls.stickCurveValue = i
+                saveControls()
+            }
+            let dz = ControlSettings.deadZoneRange
+            stepper("LOOK STICK DEAD ZONE", String(format: "%.0f%%", controls.lookDeadZone * 100), less: "SMALLER", more: "BIGGER") { d in
+                controls.lookDeadZoneValue = Swift.min(Swift.max(((controls.lookDeadZone + d * 0.01) * 100).rounded() / 100, dz.lowerBound), dz.upperBound)
+                saveControls()
+            }
+            stepper("MOVE STICK DEAD ZONE", String(format: "%.0f%%", controls.moveDeadZone * 100), less: "SMALLER ", more: "BIGGER ") { d in
+                controls.moveDeadZoneValue = Swift.min(Swift.max(((controls.moveDeadZone + d * 0.01) * 100).rounded() / 100, dz.lowerBound), dz.upperBound)
+                saveControls()
+            }
+            // Vibration first, so the aim assist's buttons of the same names are the ones the self test finds.
+            let vibrationY = y
+            y += 60
+            choices("AIM ASSIST", ["OFF", "LOW", "NORMAL", "STRONG"], selected: controls.aimAssistLevel,
+                    note: "Enemies only, never through walls or smoke, weaker with distance.") { i in
                 controls.aimAssistLevel = i
                 saveControls()
             }
+            let after = y
+            y = vibrationY
+            choices("VIBRATION", ["OFF ", "LOW ", "NORMAL ", "STRONG "], selected: controls.vibrationLevel) { i in
+                controls.vibrationLevelValue = i
+                saveControls()
+                controller.rumble(controls.vibrationStrength * 0.8, sharpness: 0.4, seconds: 0.25)
+            }
+            y = after
+            let halfRow = (leftW - 8) / 2
+            if button(ui, "INVERT LOOK: \(controls.invertY ? "ON" : "OFF")", x: leftX, y: y, w: halfRow, h: 32, size: 15) {
+                controls.invertY.toggle()
+                saveControls()
+            }
+            let padName = controller.connectedName
+            ui.text(padName.map { "Connected: \($0)" } ?? "No controller connected", leftX + halfRow + 8, y + 8, size: 14,
+                    color: padName == nil ? faint : float4(0.55, 0.95, 0.55, 1))
+        } else {
+            sensitivitySlider(ui, x: leftX, y: y, w: leftW)
+            y += 66
+            adsSensitivitySlider(ui, x: leftX, y: y, w: leftW)
+            ui.text("Aimed, through any sight or scope. Also slowed as much as the view zooms.", leftX, y + 52, size: 12, color: faint)
+            y += 80
+            ui.text("[ and ] change the look sensitivity while playing.", leftX, y, size: 13, color: faint)
         }
-        ui.text("Helps only while you play on a controller, never on a mouse.", leftX, y + 39, size: 13, color: float4(1, 1, 1, 0.5))
-        y += 72
 
-        let halfRow = (leftW - 8) / 2
-        if button(ui, "INVERT PAD LOOK: \(controls.invertY ? "ON" : "OFF")", x: leftX, y: y, w: halfRow, h: 36, size: 15) {
-            controls.invertY.toggle()
-            saveControls()
-        }
+        // Everything that isn't a device's: in the middle.
+        var my: Float = 78
+        ui.text("YOUR NAME", midX, my, size: 15, color: label)
+        my += 20
+        let shown = editingName ? savedName + (Int(CACurrentMediaTime() * 2) % 2 == 0 ? "|" : " ") : playerName
+        if button(ui, shown, x: midX, y: my, w: midW, h: 40, selected: editingName, size: 20) { editingName.toggle() }
+        ui.text(editingName ? "Type a name, then press Return" : "Click to change", midX, my + 43, size: 12, color: faint)
+        my += 70
+        let fov = presenter.fieldOfView
+        ui.text(String(format: "FIELD OF VIEW  %.0f", fov), midX, my, size: 15, color: label)
+        ui.text(String(format: "%.0f across a widescreen", Presenter.wideFieldOfView(fov)), midX + midW, my + 1, size: 13, color: faint, align: .right)
+        my += 21
+        let halfMid = (midW - 8) / 2
+        if button(ui, "NARROWER", x: midX, y: my, w: halfMid, h: 32, size: 16) { setFieldOfView(fov - 2) }
+        if button(ui, "WIDER", x: midX + halfMid + 8, y: my, w: halfMid, h: 32, size: 16) { setFieldOfView(fov + 2) }
+        my += 48
         // Hold, toggle or auto, in turn.
         let sprintMode = controls.autoSprint ? "AUTO" : controls.toggleSprint ? "TOGGLE" : "HOLD"
-        if button(ui, "SPRINT: \(sprintMode)", x: leftX + halfRow + 8, y: y, w: halfRow, h: 36, size: 15) {
+        if button(ui, "SPRINT: \(sprintMode)", x: midX, y: my, w: midW, h: 32, size: 15) {
             if controls.autoSprint {
                 controls.autoSprintOn = false
                 controls.toggleSprintOn = false
@@ -2835,84 +3091,111 @@ final class GameView: MTKView, MTKViewDelegate {
             saveControls()
         }
         if controls.autoSprint {
-            ui.text("Sprints whenever you move forward. Hold sprint to jog.", leftX + halfRow + 8, y + 39, size: 13, color: float4(1, 1, 1, 0.5))
+            ui.text("Sprints whenever you move forward. Hold sprint to jog.", midX, my + 35, size: 12, color: faint)
+            my += 14
         }
-        y += controls.autoSprint ? 64 : 50
-        let padName = controller.connectedName
-        ui.text(padName.map { "Controller connected: \($0)" } ?? "No controller connected", leftX, y, size: 15,
-                color: padName == nil ? float4(1, 1, 1, 0.5) : float4(0.55, 0.95, 0.55, 1))
-        y += 34
-        if button(ui, "RESET CONTROLS", x: leftX, y: y, w: leftW, h: 36, size: 17) {
-            let kept = controls
-            controls = ControlSettings()
-            controls.padSensitivity = kept.padSensitivity
-            controls.padBoost = kept.padBoost
-            controls.voiceOff = kept.voiceOff
-            controls.aimAssistLevel = kept.aimAssistLevel
-            controls.invertY = kept.invertY
-            controls.toggleSprintOn = kept.toggleSprintOn
-            controls.autoSprintOn = kept.autoSprintOn
-            capturing = nil
-            saveControls()
-        }
-        y += 44
+        my += 40
         let isFullScreen = window?.styleMask.contains(.fullScreen) ?? false
-        if button(ui, "FULL SCREEN: \(isFullScreen ? "ON" : "OFF")", x: leftX, y: y, w: leftW, h: 36, size: 17) {
+        if button(ui, "FULL SCREEN: \(isFullScreen ? "ON" : "OFF")", x: midX, y: my, w: midW, h: 32, size: 15) {
             window?.toggleFullScreen(nil)
         }
-        y += 44
+        my += 40
         // The view chosen for every mode, the free camera too, though a royale shows that as third person.
-        if button(ui, "SPECTATE VIEW: \(presenter.spectateMode.title.uppercased())", x: leftX, y: y, w: leftW, h: 36, size: 17) {
+        if button(ui, "SPECTATE VIEW: \(presenter.spectateMode.title.uppercased())", x: midX, y: my, w: midW, h: 32, size: 15) {
             presenter.spectateMode = presenter.spectateMode.next
             saveSpectateMode()
         }
-        y += 44
-        let third = (leftW - 16) / 3
-        if button(ui, "CHAT: \(chatVisible ? "ON" : "OFF")", x: leftX, y: y, w: third, h: 36, size: 15) { setChatVisible(!chatVisible) }
-        if button(ui, "VOICE: \(controls.voiceOn ? "ON" : "OFF")", x: leftX + third + 8, y: y, w: third, h: 36, size: 15) {
+        my += 40
+        if button(ui, "CHAT: \(chatVisible ? "ON" : "OFF")", x: midX, y: my, w: halfMid, h: 32, size: 15) { setChatVisible(!chatVisible) }
+        if button(ui, "VOICE: \(controls.voiceOn ? "ON" : "OFF")", x: midX + halfMid + 8, y: my, w: halfMid, h: 32, size: 15) {
             controls.voiceOff = controls.voiceOn
             saveControls()
         }
-        if button(ui, "DIAGNOSTICS: \(diagnosticsOn ? "ON" : "OFF")", x: leftX + 2 * (third + 8), y: y, w: third, h: 36, size: 15) {
+        my += 40
+        if button(ui, "DIAGNOSTICS: \(diagnosticsOn ? "ON" : "OFF")", x: midX, y: my, w: midW, h: 32, size: 15) {
             diagnosticsOn.toggle()
             if !selfTesting { UserDefaults.standard.set(diagnosticsOn, forKey: GameView.diagnosticsKey) }
         }
+        my += 36
         if diagnosticsOn {
-            ui.text("Diagnostics: every match is saved in Application Support/Slipstream/Diagnostics.", leftX, y + 39, size: 13, color: float4(0.6, 1, 0.65, 0.7))
+            ui.text("Every match is saved in Application Support/Slipstream/Diagnostics.", midX, my, size: 12, color: float4(0.6, 1, 0.65, 0.7))
         } else {
-            ui.text("With other people: typed chat at the bottom left; voice while you hold the talk key.", leftX, y + 39, size: 13, color: float4(1, 1, 1, 0.5))
+            ui.text("Typed chat at the bottom left; voice while you hold the talk key.", midX, my, size: 12, color: faint)
         }
-        ui.text("Sticks always move and aim. Numbers 1-9 always buy in the armory.", leftX, y + 58, size: 13, color: float4(1, 1, 1, 0.5))
+        my += 30
+        // Only the bindings on show: a controller's, or the keyboard and mouse's.
+        if button(ui, "RESET \(device == .controller ? "CONTROLLER" : "KEYBOARD") BUTTONS", x: midX, y: my, w: midW, h: 32, size: 15) {
+            if device == .controller {
+                controls.pad = ControlSettings.defaultPad
+            } else {
+                controls.keyboard = ControlSettings.defaultKeyboard
+            }
+            capturing = nil
+            saveControls()
+        }
+        // The self test's name for it.
+        if selfTesting { buttonRects["RESET CONTROLS"] = buttonRects["RESET \(device == .controller ? "CONTROLLER" : "KEYBOARD") BUTTONS"] }
+        my += 44
+        ui.text(device == .controller ? "Sticks always move and aim." : "Numbers 1-9 always buy in the armory.", midX, my, size: 12, color: faint)
         // Which key this copy takes updates from: the same on every copy from the same maker.
-        ui.text("Build \(BuildInfo.number). Updates are taken only if signed with key \(BuildInfo.keyFingerprint).", leftX, y + 77, size: 13, color: float4(1, 1, 1, 0.5))
+        ui.text("Build \(BuildInfo.number).", midX, my + 18, size: 12, color: faint)
+        ui.text("Updates only if signed with key \(BuildInfo.keyFingerprint).", midX, my + 34, size: 12, color: faint)
 
-        // The bindings table
-        let tableX = leftX + leftW + 40
-        let actionW: Float = 220, keyW: Float = 190, padW: Float = 130
+        // The bindings: the device's own column only.
         var ty: Float = 78
         ui.text("ACTION", tableX, ty, size: 15, color: float4(1, 1, 1, 0.6))
-        ui.text("KEYBOARD / MOUSE", tableX + actionW, ty, size: 15, color: float4(1, 1, 1, 0.6))
-        ui.text("CONTROLLER", tableX + actionW + keyW + 8, ty, size: 15, color: float4(1, 1, 1, 0.6))
-        ty += 24
+        ui.text(device == .controller ? "CONTROLLER" : "KEYBOARD / MOUSE", tableX + actionW, ty, size: 15, color: float4(1, 1, 1, 0.6))
+        ty += 20
+        ui.text(device == .controller ? "Click, then press a button, or hold it to bind the hold." : "Click, then press a key or mouse button.",
+                tableX, ty, size: 12, color: faint)
+        ty += 20
+        let actions = GameAction.allCases.filter { device == .keyboardMouse || $0.onController }
         // As many as there are, in the room there is above BACK.
-        let row: Float = Swift.min(31, (H - 50 - ty) / Float(GameAction.allCases.count))
-        for action in GameAction.allCases {
-            ui.text(action.title, tableX, ty + 5, size: 16)
-            let waitingKey = capturing == action && !capturingPad
-            let waitingPad = capturing == action && capturingPad
-            let keyLabel = waitingKey ? "Press a key..." : InputCode.label(controls.keyboardCode(action))
-            if button(ui, keyLabel, x: tableX + actionW, y: ty, w: keyW, h: row - 3, selected: waitingKey, size: 15) {
-                capturing = action
-                capturingPad = false
-            }
-            let padLabel = waitingPad ? "Press..." : InputCode.label(controls.padCode(action))
-            if button(ui, "\(padLabel) ", x: tableX + actionW + keyW + 8, y: ty, w: padW, h: row - 3, selected: waitingPad, size: 15) {
-                capturing = action
-                capturingPad = true
+        let row: Float = Swift.min(31, (H - 56 - ty) / Float(actions.count))
+        let textSize = Swift.min(16, row * 0.62)
+        for action in actions {
+            ui.text(action.title, tableX, ty + (row - 3 - textSize * 1.15) * 0.5, size: textSize)
+            if device == .keyboardMouse {
+                let waitingKey = capturing == action && !capturingPad
+                let keyLabel = waitingKey ? "Press a key..." : InputCode.label(controls.keyboardCode(action))
+                if button(ui, keyLabel, x: tableX + actionW, y: ty, w: codeW, h: row - 3, selected: waitingKey, size: textSize - 1) {
+                    capturing = action
+                    capturingPad = false
+                }
+            } else {
+                let waitingPad = capturing == action && capturingPad
+                let padLabel = waitingPad ? (capturePad == nil ? "Press..." : "Hold to bind the hold") : InputCode.label(controls.padCode(action))
+                if button(ui, "\(padLabel) ", x: tableX + actionW, y: ty, w: codeW, h: row - 3, selected: waitingPad, size: textSize - 1) {
+                    capturing = action
+                    capturingPad = true
+                    capturePad = nil
+                }
             }
             ty += row
         }
         if button(ui, "BACK", x: W * 0.5 - 150, y: H - 44, w: 300, h: 36, size: 19) { handleEscape() }
+    }
+
+    /// The mouse's turn when aimed, on the same scale as the look sensitivity's.
+    private func adsSensitivitySlider(_ ui: UIBatch, x: Float, y: Float, w: Float) {
+        let r = GameView.sensitivityRange
+        let m = mouseUI * ui.size
+        let trackY = y + 34, h: Float = 8
+        let over = m.x >= x - 8 && m.x <= x + w + 8 && m.y >= trackY - 14 && m.y <= trackY + h + 14
+        if clicked && over { draggingAdsSlider = true }
+        if draggingAdsSlider && mouseHeld {
+            let t = saturate((m.x - x) / w)
+            controls.mouseAdsSensitivityValue = r.lowerBound + (r.upperBound - r.lowerBound) * t
+            saveControls()
+        }
+        let value = mouseAdsSensitivity
+        let t = (value - r.lowerBound) / (r.upperBound - r.lowerBound)
+        ui.text("ADS SENSITIVITY", x, y, size: 16, color: float4(1, 1, 1, 0.7))
+        ui.text(String(format: "%.1f", value * 1000), x + w, y - 2, size: 19, align: .right)
+        ui.rect(x, trackY, w, h, float4(1, 1, 1, 0.16))
+        ui.rect(x, trackY, w * t, h, float4(0.9, 0.6, 0.18, 0.95))
+        let knob = x + w * t
+        ui.rect(knob - 7, trackY - 7, 14, h + 14, draggingAdsSlider || over ? float4(1, 1, 1, 1) : float4(0.88, 0.88, 0.88, 1))
     }
 
     /// The soldiers screen: the first of the three in view, what was last put on the stage, the record open over it, a
@@ -3528,6 +3811,11 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         step {
             check("reset restores F", self.controls.keyboardCode(.scope) == kVK_ANSI_F)
+            // The controller's own settings are on its tab.
+            self.settingsDevice = .controller
+        }
+        step {
+            check("the controller tab shows the controller's settings", self.buttonRects["SLOWER AIMED"] != nil && self.buttonRects["T"] == nil)
             click("STRONG")
         }
         step {
@@ -3537,6 +3825,7 @@ final class GameView: MTKView, MTKViewDelegate {
         step { click("FASTER") }
         step {
             check("controller aim speed changes", self.controls.padSensitivity > 1)
+            self.settingsDevice = .keyboardMouse
             self.presenter.fieldOfView = Presenter.defaultFieldOfView   // a known start, whatever the player has saved
         }
         step { click("WIDER") }
@@ -3852,6 +4141,10 @@ final class GameView: MTKView, MTKViewDelegate {
         // The controller --------------------------------------------------------------------------------
         var startPos = float3.zero, startYaw: Float = 0, startMag = 0
         step {
+            // A match is played with what was picked in the lobby: this one goes over to the controller.
+            self.controller.simulated = PadState()
+            self.pickInput(.controller)
+            self.enterPlay()
             let p = self.game.player!
             p.give(.rifle)
             p.drawT = 0
@@ -3901,7 +4194,7 @@ final class GameView: MTKView, MTKViewDelegate {
             // Aim assist through the real path: the same stick turns less with an enemy under the crosshair.
             let p = self.game.player!
             p.pos = float3(0, 0, 28)
-            let enemy = self.game.soldiers.first { $0.team != p.team }!
+            let enemy = self.game.soldiers.first { self.game.isEnemy(p, $0) }!
             enemy.pos = float3(0, 0, 16)
             let to = enemy.chest - p.eye
             p.yaw = atan2(-to.x, -to.z)
@@ -3915,7 +4208,7 @@ final class GameView: MTKView, MTKViewDelegate {
         step {
             let p = self.game.player!
             withoutAssist = abs(wrapAngle(p.yaw - startYaw))
-            let enemy = self.game.soldiers.first { $0.team != p.team }!
+            let enemy = self.game.soldiers.first { self.game.isEnemy(p, $0) }!
             let to = enemy.chest - p.eye
             p.yaw = atan2(-to.x, -to.z)
             startYaw = p.yaw
@@ -3929,15 +4222,17 @@ final class GameView: MTKView, MTKViewDelegate {
             self.controller.simulated = PadState()
             self.mouseDelta = .zero
         }
-        // Mouse input hands control back and turns assist off.
+        // The mouse does nothing in a controller match.
         step {
+            startYaw = self.game.player.yaw
             guard let cg = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: .zero, mouseButton: .left) else { return }
             cg.setDoubleValueField(.mouseEventDeltaX, value: 20)
             guard let e = NSEvent(cgEvent: cg) else { return }
             inject { self.mouseMoved(with: e) }
         }
         step {
-            check("using the mouse switches back from the controller", !self.usingController && self.hud.inputName(.reload) == "R")
+            check("the mouse doesn't take over a controller match", self.usingController && self.hud.inputName(.reload) == "X"
+                  && abs(wrapAngle(self.game.player.yaw - startYaw)) < 1e-5)
             padDown(.menu)
         }
         // Menus on the controller ---------------------------------------------------------------------------
@@ -3963,6 +4258,9 @@ final class GameView: MTKView, MTKViewDelegate {
         step {
             check("B backs out", self.screen == .playing)
             self.controller.simulated = nil
+            // Back to the keyboard and mouse for the rest.
+            self.pickInput(.keyboardMouse)
+            self.enterPlay()
             // Spectating, through the real keys --------------------------------------------------------
             self.game.player.alive = false
             self.presenter.spectateMode = .firstPerson
@@ -4194,6 +4492,7 @@ final class GameView: MTKView, MTKViewDelegate {
         netMessage = ""
         let c = NetGameClient(client: connection, game: game, name: playerName, characterId: character.id)
         c.squad = royaleSquad
+        c.input = UInt8(chosenInput.rawValue)
         c.level = career.rank
         c.skins = career.equipped
         updateDeclined = false
@@ -4216,6 +4515,7 @@ final class GameView: MTKView, MTKViewDelegate {
         netMessage = ""
         let h = NetHost(game: game, hostName: playerName, hostCharacter: character.id)
         h.hostSquad = royaleSquad
+        h.hostInput = UInt8(chosenInput.rawValue)
         h.hostLevel = career.rank
         // `--no-advertise` keeps automated runs off Bonjour.
         h.start(port: testPort ?? NetConfig.defaultPort, advertise: !CommandLine.arguments.contains("--no-advertise"))
@@ -4258,6 +4558,7 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         let h = NetHost(game: game, hostName: playerName, hostCharacter: character.id)
         h.hostSquad = royaleSquad
+        h.hostInput = UInt8(chosenInput.rawValue)
         h.hostLevel = career.rank
         h.start(port: testPort ?? NetConfig.defaultPort, advertise: !CommandLine.arguments.contains("--no-advertise"))
         h.onVoice = { [weak self] p in self?.voice.receive(p, now: CACurrentMediaTime()) }
@@ -4309,6 +4610,7 @@ final class GameView: MTKView, MTKViewDelegate {
         presenter.showMenuCamera = false
         screen = .playing
         setCapture(true)
+        enterPlay()
     }
 
     // MARK: the game master
@@ -4482,7 +4784,8 @@ final class GameView: MTKView, MTKViewDelegate {
 
     /// Everyone in the lobby.
     private var lobbyPlayers: [LobbyPacket.Player] {
-        lobbyPreview ?? netHost?.lobbyPlayers ?? netClient?.lobby.players ?? [LobbyPacket.Player(name: playerName, characterId: character.id, isHost: true, level: career.rank)]
+        lobbyPreview ?? netHost?.lobbyPlayers ?? netClient?.lobby.players
+            ?? [LobbyPacket.Player(name: playerName, characterId: character.id, isHost: true, level: career.rank, input: UInt8(chosenInput.rawValue))]
     }
 
     /// Everyone's teams are within the allowance.
@@ -4493,6 +4796,10 @@ final class GameView: MTKView, MTKViewDelegate {
 
     private func startFromLobby() {
         guard teamsFit else { return }
+        guard inputReady else {
+            lobbyNotice = "Connect your controller, or choose the keyboard and mouse."
+            return
+        }
         // The game master, alone or for everyone here when hosting.
         if settings.gameMaster && netClient == nil {
             let plan = gameMasterNext ?? gameMaster.next(playerTeam: character.team)
@@ -4771,6 +5078,7 @@ final class GameView: MTKView, MTKViewDelegate {
                 ui.rect(left, y, leftW, rowH - 2, i == you ? float4(0.2, 0.32, 0.18, 0.9) : float4(1, 1, 1, 0.08))
                 ui.text(p.name + (p.isHost && isOnline ? "  (host)" : ""), left + 10, y + (rowH - 2 - 20 * 1.15) * 0.5, size: 20)
                 ui.text(Career.label(p.level), left + leftW * 0.6, y + (rowH - 2 - 18) * 0.5, size: 15, color: gold)
+                inputTag(ui, p, right: left + leftW - 10, y: y + (rowH - 2 - 18) * 0.5)
                 if talking.contains(i) || (i == you && hud.talking) {
                     ui.disc(float2(left - 9, y + (rowH - 2) * 0.5), 5, float4(0.45, 1, 0.5, 1))
                 }
@@ -4794,6 +5102,7 @@ final class GameView: MTKView, MTKViewDelegate {
                 ui.rect(left, y, leftW, rowH - 2, i == you ? float4(0.2, 0.3, 0.45, 0.9) : float4(1, 1, 1, 0.08))
                 ui.text(p.name + (p.isHost && isOnline ? "  (host)" : ""), left + 10, y + (rowH - 2 - 20 * 1.15) * 0.5, size: 20)
                 ui.text(Career.label(p.level), left + leftW * 0.6, y + (rowH - 2 - 18) * 0.5, size: 15, color: gold)
+                inputTag(ui, p, right: left + leftW - 10, y: y + (rowH - 2 - 18) * 0.5)
                 if talking.contains(i) || (i == you && hud.talking) {
                     ui.disc(float2(left - 9, y + (rowH - 2) * 0.5), 5, float4(0.45, 1, 0.5, 1))
                 }
@@ -4822,6 +5131,8 @@ final class GameView: MTKView, MTKViewDelegate {
                     }
                     let look = CharacterRoster.character(id: p.characterId)?.name ?? ""
                     ui.text(look, x + colW - 10, y + (rowH - 2 - textSize * 0.9) * 0.5, size: textSize * 0.76, color: float4(c.x, c.y, c.z, 1), align: .right)
+                    inputTag(ui, p, right: x + colW - 22 - ui.measure(look, size: textSize * 0.76), y: y + (rowH - 2 - textSize * 0.9) * 0.5,
+                             size: Swift.min(12, textSize * 0.6))
                     y += rowH
                 }
             }
@@ -4857,7 +5168,7 @@ final class GameView: MTKView, MTKViewDelegate {
             }
         }
 
-        // Choosing a character, leaving and starting: always at the foot of the right side.
+        // Choosing a character, leaving, what to play with and starting: always at the foot of the right side.
         let startY = H - 94
         let footTop = startY - 104
         if !lobbyNotice.isEmpty { ui.text(lobbyNotice, rightX + rightW, footTop - 24, size: 14, color: gold, align: .right) }
@@ -4865,13 +5176,18 @@ final class GameView: MTKView, MTKViewDelegate {
             ui.text("Teams are \(people[0]) v \(people[1]): raise the allowance to \(abs(people[0] - people[1])), or someone must switch.",
                     rightX + rightW, footTop - 24, size: 14, color: float4(1, 0.55, 0.4, 1), align: .right)
         }
-        if button(ui, "SOLDIER: \(playerName.uppercased()) - \(character.team.name)", x: rightX, y: footTop, w: rightW, h: 46, size: 19) {
+        let leaveW: Float = 110
+        let soldier = "SOLDIER: \(playerName.uppercased()) - \(character.team.name)"
+        var soldierSize: Float = 19
+        while soldierSize > 13 && ui.measure(soldier, size: soldierSize) > rightW - leaveW - 28 { soldierSize -= 1 }
+        if button(ui, soldier, x: rightX, y: footTop, w: rightW - leaveW - 8, h: 46, size: soldierSize) {
             openSoldiers(from: .lobby)
         }
-        if button(ui, isOnline ? "LEAVE" : "BACK", x: rightX, y: startY - 52, w: rightW, h: 44, size: 19) { leaveLobby() }
+        if button(ui, isOnline ? "LEAVE" : "BACK", x: rightX + rightW - leaveW, y: footTop, w: leaveW, h: 46, size: 19) { leaveLobby() }
+        drawInputChoice(ui, x: rightX, y: startY - 52, w: rightW)
         if decides {
             let start = mastering ? "START PLAYING" : "START MATCH"
-            if button(ui, start, x: rightX, y: startY, w: rightW, h: 68, selected: teamsFit, size: 30) { startFromLobby() }
+            if button(ui, start, x: rightX, y: startY, w: rightW, h: 68, selected: teamsFit && inputReady, size: 30) { startFromLobby() }
         } else {
             ui.text("Waiting for the host to start the match", rightX + rightW * 0.5, startY + 24, size: 19, color: float4(1, 1, 1, 0.75), align: .center)
         }
@@ -4887,6 +5203,7 @@ final class GameView: MTKView, MTKViewDelegate {
                 ui.rect(rightX, py, rightW, 30, i == you ? float4(0.2, 0.3, 0.45, 0.9) : float4(1, 1, 1, 0.08))
                 ui.text(p.name + (p.isHost ? "  (host)" : ""), rightX + 10, py + 5, size: 17)
                 ui.text(Career.label(p.level), rightX + rightW - 10, py + 7, size: 14, color: gold, align: .right)
+                inputTag(ui, p, right: rightX + rightW - 22 - ui.measure(Career.label(p.level), size: 14), y: py + 7)
                 py += 34
             }
         }
@@ -5100,6 +5417,38 @@ final class GameView: MTKView, MTKViewDelegate {
         pickMap(.map(first))
     }
 
+    /// What this player plays the match with, chosen before each match: a controller, or the keyboard and mouse. In the
+    /// match only that plays (`keyboardPlays`, `pollController`); the menus take both.
+    /// The lobby's choice of what to play the match with, one row: "PLAY WITH", then the two. Picked and not plugged in,
+    /// the controller's says so.
+    private func drawInputChoice(_ ui: UIBatch, x: Float, y: Float, w: Float) {
+        netHost?.hostInput = UInt8(chosenInput.rawValue)
+        netClient?.input = UInt8(chosenInput.rawValue)
+        ui.text("PLAY", x, y + 4, size: 14, color: float4(1, 1, 1, 0.7))
+        ui.text("WITH", x, y + 22, size: 14, color: float4(1, 1, 1, 0.7))
+        let left = x + 50
+        let half = (x + w - left - 8) / 2
+        for (i, d) in [InputDevice.controller, .keyboardMouse].enumerated() {
+            let missing = d == .controller && chosenInput == .controller && !controller.connected
+            let bx = left + Float(i) * (half + 8)
+            if button(ui, missing ? "CONNECT A CONTROLLER" : d.title, x: bx, y: y, w: half, h: 44, selected: chosenInput == d, size: missing ? 15 : 17) {
+                pickInput(d)
+            }
+        }
+    }
+
+    /// Ready to start, as far as the input goes: a controller connected if that's what they'll play with.
+    private var inputReady: Bool { chosenInput == .keyboardMouse || controller.connected }
+
+    /// What someone in the lobby plays with, as a small tag ending at `right`.
+    private func inputTag(_ ui: UIBatch, _ p: LobbyPacket.Player, right: Float, y: Float, size: Float = 12) {
+        let d = InputDevice(rawValue: Int(p.input)) ?? .keyboardMouse
+        let w = ui.measure(d.tag, size: size) + 10
+        let pad = d == .controller
+        ui.rect(right - w, y - 1, w, size * 1.15 + 4, pad ? float4(0.25, 0.45, 0.7, 0.55) : float4(1, 1, 1, 0.12))
+        ui.text(d.tag, right - w + 5, y + 1, size: size, color: pad ? float4(0.75, 0.9, 1, 1) : float4(1, 1, 1, 0.8))
+    }
+
     /// A battle royale's squads, with a place for each in them: the people here where they will go (where they asked,
     /// while there's room, and the rest filling the first places), the rest bots. Clicking a squad asks to be in it.
     private func drawSquads(_ ui: UIBatch, players: [LobbyPacket.Player], you: Int, bots: Int, size: Int, x: Float, y top: Float, w: Float, bottom: Float) {
@@ -5130,6 +5479,7 @@ final class GameView: MTKView, MTKViewDelegate {
                     let p = players[members[slot]]
                     ui.rect(sx + 3, y + 5, slotW - 6, rowH - 14, members[slot] == you ? float4(0.9, 0.6, 0.18, 0.9) : float4(1, 1, 1, 0.14))
                     ui.text(p.name + (p.isHost ? " (host)" : ""), sx + 10, y + 11, size: 16)
+                    inputTag(ui, p, right: sx + slotW - 26, y: y + 12, size: 10)
                     if talking.contains(members[slot]) || (members[slot] == you && hud.talking) {
                         ui.disc(float2(sx + slotW - 14, y + (rowH - 4) * 0.5), 5, float4(0.45, 1, 0.5, 1))
                     }
@@ -5198,10 +5548,20 @@ final class GameView: MTKView, MTKViewDelegate {
         ui.rect(0, 0, W, H, float4(0, 0, 0, 0.55))
         ui.text("PAUSED", W * 0.5, H * 0.28, size: 70, align: .center)
         let bw: Float = 320, x = W * 0.5 - bw * 0.5
-        var y = H * (game.role == .client ? 0.45 : 0.4)
-        if button(ui, "RESUME", x: x, y: y, w: bw, h: 54, selected: true, size: 26) {
-            screen = .playing
-            setCapture(true)
+        let padNote = padLost || (inMatch && chosenInput == .controller && controller.connected && padWasLost)
+        var y = H * (game.role == .client ? 0.45 : 0.4) + (padNote ? 64 : 0)
+        if padLost {
+            // The controller this match is played on was unplugged: it waits for it.
+            ui.text("CONTROLLER DISCONNECTED", W * 0.5, H * 0.28 + 84, size: 26, color: float4(1, 0.6, 0.35, 1), align: .center)
+            ui.text(isOnline ? "Your soldier stands still until it is back. Connect it to carry on."
+                    : "The match waits for it. Connect it to carry on.", W * 0.5, H * 0.28 + 118, size: 17,
+                    color: float4(1, 1, 1, 0.75), align: .center)
+        } else if inMatch && chosenInput == .controller && controller.connected && padWasLost {
+            ui.text("CONTROLLER BACK", W * 0.5, H * 0.28 + 84, size: 26, color: float4(0.55, 0.95, 0.55, 1), align: .center)
+            ui.text("Resume when you're ready.", W * 0.5, H * 0.28 + 118, size: 17, color: float4(1, 1, 1, 0.75), align: .center)
+        }
+        if button(ui, padLost ? "WAITING FOR THE CONTROLLER" : "RESUME", x: x, y: y, w: bw, h: 54, selected: !padLost, size: padLost ? 19 : 26) {
+            resume()
         }
         y += 66
         // Friends can come into the match going on, at any time: they take a bot's place.
@@ -5252,8 +5612,21 @@ final class GameView: MTKView, MTKViewDelegate {
         y += 56
         if button(ui, "SETTINGS AND CONTROLS", x: x, y: y, w: bw, h: 44, size: 20) { openSubmenu(.settings, from: .paused) }
         y += 62
-        sensitivitySlider(ui, x: x, y: y, w: bw)
-        ui.text("Also [ and ] while playing", W * 0.5, y + 56, size: 14, color: float4(1, 1, 1, 0.5), align: .center)
+        if chosenInput == .controller {
+            // Played on the controller: its look sensitivity, not the mouse's.
+            let r = ControlSettings.padSensitivityRange
+            ui.text("LOOK SENSITIVITY", x, y, size: 16, color: float4(1, 1, 1, 0.7))
+            ui.text(String(format: "%.1f", controls.padSensitivity), x + bw, y - 2, size: 19, align: .right)
+            let half = (bw - 8) / 2
+            for (i, name) in ["SLOWER", "FASTER"].enumerated() where button(ui, name, x: x + Float(i) * (half + 8), y: y + 22, w: half, h: 30, size: 15) {
+                controls.padSensitivity = Swift.min(Swift.max(((controls.padSensitivity + (i == 0 ? -0.1 : 0.1)) * 10).rounded() / 10, r.lowerBound), r.upperBound)
+                saveControls()
+            }
+            ui.text("ADS and the rest in Settings and Controls", W * 0.5, y + 58, size: 14, color: float4(1, 1, 1, 0.5), align: .center)
+        } else {
+            sensitivitySlider(ui, x: x, y: y, w: bw)
+            ui.text("Also [ and ] while playing", W * 0.5, y + 56, size: 14, color: float4(1, 1, 1, 0.5), align: .center)
+        }
         ui.text(String(format: "%.0f FPS", fps), W * 0.5, y + 78, size: 14, color: float4(1, 1, 1, 0.45), align: .center)
     }
 }
@@ -5864,5 +6237,399 @@ extension GameView {
             }
         }
         if button(ui, "CLOSE", x: W * 0.5 - 95, y: py + ph - 60, w: 190, h: 44, selected: true, size: 20) { soldierRecordOpen = false }
+    }
+}
+
+// MARK: the controls test
+
+extension GameView {
+    /// `--controls-test DIR`: the controls without a window. A simulated controller stands in for any real one (which
+    /// is never read or shaken), and nothing is saved: the player's own settings are checked untouched at the end.
+    /// Choosing the input in the lobby; only it playing the match; the controller's held buttons; the match waiting for an
+    /// unplugged controller; aim assist only on the controller; aimed turning matched to the zoom; vibration; binding a
+    /// hold; and pictures of the lobby, the settings and the pause menu.
+    func controlsTest(directory: String) -> Bool {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+            print("\(ok ? "PASS" : "FAIL")  \(name) \(detail)")
+            if !ok { failures += 1 }
+        }
+        let defaults = UserDefaults.standard
+        let savedControls = defaults.data(forKey: "controlSettings")
+        let savedMouse = defaults.object(forKey: GameView.sensitivityKey) as? Float
+        selfTesting = true
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        offscreenSize = CGSize(width: 1920, height: 1080)
+        fixedFrameTime = 1 / 60
+        controls = ControlSettings()
+        sensitivity = 0.0021
+        controller.simulated = PadState()
+        settings = MatchSettings()
+        settings.map = .saltline
+        loadMap(.saltline)
+        game.settings = settings
+        audio.muted = true
+
+        func frame(_ n: Int = 1) { for _ in 0..<n { draw(in: self) } }
+        func shot(_ name: String) {
+            buttonRects.removeAll()
+            frame(2)
+            renderer.savePNG(to: "\(directory)/\(name).png")
+            print("picture: \(name).png")
+        }
+        func key(_ code: Int, down: Bool) {
+            guard let e = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                           characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(code)) else { return }
+            injecting = true
+            if down { keyDown(with: e) } else { keyUp(with: e) }
+            injecting = false
+        }
+        func mouseMove(_ dx: Double) {
+            guard let cg = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: .zero, mouseButton: .left) else { return }
+            cg.setDoubleValueField(.mouseEventDeltaX, value: dx)
+            guard let e = NSEvent(cgEvent: cg) else { return }
+            injecting = true
+            mouseMoved(with: e)
+            injecting = false
+        }
+        func pad(_ pressed: Set<PadButton> = [], move: float2 = .zero, look: float2 = .zero) {
+            controller.simulated = PadState(pressed: pressed, move: move, look: look)
+        }
+        /// A quiet live round, the bots parked well away, the player with a rifle in the open.
+        func quietRound() -> Soldier {
+            game.phase = .live
+            game.phaseTime = 0
+            for s in game.soldiers where !s.isPlayer {
+                s.brain = nil
+                s.pos = float3(s.team == .attackers ? -40 : 40, 0, 35)
+                s.vel = .zero
+            }
+            let p = game.player!
+            p.alive = true
+            p.health = 100
+            p.pos = float3(0, 0, 28)
+            p.vel = .zero
+            p.yaw = 0
+            p.pitch = 0
+            p.give(.rifle)
+            p.drawT = 0
+            p.reloadT = 0
+            p.scoped = false
+            p.adsT = 0
+            return p
+        }
+        func start(_ device: InputDevice) -> Soldier {
+            screen = .lobby
+            pickInput(device)
+            startFromLobby()
+            frame(2)
+            return quietRound()
+        }
+
+        // The lobby --------------------------------------------------------------------------------------
+        openSoloLobby()
+        frame(2)
+        check("before anything is picked, a test plays on the keyboard and mouse", chosenInput == .keyboardMouse)
+        pickInput(.controller)
+        check("the lobby offers the controller and the keyboard and mouse", buttonRects["CONTROLLER"] != nil && buttonRects["KEYBOARD & MOUSE"] != nil)
+        shot("lobby_input_controller")
+        controller.simulatedUnplugged = true
+        startFromLobby()
+        check("with the controller picked and none connected, the match doesn't start", screen == .lobby && !lobbyNotice.isEmpty, lobbyNotice)
+        shot("lobby_input_unplugged")
+        controller.simulatedUnplugged = false
+        lobbyNotice = ""
+        // Online, everyone's input on the list (a room to look at).
+        let h = NetHost(game: game, hostName: "Gavin", hostCharacter: character.id)
+        h.start(port: 0, advertise: false)
+        netHost = h
+        lobbyPreview = [.init(name: "Gavin", characterId: "rook", isHost: true, level: 12, squad: 1, input: 1),
+                        .init(name: "Spencer", characterId: "hale", isHost: false, level: 30, squad: 1, input: 1),
+                        .init(name: "Alex", characterId: "kade", isHost: false, level: 4, input: 0),
+                        .init(name: "Sam", characterId: "mina", isHost: false, level: 9, squad: 2, input: 0)]
+        shot("lobby_online_inputs_charge")
+        pickKind(.royale)
+        settings.royaleSquadSize = 3
+        shot("lobby_online_inputs_royale")
+        check("the host's own input goes out to the others", h.hostInput == 1 && h.lobbyPlayers.first?.input == 1)
+        h.stop()
+        netHost = nil
+        lobbyPreview = nil
+        pickKind(.charge)
+        pickMap(.map(.saltline))
+        frame(2)
+
+        // A match on the controller ------------------------------------------------------------------------
+        var p = start(.controller)
+        check("the match starts, played on the controller", screen == .playing && padPlays && usingController)
+        check("and what it was played with is kept for next time", controls.playWith == .controller)
+        var yaw0 = p.yaw
+        mouseMove(40)
+        frame(2)
+        check("the mouse doesn't turn a controller match", abs(wrapAngle(p.yaw - yaw0)) < 1e-5 && mouseDelta == .zero, "\(p.yaw - yaw0)")
+        let pos0 = p.pos
+        key(kVK_ANSI_W, down: true)
+        frame(20)
+        key(kVK_ANSI_W, down: false)
+        check("nor does the keyboard move them", length(p.pos - pos0) < 0.05 && !held.contains(kVK_ANSI_W), String(format: "%.2f m", length(p.pos - pos0)))
+        pad(look: float2(0.6, 0))
+        frame(6)
+        pad()
+        check("the right stick turns them", abs(wrapAngle(p.yaw - yaw0)) > 0.01, "\(p.yaw - yaw0)")
+        check("prompts name controller buttons", hud.inputName(.reload) == "X" && hud.inputName(.drop) == "Hold X")
+        // X: a tap reloads, a hold drops the gun.
+        p.mag[p.slot] = 3
+        pad([.x])
+        frame(4)
+        pad()
+        frame(2)
+        check("X tapped reloads", p.reloadT > 0 && p.hasPrimary, "reload \(p.reloadT)")
+        p.reloadT = 0
+        p.mag[p.slot] = 30
+        let guns = game.worldWeapons.count
+        pad([.x])
+        frame(Int(ControllerHolds.time * 60) + 4)
+        pad()
+        frame(3)
+        check("X held drops the gun instead", game.worldWeapons.count == guns + 1 && !p.hasPrimary, "\(guns) -> \(game.worldWeapons.count)")
+        p = quietRound()
+        // View held: the scoreboard (tapped, the inventory).
+        pad([.view])
+        frame(Int(ControllerHolds.time * 60) + 4)
+        check("View held shows the scoreboard", hud.showScoreboard && !hud.showBuy)
+        pad()
+        frame(2)
+        check("and letting go hides it, without opening the inventory as a tap would", !hud.showScoreboard && !hud.showBuy)
+        // D-pad up pings.
+        let pings = game.comms.pings.count
+        pad([.dpadUp])
+        frame(2)
+        pad()
+        frame(30)
+        check("d-pad up pings", game.comms.pings.count > pings, "\(pings) -> \(game.comms.pings.count)")
+
+        // Aim assist: on the controller, onto the enemy in front.
+        p = quietRound()
+        let enemy = game.soldiers.first { game.isEnemy(p, $0) }!
+        enemy.pos = float3(0, 0, 14)
+        enemy.alive = true
+        func aimAtEnemy(_ off: Float) {
+            let to = enemy.chest - p.eye
+            p.yaw = atan2(-to.x, -to.z) + off
+            p.pitch = asin(to.y / length(to))
+        }
+        aimAtEnemy(0.02)
+        pad(look: float2(0.15, 0))
+        frame(3)
+        check("aim assist works on the controller", aimAssistTarget == enemy.id, "\(String(describing: aimAssistTarget))")
+        pad()
+
+        // ADS matched to the zoom: the same stick turns the view by as much less as the 6x scope brings it in.
+        p = quietRound()
+        p.give(.fal)
+        var scope = GunMods()
+        scope.sight = .sniper
+        p.mods[0] = scope
+        p.drawT = 0
+        func turnRate(aimed: Bool, frames n: Int = 8) -> (Float, Float) {
+            p.scoped = aimed
+            p.adsT = aimed ? 1 : 0
+            pad()
+            frame(30)
+            let before = p.yaw
+            pad(look: float2(0.5, 0))
+            frame(n)
+            pad()
+            return (abs(wrapAngle(p.yaw - before)), presenter.viewZoom)
+        }
+        let (hip, hipZoom) = turnRate(aimed: false)
+        let (aimed, zoom) = turnRate(aimed: true)
+        check("through a 6x scope the view is brought in six times", abs(zoom - 1 / 6) < 0.02 && hipZoom == 1, String(format: "zoom %.3f", zoom))
+        check("and the stick turns six times slower, so the picture moves as at the hip", abs(aimed / hip - zoom) < 0.25 * zoom,
+              String(format: "hip %.4f, aimed %.4f, ratio %.3f", hip, aimed, aimed / hip))
+        controls.padAdsSensitivityValue = controls.padSensitivity * 2
+        let (faster, _) = turnRate(aimed: true)
+        check("ADS sensitivity at twice the hip's turns twice as fast aimed", abs(faster / aimed - 2) < 0.3, String(format: "%.2f", faster / aimed))
+        let (hipAgain, _) = turnRate(aimed: false)
+        check("and leaves the hip as it was", abs(hipAgain / hip - 1) < 0.1, String(format: "%.2f", hipAgain / hip))
+        controls.padAdsSensitivityValue = nil
+        p.scoped = false
+        p.adsT = 0
+
+        // Vibration: the player's own shots, unless it's off.
+        p = quietRound()
+        controls.vibrationLevelValue = 2
+        var rumbles = controller.simulatedRumbles.count
+        pad([.rightTrigger])
+        frame(8)
+        pad()
+        frame(2)
+        check("firing on the controller makes it rumble", controller.simulatedRumbles.count > rumbles, "\(controller.simulatedRumbles.count - rumbles) buzzes")
+        controls.vibrationLevelValue = 0
+        rumbles = controller.simulatedRumbles.count
+        p.mag[p.slot] = 30
+        pad([.rightTrigger])
+        frame(8)
+        pad()
+        frame(2)
+        check("but not with vibration off", controller.simulatedRumbles.count == rumbles)
+        controls.vibrationLevelValue = nil
+        p.health = 100
+        rumbleHealth = 100
+        p.health = 60
+        rumbles = controller.simulatedRumbles.count
+        frame(1)
+        check("being hurt rumbles", controller.simulatedRumbles.count > rumbles)
+
+        // Unplugged in the match: it waits for the controller, never handing over to the mouse.
+        p = quietRound()
+        controller.simulatedUnplugged = true
+        frame(2)
+        check("unplugged, the match pauses and waits", screen == .paused && padLost)
+        shot("pause_controller_unplugged")
+        key(kVK_Escape, down: true)
+        key(kVK_Escape, down: false)
+        frame(1)
+        check("and can't be resumed until it's back", screen == .paused)
+        yaw0 = p.yaw
+        mouseMove(30)
+        frame(2)
+        check("nor does the mouse take over", abs(wrapAngle(p.yaw - yaw0)) < 1e-5)
+        controller.simulatedUnplugged = false
+        frame(2)
+        check("plugged back in, it waits for them to resume", screen == .paused && !padLost)
+        shot("pause_controller_back")
+        resume()
+        frame(1)
+        check("and resumes on the controller", screen == .playing && padPlays)
+
+        // Settings in the match: the controller's only.
+        handleEscape()
+        openSubmenu(.settings, from: .paused)
+        shot("settings_in_controller_match")
+        check("settings in a controller match show only the controller's", shownSettingsDevice == .controller && buttonRects["KEYBOARD & MOUSE"] == nil
+              && buttonRects["SLOWER AIMED"] != nil && buttonRects["MORE BOOST"] != nil && buttonRects["PRECISE"] != nil && buttonRects["BIGGER"] != nil)
+        // Binding a hold: LB held for the ping.
+        capturing = .ping
+        capturingPad = true
+        pad([.leftBumper])
+        frame(Int(ControllerHolds.captureTime * 60) + 4)
+        pad()
+        frame(2)
+        check("holding a button while binding binds the hold", controls.padCode(.ping) == InputCode.padHold(.leftBumper) && capturing == nil,
+              InputCode.label(controls.padCode(.ping)))
+        capturing = .ping
+        capturingPad = true
+        pad([.dpadUp])
+        frame(3)
+        pad()
+        frame(2)
+        check("and a tap binds the tap", controls.padCode(.ping) == InputCode.pad(.dpadUp) && capturing == nil, InputCode.label(controls.padCode(.ping)))
+        handleEscape()
+        frame(1)
+        // Leave the match.
+        idleMatch()
+        presenter.showMenuCamera = true
+        screen = .menu
+        frame(1)
+
+        // A match on the keyboard and mouse ----------------------------------------------------------------
+        p = start(.keyboardMouse)
+        check("a keyboard and mouse match", screen == .playing && !padPlays)
+        yaw0 = p.yaw
+        pad([.a], look: float2(0.8, 0))
+        frame(6)
+        check("the controller's stick doesn't turn it", abs(wrapAngle(p.yaw - yaw0)) < 1e-5)
+        check("nor do its buttons do anything", !held.contains(InputCode.pad(.a)) && p.onGround)
+        pad()
+        frame(1)
+        mouseMove(40)
+        frame(2)
+        check("the mouse turns it", abs(wrapAngle(p.yaw - yaw0)) > 0.01)
+        aimAtEnemy(0.02)
+        let enemyYaw = p.yaw
+        frame(3)
+        check("no aim assist on the keyboard and mouse", aimAssistTarget == nil && abs(wrapAngle(p.yaw - enemyYaw)) < 1e-5)
+        controller.simulatedUnplugged = true
+        frame(2)
+        check("a controller unplugged doesn't stop a mouse match", screen == .playing && !padLost)
+        controller.simulatedUnplugged = false
+        pad([.menu])
+        frame(1)
+        pad()
+        frame(1)
+        check("the controller's Menu button still opens the menu", screen == .paused)
+        shot("pause_keyboard_match")
+        openSubmenu(.settings, from: .paused)
+        shot("settings_in_keyboard_match")
+        check("settings in a mouse match show only the keyboard and mouse's", shownSettingsDevice == .keyboardMouse && buttonRects["CONTROLLER"] == nil
+              && buttonRects["SLOWER AIMED"] == nil && buttonRects["LOOK SENSITIVITY"] == nil)
+        // Mouse ADS: the same mouse movement turns the view by the zoom's share aimed through the scope.
+        handleEscape()
+        resume()
+        p = quietRound()
+        p.give(.fal)
+        p.mods[0] = scope
+        p.drawT = 0
+        func mouseTurn(aimed: Bool) -> Float {
+            p.scoped = aimed
+            p.adsT = aimed ? 1 : 0
+            frame(30)
+            let before = p.yaw
+            mouseMove(50)
+            frame(1)
+            return abs(wrapAngle(p.yaw - before))
+        }
+        let mHip = mouseTurn(aimed: false), mAimed = mouseTurn(aimed: true)
+        check("the mouse aimed through a 6x scope turns a sixth as far", abs(mAimed / mHip - presenter.viewZoom) < 0.2 * presenter.viewZoom,
+              String(format: "ratio %.3f, zoom %.3f", mAimed / mHip, presenter.viewZoom))
+        controls.mouseAdsSensitivityValue = sensitivity * 1.5
+        let mFaster = mouseTurn(aimed: true)
+        check("and the mouse's ADS sensitivity scales it", abs(mFaster / mAimed - 1.5) < 0.2, String(format: "%.2f", mFaster / mAimed))
+        p.scoped = false
+        idleMatch()
+        presenter.showMenuCamera = true
+        screen = .menu
+
+        // Between matches: both devices' settings to choose from.
+        openSubmenu(.settings, from: .menu)
+        settingsDevice = .controller
+        shot("settings_controller")
+        check("between matches the settings offer both", buttonRects["CONTROLLER"] != nil && buttonRects["KEYBOARD & MOUSE"] != nil)
+        settingsDevice = .keyboardMouse
+        shot("settings_keyboard")
+        handleEscape()
+
+        // Saved controls from before: the controller's map moves to the new one, unless the player made it theirs.
+        var old = ControlSettings()
+        old.layout = 4
+        old.pad = ControlSettings.layout4Pad
+        old.bringUpToDate()
+        old.addMissingDefaults()
+        check("a controller map nobody changed takes the new one", old.pad == ControlSettings.defaultPad,
+              "\(Set(old.pad.keys).symmetricDifference(ControlSettings.defaultPad.keys).sorted())")
+        var theirs = ControlSettings()
+        theirs.layout = 4
+        theirs.pad = ControlSettings.layout4Pad
+        theirs.pad["reload"] = InputCode.pad(.dpadUp)
+        theirs.pad["buy"] = InputCode.pad(.x)
+        theirs.bringUpToDate()
+        theirs.addMissingDefaults()
+        check("buttons the player moved stay theirs, and nothing new takes them", theirs.padCode(.reload) == InputCode.pad(.dpadUp)
+              && theirs.padCode(.buy) == InputCode.pad(.x) && theirs.padCode(.ping) == -1 && theirs.padCode(.healUse) == InputCode.pad(.dpadDown))
+        let codes = ControlSettings.defaultPad.values
+        check("no controller input does two things", Set(codes).count == codes.count)
+        check("the inventory's buttons are kept for it", ControlSettings.defaultPad["inventory"] == InputCode.pad(.view)
+              && ControlSettings.defaultPad["healUse"] == InputCode.pad(.dpadDown) && ControlSettings.defaultPad["healCycle"] == InputCode.pad(.dpadLeft)
+              && ControlSettings.defaultPad["explosive"] == InputCode.pad(.dpadRight))
+        check("every stick curve starts low and reaches full speed", StickCurve.allCases.allSatisfy { $0.speed(0.01) < 0.12 && abs($0.speed(1) - 1) < 0.001 })
+        check("the precise curve is slower than standard over most of the stick, linear faster", StickCurve.precise.speed(0.5) < StickCurve.standard.speed(0.5)
+              && StickCurve.linear.speed(0.5) > StickCurve.standard.speed(0.5))
+
+        // Nothing of the player's was written.
+        check("the player's saved controls are untouched", defaults.data(forKey: "controlSettings") == savedControls)
+        check("and their mouse sensitivity", (defaults.object(forKey: GameView.sensitivityKey) as? Float) == savedMouse)
+        print(failures == 0 ? "All controls checks passed" : "\(failures) controls check(s) FAILED")
+        return failures == 0
     }
 }

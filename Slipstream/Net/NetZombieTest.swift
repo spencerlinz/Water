@@ -90,6 +90,8 @@ enum NetZombieTest {
         var netSamples = 0, netDiffer = 0, worstLeft = 0, worstKilled = 0
         var aliveSamples = 0, aliveDiffer = 0
         var posErrors: [Float] = []
+        // The one furthest off, to say what it was doing.
+        var worstPos: Float = 0, worstWhat = ""
         // When each of the dead was last sent in on the host: the client hears of it a moment later, so for that moment
         // it is still where it lay in the pool.
         var sentInAt: [Int: Float] = [:], hostUp = Set<Int>()
@@ -155,7 +157,15 @@ enum NetZombieTest {
                     aliveSamples += 1
                     if h.alive != c.alive { aliveDiffer += 1 }
                     if h.alive && c.alive && hr.time - (sentInAt[h.id] ?? 0) > 1 {
-                        posErrors.append(length(float2(h.pos.x - c.pos.x, h.pos.z - c.pos.z)))
+                        let e = length(float2(h.pos.x - c.pos.x, h.pos.z - c.pos.z))
+                        posErrors.append(e)
+                        if e > worstPos {
+                            worstPos = e
+                            worstWhat = String(format: "; worst: %@ %d at %.0f s, up %.1f s, host (%.1f, %.1f, %.1f) %@, client (%.1f, %.1f, %.1f) %@",
+                                               h.zombie?.kind.name ?? "?", h.id, hr.time, hr.time - (sentInAt[h.id] ?? 0),
+                                               h.pos.x, h.pos.y, h.pos.z, h.motion.climbing ? "climbing" : h.onGround ? "on the ground" : "in the air",
+                                               c.pos.x, c.pos.y, c.pos.z, c.motion.climbing ? "climbing" : c.onGround ? "on the ground" : "in the air")
+                        }
                     }
                 }
             }
@@ -182,7 +192,7 @@ enum NetZombieTest {
         func at(_ q: Float) -> Float { sorted.isEmpty ? 99 : sorted[Swift.min(sorted.count - 1, Int(Float(sorted.count) * q))] }
         let meanPos = sorted.isEmpty ? 99 : sorted.reduce(0, +) / Float(sorted.count)
         check("and where they are", sorted.count > 100 && at(0.5) < 2 && at(0.95) < 3 && (sorted.last ?? 99) < 6,
-              String(format: "half within %.2f m, 95%% within %.2f m, %.2f m on average, %.1f m at worst, %d samples", at(0.5), at(0.95), meanPos, sorted.last ?? 0, sorted.count))
+              String(format: "half within %.2f m, 95%% within %.2f m, %.2f m on average, %.1f m at worst, %d samples", at(0.5), at(0.95), meanPos, sorted.last ?? 0, sorted.count) + ((sorted.last ?? 0) >= 6 ? worstWhat : ""))
         check("the client sees the dead fall", clientDeaths > 10, "\(clientDeaths), \(hz.killed) put down on the host")
         check("and sees them claw", hostSwings > 0 && clientSwings > 0, "\(clientSwings) frames on the client, \(hostSwings) on the host")
         check("someone can join a zombie night part way through", lateJoinedAt != nil && lateSoldier != nil,

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Makes the sights a gun can be fitted with at a buy station: a holographic sight (a window on a box, with a ring and
-dot), a tube red dot, a 2x magnified red dot, a 3x prism sight, and a small red dot for a handgun's slide.
+dot), a digital sight on the holographic's housing (its window a screen fed by a camera in the nose), a tube red dot,
+a 2x magnified red dot, a 3x prism sight, and a small red dot for a handgun's slide.
 
-Usage: python3 -I Tools/build_optics.py <project root>
+Usage: python3 -I Tools/build_optics.py <project root> [name ...]   (no names: all of them)
 
 Each lies along +X (the muzzle's way), with +Y up and the middle of its foot at the origin, as the game stands every
 model it loads. Looking down a magnified sight, the game shows its eyepiece in the HUD instead of the model. The line through each sight is printed: how high above its foot and how long it is, which the game's
@@ -98,6 +99,15 @@ def cylinder_y(m, centre, radius, y0, y1, uv, sides=16):
     m.grid(rows, wrap=False)
 
 
+def cylinder_x(m, centre, radius, x0, x1, uv, sides=24):
+    """A closed cylinder lying along X, from x0 to x1, round (y, z) `centre`."""
+    cy, cz = centre
+    rows = []
+    for k, (x, r) in enumerate([(x0, 0.0001), (x0, radius), (x1, radius), (x1, 0.0001)]):
+        rows.append([((x, cy + math.cos(2 * math.pi * s / sides) * r, cz + math.sin(2 * math.pi * s / sides) * r), uv(s / sides, k / 3)) for s in range(sides + 1)])
+    m.grid(rows, wrap=False)
+
+
 def cylinder_z(m, centre, radius, z0, z1, uv, sides=16):
     """A knob standing out sideways (+Z), from z0 to z1."""
     cx, cy = centre
@@ -159,6 +169,42 @@ def holo():
     return m, axis
 
 
+def digital():
+    """A digital sight, on the holographic's housing: the same long, low box and the same wide window in its thin hood,
+    so it is looked through the same way, but the window is a screen, fed by a camera whose round lens looks out of a
+    taller housing at the front, and that picks people out of the picture. It is the same size overall as the
+    holographic, so it stands on a gun just where that does. Its finish (`pictures`, digital) is flat dark earth, with
+    the lens's glass where the others have bright steel."""
+    m = Mesh()
+    win_lo, win_hi, half = 0.0300, 0.0640, 0.0200
+    axis = (win_lo + win_hi) / 2
+    t = 0.0016
+    # The clamp on the rail, the body under the window, and the camera's housing at the front, square and taller than
+    # the holographic's nose.
+    box(m, (-0.046, 0.0, -0.0125), (0.046, 0.0085, 0.0125), ALU)
+    box(m, (-0.046, 0.0085, -0.0175), (0.020, win_lo, 0.0175), ALU)
+    box(m, (0.020, 0.0085, -0.0175), (0.044, 0.0290, 0.0175), ALU)
+    # The lens: a ring standing out of the housing's front, open at its face, and the glass set back inside it.
+    lens_y, ring, glass = 0.0190, 0.0086, 0.0066
+    lathe(m, [(0.040, ring), (0.0500, ring), (0.0500, glass), (0.0475, glass)], ALU, sides=32, centre=(lens_y, 0.0))
+    cylinder_x(m, (lens_y, 0.0), glass, 0.0470, 0.0478, STEEL, sides=32)
+    # The hood: thin sides and roof, and a lip round the window at the front, as the holographic's.
+    box(m, (-0.040, win_lo - 0.002, -half - t), (0.016, win_hi, -half), ALU)
+    box(m, (-0.040, win_lo - 0.002, half), (0.016, win_hi, half + t), ALU)
+    box(m, (-0.040, win_hi, -half - t), (0.016, win_hi + t, half + t), ALU)
+    frame(m, 0.012, 0.016, (win_lo - 0.002, win_hi + t, -half - t, half + t), (win_lo + 0.001, win_hi - 0.001, -half + 0.001, half - 0.001), ALU)
+    # The screen's black bezel, a little wider than the holographic's glass edge, partway along the hood.
+    frame(m, -0.004, -0.002, (win_lo, win_hi, -half, half), (win_lo + 0.0014, win_hi - 0.0014, -half + 0.0014, half - 0.0014), INSIDE)
+    # On the back, under the window: a small status screen in the lens's glass with a button either side; then the
+    # battery cap on the body's side, and the throw lever, in black.
+    box(m, (-0.050, 0.0120, -0.0085), (-0.046, 0.0230, 0.0085), STEEL)
+    for z in (-0.0135, 0.0135):
+        box(m, (-0.049, 0.0145, z - 0.0022), (-0.046, 0.0205, z + 0.0022), RUBBER)
+    cylinder_z(m, (-0.022, 0.0190), 0.0065, 0.0175, 0.0205, ALU)
+    box(m, (-0.030, 0.0015, 0.0125), (-0.006, 0.0075, 0.0158), RUBBER)
+    return m, axis
+
+
 def mini_red_dot():
     """A small red dot for a handgun's slide, built as the rifle's is: a square window with no top, two thin posts
     either side of the glass on a low base that holds the emitter at the back."""
@@ -183,7 +229,7 @@ def mini_red_dot():
     return m, axis
 
 
-def pictures(out, name):
+def pictures(out, name, digital=False):
     size = 512
     rng = np.random.default_rng(11)
     grain = np.asarray(Image.fromarray((rng.random((size, size)) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.0)), dtype=np.float32) / 255.0
@@ -196,9 +242,11 @@ def pictures(out, name):
     ao = np.ones((size, size), dtype=np.float32)
     # Black anodised aluminium: very dark, a faint blue-grey sheen, a little wear in the grain.
     alu = top & left
-    colour[alu] = (np.array([0.034, 0.036, 0.040]) * (0.85 + 0.25 * grain[..., None] + 0.2 * (blotch[..., None] - 0.5)))[alu]
-    rough[alu] = (0.40 + 0.12 * grain)[alu]
-    metal[alu] = 0.35
+    # The digital sight's: flat dark earth, matt, a cerakote rather than anodising.
+    base = np.array([0.50, 0.43, 0.32]) if digital else np.array([0.034, 0.036, 0.040])
+    colour[alu] = (base * (0.85 + 0.25 * grain[..., None] + 0.2 * (blotch[..., None] - 0.5)))[alu]
+    rough[alu] = (0.55 + 0.12 * grain if digital else 0.40 + 0.12 * grain)[alu]
+    metal[alu] = 0.0 if digital else 0.35
     # Rubber: flatter and blacker.
     rub = top & ~left
     colour[rub] = (np.array([0.022, 0.022, 0.022]) * (0.9 + 0.2 * grain[..., None]))[rub]
@@ -212,9 +260,15 @@ def pictures(out, name):
     ao[ins] = 0.5
     # Bright steel: screws and levers.
     st = ~top & ~left
-    colour[st] = (np.array([0.36, 0.36, 0.35]) * (0.85 + 0.3 * grain[..., None]))[st]
-    rough[st] = 0.32
-    metal[st] = 1.0
+    if digital:
+        # The camera's lens: coated glass, nearly black, a deep blue-violet in what it reflects.
+        colour[st] = np.array([0.020, 0.024, 0.045])
+        rough[st] = 0.06
+        metal[st] = 0.0
+    else:
+        colour[st] = (np.array([0.36, 0.36, 0.35]) * (0.85 + 0.3 * grain[..., None]))[st]
+        rough[st] = 0.32
+        metal[st] = 1.0
     Image.fromarray((np.clip(colour, 0, 1) * 255).astype(np.uint8)).save(os.path.join(out, name + "_albedo.jpg"), quality=92)
     Image.fromarray((np.clip(np.stack([ao, rough, metal], axis=-1), 0, 1) * 255).astype(np.uint8)).save(os.path.join(out, name + "_orm.jpg"), quality=92)
 
@@ -222,7 +276,7 @@ def pictures(out, name):
 def write(name, mesh, axis):
     out = os.path.join(ROOT, "Assets", "models", name)
     os.makedirs(out, exist_ok=True)
-    pictures(out, name)
+    pictures(out, name, digital=name == "optic_digital")
     p, n, uv, idx = mesh.finish()
     blob = p.tobytes() + n.tobytes() + uv.tobytes() + idx.tobytes()
     open(os.path.join(out, name + ".bin"), "wb").write(blob)
@@ -252,7 +306,10 @@ def write(name, mesh, axis):
 
 
 def main():
-    for name, make in [("optic_reddot", red_dot), ("optic_holo", holo), ("optic_mini", mini_red_dot)]:
+    wanted = set(sys.argv[2:])
+    for name, make in [("optic_reddot", red_dot), ("optic_holo", holo), ("optic_digital", digital), ("optic_mini", mini_red_dot)]:
+        if wanted and name not in wanted:
+            continue
         mesh, axis = make()
         write(name, mesh, axis)
 

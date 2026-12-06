@@ -42,6 +42,9 @@ struct SkinItem {
     var suitGlow: Float = 1
     /// One of the dead: how it is drawn over the made character it was built from (`ZombieDraw`).
     var zombie: ZombieDraw?
+    /// How a digital sight (`Sight.digital`) picks them out, seen in its screen: 0 not at all (the dead), 1 as a foe,
+    /// 2 as a friend (`drawSightMarks`).
+    var sightMark: UInt8 = 0
 }
 
 /// A character posed for a card, drawn on nothing into its own picture. They stand at the world origin.
@@ -101,6 +104,10 @@ final class RenderFrame {
     var hexBoard = float4.zero
     var hexStruck = [Float](repeating: -1, count: 28)
     var hexBase = [Float](repeating: 0, count: 28)
+    /// A digital sight in the view (`Sight.digital`): its screen's four corners, in order round it, in the view model's
+    /// space (the world's, near the eye), and how far it is on, 0 off. People seen in it are picked out (`sightMark`).
+    var sightScreen: [float3] = []
+    var sightOn: Float = 0
 
     func reset() {
         items.removeAll(keepingCapacity: true)
@@ -113,6 +120,8 @@ final class RenderFrame {
         portraits.removeAll(keepingCapacity: true)
         showcases.removeAll(keepingCapacity: true)
         hexBoard = .zero
+        sightScreen.removeAll(keepingCapacity: true)
+        sightOn = 0
     }
 }
 
@@ -140,6 +149,8 @@ final class Renderer {
 
     private var pScene, pSkin, pSkinDQ, pSky, pParticle, pShadow, pShadowSkin, pShadowSkinDQ: MTLRenderPipelineState!
     private var pSSAO, pSSAOBlur, pBloomDown, pBloomUp, pComposite, pFXAA, pUI, pUIImage: MTLRenderPipelineState!
+    /// The people a digital sight picks out, drawn again into `sightMask` (`drawSightMarks`).
+    private var pSightMark, pSightMarkDQ: MTLRenderPipelineState!
     private let dsWrite, dsSky, dsRead, dsShadow: MTLDepthStencilState
 
     private var hdr: MTLTexture!
@@ -151,6 +162,8 @@ final class Renderer {
     private(set) var final: MTLTexture!
     private var aoRaw: MTLTexture!
     private var aoBlur: MTLTexture!
+    /// Where a digital sight's screen shows someone: r a foe, g a friend (`drawSightMarks`).
+    private var sightMask: MTLTexture!
     private var bloom: [MTLTexture] = []
     private var targetSize = (w: 0, h: 0)
     private var waterSpray: [ParticleVertex] = []
@@ -305,7 +318,9 @@ final class Renderer {
         pFXAA = make("fullscreen_vs", "fxaa_fs", color: .bgra8Unorm, depth: false)
         pUI = make("ui_vs", "ui_fs", color: .bgra8Unorm, depth: false, blend: true)
         pUIImage = make("ui_vs", "ui_image_fs", color: .bgra8Unorm, depth: false, blend: true)
-        return pUIImage != nil && pScene != nil && pSkin != nil && pSkinDQ != nil && pShadowSkinDQ != nil && pSky != nil && pParticle != nil && pShadow != nil && pShadowSkin != nil
+        pSightMark = make("skin_vs", "sight_mark_fs", color: .rg8Unorm, depth: false)
+        pSightMarkDQ = make("skin_dq_vs", "sight_mark_fs", color: .rg8Unorm, depth: false)
+        return pUIImage != nil && pSightMark != nil && pSightMarkDQ != nil && pScene != nil && pSkin != nil && pSkinDQ != nil && pShadowSkinDQ != nil && pSky != nil && pParticle != nil && pShadow != nil && pShadowSkin != nil
             && pSSAO != nil && pSSAOBlur != nil && pBloomDown != nil && pBloomUp != nil && pComposite != nil && pFXAA != nil && pUI != nil
     }
 
@@ -358,6 +373,7 @@ final class Renderer {
         depthCopy = tex(.depth32Float, w, h)
         ldr = tex(.rgba8Unorm, w, h)
         final = tex(.bgra8Unorm, width, height, shared: true)
+        sightMask = tex(.rg8Unorm, w, h)
         aoRaw = tex(.r8Unorm, w / 2, h / 2)
         aoBlur = tex(.r8Unorm, w / 2, h / 2)
         bloom.removeAll()
@@ -1164,6 +1180,9 @@ final class Renderer {
         }
         enc.endEncoding()
 
+        // A digital sight's screen: who is in it ---------------------------------------
+        let sightQuad = drawSightMarks(f, cb, uniforms: &uniforms, viewProj: viewProj, vmViewProj: vmProj * view, proj: proj, buffers: skinBuffers)
+
         // Post -----------------------------------------------------------------------
         var post = PostUniforms()
         post.proj = proj
@@ -1176,6 +1195,11 @@ final class Renderer {
         post.bloomStrength = 0.32
         post.aoStrength = f.aoStrength
         post.damage = f.damage
+        if let q = sightQuad {
+            post.sightA = float4(q[0].x, q[0].y, q[1].x, q[1].y)
+            post.sightB = float4(q[2].x, q[2].y, q[3].x, q[3].y)
+            post.sight = float4(simd_clamp(f.sightOn, 0, 1), 0, 0, 0)
+        }
 
         func fullscreen(_ target: MTLTexture, _ pipeline: MTLRenderPipelineState, load: MTLLoadAction = .dontCare,
                         texel: float2, setup: (MTLRenderCommandEncoder) -> Void) {
@@ -1215,6 +1239,8 @@ final class Renderer {
             $0.setFragmentTexture(hdr, index: 0)
             $0.setFragmentTexture(aoBlur, index: 1)
             $0.setFragmentTexture(bloom[0], index: 2)
+            $0.setFragmentTexture(sightMask, index: 3)
+            $0.setFragmentTexture(depth, index: 4)
         }
         fullscreen(final, pFXAA, texel: float2(1 / Float(ldr.width), 1 / Float(ldr.height))) {
             $0.setFragmentTexture(ldr, index: 0)
@@ -1255,6 +1281,86 @@ final class Renderer {
             }
         }
         return cb
+    }
+
+    /// Looking through a digital sight (`Sight.digital`): the people seen in its screen drawn again, flat, into
+    /// `sightMask` (r a foe, g a friend), each pixel only where the body is what the scene shows there, not something in
+    /// front of it (a wall, a tree, the gun), which `sight_mark_fs` tells from the scene's depth. Only those whose
+    /// bounds reach the screen are drawn, and only in the screen's box. The screen's corners on the picture (0..1, y down)
+    /// for `composite_fs`, or nil with no sight on (and then nothing is drawn).
+    private func drawSightMarks(_ f: RenderFrame, _ cb: MTLCommandBuffer, uniforms: inout FrameUniforms, viewProj: float4x4,
+                                vmViewProj: float4x4, proj: float4x4, buffers: [(MTLBuffer, Int)]) -> [float2]? {
+        guard f.sightOn > 0.001, f.sightScreen.count == 4 else { return nil }
+        var ndc: [float2] = []
+        for c in f.sightScreen {
+            let p = vmViewProj * float4(c.x, c.y, c.z, 1)
+            guard p.w > 0.001 else { return nil }
+            ndc.append(float2(p.x, p.y) / p.w)
+        }
+        let lo = ndc.reduce(float2(repeating: .greatestFiniteMagnitude)) { simd_min($0, $1) }
+        let hi = ndc.reduce(float2(repeating: -.greatestFiniteMagnitude)) { simd_max($0, $1) }
+        guard hi.x > -1, hi.y > -1, lo.x < 1, lo.y < 1 else { return nil }
+        let quad = ndc.map { float2($0.x * 0.5 + 0.5, 0.5 - $0.y * 0.5) }
+        let rp = MTLRenderPassDescriptor()
+        rp.colorAttachments[0].texture = sightMask
+        rp.colorAttachments[0].loadAction = .clear
+        rp.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        rp.colorAttachments[0].storeAction = .store
+        guard let enc = cb.makeRenderCommandEncoder(descriptor: rp) else { return nil }
+        enc.label = "sightMarks"
+        let W = sightMask.width, H = sightMask.height
+        let x0 = Swift.max(Int(floor((lo.x * 0.5 + 0.5) * Float(W))) - 2, 0), x1 = Swift.min(Int(ceil((hi.x * 0.5 + 0.5) * Float(W))) + 2, W)
+        let y0 = Swift.max(Int(floor((0.5 - hi.y * 0.5) * Float(H))) - 2, 0), y1 = Swift.min(Int(ceil((0.5 - lo.y * 0.5) * Float(H))) + 2, H)
+        guard x1 > x0, y1 > y0 else {
+            enc.endEncoding()
+            return quad
+        }
+        enc.setScissorRect(MTLScissorRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0))
+        enc.setFrontFacing(.counterClockwise)
+        enc.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+        enc.setFragmentTexture(depth, index: 0)
+        for (i, s) in f.skins.enumerated() where s.sightMark != 0 && s.visibleInScene {
+            // Its bounds on the picture against the screen's box: a sphere round the body, as wide as a brute's.
+            let centre = s.matrix.translation + float3(0, 0.9, 0)
+            let c = viewProj * float4(centre.x, centre.y, centre.z, 1)
+            let radius: Float = 1.5
+            if c.w > radius {
+                let mid = float2(c.x, c.y) / c.w
+                let r = float2(proj.columns.0.x, proj.columns.1.y) * radius / (c.w - radius)
+                if mid.x + r.x < lo.x || mid.x - r.x > hi.x || mid.y + r.y < lo.y || mid.y - r.y > hi.y { continue }
+            } else if c.w < -radius {
+                continue
+            }
+            enc.setRenderPipelineState(s.dualQuaternion ? pSightMarkDQ : pSightMark)
+            enc.setVertexBuffer(s.outfit.vertexBuffer, offset: 0, index: 0)
+            enc.setVertexBuffer(s.outfit.skinBuffer, offset: 0, index: 3)
+            enc.setVertexBuffer(buffers[i].0, offset: buffers[i].1, index: 4)
+            bindHairChain(enc, s.hairChain)
+            var mark = s.sightMark == 1 ? float4(1, 0, 0, 0) : float4(0, 1, 0, 0)
+            enc.setFragmentBytes(&mark, length: MemoryLayout<float4>.stride, index: 3)
+            for part in s.outfit.parts {
+                if s.suit && (part.alphaCut > 0 || s.suitHides.contains(part.name)) { continue }
+                if let z = s.zombie, z.hides(part) { continue }
+                // As the scene drew it: the same shape (the hair bent the same, a lost limb cut off the same way), so the
+                // same depth.
+                var u = DrawUniforms(model: s.matrix, tint: part.tint, baked: s.baked, metallic: 0, roughness: 1, useBaked: 1, normalStrength: 0,
+                                     alphaCut: part.alphaCut, specular: 0, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero,
+                                     hairChain: part.sways && !s.hairChain.isEmpty ? float4(1, 0, 0, 0) : .zero)
+                var twoSided = part.twoSided
+                if let z = s.zombie {
+                    z.apply(to: &u, part: part)
+                    if z.cut != .zero { twoSided = true }
+                }
+                enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                enc.setFragmentTexture(part.material.albedo, index: 1)
+                enc.setCullMode(twoSided ? .none : .back)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: part.count, indexType: .uint32,
+                                          indexBuffer: s.outfit.indexBuffer, indexBufferOffset: part.start * 4)
+            }
+        }
+        enc.endEncoding()
+        return quad
     }
 
     /// Copies the finished frame into a drawable.

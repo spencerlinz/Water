@@ -184,4 +184,9 @@ typedef struct {
     float aoStrength;
     float damage;  // red edge amount
     float pad;
+    // A digital sight's screen (Game/Upgrades.swift `Sight.digital`), where the people in it are picked out: its corners
+    // on the picture (0..1, y down), in order round it, two to a vector; and x how far it is on (0 off), y, z, w unused.
+    vector_float4 sightA;
+    vector_float4 sightB;
+    vector_float4 sight;
 } PostUniforms;

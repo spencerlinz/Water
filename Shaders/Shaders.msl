@@ -611,6 +611,28 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
     return float4(color, 1.0);
 }
 
+// ------------------------------------------------------- a digital sight's marks
+
+// Someone seen in a digital sight's screen (Game/Upgrades.swift `Sight.digital`), drawn again flat (`Renderer.drawSightMarks`):
+// `mark` (r a foe, g a friend) wherever the body is what the scene shows, which the scene's depth says. The depth is
+// reversed (nearer is larger) and runs to nothing far off, so what is in front is told by a share of it: a body is its
+// own depth within a hair, and anything in front of it is nearer by more than that. Hair is cut as the scene cuts it,
+// and a limb one of the dead has lost is cut off along the same ragged line.
+fragment float2 sight_mark_fs(SceneOut in [[stage_in]],
+                              constant DrawUniforms &draw [[buffer(2)]],
+                              constant float4 &mark [[buffer(3)]],
+                              depth2d<float> sceneDepth [[texture(0)]],
+                              texture2d<float> albedoTex [[texture(1)]]) {
+    if (draw.alphaCut > 0.0 && albedoTex.sample(linearRepeat, in.uv).a * draw.tint.a < draw.alphaCut) discard_fragment();
+    if (draw.zombie.x > 0.0 && in.cut > 0.02) {
+        float edge = 0.5 + (zNoise(in.local * 42.0 + draw.zombie.y * 11.0) - 0.5) * 0.4;
+        if (in.cut > edge) discard_fragment();
+    }
+    float d = sceneDepth.read(uint2(in.position.xy));
+    if (in.position.z < d * 0.996 - 1e-7) discard_fragment();
+    return mark.xy;
+}
+
 // ---------------------------------------------------------------- sky dome
 
 struct SkyOut {
@@ -846,11 +868,74 @@ static float3 aces(float3 x) {
     return saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
 }
 
+// How far inside a digital sight's screen a point on the picture is, 0 outside to 1 a pixel in, the screen being the
+// four corners in `PostUniforms.sightA` and `sightB` in order round it (either way round).
+static float sightScreenCover(float2 px, float2 size, constant PostUniforms &post) {
+    float2 q[4] = {post.sightA.xy * size, post.sightA.zw * size, post.sightB.xy * size, post.sightB.zw * size};
+    float area = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        float2 a = q[i], b = q[(i + 1) & 3];
+        area += a.x * b.y - b.x * a.y;
+    }
+    float side = area < 0.0 ? -1.0 : 1.0;
+    float inside = 1e9;
+    for (int i = 0; i < 4; ++i) {
+        float2 a = q[i], e = q[(i + 1) & 3] - a;
+        float2 r = px - a;
+        inside = min(inside, side * (e.x * r.y - e.y * r.x) / max(length(e), 1e-4));
+    }
+    return saturate(inside + 0.5);
+}
+
+// The picture in a digital sight's screen (`Sight.digital`): the world in it greyed, cooled and dimmed, and the people
+// in it (`sightMask`, r foes, g friends) lit: foes filled in a hot orange that keeps a little of their own shading,
+// with a near-white edge and a soft glow round them that grows them a few pixels, so even a speck far off or in the
+// dark is seen; friends in a quieter teal, edge and fill. The gun's own pixels (the view model's depth, above 0.55) are
+// left as they are. `c` is the tonemapped colour, before gamma.
+static float3 digitalScreen(float3 c, uint2 px, float on, texture2d<float> mask, depth2d<float> depth) {
+    float2 m = mask.read(px).rg;
+    // The edge: the most of each mark within two pixels, less its own; the glow: within five, softer.
+    float2 near = float2(0.0), glow = float2(0.0);
+    int2 size = int2(mask.get_width(), mask.get_height());
+    const int2 ring[8] = {int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1), int2(1, 1), int2(-1, 1), int2(1, -1), int2(-1, -1)};
+    for (int k = 0; k < 8; ++k) {
+        int2 a = clamp(int2(px) + ring[k] * 2, int2(0), size - 1);
+        int2 b = clamp(int2(px) + ring[k] * 5, int2(0), size - 1);
+        near = max(near, mask.read(uint2(a)).rg);
+        glow += mask.read(uint2(b)).rg;
+    }
+    // How near the body's own edge a pixel of it is (how much of the ring five pixels out is off it): its fill is lit
+    // toward its edge, so a near one keeps its shape and doesn't read as a flat cut-out.
+    float2 inner = 1.0 - saturate(glow / 8.0);
+    glow = saturate(glow / 3.0);
+    float2 edge = saturate(near - m);
+    bool world = depth.read(px) < 0.5;
+    float lum = dot(c, float3(0.2126, 0.7152, 0.0722));
+    float3 o = c;
+    if (world) {
+        // Grey, a little cool, and dimmer; a touch of the screen's own light in the darkest of it.
+        o = mix(float3(lum), c, 0.3) * float3(0.66, 0.72, 0.76) + float3(0.008, 0.012, 0.014);
+    }
+    const float3 hot = float3(1.0, 0.34, 0.05);
+    const float3 rim = float3(1.0, 0.86, 0.6);
+    const float3 mate = float3(0.15, 0.85, 0.78);
+    // A little of their own light kept in the fill (the root of it, so a torch-lit face at night still shows).
+    float shade = 0.48 + 0.6 * saturate(sqrt(lum) * 1.3);
+    o = mix(o, mate * (shade + 0.4 * inner.g) * 0.8, m.g * 0.6);
+    o = mix(o, mate, edge.g * 0.7);
+    o = mix(o, hot * (shade + 0.5 * inner.r), m.r * 0.84);
+    o += hot * glow.r * (1.0 - m.r) * 0.45;
+    o = mix(o, rim, edge.r * 0.9);
+    return mix(c, o, on);
+}
+
 fragment float4 composite_fs(SkyOut in [[stage_in]],
                              constant PostUniforms &post [[buffer(0)]],
                              texture2d<float> scene [[texture(0)]],
                              texture2d<float> ao [[texture(1)]],
-                             texture2d<float> bloom [[texture(2)]]) {
+                             texture2d<float> bloom [[texture(2)]],
+                             texture2d<float> sightMask [[texture(3)]],
+                             depth2d<float> depth [[texture(4)]]) {
     float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
     float3 c = scene.sample(linearClamp, uv).rgb;
     float occ = ao.sample(linearClamp, uv).r;
@@ -858,6 +943,11 @@ fragment float4 composite_fs(SkyOut in [[stage_in]],
     c += bloom.sample(linearClamp, uv).rgb * post.bloomStrength;
     c *= post.exposure;
     c = aces(c);
+    if (post.sight.x > 0.001) {
+        float2 size = float2(sightMask.get_width(), sightMask.get_height());
+        float cover = sightScreenCover(in.position.xy, size, post);
+        if (cover > 0.0) c = digitalScreen(c, uint2(in.position.xy), cover * post.sight.x, sightMask, depth);
+    }
 
     float2 q = uv * 2.0 - 1.0;
     float edge = dot(q, q);

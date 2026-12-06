@@ -457,7 +457,8 @@ extension Game {
                     onNetEvent?(.revive(reviver: UInt8(clamping: s.id), victim: UInt8(clamping: s.id)))
                 }
                 pay(s, Zombies.wavePay, .waveSurvived)
-                for gun in [s.primary, s.hasSidearm ? s.sidearm : nil].compactMap({ $0 }) {
+                // (The .50 gets none: `FiftyCal.swift`.)
+                for gun in [s.primary, s.hasSidearm ? s.sidearm : nil].compactMap({ $0 }) where !gun.ownRounds {
                     let a = AmmoType.of(gun)
                     s.kit.ammo[a.rawValue] = Swift.min(a.carryMax, s.kit.ammo[a.rawValue] + a.perBox)
                 }

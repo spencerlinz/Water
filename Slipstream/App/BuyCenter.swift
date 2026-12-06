@@ -133,6 +133,7 @@ final class BuyCenter {
                 gun(9, .fal, "7.62 battle rifle: two body shots. 20 rounds. Takes a 6x scope at the gunsmith."),
                 // Last, on 0, so that the keys people know stay where they were.
                 gun(10, .pistol, "Sidearm. 12 rounds, quick and steady. Without a gun you have only the knife."),
+                gun(11, .fifty, "One hit kills. 12 rounds, all it will ever have: none sold. Loads one at a time."),
             ]
         case .royale:
             // A mech's upgrades are bought on the mech itself, in the panel (`drawMechDetail`), not from the grid.
@@ -141,7 +142,7 @@ final class BuyCenter {
                        status: $0.available ? nil : "-", enabled: $0.available && p.money >= $0.price, royaleItem: $0.item)
             }
         case .territory:
-            // Every class, any of them, with each gun it can be taken with: the rifleman and the sniper twice.
+            // Every class, any of them, with each gun it can be taken with: the rifleman twice, the sniper three times.
             var rows: [BuyRow] = []
             for (i, gun) in SoldierClass.choices.enumerated() {
                 let level = SoldierClass(gun: gun).map { p.classLevel[$0.rawValue] } ?? 0
@@ -155,8 +156,10 @@ final class BuyCenter {
                 let more = Game.magazine(of: gun, level: level + 1) - Game.magazine(of: gun, level: level)
                 let belt = gun == .machineGun
                 let damage = Game.classDamage(of: gun, level: level + 1) > Game.classDamage(of: gun, level: level) ? ", and full damage" : ""
+                // (The .50's magazine never grows: `FiftyCal.swift`.)
+                let rounds = more > 0 ? ", \(more) more round\(more == 1 ? "" : "s") \(belt ? "on the belt" : "a magazine")" : ""
                 rows.append(BuyRow(code: Game.upgradeChoice, title: "UPGRADE \(c.title)",
-                                   note: "Adds \(SoldierClass.upgrades[level].lowercased()), \(more) more round\(more == 1 ? "" : "s") \(belt ? "on the belt" : "a magazine")\(damage).",
+                                   note: "Adds \(SoldierClass.upgrades[level].lowercased())\(rounds)\(damage).",
                                    price: nil, status: game.canUpgrade(p) ? "UPGRADE" : "NEEDS AN ADVANCE", enabled: game.canUpgrade(p)))
             } else {
                 rows.append(BuyRow(code: Game.upgradeChoice, title: "\(c.title) IS FULLY UPGRADED", note: "Spend advances on another class.", price: nil, status: "", enabled: false))

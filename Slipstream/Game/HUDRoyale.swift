@@ -1076,7 +1076,8 @@ extension HUD {
         let mag = w.kind == .grenadeLauncher ? p.grenades : p.mag[p.slot]
         let low = w.kind.isLauncher ? mag == 0 : mag <= p.magazineSize / 4
         ui.text("\(mag)", W - 104, y + 4, size: 40, color: low ? float4(1, 0.45, 0.35, 1) : white, align: .right)
-        let spare = w.kind == .grenadeLauncher ? "FRAGS" : "/ \(p.kit.ammo[AmmoType.of(w.kind).rawValue])"
+        // (The .50's rounds to load are its own: `FiftyCal.swift`.)
+        let spare = w.kind == .grenadeLauncher ? "FRAGS" : w.kind.ownRounds ? "/ \(p.reserve[p.slot])" : "/ \(p.kit.ammo[AmmoType.of(w.kind).rawValue])"
         ui.text(spare, W - 96, y + 19, size: 20, color: float4(1, 1, 1, 0.65))
         if w.kind == .rocketLauncher { drawLock(ui, p) }
         var iy = y - 26

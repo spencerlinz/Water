@@ -75,6 +75,7 @@ extension BotBrain {
         case .machineGun: return 5
         case .rifle, .carbine: return 4
         case .smg, .marksman: return 3
+        case .fifty: return 4
         case .heavyPistol: return 1
         default: return 0
         }

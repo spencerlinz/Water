@@ -108,7 +108,7 @@ enum Sight: UInt8, CaseIterable {
         if self == .sniper { return w.kind == .fal }
         if self == .digitalScope { return w.kind == .fal || w.kind == .marksman }
         if w.kind == .fal { return self == .iron || self == .redDot2x || self == .redDot3x }
-        if w.kind == .marksman || w.kind == .frag { return self == .iron }
+        if w.kind == .marksman || w.kind == .fifty || w.kind == .frag { return self == .iron }
         if w.isHandgun { return self == .iron || self == .redDot || self == .digital }
         return true
     }
@@ -251,7 +251,7 @@ extension WeaponDef {
         // The FAL's scope model is the scope and its side mount together, built where it sits on the gun: this is where
         // that model's origin (the middle of its footprint, the bottom of the clamp) goes.
         case .fal: return float3(0.0803, 0.0741, -0.0045)
-        case .marksman, .frag, .rocketLauncher, .grenadeLauncher: return nil
+        case .marksman, .fifty, .frag, .rocketLauncher, .grenadeLauncher: return nil
         }
     }
 
@@ -421,6 +421,8 @@ extension Game {
             let price = sight.price(on: w)
             return (price, s.money < price ? "Not enough money." : nil)
         }
+        // A bigger magazine would come full: the .50's twelve rounds are all it gets (`FiftyCal.swift`).
+        if part == .magazine && t.kind.ownRounds { return (0, "Its twelve rounds are all it gets.") }
         let have = t.mods.level(part)
         if value <= have { return (0, "Fitted.") }
         if value > GunMods.maxLevel { return (0, "As good as it gets.") }
@@ -469,7 +471,7 @@ extension Game {
             if t.mods.sight == .iron, let pick = Sight.allCases.filter({ $0 != .iron && $0.fits(w) }).randomElement() {
                 choices += [Game.modCode(slot: slot, part: .sight, value: Int(pick.rawValue))]
             }
-            for part in [GunPart.magazine, .barrel, .stock] where t.mods.level(part) < GunMods.maxLevel {
+            for part in [GunPart.magazine, .barrel, .stock] where t.mods.level(part) < GunMods.maxLevel && !(part == .magazine && t.kind.ownRounds) {
                 choices.append(Game.modCode(slot: slot, part: part, value: t.mods.level(part) + 1))
             }
             guard let code = choices.randomElement(), let d = Game.decodeMod(code) else { return }

@@ -103,7 +103,8 @@ enum AmmoType: Int {
         // The FAL's 7.62 is a marksman's round, but a 20-round magazine on 12-round boxes would run dry by the second
         // fight: it takes the rifles' heavy rounds.
         case .rifle, .carbine, .machineGun, .fal: return .heavy
-        case .marksman: return .marksman
+        // The .50's rounds are its own, in the gun (`WeaponKind.ownRounds`): this is only what its loot looks like.
+        case .marksman, .fifty: return .marksman
         case .rocketLauncher, .grenadeLauncher: return .rocket
         }
     }
@@ -210,6 +211,8 @@ extension WeaponDef {
         // Six body shots through a full shield, about the time the automatic rifles take when paced, less sprayed;
         // three headshots.
         case .fal: return (23, 1.75)
+        // The .50 goes through a full shield and kills (`FiftyCal.swift`): its own numbers everywhere.
+        case .fifty: return (damage, headMultiplier)
         case .frag: return (damage, headMultiplier)
         case .rocketLauncher, .grenadeLauncher: return (0, 1)
         }
@@ -686,11 +689,18 @@ extension Game {
         // Everyone lands with only the knife: the P9 is the handgun most often found.
         let handguns: [WeaponKind] = [.pistol, .pistol, .heavyPistol]
 
+        // Every few marksman rifles, a .50 in its place, with no box of rounds: it has its own (`FiftyCal.lootEvery`).
+        var marksmen = 0
         func gun(at p: float3, tier: Int) {
             var item = LootItem(type: .gun, pos: p)
             // Better places have fewer handguns.
             item.gun = r.rng.float() < 0.8 + 0.05 * Float(tier) ? longGuns[r.rng.int(longGuns.count)] : handguns[r.rng.int(handguns.count)]
+            if item.gun == .marksman {
+                marksmen += 1
+                if marksmen % FiftyCal.lootEvery == 2 { item.gun = .fifty }
+            }
             r.addLoot(item)
+            if item.gun.ownRounds { return }
             let ammo = AmmoType.of(item.gun)
             r.addLoot(LootItem(type: ammo.loot, count: ammo.perBox, pos: p + float3(0.45, 0, 0.2)))
         }
@@ -1054,7 +1064,8 @@ extension Game {
         }
         for it in BagItem.allCases { if let n = totals[it], n > 0 { items.append(LootItem(type: it.loot, count: n, pos: v.pos)) } }
         if v.kit.plate > 0 { items.append(LootItem(type: [.plate1, .plate2, .plate3][v.kit.plate - 1], pos: v.pos)) }
-        if let p = v.primary { items.append(LootItem(type: .gun, gun: p, mods: v.mods[0], pos: v.pos)) }
+        // (The .50's rounds go in it: `gunLootCount`.)
+        if let p = v.primary { items.append(LootItem(type: .gun, gun: p, mods: v.mods[0], count: v.gunLootCount(slot: 0), pos: v.pos)) }
         if v.hasSidearm { items.append(LootItem(type: .gun, gun: v.sidearm, mods: v.mods[1], pos: v.pos)) }
         if let l = v.launcher { items.append(LootItem(type: .gun, gun: l, pos: v.pos)) }
         // All the money they had: they are out, and it is whoever gets there first's.
@@ -1091,7 +1102,8 @@ extension Game {
     /// Ammunition lives in the kit; the guns' `reserve` is a view of it for the duration of a command.
     func royaleBefore(_ s: Soldier, cmd: inout UserCmd, dt: Float) -> [Int] {
         for i in 0..<3 {
-            // A launcher keeps its own count (`Launchers.swift`).
+            // A launcher keeps its own count (`Launchers.swift`), and the .50 its own rounds (`FiftyCal.swift`).
+            if s.gun(in: i)?.ownRounds == true { continue }
             s.reserve[i] = s.gun(in: i).map { $0.isLauncher ? 0 : s.kit.bag.count(AmmoType.of($0).item) } ?? 0
         }
         // Using a heal: slow and no shooting, and anything else that takes the hands stops it.
@@ -1112,7 +1124,7 @@ extension Game {
 
     func royaleAfter(_ s: Soldier, before: [Int]) {
         for i in 0..<3 {
-            guard let kind = s.gun(in: i), !kind.isLauncher else { continue }
+            guard let kind = s.gun(in: i), !kind.isLauncher, !kind.ownRounds else { continue }
             let spent = before[i] - s.reserve[i]
             if spent > 0 { s.kit.bag.remove(AmmoType.of(kind).item, spent) }
         }
@@ -1239,17 +1251,23 @@ extension Game {
             if let old = s.gun(in: slotIndex) {
                 // Swapped: the old gun goes down where the new one was, keeping its magazine as rounds (the grenade
                 // launcher's are the carrier's own frags).
-                // (What doesn't fit in the spaces goes down beside it.)
+                // (What doesn't fit in the spaces goes down beside it. The .50 keeps its rounds in it, and they go down with it.)
                 let a = AmmoType.of(old)
-                if old != .grenadeLauncher {
+                if old != .grenadeLauncher && !old.ownRounds {
                     let back = s.mag[slotIndex], got = s.kit.bag.add(a.item, back)
                     if back > got { putBack(LootItem(type: a.loot, count: back - got, pos: item.pos), float3(-0.3, 0, 0.3)) }
                 }
                 // With what the gunsmith did to it: a scope stays on its gun.
-                putBack(LootItem(type: .gun, gun: old, mods: s.mods[slotIndex], pos: item.pos), float3(0.3, 0, -0.3))
+                putBack(LootItem(type: .gun, gun: old, mods: s.mods[slotIndex], count: s.gunLootCount(slot: slotIndex), pos: item.pos), float3(0.3, 0, -0.3))
             }
-            s.equip(item.gun, mag: Game.moddedMagazine(def.magazine, level: item.mods.magazine), reserve: s.kit.bag.count(AmmoType.of(item.gun).item),
-                    mods: item.mods)
+            if item.gun.ownRounds {
+                // A .50 with what it was left with.
+                let rounds = FiftyCal.rounds(fromLoot: item.count)
+                s.equip(item.gun, mag: rounds.mag, reserve: rounds.reserve, mods: item.mods)
+            } else {
+                s.equip(item.gun, mag: Game.moddedMagazine(def.magazine, level: item.mods.magazine), reserve: s.kit.bag.count(AmmoType.of(item.gun).item),
+                        mods: item.mods)
+            }
             item.taken = true
         case .lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets, .patch, .medpack, .cell, .battery, .frag, .flash, .smoke, .station:
             let b = BagItem(item.type)!

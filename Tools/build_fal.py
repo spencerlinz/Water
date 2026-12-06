@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes the FN FAL battle rifle and the 6x sniper scope that fits it.
+"""Makes the FN FAL battle rifle, the 6x sniper scope that fits it, and the digital scope for it and the marksman rifle.
 
     fal_rifle      an L1A1-pattern FAL: a parkerized steel receiver with its dust cover, the aperture rear sight on it
                    and the folding carry handle and the cocking handle on its left; a pressed-steel 20-round box
@@ -9,8 +9,13 @@
     optic_sniper   a PSO-style 6x scope on a side mount that clamps to the left of the FAL's receiver and reaches over
                    it: a long rubber eyecup, the eyepiece, the turret box with its range drum on top and windage drum on
                    the left, the objective bell under a sunshade.
+    optic_sniper_digital   the digital scope on the same side mount: a squared body in flat dark earth carrying the
+                   camera and the screen, a big round objective lens at the front, the PSO's rubber eyecup at the
+                   back with the screen's eyepiece in it, three buttons on top, a focus wheel and a battery cap.
+    optic_marksman_digital the same scope on a rail along the M62 marksman rifle's receiver and barrel, built in that
+                   rifle's weapon space (it takes the place of the rifle's own scope).
 
-Usage: python3 -I Tools/build_fal.py <project root> [model ...]     (no models named: both)
+Usage: python3 -I Tools/build_fal.py <project root> [model ...]     (no models named: all of them)
 
 Built with the framework of `Tools/build_launchers.py` (charts, one texture atlas per model painted texel by texel from
 where it is on the model, occlusion baked against the model itself), with what a rifle adds: oiled wood with its grain
@@ -52,11 +57,12 @@ L.MATS.update({
     "wood":       (lin(116, 58, 30), 0.5, 0.0),     # oiled beech/walnut furniture
     "brass":      (lin(196, 150, 78), 0.34, 1.0),
     "anodblack":  (lin(26, 27, 28), 0.5, 0.3),     # the scope's black enamel
+    "fde":        (lin(128, 110, 82), 0.6, 0.0),    # the digital scope's flat dark earth, as the digital sights'
 })
-for k in ("parkerized", "barrel", "magsteel", "wood", "brass", "anodblack"):
+for k in ("parkerized", "barrel", "magsteel", "wood", "brass", "anodblack", "fde"):
     if k not in L.MAT_NAMES:
         L.MAT_NAMES.append(k)
-L.PAINTED = L.PAINTED + ("parkerized", "magsteel", "anodblack")
+L.PAINTED = L.PAINTED + ("parkerized", "magsteel", "anodblack", "fde")
 
 
 # MARK: geometry helpers
@@ -349,12 +355,9 @@ def fal_rifle():
 SCOPE_Y = 0.0745
 
 
-def optic_sniper():
-    m = L.Mesh()
-    ay = SCOPE_Y
-    seam = -math.pi / 2
-    # The side mount: a plate clamped to the left of the receiver's rear, its two clamp levers, a riser up its side and
-    # a bridge over the top, a dovetail rail along it and two rings round the tube.
+def side_mount(m):
+    """The side mount: a plate clamped to the left of the receiver's rear, its two clamp levers, a riser up its side and
+    a bridge over the top, and a dovetail rail along it, its top at y 0.0595."""
     box(m, -0.205, -0.118, -0.0045, 0.0195, -0.0238, -0.0168, "parkerized", bevel=0.0018,
         face_tags={"-z": {"screws": True}})
     for x in (-0.188, -0.135):
@@ -363,6 +366,14 @@ def optic_sniper():
     box(m, -0.198, -0.125, 0.0195, 0.0525, -0.0238, -0.0158, "parkerized", bevel=0.0025)
     box(m, -0.198, -0.125, 0.044, 0.0545, -0.0238, 0.0115, "parkerized", bevel=0.0025)
     box(m, -0.205, -0.045, 0.0545, 0.0595, -0.0095, 0.0095, "parkerized", bevel=0.0012)
+
+
+def optic_sniper():
+    m = L.Mesh()
+    ay = SCOPE_Y
+    seam = -math.pi / 2
+    # The side mount, and two rings round the tube.
+    side_mount(m)
     tube_r = 0.0136
     for x0 in (-0.19, -0.072):
         box(m, x0, x0 + 0.016, 0.0595, ay - tube_r * 0.6, -0.0085, 0.0085, "parkerized", bevel=0.0015)
@@ -393,6 +404,98 @@ def optic_sniper():
     # The focus ring's index mark and a lens cap hinge.
     box(m, -0.236, -0.232, ay + 0.0175, ay + 0.0182, -0.001, 0.001, "alu", bevel=0.0)
     return m
+
+
+# MARK: the digital scope
+
+# Its axis on the FAL: the side mount's rail top (0.0595), a clamp's 6 mm, then half the body.
+DIGI_HALF_H, DIGI_HALF_W = 0.021, 0.0185
+DIGI_Y = 0.0595 + 0.006 + DIGI_HALF_H
+# Where its eyepiece lens is, from the back of the eyecup, and how long it is in all (the PSO's length).
+DIGI_EYE, DIGI_LEN = 0.028, 0.393
+
+
+def digital_scope_body(m, x_back, ay):
+    """The digital scope, along +X from the back of its eyecup at x_back, its axis at height ay over z = 0: the PSO's
+    rubber eyecup with the screen's eyepiece sunk in it; a squared body in flat dark earth that holds the screen, the
+    electronics and the camera, three buttons on a raised deck on top, a focus wheel on the right and a battery cap on
+    the left; and in front the camera's big round objective lens."""
+    t = lambda d: x_back + d
+    hb, wb = DIGI_HALF_H, DIGI_HALF_W
+    prof = [(t(0.0), 0.0168), (t(0.002), 0.0205), (t(0.007), 0.0218), (t(0.044), 0.0204), (t(0.05), 0.0186), (t(0.058), 0.0186)]
+    lathe(m, (0, ay, 0), (1, 0, 0), prof, ["rubber"] * 4 + ["anodblack"], 36, caps=False, seg_tags={2: {"ribs": True}})
+    lathe(m, (t(0.0), ay, 0), (1, 0, 0), [(0, 0.0168), (DIGI_EYE, 0.0168)], "dark", 24, inside=True, caps=False)
+    polygon(m, [np.array([t(DIGI_EYE), ay + math.sin(a) * 0.0168, math.cos(a) * 0.0168]) for a in np.linspace(0, 2 * np.pi, 25)[:-1]],
+            "lens", (-1, 0, 0), "cap", {"role": "eyepiece"})
+    x0, x1 = t(0.056), t(0.358)
+    box(m, x0, x1, ay - hb, ay + hb, -wb, wb, "fde", bevel=0.005,
+        face_tags={"-z": {"stencil": [{"text": "DS-6", "at": (t(0.15), ay + 0.006, -wb), "h": 0.0075, "colour": "dark"}]},
+                   "+z": {"stencil": [{"text": "6X", "at": (t(0.15), ay + 0.006, wb), "h": 0.0075, "colour": "dark"}]}})
+    # The deck of buttons on top: power, menu and the picture's brightness.
+    box(m, t(0.09), t(0.172), ay + hb - 0.001, ay + hb + 0.0035, -0.012, 0.012, "fde", bevel=0.0015)
+    for k in range(3):
+        bx = t(0.097 + k * 0.024)
+        box(m, bx, bx + 0.0145, ay + hb + 0.0035, ay + hb + 0.0062, -0.0068, 0.0068, "rubber", bevel=0.0011)
+    # The focus wheel near the front on the right, ribbed; the battery cap on the left.
+    lathe(m, (t(0.31), ay + 0.003, wb), (0, 0, 1), [(0, 0.011), (0.003, 0.011), (0.003, 0.0125), (0.0095, 0.0125), (0.011, 0.011), (0.011, 0.0)],
+          "anodblack", 28, seg_tags={2: {"ribs_v": True}})
+    lathe(m, (t(0.22), ay - 0.005, -wb), (0, 0, -1), [(0, 0.0085), (0.003, 0.0085), (0.003, 0.0098), (0.0085, 0.0098), (0.0095, 0.0085), (0.0095, 0.0)],
+          "fde", 24, seg_tags={2: {"ribs_v": True}})
+    # The objective: a short round housing a little wider than the body, the lens set back in its black rim.
+    prof = [(t(0.356), 0.0176), (t(0.361), 0.0214), (t(0.387), 0.0214), (t(DIGI_LEN), 0.0198), (t(DIGI_LEN), 0.0174), (t(0.384), 0.0174)]
+    lathe(m, (0, ay, 0), (1, 0, 0), prof, ["fde"] * 3 + ["anodblack", "dark"], 36, caps=False)
+    polygon(m, [np.array([t(0.384), ay + math.sin(a) * 0.0174, math.cos(a) * 0.0174]) for a in np.linspace(0, 2 * np.pi, 33)[:-1]],
+            "lens", (1, 0, 0), "cap", {"role": "objective"})
+
+
+def scope_clamps(m, xs, y0, ay):
+    """The two clamp blocks the body sits in, from y0 up under it, each with its nut on the right."""
+    for x in xs:
+        box(m, x, x + 0.016, y0, ay - DIGI_HALF_H + 0.001, -0.0115, 0.0115, "parkerized", bevel=0.0015)
+        box(m, x + 0.004, x + 0.012, y0 + 0.0012, y0 + 0.0046, 0.0115, 0.0145, "steel", bevel=0.0008)
+
+
+def optic_sniper_digital():
+    """On the FAL: the PSO's side mount, the body in two clamps on its rail, the eyepiece where the PSO's is along the
+    gun (x -0.29) but 12 mm higher."""
+    m = L.Mesh()
+    side_mount(m)
+    scope_clamps(m, (-0.19, -0.072), 0.0595, DIGI_Y)
+    digital_scope_body(m, -0.29 - DIGI_EYE, DIGI_Y)
+    return m
+
+
+# The M62 marksman rifle, in its weapon space (the grip at the origin): the top of its receiver and barrel along the
+# middle is at about y 0.069-0.072 from the receiver's front (x -0.01) to past x 0.25. Its own scope reached back to
+# x -0.057; this one's eyecup ends a little behind that, over the action, and its rail runs forward from just ahead of
+# the loading port (x -0.005, `RoundsReload.port`) over the receiver and the barrel.
+MARKSMAN_RAIL = (0.018, 0.25, 0.0695, 0.0755)
+MARKSMAN_EYECUP_X = -0.062
+
+
+def optic_marksman_digital():
+    m = L.Mesh()
+    x0, x1, y0, y1 = MARKSMAN_RAIL
+    ay = y1 + 0.006 + DIGI_HALF_H
+    box(m, x0, x1, y0, y1, -0.0085, 0.0085, "anodblack", bevel=0.0012, face_tags={"+y": {"railslots": True}})
+    for x in (x0 + 0.03, x1 - 0.07):
+        box(m, x, x + 0.01, y0 - 0.004, y0 + 0.001, -0.0095, 0.0095, "steel", bevel=0.0008)
+    scope_clamps(m, (x0 + 0.022, x1 - 0.066), y1, ay)
+    digital_scope_body(m, MARKSMAN_EYECUP_X, ay)
+    return m, ay
+
+
+def rifle_frame():
+    """The FAL's loader move and its grip in model space, as `main` gets them from writing the rifle, without writing it."""
+    mesh = fal_rifle()
+    p = np.concatenate([ch.pos for ch in mesh.charts]).astype(np.float32)
+    lo, hi = p.min(0), p.max(0)
+    half = np.float32(0.5)
+    s = np.array([-(lo[0] + hi[0]) * half, -lo[1], -(lo[2] + hi[2]) * half], np.float32).astype(np.float64)
+    g = chart_points(mesh, lambda ch: ch.tags.get("role") == "grip")
+    grip = (g.min(0) + g.max(0)) / 2
+    grip[2] = 0.0
+    return s, grip + s
 
 
 # MARK: painting what the framework doesn't
@@ -627,6 +730,21 @@ def main():
             print("    scope axis  height %.4f over the model's origin; eyepiece lens at %s (weapon space); length %.3f" %
                   (SCOPE_Y + so[1], fmt(eye), 0.393))
         print("    bounds      %s .. %s (scope model space)" % (fmt(out["lo"] + so), fmt(out["hi"] + so)))
+    if not only or "optic_sniper_digital" in only:
+        mesh = optic_sniper_digital()
+        out = write("optic_sniper_digital", mesh, 1024, 41, wear_amount=0.5)
+        so = out["shift"]
+        sg, grip_ms = gun if gun is not None else rifle_frame()
+        print("    opticMount  %s   (where its model's origin goes on the FAL, weapon space)" % fmt(sg - grip_ms - so))
+        print("    scope axis  height %.4f over the model's origin; eyepiece lens at %s (weapon space); length %.3f" %
+              (DIGI_Y + so[1], fmt(np.array([-0.29, DIGI_Y, 0.0]) + sg - grip_ms), DIGI_LEN))
+    if not only or "optic_marksman_digital" in only:
+        mesh, ay = optic_marksman_digital()
+        out = write("optic_marksman_digital", mesh, 1024, 43, wear_amount=0.5)
+        so = out["shift"]
+        print("    opticMount  %s   (where its model's origin goes on the M62, weapon space)" % fmt(-so))
+        print("    scope axis  height %.4f over the model's origin; eyepiece lens at %s (weapon space)" %
+              (ay + so[1], fmt((MARKSMAN_EYECUP_X + DIGI_EYE, ay, 0.0))))
 
 
 if __name__ == "__main__":

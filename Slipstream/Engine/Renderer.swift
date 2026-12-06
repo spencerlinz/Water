@@ -108,6 +108,9 @@ final class RenderFrame {
     /// space (the world's, near the eye), and how far it is on, 0 off. People seen in it are picked out (`sightMark`).
     var sightScreen: [float3] = []
     var sightOn: Float = 0
+    /// Looking through a digital scope (`Sight.digitalScope`): the whole view is its screen (the HUD masks it to the
+    /// eyepiece's round field), in place of `sightScreen`.
+    var sightFullView = false
 
     func reset() {
         items.removeAll(keepingCapacity: true)
@@ -122,6 +125,7 @@ final class RenderFrame {
         hexBoard = .zero
         sightScreen.removeAll(keepingCapacity: true)
         sightOn = 0
+        sightFullView = false
     }
 }
 
@@ -1292,12 +1296,16 @@ final class Renderer {
     /// for `composite_fs`, or nil with no sight on (and then nothing is drawn).
     private func drawSightMarks(_ f: RenderFrame, _ cb: MTLCommandBuffer, uniforms: inout FrameUniforms, viewProj: float4x4,
                                 vmViewProj: float4x4, proj: float4x4, buffers: [(MTLBuffer, Int)]) -> [float2]? {
-        guard f.sightOn > 0.001, f.sightScreen.count == 4 else { return nil }
+        guard f.sightOn > 0.001, f.sightFullView || f.sightScreen.count == 4 else { return nil }
         var ndc: [float2] = []
-        for c in f.sightScreen {
-            let p = vmViewProj * float4(c.x, c.y, c.z, 1)
-            guard p.w > 0.001 else { return nil }
-            ndc.append(float2(p.x, p.y) / p.w)
+        if f.sightFullView {
+            ndc = [float2(-1, -1), float2(1, -1), float2(1, 1), float2(-1, 1)]
+        } else {
+            for c in f.sightScreen {
+                let p = vmViewProj * float4(c.x, c.y, c.z, 1)
+                guard p.w > 0.001 else { return nil }
+                ndc.append(float2(p.x, p.y) / p.w)
+            }
         }
         let lo = ndc.reduce(float2(repeating: .greatestFiniteMagnitude)) { simd_min($0, $1) }
         let hi = ndc.reduce(float2(repeating: -.greatestFiniteMagnitude)) { simd_max($0, $1) }

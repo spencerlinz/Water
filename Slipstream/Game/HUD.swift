@@ -698,7 +698,13 @@ final class HUD {
     /// The scope's view through the marksman rifle; otherwise the crosshair, fading as open sights come up to the eye.
     func drawAim(_ ui: UIBatch, for p: Soldier) {
         if p.throughScope {
-            if p.sight.isScope && !p.weapon.hasScope { drawSniperScope(ui, for: p) } else { drawScope(ui) }
+            if p.sight == .digitalScope {
+                drawDigitalScope(ui, for: p)
+            } else if p.sight.isScope && !p.weapon.hasScope {
+                drawSniperScope(ui, for: p)
+            } else {
+                drawScope(ui)
+            }
         } else {
             drawCrosshair(ui, for: p)
             drawReticle(ui, for: p)
@@ -729,8 +735,8 @@ final class HUD {
             ui.disc(c, 4.8 * k, edge)
             ui.disc(c, 4.2 * k, red)
             ui.disc(c, 2.4 * k, hot)
-        case .sniper:
-            // Its reticle is in its own picture (`drawSniperScope`).
+        case .sniper, .digitalScope:
+            // Its reticle is in its own picture (`drawSniperScope`, `drawDigitalScope`).
             break
         case .digital:
             // Drawn on its screen: a small square dot in four corner brackets, cool white against the orange it lights
@@ -799,6 +805,77 @@ final class HUD {
         }
         ui.rect(cx - r, cy - 0.75, r * 2, 1.5, float4(0, 0, 0, 0.9))
         ui.rect(cx - 0.75, cy - r, 1.5, r * 2, float4(0, 0, 0, 0.9))
+    }
+
+    /// Looking through the digital scope: its eyepiece is a round screen, the world in it already greyed and the people
+    /// picked out by the renderer (`Renderer.drawSightMarks`). A black surround and a thin dark bezel with only a narrow
+    /// falloff inside it (a screen, not a lens's deep vignette); on the screen, in the digital sight's cool white, a square
+    /// dot in four corner brackets, fine lines out toward the edge with holdover ticks below the middle, and its readouts:
+    /// the zoom at the upper left and the battery at the upper right. The reticle marks the true middle; on the move the
+    /// screen drifts a little off it, less than the sniper scope's glass.
+    func drawDigitalScope(_ ui: UIBatch, for p: Soldier) {
+        let W = ui.size.x, H = ui.size.y
+        let k = H / 900
+        let speed: Float = length(float2(p.vel.x, p.vel.z))
+        var wobble: Float = saturate(speed / 5) * 0.012 * H
+        if !p.onGround { wobble += 0.01 * H }
+        let t: Float = pulse
+        let c = float2(W * 0.5, H * 0.5)
+        let field = c + float2(sin(t * 6.1) * wobble, abs(cos(t * 6.1)) * wobble * 0.8)
+        let r = H * 0.47
+        let black = float4(0, 0, 0, 1)
+        ui.rect(0, 0, Swift.max(0, field.x - r), H, black)
+        ui.rect(field.x + r, 0, Swift.max(0, W - field.x - r), H, black)
+        let n = 96
+        func rim(_ i: Int, _ radius: Float) -> float2 {
+            let a = Float(i) / Float(n) * 2 * .pi
+            return field + float2(cos(a), sin(a)) * radius
+        }
+        for i in 0..<n {
+            ui.quad(rim(i, r), rim(i + 1, r), rim(i + 1, r * 2.2), rim(i, r * 2.2), color: black)
+            ui.quad(rim(i, r * 0.985), rim(i + 1, r * 0.985), rim(i + 1, r), rim(i, r), color: float4(0.02, 0.03, 0.03, 1))
+            ui.quad(rim(i, r * 0.94), rim(i + 1, r * 0.94), rim(i + 1, r * 0.985), rim(i, r * 0.985), color: float4(0, 0, 0, 0.3))
+        }
+        // The reticle, each line over a dark edge so it reads against a bright sky.
+        let ink = float4(0.72, 1, 0.94, 0.95), shade = float4(0, 0.05, 0.05, 0.5)
+        let lw = Swift.max(1.2, 1.5 * k)
+        let gap = r * 0.05, arm = r * 0.03, dot = 2.2 * k
+        for (col, grow) in [(shade, 1.2 * k), (ink, Float(0))] {
+            let tw = lw + grow * 2
+            ui.rect(c.x - dot - grow, c.y - dot - grow, dot * 2 + grow * 2, dot * 2 + grow * 2, col)
+            for sx in [Float(-1), 1] {
+                for sy in [Float(-1), 1] {
+                    let cx = c.x + sx * gap, cy = c.y + sy * gap
+                    // Each bracket's two arms run in from its corner, toward the middle.
+                    let hx = sx < 0 ? cx : cx - arm
+                    let vy = sy < 0 ? cy : cy - arm
+                    ui.rect(hx - grow, cy - tw * 0.5, arm + grow * 2, tw, col)
+                    ui.rect(cx - tw * 0.5, vy - grow, tw, arm + grow * 2, col)
+                }
+            }
+            // Fine lines from past the brackets toward the edge: out either side and down; up, a short one.
+            ui.rect(c.x - r * 0.86 - grow, c.y - tw * 0.5, r * 0.74 + grow * 2, tw, col)
+            ui.rect(c.x + r * 0.12 - grow, c.y - tw * 0.5, r * 0.74 + grow * 2, tw, col)
+            ui.rect(c.x - tw * 0.5, c.y + r * 0.12 - grow, tw, r * 0.74 + grow * 2, col)
+            ui.rect(c.x - tw * 0.5, c.y - r * 0.3 - grow, tw, r * 0.18 + grow * 2, col)
+            // Holdover ticks under the middle, each shorter than the one above.
+            for j in 1...4 {
+                let y = c.y + r * (0.12 + 0.07 * Float(j))
+                let half = r * (0.05 - 0.008 * Float(j))
+                ui.rect(c.x - half - grow, y - tw * 0.5, half * 2 + grow * 2, tw, col)
+            }
+            // The battery at the upper right: an outline with its nub, three bars in it.
+            let bx = c.x + r * 0.46, by = c.y - r * 0.64, bw = 26 * k, bh = 12 * k
+            ui.rect(bx - grow, by - grow, bw + grow * 2, tw, col)
+            ui.rect(bx - grow, by + bh - tw + grow, bw + grow * 2, tw, col)
+            ui.rect(bx - grow, by - grow, tw, bh + grow * 2, col)
+            ui.rect(bx + bw - tw + grow, by - grow, tw, bh + grow * 2, col)
+            ui.rect(bx + bw + grow, by + bh * 0.3 - grow, 3 * k, bh * 0.4 + grow * 2, col)
+            for j in 0..<3 {
+                ui.rect(bx + 3 * k + Float(j) * 7 * k - grow * 0.5, by + 3 * k - grow * 0.5, 5 * k + grow, bh - 6 * k + grow, col)
+            }
+        }
+        ui.text(String(format: "%.1fX", p.sight.magnification), c.x - r * 0.52, c.y - r * 0.66, size: 16 * k, color: ink, align: .center, shadow: true)
     }
 
     /// Looking through the FAL's 6x scope: a round field of view in black, its edge falling off into a dark vignette,
@@ -1069,7 +1146,10 @@ final class HUD {
         } else if game.canBuy && !showBuy {
             ui.text("Press \(inputName(.buy)) to buy", cx, ui.size.y - 118, size: 17, color: float4(0.6, 1, 0.6, 0.9), align: .center)
         }
-        if p.reloadT > 0 {
+        if p.reloadT > 0 && p.weapon.kind.ownRounds && p.mag[p.slot] > 0 {
+            // The .50 loads a round at a time: firing stops it (`FiftyCal.swift`).
+            ui.text("LOADING  -  \(inputName(.fire)) TO STOP", cx, ui.size.y * 0.56, size: 17, color: float4(1, 1, 1, 0.75), align: .center)
+        } else if p.reloadT > 0 {
             ui.text("RELOADING", cx, ui.size.y * 0.56, size: 17, color: float4(1, 1, 1, 0.75), align: .center)
         } else if p.mag[p.slot] == 0 && p.reserve[p.slot] > 0 {
             ui.text("Press \(inputName(.reload)) to reload", cx, ui.size.y * 0.56, size: 17, color: float4(1, 0.5, 0.35, 0.95), align: .center)

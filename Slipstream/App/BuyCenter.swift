@@ -133,6 +133,7 @@ final class BuyCenter {
                 gun(9, .fal, "7.62 battle rifle: two body shots. 20 rounds. Takes a 6x scope at the gunsmith."),
                 // Last, on 0, so that the keys people know stay where they were.
                 gun(10, .pistol, "Sidearm. 12 rounds, quick and steady. Without a gun you have only the knife."),
+                gun(11, .fifty, "One hit kills. 12 rounds, all it will ever have: none sold. Loads one at a time."),
             ]
         case .royale:
             // A mech's upgrades are bought on the mech itself, in the panel (`drawMechDetail`), not from the grid.
@@ -141,7 +142,7 @@ final class BuyCenter {
                        status: $0.available ? nil : "-", enabled: $0.available && p.money >= $0.price, royaleItem: $0.item)
             }
         case .territory:
-            // Every class, any of them, with each gun it can be taken with: the rifleman and the sniper twice.
+            // Every class, any of them, with each gun it can be taken with: the rifleman twice, the sniper three times.
             var rows: [BuyRow] = []
             for (i, gun) in SoldierClass.choices.enumerated() {
                 let level = SoldierClass(gun: gun).map { p.classLevel[$0.rawValue] } ?? 0
@@ -155,8 +156,10 @@ final class BuyCenter {
                 let more = Game.magazine(of: gun, level: level + 1) - Game.magazine(of: gun, level: level)
                 let belt = gun == .machineGun
                 let damage = Game.classDamage(of: gun, level: level + 1) > Game.classDamage(of: gun, level: level) ? ", and full damage" : ""
+                // (The .50's magazine never grows: `FiftyCal.swift`.)
+                let rounds = more > 0 ? ", \(more) more round\(more == 1 ? "" : "s") \(belt ? "on the belt" : "a magazine")" : ""
                 rows.append(BuyRow(code: Game.upgradeChoice, title: "UPGRADE \(c.title)",
-                                   note: "Adds \(SoldierClass.upgrades[level].lowercased()), \(more) more round\(more == 1 ? "" : "s") \(belt ? "on the belt" : "a magazine")\(damage).",
+                                   note: "Adds \(SoldierClass.upgrades[level].lowercased())\(rounds)\(damage).",
                                    price: nil, status: game.canUpgrade(p) ? "UPGRADE" : "NEEDS AN ADVANCE", enabled: game.canUpgrade(p)))
             } else {
                 rows.append(BuyRow(code: Game.upgradeChoice, title: "\(c.title) IS FULLY UPGRADED", note: "Spend advances on another class.", price: nil, status: "", enabled: false))
@@ -969,7 +972,7 @@ final class BuyCenter {
             let label = part.title(on: w)
             let status: String
             switch part {
-            case .sight: status = t.mods.sight.title
+            case .sight: status = t.mods.sight.title(on: w)
             default: status = t.mods.level(part) == 0 ? "STANDARD" : part.levelTitle(t.mods.level(part))
             }
             // The label sits off the gun: above for what's on top, below for what hangs under.
@@ -1027,6 +1030,7 @@ final class BuyCenter {
         switch part {
         case .sight: partNote = w.isHandgun ? "A small red dot or a small digital sight fits on the slide."
             : w.kind == .fal ? "No rail: its own scope clamps to the side of the receiver."
+            : w.hasScope ? "Its own scope comes off for the digital one, on a rail of its own."
             : "Fitted on the rail; one at a time, and changing it is paid again."
         case .magazine: partNote = "More rounds in each magazine, and as many magazines."
         case .barrel: partNote = "A better barrel: more damage at every range."
@@ -1035,7 +1039,7 @@ final class BuyCenter {
         ui.text(partNote, px + ui.measure(part.title(on: w), size: 20) + 16, oy + 4, size: 14, color: float4(1, 1, 1, 0.6))
         var options: [(value: Int, title: String, note: String)] = []
         if part == .sight {
-            for s in Sight.allCases where s.fits(w) { options.append((Int(s.rawValue), s.title, s.note)) }
+            for s in Sight.allCases where s.fits(w) { options.append((Int(s.rawValue), s.title(on: w), s.note(on: w))) }
         } else {
             for level in 1...GunMods.maxLevel { options.append((level, part.levelTitle(level), part.effect(level, on: w))) }
         }

@@ -40,7 +40,8 @@ extension HUD {
                 let wpn = p.weapon
                 let mag = wpn.kind == .grenadeLauncher ? p.grenades : p.mag[p.slot]
                 let low = wpn.kind.isLauncher ? mag == 0 : mag <= p.magazineSize / 4
-                let spare = wpn.kind == .grenadeLauncher ? "FRAGS" : "/ \(p.kit.bag.count(AmmoType.of(wpn.kind).item))"
+                // (The .50's rounds to load are its own: `FiftyCal.swift`.)
+                let spare = wpn.kind == .grenadeLauncher ? "FRAGS" : wpn.kind.ownRounds ? "/ \(p.reserve[p.slot])" : "/ \(p.kit.bag.count(AmmoType.of(wpn.kind).item))"
                 let sw = ui.measure(spare, size: 20)
                 ui.text(spare, W - 28, top - 26, size: 20, color: float4(1, 1, 1, 0.65), align: .right)
                 ui.text("\(mag)", W - 36 - sw, top - 42, size: 40, color: low ? float4(1, 0.45, 0.35, 1) : white, align: .right)
@@ -114,7 +115,7 @@ extension HUD {
         // The gun's icon, if made, low on the right beside its rounds: the name keeps the width.
         ui.icon(k.icon, x + HUD.slotW - 84, y + 44, 76, 22, color: float4(0.92, 0.92, 0.92, 1), alpha: inHand ? 1 : 0.8)
         ui.text(fit(ui, WeaponDef.def(k).name, size: 15, width: HUD.slotW - 20), x + 10, y + 25, size: 15, color: float4(1, 1, 1, inHand ? 1 : 0.8))
-        let reserve = p.kit.bag.count(AmmoType.of(k).item)
+        let reserve = k.ownRounds ? p.reserve[slot] : p.kit.bag.count(AmmoType.of(k).item)
         ui.text("\(p.mag[slot])", x + 10, y + 46, size: 15, color: float4(1, 1, 1, 0.9))
         ui.text("/ \(reserve)", x + 14 + ui.measure("\(p.mag[slot])", size: 15), y + 48, size: 12, color: float4(1, 1, 1, 0.55))
     }
@@ -284,6 +285,7 @@ extension WeaponKind {
         case .rocketLauncher: return "gun_rocket_launcher"
         case .grenadeLauncher: return "gun_grenade_launcher"
         case .fal: return "gun_fal"
+        case .fifty: return "gun_fifty"
         }
     }
 }

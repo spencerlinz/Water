@@ -275,11 +275,12 @@ extension Game {
         add(.battery, "SHIELD BATTERY", 350, fits(.battery) ? "Full shield. Two to a space." : full, fits(.battery))
         add(.frag, "FRAG GRENADE", 200, fits(.frag) ? "Two to a space. Your explosive slot throws it." : full, fits(.frag))
         add(.flash, "FLASHBANG", 250, fits(.flash) ? "Blinds all who see it go off. One to a space." : full, fits(.flash))
-        // Carrying a FAL: its scope.
+        // Carrying a FAL: its scope (not over the digital scope, which is as strong and dearer).
         if !s.kit.suit, s.primary == .fal {
-            let fitted = s.mods[0].sight == .sniper
+            let fitted = s.mods[0].sight.isScope
             add(.falScope, "FAL SNIPER SCOPE", Sight.sniper.price(on: .fal),
-                fitted ? "Your FAL has it." : "6x on a side mount, for your FAL. Goes where the gun goes.", !fitted)
+                fitted ? (s.mods[0].sight == .sniper ? "Your FAL has it." : "Your FAL has a digital scope.")
+                    : "6x on a side mount, for your FAL. Goes where the gun goes.", !fitted)
         }
         // In the suit its own guns are all there is: no gun in hand to buy for.
         let gun: WeaponKind? = s.kit.suit ? nil : s.ammoGun
@@ -328,7 +329,9 @@ extension Game {
             s.kit.mobileStation ? "You're carrying one. Plant it from your explosive slot, away from a station."
                 : !fits(.station) ? full : "Folds into a space, one at a time. Plant it from your explosive slot: a station for anyone, to the end.",
             !s.kit.mobileStation && fits(.station))
-        if let g = gun {
+        if let g = gun, g.ownRounds {
+            add(.ammo, "AMMO", RoyaleShopItem.ammoPrice, "No .50 rounds are sold: what is in the gun is all it will ever have.", false)
+        } else if let g = gun {
             let a = AmmoType.of(g)
             add(.ammo, "\(a.loot.name.uppercased())", RoyaleShopItem.ammoPrice, fits(a.item, a.perBox) ? "A box of \(a.perBox) rounds for the gun in hand." : full,
                 fits(a.item, a.perBox))
@@ -388,7 +391,7 @@ extension Game {
         case .rockets:
             guard s.kit.bag.add(.rockets, 2) > 0 else { return false }
         case .falScope:
-            guard s.primary == .fal, s.mods[0].sight != .sniper else { return false }
+            guard s.primary == .fal, !s.mods[0].sight.isScope else { return false }
             var m = s.mods[0]
             m.sight = .sniper
             fitMods(s, slot: 0, m)
@@ -403,7 +406,7 @@ extension Game {
             guard i >= 0, i < members.count, let st = buyStation(near: s) else { return false }
             buyBack(members[i], over: st, by: s)
         case .ammo:
-            guard let g = s.ammoGun else { return false }
+            guard let g = s.ammoGun, !g.ownRounds else { return false }
             let a = AmmoType.of(g)
             guard s.kit.bag.add(a.item, a.perBox) > 0 else { return false }
         }

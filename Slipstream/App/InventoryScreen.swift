@@ -243,7 +243,7 @@ final class InventoryScreen {
                 ui.text(parts.filter { !$0.isEmpty }.joined(separator: "   "), x + 14, y + 62, size: 12, color: faint(0.55))
                 let rounds = AmmoType.of(k)
                 ui.text("\(p.mag[slot])", x + w - 74, y + 30, size: 26, align: .right)
-                ui.text("/ \(p.kit.bag.count(rounds.item))", x + w - 68, y + 38, size: 15, color: faint(0.65))
+                ui.text("/ \(k.ownRounds ? p.reserve[slot] : p.kit.bag.count(rounds.item))", x + w - 68, y + 38, size: 15, color: faint(0.65))
             } else {
                 ui.text("EMPTY", x + 14, y + 34, size: 18, color: faint(0.35))
             }

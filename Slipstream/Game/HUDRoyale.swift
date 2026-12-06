@@ -1049,7 +1049,7 @@ extension HUD {
             if let sub { ui.text(sub, cx, y + 30, size: 13, color: float4(1, 0.65, 0.5, 0.95), align: .center) }
             return
         }
-        let name = item.type == .gun ? WeaponDef.def(item.gun).name + (item.mods.sight.isScope ? " + SCOPE" : item.mods.isPlain ? "" : " +")
+        let name = item.type == .gun ? WeaponDef.def(item.gun).name + (item.mods.sight == .digitalScope ? " + DIGITAL SCOPE" : item.mods.sight.isScope ? " + SCOPE" : item.mods.isPlain ? "" : " +")
             : item.plateLevel > 0 ? item.type.name + (item.count >= 2 ? " \(Int(item.plateCharge))/\(item.plateLevel * 25)" : "")
             : item.type.name + (item.count > 1 ? " x\(item.count)" : "")
         let y = ui.size.y * 0.58

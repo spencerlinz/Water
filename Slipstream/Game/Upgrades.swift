@@ -19,6 +19,11 @@ enum Sight: UInt8, CaseIterable {
     /// or by night. Fits whatever the holographic fits, and a handgun's slide too, made three quarters the size there
     /// (`optic_digital_mini`). Six: it still goes in the three bits a gun's work has on the wire.
     case digital
+    /// A digital 6x scope (`Tools/build_fal.py`, `optic_sniper_digital` and `optic_marksman_digital`): looked through, its
+    /// picture fills the view as a scope's does (`HUD.drawDigitalScope`), and the people in it are picked out as in the
+    /// digital sight, by day or by night. It fits the FAL, on the sniper scope's side mount, and the marksman rifle, in
+    /// place of the rifle's own scope. Seven: the last value the three bits on the wire can carry.
+    case digitalScope
 
     var title: String {
         switch self {
@@ -29,6 +34,7 @@ enum Sight: UInt8, CaseIterable {
         case .redDot3x: return "RED DOT 3X"
         case .sniper: return "SNIPER SCOPE"
         case .digital: return "DIGITAL SIGHT"
+        case .digitalScope: return "DIGITAL SCOPE"
         }
     }
 
@@ -41,6 +47,7 @@ enum Sight: UInt8, CaseIterable {
         case .redDot3x: return "The open red dot with three times the zoom, for range. Slowest to bring up."
         case .sniper: return "6x on a side mount, a range chevron in the glass. Pin-point aimed; it sways as you breathe."
         case .digital: return "A screen that lights up people in its window, day or night."
+        case .digitalScope: return "A 6x scope on a screen that lights up people, day or night. Pin-point aimed."
         }
     }
 
@@ -49,13 +56,17 @@ enum Sight: UInt8, CaseIterable {
         switch self {
         case .redDot2x: return 2
         case .redDot3x: return 3
-        case .sniper: return 6
+        case .sniper, .digitalScope: return 6
         default: return 1
         }
     }
 
     /// A scope whose own picture takes the place of the gun when it is at the eye.
-    var isScope: Bool { self == .sniper }
+    var isScope: Bool { self == .sniper || self == .digitalScope }
+
+    /// Its name on a gun: a rifle that comes with a scope has that in place of iron sights.
+    func title(on w: WeaponDef) -> String { self == .iron && w.hasScope ? "ITS OWN SCOPE" : title }
+    func note(on w: WeaponDef) -> String { self == .iron && w.hasScope ? "The rifle's own scope, as it comes." : note }
 
     /// The digital sight's screen in its model (`Tools/build_optics.py`, digital): the inside of its bezel, where its
     /// picture is seen, corner by corner round it.
@@ -84,15 +95,20 @@ enum Sight: UInt8, CaseIterable {
         // On a handgun, the 2x red dot's price: well over the small red dot, which is all a handgun takes otherwise, and
         // under the rifle's, its screen being smaller.
         case .digital: return w.isHandgun ? 700 : 950
+        // The sniper scope's reach and aim with the digital sight's screen: over the sniper scope by about what the
+        // digital sight costs over the holographic.
+        case .digitalScope: return 1500
         }
     }
 
-    /// A handgun takes only the small red dot or the small digital sight on its slide; the marksman rifle keeps its scope.
-    /// The FAL takes its own scope, on a side mount (and nothing else takes that), or the 2x or 3x red dot on its dust cover.
+    /// A handgun takes only the small red dot or the small digital sight on its slide; the marksman rifle keeps its scope
+    /// or takes the digital scope in its place. The FAL takes its own scope, on a side mount (and nothing else takes that),
+    /// the digital scope on the same mount, or the 2x or 3x red dot on its dust cover.
     func fits(_ w: WeaponDef) -> Bool {
         if self == .sniper { return w.kind == .fal }
+        if self == .digitalScope { return w.kind == .fal || w.kind == .marksman }
         if w.kind == .fal { return self == .iron || self == .redDot2x || self == .redDot3x }
-        if w.kind == .marksman || w.kind == .frag { return self == .iron }
+        if w.kind == .marksman || w.kind == .fifty || w.kind == .frag { return self == .iron }
         if w.isHandgun { return self == .iron || self == .redDot || self == .digital }
         return true
     }
@@ -109,7 +125,16 @@ enum Sight: UInt8, CaseIterable {
         case .redDot, .redDot2x, .redDot3x: return handgun ? ("optic_mini", 0.0178, 0.047) : ("optic_reddot", 0.044, 0.048)
         // Its axis over the bottom of the mount's clamp plate, which is the model's lowest point.
         case .sniper: return ("optic_sniper", 0.079, 0.393)
+        // The FAL's (the marksman rifle's is `optic(on:)`'s): on the same mount, its axis 12 mm higher.
+        case .digitalScope: return ("optic_sniper_digital", 0.091, 0.393)
         }
+    }
+
+    /// The sight's model on a gun, as `optic(handgun:)` has it, but the digital scope has one for each gun it fits: on
+    /// the marksman rifle it stands on a rail along the receiver and barrel, its axis 37 mm over the rail's foot.
+    func optic(on w: WeaponDef) -> (model: String, height: Float, length: Float)? {
+        if self == .digitalScope && w.kind == .marksman { return ("optic_marksman_digital", 0.037, 0.393) }
+        return optic(handgun: w.isHandgun)
     }
 }
 
@@ -226,7 +251,7 @@ extension WeaponDef {
         // The FAL's scope model is the scope and its side mount together, built where it sits on the gun: this is where
         // that model's origin (the middle of its footprint, the bottom of the clamp) goes.
         case .fal: return float3(0.0803, 0.0741, -0.0045)
-        case .marksman, .frag, .rocketLauncher, .grenadeLauncher: return nil
+        case .marksman, .fifty, .frag, .rocketLauncher, .grenadeLauncher: return nil
         }
     }
 
@@ -237,8 +262,18 @@ extension WeaponDef {
     /// the scope's height, so the cheek sits the same.
     static let falTopMount = float3(0.082, 0.108, 0)
 
-    /// Where `sight` sits on this gun: the FAL's red dots on its dust cover, its scope on the side mount.
+    /// The digital scope's models, where each one's origin goes on its gun, and the FAL's eyepiece (`Tools/build_fal.py`
+    /// prints them). On the marksman rifle its eyepiece is no matter: the rifle's scope view comes up at once.
+    static let falDigitalScopeMount = float3(0.0803, 0.0741, 0.0001)
+    static let falDigitalScopeEye = float3(-0.0882, 0.1651, 0)
+    static let marksmanDigitalScopeMount = float3(0.1345, 0.0655, 0.0007)
+
+    /// Where `sight` sits on this gun: the FAL's red dots on its dust cover, its scopes on the side mount, the marksman
+    /// rifle's digital scope on its rail.
     func opticMount(for sight: Sight) -> float3? {
+        if sight == .digitalScope {
+            return kind == .fal ? WeaponDef.falDigitalScopeMount : kind == .marksman ? WeaponDef.marksmanDigitalScopeMount : nil
+        }
         if kind == .fal && sight != .sniper { return WeaponDef.falTopMount }
         return opticMount
     }
@@ -248,13 +283,20 @@ extension WeaponDef {
     /// sight on everything else.
     func aim(with sight: Sight) -> Aim {
         var a = aim
-        guard sight != .iron, sight.fits(self), let mount = opticMount(for: sight), let optic = sight.optic(handgun: isHandgun) else { return a }
+        guard sight != .iron, sight.fits(self) else { return a }
+        if hasScope {
+            // The marksman rifle's own scope or the digital one in its place: looked through at once either way, the
+            // screen a moment slower up.
+            if sight == .digitalScope { a.time += 0.03 }
+            return a
+        }
+        guard let mount = opticMount(for: sight), let optic = sight.optic(on: self) else { return a }
         let eyeX = a.sight.x - a.eyeRelief
         a.sight = mount + float3(0, optic.height, 0)
         a.sightRise = 0
-        if sight == .sniper {
+        if sight.isScope {
             // The eye comes up behind the eyepiece; once it is there the scope's picture takes over (`throughScope`).
-            a.sight = WeaponDef.falScopeEye
+            a.sight = sight == .digitalScope ? WeaponDef.falDigitalScopeEye : WeaponDef.falScopeEye
             a.eyeRelief = 0.07
         } else if isHandgun {
             // Held out a little closer than the iron sights: the sight looks about a third bigger.
@@ -294,6 +336,13 @@ extension WeaponDef {
             // goes, as the marksman's does; on the move it is no better than iron sights.
             a.zoom = Swift.min(a.zoom, 0.6)
             a.time += 0.14
+            a.spread *= 0.3
+            a.heat *= 0.8
+            a.walk *= 0.85
+        case .digitalScope:
+            // The sniper scope's aim, its screen a moment slower up.
+            a.zoom = Swift.min(a.zoom, 0.6)
+            a.time += 0.17
             a.spread *= 0.3
             a.heat *= 0.8
             a.walk *= 0.85
@@ -372,6 +421,8 @@ extension Game {
             let price = sight.price(on: w)
             return (price, s.money < price ? "Not enough money." : nil)
         }
+        // A bigger magazine would come full: the .50's twelve rounds are all it gets (`FiftyCal.swift`).
+        if part == .magazine && t.kind.ownRounds { return (0, "Its twelve rounds are all it gets.") }
         let have = t.mods.level(part)
         if value <= have { return (0, "Fitted.") }
         if value > GunMods.maxLevel { return (0, "As good as it gets.") }
@@ -420,7 +471,7 @@ extension Game {
             if t.mods.sight == .iron, let pick = Sight.allCases.filter({ $0 != .iron && $0.fits(w) }).randomElement() {
                 choices += [Game.modCode(slot: slot, part: .sight, value: Int(pick.rawValue))]
             }
-            for part in [GunPart.magazine, .barrel, .stock] where t.mods.level(part) < GunMods.maxLevel {
+            for part in [GunPart.magazine, .barrel, .stock] where t.mods.level(part) < GunMods.maxLevel && !(part == .magazine && t.kind.ownRounds) {
                 choices.append(Game.modCode(slot: slot, part: part, value: t.mods.level(part) + 1))
             }
             guard let code = choices.randomElement(), let d = Game.decodeMod(code) else { return }

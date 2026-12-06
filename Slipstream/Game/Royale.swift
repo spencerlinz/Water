@@ -86,6 +86,10 @@ enum LootType: Int, CaseIterable {
     /// Picked up just by walking over it, while there's room. Guns and plates need Use, so nobody swaps by accident; a
     /// death box is opened with Use.
     var walkOver: Bool { self != .gun && self != .plate1 && self != .plate2 && self != .plate3 && self != .box }
+
+    /// Rounds and rockets: a person picks them up with Use, even with room for them (a bot takes them as it reaches
+    /// them). Heals and grenades are still walked over.
+    var takenByHand: Bool { self == .lightAmmo || self == .heavyAmmo || self == .marksmanAmmo || self == .rockets }
 }
 
 enum AmmoType: Int {
@@ -1040,12 +1044,15 @@ extension Game {
     /// for their own squads to walk over. An empty-handed one leaves no box.
     private func dropKit(_ v: Soldier, _ r: RoyaleState) {
         var items: [LootItem] = []
-        for st in v.kit.bag.stacks { items.append(LootItem(type: st.item.loot, count: st.count, pos: v.pos)) }
+        // Each kind of thing once, however many spaces it filled: one row in the box, and fewer items to send. Taking it
+        // takes what there's room for and leaves the rest in the box.
+        var totals: [BagItem: Int] = [:]
+        for st in v.kit.bag.stacks { totals[st.item, default: 0] += st.count }
         // The map's own people have rounds without end: a space's worth for the gun they had.
         if v.kit.bag.endless, let g = v.primary ?? (v.hasSidearm ? v.sidearm : nil), !g.isLauncher {
-            let a = AmmoType.of(g)
-            items.append(LootItem(type: a.loot, count: a.item.perSpace, pos: v.pos))
+            totals[AmmoType.of(g).item, default: 0] += AmmoType.of(g).item.perSpace
         }
+        for it in BagItem.allCases { if let n = totals[it], n > 0 { items.append(LootItem(type: it.loot, count: n, pos: v.pos)) } }
         if v.kit.plate > 0 { items.append(LootItem(type: [.plate1, .plate2, .plate3][v.kit.plate - 1], pos: v.pos)) }
         if let p = v.primary { items.append(LootItem(type: .gun, gun: p, mods: v.mods[0], pos: v.pos)) }
         if v.hasSidearm { items.append(LootItem(type: .gun, gun: v.sidearm, mods: v.mods[1], pos: v.pos)) }
@@ -1114,14 +1121,15 @@ extension Game {
         if !s.kit.dropped.isEmpty {
             s.kit.dropped.removeAll { $0 >= r.loot.count || r.loot[$0].taken || length(r.loot[$0].pos - s.pos) > 2.5 }
         }
-        // Walking over rounds, heals and grenades takes them while there's room: the stacks carried are topped up and
-        // free spaces filled, and no more (with no room, Use swaps: `royaleUseTarget`). What lies in a death box is taken
-        // from it in the inventory screen; a bot takes from one as it walks over it, as off the floor.
+        // Walking over heals and grenades takes them while there's room: the stacks carried are topped up and free
+        // spaces filled, and no more (with no room, Use swaps: `royaleUseTarget`). People pick up rounds with Use. What
+        // lies in a death box is taken from it in the inventory screen; a bot takes from one as it walks over it, as off
+        // the floor, and takes rounds as it reaches them.
         let person = isHuman(s)
         r.eachLoot(near: s.pos + float3(0, 0.4, 0), within: 1.3) { i in
             let item = r.loot[i]
             guard item.type.walkOver, abs(item.pos.y - s.pos.y) < 1.4, !s.kit.dropped.contains(i) else { return }
-            if person && item.box >= 0 { return }
+            if person && (item.box >= 0 || item.type.takenByHand) { return }
             if !person, let b = s.brain, !b.takesWalkingOver(item, self) { return }
             takeLoot(i, by: s, swapping: false)
         }
@@ -1160,11 +1168,13 @@ extension Game {
             } else if item.box >= 0 && person {
                 return
             } else if item.type.walkOver {
-                // Rounds, heals and grenades are walked over while there's room. With none, Use swaps a stack for one
-                // (`swapPlan`); what they put down themselves a moment ago, Use takes back.
+                // Heals and grenades are walked over while there's room; a person picks up rounds with Use. With no
+                // room, Use swaps a stack for one (`swapPlan`); what they put down themselves a moment ago, Use takes back.
                 guard let b = BagItem(item.type) else { return }
-                let back = s.kit.dropped.contains(i) && s.kit.bag.room(for: b) > 0
-                guard back || swapPlan(for: b, s) != nil else { return }
+                let room = s.kit.bag.room(for: b) > 0
+                let back = s.kit.dropped.contains(i) && room
+                let byHand = person && item.type.takenByHand && room
+                guard back || byHand || swapPlan(for: b, s) != nil else { return }
             }
             // In the suit both hands are full: no gun is picked up.
             if item.type == .gun && s.kit.suit { return }

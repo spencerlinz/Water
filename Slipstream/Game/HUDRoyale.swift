@@ -1035,12 +1035,16 @@ extension HUD {
         guard let i = game.royaleUseTarget(p) else { return }
         let item = r.loot[i]
         // A death box to open, or a stack to swap for one carried (`HUDInventory.swift`).
+        // Its icon, if it's made, on the left of the words.
+        let pic: Float = ui.hasIcon(item.icon) ? (item.type == .gun ? 66 : 40) : 0
         if let (text, sub) = inventoryPrompt(item, p) {
-            let cx = ui.size.x * 0.5, y = ui.size.y * 0.58
-            let w = Swift.max(ui.measure(text, size: 18), sub.map { ui.measure($0, size: 13) } ?? 0) + 30
+            let y = ui.size.y * 0.58
+            let w = Swift.max(ui.measure(text, size: 18), sub.map { ui.measure($0, size: 13) } ?? 0) + 30 + pic
             let h: Float = sub == nil ? 32 : 50
-            ui.rect(cx - w * 0.5, y, w, h, dim)
-            ui.rect(cx - w * 0.5, y, 4, h, item.type == .box ? float4(1, 0.8, 0.35, 1) : item.type.color)
+            let x0 = ui.size.x * 0.5 - w * 0.5, cx = x0 + pic + (w - pic) * 0.5
+            ui.rect(x0, y, w, h, dim)
+            ui.rect(x0, y, 4, h, item.type == .box ? float4(1, 0.8, 0.35, 1) : item.type.color)
+            if pic > 0 { ui.icon(item.icon, x0 + 12, y + 4, pic - 8, h - 8, color: item.type.color) }
             ui.text(text, cx, y + 6, size: 18, align: .center)
             if let sub { ui.text(sub, cx, y + 30, size: 13, color: float4(1, 0.65, 0.5, 0.95), align: .center) }
             return
@@ -1048,12 +1052,14 @@ extension HUD {
         let name = item.type == .gun ? WeaponDef.def(item.gun).name + (item.mods.sight.isScope ? " + SCOPE" : item.mods.isPlain ? "" : " +")
             : item.plateLevel > 0 ? item.type.name + (item.count >= 2 ? " \(Int(item.plateCharge))/\(item.plateLevel * 25)" : "")
             : item.type.name + (item.count > 1 ? " x\(item.count)" : "")
-        let cx = ui.size.x * 0.5, y = ui.size.y * 0.58
+        let y = ui.size.y * 0.58
         let text = "\(inputName(.use))  PICK UP  \(name.uppercased())"
-        let w = ui.measure(text, size: 18) + 30
-        ui.rect(cx - w * 0.5, y, w, 32, dim)
-        ui.rect(cx - w * 0.5, y, 4, 32, item.type.color)
-        ui.text(text, cx, y + 6, size: 18, align: .center)
+        let w = ui.measure(text, size: 18) + 30 + pic
+        let x0 = ui.size.x * 0.5 - w * 0.5
+        ui.rect(x0, y, w, 32, dim)
+        ui.rect(x0, y, 4, 32, item.type.color)
+        if pic > 0 { ui.icon(item.icon, x0 + 12, y + 4, pic - 8, 24, color: item.type.color) }
+        ui.text(text, x0 + pic + (w - pic) * 0.5, y + 6, size: 18, align: .center)
     }
 
     // MARK: results

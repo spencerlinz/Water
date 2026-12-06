@@ -3,12 +3,14 @@ import Metal
 import simd
 
 /// `--inventory-shots <dir>`: the inventory without a window, in a battle royale on Timberfall's test layout: the slots
-/// along the bottom with the keyboard's keys and with a controller's buttons, the explosive wheel held open, the swap
-/// prompt with the pack full, the prompt over a death box, and the inventory screen with the mouse (a space chosen) and
+/// along the bottom with the keyboard's keys and with a controller's buttons, the explosive wheel held open, the prompt
+/// over rounds (picked up with Use), the swap prompt with the pack full, the prompt over a death box, and the inventory screen with the mouse (a space chosen) and
 /// with a controller (a death box open beside the pack).
 enum InventoryShots {
-    static func run(directory: String) {
+    static func run(directory: String, icons: String? = nil) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
+        if let icons { Icons.load(device: device, directory: URL(fileURLWithPath: icons)) }
+        print("icons: \(Icons.shared?.count ?? 0)")
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         let map = GameMap(id: .timberfall)
         if map.royale == nil { map.royale = RoyaleSim.makeTestLayout(map) }
@@ -110,12 +112,18 @@ enum InventoryShots {
         snap("wheel_keyboard")
         wheel.reset()
 
-        // The pack full, a stack of shield batteries in front: the swap prompt.
-        let saved = me.kit.bag
-        while me.kit.bag.free > 0 { me.kit.bag.add(.heavyAmmo, 60) }
+        // Rounds in front, more than there's room for: picked up with Use, and the prompt says how many fit.
         let fwd = float3(-sin(me.yaw), 0, -cos(me.yaw))
         var at = me.pos + fwd * 1.1
         at.y = game.lootRest(at) + 0.02
+        r.addLoot(LootItem(type: .heavyAmmo, count: 120, pos: at))
+        let rounds = r.loot.count - 1
+        snap("pickup_prompt")
+        r.loot[rounds].taken = true
+
+        // The pack full, a stack of med packs in front: the swap prompt.
+        let saved = me.kit.bag
+        while me.kit.bag.free > 0 { me.kit.bag.add(.heavyAmmo, 60) }
         r.addLoot(LootItem(type: .medpack, count: 2, pos: at))
         let medpacks = r.loot.count - 1
         snap("swap_prompt")

@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 /// `--inventory-test`: the battle royale inventory (`Inventory.swift`). How much goes in a space; twelve spaces and no
-/// more; walking over tops up and fills free spaces only, and Use swaps when full; heals used from the healing slot; the
+/// more; walking over tops up and fills free spaces only, rounds need Use, and Use swaps when full; heals used from the healing slot; the
 /// explosive slot and its wheel; the grenade launcher firing the frags carried; one mobile station; death boxes; bots
 /// kept within the twelve spaces through a whole match; and the inventory as it goes over the network.
 enum InventoryTest {
@@ -120,6 +120,22 @@ enum InventoryTest {
         step(0.1)
         check("walked over, a heap of patch kits fills the spaces it needs", me.kit.bag.count(.patch) == 20 && me.kit.bag.used == 4 && r.loot[heap].taken,
               "\(me.kit.bag.count(.patch)) patches in \(me.kit.bag.used) spaces")
+        // Rounds need Use, even with room for them.
+        me.yaw = 0
+        me.pitch = -0.6
+        let rounds = drop(.heavyAmmo, 75, at: me.pos + float3(0, 0, -0.6))
+        step(0.1)
+        let roundsTarget = game.royaleUseTarget(me)
+        check("rounds walked over stay down, and Use points at them", me.kit.bag.count(.heavyAmmo) == 0 && !r.loot[rounds].taken && roundsTarget == rounds,
+              "carried \(me.kit.bag.count(.heavyAmmo)), target \(String(describing: roundsTarget))")
+        let tookRounds = game.royaleUse(me)
+        check("Use picks the rounds up", tookRounds && me.kit.bag.count(.heavyAmmo) == 75 && r.loot[rounds].taken, "carried \(me.kit.bag.count(.heavyAmmo))")
+        fill(me, except: [BagStack(item: .patch, count: 4), BagStack(item: .lightAmmo, count: 50)])
+        let few = drop(.lightAmmo, 30, at: me.pos + float3(0, 0, -0.6))
+        let tookFew = game.royaleUse(me)
+        check("with room for only some, Use takes what fits and leaves the rest", tookFew && me.kit.bag.count(.lightAmmo) == 60 && r.loot[few].count == 20 && !r.loot[few].taken,
+              "carried \(me.kit.bag.count(.lightAmmo)), left \(r.loot[few].count)")
+        r.loot[few].taken = true
         fill(me, except: [BagStack(item: .patch, count: 4)])
         let more = drop(.patch, 5, at: me.pos)
         step(0.1)
@@ -218,8 +234,8 @@ enum InventoryTest {
         let boxIndex = r.loot.lastIndex { $0.type == .box && !$0.taken }
         let contents = boxIndex.map { game.boxContents($0) } ?? []
         let types = contents.map { r.loot[$0].type }
-        check("killed, what they had goes in a death box where they fell", boxIndex.map { r.loot[$0].count == other.id } == true
-              && types.filter { $0 == .lightAmmo }.count == 2 && types.contains(.battery) && types.contains(.plate2) && types.contains(.gun) && types.contains(.cash),
+        check("killed, what they had goes in a death box where they fell, each kind of thing once", boxIndex.map { r.loot[$0].count == other.id } == true
+              && contents.filter { r.loot[$0].type == .lightAmmo }.map { r.loot[$0].count } == [90] && types.contains(.battery) && types.contains(.plate2) && types.contains(.gun) && types.contains(.cash),
               "box \(String(describing: boxIndex)): \(types)")
         guard let b = boxIndex else { return false }
         me.kit.bag.clear()

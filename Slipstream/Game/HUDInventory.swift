@@ -111,6 +111,8 @@ extension HUD {
             ui.text("EMPTY", x + 10, y + 30, size: 15, color: float4(1, 1, 1, 0.3))
             return
         }
+        // The gun's icon, if made, low on the right beside its rounds: the name keeps the width.
+        ui.icon(k.icon, x + HUD.slotW - 84, y + 44, 76, 22, color: float4(0.92, 0.92, 0.92, 1), alpha: inHand ? 1 : 0.8)
         ui.text(fit(ui, WeaponDef.def(k).name, size: 15, width: HUD.slotW - 20), x + 10, y + 25, size: 15, color: float4(1, 1, 1, inHand ? 1 : 0.8))
         let reserve = p.kit.bag.count(AmmoType.of(k).item)
         ui.text("\(p.mag[slot])", x + 10, y + 46, size: 15, color: float4(1, 1, 1, 0.9))
@@ -125,7 +127,8 @@ extension HUD {
             ui.text("NONE", x + 10, y + 30, size: 15, color: float4(1, 1, 1, 0.3))
             return
         }
-        ui.text(fit(ui, e.name, size: 15, width: HUD.slotW - 20), x + 10, y + 25, size: 15, color: float4(1, 1, 1, inHand ? 1 : 0.85))
+        let pic = slotIcon(ui, e.icon, color: e.color, x: x, y: y, wide: e == .rocketLauncher || e == .grenadeLauncher, alpha: inHand ? 1 : 0.85)
+        ui.text(fit(ui, e.name, size: 15, width: HUD.slotW - 20 - pic), x + 10, y + 25, size: 15, color: float4(1, 1, 1, inHand ? 1 : 0.85))
         let count: String
         switch e {
         case .rocketLauncher: count = "\(p.mag[2]) + \(p.kit.bag.count(.rockets)) ROCKETS"
@@ -143,11 +146,19 @@ extension HUD {
         let n = p.kit.bag.count(c.item)
         let col = c.heals > 0 ? float4(0.45, 1, 0.5, 1) : float4(0.4, 0.7, 1, 1)
         slotCard(ui, x: x, y: y, title: "HEALING", key: inputName(.healUse), color: col, inHand: p.kit.using != nil, empty: n == 0)
-        ui.text(fit(ui, c.name.uppercased(), size: 15, width: HUD.slotW - 20), x + 10, y + 25, size: 15,
+        let pic = slotIcon(ui, c.item.icon, color: col, x: x, y: y, wide: false, alpha: n > 0 ? 1 : 0.35)
+        ui.text(fit(ui, c.name.uppercased(), size: 15, width: HUD.slotW - 20 - pic), x + 10, y + 25, size: 15,
                 color: n > 0 ? float4(col.x, col.y, col.z, 1) : float4(1, 1, 1, 0.35))
         ui.text("x\(n)", x + 10, y + 47, size: 12, color: float4(1, 1, 1, n > 0 ? 0.8 : 0.35))
         let next = inputName(.healCycle)
         if next != "-" && p.nextHeal != c { ui.text("\(next): NEXT", x + HUD.slotW - 8, y + 49, size: 10, color: float4(1, 1, 1, 0.55), align: .right) }
+    }
+
+    /// A slot's icon, on the right under its button, if it's made: how much narrower that leaves the name (0 without).
+    private func slotIcon(_ ui: UIBatch, _ name: String, color: float4, x: Float, y: Float, wide: Bool, alpha: Float) -> Float {
+        let w: Float = wide ? 74 : 48
+        guard ui.icon(name, x + HUD.slotW - 8 - w, y + 24, w, 24, color: color, alpha: alpha) else { return 0 }
+        return w + 6
     }
 
     /// Text cut short with an ellipsis to fit a width.
@@ -188,10 +199,17 @@ extension HUD {
             let dir = float2(sin(mid), -cos(mid))
             let at = c + dir * ((inner + outer) * 0.5)
             let a: Float = have ? (on ? 1 : 0.85) : 0.3
-            ui.text(wheelName(e), at.x, at.y - 14, size: 12, color: float4(1, 1, 1, a), align: .center)
             let count = e.item.map { "\(p.kit.bag.count($0))" } ?? (have ? "" : "-")
-            if !count.isEmpty { ui.text(count, at.x, at.y + 2, size: 16, color: float4(1, 1, 1, a), align: .center) }
-            if p.explosive == e { ui.text("SELECTED", at.x, at.y + 22, size: 9, color: float4(1, 0.8, 0.35, 0.9), align: .center) }
+            // With its icon: the picture over the name and the count.
+            if ui.icon(e.icon, at.x - 26, at.y - 36, 52, 26, color: e.color, alpha: a) {
+                ui.text(wheelName(e), at.x, at.y - 6, size: 11, color: float4(1, 1, 1, a), align: .center)
+                if !count.isEmpty { ui.text(count, at.x, at.y + 9, size: 14, color: float4(1, 1, 1, a), align: .center) }
+                if p.explosive == e { ui.text("SELECTED", at.x, at.y + 27, size: 9, color: float4(1, 0.8, 0.35, 0.9), align: .center) }
+            } else {
+                ui.text(wheelName(e), at.x, at.y - 14, size: 12, color: float4(1, 1, 1, a), align: .center)
+                if !count.isEmpty { ui.text(count, at.x, at.y + 2, size: 16, color: float4(1, 1, 1, a), align: .center) }
+                if p.explosive == e { ui.text("SELECTED", at.x, at.y + 22, size: 9, color: float4(1, 0.8, 0.35, 0.9), align: .center) }
+            }
         }
         ui.disc(c, inner - 6, float4(0.03, 0.04, 0.05, 0.82), segments: 32)
         let pointer = input.wheelVector
@@ -229,10 +247,68 @@ extension HUD {
         }
         guard let it = BagItem(item.type) else { return nil }
         let bag = p.kit.bag
-        if bag.room(for: it) > 0 { return nil }
+        let room = bag.room(for: it)
+        if room > 0 {
+            // Rounds picked up with Use: when only some fit, say how many.
+            guard room < item.count else { return nil }
+            return ("\(inputName(.use))  PICK UP  \(item.type.name.uppercased()) x\(item.count)", "ROOM FOR \(room)")
+        }
         guard let k = game.swapPlan(for: it, p) else { return nil }
         let old = bag.stacks[k]
         return ("\(inputName(.use))  SWAP FOR \(item.type.name.uppercased())\(item.count > 1 ? " x\(item.count)" : "")",
                 "INVENTORY FULL  -  DROPS YOUR \(old.item.name) (\(old.count))")
+    }
+}
+
+// MARK: icons
+
+/// Each thing's icon in `Assets/icons` (`Icons`), named as in `art/inventory-icons/BRIEF.md`.
+extension BagItem {
+    var icon: String {
+        ["ammo_light", "ammo_heavy", "ammo_marksman", "rockets", "patch_kit", "med_pack", "shield_cell", "shield_pack", "frag", "flashbang",
+         "smoke", "mobile_station"][rawValue]
+    }
+}
+
+extension WeaponKind {
+    var icon: String {
+        switch self {
+        case .pistol: return "gun_pistol"
+        case .rifle: return "gun_rifle"
+        case .marksman: return "gun_marksman"
+        case .carbine: return "gun_carbine"
+        case .smg: return "gun_smg"
+        case .heavyPistol: return "gun_heavy_pistol"
+        case .machineGun: return "gun_machine_gun"
+        case .frag: return "frag"
+        case .rocketLauncher: return "gun_rocket_launcher"
+        case .grenadeLauncher: return "gun_grenade_launcher"
+        case .fal: return "gun_fal"
+        }
+    }
+}
+
+extension Explosive {
+    var icon: String {
+        switch self {
+        case .rocketLauncher: return WeaponKind.rocketLauncher.icon
+        case .grenadeLauncher: return WeaponKind.grenadeLauncher.icon
+        default: return item!.icon
+        }
+    }
+}
+
+extension LootItem {
+    var icon: String {
+        switch type {
+        case .gun: return gun.icon
+        case .plate1: return "plate_1"
+        case .plate2: return "plate_2"
+        case .plate3: return "plate_3"
+        case .cash: return "cash"
+        case .tag: return "dog_tag"
+        case .box: return "death_box"
+        default: return BagItem(type).map(\.icon) ?? ""
+        }
     }
 }

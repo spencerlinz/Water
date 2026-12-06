@@ -231,7 +231,9 @@ if let i = arguments.firstIndex(of: "--hair-run"), i + 1 < arguments.count, let 
     exit(0)
 }
 if let i = arguments.firstIndex(of: "--inventory-shots"), i + 1 < arguments.count {
-    InventoryShots.run(directory: arguments[i + 1])
+    // `--icons <dir>`: a set of icons from elsewhere (a test set kept out of the game's assets).
+    let icons = arguments.firstIndex(of: "--icons").flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
+    InventoryShots.run(directory: arguments[i + 1], icons: icons)
     exit(0)
 }
 if let i = arguments.firstIndex(of: "--buy-shots"), i + 1 < arguments.count {

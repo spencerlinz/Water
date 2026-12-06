@@ -234,6 +234,8 @@ final class InventoryScreen {
             ui.rect(x, y, 4, h, kind == nil ? faint(0.2) : gold)
             header(ui, title, key == "-" ? "" : key, x: x, y: y, w: w)
             if let k = kind {
+                // Its icon, if made, to the left of the rounds.
+                ui.icon(k.icon, x + w - 222, y + 28, 96, 30, color: float4(0.92, 0.92, 0.92, 1))
                 ui.text(WeaponDef.def(k).name, x + 14, y + 30, size: 22)
                 let mods = p.mods[slot]
                 let sight = mods.sight == .iron ? "" : mods.sight.title
@@ -267,9 +269,14 @@ final class InventoryScreen {
             let on = p.explosive == e
             ui.rect(cx, cy, chipW, 50, on ? float4(e.color.x * 0.5, e.color.y * 0.5, e.color.z * 0.5, 0.9) : faint(h.hover && have ? 0.16 : 0.06))
             if h.focused { ui.frame(cx - 1.5, cy - 1.5, chipW + 3, 53, 1.5, faint(0.95)) }
-            ui.text(shortName(e), cx + chipW * 0.5, cy + 8, size: 11, color: faint(have ? 0.95 : 0.3), align: .center)
             let n = e.item.map { "\(p.kit.bag.count($0))" } ?? (have ? "1" : "-")
-            ui.text(n, cx + chipW * 0.5, cy + 24, size: 17, color: faint(have ? 1 : 0.3), align: .center)
+            if ui.icon(e.icon, cx + 5, cy + 4, chipW - 10, 26, color: e.color, alpha: have ? 1 : 0.3) {
+                ui.text(shortName(e), cx + 4, cy + 34, size: 10, color: faint(have ? 0.85 : 0.3))
+                ui.text(n, cx + chipW - 4, cy + 32, size: 13, color: faint(have ? 1 : 0.3), align: .right)
+            } else {
+                ui.text(shortName(e), cx + chipW * 0.5, cy + 8, size: 11, color: faint(have ? 0.95 : 0.3), align: .center)
+                ui.text(n, cx + chipW * 0.5, cy + 24, size: 17, color: faint(have ? 1 : 0.3), align: .center)
+            }
             if h.chosen {
                 if have {
                     p.explosivePick = e
@@ -299,8 +306,13 @@ final class InventoryScreen {
             let col = healCol(c)
             ui.rect(cx, cy, hw, 50, on ? float4(col.x * 0.4, col.y * 0.4, col.z * 0.4, 0.9) : faint(h.hover && n > 0 ? 0.16 : 0.06))
             if h.focused { ui.frame(cx - 1.5, cy - 1.5, hw + 3, 53, 1.5, faint(0.95)) }
-            ui.text(c.name.uppercased(), cx + hw * 0.5, cy + 8, size: 11, color: faint(n > 0 ? 0.95 : 0.3), align: .center)
-            ui.text("\(n)", cx + hw * 0.5, cy + 24, size: 17, color: faint(n > 0 ? 1 : 0.3), align: .center)
+            if ui.icon(c.item.icon, cx + 6, cy + 4, hw - 12, 26, color: col, alpha: n > 0 ? 1 : 0.3) {
+                ui.text(c.name.uppercased(), cx + 5, cy + 34, size: 10, color: faint(n > 0 ? 0.85 : 0.3))
+                ui.text("\(n)", cx + hw - 5, cy + 32, size: 13, color: faint(n > 0 ? 1 : 0.3), align: .right)
+            } else {
+                ui.text(c.name.uppercased(), cx + hw * 0.5, cy + 8, size: 11, color: faint(n > 0 ? 0.95 : 0.3), align: .center)
+                ui.text("\(n)", cx + hw * 0.5, cy + 24, size: 17, color: faint(n > 0 ? 1 : 0.3), align: .center)
+            }
             if h.chosen {
                 if n == 0 {
                     refuse("You have no \(c.name.lowercased())s.")
@@ -322,7 +334,9 @@ final class InventoryScreen {
         if p.kit.suit {
             ui.text("ANTI-MECH SUIT", x + 14, y + 30, size: 18)
         } else if p.kit.plate > 0 {
-            ui.text("SHIELD PLATE  LEVEL \(p.kit.plate)", x + 14, y + 30, size: 18)
+            let plate = [LootType.plate1, .plate2, .plate3][p.kit.plate - 1]
+            let iw: Float = ui.icon("plate_\(p.kit.plate)", x + 14, y + 26, 30, 30, color: plate.color) ? 38 : 0
+            ui.text("SHIELD PLATE  LEVEL \(p.kit.plate)", x + 14 + iw, y + 30, size: 18)
             let bw: Float = 120
             ui.rect(x + w - 14 - bw, y + 34, bw, 10, faint(0.12))
             ui.rect(x + w - 14 - bw, y + 34, bw * saturate(p.kit.shield / Swift.max(p.kit.maxShield, 1)), 10, float4(0.4, 0.7, 1, 1))
@@ -360,6 +374,8 @@ final class InventoryScreen {
             if let st {
                 let full = st.count >= st.item.perSpace
                 ui.rect(cx, cy, 4, ch, st.item.color)
+                // Its icon, if made, filling the right of the space over the count.
+                ui.icon(st.item.icon, cx + cell * 0.42, cy + 24, cell * 0.58 - 10, ch - 58, color: st.item.color)
                 ui.text(st.item.name, cx + 12, cy + 8, size: 11, color: faint(0.85))
                 ui.text("\(st.count)", cx + 12, cy + ch - 46, size: 30, color: full ? faint(1) : faint(0.9))
                 ui.text("/ \(st.item.perSpace)", cx + cell - 10, cy + ch - 26, size: 13, color: faint(0.5), align: .right)
@@ -455,9 +471,11 @@ final class InventoryScreen {
             ui.rect(x, ry, w, rowH, faint(h.hover ? 0.15 : 0.06))
             ui.rect(x, ry, 4, rowH, item.type.color)
             if h.focused { ui.frame(x - 1.5, ry - 1.5, w + 3, rowH + 3, 1.5, faint(0.95)) }
-            ui.text(name(of: item), x + 14, ry + 7, size: 16)
+            let iw: Float = item.type == .gun ? 76 : 44
+            let tx = ui.icon(item.icon, x + 12, ry + 6, iw, rowH - 12, color: item.type.color) ? x + 20 + iw : x + 14
+            ui.text(name(of: item), tx, ry + 7, size: 16)
             let (note, ok) = takeNote(item, p)
-            ui.text(note, x + 14, ry + 27, size: 11, color: ok ? faint(0.5) : float4(1, 0.6, 0.45, 0.85))
+            ui.text(note, tx, ry + 27, size: 11, color: ok ? faint(0.5) : float4(1, 0.6, 0.45, 0.85))
             if item.count > 1 && item.type.walkOver { ui.text("x\(item.count)", x + w - 12, ry + 12, size: 18, color: faint(0.85), align: .right) }
             if h.chosen {
                 if ok { send(.take(loot: i)) } else { refuse(note) }

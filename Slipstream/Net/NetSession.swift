@@ -1331,10 +1331,11 @@ extension Soldier {
         // Royale: the kit is the host's, and so is how the others are moving. The player's own movement is
         // reconciled separately, from the whole of it.
         squad = Int(st.squad)
-        // The inventory is the host's (rounds without end stay as this Mac knows them: the map's own people).
+        // The inventory is the host's (rounds without end stay as this Mac knows them: the map's own people, while they
+        // live; the host empties the kit of one who falls).
         let endless = kit.bag.endless
         kit.bag = Bag(stacks: st.bag)
-        kit.bag.endless = endless
+        kit.bag.endless = endless && alive
         // The player's own picks are theirs: the host hears of them (`InvAction.pick`).
         if !isYou {
             healPick = Consumable(rawValue: Int(st.picks & 3)) ?? .patch

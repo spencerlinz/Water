@@ -4,22 +4,24 @@
 The style picked at the brief's first STOP decides the recipe for the whole set, read off reference/style_anchor.png:
   - a black silhouette (no colour in it): each picture becomes a mask, white with its coverage in alpha, which the game
     draws in the colour of the thing it stands for (light rounds amber, heavy green, ...): "tint": true;
-  - a picture in colour: a sticker cut. The white paper is flood-filled in from the edges and made clear; everything it
-    can't reach stays solid (pale parts inside the drawing too), and only the outline is softened: "tint": false.
+  - a picture in colour: a sticker cut. The white paper is flood-filled in from the edges and made clear, and so is paper
+    showing through small holes (a trigger guard, a pull ring); everything else stays solid (big pale parts inside the
+    drawing too), and only the outline is softened: "tint": false.
 Each is trimmed to the object plus a small pad, its long side capped, and written as PNG; index.json lists
 {"name": {"w", "h", "tint"}}. For each name it takes the first attempt, or the `_vN` named in PICK.
 
 Re-runnable. From the repo root:
   /usr/bin/python3 Tools/import_icons.py [--src art/inventory-icons] [--out Assets/icons] [--style auto|ink|color]
-Needs Pillow and numpy (the system python3 has both, in its user packages, so no -I).
+Needs Pillow, numpy and scipy (the system python3 has them, in its user packages, so no -I).
 """
 import argparse, json, os, re, sys
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Attempts chosen over the first, by name: {"frag": "frag_v2"}.
-PICK = {}
+PICK = {"plate_1": "plate_1_v2"}
 FOLDERS = ["items", "guns"]
 MAX_SIDE = 384
 
@@ -65,6 +67,22 @@ def sticker(rgb, seed_d=8.0, grow_d=12.0, soft=48.0):
         if (g == bgm).all():
             break
         bgm = g
+    # Paper showing through holes in the drawing (inside a trigger guard, a pull ring, a handle, a chain loop) is paper
+    # too: a pure white patch, not too big, ringed by the drawing's dark outline. A big white part (a med pack's case),
+    # or a white highlight within a pale part, is the drawing's own, and stays.
+    holes, n = ndimage.label((~bgm) & (dist < seed_d))
+    drawn = float((~bgm).sum())
+    for k, sl in enumerate(ndimage.find_objects(holes), start=1):
+        if sl is None:
+            continue
+        y0, y1 = max(sl[0].start - 6, 0), min(sl[0].stop + 6, h)
+        x0, x1 = max(sl[1].start - 6, 0), min(sl[1].stop + 6, w)
+        m = holes[y0:y1, x0:x1] == k
+        if m.sum() > drawn * 0.15:
+            continue
+        rim = ndimage.binary_dilation(m, iterations=5) & ~m
+        if rim.any() and float(np.median(dist[y0:y1, x0:x1][rim])) > 60:
+            bgm[y0:y1, x0:x1] |= m
     alpha = np.where(bgm, 0.0, 1.0)
     edge = (~bgm) & dilate(bgm)
     alpha = np.where(edge, np.clip(dist / soft, 0, 1), alpha)

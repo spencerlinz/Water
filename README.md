@@ -703,19 +703,20 @@ rest), holds out at the lodge against waves of the dead, until the whole squad i
   | Desert Eagle | 20 | 6 | 1 |
   | Shield cell | 18 | 7 | 3 |
   | Patch kit | 18 | 5 | 1 |
-  | A box of rounds | 24 | 12 | 8 |
+  | A box of rounds | 23.5 | 12 | 6 |
   | Med pack | 3 | 3 | 7 |
-  | Shield pack | 2 | 3 | 9 |
+  | Shield pack | 2 | 3 | 7 |
   | Frag grenades | 3 | 2 | 6 |
   | MP5 | 4 | 6 | 1 |
-  | AKM | 2.5 | 20 | 8 |
-  | M4 | 2.5 | 20 | 8 |
-  | M62 marksman | 1 | 5 | 12 |
-  | FN FAL | 1 | 7 | 14 |
+  | AKM | 2.5 | 19.5 | 8 |
+  | M4 | 2.5 | 19.5 | 8 |
+  | M62 marksman | 1 | 5 | 6 |
+  | FN FAL | 1 | 7 | 10 |
   | M249 | 1 | 4 | 22 |
+  | .50 cal | 0.5 | 1 | 14 |
 
-  A gun comes with a box of its rounds. The rounds are light ones (the pistols') mostly at first, and heavy and
-  marksman rounds as the grade rises.
+  A gun comes with a box of its rounds (a .50 loaded with its own twelve). The rounds are light ones (the pistols')
+  mostly at first, and heavy and marksman rounds as the grade rises.
 - **How they look** (`Game/ZombieLook.swift`). Each of the dead is made the way the character creator makes the
   living: one of 16 made faces and builds, then how far gone it is (from someone you might pass in the street, a
   little pale and upright, to grey-green and veined with clouded eyes, blood down its front, hunched and twitching),

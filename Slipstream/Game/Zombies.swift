@@ -290,16 +290,17 @@ enum Zombies {
         (.gun(.heavyPistol), 20, 6, 1),
         (.cell, 18, 7, 3),
         (.patch, 18, 5, 1),
-        (.rounds, 24, 12, 8),
+        (.rounds, 23.5, 12, 6),
         (.medpack, 3, 3, 7),
-        (.battery, 2, 3, 9),
+        (.battery, 2, 3, 7),
         (.frag, 3, 2, 6),
         (.gun(.smg), 4, 6, 1),
-        (.gun(.rifle), 2.5, 20, 8),
-        (.gun(.carbine), 2.5, 20, 8),
-        (.gun(.marksman), 1, 5, 12),
-        (.gun(.fal), 1, 7, 14),
+        (.gun(.rifle), 2.5, 19.5, 8),
+        (.gun(.carbine), 2.5, 19.5, 8),
+        (.gun(.marksman), 1, 5, 6),
+        (.gun(.fal), 1, 7, 10),
         (.gun(.machineGun), 1, 4, 22),
+        (.gun(.fifty), 0.5, 1, 14),
     ]
 
     /// Each drop's chance at grade `g`, out of 100.
@@ -676,11 +677,14 @@ extension Game {
         let at = float3(v.pos.x, lootRest(v.pos) + 0.05, v.pos.z)
         switch drop {
         case .gun(let gun):
+            // As it comes; with a box of its rounds, but for the .50, whose rounds are its own (`WeaponKind.ownRounds`).
             r.addLoot(LootItem(type: .gun, gun: gun, pos: at))
-            let ammo = AmmoType.of(gun)
-            let box = float3(v.pos.x + 0.45, 0, v.pos.z + 0.2)
-            r.addLoot(LootItem(type: ammo.loot, count: ammo.perBox, pos: float3(box.x, lootRest(box) + 0.05, box.z)))
             z.statsGunDrops += 1
+            if !gun.ownRounds {
+                let ammo = AmmoType.of(gun)
+                let box = float3(v.pos.x + 0.45, 0, v.pos.z + 0.2)
+                r.addLoot(LootItem(type: ammo.loot, count: ammo.perBox, pos: float3(box.x, lootRest(box) + 0.05, box.z)))
+            }
         case .rounds:
             // Light rounds for the pistols mostly at first, the rifles' heavy rounds and marksman rounds later.
             let roll = z.rng.float()

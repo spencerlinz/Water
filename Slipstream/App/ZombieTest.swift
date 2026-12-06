@@ -70,7 +70,7 @@ enum ZombieTest {
             return w.filter { pick($0.drop) }.reduce(0) { $0 + $1.weight } / w.reduce(0) { $0 + $1.weight }
         }
         func top(_ g: Float) -> [ZombieDrop] { Zombies.dropWeights(grade: g).sorted { $0.weight > $1.weight }.map(\.drop) }
-        let longGuns: Set<WeaponKind> = [.smg, .rifle, .carbine, .marksman, .fal, .machineGun]
+        let longGuns: Set<WeaponKind> = [.smg, .rifle, .carbine, .marksman, .fal, .machineGun, .fifty]
         func isLong(_ d: ZombieDrop) -> Bool { if case let .gun(k) = d { return longGuns.contains(k) } else { return false } }
         let basics: Set<ZombieDrop> = [.gun(.heavyPistol), .cell, .patch, .rounds]
         check("the first rotters are the lowest grade, brutes tough as they come, and elite later in the night",
@@ -85,9 +85,10 @@ enum ZombieTest {
               String(format: "%.0f%%", 100 * share(0) { basics.contains($0) }))
         check("the tough, AKs and M4s above all", Set(top(1).prefix(2)) == [.gun(.rifle), .gun(.carbine)] && share(1) { $0 == .gun(.rifle) || $0 == .gun(.carbine) } >= 0.35,
               String(format: "%.0f%%", 100 * share(1) { $0 == .gun(.rifle) || $0 == .gun(.carbine) }))
-        check("the elite, machine guns above all, and the big rifles", top(2).first == .gun(.machineGun)
-                && share(2) { $0 == .gun(.machineGun) || $0 == .gun(.fal) || $0 == .gun(.marksman) } >= 0.45,
-              String(format: "%.0f%%", 100 * share(2) { $0 == .gun(.machineGun) || $0 == .gun(.fal) || $0 == .gun(.marksman) }))
+        let big: (ZombieDrop) -> Bool = { $0 == .gun(.machineGun) || $0 == .gun(.fifty) || $0 == .gun(.fal) || $0 == .gun(.marksman) }
+        check("the elite, machine guns above all, then .50 cals, and the big rifles", top(2).first == .gun(.machineGun)
+                && top(2).dropFirst().first == .gun(.fifty) && share(2, big) >= 0.45,
+              String(format: "%.0f%%", 100 * share(2, big)))
         check("the better they are, the more often they leave something, and the likelier a long gun",
               zip(grades, grades.dropFirst()).allSatisfy { Zombies.dropChance(grade: $0) < Zombies.dropChance(grade: $1) && share($0, isLong) < share($1, isLong) }
                 && Zombies.dropChance(grade: 2) == 1,
@@ -119,8 +120,10 @@ enum ZombieTest {
                 guard or.loot.count > before else { continue }
                 let d = or.loot[before]
                 drops.append(d)
-                // A gun comes with a box of its rounds.
-                if d.type == .gun && (or.loot.count != before + 2 || or.loot[before + 1].type != AmmoType.of(d.gun).loot) { boxed = false }
+                // A gun comes with a box of its rounds, but for the .50, loaded with its own, as it comes.
+                if d.type == .gun && d.gun.ownRounds {
+                    if or.loot.count != before + 1 || FiftyCal.rounds(fromLoot: d.count) != (WeaponDef.fifty.magazine, WeaponDef.fifty.reserve) { boxed = false }
+                } else if d.type == .gun && (or.loot.count != before + 2 || or.loot[before + 1].type != AmmoType.of(d.gun).loot) { boxed = false }
             }
             return (Float(drops.count) / 400, drops, boxed)
         }
@@ -133,7 +136,7 @@ enum ZombieTest {
                 .map { ($0.key, $0.value.count) }.sorted { $0.1 > $1.1 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
         }
         let isAmmo: (LootItem) -> Bool = { [.lightAmmo, .heavyAmmo, .marksmanAmmo].contains($0.type) }
-        let longKinds: Set<WeaponKind> = [.smg, .rifle, .carbine, .marksman, .fal, .machineGun]
+        let longKinds: Set<WeaponKind> = [.smg, .rifle, .carbine, .marksman, .fal, .machineGun, .fifty]
         let firstRotters = sample(.rotter, wave: 1)
         check("the first rotters leave something two times in five, mostly Desert Eagles, shield cells, patch kits and rounds",
               firstRotters.rate > 0.3 && firstRotters.rate < 0.5
@@ -146,12 +149,13 @@ enum ZombieTest {
                 && part(newBrutes.drops) { $0.type == .gun && ($0.gun == .rifle || $0.gun == .carbine) } >= 0.25,
               tallyLoot(newBrutes))
         let eliteBrutes = sample(.brute, wave: 11)
-        check("brutes late in the night always do, machine guns above all, and long guns most of the time",
+        check("brutes late in the night always do, machine guns above all, .50 cals next, and long guns most of the time",
               eliteBrutes.rate == 1 && gunCount(eliteBrutes.drops).first?.0 == .machineGun
                 && part(eliteBrutes.drops) { $0.type == .gun && $0.gun == .machineGun } >= 0.15
+                && part(eliteBrutes.drops) { $0.type == .gun && $0.gun == .fifty } >= 0.07
                 && part(eliteBrutes.drops) { $0.type == .gun && longKinds.contains($0.gun) } >= 0.55,
               tallyLoot(eliteBrutes))
-        check("every gun the dead leave comes with a box of its rounds", firstRotters.boxed && newBrutes.boxed && eliteBrutes.boxed)
+        check("every gun the dead leave comes with a box of its rounds (a .50 loaded with its own)", firstRotters.boxed && newBrutes.boxed && eliteBrutes.boxed)
         func kindLooks(_ k: ZombieKind) -> [ZombieLook] { pool.filter { $0.zombie?.kind == k }.compactMap(\.zombieLook) }
         let rotters = kindLooks(.rotter), runners = kindLooks(.runner), brutes = kindLooks(.brute), lurkers = kindLooks(.lurker)
         check("lurkers look nearly alive: upright, hardly turned, whole", lurkers.allSatisfy { $0.decay < 0.3 && $0.hunch < 0.1 && $0.missing == .none && $0.limp == 0 })

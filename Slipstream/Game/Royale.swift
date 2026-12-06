@@ -927,6 +927,8 @@ extension Game {
         if v.kit.reviving >= 0, let t = soldier(v.kit.reviving), t.kit.reviver == v.id { t.kit.reviveT = 0; t.kit.reviver = -1 }
         // Their kit spills where they fell, and a suit they wore stays standing there.
         dropKit(v, r)
+        // Bots that know of it go to look it over once the fighting is done (`BotCare.swift`).
+        if !v.npc { noteBody(v, by: killer, r) }
         if v.kit.suit && role != .client { standSuitEmpty(v) }
         v.kit.ringDamageTaken = ringTaken
         // One of the map's own people: their cash is all there is to it.

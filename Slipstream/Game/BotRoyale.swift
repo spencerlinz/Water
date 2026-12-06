@@ -600,6 +600,9 @@ extension BotBrain {
             // With a grenade launcher every frag is another round for it.
             if me.launcher == .grenadeLauncher { return me.grenades < 3 ? 4 : me.grenades < Royale.fragCarry ? 2 : 0 }
             return me.grenades < 3 ? 1.5 : 0
+        case .smoke:
+            // Cover for a revive or a way out (`Bot.smokeCover`): one is worth a short way round, a second less.
+            return me.smokes == 0 ? 1.6 : me.smokes < Royale.smokeCarry ? 0.6 : 0
         case .rockets:
             // Only for a rocket launcher it carries: worth the way round when it is down to its last, a little after.
             guard me.launcher == .rocketLauncher else { return 0 }

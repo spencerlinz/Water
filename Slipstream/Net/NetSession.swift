@@ -976,7 +976,7 @@ final class NetGameClient {
             }
         }
         let unsure = pending.contains {
-            $0.cmd.reload || $0.cmd.selectSlot != nil || $0.cmd.scopeToggle || $0.cmd.drop || $0.cmd.grenade || $0.cmd.flash
+            $0.cmd.reload || $0.cmd.selectSlot != nil || $0.cmd.scopeToggle || $0.cmd.drop || $0.cmd.grenade || $0.cmd.flash || $0.cmd.smoke
         }
         for (offset, st) in s.soldiers.enumerated() {
             let i = Int(s.firstSoldier) + offset
@@ -1131,6 +1131,7 @@ extension UserCmd {
         drop = b.contains(.drop)
         grenade = b.contains(.grenade)
         flash = b.contains(.flash)
+        smoke = b.contains(.smoke)
         grapple = b.contains(.grapple)
         melee = b.contains(.melee)
         katana = b.contains(.katana)
@@ -1163,6 +1164,7 @@ extension NetCommand {
         if c.drop { b.insert(.drop) }
         if c.grenade { b.insert(.grenade) }
         if c.flash { b.insert(.flash) }
+        if c.smoke { b.insert(.smoke) }
         if c.grapple { b.insert(.grapple) }
         if c.melee { b.insert(.melee) }
         if c.katana { b.insert(.katana) }
@@ -1200,8 +1202,8 @@ extension Soldier {
         if hasBomb { f |= SoldierState.flagBomb }
         if isPlayer || remoteControlled { f |= SoldierState.flagHuman }
         if !hasSidearm { f |= SoldierState.flagNoSidearm }
-        if grenadeInHand == 1 { f |= SoldierState.flagFragInHand }
-        if grenadeInHand == 2 { f |= SoldierState.flagFlashInHand }
+        if grenadeInHand == 1 || grenadeInHand == 3 { f |= SoldierState.flagFragInHand }
+        if grenadeInHand == 2 || grenadeInHand == 3 { f |= SoldierState.flagFlashInHand }
         st.flags = f
         st.health = health
         st.armor = armor
@@ -1221,6 +1223,7 @@ extension Soldier {
         st.defuseT = defuseT
         st.grenades = UInt8(clamping: grenades)
         st.flashbangs = UInt8(clamping: flashbangs)
+        st.smokes = UInt8(clamping: smokes)
         st.mods0 = mods[0].packed
         st.mods1 = mods[1].packed
         st.launcher = launcher.map { Int8($0.rawValue) } ?? -1
@@ -1302,8 +1305,9 @@ extension Soldier {
         defuseT = st.defuseT
         grenades = Int(st.grenades)
         flashbangs = Int(st.flashbangs)
+        smokes = Int(st.smokes)
         mods = [GunMods(packed: st.mods0), GunMods(packed: st.mods1), GunMods()]
-        let inHand: UInt8 = st.flags & SoldierState.flagFragInHand != 0 ? 1 : st.flags & SoldierState.flagFlashInHand != 0 ? 2 : 0
+        let inHand: UInt8 = (st.flags & SoldierState.flagFragInHand != 0 ? 1 : 0) | (st.flags & SoldierState.flagFlashInHand != 0 ? 2 : 0)
         if !isYou {
             onGround = st.flags & SoldierState.flagOnGround != 0
             vel = st.vel
@@ -1313,6 +1317,8 @@ extension Soldier {
             reloadT = st.reloadT
             drawT = st.drawT
             throwT = st.throwT
+            // What they are throwing, for the picture: the one in their hand (`Presenter.inHand`).
+            if throwT > 0, let k = GrenadeKind(rawValue: inHand) { throwing = k }
         } else if !keepWeaponState {
             slot = Int(st.slot)
             grenadeInHand = inHand
@@ -1703,10 +1709,17 @@ extension Game {
             banner = ""
         case .defused:
             onSound?(.defused)
-        case let .grenadeThrown(id, owner, pos, vel, flash):
-            thrownGrenades.append(ThrownGrenade(id: id, owner: Int(owner), pos: pos, vel: vel, fuse: flash ? Game.flashFuse : Game.grenadeFuse, flash: flash))
-        case let .grenadeBlast(id, pos, flash):
+        case let .grenadeThrown(id, owner, pos, vel, kind):
+            thrownGrenades.append(ThrownGrenade(id: id, owner: Int(owner), pos: pos, vel: vel, fuse: kind.fuse, kind: kind))
+        case let .grenadeBlast(id, pos, kind):
+            let flash = kind == .flash
+            // A smoke: the cloud grows from where the host says it popped, lying as the client's copy came to lie.
+            let thrown = thrownGrenades.first { $0.id == id }
             thrownGrenades.removeAll { $0.id == id }
+            if kind == .smoke {
+                presentSmoke(id: id, owner: thrown?.owner ?? -1, at: pos, spin: thrown?.spin ?? 0)
+                break
+            }
             // A sword's cut (a mech swinging one, close by) is heard as the blade striking, not a grenade.
             let sword = id == UInt16.max && !flash ? mechs.first { !$0.isAnvil && $0.swingT > 0.15
                 && length(float2($0.pos.x - pos.x, $0.pos.z - pos.z)) < Mech.swordReach + 4 } : nil
@@ -1815,6 +1828,7 @@ extension Game {
             shake = 1.3
         case .roundStart:
             thrownGrenades.removeAll()
+            clearSmokes()
             moneyToasts.removeAll()
             onSound?(.roundStart)
         case let .roundEnd(winner, text, sub, over, cards):

@@ -107,6 +107,7 @@ extension Game {
         cmd.selectSlot = nil
         cmd.grenade = false
         cmd.flash = false
+        cmd.smoke = false
         cmd.heal = nil
         cmd.jump = false
         cmd.sprint = false
@@ -158,6 +159,8 @@ extension Game {
         cmd.fire = false
         cmd.firePressed = false
         cmd.grenade = false
+        cmd.flash = false
+        cmd.smoke = false
         cmd.use = false
         t.kit.reviver = s.id
         t.kit.reviveTouched = royale?.time ?? 0

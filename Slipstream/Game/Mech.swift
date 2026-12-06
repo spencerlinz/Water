@@ -1189,7 +1189,7 @@ extension Game {
         onSound?(.mechStrike(tip, punch: false, own: s === player))
         if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - tip) / 40) * 0.6) }
         meleeStrike(s, m, reach: Mech.swordReach, arc: Mech.swordArc, soldierDamage: Mech.swordDamage, mechDamage: Mech.swordVsMech, weapon: "Mech sword")
-        onNetEvent?(.grenadeBlast(id: UInt16.max, pos: tip, flash: false))
+        onNetEvent?(.grenadeBlast(id: UInt16.max, pos: tip, kind: .frag))
         // Cars in the way of the blade go up.
         blastCars(at: tip, reach: Mech.swordReach * 0.45, by: s)
     }
@@ -1526,7 +1526,7 @@ extension Game {
     func projectileBlast(_ r: Projectile, at p: float3, wall: RayHit? = nil) {
         if Mech.debug { print(String(format: "blast %d from %d at (%.1f %.1f %.1f), %.1f m from where it was fired", r.kind.rawValue, r.shooter, p.x, p.y, p.z, length(p - (soldier(r.shooter)?.eye ?? p)))) }
         presentGrenadeBlast(at: p)
-        onNetEvent?(.grenadeBlast(id: UInt16.max, pos: p, flash: false))
+        onNetEvent?(.grenadeBlast(id: UInt16.max, pos: p, kind: .frag))
         // The wall it went off against, and cars by it: before anyone is hurt, so the blast reaches through the hole.
         blastDestruction(at: p, wall: wall, kind: r.kind.rawValue, by: soldier(r.shooter))
         guard let owner = soldier(r.shooter) else { return }

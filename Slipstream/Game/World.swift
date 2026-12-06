@@ -307,6 +307,8 @@ final class World {
     var jumpTowers: [JumpTower] = []
     /// The leaves of the trees: seen through by nobody, though bullets pass (`Foliage`).
     var foliage = Foliage()
+    /// Smoke grenades' clouds, which nobody sees through (`Smoke.swift`, `canSee`).
+    var smoke = SmokeField()
     /// Lakes and rivers: deep water is swum, not walked.
     var water: [WaterBody] = []
     func waterLevel(_ x: Float, _ z: Float) -> Float? {

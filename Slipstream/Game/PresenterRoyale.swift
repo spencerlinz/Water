@@ -295,6 +295,7 @@ struct LootLook {
         case .cell: return "loot_cell"
         case .battery: return "loot_battery"
         case .frag: return "frag_grenade"
+        case .smoke: return "smoke_grenade"
         case .cash: return "loot_cash"
         case .tag: return nil
         case .rockets:

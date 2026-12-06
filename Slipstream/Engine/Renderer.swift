@@ -108,6 +108,8 @@ final class RenderFrame {
     /// space (the world's, near the eye), and how far it is on, 0 off. People seen in it are picked out (`sightMark`).
     var sightScreen: [float3] = []
     var sightOn: Float = 0
+    /// Smoke grenades' clouds in the world (`Shaders/Smoke.msl`, `Presenter.addSmokes`).
+    var smokes: [SmokeGPU] = []
 
     func reset() {
         items.removeAll(keepingCapacity: true)
@@ -122,6 +124,7 @@ final class RenderFrame {
         hexBoard = .zero
         sightScreen.removeAll(keepingCapacity: true)
         sightOn = 0
+        smokes.removeAll(keepingCapacity: true)
     }
 }
 
@@ -151,7 +154,12 @@ final class Renderer {
     private var pSSAO, pSSAOBlur, pBloomDown, pBloomUp, pComposite, pFXAA, pUI, pUIImage: MTLRenderPipelineState!
     /// The people a digital sight picks out, drawn again into `sightMask` (`drawSightMarks`).
     private var pSightMark, pSightMarkDQ: MTLRenderPipelineState!
-    private let dsWrite, dsSky, dsRead, dsShadow: MTLDepthStencilState
+    /// Smoke grenades' clouds, ray-marched over the scene (`Shaders/Smoke.msl`), and the cube of noise they billow by,
+    /// made once by `pSmokeNoise`.
+    private var pSmoke: MTLRenderPipelineState?
+    private var pSmokeNoise: MTLComputePipelineState?
+    private var smokeNoise: MTLTexture?
+    private let dsWrite, dsSky, dsRead, dsShadow, dsAlways: MTLDepthStencilState
 
     private var hdr: MTLTexture!
     private var depth: MTLTexture!
@@ -164,6 +172,12 @@ final class Renderer {
     private var aoBlur: MTLTexture!
     /// Where a digital sight's screen shows someone: r a foe, g a friend (`drawSightMarks`).
     private var sightMask: MTLTexture!
+    /// Smoke's clouds at half the picture's size (`smoke_fs`), laid over it (`smoke_apply_fs`); and how much of each pixel
+    /// they hide, so its ambient occlusion is left off (`noSmoke` when none is drawn).
+    private var smokeHalf: MTLTexture!
+    private var smokeCover: MTLTexture!
+    private var noSmoke: MTLTexture!
+    private var pSmokeApply: MTLRenderPipelineState?
     private var bloom: [MTLTexture] = []
     private var targetSize = (w: 0, h: 0)
     private var waterSpray: [ParticleVertex] = []
@@ -228,6 +242,7 @@ final class Renderer {
         dsSky = depthState(.equal, false)
         dsRead = depthState(.greaterEqual, false)
         dsShadow = depthState(.lessEqual, true)
+        dsAlways = depthState(.always, false)
 
         for _ in 0..<3 {
             ring.append(device.makeBuffer(length: ringSize, options: .storageModeShared)!)
@@ -256,6 +271,9 @@ final class Renderer {
         }
         if let url = Bundle.main.url(forResource: "Water", withExtension: "msl"), let water = try? String(contentsOf: url, encoding: .utf8) {
             source += "\n" + water
+        }
+        if let url = Bundle.main.url(forResource: "Smoke", withExtension: "msl"), let smoke = try? String(contentsOf: url, encoding: .utf8) {
+            source += "\n" + smoke
         }
         source += PropShaders.source
         let lib: MTLLibrary
@@ -320,6 +338,28 @@ final class Renderer {
         pUIImage = make("ui_vs", "ui_image_fs", color: .bgra8Unorm, depth: false, blend: true)
         pSightMark = make("skin_vs", "sight_mark_fs", color: .rg8Unorm, depth: false)
         pSightMarkDQ = make("skin_dq_vs", "sight_mark_fs", color: .rg8Unorm, depth: false)
+        // Smoke: at half size, premultiplied, and the same into how much of each pixel it hides. No depth attachment:
+        // it reads the scene's depth to stop at. Then laid over the scene, premultiplied.
+        if lib.functionNames.contains("smoke_fs") {
+            let d = MTLRenderPipelineDescriptor()
+            d.vertexFunction = fn("smoke_vs")
+            d.fragmentFunction = fn("smoke_fs")
+            for (i, format) in [MTLPixelFormat.rgba16Float, .r8Unorm].enumerated() {
+                let a = d.colorAttachments[i]!
+                a.pixelFormat = format
+                a.isBlendingEnabled = true
+                a.rgbBlendOperation = .add
+                a.alphaBlendOperation = .add
+                a.sourceRGBBlendFactor = .one
+                a.sourceAlphaBlendFactor = .one
+                a.destinationRGBBlendFactor = .oneMinusSourceAlpha
+                a.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            }
+            pSmoke = try? device.makeRenderPipelineState(descriptor: d)
+            pSmokeNoise = try? device.makeComputePipelineState(function: fn("smoke_noise_kernel"))
+            pSmokeApply = make("fullscreen_vs", "smoke_apply_fs", color: .rgba16Float, depth: true, blend: true)
+            if pSmoke == nil || pSmokeNoise == nil || pSmokeApply == nil { print("Smoke pipelines failed: smoke is not drawn") }
+        }
         return pUIImage != nil && pSightMark != nil && pSightMarkDQ != nil && pScene != nil && pSkin != nil && pSkinDQ != nil && pShadowSkinDQ != nil && pSky != nil && pParticle != nil && pShadow != nil && pShadowSkin != nil
             && pSSAO != nil && pSSAOBlur != nil && pBloomDown != nil && pBloomUp != nil && pComposite != nil && pFXAA != nil && pUI != nil
     }
@@ -374,6 +414,14 @@ final class Renderer {
         ldr = tex(.rgba8Unorm, w, h)
         final = tex(.bgra8Unorm, width, height, shared: true)
         sightMask = tex(.rg8Unorm, w, h)
+        smokeHalf = tex(.rgba16Float, Swift.max(w / 2, 1), Swift.max(h / 2, 1))
+        smokeCover = tex(.r8Unorm, Swift.max(w / 2, 1), Swift.max(h / 2, 1))
+        if noSmoke == nil {
+            let t = tex(.r8Unorm, 1, 1, shared: true)
+            var zero: UInt8 = 0
+            t.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: &zero, bytesPerRow: 1)
+            noSmoke = t
+        }
         aoRaw = tex(.r8Unorm, w / 2, h / 2)
         aoBlur = tex(.r8Unorm, w / 2, h / 2)
         bloom.removeAll()
@@ -653,6 +701,26 @@ final class Renderer {
         precondition(aligned + bytes <= ringSize, "per-frame ring buffer exhausted")
         ringOffset = aligned + bytes
         return (ring[ringIndex], aligned)
+    }
+
+    /// Makes the cube of noise smoke billows by (`smoke_noise_kernel`), once.
+    private func makeSmokeNoise(_ cb: MTLCommandBuffer) {
+        guard smokeNoise == nil, let k = pSmokeNoise else { return }
+        let d = MTLTextureDescriptor()
+        d.textureType = .type3D
+        d.pixelFormat = .rg8Unorm
+        d.width = 64
+        d.height = 64
+        d.depth = 64
+        d.usage = [.shaderRead, .shaderWrite]
+        d.storageMode = .private
+        guard let t = device.makeTexture(descriptor: d), let ce = cb.makeComputeCommandEncoder() else { return }
+        ce.label = "smoke noise"
+        ce.setComputePipelineState(k)
+        ce.setTexture(t, index: 0)
+        ce.dispatchThreads(MTLSize(width: 64, height: 64, depth: 64), threadsPerThreadgroup: MTLSize(width: 4, height: 4, depth: 4))
+        ce.endEncoding()
+        smokeNoise = t
     }
 
     private func upload<T>(_ array: [T]) -> (MTLBuffer, Int) {
@@ -961,6 +1029,9 @@ final class Renderer {
             }
         }
 
+        // The cube of noise smoke billows by, made the first time there is any (before the scene's pass begins).
+        if !f.smokes.isEmpty { makeSmokeNoise(cb) }
+
         // Scene ----------------------------------------------------------------------
         let rp = MTLRenderPassDescriptor()
         rp.colorAttachments[0].texture = hdr
@@ -1156,6 +1227,63 @@ final class Renderer {
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: waterSpray.count)
         }
 
+        // Smoke grenades' clouds (`Shaders/Smoke.msl`), over all of that and under the gun in hand: a pass of their own
+        // that reads the scene's depth to stop at, rather than testing against it. Farthest first.
+        var smokeDrawn = false
+        if let ps = pSmoke, let apply = pSmokeApply, let noise = smokeNoise, !f.smokes.isEmpty {
+            func centre(_ s: SmokeGPU) -> float3 { float3(s.bounds.x, s.bounds.y, s.bounds.z) }
+            let seen = f.smokes.filter { sphereVisible(centre($0), radius: $0.bounds.w, view: view, cosCone: cosCone) }
+                .sorted { length(centre($0) - f.eye) > length(centre($1) - f.eye) }
+            if !seen.isEmpty {
+                enc.endEncoding()
+                let sp = MTLRenderPassDescriptor()
+                sp.colorAttachments[0].texture = smokeHalf
+                sp.colorAttachments[0].loadAction = .clear
+                sp.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+                sp.colorAttachments[0].storeAction = .store
+                sp.colorAttachments[1].texture = smokeCover
+                sp.colorAttachments[1].loadAction = .clear
+                sp.colorAttachments[1].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+                sp.colorAttachments[1].storeAction = .store
+                guard let se = cb.makeRenderCommandEncoder(descriptor: sp) else { return cb }
+                se.label = "smoke"
+                se.setRenderPipelineState(ps)
+                se.setCullMode(.none)
+                se.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+                se.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+                let (b, o) = upload(seen)
+                se.setVertexBuffer(b, offset: o, index: 2)
+                se.setFragmentBuffer(b, offset: o, index: 2)
+                se.setFragmentTexture(skyTexture, index: 3)
+                se.setFragmentTexture(shadowTexture, index: 4)
+                se.setFragmentTexture(depth, index: 5)
+                se.setFragmentTexture(noise, index: 6)
+                se.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 36, instanceCount: seen.count)
+                se.endEncoding()
+                smokeDrawn = true
+                let again = MTLRenderPassDescriptor()
+                again.colorAttachments[0].texture = hdr
+                again.colorAttachments[0].loadAction = .load
+                again.colorAttachments[0].storeAction = .store
+                again.depthAttachment.texture = depth
+                again.depthAttachment.loadAction = .load
+                again.depthAttachment.storeAction = .store
+                guard let next = cb.makeRenderCommandEncoder(descriptor: again) else { return cb }
+                enc = next
+                enc.label = "view model"
+                // The clouds over the scene, drawn at half size and smoothed back up.
+                enc.setRenderPipelineState(apply)
+                enc.setDepthStencilState(dsAlways)
+                enc.setCullMode(.none)
+                enc.setFragmentTexture(smokeHalf, index: 0)
+                enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                enc.setFrontFacing(.counterClockwise)
+                enc.setFragmentTexture(skyTexture, index: 3)
+                enc.setFragmentTexture(shadowTexture, index: 4)
+                enc.setFragmentTexture(vmShadowTexture, index: 5)
+            }
+        }
+
         // First-person weapon: its own FOV, with depth squeezed in front of the world.
         var vmUniforms = uniforms
         let vmProj = float4x4.perspective(fovY: f.vmFovY, aspect: aspect, near: 0.02)
@@ -1241,6 +1369,7 @@ final class Renderer {
             $0.setFragmentTexture(bloom[0], index: 2)
             $0.setFragmentTexture(sightMask, index: 3)
             $0.setFragmentTexture(depth, index: 4)
+            $0.setFragmentTexture(smokeDrawn ? smokeCover : noSmoke, index: 5)
         }
         fullscreen(final, pFXAA, texel: float2(1 / Float(ldr.width), 1 / Float(ldr.height))) {
             $0.setFragmentTexture(ldr, index: 0)

@@ -187,6 +187,7 @@ final class GameView: MTKView, MTKViewDelegate {
     private var dropPressed = false
     private var grenadePressed = false
     private var flashPressed = false
+    private var smokePressed = false
     /// What the player has in hand and what they had before it, for the quick swap: 0 the main gun, 1 the sidearm,
     /// 2 a frag, 3 a flashbang, 4 the knife, 5 the launcher.
     private var heldNow = 1
@@ -590,8 +591,13 @@ final class GameView: MTKView, MTKViewDelegate {
             }
         case .launcher: slotRequest = 5
         case .sidearm: slotRequest = 1
-        case .fragSlot: slotRequest = 2
+        // The frag's key pressed with a frag already in hand, or none carried, takes a smoke: in a royale, where 5-8 are the
+        // heals, that is the key for it.
+        case .fragSlot:
+            let p = game.player!
+            slotRequest = p.smokes > 0 && (p.grenadeInHand == 1 || p.grenades == 0) ? 6 : 2
         case .flashSlot: slotRequest = 3
+        case .smokeSlot: slotRequest = 6
         case .knife: slotRequest = 4
         // In the anti-mech suit there is nothing to swap to: the key draws the katana, or puts it away.
         case .swap:
@@ -601,6 +607,7 @@ final class GameView: MTKView, MTKViewDelegate {
         case .drop: dropPressed = true
         case .grenade: grenadePressed = true
         case .flash: flashPressed = true
+        case .smoke: smokePressed = true
         case .use: usePressed = true
         // Not while they are still falling: whoever dies shooting is still clicking.
         case .fire: if !game.player.alive && !presenter.falling { presenter.spectateNext() }
@@ -1265,6 +1272,8 @@ final class GameView: MTKView, MTKViewDelegate {
         grenadePressed = false
         cmd.flash = flashPressed
         flashPressed = false
+        cmd.smoke = smokePressed
+        smokePressed = false
         cmd.heal = healRequest
         healRequest = nil
         cmd.grapple = grapplePressed
@@ -1569,6 +1578,13 @@ final class GameView: MTKView, MTKViewDelegate {
             audio.setWater(babble: water.loudest(from: f.eye, roar: false), roar: water.loudest(from: f.eye, roar: true), dt: dt)
         } else {
             audio.setWater(babble: nil, roar: nil, dt: dt)
+        }
+        // Smoke grenades' canisters hissing (`Smoke.swift`): the loudest near the eye.
+        if screen == .playing || screen == .paused {
+            audio.setSmokeHiss(game.smokes.filter { $0.hiss > 0.01 }.max { $0.hiss / (1 + length($0.origin - f.eye)) < $1.hiss / (1 + length($1.origin - f.eye)) }
+                .map { ($0.origin + float3(0, 0.1, 0), $0.hiss) }, dt: dt)
+        } else {
+            audio.setSmokeHiss(nil, dt: dt)
         }
         // A zombie night: the wind and crickets, the lodge's fire, the drone while a wave is on (`ZombieAudio.swift`).
         let zombieNight = (screen == .playing || screen == .paused) && game.zombieMode && game.royale?.zombies != nil

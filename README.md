@@ -45,6 +45,7 @@ bundle id (`com.spencerlinz.Slipstream`), separate from Strike's. LAN games use 
 | Reload | R |
 | Pick up (guns, plates), ride a zip line, use a jump tower | E |
 | Knife in hand / main gun / sidearm / frag / flashbang | 1 / 2 / 3 / 4 / 5 |
+| Smoke grenade in hand / thrown at once (in a royale, where 6 is a heal: 4 pressed again, or X with no flashbang) | 6 / side mouse button |
 | Rocket or grenade launcher (on a controller: the main gun's button again) | H |
 | Patch kit / med pack / shield cell / shield pack | 5 / 6 / 7 / 8 |
 | Map (hold) | Tab |
@@ -415,6 +416,19 @@ says: `Renderer.drawSightMarks`, `composite_fs`); the smoke of a burning wreck a
 brackets. `--digital-shots <dir>` sets it beside the holographic in zombie mode at night and by day. A handgun takes it
 too, for $700 (`optic_digital_mini`): the same sight at three quarters of the size every way, screen and all, screwed
 to the slide; `--digital-shots <dir> --pistol` sets that beside the handgun's small red dot and shows the grip with it on.
+
+**Smoke grenades** (`Smoke.swift`, `Shaders/Smoke.msl`): an olive can, thrown like the frag and the flashbang (6 takes one
+in hand, the side mouse button throws one at once; in a royale 4 pressed again, or X with no flashbang). It lands, pops
+and hisses, and in a second and a half pours out a cloud five or six metres across that sits on the ground, stays on its
+own side of a wall and under a ceiling, drifts a little, holds for about thirteen seconds and thins away by twenty.
+Nobody sees through it, either way: players, bots (`World.canSee`), aim assist and pings all count it as solid, but
+bullets and blasts go through. A digital sight still picks out whoever is in it or behind it, in its screen, over the
+smoke. It is $400 in a 5v5 match (one carried) and $250 at a royale's buy station (two), lies about with the supplies
+and drops from the fallen; bots buy them and throw one to cover a revive or to break off a fight they are losing (with
+a softer arc than a frag's, so it lands where it is thrown). Online the throw and the cloud go to everyone (protocol 64).
+The cloud is ray-marched at half the picture's size through the same shape the game judges sight by, heaped and frayed
+with noise that rolls up out of it, lit by the sun and sky through itself, by the map's lamps, torches and muzzle
+flashes near it, and hazed like everything else. `--smoke-test` checks it all; `--smoke-shots <dir>` shows it.
 
 What scatters the rounds around the sights is small aimed: the M249 SAW, which used to spread up to 1.6 degrees through
 a long burst (its rounds visibly missing where it was pointed), now stays within about half a degree; what moves is
@@ -901,6 +915,8 @@ None of these opens a window.
 | `Slipstream --katana-shots <dir>` | Someone in the anti-mech suit with the katana on Saltline, from the side and in front: drawing it, on guard, and through each cut of both combos |
 | `Slipstream --barrel-shots <dir>` | A plain barrel on Saltline close up, shot with real rounds: standing, dented with its holes, tipping over from a FAL round high on it, on its side, rolled by a round across it; and a red barrel with two rounds in it |
 | `Slipstream --digital-shots <dir> [--seed n] [--pistol]` | The digital sight beside the holographic, in zombie mode on Timberfall at night and again by day: the dead at 12 to 120 m and a squadmate, down each sight into the middle of them and at the far ones; one of the dead hidden behind cover (nothing should light up); the digital sight at the hip and close on the gun; a squadmate carrying and aiming it in third person. Prints each picture's count of foe-orange and friend-teal pixels. With `--pistol`, the same down a P9 with the handgun's smaller digital sight beside its small red dot, then by day the hands round the grip of the P9 and the heavy pistol from either side, hip and aimed, with each wrist's bend and where the support hand is |
+| `Slipstream --smoke-test` | Smoke grenades: the cloud grows to five or six metres across and stays on its side of a wall; nobody sees through it either way (bots, aim assist, pings) though bullets go through, and someone in front of it is seen; a bot across it neither sees nor shoots; it thins by 18 s and is gone by 20; through it a holographic shows nothing and a digital sight lights them up; the keys, the buy menu, the royale's loot, station and the fallen; bots throwing one to cover a retreat or a revive, and buying and throwing them in 5v5 matches; online, the throw and the same cloud on both sides |
+| `Slipstream --smoke-shots <dir>` | A smoke grenade's cloud on Timberfall at night (zombie mode, among the lodge's lamps) and by day: down the iron sights, the holographic and the digital sight with people in it and behind it (and the digital sight with nobody there); from the side as it grows, holds and thins; from its edge and from inside; the canister in it; one against a wall; one in hand. Prints each picture's foe-orange and friend-teal pixels and its time on the GPU |
 | `Slipstream --fal-shots <dir>` | The FAL from the hip, aimed, scoped, firing and reloading in first person, carried and aimed in third person, on the ground, and its scope at a buy station |
 | `Slipstream --anvil-shots <dir>` | The ANVIL dropping, beside the first mech, from all sides, walking and running (with frame strips), its plasma, rockets and punch, and a wall melted through |
 | `Slipstream --sylvara-shots <dir>` | SYLVARA at a station, beside the first mech, from all sides and close, the pilot's view and scope (and both under fire), walking (a frame strip), lifting off and flying, its laser on someone from the side, the cockpit and their own eyes, and the shot landing |

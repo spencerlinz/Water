@@ -1065,9 +1065,20 @@ extension HUD {
                 ui.text("\(key)  \(name)", W - 28, ky, size: 14, color: float4(1, 1, 1, 0.45), align: .right)
                 ky -= 21
             }
+            if p.smokes > 0 {
+                ui.text("\(inputName(.flash))  SMOKE x\(p.smokes)", W - 28, ky, size: 14, color: float4(1, 1, 1, 0.6), align: .right)
+                ky -= 21
+            }
             if p.grenades > 0 {
                 ui.text("\(inputName(.fragSlot))  FRAG x\(p.grenades)", W - 28, ky, size: 14, color: float4(1, 1, 1, 0.6), align: .right)
             }
+            return
+        }
+        if let kind = GrenadeKind(rawValue: p.grenadeInHand) {
+            // A grenade in hand: how many, and that the trigger throws it.
+            ui.text(kind.title, W - 312, y + 16, size: 17, color: float4(1, 1, 1, 0.8))
+            ui.text("x\(p.carried(kind))", W - 40, y + 4, size: 40, align: .right)
+            ui.text("\(inputName(.fire)) to throw", W - 312, y - 22, size: 14, color: float4(1, 1, 1, 0.7))
             return
         }
         let w = p.weapon
@@ -1082,6 +1093,10 @@ extension HUD {
         var iy = y - 26
         if let l = p.launcher {
             ui.text("\(launcherKey)  \(WeaponDef.def(l).name)", W - 28, iy, size: 14, color: float4(1, 1, 1, p.slot == 2 ? 0.95 : 0.45), align: .right)
+            iy -= 21
+        }
+        if p.smokes > 0 {
+            ui.text("\(inputName(.flash))  SMOKE x\(p.smokes)", W - 28, iy, size: 14, color: float4(1, 1, 1, 0.6), align: .right)
             iy -= 21
         }
         if p.grenades > 0 {

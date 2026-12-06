@@ -75,6 +75,8 @@ enum RoyaleShopItem: Int, CaseIterable {
     case mobileStation = 53, plantStation = 54
     /// A mech's armour charged full: the one they pilot, else their own, for as much as it has lost.
     case mechBattery = 55
+    /// A smoke grenade (`Smoke.swift`).
+    case smoke = 56
     /// The ANVIL (`MechAnvil.swift`), dropped in front of the station as a mech is, and what it is bought a feature at a
     /// time: its armour, the plasma cannons in its fists, the rocket boxes on its shoulders, its thrusters and its punch.
     case anvil = 60, anvilArmor, anvilPlasma, anvilRockets, anvilBoost, anvilPunch
@@ -268,6 +270,8 @@ extension Game {
         add(.medpack, "MED PACK", 300, "Full health. Carry 2.", s.kit.consumables[Consumable.medpack.rawValue] < Consumable.medpack.carryMax)
         add(.battery, "SHIELD BATTERY", 350, "Full shield. Carry 2.", s.kit.consumables[Consumable.battery.rawValue] < Consumable.battery.carryMax)
         add(.frag, "FRAG GRENADE", 200, "Carry \(Royale.fragCarry).", s.grenades < Royale.fragCarry)
+        add(.smoke, "SMOKE GRENADE", 250, "Carry \(Royale.smokeCarry). A cloud nobody sees through for 15 s, but a digital sight does.",
+            s.smokes < Royale.smokeCarry)
         // Carrying a FAL: its scope.
         if !s.kit.suit, s.primary == .fal {
             let fitted = s.mods[0].sight == .sniper
@@ -344,6 +348,8 @@ extension Game {
             s.kit.consumables[Consumable.battery.rawValue] += 1
         case .frag:
             s.grenades += 1
+        case .smoke:
+            s.smokes += 1
         case .mech, .anvil, .sylvara:
             guard callMech(for: s, kind: row.item.mechKind ?? .standard) != nil else { return false }
         case .antiMechSuit:

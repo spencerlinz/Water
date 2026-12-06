@@ -30,6 +30,8 @@ enum LootType: Int, CaseIterable {
     /// A fallen soldier's dog tag: `count` is whose. Their squadmates pick it up by walking over it, and take it to a buy
     /// station to buy them back (`RoyaleBuyBack.swift`).
     case tag
+    /// Smoke grenades (`Smoke.swift`), last so that the others keep the numbers the network carries.
+    case smoke
 
     var name: String {
         switch self {
@@ -48,6 +50,7 @@ enum LootType: Int, CaseIterable {
         case .cash: return "Cash"
         case .rockets: return "Rockets"
         case .tag: return "Dog tag"
+        case .smoke: return "Smoke grenade"
         }
     }
 
@@ -66,6 +69,7 @@ enum LootType: Int, CaseIterable {
         case .cash: return float4(0.45, 0.95, 0.4, 1)
         case .rockets: return float4(1, 0.45, 0.25, 1)
         case .tag: return float4(1, 0.82, 0.35, 1)
+        case .smoke: return float4(0.82, 0.86, 0.9, 1)
         }
     }
 
@@ -159,6 +163,7 @@ enum Royale {
     static let crawl: Float = 0.5
     /// Frag grenades a soldier can carry: enough to throw, and to feed a grenade launcher.
     static let fragCarry = 6
+    static let smokeCarry = 2
 }
 
 extension WeaponDef {
@@ -519,6 +524,7 @@ extension Game {
         worldWeapons.removeAll()
         worldWeaponRevision &+= 1
         thrownGrenades.removeAll()
+        clearSmokes()
 
         // The ring starts round the whole playable square.
         let lo = float2(L.playable.min.x, L.playable.min.z), hi = float2(L.playable.max.x, L.playable.max.z)
@@ -672,8 +678,11 @@ extension Game {
             case ..<0.7:
                 item.type = [LootType.patch, .cell, .medpack, .cell, .patch, .battery][r.rng.int(6)]
             default:
-                item.type = .frag
-                item.count = 1 + r.rng.int(3)
+                // A grenade: the top of it a smoke or two, the rest frags (one draw either way, so that what lies
+                // everywhere else on the map stays where it was).
+                let n = r.rng.int(3)
+                item.type = roll >= 0.9 ? .smoke : .frag
+                item.count = roll >= 0.9 ? 1 + n / 2 : 1 + n
             }
             r.addLoot(item)
         }
@@ -1020,6 +1029,7 @@ extension Game {
         }
         if v.kit.plate > 0 { put(LootItem(type: [.plate1, .plate2, .plate3][v.kit.plate - 1], pos: v.pos)) }
         if v.grenades > 0 { put(LootItem(type: .frag, count: v.grenades, pos: v.pos)) }
+        if v.smokes > 0 { put(LootItem(type: .smoke, count: v.smokes, pos: v.pos)) }
         if let p = v.primary { put(LootItem(type: .gun, gun: p, mods: v.mods[0], pos: v.pos)) }
         if v.hasSidearm { put(LootItem(type: .gun, gun: v.sidearm, mods: v.mods[1], pos: v.pos)) }
         if let l = v.launcher { put(LootItem(type: .gun, gun: l, pos: v.pos)) }
@@ -1046,7 +1056,7 @@ extension Game {
         }
         // Using a heal: slow and no shooting, and anything else that takes the hands stops it.
         if let c = s.kit.using {
-            if cmd.fire || cmd.reload || cmd.selectSlot != nil || cmd.grenade {
+            if cmd.fire || cmd.reload || cmd.selectSlot != nil || cmd.grenade || cmd.flash || cmd.smoke {
                 s.kit.using = nil
             } else {
                 cmd.fire = false
@@ -1196,6 +1206,12 @@ extension Game {
             guard s.grenades < Royale.fragCarry else { return false }
             let got = Swift.min(Royale.fragCarry - s.grenades, item.count)
             s.grenades += got
+            item.count -= got
+            item.taken = item.count <= 0
+        case .smoke:
+            guard s.smokes < Royale.smokeCarry else { return false }
+            let got = Swift.min(Royale.smokeCarry - s.smokes, item.count)
+            s.smokes += got
             item.count -= got
             item.taken = item.count <= 0
         case .tag:

@@ -171,6 +171,23 @@ typedef struct {
     vector_uint4 zombieCut;   // x, y the joints left off it, a bit each (a missing hand or arm); z, w unused
 } DrawUniforms;
 
+// A smoke grenade's cloud as the picture draws it (Shaders/Smoke.msl, Game/Smoke.swift `SmokeCloud`), the same shape the
+// game judges seeing by: soft lobes, cut where a wall or ceiling stands, billowed with noise.
+#define SMOKE_LOBES 6
+#define SMOKE_LAMPS 4
+typedef struct {
+    vector_float4 bounds;                 // xyz the middle of a sphere it all lies in, w its radius
+    vector_float4 lobes[SMOKE_LOBES];     // xyz the middle, w the radius across (`squash` of that up and down)
+    vector_float4 pool;                   // the low layer along the ground: the same, `poolSquash` of it up and down
+    vector_float4 origin;                 // xyz the canister, w how high above it a ceiling stops it
+    vector_float4 reachLow[3];            // how far it is clear 12 ways round (from +x toward +z), at knee height
+    vector_float4 reachHigh[3];           // and at head height
+    vector_float4 look;                   // x how thick it is (0..1), y its age, z its seed (0..1), w how many lamps
+    vector_float4 drift;                  // xyz how far its billows have been carried by the wind, w how big it is
+    vector_float4 lampPos[SMOKE_LAMPS];   // the map's lamps near it: xyz, radius
+    vector_float4 lampColor[SMOKE_LAMPS]; // rgb
+} SmokeGPU;
+
 typedef struct {
     matrix_float4x4 proj;
     matrix_float4x4 invProj;

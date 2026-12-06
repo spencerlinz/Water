@@ -108,6 +108,10 @@ if let i = arguments.firstIndex(of: "--digital-shots"), i + 1 < arguments.count 
     DigitalShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--smoke-shots"), i + 1 < arguments.count {
+    SmokeShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--fal-shots"), i + 1 < arguments.count {
     FalShots.run(directory: arguments[i + 1])
     exit(0)
@@ -265,6 +269,9 @@ if let i = arguments.firstIndex(of: "--move-shots"), i + 1 < arguments.count {
 }
 if arguments.contains("--feature-test") {
     exit(FeatureTest.run() ? 0 : 1)
+}
+if arguments.contains("--smoke-test") {
+    exit(SmokeTest.run() ? 0 : 1)
 }
 if arguments.contains("--decor-gallery") {
     DecorTools.gallery()

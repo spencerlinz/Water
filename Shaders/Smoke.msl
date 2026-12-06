@@ -1,0 +1,367 @@
+// ------------------------------------------------------------------ smoke grenades
+//
+// A smoke grenade's cloud (Game/Smoke.swift): ray-marched through the shape the game judges seeing by (its soft lobes,
+// cut where a wall or a ceiling stands), heaped and frayed with noise that rolls upward as it pours out, lit by the sun
+// (shadowed by the world and by the cloud itself, with its light carried on through the thick of it), by the sky above
+// and the ground below, by the map's lamps near it and by the frame's own lights (a muzzle flash, a blast), and hazed
+// with distance like everything else. Drawn after the world and its particles, before the gun in hand, at half the
+// picture's size (each pixel stopping at the nearest of the four of the scene's it covers), then smoothed up over the
+// scene (`smoke_apply_fs`). Its second output is how much of each pixel it hides, so that the picture's ambient
+// occlusion (worked out from the solid scene behind it) doesn't darken the smoke (`composite_fs`).
+//
+// Built on Shaders.msl (`FrameUniforms`, `SmokeGPU`, `skyAmbient`, `fogAmount`, `shadowSampler`).
+
+constexpr sampler smokeNoiseSampler(address::repeat, filter::linear);
+
+#define SMOKE_SQUASH 0.82
+#define SMOKE_POOL_SQUASH 0.36
+#define SMOKE_THICKNESS 4.6
+#define SMOKE_ALBEDO float3(0.8, 0.8, 0.79)
+
+// ---------------------------------------------------------------- the noise, made once (`smoke_noise_kernel`)
+
+static float3 smokeHash(int3 c) {
+    uint3 q = uint3(c) * uint3(1597334673u, 3812015801u, 2798796415u);
+    q = (q.x ^ q.y ^ q.z) * uint3(1597334673u, 3812015801u, 2798796415u);
+    return float3(q) * (1.0 / 4294967295.0);
+}
+
+static int3 smokeWrap(int3 c, int period) { return ((c % period) + period) % period; }
+
+// Cells that tile every `period`: 1 at each cell's point, falling away toward its edges.
+static float smokeWorley(float3 p, int period) {
+    float3 id = floor(p), f = p - id;
+    float best = 1.0;
+    for (int z = -1; z <= 1; ++z) {
+        for (int y = -1; y <= 1; ++y) {
+            for (int x = -1; x <= 1; ++x) {
+                int3 o = int3(x, y, z);
+                float3 d = float3(o) + smokeHash(smokeWrap(int3(id) + o, period)) - f;
+                best = min(best, dot(d, d));
+            }
+        }
+    }
+    return 1.0 - saturate(sqrt(best));
+}
+
+// Gradient noise that tiles every `period`, about -0.7..0.7.
+static float smokePerlin(float3 p, int period) {
+    float3 id = floor(p), f = p - id;
+    float3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    float n[8];
+    for (int k = 0; k < 8; ++k) {
+        int3 o = int3(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+        float3 g = normalize(smokeHash(smokeWrap(int3(id) + o, period)) * 2.0 - 1.0 + 1e-4);
+        n[k] = dot(g, f - float3(o));
+    }
+    float a = mix(n[0], n[1], u.x), b = mix(n[2], n[3], u.x), c = mix(n[4], n[5], u.x), d = mix(n[6], n[7], u.x);
+    return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);
+}
+
+// A cube of noise that tiles: r the heaps (cells, softened by gradient noise in octaves), g finer cells to fray their
+// edges with.
+kernel void smoke_noise_kernel(texture3d<float, access::write> out [[texture(0)]], uint3 gid [[thread_position_in_grid]]) {
+    uint size = out.get_width();
+    if (any(gid >= size)) return;
+    float3 p = (float3(gid) + 0.5) / float(size);
+    float perlin = 0.0, amp = 0.5;
+    for (int o = 0; o < 4; ++o) {
+        int per = 4 << o;
+        perlin += smokePerlin(p * float(per), per) * amp;
+        amp *= 0.5;
+    }
+    perlin = saturate(perlin * 0.8 + 0.5);
+    float cells = smokeWorley(p * 4.0, 4) * 0.625 + smokeWorley(p * 8.0, 8) * 0.25 + smokeWorley(p * 16.0, 16) * 0.125;
+    float heaps = saturate(mix(cells, perlin, 0.35) * 1.25 - 0.12);
+    float fray = smokeWorley(p * 8.0, 8) * 0.625 + smokeWorley(p * 16.0, 16) * 0.25 + smokeWorley(p * 32.0, 32) * 0.125;
+    out.write(float4(heaps, fray, 0.0, 0.0), gid);
+}
+
+// ---------------------------------------------------------------- the shape (as `SmokeCloud.density`)
+
+static float smokeReach(constant SmokeGPU &c, float a, bool high) {
+    float f = a / (2.0 * M_PI_F) * 12.0;
+    f -= floor(f / 12.0) * 12.0;
+    int i0 = int(f) % 12, i1 = (i0 + 1) % 12;
+    float t = f - floor(f);
+    float r0 = high ? c.reachHigh[i0 >> 2][i0 & 3] : c.reachLow[i0 >> 2][i0 & 3];
+    float r1 = high ? c.reachHigh[i1 >> 2][i1 & 3] : c.reachLow[i1 >> 2][i1 & 3];
+    return mix(r0, r1, t);
+}
+
+static float smokeRoom(constant SmokeGPU &c, float3 p) {
+    float y = p.y - c.origin.y;
+    float room = 1.0 - smoothstep(c.origin.w - 0.4, c.origin.w, y);
+    float2 h = p.xz - c.origin.xz;
+    float d = length(h);
+    if (d > 0.3) {
+        float a = atan2(h.y, h.x);
+        float r = mix(smokeReach(c, a, false), smokeReach(c, a, true), smoothstep(0.6, 1.8, y));
+        room *= 1.0 - smoothstep(r - 0.4, r + 0.1, d);
+    }
+    return room;
+}
+
+// The lobes, and the low layer it spreads into along the ground.
+static float smokeLobes(constant SmokeGPU &c, float3 p) {
+    float d = 0.0;
+    for (int i = 0; i < SMOKE_LOBES; ++i) {
+        float3 q = p - c.lobes[i].xyz;
+        q.y /= SMOKE_SQUASH;
+        d += max(1.0 - dot(q, q) / (c.lobes[i].w * c.lobes[i].w), 0.0);
+    }
+    float3 q = p - c.pool.xyz;
+    q.y /= SMOKE_POOL_SQUASH;
+    d += max(1.0 - dot(q, q) / (c.pool.w * c.pool.w), 0.0) * 0.9;
+    return d;
+}
+
+// How thick it is at a point, 0..1, before the billows.
+static float smokeShape(constant SmokeGPU &c, float3 p) {
+    float d = smokeLobes(c, p);
+    if (d <= 0.0) return 0.0;
+    return min(d * 1.15, 1.0) * smokeRoom(c, p) * c.look.x;
+}
+
+// The same without the walls' cut, for light: cheaper, and near enough.
+static float smokeShapeOpen(constant SmokeGPU &c, float3 p) {
+    return min(smokeLobes(c, p) * 1.15, 1.0) * c.look.x;
+}
+
+// And with them: the thick of it stays thick, its edge is carved into rounded heaps, and those frayed into wisps. The
+// heaps grow with the cloud and roll up and out of it as it pours out.
+static float smokeBillowed(constant SmokeGPU &c, float3 p, float shape, texture3d<float> noise) {
+    float R = max(c.drift.w, 0.3);
+    float age = c.look.y;
+    float3 mid = c.bounds.xyz;
+    float3 q = (p - mid) * (2.6 / R) + mid * 0.05 + c.drift.xyz + float3(c.look.z * 17.0, 0.0, c.look.z * 9.0);
+    float3 uvw = q / 3.0 - float3(0.0, age * 0.035 + 0.1 * (1.0 - exp(-age)), 0.0);
+    // Heaps a metre or so across with knobs on them a third the size, the noise stretched to use all of 0..1.
+    float heaps = saturate((noise.sample(smokeNoiseSampler, uvw).r - 0.22) * 2.0);
+    float knobs = saturate((noise.sample(smokeNoiseSampler, uvw * 2.7 + float3(0.53, -age * 0.03, 0.19)).r - 0.22) * 2.0);
+    float fray = saturate((noise.sample(smokeNoiseSampler, uvw * 6.1 + float3(0.31, -age * 0.07, 0.77)).g - 0.22) * 2.0);
+    // Deeper in, the heaps cut less: the middle is solid, the outside all lumps.
+    float cut = (1.0 - heaps) * 0.72 + (1.0 - knobs) * 0.28;
+    float rho = saturate((shape - cut) / max(1.0 - cut, 0.05));
+    float wisp = fray * 0.6 * (1.0 - rho);
+    return saturate((rho - wisp) / max(1.0 - wisp, 0.05));
+}
+
+// What a point of it takes out of light, per metre (`SmokeCloud.opticalDepth` is the same, without the billows).
+static float smokeSigma(float rho) { return rho * rho * SMOKE_THICKNESS; }
+
+// ---------------------------------------------------------------- light
+
+static float smokeHG(float cosT, float g) {
+    float g2 = g * g;
+    return (1.0 - g2) / (4.0 * M_PI_F * pow(max(1.0 + g2 - 2.0 * g * cosT, 1e-4), 1.5));
+}
+
+// Forward-scattering, with a little thrown back toward the sun (the sunny side of smoke is bright too).
+static float smokePhase(float cosT, float k) {
+    return mix(smokeHG(cosT, 0.55 * k), smokeHG(cosT, -0.25 * k), 0.3);
+}
+
+static float smokeSunShadow(float3 p, float camDist, constant FrameUniforms &frame, depth2d_array<float> map) {
+    int cascade = camDist < frame.shadowParams.x ? 0 : 1;
+    float4 lp = frame.shadow[cascade] * float4(p, 1.0);
+    float3 s = lp.xyz / lp.w;
+    float2 uv = s.xy * float2(0.5, -0.5) + 0.5;
+    if (any(uv < 0.0) || any(uv > 1.0)) return 1.0;
+    return map.sample_compare(shadowSampler, uv, cascade, s.z - frame.shadowDepthBias[cascade]);
+}
+
+// How much of the cloud lies between a point and a light up to `reach` metres off (optical depth): the first stretch
+// with the billows, so each heap shades the next, then the shape alone.
+static float smokeToward(constant SmokeGPU &c, float3 p, float3 dir, float reach, texture3d<float> noise) {
+    const float at[4] = {0.15, 0.45, 1.0, 1.9};
+    const float len[4] = {0.3, 0.35, 0.65, 1.2};
+    float od = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        if (at[k] > reach) break;
+        float3 q = p + dir * at[k];
+        float s = smokeShapeOpen(c, q);
+        if (s <= 0.002) continue;
+        float rho = k < 2 ? smokeBillowed(c, q, s, noise) : s;
+        od += smokeSigma(rho) * len[k];
+    }
+    return od;
+}
+
+// The same from the shape alone, for the sky's light and the frame's own lights.
+static float smokeTowardSoft(constant SmokeGPU &c, float3 p, float3 dir, float reach = 9.0) {
+    float od = 0.0;
+    od += smokeSigma(smokeShapeOpen(c, p + dir * min(0.35, reach * 0.5))) * min(0.6, reach);
+    if (reach > 0.8) od += smokeSigma(smokeShapeOpen(c, p + dir * 1.0)) * min(0.8, reach - 0.6);
+    if (reach > 1.6) od += smokeSigma(smokeShapeOpen(c, p + dir * 2.0)) * min(1.2, reach - 1.4);
+    return od;
+}
+
+// Light that has come through `od` of the cloud: what came straight through, and what was scattered on through it
+// again and again (each time weaker, less dimmed, less forward: Wrenninge's octaves), given the angle to the eye.
+static float smokeThrough(float od, float cosT) {
+    float a = 1.0, b = 1.0, k = 1.0, sum = 0.0;
+    for (int o = 0; o < 3; ++o) {
+        sum += a * smokePhase(cosT, k) * exp(-od * b);
+        a *= 0.42;
+        b *= 0.25;
+        k *= 0.5;
+    }
+    return sum;
+}
+
+// ---------------------------------------------------------------- drawing it
+
+struct SmokeOut {
+    float4 position [[position]];
+    float3 world;
+    uint cloud [[flat]];
+};
+
+struct SmokeColors {
+    float4 color [[color(0)]];
+    float4 cover [[color(1)]];
+};
+
+// A box round the cloud's sphere; its far side is what is drawn (`smoke_fs` passes over the near).
+vertex SmokeOut smoke_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                         constant FrameUniforms &frame [[buffer(1)]],
+                         constant SmokeGPU *clouds [[buffer(2)]]) {
+    const ushort corners[36] = {0, 2, 6, 0, 6, 4,  1, 5, 7, 1, 7, 3,  0, 4, 5, 0, 5, 1,
+                                2, 3, 7, 2, 7, 6,  0, 1, 3, 0, 3, 2,  4, 6, 7, 4, 7, 5};
+    ushort k = corners[vid];
+    float3 corner = float3((k & 1) ? 1.0 : -1.0, (k & 2) ? 1.0 : -1.0, (k & 4) ? 1.0 : -1.0);
+    float4 b = clouds[iid].bounds;
+    SmokeOut o;
+    o.world = b.xyz + corner * b.w;
+    o.position = frame.viewProj * float4(o.world, 1.0);
+    o.cloud = iid;
+    return o;
+}
+
+fragment SmokeColors smoke_fs(SmokeOut in [[stage_in]],
+                              constant FrameUniforms &frame [[buffer(1)]],
+                              constant SmokeGPU *clouds [[buffer(2)]],
+                              texture2d<float> sky [[texture(3)]],
+                              depth2d_array<float> shadowMap [[texture(4)]],
+                              depth2d<float> sceneDepth [[texture(5)]],
+                              texture3d<float> noise [[texture(6)]]) {
+    constant SmokeGPU &c = clouds[in.cloud];
+    float3 ro = frame.cameraPos;
+    float3 toFrag = in.world - ro;
+    float tFrag = length(toFrag);
+    float3 rd = toFrag / max(tFrag, 1e-4);
+    // Only the box's far side: the near one would draw it twice.
+    float3 inv = 1.0 / select(float3(1e-6), rd, abs(rd) > 1e-6);
+    float3 lo = (c.bounds.xyz - c.bounds.w - ro) * inv, hi = (c.bounds.xyz + c.bounds.w - ro) * inv;
+    float3 tn = min(lo, hi), tx = max(lo, hi);
+    float boxIn = max(max(tn.x, tn.y), tn.z), boxOut = min(min(tx.x, tx.y), tx.z);
+    if (tFrag < (max(boxIn, 0.0) + boxOut) * 0.5) discard_fragment();
+    // Where the ray is in the cloud's sphere, up to whatever solid thing the scene shows there.
+    float3 oc = ro - c.bounds.xyz;
+    float bq = dot(oc, rd), cq = dot(oc, oc) - c.bounds.w * c.bounds.w;
+    float disc = bq * bq - cq;
+    if (disc <= 0.0) discard_fragment();
+    float root = sqrt(disc);
+    float t0 = max(-bq - root, 0.0), t1 = -bq + root;
+    // The nearest of the four of the scene's pixels this one covers (reversed depth: the largest).
+    uint2 px = uint2(in.position.xy);
+    uint2 full = uint2(sceneDepth.get_width(), sceneDepth.get_height());
+    uint2 at = min(px * 2, full - 2);
+    float d = max(max(sceneDepth.read(at), sceneDepth.read(at + uint2(1, 0))),
+                  max(sceneDepth.read(at + uint2(0, 1)), sceneDepth.read(at + uint2(1, 1))));
+    if (d > 0.0) {
+        float2 size = float2(full / 2);
+        float2 ndc = float2((float(px.x) + 0.5) / size.x * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / size.y * 2.0);
+        float4 w = frame.invViewProj * float4(ndc, d, 1.0);
+        t1 = min(t1, length(w.xyz / w.w - ro));
+    }
+    if (t1 <= t0) discard_fragment();
+
+    int steps = clamp(int(ceil((t1 - t0) / 0.12)), 1, 72);
+    float step = (t1 - t0) / float(steps);
+    // Each pixel starts a different way into its first step, so the steps don't show as rings.
+    float jitter = fract(52.9829189 * fract(dot(in.position.xy, float2(0.06711056, 0.00583715))));
+
+    float3 L = frame.sunDir;
+    float cosT = dot(rd, L);
+    float3 skyUp = skyAmbient(float3(0.0, 1.0, 0.0), sky) * frame.ambient;
+    float3 skyDown = skyAmbient(float3(0.0, -1.0, 0.0), sky) * frame.ambient;
+    float R = max(c.drift.w, 0.3);
+    float3 mid = c.bounds.xyz;
+    int lamps = int(c.look.w);
+    // Scattered light reaching a pixel of thick smoke, against what a white wall facing it would show: about as bright.
+    const float sunK = 2.3, lampK = 2.0;
+
+    float T = 1.0;
+    float3 S = float3(0.0);
+    float tSum = 0.0, wSum = 0.0;
+    for (int i = 0; i < steps; ++i) {
+        float t = t0 + (float(i) + jitter) * step;
+        float3 p = ro + rd * t;
+        float shape = smokeShape(c, p);
+        if (shape <= 0.002) continue;
+        float rho = smokeBillowed(c, p, shape, noise);
+        if (rho <= 0.002) continue;
+        float lost = 1.0 - exp(-smokeSigma(rho) * step);
+
+        // The sun, through the world's shadow and the cloud's own thick.
+        float3 light = float3(0.0);
+        float sh = smokeSunShadow(p, t, frame, shadowMap);
+        if (sh > 0.001 && L.y > -0.05) {
+            light += frame.sunColor * (smokeThrough(smokeToward(c, p, L, 3.0, noise), cosT) * sunK * sh);
+        }
+        // The sky, from above and from the side it faces out to, less where more of the cloud lies that way; the
+        // ground's light from below. A little always gets through, scattered round inside it.
+        float2 outXZ = p.xz - mid.xz;
+        float3 out = float3(outXZ.x, 0.0, outXZ.y) / max(length(outXZ), 0.01);
+        float up = exp(-smokeTowardSoft(c, p, float3(0.0, 1.0, 0.0)));
+        float side = exp(-smokeTowardSoft(c, p, out));
+        float h = saturate((p.y - c.origin.y) / (1.6 * R));
+        float open = 0.1 + 0.9 * (up * 0.65 + side * 0.35);
+        light += mix(skyDown, skyUp, 0.35 + 0.65 * h) * open;
+        // Lamps near it, through whatever of it lies between.
+        for (int j = 0; j < lamps; ++j) {
+            float3 dl = c.lampPos[j].xyz - p;
+            float dist = length(dl);
+            float fall = saturate(1.0 - dist / c.lampPos[j].w);
+            if (fall <= 0.0) continue;
+            float3 dir = dl / max(dist, 0.01);
+            float od = smokeToward(c, p, dir, dist, noise);
+            light += c.lampColor[j].rgb * (fall * fall * smokeThrough(od, dot(rd, dir)) * lampK);
+        }
+        // The frame's own lights (a muzzle flash, a blast, a torch carried into it), falling off as they do on the
+        // world, through whatever of it lies between: a torch in it lights a glow round itself, not the whole cloud.
+        for (int j = 0; j < frame.lightCount; ++j) {
+            float3 dl = frame.lightPos[j].xyz - p;
+            float dist = length(dl);
+            float fall = saturate(1.0 - dist / frame.lightPos[j].w);
+            if (fall <= 0.0) continue;
+            fall = fall * fall / (1.0 + dist * dist * 0.5);
+            float3 dir = dl / max(dist, 0.01);
+            float od = smokeTowardSoft(c, p, dir, dist);
+            light += frame.lightColor[j].rgb * (fall * smokeThrough(od, dot(rd, dir)) * lampK);
+        }
+        S += T * lost * light * SMOKE_ALBEDO;
+        tSum += T * lost * t;
+        wSum += T * lost;
+        T *= 1.0 - lost;
+        if (T < 0.008) break;
+    }
+    float a = 1.0 - T;
+    if (a < 0.001) discard_fragment();
+    // Hazed by the distance to the thick of it, as the world behind it is.
+    float tm = wSum > 0.0 ? tSum / wSum : t0;
+    float fog = fogAmount(ro + rd * tm, tm, frame);
+    S = mix(S, frame.fogColor * a, fog);
+    SmokeColors out;
+    out.color = float4(S, a);
+    out.cover = float4(a, 0.0, 0.0, a);
+    return out;
+}
+
+// The clouds, drawn at half size, laid over the scene.
+fragment float4 smoke_apply_fs(SkyOut in [[stage_in]], texture2d<float> smoke [[texture(0)]]) {
+    float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
+    return smoke.sample(linearClamp, uv);
+}

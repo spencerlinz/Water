@@ -1424,10 +1424,20 @@ final class Presenter {
     /// held about its middle.
     private lazy var flashModel = renderer.models.model("flashbang")
     static let flashAlign = float4x4(translation: float3(0.0205, 0.004, -0.005)) * float4x4(rotationZ: .pi / 2)
+    /// The smoke grenade (`Tools/build_smoke_grenade.py`): a fat painted can, held round its middle, fuze up.
+    lazy var smokeModel = renderer.models.model("smoke_grenade")
+    static let smokeAlign = float4x4(translation: float3(0.024, 0.006, -0.006)) * float4x4(rotationZ: .pi / 2)
 
-    /// What is drawn in a soldier's hand for the weapon they hold, and how it sits there.
+    /// What is drawn in a soldier's hand for the weapon they hold, and how it sits there: in a throw, what is being
+    /// thrown.
     private func inHand(_ s: Soldier, _ w: WeaponDef) -> (model: Model, align: float4x4) {
-        if w.kind == .frag && s.flashInHand { return (flashModel, Presenter.flashAlign) }
+        if w.kind == .frag {
+            switch s.throwT > 0 ? s.throwing : GrenadeKind(rawValue: s.grenadeInHand) ?? .frag {
+            case .flash: return (flashModel, Presenter.flashAlign)
+            case .smoke: return (smokeModel, Presenter.smokeAlign)
+            case .frag: break
+            }
+        }
         return (weaponModel(w.kind, skin: s.weaponSkins[w.kind.rawValue]), w.align)
     }
 
@@ -2392,10 +2402,12 @@ final class Presenter {
         for g in game.thrownGrenades {
             let vis = game.world.skyVisibility(at: g.pos + float3(0, 0.3, 0), samples: lightSamples)
             let spin = float4x4(rotationX: g.spin * 2.3) * float4x4(rotationZ: g.spin * 1.4)
-            // A flashbang is the long, slender one.
-            let m = float4x4(translation: g.pos) * spin * (g.flash ? Presenter.flashAlign : WeaponDef.frag.align)
-            f.items.append(DrawItem(model: g.flash ? flashModel : weaponModels[WeaponKind.frag.rawValue], matrix: m, baked: float4(0.08, 0.08, 0.08, vis * 0.9 + 0.05)))
+            // A flashbang is the long, slender one; a smoke the fat can.
+            let (model, align) = g.kind == .flash ? (flashModel, Presenter.flashAlign) : g.kind == .smoke ? (smokeModel, Presenter.smokeAlign)
+                : (weaponModels[WeaponKind.frag.rawValue], WeaponDef.frag.align)
+            f.items.append(DrawItem(model: model, matrix: float4x4(translation: g.pos) * spin * align, baked: float4(0.08, 0.08, 0.08, vis * 0.9 + 0.05)))
         }
+        addSmokes(f)
 
         // Charge ---------------------------------------------------------------------------
         if !staged && (game.bombPlanted || game.bombDropped) {

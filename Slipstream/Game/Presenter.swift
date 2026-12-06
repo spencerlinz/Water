@@ -1100,8 +1100,10 @@ final class Presenter {
         lastGripMiss = length(g[a.rHand].translation - rightWrist)
         solveLeft()
         // On a pistol the off hand goes directly under the middle of the grip hand's fist, its palm up against the
-        // fist's underside, so from behind the gun the grip hand hides it.
-        if w.kind == .pistol || w.kind == .heavyPistol {
+        // fist's underside, so from behind the gun the grip hand hides it. Not while it has gone to the magazine: it
+        // goes with that (a full fit here would hold it under the fist while the magazine went out and in alone).
+        let cupped = 1 - smoothstep(0, 1, away)
+        if (w.kind == .pistol || w.kind == .heavyPistol) && cupped > 0.001 {
             let toWeapon = gun.inverse
             func palmCentre(_ hand: Int, _ middle: Int) -> float3 {
                 toWeapon.transformPoint(g[hand].translation + (g[middle].translation - g[hand].translation) * 0.55)
@@ -1111,7 +1113,7 @@ final class Presenter {
             // Finger joints are a finger's thickness inside the skin, and a palm's middle half a hand's.
             let want = float3(middle.x, fist.map(\.y).min()! - Presenter.underFistDrop, middle.z)
             for _ in 0..<3 {
-                let off = want - palmCentre(a.lHand, a.lMiddle)
+                let off = (want - palmCentre(a.lHand, a.lMiddle)) * cupped
                 if length(off) < 0.0005 { break }
                 leftWrist += gun.transformDir(off)
                 solveLeft()
@@ -2713,7 +2715,8 @@ final class Presenter {
         } else {
             // The body's own mesh, with everything but the arms collapsed out of sight.
             let hidden = float4x4(translation: vmGlobals[rig.spine2].translation + float3(-0.2, -0.3, 0)) * float4x4(scale: float3(repeating: 0.0001))
-            let visibleArms = w.isHandgun && cut.weight <= 0 ? rightArmMask : armMask
+            // (Changing a pistol's magazine, the off hand is in it too.)
+            let visibleArms = w.isHandgun && cut.weight <= 0 && magazineHand <= 0 ? rightArmMask : armMask
             for j in 0..<rig.jointCount {
                 vmPalette[j] = visibleArms[j] ? vmGlobals[j] * rig.invBind[j] : hidden * rig.invBind[j]
             }

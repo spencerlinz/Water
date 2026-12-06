@@ -26,6 +26,10 @@ struct MagazineReload {
     /// The magazine as a part of its own in the model's file (`ModelLibrary.part`), for a gun whose model has none in
     /// it (the P9's); `box` is not used then.
     var part: String? = nil
+    /// A handgun's: the empty one drops free by itself while the off hand goes down for a full one, which it brings up
+    /// and pushes in, letting go into its cupped hold as the heel of the hand seats it. A long gun's is taken out by
+    /// hand and the full one put in by hand.
+    var dropsFree = false
 
     /// The gun's, if its magazine is changed by hand.
     static func of(_ kind: WeaponKind) -> MagazineReload? { table[kind] }
@@ -52,14 +56,18 @@ struct MagazineReload {
                                     pivot: float3(0.164, 0.035, -0.03), rock: 0, out: float3(0, -1, 0),
                                     grip: float3(0.164, -0.04, -0.098), fingers: float3(1, 0, 0), thumb: float3(0, 1, 0)),
         // The P9's, out of the bottom of its grip and a full one pushed up into it: its own magazine, from its model's file.
+        // The off hand holds the full one by its lower half from the left, the fingers forward round its front and the
+        // thumb up its back, the back of the hand to the eye (Presenter.holdWeapon lets go of the cupped hold for it).
         .pistol: MagazineReload(pose: [-0.03, 0.05, 0.03, 0.3, 0.35, 0.25], box: AABB(min: .zero, max: .zero),
                                 pivot: float3(0.016, 0.057, 0), rock: 0, out: normalize(float3(-0.16, -1, 0)),
-                                grip: float3(0.0, -0.054, 0), fingers: float3(1, 0.1, 0), thumb: float3(0, 0, 1), part: "magazine_loaded"),
+                                grip: float3(0.006, -0.028, 0.008), fingers: float3(0.98, -0.2, 0), thumb: float3(0.2, 0.98, 0),
+                                part: "magazine_loaded", dropsFree: true),
         // The Desert Eagle's, out of the bottom of its grip and a full one pushed up into it by the heel of the hand.
         .heavyPistol: MagazineReload(pose: [-0.03, 0.05, 0.03, 0.3, 0.35, 0.25],
                                      box: AABB(min: float3(-0.032, -0.06, -0.0125), max: float3(0.038, 0.08, 0.0125)),
                                      pivot: float3(0.016, 0.078, 0), rock: 0, out: normalize(float3(-0.12, -1, 0)),
-                                     grip: float3(0.0, -0.062, 0), fingers: float3(1, 0.1, 0), thumb: float3(0, 0, 1)),
+                                     grip: float3(0.006, -0.036, 0.009), fingers: float3(0.98, -0.2, 0), thumb: float3(0.2, 0.98, 0),
+                                     dropsFree: true),
     ]
 
     /// From 0 (the reload starts) to 1: where the magazine is, as a move in weapon space, and how far the off hand has
@@ -84,7 +92,10 @@ struct MagazineReload {
             shift = out * 0.03 * (1 - seat) + away * (1 - rise) * (1 - rise)
         }
         let m = float4x4(translation: pivot + shift) * float4x4(rotationZ: angle) * float4x4(translation: -pivot)
-        let hand = smoothstep(0.03, 0.13, t) * (1 - smoothstep(0.84, 0.95, t))
+        // A handgun's off hand leaves its cupped hold as the empty one falls, follows it down out of sight, and comes back
+        // with the full one; it lets go into the cup as the magazine goes home, the heel of the hand under it.
+        let hand = dropsFree ? smoothstep(0.16, 0.28, t) * (1 - smoothstep(0.68, 0.84, t))
+            : smoothstep(0.03, 0.13, t) * (1 - smoothstep(0.84, 0.95, t))
         return (m, hand)
     }
 }

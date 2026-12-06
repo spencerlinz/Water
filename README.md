@@ -689,7 +689,7 @@ rest), holds out at the lodge against waves of the dead, until the whole squad i
   wave comes and a tone when it is put down. The sounds come from what every Mac already knows (who of the dead is
   up, where, and swinging), timed by hashes rather than the match's random numbers, so a client hears the same night
   as the host with nothing more sent. Only the nearest are voiced: cries within 60 m, the footfalls of the nearest six
-  within 26 m.
+  within 26 m. Over it, the announcer calls the night on the squad radio (see "The announcer").
 
 The dead are soldiers too (`npc`), a pool of 48 made at the start and kept down until the host sends one in. Only the
 host runs them; a client sees them in the snapshots like anyone else, and the wave in `ZombieNet`.
@@ -701,6 +701,14 @@ over a squad radio. It was designed from a written description with Qwen3-TTS Vo
 Audio Drama 3, both run on this Mac; every line was checked with whisper, then given the radio's narrow band, crunch
 and squelch. Built with Fish Audio (see `CREDITS.md`).
 
+`Tools/announcer/make.sh <set> [line ids]` makes her lines again, the same to the byte as the game has them:
+`voice.json` holds her written brief, the seeds and every line with its cue (`mech_royale`, `matches`, `zombies`);
+`design.py` makes her designed take, `perform.py` performs the lines from it, `heard.py` has whisper check every word,
+and `radio.py` gives them the radio. `<id>@<k>` makes take k of a line beside the first. `compare.py` measures new
+lines against hers (level, spectrum, pitch, pace) and writes a preview to listen to. It needs the models and their
+venv in `~/Library/Application Support/LOTRGameMaker/tts` and whisper.cpp in `~/whisper.cpp`. A new line goes at the
+end of a set (the others keep their seeds); zombie mode's nine were made this way, after the first 38.
+
 - **Charge:** the welcome, each round going live, the charge planted (hold the site, or find it and defuse it),
   defused, rounds won and lost, match point for either side, the player the last of their side, the match won or lost.
 - **Territory:** the welcome, going live, ground taken or lost (and taken by the enemy), either side's points running
@@ -709,9 +717,14 @@ and squelch. Built with Fish Audio (see `CREDITS.md`).
   players) left, the player's squad out, bought back (them or a squadmate), the win.
 - **Mech Royale:** its own moments as they happen (`HexGame.hexAnnounce`), and the battle royale's counts, the out,
   the buy-backs and the win.
+- **Zombie mode:** the night falling ("Hold the lodge. Grab what you can. They come at full dark."), each wave coming,
+  runners, brutes or lurkers among them the first wave they come, a brute leading them in every fifth wave after,
+  each wave put down (`Game.zombieTell`); the player the last of the squad standing in a wave, the fallen back at the
+  lodge (them or a squadmate), and the night lost. None of the battle royale's or Mech Royale's.
 
-Mech Royale's moments are called as they happen; the rest come from `AnnouncerWatch`, which compares the match with
-the frame before once a frame, so a host, a client and someone playing alone hear the same. Lines wait their turn, and
+Mech Royale's moments and zombie mode's night and waves are called as they happen; the rest come from
+`AnnouncerWatch`, which compares the match with the frame before once a frame, so a host, a client and someone
+playing alone hear the same. Lines wait their turn, and
 one that would come more than six seconds late is dropped.
 
 ### Austin Compact
@@ -911,7 +924,7 @@ None of these opens a window.
 | `Slipstream --ground-shots <dir> [--map id]` | Pictures of the same: a tree on the steepest slope, rocks from four sides, far hillsides, and on Hill Country the ranch and the Lime Kiln draw |
 | `Slipstream --veg-shots <dir> [--map austin-compact]` | The vegetation close up: a live oak in a yard and under it, lawn at a sidewalk, the cedar brakes, limestone on Mount Bonnell and in the greenbelt, cypress by the river, a street of trees, one tree at every level of detail, and from the air |
 | `Slipstream --net-royale` | A whole online royale on Austin: a host and a joiner in one process over UDP on loopback (port 0), with 30 ms of delay and 5% loss each way, the joiner played by a bot brain through the normal input path. Checks the loot item for item, the ring, everyone's kit and placing, which squad wiped out which (and so whom the dead watch) on the joiner and on someone who joined late, the end, the joiner's pickups and jump, movement states and sounds arriving, prediction (mean correction about 0.01 m), and nothing the host sends too big for one Wi-Fi frame |
-| `Slipstream --zombie-test` | Zombie mode without a window: Timberfall at night and its sky; the game master never picking it; a squad of 15 armed at the lodge and the pool of 48 dead; their looks (the same from the same seed, each kind its own run of them, clothes, lost limbs cutting only the joints below them); the waves' numbers; then a night played out by bots: the breather, five waves each bigger than the last and its dead faster, tougher and cleverer, runners, brutes and lurkers coming in, flanking and pathing round the cabins, the dead clawing, the bots putting them down and paid for it while holding round the lodge, the fallen coming back, few of the dead stuck; what is heard (groans, footfalls, snarls, last breaths, claws, a horn for each wave and a sign for each put down); the night ending, with no winner, when the whole squad is down; and the best night: people only, how it is ranked, kept |
+| `Slipstream --zombie-test` | Zombie mode without a window: Timberfall at night and its sky; the game master never picking it; a squad of 15 armed at the lodge and the pool of 48 dead; their looks (the same from the same seed, each kind its own run of them, clothes, lost limbs cutting only the joints below them); the waves' numbers; then a night played out by bots: the breather, five waves each bigger than the last and its dead faster, tougher and cleverer, runners, brutes and lurkers coming in, flanking and pathing round the cabins, the dead clawing, the bots putting them down and paid for it while holding round the lodge, the fallen coming back, few of the dead stuck; what is heard (groans, footfalls, snarls, last breaths, claws, a horn for each wave and a sign for each put down); what the radio says (the night falling, each wave and who is new in it, each put down, in order); the night ending, with no winner, when the whole squad is down; and the best night: people only, how it is ranked, kept |
 | `Slipstream --net-zombies` | Zombie mode online: a host, a joiner played by a bot brain, and a third who joins in the first breather, in one process over UDP on loopback (port 0) with 30 ms of delay and 5% loss each way, a squad of 15. Checks the same night (the squad, the pool of the dead, every one of their looks), the wave and its count, who of the dead is up and where, the claws, the one joining part way taking over one of the squad, the end reaching everyone, and nothing the host sends too big for one Wi-Fi frame |
 | `Slipstream --zombie-sound <dir> [--seconds n] [--map id] [--samples] [--levels]` | A zombie night's sound rendered offline where the player is, as the game plays it, to `<dir>/zombies.wav`, with how loud each second is and the count of each kind of sound. `--samples` writes each of zombie mode's sounds by itself to `<dir>/samples/`; `--levels` prints how loud each is at set distances beside gunfire and footsteps |
 | `Slipstream --zombie-shots <dir> [--seed n] [--looks]` | Zombie mode at night with the HUD (the breather, a wave coming, up close, between waves, a later wave, the end), then the dead in rows at night and in daylight, faces close up, a lost arm, and frame strips (`strip_*`) of each kind walking, a limp, a lost arm and a swipe; each look printed. `--looks` skips the match |

@@ -523,7 +523,7 @@ final class AudioSystem {
             let near = saturate(1 - length(pos - listener) / 2500)
             if near > 0 { play2D(buffers["megaboom"]!, volume: 0.75 * near) }
         case let .announce(line):
-            announce(line.rawValue)
+            announce(line.rawValue, lead: line.lead)
         case let .mechHit(damage, _):
             // A rattle of small arms, a clang (a round, a bolt), or a heavy blow (a rocket, a sword); the armour alarm is
             // a loop of its own (`setMechAmbience`).
@@ -834,11 +834,12 @@ final class AudioSystem {
     private var announcerDue: [(at: Double, buffer: AVAudioPCMBuffer)] = []
     private var announcerNode: AVAudioPlayerNode?
 
-    /// Says one of the announcer's lines (`Assets/audio/announcer/<name>.m4a`), after any she is still saying.
-    private func announce(_ name: String) {
+    /// Says one of the announcer's lines (`Assets/audio/announcer/<name>.m4a`), after any she is still saying, and no
+    /// sooner than `lead` seconds from now.
+    private func announce(_ name: String, lead: Double = 0) {
         guard running, !muted else { return }
         if offline {
-            announceOffline(name)
+            announceOffline(name, lead: lead)
             return
         }
         let player: AVAudioPlayer
@@ -852,7 +853,7 @@ final class AudioSystem {
             player = made
         }
         let now = ProcessInfo.processInfo.systemUptime
-        let start = Swift.max(now, announcerFreeAt + 0.3)
+        let start = Swift.max(now + lead, announcerFreeAt + 0.3)
         // Too many at once: one that would come this late is old news.
         guard start - now < AudioSystem.announcerStale else { return }
         announcerFreeAt = start + player.duration
@@ -869,7 +870,7 @@ final class AudioSystem {
         }
     }
 
-    private func announceOffline(_ name: String) {
+    private func announceOffline(_ name: String, lead: Double) {
         let buffer: AVAudioPCMBuffer
         if let known = announcerBuffers[name] {
             buffer = known
@@ -881,7 +882,7 @@ final class AudioSystem {
             announcerBuffers[name] = made
             buffer = made
         }
-        let start = Swift.max(clock, announcerFreeAt + 0.3)
+        let start = Swift.max(clock + lead, announcerFreeAt + 0.3)
         guard start - clock < AudioSystem.announcerStale else { return }
         announcerFreeAt = start + Double(buffer.frameLength) / buffer.format.sampleRate
         announcerDue.append((start, buffer))

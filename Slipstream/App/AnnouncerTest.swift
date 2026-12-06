@@ -118,5 +118,50 @@ enum AnnouncerTest {
             said([.youreOut], "the squad out")
             said([], "once")
         }
+
+        // Zombie mode: the night and its waves called by `zombieTell`, the rest by the watcher.
+        do {
+            let g = Game(map: GameMap(id: .timberfallNight))
+            g.setupRoyale(player: CharacterRoster.fallback, size: 4, players: 4, seed: 5, skill: 0.5)
+            if let r = g.royale, let z = r.zombies, let me = g.player {
+                var told: [AnnouncerLine] = []
+                g.onSound = { if case let .announce(line) = $0 { told.append(line) } }
+                func tells(_ expected: [AnnouncerLine], _ name: String) {
+                    g.zombieTell(z)
+                    check("announcer, zombies: " + name, told == expected, names(told))
+                    told.removeAll()
+                }
+                var w = AnnouncerWatch()
+                func said(_ expected: [AnnouncerLine], _ name: String) {
+                    let got = w.observe(g)
+                    check("announcer, zombies: " + name, got == expected, names(got))
+                }
+                said([], "no welcome aboard a ship, and none of the battle royale's")
+                tells([.nightFalls], "the night falling")
+                tells([], "once")
+                z.wave = 1
+                z.phase = .wave
+                tells([.waveComing], "a wave coming")
+                z.phase = .breather
+                tells([.waveCleared], "and put down")
+                for (wave, line) in [(3, AnnouncerLine.runners), (4, .brutes), (5, .lurkers), (6, .waveComing), (10, .bruteLeads)] {
+                    z.wave = wave
+                    z.phase = .wave
+                    tells([line], "wave \(wave): " + line.rawValue)
+                }
+                g.onSound = nil
+                let mates = g.soldiers.filter { $0.squad == me.squad && !$0.npc && $0 !== me }
+                for s in mates { s.alive = false }
+                said([.lastStanding], "the last of the squad standing in a wave")
+                said([], "once a wave")
+                mates.first?.alive = true
+                said([.mateBack], "a squadmate back at the lodge")
+                r.phase = .ended
+                said([.nightLost], "the night lost")
+                said([], "once")
+            } else {
+                check("announcer, zombies: a night is set up", false)
+            }
+        }
     }
 }

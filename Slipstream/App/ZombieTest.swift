@@ -117,8 +117,11 @@ enum ZombieTest {
         // What the night sounds like where the player is (`ZombieNoise.swift`).
         var heard: [String: Int] = [:]
         var mostArmed = 0
+        // What the radio says (`zombieTell`).
+        var radio: [AnnouncerLine] = []
         game.onSound = { e in
             switch e {
+            case let .announce(line): radio.append(line)
             case let .zombie(cry, _, _, _): heard["\(cry)", default: 0] += 1
             case .zombieStep: heard["step", default: 0] += 1
             case .zombieClaw: heard["claw", default: 0] += 1
@@ -188,6 +191,13 @@ enum ZombieTest {
               "\(z.statsGunDrops) guns from \(z.killed) put down, at most \(mostArmed) of the squad with one")
         check("a horn as each wave comes, and a sign each one is put down", heard["horn"] == z.wave && heard["cleared"] == wavesDone,
               "\(heard["horn"] ?? 0) horns in \(z.wave) waves, \(heard["cleared"] ?? 0) cleared of \(wavesDone)")
+        var called: [AnnouncerLine] = [.nightFalls]
+        for w in 1...Swift.max(1, z.wave) {
+            called.append(w == 3 ? .runners : w == 4 ? .brutes : w == 5 ? .lurkers : w % 5 == 0 ? .bruteLeads : .waveComing)
+            if w <= wavesDone { called.append(.waveCleared) }
+        }
+        check("the radio calls the night: the dark coming, each wave and who is new in it, each put down",
+              radio == called && z.wave >= 5, radio.map(\.rawValue).joined(separator: ", "))
         check("few of the dead get stuck for good", z.statsUnstuck <= z.killed / 5 + 2, "\(z.statsUnstuck) sent back to the pool of \(z.killed) put down")
 
         // The end: the squad falls. Disarmed and worn down, so the dead can finish the job.

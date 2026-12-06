@@ -1,0 +1,263 @@
+{
+ "name": "Gravel",
+ "brief": "A tough woman soldier in her thirties with a raspy, gritty, smoky voice, terse and world-weary, clipped and blunt, rough around the edges, speaking low over a squad radio. American accent.",
+ "style": "gritty",
+ "design_text": "Welcome to Mech Royale. Nineteen hexes. One city. Only one squad walks out of here alive. The walls are sealed, the rings are closing. Don't make me wait.",
+ "design_seed": 512,
+ "sets": {
+  "mech_royale": {
+   "n": 2,
+   "lines": [
+    {
+     "id": "welcome",
+     "cue": "low, intense",
+     "text": "Welcome to Mech Royale. Your hex is sealed. Survive it."
+    },
+    {
+     "id": "ring_closing",
+     "cue": "calm, urgent",
+     "text": "The ring is closing. Keep moving."
+    },
+    {
+     "id": "walls_down",
+     "cue": "intense, commanding",
+     "text": "The walls are down. Get to the next hex. Now."
+    },
+    {
+     "id": "walls_up",
+     "cue": "cold, menacing",
+     "text": "The walls are up. Anyone left behind belongs to the bombers."
+    },
+    {
+     "id": "hex_survived",
+     "cue": "quiet, approving",
+     "text": "Hex survived. Five thousand, well earned."
+    },
+    {
+     "id": "bombers",
+     "cue": "low, menacing whisper",
+     "text": "Bombers inbound."
+    },
+    {
+     "id": "final_three",
+     "cue": "intense, low",
+     "text": "Final three. One ring. Only one squad walks out."
+    },
+    {
+     "id": "victory",
+     "cue": "calm, proud",
+     "text": "Victory. You are the last squad standing."
+    }
+   ]
+  },
+  "matches": {
+   "n": 1,
+   "lines": [
+    {
+     "id": "charge_welcome",
+     "cue": "low, intense",
+     "text": "Charge. Plant it, or stop it. Nothing else matters."
+    },
+    {
+     "id": "round_start",
+     "cue": "clipped, commanding",
+     "text": "Round live. Move out."
+    },
+    {
+     "id": "round_won",
+     "cue": "short, satisfied",
+     "text": "Round won."
+    },
+    {
+     "id": "round_lost",
+     "cue": "flat, terse",
+     "text": "Round lost. Shake it off."
+    },
+    {
+     "id": "match_point_us",
+     "cue": "intense, low",
+     "text": "Match point. One more round."
+    },
+    {
+     "id": "match_point_them",
+     "cue": "urgent, low",
+     "text": "Their match point. Hold the line."
+    },
+    {
+     "id": "last_one",
+     "cue": "quiet, intense",
+     "text": "You're the last one. Make it count."
+    },
+    {
+     "id": "planted_attack",
+     "cue": "urgent, commanding",
+     "text": "Charge planted. Hold the site."
+    },
+    {
+     "id": "planted_defend",
+     "cue": "urgent, sharp",
+     "text": "Charge planted. Find it. Defuse it."
+    },
+    {
+     "id": "defused",
+     "cue": "clipped, relieved",
+     "text": "Charge defused."
+    },
+    {
+     "id": "match_won",
+     "cue": "proud, low",
+     "text": "Match won. Good work, soldier."
+    },
+    {
+     "id": "match_lost",
+     "cue": "tired, flat",
+     "text": "Match lost. We'll get them next time."
+    },
+    {
+     "id": "territory_welcome",
+     "cue": "low, intense",
+     "text": "Territory. Take the ground, and hold it."
+    },
+    {
+     "id": "area_taken",
+     "cue": "clipped, satisfied",
+     "text": "Area taken."
+    },
+    {
+     "id": "area_lost",
+     "cue": "urgent",
+     "text": "We lost an area. Take it back."
+    },
+    {
+     "id": "enemy_took",
+     "cue": "terse, warning",
+     "text": "Enemy took ground."
+    },
+    {
+     "id": "points_low_us",
+     "cue": "urgent, intense",
+     "text": "Our points are bleeding out. Take ground, now."
+    },
+    {
+     "id": "points_low_them",
+     "cue": "intense, eager",
+     "text": "They're almost out of points. Push."
+    },
+    {
+     "id": "royale_welcome",
+     "cue": "low, gritty",
+     "text": "Welcome to the drop. Pick your spot, and jump."
+    },
+    {
+     "id": "final_ring",
+     "cue": "low, menacing",
+     "text": "Final ring. Nowhere left to run."
+    },
+    {
+     "id": "ten_squads",
+     "cue": "terse",
+     "text": "Ten squads left."
+    },
+    {
+     "id": "five_squads",
+     "cue": "terse, intense",
+     "text": "Five squads left."
+    },
+    {
+     "id": "two_squads",
+     "cue": "intense, low",
+     "text": "Two squads left. Finish it."
+    },
+    {
+     "id": "ten_left",
+     "cue": "terse",
+     "text": "Ten left."
+    },
+    {
+     "id": "five_left",
+     "cue": "terse, intense",
+     "text": "Five left."
+    },
+    {
+     "id": "two_left",
+     "cue": "intense, low",
+     "text": "Two left. Finish it."
+    },
+    {
+     "id": "youre_out",
+     "cue": "flat, cold",
+     "text": "You're out."
+    },
+    {
+     "id": "victory_solo",
+     "cue": "calm, proud",
+     "text": "Victory. You're the last one standing."
+    },
+    {
+     "id": "back_in",
+     "cue": "gritty, low",
+     "text": "You're back in. Don't waste it."
+    },
+    {
+     "id": "mate_back",
+     "cue": "clipped",
+     "text": "Squadmate back in the fight."
+    }
+   ]
+  },
+  "zombies": {
+   "n": 5,
+   "lines": [
+    {
+     "id": "night_falls",
+     "cue": "low, tense",
+     "text": "Hold the lodge. Grab what you can. They come at full dark."
+    },
+    {
+     "id": "wave_coming",
+     "cue": "urgent, commanding",
+     "text": "Here they come. Weapons up."
+    },
+    {
+     "id": "wave_cleared",
+     "cue": "clipped, relieved",
+     "text": "Wave cleared. Restock while you can."
+    },
+    {
+     "id": "runners",
+     "cue": "urgent, warning",
+     "text": "Runners in this wave. They're fast."
+    },
+    {
+     "id": "brutes",
+     "cue": "low, warning",
+     "text": "Brutes in this wave. Keep your distance."
+    },
+    {
+     "id": "lurkers",
+     "cue": "quiet, warning",
+     "text": "Lurkers in this wave. Watch your flanks."
+    },
+    {
+     "id": "brute_leads",
+     "cue": "intense, urgent",
+     "text": "Brute leading them in. Focus fire."
+    },
+    {
+     "id": "last_standing",
+     "cue": "quiet, intense",
+     "text": "It's just you now. Survive the wave."
+    },
+    {
+     "id": "night_lost",
+     "cue": "tired, flat",
+     "text": "It's over. The dead took the night."
+    }
+   ],
+   "takes": {
+    "runners": 1,
+    "lurkers": 2
+   }
+  }
+ }
+}

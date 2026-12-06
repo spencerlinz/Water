@@ -19,6 +19,15 @@ enum AnnouncerLine: String, CaseIterable {
     case tenSquads = "ten_squads", fiveSquads = "five_squads", twoSquads = "two_squads"
     case tenLeft = "ten_left", fiveLeft = "five_left", twoLeft = "two_left"
     case youreOut = "youre_out", victorySolo = "victory_solo", backIn = "back_in", mateBack = "mate_back"
+    // Zombie mode: the night and its waves (`Game.zombieTell`), the last of the squad standing and the night lost
+    // (`AnnouncerWatch`). The fallen coming back share the battle royale's `backIn` and `mateBack`.
+    case nightFalls = "night_falls", waveComing = "wave_coming", waveCleared = "wave_cleared"
+    case runners, brutes, lurkers, bruteLeads = "brute_leads", lastStanding = "last_standing", nightLost = "night_lost"
+
+    /// Seconds left before she says it, for the sound it comes with to be heard first: a wave put down's two-note tone
+    /// (`ZombieAudio.waveClearedTone`), whose second note would land on her first word. A wave's horn swells up low,
+    /// under the radio's band, so she calls the wave over it at once.
+    var lead: Double { self == .waveCleared ? 0.6 : 0 }
 }
 
 /// What the announcer says outside Mech Royale's own moments (which `HexGame.hexAnnounce` calls as they happen): what
@@ -33,8 +42,9 @@ enum AnnouncerLine: String, CaseIterable {
 /// - Battle royale: the welcome aboard the ship, each ring closing and the final one, ten, five and two squads (or
 ///   players) left, the player's squad out, bought back (them or a squadmate), and the win. Mech Royale shares the
 ///   counts, the out, the buy-backs and the win.
-/// - Zombie mode: none of the battle royale's (no ship, ring or squads to count; the waves have their own horn): only
-///   the player the last of the squad on their feet in a wave, the fallen back at the lodge, and the night lost.
+/// - Zombie mode: none of the battle royale's (no ship, ring or squads to count); the night and each wave are called
+///   by `Game.zombieTell` as they come. Here: the player the last of the squad on their feet in a wave, the fallen
+///   back at the lodge, and the night lost.
 struct AnnouncerWatch {
     private var serial = -1
     private var mode = GameMode.charge
@@ -184,13 +194,13 @@ struct AnnouncerWatch {
             lastOneWave = -1
             nightOver = r.phase == .ended
             squadsLeft = r.squadsLeft
-            // Mech Royale says its own welcome.
-            if r.hexes == nil && r.phase == .dropship { said.append(.royaleWelcome) }
+            // Mech Royale says its own welcome, and zombie mode its night falling (`zombieTell`).
+            if r.hexes == nil && r.zombies == nil && r.phase == .dropship { said.append(.royaleWelcome) }
             return
         }
         if r.zombies != nil && r.phase == .ended && !nightOver {
             nightOver = true
-            said.append(.matchLost)
+            said.append(.nightLost)
         }
         guard r.phase != .ended else { return }
         // Zombie mode: the player the last of the squad on their feet in a wave, once a wave; and the fallen coming back.
@@ -198,7 +208,7 @@ struct AnnouncerWatch {
             let standing = mates.filter { $0.alive && !$0.kit.downed }
             if z.phase == .wave && mates.count > 1 && standing.count == 1 && standing[0] === me && lastOneWave != z.wave {
                 lastOneWave = z.wave
-                said.append(.lastOne)
+                said.append(.lastStanding)
             }
             // The fallen come back together after a wave: one line for all of them.
             let back = mates.filter { alive[$0.id] == false && $0.alive }

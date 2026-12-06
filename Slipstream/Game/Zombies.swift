@@ -667,29 +667,40 @@ extension Game {
         bannerColor = float4(0.75, 0.95, 0.6, 1)
     }
 
-    /// What the player is told as the night goes on: the start, each wave, each wave lived through.
+    /// What the player is told as the night goes on, on the notice and over the radio (the announcer's zombie lines,
+    /// with the wave's horn or after its cleared tone): the start, each wave and who is new in it, each wave lived
+    /// through. The last one standing, the fallen back and the night lost are `AnnouncerWatch`'s.
     func zombieTell(_ z: ZombieState) {
         guard z.wave != z.toldWave || z.phase != z.toldPhase else { return }
         defer {
             z.toldWave = z.wave
             z.toldPhase = z.phase
         }
+        var line: AnnouncerLine?
         switch z.phase {
         case .breather where z.wave == 0:
             royaleNotice = RoyaleNotice(title: "ZOMBIES", sub: "Hold the lodge. The dead come out of the trees at full dark: grab what you can first.")
+            line = .nightFalls
         case .breather:
             royaleNotice = RoyaleNotice(title: "WAVE \(z.wave) SURVIVED",
                                         sub: "+$\(Zombies.wavePay). The fallen are back at the lodge. \(Int(Zombies.breather)) seconds to restock.")
+            line = .waveCleared
         case .wave:
             let kinds = ZombieKind.allCases.filter { $0.firstWave == z.wave && $0 != .rotter }
-            let sub = kinds.isEmpty ? (z.wave >= 5 && z.wave % 5 == 0 ? "A brute leads them in." : "Faster, tougher and cleverer than the last.")
+            let leads = z.wave >= 5 && z.wave % 5 == 0
+            let sub = kinds.isEmpty ? (leads ? "A brute leads them in." : "Faster, tougher and cleverer than the last.")
                 : "\(kinds.map { $0.name + "s" }.joined(separator: " and ")) among them now."
-            // The radio says nothing here: her lines are the battle royale's (the drop, the ring, a hex survived). The
-            // wave's own horn and the cleared tone (`ZombieAudio.swift`) mark them, and `AnnouncerWatch` says what fits.
             royaleNotice = RoyaleNotice(title: "WAVE \(z.wave)", sub: sub)
+            switch kinds.first {
+            case .runner: line = .runners
+            case .brute: line = .brutes
+            case .lurker: line = .lurkers
+            default: line = leads ? .bruteLeads : .waveComing
+            }
         case .over:
             break
         }
+        if let line, player != nil { onSound?(.announce(line)) }
     }
 
     // MARK: the network

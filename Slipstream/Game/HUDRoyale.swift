@@ -122,7 +122,8 @@ extension HUD {
             drawAimedMate(ui, p)
             drawMoney(ui, p)
             if game.royaleCanBuy(p) && !showBuy && !inventoryOpen {
-                let text = "\(inputName(.buy))  BUY STATION"
+                // Use opens it too, and on a controller it's the only button that does.
+                let text = "\(inputName(.buy) == "-" ? inputName(.use) : inputName(.buy))  BUY STATION"
                 let w = ui.measure(text, size: 18) + 40
                 let cx = ui.size.x * 0.5, y = ui.size.y * 0.64
                 ui.rect(cx - w * 0.5, y, w, 32, dim)

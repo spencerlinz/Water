@@ -788,6 +788,12 @@ final class GameView: MTKView, MTKViewDelegate {
                 inventoryScreen.open(box: i)
                 return
             }
+            // At a buy station with nothing else to use: its shop (a controller has no Buy button of its own).
+            if game.hasInventory, let p = game.player, p.alive, !p.kit.downed, game.canBuy, game.royaleUseTarget(p) == nil,
+               game.reviveTarget(p) == nil, game.mechToBoard(p) == nil {
+                hud.showBuy = true
+                return
+            }
             usePressed = true
         // Not while they are still falling: whoever dies shooting is still clicking.
         case .fire: if !game.player.alive && !presenter.falling { presenter.spectateNext() }

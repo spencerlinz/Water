@@ -237,6 +237,12 @@ final class Presenter {
     private var kickTurn = Spring3()
     private var strafeRoll: Float = 0
     private var scopeFov: Float = 0
+    /// How far the view is brought in now against the player's own field of view: 1 at the hip, about 0.85 down iron
+    /// sights, 1/6 through a 6x scope. Aimed, a turn is slowed by just this much, so the picture moves as at the hip.
+    var viewZoom: Float {
+        guard scopeFov > 0 else { return 1 }
+        return Swift.min(1, tan(scopeFov * .pi / 360) / tan(fieldOfView * .pi / 360))
+    }
     /// The last first-person frame's gun (weapon space to world), arms (rig space to world) and joints, for checks.
     private(set) var viewModelHands: (gun: float4x4, rig: float4x4, joints: [float4x4])?
 

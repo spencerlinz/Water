@@ -2760,10 +2760,16 @@ final class GameView: MTKView, MTKViewDelegate {
     private func drawMainMenu(_ ui: UIBatch) {
         let W = ui.size.x, H = ui.size.y
         ui.rect(0, 0, W, H, float4(0.02, 0.03, 0.04, 0.42))
-        ui.text("STRIKE", W * 0.5, H * 0.14, size: 130, color: float4(1, 0.96, 0.9, 1), align: .center)
-        ui.text("ROUND-BASED TACTICAL SHOOTER", W * 0.5, H * 0.14 + 138, size: 20, color: float4(1, 0.78, 0.35, 1), align: .center)
         let bw: Float = 360, x = W * 0.5 - bw * 0.5
         var y = H * 0.44
+        if let logo = Icons.logo {
+            // The name with the mech behind it, its foot just above the buttons, clear of the panels in the corners.
+            let lw = Swift.min(800, W - 680), lh = lw / logo.aspect
+            ui.icon(logo.texture, W * 0.5 - lw * 0.5, y - 18 - lh, lw, lh)
+        } else {
+            ui.text("SLIPSTREAM", W * 0.5, H * 0.14, size: 130, color: float4(1, 0.96, 0.9, 1), align: .center)
+            ui.text("BATTLE ROYALE", W * 0.5, H * 0.14 + 138, size: 20, color: float4(1, 0.78, 0.35, 1), align: .center)
+        }
         if button(ui, "PLAY", x: x, y: y, w: bw, h: 62, selected: true, size: 34) { openSoloLobby() }
         y += 70
         if button(ui, "MULTIPLAYER", x: x, y: y, w: bw, h: 44, size: 20) { openMultiplayerMenu() }
@@ -7168,6 +7174,8 @@ extension GameView {
         idleMatch()
         presenter.showMenuCamera = true
         screen = .menu
+        shot("main_menu")
+        check("the main menu has the logo, made from the game's own pictures", Icons.logo != nil)
 
         // Between matches: both devices' settings to choose from.
         openSubmenu(.settings, from: .menu)

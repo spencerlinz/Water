@@ -21,12 +21,28 @@ final class Icons {
 
     static private(set) var shared: Icons?
 
+    /// The game's name with a mech behind it, for the main menu (`Tools/make_logo.swift`): nil if it isn't in the
+    /// assets, and the menu writes the name instead.
+    static private(set) var logo: Icon?
+
     private var icons: [String: Icon] = [:]
 
     /// Loads them, once (the shots make a renderer per run).
     static func load(device: MTLDevice) {
         guard shared == nil else { return }
         shared = Icons(device: device, directory: AssetPath.root.appendingPathComponent("icons"))
+        logo = picture(AssetPath.root.appendingPathComponent("logo/slipstream_logo.png"), device: device)
+    }
+
+    /// One picture on its own, with its mipmaps.
+    private static func picture(_ url: URL, device: MTLDevice) -> Icon? {
+        guard let tex = texture(url, device: device), let queue = device.makeCommandQueue(), let cb = queue.makeCommandBuffer(),
+              let blit = cb.makeBlitCommandEncoder() else { return nil }
+        blit.generateMipmaps(for: tex)
+        blit.endEncoding()
+        cb.commit()
+        cb.waitUntilCompleted()
+        return Icon(texture: tex, aspect: Float(tex.width) / Float(Swift.max(tex.height, 1)), tinted: false)
     }
 
     /// For the shots: the icons in another folder (a test set kept out of the game's assets).

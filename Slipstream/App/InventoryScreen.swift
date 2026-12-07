@@ -228,7 +228,8 @@ final class InventoryScreen {
     private func drawSlots(_ ui: UIBatch, _ p: Soldier, x: Float, y: Float, w: Float) {
         var y = y
         // The guns, each with the button that takes it in hand.
-        for (title, kind, slot, key) in [("PRIMARY", p.primary, 0, hud.inputName(.primary)), ("SECONDARY", p.hasSidearm ? p.sidearm : nil, 1, hud.inputName(.sidearm))] {
+        // The weapon's input goes between them (`GameAction.swap`).
+        for (title, kind, slot, key) in [("PRIMARY", p.primary, 0, "-"), ("SECONDARY", p.hasSidearm ? p.sidearm : nil, 1, "-")] {
             let h: Float = 92
             ui.rect(x, y, w, h, panel)
             ui.rect(x, y, 4, h, kind == nil ? faint(0.2) : gold)
@@ -253,8 +254,8 @@ final class InventoryScreen {
         let eh: Float = 124
         ui.rect(x, y, w, eh, panel)
         ui.rect(x, y, 4, eh, p.explosive?.color ?? faint(0.2))
-        let ek = hud.inputName(.explosive)
-        header(ui, "EXPLOSIVE", ek == "-" ? "" : "\(ek)  tap: use   hold: wheel", x: x, y: y, w: w)
+        let ek = hud.inputName(.grenade)
+        header(ui, "EXPLOSIVE", ek == "-" ? "" : "\(ek)  tap: throw   hold: choose", x: x, y: y, w: w)
         if let e = p.explosive {
             ui.text(e.name, x + 14, y + 28, size: 20, color: e.color)
             if let it = e.item { ui.text("x\(p.kit.bag.count(it))", x + w - 14, y + 30, size: 18, color: faint(0.8), align: .right) }
@@ -293,8 +294,8 @@ final class InventoryScreen {
         let heal = p.heal
         let healCol: (Consumable) -> float4 = { $0.heals > 0 ? float4(0.45, 1, 0.5, 1) : float4(0.4, 0.7, 1, 1) }
         ui.rect(x, y, 4, hh, healCol(heal))
-        let hu = hud.inputName(.healUse), hc = hud.inputName(.healCycle)
-        header(ui, "HEALING", [hu == "-" ? "" : "\(hu)  use", hc == "-" ? "" : "\(hc)  next"].filter { !$0.isEmpty }.joined(separator: "   "), x: x, y: y, w: w)
+        let hu = hud.inputName(.healUse)
+        header(ui, "HEALING", hu == "-" ? "" : "\(hu)  tap: use   hold: choose", x: x, y: y, w: w)
         ui.text(heal.name.uppercased(), x + 14, y + 28, size: 20, color: healCol(heal))
         ui.text("x\(p.kit.bag.count(heal.item))", x + w - 14, y + 30, size: 18, color: faint(0.8), align: .right)
         let hw = (w - 28 - 3 * 6) / 4

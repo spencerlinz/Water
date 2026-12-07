@@ -122,8 +122,8 @@ extension HUD {
             drawAimedMate(ui, p)
             drawMoney(ui, p)
             if game.royaleCanBuy(p) && !showBuy && !inventoryOpen {
-                // Use opens it too, and on a controller it's the only button that does.
-                let text = "\(inputName(.buy) == "-" ? inputName(.use) : inputName(.buy))  BUY STATION"
+                // Use opens it (Reload's input).
+                let text = "\(inputName(.use))  BUY STATION"
                 let w = ui.measure(text, size: 18) + 40
                 let cx = ui.size.x * 0.5, y = ui.size.y * 0.64
                 ui.rect(cx - w * 0.5, y, w, 32, dim)
@@ -132,7 +132,7 @@ extension HUD {
             } else if p.kit.mobileStation && p.explosive == .station && !showBuy && !inventoryOpen && !p.kit.downed && game.mech(piloting: p) == nil {
                 // A mobile station in the explosive slot: where it would go now, or that there's no room for it here.
                 let ok = game.plantSpot(for: p) != nil
-                let key = inputName(.explosive) == "-" ? inputName(.buy) : inputName(.explosive)
+                let key = inputName(.grenade)
                 let text = ok ? "\(key)  PLANT MOBILE STATION" : "MOBILE STATION  -  FIND LEVEL OPEN GROUND TO PLANT IT"
                 let w = ui.measure(text, size: ok ? 18 : 15) + 40
                 let cx = ui.size.x * 0.5, y = ui.size.y * 0.64
@@ -557,11 +557,10 @@ extension HUD {
         ui.text(locked ? "LOCKED  \(d) M" : "LOCKING", cx, cy + r + 14, size: 16, color: color, align: .center)
     }
 
-    /// Use shares Reload's button (a controller, Apex's way: `ControlSettings.reloadUses`). In a mech, then, holding it
-    /// climbs out (drop's hold, there being nothing to drop), and the sword is on the knife's button.
-    private var useShared: Bool { inputName(.use) == inputName(.reload) }
-    private var climbOutKey: String { useShared ? inputName(.drop) : inputName(.use) }
-    private var swordKey: String { useShared ? inputName(.melee) : inputName(.drop) }
+    /// Use rides on Reload's input (Apex's way). In a mech, then, holding it climbs out (drop's hold, there being
+    /// nothing to drop), and the sword is on the knife's quick strike.
+    private var climbOutKey: String { inputName(.drop) }
+    private var swordKey: String { inputName(.melee) }
 
     /// Beside a mech that is theirs to take: how to get in. Or theirs on its way down.
     private func drawMechPrompt(_ ui: UIBatch, _ p: Soldier) -> Bool {

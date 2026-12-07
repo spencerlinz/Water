@@ -206,7 +206,7 @@ final class HUD {
         game.ageMoneyToasts(dt: dt)
         let p = game.player!
         if game.mode == .territory && p.flashbangs > flashbangsHeld {
-            careerBanner = ("FLASHBANG EARNED", "\(Game.streakForFlash) kills without dying. \(inputName(.flashSlot)) to take it in hand, then fire.", 0)
+            careerBanner = ("FLASHBANG EARNED", "\(Game.streakForFlash) kills without dying. Hold \(inputName(.grenade)) to choose it; tap to throw.", 0)
         }
         flashbangsHeld = p.flashbangs
         deadFor = p.alive ? 0 : deadFor + dt
@@ -341,8 +341,8 @@ final class HUD {
         if spectate.mode == .firstPerson, let s = spectate.subject, !(s.scoped && game.mech(piloting: s)?.isSylvara == true) {
             drawAim(ui, for: s)
         }
-        // The knife's key (V) changes the view too, as V always did: it is the one shown, the view's own key if it has none.
-        let viewKey = inputName(.melee) == "-" ? inputName(.spectateView) : inputName(.melee)
+        // The knife's quick strike changes the view, dead.
+        let viewKey = inputName(.melee)
         let change = "\(viewKey): \(spectate.next.title.lowercased())"
         // Through someone's eyes, a neighbour's view can look much the same: say clearly that it changed.
         if spectate.subject !== cueSubject {
@@ -1074,14 +1074,16 @@ final class HUD {
         if game.grenadeThreat(to: p) != nil {
             ui.text("GRENADE!", ui.size.x * 0.5, ui.size.y * 0.4, size: 26, color: float4(1, 0.55, 0.2, 1), align: .center)
         }
-        // What they carry, each with the key that takes it in hand: the one in hand brightest.
-        // In the keys' order, top down: the knife, the main gun, the sidearm, a frag, a flashbang, a smoke, then the launcher.
+        // What they carry, the one in hand brightest: the gun not in hand with the weapon's input, the knife and the
+        // launcher with its double tap and hold, and the grenade the grenade's input throws with that.
+        let other = inputName(.swap)
+        let thrown = p.explosive
         var carried: [(key: String, name: String, held: Int)] = [(inputName(.knife), Knife.name, 4)]
-        if let prim = p.primary { carried.append((inputName(.primary), WeaponDef.def(prim).name, 0)) }
-        if p.hasSidearm { carried.append((inputName(.sidearm), WeaponDef.def(p.sidearm).name, 1)) }
-        if p.grenades > 0 { carried.append((inputName(.fragSlot), "FRAG x\(p.grenades)", 2)) }
-        if p.flashbangs > 0 { carried.append((inputName(.flashSlot), "FLASH x\(p.flashbangs)", 3)) }
-        if p.smokes > 0 { carried.append((inputName(.smokeSlot), "SMOKE x\(p.smokes)", 6)) }
+        if let prim = p.primary { carried.append((p.holding == 0 ? "-" : other, WeaponDef.def(prim).name, 0)) }
+        if p.hasSidearm { carried.append((p.holding == 1 ? "-" : other, WeaponDef.def(p.sidearm).name, 1)) }
+        if p.grenades > 0 { carried.append((thrown == .frag ? inputName(.grenade) : "-", "FRAG x\(p.grenades)", 2)) }
+        if p.flashbangs > 0 { carried.append((thrown == .flash ? inputName(.grenade) : "-", "FLASH x\(p.flashbangs)", 3)) }
+        if p.smokes > 0 { carried.append((thrown == .smoke ? inputName(.grenade) : "-", "SMOKE x\(p.smokes)", 6)) }
         if let l = p.launcher { carried.append((launcherKey, WeaponDef.def(l).name, 5)) }
         // Under the knife's line saying how to get a gun, when that is all there is.
         var iy = y - 28 - (p.knifeInHand ? 24 : 0)
@@ -1091,19 +1093,15 @@ final class HUD {
             iy -= 22
         }
         if p.hasBomb {
-            // In the inventory until it's wanted: its key there (on a controller, the inventory's button).
-            let own = inputName(.charge)
-            let key = own == "-" ? inputName(.inventory) : own
+            // In the inventory until it's wanted: the inventory's input.
+            let key = inputName(.inventory)
             ui.text("\(key)  THE CHARGE", W - 28, iy, size: 16, color: float4(1, 0.7, 0.2, p.chargeInHand ? 1 : 0.85), align: .right)
         }
     }
 
     /// Only the knife: its name and picture where the gun's rounds would be, and how to get a gun.
-    /// The launcher's key: its own, or on a controller, which has no button for it, the main gun's pressed again.
-    var launcherKey: String {
-        let own = inputName(.launcher)
-        return own == "-" ? "\(inputName(.primary)) x2" : own
-    }
+    /// The launcher's input: the weapon's, held.
+    var launcherKey: String { inputName(.launcher) }
 
     func drawKnifeOnly(_ ui: UIBatch, x: Float, y: Float, w: Float) {
         ui.text(Knife.name, x + 12, y + 15, size: 18, color: float4(1, 1, 1, 0.75))
@@ -1113,9 +1111,7 @@ final class HUD {
         let how: String
         let p = game.player!
         if !p.knifeOnly {
-            let keys = [p.hasPrimary ? inputName(.primary) : nil, p.hasSidearm ? inputName(.sidearm) : nil, p.hasLauncher ? launcherKey : nil]
-                .compactMap { $0 }.joined(separator: " or ")
-            how = "\(inputName(.fire)) to cut.  \(keys) for a gun"
+            how = "\(inputName(.fire)) to cut.  \(inputName(.swap)) for a gun"
         } else {
             switch game.mode {
             case .charge: how = "\(inputName(.fire)) to cut.  Buy a pistol with \(inputName(.buy))"

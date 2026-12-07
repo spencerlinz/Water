@@ -125,7 +125,7 @@ final class BuyCenter {
                 BuyRow(code: 5, title: "KEVLAR + HELMET", note: "Takes roughly half the damage.", price: Game.armorPrice,
                        status: p.armor >= 100 ? "OWNED" : nil, enabled: p.armor < 100 && p.money >= Game.armorPrice),
                 gun(6, .machineGun, "50-round belt. Slow to walk with and to reload."),
-                BuyRow(code: 7, title: "FRAG GRENADE", note: "Carry \(Game.maxGrenades). \(hud.inputName(.fragSlot)), then fire to throw.",
+                BuyRow(code: 7, title: "FRAG GRENADE", note: "Carry \(Game.maxGrenades). \(hud.inputName(.grenade)) throws one; hold it to choose.",
                        price: Game.grenadePrice, status: p.grenades >= Game.maxGrenades ? "FULL" : nil,
                        enabled: p.grenades < Game.maxGrenades && p.money >= Game.grenadePrice, gun: .frag),
                 BuyRow(code: 8, title: "FLASHBANG", note: "Carry 1. Blinds all who see it go off.", price: Game.flashPrice,
@@ -134,7 +134,7 @@ final class BuyCenter {
                 // Last, on 0, so that the keys people know stay where they were.
                 gun(10, .pistol, "Sidearm. 12 rounds, quick and steady. Without a gun you have only the knife."),
                 gun(11, .fifty, "One hit kills. 12 rounds, all it will ever have: none sold. Loads one at a time."),
-                BuyRow(code: Game.smokeBuyCode, title: "SMOKE GRENADE", note: "Carry \(Game.maxSmokes). A cloud nobody sees through, but a digital sight does. \(hud.inputName(.smokeSlot)), then fire.",
+                BuyRow(code: Game.smokeBuyCode, title: "SMOKE GRENADE", note: "Carry \(Game.maxSmokes). A cloud nobody sees through, but a digital sight does. Hold \(hud.inputName(.grenade)) to choose it.",
                        price: Game.smokePrice, status: p.smokes >= Game.maxSmokes ? "FULL" : nil,
                        enabled: p.smokes < Game.maxSmokes && p.money >= Game.smokePrice),
             ]
@@ -279,9 +279,9 @@ final class BuyCenter {
 
     // MARK: input
 
-    /// A key while it is open. Numbers buy from the supplies, Tab turns the page.
-    func key(_ code: Int) {
-        if code == kVK_Tab {
+    /// A key while it is open. Numbers buy from the supplies; the weapon's key turns the page, as Y does on a controller.
+    func key(_ code: Int, action: GameAction?) {
+        if action == .swap {
             switchBuyTab()
             return
         }
@@ -422,7 +422,7 @@ final class BuyCenter {
             ui.text(state.notice, W * 0.5, H - 92, size: 19, color: float4(1, 0.5, 0.42, a), align: .center)
         }
         let keys = usingController ? "D-pad to move, A to choose, bumpers to turn the page, B to close"
-            : "Click to choose.  \(buyRows().count > 9 ? "1-9 and 0" : "1-\(buyRows().count)") buy supplies.  Tab turns the page.  \(hud.inputName(.buy)) or Esc closes."
+            : "Click to choose.  \(buyRows().count > 9 ? "1-9 and 0" : "1-\(buyRows().count)") buy supplies.  \(hud.inputName(.swap)) turns the page.  \(hud.inputName(.buy)) or Esc closes."
         ui.text(keys, W * 0.5, H - 40, size: 14, color: float4(1, 1, 1, 0.5), align: .center)
     }
 

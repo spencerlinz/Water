@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import Foundation
 import simd
 
@@ -78,24 +79,21 @@ final class TeamInventory {
 
     // MARK: input
 
-    /// A key while it is open (Esc is the caller's): the inventory's key closes it, a slot's key takes that.
+    /// A key while it is open (Esc is the caller's): the inventory's key closes it, a number takes that card, and the
+    /// arrows and the movement keys go along the row.
     func key(_ code: Int, action: GameAction?) {
-        let slot: Int?
-        switch action {
-        case .inventory?, .buy?:
+        if action == .inventory {
             close()
             return
-        case .primary?: slot = 0
-        case .sidearm?: slot = 1
-        case .knife?: slot = 4
-        case .launcher?: slot = 5
-        case .fragSlot?: slot = 2
-        case .flashSlot?: slot = 3
-        case .smokeSlot?: slot = 6
-        case .charge?: slot = 7
-        default: slot = nil
         }
-        if let s = slot, cards.contains(where: { $0.slot == s }) { choose(s) }
+        let numbers = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
+        if let n = numbers.firstIndex(of: code), n < cards.count {
+            choose(cards[n].slot)
+            return
+        }
+        if code == kVK_LeftArrow || action == .left { step(-1) }
+        if code == kVK_RightArrow || action == .right { step(1) }
+        if code == kVK_Return || code == kVK_Space { activate = true }
     }
 
     /// A controller button while it is open: the d-pad (or the left stick) along the row, A takes, B or the inventory's
@@ -144,7 +142,7 @@ final class TeamInventory {
         let x0 = (W - rowW) * 0.5, y0 = H * 0.5 - ch * 0.5
         ui.rect(0, y0 - 92, W, ch + 170, float4(0.015, 0.02, 0.028, 0.86))
         ui.text("INVENTORY", W * 0.5, y0 - 70, size: 30, align: .center)
-        let hint = usingController ? "A  TAKE IN HAND     B  CLOSE" : "CLICK TO TAKE IN HAND     ESC  CLOSE"
+        let hint = usingController ? "A  TAKE IN HAND     B  CLOSE" : "CLICK OR 1-\(cards.count) TO TAKE IN HAND     ESC  CLOSE"
         ui.text(hint, W * 0.5, y0 - 30, size: 14, color: float4(1, 1, 1, 0.55), align: .center)
         var chosen: Int?
         for (i, c) in cards.enumerated() {

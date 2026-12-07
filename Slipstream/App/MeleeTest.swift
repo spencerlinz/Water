@@ -46,8 +46,8 @@ enum MeleeTest {
             old.pad["spectateView"] = InputCode.pad(.leftBumper)
             old.bringUpToDate()
             old.addMissingDefaults()
-            check("controls saved before the knife: V and LB go to it (and still change the spectate view while dead), the view gets N; LB later to R3",
-                  old.keyboardCode(.melee) == kVK_ANSI_V && old.padCode(.melee) == InputCode.pad(.rightStick) && old.keyboardCode(.spectateView) == kVK_ANSI_N
+            check("controls saved before the knife: V and LB go to it (which changes the spectate view while dead); LB later to R3",
+                  old.keyboardCode(.melee) == kVK_ANSI_V && old.padCode(.melee) == InputCode.pad(.rightStick) && old.keyboard["spectateView"] == nil
                   && old.layout == ControlSettings.currentLayout)
             var mine = ControlSettings()
             mine.layout = 2
@@ -56,7 +56,8 @@ enum MeleeTest {
             mine.keyboard["reload"] = kVK_ANSI_V
             mine.bringUpToDate()
             mine.addMissingDefaults()
-            check("but keys the player chose are left alone", mine.keyboardCode(.spectateView) == kVK_ANSI_N && mine.keyboardCode(.reload) == kVK_ANSI_V && mine.keyboardCode(.melee) == -1)
+            check("but keys the player chose are left alone (the knife takes a spare one)", mine.keyboardCode(.reload) == kVK_ANSI_V && mine.keyboardCode(.melee) >= 0
+                  && mine.keyboardCode(.melee) != kVK_ANSI_V)
             check("every action has a keyboard input", GameAction.allCases.allSatisfy { fresh.keyboardCode($0) >= 0 })
         }
 

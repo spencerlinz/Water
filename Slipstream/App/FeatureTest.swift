@@ -285,7 +285,7 @@ enum FeatureTest {
         var controls = ControlSettings()
         check("the scope is on F by default", controls.keyboardCode(.scope) == 3 && InputCode.label(controls.keyboardCode(.scope)) == "F")
         check("mouse buttons have names", InputCode.label(InputCode.mouse(1)) == "Right click")
-        check("every action has a keyboard input", GameAction.allCases.allSatisfy { controls.keyboardCode($0) >= 0 })
+        check("every action has a keyboard input (its row's, held or tapped twice for some)", GameAction.allCases.allSatisfy { controls.keyboardCode($0) >= 0 })
         controls.bind(.scope, to: InputCode.mouse(1))
         check("scope can move to right click", controls.action(for: InputCode.mouse(1)) == .scope && controls.action(for: 3) == nil)
         let reloadKey = controls.keyboardCode(.reload)
@@ -1478,12 +1478,20 @@ enum FeatureTest {
         rebound.keyboard["melee"] = nil
         rebound.keyboard["reload"] = ControlSettings.defaultKeyboard["melee"]
         rebound.addMissingDefaults()
-        check("but never take a key the player has used", rebound.keyboardCode(.melee) == -1 && rebound.keyboardCode(.reload) == ControlSettings.defaultKeyboard["melee"])
-        // The number keys: 1 the knife, 2 the main gun, 3 the sidearm, 4 a frag, 5 a flashbang.
+        check("but never take a key the player has used: a spare one instead", rebound.keyboardCode(.melee) >= 0
+              && rebound.keyboardCode(.melee) != ControlSettings.defaultKeyboard["melee"] && rebound.keyboardCode(.reload) == ControlSettings.defaultKeyboard["melee"])
+        // One key a row: Q the weapon (twice the knife, held the launcher), R reload and use (held, drop), Tab the
+        // inventory (held, the scoreboard).
         let fresh = ControlSettings()
-        check("1 is the knife, 2 the gun, 3 the pistol, 4 the frag and 5 the flashbang", fresh.keyboardCode(.knife) == kVK_ANSI_1
-              && fresh.keyboardCode(.primary) == kVK_ANSI_2 && fresh.keyboardCode(.sidearm) == kVK_ANSI_3 && fresh.keyboardCode(.fragSlot) == kVK_ANSI_4
-              && fresh.keyboardCode(.flashSlot) == kVK_ANSI_5 && fresh.keyboardCode(.swap) == kVK_ANSI_Q)
+        check("Q switches weapon, twice the knife, held the launcher; R reloads and uses, held drops; Tab the inventory, held the scores",
+              fresh.keyboardCode(.swap) == kVK_ANSI_Q && fresh.keyboardCode(.knife) == InputCode.keyDouble(kVK_ANSI_Q)
+              && fresh.keyboardCode(.launcher) == InputCode.keyHold(kVK_ANSI_Q) && fresh.keyboardCode(.use) == kVK_ANSI_R
+              && fresh.keyboardCode(.drop) == InputCode.keyHold(kVK_ANSI_R) && fresh.keyboardCode(.inventory) == kVK_Tab
+              && fresh.keyboardCode(.scores) == InputCode.keyHold(kVK_Tab) && fresh.keyboardCode(.buy) == kVK_Tab
+              && fresh.action(for: InputCode.keyHold(kVK_ANSI_Q)) == .launcher && fresh.action(for: InputCode.keyDouble(kVK_ANSI_Q)) == .knife
+              && fresh.action(for: InputCode.keyHold(kVK_ANSI_G)) == nil)
+        check("the prompts name them so", InputCode.label(fresh.keyboardCode(.knife)) == "Double-tap Q" && InputCode.label(fresh.keyboardCode(.drop)) == "Hold R")
+        check("only rows are bound: nothing on the number keys", !fresh.keyboard.values.contains(kVK_ANSI_1) && fresh.keyboard.count == GameAction.rows.count)
         var layout3 = ControlSettings()
         layout3.layout = 3
         layout3.keyboard["knife"] = nil
@@ -1493,7 +1501,7 @@ enum FeatureTest {
         layout3.keyboard["flashSlot"] = kVK_ANSI_4
         layout3.bringUpToDate()
         layout3.addMissingDefaults()
-        check("controls saved with 1 the pistol take the knife on 1, the rest along one", layout3.keyboard == fresh.keyboard && layout3.layout == ControlSettings.currentLayout)
+        check("controls saved with 1 the pistol come up to today's", layout3.keyboard == fresh.keyboard && layout3.layout == ControlSettings.currentLayout)
         var asItWas = ControlSettings()
         asItWas.layout = nil
         // (Saved before the knife had a key of its own.)
@@ -1507,10 +1515,10 @@ enum FeatureTest {
         check("controls saved with the old order take the new one", asItWas.keyboard == fresh.keyboard && asItWas.layout == ControlSettings.currentLayout)
         var theirOwn = ControlSettings()
         theirOwn.layout = nil
-        theirOwn.keyboard["primary"] = kVK_ANSI_5
-        theirOwn.keyboard["sidearm"] = kVK_ANSI_2
+        theirOwn.keyboard["reload"] = kVK_ANSI_5
+        theirOwn.keyboard["swap"] = kVK_ANSI_2
         theirOwn.bringUpToDate()
-        check("but keys the player chose are left alone", theirOwn.keyboardCode(.primary) == kVK_ANSI_5 && theirOwn.keyboardCode(.sidearm) == kVK_ANSI_2)
+        check("but keys the player chose are left alone", theirOwn.keyboardCode(.reload) == kVK_ANSI_5 && theirOwn.keyboardCode(.swap) == kVK_ANSI_2)
 
         // Bot aim up close ------------------------------------------------------------------------
         if let d = Headless.makeDuel(renderer: renderer) {

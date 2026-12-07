@@ -186,6 +186,12 @@ final class GameView: MTKView, MTKViewDelegate {
     /// `ControllerHolds.doubleTap`, its double tap fires instead (`InputCode.padDouble`).
     private var padClock: Float = 0
     private var padLastTap: [PadButton: Float] = [:]
+    /// The same for keys and mouse buttons whose row does something else held or tapped twice (`GameAction.whenHeld`,
+    /// `whenTwice`): how long each has been down, whether its hold has fired, and when its tap last fired.
+    private var keyClock: Float = 0
+    private var keyHeldFor: [Int: Float] = [:]
+    private var keyHoldFired = Set<Int>()
+    private var keyLastTap: [Int: Float] = [:]
     /// For rumble: the player's health last frame, and how long since the last shot's buzz.
     private var rumbleHealth: Float?
     private var padState = PadState()
@@ -272,7 +278,7 @@ final class GameView: MTKView, MTKViewDelegate {
     }()
     /// The heal button: a tap heals, held its wheel (`HealInput`).
     private let healInput = HealInput()
-    /// The input that started a Use on Reload's button (`ControlSettings.reloadUses`), while it stays down.
+    /// The input that started a Use on Reload's (`GameAction.use`), while it stays down.
     private var useVia: Int?
     /// Sprint pressed while aimed: the sights came down for it, and toggled sprint stays on through that.
     private var sprintDropsAim = false
@@ -355,6 +361,9 @@ final class GameView: MTKView, MTKViewDelegate {
         padHeldFor.removeAll()
         padHoldFired.removeAll()
         padLastTap.removeAll()
+        keyHeldFor.removeAll()
+        keyHoldFired.removeAll()
+        keyLastTap.removeAll()
         mouseDelta = .zero
         padLost = pad && !controller.connected
         if padLost {
@@ -466,9 +475,7 @@ final class GameView: MTKView, MTKViewDelegate {
         hud.inputName = { [unowned self] action in
             let pad = self.padPlays
             func code(_ a: GameAction) -> Int { pad ? self.controls.padCode(a) : self.controls.keyboardCode(a) }
-            // Use on Reload's button where it has none of its own (Apex's way); in a team match Buy on the inventory's.
-            if action == .use && code(.use) < 0 { return InputCode.label(code(.reload)) }
-            if action == .buy && code(.buy) < 0 && !self.game.hasInventory { return InputCode.label(code(.inventory)) }
+            // Use rides on Reload's input, Buy on the inventory's, and so on (`GameAction.fold`).
             return InputCode.label(code(action))
         }
         hud.usingController = { [unowned self] in self.padPlays }
@@ -597,7 +604,7 @@ final class GameView: MTKView, MTKViewDelegate {
         } else if code == kVK_ANSI_RightBracket && controls.action(for: code) == nil {
             setSensitivity(sensitivity + (sensitivity < 0.001 - 1e-6 ? 0.0001 : 0.0002))
         } else {
-            inputPressed(code)
+            keyPressed(code)
         }
     }
 
@@ -729,22 +736,17 @@ final class GameView: MTKView, MTKViewDelegate {
             return
         }
         if inventoryScreen.isOpen {
-            if action == .buy {
-                inventoryScreen.close()
-            } else {
-                inventoryScreen.key(Int(code), action: action)
-                return
-            }
+            inventoryScreen.key(Int(code), action: action)
+            return
         }
         if teamInventory.isOpen {
             teamInventory.key(Int(code), action: action)
             return
         }
-        if action == .buy || action == .inventory {
-            // Away from a station with a mobile one folded: Buy plants it (`Game.plantStation`).
-            if !game.canBuy && !hud.showBuy && game.plantFromBuyKey() { return }
-            // A team match with nothing to buy now: the inventory, to take something in hand from (the charge, say).
-            if action == .inventory && !game.canBuy && !hud.showBuy, let p = game.player, teamInventory.canOpen(p) {
+        // A team match: Buy while there is buying to do (or it's open), else the inventory, to take something in hand from
+        // (the charge, say).
+        if action == .inventory {
+            if !game.canBuy && !hud.showBuy, let p = game.player, teamInventory.canOpen(p) {
                 explosiveInput.reset()
                 healInput.reset()
                 teamInventory.open()
@@ -760,7 +762,7 @@ final class GameView: MTKView, MTKViewDelegate {
             return
         }
         if hud.showBuy {
-            buyCenter.key(Int(code))
+            buyCenter.key(Int(code), action: action)
             return
         }
         if game.isRoyale, let n = [kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8].firstIndex(of: Int(code)) {
@@ -772,94 +774,44 @@ final class GameView: MTKView, MTKViewDelegate {
             }
             return
         }
-        // The healing slot: the next heal carried put in it. Its own button (a tap heals, held its wheel) is read each
-        // frame, for its hold (`stepHeal`).
-        if action == .healUse { return }
-        if action == .healCycle {
-            guard game.hasInventory, let p = game.player, p.alive else { return }
-            p.healPick = p.nextHeal
-            sendPicks()
-            return
-        }
-        // The explosive slot is read each frame, for its hold (`stepExplosive`).
-        if action == .explosive { return }
-        // Flying SYLVARA: swap (Q, Y) and the knife (LB) roll it to the left, Use (E, RB) to the right. Up there there is
-        // nothing to swap, cut or climb out of.
+        // Flying SYLVARA: the weapon and the knife roll it to the left, Reload's input (Use's) to the right. Up there
+        // there is nothing to swap, cut or climb out of. On a controller the bumpers roll: the grenade's (LB) left, the
+        // ping's (RB) right.
         if game.player.alive, let m = game.mech(piloting: game.player), m.isSylvara, m.aloft {
             switch action {
             case .swap, .melee: rollRequest = -1; return
-            case .use: rollRequest = 1; return
-            // Use on Reload's button: that rolls right too.
-            case .reload where controls.reloadUses(pad: InputCode.isPad(code)): rollRequest = 1; return
-            // On a controller the bumpers roll: the grenade's (LB) left, the ping's (RB) right.
+            case .reload: rollRequest = 1; return
             case .grenade where InputCode.isPad(code): rollRequest = -1; return
             case .ping where InputCode.isPad(code): rollRequest = 1; return
             default: break
             }
         }
+        // The heal's, the grenade's and the ping's inputs are read each frame, for their wheels (`stepHeal`,
+        // `stepExplosive`, `stepPing`).
+        if action == .healUse || action == .grenade { return }
         switch action {
-        // Use has no input of its own here: with something in front of them to use, the reload key uses it instead.
-        // (The controller's press is decided in `padPressed`, before its hold.)
-        case .reload:
-            if !InputCode.isPad(code), controls.reloadUses(pad: false), game.hasUseTarget(game.player) {
-                useVia = code
-                useNow()
-            } else {
-                reloadPressed = true
-            }
-        // Charge mode: the charge taken in hand (pressed again, put away).
-        case .charge:
-            let p = game.player!
-            if p.hasBomb { slotRequest = p.holding == 7 ? p.swapTarget(before: heldBefore) : 7 }
-        // On a controller the main gun's button, pressed with it in hand, takes the launcher, and from the launcher the
-        // main gun again (there is no button to spare for it).
-        case .primary:
-            let p = game.player!
-            if InputCode.isPad(code) && p.hasLauncher && (p.holding == 0 || !p.hasPrimary) {
-                slotRequest = 5
-            } else {
-                slotRequest = 0
-            }
+        // Reload's input uses what's in front of them instead, when there is something (decided on the press, before its
+        // hold: `useOrWait`).
+        case .reload: reloadPressed = true
+        // The knife and the launcher come with the weapon's input, tapped twice and held.
         case .launcher: slotRequest = 5
-        case .sidearm: slotRequest = 1
-        // The frag's key pressed with a frag already in hand, or none carried, takes a smoke: in a royale, where 5-8 are the
-        // heals, that is the key for it.
-        case .fragSlot:
-            let p = game.player!
-            slotRequest = p.smokes > 0 && (p.grenadeInHand == 1 || p.grenades == 0) ? 6 : 2
-        case .flashSlot: slotRequest = 3
-        case .smokeSlot: slotRequest = 6
         case .knife: slotRequest = 4
         // In the anti-mech suit there is nothing to swap to: the key draws the katana, or puts it away.
         case .swap:
-            if game.player.kit.suit { katanaPressed = true } else { slotRequest = game.player.swapTarget(before: heldBefore) }
+            if game.player.kit.suit { katanaPressed = true } else { slotRequest = game.player.switchTarget }
         case .scope:
             sprintDropsAim = false
             if game.player.alive { scopePressed = true } else if !presenter.falling { presenter.spectateNext(-1) }
-        // In a mech (where nothing is dropped), with Use on Reload's button, holding it climbs out: a tap vents.
+        // Reload's input held. In a mech (where nothing is dropped) that climbs out: a tap vents.
         case .drop:
-            if controls.reloadUses(pad: InputCode.isPad(code)), game.player.alive, game.mech(piloting: game.player) != nil {
+            if game.player.alive, game.mech(piloting: game.player) != nil {
                 usePressed = true
             } else {
                 dropPressed = true
             }
-        // Thrown at once: the explosive selected if it's a flashbang or a smoke, else a frag.
-        case .grenade:
-            switch game.player.explosive {
-            case .flash?: flashPressed = true
-            case .smoke?: smokePressed = true
-            default: grenadePressed = true
-            }
-        case .flash: flashPressed = true
-        case .smoke: smokePressed = true
         case .use: useNow()
         // Not while they are still falling: whoever dies shooting is still clicking.
         case .fire: if !game.player.alive && !presenter.falling { presenter.spectateNext() }
-        case .spectateView:
-            if !game.player.alive {
-                presenter.cycleSpectateMode()
-                saveSpectateMode()
-            }
         // The knife (in the anti-mech suit, which has none, the grapple); dead, the spectate view, as V always did.
         case .melee:
             if game.player.alive && game.player.kit.suit {
@@ -1003,7 +955,58 @@ final class GameView: MTKView, MTKViewDelegate {
 
     override func keyUp(with e: NSEvent) {
         if ignoringRealInput { return }
-        held.remove(Int(e.keyCode))
+        keyReleased(Int(e.keyCode))
+    }
+
+    /// A key or mouse button pressed in a match. Reload's, with something in front of them to use, uses it (and held,
+    /// keeps using it); one whose row does something else tapped twice or held waits to see which, as a controller
+    /// button does (`padPressed`).
+    private func keyPressed(_ code: Int) {
+        let action = controls.action(for: code)
+        if action == .reload, !overlayOpen, chatInput == nil, let p = game.player, game.hasUseTarget(p) {
+            useVia = code
+            keyLastTap[code] = nil
+            useNow()
+            return
+        }
+        if action?.whenTwice != nil, let last = keyLastTap[code], keyClock - last <= ControllerHolds.doubleTap {
+            held.remove(code)
+            keyLastTap[code] = nil
+            inputPressed(InputCode.keyDouble(code))
+            return
+        }
+        if action?.whenHeld != nil {
+            held.remove(code)
+            keyHeldFor[code] = 0
+            return
+        }
+        inputPressed(code)
+        keyLastTap[code] = keyClock
+    }
+
+    private func keyReleased(_ code: Int) {
+        held.remove(code)
+        held.remove(InputCode.keyHold(code))
+        let wasHolding = keyHoldFired.remove(code) != nil
+        if keyHeldFor.removeValue(forKey: code) != nil, !wasHolding, screen == .playing {
+            inputPressed(code)
+            keyLastTap[code] = keyClock
+        }
+    }
+
+    /// Once a frame: a key held long enough fires its hold, once.
+    private func stepKeyHolds(dt: Float) {
+        keyClock += dt
+        for (code, t) in keyHeldFor {
+            let now = t + dt
+            keyHeldFor[code] = now
+            if now >= ControllerHolds.time && !keyHoldFired.contains(code) {
+                keyHoldFired.insert(code)
+                guard screen == .playing else { continue }
+                held.insert(InputCode.keyHold(code))
+                inputPressed(InputCode.keyHold(code))
+            }
+        }
     }
 
     override func flagsChanged(with e: NSEvent) {
@@ -1019,9 +1022,9 @@ final class GameView: MTKView, MTKViewDelegate {
                 if screen == .playing && !keyboardPlays(code) { return }
                 if screen != .playing { usingController = false }
                 held.insert(code)
-                if screen == .playing { inputPressed(code) }
+                if screen == .playing { keyPressed(code) }
             } else {
-                held.remove(code)
+                keyReleased(code)
             }
         }
         switch code {
@@ -1081,7 +1084,7 @@ final class GameView: MTKView, MTKViewDelegate {
         if screen == .playing && chosenInput == .controller { return true }
         usingController = false
         held.insert(code)
-        inputPressed(code)
+        keyPressed(code)
         return true
     }
 
@@ -1097,7 +1100,7 @@ final class GameView: MTKView, MTKViewDelegate {
     override func mouseUp(with e: NSEvent) {
         if ignoringRealInput { return }
         addMouse(e)
-        held.remove(InputCode.mouse(0))
+        keyReleased(InputCode.mouse(0))
         mouseHeld = false
         draggingSlider = false
         draggingAdsSlider = false
@@ -1110,7 +1113,7 @@ final class GameView: MTKView, MTKViewDelegate {
 
     override func rightMouseUp(with e: NSEvent) {
         if ignoringRealInput { return }
-        held.remove(InputCode.mouse(1))
+        keyReleased(InputCode.mouse(1))
     }
 
     override func otherMouseDown(with e: NSEvent) {
@@ -1120,7 +1123,7 @@ final class GameView: MTKView, MTKViewDelegate {
 
     override func otherMouseUp(with e: NSEvent) {
         if ignoringRealInput { return }
-        held.remove(InputCode.mouse(e.buttonNumber))
+        keyReleased(InputCode.mouse(e.buttonNumber))
     }
 
     // MARK: controller
@@ -1145,31 +1148,12 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         let stickInput = length(padMove) > 0 || length(padLook) > 0
         if !pressedNow.isEmpty || stickInput { usingController = true }
-        // Choosing a controller binding: a button tapped binds the tap, held a moment the hold, tapped twice the double
-        // tap. Nothing pressed as it's bound does anything else.
-        if var c = capturePad, capturing != nil, capturingPad {
-            c.time += dt
-            var bound: Int?
-            if !c.released {
-                if c.time >= ControllerHolds.captureTime {
-                    bound = InputCode.padHold(c.button)
-                    padHoldFired.insert(c.button)
-                } else if releasedNow.contains(c.button) {
-                    c.released = true
-                    c.time = 0
-                }
-            } else if pressedNow.contains(c.button) {
-                bound = InputCode.padDouble(c.button)
-            } else if c.time >= ControllerHolds.doubleTap || !pressedNow.isEmpty {
-                bound = InputCode.pad(c.button)
-            }
-            if let code = bound {
-                finishCapture(code)
-                capturePad = nil
-                pressedNow.removeAll()
-            } else {
-                capturePad = c
-            }
+        // Choosing a controller binding: the button pressed binds it (its hold and double tap, where the row has them,
+        // come with it). Nothing pressed as it's bound does anything else.
+        if let c = capturePad, capturing != nil, capturingPad {
+            finishCapture(InputCode.pad(c.button))
+            capturePad = nil
+            pressedNow.removeAll()
         } else {
             capturePad = nil
         }
@@ -1227,10 +1211,10 @@ final class GameView: MTKView, MTKViewDelegate {
     private func padPressed(_ b: PadButton) {
         let code = InputCode.pad(b)
         if capturing != nil {
-            if capturingPad {
-                capturePad = (b, 0, false)
-            } else if b == .b {
+            if b == .menu || (!capturingPad && b == .b) {
                 capturing = nil
+            } else if capturingPad {
+                capturePad = (b, 0, false)
             }
             return
         }
@@ -1276,7 +1260,7 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         // Reload and Use on one button, Apex's way: with something in front of them to use (`Game.hasUseTarget`), the press
         // uses it, and held keeps using it (a revive, a defuse); otherwise it reloads, or held drops, as ever.
-        if controls.action(for: code) == .reload, controls.reloadUses(pad: true), let p = game.player, game.hasUseTarget(p) {
+        if controls.action(for: code) == .reload, let p = game.player, game.hasUseTarget(p) {
             useVia = code
             padLastTap[b] = nil
             useNow()
@@ -1578,11 +1562,12 @@ final class GameView: MTKView, MTKViewDelegate {
         return intent
     }
 
-    /// The explosive slot's button this frame: a tap uses the explosive selected, and the wheel, while up, takes the mouse
-    /// and the stick as the ping wheel does.
+    /// The grenade's input this frame: a tap throws the one selected at once (a launcher or the mobile station is used);
+    /// held, the wheel, while up, takes the mouse and the stick as the ping wheel does, and letting go on one selects it
+    /// and takes it in hand.
     private func stepExplosive(dt: Float) {
         let p = game.player!
-        let down = !overlayOpen && p.alive && !p.kit.downed && !p.kit.aboard && game.mech(piloting: p) == nil && isHeld(.explosive)
+        let down = !overlayOpen && p.alive && !p.kit.downed && !p.kit.aboard && game.mech(piloting: p) == nil && isHeld(.grenade)
         let stick = float2(padLook.x, -padLook.y) * (900 * dt)
         let intent = explosiveInput.step(down: down, look: mouseDelta + stick, dt: dt)
         if explosiveInput.wheelOpen {
@@ -1591,7 +1576,13 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         switch intent {
         case .use?:
-            if let e = p.explosive { useExplosive(e) }
+            switch p.explosive {
+            case .frag?: grenadePressed = true
+            case .flash?: flashPressed = true
+            case .smoke?: smokePressed = true
+            case let e?: useExplosive(e)
+            case nil: hud.notice("NOTHING TO THROW")
+            }
         case let .pick(e)?:
             guard p.carries(e) else { return }
             if p.explosivePick != e {
@@ -1736,7 +1727,7 @@ final class GameView: MTKView, MTKViewDelegate {
         if !usingVia { useVia = nil }
         cmd.reload = reloadPressed || (isHeld(.reload) && !usingVia)
         reloadPressed = false
-        cmd.use = usePressed || isHeld(.use) || usingVia
+        cmd.use = usePressed || usingVia
         usePressed = false
         cmd.scopeToggle = scopePressed
         // Right click held in the suit: the katana on guard (it does nothing else while the katana is out).
@@ -1814,6 +1805,7 @@ final class GameView: MTKView, MTKViewDelegate {
         // Whether the match being played (or, in the lobby, the next) counts for badges, for anyone who joined.
         netHost?.gameMaster = inMatch ? gameMasterMatch : settings.gameMaster
         pollController(dt: dt)
+        stepKeyHolds(dt: dt)
         watchController()
         switch screen {
         case .playing:
@@ -3328,28 +3320,31 @@ final class GameView: MTKView, MTKViewDelegate {
         ui.text("ACTION", tableX, ty, size: 15, color: float4(1, 1, 1, 0.6))
         ui.text(device == .controller ? "CONTROLLER" : "KEYBOARD / MOUSE", tableX + actionW, ty, size: 15, color: float4(1, 1, 1, 0.6))
         ty += 20
-        ui.text(device == .controller ? "Click, then press a button. Hold it to bind its hold, tap it twice for a double tap." : "Click, then press a key or mouse button.",
+        ui.text(device == .controller ? "Click, then press a button. Each does all its row says." : "Click, then press a key or mouse button. Each does all its row says.",
                 tableX, ty, size: 12, color: faint)
         ty += 20
-        let actions = GameAction.allCases.filter { device == .keyboardMouse || $0.onController }
+        // One row an input: what it does held or tapped twice, or by what's in front of you, under its title.
+        let actions = GameAction.rows.filter { device == .keyboardMouse || $0.onController }
         // As many as there are, in the room there is above BACK.
-        let row: Float = Swift.min(31, (H - 56 - ty) / Float(actions.count))
-        let textSize = Swift.min(16, row * 0.62)
-        let sharing = controls.reloadUses(pad: device == .controller)
+        let row: Float = Swift.min(40, (H - 56 - ty) / Float(actions.count))
+        let textSize = Swift.min(16, row * 0.45)
         for action in actions {
-            ui.text(action.title(sharingUse: sharing), tableX, ty + (row - 3 - textSize * 1.15) * 0.5, size: textSize)
+            if let more = action.more {
+                ui.text(action.title, tableX, ty + row * 0.5 - 2 - textSize * 1.1, size: textSize)
+                ui.text(more, tableX, ty + row * 0.5 - 1, size: Swift.min(12, textSize * 0.78), color: faint)
+            } else {
+                ui.text(action.title, tableX, ty + (row - 3 - textSize * 1.15) * 0.5, size: textSize)
+            }
             if device == .keyboardMouse {
                 let waitingKey = capturing == action && !capturingPad
-                let keyLabel = waitingKey ? "Press a key..." : action == .use && sharing ? "With \(InputCode.label(controls.keyboardCode(.reload)))"
-                    : InputCode.label(controls.keyboardCode(action))
+                let keyLabel = waitingKey ? "Press a key..." : InputCode.label(controls.keyboardCode(action))
                 if button(ui, keyLabel, x: tableX + actionW, y: ty, w: codeW, h: row - 3, selected: waitingKey, size: textSize - 1) {
                     capturing = action
                     capturingPad = false
                 }
             } else {
                 let waitingPad = capturing == action && capturingPad
-                let padLabel = waitingPad ? (capturePad == nil ? "Press..." : capturePad!.released ? "Again: double tap" : "Hold to bind the hold")
-                    : action == .use && sharing ? "With \(InputCode.label(controls.padCode(.reload)))" : InputCode.label(controls.padCode(action))
+                let padLabel = waitingPad ? "Press..." : InputCode.label(controls.padCode(action))
                 if button(ui, "\(padLabel) ", x: tableX + actionW, y: ty, w: codeW, h: row - 3, selected: waitingPad, size: textSize - 1) {
                     capturing = action
                     capturingPad = true
@@ -6566,7 +6561,7 @@ extension GameView {
         pad()
         check("the right stick turns them", abs(wrapAngle(p.yaw - yaw0)) > 0.01, "\(p.yaw - yaw0)")
         check("prompts name controller buttons", hud.inputName(.reload) == "X" && hud.inputName(.drop) == "Hold X")
-        check("Use has no button of its own: its prompts name X, which it shares with Reload", controls.padCode(.use) == -1 && hud.inputName(.use) == "X")
+        check("Use has no button of its own: its prompts name X, which it shares with Reload", controls.pad["use"] == nil && controls.padCode(.use) == InputCode.pad(.x) && hud.inputName(.use) == "X")
         // X: a tap reloads, a hold drops the gun.
         p.mag[p.slot] = 3
         pad([.x])
@@ -6867,34 +6862,26 @@ extension GameView {
         shot("settings_in_controller_match")
         check("settings in a controller match show only the controller's", shownSettingsDevice == .controller && buttonRects["KEYBOARD & MOUSE"] == nil
               && buttonRects["SLOWER AIMED"] != nil && buttonRects["MORE BOOST"] != nil && buttonRects["PRECISE"] != nil && buttonRects["BIGGER"] != nil)
-        // Binding a hold: LB held for the ping.
-        capturing = .ping
+        // Binding: a button binds the row, its hold and double tap with it.
+        capturing = .reload
         capturingPad = true
-        pad([.leftBumper])
+        pad([.dpadLeft])
         frame(Int(ControllerHolds.captureTime * 60) + 4)
         pad()
         frame(2)
-        check("holding a button while binding binds the hold", controls.padCode(.ping) == InputCode.padHold(.leftBumper) && capturing == nil,
-              InputCode.label(controls.padCode(.ping)))
+        check("holding a button while binding still binds the button", controls.padCode(.reload) == InputCode.pad(.dpadLeft) && capturing == nil,
+              InputCode.label(controls.padCode(.reload)))
+        check("and the row's hold comes with it", controls.padCode(.drop) == InputCode.padHold(.dpadLeft) && hud.inputName(.drop) == "Hold D-pad left"
+              && hud.inputName(.use) == "D-pad left", hud.inputName(.drop))
         capturing = .ping
         capturingPad = true
-        pad([.dpadUp])
-        frame(3)
-        pad()
-        frame(Int(ControllerHolds.doubleTap * 60) + 4)
-        check("and a tap binds the tap", controls.padCode(.ping) == InputCode.pad(.dpadUp) && capturing == nil, InputCode.label(controls.padCode(.ping)))
-        capturing = .ping
-        capturingPad = true
-        pad([.dpadUp])
-        frame(3)
-        pad()
-        frame(3)
-        pad([.dpadUp])
-        frame(3)
+        pad([.menu])
+        frame(2)
         pad()
         frame(2)
-        check("and tapping twice binds the double tap", controls.padCode(.ping) == InputCode.padDouble(.dpadUp) && capturing == nil,
-              InputCode.label(controls.padCode(.ping)))
+        check("Menu can't be bound (it opens the menu): it stops choosing", capturing == nil && controls.padCode(.ping) == InputCode.pad(.rightBumper))
+        check("the controller's list is one row a button, every one with a button", GameAction.rows.filter(\.onController).allSatisfy { controls.padCode($0) >= 0 }
+              && GameAction.rows.filter(\.onController).count == 13)
         controls = ControlSettings()
         handleEscape()
         frame(1)
@@ -6917,6 +6904,69 @@ extension GameView {
         mouseMove(40)
         frame(2)
         check("the mouse turns it", abs(wrapAngle(p.yaw - yaw0)) > 0.01)
+        // One key a row, as on the controller: Q the weapons (twice the knife), R reload and use (held, drop), Tab the
+        // inventory (held, the scoreboard), G the grenade.
+        func tapKey(_ code: Int, wait: Int = Int(ControllerHolds.doubleTap * 60) + 10) {
+            key(code, down: true)
+            frame(3)
+            key(code, down: false)
+            frame(wait)
+        }
+        p = quietRound()
+        p.hasSidearm = true
+        game.worldWeapons.removeAll()
+        check("keyboard prompts name the row's key, held or tapped twice", hud.inputName(.drop) == "Hold R" && hud.inputName(.knife) == "Double-tap Q"
+              && hud.inputName(.use) == "R" && hud.inputName(.scores) == "Hold Tab", "\(hud.inputName(.drop)), \(hud.inputName(.knife))")
+        tapKey(kVK_ANSI_Q)
+        check("Q tapped switches to the other gun", p.slot == 1 && !p.holdingKnife, "slot \(p.slot), sidearm \(p.hasSidearm)")
+        tapKey(kVK_ANSI_Q, wait: 3)
+        tapKey(kVK_ANSI_Q, wait: 20)
+        check("Q tapped twice takes out the knife", p.holdingKnife)
+        tapKey(kVK_ANSI_Q)
+        check("and Q again goes back to a gun", !p.holdingKnife)
+        p = quietRound()
+        game.worldWeapons.removeAll()
+        p.mag[p.slot] = 3
+        tapKey(kVK_ANSI_R, wait: 3)
+        check("R tapped reloads", p.reloadT > 0, "\(p.reloadT)")
+        p.reloadT = 0
+        p.mag[p.slot] = 30
+        key(kVK_ANSI_R, down: true)
+        frame(Int(ControllerHolds.time * 60) + 6)
+        key(kVK_ANSI_R, down: false)
+        frame(3)
+        check("R held drops the gun", game.worldWeapons.count == 1 && !p.hasPrimary && p.reloadT <= 0, "\(game.worldWeapons.count) on the ground")
+        frame(30)
+        p.yaw = 0
+        if let w = game.worldWeapons.first {
+            p.pos = w.pos + float3(0, 0, 0.8)
+            p.pos.y = game.world.groundHeight(at: p.pos)
+            p.yaw = 0
+        }
+        frame(3)
+        tapKey(kVK_ANSI_R, wait: 5)
+        check("R with the gun in front picks it up", p.hasPrimary && game.worldWeapons.isEmpty, "\(game.worldWeapons.count) on the ground")
+        p = quietRound()
+        key(kVK_Tab, down: true)
+        frame(Int(ControllerHolds.time * 60) + 4)
+        check("Tab held shows the scoreboard", hud.showScoreboard && !hud.showBuy && !teamInventory.isOpen)
+        key(kVK_Tab, down: false)
+        frame(2)
+        check("and letting go hides it, opening nothing", !hud.showScoreboard && !hud.showBuy && !teamInventory.isOpen)
+        tapKey(kVK_Tab, wait: 3)
+        check("Tab tapped opens the inventory (or Buy, while buying)", teamInventory.isOpen || hud.showBuy)
+        handleEscape()
+        hud.showBuy = false
+        frame(2)
+        p = quietRound()
+        p.grenades = 1
+        p.flashbangs = 0
+        p.smokes = 0
+        let thrownBefore = game.thrownGrenades.count
+        tapKey(kVK_ANSI_G, wait: 60)
+        check("G throws the grenade", p.grenades == 0 && game.thrownGrenades.count > thrownBefore, "frags \(p.grenades)")
+        check("the keyboard's list is one row a key, every one with a key", GameAction.rows.allSatisfy { controls.keyboardCode($0) >= 0 }
+              && Set(controls.keyboard.values).count == controls.keyboard.count && GameAction.rows.count == 18)
         aimAtEnemy(0.02)
         let enemyYaw = p.yaw
         frame(3)
@@ -6971,7 +7021,8 @@ extension GameView {
         shot("settings_keyboard")
         handleEscape()
 
-        // Saved controls from before: the controller's map moves to the new one, unless the player made it theirs.
+        // Saved controls from before: the maps move to the new ones, unless the player made them theirs; only the rows keep
+        // an input, and every row has one.
         var old = ControlSettings()
         old.layout = 4
         old.pad = ControlSettings.layout4Pad
@@ -6986,34 +7037,52 @@ extension GameView {
         theirs.pad["buy"] = InputCode.pad(.x)
         theirs.bringUpToDate()
         theirs.addMissingDefaults()
-        check("buttons the player moved stay theirs, and nothing new takes them", theirs.padCode(.reload) == InputCode.pad(.dpadUp)
-              && theirs.padCode(.buy) == InputCode.pad(.x) && theirs.padCode(.healUse) == -1 && theirs.padCode(.ping) == InputCode.pad(.rightBumper))
+        check("buttons the player moved stay theirs; what has no row loses its button; a row whose button they took gets a spare one",
+              theirs.padCode(.reload) == InputCode.pad(.dpadUp) && theirs.pad["buy"] == nil && theirs.padCode(.healUse) >= 0
+              && theirs.padCode(.healUse) != InputCode.pad(.dpadUp) && theirs.padCode(.ping) == InputCode.pad(.rightBumper))
         var five = ControlSettings()
         five.layout = 5
         five.pad = ControlSettings.layout5Pad
         five.bringUpToDate()
         five.addMissingDefaults()
-        check("layout 5 nobody changed takes the Apex layout", five.pad == ControlSettings.defaultPad && five.padCode(.use) == -1,
+        check("layout 5 nobody changed takes today's", five.pad == ControlSettings.defaultPad && five.padCode(.use) == InputCode.pad(.x),
               "\(Set(five.pad.keys).symmetricDifference(ControlSettings.defaultPad.keys).sorted())")
-        var fiveMine = ControlSettings()
-        fiveMine.layout = 5
-        fiveMine.pad = ControlSettings.layout5Pad
-        fiveMine.pad["use"] = InputCode.pad(.leftBumper)
-        fiveMine.pad["melee"] = nil
-        fiveMine.bringUpToDate()
-        fiveMine.addMissingDefaults()
-        check("a player who gave Use its own button keeps it, and X goes back to only reloading", fiveMine.padCode(.use) == InputCode.pad(.leftBumper)
-              && !fiveMine.reloadUses(pad: true) && fiveMine.padCode(.grenade) == -1 && fiveMine.padCode(.melee) == InputCode.pad(.rightStick))
+        var six = ControlSettings()
+        six.layout = 6
+        six.pad = ControlSettings.layout6Pad
+        six.keyboard = ControlSettings.layout6Keyboard
+        six.bringUpToDate()
+        six.addMissingDefaults()
+        check("layout 6 nobody changed takes today's, keyboard and controller", six.pad == ControlSettings.defaultPad && six.keyboard == ControlSettings.defaultKeyboard,
+              "\(Set(six.keyboard.keys).symmetricDifference(ControlSettings.defaultKeyboard.keys).sorted())")
+        // A map a player made their own (as one was on 6 December): their buttons stay, the rows that are gone free theirs,
+        // and nothing is left without a button.
+        var custom = ControlSettings()
+        custom.layout = 6
+        custom.pad = ["jump": InputCode.pad(.a), "crouch": InputCode.pad(.leftBumper), "walk": InputCode.pad(.leftStick),
+                      "fire": InputCode.pad(.rightBumper), "scope": InputCode.pad(.leftTrigger), "reload": InputCode.pad(.b),
+                      "use": InputCode.pad(.x), "drop": InputCode.padHold(.x), "sidearm": InputCode.pad(.dpadRight),
+                      "primary": InputCode.pad(.dpadUp), "fragSlot": InputCode.pad(.dpadLeft), "swap": InputCode.pad(.y),
+                      "grenade": InputCode.pad(.menu), "scores": InputCode.padHold(.view), "ping": InputCode.pad(.rightTrigger),
+                      "melee": InputCode.pad(.rightStick), "knife": InputCode.padDouble(.y), "launcher": InputCode.padHold(.y),
+                      "inventory": InputCode.pad(.view)]
+        custom.bringUpToDate()
+        custom.addMissingDefaults()
+        let customRows = GameAction.rows.filter(\.onController)
+        check("their own map: their buttons stay, every row has one, none does two",
+              custom.padCode(.reload) == InputCode.pad(.b) && custom.padCode(.fire) == InputCode.pad(.rightBumper)
+              && custom.padCode(.crouch) == InputCode.pad(.leftBumper) && custom.padCode(.healUse) == InputCode.pad(.dpadUp)
+              && customRows.allSatisfy { custom.padCode($0) >= 0 } && Set(custom.pad.values).count == custom.pad.count
+              && custom.padCode(.grenade) != InputCode.pad(.menu) && custom.pad["use"] == nil && custom.padCode(.drop) == InputCode.padHold(.b),
+              customRows.map { "\($0.rawValue) \(InputCode.label(custom.padCode($0)))" }.joined(separator: ", "))
         let codes = ControlSettings.defaultPad.values
         check("no controller input does two things", Set(codes).count == codes.count)
-        check("the inventory's buttons are kept for it", ControlSettings.defaultPad["inventory"] == InputCode.pad(.view)
-              && ControlSettings.defaultPad["healUse"] == InputCode.pad(.dpadUp) && ControlSettings.defaultPad["healCycle"] == nil
-              && ControlSettings.defaultPad["explosive"] == InputCode.pad(.dpadRight))
         let apex = ControlSettings.defaultPad
-        check("laid out as Apex: X reloads and uses, RB pings, LB throws, R3 the knife, Y the weapons", apex["reload"] == InputCode.pad(.x) && apex["use"] == nil
-              && apex["ping"] == InputCode.pad(.rightBumper) && apex["grenade"] == InputCode.pad(.leftBumper) && apex["melee"] == InputCode.pad(.rightStick)
-              && apex["swap"] == InputCode.pad(.y) && ControlSettings().reloadUses(pad: true) && !ControlSettings().reloadUses(pad: false))
-        check("d-pad left and down are left free", !apex.values.contains(InputCode.pad(.dpadLeft)) && !apex.values.contains(InputCode.pad(.dpadDown)))
+        check("laid out as Apex: X reloads and uses, RB pings, LB the grenade, R3 the knife, Y the weapons, D-pad up heals, View the inventory",
+              apex["reload"] == InputCode.pad(.x) && apex["ping"] == InputCode.pad(.rightBumper) && apex["grenade"] == InputCode.pad(.leftBumper)
+              && apex["melee"] == InputCode.pad(.rightStick) && apex["swap"] == InputCode.pad(.y) && apex["healUse"] == InputCode.pad(.dpadUp)
+              && apex["inventory"] == InputCode.pad(.view) && apex["talk"] == InputCode.pad(.dpadDown)
+              && Set(apex.keys) == Set(GameAction.rows.filter(\.onController).map(\.rawValue)))
         check("every stick curve starts low and reaches full speed", StickCurve.allCases.allSatisfy { $0.speed(0.01) < 0.12 && abs($0.speed(1) - 1) < 0.001 })
         check("the precise curve is slower than standard over most of the stick, linear faster", StickCurve.precise.speed(0.5) < StickCurve.standard.speed(0.5)
               && StickCurve.linear.speed(0.5) > StickCurve.standard.speed(0.5))

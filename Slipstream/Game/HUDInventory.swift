@@ -104,9 +104,8 @@ extension HUD {
         let kind = slot == 0 ? p.primary : (p.hasSidearm ? p.sidearm : nil)
         let inHand = !p.knifeInHand && p.grenadeInHand == 0 && p.slot == slot
         let color = kind.map { AmmoType.of($0).loot.color } ?? float4(1, 1, 1, 1)
-        // With no button of its own (a controller swaps between the guns), the swap button.
-        let own = inputName(slot == 0 ? .primary : .sidearm)
-        slotCard(ui, x: x, y: y, title: slot == 0 ? "PRIMARY" : "SECONDARY", key: own == "-" ? inputName(.swap) : own,
+        // The weapon's input switches between the guns.
+        slotCard(ui, x: x, y: y, title: slot == 0 ? "PRIMARY" : "SECONDARY", key: inputName(.swap),
                  color: color, inHand: inHand, empty: kind == nil)
         guard let k = kind else {
             ui.text("EMPTY", x + 10, y + 30, size: 15, color: float4(1, 1, 1, 0.3))
@@ -123,7 +122,7 @@ extension HUD {
     private func drawExplosiveSlot(_ ui: UIBatch, _ p: Soldier, x: Float, y: Float) {
         let e = p.explosive
         let inHand = p.grenadeInHand != 0 || p.holding == 5
-        slotCard(ui, x: x, y: y, title: "EXPLOSIVE", key: inputName(.explosive), color: e?.color ?? float4(1, 1, 1, 1), inHand: inHand, empty: e == nil)
+        slotCard(ui, x: x, y: y, title: "EXPLOSIVE", key: inputName(.grenade), color: e?.color ?? float4(1, 1, 1, 1), inHand: inHand, empty: e == nil)
         guard let e else {
             ui.text("NONE", x + 10, y + 30, size: 15, color: float4(1, 1, 1, 0.3))
             return
@@ -151,8 +150,7 @@ extension HUD {
         ui.text(fit(ui, c.name.uppercased(), size: 15, width: HUD.slotW - 20 - pic), x + 10, y + 25, size: 15,
                 color: n > 0 ? float4(col.x, col.y, col.z, 1) : float4(1, 1, 1, 0.35))
         ui.text("x\(n)", x + 10, y + 47, size: 12, color: float4(1, 1, 1, n > 0 ? 0.8 : 0.35))
-        let next = inputName(.healCycle)
-        if next != "-" && p.nextHeal != c { ui.text("\(next): NEXT", x + HUD.slotW - 8, y + 49, size: 10, color: float4(1, 1, 1, 0.55), align: .right) }
+        if p.nextHeal != c { ui.text("HOLD: CHOOSE", x + HUD.slotW - 8, y + 49, size: 10, color: float4(1, 1, 1, 0.55), align: .right) }
     }
 
     /// A slot's icon, on the right under its button, if it's made: how much narrower that leaves the name (0 without).

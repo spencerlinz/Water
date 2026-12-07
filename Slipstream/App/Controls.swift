@@ -1,36 +1,73 @@
 import Carbon.HIToolbox
 import Foundation
 
-/// Everything a player can do, each with one keyboard-or-mouse input and one controller input.
+/// Everything a player can do. The controls screen has a row for each input a player binds, and each row's input does
+/// all it can, Apex Legends' way: tapped, held, tapped twice, or by what is in front of them. The rest ride on a row's
+/// input and have none of their own (`fold`). Things a wheel or an inventory already offers (one grenade or heal over
+/// another, a gun by its slot, the charge) have no input at all.
 enum GameAction: String, CaseIterable, Codable {
     case forward, back, left, right, jump, crouch
     /// Saved as "walk", the name it had in Strike, so bindings people chose carry over.
     case sprint = "walk"
-    case fire, scope, reload, use, drop, sidearm, primary, fragSlot, flashSlot, swap, grenade, flash, buy, scores, spectateView, chat, talk
-    /// Tap, double tap or hold for the wheel (`PingInput.swift`). The middle mouse button pings too, while it isn't bound
-    /// to anything else.
-    case ping
-    /// The knife, from whatever is in hand (`Knife.swift`). Dead, it changes the spectate view as well.
+    case fire, scope
+    /// Reload, or with something in front of them to use (a gun or loot to pick up, a death box, a teammate to revive,
+    /// a charge to defuse, a mech or the suit to climb into, a zipline), use it; held, it keeps using (a revive, a
+    /// defuse). Held otherwise, drop the gun (in a mech, climb out).
+    case reload
+    /// The other gun; from the knife, a grenade, the launcher or the charge, back to the gun. Tapped twice, the knife;
+    /// held, the launcher. In the anti-mech suit, the katana.
+    case swap
+    /// The knife's quick strike, from whatever is in hand (`Knife.swift`). Dead, it changes the spectate view.
     case melee
-    /// The knife taken in hand, the guns put away: the trigger cuts with it (`Knife.swift`).
-    case knife
-    /// The rocket or grenade launcher, carried as well as the main gun and the sidearm (`Launchers.swift`). On a
-    /// controller, holding Y.
-    case launcher
-    /// A smoke grenade taken in hand, and one thrown at once (`Smoke.swift`). The flashbang's key throws one too when
-    /// there is no flashbang, and the frag's when there is neither.
-    case smokeSlot, smoke
-    /// The inventory (a battle royale's, Mech Royale's and zombie mode's: `InventoryScreen`). In a team match it does
-    /// what Buy does.
+    /// The selected grenade thrown at once (a launcher or the mobile station, used); held, a wheel to choose another and
+    /// take it in hand (`ExplosiveInput`).
+    case grenade
+    /// The selected heal used; held, a wheel to choose another (a royale's and zombie mode's: `HealInput`).
+    case healUse
+    /// Tapped, a ping; tapped twice, an enemy; held, the wheel (`PingInput.swift`). The middle mouse button pings too,
+    /// while it isn't bound to anything else.
+    case ping
+    /// The inventory: a royale's screen (`InventoryScreen`), a team match's (`TeamInventory`, where the charge is taken
+    /// in hand), or Buy while there is buying to do. Held, the scoreboard.
     case inventory
-    /// The selected heal used, and the next heal chosen (a royale's and zombie mode's).
-    case healUse, healCycle
-    /// The explosive slot: a tap uses the one selected (frag, flashbang or smoke); held, a wheel to choose from
-    /// (`ExplosiveInput`).
-    case explosive
-    /// Charge mode's charge taken in hand, to plant with the trigger (`ChargeInHand.swift`). The inventory's button does
-    /// it too; on a controller that is the only way.
-    case charge
+    case talk, chat
+    /// No input of their own: use and buy on a row's tap, when there is something to use or buy; drop, the launcher
+    /// and the scoreboard on a row's hold; the knife on its double tap.
+    case use, drop, knife, launcher, buy, scores
+
+    /// The controls screen's rows, in order.
+    static let rows: [GameAction] = [.forward, .back, .left, .right, .jump, .crouch, .sprint, .fire, .scope, .reload, .swap, .melee,
+                                     .grenade, .healUse, .ping, .inventory, .talk, .chat]
+
+    enum Gesture { case tap, hold, twice }
+
+    /// The row whose input does this, and how; nil for a row of its own.
+    var fold: (row: GameAction, gesture: Gesture)? {
+        switch self {
+        case .use: return (.reload, .tap)
+        case .drop: return (.reload, .hold)
+        case .knife: return (.swap, .twice)
+        case .launcher: return (.swap, .hold)
+        case .buy: return (.inventory, .tap)
+        case .scores: return (.inventory, .hold)
+        default: return nil
+        }
+    }
+
+    var isRow: Bool { fold == nil }
+
+    /// What a row's input does held a moment, or tapped twice: its tap then waits to see which (`GameView`). The
+    /// grenade's, the heal's and the ping's holds are their wheels, read each frame instead.
+    var whenHeld: GameAction? {
+        switch self {
+        case .reload: return .drop
+        case .swap: return .launcher
+        case .inventory: return .scores
+        default: return nil
+        }
+    }
+
+    var whenTwice: GameAction? { self == .swap ? .knife : nil }
 
     var title: String {
         switch self {
@@ -43,40 +80,34 @@ enum GameAction: String, CaseIterable, Codable {
         case .sprint: return "Sprint"
         case .fire: return "Fire"
         case .scope: return "Aim down sights"
-        case .reload: return "Reload"
-        case .use: return "Use: pick up, revive, defuse"
-        case .drop: return "Drop weapon"
-        case .grenade: return "Throw a grenade at once"
-        case .flash: return "Throw a flashbang (or smoke) at once"
-        case .smoke: return "Throw a smoke at once"
-        case .swap: return "Swap to what you held last"
-        case .primary: return "Main gun"
-        case .sidearm: return "Sidearm"
-        case .fragSlot: return "Frag grenade in hand"
-        case .flashSlot: return "Flashbang in hand"
-        case .smokeSlot: return "Smoke grenade in hand"
-        case .buy: return "Buy menu"
-        case .scores: return "Scoreboard"
-        case .spectateView: return "Change spectate view"
-        case .chat: return "Chat"
+        case .reload: return "Reload / use"
+        case .swap: return "Switch weapon"
+        case .melee: return "Melee"
+        case .grenade: return "Grenade"
+        case .healUse: return "Heal"
+        case .ping: return "Ping"
+        case .inventory: return "Inventory / buy"
         case .talk: return "Talk to your team (hold)"
-        case .ping: return "Ping (hold: wheel)"
-        case .melee: return "Knife (quick melee)"
-        case .knife: return "Knife in hand"
-        case .launcher: return "Rocket or grenade launcher"
-        case .inventory: return "Inventory"
-        case .healUse: return "Heal (hold: wheel)"
-        case .healCycle: return "Next heal"
-        case .explosive: return "Explosive (hold: wheel)"
-        case .charge: return "The charge in hand"
+        case .chat: return "Chat"
+        case .use: return "Use"
+        case .drop: return "Drop weapon"
+        case .knife: return "Knife"
+        case .launcher: return "Launcher"
+        case .buy: return "Buy"
+        case .scores: return "Scoreboard"
         }
     }
 
-    /// The title on one device's list. Where Use has no input of its own, Reload does both (Apex's way: `GameView`).
-    func title(sharingUse: Bool) -> String {
+    /// What else a row's input does, under its title on the controls screen.
+    var more: String? {
         switch self {
-        case .reload where sharingUse: return "Reload, or use what's in front of you"
-        default: return title
+        case .reload: return "Picks up, revives, defuses  ·  hold: drop"
+        case .swap: return "Twice: knife  ·  hold: launcher"
+        case .grenade: return "Throws  ·  hold: choose one"
+        case .healUse: return "Hold: choose one"
+        case .ping: return "Twice: enemy  ·  hold: wheel"
+        case .inventory: return "Buys while buying  ·  hold: scoreboard"
+        default: return nil
         }
     }
 
@@ -103,7 +134,8 @@ enum PadButton: Int, CaseIterable {
     case dpadUp, dpadDown, dpadLeft, dpadRight, menu, view
 }
 
-/// One number for any physical input: key codes as they are, mouse buttons from 1000, controller from 2000.
+/// One number for any physical input: key codes as they are, mouse buttons from 1000, controller from 2000; a key or
+/// mouse button held from 4000 and tapped twice from 6000.
 enum InputCode {
     static func mouse(_ button: Int) -> Int { 1000 + button }
     static func pad(_ button: PadButton) -> Int { 2000 + button.rawValue }
@@ -112,17 +144,35 @@ enum InputCode {
     /// A controller button tapped twice quickly (`ControllerHolds.doubleTap`): the first tap still does what a tap
     /// does, and the second does this instead.
     static func padDouble(_ button: PadButton) -> Int { 2200 + button.rawValue }
-    static func isPad(_ code: Int) -> Bool { code >= 2000 }
+    static func isPad(_ code: Int) -> Bool { code >= 2000 && code < 2300 }
     static func isPadHold(_ code: Int) -> Bool { code >= 2100 && code < 2200 }
-    static func isPadDouble(_ code: Int) -> Bool { code >= 2200 }
+    static func isPadDouble(_ code: Int) -> Bool { code >= 2200 && code < 2300 }
     /// The button behind a controller code, tapped, held or tapped twice.
     static func padButton(_ code: Int) -> PadButton? {
-        code >= 2000 ? PadButton(rawValue: (code - 2000) % 100) : nil
+        isPad(code) ? PadButton(rawValue: (code - 2000) % 100) : nil
+    }
+    /// A key or mouse button held down, and tapped twice: as the controller's (`GameAction.whenHeld`, `whenTwice`).
+    static func keyHold(_ key: Int) -> Int { 4000 + key }
+    static func keyDouble(_ key: Int) -> Int { 6000 + key }
+    static func isKeyHold(_ code: Int) -> Bool { code >= 4000 && code < 6000 }
+    static func isKeyDouble(_ code: Int) -> Bool { code >= 6000 && code < 8000 }
+    /// Any input's hold and double tap, and the tap behind either.
+    static func hold(_ tap: Int) -> Int { isPad(tap) ? padHold(padButton(tap)!) : keyHold(tap) }
+    static func twice(_ tap: Int) -> Int { isPad(tap) ? padDouble(padButton(tap)!) : keyDouble(tap) }
+    static func isHold(_ code: Int) -> Bool { isPadHold(code) || isKeyHold(code) }
+    static func isTwice(_ code: Int) -> Bool { isPadDouble(code) || isKeyDouble(code) }
+    static func tap(of code: Int) -> Int {
+        if isPad(code) { return pad(padButton(code)!) }
+        if isKeyHold(code) { return code - 4000 }
+        if isKeyDouble(code) { return code - 6000 }
+        return code
     }
 
     static func label(_ code: Int) -> String {
         if code < 0 { return "-" }
-        if code >= 2000 {
+        if isKeyHold(code) { return "Hold " + label(code - 4000) }
+        if isKeyDouble(code) { return "Double-tap " + label(code - 6000) }
+        if isPad(code) {
             guard let b = padButton(code) else { return "?" }
             if isPadHold(code) { return "Hold " + label(pad(b)) }
             if isPadDouble(code) { return "Double-tap " + label(pad(b)) }
@@ -260,37 +310,45 @@ struct ControlSettings: Codable, Equatable {
     var playWith: InputDevice? { playWithValue.flatMap(InputDevice.init(rawValue:)) }
     static let padSensitivityRange: ClosedRange<Float> = 0.3...2.5
 
+    /// One key or mouse button a row (`GameAction.rows`), each doing what it can held and tapped twice as well.
     static let defaultKeyboard: [String: Int] = [
+        "forward": kVK_ANSI_W, "back": kVK_ANSI_S, "left": kVK_ANSI_A, "right": kVK_ANSI_D,
+        "jump": kVK_Space, "crouch": kVK_Control, "walk": kVK_Shift,
+        "fire": InputCode.mouse(0), "scope": kVK_ANSI_F, "reload": kVK_ANSI_R, "swap": kVK_ANSI_Q, "melee": kVK_ANSI_V,
+        "grenade": kVK_ANSI_G, "healUse": kVK_ANSI_H, "ping": kVK_ANSI_Z,
+        // Tab: tapped the inventory (Apex's), held the scoreboard (as it always was).
+        "inventory": kVK_Tab, "talk": kVK_ANSI_C, "chat": kVK_ANSI_Y,
+    ]
+
+    /// The keyboard as it came in layout 6, to tell keys nobody changed from ones they chose.
+    static let layout6Keyboard: [String: Int] = [
         "forward": kVK_ANSI_W, "back": kVK_ANSI_S, "left": kVK_ANSI_A, "right": kVK_ANSI_D,
         "jump": kVK_Space, "crouch": kVK_Control, "walk": kVK_Shift,
         "fire": InputCode.mouse(0), "scope": kVK_ANSI_F, "reload": kVK_ANSI_R, "use": kVK_ANSI_E, "drop": kVK_ANSI_G, "grenade": kVK_ANSI_T, "flash": kVK_ANSI_X,
         "swap": kVK_ANSI_Q, "knife": kVK_ANSI_1, "primary": kVK_ANSI_2, "sidearm": kVK_ANSI_3, "fragSlot": kVK_ANSI_4, "flashSlot": kVK_ANSI_5,
-        "buy": kVK_ANSI_B, "scores": kVK_Tab,
-        "spectateView": kVK_ANSI_N, "chat": kVK_ANSI_Y, "talk": kVK_ANSI_C, "ping": kVK_ANSI_Z,
-        // V is the knife, and dead it changes the spectate view as it always did (N does too).
-        "melee": kVK_ANSI_V,
-        // The launcher: every number key is something already (5 to 8 the heals in a royale).
-        "launcher": kVK_ANSI_H,
-        // A smoke in hand on 6 (a heal in a royale: there 4 pressed again takes it, or X throws one at once), and thrown at
-        // once on a mouse's side button.
-        "smokeSlot": kVK_ANSI_6, "smoke": InputCode.mouse(3),
-        // The inventory's: I, and a heal used, the next heal and the explosive on keys nothing else has.
-        "inventory": kVK_ANSI_I, "healUse": kVK_ANSI_K, "healCycle": kVK_ANSI_L, "explosive": kVK_ANSI_J,
-        // Charge mode: the charge in hand (in a royale 7 is a heal, and there is no charge).
-        "charge": kVK_ANSI_7,
+        "buy": kVK_ANSI_B, "scores": kVK_Tab, "spectateView": kVK_ANSI_N, "chat": kVK_ANSI_Y, "talk": kVK_ANSI_C, "ping": kVK_ANSI_Z,
+        "melee": kVK_ANSI_V, "launcher": kVK_ANSI_H, "smokeSlot": kVK_ANSI_6, "smoke": InputCode.mouse(3),
+        "inventory": kVK_ANSI_I, "healUse": kVK_ANSI_K, "healCycle": kVK_ANSI_L, "explosive": kVK_ANSI_J, "charge": kVK_ANSI_7,
     ]
 
-    /// Movement and aim are on the sticks, so the movement actions have no controller button by default. A button
-    /// can carry one action tapped, another held (`InputCode.padHold`) and a third tapped twice (`InputCode.padDouble`).
-    /// Laid out after Apex Legends' controller, to need as few buttons as can be:
+    /// Movement and aim are on the sticks. One button a row, laid out after Apex Legends' controller:
     /// - X reloads, and with something in front of you to use (a gun or loot to pick up, a death box, a teammate to
-    ///   revive, a charge to defuse, a mech to climb into) uses it instead: Use has no button of its own. Held, X drops.
+    ///   revive, a charge to defuse, a mech to climb into) uses it. Held, X drops.
     /// - Y the weapons: tapped, the other gun; tapped twice, the knife; held, the launcher.
-    /// - RB pings (tapped twice, an enemy; held, the wheel). LB, where Apex has the tactical, throws the selected
-    ///   grenade at once; R3 is the knife's quick strike.
-    /// - D-pad up heals (held: the heal wheel), right the explosive (held: its wheel). Left and down are free.
-    /// - View the inventory (Buy in a team match), held the scoreboard.
+    /// - RB pings (tapped twice, an enemy; held, the wheel). LB throws the selected grenade (held, its wheel); R3 is the
+    ///   knife's quick strike.
+    /// - D-pad up heals (held: the heal wheel); D-pad down talks while held.
+    /// - View the inventory (Buy while buying), held the scoreboard.
     static let defaultPad: [String: Int] = [
+        "jump": InputCode.pad(.a), "crouch": InputCode.pad(.b), "walk": InputCode.pad(.leftStick),
+        "fire": InputCode.pad(.rightTrigger), "scope": InputCode.pad(.leftTrigger),
+        "reload": InputCode.pad(.x), "swap": InputCode.pad(.y),
+        "ping": InputCode.pad(.rightBumper), "grenade": InputCode.pad(.leftBumper), "melee": InputCode.pad(.rightStick),
+        "healUse": InputCode.pad(.dpadUp), "talk": InputCode.pad(.dpadDown), "inventory": InputCode.pad(.view),
+    ]
+
+    /// The controller's buttons as they came in layout 6, to tell a map nobody changed from one they chose.
+    static let layout6Pad: [String: Int] = [
         "jump": InputCode.pad(.a), "crouch": InputCode.pad(.b), "walk": InputCode.pad(.leftStick),
         "fire": InputCode.pad(.rightTrigger), "scope": InputCode.pad(.leftTrigger),
         "reload": InputCode.pad(.x), "drop": InputCode.padHold(.x),
@@ -334,9 +392,11 @@ struct ControlSettings: Codable, Equatable {
     /// frag, 4 a flashbang. 3: V (LB) the knife, which changes the spectate view as well. 4: 1 the knife in hand, 2 the
     /// main gun, 3 the sidearm, 4 a frag, 5 a flashbang. 5: the controller's d-pad and View button for the inventory,
     /// ping on d-pad up, drop and the launcher on X and Y held. 6: the controller laid out after Apex Legends (Use on X
-    /// with Reload, ping on RB, the grenade on LB, the knife on R3, heals on d-pad up).
+    /// with Reload, ping on RB, the grenade on LB, the knife on R3, heals on d-pad up). 7: one input a row, on the
+    /// keyboard too (Use on R with Reload, drop held, the knife and the launcher on Q twice and held, Tab the inventory
+    /// and held the scoreboard); no inputs for what a wheel or an inventory offers.
     var layout: Int? = ControlSettings.currentLayout
-    static let currentLayout = 6
+    static let currentLayout = 7
 
     /// Settings saved when 1 was the main gun and 2 the sidearm, and never changed from that, take the new order.
     /// Anyone who chose their own keys keeps them.
@@ -370,29 +430,47 @@ struct ControlSettings: Codable, Equatable {
         // main gun and the sidearm, which Y swaps between). Buttons the player moved are left alone, and nothing new
         // takes one of theirs.
         if (layout ?? 1) < 5 { movePad(from: ControlSettings.layout4Pad, to: ControlSettings.layout5Pad) }
-        if (layout ?? 1) < 6 { movePad(from: ControlSettings.layout5Pad, to: ControlSettings.defaultPad) }
+        if (layout ?? 1) < 6 { movePad(from: ControlSettings.layout5Pad, to: ControlSettings.layout6Pad) }
+        if (layout ?? 1) < 7 {
+            movePad(from: ControlSettings.layout6Pad, to: ControlSettings.defaultPad)
+            keyboard = ControlSettings.moved(keyboard, from: ControlSettings.layout6Keyboard, to: ControlSettings.defaultKeyboard)
+        }
         layout = ControlSettings.currentLayout
+        keepRowsOnly()
+    }
+
+    /// Only the rows keep an input, and only a tap: holds and double taps come with the row (`GameAction.whenHeld`), and
+    /// what has no row has no input. The Menu button opens the menu, so nothing bound to it could ever happen.
+    mutating func keepRowsOnly() {
+        func rowsOnly(_ map: [String: Int]) -> [String: Int] {
+            map.filter { name, code in
+                GameAction(rawValue: name)?.isRow == true && InputCode.tap(of: code) == code && code != InputCode.pad(.menu)
+            }
+        }
+        keyboard = rowsOnly(keyboard)
+        pad = rowsOnly(pad)
     }
 
     /// One layout of the controller to the next: each button still where the old layout put it goes where the new one
     /// does (or nowhere). Buttons the player moved are left alone, and nothing new takes one of theirs.
     private mutating func movePad(from old: [String: Int], to new: [String: Int]) {
-        var moved = pad
-        for (action, code) in old where pad[action] == code {
+        pad = ControlSettings.moved(pad, from: old, to: new)
+    }
+
+    private static func moved(_ map: [String: Int], from old: [String: Int], to new: [String: Int]) -> [String: Int] {
+        var moved = map
+        for (action, code) in old where map[action] == code {
             moved[action] = nil
         }
         let theirs = Set(moved.values)
-        for (action, code) in old where pad[action] == code {
+        for (action, code) in old where map[action] == code {
             if let now = new[action], !theirs.contains(now) { moved[action] = now }
         }
-        pad = moved
+        return moved
     }
 
-    /// Use has no input of its own on this device: Reload does both, using what's in front of them when there's
-    /// something to use (`GameView`).
-    func reloadUses(pad: Bool) -> Bool { (pad ? padCode(.use) : keyboardCode(.use)) < 0 }
-
-    /// Settings saved before an action existed don't mention it: it gets its usual input, if that's still free.
+    /// Settings saved before an action existed don't mention it: it gets its usual input, if that's still free; and a
+    /// row whose usual input someone else has gets the first one spare, so that every row has one.
     mutating func addMissingDefaults() {
         for (action, code) in ControlSettings.defaultKeyboard where keyboard[action] == nil && !keyboard.values.contains(code) {
             keyboard[action] = code
@@ -400,19 +478,47 @@ struct ControlSettings: Codable, Equatable {
         for (action, code) in ControlSettings.defaultPad where pad[action] == nil && !pad.values.contains(code) {
             pad[action] = code
         }
+        let spareKeys = [kVK_ANSI_G, kVK_ANSI_H, kVK_ANSI_T, kVK_ANSI_X, kVK_ANSI_B, kVK_ANSI_N, kVK_ANSI_M, kVK_ANSI_E, kVK_ANSI_U, kVK_ANSI_O, kVK_ANSI_P,
+                         kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5]
+        let spareButtons: [PadButton] = [.dpadRight, .dpadLeft, .dpadDown, .dpadUp, .rightStick, .leftBumper, .rightBumper, .y, .x, .b, .a, .leftStick]
+        for action in GameAction.rows where keyboard[action.rawValue] == nil {
+            if let k = spareKeys.first(where: { !keyboard.values.contains($0) }) { keyboard[action.rawValue] = k }
+        }
+        for action in GameAction.rows where action.onController && pad[action.rawValue] == nil {
+            if let b = spareButtons.first(where: { !pad.values.contains(InputCode.pad($0)) }) { pad[action.rawValue] = InputCode.pad(b) }
+        }
     }
 
     func save() {
         if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: ControlSettings.key) }
     }
 
-    func keyboardCode(_ a: GameAction) -> Int { keyboard[a.rawValue] ?? -1 }
-    func padCode(_ a: GameAction) -> Int { pad[a.rawValue] ?? -1 }
+    /// An action's input: a row's own, or for one riding on a row (`GameAction.fold`), the row's tapped, held or tapped
+    /// twice.
+    func keyboardCode(_ a: GameAction) -> Int { code(a, in: keyboard) }
+    func padCode(_ a: GameAction) -> Int { code(a, in: pad) }
 
+    private func code(_ a: GameAction, in map: [String: Int]) -> Int {
+        guard let f = a.fold else { return map[a.rawValue] ?? -1 }
+        let c = map[f.row.rawValue] ?? -1
+        guard c >= 0 else { return -1 }
+        switch f.gesture {
+        case .tap: return c
+        case .hold: return InputCode.hold(c)
+        case .twice: return InputCode.twice(c)
+        }
+    }
+
+    /// The row an input is bound to; for a hold or a double tap, what that row's input does so (if anything).
     func action(for code: Int) -> GameAction? {
+        let tap = InputCode.tap(of: code)
+        if tap != code {
+            guard let row = action(for: tap) else { return nil }
+            return InputCode.isHold(code) ? row.whenHeld : row.whenTwice
+        }
         let map = InputCode.isPad(code) ? pad : keyboard
-        guard let name = map.first(where: { $0.value == code })?.key else { return nil }
-        return GameAction(rawValue: name)
+        guard let name = map.first(where: { $0.value == code })?.key, let a = GameAction(rawValue: name), a.isRow else { return nil }
+        return a
     }
 
     /// Binds an input. If another action already used it, that action takes this one's old input instead.

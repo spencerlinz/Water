@@ -896,6 +896,18 @@ final class Soldier {
 
     /// What the quick swap takes in hand: whatever was there before, grenades included. If that has gone (thrown,
     /// dropped) or is what they are holding, the other gun.
+    /// The weapon's input tapped: from one gun to the other; from anything else (the knife, a grenade, the launcher, the
+    /// charge), back to the gun last held; with no gun, the knife.
+    var switchTarget: Int {
+        switch holding {
+        case 0: return hasSidearm ? 1 : 0
+        case 1: return hasPrimary ? 0 : 1
+        default:
+            if !hasPrimary && !hasSidearm { return 4 }
+            return (slot == 0 && hasPrimary) || !hasSidearm ? 0 : 1
+        }
+    }
+
     func swapTarget(before: Int) -> Int {
         let have: Bool
         switch before {

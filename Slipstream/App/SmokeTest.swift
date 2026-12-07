@@ -245,10 +245,8 @@ enum SmokeTest {
 
         // The keys, and holding one -----------------------------------------------------------------------------------
         let controls = ControlSettings()
-        check("a smoke is taken in hand with 6 and thrown at once with the side mouse button",
-              controls.keyboardCode(.smokeSlot) == kVK_ANSI_6 && controls.keyboardCode(.smoke) == InputCode.mouse(3))
-        check("every action still has a key, and nothing else is on 6 or the side button", GameAction.allCases.allSatisfy { controls.keyboardCode($0) >= 0 }
-              && GameAction.allCases.filter { [kVK_ANSI_6, InputCode.mouse(3)].contains(controls.keyboardCode($0)) }.count == 2)
+        check("a smoke has no key of its own: the grenade's wheel chooses it, and its key throws it",
+              controls.keyboardCode(.grenade) == kVK_ANSI_G && GameAction.allCases.allSatisfy { controls.keyboardCode($0) >= 0 })
         place(p, float3(0, 0, 28))
         p.grenades = 0
         p.flashbangs = 0

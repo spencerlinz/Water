@@ -4,7 +4,7 @@ import simd
 // Smoke grenades.
 //
 // One is thrown like a frag (`Grenades.swift`): it rolls to a stop, pops after `Game.smokeFuse`, and the canister lies
-// there hissing out a thick white cloud that grows to about five and a half metres across in a second and a half,
+// there hissing out a thick white cloud that grows to about eleven metres across in a second and a half,
 // holds for a quarter of a minute, drifts a little on the wind and thins away by `SmokeCloud.life`. Nobody sees
 // through it either way (`World.canSee`, which bots, aim assist and the rest look by), but bullets, blasts and flashes
 // go straight through (`World.lineOfSight` is the solid world only). A digital sight (`Sight.digital`) picks people
@@ -25,14 +25,14 @@ struct SmokeCloud {
     static let life: Float = 20
     static let thinning: Float = 13.5
     /// The size of the lobes' pattern once grown, metres: the cloud is about twice this across and a little taller.
-    static let radius: Float = 2.6
+    static let radius: Float = 5.2
     /// The lobes are lower than they are wide, and the layer it spreads into along the ground much lower: smoke hugs
     /// the ground.
     static let squash: Float = 0.82
     static let poolSquash: Float = 0.36
     /// How many ways round its spread is looked for, and the most it is looked for.
     static let directions = 12
-    static let maxReach: Float = 7.5
+    static let maxReach: Float = 13
     /// How much each metre of the thick of it dims what is behind (extinction, per metre).
     static let thickness: Float = 4.2
     /// How much of what is behind a line through it must be lost before nobody sees along it (optical depth: 2.3 lets a
@@ -111,7 +111,7 @@ struct SmokeCloud {
     /// How big its lobes' pattern is at an age: a puff at the pop, nearly all of it in a second and a half, then spreading
     /// a little more as it hangs there.
     static func size(at age: Float) -> Float {
-        radius * (0.16 + 0.84 * (1 - exp(-age / 0.5))) + 0.022 * Swift.max(0, age - 2.5)
+        radius * (0.16 + 0.84 * (1 - exp(-age / 0.5)) + 0.0085 * Swift.max(0, age - 2.5))
     }
 
     /// How thick it is, 0 to 1: all at once at the pop, then thinning away at the end.

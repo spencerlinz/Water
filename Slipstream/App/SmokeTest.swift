@@ -71,9 +71,9 @@ enum SmokeTest {
             return false
         }
         let across = cloud.bounds.w * 2
-        check("it grows from a puff to a cloud five or six metres across in a second and a half", early < 1.6 && across > 5 && across < 9.5,
+        check("it grows from a puff to a cloud about eleven metres across in a second and a half", early < 2.2 && across > 10 && across < 19,
               String(format: "%.1f m round at the pop, %.1f m at 1.5 s; lobes reach %.1f m", early * 2, across, cloud.lobes.map { length(float2($0.x - spot.x, $0.z - spot.z)) + $0.w }.max() ?? 0))
-        check("it is thick in the middle and thin at the edge", cloud.density(at: cloud.origin + float3(0, 1, 0)) > 0.8 && cloud.density(at: cloud.origin + float3(5, 1, 0)) == 0)
+        check("it is thick in the middle and thin at the edge", cloud.density(at: cloud.origin + float3(0, 1, 0)) > 0.8 && cloud.density(at: cloud.origin + float3(10, 1, 0)) == 0)
         check("nobody sees through it, either way", !w.canSee(p.eye, enemy.chest) && !w.canSee(enemy.eye, p.chest) && !w.canSee(p.eye, enemy.headCenter),
               String(format: "optical depth %.1f", w.smoke.opticalDepth(p.eye, enemy.chest)))
         check("but bullets and blasts go through it", w.lineOfSight(p.eye, enemy.chest) && game.world.raycast(origin: p.eye, dir: normalize(enemy.chest - p.eye), maxT: length(enemy.chest - p.eye) - 0.6) == nil)

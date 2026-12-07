@@ -840,7 +840,7 @@ final class BuyCenter {
                     BuyStat(name: "RADIUS", value: Game.blastRadius / 14, text: "\(Int(Game.blastRadius)) m")]
         }
         if case .model("smoke_grenade")? = pic {
-            return [BuyStat(name: "CLOUD", value: SmokeCloud.radius * 2 / 7, text: String(format: "%.0f m across", SmokeCloud.radius * 2)),
+            return [BuyStat(name: "CLOUD", value: SmokeCloud.radius * 2 / 12, text: String(format: "%.0f m across", SmokeCloud.radius * 2)),
                     BuyStat(name: "LASTS", value: SmokeCloud.thinning / 20, text: String(format: "%.0f s, then thins", SmokeCloud.thinning))]
         }
         func use(_ c: Consumable) -> BuyStat { BuyStat(name: "USE TIME", value: c.useTime / 8, text: String(format: "%.0f s", c.useTime)) }

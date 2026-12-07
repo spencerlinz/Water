@@ -289,6 +289,9 @@ final class Game {
     /// Pings and their callouts (`Comms.swift`).
     let comms = SquadComms()
 
+    /// The host's record of where everyone was at each snapshot it sent, for the last second (`LagCompensation.swift`).
+    var rewindHistory: [RewindFrame] = []
+
     // Stats for the headless simulation check
     var statsShots = 0
     var statsHits = 0
@@ -916,19 +919,22 @@ final class Game {
     /// but only as that much time passes here, so one that is early waits its turn. That keeps about one command in
     /// hand, which is what covers the next one being late. If more than `inputSlack` piles up, it is played a little
     /// faster until it is worked off, and at once if it is a great deal.
+    /// On an uneven connection more is kept in hand than `inputSlack` (`InputArrival`).
     func playRemoteInput(_ s: Soldier, dt: Float) {
         s.inputCredit += dt
         let waiting = s.pendingCommands.reduce(Float(0)) { $0 + $1.dt }
         let behind = waiting - s.inputCredit
+        let slack = s.inputArrival.slack
         if behind > 0.25 {
-            s.inputCredit = waiting - Game.inputSlack
-        } else if behind > Game.inputSlack {
+            s.inputCredit = waiting - slack
+        } else if behind > slack {
             s.inputCredit += dt * 0.15
         }
         var played = 0
         for c in s.pendingCommands where s.alive {
             guard c.dt <= s.inputCredit + 0.0005 else { break }
             var cmd = c.cmd
+            s.seenAt = cmd.view
             simulate(s, cmd: &cmd, dt: c.dt)
             s.inputCredit -= c.dt
             s.appliedCommand = c.seq
@@ -1252,7 +1258,12 @@ final class Game {
         }
     }
 
+    /// Test only (`NetLagTest`): every shot goes exactly where its shooter looks, no scatter and no recoil, so that a miss
+    /// is the network's doing.
+    static var perfectAim = false
+
     func currentSpread(_ s: Soldier) -> Float {
+        if Game.perfectAim { return 0 }
         if s.kit.suit { return suitSpread(s) }
         let w = s.weapon
         // Aimed, the sights tighten the scatter as they come up: the scope all at once, once it's at the eye.
@@ -1283,7 +1294,7 @@ final class Game {
         // From the hip, bullets land where the view recoil points plus a bit more (they "climb" past the crosshair).
         // Down the sights they go where the sights point.
         let aimed = s.adsT
-        let follow = Game.recoilFollow(adsT: aimed)
+        let follow = Game.perfectAim ? 0 : Game.recoilFollow(adsT: aimed)
         let aimYaw = s.yaw + s.recoil.x * follow + yawOff
         let aimPitch = s.pitch + s.recoil.y * follow + pitchOff
         let dir = viewForward(yaw: aimYaw, pitch: aimPitch)
@@ -1334,7 +1345,7 @@ final class Game {
         }
         onNetEvent?(.shot(soldier: UInt8(s.id), weapon: UInt8(w.kind.rawValue), muzzle: muzzle, end: muzzle + dir * 100))
         // It travels (`Bullets.swift`).
-        spawnBullet(s, w, origin: origin, dir: dir, muzzle: muzzle, visual: false)
+        spawnBullet(s, w, origin: origin, dir: dir, muzzle: muzzle, visual: false, seenAt: s.remoteControlled ? s.seenAt : 0)
     }
 
     /// zone: 0 head, 1 body and arms, 2 legs. Normally the pieces of the soldier as last drawn (`SoldierAnim.hitShapes`),

@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import QuartzCore
 
 /// UDP plumbing on Network.framework. Everything here runs on one private queue; received datagrams wait in a
 /// locked inbox until the game drains them once per frame on the main thread.
@@ -12,6 +13,29 @@ enum NetConfig {
     static let unfragmented = 1472
 }
 
+/// Test only: a worse network than the real one, for one direction of a link. With only `delay`, each packet takes it
+/// give or take 30%, so they pass each other. With `jitter` too, the way the internet is: a steady `delay`, plus an
+/// extra that is usually small and now and then several times `jitter` (which is its average), with packets kept in
+/// order, so one held up holds up those behind it.
+struct LinkSimulation {
+    var loss = 0.0
+    var delay = 0.0
+    var jitter = 0.0
+    private var lastDue = 0.0
+
+    var isOn: Bool { loss > 0 || delay > 0 || jitter > 0 }
+
+    /// How long from now this packet takes, or nil when it is lost.
+    mutating func wait(now: Double) -> Double? {
+        if loss > 0 && Double.random(in: 0...1) < loss { return nil }
+        guard jitter > 0 else { return delay > 0 ? delay * Double.random(in: 0.7...1.3) : 0 }
+        let extra = -log(Double.random(in: 1e-9...1)) * jitter
+        let due = Swift.max(now + delay + extra, lastDue)
+        lastDue = due
+        return due - now
+    }
+}
+
 /// A game found on the local network.
 struct DiscoveredGame: Equatable {
     let name: String
@@ -21,8 +45,9 @@ struct DiscoveredGame: Equatable {
 /// Listens for players. One NWConnection is created per remote address, which gives each player a stable id.
 final class NetServer {
     /// Test only: makes the network worse than it is.
-    var simulatedLoss = 0.0
-    var simulatedDelay = 0.0
+    var link = LinkSimulation()
+    var simulatedLoss: Double { get { link.loss } set { link.loss = newValue } }
+    var simulatedDelay: Double { get { link.delay } set { link.delay = newValue } }
 
     enum Event {
         case data(peer: Int, Data)
@@ -143,12 +168,12 @@ final class NetServer {
         sentBytes += data.count
         largestSent = Swift.max(largestSent, data.count)
         if data.count > NetConfig.unfragmented { fragmentedSent += 1 }
-        if simulatedLoss > 0 && Double.random(in: 0...1) < simulatedLoss { return }
         let deliver: () -> Void = { [weak self] in
             self?.peers[peer]?.send(content: data, completion: .contentProcessed { _ in })
         }
-        if simulatedDelay > 0 {
-            queue.asyncAfter(deadline: .now() + simulatedDelay * Double.random(in: 0.7...1.3), execute: deliver)
+        if link.isOn {
+            guard let wait = link.wait(now: CACurrentMediaTime()) else { return }
+            queue.asyncAfter(deadline: .now() + wait, execute: deliver)
         } else {
             queue.async(execute: deliver)
         }
@@ -178,8 +203,9 @@ final class NetServer {
 
 final class NetClient {
     /// Test only: makes the network worse than it is.
-    var simulatedLoss = 0.0
-    var simulatedDelay = 0.0
+    var link = LinkSimulation()
+    var simulatedLoss: Double { get { link.loss } set { link.loss = newValue } }
+    var simulatedDelay: Double { get { link.delay } set { link.delay = newValue } }
 
     private let queue = DispatchQueue(label: "strike.net.client")
     private let connection: NWConnection
@@ -235,14 +261,18 @@ final class NetClient {
         return failed
     }
 
-    /// The biggest datagram sent, for the tests.
+    /// What has gone out, for the tests: the biggest datagram, and how many and how much.
     private(set) var largestSent = 0
+    private(set) var sentPackets = 0
+    private(set) var sentBytes = 0
 
     func send(_ data: Data) {
         largestSent = Swift.max(largestSent, data.count)
-        if simulatedLoss > 0 && Double.random(in: 0...1) < simulatedLoss { return }
-        if simulatedDelay > 0 {
-            queue.asyncAfter(deadline: .now() + simulatedDelay * Double.random(in: 0.7...1.3)) { [connection] in
+        sentPackets += 1
+        sentBytes += data.count
+        if link.isOn {
+            guard let wait = link.wait(now: CACurrentMediaTime()) else { return }
+            queue.asyncAfter(deadline: .now() + wait) { [connection] in
                 connection.send(content: data, completion: .contentProcessed { _ in })
             }
         } else {

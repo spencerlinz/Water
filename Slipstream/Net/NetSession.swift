@@ -262,12 +262,16 @@ final class NetHost {
             if c.needsLootSync && input.lootSynced != 0 && input.lootSynced >= c.lootSyncFloor { c.needsLootSync = false }
             if let id = c.soldier, id < game.soldiers.count {
                 let s = game.soldiers[id]
+                var made: Float = 0
                 for command in input.commands where command.seq > c.lastCommand {
                     c.lastCommand = command.seq
                     if command.buy != 0 { game.buy(Int(command.buy), for: s) }
                     // (An inventory action rides the command: `Game.simulate` does it when the command is played.)
-                    s.pendingCommands.append((UserCmd(command), Swift.min(Swift.max(command.dt, 0), 0.1), command.seq))
+                    let dt = Swift.min(Swift.max(command.dt, 0), 0.1)
+                    s.pendingCommands.append((UserCmd(command), dt, command.seq))
+                    made += dt
                 }
+                if made > 0 { s.inputArrival.hear(made: Double(made), at: now) }
             }
             clients[peer] = c
         case .bye:
@@ -448,6 +452,7 @@ final class NetHost {
         var base = SnapshotPacket()
         base.tick = tick
         base.hostTime = UInt32(truncatingIfNeeded: Int((CACurrentMediaTime() - clockStart) * 1000))
+        game.noteForRewind(ms: Double(base.hostTime))
         base.matchId = matchId
         base.totalSoldiers = UInt8(states.count)
         base.map = UInt8(MapID.allCases.firstIndex(of: game.map.id) ?? 0)
@@ -659,6 +664,9 @@ final class NetGameClient {
     private var history: [(time: Double, soldiers: [SoldierState])] = []
     /// The host's clock as heard here, and how far behind it the others are shown.
     private(set) var playback = PlaybackClock()
+    /// The moment on the host's clock (s) everyone else was last drawn at, which the player's commands tell the host so
+    /// their shots are tested against what they saw (`LagCompensation.swift`).
+    private var shownAt: Double = 0
     private var round: UInt16 = 0
     private var haveRoster = false
     private var you = -1
@@ -737,11 +745,14 @@ final class NetGameClient {
         }
         game.clientStep(dt: dt)
         playback.advance(dt: Double(dt))
+        // What the player is aiming at is what the last frame drew.
+        let seen = shownAt
         interpolateOthers(now: now)
 
         if let c = input {
             var cc = c
             var net = NetCommand(c, dt: dt, seq: nextSeq)
+            net.view = seen > 0 ? UInt32(clamping: Int((seen * 1000).rounded())) : 0
             nextSeq &+= 1
             net.buy = UInt8(game.pendingBuy)
             game.pendingBuy = 0
@@ -1084,6 +1095,7 @@ final class NetGameClient {
     /// next one is late, a little past the newest at the speed they were going.
     private func interpolateOthers(now: Double) {
         guard let head = playback.playhead(at: now), let at = PlaybackClock.place(head, among: history.map(\.time)) else { return }
+        shownAt = head
         let a = history[at.from], b = history[at.to]
         let t = at.part
         for i in game.soldiers.indices where i != you && i < a.soldiers.count && i < b.soldiers.count {
@@ -1151,6 +1163,7 @@ extension UserCmd {
         heal = n.heal >= 0 ? Int(n.heal) : nil
         inv = n.inv != 0 ? InvAction(code: n.inv) : nil
         ping = n.ping
+        view = Double(n.view)
     }
 }
 

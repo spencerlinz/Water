@@ -29,6 +29,9 @@ struct Bullet {
     var muzzle: float3?
     /// A bot's target as it fired, for the shot statistics.
     var target: Int = -1
+    /// A remote player's: the moment on the host's clock (ms) they saw everyone at as they fired. It is tested against
+    /// everyone where they were then, and as it flies on, where they were that much later (`LagCompensation.swift`).
+    var seenAt: Double = 0
 }
 
 extension WeaponDef {
@@ -96,12 +99,13 @@ extension Game {
     }
 
     /// A shot leaves `origin` along `dir`. It is taken its first step at once.
-    func spawnBullet(_ s: Soldier, _ w: WeaponDef, origin: float3, dir: float3, muzzle: float3, visual: Bool) {
+    func spawnBullet(_ s: Soldier, _ w: WeaponDef, origin: float3, dir: float3, muzzle: float3, visual: Bool, seenAt: Double = 0) {
         let speed = w.muzzleVelocity
         guard speed > 0 else { return }
         var b = Bullet(shooter: s.id, weapon: w.kind, mods: visual ? GunMods() : mods(of: s, firing: w), pos: origin, vel: dir * speed,
                        visual: visual, muzzle: muzzle)
         b.target = s.brain?.target?.id ?? -1
+        b.seenAt = seenAt
         if stepBullet(&b, dt: Game.bulletFirstStep) { bullets.append(b) }
     }
 
@@ -150,8 +154,10 @@ extension Game {
         let shooter = soldier(b.shooter)
         if !b.visual, let s = shooter {
             let pad = Game.bulletPad(b.travelled)
+            // The moment this stretch of its flight was, as its shooter saw everyone.
+            let seen = b.seenAt > 0 ? b.seenAt + Double(Swift.max(0, b.age - dt)) * 1000 : 0
             for t in soldiers where t.alive && isEnemy(t, s) && !t.kit.aboard && t.mechID == nil {
-                if let (d, z) = hitTest(t, origin: from, dir: dir, maxT: best, pad: pad) {
+                if let (d, z) = hitTest(t, seenAt: seen, origin: from, dir: dir, maxT: best, pad: pad) {
                     best = d
                     victim = t
                     zone = z

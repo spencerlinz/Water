@@ -329,6 +329,9 @@ if arguments.contains("--net-royale") {
 if arguments.contains("--net-hex") {
     exit(NetHexTest.run() ? 0 : 1)
 }
+if arguments.contains("--net-lag") {
+    exit(NetLagTest.run() ? 0 : 1)
+}
 if arguments.contains("--net-mech") {
     exit(NetMechTest.run() ? 0 : 1)
 }

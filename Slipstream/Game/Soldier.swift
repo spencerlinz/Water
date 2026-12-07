@@ -510,6 +510,9 @@ struct WeaponDef {
 }
 
 struct UserCmd {
+    /// From a remote player: the moment on the host's clock (ms) their screen was showing everyone else at
+    /// (`LagCompensation.swift`), or 0.
+    var view: Double = 0
     var forward: Float = 0
     var strafe: Float = 0
     var yaw: Float = 0
@@ -608,6 +611,11 @@ final class Soldier {
     var appliedCommand: UInt32 = 0
     /// Time the host owes their input: what has passed here that none of their commands has been played for yet.
     var inputCredit: Float = 0
+    /// On the host, a remote player's: the moment on the host's clock (ms) their screen was showing everyone else at, as
+    /// of the command being played, which is where their shots are tested against (`LagCompensation.swift`). 0: unknown.
+    var seenAt: Double = 0
+    /// On the host, a remote player's: how unevenly their input arrives, and so how much of it is kept in hand.
+    var inputArrival = InputArrival()
     /// Eases the camera after a prediction correction, so small fixes aren't visible as a jump.
     var visualOffset = float3.zero
     var brain: BotBrain?

@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 69
+    static let version: UInt8 = 70
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -211,9 +211,13 @@ struct NetCommand: Equatable {
     var inv: UInt32 = 0
     /// A ping, or taking one down (`Comms.swift`): one byte when there is none.
     var ping: PingRequest?
+    /// The moment on the host's clock (ms) the player's screen was showing everyone else at (`LagCompensation.swift`),
+    /// or 0.
+    var view: UInt32 = 0
 
     func encode(_ w: inout ByteWriter) {
         w.u32(seq)
+        w.u32(view)
         w.f32(dt)
         w.i8(forward)
         w.i8(strafe)
@@ -239,6 +243,7 @@ struct NetCommand: Equatable {
 
     init(_ r: inout ByteReader) {
         seq = r.u32()
+        view = r.u32()
         dt = r.f32()
         forward = r.i8()
         strafe = r.i8()

@@ -132,6 +132,9 @@ enum ControllerHolds {
 enum PadButton: Int, CaseIterable {
     case a, b, x, y, leftBumper, rightBumper, leftTrigger, rightTrigger, leftStick, rightStick
     case dpadUp, dpadDown, dpadLeft, dpadRight, menu, view
+    /// A PlayStation controller's touchpad, pressed down. Unless a row has it, it does what Create (View) does
+    /// (`GameView.pollController`).
+    case touchpad
 }
 
 /// One number for any physical input: key codes as they are, mouse buttons from 1000, controller from 2000; a key or
@@ -168,6 +171,34 @@ enum InputCode {
         return code
     }
 
+    /// The kind of controller in use, for its buttons' names: set by `GameView` from the one connected.
+    static var padStyle = PadStyle.xbox
+
+    /// A controller button's name on the controller in use: a PlayStation controller's face buttons as their symbols
+    /// (`FontAtlas.padSymbols`), drawn in their colours.
+    static func padName(_ b: PadButton) -> String {
+        let ps = padStyle.isPlayStation
+        switch b {
+        case .a: return ps ? FontAtlas.crossText : "A"
+        case .b: return ps ? FontAtlas.circleText : "B"
+        case .x: return ps ? FontAtlas.squareText : "X"
+        case .y: return ps ? FontAtlas.triangleText : "Y"
+        case .leftBumper: return ps ? "L1" : "LB"
+        case .rightBumper: return ps ? "R1" : "RB"
+        case .leftTrigger: return ps ? "L2" : "LT"
+        case .rightTrigger: return ps ? "R2" : "RT"
+        case .leftStick: return "L3"
+        case .rightStick: return "R3"
+        case .dpadUp: return "D-pad up"
+        case .dpadDown: return "D-pad down"
+        case .dpadLeft: return "D-pad left"
+        case .dpadRight: return "D-pad right"
+        case .menu: return ps ? "Options" : "Menu"
+        case .view: return padStyle == .dualShock ? "Share" : ps ? "Create" : "View"
+        case .touchpad: return "Touchpad"
+        }
+    }
+
     static func label(_ code: Int) -> String {
         if code < 0 { return "-" }
         if isKeyHold(code) { return "Hold " + label(code - 4000) }
@@ -176,24 +207,7 @@ enum InputCode {
             guard let b = padButton(code) else { return "?" }
             if isPadHold(code) { return "Hold " + label(pad(b)) }
             if isPadDouble(code) { return "Double-tap " + label(pad(b)) }
-            switch b {
-            case .a: return "A"
-            case .b: return "B"
-            case .x: return "X"
-            case .y: return "Y"
-            case .leftBumper: return "LB"
-            case .rightBumper: return "RB"
-            case .leftTrigger: return "LT"
-            case .rightTrigger: return "RT"
-            case .leftStick: return "L3"
-            case .rightStick: return "R3"
-            case .dpadUp: return "D-pad up"
-            case .dpadDown: return "D-pad down"
-            case .dpadLeft: return "D-pad left"
-            case .dpadRight: return "D-pad right"
-            case .menu: return "Menu"
-            case .view: return "View"
-            }
+            return padName(b)
         }
         if code >= 1000 {
             switch code - 1000 {
@@ -293,6 +307,10 @@ struct ControlSettings: Codable, Equatable {
     /// over toggle sprint.
     var autoSprintOn: Bool?
     var autoSprint: Bool { autoSprintOn == true }
+    /// The sights stay up only while aim is held, and come down when it's let go, instead of a press up and a press
+    /// down. Optional so that settings saved before it existed still load.
+    var holdAimOn: Bool?
+    var holdAim: Bool { holdAimOn == true }
     /// The sticks' dead zones, as a share of their travel: how far each is pushed before it counts.
     var moveDeadZoneValue: Float?
     var lookDeadZoneValue: Float?

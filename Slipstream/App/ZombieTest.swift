@@ -354,8 +354,8 @@ enum ZombieTest {
         return failures == 0
     }
 
-    /// What the dead leave goes in the inventory (`Inventory.swift`) like anything found: heals and frags walked over
-    /// into the spaces, rounds taken with Use, a gun into its slot and its box of rounds into the spaces to feed it, and
+    /// What the dead leave goes in the inventory (`Inventory.swift`) like anything found: heals, frags and rounds left
+    /// lying when walked over and taken with Use, a gun into its slot and its box of rounds into the spaces to feed it, and
     /// a .50 loaded with its own.
     private static func bagged(_ g: Game, _ check: (String, Bool, String) -> Void) {
         guard let r = g.royale, let z = r.zombies, let p = g.player, g.isHuman(p),
@@ -399,7 +399,7 @@ enum ZombieTest {
             g.royaleAfter(p, before: p.reserve)
         }
         var notes: [String] = []
-        // Heals and frags: walked over, into the spaces.
+        // Heals and frags: left lying when walked over, and taken into the spaces with Use.
         var walked = true
         for t in [LootType.patch, .cell, .medpack, .battery, .frag] {
             guard let at = leave({ $0.type == t }), let b = BagItem(t) else {
@@ -407,13 +407,18 @@ enum ZombieTest {
                 notes.append("no \(t.name) left")
                 continue
             }
-            let n = r.loot[at.lowerBound].count, had = p.kit.bag.count(b)
-            walkOver(at.lowerBound)
-            let ok = r.loot[at.lowerBound].taken && p.kit.bag.count(b) == had + n
+            let i = at.lowerBound, n = r.loot[i].count, had = p.kit.bag.count(b)
+            // (Only it to point at: what else the brute left is cleared away.)
+            for j in at where j != i { r.loot[j].taken = true }
+            walkOver(i)
+            let stayed = !r.loot[i].taken && p.kit.bag.count(b) == had
+            look(at: i)
+            let ok = stayed && g.royaleUse(p) && r.loot[i].taken && p.kit.bag.count(b) == had + n
             if !ok { walked = false }
-            notes.append("\(t.name) \(n): \(ok ? "in" : "left, \(p.kit.bag.count(b)) carried")")
+            notes.append("\(t.name) \(n): \(ok ? "in" : stayed ? "left, \(p.kit.bag.count(b)) carried" : "walked up")")
         }
-        check("the heals and frags the dead leave are walked over into the bag", walked && p.kit.bag.stacks.count == 5, notes.joined(separator: ", "))
+        check("the heals and frags the dead leave stay down when walked over, and go in the bag with Use", walked && p.kit.bag.stacks.count == 5,
+              notes.joined(separator: ", "))
         // Rounds: left by walking over, taken with Use.
         notes = []
         var used = true

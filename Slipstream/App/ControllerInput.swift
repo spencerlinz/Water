@@ -9,6 +9,18 @@ struct PadState: Equatable {
     var look = float2.zero
 }
 
+/// Whose buttons a controller has: what its buttons are called and drawn as (`InputCode.label`).
+enum PadStyle: Equatable {
+    /// Xbox's, and any other controller's: A, B, X, Y, the bumpers and triggers.
+    case xbox
+    /// PlayStation 5's: cross, circle, square, triangle, L1/R1, L2/R2, Options and Create.
+    case dualSense
+    /// PlayStation 4's: the same, with Share in Create's place.
+    case dualShock
+
+    var isPlayStation: Bool { self != .xbox }
+}
+
 /// Reads the connected game controller (Xbox, PlayStation, or any other macOS recognises), and makes it rumble.
 final class ControllerInput {
     /// Set by the automated tests in place of real hardware. While a test drives it, the real controller (if one is
@@ -23,6 +35,26 @@ final class ControllerInput {
         guard simulated == nil else { return nil }
         guard let c = GCController.current ?? GCController.controllers().first, c.extendedGamepad != nil else { return nil }
         return c
+    }
+
+    /// What the simulated controller is: tests set it to see a PlayStation controller's names.
+    var simulatedStyle = PadStyle.xbox
+
+    /// The kind of controller in use: the one last touched, of those connected. Xbox's names for anything else.
+    var style: PadStyle {
+        if simulated != nil { return simulatedStyle }
+        guard let c = device else { return .xbox }
+        return ControllerInput.style(of: c)
+    }
+
+    static func style(of c: GCController) -> PadStyle {
+        if c.extendedGamepad is GCDualSenseGamepad { return .dualSense }
+        if c.extendedGamepad is GCDualShockGamepad { return .dualShock }
+        // A PlayStation controller macOS reads only as a generic one still says what it is.
+        let category = c.productCategory.lowercased()
+        if category.contains("dualsense") { return .dualSense }
+        if category.contains("dualshock") || category.contains("playstation") { return .dualShock }
+        return .xbox
     }
 
     /// A controller is plugged in (or paired) and can play.
@@ -57,6 +89,11 @@ final class ControllerInput {
         set(.dpadRight, pad.dpad.right.isPressed)
         set(.menu, pad.buttonMenu.isPressed)
         set(.view, pad.buttonOptions?.isPressed)
+        if let ps = pad as? GCDualSenseGamepad {
+            set(.touchpad, ps.touchpadButton.isPressed)
+        } else if let ps = pad as? GCDualShockGamepad {
+            set(.touchpad, ps.touchpadButton.isPressed)
+        }
         return s
     }
 

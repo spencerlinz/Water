@@ -117,7 +117,7 @@ enum FeatureTest {
         check("a dead enemy drops their gun", game.worldWeapons.first?.kind == .carbine && game.worldWeapons.first?.mag == 11)
         check("the enemy's slot empties", !enemy.hasPrimary)
         step(frames: 1)
-        check("walking over a gun fills an empty slot", p.primary == .carbine || length((game.worldWeapons.first?.pos ?? float3.zero) - p.pos) > Game.walkOverReach)
+        check("a person walking over a gun leaves it: guns are picked up with Use", !p.hasPrimary)
         if !p.hasPrimary {
             step(e)
         }

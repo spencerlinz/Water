@@ -12,6 +12,9 @@ final class TeamInventory {
     var clicked = false
     var usingController = false
     var activate = false
+    /// The controller's pointer, moved by the left stick (`GameView.padCursor`): the card under it has the focus, and A
+    /// takes it. Nil while the d-pad steps along the row.
+    var pointer: float2?
     /// Takes something in hand, by `Soldier.holding`'s numbering.
     var take: (Int) -> Void = { _ in }
 
@@ -96,8 +99,8 @@ final class TeamInventory {
         if code == kVK_Return || code == kVK_Space { activate = true }
     }
 
-    /// A controller button while it is open: the d-pad (or the left stick) along the row, A takes, B or the inventory's
-    /// own button closes.
+    /// A controller button while it is open: the d-pad along the row (the left stick moves the pointer), A takes, B or
+    /// the inventory's own button closes.
     func pad(_ b: PadButton, action: GameAction?) {
         if action == .inventory {
             close()
@@ -111,8 +114,6 @@ final class TeamInventory {
         default: break
         }
     }
-
-    func stick(dx: Float) { step(dx > 0 ? 1 : -1) }
 
     private func step(_ d: Int) {
         guard !cards.isEmpty else { return }
@@ -142,15 +143,24 @@ final class TeamInventory {
         let x0 = (W - rowW) * 0.5, y0 = H * 0.5 - ch * 0.5
         ui.rect(0, y0 - 92, W, ch + 170, float4(0.015, 0.02, 0.028, 0.86))
         ui.text("INVENTORY", W * 0.5, y0 - 70, size: 30, align: .center)
-        let hint = usingController ? "A  TAKE IN HAND     B  CLOSE" : "CLICK OR 1-\(cards.count) TO TAKE IN HAND     ESC  CLOSE"
+        let hint = usingController ? "LEFT STICK  POINT     \(InputCode.padName(.a))  TAKE IN HAND     \(InputCode.padName(.b))  CLOSE" : "CLICK OR 1-\(cards.count) TO TAKE IN HAND     ESC  CLOSE"
         ui.text(hint, W * 0.5, y0 - 30, size: 14, color: float4(1, 1, 1, 0.55), align: .center)
         var chosen: Int?
+        // The card under the controller's pointer, if it is out: over none, none is lit and A takes nothing.
+        let pointed = pointer.flatMap { m in
+            cards.indices.first { i in
+                let x = x0 + Float(i) * (cw + gap)
+                return m.x >= x && m.x <= x + cw && m.y >= y0 && m.y <= y0 + ch
+            }
+        }
+        if let i = pointed { focus = i }
+        let focusShown = pointer == nil || pointed != nil
         for (i, c) in cards.enumerated() {
             let x = x0 + Float(i) * (cw + gap)
             rects["slot\(c.slot)"] = float4(x, y0, cw, ch)
             let hover = !usingController && mouse.x >= x && mouse.x <= x + cw && mouse.y >= y0 && mouse.y <= y0 + ch
             if hover { focus = i }
-            let lit = i == focus
+            let lit = i == focus && (!usingController || focusShown)
             let inHand = p.holding == c.slot
             ui.rect(x, y0, cw, ch, lit ? float4(c.color.x * 0.3, c.color.y * 0.3, c.color.z * 0.3, 0.95) : float4(0.05, 0.06, 0.07, 0.9))
             ui.rect(x, y0, cw, 3, float4(c.color.x, c.color.y, c.color.z, lit ? 1 : 0.5))
@@ -175,7 +185,7 @@ final class TeamInventory {
             if inHand { ui.text("IN HAND", x + cw * 0.5, y0 + 126, size: 10, color: float4(1, 0.8, 0.35, 0.9), align: .center) }
             if hover && clicked { chosen = c.slot }
         }
-        if activate, cards.indices.contains(focus) { chosen = cards[focus].slot }
+        if activate, focusShown, cards.indices.contains(focus) { chosen = cards[focus].slot }
         if let s = chosen { choose(s) }
     }
 }

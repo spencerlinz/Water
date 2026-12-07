@@ -123,8 +123,8 @@ extension Game {
             take(w, by: s)
             return
         }
-        // Walking over a gun fills an empty slot, except one you only just threw down.
-        guard !s.hasPrimary || !s.hasSidearm else { return }
+        // A bot walking over a gun fills an empty slot, except one it only just threw down. People pick up guns with Use.
+        guard !isHuman(s), !s.hasPrimary || !s.hasSidearm else { return }
         for w in worldWeapons {
             let wanted = !s.has(slot: Soldier.slot(for: w.kind))
             guard wanted, !(w.droppedBy == s.id && time - w.bornAt < 2) else { continue }

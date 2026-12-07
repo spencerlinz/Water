@@ -86,6 +86,9 @@ final class BuyCenter {
     var clicked = false
     var usingController = false
     var activate = false
+    /// The controller's pointer, moved by the left stick (`GameView.padCursor`): what it is over has the focus, and A
+    /// chooses it. Nil while the d-pad steps between choices.
+    var pointer: float2?
     /// The controller's focus: an index into the clickable areas drawn last frame.
     var focus = 0
     private var items: [float4] = []
@@ -341,7 +344,9 @@ final class BuyCenter {
         let m = mouse
         let hover = !usingController && m.x >= x && m.x <= x + w && m.y >= y && m.y <= y + h
         rects[name] = float4(x, y, w, h)
-        let focused = usingController && items.count == focus
+        let pointed = pointer.map { $0.x >= x && $0.x <= x + w && $0.y >= y && $0.y <= y + h } ?? false
+        if pointed { focus = items.count }
+        let focused = usingController && items.count == focus && (pointer == nil || pointed)
         items.append(float4(x, y, w, h))
         return (hover, focused, (hover && clicked) || (focused && activate))
     }
@@ -421,7 +426,8 @@ final class BuyCenter {
             let a = saturate((2.2 - state.noticeAge) * 2)
             ui.text(state.notice, W * 0.5, H - 92, size: 19, color: float4(1, 0.5, 0.42, a), align: .center)
         }
-        let keys = usingController ? "D-pad to move, A to choose, bumpers to turn the page, B to close"
+        let keys = usingController
+            ? "Left stick to point, d-pad to step, \(InputCode.padName(.a)) to choose, \(InputCode.padName(.leftBumper)) and \(InputCode.padName(.rightBumper)) turn the page, \(InputCode.padName(.b)) to close"
             : "Click to choose.  \(buyRows().count > 9 ? "1-9 and 0" : "1-\(buyRows().count)") buy supplies.  \(hud.inputName(.swap)) turns the page.  \(hud.inputName(.buy)) or Esc closes."
         ui.text(keys, W * 0.5, H - 40, size: 14, color: float4(1, 1, 1, 0.5), align: .center)
     }
@@ -637,7 +643,7 @@ final class BuyCenter {
         let by = y + h - 50
         if let price = row.price {
             ui.text("ANOTHER  $\(price)", x + 20, by + 4, size: 20, color: p.money >= price ? money : float4(1, 0.45, 0.4, 0.95))
-            let how = usingController ? "A ON ITS TILE, TWICE" : key.isEmpty ? "CLICK ITS TILE TWICE" : "PRESS \(key) TWICE"
+            let how = usingController ? "\(InputCode.padName(.a)) ON ITS TILE, TWICE" : key.isEmpty ? "CLICK ITS TILE TWICE" : "PRESS \(key) TWICE"
             ui.text(how, x + w - 20, by + 10, size: 13, color: float4(1, 1, 1, 0.6), align: .right)
         }
     }
@@ -680,7 +686,7 @@ final class BuyCenter {
             ui.text(status, x + 20, by, size: 24, color: float4(0.6, 1, 0.6, 0.95))
         } else if let price = row.price {
             ui.text("$\(price)", x + 20, by, size: 30, color: p.money >= price ? money : float4(1, 0.45, 0.4, 0.95))
-            let how = !row.enabled ? (p.money < price ? "NOT ENOUGH MONEY" : "") : usingController ? "A TO BUY"
+            let how = !row.enabled ? (p.money < price ? "NOT ENOUGH MONEY" : "") : usingController ? "\(InputCode.padName(.a)) TO BUY"
                 : key.isEmpty ? "CLICK TO BUY" : "PRESS \(key) OR CLICK TO BUY"
             ui.text(how, x + w - 20, by + 10, size: 14, color: float4(1, 1, 1, row.enabled ? 0.75 : 0.5), align: .right)
         } else if row.status == "-" {

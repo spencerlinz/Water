@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 /// `--inventory-test`: the battle royale inventory (`Inventory.swift`). How much goes in a space; twelve spaces and no
-/// more; walking over tops up and fills free spaces only, rounds need Use, and Use swaps when full; heals used from the healing slot; the
+/// more; people walk over nothing but dog tags, Use tops up and fills free spaces only, and swaps when full; heals used from the healing slot; the
 /// explosive slot and its wheel; the grenade launcher firing the frags carried; one mobile station; death boxes; bots
 /// kept within the twelve spaces through a whole match; and the inventory as it goes over the network.
 enum InventoryTest {
@@ -113,13 +113,26 @@ enum InventoryTest {
         }
         check("the inventory is a battle royale's", game.hasInventory)
 
-        // Walking over: tops up and fills free spaces, no more.
+        // People take nothing by walking over it but a dog tag: heals, money and the rest wait for Use, which fills free
+        // spaces and tops up stacks, no more.
         me.equip(.rifle, mag: WeaponDef.rifle.magazine, reserve: 0)
         me.kit.bag.clear()
-        let heap = drop(.patch, 20, at: me.pos)
+        me.yaw = 0
+        me.pitch = -0.6
+        let heap = drop(.patch, 20, at: me.pos + float3(0, 0, -0.6))
         step(0.1)
-        check("walked over, a heap of patch kits fills the spaces it needs", me.kit.bag.count(.patch) == 20 && me.kit.bag.used == 4 && r.loot[heap].taken,
+        let heapTarget = game.royaleUseTarget(me)
+        check("walked over, a heap of patch kits stays down, and Use points at it", me.kit.bag.count(.patch) == 0 && !r.loot[heap].taken && heapTarget == heap,
+              "carried \(me.kit.bag.count(.patch)), target \(String(describing: heapTarget))")
+        let tookHeap = game.royaleUse(me)
+        check("Use picks the heap up into the spaces it needs", tookHeap && me.kit.bag.count(.patch) == 20 && me.kit.bag.used == 4 && r.loot[heap].taken,
               "\(me.kit.bag.count(.patch)) patches in \(me.kit.bag.used) spaces")
+        let cash = drop(.cash, 350, at: me.pos + float3(0, 0, -0.6))
+        let moneyBefore = me.bank ?? me.money
+        step(0.1)
+        check("money walked over stays down too", (me.bank ?? me.money) == moneyBefore && !r.loot[cash].taken && game.royaleUseTarget(me) == cash)
+        let tookCash = game.royaleUse(me)
+        check("and Use picks it up", tookCash && (me.bank ?? me.money) > moneyBefore && r.loot[cash].taken, "\(moneyBefore) -> \(me.bank ?? me.money)")
         // Rounds need Use, even with room for them.
         me.yaw = 0
         me.pitch = -0.6
@@ -137,10 +150,12 @@ enum InventoryTest {
               "carried \(me.kit.bag.count(.lightAmmo)), left \(r.loot[few].count)")
         r.loot[few].taken = true
         fill(me, except: [BagStack(item: .patch, count: 4)])
-        let more = drop(.patch, 5, at: me.pos)
+        let more = drop(.patch, 5, at: me.pos + float3(0, 0, -0.6))
         step(0.1)
-        check("full, walked over: the patch stack is topped up to 6 and the rest left lying", me.kit.bag.count(.patch) == 6 && r.loot[more].count == 3 && !r.loot[more].taken,
-              "\(me.kit.bag.count(.patch)) carried, \(r.loot[more].count) left")
+        check("full, walked over: the patches stay down", me.kit.bag.count(.patch) == 4 && r.loot[more].count == 5)
+        let toppedUp = game.royaleUse(me)
+        check("full, Use: the patch stack is topped up to 6 and the rest left lying", toppedUp && me.kit.bag.count(.patch) == 6 && r.loot[more].count == 3
+              && !r.loot[more].taken, "\(me.kit.bag.count(.patch)) carried, \(r.loot[more].count) left")
         r.loot[more].taken = true
         let cell = drop(.cell, 2, at: me.pos + float3(0, 0, -0.6))
         me.yaw = 0

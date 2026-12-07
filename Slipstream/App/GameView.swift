@@ -203,6 +203,9 @@ final class GameView: MTKView, MTKViewDelegate {
     private var scopeSwayT: Float = 0
     private var navCooldown: Float = 0
     private var padActivate = false
+    /// The controller's pointer in the buy menu and the inventories, as Apex's: the left stick moves it, and A chooses
+    /// what it's over. Nil until the stick is pushed with one open; the d-pad puts it away and steps between choices.
+    private var padCursor: float2?
     /// The buy center: supplies and the gunsmith (`BuyCenter.swift`).
     private lazy var buyCenter = BuyCenter(game: game, hud: hud, presenter: presenter, renderer: renderer)
     /// The class list opens by itself when a territory match starts, once.
@@ -801,7 +804,12 @@ final class GameView: MTKView, MTKViewDelegate {
             if game.player.kit.suit { katanaPressed = true } else { slotRequest = game.player.switchTarget }
         case .scope:
             sprintDropsAim = false
-            if game.player.alive { scopePressed = true } else if !presenter.falling { presenter.spectateNext(-1) }
+            if game.player.alive {
+                // Aim on hold: a press only ever raises the sights, and letting go brings them down (`aimReleased`).
+                if !(controls.holdAim && game.player.scoped) { scopePressed = true }
+            } else if !presenter.falling {
+                presenter.spectateNext(-1)
+            }
         // Reload's input held. In a mech (where nothing is dropped) that climbs out: a tap vents.
         case .drop:
             if game.player.alive, game.mech(piloting: game.player) != nil {
@@ -1130,7 +1138,16 @@ final class GameView: MTKView, MTKViewDelegate {
 
     /// Reads the controller once a frame and turns changes into the same presses a keyboard makes.
     private func pollController(dt: Float) {
-        let state = controller.read()
+        // A PlayStation controller's buttons are named and drawn as its own (`InputCode.padName`). Unplugged, the last
+        // one's names stay.
+        if controller.connected { InputCode.padStyle = controller.style }
+        var state = controller.read()
+        // A PlayStation controller's touchpad pressed down does what Create does (the inventory, held the scoreboard),
+        // unless the player gave it a row of its own, or is giving it one now.
+        if state.pressed.contains(.touchpad), !(capturing != nil && capturingPad), controls.action(for: InputCode.pad(.touchpad)) == nil {
+            state.pressed.remove(.touchpad)
+            state.pressed.insert(.view)
+        }
         padClock += dt
         padMove = applyDeadZone(state.move, controls.moveDeadZone)
         padLook = applyDeadZone(state.look, controls.lookDeadZone)
@@ -1187,24 +1204,18 @@ final class GameView: MTKView, MTKViewDelegate {
                 moveFocus(dx: 0, dy: state.move.y > 0 ? -1 : 1)
             }
         }
-        // In the inventory the left stick moves round it, not the soldier.
-        if screen == .playing && inventoryScreen.isOpen {
-            if navCooldown == 0 && length(state.move) > 0.6 {
-                navCooldown = 0.22
-                if abs(state.move.x) > abs(state.move.y) {
-                    inventoryScreen.stick(dx: state.move.x > 0 ? 1 : -1, dy: 0)
-                } else {
-                    inventoryScreen.stick(dx: 0, dy: state.move.y > 0 ? -1 : 1)
-                }
+        // In the buy menu and the inventories the left stick moves the pointer, not the soldier: slow near the middle of
+        // the stick for small buttons, across the screen in under a second at full push.
+        if screen == .playing && overlayOpen {
+            let m = Swift.min(length(padMove), 1)
+            if m > 0 {
+                let size = renderer.ui.size
+                let c = (padCursor ?? size * 0.5) + normalize(float2(padMove.x, -padMove.y)) * (m * m * size.y * 1.5 * dt)
+                padCursor = simd_clamp(c, .zero, size)
             }
             padMove = .zero
-        }
-        if screen == .playing && teamInventory.isOpen {
-            if navCooldown == 0 && abs(state.move.x) > 0.6 {
-                navCooldown = 0.22
-                teamInventory.stick(dx: state.move.x)
-            }
-            padMove = .zero
+        } else {
+            padCursor = nil
         }
     }
 
@@ -1243,6 +1254,8 @@ final class GameView: MTKView, MTKViewDelegate {
             returnToLobby()
             return
         }
+        // The d-pad steps between choices again, the pointer put away.
+        if overlayOpen && [.dpadUp, .dpadDown, .dpadLeft, .dpadRight].contains(b) { padCursor = nil }
         if hud.showBuy {
             held.remove(code)
             buyCenter.pad(b)
@@ -1516,6 +1529,15 @@ final class GameView: MTKView, MTKViewDelegate {
         held.contains(controls.keyboardCode(action)) || held.contains(controls.padCode(action))
     }
 
+    /// Aim on hold: the aim input let go this frame with the sights still up, so they come down.
+    private var aimWasHeld = false
+    private func aimReleased() -> Bool {
+        let down = isHeld(.scope)
+        defer { aimWasHeld = down }
+        guard controls.holdAim, aimWasHeld, !down, let p = game.player, p.alive else { return false }
+        return p.scoped
+    }
+
     /// Sprint on toggle: a press turns it on and it stays on until they stop going forward, crouch, aim down the sights,
     /// shoot or press it again.
     private var sprintToggled = false
@@ -1729,6 +1751,7 @@ final class GameView: MTKView, MTKViewDelegate {
         reloadPressed = false
         cmd.use = usePressed || usingVia
         usePressed = false
+        if aimReleased() { scopePressed = true }
         cmd.scopeToggle = scopePressed
         // Right click held in the suit: the katana on guard (it does nothing else while the katana is out).
         cmd.katanaGuard = game.player.kit.suit && isHeld(.scope)
@@ -2112,19 +2135,24 @@ final class GameView: MTKView, MTKViewDelegate {
                 ui.rect(0, ui.size.y - 66, ui.size.x, 40, float4(0, 0, 0, 0.55))
                 ui.text(note, ui.size.x * 0.5, ui.size.y - 58, size: 20, color: float4(1, 0.82, 0.35, 1), align: .center)
             }
+            let pointer = usingController ? padCursor : nil
             buyCenter.mouse = mouseUI * ui.size
             buyCenter.clicked = clicked
             buyCenter.usingController = usingController
+            buyCenter.pointer = pointer
             buyCenter.activate = buyCenter.activate || padActivate
             buyCenter.draw(ui)
             inventoryScreen.mouse = mouseUI * ui.size
             inventoryScreen.clicked = clicked
             inventoryScreen.usingController = usingController
+            inventoryScreen.pointer = pointer
             inventoryScreen.draw(ui)
             teamInventory.mouse = mouseUI * ui.size
             teamInventory.clicked = clicked
             teamInventory.usingController = usingController
+            teamInventory.pointer = pointer
             teamInventory.draw(ui)
+            if let c = pointer, overlayOpen { drawPadCursor(ui, c) }
             if sensitivityToast > 0 {
                 sensitivityToast -= dt
                 ui.text(String(format: "Mouse sensitivity %.1f", sensitivity * 1000), ui.size.x * 0.5, ui.size.y * 0.72, size: 22,
@@ -2144,6 +2172,15 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         cb.commit()
         if offscreenSize != nil { cb.waitUntilCompleted() }
+    }
+
+    /// The controller's pointer: a white ring with a dark edge and an amber middle, plain over any background.
+    private func drawPadCursor(_ ui: UIBatch, _ c: float2) {
+        ui.disc(c + float2(1, 2), 15, float4(0, 0, 0, 0.35))
+        ui.disc(c, 14, float4(0.05, 0.05, 0.06, 0.9))
+        ui.disc(c, 12, float4(1, 1, 1, 0.95))
+        ui.disc(c, 8.5, float4(0.05, 0.05, 0.06, 0.9))
+        ui.disc(c, 4, float4(1, 0.72, 0.25, 1))
     }
 
     /// Set to draw frames without a window, for pictures of the menus.
@@ -3267,6 +3304,12 @@ final class GameView: MTKView, MTKViewDelegate {
         if controls.autoSprint {
             ui.text("Sprints whenever you move forward. Hold sprint to jog.", midX, my + 35, size: 12, color: faint)
             my += 14
+        }
+        my += 40
+        // Aiming down the sights: a press up and a press down, or up only while it's held.
+        if button(ui, "AIM: \(controls.holdAim ? "HOLD" : "TOGGLE")", x: midX, y: my, w: midW, h: 32, size: 15) {
+            controls.holdAimOn = controls.holdAim ? nil : true
+            saveControls()
         }
         my += 40
         let isFullScreen = window?.styleMask.contains(.fullScreen) ?? false
@@ -6631,6 +6674,19 @@ extension GameView {
         pad()
         frame(30)
         check("RB pings", game.comms.pings.count > pings, "\(pings) -> \(game.comms.pings.count)")
+        // A PlayStation controller's touchpad pressed down: what Create (View) does, unless it has a row of its own.
+        p = quietRound()
+        controller.simulatedStyle = .dualSense
+        pad([.touchpad])
+        frame(2)
+        pad()
+        frame(3)
+        check("the touchpad pressed down opens the inventory, as Create does", teamInventory.isOpen || hud.showBuy)
+        check("and is named for what it is", InputCode.label(InputCode.pad(.touchpad)) == "Touchpad")
+        teamInventory.close()
+        hud.showBuy = false
+        controller.simulatedStyle = .xbox
+        frame(2)
 
         // Sprint pressed while aimed brings the sights down, and the sprint follows.
         p = quietRound()
@@ -6654,6 +6710,75 @@ extension GameView {
         pad()
         frame(10)
         controls.toggleSprintOn = nil
+
+        // Aim on toggle (the default): a press up, a press down. On hold: up while held, down when let go.
+        p = quietRound()
+        pad([.leftTrigger])
+        frame(3)
+        pad()
+        frame(3)
+        check("aim on toggle: a press raises the sights and they stay up", p.scoped)
+        pad([.leftTrigger])
+        frame(3)
+        pad()
+        frame(3)
+        check("and the next press brings them down", !p.scoped)
+        controls.holdAimOn = true
+        pad([.leftTrigger])
+        frame(3)
+        check("aim on hold: holding the aim raises the sights", p.scoped)
+        frame(40)
+        check("and they stay up while it's held", p.scoped && p.adsT >= 1, "ads \(p.adsT)")
+        pad()
+        frame(3)
+        check("and come down when it's let go", !p.scoped)
+        pad([.leftTrigger])
+        frame(3)
+        pad([.leftTrigger, .leftStick], move: float2(0, 1))
+        frame(3)
+        check("on hold, sprint pressed with the aim held brings the sights down", !p.scoped)
+        pad(move: float2(0, 1))
+        frame(3)
+        check("and letting go of the aim then doesn't raise them", !p.scoped)
+        pad()
+        frame(10)
+        controls.holdAimOn = nil
+
+        // The buy menu on the controller: the left stick moves a pointer over it, not the soldier, and A buys what it's
+        // over; the d-pad puts the pointer away and steps between choices again.
+        p = quietRound()
+        game.phase = .freeze
+        let buyZone = p.team == .attackers ? game.map.attackerBuy : game.map.defenderBuy
+        p.pos = float3(buyZone.center.x, 0, buyZone.center.z)
+        p.pos.y = game.world.groundHeight(at: p.pos + float3(0, 3, 0))
+        p.money = 6400
+        p.armor = 0
+        hud.showBuy = true
+        frame(3)
+        check("the buy menu is open to buy in", hud.showBuy && game.canBuy)
+        let buyingAt = p.pos
+        pad(move: float2(1, 0.4))
+        frame(12)
+        pad()
+        frame(1)
+        check("in the buy menu the left stick moves a pointer, not the soldier", padCursor != nil && length(p.pos - buyingAt) < 0.05,
+              "pointer \(String(describing: padCursor)), moved \(length(p.pos - buyingAt))")
+        if let r = buyCenter.rects["supply 5"] { padCursor = float2(r.x + r.z * 0.6, r.y + r.w * 0.6) }
+        frame(2)
+        shot("buy_menu_pointer")
+        pad([.a])
+        frame(2)
+        pad()
+        frame(2)
+        check("A buys what the pointer is over", p.armor >= 100, "armor \(p.armor)")
+        pad([.dpadDown])
+        frame(2)
+        pad()
+        frame(2)
+        check("the d-pad puts the pointer away", padCursor == nil && hud.showBuy)
+        hud.showBuy = false
+        game.phase = .live
+        frame(2)
 
         // Charge mode: the charge rides in the inventory, comes out of it into the hands, and the trigger plants it.
         p = quietRound()
@@ -6681,6 +6806,28 @@ extension GameView {
         check("View in a team match away from buying opens the inventory, the charge in it", teamInventory.isOpen
               && TeamInventory.cards(for: p).contains { $0.slot == 7 } && !hud.showBuy)
         shot("team_inventory_charge")
+        // The same with a PlayStation controller: its own buttons named, the face buttons as their symbols.
+        controller.simulatedStyle = .dualSense
+        shot("team_inventory_charge_dualsense")
+        check("a PlayStation controller is told apart", InputCode.padStyle == .dualSense)
+        controller.simulatedStyle = .xbox
+        frame(1)
+        // The left stick moves a pointer over the cards, not the soldier: over none, A takes nothing; over the charge's,
+        // A takes it.
+        let invAt = p.pos
+        pad(move: float2(0, 1))
+        frame(30)
+        pad()
+        frame(1)
+        check("in the inventory the left stick moves a pointer, not the soldier", (padCursor?.y ?? .infinity) < renderer.ui.size.y * 0.3
+              && length(p.pos - invAt) < 0.05, "pointer \(String(describing: padCursor))")
+        pad([.a])
+        frame(2)
+        pad()
+        frame(2)
+        check("with the pointer over no card, A takes nothing", teamInventory.isOpen && p.holding != 7)
+        if let r = teamInventory.rects["slot7"] { padCursor = float2(r.x + r.z * 0.5, r.y + r.w * 0.5) }
+        frame(1)
         pad([.a])
         frame(3)
         pad()
@@ -6965,6 +7112,16 @@ extension GameView {
         let thrownBefore = game.thrownGrenades.count
         tapKey(kVK_ANSI_G, wait: 60)
         check("G throws the grenade", p.grenades == 0 && game.thrownGrenades.count > thrownBefore, "frags \(p.grenades)")
+        // Aim on hold, on the keyboard too.
+        p = quietRound()
+        controls.holdAimOn = true
+        key(kVK_ANSI_F, down: true)
+        frame(3)
+        check("aim on hold: F held raises the sights", p.scoped)
+        key(kVK_ANSI_F, down: false)
+        frame(3)
+        check("and they come down when it's let go", !p.scoped)
+        controls.holdAimOn = nil
         check("the keyboard's list is one row a key, every one with a key", GameAction.rows.allSatisfy { controls.keyboardCode($0) >= 0 }
               && Set(controls.keyboard.values).count == controls.keyboard.count && GameAction.rows.count == 18)
         aimAtEnemy(0.02)
@@ -7019,6 +7176,25 @@ extension GameView {
         check("between matches the settings offer both", buttonRects["CONTROLLER"] != nil && buttonRects["KEYBOARD & MOUSE"] != nil)
         settingsDevice = .keyboardMouse
         shot("settings_keyboard")
+        check("aim is on toggle unless chosen, and the setting is there to choose", !controls.holdAim && buttonRects["AIM: TOGGLE"] != nil)
+        // A PlayStation controller: its buttons by their own names, the face buttons drawn as their symbols.
+        controller.simulatedStyle = .dualSense
+        frame(1)
+        check("a PlayStation 5 controller is told apart", InputCode.padStyle == .dualSense)
+        check("and its buttons go by their own names", InputCode.label(InputCode.pad(.rightTrigger)) == "R2"
+              && InputCode.label(InputCode.pad(.leftBumper)) == "L1" && InputCode.label(InputCode.pad(.x)) == FontAtlas.squareText
+              && InputCode.label(InputCode.padHold(.x)) == "Hold " + FontAtlas.squareText && InputCode.label(InputCode.pad(.a)) == FontAtlas.crossText
+              && InputCode.label(InputCode.pad(.view)) == "Create" && InputCode.label(InputCode.pad(.menu)) == "Options")
+        check("the symbols are drawn, on a round button", [FontAtlas.cross, FontAtlas.circle, FontAtlas.square, FontAtlas.triangle, FontAtlas.padDisc, FontAtlas.padRim]
+              .allSatisfy { (renderer.ui.atlas.glyphs[$0]?.advance ?? 0) > 0 })
+        settingsDevice = .controller
+        shot("settings_controller_dualsense")
+        controller.simulatedStyle = .dualShock
+        frame(1)
+        check("a PlayStation 4 controller's Create is Share", InputCode.padStyle == .dualShock && InputCode.label(InputCode.pad(.view)) == "Share")
+        controller.simulatedStyle = .xbox
+        frame(1)
+        check("and an Xbox controller's are A, B, X, Y again", InputCode.label(InputCode.pad(.x)) == "X" && InputCode.label(InputCode.pad(.rightTrigger)) == "RT")
         handleEscape()
 
         // Saved controls from before: the maps move to the new ones, unless the player made them theirs; only the rows keep

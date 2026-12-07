@@ -323,7 +323,7 @@ enum SmokeTest {
             let fullRow = g.royaleShop(for: me).first { $0.item == .smoke }
             check("with the inventory full, the station won't sell one", fullRow?.available == false && !g.buy(RoyaleShopItem.smoke.rawValue)
                   && me.smokes == 2 && me.money == 1500, "\(me.smokes), $\(me.money)")
-            // Walked over: taken while there's room, left lying with none.
+            // Walked over by a person: left lying, room or none. Use takes them while there's room.
             r.addLoot(LootItem(type: .smoke, count: 2, pos: me.pos + float3(0, 0.05, 0)))
             let pile = r.loot.count - 1
             g.royaleAfter(me, before: me.reserve)
@@ -331,10 +331,13 @@ enum SmokeTest {
             me.kit.bag.clear()
             _ = me.kit.bag.add(.medpack, 2 * (Bag.spaces - 1))
             g.royaleAfter(me, before: me.reserve)
-            check("with one space free, one is taken and one left", me.smokes == 1 && r.loot[pile].count == 1 && !r.loot[pile].taken,
+            check("with room, walked over, it is still left: people pick up with Use", me.smokes == 0 && r.loot[pile].count == 2 && !r.loot[pile].taken,
+                  "\(me.smokes) carried, \(r.loot[pile].count) left")
+            g.takeLoot(pile, by: me)
+            check("with one space free, Use takes one and leaves one", me.smokes == 1 && r.loot[pile].count == 1 && !r.loot[pile].taken,
                   "\(me.smokes) carried, \(r.loot[pile].count) left")
             me.kit.bag.clear()
-            g.royaleAfter(me, before: me.reserve)
+            g.takeLoot(pile, by: me)
             check("with room, the rest is taken", me.smokes == 1 && r.loot[pile].taken, "\(me.smokes) carried, \(r.loot[pile].count) left")
             // Someone killed with smokes leaves them, in the death box.
             let other = g.soldiers.first { !$0.isPlayer && $0.squad != me.squad }!

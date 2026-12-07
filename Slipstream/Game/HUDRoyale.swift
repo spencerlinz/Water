@@ -1060,6 +1060,7 @@ extension HUD {
         }
         let name = item.type == .gun ? WeaponDef.def(item.gun).name + (item.mods.sight == .digitalScope ? " + DIGITAL SCOPE" : item.mods.sight.isScope ? " + SCOPE" : item.mods.isPlain ? "" : " +")
             : item.plateLevel > 0 ? item.type.name + (item.count >= 2 ? " \(Int(item.plateCharge))/\(item.plateLevel * 25)" : "")
+            : item.type == .cash ? "$\(item.count)"
             : item.type.name + (item.count > 1 ? " x\(item.count)" : "")
         let y = ui.size.y * 0.58
         let text = "\(inputName(.use))  PICK UP  \(name.uppercased())"

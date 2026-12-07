@@ -10,6 +10,23 @@ final class FontAtlas {
     /// The character that draws as a five-pointed star: write it as "\u{1F}".
     static let star: UInt8 = 31
     static let starText = "\u{1F}"
+    /// A PlayStation controller's face buttons (`InputCode.padName`), each drawn as its symbol on a dark round button,
+    /// in its own colour (`UIBatch.text`). Write them as these.
+    static let cross: UInt8 = 1, circle: UInt8 = 2, square: UInt8 = 3, triangle: UInt8 = 4
+    static let crossText = "\u{01}", circleText = "\u{02}", squareText = "\u{03}", triangleText = "\u{04}"
+    /// The round button the four are drawn on, and its light rim.
+    static let padDisc: UInt8 = 5
+    static let padRim: UInt8 = 6
+    /// A face button's colour, as on the controller; nil for any other character.
+    static func padSymbolColor(_ b: UInt8) -> SIMD3<Float>? {
+        switch b {
+        case cross: return SIMD3(0.49, 0.70, 0.95)
+        case circle: return SIMD3(1.0, 0.42, 0.45)
+        case square: return SIMD3(0.95, 0.56, 0.84)
+        case triangle: return SIMD3(0.27, 0.87, 0.70)
+        default: return nil
+        }
+    }
     struct Glyph {
         var uv0: float2
         var uv1: float2
@@ -96,6 +113,58 @@ final class FontAtlas {
                     bearing: float2(2, Float(gh) - 4)
                 )
                 penX += gw + 3
+            }
+            // A PlayStation controller's face buttons, drawn here: a round button a little taller than a capital, and
+            // the four symbols to lie on it, each in a box the same as the button's and centred on a capital's middle.
+            let capHeight = CTFontGetCapHeight(font)
+            let d = (capHeight * 1.32).rounded()
+            let box = Int(d) + 6
+            ctx.setStrokeColor(gray: 1, alpha: 1)
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            for code in [FontAtlas.padDisc, FontAtlas.padRim, FontAtlas.cross, FontAtlas.circle, FontAtlas.square, FontAtlas.triangle] {
+                if penX + box + 2 >= W {
+                    penX = 2
+                    penY += rowH
+                }
+                let cx = CGFloat(penX) + CGFloat(box) / 2, cy = CGFloat(H - penY) - CGFloat(box) / 2
+                // Half the symbol's width: the circle's radius, and the cross's reach from the middle.
+                let r = d * 0.27
+                ctx.setLineWidth(code == FontAtlas.padRim ? d * 0.06 : d * 0.11)
+                switch code {
+                case FontAtlas.padDisc:
+                    ctx.fillEllipse(in: CGRect(x: cx - d / 2, y: cy - d / 2, width: d, height: d))
+                case FontAtlas.padRim:
+                    let e = d * 0.47
+                    ctx.strokeEllipse(in: CGRect(x: cx - e, y: cy - e, width: 2 * e, height: 2 * e))
+                case FontAtlas.cross:
+                    ctx.move(to: CGPoint(x: cx - r, y: cy - r))
+                    ctx.addLine(to: CGPoint(x: cx + r, y: cy + r))
+                    ctx.move(to: CGPoint(x: cx - r, y: cy + r))
+                    ctx.addLine(to: CGPoint(x: cx + r, y: cy - r))
+                    ctx.strokePath()
+                case FontAtlas.circle:
+                    ctx.strokeEllipse(in: CGRect(x: cx - r, y: cy - r, width: 2 * r, height: 2 * r))
+                case FontAtlas.square:
+                    let h = r * 0.86
+                    ctx.stroke(CGRect(x: cx - h, y: cy - h, width: 2 * h, height: 2 * h))
+                default:
+                    // Point up, its middle a touch low so it looks centred.
+                    let t = r * 1.15, my = cy - r * 0.12
+                    ctx.move(to: CGPoint(x: cx, y: my + t))
+                    ctx.addLine(to: CGPoint(x: cx - t * 0.866, y: my - t * 0.5))
+                    ctx.addLine(to: CGPoint(x: cx + t * 0.866, y: my - t * 0.5))
+                    ctx.closePath()
+                    ctx.strokePath()
+                }
+                built[code] = Glyph(
+                    uv0: float2(Float(penX) / Float(W), Float(penY) / Float(H)),
+                    uv1: float2(Float(penX + box) / Float(W), Float(penY + box) / Float(H)),
+                    advance: Float(box) + 4,
+                    size: float2(Float(box), Float(box)),
+                    bearing: float2(1, Float(capHeight) / 2 + Float(box) / 2)
+                )
+                penX += box + 3
             }
         }
         glyphs = built
@@ -251,8 +320,14 @@ final class UIBatch {
     func text(_ s: String, _ x: Float, _ y: Float, size: Float, color: float4 = float4(1, 1, 1, 1),
               align: Align = .left, shadow: Bool = true) {
         if shadow {
-            text(s, x + size * 0.04, y + size * 0.05, size: size, color: float4(0, 0, 0, color.w * 0.75), align: align, shadow: false)
+            glyphs(s, x + size * 0.04, y + size * 0.05, size: size, color: float4(0, 0, 0, color.w * 0.75), align: align, isShadow: true)
         }
+        glyphs(s, x, y, size: size, color: color, align: align, isShadow: false)
+    }
+
+    /// The text's glyphs in one colour, but for a PlayStation face button's (`FontAtlas.padSymbolColor`): its dark round
+    /// button, and its symbol on it in its own colour. A shadow is only the button's.
+    private func glyphs(_ s: String, _ x: Float, _ y: Float, size: Float, color: float4, align: Align, isShadow: Bool) {
         let k = size / atlas.pixelSize
         var pen = x
         switch align {
@@ -268,7 +343,16 @@ final class UIBatch {
                 let y0 = baseline - g.bearing.y * k
                 let x1 = x0 + g.size.x * k
                 let y1 = y0 + g.size.y * k
-                quad(float2(x0, y0), float2(x1, y0), float2(x1, y1), float2(x0, y1), color: color, uv0: g.uv0, uv1: g.uv1)
+                if let face = FontAtlas.padSymbolColor(b), let disc = atlas.glyphs[FontAtlas.padDisc], let rim = atlas.glyphs[FontAtlas.padRim] {
+                    let button = isShadow ? color : float4(0.06, 0.07, 0.09, color.w * 0.92)
+                    quad(float2(x0, y0), float2(x1, y0), float2(x1, y1), float2(x0, y1), color: button, uv0: disc.uv0, uv1: disc.uv1)
+                    if !isShadow {
+                        quad(float2(x0, y0), float2(x1, y0), float2(x1, y1), float2(x0, y1), color: float4(1, 1, 1, color.w * 0.3), uv0: rim.uv0, uv1: rim.uv1)
+                        quad(float2(x0, y0), float2(x1, y0), float2(x1, y1), float2(x0, y1), color: float4(face, color.w), uv0: g.uv0, uv1: g.uv1)
+                    }
+                } else {
+                    quad(float2(x0, y0), float2(x1, y0), float2(x1, y1), float2(x0, y1), color: color, uv0: g.uv0, uv1: g.uv1)
+                }
             }
             pen += g.advance * k
         }

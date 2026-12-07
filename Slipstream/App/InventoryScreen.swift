@@ -17,6 +17,9 @@ final class InventoryScreen {
     var clicked = false
     var usingController = false
     var activate = false
+    /// The controller's pointer, moved by the left stick (`GameView.padCursor`): what it is over has the focus, and A
+    /// chooses it. Nil while the d-pad steps between choices.
+    var pointer: float2?
     /// What the screen asks of the match.
     var send: (InvAction) -> Void = { _ in }
     var useHeal: (Consumable) -> Void = { _ in }
@@ -116,9 +119,6 @@ final class InventoryScreen {
         }
     }
 
-    /// The left stick, as a direction to move the focus.
-    func stick(dx: Float, dy: Float) { moveFocus(dx: dx, dy: dy) }
-
     private func drop(_ k: Int, _ p: Soldier, all: Bool) {
         guard k < p.kit.bag.stacks.count else { return }
         let st = p.kit.bag.stacks[k]
@@ -143,7 +143,9 @@ final class InventoryScreen {
         let m = mouse
         if !name.isEmpty { rects[name] = float4(x, y, w, h) }
         let hover = !usingController && m.x >= x && m.x <= x + w && m.y >= y && m.y <= y + h
-        let focused = usingController && items.count == focus
+        let pointed = pointer.map { $0.x >= x && $0.x <= x + w && $0.y >= y && $0.y <= y + h } ?? false
+        if pointed { focus = items.count }
+        let focused = usingController && items.count == focus && (pointer == nil || pointed)
         items.append(float4(x, y, w, h))
         return (hover, focused, (hover && clicked) || (focused && activate))
     }
@@ -213,7 +215,8 @@ final class InventoryScreen {
             ui.text(notice, W * 0.5, H - 78, size: 19, color: float4(1, 0.5, 0.42, a), align: .center)
         }
         let keys = usingController
-            ? "D-pad to move   A choose   X drop the stack   Y drop some   RB split   B close"
+            ? "Left stick to point   D-pad to step   \(InputCode.padName(.a)) choose   \(InputCode.padName(.x)) drop the stack   \(InputCode.padName(.y)) drop some   "
+                + "\(InputCode.padName(.rightBumper)) split   \(InputCode.padName(.b)) close"
             : "Click a space, then drop or split it.  Click what's in a box to take it.  \(hud.inputName(.drop)) drops the space chosen.  \(hud.inputName(.inventory)) or Esc closes."
         ui.text(keys, W * 0.5, H - 40, size: 14, color: faint(0.5), align: .center)
     }

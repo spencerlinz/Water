@@ -1597,7 +1597,7 @@ struct MechNet: Equatable {
 extension Motion {
     /// How many fields `Motion` has, all of them sent. A new one has to be sent too, or the client's prediction starts
     /// from it as nothing every time the host's word comes (as the sprint's wind-up once did: no client ever sprinted).
-    static let fieldsSent = 46
+    static let fieldsSent = 53
 
     /// Every field, for prediction on the client to start from exactly where the host's movement was.
     func encode(_ w: inout ByteWriter) {
@@ -1617,6 +1617,10 @@ extension Motion {
         for f in [boostT, hookT, hookRide, grappleCool] { w.f32(f) }
         w.vec(hookAt)
         w.vec(hookDir)
+        // One of the dead climbing like a spider (`spiderSlice`): never a joiner's own, but sent all the same.
+        w.bool(spider)
+        w.vec(spiderNormal)
+        for f in [spiderOut, spiderFrom, spiderTop, spiderOutY, spiderStuck] { w.f32(f) }
     }
 
     init(_ r: inout ByteReader) {
@@ -1640,6 +1644,9 @@ extension Motion {
         boostT = r.f32(); hookT = r.f32(); hookRide = r.f32(); grappleCool = r.f32()
         hookAt = r.vec()
         hookDir = r.vec()
+        spider = r.bool()
+        spiderNormal = r.vec()
+        spiderOut = r.f32(); spiderFrom = r.f32(); spiderTop = r.f32(); spiderOutY = r.f32(); spiderStuck = r.f32()
     }
 }
 

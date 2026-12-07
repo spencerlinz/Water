@@ -247,6 +247,91 @@ enum ZombieShots {
         } else {
             print("climb strip: no top it got onto")
         }
+        // Up a cabin's wall like a spider and over onto its roof (`Movement.spiderSlice`), from the side a frame each
+        // fifth of a second, then close in on the arms and legs a frame each tenth: from a place its brain would go up
+        // from (`zombieClimbFeet`, square to a wall with no door), walked at the wall, a leap at it, and square into it
+        // as its brain holds it, after someone on the roof.
+        func roofClimb(_ spot: (name: String, top: float3, foot: float3, rise: Float), shoot: String?, close: Bool) -> Bool {
+            // The one most square to its wall.
+            let feet = game.zombieClimbFeet(to: spot.top)
+            guard let up = feet.max(by: { Swift.max(abs($0.into.x), abs($0.into.z)) < Swift.max(abs($1.into.x), abs($1.into.z)) }) else { return false }
+            let into = up.into
+            let start = up.foot - into * 2
+            let s = slot(4)
+            s.alive = true
+            s.health = 100
+            s.pos = float3(start.x, game.world.groundHeight(at: start + float3(0, 1, 0)) + 0.01, start.z)
+            s.vel = .zero
+            s.onGround = true
+            s.motion = Motion()
+            s.yaw = atan2(-into.x, -into.z)
+            var mind = ZombieMind()
+            mind.climbTo = spot.top.y
+            s.zombieMind = mind
+            let side = float3(-into.z, 0, into.x)
+            let mid = up.foot + into * 0.5 + float3(0, spot.rise * 0.5, 0)
+            // Well back and off to the side, the whole wall and the roof in sight.
+            let wide = [side * 9 - into * 3, -side * 9 - into * 3, side * 11 - into * 6, -side * 11 - into * 6, -into * 10 + side * 4,
+                        -into * 10 - side * 4, side * 7 - into * 2, -side * 7 - into * 2].map { mid + $0 }.first {
+                !game.world.overlaps(AABB(min: $0 - float3(0.5, 0.5, 0.5), max: $0 + float3(0.5, 0.5, 0.5))) && game.world.canSee($0, mid)
+                    && game.world.canSee($0, spot.top + float3(0, 0.5, 0)) && game.world.canSee($0, up.foot + float3(0, 0.5, 0))
+            } ?? mid + side * 9 - into * 3
+            var frames = 0, onTop = false, leapt = false, afterTop = 0, outMost: Float = 0
+            for f in 0..<900 {
+                var cmd = UserCmd(yaw: atan2(-into.x, -into.z), pitch: 0)
+                cmd.forward = 1
+                if s.motion.spider {
+                    cmd.yaw = atan2(s.motion.spiderNormal.x, s.motion.spiderNormal.z)
+                } else if s.motion.wallT < 0.15 && length_squared(s.motion.wallNormal) > 0.5 {
+                    cmd.yaw = atan2(s.motion.wallNormal.x, s.motion.wallNormal.z)
+                    if s.onGround && !leapt { cmd.jump = true; leapt = true }
+                }
+                game.time += 1 / 60
+                game.simulate(s, cmd: &cmd, dt: 1 / 60)
+                if s.onGround && s.pos.y > spot.top.y - 1.6 { onTop = true }
+                guard let name = shoot else {
+                    // Played out unseen: how long it took and how far out round the eave it went.
+                    if s.motion.spider { outMost = Swift.max(outMost, s.motion.spiderOut) }
+                    if onTop {
+                        print(String(format: "roof climb %@: up %.1f m in %.1f s, out %.2f m round the eave", spot.name, s.pos.y - start.y, Float(f) / 60, outMost))
+                        break
+                    }
+                    continue
+                }
+                let eye: float3
+                let look: float3
+                if close {
+                    // Beside it and a little back from the wall, at its hips, keeping up as it goes.
+                    let at = s.pos + float3(0, 0.9, 0)
+                    eye = at + side * 1.9 + (s.motion.spider ? s.motion.spiderNormal : -into) * 1.3
+                    look = at
+                } else {
+                    eye = wide
+                    look = mid
+                }
+                p.pos = eye - float3(0, 1.6, 0)
+                let to = look - eye
+                p.yaw = atan2(-to.x, -to.z)
+                p.pitch = atan2(to.y, length(float2(to.x, to.z)))
+                presenter.buildFrame(frame, dt: 1 / 60)
+                let every = close ? 6 : 12
+                let climbing = s.motion.spider || s.motion.state == .mantle || !s.onGround
+                if (close ? climbing : leapt) && f % every == 0 && frames < 24 {
+                    frames += 1
+                    snap("strip_\(name)_\(frames)", hud: false, dt: 0)
+                }
+                if onTop { afterTop += 1 }
+                if afterTop > (close ? 20 : 45) || frames >= 24 { break }
+            }
+            return onTop
+        }
+        if let spot = ZombieTest.roofSpots(game).first(where: { roofClimb($0, shoot: nil, close: false) }) {
+            print(String(format: "roof climb strips: the %@, a %.1f m roof", spot.name, spot.rise))
+            _ = roofClimb(spot, shoot: "roof_climb", close: false)
+            _ = roofClimb(spot, shoot: "roof_climb_close", close: true)
+        } else {
+            print("roof climb strips: no roof it got onto")
+        }
         game.map.environment = night
         renderer.apply(environment: night, area: map.playArea)
     }

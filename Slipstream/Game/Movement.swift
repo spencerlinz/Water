@@ -91,6 +91,11 @@ enum Move {
     static let climbSpeed: Float = 2.5
     static let climbTime: Float = 0.42
     static let mantleExitSpeed: Float = 3.2
+    /// The dead climbing like spiders (`spiderSlice`): how fast, up a wall and over its top; how far out from the wall
+    /// they go round an overhang (a roof's eave); and the most they go up in one climb.
+    static let spiderSpeed: Float = 2.4
+    static let spiderOut: Float = 1.4
+    static let spiderRise: Float = 16
 
     // Landing
     /// Coming down faster than this is a hard landing: a moment of slow feet, unless they roll it into a slide.
@@ -166,6 +171,16 @@ struct Motion: Equatable {
     var mantleT: Float = 0
     var mantleTime: Float = 0
     var mantleExit = float3.zero
+    /// One of the dead going up a wall like a spider (`spiderSlice`): the way out of the wall it is on, how far it has
+    /// come out from it round an overhang, the height it started from, the highest it has been, the height it last
+    /// stepped out from the wall at, and how long it has got no higher and no further out.
+    var spider = false
+    var spiderNormal = float3.zero
+    var spiderOut: Float = 0
+    var spiderFrom: Float = 0
+    var spiderTop: Float = 0
+    var spiderOutY: Float = 0
+    var spiderStuck: Float = 0
     /// The zipline ridden (an index into `World.ziplines`), how far along it from `a`, which way and how fast.
     var zip = -1
     var zipAlong: Float = 0
@@ -313,6 +328,11 @@ extension Game {
             dropHook(s)
         }
 
+        // One of the dead climbing like a spider: up the wall and over the top, along its face.
+        if s.motion.spider {
+            spiderSlice(s, cmd: cmd, dt: dt)
+            return
+        }
         switch s.motion.state {
         case .mantle:
             mantleSlice(s, cmd: cmd, dt: dt)
@@ -442,6 +462,10 @@ extension Game {
                 airJump(s, horizontal: &horizontal, wishDir: wishDir, wishLen: wishLen)
             } else if cmd.forward > 0.3 && touching && facing > 0.5, let ledge = findLedge(s, reach: Move.mantleReach) {
                 beginMantle(s, to: ledge, forward: cmd.forward > 0.3)
+                return
+            } else if s.zombie != nil && cmd.forward > 0.3 && touching && facing > 0.5 && s.zombieMind.climbTo > s.pos.y + 0.6 {
+                // One of the dead after someone above it: up the wall like a spider, however high.
+                beginSpider(s)
                 return
             } else {
                 // Climbing a wall they ran or jumped into, holding forward: once the jump has slowed to climbing speed
@@ -676,6 +700,109 @@ extension Game {
         s.motion.jumpBuffer = 0
         s.onGround = false
         setState(s, .mantle)
+    }
+
+    /// One of the dead taking to the wall it is touching like a spider, to get at someone above it.
+    func beginSpider(_ s: Soldier) {
+        let n = float3(s.motion.wallNormal.x, 0, s.motion.wallNormal.z)
+        guard length_squared(n) > 0.25 else { return }
+        s.motion.spider = true
+        s.motion.spiderNormal = normalize(n)
+        s.motion.spiderOut = 0
+        s.motion.spiderFrom = s.pos.y
+        s.motion.spiderTop = s.pos.y
+        s.motion.spiderOutY = s.pos.y
+        s.motion.spiderStuck = 0
+        s.motion.climbing = true
+        s.motion.jumpBuffer = 0
+        s.vel = .zero
+        s.onGround = false
+    }
+
+    /// Up a wall like a spider, and round whatever overhangs it, to someone above: in over the top wherever the wall has
+    /// ended and nothing is over it for a way up (so never in at a window or a door, which have wall over them); else
+    /// pressed back onto the face if it has come off it (not under an overhang it has just stepped out round, until it
+    /// is up past it); else up the face while it can; else, under an overhang, out from the wall until it can go up
+    /// again. On something above where it started, it is done and walks on; let go of, too high, or getting no higher
+    /// and no further out for a moment, it drops. Only the host moves the dead: a client
+    /// sees where they are, and that they are climbing.
+    private func spiderSlice(_ s: Soldier, cmd: UserCmd, dt: Float) {
+        let n = s.motion.spiderNormal
+        let step = Move.spiderSpeed * dt
+        let hw = Body.halfWidth - 0.02, h = Body.standHeight
+        func clear(_ p: float3) -> Bool { !world.overlaps(AABB(min: p + float3(-hw, 0.01, -hw), max: p + float3(hw, h, hw))) }
+        func open(_ p: float3) -> Bool { !world.overlaps(AABB(min: p + float3(-hw, h, -hw), max: p + float3(hw, h + 1.2, hw))) }
+        let before = s.pos
+        let risen = s.pos.y - s.motion.spiderFrom
+        var moved = false, cameIn = false, wentOut = false
+        if cmd.forward > 0.3 && risen < Move.spiderRise {
+            let inward = s.pos - n * step, deep = s.pos - n * 0.3
+            let wallThere = !clear(deep)
+            let mayPress = s.motion.spiderOut <= 0 || s.pos.y > s.motion.spiderOutY + 0.15
+            if risen > 0.3 && !wallThere && open(deep) {
+                // Past the top of the wall, with sky over it: in.
+                s.pos = inward
+                s.motion.spiderOut = Swift.max(0, s.motion.spiderOut - step)
+                moved = true
+                cameIn = true
+            } else if wallThere && mayPress && clear(inward) {
+                // Pressed back onto the face where it leans away or there is a gap.
+                s.pos = inward
+                s.motion.spiderOut = Swift.max(0, s.motion.spiderOut - step)
+                moved = true
+            } else if clear(s.pos + float3(0, step, 0)) {
+                s.pos.y += step
+                moved = true
+            } else if s.motion.spiderOut < Move.spiderOut && clear(s.pos + n * step) {
+                s.pos += n * step
+                s.motion.spiderOut += step
+                s.motion.spiderOutY = s.pos.y
+                moved = true
+                wentOut = true
+            }
+        }
+        // Stuck: no higher and no further out (pressing back onto the face alone is no headway).
+        if s.pos.y > s.motion.spiderTop + 0.005 || wentOut {
+            s.motion.spiderTop = Swift.max(s.motion.spiderTop, s.pos.y)
+            s.motion.spiderStuck = 0
+        } else {
+            s.motion.spiderStuck += dt
+        }
+        s.vel = (s.pos - before) / dt
+        s.motion.wallNormal = n
+        s.motion.wallT = 0
+        // Over the top: with something under its feet (a pitched roof's slope a little below them) it is on it; with a
+        // drop under it, it lets go onto whatever is there.
+        if cameIn {
+            let under = world.groundHeight(at: s.pos + float3(0, 0.3, 0), radius: hw)
+            if s.pos.y - under < 0.25 {
+                s.pos.y = under + 0.002
+                endSpider(s, standing: true)
+            } else if s.pos.y - under > 0.6 || s.motion.spiderStuck >= 0.4 {
+                endSpider(s, standing: false)
+            }
+            return
+        }
+        if (!moved && (cmd.forward <= 0.3 || risen >= Move.spiderRise)) || s.motion.spiderStuck >= 0.4 { endSpider(s, standing: false) }
+    }
+
+    private func endSpider(_ s: Soldier, standing: Bool) {
+        let n = s.motion.spiderNormal
+        s.motion.spider = false
+        s.motion.climbing = false
+        s.motion.climbUsed = true
+        if standing {
+            s.onGround = true
+            s.vel = -n * 1.2
+            s.motion.landSpeed = 0
+            s.motion.landT = 0
+            setState(s, .ground)
+        } else {
+            s.onGround = false
+            s.vel = n * 0.6
+            setState(s, .air)
+            s.motion.airT = 0
+        }
     }
 
     /// Up the face, then over the lip: scripted, through space `findLedge` has already found clear.

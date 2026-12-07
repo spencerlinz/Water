@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 import simd
 
 /// `--zombie-test`: zombie mode without a window, on Timberfall at night. The map and its night; the squad of up to
@@ -60,6 +61,38 @@ enum ZombieTest {
                 && $0.mag[1] == WeaponDef.pistol.magazine && !$0.kit.aboard
         }, squad.map { "\($0.primary.map { "\($0)" } ?? "-")/\($0.slot)" }.joined(separator: " "))
         check("no ship and no ring", r.phase == .live && r.stages.isEmpty && r.radius > 10_000)
+        check("no guns lie about, only supplies: guns come from the dead", !r.loot.contains { $0.type == .gun } && r.loot.count > 40,
+              "\(r.loot.filter { $0.type == .gun }.count) guns in \(r.loot.count) loot")
+
+        // What the dead leave, by how good they are (`Zombies.drops`).
+        func share(_ g: Float, _ pick: (ZombieDrop) -> Bool) -> Float {
+            let w = Zombies.dropWeights(grade: g)
+            return w.filter { pick($0.drop) }.reduce(0) { $0 + $1.weight } / w.reduce(0) { $0 + $1.weight }
+        }
+        func top(_ g: Float) -> [ZombieDrop] { Zombies.dropWeights(grade: g).sorted { $0.weight > $1.weight }.map(\.drop) }
+        let longGuns: Set<WeaponKind> = [.smg, .rifle, .carbine, .marksman, .fal, .machineGun, .fifty]
+        func isLong(_ d: ZombieDrop) -> Bool { if case let .gun(k) = d { return longGuns.contains(k) } else { return false } }
+        let basics: Set<ZombieDrop> = [.gun(.heavyPistol), .cell, .patch, .rounds]
+        check("the first rotters are the lowest grade, brutes tough as they come, and elite later in the night",
+              Zombies.grade(.rotter, wave: 1) == 0 && Zombies.grade(.runner, wave: 3) < 0.5 && Zombies.grade(.brute, wave: 4) >= 1
+                && Zombies.grade(.brute, wave: 7) >= 1.5 && Zombies.grade(.brute, wave: 11) == 2 && Zombies.grade(.rotter, wave: 6) < 1,
+              ZombieKind.allCases.map { k in "\(k.name) " + [1, 4, 8, 12].map { String(format: "%.1f", Zombies.grade(k, wave: $0)) }.joined(separator: "/") }.joined(separator: ", "))
+        let grades: [Float] = [0, 0.5, 1, 1.5, 2]
+        check("anything can come from any of them", grades.allSatisfy { g in Zombies.dropWeights(grade: g).allSatisfy { $0.weight > 0 } }
+                && abs(Zombies.drops.reduce(0) { $0 + $1.common } - 100) < 0.01 && abs(Zombies.drops.reduce(0) { $0 + $1.tough } - 100) < 0.01
+                && abs(Zombies.drops.reduce(0) { $0 + $1.elite } - 100) < 0.01)
+        check("the first leave mostly Desert Eagles, shield cells, patch kits and rounds", share(0) { basics.contains($0) } >= 0.75,
+              String(format: "%.0f%%", 100 * share(0) { basics.contains($0) }))
+        check("the tough, AKs and M4s above all", Set(top(1).prefix(2)) == [.gun(.rifle), .gun(.carbine)] && share(1) { $0 == .gun(.rifle) || $0 == .gun(.carbine) } >= 0.35,
+              String(format: "%.0f%%", 100 * share(1) { $0 == .gun(.rifle) || $0 == .gun(.carbine) }))
+        let big: (ZombieDrop) -> Bool = { $0 == .gun(.machineGun) || $0 == .gun(.fifty) || $0 == .gun(.fal) || $0 == .gun(.marksman) }
+        check("the elite, machine guns above all, then .50 cals, and the big rifles", top(2).first == .gun(.machineGun)
+                && top(2).dropFirst().first == .gun(.fifty) && share(2, big) >= 0.45,
+              String(format: "%.0f%%", 100 * share(2, big)))
+        check("the better they are, the more often they leave something, and the likelier a long gun",
+              zip(grades, grades.dropFirst()).allSatisfy { Zombies.dropChance(grade: $0) < Zombies.dropChance(grade: $1) && share($0, isLong) < share($1, isLong) }
+                && Zombies.dropChance(grade: 2) == 1,
+              grades.map { String(format: "%.0f%%/%.0f%%", 100 * Zombies.dropChance(grade: $0), 100 * share($0, isLong)) }.joined(separator: " "))
         check("the dead have places to come from all round", z.spawnPoints.count > 40, "\(z.spawnPoints.count)")
 
         // The dead's looks.
@@ -73,6 +106,57 @@ enum ZombieTest {
         let other = Game(map: map)
         other.setupRoyale(player: CharacterRoster.fallback, size: 4, players: 4, seed: 22, skill: 0.7)
         check("and another night, others", other.soldiers.compactMap(\.zombieLook) != looks)
+
+        // What the dead leave as they are put down (`zombieDown`), four hundred at a time, on that other night: the first
+        // rotters, brutes as they first come, and brutes late in the night.
+        func sample(_ kind: ZombieKind, wave: Int) -> (rate: Float, drops: [LootItem], boxed: Bool) {
+            guard let or = other.royale, let oz = or.zombies, let v = other.soldiers.first(where: { $0.zombie?.kind == kind }) else { return (0, [], false) }
+            oz.wave = wave
+            v.pos = oz.camp + float3(12, 0, 0)
+            var drops: [LootItem] = [], boxed = true
+            for _ in 0..<400 {
+                let before = or.loot.count
+                other.zombieDown(v, by: nil)
+                guard or.loot.count > before else { continue }
+                let d = or.loot[before]
+                drops.append(d)
+                // A gun comes with a box of its rounds, but for the .50, loaded with its own, as it comes.
+                if d.type == .gun && d.gun.ownRounds {
+                    if or.loot.count != before + 1 || FiftyCal.rounds(fromLoot: d.count) != (WeaponDef.fifty.magazine, WeaponDef.fifty.reserve) { boxed = false }
+                } else if d.type == .gun && (or.loot.count != before + 2 || or.loot[before + 1].type != AmmoType.of(d.gun).loot) { boxed = false }
+            }
+            return (Float(drops.count) / 400, drops, boxed)
+        }
+        func part(_ list: [LootItem], _ pick: (LootItem) -> Bool) -> Float { list.isEmpty ? 0 : Float(list.filter(pick).count) / Float(list.count) }
+        func gunCount(_ list: [LootItem]) -> [(WeaponKind, Int)] {
+            Dictionary(grouping: list.filter { $0.type == .gun }, by: \.gun).map { ($0.key, $0.value.count) }.sorted { $0.1 > $1.1 }
+        }
+        func tallyLoot(_ s: (rate: Float, drops: [LootItem], boxed: Bool)) -> String {
+            String(format: "%.0f%% leave something: ", 100 * s.rate) + Dictionary(grouping: s.drops) { $0.type == .gun ? WeaponDef.all[$0.gun.rawValue].name : $0.type.name }
+                .map { ($0.key, $0.value.count) }.sorted { $0.1 > $1.1 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
+        }
+        let isAmmo: (LootItem) -> Bool = { [.lightAmmo, .heavyAmmo, .marksmanAmmo].contains($0.type) }
+        let longKinds: Set<WeaponKind> = [.smg, .rifle, .carbine, .marksman, .fal, .machineGun, .fifty]
+        let firstRotters = sample(.rotter, wave: 1)
+        check("the first rotters leave something two times in five, mostly Desert Eagles, shield cells, patch kits and rounds",
+              firstRotters.rate > 0.3 && firstRotters.rate < 0.5
+                && part(firstRotters.drops) { ($0.type == .gun && $0.gun == .heavyPistol) || $0.type == .cell || $0.type == .patch || isAmmo($0) } >= 0.7
+                && firstRotters.drops.contains { $0.type == .gun && longKinds.contains($0.gun) },
+              tallyLoot(firstRotters))
+        let newBrutes = sample(.brute, wave: 4)
+        check("brutes as they come leave something most times, AKs and M4s above all",
+              newBrutes.rate > 0.7 && Set(gunCount(newBrutes.drops).prefix(2).map(\.0)) == [.rifle, .carbine]
+                && part(newBrutes.drops) { $0.type == .gun && ($0.gun == .rifle || $0.gun == .carbine) } >= 0.25,
+              tallyLoot(newBrutes))
+        let eliteBrutes = sample(.brute, wave: 11)
+        check("brutes late in the night always do, machine guns above all, .50 cals next, and long guns most of the time",
+              eliteBrutes.rate == 1 && gunCount(eliteBrutes.drops).first?.0 == .machineGun
+                && part(eliteBrutes.drops) { $0.type == .gun && $0.gun == .machineGun } >= 0.15
+                && part(eliteBrutes.drops) { $0.type == .gun && $0.gun == .fifty } >= 0.07
+                && part(eliteBrutes.drops) { $0.type == .gun && longKinds.contains($0.gun) } >= 0.55,
+              tallyLoot(eliteBrutes))
+        check("every gun the dead leave comes with a box of its rounds (a .50 loaded with its own)", firstRotters.boxed && newBrutes.boxed && eliteBrutes.boxed)
+        bagged(other, check)
         func kindLooks(_ k: ZombieKind) -> [ZombieLook] { pool.filter { $0.zombie?.kind == k }.compactMap(\.zombieLook) }
         let rotters = kindLooks(.rotter), runners = kindLooks(.runner), brutes = kindLooks(.brute), lurkers = kindLooks(.lurker)
         check("lurkers look nearly alive: upright, hardly turned, whole", lurkers.allSatisfy { $0.decay < 0.3 && $0.hunch < 0.1 && $0.missing == .none && $0.limp == 0 })
@@ -187,8 +271,18 @@ enum ZombieTest {
               (heard["groan"] ?? 0) > 20 && (heard["step"] ?? 0) > 50 && (heard["death"] ?? 0) > 10
                 && (heard["snarl"] ?? 0) * 2 >= z.statsSwipes && (z.statsSwipes == 0 || (heard["snarl"] ?? 0) > 0),
               heard.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
-        check("the dead leave guns, one time in seven or so, and the squad takes them up", z.statsGunDrops * 12 > z.killed && mostArmed >= 5,
-              "\(z.statsGunDrops) guns from \(z.killed) put down, at most \(mostArmed) of the squad with one")
+        let lowDrops = z.statsDrops.filter { $0.grade < 0.5 }
+        let lowBasics = lowDrops.filter { basics.contains($0.drop) }.count
+        func tally(_ list: [(grade: Float, drop: ZombieDrop)]) -> String {
+            Dictionary(grouping: list) { d -> String in if case let .gun(k) = d.drop { return WeaponDef.all[k.rawValue].name } else { return "\(d.drop)" } }
+                .map { ($0.key, $0.value.count) }.sorted { $0.1 > $1.1 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
+        }
+        check("in the night, the first of the dead leave mostly Desert Eagles, cells, patches and rounds", lowDrops.count > 20 && lowBasics * 2 > lowDrops.count,
+              "\(lowDrops.count) things from the first grade, \(z.statsDrops.count) in all from \(z.killed) put down: \(tally(lowDrops)); from the tough: \(tally(z.statsDrops.filter { $0.grade >= 1 }))")
+        // With none lying about at the start, every gun on the ground came from the dead or the fallen.
+        let takenGuns = r.loot.filter { $0.type == .gun && $0.taken }.count
+        check("and the squad takes up the guns they leave", takenGuns >= 3 && mostArmed >= 5,
+              "\(takenGuns) of \(r.loot.filter { $0.type == .gun }.count) guns on the ground taken; at most \(mostArmed) of the squad with a long gun")
         check("a horn as each wave comes, and a sign each one is put down", heard["horn"] == z.wave && heard["cleared"] == wavesDone,
               "\(heard["horn"] ?? 0) horns in \(z.wave) waves, \(heard["cleared"] ?? 0) cleared of \(wavesDone)")
         var called: [AnnouncerLine] = [.nightFalls]
@@ -260,10 +354,128 @@ enum ZombieTest {
         return failures == 0
     }
 
+    /// What the dead leave goes in the inventory (`Inventory.swift`) like anything found: heals and frags walked over
+    /// into the spaces, rounds taken with Use, a gun into its slot and its box of rounds into the spaces to feed it, and
+    /// a .50 loaded with its own.
+    private static func bagged(_ g: Game, _ check: (String, Bool, String) -> Void) {
+        guard let r = g.royale, let z = r.zombies, let p = g.player, g.isHuman(p),
+              let v = g.soldiers.first(where: { $0.zombie?.kind == .brute }) else {
+            check("what the dead leave goes in the bag", false, "no player or brute")
+            return
+        }
+        // Late brutes leave everything there is; what isn't wanted is cleared away.
+        for i in r.loot.indices { r.loot[i].taken = true }
+        z.wave = 11
+        p.alive = true
+        p.kit = RoyaleKit()
+        p.primary = nil
+        var spot = 0
+        func leave(_ want: (LootItem) -> Bool) -> Range<Int>? {
+            for _ in 0..<3000 {
+                v.pos = z.camp + float3(12, 0, 4 + Float(spot) * 3.5)
+                let before = r.loot.count
+                g.zombieDown(v, by: nil)
+                guard r.loot.count > before else { continue }
+                if want(r.loot[before]) {
+                    spot += 1
+                    return before..<r.loot.count
+                }
+                for i in before..<r.loot.count { r.loot[i].taken = true }
+            }
+            return nil
+        }
+        // Standing a step short of it, looking at it, as Use wants.
+        func look(at i: Int) {
+            let at = r.loot[i].pos
+            p.pos = float3(at.x - 0.9, at.y - 0.05, at.z)
+            p.kit.dropped = []
+            let to = normalize(at + float3(0, 0.15, 0) - p.eye)
+            p.pitch = asin(to.y)
+            p.yaw = atan2(-to.x, -to.z)
+        }
+        func walkOver(_ i: Int) {
+            p.pos = r.loot[i].pos - float3(0, 0.05, 0)
+            p.kit.dropped = []
+            g.royaleAfter(p, before: p.reserve)
+        }
+        var notes: [String] = []
+        // Heals and frags: walked over, into the spaces.
+        var walked = true
+        for t in [LootType.patch, .cell, .medpack, .battery, .frag] {
+            guard let at = leave({ $0.type == t }), let b = BagItem(t) else {
+                walked = false
+                notes.append("no \(t.name) left")
+                continue
+            }
+            let n = r.loot[at.lowerBound].count, had = p.kit.bag.count(b)
+            walkOver(at.lowerBound)
+            let ok = r.loot[at.lowerBound].taken && p.kit.bag.count(b) == had + n
+            if !ok { walked = false }
+            notes.append("\(t.name) \(n): \(ok ? "in" : "left, \(p.kit.bag.count(b)) carried")")
+        }
+        check("the heals and frags the dead leave are walked over into the bag", walked && p.kit.bag.stacks.count == 5, notes.joined(separator: ", "))
+        // Rounds: left by walking over, taken with Use.
+        notes = []
+        var used = true
+        for t in [LootType.lightAmmo, .heavyAmmo, .marksmanAmmo] {
+            guard let at = leave({ $0.type == t }), let b = BagItem(t) else {
+                used = false
+                notes.append("no \(t.name) left")
+                continue
+            }
+            let i = at.lowerBound, n = r.loot[i].count
+            walkOver(i)
+            let stayed = !r.loot[i].taken
+            look(at: i)
+            let took = g.royaleUse(p) && r.loot[i].taken && p.kit.bag.count(b) == n
+            if !(stayed && took) { used = false }
+            notes.append("\(t.name) \(n): \(stayed ? "" : "walked up, ")\(took ? "taken with Use" : "not taken with Use")")
+        }
+        check("and their rounds are taken with Use", used, notes.joined(separator: ", "))
+        // A long gun into the main slot, its box into the spaces, and the two together make the gun's reserve.
+        p.kit = RoyaleKit()
+        if let at = leave({ $0.type == .gun && !$0.gun.ownRounds && Soldier.slot(for: $0.gun) == 0 }), at.count == 2 {
+            let gun = r.loot[at.lowerBound].gun, a = AmmoType.of(gun)
+            look(at: at.lowerBound)
+            let tookGun = g.royaleUse(p) && p.primary == gun
+            look(at: at.lowerBound + 1)
+            let tookBox = g.royaleUse(p) && r.loot[at.lowerBound + 1].taken
+            var cmd = UserCmd()
+            _ = g.royaleBefore(p, cmd: &cmd, dt: 0)
+            check("a gun they leave goes in its slot, and its box of rounds in the bag to feed it",
+                  tookGun && tookBox && p.kit.bag.count(a.item) == a.perBox && p.reserve[0] == a.perBox
+                    && p.mag[0] == WeaponDef.def(gun).magazine,
+                  "\(WeaponDef.def(gun).name): \(tookGun ? "in hand" : "not taken"), box \(tookBox ? "taken" : "left"), \(p.mag[0]) in it, \(p.reserve[0]) to carry")
+        } else {
+            check("a gun they leave goes in its slot, and its box of rounds in the bag to feed it", false, "no long gun left")
+        }
+        // The .50: loaded with its own, nothing in the bag.
+        p.primary = nil
+        p.kit = RoyaleKit()
+        if let at = leave({ $0.type == .gun && $0.gun == .fifty }) {
+            look(at: at.lowerBound)
+            let took = g.royaleUse(p) && p.primary == .fifty
+            check("and a .50 is taken loaded, needing nothing from the bag",
+                  took && at.count == 1 && p.mag[0] == WeaponDef.fifty.magazine && p.reserve[0] == WeaponDef.fifty.reserve && p.kit.bag.stacks.isEmpty,
+                  "\(took ? "in hand" : "not taken"), \(p.mag[0]) in it, \(p.reserve[0]) more")
+        } else {
+            check("and a .50 is taken loaded, needing nothing from the bag", false, "no .50 left")
+        }
+    }
+
     /// The dead leap twice a soldier's height, and climb: someone up on a roof, a woodpile or a rock near the lodge is
     /// no safer. One of the dead sent in at the foot of the wall below them gets up to them.
     private static func climbing(_ check: (String, Bool, String) -> Void) {
-        let game = Game(map: GameMap(id: .timberfallNight))
+        // With the props' collision as the game has it (`MapBuilder.addPropColliders`): the cabins' pitched roofs and
+        // their eaves, the rocks.
+        let map = GameMap(id: .timberfallNight)
+        if let device = MTLCreateSystemDefaultDevice() {
+            let textures = TextureLibrary(device: device)
+            textures.geometryOnly = true
+            MapBuilder.addPropColliders(map: map, models: ModelLibrary(device: device, textures: textures))
+        }
+        check("the props collide as in the game, roofs and all", map.propCollidersAdded, "")
+        let game = Game(map: map)
         game.playerAutopilot = true
         game.setupRoyale(player: CharacterRoster.fallback, size: 1, players: 1, seed: 23, skill: 0.7)
         guard let r = game.royale, let z = r.zombies, let me = game.player else { return check("a night to climb in", false, "") }
@@ -337,6 +549,85 @@ enum ZombieTest {
         }
         check("someone up on a roof or a rock is climbed to", spots.count >= 2 && reached * 4 >= spots.count * 3,
               "\(reached) of \(spots.count): " + notes.joined(separator: ", ") + ", \(z.statsClimbs - climbsBefore) leaps")
+
+        // Someone on the very top of a cabin's roof, one of the dead on the ground off one of its walls: up the wall like
+        // a spider (`Movement.spiderSlice`), out round the eave and over it, and up the roof to them.
+        let roofs = roofSpots(game)
+        var onRoof = 0, roundEave = 0, roofNotes: [String] = []
+        for spot in roofs {
+            put(me, spot.top + float3(0, 0.01, 0), facing: spot.foot)
+            me.alive = true
+            me.health = 100
+            put(dead, spot.foot + float3(0, 0.01, 0), facing: spot.top)
+            dead.alive = true
+            dead.health = 500
+            var m = ZombieMind()
+            m.target = me.id
+            m.retargetT = 30
+            dead.zombieMind = m
+            var highest: Float = 0, spidered = false, outMost: Float = 0, clock: Float = 0, firstClimb: Float = -1
+            var trace: [String] = []
+            let took = run(20) {
+                clock += dt
+                // Where it was each second, from them, and the foot it was making for: told if it never gets there.
+                if Int(clock / dt) % 60 == 0 {
+                    let o = dead.pos - me.pos
+                    let foot = dead.zombieMind.climbFoot.map { String(format: " for (%.1f, %.1f, %.1f)", $0.x - me.pos.x, $0.y - me.pos.y, $0.z - me.pos.z) } ?? " no foot"
+                    trace.append(String(format: "%.0f s (%.1f, %.1f, %.1f) %@", clock, o.x, o.y, o.z, dead.motion.spider ? "spider" : "\(dead.motion.state)") + foot)
+                }
+                highest = Swift.max(highest, dead.pos.y - spot.foot.y)
+                if dead.motion.spider {
+                    if !spidered { firstClimb = clock }
+                    spidered = true
+                    outMost = Swift.max(outMost, dead.motion.spiderOut)
+                }
+                // Standing up there by them, not hanging off the edge.
+                return dead.onGround && !dead.motion.spider && dead.pos.y > spot.top.y - 0.7
+                    && length(float2(dead.pos.x - me.pos.x, dead.pos.z - me.pos.z)) < 2.2
+            }
+            let up = took < 20
+            if up { onRoof += 1 }
+            if up && spidered && outMost > 0.1 { roundEave += 1 }
+            // Not there: where each of them ended, from the foot and the top.
+            let away = String(format: ", them %.1f m off the top, it %.1f m across from them, %@", me.pos.y - spot.top.y,
+                              length(float2(dead.pos.x - me.pos.x, dead.pos.z - me.pos.z)),
+                              dead.motion.spider ? "on the wall" : dead.onGround ? "standing" : "\(dead.motion.state)") + ": " + trace.joined(separator: ", ")
+            roofNotes.append(String(format: "%@ %.1f m: %@%@", spot.name, spot.rise, up ? String(format: "in %.1f s", took) : String(format: "no (up %.1f m, ended %.1f m%@)", highest, dead.pos.y - spot.foot.y, away),
+                                    spidered ? String(format: ", climbed at %.1f s, out %.1f m", firstClimb, outMost) : ", never climbed"))
+        }
+        check("someone on top of a cabin's roof: the dead go up the wall like spiders, round the eave and over, to them",
+              roofs.count >= 4 && onRoof == roofs.count && roundEave == roofs.count,
+              "\(onRoof) of \(roofs.count), \(roundEave) up the wall and round the eave: " + roofNotes.joined(separator: "; "))
+    }
+
+    /// The very top of Timberfall's cabins' roofs (`TimberfallMap`), each with a place on the ground off one of its walls,
+    /// the middle of a side with room to stand, and how high the top is over it. The lodge and its bunkhouse, the ford
+    /// cabin, the ridge cabins and the trapper's.
+    static func roofSpots(_ game: Game) -> [(name: String, top: float3, foot: float3, rise: Float)] {
+        let cabins: [(String, Float, Float, Float, Float)] = [
+            ("lodge", -117, -101, -38, -29), ("bunkhouse", -98, -91, -38, -31), ("ford cabin", -2, 6, 21, 28),
+            ("ridge cabin", -48, -40, 46, 53), ("trapper's cabin", 26.5, 34.5, -8, -1), ("north-west cabin", -108, -100, 53, 60),
+        ]
+        var out: [(name: String, top: float3, foot: float3, rise: Float)] = []
+        for (k, (name, x0, x1, z0, z1)) in cabins.enumerated() {
+            let c = float3((x0 + x1) * 0.5, 0, (z0 + z1) * 0.5)
+            let topY = game.world.groundHeight(at: float3(c.x, 90, c.z))
+            // A different side for each, round the four.
+            for j in 0..<4 {
+                let side = (k + j) % 4
+                let (dx, dz): (Float, Float) = [(1, 0), (0, 1), (-1, 0), (0, -1)][side]
+                let foot0 = float3(dx > 0 ? x1 + 2.5 : dx < 0 ? x0 - 2.5 : c.x, 0, dz > 0 ? z1 + 2.5 : dz < 0 ? z0 - 2.5 : c.z)
+                // On the ground, with sky over it (not under another roof's eave).
+                let y = game.world.groundHeight(at: float3(foot0.x, topY + 3, foot0.z))
+                let land = game.world.terrain?.height(foot0.x, foot0.z) ?? 0
+                let body = AABB(min: float3(foot0.x - 0.4, y + 0.05, foot0.z - 0.4), max: float3(foot0.x + 0.4, topY + 2, foot0.z + 0.4))
+                let rise = topY - y
+                guard rise > 2.5, rise < 12, y - land < 0.7, !game.world.overlaps(body) else { continue }
+                out.append((name, float3(c.x, topY, c.z), float3(foot0.x, y, foot0.z), rise))
+                break
+            }
+        }
+        return out
     }
 
     /// Tops 2 to 4.5 m above the ground beside them, with room to stand, near a place: where each is, the foot of its

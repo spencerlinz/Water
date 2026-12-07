@@ -50,6 +50,17 @@ extension Game {
         }
         m.swinging = m.hitT > 0 || m.swingT > t.kind.swingEvery - 0.25
 
+        // On a wall like a spider (`Movement.spiderSlice`): square into it until it is over the top.
+        if s.motion.spider {
+            let n = s.motion.spiderNormal
+            cmd.yaw = atan2(n.x, n.z)
+            cmd.forward = 1
+            m.climbTo = Swift.max(m.climbTo, v.pos.y)
+            m.stuckT = 0
+            m.bestDistance = d
+            return cmd
+        }
+
         // In reach: face them and swipe.
         if d < t.kind.reach && abs(to.y) < 1.6 {
             cmd.yaw = atan2(-to.x, -to.z)
@@ -69,6 +80,45 @@ extension Game {
             let side = float3(-flat.y, 0, flat.x) / Swift.max(d, 0.01)
             goal = v.pos + side * m.flank * Swift.min(d * 0.45, 14)
         }
+        // Someone up on something (a roof, a rock), not just up a slope: round to the foot of it outside, then straight
+        // into the wall there and up it. Never in at a door to stand under them.
+        // Already up there itself (on the roof, going up its slope to them): it walks.
+        m.climbFootT -= dt
+        let terrainY = world.terrain?.height(v.pos.x, v.pos.z) ?? 0
+        let upHere = s.onGround && s.pos.y - (world.terrain?.height(s.pos.x, s.pos.z) ?? 0) > 1.3
+        var atFoot = false, inFront = false
+        if to.y > 0.9 && v.pos.y - terrainY > 1.3 && d < 40 && !upHere {
+            if v.onGround && m.climbFootT <= 0 {
+                // Where to go up from, found once for where they stand and shared; the nearest of them.
+                if z.climbFeet[v.id].map({ length($0.at - v.pos) > 1.5 }) ?? true {
+                    z.climbFeet[v.id] = (v.pos, zombieClimbFeet(to: v.pos))
+                }
+                let near = z.climbFeet[v.id]?.feet.min { length(float2($0.foot.x - s.pos.x, $0.foot.z - s.pos.z)) < length(float2($1.foot.x - s.pos.x, $1.foot.z - s.pos.z)) }
+                m.climbFoot = near?.foot
+                m.climbInto = near?.into ?? .zero
+                m.climbFootT = 0.8 + z.rng.float() * 0.6
+            }
+            if let f = m.climbFoot {
+                // At it: into the wall. Out in front of it: straight to it. Elsewhere: round by the grid to a place a
+                // couple of metres out in front of it (the grid's squares are too coarse to find the foot of the wall
+                // itself, and would as soon have it inside).
+                let off = s.pos - f
+                let flatOff = length(float2(off.x, off.z))
+                let outward = dot(float3(off.x, 0, off.z), -m.climbInto)
+                let aside = length(float3(off.x, 0, off.z) + m.climbInto * outward)
+                if flatOff < 1.2 || (s.motion.wallT < 0.15 && dot(s.motion.wallNormal, -m.climbInto) > 0.7 && flatOff < 2.5) {
+                    atFoot = true
+                    goal = f + m.climbInto * 3
+                } else if outward > 0.3 && outward < 3.5 && aside < 1.2 {
+                    inFront = true
+                    goal = f
+                } else {
+                    goal = f - m.climbInto * 2
+                }
+            }
+        } else {
+            m.climbFoot = nil
+        }
         // Straight at them when there is nothing in the way: checked a few times a second.
         if m.losT <= 0 {
             m.losT = 0.3
@@ -77,7 +127,9 @@ extension Game {
                 && world.lineOfSight(s.pos + float3(0, 1.4, 0), v.pos + float3(0, 1.2, 0))
         }
         var steer: float3
-        if m.direct || r.nav == nil {
+        // Seeing them up there is no way round to a foot: the grid takes it there.
+        let roundToFoot = m.climbFoot != nil && !atFoot && !inFront
+        if (m.direct && !roundToFoot) || r.nav == nil || atFoot || inFront {
             steer = goal - s.pos
         } else {
             // The grid round what's in the way, searched again as the target moves or now and then.
@@ -127,8 +179,15 @@ extension Game {
         if s.onGround { m.pushT = into > 0.6 && pace < 0.35 * t.speed ? m.pushT + dt : 0 }
         let noWay = m.direct || m.pathIndex >= m.path.count
         let wallBetween = touching && dot(float3(flat.x, 0, flat.y) / Swift.max(d, 0.01), -s.motion.wallNormal) > 0.3
-        let above = to.y > 0.9 && d < 9 && noWay && wallBetween
-        if s.onGround && m.hopT <= 0 && touching && (above || m.pushT > 0.5) {
+        // Someone above with no way up to them, or a wall it has been pushing into on its way to them: up it like a
+        // spider, as high as it takes, round the eaves and over the top. Kept through the leap at the wall (`climbT`),
+        // which takes it off the ground and so off pushing.
+        // Up on something with a foot to go up from, only from there, never from inside under them.
+        let overhead = to.y > 0.9 && d < 16 && (noWay || m.pushT > 0.3 || atFoot || (m.climbT > 0 && !s.onGround))
+            && (m.climbFoot == nil || atFoot) && !upHere
+        m.climbTo = overhead ? v.pos.y : -.greatestFiniteMagnitude
+        let above = overhead && (wallBetween || (atFoot && touching))
+        if s.onGround && m.hopT <= 0 && touching && (above || (m.pushT > 0.5 && !upHere)) {
             cmd.jump = true
             m.hopT = 0.9
             m.climbT = 1.6
@@ -173,6 +232,52 @@ extension Game {
             if z.phase == .wave { z.toSpawn += 1 }
         }
         return cmd
+    }
+
+    /// Where the dead go up to someone standing on top of something (a roof, a rock), with sky over them: places on the
+    /// ground just off it (not on its slope), with open sky over them to above their head, each square to a wall that
+    /// is solid low down and over a head (a window will do, never a door, a step or a fence) for a way to either side
+    /// (not a corner), with the way into it. Looked for straight out from them along the four ways of the map, from
+    /// where they are and from points either side of them a metre and a half apart, half a metre at a time to 14 m.
+    /// None for someone under a roof (upstairs inside).
+    func zombieClimbFeet(to v: float3) -> [(foot: float3, into: float3)] {
+        guard !world.overlaps(AABB(min: v + float3(-0.25, 1.9, -0.25), max: v + float3(0.25, 6, 0.25))) else { return [] }
+        let hw: Float = 0.35
+        var feet: [(foot: float3, into: float3)] = []
+        for out in [float3(1, 0, 0), float3(-1, 0, 0), float3(0, 0, 1), float3(0, 0, -1)] {
+            let across = float3(-out.z, 0, out.x)
+            for lane in -4...4 {
+                let from = v + across * (Float(lane) * 1.5)
+                var r: Float = 0.5
+                while r <= 14 {
+                    let p = from + out * r
+                    let g = world.groundHeight(at: float3(p.x, v.y - 0.9, p.z), radius: hw)
+                    let column = AABB(min: float3(p.x - hw, g + 0.05, p.z - hw), max: float3(p.x + hw, v.y + 2, p.z + hw))
+                    // On the ground (or a step or a porch off it), not still on the slope of the roof they are on.
+                    let land = world.terrain?.height(p.x, p.z) ?? 0
+                    guard v.y - g > 0.9, g - land < 0.7, !world.overlaps(column) else {
+                        r += 0.5
+                        continue
+                    }
+                    // Off it, and out from under any eave. Back toward them, the first thing in the way of a body: a wall
+                    // if it is solid low down (where a door would be open) and over a head (over any window or door), here
+                    // and either side. The foot is against it, with room to stand.
+                    func solid(_ back: Float, _ side: Float, _ y0: Float, _ y1: Float) -> Bool {
+                        let w = p - out * back + across * side
+                        return world.overlaps(AABB(min: float3(w.x - 0.05, g + y0, w.z - 0.05), max: float3(w.x + 0.05, g + y1, w.z + 0.05)))
+                    }
+                    if v.y - g < Move.spiderRise - 1,
+                       let wall = stride(from: hw + 0.05, through: hw + Move.spiderOut + 0.3, by: 0.1).first(where: { solid($0, 0, 0.3, 2.8) }),
+                       [-0.45, 0, 0.45].allSatisfy({ solid(wall + 0.1, $0, 0.25, 0.9) && solid(wall + 0.1, $0, 2.3, 2.8) }) {
+                        let foot = p - out * Swift.max(0, wall - 0.45)
+                        let room = AABB(min: float3(foot.x - 0.28, g + 0.05, foot.z - 0.28), max: float3(foot.x + 0.28, g + 1.8, foot.z + 0.28))
+                        if !world.overlaps(room) { feet.append((float3(foot.x, g, foot.z), -out)) }
+                    }
+                    break
+                }
+            }
+        }
+        return feet
     }
 
     private func zombieSway(_ s: Soldier, _ m: ZombieMind) -> Float { time * (s.zombie?.kind == .runner ? 3.2 : 1.6) + m.phase }

@@ -22,6 +22,8 @@ final class HUD {
     var usingController: () -> Bool = { false }
     /// The explosive slot's wheel, drawn while it is held open (`ExplosiveInput`, `HUDInventory.swift`).
     weak var explosiveInput: ExplosiveInput?
+    /// The heal button's wheel (`HealInput`).
+    weak var healInput: HealInput?
     /// The inventory screen is open over the match: the prompts in the world are left off under it.
     var inventoryOpen = false
     /// A short line over the inventory's slots, for a moment (`notice`).
@@ -764,6 +766,10 @@ final class HUD {
         let fade = p.scoped && p.grenadeInHand == 0 ? 1 - smoothstep(0.25, 0.75, p.adsT) : 1
         guard fade > 0.01 else { return }
         let cx = ui.size.x * 0.5, cy = ui.size.y * 0.5
+        if p.chargeInHand {
+            ui.disc(float2(cx, cy), 2.2, float4(1, 1, 1, 0.6), segments: 12)
+            return
+        }
         if p.knifeInHand {
             // The knife has no spread: a dot, ringed, where the cut goes.
             ui.disc(float2(cx, cy), 3.4, float4(0, 0, 0, 0.55), segments: 12)
@@ -1047,6 +1053,10 @@ final class HUD {
             ui.text(kind.title, W - 292, y + 15, size: 18, color: float4(1, 1, 1, 0.75))
             ui.text("x\(p.carried(kind))", W - 40, y + 3, size: 42, align: .right)
             ui.text("\(inputName(.fire)) to throw", W - 292, y - 22, size: 14, color: float4(1, 1, 1, 0.7))
+        } else if p.chargeInHand {
+            // The charge in hand (`ChargeInHand.swift`): the trigger plants it, in a site.
+            ui.text("THE CHARGE", W - 292, y + 15, size: 18, color: float4(1, 0.8, 0.35, 1))
+            ui.text("\(inputName(.fire)) to plant, in a site", W - 292, y - 22, size: 14, color: float4(1, 1, 1, 0.7))
         } else if p.knifeInHand {
             drawKnifeOnly(ui, x: W - 304, y: y, w: 280)
         } else {
@@ -1081,7 +1091,10 @@ final class HUD {
             iy -= 22
         }
         if p.hasBomb {
-            ui.text("YOU CARRY THE CHARGE", W - 28, iy, size: 16, color: float4(1, 0.7, 0.2, 1), align: .right)
+            // In the inventory until it's wanted: its key there (on a controller, the inventory's button).
+            let own = inputName(.charge)
+            let key = own == "-" ? inputName(.inventory) : own
+            ui.text("\(key)  THE CHARGE", W - 28, iy, size: 16, color: float4(1, 0.7, 0.2, p.chargeInHand ? 1 : 0.85), align: .right)
         }
     }
 
@@ -1127,13 +1140,16 @@ final class HUD {
             progressBar(ui, label: "PLANTING THE CHARGE", frac: p.plantT / Game.plantDuration)
         } else if p.defuseT > 0 {
             progressBar(ui, label: "DEFUSING", frac: p.defuseT / Game.defuseDuration)
+        } else if p.chargeInHand && game.phase == .live && game.map.isInSite(p.pos) != nil {
+            ui.text("Hold \(inputName(.fire)) to plant the charge", cx, y, size: 20, color: float4(1, 0.8, 0.35, 1), align: .center)
         } else if p.hasBomb && game.phase == .live && game.map.isInSite(p.pos) != nil {
-            ui.text("Hold \(inputName(.use)) to plant the charge", cx, y, size: 20, color: float4(1, 0.8, 0.35, 1), align: .center)
+            // Planted from the inventory: taken in hand there first (`ChargeInHand.swift`).
+            ui.text("Take the charge in hand from the inventory (\(inputName(.inventory)))", cx, y, size: 20, color: float4(1, 0.8, 0.35, 1), align: .center)
         } else if p.hasBomb && game.phase == .live {
             ui.text("Carry the charge to site A or B", cx, ui.size.y - 118, size: 16, color: float4(1, 0.8, 0.35, 0.8), align: .center)
         } else if p.team == .defenders && game.bombPlanted && length(p.pos - game.bombPos) < 1.8 {
             ui.text("Hold \(inputName(.use)) to defuse", cx, y, size: 20, color: float4(1, 0.8, 0.35, 1), align: .center)
-        } else if let w = game.weaponInReach(of: p) {
+        } else if let w = game.lookingAtWeapon(p) {
             let def = WeaponDef.def(w.kind)
             let held = p.gun(in: Soldier.slot(for: w.kind)).map { WeaponDef.def($0).name }
             let swap = held.map { " (drops your \($0))" } ?? ""

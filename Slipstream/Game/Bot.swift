@@ -276,7 +276,8 @@ final class BotBrain {
             }
             // Top up the magazine in quiet moments; the launcher loaded and put away (`BotLaunchers.swift`), or the
             // sidearm put away for the main gun. Not in the middle of a heal, or starting one: either would stop it.
-            if me.kit.using == nil && cmd.heal == nil {
+            // (Not with the charge in hand or on its way there: it is being planted.)
+            if me.kit.using == nil && cmd.heal == nil && cmd.selectSlot == nil && !me.chargeInHand {
                 if me.mag[me.slot] < me.magazineSize / 2 && me.reserve[me.slot] > 0 { cmd.reload = true }
                 if !launcherQuiet(game, cmd: &cmd), me.slot == 1 && me.primary != nil && me.mag[0] + me.reserve[0] > 0 { cmd.selectSlot = 0 }
             }
@@ -477,9 +478,8 @@ final class BotBrain {
             }
             if me.hasBomb {
                 if g.map.isInSite(me.pos) == (g.attackSiteIndex == 0 ? 0 : 1) && !engaged {
-                    // Far enough in: stop and plant.
-                    cmd.use = true
-                    if me.primary != nil && me.slot == 0 { /* keep weapon out */ }
+                    // Far enough in: stop, take the charge in hand and plant it (`ChargeInHand.swift`).
+                    if me.chargeInHand { cmd.use = true } else { cmd.selectSlot = 7 }
                     return (nil, me.eye + viewForward(yaw: aimYaw, pitch: 0) * 8, true)
                 }
                 return (plantPoint, nil, false)
@@ -522,6 +522,11 @@ final class BotBrain {
 
     private func combat(_ g: Game, cmd: inout UserCmd, dt: Float, desiredMove: inout float2) {
         guard let t = target else { return }
+        // A fight with the charge in hand: the gun out again first.
+        if me.chargeInHand {
+            cmd.selectSlot = me.hasPrimary ? 0 : me.hasSidearm ? 1 : 4
+            return
+        }
         // Only the knife: run at them and cut (`Knife.swift`).
         if me.knifeInHand {
             knifeRush(g, t, cmd: &cmd, desiredMove: &desiredMove, dt: dt)

@@ -1222,7 +1222,8 @@ extension Soldier {
         st.money = UInt16(clamping: money)
         st.kills = UInt16(clamping: kills)
         st.deaths = UInt16(clamping: deaths)
-        st.slot = UInt8(slot)
+        // The top bit: the charge in hand (`ChargeInHand.swift`).
+        st.slot = UInt8(slot) | (holdingCharge ? SoldierState.slotCharge : 0)
         st.primary = primary.map { Int8($0.rawValue) } ?? -1
         st.sidearm = Int8(sidearm.rawValue)
         st.mag0 = UInt8(clamping: mag[0])
@@ -1316,7 +1317,8 @@ extension Soldier {
         if !isYou {
             onGround = st.flags & SoldierState.flagOnGround != 0
             vel = st.vel
-            slot = Int(st.slot)
+            slot = Int(st.slot & ~SoldierState.slotCharge)
+            holdingCharge = st.slot & SoldierState.slotCharge != 0
             grenadeInHand = inHand
             scoped = st.flags & SoldierState.flagScoped != 0
             reloadT = st.reloadT
@@ -1325,7 +1327,8 @@ extension Soldier {
             // What they are throwing, for the picture: the one in their hand (`Presenter.inHand`).
             if throwT > 0, let k = GrenadeKind(rawValue: inHand) { throwing = k }
         } else if !keepWeaponState {
-            slot = Int(st.slot)
+            slot = Int(st.slot & ~SoldierState.slotCharge)
+            holdingCharge = st.slot & SoldierState.slotCharge != 0
             grenadeInHand = inHand
             scoped = st.flags & SoldierState.flagScoped != 0
             reloadT = st.reloadT
@@ -1414,7 +1417,8 @@ extension Soldier {
             recoil = .zero
             heat = 0
             visualOffset = .zero
-            slot = Int(st.slot)
+            slot = Int(st.slot & ~SoldierState.slotCharge)
+            holdingCharge = st.slot & SoldierState.slotCharge != 0
         }
     }
 }

@@ -142,7 +142,10 @@ extension HUD {
             }
         }
         drawCommsOver(ui, dt: dt, cameraYaw: cameraYaw)
-        if p.alive { drawExplosiveWheel(ui, p) }
+        if p.alive {
+            drawExplosiveWheel(ui, p)
+            drawHealWheel(ui, p)
+        }
         drawBanner(ui)
         if game.hitMarker > 0 { drawHitMarker(ui) }
         // A pilot has the marks round the crosshair instead (`drawMechHits`).
@@ -554,6 +557,12 @@ extension HUD {
         ui.text(locked ? "LOCKED  \(d) M" : "LOCKING", cx, cy + r + 14, size: 16, color: color, align: .center)
     }
 
+    /// Use shares Reload's button (a controller, Apex's way: `ControlSettings.reloadUses`). In a mech, then, holding it
+    /// climbs out (drop's hold, there being nothing to drop), and the sword is on the knife's button.
+    private var useShared: Bool { inputName(.use) == inputName(.reload) }
+    private var climbOutKey: String { useShared ? inputName(.drop) : inputName(.use) }
+    private var swordKey: String { useShared ? inputName(.melee) : inputName(.drop) }
+
     /// Beside a mech that is theirs to take: how to get in. Or theirs on its way down.
     private func drawMechPrompt(_ ui: UIBatch, _ p: Soldier) -> Bool {
         let cx = ui.size.x * 0.5, y = ui.size.y * 0.58
@@ -616,13 +625,14 @@ extension HUD {
             ui.text("\(inputName(.scope))  \(scoped ? "ZOOM 4x" : "ZOOM")", x + 14 + 2 * slotW, y + 50, size: 13, color: float4(1, 1, 1, 0.8))
             if m.aloft {
                 // In the air: the rolls (on a controller, the bumpers), hovering, and down.
-                let left = inputName(usingController() ? .melee : .swap)
+                let left = inputName(usingController() ? .grenade : .swap)
+                let right = inputName(usingController() ? .ping : .use)
                 let jump = inputName(.jump)
                 let hover = m.hover ? "HOVERING  -  \(jump) CLIMB" : "\(jump) TWICE HOVER    \(jump) HOLD TO CLIMB"
-                ui.text("\(left) / \(inputName(.use)) ROLL    \(hover)    \(inputName(.crouch)) DIVE",
+                ui.text("\(left) / \(right) ROLL    \(hover)    \(inputName(.crouch)) DIVE",
                         W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
             } else {
-                ui.text("\(inputName(.jump)) LIFT OFF, HOLD TO CLIMB    \(inputName(.crouch)) DIVE    \(inputName(.sprint)) RUN    \(inputName(.use)) CLIMB OUT (ON THE GROUND)",
+                ui.text("\(inputName(.jump)) LIFT OFF, HOLD TO CLIMB    \(inputName(.crouch)) DIVE    \(inputName(.sprint)) RUN    \(climbOutKey) CLIMB OUT (ON THE GROUND)",
                         W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
             }
             drawSylvaraCharge(ui, m)
@@ -637,15 +647,15 @@ extension HUD {
             let venting = m.venting > 0
             slot(1, .cannon, inputName(.fire), venting ? "VENTING" : "PLASMA", venting ? 1 - m.venting / Mech.ventTime : 1 - m.heat, venting || m.heat > 0.8)
             slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / Mech.anvilRocketReload, false)
-            slot(3, .sword, inputName(.drop), "PUNCH", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.swingCooldown, false)
-            ui.text("\(inputName(.sprint)) RUN    \(inputName(.reload)) VENT    \(inputName(.use)) CLIMB OUT    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13,
+            slot(3, .sword, swordKey, "PUNCH", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.swingCooldown, false)
+            ui.text("\(inputName(.sprint)) RUN    \(inputName(.reload)) VENT    \(climbOutKey) CLIMB OUT    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13,
                     color: float4(1, 1, 1, 0.5), align: .center)
             drawAnvilGauges(ui, m)
         } else {
             slot(1, .cannon, inputName(.fire), "CANNON", m.overheated ? m.heat : 1 - m.heat, m.overheated)
             slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / Mech.rocketReload, false)
-            slot(3, .sword, inputName(.drop), "SWORD", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.swingCooldown, false)
-            ui.text("\(inputName(.sprint)) RUN    \(inputName(.use)) CLIMB OUT    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
+            slot(3, .sword, swordKey, "SWORD", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.swingCooldown, false)
+            ui.text("\(inputName(.sprint)) RUN    \(climbOutKey) CLIMB OUT    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
         }
         if m.embarkT < 1 {
             ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)

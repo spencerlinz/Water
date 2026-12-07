@@ -126,7 +126,7 @@ extension Soldier {
     /// No gun of any kind: the knife is all they have.
     var knifeOnly: Bool { !hasPrimary && !hasSidearm && !hasLauncher }
     /// The knife is what is in their hand: taken in hand (1) or all there is, with nothing to throw in it, not in the suit.
-    var knifeInHand: Bool { (knifeOnly || holdingKnife) && grenadeInHand == 0 && throwT <= 0 && !kit.suit }
+    var knifeInHand: Bool { (knifeOnly || holdingKnife) && grenadeInHand == 0 && throwT <= 0 && !kit.suit && !chargeInHand }
 }
 
 extension Game {

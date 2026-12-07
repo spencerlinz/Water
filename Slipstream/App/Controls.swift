@@ -28,6 +28,9 @@ enum GameAction: String, CaseIterable, Codable {
     /// The explosive slot: a tap uses the one selected (frag, flashbang or smoke); held, a wheel to choose from
     /// (`ExplosiveInput`).
     case explosive
+    /// Charge mode's charge taken in hand, to plant with the trigger (`ChargeInHand.swift`). The inventory's button does
+    /// it too; on a controller that is the only way.
+    case charge
 
     var title: String {
         switch self {
@@ -41,9 +44,9 @@ enum GameAction: String, CaseIterable, Codable {
         case .fire: return "Fire"
         case .scope: return "Aim down sights"
         case .reload: return "Reload"
-        case .use: return "Plant, defuse, pick up"
+        case .use: return "Use: pick up, revive, defuse"
         case .drop: return "Drop weapon"
-        case .grenade: return "Throw a frag at once"
+        case .grenade: return "Throw a grenade at once"
         case .flash: return "Throw a flashbang (or smoke) at once"
         case .smoke: return "Throw a smoke at once"
         case .swap: return "Swap to what you held last"
@@ -62,9 +65,18 @@ enum GameAction: String, CaseIterable, Codable {
         case .knife: return "Knife in hand"
         case .launcher: return "Rocket or grenade launcher"
         case .inventory: return "Inventory"
-        case .healUse: return "Use the selected heal"
+        case .healUse: return "Heal (hold: wheel)"
         case .healCycle: return "Next heal"
         case .explosive: return "Explosive (hold: wheel)"
+        case .charge: return "The charge in hand"
+        }
+    }
+
+    /// The title on one device's list. Where Use has no input of its own, Reload does both (Apex's way: `GameView`).
+    func title(sharingUse: Bool) -> String {
+        switch self {
+        case .reload where sharingUse: return "Reload, or use what's in front of you"
+        default: return title
         }
     }
 
@@ -264,17 +276,35 @@ struct ControlSettings: Codable, Equatable {
         "smokeSlot": kVK_ANSI_6, "smoke": InputCode.mouse(3),
         // The inventory's: I, and a heal used, the next heal and the explosive on keys nothing else has.
         "inventory": kVK_ANSI_I, "healUse": kVK_ANSI_K, "healCycle": kVK_ANSI_L, "explosive": kVK_ANSI_J,
+        // Charge mode: the charge in hand (in a royale 7 is a heal, and there is no charge).
+        "charge": kVK_ANSI_7,
     ]
 
     /// Movement and aim are on the sticks, so the movement actions have no controller button by default. A button
     /// can carry one action tapped, another held (`InputCode.padHold`) and a third tapped twice (`InputCode.padDouble`).
-    /// The d-pad's down, left and right and the View button are the inventory's: the selected heal, the next heal, the
-    /// explosive (held: its wheel) and the inventory itself (held: the scoreboard).
+    /// Laid out after Apex Legends' controller, to need as few buttons as can be:
+    /// - X reloads, and with something in front of you to use (a gun or loot to pick up, a death box, a teammate to
+    ///   revive, a charge to defuse, a mech to climb into) uses it instead: Use has no button of its own. Held, X drops.
+    /// - Y the weapons: tapped, the other gun; tapped twice, the knife; held, the launcher.
+    /// - RB pings (tapped twice, an enemy; held, the wheel). LB, where Apex has the tactical, throws the selected
+    ///   grenade at once; R3 is the knife's quick strike.
+    /// - D-pad up heals (held: the heal wheel), right the explosive (held: its wheel). Left and down are free.
+    /// - View the inventory (Buy in a team match), held the scoreboard.
     static let defaultPad: [String: Int] = [
+        "jump": InputCode.pad(.a), "crouch": InputCode.pad(.b), "walk": InputCode.pad(.leftStick),
+        "fire": InputCode.pad(.rightTrigger), "scope": InputCode.pad(.leftTrigger),
+        "reload": InputCode.pad(.x), "drop": InputCode.padHold(.x),
+        "swap": InputCode.pad(.y), "knife": InputCode.padDouble(.y), "launcher": InputCode.padHold(.y),
+        "ping": InputCode.pad(.rightBumper), "grenade": InputCode.pad(.leftBumper), "melee": InputCode.pad(.rightStick),
+        "healUse": InputCode.pad(.dpadUp), "explosive": InputCode.pad(.dpadRight),
+        "inventory": InputCode.pad(.view), "scores": InputCode.padHold(.view),
+    ]
+
+    /// The controller's buttons as they came in layout 5, to tell a map nobody changed from one they chose.
+    static let layout5Pad: [String: Int] = [
         "jump": InputCode.pad(.a), "crouch": InputCode.pad(.b), "walk": InputCode.pad(.leftStick),
         "fire": InputCode.pad(.rightTrigger), "scope": InputCode.pad(.leftTrigger), "reload": InputCode.pad(.x), "use": InputCode.pad(.rightBumper),
         "drop": InputCode.padHold(.x), "grenade": InputCode.pad(.rightStick),
-        // Y the weapons: tapped, the other gun; tapped twice, the knife; held, the launcher.
         "swap": InputCode.pad(.y), "knife": InputCode.padDouble(.y), "launcher": InputCode.padHold(.y),
         "ping": InputCode.pad(.dpadUp), "scores": InputCode.padHold(.view), "inventory": InputCode.pad(.view),
         "healUse": InputCode.pad(.dpadDown), "healCycle": InputCode.pad(.dpadLeft), "explosive": InputCode.pad(.dpadRight),
@@ -303,9 +333,10 @@ struct ControlSettings: Codable, Equatable {
     /// Which arrangement of the number keys these settings were saved under. 2: 1 the sidearm, 2 the main gun, 3 a
     /// frag, 4 a flashbang. 3: V (LB) the knife, which changes the spectate view as well. 4: 1 the knife in hand, 2 the
     /// main gun, 3 the sidearm, 4 a frag, 5 a flashbang. 5: the controller's d-pad and View button for the inventory,
-    /// ping on d-pad up, drop and the launcher on X and Y held.
+    /// ping on d-pad up, drop and the launcher on X and Y held. 6: the controller laid out after Apex Legends (Use on X
+    /// with Reload, ping on RB, the grenade on LB, the knife on R3, heals on d-pad up).
     var layout: Int? = ControlSettings.currentLayout
-    static let currentLayout = 5
+    static let currentLayout = 6
 
     /// Settings saved when 1 was the main gun and 2 the sidearm, and never changed from that, take the new order.
     /// Anyone who chose their own keys keeps them.
@@ -338,19 +369,28 @@ struct ControlSettings: Codable, Equatable {
         // The controller's map as it came: each button still where it was put goes where it is now (or nowhere, the
         // main gun and the sidearm, which Y swaps between). Buttons the player moved are left alone, and nothing new
         // takes one of theirs.
-        if (layout ?? 1) < 5 {
-            var moved = pad
-            for (action, old) in ControlSettings.layout4Pad where pad[action] == old {
-                moved[action] = nil
-            }
-            let theirs = Set(moved.values)
-            for (action, old) in ControlSettings.layout4Pad where pad[action] == old {
-                if let now = ControlSettings.defaultPad[action], !theirs.contains(now) { moved[action] = now }
-            }
-            pad = moved
-        }
+        if (layout ?? 1) < 5 { movePad(from: ControlSettings.layout4Pad, to: ControlSettings.layout5Pad) }
+        if (layout ?? 1) < 6 { movePad(from: ControlSettings.layout5Pad, to: ControlSettings.defaultPad) }
         layout = ControlSettings.currentLayout
     }
+
+    /// One layout of the controller to the next: each button still where the old layout put it goes where the new one
+    /// does (or nowhere). Buttons the player moved are left alone, and nothing new takes one of theirs.
+    private mutating func movePad(from old: [String: Int], to new: [String: Int]) {
+        var moved = pad
+        for (action, code) in old where pad[action] == code {
+            moved[action] = nil
+        }
+        let theirs = Set(moved.values)
+        for (action, code) in old where pad[action] == code {
+            if let now = new[action], !theirs.contains(now) { moved[action] = now }
+        }
+        pad = moved
+    }
+
+    /// Use has no input of its own on this device: Reload does both, using what's in front of them when there's
+    /// something to use (`GameView`).
+    func reloadUses(pad: Bool) -> Bool { (pad ? padCode(.use) : keyboardCode(.use)) < 0 }
 
     /// Settings saved before an action existed don't mention it: it gets its usual input, if that's still free.
     mutating func addMissingDefaults() {

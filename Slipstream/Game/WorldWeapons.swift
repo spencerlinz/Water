@@ -31,7 +31,7 @@ extension Game {
     }
 
     /// Where a dropped gun lands: a little ahead of the soldier, or at the wall if one is in the way.
-    private func tossTarget(_ s: Soldier) -> float3 {
+    func tossTarget(_ s: Soldier) -> float3 {
         let flat = float3(-sin(s.yaw), 0, -cos(s.yaw))
         let from = s.pos + float3(0, 1.0, 0)
         let reach: Float = 1.5
@@ -106,14 +106,17 @@ extension Game {
 
     /// Would pressing use right now plant or defuse instead?
     private func useIsForObjective(_ s: Soldier) -> Bool {
-        if s.team == .attackers && s.hasBomb && map.isInSite(s.pos) != nil { return true }
+        if s.team == .attackers && s.chargeInHand && map.isInSite(s.pos) != nil { return true }
         if s.team == .defenders && bombPlanted && length(s.pos - bombPos) < 1.8 { return true }
         return false
     }
 
     /// Runs on the host, or offline, for each soldier each step.
     func handleWorldWeapons(_ s: Soldier, cmd: UserCmd) {
-        if cmd.drop { dropCurrentWeapon(s) }
+        // With the charge in hand, it is the charge that goes down (`ChargeInHand.swift`).
+        if cmd.drop {
+            if s.chargeInHand { dropCharge(s) } else { dropCurrentWeapon(s) }
+        }
         let pressedUse = cmd.use && !s.useWasHeld
         s.useWasHeld = cmd.use
         if pressedUse, !useIsForObjective(s), let w = weaponInReach(of: s), !(w.droppedBy == s.id && time - w.bornAt < 0.3) {

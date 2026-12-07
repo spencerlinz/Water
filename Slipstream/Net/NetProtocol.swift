@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 66
+    static let version: UInt8 = 67
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -610,6 +610,8 @@ struct SoldierState: Equatable {
     /// The katana on guard: bullets glancing off it.
     static let moveKatanaGuard: UInt8 = 128
 
+    /// In `slot`'s top bit: the charge taken in hand (`ChargeInHand.swift`).
+    static let slotCharge: UInt8 = 0x80
     static let flagAlive: UInt8 = 1
     static let flagOnGround: UInt8 = 2
     static let flagScoped: UInt8 = 4

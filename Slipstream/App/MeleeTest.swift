@@ -37,7 +37,7 @@ enum MeleeTest {
             check("the knife's press crosses the network, its lunge doesn't", back.melee && back.lunge == nil && !UserCmd(NetCommand(UserCmd(), dt: dt, seq: 8)).melee)
             check("the protocol says it's a new version", NetProtocol.version > 41)
             let fresh = ControlSettings()
-            check("V is the knife, LB on a controller", fresh.keyboardCode(.melee) == kVK_ANSI_V && fresh.padCode(.melee) == InputCode.pad(.leftBumper))
+            check("V is the knife, R3 on a controller", fresh.keyboardCode(.melee) == kVK_ANSI_V && fresh.padCode(.melee) == InputCode.pad(.rightStick))
             var old = ControlSettings()
             old.layout = 2
             old.keyboard["melee"] = nil
@@ -46,8 +46,8 @@ enum MeleeTest {
             old.pad["spectateView"] = InputCode.pad(.leftBumper)
             old.bringUpToDate()
             old.addMissingDefaults()
-            check("controls saved before the knife: V and LB go to it (and still change the spectate view while dead), the view gets N",
-                  old.keyboardCode(.melee) == kVK_ANSI_V && old.padCode(.melee) == InputCode.pad(.leftBumper) && old.keyboardCode(.spectateView) == kVK_ANSI_N
+            check("controls saved before the knife: V and LB go to it (and still change the spectate view while dead), the view gets N; LB later to R3",
+                  old.keyboardCode(.melee) == kVK_ANSI_V && old.padCode(.melee) == InputCode.pad(.rightStick) && old.keyboardCode(.spectateView) == kVK_ANSI_N
                   && old.layout == ControlSettings.currentLayout)
             var mine = ControlSettings()
             mine.layout = 2

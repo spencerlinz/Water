@@ -133,7 +133,8 @@ enum FeatureTest {
         if !p.hasPrimary { step(e) }
         check("a teammate's gun can be taken", p.primary == .marksman)
 
-        // Planting wins over picking up.
+        // The charge is planted from the hands (taken there from the inventory: `ChargeInHand.swift`). Carried but not in
+        // hand, Use picks up as ever; in hand, planting wins over picking up.
         p = freshRound()
         p.hasBomb = true
         p.pos = float3(game.map.siteB.center.x, 0, game.map.siteB.center.z)
@@ -142,7 +143,24 @@ enum FeatureTest {
         game.spawnWorldWeapon(.rifle, mag: 30, reserve: 90, near: p.pos, yaw: 0, droppedBy: 99)
         game.worldWeapons[0].pos = p.pos
         step(e, frames: 5)
-        check("in a site with the charge, E plants rather than picks up", p.primary == .smg && p.plantT > 0, "plant \(p.plantT)")
+        check("in a site with the charge carried, not in hand, E picks up and doesn't plant", p.primary == .rifle && p.plantT == 0 && p.hasBomb,
+              "plant \(p.plantT)")
+        p = freshRound()
+        p.hasBomb = true
+        p.pos = float3(game.map.siteB.center.x, 0, game.map.siteB.center.z)
+        p.pos.y = game.world.groundHeight(at: p.pos + float3(0, 2, 0))
+        p.give(.smg)
+        p.holdingCharge = true
+        p.drawT = 0
+        game.spawnWorldWeapon(.rifle, mag: 30, reserve: 90, near: p.pos, yaw: 0, droppedBy: 99)
+        game.worldWeapons[0].pos = p.pos
+        step(e, frames: 5)
+        check("in a site with the charge in hand, E plants rather than picks up", p.primary == .smg && p.plantT > 0, "plant \(p.plantT)")
+        var trigger = UserCmd()
+        trigger.fire = true
+        p.plantT = 0
+        step(trigger, frames: 5)
+        check("and so does the trigger, firing nothing", p.plantT > 0 && p.mag[0] == WeaponDef.smg.magazine, "plant \(p.plantT)")
 
         // A new round clears the ground.
         game.spawnWorldWeapon(.rifle, mag: 30, reserve: 90, near: float3(0, 0, 0), yaw: 0, droppedBy: 99)
@@ -2163,6 +2181,8 @@ enum FeatureTest {
             check("the tester is an attacker", me.team == .attackers)
             me.money = 1000
             me.hasBomb = true
+            me.holdingCharge = true
+            me.drawT = 0
             me.pos = float3(game.map.siteB.center.x, 0, game.map.siteB.center.z)
             me.pos.y = game.world.groundHeight(at: me.pos + float3(0, 2, 0))
             game.moneyToasts.removeAll()

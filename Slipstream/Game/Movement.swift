@@ -1076,7 +1076,7 @@ extension Game {
         }
     }
 
-    private func towerUnderfoot(_ s: Soldier) -> JumpTower? {
+    func towerUnderfoot(_ s: Soldier) -> JumpTower? {
         guard s.onGround else { return nil }
         return world.jumpTowers.first { t in
             length(float2(s.pos.x - t.base.x, s.pos.z - t.base.z)) <= JumpTower.padRadius && abs(s.pos.y - t.base.y) < 0.8

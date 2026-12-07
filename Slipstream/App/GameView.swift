@@ -264,10 +264,22 @@ final class GameView: MTKView, MTKViewDelegate {
     /// The inventory, over the match (`InventoryScreen.swift`), and whether it was open last frame.
     private lazy var inventoryScreen = InventoryScreen(game: game, hud: hud)
     private var inventoryWasOpen = false
+    /// A team match's inventory: what they carry, to take in hand (Charge mode's charge rides there).
+    private lazy var teamInventory: TeamInventory = {
+        let t = TeamInventory(game: game)
+        t.take = { [unowned self] slot in self.slotRequest = slot }
+        return t
+    }()
+    /// The heal button: a tap heals, held its wheel (`HealInput`).
+    private let healInput = HealInput()
+    /// The input that started a Use on Reload's button (`ControlSettings.reloadUses`), while it stays down.
+    private var useVia: Int?
+    /// Sprint pressed while aimed: the sights came down for it, and toggled sprint stays on through that.
+    private var sprintDropsAim = false
     /// What was done in the inventory, waiting to go out with the commands, one each (`InvAction`).
     private var invQueue: [InvAction] = []
     /// The buy menu or the inventory is over the match: the pointer is free and the view holds still.
-    private var overlayOpen: Bool { hud.showBuy || inventoryScreen.isOpen }
+    private var overlayOpen: Bool { hud.showBuy || inventoryScreen.isOpen || teamInventory.isOpen }
     /// The knife key, for the next command.
     private var meleePressed = false
     private var katanaPressed = false
@@ -452,13 +464,19 @@ final class GameView: MTKView, MTKViewDelegate {
         hud.mapPicture = { [unowned self] in self.royaleMapPicture() }
         hud.ruinedMapPicture = { [unowned self] in self.ruinedMapPicture() }
         hud.inputName = { [unowned self] action in
-            InputCode.label(self.padPlays ? self.controls.padCode(action) : self.controls.keyboardCode(action))
+            let pad = self.padPlays
+            func code(_ a: GameAction) -> Int { pad ? self.controls.padCode(a) : self.controls.keyboardCode(a) }
+            // Use on Reload's button where it has none of its own (Apex's way); in a team match Buy on the inventory's.
+            if action == .use && code(.use) < 0 { return InputCode.label(code(.reload)) }
+            if action == .buy && code(.buy) < 0 && !self.game.hasInventory { return InputCode.label(code(.inventory)) }
+            return InputCode.label(code(action))
         }
         hud.usingController = { [unowned self] in self.padPlays }
         // Where the camera is, for markers and name tags in the world, and the ping wheel (`HUDComms.swift`).
         hud.comms.camera = renderFrameData
         hud.comms.pingInput = pingInput
         hud.explosiveInput = explosiveInput
+        hud.healInput = healInput
         inventoryScreen.send = { [unowned self] a in self.invQueue.append(a) }
         inventoryScreen.useHeal = { [unowned self] c in self.healRequest = c.rawValue }
         inventoryScreen.picked = { [unowned self] in self.sendPicks() }
@@ -654,6 +672,8 @@ final class GameView: MTKView, MTKViewDelegate {
         case .playing:
             if inventoryScreen.isOpen {
                 inventoryScreen.close()
+            } else if teamInventory.isOpen {
+                teamInventory.close()
             } else if hud.showBuy {
                 hud.showBuy = false
             } else {
@@ -661,6 +681,7 @@ final class GameView: MTKView, MTKViewDelegate {
                 setCapture(false)
                 pingInput.reset()
                 explosiveInput.reset()
+                healInput.reset()
             }
         case .paused:
             resume()
@@ -715,9 +736,20 @@ final class GameView: MTKView, MTKViewDelegate {
                 return
             }
         }
+        if teamInventory.isOpen {
+            teamInventory.key(Int(code), action: action)
+            return
+        }
         if action == .buy || action == .inventory {
             // Away from a station with a mobile one folded: Buy plants it (`Game.plantStation`).
             if !game.canBuy && !hud.showBuy && game.plantFromBuyKey() { return }
+            // A team match with nothing to buy now: the inventory, to take something in hand from (the charge, say).
+            if action == .inventory && !game.canBuy && !hud.showBuy, let p = game.player, teamInventory.canOpen(p) {
+                explosiveInput.reset()
+                healInput.reset()
+                teamInventory.open()
+                return
+            }
             hud.showBuy = game.canBuy ? !hud.showBuy : false
             return
         }
@@ -740,15 +772,13 @@ final class GameView: MTKView, MTKViewDelegate {
             }
             return
         }
-        // The healing slot: the heal in it used, or the next one carried put in it.
-        if action == .healUse || action == .healCycle {
+        // The healing slot: the next heal carried put in it. Its own button (a tap heals, held its wheel) is read each
+        // frame, for its hold (`stepHeal`).
+        if action == .healUse { return }
+        if action == .healCycle {
             guard game.hasInventory, let p = game.player, p.alive else { return }
-            if action == .healCycle {
-                p.healPick = p.nextHeal
-                sendPicks()
-            } else if p.kit.bag.count(p.heal.item) > 0 {
-                healRequest = p.heal.rawValue
-            }
+            p.healPick = p.nextHeal
+            sendPicks()
             return
         }
         // The explosive slot is read each frame, for its hold (`stepExplosive`).
@@ -759,11 +789,28 @@ final class GameView: MTKView, MTKViewDelegate {
             switch action {
             case .swap, .melee: rollRequest = -1; return
             case .use: rollRequest = 1; return
+            // Use on Reload's button: that rolls right too.
+            case .reload where controls.reloadUses(pad: InputCode.isPad(code)): rollRequest = 1; return
+            // On a controller the bumpers roll: the grenade's (LB) left, the ping's (RB) right.
+            case .grenade where InputCode.isPad(code): rollRequest = -1; return
+            case .ping where InputCode.isPad(code): rollRequest = 1; return
             default: break
             }
         }
         switch action {
-        case .reload: reloadPressed = true
+        // Use has no input of its own here: with something in front of them to use, the reload key uses it instead.
+        // (The controller's press is decided in `padPressed`, before its hold.)
+        case .reload:
+            if !InputCode.isPad(code), controls.reloadUses(pad: false), game.hasUseTarget(game.player) {
+                useVia = code
+                useNow()
+            } else {
+                reloadPressed = true
+            }
+        // Charge mode: the charge taken in hand (pressed again, put away).
+        case .charge:
+            let p = game.player!
+            if p.hasBomb { slotRequest = p.holding == 7 ? p.swapTarget(before: heldBefore) : 7 }
         // On a controller the main gun's button, pressed with it in hand, takes the launcher, and from the launcher the
         // main gun again (there is no button to spare for it).
         case .primary:
@@ -787,32 +834,25 @@ final class GameView: MTKView, MTKViewDelegate {
         case .swap:
             if game.player.kit.suit { katanaPressed = true } else { slotRequest = game.player.swapTarget(before: heldBefore) }
         case .scope:
+            sprintDropsAim = false
             if game.player.alive { scopePressed = true } else if !presenter.falling { presenter.spectateNext(-1) }
-        case .drop: dropPressed = true
-        // Thrown at once: in a royale, the explosive selected if it's a flashbang or a smoke, else a frag.
+        // In a mech (where nothing is dropped), with Use on Reload's button, holding it climbs out: a tap vents.
+        case .drop:
+            if controls.reloadUses(pad: InputCode.isPad(code)), game.player.alive, game.mech(piloting: game.player) != nil {
+                usePressed = true
+            } else {
+                dropPressed = true
+            }
+        // Thrown at once: the explosive selected if it's a flashbang or a smoke, else a frag.
         case .grenade:
-            switch game.hasInventory ? game.player.explosive : nil {
+            switch game.player.explosive {
             case .flash?: flashPressed = true
             case .smoke?: smokePressed = true
             default: grenadePressed = true
             }
         case .flash: flashPressed = true
         case .smoke: smokePressed = true
-        case .use:
-            // A death box: opened in the inventory, to take from.
-            if game.hasInventory, let p = game.player, p.alive, !p.kit.downed, let i = game.royaleUseTarget(p), game.royale?.loot[i].type == .box {
-                hud.showBuy = false
-                explosiveInput.reset()
-                inventoryScreen.open(box: i)
-                return
-            }
-            // At a buy station with nothing else to use: its shop (a controller has no Buy button of its own).
-            if game.hasInventory, let p = game.player, p.alive, !p.kit.downed, game.canBuy, game.royaleUseTarget(p) == nil,
-               game.reviveTarget(p) == nil, game.mechToBoard(p) == nil {
-                hud.showBuy = true
-                return
-            }
-            usePressed = true
+        case .use: useNow()
         // Not while they are still falling: whoever dies shooting is still clicking.
         case .fire: if !game.player.alive && !presenter.falling { presenter.spectateNext() }
         case .spectateView:
@@ -832,6 +872,26 @@ final class GameView: MTKView, MTKViewDelegate {
             }
         default: break
         }
+    }
+
+    /// Use pressed: a death box opened in the inventory, a buy station's shop, or the press sent on to the match (to pick
+    /// up, revive, defuse, climb in, grab a zipline).
+    private func useNow() {
+        // A death box: opened in the inventory, to take from.
+        if game.hasInventory, let p = game.player, p.alive, !p.kit.downed, let i = game.royaleUseTarget(p), game.royale?.loot[i].type == .box {
+            hud.showBuy = false
+            explosiveInput.reset()
+            healInput.reset()
+            inventoryScreen.open(box: i)
+            return
+        }
+        // At a buy station with nothing else to use: its shop (a controller has no Buy button of its own).
+        if game.hasInventory, let p = game.player, p.alive, !p.kit.downed, game.canBuy, game.royaleUseTarget(p) == nil,
+           game.reviveTarget(p) == nil, game.mechToBoard(p) == nil {
+            hud.showBuy = true
+            return
+        }
+        usePressed = true
     }
 
     private func finishCapture(_ code: Int) {
@@ -1155,6 +1215,13 @@ final class GameView: MTKView, MTKViewDelegate {
             }
             padMove = .zero
         }
+        if screen == .playing && teamInventory.isOpen {
+            if navCooldown == 0 && abs(state.move.x) > 0.6 {
+                navCooldown = 0.22
+                teamInventory.stick(dx: state.move.x)
+            }
+            padMove = .zero
+        }
     }
 
     private func padPressed(_ b: PadButton) {
@@ -1202,6 +1269,19 @@ final class GameView: MTKView, MTKViewDelegate {
             inventoryScreen.pad(b, action: controls.action(for: code))
             return
         }
+        if teamInventory.isOpen {
+            held.remove(code)
+            teamInventory.pad(b, action: controls.action(for: code))
+            return
+        }
+        // Reload and Use on one button, Apex's way: with something in front of them to use (`Game.hasUseTarget`), the press
+        // uses it, and held keeps using it (a revive, a defuse); otherwise it reloads, or held drops, as ever.
+        if controls.action(for: code) == .reload, controls.reloadUses(pad: true), let p = game.player, game.hasUseTarget(p) {
+            useVia = code
+            padLastTap[b] = nil
+            useNow()
+            return
+        }
         // Tapped again soon after a tap: its double tap, if it has one, in place of a second tap or a hold.
         if controls.action(for: InputCode.padDouble(b)) != nil, let last = padLastTap[b], padClock - last <= ControllerHolds.doubleTap {
             held.remove(code)
@@ -1222,7 +1302,7 @@ final class GameView: MTKView, MTKViewDelegate {
 
     /// A button with a hold binding let go before the hold: its tap.
     private func padTapped(_ b: PadButton) {
-        guard !hud.showBuy, !inventoryScreen.isOpen, chatInput == nil else { return }
+        guard !hud.showBuy, !inventoryScreen.isOpen, !teamInventory.isOpen, chatInput == nil else { return }
         inputPressed(InputCode.pad(b))
         padLastTap[b] = padClock
         if b == .a && !game.player.alive && !presenter.falling { presenter.spectateNext() }
@@ -1459,6 +1539,14 @@ final class GameView: MTKView, MTKViewDelegate {
     private func sprintHeld() -> Bool {
         let down = isHeld(.sprint)
         defer { sprintWasHeld = down }
+        let me = game.player
+        // Sprint pressed while aimed brings the sights down (Apex's way), and the sprint follows as they come down. Not
+        // in a mech or the suit, where aiming's press fires rockets; not on auto sprint, where the key only jogs.
+        if down && !sprintWasHeld && !controls.autoSprint, let p = me, p.alive, p.scoped, !p.kit.suit, game.mech(piloting: p) == nil {
+            scopePressed = true
+            sprintDropsAim = true
+        }
+        if sprintDropsAim && me?.scoped != true && (me?.adsT ?? 0) <= 0 { sprintDropsAim = false }
         // Auto: always sprinting (movement only sprints going forward, standing and unscoped); the key holds them to a jog.
         if controls.autoSprint {
             sprintToggled = false
@@ -1468,7 +1556,8 @@ final class GameView: MTKView, MTKViewDelegate {
         if down && !sprintWasHeld { sprintToggled.toggle() }
         let forward = isHeld(.forward) || padMove.y > 0.3
         let p = game.player
-        if !forward || isHeld(.crouch) || isHeld(.fire) || p?.scoped == true || (p?.adsT ?? 0) > 0 { sprintToggled = false }
+        let aimed = !sprintDropsAim && (p?.scoped == true || (p?.adsT ?? 0) > 0)
+        if !forward || isHeld(.crouch) || isHeld(.fire) || aimed { sprintToggled = false }
         return sprintToggled
     }
 
@@ -1477,7 +1566,9 @@ final class GameView: MTKView, MTKViewDelegate {
     private func stepPing(dt: Float) -> PingIntent? {
         let middle = InputCode.mouse(2)
         let middleFree = held.contains(middle) && controls.action(for: middle) == nil
-        let down = !overlayOpen && game.player.alive && (isHeld(.ping) || middleFree)
+        // (Flying SYLVARA on a controller: RB rolls instead.)
+        let rolling = padPlays && game.player.alive && game.mech(piloting: game.player).map { $0.isSylvara && $0.aloft } == true
+        let down = !overlayOpen && game.player.alive && !rolling && (isHeld(.ping) || middleFree)
         let stick = float2(padLook.x, -padLook.y) * (900 * dt)
         let intent = pingInput.step(down: down, look: mouseDelta + stick, dt: dt)
         if pingInput.wheelOpen {
@@ -1513,6 +1604,32 @@ final class GameView: MTKView, MTKViewDelegate {
         }
     }
 
+    /// The heal button this frame: a tap uses the heal in the slot; held, its wheel takes the mouse and the stick as the
+    /// explosive's does, and letting go on one puts it in the slot and uses it.
+    private func stepHeal(dt: Float) {
+        let p = game.player!
+        let down = game.hasInventory && !overlayOpen && p.alive && !p.kit.downed && !p.kit.aboard && game.mech(piloting: p) == nil && isHeld(.healUse)
+        let stick = float2(padLook.x, -padLook.y) * (900 * dt)
+        let intent = healInput.step(down: down, look: mouseDelta + stick, dt: dt)
+        if healInput.wheelOpen {
+            mouseDelta = .zero
+            padLook = .zero
+        }
+        switch intent {
+        case .use?:
+            if p.kit.bag.count(p.heal.item) > 0 { healRequest = p.heal.rawValue } else { hud.notice("NO HEALS") }
+        case let .pick(c)?:
+            guard p.kit.bag.count(c.item) > 0 else { return }
+            if p.healPick != c {
+                p.healPick = c
+                sendPicks()
+            }
+            healRequest = c.rawValue
+        case nil:
+            break
+        }
+    }
+
     /// The explosive slot used: a grenade or a launcher taken in hand (or, already in hand, put away), the mobile station
     /// planted.
     private func useExplosive(_ e: Explosive) {
@@ -1540,6 +1657,7 @@ final class GameView: MTKView, MTKViewDelegate {
         let p = game.player!
         let pingIntent = stepPing(dt: dt)
         stepExplosive(dt: dt)
+        stepHeal(dt: dt)
         var cmd = UserCmd()
         // Aimed, through any sight or scope, the ADS sensitivity takes over from the hip's; and the turn is slowed by
         // just as much as the view is brought in, so the picture moves at the same speed through a 6x scope as at the
@@ -1613,9 +1731,12 @@ final class GameView: MTKView, MTKViewDelegate {
         cmd.crouch = isHeld(.crouch) || (held.contains(kVK_ANSI_C) && controls.action(for: kVK_ANSI_C) == nil)
         cmd.sprint = sprintHeld()
         cmd.fire = firing
-        cmd.reload = reloadPressed || isHeld(.reload)
+        // Reload's button held for a Use it started (`useVia`) uses, and doesn't reload.
+        let usingVia = useVia.map { held.contains($0) } ?? false
+        if !usingVia { useVia = nil }
+        cmd.reload = reloadPressed || (isHeld(.reload) && !usingVia)
         reloadPressed = false
-        cmd.use = usePressed || isHeld(.use)
+        cmd.use = usePressed || isHeld(.use) || usingVia
         usePressed = false
         cmd.scopeToggle = scopePressed
         // Right click held in the suit: the katana on guard (it does nothing else while the katana is out).
@@ -1889,14 +2010,15 @@ final class GameView: MTKView, MTKViewDelegate {
 
         // The buy center and the inventory free the pointer to be used while one is open.
         inventoryScreen.update(dt: dt)
-        let inventoryOpen = screen == .playing && inventoryScreen.isOpen
+        teamInventory.update()
+        let inventoryOpen = screen == .playing && (inventoryScreen.isOpen || teamInventory.isOpen)
         hud.inventoryOpen = inventoryOpen
         if inventoryOpen != inventoryWasOpen {
             inventoryWasOpen = inventoryOpen
             if inventoryOpen { setCapture(false) } else if screen == .playing && !hud.showBuy { setCapture(true) }
         }
         if let opened = buyCenter.sync(open: screen == .playing && hud.showBuy, dt: dt) {
-            if opened { setCapture(false) } else if screen == .playing && !inventoryScreen.isOpen { setCapture(true) }
+            if opened { setCapture(false) } else if screen == .playing && !inventoryScreen.isOpen && !teamInventory.isOpen { setCapture(true) }
         }
         // The locker's gun, drawn by itself: the one being looked at, or the one just out of a pack.
         if screen == .locker {
@@ -2007,6 +2129,10 @@ final class GameView: MTKView, MTKViewDelegate {
             inventoryScreen.clicked = clicked
             inventoryScreen.usingController = usingController
             inventoryScreen.draw(ui)
+            teamInventory.mouse = mouseUI * ui.size
+            teamInventory.clicked = clicked
+            teamInventory.usingController = usingController
+            teamInventory.draw(ui)
             if sensitivityToast > 0 {
                 sensitivityToast -= dt
                 ui.text(String(format: "Mouse sensitivity %.1f", sensitivity * 1000), ui.size.x * 0.5, ui.size.y * 0.72, size: 22,
@@ -3209,11 +3335,13 @@ final class GameView: MTKView, MTKViewDelegate {
         // As many as there are, in the room there is above BACK.
         let row: Float = Swift.min(31, (H - 56 - ty) / Float(actions.count))
         let textSize = Swift.min(16, row * 0.62)
+        let sharing = controls.reloadUses(pad: device == .controller)
         for action in actions {
-            ui.text(action.title, tableX, ty + (row - 3 - textSize * 1.15) * 0.5, size: textSize)
+            ui.text(action.title(sharingUse: sharing), tableX, ty + (row - 3 - textSize * 1.15) * 0.5, size: textSize)
             if device == .keyboardMouse {
                 let waitingKey = capturing == action && !capturingPad
-                let keyLabel = waitingKey ? "Press a key..." : InputCode.label(controls.keyboardCode(action))
+                let keyLabel = waitingKey ? "Press a key..." : action == .use && sharing ? "With \(InputCode.label(controls.keyboardCode(.reload)))"
+                    : InputCode.label(controls.keyboardCode(action))
                 if button(ui, keyLabel, x: tableX + actionW, y: ty, w: codeW, h: row - 3, selected: waitingKey, size: textSize - 1) {
                     capturing = action
                     capturingPad = false
@@ -3221,7 +3349,7 @@ final class GameView: MTKView, MTKViewDelegate {
             } else {
                 let waitingPad = capturing == action && capturingPad
                 let padLabel = waitingPad ? (capturePad == nil ? "Press..." : capturePad!.released ? "Again: double tap" : "Hold to bind the hold")
-                    : InputCode.label(controls.padCode(action))
+                    : action == .use && sharing ? "With \(InputCode.label(controls.padCode(.reload)))" : InputCode.label(controls.padCode(action))
                 if button(ui, "\(padLabel) ", x: tableX + actionW, y: ty, w: codeW, h: row - 3, selected: waitingPad, size: textSize - 1) {
                     capturing = action
                     capturingPad = true
@@ -6323,6 +6451,8 @@ extension GameView {
         controls = ControlSettings()
         sensitivity = 0.0021
         controller.simulated = PadState()
+        // An attacker, to carry the charge (not saved: the soldier they wear is the profile's).
+        character = CharacterRoster.all.first { $0.team == .attackers } ?? character
         settings = MatchSettings()
         settings.map = .saltline
         loadMap(.saltline)
@@ -6436,6 +6566,7 @@ extension GameView {
         pad()
         check("the right stick turns them", abs(wrapAngle(p.yaw - yaw0)) > 0.01, "\(p.yaw - yaw0)")
         check("prompts name controller buttons", hud.inputName(.reload) == "X" && hud.inputName(.drop) == "Hold X")
+        check("Use has no button of its own: its prompts name X, which it shares with Reload", controls.padCode(.use) == -1 && hud.inputName(.use) == "X")
         // X: a tap reloads, a hold drops the gun.
         p.mag[p.slot] = 3
         pad([.x])
@@ -6451,6 +6582,15 @@ extension GameView {
         pad()
         frame(3)
         check("X held drops the gun instead", game.worldWeapons.count == guns + 1 && !p.hasPrimary, "\(guns) -> \(game.worldWeapons.count)")
+        // X again, the gun on the ground in front of them: it picks it up rather than reloading (Apex's way).
+        frame(40)
+        let facing = game.lookingAtWeapon(p) != nil
+        pad([.x])
+        frame(4)
+        pad()
+        frame(3)
+        check("X with a gun in front picks it up instead of reloading", facing && p.hasPrimary && game.worldWeapons.count == guns && p.reloadT <= 0,
+              "looking at it \(facing), \(game.worldWeapons.count) on the ground")
         // Y: tapped, the other gun; tapped twice quickly, the knife.
         // (A pistol as well, the sidearm last in hand before the rifle: the swap's way back.)
         p = quietRound()
@@ -6489,13 +6629,142 @@ extension GameView {
         pad()
         frame(2)
         check("and letting go hides it, without opening the inventory as a tap would", !hud.showScoreboard && !hud.showBuy)
-        // D-pad up pings.
+        // RB pings, as in Apex.
         let pings = game.comms.pings.count
-        pad([.dpadUp])
+        pad([.rightBumper])
         frame(2)
         pad()
         frame(30)
-        check("d-pad up pings", game.comms.pings.count > pings, "\(pings) -> \(game.comms.pings.count)")
+        check("RB pings", game.comms.pings.count > pings, "\(pings) -> \(game.comms.pings.count)")
+
+        // Sprint pressed while aimed brings the sights down, and the sprint follows.
+        p = quietRound()
+        p.scoped = true
+        p.adsT = 1
+        pad([.leftStick], move: float2(0, 1))
+        frame(3)
+        check("sprint pressed while aimed drops the aim", !p.scoped, "scoped \(p.scoped)")
+        frame(40)
+        check("and they break into a sprint as the sights come down", p.motion.sprinting && p.adsT == 0, "ads \(p.adsT)")
+        pad()
+        frame(10)
+        controls.toggleSprintOn = true
+        p.scoped = true
+        p.adsT = 1
+        pad([.leftStick], move: float2(0, 1))
+        frame(3)
+        pad(move: float2(0, 1))
+        frame(40)
+        check("on toggle sprint, one press while aimed: the sights come down and the sprint stays on", !p.scoped && p.motion.sprinting)
+        pad()
+        frame(10)
+        controls.toggleSprintOn = nil
+
+        // Charge mode: the charge rides in the inventory, comes out of it into the hands, and the trigger plants it.
+        p = quietRound()
+        check("the tester is an attacker, to carry the charge", p.team == .attackers)
+        p.hasBomb = true
+        let site = game.map.siteA
+        let spot = float3(site.center.x, site.max.y - 0.2, site.center.z)
+        p.pos = float3(spot.x, game.world.groundHeight(at: spot), spot.z)
+        p.onGround = true
+        frame(5)
+        let inSite = game.map.isInSite(p.pos) != nil
+        p.mag[p.slot] = 3
+        pad([.x])
+        frame(4)
+        pad()
+        frame(3)
+        check("in the site with the charge carried, X still reloads: Use doesn't plant", inSite && p.reloadT > 0 && p.plantT == 0 && !game.bombPlanted,
+              "in the site \(inSite), reload \(p.reloadT)")
+        p.reloadT = 0
+        p.mag[p.slot] = 30
+        pad([.view])
+        frame(3)
+        pad()
+        frame(3)
+        check("View in a team match away from buying opens the inventory, the charge in it", teamInventory.isOpen
+              && TeamInventory.cards(for: p).contains { $0.slot == 7 } && !hud.showBuy)
+        shot("team_inventory_charge")
+        pad([.a])
+        frame(3)
+        pad()
+        frame(Int(Game.chargeDrawTime * 60) + 6)
+        check("A takes the charge in hand, the guns put away", !teamInventory.isOpen && p.holding == 7 && p.chargeInHand, "holding \(p.holding)")
+        shot("charge_in_hand")
+        // Seen by someone else: a teammate with the charge in hand, side on.
+        if let mate = game.soldiers.first(where: { $0.team == p.team && !$0.isPlayer }) {
+            mate.alive = true
+            mate.hasBomb = true
+            mate.holdingCharge = true
+            mate.pos = p.pos + float3(0.6, 0, -2.6)
+            mate.vel = .zero
+            mate.yaw = .pi / 2
+            mate.pitch = 0
+            shot("charge_in_hand_seen")
+            mate.hasBomb = false
+            mate.holdingCharge = false
+            mate.pos = float3(-40, 0, 35)
+        }
+        check("the prompt names the trigger", hud.inputName(.fire) == "RT")
+        pad([.y])
+        frame(3)
+        pad()
+        frame(Int(ControllerHolds.doubleTap * 60) + 10)
+        check("Y from the charge goes back to the gun", p.holding == 0 && p.hasBomb, "holding \(p.holding)")
+        slotRequest = 7
+        frame(Int(Game.chargeDrawTime * 60) + 6)
+        pad([.rightTrigger])
+        frame(30)
+        check("the trigger held plants it", p.plantT > 0 && !game.bombPlanted, String(format: "%.2f s", p.plantT))
+        frame(Int(Game.plantDuration * 60))
+        pad()
+        frame(Int(WeaponDef.def(.rifle).drawTime * 60) + 5)
+        check("and once it's down the gun is back in hand", game.bombPlanted && !p.hasBomb && p.holding == 0, "planted \(game.bombPlanted), holding \(p.holding)")
+        game.bombPlanted = false
+        game.phase = .live
+        // Held where there's something to use, X keeps on using (as a revive or a defuse needs) and never reloads.
+        p.mag[p.slot] = 3
+        p.vel = .zero
+        game.spawnWorldWeapon(.smg, mag: 30, reserve: 90, near: p.pos, yaw: 0, droppedBy: 99)
+        game.worldWeapons[game.worldWeapons.count - 1].pos = p.pos + float3(-sin(p.yaw), 0, -cos(p.yaw)) * 1.0
+        frame(3)
+        pad([.x])
+        frame(40)
+        check("X held where there's something to use keeps using, and doesn't reload", lastPlayerCmd?.use == true && lastPlayerCmd?.reload == false
+              && p.reloadT <= 0 && p.primary == .smg, "use \(lastPlayerCmd?.use == true), reload \(p.reloadT)")
+        pad()
+        frame(3)
+        check("let go, the use stops", lastPlayerCmd?.use == false)
+        // Hold X with the charge in hand, out of the sites (in one X plants it) and with nothing on the ground in front
+        // (which X would pick up), puts it down for a teammate.
+        game.worldWeapons.removeAll()
+        p.pos = float3(0, game.world.groundHeight(at: float3(0, 3, 28)), 28)
+        p.vel = .zero
+        p.plantT = 0
+        p.hasBomb = true
+        slotRequest = 7
+        frame(Int(Game.chargeDrawTime * 60) + 6)
+        pad([.x])
+        frame(Int(ControllerHolds.time * 60) + 4)
+        pad()
+        frame(10)
+        check("X held with the charge in hand puts it down, the gun kept", game.bombDropped && !p.hasBomb && p.hasPrimary && game.map.isInSite(p.pos) == nil,
+              "dropped \(game.bombDropped)")
+        frame(60)
+        check("and they don't walk straight back over it", !p.hasBomb)
+        game.bombDropped = false
+
+        // The heal button's tap and hold (`HealInput`): a tap uses the heal in the slot, the wheel picks another.
+        let heals = HealInput()
+        _ = heals.step(down: true, look: .zero, dt: 1 / 60)
+        var said = heals.step(down: false, look: .zero, dt: 1 / 60)
+        check("the heal button tapped uses the heal in the slot", said == .use)
+        _ = heals.step(down: true, look: .zero, dt: 1 / 60)
+        for _ in 0..<20 { _ = heals.step(down: true, look: float2(0, -40), dt: 1 / 60) }
+        let wheelUp = heals.wheelOpen
+        said = heals.step(down: false, look: .zero, dt: 1 / 60)
+        check("held, its wheel opens, and let go on a heal picks it", wheelUp && said == .pick(HealInput.wheel[0]), "\(String(describing: said))")
 
         // Aim assist: on the controller, onto the enemy in front.
         p = quietRound()
@@ -6626,7 +6895,7 @@ extension GameView {
         frame(2)
         check("and tapping twice binds the double tap", controls.padCode(.ping) == InputCode.padDouble(.dpadUp) && capturing == nil,
               InputCode.label(controls.padCode(.ping)))
-        controls.bind(.ping, to: InputCode.pad(.dpadUp))
+        controls = ControlSettings()
         handleEscape()
         frame(1)
         // Leave the match.
@@ -6718,12 +6987,33 @@ extension GameView {
         theirs.bringUpToDate()
         theirs.addMissingDefaults()
         check("buttons the player moved stay theirs, and nothing new takes them", theirs.padCode(.reload) == InputCode.pad(.dpadUp)
-              && theirs.padCode(.buy) == InputCode.pad(.x) && theirs.padCode(.ping) == -1 && theirs.padCode(.healUse) == InputCode.pad(.dpadDown))
+              && theirs.padCode(.buy) == InputCode.pad(.x) && theirs.padCode(.healUse) == -1 && theirs.padCode(.ping) == InputCode.pad(.rightBumper))
+        var five = ControlSettings()
+        five.layout = 5
+        five.pad = ControlSettings.layout5Pad
+        five.bringUpToDate()
+        five.addMissingDefaults()
+        check("layout 5 nobody changed takes the Apex layout", five.pad == ControlSettings.defaultPad && five.padCode(.use) == -1,
+              "\(Set(five.pad.keys).symmetricDifference(ControlSettings.defaultPad.keys).sorted())")
+        var fiveMine = ControlSettings()
+        fiveMine.layout = 5
+        fiveMine.pad = ControlSettings.layout5Pad
+        fiveMine.pad["use"] = InputCode.pad(.leftBumper)
+        fiveMine.pad["melee"] = nil
+        fiveMine.bringUpToDate()
+        fiveMine.addMissingDefaults()
+        check("a player who gave Use its own button keeps it, and X goes back to only reloading", fiveMine.padCode(.use) == InputCode.pad(.leftBumper)
+              && !fiveMine.reloadUses(pad: true) && fiveMine.padCode(.grenade) == -1 && fiveMine.padCode(.melee) == InputCode.pad(.rightStick))
         let codes = ControlSettings.defaultPad.values
         check("no controller input does two things", Set(codes).count == codes.count)
         check("the inventory's buttons are kept for it", ControlSettings.defaultPad["inventory"] == InputCode.pad(.view)
-              && ControlSettings.defaultPad["healUse"] == InputCode.pad(.dpadDown) && ControlSettings.defaultPad["healCycle"] == InputCode.pad(.dpadLeft)
+              && ControlSettings.defaultPad["healUse"] == InputCode.pad(.dpadUp) && ControlSettings.defaultPad["healCycle"] == nil
               && ControlSettings.defaultPad["explosive"] == InputCode.pad(.dpadRight))
+        let apex = ControlSettings.defaultPad
+        check("laid out as Apex: X reloads and uses, RB pings, LB throws, R3 the knife, Y the weapons", apex["reload"] == InputCode.pad(.x) && apex["use"] == nil
+              && apex["ping"] == InputCode.pad(.rightBumper) && apex["grenade"] == InputCode.pad(.leftBumper) && apex["melee"] == InputCode.pad(.rightStick)
+              && apex["swap"] == InputCode.pad(.y) && ControlSettings().reloadUses(pad: true) && !ControlSettings().reloadUses(pad: false))
+        check("d-pad left and down are left free", !apex.values.contains(InputCode.pad(.dpadLeft)) && !apex.values.contains(InputCode.pad(.dpadDown)))
         check("every stick curve starts low and reaches full speed", StickCurve.allCases.allSatisfy { $0.speed(0.01) < 0.12 && abs($0.speed(1) - 1) < 0.001 })
         check("the precise curve is slower than standard over most of the stick, linear faster", StickCurve.precise.speed(0.5) < StickCurve.standard.speed(0.5)
               && StickCurve.linear.speed(0.5) > StickCurve.standard.speed(0.5))

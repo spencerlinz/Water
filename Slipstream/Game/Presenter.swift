@@ -1369,6 +1369,21 @@ final class Presenter {
     static func heldGunOffset(_ w: WeaponDef) -> float3 { w.isHandgun ? float3(0.42, -0.07, 0.04) : float3(0.25, -0.075, 0.085) }
 
     /// Weapon-space-to-model-space. Weapon +X = model +X (forward), origin at the firing grip.
+    /// The charge in hand, in the handgun's place, its long side running forward. Seen by others it hangs from the fist
+    /// by its handle, at its own size (an ammunition can, 26 cm long); in first person, so close to the eye, it is drawn
+    /// smaller and held out in front of the hands, so it reads as a thing in the hands rather than filling the corner.
+    func chargeInHandPlace(firstPerson: Bool) -> float4x4 {
+        let b = bombModel.bounds
+        let middle = (b.min + b.max) * 0.5
+        if firstPerson {
+            // Out in front of the fist, held by its back end, the off hand under it.
+            return float4x4(translation: float3(0.16, 0.005, -0.012)) * float4x4(rotationZ: -0.1) * float4x4(rotationY: .pi / 2)
+                * float4x4(scale: float3(repeating: 0.55)) * float4x4(translation: -middle)
+        }
+        // The top of its handle in the fist.
+        return float4x4(translation: float3(0, -0.02, 0)) * float4x4(rotationY: .pi / 2) * float4x4(translation: float3(-middle.x, -b.max.y - 0.01, -middle.z))
+    }
+
     private func gunModelSpace(_ s: Soldier, globals g: [float4x4]) -> float4x4 {
         let la = g[rig.lArm].translation, ra = g[rig.rArm].translation
         let mid = (la + ra) * 0.5
@@ -2370,13 +2385,16 @@ final class Presenter {
             } else if s.alive && s.anim.skyW < 0.5 && s.anim.downW < 0.5 && s.zombie == nil {
                 let w = s.heldWeapon
                 let gunMS = gunModelSpace(s, globals: s.anim.globals)
-                // With only the knife there is no gun to draw.
-                let gunShown = !s.knifeInHand
+                // With only the knife there is no gun to draw; with the charge in hand, the charge in its place.
+                let gunShown = !s.knifeInHand && !s.chargeInHand
                 let held = inHand(s, w)
                 let m = root * gunMS * held.align
                 let mods = game.mods(of: s, firing: w)
                 if gunShown {
                     f.items.append(DrawItem(model: w.kind == .frag ? held.model : fitted(held.model, w, mods), matrix: m, baked: baked, visibleInScene: !isViewer))
+                }
+                if s.chargeInHand {
+                    f.items.append(DrawItem(model: bombModel, matrix: root * gunMS * chargeInHandPlace(firstPerson: false), baked: baked, visibleInScene: !isViewer))
                 }
                 if gunShown, var optic = opticItem(w, mods, at: root * gunMS, baked: baked) {
                     optic.visibleInScene = !isViewer
@@ -2675,8 +2693,12 @@ final class Presenter {
         let held = inHand(s, w)
         let mods = game.mods(of: s, firing: w)
         let model = w.kind == .frag ? held.model : fitted(held.model, w, mods)
+        let charge = s.chargeInHand
         if bare {
             // No gun.
+        } else if charge {
+            // The charge, held where the handgun's grip would be (`ChargeInHand.swift`).
+            f.vmItems.append(DrawItem(model: bombModel, matrix: gunWorld * chargeInHandPlace(firstPerson: true), baked: baked))
         } else if let fs = fifty, let parts = fiftyParts(model) {
             // The bolt turned up and drawn back, and the round in hand on its way in.
             f.vmItems.append(DrawItem(model: parts.body, matrix: gunWorld * held.align, baked: baked))
@@ -2702,9 +2724,9 @@ final class Presenter {
         } else {
             f.vmItems.append(DrawItem(model: model, matrix: gunWorld * held.align, baked: baked))
         }
-        if !bare, let optic = opticItem(w, mods, at: gunWorld, baked: baked) { f.vmItems.append(optic) }
+        if !bare && !charge, let optic = opticItem(w, mods, at: gunWorld, baked: baked) { f.vmItems.append(optic) }
         // A digital sight's screen, on whenever it is in view: the renderer picks out the people seen in it.
-        if !bare, mods.sight == .digital, Sight.digital.fits(w), let mount = w.opticMount(for: .digital) {
+        if !bare && !charge, mods.sight == .digital, Sight.digital.fits(w), let mount = w.opticMount(for: .digital) {
             let at = gunWorld * float4x4(translation: mount)
             f.sightScreen = Sight.digitalScreen(handgun: w.isHandgun).map { at.transformPoint($0) }
             f.sightOn = 1
@@ -2762,7 +2784,8 @@ final class Presenter {
             // The body's own mesh, with everything but the arms collapsed out of sight.
             let hidden = float4x4(translation: vmGlobals[rig.spine2].translation + float3(-0.2, -0.3, 0)) * float4x4(scale: float3(repeating: 0.0001))
             // (Changing a pistol's magazine, the off hand is in it too.)
-            let visibleArms = w.isHandgun && cut.weight <= 0 && magazineHand <= 0 ? rightArmMask : armMask
+            // (The charge is held in both hands: `chargeInHandPlace`.)
+            let visibleArms = w.isHandgun && cut.weight <= 0 && magazineHand <= 0 && !charge ? rightArmMask : armMask
             for j in 0..<rig.jointCount {
                 vmPalette[j] = visibleArms[j] ? vmGlobals[j] * rig.invBind[j] : hidden * rig.invBind[j]
             }
@@ -2771,7 +2794,7 @@ final class Presenter {
 
         if let k = knifeAt { f.vmItems.append(DrawItem(model: knifeModel(s), matrix: rigRoot * k, baked: baked)) }
 
-        if s.anim.muzzleFlash > 0 && !bare {
+        if s.anim.muzzleFlash > 0 && !bare && !charge {
             let tip = gunWorld.transformPoint(w.muzzle)
             let view = float4x4.lookAt(eye: f.eye, target: f.eye + viewForward(yaw: f.yaw, pitch: f.pitch), up: float3(0, 1, 0))
             let right = float3(view.columns.0.x, view.columns.1.x, view.columns.2.x)

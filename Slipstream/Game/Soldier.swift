@@ -856,6 +856,7 @@ final class Soldier {
         reserve[newSlot] = newReserve
         slot = newSlot
         holdingKnife = false
+        holdingCharge = false
         reloadT = 0
         scoped = false
         heat = 0
@@ -870,7 +871,8 @@ final class Soldier {
     }
 
     /// What is in the hand right now, which for the moment of a throw isn't either weapon.
-    var heldWeapon: WeaponDef { throwT > 0 || grenadeInHand != 0 ? WeaponDef.frag : weapon }
+    /// What the hands are posed for. The charge is held as a handgun is, one hand under it (`ChargeInHand.swift`).
+    var heldWeapon: WeaponDef { chargeInHand ? WeaponDef.pistol : throwT > 0 || grenadeInHand != 0 ? WeaponDef.frag : weapon }
     /// Whether the grenade in their hand, held or being thrown, is a flashbang; a smoke.
     var flashInHand: Bool { grenadeInHand == 2 || (throwT > 0 && throwing == .flash) }
     var smokeInHand: Bool { grenadeInHand == 3 || (throwT > 0 && throwing == .smoke) }
@@ -883,10 +885,14 @@ final class Soldier {
         }
     }
     /// What is in their hands, as the number keys count it: 0 the main gun, 1 the sidearm, 2 a frag, 3 a flashbang, 4 the
-    /// knife (taken in hand, or all there is), 5 the launcher, 6 a smoke.
-    var holding: Int { grenadeInHand == 3 ? 6 : grenadeInHand != 0 ? Int(grenadeInHand) + 1 : holdingKnife || knifeOnly ? 4 : slot == 2 ? 5 : slot }
+    /// knife (taken in hand, or all there is), 5 the launcher, 6 a smoke, 7 the charge (`ChargeInHand.swift`).
+    var holding: Int {
+        chargeInHand ? 7 : grenadeInHand == 3 ? 6 : grenadeInHand != 0 ? Int(grenadeInHand) + 1 : holdingKnife || knifeOnly ? 4 : slot == 2 ? 5 : slot
+    }
     /// The knife taken in hand on its own key, the guns put away (`Knife.swift`).
     var holdingKnife = false
+    /// The charge taken in hand from the inventory, the guns put away: the trigger plants it (`ChargeInHand.swift`).
+    var holdingCharge = false
 
     /// What the quick swap takes in hand: whatever was there before, grenades included. If that has gone (thrown,
     /// dropped) or is what they are holding, the other gun.
@@ -899,6 +905,7 @@ final class Soldier {
         case 3: have = flashbangs > 0
         case 6: have = smokes > 0
         case 5: have = hasLauncher
+        case 7: have = hasBomb
         default: have = !kit.suit
         }
         if before != holding && have { return before }
@@ -934,7 +941,10 @@ final class Soldier {
         let newSlot = Soldier.slot(for: k)
         // Someone with only the knife takes their first gun in hand whatever is asked.
         let draw = draw || knifeOnly
-        if draw { holdingKnife = false }
+        if draw {
+            holdingKnife = false
+            holdingCharge = false
+        }
         if k.isLauncher {
             launcher = k
         } else if d.isHandgun {
@@ -980,6 +990,7 @@ final class Soldier {
         deaf = 0
         grenadeInHand = 0
         holdingKnife = false
+        holdingCharge = false
         useWasHeld = false
         alive = true
         health = 100

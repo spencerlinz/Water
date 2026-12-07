@@ -236,6 +236,9 @@ final class Game {
     var bombTimer: Float = 0
     var bombBeep: Float = 0
     var bombDropped = false
+    /// Who put the charge down on purpose, and when: they don't walk straight back over it (`dropCharge`).
+    var bombDroppedBy = -1
+    var bombDroppedAt: Float = 0
     var bombSite = 0
     var defuser: Soldier?
     /// Who planted this round's charge, to pay them again if it goes off.
@@ -1038,6 +1041,12 @@ final class Game {
             return
         }
         var cmd = given
+        // The charge in hand: the trigger plants it (`objective`), and there is no gun to reload or aim.
+        if s.chargeInHand {
+            cmd.reload = false
+            cmd.scopeToggle = false
+            s.scoped = false
+        }
         // Nothing but the knife in hand: the trigger cuts with it, and held, keeps cutting (`Knife.swift`).
         if s.knifeInHand {
             if cmd.fire { cmd.melee = true }
@@ -1082,14 +1091,27 @@ final class Game {
             return
         }
 
-        // What is in hand: 0 the main gun, 1 the sidearm, 2 a frag, 3 a flashbang, 4 the knife, 5 the launcher, 6 a smoke.
+        // What is in hand: 0 the main gun, 1 the sidearm, 2 a frag, 3 a flashbang, 4 the knife, 5 the launcher, 6 a smoke,
+        // 7 the charge.
         if let pick = cmd.selectSlot {
             // The guns' own slots: the launcher's is 2.
             let slot = pick == 5 ? 2 : pick
-            if pick == 4 {
+            if pick == 7 {
+                // The charge, from the inventory: the guns put away until it is planted (`ChargeInHand.swift`).
+                if s.hasBomb && (!s.holdingCharge || s.grenadeInHand != 0) {
+                    s.holdingCharge = true
+                    s.holdingKnife = false
+                    s.grenadeInHand = 0
+                    s.reloadT = 0
+                    s.scoped = false
+                    s.heat = 0
+                    s.drawT = Game.chargeDrawTime
+                }
+            } else if pick == 4 {
                 // The knife: the guns put away.
-                if !s.holdingKnife || s.grenadeInHand != 0 {
+                if !s.holdingKnife || s.grenadeInHand != 0 || s.holdingCharge {
                     s.holdingKnife = true
+                    s.holdingCharge = false
                     s.grenadeInHand = 0
                     s.reloadT = 0
                     s.scoped = false
@@ -1100,17 +1122,20 @@ final class Game {
                 let kind: GrenadeKind = pick == 2 ? .frag : pick == 3 ? .flash : .smoke
                 if kind.rawValue != s.grenadeInHand, s.carried(kind) > 0 {
                     s.grenadeInHand = kind.rawValue
+                    s.holdingCharge = false
                     s.reloadT = 0
                     s.scoped = false
                     s.drawT = WeaponDef.frag.drawTime
                     s.heat = 0
                 }
-            } else if s.knifeOnly && s.grenadeInHand != 0 {
-                // No gun to go back to: the grenade goes away and the knife is in hand again.
+            } else if s.knifeOnly && (s.grenadeInHand != 0 || s.holdingCharge) {
+                // No gun to go back to: the grenade (or the charge) goes away and the knife is in hand again.
                 s.grenadeInHand = 0
+                s.holdingCharge = false
                 s.drawT = Knife.drawTime
-            } else if slot != s.slot || s.grenadeInHand != 0 || s.holdingKnife, s.has(slot: slot) {
+            } else if slot != s.slot || s.grenadeInHand != 0 || s.holdingKnife || s.holdingCharge, s.has(slot: slot) {
                 s.holdingKnife = false
+                s.holdingCharge = false
                 s.grenadeInHand = 0
                 s.slot = slot
                 s.reloadT = 0
@@ -1121,7 +1146,7 @@ final class Game {
         }
         // One that has gone some other way (the last frag thrown with the grenade key) is not still in hand.
         if let held = GrenadeKind(rawValue: s.grenadeInHand), role != .client, s.carried(held) == 0 { s.grenadeInHand = 0 }
-        if s.grenadeInHand != 0 || s.knifeInHand {
+        if s.grenadeInHand != 0 || s.knifeInHand || s.chargeInHand {
             s.triggerHeld = cmd.fire
             return
         }
@@ -1472,6 +1497,7 @@ final class Game {
             killFeed.append(KillEntry(killer: "", killerTeam: v.team, victim: v.name, victimTeam: v.team, weapon: weapon, headshot: false))
         }
         if killFeed.count > 6 { killFeed.removeFirst() }
+        v.holdingCharge = false
         if v.hasBomb {
             v.hasBomb = false
             bombDropped = true
@@ -1485,7 +1511,9 @@ final class Game {
 
     private func objective(_ s: Soldier, cmd: UserCmd, dt: Float) {
         // Pick up a dropped charge
-        if s.team == .attackers && bombDropped && !bombPlanted && length(s.pos - bombPos) < 1.4 {
+        // (Not by whoever has just put it down: `dropCharge`.)
+        if s.team == .attackers && bombDropped && !bombPlanted && length(s.pos - bombPos) < 1.4
+            && !(bombDroppedBy == s.id && time - bombDroppedAt < Game.chargeDropGrace) {
             bombDropped = false
             s.hasBomb = true
             if s === player { onSound?(.pickup) }
@@ -1493,9 +1521,9 @@ final class Game {
         }
 
         let speed = length(float2(s.vel.x, s.vel.z))
-        // Plant
+        // Plant: the charge taken in hand from the inventory, then the trigger (or Use) held, standing still in a site.
         if s.team == .attackers && s.hasBomb && phase == .live, let site = map.isInSite(s.pos) {
-            if cmd.use && s.onGround && speed < 1.0 {
+            if s.chargeInHand && (cmd.fire || cmd.use) && s.drawT <= 0 && s.onGround && speed < 1.0 {
                 s.plantT += dt
                 if s.plantT >= Game.plantDuration {
                     plant(by: s, site: site)
@@ -1532,6 +1560,11 @@ final class Game {
 
     private func plant(by s: Soldier, site: Int) {
         s.hasBomb = false
+        // The gun comes back out.
+        if s.holdingCharge {
+            s.holdingCharge = false
+            s.drawT = s.knifeInHand ? Knife.drawTime : s.weapon.drawTime
+        }
         s.plantT = 0
         pay(s, Game.plantReward, .plant)
         award(s, .plant)

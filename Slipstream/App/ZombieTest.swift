@@ -156,6 +156,7 @@ enum ZombieTest {
                 && part(eliteBrutes.drops) { $0.type == .gun && longKinds.contains($0.gun) } >= 0.55,
               tallyLoot(eliteBrutes))
         check("every gun the dead leave comes with a box of its rounds (a .50 loaded with its own)", firstRotters.boxed && newBrutes.boxed && eliteBrutes.boxed)
+        bagged(other, check)
         func kindLooks(_ k: ZombieKind) -> [ZombieLook] { pool.filter { $0.zombie?.kind == k }.compactMap(\.zombieLook) }
         let rotters = kindLooks(.rotter), runners = kindLooks(.runner), brutes = kindLooks(.brute), lurkers = kindLooks(.lurker)
         check("lurkers look nearly alive: upright, hardly turned, whole", lurkers.allSatisfy { $0.decay < 0.3 && $0.hunch < 0.1 && $0.missing == .none && $0.limp == 0 })
@@ -351,6 +352,115 @@ enum ZombieTest {
         climbing(check)
         print(failures == 0 ? "ALL ZOMBIE CHECKS PASSED" : "\(failures) FAILED")
         return failures == 0
+    }
+
+    /// What the dead leave goes in the inventory (`Inventory.swift`) like anything found: heals and frags walked over
+    /// into the spaces, rounds taken with Use, a gun into its slot and its box of rounds into the spaces to feed it, and
+    /// a .50 loaded with its own.
+    private static func bagged(_ g: Game, _ check: (String, Bool, String) -> Void) {
+        guard let r = g.royale, let z = r.zombies, let p = g.player, g.isHuman(p),
+              let v = g.soldiers.first(where: { $0.zombie?.kind == .brute }) else {
+            check("what the dead leave goes in the bag", false, "no player or brute")
+            return
+        }
+        // Late brutes leave everything there is; what isn't wanted is cleared away.
+        for i in r.loot.indices { r.loot[i].taken = true }
+        z.wave = 11
+        p.alive = true
+        p.kit = RoyaleKit()
+        p.primary = nil
+        var spot = 0
+        func leave(_ want: (LootItem) -> Bool) -> Range<Int>? {
+            for _ in 0..<3000 {
+                v.pos = z.camp + float3(12, 0, 4 + Float(spot) * 3.5)
+                let before = r.loot.count
+                g.zombieDown(v, by: nil)
+                guard r.loot.count > before else { continue }
+                if want(r.loot[before]) {
+                    spot += 1
+                    return before..<r.loot.count
+                }
+                for i in before..<r.loot.count { r.loot[i].taken = true }
+            }
+            return nil
+        }
+        // Standing a step short of it, looking at it, as Use wants.
+        func look(at i: Int) {
+            let at = r.loot[i].pos
+            p.pos = float3(at.x - 0.9, at.y - 0.05, at.z)
+            p.kit.dropped = []
+            let to = normalize(at + float3(0, 0.15, 0) - p.eye)
+            p.pitch = asin(to.y)
+            p.yaw = atan2(-to.x, -to.z)
+        }
+        func walkOver(_ i: Int) {
+            p.pos = r.loot[i].pos - float3(0, 0.05, 0)
+            p.kit.dropped = []
+            g.royaleAfter(p, before: p.reserve)
+        }
+        var notes: [String] = []
+        // Heals and frags: walked over, into the spaces.
+        var walked = true
+        for t in [LootType.patch, .cell, .medpack, .battery, .frag] {
+            guard let at = leave({ $0.type == t }), let b = BagItem(t) else {
+                walked = false
+                notes.append("no \(t.name) left")
+                continue
+            }
+            let n = r.loot[at.lowerBound].count, had = p.kit.bag.count(b)
+            walkOver(at.lowerBound)
+            let ok = r.loot[at.lowerBound].taken && p.kit.bag.count(b) == had + n
+            if !ok { walked = false }
+            notes.append("\(t.name) \(n): \(ok ? "in" : "left, \(p.kit.bag.count(b)) carried")")
+        }
+        check("the heals and frags the dead leave are walked over into the bag", walked && p.kit.bag.stacks.count == 5, notes.joined(separator: ", "))
+        // Rounds: left by walking over, taken with Use.
+        notes = []
+        var used = true
+        for t in [LootType.lightAmmo, .heavyAmmo, .marksmanAmmo] {
+            guard let at = leave({ $0.type == t }), let b = BagItem(t) else {
+                used = false
+                notes.append("no \(t.name) left")
+                continue
+            }
+            let i = at.lowerBound, n = r.loot[i].count
+            walkOver(i)
+            let stayed = !r.loot[i].taken
+            look(at: i)
+            let took = g.royaleUse(p) && r.loot[i].taken && p.kit.bag.count(b) == n
+            if !(stayed && took) { used = false }
+            notes.append("\(t.name) \(n): \(stayed ? "" : "walked up, ")\(took ? "taken with Use" : "not taken with Use")")
+        }
+        check("and their rounds are taken with Use", used, notes.joined(separator: ", "))
+        // A long gun into the main slot, its box into the spaces, and the two together make the gun's reserve.
+        p.kit = RoyaleKit()
+        if let at = leave({ $0.type == .gun && !$0.gun.ownRounds && Soldier.slot(for: $0.gun) == 0 }), at.count == 2 {
+            let gun = r.loot[at.lowerBound].gun, a = AmmoType.of(gun)
+            look(at: at.lowerBound)
+            let tookGun = g.royaleUse(p) && p.primary == gun
+            look(at: at.lowerBound + 1)
+            let tookBox = g.royaleUse(p) && r.loot[at.lowerBound + 1].taken
+            var cmd = UserCmd()
+            _ = g.royaleBefore(p, cmd: &cmd, dt: 0)
+            check("a gun they leave goes in its slot, and its box of rounds in the bag to feed it",
+                  tookGun && tookBox && p.kit.bag.count(a.item) == a.perBox && p.reserve[0] == a.perBox
+                    && p.mag[0] == WeaponDef.def(gun).magazine,
+                  "\(WeaponDef.def(gun).name): \(tookGun ? "in hand" : "not taken"), box \(tookBox ? "taken" : "left"), \(p.mag[0]) in it, \(p.reserve[0]) to carry")
+        } else {
+            check("a gun they leave goes in its slot, and its box of rounds in the bag to feed it", false, "no long gun left")
+        }
+        // The .50: loaded with its own, nothing in the bag.
+        p.primary = nil
+        p.kit = RoyaleKit()
+        if let at = leave({ $0.type == .gun && $0.gun == .fifty }) {
+            look(at: at.lowerBound)
+            let took = g.royaleUse(p) && p.primary == .fifty
+            check("and a .50 is taken loaded, needing nothing from the bag",
+                  took && at.count == 1 && p.mag[0] == WeaponDef.fifty.magazine && p.reserve[0] == WeaponDef.fifty.reserve && p.kit.bag.stacks.isEmpty,
+                  "\(took ? "in hand" : "not taken"), \(p.mag[0]) in it, \(p.reserve[0]) more")
+        } else {
+            check("and a .50 is taken loaded, needing nothing from the bag", false, "no .50 left")
+        }
     }
 
     /// The dead leap twice a soldier's height, and climb: someone up on a roof, a woodpile or a rock near the lodge is

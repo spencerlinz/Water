@@ -45,6 +45,12 @@ final class NetHost {
         var needsLootSync = false
         var lootSyncFloor: UInt32 = 0
         var lootSyncAccum: Float = 0
+        /// For each soldier, the tick they last went to this player, and whether they were alive, down or aboard then
+        /// (`SnapshotThinning`).
+        var sentTick: [UInt32] = []
+        var sentLife: [UInt8] = []
+        /// Full snapshots until this tick: the number of soldiers changed.
+        var fullUntil: UInt32 = 0
     }
 
     let server = NetServer()
@@ -82,6 +88,7 @@ final class NetHost {
     var hostInput: UInt8 = 0
 
     static let snapshotInterval: Float = 1 / 30
+    static let traceSnapshots = ProcessInfo.processInfo.environment["NR_SNAP"] != nil
     static let timeout: Double = 6
 
     init(game: Game, hostName: String, hostCharacter: String) {
@@ -465,41 +472,89 @@ final class NetHost {
         var probe = base
         probe.yourMotion = Motion()
         let fixedFirst = probe.encode().count
-        probe.royale?.mechsHere = false
+        // The parts after the first: the royale's state went in that (`royaleAhead`), and the player's own movement goes
+        // with their own soldier, which is in the first part when not everyone is sent.
+        probe.royale = nil
+        probe.royaleAhead = base.royale != nil
         let fixedRest = probe.encode().count
+        probe.yourMotion = nil
+        let fixedBare = probe.encode().count
         for (peer, c) in clients where c.hasSaidHello {
             guard let id = c.soldier else { continue }
             // Names can change mid-match. Until a client confirms it has everyone, it gets full snapshots.
-            let full = c.ackSnapshot == 0 || tick % 30 == 0
+            // Who goes to them this time (`SnapshotThinning`): everyone in a full one. When the number of soldiers
+            // changes, their Mac starts again and needs everyone's names, so it gets full ones for half a second.
+            if c.sentTick.count != states.count {
+                clients[peer]?.sentTick = Array(repeating: 0, count: states.count)
+                clients[peer]?.sentLife = Array(repeating: 255, count: states.count)
+                clients[peer]?.fullUntil = tick &+ 15
+            }
+            let full = c.ackSnapshot == 0 || tick % SnapshotThinning.fullEvery == 0 || Int32(bitPattern: (clients[peer]?.fullUntil ?? 0) &- tick) > 0
+            let sent = clients[peer]?.sentTick ?? [], lives = clients[peer]?.sentLife ?? []
+            var chosen = Array(states.indices)
+            if !full, SnapshotThinning.on, id < game.soldiers.count {
+                let me = game.soldiers[id]
+                let eyes = SnapshotThinning.eyes(of: me, game: game)
+                let look: float3? = me.alive ? viewForward(yaw: me.yaw, pitch: me.pitch) : nil
+                chosen = states.indices.filter { j in
+                    j >= game.soldiers.count || sent[j] == 0 || lives[j] != SnapshotThinning.life(states[j])
+                        || SnapshotThinning.due(j, every: SnapshotThinning.every(game.soldiers[j], to: me, eyes: eyes, look: look, game: game), tick: tick)
+                }
+            }
+            let sparse = chosen.count != states.count
+            // Their own soldier first, with how they move, so the parts after carry neither.
+            if sparse, let k = chosen.firstIndex(of: id) { chosen.insert(chosen.remove(at: k), at: 0) }
+            for j in chosen {
+                clients[peer]?.sentTick[j] = tick
+                clients[peer]?.sentLife[j] = SnapshotThinning.life(states[j])
+            }
             var index = 0
             var first = true
+            var traceParts = 0, traceBytes = 0
+            defer {
+                if NetHost.traceSnapshots && tick % 150 == 7 {
+                    print("snap tick \(tick) full \(full): \(chosen.count) of \(states.count) soldiers (\(game.soldiers.filter { $0.kit.aboard }.count) aboard, \(game.soldiers.filter { !$0.alive }.count) dead), \(traceParts) parts, \(traceBytes) bytes; fixed \(fixedFirst)/\(fixedRest)/\(fixedBare)")
+                }
+            }
             repeat {
                 var p = base
-                if !first { p.royale?.mechsHere = false }
+                if !first {
+                    p.royale = nil
+                    p.royaleAhead = base.royale != nil
+                }
                 p.you = UInt8(id)
                 // What has been played, not what has arrived: the rest is still theirs to predict.
                 p.ackCommand = id < game.soldiers.count ? Swift.min(game.soldiers[id].appliedCommand, c.lastCommand) : c.lastCommand
                 p.full = full
-                p.firstSoldier = UInt8(index)
+                p.firstSoldier = sparse ? 0 : UInt8(index)
                 // The first packet leaves room for events; the rest are all soldiers.
                 // Each part also carries the royale's state and, in the player's own part, all of how they move.
                 // In a royale, with events piling up (a landing rush: a hundred people taking loot off every floor while
                 // they shoot), the first packet gives most of its room to them and the soldiers go in the next ones.
                 let backlog = first && royale ? log.unacknowledged(after: c.ackEvent).events.count : 0
-                let room = NetConfig.maxPacket - (first ? fixedFirst : fixedRest)
-                let budget = Swift.min(royale ? (first ? (backlog > 24 ? 120 : 450) : 1000) : (first ? 600 : 1100), room)
+                // (Their own soldier, and their movement, are in a later part only when the first had no room for them.)
+                let carriesYou = !sparse || (index < chosen.count && chosen[index] == id)
+                let room = NetConfig.maxPacket - (first ? fixedFirst : carriesYou ? fixedRest : fixedBare)
+                let budget = Swift.min(royale ? (first ? (backlog > 24 ? 120 : 450) : 1250) : (first ? 600 : 1250), room)
                 var size = 0
                 var chunk: [SoldierState] = []
-                while index < states.count {
-                    let cost = states[index].encodedSize(full: full)
+                var whose: [UInt8] = []
+                while index < chosen.count {
+                    let j = chosen[index]
+                    let cost = states[j].encodedSize(full: full) + (sparse ? 1 : 0)
                     // At least one soldier a part, but the first may have no room for any beside the mechs.
                     if size + cost > budget && (!chunk.isEmpty || (first && room < cost)) { break }
-                    chunk.append(states[index])
+                    chunk.append(states[j])
+                    whose.append(UInt8(j))
                     size += cost
                     index += 1
                 }
                 p.soldiers = chunk
-                if id >= Int(p.firstSoldier) && id < index && id < game.soldiers.count {
+                if sparse {
+                    p.indices = whose
+                    p.sparseLast = index >= chosen.count
+                }
+                if whose.contains(UInt8(truncatingIfNeeded: id)) && id < game.soldiers.count {
                     p.yourMotion = game.soldiers[id].motion
                 }
                 if first {
@@ -508,9 +563,12 @@ final class NetHost {
                     // Pings only for the player's own side (`Comms.swift`).
                     p.events = game.commsFiltered(Array(events), for: id)
                 }
-                server.send(p.encode(), to: peer)
+                let data = p.encode()
+                traceParts += 1
+                traceBytes += data.count
+                server.send(data, to: peer)
                 first = false
-            } while index < states.count
+            } while index < chosen.count
         }
     }
 
@@ -652,6 +710,8 @@ final class NetGameClient {
     private var nextSeq: UInt32 = 1
     private var pending: [Pending] = []
     private var known: [SoldierState] = []
+    /// When on the host's clock (s) each of `known` was last heard of: not everyone is in every snapshot.
+    private var knownAt: [Double] = []
     private var ackEvent: UInt32 = 0
     private var lastTick: UInt32 = 0
     /// This player's level and the finishes on their guns, for the host to pass on.
@@ -944,7 +1004,7 @@ final class NetGameClient {
                 game.buildClientRoyale(rn)
                 royaleBuilt = (s.matchId, rn.seed)
             }
-        } else if game.royale != nil {
+        } else if game.royale != nil && !s.royaleAhead {
             game.royale = nil
             royaleBuilt = nil
         }
@@ -965,9 +1025,13 @@ final class NetGameClient {
             known = Array(repeating: SoldierState(), count: Int(s.totalSoldiers))
             identitiesSeen.removeAll()
         }
-        for (i, st) in s.soldiers.enumerated() { known[Int(s.firstSoldier) + i] = st }
+        if knownAt.count != known.count { knownAt = Array(repeating: 0, count: known.count) }
+        for (k, st) in s.soldiers.enumerated() {
+            known[s.index(of: k)] = st
+            knownAt[s.index(of: k)] = Double(s.hostTime) / 1000
+        }
         if s.full {
-            for i in s.soldiers.indices { identitiesSeen.insert(Int(s.firstSoldier) + i) }
+            for k in s.soldiers.indices { identitiesSeen.insert(s.index(of: k)) }
             // The roster applies once everyone's name has arrived, however many packets that took.
             if identitiesSeen.count == known.count {
                 game.applyNetRoster(known, you: you)
@@ -1000,7 +1064,7 @@ final class NetGameClient {
             $0.cmd.reload || $0.cmd.selectSlot != nil || $0.cmd.scopeToggle || $0.cmd.drop || $0.cmd.grenade || $0.cmd.flash || $0.cmd.smoke
         }
         for (offset, st) in s.soldiers.enumerated() {
-            let i = Int(s.firstSoldier) + offset
+            let i = s.index(of: offset)
             guard i < game.soldiers.count else { continue }
             let had = game.soldiers[i].primary
             game.soldiers[i].applyNetState(st, isYou: i == you, keepWeaponState: i == you && unsure, firstOfRound: newRound)
@@ -1010,8 +1074,15 @@ final class NetGameClient {
             if i == you { reconcile(st, motion: s.yourMotion) }
         }
         // The last part of a tick completes the picture other soldiers are blended from.
-        if Int(s.firstSoldier) + s.soldiers.count == Int(s.totalSoldiers) {
-            history.append((Double(s.hostTime) / 1000, known))
+        if s.isLastPart {
+            // Those this one didn't carry (`SnapshotThinning`: the far off, the dead) are carried on at the speed they
+            // were going since they were last heard of, so the blend between snapshots moves them evenly.
+            let t = Double(s.hostTime) / 1000
+            var shown = known
+            for j in shown.indices where knownAt[j] < t - 0.001 && shown[j].flags & SoldierState.flagAlive != 0 {
+                shown[j].pos += shown[j].vel * Float(Swift.min(t - knownAt[j], 0.5))
+            }
+            history.append((t, shown))
             if history.count > 24 { history.removeFirst(history.count - 24) }
         }
     }

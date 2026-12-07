@@ -107,6 +107,23 @@ enum NetSelfTest {
             var r2 = ByteReader(bytes)
             _ = r2.header()
             check("delta without a full snapshot is refused", SnapshotPacket(&r2, previous: []) == nil)
+            // Not everyone in every snapshot (`SnapshotThinning`): whose each is, and the last part, cross whole.
+            var some = delta
+            some.soldiers = [snap.soldiers[4], snap.soldiers[1]]
+            some.indices = [4, 1]
+            some.sparseLast = true
+            some.royaleAhead = true
+            var r3 = ByteReader(some.encode())
+            _ = r3.header()
+            let part = SnapshotPacket(&r3, previous: snap.soldiers)
+            check("a snapshot of only some soldiers says whose each is", part == some && part?.index(of: 0) == 4 && part?.index(of: 1) == 1
+                  && part?.soldiers.last?.name == "Player 1" && part?.isLastPart == true && part?.royaleAhead == true)
+            var first = some
+            first.sparseLast = false
+            var r4 = ByteReader(first.encode())
+            _ = r4.header()
+            check("and one that isn't the last part says so", SnapshotPacket(&r4, previous: snap.soldiers)?.isLastPart == false)
+            check("a run from the first soldier still ends the tick when it reaches the last", delta.isLastPart && !{ var d = delta; d.soldiers.removeLast(); return d.isLastPart }())
         }
         do {
             var input = InputPacket()

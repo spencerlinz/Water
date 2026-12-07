@@ -22,6 +22,8 @@ struct RewindFrame {
     var pos: [float3]
     var yaw: [Float]
     var crouch: [Float]
+    /// Who each was: a place in the list can be someone else's by now (the dead brought back as others).
+    var who: [ObjectIdentifier]
 
     /// How far back a shot is taken at the most, ms. A connection slower than this is not made up for in full.
     static let most: Double = 400
@@ -34,18 +36,20 @@ extension Game {
     func noteForRewind(ms: Double) {
         // A clock that went back is a new host, or a new match on it.
         if let last = rewindHistory.last, ms < last.ms { rewindHistory.removeAll() }
-        rewindHistory.append(RewindFrame(ms: ms, pos: soldiers.map(\.pos), yaw: soldiers.map(\.yaw), crouch: soldiers.map(\.crouch)))
+        rewindHistory.append(RewindFrame(ms: ms, pos: soldiers.map(\.pos), yaw: soldiers.map(\.yaw), crouch: soldiers.map(\.crouch),
+                                         who: soldiers.map { ObjectIdentifier($0) }))
         while let first = rewindHistory.first, ms - first.ms > RewindFrame.kept { rewindHistory.removeFirst() }
     }
 
     /// Where soldier `id` was at `ms` on the host's clock, blended between the snapshots either side as a joiner's
     /// screen blends them (`NetGameClient.interpolateOthers`), or nil when that is now or later, or not on record.
     func rewound(_ id: Int, at ms: Double) -> (pos: float3, yaw: Float, crouch: Float)? {
-        guard let newest = rewindHistory.last, ms < newest.ms else { return nil }
+        guard let newest = rewindHistory.last, ms < newest.ms, id < soldiers.count else { return nil }
         let at = Swift.max(ms, newest.ms - RewindFrame.most)
-        guard let j = rewindHistory.firstIndex(where: { $0.ms > at }), id < rewindHistory[j].pos.count else { return nil }
+        let who = ObjectIdentifier(soldiers[id])
+        guard let j = rewindHistory.firstIndex(where: { $0.ms > at }), id < rewindHistory[j].pos.count, rewindHistory[j].who[id] == who else { return nil }
         let b = rewindHistory[j]
-        guard j > 0, id < rewindHistory[j - 1].pos.count else { return (b.pos[id], b.yaw[id], b.crouch[id]) }
+        guard j > 0, id < rewindHistory[j - 1].pos.count, rewindHistory[j - 1].who[id] == who else { return (b.pos[id], b.yaw[id], b.crouch[id]) }
         let a = rewindHistory[j - 1]
         let p = a.pos[id], q = b.pos[id]
         // A big jump is a respawn: they are shown where they went, not sliding there.

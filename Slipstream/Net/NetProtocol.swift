@@ -1166,6 +1166,17 @@ struct SnapshotPacket: Equatable {
     var ticketsA: UInt16 = 0
     var ticketsD: UInt16 = 0
     var soldiers: [SoldierState] = []
+    /// When not everyone is in this snapshot (`SnapshotThinning`): whose each of `soldiers` is. Nil: a run of them from
+    /// `firstSoldier`.
+    var indices: [UInt8]?
+    /// With `indices`: this is the snapshot's last part.
+    var sparseLast = false
+    /// The royale's state went in this tick's first part, and is not repeated here.
+    var royaleAhead = false
+    /// Whose `soldiers[k]` is.
+    func index(of k: Int) -> Int { indices.map { Int($0[k]) } ?? Int(firstSoldier) + k }
+    /// The last part of its tick: what completes the picture the others are blended from.
+    var isLastPart: Bool { indices == nil ? Int(firstSoldier) + soldiers.count == Int(totalSoldiers) : sparseLast }
     /// The battle royale's shared state, in a royale match.
     var royale: RoyaleNet?
     /// Everything about how the receiving player is moving, when their soldier is in this part: what prediction
@@ -1193,7 +1204,7 @@ struct SnapshotPacket: Equatable {
         w.u16(roundNumber)
         w.u8(scoreA)
         w.u8(scoreD)
-        w.u8((matchOver ? 1 : 0) | (bombPlanted ? 2 : 0) | (bombDropped ? 4 : 0))
+        w.u8((matchOver ? 1 : 0) | (bombPlanted ? 2 : 0) | (bombDropped ? 4 : 0) | (indices != nil ? 8 : 0) | (sparseLast ? 16 : 0) | (royaleAhead ? 32 : 0))
         w.vec(bombPos)
         w.f32(bombTimer)
         w.u8(bombSite)
@@ -1203,7 +1214,10 @@ struct SnapshotPacket: Equatable {
         w.u16(ticketsA)
         w.u16(ticketsD)
         w.u8(UInt8(soldiers.count))
-        for s in soldiers { s.encode(&w, full: full) }
+        for (k, s) in soldiers.enumerated() {
+            if let indices { w.u8(indices[k]) }
+            s.encode(&w, full: full)
+        }
         w.bool(royale != nil)
         royale?.encode(&w)
         w.bool(yourMotion != nil)
@@ -1248,6 +1262,9 @@ struct SnapshotPacket: Equatable {
         matchOver = bits & 1 != 0
         bombPlanted = bits & 2 != 0
         bombDropped = bits & 4 != 0
+        let sparse = bits & 8 != 0
+        sparseLast = bits & 16 != 0
+        royaleAhead = bits & 32 != 0
         bombPos = r.vec()
         bombTimer = r.f32()
         bombSite = r.u8()
@@ -1261,10 +1278,17 @@ struct SnapshotPacket: Equatable {
         let n = Int(r.u8())
         // A delta snapshot can't be read without a full one to supply names first.
         if !full && previous.count != Int(totalSoldiers) { return nil }
-        if Int(firstSoldier) + n > Int(totalSoldiers) { return nil }
+        if !sparse && Int(firstSoldier) + n > Int(totalSoldiers) { return nil }
         soldiers.reserveCapacity(n)
+        if sparse { indices = [] }
         for i in 0..<n {
-            let index = Int(firstSoldier) + i
+            var index = Int(firstSoldier) + i
+            if sparse {
+                let k = r.u8()
+                guard Int(k) < Int(totalSoldiers) else { return nil }
+                indices?.append(k)
+                index = Int(k)
+            }
             soldiers.append(SoldierState(&r, full: full, previous: index < previous.count ? previous[index] : nil))
         }
         if r.bool() { royale = RoyaleNet(&r) }

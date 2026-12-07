@@ -120,6 +120,9 @@ enum NetRoyaleTest {
         // And calls an ANVIL down for a bot, which fires its plasma cannons now and then: the client sees both.
         var anvil: Mech?, anvilSeen = false, plasmaSeen = false
         let start = CACurrentMediaTime()
+        // What the host sends the one joiner, per second of the match, until the third player joins.
+        var sentFrom: (time: Float, bytes: Int, packets: Int)?
+        var sentRate: (kbit: Double, packets: Double)?
         // Big Austin's ring runs about 32 minutes, and squadmates bought back keep squads in it longer.
         while hr.phase != .ended && hr.time < 2200 && CACurrentMediaTime() - start < 600 {
             // The client's player: jumps a little way along the ship's line, then plays as a bot would.
@@ -186,8 +189,13 @@ enum NetRoyaleTest {
             }
             if clientGame.mechs.contains(where: { $0.isAnvil && $0.features == .all }) { anvilSeen = true }
             if clientGame.projectiles.contains(where: { $0.kind == .plasma }) { plasmaSeen = true }
+            if sentFrom == nil { sentFrom = (hr.time, host.server.sentBytes, host.server.sentPackets) }
             // A third player joins once everyone has landed and the loot has been picked over for a while.
             if late == nil && hr.time > 150 && hr.phase == .live {
+                if let f = sentFrom, hr.time > f.time {
+                    let span = Double(hr.time - f.time)
+                    sentRate = (Double(host.server.sentBytes - f.bytes) * 8 / 1000 / span, Double(host.server.sentPackets - f.packets) / span)
+                }
                 let socket = NetClient(host: "127.0.0.1", port: host.server.boundPort)!
                 socket.simulatedDelay = delay
                 socket.simulatedLoss = loss
@@ -355,6 +363,12 @@ enum NetRoyaleTest {
         }, "\(client.state)")
         client.stop()
         late?.stop()
+        // A hundred and fifty soldiers, every one of them in every snapshot, was 5.4 Mbit/s of the host's upload for each
+        // joiner; 0.86 sent as often as each can tell (`SnapshotThinning`).
+        if let r = sentRate {
+            check("a joiner costs the host little upload, even with a hundred in the match", !SnapshotThinning.on || r.kbit < 1300,
+                  String(format: "%.0f kbit/s in %.0f packets a second, %d soldiers%@", r.kbit, r.packets, hostGame.soldiers.count, SnapshotThinning.on ? "" : " (all in every snapshot)"))
+        }
         let sentMean = host.server.sentPackets > 0 ? Double(host.server.sentBytes) / Double(host.server.sentPackets) : 0
         check("nothing the host sends is too big for one Wi-Fi frame", host.server.fragmentedSent == 0,
               String(format: "%d of %d too big, the biggest %d bytes, %.0f on average", host.server.fragmentedSent, host.server.sentPackets, host.server.largestSent, sentMean))

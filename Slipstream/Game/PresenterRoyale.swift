@@ -58,6 +58,8 @@ extension Presenter {
         let up = float3(0, 1, 0)
         r.eachLoot(near: eye, within: 45) { i in
             var item = r.loot[i]
+            // What lies in a death box is in the crate, not round it: it's seen in the inventory (`InventoryScreen`).
+            if item.box >= 0 { return }
             // Floating on water (`Game.lootRest`): it bobs, a little low in it.
             if let level = game.world.waterLevel(item.pos.x, item.pos.z), abs(level - item.pos.y) < 0.12 {
                 item.pos.y = level - 0.03 + 0.035 * sin(game.time * 1.7 + Float(i % 64) * 1.3)
@@ -84,10 +86,19 @@ extension Presenter {
                     }
                     let chain = base * float4x4(translation: float3(-0.07, 0.003, 0)) * float4x4(scale: float3(0.09, 0.003, 0.004))
                     f.items.append(DrawItem(model: unitCube, matrix: chain, baked: float4(0.2, 0.2, 0.2, 0.9), tint: float4(0.6, 0.58, 0.52, 1), castsShadow: false))
+                } else if item.type == .box, let look = lootLooks[item.type.rawValue] {
+                    // A death box: the crate as it is (a metre and a quarter long), turned by whose it is.
+                    let m = float4x4(translation: item.pos) * float4x4(rotationY: Float(item.count % 8) * 0.7) * look.align
+                    f.items.append(DrawItem(model: look.model, matrix: m, baked: light, castsShadow: d < 25))
                 } else if let look = lootLooks[item.type.rawValue] {
-                    // Its own thing, a little larger than life so it reads at a distance, casting a shadow close up.
+                    // Its own thing, a little larger than life so it reads at a distance, casting a shadow close up. A smoke
+                    // borrows the flashbang's shape, grey.
                     let m = float4x4(translation: item.pos) * float4x4(rotationY: spin) * float4x4(scale: float3(repeating: LootLook.scale)) * look.align
-                    f.items.append(DrawItem(model: look.model, matrix: m, baked: light, castsShadow: d < 15))
+                    if item.type == .smoke {
+                        f.items.append(DrawItem(model: look.model, matrix: m, baked: light, tint: float4(0.55, 0.58, 0.6, 1), castsShadow: d < 15))
+                    } else {
+                        f.items.append(DrawItem(model: look.model, matrix: m, baked: light, castsShadow: d < 15))
+                    }
                 }
             }
             let c = item.type == .gun ? AmmoType.of(item.gun).loot.color : item.type.color
@@ -100,7 +111,9 @@ extension Presenter {
             }
             // Only the faintest sheen round it, close up, steady: enough to catch the eye in a dark corner, not a beacon.
             // Now that each kind has a shape of its own, it is small and sits on the thing itself, not a haze above it.
-            if d < 22 { quad(item.pos + float3(0, 0.09, 0), right * 0.15, up * 0.15, mode: 0, 0.13 * saturate(1 - d / 22)) }
+            if d < 22 && item.type != .box { quad(item.pos + float3(0, 0.09, 0), right * 0.15, up * 0.15, mode: 0, 0.13 * saturate(1 - d / 22)) }
+            // A death box: a soft gold glint on its lid, so it isn't taken for a crate that was always there.
+            if item.type == .box && d < 45 { quad(item.pos + float3(0, 0.5, 0), right * 0.45, up * 0.3, mode: 0, 0.3 * saturate(1.2 - d / 45)) }
             // A fallen squadmate's dog tag: a glint, and a thin gold beam over it for their squad to find it by.
             if item.type == .tag, let me = game.player, let owner = game.soldier(item.count), owner.squad == me.squad, !owner.alive {
                 let pulse = 0.75 + 0.25 * sin(game.time * 4)
@@ -295,6 +308,12 @@ struct LootLook {
         case .cell: return "loot_cell"
         case .battery: return "loot_battery"
         case .frag: return "frag_grenade"
+        case .flash: return "flashbang"
+        case .smoke: return "smoke_grenade"
+        // A mobile station folded up: a metal case.
+        case .station: return "metal_tool_chest"
+        // A death box: a closed military crate, where the fallen's things lie (`Royale.dropKit`).
+        case .box: return "wooden_military_crate"
         case .cash: return "loot_cash"
         case .tag: return nil
         case .rockets:

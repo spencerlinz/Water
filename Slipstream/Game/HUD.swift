@@ -20,6 +20,12 @@ final class HUD {
     var inputName: (GameAction) -> String = { _ in "?" }
     /// Whether a controller is what's being played with (for prompts that use different inputs on one).
     var usingController: () -> Bool = { false }
+    /// The explosive slot's wheel, drawn while it is held open (`ExplosiveInput`, `HUDInventory.swift`).
+    weak var explosiveInput: ExplosiveInput?
+    /// The inventory screen is open over the match: the prompts in the world are left off under it.
+    var inventoryOpen = false
+    /// A short line over the inventory's slots, for a moment (`notice`).
+    var slotNotice: (text: String, age: Float)?
     /// Highlights a row in the buy menu when it is being driven by a controller; nil with a keyboard.
     var spectate = SpectateStatus()
     /// The picture of a character's portrait, for the cards between rounds.
@@ -229,6 +235,7 @@ final class HUD {
 
         drawTopBar(ui)
         drawCommsOver(ui, dt: dt, cameraYaw: cameraYaw)
+        if p.alive { drawExplosiveWheel(ui, p) }
         drawRadar(ui)
         drawKillFeed(ui)
         drawBanner(ui)
@@ -1036,9 +1043,9 @@ final class HUD {
         let w = p.weapon
         if p.grenadeInHand != 0 {
             // A grenade in hand: how many of them, and that the trigger throws it.
-            let frag = p.grenadeInHand == 1
-            ui.text(frag ? "FRAG GRENADE" : "FLASHBANG", W - 292, y + 15, size: 18, color: float4(1, 1, 1, 0.75))
-            ui.text("x\(frag ? p.grenades : p.flashbangs)", W - 40, y + 3, size: 42, align: .right)
+            let kind = GrenadeKind(rawValue: p.grenadeInHand) ?? .frag
+            ui.text(kind.title, W - 292, y + 15, size: 18, color: float4(1, 1, 1, 0.75))
+            ui.text("x\(p.carried(kind))", W - 40, y + 3, size: 42, align: .right)
             ui.text("\(inputName(.fire)) to throw", W - 292, y - 22, size: 14, color: float4(1, 1, 1, 0.7))
         } else if p.knifeInHand {
             drawKnifeOnly(ui, x: W - 304, y: y, w: 280)
@@ -1058,12 +1065,13 @@ final class HUD {
             ui.text("GRENADE!", ui.size.x * 0.5, ui.size.y * 0.4, size: 26, color: float4(1, 0.55, 0.2, 1), align: .center)
         }
         // What they carry, each with the key that takes it in hand: the one in hand brightest.
-        // In the keys' order, top down: the knife, the main gun, the sidearm, a frag, a flashbang, then the launcher.
+        // In the keys' order, top down: the knife, the main gun, the sidearm, a frag, a flashbang, a smoke, then the launcher.
         var carried: [(key: String, name: String, held: Int)] = [(inputName(.knife), Knife.name, 4)]
         if let prim = p.primary { carried.append((inputName(.primary), WeaponDef.def(prim).name, 0)) }
         if p.hasSidearm { carried.append((inputName(.sidearm), WeaponDef.def(p.sidearm).name, 1)) }
         if p.grenades > 0 { carried.append((inputName(.fragSlot), "FRAG x\(p.grenades)", 2)) }
         if p.flashbangs > 0 { carried.append((inputName(.flashSlot), "FLASH x\(p.flashbangs)", 3)) }
+        if p.smokes > 0 { carried.append((inputName(.smokeSlot), "SMOKE x\(p.smokes)", 6)) }
         if let l = p.launcher { carried.append((launcherKey, WeaponDef.def(l).name, 5)) }
         // Under the knife's line saying how to get a gun, when that is all there is.
         var iy = y - 28 - (p.knifeInHand ? 24 : 0)

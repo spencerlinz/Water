@@ -447,8 +447,8 @@ extension Game {
     /// The pistol in hand, with three magazines' worth to carry.
     private func arm(_ s: Soldier) {
         s.primary = nil
-        s.kit.ammo[AmmoType.light.rawValue] = Swift.min(AmmoType.light.carryMax, s.kit.ammo[AmmoType.light.rawValue] + WeaponDef.pistol.magazine * 3)
-        s.equip(.pistol, mag: WeaponDef.pistol.magazine, reserve: s.kit.ammo[AmmoType.light.rawValue])
+        s.kit.bag.add(.lightAmmo, WeaponDef.pistol.magazine * 3)
+        s.equip(.pistol, mag: WeaponDef.pistol.magazine, reserve: s.kit.bag.count(.lightAmmo))
         s.slot = 1
         s.drawT = 0
     }
@@ -524,7 +524,7 @@ extension Game {
                 // (The .50 gets none: `FiftyCal.swift`.)
                 for gun in [s.primary, s.hasSidearm ? s.sidearm : nil].compactMap({ $0 }) where !gun.ownRounds {
                     let a = AmmoType.of(gun)
-                    s.kit.ammo[a.rawValue] = Swift.min(a.carryMax, s.kit.ammo[a.rawValue] + a.perBox)
+                    s.kit.bag.add(a.item, a.perBox)
                 }
             } else {
                 comeBack(s, z, r)

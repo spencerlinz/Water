@@ -134,6 +134,9 @@ final class BuyCenter {
                 // Last, on 0, so that the keys people know stay where they were.
                 gun(10, .pistol, "Sidearm. 12 rounds, quick and steady. Without a gun you have only the knife."),
                 gun(11, .fifty, "One hit kills. 12 rounds, all it will ever have: none sold. Loads one at a time."),
+                BuyRow(code: Game.smokeBuyCode, title: "SMOKE GRENADE", note: "Carry \(Game.maxSmokes). A cloud nobody sees through, but a digital sight does. \(hud.inputName(.smokeSlot)), then fire.",
+                       price: Game.smokePrice, status: p.smokes >= Game.maxSmokes ? "FULL" : nil,
+                       enabled: p.smokes < Game.maxSmokes && p.money >= Game.smokePrice),
             ]
         case .royale:
             // A mech's upgrades are bought on the mech itself, in the panel (`drawMechDetail`), not from the grid.
@@ -765,6 +768,8 @@ final class BuyCenter {
             case .medpack: return .model("loot_medpack")
             case .battery: return .model("loot_battery")
             case .frag: return .gun(.frag)
+            case .flash: return .model("flashbang")
+            case .smoke: return .model("smoke_grenade")
             case .ammo:
                 switch p.ammoGun.map(AmmoType.of) {
                 case .heavy?: return .model("loot_ammo_heavy")
@@ -790,6 +795,7 @@ final class BuyCenter {
         case .charge:
             if row.code == 5 { return .icon(.armor) }
             if row.code == 8 { return .model("flashbang") }
+            if row.code == Game.smokeBuyCode { return .model("smoke_grenade") }
         case .territory:
             if row.code == Game.upgradeChoice { return .icon(.upgrade) }
         case .royale:
@@ -826,6 +832,10 @@ final class BuyCenter {
         if case .gun(.frag)? = pic {
             return [BuyStat(name: "DAMAGE", value: Game.blastDamage / 175, text: "\(Int(Game.blastDamage)) at the middle"),
                     BuyStat(name: "RADIUS", value: Game.blastRadius / 14, text: "\(Int(Game.blastRadius)) m")]
+        }
+        if case .model("smoke_grenade")? = pic {
+            return [BuyStat(name: "CLOUD", value: SmokeCloud.radius * 2 / 7, text: String(format: "%.0f m across", SmokeCloud.radius * 2)),
+                    BuyStat(name: "LASTS", value: SmokeCloud.thinning / 20, text: String(format: "%.0f s, then thins", SmokeCloud.thinning))]
         }
         func use(_ c: Consumable) -> BuyStat { BuyStat(name: "USE TIME", value: c.useTime / 8, text: String(format: "%.0f s", c.useTime)) }
         if let item = row.royaleItem {

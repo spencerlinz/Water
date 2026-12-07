@@ -43,6 +43,9 @@ enum GameSound {
     /// A flashbang going off, and the ringing it leaves in the player's ears: how badly, 0 to 1.
     case flashBang(float3)
     case earsRinging(Float)
+    /// A smoke grenade popping (`Smoke.swift`): the crack of its igniter. The canister's hiss after is a loop of its own
+    /// (`AudioSystem.setSmokeHiss`).
+    case smokePop(float3)
     case defused
     case roundStart
     case roundWin
@@ -174,6 +177,8 @@ final class Game {
     var mechSerial = 0
     var nextGrenadeId: UInt16 = 0
     var statsGrenades = 0
+    /// Smoke grenades thrown (`Smoke.swift`).
+    var statsSmokes = 0
     var statsFlashed = 0
     var statsGrenadeKills = 0
     var statsGrenadeHits = 0
@@ -467,6 +472,7 @@ final class Game {
         bullets.removeAll()
         worldWeaponRevision &+= 1
         thrownGrenades.removeAll()
+        clearSmokes()
         banner = ""
         highlights.removeAll()
         killFeed.removeAll()
@@ -610,6 +616,11 @@ final class Game {
             s.money -= Game.grenadePrice
             s.grenades += 1
         }
+        // And now and then a smoke, to cover a plant, a defuse or a way out.
+        if s.smokes < Game.maxSmokes && s.money >= Game.smokePrice + 900 && Int.random(in: 0..<3) == 0 {
+            s.money -= Game.smokePrice
+            s.smokes += 1
+        }
     }
 
     static let armorPrice = 650
@@ -673,6 +684,10 @@ final class Game {
             guard p.flashbangs < Game.maxFlashbangs, p.money >= Game.flashPrice else { return false }
             p.money -= Game.flashPrice
             p.flashbangs += 1
+        case Game.smokeBuyCode:
+            guard p.smokes < Game.maxSmokes, p.money >= Game.smokePrice else { return false }
+            p.money -= Game.smokePrice
+            p.smokes += 1
         default:
             return false
         }
@@ -963,6 +978,8 @@ final class Game {
                     return
                 }
             }
+            // Something done in the inventory screen (on the host: a client hears of it in the snapshot).
+            if let a = cmd.inv, role != .client { inventoryAction(a, by: s) }
             let before = royaleBefore(s, cmd: &cmd, dt: dt)
             if s.kit.downed {
                 downedCommand(&cmd)
@@ -1053,14 +1070,19 @@ final class Game {
         // A grenade taken in hand is thrown with the trigger, like firing a gun.
         var throwing = cmd
         if s.grenadeInHand != 0 && cmd.fire && !s.triggerHeld && s.drawT <= 0 {
-            if s.grenadeInHand == 1 { throwing.grenade = true } else { throwing.flash = true }
+            switch GrenadeKind(rawValue: s.grenadeInHand) {
+            case .frag?: throwing.grenade = true
+            case .flash?: throwing.flash = true
+            case .smoke?: throwing.smoke = true
+            case nil: break
+            }
         }
         if updateThrow(s, cmd: throwing, dt: dt) {
             s.triggerHeld = cmd.fire
             return
         }
 
-        // What is in hand: 0 the main gun, 1 the sidearm, 2 a frag, 3 a flashbang, 4 the knife, 5 the launcher.
+        // What is in hand: 0 the main gun, 1 the sidearm, 2 a frag, 3 a flashbang, 4 the knife, 5 the launcher, 6 a smoke.
         if let pick = cmd.selectSlot {
             // The guns' own slots: the launcher's is 2.
             let slot = pick == 5 ? 2 : pick
@@ -1074,10 +1096,10 @@ final class Game {
                     s.heat = 0
                     s.drawT = Knife.drawTime
                 }
-            } else if pick == 2 || pick == 3 {
-                let kind: UInt8 = pick == 2 ? 1 : 2
-                if kind != s.grenadeInHand, (kind == 1 ? s.grenades : s.flashbangs) > 0 {
-                    s.grenadeInHand = kind
+            } else if pick == 2 || pick == 3 || pick == 6 {
+                let kind: GrenadeKind = pick == 2 ? .frag : pick == 3 ? .flash : .smoke
+                if kind.rawValue != s.grenadeInHand, s.carried(kind) > 0 {
+                    s.grenadeInHand = kind.rawValue
                     s.reloadT = 0
                     s.scoped = false
                     s.drawT = WeaponDef.frag.drawTime
@@ -1098,7 +1120,7 @@ final class Game {
             }
         }
         // One that has gone some other way (the last frag thrown with the grenade key) is not still in hand.
-        if s.grenadeInHand != 0, role != .client, (s.grenadeInHand == 1 ? s.grenades : s.flashbangs) == 0 { s.grenadeInHand = 0 }
+        if let held = GrenadeKind(rawValue: s.grenadeInHand), role != .client, s.carried(held) == 0 { s.grenadeInHand = 0 }
         if s.grenadeInHand != 0 || s.knifeInHand {
             s.triggerHeld = cmd.fire
             return

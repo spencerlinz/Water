@@ -493,6 +493,8 @@ extension BotBrain {
         }
         if g.buyStation(near: me) != nil {
             if !g.buy(trip.code, for: me) { mind.shopPause = 20 }
+            // While it is there, a smoke for cover, with money to spare.
+            if me.smokes == 0 && me.money >= 1200 { g.buy(RoyaleShopItem.smoke.rawValue, for: me) }
             mind.shopT = 0
             note("buy", dt)
             return (nil, nil, true)

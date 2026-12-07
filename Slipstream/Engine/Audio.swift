@@ -228,7 +228,7 @@ final class AudioSystem {
             startLoops()
             let mechNodes = (mechLong + mechGuns + mechFeet).flatMap { [$0.node, $0.pan] } + ownMech + cockpitLoops
                 + jetVoices.flatMap { [$0.low, $0.high, $0.wind] }
-            (spatial + flat + ownShots + ownCannon + loops + waterLoops + shipLoops + shotVoices.map(\.node) + panVoices + spatialPan + mechNodes + zombieKit.nodes).forEach { $0.play() }
+            (spatial + flat + ownShots + ownCannon + loops + waterLoops + smokeLoops + shipLoops + shotVoices.map(\.node) + panVoices + spatialPan + mechNodes + zombieKit.nodes).forEach { $0.play() }
         } catch {
             running = false
             print("audio disabled: \(error)")
@@ -452,6 +452,8 @@ final class AudioSystem {
             play2D(buffers["ring"]!, volume: 0.5 * amount)
         case .grenadePin:
             play2D(buffers["pin"]!, volume: 0.5)
+        case let .smokePop(pos):
+            play3D(buffers["smoke.pop"]!, at: pos, volume: 0.9)
         case let .explosion(pos):
             play3D(buffers["boom"]!, at: pos, volume: 1.0)
             // Close by, a blast is felt as much as heard, all round you: that goes by 40 m. Further off it is only
@@ -970,7 +972,39 @@ final class AudioSystem {
         }
     }
 
+    // MARK: smoke
+
+    /// A smoke grenade's canister hissing (`Smoke.swift`): one loop, placed at the loudest one near the listener and set
+    /// every frame (`setSmokeHiss`).
+    private var smokeLoops: [AVAudioPlayerNode] = []
+    private var smokeLevel: Float = 0
+    private var smokeSpot: float3?
+
+    /// Where the loudest canister near the listener is and how hard it is still pouring, 0 to 1; nil for none.
+    func setSmokeHiss(_ want: (float3, Float)?, dt: Float) {
+        guard running, let n = smokeLoops.first else { return }
+        let target = want.map { $0.1 * saturate(1.15 - length($0.0 - listener) / 45) } ?? 0
+        smokeLevel += (target - smokeLevel) * Swift.min(1, 4 * dt)
+        if let p = want?.0 {
+            // A jump to another canister is made while it is quiet, or slid over.
+            let q = smokeSpot.map { length(p - $0) > 4 && smokeLevel > 0.1 ? $0 + (p - $0) * Swift.min(1, 3 * dt) : p } ?? p
+            smokeSpot = q
+            n.position = AVAudio3DPoint(x: q.x, y: q.y, z: q.z)
+        }
+        n.volume = smokeLevel * 0.5
+    }
+
     private func startLoops() {
+        if smokeLoops.isEmpty, let b = buffers["smoke.hiss"] {
+            let n = AVAudioPlayerNode()
+            engine.attach(n)
+            engine.connect(n, to: environment, format: format)
+            n.renderingAlgorithm = .HRTFHQ
+            n.reverbBlend = 0.08
+            n.volume = 0
+            n.scheduleBuffer(b, at: nil, options: .loops, completionHandler: nil)
+            smokeLoops.append(n)
+        }
         if waterLoops.isEmpty {
             for name in ["w.babble", "w.roar"] {
                 guard let b = buffers[name] else { continue }
@@ -1505,6 +1539,36 @@ final class AudioSystem {
         buffers["ring"] = make(5.0) { t, _ in
             let fade = Float(Swift.min(t * 6, 1) * exp(-t * 0.85))
             return Float(sin(2 * Double.pi * 4150 * t) + 0.45 * sin(2 * Double.pi * 6230 * t) + 0.25 * sin(2 * Double.pi * 2980 * t)) * 0.3 * fade
+        }
+        // A smoke grenade popping: the igniter's sharp crack, a hollow knock from the canister, and the first rush of smoke
+        // out of its holes, which settles into the hiss (`smoke.hiss`).
+        var popHi: Float = 0, popLo: Float = 0, rush: Float = 0, rush2: Float = 0
+        buffers["smoke.pop"] = make(1.3) { t, _ in
+            let n = Float.random(in: -1...1)
+            popHi += (n - popHi) * 0.6
+            popLo += (n - popLo) * 0.08
+            rush += (n - rush) * 0.32
+            rush2 += (rush - rush2) * 0.45
+            let crack = popHi * 1.4 * Float(exp(-t * 90))
+            let knock = Float(sin(2 * Double.pi * (310 * t - 400 * t * t))) * Float(exp(-t * 28)) * 0.55 + popLo * 0.8 * Float(exp(-t * 22))
+            // The jet coming on: a fast swell, then a little down to where the hiss carries on.
+            let on = Float(Swift.min(1, Swift.max(0, (t - 0.03) / 0.12)))
+            let jet = (rush - rush2 * 0.6) * on * Float(0.55 + 0.45 * exp(-t * 3)) * Float(Swift.min(1, (1.3 - t) / 0.4)) * 0.9
+            return Swift.max(-1, Swift.min(1, crack + knock + jet))
+        }
+        // The canister's hiss: a rough jet of gas out of a few holes, its pitch high and breathy, sputtering a little as
+        // the burning mix in it catches unevenly.
+        var hissA: Float = 0, hissB: Float = 0, hissC: Float = 0, sputter: Float = 0, sputterTo: Float = 1
+        buffers["smoke.hiss"] = seamless(4.0) { t in
+            let n = Float.random(in: -1...1)
+            hissA += (n - hissA) * 0.55
+            hissB += (hissA - hissB) * 0.5
+            hissC += (n - hissC) * 0.12
+            if Float.random(in: 0...1) < 0.0009 { sputterTo = Float.random(in: 0.55...1) }
+            sputter += (sputterTo - sputter) * 0.002
+            sputterTo += (1 - sputterTo) * 0.0004
+            let flutter = 0.85 + 0.15 * Float(sin(2 * Double.pi * 23 * t) * sin(2 * Double.pi * 3.1 * t))
+            return ((hissA - hissB) * 0.95 + hissC * 0.35) * sputter * flutter
         }
         // The pin coming out: two small metal clicks.
         buffers["pin"] = make(0.2) { t, _ in

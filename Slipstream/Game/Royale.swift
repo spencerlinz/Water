@@ -30,6 +30,12 @@ enum LootType: Int, CaseIterable {
     /// A fallen soldier's dog tag: `count` is whose. Their squadmates pick it up by walking over it, and take it to a buy
     /// station to buy them back (`RoyaleBuyBack.swift`).
     case tag
+    /// A flashbang, a smoke grenade and a mobile buy station, folded (`Inventory.swift`): one a space.
+    case flash, smoke, station
+    /// A death box: what someone carried when they fell, kept where they fell (`Game.dropKit`). `count` is whose. The
+    /// things in it are loot like any other, with `LootItem.box` this one's index, and are taken from it in the inventory
+    /// screen.
+    case box
 
     var name: String {
         switch self {
@@ -48,6 +54,10 @@ enum LootType: Int, CaseIterable {
         case .cash: return "Cash"
         case .rockets: return "Rockets"
         case .tag: return "Dog tag"
+        case .flash: return "Flashbang"
+        case .smoke: return "Smoke grenade"
+        case .station: return "Mobile buy station"
+        case .box: return "Death box"
         }
     }
 
@@ -66,11 +76,20 @@ enum LootType: Int, CaseIterable {
         case .cash: return float4(0.45, 0.95, 0.4, 1)
         case .rockets: return float4(1, 0.45, 0.25, 1)
         case .tag: return float4(1, 0.82, 0.35, 1)
+        case .flash: return float4(0.95, 0.95, 0.75, 1)
+        case .smoke: return float4(0.7, 0.75, 0.8, 1)
+        case .station: return float4(0.45, 0.95, 0.4, 1)
+        case .box: return float4(0.9, 0.75, 0.45, 1)
         }
     }
 
-    /// Picked up just by walking over it. Guns and plates need Use, so nobody swaps by accident.
-    var walkOver: Bool { self != .gun && self != .plate1 && self != .plate2 && self != .plate3 }
+    /// Picked up just by walking over it, while there's room. Guns and plates need Use, so nobody swaps by accident; a
+    /// death box is opened with Use.
+    var walkOver: Bool { self != .gun && self != .plate1 && self != .plate2 && self != .plate3 && self != .box }
+
+    /// Rounds and rockets: a person picks them up with Use, even with room for them (a bot takes them as it reaches
+    /// them). Heals and grenades are still walked over.
+    var takenByHand: Bool { self == .lightAmmo || self == .heavyAmmo || self == .marksmanAmmo || self == .rockets }
 }
 
 enum AmmoType: Int {
@@ -90,9 +109,10 @@ enum AmmoType: Int {
         }
     }
     var loot: LootType { [LootType.lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets][rawValue] }
-    /// How much one box holds, and the most that can be carried.
+    /// How much one box of it found on the ground holds. How much can be carried is the inventory's to say
+    /// (`BagItem.perSpace`, `Bag.room`).
     var perBox: Int { [40, 36, 12, 2][rawValue] }
-    var carryMax: Int { [240, 220, 60, 6][rawValue] }
+    var item: BagItem { BagItem.of(self) }
 }
 
 /// The medical side of a soldier's kit: what they carry and what they're using.
@@ -103,18 +123,33 @@ enum Consumable: Int, CaseIterable {
     var useTime: Float { [3.5, 7, 3, 5][rawValue] }
     var heals: Float { [25, 100, 0, 0][rawValue] }
     var shields: Float { [0, 0, 25, 100][rawValue] }
-    var carryMax: Int { [6, 2, 6, 2][rawValue] }
     var name: String { loot.name }
+    var item: BagItem { BagItem.of(self) }
 }
 
 /// What a soldier carries in a royale match, on top of their guns.
 struct RoyaleKit {
     /// Wearing the anti-mech suit (`Suit.swift`): bought at a station, worn until death, never dropped.
     var suit = false
-    /// Carrying a mobile buy station, folded, to plant (`RoyaleShop.swift`): one at a time.
-    var mobileStation = false
-    var ammo = [0, 0, 0, 0]
-    var consumables = [0, 0, 0, 0]
+    /// Everything carried in the twelve spaces (`Inventory.swift`): rounds, heals, grenades, a mobile station.
+    var bag = Bag()
+    /// Carrying a mobile buy station, folded, to plant (`RoyaleShop.swift`): one at a time, in a space.
+    var mobileStation: Bool {
+        get { bag.count(.station) > 0 }
+        set { bag.set(.station, newValue ? 1 : 0) }
+    }
+    /// Rounds carried, by `AmmoType`: what the bag holds of each. Set, it is put in or taken out as far as the room goes.
+    var ammo: [Int] {
+        get { [bag.count(.lightAmmo), bag.count(.heavyAmmo), bag.count(.marksmanAmmo), bag.count(.rockets)] }
+        set { for (k, n) in newValue.prefix(4).enumerated() { bag.set(BagItem.of(AmmoType(rawValue: k)!), n) } }
+    }
+    /// Heals carried, by `Consumable`, likewise.
+    var consumables: [Int] {
+        get { [bag.count(.patch), bag.count(.medpack), bag.count(.cell), bag.count(.battery)] }
+        set { for (k, n) in newValue.prefix(4).enumerated() { bag.set(BagItem.of(Consumable(rawValue: k)!), n) } }
+    }
+    /// On the host: what they have put down and not yet walked away from, by loot index. It isn't walked straight back up.
+    var dropped: [Int] = []
     /// The best shield plate worn: 0 none, 1 to 3. The shield holds 25 points a level.
     var plate = 0
     var shield: Float = 0
@@ -158,8 +193,6 @@ enum Royale {
     static let reviveReach: Float = 2.2
     /// A downed soldier crawls at this share of crouch speed.
     static let crawl: Float = 0.5
-    /// Frag grenades a soldier can carry: enough to throw, and to feed a grenade launcher.
-    static let fragCarry = 6
 }
 
 extension WeaponDef {
@@ -197,6 +230,9 @@ struct LootItem {
     var count = 1
     var pos: float3
     var taken = false
+    /// The death box it lies in (its index in the loot), or -1 for none: then it is taken from the box in the inventory
+    /// screen, not walked over.
+    var box = -1
 
     /// A shield plate's level, 1 to 3, or 0 for anything else.
     var plateLevel: Int { type == .plate1 ? 1 : type == .plate2 ? 2 : type == .plate3 ? 3 : 0 }
@@ -346,7 +382,7 @@ final class RoyaleState {
         loot.append(item)
         lootGrid[RoyaleState.key(item.pos), default: []].append(i)
         notify?(.lootAdd(index: UInt32(i), type: UInt8(item.type.rawValue), gun: UInt8(item.gun.rawValue), count: UInt16(clamping: item.count), pos: item.pos,
-                         mods: item.mods.packed))
+                         mods: item.mods.packed, box: Int32(clamping: item.box)))
     }
 
     static func key(_ p: float3) -> SIMD2<Int32> {
@@ -522,6 +558,7 @@ extension Game {
         worldWeapons.removeAll()
         worldWeaponRevision &+= 1
         thrownGrenades.removeAll()
+        clearSmokes()
 
         // The ring starts round the whole playable square.
         let lo = float2(L.playable.min.x, L.playable.min.z), hi = float2(L.playable.max.x, L.playable.max.z)
@@ -682,8 +719,16 @@ extension Game {
             case ..<0.7:
                 item.type = [LootType.patch, .cell, .medpack, .cell, .patch, .battery][r.rng.int(6)]
             default:
-                item.type = .frag
-                item.count = 1 + r.rng.int(3)
+                // A frag or two, a flashbang or, the top of the roll, a smoke (`Smoke.swift`): one draw however it
+                // goes, so the rest of the match's loot is laid out as it was.
+                let n = 1 + r.rng.int(3)
+                if roll >= 0.92 {
+                    item.type = .smoke
+                    item.count = 1
+                } else {
+                    item.type = n == 3 ? .flash : .frag
+                    item.count = n == 3 ? 1 : n
+                }
             }
             r.addLoot(item)
         }
@@ -1012,35 +1057,48 @@ extension Game {
         return ground
     }
 
+    /// What they carried, in a death box where they fell (`Inventory.swift`): their guns, their plate, their stacks and
+    /// their money, opened with Use and taken from in the inventory screen. The dog tags they carried go down beside it,
+    /// for their own squads to walk over. An empty-handed one leaves no box.
     private func dropKit(_ v: Soldier, _ r: RoyaleState) {
-        var spot = 0
-        func put(_ item: LootItem) {
-            var it = item
-            let a = Float(spot) * 2.4
-            it.pos = v.pos + float3(cos(a), 0, sin(a)) * (0.5 + Float(spot) * 0.08)
-            // Someone who dies in the water: what they had floats up.
-            it.pos.y = lootRest(it.pos)
-            r.addLoot(it)
-            spot += 1
+        var items: [LootItem] = []
+        // Each kind of thing once, however many spaces it filled: one row in the box, and fewer items to send. Taking it
+        // takes what there's room for and leaves the rest in the box.
+        var totals: [BagItem: Int] = [:]
+        for st in v.kit.bag.stacks { totals[st.item, default: 0] += st.count }
+        // The map's own people have rounds without end: a space's worth for the gun they had.
+        if v.kit.bag.endless, let g = v.primary ?? (v.hasSidearm ? v.sidearm : nil), !g.isLauncher {
+            totals[AmmoType.of(g).item, default: 0] += AmmoType.of(g).item.perSpace
         }
-        for t in [AmmoType.light, .heavy, .marksman, .rocket] where v.kit.ammo[t.rawValue] > 0 {
-            put(LootItem(type: t.loot, count: v.kit.ammo[t.rawValue], pos: v.pos))
-        }
-        for c in Consumable.allCases where v.kit.consumables[c.rawValue] > 0 {
-            put(LootItem(type: c.loot, count: v.kit.consumables[c.rawValue], pos: v.pos))
-        }
-        if v.kit.plate > 0 { put(LootItem(type: [.plate1, .plate2, .plate3][v.kit.plate - 1], pos: v.pos)) }
-        if v.grenades > 0 { put(LootItem(type: .frag, count: v.grenades, pos: v.pos)) }
-        if let p = v.primary { put(LootItem(type: .gun, gun: p, mods: v.mods[0], count: v.gunLootCount(slot: 0), pos: v.pos)) }
-        if v.hasSidearm { put(LootItem(type: .gun, gun: v.sidearm, mods: v.mods[1], pos: v.pos)) }
-        if let l = v.launcher { put(LootItem(type: .gun, gun: l, pos: v.pos)) }
+        for it in BagItem.allCases { if let n = totals[it], n > 0 { items.append(LootItem(type: it.loot, count: n, pos: v.pos)) } }
+        if v.kit.plate > 0 { items.append(LootItem(type: [.plate1, .plate2, .plate3][v.kit.plate - 1], pos: v.pos)) }
+        // (The .50's rounds go in it: `gunLootCount`.)
+        if let p = v.primary { items.append(LootItem(type: .gun, gun: p, mods: v.mods[0], count: v.gunLootCount(slot: 0), pos: v.pos)) }
+        if v.hasSidearm { items.append(LootItem(type: .gun, gun: v.sidearm, mods: v.mods[1], pos: v.pos)) }
+        if let l = v.launcher { items.append(LootItem(type: .gun, gun: l, pos: v.pos)) }
         // All the money they had: they are out, and it is whoever gets there first's.
         if v.money > 0 {
-            put(LootItem(type: .cash, count: Swift.min(v.money, Int(UInt16.max)), pos: v.pos))
+            items.append(LootItem(type: .cash, count: Swift.min(v.money, Int(UInt16.max)), pos: v.pos))
             v.money = 0
         }
-        // The dog tags they carried go down with the rest.
-        for id in v.kit.tags { put(LootItem(type: .tag, count: id, pos: v.pos)) }
+        if !items.isEmpty {
+            // Someone who dies in the water: the box floats up.
+            let at = float3(v.pos.x, lootRest(v.pos) + 0.02, v.pos.z)
+            r.addLoot(LootItem(type: .box, count: v.id, pos: at))
+            let box = r.loot.count - 1
+            for var it in items {
+                it.pos = at
+                it.box = box
+                r.addLoot(it)
+            }
+        }
+        // The dog tags they carried, on the ground beside it.
+        for (k, id) in v.kit.tags.enumerated() {
+            let a = Float(k) * 2.4 + 0.8
+            var p = v.pos + float3(cos(a), 0, sin(a)) * 0.9
+            p.y = lootRest(p)
+            r.addLoot(LootItem(type: .tag, count: id, pos: p))
+        }
         // The anti-mech suit isn't loot: it stays on the body, and goes with it.
         let suited = v.kit.suit
         v.kit = RoyaleKit()
@@ -1054,11 +1112,11 @@ extension Game {
         for i in 0..<3 {
             // A launcher keeps its own count (`Launchers.swift`), and the .50 its own rounds (`FiftyCal.swift`).
             if s.gun(in: i)?.ownRounds == true { continue }
-            s.reserve[i] = s.gun(in: i).map { $0.isLauncher ? 0 : s.kit.ammo[AmmoType.of($0).rawValue] } ?? 0
+            s.reserve[i] = s.gun(in: i).map { $0.isLauncher ? 0 : s.kit.bag.count(AmmoType.of($0).item) } ?? 0
         }
         // Using a heal: slow and no shooting, and anything else that takes the hands stops it.
         if let c = s.kit.using {
-            if cmd.fire || cmd.reload || cmd.selectSlot != nil || cmd.grenade {
+            if cmd.fire || cmd.reload || cmd.selectSlot != nil || cmd.grenade || cmd.flash || cmd.smoke {
                 s.kit.using = nil
             } else {
                 cmd.fire = false
@@ -1076,17 +1134,24 @@ extension Game {
         for i in 0..<3 {
             guard let kind = s.gun(in: i), !kind.isLauncher, !kind.ownRounds else { continue }
             let spent = before[i] - s.reserve[i]
-            if spent > 0 {
-                let a = AmmoType.of(kind).rawValue
-                s.kit.ammo[a] = Swift.max(0, s.kit.ammo[a] - spent)
-            }
+            if spent > 0 { s.kit.bag.remove(AmmoType.of(kind).item, spent) }
         }
         guard s.alive, !s.kit.downed, !s.npc, let r = royale else { return }
-        // Walking over ammo, heals and grenades takes them, while there's room.
+        // What they put down, once they are away from it, is walked over like anything else.
+        if !s.kit.dropped.isEmpty {
+            s.kit.dropped.removeAll { $0 >= r.loot.count || r.loot[$0].taken || length(r.loot[$0].pos - s.pos) > 2.5 }
+        }
+        // Walking over heals and grenades takes them while there's room: the stacks carried are topped up and free
+        // spaces filled, and no more (with no room, Use swaps: `royaleUseTarget`). People pick up rounds with Use. What
+        // lies in a death box is taken from it in the inventory screen; a bot takes from one as it walks over it, as off
+        // the floor, and takes rounds as it reaches them.
+        let person = isHuman(s)
         r.eachLoot(near: s.pos + float3(0, 0.4, 0), within: 1.3) { i in
             let item = r.loot[i]
-            guard item.type.walkOver, abs(item.pos.y - s.pos.y) < 1.4 else { return }
-            take(i, by: s, r)
+            guard item.type.walkOver, abs(item.pos.y - s.pos.y) < 1.4, !s.kit.dropped.contains(i) else { return }
+            if person && (item.box >= 0 || item.type.takenByHand) { return }
+            if !person, let b = s.brain, !b.takesWalkingOver(item, self) { return }
+            takeLoot(i, by: s, swapping: false)
         }
     }
 
@@ -1114,13 +1179,27 @@ extension Game {
         var best: Int?
         var bestScore = Float.greatestFiniteMagnitude
         let eye = s.eye, fwd = s.forward
+        let person = isHuman(s)
         r.eachLoot(near: s.pos, within: 2.4) { i in
             let item = r.loot[i]
-            // Ammo, heals and grenades are walked over; a plate no better than the one worn can't be taken.
-            guard !item.type.walkOver else { return }
+            if item.type == .box {
+                // A death box: people open it (`InventoryScreen`); a bot takes from it as off the floor.
+                guard person else { return }
+            } else if item.box >= 0 && person {
+                return
+            } else if item.type.walkOver {
+                // Heals and grenades are walked over while there's room; a person picks up rounds with Use. With no
+                // room, Use swaps a stack for one (`swapPlan`); what they put down themselves a moment ago, Use takes back.
+                guard let b = BagItem(item.type) else { return }
+                let room = s.kit.bag.room(for: b) > 0
+                let back = s.kit.dropped.contains(i) && room
+                let byHand = person && item.type.takenByHand && room
+                guard back || byHand || swapPlan(for: b, s) != nil else { return }
+            }
             // In the suit both hands are full: no gun is picked up.
             if item.type == .gun && s.kit.suit { return }
-            if item.type != .gun && [LootType.plate1, .plate2, .plate3].firstIndex(of: item.type)! + 1 <= s.kit.plate { return }
+            // A plate no better than the one worn can't be taken.
+            if item.plateLevel > 0 && item.plateLevel <= s.kit.plate { return }
             let to = item.pos + float3(0, 0.15, 0) - eye
             let d = length(to)
             let facing = dot(to / Swift.max(d, 0.01), fwd)
@@ -1146,14 +1225,30 @@ extension Game {
             return true
         }
         guard let r = royale, let i = royaleUseTarget(s) else { return false }
-        return take(i, by: s, r)
+        // A death box is opened on their own Mac, in the inventory screen, and taken from there.
+        if r.loot[i].type == .box { return false }
+        return takeLoot(i, by: s, swapping: true)
     }
 
+    /// Takes something lying on the ground or in a death box, on the host. A thing for the spaces goes in as far as there
+    /// is room; with none, and `swapping`, the stack `swapPlan` names goes down where it was, to make room.
     @discardableResult
-    private func take(_ i: Int, by s: Soldier, _ r: RoyaleState) -> Bool {
+    func takeLoot(_ i: Int, by s: Soldier, swapping: Bool = false) -> Bool {
         // Only the host hands out loot; a client hears of it.
-        guard role != .client else { return false }
+        guard role != .client, let r = royale, i < r.loot.count else { return false }
         var item = r.loot[i]
+        // What the old one is put down as: back into the box it came out of, or beside where it lay.
+        let box = item.box >= 0 && canReach(box: item.box, s) ? item.box : nil
+        func putBack(_ old: LootItem, _ off: float3) {
+            var it = old
+            if let b = box {
+                it.pos = r.loot[b].pos
+                it.box = b
+            } else {
+                it.pos = item.pos + off
+            }
+            r.addLoot(it)
+        }
         guard !item.taken else { return false }
         switch item.type {
         case .gun:
@@ -1164,27 +1259,37 @@ extension Game {
             if let old = s.gun(in: slotIndex) {
                 // Swapped: the old gun goes down where the new one was, keeping its magazine as rounds (the grenade
                 // launcher's are the carrier's own frags).
-                // (The .50 keeps its rounds in it, and they go down with it.)
+                // (What doesn't fit in the spaces goes down beside it. The .50 keeps its rounds in it, and they go down with it.)
                 let a = AmmoType.of(old)
-                if old != .grenadeLauncher && !old.ownRounds { s.kit.ammo[a.rawValue] = Swift.min(a.carryMax, s.kit.ammo[a.rawValue] + s.mag[slotIndex]) }
+                if old != .grenadeLauncher && !old.ownRounds {
+                    let back = s.mag[slotIndex], got = s.kit.bag.add(a.item, back)
+                    if back > got { putBack(LootItem(type: a.loot, count: back - got, pos: item.pos), float3(-0.3, 0, 0.3)) }
+                }
                 // With what the gunsmith did to it: a scope stays on its gun.
-                r.addLoot(LootItem(type: .gun, gun: old, mods: s.mods[slotIndex], count: s.gunLootCount(slot: slotIndex), pos: item.pos + float3(0.3, 0, -0.3)))
+                putBack(LootItem(type: .gun, gun: old, mods: s.mods[slotIndex], count: s.gunLootCount(slot: slotIndex), pos: item.pos), float3(0.3, 0, -0.3))
             }
             if item.gun.ownRounds {
                 // A .50 with what it was left with.
                 let rounds = FiftyCal.rounds(fromLoot: item.count)
                 s.equip(item.gun, mag: rounds.mag, reserve: rounds.reserve, mods: item.mods)
             } else {
-                s.equip(item.gun, mag: Game.moddedMagazine(def.magazine, level: item.mods.magazine), reserve: s.kit.ammo[AmmoType.of(item.gun).rawValue],
+                s.equip(item.gun, mag: Game.moddedMagazine(def.magazine, level: item.mods.magazine), reserve: s.kit.bag.count(AmmoType.of(item.gun).item),
                         mods: item.mods)
             }
             item.taken = true
-        case .lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets:
-            let a = [LootType.lightAmmo: AmmoType.light, .heavyAmmo: .heavy, .marksmanAmmo: .marksman, .rockets: .rocket][item.type]!
-            let room = a.carryMax - s.kit.ammo[a.rawValue]
-            guard room > 0 else { return false }
-            let got = Swift.min(room, item.count)
-            s.kit.ammo[a.rawValue] += got
+        case .lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets, .patch, .medpack, .cell, .battery, .frag, .flash, .smoke, .station:
+            let b = BagItem(item.type)!
+            if s.kit.bag.room(for: b) == 0 {
+                // No room: a stack goes down for it, if they asked (Use, or taking it from a box) and one would make room.
+                guard swapping, let k = swapPlan(for: b, s), let out = s.kit.bag.takeStack(at: k) else { return false }
+                if let bx = box {
+                    putDown(out, by: s, into: bx)
+                } else {
+                    putDown(out, by: s, into: nil, at: item.pos + float3(0.35, 0, 0.25))
+                }
+            }
+            let got = s.kit.bag.add(b, item.count)
+            guard got > 0 else { return false }
             item.count -= got
             item.taken = item.count <= 0
         case .plate1, .plate2, .plate3:
@@ -1194,29 +1299,17 @@ extension Game {
             // new one is worn with its own: full, unless someone dropped it part used.
             if s.kit.plate > 0 {
                 let left = Swift.max(2, Int(s.kit.shield.rounded()))
-                r.addLoot(LootItem(type: [.plate1, .plate2, .plate3][s.kit.plate - 1], count: left, pos: item.pos + float3(0.3, 0, 0.3)))
+                putBack(LootItem(type: [.plate1, .plate2, .plate3][s.kit.plate - 1], count: left, pos: item.pos), float3(0.3, 0, 0.3))
             }
             s.kit.plate = level
             s.kit.shield = item.plateCharge
             item.taken = true
-        case .patch, .medpack, .cell, .battery:
-            let c = [LootType.patch: Consumable.patch, .medpack: .medpack, .cell: .cell, .battery: .battery][item.type]!
-            let room = c.carryMax - s.kit.consumables[c.rawValue]
-            guard room > 0 else { return false }
-            let got = Swift.min(room, item.count)
-            s.kit.consumables[c.rawValue] += got
-            item.count -= got
-            item.taken = item.count <= 0
+        case .box:
+            return false
         case .cash:
             pay(s, item.count, .cash)
             item.count = 0
             item.taken = true
-        case .frag:
-            guard s.grenades < Royale.fragCarry else { return false }
-            let got = Swift.min(Royale.fragCarry - s.grenades, item.count)
-            s.grenades += got
-            item.count -= got
-            item.taken = item.count <= 0
         case .tag:
             // Only by a squadmate of whoever it was, while they are out.
             guard let owner = soldier(item.count), owner !== s, owner.squad == s.squad, !owner.alive, !s.kit.tags.contains(owner.id) else { return false }
@@ -1226,6 +1319,12 @@ extension Game {
         r.loot[i] = item
         r.touchedLoot.insert(i)
         r.notify?(.lootSet(index: UInt32(i), count: UInt16(clamping: item.count), taken: item.taken))
+        // The last thing out of a death box: the box goes.
+        if item.taken, item.box >= 0, item.box < r.loot.count, r.loot[item.box].type == .box, !r.loot[item.box].taken, boxContents(item.box).isEmpty {
+            r.loot[item.box].taken = true
+            r.touchedLoot.insert(item.box)
+            r.notify?(.lootSet(index: UInt32(item.box), count: UInt16(clamping: r.loot[item.box].count), taken: true))
+        }
         if s === player { onSound?(.pickup) }
         if s.remoteControlled { onNetEvent?(.pickup(soldier: UInt8(clamping: s.id))) }
         return true

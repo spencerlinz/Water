@@ -488,7 +488,7 @@ enum MechTest {
             check("picking up a grenade launcher swaps it for the rocket launcher, and keeps the rifle",
                   took && shooter.launcher == .grenadeLauncher && shooter.primary == .rifle && shooter.slot == 2
                   && r.loot.contains { !$0.taken && $0.type == .gun && $0.gun == .rocketLauncher && length($0.pos - spot) < 1.5 }
-                  && shooter.kit.ammo[AmmoType.rocket.rawValue] == Swift.min(AmmoType.rocket.carryMax, rockets + loaded),
+                  && shooter.kit.ammo[AmmoType.rocket.rawValue] == rockets + loaded,
                   "took \(took), launcher \(shooter.launcher.map { "\($0)" } ?? "-"), rockets \(rockets)+\(loaded) to \(shooter.kit.ammo[AmmoType.rocket.rawValue])")
             var st = shooter.netState(outfit: "rook")
             var w = ByteWriter(kind: .snapshot)

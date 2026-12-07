@@ -108,6 +108,10 @@ if let i = arguments.firstIndex(of: "--digital-shots"), i + 1 < arguments.count 
     DigitalShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--smoke-shots"), i + 1 < arguments.count {
+    SmokeShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--fal-shots"), i + 1 < arguments.count {
     FalShots.run(directory: arguments[i + 1])
     exit(0)
@@ -176,6 +180,9 @@ if arguments.contains("--zombie-test") {
 if arguments.contains("--revive-test") {
     exit(ReviveTest.run() ? 0 : 1)
 }
+if arguments.contains("--inventory-test") {
+    exit(InventoryTest.run() ? 0 : 1)
+}
 if arguments.contains("--royale-sim") {
     exit(RoyaleSim.run() ? 0 : 1)
 }
@@ -225,6 +232,12 @@ if let i = arguments.firstIndex(of: "--showcase"), i + 1 < arguments.count, let 
 if let i = arguments.firstIndex(of: "--hair-run"), i + 1 < arguments.count, let device = MTLCreateSystemDefaultDevice() {
     let view = GameView(frame: NSRect(x: 0, y: 0, width: 1600, height: 900), device: device)
     view.hairRunShots(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--inventory-shots"), i + 1 < arguments.count {
+    // `--icons <dir>`: a set of icons from elsewhere (a test set kept out of the game's assets).
+    let icons = arguments.firstIndex(of: "--icons").flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
+    InventoryShots.run(directory: arguments[i + 1], icons: icons)
     exit(0)
 }
 if let i = arguments.firstIndex(of: "--buy-shots"), i + 1 < arguments.count {
@@ -279,6 +292,9 @@ if arguments.contains("--aim-test") {
 }
 if arguments.contains("--feature-test") {
     exit(FeatureTest.run() ? 0 : 1)
+}
+if arguments.contains("--smoke-test") {
+    exit(SmokeTest.run() ? 0 : 1)
 }
 if arguments.contains("--decor-gallery") {
     DecorTools.gallery()

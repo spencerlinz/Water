@@ -67,7 +67,7 @@ extension BotMechTest {
             medic.mods = [GunMods(), GunMods(), GunMods()]
             medic.equip(.rifle, mag: WeaponDef.rifle.magazine, reserve: 0)
             let light = AmmoType.of(.rifle)
-            medic.kit.ammo[light.rawValue] = light.carryMax
+            medic.kit.bag.add(light.item, light.item.perSpace * 2)
             medic.grenades = 0
             medic.money = 0
             medic.drawT = 0

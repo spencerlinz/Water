@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 64
+    static let version: UInt8 = 66
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -36,6 +36,7 @@ struct ByteWriter {
     mutating func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
     mutating func i16(_ v: Int16) { u16(UInt16(bitPattern: v)) }
     mutating func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+    mutating func i32(_ v: Int32) { u32(UInt32(bitPattern: v)) }
     mutating func f32(_ v: Float) { u32(v.bitPattern) }
     mutating func vec(_ v: float3) {
         f32(v.x)
@@ -84,6 +85,7 @@ struct ByteReader {
         for (i, b) in s.enumerated() { v |= UInt32(b) << UInt32(8 * i) }
         return v
     }
+    mutating func i32() -> Int32 { Int32(bitPattern: u32()) }
     mutating func f32() -> Float { Float(bitPattern: u32()) }
     mutating func vec() -> float3 {
         let x = f32(), y = f32(), z = f32()
@@ -168,7 +170,7 @@ struct HelloPacket: Equatable {
 /// One frame of a player's input. Mirrors UserCmd, with the time it covers so the host can replay it exactly.
 struct NetCommand: Equatable {
     struct Buttons: OptionSet {
-        let rawValue: UInt16
+        let rawValue: UInt32
         static let jump = Buttons(rawValue: 1)
         static let crouch = Buttons(rawValue: 2)
         static let walk = Buttons(rawValue: 4)
@@ -190,6 +192,8 @@ struct NetCommand: Equatable {
         /// Flying SYLVARA's barrel roll (`MechSylvara.swift`), to the left or the right, pressed.
         static let rollLeft = Buttons(rawValue: 1 << 13)
         static let rollRight = Buttons(rawValue: 1 << 15)
+        /// A smoke grenade thrown at once (`Smoke.swift`).
+        static let smoke = Buttons(rawValue: 1 << 16)
     }
 
     var seq: UInt32 = 0
@@ -198,11 +202,13 @@ struct NetCommand: Equatable {
     var strafe: Int8 = 0
     var yaw: Float = 0
     var pitch: Float = 0
-    var buttons: UInt16 = 0
+    var buttons: UInt32 = 0
     var selectSlot: Int8 = -1
     var buy: UInt8 = 0
     /// Royale: a heal to start (`Consumable`), or -1.
     var heal: Int8 = -1
+    /// Royale: something done in the inventory screen (`InvAction.code`), or 0.
+    var inv: UInt32 = 0
     /// A ping, or taking one down (`Comms.swift`): one byte when there is none.
     var ping: PingRequest?
 
@@ -213,10 +219,11 @@ struct NetCommand: Equatable {
         w.i8(strafe)
         w.f32(yaw)
         w.f32(pitch)
-        w.u16(buttons)
+        w.u32(buttons)
         w.i8(selectSlot)
         w.u8(buy)
         w.i8(heal)
+        w.u32(inv)
         if let p = ping {
             w.u8(1)
             w.u8(p.kind.rawValue)
@@ -237,10 +244,11 @@ struct NetCommand: Equatable {
         strafe = r.i8()
         yaw = r.f32()
         pitch = r.f32()
-        buttons = r.u16()
+        buttons = r.u32()
         selectSlot = r.i8()
         buy = r.u8()
         heal = r.i8()
+        inv = r.u32()
         if r.u8() == 1 {
             let kind = r.u8(), pos = r.vec(), target = Int32(bitPattern: r.u32()), label = r.string()
             if let k = PingKind(rawValue: kind) { ping = PingRequest(kind: k, pos: pos, target: target, label: label) }
@@ -406,6 +414,8 @@ struct LootSyncPacket: Equatable {
         var pos: float3
         /// A gun's gunsmith work (`GunMods.packed`): a scope lying on its FAL.
         var mods: UInt16 = 0
+        /// The death box it lies in (`LootItem.box`), or -1.
+        var box: Int32 = -1
     }
 
     var matchId: UInt16 = 0
@@ -438,6 +448,7 @@ struct LootSyncPacket: Equatable {
             w.bool(it.taken)
             w.vec(it.pos)
             w.u16(it.mods)
+            w.i32(it.box)
         }
         w.u16(UInt16(clamping: wrecks.count))
         for c in wrecks.prefix(Int(UInt16.max)) { w.u32(c) }
@@ -456,8 +467,8 @@ struct LootSyncPacket: Equatable {
         let n = Int(r.u16())
         guard n <= 4096 else { return nil }
         for _ in 0..<n {
-            let index = r.u32(), type = r.u8(), gun = r.u8(), count = r.u16(), taken = r.bool(), pos = r.vec(), mods = r.u16()
-            items.append(Item(index: index, type: type, gun: gun, count: count, taken: taken, pos: pos, mods: mods))
+            let index = r.u32(), type = r.u8(), gun = r.u8(), count = r.u16(), taken = r.bool(), pos = r.vec(), mods = r.u16(), box = r.i32()
+            items.append(Item(index: index, type: type, gun: gun, count: count, taken: taken, pos: pos, mods: mods, box: box))
         }
         let w = Int(r.u16())
         guard w <= 4096 else { return nil }
@@ -522,8 +533,6 @@ struct SoldierState: Equatable {
     var drawT: Float = 0
     var plantT: Float = 0
     var defuseT: Float = 0
-    var grenades: UInt8 = 0
-    var flashbangs: UInt8 = 0
     var throwT: Float = 0
     /// How many times the main gun and the sidearm have been upgraded.
     /// What the gunsmith did to each gun (`GunMods.packed`).
@@ -545,8 +554,11 @@ struct SoldierState: Equatable {
     var mantleTime: Float = 0
     var mantleToY: Float = 0
     var eyeDrop: Float = 0
-    var ammo: [UInt16] = [0, 0, 0, 0]
-    var consumables: [UInt8] = [0, 0, 0, 0]
+    /// What they carry in the inventory's spaces (`Bag`), a stack a space: rounds, heals, grenades (in every mode), a
+    /// mobile station.
+    var bag: [BagStack] = []
+    /// The heal picked for the healing slot (2 bits) and the explosive for the explosive slot (3 bits, shifted 2).
+    var picks: UInt8 = 0
     var plate: UInt8 = 0
     var shield: Float = 0
     var using: Int8 = -1
@@ -583,8 +595,6 @@ struct SoldierState: Equatable {
     static let suitBoosting: UInt8 = 16
     /// Up against a mech's hull, held there by the hook.
     static let suitRiding: UInt8 = 32
-    /// Carrying a mobile buy station to plant, in a suit or not (`RoyaleKit.mobileStation`).
-    static let carriesStation: UInt8 = 64
     /// Zombie mode: one of the dead swiping (`ZombieMind.swinging`).
     static let zombieSwinging: UInt8 = 128
 
@@ -606,12 +616,12 @@ struct SoldierState: Equatable {
     static let flagBomb: UInt8 = 8
     static let flagHuman: UInt8 = 16
     static let flagNoSidearm: UInt8 = 32
-    /// A grenade in hand to throw with the trigger: a frag, or a flashbang.
+    /// A grenade in hand to throw with the trigger: a frag, or a flashbang; both together, a smoke.
     static let flagFragInHand: UInt8 = 64
     static let flagFlashInHand: UInt8 = 128
 
     func encodedSize(full: Bool) -> Int {
-        122 + Swift.min(tags.count, 255) + (suit & SoldierState.suitWorn != 0 ? 20 : 0) + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
+        110 + 2 * Swift.min(bag.count, Bag.spaces) + Swift.min(tags.count, 255) + (suit & SoldierState.suitWorn != 0 ? 20 : 0) + (full ? 5 + name.utf8.count + outfit.utf8.count + WeaponKind.allCases.count : 0)
     }
 
     /// Names and outfits never change mid-round, so they are only sent in `full` snapshots.
@@ -646,8 +656,6 @@ struct SoldierState: Equatable {
         w.f32(drawT)
         w.f32(plantT)
         w.f32(defuseT)
-        w.u8(grenades)
-        w.u8(flashbangs)
         w.f32(throwT)
         w.u16(mods0)
         w.u16(mods1)
@@ -660,8 +668,12 @@ struct SoldierState: Equatable {
         w.f32(mantleTime)
         w.f32(mantleToY)
         w.u8(UInt8(simd_clamp(eyeDrop, 0, 0.5) * 500))
-        for i in 0..<4 { w.u16(i < ammo.count ? ammo[i] : 0) }
-        for i in 0..<4 { w.u8(i < consumables.count ? consumables[i] : 0) }
+        w.u8(picks)
+        w.u8(UInt8(Swift.min(bag.count, Bag.spaces)))
+        for st in bag.prefix(Bag.spaces) {
+            w.u8(UInt8(st.item.rawValue))
+            w.u8(UInt8(clamping: st.count))
+        }
         w.u8(plate)
         w.u8(UInt8(simd_clamp(shield, 0, 255)))
         w.i8(using)
@@ -725,8 +737,6 @@ struct SoldierState: Equatable {
         drawT = r.f32()
         plantT = r.f32()
         defuseT = r.f32()
-        grenades = r.u8()
-        flashbangs = r.u8()
         throwT = r.f32()
         mods0 = r.u16()
         mods1 = r.u16()
@@ -739,8 +749,11 @@ struct SoldierState: Equatable {
         mantleTime = r.f32()
         mantleToY = r.f32()
         eyeDrop = Float(r.u8()) / 500
-        ammo = (0..<4).map { _ in r.u16() }
-        consumables = (0..<4).map { _ in r.u8() }
+        picks = r.u8()
+        for _ in 0..<Int(r.u8()) {
+            let item = r.u8(), count = r.u8()
+            if let i = BagItem(rawValue: Int(item)), count > 0 { bag.append(BagStack(item: i, count: Int(count))) }
+        }
         plate = r.u8()
         shield = Float(r.u8())
         using = r.i8()
@@ -785,8 +798,8 @@ enum NetEvent: Equatable {
     case roundEnd(winner: UInt8, banner: String, sub: String, matchOver: Bool, highlights: [RoundHighlight])
     case buy(soldier: UInt8)
     case pickup(soldier: UInt8)
-    case grenadeThrown(id: UInt16, owner: UInt8, pos: float3, vel: float3, flash: Bool)
-    case grenadeBlast(id: UInt16, pos: float3, flash: Bool)
+    case grenadeThrown(id: UInt16, owner: UInt8, pos: float3, vel: float3, kind: GrenadeKind)
+    case grenadeBlast(id: UInt16, pos: float3, kind: GrenadeKind)
     case money(soldier: UInt8, amount: UInt16, reason: UInt8)
     case respawn(soldier: UInt8)
     case areaTaken(area: UInt8, team: UInt8)
@@ -807,7 +820,7 @@ enum NetEvent: Equatable {
     /// Royale loot: an item's count changed (taken whole when `taken`), or a new one was put down. Both keep the
     /// client's list in step with the host's, index for index.
     case lootSet(index: UInt32, count: UInt16, taken: Bool)
-    case lootAdd(index: UInt32, type: UInt8, gun: UInt8, count: UInt16, pos: float3, mods: UInt16)
+    case lootAdd(index: UInt32, type: UInt8, gun: UInt8, count: UInt16, pos: float3, mods: UInt16, box: Int32)
     /// A jump, landing, slide and so on (`MoveSound`).
     case moveSound(soldier: UInt8, kind: UInt8)
     /// Royale: knocked down (not killed), and back on their feet.
@@ -890,10 +903,10 @@ enum NetEvent: Equatable {
             w.u8(14); w.u8(s)
         case let .pickup(s):
             w.u8(15); w.u8(s)
-        case let .grenadeThrown(id, owner, pos, vel, flash):
-            w.u8(16); w.u16(id); w.u8(owner); w.vec(pos); w.vec(vel); w.bool(flash)
-        case let .grenadeBlast(id, pos, flash):
-            w.u8(17); w.u16(id); w.vec(pos); w.bool(flash)
+        case let .grenadeThrown(id, owner, pos, vel, kind):
+            w.u8(16); w.u16(id); w.u8(owner); w.vec(pos); w.vec(vel); w.u8(kind.rawValue)
+        case let .grenadeBlast(id, pos, kind):
+            w.u8(17); w.u16(id); w.vec(pos); w.u8(kind.rawValue)
         case let .money(s, amount, reason):
             w.u8(18); w.u8(s); w.u16(amount); w.u8(reason)
         case let .respawn(s):
@@ -918,8 +931,8 @@ enum NetEvent: Equatable {
             w.u8(27); w.u8(s); w.u8(stars)
         case let .lootSet(i, count, taken):
             w.u8(28); w.u32(i); w.u16(count); w.bool(taken)
-        case let .lootAdd(i, type, gun, count, pos, mods):
-            w.u8(29); w.u32(i); w.u8(type); w.u8(gun); w.u16(count); w.vec(pos); w.u16(mods)
+        case let .lootAdd(i, type, gun, count, pos, mods, box):
+            w.u8(29); w.u32(i); w.u8(type); w.u8(gun); w.u16(count); w.vec(pos); w.u16(mods); w.i32(box)
         case let .moveSound(s, kind):
             w.u8(30); w.u8(s); w.u8(kind)
         case let .knock(k, v, weapon, headshot):
@@ -1010,11 +1023,11 @@ enum NetEvent: Equatable {
         case 14: self = .buy(soldier: r.u8())
         case 15: self = .pickup(soldier: r.u8())
         case 16:
-            let id = r.u16(), o = r.u8(), p = r.vec(), v = r.vec(), flash = r.bool()
-            self = .grenadeThrown(id: id, owner: o, pos: p, vel: v, flash: flash)
+            let id = r.u16(), o = r.u8(), p = r.vec(), v = r.vec(), kind = GrenadeKind(rawValue: r.u8()) ?? .frag
+            self = .grenadeThrown(id: id, owner: o, pos: p, vel: v, kind: kind)
         case 17:
-            let id = r.u16(), p = r.vec(), flash = r.bool()
-            self = .grenadeBlast(id: id, pos: p, flash: flash)
+            let id = r.u16(), p = r.vec(), kind = GrenadeKind(rawValue: r.u8()) ?? .frag
+            self = .grenadeBlast(id: id, pos: p, kind: kind)
         case 18:
             let s = r.u8(), a = r.u16(), why = r.u8()
             self = .money(soldier: s, amount: a, reason: why)
@@ -1042,8 +1055,8 @@ enum NetEvent: Equatable {
             let i = r.u32(), c = r.u16(), t = r.bool()
             self = .lootSet(index: i, count: c, taken: t)
         case 29:
-            let i = r.u32(), t = r.u8(), g = r.u8(), c = r.u16(), p = r.vec(), m = r.u16()
-            self = .lootAdd(index: i, type: t, gun: g, count: c, pos: p, mods: m)
+            let i = r.u32(), t = r.u8(), g = r.u8(), c = r.u16(), p = r.vec(), m = r.u16(), b = r.i32()
+            self = .lootAdd(index: i, type: t, gun: g, count: c, pos: p, mods: m, box: b)
         case 30: self = .moveSound(soldier: r.u8(), kind: r.u8())
         case 31:
             let k = r.i8(), v = r.u8(), wp = r.string(), h = r.bool()

@@ -119,7 +119,8 @@ final class UIBatch {
     let atlas: FontAtlas
     private(set) var vertices: [UIVertex] = []
     /// Stretches of `vertices` drawn from a picture instead of the font atlas, in order.
-    private(set) var imageRuns: [(start: Int, count: Int, texture: MTLTexture)] = []
+    /// `icon`: a picture in display colours (`ui_icon_fs`) rather than one rendered in linear colour (`ui_image_fs`).
+    private(set) var imageRuns: [(start: Int, count: Int, texture: MTLTexture, icon: Bool)] = []
     var size = float2(1600, 900)
     /// Fades everything drawn while it is set.
     var opacity: Float = 1
@@ -187,7 +188,14 @@ final class UIBatch {
                uv0: float2 = float2(0, 0), uv1: float2 = float2(1, 1)) {
         let start = vertices.count
         quad(float2(x, y), float2(x + w, y), float2(x + w, y + h), float2(x, y + h), color: tint, uv0: uv0, uv1: uv1)
-        imageRuns.append((start, vertices.count - start, texture))
+        imageRuns.append((start, vertices.count - start, texture, false))
+    }
+
+    /// A picture already in display colours, its colours multiplied by coverage (an icon, `Icons`), times `tint`.
+    func icon(_ texture: MTLTexture, _ x: Float, _ y: Float, _ w: Float, _ h: Float, tint: float4 = float4(1, 1, 1, 1)) {
+        let start = vertices.count
+        quad(float2(x, y), float2(x + w, y), float2(x + w, y + h), float2(x, y + h), color: tint, uv0: float2(0, 0), uv1: float2(1, 1))
+        imageRuns.append((start, vertices.count - start, texture, true))
     }
 
     /// Triangles cut from a picture, three corners at a time: each corner where it goes on the screen and the place in
@@ -200,7 +208,7 @@ final class UIBatch {
             let q = place(p)
             vertices.append(UIVertex(x: q.x, y: q.y, u: uv.x, v: uv.y, r: tint.x, g: tint.y, b: tint.z, a: a))
         }
-        imageRuns.append((start, vertices.count - start, texture))
+        imageRuns.append((start, vertices.count - start, texture, false))
     }
 
     func rect(_ x: Float, _ y: Float, _ w: Float, _ h: Float, _ color: float4) {

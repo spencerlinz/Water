@@ -34,8 +34,8 @@ extension Game {
         // Reloading the rocket launcher: one rocket from what is carried, when the time is up.
         if s.reloadT > 0 {
             s.reloadT -= dt
-            if s.reloadT <= 0 && role != .client && s.mag[s.slot] == 0 && s.kit.ammo[AmmoType.rocket.rawValue] > 0 {
-                s.kit.ammo[AmmoType.rocket.rawValue] -= 1
+            if s.reloadT <= 0 && role != .client && s.mag[s.slot] == 0 && s.kit.bag.count(.rockets) > 0 {
+                s.kit.bag.remove(.rockets, 1)
                 s.mag[s.slot] = 1
             }
             return

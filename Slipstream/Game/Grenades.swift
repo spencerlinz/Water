@@ -1,7 +1,35 @@
 import Foundation
 import simd
 
-/// A frag grenade in flight or lying on the ground. The host decides when it goes off. Clients fly their own copy
+/// What a thrown grenade is. The raw values are what a grenade taken in hand is (`Soldier.grenadeInHand`) and what the
+/// network carries.
+enum GrenadeKind: UInt8, CaseIterable {
+    /// Blows up and hurts whoever it reaches.
+    case frag = 1
+    /// Blinds and deafens, and hurts nobody.
+    case flash
+    /// Pops and pours out a cloud nobody sees through (`Smoke.swift`).
+    case smoke
+
+    var fuse: Float {
+        switch self {
+        case .frag: return Game.grenadeFuse
+        case .flash: return Game.flashFuse
+        case .smoke: return Game.smokeFuse
+        }
+    }
+
+    /// What the HUD calls one in hand.
+    var title: String {
+        switch self {
+        case .frag: return "FRAG GRENADE"
+        case .flash: return "FLASHBANG"
+        case .smoke: return "SMOKE GRENADE"
+        }
+    }
+}
+
+/// A grenade in flight or lying on the ground. The host decides when it goes off. Clients fly their own copy
 /// from the throw it told them about, purely to draw it, and remove it when told about the blast.
 struct ThrownGrenade {
     var id: UInt16
@@ -11,8 +39,24 @@ struct ThrownGrenade {
     var fuse: Float = Game.grenadeFuse
     var spin: Float = 0
     var resting = false
+    var kind = GrenadeKind.frag
     /// A flashbang: it blinds and deafens, and hurts nobody.
-    var flash = false
+    var flash: Bool { kind == .flash }
+
+    init(id: UInt16, owner: Int, pos: float3, vel: float3, fuse: Float = Game.grenadeFuse, spin: Float = 0, resting: Bool = false, kind: GrenadeKind = .frag) {
+        self.id = id
+        self.owner = owner
+        self.pos = pos
+        self.vel = vel
+        self.fuse = fuse
+        self.spin = spin
+        self.resting = resting
+        self.kind = kind
+    }
+
+    init(id: UInt16, owner: Int, pos: float3, vel: float3, fuse: Float = Game.grenadeFuse, spin: Float = 0, resting: Bool = false, flash: Bool) {
+        self.init(id: id, owner: owner, pos: pos, vel: vel, fuse: fuse, spin: spin, resting: resting, kind: flash ? .flash : .frag)
+    }
 }
 
 extension Game {
@@ -42,12 +86,19 @@ extension Game {
     /// The same fraction through armor as a rifle round.
     static let blastArmorPen: Float = 0.6
 
+    /// Which grenade a command throws at once, if any: the frag's button a frag, or with none left a flashbang, or a
+    /// smoke; the flashbang's button a flashbang, or with none a smoke; the smoke's button a smoke.
+    static func grenadeToThrow(_ s: Soldier, cmd: UserCmd) -> GrenadeKind? {
+        if cmd.smoke && s.smokes > 0 { return .smoke }
+        if cmd.flash { return s.flashbangs > 0 ? .flash : s.smokes > 0 ? .smoke : nil }
+        if cmd.grenade { return [GrenadeKind.frag, .flash, .smoke].first { s.carried($0) > 0 } }
+        return nil
+    }
+
     /// Runs the throw for one soldier. Returns true while their hands are busy with it.
     func updateThrow(_ s: Soldier, cmd: UserCmd, dt: Float) -> Bool {
-        // The flashbang has its own button, and the grenade button throws one when there is no frag left to throw.
-        let flash = (cmd.flash || (cmd.grenade && s.grenades == 0)) && s.flashbangs > 0
-        if (flash || (cmd.grenade && s.grenades > 0)) && s.throwT <= 0 && s.alive {
-            s.throwingFlash = flash
+        if let kind = Game.grenadeToThrow(s, cmd: cmd), s.throwT <= 0 && s.alive {
+            s.throwing = kind
             s.throwT = Game.throwTime
             s.reloadT = 0
             s.scoped = false
@@ -61,19 +112,24 @@ extension Game {
             if role != .client { launchGrenade(s) }
             // With none of that kind left the hands go back to the gun, which comes up a little quicker than drawing
             // it from scratch. With another, the next is in hand.
-            if s.grenadeInHand != 0, role != .client, (s.grenadeInHand == 1 ? s.grenades : s.flashbangs) == 0 { s.grenadeInHand = 0 }
+            if let held = GrenadeKind(rawValue: s.grenadeInHand), role != .client, s.carried(held) == 0 { s.grenadeInHand = 0 }
             s.drawT = s.weapon.drawTime * 0.6
         }
         return true
     }
 
     private func launchGrenade(_ s: Soldier) {
-        let flash = s.throwingFlash
-        s.throwingFlash = false
-        if flash {
+        let kind = s.throwing
+        s.throwing = .frag
+        switch kind {
+        case .flash:
             guard s.flashbangs > 0 else { return }
             s.flashbangs -= 1
-        } else {
+        case .smoke:
+            guard s.smokes > 0 else { return }
+            s.smokes -= 1
+            statsSmokes += 1
+        case .frag:
             guard s.grenades > 0 else { return }
             s.grenades -= 1
             statsGrenades += 1
@@ -85,32 +141,37 @@ extension Game {
         if !world.lineOfSight(s.eye, start) { start = s.eye }
         var vel = dir * Game.throwSpeed + s.vel * 0.4
         if let target = s.grenadeTarget {
-            vel = Game.lobVelocity(from: start, to: target)
+            vel = Game.lobVelocity(from: start, to: target, gentle: kind == .smoke)
             s.grenadeTarget = nil
         }
         nextGrenadeId &+= 1
-        thrownGrenades.append(ThrownGrenade(id: nextGrenadeId, owner: s.id, pos: start, vel: vel, fuse: flash ? Game.flashFuse : Game.grenadeFuse, flash: flash))
-        onNetEvent?(.grenadeThrown(id: nextGrenadeId, owner: UInt8(s.id), pos: start, vel: vel, flash: flash))
+        thrownGrenades.append(ThrownGrenade(id: nextGrenadeId, owner: s.id, pos: start, vel: vel, fuse: kind.fuse, kind: kind))
+        onNetEvent?(.grenadeThrown(id: nextGrenadeId, owner: UInt8(s.id), pos: start, vel: vel, kind: kind))
     }
 
     /// The launch velocity on the low arc that lands on `b`, or the longest throw there is if it's out of range.
-    static func lobVelocity(from a: float3, to b: float3) -> float3 {
+    /// `gentle`: no harder than it takes to land there on a high arc (a smoke a few steps off, which thrown flat and hard
+    /// would skid on another ten metres).
+    static func lobVelocity(from a: float3, to b: float3, gentle: Bool = false) -> float3 {
         let to = b - a
         let flat = float3(to.x, 0, to.z)
         let d = Swift.max(length(flat), 0.1)
-        let v = throwSpeed, g = grenadeGravity
+        let g = grenadeGravity
+        var v = throwSpeed
+        if gentle && d - to.y > 0.5 { v = Swift.min(throwSpeed, (g * d * d / (d - to.y)).squareRoot() * 1.05) }
         let disc = v * v * v * v - g * (g * d * d + 2 * to.y * v * v)
         let angle = disc >= 0 ? atan((v * v - sqrt(disc)) / (g * d)) : Float.pi / 4
         return flat / d * cos(angle) * v + float3(0, sin(angle) * v, 0)
     }
 
     /// Is the way out clear? A bot won't bounce one off the wall in front of its own face.
-    func canLob(_ s: Soldier, at target: float3) -> Bool {
-        let dir = normalize(Game.lobVelocity(from: s.eye, to: target))
+    func canLob(_ s: Soldier, at target: float3, gentle: Bool = false) -> Bool {
+        let dir = normalize(Game.lobVelocity(from: s.eye, to: target, gentle: gentle))
         return world.raycast(origin: s.eye, dir: dir, maxT: 4) == nil
     }
 
     func updateGrenades(dt: Float) {
+        updateSmokes(dt: dt)
         guard !thrownGrenades.isEmpty else { return }
         var expired: [ThrownGrenade] = []
         for i in thrownGrenades.indices {
@@ -177,7 +238,7 @@ extension Game {
     /// A flashbang goes off: everyone who can see it is blinded, whichever side they are on, the thrower included.
     private func flashBang(_ g: ThrownGrenade) {
         presentFlash(at: g.pos)
-        onNetEvent?(.grenadeBlast(id: g.id, pos: g.pos, flash: true))
+        onNetEvent?(.grenadeBlast(id: g.id, pos: g.pos, kind: .flash))
         if let owner = soldiers.first(where: { $0.id == g.owner }) { noiseEvents.append((g.pos, owner.team, 0)) }
         let from = g.pos + float3(0, 0.15, 0)
         for v in soldiers where v.alive {
@@ -216,9 +277,10 @@ extension Game {
     }
 
     private func detonate(_ g: ThrownGrenade) {
-        if g.flash { return flashBang(g) }
+        if g.kind == .flash { return flashBang(g) }
+        if g.kind == .smoke { return popSmoke(g) }
         presentGrenadeBlast(at: g.pos)
-        onNetEvent?(.grenadeBlast(id: g.id, pos: g.pos, flash: false))
+        onNetEvent?(.grenadeBlast(id: g.id, pos: g.pos, kind: .frag))
         // Against a wall, it blows a hole in it; by a car, it sets it off.
         blastDestruction(at: g.pos, wall: nil, kind: WallHole.frag, by: soldiers.first(where: { $0.id == g.owner }))
         guard let owner = soldiers.first(where: { $0.id == g.owner }) else { return }
@@ -290,6 +352,6 @@ extension Game {
 
     /// A live grenade close enough to worry the player, and with a clear path to them.
     func grenadeThreat(to s: Soldier) -> ThrownGrenade? {
-        thrownGrenades.first { !$0.flash && length($0.pos - s.chest) < Game.blastRadius * 0.7 && world.lineOfSight($0.pos + float3(0, 0.15, 0), s.chest) }
+        thrownGrenades.first { $0.kind == .frag && length($0.pos - s.chest) < Game.blastRadius * 0.7 && world.lineOfSight($0.pos + float3(0, 0.15, 0), s.chest) }
     }
 }

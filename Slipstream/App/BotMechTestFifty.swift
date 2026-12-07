@@ -50,11 +50,10 @@ extension BotMechTest {
         gunner.launcher = nil
         gunner.mods = [GunMods(), GunMods(), GunMods()]
         gunner.equip(.smg, mag: WeaponDef.smg.magazine, reserve: 0)
-        let light = AmmoType.light
-        gunner.kit.ammo[light.rawValue] = light.carryMax
+        gunner.kit.bag.add(.lightAmmo, BagItem.lightAmmo.perSpace * 2)
         gunner.kit.plate = 3
         gunner.kit.shield = gunner.kit.maxShield
-        for c in Consumable.allCases { gunner.kit.consumables[c.rawValue] = c.carryMax }
+        for c in Consumable.allCases { gunner.kit.bag.add(c.item, c.item.perSpace) }
         gunner.grenades = 3
         gunner.money = 0
         gunner.drawT = 0

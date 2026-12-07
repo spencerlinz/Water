@@ -265,6 +265,7 @@ final class NetHost {
                 for command in input.commands where command.seq > c.lastCommand {
                     c.lastCommand = command.seq
                     if command.buy != 0 { game.buy(Int(command.buy), for: s) }
+                    // (An inventory action rides the command: `Game.simulate` does it when the command is played.)
                     s.pendingCommands.append((UserCmd(command), Swift.min(Swift.max(command.dt, 0), 0.1), command.seq))
                 }
             }
@@ -522,7 +523,7 @@ final class NetHost {
                 let items = r.changedLoot.map { i -> LootSyncPacket.Item in
                     let it = r.loot[i]
                     return .init(index: UInt32(i), type: UInt8(it.type.rawValue), gun: UInt8(it.gun.rawValue), count: UInt16(clamping: it.count), taken: it.taken, pos: it.pos,
-                                 mods: it.mods.packed)
+                                 mods: it.mods.packed, box: Int32(clamping: it.box))
                 }
                 // And what has been destroyed: cars blown up, holes in walls.
                 let destroyed = game.destructionRecords
@@ -895,7 +896,8 @@ final class NetGameClient {
             let items = parts.flatMap(\.items).sorted { $0.index < $1.index }
             for it in items {
                 guard let type = LootType(rawValue: Int(it.type)) else { continue }
-                let item = LootItem(type: type, gun: WeaponKind(rawValue: Int(it.gun)) ?? .pistol, mods: GunMods(packed: it.mods), count: Int(it.count), pos: it.pos, taken: it.taken)
+                let item = LootItem(type: type, gun: WeaponKind(rawValue: Int(it.gun)) ?? .pistol, mods: GunMods(packed: it.mods), count: Int(it.count), pos: it.pos, taken: it.taken,
+                                    box: Int(it.box))
                 let i = Int(it.index)
                 if i < r.loot.count {
                     r.loot[i] = item
@@ -984,7 +986,7 @@ final class NetGameClient {
             }
         }
         let unsure = pending.contains {
-            $0.cmd.reload || $0.cmd.selectSlot != nil || $0.cmd.scopeToggle || $0.cmd.drop || $0.cmd.grenade || $0.cmd.flash
+            $0.cmd.reload || $0.cmd.selectSlot != nil || $0.cmd.scopeToggle || $0.cmd.drop || $0.cmd.grenade || $0.cmd.flash || $0.cmd.smoke
         }
         for (offset, st) in s.soldiers.enumerated() {
             let i = Int(s.firstSoldier) + offset
@@ -1139,6 +1141,7 @@ extension UserCmd {
         drop = b.contains(.drop)
         grenade = b.contains(.grenade)
         flash = b.contains(.flash)
+        smoke = b.contains(.smoke)
         grapple = b.contains(.grapple)
         melee = b.contains(.melee)
         katana = b.contains(.katana)
@@ -1146,6 +1149,7 @@ extension UserCmd {
         roll = b.contains(.rollRight) ? 1 : b.contains(.rollLeft) ? -1 : 0
         selectSlot = n.selectSlot >= 0 ? Int(n.selectSlot) : nil
         heal = n.heal >= 0 ? Int(n.heal) : nil
+        inv = n.inv != 0 ? InvAction(code: n.inv) : nil
         ping = n.ping
     }
 }
@@ -1171,6 +1175,7 @@ extension NetCommand {
         if c.drop { b.insert(.drop) }
         if c.grenade { b.insert(.grenade) }
         if c.flash { b.insert(.flash) }
+        if c.smoke { b.insert(.smoke) }
         if c.grapple { b.insert(.grapple) }
         if c.melee { b.insert(.melee) }
         if c.katana { b.insert(.katana) }
@@ -1180,6 +1185,7 @@ extension NetCommand {
         buttons = b.rawValue
         selectSlot = Int8(c.selectSlot ?? -1)
         heal = Int8(clamping: c.heal ?? -1)
+        inv = c.inv?.code ?? 0
         ping = c.ping
     }
 
@@ -1208,8 +1214,8 @@ extension Soldier {
         if hasBomb { f |= SoldierState.flagBomb }
         if isPlayer || remoteControlled { f |= SoldierState.flagHuman }
         if !hasSidearm { f |= SoldierState.flagNoSidearm }
-        if grenadeInHand == 1 { f |= SoldierState.flagFragInHand }
-        if grenadeInHand == 2 { f |= SoldierState.flagFlashInHand }
+        if grenadeInHand == 1 || grenadeInHand == 3 { f |= SoldierState.flagFragInHand }
+        if grenadeInHand == 2 || grenadeInHand == 3 { f |= SoldierState.flagFlashInHand }
         st.flags = f
         st.health = health
         st.armor = armor
@@ -1227,8 +1233,6 @@ extension Soldier {
         st.drawT = drawT
         st.plantT = plantT
         st.defuseT = defuseT
-        st.grenades = UInt8(clamping: grenades)
-        st.flashbangs = UInt8(clamping: flashbangs)
         st.mods0 = mods[0].packed
         st.mods1 = mods[1].packed
         st.launcher = launcher.map { Int8($0.rawValue) } ?? -1
@@ -1253,8 +1257,8 @@ extension Soldier {
         st.mantleTime = motion.mantleTime
         st.mantleToY = motion.mantleTo.y
         st.eyeDrop = motion.eyeDrop
-        st.ammo = kit.ammo.map { UInt16(clamping: $0) }
-        st.consumables = kit.consumables.map { UInt8(clamping: $0) }
+        st.bag = kit.bag.stacks
+        st.picks = UInt8(healPick.rawValue & 3) | UInt8(explosivePick.rawValue & 7) << 2
         st.plate = UInt8(clamping: kit.plate)
         st.shield = kit.shield
         st.using = Int8(kit.using?.rawValue ?? -1)
@@ -1279,7 +1283,6 @@ extension Soldier {
             st.suitShield = UInt8(clamping: Int(suitGuns.shield.rounded(.up)))
             st.suitBattery = UInt8(clamping: Int((suitGuns.battery * 255).rounded(.up)))
         }
-        if kit.mobileStation { st.suit |= SoldierState.carriesStation }
         if zombieMind.swinging { st.suit |= SoldierState.zombieSwinging }
         st.tags = kit.tags.map { UInt8(clamping: $0) }
         return st
@@ -1308,10 +1311,8 @@ extension Soldier {
         reserve = [Int(st.reserve0), Int(st.reserve1), 0]
         plantT = st.plantT
         defuseT = st.defuseT
-        grenades = Int(st.grenades)
-        flashbangs = Int(st.flashbangs)
         mods = [GunMods(packed: st.mods0), GunMods(packed: st.mods1), GunMods()]
-        let inHand: UInt8 = st.flags & SoldierState.flagFragInHand != 0 ? 1 : st.flags & SoldierState.flagFlashInHand != 0 ? 2 : 0
+        let inHand: UInt8 = (st.flags & SoldierState.flagFragInHand != 0 ? 1 : 0) | (st.flags & SoldierState.flagFlashInHand != 0 ? 2 : 0)
         if !isYou {
             onGround = st.flags & SoldierState.flagOnGround != 0
             vel = st.vel
@@ -1321,6 +1322,8 @@ extension Soldier {
             reloadT = st.reloadT
             drawT = st.drawT
             throwT = st.throwT
+            // What they are throwing, for the picture: the one in their hand (`Presenter.inHand`).
+            if throwT > 0, let k = GrenadeKind(rawValue: inHand) { throwing = k }
         } else if !keepWeaponState {
             slot = Int(st.slot)
             grenadeInHand = inHand
@@ -1332,8 +1335,16 @@ extension Soldier {
         // Royale: the kit is the host's, and so is how the others are moving. The player's own movement is
         // reconciled separately, from the whole of it.
         squad = Int(st.squad)
-        kit.ammo = st.ammo.map { Int($0) }
-        kit.consumables = st.consumables.map { Int($0) }
+        // The inventory is the host's (rounds without end stay as this Mac knows them: the map's own people, while they
+        // live; the host empties the kit of one who falls).
+        let endless = kit.bag.endless
+        kit.bag = Bag(stacks: st.bag)
+        kit.bag.endless = endless && alive
+        // The player's own picks are theirs: the host hears of them (`InvAction.pick`).
+        if !isYou {
+            healPick = Consumable(rawValue: Int(st.picks & 3)) ?? .patch
+            explosivePick = Explosive(rawValue: Int(st.picks >> 2) & 7) ?? .frag
+        }
         kit.plate = Int(st.plate)
         kit.shield = st.shield
         kit.using = st.using >= 0 ? Consumable(rawValue: Int(st.using)) : nil
@@ -1359,7 +1370,6 @@ extension Soldier {
         // The anti-mech suit: worn or not, its guns (the player's own as the host counts them, unless they have just
         // fired or reloaded and the host hasn't heard yet), and how the others' grapples and thrusters look.
         kit.suit = st.suit & SoldierState.suitWorn != 0
-        kit.mobileStation = st.suit & SoldierState.carriesStation != 0
         zombieMind.swinging = st.suit & SoldierState.zombieSwinging != 0
         if kit.suit {
             if !isYou || !keepWeaponState {
@@ -1711,10 +1721,17 @@ extension Game {
             banner = ""
         case .defused:
             onSound?(.defused)
-        case let .grenadeThrown(id, owner, pos, vel, flash):
-            thrownGrenades.append(ThrownGrenade(id: id, owner: Int(owner), pos: pos, vel: vel, fuse: flash ? Game.flashFuse : Game.grenadeFuse, flash: flash))
-        case let .grenadeBlast(id, pos, flash):
+        case let .grenadeThrown(id, owner, pos, vel, kind):
+            thrownGrenades.append(ThrownGrenade(id: id, owner: Int(owner), pos: pos, vel: vel, fuse: kind.fuse, kind: kind))
+        case let .grenadeBlast(id, pos, kind):
+            let flash = kind == .flash
+            // A smoke: the cloud grows from where the host says it popped, lying as the client's copy came to lie.
+            let thrown = thrownGrenades.first { $0.id == id }
             thrownGrenades.removeAll { $0.id == id }
+            if kind == .smoke {
+                presentSmoke(id: id, owner: thrown?.owner ?? -1, at: pos, spin: thrown?.spin ?? 0)
+                break
+            }
             // A sword's cut (a mech swinging one, close by) is heard as the blade striking, not a grenade.
             let sword = id == UInt16.max && !flash ? mechs.first { !$0.isAnvil && $0.swingT > 0.15
                 && length(float2($0.pos.x - pos.x, $0.pos.z - pos.z)) < Mech.swordReach + 4 } : nil
@@ -1823,6 +1840,7 @@ extension Game {
             shake = 1.3
         case .roundStart:
             thrownGrenades.removeAll()
+            clearSmokes()
             moneyToasts.removeAll()
             onSound?(.roundStart)
         case let .roundEnd(winner, text, sub, over, cards):
@@ -1868,9 +1886,9 @@ extension Game {
             guard let r = royale, Int(index) < r.loot.count else { return }
             r.loot[Int(index)].count = Int(count)
             r.loot[Int(index)].taken = taken
-        case let .lootAdd(index, type, gun, count, pos, mods):
+        case let .lootAdd(index, type, gun, count, pos, mods, box):
             guard let r = royale, let t = LootType(rawValue: Int(type)) else { return }
-            let item = LootItem(type: t, gun: WeaponKind(rawValue: Int(gun)) ?? .pistol, mods: GunMods(packed: mods), count: Int(count), pos: pos)
+            let item = LootItem(type: t, gun: WeaponKind(rawValue: Int(gun)) ?? .pistol, mods: GunMods(packed: mods), count: Int(count), pos: pos, box: Int(box))
             if Int(index) == r.loot.count {
                 r.addLoot(item)
             } else if Int(index) < r.loot.count {

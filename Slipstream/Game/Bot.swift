@@ -88,6 +88,8 @@ final class BotBrain {
     private var strafe: Float = 0
     private var strafeT: Float = 0
     private var grenadeT = randf(1, 5)
+    /// Until it thinks of a smoke again (`BotSmoke.swift`).
+    var smokeT: Float = 0
     /// In the suit: until the next rocket from the pistol, and the next grapple.
     var suitRocketT: Float = 0
     var suitGrappleT: Float = 0
@@ -280,6 +282,8 @@ final class BotBrain {
             }
         }
 
+        // A smoke to cover a revive or a way out (`BotSmoke.swift`).
+        smokeCover(game, cmd: &cmd, engaged: engaged, dt: dt)
         // Nothing matters more than getting away from a grenade it can see.
         if let away = grenadeEscape(game) { desiredMove = away }
 
@@ -703,7 +707,7 @@ final class BotBrain {
 
     /// Which way to run from the nearest grenade close enough to matter, once it has had a moment to notice it.
     private func grenadeEscape(_ game: Game) -> float2? {
-        for g in game.thrownGrenades where g.fuse < Game.grenadeFuse - 0.4 {
+        for g in game.thrownGrenades where g.kind != .smoke && g.fuse < Game.grenadeFuse - 0.4 {
             let from = me.pos - g.pos
             let flat = float2(from.x, from.z)
             let d = length(flat)

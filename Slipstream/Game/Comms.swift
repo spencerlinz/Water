@@ -390,9 +390,10 @@ extension Game {
             guard off < tol else { return }
             let score = off / tol - priority
             if let b = best, b.score <= score { return }
-            // In sight: nothing between, or the crosshair's ray stopped on the thing itself (a mech, a station).
+            // In sight: nothing between, or the crosshair's ray stopped on the thing itself (a mech, a station). Not
+            // through a smoke cloud (`Smoke.swift`): what is in it or behind it can't be pointed at.
             let onIt: Bool = hitPos.map { length($0 - point) < radius * 1.3 } ?? false
-            guard onIt || world.lineOfSight(eye, point) else { return }
+            guard onIt || world.lineOfSight(eye, point), world.smoke.isEmpty || !world.smoke.blocks(eye, point) else { return }
             best = (score, make())
         }
         for e in soldiers where e !== s && e.alive && !e.kit.aboard && e.mechID == nil && isEnemy(e, s) {

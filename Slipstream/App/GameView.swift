@@ -186,9 +186,6 @@ final class GameView: MTKView, MTKViewDelegate {
     /// `ControllerHolds.doubleTap`, its double tap fires instead (`InputCode.padDouble`).
     private var padClock: Float = 0
     private var padLastTap: [PadButton: Float] = [:]
-    /// Until the inventory has a screen: the heal the controller's heal button uses (`RoyaleConsumable` order, the
-    /// keyboard's 5 to 8).
-    private var selectedHeal = 0
     /// For rumble: the player's health last frame, and how long since the last shot's buzz.
     private var rumbleHealth: Float?
     private var padState = PadState()
@@ -210,6 +207,7 @@ final class GameView: MTKView, MTKViewDelegate {
     private var dropPressed = false
     private var grenadePressed = false
     private var flashPressed = false
+    private var smokePressed = false
     /// What the player has in hand and what they had before it, for the quick swap: 0 the main gun, 1 the sidearm,
     /// 2 a frag, 3 a flashbang, 4 the knife, 5 the launcher.
     private var heldNow = 1
@@ -261,6 +259,15 @@ final class GameView: MTKView, MTKViewDelegate {
     private var grapplePressed = false
     /// The ping key's taps, double taps and the wheel (`PingInput.swift`).
     private let pingInput = PingInput()
+    /// The explosive slot's button: a tap uses the one selected, held a wheel to choose from (`ExplosiveInput.swift`).
+    private let explosiveInput = ExplosiveInput()
+    /// The inventory, over the match (`InventoryScreen.swift`), and whether it was open last frame.
+    private lazy var inventoryScreen = InventoryScreen(game: game, hud: hud)
+    private var inventoryWasOpen = false
+    /// What was done in the inventory, waiting to go out with the commands, one each (`InvAction`).
+    private var invQueue: [InvAction] = []
+    /// The buy menu or the inventory is over the match: the pointer is free and the view holds still.
+    private var overlayOpen: Bool { hud.showBuy || inventoryScreen.isOpen }
     /// The knife key, for the next command.
     private var meleePressed = false
     private var katanaPressed = false
@@ -451,6 +458,10 @@ final class GameView: MTKView, MTKViewDelegate {
         // Where the camera is, for markers and name tags in the world, and the ping wheel (`HUDComms.swift`).
         hud.comms.camera = renderFrameData
         hud.comms.pingInput = pingInput
+        hud.explosiveInput = explosiveInput
+        inventoryScreen.send = { [unowned self] a in self.invQueue.append(a) }
+        inventoryScreen.useHeal = { [unowned self] c in self.healRequest = c.rawValue }
+        inventoryScreen.picked = { [unowned self] in self.sendPicks() }
         colorPixelFormat = .bgra8Unorm
         framebufferOnly = false
         depthStencilPixelFormat = .invalid
@@ -641,12 +652,15 @@ final class GameView: MTKView, MTKViewDelegate {
     private func handleEscape() {
         switch screen {
         case .playing:
-            if hud.showBuy {
+            if inventoryScreen.isOpen {
+                inventoryScreen.close()
+            } else if hud.showBuy {
                 hud.showBuy = false
             } else {
                 screen = .paused
                 setCapture(false)
                 pingInput.reset()
+                explosiveInput.reset()
             }
         case .paused:
             resume()
@@ -682,7 +696,25 @@ final class GameView: MTKView, MTKViewDelegate {
             openChat(key: code)
             return
         }
-        // The inventory has no screen of its own yet: it does what Buy does.
+        // The inventory: its screen in a battle royale; in a team match, what Buy does.
+        if action == .inventory && game.hasInventory {
+            if inventoryScreen.isOpen {
+                inventoryScreen.close()
+            } else if let p = game.player, p.alive, !p.kit.downed, !p.kit.aboard, game.mech(piloting: p) == nil, !game.matchOver {
+                hud.showBuy = false
+                explosiveInput.reset()
+                inventoryScreen.open()
+            }
+            return
+        }
+        if inventoryScreen.isOpen {
+            if action == .buy {
+                inventoryScreen.close()
+            } else {
+                inventoryScreen.key(Int(code), action: action)
+                return
+            }
+        }
         if action == .buy || action == .inventory {
             // Away from a station with a mobile one folded: Buy plants it (`Game.plantStation`).
             if !game.canBuy && !hud.showBuy && game.plantFromBuyKey() { return }
@@ -701,18 +733,26 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         if game.isRoyale, let n = [kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8].firstIndex(of: Int(code)) {
             healRequest = n
-            return
-        }
-        // The controller's heals: the selected one used, or the next one carried chosen.
-        if game.isRoyale && (action == .healUse || action == .healCycle) {
-            let carried = game.player.kit.consumables
-            if action == .healCycle || carried[selectedHeal] == 0 {
-                let order = (1...4).map { (selectedHeal + $0) % 4 }
-                if let next = order.first(where: { carried[$0] > 0 }) { selectedHeal = next }
+            // It goes in the healing slot as well.
+            if let c = Consumable(rawValue: n), let p = game.player, p.kit.bag.count(c.item) > 0, p.healPick != c {
+                p.healPick = c
+                sendPicks()
             }
-            if action == .healUse && carried[selectedHeal] > 0 { healRequest = selectedHeal }
             return
         }
+        // The healing slot: the heal in it used, or the next one carried put in it.
+        if action == .healUse || action == .healCycle {
+            guard game.hasInventory, let p = game.player, p.alive else { return }
+            if action == .healCycle {
+                p.healPick = p.nextHeal
+                sendPicks()
+            } else if p.kit.bag.count(p.heal.item) > 0 {
+                healRequest = p.heal.rawValue
+            }
+            return
+        }
+        // The explosive slot is read each frame, for its hold (`stepExplosive`).
+        if action == .explosive { return }
         // Flying SYLVARA: swap (Q, Y) and the knife (LB) roll it to the left, Use (E, RB) to the right. Up there there is
         // nothing to swap, cut or climb out of.
         if game.player.alive, let m = game.mech(piloting: game.player), m.isSylvara, m.aloft {
@@ -734,17 +774,14 @@ final class GameView: MTKView, MTKViewDelegate {
                 slotRequest = 0
             }
         case .launcher: slotRequest = 5
-        // The explosive slot: a frag in hand, then a flashbang, then the frag again.
-        case .explosive:
-            let p = game.player!
-            if p.grenadeInHand == 1 && p.flashbangs > 0 || p.grenades == 0 && p.flashbangs > 0 {
-                slotRequest = 3
-            } else if p.grenades > 0 {
-                slotRequest = 2
-            }
         case .sidearm: slotRequest = 1
-        case .fragSlot: slotRequest = 2
+        // The frag's key pressed with a frag already in hand, or none carried, takes a smoke: in a royale, where 5-8 are the
+        // heals, that is the key for it.
+        case .fragSlot:
+            let p = game.player!
+            slotRequest = p.smokes > 0 && (p.grenadeInHand == 1 || p.grenades == 0) ? 6 : 2
         case .flashSlot: slotRequest = 3
+        case .smokeSlot: slotRequest = 6
         case .knife: slotRequest = 4
         // In the anti-mech suit there is nothing to swap to: the key draws the katana, or puts it away.
         case .swap:
@@ -752,9 +789,30 @@ final class GameView: MTKView, MTKViewDelegate {
         case .scope:
             if game.player.alive { scopePressed = true } else if !presenter.falling { presenter.spectateNext(-1) }
         case .drop: dropPressed = true
-        case .grenade: grenadePressed = true
+        // Thrown at once: in a royale, the explosive selected if it's a flashbang or a smoke, else a frag.
+        case .grenade:
+            switch game.hasInventory ? game.player.explosive : nil {
+            case .flash?: flashPressed = true
+            case .smoke?: smokePressed = true
+            default: grenadePressed = true
+            }
         case .flash: flashPressed = true
-        case .use: usePressed = true
+        case .smoke: smokePressed = true
+        case .use:
+            // A death box: opened in the inventory, to take from.
+            if game.hasInventory, let p = game.player, p.alive, !p.kit.downed, let i = game.royaleUseTarget(p), game.royale?.loot[i].type == .box {
+                hud.showBuy = false
+                explosiveInput.reset()
+                inventoryScreen.open(box: i)
+                return
+            }
+            // At a buy station with nothing else to use: its shop (a controller has no Buy button of its own).
+            if game.hasInventory, let p = game.player, p.alive, !p.kit.downed, game.canBuy, game.royaleUseTarget(p) == nil,
+               game.reviveTarget(p) == nil, game.mechToBoard(p) == nil {
+                hud.showBuy = true
+                return
+            }
+            usePressed = true
         // Not while they are still falling: whoever dies shooting is still clicking.
         case .fire: if !game.player.alive && !presenter.falling { presenter.spectateNext() }
         case .spectateView:
@@ -1085,6 +1143,18 @@ final class GameView: MTKView, MTKViewDelegate {
                 moveFocus(dx: 0, dy: state.move.y > 0 ? -1 : 1)
             }
         }
+        // In the inventory the left stick moves round it, not the soldier.
+        if screen == .playing && inventoryScreen.isOpen {
+            if navCooldown == 0 && length(state.move) > 0.6 {
+                navCooldown = 0.22
+                if abs(state.move.x) > abs(state.move.y) {
+                    inventoryScreen.stick(dx: state.move.x > 0 ? 1 : -1, dy: 0)
+                } else {
+                    inventoryScreen.stick(dx: 0, dy: state.move.y > 0 ? -1 : 1)
+                }
+            }
+            padMove = .zero
+        }
     }
 
     private func padPressed(_ b: PadButton) {
@@ -1127,6 +1197,11 @@ final class GameView: MTKView, MTKViewDelegate {
             buyCenter.pad(b)
             return
         }
+        if inventoryScreen.isOpen {
+            held.remove(code)
+            inventoryScreen.pad(b, action: controls.action(for: code))
+            return
+        }
         // Tapped again soon after a tap: its double tap, if it has one, in place of a second tap or a hold.
         if controls.action(for: InputCode.padDouble(b)) != nil, let last = padLastTap[b], padClock - last <= ControllerHolds.doubleTap {
             held.remove(code)
@@ -1147,7 +1222,7 @@ final class GameView: MTKView, MTKViewDelegate {
 
     /// A button with a hold binding let go before the hold: its tap.
     private func padTapped(_ b: PadButton) {
-        guard !hud.showBuy, chatInput == nil else { return }
+        guard !hud.showBuy, !inventoryScreen.isOpen, chatInput == nil else { return }
         inputPressed(InputCode.pad(b))
         padLastTap[b] = padClock
         if b == .a && !game.player.alive && !presenter.falling { presenter.spectateNext() }
@@ -1402,7 +1477,7 @@ final class GameView: MTKView, MTKViewDelegate {
     private func stepPing(dt: Float) -> PingIntent? {
         let middle = InputCode.mouse(2)
         let middleFree = held.contains(middle) && controls.action(for: middle) == nil
-        let down = !hud.showBuy && game.player.alive && (isHeld(.ping) || middleFree)
+        let down = !overlayOpen && game.player.alive && (isHeld(.ping) || middleFree)
         let stick = float2(padLook.x, -padLook.y) * (900 * dt)
         let intent = pingInput.step(down: down, look: mouseDelta + stick, dt: dt)
         if pingInput.wheelOpen {
@@ -1412,9 +1487,59 @@ final class GameView: MTKView, MTKViewDelegate {
         return intent
     }
 
+    /// The explosive slot's button this frame: a tap uses the explosive selected, and the wheel, while up, takes the mouse
+    /// and the stick as the ping wheel does.
+    private func stepExplosive(dt: Float) {
+        let p = game.player!
+        let down = !overlayOpen && p.alive && !p.kit.downed && !p.kit.aboard && game.mech(piloting: p) == nil && isHeld(.explosive)
+        let stick = float2(padLook.x, -padLook.y) * (900 * dt)
+        let intent = explosiveInput.step(down: down, look: mouseDelta + stick, dt: dt)
+        if explosiveInput.wheelOpen {
+            mouseDelta = .zero
+            padLook = .zero
+        }
+        switch intent {
+        case .use?:
+            if let e = p.explosive { useExplosive(e) }
+        case let .pick(e)?:
+            guard p.carries(e) else { return }
+            if p.explosivePick != e {
+                p.explosivePick = e
+                sendPicks()
+            }
+            useExplosive(e)
+        case nil:
+            break
+        }
+    }
+
+    /// The explosive slot used: a grenade or a launcher taken in hand (or, already in hand, put away), the mobile station
+    /// planted.
+    private func useExplosive(_ e: Explosive) {
+        let p = game.player!
+        let back = p.swapTarget(before: heldBefore)
+        switch e {
+        case .frag: slotRequest = p.grenadeInHand == 1 ? back : 2
+        case .flash: slotRequest = p.grenadeInHand == 2 ? back : 3
+        // A smoke in hand (`Smoke.swift`).
+        case .smoke: slotRequest = p.grenadeInHand == 3 ? back : 6
+        case .rocketLauncher, .grenadeLauncher: slotRequest = p.holding == 5 ? back : 5
+        case .station:
+            if !game.plantFromBuyKey() { hud.notice("FIND LEVEL OPEN GROUND TO PLANT THE MOBILE STATION") }
+        }
+    }
+
+    /// The heal and explosive picked go to the host, for its bots and for whoever watches (`InvAction.pick`).
+    private func sendPicks() {
+        guard let p = game.player else { return }
+        invQueue.removeAll { if case .pick = $0 { return true } else { return false } }
+        invQueue.append(.pick(heal: p.healPick.rawValue, explosive: p.explosivePick.rawValue))
+    }
+
     private func playerCmd(dt: Float) -> UserCmd {
         let p = game.player!
         let pingIntent = stepPing(dt: dt)
+        stepExplosive(dt: dt)
         var cmd = UserCmd()
         // Aimed, through any sight or scope, the ADS sensitivity takes over from the hip's; and the turn is slowed by
         // just as much as the view is brought in, so the picture moves at the same speed through a 6x scope as at the
@@ -1425,8 +1550,8 @@ final class GameView: MTKView, MTKViewDelegate {
         let scale = lerp(sensitivity, mouseAdsSensitivity, aimed) * zoom
         var yaw = p.yaw
         var pitch = p.pitch
-        let firing = isHeld(.fire) && !hud.showBuy
-        if !hud.showBuy {
+        let firing = isHeld(.fire) && !overlayOpen
+        if !overlayOpen {
             yaw = wrapAngle(yaw - mouseDelta.x * scale)
             pitch = pitch - mouseDelta.y * scale
 
@@ -1505,8 +1630,11 @@ final class GameView: MTKView, MTKViewDelegate {
         grenadePressed = false
         cmd.flash = flashPressed
         flashPressed = false
+        cmd.smoke = smokePressed
+        smokePressed = false
         cmd.heal = healRequest
         healRequest = nil
+        cmd.inv = invQueue.isEmpty ? nil : invQueue.removeFirst()
         cmd.grapple = grapplePressed
         grapplePressed = false
         // What the crosshair is on, seen from where the camera is (over the shoulder, in the suit).
@@ -1759,9 +1887,16 @@ final class GameView: MTKView, MTKViewDelegate {
         let sizePx = offscreenSize ?? view.drawableSize
         if sizePx.height > 0 { presenter.lineUpAspect = Float(sizePx.width / sizePx.height) }
 
-        // The buy center frees the pointer to be used while it's open.
+        // The buy center and the inventory free the pointer to be used while one is open.
+        inventoryScreen.update(dt: dt)
+        let inventoryOpen = screen == .playing && inventoryScreen.isOpen
+        hud.inventoryOpen = inventoryOpen
+        if inventoryOpen != inventoryWasOpen {
+            inventoryWasOpen = inventoryOpen
+            if inventoryOpen { setCapture(false) } else if screen == .playing && !hud.showBuy { setCapture(true) }
+        }
         if let opened = buyCenter.sync(open: screen == .playing && hud.showBuy, dt: dt) {
-            if opened { setCapture(false) } else if screen == .playing { setCapture(true) }
+            if opened { setCapture(false) } else if screen == .playing && !inventoryScreen.isOpen { setCapture(true) }
         }
         // The locker's gun, drawn by itself: the one being looked at, or the one just out of a pack.
         if screen == .locker {
@@ -1813,6 +1948,13 @@ final class GameView: MTKView, MTKViewDelegate {
         } else {
             audio.setWater(babble: nil, roar: nil, dt: dt)
         }
+        // Smoke grenades' canisters hissing (`Smoke.swift`): the loudest near the eye.
+        if screen == .playing || screen == .paused {
+            audio.setSmokeHiss(game.smokes.filter { $0.hiss > 0.01 }.max { $0.hiss / (1 + length($0.origin - f.eye)) < $1.hiss / (1 + length($1.origin - f.eye)) }
+                .map { ($0.origin + float3(0, 0.1, 0), $0.hiss) }, dt: dt)
+        } else {
+            audio.setSmokeHiss(nil, dt: dt)
+        }
         // A zombie night: the wind and crickets, the lodge's fire, the drone while a wave is on (`ZombieAudio.swift`).
         let zombieNight = (screen == .playing || screen == .paused) && game.zombieMode && game.royale?.zombies != nil
         audio.setZombieNight(on: zombieNight, fire: zombieNight ? game.zombieFirePosition : nil,
@@ -1861,6 +2003,10 @@ final class GameView: MTKView, MTKViewDelegate {
             buyCenter.usingController = usingController
             buyCenter.activate = buyCenter.activate || padActivate
             buyCenter.draw(ui)
+            inventoryScreen.mouse = mouseUI * ui.size
+            inventoryScreen.clicked = clicked
+            inventoryScreen.usingController = usingController
+            inventoryScreen.draw(ui)
             if sensitivityToast > 0 {
                 sensitivityToast -= dt
                 ui.text(String(format: "Mouse sensitivity %.1f", sensitivity * 1000), ui.size.x * 0.5, ui.size.y * 0.72, size: 22,

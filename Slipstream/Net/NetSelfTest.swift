@@ -37,7 +37,9 @@ enum NetSelfTest {
             s.mag1 = 12
             s.reserve0 = 90
             s.reserve1 = 48
-            s.flashbangs = UInt8(i % 3)
+            // A full inventory on some, an empty one on others (`Bag`).
+            s.bag = (0..<(i % 2 == 0 ? Bag.spaces : i % 3)).map { BagStack(item: BagItem.allCases[$0 % BagItem.allCases.count], count: 1 + $0 % 4) }
+            s.picks = UInt8(i % 4) | UInt8(i % 6) << 2
             s.reloadT = 0.5
             return s
         }
@@ -56,8 +58,9 @@ enum NetSelfTest {
                 RoundHighlight(kind: .worstKD, soldier: 9, kills: 2, damage: 310, headshots: 0, deaths: 11),
             ]),
             .buy(soldier: 7), .pickup(soldier: 8), .money(soldier: 9, amount: 3250, reason: MoneyReason.roundWon.rawValue),
-            .grenadeThrown(id: 300, owner: 4, pos: float3(1, 2, 3), vel: float3(4, 5, 6), flash: false), .grenadeBlast(id: 300, pos: float3(7, 8, 9), flash: false),
-            .grenadeThrown(id: 301, owner: 5, pos: float3(1, 2, 3), vel: float3(4, 5, 6), flash: true), .grenadeBlast(id: 301, pos: float3(7, 8, 9), flash: true),
+            .grenadeThrown(id: 300, owner: 4, pos: float3(1, 2, 3), vel: float3(4, 5, 6), kind: .frag), .grenadeBlast(id: 300, pos: float3(7, 8, 9), kind: .frag),
+            .grenadeThrown(id: 301, owner: 5, pos: float3(1, 2, 3), vel: float3(4, 5, 6), kind: .flash), .grenadeBlast(id: 301, pos: float3(7, 8, 9), kind: .flash),
+            .grenadeThrown(id: 302, owner: 6, pos: float3(1, 2, 3), vel: float3(4, 5, 6), kind: .smoke), .grenadeBlast(id: 302, pos: float3(7, 8, 9), kind: .smoke),
             .blinded(soldier: 6, tenths: 47), .flashEarned(soldier: 2), .underdog(team: 1), .topReached(soldier: 3, stars: 2),
             .career(soldier: 3, reason: CareerReason.capture.rawValue),
             // Territory: what a player has earned and chosen, every class's level and the work on all seven class guns.
@@ -116,7 +119,7 @@ enum NetSelfTest {
             c.strafe = -1
             c.yaw = 2
             c.pitch = -0.25
-            c.buttons = NetCommand.Buttons([.fire, .jump]).rawValue
+            c.buttons = NetCommand.Buttons([.fire, .jump, .smoke]).rawValue
             c.selectSlot = 1
             c.buy = 3
             input.commands = [c, c]

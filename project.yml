@@ -31,6 +31,8 @@ targets:
         buildPhase: resources
       - path: Shaders/Water.msl
         buildPhase: resources
+      - path: Shaders/Smoke.msl
+        buildPhase: resources
       - path: Assets
         type: folder
         buildPhase: resources

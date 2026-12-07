@@ -17,12 +17,16 @@ enum GameAction: String, CaseIterable, Codable {
     /// The rocket or grenade launcher, carried as well as the main gun and the sidearm (`Launchers.swift`). On a
     /// controller, holding Y.
     case launcher
-    /// The inventory (a battle royale's and zombie mode's). Until it has a screen of its own it does what Buy does:
-    /// the shop at a station, the mobile station planted, the buy menu or class list in a team match.
+    /// A smoke grenade taken in hand, and one thrown at once (`Smoke.swift`). The flashbang's key throws one too when
+    /// there is no flashbang, and the frag's when there is neither.
+    case smokeSlot, smoke
+    /// The inventory (a battle royale's, Mech Royale's and zombie mode's: `InventoryScreen`). In a team match it does
+    /// what Buy does.
     case inventory
     /// The selected heal used, and the next heal chosen (a royale's and zombie mode's).
     case healUse, healCycle
-    /// The explosive slot: a tap takes it in hand (frag, then flashbang); held, a wheel to choose from.
+    /// The explosive slot: a tap uses the one selected (frag, flashbang or smoke); held, a wheel to choose from
+    /// (`ExplosiveInput`).
     case explosive
 
     var title: String {
@@ -40,12 +44,14 @@ enum GameAction: String, CaseIterable, Codable {
         case .use: return "Plant, defuse, pick up"
         case .drop: return "Drop weapon"
         case .grenade: return "Throw a frag at once"
-        case .flash: return "Throw a flashbang at once"
+        case .flash: return "Throw a flashbang (or smoke) at once"
+        case .smoke: return "Throw a smoke at once"
         case .swap: return "Swap to what you held last"
         case .primary: return "Main gun"
         case .sidearm: return "Sidearm"
         case .fragSlot: return "Frag grenade in hand"
         case .flashSlot: return "Flashbang in hand"
+        case .smokeSlot: return "Smoke grenade in hand"
         case .buy: return "Buy menu"
         case .scores: return "Scoreboard"
         case .spectateView: return "Change spectate view"
@@ -253,6 +259,9 @@ struct ControlSettings: Codable, Equatable {
         "melee": kVK_ANSI_V,
         // The launcher: every number key is something already (5 to 8 the heals in a royale).
         "launcher": kVK_ANSI_H,
+        // A smoke in hand on 6 (a heal in a royale: there 4 pressed again takes it, or X throws one at once), and thrown at
+        // once on a mouse's side button.
+        "smokeSlot": kVK_ANSI_6, "smoke": InputCode.mouse(3),
         // The inventory's: I, and a heal used, the next heal and the explosive on keys nothing else has.
         "inventory": kVK_ANSI_I, "healUse": kVK_ANSI_K, "healCycle": kVK_ANSI_L, "explosive": kVK_ANSI_J,
     ]

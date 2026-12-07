@@ -526,10 +526,14 @@ struct UserCmd {
     var selectSlot: Int? = nil
     var drop = false
     var grenade = false
-    /// Throw a flashbang. The grenade button throws one too, once there is no frag left to throw.
+    /// Throw a flashbang, or with none a smoke. The grenade button throws one too, once there is no frag left to throw.
     var flash = false
+    /// Throw a smoke grenade (`Smoke.swift`).
+    var smoke = false
     /// Royale: start using a heal (a `Consumable` raw value).
     var heal: Int? = nil
+    /// Royale: something done in the inventory screen, or a slot's pick changed (`Inventory.swift`). The host does it.
+    var inv: InvAction? = nil
     /// In the anti-mech suit: fire the grapple, or let go of it (the swap key, pressed). See `SuitMovement.swift`.
     var grapple = false
     /// A ping, or taking one down (`Comms.swift`).
@@ -706,12 +710,31 @@ final class Soldier {
     /// Seconds since they died, and whether a wave of the returning dead went without them: see `Game.deathWatch`.
     var deadFor: Float = 0
     var missedWave = false
-    var grenades = 0
-    /// A grenade taken in hand to throw with the trigger, like a gun: 0 none, 1 a frag, 2 a flashbang.
+    /// Frag grenades carried: in the inventory's spaces (`Inventory.swift`), in every mode.
+    var grenades: Int {
+        get { kit.bag.count(.frag) }
+        set { kit.bag.set(.frag, newValue) }
+    }
+    /// A grenade taken in hand to throw with the trigger, like a gun: 0 none, else its `GrenadeKind` (1 a frag, 2 a
+    /// flashbang, 3 a smoke).
     var grenadeInHand: UInt8 = 0
-    /// Flashbangs carried, and whether the grenade leaving the hand just now is one.
-    var flashbangs = 0
-    var throwingFlash = false
+    /// Flashbangs carried, likewise, and whether the grenade leaving the hand just now is one.
+    var flashbangs: Int {
+        get { kit.bag.count(.flash) }
+        set { kit.bag.set(.flash, newValue) }
+    }
+    var throwingFlash: Bool { throwing == .flash }
+    /// Smoke grenades carried, likewise (`Smoke.swift`).
+    var smokes: Int {
+        get { kit.bag.count(.smoke) }
+        set { kit.bag.set(.smoke, newValue) }
+    }
+    /// What the grenade leaving the hand just now is.
+    var throwing = GrenadeKind.frag
+    /// Royale: the heal picked for the healing slot and the explosive for the explosive slot (`Inventory.swift`): what
+    /// the heal key uses and the explosive key throws, takes in hand or plants. Each falls back to another they carry.
+    var healPick = Consumable.patch
+    var explosivePick = Explosive.frag
     /// Seconds of blindness and of deafness left, from a flashbang.
     var blind: Float = 0
     var deaf: Float = 0
@@ -848,11 +871,20 @@ final class Soldier {
 
     /// What is in the hand right now, which for the moment of a throw isn't either weapon.
     var heldWeapon: WeaponDef { throwT > 0 || grenadeInHand != 0 ? WeaponDef.frag : weapon }
-    /// Whether the grenade in their hand, held or being thrown, is a flashbang.
-    var flashInHand: Bool { grenadeInHand == 2 || (throwT > 0 && throwingFlash) }
+    /// Whether the grenade in their hand, held or being thrown, is a flashbang; a smoke.
+    var flashInHand: Bool { grenadeInHand == 2 || (throwT > 0 && throwing == .flash) }
+    var smokeInHand: Bool { grenadeInHand == 3 || (throwT > 0 && throwing == .smoke) }
+    /// How many of a kind of grenade they carry.
+    func carried(_ kind: GrenadeKind) -> Int {
+        switch kind {
+        case .frag: return grenades
+        case .flash: return flashbangs
+        case .smoke: return smokes
+        }
+    }
     /// What is in their hands, as the number keys count it: 0 the main gun, 1 the sidearm, 2 a frag, 3 a flashbang, 4 the
-    /// knife (taken in hand, or all there is), 5 the launcher.
-    var holding: Int { grenadeInHand != 0 ? Int(grenadeInHand) + 1 : holdingKnife || knifeOnly ? 4 : slot == 2 ? 5 : slot }
+    /// knife (taken in hand, or all there is), 5 the launcher, 6 a smoke.
+    var holding: Int { grenadeInHand == 3 ? 6 : grenadeInHand != 0 ? Int(grenadeInHand) + 1 : holdingKnife || knifeOnly ? 4 : slot == 2 ? 5 : slot }
     /// The knife taken in hand on its own key, the guns put away (`Knife.swift`).
     var holdingKnife = false
 
@@ -865,6 +897,7 @@ final class Soldier {
         case 1: have = hasSidearm
         case 2: have = grenades > 0
         case 3: have = flashbangs > 0
+        case 6: have = smokes > 0
         case 5: have = hasLauncher
         default: have = !kit.suit
         }
@@ -941,6 +974,7 @@ final class Soldier {
             armor = 0
             grenades = 0
             flashbangs = 0
+            smokes = 0
         }
         blind = 0
         deaf = 0

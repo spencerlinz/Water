@@ -935,11 +935,14 @@ fragment float4 composite_fs(SkyOut in [[stage_in]],
                              texture2d<float> ao [[texture(1)]],
                              texture2d<float> bloom [[texture(2)]],
                              texture2d<float> sightMask [[texture(3)]],
-                             depth2d<float> depth [[texture(4)]]) {
+                             depth2d<float> depth [[texture(4)]],
+                             texture2d<float> smokeCover [[texture(5)]]) {
     float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
     float3 c = scene.sample(linearClamp, uv).rgb;
     float occ = ao.sample(linearClamp, uv).r;
-    c *= mix(1.0, occ, post.aoStrength);
+    // The occlusion is the solid scene's: none of it on smoke in front of it (Shaders/Smoke.msl).
+    float smoke = smokeCover.sample(linearClamp, uv).r;
+    c *= mix(1.0, occ, post.aoStrength * (1.0 - smoke));
     c += bloom.sample(linearClamp, uv).rgb * post.bloomStrength;
     c *= post.exposure;
     c = aces(c);
@@ -1016,6 +1019,13 @@ fragment float4 ui_image_fs(UIOut in [[stage_in]], texture2d<float> image [[text
     if (c.a <= 0.001) return float4(0.0);
     float3 rgb = pow(aces(c.rgb / c.a), float3(1.0 / 2.2)) * in.color.rgb;
     return float4(rgb, 1.0) * saturate(c.a) * in.color.a;
+}
+
+// An icon (`Icons`): display colours already multiplied by coverage, times the tint (a mask is white, so it takes the
+// tint's colour).
+fragment float4 ui_icon_fs(UIOut in [[stage_in]], texture2d<float> image [[texture(0)]]) {
+    float4 c = image.sample(linearClamp, in.uv);
+    return float4(c.rgb * in.color.rgb, c.a) * in.color.a;
 }
 
 // ============================================================ streamed world (the big map)

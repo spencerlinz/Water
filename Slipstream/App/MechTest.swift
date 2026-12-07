@@ -121,7 +121,7 @@ enum MechTest {
               dropped.contains { $0.type == .cash && $0.count == carried } && dropped.contains { $0.type == .gun } && r.squadsLeft == squadsBefore,
               "\(dropped.map { $0.type.name })")
 
-        // Cash walked over is money.
+        // Cash: walked over, it stays down (people pick up with Use); taken, it is money.
         if let i = r.loot.indices.first(where: { r.loot[$0].type == .cash && !r.loot[$0].taken }) {
             me.alive = true
             me.health = 100
@@ -130,7 +130,10 @@ enum MechTest {
             let amount = r.loot[i].count
             put(me, r.loot[i].pos)
             step(0.2)
-            check("walking over cash puts it in your money", me.money == money + amount && r.loot[i].taken, "$\(money) to $\(me.money), stack $\(amount)")
+            let walked = me.money == money && !r.loot[i].taken
+            game.takeLoot(i, by: me, swapping: true)
+            check("cash walked over stays down, and picked up is money", walked && me.money == money + amount && r.loot[i].taken,
+                  "$\(money) to $\(me.money), stack $\(amount)")
         }
 
         // Buying a mech.

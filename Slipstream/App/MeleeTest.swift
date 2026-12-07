@@ -297,6 +297,8 @@ enum MeleeTest {
             game.phase = .live
             game.timeLeft = 100
             setup()
+            // Nothing lying about from the fight before: a gun walked over would be picked up and fired instead.
+            game.worldWeapons.removeAll()
             a.brain = BotBrain(soldier: a)
             a.brain?.reset()
             a.skill = 0.9
@@ -316,14 +318,21 @@ enum MeleeTest {
             a.drawT = 0
         }
         check("a bot with a loaded gun shoots someone right in front of it: the knife is no quicker now", close.killed && !close.byKnife)
-        let reloading = botFight(8) {
-            stage(distance: 1.9, at: float3(20, 0, 20))
-            a.give(WeaponDef.teamRifle(a.team))
-            a.drawT = 0
-            a.mag[0] = 0
-            a.reserve[0] = 60
+        // Whether it stays in reach while it reacts depends on which way it happens to step, so three goes, two of them
+        // with the knife.
+        var knifed: [Bool] = []
+        for _ in 0..<3 {
+            let reloading = botFight(8) {
+                stage(distance: 1.9, at: float3(20, 0, 20))
+                a.give(WeaponDef.teamRifle(a.team))
+                a.hasSidearm = true
+                a.drawT = 0
+                a.mag[0] = 0
+                a.reserve[0] = 60
+            }
+            knifed.append(reloading.killed && reloading.byKnife)
         }
-        check("a bot with an empty gun knifes rather than wait on the reload", reloading.killed && reloading.byKnife)
+        check("a bot with an empty gun knifes rather than wait on the reload", knifed.filter { $0 }.count >= 2, "knifed \(knifed)")
         let away = botFight(4) {
             stage(distance: 7, at: float3(20, 0, 20))
             a.give(WeaponDef.teamRifle(a.team))

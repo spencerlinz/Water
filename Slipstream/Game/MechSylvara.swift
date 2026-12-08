@@ -71,6 +71,10 @@ extension Mech {
     static let sniperDamage: Float = 1000
     static let sniperVsMech: Float = 2200
     static let sniperName = "SYLVARA rifle"
+    /// It burns through this many walls on its way (a wall, a floor, a car's door), each up to `sniperPierce` thick, and
+    /// lands on what is after them; not through the ground, nor anything thicker.
+    static let sniperWalls = 3
+    static let sniperPierce: Float = 1.6
     /// The view through the rifle's scope (the sights key): this many times closer.
     static let sylvaraZoom: Float = 4
 
@@ -333,13 +337,28 @@ extension Game {
         m.laserEnd = m.chargeT > 0 && m.landed ? sylvaraTrace(m, pose(of: m)).point : nil
     }
 
-    /// Where a shot from it would land now: from the muzzle toward where its pilot aims (`mechAim`), the first wall,
-    /// enemy on foot or other squad's mech in the way. What the laser shows, and where the shot goes.
-    func sylvaraTrace(_ m: Mech, _ p: Mech.Pose) -> (point: float3, dir: float3, wall: RayHit?) {
+    /// Where a shot from it would land now: from the muzzle toward where its pilot aims (`mechAim`), through up to
+    /// `Mech.sniperWalls` walls, to the next wall, enemy on foot or other squad's mech in the way. What the laser shows,
+    /// and where the shot goes; `pierced` are where it went into the walls it burnt through (`t` from the muzzle).
+    func sylvaraTrace(_ m: Mech, _ p: Mech.Pose) -> (point: float3, dir: float3, wall: RayHit?, pierced: [RayHit]) {
         let muzzle = m.gunMuzzle(p)
         let shooter = m.pilot.flatMap(soldier)
         let dir = normalize(mechAim(m) - muzzle + float3(0, 1e-4, 0))
-        let wall = world.shotCast(origin: muzzle, dir: dir, maxT: Mech.sniperRange)
+        var pierced: [RayHit] = []
+        var wall: RayHit?
+        var along: Float = 0
+        while along < Mech.sniperRange {
+            let from = muzzle + dir * along
+            guard let h = world.shotCast(origin: from, dir: dir, maxT: Mech.sniperRange - along) else { break }
+            let hit = RayHit(t: along + h.t, position: h.position, normal: h.normal, isMetal: h.isMetal, fence: h.fence)
+            guard pierced.count < Mech.sniperWalls, !h.fence, let through = sylvaraThrough(at: h.position, dir: dir) else {
+                wall = hit
+                break
+            }
+            // A sliver of trim or a sign is burnt through on the way, not counted.
+            if through > 0.08 { pierced.append(hit) }
+            along = hit.t + through + 0.03
+        }
         var best = wall?.t ?? Mech.sniperRange
         var struck = wall
         for t in soldiers where t.alive && t.mechID == nil && !t.kit.aboard && (shooter.map({ isEnemy(t, $0) }) ?? true) {
@@ -354,16 +373,44 @@ extension Game {
                 struck = nil
             }
         }
-        return (muzzle + dir * best, dir, struck)
+        return (muzzle + dir * best, dir, struck, pierced.filter { $0.t < best })
     }
 
-    /// The shot: down the laser to where it falls, and the blast there. On the host.
+    /// How far a shot going `dir` goes through what it struck at `p` before it is out the other side: the first point
+    /// past it outside everything solid. Nil for the ground, and for anything thicker than it burns through.
+    func sylvaraThrough(at p: float3, dir: float3) -> Float? {
+        if let g = world.terrain?.raycast(origin: p - dir * 0.15, dir: dir, maxT: 0.3), g.t < 0.25 { return nil }
+        let step: Float = 0.04
+        var t: Float = step
+        while t <= Mech.sniperPierce {
+            let q = p + dir * t
+            if !world.overlaps(AABB(min: q - 0.012, max: q + 0.012)) {
+                // Out of the collision; out of what is drawn too, a little further on if it stands proud of it.
+                if let again = world.shotCast(origin: q, dir: dir, maxT: 0.12), again.t < 0.1 {
+                    t += again.t + step
+                    continue
+                }
+                return t
+            }
+            t += step
+        }
+        return nil
+    }
+
+    /// The shot: down the laser to where it falls, burning a hole through each wall on the way, and the blast there.
+    /// On the host.
     private func fireSylvara(_ s: Soldier, _ m: Mech, _ p: Mech.Pose) {
         let trace = sylvaraTrace(m, p)
         let muzzle = m.gunMuzzle(p)
         presentSylvaraShot(from: muzzle, to: trace.point, mech: m, own: s === player)
         onNetEvent?(.sylvaraShot(mech: UInt8(truncatingIfNeeded: m.id), from: muzzle, to: trace.point))
         noiseEvents.append((muzzle, s.team, 0))
+        for h in trace.pierced {
+            // A neat hole where it went in, and the scorch round it.
+            blastWall(at: h.position, hit: h, kind: WallHole.laser)
+            effects.addScorch(at: h.position, normal: h.normal)
+            onNetEvent?(.impact(pos: h.position, normal: h.normal, metal: h.isMetal, size: 200))
+        }
         sylvaraBlast(at: trace.point, dir: trace.dir, wall: trace.wall, by: s)
     }
 

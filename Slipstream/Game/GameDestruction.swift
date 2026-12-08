@@ -554,7 +554,8 @@ extension Game {
     private func rubble(_ mesh: inout HoleMesh, _ s: HoleShape, info: UInt32) {
         let h = s.hole
         var rng = SplitMix(UInt64(h.seed) &+ 0xD1B5_4A32_D192_ED03)
-        let count = h.weapon == WallHole.frag ? 8 : 13
+        let small = h.weapon == WallHole.frag || h.weapon == WallHole.laser
+        let count = small ? 8 : 13
         let bottom = Swift.max(h.yMin, h.center.y - s.rMax)
         for _ in 0..<count {
             let inside = rng.chance(0.65)
@@ -564,7 +565,7 @@ extension Game {
             p.y = bottom + 0.35
             let floor = world.groundHeight(at: p, radius: 0.02)
             guard p.y - floor < 40 else { continue }
-            let k: Float = h.weapon == WallHole.frag ? 0.75 : 1
+            let k: Float = small ? 0.75 : 1
             let half = float3(rng.range(0.05, 0.16), rng.range(0.035, 0.1), rng.range(0.05, 0.14)) * k
             let m = float4x4(translation: float3(p.x, floor + half.y * 0.55, p.z)) * float4x4(rotationY: rng.range(0, 2 * .pi))
                 * float4x4(rotationX: rng.range(-0.3, 0.3))
@@ -601,7 +602,7 @@ extension Game {
         let base: float3 = h.mat == CityMat.brick.rawValue || h.mat == CityMat.sootbrick.rawValue ? float3(0.36, 0.22, 0.16) : float3(0.46, 0.44, 0.4)
         effects.addBreach(center: h.center + s.n * (-h.thickness * 0.5), out: s.n, right: s.right, radius: h.radius, color: base * tint,
                           floorIn: world.groundHeight(at: pin, radius: 0.05), floorOut: world.groundHeight(at: pout, radius: 0.05),
-                          big: h.weapon != WallHole.frag)
+                          big: h.weapon != WallHole.frag && h.weapon != WallHole.laser)
         onSound?(.impact(h.center, metal: false))
         if let me = player, me.alive { shake = Swift.max(shake, 0.4 * saturate(1 - length(me.pos - h.center) / 14)) }
     }

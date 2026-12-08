@@ -220,7 +220,7 @@ final class Mech {
     static let salvoGap: Float = 0.14
     static let rocketReload: Float = 7
     static let rocketSpeed: Float = 80
-    static let blastRadius: Float = 6
+    static let blastRadius: Float = 7
     static let rocketDamage: Float = 110
     static let rocketVsMech: Float = 900
     /// A frag grenade going off against it.
@@ -745,10 +745,10 @@ struct Projectile {
         var blast: (radius: Float, soldier: Float, mech: Float) {
             switch self {
             case .mechRocket: return (Mech.blastRadius, Mech.rocketDamage, Mech.rocketVsMech)
-            case .rocket: return (5, 150, Launchers.rocketVsMech)
+            case .rocket: return (6, 150, Launchers.rocketVsMech)
             case .grenade: return (4.5, 105, Launchers.grenadeVsMech)
             case .suitRocket: return (Suit.rocketBlast, Suit.rocketVsSoldier, Suit.rocketVsMech)
-            case .localRocket: return (4.5, 90, Game.npcRocketVsMech)
+            case .localRocket: return (5.5, 90, Game.npcRocketVsMech)
             case .plasma: return (Mech.plasmaSplash, Mech.plasmaDamage, Mech.plasmaVsMech)
             }
         }
@@ -763,6 +763,9 @@ struct Projectile {
             case .plasma: return "Plasma cannon"
             }
         }
+        /// The launcher's rocket, the locals' and a mech's: the heavy ones, that go off with a bigger blast
+        /// (`Game.presentRocketBlast`).
+        var heavy: Bool { self == .rocket || self == .localRocket || self == .mechRocket }
         /// How hard it falls, as a share of everything else's.
         var gravity: Float { self == .grenade ? 1 : 0 }
         var life: Float { self == .grenade ? 6 : self == .plasma ? Mech.plasmaLife : 5 }
@@ -1525,8 +1528,13 @@ extension Game {
     /// One going off: soldiers and mechs round it hurt by how close they are, if nothing solid is between.
     func projectileBlast(_ r: Projectile, at p: float3, wall: RayHit? = nil) {
         if Mech.debug { print(String(format: "blast %d from %d at (%.1f %.1f %.1f), %.1f m from where it was fired", r.kind.rawValue, r.shooter, p.x, p.y, p.z, length(p - (soldier(r.shooter)?.eye ?? p)))) }
-        presentGrenadeBlast(at: p)
-        onNetEvent?(.grenadeBlast(id: UInt16.max, pos: p, kind: .frag))
+        if r.kind.heavy {
+            presentRocketBlast(at: p)
+            onNetEvent?(.grenadeBlast(id: Game.heavyBlastID, pos: p, kind: .frag))
+        } else {
+            presentGrenadeBlast(at: p)
+            onNetEvent?(.grenadeBlast(id: UInt16.max, pos: p, kind: .frag))
+        }
         // The wall it went off against, and cars by it: before anyone is hurt, so the blast reaches through the hole.
         blastDestruction(at: p, wall: wall, kind: r.kind.rawValue, by: soldier(r.shooter))
         guard let owner = soldier(r.shooter) else { return }

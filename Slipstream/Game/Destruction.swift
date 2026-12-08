@@ -46,6 +46,8 @@ struct WallHole: Equatable {
     static let open: Float = 1e7
     /// Apart from every `Projectile.Kind` (the suit's rocket is 3).
     static let frag: UInt8 = 9
+    /// SYLVARA's shot burning through a wall on its way (`Game.sylvaraTrace`): a narrow hole.
+    static let laser: UInt8 = 10
     static let breach: UInt8 = 0x80
     /// How much taller than wide a breach is.
     static let breachTall: Float = 1.25
@@ -53,11 +55,13 @@ struct WallHole: Equatable {
     var weapon: UInt8 { kind & 0x7F }
     var isBreach: Bool { kind & WallHole.breach != 0 }
 
-    /// The size of hole each weapon makes, across: 1.5 m for a frag up to 2.4 m for a mech's rocket.
+    /// The size of hole each weapon makes, across: 0.9 m for SYLVARA's shot burning through, 1.5 m for a frag, up to
+    /// 3.2 m for a mech's rocket (the launcher's and the mechs' rockets hit hardest).
     static func radius(of kind: UInt8) -> Float {
         switch kind & 0x7F {
-        case Projectile.Kind.mechRocket.rawValue: return 1.2
-        case Projectile.Kind.rocket.rawValue: return 1.1
+        case Projectile.Kind.mechRocket.rawValue: return 1.6
+        case Projectile.Kind.rocket.rawValue, Projectile.Kind.localRocket.rawValue: return 1.45
+        case WallHole.laser: return 0.45
         case Projectile.Kind.grenade.rawValue: return 0.9
         case Projectile.Kind.plasma.rawValue: return Mech.plasmaHole
         default: return 0.75

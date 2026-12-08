@@ -228,14 +228,16 @@ enum DestructionTest {
 
         // MARK: a rocket against a wall
 
-        // A stretch of a building's ground floor wall with no windows in it, open ground outside, room inside.
+        // A stretch of a building's ground floor wall with no windows in it, open ground outside, room inside: room for
+        // the rocket's hole and some wall either side of it.
+        let roomFor = 2 * (WallHole.radius(of: Projectile.Kind.mechRocket.rawValue) * 1.25 + 0.6)
         var wallPlan: (box: CityBox, face: FacadeFace, at: float3)?
         for b in city.boxes where wallPlan == nil && Game.isWallBox(b) && b.flags & CityBox.interior == 0 {
             let s = b.max - b.min
             for face in [FacadeFace.north, .south, .west, .east] where wallPlan == nil {
                 let alongX = face == .west || face == .east
                 let t = alongX ? s.x : s.z, w = alongX ? s.z : s.x
-                guard t > 0.2, t < 0.4, w > 4.5, s.y > 2.6 else { continue }
+                guard t > 0.2, t < 0.4, w > roomFor, s.y > 2.6 else { continue }
                 let n = face.out
                 var at = b.center
                 at.y = b.min.y + 1.1
@@ -284,8 +286,9 @@ enum DestructionTest {
             check("a rocket against a building's wall blows a hole in it", false, "\(afterRocket.holes.count - holesBefore) holes")
             return false
         }
-        check("a rocket against a building's wall blows a hole in it, 2.4 m across", hole.weapon == Projectile.Kind.mechRocket.rawValue
-              && abs(hole.radius - 1.2) < 0.01 && length(float2(hole.center.x - wp.at.x, hole.center.z - wp.at.z)) < 1.5,
+        let rocketHole = WallHole.radius(of: Projectile.Kind.mechRocket.rawValue)
+        check(String(format: "a rocket against a building's wall blows a hole in it, %.1f m across", rocketHole * 2), hole.weapon == Projectile.Kind.mechRocket.rawValue
+              && abs(hole.radius - rocketHole) < 0.01 && length(float2(hole.center.x - wp.at.x, hole.center.z - wp.at.z)) < 1.5,
               String(format: "radius %.2f m%@", hole.radius, hole.isBreach ? ", through to the floor" : ""))
         check("and the host tells everyone", events.contains { if case .wallHole(hole) = $0 { return true }; return false })
         let fromInside = game.planHole(at: wp.at - n * thick + float3(0, 0.3, 0), normal: -n, kind: Projectile.Kind.rocket.rawValue)

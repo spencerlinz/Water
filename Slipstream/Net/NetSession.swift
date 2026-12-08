@@ -1825,13 +1825,15 @@ extension Game {
                 && length(float2($0.pos.x - pos.x, $0.pos.z - pos.z)) < Mech.swordReach + 4 } : nil
             if flash {
                 presentFlash(at: pos)
+            } else if id == Game.heavyBlastID {
+                presentRocketBlast(at: pos)
             } else if let m = sword {
                 presentGrenadeBlast(at: pos, heard: .mechStrike(pos, punch: false, own: m.pilot == you))
             } else {
                 presentGrenadeBlast(at: pos)
             }
             // A mech's rocket: the one that went off there stops being drawn (not a plasma bolt: `plasmaHit` says of those).
-            if id == UInt16.max, let k = projectiles.indices.filter({ projectiles[$0].kind != .plasma })
+            if id >= Game.heavyBlastID, let k = projectiles.indices.filter({ projectiles[$0].kind != .plasma })
                 .min(by: { length(projectiles[$0].pos - pos) < length(projectiles[$1].pos - pos) }),
                length(projectiles[k].pos - pos) < 12 {
                 projectiles.remove(at: k)

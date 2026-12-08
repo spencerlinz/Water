@@ -447,6 +447,51 @@ final class Effects {
         }
     }
 
+    /// On top of a grenade's blast, for a launcher's or a mech's rocket: a fireball twice the size, burning pieces
+    /// flung out and falling, black lumps, a ring of dust kicked up off the ground (`ground`, if it is close under it)
+    /// and a column of dirty smoke.
+    func addRocketBlast(at p: float3, ground: Float?) {
+        addLight(p + float3(0, 1.0, 0), color: float3(34, 21, 8), radius: 26, life: 0.42)
+        let floor = ground ?? (p.y - 3)
+        for i in 0..<56 {
+            let d = normalize(float3(randf(-1, 1), randf(-0.05, 1.1), randf(-1, 1)))
+            let speed = i < 24 ? randf(0.3, 3.5) : randf(4, 15)
+            particles.append(Particle(pos: p + float3(0, 0.4, 0), vel: d * speed, life: randf(0.16, 0.48), maxLife: 0.48,
+                                      size: randf(0.4, 1.0), growth: 2.5, color: float4(4.2, 2.2, 0.7, 0), gravity: 0.4, drag: 4.5))
+        }
+        for _ in 0..<26 {
+            let d = normalize(float3(randf(-1, 1), randf(0.3, 1.5), randf(-1, 1)))
+            let life = randf(0.6, 1.5)
+            particles.append(Particle(pos: p + float3(0, 0.3, 0), vel: d * randf(6, 17), life: life, maxLife: life,
+                                      size: randf(0.035, 0.07), growth: -0.02, color: float4(3.4, 1.7, 0.5, 0), gravity: 9.8, drag: 0.7, floor: floor))
+        }
+        for _ in 0..<18 {
+            let d = normalize(float3(randf(-1, 1), randf(0.3, 1.6), randf(-1, 1)))
+            let dark = randf(0.03, 0.08)
+            let life = randf(1.4, 2.6)
+            particles.append(Particle(pos: p + float3(0, 0.3, 0), vel: d * randf(5, 13), life: life, maxLife: life * 0.35,
+                                      size: randf(0.05, 0.13), growth: 0, color: float4(dark, dark, dark * 0.9, 1), gravity: 12, drag: 0.6,
+                                      floor: floor, solid: true))
+        }
+        if let g = ground {
+            for k in 0..<36 {
+                let a = Float(k) / 36 * 2 * .pi + randf(-0.08, 0.08)
+                let d = float3(cos(a), 0, sin(a))
+                let alpha = randf(0.22, 0.38)
+                let c = float3(0.36, 0.33, 0.29) * alpha
+                particles.append(Particle(pos: float3(p.x, g + 0.25, p.z) + d * 0.6, vel: d * randf(5, 11) + float3(0, randf(0.5, 1.6), 0),
+                                          life: randf(1.6, 3.2), maxLife: 3.2, size: randf(0.6, 1.3), growth: 1.7,
+                                          color: float4(c.x, c.y, c.z, alpha), gravity: -0.05, drag: 2.2, floor: g))
+            }
+        }
+        for _ in 0..<26 {
+            let grey = randf(0.07, 0.12)
+            particles.append(Particle(pos: p + float3(randf(-0.6, 0.6), 0.6, randf(-0.6, 0.6)), vel: float3(randf(-1.2, 1.2), randf(2, 5), randf(-1.2, 1.2)),
+                                      life: randf(2.5, 5), maxLife: 5, size: randf(0.7, 1.5), growth: 1.3,
+                                      color: float4(grey, grey * 0.93, grey * 0.86, 0.55), gravity: -0.35, drag: 1.4))
+        }
+    }
+
     func addScorch(at p: float3, normal: float3) {
         addDecal(at: p, normal: normal, size: 0.8, color: float4(0, 0, 0, 0.6))
     }

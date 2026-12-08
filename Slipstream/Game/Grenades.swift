@@ -330,6 +330,18 @@ extension Game {
         }
     }
 
+    /// What a heavy rocket going off is sent as (`NetEvent.grenadeBlast`'s id): `UInt16.max` is any other projectile's.
+    static let heavyBlastID = UInt16.max - 1
+
+    /// A launcher's or a mech's rocket going off, on the host and on clients alike: a grenade's blast and scorch, a
+    /// fireball twice its size, burning pieces and a ring of dust thrown out, and a deep boom felt close by.
+    func presentRocketBlast(at p: float3) {
+        presentGrenadeBlast(at: p, heard: .explosion(p))
+        let ground = world.groundHeight(at: p + float3(0, 0.3, 0), radius: 0.1)
+        effects.addRocketBlast(at: p, ground: p.y - ground < 4 ? ground : nil)
+        if let me = player, me.alive { shake = Swift.max(shake, 1.1 * saturate(1 - length(me.pos - p) / 26)) }
+    }
+
     /// Everything you see and hear of a blast, on the host and on clients alike.
     func presentGrenadeBlast(at p: float3, heard: GameSound? = nil) {
         onSound?(heard ?? .grenadeBlast(p))

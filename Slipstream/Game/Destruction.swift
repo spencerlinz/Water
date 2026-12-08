@@ -301,18 +301,37 @@ final class CityDamage {
         var meshes: [HoleMesh] = []
         /// By the car's index in `CityModel.props`.
         var wrecks: [Int32: Wreck] = [:]
-        /// Props blown off the walls with the holes (a lamp, a sign, a shelf against it): gone from everywhere.
+        /// Props blown off the walls with the holes (a lamp, a sign, a shelf against it), or gone with the floor or wall
+        /// they were on: gone from everywhere.
         var gone: Set<Int32> = []
+        /// Parts of buildings brought down (`Structure.swift`), by id: gone from the drawing, the collision and what
+        /// bullets meet, their riders with them.
+        var down = PartBits()
+        /// Each building with any part down, by its place in `CityStructure.buildings`.
+        var fallen: [Int32: FallenBuilding] = [:]
         /// Goes up with every change, so the renderer knows to look again.
         var revision = 0
 
-        var isEmpty: Bool { holes.isEmpty && wrecks.isEmpty && gone.isEmpty }
+        var isEmpty: Bool { holes.isEmpty && wrecks.isEmpty && gone.isEmpty && down.isEmpty }
 
         /// Whether something drawn at `p` has been blown out of a wall (`HoleShape.cuts`).
         @inline(__always) func cuts(_ p: float3, normal: float3? = nil, slab: Bool = false) -> Bool {
             for s in shapes where s.cuts(p, normal: normal, slab: slab) { return true }
             return false
         }
+    }
+
+    /// What is down of one building: which parts, and the heap of rubble they made (`CollapseHeap`).
+    struct FallenBuilding {
+        /// Ids, in order.
+        var parts: [UInt32] = []
+        /// The heap as drawn, and its surface, which bullets meet.
+        var heap = HoleMesh()
+        var field = HeapField()
+        /// Round the building and its heap: what is drawn differently now.
+        var bounds = AABB(min: float3(repeating: .greatestFiniteMagnitude), max: float3(repeating: -.greatestFiniteMagnitude))
+        /// Goes up with each change to this building.
+        var revision = 0
     }
 
     /// The most holes a match keeps: past this, walls stop giving way.

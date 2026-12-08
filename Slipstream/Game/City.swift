@@ -196,6 +196,8 @@ struct CityBox {
     var facadeTop: Float = 0
     /// Why it may be walked through, when it may (`WalkThrough`).
     var walk: WalkThrough?
+    /// The part of a building it is (`Structure.swift`, `PartID`), or 0.
+    var part: UInt32 = 0
 
     static let solid: UInt8 = 1
     static let noBottom: UInt8 = 2
@@ -224,6 +226,8 @@ struct CityBeam {
     var tint: UInt8
     /// Why it may be passed through, when it may: otherwise it collides (`CityModel.addCollision`).
     var walk: WalkThrough?
+    /// The part of a building it goes with (a rail on a floor: `PartID.rider`), or 0.
+    var part: UInt32 = 0
 }
 
 struct CityTree {
@@ -401,10 +405,15 @@ final class CityModel {
     /// The collision boxes each upright prop was given (`addCollision`), by its index in `props`: what a car's wreck
     /// flattens, and what goes with a lamp or a sign blown off a wall (`GameDestruction.swift`).
     private(set) var propSolids: [Int32: Range<Int32>] = [:]
+    /// The world's solids (as built) of each part of a building and what rides on it, by part id
+    /// (`Structure.swift`): what goes when it comes down.
+    private(set) var partSolids: [UInt32: [Int32]] = [:]
     /// What has been destroyed: the world's (`World.damage`), which the renderer draws from.
     var damage: CityDamage?
     /// The cars that can be blown up, found when first wanted.
     private(set) lazy var cars = CarIndex(city: self)
+    /// The buildings with insides, part by part (`Structure.swift`): made once the city is finished.
+    var structure: CityStructure?
 
     init(half: Float, heightCell: Float, heightMargin: Float) {
         self.half = half
@@ -687,8 +696,15 @@ final class CityModel {
     /// leaves for sight; then everything else drawn close up, which is solid unless it is walk-through (`World.settle`):
     /// the builders' `solid` only says what counts as in the way while the city is laid out.
     func addCollision(to world: World) {
+        partSolids.removeAll()
+        func owned(_ part: UInt32, from start: Int) {
+            guard part != 0, world.solids.count > start else { return }
+            partSolids[PartID.id(part), default: []].append(contentsOf: (start..<world.solids.count).map { Int32($0) })
+        }
         for b in boxes where CityModel.collides(b) {
+            let start = world.solids.count
             world.addSolid(b.aabb, metal: b.mat.isMetal, tag: SolidTag.box)
+            owned(b.part, from: start)
         }
         // The trunks, each model's fitted once, all at the same time.
         let tTrunks = Date()
@@ -724,9 +740,10 @@ final class CityModel {
         }
         var added = 0, decals = 0
         // Beams, a short length at a time; props as the shapes they are drawn; the facades' trim and fittings.
-        var shapes: [(bounds: AABB, inside: (float3) -> Bool, metal: Bool, tag: UInt8)] = []
-        // Beams and the upright props: points on them and the boxes they collide as, and which prop (or -1).
-        var pieces: [(points: [float3], boxes: [AABB], metal: Bool, prop: Int32)] = []
+        var shapes: [(bounds: AABB, inside: (float3) -> Bool, metal: Bool, tag: UInt8, part: UInt32)] = []
+        // Beams and the upright props: points on them and the boxes they collide as, which prop (or -1), and the part of
+        // a building a beam goes with.
+        var pieces: [(points: [float3], boxes: [AABB], metal: Bool, prop: Int32, part: UInt32)] = []
         for beam in beams where beam.walk == nil {
             let d = beam.b - beam.a
             let n = Swift.max(1, Int((length(d) / 0.25).rounded(.up)))
@@ -744,7 +761,7 @@ final class CityModel {
                 var pts: [float3] = []
                 // A rod thicker than a few centimetres always collides: points round it can't say its middle is covered.
                 guard r <= 0.06 else {
-                    pieces.append(([], [AABB(min: simd_min(a, c) - r, max: simd_max(a, c) + r)], beam.mat.isMetal, -1))
+                    pieces.append(([], [AABB(min: simd_min(a, c) - r, max: simd_max(a, c) + r)], beam.mat.isMetal, -1, beam.part))
                     continue
                 }
                 let steps = Swift.max(1, Int((length(c - a) / World.lookStep).rounded(.up)))
@@ -753,7 +770,7 @@ final class CityModel {
                     pts.append(q)
                     pts += round.map { q + $0 }
                 }
-                pieces.append((pts, [AABB(min: simd_min(a, c) - r, max: simd_max(a, c) + r)], beam.mat.isMetal, -1))
+                pieces.append((pts, [AABB(min: simd_min(a, c) - r, max: simd_max(a, c) + r)], beam.mat.isMetal, -1, beam.part))
             }
         }
         let t1 = Date()
@@ -763,19 +780,19 @@ final class CityModel {
         let fitted = Date().timeIntervalSince(t1)
         for i in props.indices where props[i].walk == nil {
             if let upright = uprightProp(i) {
-                pieces.append((World.points(on: upright), World.boxes(of: upright), false, Int32(i)))
+                pieces.append((World.points(on: upright), World.boxes(of: upright), false, Int32(i), 0))
             } else if let d = drawnProp(i) {
-                shapes.append((d.bounds, d.inside, false, SolidTag.prop))
+                shapes.append((d.bounds, d.inside, false, SolidTag.prop, 0))
             }
         }
         if let set = facades {
             for piece in set.pieces {
                 guard let d = FacadeShapes.collider(piece) else { continue }
-                shapes.append((d.bounds, d.inside, true, SolidTag.facade))
+                shapes.append((d.bounds, d.inside, true, SolidTag.facade, piece.part))
             }
             for fb in set.boxes {
                 let box = AABB(min: fb.min, max: fb.max)
-                shapes.append((box, { _ in true }, fb.mat.isMetal, SolidTag.facade))
+                shapes.append((box, { _ in true }, fb.mat.isMetal, SolidTag.facade, fb.part))
             }
         }
         var shaped = [World.Settled](repeating: .covered, count: shapes.count)
@@ -797,12 +814,15 @@ final class CityModel {
                 let start = Int32(world.solids.count)
                 for p in parts { world.addSolid(p, metal: pieces[k].metal, tag: prop >= 0 ? SolidTag.prop : SolidTag.beam) }
                 if prop >= 0 { propSolids[prop] = start..<Int32(world.solids.count) }
+                owned(pieces[k].part, from: Int(start))
                 shapeBoxes += parts.count
             }
         }
         for (k, s) in shaped.enumerated() {
             if case .solid(let parts) = s {
+                let start = world.solids.count
                 for p in parts { world.addSolid(p, metal: shapes[k].metal, tag: shapes[k].tag) }
+                owned(shapes[k].part, from: start)
                 shapeBoxes += parts.count
             }
         }
@@ -815,7 +835,9 @@ final class CityModel {
                 decals += 1
             case .covered: break
             case .solid(let parts):
+                let start = world.solids.count
                 for p in parts { world.addSolid(p, metal: boxes[i].mat.isMetal, tag: SolidTag.box) }
+                owned(boxes[i].part, from: start)
                 added += parts.count
             }
         }

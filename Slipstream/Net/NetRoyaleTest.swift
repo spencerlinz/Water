@@ -119,6 +119,12 @@ enum NetRoyaleTest {
         var scopeLootSeen = false, scopeCarriedSeen = false, scopeLooked = false
         // And calls an ANVIL down for a bot, which fires its plasma cannons now and then: the client sees both.
         var anvil: Mech?, anvilSeen = false, plasmaSeen = false
+        // A little after, it brings a building down (every wall of its ground floor gone at once, as if to rockets), and
+        // the client watches it come down stage by stage: what the host sends in the ten seconds before and the four
+        // after, and at the end that everyone has the same parts down and the same rubble (`GameCollapse.swift`).
+        var felled: Int32?, felledParts = 0
+        var beforeCollapse: (time: Float, bytes: Int)?, collapseAt: (time: Float, bytes: Int)?
+        var collapseRates: (before: Double, during: Double)?
         let start = CACurrentMediaTime()
         // What the host sends the one joiner, per second of the match, until the third player joins.
         var sentFrom: (time: Float, bytes: Int, packets: Int)?
@@ -186,6 +192,28 @@ enum NetRoyaleTest {
             }
             if let a = anvil, frames % 45 == 0, hostGame.mechs.contains(where: { $0 === a }), a.landed, let owner = hostGame.soldier(a.owner) {
                 hostGame.firePlasma(owner, a, hostGame.pose(of: a), side: frames % 90 == 0 ? 0 : 1)
+            }
+            if beforeCollapse == nil && hr.time > 133 && hr.phase == .live { beforeCollapse = (hr.time, host.server.sentBytes) }
+            if felled == nil && hr.time > 143 && hr.phase == .live, let st = hostGame.map.city?.structure {
+                // The first building of two storeys or more with nobody in it or beside it.
+                let clear = st.buildings.indices.first { b in
+                    let bd = st.buildings[b]
+                    guard bd.storeys >= 2, bd.bounds.min.x <= bd.bounds.max.x else { return false }
+                    return !hostGame.soldiers.contains { $0.alive && $0.pos.x > bd.x0 - 10 && $0.pos.x < bd.x1 + 10 && $0.pos.z > bd.z0 - 10 && $0.pos.z < bd.z1 + 10 }
+                }
+                if let b = clear {
+                    let walls = st.buildings[b].parts.filter { id in
+                        let q = st.bounds(id)
+                        return st.info(id).kind.isWall && st.info(id).storey == 0 && q.min.x <= q.max.x
+                    }
+                    felled = Int32(b)
+                    collapseAt = (hr.time, host.server.sentBytes)
+                    hostGame.bringDown(Int32(b), walls, by: -1)
+                }
+            }
+            if collapseRates == nil, let a = collapseAt, let p = beforeCollapse, hr.time > a.time + 4 {
+                collapseRates = (Double(a.bytes - p.bytes) * 8 / 1000 / Double(a.time - p.time), Double(host.server.sentBytes - a.bytes) * 8 / 1000 / Double(hr.time - a.time))
+                felledParts = felled.flatMap { hostGame.world.damage.current.fallen[$0]?.parts.count } ?? 0
             }
             if clientGame.mechs.contains(where: { $0.isAnvil && $0.features == .all }) { anvilSeen = true }
             if clientGame.projectiles.contains(where: { $0.kind == .plasma }) { plasmaSeen = true }
@@ -297,6 +325,21 @@ enum NetRoyaleTest {
         let lateDamage = lateGame.world.damage.current
         check("and so does the one who joined part way, sent what was destroyed before they came", sameHoles(lateDamage.holes, hostDamage.holes)
               && Set(lateDamage.wrecks.keys) == Set(hostDamage.wrecks.keys), "\(lateDamage.wrecks.count) wrecks, \(lateDamage.holes.count) holes")
+        // Buildings: the one the host brought down, and any parts of others the bots' rockets and grenades did.
+        func downParts(_ d: CityDamage.State) -> Set<UInt32> { Set(d.fallen.values.flatMap(\.parts)) }
+        func heaps(_ d: CityDamage.State) -> [Int32: Int] { d.fallen.mapValues { $0.heap.vertices.count } }
+        let hostDown = downParts(hostDamage)
+        check("a building the host brings down comes down for the client too, part for part, with the same rubble",
+              felled.map { hostDamage.fallen[$0] != nil } ?? false && felledParts > 20 && downParts(clientDamage) == hostDown && heaps(clientDamage) == heaps(hostDamage),
+              "\(felledParts) parts of it down 4 s in; \(hostDown.count) parts of \(hostDamage.fallen.count) buildings down on the host, \(downParts(clientDamage).count) on the client")
+        check("and for the one who joined part way, sent what had come down before they came",
+              downParts(lateDamage) == hostDown && heaps(lateDamage) == heaps(hostDamage), "\(downParts(lateDamage).count) parts down")
+        if let cr = collapseRates {
+            check("bringing it down costs the host no more upload than before", cr.during < 1300 && cr.during < cr.before * 1.25 + 40,
+                  String(format: "%.0f kbit/s in the 4 s after, %.0f in the 10 s before", cr.during, cr.before))
+        } else {
+            check("bringing it down costs the host no more upload than before", false, "never brought down")
+        }
         check("the client sees an ANVIL as the host has it, and the bolts from its plasma cannons fly", anvilSeen && plasmaSeen,
               "ANVIL \(anvilSeen ? "seen" : "not seen"), bolts \(plasmaSeen ? "seen" : "not seen")")
         check("the client hears it's over", cr.phase == .ended && clientGame.matchOver && cr.winnerSquad == hr.winnerSquad && !clientGame.banner.isEmpty, "\(cr.phase) \"\(clientGame.banner)\"")

@@ -178,6 +178,13 @@ if let i = arguments.firstIndex(of: "--destruction-shots"), i + 1 < arguments.co
     DestructionShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if arguments.contains("--collapse-test") {
+    exit(CollapseTest.run() ? 0 : 1)
+}
+if let i = arguments.firstIndex(of: "--collapse-shots"), i + 1 < arguments.count {
+    CollapseShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if arguments.contains("--zombie-test") {
     exit(ZombieTest.run() ? 0 : 1)
 }

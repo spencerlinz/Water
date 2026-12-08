@@ -42,6 +42,7 @@ enum DestructionShots {
             // The effects, turned to face this camera rather than the player's.
             frame.particles.removeAll()
             frame.lights.removeAll()
+            frame.debris = game.collapseDebrisVertices()
             let view = float4x4.lookAt(eye: camera.eye, target: camera.eye + viewForward(yaw: frame.yaw, pitch: frame.pitch), up: float3(0, 1, 0))
             game.effects.build(into: frame, eye: camera.eye, right: float3(view.columns.0.x, view.columns.1.x, view.columns.2.x),
                                up: float3(view.columns.0.y, view.columns.1.y, view.columns.2.y))

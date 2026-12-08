@@ -85,6 +85,16 @@ final class WorldStream {
     private var chunkHoles: [Int: [UInt32]] = [:]
     private var rimMesh: GPUMesh?
     private var eyeNow = float3.zero
+    /// Buildings with parts down (`CityDamage.FallenBuilding`), as last seen: each one's revision and what it reaches.
+    /// When one changes, the chunks and regions it reaches are built again (`keyGen`), the old meshes drawn till then.
+    private var seenFallen: [Int32: (revision: Int, bounds: AABB)] = [:]
+    /// How many times each mesh's key has been made stale (shared with the builders), and what each mesh drawn was
+    /// built at.
+    private var keyGen: [Int: Int] = [:]
+    private var builtGen: [Int: Int] = [:]
+    /// Pieces of buildings falling, this frame (`RenderFrame.debris`), and where they went in the ring.
+    var debris: [CityVertex] = []
+    private var debrisDraw: (buffer: MTLBuffer, offset: Int, count: Int)?
     /// The holes' meshes, and their shapes, in bytes (for the reports).
     var damageBytes: Int { (rimMesh?.bytes ?? 0) + (holeBuffer?.length ?? 0) }
     /// The water (`WaterMesh`), where the map has any, and which of its tiles are in view this frame.
@@ -122,7 +132,7 @@ final class WorldStream {
     private let lock = NSLock()
     private var pending: [Int: Float] = [:]
     private var inFlight = Set<Int>()
-    private var completed: [(Int, GPUMesh)] = []
+    private var completed: [(Int, GPUMesh, Int)] = []
     private var workers = 0
     private let maxWorkers = 4
     private let buildQueue = DispatchQueue(label: "world-stream", qos: .userInitiated, attributes: .concurrent)
@@ -533,11 +543,12 @@ final class WorldStream {
             }
             pending.removeValue(forKey: key)
             inFlight.insert(key)
+            let gen = keyGen[key] ?? 0
             lock.unlock()
             let mesh = build(key)
             lock.lock()
             inFlight.remove(key)
-            if let mesh { completed.append((key, mesh)) }
+            if let mesh { completed.append((key, mesh, gen)) }
             lock.unlock()
         }
     }
@@ -587,7 +598,8 @@ final class WorldStream {
         let done = completed
         completed.removeAll()
         lock.unlock()
-        for (key, mesh) in done {
+        for (key, mesh, gen) in done {
+            builtGen[key] = gen
             if key >= 1 << 24 {
                 regionMeshes[key - (1 << 24)] = mesh
             } else {
@@ -693,6 +705,7 @@ final class WorldStream {
         eyeNow = eye
         collect()
         syncDamage()
+        debrisDraw = debris.isEmpty ? nil : upload(debris).map { ($0.0, $0.1, debris.count) }
         stats.drawCalls = 0
         stats.triangles = 0
         stats.fallbacks = 0
@@ -717,7 +730,7 @@ final class WorldStream {
             let rb = regionBounds[r]
             guard rb.min.x <= rb.max.x else { continue }
             let rd = distance(eye, rb)
-            if regionMeshes[r] == nil { want(regionKey(r), -1) }
+            if regionMeshes[r] == nil || stale(regionKey(r)) { want(regionKey(r), regionMeshes[r] == nil ? -1 : 50) }
             let rx = r % rps, rz = r / rps
             if rd > WorldStream.shellRange {
                 if frustum.test(rb), let m = regionMeshes[r] {
@@ -739,7 +752,7 @@ final class WorldStream {
                     } else if d < WorldStream.shellRange * 0.6 {
                         want(chunkKey(chunk, desired), d + 1500)
                     }
-                    if desired == 0 && chunkMeshes[chunk][1] == nil { want(chunkKey(chunk, 1), d + 800) }
+                    if desired == 0 && (chunkMeshes[chunk][1] == nil || stale(chunkKey(chunk, 1))) { want(chunkKey(chunk, 1), d + 800) }
                     guard visible else { continue }
                     var drawn = -1
                     if let m = chunkMeshes[chunk][desired] {
@@ -808,6 +821,7 @@ final class WorldStream {
         lock.lock()
         pending = wants.filter { k, _ in
             if inFlight.contains(k) { return false }
+            if (keyGen[k] ?? 0) != (builtGen[k] ?? 0) { return true }
             if k >= 1 << 24 { return regionMeshes[k - (1 << 24)] == nil }
             return chunkMeshes[k / 2][k % 2] == nil
         }
@@ -938,7 +952,23 @@ final class WorldStream {
                 chunkHoles[c, default: []].append(UInt32(k))
             }
         }
-        let verts = st.meshes.flatMap(\.vertices)
+        // Buildings that have changed: what they reach is built again.
+        var changed: [AABB] = []
+        for (b, f) in st.fallen where seenFallen[b]?.revision != f.revision {
+            changed.append(f.bounds)
+            if let old = seenFallen[b]?.bounds { changed.append(old) }
+            seenFallen[b] = (f.revision, f.bounds)
+        }
+        for (b, seen) in seenFallen where st.fallen[b] == nil {
+            changed.append(seen.bounds)
+            seenFallen[b] = nil
+        }
+        if !changed.isEmpty {
+            markStale(changed)
+            facades?.markStale(changed)
+        }
+        // The holes' broken edges and rubble, and the heaps buildings have left.
+        let verts = st.meshes.flatMap(\.vertices) + st.fallen.keys.sorted().flatMap { st.fallen[$0]!.heap.vertices }
         if verts.isEmpty {
             rimMesh = nil
         } else {
@@ -950,6 +980,26 @@ final class WorldStream {
         }
         facades?.setHoles(buffer: holeBuffer, bounds: holeBounds)
         props?.applyDamage(wrecks: st.wrecks, gone: st.gone)
+    }
+
+    @inline(__always) private func stale(_ key: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return (keyGen[key] ?? 0) != (builtGen[key] ?? 0)
+    }
+
+    /// The chunks (both detail levels) and regions each box reaches are to be built again: drawn as they are till then.
+    private func markStale(_ boxes: [AABB]) {
+        let rps = city.chunksPerSide / WorldStream.regionSize
+        lock.lock()
+        for c in city.chunks.indices where !city.chunks[c].isEmpty {
+            let cb = city.chunks[c].bounds
+            guard boxes.contains(where: { $0.min.x <= cb.max.x && $0.max.x >= cb.min.x && $0.min.z <= cb.max.z && $0.max.z >= cb.min.z }) else { continue }
+            for k in [chunkKey(c, 0), chunkKey(c, 1), regionKey((c / city.chunksPerSide / WorldStream.regionSize) * rps + (c % city.chunksPerSide) / WorldStream.regionSize)] {
+                keyGen[k, default: 0] += 1
+            }
+        }
+        lock.unlock()
     }
 
     /// The list of holes a draw's shader is given (`inWallHole`): a word with their count and how to treat them, then
@@ -1028,12 +1078,18 @@ final class WorldStream {
             stats.triangles += d.count / 3
         }
         if holed { enc.setRenderPipelineState(pCityShadow) }
-        // The holes' broken edges and rubble.
+        // The holes' broken edges and rubble, the heaps, and pieces falling.
         if let rim = rimMesh, rim.indexCount > 0 {
             enc.setVertexBuffer(rim.vb, offset: 0, index: 0)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: rim.indexCount, indexType: .uint32, indexBuffer: rim.ib, indexBufferOffset: 0)
             stats.drawCalls += 1
             stats.triangles += rim.indexCount / 3
+        }
+        if let d = debrisDraw {
+            enc.setVertexBuffer(d.buffer, offset: d.offset, index: 0)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: d.count)
+            stats.drawCalls += 1
+            stats.triangles += d.count / 3
         }
         facades?.encodeShadow(enc, cascade: cascade, lightVP: lightVP)
         bindGround(enc)
@@ -1097,7 +1153,7 @@ final class WorldStream {
             stats.triangles += d.count / 3
         }
         if holed { enc.setRenderPipelineState(pCity) }
-        // The holes' broken edges (seen from either side) and rubble.
+        // The holes' broken edges (seen from either side) and rubble, the heaps, and pieces falling.
         if let rim = rimMesh, rim.indexCount > 0 {
             enc.setCullMode(.none)
             enc.setVertexBuffer(rim.vb, offset: 0, index: 0)
@@ -1105,6 +1161,14 @@ final class WorldStream {
             enc.setCullMode(.back)
             stats.drawCalls += 1
             stats.triangles += rim.indexCount / 3
+        }
+        if let d = debrisDraw {
+            enc.setCullMode(.none)
+            enc.setVertexBuffer(d.buffer, offset: d.offset, index: 0)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: d.count)
+            enc.setCullMode(.back)
+            stats.drawCalls += 1
+            stats.triangles += d.count / 3
         }
         if let f = facades {
             f.encodeScene(enc)

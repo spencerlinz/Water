@@ -72,6 +72,8 @@ final class ShotScene {
         var index: Int32
         /// `ShotScene.cut`, `ShotScene.slab`: what a hole blown in a wall takes away.
         var flags: UInt8 = 0
+        /// The part of a building it is or goes with (`CityBox.part`), or 0: gone once that part is down.
+        var part: UInt32 = 0
     }
 
     /// Part of a building, which a hole blown through its wall takes away where it is in the hole (`HoleShape.cuts`).
@@ -104,9 +106,9 @@ final class ShotScene {
 
     // MARK: building
 
-    func add(box b: AABB, metal: Bool = false, flags: UInt8 = 0) {
+    func add(box b: AABB, metal: Bool = false, flags: UInt8 = 0, part: UInt32 = 0) {
         guard b.max.x > b.min.x || b.max.y > b.min.y || b.max.z > b.min.z else { return }
-        prims.append(Prim(kind: .box, metal: metal, index: Int32(boxes.count), flags: flags))
+        prims.append(Prim(kind: .box, metal: metal, index: Int32(boxes.count), flags: flags, part: part))
         bounds.append(b)
         boxes.append(b)
     }
@@ -156,7 +158,8 @@ final class ShotScene {
     }
 
     /// A copy of a model, placed by `m` (from the model's frame into the world).
-    func add(instance mesh: Int32, at m: float4x4, clipTop: Float = .greatestFiniteMagnitude, metal: Bool = false, flags: UInt8 = 0, prop: Int32 = -1) {
+    func add(instance mesh: Int32, at m: float4x4, clipTop: Float = .greatestFiniteMagnitude, metal: Bool = false, flags: UInt8 = 0, prop: Int32 = -1,
+             part: UInt32 = 0) {
         let local = meshes[Int(mesh)].nodes[0]
         var lo = float3(repeating: .greatestFiniteMagnitude), hi = -lo
         let top = Swift.min(local.hi.y, clipTop)
@@ -167,7 +170,7 @@ final class ShotScene {
             lo = simd_min(lo, w)
             hi = simd_max(hi, w)
         }
-        prims.append(Prim(kind: .instance, metal: metal, index: Int32(instances.count), flags: flags))
+        prims.append(Prim(kind: .instance, metal: metal, index: Int32(instances.count), flags: flags, part: part))
         bounds.append(AABB(min: lo, max: hi))
         instances.append(Instance(mesh: mesh, inv: m.inverse, clipTop: clipTop, metal: metal, prop: prop))
     }
@@ -401,6 +404,7 @@ final class ShotScene {
         var hit: Hit?
         let dmg: CityDamage.State? = damage.flatMap { $0.isEmpty ? nil : $0 }
         let holes = !(dmg?.shapes.isEmpty ?? true)
+        let fallen = !(dmg?.down.isEmpty ?? true)
         var stack = [Int32](repeating: 0, count: 64)
         var sp = 0
         var n = 0
@@ -411,6 +415,8 @@ final class ShotScene {
                 for k in Int(node.index)..<Int(node.index + node.count) {
                     let p = prims[k]
                     if buildingOnly && p.flags & only != only { continue }
+                    // A part of a building that has come down, and all that went with it.
+                    if fallen && p.part != 0 && dmg!.down.has(box: p.part) { continue }
                     let i = Int(p.index)
                     switch p.kind {
                     case .box:
@@ -495,9 +501,10 @@ final class ShotScene {
             if next < 0 { break }
             n = next
         }
-        // What lines the holes and lies under them.
+        // What lines the holes and lies under them, and the heaps the buildings that came down left.
         if let dm = dmg, !buildingOnly {
-            for m in dm.meshes where m.bounds.raycast(origin: o, invDir: inv, maxT: best) != nil {
+            func meet(_ m: HoleMesh) {
+                guard m.bounds.raycast(origin: o, invDir: inv, maxT: best) != nil else { return }
                 for tr in m.tris {
                     if let t = ShotScene.hit(tr, o, d, best) {
                         best = t
@@ -505,6 +512,13 @@ final class ShotScene {
                         if dot(nrm, d) > 0 { nrm = -nrm }
                         hit = Hit(t: t, normal: nrm, metal: false)
                     }
+                }
+            }
+            for m in dm.meshes { meet(m) }
+            for f in dm.fallen.values where !f.field.isEmpty {
+                if let h = f.field.raycast(origin: o, dir: d, maxT: best) {
+                    best = h.t
+                    hit = Hit(t: h.t, normal: h.normal, metal: false)
                 }
             }
         }
@@ -568,7 +582,7 @@ extension ShotScene {
         let building = ShotScene.cut | ShotScene.slab
         for b in city.boxes where CityModel.drawnClose(b) && b.walk == nil {
             if b.shape == .box {
-                add(box: b.aabb, metal: b.mat.isMetal, flags: building)
+                add(box: b.aabb, metal: b.mat.isMetal, flags: building, part: b.part)
                 continue
             }
             // A round or peaked shape: drawn the same in any box, so one copy of it scaled into each.
@@ -579,7 +593,7 @@ extension ShotScene {
             unit.min = .zero
             unit.max = float3(1, 1, 1)
             guard let mesh = self.mesh("shape:\(b.shape.rawValue):\(open)", { mesher.triangles(box: unit) }) else { continue }
-            add(instance: mesh, at: float4x4(translation: b.min) * float4x4(scale: size), metal: b.mat.isMetal, flags: building)
+            add(instance: mesh, at: float4x4(translation: b.min) * float4x4(scale: size), metal: b.mat.isMetal, flags: building, part: b.part)
         }
         // A beam is drawn as four sides round its length, square to it.
         let beamMesh = self.mesh("beam") {
@@ -597,7 +611,8 @@ extension ShotScene {
             let dir = d / len
             let up = abs(dir.y) > 0.9 ? float3(1, 0, 0) : float3(0, 1, 0)
             let sv = normalize(cross(dir, up)) * bm.radius, tv = normalize(cross(sv, dir)) * bm.radius
-            add(instance: beamMesh, at: float4x4(columns: (float4(sv, 0), float4(tv, 0), float4(d, 0), float4(bm.a, 1))), metal: bm.mat.isMetal, flags: building)
+            add(instance: beamMesh, at: float4x4(columns: (float4(sv, 0), float4(tv, 0), float4(d, 0), float4(bm.a, 1))), metal: bm.mat.isMetal, flags: building,
+                part: bm.part)
         }
         // A tree is its drawn trunk (`TreeTrunks`), as high as the species' trunk goes and never lower than a body
         // standing by it reaches: above that a crown is shot through, leaves and all, at a soldier's height or a mech's
@@ -649,9 +664,9 @@ extension ShotScene {
             let f = piece.face
             let m = float4x4(columns: (float4(f.right * piece.scale.x, 0), float4(0, piece.scale.y, 0, 0), float4(f.out * piece.scale.z, 0),
                                        float4(piece.origin, 1)))
-            add(instance: mesh, at: m, clipTop: piece.clipTop, metal: true, flags: ShotScene.cut | ShotScene.facade)
+            add(instance: mesh, at: m, clipTop: piece.clipTop, metal: true, flags: ShotScene.cut | ShotScene.facade, part: piece.part)
         }
-        for fb in set.boxes { add(box: AABB(min: fb.min, max: fb.max), metal: fb.mat.isMetal, flags: ShotScene.cut | ShotScene.facade) }
+        for fb in set.boxes { add(box: AABB(min: fb.min, max: fb.max), metal: fb.mat.isMetal, flags: ShotScene.cut | ShotScene.facade, part: fb.part) }
     }
 }
 

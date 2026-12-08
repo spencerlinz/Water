@@ -85,7 +85,9 @@ final class HillCountryGenerator {
         layout()
         let t4 = Date()
         city.finalize()
+        city.structure = CityStructure(city: city, recorder: b.structure)
         FacadePlanner.plan(b)
+        city.structure?.assignFacades(city)
         finish()
         print(String(format: "hill-country: ground %.2fs, cover and roads %.2fs, places %.2fs, trees and layout %.2fs, finish %.2fs",
                      t1.timeIntervalSince(t0), t2.timeIntervalSince(t1), t3.timeIntervalSince(t2), t4.timeIntervalSince(t3), Date().timeIntervalSince(t4)))
@@ -1215,7 +1217,12 @@ final class HillCountryGenerator {
         map.world.bounds = AABB(min: float3(-c.half, -20, -c.half), max: float3(c.half, 700, c.half))
         c.addCollision(to: map.world)
         for p in prisms { map.world.addProp([p]) }
-        map.world.ziplines = ziplines
+        // A zipline from a roof goes when that roof comes down (`Structure.swift`).
+        map.world.ziplines = ziplines.map { z in
+            var z = z
+            z.part = c.structure?.roofBay(at: z.a.y >= z.b.y ? z.a : z.b) ?? 0
+            return z
+        }
         map.world.jumpTowers = jumpTowers
         let t = terrain!
         let L = HillLand.lakeRect

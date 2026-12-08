@@ -233,25 +233,46 @@ struct FacadeMesher {
     /// `cell` picks one cell of the chunk for a near mesh.
     func build(chunk: Int, kind: Kind, cell: Int = -1) -> Data {
         var d = Data()
+        // What is fixed to a part of a wall that has come down goes with it (`GameCollapse.swift`): the pieces and trim
+        // by their part, the glass and weathering by where they are.
+        let down = city.damage?.current.down ?? PartBits()
         switch kind {
         case .near, .far:
             let lod = kind == .near ? 0 : 1
             for p in set.pieces[set.pieceRanges[chunk]] {
                 if lod == 1 && p.flags & FacadePiece.nearOnly != 0 { continue }
                 if cell >= 0 && FacadeMesher.cell(city, chunk, p.origin.x, p.origin.z) != cell { continue }
+                if down.has(box: p.part) { continue }
                 emit(piece: p, lod: lod, into: &d)
             }
             for b in set.boxes[set.boxRanges[chunk]] {
                 if lod == 1 && b.nearOnly { continue }
                 if cell >= 0 && FacadeMesher.cell(city, chunk, (b.min.x + b.max.x) * 0.5, (b.min.z + b.max.z) * 0.5) != cell { continue }
+                if down.has(box: b.part) { continue }
                 emit(box: b, into: &d)
             }
         case .glass:
-            for p in set.pieces[set.pieceRanges[chunk]] { emitGlass(piece: p, into: &d) }
-            for p in set.panes[set.paneRanges[chunk]] { emit(pane: p, into: &d) }
-            for decal in set.decals[set.decalRanges[chunk]] { emit(decal: decal, into: &d) }
+            let zones = down.isEmpty ? [] : downZones(chunk)
+            func gone(_ p: float3) -> Bool { zones.contains { $0.contains(p) } }
+            for p in set.pieces[set.pieceRanges[chunk]] where !down.has(box: p.part) { emitGlass(piece: p, into: &d) }
+            for p in set.panes[set.paneRanges[chunk]] where !gone(p.origin + float3(0, p.height * 0.5, 0)) { emit(pane: p, into: &d) }
+            for decal in set.decals[set.decalRanges[chunk]] where !gone(decal.origin + decal.face.right * (decal.width * 0.5) + float3(0, decal.height * 0.5, 0)) {
+                emit(decal: decal, into: &d)
+            }
         }
         return d
+    }
+
+    /// Where the dressing of each part of an outside wall that is down near a chunk lay (`CityStructure.dressingZone`).
+    private func downZones(_ chunk: Int) -> [AABB] {
+        guard let s = city.structure, let st = city.damage?.current, !st.fallen.isEmpty else { return [] }
+        let cb = set.bounds[chunk]
+        guard cb.min.x <= cb.max.x else { return [] }
+        var out: [AABB] = []
+        for b in s.buildings(near: cb, margin: 2) {
+            for id in st.fallen[b]?.parts ?? [] { if let z = s.dressingZone(id) { out.append(z) } }
+        }
+        return out
     }
 
     private func emit(piece p: FacadePiece, lod: Int, into d: inout Data) {
@@ -478,7 +499,10 @@ final class FacadeStream {
     private let lock = NSLock()
     private var pending: [Int: Float] = [:]
     private var inFlight = Set<Int>()
-    private var completed: [(Int, Mesh?)] = []
+    private var completed: [(Int, Mesh?, Int)] = []
+    /// How many times each mesh's key has been made stale by a wall coming down (shared with the builders): one built
+    /// before the last of those is drawn till it is built again.
+    private var keyGen: [Int: Int] = [:]
     private var workers = 0
     private let queue = DispatchQueue(label: "facade-stream", qos: .userInitiated, attributes: .concurrent)
 
@@ -563,6 +587,29 @@ final class FacadeStream {
         writeUniforms()
     }
 
+    /// The near cells being built again because a wall came down, which were built (and empty) before.
+    private var stale = Set<Int>()
+
+    /// Parts of buildings have come down in these boxes (`WorldStream.syncDamage`): the meshes of what is fixed to them
+    /// are built again, the old ones drawn till then.
+    func markStale(_ boxes: [AABB]) {
+        let cellsPer = FacadeMesher.cells * FacadeMesher.cells
+        func hits(_ b: AABB) -> Bool { b.min.x <= b.max.x && boxes.contains { $0.min.x <= b.max.x && $0.max.x >= b.min.x && $0.min.z <= b.max.z && $0.max.z >= b.min.z } }
+        lock.lock()
+        for c in meshes.indices where !set.isEmpty(chunk: c) && hits(set.bounds[c]) {
+            for kind in [FacadeMesher.Kind.far, .glass] {
+                keyGen[key(c, kind), default: 0] += 1
+                built[c][kind.rawValue] = false
+            }
+            for i in (c * cellsPer)..<((c + 1) * cellsPer) where hits(cellBounds[i]) {
+                keyGen[cellKey(i), default: 0] += 1
+                if cellBuilt[i] { stale.insert(i) }
+                cellBuilt[i] = false
+            }
+        }
+        lock.unlock()
+    }
+
     /// The holes blown in walls (`WorldStream.syncDamage`): their shapes for the shaders, and how far each reaches.
     func setHoles(buffer: MTLBuffer?, bounds: [AABB]) {
         holeBuffer = buffer
@@ -606,6 +653,7 @@ final class FacadeStream {
             }
             pending.removeValue(forKey: k)
             inFlight.insert(k)
+            let gen = keyGen[k] ?? 0
             lock.unlock()
             let cells = FacadeMesher.cells * FacadeMesher.cells
             let data = k >= FacadeStream.cellKeys
@@ -622,7 +670,7 @@ final class FacadeStream {
             }
             lock.lock()
             inFlight.remove(k)
-            completed.append((k, mesh))
+            completed.append((k, mesh, gen))
             lock.unlock()
         }
     }
@@ -653,14 +701,17 @@ final class FacadeStream {
         lock.lock()
         let done = completed
         completed.removeAll()
+        let current = done.map { keyGen[$0.0] ?? 0 }
         lock.unlock()
         let cellsPer = FacadeMesher.cells * FacadeMesher.cells
-        for (k, mesh) in done {
+        for (j, (k, mesh, gen)) in done.enumerated() {
+            let fresh = gen == current[j]
             if k >= FacadeStream.cellKeys {
                 let i = k - FacadeStream.cellKeys
                 if let old = cellMeshes[i] { residentBytes -= old.bytes }
                 cellMeshes[i] = mesh
-                cellBuilt[i] = true
+                cellBuilt[i] = fresh
+                if fresh { stale.remove(i) }
                 lastUsed[i / cellsPer] = frame
                 if let mesh { residentBytes += mesh.bytes }
                 continue
@@ -668,7 +719,7 @@ final class FacadeStream {
             let c = k / 3, kind = k % 3
             if let old = meshes[c][kind] { residentBytes -= old.bytes }
             meshes[c][kind] = mesh
-            built[c][kind] = true
+            built[c][kind] = fresh
             lastUsed[c] = frame
             if let mesh { residentBytes += mesh.bytes }
         }
@@ -704,8 +755,11 @@ final class FacadeStream {
                     guard dc < nf.y else { continue }
                     if !cellBuilt[i] {
                         wants[cellKey(i)] = dc
-                        nearReady = false
-                        continue
+                        // One being built again (a wall came down) is drawn as it was till then.
+                        guard cellMeshes[i] != nil || stale.contains(i) else {
+                            nearReady = false
+                            continue
+                        }
                     }
                     guard let mesh = cellMeshes[i] else { continue }
                     let hs = holes(cbox, eye)

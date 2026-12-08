@@ -590,7 +590,8 @@ final class NetHost {
                 }
                 // And what has been destroyed: cars blown up, holes in walls.
                 let destroyed = game.destructionRecords
-                packets = LootSyncPacket.parts(matchId: matchId, seq: seq, items: items, wrecks: destroyed.wrecks, holes: destroyed.holes).map { $0.encode() }
+                packets = LootSyncPacket.parts(matchId: matchId, seq: seq, items: items, wrecks: destroyed.wrecks, holes: destroyed.holes,
+                                               buildings: game.collapseRecords).map { $0.encode() }
             }
             for data in packets ?? [] { server.send(data, to: peer) }
         }
@@ -964,6 +965,8 @@ final class NetGameClient {
             // What had been destroyed before this player came: the same cars wrecked, the same holes.
             let parts = (0..<p.parts).compactMap { lootSyncParts[$0] }
             game.applyDestruction(wrecks: parts.flatMap(\.wrecks), holes: parts.flatMap(\.holes))
+            // And what of the buildings had come down, lying as it lies (the loot that fell with it after).
+            game.applyCollapseRecords(parts.flatMap(\.buildings))
             let items = parts.flatMap(\.items).sorted { $0.index < $1.index }
             for it in items {
                 guard let type = LootType(rawValue: Int(it.type)) else { continue }
@@ -1685,6 +1688,7 @@ extension Game {
         }
         resultsTime = matchResultsShowing ? resultsTime + dt : 0
         effects.update(dt: dt)
+        updateCollapseEffects(dt: dt)
         updateGrenades(dt: dt)
         updateComms(dt: dt)
         hitMarker = Swift.max(0, hitMarker - dt)
@@ -1877,6 +1881,8 @@ extension Game {
             if prop < UInt32(Int32.max), wreckCar(Int32(prop)) != nil { presentCarBlast(at: pos, stomped: false) }
         case let .wallHole(h):
             if applyHole(h) { presentHole(h) }
+        case let .buildingDown(e):
+            applyBuildingDownEvent(e)
         case let .barrelBlown(prop, pos):
             if removeBarrel(prop: Int(prop)) { presentBarrelBlast(at: pos) }
         case let .barrelPushed(prop, offset, vel, turn, spin, tilt, tiltVel, tipDir):

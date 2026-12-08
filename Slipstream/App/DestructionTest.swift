@@ -61,6 +61,8 @@ enum DestructionTest {
         let t0 = Date()
         let map = GameMap(id: .austin)
         let game = Game(map: map)
+        // Holes on their own: what they do to the parts of buildings is `--collapse-test`'s.
+        game.buildingsStand = true
         simRandom.state = 21
         game.setupRoyale(player: CharacterRoster.fallback, players: 40, seed: 17)
         print(String(format: "Austin ready in %.1f s", Date().timeIntervalSince(t0)))
@@ -228,11 +230,44 @@ enum DestructionTest {
 
         // MARK: a rocket against a wall
 
+        // The outside walls as they were put up. A building's wall is cut into parts a few metres long that each come
+        // down on their own (`Structure.swift`), so the pieces of one stretch, end to end in the same plane and the same
+        // height, are joined again here: one box each, in the order of their first piece in the city.
+        let walls: [CityBox] = {
+            struct Plane: Hashable { var alongX: Bool; var w0, w1, y0, y1: Int32 }
+            func cm(_ v: Float) -> Int32 { Int32((v * 100).rounded()) }
+            var planes: [Plane: [Int]] = [:], order: [Plane] = []
+            for (i, b) in city.boxes.enumerated() where Game.isWallBox(b) && b.flags & CityBox.interior == 0 {
+                let alongX = b.max.x - b.min.x >= b.max.z - b.min.z
+                let key = Plane(alongX: alongX, w0: cm(alongX ? b.min.z : b.min.x), w1: cm(alongX ? b.max.z : b.max.x), y0: cm(b.min.y), y1: cm(b.max.y))
+                if planes[key] == nil { order.append(key) }
+                planes[key, default: []].append(i)
+            }
+            var runs: [(first: Int, box: CityBox)] = []
+            for key in order {
+                let u = key.alongX ? 0 : 2
+                var run: (first: Int, box: CityBox)?
+                for i in planes[key]!.sorted(by: { city.boxes[$0].min[u] < city.boxes[$1].min[u] }) {
+                    let b = city.boxes[i]
+                    if var r = run, b.min[u] <= r.box.max[u] + 0.01 {
+                        r.box.max[u] = Swift.max(r.box.max[u], b.max[u])
+                        r.first = Swift.min(r.first, i)
+                        run = r
+                    } else {
+                        if let r = run { runs.append(r) }
+                        run = (i, b)
+                    }
+                }
+                if let r = run { runs.append(r) }
+            }
+            return runs.sorted { $0.first < $1.first }.map(\.box)
+        }()
+
         // A stretch of a building's ground floor wall with no windows in it, open ground outside, room inside: room for
         // the rocket's hole and some wall either side of it.
         let roomFor = 2 * (WallHole.radius(of: Projectile.Kind.mechRocket.rawValue) * 1.25 + 0.6)
         var wallPlan: (box: CityBox, face: FacadeFace, at: float3)?
-        for b in city.boxes where wallPlan == nil && Game.isWallBox(b) && b.flags & CityBox.interior == 0 {
+        for b in walls where wallPlan == nil {
             let s = b.max - b.min
             for face in [FacadeFace.north, .south, .west, .east] where wallPlan == nil {
                 let alongX = face == .west || face == .east
@@ -345,6 +380,19 @@ enum DestructionTest {
         let besideEye = besideAt + n * 3
         let stopped = world.shotCast(origin: besideEye, dir: -n, maxT: 20)
         check("one fired at the wall beside it stops there", stopped.map { $0.t > 2.3 && $0.t < 3.05 } ?? false, stopped.map { String(format: "at %.2f m", $0.t) } ?? "none")
+        if !(stopped.map { $0.t > 2.3 && $0.t < 3.05 } ?? false) {
+            // What is there: the wall's boxes at that point, whether the holes take it, and what a shot meets with none.
+            print(String(format: "  beside (%.2f %.2f %.2f); hole (%.2f %.2f %.2f) radius %.2f, out to %.2f, %.2f to %.2f up; the stretch (%.2f %.2f %.2f) to (%.2f %.2f %.2f)",
+                         besideAt.x, besideAt.y, besideAt.z, c.x, c.y, c.z, hole.radius, shape.rMax, hole.yMin, hole.yMax,
+                         wp.box.min.x, wp.box.min.y, wp.box.min.z, wp.box.max.x, wp.box.max.y, wp.box.max.z))
+            let near = AABB(min: besideAt - float3(0.5, 0.5, 0.5), max: besideAt + float3(0.5, 0.5, 0.5))
+            for (i, b) in city.boxes.enumerated() where b.aabb.overlaps(near) {
+                print(String(format: "  box %d (%.2f %.2f %.2f) to (%.2f %.2f %.2f) flags %d part %u wall %@", i, b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z,
+                             Int(b.flags), b.part, Game.isWallBox(b) ? "yes" : "no"))
+            }
+            let bare = world.shotCast(origin: besideEye, dir: -n, maxT: 20, damage: CityDamage.State())
+            print("  cut by the holes: \(world.damage.current.cuts(besideAt)); a shot with nothing destroyed: \(bare.map { String(format: "%.2f m", $0.t) } ?? "none")")
+        }
         check("sight goes through the hole, not through the wall beside it",
               world.lineOfSight(eyeOut, c - n * (thick + 1.5)) && !world.lineOfSight(besideEye, besideAt - n * (thick + 1.5)))
         // The hole is cut where its broken edge is drawn: shots straight at the wall just inside its edge pass through,
@@ -380,7 +428,7 @@ enum DestructionTest {
 
         var fragHole: WallHole?
         var fragTried = 0
-        for b in city.boxes where fragHole == nil && fragTried < 40 && Game.isWallBox(b) && b.flags & CityBox.interior == 0 {
+        for b in walls where fragHole == nil && fragTried < 40 {
             let s = b.max - b.min
             guard s.y > 2.4, s.x > 3 || s.z > 3, length(b.center - wp.box.center) > 30 else { continue }
             let face: FacadeFace = s.x < s.z ? .east : .south
@@ -426,7 +474,7 @@ enum DestructionTest {
         }
         // Bolts at a building's wall: one only scorches it; three to one spot melt a hole through it.
         var melted: WallHole?, oneHoled = true, plasmaTried = 0
-        for b in city.boxes where melted == nil && plasmaTried < 30 && Game.isWallBox(b) && b.flags & CityBox.interior == 0 {
+        for b in walls where melted == nil && plasmaTried < 30 {
             let sz = b.max - b.min
             guard sz.y > 2.6, sz.x > 4 || sz.z > 4, length(b.center - wp.box.center) > 40,
                   fragHole.map({ length(b.center - $0.center) > 30 }) ?? true else { continue }

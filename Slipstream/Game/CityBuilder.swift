@@ -44,6 +44,8 @@ final class CityBuilder {
     var buildingCount: Int32 = 0
     /// Every building with insides, as built: what the decorating pass (`Decor/`) furnishes.
     var records: [BuildingRecord] = []
+    /// What each building is made of, part by part (`Structure.swift`): every box it puts up carries its part.
+    var structure = StructureRecorder()
     /// What each square metre of the city is taken by: 0 free, 1 road, 2 building, 3 kept open (park, water, plaza).
     var occ: [UInt8]
     let occSize: Int
@@ -113,7 +115,7 @@ final class CityBuilder {
              flags: UInt8 = CityBox.solid, facade: UInt8 = 0, shape: CityShape = .box, facadeTop: Float = 0, walk: WalkThrough? = nil) -> Int {
         guard x1 > x0 + 0.001, z1 > z0 + 0.001, y1 > y0 + 0.001 else { return -1 }
         city.boxes.append(CityBox(min: float3(x0, y0, z0), max: float3(x1, y1, z1), mat: mat, tint: tint, facade: facade, flags: flags,
-                                  shape: shape, facadeTop: facadeTop, walk: walk))
+                                  shape: shape, facadeTop: facadeTop, walk: walk, part: structure.current))
         return city.boxes.count - 1
     }
 
@@ -186,22 +188,38 @@ final class CityBuilder {
 
     /// A wall along x (at z from `w0` to `w1`) or along z (at x from `w0` to `w1`), running from `lo` to `hi` along its
     /// length and from `y0` to `y1`, with rectangular openings (along-start, along-end, bottom, top).
+    /// With `part`, a building's wall is put up as parts that can each be brought down (`Structure.swift`): every stretch
+    /// between openings its own pier (more than one where it is long), and what is over and under each opening one
+    /// spandrel. The boxes are the same, only cut where a long pier is.
     func wall(alongX: Bool, w0: Float, w1: Float, lo: Float, hi: Float, y0: Float, y1: Float, openings: [(Float, Float, Float, Float)],
-              _ mat: CityMat, tint: UInt8, flags: UInt8) {
+              _ mat: CityMat, tint: UInt8, flags: UInt8, part: PartInfo? = nil) {
         func piece(_ a0: Float, _ a1: Float, _ b0: Float, _ b1: Float) {
             guard a1 > a0 + 0.01, b1 > b0 + 0.01 else { return }
             if alongX { box(a0, a1, w0, w1, b0, b1, mat, tint: tint, flags: flags) } else { box(w0, w1, a0, a1, b0, b1, mat, tint: tint, flags: flags) }
+        }
+        func pier(_ a0: Float, _ a1: Float) {
+            guard let part else { return piece(a0, a1, y0, y1) }
+            guard a1 > a0 + 0.01, y1 > y0 + 0.01 else { return }
+            let n = Swift.max(1, Int(((a1 - a0) / StructureRecorder.longestPier).rounded(.up)))
+            for k in 0..<n {
+                structure.current = structure.add(part)
+                piece(a0 + (a1 - a0) * Float(k) / Float(n), k == n - 1 ? a1 : a0 + (a1 - a0) * Float(k + 1) / Float(n), y0, y1)
+            }
         }
         var cursor = lo
         for o in openings.sorted(by: { $0.0 < $1.0 }) {
             let u0 = Swift.max(o.0, lo), u1 = Swift.min(o.1, hi)
             guard u1 > u0 else { continue }
-            piece(cursor, u0, y0, y1)
+            pier(cursor, u0)
+            if var p = part, u1 > u0 + 0.01, Swift.max(y0, o.2) > y0 + 0.01 || y1 > Swift.min(y1, o.3) + 0.01 {
+                if p.kind == .pier { p.kind = .spandrel }
+                structure.current = structure.add(p)
+            }
             piece(u0, u1, y0, Swift.max(y0, o.2))
             piece(u0, u1, Swift.min(y1, o.3), y1)
             cursor = u1
         }
-        piece(cursor, hi, y0, y1)
+        pier(cursor, hi)
     }
 
     // MARK: buildings that can be entered
@@ -219,6 +237,14 @@ final class CityBuilder {
         let base = ghi + 0.25
         let n = s.floors
         let alongX = s.x1 - s.x0 >= s.z1 - s.z0
+        // Its parts, from the ground up (`Structure.swift`): the foundation first, which never comes down.
+        let structureIndex = structure.beginBuilding(x0: s.x0, x1: s.x1, z0: s.z0, z1: s.z1, base: base, fh: style.fh, storeys: n, alongX: alongX,
+                                                     wallMat: s.wallMat)
+        func part(_ kind: PartKind, storey: Int, side: UInt8 = 255) -> PartInfo {
+            PartInfo(building: structureIndex, kind: kind, storey: UInt8(clamping: storey), side: side)
+        }
+        let foundationPart = structure.add(part(.foundation, storey: 0))
+        structure.current = foundationPart
         let parapet: Float = s.roof == .flat ? 1.0 : 0
         let wallTop = base + Float(n) * fh + parapet
         let interior = CityBox.detail | CityBox.interior
@@ -260,6 +286,7 @@ final class CityBuilder {
             for j in 0..<stairCount {
                 let y = base + Float(j) * fh
                 let lane = j % 2 == 0 ? laneA : laneB
+                structure.current = structure.add(part(.stair, storey: j))
                 for k in 0..<steps {
                     let top = y + Float(k + 1) * rise
                     let (a0, a1) = j % 2 == 0 ? (aS + Float(k) * tread, aS + Float(k + 1) * tread) : (aE - Float(k + 1) * tread, aE - Float(k) * tread)
@@ -273,7 +300,8 @@ final class CityBuilder {
             }
         }
 
-        // Floors above the ground, the roof, each with the stairwell lane cut out of it.
+        // Floors above the ground, the roof, each with the stairwell lane cut out of it, and each in bays a few metres
+        // long that come down one at a time (`Structure.swift`).
         for j in 0..<n {
             let top = base + Float(j + 1) * fh
             let isRoof = j == n - 1
@@ -281,15 +309,26 @@ final class CityBuilder {
             let tint = isRoof ? s.roofTint : 0
             let flags: UInt8 = isRoof ? (CityBox.solid | CityBox.detail) : (solidDetail | CityBox.interior)
             let ia0 = A0 + t, ia1 = A1 - t, ib0 = B0 + t, ib1 = B1 - t
+            let bays = Swift.max(1, Int(((ia1 - ia0) / StructureRecorder.bay).rounded()))
+            let bayParts = (0..<bays).map { _ in structure.add(part(.slab, storey: j)) }
+            func edge(_ k: Int) -> Float { k == bays ? ia1 : ia0 + (ia1 - ia0) * Float(k) / Float(bays) }
+            func strip(_ a0: Float, _ a1: Float, _ b0: Float, _ b1: Float) {
+                for k in 0..<bays {
+                    let lo = Swift.max(a0, edge(k)), hi = Swift.min(a1, edge(k + 1))
+                    guard hi > lo + 0.001 else { continue }
+                    structure.current = bayParts[k]
+                    lbox(lo, hi, b0, b1, top - 0.3, top, mat, tint: tint, flags: flags)
+                }
+            }
             if hasStairs && j < stairCount {
                 let lane = j % 2 == 0 ? laneA : laneB
                 // Around the hole: the long strip beside it, the ends, and the strip on the other side.
-                if lane.0 > ib0 + 0.01 { lbox(ia0, ia1, ib0, lane.0, top - 0.3, top, mat, tint: tint, flags: flags) }
-                lbox(ia0, aS, lane.0, lane.1, top - 0.3, top, mat, tint: tint, flags: flags)
-                lbox(aE, ia1, lane.0, lane.1, top - 0.3, top, mat, tint: tint, flags: flags)
-                if lane.1 < ib1 - 0.01 { lbox(ia0, ia1, lane.1, ib1, top - 0.3, top, mat, tint: tint, flags: flags) }
+                if lane.0 > ib0 + 0.01 { strip(ia0, ia1, ib0, lane.0) }
+                strip(ia0, aS, lane.0, lane.1)
+                strip(aE, ia1, lane.0, lane.1)
+                if lane.1 < ib1 - 0.01 { strip(ia0, ia1, lane.1, ib1) }
             } else {
-                lbox(ia0, ia1, ib0, ib1, top - 0.3, top, mat, tint: tint, flags: flags)
+                strip(ia0, ia1, ib0, ib1)
             }
         }
 
@@ -349,6 +388,7 @@ final class CityBuilder {
                     let gx = xWall ? mid + d : (side == .west ? s.x0 - 0.8 : s.x1 + 0.8)
                     let gz = xWall ? (side == .north ? s.z0 - 0.8 : s.z1 + 0.8) : mid + d
                     let drop = base - ground(gx, gz)
+                    structure.current = foundationPart
                     if drop > 0.28 {
                         let count = Int((drop / 0.24).rounded(.up))
                         for k in 0..<count {
@@ -366,10 +406,13 @@ final class CityBuilder {
                         }
                     }
                 }
-                wall(alongX: xWall, w0: w0, w1: w1, lo: lo, hi: hi, y0: y0, y1: y1, openings: openings, s.wallMat, tint: s.wallTint, flags: solidDetail)
+                wall(alongX: xWall, w0: w0, w1: w1, lo: lo, hi: hi, y0: y0, y1: y1, openings: openings, s.wallMat, tint: s.wallTint, flags: solidDetail,
+                     part: part(.pier, storey: f, side: UInt8(Side.allCases.firstIndex(of: side)!)))
             }
         }
-        // The outside as seen from further off: one box with the windows drawn on.
+        // The outside as seen from further off: one box with the windows drawn on. It goes with the foundation: once any
+        // part of the building is down it is drawn as what still stands instead (`CityMesher`).
+        structure.current = foundationPart
         let shellTop = s.roof == .flat ? wallTop : base + Float(n) * fh
         box(s.x0, s.x1, s.z0, s.z1, base, shellTop, s.wallMat, tint: s.wallTint, flags: CityBox.shell | CityBox.noBottom,
             facade: s.facade.rawValue | (s.glass << 4), facadeTop: windowTop)
@@ -392,8 +435,18 @@ final class CityBuilder {
             // Stood on as drawn: the slope collides as the boxes that fill it (`World.settle`), within a few centimetres of
             // it. (It used to stand on three hidden steps as well, whose edges stood up to a metre out of the slope:
             // invisible ledges on every pitched roof, that hid people behind them from bots.)
-            box(s.x0 - over, s.x1 + over, s.z0 - over, s.z1 + over, ey, ey + ridge, s.roofMat, tint: s.roofTint, flags: 0,
-                shape: alongX ? .gableX : .gableZ)
+            // In sections along the ridge, each its own part, which come down one at a time.
+            let (r0, r1) = alongX ? (s.x0 - over, s.x1 + over) : (s.z0 - over, s.z1 + over)
+            let sections = Swift.max(1, Int(((r1 - r0) / StructureRecorder.roofSection).rounded()))
+            for k in 0..<sections {
+                let a = r0 + (r1 - r0) * Float(k) / Float(sections), e = k == sections - 1 ? r1 : r0 + (r1 - r0) * Float(k + 1) / Float(sections)
+                structure.current = structure.add(part(.roof, storey: n))
+                if alongX {
+                    box(a, e, s.z0 - over, s.z1 + over, ey, ey + ridge, s.roofMat, tint: s.roofTint, flags: 0, shape: .gableX)
+                } else {
+                    box(s.x0 - over, s.x1 + over, a, e, ey, ey + ridge, s.roofMat, tint: s.roofTint, flags: 0, shape: .gableZ)
+                }
+            }
         } else {
             // Something on the roof: units and a hatch housing.
             let roofY = base + Float(n) * fh
@@ -404,6 +457,7 @@ final class CityBuilder {
                 // Not over the stair hole.
                 let (la, lb) = alongX ? (cx, cz) : (cz, cx)
                 if hasStairs && la > stairZone.a0 - w - 1 && la < stairZone.a1 + w + 1 && lb > stairZone.b0 - d - 1 && lb < stairZone.b1 + d + 1 { continue }
+                structure.current = structure.add(part(.roofUnit, storey: n))
                 box(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5, roofY, roofY + rng.range(0.9, 1.6), .metal, tint: CityTint.lightConcrete,
                     flags: CityBox.solid | CityBox.small)
                 roofUnits.append(WRect(cx - w * 0.5, cx + w * 0.5, cz - d * 0.5, cz + d * 0.5))
@@ -466,7 +520,7 @@ final class CityBuilder {
                     let ops: [(Float, Float, Float, Float)] = [(d1 - 0.75, d1 + 0.75, y - 0.01, y + 2.2), (d2 - 0.75, d2 + 0.75, y - 0.01, y + 2.2)]
                     let top = base + Float(f + 1) * fh - 0.3
                     wall(alongX: alongX, w0: bm - 0.08, w1: bm + 0.08, lo: start, hi: end, y0: y, y1: top, openings: ops, .plaster, tint: CityTint.wall(1),
-                         flags: solidDetail | CityBox.interior)
+                         flags: solidDetail | CityBox.interior, part: part(.divider, storey: f, side: 4))
                     avoid.append((start, end, bm - 0.8, bm + 0.8))
                     avoid.append((d1 - 1.2, d1 + 1.2, bm - 2, bm + 2))
                     avoid.append((d2 - 1.2, d2 + 1.2, bm - 2, bm + 2))
@@ -511,6 +565,7 @@ final class CityBuilder {
                 record.floors[0].keepClear.append(lane)
             }
         }
+        structure.endBuilding(roofTop: shellTop)
         take(s.x0 - 1, s.x1 + 1, s.z0 - 1, s.z1 + 1, 2)
         city.shadeRect(s.x0, s.x1, s.z0, s.z1, to: 0.55, feather: 3)
         return base

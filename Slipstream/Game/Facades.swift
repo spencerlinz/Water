@@ -113,6 +113,8 @@ struct FacadePiece {
     var scale = float3(1, 1, 1)
     /// What is above this height (in the piece's own frame, before scaling) is left out: a shutter's curtain rolled up.
     var clipTop: Float = .greatestFiniteMagnitude
+    /// The part of the wall it is fixed to (`CityStructure.assignFacades`), which it goes with, or 0.
+    var part: UInt32 = 0
 
     static let mitreStart: UInt8 = 1
     static let mitreEnd: UInt8 = 2
@@ -136,6 +138,8 @@ struct FacadeBox {
     var tint: UInt8
     var back: FacadeFace?
     var nearOnly = false
+    /// The part of the wall it is fixed to (`CityStructure.assignFacades`), which it goes with, or 0.
+    var part: UInt32 = 0
 }
 
 /// A pane of glass the kit has no piece for (storefronts, modern frames): a rectangle on a wall, `depth` in from its face.

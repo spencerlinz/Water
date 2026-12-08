@@ -1193,8 +1193,9 @@ extension Game {
         if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - tip) / 40) * 0.6) }
         meleeStrike(s, m, reach: Mech.swordReach, arc: Mech.swordArc, soldierDamage: Mech.swordDamage, mechDamage: Mech.swordVsMech, weapon: "Mech sword")
         onNetEvent?(.grenadeBlast(id: UInt16.max, pos: tip, kind: .frag))
-        // Cars in the way of the blade go up.
+        // Cars in the way of the blade go up, and a wall it cuts into is hurt.
         blastCars(at: tip, reach: Mech.swordReach * 0.45, by: s)
+        hurtStructure(at: tip, damage: Game.swordVsStructure.damage, reach: Game.swordVsStructure.reach, by: s)
     }
 
     /// A blow lands (the sword's, the ANVIL's punch): everyone and every other squad's mech in front of it, within

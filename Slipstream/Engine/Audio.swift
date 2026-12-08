@@ -556,6 +556,10 @@ final class AudioSystem {
             placeMech("mechPowerDown", at: pos, volume: 0.85, pool: .long, range: 450, rate: AudioSystem.kindPitch(kind))
         case let .mechCollapse(pos, kind):
             placeMech("mechCollapse", at: pos, volume: 1.0, pool: .long, range: 800, rate: AudioSystem.kindPitch(kind))
+        case let .buildingGroan(pos):
+            placeMech("buildingGroan", at: pos, volume: 0.9, pool: .long, range: 300)
+        case let .buildingCollapse(pos, size):
+            placeMech("buildingCrash", at: pos, volume: 0.65 + 0.35 * saturate(size), pool: .long, range: 1400, rate: 1.08 - 0.16 * saturate(size))
         case let .mechKneel(pos, kind, rising, own):
             let name = rising ? "mechRise" : "mechKneel"
             if own { playOwnMech(buffers[name]!, volume: 0.3) } else { placeMech(name, at: pos, volume: 0.75, pool: .long, range: 180, rate: AudioSystem.kindPitch(kind)) }
@@ -1202,6 +1206,7 @@ final class AudioSystem {
         }, peak: 0.75)
 
         buildMechBanks()
+        buildCollapseSounds()
     }
 
     private func buildSounds() {
@@ -2610,5 +2615,120 @@ extension AudioSystem {
             let e = Float(Swift.min(local / 0.015, 1) * Swift.min((0.16 - local) / 0.03, 1))
             return Float(sin(2 * .pi * f * t) + 0.25 * sin(4 * .pi * f * t)) * e * 0.6
         }
+    }
+}
+
+extension AudioSystem {
+    /// Buildings coming down (`GameCollapse.swift`), each by distance band like the mechs' (`mechBank`): the groan of
+    /// what is about to go, a crack and then a deep creak as it gives, grit sifting; and the crash, a heavy thud,
+    /// the roar of it breaking up and coming down, pieces clattering on long after, and a rumble rolling under it all.
+    fileprivate func buildCollapseSounds() {
+        let sr = AudioSystem.sampleRate
+        func c(_ hz: Double) -> Float { AudioSystem.coef(hz) }
+        func env(_ t: Double, _ a: Double, _ d: Double) -> Float { AudioSystem.env(t, a, d) }
+        func soft(_ x: Float, _ k: Float) -> Float { AudioSystem.soft(x, k) }
+        func bands(_ near: [AVAudioPCMBuffer], mid: Double, far: Double, echo: Float) -> [[AVAudioPCMBuffer]] {
+            [near, near.map { dulled($0, cutoff: mid) }, near.map { dulled($0, cutoff: far, echo: echo) }]
+        }
+        /// A resonance struck by `x`: rings at `hz`, dying in about `decay` seconds.
+        struct Resonator {
+            var a1: Float, a2: Float, y1: Float = 0, y2: Float = 0
+            init(_ hz: Double, decay: Double, rate: Double) {
+                let r = exp(-1 / (decay * rate))
+                a1 = Float(2 * r * cos(2 * .pi * hz / rate))
+                a2 = Float(-r * r)
+            }
+            mutating func step(_ x: Float) -> Float {
+                let y = x + a1 * y1 + a2 * y2
+                y2 = y1
+                y1 = y
+                return y
+            }
+        }
+
+        // The groan: a sharp crack as it fractures, then stick-slip creaking, slow and deep, with the steel in it
+        // complaining higher up, and grit pattering down.
+        func groan() -> AVAudioPCMBuffer {
+            var creak = [Resonator(118, decay: 0.05, rate: sr), Resonator(233, decay: 0.04, rate: sr), Resonator(391, decay: 0.025, rate: sr)]
+            var steel = Resonator(Double.random(in: 820...1100), decay: 0.09, rate: sr)
+            var crackBody = Resonator(Double.random(in: 1400...2100), decay: 0.02, rate: sr)
+            var phase = 0.0, lp: Float = 0, hp: Float = 0, rb: Float = 0, rb2: Float = 0, grit: Float = 0
+            let wobble = Double.random(in: 0.5...0.9), start = Double.random(in: 0.12...0.2)
+            return normalized(make(2.4) { t, _ in
+                let nz = Float.random(in: -1...1)
+                // The crack.
+                hp += (nz - hp) * c(3000)
+                let crack = (nz - hp) * env(t, 0.0005, 45) * 1.4 + crackBody.step(nz * env(t, 0.0005, 60)) * 0.08
+                // Stick-slip: a pulse each time it gives, as often as it is moving, slowing and quickening.
+                var creaking: Float = 0
+                if t > start {
+                    let tt = t - start
+                    let rate = 22 + 18 * sin(2 * .pi * wobble * tt) + 8 * sin(2 * .pi * 2.3 * tt)
+                    phase += rate / sr
+                    var pulse: Float = 0
+                    if phase >= 1 {
+                        phase -= 1
+                        pulse = Float.random(in: 0.6...1.0)
+                    }
+                    let swell = env(tt, 0.25, 0.9) * Float(tt < 1.9 ? 1 : Swift.max(0, 1 - (tt - 1.9) / 0.3))
+                    let x = pulse * swell
+                    creaking = (creak[0].step(x) * 0.05 + creak[1].step(x) * 0.035 + creak[2].step(x) * 0.02) * 1.0
+                        + steel.step(x * Float(0.3 + 0.7 * sin(2 * .pi * 0.4 * tt) * sin(2 * .pi * 0.4 * tt))) * 0.012
+                }
+                // Grit sifting down.
+                if Double.random(in: 0...1) < 0.0018 * Double(env(t, 0.2, 1.4)) { grit = Float.random(in: 0.3...1) }
+                grit *= 0.995
+                lp += (nz - lp) * c(4500)
+                let patter = (nz - lp) * grit * 0.25
+                // Felt more than heard under it.
+                rb += (nz - rb) * c(70)
+                rb2 += (rb - rb2) * c(70)
+                let rumble = rb2 * env(t, 0.1, 1.2) * 7
+                return soft(crack + creaking + patter + rumble, 1.4)
+            }, peak: 0.85)
+        }
+        mechBank["buildingGroan"] = bands([groan(), groan()], mid: 1400, far: 380, echo: 0.35)
+
+        // The crash.
+        func crash() -> AVAudioPCMBuffer {
+            var ph = 0.0, rb1: Float = 0, rb2: Float = 0, rr1: Float = 0, rr2: Float = 0, hp: Float = 0, cl: Float = 0
+            var pieces = (0..<6).map { _ in Resonator(Double.random(in: 180...2400), decay: Double.random(in: 0.01...0.05), rate: sr) }
+            var thuds: [Double] = (0..<4).map { _ in Double.random(in: 0.35...1.9) }.sorted()
+            var thudAt = -10.0, thudHz = 50.0
+            return normalized(make(5.5) { t, _ in
+                let nz = Float.random(in: -1...1)
+                // The first blow: a deep thud, falling.
+                ph += 2 * .pi * (36 + 30 * exp(-t * 6)) / sr
+                let blow = Float(sin(ph)) * env(t, 0.004, 2.6) * 1.1
+                // Slabs landing after.
+                if let next = thuds.first, t >= next {
+                    thuds.removeFirst()
+                    thudAt = t
+                    thudHz = Double.random(in: 38...62)
+                }
+                let te = t - thudAt
+                let thud: Float = te >= 0 && te < 1 ? Float(sin(2 * .pi * thudHz * te)) * env(te, 0.003, 7) * 0.8 : 0
+                // The roar of it breaking up and coming down: crumbling noise, a dense rain of pieces thinning out.
+                rr1 += (nz - rr1) * c(1100)
+                rr2 += (rr1 - rr2) * c(180)
+                let roar = (rr1 - rr2) * env(t, 0.03, 1.1) * Float(0.7 + 0.3 * sin(2 * .pi * 9 * t + 2 * sin(2 * .pi * 3 * t))) * 2.2
+                let density = 0.012 * exp(-t * 0.9) + 0.0006
+                var clatter: Float = 0
+                if Double.random(in: 0...1) < density {
+                    cl = Float.random(in: 0.3...1)
+                    let k = Int.random(in: 0..<pieces.count)
+                    clatter += pieces[k].step(cl) * 0.02
+                }
+                for k in pieces.indices { clatter += pieces[k].step(0) * 0.02 }
+                hp += (nz - hp) * c(5000)
+                let grit = (nz - hp) * env(t, 0.01, 0.6) * 0.35
+                // The rumble rolling on.
+                rb1 += (nz - rb1) * c(90)
+                rb2 += (rb1 - rb2) * c(90)
+                let rumble = rb2 * env(t, 0.05, 0.55) * 16
+                return soft(blow + thud + roar + clatter + grit + rumble, 1.6)
+            }, peak: 0.95)
+        }
+        mechBank["buildingCrash"] = bands([crash(), crash()], mid: 1300, far: 300, echo: 0.45)
     }
 }

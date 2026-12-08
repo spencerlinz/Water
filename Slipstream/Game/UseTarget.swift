@@ -31,7 +31,7 @@ extension Game {
     func ziplineInReach(_ s: Soldier) -> Bool {
         guard s.motion.zipCooldown <= 0, s.motion.state != .zipline else { return false }
         let hands = s.pos + float3(0, Zipline.hang, 0)
-        for z in world.ziplines {
+        for z in world.ziplines where world.ziplineUp(z) {
             let ab = z.b - z.a
             let len = length(ab)
             guard len > 2 else { continue }

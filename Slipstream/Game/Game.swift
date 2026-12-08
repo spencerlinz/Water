@@ -119,6 +119,10 @@ enum GameSound {
     case mechPowerDown(float3, kind: Mech.Kind)
     case mechCollapse(float3, kind: Mech.Kind)
     case mechKneel(float3, kind: Mech.Kind, rising: Bool, own: Bool)
+    /// A building's parts about to come down: a crack and a long creak (`GameCollapse.swift`); and coming down, a crash
+    /// and the roar of it, `size` 0 to 1 by how much.
+    case buildingGroan(float3)
+    case buildingCollapse(float3, size: Float)
 }
 
 enum NetRole {
@@ -166,6 +170,13 @@ final class Game {
     var nextSuitID = 0
     /// Cars set alight by one beside them going off, about to go up themselves (`GameDestruction.swift`).
     var pendingCarBlasts: [PendingCarBlast] = []
+    /// Buildings coming down: what each part has taken, what is about to go, the pieces falling (`GameCollapse.swift`).
+    var collapse = CollapseState()
+    /// Rubble landed or a building's parts gone in this box: what bots find their way round has changed.
+    var rubbleChanged: ((AABB) -> Void)?
+    /// For `--destruction-test`, which looks at holes in walls on their own: blasts and blows don't hurt the parts of
+    /// buildings (`GameCollapse.swift`).
+    var buildingsStand = false
     /// The team maps' barrels, and the red ones set alight a moment ago (`Barrels.swift`).
     var barrels: [MapBarrel] = []
     var pendingBarrelBlasts: [PendingBarrelBlast] = []
@@ -831,6 +842,9 @@ final class Game {
         resultsTime = matchResultsShowing ? resultsTime + dt : 0
         pathSearchesLeft = Game.pathSearchesPerFrame
         effects.update(dt: dt)
+        // Buildings coming down (`GameCollapse.swift`): what is due falls, and the pieces in the air.
+        updateCollapse(dt: dt)
+        updateCollapseEffects(dt: dt)
         updateGrenades(dt: dt)
         updateComms(dt: dt)
         hitMarker = Swift.max(0, hitMarker - dt)

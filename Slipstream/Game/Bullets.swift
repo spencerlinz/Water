@@ -213,6 +213,8 @@ extension Game {
             let at = from + dir * h.t
             effects.addImpact(at: at, normal: h.normal, metal: h.isMetal, size: w.holeSize)
             onSound?(.impact(at, metal: h.isMetal))
+            // A .50's round chips away at the wall it strikes (`GameCollapse.swift`).
+            if w.kind == .fifty { strikeStructure(at: at - dir * 0.05, damage: Game.fiftyVsStructure, by: s) }
             onNetEvent?(.impact(pos: at, normal: h.normal, metal: h.isMetal, size: UInt8(clamping: Int((w.holeSize * 1000).rounded()))))
             // A barrel takes it (`Barrels.swift`): dented, shoved and tipped by how heavy and fast the round is.
             if !barrels.isEmpty { shootBarrel(at: at, dir: dir, normal: h.normal, weapon: b.weapon, speed: length(b.vel), by: s) }

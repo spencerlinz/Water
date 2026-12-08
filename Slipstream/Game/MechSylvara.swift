@@ -406,8 +406,10 @@ extension Game {
         onNetEvent?(.sylvaraShot(mech: UInt8(truncatingIfNeeded: m.id), from: muzzle, to: trace.point))
         noiseEvents.append((muzzle, s.team, 0))
         for h in trace.pierced {
-            // A neat hole where it went in, and the scorch round it.
+            // A neat hole where it went in (and the part of the building it went through hurt: `GameCollapse`), and
+            // the scorch round it.
             blastWall(at: h.position, hit: h, kind: WallHole.laser)
+            blastStructure(at: h.position, kind: WallHole.laser, by: s)
             effects.addScorch(at: h.position, normal: h.normal)
             onNetEvent?(.impact(pos: h.position, normal: h.normal, metal: h.isMetal, size: 200))
         }

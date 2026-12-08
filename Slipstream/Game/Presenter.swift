@@ -2439,6 +2439,8 @@ final class Presenter {
             f.items.append(DrawItem(model: model, matrix: float4x4(translation: g.pos) * spin * align, baked: float4(0.08, 0.08, 0.08, vis * 0.9 + 0.05)))
         }
         addSmokes(f)
+        // Buildings coming down: the pieces in the air (`GameCollapse.swift`).
+        f.debris = game.collapseDebrisVertices()
 
         // Charge ---------------------------------------------------------------------------
         if !staged && (game.bombPlanted || game.bombDropped) {

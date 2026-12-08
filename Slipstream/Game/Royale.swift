@@ -507,6 +507,12 @@ extension Game {
         }
         state.navWorld = world
         royale = state
+        // Where a building comes down (or is put back for a new match), the bots' maps are worked out again there.
+        rubbleChanged = { [weak self] r in
+            guard let self, let st = self.royale else { return }
+            st.nav?.refresh(world: self.world, region: r)
+            st.mechNav?.refresh(world: self.world, region: r)
+        }
         let looks = CharacterRoster.all
         var names = BotNames.attackers + BotNames.defenders
         for i in names.indices.reversed() {

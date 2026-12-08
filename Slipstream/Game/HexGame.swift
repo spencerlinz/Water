@@ -467,7 +467,8 @@ extension GameSound {
              let .mechDash(p, _), let .sylvaraJet(p, _, _), let .mechCannon(p, _), let .plasmaHit(p), let .vent(p), let .sniperCharge(p, _),
              let .sniperShot(p, _), let .knife(_, p, _), let .wallPing(p), let .jetPass(p), let .megaBlast(p),
              let .mechStep(p, _, _, _, _), let .mechLand(p, _, _, _), let .mechRocket(p, _), let .mechSwing(p, _),
-             let .mechStrike(p, _, _), let .mechPowerDown(p, _), let .mechCollapse(p, _), let .mechKneel(p, _, _, _):
+             let .mechStrike(p, _, _), let .mechPowerDown(p, _), let .mechCollapse(p, _), let .mechKneel(p, _, _, _),
+             let .buildingGroan(p), let .buildingCollapse(p, _):
             return p
         default:
             return nil

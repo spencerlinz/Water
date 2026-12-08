@@ -7,7 +7,7 @@ extension Presenter {
     /// Zip line cables and jump tower pads, on any map that has them.
     func addCourseFeatures(_ f: RenderFrame) {
         let eye = f.eye
-        for z in game.world.ziplines {
+        for z in game.world.ziplines where game.world.ziplineUp(z) {
             // Skip cables whose nearest point is far off.
             let ab = z.b - z.a
             let t = simd_clamp(dot(eye - z.a, ab) / Swift.max(length_squared(ab), 1e-4), 0, 1)

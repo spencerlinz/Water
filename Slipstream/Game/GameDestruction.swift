@@ -110,6 +110,7 @@ extension Game {
         presentCarBlast(at: center, stomped: crushedBy != nil)
         onNetEvent?(.carBlown(prop: UInt32(prop), pos: center))
         let at = center + float3(0, 0.9, 0)
+        hurtStructure(at: at, damage: Game.carVsStructure.damage, reach: Game.carVsStructure.reach, by: owner)
         if let owner {
             noiseEvents.append((at, owner.team, 0))
             let weapon = crushedBy != nil ? "Mech stomp" : "Car blast"
@@ -244,6 +245,8 @@ extension Game {
     /// that sits on it). Nil when what was struck is no wall that can be holed.
     func planHole(at q: float3, normal: float3, kind: UInt8) -> WallHole? {
         guard let city = map.city else { return nil }
+        // A wall that has come down has nothing left to hole.
+        let down = world.damage.current.down
         let alongX = abs(normal.x) >= abs(normal.z)
         let struck: Float = alongX ? normal.x : normal.z
         guard abs(struck) >= 0.7, abs(normal.y) < 0.5 else { return nil }
@@ -256,7 +259,7 @@ extension Game {
         var hit: (i: Int, s: Float)?
         for i in cityBoxes(near: AABB(min: q - 0.8, max: q + 0.8), margin: 48) {
             let b = city.boxes[i]
-            guard Game.isWallBox(b) else { continue }
+            guard Game.isWallBox(b), !down.has(box: b.part) else { continue }
             let box = b.aabb
             let t = thickness(box)
             guard t > 0.04, t <= 0.5 else { continue }
@@ -275,7 +278,7 @@ extension Game {
         var start = -1
         for i in cityBoxes(near: AABB(min: q - float3(30, 40, 30), max: q + float3(30, 40, 30)), margin: 48) {
             let b = city.boxes[i]
-            guard Game.isWallBox(b), b.flags & CityBox.interior == interior else { continue }
+            guard Game.isWallBox(b), !down.has(box: b.part), b.flags & CityBox.interior == interior else { continue }
             let box = b.aabb
             guard abs(box.min[ax] - wall.min[ax]) < 0.02, abs(thickness(box) - depth) < 0.03 else { continue }
             if i == wi { start = candidates.count }
@@ -382,6 +385,8 @@ extension Game {
             let others = all.enumerated().filter { $0.offset != k && $0.element.bounds.overlaps(AABB(min: s.bounds.min - 0.1, max: s.bounds.max + 0.1)) }.map(\.element)
             made.append((k, holeMesh(s, others: others)))
         }
+        let downNear = downParts(near: reach)
+        if !downNear.isEmpty { made = made.map { ($0.0, Game.trim($0.1, downNear)) } }
         world.damage.change { st in for (k, m) in made where k < st.meshes.count { st.meshes[k] = m } }
         // Bullet marks and scorch on what is gone go with it.
         effects.removeDecals { shape.cuts($0) }
@@ -451,6 +456,7 @@ extension Game {
     /// The wall's pieces round a hole, in its own frame (across, up from its middle): where there is wall to break.
     func wallRects(_ s: HoleShape) -> [(u0: Float, u1: Float, v0: Float, v1: Float)] {
         guard let city = map.city else { return [] }
+        let down = world.damage.current.down
         let h = s.hole
         let alongX = abs(s.n.x) > 0.5
         let ax = alongX ? 0 : 2
@@ -459,7 +465,7 @@ extension Game {
         var rects: [(Float, Float, Float, Float)] = []
         for i in cityBoxes(near: AABB(min: s.bounds.min - 0.2, max: s.bounds.max + 0.2), margin: 48) {
             let b = city.boxes[i]
-            guard Game.isWallBox(b) else { continue }
+            guard Game.isWallBox(b), !down.has(box: b.part) else { continue }
             let box = b.aabb
             let face = out > 0 ? box.max[ax] : box.min[ax]
             guard abs(face - plane) < 0.02, abs((box.max[ax] - box.min[ax]) - h.thickness) < 0.03 else { continue }
@@ -618,6 +624,8 @@ extension Game {
         guard role != .client, map.city != nil else { return }
         blastWall(at: p, hit: wall, kind: kind)
         blastCars(at: p, reach: Game.carReach(kind), by: owner)
+        // And the parts of buildings it reaches (`GameCollapse.swift`), which may bring them down.
+        blastStructure(at: p, kind: kind, by: owner)
     }
 
     // MARK: in step with the host
@@ -641,6 +649,8 @@ extension Game {
         pendingCarBlasts.removeAll()
         effects.clearFires()
         let s = world.damage.current
+        let fallen = s.fallen.values.map { $0.bounds }
+        collapse = CollapseState()
         guard !s.isEmpty || world.damagedSolids.changed > 0 || world.damagedSolids.added > 0 else { return }
         world.undoDamage()
         world.damage.change { st in
@@ -649,6 +659,9 @@ extension Game {
             st.meshes.removeAll()
             st.wrecks.removeAll()
             st.gone.removeAll()
+            st.down = PartBits()
+            st.fallen.removeAll()
         }
+        for r in fallen { rubbleChanged?(r) }
     }
 }

@@ -285,8 +285,8 @@ final class BotBrain {
 
         // A smoke to cover a revive or a way out (`BotSmoke.swift`).
         smokeCover(game, cmd: &cmd, engaged: engaged, dt: dt)
-        // Nothing matters more than getting away from a grenade it can see.
-        if let away = grenadeEscape(game) { desiredMove = away }
+        // Nothing matters more than getting away from a grenade it can see, or out from under a building coming down.
+        if let away = grenadeEscape(game) { desiredMove = away } else if let away = collapseEscape(game) { desiredMove = away }
 
         // Whatever else it's doing, a bot doesn't stand on a teammate.
         let apart = stepApart(game)
@@ -718,6 +718,21 @@ final class BotBrain {
             let d = length(flat)
             guard d < 7, game.world.lineOfSight(g.pos + float3(0, 0.15, 0), me.chest) else { continue }
             return d > 0.01 ? flat / d : float2(1, 0)
+        }
+        return nil
+    }
+
+    /// Which way to run from under parts of a building that groan, about to come down (`GameCollapse.swift`): out
+    /// from under them the shortest way, and clear of a wall going over. Once it has had a moment to hear it.
+    private func collapseEscape(_ game: Game) -> float2? {
+        let p = me.pos
+        for g in game.collapse.groans where g.t < Game.groanTime - 0.15 {
+            let z = g.zone
+            let m: Float = 1.5
+            guard p.x > z.min.x - m, p.x < z.max.x + m, p.z > z.min.z - m, p.z < z.max.z + m, p.y > z.min.y - 1, p.y < z.max.y + 0.5 else { continue }
+            let ways: [(Float, float2)] = [(p.x - (z.min.x - m), float2(-1, 0)), ((z.max.x + m) - p.x, float2(1, 0)),
+                                           (p.z - (z.min.z - m), float2(0, -1)), ((z.max.z + m) - p.z, float2(0, 1))]
+            return ways.min { $0.0 < $1.0 }?.1
         }
         return nil
     }

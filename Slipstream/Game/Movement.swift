@@ -1131,7 +1131,7 @@ extension Game {
         let hands = s.pos + float3(0, Zipline.hang, 0)
         let reach = usePressed ? Move.zipUseGrab : Move.zipGrab
         var best: (index: Int, along: Float, distance: Float)?
-        for (i, z) in lines.enumerated() {
+        for (i, z) in lines.enumerated() where world.ziplineUp(z) {
             let c = nearest(on: z, to: hands)
             guard c.length > 2, c.along > 0.6, c.along < c.length - 0.6 else { continue }
             let d = length(c.point - hands)
@@ -1162,6 +1162,11 @@ extension Game {
             return
         }
         let z = world.ziplines[s.motion.zip]
+        // Its roof come down under it: nothing left to hang on to.
+        guard world.ziplineUp(z) else {
+            setState(s, .air)
+            return
+        }
         let d = z.b - z.a
         let len = length(d)
         let dir = d / len * s.motion.zipDir

@@ -110,6 +110,8 @@ final class RenderFrame {
     var sightOn: Float = 0
     /// Smoke grenades' clouds in the world (`Shaders/Smoke.msl`, `Presenter.addSmokes`).
     var smokes: [SmokeGPU] = []
+    /// Pieces of buildings falling (`Game.collapseDebrisVertices`), drawn as the city is.
+    var debris: [CityVertex] = []
     /// Looking through a digital scope (`Sight.digitalScope`): the whole view is its screen (the HUD masks it to the
     /// eyepiece's round field), in place of `sightScreen`.
     var sightFullView = false
@@ -128,6 +130,7 @@ final class RenderFrame {
         sightScreen.removeAll(keepingCapacity: true)
         sightOn = 0
         smokes.removeAll(keepingCapacity: true)
+        debris.removeAll(keepingCapacity: true)
         sightFullView = false
     }
 }
@@ -881,6 +884,7 @@ final class Renderer {
             shadowParams = float4(29, 0.03, texel1 * 1.6, 0)
             shadowDepthBias = float2(0.06 / (back0 * 2), (0.25 + texel1) / (back1 * 2))
             cascadeReach = [r0 + 40, r1 + 200]
+            ws.debris = f.debris
             ws.prepare(eye: f.eye, viewProj: viewProj, cascades: [c0, c1], cascadeReach: cascadeReach, time: f.time)
         }
         let hasViewModel = !f.vmItems.isEmpty || !f.vmSkins.isEmpty

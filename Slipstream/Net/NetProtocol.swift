@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 70
+    static let version: UInt8 = 71
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -432,11 +432,14 @@ struct LootSyncPacket: Equatable {
     /// in parts of their own after the loot's.
     var wrecks: [UInt32] = []
     var holes: [WallHole] = []
+    /// What of each building has come down (`GameCollapse.swift`), after the holes.
+    var buildings: [BuildingDown] = []
 
-    /// Items to a packet: about a thousand bytes. Wrecks and holes likewise.
+    /// Items to a packet: about a thousand bytes. Wrecks and holes likewise, and buildings.
     static let perPart = 40
     static let wrecksPerPart = 220
     static let holesPerPart = 26
+    static let buildingBytesPerPart = 1000
 
     func encode() -> Data {
         var w = ByteWriter(kind: .lootSync)
@@ -459,6 +462,11 @@ struct LootSyncPacket: Equatable {
         for c in wrecks.prefix(Int(UInt16.max)) { w.u32(c) }
         w.u8(UInt8(clamping: holes.count))
         for h in holes.prefix(255) { h.encode(&w) }
+        // (Only in a part that carries some: the others stay the size they were.)
+        if !buildings.isEmpty {
+            w.u8(UInt8(clamping: buildings.count))
+            for b in buildings.prefix(255) { b.encode(&w) }
+        }
         return w.data
     }
 
@@ -479,11 +487,13 @@ struct LootSyncPacket: Equatable {
         guard w <= 4096 else { return nil }
         for _ in 0..<w { wrecks.append(r.u32()) }
         for _ in 0..<Int(r.u8()) { holes.append(WallHole(&r)) }
+        if r.remaining > 0 { for _ in 0..<Int(r.u8()) { buildings.append(BuildingDown(&r)) } }
         if !r.ok || parts == 0 || part >= parts { return nil }
     }
 
-    /// The parts that carry `items`, then `wrecks` and `holes`, all with the same match and event number.
-    static func parts(matchId: UInt16, seq: UInt32, items: [Item], wrecks: [UInt32] = [], holes: [WallHole] = []) -> [LootSyncPacket] {
+    /// The parts that carry `items`, then `wrecks`, `holes` and `buildings`, all with the same match and event number.
+    static func parts(matchId: UInt16, seq: UInt32, items: [Item], wrecks: [UInt32] = [], holes: [WallHole] = [],
+                      buildings: [BuildingDown] = []) -> [LootSyncPacket] {
         var out: [LootSyncPacket] = stride(from: 0, to: Swift.max(items.count, 1), by: perPart).map { k in
             var p = LootSyncPacket()
             p.items = Array(items[k..<Swift.min(k + perPart, items.count)])
@@ -499,6 +509,18 @@ struct LootSyncPacket: Equatable {
             p.holes = Array(holes[k..<Swift.min(k + holesPerPart, holes.count)])
             out.append(p)
         }
+        var p = LootSyncPacket(), bytes = 0
+        for b in buildings {
+            let size = 6 + b.down.count + b.doomed.count
+            if !p.buildings.isEmpty && (bytes + size > buildingBytesPerPart || p.buildings.count == 255) {
+                out.append(p)
+                p = LootSyncPacket()
+                bytes = 0
+            }
+            p.buildings.append(b)
+            bytes += size
+        }
+        if !p.buildings.isEmpty { out.append(p) }
         // At most 255 parts: what doesn't fit is left out (some fifty thousand items).
         out = Array(out.prefix(255))
         for i in out.indices {
@@ -843,6 +865,8 @@ enum NetEvent: Equatable {
     case carBlown(prop: UInt32, pos: float3)
     /// A hole blown through a building's wall (tag 41).
     case wallHole(WallHole)
+    /// A stage of a building coming down (tag 42): what of it is down, and what is about to go (`GameCollapse.swift`).
+    case buildingDown(BuildingDown)
     /// A red barrel on a team map gone up (tag 70), by its place in `GameMap.props`.
     case barrelBlown(prop: UInt16, pos: float3)
     /// Another barrel shoved (71): where it has got to, how it is sliding and turning, and how far over it has tipped
@@ -958,6 +982,8 @@ enum NetEvent: Equatable {
             w.u8(40); w.u32(prop); w.vec(pos)
         case let .wallHole(h):
             w.u8(41); h.encode(&w)
+        case let .buildingDown(e):
+            w.u8(42); e.encode(&w)
         case let .barrelBlown(prop, pos):
             w.u8(70); w.u16(prop); w.vec(pos)
         case let .barrelPushed(prop, offset, vel, turn, spin, tilt, tiltVel, tipDir):
@@ -1086,6 +1112,8 @@ enum NetEvent: Equatable {
             self = .carBlown(prop: i, pos: p)
         case 41:
             self = .wallHole(WallHole(&r))
+        case 42:
+            self = .buildingDown(BuildingDown(&r))
         case 70:
             let prop = r.u16(), pos = r.vec()
             self = .barrelBlown(prop: prop, pos: pos)

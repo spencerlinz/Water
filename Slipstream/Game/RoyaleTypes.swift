@@ -8,6 +8,8 @@ import simd
 struct Zipline {
     var a: float3
     var b: float3
+    /// The bay of the roof its top end is fixed to (`CityStructure.roofBay`), or 0: gone once that has come down.
+    var part: UInt32 = 0
     static let hang: Float = 2.0
 }
 

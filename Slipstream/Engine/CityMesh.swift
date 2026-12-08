@@ -42,24 +42,41 @@ struct CityMesher {
         var m = CityMeshData()
         let c = city.chunks[chunk]
         m.vertices.reserveCapacity(c.boxes.count * (lod == .full ? 24 : 12))
+        // Parts of buildings that have come down are left out (`GameCollapse.swift`). A building with any part down is
+        // drawn from further off as what of its outside still stands, not as the one box with its windows drawn on.
+        let damage = city.damage?.current
+        let down = damage?.down ?? PartBits()
+        let fallen = damage?.fallen ?? [:]
+        let structure = city.structure
+        func ruined(_ part: UInt32) -> Bool {
+            guard !fallen.isEmpty, part != 0, let s = structure else { return false }
+            let id = PartID.id(part)
+            return Int(id) <= s.count && fallen[s.building(of: id)] != nil
+        }
         for i in c.boxes {
             let b = city.boxes[i]
-            if b.flags & CityBox.hidden != 0 { continue }
+            if b.flags & CityBox.hidden != 0 || down.has(box: b.part) { continue }
             switch lod {
             case .full:
                 if b.flags & CityBox.shell != 0 { continue }
-            case .shell:
-                if b.flags & CityBox.detail != 0 { continue }
-            case .far:
-                if b.flags & (CityBox.detail | CityBox.small) != 0 { continue }
-                let s = b.max - b.min
-                if Swift.max(s.x, s.y, s.z) < 2.5 { continue }
+            case .shell, .far:
+                if b.flags & CityBox.shell != 0 && ruined(b.part) { continue }
+                let standing = b.flags & CityBox.detail != 0 && b.flags & CityBox.interior == 0 && !PartID.isRider(b.part) && ruined(b.part)
+                if standing { break }
+                if lod == .shell {
+                    if b.flags & CityBox.detail != 0 { continue }
+                } else {
+                    if b.flags & (CityBox.detail | CityBox.small) != 0 { continue }
+                    let s = b.max - b.min
+                    if Swift.max(s.x, s.y, s.z) < 2.5 { continue }
+                }
             }
             emit(b, into: &m, lod: lod)
         }
         if lod != .far {
             for i in c.beams {
                 let bm = city.beams[i]
+                if down.has(box: bm.part) { continue }
                 emitBeam(bm, into: &m)
             }
         }

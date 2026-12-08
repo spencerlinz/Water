@@ -304,6 +304,8 @@ final class World {
     var terrain: Terrain?
     /// Movement features the big map places: cables to ride and pads that launch soldiers into the sky.
     var ziplines: [Zipline] = []
+    /// Whether a zipline is still up: not one from a roof that has come down (`Zipline.part`).
+    @inline(__always) func ziplineUp(_ z: Zipline) -> Bool { z.part == 0 || !damage.current.down.has(box: z.part) }
     var jumpTowers: [JumpTower] = []
     /// The leaves of the trees: seen through by nobody, though bullets pass (`Foliage`).
     var foliage = Foliage()
@@ -471,6 +473,10 @@ final class World {
     private var carveBase: Int?
     /// The grid squares each solid added by damage went in, to take it out again.
     private var carvedCells: [Int: [Int]] = [:]
+    /// For each solid added by splitting another (`carveSolid`), the solid as built it came from; and each solid as
+    /// built, the pieces it was split into.
+    private var rootOf: [Int: Int] = [:]
+    private var piecesOf: [Int: [Int]] = [:]
 
     /// Somewhere nothing is: a solid taken away entirely becomes this, far under the map, in the same squares.
     private static func buried(_ b: AABB) -> AABB {
@@ -488,6 +494,7 @@ final class World {
         solids[i] = pieces.first ?? World.buried(old)
         guard pieces.count > 1 else { return }
         let metal = solidMetal[i], tag = solidTags[i]
+        let root = i < carveBase! ? i : (rootOf[i] ?? i)
         gridLock.lock()
         defer { gridLock.unlock() }
         for p in pieces.dropFirst() {
@@ -495,6 +502,8 @@ final class World {
             solids.append(p)
             solidMetal.append(metal)
             solidTags.append(tag)
+            rootOf[k] = root
+            piecesOf[root, default: []].append(k)
             guard !gridStale, grid.nx > 0 else { continue }
             var filed: [Int] = []
             for z in grid.row(p.min.z)...grid.row(p.max.z) {
@@ -509,6 +518,65 @@ final class World {
 
     /// Changes solid `i` to a box inside it (a car flattened into a wreck), remembered as `carveSolid` is.
     func shrinkSolid(_ i: Int, to b: AABB) { carveSolid(i, into: [b]) }
+
+    /// Adds solids made by damage (a heap of rubble), filed in the grid as they come rather than building it again,
+    /// and taken away again by `undoDamage`. Returns their places.
+    @discardableResult
+    func addDamageSolids(_ boxes: [AABB], metal: Bool = false, tag: UInt8) -> [Int] {
+        guard !boxes.isEmpty else { return [] }
+        if carveBase == nil { carveBase = solids.count }
+        gridLock.lock()
+        defer { gridLock.unlock() }
+        var out: [Int] = []
+        for p in boxes {
+            let k = solids.count
+            solids.append(p)
+            solidMetal.append(metal)
+            solidTags.append(tag)
+            out.append(k)
+            guard !gridStale, grid.nx > 0 else { continue }
+            var filed: [Int] = []
+            for z in grid.row(p.min.z)...grid.row(p.max.z) {
+                for x in grid.column(p.min.x)...grid.column(p.max.x) {
+                    grid.cells[z * grid.nx + x].append(Int32(k))
+                    filed.append(z * grid.nx + x)
+                }
+            }
+            carvedCells[k] = filed
+        }
+        return out
+    }
+
+    /// Takes away every solid of the given kinds that lies inside `box` (give or take `slack`), as `carveSolid` does,
+    /// and returns how many. What a part of a building that has come down leaves behind: nothing.
+    @discardableResult
+    func removeSolids(inside box: AABB, tags: Set<UInt8>, slack: Float = 0.015, where keep: ((AABB) -> Bool)? = nil) -> Int {
+        var found: [Int] = []
+        var seen = Set<Int>()
+        eachSolidIndex(x0: box.min.x, x1: box.max.x, z0: box.min.z, z1: box.max.z) { i in
+            guard seen.insert(i).inserted, tags.contains(solidTags[i]) else { return }
+            let s = solids[i]
+            guard s.min.y > -1e4, s.min.x >= box.min.x - slack, s.min.y >= box.min.y - slack, s.min.z >= box.min.z - slack,
+                  s.max.x <= box.max.x + slack, s.max.y <= box.max.y + slack, s.max.z <= box.max.z + slack else { return }
+            if let keep, keep(s) { return }
+            found.append(i)
+        }
+        for i in found.sorted() { carveSolid(i, into: []) }
+        return found.count
+    }
+
+    /// Takes away solid `i` as built, and every piece damage has split it into (`carveSolid`): what a part of a
+    /// building that came down leaves behind. Returns how many were still there.
+    @discardableResult
+    func removeSolidAndPieces(_ i: Int) -> Int {
+        guard i >= 0, i < solids.count else { return 0 }
+        var n = 0
+        for k in [i] + (piecesOf[i] ?? []) where k < solids.count && solids[k].min.y > -1e4 {
+            carveSolid(k, into: [])
+            n += 1
+        }
+        return n
+    }
 
     /// Puts every solid damage changed back as it was built, and takes away what it added.
     func undoDamage() {
@@ -532,6 +600,8 @@ final class World {
         }
         carvedFrom = [:]
         carvedCells = [:]
+        rootOf = [:]
+        piecesOf = [:]
         carveBase = nil
     }
 
@@ -707,20 +777,21 @@ final class World {
     private var shotScene: ShotScene?
     private let shotLock = NSLock()
 
-    /// Where a bullet fired along a ray first strikes the world: what is drawn there, or the ground.
-    func shotCast(origin: float3, dir: float3, maxT: Float) -> RayHit? {
+    /// Where a bullet fired along a ray first strikes the world: what is drawn there, or the ground. With `damage`, the
+    /// buildings as they were then (a shot the shooter fired at a wall still standing on their screen: `GameCollapse`).
+    func shotCast(origin: float3, dir: float3, maxT: Float, damage past: CityDamage.State? = nil) -> RayHit? {
         if fence != nil, let wall = fenceHit(origin, dir, maxT) {
-            return shotCastCity(origin: origin, dir: dir, maxT: wall.t) ?? wall
+            return shotCastCity(origin: origin, dir: dir, maxT: wall.t, past: past) ?? wall
         }
-        return shotCastCity(origin: origin, dir: dir, maxT: maxT)
+        return shotCastCity(origin: origin, dir: dir, maxT: maxT, past: past)
     }
 
-    private func shotCastCity(origin: float3, dir: float3, maxT: Float) -> RayHit? {
+    private func shotCastCity(origin: float3, dir: float3, maxT: Float, past: CityDamage.State? = nil) -> RayHit? {
         guard let scene = shots else { return raycastCity(origin: origin, dir: dir, maxT: maxT) }
         let ground = terrain?.raycast(origin: origin, dir: dir, maxT: maxT)
         var hit: RayHit?
         // What is drawn, less what has been blown out of it.
-        if let h = scene.cast(origin: origin, dir: dir, maxT: ground?.t ?? maxT, damage: damage.current) {
+        if let h = scene.cast(origin: origin, dir: dir, maxT: ground?.t ?? maxT, damage: past ?? damage.current) {
             hit = RayHit(t: h.t, position: origin + dir * h.t, normal: h.normal, isMetal: h.metal)
         } else if let g = ground {
             hit = RayHit(t: g.t, position: origin + dir * g.t, normal: g.normal, isMetal: false)
@@ -850,6 +921,8 @@ enum SolidTag {
     static let prop: UInt8 = 3
     static let tree: UInt8 = 4
     static let beam: UInt8 = 5
+    /// What a building that came down left: its heap of rubble (`CollapseHeap`).
+    static let rubble: UInt8 = 6
 }
 
 /// Fibonacci-spiral directions over the upper hemisphere, cosine weighted.

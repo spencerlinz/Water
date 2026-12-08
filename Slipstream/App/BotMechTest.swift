@@ -162,6 +162,10 @@ enum BotMechTest {
         } else {
             check("open ground in sight of the mech to put someone on", false)
         }
+        // Whatever is left of them out of it (brought below half, they may still be up): the enemy mech next is the
+        // pilot's only fight.
+        foe.alive = false
+        pilot.brain?.target = nil
 
         // An enemy mech: rockets go into it.
         let rival = fighters.first { $0.squad != pilot.squad && $0.squad != me.squad && $0.squad != foe.squad }!
@@ -186,9 +190,14 @@ enum BotMechTest {
                 traceT += dt
                 if trace && traceT >= 0.5 {
                     traceT = 0
-                    print(String(format: "  pilot $%d, mech moved to %.0f m from the rival, sees head %d chest %d, rival alive %d aboard %d mech %d",
+                    // (And what is in the way of its eyes, and what has come down: buildings, by `GameCollapse.swift`.)
+                    let to = rival.headCenter - pilot.eye
+                    let blocked = game.world.shotCast(origin: pilot.eye, dir: normalize(to), maxT: length(to))
+                    print(String(format: "  pilot $%d, mech moved to %.0f m from the rival, sees head %d chest %d, rival alive %d aboard %d mech %d; in the way %@; %d buildings down, %d holes",
                                  pilot.money, length(m.pos - theirs.pos), game.world.canSee(pilot.eye, rival.headCenter) ? 1 : 0,
-                                 game.world.canSee(pilot.eye, rival.chest) ? 1 : 0, rival.alive ? 1 : 0, rival.kit.aboard ? 1 : 0, rival.mechID ?? -1))
+                                 game.world.canSee(pilot.eye, rival.chest) ? 1 : 0, rival.alive ? 1 : 0, rival.kit.aboard ? 1 : 0, rival.mechID ?? -1,
+                                 blocked.map { String(format: "%.0f m on at (%.0f, %.1f, %.0f)", $0.t, $0.position.x, $0.position.y, $0.position.z) } ?? "nothing",
+                                 game.world.damage.current.fallen.count, game.world.damage.current.holes.count))
                 }
                 return theirs.health < health - 2500
             }
@@ -202,7 +211,6 @@ enum BotMechTest {
         }
 
         // A squadmate down with nobody else to help: it climbs out and gets them up, then back in.
-        foe.alive = false
         pilot.brain?.target = nil
         do {
             let mate = mates[0]

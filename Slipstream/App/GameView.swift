@@ -624,6 +624,9 @@ final class GameView: MTKView, MTKViewDelegate {
         case .explosion(let p), .grenadeBlast(let p):
             let n = near(p)
             if n > 0 { controller.rumble(n * k, sharpness: 0.15, seconds: 0.25 + 0.25 * n) }
+        case .buildingCollapse(let p, let size):
+            let n = 1 - saturate(length(p - audio.listener) / 50)
+            if n > 0 { controller.rumble(n * (0.4 + 0.6 * size) * k, sharpness: 0.05, seconds: 0.8 + 1.2 * size) }
         case .knockedDown:
             controller.rumble(0.8 * k, sharpness: 0.2, seconds: 0.45)
         case .mechCannon(_, let own) where own:

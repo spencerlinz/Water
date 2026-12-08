@@ -40,46 +40,78 @@ final class RoyaleNav {
     /// The walls' state last told (`HexState.wallRevision`), -1 for none.
     private(set) var fenceRevision = -1
 
+    /// Whether it is the mechs' map (`forMechs`).
+    let forMechs: Bool
+
     init(world: World, area: AABB, forMechs: Bool = false) {
         let tStart = Date()
         cell = forMechs ? 3 : 2
+        self.forMechs = forMechs
         minX = area.min.x
         minZ = area.min.z
         nx = Int(((area.max.x - area.min.x) / cell).rounded(.up))
         nz = Int(((area.max.z - area.min.z) / cell).rounded(.up))
         let n = nx * nz
-        var c = [UInt8](repeating: 10, count: n)
-        var ground = [Float](repeating: 0, count: n)
-        let nxL = nx, nzL = nz, cellL = cell, mx = minX, mz = minZ
-        // The ground: its height, how steep it is, and water. One thread: shared objects touched from many threads
-        // at once cost more in reference counting than the work itself.
+        let c = RoyaleNav.costs(world: world, forMechs: forMechs, cell: cell, minX: minX, minZ: minZ, nx: nx, nz: nz, i0: 0, j0: 0, w: nx, h: nz,
+                                solids: nil)
+        cost = .allocate(capacity: n)
+        cost.initialize(from: c, count: n)
+        print(String(format: "royale nav%@: %.2f s", forMechs ? " (mechs)" : "", Date().timeIntervalSince(tStart)))
+        g = .allocate(capacity: n)
+        from = .allocate(capacity: n)
+        self.stamp = .allocate(capacity: n)
+        closed = .allocate(capacity: n)
+        self.stamp.initialize(repeating: 0, count: n)
+        closed.initialize(repeating: 0, count: n)
+        heapF = .allocate(capacity: heapCap)
+        heapI = .allocate(capacity: heapCap)
+    }
+
+    /// The cost of each square in a window of the map, `w` by `h` from square (`i0`, `j0`), from the world as it is:
+    /// the ground, water, and what stands on it (`solids`, the world's solids that may touch the window; all of them
+    /// when nil). The same for any square however big the window round it.
+    private static func costs(world: World, forMechs: Bool, cell cellL: Float, minX mx: Float, minZ mz: Float, nx nxL: Int, nz nzL: Int,
+                              i0 wi0: Int, j0 wj0: Int, w: Int, h: Int, solids: [Int]?) -> [UInt8] {
+        var c = [UInt8](repeating: 10, count: w * h)
+        // The ground under each square of the window and the squares round it.
+        let gw = w + 2
+        var ground = [Float](repeating: 0, count: gw * (h + 2))
+        // One thread: shared objects touched from many threads at once cost more in reference counting than the work
+        // itself.
         let terrain = world.terrain
         let waters = world.water
-        for j in 0..<nzL {
-            for i in 0..<nxL {
-                let x = mx + (Float(i) + 0.5) * cellL, z = mz + (Float(j) + 0.5) * cellL
-                ground[j * nxL + i] = terrain?.height(x, z) ?? 0
-            }
+        @inline(__always) func height(_ i: Int, _ j: Int) -> Float {
+            terrain?.height(mx + (Float(i) + 0.5) * cellL, mz + (Float(j) + 0.5) * cellL) ?? 0
+        }
+        for j in -1...h {
+            for i in -1...w { ground[(j + 1) * gw + i + 1] = height(wi0 + i, wj0 + j) }
+        }
+        /// The ground under square (i, j) of the map.
+        @inline(__always) func groundAt(_ i: Int, _ j: Int) -> Float {
+            let li = i - wi0, lj = j - wj0
+            if li >= -1 && li <= w && lj >= -1 && lj <= h { return ground[(lj + 1) * gw + li + 1] }
+            return height(i, j)
         }
         // Steepness from the heights either side; standable needs an up-normal of at least `Terrain.standable`.
         let maxRise = cellL * 2 * (1 / (Terrain.standable * Terrain.standable) - 1).squareRoot()
-        for j in 1..<(nzL - 1) {
-            for i in 1..<(nxL - 1) {
-                let k = j * nxL + i
-                let dx = ground[k + 1] - ground[k - 1], dz = ground[k + nxL] - ground[k - nxL]
-                if (dx * dx + dz * dz).squareRoot() > maxRise { c[k] = 0 }
+        for lj in 0..<h {
+            for li in 0..<w {
+                let i = wi0 + li, j = wj0 + lj
+                guard i >= 1, i < nxL - 1, j >= 1, j < nzL - 1 else { continue }
+                let dx = groundAt(i + 1, j) - groundAt(i - 1, j), dz = groundAt(i, j + 1) - groundAt(i, j - 1)
+                if (dx * dx + dz * dz).squareRoot() > maxRise { c[lj * w + li] = 0 }
             }
         }
         if !waters.isEmpty {
-            for j in 0..<nzL {
-                for i in 0..<nxL {
-                    let x = mx + (Float(i) + 0.5) * cellL, z = mz + (Float(j) + 0.5) * cellL
-                    let k = j * nxL + i
-                    if let w = waters.first(where: { $0.contains(x, z) }), w.level - ground[k] > 1.1 { c[k] = forMechs ? 14 : 40 }
+            for lj in 0..<h {
+                for li in 0..<w {
+                    let x = mx + (Float(wi0 + li) + 0.5) * cellL, z = mz + (Float(wj0 + lj) + 0.5) * cellL
+                    let k = lj * w + li
+                    if let wt = waters.first(where: { $0.contains(x, z) }), wt.level - groundAt(wi0 + li, wj0 + lj) > 1.1 { c[k] = forMechs ? 14 : 40 }
                 }
             }
         }
-        let tGround = Date()
+        let wi1 = wi0 + w - 1, wj1 = wj0 + h - 1
         // Solids standing in the way at body height block; low ones can be climbed over at a price.
         func block(_ b: AABB) {
             let i0 = Swift.max(0, Int((b.min.x - mx) / cellL)), i1 = Swift.min(nxL - 1, Int((b.max.x - mx) / cellL))
@@ -88,25 +120,27 @@ final class RoyaleNav {
             // Most boxes are upper floors and roofs, well above anyone's head wherever they stand: skip them whole.
             var lo = Float.greatestFiniteMagnitude, hi = -lo
             for (a, b2) in [(i0, j0), (i1, j0), (i0, j1), (i1, j1), ((i0 + i1) / 2, (j0 + j1) / 2)] {
-                let h = ground[b2 * nxL + a]
-                lo = Swift.min(lo, h)
-                hi = Swift.max(hi, h)
+                let hh = groundAt(a, b2)
+                lo = Swift.min(lo, hh)
+                hi = Swift.max(hi, hh)
             }
             if b.min.y >= hi + 1.9 || b.max.y <= lo + 0.46 { return }
+            let ci0 = Swift.max(i0, wi0), ci1 = Swift.min(i1, wi1), cj0 = Swift.max(j0, wj0), cj1 = Swift.min(j1, wj1)
+            guard ci0 <= ci1 && cj0 <= cj1 else { return }
             // A square is blocked only by a box that runs most of the way across it: a doorway (1.5 m or more) always
             // leaves one square along a wall open, and the fine grid round a bot (LocalNav) finds the way through.
             let thin = Swift.min(b.max.x - b.min.x, b.max.z - b.min.z) < 0.3
-            for j in j0...j1 {
+            for j in cj0...cj1 {
                 let oz = Swift.min(b.max.z, mz + Float(j + 1) * cellL) - Swift.max(b.min.z, mz + Float(j) * cellL)
-                for i in i0...i1 {
+                for i in ci0...ci1 {
                     let ox = Swift.min(b.max.x, mx + Float(i + 1) * cellL) - Swift.max(b.min.x, mx + Float(i) * cellL)
                     if Swift.max(ox, oz) < cellL * 0.68 && ox * oz < cellL * cellL * 0.4 { continue }
-                    let k = j * nxL + i
-                    let h = ground[k]
-                    if b.max.y <= h + 0.46 || b.min.y >= h + 1.9 { continue }
+                    let k = (j - wj0) * w + (i - wi0)
+                    let hh = groundAt(i, j)
+                    if b.max.y <= hh + 0.46 || b.min.y >= hh + 1.9 { continue }
                     // Low enough to climb, unless it's too thin to stand on (a fence, a rail): then only a jump
                     // (about 1 m) gets over it.
-                    if b.max.y <= h + (thin ? 1.0 : 1.45) {
+                    if b.max.y <= hh + (thin ? 1.0 : 1.45) {
                         c[k] = c[k] == 0 ? 0 : Swift.max(c[k], 25)
                     } else {
                         c[k] = 0
@@ -117,50 +151,68 @@ final class RoyaleNav {
         // What stops a mech: anything at least `Mech.trample` across that stands between its step and its top.
         func blockMech(_ b: AABB) {
             guard Swift.max(b.max.x - b.min.x, b.max.z - b.min.z) >= Mech.trample else { return }
-            let i0 = Swift.max(0, Int((b.min.x - mx) / cellL)), i1 = Swift.min(nxL - 1, Int((b.max.x - mx) / cellL))
-            let j0 = Swift.max(0, Int((b.min.z - mz) / cellL)), j1 = Swift.min(nzL - 1, Int((b.max.z - mz) / cellL))
+            let i0 = Swift.max(wi0, Int((b.min.x - mx) / cellL)), i1 = Swift.min(wi1, Int((b.max.x - mx) / cellL))
+            let j0 = Swift.max(wj0, Int((b.min.z - mz) / cellL)), j1 = Swift.min(wj1, Int((b.max.z - mz) / cellL))
             guard i0 <= i1 && j0 <= j1 else { return }
             for j in j0...j1 {
                 for i in i0...i1 {
-                    let k = j * nxL + i
-                    let h = ground[k]
-                    if b.max.y <= h + Mech.step || b.min.y >= h + Mech.height { continue }
+                    let k = (j - wj0) * w + (i - wi0)
+                    let hh = groundAt(i, j)
+                    if b.max.y <= hh + Mech.step || b.min.y >= hh + Mech.height { continue }
                     c[k] = 0
                 }
             }
         }
+        // A heap of rubble (`CollapseHeap`) is walked over: the fine grid round a bot finds the way up it.
+        let all = solids ?? Array(world.solids.indices)
         if forMechs {
             // A tree it walks through, however thick its trunk (`Mech.mechBlocked`).
-            for (i, s) in world.solids.enumerated() where world.solidTags[i] != SolidTag.tree { blockMech(s) }
+            for i in all where world.solidTags[i] != SolidTag.tree && world.solidTags[i] != SolidTag.rubble { blockMech(world.solids[i]) }
             for p in world.prisms { blockMech(p.bounds) }
             // A square further round everything that blocks: the middle of an open square is then at least 4.5 m from
             // anything in the way, more than a mech's half-width.
             let was = c
-            for j in 0..<nzL {
-                for i in 0..<nxL where was[j * nxL + i] == 0 {
+            for j in 0..<h {
+                for i in 0..<w where was[j * w + i] == 0 {
                     for dj in -1...1 {
                         for di in -1...1 {
                             let a = i + di, b = j + dj
-                            if a >= 0 && a < nxL && b >= 0 && b < nzL { c[b * nxL + a] = 0 }
+                            if a >= 0 && a < w && b >= 0 && b < h { c[b * w + a] = 0 }
                         }
                     }
                 }
             }
         } else {
-            for s in world.solids { block(s) }
+            for i in all where world.solidTags[i] != SolidTag.rubble { block(world.solids[i]) }
             for p in world.prisms where p.bounds.size.x > 0.3 || p.bounds.size.z > 0.3 { block(p.bounds) }
         }
-        cost = .allocate(capacity: n)
-        cost.initialize(from: c, count: n)
-        print(String(format: "royale nav%@: ground %.2f s, solids %.2f s", forMechs ? " (mechs)" : "", tGround.timeIntervalSince(tStart), Date().timeIntervalSince(tGround)))
-        g = .allocate(capacity: n)
-        from = .allocate(capacity: n)
-        self.stamp = .allocate(capacity: n)
-        closed = .allocate(capacity: n)
-        self.stamp.initialize(repeating: 0, count: n)
-        closed.initialize(repeating: 0, count: n)
-        heapF = .allocate(capacity: heapCap)
-        heapI = .allocate(capacity: heapCap)
+        return c
+    }
+
+    /// The squares in `region` worked out again from the world as it is now: where a building has come down (its walls
+    /// gone, its rubble to cross), or been put back for a new match.
+    func refresh(world: World, region r: AABB) {
+        // The mechs' map: a square further round, as everything blocking is grown by one.
+        let pad = forMechs ? 2 : 1
+        let i0 = Swift.max(0, Int(((r.min.x - minX) / cell).rounded(.down)) - pad), i1 = Swift.min(nx - 1, Int(((r.max.x - minX) / cell).rounded(.down)) + pad)
+        let j0 = Swift.max(0, Int(((r.min.z - minZ) / cell).rounded(.down)) - pad), j1 = Swift.min(nz - 1, Int(((r.max.z - minZ) / cell).rounded(.down)) + pad)
+        guard i0 <= i1, j0 <= j1 else { return }
+        let w = i1 - i0 + 1, h = j1 - j0 + 1
+        var near: [Int] = []
+        var seen = Set<Int>()
+        world.eachSolidIndex(x0: minX + Float(i0) * cell - 1, x1: minX + Float(i1 + 1) * cell + 1, z0: minZ + Float(j0) * cell - 1,
+                             z1: minZ + Float(j1 + 1) * cell + 1) { i in
+            if seen.insert(i).inserted { near.append(i) }
+        }
+        near.sort()
+        let c = RoyaleNav.costs(world: world, forMechs: forMechs, cell: cell, minX: minX, minZ: minZ, nx: nx, nz: nz, i0: i0, j0: j0, w: w, h: h, solids: near)
+        // The edge of the window is only as good as what was seen round it: on the mechs' map, keep its outer ring.
+        let keep = forMechs ? 1 : 0
+        for j in (j0 + (j0 > 0 ? keep : 0))...(j1 - (j1 < nz - 1 ? keep : 0)) {
+            for i in (i0 + (i0 > 0 ? keep : 0))...(i1 - (i1 < nx - 1 ? keep : 0)) {
+                cost[j * nx + i] = c[(j - j0) * w + (i - i0)]
+            }
+        }
     }
 
     deinit {

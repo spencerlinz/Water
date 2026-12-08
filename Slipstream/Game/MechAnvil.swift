@@ -296,6 +296,8 @@ extension Game {
     /// place has a hole melted through it. On the host.
     private func plasmaDestruction(at p: float3, wall: RayHit?, by owner: Soldier?) {
         guard role != .client, let cars = map.city?.cars else { return }
+        // Each bolt eats into the building it strikes (`GameCollapse.swift`).
+        blastStructure(at: p, kind: Projectile.Kind.plasma.rawValue, by: owner)
         let state = world.damage.current
         cars.near(p, radius: Mech.plasmaCarReach + 3) { c in
             let d = simd_max(simd_max(c.bounds.min - p, p - c.bounds.max), .zero)
@@ -334,6 +336,8 @@ extension Game {
         blastCars(at: fist, reach: 4, by: s)
         let fwd = float3(-sin(m.yaw), 0, -cos(m.yaw))
         blastCars(at: m.pos + fwd * Mech.punchReach * 0.6 + float3(0, 1, 0), reach: 3, by: s)
+        // A wall in front of the fist takes the blow.
+        hurtStructure(at: fist, damage: Game.punchVsStructure.damage, reach: Game.punchVsStructure.reach, by: s)
     }
 
     /// Everything you see and hear of a punch landing, on the host and on clients alike.

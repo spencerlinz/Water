@@ -415,6 +415,10 @@ extension Game {
         case .ground:
             if crouchPressed && speed >= Move.slideMinSpeed {
                 startSlide(s, horizontal: &horizontal)
+            } else if s.motion.jumpBuffer > 0, let top = rubbleClimb(s) {
+                // In or against a heap of rubble: up onto it.
+                beginMantle(s, to: top, forward: false)
+                return
             } else if s.motion.jumpBuffer > 0 {
                 jump(s)
             } else {
@@ -687,6 +691,39 @@ extension Game {
             return dest
         }
         return nil
+    }
+
+    /// Jumping in or against a heap of rubble (`CollapseHeap`): the top of the rubble on the floor they are on, where
+    /// they stand or just ahead, if that is more than a step up and there is room to stand on it. Sets the way they
+    /// face as the wall they climb.
+    func rubbleClimb(_ s: Soldier) -> float3? {
+        let st = world.damage.current
+        guard !st.fallen.isEmpty else { return nil }
+        let fwd = float3(-sin(s.yaw), 0, -cos(s.yaw))
+        let feet = s.pos.y
+        let hw = Body.halfWidth
+        var best: float3?
+        for b in st.fallen.keys.sorted() {
+            guard let f = st.fallen[b]?.field, !f.isEmpty, Game.near(f.bounds, s.pos, 2.5) else { continue }
+            for d: Float in [0, 0.6, 1.2, 2.0] {
+                let p = s.pos + fwd * d
+                // (The rubble on their own floor: not on the one over them.)
+                guard let t = Game.rubbleTop(f, at: p, below: feet + 0.5), t > feet + 0.45 else { continue }
+                // On the highest of it under their feet there: on a slope the rubble just beyond is higher.
+                let stand = world.groundHeight(at: float3(p.x, t + 0.6, p.z), radius: hw - 0.02)
+                guard stand > feet + 0.45, stand < t + 0.55, stand + 0.02 > (best?.y ?? -.greatestFiniteMagnitude) else { continue }
+                let dest = float3(p.x, stand + 0.02, p.z)
+                let room = AABB(min: dest + float3(-hw + 0.02, 0.02, -hw + 0.02), max: dest + float3(hw - 0.02, Body.crouchHeight, hw - 0.02))
+                guard !world.overlaps(room), world.withinEdge(room) else { continue }
+                // Nothing in the way over the rubble, from over where they are to where they'll stand.
+                let lo = simd_min(s.pos, dest), hi = simd_max(s.pos, dest)
+                guard !world.overlaps(AABB(min: float3(lo.x - hw + 0.03, stand + 0.05, lo.z - hw + 0.03),
+                                           max: float3(hi.x + hw - 0.03, stand + Body.crouchHeight, hi.z + hw - 0.03))) else { continue }
+                best = dest
+            }
+        }
+        if best != nil { s.motion.wallNormal = -fwd }
+        return best
     }
 
     func beginMantle(_ s: Soldier, to dest: float3, forward: Bool) {

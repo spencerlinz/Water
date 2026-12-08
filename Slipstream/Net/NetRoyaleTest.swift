@@ -123,6 +123,13 @@ enum NetRoyaleTest {
         // the client watches it come down stage by stage: what the host sends in the ten seconds before and the four
         // after, and at the end that everyone has the same parts down and the same rubble (`GameCollapse.swift`).
         var felled: Int32?, felledParts = 0
+        // Towers brought down whole: one before the third player joins (sent it with the catch-up), one after (as it
+        // comes down), and what it cost the host's upload in the 4 s after each.
+        var towersFelled: [(b: Int32, at: Float, bytes: Int)] = []
+        var towerRates: [Double] = []
+        // Against the host's upload in the 4 s before each (the second comes down with a third player in).
+        var towerBefore: [Double] = []
+        var sentLog: [(t: Float, bytes: Int)] = []
         var beforeCollapse: (time: Float, bytes: Int)?, collapseAt: (time: Float, bytes: Int)?
         var collapseRates: (before: Double, during: Double)?
         let start = CACurrentMediaTime()
@@ -198,7 +205,7 @@ enum NetRoyaleTest {
                 // The first building of two storeys or more with nobody in it or beside it.
                 let clear = st.buildings.indices.first { b in
                     let bd = st.buildings[b]
-                    guard bd.storeys >= 2, bd.bounds.min.x <= bd.bounds.max.x else { return false }
+                    guard !bd.tower, bd.storeys >= 2, bd.bounds.min.x <= bd.bounds.max.x else { return false }
                     return !hostGame.soldiers.contains { $0.alive && $0.pos.x > bd.x0 - 10 && $0.pos.x < bd.x1 + 10 && $0.pos.z > bd.z0 - 10 && $0.pos.z < bd.z1 + 10 }
                 }
                 if let b = clear {
@@ -210,6 +217,29 @@ enum NetRoyaleTest {
                     collapseAt = (hr.time, host.server.sentBytes)
                     hostGame.bringDown(Int32(b), walls, by: -1)
                 }
+            }
+            if sentLog.last.map({ hr.time - $0.t >= 0.5 }) ?? true { sentLog.append((hr.time, host.server.sentBytes)) }
+            if (towersFelled.isEmpty && hr.time > 146 || towersFelled.count == 1 && hr.time > 165) && hr.phase == .live,
+               let st = hostGame.map.city?.structure {
+                // The tallest tower with nobody near it: more than two fifths of the sections at its foot broken.
+                let clear = st.buildings.indices.filter { b in
+                    let bd = st.buildings[b]
+                    guard bd.tower, bd.bounds.min.x <= bd.bounds.max.x, !towersFelled.contains(where: { $0.b == Int32(b) }),
+                          hostGame.world.damage.current.fallen[Int32(b)] == nil else { return false }
+                    return !hostGame.soldiers.contains { $0.alive && $0.pos.x > bd.x0 - 40 && $0.pos.x < bd.x1 + 40 && $0.pos.z > bd.z0 - 40 && $0.pos.z < bd.z1 + 40 }
+                }.max { st.buildings[$0].roofTop - st.buildings[$0].base < st.buildings[$1].roofTop - st.buildings[$1].base }
+                if let b = clear {
+                    let foot = st.buildings[b].parts.filter { st.info($0).kind == .block && st.info($0).storey == 0 && st.bounds($0).min.x <= st.bounds($0).max.x }
+                    let take = Int((Float(foot.count) * (1 - SupportGraph.towerHold)).rounded(.down)) + 1
+                    towersFelled.append((Int32(b), hr.time, host.server.sentBytes))
+                    if let ago = sentLog.last(where: { $0.t <= hr.time - 4 }) {
+                        towerBefore.append(Double(host.server.sentBytes - ago.bytes) * 8 / 1000 / Double(hr.time - ago.t))
+                    }
+                    hostGame.bringDown(Int32(b), Array(foot.prefix(take)), by: -1)
+                }
+            }
+            if let t = towersFelled.last, towerRates.count < towersFelled.count, hr.time > t.at + 4 {
+                towerRates.append(Double(host.server.sentBytes - t.bytes) * 8 / 1000 / Double(hr.time - t.at))
             }
             if collapseRates == nil, let a = collapseAt, let p = beforeCollapse, hr.time > a.time + 4 {
                 collapseRates = (Double(a.bytes - p.bytes) * 8 / 1000 / Double(a.time - p.time), Double(host.server.sentBytes - a.bytes) * 8 / 1000 / Double(hr.time - a.time))
@@ -334,6 +364,23 @@ enum NetRoyaleTest {
               "\(felledParts) parts of it down 4 s in; \(hostDown.count) parts of \(hostDamage.fallen.count) buildings down on the host, \(downParts(clientDamage).count) on the client")
         check("and for the one who joined part way, sent what had come down before they came",
               downParts(lateDamage) == hostDown && heaps(lateDamage) == heaps(hostDamage), "\(downParts(lateDamage).count) parts down")
+        // The towers: every section down on all three, the same rubble, the second seen coming down by the one who joined.
+        let towerParts = towersFelled.map { t in hostGame.map.city?.structure.map { st in st.buildings[Int(t.b)].parts.filter { st.info($0).kind == .block }.count } ?? 0 }
+        let towersDown = towersFelled.enumerated().map { k, t in (hostDamage.fallen[t.b]?.parts.filter { id in hostGame.map.city?.structure?.info(id).kind == .block }.count ?? 0) == towerParts[k] }
+        check("towers the host brings down come down whole for the client and the one who joined part way, with the same rubble",
+              towersFelled.count == 2 && towersDown.allSatisfy { $0 }
+                && towersFelled.allSatisfy { t in clientDamage.fallen[t.b]?.parts.count == hostDamage.fallen[t.b]?.parts.count
+                    && lateDamage.fallen[t.b]?.parts.count == hostDamage.fallen[t.b]?.parts.count
+                    && clientDamage.fallen[t.b]?.heap.vertices.count == hostDamage.fallen[t.b]?.heap.vertices.count
+                    && lateDamage.fallen[t.b]?.heap.vertices.count == hostDamage.fallen[t.b]?.heap.vertices.count },
+              towersFelled.enumerated().map { k, t in
+                  String(format: "%d sections at %.0f s (%@ the third player joined), %d rubble vertices; %.0f kbit/s up in the 4 s after", towerParts[k], t.at,
+                         t.at < (lateJoinedAt ?? .greatestFiniteMagnitude) ? "before" : "after", hostDamage.fallen[t.b]?.heap.vertices.count ?? 0,
+                         k < towerRates.count ? towerRates[k] : -1)
+              }.joined(separator: "; "))
+        check("bringing down a tower costs the host no more upload than before it",
+              towerRates.count == 2 && towerBefore.count == 2 && zip(towerRates, towerBefore).allSatisfy { $0 < $1 * 1.25 + 40 },
+              zip(towerRates, towerBefore).map { String(format: "%.0f kbit/s in the 4 s after, %.0f in the 4 s before", $0, $1) }.joined(separator: "; "))
         if let cr = collapseRates {
             check("bringing it down costs the host no more upload than before", cr.during < 1300 && cr.during < cr.before * 1.25 + 40,
                   String(format: "%.0f kbit/s in the 4 s after, %.0f in the 10 s before", cr.during, cr.before))

@@ -83,14 +83,15 @@ enum CollapseTest {
             return q.min.x <= q.max.x
         }
         func building(_ b: Int32) -> StructureBuilding { s.buildings[Int(b)] }
-        var kinds = [Int](repeating: 0, count: 8)
+        var kinds = [Int](repeating: 0, count: 9)
         for p in s.parts { kinds[Int(p.kind.rawValue)] += 1 }
         let tg = Date()
         var orphans = 0
         for b in s.buildings.indices { orphans += s.graph(Int32(b)).orphans.count }
         let graphTime = Date().timeIntervalSince(tg)
-        let tallOnes = s.buildings.indices.filter { s.buildings[$0].storeys >= 2 && s.buildings[$0].bounds.min.x <= s.buildings[$0].bounds.max.x }.map { Int32($0) }
-        let kindList = (0..<8).compactMap { k in PartKind(rawValue: UInt8(k)).map { "\(kinds[k]) \($0.name)" } }.joined(separator: ", ")
+        let tallOnes = s.buildings.indices.filter { !s.buildings[$0].tower && s.buildings[$0].storeys >= 2 && s.buildings[$0].bounds.min.x <= s.buildings[$0].bounds.max.x }
+            .map { Int32($0) }
+        let kindList = (0..<9).compactMap { k in PartKind(rawValue: UInt8(k)).map { "\(kinds[k]) \($0.name)" } }.joined(separator: ", ")
         check("Austin's buildings are made of parts, and what holds each up is worked out quickly",
               tallOnes.count > 20 && kinds[Int(PartKind.pier.rawValue)] > 500 && kinds[Int(PartKind.slab.rawValue)] > 100 && graphTime < 2,
               String(format: "%d buildings (%d of two storeys or more): %@; every building's in %.2f s, %d parts nothing was found holding up",
@@ -127,6 +128,7 @@ enum CollapseTest {
             v.motion = Motion()
             v.alive = true
             v.health = 100
+            v.collapseHitAt = -100
         }
         // Those parked out of the way aren't burnt by the ring, which would end the match.
         func tick(_ cmd: UserCmd? = nil) {
@@ -329,7 +331,8 @@ enum CollapseTest {
         check("breaking every ground-floor wall of a building brings down all above, and nothing else",
               final2 == expected2 && missing.isEmpty && !downNow().contains(bd2.foundation) && Set(world.damage.current.fallen.keys) == [st.b, b2],
               "\(walls2.count) walls broken, \(final2.count) parts down (\(kindsOf(Array(final2)))), \(fellBy.count) of them \(Game.groanTime + 0.3) s in; \(missing.count) above left standing (\(kindsOf(missing)))")
-        check("whoever is under it is crushed", !victim.alive || victim.kit.downed, String(format: "health %.0f", victim.health))
+        check("whoever is under it takes 80 damage, once", victim.alive && !victim.kit.downed && abs(victim.health - (100 - Game.collapseHit)) < 0.01,
+              String(format: "health %.0f", victim.health))
         let riderTop = world.damage.current.fallen[b2].flatMap { Game.rubbleTop($0.field, at: rider.pos, below: rider.pos.y + 0.5) }
         check("whoever stood on it rides it down, hurt, onto the rubble and not into it",
               rider.alive && !rider.kit.downed && rider.health < 100 && rider.pos.y < riderFrom - 2 && !world.overlaps(body(rider.pos))
@@ -337,6 +340,24 @@ enum CollapseTest {
               String(format: "health %.0f, %.1f m down, %.2f m above the floor, rubble top %@", rider.health, riderFrom - rider.pos.y, rider.pos.y - base2,
                      riderTop.map { String(format: "%.2f", $0 - base2) } ?? "none there"))
         check("and whoever is beside it is left alone", bystander.alive && bystander.health == 100)
+        // A building coming down on someone does 80 damage (their shield first), and none again for 5 s.
+        do {
+            let v = bystander
+            v.kit.shield = 50
+            v.collapseHitAt = -100
+            game.hitByCollapse(v, Game.collapseHit, from: v.pos, by: nil)
+            let first = (v.health, v.kit.shield)
+            step(Game.collapseGrace - 1)
+            game.hitByCollapse(v, Game.collapseHit, from: v.pos, by: nil)
+            let again = v.health
+            step(1.1)
+            v.health = 100
+            game.hitByCollapse(v, Game.collapseHit, from: v.pos, by: nil)
+            check("a building coming down on someone does 80 damage, their shield first, and can't again for 5 s",
+                  first.0 == 100 - (Game.collapseHit - 50) && first.1 == 0 && again == first.0 && v.health == 100 - Game.collapseHit,
+                  String(format: "health %.0f and shield %.0f from 100 and 50; %.0f after a second 4 s on; %.0f from 100 once 5 s are up", first.0, first.1, again, v.health))
+            put(v, v.pos)
+        }
         let stages2 = sentStages()
         let biggestStage = stages2.map { 6 + $0.down.count + $0.doomed.count }.max() ?? 0
         check("each stage goes to the others as one small event, the last with all of it down",
@@ -521,6 +542,183 @@ enum CollapseTest {
             game.resetDestruction()
         }
 
+        // MARK: towers
+
+        // The towers downtown are built in sections a few storeys high and ten metres or so across, each standing on the
+        // one under it or carried by those either side; a level with too few of its sections left gives way under all
+        // that is over it.
+        let towers = s.buildings.indices.filter { s.buildings[$0].tower && s.buildings[$0].bounds.min.x <= s.buildings[$0].bounds.max.x }.map { Int32($0) }
+        func blocks(_ b: Int32, level: Int? = nil) -> [UInt32] {
+            building(b).parts.filter { s.info($0).kind == .block && real($0) && (level == nil || Int(s.info($0).storey) == level!) }
+        }
+        func height(_ b: Int32) -> Float { building(b).roofTop - building(b).base }
+        let sectionCount = towers.reduce(0) { $0 + blocks($1).count }
+        let tallest = towers.max { height($0) < height($1) }
+        check("the towers are built in sections, each a few storeys high and ten metres or so across",
+              towers.count >= 12 && sectionCount > towers.count * 10 && towers.allSatisfy { s.graph($0).orphans.isEmpty },
+              String(format: "%d towers, %d sections; the tallest %.0f m in %d", towers.count, sectionCount, tallest.map { height($0) } ?? 0,
+                     tallest.map { blocks($0).count } ?? 0))
+        // Big enough across for a section with one either side of it, out of the way of the others tested.
+        let wide = towers.filter { blocks($0, level: 0).count >= 6 }.sorted { height($0) > height($1) }
+        func heapStats(_ f: HeapField, over base: Float) -> (steepest: Float, out: Float, top: Float) {
+            var steepest: Float = 0, top: Float = 0
+            for l in f.layers {
+                for k in 0..<(f.nx * f.nz) where !l.floor[k].isNaN {
+                    func rubble(_ c: Int) -> Bool { !l.floor[c].isNaN && l.top[c] > l.floor[c] + 0.02 }
+                    guard rubble(k) else { continue }
+                    top = Swift.max(top, l.top[k] - base)
+                    let i = k % f.nx, j = k / f.nx
+                    if i + 1 < f.nx, rubble(k + 1) { steepest = Swift.max(steepest, abs(l.top[k + 1] - l.top[k])) }
+                    if j + 1 < f.nz, rubble(k + f.nx) { steepest = Swift.max(steepest, abs(l.top[k + f.nx] - l.top[k])) }
+                }
+            }
+            return (steepest, 0, top)
+        }
+        if let tb = wide.first(where: { $0 != tallest }) ?? wide.first {
+            let bd = building(tb), g = s.graph(tb)
+            let ground = blocks(tb, level: 0)
+            let all = Set(blocks(tb))
+            let fallTime = (2 * height(tb) / 9.8).squareRoot() + 2
+            // One at the foot with one either side: the one over it is carried across, and it alone comes down.
+            if let mid = ground.first(where: { id in s.info(id).side < 4 && g.unsupported(down: { $0 == id }).isEmpty }) {
+                game.bringDown(tb, [mid], by: -1)
+                step(Game.groanTime + 1.5)
+                let gone = fallen().intersection(all)
+                check("a section at a tower's foot with sections either side comes down alone", gone == [mid], "\(gone.count) down")
+                game.resetDestruction()
+            } else {
+                check("a section at a tower's foot with sections either side of it", false)
+            }
+            // One at a corner: nothing carries what is over it, and the corner comes down floor by floor; the rest stands.
+            if let corner = ground.first(where: { id in !g.unsupported(down: { $0 == id }).isEmpty }) {
+                let column = Set([corner] + g.unsupported(down: { $0 == corner }))
+                game.bringDown(tb, [corner], by: -1)
+                step(Game.groanTime + fallTime)
+                let gone = fallen().intersection(all)
+                check("a section at a tower's corner brings down the corner over it, and the rest stands",
+                      gone == column && gone.count < all.count / 2, "\(gone.count) of \(all.count) sections down")
+                game.resetDestruction()
+            } else {
+                check("a section at a tower's corner", false)
+            }
+            // Over two fifths of the sections at its foot: it gives way, and all of it comes down into a heap that spreads
+            // wide round it, burying whoever is beside it and a mech there too.
+            let take = Int((Float(ground.count) * (1 - SupportGraph.towerHold)).rounded(.down)) + 1
+            let buried = others[0]
+            // Open street a few metres out from its walls: one side for whoever is beside it, another for a mech.
+            func besideIt(_ out: Float, mech: Bool, not taken: UInt8? = nil) -> (p: float3, side: UInt8)? {
+                let c = float3((bd.x0 + bd.x1) * 0.5, bd.base, (bd.z0 + bd.z1) * 0.5)
+                for side in UInt8(0)..<4 where side != taken {
+                    guard let face = FacadeFace(rawValue: side) else { continue }
+                    let o = face.out
+                    let half = abs(o.x) > 0.5 ? (bd.x1 - bd.x0) * 0.5 : (bd.z1 - bd.z0) * 0.5
+                    let at = c + o * (half + out)
+                    if mech {
+                        let g = game.mechGround(float3(at.x, bd.base + 3, at.z))
+                        if abs(g - bd.base) < 0.8, !game.mechBlocked(float3(at.x, g, at.z), Mech.Kind.anvil.spec) { return (float3(at.x, g, at.z), side) }
+                    } else {
+                        let g = world.groundHeight(at: float3(at.x, bd.base + 2, at.z), radius: 0.3)
+                        if abs(g - bd.base) < 0.8, !world.overlaps(body(float3(at.x, g, at.z))) { return (float3(at.x, g, at.z), side) }
+                    }
+                }
+                return nil
+            }
+            let footAt = besideIt(5, mech: false)
+            let mechAt = besideIt(Mech.Kind.anvil.spec.radius + 3, mech: true, not: footAt?.side)
+            put(buried, footAt?.p ?? float3(5000, 0, 5000))
+            game.mechSerial += 1
+            let anvil = Mech(id: game.mechSerial, owner: -1, squad: buried.squad &+ 1, at: mechAt?.p ?? float3(5100, 0, 5100), yaw: 0, kind: .anvil)
+            anvil.dropT = 0
+            anvil.health = anvil.spec.maxHealth
+            game.mechs.append(anvil)
+            let mechBefore = anvil.health
+            let t0 = Date()
+            game.bringDown(tb, Array(ground.prefix(take)), by: -1)
+            step(Game.groanTime + fallTime + 1)
+            let took = Date().timeIntervalSince(t0)
+            let gone = fallen().intersection(all)
+            let f = world.damage.current.fallen[tb]
+            let stats = f.map { heapStats($0.field, over: bd.base) }
+            let reach = f.map { Swift.min(bd.x0 - $0.field.bounds.min.x, $0.field.bounds.max.x - bd.x1, bd.z0 - $0.field.bounds.min.z, $0.field.bounds.max.z - bd.z1) } ?? 0
+            check(String(format: "%d of a tower's %d sections at its foot broken: it gives way, all of it, and nothing else", take, ground.count),
+                  gone == all && !downNow().contains(bd.foundation) && Set(world.damage.current.fallen.keys) == [tb],
+                  String(format: "%d of %d sections down, %.0f m tall, worked out in %.1f s", gone.count, all.count, height(tb), took))
+            let heapBoxes = game.collapse.heapSolids[tb] ?? []
+            check("its rubble spreads wide round it, and can be walked over",
+                  reach > 12 && (stats?.steepest ?? 1) <= HeapField.maxStep + 0.01 && !heapBoxes.isEmpty,
+                  String(format: "out %.0f m from its walls, up to %.1f m high, the steepest step %.2f m; %d boxes, %d vertices", reach, stats?.top ?? 0,
+                         stats?.steepest ?? 0, heapBoxes.count, f?.heap.vertices.count ?? 0))
+            let top = f.flatMap { Game.rubbleTop($0.field, at: buried.pos, below: buried.pos.y + 0.5) }
+            check("whoever was beside it is buried, takes 80 damage, and ends up on top of the rubble; a mech there takes 80",
+                  footAt != nil && mechAt != nil && buried.alive && abs(buried.health - (100 - Game.collapseHit)) < 0.01 && top.map { buried.pos.y >= $0 - 0.05 } ?? false
+                    && abs(mechBefore - anvil.health - Game.collapseHit) < 0.01,
+                  String(format: "health %.0f, %.1f m up on the rubble %.0f m out; the mech %.0f m out took %.0f and stands %.1f m up", buried.health,
+                         buried.pos.y - bd.base, Float(5), Mech.Kind.anvil.spec.radius + 3, mechBefore - anvil.health, anvil.pos.y - bd.base))
+            // On the heap's slope, jumping where it rises ahead climbs up onto it, faster than walking up it.
+            do {
+                var spot: (p: float3, yaw: Float, top: Float)?
+                if let fl = f?.field {
+                    search: for k in stride(from: 0, to: fl.nx * fl.nz, by: 7) {
+                        let p = float3(fl.x0 + (Float(k % fl.nx) + 0.5) * HeapField.cell, 0, fl.z0 + (Float(k / fl.nx) + 0.5) * HeapField.cell)
+                        guard let t0 = Game.rubbleTop(fl, at: p, below: bd.base + 1), t0 > bd.base + 0.5 else { continue }
+                        let feet = world.groundHeight(at: float3(p.x, t0 + 1, p.z), radius: 0.3)
+                        guard abs(feet - t0) < 0.45, !world.overlaps(body(float3(p.x, feet + 0.02, p.z))) else { continue }
+                        for a in 0..<4 {
+                            let yaw = Float(a) * .pi / 2
+                            let fwd = float3(-sin(yaw), 0, -cos(yaw))
+                            if let t = Game.rubbleTop(fl, at: p + fwd * 2, below: bd.base + 1), t > feet + 0.6,
+                               Game.rubbleTop(fl, at: p + fwd * 1.2, below: bd.base + 1) != nil {
+                                spot = (float3(p.x, feet, p.z), yaw, t)
+                                break search
+                            }
+                        }
+                    }
+                }
+                if let sp = spot, let v = Optional(others[1]) {
+                    put(v, sp.p, onto: sp.p.y)
+                    v.yaw = sp.yaw
+                    step(0.2)
+                    var jumpCmd = UserCmd(yaw: v.yaw, pitch: 0)
+                    jumpCmd.jump = true
+                    let from = v.pos.y
+                    game.move(v, cmd: jumpCmd, dt: dt)
+                    for _ in 0..<60 { game.move(v, cmd: UserCmd(yaw: v.yaw, pitch: 0), dt: dt) }
+                    check("jumping at the foot of the rubble puts you up on it",
+                          v.pos.y > from + 0.6 && v.onGround && !world.overlaps(body(v.pos)),
+                          String(format: "%.1f m up (the rubble %.1f m up just ahead)", v.pos.y - from, sp.top - from))
+                } else {
+                    check("a place at the foot of the rubble, higher than a step just ahead", false)
+                }
+            }
+            game.mechs.removeAll { $0 === anvil }
+            game.resetDestruction()
+            // Mech rockets at its foot, one section after another: what it takes to bring a tower down.
+            var rockets = 0
+            let feet = ground.filter { s.info($0).side < 4 }.sorted { (s.info($0).side, s.bounds($0).min.x + s.bounds($0).min.z) < (s.info($1).side, s.bounds($1).min.x + s.bounds($1).min.z) }
+            let topOnes = Set(blocks(tb).filter { s.bounds($0).max.y >= bd.roofTop - 0.5 })
+            shoot: for id in feet {
+                guard let face = FacadeFace(rawValue: s.info(id).side) else { continue }
+                let n = face.out, r = s.bounds(id)
+                var at = (r.min + r.max) * 0.5
+                at.y = r.min.y + 1.5
+                at += n * ((abs(n.x) > 0.5 ? r.max.x - r.min.x : r.max.z - r.min.z) * 0.5)
+                guard let h = world.shotCast(origin: at + n * 8, dir: -n, maxT: 9), abs(h.t - 8) < 0.4 else { continue }
+                while !downNow().contains(id) && !game.collapse.doomed.contains(id) && rockets < 60 {
+                    game.projectiles.append(Projectile(kind: .mechRocket, pos: at + n * 8, vel: -n * Mech.rocketSpeed, shooter: me.id, mech: -1, life: 3))
+                    rockets += 1
+                    step(0.4)
+                    if topOnes.contains(where: { downNow().contains($0) || game.collapse.doomed.contains($0) }) { break shoot }
+                }
+            }
+            step(Game.groanTime + fallTime)
+            let down2 = fallen().intersection(all)
+            check("a tower comes down under a mech's rockets at its foot", down2 == all && rockets <= 24,
+                  "\(rockets) rockets, \(down2.count) of \(all.count) sections down")
+            game.resetDestruction()
+        } else {
+            check("a tower three sections across to bring down", false, "none of \(towers.count)")
+        }
+
         // MARK: SYLVARA's shot
 
         game.mechSerial += 1
@@ -584,6 +782,92 @@ enum CollapseTest {
             check("a building to shoot SYLVARA's laser through", false, "\(tried) tried")
         }
         game.resetDestruction()
+
+        // MARK: a mech's punch and sword
+
+        // Piloted up against a building's brick wall and facing it, an ANVIL's punch hurts it, and a few bring a stretch of
+        // it down; so does the first mech's sword.
+        if let sm = me.mechID.flatMap({ id in game.mechs.first { $0.id == id } }) { game.leaveMech(me, sm, ejected: false) }
+        game.mechs.removeAll { $0 === m }
+        for kind in [Mech.Kind.anvil, .standard] {
+            let spec = kind.spec
+            var wall: (id: UInt32, b: Int32, at: float3, n: float3)?
+            for b in tallOnes where wall == nil {
+                for id in building(b).parts where wall == nil {
+                    let p = s.info(id)
+                    guard p.kind == .pier, p.storey == 0, p.side < 4, s.material(id) == .brick, real(id), let face = FacadeFace(rawValue: p.side) else { continue }
+                    let q = s.bounds(id), n = face.out
+                    var at = (q.min + q.max) * 0.5
+                    at += n * ((abs(n.x) > 0.5 ? q.max.x - q.min.x : q.max.z - q.min.z) * 0.5)
+                    let spot = at + n * (spec.radius + 1.5)
+                    let g = game.mechGround(float3(spot.x, q.min.y + 3, spot.z))
+                    guard abs(g - q.min.y) < 0.8, !game.mechBlocked(float3(spot.x, g, spot.z), spec) else { continue }
+                    wall = (id, b, at, n)
+                }
+            }
+            let what = kind == .anvil ? "an ANVIL's punch" : "a mech's sword"
+            guard let w = wall else {
+                check("a brick wall for \(what)", false)
+                continue
+            }
+            game.mechSerial += 1
+            let a = Mech(id: game.mechSerial, owner: me.id, squad: me.squad, at: me.pos, yaw: atan2(w.n.x, w.n.z), kind: kind)
+            a.features = .all
+            a.dropT = 0
+            a.health = spec.maxHealth
+            game.mechs.append(a)
+            put(me, me.pos)
+            game.boardMech(me, a)
+            step(spec.embarkTime + 0.2)
+            // As close as it can stand.
+            func standAt(_ d: Float) -> float3 {
+                let p = w.at + w.n * d
+                return float3(p.x, game.mechGround(float3(p.x, w.at.y + 3, p.z)), p.z)
+            }
+            var d: Float = spec.radius + 6
+            while d > 0.5 && !game.mechBlocked(standAt(d - 0.2), spec) { d -= 0.2 }
+            a.pos = standAt(d)
+            a.vel = .zero
+            a.yaw = atan2(w.n.x, w.n.z)
+            // Squarely facing it, looking down at it. (Aimed at with the view, which pivots from over the right
+            // shoulder, a point this close in front turns the mech side-on to the wall.)
+            let to = w.at - Mech.viewPivot(of: a, yaw: a.yaw)
+            let look = UserCmd(yaw: a.yaw, pitch: asin(simd_clamp(to.y / length(to), -1, 1)))
+            for _ in 0..<30 { tick(look) }
+            let parts = Set(building(w.b).parts)
+            func hurtThere() -> Float { game.collapse.hurt.filter { parts.contains($0.key) }.values.reduce(0, +) }
+            var blows = 0, first: Float = 0
+            var seen = ""
+            while blows < 8 && fallen().intersection(parts).isEmpty {
+                var hit = look
+                hit.melee = true
+                tick(hit)
+                for _ in 0..<Int(((Mech.swingTime + Mech.swingCooldown) / dt).rounded()) + 3 {
+                    let before = a.swingT
+                    tick(look)
+                    // Where the blade or the fist is as the blow lands, against the wall's face (for the record).
+                    if blows == 0 && seen.isEmpty && before < Mech.swingStrike && a.swingT >= Mech.swingStrike {
+                        let p = game.pose(of: a)
+                        let at = kind == .anvil ? a.fistMuzzle(p, a.punchSide) : a.blade(p).tip
+                        let face = dot(at - w.at, -w.n)
+                        seen = String(format: "; as it lands, %@ %.1f m in past the wall's face, %.1f m up", kind == .anvil ? "the fist" : "the tip", face, at.y - a.pos.y)
+                        if kind != .anvil, let cut = game.swordCut(a) {
+                            seen += String(format: "; it cut into the wall %.1f m up", cut.y - a.pos.y)
+                        }
+                    }
+                }
+                blows += 1
+                if blows == 1 { first = hurtThere() + Float(fallen().intersection(parts).count) * 1000 }
+            }
+            step(Game.groanTime + 1)
+            let down = fallen().intersection(parts)
+            check("piloted up against a brick wall, \(what) hurts it, and a few bring a stretch of it down", first > 0 && !down.isEmpty && blows <= 4,
+                  String(format: "%.1f m from the wall; %.0f from the first, %d blows to bring down %d parts (%@)", d - spec.radius, Swift.min(first, 999), blows,
+                         down.count, kindsOf(Array(down))) + seen)
+            game.leaveMech(me, a, ejected: false)
+            game.mechs.removeAll { $0 === a }
+            game.resetDestruction()
+        }
 
         print(failures == 0 ? "ALL COLLAPSE CHECKS PASSED" : "\(failures) FAILED")
         return failures == 0

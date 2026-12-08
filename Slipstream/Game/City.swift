@@ -942,6 +942,20 @@ enum FacadeShapes {
         }
     }
 
+    /// Round a piece as it is placed, whatever it is (a window's frame as well).
+    static func placed(_ piece: FacadePiece) -> AABB? {
+        guard var b = bounds[piece.module] else { return nil }
+        b.max.y = Swift.min(b.max.y, piece.clipTop)
+        guard b.max.y > b.min.y else { return nil }
+        var lo = float3(repeating: .greatestFiniteMagnitude), hi = -lo
+        for k in 0..<8 {
+            let w = piece.world(float3(k & 1 == 0 ? b.min.x : b.max.x, k & 2 == 0 ? b.min.y : b.max.y, k & 4 == 0 ? b.min.z : b.max.z))
+            lo = simd_min(lo, w)
+            hi = simd_max(hi, w)
+        }
+        return AABB(min: lo, max: hi)
+    }
+
     /// A piece's collision: its box placed as it is, or for a fire escape's stair a slope of steps up the way it climbs.
     static func collider(_ piece: FacadePiece) -> (bounds: AABB, inside: (float3) -> Bool)? {
         guard opening(piece.module) == nil, var b = bounds[piece.module] else { return nil }

@@ -653,6 +653,8 @@ final class Soldier {
 
     var health: Float = 100
     var armor: Float = 0
+    /// When (`Game.time`) a building last came down on them: it can't again for a while (`Game.collapseGrace`).
+    var collapseHitAt: Float = -100
     var alive = true
     var money = 800
     var kills = 0
@@ -1014,6 +1016,7 @@ final class Soldier {
         useWasHeld = false
         alive = true
         health = 100
+        collapseHitAt = -100
         hasBomb = false
         plantT = 0
         defuseT = 0

@@ -650,6 +650,7 @@ extension Game {
         effects.clearFires()
         let s = world.damage.current
         let fallen = s.fallen.values.map { $0.bounds }
+        for g in collapse.shapesGone.reversed() { world.moveProp(g.group, to: g.prisms) }
         collapse = CollapseState()
         guard !s.isEmpty || world.damagedSolids.changed > 0 || world.damagedSolids.added > 0 else { return }
         world.undoDamage()

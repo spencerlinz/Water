@@ -257,6 +257,8 @@ final class Mech {
     var pitch: Float = 0
     var legYaw: Float
     var health: Float
+    /// When (`Game.time`) a building last came down on it: it can't again for a while (`Game.collapseGrace`).
+    var collapseHitAt: Float = -100
     var maxHealth: Float { features.contains(.armor) ? spec.maxHealth : spec.baseHealth }
     /// Seconds of its fall from the sky still to go.
     var dropT: Float = Mech.dropTime
@@ -1185,17 +1187,34 @@ extension Game {
 
     /// The sword's cut lands: everyone and every other squad's mech in front of it, within its reach, is struck. The
     /// flash is at the blade's tip, where it meets the ground.
-    private func swordStrike(_ s: Soldier, _ m: Mech) {
-        var tip = m.blade(pose(of: m)).tip
+    func swordStrike(_ s: Soldier, _ m: Mech) {
+        let blade = m.blade(pose(of: m))
+        var tip = blade.tip
         tip.y = Swift.max(tip.y, mechGround(tip) + 1)
         effects.addGrenadeBlast(at: tip)
         onSound?(.mechStrike(tip, punch: false, own: s === player))
         if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - tip) / 40) * 0.6) }
         meleeStrike(s, m, reach: Mech.swordReach, arc: Mech.swordArc, soldierDamage: Mech.swordDamage, mechDamage: Mech.swordVsMech, weapon: "Mech sword")
         onNetEvent?(.grenadeBlast(id: UInt16.max, pos: tip, kind: .frag))
-        // Cars in the way of the blade go up, and a wall it cuts into is hurt.
+        // Cars in the way of the blade go up, and a wall it cuts into on the way down is hurt.
         blastCars(at: tip, reach: Mech.swordReach * 0.45, by: s)
-        hurtStructure(at: tip, damage: Game.swordVsStructure.damage, reach: Game.swordVsStructure.reach, by: s)
+        hurtStructure(at: swordCut(m) ?? tip, damage: Game.swordVsStructure.damage, reach: Game.swordVsStructure.reach, by: s)
+    }
+
+    /// Where the sword's cut first meets a building still standing: the blade from the mech's middle out to its tip
+    /// (up against a building, the tip and even the hilt are inside it), as it comes down from over its head to where
+    /// the blow lands. Looking down at a wall close in front, the blade is past it and into the ground by then.
+    func swordCut(_ m: Mech) -> float3? {
+        let was = m.swingT
+        defer { m.swingT = was }
+        let from = Mech.swingTime * 0.35, steps = 6
+        for k in 0...steps {
+            m.swingT = from + (Mech.swingStrike - from) * Float(k) / Float(steps)
+            let blade = m.blade(pose(of: m))
+            let hilt = float3(m.pos.x, blade.hinge.columns.3.y, m.pos.z)
+            if let p = structureAlong(hilt, blade.tip, within: 0.5) { return p }
+        }
+        return nil
     }
 
     /// A blow lands (the sword's, the ANVIL's punch): everyone and every other squad's mech in front of it, within

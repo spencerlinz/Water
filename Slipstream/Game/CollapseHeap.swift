@@ -106,7 +106,11 @@ struct CollapseHeap {
     static let bulking: Float = 1.45
     /// How far round a building its rubble can land: further from a taller one, whose walls fall further out and whose
     /// heap spreads wider.
-    static func margin(_ b: StructureBuilding) -> Float { Swift.min(12, Swift.max(4.5, Float(b.storeys) * 1.1)) }
+    static func margin(_ b: StructureBuilding) -> Float {
+        // A tower's comes down from so high that it lands wide: a third of its height out, up to 45 m.
+        if b.tower { return Swift.min(45, Swift.max(15, (b.roofTop - b.base) * 0.3)) }
+        return Swift.min(12, Swift.max(4.5, Float(b.storeys) * 1.1))
+    }
 
     /// The heap of building `bi` with the parts in `down` down. `ground` is the ground's height outside it.
     static func make(_ s: CityStructure, building bi: Int32, down: PartBits, city: CityModel) -> CollapseHeap {
@@ -144,7 +148,8 @@ struct CollapseHeap {
 
         // The floors rubble can lie on: the ground (the ground floor inside, the ground outside), then each storey's floor
         // where it still stands.
-        let storeys = b.storeys
+        // (A tower's sections have no floors in them for rubble to lie on: only the ground.)
+        let storeys = b.tower ? 0 : b.storeys
         var floors = [[Float]](repeating: [Float](repeating: .nan, count: n), count: storeys + 1)
         for c in 0..<n {
             let p = center(c)
@@ -168,7 +173,7 @@ struct CollapseHeap {
         var blocked = [[Bool]](repeating: [Bool](repeating: false, count: n), count: storeys + 1)
         for id in ids where !isDown(id) {
             let pi = s.info(id)
-            guard pi.kind.isWall || pi.kind == .stair || pi.kind == .roofUnit else { continue }
+            guard pi.kind.isWall || pi.kind == .stair || pi.kind == .roofUnit || pi.kind == .block else { continue }
             for r in ownBoxes(id) where r.max.y - r.min.y > 0.5 {
                 cells(r) { c in
                     for l in 0...storeys where !floors[l][c].isNaN {
@@ -185,6 +190,17 @@ struct CollapseHeap {
                 for u in (l + 1)...storeys where !floors[u][c].isNaN {
                     ceiling[l][c] = floors[u][c] - 0.3
                     break
+                }
+            }
+        }
+
+        // A tower's sections still standing over where others have gone (held up by those either side): room under them.
+        if b.tower {
+            for id in ids where !isDown(id) && s.info(id).kind == .block {
+                for r in ownBoxes(id) where r.min.y > b.base + 0.5 {
+                    cells(r) { c in
+                        if !floors[0][c].isNaN { ceiling[0][c] = Swift.min(ceiling[0][c], r.min.y - 0.3) }
+                    }
                 }
             }
         }
@@ -211,6 +227,10 @@ struct CollapseHeap {
                 case 2: foot.min.x -= out; foot.max.x += inward; foot.min.z -= 0.3; foot.max.z += 0.3
                 default: foot.max.x += out; foot.min.x -= inward; foot.min.z -= 0.3; foot.max.z += 0.3
                 }
+            } else if pi.kind == .block {
+                // A tower's section scatters as it comes down, the further the higher it was.
+                let spread = Swift.min(margin * 0.9, 0.4 + 0.22 * Swift.max(0, src.min.y - b.base))
+                foot.min.x -= spread; foot.max.x += spread; foot.min.z -= spread; foot.max.z += spread
             } else if pi.kind == .divider {
                 let across = 0.35 * h
                 if b.alongX { foot.min.z -= across; foot.max.z += across } else { foot.min.x -= across; foot.max.x += across }
@@ -223,7 +243,8 @@ struct CollapseHeap {
             cells(foot) { c in
                 let p = center(c)
                 let dx = Swift.max(src.min.x - p.x, p.x - src.max.x, 0), dz = Swift.max(src.min.z - p.y, p.y - src.max.z, 0)
-                let w = Swift.max(0.2, 1 - (dx + dz) * 0.3)
+                let w = pi.kind == .block ? Swift.max(0.02, 1 - (dx + dz) / (foot.max.x - src.max.x + 0.5))
+                    : Swift.max(0.2, 1 - (dx + dz) * 0.3)
                 spots.append((c, w))
                 total += w
             }
@@ -388,6 +409,11 @@ struct CollapseHeap {
         let wallCore = Game.rubbleCore(b.wallMat)
         let slabCore = UInt32(CityMat.floor.rawValue)
         let dust = UInt32(CityMat.floor.rawValue) | UInt32(CityTint.darkConcrete) << 8
+        // A tower's heap, tens of thousands of cells: fewer lumps and bigger, so it isn't millions of triangles.
+        var cells = 0
+        for l in f.layers { for c in 0..<(f.nx * f.nz) where !l.floor[c].isNaN && l.top[c] - l.floor[c] > 0.02 { cells += 1 } }
+        let thin = Swift.min(1, 12_000 / Swift.max(Float(cells), 1))
+        let grow = Swift.min(2, 1 / thin.squareRoot())
         for (li, l) in f.layers.enumerated() {
             func corner(_ i: Int, _ k: Int) -> Float {
                 // The average of the cells round a corner that have rubble; a little under the floor where none do.
@@ -429,11 +455,12 @@ struct CollapseHeap {
                     mesh.add(v(p00, n00), v(p11, n11), v(p10, n10))
                     // Lumps, more where it is deep.
                     var rng = SplitMix(UInt64(h) &* 0x9E37_79B9 &+ UInt64(li))
-                    let lumps = depthHere > 0.25 ? (rng.chance(Swift.min(0.85, depthHere * 0.6)) ? 1 + rng.int(depthHere > 0.8 ? 3 : 2) : 0) : (rng.chance(0.25) ? 1 : 0)
+                    var lumps = depthHere > 0.25 ? (rng.chance(Swift.min(0.85, depthHere * 0.6)) ? 1 + rng.int(depthHere > 0.8 ? 3 : 2) : 0) : (rng.chance(0.25) ? 1 : 0)
+                    if thin < 1 && !rng.chance(thin) { lumps = 0 }
                     for _ in 0..<lumps {
                         let at = float2(xa + rng.range(0.05, 0.45), za + rng.range(0.05, 0.45))
                         guard let y = f.height(l, at.x, at.y) else { continue }
-                        let size = float3(rng.range(0.1, 0.42), rng.range(0.07, 0.3), rng.range(0.1, 0.38)) * (rng.chance(0.15) ? 1.6 : 1)
+                        let size = float3(rng.range(0.1, 0.42), rng.range(0.07, 0.3), rng.range(0.1, 0.38)) * (rng.chance(0.15) ? 1.6 : 1) * grow
                         let m = float4x4(translation: float3(at.x, y + size.y * 0.2, at.y)) * float4x4(rotationY: rng.range(0, 2 * .pi))
                             * float4x4(rotationX: rng.range(-0.5, 0.5)) * float4x4(rotationZ: rng.range(-0.4, 0.4))
                         lump(&mesh, m, size, info: rng.chance(0.3) ? slabCore : wallCore, rng: &rng)

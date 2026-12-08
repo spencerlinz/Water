@@ -1625,7 +1625,9 @@ final class AustinGenerator {
         map.terrain = terrain
         map.world.bounds = AABB(min: float3(-c.half, -20, -c.half), max: float3(c.half, 700, c.half))
         c.addCollision(to: map.world)
+        let shapesFrom = map.world.props.count
         for p in landmarkPrisms { map.world.addProp([p]) }
+        c.structure?.attachShapes(map.world, from: shapesFrom, city: c)
         // A zipline from a roof goes when that roof comes down (`Structure.swift`).
         map.world.ziplines = ziplines.map { z in
             var z = z

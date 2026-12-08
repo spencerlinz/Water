@@ -126,6 +126,8 @@ struct CityMesher {
         let fac = b.facade
         let infoAll = info(b.mat, b.tint, fac)
         let H = b.facadeTop > 0 ? b.facadeTop : mx.y - mn.y
+        // A tower's section: the face it was cut from, which its windows are drawn against (`CityStructure.frame`).
+        let frame = fac & 15 != 0 && b.part != 0 && !PartID.isRider(b.part) ? city.structure?.frame(of: PartID.id(b.part)) : nil
 
         switch b.shape {
         case .box:
@@ -145,7 +147,7 @@ struct CityMesher {
                      v(float3(mx.x, mn.y, mx.z), n, float2(mx.x, mx.z), ao: aoBottom, info: infoAll),
                      v(float3(mn.x, mn.y, mx.z), n, float2(mn.x, mx.z), ao: aoBottom, info: infoAll))
             }
-            sides(b, &m, heights: (mx.y, mx.y, mx.y, mx.y), aoTop: aoTop, aoBottom: aoBottom, info: infoAll, facadeHeight: H)
+            sides(b, &m, heights: (mx.y, mx.y, mx.y, mx.y), aoTop: aoTop, aoBottom: aoBottom, info: infoAll, facadeHeight: H, frame: frame)
         case .wedgePX, .wedgeNX, .wedgePZ, .wedgeNZ:
             // Heights at the corners (x0z0, x1z0, x1z1, x0z1).
             let low = mn.y + (mx.y - mn.y) * 0.12
@@ -160,7 +162,7 @@ struct CityMesher {
             let n = normal(p3, p2, p1)
             quad(&m, v(p3, n, float2(p3.x, p3.z), ao: 1, info: info(.steel, 6)), v(p2, n, float2(p2.x, p2.z), ao: 1, info: info(.steel, 6)),
                  v(p1, n, float2(p1.x, p1.z), ao: 1, info: info(.steel, 6)), v(p0, n, float2(p0.x, p0.z), ao: 1, info: info(.steel, 6)))
-            sides(b, &m, heights: hs, aoTop: 1, aoBottom: aoBottom, info: infoAll, facadeHeight: H)
+            sides(b, &m, heights: hs, aoTop: 1, aoBottom: aoBottom, info: infoAll, facadeHeight: H, frame: frame)
         case .gableX, .gableZ:
             let wallInfo = fac > 0 ? info(CityMat(rawValue: fac - 1) ?? b.mat, UInt8(b.facadeTop)) : info(b.mat, b.tint)
             let roofInfo = info(b.mat, b.tint)
@@ -266,9 +268,11 @@ struct CityMesher {
         }
     }
 
-    /// The four side faces of a box (or of a wedge, whose top corners are at the given heights).
+    /// The four side faces of a box (or of a wedge, whose top corners are at the given heights). A section of a tower
+    /// (`frame`, the face it was cut from) has its windows where the whole face has them, and is bare concrete on a
+    /// face inside the tower, seen once the section beside it has gone.
     private func sides(_ b: CityBox, _ m: inout CityMeshData, heights h: (Float, Float, Float, Float), aoTop: Float, aoBottom: Float,
-                       info inf: UInt32, facadeHeight H: Float) {
+                       info inf: UInt32, facadeHeight H: Float, frame: AABB? = nil) {
         let mn = b.min, mx = b.max
         // A picture panel (`CityArt`): each face runs 0 to 1 across, left to right as seen from outside, top to bottom.
         let art = b.facade & 15 == CityArt.style
@@ -276,45 +280,56 @@ struct CityMesher {
         let y0 = mn.y
         let w = Swift.max(mx.x - mn.x, 1e-4), d = Swift.max(mx.z - mn.z, 1e-4), hgt = Swift.max(mx.y - mn.y, 1e-4)
         func artUV(_ along: Float, _ y: Float) -> float2 { float2(along, (mx.y - y) / hgt) }
+        let f = frame ?? AABB(min: mn, max: mx)
+        let fy0 = frame?.min.y ?? y0, fH = frame.map { $0.max.y - $0.min.y } ?? H
+        let bare = info(.concrete, CityTint.lightConcrete)
         // North (-Z): from x1 to x0 seen from outside.
         do {
             let n = float3(0, 0, -1)
-            let hw = (mx.x - mn.x) * 0.5, cx = (mn.x + mx.x) * 0.5
-            func uv(_ x: Float, _ y: Float) -> float2 { art ? artUV((mx.x - x) / w, y) : facade ? float2(cx - x, y - y0) : float2(-x, y) }
-            quad(&m, v(float3(mx.x, y0, mn.z), n, uv(mx.x, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
-                 v(float3(mn.x, y0, mn.z), n, uv(mn.x, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
-                 v(float3(mn.x, h.0, mn.z), n, uv(mn.x, h.0), ao: aoTop, info: inf, fw: hw, fh: H),
-                 v(float3(mx.x, h.1, mn.z), n, uv(mx.x, h.1), ao: aoTop, info: inf, fw: hw, fh: H))
+            let inside = frame != nil && mn.z > f.min.z + 0.01
+            let fac = facade && !inside, fi = inside ? bare : inf
+            let hw = (f.max.x - f.min.x) * 0.5, cx = (f.min.x + f.max.x) * 0.5
+            func uv(_ x: Float, _ y: Float) -> float2 { art ? artUV((mx.x - x) / w, y) : fac ? float2(cx - x, y - fy0) : float2(-x, y) }
+            quad(&m, v(float3(mx.x, y0, mn.z), n, uv(mx.x, y0), ao: aoBottom, info: fi, fw: hw, fh: fH),
+                 v(float3(mn.x, y0, mn.z), n, uv(mn.x, y0), ao: aoBottom, info: fi, fw: hw, fh: fH),
+                 v(float3(mn.x, h.0, mn.z), n, uv(mn.x, h.0), ao: aoTop, info: fi, fw: hw, fh: fH),
+                 v(float3(mx.x, h.1, mn.z), n, uv(mx.x, h.1), ao: aoTop, info: fi, fw: hw, fh: fH))
         }
         // South (+Z)
         do {
             let n = float3(0, 0, 1)
-            let hw = (mx.x - mn.x) * 0.5, cx = (mn.x + mx.x) * 0.5
-            func uv(_ x: Float, _ y: Float) -> float2 { art ? artUV((x - mn.x) / w, y) : facade ? float2(x - cx, y - y0) : float2(x, y) }
-            quad(&m, v(float3(mn.x, y0, mx.z), n, uv(mn.x, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
-                 v(float3(mx.x, y0, mx.z), n, uv(mx.x, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
-                 v(float3(mx.x, h.2, mx.z), n, uv(mx.x, h.2), ao: aoTop, info: inf, fw: hw, fh: H),
-                 v(float3(mn.x, h.3, mx.z), n, uv(mn.x, h.3), ao: aoTop, info: inf, fw: hw, fh: H))
+            let inside = frame != nil && mx.z < f.max.z - 0.01
+            let fac = facade && !inside, fi = inside ? bare : inf
+            let hw = (f.max.x - f.min.x) * 0.5, cx = (f.min.x + f.max.x) * 0.5
+            func uv(_ x: Float, _ y: Float) -> float2 { art ? artUV((x - mn.x) / w, y) : fac ? float2(x - cx, y - fy0) : float2(x, y) }
+            quad(&m, v(float3(mn.x, y0, mx.z), n, uv(mn.x, y0), ao: aoBottom, info: fi, fw: hw, fh: fH),
+                 v(float3(mx.x, y0, mx.z), n, uv(mx.x, y0), ao: aoBottom, info: fi, fw: hw, fh: fH),
+                 v(float3(mx.x, h.2, mx.z), n, uv(mx.x, h.2), ao: aoTop, info: fi, fw: hw, fh: fH),
+                 v(float3(mn.x, h.3, mx.z), n, uv(mn.x, h.3), ao: aoTop, info: fi, fw: hw, fh: fH))
         }
         // West (-X)
         do {
             let n = float3(-1, 0, 0)
-            let hw = (mx.z - mn.z) * 0.5, cz = (mn.z + mx.z) * 0.5
-            func uv(_ z: Float, _ y: Float) -> float2 { art ? artUV((z - mn.z) / d, y) : facade ? float2(z - cz, y - y0) : float2(z, y) }
-            quad(&m, v(float3(mn.x, y0, mn.z), n, uv(mn.z, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
-                 v(float3(mn.x, y0, mx.z), n, uv(mx.z, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
-                 v(float3(mn.x, h.3, mx.z), n, uv(mx.z, h.3), ao: aoTop, info: inf, fw: hw, fh: H),
-                 v(float3(mn.x, h.0, mn.z), n, uv(mn.z, h.0), ao: aoTop, info: inf, fw: hw, fh: H))
+            let inside = frame != nil && mn.x > f.min.x + 0.01
+            let fac = facade && !inside, fi = inside ? bare : inf
+            let hw = (f.max.z - f.min.z) * 0.5, cz = (f.min.z + f.max.z) * 0.5
+            func uv(_ z: Float, _ y: Float) -> float2 { art ? artUV((z - mn.z) / d, y) : fac ? float2(z - cz, y - fy0) : float2(z, y) }
+            quad(&m, v(float3(mn.x, y0, mn.z), n, uv(mn.z, y0), ao: aoBottom, info: fi, fw: hw, fh: fH),
+                 v(float3(mn.x, y0, mx.z), n, uv(mx.z, y0), ao: aoBottom, info: fi, fw: hw, fh: fH),
+                 v(float3(mn.x, h.3, mx.z), n, uv(mx.z, h.3), ao: aoTop, info: fi, fw: hw, fh: fH),
+                 v(float3(mn.x, h.0, mn.z), n, uv(mn.z, h.0), ao: aoTop, info: fi, fw: hw, fh: fH))
         }
         // East (+X)
         do {
             let n = float3(1, 0, 0)
-            let hw = (mx.z - mn.z) * 0.5, cz = (mn.z + mx.z) * 0.5
-            func uv(_ z: Float, _ y: Float) -> float2 { art ? artUV((mx.z - z) / d, y) : facade ? float2(cz - z, y - y0) : float2(-z, y) }
-            quad(&m, v(float3(mx.x, y0, mx.z), n, uv(mx.z, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
-                 v(float3(mx.x, y0, mn.z), n, uv(mn.z, y0), ao: aoBottom, info: inf, fw: hw, fh: H),
-                 v(float3(mx.x, h.1, mn.z), n, uv(mn.z, h.1), ao: aoTop, info: inf, fw: hw, fh: H),
-                 v(float3(mx.x, h.2, mx.z), n, uv(mx.z, h.2), ao: aoTop, info: inf, fw: hw, fh: H))
+            let inside = frame != nil && mx.x < f.max.x - 0.01
+            let fac = facade && !inside, fi = inside ? bare : inf
+            let hw = (f.max.z - f.min.z) * 0.5, cz = (f.min.z + f.max.z) * 0.5
+            func uv(_ z: Float, _ y: Float) -> float2 { art ? artUV((mx.z - z) / d, y) : fac ? float2(cz - z, y - fy0) : float2(-z, y) }
+            quad(&m, v(float3(mx.x, y0, mx.z), n, uv(mx.z, y0), ao: aoBottom, info: fi, fw: hw, fh: fH),
+                 v(float3(mx.x, y0, mn.z), n, uv(mn.z, y0), ao: aoBottom, info: fi, fw: hw, fh: fH),
+                 v(float3(mx.x, h.1, mn.z), n, uv(mn.z, h.1), ao: aoTop, info: fi, fw: hw, fh: fH),
+                 v(float3(mx.x, h.2, mx.z), n, uv(mx.z, h.2), ao: aoTop, info: fi, fw: hw, fh: fH))
         }
     }
 

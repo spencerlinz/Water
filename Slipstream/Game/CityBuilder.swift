@@ -595,7 +595,55 @@ final class CityBuilder {
         let (glo, ghi) = groundRange(x0, x1, z0, z1)
         let base = ghi + 0.1
         let fac = facade.rawValue | (glass << 4)
+        // Its parts (`Structure.swift`): the plinth, which never comes down, then the tower in sections ten metres or so
+        // across and three storeys high, each standing on the one under it, and its crown's.
+        let levelHeight = facade.style.fh * 3
+        let si = structure.beginBuilding(x0: x0, x1: x1, z0: z0, z1: z1, base: base, fh: levelHeight, storeys: 0, alongX: x1 - x0 >= z1 - z0,
+                                         wallMat: mat, tower: true)
+        structure.current = structure.add(PartInfo(building: si, kind: .foundation, storey: 0, side: 255))
         box(x0, x1, z0, z1, glo - 0.6, base, .concrete, tint: CityTint.darkConcrete, flags: CityBox.solid | CityBox.noBottom)
+        var level = 0
+        /// A box of the tower cut into sections (one, if `whole`), its windows drawn as if it were still the one box;
+        /// with `roof`, the top ones' share of the parapet and the roof put on them (riding on them).
+        func sections(_ x0: Float, _ x1: Float, _ z0: Float, _ z1: Float, _ y0: Float, _ y1: Float, _ mat: CityMat, tint: UInt8, flags: UInt8,
+                      facade: UInt8 = 0, shape: CityShape = .box, whole: Bool = false, roof: Bool = false) {
+            guard x1 > x0 + 0.001, z1 > z0 + 0.001, y1 > y0 + 0.001 else { return }
+            let frame = Int32(structure.frames.count)
+            structure.frames.append(AABB(min: float3(x0, y0, z0), max: float3(x1, y1, z1)))
+            let nx = whole ? 1 : Swift.max(1, Int(((x1 - x0) / 10).rounded()))
+            let nz = whole ? 1 : Swift.max(1, Int(((z1 - z0) / 10).rounded()))
+            let ny = whole ? 1 : Swift.max(1, Int(((y1 - y0) / levelHeight).rounded()))
+            func cut(_ a: Float, _ b: Float, _ k: Int, _ n: Int) -> Float { k == n ? b : a + (b - a) * Float(k) / Float(n) }
+            for l in 0..<ny {
+                let ya = cut(y0, y1, l, ny), yb = cut(y0, y1, l + 1, ny)
+                for k in 0..<nz {
+                    let za = cut(z0, z1, k, nz), zb = cut(z0, z1, k + 1, nz)
+                    for i in 0..<nx {
+                        let xa = cut(x0, x1, i, nx), xb = cut(x0, x1, i + 1, nx)
+                        // Which outside face it is on (`Side` order), for which way it leans as it goes.
+                        let side: UInt8 = nx * nz == 1 ? 255 : k == 0 ? 0 : k == nz - 1 ? 1 : i == 0 ? 2 : i == nx - 1 ? 3 : 255
+                        let id = structure.add(PartInfo(building: si, kind: .block, storey: UInt8(clamping: level + l), side: side))
+                        structure.partFrame[id] = frame
+                        structure.current = id
+                        // Only the lowest has no underside to draw: the others' show once what is under them has gone.
+                        let f = whole || ya <= base + 0.01 ? flags : flags & ~CityBox.noBottom
+                        box(xa, xb, za, zb, ya, yb, mat, tint: tint, flags: f, facade: facade, shape: shape)
+                        guard roof && l == ny - 1 else { continue }
+                        structure.current = 0
+                        let rim: UInt8 = CityBox.solid | CityBox.small
+                        let ra = k == 0 ? za + 0.4 : za, rb = k == nz - 1 ? zb - 0.4 : zb
+                        if k == 0 { box(xa, xb, za, za + 0.4, yb, yb + 1.0, .concrete, tint: CityTint.wall(6), flags: rim) }
+                        if k == nz - 1 { box(xa, xb, zb - 0.4, zb, yb, yb + 1.0, .concrete, tint: CityTint.wall(6), flags: rim) }
+                        if i == 0 { box(xa, xa + 0.4, ra, rb, yb, yb + 1.0, .concrete, tint: CityTint.wall(6), flags: rim) }
+                        if i == nx - 1 { box(xb - 0.4, xb, ra, rb, yb, yb + 1.0, .concrete, tint: CityTint.wall(6), flags: rim) }
+                        box(i == 0 ? xa + 0.4 : xa, i == nx - 1 ? xb - 0.4 : xb, ra, rb, yb, yb + 0.03, .cinder, tint: CityTint.tar,
+                            flags: CityBox.small | CityBox.noBottom)
+                    }
+                }
+            }
+            level += ny
+            structure.current = 0
+        }
         var top = base + height
         let w = x1 - x0, d = z1 - z0
         var cx = (x0 + x1) * 0.5, cz = (z0 + z1) * 0.5
@@ -605,10 +653,11 @@ final class CityBuilder {
             // Floors stacked in blocks that step out and back.
             var y = base
             var k = 0
+            var blocks: [(Float, Float, Float, Float, Float, Float)] = []
             while y < base + height - 1 {
                 let h = Swift.min(facade.style.fh * Float(4 + rng.int(4)), base + height - y)
                 let ox = (k % 3 == 1 ? 1 : k % 3 == 2 ? -1 : 0) * w * 0.12, oz = (k % 2 == 1 ? 1 : -1) * d * 0.08
-                box(x0 + ox, x1 + ox, z0 + oz, z1 + oz, y, y + h, mat, tint: tint, flags: CityBox.solid | CityBox.noBottom, facade: fac)
+                blocks.append((x0 + ox, x1 + ox, z0 + oz, z1 + oz, y, y + h))
                 y += h
                 k += 1
                 if y >= base + height - 1 {
@@ -616,17 +665,14 @@ final class CityBuilder {
                     cx += ox; cz += oz
                 }
             }
+            for (n, bl) in blocks.enumerated() {
+                sections(bl.0, bl.1, bl.2, bl.3, bl.4, bl.5, mat, tint: tint, flags: CityBox.solid | CityBox.noBottom, facade: fac, roof: n == blocks.count - 1)
+            }
             top = y
         default:
-            box(x0, x1, z0, z1, base, top, mat, tint: tint, flags: CityBox.solid | CityBox.noBottom, facade: fac)
+            sections(x0, x1, z0, z1, base, top, mat, tint: tint, flags: CityBox.solid | CityBox.noBottom, facade: fac, roof: true)
         }
-        // Parapet round the roof, and the roof's own surface.
-        let rim: UInt8 = CityBox.solid | CityBox.small
-        box(x0, x1, z0, z0 + 0.4, top, top + 1.0, .concrete, tint: CityTint.wall(6), flags: rim)
-        box(x0, x1, z1 - 0.4, z1, top, top + 1.0, .concrete, tint: CityTint.wall(6), flags: rim)
-        box(x0, x0 + 0.4, z0 + 0.4, z1 - 0.4, top, top + 1.0, .concrete, tint: CityTint.wall(6), flags: rim)
-        box(x1 - 0.4, x1, z0 + 0.4, z1 - 0.4, top, top + 1.0, .concrete, tint: CityTint.wall(6), flags: rim)
-        box(x0 + 0.4, x1 - 0.4, z0 + 0.4, z1 - 0.4, top, top + 0.03, .cinder, tint: CityTint.tar, flags: CityBox.small | CityBox.noBottom)
+        let bodyTop = top
         switch crown {
         case .flat:
             if w > 14 && d > 14 {
@@ -638,25 +684,26 @@ final class CityBuilder {
                 sw *= 0.72
                 sd *= 0.72
                 let h = facade.style.fh * Float(3 + rng.int(3))
-                box(cx - sw / 2, cx + sw / 2, cz - sd / 2, cz + sd / 2, y, y + h, mat, tint: tint, flags: CityBox.solid | CityBox.noBottom, facade: fac)
+                sections(cx - sw / 2, cx + sw / 2, cz - sd / 2, cz + sd / 2, y, y + h, mat, tint: tint, flags: CityBox.solid | CityBox.noBottom, facade: fac)
                 y += h
             }
             top = y
             box(cx - 0.4, cx + 0.4, cz - 0.4, cz + 0.4, y, y + 14, .steel, tint: CityTint.lightConcrete, flags: CityBox.small, shape: .cylinder)
         case .spire:
-            box(cx - w * 0.3, cx + w * 0.3, cz - d * 0.3, cz + d * 0.3, top, top + 8, mat, tint: tint, flags: CityBox.solid | CityBox.noBottom, facade: fac)
-            box(cx - 1.2, cx + 1.2, cz - 1.2, cz + 1.2, top + 8, top + 48, .steel, tint: CityTint.lightConcrete, flags: 0, shape: .cone)
+            sections(cx - w * 0.3, cx + w * 0.3, cz - d * 0.3, cz + d * 0.3, top, top + 8, mat, tint: tint, flags: CityBox.solid | CityBox.noBottom, facade: fac)
+            sections(cx - 1.2, cx + 1.2, cz - 1.2, cz + 1.2, top + 8, top + 48, .steel, tint: CityTint.lightConcrete, flags: 0, shape: .cone, whole: true)
         case .slanted(let side):
             let shape: CityShape = side == .east ? .wedgePX : side == .west ? .wedgeNX : side == .south ? .wedgePZ : .wedgeNZ
-            box(x0, x1, z0, z1, top, top + Swift.max(w, d) * 0.7, mat, tint: tint, flags: CityBox.noBottom, facade: fac, shape: shape)
+            sections(x0, x1, z0, z1, top, top + Swift.max(w, d) * 0.7, mat, tint: tint, flags: CityBox.noBottom, facade: fac, shape: shape, whole: true)
         case .pyramid:
             // Faceted crown: a short drum, then the point.
-            box(x0 + 1, x1 - 1, z0 + 1, z1 - 1, top, top + 6, mat, tint: tint, flags: CityBox.solid | CityBox.noBottom, facade: fac)
-            box(x0 + 1, x1 - 1, z0 + 1, z1 - 1, top + 6, top + 6 + Swift.max(w, d) * 0.9, .steel, tint: 6, flags: CityBox.noBottom, shape: .pyramid)
+            sections(x0 + 1, x1 - 1, z0 + 1, z1 - 1, top, top + 6, mat, tint: tint, flags: CityBox.solid | CityBox.noBottom, facade: fac)
+            sections(x0 + 1, x1 - 1, z0 + 1, z1 - 1, top + 6, top + 6 + Swift.max(w, d) * 0.9, .steel, tint: 6, flags: CityBox.noBottom, shape: .pyramid, whole: true)
             box(cx - 0.3, cx + 0.3, cz - 0.3, cz + 0.3, top + 6 + Swift.max(w, d) * 0.9 - 1, top + 6 + Swift.max(w, d) * 0.9 + 12, .steel, flags: CityBox.small,
                 shape: .cylinder)
         case .dome:
-            box(x0 + 2, x1 - 2, z0 + 2, z1 - 2, top, top + Swift.min(w, d) * 0.4, .metal, tint: CityTint.lightConcrete, flags: CityBox.noBottom, shape: .dome)
+            sections(x0 + 2, x1 - 2, z0 + 2, z1 - 2, top, top + Swift.min(w, d) * 0.4, .metal, tint: CityTint.lightConcrete, flags: CityBox.noBottom, shape: .dome,
+                     whole: true)
         case .jenga:
             break
         case .crownRing:
@@ -670,6 +717,7 @@ final class CityBuilder {
                 box(x1, x1 + 0.4, pz - 0.2, pz + 0.2, top, top + 10, .steel, tint: 7, flags: CityBox.small)
             }
         }
+        structure.endBuilding(roofTop: bodyTop, storeys: level)
         var flatRoof = false
         switch crown {
         case .flat, .crownRing, .jenga: flatRoof = true

@@ -6,7 +6,9 @@ import simd
 /// `--collapse-shots <dir>`: buildings coming down on Big Austin, rendered with no window, and heard. A clip with the
 /// game's own sound (`collapse.mp4`: rockets into the ground floor of a building, a moment of groaning, then all of it
 /// above coming down in a roar of dust, and the heap it leaves), stills from it (`NN_name.png`), the heap close up and
-/// from afar; then a stretch of wall on another building brought down alone, the rest of it left standing.
+/// from afar; then a stretch of wall on another building brought down alone, the rest of it left standing; then a
+/// tower downtown (`tower.mp4`): its windows close up, rockets into its foot, and all of it coming down into a heap
+/// that spreads across the streets round it, seen close and from afar.
 enum CollapseShots {
     static func run(directory: String) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
@@ -87,7 +89,7 @@ enum CollapseShots {
         // MARK: a building to bring down, and where to see it from
 
         // The tallest first, seen from open ground off one side, a little to one end: its whole face and its roof.
-        let tall = s.buildings.indices.filter { s.buildings[$0].storeys >= 2 && s.buildings[$0].bounds.min.x <= s.buildings[$0].bounds.max.x }
+        let tall = s.buildings.indices.filter { !s.buildings[$0].tower && s.buildings[$0].storeys >= 2 && s.buildings[$0].bounds.min.x <= s.buildings[$0].bounds.max.x }
             .sorted { (s.buildings[$0].storeys, s.buildings[$0].x1 - s.buildings[$0].x0 + s.buildings[$0].z1 - s.buildings[$0].z0)
                 > (s.buildings[$1].storeys, s.buildings[$1].x1 - s.buildings[$1].x0 + s.buildings[$1].z1 - s.buildings[$1].z0) }
             .map { Int32($0) }
@@ -143,6 +145,30 @@ enum CollapseShots {
         game.onSound = { e in if let e = Trailer.heard(e, hud: false) { audio.handle(e) } }
         var left: [Float] = [], rightCh: [Float] = []
         let samples = Int((AudioSystem.sampleRate / Double(fps)).rounded())
+        /// One frame of a clip, and the sound that goes with it; then the game moves on by a frame.
+        func record(_ m: TrailerMovie, _ k: Int) {
+            _ = render()
+            m.append(renderer, frame: k)
+            audio.setListener(position: camera.eye, forward: viewForward(yaw: frame.yaw, pitch: frame.pitch), dt: 1 / Float(fps))
+            let sound = audio.renderStereo(seconds: 1 / Double(fps))
+            left += Array((sound.left + [Float](repeating: 0, count: samples)).prefix(samples))
+            rightCh += Array((sound.right + [Float](repeating: 0, count: samples)).prefix(samples))
+        }
+        /// The clip's frames and sound, as `name`.mp4.
+        func finishClip(_ m: TrailerMovie, _ url: URL, _ name: String, frames: Int, began: Double) {
+            m.finish()
+            let sfx = out.appendingPathComponent("sound.wav")
+            AudioSystemWAV.write(left: left, right: rightCh, rate: AudioSystem.sampleRate, float: true, to: sfx)
+            let clip = out.appendingPathComponent("\(name).mp4")
+            if TrailerMovie.mux(video: url, audio: sfx, to: clip) {
+                try? FileManager.default.removeItem(at: url)
+                print(String(format: "saved %@ (%d frames in %.0f s)", clip.path, frames, CACurrentMediaTime() - began))
+            } else {
+                print("couldn't put the sound with the clip: the video is \(url.path)")
+            }
+            left.removeAll()
+            rightCh.removeAll()
+        }
         let walls = bd.parts.filter { s.info($0).kind.isWall && s.info($0).storey == 0 && s.bounds($0).min.x <= s.bounds($0).max.x }
         // Rockets from in front of the camera at the ground floor's piers along its face.
         let facing = bd.parts.filter { id in
@@ -169,29 +195,14 @@ enum CollapseShots {
                 broken = true
                 game.bringDown(p.b, walls, by: -1)
             }
-            _ = render()
-            movie.append(renderer, frame: k)
+            record(movie, k)
             if let name = stills[k] { save(name) }
-            audio.setListener(position: camera.eye, forward: viewForward(yaw: frame.yaw, pitch: frame.pitch), dt: 1 / Float(fps))
-            let sound = audio.renderStereo(seconds: 1 / Double(fps))
-            left += Array((sound.left + [Float](repeating: 0, count: samples)).prefix(samples))
-            rightCh += Array((sound.right + [Float](repeating: 0, count: samples)).prefix(samples))
             for _ in 0..<(60 / fps) {
                 r.damage = 0
                 game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: me.yaw, pitch: me.pitch))
             }
         }
-        movie.finish()
-        game.onSound = nil
-        let sfx = out.appendingPathComponent("sound.wav")
-        AudioSystemWAV.write(left: left, right: rightCh, rate: AudioSystem.sampleRate, float: true, to: sfx)
-        let clip = out.appendingPathComponent("collapse.mp4")
-        if TrailerMovie.mux(video: videoURL, audio: sfx, to: clip) {
-            try? FileManager.default.removeItem(at: videoURL)
-            print(String(format: "saved %@ (%d frames in %.0f s)", clip.path, length, CACurrentMediaTime() - began))
-        } else {
-            print("couldn't put the sound with the clip: the video is \(videoURL.path)")
-        }
+        finishClip(movie, videoURL, "collapse", frames: length, began: began)
         let st = world.damage.current
         print("  \(st.fallen[p.b]?.parts.count ?? 0) of the building's \(bd.parts.count) parts down; \(game.collapse.debris.count) pieces still about")
 
@@ -245,5 +256,104 @@ enum CollapseShots {
         } else {
             print("no stretch of wall found for the shots")
         }
+
+        // MARK: a tower
+
+        // The tallest seen whole from somewhere up off the street a little way off, its foot in view or near it.
+        let towers = s.buildings.indices.filter { s.buildings[$0].tower && s.buildings[$0].bounds.min.x <= s.buildings[$0].bounds.max.x }
+            .sorted { s.buildings[$0].roofTop - s.buildings[$0].base > s.buildings[$1].roofTop - s.buildings[$1].base }.map { Int32($0) }
+        var tv: (b: Int32, eye: float3, out: float3)?
+        search: for b in towers.prefix(12) {
+            let tb = s.buildings[Int(b)]
+            let tc = center(tb), h = tb.roofTop - tb.base
+            for side in UInt8(0)..<4 {
+                guard let face = FacadeFace(rawValue: side) else { continue }
+                let o = face.out, right = float3(o.z, 0, -o.x)
+                let half = abs(o.x) > 0.5 ? (tb.x1 - tb.x0) * 0.5 : (tb.z1 - tb.z0) * 0.5
+                for d in [h * 0.9, h * 1.15, h * 1.4] {
+                    let foot = tc + o * (half + d) + right * d * 0.35
+                    let eye = float3(foot.x, world.groundHeight(at: float3(foot.x, tb.roofTop + 50, foot.z), radius: 0.3) + 30, foot.z)
+                    let face0 = tc + o * (half + 0.5)
+                    guard !world.overlaps(AABB(min: eye - 0.5, max: eye + 0.5)), sees(eye, face0 + float3(0, h * 0.95, 0)), sees(eye, face0 + float3(0, h * 0.5, 0)),
+                          sees(eye, face0 + float3(0, h * 0.2, 0)) else { continue }
+                    tv = (b, eye, o)
+                    break search
+                }
+            }
+        }
+        guard let t = tv else {
+            print("no tower with a clear view for the shots")
+            return
+        }
+        let tb = s.buildings[Int(t.b)]
+        let tc = center(tb), th = tb.roofTop - tb.base
+        let foot = tb.parts.filter { s.info($0).kind == .block && s.info($0).storey == 0 && s.bounds($0).min.x <= s.bounds($0).max.x }
+        let sections = tb.parts.filter { s.info($0).kind == .block }.count
+        print(String(format: "tower %d: %.0f m tall, %.0f x %.0f m, %d sections (%d at its foot), at (%.0f, %.0f)", t.b, th, tb.x1 - tb.x0, tb.z1 - tb.z0,
+                     sections, foot.count, tc.x, tc.z))
+        let tAt = tc + float3(0, th * 0.42, 0)
+        me.pos = t.eye + t.out * 30
+        // Its windows close up, from the street, and from part way up: no seam where one section meets the next.
+        let tRight = float3(t.out.z, 0, -t.out.x)
+        let tHalf = abs(t.out.x) > 0.5 ? (tb.x1 - tb.x0) * 0.5 : (tb.z1 - tb.z0) * 0.5
+        look(tc + t.out * (tHalf + 26) + tRight * 9 + float3(0, 1.7, 0), tc + t.out * tHalf + float3(0, 14, 0))
+        snap("tower_windows_street")
+        look(tc + t.out * (tHalf + 30) + tRight * 12 + float3(0, th * 0.5, 0), tc + t.out * tHalf + float3(0, th * 0.5 - 4, 0))
+        snap("tower_windows_up")
+        look(t.eye, tAt)
+        snap("tower_before")
+        guard let tmovie = TrailerMovie(url: out.appendingPathComponent("video.mov"), width: W, height: H, fps: fps) else { return }
+        game.onSound = { e in if let e = Trailer.heard(e, hud: false) { audio.handle(e) } }
+        let take = Int((Float(foot.count) * (1 - SupportGraph.towerHold)).rounded(.down)) + 1
+        // Its foot on the side in view first.
+        let aimed = foot.sorted { a, b in
+            let fa = FacadeFace(rawValue: s.info(a).side).map { dot($0.out, t.out) } ?? -2, fb = FacadeFace(rawValue: s.info(b).side).map { dot($0.out, t.out) } ?? -2
+            return fa != fb ? fa > fb : a < b
+        }.prefix(take)
+        let fallFor = (2 * th / 9.8).squareRoot()
+        let tStills: [Int: String] = [Int(0.8 * Float(fps)): "tower_rockets_hit", Int(1.35 * Float(fps)): "tower_groaning",
+                                      Int((1.4 + fallFor * 0.3) * Float(fps)): "tower_coming_down", Int((1.4 + fallFor * 0.7) * Float(fps)): "tower_falling",
+                                      Int((1.6 + fallFor) * Float(fps)): "tower_dust", Int((3.5 + fallFor) * Float(fps)): "tower_dust_spreading",
+                                      Int((7 + fallFor) * Float(fps)): "tower_settling"]
+        let tLength = Int((9 + fallFor) * Float(fps))
+        let tBegan = CACurrentMediaTime()
+        var tFired = false, tBroken = false
+        for k in 0..<tLength {
+            let tt = Float(k) / Float(fps)
+            if !tFired && tt >= 0.5 {
+                tFired = true
+                for id in aimed {
+                    guard let f = FacadeFace(rawValue: s.info(id).side) else { continue }
+                    let q = s.bounds(id)
+                    let across: Float = abs(f.out.x) > 0.5 ? q.max.x - q.min.x : q.max.z - q.min.z
+                    let mid = float3((q.min.x + q.max.x) * 0.5, q.min.y + 2, (q.min.z + q.max.z) * 0.5)
+                    let at = mid + f.out * (across * 0.5 + 0.2)
+                    game.projectiles.append(Projectile(kind: .mechRocket, pos: at + f.out * 9, vel: -f.out * Mech.rocketSpeed, shooter: me.id, mech: -1, life: 3))
+                }
+            }
+            if tFired && !tBroken && tt >= 0.65 {
+                tBroken = true
+                game.bringDown(t.b, Array(aimed), by: -1)
+            }
+            record(tmovie, k)
+            if let name = tStills[k] { save(name) }
+            for _ in 0..<(60 / fps) {
+                r.damage = 0
+                game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: me.yaw, pitch: me.pitch))
+            }
+        }
+        finishClip(tmovie, out.appendingPathComponent("video.mov"), "tower", frames: tLength, began: tBegan)
+        game.onSound = nil
+        let tst = world.damage.current
+        print("  \(tst.fallen[t.b]?.parts.count ?? 0) of the tower's \(tb.parts.count) parts down; \(game.collapse.debris.count) pieces still about")
+        play(4)
+        snap("tower_after")
+        let reach = CollapseHeap.margin(tb)
+        look(tc + t.out * (tHalf + reach * 0.8) + tRight * 10 + float3(0, 3, 0), tc + float3(0, 2, 0))
+        snap("tower_heap_street")
+        look(tc + t.out * (tHalf + reach + 30) + tRight * 40 + float3(0, 40, 0), tc + float3(0, 3, 0))
+        snap("tower_heap_above")
+        look(tc + t.out * 420 + tRight * 160 + float3(0, 120, 0), tc + float3(0, th * 0.3, 0))
+        snap("tower_far")
     }
 }

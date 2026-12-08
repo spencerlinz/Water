@@ -81,7 +81,11 @@ struct CollapseState {
     var pendingHeaps: [Int32: Float] = [:]
     /// The world's solids each building's heap is.
     var heapSolids: [Int32: [Int]] = [:]
+    /// Who last brought down part of each building (host): the rubble burying anyone is theirs.
+    var breakers: [Int32: Int] = [:]
     var debris: [DebrisChunk] = []
+    /// The landmarks' shapes taken away with the part they were up on (`CityStructure.riderShapes`), as they were.
+    var shapesGone: [(group: Int, prisms: [Prism])] = []
     /// Goes up with each stage: each its own look.
     var count: UInt64 = 0
 }
@@ -151,7 +155,14 @@ extension Game {
         case .divider: return 140
         case .roof: return 260
         case .roofUnit: return 120
+        case .block: return 640
         }
+    }
+
+    /// What a part can take: its kind's (`partHealth`) times its material's strength. A tower's sections are framed in
+    /// steel and concrete whatever their skin: no weaker than brick.
+    static func partHealth(_ k: PartKind, _ m: CityMat) -> Float {
+        partHealth(k) * (k == .block ? Swift.max(1, strength(m)) : strength(m))
     }
 
     /// How strong a material is, against brick's 1: timber and render give way soonest, stone and poured concrete last.
@@ -191,13 +202,14 @@ extension Game {
     /// before it gives way under the weight.
     static let groanTime: Float = 0.7
     static let crushDelay: ClosedRange<Float> = 0.35...0.45
-    /// What is crushed under a part: by how big it is.
-    static let crushLeast: Float = 40
-    static let crushMost: Float = 150
-    /// Riding a floor down: this much for each storey it falls.
+    /// A building coming down on someone, or on a mech (under it, in the way of a wall going over, buried where its
+    /// rubble lands): this much damage (a soldier's shield takes it first); and then none again for `collapseGrace` s.
+    static let collapseHit: Float = 80
+    static let collapseGrace: Float = 5
+    /// Riding a floor down: this much for each storey it falls, up to `collapseHit`.
     static let rideDamage: Float = 20
     /// The most pieces falling at once, everywhere.
-    static let maxDebris = 900
+    static let maxDebris = 1500
 
     // MARK: blows (host)
 
@@ -226,6 +238,30 @@ extension Game {
         }
     }
 
+    /// The first point along a blow from `a` to `b` that comes within `within` of a part of a building still standing
+    /// (not its foundation): where a blade meets a wall, a window between its piers or not.
+    func structureAlong(_ a: float3, _ b: float3, within: Float) -> float3? {
+        guard let s = map.city?.structure else { return nil }
+        let d = b - a, l = simd_length(d)
+        guard l > 0.01 else { return nil }
+        let near = s.buildings(near: AABB(min: simd_min(a, b) - within, max: simd_max(a, b) + within))
+        guard !near.isEmpty else { return nil }
+        let down = world.damage.current.down
+        let n = Swift.max(1, Int((l / 0.4).rounded(.up)))
+        for k in 0...n {
+            let p = a + d * (Float(k) / Float(n))
+            for bi in near {
+                let bd = s.buildings[Int(bi)]
+                guard Game.near(bd.bounds, p, within) else { continue }
+                for id in bd.parts where id != bd.foundation && !down.contains(id) {
+                    let r = s.bounds(id)
+                    if r.min.x <= r.max.x && Game.near(r, p, within) { return p }
+                }
+            }
+        }
+        return nil
+    }
+
     /// On the host: one round's worth at `p`, to the part it struck.
     func strikeStructure(at p: float3, damage: Float, by owner: Soldier?) {
         hurtStructure(at: p, damage: damage, reach: 0.3, by: owner)
@@ -236,7 +272,7 @@ extension Game {
         for (id, d) in hits {
             let total = (collapse.hurt[id] ?? 0) + d
             collapse.hurt[id] = total
-            if total >= Game.partHealth(s.info(id).kind) * Game.strength(s.material(id)) { broken.append(id) }
+            if total >= Game.partHealth(s.info(id).kind, s.material(id)) { broken.append(id) }
         }
         guard !broken.isEmpty else { return }
         bringDown(b, broken, by: owner?.id ?? -1, carried: [:])
@@ -262,6 +298,7 @@ extension Game {
         let before = world.damage.current.down
         let fresh = ids.filter { !before.contains($0) }
         guard !fresh.isEmpty else { return }
+        if by >= 0 { collapse.breakers[b] = by }
         crush(s, b, fresh, by: by)
         let landed = applyBuildingDown(b, parts: fresh, animate: true)
         for id in fresh { collapse.doomed.remove(id) }
@@ -345,7 +382,6 @@ extension Game {
             let p = s.info(id), r = s.bounds(id)
             guard r.min.x <= r.max.x else { continue }
             let vol = s.volume(id)
-            let hit = Swift.min(Game.crushMost, Game.crushLeast + 70 * Swift.min(1, vol / 8))
             let mid = (r.min + r.max) * 0.5
             let landing = world.groundHeight(at: float3(mid.x, r.min.y - 0.02, mid.z), radius: 0.3)
             var zone = r
@@ -370,11 +406,11 @@ extension Game {
                 var dmg: Float = 0
                 let onTop = q.x >= r.min.x && q.x <= r.max.x && q.z >= r.min.z && q.z <= r.max.z && q.y >= r.max.y - 0.25 && q.y <= r.max.y + 0.8
                 if p.kind.isWall {
-                    if q.y < r.max.y - 0.3 && q.y > landing - 0.6 { dmg = hit * 0.75 }
+                    if q.y < r.max.y - 0.3 && q.y > landing - 0.6 { dmg = Game.collapseHit }
                 } else if onTop {
-                    dmg = Game.rideDamage * Swift.max(0, r.max.y - landing) / bd.fh
+                    dmg = Swift.min(Game.collapseHit, Game.rideDamage * Swift.max(0, r.max.y - landing) / bd.fh)
                 } else if q.y < r.min.y - 0.2 && q.y > landing - 0.6 {
-                    dmg = hit
+                    dmg = Game.collapseHit
                 }
                 if dmg > (worst[v.id]?.dmg ?? 0) { worst[v.id] = (dmg, mid) }
             }
@@ -382,37 +418,53 @@ extension Game {
                 let rr = m.spec.radius
                 guard m.pos.x > r.min.x - rr, m.pos.x < r.max.x + rr, m.pos.z > r.min.z - rr, m.pos.z < r.max.z + rr,
                       r.min.y > m.pos.y + 0.5, r.min.y < m.pos.y + 9 else { continue }
-                let dmg = Swift.min(350, 25 * vol)
-                if dmg > (mechHits[m.id]?.dmg ?? 0) { mechHits[m.id] = (dmg, mid) }
+                if vol > 0.2 { mechHits[m.id] = (Game.collapseHit, mid) }
             }
         }
         for (id, w) in worst.sorted(by: { $0.key < $1.key }) where w.dmg > 0 {
             guard let v = soldier(id), v.alive else { continue }
-            var dmg = w.dmg
-            if let o = breaker, o !== v, isEnemy(v, o) {
-                hurtByMech(v, &dmg, by: o, weapon: "Collapse", headshot: false)
-            } else {
-                hurtByCollapse(v, dmg, from: w.at)
-            }
+            hitByCollapse(v, w.dmg, from: w.at, by: breaker)
         }
         for (id, h) in mechHits.sorted(by: { $0.key < $1.key }) {
             guard let m = mechs.first(where: { $0.id == id }) else { continue }
-            let enemy = breaker.map { $0.squad != m.squad } ?? false
-            damageMech(m, h.dmg, by: enemy ? breaker : nil, at: h.at)
+            hitByCollapse(m, h.dmg, from: h.at, by: breaker)
         }
     }
 
-    /// Hurt by what fell, with no one to thank for it.
-    private func hurtByCollapse(_ v: Soldier, _ dmg: Float, from p: float3) {
+    /// On the host: a building comes down on mech `m`: `dmg` to it, unless one did in the last `collapseGrace` seconds.
+    func hitByCollapse(_ m: Mech, _ dmg: Float, from p: float3, by breaker: Soldier?) {
+        guard role != .client, dmg > 0, m.health > 0, abs(time - m.collapseHitAt) >= Game.collapseGrace else { return }
+        m.collapseHitAt = time
+        let enemy = breaker.map { $0.squad != m.squad } ?? false
+        damageMech(m, dmg, by: enemy ? breaker : nil, at: p)
+    }
+
+    /// On the host: a building comes down on `v`: `dmg` to them (their shield first), unless one did in the last
+    /// `collapseGrace` seconds. Credited to whoever brought it down, if that is someone on another side.
+    func hitByCollapse(_ v: Soldier, _ dmg: Float, from p: float3, by breaker: Soldier?) {
+        guard role != .client, dmg > 0, v.alive, abs(time - v.collapseHitAt) >= Game.collapseGrace else { return }
+        v.collapseHitAt = time
         v.lastHitFrom = p
         v.hurtFlash = 1
         onNetEvent?(.hurt(victim: UInt8(clamping: v.id), from: p))
+        let enemy = breaker.flatMap { $0 !== v && isEnemy(v, $0) ? $0 : nil }
+        if let o = enemy {
+            onNetEvent?(.hitConfirm(shooter: UInt8(clamping: o.id), headshot: false))
+            if o === player {
+                hitMarker = 0.22
+                hitMarkerHead = false
+                onSound?(.hitConfirm(headshot: false))
+            }
+        }
         if v.kit.downed {
-            hurtDowned(v, dmg, by: nil, weapon: "Collapse", headshot: false)
+            hurtDowned(v, dmg, by: enemy, weapon: "Collapse", headshot: false)
             return
         }
-        v.health -= shieldAbsorb(v, dmg)
-        if v.health <= 0 { fall(v, by: nil, weapon: "Collapse", headshot: false) }
+        let left = shieldAbsorb(v, dmg)
+        enemy?.credit(damage: dmg - left + Swift.min(left, Swift.max(v.health, 0)))
+        v.health -= left
+        if let o = enemy { v.brain?.notifyHit(by: o) }
+        if v.health <= 0 { fall(v, by: enemy, weapon: "Collapse", headshot: false) }
     }
 
     /// Tells the others what of building `b` is down, and what is about to go.
@@ -459,6 +511,11 @@ extension Game {
                 && !CarIndex.isCar(city.propModels[Int(city.props[Int(p)].model)]) {
                 props.append(p)
                 for i in city.propSolids[p] ?? 0..<0 { world.removeSolidAndPieces(Int(i)) }
+            }
+            for g in s.riderShapes[id] ?? [] where g < world.props.count && world.props[g].box.min.y > -1e4 {
+                let was = world.props[g].range.map { world.prisms[$0] }
+                collapse.shapesGone.append((g, was))
+                world.moveProp(g, to: was.map { Prism(points: $0.points, y0: -1e5, y1: -1e5 + 0.01) })
             }
         }
         let gone = fresh.map { s.bounds($0) }.filter { $0.min.x <= $0.max.x }
@@ -558,7 +615,7 @@ extension Game {
             f.revision += 1
             st.fallen[b] = f
         }
-        liftOutOfRubble(heap.field)
+        liftOutOfRubble(heap.field, by: collapse.breakers[b].flatMap { soldier($0) })
         dropLoot(bd, heap.field)
         if dust { presentLanding(b, heap.field) }
         rubbleChanged?(Game.fallenBounds(bd))
@@ -574,8 +631,9 @@ extension Game {
         return best
     }
 
-    /// Whoever the rubble came down on stands on top of it.
-    private func liftOutOfRubble(_ f: HeapField) {
+    /// Whoever the rubble came down on stands on top of it; on the host, buried under it, they are hit by it
+    /// (`hitByCollapse`).
+    private func liftOutOfRubble(_ f: HeapField, by breaker: Soldier?) {
         guard !f.isEmpty else { return }
         for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard {
             let p = v.pos
@@ -585,8 +643,18 @@ extension Game {
                 if let t = Game.rubbleTop(f, at: p + float3(d.x, 0, d.y), below: p.y + 0.3), t > p.y + 0.02 { top = Swift.max(top ?? t, t) }
             }
             guard let t = top else { continue }
+            let buried = t - p.y
             v.pos.y = t + 0.02
             v.vel.y = Swift.max(v.vel.y, 0)
+            if buried > 0.4 { hitByCollapse(v, Game.collapseHit, from: p + float3(0, buried, 0), by: breaker) }
+        }
+        // A mech it lands round stands on it too, hit by it.
+        for m in mechs where m.landed && m.health > 0 && Game.near(f.bounds, m.pos, 1) {
+            guard let t = Game.rubbleTop(f, at: m.pos, below: m.pos.y + 0.5), t > m.pos.y + 0.02 else { continue }
+            let buried = t - m.pos.y
+            m.pos.y = t + 0.02
+            m.vel.y = Swift.max(m.vel.y, 0)
+            if buried > 0.4 { hitByCollapse(m, Game.collapseHit, from: m.pos, by: breaker) }
         }
     }
 
@@ -727,7 +795,9 @@ extension Game {
         var longest: Float = 0.35
         var volume: Float = 0
         var center = float3.zero, weight: Float = 0
-        let perPart = Swift.max(3, Swift.min(36, 800 / fresh.count))
+        // A tower's sections are big: more pieces between them, and more pieces in all.
+        let tower = bd.tower
+        let perPart = Swift.max(3, Swift.min(36, (tower ? 1300 : 800) / fresh.count))
         let hub = float2((bd.x0 + bd.x1) * 0.5, (bd.z0 + bd.z1) * 0.5)
         for id in fresh {
             let p = s.info(id), r = s.bounds(id)
@@ -805,12 +875,13 @@ extension Game {
             let dust = Game.dustColor(s.material(id))
             let low = r.min.y - floor < 1.5
             let puffs = low ? Swift.min(10, 2 + Int(vol * 1.2)) : (rng.chance(0.35) ? 1 : 0)
+            let big: Float = tower ? 3 : 1
             for _ in 0..<puffs {
                 let at = float3(rng.range(r.min.x, r.max.x), low ? rng.range(r.min.y, Swift.min(r.max.y, r.min.y + 2)) : r.min.y, rng.range(r.min.z, r.max.z))
                 let a = low ? rng.range(0.14, 0.3) : rng.range(0.06, 0.12)
-                let life = rng.range(2.5, 4.5)
-                effects.add(Effects.Particle(pos: at, vel: float3(rng.range(-1.2, 1.2), rng.range(-1.5, 0.6), rng.range(-1.2, 1.2)),
-                                             life: life, maxLife: 4.5, size: rng.range(0.7, 1.4), growth: 1.4,
+                let life = rng.range(2.5, 4.5) * (tower ? 1.8 : 1)
+                effects.add(Effects.Particle(pos: at, vel: float3(rng.range(-1.2, 1.2), rng.range(-1.5, 0.6), rng.range(-1.2, 1.2)) * big,
+                                             life: life, maxLife: 4.5 * (tower ? 1.8 : 1), size: rng.range(0.7, 1.4) * big, growth: 1.4,
                                              color: float4(dust.x * a, dust.y * a, dust.z * a, a), gravity: 0.25, drag: 1.4,
                                              floor: world.groundHeight(at: at, radius: 0) + 0.1))
             }
@@ -824,7 +895,9 @@ extension Game {
         let c = center / weight
         let size = saturate(volume / 30)
         onSound?(.buildingCollapse(c, size: size))
-        if let me = player, me.alive { shake = Swift.max(shake, (0.25 + 0.55 * size) * saturate(1 - length(me.pos - c) / 50)) }
+        // Felt further off the more comes down: a tower going shakes the ground a long way round.
+        let felt = Swift.min(400, 50 + volume * 0.05)
+        if let me = player, me.alive { shake = Swift.max(shake, (0.25 + 0.55 * size) * saturate(1 - length(me.pos - c) / felt)) }
         return longest
     }
 
@@ -843,16 +916,18 @@ extension Game {
         }
         guard !cells.isEmpty else { return }
         let mid = float3((bd.x0 + bd.x1) * 0.5, 0, (bd.z0 + bd.z1) * 0.5)
-        let count = Swift.min(220, 40 + cells.count / 6)
+        // A tower's is a cloud rolling out down the streets and rising over the roofs round it.
+        let big: Float = 1 + 2.5 * saturate(Float(cells.count - 4000) / 30000)
+        let count = Swift.min(bd.tower ? 420 : 220, 40 + cells.count / 6)
         for _ in 0..<count {
             let cell = cells[rng.int(cells.count)]
             var away = float3(cell.p.x - mid.x, 0, cell.p.z - mid.z)
             away = length(away) > 0.1 ? normalize(away) : float3(1, 0, 0)
             let a = rng.range(0.16, 0.34)
-            let life = rng.range(3, 6)
+            let life = rng.range(3, 6) * (1 + (big - 1) * 0.6)
             effects.add(Effects.Particle(pos: cell.p + float3(rng.range(-0.25, 0.25), rng.range(0.1, 0.6), rng.range(-0.25, 0.25)),
-                                         vel: away * rng.range(1.5, 6) + float3(rng.range(-1, 1), rng.range(0.4, 2.2), rng.range(-1, 1)),
-                                         life: life, maxLife: 6, size: rng.range(0.9, 1.9), growth: 1.5,
+                                         vel: away * rng.range(1.5, 6) * big + float3(rng.range(-1, 1), rng.range(0.4, 2.2) * big, rng.range(-1, 1)),
+                                         life: life, maxLife: 6 * (1 + (big - 1) * 0.6), size: rng.range(0.9, 1.9) * big, growth: 1.5,
                                          color: float4(dust.x * a, dust.y * a, dust.z * a, a), gravity: -0.08, drag: 1.6,
                                          floor: cell.p.y - cell.h + 0.1))
         }

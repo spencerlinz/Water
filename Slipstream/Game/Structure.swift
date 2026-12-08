@@ -43,7 +43,8 @@ struct PartInfo {
     var kind: PartKind
     /// The storey it is on (a slab: the one under it; a roof: the number of storeys).
     var storey: UInt8
-    /// The outside wall it is in (`Side` order: north, south, west, east), 4 for an inside wall, 255 for none.
+    /// The outside wall it is in (`Side` order: north, south, west, east), 4 for an inside wall; for a flight of stairs
+    /// 5 if it climbs along the building (x or z, whichever the building is longer along) and 6 if back; 255 for none.
     var side: UInt8
 }
 
@@ -171,6 +172,13 @@ final class CityStructure {
     private(set) var material: [CityMat]
     /// The city's props that go with a part: furniture on a floor, a sign or a lamp on a wall.
     private(set) var riderProps: [UInt32: [Int32]] = [:]
+    /// For `--float-test` (set before the map is made): how each thing up in or by a building came to go with what it
+    /// goes with (`attachByContact`), by its kind (box, beam, facade piece, trim, prop) and place: 1 a facade's piece
+    /// on its own wall, 2 stood on a part, 3 stood on what is on the ground, 4 hung on a part, 5 with what it stands on
+    /// or hangs from, 6 failing that the part it touches or was given, 7 with what that goes with; and, over 8 bits,
+    /// how many loose things it stood on.
+    static var keepAttachReasons = false
+    private(set) var attachReasons: [Int64: UInt16] = [:]
     /// The landmarks' shapes for collision (`World.props`: a dome up on a building) that go with a part, by the part.
     private(set) var riderShapes: [UInt32: [Int]] = [:]
     /// The face each section of a tower was cut from (`StructureRecorder.frames`).
@@ -241,8 +249,10 @@ final class CityStructure {
         self.material = material
         let cell = CityStructure.gridCell
         for (i, b) in buildings.enumerated() where b.bounds.min.x <= b.bounds.max.x {
-            for z in Int32((b.z0 - 1) / cell - 1)...Int32((b.z1 + 1) / cell + 1) {
-                for x in Int32((b.x0 - 1) / cell - 1)...Int32((b.x1 + 1) / cell + 1) { grid[SIMD2(x, z), default: []].append(Int32(i)) }
+            // (A square either side of it: whatever is within sixteen metres of it finds it. Rounded down, west and
+            // south of the middle of the map too.)
+            for z in Int32(((b.z0 - 1) / cell).rounded(.down)) - 1...Int32(((b.z1 + 1) / cell).rounded(.down)) + 1 {
+                for x in Int32(((b.x0 - 1) / cell).rounded(.down)) - 1...Int32(((b.x1 + 1) / cell).rounded(.down)) + 1 { grid[SIMD2(x, z), default: []].append(Int32(i)) }
             }
         }
         assignRiders(city)
@@ -462,11 +472,13 @@ final class CityStructure {
         print("structure: \(pieces) of \(set.pieces.count) facade pieces and \(boxes) of \(set.boxes.count) trim blocks go with a part of a wall")
     }
 
-    /// Whatever is up off the ground in, on or by a building goes with the part of it that it is fixed to: the part it
-    /// touches, or the one that what it hangs from touches (a gutter at the eaves, an awning, a billboard and its legs, a
-    /// water tank up on its stilts, a fire escape's ladder, a lamp hung from a ceiling). What was given a part it doesn't
-    /// touch, or none, would otherwise be left in the air once the part that held it came down (`--float-test`). Once
-    /// the facades are planned: boxes, beams and the facades' pieces and trim, the same on every Mac.
+    /// Whatever is up off the ground in, on or by a building goes by its weight: with the part it stands on, or with
+    /// what that goes with (a lamp on a desk: the floor under the desk); what stands on nothing (fixed to a wall, hung
+    /// from a ceiling) with the part it touches, or the one that what it hangs from touches (a gutter at the eaves, an
+    /// awning, a billboard and its legs, a water tank up on its stilts, a fire escape's ladder, a lamp hung from a
+    /// ceiling). What was given a part it doesn't stand on, or none, would otherwise be left in the air once the part
+    /// that held it came down (`--float-test`). Once the facades are planned: boxes, beams, props and the facades'
+    /// pieces and trim, the same on every Mac.
     private func attachByContact(_ city: CityModel) {
         let t0 = Date()
         let touch: Float = 0.1
@@ -477,32 +489,59 @@ final class CityStructure {
             var index: Int32
             var part: UInt32
         }
-        // Up off the ground (and off a building's foundation), in or by a building, up to sixty metres over its top (the
-        // Capitol's dome is twenty-four over its roof).
-        func up(_ b: AABB) -> Bool {
-            let c = (b.min + b.max) * 0.5
-            let near = buildings(under: float3(c.x, b.min.y, c.z), margin: 2, above: 60)
-            guard let low = near.map({ buildings[Int($0)].base }).min() else { return false }
-            return b.min.y > Swift.max(low, city.heightAt(c.x, c.z)) + 0.4
-        }
+        func up(_ b: AABB) -> Bool? { upByBuilding(b, city: city) }
+        // (And whatever was given a part, up or not: a counter in the street in front of a wall holds up what is on it.
+        // What is on the ground by a building, not given a part, holds up what stands on it: a bench's seat on its legs.)
         var found: [Loose] = []
-        for (i, b) in city.boxes.enumerated() where (b.part == 0 || PartID.isRider(b.part)) && up(b.aabb) {
-            found.append(Loose(box: b.aabb, kind: 0, index: Int32(i), part: PartID.id(b.part)))
+        var onGround: [AABB] = []
+        for (i, b) in city.boxes.enumerated() {
+            if PartID.isRider(b.part) {
+                found.append(Loose(box: b.aabb, kind: 0, index: Int32(i), part: PartID.id(b.part)))
+            } else if b.part == 0, let u = up(b.aabb) {
+                if u { found.append(Loose(box: b.aabb, kind: 0, index: Int32(i), part: 0)) } else { onGround.append(b.aabb) }
+            }
         }
-        for (i, bm) in city.beams.enumerated() {
+        // (Not a zipline's cable: what is round it, over a hundred metres from end to end, is no shape of it. It goes
+        // with its zipline, `AustinMap`.)
+        for (i, bm) in city.beams.enumerated() where bm.walk != .cable {
             let box = AABB(min: simd_min(bm.a, bm.b) - bm.radius, max: simd_max(bm.a, bm.b) + bm.radius)
-            if up(box) { found.append(Loose(box: box, kind: 1, index: Int32(i), part: PartID.id(bm.part))) }
+            if bm.part != 0 {
+                found.append(Loose(box: box, kind: 1, index: Int32(i), part: PartID.id(bm.part)))
+            } else if let u = up(box) {
+                if u { found.append(Loose(box: box, kind: 1, index: Int32(i), part: 0)) } else { onGround.append(box) }
+            }
         }
         if let set {
             for (i, p) in set.pieces.enumerated() {
-                if let box = FacadeShapes.placed(p), up(box) { found.append(Loose(box: box, kind: 2, index: Int32(i), part: p.part)) }
+                if let box = FacadeShapes.placed(p), up(box) == true { found.append(Loose(box: box, kind: 2, index: Int32(i), part: p.part)) }
             }
             for (i, b) in set.boxes.enumerated() {
                 let box = AABB(min: b.min, max: b.max)
-                if up(box) { found.append(Loose(box: box, kind: 3, index: Int32(i), part: b.part)) }
+                if up(box) == true { found.append(Loose(box: box, kind: 3, index: Int32(i), part: b.part)) }
+            }
+        }
+        // The props up off the ground, as drawn, with the part they were given by where they are (`assignRiders`).
+        var propOwner: [Int32: UInt32] = [:]
+        for (id, ps) in riderProps { for q in ps { propOwner[q] = id } }
+        // (Each model's shape fitted once, all at the same time, as for collision.)
+        let names = Array(Set(city.props.map { city.propModels[Int($0.model)] })).sorted()
+        DispatchQueue.concurrentPerform(iterations: names.count) { k in _ = CityModel.localShape(names[k]) }
+        for i in city.props.indices {
+            var box: AABB?
+            if let u = city.uprightProp(i), let f = u.first {
+                box = u.dropFirst().reduce(f.bounds) { AABB(min: simd_min($0.min, $1.bounds.min), max: simd_max($0.max, $1.bounds.max)) }
+            } else if let d = city.drawnProp(i) {
+                box = d.bounds
+            }
+            guard let box else { continue }
+            if let owner = propOwner[Int32(i)] {
+                found.append(Loose(box: box, kind: 4, index: Int32(i), part: owner))
+            } else if let u = up(box) {
+                if u { found.append(Loose(box: box, kind: 4, index: Int32(i), part: 0)) } else { onGround.append(box) }
             }
         }
         let loose = found
+        let tFound = Date()
         let cell: Float = 4
         @inline(__always) func key(_ x: Float, _ z: Float) -> SIMD2<Int32> { SIMD2(Int32((x / cell).rounded(.down)), Int32((z / cell).rounded(.down))) }
         func cells(_ b: AABB, _ body: (SIMD2<Int32>) -> Void) {
@@ -513,74 +552,167 @@ final class CityStructure {
             a.min.x <= b.max.x + touch && b.min.x <= a.max.x + touch && a.min.y <= b.max.y + touch && b.min.y <= a.max.y + touch
                 && a.min.z <= b.max.z + touch && b.min.z <= a.max.z + touch
         }
-        // The parts' own boxes, by four-metre squares.
+        // Standing on it: its foot on the top of the other (or sunk a little into it: a shrub in a planter), across
+        // from it.
+        @inline(__always) func rests(_ a: AABB, on b: AABB) -> Bool {
+            abs(b.max.y - a.min.y) <= touch * 1.5 && a.min.x < b.max.x - 0.02 && b.min.x < a.max.x - 0.02 && a.min.z < b.max.z - 0.02 && b.min.z < a.max.z - 0.02
+        }
+        // The parts' own boxes, by four-metre squares (not the outside as seen from afar, which goes with the foundation
+        // and takes in everything in the building).
         var ownGrid: [SIMD2<Int32>: [Int32]] = [:]
-        for (i, b) in city.boxes.enumerated() where b.part != 0 && !PartID.isRider(b.part) { cells(b.aabb) { ownGrid[$0, default: []].append(Int32(i)) } }
+        for (i, b) in city.boxes.enumerated() where b.part != 0 && !PartID.isRider(b.part) && b.flags & CityBox.shell == 0 {
+            cells(b.aabb) { ownGrid[$0, default: []].append(Int32(i)) }
+        }
         let own = ownGrid
-        // What each touches of a part: its own part if it does, then one it stands on, then any (the first by id).
-        var anchor = [UInt32](repeating: 0, count: loose.count)
+        // Of the parts each touches: the one it stands on, and the one it touches otherwise (its own part first, then
+        // the first by id).
+        var onPart = [UInt32](repeating: 0, count: loose.count)
+        var byPart = [UInt32](repeating: 0, count: loose.count)
         let cityBoxes = city.boxes
-        anchor.withUnsafeMutableBufferPointer { out in
-            DispatchQueue.concurrentPerform(iterations: (loose.count + 1023) / 1024) { c in
-                for k in (c * 1024)..<Swift.min(loose.count, (c + 1) * 1024) {
-                    let a = loose[k].box
-                    var best: (rank: Int, id: UInt32)?
-                    cells(a) { sq in
-                        for j in own[sq] ?? [] {
-                            let b = cityBoxes[Int(j)]
-                            guard touching(a, b.aabb) else { continue }
-                            let id = PartID.id(b.part)
-                            let rests = abs(b.max.y - a.min.y) <= touch && a.min.x < b.max.x && b.min.x < a.max.x && a.min.z < b.max.z && b.min.z < a.max.z
-                            let rank = id == loose[k].part ? 0 : rests ? 1 : 2
-                            if best == nil || rank < best!.rank || (rank == best!.rank && id < best!.id) { best = (rank, id) }
+        onPart.withUnsafeMutableBufferPointer { on in
+            byPart.withUnsafeMutableBufferPointer { by in
+                DispatchQueue.concurrentPerform(iterations: (loose.count + 1023) / 1024) { c in
+                    for k in (c * 1024)..<Swift.min(loose.count, (c + 1) * 1024) {
+                        let a = loose[k].box, mine = loose[k].part
+                        var bestOn: (Int, UInt32)?, bestBy: (Int, UInt32)?
+                        cells(a) { sq in
+                            for j in own[sq] ?? [] {
+                                let b = cityBoxes[Int(j)]
+                                guard touching(a, b.aabb) else { continue }
+                                let id = PartID.id(b.part)
+                                let rank = (id == mine ? 0 : 1, id)
+                                if rests(a, on: b.aabb) {
+                                    if bestOn == nil || rank < bestOn! { bestOn = rank }
+                                } else if bestBy == nil || rank < bestBy! { bestBy = rank }
+                            }
                         }
+                        on[k] = bestOn?.1 ?? 0
+                        by[k] = bestBy?.1 ?? 0
                     }
-                    out[k] = best?.id ?? 0
                 }
             }
         }
+        // Each goes with what holds it up. A piece of a facade, with the wall it is fixed to while it touches it; anything
+        // else, with the part it stands on.
+        var anchor = [UInt32](repeating: 0, count: loose.count)
+        var why = [UInt16](repeating: 0, count: loose.count)
+        for k in loose.indices {
+            let l = loose[k]
+            if (l.kind == 2 || l.kind == 3) && l.part != 0 && (onPart[k] == l.part || byPart[k] == l.part) {
+                anchor[k] = l.part
+                why[k] = 1
+            } else if onPart[k] != 0 {
+                anchor[k] = onPart[k]
+                why[k] = 2
+            }
+        }
         let direct = anchor.reduce(0) { $0 + ($1 != 0 ? 1 : 0) }
-        // What touches none goes with what it hangs from, a step at a time out from those that do.
+        let tParts = Date()
+        // The rest: what stands on other loose things goes with what they go with (a lamp on a desk: the floor the desk
+        // is on); what stands on nothing (fixed to a wall, hung from a ceiling), with the part it touches, or failing that
+        // what it hangs from; a step at a time out from those that are settled.
         var looseGrid: [SIMD2<Int32>: [Int32]] = [:]
         for (k, l) in loose.enumerated() { cells(l.box) { looseGrid[$0, default: []].append(Int32(k)) } }
         let byCell = looseGrid
         let waiting = loose.indices.filter { anchor[$0] == 0 }
+        var groundGrid: [SIMD2<Int32>: [Int32]] = [:]
+        for (j, g) in onGround.enumerated() { cells(g) { groundGrid[$0, default: []].append(Int32(j)) } }
+        let groundCells = groundGrid, groundBoxes = onGround
+        var under = [[Int32]](repeating: [], count: waiting.count)
         var near = [[Int32]](repeating: [], count: waiting.count)
-        near.withUnsafeMutableBufferPointer { out in
-            DispatchQueue.concurrentPerform(iterations: (waiting.count + 1023) / 1024) { c in
-                for n in (c * 1024)..<Swift.min(waiting.count, (c + 1) * 1024) {
-                    let k = waiting[n], a = loose[k].box
-                    var hits = Set<Int32>()
-                    cells(a) { sq in
-                        for j in byCell[sq] ?? [] where Int(j) != k && touching(a, loose[Int(j)].box) { hits.insert(j) }
+        var standsOnGround = [Bool](repeating: false, count: waiting.count)
+        under.withUnsafeMutableBufferPointer { un in
+            near.withUnsafeMutableBufferPointer { ne in
+                standsOnGround.withUnsafeMutableBufferPointer { sg in
+                    DispatchQueue.concurrentPerform(iterations: (waiting.count + 1023) / 1024) { c in
+                        for n in (c * 1024)..<Swift.min(waiting.count, (c + 1) * 1024) {
+                            let k = waiting[n], a = loose[k].box
+                            var hits = Set<Int32>()
+                            var grounded = false
+                            cells(a) { sq in
+                                for j in byCell[sq] ?? [] where Int(j) != k && touching(a, loose[Int(j)].box) { hits.insert(j) }
+                                if !grounded { grounded = (groundCells[sq] ?? []).contains { touching(a, groundBoxes[Int($0)]) && rests(a, on: groundBoxes[Int($0)]) } }
+                            }
+                            let sorted = hits.sorted()
+                            ne[n] = sorted
+                            un[n] = sorted.filter { rests(a, on: loose[Int($0)].box) }
+                            sg[n] = grounded
+                        }
                     }
-                    out[n] = hits.sorted()
                 }
             }
         }
-        var steps = 0
-        while true {
-            var given: [(Int, UInt32)] = []
-            for (n, k) in waiting.enumerated() where anchor[k] == 0 {
-                if let j = near[n].first(where: { anchor[Int($0)] != 0 }) { given.append((k, anchor[Int(j)])) }
+        let tLoose = Date()
+        // Standing on what is on the ground: it stays (and so does what stands on it). Hung on a part: settled now.
+        let ground = UInt32.max
+        for (n, k) in waiting.enumerated() {
+            why[k] = UInt16(Swift.min(under[n].count, 255)) << 8
+            if standsOnGround[n] {
+                anchor[k] = ground
+                why[k] |= 3
             }
-            if given.isEmpty { break }
-            for (k, a) in given { anchor[k] = a }
-            steps += 1
         }
-        var changed = 0
-        for (k, l) in loose.enumerated() where anchor[k] != 0 && anchor[k] != l.part {
-            changed += 1
-            switch l.kind {
-            case 0: city.boxes[Int(l.index)].part = anchor[k] | PartID.rider
-            case 1: city.beams[Int(l.index)].part = anchor[k] | PartID.rider
-            case 2: set?.pieces[Int(l.index)].part = anchor[k]
-            default: set?.boxes[Int(l.index)].part = anchor[k]
+        for (n, k) in waiting.enumerated() where anchor[k] == 0 && under[n].isEmpty && byPart[k] != 0 {
+            anchor[k] = byPart[k]
+            why[k] |= 4
+        }
+        var steps = 0
+        func spread(_ code: UInt16) {
+            while true {
+                var given: [(Int, UInt32)] = []
+                for (n, k) in waiting.enumerated() where anchor[k] == 0 {
+                    let from = under[n].isEmpty ? near[n] : under[n]
+                    if let j = from.first(where: { anchor[Int($0)] != 0 }) { given.append((k, anchor[Int(j)])) }
+                }
+                if given.isEmpty { break }
+                for (k, a) in given {
+                    anchor[k] = a
+                    why[k] |= code
+                }
+                steps += 1
             }
+        }
+        spread(5)
+        // Left: what goes with nothing that holds it. The part it touches, or the one it was given, from those that
+        // stand on no loose thing up (and what stands on them, with them), then any others.
+        for (n, k) in waiting.enumerated() where anchor[k] == 0 && under[n].isEmpty {
+            anchor[k] = byPart[k] != 0 ? byPart[k] : loose[k].part
+            if anchor[k] != 0 { why[k] |= 6 }
+        }
+        spread(7)
+        for k in waiting where anchor[k] == 0 {
+            anchor[k] = byPart[k] != 0 ? byPart[k] : loose[k].part
+            if anchor[k] != 0 { why[k] |= 6 }
+        }
+        spread(7)
+        var changed = 0
+        var propMoved: [Int32: UInt32] = [:]
+        var stays = 0
+        for (k, l) in loose.enumerated() where anchor[k] != 0 && anchor[k] != l.part && !(anchor[k] == ground && l.part == 0) {
+            changed += 1
+            let a = anchor[k] == ground ? 0 : anchor[k]
+            if a == 0 { stays += 1 }
+            switch l.kind {
+            case 0: city.boxes[Int(l.index)].part = a == 0 ? 0 : a | PartID.rider
+            case 1: city.beams[Int(l.index)].part = a == 0 ? 0 : a | PartID.rider
+            case 2: set?.pieces[Int(l.index)].part = a
+            case 3: set?.boxes[Int(l.index)].part = a
+            default: propMoved[l.index] = a
+            }
+        }
+        if CityStructure.keepAttachReasons {
+            for (k, l) in loose.enumerated() { attachReasons[Int64(l.kind) << 32 | Int64(l.index)] = why[k] }
+        }
+        if !propMoved.isEmpty {
+            for (id, ps) in riderProps {
+                let kept = ps.filter { propMoved[$0] == nil }
+                riderProps[id] = kept.isEmpty ? nil : kept
+            }
+            for (q, a) in propMoved.sorted(by: { $0.key < $1.key }) where a != 0 { riderProps[a, default: []].append(q) }
         }
         let held = anchor.reduce(0) { $0 + ($1 != 0 ? 1 : 0) }
-        print(String(format: "structure: of %d things up in or on buildings, %d touch a part and %d hang from what does (%d steps out); %d given another part, in %.2f s",
-                     loose.count, direct, held - direct, steps, changed, Date().timeIntervalSince(t0)))
+        print(String(format: "structure: of %d things up in or on buildings, %d touch a part and %d hang from what does (%d steps out); %d given another part (%d none: they stand on what is on the ground), in %.2f s (found %.2f, parts %.2f, loose %.2f)",
+                     loose.count, direct, held - direct, steps, changed, stays, Date().timeIntervalSince(t0), tFound.timeIntervalSince(t0), tParts.timeIntervalSince(tFound), tLoose.timeIntervalSince(tParts)))
     }
 
     /// The buildings whose footprint, grown by `margin`, takes in `p` across, from just under their foundation to
@@ -594,6 +726,42 @@ final class CityStructure {
                 && p.y >= b.base - 0.6 && p.y <= b.bounds.max.y + above { out.append(i) }
         }
         return out
+    }
+
+    /// By a building (within twelve metres of it across, as far as an awning or a walkway reaches out; from a little
+    /// under its foundation, a street below it on a slope, to sixty metres over its top, the Capitol's dome being
+    /// twenty-four over its roof), and if so whether up off the ground (or off the building's foundation, whichever is
+    /// lower): what may go with a part of a building, and what is on the ground there (`attachByContact`). Nil when by
+    /// no building.
+    func upByBuilding(_ b: AABB, city: CityModel) -> Bool? {
+        let c = (b.min + b.max) * 0.5
+        let cell = CityStructure.gridCell
+        var low: Float?
+        for i in grid[SIMD2(Int32((c.x / cell).rounded(.down)), Int32((c.z / cell).rounded(.down)))] ?? [] {
+            let bd = buildings[Int(i)]
+            guard c.x >= bd.x0 - 12, c.x <= bd.x1 + 12, c.z >= bd.z0 - 12, c.z <= bd.z1 + 12, b.min.y >= bd.base - 8, b.min.y <= bd.bounds.max.y + 60 else { continue }
+            low = Swift.min(low ?? bd.base, bd.base)
+        }
+        guard let low else { return nil }
+        return b.min.y > Swift.min(low, city.heightAt(c.x, c.z)) + 0.4
+    }
+
+    /// The part of the highest box of a building (or what it goes with) just under `p`, up to `depth` metres down and
+    /// within `reach` across, not counting the outside as seen from afar: what something fixed there goes with (the top
+    /// of a zipline).
+    func partUnder(_ p: float3, depth: Float, reach: Float = 0.1, city: CityModel) -> UInt32? {
+        var best: (y: Float, id: UInt32)?
+        for b in buildings(under: p, margin: 2, above: 60) {
+            for (id, list) in boxes(of: b, in: city) {
+                for i in list {
+                    let q = city.boxes[Int(i)]
+                    guard q.flags & CityBox.shell == 0, q.max.y <= p.y + reach, q.max.y >= p.y - depth, q.min.x <= p.x + reach, q.max.x >= p.x - reach,
+                          q.min.z <= p.z + reach, q.max.z >= p.z - reach else { continue }
+                    if best == nil || q.max.y > best!.y || (q.max.y == best!.y && id < best!.id) { best = (q.max.y, id) }
+                }
+            }
+        }
+        return best?.id
     }
 
     /// Each of the map's landmarks' shapes for collision (`World.props`, from `start` on) up on a building goes with the
@@ -759,7 +927,9 @@ struct SupportGraph {
                 // of them, or on what is under it tied into one of them; on the ground floor, a sill standing on the
                 // floor needs only one. A pier or an inside wall stands on the ground floor, or on what is under it; over
                 // a gap, the two beside it bridge it (an arch), but not two gaps in a row.
-                if p.storey == 0 && p.kind != .spandrel {
+                // (Standing on the ground floor: not over a doorway in an inside wall, which is held by the wall either
+                // side of it.)
+                if p.storey == 0 && p.kind != .spandrel && P.min.y <= b.base + 0.1 {
                     grounded[k] = true
                     continue
                 }
@@ -808,17 +978,30 @@ struct SupportGraph {
                 if !mid.isEmpty && !b1.isEmpty { ways[k].append([mid, b1]) }
                 if !a0.isEmpty && !a1.isEmpty { ways[k].append([a0, a1]) }
             case .stair:
-                if p.storey == 0 {
-                    grounded[k] = true
-                    continue
-                }
-                var foot: [Int32] = []
+                // A flight of stairs on the floor under its first steps (the ground, for the first flight) and the floor
+                // round its top steps: with either gone it doesn't stand up on its own.
+                var foot: [Int32] = [], head: [Int32] = []
+                let lo = P.min[aAx], hi = P.max[aAx]
+                // Under or round the end it starts from, or the end it climbs to (either, not knowing which way it goes).
+                func atStart(_ Q: AABB) -> Bool { p.side == 5 ? Q.min[aAx] < lo + 1 : p.side == 6 ? Q.max[aAx] > hi - 1 : true }
+                func atTop(_ Q: AABB) -> Bool { p.side == 5 ? Q.max[aAx] > hi - 1 : p.side == 6 ? Q.min[aAx] < lo + 1 : true }
                 for j in 0..<n where j != k && real[j] {
                     let q = info[j], Q = box[j]
-                    if q.kind == .slab && Int(q.storey) == Int(p.storey) - 1 && overlapXZ(P, Q, 0.05)
-                        && Q.max.y >= P.min.y - 0.15 && Q.max.y <= P.min.y + 0.35 { foot.append(Int32(j)) }
+                    guard q.kind == .slab else { continue }
+                    if Int(q.storey) == Int(p.storey) - 1 && overlapXZ(P, Q, 0.05) && Q.max.y >= P.min.y - 0.15 && Q.max.y <= P.min.y + 0.35 && atStart(Q) {
+                        foot.append(Int32(j))
+                    }
+                    // (The floor at the top has the stairwell cut out of it: round the flight, not over it.)
+                    let ox = Swift.min(P.max.x, Q.max.x) - Swift.max(P.min.x, Q.min.x), oz = Swift.min(P.max.z, Q.max.z) - Swift.max(P.min.z, Q.min.z)
+                    if q.storey == p.storey && abs(Q.max.y - P.max.y) <= 0.1 && ox > -0.05 && oz > -0.05 && Swift.max(ox, oz) > 0.05 && atTop(Q) {
+                        head.append(Int32(j))
+                    }
                 }
-                if !foot.isEmpty { ways[k].append([foot]) }
+                if p.storey == 0 {
+                    if head.isEmpty { grounded[k] = true } else { ways[k].append([head]) }
+                } else if !foot.isEmpty {
+                    ways[k].append(head.isEmpty ? [foot] : [foot, head])
+                }
             case .roof:
                 var e0: [Int32] = [], e1: [Int32] = [], low: [Int32] = [], high: [Int32] = []
                 for j in 0..<n where j != k && real[j] {
@@ -863,9 +1046,19 @@ struct SupportGraph {
                 if !z0.isEmpty && !z1.isEmpty { ways[k].append([z0, z1]) }
             }
         }
-        // Whatever the rules find nothing under with the building whole stands as if on the ground.
+        // Whatever the rules find nothing under with the building whole is held up by the parts it touches, while any of
+        // them stands (a roof on a wall the rules don't know); one that touches none, or that is held by nothing even
+        // so, stands as if on the ground.
         var orphans: [UInt32] = []
-        let up = SupportGraph.fixpoint(grounded: grounded, ways: ways, isDown: real.map { !$0 })
+        var up = SupportGraph.fixpoint(grounded: grounded, ways: ways, isDown: real.map { !$0 })
+        let lost = (0..<n).filter { real[$0] && !up[$0] }
+        if !lost.isEmpty {
+            for k in lost {
+                let by = (0..<n).filter { $0 != k && real[$0] && touching(box[k], box[$0], 0.06) }.map { Int32($0) }
+                if !by.isEmpty { ways[k].append([by]) }
+            }
+            up = SupportGraph.fixpoint(grounded: grounded, ways: ways, isDown: real.map { !$0 })
+        }
         for k in 0..<n where real[k] && !up[k] {
             grounded[k] = true
             orphans.append(first + UInt32(k))

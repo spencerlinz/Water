@@ -154,7 +154,7 @@ extension Game {
     @discardableResult
     func wreckCar(_ prop: Int32) -> float3? {
         guard let city = map.city, prop >= 0, Int(prop) < city.props.count, let car = city.cars.car(prop: prop),
-              world.damage.current.wrecks[prop] == nil else { return nil }
+              world.damage.current.wrecks[prop] == nil, !world.damage.current.gone.contains(prop) else { return nil }
         let p = city.props[Int(prop)]
         let base = p.position.y
         let f = Game.wreckFlatten

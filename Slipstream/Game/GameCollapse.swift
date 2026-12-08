@@ -507,8 +507,10 @@ extension Game {
         var props: [Int32] = []
         for id in fresh {
             for i in city.partSolids[id] ?? [] { world.removeSolidAndPieces(Int(i)) }
+            // (A car parked in front of a wall stays where it is when the wall comes down; one up on a floor of a car
+            // park goes with the floor.)
             for p in s.riderProps[id] ?? [] where !before.gone.contains(p) && Int(p) < city.props.count
-                && !CarIndex.isCar(city.propModels[Int(city.props[Int(p)].model)]) {
+                && (!CarIndex.isCar(city.propModels[Int(city.props[Int(p)].model)]) || !s.info(id).kind.isWall) {
                 props.append(p)
                 for i in city.propSolids[p] ?? 0..<0 { world.removeSolidAndPieces(Int(i)) }
             }

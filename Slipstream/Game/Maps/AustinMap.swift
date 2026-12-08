@@ -1628,10 +1628,14 @@ final class AustinGenerator {
         let shapesFrom = map.world.props.count
         for p in landmarkPrisms { map.world.addProp([p]) }
         c.structure?.attachShapes(map.world, from: shapesFrom, city: c)
-        // A zipline from a roof goes when that roof comes down (`Structure.swift`).
+        // A zipline from a roof goes when that roof comes down (`Structure.swift`), one fixed up over a roof or a ledge
+        // (the Capitol's, by its dome) with what is under it; and its cable with it.
         map.world.ziplines = ziplines.map { z in
             var z = z
-            z.part = c.structure?.roofBay(at: z.a.y >= z.b.y ? z.a : z.b) ?? 0
+            let top = z.a.y >= z.b.y ? z.a : z.b
+            let cable = c.beams.firstIndex { $0.walk == .cable && (($0.a == z.a && $0.b == z.b) || ($0.a == z.b && $0.b == z.a)) }
+            z.part = c.structure?.roofBay(at: top) ?? c.structure?.partUnder(top, depth: 7, city: c) ?? cable.map { PartID.id(c.beams[$0].part) } ?? 0
+            if z.part != 0, let i = cable { c.beams[i].part = z.part | PartID.rider }
             return z
         }
         map.world.jumpTowers = jumpTowers

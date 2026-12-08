@@ -690,6 +690,62 @@ enum CollapseTest {
                     check("a place at the foot of the rubble, higher than a step just ahead", false)
                 }
             }
+            // A mech walks up the heap from the street on top of it, its feet on the rubble all the way, not wading
+            // into it.
+            if let fl = f?.field {
+                let c = float3((bd.x0 + bd.x1) * 0.5, bd.base, (bd.z0 + bd.z1) * 0.5)
+                var start: (p: float3, o: float3)?
+                for side in UInt8(0)..<4 where side != mechAt?.side {
+                    guard let face = FacadeFace(rawValue: side) else { continue }
+                    let o = face.out
+                    let half = abs(o.x) > 0.5 ? (bd.x1 - bd.x0) * 0.5 : (bd.z1 - bd.z0) * 0.5
+                    var out = half + 2
+                    while out < half + 90, Game.rubbleTop(fl, at: c + o * out, below: bd.base + 80) != nil { out += 1 }
+                    let at = c + o * (out + 8)
+                    let g = game.mechGround(float3(at.x, bd.base + 3, at.z))
+                    if abs(g - bd.base) < 1.5, !game.mechBlocked(float3(at.x, g, at.z), Mech.Kind.anvil.spec) {
+                        start = (float3(at.x, g, at.z), o)
+                        break
+                    }
+                }
+                if let st = start {
+                    if let sm = me.mechID.flatMap({ id in game.mechs.first { $0.id == id } }) { game.leaveMech(me, sm, ejected: false) }
+                    game.mechSerial += 1
+                    let walker = Mech(id: game.mechSerial, owner: me.id, squad: me.squad, at: me.pos, yaw: atan2(st.o.x, st.o.z), kind: .anvil)
+                    walker.features = .all
+                    walker.dropT = 0
+                    walker.health = walker.spec.maxHealth
+                    game.mechs.append(walker)
+                    put(me, me.pos)
+                    game.boardMech(me, walker)
+                    step(walker.spec.embarkTime + 0.2)
+                    walker.pos = st.p
+                    walker.vel = .zero
+                    walker.yaw = atan2(st.o.x, st.o.z)
+                    walker.legYaw = walker.yaw
+                    var walk = UserCmd(yaw: walker.yaw, pitch: 0)
+                    walk.forward = 1
+                    var deepest: Float = 0, highest: Float = 0, onHeap = 0
+                    for _ in 0..<Int(14 / dt) {
+                        tick(walk)
+                        let top = Game.rubbleTop(fl, at: walker.pos, below: walker.pos.y + Mech.height)
+                        if let t = top, t > bd.base + 0.3 {
+                            onHeap += 1
+                            deepest = Swift.max(deepest, t - walker.pos.y)
+                        }
+                        highest = Swift.max(highest, walker.pos.y - bd.base)
+                        if length(flat(walker.pos - c)) < 12 { break }
+                    }
+                    let went = length(flat(walker.pos - st.p))
+                    check("a mech walks up onto the rubble, on top of it, not into it",
+                          onHeap > 30 && deepest < 0.6 && highest > 5 && went > 20,
+                          String(format: "%.0f m walked, up to %.1f m up, at most %.2f m into it", went, highest, deepest))
+                    game.leaveMech(me, walker, ejected: false)
+                    game.mechs.removeAll { $0 === walker }
+                } else {
+                    check("open street for a mech beside the heap", false)
+                }
+            }
             game.mechs.removeAll { $0 === anvil }
             game.resetDestruction()
             // Mech rockets at its foot, one section after another: what it takes to bring a tower down.

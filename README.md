@@ -384,14 +384,19 @@ and every bullet hole is as wide as its round (`WeaponDef.round`). `--barrel-sho
 Every building with insides on Austin, Austin Compact and Hill Country is made of parts (`Game/Structure.swift`): its
 foundation; each stretch of outside wall between windows (a pier, the building's columns) and what is over and under
 each window (a spandrel); floor and roof slabs in bays a few metres long; each flight of stairs; the inside walls; the
-gable roof in sections; the units on a flat roof. Whatever else is up off the ground goes with the part it touches, or
-with the part that what it hangs from touches: the furniture with the floor it stands on, a lamp with the ceiling, a
-gutter with the eaves, an awning, a billboard on its legs, a water tank on its stilts, the Capitol's dome (and its
-collision) with the roof under it. Nothing is left in the air (`--float-test`). Each part knows what it rests on, worked out from where its boxes are, the same on
-every Mac: a wall on the wall under it, or bridged by the two beside it over a gap; a slab on the walls along both its
-long sides (or one of them and the wall down its middle), or bridged by the bays either side; a flight of stairs on the
-floor at its foot; a roof on the top walls along both eaves. What stands is what can be reached from the ground that
-way.
+gable roof in sections; the units on a flat roof. Whatever else is up off the ground in or by a building (furniture,
+fittings, props, the facades' dressing, out to an awning twelve metres off) goes by its weight: with the part it stands
+on, or with what that stands on (a lamp on a desk, with the floor under the desk; a pot on a counter in the street in
+front of a wall, with the wall); what stands on something on the ground stays (a bench's seat on its legs); what stands
+on nothing (fixed to a wall, hung from a ceiling) with the part it touches, or with the part that what it hangs from
+touches: a lamp with the ceiling, a gutter with the eaves, an awning, a billboard on its legs, a water tank on its
+stilts, the Capitol's dome (and its collision) with the roof under it, a zipline (and its cable) with the roof or ledge
+it is fixed over. The outside as seen from afar, which takes in the whole building, holds nothing up. Nothing is left in
+the air (`--float-test`, which goes by weight too). Each part knows what it rests on, worked out from where its boxes
+are, the same on every Mac: a wall on the wall under it, or bridged by the two beside it over a gap; a slab on the walls
+along both its long sides (or one of them and the wall down its middle), or bridged by the bays either side; a flight
+of stairs on the floor at its foot and the floor round the top of it; a roof on the top walls along both eaves; a part
+those rules find nothing under on what it touches. What stands is what can be reached from the ground that way.
 
 The towers downtown are built in sections, each three storeys high and about ten metres across: each stands on the one
 under it, or is carried by those either side of it. A level of a tower with fewer than three fifths of its sections
@@ -420,6 +425,7 @@ down. Where it lands it leaves a heap of rubble (`Game/CollapseHeap.swift`): dra
 bullets, and walked up and over (no step in it taller than 0.28 m), with room to stand under any floor still over it.
 Dust rolls out from it as it lands. Whoever it lands on ends up on top of it, and loot where a floor was falls with it.
 Jump at the foot of the rubble or on its slope and you climb up onto it, as high as it is up to two metres ahead.
+A mech walks up onto rubble, however small its pieces, and over it, never into it (`Game.mechGround`).
 The bots' map of the way round is brought up to date round it (`RoyaleNav.refresh`), and the rubble is open ground to
 them.
 
@@ -427,7 +433,7 @@ Online the host decides. Each stage goes to the others as which parts of the bui
 go, a bit each (`NetEvent.buildingDown`, a few dozen bytes); someone joining part way is sent what is down with the
 loot. Every Mac makes the same change from that: the parts gone from the collision, from what bullets meet and from
 what is drawn, and the same heap. What is only seen and heard (pieces falling, dust, the crash) is each Mac's own.
-Protocol 72 (71 had the towers whole).
+Protocol 73 (72 had loose things going with the part they touched, 71 the towers whole).
 
 `--collapse-test` checks it headless and `--collapse-shots <dir>` films it (with its sound) and takes stills.
 
@@ -1015,7 +1021,7 @@ None of these opens a window.
 | `Slipstream --smoke-shots <dir>` | A smoke grenade's cloud on Timberfall at night (zombie mode, among the lodge's lamps) and by day: down the iron sights, the holographic and the digital sight with people in it and behind it (and the digital sight with nobody there); from the side as it grows, holds and thins; from its edge and from inside; the canister in it; one against a wall; one in hand. Prints each picture's foe-orange and friend-teal pixels and its time on the GPU |
 | `Slipstream --fal-shots <dir>` | The FAL from the hip, aimed, scoped, firing and reloading in first person, carried and aimed in third person, on the ground, and its scope at a buy station |
 | `Slipstream --collapse-test` | Buildings coming down on Austin (`Game/GameCollapse.swift`): a stage crossing the network as event 42 and what is down going to someone joining part way, a datagram each; a ground-floor pier whose neighbours bridge the wall over it coming down alone; a stretch of piers bringing down what rested on them and nothing else, groaning for 0.7 s first, then gone from the collision and from what bullets meet; every ground-floor wall of a building bringing down all above it, crushing whoever is under it, carrying whoever is on it down onto the rubble and leaving whoever is beside it alone; the heap drawn, solid, met by bullets, stood on, with no step a soldier can't take, open on the bots' map and the same when made again; a bot sent across it getting there; another Mac told each stage, and someone joining part way, ending up with the same world, and a new match putting it all back; the hit (80, the shield first) and the 5 s before another; the towers in sections: one at the foot carried across by those either side, a corner bringing down the corner over it, two fifths of the foot bringing down all of it into a heap that spreads wide, burying whoever and whatever mech is beside it (80 each, on top of the rubble after), and mech rockets at its foot bringing it down (counted); jumping up onto the rubble; an ANVIL's punch and a mech's sword, piloted up against a wall, bringing a stretch of it down; SYLVARA's shot burning through three walls and no more |
-| `Slipstream --float-test` | Nothing of a building left in the air on Austin and Hill Country (`App/FloatTest.swift`): every box, beam, prop, facade piece, trim block, pane, streak of weathering, zipline and landmark shape taken as the game leaves it with every building down to its foundation, and with a third of each building's parts broken and all they held up; whatever then touches nothing standing on the ground, through what it touches, that didn't with the city whole, is listed by what it is |
+| `Slipstream --float-test` | Nothing of a building left in the air on Austin and Hill Country (`App/FloatTest.swift`): every box, beam, prop, facade piece, trim block, pane, streak of weathering, zipline and landmark shape taken as the game leaves it with every building down to its foundation, with a third of each building's parts broken and all they held up, and with the ground floor's walls of every building three storeys or more broken; whatever then touches nothing standing on the ground, through what it touches (a loose thing only through what it stood on), that didn't with the city whole, is listed by what it is, with what it touches and how the game gave it what it goes with |
 | `Slipstream --collapse-shots <dir>` | A building brought down on Austin, filmed with the game's own sound (`<dir>/collapse.mp4`, written with AVFoundation): rockets into its ground floor, the groan, all of it above coming down in a roar of dust, the heap; stills from it, the heap close up and from afar, and a stretch of wall on another building brought down alone; then the tallest tower in view (`<dir>/tower.mp4`): its windows close up, rockets into its foot, all of it coming down, and its heap from the street, from above and from afar |
 | `Slipstream --anvil-shots <dir>` | The ANVIL dropping, beside the first mech, from all sides, walking and running (with frame strips), its plasma, rockets and punch, and a wall melted through |
 | `Slipstream --sylvara-shots <dir>` | SYLVARA at a station, beside the first mech, from all sides and close, the pilot's view and scope (and both under fire), walking (a frame strip), lifting off and flying, its laser on someone from the side, the cockpit and their own eyes, and the shot landing |

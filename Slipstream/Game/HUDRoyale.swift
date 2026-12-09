@@ -658,17 +658,26 @@ extension HUD {
             let reloading = st.reloadT > 0
             slot(1, .cannon, inputName(.fire), reloading ? "RELOADING" : "PISTOL  \(st.ammo)",
                  reloading ? 1 - st.reloadT / Mech.pistolReload : Float(st.ammo) / Float(Mech.pistolShots), false)
-            slot(2, .cannon, inputName(.grenade), "CLUSTER  \(st.clusters)",
+            slot(2, .cluster, inputName(.grenade), m.features.contains(.cluster) ? "CLUSTER  \(st.clusters)" : "CLUSTER",
                  st.clusters >= Mech.clusterCarry ? 1 : st.clusterT / Mech.clusterEvery, false)
-            let cloak = st.cloak >= 1 ? "CLOAKED" : st.cloak > 0 ? "CLOAKING" : st.cloakWait > 0 ? "SEEN" : "CLOAK"
-            let sx = x + 14 + 3 * slotW
-            ui.text(cloak, sx, y + 50, size: 13, color: st.cloak > 0 ? float4(0.6, 0.75, 1, 1) : float4(1, 1, 1, 0.8))
-            ui.rect(sx, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
-            let still = st.cloak > 0 ? st.cloak : st.cloakWait > 0 ? 0 : saturate(st.stillT / Mech.phasmStill)
-            ui.rect(sx, y + 68, (slotW - 14) * still, 6, float4(0.6, 0.75, 1, st.cloak > 0 ? 1 : 0.5))
+            let cloaks = m.features.contains(.cloak)
+            if cloaks {
+                let cloak = st.cloak >= 1 ? "CLOAKED" : st.cloak > 0 ? "CLOAKING" : st.cloakWait > 0 ? "SEEN" : "CLOAK"
+                let sx = x + 14 + 3 * slotW
+                ui.text(cloak, sx, y + 50, size: 13, color: st.cloak > 0 ? float4(0.6, 0.75, 1, 1) : float4(1, 1, 1, 0.8))
+                ui.rect(sx, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
+                let still = st.cloak > 0 ? st.cloak : st.cloakWait > 0 ? 0 : saturate(st.stillT / Mech.phasmStill)
+                ui.rect(sx, y + 68, (slotW - 14) * still, 6, float4(0.6, 0.75, 1, st.cloak > 0 ? 1 : 0.5))
+            } else {
+                slot(3, .cloak, "", "CLOAK", 0, false)
+            }
+            // Cloaked, its next shot is a sneak attack.
+            if m.cloaked && st.stillT >= Mech.phasmStill {
+                ui.text("SNEAK ATTACK: FIRST SHOT x\(Int(Mech.sneakAttack))", W * 0.5, y - 44, size: 15, color: float4(0.6, 0.75, 1, 0.95), align: .center)
+            }
             let scoped = game.player?.scoped == true
             ui.text("\(inputName(.crouch)) CRAWL / CLIMB    \(inputName(.sprint)) + \(inputName(.crouch)) SLIDE    \(inputName(.reload)) RELOAD    "
-                    + "\(inputName(.scope)) \(scoped ? "AIMED: TIGHTER" : "AIM DOWN SIGHTS")    HOLD STILL TO CLOAK\(climbOut)",
+                    + "\(inputName(.scope)) \(scoped ? "AIMED: TIGHTER" : "AIM DOWN SIGHTS")\(cloaks ? "    HOLD STILL TO CLOAK" : "")\(climbOut)",
                     W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
             drawPhasmReticle(ui, m)
             if m.embarkT < 1 {

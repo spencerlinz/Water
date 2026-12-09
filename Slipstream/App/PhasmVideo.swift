@@ -11,8 +11,8 @@ import simd
 /// roof, still there until it cloaks (as someone else sees it, a shimmer; as its own side sees it, a ghost), a blink off
 /// the roof out over the street, the pistol at a mech down the street (down the sights and from the hip through its
 /// pilot's eyes, with where each of those shots' pellets lands on the screen against the middle of the reticle printed),
-/// a cluster grenade bursting over it, and its pellets stopping on the edge of a cleric's bubble round it. A caption
-/// names each part.
+/// a sneak attack from the cloak through its pilot's eyes, a cluster grenade's 24 bomblets blanketing the ground round
+/// it, and its pellets stopping on the edge of a cleric's bubble round it. A caption names each part.
 enum PhasmVideo {
     struct Camera {
         var eye: float3
@@ -159,6 +159,7 @@ enum PhasmVideo {
         put(me, station.pos + float3(sin(station.yaw), 0, cos(station.yaw)) * 1.5)
         me.money = 60000
         guard game.royaleBuy(RoyaleShopItem.phasm.rawValue, me), let m = game.mechs.first(where: { $0.isPhasm }) else { print("no PHASM"); return }
+        m.features.formUnion([.cloak, .cluster])
         for _ in 0..<Int((Mech.dropTime + 0.6) / dt) { game.update(dt: dt, playerCmd: UserCmd(yaw: me.yaw, pitch: 0)) }
         m.pos = s.stand
         m.yaw = toWall
@@ -312,6 +313,29 @@ enum PhasmVideo {
         m.vel = .zero
         m.phasm.shove = .zero
         film("RELOAD  -  2.8 S", 1.2, cmd: { _ in aim(hull()) }, cam: { _ in gunCam() })
+        // Still until it cloaks, through its pilot's eyes, then its first shot out of the cloak: a sneak attack.
+        (m.phasm.ammo, m.phasm.reloadT, m.phasm.fireCool) = (Mech.pistolShots, 0, 0)
+        let beforeSneak = dummy.health
+        var cloakedAtShot = false
+        film("SNEAK ATTACK  -  ITS FIRST SHOT FROM THE CLOAK DOES 4X", 4.7, snaps: [(4.05, "sneak_ready"), (4.3, "sneak_shot")], cmd: { t in
+            var c = aim(hull())
+            c.fire = abs(t - 4.2) < dt * 0.5
+            if c.fire { cloakedAtShot = m.cloaked }
+            if abs(t - 4.0) < dt * 0.5 {
+                // Where its pilot's eye is, and what is behind it.
+                let v = Mech.view(of: m, yaw: me.yaw, pitch: me.pitch)
+                let root = Mech.viewRoot(of: m)
+                let drawn = world.shotCast(origin: v.pivot, dir: -v.forward, maxT: 60)?.t ?? -1
+                let solid = world.raycast(origin: v.pivot, dir: -v.forward, maxT: 60)?.t ?? -1
+                let back = game.mechEyeBack(pivot: v.pivot, forward: v.forward, back: length(v.eye - v.pivot))
+                print(String(format: "sneak view: shoulder %.0f%% out; behind it, drawn %.1f m, collision %.1f m; eye %.1f m back of %.1f; shoulder in sight of the hull %@ (collision %@)",
+                             m.viewRoom * 100, drawn, solid, back, length(v.eye - v.pivot), world.lineOfSight(root, v.pivot) ? "yes" : "no",
+                             world.collisionClear(root, v.pivot) ? "yes" : "no"))
+            }
+            return c
+        }, cam: { _ in nil })
+        print(String(format: "sneak attack: cloaked when it fired %@; the dummy mech lost %.0f (a shot from the cloak, 30 m off)",
+                     cloakedAtShot ? "yes" : "no", beforeSneak - dummy.health))
         let feet = dummy.pos + n * 3
         // Wound up 0.5 s, the canister splits 1.5 s after it leaves the hand, the bomblets go off 0.6 s after they land.
         let before = dummy.health

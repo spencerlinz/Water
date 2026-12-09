@@ -359,7 +359,7 @@ extension BotBrain {
     private func mechShopping(_ g: Game, _ m: Mech) -> (station: BuyStation, code: Int)? {
         guard m.owner == me.id else { return nil }
         let keep = g.buyBackOpen && !g.buyBackChoices(for: me).isEmpty ? Royale.buyBackPrice : 0
-        let order: [Mech.Features] = m.isCleric ? [.bubble] : [.cannon, .armor, .rockets, .boost, .sword]
+        let order: [Mech.Features] = m.isCleric ? [.bubble] : m.isPhasm ? [.cloak, .cluster] : [.cannon, .armor, .rockets, .boost, .sword]
         guard let next = order.first(where: { !m.features.contains($0) }),
               let price = m.spec.shop.first(where: { $0.feature == next })?.price, me.money >= price + keep,
               let st = g.royale?.stations.filter({ length(float2($0.pos.x - m.pos.x, $0.pos.z - m.pos.z)) < 400 })

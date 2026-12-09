@@ -500,6 +500,7 @@ enum NetMechTest {
                 me.pos = ground(st.pos + float3(sin(st.yaw), 0, cos(st.yaw)) * 1.5)
                 me.vel = .zero
                 guard me.mechID == nil, let m = hostGame.callMech(for: me, kind: .phasm) else { continue }
+                m.features.formUnion([.cloak, .cluster])
                 if let yaw = (0..<24).map({ Float($0) * .pi / 12 }).first(where: { room(m.pos, viewForward(yaw: $0, pitch: 0), 70) }) {
                     lane = yaw
                     found = m

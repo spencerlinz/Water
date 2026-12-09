@@ -7618,7 +7618,7 @@ extension GameView {
             }
 
             // PHASM.
-            if let m = pilot(.phasm) {
+            if let m = pilot(.phasm, then: [.phasmCloak, .phasmCluster]) {
                 ability("PHASM", "pistol", .fire, acts(.fire, pad: pad) { m.phasm.ammo < Mech.pistolShots }, "\(m.phasm.ammo) rounds")
                 seconds(0.5)
                 ability("PHASM", "reload", .reload, acts(.reload, pad: pad) { m.phasm.reloadT > 0 })

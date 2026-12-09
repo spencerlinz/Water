@@ -60,7 +60,7 @@ extension BotBrain {
         if sights != me.scoped { cmd.scopeToggle = true }
         if let t = foe {
             let d = length(t.pos - m.pos)
-            if mind.throwCool <= 0 && st.clusters > 0 && st.throwT <= 0 && d > 18 && d < 110 && reaction <= 0 && st.blinkT <= 0 {
+            if mind.throwCool <= 0 && m.features.contains(.cluster) && st.clusters > 0 && st.throwT <= 0 && d > 18 && d < 110 && reaction <= 0 && st.blinkT <= 0 {
                 cmd.grenade = true
                 mind.throwCool = randf(3, 6)
             }

@@ -12,7 +12,8 @@ enum GrenadeKind: UInt8, CaseIterable {
     case smoke
     /// PHASM's cluster grenade (`MechPhasm.swift`): splits after `Mech.clusterSplit` or on what it hits into bomblets.
     case cluster
-    /// One of them: goes off `Mech.bombletFuse` after it first comes down.
+    /// One of them: stays where it first comes down on the ground (off a wall it bounces), and goes off
+    /// `Mech.bombletFuse` after, and up to `Mech.bombletRoll` more (one after another, by its number).
     case bomblet
 
     var fuse: Float {
@@ -217,7 +218,15 @@ extension Game {
         g.pos = hit.position + hit.normal * Game.grenadeRadius
         // PHASM's cluster splits on whatever it meets; a bomblet goes off a moment after it first comes down.
         if g.kind == .cluster { g.fuse = Swift.min(g.fuse, 0) }
-        if g.kind == .bomblet { g.fuse = Swift.min(g.fuse, Mech.bombletFuse) }
+        if g.kind == .bomblet {
+            g.fuse = Swift.min(g.fuse, Mech.bombletFuse + Mech.bombletRoll * Float(g.id % 8) / 7)
+            // Down on the ground it stays where it fell, keeping its place in the blanket; off a wall it bounces.
+            if hit.normal.y > 0.5 {
+                g.vel = .zero
+                g.resting = true
+                return
+            }
+        }
         let into = -dot(g.vel, hit.normal)
         guard into > 0 else { return }
         if into > 1.4 {

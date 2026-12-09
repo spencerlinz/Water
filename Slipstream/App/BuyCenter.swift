@@ -800,7 +800,7 @@ final class BuyCenter {
             case .anvil, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch: return .mech(.anvil)
             case .sylvara: return .mech(.sylvara)
             case .cleric, .clericBubble: return .mech(.cleric)
-            case .phasm: return .mech(.phasm)
+            case .phasm, .phasmCloak, .phasmCluster: return .mech(.phasm)
             case .mech, .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword: return .mech(.standard)
             }
         }
@@ -890,9 +890,15 @@ final class BuyCenter {
             case .phasm:
                 let sp = Mech.Spec.phasm
                 return [BuyStat(name: "ARMOR", value: sp.maxHealth / Mech.mostArmor, text: "\(Int(sp.maxHealth)), no more to buy"),
-                        BuyStat(name: "SPEED", value: sp.runSpeed / 20, text: String(format: "%.0f / %.0f m/s", sp.walkSpeed, sp.runSpeed)),
-                        BuyStat(name: "CLOAK", value: 1, text: String(format: "%.0f s still", Mech.phasmStill)),
-                        BuyStat(name: "GUN", value: 1, text: "six-shot pistol, cluster grenades")]
+                        BuyStat(name: "SPEED", value: sp.runSpeed / 20, text: String(format: "%.0f / %.0f m/s, the fastest", sp.walkSpeed, sp.runSpeed)),
+                        BuyStat(name: "GUN", value: 1, text: "six-shot revolver, fires like a shotgun"),
+                        BuyStat(name: "AFTER", value: 0.5, text: "cloak $2,000, cluster grenades $5,000")]
+            case .phasmCloak:
+                return [BuyStat(name: "CLOAK", value: 1, text: String(format: "%.0f s still, all but gone", Mech.phasmStill)),
+                        BuyStat(name: "SNEAK", value: 1, text: "first shot out of it: \(Int(Mech.sneakAttack))x damage")]
+            case .phasmCluster:
+                return [BuyStat(name: "BOMBLETS", value: 1, text: "\(Mech.bomblets), blanketing \(Int(Mech.bombletSpread * 2)) m across"),
+                        BuyStat(name: "CARRIED", value: Float(Mech.clusterCarry) / 3, text: "\(Mech.clusterCarry), one back every \(Int(Mech.clusterEvery)) s")]
             case .mechArmor, .anvilArmor:
                 guard let sp = mech else { return [] }
                 return [BuyStat(name: "ARMOR", value: sp.maxHealth / Mech.mostArmor, text: "+\(Int(sp.maxHealth - sp.baseHealth))")]

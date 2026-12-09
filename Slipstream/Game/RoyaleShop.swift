@@ -47,6 +47,8 @@ enum RoyaleShopItem: Int, CaseIterable {
         case .mechBoost, .anvilBoost: return .boost
         case .mechSword, .anvilPunch: return .sword
         case .clericBubble: return .bubble
+        case .phasmCloak: return .cloak
+        case .phasmCluster: return .cluster
         default: return nil
         }
     }
@@ -56,13 +58,15 @@ enum RoyaleShopItem: Int, CaseIterable {
         case .anvil, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch: return .anvil
         case .sylvara: return .sylvara
         case .cleric, .clericBubble: return .cleric
-        case .phasm: return .phasm
+        case .phasm, .phasmCloak, .phasmCluster: return .phasm
         default: return nil
         }
     }
 
     static func item(for f: Mech.Features, kind: Mech.Kind = .standard) -> RoyaleShopItem {
         if f == .bubble { return .clericBubble }
+        if f == .cloak { return .phasmCloak }
+        if f == .cluster { return .phasmCluster }
         if kind == .anvil {
             return [Mech.Features.armor: RoyaleShopItem.anvilArmor, .cannon: .anvilPlasma, .rockets: .anvilRockets, .boost: .anvilBoost, .sword: .anvilPunch][f]!
         }
@@ -88,8 +92,8 @@ enum RoyaleShopItem: Int, CaseIterable {
     case sylvara = 70
     /// GABRIEL, the cleric (`MechCleric.swift`): bought whole, its bubble bought after.
     case cleric = 72, clericBubble = 73
-    /// PHASM (`MechPhasm.swift`): bought whole too.
-    case phasm = 74
+    /// PHASM (`MechPhasm.swift`): its cloak and its cluster grenades bought after.
+    case phasm = 74, phasmCloak = 75, phasmCluster = 76
     /// A flashbang, one to a space in the inventory (`Inventory.swift`).
     case flash = 58
 
@@ -334,7 +338,7 @@ extension Game {
                 again + "LEGENDARY. The squad's tank and healer: 20,000 armor, the slowest of all. A spear it throws through buildings and calls back, a shield from its feet to its head. Bubble after.",
                 canBuyMech(s))
             add(.phasm, Mech.Spec.phasm.name, Mech.Spec.phasm.price,
-                again + "The fastest. Cloaks standing still, climbs anything (crouch), blinks (jump). A six-shot revolver that fires like a shotgun: deadly close, weak far. Cluster grenades. Fragile; bought whole.",
+                again + "The fastest. Climbs anything (crouch), blinks (jump). A six-shot revolver that fires like a shotgun: deadly close, weak far. Fragile. Its cloak and cluster grenades after.",
                 canBuyMech(s))
             let rockets = s.kit.ammo[AmmoType.rocket.rawValue]
             add(.rocketLauncher, "ROCKET LAUNCHER", WeaponDef.rocketLauncher.price,
@@ -434,7 +438,7 @@ extension Game {
             m.sight = .sniper
             fitMods(s, slot: 0, m)
         case .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch,
-             .clericBubble:
+             .clericBubble, .phasmCloak, .phasmCluster:
             guard let f = row.item.mechFeature, let m = upgradeMech(s), m.kind == row.item.mechKind, !m.features.contains(f) else { return false }
             m.features.insert(f)
             // The other half of its armour goes on whole.

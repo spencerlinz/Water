@@ -2,16 +2,19 @@ import Foundation
 import simd
 
 /// `--phasm-test`: PHASM (`MechPhasm.swift`) on Big Austin, headless. Its state crosses the network; its parts file
-/// agrees with the game's numbers; a station sells it whole for $13,000; it has 3,000 armour and is the fastest mech.
-/// Standing still three seconds it cloaks, and moving, firing, throwing, being hit or blinking brings it back (a hit
+/// agrees with the game's numbers; a station sells it for $13,000, and its cloak ($2,000) and its cluster grenades
+/// ($5,000) once it has landed; it has 3,000 armour and is the fastest mech. Without the cloak bought it never cloaks,
+/// without the cluster grenades Grenade throws nothing. Its cloak bought, standing still three seconds it cloaks, and moving, firing, throwing, being hit or blinking brings it back (a hit
 /// keeps it from cloaking for two seconds more); cloaked, no rocket locks onto it and no bot sees it. Low on its limbs
 /// it climbs a building's wall and goes over the roof's edge onto the roof, and its pilot can't climb out on the wall;
 /// with its back or its right side to the wall, its pilot's view stays out of the building (a cleric's too).
 /// The pistol fires like a shotgun: eight pellets spread from the hip, half as much aimed; 500 to a mech up close, much
 /// less 55 m off; a pellet kills someone on foot up close (through a full shield with a squadmate still standing, and
 /// in the anti-mech suit) and only hurts them 50 m off; nothing of it gets into their cleric's bubble, every pellet
-/// stopping at its edge. Four shots a second, six to the cylinder, and it reloads in 2.8 s. A cluster grenade splits into six bomblets that go off and hurt what they land by, a wall included, and it
-/// has another back twelve seconds after. The blink goes 25 m along the aim in a quarter of a second, untouchable on
+/// stopping at its edge. Cloaked, its first shot does four times the damage; the next, as ever. Four shots a second,
+/// six to the cylinder, and it reloads in 2.8 s. A cluster grenade splits into 24 bomblets that blanket the circle
+/// under it, the middle too, go off one after another and hurt what they land by, a wall included, and it has another
+/// back twelve seconds after. The blink goes 25 m along the aim in a quarter of a second, untouchable on
 /// the way, stops short of a wall (clinging to it with Crouch held), and can't be used again for six seconds; on a wall
 /// meanwhile Jump kicks off it. Crouch while sprinting slides.
 enum PhasmTest {
@@ -145,9 +148,20 @@ enum PhasmTest {
             check("with the money, a PHASM is sold at a station", false, "")
             return false
         }
-        check("with the money, a PHASM is sold at a station, whole", me.money == 500 && m.owner == me.id
-              && !game.royaleShop(for: me).contains { $0.item.mechFeature != nil }, "")
+        check("with the money, a PHASM is sold at a station", me.money == 500 && m.owner == me.id
+              && !m.features.contains(.cloak) && !m.features.contains(.cluster), "")
         step(Mech.dropTime + 0.3)
+        // Down, its cloak and its cluster grenades are sold for it, and bought.
+        let extras = game.royaleShop(for: me).filter { $0.item.mechFeature != nil }
+        let cloakRow = extras.first { $0.item == .phasmCloak }, clusterRow = extras.first { $0.item == .phasmCluster }
+        me.money = Mech.cloakPrice + Mech.clusterPrice + 100
+        let boughtCloak = game.royaleBuy(RoyaleShopItem.phasmCloak.rawValue, me)
+        let boughtCluster = game.royaleBuy(RoyaleShopItem.phasmCluster.rawValue, me)
+        check("landed, its cloak is sold for $2,000 and its cluster grenades for $5,000, and bought",
+              extras.count == 2 && cloakRow?.price == 2000 && cloakRow?.code == 75 && clusterRow?.price == 5000 && clusterRow?.code == 76
+              && boughtCloak && boughtCluster && me.money == 100 && m.features.isSuperset(of: [.cloak, .cluster])
+              && !game.royaleShop(for: me).contains { $0.item.mechFeature != nil },
+              extras.map { "\($0.name) $\($0.price)" }.joined(separator: ", ") + ", $\(me.money) left")
         put(me, m.pos + float3(cos(m.yaw), 0, -sin(m.yaw)) * (m.spec.radius + 1.5))
         var use = UserCmd(yaw: me.yaw, pitch: 0)
         use.use = true
@@ -231,6 +245,18 @@ enum PhasmTest {
 
         // MARK: the cloak
 
+        // Not bought, it never cloaks, however still it stands; and Grenade throws nothing.
+        m.features.subtract([.cloak, .cluster])
+        place(fieldAt, yaw: fieldYaw)
+        step(Mech.phasmStill + Mech.phasmFadeOut + 0.5)
+        let cloakedWithout = m.phasm.cloak > 0
+        game.thrownGrenades.removeAll()
+        step(dt, cmd { $0.grenade = true })
+        step(Mech.clusterWindup + 0.2)
+        let threwWithout = m.phasm.throwT > 0 || m.phasm.clusters < Mech.clusterCarry || game.thrownGrenades.contains { $0.kind == .cluster }
+        m.features.formUnion([.cloak, .cluster])
+        check("without its cloak bought it never cloaks, however still; without its cluster grenades, Grenade throws nothing",
+              !cloakedWithout && !threwWithout, "\(cloakedWithout) \(threwWithout)")
         place(fieldAt, yaw: fieldYaw)
         step(Mech.phasmStill - 0.2)
         let notYet = m.phasm.cloak == 0
@@ -396,6 +422,21 @@ enum PhasmTest {
         step(dt, rl)
         step(Mech.pistolReload + 0.1, aimAt(hull))
         check("Reload reloads one not yet empty", partial == Mech.pistolShots - 1 && m.phasm.ammo == Mech.pistolShots, "")
+        // Cloaked, its first shot is a sneak attack: four times the damage. The next, as ever.
+        place(fieldAt, yaw: fieldYaw)
+        target.health = 6000
+        let cloakT = step(until: Mech.phasmStill + Mech.phasmFadeOut + 1, aimAt(hull)) { m.phasm.cloak >= 1 }
+        step(dt, shoot)
+        step(0.1, aimAt(hull))
+        let sneakHit = 6000 - target.health
+        let seenAfter = !m.cloaked
+        step(0.2, aimAt(hull))
+        step(dt, shoot)
+        step(0.1, aimAt(hull))
+        let nextHit = 6000 - target.health - sneakHit
+        check("cloaked, its first shot is a sneak attack: four times the damage, 2,000 to a mech up close; the next, 500",
+              sneakHit == Mech.pistolVsMech * Mech.sneakAttack && nextHit == Mech.pistolVsMech && seenAfter,
+              String(format: "cloaked in %.1f s, then %.0f, then %.0f", cloakT, sneakHit, nextHit))
         game.mechs.removeAll { $0 === target }
         // 55 m off, much less: its pellets fall off with distance.
         place(fieldAt, yaw: fieldYaw)
@@ -523,7 +564,7 @@ enum PhasmTest {
         step(dt * 2, aimAt(groundSpot))
         most = Swift.max(most, game.thrownGrenades.filter { $0.kind == .bomblet }.count)
         let spread = game.thrownGrenades.filter { $0.kind == .bomblet }.map(\.pos)
-        check("it splits into six bomblets", most == Mech.bomblets, String(format: "%d after %.1f s", most, split))
+        check("it splits into 24 bomblets", most == Mech.bomblets, String(format: "%d after %.1f s", most, split))
         let gone = step(until: 5, aimAt(groundSpot)) { !game.thrownGrenades.contains { $0.kind == .bomblet } }
         let landed = spread.isEmpty ? 0 : spread.map { length(float2($0.x - groundSpot.x, $0.z - groundSpot.z)) }.max()!
         check("which go off within a few seconds, hurting a mech where they land",
@@ -539,6 +580,35 @@ enum PhasmTest {
         check("one going off by someone on foot hurts them", foe.health < 100 || foe.kit.downed || !foe.alive, String(format: "%.0f left", foe.health))
         game.mechs.removeAll { $0 === victim }
         put(foe, fieldAt + fwd(fieldYaw) * 400)
+        // Again onto open ground, nothing in the way: they blanket the circle, the middle too, nowhere within 4.5 m of
+        // their middle further than 2.5 m from one (each reaches 4 m), one after another.
+        var blasts: [(at: float2, frame: Int)] = []
+        var frames = 0
+        game.onNetEvent = { e in if case .grenadeBlast(_, let pos, let kind) = e, kind == .bomblet { blasts.append((float2(pos.x, pos.z), frames)) } }
+        game.thrownGrenades.removeAll()
+        (m.phasm.clusters, m.phasm.throwCool) = (1, 0)
+        step(0.3, aimAt(groundSpot))
+        step(dt, lob)
+        _ = step(until: 8, aimAt(groundSpot)) {
+            frames += 1
+            return blasts.count >= Mech.bomblets && !game.thrownGrenades.contains { $0.kind == .bomblet || $0.kind == .cluster }
+        }
+        game.onNetEvent = nil
+        let middle = blasts.map(\.at).reduce(.zero, +) / Float(Swift.max(blasts.count, 1))
+        var worst: Float = 0
+        for gx in stride(from: Float(-4.5), through: 4.5, by: 0.5) {
+            for gz in stride(from: Float(-4.5), through: 4.5, by: 0.5) where gx * gx + gz * gz <= 4.5 * 4.5 {
+                let q = middle + float2(gx, gz)
+                worst = Swift.max(worst, blasts.map { length($0.at - q) }.min() ?? 99)
+            }
+        }
+        let outs = blasts.map { length($0.at - middle) }
+        let over = Float((blasts.map(\.frame).max() ?? 0) - (blasts.map(\.frame).min() ?? 0)) * dt
+        check("on open ground they go off all over the circle under where it split, the middle too, one after another",
+              blasts.count == Mech.bomblets && worst < 2.5 && (outs.min() ?? 9) < 1.2 && over > 0.25,
+              String(format: "%d went off over %.2f s, %.1f to %.1f m from their middle; nowhere within 4.5 m of it more than %.1f m from one",
+                     blasts.count, over, outs.min() ?? -1, outs.max() ?? -1, worst))
+        (m.phasm.clusters, m.phasm.clusterT) = (Mech.clusterCarry - 1, 0)
         step(Mech.clusterEvery + 0.2)
         check("another cluster grenade comes back twelve seconds later", m.phasm.clusters == Mech.clusterCarry, "\(m.phasm.clusters)")
 
@@ -672,7 +742,9 @@ enum PhasmTest {
                 var wasBack = mech.spec.viewBack
                 if let h = world.raycast(origin: wasPivot, dir: -v.forward, maxT: wasBack + 0.3) { wasBack = Swift.max(h.t - 0.3, 1.5) }
                 let wasEye = wasPivot - v.forward * wasBack
-                let ok = world.lineOfSight(root, v.pivot) && world.lineOfSight(v.pivot, eye)
+                // Out of what is drawn, and of the collision (a window's glass isn't drawn for shots: the view mustn't
+                // go through it into the room behind).
+                let ok = world.lineOfSight(root, v.pivot) && world.lineOfSight(v.pivot, eye) && world.collisionClear(v.pivot, eye)
                 let was = world.lineOfSight(root, wasPivot) && world.lineOfSight(wasPivot, wasEye)
                 let over = world.shotCast(origin: eye, dir: float3(0, -1, 0), maxT: 300)?.t ?? -1
                 return (ok, String(format: "the shoulder %.0f%% of the way out, the eye %.1f m behind it and %.1f m over what is under it (as it was: %@)",

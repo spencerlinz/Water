@@ -33,6 +33,9 @@ final class Mech {
         static let sword = Features(rawValue: 16)
         /// The cleric's shield bubble (`MechCleric.swift`): bought apart, like the rest of a mech's features.
         static let bubble = Features(rawValue: 32)
+        /// PHASM's cloak and its cluster grenades (`MechPhasm.swift`): bought apart, as the cleric's bubble is.
+        static let cloak = Features(rawValue: 64)
+        static let cluster = Features(rawValue: 128)
         static let all: Features = [.armor, .cannon, .rockets, .boost, .sword]
         /// What every mech comes with: its main gun on the trigger (the first mech's rotary cannon, the ANVIL's plasma
         /// fists). Everything else is bought. (The gun keeps its line in the shops below, never shown while it's fitted.)
@@ -405,8 +408,8 @@ final class Mech {
         // and all its armour: its bubble is bought after.
         if kind == .sylvara { features = [.cannon, .boost] }
         if kind == .cleric { features = [.armor, .cannon, .sword] }
-        // PHASM too: its pistol, grenades and blink.
-        if kind == .phasm { features = [.cannon, .boost] }
+        // PHASM comes with its pistol, its blink and all its armour: its cloak and its cluster grenades are bought after.
+        if kind == .phasm { features = [.armor, .cannon, .boost] }
     }
 
     var landed: Bool { dropT <= 0 }
@@ -817,6 +820,8 @@ final class Mech {
 
     /// How far a pilot's view keeps from anything drawn, metres: its shoulder, and its eye pulled in from behind.
     static let viewClearance: Float = 0.3
+    /// How fat the ray pulling a pilot's eye in is (`Game.mechEyeBack`): wider than a window or a doorway is half.
+    static let viewRadius: Float = 0.8
 
     /// The yaw and pitch that put the middle of a pilot's view, and so its guns, on a point. The view's pivot moves
     /// with the yaw, so a few turns settle it.
@@ -1512,17 +1517,42 @@ extension Game {
         let reach = Mech.viewReach(of: m, yaw: m.yaw)
         let len = length(reach)
         var room: Float = 1
-        if len > 0.01, let h = world.shotCast(origin: root, dir: reach / len, maxT: len + Mech.viewClearance) {
-            room = saturate((h.t - Mech.viewClearance) / len)
+        if len > 0.01, let t = viewCast(root, reach / len, maxT: len + Mech.viewClearance) {
+            room = saturate((t - Mech.viewClearance) / len)
         }
         m.viewRoom = room < m.viewRoom ? room : m.viewRoom + (room - m.viewRoom) * Swift.min(1, dt * 5)
     }
 
-    /// How far behind its shoulder (`pivot`) a pilot's eye can be, up to `back`, before something drawn is in the way:
-    /// pulled in as close as it needs, right up to the shoulder, never into a wall behind.
+    /// How far behind its shoulder (`pivot`) a pilot's eye can be, up to `back`, before something is in the way:
+    /// pulled in as close as it needs, right up to the shoulder, never into a wall behind. Cast as a fat ray
+    /// (`Mech.viewRadius` round), so it can't slip through a window or a doorway into the room behind: the middle line
+    /// and eight round it, each from as far out from the shoulder as there is room for.
     func mechEyeBack(pivot: float3, forward: float3, back: Float) -> Float {
-        guard let h = world.shotCast(origin: pivot, dir: -forward, maxT: back + Mech.viewClearance) else { return back }
-        return Swift.max(h.t - Mech.viewClearance, 0)
+        var best = back
+        let side = normalize(cross(forward, float3(0, 1, 0)) + float3(1e-4, 0, 0))
+        let up = cross(side, forward)
+        for k in 0..<9 {
+            var start = pivot
+            if k > 0 {
+                let a = Float(k - 1) * .pi / 4
+                let out = side * cos(a) + up * sin(a)
+                let room = viewCast(pivot, out, maxT: Mech.viewRadius) ?? Mech.viewRadius
+                start = pivot + out * Swift.max(room - 0.05, 0)
+            }
+            if let t = viewCast(start, -forward, maxT: best + Mech.viewClearance) { best = Swift.min(best, Swift.max(t - Mech.viewClearance, 0)) }
+        }
+        return best
+    }
+
+    /// How far a pilot's view may reach along a ray before it meets anything: what is drawn (the collision sits up to
+    /// `World.skin` inside it in places), or the collision, whichever is nearer. A window's glass isn't drawn for shots
+    /// (bullets go through it), so the drawn alone would let the view through a window into the room behind; the
+    /// collision fills the building, glass and all. (A collision the ray starts inside says nothing: left out.)
+    func viewCast(_ o: float3, _ d: float3, maxT: Float) -> Float? {
+        var best: Float?
+        if let h = world.shotCast(origin: o, dir: d, maxT: maxT) { best = h.t }
+        if let c = world.raycast(origin: o, dir: d, maxT: best ?? maxT), c.t > 0.01 { best = Swift.min(best ?? c.t, c.t) }
+        return best
     }
 
     /// Where a pilot is aiming: what the middle of their view meets.

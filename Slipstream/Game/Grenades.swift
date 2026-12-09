@@ -291,7 +291,7 @@ extension Game {
         for v in soldiers where v.alive && (v === owner || v.team != owner.team) {
             let exposed = [v.chest, v.headCenter, v.pos + float3(0, 0.3, 0)].filter { world.lineOfSight(from, $0) }
             guard let d = exposed.map({ length($0 - from) }).min(), d < Game.blastRadius else { continue }
-            var damage = Game.blastDamage * pow(1 - d / Game.blastRadius, 1.3)
+            var damage = Game.blastDamage * pow(1 - d / Game.blastRadius, 1.3) * bubbleShelter(squad: v.squad, at: v.chest, from: owner, or: g.pos)
             if v.armor > 0 {
                 let reduced = damage * Game.blastArmorPen
                 v.armor = Swift.max(0, v.armor - (damage - reduced) * 0.5)

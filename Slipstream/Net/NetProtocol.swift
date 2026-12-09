@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 72
+    static let version: UInt8 = 73
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -1625,6 +1625,8 @@ struct MechNet: Equatable {
     /// Its states (`Game.statesByte`, `MechStates.swift`): 1 in a hop breaking free; above that, which way it falls
     /// wrecked, in 128ths of a turn.
     var states: UInt8 = 0
+    /// The cleric's shield, spear and bubble (`MechCleric.swift`): sent only for a cleric.
+    var cleric: ClericNet?
 
     func encode(_ w: inout ByteWriter) {
         w.u8(id); w.u8(owner); w.u8(squad); w.u8(pilot)
@@ -1636,6 +1638,7 @@ struct MechNet: Equatable {
         w.u8(kind); w.u8(vent)
         w.u8(dashT); w.u8(dashDir); w.u8(rollT); w.u8(rollWait); w.u8(jumpTap)
         w.u8(states)
+        if kind == Mech.Kind.cleric.rawValue { (cleric ?? ClericNet()).encode(&w) }
     }
 
     init() {}
@@ -1650,6 +1653,40 @@ struct MechNet: Equatable {
         kind = r.u8(); vent = r.u8()
         dashT = r.u8(); dashDir = r.u8(); rollT = r.u8(); rollWait = r.u8(); jumpTap = r.u8()
         states = r.u8()
+        if kind == Mech.Kind.cleric.rawValue { cleric = ClericNet(&r) }
+    }
+}
+
+/// A cleric's own (`MechCleric.swift`): its shield held up (flag 1) and how far raised, in 255ths; its spear's phase
+/// (`ClericSpear.Phase`), grip and the way its tip points (yaw and pitch in 10,000ths of a radian); how far through a
+/// throw, a jab and taking the spear back as it's caught (200ths of a second); the spear's wait and the bubble's time
+/// left (tenths of a second), and the bubble's wait (quarters).
+struct ClericNet: Equatable {
+    var flags: UInt8 = 0
+    var guardK: UInt8 = 0
+    var phase: UInt8 = 0
+    var spearAt = float3.zero
+    var spearYaw: Int16 = 0
+    var spearPitch: Int16 = 0
+    var throwT: UInt8 = 0
+    var jabT: UInt8 = 0
+    var catchT: UInt8 = 255
+    var spearCool: UInt8 = 0
+    var bubbleT: UInt8 = 0
+    var bubbleCool: UInt8 = 0
+
+    func encode(_ w: inout ByteWriter) {
+        w.u8(flags); w.u8(guardK); w.u8(phase)
+        w.vec(spearAt); w.i16(spearYaw); w.i16(spearPitch)
+        w.u8(throwT); w.u8(jabT); w.u8(catchT); w.u8(spearCool); w.u8(bubbleT); w.u8(bubbleCool)
+    }
+
+    init() {}
+
+    init(_ r: inout ByteReader) {
+        flags = r.u8(); guardK = r.u8(); phase = r.u8()
+        spearAt = r.vec(); spearYaw = r.i16(); spearPitch = r.i16()
+        throwT = r.u8(); jabT = r.u8(); catchT = r.u8(); spearCool = r.u8(); bubbleT = r.u8(); bubbleCool = r.u8()
     }
 }
 

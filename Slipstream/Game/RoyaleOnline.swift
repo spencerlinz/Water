@@ -128,6 +128,7 @@ extension Game {
             x.rollWait = UInt8(clamping: Int((m.rollWait * 200).rounded(.up)))
             x.jumpTap = UInt8(clamping: Int((m.jumpTapT * 100).rounded()))
             x.states = statesByte(m)
+            if m.isCleric { x.cleric = clericNet(m) }
             return x
         }
         n.suits = emptySuits.map { e in
@@ -245,6 +246,7 @@ extension Game {
             let cool = Float(n.rocketCool) / 20
             if cool == 0 || abs(cool - m.rocketCool) > 0.1 { m.rocketCool = cool }
             m.features = Mech.Features(rawValue: n.features)
+            if m.isCleric, let c = n.cleric { takeClericNet(m, c, own: own) }
             // A stroke plays on here from where the host has it.
             let swing = Float(n.swing) / 255 * Mech.swingTime
             if n.swing == 0 { m.swingT = 0 } else if m.swingT == 0 || abs(m.swingT - swing) > 0.15 { m.swingT = swing }
@@ -330,6 +332,7 @@ extension Game {
                 if m.rollT > 0 && !own { m.rollT = m.rollT + dt < Mech.rollTime ? m.rollT + dt : 0 }
                 sylvaraEffects(m, dt: dt)
             }
+            if m.isCleric { clericClientStep(m, dt: dt, own: own) }
             mechFootfalls(m, strideBefore: m.heard.stride)
             mechClientSounds(m, own: own)
         }

@@ -48,6 +48,8 @@ struct WallHole: Equatable {
     static let frag: UInt8 = 9
     /// SYLVARA's shot burning through a wall on its way (`Game.sylvaraTrace`): a narrow hole.
     static let laser: UInt8 = 10
+    /// The cleric's spear, going through (`MechCleric.swift`): twice the hole SYLVARA's shot burns.
+    static let spear: UInt8 = 11
     static let breach: UInt8 = 0x80
     /// How much taller than wide a breach is.
     static let breachTall: Float = 1.25
@@ -62,6 +64,7 @@ struct WallHole: Equatable {
         case Projectile.Kind.mechRocket.rawValue: return 1.6
         case Projectile.Kind.rocket.rawValue, Projectile.Kind.localRocket.rawValue: return 1.45
         case WallHole.laser: return 0.45
+        case WallHole.spear: return 0.9
         case Projectile.Kind.grenade.rawValue: return 0.9
         case Projectile.Kind.plasma.rawValue: return Mech.plasmaHole
         default: return 0.75

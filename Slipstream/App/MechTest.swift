@@ -621,6 +621,8 @@ enum MechTest {
         anvilChecks(game: game, map: map, me: me, fighters: fighters, station: station, check: check)
         // The third, SYLVARA (`MechTestSylvara.swift`).
         sylvaraChecks(game: game, map: map, me: me, fighters: fighters, station: station, check: check)
+        // The fourth, GABRIEL, the cleric (`MechTestCleric.swift`).
+        clericChecks(game: game, map: map, me: me, fighters: fighters, station: station, check: check)
 
         print(failures == 0 ? "ALL MECH CHECKS PASSED" : "\(failures) FAILED")
         return failures == 0

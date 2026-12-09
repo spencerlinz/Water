@@ -17,6 +17,8 @@ struct DrawItem {
     /// How strongly its own light (an emissive texture) shines, of its full strength: the anti-mech suit's armour
     /// dims with its battery.
     var glow: Float = 1
+    /// How far its own light is turned from blue to red (0 to 1): an enemy's GABRIEL bubble, as its enemies see it.
+    var redGlow: Float = 0
 }
 
 struct SkinItem {
@@ -641,7 +643,7 @@ final class Renderer {
                                          metallic: sub.material.metallic, roughness: sub.material.roughness,
                                          useBaked: 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
                                          specular: sub.material.specular, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero,
-                                         hairChain: float4(0, 0, 0, glow))
+                                         hairChain: float4(0, item.redGlow, 0, glow))
                     if let e = sub.material.emissive, glow > 0 { enc.setFragmentTexture(e, index: 8) }
                     enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
@@ -1094,13 +1096,13 @@ final class Renderer {
             for item in list {
                 if !item.visibleInScene || (cull && !visible(item, view: view, cosCone: cosCone)) { continue }
                 for sub in item.model.submeshes {
-                    // A model's own light rides in `hairChain.w`, which nothing unskinned uses (`scene_fs`).
+                    // A model's own light rides in `hairChain.w`, which nothing unskinned uses (`scene_fs`); how red, in `.y`.
                     let glow = sub.material.emissive.map { _ in sub.material.emissiveStrength * item.glow } ?? 0
                     var u = DrawUniforms(model: item.matrix, tint: item.tint, baked: item.baked,
                                          metallic: sub.material.metallic, roughness: sub.material.roughness,
                                          useBaked: item.vertexLight ? 0 : 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
                                          specular: sub.material.specular, viewModel: viewModel ? 1 : 0, subsurface: 0, rim: .zero, hair: .zero,
-                                         hairChain: float4(0, 0, 0, glow))
+                                         hairChain: float4(0, item.redGlow, 0, glow))
                     if let e = sub.material.emissive, glow > 0 { enc.setFragmentTexture(e, index: 8) }
                     enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
                     enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)

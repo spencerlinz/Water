@@ -283,6 +283,10 @@ enum BotMechTest {
         game.mechs.removeAll()
         for s in fighters { s.brain = nil }
         sylvaraBots(game: game, map: map, me: me, fighters: fighters, station: station, parking: parking, check: check)
+        // And GABRIEL, the cleric (`BotMechTestCleric.swift`).
+        game.mechs.removeAll()
+        for s in fighters { s.brain = nil }
+        clericBots(game: game, map: map, me: me, fighters: fighters, station: station, parking: parking, check: check)
         // And bots on foot with the rocket and grenade launchers (`BotMechTestLaunchers.swift`).
         game.mechs.removeAll()
         for s in fighters { s.brain = nil }

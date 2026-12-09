@@ -640,6 +640,31 @@ extension HUD {
             }
             return
         }
+        if m.isCleric {
+            // The spear (in hand and ready, out to be called back, coming back, or waiting), the shield, the bubble.
+            let spear: String, spearFill: Float
+            switch m.spear.phase {
+            case .hand where m.spearCool > 0: spear = String(format: "SPEAR  %.0f", m.spearCool.rounded(.up)); spearFill = 1 - m.spearCool / Mech.spearCooldown
+            case .hand: spear = "THROW SPEAR"; spearFill = 1
+            case .out, .stuck: spear = "RECALL SPEAR"; spearFill = 1 - m.spear.t / Mech.spearAutoBack
+            case .back: spear = "RETURNING"; spearFill = 0
+            }
+            slot(0, .cannon, inputName(.fire), spear, spearFill, false)
+            slot(1, .sword, swordKey, "JAB", m.jabT > 0 ? 0 : 1 - m.jabCool / Mech.jabRest, false)
+            let shield = !m.shieldWhole ? "SHIELD  -  BUBBLE" : m.guardUp ? "SHIELD UP" : "SHIELD (HOLD)"
+            ui.text("\(inputName(.scope))  \(shield)", x + 14 + 2 * slotW, y + 50, size: 13, color: float4(1, 1, 1, m.shieldWhole ? 0.8 : 0.35))
+            ui.rect(x + 14 + 2 * slotW, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
+            ui.rect(x + 14 + 2 * slotW, y + 68, (slotW - 14) * m.guardEase, 6, float4(0.45, 0.8, 1, 0.5 + 0.5 * m.guardEase))
+            let bubble = m.bubbleT > 0 ? String(format: "BUBBLE  %.0f", m.bubbleT.rounded(.up))
+                : m.bubbleCool > 0 ? String(format: "BUBBLE  -  %.0f", m.bubbleCool.rounded(.up)) : "BUBBLE"
+            slot(3, .bubble, inputName(.grenade), bubble, m.bubbleT > 0 ? m.bubbleT / Mech.bubbleTime : 1 - m.bubbleCool / Mech.bubbleCooldown, false)
+            ui.text("\(inputName(.fire)) AGAIN TO CALL THE SPEAR BACK    \(inputName(.sprint)) RUN    \(climbOutKey) CLIMB OUT", W * 0.5, y - 20, size: 13,
+                    color: float4(1, 1, 1, 0.5), align: .center)
+            if m.embarkT < 1 {
+                ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+            }
+            return
+        }
         slot(0, .boost, inputName(.jump), "DASH", m.dashes / m.spec.dashCharges, false)
         if m.isAnvil {
             // The plasma cannons' bar is how cool they are; venting, how far through it.

@@ -31,6 +31,8 @@ final class Mech {
         static let rockets = Features(rawValue: 4)
         static let boost = Features(rawValue: 8)
         static let sword = Features(rawValue: 16)
+        /// The cleric's shield bubble (`MechCleric.swift`): bought apart, like the rest of a mech's features.
+        static let bubble = Features(rawValue: 32)
         static let all: Features = [.armor, .cannon, .rockets, .boost, .sword]
         /// What every mech comes with: its main gun on the trigger (the first mech's rotary cannon, the ANVIL's plasma
         /// fists). Everything else is bought. (The gun keeps its line in the shops below, never shown while it's fitted.)
@@ -55,12 +57,15 @@ final class Mech {
         case anvil = 1
         /// SYLVARA (`MechSylvara.swift`): wings and a charged sniper rifle, bought whole.
         case sylvara = 2
+        /// The cleric, GABRIEL (`MechCleric.swift`): a spear and a tower shield, the bubble bought after.
+        case cleric = 3
 
         var spec: Spec {
             switch self {
             case .standard: return Spec.standard
             case .anvil: return Spec.anvil
             case .sylvara: return Spec.sylvara
+            case .cleric: return Spec.cleric
             }
         }
     }
@@ -341,6 +346,23 @@ final class Mech {
     var hover = false
     var hoverK: Float = 0
     var jumpTapT: Float = 9
+    // The cleric's (`MechCleric.swift`): whether its pilot holds its shield up, and how far it is raised (0 at its side,
+    // 1 in front); its spear (`ClericSpear`); how far through a jab it is and the wait after one (seconds); how far
+    // through a throw (seconds, 0 for none) and the wait before the next; how long since it caught the spear back; its
+    // bubble's seconds left (0 for none), the wait before it can be put up again and the time to its next tick; and
+    // whether Fire was held last step, so a press throws and the next recalls.
+    var guardUp = false
+    var guardK: Float = 0
+    var spear = ClericSpear()
+    var jabT: Float = 0
+    var jabCool: Float = 0
+    var throwT: Float = 0
+    var spearCool: Float = 0
+    var catchT: Float = 9
+    var bubbleT: Float = 0
+    var bubbleCool: Float = 0
+    var bubbleTick: Float = 0
+    var fireHeld = false
     /// On a client: whether the host's last word was that it was rolling.
     var rollHeard = false
     // Stuck (`MechStuck.swift`): how long its pilot has pushed it without it getting anywhere from where it was
@@ -371,14 +393,17 @@ final class Mech {
         legYaw = yaw
         health = spec.baseHealth
         dashes = spec.dashCharges
-        // SYLVARA comes whole: its rifle and its wings, nothing more to buy.
+        // SYLVARA comes whole: its rifle and its wings, nothing more to buy. The cleric comes with its spear and shield
+        // and all its armour: its bubble is bought after.
         if kind == .sylvara { features = [.cannon, .boost] }
+        if kind == .cleric { features = [.armor, .cannon, .sword] }
     }
 
     var landed: Bool { dropT <= 0 }
     var speed: Float { length(float2(vel.x, vel.z)) }
     var isAnvil: Bool { kind == .anvil }
     var isSylvara: Bool { kind == .sylvara }
+    var isCleric: Bool { kind == .cleric }
 
     /// Where it is drawn and shot at while it falls.
     var shownPos: float3 { pos + visualOffset + float3(0, dropLift, 0) }
@@ -412,6 +437,12 @@ final class Mech {
         var pod = [float4x4](repeating: .identity, count: 2)
         /// SYLVARA's wings (`MechSylvara.swift`), each at its hinge: right, then left.
         var wing = [float4x4](repeating: .identity, count: 2)
+        /// The cleric's (`MechCleric.swift`; `armR`, `armL` its upper arms and `fore` its forearms, as the ANVIL's): its
+        /// shield at the grip on its back, its spear at its grip in the right hand, and the hinges of its tabard and cape.
+        var shield = float4x4.identity
+        var spear = float4x4.identity
+        var tabard = float4x4.identity
+        var cape = float4x4.identity
     }
 
     func pose(ground: (float3) -> Float) -> Pose {
@@ -446,13 +477,14 @@ final class Mech {
         // The ANVIL drops into a punch, bending its knees; the first mech lunges into a sword's cut; SYLVARA braces to
         // fire; dashing, it crouches low on its thrusters; limping, its hips dip as the bad leg takes the weight.
         let blow = isAnvil ? punchPose : nil
-        let lunge = swingLunge
+        // The cleric leans into a jab, and crouches behind its shield raised (`MechCleric.swift`).
+        let lunge = isCleric ? clericLunge : swingLunge
         let braced = brace * (1 - hang)
         let lame = limp * moving * (1 - sf)
         let badSide: Float = badLeg == 0 ? 1 : -1
         let onBad = lame > 0 ? pow(Swift.max(0, sin(stride - Mech.footfallPhase) * badSide), 2) * lame : 0
         let low = drop + g.sink + (blow?.crouch ?? 0) + dip * sp.landDrop + 0.18 * Mech.size * sf + 0.08 * Mech.size * braced
-            + 0.2 * Mech.size * lunge + Mech.limpDip * sp.hipHeight * onBad
+            + 0.2 * Mech.size * lunge + Mech.limpDip * sp.hipHeight * onBad + (isCleric ? Mech.clericBrace * Mech.size * guardEase : 0)
 
         // The feet first: each that is down where it came down (`footAt`), on the ground under it with its sole to the
         // lie of the land; each swinging from where it lifted to where its stride puts it down, clear of the ground
@@ -610,6 +642,10 @@ final class Mech {
             anvilUpperBody(&p, lean: walkLean, bend: bend, settle: settle, twist: walkTwist, upright: slopeRoll)
             return p
         }
+        if isCleric {
+            clericUpperBody(&p, lean: walkLean, bend: bend, settle: settle, twist: walkTwist, upright: slopeRoll)
+            return p
+        }
         let lean = walkLean + Mech.flyLean * fly
         // A sword stroke: the body winds back, then turns through the cut; the left arm goes up and comes down across.
         let cut = swingPose
@@ -675,16 +711,19 @@ final class Mech {
     /// fist and the middle of its right rocket box, SYLVARA's rifle.
     func cockpit(_ p: Pose) -> float3 { p.torso.transformPoint(spec.cockpit) }
     func gunMuzzle(_ p: Pose) -> float3 {
-        isAnvil ? fistMuzzle(p, 0) : isSylvara ? p.armR.transformPoint(Mech.sylvaraMuzzle) : p.armR.transformPoint(Mech.gunMuzzle)
+        isCleric ? p.spear.transformPoint(.zero)
+            : isAnvil ? fistMuzzle(p, 0) : isSylvara ? p.armR.transformPoint(Mech.sylvaraMuzzle) : p.armR.transformPoint(Mech.gunMuzzle)
     }
     func rocketMuzzle(_ p: Pose) -> float3 {
-        isAnvil ? podTube(p, 0, 4) : isSylvara ? p.armR.transformPoint(Mech.sylvaraMuzzle) : p.armL.transformPoint(Mech.rocketMuzzle)
+        isCleric ? p.spear.transformPoint(.zero)
+            : isAnvil ? podTube(p, 0, 4) : isSylvara ? p.armR.transformPoint(Mech.sylvaraMuzzle) : p.armL.transformPoint(Mech.rocketMuzzle)
     }
 
     /// Its shape for bullets: capsules round the hull, the arms and each leg, as posed.
     func shapes(_ p: Pose) -> [(a: float3, b: float3, r: Float)] {
         if isAnvil { return anvilShapes(p) }
         if isSylvara { return sylvaraShapes(p) }
+        if isCleric { return clericShapes(p) }
         let k = Mech.size
         var out: [(float3, float3, Float)] = [
             (p.torso.transformPoint(float3(-0.75, 0.95, 0.05) * k), p.torso.transformPoint(float3(0.75, 0.95, 0.05) * k), 1.0 * k),
@@ -976,7 +1015,7 @@ extension Game {
             }
             m.dashes = Swift.min(m.spec.dashCharges, m.dashes + dt / m.spec.dashRecharge)
             m.rocketCool = Swift.max(0, m.rocketCool - dt)
-            if m.isAnvil { anvilIdle(m, dt) } else if m.isSylvara { sylvaraIdle(m, dt) } else if !m.firing { cool(m, dt) }
+            if m.isAnvil { anvilIdle(m, dt) } else if m.isSylvara { sylvaraIdle(m, dt) } else if m.isCleric { clericIdle(m, dt) } else if !m.firing { cool(m, dt) }
         }
         // A pilot who has gone (died, left the game) leaves it standing empty.
         for m in mechs where m.pilot != nil {
@@ -1033,6 +1072,10 @@ extension Game {
         } else if m.isSylvara {
             // The charged rifle (`MechSylvara.swift`).
             sylvaraWeapons(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
+        } else if m.isCleric {
+            // The spear, the shield and the bubble (`MechCleric.swift`): its jab in place of the sword.
+            clericWeapons(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
+            return
         } else {
             mechGuns(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
         }
@@ -1067,7 +1110,9 @@ extension Game {
         let fwd = float2(-sin(m.yaw), -cos(m.yaw)), right = float2(cos(m.yaw), -sin(m.yaw))
         var wish = fwd * cmd.forward + right * cmd.strafe
         if length(wish) > 1 { wish = normalize(wish) }
-        let running = cmd.sprint && cmd.forward > 0.3
+        // The cleric's shield, up while the sights key is held (not while it is the bubble), and only a walk behind it.
+        if m.isCleric { clericGuard(m, held: cmd.katanaGuard && ready, dt: dt) }
+        let running = cmd.sprint && cmd.forward > 0.3 && !(m.isCleric && m.guardUp)
         var target = wish * (running ? sp.runSpeed : sp.walkSpeed) * (ready ? 1 : 0)
         // SYLVARA flies on Jump in place of dashing (`MechSylvara.swift`).
         if m.isSylvara {
@@ -1235,7 +1280,7 @@ extension Game {
             onNetEvent?(.hitSmoke(pos: v.chest, dir: float3(fwd.x, 0.3, fwd.y), headshot: false))
         }
         for o in mechs where o !== m && o.landed && o.squad != m.squad && inCut(o.pos, extra: o.spec.radius) {
-            damageMech(o, mechDamage, by: s, at: o.pos + float3(0, o.spec.hipHeight, 0))
+            damageMech(o, mechDamage, by: s, at: o.pos + float3(0, o.spec.hipHeight, 0), from: m.pos + float3(0, m.spec.hipHeight, 0))
         }
     }
 
@@ -1390,11 +1435,14 @@ extension Game {
     func mechHit(_ m: Mech, origin o: float3, dir d: float3, maxT: Float) -> Float? {
         // Nowhere near it.
         let middle = m.shownPos + float3(0, m.spec.height * 0.5, 0)
-        guard length(o + d * Swift.max(dot(middle - o, d), 0) - middle) < 4.5 * Mech.size else { return nil }
+        guard length(o + d * Swift.max(dot(middle - o, d), 0) - middle) < Swift.max(4.5 * Mech.size, m.spec.height * 0.75) else { return nil }
         var best: Float?
-        for c in m.shapes(pose(of: m)) {
+        let p = pose(of: m)
+        for c in m.shapes(p) {
             if let t = rayCapsule(origin: o, dir: d, a: c.a, b: c.b, r: c.r), t < (best ?? maxT) { best = t }
         }
+        // The cleric's shield is in the way of what comes at it from in front (`MechCleric.swift`).
+        if m.isCleric, let t = m.shieldRay(p, origin: o, dir: d), t < (best ?? maxT) { best = t }
         return best
     }
 
@@ -1458,7 +1506,9 @@ extension Game {
     }
 
     /// Damage to a soldier from a mech's guns: through their shield, knocking them down or killing them.
-    func hurtByMech(_ v: Soldier, _ dmg: inout Float, by s: Soldier, weapon: String, headshot: Bool) {
+    /// `field` is a cleric's bubble's own harm, which its shelter doesn't take from (`MechCleric.swift`).
+    func hurtByMech(_ v: Soldier, _ dmg: inout Float, by s: Soldier, weapon: String, headshot: Bool, field: Bool = false) {
+        if !field { dmg *= bubbleShelter(squad: v.squad, at: v.chest, from: s, or: s.pos) }
         v.lastHitFrom = s.pos
         v.hurtFlash = 1
         onNetEvent?(.hurt(victim: UInt8(clamping: v.id), from: s.pos))
@@ -1592,10 +1642,18 @@ extension Game {
     }
 
     /// Takes damage, and is wrecked at none left: it throws its pilot clear, collapses and blows up (`wreckMech`).
-    func damageMech(_ m: Mech, _ amount: Float, by s: Soldier?, at p: float3) {
+    /// `from` is where a blow came from when that isn't `p` (a blade's swing). A cleric's shield takes most of what
+    /// strikes it or comes at it from in front of it, and a cleric's bubble most of what comes into it from enemies
+    /// outside (`MechCleric.swift`); `field` is the bubble's own harm, which neither stops.
+    func damageMech(_ m: Mech, _ amount: Float, by s: Soldier?, at p: float3, from: float3? = nil, field: Bool = false) {
         guard m.health > 0 else { return }
         // A pilot in god mode (`Cheats.swift`): their mech can't be hurt either.
         if let pilot = m.pilot.flatMap(soldier), pilot.god { return }
+        var amount = amount
+        if !field {
+            if m.isCleric { amount *= m.shieldPasses(pose(of: m), at: p, from: from) }
+            amount *= bubbleShelter(squad: m.squad, at: m.pos + float3(0, m.spec.hipHeight, 0), from: s, or: from ?? p)
+        }
         m.health -= amount
         m.noteHit(amount)
         if let pilot = m.pilot, pilot == player?.id { shake = Swift.max(shake, Mech.hitShake(amount)) }

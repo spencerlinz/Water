@@ -2,12 +2,13 @@ import Foundation
 
 /// The kinds of match: rounds over a charge, a fight for territory, a battle royale, and Mech Royale (the battle royale
 /// on big Austin's walled hexes, `HexRoyale.swift`), and zombies (one squad against waves of the dead, at night on
-/// Timberfall, `Zombies.swift`). The map decides which.
+/// Timberfall, `Zombies.swift`), and Mech Killstreak (squads of mechs on big Austin, open, first to a streak of 20,
+/// `MechKillstreak.swift`). The map decides which.
 enum GameKind: Int, CaseIterable {
-    case charge, territory, royale, mechRoyale, zombies
+    case charge, territory, royale, mechRoyale, zombies, mechKillstreak
 
     /// Either battle royale: squads, bots and a drop.
-    var isRoyale: Bool { self == .royale || self == .mechRoyale }
+    var isRoyale: Bool { self == .royale || self == .mechRoyale || self == .mechKillstreak }
 
     var title: String {
         switch self {
@@ -16,6 +17,7 @@ enum GameKind: Int, CaseIterable {
         case .royale: return "BATTLE ROYALE"
         case .mechRoyale: return "MECH ROYALE"
         case .zombies: return "ZOMBIES"
+        case .mechKillstreak: return "MECH KILLSTREAK"
         }
     }
 
@@ -27,6 +29,7 @@ enum GameKind: Int, CaseIterable {
         case .royale: return "Drop in, find a gun, be the last one standing."
         case .mechRoyale: return "Big Austin in 19 walled hexes. Survive each one or be bombed."
         case .zombies: return "One squad of up to 15 against waves of the dead, all night long."
+        case .mechKillstreak: return "Pick a mech, fight other squads. First to 20 kills without all dying wins."
         }
     }
 
@@ -34,11 +37,14 @@ enum GameKind: Int, CaseIterable {
 }
 
 extension MapID {
-    var kind: GameKind { self == .timberfallNight ? .zombies : self == .austin ? .mechRoyale : isRoyale ? .royale : isTerritory ? .territory : .charge }
+    var kind: GameKind {
+        self == .timberfallNight ? .zombies : self == .austinKillstreak ? .mechKillstreak : self == .austin ? .mechRoyale
+            : isRoyale ? .royale : isTerritory ? .territory : .charge
+    }
 
     /// The blurb without the kind it opens with, for where the kind is already plain.
     var shortBlurb: String {
-        for lead in ["Battle royale: ", "Mech Royale: ", "Territory: ", "Zombies: "] where blurb.hasPrefix(lead) {
+        for lead in ["Battle royale: ", "Mech Royale: ", "Territory: ", "Zombies: ", "Mech Killstreak: "] where blurb.hasPrefix(lead) {
             let rest = blurb.dropFirst(lead.count)
             return rest.prefix(1).uppercased() + rest.dropFirst()
         }
@@ -79,6 +85,9 @@ struct GameMaster {
                 return "\(kind == .mechRoyale ? HexRules.players : royaleBots + 1) players  -  \(squads)  -  \(skill) bots"
             case .zombies:
                 return "A squad of \(squadSize)  -  waves of the dead until the squad falls"
+            case .mechKillstreak:
+                let squads = squadSize == 1 ? "solo" : squadSize == 2 ? "duos" : "trios"
+                return "Mechs only  -  \(squads)  -  first squad to a streak of \(Killstreak.goal)"
             }
         }
     }
@@ -119,6 +128,9 @@ struct GameMaster {
         case .zombies:
             // Never picked (`pickKind`), but whole all the same.
             plan.squadSize = MatchSettings.zombieSquadMax
+        case .mechKillstreak:
+            // Never picked (`pickKind`) either: chosen from the menu.
+            plan.squadSize = pickSquadSize()
         case .royale, .mechRoyale:
             plan.squadSize = pickSquadSize()
             var low: Float = 69, high: Float = 99
@@ -165,8 +177,8 @@ struct GameMaster {
         if recent.suffix(2).count == 2 && !recent.suffix(2).contains(where: \.isRoyale) { weights[.royale, default: 1] *= 1.6 }
         if recent.count >= 2 && recent.suffix(2).allSatisfy({ $0 == recent.last }) { weights[recent.last!] = 0 }
         var options: [(GameKind, Float)] = []
-        // Zombies is a night in of its own, chosen from the menu, not one match among others.
-        for k in GameKind.allCases where k != .zombies { options.append((k, weights[k] ?? 1)) }
+        // Zombies is a night in of its own, chosen from the menu, not one match among others; Mech Killstreak too.
+        for k in GameKind.allCases where k != .zombies && k != .mechKillstreak { options.append((k, weights[k] ?? 1)) }
         return weighted(options)
     }
 

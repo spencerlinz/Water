@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 75
+    static let version: UInt8 = 77
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -1437,6 +1437,8 @@ struct RoyaleNet: Equatable {
     var hex: HexNet?
     /// Zombie mode's wave, in zombie mode (`Zombies.swift`).
     var zombies: ZombieNet?
+    /// Mech Killstreak's streaks and comebacks, in Mech Killstreak (`MechKillstreak.swift`).
+    var killstreak: KillstreakNet?
 
     func encode(_ w: inout ByteWriter) {
         w.u32(UInt32(truncatingIfNeeded: seed))
@@ -1463,6 +1465,8 @@ struct RoyaleNet: Equatable {
         hex?.encode(&w)
         w.bool(zombies != nil)
         zombies?.encode(&w)
+        w.bool(killstreak != nil)
+        killstreak?.encode(&w)
     }
 
     init() {}
@@ -1486,6 +1490,7 @@ struct RoyaleNet: Equatable {
         }
         if r.bool() { hex = HexNet(&r) }
         if r.bool() { zombies = ZombieNet(&r) }
+        if r.bool() { killstreak = KillstreakNet(&r) }
     }
 }
 

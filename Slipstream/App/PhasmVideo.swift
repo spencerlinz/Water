@@ -10,8 +10,9 @@ import simd
 /// down a street at a building, the slide, low on its limbs onto the building's wall, up it and over the edge onto the
 /// roof, still there until it cloaks (as someone else sees it, a shimmer; as its own side sees it, a ghost), a blink off
 /// the roof out over the street, the pistol at a mech down the street (down the sights and from the hip through its
-/// pilot's eyes, with where each of those shots lands on the screen against the middle of the reticle printed), and a
-/// cluster grenade bursting over it. A caption names each part.
+/// pilot's eyes, with where each of those shots' pellets lands on the screen against the middle of the reticle printed),
+/// a sneak attack from the cloak through its pilot's eyes, a cluster grenade's 24 bomblets blanketing the ground round
+/// it, and its pellets stopping on the edge of a cleric's bubble round it. A caption names each part.
 enum PhasmVideo {
     struct Camera {
         var eye: float3
@@ -158,6 +159,7 @@ enum PhasmVideo {
         put(me, station.pos + float3(sin(station.yaw), 0, cos(station.yaw)) * 1.5)
         me.money = 60000
         guard game.royaleBuy(RoyaleShopItem.phasm.rawValue, me), let m = game.mechs.first(where: { $0.isPhasm }) else { print("no PHASM"); return }
+        m.features.formUnion([.cloak, .cluster])
         for _ in 0..<Int((Mech.dropTime + 0.6) / dt) { game.update(dt: dt, playerCmd: UserCmd(yaw: me.yaw, pitch: 0)) }
         m.pos = s.stand
         m.yaw = toWall
@@ -261,7 +263,7 @@ enum PhasmVideo {
             let d = viewForward(yaw: m.yaw, pitch: 0), r = float3(cos(m.yaw), 0, -sin(m.yaw))
             return Camera(eye: gun + d * 5 - r * 6 + float3(0, 1.5, 0), at: gun, fov: 50)
         }
-        // Where each shot through its pilot's eyes lands on the screen they saw as it went, from the middle of its
+        // Where each pellet through its pilot's eyes lands on the screen they saw as it went, from the middle of its
         // reticle (the six rounds), and how far out the rounds were.
         var landed: [(hip: Bool, off: Float, ring: Float)] = []
         game.onNetEvent = { e in
@@ -271,18 +273,16 @@ enum PhasmVideo {
             let off = length(view.project(end).pos - size * 0.5)
             let ring = HUD.phasmRing(fovY: frame.fovY, height: size.y)
             landed.append((!m.phasm.aiming, off, ring))
-            print(String(format: "  a shot %@: lands %.2f px from the middle of the %@, the chambers %.1f px out", m.phasm.aiming ? "aimed" : "from the hip", off,
-                         m.phasm.aiming ? "view (where the six are from the hip)" : "six", ring))
         }
-        // Down the sights, through its pilot's eyes: every shot exactly where they aim.
+        // Down the sights, through its pilot's eyes: its pellets in a tighter spread.
         film("AIM DOWN SIGHTS  (\(InputCode.label(ControlSettings().keyboardCode(.scope))))", 0.9, snaps: [(0.85, "sights")], cmd: { t in
             var c = aim(hull()); c.scopeToggle = t < dt * 0.5; return c
         }, cam: { _ in nil })
-        film("AIMED  -  EVERY SHOT EXACTLY ON THE MARK", 1.8, snaps: [(0.03, "aimed_shot")], cmd: { t in
+        film("AIMED  -  A TIGHTER SPREAD", 1.8, snaps: [(0.03, "aimed_shot")], cmd: { t in
             var c = aim(hull()); c.fire = t < dt * 0.5 || abs(t - 0.9) < dt * 0.5; return c
         }, cam: { _ in nil })
         film("", 0.5, cmd: { t in var c = aim(hull()); c.scopeToggle = t < dt * 0.5; return c }, cam: { _ in nil })
-        // From the hip, through its pilot's eyes: the six rounds are the reticle, a shot lands inside them, and the
+        // From the hip, through its pilot's eyes: the six rounds are the reticle, its pellets land inside them, and the
         // cylinder empties; out of rounds it reloads itself, the chambers filling again. Out in the street (a cut): the
         // two aimed shots shoved it back against the building behind.
         m.pos = fightAt + n * 6
@@ -300,7 +300,7 @@ enum PhasmVideo {
         m.vel = .zero
         m.phasm.shove = .zero
         let hip = landed.filter(\.hip), aimedShots = landed.filter { !$0.hip }
-        print(String(format: "reticle: %d aimed shots land at most %.2f px from the middle of the view; %d of %d from the hip land inside the chambers (%.1f px out at most, the chambers %.1f px out)",
+        print(String(format: "reticle: %d aimed pellets land at most %.2f px from the middle of the view; %d of %d from the hip land inside the chambers (%.1f px out at most, the chambers %.1f px out)",
                      aimedShots.count, aimedShots.map(\.off).max() ?? -1, hip.filter { $0.off < $0.ring - HUD.phasmChamber }.count, hip.count,
                      hip.map(\.off).max() ?? -1, hip.map(\.ring).min() ?? -1))
         // From the hip, from the side: each shot shoves it back.
@@ -313,14 +313,67 @@ enum PhasmVideo {
         m.vel = .zero
         m.phasm.shove = .zero
         film("RELOAD  -  2.8 S", 1.2, cmd: { _ in aim(hull()) }, cam: { _ in gunCam() })
-        let feet = dummy.pos + n * 3
-        // Wound up 0.5 s, the canister splits 1.5 s after it leaves the hand, the bomblets go off 0.6 s after they land.
+        // Still until it cloaks, through its pilot's eyes, then its first shot out of the cloak: a sneak attack.
+        (m.phasm.ammo, m.phasm.reloadT, m.phasm.fireCool) = (Mech.pistolShots, 0, 0)
+        let beforeSneak = dummy.health
+        var cloakedAtShot = false
+        film("SNEAK ATTACK  -  ITS FIRST SHOT FROM THE CLOAK DOES 4X", 4.7, snaps: [(4.05, "sneak_ready"), (4.3, "sneak_shot")], cmd: { t in
+            var c = aim(hull())
+            c.fire = abs(t - 4.2) < dt * 0.5
+            if c.fire { cloakedAtShot = m.cloaked }
+            if abs(t - 4.0) < dt * 0.5 {
+                // Where its pilot's eye is, and what is behind it.
+                let v = Mech.view(of: m, yaw: me.yaw, pitch: me.pitch)
+                let root = Mech.viewRoot(of: m)
+                let drawn = world.shotCast(origin: v.pivot, dir: -v.forward, maxT: 60)?.t ?? -1
+                let solid = world.raycast(origin: v.pivot, dir: -v.forward, maxT: 60)?.t ?? -1
+                let back = game.mechEyeBack(pivot: v.pivot, forward: v.forward, back: length(v.eye - v.pivot))
+                print(String(format: "sneak view: shoulder %.0f%% out; behind it, drawn %.1f m, collision %.1f m; eye %.1f m back of %.1f; shoulder in sight of the hull %@ (collision %@)",
+                             m.viewRoom * 100, drawn, solid, back, length(v.eye - v.pivot), world.lineOfSight(root, v.pivot) ? "yes" : "no",
+                             world.collisionClear(root, v.pivot) ? "yes" : "no"))
+            }
+            return c
+        }, cam: { _ in nil })
+        print(String(format: "sneak attack: cloaked when it fired %@; the dummy mech lost %.0f (a shot from the cloak, 30 m off)",
+                     cloakedAtShot ? "yes" : "no", beforeSneak - dummy.health))
+        // Onto the open grass beside the dummy, so the whole circle its bomblets blanket is seen from overhead.
+        let grass = dummy.pos - across * 12
+        let feet = float3(grass.x, game.mechGround(grass + float3(0, 3, 0)), grass.z)
+        // Wound up 0.5 s, the canister splits as it comes down, the bomblets go off 0.6 to 1 s after they land.
         let before = dummy.health
-        film("CLUSTER GRENADE  (G)", 6, snaps: [(1.2, "cluster_thrown"), (2.3, "bomblets"), (3.6, "bomblets_land"), (4.2, "bomblets_go_off"),
-                                                (4.5, "bomblets_go_off_2"), (4.8, "bomblets_go_off_3")], cmd: { t in
+        film("CLUSTER GRENADE  (G)  -  24 BOMBLETS OVER THE WHOLE CIRCLE", 5.4,
+             snaps: [(1.2, "cluster_thrown")] + (0..<9).map { (2.2 + Float($0) * 0.3, "from_above_\($0 + 1)") }, cmd: { t in
             var c = aim(feet); c.grenade = t < dt * 0.5; return c
-        }) { _ in Camera(eye: fightMid + sideEye, at: fightMid + n * 4 + float3(0, 3, 0), fov: 55) }
+        }) { t in
+            // From the side as it goes; from overhead as its bomblets come down over the circle and go off.
+            t < 2.0 ? Camera(eye: fightMid + sideEye, at: fightMid - across * 6 + float3(0, 3, 0), fov: 55)
+                : Camera(eye: feet + float3(0, 24, 0) - n * 7, at: feet, fov: 55)
+        }
         print(String(format: "cluster: the dummy mech %.0f -> %.0f", before, dummy.health))
+        // A cleric of the dummy's squad behind it, its bubble up round the dummy and PHASM well outside it (from inside,
+        // a gun shoots what is in it): every pellet stops on its edge.
+        let flat = { (p: float3) in float2(p.x, p.z) }
+        let spots = [Float(14), 16, 18, 20, 22, 12].flatMap { d in [Float(0), -5, 5].map { dummy.pos + n * d + across * $0 } }
+        let clericAt = spots.first { p in
+            length(flat(p) - flat(m.pos)) > Mech.bubbleRadius + 8 && length(flat(p) - flat(dummy.pos)) < Mech.bubbleRadius - 10
+                && !game.mechBlocked(float3(p.x, game.mechGround(p + float3(0, 3, 0)), p.z))
+        } ?? dummy.pos + n * 14
+        let cleric = Mech(id: 78, owner: -1, squad: dummy.squad, at: clericAt, yaw: toWall, kind: .cleric)
+        cleric.dropT = 0
+        cleric.pos.y = game.mechGround(cleric.pos + float3(0, 3, 0))
+        cleric.bubbleT = Mech.bubbleTime - Mech.bubbleForm - 0.2
+        game.mechs.append(cleric)
+        (m.phasm.ammo, m.phasm.reloadT, m.phasm.fireCool) = (Mech.pistolShots, 0, 0)
+        var stopped: [Float] = []
+        game.onNetEvent = { e in if case .shot(_, _, _, let end) = e { stopped.append(length(end - cleric.pos)) } }
+        let untouched = dummy.health
+        film("A CLERIC'S BUBBLE  -  NOTHING GETS IN", 2, snaps: [(0.36, "bubble_stops"), (0.86, "bubble_stops_2")], cmd: { t in
+            var c = aim(hull()); c.fire = abs(t - 0.3) < dt * 0.5 || abs(t - 0.8) < dt * 0.5; return c
+        }) { _ in Camera(eye: fightMid + sideEye * 1.3 + float3(0, 6, 0), at: fightMid + n * 6 + float3(0, mid * 0.6, 0), fov: 60) }
+        game.onNetEvent = nil
+        print(String(format: "bubble: %d pellets, all %.1f-%.1f m from the cleric (its edge %.0f m); the dummy %.0f -> %.0f, PHASM %.0f m from the cleric",
+                     stopped.count, stopped.min() ?? -1, stopped.max() ?? -1, Mech.bubbleRadius, untouched, dummy.health, length(m.pos - cleric.pos)))
+        game.mechs.removeAll { $0 === cleric }
 
         input.markAsFinished()
         let done = DispatchSemaphore(value: 0)

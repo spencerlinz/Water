@@ -254,6 +254,8 @@ struct RoyaleRules {
     static func of(_ id: MapID) -> RoyaleRules {
         switch id {
         case .austin: return RoyaleRules(ringPace: 3, stationSpacing: 520, npcGroups: 16, mechs: true)
+        // Mech Killstreak: the same city's stations, nobody else's people and no ring (`MechKillstreak.swift`).
+        case .austinKillstreak: return RoyaleRules(ringPace: 1, stationSpacing: 520, npcGroups: 0, mechs: true)
         default: return RoyaleRules()
         }
     }
@@ -362,6 +364,8 @@ final class RoyaleState {
     var hexes: HexState?
     /// Zombie mode's waves, in place of the ring and the other squads (`Zombies.swift`).
     var zombies: ZombieState?
+    /// Mech Killstreak's streaks and comebacks, in Mech Killstreak (`MechKillstreak.swift`).
+    var killstreak: KillstreakState?
 
     init(layout: RoyaleLayout, seed: UInt64) {
         self.layout = layout
@@ -600,7 +604,8 @@ extension Game {
         r.shipEnd = float3(mid.x + dir.x * reach, L.dropHeight, mid.y + dir.y * reach)
         r.shipT = 0
 
-        scatterLoot(r)
+        // Mech Killstreak: everyone is in a mech the whole match, so nothing lies about (and none is built from the seed).
+        if killstreakMode { r.loot.removeAll(); r.lootGrid.removeAll() } else { scatterLoot(r) }
         r.seededLoot = r.loot.count
         r.touchedLoot.removeAll()
         placeBuyStations(r)
@@ -646,16 +651,21 @@ extension Game {
         emptySuits.removeAll()
         plasmaMarks.removeAll()
         // Zombie mode: the dead's pool in place of the map's people, and the squad on the ground at the lodge.
+        r.killstreak = nil
         if zombieMode {
             placeZombies(r)
             startZombies(r)
+        } else if killstreakMode {
+            // Mech Killstreak: everyone in their mech at once, squads spread over the city (`MechKillstreak.swift`).
+            r.zombies = nil
+            startKillstreak(r)
         } else {
             r.zombies = nil
             placeNPCs(r)
         }
         // Mech Royale: the board instead of the ship, everyone over their own hex.
-        if r.zombies != nil {
-            // (No ship: the squad starts on the ground.)
+        if r.zombies != nil || r.killstreak != nil {
+            // (No ship: the squad starts on the ground, or every squad in its mechs.)
         } else if royaleHexes, map.royale != nil {
             setupHexes(r)
             if role != .client, let hx = r.hexes { hexDrop(r, hx) }
@@ -904,10 +914,12 @@ extension Game {
                 zombieNoise(z, dt: dt)
             } else if let hx = r.hexes {
                 updateHexes(r, hx, dt: dt)
+            } else if let k = r.killstreak {
+                updateKillstreak(r, k, dt: dt)
             } else {
                 advanceRing(r, dt: dt)
             }
-            if r.zombies == nil { ringDamage(r, dt: dt) }
+            if r.zombies == nil && r.killstreak == nil { ringDamage(r, dt: dt) }
             updateDowned(r, dt: dt)
         case .ended:
             if r.shipT < 1 { r.shipT += dt * r.shipSpeed / r.shipLength }
@@ -1005,6 +1017,11 @@ extension Game {
         }
         // Whoever they were reviving is on their own now.
         if v.kit.reviving >= 0, let t = soldier(v.kit.reviving), t.kit.reviver == v.id { t.kit.reviveT = 0; t.kit.reviver = -1 }
+        // Mech Killstreak: nothing spills (their money stays theirs) and they come back (`MechKillstreak.swift`).
+        if let k = r.killstreak {
+            if !v.npc { killstreakDeath(v, by: killer, r, k) }
+            return
+        }
         // Their kit spills where they fell, and a suit they wore stays standing there.
         dropKit(v, r)
         // Bots that know of it go to look it over once the fighting is done (`BotCare.swift`).

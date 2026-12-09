@@ -50,6 +50,8 @@ extension BotMechTest {
         }
         check("the bot climbs into its PHASM once it lands", true, String(format: "%.0f s", tBoard))
         _ = step(m.spec.embarkTime + 0.2)
+        // Its cloak and cluster grenades, as a bot with the money buys them (`mechShopping`).
+        m.features.formUnion([.cloak, .cluster])
 
         // A tall building with open ground in front of it; the bot 22 m out from its wall, and a fight heard beyond it.
         let site = PhasmTest.wallSite(game, near: [station.pos] + (game.royale?.stations.map(\.pos) ?? []), out: 22, clear: 40, tall: 16...40)

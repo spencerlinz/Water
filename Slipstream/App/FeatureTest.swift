@@ -558,8 +558,7 @@ enum FeatureTest {
             mech.embarkT = 1
             show()
             let view = Mech.view(of: mech, yaw: pilot.yaw, pitch: pilot.pitch)
-            var reach = mech.spec.viewBack
-            if let h = g.world.raycast(origin: view.pivot, dir: -view.forward, maxT: reach + 0.3) { reach = Swift.max(h.t - 0.3, 1.5) }
+            let reach = g.mechEyeBack(pivot: view.pivot, forward: view.forward, back: mech.spec.viewBack)
             let theirView = view.pivot - view.forward * reach
             check("royale: watching a pilot through their eyes is their own view of the mech, from behind it, with no rifle drawn",
                   gunOnFoot && watched() === pilot && length(frame.eye - theirView) < 0.05 && frame.vmItems.isEmpty && frame.vmSkins.isEmpty,

@@ -1,0 +1,290 @@
+import Foundation
+import simd
+
+/// `--killstreak-test`: Mech Killstreak without a window, on big Austin open (`MechKillstreak.swift`). The map and the
+/// mode; everyone in the mech they picked at the start, squads spread over the city, no ring and nothing to pick up;
+/// the opening holding everyone still while a pick swaps the mech; a buy station's shop from the cockpit (mech things
+/// only); a wreck killing its pilot, paying and counting to the squad's streak; someone back beside a squadmate; a
+/// squad wiped out back together, away from the rest, its streak at 0; what was bought coming back with them; nobody
+/// climbing out; the snapshot's part for it there and back; the win at 20; and bots left to it hunting each other down.
+/// Saves nothing of the player's.
+enum KillstreakTest {
+    static func run() -> Bool {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+            print("\(ok ? "PASS" : "FAIL")  \(name) \(detail)")
+            if !ok { failures += 1 }
+        }
+
+        // The map and the mode.
+        check("Mech Killstreak is big Austin's own entry, last on the wire, the maps before it where they were",
+              MapID.austinKillstreak.kind == .mechKillstreak && MapID.allCases.last == .austinKillstreak
+                && MapID.allCases.firstIndex(of: .timberfallNight) == 8 && MapID.allCases.firstIndex(of: .austin) == 5)
+        check("it is a royale kind, with mechs and no people of the map's own",
+              GameKind.mechKillstreak.isRoyale && RoyaleRules.of(.austinKillstreak).mechs && RoyaleRules.of(.austinKillstreak).npcGroups == 0)
+        var master = GameMaster()
+        var picked = Set<GameKind>()
+        for _ in 0..<300 {
+            let plan = master.next(playerTeam: .attackers)
+            master.begin(plan)
+            picked.insert(plan.kind)
+        }
+        check("the game master never picks it: it is chosen from the menu", !picked.contains(.mechKillstreak))
+        var asked = MatchSettings()
+        asked.killstreakSquads = 99
+        asked.killstreakMech = 9
+        if let data = try? JSONEncoder().encode(asked), let back = try? JSONDecoder().decode(MatchSettings.self, from: data) {
+            check("settings keep the squads and the mech in range", back.killstreakSquads == Killstreak.squadsRange.upperBound
+                  && back.killstreakMech == Killstreak.kinds.count - 1, "\(back.killstreakSquads) squads, mech \(back.killstreakMech)")
+        } else {
+            check("settings with Mech Killstreak's decode", false)
+        }
+
+        // Four squads of three, the player picking GABRIEL.
+        let map = GameMap(id: .austinKillstreak)
+        let game = Game(map: map)
+        game.settings.killstreakMech = Killstreak.index(of: .cleric)
+        let t0 = Date()
+        game.setupRoyale(player: CharacterRoster.fallback, size: 3, players: 12, seed: 31, skill: 0.7)
+        guard let r = game.royale, let k = r.killstreak, let me = game.player else {
+            check("a Mech Killstreak match is set up", false)
+            return false
+        }
+        print(String(format: "set up in %.1f s", Date().timeIntervalSince(t0)))
+        check("it is on at once, with no hexes, no ring and nothing on the ground",
+              game.killstreakMode && r.phase == .live && r.hexes == nil && r.zombies == nil && r.loot.isEmpty && r.radius >= 10_000 && r.damage == 0,
+              "\(r.loot.count) loot, ring \(Int(r.radius))")
+        check("places to come in at, all over the city", k.spawns.count > 100, "\(k.spawns.count)")
+        let people = game.soldiers.filter { !$0.npc }
+        check("twelve, in four squads", people.count == 12 && r.squadCount == 4 && !game.soldiers.contains { $0.npc })
+        check("everyone in a mech of their own, standing", people.allSatisfy { s in
+            s.alive && game.mech(piloting: s).map { $0.landed && $0.owner == s.id && $0.squad == s.squad && !$0.wrecked } == true
+        })
+        check("the player in the one they picked", game.mech(piloting: me)?.kind == .cleric, "\(game.mech(piloting: me)?.spec.name ?? "none")")
+        check("the bots in all sorts", Set(people.compactMap { game.mech(piloting: $0)?.kind }).count >= 3)
+        func centre(_ squad: Int) -> float2 {
+            let ms = people.filter { $0.squad == squad }.compactMap { game.mech(piloting: $0) }
+            return ms.reduce(float2.zero) { $0 + float2($1.pos.x, $1.pos.z) } / Float(Swift.max(ms.count, 1))
+        }
+        var closest: Float = .infinity
+        for a in 0..<4 { for b in (a + 1)..<4 { closest = Swift.min(closest, length(centre(a) - centre(b))) } }
+        var farthest: Float = 0
+        for a in 0..<4 { farthest = Swift.max(farthest, length(centre(a) - (float2(r.layout.playable.min.x, r.layout.playable.min.z) + float2(r.layout.playable.max.x, r.layout.playable.max.z)) * 0.5)) }
+        check("squads start far apart", closest > 250, "\(Int(closest)) m between the closest two")
+        check("but not out at the corners: within reach of the middle", farthest <= Killstreak.startReach(squads: 4) + 40 && closest < 900,
+              "the furthest \(Int(farthest)) m from the middle, within \(Int(Killstreak.startReach(squads: 4))) m")
+        let together = (0..<4).allSatisfy { sq in
+            people.filter { $0.squad == sq }.allSatisfy { length(float2($0.pos.x, $0.pos.z) - centre(sq)) < 40 }
+        }
+        check("and each squad together", together)
+
+        // The opening: nobody moves, whatever they press; a pick swaps the mech at once.
+        let dt: Float = 1 / 60
+        var push = UserCmd(yaw: me.yaw, pitch: 0)
+        push.forward = 1
+        push.sprint = true
+        push.fire = true
+        push.firePressed = true
+        let before = game.mech(piloting: me)!.pos
+        for _ in 0..<60 { game.update(dt: dt, playerCmd: push) }
+        check("the opening holds everyone still", length(game.mech(piloting: me)!.pos - before) < 0.3 && k.opening > 0,
+              String(format: "moved %.2f m, %.1f s to go", length(game.mech(piloting: me)!.pos - before), k.opening))
+        let mechsBefore = game.mechs.count
+        check("a pick in the opening swaps the mech for one of that kind where it stood",
+              game.buy(Killstreak.pickCode + Killstreak.index(of: .phasm)) && game.mech(piloting: me)?.kind == .phasm
+                && game.mechs.count == mechsBefore && length(game.mech(piloting: me)!.pos - before) < 25 && k.picks[me.id] == .phasm)
+        check("the player can pick while it lasts", game.killstreakChoosing(me))
+        while k.opening > 0 { game.update(dt: dt, playerCmd: UserCmd(yaw: me.yaw, pitch: 0)) }
+        check("and not once it's over and they're in", !game.killstreakChoosing(me))
+        // Each way in turn for most of a second (one of them may be into a wall beside where they came in).
+        var ways: [Float] = []
+        for turn in 0..<4 {
+            var go = UserCmd(yaw: me.yaw + Float(turn) * .pi / 2, pitch: 0)
+            go.forward = 1
+            let from = game.mech(piloting: me)!.pos
+            for _ in 0..<45 { game.update(dt: dt, playerCmd: go) }
+            ways.append(length(game.mech(piloting: me)!.pos - from))
+        }
+        check("then they can move", (ways.max() ?? 0) > 3, ways.map { String(format: "%.1f", $0) }.joined(separator: " / ") + " m")
+
+        // Nobody climbs out.
+        var out = UserCmd(yaw: me.yaw, pitch: 0)
+        out.use = true
+        for i in 0..<30 {
+            out.use = i % 2 == 0
+            game.update(dt: dt, playerCmd: out)
+        }
+        check("Use never climbs out", me.mechID != nil && me.alive)
+
+        // A buy station from the cockpit: mech things only.
+        let myMech = game.mech(piloting: me)!
+        if let st = r.stations.first {
+            let spot = float3(st.pos.x + 10, game.mechGround(float3(st.pos.x + 10, st.pos.y + 3, st.pos.z)), st.pos.z)
+            myMech.pos = spot
+            me.pos = spot
+            let rows = game.royaleShop(for: me)
+            check("in a mech by a station, its shop can be used from the cockpit", game.royaleCanBuy(me) && game.canBuy(me))
+            check("the shop has only what is for the mech: its battery and its upgrades",
+                  rows.contains { $0.item == .mechBattery } && !rows.contains { [.mech, .anvil, .sylvara, .cleric, .phasm, .medpack, .antiMechSuit].contains($0.item) },
+                  rows.map(\.name).joined(separator: ", "))
+            myMech.health = myMech.maxHealth * 0.5
+            me.money = 20_000
+            let had = me.money
+            check("its battery can be bought from the cockpit", game.buy(RoyaleShopItem.mechBattery.rawValue) && myMech.health >= myMech.maxHealth - 1 && me.money < had)
+            if let row = game.royaleShop(for: me).first(where: { $0.item != .mechBattery && $0.available }) {
+                check("an upgrade too: \(row.name)", game.buy(row.code))
+            }
+            check("and nobody else's mech", !game.buy(RoyaleShopItem.anvil.rawValue))
+            let far = float3(spot.x + 200, spot.y, spot.z)
+            myMech.pos = far
+            me.pos = far
+            check("away from a station, no shop (Reload vents, as ever)", !game.canBuy(me) || r.stations.contains { length($0.pos - far) < 30 })
+        } else {
+            check("the map has buy stations", false)
+        }
+        let boughtFeatures = myMech.features
+
+        // A wreck: its pilot dies, the wrecker is paid, the squad's streak goes up; back in beside a squadmate.
+        func foe(of squad: Int, not: Int? = nil) -> Soldier? {
+            people.first { $0.squad != squad && $0.squad != not && $0.alive && game.mech(piloting: $0) != nil }
+        }
+        guard let v = foe(of: me.squad), let vm = game.mech(piloting: v) else {
+            check("an enemy in a mech", false)
+            return false
+        }
+        // Money well under the cap, for everyone in the player's squad: the pay is what it should be to the dollar.
+        let myMates = people.filter { $0.squad == me.squad && $0 !== me }
+        for s in [me] + myMates { s.money = 1000 }
+        me.streak = 0
+        game.wreckMech(vm, by: me)
+        check("a wreck kills its pilot", !v.alive && v.mechID == nil)
+        check("pays the one who did it the squad's $1000 and their own $1000", me.money == 1000 + Killstreak.squadPay + Killstreak.wreckerPay(streak: 1)
+              && Killstreak.wreckerPay(streak: 1) == 1000, "$\(me.money - 1000)")
+        check("and each of their squad $1000", myMates.allSatisfy { $0.money == 1000 + Killstreak.squadPay }, myMates.map { "$\($0.money - 1000)" }.joined(separator: " "))
+        check("and counts to their squad's streak", k.streak(of: me.squad) == 1 && k.best[me.squad] == 1)
+        check("the dead wait to come back, their squad still standing", abs((k.back[v.id] ?? 0) - Killstreak.respawnTime) < 0.01 && !k.regrouping.contains(v.squad))
+        var waited: Float = 0
+        while !v.alive && waited < Killstreak.respawnTime + 1 {
+            game.update(dt: dt, playerCmd: nil)
+            waited += dt
+        }
+        let mate = people.first { $0.squad == v.squad && $0 !== v && $0.alive }
+        check("back in after the wait, in a mech of their pick", v.alive && game.mech(piloting: v)?.kind == (k.picks[v.id] ?? .standard),
+              String(format: "%.1f s", waited))
+        if let mate, let mm = game.mech(piloting: mate), let back = game.mech(piloting: v) {
+            check("beside a squadmate", length(float2(back.pos.x - mm.pos.x, back.pos.z - mm.pos.z)) < 70,
+                  "\(Int(length(float2(back.pos.x - mm.pos.x, back.pos.z - mm.pos.z)))) m")
+        }
+
+        // A squad wiped out: all back together, away from everyone, the streak at 0.
+        let wipedSquad = (0..<4).first { $0 != me.squad && $0 != v.squad } ?? (me.squad + 1) % 4
+        k.streak[wipedSquad] = 7
+        k.best[wipedSquad] = 7
+        let squadMechs = people.filter { $0.squad == wipedSquad }.compactMap { game.mech(piloting: $0) }
+        let moneyBefore = me.money, streakBefore = me.streak
+        for m in squadMechs { game.wreckMech(m, by: me) }
+        let owed = (1...squadMechs.count).reduce(0) { $0 + Killstreak.squadPay + Killstreak.wreckerPay(streak: streakBefore + $1) }
+        check("each kill in a row pays the wrecker $100 more than the last", me.streak == streakBefore + squadMechs.count && me.money == moneyBefore + owed
+              && Killstreak.wreckerPay(streak: 2) == 1100 && Killstreak.wreckerPay(streak: 4) == 1300,
+              "\(me.streak) in a row, +$\(me.money - moneyBefore) of $\(owed)")
+        check("wiped out: the streak is back to 0, the best kept", k.streak(of: wipedSquad) == 0 && k.best[wipedSquad] == 7 && k.wipes[wipedSquad] == 1)
+        check("they all wait together", k.regrouping.contains(wipedSquad)
+              && people.filter { $0.squad == wipedSquad }.allSatisfy { abs((k.back[$0.id] ?? 0) - Killstreak.wipeRespawnTime) < 0.01 })
+        check("and the wreckers' streak went up by each", k.streak(of: me.squad) == 1 + squadMechs.count)
+        waited = 0
+        while people.contains(where: { $0.squad == wipedSquad && !$0.alive }) && waited < Killstreak.wipeRespawnTime + 1 {
+            game.update(dt: dt, playerCmd: nil)
+            waited += dt
+        }
+        let wiped = people.filter { $0.squad == wipedSquad }
+        let wc = wiped.reduce(float2.zero) { $0 + float2($1.pos.x, $1.pos.z) } / Float(Swift.max(wiped.count, 1))
+        check("all back after the longer wait", wiped.allSatisfy { $0.alive && game.mech(piloting: $0) != nil } && !k.regrouping.contains(wipedSquad),
+              String(format: "%.1f s", waited))
+        check("together", wiped.allSatisfy { length(float2($0.pos.x, $0.pos.z) - wc) < 60 })
+        let nearestFoe = game.mechs.filter { !$0.wrecked && $0.squad != wipedSquad }.map { length(float2($0.pos.x, $0.pos.z) - wc) }.min() ?? 0
+        check("away from the rest", nearestFoe > 120, "\(Int(nearestFoe)) m from the nearest enemy")
+
+        // The player wrecked: back in with what they bought for that kind.
+        if let them = foe(of: me.squad), let mine = game.mech(piloting: me) {
+            let money = me.money
+            game.wreckMech(mine, by: them)
+            check("the player dies with their mech, keeping their money", !me.alive && me.money == money)
+            check("and can pick again while they wait", game.killstreakChoosing(me))
+            waited = 0
+            while !me.alive && waited < Killstreak.wipeRespawnTime + 1 {
+                game.update(dt: dt, playerCmd: nil)
+                waited += dt
+            }
+            let again = game.mech(piloting: me)
+            check("their run of kills starts again", me.streak == 0)
+            check("back in the same kind with what they bought for it", me.alive && again?.kind == .phasm && again.map { $0.features.isSuperset(of: boughtFeatures) } == true,
+                  "\(again?.features.rawValue ?? 0) of \(boughtFeatures.rawValue)")
+        }
+
+        // The snapshot's part for it, there and back.
+        game.creditKillstreak(wipedSquad)
+        let net = game.killstreakNet(k)
+        guard let whole = game.royaleNet() else {
+            check("the royale's snapshot part", false)
+            return false
+        }
+        var w = ByteWriter(kind: .snapshot)
+        whole.encode(&w)
+        var rd = ByteReader(w.data)
+        _ = rd.u32()
+        _ = rd.u8()
+        _ = rd.u8()
+        let all = RoyaleNet(&rd)
+        let decoded = all.killstreak ?? KillstreakNet()
+        check("its snapshot part comes back the same, after the rest of the royale's", all.killstreak == net && whole.killstreak == net && rd.ok
+              && all.zombies == nil && all.hex == nil)
+        let other = KillstreakState(squads: 4)
+        game.applyKillstreakNet(decoded, other)
+        check("and gives a client the same streaks and picks", other.streak == k.streak && other.best == k.best
+              && people.allSatisfy { other.picks[$0.id] == k.picks[$0.id] })
+
+        // The win at the goal.
+        k.streak[me.squad] = Killstreak.goal - 1
+        if let last = foe(of: me.squad), let lm = game.mech(piloting: last) {
+            game.wreckMech(lm, by: me)
+        }
+        check("a streak of \(Killstreak.goal) wins", k.winner == me.squad && r.winnerSquad == me.squad && game.matchOver && r.phase == .ended,
+              game.banner)
+        check("the winners first", people.filter { $0.squad == me.squad }.allSatisfy { $0.kit.placement == 1 })
+        check("nobody can pick once it is won", !game.killstreakChoosing(me))
+
+        // Bots left to it: they go after each other's mechs, wreck them, and come back.
+        let botGame = Game(map: map)
+        botGame.playerAutopilot = true
+        botGame.setupRoyale(player: CharacterRoster.fallback, size: 2, players: 8, seed: 5, skill: 0.75)
+        guard let br = botGame.royale, let bk = br.killstreak else {
+            check("a bots' match is set up", false)
+            return false
+        }
+        let start = Date()
+        var simT: Float = 0
+        var closestEver: Float = .infinity
+        func spread() -> Float {
+            var d: Float = .infinity
+            for a in botGame.mechs where !a.wrecked {
+                for b in botGame.mechs where !b.wrecked && b.squad != a.squad { d = Swift.min(d, length(float2(a.pos.x - b.pos.x, a.pos.z - b.pos.z))) }
+            }
+            return d
+        }
+        let firstSpread = spread()
+        while simT < 240 && bk.best.max() ?? 0 < 2 && Date().timeIntervalSince(start) < 240 {
+            botGame.update(dt: dt, playerCmd: nil)
+            simT += dt
+            if Int(simT * 60) % 60 == 0 { closestEver = Swift.min(closestEver, spread()) }
+        }
+        let deaths = botGame.soldiers.reduce(0) { $0 + $1.deaths }
+        print(String(format: "bots: %.0f s played in %.0f s, streaks %@, %d deaths", simT, Date().timeIntervalSince(start),
+                     bk.streak.map(String.init).joined(separator: " "), deaths))
+        check("the bots close in on each other", closestEver < firstSpread * 0.5, "\(Int(firstSpread)) m to \(Int(closestEver)) m")
+        check("and wreck each other's mechs", deaths > 0 && (bk.best.max() ?? 0) > 0)
+        check("and those wrecked come back", deaths == 0 || botGame.soldiers.filter { !$0.npc }.allSatisfy { $0.alive || bk.back[$0.id] != nil })
+        for line in k.log + bk.log { print("  \(line)") }
+        print(failures == 0 ? "killstreak test: all passed" : "killstreak test: \(failures) failed")
+        return failures == 0
+    }
+}

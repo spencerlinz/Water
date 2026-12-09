@@ -665,6 +665,17 @@ final class Game {
             onNetEvent?(.buy(soldier: UInt8(p.id)))
             return true
         }
+        // Mech Killstreak: the mech to come in next, from anywhere at any time (`MechKillstreak.swift`).
+        if mode == .royale, killstreakMode, item >= Killstreak.pickCode, item < Killstreak.pickCode + Killstreak.kinds.count {
+            let kind = Killstreak.pick(item - Killstreak.pickCode)
+            if role == .client {
+                royale?.killstreak?.pendingPick = kind
+                royale?.killstreak?.pendingSentAt = time
+                pendingBuy = item
+                return true
+            }
+            return pickKillstreakMech(p, kind)
+        }
         guard canBuy(p) else { return false }
         if role == .client {
             // The host decides; its answer arrives with the next snapshot.
@@ -981,6 +992,8 @@ final class Game {
             cmd.grenade = false
             cmd.melee = false
         }
+        // Mech Killstreak's opening: everyone stands still in their mech, looking about, while they pick.
+        if killstreakOpening { cmd = UserCmd(view: cmd.view, yaw: cmd.yaw, pitch: cmd.pitch, ping: cmd.ping) }
         // One of the dead only walks (`ZombieBrain.swift`): no guns, no loot, nothing used.
         if s.zombie != nil {
             move(s, cmd: cmd, dt: dt)
@@ -1522,7 +1535,10 @@ final class Game {
                 award(s, .kill)
                 if headshot { award(s, .headshot) }
             }
-            if isEnemy(s, v) { pay(s, mode == .royale ? Royale.killPay : mode == .territory ? Game.territoryKillPay : reward ?? s.weapon.killReward, .kill) }
+            // (In Mech Killstreak the wreck is the kill, and paid as one: `wreckMech`.)
+            if isEnemy(s, v) && royale?.killstreak == nil {
+                pay(s, mode == .royale ? Royale.killPay : mode == .territory ? Game.territoryKillPay : reward ?? s.weapon.killReward, .kill)
+            }
             if s === player { onSound?(.kill) }
             killFeed.append(KillEntry(killer: s.name, killerTeam: s.team, victim: v.name, victimTeam: v.team, weapon: weapon, headshot: headshot))
             // Ten in a row without dying, in a territory match, earns a flashbang: said after the kill that did it.

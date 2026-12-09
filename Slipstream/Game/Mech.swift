@@ -33,6 +33,9 @@ final class Mech {
         static let sword = Features(rawValue: 16)
         /// The cleric's shield bubble (`MechCleric.swift`): bought apart, like the rest of a mech's features.
         static let bubble = Features(rawValue: 32)
+        /// PHASM's cloak and its cluster grenades (`MechPhasm.swift`): bought apart, as the cleric's bubble is.
+        static let cloak = Features(rawValue: 64)
+        static let cluster = Features(rawValue: 128)
         static let all: Features = [.armor, .cannon, .rockets, .boost, .sword]
         /// What every mech comes with: its main gun on the trigger (the first mech's rotary cannon, the ANVIL's plasma
         /// fists). Everything else is bought. (The gun keeps its line in the shops below, never shown while it's fitted.)
@@ -320,6 +323,9 @@ final class Mech {
     /// On a client, for everyone else's: its stride as the host last had it (`applyMechNet`).
     var netStride: Float?
     var visualOffset = float3.zero
+    /// How much of the reach out from its hull to the shoulder its pilot's view turns about there is room for, 0 to 1
+    /// (`Game.fitView`): less with a wall at that shoulder or a ceiling over it.
+    var viewRoom: Float = 1
     // The ANVIL's (`MechAnvil.swift`): which fist fires next (0 right, 1 left) and until it may; seconds of venting the
     // plasma cannons' heat still to go; which fist the punch is thrown with; and for drawing, how far each fist has
     // just kicked back from a shot (1 just fired, easing to 0).
@@ -402,8 +408,8 @@ final class Mech {
         // and all its armour: its bubble is bought after.
         if kind == .sylvara { features = [.cannon, .boost] }
         if kind == .cleric { features = [.armor, .cannon, .sword] }
-        // PHASM too: its pistol, grenades and blink.
-        if kind == .phasm { features = [.cannon, .boost] }
+        // PHASM comes with its pistol, its blink and all its armour: its cloak and its cluster grenades are bought after.
+        if kind == .phasm { features = [.armor, .cannon, .boost] }
     }
 
     var landed: Bool { dropT <= 0 }
@@ -737,6 +743,15 @@ final class Mech {
             : isAnvil ? podTube(p, 0, 4) : isSylvara ? p.armR.transformPoint(Mech.sylvaraMuzzle) : p.armL.transformPoint(Mech.rocketMuzzle)
     }
 
+    /// Whether a point is inside its shape (`shapes`), or within `margin` of it.
+    func holds(_ q: float3, _ p: Pose, margin: Float = 0) -> Bool {
+        shapes(p).contains { c in
+            let ab = c.b - c.a
+            let t = saturate(dot(q - c.a, ab) / Swift.max(dot(ab, ab), 1e-6))
+            return length(q - (c.a + ab * t)) < c.r + margin
+        }
+    }
+
     /// Its shape for bullets: capsules round the hull, the arms and each leg, as posed.
     func shapes(_ p: Pose) -> [(a: float3, b: float3, r: Float)] {
         if isAnvil { return anvilShapes(p) }
@@ -768,19 +783,45 @@ final class Mech {
     }
 
     /// What the middle of a pilot's view turns about: over the hull's right shoulder (the ANVIL's, over its dome,
-    /// between its rocket boxes).
+    /// between its rocket boxes), reached out to from the middle of the hull as far as there is room (`viewRoom`), so it
+    /// is never inside a wall or a ceiling.
     static func viewPivot(of m: Mech, yaw: Float) -> float3 {
+        viewRoot(of: m) + viewReach(of: m, yaw: yaw) * m.viewRoom
+    }
+
+    /// The middle of the hull, where a pilot's view reaches out to its shoulder from (`viewPivot`); PHASM's, off whatever
+    /// it holds.
+    static func viewRoot(of m: Mech) -> float3 {
         let sp = m.spec
         if m.isPhasm {
-            // Over the body, low or standing, off whatever it holds; the view itself stays level.
-            let l = m.phasm.low
-            let k = l * l * (3 - 2 * l)
-            let n = m.phasm.shownNormal
-            let up = (sp.hipHeight + sp.waist + sp.viewUp) * (1 - k)
-            return m.shownPos + float3(0, up, 0) + n * (4.2 * k) + float3(0, 1.6 * k, 0) + float3(cos(yaw), 0, -sin(yaw)) * sp.viewSide
+            let k = phasmLowK(m)
+            return m.shownPos + float3(0, (sp.hipHeight + sp.waist) * (1 - k), 0) + m.phasm.shownNormal * (0.6 * k)
         }
-        return m.shownPos + float3(0, sp.hipHeight + sp.waist + sp.viewUp, 0) + float3(cos(yaw), 0, -sin(yaw)) * sp.viewSide
+        return m.shownPos + float3(0, sp.hipHeight + sp.waist, 0)
     }
+
+    /// From the middle of the hull out to the shoulder a pilot's view turns about, at `yaw`, with nothing in the way:
+    /// up and to the right; PHASM's, low or standing, out from whatever it holds (the view itself stays level).
+    static func viewReach(of m: Mech, yaw: Float) -> float3 {
+        let sp = m.spec
+        let side = float3(cos(yaw), 0, -sin(yaw)) * sp.viewSide
+        if m.isPhasm {
+            let k = phasmLowK(m)
+            return float3(0, sp.viewUp * (1 - k) + 1.6 * k, 0) + m.phasm.shownNormal * (3.6 * k) + side
+        }
+        return float3(0, sp.viewUp, 0) + side
+    }
+
+    /// How far down on its limbs PHASM is drawn, eased: 0 standing, 1 low.
+    private static func phasmLowK(_ m: Mech) -> Float {
+        let l = m.phasm.low
+        return l * l * (3 - 2 * l)
+    }
+
+    /// How far a pilot's view keeps from anything drawn, metres: its shoulder, and its eye pulled in from behind.
+    static let viewClearance: Float = 0.3
+    /// How fat the ray pulling a pilot's eye in is (`Game.mechEyeBack`): wider than a window or a doorway is half.
+    static let viewRadius: Float = 0.8
 
     /// The yaw and pitch that put the middle of a pilot's view, and so its guns, on a point. The view's pivot moves
     /// with the yaw, so a few turns settle it.
@@ -883,7 +924,8 @@ extension Game {
     /// Whether a soldier may buy a mech now: on a map with them. One of their own still standing, or in a mech, they may
     /// still buy another: it drops in by the station, and the first stays where it is, still theirs.
     func canBuyMech(_ s: Soldier) -> Bool {
-        royaleRules.mechs
+        // In Mech Killstreak the mech is picked, not bought.
+        royaleRules.mechs && royale?.killstreak == nil
     }
 
     /// Calls a mech (of `kind`) down in front of the station a soldier is at. On the host.
@@ -1016,6 +1058,7 @@ extension Game {
             m.hurtFlash = Swift.max(0, m.hurtFlash - dt * 3)
             // A step up eases away as it is drawn (a client eases its own mech's in `clientStepMechs`).
             m.visualOffset *= exp(-dt * 12)
+            fitView(m, dt: dt)
             noteLanding(m, dt: dt)
             turnFeet(m, dt: dt)
             if mechStates(m, dt: dt) { continue }
@@ -1085,7 +1128,8 @@ extension Game {
     func mechSimulate(_ s: Soldier, _ m: Mech, cmd: UserCmd, dt: Float) {
         let ready = mechTakeAim(s, m, cmd: cmd, dt: dt)
         // Use again, once let go of, climbs out.
-        if cmd.use && !m.useHeld && ready && m.dashT <= 0 && !(m.isSylvara && m.pos.y > mechGround(m.pos) + 1) && !phasmHeld(m) {
+        // (Never in Mech Killstreak: a mech is all anyone has there.)
+        if cmd.use && !m.useHeld && ready && m.dashT <= 0 && !(m.isSylvara && m.pos.y > mechGround(m.pos) + 1) && !phasmHeld(m) && royale?.killstreak == nil {
             leaveMech(s, m, ejected: false)
             s.useWasHeld = true
             return
@@ -1465,6 +1509,52 @@ extension Game {
 
     // MARK: guns
 
+    /// How much of the reach out to its pilot's view's shoulder (`Mech.viewReach`) there is room for before something
+    /// drawn is in the way: a wall at that shoulder, a ceiling over it. It comes in at once as something comes nearer
+    /// and eases out again once it clears. Each step, on the host and on clients.
+    func fitView(_ m: Mech, dt: Float) {
+        let root = Mech.viewRoot(of: m)
+        let reach = Mech.viewReach(of: m, yaw: m.yaw)
+        let len = length(reach)
+        var room: Float = 1
+        if len > 0.01, let t = viewCast(root, reach / len, maxT: len + Mech.viewClearance) {
+            room = saturate((t - Mech.viewClearance) / len)
+        }
+        m.viewRoom = room < m.viewRoom ? room : m.viewRoom + (room - m.viewRoom) * Swift.min(1, dt * 5)
+    }
+
+    /// How far behind its shoulder (`pivot`) a pilot's eye can be, up to `back`, before something is in the way:
+    /// pulled in as close as it needs, right up to the shoulder, never into a wall behind. Cast as a fat ray
+    /// (`Mech.viewRadius` round), so it can't slip through a window or a doorway into the room behind: the middle line
+    /// and eight round it, each from as far out from the shoulder as there is room for.
+    func mechEyeBack(pivot: float3, forward: float3, back: Float) -> Float {
+        var best = back
+        let side = normalize(cross(forward, float3(0, 1, 0)) + float3(1e-4, 0, 0))
+        let up = cross(side, forward)
+        for k in 0..<9 {
+            var start = pivot
+            if k > 0 {
+                let a = Float(k - 1) * .pi / 4
+                let out = side * cos(a) + up * sin(a)
+                let room = viewCast(pivot, out, maxT: Mech.viewRadius) ?? Mech.viewRadius
+                start = pivot + out * Swift.max(room - 0.05, 0)
+            }
+            if let t = viewCast(start, -forward, maxT: best + Mech.viewClearance) { best = Swift.min(best, Swift.max(t - Mech.viewClearance, 0)) }
+        }
+        return best
+    }
+
+    /// How far a pilot's view may reach along a ray before it meets anything: what is drawn (the collision sits up to
+    /// `World.skin` inside it in places), or the collision, whichever is nearer. A window's glass isn't drawn for shots
+    /// (bullets go through it), so the drawn alone would let the view through a window into the room behind; the
+    /// collision fills the building, glass and all. (A collision the ray starts inside says nothing: left out.)
+    func viewCast(_ o: float3, _ d: float3, maxT: Float) -> Float? {
+        var best: Float?
+        if let h = world.shotCast(origin: o, dir: d, maxT: maxT) { best = h.t }
+        if let c = world.raycast(origin: o, dir: d, maxT: best ?? maxT), c.t > 0.01 { best = Swift.min(best ?? c.t, c.t) }
+        return best
+    }
+
     /// Where a pilot is aiming: what the middle of their view meets.
     func mechAim(_ m: Mech) -> float3 {
         let v = Mech.view(of: m, yaw: m.yaw, pitch: m.pitch)
@@ -1512,11 +1602,15 @@ extension Game {
     }
 
     /// A shell from a mech's cannon (PHASM's pistol round): the first thing in its way takes it.
-    /// `lethal`: someone on foot it hits dies of it (`hurtByMech`).
+    /// `falloff`: how much of the damage is left after so many metres. `lethalWithin`: someone on foot it hits that
+    /// close dies of it (`hurtByMech`). `stopAtBubbles`: an enemy cleric's bubble stops it at its edge (`bubbleWall`).
     func traceMechShot(_ s: Soldier, _ m: Mech, from o: float3, dir: float3, soldierDamage: Float, mechDamage: Float, weapon: String,
-                       maxT: Float = 350, head: Float = Mech.gunHead, shotKind: WeaponKind = .machineGun, lethal: Bool = false) {
-        let wall = world.shotCast(origin: o, dir: dir, maxT: maxT)
-        var best = wall?.t ?? maxT
+                       maxT: Float = 350, head: Float = Mech.gunHead, shotKind: WeaponKind = .machineGun, falloff: ((Float) -> Float)? = nil,
+                       lethalWithin: Float = 0, stopAtBubbles: Bool = false) {
+        let bubble = stopAtBubbles ? bubbleWall(o, dir, maxT: maxT, squad: s.squad) : nil
+        let reach = bubble ?? maxT
+        let wall = world.shotCast(origin: o, dir: dir, maxT: reach)
+        var best = wall?.t ?? reach
         var victim: Soldier?
         var zone = 1
         for t in soldiers where t.alive && t.mechID == nil && !t.kit.aboard && isEnemy(t, s) {
@@ -1541,14 +1635,24 @@ extension Game {
             return
         }
         let end = o + dir * best
+        // Stopped at the edge of a cleric's bubble, before anything else: a flash on the light there, and nothing more.
+        if let b = bubble, wall == nil, victim == nil, struck == nil {
+            let at = o + dir * b
+            effects.addTracer(from: o, to: at)
+            onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(shotKind.rawValue), muzzle: o, end: at))
+            effects.addImpact(at: at, normal: -dir, metal: true)
+            onNetEvent?(.impact(pos: at, normal: -dir, metal: true))
+            return
+        }
+        let k = falloff?(best) ?? 1
         if Mech.debug { print(String(format: "mech shot from (%.1f %.1f %.1f) dir (%.2f %.2f %.2f) %.1f m: %@", o.x, o.y, o.z, dir.x, dir.y, dir.z, best, victim.map { "soldier \($0.id)" } ?? struck.map { _ in "mech" } ?? (wall != nil ? "wall" : "nothing"))) }
         effects.addTracer(from: o, to: end)
         onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(shotKind.rawValue), muzzle: o, end: end))
         if let other = struck {
-            damageMech(other, mechDamage, by: s, at: end)
+            damageMech(other, mechDamage * k, by: s, at: end)
         } else if let v = victim {
-            var dmg = soldierDamage * (zone == 0 ? head : zone == 2 ? 0.8 : 1)
-            hurtByMech(v, &dmg, by: s, weapon: weapon, headshot: zone == 0, lethal: lethal)
+            var dmg = soldierDamage * k * (zone == 0 ? head : zone == 2 ? 0.8 : 1)
+            hurtByMech(v, &dmg, by: s, weapon: weapon, headshot: zone == 0, lethal: best <= lethalWithin)
             effects.addHitSmoke(at: end, dir: -dir, headshot: zone == 0)
             onNetEvent?(.hitSmoke(pos: end, dir: -dir, headshot: zone == 0))
         } else if let h = wall {
@@ -1557,12 +1661,23 @@ extension Game {
         }
     }
 
+    /// Where a ray from `o` first meets the edge of the bubble of a cleric not of `squad`, coming at it from outside, within
+    /// `maxT`: nothing gets in past that.
+    func bubbleWall(_ o: float3, _ d: float3, maxT: Float, squad: Int) -> Float? {
+        var best: Float?
+        for c in mechs where c.isCleric && c.bubbleT > 0 && c.squad != squad && !inBubble(c, o) {
+            if let t = raySphere(origin: o, dir: d, center: c.pos, r: Mech.bubbleRadius), t <= (best ?? maxT) { best = t }
+        }
+        return best
+    }
+
     /// Damage to a soldier from a mech's guns: through their shield, knocking them down or killing them.
     /// `field` is a cleric's bubble's own harm, which its shelter doesn't take from (`MechCleric.swift`). `lethal` (PHASM's
-    /// pistol) kills with the one blow, whatever they wear and wherever they stand: through their shield, the suit's
-    /// armour or a cleric's bubble, and dead, not knocked down, whoever in their squad still stands.
+    /// pistol up close) kills with the one blow: through their shield or the suit's armour, and dead, not knocked down,
+    /// whoever in their squad still stands; never in a cleric's bubble.
     func hurtByMech(_ v: Soldier, _ dmg: inout Float, by s: Soldier, weapon: String, headshot: Bool, field: Bool = false, lethal: Bool = false) {
-        if !field && !lethal { dmg *= bubbleShelter(squad: v.squad, at: v.chest, from: s, or: s.pos) }
+        let shelter = field ? 1 : bubbleShelter(squad: v.squad, at: v.chest, from: s, or: s.pos)
+        dmg *= shelter
         v.lastHitFrom = s.pos
         v.hurtFlash = 1
         onNetEvent?(.hurt(victim: UInt8(clamping: v.id), from: s.pos))
@@ -1572,7 +1687,7 @@ extension Game {
             hitMarkerHead = headshot
             onSound?(.hitConfirm(headshot: headshot))
         }
-        if lethal {
+        if lethal && shelter >= 1 {
             // What it took: all they had left, the shield in front of it included.
             let shield = v.kit.suit ? v.suitGuns.shield : mode == .royale ? v.kit.shield : 0
             dmg = v.kit.downed ? Swift.max(v.kit.bleed, 0) : Swift.max(v.health, 0) + Swift.max(shield, 0)

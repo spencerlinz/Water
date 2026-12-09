@@ -2,14 +2,19 @@ import Foundation
 import simd
 
 /// `--phasm-test`: PHASM (`MechPhasm.swift`) on Big Austin, headless. Its state crosses the network; its parts file
-/// agrees with the game's numbers; a station sells it whole for $13,000; it has 3,000 armour and is the fastest mech.
-/// Standing still three seconds it cloaks, and moving, firing, throwing, being hit or blinking brings it back (a hit
+/// agrees with the game's numbers; a station sells it for $13,000, and its cloak ($2,000) and its cluster grenades
+/// ($5,000) once it has landed; it has 3,000 armour and is the fastest mech. Without the cloak bought it never cloaks,
+/// without the cluster grenades Grenade throws nothing. Its cloak bought, standing still three seconds it cloaks, and moving, firing, throwing, being hit or blinking brings it back (a hit
 /// keeps it from cloaking for two seconds more); cloaked, no rocket locks onto it and no bot sees it. Low on its limbs
-/// it climbs a building's wall and goes over the roof's edge onto the roof, and its pilot can't climb out on the wall.
-/// The pistol does 500 to a mech and kills someone on foot with the one shot (through a full shield with a squadmate
-/// still standing, in their cleric's bubble, in the anti-mech suit), four shots a second, six to the cylinder, and
-/// reloads in 2.8 s. A cluster grenade splits into six bomblets that go off and hurt what they land by, a wall included, and it
-/// has another back twelve seconds after. The blink goes 25 m along the aim in a quarter of a second, untouchable on
+/// it climbs a building's wall and goes over the roof's edge onto the roof, and its pilot can't climb out on the wall;
+/// with its back or its right side to the wall, its pilot's view stays out of the building (a cleric's too).
+/// The pistol fires like a shotgun: eight pellets spread from the hip, half as much aimed; 500 to a mech up close, much
+/// less 55 m off; a pellet kills someone on foot up close (through a full shield with a squadmate still standing, and
+/// in the anti-mech suit) and only hurts them 50 m off; nothing of it gets into their cleric's bubble, every pellet
+/// stopping at its edge. Cloaked, its first shot does four times the damage; the next, as ever. Four shots a second,
+/// six to the cylinder, and it reloads in 2.8 s. A cluster grenade splits into 24 bomblets that blanket the circle
+/// under it, the middle too, go off one after another and hurt what they land by, a wall included, and it has another
+/// back twelve seconds after. The blink goes 25 m along the aim in a quarter of a second, untouchable on
 /// the way, stops short of a wall (clinging to it with Crouch held), and can't be used again for six seconds; on a wall
 /// meanwhile Jump kicks off it. Crouch while sprinting slides.
 enum PhasmTest {
@@ -143,9 +148,20 @@ enum PhasmTest {
             check("with the money, a PHASM is sold at a station", false, "")
             return false
         }
-        check("with the money, a PHASM is sold at a station, whole", me.money == 500 && m.owner == me.id
-              && !game.royaleShop(for: me).contains { $0.item.mechFeature != nil }, "")
+        check("with the money, a PHASM is sold at a station", me.money == 500 && m.owner == me.id
+              && !m.features.contains(.cloak) && !m.features.contains(.cluster), "")
         step(Mech.dropTime + 0.3)
+        // Down, its cloak and its cluster grenades are sold for it, and bought.
+        let extras = game.royaleShop(for: me).filter { $0.item.mechFeature != nil }
+        let cloakRow = extras.first { $0.item == .phasmCloak }, clusterRow = extras.first { $0.item == .phasmCluster }
+        me.money = Mech.cloakPrice + Mech.clusterPrice + 100
+        let boughtCloak = game.royaleBuy(RoyaleShopItem.phasmCloak.rawValue, me)
+        let boughtCluster = game.royaleBuy(RoyaleShopItem.phasmCluster.rawValue, me)
+        check("landed, its cloak is sold for $2,000 and its cluster grenades for $5,000, and bought",
+              extras.count == 2 && cloakRow?.price == 2000 && cloakRow?.code == 75 && clusterRow?.price == 5000 && clusterRow?.code == 76
+              && boughtCloak && boughtCluster && me.money == 100 && m.features.isSuperset(of: [.cloak, .cluster])
+              && !game.royaleShop(for: me).contains { $0.item.mechFeature != nil },
+              extras.map { "\($0.name) $\($0.price)" }.joined(separator: ", ") + ", $\(me.money) left")
         put(me, m.pos + float3(cos(m.yaw), 0, -sin(m.yaw)) * (m.spec.radius + 1.5))
         var use = UserCmd(yaw: me.yaw, pitch: 0)
         use.use = true
@@ -229,6 +245,18 @@ enum PhasmTest {
 
         // MARK: the cloak
 
+        // Not bought, it never cloaks, however still it stands; and Grenade throws nothing.
+        m.features.subtract([.cloak, .cluster])
+        place(fieldAt, yaw: fieldYaw)
+        step(Mech.phasmStill + Mech.phasmFadeOut + 0.5)
+        let cloakedWithout = m.phasm.cloak > 0
+        game.thrownGrenades.removeAll()
+        step(dt, cmd { $0.grenade = true })
+        step(Mech.clusterWindup + 0.2)
+        let threwWithout = m.phasm.throwT > 0 || m.phasm.clusters < Mech.clusterCarry || game.thrownGrenades.contains { $0.kind == .cluster }
+        m.features.formUnion([.cloak, .cluster])
+        check("without its cloak bought it never cloaks, however still; without its cluster grenades, Grenade throws nothing",
+              !cloakedWithout && !threwWithout, "\(cloakedWithout) \(threwWithout)")
         place(fieldAt, yaw: fieldYaw)
         step(Mech.phasmStill - 0.2)
         let notYet = m.phasm.cloak == 0
@@ -318,20 +346,21 @@ enum PhasmTest {
             let off = p.phasm.map { length($0.wrist[2] - $0.gun.transformPoint(Mech.phasmSupport)) } ?? 99
             check("the revolver is held in both lower hands, the other under the gun hand's fist", off < 0.05, String(format: "%.2f m off", off))
         }
-        // From the hip a shot goes about where it aims; aimed down the sights, exactly there.
+        // From the hip its pellets spread round where it aims; aimed down the sights, half as far.
         do {
             let muzzle = m.phasmMuzzle(game.pose(of: m))
             let exact = normalize(game.mechAim(m) - muzzle)
-            // How far off the aim each of many shots goes: the angle from the hip, the straight distance between the two
-            // ways aimed (an angle's float noise is bigger than the difference it would show).
-            func most(_ off: (float3) -> Float) -> Float { (0..<300).map { _ in off(game.phasmShotDir(m, from: muzzle)) }.max()! }
+            // The furthest off the aim of many pellets, as an angle.
+            func most() -> Float { (0..<300).map { _ in acos(Swift.min(1, dot(game.phasmShotDir(m, from: muzzle), exact))) }.max()! }
             m.phasm.aiming = false
-            let hip = most { acos(Swift.min(1, dot($0, exact))) }
+            let hip = most()
             m.phasm.aiming = true
-            let aimed = most { length($0 - exact) }
+            let aimed = most()
             m.phasm.aiming = false
-            check("from the hip a shot goes within about a degree of the aim; aimed down the sights, exactly onto it",
-                  hip > 0.01 && hip < Mech.pistolSpread * 1.5 && aimed < 1e-6, String(format: "hip %.2f°, aimed %.7f off", hip * 180 / .pi, aimed))
+            let wide = Mech.pelletSpread, tight = Mech.pelletSpread * Mech.pelletAimed
+            check("from the hip its pellets spread 2.9° round the aim; aimed down the sights, half that",
+                  hip > wide * 0.85 && hip < wide * 1.01 && aimed > tight * 0.85 && aimed < tight * 1.01,
+                  String(format: "hip %.2f°, aimed %.2f°", hip * 180 / .pi, aimed * 180 / .pi))
         }
         // The sights key brings the revolver up to the eye, its rear sight just under it on the line of the aim.
         step(dt, cmd { $0.scopeToggle = true })
@@ -356,7 +385,7 @@ enum PhasmTest {
                       String(format: "%.2f m off it, %.0f m out", miss, dot(mark - rear, along)))
             }
         }
-        let target = Mech(id: 200, owner: foe.id, squad: foe.squad, at: fieldAt + fwd(fieldYaw) * 45, yaw: fieldYaw + .pi, kind: .standard)
+        let target = Mech(id: 200, owner: foe.id, squad: foe.squad, at: fieldAt + fwd(fieldYaw) * 15, yaw: fieldYaw + .pi, kind: .standard)
         target.dropT = 0
         target.health = 6000
         game.mechs.append(target)
@@ -370,7 +399,7 @@ enum PhasmTest {
         shoot.fire = true
         step(dt, shoot)
         step(0.1, aimAt(hull))
-        check("a pistol shot does 500 to a mech", target.health == 6000 - Mech.pistolVsMech && m.phasm.ammo == Mech.pistolShots - 1,
+        check("up close a shot does 500 to a mech, every pellet striking", target.health == 6000 - Mech.pistolVsMech && m.phasm.ammo == Mech.pistolShots - 1,
               "\(Int(6000 - target.health)), \(m.phasm.ammo) left")
         let shotsBefore = m.phasm.ammo
         step(1.0 - dt, shoot)
@@ -393,50 +422,99 @@ enum PhasmTest {
         step(dt, rl)
         step(Mech.pistolReload + 0.1, aimAt(hull))
         check("Reload reloads one not yet empty", partial == Mech.pistolShots - 1 && m.phasm.ammo == Mech.pistolShots, "")
+        // Cloaked, its first shot is a sneak attack: four times the damage. The next, as ever.
+        place(fieldAt, yaw: fieldYaw)
+        target.health = 6000
+        let cloakT = step(until: Mech.phasmStill + Mech.phasmFadeOut + 1, aimAt(hull)) { m.phasm.cloak >= 1 }
+        step(dt, shoot)
+        step(0.1, aimAt(hull))
+        let sneakHit = 6000 - target.health
+        let seenAfter = !m.cloaked
+        step(0.2, aimAt(hull))
+        step(dt, shoot)
+        step(0.1, aimAt(hull))
+        let nextHit = 6000 - target.health - sneakHit
+        check("cloaked, its first shot is a sneak attack: four times the damage, 2,000 to a mech up close; the next, 500",
+              sneakHit == Mech.pistolVsMech * Mech.sneakAttack && nextHit == Mech.pistolVsMech && seenAfter,
+              String(format: "cloaked in %.1f s, then %.0f, then %.0f", cloakT, sneakHit, nextHit))
         game.mechs.removeAll { $0 === target }
+        // 55 m off, much less: its pellets fall off with distance.
+        place(fieldAt, yaw: fieldYaw)
+        let farOff = Mech(id: 204, owner: foe.id, squad: foe.squad, at: fieldAt + fwd(fieldYaw) * 55, yaw: fieldYaw + .pi, kind: .standard)
+        farOff.dropT = 0
+        farOff.health = 6000
+        farOff.pos.y = game.mechGround(farOff.pos + float3(0, 3, 0))
+        game.mechs.append(farOff)
+        let farHull = farOff.pos + float3(0, farOff.spec.hipHeight + farOff.spec.waist + 0.5 * k, 0)
+        (m.phasm.ammo, m.phasm.reloadT, m.phasm.fireCool) = (Mech.pistolShots, 0, 0)
+        step(0.3, aimAt(farHull))
+        var atFar = aimAt(farHull)
+        atFar.fire = true
+        step(dt, atFar)
+        step(0.1, aimAt(farHull))
+        let farDamage = 6000 - farOff.health
+        game.mechs.removeAll { $0 === farOff }
+        check("55 m off, a shot does much less to it: the pellets fall off with distance", farDamage > 0 && farDamage < Mech.pistolVsMech * 0.4,
+              "\(Int(farDamage))")
 
-        // Someone on foot dies of the one shot, whatever they wear and wherever they stand: a full shield, with a
-        // squadmate still on their feet (anything else would only knock them down); sheltered in their own squad's
-        // cleric's bubble; in the anti-mech suit, its armour full.
-        func shotDead(_ wear: () -> Void) -> (dead: Bool, how: String) {
-            put(foe, fieldAt + fwd(fieldYaw) * 30)
+        // Someone on foot a pellet strikes up close dies of it, whatever they wear: a full shield, with a squadmate still
+        // on their feet (anything else would only knock them down); in the anti-mech suit, its armour full. In their own
+        // squad's cleric's bubble nothing of it reaches them: every pellet stops at its edge. 50 m off, a pellet only hurts.
+        var ends: [float3] = []
+        game.onNetEvent = { e in if case .shot(_, _, _, let end) = e { ends.append(end) } }
+        func shootFoe(_ at: Float, shield: Float = 100, _ wear: () -> Void = {}) -> String {
+            place(fieldAt, yaw: fieldYaw)
+            put(foe, fieldAt + fwd(fieldYaw) * at)
             foe.kit.downed = false
-            foe.kit.plate = 3
-            foe.kit.shield = 100
+            foe.kit.plate = shield > 0 ? 3 : 0
+            foe.kit.shield = shield
             foe.health = 100
             wear()
             (m.phasm.ammo, m.phasm.reloadT, m.phasm.fireCool) = (Mech.pistolShots, 0, 0)
             step(0.3, aimAt(foe.chest))
-            let ammo = m.phasm.ammo
+            ends.removeAll()
             var atFoe = aimAt(foe.chest)
             atFoe.fire = true
             step(dt, atFoe)
             step(0.1, aimAt(foe.chest))
-            let how = String(format: "%@, %.0f health, %@", foe.alive ? "alive" : "dead", foe.health, foe.kit.downed ? "knocked down" : "not knocked down")
-            return (!foe.alive && !foe.kit.downed && m.phasm.ammo == ammo - 1, how)
+            return String(format: "%@, %.0f health, %.0f shield, %@", foe.alive ? "alive" : "dead", foe.health, foe.kit.shield,
+                          foe.kit.downed ? "knocked down" : "not knocked down")
         }
+        func dead() -> Bool { !foe.alive && !foe.kit.downed }
         let mateStanding = fighters.contains { $0 !== foe && $0.squad == foe.squad && $0.alive && !$0.kit.downed && !$0.kit.aboard }
-        let shielded = shotDead {}
-        check("and someone on foot dies of the one shot: a full shield, a squadmate still standing", mateStanding && shielded.dead, shielded.how)
-        let cleric = Mech(id: 202, owner: -1, squad: foe.squad, at: fieldAt + fwd(fieldYaw) * 44, yaw: fieldYaw, kind: .cleric)
-        cleric.dropT = 0
-        cleric.pos.y = game.mechGround(cleric.pos + float3(0, 3, 0))
-        game.mechs.append(cleric)
-        var sheltered: Float = 1
-        let inBubble = shotDead {
-            cleric.bubbleT = 5
-            sheltered = game.bubbleShelter(squad: foe.squad, at: foe.chest, from: me, or: me.pos)
-        }
-        game.mechs.removeAll { $0 === cleric }
-        check("in their cleric's bubble too", sheltered < 0.5 && inBubble.dead, inBubble.how + String(format: ", the bubble lets %.0f%% through", sheltered * 100))
+        let shielded = shootFoe(12)
+        check("and a pellet kills someone on foot up close: a full shield, a squadmate still standing", mateStanding && dead(), shielded)
         var armour: Float = 0
-        let suited = shotDead {
+        let suited = shootFoe(12) {
             game.wearSuit(foe)
             armour = foe.suitGuns.shield
         }
+        let suitDead = dead()
         foe.kit.suit = false
         foe.suitGuns = SuitGuns()
-        check("and in the anti-mech suit, its armour full", armour >= Suit.shieldMax && suited.dead, suited.how + String(format: ", %.0f armour", armour))
+        check("in the anti-mech suit too, its armour full", armour >= Suit.shieldMax && suitDead, suited + String(format: ", %.0f armour", armour))
+        let cleric = Mech(id: 202, owner: -1, squad: foe.squad, at: fieldAt + fwd(fieldYaw) * 40, yaw: fieldYaw, kind: .cleric)
+        cleric.dropT = 0
+        cleric.pos.y = game.mechGround(cleric.pos + float3(0, 3, 0))
+        game.mechs.append(cleric)
+        let inBubble = shootFoe(12) { cleric.bubbleT = 5 }
+        let edge = ends.map { length($0 - cleric.pos) }
+        let atEdge = edge.count == Mech.pellets && edge.allSatisfy { abs($0 - Mech.bubbleRadius) < 0.3 }
+        game.mechs.removeAll { $0 === cleric }
+        check("in their cleric's bubble nothing of it reaches them: every pellet stops at its edge",
+              foe.alive && foe.health >= 100 && foe.kit.shield >= 100 && atEdge,
+              inBubble + String(format: ", %d pellets, %.1f-%.1f m from its middle (the edge %.0f)", edge.count, edge.min() ?? 0, edge.max() ?? 0, Mech.bubbleRadius))
+        // A shot at a time until one strikes them (the spread is wide that far off), each from them whole.
+        var farHurt: Float = 0, farShots = 0, farKilled = false
+        while farHurt == 0 && farShots < 12 {
+            _ = shootFoe(50, shield: 0)
+            farShots += 1
+            farHurt = 100 - foe.health
+            farKilled = farKilled || !foe.alive || foe.kit.downed
+        }
+        check("50 m off, its pellets only hurt someone on foot", farHurt > 0 && !farKilled,
+              String(format: "%.0f of their 100 health from the shot that struck, after %d", farHurt, farShots))
+        game.onNetEvent = nil
         put(foe, fieldAt + fwd(fieldYaw) * 400)
         foe.kit.downed = false
         foe.kit.shield = 0
@@ -486,7 +564,7 @@ enum PhasmTest {
         step(dt * 2, aimAt(groundSpot))
         most = Swift.max(most, game.thrownGrenades.filter { $0.kind == .bomblet }.count)
         let spread = game.thrownGrenades.filter { $0.kind == .bomblet }.map(\.pos)
-        check("it splits into six bomblets", most == Mech.bomblets, String(format: "%d after %.1f s", most, split))
+        check("it splits into 24 bomblets", most == Mech.bomblets, String(format: "%d after %.1f s", most, split))
         let gone = step(until: 5, aimAt(groundSpot)) { !game.thrownGrenades.contains { $0.kind == .bomblet } }
         let landed = spread.isEmpty ? 0 : spread.map { length(float2($0.x - groundSpot.x, $0.z - groundSpot.z)) }.max()!
         check("which go off within a few seconds, hurting a mech where they land",
@@ -502,6 +580,35 @@ enum PhasmTest {
         check("one going off by someone on foot hurts them", foe.health < 100 || foe.kit.downed || !foe.alive, String(format: "%.0f left", foe.health))
         game.mechs.removeAll { $0 === victim }
         put(foe, fieldAt + fwd(fieldYaw) * 400)
+        // Again onto open ground, nothing in the way: they blanket the circle, the middle too, nowhere within 4.5 m of
+        // their middle further than 2.5 m from one (each reaches 4 m), one after another.
+        var blasts: [(at: float2, frame: Int)] = []
+        var frames = 0
+        game.onNetEvent = { e in if case .grenadeBlast(_, let pos, let kind) = e, kind == .bomblet { blasts.append((float2(pos.x, pos.z), frames)) } }
+        game.thrownGrenades.removeAll()
+        (m.phasm.clusters, m.phasm.throwCool) = (1, 0)
+        step(0.3, aimAt(groundSpot))
+        step(dt, lob)
+        _ = step(until: 8, aimAt(groundSpot)) {
+            frames += 1
+            return blasts.count >= Mech.bomblets && !game.thrownGrenades.contains { $0.kind == .bomblet || $0.kind == .cluster }
+        }
+        game.onNetEvent = nil
+        let middle = blasts.map(\.at).reduce(.zero, +) / Float(Swift.max(blasts.count, 1))
+        var worst: Float = 0
+        for gx in stride(from: Float(-4.5), through: 4.5, by: 0.5) {
+            for gz in stride(from: Float(-4.5), through: 4.5, by: 0.5) where gx * gx + gz * gz <= 4.5 * 4.5 {
+                let q = middle + float2(gx, gz)
+                worst = Swift.max(worst, blasts.map { length($0.at - q) }.min() ?? 99)
+            }
+        }
+        let outs = blasts.map { length($0.at - middle) }
+        let over = Float((blasts.map(\.frame).max() ?? 0) - (blasts.map(\.frame).min() ?? 0)) * dt
+        check("on open ground they go off all over the circle under where it split, the middle too, one after another",
+              blasts.count == Mech.bomblets && worst < 2.5 && (outs.min() ?? 9) < 1.2 && over > 0.25,
+              String(format: "%d went off over %.2f s, %.1f to %.1f m from their middle; nowhere within 4.5 m of it more than %.1f m from one",
+                     blasts.count, over, outs.min() ?? -1, outs.max() ?? -1, worst))
+        (m.phasm.clusters, m.phasm.clusterT) = (Mech.clusterCarry - 1, 0)
         step(Mech.clusterEvery + 0.2)
         check("another cluster grenade comes back twelve seconds later", m.phasm.clusters == Mech.clusterCarry, "\(m.phasm.clusters)")
 
@@ -611,6 +718,50 @@ enum PhasmTest {
             check("Jump on the wall while the blink comes back kicks it off, 12 m/s", !m.phasm.attached && abs(kick - Mech.wallKick) < 1.5,
                   String(format: "%.1f m/s off it", kick))
             step(3)
+
+            // Its back to the wall, then its right side (the shoulder its view looks over): its pilot's view stays out of
+            // the building, the shoulder in plain sight of the hull and the eye of the shoulder. As it was (the shoulder
+            // out where nothing was in the way, the eye pulled in no closer than 1.5 m by the collision), given beside it.
+            let shotsWait = Date()
+            while world.shots == nil && Date().timeIntervalSince(shotsWait) < 60 { Thread.sleep(forTimeInterval: 0.05) }
+            func viewOut(_ mech: Mech, _ yaw: Float) -> (ok: Bool, how: String) {
+                let at = c.wall + c.n * (mech.spec.radius + 0.25)
+                if mech === m {
+                    place(at, yaw: yaw)
+                    step(0.3, cmd { $0.yaw = yaw; $0.pitch = 0 })
+                } else {
+                    mech.pos = float3(at.x, game.mechGround(at + float3(0, 3, 0)), at.z)
+                    mech.yaw = yaw
+                    mech.legYaw = yaw
+                    step(0.3)
+                }
+                let root = Mech.viewRoot(of: mech)
+                let v = Mech.view(of: mech, yaw: mech.yaw, pitch: 0)
+                let eye = v.pivot - v.forward * game.mechEyeBack(pivot: v.pivot, forward: v.forward, back: mech.spec.viewBack)
+                let wasPivot = root + Mech.viewReach(of: mech, yaw: mech.yaw)
+                var wasBack = mech.spec.viewBack
+                if let h = world.raycast(origin: wasPivot, dir: -v.forward, maxT: wasBack + 0.3) { wasBack = Swift.max(h.t - 0.3, 1.5) }
+                let wasEye = wasPivot - v.forward * wasBack
+                // Out of what is drawn, and of the collision (a window's glass isn't drawn for shots: the view mustn't
+                // go through it into the room behind).
+                let ok = world.lineOfSight(root, v.pivot) && world.lineOfSight(v.pivot, eye) && world.collisionClear(v.pivot, eye)
+                let was = world.lineOfSight(root, wasPivot) && world.lineOfSight(wasPivot, wasEye)
+                let over = world.shotCast(origin: eye, dir: float3(0, -1, 0), maxT: 300)?.t ?? -1
+                return (ok, String(format: "the shoulder %.0f%% of the way out, the eye %.1f m behind it and %.1f m over what is under it (as it was: %@)",
+                                   mech.viewRoom * 100, length(eye - v.pivot), over, was ? "out too" : "inside the building"))
+            }
+            let rightToWall = atan2(c.n.z, -c.n.x)
+            let backTo = viewOut(m, c.yaw + .pi)
+            check("its back to a building, its pilot's view stays out of it", backTo.ok, backTo.how)
+            let sideTo = viewOut(m, rightToWall)
+            check("and its right side to it, the shoulder its view looks over", sideTo.ok, sideTo.how)
+            place(c.wall + c.n * 14, yaw: c.yaw)
+            let cleric = Mech(id: 203, owner: -1, squad: 98, at: c.wall + c.n * 6, yaw: rightToWall, kind: .cleric)
+            cleric.dropT = 0
+            game.mechs.append(cleric)
+            let bigBack = viewOut(cleric, c.yaw + .pi), bigSide = viewOut(cleric, rightToWall)
+            game.mechs.removeAll { $0 === cleric }
+            check("as does a cleric's, its back or its right side to it", bigBack.ok && bigSide.ok, "back: \(bigBack.how); side: \(bigSide.how)")
         } else {
             check("there is a tall building with open ground in front of it to climb", false, "")
         }

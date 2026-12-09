@@ -22,7 +22,8 @@ enum ZombieTest {
               "\(map.royale?.loot.count ?? 0) loot spots")
         check("it is night: the night sky, a dim moon, a dark haze", map.environment.skyFile == "sky_night.jpg"
               && simd_reduce_max(map.environment.sunColor) < 1.2 && simd_reduce_max(map.environment.fogColor) < 0.1)
-        check("its code on the wire is last, after every map before it", MapID.allCases.last == .timberfallNight)
+        // (Mech Killstreak's Austin came after it, and is last now.)
+        check("its code on the wire is after every map before it, and stays where it was", MapID.allCases.firstIndex(of: .timberfallNight) == 8)
         var master = GameMaster()
         var picked = Set<GameKind>()
         for _ in 0..<300 {

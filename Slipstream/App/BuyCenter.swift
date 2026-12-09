@@ -194,7 +194,7 @@ final class BuyCenter {
                 let p = game.player!
                 state.slot = game.mode == .territory ? 0 : (p.slot == 1 || !p.hasPrimary ? 1 : 0)
                 // The start of a territory match is for choosing a class.
-                if game.mode == .territory && game.phase == .freeze { state.tab = .supplies }
+                if game.mode == .territory && game.phase == .freeze || game.killstreakMode { state.tab = .supplies }
                 focus = 0
             }
         }
@@ -310,6 +310,7 @@ final class BuyCenter {
     }
 
     private func switchBuyTab() {
+        guard !game.killstreakMode else { return }
         state.tab = state.tab == .supplies ? .gunsmith : .supplies
         state.hover = nil
         focus = 0
@@ -403,7 +404,9 @@ final class BuyCenter {
                     color: game.canAdvance(p) ? gold : float4(1, 1, 1, 0.6), align: .right)
         }
         // The two pages.
-        let tabs: [(BuyCenterState.Tab, String)] = [(.supplies, game.mode == .territory ? "CLASSES" : "SUPPLIES"), (.gunsmith, "GUNSMITH")]
+        // Mech Killstreak: everyone is in a mech, with no gun to work on.
+        let tabs: [(BuyCenterState.Tab, String)] = game.killstreakMode ? [(.supplies, "MECH")]
+            : [(.supplies, game.mode == .territory ? "CLASSES" : "SUPPLIES"), (.gunsmith, "GUNSMITH")]
         let tw: Float = 210, th: Float = 46
         var tx = W * 0.5 - tw - 6
         for (tab, label) in tabs {
@@ -428,7 +431,7 @@ final class BuyCenter {
         }
         let keys = usingController
             ? "Left stick to point, d-pad to step, \(InputCode.padName(.a)) to choose, \(InputCode.padName(.leftBumper)) and \(InputCode.padName(.rightBumper)) turn the page, \(InputCode.padName(.b)) to close"
-            : "Click to choose.  \(buyRows().count > 9 ? "1-9 and 0" : "1-\(buyRows().count)") buy supplies.  \(hud.inputName(.swap)) turns the page.  \(hud.inputName(.buy)) or Esc closes."
+            : "Click to choose.  \(buyRows().count > 9 ? "1-9 and 0" : "1-\(buyRows().count)") buy supplies.  \(game.killstreakMode ? "" : "\(hud.inputName(.swap)) turns the page.  ")\(hud.inputName(.buy)) or Esc closes."
         ui.text(keys, W * 0.5, H - 40, size: 14, color: float4(1, 1, 1, 0.5), align: .center)
     }
 
@@ -498,6 +501,9 @@ final class BuyCenter {
         if game.mode == .territory {
             let how = "Any class, any time: it is yours the next time you come back. Kills earn \(Game.killPoints), taking an area \(Game.capturePoints): an advance upgrades your class. Kills and areas taken pay money for the gunsmith."
             ui.text(how, W * 0.5, H - 70, size: 14, color: float4(1, 1, 1, 0.6), align: .center)
+        } else if game.killstreakMode {
+            ui.text("Every enemy mech your squad wrecks pays each of you $1000, and the one who wrecked it $1000 more, $100 more again for each since they last died. What you buy for a mech comes back with that kind.",
+                    W * 0.5, H - 70, size: 14, color: float4(1, 1, 1, 0.6), align: .center)
         } else if game.mode == .royale {
             ui.text("Kills, knockdowns and squad wipes pay. The gunsmith works on the gun itself: dropped, the work goes with it.",
                     W * 0.5, H - 70, size: 14, color: float4(1, 1, 1, 0.6), align: .center)
@@ -794,7 +800,7 @@ final class BuyCenter {
             case .anvil, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch: return .mech(.anvil)
             case .sylvara: return .mech(.sylvara)
             case .cleric, .clericBubble: return .mech(.cleric)
-            case .phasm: return .mech(.phasm)
+            case .phasm, .phasmCloak, .phasmCluster: return .mech(.phasm)
             case .mech, .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword: return .mech(.standard)
             }
         }
@@ -884,9 +890,15 @@ final class BuyCenter {
             case .phasm:
                 let sp = Mech.Spec.phasm
                 return [BuyStat(name: "ARMOR", value: sp.maxHealth / Mech.mostArmor, text: "\(Int(sp.maxHealth)), no more to buy"),
-                        BuyStat(name: "SPEED", value: sp.runSpeed / 20, text: String(format: "%.0f / %.0f m/s", sp.walkSpeed, sp.runSpeed)),
-                        BuyStat(name: "CLOAK", value: 1, text: String(format: "%.0f s still", Mech.phasmStill)),
-                        BuyStat(name: "GUN", value: 1, text: "six-shot pistol, cluster grenades")]
+                        BuyStat(name: "SPEED", value: sp.runSpeed / 20, text: String(format: "%.0f / %.0f m/s, the fastest", sp.walkSpeed, sp.runSpeed)),
+                        BuyStat(name: "GUN", value: 1, text: "six-shot revolver, fires like a shotgun"),
+                        BuyStat(name: "AFTER", value: 0.5, text: "cloak $2,000, cluster grenades $5,000")]
+            case .phasmCloak:
+                return [BuyStat(name: "CLOAK", value: 1, text: String(format: "%.0f s still, all but gone", Mech.phasmStill)),
+                        BuyStat(name: "SNEAK", value: 1, text: "first shot out of it: \(Int(Mech.sneakAttack))x damage")]
+            case .phasmCluster:
+                return [BuyStat(name: "BOMBLETS", value: 1, text: "\(Mech.bomblets), blanketing \(Int(Mech.bombletSpread * 2)) m across"),
+                        BuyStat(name: "CARRIED", value: Float(Mech.clusterCarry) / 3, text: "\(Mech.clusterCarry), one back every \(Int(Mech.clusterEvery)) s")]
             case .mechArmor, .anvilArmor:
                 guard let sp = mech else { return [] }
                 return [BuyStat(name: "ARMOR", value: sp.maxHealth / Mech.mostArmor, text: "+\(Int(sp.maxHealth - sp.baseHealth))")]

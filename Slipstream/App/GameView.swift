@@ -739,7 +739,8 @@ final class GameView: MTKView, MTKViewDelegate {
                 explosiveInput.reset()
                 inventoryScreen.open()
             } else if let p = game.player, game.mech(piloting: p) != nil, !game.matchOver {
-                // Piloting there is no inventory to open; at a buy station, the key opens and closes its shop.
+                // Piloting there is no inventory to open; at a buy station, the key opens and closes its shop, from the
+                // cockpit. (Not Reload's tap: that vents or reloads, and the station is where a mech is bought.)
                 if hud.showBuy { hud.showBuy = false } else if game.canBuy(p) { openShop() }
             }
             return
@@ -819,10 +820,7 @@ final class GameView: MTKView, MTKViewDelegate {
         switch action {
         // Reload's input uses what's in front of them instead, when there is something (decided on the press, before its
         // hold: `useOrWait`).
-        case .reload:
-            // Piloting a mech by a buy station, the tap opens its shop, from the cockpit, in place of a vent. Held, it
-            // climbs out as ever (`.drop`).
-            if let p = game.player, p.alive, game.hasInventory, game.mech(piloting: p) != nil, game.canBuy(p) { openShop() } else { reloadPressed = true }
+        case .reload: reloadPressed = true
         // The knife and the launcher come with the weapon's input, tapped twice and held.
         case .launcher: slotRequest = 5
         case .knife: slotRequest = 4
@@ -870,12 +868,6 @@ final class GameView: MTKView, MTKViewDelegate {
             explosiveInput.reset()
             healInput.reset()
             inventoryScreen.open(box: i)
-            return
-        }
-        // Piloting a mech at a buy station: its shop, from the cockpit (as Reload's tap does there). Away from one, Use
-        // climbs out.
-        if game.hasInventory, let p = game.player, p.alive, game.mech(piloting: p) != nil, game.canBuy(p) {
-            openShop()
             return
         }
         // At a buy station with nothing else to use: its shop (a controller has no Buy button of its own).
@@ -7738,23 +7730,22 @@ extension GameView {
         me.pos = spot
         frame(2)
         let reload = controls.keyboard["reload"] ?? kVK_ANSI_R
-        // (PHASM's Reload tap loads its pistol: there, it doesn't.)
+        let inventory = controls.keyboard["inventory"] ?? kVK_Tab
+        // Reload's tap is still the mech's there (PHASM's reloads its pistol), not the shop's.
         m.phasm.ammo = 2
         tap(reload)
-        check("Reload tapped there opens the shop, from the cockpit", hud.showBuy && me.mechID == m.id && me.alive)
+        frame(2)
+        check("by a station, Reload's tap is still the mech's: PHASM reloads, no shop", !hud.showBuy && m.phasm.reloadT > 0 && me.mechID == m.id)
+        tap(inventory)
+        check("the inventory key opens the shop, from the cockpit", hud.showBuy && me.mechID == m.id && me.alive)
         shot("killstreak_station_shop")
-        check("in place of what the tap does in the mech (PHASM's reload)", m.phasm.reloadT <= 0 && m.phasm.ammo == 2)
-        tap(controls.keyboard["inventory"] ?? kVK_Tab)
+        tap(inventory)
+        check("and closes it", !hud.showBuy)
         key(reload, down: true)
         frame(90)
         key(reload, down: false)
         frame(3)
-        check("held there, no shop, and here nobody climbs out", !hud.showBuy && me.mechID == m.id)
-        let inventory = controls.keyboard["inventory"] ?? kVK_Tab
-        tap(inventory)
-        check("the inventory key opens it too, in the mech", hud.showBuy)
-        tap(inventory)
-        check("and closes it", !hud.showBuy)
+        check("Reload held there: no shop, and here nobody climbs out", !hud.showBuy && me.mechID == m.id)
 
         // Away from one: Reload held doesn't climb out (nobody gets out in Mech Killstreak).
         let far = float3(spot.x + 300, game.mechGround(float3(spot.x + 300, spot.y + 30, spot.z)), spot.z)

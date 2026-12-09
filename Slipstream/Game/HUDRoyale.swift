@@ -202,7 +202,7 @@ extension HUD {
             if let n = nearest, n.pos == st.pos, far < 90 {
                 let label = v.project(st.pos + float3(0, 3.4, 0))
                 if label.front {
-                    ui.text(inside ? "YOUR MECH CAN BE UPGRADED HERE" : "PARK YOUR MECH IN THE RING TO UPGRADE", label.pos.x, label.pos.y,
+                    ui.text(inside ? "\(inputName(.inventory))  SHOP FROM YOUR MECH" : "PARK YOUR MECH IN THE RING TO UPGRADE", label.pos.x, label.pos.y,
                             size: 14, color: col, align: .center)
                 }
             }

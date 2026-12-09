@@ -6,6 +6,7 @@ import simd
 /// revive, a defuse), else it reloads. The prompts on the HUD go by the same tests, so the button does what they say.
 extension Game {
     func hasUseTarget(_ s: Soldier) -> Bool {
+        // (Piloting a mech, Reload's tap and hold are the mech's: by a buy station the tap opens its shop, `inputPressed`.)
         guard s.alive, !s.kit.downed, !s.kit.aboard, s.mechID == nil else { return false }
         if ziplineInReach(s) || towerUnderfoot(s) != nil { return true }
         if mode == .royale {

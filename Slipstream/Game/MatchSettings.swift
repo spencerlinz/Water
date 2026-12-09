@@ -129,13 +129,18 @@ struct MatchSettings: Codable, Equatable {
     var zombieSquad = 8
     static let zombieSquadMax = 15
     static let zombieSquadRange = 1...zombieSquadMax
+    /// Mech Killstreak: how many squads (of `royaleSquadSize`), people and bots together (`MechKillstreak.swift`).
+    var killstreakSquads = Killstreak.defaultSquads
+    /// Mech Killstreak: the mech the player picked last (its place in `Killstreak.kinds`), to start in next time.
+    var killstreakMech = 0
     /// Online, soldiers are numbered in one byte (and a killer in a signed one), so a match holds at most this many.
     static let royaleOnlineMax = 120
 
     var mapPick: MapPick { randomMap ? .random : .map(map) }
 
     private enum CodingKeys: String, CodingKey {
-        case map, bots, randomMap, pointsToWin, teamAllowance, underdogBonus, royaleBots, royaleSquadSize, gameMaster, zombieSquad
+        case map, bots, randomMap, pointsToWin, teamAllowance, underdogBonus, royaleBots, royaleSquadSize, gameMaster, zombieSquad, killstreakSquads,
+             killstreakMech
     }
 
     private static let key = "matchSettings"
@@ -175,6 +180,10 @@ extension MatchSettings {
         gameMaster = try c.decodeIfPresent(Bool.self, forKey: .gameMaster) ?? false
         let squad = try c.decodeIfPresent(Int.self, forKey: .zombieSquad) ?? 8
         zombieSquad = Swift.min(Swift.max(squad, MatchSettings.zombieSquadRange.lowerBound), MatchSettings.zombieSquadMax)
+        let squads = try c.decodeIfPresent(Int.self, forKey: .killstreakSquads) ?? Killstreak.defaultSquads
+        killstreakSquads = Swift.min(Swift.max(squads, Killstreak.squadsRange.lowerBound), Killstreak.squadsRange.upperBound)
+        let mech = try c.decodeIfPresent(Int.self, forKey: .killstreakMech) ?? 0
+        killstreakMech = Swift.min(Swift.max(mech, 0), Killstreak.kinds.count - 1)
     }
 
     /// Can someone join `team`, with `people` already on each side not counting them? Joining the smaller side is

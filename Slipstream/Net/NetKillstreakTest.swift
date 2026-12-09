@@ -1,0 +1,134 @@
+import Foundation
+import QuartzCore
+import simd
+
+/// `Slipstream --net-killstreak`: Mech Killstreak (`MechKillstreak.swift`) between two copies of the game in one process,
+/// over real UDP on loopback (port 0, so never the game's own) through a simulated bad link. Checks that the client
+/// builds the same match with no mechs of its own making, sees everyone in their mech and the opening's clock; that its
+/// pick reaches the host and swaps its mech; that the streaks, a wreck's death, the wait to come back and the comeback
+/// all reach it; and that it hears who won.
+enum NetKillstreakTest {
+    static func run() -> Bool {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+            print("\(ok ? "PASS" : "FAIL")  \(name) \(detail)")
+            if !ok { failures += 1 }
+        }
+        let t0 = CACurrentMediaTime()
+        let hostGame = Game(map: GameMap(id: .austinKillstreak)), clientGame = Game(map: GameMap(id: .austinKillstreak))
+        print(String(format: "two Austins built in %.1f s", CACurrentMediaTime() - t0))
+        hostGame.playerAutopilot = true
+        hostGame.settings.killstreakSquads = 3
+        hostGame.settings.royaleSquadSize = 2
+
+        let host = NetHost(game: hostGame, hostName: "Host", hostCharacter: "rook")
+        host.start(port: 0, advertise: false)
+        func wait(_ seconds: Double, _ body: () -> Bool) -> Bool {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end {
+                if body() { return true }
+                Thread.sleep(forTimeInterval: 0.002)
+            }
+            return false
+        }
+        check("host opens a port", wait(3) { host.server.boundPort != 0 })
+        host.server.simulatedDelay = 0.03
+        host.server.simulatedLoss = 0.03
+        let socket = NetClient(host: "127.0.0.1", port: host.server.boundPort)!
+        socket.simulatedDelay = 0.03
+        socket.simulatedLoss = 0.03
+        let client = NetGameClient(client: socket, game: clientGame, name: "Kid", characterId: "osei")
+        client.onMapChange = { print("unexpected map change to \($0)") }
+        client.start()
+
+        let dt: Float = 1 / 60
+        func step() {
+            host.pump()
+            if host.started { hostGame.update(dt: dt, playerCmd: nil) }
+            host.flush(dt: dt)
+            // As the game does while playing, alive or not: standing still, aim kept (a buy rides it to the host).
+            client.tick(dt: dt, cmd: clientGame.player.map { UserCmd(yaw: $0.yaw, pitch: $0.pitch) })
+        }
+        func run(_ seconds: Double) { _ = wait(seconds) { step(); return false } }
+        check("client reaches the lobby", wait(5) {
+            step()
+            return client.state == .lobby && client.lobby.players.count == 2
+        })
+        check("the client's lobby shows the squads: three of two", client.lobby.squadSize == 2 && client.lobby.botsAttackers == 3,
+              "\(client.lobby.botsAttackers) of \(client.lobby.squadSize)")
+        let t1 = CACurrentMediaTime()
+        host.beginMatch()
+        print(String(format: "the host's match set up in %.1f s", CACurrentMediaTime() - t1))
+        check("client enters the match", wait(20) {
+            step()
+            return client.state == .playing && clientGame.royale?.killstreak != nil && clientGame.mechs.count >= 6
+        })
+        guard let hr = hostGame.royale, let hk = hr.killstreak, let cr = clientGame.royale, let ck = cr.killstreak, let you = clientGame.player else {
+            check("both sides have Mech Killstreak", false)
+            return false
+        }
+        let remote = hostGame.soldiers[you.id]
+        check("both are in Mech Killstreak, the same match", hostGame.killstreakMode && clientGame.killstreakMode && cr.seed == hr.seed
+              && hostGame.soldiers.count == 6 && clientGame.soldiers.count == 6 && remote.remoteControlled && remote.name == "Kid")
+        check("the client has the host's mechs and none of its own making", clientGame.mechs.count == hostGame.mechs.count
+              && Set(clientGame.mechs.map { $0.id & 255 }) == Set(hostGame.mechs.map { $0.id & 255 }), "\(clientGame.mechs.count) / \(hostGame.mechs.count)")
+        check("the client is in its mech", you.mechID != nil && clientGame.mech(piloting: you) != nil)
+        check("and sees the opening's clock", ck.opening > 0 && ck.opening <= Killstreak.openingTime, String(format: "%.1f s", ck.opening))
+
+        // Its pick: sent as a buy, the mech swapped on the host and so on the client.
+        clientGame.buy(Killstreak.pickCode + Killstreak.index(of: .cleric))
+        check("the client's pick shows at once on its own screen", ck.pick(of: you, isPlayer: true) == .cleric)
+        let swapped = wait(4) {
+            step()
+            return hostGame.mech(piloting: remote)?.kind == .cleric && clientGame.mech(piloting: you)?.kind == .cleric
+        }
+        check("and reaches the host, which swaps its mech; the client sees it", swapped,
+              "\(hostGame.mech(piloting: remote)?.spec.name ?? "none") / \(clientGame.mech(piloting: you)?.spec.name ?? "none")")
+        check("the pick confirmed, nothing left pending", wait(2) { step(); return ck.pendingPick == nil && ck.picks[you.id] == .cleric })
+        hk.opening = 0.02
+        check("the opening ends on the client too", wait(3) { step(); return ck.opening == 0 })
+
+        // A wreck by the client: its squad's streak.
+        if let foe = hostGame.soldiers.first(where: { $0.squad != remote.squad && $0.alive }), let fm = hostGame.mech(piloting: foe) {
+            hostGame.wreckMech(fm, by: remote)
+            check("the client's squad's streak reaches it", wait(3) { step(); return ck.streak(of: you.squad) == 1 },
+                  ck.streak.map(String.init).joined(separator: " "))
+            let mirror = clientGame.soldiers[foe.id]
+            check("and the wreck's pilot dead there, waiting to come back", wait(3) { step(); return !mirror.alive && (ck.back[foe.id] ?? 0) > 0 })
+        }
+
+        // The client wrecked: it waits, its pick can change, and it comes back.
+        if let them = hostGame.soldiers.first(where: { $0.squad != remote.squad && $0.alive }), let mine = hostGame.mech(piloting: remote) {
+            hostGame.wreckMech(mine, by: them)
+            check("wrecked, the client is dead and sees how long until it's back", wait(3) { step(); return !you.alive && (ck.back[you.id] ?? 0) > 0 },
+                  String(format: "%.1f s", ck.back[you.id] ?? -1))
+            check("and can pick again", clientGame.killstreakChoosing(you))
+            clientGame.buy(Killstreak.pickCode + Killstreak.index(of: .phasm))
+            let back = wait(Double(Killstreak.wipeRespawnTime) + 6) { step(); return you.alive && clientGame.mech(piloting: you) != nil }
+            check("it comes back in, in its new pick", back && clientGame.mech(piloting: you)?.kind == .phasm && hostGame.mech(piloting: remote)?.kind == .phasm,
+                  "\(clientGame.mech(piloting: you)?.spec.name ?? "none")")
+        }
+
+        // The win.
+        hk.streak[remote.squad] = Killstreak.goal - 1
+        if let foe = hostGame.soldiers.first(where: { $0.squad != remote.squad && $0.alive }), let fm = hostGame.mech(piloting: foe) {
+            hostGame.wreckMech(fm, by: remote)
+        }
+        check("a streak of \(Killstreak.goal) wins on the host", hk.winner == remote.squad && hr.phase == .ended)
+        check("the client hears it won", wait(3) { step(); return cr.phase == .ended && ck.winner == you.squad && clientGame.banner == "YOUR SQUAD WINS" },
+              "\"\(clientGame.banner)\"")
+        run(0.5)
+
+        host.endMatch(result: "done")
+        check("back to the lobby", wait(5) {
+            step()
+            return client.state == .lobby
+        }, "\(client.state)")
+        client.stop()
+        check("nothing the host sends is too big for one Wi-Fi frame", host.server.fragmentedSent == 0,
+              "\(host.server.fragmentedSent) of \(host.server.sentPackets), the biggest \(host.server.largestSent) bytes")
+        host.stop()
+        print(failures == 0 ? "ALL ONLINE MECH KILLSTREAK CHECKS PASSED" : "\(failures) FAILED")
+        return failures == 0
+    }
+}

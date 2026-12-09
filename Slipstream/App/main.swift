@@ -203,6 +203,19 @@ if let i = arguments.firstIndex(of: "--overpass-shots"), i + 1 < arguments.count
     CollapseShots.run(directory: arguments[i + 1], overpass: true)
     exit(0)
 }
+// Mech Killstreak's keys, offscreen: pictures go into the folder given; without one it says so and stops (it never opens
+// the game).
+if let i = arguments.firstIndex(of: "--killstreak-keys") {
+    guard i + 1 < arguments.count, !arguments[i + 1].hasPrefix("-"), let device = MTLCreateSystemDefaultDevice() else {
+        print("--killstreak-keys needs a folder for its pictures, e.g. --killstreak-keys /tmp/killstreak")
+        exit(1)
+    }
+    let view = GameView(frame: NSRect(x: 0, y: 0, width: 1600, height: 900), device: device)
+    exit(view.killstreakKeysTest(directory: arguments[i + 1]) ? 0 : 1)
+}
+if arguments.contains("--killstreak-test") {
+    exit(KillstreakTest.run() ? 0 : 1)
+}
 if arguments.contains("--zombie-test") {
     exit(ZombieTest.run() ? 0 : 1)
 }
@@ -344,6 +357,9 @@ if arguments.contains("--art-shots") {
 if arguments.contains("--decor-check") {
     DecorTools.check()
     exit(0)
+}
+if arguments.contains("--net-killstreak") {
+    exit(NetKillstreakTest.run() ? 0 : 1)
 }
 if arguments.contains("--net-zombies") {
     exit(NetZombieTest.run() ? 0 : 1)

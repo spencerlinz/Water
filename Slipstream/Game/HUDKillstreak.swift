@@ -1,0 +1,108 @@
+import Foundation
+import simd
+
+/// Mech Killstreak's screen (`MechKillstreak.swift`): the squad's streak and the leader's at the top, the opening's
+/// clock, the wait to come back in and the mech picker while it can be changed.
+extension HUD {
+    static let killstreakOrange = float4(1, 0.62, 0.2, 1)
+
+    /// The line at the top: the opening's clock, then the squad's streak out of the goal.
+    func killstreakStageText(_ k: KillstreakState, _ p: Soldier) -> (String, float4) {
+        if k.opening > 0 { return ("MECH KILLSTREAK  STARTS IN \(Int(k.opening.rounded(.up)))", HUD.killstreakOrange) }
+        let mine = k.streak(of: p.squad)
+        let who = game.royale?.solo == true ? "YOUR STREAK" : "SQUAD STREAK"
+        return ("\(who)  \(mine) / \(Killstreak.goal)", mine >= Killstreak.goal - 3 ? HUD.killstreakOrange : white)
+    }
+
+    /// The line under it: who leads (if not the player's squad), the squads' best, the player's own kills.
+    func killstreakStanding(_ k: KillstreakState, _ p: Soldier) -> String {
+        let kills = "KILLS \(p.kills)"
+        guard let lead = k.leader, lead.streak > 0 else { return "FIRST TO \(Killstreak.goal) WINS    \(kills)" }
+        if lead.squad == p.squad || k.streak(of: p.squad) == lead.streak { return "YOU LEAD    \(kills)" }
+        return "LEADER  \(killstreakSquadName(lead.squad)) AT \(lead.streak)    \(kills)"
+    }
+
+    /// A squad as the screen names it: its one member's name when everyone is on their own.
+    func killstreakSquadName(_ squad: Int) -> String {
+        if game.royale?.solo == true, let s = game.soldiers.first(where: { $0.squad == squad && !$0.npc }) { return s.name.uppercased() }
+        return "SQUAD \(squad + 1)"
+    }
+
+    /// The opening and the wait to come back: how long, what happened, and the mech picker.
+    func drawKillstreakPrompt(_ ui: UIBatch, _ k: KillstreakState, _ p: Soldier) {
+        let W = ui.size.x, H = ui.size.y
+        guard k.winner == nil, !game.matchOver else { return }
+        if k.opening > 0 {
+            ui.text("PICK YOUR MECH", W * 0.5, H * 0.3, size: 34, color: HUD.killstreakOrange, align: .center)
+            ui.text("Wreck \(Killstreak.goal) enemy mechs before your whole squad goes down. Lose everyone and the streak goes back to 0.",
+                    W * 0.5, H * 0.3 + 42, size: 16, color: float4(1, 1, 1, 0.85), align: .center)
+        } else if !p.alive {
+            let left = k.back[p.id] ?? 0
+            let wiped = k.regrouping.contains(p.squad)
+            if spectate.falling == false || left > 0 {
+                ui.text(left > 0 ? "BACK IN \(Int(left.rounded(.up)))" : "BACK IN A MOMENT", W * 0.5, H * 0.3, size: 34, color: HUD.killstreakOrange,
+                        align: .center)
+                let line = wiped ? (game.royale?.solo == true ? "Wrecked: the streak is back to 0." : "Your squad was wiped out: the streak is back to 0. All of you come in together.")
+                    : "Your streak goes on while your squad stands. You come in beside them."
+                ui.text(line, W * 0.5, H * 0.3 + 42, size: 16, color: float4(1, 1, 1, 0.85), align: .center)
+            }
+        }
+        if game.killstreakChoosing(p) { drawMechPicker(ui, k, p, y: H * 0.62) }
+    }
+
+    /// The five mechs in a row, the one picked lit, with the key for each.
+    private func drawMechPicker(_ ui: UIBatch, _ k: KillstreakState, _ p: Soldier, y: Float) {
+        let W = ui.size.x
+        let picked = k.pick(of: p, isPlayer: true)
+        let n = Float(Killstreak.kinds.count)
+        let w: Float = 176, gap: Float = 10
+        var x = W * 0.5 - (n * w + (n - 1) * gap) * 0.5
+        let notes: [Mech.Kind: String] = [
+            .standard: "Rotary cannon, rockets, sword",
+            .anvil: "Heavy. Plasma fists, punch",
+            .sylvara: "Flies. Charged sniper",
+            .cleric: "20,000 armor. Spear, shield",
+            .phasm: "Fastest. Cloak, pistol, climbs",
+        ]
+        for (i, kind) in Killstreak.kinds.enumerated() {
+            let on = kind == picked
+            ui.rect(x, y, w, 74, on ? float4(0.32, 0.2, 0.06, 0.9) : dim)
+            if on { ui.frame(x, y, w, 74, 2.5, HUD.killstreakOrange) }
+            ui.text("\(i + 1)", x + 10, y + 8, size: 15, color: float4(1, 1, 1, 0.55))
+            ui.text(kind.spec.name, x + w * 0.5, y + 10, size: 22, color: on ? HUD.killstreakOrange : white, align: .center)
+            ui.text(notes[kind] ?? "", x + w * 0.5, y + 44, size: 12, color: float4(1, 1, 1, on ? 0.9 : 0.6), align: .center)
+            x += w + gap
+        }
+        let when = k.opening > 0 ? "now" : "when you come back in"
+        ui.text("1 - 5 or \(inputName(.swap)) to change. You'll be in it \(when).", W * 0.5, y + 84, size: 14, color: float4(1, 1, 1, 0.7),
+                align: .center)
+    }
+
+    /// The match won: every squad by its streak at the end, with its best and its wipes, the player's own lit, and the
+    /// player's squad's kills.
+    func drawKillstreakResults(_ ui: UIBatch, _ k: KillstreakState, _ p: Soldier) {
+        let W = ui.size.x, H = ui.size.y
+        let squads = k.streak.indices.sorted { a, b in (a == k.winner ? 1 : 0, k.streak[a], k.best[a]) > (b == k.winner ? 1 : 0, k.streak[b], k.best[b]) }
+        let shown = squads.prefix(8)
+        let mates = game.soldiers.filter { $0.squad == p.squad && !$0.npc }
+        let w: Float = 600, x = (W - w) * 0.5, y = H * 0.56
+        ui.rect(x, y, w, 64 + Float(shown.count) * 24 + 18 + Float(mates.count) * 24, float4(0.03, 0.04, 0.05, 0.85))
+        ui.text("STREAK AT THE END   BEST   WIPED OUT", x + w - 24, y + 16, size: 13, color: float4(1, 1, 1, 0.55), align: .right)
+        var ly = y + 44
+        for (place, sq) in shown.enumerated() {
+            let mine = sq == p.squad
+            let colour = mine ? HUD.killstreakOrange : white
+            ui.text("#\(place + 1)  \(killstreakSquadName(sq))\(mine ? "  (YOU)" : "")", x + 24, ly, size: 17, color: colour)
+            ui.text("\(k.streak[sq])", x + w - 330, ly, size: 17, color: colour, align: .right)
+            ui.text("\(k.best[sq])", x + w - 150, ly, size: 17, color: colour, align: .right)
+            ui.text("\(k.wipes[sq])", x + w - 24, ly, size: 17, color: colour, align: .right)
+            ly += 24
+        }
+        ly += 18
+        for s in mates {
+            ui.text(s.name, x + 24, ly, size: 16, color: s === p ? HUD.killstreakOrange : float4(1, 1, 1, 0.85))
+            ui.text("\(s.kills) kills   \(s.deaths) deaths", x + w - 24, ly, size: 16, color: float4(1, 1, 1, 0.75), align: .right)
+            ly += 24
+        }
+    }
+}

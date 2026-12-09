@@ -738,6 +738,9 @@ final class GameView: MTKView, MTKViewDelegate {
                 hud.showBuy = false
                 explosiveInput.reset()
                 inventoryScreen.open()
+            } else if let p = game.player, game.mech(piloting: p) != nil, !game.matchOver {
+                // Piloting there is no inventory to open; at a buy station, the key opens and closes its shop.
+                if hud.showBuy { hud.showBuy = false } else if game.canBuy(p) { openShop() }
             }
             return
         }
@@ -771,6 +774,18 @@ final class GameView: MTKView, MTKViewDelegate {
             buyCenter.key(Int(code), action: action)
             return
         }
+        // Mech Killstreak, at the start or waiting to come back: 1 to 5 pick the mech, the weapon key the next one along.
+        if let p = game.player, game.killstreakChoosing(p) {
+            if let n = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5].firstIndex(of: Int(code)) {
+                pickKillstreakMech(n)
+                return
+            }
+            if action == .swap {
+                let now = Killstreak.index(of: game.royale?.killstreak?.pick(of: p, isPlayer: true) ?? .standard)
+                pickKillstreakMech((now + 1) % Killstreak.kinds.count)
+                return
+            }
+        }
         if game.isRoyale, let n = [kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8].firstIndex(of: Int(code)) {
             healRequest = n
             // It goes in the healing slot as well.
@@ -798,7 +813,10 @@ final class GameView: MTKView, MTKViewDelegate {
         switch action {
         // Reload's input uses what's in front of them instead, when there is something (decided on the press, before its
         // hold: `useOrWait`).
-        case .reload: reloadPressed = true
+        case .reload:
+            // Piloting a mech by a buy station, the tap opens its shop, from the cockpit, in place of a vent. Held, it
+            // climbs out as ever (`.drop`).
+            if let p = game.player, p.alive, game.hasInventory, game.mech(piloting: p) != nil, game.canBuy(p) { openShop() } else { reloadPressed = true }
         // The knife and the launcher come with the weapon's input, tapped twice and held.
         case .launcher: slotRequest = 5
         case .knife: slotRequest = 4
@@ -848,6 +866,12 @@ final class GameView: MTKView, MTKViewDelegate {
             inventoryScreen.open(box: i)
             return
         }
+        // Piloting a mech at a buy station: its shop, from the cockpit (as Reload's tap does there). Away from one, Use
+        // climbs out.
+        if game.hasInventory, let p = game.player, p.alive, game.mech(piloting: p) != nil, game.canBuy(p) {
+            openShop()
+            return
+        }
         // At a buy station with nothing else to use: its shop (a controller has no Buy button of its own).
         if game.hasInventory, let p = game.player, p.alive, !p.kit.downed, game.canBuy, game.royaleUseTarget(p) == nil,
            game.reviveTarget(p) == nil, game.mechToBoard(p) == nil {
@@ -855,6 +879,36 @@ final class GameView: MTKView, MTKViewDelegate {
             return
         }
         usePressed = true
+    }
+
+    /// Mech Killstreak: the mech to come in next (`Killstreak.kinds`), kept for the next match too.
+    private func pickKillstreakMech(_ i: Int) {
+        settings.killstreakMech = i
+        saveSettings()
+        game.buy(Killstreak.pickCode + i)
+    }
+
+    /// The match whose mech pick this Mac has told the host of, online (`sendKillstreakPick`).
+    private var killstreakPickSent: ObjectIdentifier?
+
+    /// Online, in Mech Killstreak: the host told of the mech this player picked last time as the match starts, and of
+    /// a pick again until it has it (two picks in one tick, only the last goes).
+    private func sendKillstreakPick() {
+        guard game.role == .client, let k = game.royale?.killstreak, let p = game.player, game.pendingBuy == 0, k.winner == nil else { return }
+        if killstreakPickSent != ObjectIdentifier(k) {
+            killstreakPickSent = ObjectIdentifier(k)
+            game.buy(Killstreak.pickCode + settings.killstreakMech)
+        } else if let want = k.pendingPick, k.picks[p.id] != want, game.time - k.pendingSentAt > 0.6 {
+            game.buy(Killstreak.pickCode + Killstreak.index(of: want))
+        }
+    }
+
+    /// A buy station's shop on screen, with the explosive and heal wheels put away.
+    private func openShop() {
+        inventoryScreen.close()
+        explosiveInput.reset()
+        healInput.reset()
+        hud.showBuy = true
     }
 
     private func finishCapture(_ code: Int) {
@@ -1502,6 +1556,10 @@ final class GameView: MTKView, MTKViewDelegate {
                 // Zombie mode: one squad, the player and bots for the rest (`Zombies.swift`).
                 let n = Swift.min(Swift.max(settings.zombieSquad, 1), MatchSettings.zombieSquadMax)
                 game.setupRoyale(player: character, name: playerName, size: n, players: n, seed: seed, skill: Swift.max(skill, 0.65))
+            } else if game.killstreakMode {
+                // Mech Killstreak: the squads chosen, the player leading the first (`MechKillstreak.swift`).
+                let size = settings.royaleSquadSize
+                game.setupRoyale(player: character, name: playerName, size: size, players: settings.killstreakSquads * size, seed: seed, skill: skill)
             } else {
                 game.setupRoyale(player: character, name: playerName, size: settings.royaleSquadSize,
                                  players: game.royaleHexes ? HexRules.players : 1 + settings.royaleBots,
@@ -2009,6 +2067,7 @@ final class GameView: MTKView, MTKViewDelegate {
         simulate(dt: dt)
         stepLoading(dt: dt)
         recordMatch()
+        sendKillstreakPick()
         watchZombieNight()
         announceMatch()
         if diagnosticsOn && !selfTesting {
@@ -2857,8 +2916,9 @@ final class GameView: MTKView, MTKViewDelegate {
     }
 
     private func recordMatch() {
-        // Zombie mode keeps no record: a night's hundreds of the dead would swamp a soldier's battle royale numbers.
-        guard screen == .playing || screen == .paused, loading == nil, !game.playerAutopilot, game.player != nil, !game.zombieMode,
+        // Zombie mode keeps no record: a night's hundreds of the dead would swamp a soldier's battle royale numbers. Nor
+        // does Mech Killstreak, where everyone dies and comes back over and over.
+        guard screen == .playing || screen == .paused, loading == nil, !game.playerAutopilot, game.player != nil, !game.zombieMode, !game.killstreakMode,
               let step = ledger.observe(game) else { return }
         let counted = step.kills > 0 || step.deaths > 0 || step.roundWon != nil || step.matchEnded
         // A badge already earned this match is offered again every frame it still holds: only new ones count.
@@ -5322,10 +5382,12 @@ final class GameView: MTKView, MTKViewDelegate {
         } else if kind.isRoyale {
             ui.rect(left, top, leftW, 4, kindColor(kind))
             ui.text("PLAYERS", left, top + 10, size: 22, color: kindColor(kind))
-            // Mech Royale always has the most a match holds: bots make up the rest.
-            let botCount: Int = kind == .mechRoyale ? Swift.max(HexRules.players - players.count, 0)
-                : decides ? settings.royaleBots : Int(l?.botsAttackers ?? 0)
+            // Mech Royale always has the most a match holds: bots make up the rest. Mech Killstreak, its squads.
             let size: Int = decides ? settings.royaleSquadSize : Int(l?.squadSize ?? 3)
+            let killstreakSquads: Int = decides ? settings.killstreakSquads : Int(l?.botsAttackers ?? UInt8(Killstreak.defaultSquads))
+            let botCount: Int = kind == .mechRoyale ? Swift.max(HexRules.players - players.count, 0)
+                : kind == .mechKillstreak ? Swift.max(killstreakSquads * size - players.count, 0)
+                : decides ? settings.royaleBots : Int(l?.botsAttackers ?? 0)
             let squads: String = size == 1 ? "everyone for themselves" : size == 2 ? "in squads of two" : "in squads of three"
             ui.text("\(players.count) \(players.count == 1 ? "person" : "people") + \(botCount) bots, \(squads)", left, top + 36, size: 14, color: label)
             if isOnline && size > 1 {
@@ -5542,9 +5604,21 @@ final class GameView: MTKView, MTKViewDelegate {
                     saveSettings()
                 }
             }
-        case .royale, .mechRoyale:
-            // How many bots, in steps; Mech Royale always has the most a match holds.
-            if kind == .mechRoyale {
+        case .royale, .mechRoyale, .mechKillstreak:
+            // How many bots, in steps; Mech Royale always has the most a match holds; Mech Killstreak, how many squads.
+            if kind == .mechKillstreak {
+                let count: Int = decides ? settings.killstreakSquads : Int(l?.botsAttackers ?? UInt8(Killstreak.defaultSquads))
+                ui.text("SQUADS IN THE MATCH", rightX, ry + 8, size: 15, color: label)
+                ui.text("\(count)", decides ? rightX + rightW - 65 : rightX + rightW, ry + 2, size: 26, align: decides ? .center : .right)
+                if decides {
+                    for (i, step) in [-1, 1].enumerated() {
+                        if button(ui, step > 0 ? "+" : "-", x: rightX + rightW - 130 + Float(i) * 96, y: ry, w: 34, h: 34, size: 20) {
+                            settings.killstreakSquads = Swift.min(Swift.max(count + step, Killstreak.squadsRange.lowerBound), Killstreak.squadsRange.upperBound)
+                            saveSettings()
+                        }
+                    }
+                }
+            } else if kind == .mechRoyale {
                 ui.text("PLAYERS", rightX, ry + 8, size: 15, color: label)
                 ui.text("\(HexRules.players)", rightX + rightW, ry + 2, size: 26, align: .right)
             } else {
@@ -5584,9 +5658,25 @@ final class GameView: MTKView, MTKViewDelegate {
                 ui.text(title, rightX + rightW, ry + 4, size: 20, align: .right)
             }
             ry += 42
-            let note: String = kind == .mechRoyale ? "Always \(HexRules.players): the hexes are made for a full city. Bots fill the places nobody takes."
-                : isOnline ? "Online matches hold up to \(MatchSettings.royaleOnlineMax) players." : "Up to \(MatchSettings.royaleBotsRange.upperBound) bots."
-            ui.text(note, rightX, ry, size: 13, color: faint)
+            if kind == .mechKillstreak {
+                // Everyone's own: the mech they start in (changed in the match with 1 to 5 while they wait).
+                ui.text("YOUR MECH", rightX, ry + 8, size: 15, color: label)
+                let bw: Float = (rightW - 100) / Float(Killstreak.kinds.count) - 4
+                for (i, k) in Killstreak.kinds.enumerated() {
+                    if button(ui, k.spec.name, x: rightX + 100 + Float(i) * (bw + 4), y: ry, w: bw, h: 34, selected: settings.killstreakMech == i, size: 12) {
+                        settings.killstreakMech = i
+                        saveSettings()
+                    }
+                }
+                ry += 42
+                ui.text("First squad to wreck \(Killstreak.goal) mechs in a row wins. Wiped out: all back in, the streak at 0.", rightX, ry, size: 13, color: faint)
+                ry += 18
+                ui.text("No ring, no hexes, all of Austin. Every kill pays. Buy stations work from the cockpit.", rightX, ry, size: 13, color: faint)
+            } else {
+                let note: String = kind == .mechRoyale ? "Always \(HexRules.players): the hexes are made for a full city. Bots fill the places nobody takes."
+                    : isOnline ? "Online matches hold up to \(MatchSettings.royaleOnlineMax) players." : "Up to \(MatchSettings.royaleBotsRange.upperBound) bots."
+                ui.text(note, rightX, ry, size: 13, color: faint)
+            }
         case .zombies:
             // How many in the squad, people and bots together: the waves grow with it.
             let size: Int = decides ? settings.zombieSquad : Int(l?.squadSize ?? 8)
@@ -5608,6 +5698,7 @@ final class GameView: MTKView, MTKViewDelegate {
         case .royale: return float4(0.45, 0.65, 1, 1)
         case .mechRoyale: return float4(1, 0.4, 0.38, 1)
         case .zombies: return float4(0.7, 0.95, 0.32, 1)
+        case .mechKillstreak: return float4(1, 0.62, 0.2, 1)
         }
     }
 
@@ -7279,6 +7370,144 @@ extension GameView {
         check("the player's saved controls are untouched", defaults.data(forKey: "controlSettings") == savedControls)
         check("and their mouse sensitivity", (defaults.object(forKey: GameView.sensitivityKey) as? Float) == savedMouse)
         print(failures == 0 ? "All controls checks passed" : "\(failures) controls check(s) FAILED")
+        return failures == 0
+    }
+}
+
+// MARK: - Mech Killstreak's keys
+
+extension GameView {
+    /// `--killstreak-keys DIR`: Mech Killstreak played offscreen with the real keys (`MechKillstreak.swift`). The
+    /// lobby's choices; the opening, where a number key swaps the mech; Reload at a buy station from the cockpit opening
+    /// its shop without climbing out (as in any battle royale with mechs), and the inventory key too; Reload held
+    /// away from one never climbing out here; and, wrecked, a number key picking what to come back in. Pictures go in
+    /// `directory`. Saves nothing of the player's.
+    func killstreakKeysTest(directory: String) -> Bool {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+            print("\(ok ? "PASS" : "FAIL")  \(name) \(detail)")
+            if !ok { failures += 1 }
+        }
+        selfTesting = true
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        offscreenSize = CGSize(width: 1920, height: 1080)
+        fixedFrameTime = 1 / 60
+        controls = ControlSettings()
+        controller.simulated = PadState()
+        audio.muted = true
+        settings = MatchSettings()
+        settings.map = .austinKillstreak
+        settings.royaleSquadSize = 2
+        settings.killstreakSquads = 3
+        settings.killstreakMech = Killstreak.index(of: .anvil)
+        loadMap(.austinKillstreak)
+        game.settings = settings
+
+        func frame(_ n: Int = 1) { for _ in 0..<n { draw(in: self) } }
+        func shot(_ name: String) {
+            buttonRects.removeAll()
+            frame(2)
+            renderer.savePNG(to: "\(directory)/\(name).png")
+            print("picture: \(name).png")
+        }
+        func key(_ code: Int, down: Bool) {
+            guard let e = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                           characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(code)) else { return }
+            injecting = true
+            if down { keyDown(with: e) } else { keyUp(with: e) }
+            injecting = false
+        }
+        func tap(_ code: Int, frames: Int = 2) {
+            key(code, down: true)
+            frame(frames)
+            key(code, down: false)
+            frame(2)
+        }
+
+        // The lobby.
+        openSoloLobby()
+        pickKind(.mechKillstreak)
+        frame(2)
+        check("the lobby has Mech Killstreak, on its own Austin", settings.map == .austinKillstreak && buttonRects["MECH KILLSTREAK"] != nil)
+        check("and the mech to start in, all five", Killstreak.kinds.allSatisfy { buttonRects[$0.spec.name] != nil })
+        shot("killstreak_lobby")
+        pickInput(.keyboardMouse)
+        startFromLobby()
+        frame(3)
+        guard screen == .playing, let k = game.royale?.killstreak, let me = game.player else {
+            check("the match starts", false, "\(screen)")
+            return false
+        }
+        check("the match starts: \(game.soldiers.count) in \(game.royale?.squadCount ?? 0) squads of two", game.killstreakMode && game.soldiers.count == 6)
+        check("the player in the mech they chose in the lobby", game.mech(piloting: me)?.kind == .anvil)
+        shot("killstreak_opening")
+        tap(kVK_ANSI_4)
+        check("4 in the opening: GABRIEL, at once", game.mech(piloting: me)?.kind == .cleric && settings.killstreakMech == Killstreak.index(of: .cleric))
+        shot("killstreak_opening_gabriel")
+        tap(controls.keyboard["swap"] ?? kVK_ANSI_Q, frames: 2)
+        frame(30)
+        check("the weapon key: the next one along, PHASM", game.mech(piloting: me)?.kind == .phasm, game.mech(piloting: me)?.spec.name ?? "none")
+        k.opening = 0.05
+        frame(6)
+        check("the opening over, the picker gone", !game.killstreakChoosing(me))
+
+        // A buy station, from the cockpit.
+        guard let st = game.royale?.stations.first, let m = game.mech(piloting: me) else {
+            check("a station and a mech", false)
+            return false
+        }
+        let spot = float3(st.pos.x + 10, game.mechGround(float3(st.pos.x + 10, st.pos.y + 3, st.pos.z)), st.pos.z)
+        m.pos = spot
+        me.pos = spot
+        frame(2)
+        let reload = controls.keyboard["reload"] ?? kVK_ANSI_R
+        // (PHASM's Reload tap loads its pistol: there, it doesn't.)
+        m.phasm.ammo = 2
+        tap(reload)
+        check("Reload tapped there opens the shop, from the cockpit", hud.showBuy && me.mechID == m.id && me.alive)
+        shot("killstreak_station_shop")
+        check("in place of what the tap does in the mech (PHASM's reload)", m.phasm.reloadT <= 0 && m.phasm.ammo == 2)
+        tap(controls.keyboard["inventory"] ?? kVK_Tab)
+        key(reload, down: true)
+        frame(90)
+        key(reload, down: false)
+        frame(3)
+        check("held there, no shop, and here nobody climbs out", !hud.showBuy && me.mechID == m.id)
+        let inventory = controls.keyboard["inventory"] ?? kVK_Tab
+        tap(inventory)
+        check("the inventory key opens it too, in the mech", hud.showBuy)
+        tap(inventory)
+        check("and closes it", !hud.showBuy)
+
+        // Away from one: Reload held doesn't climb out (nobody gets out in Mech Killstreak).
+        let far = float3(spot.x + 300, game.mechGround(float3(spot.x + 300, spot.y + 30, spot.z)), spot.z)
+        m.pos = far
+        me.pos = far
+        frame(2)
+        key(reload, down: true)
+        frame(90)
+        key(reload, down: false)
+        frame(3)
+        check("away from a station, Reload held never climbs out here", me.mechID == m.id && !hud.showBuy)
+
+        // Wrecked: a number key picks the next one.
+        if let them = game.soldiers.first(where: { $0.squad != me.squad && $0.alive }) {
+            game.wreckMech(m, by: them)
+            frame(Int(Presenter.deathOrbitTime * 60) + 10)
+            check("wrecked, they wait to come back and can pick", !me.alive && game.killstreakChoosing(me))
+            tap(kVK_ANSI_2)
+            check("2: the ANVIL next time", k.picks[me.id] == .anvil)
+            shot("killstreak_waiting")
+            var n = 0
+            while !me.alive && n < 60 * 12 {
+                frame()
+                n += 1
+            }
+            check("back in, in the ANVIL", me.alive && game.mech(piloting: me)?.kind == .anvil, String(format: "after %.1f s", Float(n) / 60))
+            frame(30)
+            shot("killstreak_back_in")
+        }
+        print(failures == 0 ? "All Mech Killstreak key checks passed" : "\(failures) Mech Killstreak key check(s) FAILED")
         return failures == 0
     }
 }

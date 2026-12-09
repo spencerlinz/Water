@@ -264,6 +264,8 @@ extension Game {
         func add(_ item: RoyaleShopItem, _ name: String, _ price: Int, _ note: String, _ available: Bool, code: Int? = nil) {
             rows.append(RoyaleShopRow(item: item, name: name, price: price, note: note, available: available, code: code ?? item.rawValue))
         }
+        // Mech Killstreak: everyone is always in a mech, so only what is for it (`MechKillstreak.swift`).
+        if royale?.killstreak != nil { return killstreakShop(for: s) }
         let open = buyBackOpen
         for (mate, code) in buyBackChoices(for: s) {
             let tag = holdsTag(s, of: mate)
@@ -359,6 +361,22 @@ extension Game {
         return rows
     }
 
+    /// Mech Killstreak's shop: the upgrades for the mech they pilot not bought yet, and its battery.
+    private func killstreakShop(for s: Soldier) -> [RoyaleShopRow] {
+        var rows: [RoyaleShopRow] = []
+        guard let m = mech(piloting: s) else { return rows }
+        for f in m.spec.shop where !m.features.contains(f.feature) {
+            let item = RoyaleShopItem.item(for: f.feature, kind: m.kind)
+            rows.append(RoyaleShopRow(item: item, name: f.name, price: f.price, note: f.note + " Yours again each time you come back in it.",
+                                      available: m.landed, code: item.rawValue))
+        }
+        let lost = 1 - m.health / m.maxHealth
+        rows.append(RoyaleShopRow(item: .mechBattery, name: "MECH BATTERY", price: mechBatteryPrice(m),
+                                  note: lost > 0.001 ? "Its armor full again: \(Int(m.health.rounded())) of \(Int(m.maxHealth)) now. You pay for what it has lost."
+                                      : "Its armor is full.", available: m.landed && lost > 0.001, code: RoyaleShopItem.mechBattery.rawValue))
+        return rows
+    }
+
     /// Buys from a station, on the host. False if they can't have it or can't afford it.
     func royaleBuy(_ code: Int, _ s: Soldier) -> Bool {
         guard royaleCanBuy(s), let row = royaleShop(for: s).first(where: { $0.code == code }), row.available, s.money >= row.price else { return false }
@@ -421,6 +439,8 @@ extension Game {
             m.features.insert(f)
             // The other half of its armour goes on whole.
             if f == .armor { m.health += m.spec.maxHealth - m.spec.baseHealth }
+            // Mech Killstreak: they come back with it, in this kind (`MechKillstreak.swift`).
+            noteKillstreakUpgrade(s, m)
         case .buyBack:
             let members = squadMembers(s.squad)
             let i = code - Royale.buyBackCode

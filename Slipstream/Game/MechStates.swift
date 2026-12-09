@@ -254,8 +254,15 @@ extension Game {
     func wreckMech(_ m: Mech, by s: Soldier?, from hit: float3? = nil, now: Bool = false) {
         if m.states.wreckT < 0 {
             m.health = Swift.min(m.health, 0)
-            if let pilot = m.pilot.flatMap(soldier) { leaveMech(pilot, m, ejected: true) }
+            let pilot = m.pilot.flatMap(soldier)
+            if let pilot { leaveMech(pilot, m, ejected: true) }
             if let s, s.squad != m.squad { pay(s, 1000, .kill) }
+            // Mech Killstreak: the pilot goes down with it, and an enemy's wreck counts to their squad's streak.
+            if royale?.killstreak != nil, role != .client, let pilot {
+                if let s, s.squad != m.squad { creditKillstreak(s.squad) }
+                let by = s.flatMap { mech(piloting: $0) }?.spec.name ?? "Mech"
+                kill(pilot, by: s, weapon: by, headshot: false)
+            }
             m.states.fallDir = fallWay(m, hit: hit, by: s)
             beginWreck(m)
         }

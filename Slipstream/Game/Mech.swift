@@ -883,7 +883,8 @@ extension Game {
     /// Whether a soldier may buy a mech now: on a map with them. One of their own still standing, or in a mech, they may
     /// still buy another: it drops in by the station, and the first stays where it is, still theirs.
     func canBuyMech(_ s: Soldier) -> Bool {
-        royaleRules.mechs
+        // In Mech Killstreak the mech is picked, not bought.
+        royaleRules.mechs && royale?.killstreak == nil
     }
 
     /// Calls a mech (of `kind`) down in front of the station a soldier is at. On the host.
@@ -1085,7 +1086,8 @@ extension Game {
     func mechSimulate(_ s: Soldier, _ m: Mech, cmd: UserCmd, dt: Float) {
         let ready = mechTakeAim(s, m, cmd: cmd, dt: dt)
         // Use again, once let go of, climbs out.
-        if cmd.use && !m.useHeld && ready && m.dashT <= 0 && !(m.isSylvara && m.pos.y > mechGround(m.pos) + 1) && !phasmHeld(m) {
+        // (Never in Mech Killstreak: a mech is all anyone has there.)
+        if cmd.use && !m.useHeld && ready && m.dashT <= 0 && !(m.isSylvara && m.pos.y > mechGround(m.pos) + 1) && !phasmHeld(m) && royale?.killstreak == nil {
             leaveMech(s, m, ejected: false)
             s.useWasHeld = true
             return

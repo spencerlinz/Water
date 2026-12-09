@@ -1570,11 +1570,15 @@ extension Game {
     }
 
     /// A shell from a mech's cannon (PHASM's pistol round): the first thing in its way takes it.
-    /// `lethal`: someone on foot it hits dies of it (`hurtByMech`).
+    /// `falloff`: how much of the damage is left after so many metres. `lethalWithin`: someone on foot it hits that
+    /// close dies of it (`hurtByMech`). `stopAtBubbles`: an enemy cleric's bubble stops it at its edge (`bubbleWall`).
     func traceMechShot(_ s: Soldier, _ m: Mech, from o: float3, dir: float3, soldierDamage: Float, mechDamage: Float, weapon: String,
-                       maxT: Float = 350, head: Float = Mech.gunHead, shotKind: WeaponKind = .machineGun, lethal: Bool = false) {
-        let wall = world.shotCast(origin: o, dir: dir, maxT: maxT)
-        var best = wall?.t ?? maxT
+                       maxT: Float = 350, head: Float = Mech.gunHead, shotKind: WeaponKind = .machineGun, falloff: ((Float) -> Float)? = nil,
+                       lethalWithin: Float = 0, stopAtBubbles: Bool = false) {
+        let bubble = stopAtBubbles ? bubbleWall(o, dir, maxT: maxT, squad: s.squad) : nil
+        let reach = bubble ?? maxT
+        let wall = world.shotCast(origin: o, dir: dir, maxT: reach)
+        var best = wall?.t ?? reach
         var victim: Soldier?
         var zone = 1
         for t in soldiers where t.alive && t.mechID == nil && !t.kit.aboard && isEnemy(t, s) {
@@ -1599,14 +1603,24 @@ extension Game {
             return
         }
         let end = o + dir * best
+        // Stopped at the edge of a cleric's bubble, before anything else: a flash on the light there, and nothing more.
+        if let b = bubble, wall == nil, victim == nil, struck == nil {
+            let at = o + dir * b
+            effects.addTracer(from: o, to: at)
+            onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(shotKind.rawValue), muzzle: o, end: at))
+            effects.addImpact(at: at, normal: -dir, metal: true)
+            onNetEvent?(.impact(pos: at, normal: -dir, metal: true))
+            return
+        }
+        let k = falloff?(best) ?? 1
         if Mech.debug { print(String(format: "mech shot from (%.1f %.1f %.1f) dir (%.2f %.2f %.2f) %.1f m: %@", o.x, o.y, o.z, dir.x, dir.y, dir.z, best, victim.map { "soldier \($0.id)" } ?? struck.map { _ in "mech" } ?? (wall != nil ? "wall" : "nothing"))) }
         effects.addTracer(from: o, to: end)
         onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(shotKind.rawValue), muzzle: o, end: end))
         if let other = struck {
-            damageMech(other, mechDamage, by: s, at: end)
+            damageMech(other, mechDamage * k, by: s, at: end)
         } else if let v = victim {
-            var dmg = soldierDamage * (zone == 0 ? head : zone == 2 ? 0.8 : 1)
-            hurtByMech(v, &dmg, by: s, weapon: weapon, headshot: zone == 0, lethal: lethal)
+            var dmg = soldierDamage * k * (zone == 0 ? head : zone == 2 ? 0.8 : 1)
+            hurtByMech(v, &dmg, by: s, weapon: weapon, headshot: zone == 0, lethal: best <= lethalWithin)
             effects.addHitSmoke(at: end, dir: -dir, headshot: zone == 0)
             onNetEvent?(.hitSmoke(pos: end, dir: -dir, headshot: zone == 0))
         } else if let h = wall {
@@ -1615,12 +1629,23 @@ extension Game {
         }
     }
 
+    /// Where a ray from `o` first meets the edge of the bubble of a cleric not of `squad`, coming at it from outside, within
+    /// `maxT`: nothing gets in past that.
+    func bubbleWall(_ o: float3, _ d: float3, maxT: Float, squad: Int) -> Float? {
+        var best: Float?
+        for c in mechs where c.isCleric && c.bubbleT > 0 && c.squad != squad && !inBubble(c, o) {
+            if let t = raySphere(origin: o, dir: d, center: c.pos, r: Mech.bubbleRadius), t <= (best ?? maxT) { best = t }
+        }
+        return best
+    }
+
     /// Damage to a soldier from a mech's guns: through their shield, knocking them down or killing them.
     /// `field` is a cleric's bubble's own harm, which its shelter doesn't take from (`MechCleric.swift`). `lethal` (PHASM's
-    /// pistol) kills with the one blow, whatever they wear and wherever they stand: through their shield, the suit's
-    /// armour or a cleric's bubble, and dead, not knocked down, whoever in their squad still stands.
+    /// pistol up close) kills with the one blow: through their shield or the suit's armour, and dead, not knocked down,
+    /// whoever in their squad still stands; never in a cleric's bubble.
     func hurtByMech(_ v: Soldier, _ dmg: inout Float, by s: Soldier, weapon: String, headshot: Bool, field: Bool = false, lethal: Bool = false) {
-        if !field && !lethal { dmg *= bubbleShelter(squad: v.squad, at: v.chest, from: s, or: s.pos) }
+        let shelter = field ? 1 : bubbleShelter(squad: v.squad, at: v.chest, from: s, or: s.pos)
+        dmg *= shelter
         v.lastHitFrom = s.pos
         v.hurtFlash = 1
         onNetEvent?(.hurt(victim: UInt8(clamping: v.id), from: s.pos))
@@ -1630,7 +1655,7 @@ extension Game {
             hitMarkerHead = headshot
             onSound?(.hitConfirm(headshot: headshot))
         }
-        if lethal {
+        if lethal && shelter >= 1 {
             // What it took: all they had left, the shield in front of it included.
             let shield = v.kit.suit ? v.suitGuns.shield : mode == .royale ? v.kit.shield : 0
             dmg = v.kit.downed ? Swift.max(v.kit.bleed, 0) : Swift.max(v.health, 0) + Swift.max(shield, 0)

@@ -17,8 +17,10 @@ import simd
 //  - Jump blinks: into a rift and out of another 25 m along the aim, 0.25 s later, untouchable meanwhile, stopped short
 //    by what is in the way (and, with Crouch held, clinging to it); 6 s before it can again. On a wall while it comes
 //    back, Jump kicks it off the wall instead.
-//  - Its pistol (Fire): six shots, 500 to a mech, one to kill a soldier, 0.25 s apart, 300 m; 2.8 s to reload all six
-//    (Reload early). Its cluster grenades (Grenade): two, one back every 12 s, 1 s between throws; each splits after
+//  - Its pistol (Fire), a revolver that fires like a shotgun: six shots, 0.25 s apart, 2.8 s to reload all six (Reload
+//    early). Each is eight pellets spread over 2.9 degrees from the hip, half that aimed: 500 to a mech when all of
+//    them strike within 20 m, falling to 15% of that by 60 m; a pellet kills someone on foot within 20 m (the
+//    anti-mech suit too), and does less and less past that. Nothing of it gets into an enemy cleric's bubble. Its cluster grenades (Grenade): two, one back every 12 s, 1 s between throws; each splits after
 //    1.5 s, or on whatever it hits, into six bomblets that land in a ring 6 m out and go off 0.6 s later
 //    (`Grenades.swift`: `GrenadeKind.cluster`, `.bomblet`).
 // It can shoot and throw while it clings to a wall: other arms hold on.
@@ -89,10 +91,23 @@ extension Mech {
     static let pistolShots = 6
     static let pistolInterval: Float = 0.25
     static let pistolReload: Float = 2.8
-    static let pistolRange: Float = 300
+    static let pistolRange: Float = 150
+    /// A whole shot's damage to a mech, every pellet striking, up close.
     static let pistolVsMech: Float = 500
-    /// From the hip a shot goes within this of the aim (radians, each way); aimed down the sights, exactly on it.
-    static let pistolSpread: Float = 0.022
+    /// A shot is this many pellets, each its own way within `pelletSpread` of the aim (radians, round it) from the hip,
+    /// `pelletAimed` of that down the sights.
+    static let pellets = 8
+    static let pelletSpread: Float = 0.05
+    static let pelletAimed: Float = 0.5
+    /// Each pellet's whole damage within `pelletNear` m, falling evenly to `pelletFarDamage` of it by `pelletFar` m and
+    /// that beyond; within `pelletNear` m a pellet kills someone on foot (`hurtByMech`'s `lethal`).
+    static let pelletNear: Float = 20
+    static let pelletFar: Float = 60
+    static let pelletFarDamage: Float = 0.15
+    /// How much of a pellet's damage is left after `d` metres.
+    static func pelletFalloff(_ d: Float) -> Float {
+        1 + (pelletFarDamage - 1) * saturate((d - pelletNear) / (pelletFar - pelletNear))
+    }
     /// A shot shoves it back the way it came (m/s), fading over a fraction of a second (per second); in the air or a
     /// slide it goes straight into how it moves, at this much of it. Holding a wall, it holds on.
     static let pistolShove: Float = 9
@@ -731,15 +746,15 @@ extension Game {
         }
     }
 
-    /// Which way a shot from `muzzle` goes: aimed down the sights, exactly onto what the pilot aims at; from the hip,
-    /// somewhere within `Mech.pistolSpread` of it.
+    /// Which way a pellet from `muzzle` goes: anywhere evenly within `Mech.pelletSpread` round what the pilot aims at
+    /// from the hip, `Mech.pelletAimed` of that down the sights.
     func phasmShotDir(_ m: Mech, from muzzle: float3) -> float3 {
         let dir = normalize(mechAim(m) - muzzle)
-        guard !m.phasm.aiming else { return dir }
         let side = normalize(cross(dir, abs(dir.y) > 0.98 ? float3(1, 0, 0) : float3(0, 1, 0)))
         let up = cross(side, dir)
-        let spread = Mech.pistolSpread
-        return normalize(dir + side * randf(-spread, spread) + up * randf(-spread, spread))
+        let r = Mech.pelletSpread * (m.phasm.aiming ? Mech.pelletAimed : 1) * sqrt(randf(0, 1))
+        let a = randf(0, 2 * .pi)
+        return normalize(dir + side * (r * cos(a)) + up * (r * sin(a)))
     }
 
     /// The big revolver's kick: shoved back the way the shot went. On its feet a shove that fades as it walks (synced,
@@ -773,10 +788,14 @@ extension Game {
 
     private func phasmFire(_ s: Soldier, _ m: Mech, _ p: Mech.Pose) {
         let muzzle = m.phasmMuzzle(p)
-        let dir = phasmShotDir(m, from: muzzle)
-        // Someone on foot it kills, whatever they wear (`hurtByMech`'s `lethal`).
-        traceMechShot(s, m, from: muzzle, dir: dir, soldierDamage: Mech.pistolVsMech, mechDamage: Mech.pistolVsMech, weapon: Mech.pistolName,
-                      maxT: Mech.pistolRange, head: 1, shotKind: .fifty, lethal: true)
+        // A shotgun's load from a revolver: each pellet its own way, doing less the further it goes; one that strikes
+        // someone on foot up close kills them (`hurtByMech`'s `lethal`); none gets into an enemy cleric's bubble.
+        let pellet = Mech.pistolVsMech / Float(Mech.pellets)
+        for _ in 0..<Mech.pellets {
+            traceMechShot(s, m, from: muzzle, dir: phasmShotDir(m, from: muzzle), soldierDamage: pellet, mechDamage: pellet, weapon: Mech.pistolName,
+                          maxT: Mech.pistolRange, head: 1, shotKind: .fifty, falloff: Mech.pelletFalloff, lethalWithin: Mech.pelletNear,
+                          stopAtBubbles: true)
+        }
         onSound?(.shot(.fifty, muzzle, own: s === player))
         noiseEvents.append((muzzle, s.team, 0))
     }

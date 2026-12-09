@@ -660,7 +660,7 @@ extension HUD {
             ui.rect(sx, y + 68, (slotW - 14) * still, 6, float4(0.6, 0.75, 1, st.cloak > 0 ? 1 : 0.5))
             let scoped = game.player?.scoped == true
             ui.text("\(inputName(.crouch)) CRAWL / CLIMB    \(inputName(.sprint)) + \(inputName(.crouch)) SLIDE    \(inputName(.reload)) RELOAD    "
-                    + "\(inputName(.scope)) \(scoped ? "AIMED: EXACT" : "AIM DOWN SIGHTS")    HOLD STILL TO CLOAK    \(climbOutKey) CLIMB OUT",
+                    + "\(inputName(.scope)) \(scoped ? "AIMED: TIGHTER" : "AIM DOWN SIGHTS")    HOLD STILL TO CLOAK    \(climbOutKey) CLIMB OUT",
                     W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
             drawPhasmReticle(ui, m)
             if m.embarkT < 1 {
@@ -716,8 +716,8 @@ extension HUD {
 
     /// PHASM's reticle from the hip is the revolver's cylinder and nothing else: a chamber for each of its six rounds,
     /// in a ring round the middle of the screen, and the middle of the ring is where the shot goes. (Whenever it can
-    /// fire, the middle of the view is exactly where it aims.) A shot from the hip may stray `Mech.pistolSpread` each
-    /// way, and the chambers sit just outside where it can land. The next round is at the top; a shot turns the cylinder
+    /// fire, the middle of the view is exactly where it aims.) Its pellets spread `Mech.pelletSpread` round that from
+    /// the hip, and the chambers sit just outside where they can land. The next round is at the top; a shot turns the cylinder
     /// on a sixth as the gun's own does (`PresenterPhasm.swift`), and its chamber goes dark. Reloading, the chambers fill
     /// again one by one; empty, it says how to reload. Down the sights it goes: the revolver's own sights are the aim
     /// there, and the panel's count says what is left.
@@ -758,11 +758,10 @@ extension HUD {
     static let phasmChamber: Float = 4.6
 
     /// How far out from the middle of PHASM's reticle its chambers sit, in the HUD's pixels, for a view `fovY` high
-    /// drawn `height` pixels high: the corners of the square a shot from the hip strays within (`phasmShotDir`) just
-    /// inside them.
+    /// drawn `height` pixels high: the edge of the spread of its pellets from the hip (`phasmShotDir`) just inside them.
     static func phasmRing(fovY: Float, height: Float) -> Float {
         let perRadian = height * 0.5 / tan(fovY * 0.5)
-        return Swift.max(13, Mech.pistolSpread * 1.414 * perRadian + phasmChamber)
+        return Swift.max(13, Mech.pelletSpread * perRadian + phasmChamber)
     }
 
     /// Under the crosshair, in a SYLVARA: the rifle's charge filling, and the time to the shot; and red brackets round

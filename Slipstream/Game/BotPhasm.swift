@@ -3,8 +3,8 @@ import simd
 
 // Bots in PHASM (`MechPhasm.swift`): the ambusher. It gets about and fights as any mech bot does (`mechThink`), with
 // this over it: hearing a fight or having lost sight of someone, it finds a tall wall near the way to them, goes low and
-// climbs it, and waits there, still, until it cloaks. Whoever comes into sight it opens on with the pistol, and a
-// cluster grenade if they are in throwing range. Hurt, or out of rounds, it blinks away from them, then keeps still to
+// climbs it, and waits there, still, until it cloaks. Whoever comes into sight it opens on with the pistol once they
+// are in its reach (a shotgun's, `Mech.pelletFar`), and a cluster grenade if they are in throwing range. Hurt, or out of rounds, it blinks away from them, then keeps still to
 // cloak again; on the ground, it goes on to the next wall. A wait with nothing coming it gives up, crawling back down.
 
 /// What a bot in PHASM is up to, over what any mech bot is (`MechMind.phasm`).
@@ -55,8 +55,8 @@ extension BotBrain {
 
         // In a fight: the pistol (its trigger as any mech bot's), a cluster grenade at someone in reach of a throw, a
         // reload when out, and away through a blink when it is hurt or has to reload.
-        // Its sights up at range, for every shot exactly where it aims; down close, and with nobody to shoot.
-        let sights = foe.map { length($0.pos - m.pos) > 30 } ?? false
+        // Its sights up past where a pellet kills, for the tighter spread; down close, and with nobody to shoot.
+        let sights = foe.map { length($0.pos - m.pos) > Mech.pelletNear } ?? false
         if sights != me.scoped { cmd.scopeToggle = true }
         if let t = foe {
             let d = length(t.pos - m.pos)
@@ -64,8 +64,9 @@ extension BotBrain {
                 cmd.grenade = true
                 mind.throwCool = randf(3, 6)
             }
-            // The pistol in its own time: as fast as it fires, whatever the cannon's bursts would be.
-            cmd.fire = cmd.fire || (reaction <= 0 && d < Mech.pistolRange * 0.9 && st.reloadT <= 0 && st.ammo > 0 && st.blinkT <= 0
+            // The pistol in its own time: as fast as it fires, whatever the cannon's bursts would be; a shotgun's load,
+            // so only once they are close enough for it to tell.
+            cmd.fire = cmd.fire || (reaction <= 0 && d < Mech.pelletFar && st.reloadT <= 0 && st.ammo > 0 && st.blinkT <= 0
                 && abs(wrapAngle(Mech.aim(at: t.chest, from: m, yaw: aimYaw).yaw - aimYaw)) < Swift.max(0.03, 2.5 / Swift.max(d, 1)))
             let empty = st.ammo == 0 || st.reloadT > 0
             if (royaleMind.hurt > 2.0 || empty) && st.blinkCool <= 0 && st.blinkT <= 0 {

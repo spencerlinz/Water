@@ -17,6 +17,10 @@ struct DrawItem {
     /// How strongly its own light (an emissive texture) shines, of its full strength: the anti-mech suit's armour
     /// dims with its battery.
     var glow: Float = 1
+    /// PHASM's cloak (`Presenter.addPhasm`): how hidden it is, 0 drawn as anything is, 1 only a shimmer of what is
+    /// behind it (`cloak_fs`); and whether whoever looks is on its side, who sees a ghost of it. Drawn after the rest.
+    var cloak: Float = 0
+    var ghost = false
 }
 
 struct SkinItem {
@@ -158,6 +162,9 @@ final class Renderer {
     private var skyTexture: MTLTexture
 
     private var pScene, pSkin, pSkinDQ, pSky, pParticle, pShadow, pShadowSkin, pShadowSkinDQ: MTLRenderPipelineState!
+    /// PHASM's cloak (`cloak_fs`), and the lit body faded over it as it goes or comes back (blended by the encoder's
+    /// blend colour's alpha).
+    private var pCloak, pSceneFade: MTLRenderPipelineState?
     private var pSSAO, pSSAOBlur, pBloomDown, pBloomUp, pComposite, pFXAA, pUI, pUIImage, pUIIcon: MTLRenderPipelineState!
     /// The people a digital sight picks out, drawn again into `sightMask` (`drawSightMarks`).
     private var pSightMark, pSightMarkDQ: MTLRenderPipelineState!
@@ -319,6 +326,21 @@ final class Renderer {
             }
         }
         pScene = make("scene_vs", "scene_fs", color: .rgba16Float, depth: true)
+        pCloak = make("scene_vs", "cloak_fs", color: .rgba16Float, depth: true)
+        do {
+            let d = MTLRenderPipelineDescriptor()
+            d.vertexFunction = fn("scene_vs")
+            d.fragmentFunction = fn("scene_fs")
+            d.colorAttachments[0].pixelFormat = .rgba16Float
+            let a = d.colorAttachments[0]!
+            a.isBlendingEnabled = true
+            a.sourceRGBBlendFactor = .blendAlpha
+            a.destinationRGBBlendFactor = .oneMinusBlendAlpha
+            a.sourceAlphaBlendFactor = .one
+            a.destinationAlphaBlendFactor = .zero
+            d.depthAttachmentPixelFormat = .depth32Float
+            pSceneFade = try? device.makeRenderPipelineState(descriptor: d)
+        }
         pSkin = make("skin_vs", "scene_fs", color: .rgba16Float, depth: true)
         pSkinDQ = make("skin_dq_vs", "scene_fs", color: .rgba16Float, depth: true)
         pSky = make("fullscreen_vs", "sky_fs", color: .rgba16Float, depth: true)
@@ -1093,6 +1115,8 @@ final class Renderer {
         func drawItems(_ list: [DrawItem], cull: Bool, viewModel: Bool = false) {
             for item in list {
                 if !item.visibleInScene || (cull && !visible(item, view: view, cosCone: cosCone)) { continue }
+                // Cloaked: drawn over the rest, below.
+                if item.cloak > 0 && !viewModel { continue }
                 for sub in item.model.submeshes {
                     // A model's own light rides in `hairChain.w`, which nothing unskinned uses (`scene_fs`).
                     let glow = sub.material.emissive.map { _ in sub.material.emissiveStrength * item.glow } ?? 0
@@ -1210,6 +1234,67 @@ final class Renderer {
                 waterSpray = spray
             } else {
                 waterSpray.removeAll(keepingCapacity: true)
+            }
+        }
+
+        // PHASM cloaked: what is behind it bent through it, so copy the picture so far and draw it from the copy; as it
+        // fades out or back, its lit body over that, as much as it shows. Nothing of it in the depth the ambient
+        // occlusion is found from, once it is all but gone (it would leave a dark outline on the ground).
+        let cloaked = f.items.filter { $0.cloak > 0 && $0.visibleInScene }
+        if !cloaked.isEmpty, let pc = pCloak, let pf = pSceneFade {
+            enc.endEncoding()
+            if let blit = cb.makeBlitCommandEncoder() {
+                blit.copy(from: hdr, to: hdrCopy)
+                blit.endEncoding()
+            }
+            let again = MTLRenderPassDescriptor()
+            again.colorAttachments[0].texture = hdr
+            again.colorAttachments[0].loadAction = .load
+            again.colorAttachments[0].storeAction = .store
+            again.depthAttachment.texture = depth
+            again.depthAttachment.loadAction = .load
+            again.depthAttachment.storeAction = .store
+            guard let next = cb.makeRenderCommandEncoder(descriptor: again) else { return cb }
+            enc = next
+            enc.label = "cloak"
+            enc.setFrontFacing(.counterClockwise)
+            enc.setCullMode(.back)
+            enc.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+            enc.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+            enc.setFragmentTexture(skyTexture, index: 3)
+            enc.setFragmentTexture(shadowTexture, index: 4)
+            enc.setFragmentTexture(vmShadowTexture, index: 5)
+            enc.setFragmentTexture(hdrCopy, index: 9)
+            func draw(_ item: DrawItem, fade: Bool) {
+                for sub in item.model.submeshes {
+                    let glow = sub.material.emissive.map { _ in sub.material.emissiveStrength * item.glow } ?? 0
+                    var u = DrawUniforms(model: item.matrix, tint: item.tint, baked: item.baked,
+                                         metallic: sub.material.metallic, roughness: sub.material.roughness,
+                                         useBaked: item.vertexLight ? 0 : 1, normalStrength: sub.material.normalStrength, alphaCut: 0,
+                                         specular: sub.material.specular, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero,
+                                         hairChain: float4(0, 0, 0, fade ? glow : 0))
+                    u.cloak = float4(item.cloak, item.ghost ? 1 : 0, 0, 0)
+                    if fade, let e = sub.material.emissive, glow > 0 { enc.setFragmentTexture(e, index: 8) }
+                    enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                    enc.setFragmentBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                    enc.setVertexBuffer(item.model.vertexBuffer, offset: 0, index: 0)
+                    enc.setFragmentTexture(sub.material.albedo, index: 0)
+                    enc.setFragmentTexture(sub.material.normal, index: 1)
+                    enc.setFragmentTexture(sub.material.arm, index: 2)
+                    enc.drawIndexedPrimitives(type: .triangle, indexCount: sub.indexCount, indexType: .uint32,
+                                              indexBuffer: item.model.indexBuffer, indexBufferOffset: sub.indexStart * 4)
+                }
+            }
+            enc.setRenderPipelineState(pc)
+            for item in cloaked {
+                enc.setDepthStencilState(item.cloak < 0.9 ? dsWrite : dsRead)
+                draw(item, fade: false)
+            }
+            enc.setRenderPipelineState(pf)
+            enc.setDepthStencilState(dsRead)
+            for item in cloaked where item.cloak < 1 {
+                enc.setBlendColor(red: 0, green: 0, blue: 0, alpha: 1 - item.cloak)
+                draw(item, fade: true)
             }
         }
 

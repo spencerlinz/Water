@@ -317,7 +317,7 @@ final class BuyCenter {
 
     private func buySupply(_ row: BuyRow) {
         // A mech while one of theirs still stands: only on asking twice, so that going to its upgrades doesn't buy one.
-        if let item = row.royaleItem, [RoyaleShopItem.mech, .anvil, .sylvara].contains(item), game.ownMech(game.player) != nil {
+        if let item = row.royaleItem, [RoyaleShopItem.mech, .anvil, .sylvara, .phasm].contains(item), game.ownMech(game.player) != nil {
             if state.confirmCode != row.code || state.time - state.confirmAt > 3 {
                 state.confirmCode = row.code
                 state.confirmAt = state.time
@@ -507,7 +507,7 @@ final class BuyCenter {
     /// The player's own mech a supply's panel shows to upgrade: theirs (the one they pilot, else the last bought), when
     /// the supply is a mech of its kind and it has upgrades.
     func upgradable(for row: BuyRow) -> Mech? {
-        guard game.mode == .royale, let item = row.royaleItem, [RoyaleShopItem.mech, .anvil, .sylvara].contains(item),
+        guard game.mode == .royale, let item = row.royaleItem, [RoyaleShopItem.mech, .anvil, .sylvara, .phasm].contains(item),
               let m = game.upgradeMech(game.player), m.kind == item.mechKind, !m.spec.shop.isEmpty else { return nil }
         return m
     }
@@ -793,6 +793,7 @@ final class BuyCenter {
             case .mobileStation, .plantStation: return BuyStation.drawn ? .model("buy_station") : .icon(.station)
             case .anvil, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch: return .mech(.anvil)
             case .sylvara: return .mech(.sylvara)
+            case .phasm: return .mech(.phasm)
             case .mech, .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword: return .mech(.standard)
             }
         }
@@ -869,6 +870,12 @@ final class BuyCenter {
                         BuyStat(name: "SPEED", value: sp.runSpeed / 20, text: String(format: "%.0f / %.0f m/s", sp.walkSpeed, sp.runSpeed)),
                         BuyStat(name: "FLIGHT", value: Mech.flightTime / 10, text: String(format: "%.0f s, then it drops", Mech.flightTime)),
                         BuyStat(name: "GUN", value: 1, text: "charged sniper: 2 s, 5-yard blast")]
+            case .phasm:
+                let sp = Mech.Spec.phasm
+                return [BuyStat(name: "ARMOR", value: sp.maxHealth / 16000, text: "\(Int(sp.maxHealth)), no more to buy"),
+                        BuyStat(name: "SPEED", value: sp.runSpeed / 20, text: String(format: "%.0f / %.0f m/s", sp.walkSpeed, sp.runSpeed)),
+                        BuyStat(name: "CLOAK", value: 1, text: String(format: "%.0f s still", Mech.phasmStill)),
+                        BuyStat(name: "GUN", value: 1, text: "six-shot pistol, cluster grenades")]
             case .mechArmor, .anvilArmor:
                 guard let sp = mech else { return [] }
                 return [BuyStat(name: "ARMOR", value: sp.maxHealth / 16000, text: "+\(Int(sp.maxHealth - sp.baseHealth))")]

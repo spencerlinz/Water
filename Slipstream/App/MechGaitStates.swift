@@ -125,6 +125,7 @@ enum MechGaitStates {
                 var out = Array(shapes.prefix(8))
                 for i in 0..<2 where shapes.count >= 8 + 5 * (i + 1) { out += [shapes[8 + 5 * i], shapes[9 + 5 * i]] }
                 return out
+            case .phasm: return Array(shapes.prefix(4)) + Array(shapes.dropFirst(10))
             }
         }
         func measure(_ m: Mech, t: Float) -> Sample {

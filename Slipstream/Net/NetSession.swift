@@ -1752,15 +1752,16 @@ extension Game {
         switch e {
         case let .shot(id, weapon, muzzle, end):
             // The player's own mech's cannon is fired on the host: heard here as its rounds come back.
-            if Int(id) == you, soldier(id)?.mechID != nil {
-                onSound?(.mechCannon(muzzle, own: true))
+            if Int(id) == you, let s = soldier(id), s.mechID != nil {
+                onSound?(mech(piloting: s)?.isPhasm == true ? .shot(.fifty, muzzle, own: true) : .mechCannon(muzzle, own: true))
                 return
             }
             // Someone else's bullet, drawn on its way (`Bullets.swift`); this player's own is drawn as they fire.
             guard Int(id) != you, let s = soldier(id), let kind = WeaponKind(rawValue: Int(weapon)) else { return }
             showBullet(kind, muzzle: muzzle, toward: end)
             // A mech's cannon has its own sound (`Audio.swift`).
-            onSound?(s.mechID != nil ? .mechCannon(muzzle, own: false) : .shot(kind, s.pos, own: false))
+            let pistol = s.mechID != nil && mech(piloting: s)?.isPhasm == true
+            onSound?(pistol ? .shot(.fifty, muzzle, own: false) : s.mechID != nil ? .mechCannon(muzzle, own: false) : .shot(kind, s.pos, own: false))
             s.anim.fireKick = 1
             s.anim.muzzleFlash = 0.05
             noiseEvents.append((s.pos, s.team, 0))
@@ -1822,6 +1823,11 @@ extension Game {
             thrownGrenades.removeAll { $0.id == id }
             if kind == .smoke {
                 presentSmoke(id: id, owner: thrown?.owner ?? -1, at: pos, spin: thrown?.spin ?? 0)
+                break
+            }
+            // PHASM's cluster splitting: a pop, its bomblets told of as they're thrown.
+            if kind == .cluster {
+                presentClusterPop(at: pos)
                 break
             }
             // A sword's cut (a mech swinging one, close by) is heard as the blade striking, not a grenade.

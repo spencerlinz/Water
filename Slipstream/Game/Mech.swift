@@ -55,12 +55,16 @@ final class Mech {
         case anvil = 1
         /// SYLVARA (`MechSylvara.swift`): wings and a charged sniper rifle, bought whole.
         case sylvara = 2
+        /// PHASM (`MechPhasm.swift`): the stealth climber, six limbs, a cloak, a big pistol and a blink, bought whole.
+        /// (3 is the cleric's.)
+        case phasm = 4
 
         var spec: Spec {
             switch self {
             case .standard: return Spec.standard
             case .anvil: return Spec.anvil
             case .sylvara: return Spec.sylvara
+            case .phasm: return Spec.phasm
             }
         }
     }
@@ -343,6 +347,8 @@ final class Mech {
     var jumpTapT: Float = 9
     /// On a client: whether the host's last word was that it was rolling.
     var rollHeard = false
+    /// PHASM's own (`MechPhasm.swift`): its cloak, insect mode and climbing, slide, pistol, grenades and blink.
+    var phasm = PhasmState()
     // Stuck (`MechStuck.swift`): how long its pilot has pushed it without it getting anywhere from where it was
     // (`stuckAt`), and how long they have held Crouch since to break free.
     var stuckT: Float = 0
@@ -373,6 +379,8 @@ final class Mech {
         dashes = spec.dashCharges
         // SYLVARA comes whole: its rifle and its wings, nothing more to buy.
         if kind == .sylvara { features = [.cannon, .boost] }
+        // PHASM too: its pistol, grenades and blink.
+        if kind == .phasm { features = [.cannon, .boost] }
     }
 
     var landed: Bool { dropT <= 0 }
@@ -412,6 +420,8 @@ final class Mech {
         var pod = [float4x4](repeating: .identity, count: 2)
         /// SYLVARA's wings (`MechSylvara.swift`), each at its hinge: right, then left.
         var wing = [float4x4](repeating: .identity, count: 2)
+        /// PHASM's head, four arms and pistol (`MechPhasmPose.swift`).
+        var phasm: PhasmPose?
     }
 
     func pose(ground: (float3) -> Float) -> Pose {
@@ -423,8 +433,13 @@ final class Mech {
     }
 
     /// Its pose, `ground` giving the height under its body and `soles` the ground under each point of a sole
-    /// (`Game.mechSoles`).
+    /// (`Game.mechSoles`). PHASM's may be down on its limbs (`phasmPose`).
     func pose(ground: (float3) -> Float, soles: (SIMD8<Float>, SIMD8<Float>) -> (land: SIMD8<Float>, top: SIMD8<Float>)) -> Pose {
+        isPhasm ? phasmPose(ground: ground, soles: soles, probe: nil) : bipedPose(ground: ground, soles: soles)
+    }
+
+    /// Standing on two legs, walking.
+    func bipedPose(ground: (float3) -> Float, soles: (SIMD8<Float>, SIMD8<Float>) -> (land: SIMD8<Float>, top: SIMD8<Float>)) -> Pose {
         var p = Pose()
         let sp = spec
         let base = shownPos
@@ -610,6 +625,10 @@ final class Mech {
             anvilUpperBody(&p, lean: walkLean, bend: bend, settle: settle, twist: walkTwist, upright: slopeRoll)
             return p
         }
+        if isPhasm {
+            phasmUpperBody(&p, lean: walkLean, bend: bend, settle: settle, twist: walkTwist, upright: slopeRoll)
+            return p
+        }
         let lean = walkLean + Mech.flyLean * fly
         // A sword stroke: the body winds back, then turns through the cut; the left arm goes up and comes down across.
         let cut = swingPose
@@ -675,16 +694,17 @@ final class Mech {
     /// fist and the middle of its right rocket box, SYLVARA's rifle.
     func cockpit(_ p: Pose) -> float3 { p.torso.transformPoint(spec.cockpit) }
     func gunMuzzle(_ p: Pose) -> float3 {
-        isAnvil ? fistMuzzle(p, 0) : isSylvara ? p.armR.transformPoint(Mech.sylvaraMuzzle) : p.armR.transformPoint(Mech.gunMuzzle)
+        isPhasm ? phasmMuzzle(p) : isAnvil ? fistMuzzle(p, 0) : isSylvara ? p.armR.transformPoint(Mech.sylvaraMuzzle) : p.armR.transformPoint(Mech.gunMuzzle)
     }
     func rocketMuzzle(_ p: Pose) -> float3 {
-        isAnvil ? podTube(p, 0, 4) : isSylvara ? p.armR.transformPoint(Mech.sylvaraMuzzle) : p.armL.transformPoint(Mech.rocketMuzzle)
+        isPhasm ? phasmMuzzle(p) : isAnvil ? podTube(p, 0, 4) : isSylvara ? p.armR.transformPoint(Mech.sylvaraMuzzle) : p.armL.transformPoint(Mech.rocketMuzzle)
     }
 
     /// Its shape for bullets: capsules round the hull, the arms and each leg, as posed.
     func shapes(_ p: Pose) -> [(a: float3, b: float3, r: Float)] {
         if isAnvil { return anvilShapes(p) }
         if isSylvara { return sylvaraShapes(p) }
+        if isPhasm { return phasmShapes(p) }
         let k = Mech.size
         var out: [(float3, float3, Float)] = [
             (p.torso.transformPoint(float3(-0.75, 0.95, 0.05) * k), p.torso.transformPoint(float3(0.75, 0.95, 0.05) * k), 1.0 * k),
@@ -713,6 +733,14 @@ final class Mech {
     /// between its rocket boxes).
     static func viewPivot(of m: Mech, yaw: Float) -> float3 {
         let sp = m.spec
+        if m.isPhasm {
+            // Over the body, low or standing, off whatever it holds; the view itself stays level.
+            let l = m.phasm.low
+            let k = l * l * (3 - 2 * l)
+            let n = m.phasm.shownNormal
+            let up = (sp.hipHeight + sp.waist + sp.viewUp) * (1 - k)
+            return m.shownPos + float3(0, up, 0) + n * (4.2 * k) + float3(0, 1.6 * k, 0) + float3(cos(yaw), 0, -sin(yaw)) * sp.viewSide
+        }
         return m.shownPos + float3(0, sp.hipHeight + sp.waist + sp.viewUp, 0) + float3(cos(yaw), 0, -sin(yaw)) * sp.viewSide
     }
 
@@ -898,8 +926,11 @@ extension Game {
 
     func pose(of m: Mech) -> Mech.Pose {
         let top = m.pos.y + Mech.step + 0.1
-        var p = m.pose(ground: { [unowned self] p in self.mechGround(float3(p.x, m.pos.y, p.z)) },
-                       soles: { [unowned self] xs, zs in self.mechSoles(xs, zs, top: top) })
+        let ground: (float3) -> Float = { [unowned self] p in self.mechGround(float3(p.x, m.pos.y, p.z)) }
+        let soles: (SIMD8<Float>, SIMD8<Float>) -> (land: SIMD8<Float>, top: SIMD8<Float>) = { [unowned self] xs, zs in self.mechSoles(xs, zs, top: top) }
+        // PHASM's limbs put down on what it holds.
+        var p = m.isPhasm ? m.phasmPose(ground: ground, soles: soles, probe: { [unowned self] o, d, t in self.phasmCast(o, d, t) })
+            : m.pose(ground: ground, soles: soles)
         applyStates(m, &p)
         return p
     }
@@ -976,7 +1007,7 @@ extension Game {
             }
             m.dashes = Swift.min(m.spec.dashCharges, m.dashes + dt / m.spec.dashRecharge)
             m.rocketCool = Swift.max(0, m.rocketCool - dt)
-            if m.isAnvil { anvilIdle(m, dt) } else if m.isSylvara { sylvaraIdle(m, dt) } else if !m.firing { cool(m, dt) }
+            if m.isAnvil { anvilIdle(m, dt) } else if m.isSylvara { sylvaraIdle(m, dt) } else if m.isPhasm { phasmIdle(m, dt) } else if !m.firing { cool(m, dt) }
         }
         // A pilot who has gone (died, left the game) leaves it standing empty.
         for m in mechs where m.pilot != nil {
@@ -1016,7 +1047,7 @@ extension Game {
     func mechSimulate(_ s: Soldier, _ m: Mech, cmd: UserCmd, dt: Float) {
         let ready = mechTakeAim(s, m, cmd: cmd, dt: dt)
         // Use again, once let go of, climbs out.
-        if cmd.use && !m.useHeld && ready && m.dashT <= 0 && !(m.isSylvara && m.pos.y > mechGround(m.pos) + 1) {
+        if cmd.use && !m.useHeld && ready && m.dashT <= 0 && !(m.isSylvara && m.pos.y > mechGround(m.pos) + 1) && !phasmHeld(m) {
             leaveMech(s, m, ejected: false)
             s.useWasHeld = true
             return
@@ -1033,6 +1064,9 @@ extension Game {
         } else if m.isSylvara {
             // The charged rifle (`MechSylvara.swift`).
             sylvaraWeapons(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
+        } else if m.isPhasm {
+            // The pistol and the cluster grenades (`MechPhasm.swift`).
+            phasmWeapons(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
         } else {
             mechGuns(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
         }
@@ -1069,6 +1103,17 @@ extension Game {
         if length(wish) > 1 { wish = normalize(wish) }
         let running = cmd.sprint && cmd.forward > 0.3
         var target = wish * (running ? sp.runSpeed : sp.walkSpeed) * (ready ? 1 : 0)
+        // PHASM low on its limbs, climbing, sliding, in a blink (`MechPhasm.swift`); its pistol's shove fading.
+        if m.isPhasm { phasmShoveStep(s, m, dt: dt) }
+        if m.isPhasm && phasmMove(s, m, cmd: cmd, ready: ready, dt: dt) {
+            let p = pose(of: m)
+            s.pos = cockpit(of: m, p) - float3(0, Body.standEye, 0)
+            s.vel = m.vel
+            s.onGround = true
+            s.crouch = 0
+            if cmd.scopeToggle && !replayingPrediction { s.scoped.toggle() }
+            return p
+        }
         // SYLVARA flies on Jump in place of dashing (`MechSylvara.swift`).
         if m.isSylvara {
             sylvaraFlight(s, m, cmd: cmd, wish: wish, running: running, ready: ready, dt: dt)
@@ -1086,6 +1131,8 @@ extension Game {
             m.dashT -= dt
             target = m.dashDir * sp.dashSpeed
         }
+        // PHASM shoved back by its pistol: as if it were walking that way too.
+        if m.isPhasm { target += float2(m.phasm.shove.x, m.phasm.shove.z) }
         let accel: Float = m.dashT > 0 ? 200 : sp.accel
         let speedWas = m.speed
         var v = float2(m.vel.x, m.vel.z)
@@ -1117,7 +1164,7 @@ extension Game {
         s.crouch = 0
         // SYLVARA's scope: the sights key zooms its view in and out (not again as a client plays input on again). No
         // other mech has one.
-        if m.isSylvara {
+        if m.isSylvara || m.isPhasm {
             if cmd.scopeToggle && !replayingPrediction { s.scoped.toggle() }
         } else {
             s.scoped = false
@@ -1261,7 +1308,7 @@ extension Game {
     }
 
     /// Moves it by its velocity: up steps lower than `step`, down to the ground, sliding along walls.
-    private func moveMech(_ m: Mech, dt: Float) {
+    func moveMech(_ m: Mech, dt: Float) {
         if hopHolds(m) { return }
         let fall = m.vel.y
         defer { mechTouchdown(m, fall: fall) }
@@ -1388,6 +1435,8 @@ extension Game {
 
     /// Where a ray first meets a mech, within `maxT`.
     func mechHit(_ m: Mech, origin o: float3, dir d: float3, maxT: Float) -> Float? {
+        // In a blink's rift it is nowhere.
+        if m.inRift { return nil }
         // Nowhere near it.
         let middle = m.shownPos + float3(0, m.spec.height * 0.5, 0)
         guard length(o + d * Swift.max(dot(middle - o, d), 0) - middle) < 4.5 * Mech.size else { return nil }
@@ -1412,9 +1461,9 @@ extension Game {
         noiseEvents.append((muzzle, s.team, 0))
     }
 
-    /// A shell from a mech's cannon: the first thing in its way takes it.
-    private func traceMechShot(_ s: Soldier, _ m: Mech, from o: float3, dir: float3, soldierDamage: Float, mechDamage: Float, weapon: String) {
-        let maxT: Float = 350
+    /// A shell from a mech's cannon (PHASM's pistol round): the first thing in its way takes it.
+    func traceMechShot(_ s: Soldier, _ m: Mech, from o: float3, dir: float3, soldierDamage: Float, mechDamage: Float, weapon: String,
+                       maxT: Float = 350, head: Float = Mech.gunHead, shotKind: WeaponKind = .machineGun) {
         let wall = world.shotCast(origin: o, dir: dir, maxT: maxT)
         var best = wall?.t ?? maxT
         var victim: Soldier?
@@ -1437,17 +1486,17 @@ extension Game {
         // A suit's katana on guard may turn even this aside (`katanaGlance`).
         if let v = victim, let glance = katanaGlance(v, hit: o + dir * best, dir: dir) {
             effects.addTracer(from: o, to: glance)
-            onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(WeaponKind.machineGun.rawValue), muzzle: o, end: glance))
+            onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(shotKind.rawValue), muzzle: o, end: glance))
             return
         }
         let end = o + dir * best
         if Mech.debug { print(String(format: "mech shot from (%.1f %.1f %.1f) dir (%.2f %.2f %.2f) %.1f m: %@", o.x, o.y, o.z, dir.x, dir.y, dir.z, best, victim.map { "soldier \($0.id)" } ?? struck.map { _ in "mech" } ?? (wall != nil ? "wall" : "nothing"))) }
         effects.addTracer(from: o, to: end)
-        onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(WeaponKind.machineGun.rawValue), muzzle: o, end: end))
+        onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(shotKind.rawValue), muzzle: o, end: end))
         if let other = struck {
             damageMech(other, mechDamage, by: s, at: end)
         } else if let v = victim {
-            var dmg = soldierDamage * (zone == 0 ? Mech.gunHead : zone == 2 ? 0.8 : 1)
+            var dmg = soldierDamage * (zone == 0 ? head : zone == 2 ? 0.8 : 1)
             hurtByMech(v, &dmg, by: s, weapon: weapon, headshot: zone == 0)
             effects.addHitSmoke(at: end, dir: -dir, headshot: zone == 0)
             onNetEvent?(.hitSmoke(pos: end, dir: -dir, headshot: zone == 0))
@@ -1533,6 +1582,8 @@ extension Game {
     func steer(_ r: inout Projectile, dt: Float) {
         r.vel.y -= Body.gravity * r.kind.gravity * dt
         guard let id = r.target, let m = mechs.first(where: { $0.id & 255 == id & 255 }), m.landed else { return }
+        // Cloaked or gone into a rift, it is lost: the rocket flies on straight.
+        if m.cloaked || m.inRift { r.target = nil; return }
         let aim = m.pos + float3(0, m.spec.hipHeight + m.spec.waist + 0.9 * Mech.size, 0) - r.pos
         let speed = length(r.vel)
         guard speed > 1, length(aim) > 0.5 else { return }
@@ -1596,6 +1647,11 @@ extension Game {
         guard m.health > 0 else { return }
         // A pilot in god mode (`Cheats.swift`): their mech can't be hurt either.
         if let pilot = m.pilot.flatMap(soldier), pilot.god { return }
+        // PHASM: nothing reaches it in a rift; a hit shows it.
+        if m.isPhasm {
+            if m.inRift { return }
+            phasmHit(m)
+        }
         m.health -= amount
         m.noteHit(amount)
         if let pilot = m.pilot, pilot == player?.id { shake = Swift.max(shake, Mech.hitShake(amount)) }

@@ -53,6 +53,8 @@ struct MechMind {
     /// The yaw and pitch that were on whoever it's fighting last step (`trackedID`), to swing its aim with them.
     var tracked: float2?
     var trackedID = -1
+    /// PHASM, the ambusher (`BotPhasm.swift`).
+    var phasm = PhasmMind()
 }
 
 extension BotBrain {
@@ -324,6 +326,12 @@ extension BotBrain {
             let toGoal: String = goal.map { "\(Int(flat($0))) m off" } ?? "none"
             print("mech bot \(me.id): target \(who) at \(range) m, seen \(hasLOS), firing \(cmd.fire), goal \(toGoal), facing \(m.yaw)")
         }
+        // PHASM's ambushes over all that (`BotPhasm.swift`).
+        if m.isPhasm {
+            mechMind = mind
+            phasmAmbush(g, m, &cmd, foe: foe, dt: dt)
+            mind = mechMind
+        }
         return cmd
     }
 
@@ -424,7 +432,7 @@ extension BotBrain {
         // first.
         let kind = mechChoice
         if g.royaleRules.mechs, !me.kit.suit, g.canBuyMech(me), g.ownMech(me) == nil, me.mechID == nil, me.money >= kind.spec.price + keep, let st = nearestStation(g, within: 700) {
-            let item: RoyaleShopItem = kind == .anvil ? .anvil : kind == .sylvara ? .sylvara : .mech
+            let item: RoyaleShopItem = kind == .anvil ? .anvil : kind == .sylvara ? .sylvara : kind == .phasm ? .phasm : .mech
             return (st, item.rawValue)
         }
         // A launcher or rockets for it, with an enemy mech near (`BotLaunchers.swift`); or a scope for its FAL
@@ -434,8 +442,8 @@ extension BotBrain {
 
     /// Whether this bot would rather have the ANVIL than the first mech: a third of them, by their number.
     var wantsAnvil: Bool { me.id % 3 == 1 }
-    /// Which mech it saves for: the ANVIL (a third), SYLVARA (a sixth), or the first.
-    var mechChoice: Mech.Kind { wantsAnvil ? .anvil : me.id % 6 == 2 ? .sylvara : .standard }
+    /// Which mech it saves for: the ANVIL (a third), SYLVARA (a sixth), PHASM (a sixth), or the first.
+    var mechChoice: Mech.Kind { wantsAnvil ? .anvil : me.id % 6 == 2 ? .sylvara : me.id % 12 == 9 ? .phasm : .standard }
 
     private func nearestStation(_ g: Game, within reach: Float) -> BuyStation? {
         g.royale?.stations.filter { length(float2($0.pos.x - me.pos.x, $0.pos.z - me.pos.z)) < reach }

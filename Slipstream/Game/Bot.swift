@@ -357,6 +357,8 @@ final class BotBrain {
         // At night in zombie mode, not so far.
         let sightRange: Float = game.mode == .royale ? (me.mechID != nil ? 220 : game.royale?.zombies != nil ? 85 : 150) : 52
         for e in game.soldiers where e.alive && game.isEnemy(e, me) && !e.kit.aboard && me.blind < 0.6 {
+            // In a cloaked PHASM (`MechPhasm.swift`): not there to be seen.
+            if let id = e.mechID, game.mech(id)?.cloaked == true { continue }
             let to = e.chest - eye
             let dist = length(to)
             if dist > sightRange { continue }

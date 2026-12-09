@@ -128,6 +128,7 @@ extension Game {
             x.rollWait = UInt8(clamping: Int((m.rollWait * 200).rounded(.up)))
             x.jumpTap = UInt8(clamping: Int((m.jumpTapT * 100).rounded()))
             x.states = statesByte(m)
+            if m.isPhasm { x.phasm = m.phasm }
             return x
         }
         n.suits = emptySuits.map { e in
@@ -248,6 +249,7 @@ extension Game {
             // A stroke plays on here from where the host has it.
             let swing = Float(n.swing) / 255 * Mech.swingTime
             if n.swing == 0 { m.swingT = 0 } else if m.swingT == 0 || abs(m.swingT - swing) > 0.15 { m.swingT = swing }
+            if m.isPhasm, let ph = n.phasm { takePhasm(m, ph, own: own) }
         }
         for s in soldiers { s.mechID = mechs.first { $0.pilot == s.id }?.id }
     }
@@ -265,6 +267,7 @@ extension Game {
         let turn = Float(n.dashDir) / 256 * 2 * .pi
         m.dashDir = float2(cos(turn), sin(turn))
         m.jumpTapT = Float(n.jumpTap) / 100
+        if m.isPhasm, let ph = n.phasm { takePhasmMovement(m, ph) }
         guard m.isSylvara else { return }
         m.aloft = n.flags & 8 != 0
         m.thrust = n.flags & 16 != 0
@@ -330,6 +333,7 @@ extension Game {
                 if m.rollT > 0 && !own { m.rollT = m.rollT + dt < Mech.rollTime ? m.rollT + dt : 0 }
                 sylvaraEffects(m, dt: dt)
             }
+            if m.isPhasm { phasmClientStep(m, own: own, dt: dt) }
             mechFootfalls(m, strideBefore: m.heard.stride)
             mechClientSounds(m, own: own)
         }

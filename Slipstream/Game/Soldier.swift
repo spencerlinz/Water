@@ -892,6 +892,7 @@ final class Soldier {
         case .frag: return grenades
         case .flash: return flashbangs
         case .smoke: return smokes
+        case .cluster, .bomblet: return 0
         }
     }
     /// What is in their hands, as the number keys count it: 0 the main gun, 1 the sidearm, 2 a frag, 3 a flashbang, 4 the

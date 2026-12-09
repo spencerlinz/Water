@@ -510,6 +510,13 @@ final class AudioSystem {
             // (`setMechAmbience`); held as a one-off (`burst` false), about 6 dB under. Heard all match long, they mustn't tire.
             let name = burst ? "jetIgnite" : "mechDash"
             if own { playOwnMech(buffers[name]!, volume: burst ? 0.5 : 0.35) } else { placeMech(name, at: pos, volume: burst ? 0.7 : 0.5, pool: .long, range: 400) }
+        case let .phasmBlink(from, to, own):
+            // Torn open where it goes in, and where it comes out (its pilot hears that one as their own).
+            if own { playOwnMech(buffers["phasmBlink"]!, volume: 0.55) } else { placeMech("phasmBlink", at: from, volume: 0.9, pool: .long, range: 220) }
+            if !own { placeMech("phasmBlink", at: to, volume: 0.9, pool: .long, range: 220) }
+        case let .phasmCloak(pos, on):
+            // Only close by: it is meant to be missed.
+            if inEarshot(pos, 30) { play3D(buffers["phasmCloak"]!, at: pos, volume: on ? 0.35 : 0.25) }
         case let .mechCannon(pos, own):
             // The pilot's own: on the voices of their own gunfire, a little to the right where the cannon is.
             if own, let b = mechBank["cannon"]?[0].randomElement() { playOwnCannon(b) } else if !own { placeMech("cannon", at: pos, volume: 1.0, pool: .guns, range: 700) }
@@ -1161,6 +1168,38 @@ final class AudioSystem {
             let thump = Float(sin(phase)) * env(t, 0.003, 9) * 0.9
             return soft(crack + roar + rumble + thump, 1.6)
         }, peak: 0.85)
+
+        // PHASM's blink (`MechPhasm.swift`): the air torn open and sucked shut, a hollow rush rising through a resonant
+        // sweep into a sharp inward clap, and a low sub-drop under it as the rift closes.
+        var blinkLP: Float = 0, blinkBP: Float = 0, blinkBP2: Float = 0, subPh: Double = 0, sweepPh: Double = 0
+        buffers["phasmBlink"] = normalized(make(0.75) { t, _ in
+            let n = Float.random(in: -1...1)
+            let x = Float(Swift.min(t / 0.25, 1))
+            let cutoff = 300 + 5200 * Double(x * x) * exp(-Swift.max(t - 0.25, 0) * 9)
+            blinkLP += (n - blinkLP) * coef(cutoff)
+            // A two-pole band round a sweeping centre: the rift's hollow ring.
+            let c = coef(400 + 2600 * Double(x))
+            blinkBP += (blinkLP - blinkBP) * c
+            blinkBP2 += (blinkBP - blinkBP2) * c
+            let rush = (blinkBP - blinkBP2) * 3.2 * Float(Swift.min(t / 0.05, 1)) * Float(exp(-Swift.max(t - 0.24, 0) * 14))
+            sweepPh += 2 * .pi * (180 + 900 * Double(x * x)) / AudioSystem.sampleRate
+            let tone = Float(sin(sweepPh) + 0.4 * sin(sweepPh * 1.98)) * 0.18 * x * Float(exp(-Swift.max(t - 0.25, 0) * 16))
+            let clap = n * env(Swift.max(t - 0.24, 0), 0.001, 55) * (t >= 0.24 ? 0.9 : 0)
+            subPh += 2 * .pi * (70 - 35 * Swift.min(Swift.max(t - 0.22, 0) / 0.4, 1)) / AudioSystem.sampleRate
+            let sub = Float(sin(subPh)) * env(Swift.max(t - 0.22, 0), 0.01, 6) * (t >= 0.22 ? 0.8 : 0)
+            return soft(rush + tone + clap + sub, 1.4)
+        }, peak: 0.8)
+        // Its cloak: a glassy shimmer, a cluster of high detuned partials drifting down and thinning out, very quiet.
+        var cloakPh = [Double](repeating: 0, count: 5)
+        buffers["phasmCloak"] = normalized(make(0.9) { t, _ in
+            var v: Float = 0
+            for k in 0..<5 {
+                let f = (2400 + 530 * Double(k)) * (1 - 0.35 * Swift.min(t / 0.8, 1)) * (1 + 0.004 * sin(2 * .pi * (5 + Double(k)) * t))
+                cloakPh[k] += 2 * .pi * f / AudioSystem.sampleRate
+                v += Float(sin(cloakPh[k])) * Float(exp(-t * (3 + Double(k))))
+            }
+            return v * 0.2 * Float(Swift.min(t / 0.04, 1)) + Float.random(in: -1...1) * env(t, 0.02, 9) * 0.05
+        }, peak: 0.5)
 
         // The katana: drawn, a bright ring of steel off the guard and the laser's hum coming up under it; a cut, a
         // quick rush of air past the blade, a low hum of the laser riding it, and a faint fizz.
@@ -2092,7 +2131,7 @@ extension AudioSystem {
     // MARK: making them
 
     /// A wreck's and kneeling's sounds pitched by the mech: the ANVIL lower, SYLVARA higher.
-    fileprivate static func kindPitch(_ k: Mech.Kind) -> Float { k == .anvil ? 0.85 : k == .sylvara ? 1.15 : 1 }
+    fileprivate static func kindPitch(_ k: Mech.Kind) -> Float { k == .anvil ? 0.85 : k == .sylvara ? 1.15 : k == .phasm ? 1.25 : 1 }
 
     fileprivate static func coef(_ hz: Double) -> Float { Float(1 - exp(-2 * .pi * hz / AudioSystem.sampleRate)) }
     fileprivate static func env(_ t: Double, _ attack: Double, _ decay: Double) -> Float {
@@ -2239,6 +2278,9 @@ extension AudioSystem {
                               hissLow: 1300, hissHigh: 3800, hiss: 0.12, debris: 0.8, rumbleHz: 120, rumble: 1.3, rumbleDecay: 3.2, length: 1.05),
             .sylvara: FootVoice(thudFrom: 110, thudTo: 52, thudDecay: 13, partials: [470, 770, 1190, 1760, 2480], ringDecay: 13, ring: 0.14,
                                 hissLow: 3000, hissHigh: 8000, hiss: 0.06, debris: 0.35, rumbleHz: 170, rumble: 0.6, rumbleDecay: 5.5, length: 0.7),
+            // PHASM: lighter again, a quick high knock of its narrow foot and the click of its claws.
+            .phasm: FootVoice(thudFrom: 125, thudTo: 60, thudDecay: 16, partials: [620, 980, 1480, 2150, 3000], ringDecay: 16, ring: 0.12,
+                              hissLow: 3500, hissHigh: 9000, hiss: 0.04, debris: 0.25, rumbleHz: 190, rumble: 0.4, rumbleDecay: 7, length: 0.55),
         ]
         for (kind, v) in feet {
             let steps = (0..<6).map { _ in footfall(v, landing: false) }

@@ -126,6 +126,7 @@ extension Mech {
         case .standard: return [0, 1]
         case .anvil: return [0, 1, 4, 7]
         case .sylvara: return [0, 1, 2, 8, 9, 13, 14]
+        case .phasm: return [0, 1, 2]
         }
     }
     var armShapes: [[Int]] {
@@ -133,6 +134,7 @@ extension Mech {
         case .standard: return [[2], [3]]
         case .anvil: return [[2, 3], [5, 6]]
         case .sylvara: return [[3, 4, 5], [6, 7]]
+        case .phasm: return [[16, 17, 3], [14, 15]]
         }
     }
     /// On its hull, where smoke comes off it and where its thrusters are (in its torso's frame).
@@ -141,6 +143,7 @@ extension Mech {
         case .standard: return float3(0, 1.75, 0.35) * Mech.size
         case .anvil: return float3(0, 1.35, 0.35) * Mech.size
         case .sylvara: return float3(0, 1.0, 0.15) * Mech.size
+        case .phasm: return float3(0, 0.6, 0.12) * Mech.size
         }
     }
     var thrusters: [float3] {
@@ -148,6 +151,7 @@ extension Mech {
         case .standard: return [float3(0, 1.0, 1.0) * Mech.size]
         case .anvil: return [float3(0.36, 0.78, 1.2) * Mech.size, float3(-0.36, 0.78, 1.2) * Mech.size]
         case .sylvara: return [Mech.sylvaraNozzle, Mech.sylvaraNozzle * float3(-1, 1, 1)]
+        case .phasm: return [float3(0, 0.45, 0.15) * Mech.size]
         }
     }
 }
@@ -645,7 +649,6 @@ extension Game {
     /// they were.
     static func movedPose(_ p: Mech.Pose, _ m: Mech, shift: float3, hips: simd_quatf, hull: simd_quatf, droop: (Float, Float)) -> Mech.Pose {
         var out = p
-        let sp = m.spec
         let c = p.pelvis.translation
         let a = float4x4(translation: c + shift) * float4x4(hips) * float4x4(translation: -c)
         out.pelvis = a * p.pelvis
@@ -659,6 +662,20 @@ extension Game {
             out.pod[i] = u * p.pod[i]
             out.wing[i] = u * p.wing[i]
         }
+        // PHASM's head, arms and pistol go with its hull (not let down: its arms are long enough to hang already).
+        if var ph = p.phasm {
+            ph.head = u * ph.head
+            ph.gun = u * ph.gun
+            for i in 0..<4 {
+                ph.upper[i] = u * ph.upper[i]
+                ph.fore[i] = u * ph.fore[i]
+                ph.shoulder[i] = u.transformPoint(ph.shoulder[i])
+                ph.elbow[i] = u.transformPoint(ph.elbow[i])
+                ph.wrist[i] = u.transformPoint(ph.wrist[i])
+            }
+            out.phasm = ph
+            return Game.movedLegs(out, p, m, a)
+        }
         for i in 0..<2 {
             let d = i == 0 ? droop.0 : droop.1
             guard abs(d) > 1e-5 else { continue }
@@ -667,6 +684,13 @@ extension Game {
             out.fore[i] = down * arm.rigidInverse * out.fore[i]
             if i == 0 { out.armR = down } else { out.armL = down }
         }
+        return Game.movedLegs(out, p, m, a)
+    }
+
+    /// The legs of a pose whose hips `a` moved: each from its hip, moved, to its foot, where it was.
+    static func movedLegs(_ moved: Mech.Pose, _ p: Mech.Pose, _ m: Mech, _ a: float4x4) -> Mech.Pose {
+        var out = moved
+        let sp = m.spec
         let reach = sp.thigh + sp.shin - 0.02 * Mech.size
         for i in 0..<2 {
             let hip = a.transformPoint(p.hip[i])

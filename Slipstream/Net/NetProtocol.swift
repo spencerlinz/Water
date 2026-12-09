@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 72
+    static let version: UInt8 = 73
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -1625,6 +1625,8 @@ struct MechNet: Equatable {
     /// Its states (`Game.statesByte`, `MechStates.swift`): 1 in a hop breaking free; above that, which way it falls
     /// wrecked, in 128ths of a turn.
     var states: UInt8 = 0
+    /// PHASM's own (`PhasmNet.swift`): sent for that kind only.
+    var phasm: PhasmState?
 
     func encode(_ w: inout ByteWriter) {
         w.u8(id); w.u8(owner); w.u8(squad); w.u8(pilot)
@@ -1636,6 +1638,7 @@ struct MechNet: Equatable {
         w.u8(kind); w.u8(vent)
         w.u8(dashT); w.u8(dashDir); w.u8(rollT); w.u8(rollWait); w.u8(jumpTap)
         w.u8(states)
+        if kind == Mech.Kind.phasm.rawValue { (phasm ?? PhasmState()).encode(&w) }
     }
 
     init() {}
@@ -1650,6 +1653,7 @@ struct MechNet: Equatable {
         kind = r.u8(); vent = r.u8()
         dashT = r.u8(); dashDir = r.u8(); rollT = r.u8(); rollWait = r.u8(); jumpTap = r.u8()
         states = r.u8()
+        if kind == Mech.Kind.phasm.rawValue { phasm = PhasmState(&r) }
     }
 }
 

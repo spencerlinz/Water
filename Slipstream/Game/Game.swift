@@ -81,6 +81,9 @@ enum GameSound {
     /// little louder as they light for a takeoff or a roll.
     case sylvaraJet(float3, own: Bool, burst: Bool)
     case mechCannon(float3, own: Bool)
+    /// PHASM (`MechPhasm.swift`): its blink, torn open where it goes in and where it comes out; its cloak going on or off.
+    case phasmBlink(float3, float3, own: Bool)
+    case phasmCloak(float3, on: Bool)
     case plasmaHit(float3)
     case vent(float3)
     /// SYLVARA's rifle (`MechSylvara.swift`): the two seconds of its charge, and the shot.
@@ -1103,7 +1106,7 @@ final class Game {
             case .frag?: throwing.grenade = true
             case .flash?: throwing.flash = true
             case .smoke?: throwing.smoke = true
-            case nil: break
+            case .cluster?, .bomblet?, nil: break
             }
         }
         if updateThrow(s, cmd: throwing, dt: dt) {

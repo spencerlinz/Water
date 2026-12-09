@@ -10,12 +10,18 @@ enum GrenadeKind: UInt8, CaseIterable {
     case flash
     /// Pops and pours out a cloud nobody sees through (`Smoke.swift`).
     case smoke
+    /// PHASM's cluster grenade (`MechPhasm.swift`): splits after `Mech.clusterSplit` or on what it hits into bomblets.
+    case cluster
+    /// One of them: goes off `Mech.bombletFuse` after it first comes down.
+    case bomblet
 
     var fuse: Float {
         switch self {
         case .frag: return Game.grenadeFuse
         case .flash: return Game.flashFuse
         case .smoke: return Game.smokeFuse
+        case .cluster: return Mech.clusterSplit
+        case .bomblet: return 5
         }
     }
 
@@ -25,6 +31,8 @@ enum GrenadeKind: UInt8, CaseIterable {
         case .frag: return "FRAG GRENADE"
         case .flash: return "FLASHBANG"
         case .smoke: return "SMOKE GRENADE"
+        case .cluster: return "CLUSTER GRENADE"
+        case .bomblet: return "BOMBLET"
         }
     }
 }
@@ -133,6 +141,8 @@ extension Game {
             guard s.grenades > 0 else { return }
             s.grenades -= 1
             statsGrenades += 1
+        case .cluster, .bomblet:
+            return
         }
         let dir = viewForward(yaw: s.yaw, pitch: s.pitch + 0.16)
         let right = float3(cos(s.yaw), 0, -sin(s.yaw))
@@ -205,6 +215,9 @@ extension Game {
             return
         }
         g.pos = hit.position + hit.normal * Game.grenadeRadius
+        // PHASM's cluster splits on whatever it meets; a bomblet goes off a moment after it first comes down.
+        if g.kind == .cluster { g.fuse = Swift.min(g.fuse, 0) }
+        if g.kind == .bomblet { g.fuse = Swift.min(g.fuse, Mech.bombletFuse) }
         let into = -dot(g.vel, hit.normal)
         guard into > 0 else { return }
         if into > 1.4 {
@@ -279,6 +292,8 @@ extension Game {
     private func detonate(_ g: ThrownGrenade) {
         if g.kind == .flash { return flashBang(g) }
         if g.kind == .smoke { return popSmoke(g) }
+        if g.kind == .cluster { return clusterBurst(g) }
+        if g.kind == .bomblet { return bombletBlast(g) }
         presentGrenadeBlast(at: g.pos)
         onNetEvent?(.grenadeBlast(id: g.id, pos: g.pos, kind: .frag))
         // Against a wall, it blows a hole in it; by a car, it sets it off.

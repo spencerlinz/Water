@@ -172,6 +172,7 @@ final class Presenter {
     lazy var mechLook = MechLook.load(renderer.models)
     lazy var anvilLook = MechLook.load(renderer.models, kind: .anvil)
     lazy var sylvaraLook = MechLook.load(renderer.models, kind: .sylvara)
+    lazy var phasmLook = MechLook.load(renderer.models, kind: .phasm)
     /// The anti-mech suit's parts (`PresenterSuit.swift`), whatever of them has been made.
     lazy var suitLook = SuitLook.load(renderer.models, rig: rig, weaponModels: weaponModels)
     /// The knife's model and the fist that holds it (`PresenterKnife.swift`), worked out once.
@@ -189,6 +190,8 @@ final class Presenter {
     /// A camera placed from outside, in place of every view the game picks itself: the trailer's (`--trailer`). Nobody
     /// is looked out of, so everyone is drawn whole; the game's own shake, hurt tint and flash are left off. Nil in play.
     var directedCamera: DirectedCamera?
+    /// For films: PHASM drawn as an enemy sees it (only its shimmer, cloaked), even piloted by the player.
+    var phasmSeenAsFoe = false
     /// The mech whose body isn't drawn this frame: the player's SYLVARA while they look through its scope, from its
     /// eyepiece (its laser and the rest still are).
     var hiddenMech: Int?
@@ -1458,7 +1461,7 @@ final class Presenter {
             switch s.throwT > 0 ? s.throwing : GrenadeKind(rawValue: s.grenadeInHand) ?? .frag {
             case .flash: return (flashModel, Presenter.flashAlign)
             case .smoke: return (smokeModel, Presenter.smokeAlign)
-            case .frag: break
+            case .frag, .cluster, .bomblet: break
             }
         }
         return (weaponModel(w.kind, skin: s.weaponSkins[w.kind.rawValue]), w.align)
@@ -2181,6 +2184,26 @@ final class Presenter {
                 pitch = asin(simd_clamp(d.y, -1, 1))
                 hiddenMech = m.id
             }
+            // PHASM's sights: as the revolver comes up to its eye, from just behind and over the rear sight, looking
+            // down them at where the shot will land (aimed, exactly there), twice as close.
+            if m.isPhasm && theirs && m.phasm.ads > 0.01 {
+                let a = m.phasm.ads * m.phasm.ads * (3 - 2 * m.phasm.ads)
+                let p = game.pose(of: m)
+                if let gun = p.phasm?.gun {
+                    let along = normalize(gun.transformDir(float3(0, 0, -1)))
+                    let over = normalize(gun.transformDir(float3(0, 1, 0)))
+                    let sights = gun.transformPoint(Mech.phasmSightRear) - along * (0.3 * Mech.size) + over * (0.01 * Mech.size)
+                    eye = eye + (sights - eye) * a
+                    // Down the sights onto the mark (the gun is turned so their line meets it), the view climbing with
+                    // the muzzle as it kicks.
+                    let d = normalize(v.pivot + v.forward * m.phasm.aimDist - eye + float3(0, 1e-4, 0))
+                    let y2 = atan2(-d.x, -d.z), p2 = asin(simd_clamp(d.y, -1, 1)) + Mech.phasmFlip * m.phasm.kick * (1 - 0.5 * a)
+                    yaw = pilotYaw + wrapAngle(y2 - pilotYaw) * a
+                    pitch = pitch + (p2 - pitch) * a
+                }
+                let zoomed = 2 * atan(tan(targetFov * .pi / 360) / Mech.phasmZoom) * 180 / .pi
+                targetFov += (zoomed - targetFov) * a
+            }
         } else if let v = viewer, firstPerson, v.alive, v.kit.suit, !v.kit.aboard, v.mechID == nil {
             // In the anti-mech suit: over its right shoulder (the player, or someone watched), further back the faster.
             eye = suitCamera(v, dt: dt)
@@ -2432,6 +2455,10 @@ final class Presenter {
         // Grenades, tumbling until they stop.
         for g in game.thrownGrenades {
             let vis = game.world.skyVisibility(at: g.pos + float3(0, 0.3, 0), samples: lightSamples)
+            if g.kind == .cluster || g.kind == .bomblet {
+                addClusterGrenade(f, g, baked: float4(0.08, 0.08, 0.08, vis * 0.9 + 0.05))
+                continue
+            }
             let spin = float4x4(rotationX: g.spin * 2.3) * float4x4(rotationZ: g.spin * 1.4)
             // A flashbang is the long, slender one; a smoke the fat can.
             let (model, align) = g.kind == .flash ? (flashModel, Presenter.flashAlign) : g.kind == .smoke ? (smokeModel, Presenter.smokeAlign)

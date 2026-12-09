@@ -409,6 +409,101 @@ enum NetMechTest {
             hostGame.playerAutopilot = true
         }
 
+        // PHASM for the joiner (`MechPhasm.swift`): it runs and crawls on their Mac as they steer it, where the host has it;
+        // Jump blinks it there the moment they press it, and it comes out where the host has it; standing still it cloaks
+        // on both; its pistol's rounds are the host's word.
+        do {
+            var found: Mech?
+            var lane: Float = 0
+            for st in hr.stations where found == nil {
+                me.pos = ground(st.pos + float3(sin(st.yaw), 0, cos(st.yaw)) * 1.5)
+                me.vel = .zero
+                guard me.mechID == nil, let m = hostGame.callMech(for: me, kind: .phasm) else { continue }
+                if let yaw = (0..<24).map({ Float($0) * .pi / 12 }).first(where: { room(m.pos, viewForward(yaw: $0, pitch: 0), 70) }) {
+                    lane = yaw
+                    found = m
+                } else {
+                    hostGame.mechs.removeAll { $0 === m }
+                }
+            }
+            if let pm = found {
+                pm.dropT = 0
+                pm.yaw = lane
+                pm.legYaw = lane
+                hostGame.boardMech(me, pm)
+                pm.embarkT = 1
+                cmd = UserCmd(yaw: lane, pitch: 0)
+                _ = wait(3) {
+                    step()
+                    return clientGame.mech(piloting: you).map { $0.isPhasm && clientGame.predictsMech($0) } ?? false
+                }
+                if let pmine = clientGame.mech(piloting: you), pmine.isPhasm {
+                    play(0.5, UserCmd(yaw: lane, pitch: 0))
+                    var run = UserCmd(yaw: lane, pitch: 0)
+                    run.forward = 1
+                    run.sprint = true
+                    play(1.0, run)
+                    let speeds = (pmine.speed, pm.speed)
+                    play(1, UserCmd(yaw: lane, pitch: 0))
+                    check("the joiner's PHASM runs on their Mac as on the host, and stops where the host stops it",
+                          abs(speeds.0 - Mech.Spec.phasm.runSpeed) < 1 && length(pmine.pos - pm.pos) < 0.2,
+                          String(format: "%.1f and %.1f m/s; %.2f m apart", speeds.0, speeds.1, length(pmine.pos - pm.pos)))
+                    var low = UserCmd(yaw: lane, pitch: 0)
+                    low.crouch = true
+                    cmd = low
+                    step()
+                    check("Crouch puts it low on its limbs the moment they press it", pmine.phasm.attached, "")
+                    low.forward = 1
+                    play(1.2, low)
+                    low.forward = 0
+                    play(0.8, low)
+                    check("crawling, it is low on both, where the host has it", pm.phasm.attached && pmine.phasm.attached && length(pmine.pos - pm.pos) < 0.3,
+                          String(format: "%.2f m apart", length(pmine.pos - pm.pos)))
+                    play(0.6, UserCmd(yaw: lane, pitch: 0))
+                    let from = pmine.pos
+                    var jump = UserCmd(yaw: lane, pitch: 0)
+                    jump.jump = true
+                    cmd = jump
+                    step()
+                    let blinking = pmine.phasm.blinkT > 0
+                    play(0.9, UserCmd(yaw: lane, pitch: 0))
+                    let went = length(float2(pmine.pos.x - from.x, pmine.pos.z - from.z))
+                    check("Jump blinks it the moment they press it, and it comes out 25 m on where the host has it",
+                          blinking && abs(went - Mech.blinkReach) < 1.2 && length(pmine.pos - pm.pos) < 0.5,
+                          String(format: "%.1f m; %.2f m from the host's", went, length(pmine.pos - pm.pos)))
+                    play(Mech.phasmStill + Mech.phasmFadeOut + 0.8, UserCmd(yaw: lane, pitch: 0))
+                    check("standing still it cloaks, on the host and on the joiner's Mac", pm.phasm.cloak >= 1 && pmine.phasm.cloak >= 1 && pmine.cloaked,
+                          String(format: "%.2f and %.2f", pm.phasm.cloak, pmine.phasm.cloak))
+                    var sights = UserCmd(yaw: lane, pitch: 0)
+                    sights.scopeToggle = true
+                    play(dt, sights)
+                    play(0.5, UserCmd(yaw: lane, pitch: 0))
+                    check("the sights key brings the revolver up to the eye the moment they press it, and the host has it aimed too",
+                          you.scoped && pmine.phasm.aiming && pmine.phasm.ads > 0.9 && me.scoped && pm.phasm.aiming, "")
+                    let shotFrom = pm.pos
+                    var fire = UserCmd(yaw: lane, pitch: 0)
+                    fire.fire = true
+                    play(dt, fire)
+                    play(0.8, UserCmd(yaw: lane, pitch: 0))
+                    check("a pistol shot: a round fewer on both, and seen again", pm.phasm.ammo == Mech.pistolShots - 1 && pmine.phasm.ammo == Mech.pistolShots - 1
+                          && pmine.phasm.cloak == 0, "\(pm.phasm.ammo) and \(pmine.phasm.ammo)")
+                    let back = dot(shotFrom - pm.pos, viewForward(yaw: lane, pitch: 0))
+                    check("its kick shoves it back, where the host and the joiner's Mac both have it", back > 0.8 && length(pmine.pos - pm.pos) < 0.3,
+                          String(format: "%.2f m back; %.2f m apart", back, length(pmine.pos - pm.pos)))
+                    play(dt, sights)
+                    play(0.3, UserCmd(yaw: lane, pitch: 0))
+                    var out = UserCmd(yaw: lane, pitch: 0)
+                    out.use = true
+                    play(0.2, out)
+                    play(0.5, UserCmd(yaw: lane, pitch: 0))
+                } else {
+                    check("the joiner is in their PHASM, on their own Mac too", false, "")
+                }
+            } else {
+                check("a PHASM comes down at a station with room to run", false, "")
+            }
+        }
+
         // A bot's launcher in hand on the host is in its hand on the joiner's Mac too, and so is the rifle its brain puts
         // the launcher away for (`BotLaunchers.swift`). Any bot on its feet, where it stands: the host sends everyone.
         let bots = hostGame.soldiers.filter { !$0.npc && !$0.isPlayer && !$0.remoteControlled && $0.alive && !$0.kit.downed && $0.mechID == nil && !$0.kit.suit }

@@ -169,6 +169,8 @@ typedef struct {
     vector_float4 zombieShirt; // rgb the shirt it died in; a 1 to keep the uniform's own print (a dead soldier's)
     vector_float4 zombieLegs; // rgb its trousers; a the shirt's pattern: 0 plain, 1 checked, 2 striped
     vector_uint4 zombieCut;   // x, y the joints left off it, a bit each (a missing hand or arm); z, w unused
+    vector_float4 cloak;      // PHASM cloaked (`cloak_fs`): x how hidden, 0..1; y 1 if whoever looks is on its side (a
+                              // ghost of it shows); z, w unused
 } DrawUniforms;
 
 // A smoke grenade's cloud as the picture draws it (Shaders/Smoke.msl, Game/Smoke.swift `SmokeCloud`), the same shape the

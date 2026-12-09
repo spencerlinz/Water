@@ -1,0 +1,652 @@
+import Foundation
+import simd
+
+/// `--phasm-test`: PHASM (`MechPhasm.swift`) on Big Austin, headless. Its state crosses the network; its parts file
+/// agrees with the game's numbers; a station sells it whole for $13,000; it has 3,000 armour and is the fastest mech.
+/// Standing still three seconds it cloaks, and moving, firing, throwing, being hit or blinking brings it back (a hit
+/// keeps it from cloaking for two seconds more); cloaked, no rocket locks onto it and no bot sees it. Low on its limbs
+/// it climbs a building's wall and goes over the roof's edge onto the roof, and its pilot can't climb out on the wall.
+/// The pistol does 450 to a mech and 70 to someone on foot, four shots a second, six to the cylinder, and reloads in
+/// 2.8 s. A cluster grenade splits into six bomblets that go off and hurt what they land by, a wall included, and it
+/// has another back twelve seconds after. The blink goes 25 m along the aim in a quarter of a second, untouchable on
+/// the way, stops short of a wall (clinging to it with Crouch held), and can't be used again for six seconds; on a wall
+/// meanwhile Jump kicks off it. Crouch while sprinting slides.
+enum PhasmTest {
+    static func run() -> Bool {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+            print("\(ok ? "PASS" : "FAIL")  \(name) \(detail)")
+            if !ok { failures += 1 }
+        }
+        let dt: Float = 1 / 60
+        let k = Mech.size
+
+        // MARK: the network
+
+        do {
+            var n = MechNet()
+            n.id = 9; n.kind = Mech.Kind.phasm.rawValue; n.flags = 1
+            var ph = PhasmState()
+            ph.insect = true; ph.attached = true; ph.crouchHeld = true
+            ph.normal = float3(1, 0, 0); ph.heading = float3(0, 1, 0); ph.blinkFrom = float3(1, 2, 3); ph.blinkTo = float3(20, 2, -9)
+            ph.regrip = 0.2; ph.slideT = 0.4; ph.slideCool = 1.1; ph.stillT = 2.5; ph.cloak = 0.6; ph.cloakWait = 1.2; ph.reloadT = 1.7
+            ph.fireCool = 0.1; ph.clusterT = 5.5; ph.throwT = 0.3; ph.throwCool = 0.7; ph.blinkCool = 3.3; ph.blinkT = 0.12; ph.riftT = 0.4
+            ph.ammo = 4; ph.clusters = 1; ph.aiming = true; ph.shove = float3(1.5, 0, -2)
+            n.phasm = ph
+            var w = ByteWriter(kind: .snapshot)
+            n.encode(&w)
+            var r = ByteReader(w.data)
+            _ = (r.u32(), r.u8(), r.u8())
+            let back = MechNet(&r)
+            let b = back.phasm
+            let same = b.map { x in
+                x.insect && x.attached && x.crouchHeld && x.normal == ph.normal && x.heading == ph.heading && x.blinkFrom == ph.blinkFrom
+                    && x.blinkTo == ph.blinkTo && x.regrip == ph.regrip && x.slideT == ph.slideT && x.slideCool == ph.slideCool
+                    && x.stillT == ph.stillT && x.cloak == ph.cloak && x.cloakWait == ph.cloakWait && x.reloadT == ph.reloadT
+                    && x.fireCool == ph.fireCool && x.clusterT == ph.clusterT && x.throwT == ph.throwT && x.throwCool == ph.throwCool
+                    && x.blinkCool == ph.blinkCool && x.blinkT == ph.blinkT && x.riftT == ph.riftT && x.ammo == 4 && x.clusters == 1
+                    && x.aiming && x.shove == ph.shove
+            } ?? false
+            check("PHASM's climbing, cloak, pistol, grenades and blink cross the network in a mech's state", same && r.ok && r.remaining == 0
+                  && NetProtocol.version >= 73, "")
+            var other = MechNet()
+            other.kind = Mech.Kind.sylvara.rawValue
+            var ow = ByteWriter(kind: .snapshot)
+            other.encode(&ow)
+            var or = ByteReader(ow.data)
+            _ = (or.u32(), or.u8(), or.u8())
+            let plain = MechNet(&or)
+            check("and only for PHASM: another kind's state is as long as it was", plain.phasm == nil && or.remaining == 0 && w.count > ow.count + 90,
+                  "PHASM's \(w.count - ow.count) bytes more")
+        }
+
+        // MARK: its parts
+
+        if let parts = MechLook.manifest(.phasm) {
+            let s = Mech.Spec.phasm
+            func near(_ a: float3?, _ b: float3) -> Bool { a.map { length($0 - b / k) < 1e-3 } ?? false }
+            let have = MechLook.needed(.phasm).allSatisfy { parts[$0] != nil } && parts["cylinder"] != nil && parts["cluster"] != nil && parts["bomblet"] != nil
+                && parts["forearm_support"] != nil
+            let shoulders = zip(["UL", "UR", "LL", "LR"], Mech.phasmShoulders).allSatisfy { name, at in near(parts["torso"]?.points["shoulder" + name], at * k) }
+            let joints = near(parts["pelvis"]?.points["hipR"], float3(s.hipHalf, 0, 0)) && near(parts["pelvis"]?.points["waist"], float3(0, s.waist, 0))
+                && shoulders && near(parts["torso"]?.points["neck"], Mech.phasmNeck * k)
+                && near(parts["thigh"]?.points["knee"], float3(0, -s.thigh, 0)) && near(parts["shin"]?.points["ankle"], float3(0, -s.shin, 0))
+                && near(parts["foot"]?.points["sole"], float3(0, -s.ankle, 0)) && near(parts["upper_arm"]?.points["elbow"], float3(0, -Mech.phasmUpperArm, 0))
+                && near(parts["forearm"]?.points["wrist"], float3(0, -Mech.phasmForearm, 0)) && near(parts["forearm_gun"]?.points["wrist"], float3(0, -Mech.phasmForearm, 0))
+                && near(parts["pistol"]?.points["muzzle"], Mech.phasmMuzzle) && near(parts["pistol"]?.points["support"], Mech.phasmSupport)
+                && near(parts["pistol"]?.points["sight_rear"], Mech.phasmSightRear) && near(parts["head"]?.points["eye"], Mech.phasmEye)
+            check("PHASM's parts are all made, and their joints and muzzle are where the game poses them", have && joints, "\(parts.count) parts")
+        } else {
+            check("PHASM's parts file is there", false, "")
+        }
+        let fastest = Mech.Kind.allCases.filter { $0 != .phasm }.allSatisfy { $0.spec.runSpeed < Mech.Spec.phasm.runSpeed }
+        check("it is the fastest mech, and smaller than SYLVARA", fastest && Mech.Spec.phasm.height < Mech.Spec.sylvara.height, "")
+
+        // MARK: Austin
+
+        let t0 = Date()
+        let map = GameMap(id: .austin)
+        let game = Game(map: map)
+        let world = map.world
+        simRandom.state = 99
+        game.setupRoyale(player: CharacterRoster.fallback, players: 60, seed: 11)
+        print(String(format: "Austin ready in %.1f s", Date().timeIntervalSince(t0)))
+        guard let r = game.royale, let me = game.player else {
+            check("Austin has a battle royale", false)
+            return false
+        }
+        let fighters = game.soldiers.filter { !$0.npc }
+        for s in fighters where s.kit.aboard { game.leaveShip(s, r) }
+        r.phase = .live
+        for s in game.soldiers where s.npc { s.alive = false }
+        for s in fighters { s.brain = nil }
+        func put(_ s: Soldier, _ p: float3) {
+            s.pos = float3(p.x, world.groundHeight(at: p + float3(0, 2, 0), radius: 0.2), p.z)
+            s.vel = .zero
+            s.kit.aboard = false
+            s.onGround = true
+            s.motion = Motion()
+            s.alive = true
+            s.health = 100
+            s.kit.downed = false
+        }
+        // Everyone else well out of the way.
+        for (i, s) in fighters.enumerated() where s !== me { put(s, r.stations[0].pos + float3(Float(i % 8) * 3, 0, 400 + Float(i / 8) * 3)) }
+        func step(_ seconds: Float, _ cmd: UserCmd? = nil) {
+            for _ in 0..<Int((seconds / dt).rounded()) { game.update(dt: dt, playerCmd: cmd ?? UserCmd(yaw: me.yaw, pitch: me.pitch)) }
+        }
+        /// Steps until `done`, at most `seconds`; how long it took.
+        func step(until seconds: Float, _ cmd: UserCmd? = nil, _ done: () -> Bool) -> Float {
+            var t: Float = 0
+            while t < seconds {
+                game.update(dt: dt, playerCmd: cmd ?? UserCmd(yaw: me.yaw, pitch: me.pitch))
+                t += dt
+                if done() { break }
+            }
+            return t
+        }
+        let station = r.stations.first { st in
+            let out = float3(sin(st.yaw), 0, cos(st.yaw))
+            return world.raycast(origin: st.pos + float3(0, 1.5, 0), dir: out, maxT: 40) == nil
+        } ?? r.stations[0]
+
+        // MARK: buying
+
+        put(me, station.pos + float3(sin(station.yaw), 0, cos(station.yaw)) * 1.5)
+        me.money = 0
+        let rows = game.royaleShop(for: me)
+        check("a station sells PHASM beside the others, for $13,000", rows.contains { $0.item == .phasm && $0.price == 13000 && $0.code == 74 },
+              rows.filter { $0.item.mechKind != nil }.map { "\($0.name) $\($0.price)" }.joined(separator: ", "))
+        me.money = 13500
+        guard game.royaleBuy(RoyaleShopItem.phasm.rawValue, me), let m = game.mechs.first(where: { $0.isPhasm }) else {
+            check("with the money, a PHASM is sold at a station", false, "")
+            return false
+        }
+        check("with the money, a PHASM is sold at a station, whole", me.money == 500 && m.owner == me.id
+              && !game.royaleShop(for: me).contains { $0.item.mechFeature != nil }, "")
+        step(Mech.dropTime + 0.3)
+        put(me, m.pos + float3(cos(m.yaw), 0, -sin(m.yaw)) * (m.spec.radius + 1.5))
+        var use = UserCmd(yaw: me.yaw, pitch: 0)
+        use.use = true
+        step(0.1, use)
+        step(0.1)
+        step(m.spec.embarkTime)
+        // (Coming down on a car costs it a little: `Game.carStompVsMech`.)
+        check("Use beside it climbs in; it has 3,000 armor", me.mechID == m.id && m.pilot == me.id && m.maxHealth == 3000
+              && m.health >= 3000 - 2 * Game.carStompVsMech, "health \(Int(m.health)) of \(Int(m.maxHealth))")
+        m.health = m.maxHealth
+
+        /// A command with the pilot's view as it is.
+        func cmd(_ edit: (inout UserCmd) -> Void = { _ in }) -> UserCmd {
+            var c = UserCmd(yaw: m.yaw, pitch: m.pitch)
+            edit(&c)
+            return c
+        }
+        /// Puts it standing at `p`, facing `yaw`, everything about it as when it came.
+        func place(_ p: float3, yaw: Float) {
+            let ground = game.mechGround(p + float3(0, 2, 0))
+            m.pos = float3(p.x, ground, p.z)
+            m.vel = .zero
+            m.yaw = yaw
+            m.legYaw = yaw
+            m.pitch = 0
+            let carry = (m.phasm.ammo, m.phasm.clusters)
+            m.phasm = PhasmState()
+            (m.phasm.ammo, m.phasm.clusters) = carry
+            me.yaw = yaw
+            me.pitch = 0
+            step(0.2, cmd { $0.yaw = yaw; $0.pitch = 0 })
+        }
+        /// A way along open level ground from `p`, at least `length` long with nothing in the way: its yaw.
+        func lane(from p: float3, length: Float) -> Float? {
+            for i in 0..<32 {
+                let yaw = Float(i) / 32 * 2 * .pi
+                let d = float3(-sin(yaw), 0, -cos(yaw))
+                let g0 = game.mechGround(p)
+                var ok = game.phasmCast(p + float3(0, 2.5, 0), d, length) == nil && game.phasmCast(p + float3(0, 8, 0), d, length) == nil
+                var t: Float = 0
+                while ok && t <= length {
+                    let q = p + d * t
+                    if abs(game.mechGround(q + float3(0, 3, 0)) - g0) > 0.8 || game.mechBlocked(q, m.spec) || world.waterLevel(q.x, q.z) != nil { ok = false }
+                    t += 4
+                }
+                if ok { return yaw }
+            }
+            return nil
+        }
+        func fwd(_ yaw: Float) -> float3 { float3(-sin(yaw), 0, -cos(yaw)) }
+
+        // Open ground to work on: the first station with a long clear way from it.
+        var field: (at: float3, yaw: Float)?
+        for st in r.stations where field == nil {
+            for d in [float3(1, 0, 0), float3(-1, 0, 0), float3(0, 0, 1), float3(0, 0, -1)] where field == nil {
+                let p = st.pos + d * 25
+                if !game.mechBlocked(p, m.spec), let y = lane(from: p, length: 90) { field = (p, y) }
+            }
+        }
+        guard let (fieldAt, fieldYaw) = field else {
+            check("there is open ground to try it on", false, "")
+            return false
+        }
+
+        // MARK: speed
+
+        place(fieldAt, yaw: fieldYaw)
+        step(2.5, cmd { $0.forward = 1; $0.sprint = true })
+        check("it runs at 26 m/s, faster than any other mech", abs(m.speed - Mech.Spec.phasm.runSpeed) < 0.6, String(format: "%.1f m/s", m.speed))
+
+        // MARK: the slide
+
+        let before = m.speed
+        step(dt, cmd { $0.forward = 1; $0.sprint = true; $0.crouch = true })
+        let slid = m.phasm.slideT > 0 && m.speed >= Mech.phasmSlideSpeed - 0.5
+        step(0.5, cmd { $0.forward = 1; $0.sprint = true; $0.crouch = true })
+        let eased = m.speed < Mech.phasmSlideSpeed && m.phasm.slideT > 0
+        step(0.3, cmd { $0.forward = 0 })
+        check("Crouch while sprinting slides, at 28 m/s or more, easing off; letting go stands it up", slid && eased && m.phasm.slideT == 0 && !m.phasm.attached,
+              String(format: "%.1f m/s running, then %.1f", before, m.speed))
+
+        // MARK: the cloak
+
+        place(fieldAt, yaw: fieldYaw)
+        step(Mech.phasmStill - 0.2)
+        let notYet = m.phasm.cloak == 0
+        step(0.25 + Mech.phasmFadeOut + 0.05)
+        check("still for three seconds, it cloaks, fading out over 0.8 s", notYet && m.phasm.cloak == 1 && m.cloaked,
+              String(format: "%.2f cloaked after %.2f s still", m.phasm.cloak, m.phasm.stillT))
+        func cloakAgain() -> Bool {
+            let t = step(until: 6) { m.phasm.cloak >= 1 }
+            return t < 6
+        }
+        // What brings it back.
+        step(Mech.phasmFadeIn + 0.05, cmd { $0.forward = 1 })
+        let moved = m.phasm.cloak == 0
+        step(0.3)
+        _ = cloakAgain()
+        step(dt, cmd { $0.fire = true })
+        step(Mech.phasmFadeIn + 0.05)
+        let fired = m.phasm.cloak == 0
+        _ = cloakAgain()
+        step(dt, cmd { $0.grenade = true })
+        step(Mech.phasmFadeIn + 0.05)
+        let threw = m.phasm.cloak == 0
+        step(4)
+        _ = cloakAgain()
+        game.damageMech(m, 10, by: fighters.first { $0.squad != me.squad }, at: m.pos + float3(0, 5, 0))
+        step(Mech.phasmFadeIn + 0.05)
+        let hit = m.phasm.cloak == 0
+        step(Mech.phasmHitWait + Mech.phasmStill - 0.4)
+        let waited = m.phasm.cloak == 0
+        let back = cloakAgain()
+        check("moving, firing, throwing or being hit brings it back in 0.15 s", moved && fired && threw && hit, "\(moved) \(fired) \(threw) \(hit)")
+        check("after a hit it can't cloak for two seconds more", waited && back, "")
+        m.phasm.blinkCool = 0
+        step(dt, cmd { $0.jump = true })
+        step(Mech.blinkTime + 0.05)
+        check("and so does a blink", m.phasm.cloak == 0, "")
+        step(0.2)
+
+        // Cloaked: no lock, no bot sees it. Someone out in front with a clear view of it: no leaves or smoke between.
+        let foe = fighters.first { $0.squad != me.squad }!
+        place(fieldAt, yaw: fieldYaw)
+        let side = float3(cos(fieldYaw), 0, -sin(fieldYaw))
+        var clearView = false
+        for d in [Float(70), 55, 40, 30, 85] where !clearView {
+            for x in [Float(0), 8, -8] where !clearView {
+                put(foe, fieldAt + fwd(fieldYaw) * d + side * x)
+                clearView = world.canSee(foe.eye, BotBrain.hullPoint(m))
+            }
+        }
+        let toMech = m.pos + float3(0, m.spec.hipHeight + m.spec.waist, 0) - foe.eye
+        foe.yaw = atan2(-toMech.x, -toMech.z)
+        foe.pitch = asin(simd_clamp(normalize(toMech).y, -1, 1))
+        let seenUncloaked = game.lockable(foe) === m
+        _ = cloakAgain()
+        let lockedCloaked = game.lockable(foe) != nil
+        // A bot looking straight at it all the while.
+        let brain = BotBrain(soldier: foe)
+        foe.brain = brain
+        func watch(_ seconds: Float, _ c: UserCmd? = nil) -> Bool {
+            var saw = false
+            for _ in 0..<Int((seconds / dt).rounded()) {
+                let to = m.pos + float3(0, m.spec.hipHeight + m.spec.waist, 0) - foe.eye
+                brain.aimYaw = atan2(-to.x, -to.z)
+                foe.yaw = brain.aimYaw
+                game.update(dt: dt, playerCmd: c ?? cmd())
+                if brain.target === me { saw = true }
+            }
+            return saw
+        }
+        let botSaw = watch(1.5)
+        step(0.3, cmd { $0.forward = 1 })
+        let botSees = watch(1.5)
+        let seenFrom = length(foe.pos - m.pos)
+        foe.brain = nil
+        put(foe, fieldAt + fwd(fieldYaw) * 400)
+        check("cloaked, no rocket locks onto it; seen, one does", seenUncloaked && !lockedCloaked, "\(seenUncloaked) \(lockedCloaked)")
+        check("cloaked, a bot looking at it doesn't see it; seen, it does", !botSaw && botSees,
+              "\(botSaw) \(botSees), a clear view \(clearView), \(Int(seenFrom)) m")
+
+        // MARK: the pistol
+
+        place(fieldAt, yaw: fieldYaw)
+        m.phasm.ammo = Mech.pistolShots
+        // The big revolver in both lower hands: the other's wrist under the gun hand's fist.
+        do {
+            let p = game.pose(of: m)
+            let off = p.phasm.map { length($0.wrist[2] - $0.gun.transformPoint(Mech.phasmSupport)) } ?? 99
+            check("the revolver is held in both lower hands, the other under the gun hand's fist", off < 0.05, String(format: "%.2f m off", off))
+        }
+        // From the hip a shot goes about where it aims; aimed down the sights, exactly there.
+        do {
+            let muzzle = m.phasmMuzzle(game.pose(of: m))
+            let exact = normalize(game.mechAim(m) - muzzle)
+            // How far off the aim each of many shots goes: the angle from the hip, the straight distance between the two
+            // ways aimed (an angle's float noise is bigger than the difference it would show).
+            func most(_ off: (float3) -> Float) -> Float { (0..<300).map { _ in off(game.phasmShotDir(m, from: muzzle)) }.max()! }
+            m.phasm.aiming = false
+            let hip = most { acos(Swift.min(1, dot($0, exact))) }
+            m.phasm.aiming = true
+            let aimed = most { length($0 - exact) }
+            m.phasm.aiming = false
+            check("from the hip a shot goes within about a degree of the aim; aimed down the sights, exactly onto it",
+                  hip > 0.01 && hip < Mech.pistolSpread * 1.5 && aimed < 1e-6, String(format: "hip %.2f°, aimed %.7f off", hip * 180 / .pi, aimed))
+        }
+        // The sights key brings the revolver up to the eye, its rear sight just under it on the line of the aim.
+        step(dt, cmd { $0.scopeToggle = true })
+        step(0.6)
+        do {
+            let p = game.pose(of: m)
+            if let ph = p.phasm {
+                let eye = ph.head.transformPoint(Mech.phasmEye)
+                let aim = viewForward(yaw: m.yaw, pitch: simd_clamp(m.pitch, -0.95, 0.75))
+                let rear = ph.gun.transformPoint(Mech.phasmSightRear)
+                let ahead = dot(rear - eye, aim)
+                let offLine = length(rear - eye - aim * ahead)
+                let held = length(ph.wrist[2] - ph.gun.transformPoint(Mech.phasmSupport))
+                // Its sights' line runs onto the mark in the middle of the view: where the shot goes.
+                let mark = game.mechAim(m)
+                let along = normalize(ph.gun.transformDir(float3(0, 0, -1)))
+                let miss = length((mark - rear) - along * dot(mark - rear, along))
+                check("the sights key brings it up to the eye, aimed down the sights, still in both hands",
+                      me.scoped && m.phasm.aiming && m.phasm.ads > 0.95 && abs(ahead - Mech.phasmSightFromEye) < 0.6 && offLine < 0.35 && held < 0.05,
+                      String(format: "rear sight %.2f m ahead of the eye, %.2f m off its line; other hand %.2f m off", ahead, offLine, held))
+                check("and the line of its sights runs onto the mark in the middle of the view, where the shot goes", miss < 0.25 && dot(mark - rear, along) > 10,
+                      String(format: "%.2f m off it, %.0f m out", miss, dot(mark - rear, along)))
+            }
+        }
+        let target = Mech(id: 200, owner: foe.id, squad: foe.squad, at: fieldAt + fwd(fieldYaw) * 45, yaw: fieldYaw + .pi, kind: .standard)
+        target.dropT = 0
+        target.health = 6000
+        game.mechs.append(target)
+        func aimAt(_ p: float3) -> UserCmd {
+            let a = Mech.aim(at: p, from: m, yaw: m.yaw)
+            return UserCmd(yaw: a.yaw, pitch: a.pitch)
+        }
+        let hull = target.pos + float3(0, target.spec.hipHeight + target.spec.waist + 0.5 * k, 0)
+        step(0.3, aimAt(hull))
+        var shoot = aimAt(hull)
+        shoot.fire = true
+        step(dt, shoot)
+        step(0.1, aimAt(hull))
+        check("a pistol shot does 450 to a mech", target.health == 6000 - Mech.pistolVsMech && m.phasm.ammo == Mech.pistolShots - 1,
+              "\(Int(6000 - target.health)), \(m.phasm.ammo) left")
+        let shotsBefore = m.phasm.ammo
+        step(1.0 - dt, shoot)
+        let fired4 = shotsBefore - m.phasm.ammo
+        step(1.0, shoot)
+        let emptied = m.phasm.ammo == 0 && m.phasm.reloadT > 0
+        check("held, it fires four times a second, six to the cylinder, then reloads itself", (4...5).contains(fired4) && emptied,
+              "\(fired4) in a second, then \(m.phasm.ammo) left reloading \(String(format: "%.1f", m.phasm.reloadT)) s")
+        let reloadLeft = m.phasm.reloadT
+        step(reloadLeft - 0.1, aimAt(hull))
+        let stillEmpty = m.phasm.ammo == 0
+        step(0.2, aimAt(hull))
+        check("the reload takes 2.8 s, and fills all six", stillEmpty && m.phasm.ammo == Mech.pistolShots && reloadLeft > Mech.pistolReload - 1.1,
+              String(format: "%.1f s left when it ran dry", reloadLeft))
+        step(dt, shoot)
+        step(0.1, aimAt(hull))
+        let partial = m.phasm.ammo
+        var rl = aimAt(hull)
+        rl.reload = true
+        step(dt, rl)
+        step(Mech.pistolReload + 0.1, aimAt(hull))
+        check("Reload reloads one not yet empty", partial == Mech.pistolShots - 1 && m.phasm.ammo == Mech.pistolShots, "")
+        game.mechs.removeAll { $0 === target }
+
+        // Someone on foot.
+        put(foe, fieldAt + fwd(fieldYaw) * 30)
+        foe.kit.plate = 0
+        foe.kit.shield = 0
+        foe.health = 100
+        step(0.3, aimAt(foe.chest))
+        var atFoe = aimAt(foe.chest)
+        atFoe.fire = true
+        step(dt, atFoe)
+        step(0.1, aimAt(foe.chest))
+        check("and 70 to someone on foot", abs(foe.health - (100 - Mech.pistolDamage)) < 0.01, String(format: "%.0f left", foe.health))
+        put(foe, fieldAt + fwd(fieldYaw) * 400)
+        step(dt, cmd { $0.scopeToggle = true })
+        step(0.4)
+        check("and the sights key again lowers it", !me.scoped && !m.phasm.aiming && m.phasm.ads < 0.05, "")
+
+        // The kick: each shot shoves it back the way it fired, a metre or two, straight back.
+        place(fieldAt, yaw: fieldYaw)
+        m.phasm.ammo = Mech.pistolShots
+        let kickFrom = m.pos
+        step(dt, cmd { $0.fire = true })
+        let shoved = m.phasm.shove
+        step(0.9)
+        let kicked = dot(kickFrom - m.pos, fwd(fieldYaw))
+        let aside = abs(dot(m.pos - kickFrom, float3(cos(fieldYaw), 0, -sin(fieldYaw))))
+        check("each shot shoves it back the way it fired, a metre or two", m.phasm.ammo == Mech.pistolShots - 1 && length(shoved) > Mech.pistolShove - 0.5
+              && kicked > 0.8 && kicked < 3.5 && aside < 0.3 && m.phasm.shove == .zero, String(format: "%.2f m back, %.2f aside", kicked, aside))
+
+        // MARK: cluster grenades
+
+        place(fieldAt, yaw: fieldYaw)
+        m.phasm.clusters = Mech.clusterCarry
+        let spot = fieldAt + fwd(fieldYaw) * 32
+        let groundSpot = float3(spot.x, game.mechGround(spot + float3(0, 3, 0)), spot.z)
+        let victim = Mech(id: 201, owner: foe.id, squad: foe.squad, at: groundSpot + fwd(fieldYaw) * 3, yaw: 0, kind: .standard)
+        victim.dropT = 0
+        victim.health = 6000
+        game.mechs.append(victim)
+        put(foe, groundSpot - fwd(fieldYaw) * 2 + float3(cos(fieldYaw), 0, -sin(fieldYaw)) * 3)
+        foe.kit.shield = 0
+        foe.health = 100
+        game.thrownGrenades.removeAll()
+        step(0.3, aimAt(groundSpot))
+        var lob = aimAt(groundSpot)
+        lob.grenade = true
+        step(dt, lob)
+        step(Mech.clusterWindup + 0.05, aimAt(groundSpot))
+        let canisters = game.thrownGrenades.filter { $0.kind == .cluster }.count
+        check("Grenade throws a cluster grenade after a half-second wind-up", canisters == 1 && m.phasm.clusters == Mech.clusterCarry - 1, "\(canisters)")
+        var most = 0
+        let split = step(until: 4, aimAt(groundSpot)) {
+            most = Swift.max(most, game.thrownGrenades.filter { $0.kind == .bomblet }.count)
+            return !game.thrownGrenades.contains { $0.kind == .cluster }
+        }
+        step(dt * 2, aimAt(groundSpot))
+        most = Swift.max(most, game.thrownGrenades.filter { $0.kind == .bomblet }.count)
+        let spread = game.thrownGrenades.filter { $0.kind == .bomblet }.map(\.pos)
+        check("it splits into six bomblets", most == Mech.bomblets, String(format: "%d after %.1f s", most, split))
+        let gone = step(until: 5, aimAt(groundSpot)) { !game.thrownGrenades.contains { $0.kind == .bomblet } }
+        let landed = spread.isEmpty ? 0 : spread.map { length(float2($0.x - groundSpot.x, $0.z - groundSpot.z)) }.max()!
+        check("which go off within a few seconds, hurting a mech where they land",
+              gone < 5 && victim.health < 6000,
+              String(format: "%.1f s, mech lost %.0f, split %.0f m from the mark", gone, 6000 - victim.health, landed))
+        // One going off at someone's feet.
+        put(foe, groundSpot + float3(30, 0, 0))
+        foe.kit.shield = 0
+        foe.kit.plate = 0
+        foe.health = 100
+        game.thrownGrenades.append(ThrownGrenade(id: 901, owner: me.id, pos: foe.pos + float3(1, 0.05, 0), vel: .zero, fuse: 0.02, resting: true, kind: .bomblet))
+        step(0.1, aimAt(groundSpot))
+        check("one going off by someone on foot hurts them", foe.health < 100 || foe.kit.downed || !foe.alive, String(format: "%.0f left", foe.health))
+        game.mechs.removeAll { $0 === victim }
+        put(foe, fieldAt + fwd(fieldYaw) * 400)
+        step(Mech.clusterEvery + 0.2)
+        check("another cluster grenade comes back twelve seconds later", m.phasm.clusters == Mech.clusterCarry, "\(m.phasm.clusters)")
+
+        // A bomblet against a building's wall holes it.
+        if let city = map.city {
+            var holed = false
+            var tried = 0
+            for b in city.boxes where !holed && tried < 40 && Game.isWallBox(b) && b.flags & CityBox.interior == 0 {
+                let s = b.max - b.min
+                guard s.y > 2.4, s.x > 3 || s.z > 3 else { continue }
+                let n = s.x < s.z ? float3(1, 0, 0) : float3(0, 0, 1)
+                var at = b.center
+                if s.x < s.z { at.x = b.max.x } else { at.z = b.max.z }
+                let p = at + n * 0.2
+                let g = world.groundHeight(at: float3(p.x, b.min.y + 0.4, p.z), radius: 0.05)
+                guard abs(g - b.min.y) < 0.6, let h = world.shotCast(origin: p + float3(0, 0.3, 0) + n * 0.5, dir: -n, maxT: 1.2), abs(h.t - 0.7) < 0.15 else { continue }
+                tried += 1
+                let count = world.damage.current.holes.count
+                game.thrownGrenades.append(ThrownGrenade(id: 900, owner: me.id, pos: float3(p.x, g + 0.05, p.z), vel: .zero, fuse: 0.02, resting: true, kind: .bomblet))
+                step(0.1)
+                holed = world.damage.current.holes.count > count
+            }
+            check("a bomblet going off against a building's wall holes it", holed, "\(tried) tried")
+        }
+
+        // MARK: the blink
+
+        place(fieldAt, yaw: fieldYaw)
+        let from = m.pos
+        step(dt, cmd { $0.jump = true })
+        let inRift = m.inRift
+        let health = m.health
+        game.damageMech(m, 500, by: foe, at: m.pos + float3(0, 5, 0))
+        let missed = game.mechHit(m, origin: from + float3(0, 6, 0) - fwd(fieldYaw) * 20, dir: fwd(fieldYaw), maxT: 60) == nil
+        step(Mech.blinkTime + 0.05)
+        let went = length(float2(m.pos.x - from.x, m.pos.z - from.z))
+        check("Jump blinks it 25 m along its aim in a quarter of a second", went > Mech.blinkReach - 0.6 && went < Mech.blinkReach + 0.6 && !m.inRift,
+              String(format: "%.1f m", went))
+        check("untouchable in the rift", inRift && m.health == health && missed, "")
+        let again = m.pos
+        step(dt)
+        step(dt, cmd { $0.jump = true })
+        step(Mech.blinkTime + 0.05)
+        check("not again for six seconds", length(m.pos - again) < 1 && m.phasm.blinkCool > Mech.blinkCooldown - 1, "")
+
+        // MARK: climbing
+
+        // A tall building with open ground in front of it, its wall going straight up to the roof.
+        let climb = PhasmTest.wallSite(game, near: r.stations.map(\.pos), out: 9, clear: 14, tall: 14...45)
+            .map { (stand: $0.stand, yaw: atan2($0.n.x, $0.n.z), wall: $0.wall, n: $0.n, roof: $0.roof) }
+        if let c = climb {
+            place(c.stand, yaw: c.yaw)
+            var up = cmd { $0.yaw = c.yaw; $0.pitch = 0; $0.forward = 1; $0.crouch = true }
+            up.yaw = c.yaw
+            let onWall = step(until: 4, up) { m.clinging }
+            check("low on its limbs, it walks onto a building's wall", m.clinging && abs(dot(m.phasm.normal, c.n) - 1) < 0.01, String(format: "%.1f s", onWall))
+            var use = up
+            use.use = true
+            step(dt, use)
+            step(dt, up)
+            check("and its pilot can't climb out there", me.mechID == m.id, "")
+            // Holding on, a shot doesn't shove it off.
+            (m.phasm.ammo, m.phasm.reloadT, m.phasm.fireCool) = (Mech.pistolShots, 0, 0)
+            let wallFrom = m.pos
+            var shot = up
+            shot.fire = true
+            step(dt, shot)
+            step(0.3, up)
+            check("holding the wall, a shot doesn't shove it off", m.clinging && abs(dot(m.pos - wallFrom, c.n)) < 0.2 && m.phasm.ammo == Mech.pistolShots - 1,
+                  String(format: "%.2f m off the wall's plane", dot(m.pos - wallFrom, c.n)))
+            var highest: Float = 0
+            let t = step(until: (c.roof - c.stand.y) / Mech.insectSpeed + 6, up) {
+                highest = Swift.max(highest, m.pos.y)
+                return m.phasm.attached && m.phasm.normal.y > 0.9 && m.pos.y > c.roof - 0.6
+            }
+            step(0.5, up)
+            let onRoof = m.phasm.attached && m.phasm.normal.y > 0.9 && abs(m.pos.y - c.roof) < 0.6
+            let inFrom = dot(c.wall - m.pos, c.n)
+            check("it climbs it and goes over the edge onto the roof", onRoof && inFrom > 0.5,
+                  String(format: "%.1f s up %.0f m, on the roof %.1f m in from the edge (roof at %.1f, it at %.1f)", t, c.roof - c.stand.y, inFrom, c.roof, m.pos.y))
+            // From the roof, back over the edge, down the wall, face first.
+            var down = cmd { $0.yaw = c.yaw + .pi; $0.pitch = -0.4; $0.forward = 1; $0.crouch = true }
+            down.yaw = c.yaw + .pi
+            _ = step(until: 4, down) { m.clinging }
+            let wentOver = m.clinging
+            var lowest = m.pos.y
+            _ = step(until: 8, down) {
+                lowest = Swift.min(lowest, m.pos.y)
+                return !m.clinging
+            }
+            check("and back over the edge and down the wall", wentOver && lowest < c.roof - 8, String(format: "down to %.1f m under the roof", c.roof - lowest))
+
+            // The blink into the wall: stopped short of it, and with Crouch held, holding onto it.
+            place(c.stand + c.n * 6, yaw: c.yaw)
+            step(dt, cmd { $0.jump = true })
+            step(Mech.blinkTime + 0.1)
+            let off = dot(m.pos - c.wall, c.n)
+            check("a blink at a wall stops short of it", off > m.spec.radius - 0.3 && off < m.spec.radius + 1.5 && !game.mechBlocked(m.pos, m.spec),
+                  String(format: "%.1f m off it", off))
+            place(c.stand + c.n * 6, yaw: c.yaw)
+            step(dt, cmd { $0.jump = true; $0.crouch = true })
+            step(Mech.blinkTime + 0.1, cmd { $0.crouch = true })
+            check("with Crouch held, it holds onto the wall it blinked at", m.clinging && m.pos.y > c.stand.y + 3, String(format: "%.1f m up", m.pos.y - c.stand.y))
+            step(dt, cmd { $0.crouch = true })
+            step(dt, cmd { $0.crouch = true; $0.jump = true })
+            let kick = dot(m.vel, c.n)
+            check("Jump on the wall while the blink comes back kicks it off, 12 m/s", !m.phasm.attached && abs(kick - Mech.wallKick) < 1.5,
+                  String(format: "%.1f m/s off it", kick))
+            step(3)
+        } else {
+            check("there is a tall building with open ground in front of it to climb", false, "")
+        }
+
+        print(failures == 0 ? "ALL PHASM CHECKS PASSED" : "\(failures) FAILED")
+        return failures == 0
+    }
+}
+
+extension PhasmTest {
+    /// A building's wall for PHASM to climb: its foot, the way it faces, a place to stand `out` metres in front of it and
+    /// the roof's height.
+    struct Site {
+        var stand: float3
+        var n: float3
+        var wall: float3
+        var roof: Float
+    }
+
+    /// The first such wall round any of `centres`: level open ground for `clear` metres in front of it, the wall going
+    /// straight up from the ground, a good width of it, to a flat roof `tall` metres up with nothing over its edge.
+    /// Buildings are stacks of parts (`GameCollapse.swift`), so this is found by looking, not from any one box.
+    static func wallSite(_ game: Game, near centres: [float3], out: Float, clear: Float, tall: ClosedRange<Float>) -> Site? {
+        let world = game.world
+        let up = float3(0, 1, 0)
+        func groundAt(_ p: float3) -> Float { game.mechGround(float3(p.x, (world.terrain?.height(p.x, p.z) ?? 0) + 2, p.z)) }
+        for c in centres {
+            for ring in stride(from: Float(16), through: 300, by: 22) {
+                for k in 0..<20 {
+                    let a = Float(k) / 20 * 2 * .pi
+                    let p0 = c + float3(cos(a), 0, sin(a)) * ring
+                    let g = groundAt(p0)
+                    if world.waterLevel(p0.x, p0.z) != nil { continue }
+                    for d in [float3(1, 0, 0), float3(-1, 0, 0), float3(0, 0, 1), float3(0, 0, -1)] {
+                        guard let h = game.phasmCast(float3(p0.x, g + 2.5, p0.z), d, 140), dot(h.n, -d) > 0.99 else { continue }
+                        let n = h.n
+                        let foot = float3(p0.x, g, p0.z) + d * h.t
+                        let across = float3(-n.z, 0, n.x)
+                        // Level open ground in front of it.
+                        var open = abs(groundAt(foot + n * out) - g) < 0.6
+                        var s: Float = 3
+                        while open && s <= clear {
+                            let q = foot + n * s
+                            let gq = groundAt(q)
+                            if abs(gq - g) > 0.8 || world.waterLevel(q.x, q.z) != nil || (s >= 5 && game.mechBlocked(float3(q.x, gq, q.z), .phasm)) { open = false }
+                            s += 3
+                        }
+                        guard open else { continue }
+                        // A flat roof just in from the edge.
+                        let high = tall.upperBound + 14
+                        guard let top = game.phasmCast(foot - n * 2.5 + up * high, -up, high + 2), top.n.y > 0.9 else { continue }
+                        let roof = g + high - top.t
+                        guard tall.contains(roof - g), game.phasmRoom(foot - n * 4 + up * (roof - g), up) else { continue }
+                        // The wall straight up to it, and wide: from in front, every few metres up and to either side.
+                        var straight = true
+                        var y: Float = 2.5
+                        while straight && y < roof - g - 1 {
+                            for side in [Float(0), -3.5, 3.5] where straight {
+                                let o = foot + n * out + across * side + up * y
+                                if let w = game.phasmCast(o, -n, out + 2), abs(w.t - out) < 0.35, dot(w.n, n) > 0.99 {} else { straight = false }
+                            }
+                            y += 2.5
+                        }
+                        // And nothing over its edge.
+                        let over = game.phasmCast(foot + n * out + up * (roof - g + 3), -n, out + 6)
+                        guard straight, over == nil else { continue }
+                        return Site(stand: foot + n * out, n: n, wall: foot, roof: roof)
+                    }
+                }
+            }
+        }
+        return nil
+    }
+}

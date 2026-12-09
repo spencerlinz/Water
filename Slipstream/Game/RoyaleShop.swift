@@ -54,6 +54,7 @@ enum RoyaleShopItem: Int, CaseIterable {
         case .mech, .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword: return .standard
         case .anvil, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch: return .anvil
         case .sylvara: return .sylvara
+        case .phasm: return .phasm
         default: return nil
         }
     }
@@ -82,6 +83,8 @@ enum RoyaleShopItem: Int, CaseIterable {
     case anvil = 60, anvilArmor, anvilPlasma, anvilRockets, anvilBoost, anvilPunch
     /// SYLVARA (`MechSylvara.swift`): bought whole, with nothing to add to it after.
     case sylvara = 70
+    /// PHASM (`MechPhasm.swift`): bought whole too.
+    case phasm = 74
     /// A flashbang, one to a space in the inventory (`Inventory.swift`).
     case flash = 58
 
@@ -320,6 +323,9 @@ extension Game {
             add(.sylvara, Mech.Spec.sylvara.name, Mech.Spec.sylvara.price,
                 again + "Flies, then drops. A sniper that charges 2 s behind a laser: a 5-yard blast. Fragile; bought whole, no upgrades.",
                 canBuyMech(s))
+            add(.phasm, Mech.Spec.phasm.name, Mech.Spec.phasm.price,
+                again + "The fastest. Cloaks standing still, climbs anything (crouch), blinks (jump). Six-shot pistol, cluster grenades. Fragile; bought whole.",
+                canBuyMech(s))
             let rockets = s.kit.ammo[AmmoType.rocket.rawValue]
             add(.rocketLauncher, "ROCKET LAUNCHER", WeaponDef.rocketLauncher.price,
                 s.launcher == .rocketLauncher ? "You have one." : "Locks onto a mech, sights up. Comes with 3 rockets. Carried as well as your guns.",
@@ -364,7 +370,7 @@ extension Game {
             guard s.kit.bag.add(.flash, 1) == 1 else { return false }
         case .smoke:
             guard s.kit.bag.add(.smoke, 1) == 1 else { return false }
-        case .mech, .anvil, .sylvara:
+        case .mech, .anvil, .sylvara, .phasm:
             guard callMech(for: s, kind: row.item.mechKind ?? .standard) != nil else { return false }
         case .antiMechSuit:
             wearSuit(s)

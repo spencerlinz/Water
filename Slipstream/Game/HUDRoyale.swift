@@ -640,6 +640,39 @@ extension HUD {
             }
             return
         }
+        if m.isPhasm {
+            // PHASM (`MechPhasm.swift`): the blink (on a wall while it comes back, the kick off it), the pistol's rounds
+            // or its reload, the cluster grenades and the next one coming, and the cloak.
+            let st = m.phasm
+            let jump = st.blinkCool > 0 && m.clinging ? "WALL KICK" : "BLINK"
+            slot(0, .boost, inputName(.jump), jump, 1 - st.blinkCool / Mech.blinkCooldown, false)
+            let reloading = st.reloadT > 0
+            slot(1, .cannon, inputName(.fire), reloading ? "RELOADING" : "PISTOL  \(st.ammo)",
+                 reloading ? 1 - st.reloadT / Mech.pistolReload : Float(st.ammo) / Float(Mech.pistolShots), false)
+            slot(2, .cannon, inputName(.grenade), "CLUSTER  \(st.clusters)",
+                 st.clusters >= Mech.clusterCarry ? 1 : st.clusterT / Mech.clusterEvery, false)
+            let cloak = st.cloak >= 1 ? "CLOAKED" : st.cloak > 0 ? "CLOAKING" : st.cloakWait > 0 ? "SEEN" : "CLOAK"
+            let sx = x + 14 + 3 * slotW
+            ui.text(cloak, sx, y + 50, size: 13, color: st.cloak > 0 ? float4(0.6, 0.75, 1, 1) : float4(1, 1, 1, 0.8))
+            ui.rect(sx, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
+            let still = st.cloak > 0 ? st.cloak : st.cloakWait > 0 ? 0 : saturate(st.stillT / Mech.phasmStill)
+            ui.rect(sx, y + 68, (slotW - 14) * still, 6, float4(0.6, 0.75, 1, st.cloak > 0 ? 1 : 0.5))
+            let scoped = game.player?.scoped == true
+            ui.text("\(inputName(.crouch)) CRAWL / CLIMB    \(inputName(.sprint)) + \(inputName(.crouch)) SLIDE    \(inputName(.reload)) RELOAD    "
+                    + "\(inputName(.scope)) \(scoped ? "AIMED: EXACT" : "AIM DOWN SIGHTS")    HOLD STILL TO CLOAK    \(climbOutKey) CLIMB OUT",
+                    W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
+            // The cylinder's rounds, under the crosshair.
+            let cx = W * 0.5, cy = H * 0.5
+            for i in 0..<Mech.pistolShots {
+                let a = Float(i) / Float(Mech.pistolShots) * 2 * .pi - .pi / 2
+                let q = float2(cx, cy + 46) + float2(cos(a), sin(a)) * 9
+                ui.disc(q, 2.6, i < st.ammo && !reloading ? float4(1, 0.85, 0.5, 0.85) : float4(1, 1, 1, 0.18))
+            }
+            if m.embarkT < 1 {
+                ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+            }
+            return
+        }
         slot(0, .boost, inputName(.jump), "DASH", m.dashes / m.spec.dashCharges, false)
         if m.isAnvil {
             // The plasma cannons' bar is how cool they are; venting, how far through it.
@@ -1132,7 +1165,7 @@ extension HUD {
 
     /// The mechs that get a bar for this viewer: every other squad's that has landed, piloted or standing empty.
     func mechBarSubjects(for viewer: Soldier) -> [Mech] {
-        game.mechs.filter { $0.landed && $0.squad != viewer.squad && $0.health > 0 }
+        game.mechs.filter { $0.landed && $0.squad != viewer.squad && $0.health > 0 && !$0.cloaked && !$0.inRift }
     }
 
     func drawMechBars(_ ui: UIBatch, dt: Float) {

@@ -411,6 +411,8 @@ extension Game {
             } else {
                 ours = soldier(m.owner).map { $0.team == s.team } ?? false
             }
+            // A cloaked one isn't there to point at.
+            if !ours && (m.cloaked || m.inRift) { continue }
             let chest = Game.markOver(m)
             consider(c, radius: Mech.radius * 1.5, minAngle: 0.02, reach: 900, priority: 0.5) {
                 PingRequest(kind: ours ? .ourMech : .enemyMech, pos: chest, target: Int32(m.id))

@@ -1,0 +1,113 @@
+import Foundation
+import simd
+
+/// `--bot-mech-test`, PHASM (`MechPhasm.swift`, `BotPhasm.swift`): a bot that would rather have one saves up for it,
+/// buys it and climbs in. Hearing a fight beyond a tall building, it goes up the building's wall and waits there, still,
+/// until it cloaks. Someone coming into sight it opens on with the pistol, and out of rounds it blinks away.
+extension BotMechTest {
+    static func phasmBots(game: Game, map: GameMap, me: Soldier, fighters: [Soldier], station: BuyStation, parking: float3,
+                          check: (String, Bool, String) -> Void) {
+        let dt: Float = 1 / 60
+        let world = map.world
+        func put(_ s: Soldier, _ p: float3) {
+            s.pos = float3(p.x, world.groundHeight(at: p + float3(0, 2, 0), radius: 0.2), p.z)
+            s.vel = .zero
+            s.kit.aboard = false
+            s.onGround = true
+            s.motion = Motion()
+            s.alive = true
+            s.health = 100
+            s.kit.downed = false
+        }
+        func step(_ seconds: Float, until done: () -> Bool = { false }) -> Float {
+            var t: Float = 0
+            while t < seconds {
+                game.update(dt: dt, playerCmd: UserCmd(yaw: me.yaw, pitch: me.pitch))
+                t += dt
+                if done() { break }
+            }
+            return t
+        }
+        let front = float3(sin(station.yaw), 0, cos(station.yaw))
+        func armed(_ squad: Int) -> Bool { fighters.contains { o in o.squad == squad && (o.mechID != nil || game.ownMech(o) != nil || o.kit.suit) } }
+        guard let bot = fighters.first(where: { b in b.squad != me.squad && b.id % 12 == 9 && !armed(b.squad) }) else {
+            check("a bot that would rather have PHASM", false, "")
+            return
+        }
+        for (k, s) in fighters.enumerated() where s.squad == bot.squad && s !== bot { s.brain = nil; put(s, parking + float3(Float(k), 0, -40)) }
+        let brain = BotBrain(soldier: bot)
+        bot.brain = brain
+        put(bot, station.pos + front * 30)
+        bot.money = Mech.Spec.phasm.price + 600
+        let tBuy = step(60) { game.ownMech(bot) != nil }
+        let bought = game.ownMech(bot)
+        check("a bot that would rather have PHASM saves for it, walks to a station and buys one", bought?.isPhasm == true && bot.money == 600
+              && brain.mechChoice == .phasm, String(format: "%.0f s, soldier %d, $%d left", tBuy, bot.id, bot.money))
+        let tBoard = step(40) { bot.mechID != nil }
+        guard let m = game.mech(piloting: bot), m.isPhasm else {
+            check("the bot climbs into its PHASM once it lands", false, String(format: "after %.0f s", tBoard))
+            return
+        }
+        check("the bot climbs into its PHASM once it lands", true, String(format: "%.0f s", tBoard))
+        _ = step(m.spec.embarkTime + 0.2)
+
+        // A tall building with open ground in front of it; the bot 22 m out from its wall, and a fight heard beyond it.
+        let site = PhasmTest.wallSite(game, near: [station.pos] + (game.royale?.stations.map(\.pos) ?? []), out: 22, clear: 40, tall: 16...40)
+        guard let s = site else {
+            check("a tall building with open ground in front of it, for the bot's PHASM to climb", false, "")
+            return
+        }
+        m.pos = s.stand
+        m.vel = .zero
+        m.yaw = atan2(s.n.x, s.n.z)
+        m.legYaw = m.yaw
+        brain.aimYaw = m.yaw
+        brain.target = nil
+        brain.lastSeenPos = nil
+        let beyond = s.wall - s.n * 40
+        var highest: Float = 0, clung = false
+        let tUp = step(30) {
+            brain.heardPos = beyond
+            brain.heardAge = 0
+            highest = Swift.max(highest, m.pos.y - s.stand.y)
+            if m.clinging { clung = true }
+            return highest > 12 && (brain.mechMind.phasm.mode == .wait)
+        }
+        check("hearing a fight beyond a building, a bot in PHASM goes up its wall and waits there",
+              clung && highest > 12 && brain.mechMind.phasm.mode == .wait,
+              String(format: "%.0f s, %.0f m up, mode %@", tUp, highest, "\(brain.mechMind.phasm.mode)"))
+        let tCloak = step(8) { m.cloaked }
+        check("and keeps still there until it cloaks", m.cloaked && m.phasm.attached, String(format: "%.1f s", tCloak))
+
+        // Someone comes out on the open ground below: it opens on them with the pistol, and out of rounds blinks away.
+        guard let foe = fighters.first(where: { $0.squad != bot.squad && $0.squad != me.squad && $0.mechID == nil && !$0.kit.suit && game.ownMech($0) == nil }) else {
+            check("someone to come into its sight", false, "")
+            return
+        }
+        foe.brain = nil
+        put(foe, s.wall + s.n * 32)
+        foe.kit = RoyaleKit()
+        foe.health = 100
+        let rounds = m.phasm.ammo
+        var shot = false, blinked = false
+        var fromFoe: Float = length(m.pos - foe.pos)
+        let tFight = step(14) {
+            if m.phasm.ammo < rounds { shot = true }
+            if m.phasm.blinkT > 0 {
+                blinked = true
+                fromFoe = length(m.phasm.blinkTo - foe.pos) - length(m.phasm.blinkFrom - foe.pos)
+            }
+            // Kept standing, to see it through.
+            if foe.kit.downed || foe.health < 30 { foe.kit.downed = false; foe.health = 100 }
+            return shot && blinked
+        }
+        check("someone coming into sight it opens on with the pistol, and out of rounds it blinks away from them",
+              shot && blinked && fromFoe > 5, String(format: "%.1f s, shot %@, blinked %@, %.0f m further from them", tFight, "\(shot)", "\(blinked)", fromFoe))
+        foe.alive = false
+
+        bot.brain = nil
+        game.leaveMech(bot, m, ejected: false)
+        game.mechs.removeAll { $0 === m }
+        put(bot, parking + float3(0, 0, -60))
+    }
+}

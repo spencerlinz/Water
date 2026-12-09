@@ -136,6 +136,10 @@ if let i = arguments.firstIndex(of: "--sylvara-video"), i + 1 < arguments.count 
     SylvaraVideo.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--phasm-video"), i + 1 < arguments.count {
+    PhasmVideo.run(directory: arguments[i + 1])
+    exit(0)
+}
 if arguments.contains("--melee-test") {
     exit(MeleeTest.run() ? 0 : 1)
 }
@@ -145,6 +149,9 @@ if let i = arguments.firstIndex(of: "--melee-shots"), i + 1 < arguments.count {
 }
 if arguments.contains("--mech-test") {
     exit(MechTest.run() ? 0 : 1)
+}
+if arguments.contains("--phasm-test") {
+    exit(PhasmTest.run() ? 0 : 1)
 }
 if arguments.contains("--bot-mech-test") {
     exit(BotMechTest.run() ? 0 : 1)

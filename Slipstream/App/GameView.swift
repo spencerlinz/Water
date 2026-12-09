@@ -792,6 +792,12 @@ final class GameView: MTKView, MTKViewDelegate {
             default: break
             }
         }
+        // Piloting a mech there is nothing to throw and no wheel to choose from (`stepExplosive` is off): the grenade's
+        // input is the mech's own, on the press: GABRIEL's bubble, PHASM's cluster grenade, the rockets.
+        if action == .grenade, game.player.alive, game.mech(piloting: game.player) != nil {
+            grenadePressed = true
+            return
+        }
         // The heal's, the grenade's and the ping's inputs are read each frame, for their wheels (`stepHeal`,
         // `stepExplosive`, `stepPing`).
         if action == .healUse || action == .grenade { return }
@@ -7279,6 +7285,173 @@ extension GameView {
         check("the player's saved controls are untouched", defaults.data(forKey: "controlSettings") == savedControls)
         check("and their mouse sensitivity", (defaults.object(forKey: GameView.sensitivityKey) as? Float) == savedMouse)
         print(failures == 0 ? "All controls checks passed" : "\(failures) controls check(s) FAILED")
+        return failures == 0
+    }
+
+    /// `--mech-input-test DIR`: offscreen, in a battle royale on Austin, the real keyboard and controller handlers
+    /// piloting the mechs: the grenade's input is each mech's own (GABRIEL's bubble once bought, PHASM's cluster
+    /// grenade, the rockets), and on foot it still throws a frag. Saves nothing of the player's.
+    func mechInputTest(directory: String) -> Bool {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+            print("\(ok ? "PASS" : "FAIL")  \(name) \(detail)")
+            if !ok { failures += 1 }
+        }
+        let defaults = UserDefaults.standard
+        let savedControls = defaults.data(forKey: "controlSettings")
+        selfTesting = true
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        offscreenSize = CGSize(width: 640, height: 360)
+        fixedFrameTime = 1 / 60
+        controls = ControlSettings()
+        sensitivity = 0.0021
+        controller.simulated = PadState()
+        audio.muted = true
+        settings = MatchSettings()
+        loadMap(.austin)
+        game.settings = settings
+        simRandom.state = 5
+        game.setupRoyale(player: character, name: "Tester", players: 30, seed: 5)
+        guard let r = game.royale, let me = game.player else {
+            check("Austin has a battle royale", false)
+            return false
+        }
+        for s in game.soldiers where s.kit.aboard { game.leaveShip(s, r) }
+        r.phase = .live
+        for s in game.soldiers where s !== me { s.brain = nil; s.pos = float3(5000, 0, 5000) }
+        for s in game.soldiers where s.npc { s.alive = false }
+        presenter.showMenuCamera = false
+        screen = .playing
+        pickInput(.keyboardMouse)
+        enterPlay()
+        let world = game.map.world
+
+        func frame(_ n: Int = 1) { for _ in 0..<n { draw(in: self) } }
+        func seconds(_ t: Float) { frame(Int(t * 60)) }
+        func key(_ code: Int, down: Bool) {
+            guard let e = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                           characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(code)) else { return }
+            injecting = true
+            if down { keyDown(with: e) } else { keyUp(with: e) }
+            injecting = false
+        }
+        /// The grenade's key tapped, as a player taps it.
+        func tapGrenadeKey() {
+            key(controls.keyboardCode(.grenade), down: true)
+            frame(3)
+            key(controls.keyboardCode(.grenade), down: false)
+            frame(3)
+        }
+        /// The grenade's button on the controller (LB) tapped.
+        func tapGrenadeButton() {
+            guard let b = InputCode.padButton(controls.padCode(.grenade)) else { return }
+            controller.simulated = PadState(pressed: [b])
+            frame(3)
+            controller.simulated = PadState()
+            frame(3)
+        }
+        func play(_ device: InputDevice) {
+            pickInput(device)
+            enterPlay()
+            frame(2)
+        }
+        func put(_ s: Soldier, _ p: float3) {
+            s.pos = float3(p.x, world.groundHeight(at: p + float3(0, 2, 0), radius: 0.2), p.z)
+            s.vel = .zero
+            s.onGround = true
+            s.motion = Motion()
+        }
+        let station = r.stations.first { st in
+            let out = float3(sin(st.yaw), 0, cos(st.yaw))
+            return world.raycast(origin: st.pos + float3(0, 1.5, 0), dir: out, maxT: 40) == nil
+        } ?? r.stations[0]
+        let atStation = station.pos + float3(sin(station.yaw), 0, cos(station.yaw)) * 1.5
+        /// Out of any mech, back at the station, and a mech of this kind bought there (as the buy center buys), landed
+        /// and boarded, ready to fight.
+        func pilot(_ item: RoyaleShopItem, then extras: [RoyaleShopItem] = []) -> Mech? {
+            if let m = game.mech(piloting: me) { game.leaveMech(me, m, ejected: false) }
+            game.mechs.removeAll { $0.owner == me.id }
+            frame(2)
+            put(me, atStation)
+            me.yaw = station.yaw
+            me.money = 30000
+            guard game.buy(item.rawValue), let m = game.ownMech(me) else { return nil }
+            seconds(Mech.dropTime + 0.5)
+            for x in extras {
+                me.money = 30000
+                if !game.buy(x.rawValue) { print("could not buy \(x)") }
+            }
+            game.boardMech(me, m)
+            seconds(m.spec.embarkTime + 0.5)
+            return m
+        }
+
+        // On foot, a frag in the bag: the grenade's key still throws it (`stepExplosive`).
+        put(me, atStation)
+        me.grenades = 1
+        frame(2)
+        tapGrenadeKey()
+        seconds(1.2)
+        check("on foot, the grenade's key throws a frag", me.grenades == 0, "\(me.grenades) left")
+
+        // GABRIEL: with no bubble bought, the key does nothing; bought, the key and LB each put it up.
+        play(.keyboardMouse)
+        if let m = pilot(.cleric) {
+            me.grenades = 1
+            tapGrenadeKey()
+            check("GABRIEL without its bubble bought: the grenade's key puts nothing up", m.bubbleT <= 0 && !m.features.contains(.bubble))
+            check("and throws no frag from the cockpit", me.grenades == 1, "\(me.grenades) left")
+        } else {
+            check("GABRIEL bought at a station", false)
+        }
+        if let m = pilot(.cleric, then: [.clericBubble]) {
+            check("GABRIEL's bubble bought at the station, as the buy center buys it", m.features.contains(.bubble))
+            check("GABRIEL's bubble shows on its slot with the grenade's key", hud.inputName(.grenade) == InputCode.label(controls.keyboardCode(.grenade)),
+                  hud.inputName(.grenade))
+            tapGrenadeKey()
+            check("GABRIEL: the grenade's key puts the bubble up", m.bubbleT > 0, String(format: "%.1f s", m.bubbleT))
+            // Down again and its wait over: the controller.
+            m.bubbleT = 0.01
+            frame(2)
+            m.bubbleCool = 0
+            play(.controller)
+            tapGrenadeButton()
+            check("GABRIEL: the controller's grenade button (LB) puts the bubble up", m.bubbleT > 0, String(format: "%.1f s", m.bubbleT))
+            play(.keyboardMouse)
+        } else {
+            check("GABRIEL bought at a station", false)
+        }
+
+        // PHASM: a cluster grenade from the key, and another from LB.
+        if let m = pilot(.phasm) {
+            let carried = m.phasm.clusters
+            tapGrenadeKey()
+            check("PHASM: the grenade's key winds up a cluster grenade", m.phasm.throwT > 0 || m.phasm.clusters < carried,
+                  "throw \(m.phasm.throwT), \(m.phasm.clusters) of \(carried)")
+            seconds(Mech.clusterWindup + 0.5)
+            check("and throws it", m.phasm.clusters < carried, "\(m.phasm.clusters) of \(carried)")
+            m.phasm.throwCool = 0
+            m.phasm.clusters = Mech.clusterCarry
+            play(.controller)
+            tapGrenadeButton()
+            check("PHASM: the controller's grenade button (LB) winds one up", m.phasm.throwT > 0 || m.phasm.clusters < Mech.clusterCarry,
+                  "throw \(m.phasm.throwT), \(m.phasm.clusters)")
+            play(.keyboardMouse)
+        } else {
+            check("PHASM bought at a station", false)
+        }
+
+        // The first mech, its rockets bought: the grenade's key fires them, as its slot says.
+        if let m = pilot(.mech, then: [.mechRockets]) {
+            check("the mech's rockets bought", m.features.contains(.rockets))
+            tapGrenadeKey()
+            check("the mech: the grenade's key fires its rockets", m.salvoLeft > 0 || m.rocketCool > 0, "salvo \(m.salvoLeft), wait \(m.rocketCool)")
+        } else {
+            check("a mech bought at a station", false)
+        }
+
+        check("the player's saved controls are untouched", defaults.data(forKey: "controlSettings") == savedControls)
+        print(failures == 0 ? "All mech input checks passed" : "\(failures) mech input check(s) FAILED")
         return failures == 0
     }
 }

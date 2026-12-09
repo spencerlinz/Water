@@ -28,22 +28,28 @@ extension HUD {
         return "SQUAD \(squad + 1)"
     }
 
-    /// The opening and the wait to come back: how long, what happened, and the mech picker.
+    /// The opening and the time out: who still stands, how long once the squad is down, and the mech picker.
     func drawKillstreakPrompt(_ ui: UIBatch, _ k: KillstreakState, _ p: Soldier) {
         let W = ui.size.x, H = ui.size.y
         guard k.winner == nil, !game.matchOver else { return }
         if k.opening > 0 {
             ui.text("PICK YOUR MECH", W * 0.5, H * 0.3, size: 34, color: HUD.killstreakOrange, align: .center)
-            ui.text("Wreck \(Killstreak.goal) enemy mechs before your whole squad goes down. Lose everyone and the streak goes back to 0.",
+            ui.text("Wreck \(Killstreak.goal) enemy mechs before your whole squad goes down. The fallen wait till then; lose everyone and the streak goes back to 0.",
                     W * 0.5, H * 0.3 + 42, size: 16, color: float4(1, 1, 1, 0.85), align: .center)
         } else if !p.alive {
             let left = k.back[p.id] ?? 0
-            let wiped = k.regrouping.contains(p.squad)
+            // Out for as long as a squadmate stands; the clock starts only when the last of them is down.
+            let standing = game.soldiers.filter { $0.squad == p.squad && $0.alive && !$0.npc && $0 !== p }.count
             if spectate.falling == false || left > 0 {
-                ui.text(left > 0 ? "BACK IN \(Int(left.rounded(.up)))" : "BACK IN A MOMENT", W * 0.5, H * 0.3, size: 34, color: HUD.killstreakOrange,
-                        align: .center)
-                let line = wiped ? (game.royale?.solo == true ? "Wrecked: the streak is back to 0." : "Your squad was wiped out: the streak is back to 0. All of you come in together.")
-                    : "Your streak goes on while your squad stands. You come in beside them."
+                let title = left > 0 ? "BACK IN \(Int(left.rounded(.up)))" : standing > 0 ? "OUT TILL YOUR SQUAD GOES DOWN" : "BACK IN A MOMENT"
+                ui.text(title, W * 0.5, H * 0.3, size: 34, color: HUD.killstreakOrange, align: .center)
+                let line: String
+                if standing > 0 && left <= 0 {
+                    let who = standing == 1 ? "1 squadmate still stands" : "\(standing) of your squad still stand"
+                    line = "\(who): the streak goes on. When the last goes down, you all come back, the streak at 0."
+                } else {
+                    line = game.royale?.solo == true ? "Wrecked: the streak is back to 0." : "Your squad was wiped out: the streak is back to 0. All of you come in together."
+                }
                 ui.text(line, W * 0.5, H * 0.3 + 42, size: 16, color: float4(1, 1, 1, 0.85), align: .center)
             }
         }

@@ -6,9 +6,9 @@ import simd
 // (`Killstreak.kinds`) and is always in one: a wreck kills its pilot, and nobody climbs out.
 //
 // A squad's streak is the enemy mechs it has wrecked since it was last wiped out. The first squad to `Killstreak.goal`
-// wins. Someone who falls while a squadmate still stands comes back beside that squadmate `respawnTime` later, and
-// the streak goes on. When the whole squad is down, the streak goes back to 0 and they all come back together
-// `wipeRespawnTime` later, somewhere away from everyone else.
+// wins. Someone who falls stays out, watching, for as long as a squadmate still stands, and the streak goes on. When
+// the last of the squad goes down, the streak goes back to 0 and they all come back together `wipeRespawnTime`
+// later, somewhere away from everyone else.
 //
 // The pick is changed with 1 to 5 (or the weapon key) at the start, while everyone stands still for
 // `openingTime`, and while waiting to come back. A wreck pays its wrecker as ever (`wreckMech`); what they then
@@ -19,9 +19,8 @@ import simd
 
 enum Killstreak {
     static let goal = 20
-    /// Down while a squadmate still stands: back beside them this long after.
-    static let respawnTime: Float = 8
-    /// The whole squad down: all of them back together this long after, the streak at 0.
+    /// The last of a squad down: all of them back together this long after, the streak at 0. (Until then the fallen
+    /// wait, with no clock.)
     static let wipeRespawnTime: Float = 10
     /// At the start everyone stands still in their mech this long, to pick another.
     static let openingTime: Float = 10
@@ -58,12 +57,11 @@ final class KillstreakState {
     var best: [Int]
     /// How often each squad has been wiped out.
     var wipes: [Int]
-    /// Seconds until someone comes back, by soldier id, for as long as they wait.
+    /// Seconds until someone comes back, by soldier id: only once their whole squad is down. (The fallen of a squad
+    /// that still stands wait with none.)
     var back: [Int: Float] = [:]
     /// The squads that were wiped out and are waiting to come back together.
     var regrouping: Set<Int> = []
-    /// On this Mac: the player is waiting with their whole squad wiped out (`killstreakBackIn`).
-    var playerWiped = false
     /// The kind each will come in next, by soldier id: on a client, as the host has it.
     var picks: [Int: Mech.Kind] = [:]
     /// On a client: the kind this player has picked that the host hasn't confirmed yet, and when it was last sent.
@@ -102,7 +100,7 @@ extension Game {
     /// The match is on and everyone is held still for the opening.
     var killstreakOpening: Bool { (royale?.killstreak?.opening ?? 0) > 0 }
 
-    /// Whether `s` can change their pick now: in the opening, or waiting to come back, until the match is won.
+    /// Whether `s` can change their pick now: in the opening, or while they're out, until the match is won.
     func killstreakChoosing(_ s: Soldier) -> Bool {
         guard let k = royale?.killstreak, k.winner == nil, !matchOver else { return false }
         return k.opening > 0 || !s.alive
@@ -360,11 +358,12 @@ extension Game {
             if !m.wrecked { wreckMech(m, by: killer) }
         }
         let squad = v.squad
+        // A squadmate still stands: out until they're all down, with no clock.
         if soldiers.contains(where: { $0.squad == squad && $0.alive && !$0.npc }) {
-            k.back[v.id] = Killstreak.respawnTime
+            k.back[v.id] = nil
             return
         }
-        // The whole squad down: the streak is gone, and they come back together.
+        // The last of the squad down: the streak is gone, and they all come back together.
         if k.streak(of: squad) > 0 {
             k.log.append(String(format: "%.0fs: squad %d wiped out at a streak of %d", r.time, squad, k.streak(of: squad)))
         }
@@ -379,8 +378,6 @@ extension Game {
     /// Each step: the opening's clock and, on the host, everyone whose wait is over back in.
     func updateKillstreak(_ r: RoyaleState, _ k: KillstreakState, dt: Float) {
         k.opening = Swift.max(0, k.opening - dt)
-        // Whether the player is waiting with their whole squad wiped out, for what they're told when they're back in.
-        if let p = player, !p.alive { k.playerWiped = k.regrouping.contains(p.squad) }
         guard role != .client, k.winner == nil else { return }
         var due: [Soldier] = []
         for (id, t) in k.back {
@@ -390,17 +387,12 @@ extension Game {
         }
         guard !due.isEmpty else { return }
         due.sort { $0.id < $1.id }
+        // Only a squad wiped out comes back, all of it at one place.
         var centres: [Int: float3] = [:]
         for s in due {
-            if let mate = soldiers.first(where: { $0.squad == s.squad && $0.alive && $0 !== s && !$0.npc }), !k.regrouping.contains(s.squad) {
-                // Beside a squadmate still standing.
-                let near = mech(piloting: mate)?.pos ?? mate.pos
-                deployMech(s, near: near, k)
-            } else {
-                let c = centres[s.squad] ?? regroupSpawn(s.squad, k, r)
-                centres[s.squad] = c
-                deployMech(s, near: c, k)
-            }
+            let c = centres[s.squad] ?? regroupSpawn(s.squad, k, r)
+            centres[s.squad] = c
+            deployMech(s, near: c, k)
         }
         for squad in centres.keys where !soldiers.contains(where: { $0.squad == squad && !$0.alive && !$0.npc }) { k.regrouping.remove(squad) }
     }
@@ -443,14 +435,10 @@ extension Game {
     func killstreakBackIn(_ v: Soldier) {
         guard let me = player, v.squad == me.squad else { return }
         if v === me {
-            let k = royale?.killstreak
-            let streak = k?.streak(of: me.squad) ?? 0
-            let wiped = k.map { $0.playerWiped || $0.regrouping.contains(me.squad) } ?? false
+            // Only a squad wiped out comes back, so the streak is at 0.
             royaleNotice = RoyaleNotice(title: "BACK IN",
-                                        sub: wiped ? "Your squad is back together. The streak starts again from 0."
-                                            : streak > 0 ? "Your squad's streak is \(streak) of \(Killstreak.goal). Keep it going."
-                                            : "Back beside your squad. First to \(Killstreak.goal) in a row wins.")
-            k?.playerWiped = false
+                                        sub: royale?.solo == true ? "The streak starts again from 0. First to \(Killstreak.goal) in a row wins."
+                                            : "Your squad is back together. The streak starts again from 0.")
             onSound?(.roundStart)
         }
     }

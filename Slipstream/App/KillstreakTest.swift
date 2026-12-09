@@ -144,7 +144,7 @@ enum KillstreakTest {
         }
         let boughtFeatures = myMech.features
 
-        // A wreck: its pilot dies, the wrecker is paid, the squad's streak goes up; back in beside a squadmate.
+        // A wreck: its pilot dies, the wrecker is paid, the squad's streak goes up; the pilot out while their squad stands.
         func foe(of squad: Int, not: Int? = nil) -> Soldier? {
             people.first { $0.squad != squad && $0.squad != not && $0.alive && game.mech(piloting: $0) != nil }
         }
@@ -162,22 +162,20 @@ enum KillstreakTest {
               && Killstreak.wreckerPay(streak: 1) == 1000, "$\(me.money - 1000)")
         check("and each of their squad $1000", myMates.allSatisfy { $0.money == 1000 + Killstreak.squadPay }, myMates.map { "$\($0.money - 1000)" }.joined(separator: " "))
         check("and counts to their squad's streak", k.streak(of: me.squad) == 1 && k.best[me.squad] == 1)
-        check("the dead wait to come back, their squad still standing", abs((k.back[v.id] ?? 0) - Killstreak.respawnTime) < 0.01 && !k.regrouping.contains(v.squad))
+        let vMates = people.filter { $0.squad == v.squad && $0 !== v && $0.alive }
+        check("the dead stay out, with no clock, while their squad still stands", !v.alive && k.back[v.id] == nil && !k.regrouping.contains(v.squad)
+              && !vMates.isEmpty)
         var waited: Float = 0
-        while !v.alive && waited < Killstreak.respawnTime + 1 {
+        while waited < 12 && vMates.contains(where: { $0.alive }) {
             game.update(dt: dt, playerCmd: nil)
             waited += dt
         }
-        let mate = people.first { $0.squad == v.squad && $0 !== v && $0.alive }
-        check("back in after the wait, in a mech of their pick", v.alive && game.mech(piloting: v)?.kind == (k.picks[v.id] ?? .standard),
-              String(format: "%.1f s", waited))
-        if let mate, let mm = game.mech(piloting: mate), let back = game.mech(piloting: v) {
-            check("beside a squadmate", length(float2(back.pos.x - mm.pos.x, back.pos.z - mm.pos.z)) < 70,
-                  "\(Int(length(float2(back.pos.x - mm.pos.x, back.pos.z - mm.pos.z)))) m")
-        }
+        check("and are still out 12 s later", !v.alive && game.mech(piloting: v) == nil && k.back[v.id] == nil,
+              String(format: "%.1f s, %d of the squad standing", waited, vMates.filter(\.alive).count))
 
-        // A squad wiped out: all back together, away from everyone, the streak at 0.
-        let wipedSquad = (0..<4).first { $0 != me.squad && $0 != v.squad } ?? (me.squad + 1) % 4
+        // The rest of that squad wrecked: the squad wiped out, and all back together, the one already out with them,
+        // away from everyone, the streak at 0.
+        let wipedSquad = v.squad
         k.streak[wipedSquad] = 7
         k.best[wipedSquad] = 7
         let squadMechs = people.filter { $0.squad == wipedSquad }.compactMap { game.mech(piloting: $0) }
@@ -209,7 +207,15 @@ enum KillstreakTest {
             let money = me.money
             game.wreckMech(mine, by: them)
             check("the player dies with their mech, keeping their money", !me.alive && me.money == money)
-            check("and can pick again while they wait", game.killstreakChoosing(me))
+            check("and can pick again while they're out", game.killstreakChoosing(me))
+            let myMates = people.filter { $0.squad == me.squad && $0 !== me }
+            check("out with no clock while their squad stands", k.back[me.id] == nil && myMates.contains { $0.alive })
+            // The rest of the player's squad wrecked: the streak gone, and a clock for all of them.
+            let myStreak = k.streak(of: me.squad)
+            for m in myMates.compactMap({ game.mech(piloting: $0) }) { game.wreckMech(m, by: them) }
+            check("the last of the squad down: the streak back to 0, all back in 10 s", myStreak > 0 && k.streak(of: me.squad) == 0
+                  && myMates.allSatisfy { !$0.alive } && abs((k.back[me.id] ?? 0) - Killstreak.wipeRespawnTime) < 0.01,
+                  "a streak of \(myStreak) to \(k.streak(of: me.squad))")
             waited = 0
             while !me.alive && waited < Killstreak.wipeRespawnTime + 1 {
                 game.update(dt: dt, playerCmd: nil)
@@ -272,17 +278,33 @@ enum KillstreakTest {
             return d
         }
         let firstSpread = spread()
+        // Who comes back, and whether any did while a squadmate still stood.
+        var wasAlive = Dictionary(uniqueKeysWithValues: botGame.soldiers.map { ($0.id, $0.alive) })
+        var comebacks = 0, early = 0
         while simT < 240 && bk.best.max() ?? 0 < 2 && Date().timeIntervalSince(start) < 240 {
+            let standing = Set(botGame.soldiers.filter { $0.alive && !$0.npc }.map(\.squad))
             botGame.update(dt: dt, playerCmd: nil)
             simT += dt
             if Int(simT * 60) % 60 == 0 { closestEver = Swift.min(closestEver, spread()) }
+            for s in botGame.soldiers where !s.npc {
+                if s.alive && wasAlive[s.id] == false {
+                    comebacks += 1
+                    if standing.contains(s.squad) { early += 1 }
+                }
+                wasAlive[s.id] = s.alive
+            }
         }
         let deaths = botGame.soldiers.reduce(0) { $0 + $1.deaths }
         print(String(format: "bots: %.0f s played in %.0f s, streaks %@, %d deaths", simT, Date().timeIntervalSince(start),
                      bk.streak.map(String.init).joined(separator: " "), deaths))
         check("the bots close in on each other", closestEver < firstSpread * 0.5, "\(Int(firstSpread)) m to \(Int(closestEver)) m")
         check("and wreck each other's mechs", deaths > 0 && (bk.best.max() ?? 0) > 0)
-        check("and those wrecked come back", deaths == 0 || botGame.soldiers.filter { !$0.npc }.allSatisfy { $0.alive || bk.back[$0.id] != nil })
+        // Everyone is in, or out while a squadmate stands, or on the clock to come back with their squad.
+        let people2 = botGame.soldiers.filter { !$0.npc }
+        check("and those wrecked wait for their squad, or come back with it", deaths == 0 || people2.allSatisfy { s in
+            s.alive || bk.back[s.id] != nil || people2.contains { $0.squad == s.squad && $0.alive }
+        })
+        check("and none comes back while a squadmate stands", early == 0, "\(comebacks) back, \(early) of them early")
         for line in k.log + bk.log { print("  \(line)") }
         print(failures == 0 ? "killstreak test: all passed" : "killstreak test: \(failures) failed")
         return failures == 0

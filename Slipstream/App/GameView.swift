@@ -775,7 +775,7 @@ final class GameView: MTKView, MTKViewDelegate {
             buyCenter.key(Int(code), action: action)
             return
         }
-        // Mech Killstreak, at the start or waiting to come back: 1 to 5 pick the mech, the weapon key the next one along.
+        // Mech Killstreak, at the start or while out: 1 to 5 pick the mech, the weapon key the next one along.
         if let p = game.player, game.killstreakChoosing(p) {
             if let n = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5].firstIndex(of: Int(code)) {
                 pickKillstreakMech(n)
@@ -5667,7 +5667,7 @@ final class GameView: MTKView, MTKViewDelegate {
                     }
                 }
                 ry += 42
-                ui.text("First squad to wreck \(Killstreak.goal) mechs in a row wins. Wiped out: all back in, the streak at 0.", rightX, ry, size: 13, color: faint)
+                ui.text("First to wreck \(Killstreak.goal) mechs in a row wins. Down, you wait for your squad; all down, all back at 0.", rightX, ry, size: 13, color: faint)
                 ry += 18
                 ui.text("No ring, no hexes, all of Austin. Buy stations work from the cockpit.", rightX, ry, size: 13, color: faint)
                 ry += 18
@@ -7768,6 +7768,14 @@ extension GameView {
             tap(kVK_ANSI_2)
             check("2: the ANVIL next time", k.picks[me.id] == .anvil)
             shot("killstreak_waiting")
+            check("out while their squadmate stands, with no clock", !me.alive && k.back[me.id] == nil)
+            // The rest of the squad wrecked: then they all come back, in 10 s.
+            for mate in game.soldiers where mate.squad == me.squad && mate !== me && mate.alive {
+                if let mm = game.mech(piloting: mate) { game.wreckMech(mm, by: them) }
+            }
+            frame(30)
+            check("the squad wiped out: the clock starts", (k.back[me.id] ?? 0) > 0)
+            shot("killstreak_wiped")
             var n = 0
             while !me.alive && n < 60 * 12 {
                 frame()

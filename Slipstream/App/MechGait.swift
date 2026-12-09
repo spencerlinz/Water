@@ -143,7 +143,8 @@ enum MechGait {
             game.world.eachSolidIndex(x0: x, x1: x, z0: z, z1: z) { i in
                 let s = game.world.solids[i]
                 guard s.max.y <= top, s.max.y > y, x >= s.min.x, x <= s.max.x, z >= s.min.z, z <= s.max.z,
-                      Swift.max(s.max.x - s.min.x, s.max.z - s.min.z) >= Mech.trample, game.world.solidTags[i] != SolidTag.tree else { return }
+                      Swift.max(s.max.x - s.min.x, s.max.z - s.min.z) >= Mech.trample, game.world.solidTags[i] != SolidTag.tree,
+                      game.world.solidTags[i] != SolidTag.piece else { return }
                 y = s.max.y
             }
             return y

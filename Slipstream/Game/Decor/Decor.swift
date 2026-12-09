@@ -398,6 +398,12 @@ struct Placer {
         c.lootAdded += 1
         b.addLoot(world(u, v, y + 0.02), tier: tier)
     }
+
+    /// A loot spot inside something that is there to hold one (a container standing open), whatever the budget.
+    func lootInside(_ u: Float, _ v: Float, y: Float = 0, tier: Int) {
+        ctx?.lootAdded += 1
+        b.addLoot(world(u, v, y + 0.02), tier: tier)
+    }
 }
 
 // MARK: outdoors

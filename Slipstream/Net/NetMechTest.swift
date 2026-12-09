@@ -106,13 +106,16 @@ enum NetMechTest {
             s.onGround = true
         }
         func ground(_ p: float3) -> float3 { float3(p.x, hostGame.world.groundHeight(at: p + float3(0, 2, 0), radius: 0.2), p.z) }
-        // Room to walk `dist` metres that way from `p`, for a SYLVARA.
-        func room(_ p: float3, _ dir: float3, _ dist: Float) -> Bool {
+        // Room to walk `dist` metres that way from `p`, for a SYLVARA; with `level`, with no step up or down on the way
+        // (onto a parked car and off it).
+        func room(_ p: float3, _ dir: float3, _ dist: Float, level: Bool = false) -> Bool {
             var d: Float = 2
+            var last = hostGame.mechGround(p + float3(0, 3, 0))
             while d <= dist {
                 var q = p + dir * d
                 q.y = hostGame.mechGround(q + float3(0, 3, 0))
-                if hostGame.mechBlocked(q, .sylvara) || abs(q.y - p.y) > 3 { return false }
+                if hostGame.mechBlocked(q, .sylvara) || abs(q.y - p.y) > 3 || (level && abs(q.y - last) > 0.5) { return false }
+                last = q.y
                 d += 2
             }
             return true
@@ -301,11 +304,16 @@ enum NetMechTest {
             // Steered by `hostCmd` meanwhile, not by the autopilot.
             hostGame.playerAutopilot = false
             pilot.alive = true
-            pilot.pos = start
-            let other = Mech(id: hostGame.mechSerial + 1, owner: pilot.id, squad: pilot.squad, at: start, yaw: runYaw, kind: .sylvara)
+            // From beside where it came down, along the same way, where the ground ahead is level: the stride on open
+            // ground is what this measures, not one onto a parked car and off it.
+            let sideways = float3(cos(runYaw), 0, -sin(runYaw))
+            let walkFrom = ([0, 4, -4, 8, -8, 12, -12, 16, -16] as [Float]).lazy.map { start + sideways * $0 }
+                .first { room($0, viewForward(yaw: runYaw, pitch: 0), 30, level: true) } ?? start
+            pilot.pos = walkFrom
+            let other = Mech(id: hostGame.mechSerial + 1, owner: pilot.id, squad: pilot.squad, at: walkFrom, yaw: runYaw, kind: .sylvara)
             hostGame.mechSerial += 1
             other.dropT = 0
-            other.pos.y = hostGame.mechGround(start + float3(0, 3, 0))
+            other.pos.y = hostGame.mechGround(walkFrom + float3(0, 3, 0))
             hostGame.mechs.append(other)
             hostGame.boardMech(pilot, other)
             other.embarkT = 1

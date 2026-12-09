@@ -75,9 +75,24 @@ extension BotMechTest {
               && gunner.primary == .fifty && gunner.mag[0] + gunner.reserve[0] == FiftyCal.rounds,
               "box taken \(r.loot[box].taken), \(gunner.mag[0])/\(gunner.reserve[0])")
 
-        // Someone standing in the open well off, in sight, with a full shield.
+        // Someone standing in the open well off, in sight, with a full shield; out in the open, with no cover out in
+        // the open near the line between them (`StructurePieces.swift`), where there is such a spot.
         let eyeUp = Body.standEye
-        var foeAt: float3?
+        let st = map.city?.structure
+        // Pieces out in the open within 2.5 m of the line from `a` to `b`.
+        func piecesBetween(_ a: float3, _ b: float3) -> [Int32] {
+            guard let st else { return [] }
+            let lineBox = AABB(min: simd_min(a, b) - float3(2, 1, 2), max: simd_max(a, b) + float3(2, 4, 2))
+            return st.buildings(near: lineBox).filter { i in
+                guard st.buildings[Int(i)].piece else { return false }
+                let r = st.bounds(st.buildings[Int(i)].foundation + 1)
+                let c = (r.min + r.max) * 0.5, d = b - a
+                let u = simd_clamp(dot(c - a, d) / dot(d, d), 0, 1)
+                let q = a + d * u
+                return simd_distance(float2(q.x, q.z), float2(c.x, c.z)) < 2.5
+            }
+        }
+        var foeAt: float3?, inSight: float3?
         for d in [90, 80, 100, 70, 110] as [Float] where foeAt == nil {
             for k in 0..<48 {
                 let ang = Float(k) / 48 * 2 * .pi
@@ -85,12 +100,15 @@ extension BotMechTest {
                 guard abs(q.y - gunner.pos.y) < 3, map.world.waterLevel(q.x, q.z) == nil else { continue }
                 let from = gunner.pos + float3(0, eyeUp, 0)
                 if [q + float3(0, eyeUp, 0), q + float3(0, 1.0, 0)].allSatisfy({ map.world.lineOfSight(from, $0) }) {
-                    foeAt = q
-                    break
+                    if inSight == nil { inSight = q }
+                    if piecesBetween(gunner.pos, q).isEmpty {
+                        foeAt = q
+                        break
+                    }
                 }
             }
         }
-        guard let at = foeAt else {
+        guard let at = foeAt ?? inSight else {
             check("open ground in sight of the bot to put someone on", false, "")
             return
         }
@@ -119,9 +137,13 @@ extension BotMechTest {
             rival.vel = .zero
             return !rival.alive
         }
+        // (Pieces out in the open between them, and how many came down.)
+        let between = piecesBetween(gunner.pos, at)
+        let downBetween = between.filter { map.world.damage.current.down.contains(st!.buildings[Int($0)].foundation + 1) }.count
         check("someone in the open \(Int(length(to))) m off: it takes them on with the .50, through the scope, and one hit kills through a full shield",
               !rival.alive && !rival.kit.downed && unscoped == 0 && shots >= 1 && shots <= 7,
-              String(format: "%.1f s, %d shots (%d not through the scope), rival alive %@ downed %@", tKill, shots, unscoped, "\(rival.alive)", "\(rival.kit.downed)"))
+              String(format: "%.1f s, %d shots (%d not through the scope), rival alive %@ downed %@; %d pieces between, %d of them down; at (%.0f, %.0f) from (%.0f, %.0f)",
+                     tKill, shots, unscoped, "\(rival.alive)", "\(rival.kit.downed)", between.count, downBetween, at.x, at.z, gunner.pos.x, gunner.pos.z))
 
         // Its rounds all gone: any gun is better than an empty .50. A carbine lying near, with its rounds beside it (and
         // the SMG it put down for the .50 is about too).

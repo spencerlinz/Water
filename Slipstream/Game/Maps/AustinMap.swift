@@ -209,7 +209,8 @@ final class AustinGenerator {
         riversideTrees()
         assignSpecies()
         limestone()
-        movement()
+        // (Ziplines and jump towers are left whole: `StructurePieces.swift`.)
+        b.fixture { movement() }
         layout()
         let t5 = Date()
         city.finalize()
@@ -1077,13 +1078,18 @@ final class AustinGenerator {
             b.addLoot(float3(o.x + 1425, top + 0.05, o.y - 1322), tier: 3)
         }
         // Containers and parked aircraft tugs on the apron for cover.
+        // (40 ft high cubes standing open, loot in each; none through another.)
+        var placed: [AABB] = []
         for _ in 0..<plan.containers.count {
             let cx = r.range(o.x + plan.containers.x0, o.x + plan.containers.x1), cz = r.range(o.y - 1435, o.y - 1385)
             if abs(cx - (o.x + 1330)) < 60 { continue }
             let along = r.chance(0.6)
-            let (hx, hz): (Float, Float) = along ? (6, 1.25) : (1.25, 6)
-            b.box(cx - hx, cx + hx, cz - hz, cz + hz, gy, gy + 2.6, .wagon, tint: CityTint.wall(r.int(12)))
-            b.addLoot(float3(cx + (along ? 0 : 2.2), gy + 0.05, cz + (along ? 2.2 : 0)), tier: 2)
+            let (hx, hz): (Float, Float) = along ? (6.3, 1.5) : (1.5, 6.3)
+            let tint = CityTint.wall(r.int(12))
+            let room = AABB(min: float3(cx - hx, 0, cz - hz), max: float3(cx + hx, 1, cz + hz))
+            if placed.contains(where: { $0.overlaps(AABB(min: room.min - 0.6, max: room.max + 0.6)) }) { continue }
+            placed.append(room)
+            openContainer(cx, cz, gy: gy, alongX: along, doorsAtPlus: Int(cx * 13 + cz * 7) & 1 == 0, tint: tint, tier: 2)
         }
         // New streets of houses round the old airfield, and the lake park.
         if plan.kind == .full {
@@ -1093,6 +1099,50 @@ final class AustinGenerator {
         pois.append(PointOfInterest(name: "Mueller", center: float3(o.x + 1360, gy, o.y - 1360), radius: plan.kind == .full ? 340 : 230, tier: 2))
     }
     var muellerTower = float3.zero
+
+    /// A 40 ft high cube container (12.19 x 2.44 x 2.9 m) standing open on the ground at `gy`, centred at (cx, cz), along x
+    /// or z: its doors at one end swung right back against its sides, its floor timber, something worth having on it.
+    func openContainer(_ cx: Float, _ cz: Float, gy: Float, alongX: Bool, doorsAtPlus: Bool, tint: UInt8, tier: Int) {
+        let hl: Float = 6.095, hw: Float = 1.22, top: Float = 2.9, roof0 = top - 0.1, wall: Float = 0.06
+        let frame: UInt8 = 6
+        let s: Float = doorsAtPlus ? 1 : -1
+        // (u along it, its doors at u = +hl; v across.)
+        func box(_ u0: Float, _ u1: Float, _ v0: Float, _ v1: Float, _ y0: Float, _ y1: Float, _ m: CityMat, tint t: UInt8, flags: UInt8 = CityBox.solid) {
+            let a = s > 0 ? u0 : -u1, c = s > 0 ? u1 : -u0
+            if alongX {
+                b.box(cx + a, cx + c, cz + v0, cz + v1, gy + y0, gy + y1, m, tint: t, flags: flags)
+            } else {
+                b.box(cx + v0, cx + v1, cz + a, cz + c, gy + y0, gy + y1, m, tint: t, flags: flags)
+            }
+        }
+        box(-hl + 0.14, hl - 0.14, -hw + wall, hw - wall, -0.2, 0.16, .wood, tint: 0)
+        box(-hl, hl, -hw, hw, -0.2, 0.14, .steel, tint: frame)
+        box(-hl, hl, -hw, -hw + wall, 0.14, roof0, .wagon, tint: tint)
+        box(-hl, hl, hw - wall, hw, 0.14, roof0, .wagon, tint: tint)
+        box(-hl, -hl + wall, -hw + wall, hw - wall, 0.14, roof0, .wagon, tint: tint)
+        box(-hl, hl, -hw, hw, roof0, top, .wagon, tint: tint)
+        // The door frame at the open end, the corner posts, the ribs down its sides.
+        box(hl - 0.14, hl, -hw, hw, roof0 - 0.22, roof0, .steel, tint: frame, flags: 0)
+        for u in [-hl, hl - 0.14] {
+            box(u, u + 0.14, -hw, -hw + 0.14, 0.14, roof0, .steel, tint: frame, flags: 0)
+            box(u, u + 0.14, hw - 0.14, hw, 0.14, roof0, .steel, tint: frame, flags: 0)
+        }
+        var u = -hl + 0.5
+        while u < hl - 0.4 {
+            box(u, u + 0.06, hw, hw + 0.03, 0.14, roof0, .wagon, tint: tint, flags: 0)
+            box(u, u + 0.06, -hw - 0.03, -hw, 0.14, roof0, .wagon, tint: tint, flags: 0)
+            u += 0.85
+        }
+        // Its two door leaves swung round flat against its sides, each with its two locking bars.
+        let leaf = hw - 0.02
+        for (v0, v1) in [(-hw - 0.1, -hw - 0.025), (hw + 0.025, hw + 0.1)] {
+            box(hl - leaf, hl, v0, v1, 0.16, roof0 - 0.05, .wagon, tint: tint)
+            let out: Float = v0 < 0 ? v0 - 0.035 : v1 + 0.005
+            for k: Float in [0.3, 0.8] { box(hl - k - 0.02, hl - k + 0.02, out, out + 0.03, 0.24, roof0 - 0.12, .steel, tint: frame, flags: 0) }
+        }
+        let at = alongX ? float3(cx - s * 2.5, gy + 0.18, cz) : float3(cx, gy + 0.18, cz - s * 2.5)
+        b.addLoot(at, tier: tier)
+    }
 
     // MARK: the railway
 
@@ -1111,19 +1161,96 @@ final class AustinGenerator {
             }
             z += 32
         }
-        // A freight train standing on a siding by East Austin's warehouses.
+        // A freight train standing on a siding by East Austin's warehouses: boxcars, their doors slid open, something
+        // worth having in each.
         let sx = x + 9
         city.paintLine([float2(sx, -700), float2(sx, -100)], width: 5, .gravel)
         b.take(sx - 3.5, sx + 3.5, -700, -100, 1)
-        var cz: Float = -660
+        var cz: Float = -662
         var r = SplitMix(707)
-        while cz < -160 {
-            let gy = g(sx, cz)
-            b.box(sx - 1.5, sx + 1.5, cz, cz + 14, gy + 1.0, gy + 4.2, .wagon, tint: CityTint.wall(r.int(12)))
-            b.box(sx - 1.3, sx + 1.3, cz + 0.5, cz + 13.5, gy + 0.2, gy + 1.0, .iron, tint: 6)
-            b.addLoot(float3(sx + 2.2, gy + 0.05, cz + 7), tier: 1)
-            cz += 15
+        while cz + 17.2 <= -140 {
+            boxcar(sx, cz, tint: CityTint.wall(r.int(12)), r: &r)
+            cz += 17.6
         }
+    }
+
+    /// A 50 ft boxcar along z from `z0` (17.2 m coupler to coupler, 3.2 m wide, its roof 4.75 m up), standing on its
+    /// wheels: open under it between its trucks, its sliding doors run back on both sides, a two-step stair up into
+    /// each doorway, and loot on its floor. Its couplers stop short of the next car's: each car breaks on its own
+    /// (`StructurePieces.swift`).
+    func boxcar(_ sx: Float, _ z0: Float, tint: UInt8, r: inout SplitMix) {
+        let gy = g(sx, z0 + 8.6)
+        let a = z0 + 0.4, e = z0 + 16.8, zc = (a + e) * 0.5
+        let hw: Float = 1.6, floorTop = gy + 1.25, roof = gy + 4.6, door: Float = 1.525
+        let frame: UInt8 = 6
+        // Two trucks, each a frame on two axles, the wheels on the ground; the centre sill and the floor over them.
+        for t in [a + 1.2, e - 3.8] {
+            b.box(sx - 1.0, sx + 1.0, t, t + 2.6, gy + 0.42, gy + 0.95, .steel, tint: frame)
+            for w in [t + 0.2, t + 1.6] {
+                for side: Float in [-1, 1] {
+                    b.box(sx + side * 0.82 - 0.06, sx + side * 0.82 + 0.06, w, w + 0.8, gy - 0.05, gy + 0.85, .steel, tint: frame, flags: 0)
+                }
+                b.box(sx - 0.9, sx + 0.9, w + 0.3, w + 0.5, gy + 0.32, gy + 0.52, .steel, tint: frame, flags: 0)
+            }
+        }
+        b.box(sx - 0.35, sx + 0.35, a, e, gy + 0.85, gy + 1.1, .steel, tint: frame)
+        b.box(sx - hw, sx + hw, a, e, gy + 1.1, floorTop, .wood, tint: 0)
+        // Couplers, short of the next car.
+        b.box(sx - 0.15, sx + 0.15, z0 + 0.05, a, gy + 0.85, gy + 1.1, .iron, tint: frame, flags: 0)
+        b.box(sx - 0.15, sx + 0.15, e, z0 + 17.15, gy + 0.85, gy + 1.1, .iron, tint: frame, flags: 0)
+        // The sides, each with its doorway in the middle and the header over it; the ends; the roof and its walk.
+        for side: Float in [-1, 1] {
+            let x0 = side < 0 ? sx - hw : sx + hw - 0.08, x1 = x0 + 0.08
+            b.box(x0, x1, a, zc - door, floorTop - 0.15, roof, .wagon, tint: tint)
+            b.box(x0, x1, zc + door, e, floorTop - 0.15, roof, .wagon, tint: tint)
+            b.box(x0, x1, zc - door, zc + door, floorTop + 3.0, roof, .wagon, tint: tint)
+            // Its door, slid back along the side, on its tracks.
+            let o0 = side < 0 ? sx - hw - 0.09 : sx + hw + 0.02, o1 = o0 + 0.07
+            b.box(o0, o1, zc + door, zc + door + 3.05, floorTop - 0.05, floorTop + 3.05, .wagon, tint: tint)
+            let t0 = side < 0 ? sx - hw - 0.12 : sx + hw, t1 = t0 + 0.12
+            b.box(t0, t1, zc - door - 0.2, zc + door + 3.3, floorTop + 3.08, floorTop + 3.2, .steel, tint: frame, flags: 0)
+            b.box(t0, t1, zc - door - 0.2, zc + door + 3.3, floorTop - 0.2, floorTop - 0.1, .steel, tint: frame, flags: 0)
+            // Ribs down its side.
+            var rz = a + 0.6
+            while rz < e - 0.4 {
+                if rz < zc - door - 0.1 || rz > zc + door + 3.1 {
+                    let r0 = side < 0 ? sx - hw - 0.04 : sx + hw, r1 = r0 + 0.04
+                    b.box(r0, r1, rz, rz + 0.08, floorTop - 0.15, roof, .steel, tint: tint, flags: 0)
+                }
+                rz += 1.25
+            }
+            // A stair of two steps up into the doorway, hung from the floor on brackets at its ends (solid: the stair is
+            // the car's, and goes with it).
+            let i0 = side < 0 ? sx - hw - 0.35 : sx + hw, i1 = i0 + 0.35
+            let s0 = side < 0 ? sx - hw - 0.7 : sx + hw + 0.35, s1 = s0 + 0.35
+            b.box(s0, s1, zc - 1.1, zc + 1.1, gy - 0.3, gy + 0.43, .steel, tint: frame)
+            b.box(i0, i1, zc - 1.1, zc + 1.1, gy - 0.3, gy + 0.85, .steel, tint: frame)
+            for bz in [zc - 1.1, zc + 1.04] {
+                b.box(i0, i1, bz, bz + 0.06, gy + 0.85, floorTop - 0.13, .steel, tint: frame)
+            }
+        }
+        for (z, w) in [(a, Float(0.08)), (e - 0.08, Float(0.08))] {
+            b.box(sx - hw, sx + hw, z, z + w, floorTop - 0.15, roof, .wagon, tint: tint)
+        }
+        b.box(sx - hw - 0.06, sx + hw + 0.06, a - 0.06, e + 0.06, roof, roof + 0.14, .wagon, tint: tint)
+        b.box(sx - 0.3, sx + 0.3, a, e, roof + 0.14, roof + 0.18, .wood, tint: 0, flags: 0)
+        // A ladder at two corners. (Its uprights in two lengths each: a single 4 m upright up off the ground is taken for a
+        // pole on a base, which might hold up wires, and keeps what it touches whole, `StructurePieces.swift`.)
+        for (lx, lz) in [(sx + hw + 0.02, a + 0.15), (sx - hw - 0.08, e - 0.55)] {
+            for dz: Float in [0, 0.36] {
+                let half = (gy + 0.6 + roof + 0.1) * 0.5
+                b.box(lx, lx + 0.06, lz + dz, lz + dz + 0.04, gy + 0.6, half, .steel, tint: frame, flags: 0)
+                b.box(lx, lx + 0.06, lz + dz, lz + dz + 0.04, half, roof + 0.1, .steel, tint: frame, flags: 0)
+            }
+            var ry = gy + 0.75
+            while ry < roof {
+                b.box(lx, lx + 0.06, lz, lz + 0.4, ry, ry + 0.03, .steel, tint: frame, flags: 0)
+                ry += 0.42
+            }
+        }
+        // Something on its floor at each end, now and then better.
+        b.addLoot(float3(sx, floorTop + 0.02, zc - 4.6), tier: r.chance(0.3) ? 2 : 1)
+        if r.chance(0.6) { b.addLoot(float3(sx + r.range(-0.8, 0.8), floorTop + 0.02, zc + 5.2), tier: 1) }
     }
 
     // MARK: neighbourhoods

@@ -83,7 +83,7 @@ enum CollapseTest {
             return q.min.x <= q.max.x
         }
         func building(_ b: Int32) -> StructureBuilding { s.buildings[Int(b)] }
-        let kindCount = Int(PartKind.deck.rawValue) + 1
+        let kindCount = Int(PartKind.piece.rawValue) + 1
         var kinds = [Int](repeating: 0, count: kindCount)
         for p in s.parts { kinds[Int(p.kind.rawValue)] += 1 }
         let tg = Date()
@@ -642,7 +642,8 @@ enum CollapseTest {
             let stats = f.map { heapStats($0.field, over: bd.base) }
             let reach = f.map { Swift.min(bd.x0 - $0.field.bounds.min.x, $0.field.bounds.max.x - bd.x1, bd.z0 - $0.field.bounds.min.z, $0.field.bounds.max.z - bd.z1) } ?? 0
             check(String(format: "%d of a tower's %d sections at its foot broken: it gives way, all of it, and nothing else", take, ground.count),
-                  gone == all && !downNow().contains(bd.foundation) && Set(world.damage.current.fallen.keys) == [tb],
+                  // (The mech beside it smashes what is out in the open where it stands.)
+                  gone == all && !downNow().contains(bd.foundation) && Set(world.damage.current.fallen.keys.filter { !s.buildings[Int($0)].piece }) == [tb],
                   String(format: "%d of %d sections down, %.0f m tall, worked out in %.1f s", gone.count, all.count, height(tb), took))
             let heapBoxes = game.collapse.heapSolids[tb] ?? []
             check("its rubble spreads wide round it, and can be walked over",

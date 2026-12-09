@@ -569,6 +569,9 @@ final class AudioSystem {
             placeMech(up ? "bubbleUp" : "bubbleDown", at: pos, volume: 1.0, pool: .long, range: 400)
         case let .buildingCollapse(pos, size):
             placeMech("buildingCrash", at: pos, volume: 0.65 + 0.35 * saturate(size), pool: .long, range: 1400, rate: 1.08 - 0.16 * saturate(size))
+        case let .pieceBreak(pos, kind, size):
+            let name = kind == .wood ? "pieceWood" : kind == .metal ? "pieceMetal" : "pieceStone"
+            placeMech(name, at: pos, volume: 0.55 + 0.45 * saturate(size), pool: .long, range: 160 + 240 * saturate(size), rate: 1.12 - 0.2 * saturate(size))
         case let .mechKneel(pos, kind, rising, own):
             let name = rising ? "mechRise" : "mechKneel"
             if own { playOwnMech(buffers[name]!, volume: 0.3) } else { placeMech(name, at: pos, volume: 0.75, pool: .long, range: 180, rate: AudioSystem.kindPitch(kind)) }
@@ -2807,5 +2810,99 @@ extension AudioSystem {
             }, peak: 0.95)
         }
         mechBank["buildingCrash"] = bands([crash(), crash()], mid: 1300, far: 300, echo: 0.45)
+
+        // Something out in the open breaking (`GamePieces.swift`).
+        // Boards: a sharp crack or two as it splinters, the boards knocking as they fly and land, a dull thump under it.
+        func wood() -> AVAudioPCMBuffer {
+            var body = [Resonator(Double.random(in: 280...360), decay: 0.04, rate: sr), Resonator(Double.random(in: 620...760), decay: 0.025, rate: sr),
+                        Resonator(Double.random(in: 1300...1700), decay: 0.015, rate: sr)]
+            var cracks: [Double] = [0, Double.random(in: 0.03...0.09)] + (0..<Int.random(in: 1...2)).map { _ in Double.random(in: 0.1...0.22) }
+            var knocks: [Double] = (0..<Int.random(in: 5...8)).map { _ in Double.random(in: 0.25...1.1) }.sorted()
+            var hp: Float = 0, lp: Float = 0, at = -10.0, knockAt = -10.0, ph = 0.0
+            var knock = Resonator(500, decay: 0.03, rate: sr)
+            return normalized(make(1.5) { t, _ in
+                let nz = Float.random(in: -1...1)
+                if let c = cracks.first, t >= c { cracks.removeFirst(); at = t }
+                let ce = t - at
+                hp += (nz - hp) * c(2500)
+                let snap = ce >= 0 && ce < 0.2 ? (nz - hp) * env(ce, 0.0003, 70) * 1.3 : 0
+                var b: Float = 0
+                for k in body.indices { b += body[k].step(snap * 0.6) * 0.05 }
+                if let k = knocks.first, t >= k {
+                    knocks.removeFirst()
+                    knockAt = t
+                    knock = Resonator(Double.random(in: 380...900), decay: Double.random(in: 0.02...0.05), rate: sr)
+                }
+                let ke = t - knockAt
+                let kn: Float = ke >= 0 && ke < 0.15 ? knock.step(nz * env(ke, 0.0004, 120)) * 0.09 : knock.step(0) * 0.09
+                ph += 2 * .pi * (70 + 40 * exp(-t * 18)) / sr
+                let thump = Float(sin(ph)) * env(t, 0.002, 14) * 0.7
+                lp += (nz - lp) * c(1800)
+                let rustle = lp * env(t, 0.01, 5) * 0.25
+                return soft(snap + b + kn + thump + rustle, 1.3)
+            }, peak: 0.9)
+        }
+        mechBank["pieceWood"] = bands([wood(), wood(), wood()], mid: 1600, far: 420, echo: 0.3)
+
+        // Steel: a hollow bang ringing out, the tear of it giving way, panels clanging down after.
+        func metal() -> AVAudioPCMBuffer {
+            var ring = [Resonator(Double.random(in: 85...110), decay: 0.5, rate: sr), Resonator(Double.random(in: 190...240), decay: 0.35, rate: sr),
+                        Resonator(Double.random(in: 430...560), decay: 0.25, rate: sr), Resonator(Double.random(in: 900...1250), decay: 0.18, rate: sr),
+                        Resonator(Double.random(in: 1900...2600), decay: 0.1, rate: sr)]
+            var clangs: [Double] = (0..<Int.random(in: 3...5)).map { _ in Double.random(in: 0.35...1.5) }.sorted()
+            var clang = [Resonator(700, decay: 0.12, rate: sr), Resonator(1500, decay: 0.08, rate: sr)]
+            var clangAt = -10.0, hp: Float = 0, bp1: Float = 0, bp2: Float = 0
+            let tearHz = Double.random(in: 1400...2200)
+            let gains: [Float] = [0.06, 0.045, 0.03, 0.02, 0.012]
+            return normalized(make(2.2) { t, _ in
+                let nz = Float.random(in: -1...1)
+                let strike = nz * env(t, 0.0005, 90)
+                var bang: Float = 0
+                for k in ring.indices { bang += ring[k].step(strike) * gains[k] }
+                // The tear: a narrow band of noise, wavering, as it rips.
+                bp1 += (nz - bp1) * c(tearHz)
+                bp2 += (bp1 - bp2) * c(tearHz * 0.6)
+                let tear = (bp1 - bp2) * env(t - 0.04, 0.05, 3.5) * Float(0.6 + 0.4 * sin(2 * .pi * 31 * t)) * Float(t > 0.04 ? 1 : 0) * 1.4
+                if let k = clangs.first, t >= k {
+                    clangs.removeFirst()
+                    clangAt = t
+                    clang = [Resonator(Double.random(in: 500...900), decay: 0.12, rate: sr), Resonator(Double.random(in: 1200...1900), decay: 0.08, rate: sr)]
+                }
+                let ke = t - clangAt
+                let hit = ke >= 0 && ke < 0.1 ? nz * env(ke, 0.0004, 160) : 0
+                let cl = clang[0].step(hit) * 0.05 + clang[1].step(hit) * 0.03
+                hp += (nz - hp) * c(6000)
+                let grit = (nz - hp) * env(t, 0.001, 30) * 0.3
+                return soft(bang + tear + cl + grit, 1.5)
+            }, peak: 0.92)
+        }
+        mechBank["pieceMetal"] = bands([metal(), metal(), metal()], mid: 1500, far: 380, echo: 0.35)
+
+        // Concrete: a hard crack, lumps knocking apart and grit pattering down, a short thud.
+        func stone() -> AVAudioPCMBuffer {
+            var lumps: [Double] = (0..<Int.random(in: 6...10)).map { _ in Double.random(in: 0.05...0.9) }.sorted()
+            var lump = Resonator(300, decay: 0.02, rate: sr)
+            var lumpAt = -10.0, hp: Float = 0, lp1: Float = 0, lp2: Float = 0, ph = 0.0
+            var crackBody = Resonator(Double.random(in: 1100...1600), decay: 0.02, rate: sr)
+            return normalized(make(1.4) { t, _ in
+                let nz = Float.random(in: -1...1)
+                hp += (nz - hp) * c(2000)
+                let crack = (nz - hp) * env(t, 0.0003, 55) * 1.2 + crackBody.step(nz * env(t, 0.0003, 80)) * 0.06
+                if let k = lumps.first, t >= k {
+                    lumps.removeFirst()
+                    lumpAt = t
+                    lump = Resonator(Double.random(in: 180...520), decay: Double.random(in: 0.012...0.03), rate: sr)
+                }
+                let le = t - lumpAt
+                let kn = lump.step(le >= 0 && le < 0.08 ? nz * env(le, 0.0005, 140) : 0) * 0.1
+                lp1 += (nz - lp1) * c(900)
+                lp2 += (lp1 - lp2) * c(250)
+                let crumble = (lp1 - lp2) * env(t, 0.01, 3.2) * 1.6
+                ph += 2 * .pi * (55 + 30 * exp(-t * 12)) / sr
+                let thud = Float(sin(ph)) * env(t, 0.003, 11) * 0.8
+                return soft(crack + kn + crumble + thud, 1.4)
+            }, peak: 0.9)
+        }
+        mechBank["pieceStone"] = bands([stone(), stone(), stone()], mid: 1400, far: 350, echo: 0.3)
     }
 }

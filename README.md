@@ -443,10 +443,31 @@ Online the host decides. Each stage goes to the others as which parts of the bui
 go, a bit each (`NetEvent.buildingDown`, a few dozen bytes); someone joining part way is sent what is down with the
 loot. Every Mac makes the same change from that: the parts gone from the collision, from what bullets meet and from
 what is drawn, and the same heap. What is only seen and heard (pieces falling, dust, the crash) is each Mac's own.
-Protocol 74 (73 had the overpass whole, 72 loose things going with the part they touched, 71 the towers whole).
+Protocol 76 (75 and earlier had the cover in the open whole, 73 the overpass whole, 72 loose things going with the
+part they touched, 71 the towers whole).
 
 `--collapse-test` checks it headless and `--collapse-shots <dir>` films it (with its sound) and takes stills;
 `--overpass-shots <dir>` films the overpass coming down.
+
+**Things out in the open break too** (`Game/StructurePieces.swift`, `Game/GamePieces.swift`): the cover and clutter in
+yards, lots, fields and streets (stacks of crates and pallets, jersey barriers and blocks, sandbags, low walls, dumpsters,
+tyres, drums, containers, the boxcars on the siding, benches, crates and bins standing on their own). Whatever touches
+makes one piece, and each piece is a building of one part, so everything that hurts a wall hurts it and it goes online
+as a building does. Nothing in a building, fixed to one, a fixture of the map (ziplines, jump towers) or holding up
+something left whole is a piece. What a piece can take goes by what it is made of and how much of it there is: a rocket
+breaks a stack of crates, a jersey barrier takes one or two, a container two or three, a boxcar three or four. A mech
+walking into one below its hips smashes it. Nothing of a piece holds a mech up or stops it (its collision is tagged
+`SolidTag.piece`): a mech's feet go to the ground under it, so where they go is the same on every Mac even before word
+of a break gets there, and PHASM can't cling to one. It breaks all at once into its boards, panels or lumps, which fly, tumble
+and lie where they land for 30 s, with splinters or dust and the sound of wood, steel or concrete going; it leaves no
+heap. What was on it or in it goes with it, whoever stood on it drops unhurt, and loot in it ends on the ground.
+
+Every shipping container on the ground is a 40 ft high cube (12.19 x 2.44 x 2.9 m) standing open, its doors swung back
+against its sides, with loot on its floor (now and then better); in a stack the bottom one is. Up on a roof, or as a
+café on South Congress, they stay closed. The boxcars on the East Austin siding are 50 ft cars (16.4 m body, 3.2 m
+wide, 4.75 m tall) on their trucks, their doors slid back on both sides, a two-step stair up into each doorway and loot
+inside; their couplers don't touch, so each breaks on its own.
+`--pieces-test` checks it headless and `--pieces-shots <dir>` films it (with its sound) and takes stills.
 
 ### Bot skills
 
@@ -744,9 +765,10 @@ players a match holds (120). The playable square is cut into 19 hexes laid like 
 - **The announcer** calls the stages: the welcome, each ring, the walls down and up, the bombers, the final three
   (see "The announcer" below).
 
-Bots follow their own hex's ring, loot and fight only inside their hex, and cross in the move. A client works out the
-same board, plan and bombing from the match's seed; only the clock is sent (`HexNet`). A whole Mech Royale takes
-about 20 minutes.
+Bots follow their own hex's ring, loot and fight only inside their hex, and cross in the move. The map's own people
+are there only on the board: none in a hex bombed flat from the start, and none in the corners of the map the hexagon
+leaves out (Mueller is one), where the play would only move them onto it. A client works out the same board, plan and
+bombing from the match's seed; only the clock is sent (`HexNet`). A whole Mech Royale takes about 20 minutes.
 
 ### Zombies
 
@@ -1032,8 +1054,10 @@ None of these opens a window.
 | `Slipstream --smoke-shots <dir>` | A smoke grenade's cloud on Timberfall at night (zombie mode, among the lodge's lamps) and by day: down the iron sights, the holographic and the digital sight with people in it and behind it (and the digital sight with nobody there); from the side as it grows, holds and thins; from its edge and from inside; the canister in it; one against a wall; one in hand. Prints each picture's foe-orange and friend-teal pixels and its time on the GPU |
 | `Slipstream --fal-shots <dir>` | The FAL from the hip, aimed, scoped, firing and reloading in first person, carried and aimed in third person, on the ground, and its scope at a buy station |
 | `Slipstream --collapse-test` | Buildings coming down on Austin (`Game/GameCollapse.swift`): a stage crossing the network as event 42 and what is down going to someone joining part way, a datagram each; a ground-floor pier whose neighbours bridge the wall over it coming down alone; a stretch of piers bringing down what rested on them and nothing else, groaning for 0.7 s first, then gone from the collision and from what bullets meet; every ground-floor wall of a building bringing down all above it, crushing whoever is under it, carrying whoever is on it down onto the rubble and leaving whoever is beside it alone; the heap drawn, solid, met by bullets, stood on, with no step a soldier can't take, open on the bots' map and the same when made again; a bot sent across it getting there; another Mac told each stage, and someone joining part way, ending up with the same world, and a new match putting it all back; the hit (80, the shield first) and the 5 s before another; the towers in sections: one at the foot carried across by those either side, a corner bringing down the corner over it, two fifths of the foot bringing down all of it into a heap that spreads wide, burying whoever and whatever mech is beside it (80 each, on top of the rubble after), and mech rockets at its foot bringing it down (counted); jumping up onto the rubble; an ANVIL's punch and a mech's sword, piloted up against a wall, bringing a stretch of it down; SYLVARA's shot burning through three walls and no more; the overpass: every span held up at both ends, a mech's rockets bringing down one column of a row (counted) with the deck still up, then the other and the two spans of the lower deck either side coming down and nothing else, whoever was under, on and above them, its rubble on the ground and nothing left up there, the cars parked on it crushed on its rubble, the bots' map open where the columns stood, a bot and a mech getting across the rubble under it, the upper deck landing on the lower one and both coming down, and a span itself taking twenty or so mech rockets |
+| `Slipstream --pieces-test` | Things out in the open breaking on Austin (`Game/GamePieces.swift`): how many pieces and props on their own there are and why things were left whole, every building still numbered within the network's 16 bits, none of them in a building; every container on the ground a 40 ft high cube standing open with loot in it, the 29 boxcars 50 ft cars with loot in each; a rocket breaking a stack of crates and what was on it going with it, its collision gone and its bits lying about; a container taking two or three, a jersey barrier one or two, a boxcar three or four (the cars either side standing, its loot on the ground after) and a soldier walking up the steps into one; whoever stood on a container dropping unhurt; a mech walking through a ring of cover smashing what it walks into, and going through a boxcar as if it weren't there (nothing of it holding the mech up or stopping it); another Mac told of each break, and someone joining part way, ending up with the same world, and a new match putting it all back |
 | `Slipstream --float-test` | Nothing of a building left in the air on Austin and Hill Country (`App/FloatTest.swift`): every box, beam, prop, facade piece, trim block, pane, streak of weathering, zipline and landmark shape taken as the game leaves it with every building down to its foundation, with a third of each building's parts broken and all they held up, and with the ground floor's walls of every building three storeys or more broken; whatever then touches nothing standing on the ground, through what it touches (a loose thing only through what it stood on), that didn't with the city whole, is listed by what it is, with what it touches and how the game gave it what it goes with |
 | `Slipstream --collapse-shots <dir>` | A building brought down on Austin, filmed with the game's own sound (`<dir>/collapse.mp4`, written with AVFoundation): rockets into its ground floor, the groan, all of it above coming down in a roar of dust, the heap; stills from it, the heap close up and from afar, and a stretch of wall on another building brought down alone; then the tallest tower in view (`<dir>/tower.mp4`): its windows close up, rockets into its foot, all of it coming down, and its heap from the street, from above and from afar |
+| `Slipstream --pieces-shots <dir>` | Things out in the open breaking on Austin, filmed with their sound (`<dir>/pieces.mp4`): a ring of cover in the open, a rocket into a stack of crates, two into a container, then an ANVIL walking through what is left, with a still every fifth of a second as each goes (`NN_strip_*.png`); the ring after and close up; a container standing open with its loot; the boxcars on the East Austin siding from beside them, in at a door and inside, and one after rockets |
 | `Slipstream --overpass-shots <dir>` | A stretch of I-35's overpass on Austin brought down, filmed with its sound (`<dir>/overpass.mp4`): rockets into the two columns under its upper deck at a row, the deck coming down onto the lower one and both to the ground in big slabs, the cars parked on them crushed on the rubble; a still every fifth of a second as it goes (`NN_overpass_strip_*.png`), and the rubble from beside it, from under the deck still standing, close up, from above and from afar |
 | `Slipstream --anvil-shots <dir>` | The ANVIL dropping, beside the first mech, from all sides, walking and running (with frame strips), its plasma, rockets and punch, and a wall melted through |
 | `Slipstream --sylvara-shots <dir>` | SYLVARA at a station, beside the first mech, from all sides and close, the pilot's view and scope (and both under fire), walking (a frame strip), lifting off and flying, its laser on someone from the side, the cockpit and their own eyes, and the shot landing |

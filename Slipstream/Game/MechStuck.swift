@@ -40,7 +40,7 @@ extension Game {
         var best: float3?
         world.eachSolidIndex(x0: box.min.x, x1: box.max.x, z0: box.min.z, z1: box.max.z) { i in
             let s = world.solids[i]
-            guard world.solidTags[i] != SolidTag.tree, world.solidTags[i] != SolidTag.rubble, s.overlaps(box),
+            guard world.solidTags[i] != SolidTag.tree, world.solidTags[i] != SolidTag.rubble, world.solidTags[i] != SolidTag.piece, s.overlaps(box),
                   Swift.max(s.max.x - s.min.x, s.max.z - s.min.z) >= Mech.trample else { return }
             // Just clear of it, each of the four ways.
             let ways = [float3(s.min.x - r - 0.03 - p.x, 0, 0), float3(s.max.x + r + 0.03 - p.x, 0, 0),

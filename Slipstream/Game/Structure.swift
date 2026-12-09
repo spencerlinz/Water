@@ -23,6 +23,8 @@ enum PartKind: UInt8 {
     case column
     /// A span of a bridge's deck, from one row of its columns to the next.
     case deck
+    /// Something out in the open on its own: a stack of crates, a barrier, a container, a bench (`StructurePieces.swift`).
+    case piece
 
     var isWall: Bool { self == .pier || self == .spandrel || self == .divider }
     var name: String {
@@ -38,6 +40,7 @@ enum PartKind: UInt8 {
         case .block: return "tower section"
         case .column: return "column"
         case .deck: return "deck span"
+        case .piece: return "piece"
         }
     }
 }
@@ -87,6 +90,9 @@ struct StructureBuilding {
     /// foundation where it comes down to the ground. Nobody goes in it, so it is no building to be in (`building(at:)`);
     /// `base` is the lowest ground under it, and what of it comes down lands on the ground.
     var bridge = false
+    /// Something out in the open (`StructurePieces.swift`): its foundation is the ground, and its one part all of it.
+    /// Nobody is in it, so it is no building to be in either; it breaks where it stands, and leaves no heap.
+    var piece = false
 
     var foundation: UInt32 { parts.lowerBound }
     var center: float3 { float3((x0 + x1) * 0.5, base, (z0 + z1) * 0.5) }
@@ -108,6 +114,12 @@ struct StructureRecorder {
     /// drawn as if it were still the one box (`CityMesher`).
     var frames: [AABB] = []
     var partFrame: [UInt32: Int32] = [:]
+    /// What the map puts up as a fixture, left whole: never a piece (`CityBuilder.fixture`).
+    var keep: [AABB] = []
+    /// The props that go with each piece, by its part's id; and those that are one by themselves, with their bounds and
+    /// what they are made of (`addPieces`).
+    var pieceRiders: [UInt32: [Int32]] = [:]
+    var pieceProps: [UInt32: (bounds: AABB, mat: CityMat)] = [:]
 
     mutating func add(_ p: PartInfo) -> UInt32 {
         parts.append(p)
@@ -115,12 +127,13 @@ struct StructureRecorder {
     }
 
     mutating func beginBuilding(x0: Float, x1: Float, z0: Float, z1: Float, base: Float, fh: Float, storeys: Int, alongX: Bool, wallMat: CityMat,
-                                tower: Bool = false, bridge: Bool = false) -> Int32 {
+                                tower: Bool = false, bridge: Bool = false, piece: Bool = false) -> Int32 {
         let next = UInt32(parts.count + 1)
         var b = StructureBuilding(x0: x0, x1: x1, z0: z0, z1: z1, base: base, fh: fh, storeys: storeys, alongX: alongX, wallMat: wallMat,
                                   parts: next..<next)
         b.tower = tower
         b.bridge = bridge
+        b.piece = piece
         buildings.append(b)
         return Int32(buildings.count - 1)
     }
@@ -218,7 +231,10 @@ final class CityStructure {
 
     /// After `CityModel.finalize`: each part's bounds, and what rides on what. The decorators' boxes are marked as
     /// riders of the floor they stand on here.
-    init(city: CityModel, recorder: StructureRecorder) {
+    init(city: CityModel, recorder built: StructureRecorder) {
+        // What is out in the open, each a piece of its own.
+        var recorder = built
+        recorder.addPieces(city)
         parts = recorder.parts
         buildings = recorder.buildings
         frames = recorder.frames
@@ -250,6 +266,22 @@ final class CityStructure {
                 material[k] = b.mat
             }
         }
+        // A prop that is a piece by itself: round it, and about half of that is what it is made of.
+        for (id, q) in recorder.pieceProps {
+            let k = Int(id) - 1
+            bounds[k] = q.bounds
+            let s = q.bounds.max - q.bounds.min
+            volume[k] = s.x * s.y * s.z * 0.5
+            material[k] = q.mat
+        }
+        // A piece is much of it air: a container's walls round its hold, a crate's boards, though its stand-in for
+        // collision may be one block. What it weighs is what it is made of: no more than so much of what is round it.
+        for k in parts.indices where parts[k].kind == .piece {
+            let r = bounds[k]
+            guard r.min.x <= r.max.x else { continue }
+            let s = r.max - r.min
+            volume[k] = Swift.min(volume[k], s.x * s.y * s.z * CityStructure.pieceSolidity(material[k]))
+        }
         for i in buildings.indices {
             var bb = empty
             for id in buildings[i].parts {
@@ -272,6 +304,18 @@ final class CityStructure {
             }
         }
         assignRiders(city)
+        for (id, list) in recorder.pieceRiders { riderProps[id, default: []].append(contentsOf: list) }
+    }
+
+    /// How much of a piece out in the open is what it is made of, by what that is: a crate's boards and the gaps
+    /// between, a container's or a wagon's steel round its hold, a barrier's concrete all the way through.
+    static func pieceSolidity(_ m: CityMat) -> Float {
+        switch m {
+        case .steel, .metal, .iron, .wagon, .white: return 0.08
+        case .wood, .linen, .roof: return 0.45
+        case .concrete, .brick, .sootbrick, .cinder, .ashlar, .dressed, .sandstone, .flagstone, .rock, .pavers, .sidewalk: return 0.85
+        default: return 0.5
+        }
     }
 
     /// The face a tower's section was cut from: what its windows are drawn against.
@@ -286,7 +330,7 @@ final class CityStructure {
         let cell = CityStructure.gridCell
         for i in grid[SIMD2(Int32((p.x / cell).rounded(.down)), Int32((p.z / cell).rounded(.down)))] ?? [] {
             let b = buildings[Int(i)]
-            if !b.bridge && p.x >= b.x0 - margin && p.x <= b.x1 + margin && p.z >= b.z0 - margin && p.z <= b.z1 + margin
+            if !b.bridge && !b.piece && p.x >= b.x0 - margin && p.x <= b.x1 + margin && p.z >= b.z0 - margin && p.z <= b.z1 + margin
                 && p.y >= b.base - 0.6 && p.y <= b.bounds.max.y + 0.5 { return i }
         }
         return nil
@@ -695,14 +739,19 @@ final class CityStructure {
         }
         spread(5)
         // Left: what goes with nothing that holds it. The part it touches, or the one it was given, from those that
-        // stand on no loose thing up (and what stands on them, with them), then any others.
+        // stand on no loose thing up (and what stands on them, with them), then any others. (Not a piece out in the
+        // open it only touches: it isn't fixed to that, `StructurePieces.swift`.)
+        func fallback(_ k: Int) -> UInt32 {
+            let p = byPart[k]
+            return p != 0 && !buildings[Int(parts[Int(PartID.id(p)) - 1].building)].piece ? p : loose[k].part
+        }
         for (n, k) in waiting.enumerated() where anchor[k] == 0 && under[n].isEmpty {
-            anchor[k] = byPart[k] != 0 ? byPart[k] : loose[k].part
+            anchor[k] = fallback(k)
             if anchor[k] != 0 { why[k] |= 6 }
         }
         spread(7)
         for k in waiting where anchor[k] == 0 {
-            anchor[k] = byPart[k] != 0 ? byPart[k] : loose[k].part
+            anchor[k] = fallback(k)
             if anchor[k] != 0 { why[k] |= 6 }
         }
         spread(7)
@@ -743,7 +792,7 @@ final class CityStructure {
         var out: [Int32] = []
         for i in grid[SIMD2(Int32((p.x / cell).rounded(.down)), Int32((p.z / cell).rounded(.down)))] ?? [] {
             let b = buildings[Int(i)]
-            if p.x >= b.x0 - margin && p.x <= b.x1 + margin && p.z >= b.z0 - margin && p.z <= b.z1 + margin
+            if !b.piece && p.x >= b.x0 - margin && p.x <= b.x1 + margin && p.z >= b.z0 - margin && p.z <= b.z1 + margin
                 && p.y >= b.base - 0.6 && p.y <= b.bounds.max.y + above { out.append(i) }
         }
         return out
@@ -761,6 +810,7 @@ final class CityStructure {
         var byBridge = false
         for i in grid[SIMD2(Int32((c.x / cell).rounded(.down)), Int32((c.z / cell).rounded(.down)))] ?? [] {
             let bd = buildings[Int(i)]
+            if bd.piece { continue }
             if bd.bridge {
                 let r = bd.bounds
                 if c.x >= r.min.x - 3, c.x <= r.max.x + 3, c.z >= r.min.z - 3, c.z <= r.max.z + 3, b.min.y >= bd.base - 8, b.min.y <= r.max.y + 10 {
@@ -1074,8 +1124,8 @@ struct SupportGraph {
                 if !below.isEmpty { ways[k].append([below]) }
                 if !x0.isEmpty && !x1.isEmpty { ways[k].append([x0, x1]) }
                 if !z0.isEmpty && !z1.isEmpty { ways[k].append([z0, z1]) }
-            case .column:
-                // A bridge's column stands on the ground.
+            case .column, .piece:
+                // A bridge's column stands on the ground, and a piece out in the open.
                 grounded[k] = true
             case .deck:
                 // A span of a bridge's deck rests at each end on the columns there (either will do), or on the ground

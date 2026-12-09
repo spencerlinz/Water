@@ -844,6 +844,16 @@ final class CityModel {
         print(String(format: "collision: %d boxes drawn close up and not marked solid: %d decals, %d within reach of collision, %d boxes of collision added, in %.2f s",
                      rest.count, decals, rest.count - decals - settled.filter { if case .solid = $0 { return true } else { return false } }.count, added,
                      Date().timeIntervalSince(t0)))
+        // The pieces out in the open, and the props on them or that are one, which a mech goes through
+        // (`SolidTag.piece`).
+        if let s = structure {
+            for b in s.buildings where b.piece {
+                for id in b.parts {
+                    for i in partSolids[id] ?? [] { world.retag(Int(i), SolidTag.piece) }
+                    for p in s.riderProps[id] ?? [] { for i in propSolids[p] ?? 0..<0 { world.retag(Int(i), SolidTag.piece) } }
+                }
+            }
+        }
     }
 }
 

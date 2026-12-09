@@ -155,7 +155,11 @@ final class NetHost {
             : Swift.min(MatchSettings.royaleOnlineMax, Swift.max(humans.count + game.settings.royaleBots, humans.count))
         // Zombie mode: one squad, everyone here in it and bots for the rest (`Zombies.swift`).
         let zombieSquad = Swift.min(MatchSettings.zombieSquadMax, Swift.max(game.settings.zombieSquad, humans.count))
+        // Mech Killstreak: the squads chosen, everyone here in them and bots for the rest (`MechKillstreak.swift`).
+        let killstreakPlayers = Swift.min(MatchSettings.royaleOnlineMax,
+                                          Swift.max(game.settings.killstreakSquads * game.settings.royaleSquadSize, humans.count))
         let assignment = game.zombieMode ? game.setupRoyaleOnline(humans: humans, players: zombieSquad, size: zombieSquad, skill: skill)
+            : game.killstreakMode ? game.setupRoyaleOnline(humans: humans, players: killstreakPlayers, size: game.settings.royaleSquadSize, skill: skill)
             : game.map.royale != nil ? game.setupRoyaleOnline(humans: humans, players: royalePlayers, size: game.settings.royaleSquadSize, skill: skill) : game.setupTeams(humans: humans)
         for (peer, soldier) in assignment { clients[peer]?.soldier = soldier }
         game.role = .host
@@ -636,7 +640,9 @@ final class NetHost {
             l.underdog = game.settings.underdogBonus
             l.lastResult = lastResult
             l.lastWinner = lastWinner
-            l.botsAttackers = UInt8(clamping: game.settings.map.isRoyale ? game.settings.royaleBots : game.settings.bots[0].count)
+            // (In Mech Killstreak, how many squads.)
+            l.botsAttackers = UInt8(clamping: game.killstreakMode ? game.settings.killstreakSquads
+                : game.settings.map.isRoyale ? game.settings.royaleBots : game.settings.bots[0].count)
             l.botsDefenders = UInt8(game.settings.bots[1].count)
             l.squadSize = UInt8(clamping: game.zombieMode ? game.settings.zombieSquad : game.settings.royaleSquadSize)
             l.gameMaster = gameMaster

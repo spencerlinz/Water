@@ -18,7 +18,8 @@ extension Game {
             v.health = 100
             return
         }
-        guard mode == .royale, v.alive, !v.kit.downed, role != .client, !v.npc,
+        // (Never in Mech Killstreak, where everyone is in a mech and comes back.)
+        guard mode == .royale, royale?.killstreak == nil, v.alive, !v.kit.downed, role != .client, !v.npc,
               soldiers.contains(where: { $0 !== v && $0.squad == v.squad && $0.alive && !$0.kit.downed && !$0.kit.aboard }) else {
             kill(v, by: s, weapon: weapon, headshot: headshot, reward: reward)
             return

@@ -51,6 +51,9 @@ extension HUD {
         if let z = r.zombies {
             // Zombie mode's wave (`HUDZombies.swift`).
             (stageText, stageColor) = zombieStageText(z)
+        } else if let k = r.killstreak {
+            // Mech Killstreak's streak (`HUDKillstreak.swift`).
+            (stageText, stageColor) = killstreakStageText(k, p)
         } else if let hx = r.hexes {
             // Mech Royale's clock (`HUDHex.swift`).
             (stageText, stageColor) = hexStageText(hx)
@@ -64,7 +67,7 @@ extension HUD {
         let alive = game.soldiers.filter { $0.alive && !$0.npc }.count
         ui.rect(W * 0.5 - 230, 14, 460, 58, dim)
         ui.text(stageText, W * 0.5, 20, size: 22, color: stageColor, align: .center)
-        let standing = r.zombies.map { zombieStanding($0, p) }
+        let standing = r.zombies.map { zombieStanding($0, p) } ?? r.killstreak.map { killstreakStanding($0, p) }
             ?? (r.solo ? "ALIVE \(alive)    KILLS \(p.kills)" : "SQUADS \(r.squadsLeft)    ALIVE \(alive)    KILLS \(p.kills)")
         ui.text(standing, W * 0.5, 47, size: 16, color: float4(1, 1, 1, 0.75), align: .center)
 
@@ -76,6 +79,7 @@ extension HUD {
         }
         if let hx = r.hexes { drawHexPrompt(ui, hx, p) }
         if let z = r.zombies { drawZombiePrompt(ui, z, p) }
+        if let k = r.killstreak { drawKillstreakPrompt(ui, k, p) }
 
         // Someone in the squad bought back.
         if var n = game.royaleNotice {
@@ -152,8 +156,10 @@ extension HUD {
         // A pilot has the marks round the crosshair instead (`drawMechHits`).
         if let from = p.lastHitFrom, p.hurtFlash > 0.02, p.alive, game.mech(piloting: p) == nil { drawDamageArrow(ui, from: from, yaw: cameraYaw) }
         // At the end of a zombie night the night itself stays behind the results, not the map.
-        if showMap || p.kit.aboard || (r.phase == .ended && r.zombies == nil) { drawFullMap(ui, r, p, small: p.kit.aboard && !showMap) }
-        if game.matchOver { if let z = r.zombies { drawZombieResults(ui, z, p) } else { drawResults(ui, r, p) } }
+        if showMap || p.kit.aboard || (r.phase == .ended && r.zombies == nil && r.killstreak == nil) { drawFullMap(ui, r, p, small: p.kit.aboard && !showMap) }
+        if game.matchOver {
+            if let z = r.zombies { drawZombieResults(ui, z, p) } else if let k = r.killstreak { drawKillstreakResults(ui, k, p) } else { drawResults(ui, r, p) }
+        }
         drawGameChat(ui, dt: dt)
         drawVoice(ui)
     }
@@ -196,7 +202,7 @@ extension HUD {
             if let n = nearest, n.pos == st.pos, far < 90 {
                 let label = v.project(st.pos + float3(0, 3.4, 0))
                 if label.front {
-                    ui.text(inside ? "YOUR MECH CAN BE UPGRADED HERE" : "PARK YOUR MECH IN THE RING TO UPGRADE", label.pos.x, label.pos.y,
+                    ui.text(inside ? "\(inputName(.inventory))  SHOP FROM YOUR MECH" : "PARK YOUR MECH IN THE RING TO UPGRADE", label.pos.x, label.pos.y,
                             size: 14, color: col, align: .center)
                 }
             }
@@ -561,6 +567,8 @@ extension HUD {
     /// Use rides on Reload's input (Apex's way). In a mech, then, holding it climbs out (drop's hold, there being
     /// nothing to drop), and the sword is on the knife's quick strike.
     private var climbOutKey: String { inputName(.drop) }
+    /// The climb-out hint in a mech's line of keys, with its gap before it; none in Mech Killstreak, where nobody gets out.
+    private var climbOut: String { game.royale?.killstreak != nil ? "" : "    \(climbOutKey) CLIMB OUT" }
     private var swordKey: String { inputName(.melee) }
 
     /// Beside a mech that is theirs to take: how to get in. Or theirs on its way down.
@@ -632,7 +640,7 @@ extension HUD {
                 ui.text("\(left) / \(right) ROLL    \(hover)    \(inputName(.crouch)) DIVE",
                         W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
             } else {
-                ui.text("\(inputName(.jump)) LIFT OFF, HOLD TO CLIMB    \(inputName(.crouch)) DIVE    \(inputName(.sprint)) RUN    \(climbOutKey) CLIMB OUT (ON THE GROUND)",
+                ui.text("\(inputName(.jump)) LIFT OFF, HOLD TO CLIMB    \(inputName(.crouch)) DIVE    \(inputName(.sprint)) RUN\(climbOut)\(game.royale?.killstreak != nil ? "" : " (ON THE GROUND)")",
                         W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
             }
             drawSylvaraCharge(ui, m)
@@ -660,7 +668,7 @@ extension HUD {
             ui.rect(sx, y + 68, (slotW - 14) * still, 6, float4(0.6, 0.75, 1, st.cloak > 0 ? 1 : 0.5))
             let scoped = game.player?.scoped == true
             ui.text("\(inputName(.crouch)) CRAWL / CLIMB    \(inputName(.sprint)) + \(inputName(.crouch)) SLIDE    \(inputName(.reload)) RELOAD    "
-                    + "\(inputName(.scope)) \(scoped ? "AIMED: TIGHTER" : "AIM DOWN SIGHTS")    HOLD STILL TO CLOAK    \(climbOutKey) CLIMB OUT",
+                    + "\(inputName(.scope)) \(scoped ? "AIMED: TIGHTER" : "AIM DOWN SIGHTS")    HOLD STILL TO CLOAK\(climbOut)",
                     W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
             drawPhasmReticle(ui, m)
             if m.embarkT < 1 {
@@ -686,7 +694,7 @@ extension HUD {
             let bubble = m.bubbleT > 0 ? String(format: "BUBBLE  %.0f", m.bubbleT.rounded(.up))
                 : m.bubbleCool > 0 ? String(format: "BUBBLE  -  %.0f", m.bubbleCool.rounded(.up)) : "BUBBLE"
             slot(3, .bubble, inputName(.grenade), bubble, m.bubbleT > 0 ? m.bubbleT / Mech.bubbleTime : 1 - m.bubbleCool / Mech.bubbleCooldown, false)
-            ui.text("\(inputName(.fire)) AGAIN TO CALL THE SPEAR BACK    \(inputName(.sprint)) RUN    \(climbOutKey) CLIMB OUT", W * 0.5, y - 20, size: 13,
+            ui.text("\(inputName(.fire)) AGAIN TO CALL THE SPEAR BACK    \(inputName(.sprint)) RUN\(climbOut)", W * 0.5, y - 20, size: 13,
                     color: float4(1, 1, 1, 0.5), align: .center)
             if m.embarkT < 1 {
                 ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
@@ -700,14 +708,14 @@ extension HUD {
             slot(1, .cannon, inputName(.fire), venting ? "VENTING" : "PLASMA", venting ? 1 - m.venting / Mech.ventTime : 1 - m.heat, venting || m.heat > 0.8)
             slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / Mech.anvilRocketReload, false)
             slot(3, .sword, swordKey, "PUNCH", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.swingCooldown, false)
-            ui.text("\(inputName(.sprint)) RUN    \(inputName(.reload)) VENT    \(climbOutKey) CLIMB OUT    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13,
+            ui.text("\(inputName(.sprint)) RUN    \(inputName(.reload)) VENT\(climbOut)    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13,
                     color: float4(1, 1, 1, 0.5), align: .center)
             drawAnvilGauges(ui, m)
         } else {
             slot(1, .cannon, inputName(.fire), "CANNON", m.overheated ? m.heat : 1 - m.heat, m.overheated)
             slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / Mech.rocketReload, false)
             slot(3, .sword, swordKey, "SWORD", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.swingCooldown, false)
-            ui.text("\(inputName(.sprint)) RUN    \(climbOutKey) CLIMB OUT    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
+            ui.text("\(inputName(.sprint)) RUN\(climbOut)    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
         }
         if m.embarkT < 1 {
             ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)

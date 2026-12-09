@@ -113,6 +113,8 @@ extension Game {
     /// Someone has been bought back: they, and their squad, are told. On every Mac (the host, and a client from the
     /// `respawn` event), so `buyer` is known only on the host.
     func royaleBackIn(_ v: Soldier, by buyer: Soldier?) {
+        // Mech Killstreak brings the fallen back itself, and says so (`MechKillstreak.swift`).
+        if royale?.killstreak != nil { killstreakBackIn(v); return }
         // Zombie mode brings the fallen back itself, and says so (`Zombies.swift`).
         guard let me = player, v.squad == me.squad, royale?.zombies == nil else { return }
         if v === me {

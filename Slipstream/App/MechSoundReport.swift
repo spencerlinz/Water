@@ -490,8 +490,7 @@ enum MechSoundReport {
         /// The pilot's camera, as the presenter places it (`Presenter`: pulled in where something is in the way).
         func pilotEar(_ m: Mech, _ s: Soldier) -> (float3, float3) {
             let v = Mech.view(of: m, yaw: s.yaw, pitch: s.pitch)
-            var back = length(v.eye - v.pivot)
-            if let h = world.raycast(origin: v.pivot, dir: -v.forward, maxT: back + 0.3) { back = Swift.max(h.t - 0.3, 1.5) }
+            let back = game.mechEyeBack(pivot: v.pivot, forward: v.forward, back: length(v.eye - v.pivot))
             return (v.pivot - v.forward * back, v.forward)
         }
         /// A spot on the ground beside the street, `side` metres across from `along` metres down it, ears up, facing the

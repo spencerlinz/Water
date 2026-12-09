@@ -318,6 +318,7 @@ extension Game {
                 }
                 if m.dashT > 0 { m.dashT = Swift.max(0, m.dashT - dt) }
             }
+            fitView(m, dt: dt)
             noteLanding(m, dt: dt)
             turnFeet(m, dt: dt)
             mechStates(m, dt: dt)

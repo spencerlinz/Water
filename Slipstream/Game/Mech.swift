@@ -320,6 +320,9 @@ final class Mech {
     /// On a client, for everyone else's: its stride as the host last had it (`applyMechNet`).
     var netStride: Float?
     var visualOffset = float3.zero
+    /// How much of the reach out from its hull to the shoulder its pilot's view turns about there is room for, 0 to 1
+    /// (`Game.fitView`): less with a wall at that shoulder or a ceiling over it.
+    var viewRoom: Float = 1
     // The ANVIL's (`MechAnvil.swift`): which fist fires next (0 right, 1 left) and until it may; seconds of venting the
     // plasma cannons' heat still to go; which fist the punch is thrown with; and for drawing, how far each fist has
     // just kicked back from a shot (1 just fired, easing to 0).
@@ -737,6 +740,15 @@ final class Mech {
             : isAnvil ? podTube(p, 0, 4) : isSylvara ? p.armR.transformPoint(Mech.sylvaraMuzzle) : p.armL.transformPoint(Mech.rocketMuzzle)
     }
 
+    /// Whether a point is inside its shape (`shapes`), or within `margin` of it.
+    func holds(_ q: float3, _ p: Pose, margin: Float = 0) -> Bool {
+        shapes(p).contains { c in
+            let ab = c.b - c.a
+            let t = saturate(dot(q - c.a, ab) / Swift.max(dot(ab, ab), 1e-6))
+            return length(q - (c.a + ab * t)) < c.r + margin
+        }
+    }
+
     /// Its shape for bullets: capsules round the hull, the arms and each leg, as posed.
     func shapes(_ p: Pose) -> [(a: float3, b: float3, r: Float)] {
         if isAnvil { return anvilShapes(p) }
@@ -768,19 +780,43 @@ final class Mech {
     }
 
     /// What the middle of a pilot's view turns about: over the hull's right shoulder (the ANVIL's, over its dome,
-    /// between its rocket boxes).
+    /// between its rocket boxes), reached out to from the middle of the hull as far as there is room (`viewRoom`), so it
+    /// is never inside a wall or a ceiling.
     static func viewPivot(of m: Mech, yaw: Float) -> float3 {
+        viewRoot(of: m) + viewReach(of: m, yaw: yaw) * m.viewRoom
+    }
+
+    /// The middle of the hull, where a pilot's view reaches out to its shoulder from (`viewPivot`); PHASM's, off whatever
+    /// it holds.
+    static func viewRoot(of m: Mech) -> float3 {
         let sp = m.spec
         if m.isPhasm {
-            // Over the body, low or standing, off whatever it holds; the view itself stays level.
-            let l = m.phasm.low
-            let k = l * l * (3 - 2 * l)
-            let n = m.phasm.shownNormal
-            let up = (sp.hipHeight + sp.waist + sp.viewUp) * (1 - k)
-            return m.shownPos + float3(0, up, 0) + n * (4.2 * k) + float3(0, 1.6 * k, 0) + float3(cos(yaw), 0, -sin(yaw)) * sp.viewSide
+            let k = phasmLowK(m)
+            return m.shownPos + float3(0, (sp.hipHeight + sp.waist) * (1 - k), 0) + m.phasm.shownNormal * (0.6 * k)
         }
-        return m.shownPos + float3(0, sp.hipHeight + sp.waist + sp.viewUp, 0) + float3(cos(yaw), 0, -sin(yaw)) * sp.viewSide
+        return m.shownPos + float3(0, sp.hipHeight + sp.waist, 0)
     }
+
+    /// From the middle of the hull out to the shoulder a pilot's view turns about, at `yaw`, with nothing in the way:
+    /// up and to the right; PHASM's, low or standing, out from whatever it holds (the view itself stays level).
+    static func viewReach(of m: Mech, yaw: Float) -> float3 {
+        let sp = m.spec
+        let side = float3(cos(yaw), 0, -sin(yaw)) * sp.viewSide
+        if m.isPhasm {
+            let k = phasmLowK(m)
+            return float3(0, sp.viewUp * (1 - k) + 1.6 * k, 0) + m.phasm.shownNormal * (3.6 * k) + side
+        }
+        return float3(0, sp.viewUp, 0) + side
+    }
+
+    /// How far down on its limbs PHASM is drawn, eased: 0 standing, 1 low.
+    private static func phasmLowK(_ m: Mech) -> Float {
+        let l = m.phasm.low
+        return l * l * (3 - 2 * l)
+    }
+
+    /// How far a pilot's view keeps from anything drawn, metres: its shoulder, and its eye pulled in from behind.
+    static let viewClearance: Float = 0.3
 
     /// The yaw and pitch that put the middle of a pilot's view, and so its guns, on a point. The view's pivot moves
     /// with the yaw, so a few turns settle it.
@@ -1016,6 +1052,7 @@ extension Game {
             m.hurtFlash = Swift.max(0, m.hurtFlash - dt * 3)
             // A step up eases away as it is drawn (a client eases its own mech's in `clientStepMechs`).
             m.visualOffset *= exp(-dt * 12)
+            fitView(m, dt: dt)
             noteLanding(m, dt: dt)
             turnFeet(m, dt: dt)
             if mechStates(m, dt: dt) { continue }
@@ -1464,6 +1501,27 @@ extension Game {
     }
 
     // MARK: guns
+
+    /// How much of the reach out to its pilot's view's shoulder (`Mech.viewReach`) there is room for before something
+    /// drawn is in the way: a wall at that shoulder, a ceiling over it. It comes in at once as something comes nearer
+    /// and eases out again once it clears. Each step, on the host and on clients.
+    func fitView(_ m: Mech, dt: Float) {
+        let root = Mech.viewRoot(of: m)
+        let reach = Mech.viewReach(of: m, yaw: m.yaw)
+        let len = length(reach)
+        var room: Float = 1
+        if len > 0.01, let h = world.shotCast(origin: root, dir: reach / len, maxT: len + Mech.viewClearance) {
+            room = saturate((h.t - Mech.viewClearance) / len)
+        }
+        m.viewRoom = room < m.viewRoom ? room : m.viewRoom + (room - m.viewRoom) * Swift.min(1, dt * 5)
+    }
+
+    /// How far behind its shoulder (`pivot`) a pilot's eye can be, up to `back`, before something drawn is in the way:
+    /// pulled in as close as it needs, right up to the shoulder, never into a wall behind.
+    func mechEyeBack(pivot: float3, forward: float3, back: Float) -> Float {
+        guard let h = world.shotCast(origin: pivot, dir: -forward, maxT: back + Mech.viewClearance) else { return back }
+        return Swift.max(h.t - Mech.viewClearance, 0)
+    }
 
     /// Where a pilot is aiming: what the middle of their view meets.
     func mechAim(_ m: Mech) -> float3 {

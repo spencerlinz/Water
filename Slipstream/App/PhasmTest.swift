@@ -5,7 +5,8 @@ import simd
 /// agrees with the game's numbers; a station sells it whole for $13,000; it has 3,000 armour and is the fastest mech.
 /// Standing still three seconds it cloaks, and moving, firing, throwing, being hit or blinking brings it back (a hit
 /// keeps it from cloaking for two seconds more); cloaked, no rocket locks onto it and no bot sees it. Low on its limbs
-/// it climbs a building's wall and goes over the roof's edge onto the roof, and its pilot can't climb out on the wall.
+/// it climbs a building's wall and goes over the roof's edge onto the roof, and its pilot can't climb out on the wall;
+/// with its back or its right side to the wall, its pilot's view stays out of the building (a cleric's too).
 /// The pistol does 500 to a mech and kills someone on foot with the one shot (through a full shield with a squadmate
 /// still standing, in their cleric's bubble, in the anti-mech suit), four shots a second, six to the cylinder, and
 /// reloads in 2.8 s. A cluster grenade splits into six bomblets that go off and hurt what they land by, a wall included, and it
@@ -611,6 +612,47 @@ enum PhasmTest {
             check("Jump on the wall while the blink comes back kicks it off, 12 m/s", !m.phasm.attached && abs(kick - Mech.wallKick) < 1.5,
                   String(format: "%.1f m/s off it", kick))
             step(3)
+
+            // Its back to the wall, then its right side (the shoulder its view looks over): its pilot's view stays out of
+            // the building, the shoulder and the eye both in plain sight of the hull. As it was (the shoulder out where
+            // nothing was in the way, the eye pulled in no closer than 1.5 m by the collision), given beside it.
+            let shotsWait = Date()
+            while world.shots == nil && Date().timeIntervalSince(shotsWait) < 60 { Thread.sleep(forTimeInterval: 0.05) }
+            func viewOut(_ mech: Mech, _ yaw: Float) -> (ok: Bool, how: String) {
+                let at = c.wall + c.n * (mech.spec.radius + 0.25)
+                if mech === m {
+                    place(at, yaw: yaw)
+                    step(0.3, cmd { $0.yaw = yaw; $0.pitch = 0 })
+                } else {
+                    mech.pos = float3(at.x, game.mechGround(at + float3(0, 3, 0)), at.z)
+                    mech.yaw = yaw
+                    mech.legYaw = yaw
+                    step(0.3)
+                }
+                let root = Mech.viewRoot(of: mech)
+                let v = Mech.view(of: mech, yaw: mech.yaw, pitch: 0)
+                let eye = v.pivot - v.forward * game.mechEyeBack(pivot: v.pivot, forward: v.forward, back: mech.spec.viewBack)
+                let wasPivot = root + Mech.viewReach(of: mech, yaw: mech.yaw)
+                var wasBack = mech.spec.viewBack
+                if let h = world.raycast(origin: wasPivot, dir: -v.forward, maxT: wasBack + 0.3) { wasBack = Swift.max(h.t - 0.3, 1.5) }
+                let wasEye = wasPivot - v.forward * wasBack
+                let ok = world.lineOfSight(root, v.pivot) && world.lineOfSight(root, eye)
+                let was = world.lineOfSight(root, wasPivot) && world.lineOfSight(root, wasEye)
+                return (ok, String(format: "the shoulder %.0f%% of the way out, the eye %.1f m behind it (as it was: %@)", mech.viewRoom * 100,
+                                   length(eye - v.pivot), was ? "out too" : "inside the building"))
+            }
+            let rightToWall = atan2(c.n.z, -c.n.x)
+            let backTo = viewOut(m, c.yaw + .pi)
+            check("its back to a building, its pilot's view stays out of it", backTo.ok, backTo.how)
+            let sideTo = viewOut(m, rightToWall)
+            check("and its right side to it, the shoulder its view looks over", sideTo.ok, sideTo.how)
+            place(c.wall + c.n * 14, yaw: c.yaw)
+            let cleric = Mech(id: 203, owner: -1, squad: 98, at: c.wall + c.n * 6, yaw: rightToWall, kind: .cleric)
+            cleric.dropT = 0
+            game.mechs.append(cleric)
+            let bigBack = viewOut(cleric, c.yaw + .pi), bigSide = viewOut(cleric, rightToWall)
+            game.mechs.removeAll { $0 === cleric }
+            check("as does a cleric's, its back or its right side to it", bigBack.ok && bigSide.ok, "back: \(bigBack.how); side: \(bigSide.how)")
         } else {
             check("there is a tall building with open ground in front of it to climb", false, "")
         }

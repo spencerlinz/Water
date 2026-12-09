@@ -2164,9 +2164,12 @@ final class Presenter {
             // guns' kick. The eye only moves up and down and along the view, so turning back onto where the guns aim
             // is in pitch alone.
             let feel = mechFeel(m, dt: dt)
-            var back = length(v.eye - v.pivot) * (theirs ? 1 : Presenter.watchedMechPullBack) + feel.back
-            if let h = game.world.raycast(origin: v.pivot, dir: -v.forward, maxT: back + 0.3) { back = Swift.max(h.t - 0.3, 1.5) }
+            // Pulled in where something drawn is behind, as close as it needs: never inside a building.
+            let back = game.mechEyeBack(pivot: v.pivot, forward: v.forward,
+                                        back: length(v.eye - v.pivot) * (theirs ? 1 : Presenter.watchedMechPullBack) + feel.back)
             eye = v.pivot - v.forward * back + float3(0, feel.up, 0)
+            // Pulled right in (a wall behind it and one at its shoulder), inside its own hull: the hull isn't drawn.
+            if back < m.spec.radius * 3, !(m.isPhasm && m.phasm.ads > 0.01), m.holds(eye, game.pose(of: m), margin: 0.3) { hiddenMech = m.id }
             yaw = pilotYaw
             pitch = pilotPitch
             if abs(feel.up) > 1e-4 || abs(feel.back) > 1e-4 {

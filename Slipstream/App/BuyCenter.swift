@@ -502,7 +502,7 @@ final class BuyCenter {
             let how = "Any class, any time: it is yours the next time you come back. Kills earn \(Game.killPoints), taking an area \(Game.capturePoints): an advance upgrades your class. Kills and areas taken pay money for the gunsmith."
             ui.text(how, W * 0.5, H - 70, size: 14, color: float4(1, 1, 1, 0.6), align: .center)
         } else if game.killstreakMode {
-            ui.text("Every enemy mech wrecked pays $1000. What you buy for a mech comes back with you whenever you're in that kind again.",
+            ui.text("Every enemy mech your squad wrecks pays each of you $1000, and the one who wrecked it $1000 more, $100 more again for each since they last died. What you buy for a mech comes back with that kind.",
                     W * 0.5, H - 70, size: 14, color: float4(1, 1, 1, 0.6), align: .center)
         } else if game.mode == .royale {
             ui.text("Kills, knockdowns and squad wipes pay. The gunsmith works on the gun itself: dropped, the work goes with it.",

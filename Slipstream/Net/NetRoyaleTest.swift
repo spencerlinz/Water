@@ -126,6 +126,7 @@ enum NetRoyaleTest {
         // Towers brought down whole: one before the third player joins (sent it with the catch-up), one after (as it
         // comes down), and what it cost the host's upload in the 4 s after each.
         var towersFelled: [(b: Int32, at: Float, bytes: Int)] = []
+        var overpass: (b: Int32, at: Float)?
         var towerRates: [Double] = []
         // Against the host's upload in the 4 s before each (the second comes down with a third player in).
         var towerBefore: [Double] = []
@@ -236,6 +237,24 @@ enum NetRoyaleTest {
                         towerBefore.append(Double(host.server.sentBytes - ago.bytes) * 8 / 1000 / Double(hr.time - ago.t))
                     }
                     hostGame.bringDown(Int32(b), Array(foot.prefix(take)), by: -1)
+                }
+            }
+            if overpass == nil && hr.time > 147 && hr.phase == .live, let st = hostGame.map.city?.structure,
+               let bi = st.buildings.indices.first(where: { st.buildings[$0].bridge }) {
+                // The overpass: both columns of a row under its upper deck with nobody near, and that deck comes down on
+                // the lower one.
+                var byZ: [Int: [UInt32]] = [:]
+                for c in st.buildings[bi].parts where st.info(c).kind == .column && st.info(c).storey == 1 {
+                    let q = st.bounds(c)
+                    guard q.min.x <= q.max.x else { continue }
+                    byZ[Int(((q.min.z + q.max.z) * 0.5).rounded()), default: []].append(c)
+                }
+                if let z = byZ.keys.sorted().first(where: { z in
+                    byZ[z]!.count == 2 && z > -900 && z < 0
+                        && !hostGame.soldiers.contains { $0.alive && abs($0.pos.z - Float(z)) < 60 && abs($0.pos.x - 560) < 50 }
+                }) {
+                    overpass = (Int32(bi), hr.time)
+                    hostGame.bringDown(Int32(bi), byZ[z]!, by: -1)
                 }
             }
             if let t = towersFelled.last, towerRates.count < towersFelled.count, hr.time > t.at + 4 {
@@ -378,6 +397,17 @@ enum NetRoyaleTest {
                          t.at < (lateJoinedAt ?? .greatestFiniteMagnitude) ? "before" : "after", hostDamage.fallen[t.b]?.heap.vertices.count ?? 0,
                          k < towerRates.count ? towerRates[k] : -1)
               }.joined(separator: "; "))
+        if let o = overpass, let st = hostGame.map.city?.structure {
+            let spans = hostDamage.fallen[o.b]?.parts.filter { st.info($0).kind == .deck } ?? []
+            func same(_ d: CityDamage.State) -> Bool {
+                Set(d.fallen[o.b]?.parts ?? []) == Set(hostDamage.fallen[o.b]?.parts ?? []) && d.fallen[o.b]?.heap.vertices.count == hostDamage.fallen[o.b]?.heap.vertices.count
+            }
+            check("a stretch of the overpass the host brings down comes down for the client and the one who joined part way, with the same rubble",
+                  spans.count == 4 && same(clientDamage) && same(lateDamage),
+                  String(format: "%d spans of deck down at %.0f s, %d rubble vertices", spans.count, o.at, hostDamage.fallen[o.b]?.heap.vertices.count ?? 0))
+        } else {
+            check("a stretch of the overpass the host brings down comes down for the client and the one who joined part way", false, "never brought down")
+        }
         check("bringing down a tower costs the host no more upload than before it",
               towerRates.count == 2 && towerBefore.count == 2 && zip(towerRates, towerBefore).allSatisfy { $0 < $1 * 1.25 + 40 },
               zip(towerRates, towerBefore).map { String(format: "%.0f kbit/s in the 4 s after, %.0f in the 4 s before", $0, $1) }.joined(separator: "; "))

@@ -1440,7 +1440,8 @@ extension Game {
         var hit = false
         world.eachSolidIndex(x0: box.min.x, x1: box.max.x, z0: box.min.z, z1: box.max.z) { i in
             let s = world.solids[i]
-            guard !hit, world.solidTags[i] != SolidTag.tree, s.overlaps(box) else { return }
+            // Rubble it walks up onto (`mechGround`), never into.
+            guard !hit, world.solidTags[i] != SolidTag.tree, world.solidTags[i] != SolidTag.rubble, s.overlaps(box) else { return }
             if Swift.max(s.max.x - s.min.x, s.max.z - s.min.z) >= Mech.trample { hit = true }
         }
         return hit
@@ -1453,8 +1454,10 @@ extension Game {
         let top = p.y + Mech.step + 0.1
         world.eachSolidIndex(x0: p.x - r, x1: p.x + r, z0: p.z - r, z1: p.z + r) { i in
             let s = world.solids[i]
-            guard s.max.y <= top, s.max.y > y, p.x + r > s.min.x, p.x - r < s.max.x, p.z + r > s.min.z, p.z - r < s.max.z,
-                  Swift.max(s.max.x - s.min.x, s.max.z - s.min.z) >= Mech.trample, world.solidTags[i] != SolidTag.tree else { return }
+            // A heap of rubble, however small its pieces, it walks up onto, whatever height it is up to its own.
+            let rubble = world.solidTags[i] == SolidTag.rubble
+            guard s.max.y <= (rubble ? p.y + Mech.height : top), s.max.y > y, p.x + r > s.min.x, p.x - r < s.max.x, p.z + r > s.min.z, p.z - r < s.max.z,
+                  rubble || Swift.max(s.max.x - s.min.x, s.max.z - s.min.z) >= Mech.trample, world.solidTags[i] != SolidTag.tree else { return }
             y = s.max.y
         }
         return y

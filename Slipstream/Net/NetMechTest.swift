@@ -393,19 +393,26 @@ enum NetMechTest {
             hostGame.damageMech(other, other.health + 1, by: nil, at: other.pos + front * other.spec.radius + float3(0, other.spec.hipHeight, 0))
             var hostDown: [float3]?, joinerDown: [float3]?
             var collapsedThere = false
+            func state(_ m: Mech) -> String {
+                String(format: "at (%.2f, %.2f, %.2f) legs %.2f hull %.2f falls (%.2f, %.2f) t %.3f", m.pos.x, m.pos.y, m.pos.z, m.legYaw, m.yaw,
+                       m.states.fallDir.x, m.states.fallDir.y, m.states.wreckT)
+            }
+            var hostState = "", joinerState = ""
             for _ in 0..<Int(2 / dt) {
                 step()
-                if hostDown == nil, other.states.wreckT >= 1.15, hostGame.mechs.contains(where: { $0 === other }) { hostDown = body(hostGame, other) }
+                if hostDown == nil, other.states.wreckT >= 1.15, hostGame.mechs.contains(where: { $0 === other }) { hostDown = body(hostGame, other); hostState = state(other) }
                 if let c = seen(), c.states.wreckT >= 0 {
                     collapsedThere = true
-                    if joinerDown == nil && c.states.wreckT >= 1.15 { joinerDown = body(clientGame, c) }
+                    if joinerDown == nil && c.states.wreckT >= 1.15 { joinerDown = body(clientGame, c); joinerState = state(c) }
                 }
             }
             let apart = hostDown.flatMap { h in joinerDown.map { j in zip(h, j).map { length($0 - $1) }.max() ?? 99 } } ?? 99
             check("wrecked, it comes down on the joiner's Mac as on the host, and goes up on both",
                   collapsedThere && apart < 0.35 && !hostGame.mechs.contains { $0 === other } && seen() == nil,
                   String(format: "down %@ on the host, %@ on the joiner's Mac, %.2f m apart at most; gone on the host %@, there %@",
-                         "\(hostDown != nil)", "\(joinerDown != nil)", apart, "\(!hostGame.mechs.contains { $0 === other })", "\(seen() == nil)"))
+                         "\(hostDown != nil)", "\(joinerDown != nil)", apart, "\(!hostGame.mechs.contains { $0 === other })", "\(seen() == nil)")
+                    + (apart > 0.35 ? "; host " + hostState + ", joiner " + joinerState + "; apart by point: "
+                        + (hostDown.flatMap { h in joinerDown.map { j in zip(h, j).map { String(format: "%.2f", length($0 - $1)) }.joined(separator: " ") } } ?? "") : ""))
             hostGame.playerAutopilot = true
         }
 

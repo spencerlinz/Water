@@ -9,8 +9,13 @@ import simd
 /// from afar; then a stretch of wall on another building brought down alone, the rest of it left standing; then a
 /// tower downtown (`tower.mp4`): its windows close up, rockets into its foot, and all of it coming down into a heap
 /// that spreads across the streets round it, seen close and from afar.
+///
+/// With `overpass` (`--overpass-shots <dir>`) instead: a stretch of I-35's overpass (`overpass.mp4`), rockets into the
+/// columns under its upper deck, the deck coming down onto the lower one and both to the ground, with a still every
+/// fifth of a second as it goes (`NN_overpass_strip_*.png`, for a strip of frames), and its rubble from beside it, from
+/// under the deck still standing, from above and from afar.
 enum CollapseShots {
-    static func run(directory: String) {
+    static func run(directory: String, overpass only: Bool = false) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         let map = GameMap(id: .austin)
@@ -86,6 +91,151 @@ enum CollapseShots {
         let sees = { (a: float3, b: float3) in world.lineOfSight(a, b) && world.foliage.cover(a, b) < 0.1 }
         func center(_ bd: StructureBuilding) -> float3 { float3((bd.x0 + bd.x1) * 0.5, bd.base, (bd.z0 + bd.z1) * 0.5) }
 
+        let out = URL(fileURLWithPath: directory)
+        let audio = AudioSystem(offline: true)
+        var left: [Float] = [], rightCh: [Float] = []
+        let samples = Int((AudioSystem.sampleRate / Double(fps)).rounded())
+        /// One frame of a clip, and the sound that goes with it; then the game moves on by a frame.
+        func record(_ m: TrailerMovie, _ k: Int) {
+            _ = render()
+            m.append(renderer, frame: k)
+            audio.setListener(position: camera.eye, forward: viewForward(yaw: frame.yaw, pitch: frame.pitch), dt: 1 / Float(fps))
+            let sound = audio.renderStereo(seconds: 1 / Double(fps))
+            left += Array((sound.left + [Float](repeating: 0, count: samples)).prefix(samples))
+            rightCh += Array((sound.right + [Float](repeating: 0, count: samples)).prefix(samples))
+        }
+        /// The clip's frames and sound, as `name`.mp4.
+        func finishClip(_ m: TrailerMovie, _ url: URL, _ name: String, frames: Int, began: Double) {
+            m.finish()
+            let sfx = out.appendingPathComponent("sound.wav")
+            AudioSystemWAV.write(left: left, right: rightCh, rate: AudioSystem.sampleRate, float: true, to: sfx)
+            let clip = out.appendingPathComponent("\(name).mp4")
+            if TrailerMovie.mux(video: url, audio: sfx, to: clip) {
+                try? FileManager.default.removeItem(at: url)
+                print(String(format: "saved %@ (%d frames in %.0f s)", clip.path, frames, CACurrentMediaTime() - began))
+            } else {
+                print("couldn't put the sound with the clip: the video is \(url.path)")
+            }
+            left.removeAll()
+            rightCh.removeAll()
+        }
+
+        // MARK: the overpass
+
+        func overpass() {
+            guard let bi = s.buildings.indices.first(where: { s.buildings[$0].bridge }).map({ Int32($0) }) else {
+                print("no overpass")
+                return
+            }
+            let ob = s.buildings[Int(bi)]
+            func mid(_ id: UInt32) -> float3 {
+                let q = s.bounds(id)
+                return (q.min + q.max) * 0.5
+            }
+            var byZ: [Int: [UInt32]] = [:]
+            for c in ob.parts where s.info(c).kind == .column && s.info(c).storey == 1 && s.bounds(c).min.x <= s.bounds(c).max.x {
+                byZ[Int(mid(c).z.rounded()), default: []].append(c)
+            }
+            func carsBy(_ z: Float) -> Int {
+                ob.parts.filter { s.info($0).kind == .deck && abs(mid($0).z - z) < 45 }.reduce(0) { n, sp in
+                    n + (s.riderProps[sp] ?? []).filter { q in
+                        let name = city.propModels[Int(city.props[Int(q)].model)]
+                        return name == "covered_car" || CarIndex.isCar(name)
+                    }.count
+                }
+            }
+            // A row of the upper deck's columns over the lower deck, seen whole from off its east side: the one with the
+            // most cars parked by it.
+            // (From the east side or the west, whichever is clear; seen from a little up, on the ground or a roof.)
+            var pick: (z: Float, cols: [UInt32], eye: float3, side: Float)?
+            let rows = byZ.keys.filter { $0 < -150 && $0 > -800 && byZ[$0]!.count == 2 }.sorted { (carsBy(Float($0)), $0) > (carsBy(Float($1)), $1) }
+            var blocked: [String: Int] = [:]
+            for z in rows where pick == nil {
+                let zf = Float(z), low = city.heightAt(560, zf)
+                for side in [1, -1] as [Float] where pick == nil {
+                    let edge = 560 + side * 23.5
+                    for (dx, dz) in [(75, 45), (75, -45), (95, 60), (60, 35), (110, 30), (110, -30), (50, 50), (50, -50)] as [(Float, Float)] {
+                        let foot = float3(560 + side * dx, 0, zf + dz)
+                        let eye = float3(foot.x, world.groundHeight(at: float3(foot.x, 120, foot.z), radius: 0.3) + 6, foot.z)
+                        guard !world.overlaps(AABB(min: eye - 0.5, max: eye + 0.5)) else { blocked["eye in something", default: 0] += 1; continue }
+                        let marks = [float3(edge, 30, zf), float3(edge, 23, zf + 18), float3(edge, 33, zf - 18), float3(edge, low + 3, zf + 8)]
+                        guard let miss = marks.firstIndex(where: { !sees(eye, $0) }) else {
+                            pick = (zf, byZ[z]!, eye, side)
+                            break
+                        }
+                        blocked["mark \(miss) hidden", default: 0] += 1
+                    }
+                }
+            }
+            guard let o = pick else {
+                print("no stretch of the overpass in clear view: \(blocked.sorted { $0.key < $1.key })")
+                return
+            }
+            let ground = city.heightAt(560, o.z)
+            let at = float3(560 + o.side * 6, ground + (32.5 - ground) * 0.55, o.z)
+            print(String(format: "overpass: the row of columns at z %.0f, %d cars parked by it, ground %.1f m; seen from (%.0f, %.0f, %.0f)", o.z, carsBy(o.z),
+                         ground, o.eye.x, o.eye.y, o.eye.z))
+            me.pos = o.eye + float3(40 * o.side, 0, 0)
+            look(o.eye, at)
+            snap("overpass_before")
+            look(float3(560 + o.side * 14, ground + 1.7, o.z + 30), float3(560, ground + 14, o.z - 6))
+            snap("overpass_before_under")
+            look(o.eye, at)
+            guard let om = TrailerMovie(url: out.appendingPathComponent("overpass_video.mov"), width: W, height: H, fps: fps) else { return }
+            game.onSound = { e in if let e = Trailer.heard(e, hud: false) { audio.handle(e) } }
+            var stills: [Int: String] = [Int(0.8 * Float(fps)): "overpass_rockets_hit", Int(9 * Float(fps)): "overpass_settling"]
+            // The strip: a still every fifth of a second from the rockets to the dust.
+            for k in 0..<22 { stills[Int(0.6 * Float(fps)) + k * fps / 5] = String(format: "overpass_strip_%02d", k) }
+            let length = 11 * fps
+            let began = CACurrentMediaTime()
+            var fired = false, broken = false
+            for k in 0..<length {
+                let t = Float(k) / Float(fps)
+                if !fired && t >= 0.5 {
+                    fired = true
+                    for c in o.cols {
+                        let q = s.bounds(c)
+                        let side: Float = mid(c).x > 560 ? 1 : -1
+                        let hit = float3(side > 0 ? q.max.x + 0.2 : q.min.x - 0.2, q.min.y + (q.max.y - q.min.y) * 0.45, mid(c).z)
+                        game.projectiles.append(Projectile(kind: .mechRocket, pos: hit + float3(9 * side, 0, 0), vel: float3(-side * Mech.rocketSpeed, 0, 0),
+                                                           shooter: me.id, mech: -1, life: 3))
+                    }
+                }
+                if fired && !broken && t >= 0.65 {
+                    // What the rockets leave of the columns gives way.
+                    broken = true
+                    game.bringDown(bi, o.cols, by: -1)
+                }
+                record(om, k)
+                if let name = stills[k] { save(name) }
+                for _ in 0..<(60 / fps) {
+                    r.damage = 0
+                    game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: me.yaw, pitch: me.pitch))
+                }
+            }
+            finishClip(om, out.appendingPathComponent("overpass_video.mov"), "overpass", frames: length, began: began)
+            game.onSound = nil
+            let st = world.damage.current
+            let gone = st.fallen[bi]?.parts ?? []
+            let cars = gone.flatMap { s.riderProps[$0] ?? [] }.filter { st.wrecks[$0] != nil }.count
+            print("  \(gone.filter { s.info($0).kind == .deck }.count) spans and \(gone.filter { s.info($0).kind == .column }.count) columns down, "
+                  + "\(cars) cars on them lying on the rubble, \(st.wrecks.count) wrecks in all; \(game.collapse.debris.count) pieces still about")
+            play(3)
+            snap("overpass_after")
+            look(float3(560 + o.side * 6, ground + 1.7, o.z + 52), float3(560, ground + 2, o.z))
+            snap("overpass_heap_under_the_deck")
+            look(float3(548, ground + 2.2, o.z + 12), float3(570, ground + 0.5, o.z - 10))
+            snap("overpass_heap_close")
+            look(float3(560 + o.side * 50, ground + 55, o.z + 75), float3(560, ground, o.z))
+            snap("overpass_heap_above")
+            look(float3(560 + o.side * 160, ground + 70, o.z + 260), float3(560, ground + 15, o.z))
+            snap("overpass_far")
+        }
+        if only {
+            overpass()
+            return
+        }
+
         // MARK: a building to bring down, and where to see it from
 
         // The tallest first, seen from open ground off one side, a little to one end: its whole face and its roof.
@@ -135,40 +285,12 @@ enum CollapseShots {
 
         // MARK: the clip
 
-        let out = URL(fileURLWithPath: directory)
         let videoURL = out.appendingPathComponent("video.mov")
         guard let movie = TrailerMovie(url: videoURL, width: W, height: H, fps: fps) else {
             print("couldn't start the clip")
             return
         }
-        let audio = AudioSystem(offline: true)
         game.onSound = { e in if let e = Trailer.heard(e, hud: false) { audio.handle(e) } }
-        var left: [Float] = [], rightCh: [Float] = []
-        let samples = Int((AudioSystem.sampleRate / Double(fps)).rounded())
-        /// One frame of a clip, and the sound that goes with it; then the game moves on by a frame.
-        func record(_ m: TrailerMovie, _ k: Int) {
-            _ = render()
-            m.append(renderer, frame: k)
-            audio.setListener(position: camera.eye, forward: viewForward(yaw: frame.yaw, pitch: frame.pitch), dt: 1 / Float(fps))
-            let sound = audio.renderStereo(seconds: 1 / Double(fps))
-            left += Array((sound.left + [Float](repeating: 0, count: samples)).prefix(samples))
-            rightCh += Array((sound.right + [Float](repeating: 0, count: samples)).prefix(samples))
-        }
-        /// The clip's frames and sound, as `name`.mp4.
-        func finishClip(_ m: TrailerMovie, _ url: URL, _ name: String, frames: Int, began: Double) {
-            m.finish()
-            let sfx = out.appendingPathComponent("sound.wav")
-            AudioSystemWAV.write(left: left, right: rightCh, rate: AudioSystem.sampleRate, float: true, to: sfx)
-            let clip = out.appendingPathComponent("\(name).mp4")
-            if TrailerMovie.mux(video: url, audio: sfx, to: clip) {
-                try? FileManager.default.removeItem(at: url)
-                print(String(format: "saved %@ (%d frames in %.0f s)", clip.path, frames, CACurrentMediaTime() - began))
-            } else {
-                print("couldn't put the sound with the clip: the video is \(url.path)")
-            }
-            left.removeAll()
-            rightCh.removeAll()
-        }
         let walls = bd.parts.filter { s.info($0).kind.isWall && s.info($0).storey == 0 && s.bounds($0).min.x <= s.bounds($0).max.x }
         // Rockets from in front of the camera at the ground floor's piers along its face.
         let facing = bd.parts.filter { id in

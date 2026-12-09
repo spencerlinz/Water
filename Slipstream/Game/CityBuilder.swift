@@ -286,7 +286,8 @@ final class CityBuilder {
             for j in 0..<stairCount {
                 let y = base + Float(j) * fh
                 let lane = j % 2 == 0 ? laneA : laneB
-                structure.current = structure.add(part(.stair, storey: j))
+                // (Which way it climbs along the building: its foot and its head, `SupportGraph`.)
+                structure.current = structure.add(part(.stair, storey: j, side: j % 2 == 0 ? 5 : 6))
                 for k in 0..<steps {
                     let top = y + Float(k + 1) * rise
                     let (a0, a1) = j % 2 == 0 ? (aS + Float(k) * tread, aS + Float(k + 1) * tread) : (aE - Float(k + 1) * tread, aE - Float(k) * tread)

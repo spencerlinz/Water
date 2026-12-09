@@ -228,6 +228,56 @@ enum KillstreakTest {
                   "\(again?.features.rawValue ?? 0) of \(boughtFeatures.rawValue)")
         }
 
+        // GABRIEL's dome bought, then its pilot out and back in one: the dome comes back with them, ready to go up again.
+        // Another kind they never bought for comes with none of it; GABRIEL again, the dome is still theirs.
+        func comeBack(in kind: Mech.Kind) -> Mech? {
+            guard k.winner == nil, let them = foe(of: me.squad) else { return nil }
+            if let mine = game.mech(piloting: me) { game.wreckMech(mine, by: them) }
+            game.buy(Killstreak.pickCode + Killstreak.index(of: kind))
+            for s in people where s.squad == me.squad { if let m = game.mech(piloting: s) { game.wreckMech(m, by: them) } }
+            var t: Float = 0
+            while !me.alive && t < Killstreak.wipeRespawnTime + 1 {
+                game.update(dt: dt, playerCmd: nil)
+                t += dt
+            }
+            return game.mech(piloting: me)
+        }
+        if let st = r.stations.first, let g = comeBack(in: .cleric) {
+            check("GABRIEL, never bought for: no dome yet", g.kind == .cleric && !g.features.contains(.bubble))
+            let spot = float3(st.pos.x + 10, game.mechGround(float3(st.pos.x + 10, st.pos.y + 3, st.pos.z)), st.pos.z)
+            g.pos = spot
+            me.pos = spot
+            me.money = 20_000
+            check("GABRIEL's dome bought at a station", game.buy(RoyaleShopItem.clericBubble.rawValue) && g.features.contains(.bubble))
+            // Used before it goes down: cooling.
+            game.raiseBubble(g)
+            g.bubbleT = 0
+            g.bubbleCool = Mech.bubbleCooldown
+            if let again = comeBack(in: .cleric) {
+                check("its pilot out and back in a GABRIEL: the dome with it", again.kind == .cleric && again.features.contains(.bubble),
+                      "\(again.spec.name), features \(again.features.rawValue)")
+                check("ready to go up again", again.bubbleT <= 0 && again.bubbleCool <= 0, String(format: "cooling %.0f s", again.bubbleCool))
+                game.raiseBubble(again)
+                check("and up it goes", again.bubbleT > 0)
+            } else {
+                check("back in a GABRIEL", false)
+            }
+            if let other = comeBack(in: .anvil) {
+                let fresh = Mech(id: -1, owner: me.id, squad: me.squad, at: other.pos, yaw: 0, kind: .anvil).features
+                check("back in an ANVIL instead, never bought for: none of its upgrades, nor the dome",
+                      other.kind == .anvil && other.features == fresh, "features \(other.features.rawValue), new \(fresh.rawValue)")
+            } else {
+                check("back in an ANVIL", false)
+            }
+            if let back = comeBack(in: .cleric) {
+                check("GABRIEL again: the dome still theirs", back.kind == .cleric && back.features.contains(.bubble))
+            } else {
+                check("back in a GABRIEL again", false)
+            }
+        } else {
+            check("a station, and the player back in a GABRIEL", false)
+        }
+
         // The snapshot's part for it, there and back.
         game.creditKillstreak(wipedSquad)
         let net = game.killstreakNet(k)

@@ -1,8 +1,9 @@
 import Foundation
 import simd
 
-/// Mech Killstreak's screen (`MechKillstreak.swift`): the squad's streak and the leader's at the top, the opening's
-/// clock, the wait to come back in and the mech picker while it can be changed.
+/// Mech Killstreak's screen (`MechKillstreak.swift`): the squad's streak and the leader's at the top, every squad's
+/// streak in the top-left corner, the opening's clock, the wait to come back in and the mech picker while it can be
+/// changed.
 extension HUD {
     static let killstreakOrange = float4(1, 0.62, 0.2, 1)
 
@@ -26,6 +27,47 @@ extension HUD {
     func killstreakSquadName(_ squad: Int) -> String {
         if game.royale?.solo == true, let s = game.soldiers.first(where: { $0.squad == squad && !$0.npc }) { return s.name.uppercased() }
         return "SQUAD \(squad + 1)"
+    }
+
+    /// The squads' streaks, always in the top-left corner: the longest first, each with a dot for everyone in it (lit
+    /// while they stand), its way to the goal and its best. The player's squad is lit, and put at the foot when it isn't
+    /// among the first few.
+    func drawKillstreakBoard(_ ui: UIBatch, _ k: KillstreakState, _ p: Soldier) {
+        guard k.winner == nil, !game.matchOver, !showBuy else { return }
+        let people = game.soldiers.filter { !$0.npc }
+        let squads = k.streak.indices.filter { sq in people.contains { $0.squad == sq } }
+        guard !squads.isEmpty else { return }
+        let ranked = squads.sorted { (k.streak[$0], k.best[$0], -$0) > (k.streak[$1], k.best[$1], -$1) }
+        var rows = Array(ranked.prefix(5))
+        if !rows.contains(p.squad), ranked.contains(p.squad) { rows.append(p.squad) }
+        let x: Float = 24, w: Float = 290, rowH: Float = 26
+        var y: Float = 20
+        ui.rect(x, y, w, 24, dim)
+        ui.text(game.royale?.solo == true ? "STREAKS" : "SQUAD STREAKS", x + 12, y + 4, size: 14, color: HUD.killstreakOrange)
+        ui.text("FIRST TO \(Killstreak.goal)", x + w - 12, y + 6, size: 11, color: float4(1, 1, 1, 0.55), align: .right)
+        y += 26
+        for sq in rows {
+            let place = (ranked.firstIndex(of: sq) ?? 0) + 1
+            let mine = sq == p.squad
+            let streak = k.streak[sq]
+            ui.rect(x, y, w, rowH - 2, mine ? float4(0.3, 0.19, 0.06, 0.8) : dim)
+            if mine { ui.rect(x, y, 3, rowH - 2, HUD.killstreakOrange) }
+            ui.text("\(place)", x + 12, y + 5, size: 12, color: float4(1, 1, 1, 0.5))
+            let name = String(killstreakSquadName(sq).prefix(14)) + (mine ? "  (YOU)" : "")
+            ui.text(name, x + 32, y + 4, size: 13, color: mine ? HUD.killstreakOrange : white)
+            for (i, s) in people.filter({ $0.squad == sq }).prefix(5).enumerated() {
+                ui.disc(float2(x + 156 + Float(i) * 9, y + 11), 3, s.alive ? float4(0.6, 1, 0.62, 0.95) : float4(1, 1, 1, 0.2))
+            }
+            if k.best[sq] > streak {
+                ui.text("BEST \(k.best[sq])", x + w - 46, y + 6, size: 10, color: float4(1, 1, 1, 0.45), align: .right)
+            }
+            let near = streak >= Killstreak.goal - 3
+            ui.text("\(streak)", x + w - 12, y + 2, size: 17, color: near ? HUD.killstreakOrange : white, align: .right)
+            // Its way to the goal, along the foot of the row.
+            ui.rect(x + 3, y + rowH - 4, (w - 6) * Float(Swift.min(streak, Killstreak.goal)) / Float(Killstreak.goal), 2,
+                    mine || near ? HUD.killstreakOrange : float4(1, 1, 1, 0.45))
+            y += rowH
+        }
     }
 
     /// The opening and the time out: who still stands, how long once the squad is down, and the mech picker.

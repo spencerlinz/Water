@@ -5,8 +5,8 @@ import simd
 /// The buy center: what a buy station, the buy zone or (in a territory match) the class list opens. Two pages: the
 /// supplies (guns, armour, grenades, heals; in a territory match the classes), and the gunsmith, where the gun is
 /// shown large with its parts marked on it, and each part is chosen and worked on. At a royale station, the player's
-/// own mech is upgraded the same way, in the panel beside the supplies: pointing at its kind shows it large with each
-/// upgrade marked where it goes on it (`drawMechDetail`). It is played with the mouse (the
+/// own mech is upgraded the same way, in the panel beside the supplies: it opens on it, large with each upgrade marked
+/// where it goes on it (`drawMechDetail`), and pointing at its kind shows it again. It is played with the mouse (the
 /// pointer is freed while it is open), the number keys, or a controller's d-pad, A, B and bumpers.
 struct BuyCenterState {
     enum Tab { case supplies, gunsmith }
@@ -34,6 +34,10 @@ struct BuyCenterState {
     /// A second mech asked for once already, and when: it is bought on asking again soon after.
     var confirmCode: Int?
     var confirmAt: Float = -9
+    /// Where the pointer was as it opened, and whether it has moved since: until it does, what it happens to rest on
+    /// doesn't take the panel (which opens on the player's own mech).
+    var openMouse: float2?
+    var mouseMoved = false
 }
 
 /// A line on the supplies page.
@@ -107,6 +111,12 @@ final class BuyCenter {
 
     var isOpen: Bool { state.open }
 
+    /// Whether the panel shows the player's own mech to upgrade.
+    var showsMechUpgrades: Bool {
+        guard state.open, state.tab == .supplies, let d = state.detail, let row = buyRows().first(where: { $0.code == d }) else { return false }
+        return upgradable(for: row) != nil
+    }
+
     // MARK: what's on offer
 
     func buyRows() -> [BuyRow] {
@@ -143,10 +153,17 @@ final class BuyCenter {
             ]
         case .royale:
             // A mech's upgrades are bought on the mech itself, in the panel (`drawMechDetail`), not from the grid.
-            return game.royaleShop(for: p).filter { $0.item.mechFeature == nil }.map {
+            var rows = game.royaleShop(for: p).filter { $0.item.mechFeature == nil }.map {
                 BuyRow(code: $0.code, title: $0.name, note: $0.note, price: $0.available ? $0.price : nil,
                        status: $0.available ? nil : "-", enabled: $0.available && p.money >= $0.price, royaleItem: $0.item)
             }
+            // Mech Killstreak sells no mechs: the one they pilot has a tile of its own, first, whose panel is its upgrades.
+            if game.killstreakMode, let m = game.upgradeMech(p), !m.spec.shop.isEmpty,
+               let item = [RoyaleShopItem.mech, .anvil, .sylvara, .cleric, .phasm].first(where: { $0.mechKind == m.kind }) {
+                rows.insert(BuyRow(code: item.rawValue, title: "YOUR \(m.spec.name)", note: "Its upgrades: yours again each time you come back in one.",
+                                   price: nil, status: "YOURS", enabled: true, royaleItem: item), at: 0)
+            }
+            return rows
         case .territory:
             // Every class, any of them, with each gun it can be taken with: the rifleman twice, the sniper three times.
             var rows: [BuyRow] = []
@@ -196,6 +213,10 @@ final class BuyCenter {
                 // The start of a territory match is for choosing a class.
                 if game.mode == .territory && game.phase == .freeze || game.killstreakMode { state.tab = .supplies }
                 focus = 0
+                // On their own mech, where they have one: its upgrades to click on at once, with no tile to point at first.
+                state.openMouse = nil
+                state.mouseMoved = false
+                if let own = buyRows().first(where: { upgradable(for: $0) != nil }) { state.detail = own.code }
             }
         }
         if open {
@@ -317,6 +338,11 @@ final class BuyCenter {
     }
 
     private func buySupply(_ row: BuyRow) {
+        // Mech Killstreak's tile for the mech they pilot: nothing to buy, only its upgrades to show.
+        if game.killstreakMode, upgradable(for: row) != nil {
+            state.detail = row.code
+            return
+        }
         // A mech while one of theirs still stands: only on asking twice, so that going to its upgrades doesn't buy one.
         if let item = row.royaleItem, [RoyaleShopItem.mech, .anvil, .sylvara, .cleric, .phasm].contains(item), game.ownMech(game.player) != nil {
             if state.confirmCode != row.code || state.time - state.confirmAt > 3 {
@@ -431,7 +457,7 @@ final class BuyCenter {
         }
         let keys = usingController
             ? "Left stick to point, d-pad to step, \(InputCode.padName(.a)) to choose, \(InputCode.padName(.leftBumper)) and \(InputCode.padName(.rightBumper)) turn the page, \(InputCode.padName(.b)) to close"
-            : "Click to choose.  \(buyRows().count > 9 ? "1-9 and 0" : "1-\(buyRows().count)") buy supplies.  \(game.killstreakMode ? "" : "\(hud.inputName(.swap)) turns the page.  ")\(hud.inputName(.buy)) or Esc closes."
+            : "Click to choose.  \(buyRows().count > 9 ? "1-9 and 0" : "1-\(buyRows().count)") buy supplies.  \(game.killstreakMode ? "" : "\(hud.inputName(.swap)) turns the page.  ")\(game.player.flatMap { game.mech(piloting: $0) } != nil ? "\(hud.inputName(.reload)), " : "")\(hud.inputName(.buy)) or Esc closes."
         ui.text(keys, W * 0.5, H - 40, size: 14, color: float4(1, 1, 1, 0.5), align: .center)
     }
 
@@ -453,10 +479,12 @@ final class BuyCenter {
         let lines = (rows.count + cols - 1) / cols
         let ch = Swift.min(176, (bottom - top - gap * Float(lines - 1)) / Float(lines))
         var pointed: Int?
+        if state.openMouse == nil { state.openMouse = mouse }
+        if let o = state.openMouse, length(mouse - o) > 4 { state.mouseMoved = true }
         for (i, row) in rows.enumerated() {
             let x = 48 + Float(i % cols) * (cw + gap), y = top + Float(i / cols) * (ch + gap)
             let h = hit(x, y, cw, ch, name: "supply \(row.code)")
-            if h.hover || h.focused { pointed = row.code }
+            if (h.hover && state.mouseMoved) || h.focused { pointed = row.code }
             let a: Float = row.enabled ? 1 : 0.45
             let shown = state.detail == row.code
             let chosenClass = row.status == "CHOSEN"
@@ -491,7 +519,7 @@ final class BuyCenter {
             if !sticky || usingController || state.time - state.pointedSince > 0.35 { state.detail = c }
         }
         if state.detail == nil || !rows.contains(where: { $0.code == state.detail }) {
-            state.detail = (rows.first { $0.enabled } ?? rows[0]).code
+            state.detail = (rows.first { upgradable(for: $0) != nil } ?? rows.first { $0.enabled } ?? rows[0]).code
         }
         if let i = rows.firstIndex(where: { $0.code == state.detail }) {
             // As tall as the grid, or as what it says needs.

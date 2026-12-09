@@ -79,7 +79,10 @@ extension HUD {
         }
         if let hx = r.hexes { drawHexPrompt(ui, hx, p) }
         if let z = r.zombies { drawZombiePrompt(ui, z, p) }
-        if let k = r.killstreak { drawKillstreakPrompt(ui, k, p) }
+        if let k = r.killstreak {
+            drawKillstreakPrompt(ui, k, p)
+            drawKillstreakBoard(ui, k, p)
+        }
 
         // Someone in the squad bought back.
         if var n = game.royaleNotice {
@@ -202,7 +205,7 @@ extension HUD {
             if let n = nearest, n.pos == st.pos, far < 90 {
                 let label = v.project(st.pos + float3(0, 3.4, 0))
                 if label.front {
-                    ui.text(inside ? "\(inputName(.inventory))  SHOP FROM YOUR MECH" : "PARK YOUR MECH IN THE RING TO UPGRADE", label.pos.x, label.pos.y,
+                    ui.text(inside ? "\(inputName(.reload))  SHOP FROM YOUR MECH" : "PARK YOUR MECH IN THE RING TO UPGRADE", label.pos.x, label.pos.y,
                             size: 14, color: col, align: .center)
                 }
             }
@@ -567,6 +570,8 @@ extension HUD {
     /// Use rides on Reload's input (Apex's way). In a mech, then, holding it climbs out (drop's hold, there being
     /// nothing to drop), and the sword is on the knife's quick strike.
     private var climbOutKey: String { inputName(.drop) }
+    /// What Reload's tap does from the cockpit: by a buy station, it opens the shop; else this.
+    private func cockpitReload(_ what: String) -> String { game.player.map { game.canBuy($0) } == true ? "SHOP" : what }
     /// The climb-out hint in a mech's line of keys, with its gap before it; none in Mech Killstreak, where nobody gets out.
     private var climbOut: String { game.royale?.killstreak != nil ? "" : "    \(climbOutKey) CLIMB OUT" }
     private var swordKey: String { inputName(.melee) }
@@ -676,7 +681,7 @@ extension HUD {
                 ui.text("SNEAK ATTACK: FIRST SHOT x\(Int(Mech.sneakAttack))", W * 0.5, y - 44, size: 15, color: float4(0.6, 0.75, 1, 0.95), align: .center)
             }
             let scoped = game.player?.scoped == true
-            ui.text("\(inputName(.crouch)) CRAWL / CLIMB    \(inputName(.sprint)) + \(inputName(.crouch)) SLIDE    \(inputName(.reload)) RELOAD    "
+            ui.text("\(inputName(.crouch)) CRAWL / CLIMB    \(inputName(.sprint)) + \(inputName(.crouch)) SLIDE    \(inputName(.reload)) \(cockpitReload("RELOAD"))    "
                     + "\(inputName(.scope)) \(scoped ? "AIMED: TIGHTER" : "AIM DOWN SIGHTS")\(cloaks ? "    HOLD STILL TO CLOAK" : "")\(climbOut)",
                     W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
             drawPhasmReticle(ui, m)
@@ -717,7 +722,7 @@ extension HUD {
             slot(1, .cannon, inputName(.fire), venting ? "VENTING" : "PLASMA", venting ? 1 - m.venting / Mech.ventTime : 1 - m.heat, venting || m.heat > 0.8)
             slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / Mech.anvilRocketReload, false)
             slot(3, .sword, swordKey, "PUNCH", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.swingCooldown, false)
-            ui.text("\(inputName(.sprint)) RUN    \(inputName(.reload)) VENT\(climbOut)    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13,
+            ui.text("\(inputName(.sprint)) RUN    \(inputName(.reload)) \(cockpitReload("VENT"))\(climbOut)    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13,
                     color: float4(1, 1, 1, 0.5), align: .center)
             drawAnvilGauges(ui, m)
         } else {
@@ -766,7 +771,7 @@ extension HUD {
         if reloading {
             ui.text("RELOADING", c.x, c.y + R + 12, size: 12, color: faded(float4(1, 0.85, 0.5, 0.8)), align: .center)
         } else if st.ammo == 0 {
-            ui.text("\(inputName(.reload))  RELOAD", c.x, c.y + R + 12, size: 13,
+            ui.text("\(inputName(.reload))  \(cockpitReload("RELOAD"))", c.x, c.y + R + 12, size: 13,
                     color: faded(float4(1, 0.45, 0.3, 0.7 + 0.3 * sin(pulse * 8))), align: .center)
         }
     }
@@ -1124,7 +1129,7 @@ extension HUD {
                 ui.text(m.overheated ? "OVERHEATED  -  VENTING" : "VENTING", cx, cy + 58, size: 16,
                         color: float4(1, 0.45, 0.3, 0.7 + 0.3 * sin(pulse * 10)), align: .center)
             } else if heat > 0.8 {
-                ui.text("\(inputName(.reload))  VENT", cx, cy + 58, size: 14, color: float4(1, 0.7, 0.35, 0.85), align: .center)
+                ui.text("\(inputName(.reload))  \(cockpitReload("VENT"))", cx, cy + 58, size: 14, color: float4(1, 0.7, 0.35, 0.85), align: .center)
             }
         }
         if m.features.contains(.rockets) {

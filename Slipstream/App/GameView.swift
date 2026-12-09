@@ -807,6 +807,12 @@ final class GameView: MTKView, MTKViewDelegate {
             default: break
             }
         }
+        // Piloting a mech there is nothing to throw and no wheel to choose from (`stepExplosive` is off): the grenade's
+        // input is the mech's own, on the press: GABRIEL's bubble, PHASM's cluster grenade, the rockets.
+        if action == .grenade, game.player.alive, game.mech(piloting: game.player) != nil {
+            grenadePressed = true
+            return
+        }
         // The heal's, the grenade's and the ping's inputs are read each frame, for their wheels (`stepHeal`,
         // `stepExplosive`, `stepPing`).
         if action == .healUse || action == .grenade { return }
@@ -7370,6 +7376,277 @@ extension GameView {
         check("the player's saved controls are untouched", defaults.data(forKey: "controlSettings") == savedControls)
         check("and their mouse sensitivity", (defaults.object(forKey: GameView.sensitivityKey) as? Float) == savedMouse)
         print(failures == 0 ? "All controls checks passed" : "\(failures) controls check(s) FAILED")
+        return failures == 0
+    }
+
+    /// `--mech-input-test DIR`: offscreen, in a battle royale on Austin, the real keyboard and controller handlers
+    /// piloting the mechs: the grenade's input is each mech's own (GABRIEL's bubble once bought, PHASM's cluster
+    /// grenade, the rockets), and on foot it still throws a frag. Saves nothing of the player's.
+    func mechInputTest(directory: String) -> Bool {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+            print("\(ok ? "PASS" : "FAIL")  \(name) \(detail)")
+            if !ok { failures += 1 }
+        }
+        let defaults = UserDefaults.standard
+        let savedControls = defaults.data(forKey: "controlSettings")
+        selfTesting = true
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        offscreenSize = CGSize(width: 640, height: 360)
+        fixedFrameTime = 1 / 60
+        controls = ControlSettings()
+        sensitivity = 0.0021
+        controller.simulated = PadState()
+        audio.muted = true
+        settings = MatchSettings()
+        loadMap(.austin)
+        game.settings = settings
+        simRandom.state = 5
+        game.setupRoyale(player: character, name: "Tester", players: 30, seed: 5)
+        guard let r = game.royale, let me = game.player else {
+            check("Austin has a battle royale", false)
+            return false
+        }
+        for s in game.soldiers where s.kit.aboard { game.leaveShip(s, r) }
+        r.phase = .live
+        for s in game.soldiers where s !== me { s.brain = nil; s.pos = float3(5000, 0, 5000) }
+        for s in game.soldiers where s.npc { s.alive = false }
+        presenter.showMenuCamera = false
+        screen = .playing
+        pickInput(.keyboardMouse)
+        enterPlay()
+        let world = game.map.world
+
+        // The others, parked far off outside the ring, kept whole: the ring would take them all in a few minutes, and the
+        // match (and its shops) would end round the player.
+        let others = game.soldiers.filter { $0 !== me && !$0.npc }
+        func frame(_ n: Int = 1) {
+            for _ in 0..<n {
+                for s in others where s.alive {
+                    s.health = 100
+                    s.kit.downed = false
+                }
+                draw(in: self)
+            }
+        }
+        func seconds(_ t: Float) { frame(Int(t * 60)) }
+        func key(_ code: Int, down: Bool) {
+            guard let e = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                           characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(code)) else { return }
+            injecting = true
+            if down { keyDown(with: e) } else { keyUp(with: e) }
+            injecting = false
+        }
+        /// The grenade's key tapped, as a player taps it.
+        func tapGrenadeKey() {
+            key(controls.keyboardCode(.grenade), down: true)
+            frame(3)
+            key(controls.keyboardCode(.grenade), down: false)
+            frame(3)
+        }
+        func play(_ device: InputDevice) {
+            pickInput(device)
+            enterPlay()
+            frame(2)
+        }
+        func put(_ s: Soldier, _ p: float3) {
+            s.pos = float3(p.x, world.groundHeight(at: p + float3(0, 2, 0), radius: 0.2), p.z)
+            s.vel = .zero
+            s.onGround = true
+            s.motion = Motion()
+        }
+        // Stations with open ground in front. Each mech is bought at the next one: what the last one's rockets, spear
+        // and landing broke in front of a station would leave the next nowhere to come down.
+        let open = r.stations.filter { st in
+            let out = float3(sin(st.yaw), 0, cos(st.yaw))
+            return world.raycast(origin: st.pos + float3(0, 1.5, 0), dir: out, maxT: 40) == nil
+        }
+        let stations = open.isEmpty ? r.stations : open
+        var stationsUsed = 0
+        var station = stations[0]
+        var atStation: float3 { station.pos + float3(sin(station.yaw), 0, cos(station.yaw)) * 1.5 }
+        /// Out of any mech, back at the station, and a mech of this kind bought there (as the buy center buys), landed
+        /// and boarded, ready to fight.
+        func pilot(_ item: RoyaleShopItem, then extras: [RoyaleShopItem] = []) -> Mech? {
+            // Out of the last one where it stands (SYLVARA may still be up: no fall), whole again, at the station.
+            if let m = game.mech(piloting: me) {
+                m.pilot = nil
+                me.mechID = nil
+            }
+            game.mechs.removeAll { $0.owner == me.id }
+            me.alive = true
+            me.health = 100
+            me.kit.downed = false
+            station = stations[stationsUsed % stations.count]
+            stationsUsed += 1
+            frame(2)
+            put(me, atStation)
+            me.yaw = station.yaw
+            me.money = 30000
+            guard game.buy(item.rawValue), let m = game.ownMech(me) else { return nil }
+            seconds(Mech.dropTime + 0.5)
+            for x in extras {
+                me.money = 30000
+                if !game.buy(x.rawValue) { print("could not buy \(x)") }
+            }
+            game.boardMech(me, m)
+            seconds(m.spec.embarkTime + 0.5)
+            return m
+        }
+
+        // On foot, a frag in the bag: the grenade's key still throws it (`stepExplosive`).
+        put(me, atStation)
+        me.grenades = 1
+        frame(2)
+        tapGrenadeKey()
+        seconds(1.2)
+        check("on foot, the grenade's key throws a frag", me.grenades == 0, "\(me.grenades) left")
+
+        // GABRIEL with no bubble bought: the grenade's key puts nothing up, and throws no frag from the cockpit.
+        if let m = pilot(.cleric) {
+            me.grenades = 1
+            tapGrenadeKey()
+            check("GABRIEL without its bubble bought: the grenade's key puts nothing up", m.bubbleT <= 0 && !m.features.contains(.bubble))
+            check("and throws no frag from the cockpit", me.grenades == 1, "\(me.grenades) left")
+            me.grenades = 0
+        } else {
+            check("GABRIEL bought at a station", false)
+        }
+
+        // Every mech's every ability, on the keyboard and mouse and then on the controller, each pressed as a player
+        // presses it (the slot on the HUD names the input): it has to do something.
+        func mouseButtonOf(_ c: Int) -> Int? { c >= 1000 && c < 1100 ? c - 1000 : nil }
+        func down(_ a: GameAction, pad: Bool) {
+            if pad {
+                guard let b = InputCode.padButton(controls.padCode(a)) else { return }
+                var st = controller.simulated ?? PadState()
+                st.pressed.insert(b)
+                controller.simulated = st
+            } else {
+                let c = controls.keyboardCode(a)
+                if let n = mouseButtonOf(c) { _ = mouseButton(n) } else { key(c, down: true) }
+            }
+        }
+        func up(_ a: GameAction, pad: Bool) {
+            if pad {
+                guard let b = InputCode.padButton(controls.padCode(a)) else { return }
+                var st = controller.simulated ?? PadState()
+                st.pressed.remove(b)
+                controller.simulated = st
+            } else {
+                let c = controls.keyboardCode(a)
+                if mouseButtonOf(c) != nil { keyReleased(c) } else { key(c, down: false) }
+            }
+        }
+        /// Whether pressing an action's input, held `hold` seconds and let go, does what `seen` looks for while held or
+        /// in the `after` seconds since.
+        func acts(_ a: GameAction, pad: Bool, hold: Float = 0.1, after: Float = 0.5, _ seen: () -> Bool) -> Bool {
+            var saw = false
+            down(a, pad: pad)
+            for _ in 0..<Swift.max(2, Int(hold * 60)) {
+                frame()
+                if seen() { saw = true }
+            }
+            up(a, pad: pad)
+            for _ in 0..<Int(after * 60) {
+                frame()
+                if seen() { saw = true }
+            }
+            return saw
+        }
+        let climbOut = ControllerHolds.time + 0.3
+        for pad in [false, true] {
+            let on = pad ? "controller" : "keyboard"
+            func input(_ a: GameAction) -> String { InputCode.label(pad ? controls.padCode(a) : controls.keyboardCode(a)) }
+            func ability(_ mech: String, _ what: String, _ a: GameAction, held: Bool = false, _ ok: Bool, _ detail: String = "") {
+                check("\(on): \(mech)'s \(what) on \(input(a))\(held ? " held" : "")", ok, detail)
+            }
+            play(pad ? .controller : .keyboardMouse)
+            setCapture(true)
+
+            // The first mech, all of it bought.
+            if let m = pilot(.mech, then: [.mechRockets, .mechBoost, .mechSword]) {
+                ability("the mech", "cannon", .fire, acts(.fire, pad: pad, hold: 0.4) { m.firing })
+                seconds(0.3)
+                ability("the mech", "rockets", .grenade, acts(.grenade, pad: pad) { m.salvoLeft > 0 || m.rocketCool > 0 })
+                ability("the mech", "sword", .melee, acts(.melee, pad: pad) { m.swingT > 0 }, String(format: "wait %.1f", m.swingCool))
+                ability("the mech", "dash", .jump, acts(.jump, pad: pad) { m.dashT > 0 }, String(format: "%.1f dashes", m.dashes))
+                seconds(0.6)
+                ability("the mech", "climb out", .reload, held: true, acts(.reload, pad: pad, hold: climbOut) { me.mechID == nil })
+            } else {
+                check("\(on): a mech bought at a station", false)
+            }
+
+            // ANVIL, all of it bought.
+            if let m = pilot(.anvil, then: [.anvilRockets, .anvilBoost, .anvilPunch]) {
+                ability("ANVIL", "plasma", .fire, acts(.fire, pad: pad, hold: 0.4) { m.firing })
+                seconds(0.3)
+                ability("ANVIL", "rockets", .grenade, acts(.grenade, pad: pad) { m.salvoLeft > 0 || m.rocketCool > 0 })
+                ability("ANVIL", "punch", .melee, acts(.melee, pad: pad) { m.swingT > 0 })
+                m.heat = 0.6
+                ability("ANVIL", "vent", .reload, acts(.reload, pad: pad) { m.venting > 0 })
+                seconds(Mech.ventTime + 0.3)
+                ability("ANVIL", "dash", .jump, acts(.jump, pad: pad) { m.dashT > 0 }, String(format: "%.1f dashes", m.dashes))
+                seconds(0.6)
+                ability("ANVIL", "climb out", .reload, held: true, acts(.reload, pad: pad, hold: climbOut) { me.mechID == nil })
+            } else {
+                check("\(on): ANVIL bought at a station", false)
+            }
+
+            // SYLVARA.
+            if let m = pilot(.sylvara) {
+                ability("SYLVARA", "rifle", .fire, acts(.fire, pad: pad, hold: 0.3) { m.chargeT > 0 || m.rocketCool > 0 })
+                ability("SYLVARA", "scope", .scope, acts(.scope, pad: pad) { me.scoped })
+                if me.scoped { _ = acts(.scope, pad: pad) { !me.scoped } }
+                seconds(Mech.sniperReload)
+                ability("SYLVARA", "lift-off", .jump, acts(.jump, pad: pad, hold: 0.6) { m.aloft }, String(format: "fuel %.2f", m.fuel))
+                // Down again before the next one.
+                for _ in 0..<600 where m.aloft { frame() }
+            } else {
+                check("\(on): SYLVARA bought at a station", false)
+            }
+
+            // GABRIEL, its bubble bought.
+            if let m = pilot(.cleric, then: [.clericBubble]) {
+                ability("GABRIEL", "jab", .melee, acts(.melee, pad: pad) { m.jabT > 0 },
+                        String(format: "wait %.1f, caught %.1f s ago, spear %@", m.jabCool, m.catchT, "\(m.spear.phase)"))
+                seconds(Mech.jabRest + 0.3)
+                ability("GABRIEL", "shield", .scope, held: true, acts(.scope, pad: pad, hold: 0.6) { m.guardUp })
+                if me.scoped { _ = acts(.scope, pad: pad) { !me.scoped } }
+                seconds(0.5)
+                ability("GABRIEL", "spear throw", .fire, acts(.fire, pad: pad, after: 1) { m.spear.phase != .hand })
+                seconds(0.3)
+                ability("GABRIEL", "spear recall", .fire, acts(.fire, pad: pad) { m.spear.phase == .back })
+                ability("GABRIEL", "bubble", .grenade, acts(.grenade, pad: pad) { m.bubbleT > 0 })
+                for _ in 0..<600 where m.spear.phase != .hand { frame() }
+                seconds(0.5)
+                ability("GABRIEL", "climb out", .reload, held: true, acts(.reload, pad: pad, hold: climbOut) { me.mechID == nil })
+            } else {
+                check("\(on): GABRIEL bought at a station", false, "alive \(me.alive), downed \(me.kit.downed), station \(game.buyStation(near: me) != nil), match \(r.phase)")
+            }
+
+            // PHASM.
+            if let m = pilot(.phasm) {
+                ability("PHASM", "pistol", .fire, acts(.fire, pad: pad) { m.phasm.ammo < Mech.pistolShots }, "\(m.phasm.ammo) rounds")
+                seconds(0.5)
+                ability("PHASM", "reload", .reload, acts(.reload, pad: pad) { m.phasm.reloadT > 0 })
+                seconds(Mech.pistolReload + 0.3)
+                ability("PHASM", "sights", .scope, acts(.scope, pad: pad) { m.phasm.aiming })
+                if me.scoped { _ = acts(.scope, pad: pad) { !me.scoped } }
+                ability("PHASM", "cluster grenade", .grenade, acts(.grenade, pad: pad) { m.phasm.throwT > 0 })
+                seconds(Mech.clusterWindup + 0.5)
+                ability("PHASM", "blink", .jump, acts(.jump, pad: pad) { m.phasm.blinkT > 0 || m.phasm.blinkCool > 0 })
+                seconds(1)
+                ability("PHASM", "climb out", .reload, held: true, acts(.reload, pad: pad, hold: climbOut) { me.mechID == nil })
+            } else {
+                check("\(on): PHASM bought at a station", false, "alive \(me.alive), downed \(me.kit.downed), station \(game.buyStation(near: me) != nil), match \(r.phase)")
+            }
+            controller.simulated = PadState()
+            frame(2)
+        }
+
+        check("the player's saved controls are untouched", defaults.data(forKey: "controlSettings") == savedControls)
+        print(failures == 0 ? "All mech input checks passed" : "\(failures) mech input check(s) FAILED")
         return failures == 0
     }
 }

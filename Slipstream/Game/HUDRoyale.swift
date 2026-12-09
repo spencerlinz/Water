@@ -35,7 +35,8 @@ extension HUD {
             return
         }
         if p.alive && !p.kit.aboard && !p.kit.downed {
-            drawAim(ui, for: p)
+            // PHASM's reticle has the revolver's six rounds in it (`drawPhasmReticle`, drawn with its panel).
+            if game.mech(piloting: p)?.isPhasm != true { drawAim(ui, for: p) }
         } else if !p.alive {
             // Through the eyes of someone scoped in on SYLVARA: its scope, as they see it.
             if spectate.mode == .firstPerson, let s = spectate.subject, s.alive, s.scoped, let m = game.mech(piloting: s), m.isSylvara {
@@ -669,13 +670,7 @@ extension HUD {
             ui.text("\(inputName(.crouch)) CRAWL / CLIMB    \(inputName(.sprint)) + \(inputName(.crouch)) SLIDE    \(inputName(.reload)) RELOAD    "
                     + "\(inputName(.scope)) \(scoped ? "AIMED: EXACT" : "AIM DOWN SIGHTS")    HOLD STILL TO CLOAK\(climbOut)",
                     W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
-            // The cylinder's rounds, under the crosshair.
-            let cx = W * 0.5, cy = H * 0.5
-            for i in 0..<Mech.pistolShots {
-                let a = Float(i) / Float(Mech.pistolShots) * 2 * .pi - .pi / 2
-                let q = float2(cx, cy + 46) + float2(cos(a), sin(a)) * 9
-                ui.disc(q, 2.6, i < st.ammo && !reloading ? float4(1, 0.85, 0.5, 0.85) : float4(1, 1, 1, 0.18))
-            }
+            drawPhasmReticle(ui, m)
             if m.embarkT < 1 {
                 ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
             }
@@ -724,6 +719,59 @@ extension HUD {
         }
         if m.embarkT < 1 {
             ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+        }
+    }
+
+    /// PHASM's reticle, in the middle of the screen where its shots go: a dot, four ticks as far out as a shot from the hip
+    /// may stray (they close in and go as the sights come up: aimed, a shot is exact), and round them the revolver's
+    /// cylinder, a chamber for each of its six rounds. The next round sits at the top; a shot turns the cylinder on a
+    /// sixth as the gun's own does (`PresenterPhasm.swift`), and its chamber goes empty. Reloading, the chambers fill
+    /// again one by one; empty, it says how to reload.
+    func drawPhasmReticle(_ ui: UIBatch, _ m: Mech) {
+        let st = m.phasm
+        let c = float2(ui.size.x * 0.5, ui.size.y * 0.5)
+        let a = saturate(st.ads)
+        let green = float4(0.45, 1.0, 0.55, 0.95), dark = float4(0, 0, 0, 0.55)
+        func faded(_ c: float4, _ k: Float) -> float4 { float4(c.x, c.y, c.z, c.w * k) }
+        // The dot and the ticks: down the sights, the gun's own sights are the crosshair.
+        let hip = 1 - smoothstep(0.25, 0.75, a)
+        if hip > 0.01 {
+            ui.disc(c, 3.4, float4(0, 0, 0, 0.55 * hip), segments: 12)
+            ui.disc(c, 2.0, faded(green, hip), segments: 12)
+            let gap = 4 + Mech.pistolSpread * (1 - a) * 620, len: Float = 7
+            for (w, col) in [(Float(3.5), faded(dark, hip)), (2, faded(green, hip))] {
+                let o = (w - 2) * 0.5
+                ui.rect(c.x - w * 0.5, c.y - gap - len - o, w, len + o * 2, col)
+                ui.rect(c.x - w * 0.5, c.y + gap - o, w, len + o * 2, col)
+                ui.rect(c.x - gap - len - o, c.y - w * 0.5, len + o * 2, w, col)
+                ui.rect(c.x + gap - o, c.y - w * 0.5, len + o * 2, w, col)
+            }
+        }
+        // The cylinder: the round to fire at the top, the rest clockwise from it. Aimed, it stays, a little fainter.
+        let reloading = st.reloadT > 0
+        let loaded = reloading ? Int((1 - st.reloadT / Mech.pistolReload) * Float(Mech.pistolShots)) : st.ammo
+        let R: Float = 34, r: Float = 4.6
+        let show: Float = 1 - 0.35 * a
+        let brass = float4(1, 0.85, 0.5, (reloading ? 0.6 : 0.95) * show)
+        let spin = reloading ? 0 : Swift.min(st.kick, 1)
+        for k in 0..<Mech.pistolShots {
+            let ang = (Float(k) + spin) / Float(Mech.pistolShots) * 2 * .pi - .pi / 2
+            let q = c + float2(cos(ang), sin(ang)) * R
+            ui.disc(q, r + 1.4, float4(0, 0, 0, 0.5 * show), segments: 16)
+            if k < loaded {
+                ui.disc(q, r, brass, segments: 16)
+                ui.disc(q, r * 0.38, float4(0.55, 0.4, 0.2, brass.w), segments: 10)
+            } else {
+                // A spent chamber: an empty ring.
+                ui.disc(q, r, float4(1, 1, 1, 0.35 * show), segments: 16)
+                ui.disc(q, r - 1.3, float4(0.08, 0.08, 0.08, 0.7 * show), segments: 16)
+            }
+        }
+        if reloading {
+            ui.text("RELOADING", c.x, c.y + R + 12, size: 12, color: float4(1, 0.85, 0.5, 0.8), align: .center)
+        } else if st.ammo == 0 {
+            ui.text("\(inputName(.reload))  RELOAD", c.x, c.y + R + 12, size: 13,
+                    color: float4(1, 0.45, 0.3, 0.7 + 0.3 * sin(pulse * 8)), align: .center)
         }
     }
 

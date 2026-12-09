@@ -261,6 +261,16 @@ if let i = arguments.firstIndex(of: "--controls-test") {
     let view = GameView(frame: NSRect(x: 0, y: 0, width: 1600, height: 900), device: device)
     exit(view.controlsTest(directory: arguments[i + 1]) ? 0 : 1)
 }
+// The grenade's input piloting each mech, through the real keyboard and controller handlers, offscreen. Needs a folder,
+// as the controls test does; without one it says so and stops.
+if let i = arguments.firstIndex(of: "--mech-input-test") {
+    guard i + 1 < arguments.count, !arguments[i + 1].hasPrefix("-"), let device = MTLCreateSystemDefaultDevice() else {
+        print("--mech-input-test needs a folder, e.g. --mech-input-test /tmp/mech-input")
+        exit(1)
+    }
+    let view = GameView(frame: NSRect(x: 0, y: 0, width: 1600, height: 900), device: device)
+    exit(view.mechInputTest(directory: arguments[i + 1]) ? 0 : 1)
+}
 if let i = arguments.firstIndex(of: "--creator-shots"), i + 1 < arguments.count, let device = MTLCreateSystemDefaultDevice() {
     let view = GameView(frame: NSRect(x: 0, y: 0, width: 1600, height: 900), device: device)
     view.creatorShots(directory: arguments[i + 1])

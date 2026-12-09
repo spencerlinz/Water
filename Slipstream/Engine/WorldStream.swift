@@ -78,12 +78,38 @@ final class WorldStream {
     /// shadows.
     private var pCityHoles, pCityShadowHoles: MTLRenderPipelineState?
     /// What has been destroyed, as last taken from `city.damage`: every hole's shape for the shaders, which holes each
-    /// chunk has, and the holes' broken edges and rubble as one mesh.
+    /// chunk has, and the holes' broken edges and rubble and the buildings' heaps in one buffer (`rimBuffer`).
     private var damageRevision = -1
     private(set) var holeBuffer: MTLBuffer?
     private(set) var holeBounds: [AABB] = []
     private var chunkHoles: [Int: [UInt32]] = [:]
-    private var rimMesh: GPUMesh?
+    /// The holes taken in so far: how many, and the last, so only new ones are taken in next time (holes are only ever
+    /// added, or all taken away at once).
+    private var holesSeen = 0
+    private var lastHoleSeen: WallHole?
+    /// The broken edges and rubble of each hole, and each building's heap, drawn in one go from one buffer. Each piece
+    /// is written in once and stays where it is while it is the same; a piece made again is written at the end and
+    /// its old place zeroed (drawn as nothing) once the frames that might still be drawing it are done. When the
+    /// buffer is full, or more of it is gone than kept, what is kept is packed into a new one. (Before, every change
+    /// anywhere in the city copied all of it into new buffers: in a long fight, gigabytes a second.)
+    private enum RimKey: Hashable {
+        case hole(Int)
+        case heap(Int32)
+    }
+    private struct RimPiece {
+        /// The vertices as written: held, so that while they are, no other array can have their storage
+        /// (`sameStorage`), which is how a piece is known to be unchanged.
+        let vertices: [CityVertex]
+        let start: Int
+    }
+    private var rimPieces: [RimKey: RimPiece] = [:]
+    private var rimBuffer: MTLBuffer?
+    /// How many vertices have been written in it, kept or gone: what is drawn.
+    private var rimEnd = 0
+    /// How many of those are gone (zeroed, or to be).
+    private var rimDead = 0
+    /// Places to zero, and the frame after which nothing still being drawn can be using them.
+    private var rimToZero: [(start: Int, count: Int, after: Int)] = []
     private var eyeNow = float3.zero
     /// Buildings with parts down (`CityDamage.FallenBuilding`), as last seen: each one's revision and what it reaches.
     /// When one changes, the chunks and regions it reaches are built again (`keyGen`), the old meshes drawn till then.
@@ -96,7 +122,7 @@ final class WorldStream {
     var debris: [CityVertex] = []
     private var debrisDraw: (buffer: MTLBuffer, offset: Int, count: Int)?
     /// The holes' meshes, and their shapes, in bytes (for the reports).
-    var damageBytes: Int { (rimMesh?.bytes ?? 0) + (holeBuffer?.length ?? 0) }
+    var damageBytes: Int { (rimBuffer?.length ?? 0) + (holeBuffer?.length ?? 0) }
     /// The water (`WaterMesh`), where the map has any, and which of its tiles are in view this frame.
     private(set) var water: WaterMesh?
     private var waterRanges: [Range<Int>] = []
@@ -936,22 +962,11 @@ final class WorldStream {
     /// Takes in what has been destroyed since last time (`CityDamage`): the holes' shapes for the shaders, which chunks
     /// have them, and their broken edges and rubble; the facades and props are told too.
     private func syncDamage() {
+        zeroRimPlaces()
         guard let damage = city.damage, damage.revision != damageRevision else { return }
         let st = damage.current
         damageRevision = st.revision
-        // Each hole reaches as far as its soot does round it.
-        holeBounds = st.shapes.map { s in
-            let r = s.rMax * 0.95 + 0.1
-            return AABB(min: s.bounds.min - float3(r, r, r), max: s.bounds.max + float3(r, r, r))
-        }
-        let gpu = st.shapes.map(\.gpu)
-        holeBuffer = gpu.isEmpty ? nil : gpu.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }
-        chunkHoles.removeAll()
-        for (k, b) in holeBounds.enumerated() {
-            for c in city.chunks.indices where !city.chunks[c].isEmpty && city.chunks[c].bounds.overlaps(b) {
-                chunkHoles[c, default: []].append(UInt32(k))
-            }
-        }
+        syncHoles(st)
         // Buildings that have changed: what they reach is built again.
         var changed: [AABB] = []
         for (b, f) in st.fallen where seenFallen[b]?.revision != f.revision {
@@ -968,18 +983,105 @@ final class WorldStream {
             facades?.markStale(changed)
         }
         // The holes' broken edges and rubble, and the heaps buildings have left.
-        let verts = st.meshes.flatMap(\.vertices) + st.fallen.keys.sorted().flatMap { st.fallen[$0]!.heap.vertices }
-        if verts.isEmpty {
-            rimMesh = nil
-        } else {
-            let idx = (0..<UInt32(verts.count)).map { $0 }
-            if let vb = device.makeBuffer(bytes: verts, length: verts.count * MemoryLayout<CityVertex>.stride, options: .storageModeShared),
-               let ib = device.makeBuffer(bytes: idx, length: idx.count * 4, options: .storageModeShared) {
-                rimMesh = GPUMesh(vb: vb, ib: ib, indexCount: idx.count, treeStart: idx.count, bytes: vb.length + ib.length)
+        var now: [RimKey: [CityVertex]] = [:]
+        for (k, m) in st.meshes.enumerated() where !m.vertices.isEmpty { now[.hole(k)] = m.vertices }
+        for (b, f) in st.fallen where !f.heap.vertices.isEmpty { now[.heap(b)] = f.heap.vertices }
+        syncRim(now)
+        props?.applyDamage(wrecks: st.wrecks, gone: st.gone)
+    }
+
+    /// The holes' shapes for the shaders and which chunks each reaches: only the new ones looked at, unless they have
+    /// all been taken away since.
+    private func syncHoles(_ st: CityDamage.State) {
+        let count = Swift.min(st.holes.count, st.shapes.count)
+        let same = holesSeen <= count && (holesSeen == 0 || st.holes[holesSeen - 1] == lastHoleSeen)
+        if same && count == holesSeen { return }
+        if !same {
+            holesSeen = 0
+            holeBounds.removeAll()
+            chunkHoles.removeAll()
+        }
+        for k in holesSeen..<count {
+            // Each hole reaches as far as its soot does round it.
+            let s = st.shapes[k]
+            let r = s.rMax * 0.95 + 0.1
+            let b = AABB(min: s.bounds.min - float3(r, r, r), max: s.bounds.max + float3(r, r, r))
+            holeBounds.append(b)
+            for c in city.chunks.indices where !city.chunks[c].isEmpty && city.chunks[c].bounds.overlaps(b) {
+                chunkHoles[c, default: []].append(UInt32(k))
             }
         }
+        holesSeen = count
+        lastHoleSeen = count > 0 ? st.holes[count - 1] : nil
+        let gpu = st.shapes.prefix(count).map(\.gpu)
+        holeBuffer = gpu.isEmpty ? nil : gpu.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }
         facades?.setHoles(buffer: holeBuffer, bounds: holeBounds)
-        props?.applyDamage(wrecks: st.wrecks, gone: st.gone)
+    }
+
+    /// Whether two arrays are the very same storage (not just equal): the same piece, unchanged.
+    private static func sameStorage(_ a: [CityVertex], _ b: [CityVertex]) -> Bool {
+        guard a.count == b.count else { return false }
+        return a.withUnsafeBufferPointer { pa in b.withUnsafeBufferPointer { pb in pa.baseAddress == pb.baseAddress } }
+    }
+
+    /// Brings the rim buffer up to `now`: unchanged pieces left where they are, the rest written at the end, and what
+    /// is gone zeroed later; packed into a new buffer when it must be.
+    private func syncRim(_ now: [RimKey: [CityVertex]]) {
+        let stride = MemoryLayout<CityVertex>.stride
+        var fresh: [(RimKey, [CityVertex])] = []
+        for (key, v) in now {
+            if let p = rimPieces[key], WorldStream.sameStorage(p.vertices, v) { continue }
+            fresh.append((key, v))
+        }
+        let freshKeys = Set(fresh.map { $0.0 })
+        let goneKeys = rimPieces.keys.filter { now[$0] == nil || freshKeys.contains($0) }
+        if fresh.isEmpty && goneKeys.isEmpty { return }
+        for key in goneKeys {
+            guard let p = rimPieces.removeValue(forKey: key) else { continue }
+            rimDead += p.vertices.count
+            rimToZero.append((p.start, p.vertices.count, frameIndex + 4))
+        }
+        let adding = fresh.reduce(0) { $0 + $1.1.count }
+        let kept = rimEnd - rimDead
+        if rimBuffer == nil || rimEnd + adding > (rimBuffer?.length ?? 0) / stride || rimDead > kept + adding {
+            // Packed into a new buffer, with room to grow: the old one is let go once the frames drawing it are done.
+            let live = kept + adding
+            rimToZero.removeAll()
+            rimDead = 0
+            rimEnd = 0
+            guard live > 0, let buf = device.makeBuffer(length: Swift.max(live + live / 2, 3 * 4096) * stride, options: .storageModeShared) else {
+                rimBuffer = nil
+                rimPieces.removeAll()
+                return
+            }
+            rimBuffer = buf
+            let old = rimPieces.sorted { $0.value.start < $1.value.start }
+            rimPieces.removeAll()
+            for (key, p) in old { writeRim(key, p.vertices, into: buf) }
+        }
+        guard let buf = rimBuffer else { return }
+        for (key, v) in fresh { writeRim(key, v, into: buf) }
+    }
+
+    private func writeRim(_ key: RimKey, _ v: [CityVertex], into buf: MTLBuffer) {
+        let stride = MemoryLayout<CityVertex>.stride
+        v.withUnsafeBytes { src in
+            (buf.contents() + rimEnd * stride).copyMemory(from: src.baseAddress!, byteCount: src.count)
+        }
+        rimPieces[key] = RimPiece(vertices: v, start: rimEnd)
+        rimEnd += v.count
+    }
+
+    /// Zeroes the places of pieces gone once no frame still being drawn can be using them: all three corners of each
+    /// triangle at the same point, which draws nothing.
+    private func zeroRimPlaces() {
+        guard !rimToZero.isEmpty, let buf = rimBuffer else { return }
+        let stride = MemoryLayout<CityVertex>.stride
+        rimToZero.removeAll { z in
+            guard frameIndex > z.after else { return false }
+            memset(buf.contents() + z.start * stride, 0, z.count * stride)
+            return true
+        }
     }
 
     @inline(__always) private func stale(_ key: Int) -> Bool {
@@ -1079,11 +1181,11 @@ final class WorldStream {
         }
         if holed { enc.setRenderPipelineState(pCityShadow) }
         // The holes' broken edges and rubble, the heaps, and pieces falling.
-        if let rim = rimMesh, rim.indexCount > 0 {
-            enc.setVertexBuffer(rim.vb, offset: 0, index: 0)
-            enc.drawIndexedPrimitives(type: .triangle, indexCount: rim.indexCount, indexType: .uint32, indexBuffer: rim.ib, indexBufferOffset: 0)
+        if let rim = rimBuffer, rimEnd > 0 {
+            enc.setVertexBuffer(rim, offset: 0, index: 0)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: rimEnd)
             stats.drawCalls += 1
-            stats.triangles += rim.indexCount / 3
+            stats.triangles += (rimEnd - rimDead) / 3
         }
         if let d = debrisDraw {
             enc.setVertexBuffer(d.buffer, offset: d.offset, index: 0)
@@ -1154,13 +1256,13 @@ final class WorldStream {
         }
         if holed { enc.setRenderPipelineState(pCity) }
         // The holes' broken edges (seen from either side) and rubble, the heaps, and pieces falling.
-        if let rim = rimMesh, rim.indexCount > 0 {
+        if let rim = rimBuffer, rimEnd > 0 {
             enc.setCullMode(.none)
-            enc.setVertexBuffer(rim.vb, offset: 0, index: 0)
-            enc.drawIndexedPrimitives(type: .triangle, indexCount: rim.indexCount, indexType: .uint32, indexBuffer: rim.ib, indexBufferOffset: 0)
+            enc.setVertexBuffer(rim, offset: 0, index: 0)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: rimEnd)
             enc.setCullMode(.back)
             stats.drawCalls += 1
-            stats.triangles += rim.indexCount / 3
+            stats.triangles += (rimEnd - rimDead) / 3
         }
         if let d = debrisDraw {
             enc.setCullMode(.none)

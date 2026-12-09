@@ -336,13 +336,19 @@ enum PhasmVideo {
         }, cam: { _ in nil })
         print(String(format: "sneak attack: cloaked when it fired %@; the dummy mech lost %.0f (a shot from the cloak, 30 m off)",
                      cloakedAtShot ? "yes" : "no", beforeSneak - dummy.health))
-        let feet = dummy.pos + n * 3
-        // Wound up 0.5 s, the canister splits 1.5 s after it leaves the hand, the bomblets go off 0.6 s after they land.
+        // Onto the open grass beside the dummy, so the whole circle its bomblets blanket is seen from overhead.
+        let grass = dummy.pos - across * 12
+        let feet = float3(grass.x, game.mechGround(grass + float3(0, 3, 0)), grass.z)
+        // Wound up 0.5 s, the canister splits as it comes down, the bomblets go off 0.6 to 1 s after they land.
         let before = dummy.health
-        film("CLUSTER GRENADE  (G)", 6, snaps: [(1.2, "cluster_thrown"), (2.3, "bomblets"), (3.6, "bomblets_land"), (4.2, "bomblets_go_off"),
-                                                (4.5, "bomblets_go_off_2"), (4.8, "bomblets_go_off_3")], cmd: { t in
+        film("CLUSTER GRENADE  (G)  -  24 BOMBLETS OVER THE WHOLE CIRCLE", 5.4,
+             snaps: [(1.2, "cluster_thrown")] + (0..<9).map { (2.2 + Float($0) * 0.3, "from_above_\($0 + 1)") }, cmd: { t in
             var c = aim(feet); c.grenade = t < dt * 0.5; return c
-        }) { _ in Camera(eye: fightMid + sideEye, at: fightMid + n * 4 + float3(0, 3, 0), fov: 55) }
+        }) { t in
+            // From the side as it goes; from overhead as its bomblets come down over the circle and go off.
+            t < 2.0 ? Camera(eye: fightMid + sideEye, at: fightMid - across * 6 + float3(0, 3, 0), fov: 55)
+                : Camera(eye: feet + float3(0, 24, 0) - n * 7, at: feet, fov: 55)
+        }
         print(String(format: "cluster: the dummy mech %.0f -> %.0f", before, dummy.health))
         // A cleric of the dummy's squad behind it, its bubble up round the dummy and PHASM well outside it (from inside,
         // a gun shoots what is in it): every pellet stops on its edge.

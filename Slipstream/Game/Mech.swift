@@ -1512,8 +1512,9 @@ extension Game {
     }
 
     /// A shell from a mech's cannon (PHASM's pistol round): the first thing in its way takes it.
+    /// `lethal`: someone on foot it hits dies of it (`hurtByMech`).
     func traceMechShot(_ s: Soldier, _ m: Mech, from o: float3, dir: float3, soldierDamage: Float, mechDamage: Float, weapon: String,
-                       maxT: Float = 350, head: Float = Mech.gunHead, shotKind: WeaponKind = .machineGun) {
+                       maxT: Float = 350, head: Float = Mech.gunHead, shotKind: WeaponKind = .machineGun, lethal: Bool = false) {
         let wall = world.shotCast(origin: o, dir: dir, maxT: maxT)
         var best = wall?.t ?? maxT
         var victim: Soldier?
@@ -1547,7 +1548,7 @@ extension Game {
             damageMech(other, mechDamage, by: s, at: end)
         } else if let v = victim {
             var dmg = soldierDamage * (zone == 0 ? head : zone == 2 ? 0.8 : 1)
-            hurtByMech(v, &dmg, by: s, weapon: weapon, headshot: zone == 0)
+            hurtByMech(v, &dmg, by: s, weapon: weapon, headshot: zone == 0, lethal: lethal)
             effects.addHitSmoke(at: end, dir: -dir, headshot: zone == 0)
             onNetEvent?(.hitSmoke(pos: end, dir: -dir, headshot: zone == 0))
         } else if let h = wall {
@@ -1557,9 +1558,11 @@ extension Game {
     }
 
     /// Damage to a soldier from a mech's guns: through their shield, knocking them down or killing them.
-    /// `field` is a cleric's bubble's own harm, which its shelter doesn't take from (`MechCleric.swift`).
-    func hurtByMech(_ v: Soldier, _ dmg: inout Float, by s: Soldier, weapon: String, headshot: Bool, field: Bool = false) {
-        if !field { dmg *= bubbleShelter(squad: v.squad, at: v.chest, from: s, or: s.pos) }
+    /// `field` is a cleric's bubble's own harm, which its shelter doesn't take from (`MechCleric.swift`). `lethal` (PHASM's
+    /// pistol) kills with the one blow, whatever they wear and wherever they stand: through their shield, the suit's
+    /// armour or a cleric's bubble, and dead, not knocked down, whoever in their squad still stands.
+    func hurtByMech(_ v: Soldier, _ dmg: inout Float, by s: Soldier, weapon: String, headshot: Bool, field: Bool = false, lethal: Bool = false) {
+        if !field && !lethal { dmg *= bubbleShelter(squad: v.squad, at: v.chest, from: s, or: s.pos) }
         v.lastHitFrom = s.pos
         v.hurtFlash = 1
         onNetEvent?(.hurt(victim: UInt8(clamping: v.id), from: s.pos))
@@ -1568,6 +1571,15 @@ extension Game {
             hitMarker = 0.22
             hitMarkerHead = headshot
             onSound?(.hitConfirm(headshot: headshot))
+        }
+        if lethal {
+            // What it took: all they had left, the shield in front of it included.
+            let shield = v.kit.suit ? v.suitGuns.shield : mode == .royale ? v.kit.shield : 0
+            dmg = v.kit.downed ? Swift.max(v.kit.bleed, 0) : Swift.max(v.health, 0) + Swift.max(shield, 0)
+            s.credit(damage: dmg, headshot: headshot)
+            v.brain?.notifyHit(by: s)
+            kill(v, by: s, weapon: weapon, headshot: headshot)
+            return
         }
         if v.kit.downed {
             hurtDowned(v, dmg, by: s, weapon: weapon, headshot: headshot)

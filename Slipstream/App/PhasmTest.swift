@@ -6,8 +6,9 @@ import simd
 /// Standing still three seconds it cloaks, and moving, firing, throwing, being hit or blinking brings it back (a hit
 /// keeps it from cloaking for two seconds more); cloaked, no rocket locks onto it and no bot sees it. Low on its limbs
 /// it climbs a building's wall and goes over the roof's edge onto the roof, and its pilot can't climb out on the wall.
-/// The pistol does 450 to a mech and 70 to someone on foot, four shots a second, six to the cylinder, and reloads in
-/// 2.8 s. A cluster grenade splits into six bomblets that go off and hurt what they land by, a wall included, and it
+/// The pistol does 500 to a mech and kills someone on foot with the one shot (through a full shield with a squadmate
+/// still standing, in their cleric's bubble, in the anti-mech suit), four shots a second, six to the cylinder, and
+/// reloads in 2.8 s. A cluster grenade splits into six bomblets that go off and hurt what they land by, a wall included, and it
 /// has another back twelve seconds after. The blink goes 25 m along the aim in a quarter of a second, untouchable on
 /// the way, stops short of a wall (clinging to it with Crouch held), and can't be used again for six seconds; on a wall
 /// meanwhile Jump kicks off it. Crouch while sprinting slides.
@@ -369,7 +370,7 @@ enum PhasmTest {
         shoot.fire = true
         step(dt, shoot)
         step(0.1, aimAt(hull))
-        check("a pistol shot does 450 to a mech", target.health == 6000 - Mech.pistolVsMech && m.phasm.ammo == Mech.pistolShots - 1,
+        check("a pistol shot does 500 to a mech", target.health == 6000 - Mech.pistolVsMech && m.phasm.ammo == Mech.pistolShots - 1,
               "\(Int(6000 - target.health)), \(m.phasm.ammo) left")
         let shotsBefore = m.phasm.ammo
         step(1.0 - dt, shoot)
@@ -394,18 +395,52 @@ enum PhasmTest {
         check("Reload reloads one not yet empty", partial == Mech.pistolShots - 1 && m.phasm.ammo == Mech.pistolShots, "")
         game.mechs.removeAll { $0 === target }
 
-        // Someone on foot.
-        put(foe, fieldAt + fwd(fieldYaw) * 30)
-        foe.kit.plate = 0
-        foe.kit.shield = 0
-        foe.health = 100
-        step(0.3, aimAt(foe.chest))
-        var atFoe = aimAt(foe.chest)
-        atFoe.fire = true
-        step(dt, atFoe)
-        step(0.1, aimAt(foe.chest))
-        check("and 70 to someone on foot", abs(foe.health - (100 - Mech.pistolDamage)) < 0.01, String(format: "%.0f left", foe.health))
+        // Someone on foot dies of the one shot, whatever they wear and wherever they stand: a full shield, with a
+        // squadmate still on their feet (anything else would only knock them down); sheltered in their own squad's
+        // cleric's bubble; in the anti-mech suit, its armour full.
+        func shotDead(_ wear: () -> Void) -> (dead: Bool, how: String) {
+            put(foe, fieldAt + fwd(fieldYaw) * 30)
+            foe.kit.downed = false
+            foe.kit.plate = 3
+            foe.kit.shield = 100
+            foe.health = 100
+            wear()
+            (m.phasm.ammo, m.phasm.reloadT, m.phasm.fireCool) = (Mech.pistolShots, 0, 0)
+            step(0.3, aimAt(foe.chest))
+            let ammo = m.phasm.ammo
+            var atFoe = aimAt(foe.chest)
+            atFoe.fire = true
+            step(dt, atFoe)
+            step(0.1, aimAt(foe.chest))
+            let how = String(format: "%@, %.0f health, %@", foe.alive ? "alive" : "dead", foe.health, foe.kit.downed ? "knocked down" : "not knocked down")
+            return (!foe.alive && !foe.kit.downed && m.phasm.ammo == ammo - 1, how)
+        }
+        let mateStanding = fighters.contains { $0 !== foe && $0.squad == foe.squad && $0.alive && !$0.kit.downed && !$0.kit.aboard }
+        let shielded = shotDead {}
+        check("and someone on foot dies of the one shot: a full shield, a squadmate still standing", mateStanding && shielded.dead, shielded.how)
+        let cleric = Mech(id: 202, owner: -1, squad: foe.squad, at: fieldAt + fwd(fieldYaw) * 44, yaw: fieldYaw, kind: .cleric)
+        cleric.dropT = 0
+        cleric.pos.y = game.mechGround(cleric.pos + float3(0, 3, 0))
+        game.mechs.append(cleric)
+        var sheltered: Float = 1
+        let inBubble = shotDead {
+            cleric.bubbleT = 5
+            sheltered = game.bubbleShelter(squad: foe.squad, at: foe.chest, from: me, or: me.pos)
+        }
+        game.mechs.removeAll { $0 === cleric }
+        check("in their cleric's bubble too", sheltered < 0.5 && inBubble.dead, inBubble.how + String(format: ", the bubble lets %.0f%% through", sheltered * 100))
+        var armour: Float = 0
+        let suited = shotDead {
+            game.wearSuit(foe)
+            armour = foe.suitGuns.shield
+        }
+        foe.kit.suit = false
+        foe.suitGuns = SuitGuns()
+        check("and in the anti-mech suit, its armour full", armour >= Suit.shieldMax && suited.dead, suited.how + String(format: ", %.0f armour", armour))
         put(foe, fieldAt + fwd(fieldYaw) * 400)
+        foe.kit.downed = false
+        foe.kit.shield = 0
+        foe.kit.plate = 0
         step(dt, cmd { $0.scopeToggle = true })
         step(0.4)
         check("and the sights key again lowers it", !me.scoped && !m.phasm.aiming && m.phasm.ads < 0.05, "")

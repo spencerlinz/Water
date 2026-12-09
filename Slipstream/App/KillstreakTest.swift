@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 import simd
 
 /// `--killstreak-test`: Mech Killstreak without a window, on big Austin open (`MechKillstreak.swift`). The map and the
@@ -308,5 +309,65 @@ enum KillstreakTest {
         for line in k.log + bk.log { print("  \(line)") }
         print(failures == 0 ? "killstreak test: all passed" : "killstreak test: \(failures) failed")
         return failures == 0
+    }
+}
+
+extension KillstreakTest {
+    /// `--killstreak-soak [minutes]`: a Mech Killstreak bot match on Austin, drawn every frame without a window, for
+    /// finding what grows over a match. Every 10 s of play it prints the memory the process uses, what is broken in
+    /// the city, the world stream's own counts and its slowest `prepare` since the last line. Saves nothing.
+    static func soak(minutes: Float) {
+        guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else {
+            print("no Metal device")
+            return
+        }
+        func footprintMB() -> Int {
+            var info = task_vm_info_data_t()
+            var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+            let kr = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+            }
+            return kr == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : -1
+        }
+        let map = GameMap(id: .austinKillstreak)
+        let items = MapBuilder.buildGeometry(map: map, renderer: renderer)
+        let game = Game(map: map)
+        game.playerAutopilot = true
+        game.setupRoyale(player: CharacterRoster.fallback, size: 3, players: 18, seed: 7, skill: 0.75)
+        let presenter = Presenter(game: game, renderer: renderer, staticItems: items)
+        let frame = RenderFrame()
+        let dt: Float = 1 / 60
+        var t: Float = 0, next: Float = 0, worstPrepare = 0.0
+        var frames = 0
+        let started = Date()
+        print("soak: \(minutes) min of Mech Killstreak, 18 bots, drawn every frame at 960x540")
+        print("  play   wall  memMB  holes shapes meshVerts fallen heapVerts revision solids  stream(MB built evicted) worstPrepareMs wreckedMechs")
+        while t <= minutes * 60 {
+            autoreleasepool {
+                game.update(dt: dt, playerCmd: nil)
+                presenter.buildFrame(frame, dt: dt)
+                renderer.ui.begin(size: float2(960, 540))
+                if let cb = renderer.render(frame: frame, width: 960, height: 540) {
+                    cb.commit()
+                    cb.waitUntilCompleted()
+                }
+            }
+            frames += 1
+            worstPrepare = Swift.max(worstPrepare, renderer.worldStream?.stats.prepareMs ?? 0)
+            if t >= next {
+                next += 10
+                let d = game.world.damage.current
+                let meshVerts = d.meshes.reduce(0) { $0 + $1.vertices.count }
+                let heapVerts = d.fallen.values.reduce(0) { $0 + $1.heap.vertices.count }
+                let st = renderer.worldStream?.stats
+                print(String(format: "  %4.0fs %5.0fs %6d  %5d %6d %9d %6d %9d %8d %6d  %6d %5d %7d  %8.1f %4d", t, Date().timeIntervalSince(started), footprintMB(),
+                             d.holes.count, d.shapes.count, meshVerts, d.fallen.count, heapVerts, d.revision, game.world.solids.count,
+                             (st?.bytes ?? 0) / 1_048_576, st?.built ?? 0, st?.evicted ?? 0, worstPrepare, game.mechs.filter(\.wrecked).count))
+                fflush(stdout)
+                worstPrepare = 0
+            }
+            t += dt
+        }
+        print(String(format: "soak done: %d frames in %.0f s", frames, Date().timeIntervalSince(started)))
     }
 }

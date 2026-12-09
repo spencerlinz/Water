@@ -213,6 +213,11 @@ if let i = arguments.firstIndex(of: "--killstreak-keys") {
     let view = GameView(frame: NSRect(x: 0, y: 0, width: 1600, height: 900), device: device)
     exit(view.killstreakKeysTest(directory: arguments[i + 1]) ? 0 : 1)
 }
+if let i = arguments.firstIndex(of: "--killstreak-soak") {
+    let minutes = i + 1 < arguments.count ? Float(arguments[i + 1]) ?? 10 : 10
+    KillstreakTest.soak(minutes: minutes)
+    exit(0)
+}
 if arguments.contains("--killstreak-test") {
     exit(KillstreakTest.run() ? 0 : 1)
 }

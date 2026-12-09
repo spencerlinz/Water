@@ -156,6 +156,9 @@ extension Game {
         case .roof: return 260
         case .roofUnit: return 120
         case .block: return 640
+        // An overpass is built to carry a highway: a column takes ten rockets or so, a span of its deck twenty-five.
+        case .column: return 2400
+        case .deck: return 5200
         }
     }
 
@@ -331,7 +334,7 @@ extension Game {
     private func pancake(_ s: CityStructure, _ b: Int32, _ fresh: [UInt32], carried: [UInt32: Float], down: PartBits) -> [UInt32: Float] {
         let bd = s.buildings[Int(b)]
         var floors: [UInt32] = []
-        for id in bd.parts where s.info(id).kind == .slab && !down.contains(id) && !collapse.doomed.contains(id) {
+        for id in bd.parts where (s.info(id).kind == .slab || s.info(id).kind == .deck) && !down.contains(id) && !collapse.doomed.contains(id) {
             let r = s.bounds(id)
             if r.min.x <= r.max.x { floors.append(id) }
         }
@@ -367,7 +370,8 @@ extension Game {
             }
         }
         var out: [UInt32: Float] = [:]
-        for (f, l) in load where l > s.volume(f) * 2.4 * Game.strength(s.material(f)) { out[f] = mass[f] ?? 0 }
+        // (A span of deck is made to carry traffic, not another span landing on it.)
+        for (f, l) in load where l > s.volume(f) * (s.info(f).kind == .deck ? 1.0 : 2.4) * Game.strength(s.material(f)) { out[f] = mass[f] ?? 0 }
         return out
     }
 
@@ -383,7 +387,10 @@ extension Game {
             guard r.min.x <= r.max.x else { continue }
             let vol = s.volume(id)
             let mid = (r.min + r.max) * 0.5
-            let landing = world.groundHeight(at: float3(mid.x, r.min.y - 0.02, mid.z), radius: 0.3)
+            // (A bridge's span goes all the way down: the deck under it gives way too.)
+            let landing = bd.bridge ? (map.city?.heightAt(mid.x, mid.z) ?? 0) : world.groundHeight(at: float3(mid.x, r.min.y - 0.02, mid.z), radius: 0.3)
+            // Standing on it: on its top, or on a span's road between its parapets.
+            let surface = p.kind == .deck ? r.min.y + 1.2 : r.max.y - 0.25
             var zone = r
             zone.min.x -= 0.3; zone.max.x += 0.3; zone.min.z -= 0.3; zone.max.z += 0.3
             if p.kind.isWall {
@@ -404,7 +411,7 @@ extension Game {
                 let q = v.pos
                 guard q.x >= zone.min.x, q.x <= zone.max.x, q.z >= zone.min.z, q.z <= zone.max.z else { continue }
                 var dmg: Float = 0
-                let onTop = q.x >= r.min.x && q.x <= r.max.x && q.z >= r.min.z && q.z <= r.max.z && q.y >= r.max.y - 0.25 && q.y <= r.max.y + 0.8
+                let onTop = q.x >= r.min.x && q.x <= r.max.x && q.z >= r.min.z && q.z <= r.max.z && q.y >= surface && q.y <= r.max.y + 0.8
                 if p.kind.isWall {
                     if q.y < r.max.y - 0.3 && q.y > landing - 0.6 { dmg = Game.collapseHit }
                 } else if onTop {
@@ -416,9 +423,15 @@ extension Game {
             }
             for m in mechs where m.landed {
                 let rr = m.spec.radius
-                guard m.pos.x > r.min.x - rr, m.pos.x < r.max.x + rr, m.pos.z > r.min.z - rr, m.pos.z < r.max.z + rr,
-                      r.min.y > m.pos.y + 0.5, r.min.y < m.pos.y + 9 else { continue }
-                if vol > 0.2 { mechHits[m.id] = (Game.collapseHit, mid) }
+                guard m.pos.x > r.min.x - rr, m.pos.x < r.max.x + rr, m.pos.z > r.min.z - rr, m.pos.z < r.max.z + rr else { continue }
+                if r.min.y > m.pos.y + 0.5, r.min.y < m.pos.y + 9 {
+                    if vol > 0.2 { mechHits[m.id] = (Game.collapseHit, mid) }
+                } else if !p.kind.isWall, m.pos.x >= r.min.x, m.pos.x <= r.max.x, m.pos.z >= r.min.z, m.pos.z <= r.max.z,
+                          m.pos.y >= surface, m.pos.y <= r.max.y + 1.2 {
+                    // Standing on it: it rides it down, as a soldier does.
+                    let dmg = Swift.min(Game.collapseHit, Game.rideDamage * Swift.max(0, r.max.y - landing) / bd.fh)
+                    if dmg > (mechHits[m.id]?.dmg ?? 0) { mechHits[m.id] = (dmg, mid) }
+                }
             }
         }
         for (id, w) in worst.sorted(by: { $0.key < $1.key }) where w.dmg > 0 {
@@ -618,6 +631,7 @@ extension Game {
             st.fallen[b] = f
         }
         liftOutOfRubble(heap.field, by: collapse.breakers[b].flatMap { soldier($0) })
+        if bd.bridge { bridgeCars(b, heap.field) }
         dropLoot(bd, heap.field)
         if dust { presentLanding(b, heap.field) }
         rubbleChanged?(Game.fallenBounds(bd))
@@ -658,6 +672,47 @@ extension Game {
             m.vel.y = Swift.max(m.vel.y, 0)
             if buried > 0.4 { hitByCollapse(m, Game.collapseHit, from: m.pos, by: breaker) }
         }
+    }
+
+    /// Cars and a bridge's rubble: on every Mac, those parked on a span that came down lie crushed on its rubble, as it
+    /// lies; on the host, those it came down on are crushed and go up (`blowCar`), credited to whoever brought it down.
+    private func bridgeCars(_ b: Int32, _ f: HeapField) {
+        guard let city = map.city, let s = city.structure, !f.isEmpty else { return }
+        let st = world.damage.current
+        var dropped: [(Int32, CityDamage.Wreck)] = []
+        for id in st.fallen[b]?.parts ?? [] {
+            for q in s.riderProps[id] ?? [] where Int(q) < city.props.count && st.wrecks[q] == nil {
+                let prop = city.props[Int(q)]
+                let name = city.propModels[Int(prop.model)]
+                guard CarIndex.isCar(name) || name == "covered_car" else { continue }
+                let at = prop.position
+                let top = Game.rubbleTop(f, at: at, below: at.y - 1) ?? city.heightAt(at.x, at.z)
+                var rng = SplitMix(UInt64(UInt32(bitPattern: q)) &* 0x9FB2_1C65_1E98_DF25 &+ 0x2F)
+                let model = float4x4(translation: float3(at.x, top + 0.05, at.z)) * float4x4(rotationY: prop.yaw + rng.range(-0.5, 0.5))
+                    * float4x4(rotationX: rng.range(-0.18, 0.18)) * float4x4(rotationZ: rng.range(-0.22, 0.22))
+                    * float4x4(scale: float3(1, Game.wreckFlatten, 1)) * float4x4(scale: prop.stretch * prop.scale)
+                dropped.append((q, CityDamage.Wreck(model: model, inverse: model.inverse, center: float3(at.x, top + 0.6, at.z))))
+            }
+        }
+        if !dropped.isEmpty {
+            world.damage.change { st in
+                for (q, w) in dropped {
+                    st.gone.remove(q)
+                    st.wrecks[q] = w
+                }
+            }
+        }
+        guard role != .client else { return }
+        var crushed: [Int32] = []
+        let mid = (f.bounds.min + f.bounds.max) * 0.5
+        city.cars.near(mid, radius: length(f.bounds.max - f.bounds.min) * 0.5) { c in
+            let p = (c.bounds.min + c.bounds.max) * 0.5
+            guard st.wrecks[c.prop] == nil, !st.gone.contains(c.prop),
+                  let top = Game.rubbleTop(f, at: p, below: c.bounds.max.y + 30), top > c.bounds.min.y + 0.6 else { return }
+            crushed.append(c.prop)
+        }
+        let by = collapse.breakers[b].flatMap { soldier($0) }
+        for q in crushed.sorted() { blowCar(q, by: by) }
     }
 
     /// Loot lying where a floor that is down was falls onto what is under it, or onto the rubble; loot the rubble came
@@ -797,8 +852,8 @@ extension Game {
         var longest: Float = 0.35
         var volume: Float = 0
         var center = float3.zero, weight: Float = 0
-        // A tower's sections are big: more pieces between them, and more pieces in all.
-        let tower = bd.tower
+        // A tower's sections are big, and a bridge's spans: more pieces between them, and more pieces in all.
+        let tower = bd.tower || bd.bridge
         let perPart = Swift.max(3, Swift.min(36, (tower ? 1300 : 800) / fresh.count))
         let hub = float2((bd.x0 + bd.x1) * 0.5, (bd.z0 + bd.z1) * 0.5)
         for id in fresh {
@@ -812,7 +867,7 @@ extension Game {
             let floor = world.groundHeight(at: float3(mid.x, r.min.y + 0.01, mid.z), radius: 0.3)
             longest = Swift.max(longest, (2 * Swift.max(0, r.min.y - floor) / 9.8).squareRoot() + 0.2)
             let out: float3? = p.side < 4 ? FacadeFace(rawValue: p.side)?.out : nil
-            let flat = p.kind == .slab || p.kind == .roof || p.kind == .stair || p.kind == .roofUnit
+            let flat = p.kind == .slab || p.kind == .roof || p.kind == .stair || p.kind == .roofUnit || p.kind == .deck
             let piece: Float = flat ? 1.5 : 1.1
             var made = 0
             for i in boxesOf[id] ?? [] where city.boxes[Int(i)].part == id {
@@ -917,10 +972,12 @@ extension Game {
             }
         }
         guard !cells.isEmpty else { return }
-        let mid = float3((bd.x0 + bd.x1) * 0.5, 0, (bd.z0 + bd.z1) * 0.5)
+        // (Out from the middle of the heap of a bridge, which is long.)
+        let mid = bd.bridge ? float3((f.bounds.min.x + f.bounds.max.x) * 0.5, 0, (f.bounds.min.z + f.bounds.max.z) * 0.5)
+            : float3((bd.x0 + bd.x1) * 0.5, 0, (bd.z0 + bd.z1) * 0.5)
         // A tower's is a cloud rolling out down the streets and rising over the roofs round it.
         let big: Float = 1 + 2.5 * saturate(Float(cells.count - 4000) / 30000)
-        let count = Swift.min(bd.tower ? 420 : 220, 40 + cells.count / 6)
+        let count = Swift.min(bd.tower || bd.bridge ? 420 : 220, 40 + cells.count / 6)
         for _ in 0..<count {
             let cell = cells[rng.int(cells.count)]
             var away = float3(cell.p.x - mid.x, 0, cell.p.z - mid.z)

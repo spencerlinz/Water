@@ -19,6 +19,10 @@ enum PartKind: UInt8 {
     case foundation = 0, pier, spandrel, slab, stair, divider, roof, roofUnit
     /// A section of a tower (`CityBuilder.tower`): a few storeys of it, ten metres or so across.
     case block
+    /// A column of a bridge (an overpass's), from the ground to under its deck.
+    case column
+    /// A span of a bridge's deck, from one row of its columns to the next.
+    case deck
 
     var isWall: Bool { self == .pier || self == .spandrel || self == .divider }
     var name: String {
@@ -32,6 +36,8 @@ enum PartKind: UInt8 {
         case .roof: return "roof"
         case .roofUnit: return "roof unit"
         case .block: return "tower section"
+        case .column: return "column"
+        case .deck: return "deck span"
         }
     }
 }
@@ -44,7 +50,9 @@ struct PartInfo {
     /// The storey it is on (a slab: the one under it; a roof: the number of storeys).
     var storey: UInt8
     /// The outside wall it is in (`Side` order: north, south, west, east), 4 for an inside wall; for a flight of stairs
-    /// 5 if it climbs along the building (x or z, whichever the building is longer along) and 6 if back; 255 for none.
+    /// 5 if it climbs along the building (x or z, whichever the building is longer along) and 6 if back; for a span of
+    /// a bridge's deck, bits: 1 if its near end along the bridge rests on the ground (an embankment, a retaining wall)
+    /// rather than on columns, 2 its far end; 255 for none.
     var side: UInt8
 }
 
@@ -75,6 +83,10 @@ struct StructureBuilding {
     var tower = false
     /// The top of its walls: its roof, under any parapet or crown.
     var roofTop: Float = 0
+    /// A bridge (an overpass): its decks in spans (`PartKind.deck`) on rows of columns (`PartKind.column`), its
+    /// foundation where it comes down to the ground. Nobody goes in it, so it is no building to be in (`building(at:)`);
+    /// `base` is the lowest ground under it, and what of it comes down lands on the ground.
+    var bridge = false
 
     var foundation: UInt32 { parts.lowerBound }
     var center: float3 { float3((x0 + x1) * 0.5, base, (z0 + z1) * 0.5) }
@@ -103,11 +115,12 @@ struct StructureRecorder {
     }
 
     mutating func beginBuilding(x0: Float, x1: Float, z0: Float, z1: Float, base: Float, fh: Float, storeys: Int, alongX: Bool, wallMat: CityMat,
-                                tower: Bool = false) -> Int32 {
+                                tower: Bool = false, bridge: Bool = false) -> Int32 {
         let next = UInt32(parts.count + 1)
         var b = StructureBuilding(x0: x0, x1: x1, z0: z0, z1: z1, base: base, fh: fh, storeys: storeys, alongX: alongX, wallMat: wallMat,
                                   parts: next..<next)
         b.tower = tower
+        b.bridge = bridge
         buildings.append(b)
         return Int32(buildings.count - 1)
     }
@@ -186,6 +199,8 @@ final class CityStructure {
     private let partFrame: [UInt32: Int32]
     /// How much of a tower section is what it is built of (floors, columns, its skin), not the space in it.
     static let blockSolidity: Float = 0.15
+    /// How much of a bridge's deck is concrete: box girders under a slab, not solid through.
+    static let deckSolidity: Float = 0.45
     private let lock = NSLock()
     private var graphs: [Int32: SupportGraph] = [:]
     private var boxLists: [Int32: [UInt32: [Int32]]] = [:]
@@ -228,6 +243,7 @@ final class CityStructure {
                 v *= 0.5
             }
             if parts[k].kind == .block { v *= CityStructure.blockSolidity }
+            if parts[k].kind == .deck { v *= CityStructure.deckSolidity }
             volume[k] += v
             if v > biggest[k] {
                 biggest[k] = v
@@ -264,12 +280,13 @@ final class CityStructure {
         return frames[Int(f)]
     }
 
-    /// The building whose footprint (grown by `margin`) a point is in, between its foundation and the top of it.
+    /// The building whose footprint (grown by `margin`) a point is in, between its foundation and the top of it. (Not
+    /// a bridge: nobody is in one.)
     func building(at p: float3, margin: Float = 0) -> Int32? {
         let cell = CityStructure.gridCell
         for i in grid[SIMD2(Int32((p.x / cell).rounded(.down)), Int32((p.z / cell).rounded(.down)))] ?? [] {
             let b = buildings[Int(i)]
-            if p.x >= b.x0 - margin && p.x <= b.x1 + margin && p.z >= b.z0 - margin && p.z <= b.z1 + margin
+            if !b.bridge && p.x >= b.x0 - margin && p.x <= b.x1 + margin && p.z >= b.z0 - margin && p.z <= b.z1 + margin
                 && p.y >= b.base - 0.6 && p.y <= b.bounds.max.y + 0.5 { return i }
         }
         return nil
@@ -564,8 +581,9 @@ final class CityStructure {
             cells(b.aabb) { ownGrid[$0, default: []].append(Int32(i)) }
         }
         let own = ownGrid
-        // Of the parts each touches: the one it stands on, and the one it touches otherwise (its own part first, then
-        // the first by id).
+        // Of the parts each touches: the one it stands on (its own part first, then one under its middle, so a car
+        // across the joint of two spans goes with the one it is mostly on; then the first by id), and the one it touches
+        // otherwise (its own part first, then the first by id).
         var onPart = [UInt32](repeating: 0, count: loose.count)
         var byPart = [UInt32](repeating: 0, count: loose.count)
         let cityBoxes = city.boxes
@@ -574,7 +592,8 @@ final class CityStructure {
                 DispatchQueue.concurrentPerform(iterations: (loose.count + 1023) / 1024) { c in
                     for k in (c * 1024)..<Swift.min(loose.count, (c + 1) * 1024) {
                         let a = loose[k].box, mine = loose[k].part
-                        var bestOn: (Int, UInt32)?, bestBy: (Int, UInt32)?
+                        let mid = (a.min + a.max) * 0.5
+                        var bestOn: (Int, Int, UInt32)?, bestBy: (Int, UInt32)?
                         cells(a) { sq in
                             for j in own[sq] ?? [] {
                                 let b = cityBoxes[Int(j)]
@@ -582,11 +601,13 @@ final class CityStructure {
                                 let id = PartID.id(b.part)
                                 let rank = (id == mine ? 0 : 1, id)
                                 if rests(a, on: b.aabb) {
-                                    if bestOn == nil || rank < bestOn! { bestOn = rank }
+                                    let under = mid.x >= b.aabb.min.x && mid.x <= b.aabb.max.x && mid.z >= b.aabb.min.z && mid.z <= b.aabb.max.z
+                                    let r = (rank.0, under ? 0 : 1, id)
+                                    if bestOn == nil || r < bestOn! { bestOn = r }
                                 } else if bestBy == nil || rank < bestBy! { bestBy = rank }
                             }
                         }
-                        on[k] = bestOn?.1 ?? 0
+                        on[k] = bestOn?.2 ?? 0
                         by[k] = bestBy?.1 ?? 0
                     }
                 }
@@ -731,19 +752,28 @@ final class CityStructure {
     /// By a building (within twelve metres of it across, as far as an awning or a walkway reaches out; from a little
     /// under its foundation, a street below it on a slope, to sixty metres over its top, the Capitol's dome being
     /// twenty-four over its roof), and if so whether up off the ground (or off the building's foundation, whichever is
-    /// lower): what may go with a part of a building, and what is on the ground there (`attachByContact`). Nil when by
-    /// no building.
+    /// lower): what may go with a part of a building, and what is on the ground there (`attachByContact`). By a bridge:
+    /// within three metres of it, and up off the ground there. Nil when by no building.
     func upByBuilding(_ b: AABB, city: CityModel) -> Bool? {
         let c = (b.min + b.max) * 0.5
         let cell = CityStructure.gridCell
         var low: Float?
+        var byBridge = false
         for i in grid[SIMD2(Int32((c.x / cell).rounded(.down)), Int32((c.z / cell).rounded(.down)))] ?? [] {
             let bd = buildings[Int(i)]
+            if bd.bridge {
+                let r = bd.bounds
+                if c.x >= r.min.x - 3, c.x <= r.max.x + 3, c.z >= r.min.z - 3, c.z <= r.max.z + 3, b.min.y >= bd.base - 8, b.min.y <= r.max.y + 10 {
+                    byBridge = true
+                }
+                continue
+            }
             guard c.x >= bd.x0 - 12, c.x <= bd.x1 + 12, c.z >= bd.z0 - 12, c.z <= bd.z1 + 12, b.min.y >= bd.base - 8, b.min.y <= bd.bounds.max.y + 60 else { continue }
             low = Swift.min(low ?? bd.base, bd.base)
         }
-        guard let low else { return nil }
-        return b.min.y > Swift.min(low, city.heightAt(c.x, c.z)) + 0.4
+        guard low != nil || byBridge else { return nil }
+        let ground = city.heightAt(c.x, c.z)
+        return b.min.y > Swift.min(low ?? ground, ground) + 0.4
     }
 
     /// The part of the highest box of a building (or what it goes with) just under `p`, up to `depth` metres down and
@@ -1044,6 +1074,23 @@ struct SupportGraph {
                 if !below.isEmpty { ways[k].append([below]) }
                 if !x0.isEmpty && !x1.isEmpty { ways[k].append([x0, x1]) }
                 if !z0.isEmpty && !z1.isEmpty { ways[k].append([z0, z1]) }
+            case .column:
+                // A bridge's column stands on the ground.
+                grounded[k] = true
+            case .deck:
+                // A span of a bridge's deck rests at each end on the columns there (either will do), or on the ground
+                // where `side` says so (the foundation stands for it): with both columns at one end gone, it comes down.
+                var near: [Int32] = [], far: [Int32] = []
+                let mid = (P.min[aAx] + P.max[aAx]) * 0.5
+                for j in 0..<n where j != k && real[j] && info[j].kind == .column {
+                    let Q = box[j]
+                    guard touching(P, Q, 0.06), abs(Q.max.y - P.min.y) <= 0.1 else { continue }
+                    if (Q.min[aAx] + Q.max[aAx]) * 0.5 < mid { near.append(Int32(j)) } else { far.append(Int32(j)) }
+                }
+                let ground = Int32(b.foundation - first)
+                if p.side != 255 && p.side & 1 != 0 { near.append(ground) }
+                if p.side != 255 && p.side & 2 != 0 { far.append(ground) }
+                if !near.isEmpty && !far.isEmpty { ways[k].append([near, far]) }
             }
         }
         // Whatever the rules find nothing under with the building whole is held up by the parts it touches, while any of

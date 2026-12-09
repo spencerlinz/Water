@@ -483,52 +483,81 @@ final class AustinGenerator {
 
     // MARK: I-35
 
-    /// Two decks over frontage roads from the river to the north, coming down on embankments at their north ends.
+    /// Two decks over frontage roads from the river to the north, coming down on embankments at their north ends. A
+    /// bridge that can come down (`Structure.swift`): each span of each deck rests on the row of columns at either end
+    /// of it, or on the embankment, and goes when both columns at one end of it have, or when it has taken enough.
     func interstate() {
         let x0: Float = 540, x1: Float = 580
         let lower: Float = 25, upper: Float = 32.5
         let south: Float = 100
-        func deck(_ z0: Float, _ z1: Float, _ top: Float) {
+        // The rows of columns, from the south end north; the upper deck's past the lower's end only where the
+        // embankment under it is still low.
+        var rows: [Float] = []
+        var cz = south - 6
+        while cz > -1146 {
+            rows.append(cz)
+            cz -= 42
+        }
+        func underUpper(_ z: Float) -> Bool { z > -948 || g(560, z) < upper - 4 }
+        var lowest = Float.greatestFiniteMagnitude
+        var zz = south
+        while zz >= -1150 {
+            for x in [x0 - 2.4, 560, x1 + 2.4] { lowest = Swift.min(lowest, g(x, zz)) }
+            zz -= 6
+        }
+        let si = b.structure.beginBuilding(x0: x0 - 2.4, x1: x1 + 2.4, z0: -1150, z1: south, base: lowest, fh: 4, storeys: 0, alongX: false,
+                                           wallMat: .concrete, bridge: true)
+        // Its foundation: the retaining wall where the lower deck comes down onto its embankment.
+        b.structure.current = b.structure.add(PartInfo(building: si, kind: .foundation, storey: 0, side: 255))
+        b.box(x0, x1, -952, -950, g(560, -945) - 1, lower - 1.4, .concrete, tint: CityTint.wall(6))
+        /// A span of deck from `z0` to `z1` (north to south) at `top`, on the ground at its north end (`groundNorth`) or
+        /// its south (`groundSouth`) rather than on columns; the barrier across its south end if it is the deck's last.
+        func deck(_ z0: Float, _ z1: Float, _ top: Float, storey: Int, groundNorth: Bool = false, groundSouth: Bool = false) {
+            let side: UInt8 = (groundNorth ? 1 : 0) | (groundSouth ? 2 : 0)
+            b.structure.current = b.structure.add(PartInfo(building: si, kind: .deck, storey: UInt8(storey), side: side))
             b.box(x0, x1, z0, z1, top - 1.4, top, .concrete, tint: CityTint.lightConcrete)
             b.box(x0 + 2, x1 - 2, z0, z1, top, top + 0.03, .asphalt, tint: CityTint.asphalt, flags: CityBox.noBottom)
             b.box(x0, x0 + 0.4, z0, z1, top, top + 1.1, .concrete, tint: 7)
             b.box(x1 - 0.4, x1, z0, z1, top, top + 1.1, .concrete, tint: 7)
             b.box(559.7, 560.3, z0, z1, top, top + 0.9, .concrete, tint: 7, flags: CityBox.solid | CityBox.small)
+            if z1 >= south { b.box(x0, x1, south - 0.6, south, top, top + 1.1, .concrete, tint: 7) }
         }
-        // In segments, so that each lies in the chunks it passes over.
-        var z = south
-        while z > -950 {
-            let z0 = Swift.max(z - 64, -950)
-            deck(z0, z, lower)
-            z = z0
+        // The spans: from the south end to the second row, then row to row, the last to the embankment. (Each under 64 m,
+        // so that each lies in the chunks it passes over.)
+        let lowerRows = rows.filter { $0 > -948 }
+        var ends = [south] + lowerRows.dropFirst() + [-950]
+        for k in 0..<(ends.count - 1) { deck(ends[k + 1], ends[k], lower, storey: 0, groundNorth: k == ends.count - 2) }
+        ends = [south] + rows.dropFirst() + [-1150]
+        for k in 0..<(ends.count - 1) {
+            let n = ends[k + 1], sz = ends[k]
+            deck(n, sz, upper, storey: 1, groundNorth: k == ends.count - 2 || !underUpper(n), groundSouth: sz < south && !underUpper(sz))
         }
-        z = south
-        while z > -1150 {
-            let z0 = Swift.max(z - 64, -1150)
-            deck(z0, z, upper)
-            z = z0
+        // Columns: one under each side of each deck, each its own part, with the upper deck's going past the lower one
+        // outside it, a bracket on top under the deck's edge.
+        func column(_ storey: Int, _ boxes: () -> Void) {
+            b.structure.current = b.structure.add(PartInfo(building: si, kind: .column, storey: UInt8(storey), side: 255))
+            boxes()
         }
-        // Columns: one under each side of each deck, with the upper deck's going past the lower one outside it.
-        var cz = south - 6
-        while cz > -1146 {
+        for cz in rows {
             let gnd = g(560, cz)
             if cz > -948 {
-                b.box(x0 + 3, x0 + 5, cz - 1, cz + 1, gnd - 0.5, lower - 1.4, .concrete, tint: CityTint.wall(6))
-                b.box(x1 - 5, x1 - 3, cz - 1, cz + 1, gnd - 0.5, lower - 1.4, .concrete, tint: CityTint.wall(6))
-                b.box(x0 - 2.4, x0 - 0.4, cz - 1, cz + 1, gnd - 0.5, upper - 1.4, .concrete, tint: CityTint.wall(6))
-                b.box(x1 + 0.4, x1 + 2.4, cz - 1, cz + 1, gnd - 0.5, upper - 1.4, .concrete, tint: CityTint.wall(6))
-                b.box(x0 - 2.4, x0, cz - 1, cz + 1, upper - 2.6, upper - 1.4, .concrete, tint: CityTint.wall(6))
-                b.box(x1, x1 + 2.4, cz - 1, cz + 1, upper - 2.6, upper - 1.4, .concrete, tint: CityTint.wall(6))
-            } else if g(560, cz) < upper - 4 {
-                b.box(x0 + 4, x0 + 6, cz - 1, cz + 1, gnd - 0.5, upper - 1.4, .concrete, tint: CityTint.wall(6))
-                b.box(x1 - 6, x1 - 4, cz - 1, cz + 1, gnd - 0.5, upper - 1.4, .concrete, tint: CityTint.wall(6))
+                column(0) { b.box(x0 + 3, x0 + 5, cz - 1, cz + 1, gnd - 0.5, lower - 1.4, .concrete, tint: CityTint.wall(6)) }
+                column(0) { b.box(x1 - 5, x1 - 3, cz - 1, cz + 1, gnd - 0.5, lower - 1.4, .concrete, tint: CityTint.wall(6)) }
+                column(1) {
+                    b.box(x0 - 2.4, x0 - 0.4, cz - 1, cz + 1, gnd - 0.5, upper - 1.4, .concrete, tint: CityTint.wall(6))
+                    b.box(x0 - 2.4, x0, cz - 1, cz + 1, upper - 2.6, upper - 1.4, .concrete, tint: CityTint.wall(6))
+                }
+                column(1) {
+                    b.box(x1 + 0.4, x1 + 2.4, cz - 1, cz + 1, gnd - 0.5, upper - 1.4, .concrete, tint: CityTint.wall(6))
+                    b.box(x1, x1 + 2.4, cz - 1, cz + 1, upper - 2.6, upper - 1.4, .concrete, tint: CityTint.wall(6))
+                }
+            } else if underUpper(cz) {
+                column(1) { b.box(x0 + 4, x0 + 6, cz - 1, cz + 1, gnd - 0.5, upper - 1.4, .concrete, tint: CityTint.wall(6)) }
+                column(1) { b.box(x1 - 6, x1 - 4, cz - 1, cz + 1, gnd - 0.5, upper - 1.4, .concrete, tint: CityTint.wall(6)) }
             }
-            cz -= 42
         }
-        // Retaining walls where the embankments begin, and a barrier at the decks' south ends.
-        b.box(x0, x1, -952, -950, g(560, -945) - 1, lower - 1.4, .concrete, tint: CityTint.wall(6))
-        b.box(x0, x1, south - 0.6, south, lower, lower + 1.1, .concrete, tint: 7)
-        b.box(x0, x1, south - 0.6, south, upper, upper + 1.1, .concrete, tint: 7)
+        b.structure.current = 0
+        b.structure.endBuilding(roofTop: upper + 1.1)
         city.paint(x0 - 2, x1 + 2, -1350, -950, .asphalt)
         city.shadeRect(x0 - 3, x1 + 3, -1150, south, to: 0.3, feather: 6)
         b.take(515, 605, -1400, south, 1)

@@ -83,7 +83,8 @@ enum CollapseTest {
             return q.min.x <= q.max.x
         }
         func building(_ b: Int32) -> StructureBuilding { s.buildings[Int(b)] }
-        var kinds = [Int](repeating: 0, count: 9)
+        let kindCount = Int(PartKind.deck.rawValue) + 1
+        var kinds = [Int](repeating: 0, count: kindCount)
         for p in s.parts { kinds[Int(p.kind.rawValue)] += 1 }
         let tg = Date()
         var orphans = 0
@@ -91,7 +92,7 @@ enum CollapseTest {
         let graphTime = Date().timeIntervalSince(tg)
         let tallOnes = s.buildings.indices.filter { !s.buildings[$0].tower && s.buildings[$0].storeys >= 2 && s.buildings[$0].bounds.min.x <= s.buildings[$0].bounds.max.x }
             .map { Int32($0) }
-        let kindList = (0..<9).compactMap { k in PartKind(rawValue: UInt8(k)).map { "\(kinds[k]) \($0.name)" } }.joined(separator: ", ")
+        let kindList = (0..<kindCount).compactMap { k in PartKind(rawValue: UInt8(k)).map { "\(kinds[k]) \($0.name)" } }.joined(separator: ", ")
         check("Austin's buildings are made of parts, and what holds each up is worked out quickly",
               tallOnes.count > 20 && kinds[Int(PartKind.pier.rawValue)] > 500 && kinds[Int(PartKind.slab.rawValue)] > 100 && graphTime < 2,
               String(format: "%d buildings (%d of two storeys or more): %@; every building's in %.2f s, %d parts nothing was found holding up",
@@ -923,6 +924,279 @@ enum CollapseTest {
             game.leaveMech(me, a, ejected: false)
             game.mechs.removeAll { $0 === a }
             game.resetDestruction()
+        }
+
+        // MARK: the overpass
+
+        if let bi = s.buildings.indices.first(where: { s.buildings[$0].bridge }).map({ Int32($0) }) {
+            game.resetDestruction()
+            let bd = building(bi)
+            let g = s.graph(bi)
+            let spans = bd.parts.filter { s.info($0).kind == .deck && real($0) }
+            let columns = bd.parts.filter { s.info($0).kind == .column && real($0) }
+            let lowerSpans = spans.filter { s.info($0).storey == 0 }, upperSpans = spans.filter { s.info($0).storey == 1 }
+            let held = spans.filter { !g.ways[Int($0 - g.first)].isEmpty }
+            check("I-35's decks are a bridge: spans on rows of columns, each held up at both ends",
+                  lowerSpans.count >= 20 && upperSpans.count >= 25 && columns.count >= 90 && held.count == spans.count && g.orphans.isEmpty,
+                  "\(lowerSpans.count) spans of the lower deck and \(upperSpans.count) of the upper, \(columns.count) columns; \(held.count) of \(spans.count) spans held up, \(g.orphans.count) parts by nothing")
+            func centre(_ id: UInt32) -> float3 {
+                let q = s.bounds(id)
+                return (q.min + q.max) * 0.5
+            }
+            /// The spans with an end on any of `cols`.
+            func resting(on cols: [UInt32]) -> [UInt32] {
+                spans.filter { sp in
+                    let P = s.bounds(sp)
+                    return cols.contains { c in
+                        let Q = s.bounds(c)
+                        return abs(Q.max.y - P.min.y) < 0.1 && Q.min.z <= P.max.z + 0.06 && Q.max.z >= P.min.z - 0.06 && Q.min.x <= P.max.x + 0.06
+                            && Q.max.x >= P.min.x - 0.06
+                    }
+                }
+            }
+            func isCar(_ q: Int32) -> Bool {
+                let name = city.propModels[Int(city.props[Int(q)].model)]
+                return CarIndex.isCar(name) || name == "covered_car"
+            }
+            func carsOn(_ ids: [UInt32]) -> [Int32] { ids.flatMap { (s.riderProps[$0] ?? []).filter(isCar) } }
+            // The rows with two columns under each deck, from the south end north.
+            var byZ: [Int: [UInt32]] = [:]
+            for c in columns { byZ[Int(centre(c).z.rounded()), default: []].append(c) }
+            let rows = byZ.keys.sorted(by: >).compactMap { z -> (lower: [UInt32], upper: [UInt32])? in
+                let cs = byZ[z]!
+                let lo = cs.filter { s.info($0).storey == 0 }.sorted(), up = cs.filter { s.info($0).storey == 1 }.sorted()
+                guard lo.count == 2, up.count == 2, resting(on: lo).count == 2 else { return nil }
+                return (lo, up)
+            }
+            let ground: (float3) -> Float = { p in city.heightAt(p.x, p.z) }
+            if rows.count >= 9 {
+                // Rows well apart, in the middle: the one with the most cars parked on the lower spans resting on it.
+                let middle = Array(rows[2..<(rows.count - 2)])
+                let rowA = middle.max { carsOn(resting(on: $0.lower)).count < carsOn(resting(on: $1.lower)).count }!
+                let ia = rows.firstIndex { $0.lower == rowA.lower }!
+                let rowB = rows[ia >= rows.count / 2 ? ia - 4 : ia + 4]
+                let lowA = resting(on: rowA.lower).filter { s.info($0).storey == 0 }
+                let upA = resting(on: rowA.upper)
+                let cars = carsOn(lowA)
+                let navBefore = rowA.lower.map { c -> Bool in
+                    let q = centre(c)
+                    return r.nav?.passable(float3(q.x, ground(q), q.z)) ?? true
+                }
+                // Someone under a lower span, someone on the other one's road, someone on the upper deck over them.
+                let a0 = s.bounds(lowA[0]), a1 = s.bounds(lowA[1])
+                let mid0 = (a0.min + a0.max) * 0.5, mid1 = (a1.min + a1.max) * 0.5
+                let under = others[0], rider = others[1], above = others[2]
+                put(under, float3(566, 0, mid0.z), onto: ground(float3(566, 0, mid0.z)))
+                put(rider, float3(550, 0, mid1.z), onto: a1.min.y + 1.43)
+                put(above, float3(570, 0, mid1.z), onto: s.bounds(upA[0]).min.y + 1.43)
+                put(me, float3(625, 0, mid0.z))
+                step(0.5)
+                // Mech rockets at the lower deck's columns at the row, from along the road under it.
+                func rocketAt(_ col: UInt32, most: Int) -> Int {
+                    let q = s.bounds(col)
+                    let at = float3((q.min.x + q.max.x) * 0.5, q.min.y + (q.max.y - q.min.y) * 0.5, q.max.z + 8)
+                    var n = 0
+                    while !downNow().contains(col) && !game.collapse.doomed.contains(col) && n < most {
+                        game.projectiles.append(Projectile(kind: .mechRocket, pos: at, vel: float3(0, 0, -Mech.rocketSpeed), shooter: me.id, mech: -1, life: 3))
+                        n += 1
+                        step(0.4)
+                    }
+                    return n
+                }
+                let first = rocketAt(rowA.lower[0], most: 40)
+                step(Game.groanTime + 1)
+                let afterOne = Set(lowA).intersection(fallen()).isEmpty && downNow().contains(rowA.lower[0])
+                check("a mech's rockets bring down a column of the overpass, ten or so of them, and with its other column there the deck stays up",
+                      afterOne && first >= 6 && first <= 16, "\(first) rockets (a tower's whole foot takes 24 or fewer)")
+                let second = rocketAt(rowA.lower[1], most: 40)
+                step(Game.groanTime + 4.5)
+                let downA = fallen().intersection(Set(bd.parts))
+                let expectA = Set(lowA + rowA.lower)
+                check("with both columns there gone, the two spans of the lower deck resting on them come down, and nothing else",
+                      downA == expectA, "\(second) more rockets; down: \(kindsOf(Array(downA)))")
+                check("whoever is under it takes 80, whoever rode it down is hurt and lands on the rubble, whoever is on the deck above is left alone",
+                      under.alive && abs(under.health - (100 - Game.collapseHit)) < 0.01 && rider.alive && rider.health < 100 && above.health == 100
+                        && abs(above.pos.y - (s.bounds(upA[0]).min.y + 1.43)) < 0.2,
+                      String(format: "under %.0f, rider %.0f at %.1f m over the ground, above %.0f", under.health, rider.health, rider.pos.y - ground(rider.pos), above.health))
+                // The rubble: on the ground under where it was, low enough to walk over, nothing of it left up there.
+                let f = world.damage.current.fallen[bi]
+                var tops: [Float] = []
+                var steepest: Float = 0
+                if let fl = f?.field {
+                    for sp in lowA {
+                        let q = s.bounds(sp)
+                        var z = q.min.z + 2
+                        while z < q.max.z - 2 {
+                            var x = q.min.x + 2
+                            while x < q.max.x - 2 {
+                                let p = float3(x, 0, z)
+                                if let t = Game.rubbleTop(fl, at: p, below: q.min.y - 1) { tops.append(t - ground(p)) } else { tops.append(-1) }
+                                x += 4
+                            }
+                            z += 4
+                        }
+                    }
+                    for l in fl.layers {
+                        for k in 0..<fl.nz {
+                            for i in 0..<(fl.nx - 1) {
+                                let c = k * fl.nx + i
+                                if !l.floor[c].isNaN && !l.floor[c + 1].isNaN && l.top[c] > l.floor[c] + 0.02 && l.top[c + 1] > l.floor[c + 1] + 0.02 {
+                                    steepest = Swift.max(steepest, abs(l.top[c] - l.top[c + 1]))
+                                }
+                            }
+                        }
+                    }
+                }
+                let leftUp = lowA.flatMap { sp -> [[Float]] in
+                    var q = s.bounds(sp)
+                    q.min.x += 0.5; q.max.x -= 0.5; q.min.z += 0.5; q.max.z -= 0.5
+                    return nearSolids([q])
+                }
+                var who: [String] = []
+                for sp in lowA {
+                    var q = s.bounds(sp)
+                    q.min.x += 0.5; q.max.x -= 0.5; q.min.z += 0.5; q.max.z -= 0.5
+                    world.eachSolidIndex(x0: q.min.x, x1: q.max.x, z0: q.min.z, z1: q.max.z) { i in
+                        let b = world.solids[i]
+                        guard b.min.y > -1e4, b.overlaps(q), who.count < 4 else { return }
+                        let owner = city.propSolids.first { $0.value.contains(Int32(i)) }?.key
+                        let rides = owner.flatMap { o in s.riderProps.first { $0.value.contains(o) }?.key }
+                        let st = world.damage.current
+                        who.append("; solid \(i) tag \(world.solidTags[i]): prop " + (owner.map { o in
+                            "\(o) \(city.propModels[Int(city.props[Int(o)].model)]) at y \(city.props[Int(o)].position.y), riding " + (rides.map { "\(s.info($0).kind.name) \($0)\(lowA.contains($0) ? " (down)" : "")" } ?? "nothing")
+                                + ", gone \(st.gone.contains(o)), wrecked \(st.wrecks[o] != nil)"
+                        } ?? "none"))
+                    }
+                }
+                check("its rubble lies on the ground under where it was, a metre or so deep, and nothing of it is left up there",
+                      !tops.isEmpty && tops.allSatisfy { $0 > 0.2 && $0 < 3.5 } && steepest <= HeapField.maxStep + 0.01 && leftUp.isEmpty,
+                      String(format: "%d spots, %.1f to %.1f m deep; steepest step %.2f m; %d boxes left where it was", tops.count, tops.min() ?? 0, tops.max() ?? 0, steepest, leftUp.count)
+                        + leftUp.prefix(2).map { b in String(format: " [%.1f..%.1f, %.1f..%.1f, %.1f..%.1f tag %.0f]", b[0], b[3], b[1], b[4], b[2], b[5], b[6]) }.joined()
+                        + who.joined())
+                let st = world.damage.current
+                let lying = cars.filter { q in
+                    guard let w = st.wrecks[q], !st.gone.contains(q) else { return false }
+                    let p = city.props[Int(q)].position
+                    return w.center.y < ground(p) + 3.5 && w.center.y > ground(p)
+                }
+                check("the cars parked on it come down with it and lie crushed on its rubble", lying.count == cars.count,
+                      "\(lying.count) of \(cars.count)")
+                let navAfter = rowA.lower.map { c -> Bool in
+                    let q = centre(c)
+                    return r.nav?.passable(float3(q.x, ground(q), q.z)) ?? false
+                }
+                check("bots' map of the way has it open where the columns stood", navAfter.allSatisfy { $0 },
+                      "open before: \(navBefore), after: \(navAfter)")
+                // A bot sent across under the overpass, over the rubble.
+                let westZ = mid0.z, from = float3(518, 0, westZ), to = float3(602, 0, westZ)
+                if let bot = mate, let brain = mateBrain {
+                    put(bot, float3(from.x, 0, from.z))
+                    bot.brain = brain
+                    brain.reset()
+                    put(me, float3(from.x - 3, 0, from.z))
+                    game.comms.following[bot.id] = nil
+                    let stuck0 = game.statsStuckEvents
+                    var t: Float = 0, lastPing: Float = -9, over: Float = 0
+                    let dest = float3(to.x, ground(to), to.z)
+                    while t < 40 && length(flat(bot.pos - dest)) >= 5 {
+                        if t - lastPing > 1 {
+                            lastPing = t
+                            _ = game.requestPing(PingRequest(kind: .going, pos: dest + float3(0, 0.1, 0)), by: me)
+                        }
+                        tick()
+                        t += dt
+                        if bot.pos.x > 541 && bot.pos.x < 579 { over = Swift.max(over, bot.pos.y - ground(bot.pos)) }
+                    }
+                    let across = length(flat(bot.pos - dest)) < 5 && bot.alive
+                    check("a bot sent across under the overpass climbs over its rubble and gets there", across && game.statsStuckEvents - stuck0 <= 1,
+                          String(format: "%@ in %.1f s, up to %.1f m over the ground, stuck %d times", across ? "across" : "not across", t, over, game.statsStuckEvents - stuck0))
+                    bot.brain = nil
+                    put(bot, float3(5000, 0, 5000))
+                }
+                // The upper deck coming down on the lower: the columns under it at another row.
+                let upB = resting(on: rowB.upper).filter { s.info($0).storey == 1 }
+                let lowB = resting(on: rowB.lower).filter { s.info($0).storey == 0 }
+                let caught = others[3]
+                let b0 = s.bounds(lowB[0])
+                put(caught, float3(552, 0, (b0.min.z + b0.max.z) * 0.5), onto: b0.min.y + 1.43)
+                put(me, float3(625, 0, (b0.min.z + b0.max.z) * 0.5))
+                step(0.3)
+                game.bringDown(bi, rowB.upper, by: me.id)
+                step(Game.groanTime + Game.crushDelay.upperBound + 5)
+                let downB = fallen().intersection(Set(bd.parts)).subtracting(downA)
+                let expectB = Set(upB + lowB + rowB.upper)
+                check("brought down, the upper deck lands on the lower deck under it, which gives way under it; its columns stand",
+                      downB == expectB && !rowB.lower.contains(where: { downNow().contains($0) }),
+                      "down: \(kindsOf(Array(downB))), of \(kindsOf(Array(expectB)))")
+                check("and whoever was on the lower deck under it is caught by it", caught.alive && abs(caught.health - (100 - Game.collapseHit)) < 0.01,
+                      String(format: "%.0f health", caught.health))
+                // A mech walked across the rubble where both decks came down (it stands too tall to go under the upper one).
+                if let fl = world.damage.current.fallen[bi]?.field {
+                    let crossZ = (b0.min.z + b0.max.z) * 0.5, from = float3(518, 0, crossZ), to = float3(602, 0, crossZ)
+                    if let sm = me.mechID.flatMap({ id in game.mechs.first { $0.id == id } }) { game.leaveMech(me, sm, ejected: false) }
+                    game.mechSerial += 1
+                    let start = float3(from.x - 6, game.mechGround(float3(from.x - 6, ground(from) + 3, from.z)), from.z)
+                    // (Facing east: a mech's forward is -z turned by its yaw.)
+                    let walker = Mech(id: game.mechSerial, owner: me.id, squad: me.squad, at: start, yaw: -.pi / 2, kind: .anvil)
+                    walker.features = .all
+                    walker.dropT = 0
+                    walker.health = walker.spec.maxHealth
+                    game.mechs.append(walker)
+                    put(me, start)
+                    game.boardMech(me, walker)
+                    step(walker.spec.embarkTime + 0.2)
+                    walker.pos = start
+                    walker.vel = .zero
+                    walker.yaw = -.pi / 2
+                    walker.legYaw = walker.yaw
+                    var walk = UserCmd(yaw: walker.yaw, pitch: 0)
+                    walk.forward = 1
+                    var deepest: Float = 0, onHeap = 0
+                    for _ in 0..<Int(16 / dt) {
+                        tick(walk)
+                        if let t = Game.rubbleTop(fl, at: walker.pos, below: walker.pos.y + Mech.height), t > ground(walker.pos) + 0.3 {
+                            onHeap += 1
+                            deepest = Swift.max(deepest, t - walker.pos.y)
+                        }
+                        if walker.pos.x > to.x + 4 { break }
+                    }
+                    let went = walker.pos.x - start.x
+                    check("a mech walks across the rubble where the overpass came down, on top of it, not into it", onHeap > 10 && deepest < 0.6 && went > 60,
+                          String(format: "%.0f m walked, %d steps on the rubble, at most %.2f m into it", went, onHeap, deepest))
+                    game.leaveMech(me, walker, ejected: false)
+                    game.mechs.removeAll { $0 === walker }
+                }
+                // What a span itself takes: mech rockets at the middle of its underside.
+                let rowC = rows[ia >= rows.count / 2 ? ia - 2 : ia + 2]
+                let target = resting(on: rowC.lower).filter { s.info($0).storey == 0 && !downNow().contains($0) }.first { sp in
+                    let q = s.bounds(sp)
+                    return !resting(on: rowA.lower + rowB.lower).contains(sp) && q.max.z - q.min.z > 30
+                }
+                if let sp = target {
+                    let q = s.bounds(sp)
+                    let at = float3(552, ground(float3(552, 0, (q.min.z + q.max.z) * 0.5)) + 1.5, (q.min.z + q.max.z) * 0.5)
+                    put(me, float3(625, 0, at.z))
+                    var n = 0
+                    while !downNow().contains(sp) && n < 80 {
+                        game.projectiles.append(Projectile(kind: .mechRocket, pos: at, vel: float3(0, Mech.rocketSpeed, 0), shooter: me.id, mech: -1, life: 3))
+                        n += 1
+                        step(0.4)
+                    }
+                    step(Game.groanTime + 4.5)
+                    let spanDown = downNow().contains(sp)
+                    let upOver = resting(on: rowC.upper).filter { s.info($0).storey == 1 && s.bounds($0).min.z < q.max.z - 1 && s.bounds($0).max.z > q.min.z + 1 }
+                    check("a span of deck itself comes down under mech rockets, but only after twenty or so: much harder than a building",
+                          spanDown && n >= 15 && n <= 30 && !upOver.contains(where: { downNow().contains($0) }),
+                          "\(n) rockets at its middle (a building's wall takes two, a tower's whole foot 24 or fewer); the deck over it \(upOver.contains(where: { downNow().contains($0) }) ? "came down too" : "stands")")
+                } else {
+                    check("a span of the lower deck to fire at", false)
+                }
+            } else {
+                check("rows of columns under both decks of the overpass", false, "\(rows.count) found")
+            }
+            game.resetDestruction()
+        } else {
+            check("the overpass is a bridge that can come down", false, "no bridge in Austin")
         }
 
         print(failures == 0 ? "ALL COLLAPSE CHECKS PASSED" : "\(failures) FAILED")

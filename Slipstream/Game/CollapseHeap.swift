@@ -107,6 +107,8 @@ struct CollapseHeap {
     /// How far round a building its rubble can land: further from a taller one, whose walls fall further out and whose
     /// heap spreads wider.
     static func margin(_ b: StructureBuilding) -> Float {
+        // A bridge's spans come down flat, its columns round their feet.
+        if b.bridge { return 6 }
         // A tower's comes down from so high that it lands wide: a third of its height out, up to 45 m.
         if b.tower { return Swift.min(45, Swift.max(15, (b.roofTop - b.base) * 0.3)) }
         return Swift.min(12, Swift.max(4.5, Float(b.storeys) * 1.1))
@@ -118,8 +120,22 @@ struct CollapseHeap {
         let b = s.buildings[Int(bi)]
         let cell = HeapField.cell
         let margin = CollapseHeap.margin(b)
-        let x0 = b.x0 - margin, z0 = b.z0 - margin
-        let nx = Int(((b.x1 + margin - x0) / cell).rounded(.up)), nz = Int(((b.z1 + margin - z0) / cell).rounded(.up))
+        var lo = float2(b.x0 - margin, b.z0 - margin), hi = float2(b.x1 + margin, b.z1 + margin)
+        if b.bridge {
+            // A bridge is long: its heap is only round what of it is down.
+            var a = float2(repeating: .greatestFiniteMagnitude), z = -a
+            for id in b.parts where id != b.foundation && down.contains(id) {
+                let r = s.bounds(id)
+                guard r.min.x <= r.max.x else { continue }
+                a = simd_min(a, float2(r.min.x, r.min.z))
+                z = simd_max(z, float2(r.max.x, r.max.z))
+            }
+            guard a.x <= z.x else { return out }
+            lo = simd_max(lo, a - margin)
+            hi = simd_min(hi, z + margin)
+        }
+        let x0 = lo.x, z0 = lo.y
+        let nx = Int(((hi.x - x0) / cell).rounded(.up)), nz = Int(((hi.y - z0) / cell).rounded(.up))
         guard nx > 0, nz > 0, nx * nz < 400_000 else { return out }
         let n = nx * nz
         @inline(__always) func center(_ c: Int) -> float2 { float2(x0 + (Float(c % nx) + 0.5) * cell, z0 + (Float(c / nx) + 0.5) * cell) }
@@ -153,7 +169,7 @@ struct CollapseHeap {
         var floors = [[Float]](repeating: [Float](repeating: .nan, count: n), count: storeys + 1)
         for c in 0..<n {
             let p = center(c)
-            if p.x > b.x0 && p.x < b.x1 && p.y > b.z0 && p.y < b.z1 {
+            if !b.bridge && p.x > b.x0 && p.x < b.x1 && p.y > b.z0 && p.y < b.z1 {
                 floors[0][c] = b.base + 0.02
             } else if let other = s.building(at: float3(p.x, city.heightAt(p.x, p.y) + 0.5, p.y)), other != bi {
                 continue
@@ -173,7 +189,7 @@ struct CollapseHeap {
         var blocked = [[Bool]](repeating: [Bool](repeating: false, count: n), count: storeys + 1)
         for id in ids where !isDown(id) {
             let pi = s.info(id)
-            guard pi.kind.isWall || pi.kind == .stair || pi.kind == .roofUnit || pi.kind == .block else { continue }
+            guard pi.kind.isWall || pi.kind == .stair || pi.kind == .roofUnit || pi.kind == .block || pi.kind == .column else { continue }
             for r in ownBoxes(id) where r.max.y - r.min.y > 0.5 {
                 cells(r) { c in
                     for l in 0...storeys where !floors[l][c].isNaN {
@@ -194,9 +210,10 @@ struct CollapseHeap {
             }
         }
 
-        // A tower's sections still standing over where others have gone (held up by those either side): room under them.
-        if b.tower {
-            for id in ids where !isDown(id) && s.info(id).kind == .block {
+        // A tower's sections still standing over where others have gone (held up by those either side), and a bridge's
+        // spans still standing: room under them.
+        if b.tower || b.bridge {
+            for id in ids where !isDown(id) && (s.info(id).kind == .block || s.info(id).kind == .deck) {
                 for r in ownBoxes(id) where r.min.y > b.base + 0.5 {
                     cells(r) { c in
                         if !floors[0][c].isNaN { ceiling[0][c] = Swift.min(ceiling[0][c], r.min.y - 0.3) }
@@ -230,6 +247,13 @@ struct CollapseHeap {
             } else if pi.kind == .block {
                 // A tower's section scatters as it comes down, the further the higher it was.
                 let spread = Swift.min(margin * 0.9, 0.4 + 0.22 * Swift.max(0, src.min.y - b.base))
+                foot.min.x -= spread; foot.max.x += spread; foot.min.z -= spread; foot.max.z += spread
+            } else if pi.kind == .deck {
+                // A span of deck comes down flat, barely past its edges.
+                foot.min.x -= 1; foot.max.x += 1; foot.min.z -= 1; foot.max.z += 1
+            } else if pi.kind == .column {
+                // A column crumbles round its foot, the further the taller it was.
+                let spread = Swift.min(margin * 0.9, 1 + 0.12 * h)
                 foot.min.x -= spread; foot.max.x += spread; foot.min.z -= spread; foot.max.z += spread
             } else if pi.kind == .divider {
                 let across = 0.35 * h
@@ -500,6 +524,31 @@ struct CollapseHeap {
                     let m = float4x4(translation: float3(at.x, y + size.y * 0.3, at.y)) * float4x4(rotationY: rng.range(0, 2 * .pi))
                         * float4x4(rotationX: rng.range(-1.2, 1.2)) * float4x4(rotationZ: rng.range(-0.5, 0.5))
                     plate(&mesh, m, size, top: face, core: wallCore)
+                }
+            case .deck:
+                // Slabs of the deck, the road still on some, broken across and lying tilted on the heap.
+                let count = Swift.min(12, 2 + Int((r.max.x - r.min.x) * (r.max.z - r.min.z) / 160))
+                let road = UInt32(CityMat.asphalt.rawValue) | UInt32(CityTint.asphalt) << 8
+                let under = UInt32(CityMat.concrete.rawValue) | UInt32(CityTint.lightConcrete) << 8
+                for _ in 0..<count {
+                    let at = float2(rng.range(r.min.x + 1, r.max.x - 1), rng.range(r.min.z + 1, r.max.z - 1))
+                    guard let y = surface(f, at) else { continue }
+                    let size = float3(rng.range(1.6, 3.2), rng.range(0.3, 0.45), rng.range(1.2, 2.6))
+                    let m = float4x4(translation: float3(at.x, y + 0.1, at.y)) * float4x4(rotationY: rng.range(0, 2 * .pi))
+                        * float4x4(rotationX: rng.range(-0.4, 0.4)) * float4x4(rotationZ: rng.range(-0.3, 0.3))
+                    plate(&mesh, m, size, top: rng.chance(0.7) ? road : under, core: slabCore)
+                }
+            case .column:
+                // Lengths of the column lying where it fell.
+                let foot = float2((r.min.x + r.max.x) * 0.5, (r.min.z + r.max.z) * 0.5)
+                let concrete = UInt32(CityMat.concrete.rawValue) | UInt32(CityTint.wall(6)) << 8
+                for _ in 0..<(2 + rng.int(2)) {
+                    let at = foot + float2(rng.range(-2.5, 2.5), rng.range(-2.5, 2.5))
+                    guard let y = surface(f, at) else { continue }
+                    let size = float3(rng.range(0.7, 0.95), rng.range(0.7, 0.95), rng.range(1.2, 2.4))
+                    let m = float4x4(translation: float3(at.x, y + 0.2, at.y)) * float4x4(rotationY: rng.range(0, 2 * .pi))
+                        * float4x4(rotationX: rng.range(-0.3, 0.3)) * float4x4(rotationZ: rng.range(-0.25, 0.25))
+                    plate(&mesh, m, size, top: concrete, core: wallCore)
                 }
             default:
                 break

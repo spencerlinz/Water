@@ -136,6 +136,10 @@ if let i = arguments.firstIndex(of: "--sylvara-video"), i + 1 < arguments.count 
     SylvaraVideo.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--cleric-video"), i + 1 < arguments.count {
+    ClericVideo.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--phasm-video"), i + 1 < arguments.count {
     PhasmVideo.run(directory: arguments[i + 1])
     exit(0)

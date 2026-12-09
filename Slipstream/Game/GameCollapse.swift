@@ -189,6 +189,7 @@ extension Game {
         case Projectile.Kind.plasma.rawValue: return (200, 2.0)
         case WallHole.frag: return (90, 2.2)
         case WallHole.laser: return (110, 0.9)
+        case WallHole.spear: return (240, 1.8)
         default: return nil
         }
     }

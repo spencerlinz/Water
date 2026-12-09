@@ -1,0 +1,160 @@
+import Foundation
+import simd
+
+extension Mech {
+    /// Where each piece of the shield goes out in the bubble, round the dome over `centre`: eight in a low ring and four
+    /// higher, turning slowly about it; each piece's front turned outward.
+    static func shardOut(_ i: Int, centre: float3, time: Float) -> float4x4 {
+        let low = i < 8
+        let n = low ? 8 : 4
+        let j = low ? i : i - 8
+        let spin = time * (low ? 0.22 : -0.3)
+        let around = Float(j) / Float(n) * 2 * .pi + spin + (low ? 0 : .pi / 4)
+        let rise: Float = low ? 0.32 : 0.92
+        let out = float3(cos(around) * cos(rise), sin(rise), sin(around) * cos(rise))
+        let at = centre + out * (Mech.bubbleRadius * 0.97)
+        return Mech.frame(at: at, back: -out, up: float3(0, 1, 0))
+    }
+}
+
+extension Presenter {
+    /// GABRIEL (`MechCleric.swift`): its parts as posed, its spear in its hand or flying, stuck or coming back with a
+    /// trail of light; its shield at its side or raised, or broken into the bubble: its twelve pieces out round a dome
+    /// of light over it, a pulse out across the ground each second.
+    func addCleric(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, put: (Model, float4x4) -> Void, right: float3, up: float3) {
+        let k = Mech.size
+        let flying = m.spearFlying
+        let spearFrame = flying.map { Mech.frame(at: $0.at, back: -$0.tip, up: float3(0, 1, 0)) } ?? p.spear
+        // Each piece of the shield: in it, or out round the bubble (its light red to the cleric's enemies, as it goes out).
+        let out = m.bubbleOut
+        let enemy = (bubbleSide ?? game.player.squad) != m.squad
+        func shardFrame(_ i: Int, centre c: float3) -> float4x4 {
+            guard out > 0 else { return p.shield }
+            let inShield = p.shield * float4x4(translation: c * k)
+            return Mech.blend(inShield, Mech.shardOut(i, centre: m.shownPos, time: f.time), out) * float4x4(translation: -c * k)
+        }
+        if let look = clericLook, let pelvis = look.parts["pelvis"], let torso = look.parts["torso"], let thigh = look.parts["thigh"],
+           let shin = look.parts["shin"], let foot = look.parts["foot"], let upperR = look.parts["upper_arm_r"],
+           let upperL = look.parts["upper_arm_l"], let foreR = look.parts["forearm_r"], let foreL = look.parts["forearm_l"],
+           let spear = look.parts["spear"], let tabard = look.parts["tabard"], let cape = look.parts["cape"] {
+            put(pelvis.model, pelvis.matrix(p.pelvis))
+            put(torso.model, torso.matrix(p.torso))
+            for i in 0..<2 {
+                put(thigh.model, thigh.matrix(p.thigh[i]))
+                put(shin.model, shin.matrix(p.shin[i]))
+                put(foot.model, foot.matrix(p.foot[i]))
+            }
+            put(upperR.model, upperR.matrix(p.armR))
+            put(upperL.model, upperL.matrix(p.armL))
+            put(foreR.model, foreR.matrix(p.fore[0]))
+            put(foreL.model, foreL.matrix(p.fore[1]))
+            put(tabard.model, tabard.matrix(p.tabard))
+            put(cape.model, cape.matrix(p.cape))
+            put(spear.model, spear.matrix(spearFrame))
+            for i in 0..<Mech.shards {
+                guard let shard = look.parts[String(format: "shard%02d", i)] else { continue }
+                put(shard.model, shard.matrix(shardFrame(i, centre: shard.points["centre"] ?? .zero)))
+                if enemy && out > 0 { f.items[f.items.count - 1].redGlow = out }
+            }
+        } else {
+            // The parts not made yet: blocks the size of them.
+            func block(_ frame: float4x4, _ centre: float3, _ size: float3) {
+                put(unitCube, frame * float4x4(translation: centre * k) * float4x4(scale: size * k) * float4x4(translation: float3(0, 0, -0.5)))
+            }
+            block(p.pelvis, float3(0, 0.1, 0.3), float3(1.3, 0.6, 0.6))
+            block(p.torso, float3(0, 1.1, 0.4), float3(2.1, 2.0, 0.8))
+            block(p.torso, float3(0, 2.4, 0.15), float3(0.6, 0.7, 0.6))
+            for i in 0..<2 {
+                block(p.thigh[i], float3(0, -0.83, 0.25), float3(0.6, 1.66, 0.5))
+                block(p.shin[i], float3(0, -0.86, 0.25), float3(0.5, 1.73, 0.5))
+                block(p.foot[i], float3(0, -0.2, -0.3), float3(0.6, 0.3, 1.2))
+                block(i == 0 ? p.armR : p.armL, float3(0, -0.6, 0.25), float3(0.5, 1.4, 0.5))
+                block(p.fore[i], float3(0, -0.65, 0.2), float3(0.4, 1.3, 0.4))
+            }
+            block(spearFrame, float3(0, 0, (Mech.spearButt - Mech.spearTip) / 2),
+                  float3(0.12, 0.12, Mech.spearTip + Mech.spearButt))
+            block(p.tabard, float3(0, -1.2, 0.05), float3(0.9, 2.4, 0.06))
+            block(p.cape, float3(0, -2.2, 0.05), float3(2.6, 4.4, 0.06))
+            // The shield as twelve blocks, three across and four down.
+            let lo = float3(-1.8, -4.4, -0.72), hi = float3(1.8, 1.8, -0.3)
+            for i in 0..<Mech.shards {
+                let cx = lo.x + (Float(i % 3) + 0.5) * (hi.x - lo.x) / 3
+                let cy = hi.y - (Float(i / 3) + 0.5) * (hi.y - lo.y) / 4
+                let c = float3(cx, cy, (lo.z + hi.z) / 2)
+                block(shardFrame(i, centre: c), c + float3(0, 0, 0.15), float3((hi.x - lo.x) / 3 - 0.05, (hi.y - lo.y) / 4 - 0.05, 0.3))
+            }
+        }
+        // The spear flying, out or back: light along it and a streak behind.
+        if let fl = flying, m.spear.phase == .out || m.spear.phase == .back {
+            let along = fl.tip
+            let lead = m.spear.phase == .out ? fl.at + along * (Mech.spearTip * k) : fl.at - along * (Mech.spearButt * k)
+            let travel = m.spear.phase == .out ? along : -along
+            let flicker = 0.85 + 0.15 * sin(f.time * 60)
+            addBeamQuad(f, from: lead - travel * 22, to: lead, width: 0.35, color: float4(0.6, 1.4, 4, 0) * flicker)
+            addBeamQuad(f, from: lead - travel * 9, to: lead, width: 0.12, color: float4(3, 5, 9, 0) * flicker)
+            let gem = fl.at + along * (Mech.spearGem * k)
+            addFlash(to: &f.particles, at: gem, size: 1.6, right: right, up: up, color: float4(1, 2.2, 6, 0) * flicker)
+            f.lights.append(DynamicLight(position: gem, radius: 20, color: float3(2, 4.5, 11)))
+        } else if let fl = flying {
+            // Stuck: its gem glowing where it stands.
+            let gem = fl.at + fl.tip * (Mech.spearGem * k)
+            addFlash(to: &f.particles, at: gem, size: 0.9, right: right, up: up, color: float4(0.8, 1.8, 5, 0) * (0.8 + 0.2 * sin(f.time * 4)))
+            f.lights.append(DynamicLight(position: gem, radius: 9, color: float3(1.5, 3, 8)))
+        }
+        if out > 0 { addBubble(f, m, out: out, enemy: enemy, right: right, up: up) }
+    }
+
+    /// The bubble: a dome of faint light over the cleric (blue to its squad, red to its enemies), lines of it running
+    /// round and up between its pieces, motes on it, and a ring of light going out across the ground with each second's
+    /// pulse.
+    private func addBubble(_ f: RenderFrame, _ m: Mech, out: Float, enemy: Bool, right: float3, up: float3) {
+        // Its blue, or that turned red.
+        func hue(_ c: float3) -> float3 { enemy ? float3(c.z, c.y * 0.3, c.x * 0.6) : c }
+        func hue(_ c: float4) -> float4 { float4(hue(float3(c.x, c.y, c.z)), c.w) }
+        let c = m.shownPos
+        let R = Mech.bubbleRadius * (0.35 + 0.65 * out)
+        let fade = out * (m.bubbleT > 0 ? Swift.min(1, m.bubbleT / 0.6) : 0.6)
+        let shimmer = 0.85 + 0.15 * sin(f.time * 3)
+        let line = hue(float4(0.25, 0.65, 1.6, 0)) * fade * shimmer
+        func at(_ around: Float, _ rise: Float) -> float3 { c + float3(cos(around) * cos(rise), sin(rise), sin(around) * cos(rise)) * R }
+        let spin = f.time * 0.22
+        // Rings round it, low to high.
+        for rise: Float in [0.02, 0.32, 0.62, 0.92, 1.22] {
+            let n = 32
+            for j in 0..<n {
+                let a0 = Float(j) / Float(n) * 2 * .pi + spin, a1 = Float(j + 1) / Float(n) * 2 * .pi + spin
+                addBeamQuad(f, from: at(a0, rise), to: at(a1, rise), width: rise < 0.1 ? 0.22 : 0.1, color: rise < 0.1 ? line * 2 : line)
+            }
+        }
+        // Up over it, from each low piece to the top.
+        for j in 0..<8 {
+            let a = Float(j) / 8 * 2 * .pi + spin
+            var prev = at(a, 0)
+            for s in 1...8 {
+                let q = at(a, Float(s) / 8 * (.pi / 2 - 0.01))
+                addBeamQuad(f, from: prev, to: q, width: 0.1, color: line)
+                prev = q
+            }
+        }
+        // Motes drifting over its face.
+        for j in 0..<40 {
+            let h = Float(j) * 12.9898
+            let a = (h.truncatingRemainder(dividingBy: 6.283)) + f.time * (0.05 + 0.02 * Float(j % 5))
+            let r = 0.1 + (h * 0.37).truncatingRemainder(dividingBy: 1.35)
+            let tw = 0.5 + 0.5 * sin(f.time * (1.5 + Float(j % 7) * 0.4) + h)
+            addFlash(to: &f.particles, at: at(a, r), size: 0.35, right: right, up: up, color: hue(float4(0.6, 1.4, 3.5, 0)) * fade * tw)
+        }
+        // Each second's pulse: a ring of light out over the ground from its feet to the edge.
+        if m.bubbleT > 0 {
+            let t = 1 - (m.bubbleT - m.bubbleT.rounded(.down))
+            let pr = Mech.bubbleRadius * saturate(t * 1.4)
+            let n = 40
+            for j in 0..<n {
+                let a0 = Float(j) / Float(n) * 2 * .pi, a1 = Float(j + 1) / Float(n) * 2 * .pi
+                let p0 = c + float3(cos(a0) * pr, 0.4, sin(a0) * pr), p1 = c + float3(cos(a1) * pr, 0.4, sin(a1) * pr)
+                addBeamQuad(f, from: p0, to: p1, width: 0.3, color: hue(float4(0.5, 1.3, 3.2, 0)) * (1 - saturate(t * 1.4)) * fade)
+            }
+        }
+        f.lights.append(DynamicLight(position: c + float3(0, R * 0.5, 0), radius: R * 1.6, color: hue(float3(0.8, 1.8, 4.5)) * fade))
+    }
+}

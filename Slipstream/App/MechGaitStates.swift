@@ -121,6 +121,7 @@ enum MechGaitStates {
             switch m.kind {
             case .standard: return Array(shapes.prefix(4))
             case .anvil: return Array(shapes.prefix(8))
+            case .cleric: return Array(shapes.prefix(4)) + [shapes[4], shapes[5], shapes[9], shapes[10]]
             case .sylvara:
                 var out = Array(shapes.prefix(8))
                 for i in 0..<2 where shapes.count >= 8 + 5 * (i + 1) { out += [shapes[8 + 5 * i], shapes[9 + 5 * i]] }

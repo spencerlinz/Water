@@ -40,7 +40,7 @@ struct MoneyToast: Equatable {
 
 extension Game {
     static let startingMoney = 800
-    static let maxMoney = 16000
+    static let maxMoney = 30000
     /// Rounds a team must lose in a row for the underdog bonus, where the host has it on.
     static let underdogStreak = 3
 

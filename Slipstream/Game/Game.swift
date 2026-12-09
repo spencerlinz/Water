@@ -126,6 +126,9 @@ enum GameSound {
     /// and the roar of it, `size` 0 to 1 by how much.
     case buildingGroan(float3)
     case buildingCollapse(float3, size: Float)
+    /// The cleric's bubble going up (its shield breaking into it: a deep swell and a shimmer of bells), or coming down
+    /// (`MechCleric.swift`).
+    case clericBubble(float3, up: Bool)
 }
 
 enum NetRole {
@@ -1413,6 +1416,12 @@ final class Game {
             let hit = fiftyHit(on: v, zone: zone, damage: dmg)
             dmg = hit.damage
             fiftyKills = hit.kills
+        }
+        // In a cleric's bubble, from outside it: a tenth of it (`MechCleric.swift`).
+        let shelter = bubbleShelter(squad: v.squad, at: v.chest, from: s, or: s.pos)
+        if shelter < 1 {
+            dmg *= shelter
+            fiftyKills = false
         }
         if mode == .royale && v.kit.downed {
             v.lastHitFrom = s.pos

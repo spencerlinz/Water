@@ -126,6 +126,7 @@ extension Mech {
         case .standard: return [0, 1]
         case .anvil: return [0, 1, 4, 7]
         case .sylvara: return [0, 1, 2, 8, 9, 13, 14]
+        case .cleric: return [0, 1, 2, 3]
         case .phasm: return [0, 1, 2]
         }
     }
@@ -134,6 +135,7 @@ extension Mech {
         case .standard: return [[2], [3]]
         case .anvil: return [[2, 3], [5, 6]]
         case .sylvara: return [[3, 4, 5], [6, 7]]
+        case .cleric: return [[4, 5], [9, 10]]
         case .phasm: return [[16, 17, 3], [14, 15]]
         }
     }
@@ -143,6 +145,7 @@ extension Mech {
         case .standard: return float3(0, 1.75, 0.35) * Mech.size
         case .anvil: return float3(0, 1.35, 0.35) * Mech.size
         case .sylvara: return float3(0, 1.0, 0.15) * Mech.size
+        case .cleric: return float3(0, 1.4, 0.5) * Mech.size
         case .phasm: return float3(0, 0.6, 0.12) * Mech.size
         }
     }
@@ -151,6 +154,7 @@ extension Mech {
         case .standard: return [float3(0, 1.0, 1.0) * Mech.size]
         case .anvil: return [float3(0.36, 0.78, 1.2) * Mech.size, float3(-0.36, 0.78, 1.2) * Mech.size]
         case .sylvara: return [Mech.sylvaraNozzle, Mech.sylvaraNozzle * float3(-1, 1, 1)]
+        case .cleric: return [float3(0.45, 1.3, 0.62) * Mech.size, float3(-0.45, 1.3, 0.62) * Mech.size]
         case .phasm: return [float3(0, 0.45, 0.15) * Mech.size]
         }
     }

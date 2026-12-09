@@ -565,6 +565,8 @@ final class AudioSystem {
             placeMech("mechCollapse", at: pos, volume: 1.0, pool: .long, range: 800, rate: AudioSystem.kindPitch(kind))
         case let .buildingGroan(pos):
             placeMech("buildingGroan", at: pos, volume: 0.9, pool: .long, range: 300)
+        case let .clericBubble(pos, up):
+            placeMech(up ? "bubbleUp" : "bubbleDown", at: pos, volume: 1.0, pool: .long, range: 400)
         case let .buildingCollapse(pos, size):
             placeMech("buildingCrash", at: pos, volume: 0.65 + 0.35 * saturate(size), pool: .long, range: 1400, rate: 1.08 - 0.16 * saturate(size))
         case let .mechKneel(pos, kind, rising, own):
@@ -2131,7 +2133,7 @@ extension AudioSystem {
     // MARK: making them
 
     /// A wreck's and kneeling's sounds pitched by the mech: the ANVIL lower, SYLVARA higher.
-    fileprivate static func kindPitch(_ k: Mech.Kind) -> Float { k == .anvil ? 0.85 : k == .sylvara ? 1.15 : k == .phasm ? 1.25 : 1 }
+    fileprivate static func kindPitch(_ k: Mech.Kind) -> Float { k == .anvil ? 0.85 : k == .sylvara ? 1.15 : k == .cleric ? 0.78 : k == .phasm ? 1.25 : 1 }
 
     fileprivate static func coef(_ hz: Double) -> Float { Float(1 - exp(-2 * .pi * hz / AudioSystem.sampleRate)) }
     fileprivate static func env(_ t: Double, _ attack: Double, _ decay: Double) -> Float {
@@ -2278,6 +2280,9 @@ extension AudioSystem {
                               hissLow: 1300, hissHigh: 3800, hiss: 0.12, debris: 0.8, rumbleHz: 120, rumble: 1.3, rumbleDecay: 3.2, length: 1.05),
             .sylvara: FootVoice(thudFrom: 110, thudTo: 52, thudDecay: 13, partials: [470, 770, 1190, 1760, 2480], ringDecay: 13, ring: 0.14,
                                 hissLow: 3000, hissHigh: 8000, hiss: 0.06, debris: 0.35, rumbleHz: 170, rumble: 0.6, rumbleDecay: 5.5, length: 0.7),
+            // GABRIEL: the heaviest, slowest tread of them all, deep and long, its plate ringing low.
+            .cleric: FootVoice(thudFrom: 62, thudTo: 28, thudDecay: 6, partials: [180, 300, 455, 690, 1030], ringDecay: 6, ring: 0.17,
+                               hissLow: 1100, hissHigh: 3400, hiss: 0.12, debris: 0.95, rumbleHz: 105, rumble: 1.5, rumbleDecay: 2.8, length: 1.2),
             // PHASM: lighter again, a quick high knock of its narrow foot and the click of its claws.
             .phasm: FootVoice(thudFrom: 125, thudTo: 60, thudDecay: 16, partials: [620, 980, 1480, 2150, 3000], ringDecay: 16, ring: 0.12,
                               hissLow: 3500, hissHigh: 9000, hiss: 0.04, debris: 0.25, rumbleHz: 190, rumble: 0.4, rumbleDecay: 7, length: 0.55),
@@ -2422,6 +2427,36 @@ extension AudioSystem {
             return soft(air + servo + hiss, 1.3)
         }, peak: 0.75)
         if let b = buffers["mechSwing"] { mechBank["mechSwing"] = bands([b], mid: 1500, far: 400, echo: 0) }
+
+        // The cleric's bubble (`MechCleric.swift`): going up, a deep swell under a rising chord of bell tones that
+        // shimmer as the pieces fly out; coming down, the same falling away.
+        func bubble(up: Bool) -> AVAudioPCMBuffer {
+            var ph = [Double](repeating: 0, count: 6), lo = 0.0
+            var n1: Float = 0
+            let chord: [Double] = [196, 293.7, 392, 587.3, 784, 1174.7]
+            let len = up ? 2.4 : 1.6
+            return normalized(make(len) { t, _ in
+                let x = t / len
+                let rise = up ? Swift.min(x * 3, 1) : 1 - x
+                lo += 2 * .pi * (up ? 48 + 30 * Swift.min(x * 2, 1) : 70 - 30 * x) / sr
+                let swell = Float(sin(lo)) * Float(up ? env(t, 0.35, 1.4) : env(t, 0.02, 2.2)) * 0.9
+                var bells: Float = 0
+                for (i, f) in chord.enumerated() {
+                    let on = up ? Double(i) * 0.09 : 0
+                    guard t >= on else { continue }
+                    let bend = up ? 1 + 0.015 * Swift.min((t - on) * 4, 1) : 1 - 0.04 * x
+                    ph[i] += 2 * .pi * f * bend / sr
+                    let shimmer = 1 + 0.25 * sin(2 * .pi * (5 + Double(i)) * t)
+                    bells += Float(sin(ph[i]) * shimmer) * env(t - on, 0.01, up ? 1.3 : 2.4) * (0.32 - Float(i) * 0.035)
+                }
+                let nz = Float.random(in: -1...1)
+                n1 += (nz - n1) * c(3500)
+                let air = (nz - n1) * Float(rise) * env(t, 0.2, 2.5) * 0.08
+                return soft(swell + bells * Float(0.6 + 0.4 * rise) + air, 1.2)
+            }, peak: 0.7)
+        }
+        mechBank["bubbleUp"] = bands([bubble(up: true)], mid: 2500, far: 700)
+        mechBank["bubbleDown"] = bands([bubble(up: false)], mid: 2500, far: 700)
 
         // Landing: the blade shearing metal (a high tearing scream sweeping down) and ringing, or the fist's hard
         // clang; under either a deep thud, what it hit giving way, and a rumble.

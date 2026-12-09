@@ -35,7 +35,7 @@ extension HUD {
             return
         }
         if p.alive && !p.kit.aboard && !p.kit.downed {
-            // PHASM's reticle has the revolver's six rounds in it (`drawPhasmReticle`, drawn with its panel).
+            // PHASM's reticle is the revolver's six rounds (`drawPhasmReticle`, drawn with its panel).
             if game.mech(piloting: p)?.isPhasm != true { drawAim(ui, for: p) }
         } else if !p.alive {
             // Through the eyes of someone scoped in on SYLVARA: its scope, as they see it.
@@ -714,57 +714,55 @@ extension HUD {
         }
     }
 
-    /// PHASM's reticle, in the middle of the screen where its shots go: a dot, four ticks as far out as a shot from the hip
-    /// may stray (they close in and go as the sights come up: aimed, a shot is exact), and round them the revolver's
-    /// cylinder, a chamber for each of its six rounds. The next round sits at the top; a shot turns the cylinder on a
-    /// sixth as the gun's own does (`PresenterPhasm.swift`), and its chamber goes empty. Reloading, the chambers fill
-    /// again one by one; empty, it says how to reload.
+    /// PHASM's reticle from the hip is the revolver's cylinder and nothing else: a chamber for each of its six rounds,
+    /// in a ring round the middle of the screen, and the middle of the ring is where the shot goes. (Whenever it can
+    /// fire, the middle of the view is exactly where it aims.) A shot from the hip may stray `Mech.pistolSpread` each
+    /// way, and the chambers sit just outside where it can land. The next round is at the top; a shot turns the cylinder
+    /// on a sixth as the gun's own does (`PresenterPhasm.swift`), and its chamber goes dark. Reloading, the chambers fill
+    /// again one by one; empty, it says how to reload. Down the sights it goes: the revolver's own sights are the aim
+    /// there, and the panel's count says what is left.
     func drawPhasmReticle(_ ui: UIBatch, _ m: Mech) {
         let st = m.phasm
+        let show = 1 - smoothstep(0.25, 0.75, saturate(st.ads))
+        guard show > 0.01 else { return }
+        func faded(_ c: float4) -> float4 { float4(c.x, c.y, c.z, c.w * show) }
         let c = float2(ui.size.x * 0.5, ui.size.y * 0.5)
-        let a = saturate(st.ads)
-        let green = float4(0.45, 1.0, 0.55, 0.95), dark = float4(0, 0, 0, 0.55)
-        func faded(_ c: float4, _ k: Float) -> float4 { float4(c.x, c.y, c.z, c.w * k) }
-        // The dot and the ticks: down the sights, the gun's own sights are the crosshair.
-        let hip = 1 - smoothstep(0.25, 0.75, a)
-        if hip > 0.01 {
-            ui.disc(c, 3.4, float4(0, 0, 0, 0.55 * hip), segments: 12)
-            ui.disc(c, 2.0, faded(green, hip), segments: 12)
-            let gap = 4 + Mech.pistolSpread * (1 - a) * 620, len: Float = 7
-            for (w, col) in [(Float(3.5), faded(dark, hip)), (2, faded(green, hip))] {
-                let o = (w - 2) * 0.5
-                ui.rect(c.x - w * 0.5, c.y - gap - len - o, w, len + o * 2, col)
-                ui.rect(c.x - w * 0.5, c.y + gap - o, w, len + o * 2, col)
-                ui.rect(c.x - gap - len - o, c.y - w * 0.5, len + o * 2, w, col)
-                ui.rect(c.x + gap - o, c.y - w * 0.5, len + o * 2, w, col)
-            }
-        }
-        // The cylinder: the round to fire at the top, the rest clockwise from it. Aimed, it stays, a little fainter.
+        let r = HUD.phasmChamber
+        let R = HUD.phasmRing(fovY: comms.camera?.fovY ?? 74 * .pi / 180, height: ui.size.y)
         let reloading = st.reloadT > 0
         let loaded = reloading ? Int((1 - st.reloadT / Mech.pistolReload) * Float(Mech.pistolShots)) : st.ammo
-        let R: Float = 34, r: Float = 4.6
-        let show: Float = 1 - 0.35 * a
-        let brass = float4(1, 0.85, 0.5, (reloading ? 0.6 : 0.95) * show)
+        let brass = float4(1, 0.85, 0.5, reloading ? 0.6 : 0.95)
         let spin = reloading ? 0 : Swift.min(st.kick, 1)
         for k in 0..<Mech.pistolShots {
             let ang = (Float(k) + spin) / Float(Mech.pistolShots) * 2 * .pi - .pi / 2
             let q = c + float2(cos(ang), sin(ang)) * R
-            ui.disc(q, r + 1.4, float4(0, 0, 0, 0.5 * show), segments: 16)
+            ui.disc(q, r + 1.4, faded(float4(0, 0, 0, 0.5)), segments: 16)
             if k < loaded {
-                ui.disc(q, r, brass, segments: 16)
-                ui.disc(q, r * 0.38, float4(0.55, 0.4, 0.2, brass.w), segments: 10)
+                ui.disc(q, r, faded(brass), segments: 16)
+                ui.disc(q, r * 0.38, faded(float4(0.55, 0.4, 0.2, brass.w)), segments: 10)
             } else {
-                // A spent chamber: an empty ring.
-                ui.disc(q, r, float4(1, 1, 1, 0.35 * show), segments: 16)
-                ui.disc(q, r - 1.3, float4(0.08, 0.08, 0.08, 0.7 * show), segments: 16)
+                // A spent chamber: dark, an empty ring.
+                ui.disc(q, r, faded(float4(1, 1, 1, 0.35)), segments: 16)
+                ui.disc(q, r - 1.3, faded(float4(0.08, 0.08, 0.08, 0.7)), segments: 16)
             }
         }
         if reloading {
-            ui.text("RELOADING", c.x, c.y + R + 12, size: 12, color: float4(1, 0.85, 0.5, 0.8), align: .center)
+            ui.text("RELOADING", c.x, c.y + R + 12, size: 12, color: faded(float4(1, 0.85, 0.5, 0.8)), align: .center)
         } else if st.ammo == 0 {
             ui.text("\(inputName(.reload))  RELOAD", c.x, c.y + R + 12, size: 13,
-                    color: float4(1, 0.45, 0.3, 0.7 + 0.3 * sin(pulse * 8)), align: .center)
+                    color: faded(float4(1, 0.45, 0.3, 0.7 + 0.3 * sin(pulse * 8))), align: .center)
         }
+    }
+
+    /// How big each chamber of PHASM's reticle is, in the HUD's pixels.
+    static let phasmChamber: Float = 4.6
+
+    /// How far out from the middle of PHASM's reticle its chambers sit, in the HUD's pixels, for a view `fovY` high
+    /// drawn `height` pixels high: the corners of the square a shot from the hip strays within (`phasmShotDir`) just
+    /// inside them.
+    static func phasmRing(fovY: Float, height: Float) -> Float {
+        let perRadian = height * 0.5 / tan(fovY * 0.5)
+        return Swift.max(13, Mech.pistolSpread * 1.414 * perRadian + phasmChamber)
     }
 
     /// Under the crosshair, in a SYLVARA: the rifle's charge filling, and the time to the shot; and red brackets round

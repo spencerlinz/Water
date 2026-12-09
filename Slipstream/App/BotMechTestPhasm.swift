@@ -88,6 +88,8 @@ extension BotMechTest {
         put(foe, s.wall + s.n * 32)
         foe.kit = RoyaleKit()
         foe.health = 100
+        // Kept standing, to see it through: its pistol kills with a shot.
+        foe.god = true
         let rounds = m.phasm.ammo
         var shot = false, blinked = false
         var fromFoe: Float = length(m.pos - foe.pos)
@@ -97,12 +99,11 @@ extension BotMechTest {
                 blinked = true
                 fromFoe = length(m.phasm.blinkTo - foe.pos) - length(m.phasm.blinkFrom - foe.pos)
             }
-            // Kept standing, to see it through.
-            if foe.kit.downed || foe.health < 30 { foe.kit.downed = false; foe.health = 100 }
             return shot && blinked
         }
         check("someone coming into sight it opens on with the pistol, and out of rounds it blinks away from them",
               shot && blinked && fromFoe > 5, String(format: "%.1f s, shot %@, blinked %@, %.0f m further from them", tFight, "\(shot)", "\(blinked)", fromFoe))
+        foe.god = false
         foe.alive = false
 
         bot.brain = nil

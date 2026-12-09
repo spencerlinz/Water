@@ -17,7 +17,7 @@ import simd
 //  - Jump blinks: into a rift and out of another 25 m along the aim, 0.25 s later, untouchable meanwhile, stopped short
 //    by what is in the way (and, with Crouch held, clinging to it); 6 s before it can again. On a wall while it comes
 //    back, Jump kicks it off the wall instead.
-//  - Its pistol (Fire): six shots, 450 to a mech, 70 to a soldier, 0.25 s apart, 300 m; 2.8 s to reload all six
+//  - Its pistol (Fire): six shots, 500 to a mech, one to kill a soldier, 0.25 s apart, 300 m; 2.8 s to reload all six
 //    (Reload early). Its cluster grenades (Grenade): two, one back every 12 s, 1 s between throws; each splits after
 //    1.5 s, or on whatever it hits, into six bomblets that land in a ring 6 m out and go off 0.6 s later
 //    (`Grenades.swift`: `GrenadeKind.cluster`, `.bomblet`).
@@ -90,9 +90,7 @@ extension Mech {
     static let pistolInterval: Float = 0.25
     static let pistolReload: Float = 2.8
     static let pistolRange: Float = 300
-    static let pistolVsMech: Float = 450
-    static let pistolDamage: Float = 70
-    static let pistolHead: Float = 1.5
+    static let pistolVsMech: Float = 500
     /// From the hip a shot goes within this of the aim (radians, each way); aimed down the sights, exactly on it.
     static let pistolSpread: Float = 0.022
     /// A shot shoves it back the way it came (m/s), fading over a fraction of a second (per second); in the air or a
@@ -776,8 +774,9 @@ extension Game {
     private func phasmFire(_ s: Soldier, _ m: Mech, _ p: Mech.Pose) {
         let muzzle = m.phasmMuzzle(p)
         let dir = phasmShotDir(m, from: muzzle)
-        traceMechShot(s, m, from: muzzle, dir: dir, soldierDamage: Mech.pistolDamage, mechDamage: Mech.pistolVsMech, weapon: Mech.pistolName,
-                      maxT: Mech.pistolRange, head: Mech.pistolHead, shotKind: .fifty)
+        // Someone on foot it kills, whatever they wear (`hurtByMech`'s `lethal`).
+        traceMechShot(s, m, from: muzzle, dir: dir, soldierDamage: Mech.pistolVsMech, mechDamage: Mech.pistolVsMech, weapon: Mech.pistolName,
+                      maxT: Mech.pistolRange, head: 1, shotKind: .fifty, lethal: true)
         onSound?(.shot(.fifty, muzzle, own: s === player))
         noiseEvents.append((muzzle, s.team, 0))
     }

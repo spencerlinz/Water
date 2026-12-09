@@ -332,7 +332,7 @@ extension Game {
                 again + "LEGENDARY. The squad's tank and healer: 20,000 armor, the slowest of all. A spear it throws through buildings and calls back, a shield from its feet to its head. Bubble after.",
                 canBuyMech(s))
             add(.phasm, Mech.Spec.phasm.name, Mech.Spec.phasm.price,
-                again + "The fastest. Cloaks standing still, climbs anything (crouch), blinks (jump). Six-shot pistol, cluster grenades. Fragile; bought whole.",
+                again + "The fastest. Cloaks standing still, climbs anything (crouch), blinks (jump). Six-shot pistol: one shot kills on foot, 500 to a mech. Cluster grenades. Fragile; bought whole.",
                 canBuyMech(s))
             let rockets = s.kit.ammo[AmmoType.rocket.rawValue]
             add(.rocketLauncher, "ROCKET LAUNCHER", WeaponDef.rocketLauncher.price,

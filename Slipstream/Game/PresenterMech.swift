@@ -35,6 +35,9 @@ struct MechLook {
         case .standard: return ["pelvis", "torso", "thigh", "shin", "foot", "arm_gun", "arm_rockets"]
         case .anvil: return ["pelvis", "hull", "thigh", "shin", "foot", "upper_arm", "fist", "pod"]
         case .sylvara: return ["pelvis", "torso", "thigh", "shin", "foot", "arm_rifle", "arm_left", "wing_r", "wing_l"]
+        case .cleric:
+            return ["pelvis", "torso", "thigh", "shin", "foot", "upper_arm_r", "upper_arm_l", "forearm_r", "forearm_l", "spear", "tabard",
+                    "cape"] + (0..<Mech.shards).map { String(format: "shard%02d", $0) }
         }
     }
 
@@ -146,6 +149,10 @@ extension Presenter {
         }
         if m.isSylvara {
             addSylvara(f, m, p, put: put, right: right, up: up)
+            return
+        }
+        if m.isCleric {
+            addCleric(f, m, p, put: put, right: right, up: up)
             return
         }
         if let look = mechLook, let pelvis = look.parts["pelvis"], let torso = look.parts["torso"], let thigh = look.parts["thigh"],
@@ -446,7 +453,7 @@ extension Presenter {
     }
 
     /// A ribbon of light from one point to another, turned to face the eye.
-    private func addBeamQuad(_ f: RenderFrame, from a: float3, to b: float3, width: Float, color: float4) {
+    func addBeamQuad(_ f: RenderFrame, from a: float3, to b: float3, width: Float, color: float4) {
         let d = b - a
         let len = length(d)
         guard len > 0.1 else { return }

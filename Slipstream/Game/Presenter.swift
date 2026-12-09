@@ -172,6 +172,10 @@ final class Presenter {
     lazy var mechLook = MechLook.load(renderer.models)
     lazy var anvilLook = MechLook.load(renderer.models, kind: .anvil)
     lazy var sylvaraLook = MechLook.load(renderer.models, kind: .sylvara)
+    lazy var clericLook = MechLook.load(renderer.models, kind: .cleric)
+    /// Whose side a GABRIEL's bubble is seen from (blue to its own squad, red to the rest): the player's, unless a film
+    /// shows it as another squad sees it.
+    var bubbleSide: Int?
     /// The anti-mech suit's parts (`PresenterSuit.swift`), whatever of them has been made.
     lazy var suitLook = SuitLook.load(renderer.models, rig: rig, weaponModels: weaponModels)
     /// The knife's model and the fist that holds it (`PresenterKnife.swift`), worked out once.

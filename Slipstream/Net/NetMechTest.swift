@@ -409,6 +409,80 @@ enum NetMechTest {
             hostGame.playerAutopilot = true
         }
 
+        // The cleric (`MechCleric.swift`) from the joiner's own Mac: its shield raised (held: up there at once, and on
+        // the host), its spear thrown (the host flies it; it flies out on the joiner's Mac where the host has it) and
+        // called back, and its bubble up on both.
+        do {
+            me.alive = true
+            let cl = Mech(id: hostGame.mechSerial + 1, owner: me.id, squad: me.squad, at: start, yaw: runYaw, kind: .cleric)
+            hostGame.mechSerial += 1
+            cl.dropT = 0
+            cl.pos.y = hostGame.mechGround(start + float3(0, 3, 0))
+            cl.features.insert(.bubble)
+            hostGame.mechs.append(cl)
+            me.pos = cl.pos + float3(cos(runYaw), 0, -sin(runYaw)) * (cl.spec.radius + 1.5)
+            hostGame.boardMech(me, cl)
+            cl.embarkT = 1
+            cl.useHeld = false
+            let plain = UserCmd(yaw: runYaw, pitch: -0.05)
+            cmd = plain
+            _ = wait(3) {
+                step()
+                return clientGame.mech(piloting: you).map { $0.isCleric && clientGame.predictsMech($0) } == true
+            }
+            if let seen = clientGame.mech(piloting: you), seen.isCleric {
+                play(0.4)
+                var hold = plain
+                hold.katanaGuard = true
+                cmd = hold
+                step()
+                let atOnce = seen.guardUp
+                play(Mech.guardTime + 0.4, hold)
+                check("the joiner raises the cleric's shield: up on their own Mac at once, and on the host",
+                      atOnce && seen.guardK > 0.95 && cl.guardUp && cl.guardK > 0.95, String(format: "%.2f here, %.2f on the host", seen.guardK, cl.guardK))
+                play(Mech.guardTime + 0.3, plain)
+                var fire = plain
+                fire.fire = true
+                play(dt, fire)
+                _ = wait(3) {
+                    cmd = plain
+                    step()
+                    return cl.spear.phase != .hand && seen.spear.phase != .hand
+                }
+                play(0.3, plain)
+                let apart = length(seen.spear.at - cl.spear.at)
+                check("its spear, thrown: flying out on the host, and on the joiner's Mac where the host has it",
+                      cl.spear.phase != .hand && seen.spear.phase == cl.spear.phase && apart < 12,
+                      String(format: "%.1f m apart, %.0f m out", apart, cl.spear.flown))
+                play(dt, fire)
+                let back = wait(6) {
+                    cmd = plain
+                    step()
+                    return cl.spear.phase == .hand && seen.spear.phase == .hand
+                }
+                check("Fire again calls it back to the hand, on both", back && seen.spearCool > 0, "")
+                var bubble = plain
+                bubble.grenade = true
+                play(dt, bubble)
+                let up = wait(2) {
+                    cmd = plain
+                    step()
+                    return seen.bubbleT > 0
+                }
+                play(0.5, plain)
+                check("its bubble goes up on the host and on the joiner's Mac", up && cl.bubbleT > 0 && abs(seen.bubbleT - cl.bubbleT) < 0.4,
+                      String(format: "%.1f s left here, %.1f on the host", seen.bubbleT, cl.bubbleT))
+            } else {
+                check("the joiner is in the cleric, on their own Mac too", false, "")
+            }
+            var out = plain
+            out.use = true
+            play(0.2, out)
+            play(0.3, plain)
+            hostGame.mechs.removeAll { $0 === cl }
+            play(0.3)
+        }
+
         // A bot's launcher in hand on the host is in its hand on the joiner's Mac too, and so is the rifle its brain puts
         // the launcher away for (`BotLaunchers.swift`). Any bot on its feet, where it stands: the host sends everyone.
         let bots = hostGame.soldiers.filter { !$0.npc && !$0.isPlayer && !$0.remoteControlled && $0.alive && !$0.kit.downed && $0.mechID == nil && !$0.kit.suit }

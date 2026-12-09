@@ -11,6 +11,9 @@ enum MoneyReason: UInt8, CaseIterable {
     case hexSurvived
     /// Zombie mode (`Zombies.swift`): one of the dead put down, and a wave lived through.
     case zombie, waveSurvived
+    /// Mech Killstreak (`MechKillstreak.swift`): an enemy mech wrecked by the squad, and the wrecker's own on top, more
+    /// for each since they last died.
+    case squadKill, streakKill
 
     var text: String {
         switch self {
@@ -28,6 +31,8 @@ enum MoneyReason: UInt8, CaseIterable {
         case .hexSurvived: return "HEX SURVIVED"
         case .zombie: return "ZOMBIE DOWN"
         case .waveSurvived: return "WAVE SURVIVED"
+        case .squadKill: return "SQUAD KILL"
+        case .streakKill: return "KILL STREAK"
         }
     }
 }

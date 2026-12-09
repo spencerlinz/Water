@@ -5669,7 +5669,9 @@ final class GameView: MTKView, MTKViewDelegate {
                 ry += 42
                 ui.text("First squad to wreck \(Killstreak.goal) mechs in a row wins. Wiped out: all back in, the streak at 0.", rightX, ry, size: 13, color: faint)
                 ry += 18
-                ui.text("No ring, no hexes, all of Austin. Every kill pays. Buy stations work from the cockpit.", rightX, ry, size: 13, color: faint)
+                ui.text("No ring, no hexes, all of Austin. Buy stations work from the cockpit.", rightX, ry, size: 13, color: faint)
+                ry += 18
+                ui.text("A kill pays your squad $\(Killstreak.squadPay) each, you $\(Killstreak.wreckPay) more, +$\(Killstreak.streakStep) a kill while you live.", rightX, ry, size: 13, color: faint)
             } else {
                 let note: String = kind == .mechRoyale ? "Always \(HexRules.players): the hexes are made for a full city. Bots fill the places nobody takes."
                     : isOnline ? "Online matches hold up to \(MatchSettings.royaleOnlineMax) players." : "Up to \(MatchSettings.royaleBotsRange.upperBound) bots."

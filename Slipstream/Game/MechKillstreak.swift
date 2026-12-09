@@ -39,6 +39,13 @@ enum Killstreak {
     /// At the start the squads come in no further than this from the middle of the city, so the first fight is half a
     /// minute's walk away even for a GABRIEL: about 640 m with six squads.
     static func startReach(squads: Int) -> Float { 100 + 90 * Float(squads) }
+    /// What an enemy mech wrecked pays everyone in the squad that wrecked it, waiting to come back or not.
+    static let squadPay = 1000
+    /// And the one who wrecked it on top: this, and `streakStep` more for each they've wrecked since they last died.
+    static let wreckPay = 1000
+    static let streakStep = 100
+    /// The wrecker's own pay for their `n`th wreck since they last died (counting this one).
+    static func wreckerPay(streak n: Int) -> Int { wreckPay + streakStep * Swift.max(n - 1, 0) }
 
     static func pick(_ i: Int) -> Mech.Kind { kinds[Swift.min(Swift.max(i, 0), kinds.count - 1)] }
     static func index(of k: Mech.Kind) -> Int { kinds.firstIndex(of: k) ?? 0 }
@@ -318,6 +325,13 @@ extension Game {
         mechs.removeAll { $0 === m }
         deployMech(s, near: at, k)
         return true
+    }
+
+    /// An enemy mech wrecked by `s`, its pilot already dead (so `s.streak` counts this one): $1000 to each of their
+    /// squad, and to them their own on top, growing with each wreck since they last died. On the host.
+    func payKillstreakWreck(_ s: Soldier) {
+        for mate in soldiers where mate.squad == s.squad && !mate.npc { pay(mate, Killstreak.squadPay, .squadKill) }
+        pay(s, Killstreak.wreckerPay(streak: s.streak), .streakKill)
     }
 
     /// A feature bought at a station for their mech: kept, to come back with in that kind. On the host.

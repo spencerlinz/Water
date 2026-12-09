@@ -152,10 +152,15 @@ enum KillstreakTest {
             check("an enemy in a mech", false)
             return false
         }
-        let cash = me.money
+        // Money well under the cap, for everyone in the player's squad: the pay is what it should be to the dollar.
+        let myMates = people.filter { $0.squad == me.squad && $0 !== me }
+        for s in [me] + myMates { s.money = 1000 }
+        me.streak = 0
         game.wreckMech(vm, by: me)
         check("a wreck kills its pilot", !v.alive && v.mechID == nil)
-        check("pays the one who did it", me.money >= cash + 1000, "+\(me.money - cash)")
+        check("pays the one who did it the squad's $1000 and their own $1000", me.money == 1000 + Killstreak.squadPay + Killstreak.wreckerPay(streak: 1)
+              && Killstreak.wreckerPay(streak: 1) == 1000, "$\(me.money - 1000)")
+        check("and each of their squad $1000", myMates.allSatisfy { $0.money == 1000 + Killstreak.squadPay }, myMates.map { "$\($0.money - 1000)" }.joined(separator: " "))
         check("and counts to their squad's streak", k.streak(of: me.squad) == 1 && k.best[me.squad] == 1)
         check("the dead wait to come back, their squad still standing", abs((k.back[v.id] ?? 0) - Killstreak.respawnTime) < 0.01 && !k.regrouping.contains(v.squad))
         var waited: Float = 0
@@ -176,7 +181,12 @@ enum KillstreakTest {
         k.streak[wipedSquad] = 7
         k.best[wipedSquad] = 7
         let squadMechs = people.filter { $0.squad == wipedSquad }.compactMap { game.mech(piloting: $0) }
+        let moneyBefore = me.money, streakBefore = me.streak
         for m in squadMechs { game.wreckMech(m, by: me) }
+        let owed = (1...squadMechs.count).reduce(0) { $0 + Killstreak.squadPay + Killstreak.wreckerPay(streak: streakBefore + $1) }
+        check("each kill in a row pays the wrecker $100 more than the last", me.streak == streakBefore + squadMechs.count && me.money == moneyBefore + owed
+              && Killstreak.wreckerPay(streak: 2) == 1100 && Killstreak.wreckerPay(streak: 4) == 1300,
+              "\(me.streak) in a row, +$\(me.money - moneyBefore) of $\(owed)")
         check("wiped out: the streak is back to 0, the best kept", k.streak(of: wipedSquad) == 0 && k.best[wipedSquad] == 7 && k.wipes[wipedSquad] == 1)
         check("they all wait together", k.regrouping.contains(wipedSquad)
               && people.filter { $0.squad == wipedSquad }.allSatisfy { abs((k.back[$0.id] ?? 0) - Killstreak.wipeRespawnTime) < 0.01 })
@@ -206,6 +216,7 @@ enum KillstreakTest {
                 waited += dt
             }
             let again = game.mech(piloting: me)
+            check("their run of kills starts again", me.streak == 0)
             check("back in the same kind with what they bought for it", me.alive && again?.kind == .phasm && again.map { $0.features.isSuperset(of: boughtFeatures) } == true,
                   "\(again?.features.rawValue ?? 0) of \(boughtFeatures.rawValue)")
         }

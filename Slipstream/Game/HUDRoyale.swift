@@ -376,6 +376,11 @@ extension HUD {
                 let eighth: Float = -ang / (Float.pi / 4)
                 let k: Int = (Int(eighth.rounded()) % 8 + 8) % 8
                 ui.text("\(arrows[k]) \(Int(dist)) m", 282, y + 7, size: 14, color: float4(1, 0.45, 0.4, 1))
+            } else if s.alive, let m = game.mech(piloting: s) {
+                // In a mech: the mech's armour, the one bar that moves when it's hit, with its kind beside the name.
+                let frac = saturate(m.health / Swift.max(m.maxHealth, m.health, 1))
+                ui.text(m.spec.name, 145, y + 9, size: 10, color: float4(1, 1, 1, 0.55), align: .right)
+                bar(ui, 150, y + 7, 110, 15, frac, frac < 0.3 ? float4(1, 0.35, 0.3, 1) : float4(0.92, 0.92, 0.92, 1), 1)
             } else if s.alive {
                 if s.kit.suit {
                     bar(ui, 150, y + 7, 110, 6, s.suitGuns.shield / Suit.shieldMax, HUD.suitCyan, 1)

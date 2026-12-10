@@ -31,12 +31,14 @@ final class Icons {
     static func load(device: MTLDevice) {
         guard shared == nil else { return }
         shared = Icons(device: device, directory: AssetPath.root.appendingPathComponent("icons"))
-        logo = picture(AssetPath.root.appendingPathComponent("logo/water_logo.png"), device: device)
+        logo = picture(AssetPath.root.appendingPathComponent("logo/water_logo.png"), device: device, blackIsClear: true)
     }
 
     /// One picture on its own, with its mipmaps.
-    private static func picture(_ url: URL, device: MTLDevice) -> Icon? {
-        guard let tex = texture(url, device: device), let queue = device.makeCommandQueue(), let cb = queue.makeCommandBuffer(),
+    /// `blackIsClear`: a picture made on black (the logo) has its black made see-through, as much as each pixel is
+    /// dark, so it lies over whatever is behind it (the menu's backdrop) as it lay on black.
+    static func picture(_ url: URL, device: MTLDevice, blackIsClear: Bool = false) -> Icon? {
+        guard let tex = texture(url, device: device, blackIsClear: blackIsClear), let queue = device.makeCommandQueue(), let cb = queue.makeCommandBuffer(),
               let blit = cb.makeBlitCommandEncoder() else { return nil }
         blit.generateMipmaps(for: tex)
         blit.endEncoding()
@@ -75,7 +77,7 @@ final class Icons {
     var count: Int { icons.count }
 
     /// A PNG as straight display colours multiplied by coverage (what `ui_icon_fs` expects), with room for mipmaps.
-    private static func texture(_ url: URL, device: MTLDevice) -> MTLTexture? {
+    private static func texture(_ url: URL, device: MTLDevice, blackIsClear: Bool = false) -> MTLTexture? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil),
               let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         let w = img.width, h = img.height
@@ -87,6 +89,12 @@ final class Icons {
             return true
         }
         guard drawn else { return nil }
+        if blackIsClear {
+            // Colours stay as they are (they are already what shows over black); coverage is the brightest channel.
+            for i in stride(from: 0, to: pixels.count, by: 4) {
+                pixels[i + 3] = Swift.min(pixels[i + 3], Swift.max(pixels[i], pixels[i + 1], pixels[i + 2]))
+            }
+        }
         let levels = Int(log2(Double(Swift.max(w, h)))) + 1
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: true)
         d.mipmapLevelCount = levels

@@ -415,8 +415,12 @@ final class GameView: MTKView, MTKViewDelegate {
         /// How the match before went, in a line, if there was one.
         var last: String?
         var age: Float = 0
+        /// The concept art behind it (`Backdrops`), if there is any.
+        var art: Backdrops.Picture? = nil
     }
     private var loading: Loading?
+    /// The picture behind a joined player's loading screen, picked when it comes up.
+    private var joinedArt: Backdrops.Picture?
     /// The loading screen stays up at least this long, so a match on the same map doesn't flash it.
     private static let loadingShortest: Float = 1.5
     /// Seconds after the player's royale squad is out before the game master moves on.
@@ -2192,8 +2196,10 @@ final class GameView: MTKView, MTKViewDelegate {
         previousMenuItems = menuItems
         menuItems.removeAll(keepingCapacity: true)
         if let l = loading { drawLoading(ui, l) } else if let c = netClient, c.lobby.loading, !c.lobby.started, screen == .lobby {
+            if joinedArt == nil { joinedArt = Backdrops.nextLoading() }
             drawJoinedLoading(ui, c.lobby)
         } else {
+        joinedArt = nil
         switch screen {
         case .menu:
             drawMainMenu(ui)
@@ -2317,6 +2323,29 @@ final class GameView: MTKView, MTKViewDelegate {
             renderer.savePNG(to: "\(directory)/\(name).png")
             print("\(name): \(game.map.id.rawValue)")
         }
+        // The main menu, and the loading screen with three of its pictures (`Backdrops`).
+        netHost?.stop()
+        netHost = nil
+        lobbyPreview = nil
+        screen = .menu
+        for _ in 0..<3 { draw(in: self) }
+        renderer.savePNG(to: "\(directory)/menu.png")
+        for other in ["rain_01_rain_arrives.jpg", "makes_02_workhorse_hard_rain.jpg"] {
+            Backdrops.menuInstead = other
+            for _ in 0..<3 { draw(in: self) }
+            renderer.savePNG(to: "\(directory)/menu_\(other.prefix(7)).png")
+        }
+        Backdrops.menuInstead = nil
+        let arts = Backdrops.loading
+        for (k, i) in [0, arts.count / 2, arts.count - 1].enumerated() where i >= 0 && i < arts.count {
+            let plan = gameMaster.next(playerTeam: character.team)
+            loading = Loading(plan: plan, needsMap: true, last: k == 1 ? "LAST MATCH: #3 OF 24" : nil, art: arts[i])
+            for _ in 0..<3 { draw(in: self) }
+            renderer.savePNG(to: "\(directory)/loading_\(k + 1).png")
+            print("loading_\(k + 1): \(arts[i].file)")
+        }
+        loading = nil
+        screen = .lobby
         // The game master's next few picks, to see the mix.
         var master = GameMaster()
         for i in 0..<12 {
@@ -2810,10 +2839,17 @@ final class GameView: MTKView, MTKViewDelegate {
         if selfTesting { buttonRects[label] = float4(x, y, w, h) }
         let focused = usingController && menuItems.count == focus
         menuItems.append(float4(x, y, w, h))
-        let bg: float4 = selected ? float4(0.9, 0.6, 0.18, 0.95) : hover && !usingController ? float4(1, 1, 1, 0.22) : float4(1, 1, 1, 0.09)
-        ui.rect(x, y, w, h, bg)
-        if focused { ui.frame(x - 2, y - 2, w + 4, h + 4, 2.5, float4(1, 1, 1, 0.95)) }
-        ui.text(label, x + w * 0.5, y + (h - size * 1.15) * 0.5, size: size, align: .center)
+        let lit = hover && !usingController
+        // The menus' palette (`MenuPalette`): slate, water blue when picked, a blue edge under the pointer.
+        ui.rect(x, y, w, h, selected ? MenuPalette.water : lit ? MenuPalette.slateHover : MenuPalette.slate)
+        if selected {
+            ui.rect(x, y, w, 2, MenuPalette.waterEdge)
+            if lit { ui.rect(x, y, w, h, float4(1, 1, 1, 0.1)) }
+        } else if lit {
+            ui.rect(x, y, 3, h, MenuPalette.waterEdge)
+        }
+        if focused { ui.frame(x - 2, y - 2, w + 4, h + 4, 2.5, MenuPalette.waterEdge) }
+        ui.text(label, x + w * 0.5, y + (h - size * 1.15) * 0.5, size: size, color: MenuPalette.ice, align: .center)
         return (hover && clicked) || (focused && padActivate)
     }
 
@@ -2833,7 +2869,7 @@ final class GameView: MTKView, MTKViewDelegate {
         ui.text("LOOK SENSITIVITY", x, y, size: 16, color: float4(1, 1, 1, 0.7))
         ui.text(String(format: "%.1f", sensitivity * 1000), x + w, y - 2, size: 19, align: .right)
         ui.rect(x, trackY, w, h, float4(1, 1, 1, 0.16))
-        ui.rect(x, trackY, w * t, h, float4(0.9, 0.6, 0.18, 0.95))
+        ui.rect(x, trackY, w * t, h, MenuPalette.water)
         let knob = x + w * t
         ui.rect(knob - 7, trackY - 7, 14, h + 14, draggingSlider || over ? float4(1, 1, 1, 1) : float4(0.88, 0.88, 0.88, 1))
     }
@@ -2845,7 +2881,13 @@ final class GameView: MTKView, MTKViewDelegate {
 
     private func drawMainMenu(_ ui: UIBatch) {
         let W = ui.size.x, H = ui.size.y
-        ui.rect(0, 0, W, H, float4(0.02, 0.03, 0.04, 0.42))
+        if let file = Backdrops.menu, let tex = Backdrops.texture(file, device: renderer.device) {
+            // The concept art behind it (`Backdrops`), a little darker for the buttons and the panels.
+            ui.cover(tex)
+            ui.rect(0, 0, W, H, float4(0, 0, 0, 0.25))
+        } else {
+            ui.rect(0, 0, W, H, float4(0.02, 0.03, 0.04, 0.42))
+        }
         let bw: Float = 360, x = W * 0.5 - bw * 0.5
         var y = H * 0.44
         if let logo = Icons.logo {
@@ -2862,7 +2904,7 @@ final class GameView: MTKView, MTKViewDelegate {
         y += 52
         characterButton = (x, y, bw, 44)
         if button(ui, "SOLDIER: \(playerName.uppercased())", x: x, y: y, w: bw, h: 44, size: 20) { openSoldiers(from: .menu) }
-        ui.text("\(character.role) - plays for the \(character.team.name.lowercased())", W * 0.5, y + 46, size: 14, color: character.team.color, align: .center)
+        ui.text("\(character.role) - plays for the \(character.team.name.lowercased())", W * 0.5, y + 46, size: 14, color: character.team.color, align: .center, shadow: true)
         y += 72
         let packs = career.packsWaiting
         if button(ui, packs > 0 ? "LOCKER: \(packs) PACK\(packs == 1 ? "" : "S") TO OPEN" : "LOCKER", x: x, y: y, w: bw, h: 44, selected: packs > 0, size: 20) { openLocker() }
@@ -2984,7 +3026,7 @@ final class GameView: MTKView, MTKViewDelegate {
     private func drawZombieBest(_ ui: UIBatch, x: Float, y: Float, w: Float) {
         let green = float4(0.75, 0.95, 0.6, 1), dim = float4(1, 1, 1, 0.6)
         guard let b = zombieBest else {
-            ui.rect(x - 14, y - 10, w + 28, 62, float4(0.03, 0.04, 0.05, 0.6))
+            ui.rect(x - 14, y - 10, w + 28, 62, MenuPalette.slate)
             ui.text("BEST ZOMBIE NIGHT", x, y, size: 15, color: green)
             ui.text("None yet: ZOMBIES, on Timberfall at night", x, y + 22, size: 14, color: dim)
             return
@@ -3063,7 +3105,7 @@ final class GameView: MTKView, MTKViewDelegate {
     private func drawLevel(_ ui: UIBatch, x: Float, y: Float, w: Float) {
         let gold = float4(1, 0.8, 0.45, 1)
         let p = career.progress
-        ui.rect(x - 14, y - 10, w + 28, career.veteran ? 112 : 92, float4(0.03, 0.04, 0.05, 0.6))
+        ui.rect(x - 14, y - 10, w + 28, career.veteran ? 112 : 92, MenuPalette.slate)
         let stars = career.stars > 0 ? "  " + String(repeating: FontAtlas.starText, count: Swift.min(career.stars, 5)) : ""
         ui.text("LEVEL \(career.level)" + stars, x, y, size: 30, color: gold)
         ui.text("\(p.into) / \(p.of) XP", x + w, y + 10, size: 15, color: float4(1, 1, 1, 0.75), align: .right)
@@ -3509,7 +3551,7 @@ final class GameView: MTKView, MTKViewDelegate {
         ui.text("ADS SENSITIVITY", x, y, size: 16, color: float4(1, 1, 1, 0.7))
         ui.text(String(format: "%.1f", value * 1000), x + w, y - 2, size: 19, align: .right)
         ui.rect(x, trackY, w, h, float4(1, 1, 1, 0.16))
-        ui.rect(x, trackY, w * t, h, float4(0.9, 0.6, 0.18, 0.95))
+        ui.rect(x, trackY, w * t, h, MenuPalette.water)
         let knob = x + w * t
         ui.rect(knob - 7, trackY - 7, 14, h + 14, draggingAdsSlider || over ? float4(1, 1, 1, 1) : float4(0.88, 0.88, 0.88, 1))
     }
@@ -4956,7 +4998,7 @@ final class GameView: MTKView, MTKViewDelegate {
         hud.showBuy = false
         hud.showScoreboard = false
         let needsMap = game.map.id != plan.map
-        loading = Loading(plan: plan, needsMap: needsMap, last: last)
+        loading = Loading(plan: plan, needsMap: needsMap, last: last, art: Backdrops.nextLoading())
         guard needsMap else { return }
         let id = plan.map
         DispatchQueue.global(qos: .userInitiated).async {
@@ -5000,6 +5042,7 @@ final class GameView: MTKView, MTKViewDelegate {
         let c = kindColor(l.plan.kind)
         ui.rect(0, 0, W, H, float4(0.035, 0.04, 0.05, 1))
         ui.rect(0, 0, W, H, float4(c.x * 0.06, c.y * 0.06, c.z * 0.06, 1))
+        drawLoadingArt(ui, l.art)
         let x = W * 0.5
         ui.text("MATCH \(gameMaster.games + 1)", x, H * 0.27, size: 18, color: float4(1, 1, 1, 0.55), align: .center)
         ui.text(l.plan.title, x, H * 0.31, size: 58, color: c, align: .center)
@@ -5028,11 +5071,28 @@ final class GameView: MTKView, MTKViewDelegate {
         }
     }
 
+    /// A loading screen's picture (`Backdrops`): over the whole screen, darkened in the middle where the match is written
+    /// and along the bottom, where its title and caption from the backstory go (`Backdrops.showCaptions`).
+    private func drawLoadingArt(_ ui: UIBatch, _ art: Backdrops.Picture?) {
+        guard let art, let tex = Backdrops.texture(art.file, device: renderer.device) else { return }
+        let W = ui.size.x, H = ui.size.y
+        ui.cover(tex)
+        ui.rect(0, 0, W, H, float4(0, 0, 0, 0.3))
+        ui.gradient(0, H * 0.14, W, H * 0.2, top: float4(0, 0, 0, 0), bottom: float4(0, 0, 0, 0.45))
+        ui.rect(0, H * 0.34, W, H * 0.24, float4(0, 0, 0, 0.45))
+        ui.gradient(0, H * 0.58, W, H * 0.12, top: float4(0, 0, 0, 0.45), bottom: float4(0, 0, 0, 0.2))
+        ui.gradient(0, H * 0.7, W, H * 0.3, top: float4(0, 0, 0, 0.2), bottom: float4(0, 0, 0, 0.8))
+        guard Backdrops.showCaptions else { return }
+        ui.text(art.title.uppercased(), 40, H - 74, size: 16, color: float4(1, 0.86, 0.55, 0.95))
+        ui.text(art.caption, 40, H - 50, size: 17, color: float4(1, 1, 1, 0.82))
+    }
+
     /// Joined someone whose game master is getting the next match ready: the same screen, from what the host says.
     private func drawJoinedLoading(_ ui: UIBatch, _ l: LobbyPacket) {
         let W = ui.size.x, H = ui.size.y
         let c = float4(1, 0.82, 0.35, 1)
         ui.rect(0, 0, W, H, float4(0.035, 0.04, 0.05, 1))
+        drawLoadingArt(ui, joinedArt)
         let x = W * 0.5
         ui.text("\(l.hostName.uppercased())'S GAME MASTER", x, H * 0.27, size: 18, color: float4(1, 1, 1, 0.55), align: .center)
         ui.text(l.nextTitle, x, H * 0.31, size: 58, color: c, align: .center)
@@ -5828,7 +5888,7 @@ final class GameView: MTKView, MTKViewDelegate {
                     continue
                 } else if slot < members.count {
                     let p = players[members[slot]]
-                    ui.rect(sx + 3, y + 5, slotW - 6, rowH - 14, members[slot] == you ? float4(0.9, 0.6, 0.18, 0.9) : float4(1, 1, 1, 0.14))
+                    ui.rect(sx + 3, y + 5, slotW - 6, rowH - 14, members[slot] == you ? MenuPalette.water : float4(1, 1, 1, 0.14))
                     ui.text(p.name + (p.isHost ? " (host)" : ""), sx + 10, y + 11, size: 16)
                     inputTag(ui, p, right: sx + slotW - 26, y: y + 12, size: 10)
                     if talking.contains(members[slot]) || (members[slot] == you && hud.talking) {
@@ -6219,7 +6279,7 @@ extension GameView {
         ui.rect(tx, ty, tw, th, float4(1, 1, 1, 0.14))
         if !oneWay { ui.rect(tx + tw * 0.5 - 1, ty - 5, 2, th + 10, float4(1, 1, 1, 0.4)) }
         let from = oneWay ? tx : tx + tw * 0.5, to = tx + tw * t
-        ui.rect(Swift.min(from, to), ty, abs(to - from), th, float4(0.9, 0.6, 0.18, 0.95))
+        ui.rect(Swift.min(from, to), ty, abs(to - from), th, MenuPalette.water)
         ui.rect(to - 6, ty - 7, 12, th + 14, creatorSlider == id || over ? float4(1, 1, 1, 1) : float4(0.85, 0.85, 0.85, 1))
         if button(ui, "-", x: tx + tw + 16, y: y - 3, w: 28, h: 28, size: 18) { creatorLook[id] = v - 0.1 }
         if button(ui, "+", x: tx + tw + 48, y: y - 3, w: 28, h: 28, size: 18) { creatorLook[id] = v + 0.1 }

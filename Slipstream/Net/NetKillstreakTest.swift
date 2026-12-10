@@ -117,6 +117,50 @@ enum NetKillstreakTest {
                   "\(clientGame.mech(piloting: you)?.spec.name ?? "none")")
         }
 
+        // Out again, its squad at the tidemark: upgrades bought from where it watches, then back in on the tide with them;
+        // and out once more, bought back at a station by its squadmate.
+        if let them = hostGame.soldiers.first(where: { $0.squad != remote.squad && $0.alive }), let mine = hostGame.mech(piloting: remote),
+           let mate = hostGame.soldiers.first(where: { $0.squad == remote.squad && $0 !== remote && $0.alive }) {
+            hk.marked.insert(remote.squad)
+            check("the tidemark reaches the client", wait(3) { step(); return ck.marked.contains(you.squad) })
+            hostGame.wreckMech(mine, by: them)
+            remote.money = 20_000
+            check("out again, the client can buy for the mech it will come back in", wait(3) { step(); return !you.alive && you.money == 20_000 && clientGame.canBuy(you) }
+                  && clientGame.shopMech(you)?.kind == .phasm, "$\(you.money)")
+            clientGame.buy(RoyaleShopItem.phasmPistol.rawValue)
+            check("bought: the host has it, the client's shop shows it, the money spent", wait(3) {
+                step()
+                return hk.bought[remote.id]?[.phasm]?.marks.of(.cannon) == 2 && clientGame.shopMech(you)?.marks.of(.cannon) == 2 && you.money < 20_000
+            }, "$\(you.money)")
+            for mm in [mate].compactMap({ hostGame.mech(piloting: $0) }) { hostGame.wreckMech(mm, by: them) }
+            let back = wait(Double(Killstreak.wipeRespawnTime) + 6) { step(); return you.alive && clientGame.mech(piloting: you) != nil }
+            run(0.3)
+            let cm = clientGame.mech(piloting: you), hm = hostGame.mech(piloting: remote)
+            check("back in on the tide, the pistol at Mk III on both, the armor as much on both", back && cm?.tide == true && hm?.tide == true && cm?.mark(.cannon) == 3
+                  && hm?.mark(.cannon) == 3 && cm?.maxHealth == hm?.maxHealth && cm?.has(.cloak) == true,
+                  "mk \(cm?.mark(.cannon) ?? 0) / \(hm?.mark(.cannon) ?? 0), armor \(Int(cm?.maxHealth ?? 0)) / \(Int(hm?.maxHealth ?? 0)); \"\(clientGame.royaleNotice?.title ?? "-")\"")
+
+            // (A while after: someone back within a couple of seconds of the rest came back with them.)
+            run(2.2)
+            if let st = hr.stations.first, let mm = hostGame.mech(piloting: mate), let hm {
+                hostGame.wreckMech(hm, by: them)
+                _ = wait(3) { step(); return !you.alive }
+                let at = float3(st.pos.x + 10, hostGame.mechGround(float3(st.pos.x + 10, st.pos.y + 3, st.pos.z)), st.pos.z)
+                mm.pos = at
+                mate.pos = at
+                mate.money = Killstreak.buyBackPrice
+                let row = hostGame.royaleShop(for: mate).first { $0.item == .buyBack }
+                let streak = hk.streak(of: remote.squad)
+                check("its squadmate buys it back at a station", row.map { hostGame.royaleBuy($0.code, mate) } ?? false)
+                check("and the client is back in, and told it was bought back", wait(4) {
+                    step()
+                    return you.alive && clientGame.mech(piloting: you) != nil && clientGame.royaleNotice?.title == "BOUGHT BACK"
+                } && hk.streak(of: remote.squad) >= streak, "\"\(clientGame.royaleNotice?.title ?? "-")\"")
+            }
+        } else {
+            check("the client and its squadmate standing", false)
+        }
+
         // The win.
         hk.streak[remote.squad] = Killstreak.goal - 1
         if let foe = hostGame.soldiers.first(where: { $0.squad != remote.squad && $0.alive }), let fm = hostGame.mech(piloting: foe) {

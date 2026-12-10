@@ -278,6 +278,118 @@ enum KillstreakTest {
             check("a station, and the player back in a GABRIEL", false)
         }
 
+        // Marks, buying while out, buying a squadmate back, and the tidemark (`MechMarks.swift`).
+        func fairPlay() { for i in k.streak.indices where i != me.squad { k.streak[i] = Swift.min(k.streak[i], 2) } }
+        fairPlay()
+        if let g = comeBack(in: .cleric), let st = r.stations.first {
+            let spot = float3(st.pos.x + 10, game.mechGround(float3(st.pos.x + 10, st.pos.y + 3, st.pos.z)), st.pos.z)
+            func goToStation() { g.pos = spot; g.vel = .zero; me.pos = spot }
+            goToStation()
+            // Two marks more of the spear, then no more to buy of it.
+            me.money = 50_000
+            let spear = RoyaleShopItem.clericSpear.rawValue
+            let first = game.royaleShop(for: me).first { $0.code == spear }
+            let two = game.buy(spear), paidTwo = 50_000 - me.money
+            let second = game.royaleShop(for: me).first { $0.code == spear }
+            let three = game.buy(spear), paidThree = 50_000 - paidTwo - me.money
+            check("GABRIEL's spear goes up a mark, then another, each at its price, and no further",
+                  two && three && g.mark(.cannon) == 3 && paidTwo == first?.price && paidThree == second?.price && paidThree > paidTwo
+                    && !game.buy(spear) && !game.royaleShop(for: me).contains { $0.code == spear },
+                  "\(first?.name ?? "-") $\(paidTwo), \(second?.name ?? "-") $\(paidThree)")
+            // Its armour: what the mark adds comes full.
+            let hpBefore = g.health, topBefore = g.maxHealth
+            check("more armor, at once", game.buy(RoyaleShopItem.clericArmor.rawValue) && g.maxHealth == topBefore * 1.25 && g.health >= hpBefore + topBefore * 0.25 - 1,
+                  "\(Int(topBefore)) to \(Int(g.maxHealth))")
+
+            // A squadmate down, bought back at the station while the squad stands.
+            if let mate = people.first(where: { $0.squad == me.squad && $0 !== me && $0.alive }), let mm = game.mech(piloting: mate), let them = foe(of: me.squad) {
+                k.streak[me.squad] = 9
+                game.wreckMech(mm, by: them)
+                goToStation()
+                me.money = Killstreak.buyBackPrice - 1
+                let row = game.royaleShop(for: me).first { $0.item == .buyBack }
+                check("a squadmate down is for sale at the station, for $\(Killstreak.buyBackPrice)", row?.price == Killstreak.buyBackPrice && row?.available == true
+                      && row.map { !game.buy($0.code) } == true && !mate.alive, row?.name ?? "no row")
+                me.money = Killstreak.buyBackPrice + 5
+                let bought = row.map { game.buy($0.code) } ?? false
+                let theirs = game.mech(piloting: mate)
+                check("bought: back in at once, in their mech, by the station, the streak going on",
+                      bought && mate.alive && theirs?.kind == k.picks[mate.id] && theirs.map { length(float2($0.pos.x - st.pos.x, $0.pos.z - st.pos.z)) < 80 } == true
+                        && me.money == 5 && k.streak(of: me.squad) == 9,
+                      "\(theirs.map { String(format: "%.0f m from it", length(float2($0.pos.x - st.pos.x, $0.pos.z - st.pos.z))) } ?? "no mech"), streak \(k.streak(of: me.squad))")
+                check("and nobody else to buy back", !game.royaleShop(for: me).contains { $0.item == .buyBack })
+            } else {
+                check("a squadmate to buy back", false)
+            }
+
+            // Out, with the squad standing: upgrades from anywhere, for the kind they've picked.
+            if let mine = game.mech(piloting: me), let them = foe(of: me.squad) {
+                fairPlay()
+                game.wreckMech(mine, by: them)
+                me.money = 30_000
+                check("out, the shop is open from anywhere, with only upgrades in it", !me.alive && game.canBuy(me)
+                      && game.royaleShop(for: me).allSatisfy { $0.item.mechFeature != nil } && !game.royaleShop(for: me).isEmpty,
+                      game.royaleShop(for: me).map(\.name).joined(separator: ", "))
+                check("for the mech they went down in, marks and all", game.shopMech(me)?.kind == .cleric && game.shopMech(me)?.mark(.cannon) == 3)
+                game.buy(Killstreak.pickCode + Killstreak.index(of: .sylvara))
+                let had = me.money
+                let rifle = game.royaleShop(for: me).first { $0.item == .sylvaraRifle }
+                let got = game.buy(RoyaleShopItem.sylvaraRifle.rawValue) && game.buy(RoyaleShopItem.sylvaraWings.rawValue)
+                check("another kind picked, its own upgrades bought while out", got && me.money < had && rifle?.name == "SYLVARA RIFLE MK II"
+                      && game.shopMech(me)?.kind == .sylvara && game.shopMech(me)?.mark(.cannon) == 2 && !me.alive,
+                      "\(rifle?.name ?? "-"), $\(had - me.money)")
+                check("but not the other kind's, nor a squadmate", !game.buy(RoyaleShopItem.clericArmor.rawValue))
+                if let back = comeBack(in: .sylvara) {
+                    check("and it comes back in with them", back.kind == .sylvara && back.mark(.cannon) == 2 && back.mark(.boost) == 2 && back.mark(.armor) == 1
+                          && back.chargeTime < Mech.chargeTime && back.flightTime == 10,
+                          String(format: "rifle mk %d, charges in %.2f s; wings mk %d, %.0f s", back.mark(.cannon), back.chargeTime, back.mark(.boost), back.flightTime))
+                }
+                check("back in, no shop away from a station", !game.canBuy(me) || r.stations.contains { length($0.pos - me.pos) < 30 })
+            }
+        } else {
+            check("the player back in a GABRIEL, by a station", false)
+        }
+
+        // The tidemark: at fifteen, and not before; the life after the next wipe-out, and no longer.
+        fairPlay()
+        k.streak[me.squad] = Killstreak.tidemark - 2
+        game.creditKillstreak(me.squad)
+        check("a streak of \(Killstreak.tidemark - 1) is owed nothing", !k.marked.contains(me.squad))
+        game.creditKillstreak(me.squad)
+        check("a streak of \(Killstreak.tidemark) is: the tidemark, and they're told", k.marked.contains(me.squad) && !k.riding.contains(me.squad)
+              && game.royaleNotice?.title == "TIDEMARK", "\"\(game.royaleNotice?.title ?? "-")\"")
+        check("their mechs no better yet", people.filter { $0.squad == me.squad }.compactMap { game.mech(piloting: $0) }.allSatisfy { !$0.tide })
+        if let g = comeBack(in: .cleric) {
+            let mates = people.filter { $0.squad == me.squad }.compactMap { game.mech(piloting: $0) }
+            check("wiped out, the whole squad comes back on the tide", g.tide && mates.count == 3 && mates.allSatisfy(\.tide)
+                  && k.riding.contains(me.squad) && !k.marked.contains(me.squad) && k.streak(of: me.squad) == 0)
+            check("every upgrade a mark higher: Mk III to Mk IV, Mk II to III", g.mark(.cannon) == 4 && g.mark(.armor) == 3 && g.maxHealth == Mech.Spec.cleric.maxHealth * 1.5
+                  && g.health == g.maxHealth, "spear mk \(g.mark(.cannon)), armor mk \(g.mark(.armor)): \(Int(g.maxHealth))")
+            check("and the bubble", g.mark(.bubble) == 2 && g.bubbleHold == 15000)
+            check("what was bought is no more than it was", g.marks.of(.cannon) == 3 && g.features == k.bought[me.id]?[.cleric]?.features.union(Mech.startingFeatures(.cleric)))
+            check("they're told so", game.royaleNotice?.title == "BACK IN ON THE TIDE", "\"\(game.royaleNotice?.title ?? "-")\"")
+            fairPlay()
+            if let next = comeBack(in: .anvil) {
+                check("the life after that, off it again", !next.tide && !k.riding.contains(me.squad))
+            }
+        } else {
+            check("the player's squad back on the tide", false)
+        }
+        // Never bought: lent at Mk I. In a kind nothing has been bought for.
+        k.bought[me.id]?[.standard] = nil
+        k.marked.insert(me.squad)
+        fairPlay()
+        if let m = comeBack(in: .standard) {
+            check("what was never bought is lent: every upgrade it has", m.tide && Mech.tracks(.standard).allSatisfy { m.has($0.feature) }
+                  && !m.features.contains(.rockets) && m.maxHealth == Mech.Spec.standard.maxHealth)
+        }
+        fairPlay()
+        // For the wire below: a squad at the tidemark, one on the tide, and someone out with things bought.
+        k.marked.insert(0)
+        k.riding = [me.squad]
+        if let mine = game.mech(piloting: me), let them = foe(of: me.squad) { game.wreckMech(mine, by: them) }
+        k.bought[me.id, default: [:]][k.picks[me.id] ?? .standard] = Mech.Loadout(features: [.cannon, .rockets], marks: Mech.Marks(raw: 0x0214))
+
         // The snapshot's part for it, there and back.
         game.creditKillstreak(wipedSquad)
         let net = game.killstreakNet(k)
@@ -299,6 +411,8 @@ enum KillstreakTest {
         game.applyKillstreakNet(decoded, other)
         check("and gives a client the same streaks and picks", other.streak == k.streak && other.best == k.best
               && people.allSatisfy { other.picks[$0.id] == k.picks[$0.id] })
+        check("and who is on the tide, or will be, and what those out have bought", other.marked == k.marked && other.riding == k.riding && !net.kits.isEmpty
+              && other.bought[me.id]?[k.picks[me.id] ?? .standard] == k.bought[me.id]?[k.picks[me.id] ?? .standard], "\(net.kits.count) out with something bought")
 
         // The win at the goal.
         k.streak[me.squad] = Killstreak.goal - 1
@@ -355,7 +469,10 @@ enum KillstreakTest {
         check("and those wrecked wait for their squad, or come back with it", deaths == 0 || people2.allSatisfy { s in
             s.alive || bk.back[s.id] != nil || people2.contains { $0.squad == s.squad && $0.alive }
         })
-        check("and none comes back while a squadmate stands", early == 0, "\(comebacks) back, \(early) of them early")
+        check("and none comes back while a squadmate stands, but those bought back", early == br.statsBought[.buyBack] ?? 0,
+              "\(comebacks) back, \(early) of them early, \(br.statsBought[.buyBack] ?? 0) bought back")
+        let spent = br.statsBought.filter { $0.key.mechFeature != nil }.values.reduce(0, +)
+        check("and they buy upgrades", spent > 0 || comebacks == 0, "\(spent) bought")
         for line in k.log + bk.log { print("  \(line)") }
         print(failures == 0 ? "killstreak test: all passed" : "killstreak test: \(failures) failed")
         return failures == 0

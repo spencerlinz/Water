@@ -238,7 +238,7 @@ extension Game {
         }
         if cmd.crouch { m.hover = false }
         if m.aloft {
-            m.fuel -= dt / Mech.flightTime
+            m.fuel -= dt / m.flightTime
             if m.fuel <= 0 {
                 // Spent: the thrusters cut and it falls.
                 m.fuel = 0
@@ -303,7 +303,7 @@ extension Game {
     func sylvaraWeapons(_ s: Soldier, _ m: Mech, cmd: UserCmd, pose p: Mech.Pose, ready: Bool, dt: Float) {
         if m.chargeT > 0 {
             m.chargeT += dt
-            if m.chargeT >= Mech.chargeTime {
+            if m.chargeT >= m.chargeTime {
                 m.chargeT = 0
                 m.rocketCool = Mech.sniperReload
                 fireSylvara(s, m, p)
@@ -318,7 +318,7 @@ extension Game {
     /// Each step, piloted or not, on the host: the rifle reloads (`updateMechs`), fuel fills on the ground, and what is
     /// only to be seen.
     func sylvaraIdle(_ m: Mech, _ dt: Float) {
-        if !m.aloft && m.pos.y <= mechGround(m.pos) + 0.05 { m.fuel = Swift.min(1, m.fuel + dt / Mech.flightRefill) }
+        if !m.aloft && m.pos.y <= mechGround(m.pos) + 0.05 { m.fuel = Swift.min(1, m.fuel + dt / m.flightRefill) }
         sylvaraEffects(m, dt: dt)
     }
 
@@ -373,6 +373,11 @@ extension Game {
                 struck = nil
             }
         }
+        // An enemy cleric's bubble stops it on its face.
+        if let b = bubbleWall(muzzle, dir, maxT: best, squad: m.squad) {
+            best = b.t
+            struck = nil
+        }
         return (muzzle + dir * best, dir, struck, pierced.filter { $0.t < best })
     }
 
@@ -413,18 +418,27 @@ extension Game {
             effects.addScorch(at: h.position, normal: h.normal)
             onNetEvent?(.impact(pos: h.position, normal: h.normal, metal: h.isMetal, size: 200))
         }
+        // On an enemy cleric's bubble: the bubble takes it whole, and those in it nothing more of it.
+        let range = length(trace.point - muzzle)
+        if let b = bubbleWall(muzzle, trace.dir, maxT: range + 0.2, squad: m.squad), b.t > range - 0.2 {
+            bubbleSheltering = b.cleric
+            strikeBubble(b.cleric, Mech.sniperVsMech * m.power(.cannon), at: trace.point)
+        }
         sylvaraBlast(at: trace.point, dir: trace.dir, wall: trace.wall, by: s)
+        bubbleSheltering = nil
     }
 
     /// The blast where a shot lands: the wall and cars there (as a mech rocket's), everyone on foot of another side in
     /// it and in sight of it killed outright, and other squads' mechs badly hurt. On the host.
     func sylvaraBlast(at p: float3, dir: float3, wall: RayHit?, by owner: Soldier) {
         blastDestruction(at: p, wall: wall, kind: Projectile.Kind.mechRocket.rawValue, by: owner)
+        // The rifle's mark (`MechMarks.swift`).
+        let k = mech(piloting: owner).map { $0.isSylvara ? $0.power(.cannon) : 1 } ?? 1
         for v in sylvaraCaught(at: p, dir: dir, by: owner) {
-            var dmg = Mech.sniperDamage
+            var dmg = Mech.sniperDamage * k
             hurtByMech(v, &dmg, by: owner, weapon: Mech.sniperName, headshot: false)
         }
-        blastMechs(at: p, by: owner, radius: Mech.sniperBlast, damage: Mech.sniperVsMech)
+        blastMechs(at: p, by: owner, radius: Mech.sniperBlast, damage: Mech.sniperVsMech * k)
     }
 
     /// Those on foot a blast at `p` takes: its owner's enemies with a part of them in reach and in sight of it, seen from

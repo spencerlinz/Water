@@ -115,8 +115,8 @@ extension MechTest {
         check("with the money, a GABRIEL is sold, and comes down where it was called", me.money == 10000 && m.owner == me.id && m.dropT > 0, "")
         let owned = game.royaleShop(for: me)
         let bubbleRow = owned.first { $0.item == .clericBubble }
-        check("then its bubble, for $15,000, and nothing else for it", bubbleRow?.price == 15000 && bubbleRow?.code == 73
-              && owned.filter { $0.item.mechFeature != nil }.count == 1, owned.filter { $0.item.mechFeature != nil }.map(\.name).joined(separator: ", "))
+        check("then its bubble, for $15,000, and the next marks of its spear and armor", bubbleRow?.price == 15000 && bubbleRow?.code == 73
+              && owned.filter { $0.item.mechFeature != nil }.map(\.item) == [.clericBubble, .clericSpear, .clericArmor], owned.filter { $0.item.mechFeature != nil }.map(\.name).joined(separator: ", "))
         step(Mech.dropTime + 0.3)
 
         // MARK: climbing in
@@ -405,6 +405,12 @@ extension MechTest {
         stand(m, at: station.pos + float3(sin(station.yaw), 0, cos(station.yaw)) * 12)
         let bought = game.royaleBuy(RoyaleShopItem.clericBubble.rawValue, me)
         check("its bubble is sold for $15,000", bought && m.features.contains(.bubble) && me.money == 0, "$\(me.money) left")
+        // Its marks: bigger numbers, then as it was for the rest of this.
+        me.money = 20000
+        let two = game.royaleBuy(RoyaleShopItem.clericBubble.rawValue, me), three = game.royaleBuy(RoyaleShopItem.clericBubble.rawValue, me)
+        check("its bubble goes to Mk III: holds 20,000, heals 400 a second, up 30 s, again in 45 s", two && three && me.money == 0 && m.bubbleHold == 20000
+              && m.bubbleHealRate == 400 && m.bubbleLasts == 30 && m.bubbleRest == 45 && !game.royaleBuy(RoyaleShopItem.clericBubble.rawValue, me), "")
+        m.marks = Mech.Marks()
         stand(m, at: savedPos)
         step(0.5)
         // Round it: a squadmate's mech badly hurt, a squadmate on foot hurt, one in the suit with its battery low; an enemy
@@ -471,6 +477,67 @@ extension MechTest {
         check("fired at from outside it, the bubble takes it all and those in it nothing; from inside it, all of it",
               tookOut == 0 && abs(heldOut - 1000) < 0.5 && mate.health == mh && abs(mateHeld - 60) < 0.5 && abs(fbIn - friend.health - 300) < 0.5,
               String(format: "mech took %.0f, bubble %.0f; on foot took %.0f, bubble %.0f; from inside %.0f", tookOut, heldOut, mh - mate.health, mateHeld, fbIn - friend.health))
+        // What strikes it is stopped on its face, which rings there, as a hex wall does (`bubbleStruck`).
+        do {
+            let keep = (hp: m.bubbleHP, t: m.bubbleT, tick: m.bubbleTick, friend: friend.health, at: m.pos)
+            // A way at it with nothing else in it.
+            var face = m.pos, from = m.pos
+            for i in 0..<48 {
+                let a = Float(i) * 0.7, rise = 0.25 + 0.02 * Float(i)
+                let d = normalize(float3(cos(a), rise, sin(a)))
+                face = m.pos + d * Mech.bubbleRadius
+                from = face + d * 6
+                if map.world.shotCast(origin: from, dir: -d, maxT: 10) == nil && map.world.shotCast(origin: m.pos + d * 24, dir: d, maxT: 16) == nil { break }
+            }
+            let fired = normalize(face - from)
+            var pings = 0
+            func struck(_ name: String, _ go: () -> Void) {
+                m.bubblePings.removeAll()
+                let before = m.bubbleHP
+                go()
+                let there = m.bubblePings.first.map { length(m.pos + $0.dir * Mech.bubbleRadius - face) } ?? 99
+                let ok = there < 3 && (m.bubbleHP < before || name == "a grenade" || name == "an enemy spear")
+                if ok { pings += 1 }
+                check("\(name) at the bubble stops on its face, which rings there", ok,
+                      String(format: "%d rings, %.1f m from the spot, the bubble %.0f less", m.bubblePings.count, there, before - m.bubbleHP))
+            }
+            struck("a bullet") { game.spawnBullet(outside, WeaponDef.def(.carbine), origin: from, dir: fired, muzzle: from, visual: false) }
+            let gunner = Mech(id: 250, owner: outside.id, squad: outside.squad, at: outside.pos, yaw: 0)
+            gunner.dropT = 0
+            struck("a mech's cannon") {
+                game.traceMechShot(outside, gunner, from: from, dir: fired, soldierDamage: 30, mechDamage: 60, weapon: "test")
+            }
+            for (kind, name) in [(Projectile.Kind.mechRocket, "a mech's rocket"), (.plasma, "a plasma bolt"), (.rocket, "a launcher's rocket")] {
+                struck(name) {
+                    game.projectiles = [Projectile(kind: kind, pos: from, vel: fired * 60, shooter: outside.id, mech: 250, life: 2)]
+                    for _ in 0..<15 where !game.projectiles.isEmpty { game.update(dt: dt, playerCmd: UserCmd(yaw: m.yaw, pitch: 0)) }
+                    game.projectiles = []
+                }
+            }
+            struck("a grenade") {
+                game.thrownGrenades = [ThrownGrenade(id: 900, owner: outside.id, pos: from, vel: fired * 20)]
+                for _ in 0..<25 where m.bubblePings.isEmpty { game.update(dt: dt, playerCmd: UserCmd(yaw: m.yaw, pitch: 0)) }
+            }
+            check("and the grenade bounces off it", game.thrownGrenades.allSatisfy { !game.inBubble(m, $0.pos) && dot($0.vel, fired) < 0 }, "")
+            game.thrownGrenades = []
+            m.bubblePings.removeAll()
+            let hp = m.bubbleHP
+            let out = normalize(from - face)
+            game.spawnBullet(mate, WeaponDef.def(.carbine), origin: from, dir: fired, muzzle: from, visual: false)
+            game.spawnBullet(outside, WeaponDef.def(.carbine), origin: face - out * 8, dir: out, muzzle: face, visual: false)
+            check("its own squad's bullets go through it, and an enemy's inside it out", m.bubblePings.isEmpty && m.bubbleHP == hp, "")
+            check("and none of it reached those in it", friend.health >= keep.friend, String(format: "%.0f then %.0f", keep.friend, friend.health))
+            // The ring's own: gone in a moment, and it crosses the network.
+            var w = ByteWriter(kind: .snapshot)
+            NetEvent.bubblePing(mech: 7, pos: float3(1, 2, 3)).encode(&w)
+            var rd = ByteReader(w.data)
+            _ = (rd.u32(), rd.u8(), rd.u8())
+            check("a ring crosses the network", NetEvent(&rd) == .bubblePing(mech: 7, pos: float3(1, 2, 3)), "")
+            // As it was, so what follows comes out to the second.
+            game.bullets.removeAll()
+            (m.bubbleHP, m.bubbleT, m.bubbleTick, friend.health) = (keep.hp, keep.t, keep.tick, keep.friend)
+            put(outside, m.pos - ahead * (Mech.bubbleRadius + 12))
+        }
         step(Mech.bubbleTime - 5.05 + 0.2, cmd: UserCmd(yaw: m.yaw, pitch: 0))
         check("it lasts 20 seconds, healing 4,000 in all", m.bubbleT == 0 && abs(friend.health - (2000 + 4000 - 300)) < 1,
               String(format: "mech %.0f", friend.health))

@@ -85,8 +85,8 @@ extension BotBrain {
         mind.flyPause -= dt
         mind.dodgeT -= dt
         royaleMind.hurt -= dt
-        let guns = m.features.contains(.cannon) || m.features.contains(.rockets)
-        let sword = m.features.contains(.sword)
+        let guns = m.has(.cannon) || m.has(.rockets)
+        let sword = m.has(.sword)
         let anvil = m.isAnvil
         let sylvara = m.isSylvara
         let cleric = m.isCleric
@@ -210,7 +210,7 @@ extension BotBrain {
             let d = length(point - m.pos)
             // The ANVIL's plasma bolts take time to fly: ahead of where they're going, by how far they'll go while one
             // flies there (twice, the second time to where they'll be).
-            if anvil && m.features.contains(.cannon) {
+            if anvil && m.has(.cannon) {
                 let v = theirs?.vel ?? t.vel
                 let from = m.gunMuzzle(g.pose(of: m))
                 var lead = point
@@ -233,7 +233,7 @@ extension BotBrain {
                 } else {
                     let held = mind.chargeAim ?? aimErr
                     mind.chargeAim = held
-                    aimErr = held * (1 - 0.5 * saturate(m.chargeT / Mech.chargeTime))
+                    aimErr = held * (1 - 0.5 * saturate(m.chargeT / m.chargeTime))
                 }
             }
             let want = Mech.aim(at: point, from: m, yaw: aimYaw)
@@ -264,13 +264,13 @@ extension BotBrain {
                 cmd.fire = onTarget && d < 450 && m.chargeT <= 0 && m.rocketCool <= 0
             } else if anvil {
                 // The plasma cannons in bursts, resting before they're too hot to fire.
-                cmd.fire = onTarget && d < 200 && mind.burstOn && m.venting <= 0 && m.heat < 0.9 && m.features.contains(.cannon)
+                cmd.fire = onTarget && d < 200 && mind.burstOn && m.venting <= 0 && m.heat < 0.9 && m.has(.cannon)
                 if m.heat >= 0.9 { mind.burstOn = false; mind.burstT = randf(0.6, 1.0) }
             } else {
-                cmd.fire = onTarget && d < 260 && mind.burstOn && !m.overheated && m.heat < 0.85 && m.features.contains(.cannon)
+                cmd.fire = onTarget && d < 260 && mind.burstOn && !m.overheated && m.heat < 0.85 && m.has(.cannon)
             }
             // Rockets: into a mech whenever they're loaded, into people now and then.
-            if onTarget && m.features.contains(.rockets) && m.rocketCool <= 0 && m.salvoLeft == 0 && mind.rocketT <= 0 && d > 18 && d < 220 {
+            if onTarget && m.has(.rockets) && m.rocketCool <= 0 && m.salvoLeft == 0 && mind.rocketT <= 0 && d > 18 && d < 220 {
                 mind.rocketT = randf(1.5, 3)
                 if t.mechID != nil || Int.random(in: 0..<3, using: &simRandom) == 0 { cmd.grenade = true }
             }
@@ -302,7 +302,7 @@ extension BotBrain {
                     cmd.roll = randf(0, 1) < 0.5 ? -1 : 1
                     mind.dodgeT = randf(2.5, 4.5)
                 }
-            } else if royaleMind.hurt > 2.5 && m.features.contains(.boost) && m.dashes >= 1 && mind.dashT <= 0 {
+            } else if royaleMind.hurt > 2.5 && m.has(.boost) && m.dashes >= 1 && mind.dashT <= 0 {
                 mind.dashT = randf(2.5, 5)
                 cmd.jump = true
                 move = right * mind.strafe
@@ -312,7 +312,7 @@ extension BotBrain {
             turn(toYaw: atan2(-move.x, -move.y), toPitch: -0.05, dt: dt, rate: 3)
             let far = goal.map(flat) ?? 0
             cmd.sprint = far > 30
-            if far > 120 && m.features.contains(.boost) && m.dashes >= 2 && mind.dashT <= 0 && mind.unstickT <= 0 {
+            if far > 120 && m.has(.boost) && m.dashes >= 2 && mind.dashT <= 0 && mind.unstickT <= 0 {
                 mind.dashT = randf(4, 8)
                 cmd.jump = true
             }
@@ -330,7 +330,7 @@ extension BotBrain {
             if clericWantsBubble(g, m, foe: foe) { cmd.grenade = true }
         }
         // Nobody in sight and the ANVIL's cannons hot: vent them now, rather than in the next fight.
-        if anvil && foe == nil && m.heat > 0.45 && m.venting <= 0 && m.features.contains(.cannon) { cmd.reload = true }
+        if anvil && foe == nil && m.heat > 0.45 && m.venting <= 0 && m.has(.cannon) { cmd.reload = true }
         if length_squared(move) > 1e-4 {
             let f = float2(-sin(aimYaw), -cos(aimYaw))
             cmd.forward = dot(move, f)
@@ -358,13 +358,25 @@ extension BotBrain {
     /// out) and a station is near: the station, and the code to buy it with.
     private func mechShopping(_ g: Game, _ m: Mech) -> (station: BuyStation, code: Int)? {
         guard m.owner == me.id else { return nil }
-        let keep = g.buyBackOpen && !g.buyBackChoices(for: me).isEmpty ? Royale.buyBackPrice : 0
-        let order: [Mech.Features] = m.isCleric ? [.bubble] : m.isPhasm ? [.cloak, .cluster] : [.cannon, .armor, .rockets, .boost, .sword]
-        guard let next = order.first(where: { !m.features.contains($0) }),
-              let price = m.spec.shop.first(where: { $0.feature == next })?.price, me.money >= price + keep,
-              let st = g.royale?.stations.filter({ length(float2($0.pos.x - m.pos.x, $0.pos.z - m.pos.z)) < 400 })
-                .min(by: { length($0.pos - m.pos) < length($1.pos - m.pos) }) else { return nil }
-        return (st, RoyaleShopItem.item(for: next, kind: m.kind).rawValue)
+        guard let st = g.royale?.stations.min(by: { length_squared($0.pos - m.pos) < length_squared($1.pos - m.pos) }) else { return nil }
+        let off = length(float2(st.pos.x - m.pos.x, st.pos.z - m.pos.z))
+        guard off < 400 else { return nil }
+        // Mech Killstreak: a squadmate who is out, back in before anything else.
+        let out = g.buyBackChoices(for: me)
+        if g.killstreakMode, let mate = out.first, me.money >= Killstreak.buyBackPrice { return (st, mate.code) }
+        let keep = g.killstreakMode ? (out.isEmpty ? 0 : Killstreak.buyBackPrice) : g.buyBackOpen && !out.isEmpty ? Royale.buyBackPrice : 0
+        // What it hasn't got yet, then the next marks of what it has (`MechMarks.swift`), the lowest first. Those it
+        // doesn't go far for.
+        let order: [Mech.Features] = m.isCleric ? [.bubble, .armor, .cannon] : m.isPhasm ? [.cloak, .cluster, .cannon, .armor, .boost]
+            : m.isSylvara ? [.cannon, .armor, .boost] : [.cannon, .armor, .rockets, .boost, .sword]
+        let tracks = Mech.tracks(m.kind)
+        var next: (feature: Mech.Features, mark: Int, price: Int)?
+        for f in order {
+            guard let t = tracks.first(where: { $0.feature == f }), let o = g.markOffer(m, t), o.mark < (next?.mark ?? 99) else { continue }
+            next = (f, o.mark, o.price)
+        }
+        guard let next, me.money >= next.price + keep, next.mark == 1 || off < 150 else { return nil }
+        return (st, RoyaleShopItem.item(for: next.feature, kind: m.kind).rawValue)
     }
 
     /// Which way to walk a mech toward a goal: along a path over the mechs' own map, or straight at it.

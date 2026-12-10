@@ -6,12 +6,16 @@ import simd
 /// changed.
 extension HUD {
     static let killstreakOrange = float4(1, 0.62, 0.2, 1)
+    /// The tide's (`Mech.tide`): a squad back from a streak that reached the tidemark.
+    static let tideBlue = float4(0.36, 0.82, 1, 1)
 
     /// The line at the top: the opening's clock, then the squad's streak out of the goal.
     func killstreakStageText(_ k: KillstreakState, _ p: Soldier) -> (String, float4) {
         if k.opening > 0 { return ("MECH KILLSTREAK  STARTS IN \(Int(k.opening.rounded(.up)))", HUD.killstreakOrange) }
         let mine = k.streak(of: p.squad)
-        let who = game.royale?.solo == true ? "YOUR STREAK" : "SQUAD STREAK"
+        let who = (game.royale?.solo == true ? "YOUR STREAK" : "SQUAD STREAK")
+        // On the tide (`Mech.tide`), it says so.
+        if k.riding.contains(p.squad) { return ("ON THE TIDE    \(who)  \(mine) / \(Killstreak.goal)", HUD.tideBlue) }
         return ("\(who)  \(mine) / \(Killstreak.goal)", mine >= Killstreak.goal - 3 ? HUD.killstreakOrange : white)
     }
 
@@ -58,7 +62,9 @@ extension HUD {
             for (i, s) in people.filter({ $0.squad == sq }).prefix(5).enumerated() {
                 ui.disc(float2(x + 156 + Float(i) * 9, y + 11), 3, s.alive ? float4(0.6, 1, 0.62, 0.95) : float4(1, 1, 1, 0.2))
             }
-            if k.best[sq] > streak {
+            if k.riding.contains(sq) {
+                ui.text("ON THE TIDE", x + w - 46, y + 6, size: 10, color: HUD.tideBlue, align: .right)
+            } else if k.best[sq] > streak {
                 ui.text("BEST \(k.best[sq])", x + w - 46, y + 6, size: 10, color: float4(1, 1, 1, 0.45), align: .right)
             }
             let near = streak >= Killstreak.goal - 3
@@ -66,6 +72,9 @@ extension HUD {
             // Its way to the goal, along the foot of the row.
             ui.rect(x + 3, y + rowH - 4, (w - 6) * Float(Swift.min(streak, Killstreak.goal)) / Float(Killstreak.goal), 2,
                     mine || near ? HUD.killstreakOrange : float4(1, 1, 1, 0.45))
+            // The tidemark on it, lit once they've reached it.
+            let at = x + 3 + (w - 6) * Float(Killstreak.tidemark) / Float(Killstreak.goal)
+            ui.rect(at - 1, y + rowH - 7, 2, 5, k.marked.contains(sq) ? HUD.tideBlue : float4(1, 1, 1, 0.35))
             y += rowH
         }
     }
@@ -73,26 +82,40 @@ extension HUD {
     /// The opening and the time out: who still stands, how long once the squad is down, and the mech picker.
     func drawKillstreakPrompt(_ ui: UIBatch, _ k: KillstreakState, _ p: Soldier) {
         let W = ui.size.x, H = ui.size.y
-        guard k.winner == nil, !game.matchOver else { return }
+        guard k.winner == nil, !game.matchOver, !showBuy else { return }
         if k.opening > 0 {
             ui.text("PICK YOUR MECH", W * 0.5, H * 0.3, size: 34, color: HUD.killstreakOrange, align: .center)
-            ui.text("Wreck \(Killstreak.goal) enemy mechs before your whole squad goes down. The fallen wait till then; lose everyone and the streak goes back to 0.",
+            ui.text("Wreck \(Killstreak.goal) enemy mechs before your whole squad goes down. Buy the fallen back at a station; lose everyone and the streak goes back to 0.",
                     W * 0.5, H * 0.3 + 42, size: 16, color: float4(1, 1, 1, 0.85), align: .center)
+            ui.text("Reach a streak of \(Killstreak.tidemark) and it isn't all lost: your next life is on the tide, every upgrade a mark higher.",
+                    W * 0.5, H * 0.3 + 66, size: 16, color: HUD.tideBlue, align: .center)
         } else if !p.alive {
             let left = k.back[p.id] ?? 0
             // Out for as long as a squadmate stands; the clock starts only when the last of them is down.
             let standing = game.soldiers.filter { $0.squad == p.squad && $0.alive && !$0.npc && $0 !== p }.count
             if spectate.falling == false || left > 0 {
-                let title = left > 0 ? "BACK IN \(Int(left.rounded(.up)))" : standing > 0 ? "OUT TILL YOUR SQUAD GOES DOWN" : "BACK IN A MOMENT"
+                let title = left > 0 ? "BACK IN \(Int(left.rounded(.up)))" : standing > 0 ? "OUT TILL YOU'RE BOUGHT BACK" : "BACK IN A MOMENT"
                 ui.text(title, W * 0.5, H * 0.3, size: 34, color: HUD.killstreakOrange, align: .center)
                 let line: String
                 if standing > 0 && left <= 0 {
                     let who = standing == 1 ? "1 squadmate still stands" : "\(standing) of your squad still stand"
-                    line = "\(who): the streak goes on. When the last goes down, you all come back, the streak at 0."
+                    line = "\(who): the streak goes on. One can buy you back at a station for $\(Killstreak.buyBackPrice). All down, you all come back at 0."
                 } else {
                     line = game.royale?.solo == true ? "Wrecked: the streak is back to 0." : "Your squad was wiped out: the streak is back to 0. All of you come in together."
                 }
                 ui.text(line, W * 0.5, H * 0.3 + 42, size: 16, color: float4(1, 1, 1, 0.85), align: .center)
+                if k.tideNext(p.squad) {
+                    ui.text("You reached \(Killstreak.tidemark): you come back ON THE TIDE, every upgrade a mark higher.", W * 0.5, H * 0.3 + 66, size: 16,
+                            color: HUD.tideBlue, align: .center)
+                }
+            }
+            // The upgrades can be bought from here (`Game.killstreakGarage`).
+            if let m = game.killstreakGarage(p) {
+                let text = "\(inputName(.buy))  BUY UPGRADES FOR YOUR \(m.spec.name)    $\(p.money)"
+                let w = ui.measure(text, size: 18) + 40, y = H * 0.62 - 50
+                ui.rect(W * 0.5 - w * 0.5, y, w, 32, dim)
+                ui.rect(W * 0.5 - w * 0.5, y, 4, 32, float4(0.55, 0.95, 0.55, 1))
+                ui.text(text, W * 0.5, y + 6, size: 18, align: .center)
             }
         }
         if game.killstreakChoosing(p) { drawMechPicker(ui, k, p, y: H * 0.62) }

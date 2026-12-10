@@ -308,7 +308,7 @@ if let i = arguments.firstIndex(of: "--inventory-shots"), i + 1 < arguments.coun
     exit(0)
 }
 if let i = arguments.firstIndex(of: "--buy-shots"), i + 1 < arguments.count {
-    BuyShots.run(directory: arguments[i + 1])
+    BuyShots.run(directory: arguments[i + 1], only: i + 2 < arguments.count ? arguments[i + 2] : nil)
     exit(0)
 }
 if let i = arguments.firstIndex(of: "--fp-shots"), i + 1 < arguments.count {

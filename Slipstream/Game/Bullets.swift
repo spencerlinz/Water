@@ -27,6 +27,8 @@ struct Bullet {
     var visual: Bool
     /// The tracer's start for its first step: the muzzle, not the eye it is fired from.
     var muzzle: float3?
+    /// Whose squad it is from, for one only drawn (`showBullet`): a cleric's bubble stops those of other squads.
+    var squad: Int?
     /// A bot's target as it fired, for the shot statistics.
     var target: Int = -1
     /// A remote player's: the moment on the host's clock (ms) they saw everyone at as they fired. It is tested against
@@ -110,7 +112,7 @@ extension Game {
     }
 
     /// On a client: someone else's shot, from the host's word of it, drawn on its way.
-    func showBullet(_ kind: WeaponKind, muzzle: float3, toward end: float3) {
+    func showBullet(_ kind: WeaponKind, muzzle: float3, toward end: float3, squad: Int? = nil) {
         let d = end - muzzle
         guard length(d) > 0.01 else { return }
         let speed = WeaponDef.def(kind).muzzleVelocity
@@ -119,6 +121,7 @@ extension Game {
             return
         }
         var b = Bullet(shooter: -1, weapon: kind, mods: GunMods(), pos: muzzle, vel: normalize(d) * speed, visual: true)
+        b.squad = squad
         if stepBullet(&b, dt: Game.bulletFirstStep) { bullets.append(b) }
     }
 
@@ -171,6 +174,17 @@ extension Game {
                     victim = nil
                 }
             }
+        }
+        // An enemy cleric's bubble, met first: it stops on its face, which rings and takes it as a mech would.
+        if let squad = shooter?.squad ?? b.squad, let hit = bubbleWall(from, dir, maxT: best, squad: squad) {
+            let at = from + dir * hit.t
+            effects.addTracer(from: drawFrom, to: at)
+            if !b.visual && role != .client {
+                let w = WeaponDef.def(b.weapon)
+                let base = w.kind == .fifty ? FiftyCal.vsMech : (mode == .royale ? w.royale.damage : w.damage) * Mech.smallArms
+                strikeBubble(hit.cleric, base * GunMods.damageScales[b.mods.barrel], at: at)
+            }
+            return false
         }
         // Someone on guard with the katana may turn it aside (`katanaGlance`): it stops on the blade.
         if let v = victim, let glance = katanaGlance(v, hit: from + dir * best, dir: dir) {

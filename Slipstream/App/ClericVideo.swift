@@ -275,6 +275,30 @@ enum ClericVideo {
         film("", 2.5, snap: (1.0, "bubble_low"), cmd: level) { _ in
             Camera(eye: m.pos + dir * 36 + across * 14 + float3(0, 4, 0), at: m.pos + float3(0, 12, 0), fov: 64)
         }
+        // Fired at: each shot stops on its face and rings there, as on a hex wall; rockets go off on it.
+        if let foe = enemies.first {
+            let gun = Mech(id: 78, owner: foe.id, squad: foe.squad, at: m.pos + dir * 90 + across * 40, yaw: open)
+            var last: Float = -1
+            func volley(_ t: Float) {
+                guard t - last > 0.13 else { return }
+                last = t
+                let from = m.pos + dir * 75 + across * 30 + float3(0, 14, 0)
+                let spot = m.pos + across * (14 * sin(t * 5.3)) + float3(0, 12 + 7 * sin(t * 7.9), 0)
+                game.traceMechShot(foe, gun, from: from, dir: normalize(spot - from), soldierDamage: 10, mechDamage: 20, weapon: "Mech cannon")
+                if Int(t / 0.13) % 8 == 5 {
+                    game.projectiles.append(Projectile(pos: from, vel: normalize(spot - from) * Mech.rocketSpeed, shooter: foe.id, mech: 78))
+                }
+            }
+            film("WHAT HITS IT STOPS THERE AND RINGS", 3.2, snap: (1.4, "bubble_struck"), cmd: level) { t in
+                volley(t)
+                return Camera(eye: m.pos + dir * 70 - across * 16 + float3(0, 16, 0), at: m.pos + float3(0, 13, 0), fov: 58)
+            }
+            film("", 2.4, snap: (1.3, "bubble_struck_inside"), cmd: level) { t in
+                volley(t + 5)
+                return nil
+            }
+            game.projectiles.removeAll()
+        }
         // The same bubble as an enemy sees it: red.
         if let foe = enemies.first { presenter.bubbleSide = foe.squad }
         film("AN ENEMY SEES IT RED  -  YOUR SQUAD SEES IT BLUE", 2.5, snap: (1.2, "bubble_enemy"), cmd: level) { t in

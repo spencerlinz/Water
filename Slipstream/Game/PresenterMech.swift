@@ -191,7 +191,7 @@ extension Presenter {
             block(p.armL, float3(0, -0.2, -0.5), float3(0.8, 0.8, 1.6))
         }
         // The sword, folded under the left forearm, or swung out through a stroke with a hot streak off its edge.
-        if m.features.contains(.sword) {
+        if m.has(.sword) {
             // Folded back along the forearm (pi), it swings up through pointing straight up to straight out (0),
             // and on a little past it as the cut lands.
             let t = m.swingT / Mech.swingTime
@@ -337,7 +337,7 @@ extension Presenter {
             }
             // The heat: the emitters glow brighter as they heat, and flicker hot while venting.
             let glow = m.venting > 0 ? 0.6 + 0.3 * sin(f.time * 31 + Float(i) * 2) : m.heat
-            if glow > 0.15 && m.features.contains(.cannon) {
+            if glow > 0.15 && m.has(.cannon) {
                 addFlash(to: &f.particles, at: muzzle, size: 0.32 * k * glow, right: right, up: up, color: float4(0.7, 1.4, 4, 0) * glow)
             }
         }
@@ -405,7 +405,7 @@ extension Presenter {
         }
         // The charge: a laser for everyone to see, from the emitter to where the shot will land.
         if m.chargeT > 0, let end = m.laserEnd {
-            let t = saturate(m.chargeT / Mech.chargeTime)
+            let t = saturate(m.chargeT / m.chargeTime)
             // Pulsing four times a second at first, sixteen at the end, and brighter as it goes.
             let pulse = 0.6 + 0.4 * sin(f.time * (8 + 24 * t * t) * .pi)
             let from = p.armR.transformPoint(Mech.sylvaraLaser)

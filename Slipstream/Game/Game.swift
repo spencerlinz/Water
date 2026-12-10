@@ -174,6 +174,8 @@ final class Game {
     /// Royale: the mechs bought this match (`Mech.swift`), the rockets they have fired, and the last mech's number.
     var mechs: [Mech] = []
     var projectiles: [Projectile] = []
+    /// While a blast goes off on the face of a cleric's bubble (`MechCleric.swift`): whose, which has taken it whole.
+    var bubbleSheltering: Mech?
     /// Royale: anti-mech suits standing empty (`Suit.swift`), and the last one's number.
     var emptySuits: [EmptySuit] = []
     var nextSuitID = 0

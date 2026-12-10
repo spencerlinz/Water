@@ -3,11 +3,14 @@ import Metal
 import simd
 
 /// `--buy-shots <dir>`: the buy center without a window, in a charge match, a battle royale (on Austin, with mechs) and a territory match:
-/// the supplies, and the gunsmith with each part chosen and a sight under the pointer.
+/// the supplies, and the gunsmith with each part chosen and a sight under the pointer; and Mech Killstreak's: the marks of
+/// a mech's upgrades at a station, and while out (`--buy-shots <dir> killstreak` for those alone).
 enum BuyShots {
-    static func run(directory: String) {
+    static func run(directory: String, only: String? = nil) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        killstreak(directory, device, renderer)
+        guard only != "killstreak" else { return }
         // (Austin for the battle royale: the map with mechs, so they are on sale.)
         for id in [MapID.saltline, .zarichne, .austin] {
             let map = GameMap(id: id)
@@ -123,5 +126,93 @@ enum BuyShots {
                 }
             }
         }
+    }
+
+    /// Mech Killstreak: at a station from the cockpit, a squadmate to buy back; on the tide; and out, watching, the
+    /// prompt to buy and then the upgrades.
+    private static func killstreak(_ directory: String, _ device: MTLDevice, _ renderer: Renderer) {
+        let map = GameMap(id: .austinKillstreak)
+        let items = MapBuilder.buildGeometry(map: map, renderer: renderer)
+        let game = Game(map: map)
+        game.settings.killstreakMech = Killstreak.index(of: .cleric)
+        game.setupRoyale(player: CharacterRoster.fallback, size: 3, players: 12, seed: 31, skill: 0.7)
+        guard let r = game.royale, let k = r.killstreak, let p = game.player, let st = r.stations.first, let m = game.mech(piloting: p) else { return }
+        let presenter = Presenter(game: game, renderer: renderer, staticItems: items)
+        let hud = HUD(game: game)
+        hud.inputName = { InputCode.label(ControlSettings().keyboardCode($0)) }
+        let center = BuyCenter(game: game, hud: hud, presenter: presenter, renderer: renderer)
+        let frame = RenderFrame()
+        func snap(_ shot: String, shop: Bool = true, pointing area: String? = nil) {
+            hud.showBuy = shop
+            center.mouse = float2(-1, -1)
+            for i in 0..<4 {
+                if i == 1, let area, let at = center.rects[area] { center.mouse = float2(at.x + at.z * 0.5, at.y + at.w * 0.5) }
+                center.sync(open: shop, dt: 1 / 60)
+                presenter.showcases = shop ? center.showcases() : []
+                presenter.modelShowcases = shop ? center.modelShowcases() : []
+                presenter.mechShowcases = shop ? center.mechShowcases() : []
+                presenter.suitShowcases = shop ? center.suitShowcases() : []
+                presenter.buildFrame(frame, dt: 1 / 60)
+                renderer.ui.begin(size: float2(1600, 900))
+                hud.draw(renderer.ui, dt: 1 / 60, cameraYaw: frame.yaw)
+                if shop { center.draw(renderer.ui) }
+                if let cb = renderer.render(frame: frame, width: 1600, height: 900) {
+                    cb.commit()
+                    cb.waitUntilCompleted()
+                }
+            }
+            let path = "\(directory)/killstreak_\(shot).png"
+            renderer.savePNG(to: path)
+            print("saved \(path)")
+        }
+        func step(_ seconds: Float) {
+            var t: Float = 0
+            while t < seconds {
+                game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: p.yaw, pitch: 0))
+                presenter.buildFrame(frame, dt: 1 / 60)
+                t += 1 / 60
+            }
+        }
+        snap("opening", shop: false)
+        k.opening = 0
+        // At a station, a squadmate down, some of it bought.
+        let at = float3(st.pos.x + 10, game.mechGround(float3(st.pos.x + 10, st.pos.y + 3, st.pos.z)), st.pos.z)
+        m.pos = at
+        p.pos = at
+        p.money = 14_000
+        for (f, times) in [(Mech.Features.bubble, 1), (.cannon, 2), (.armor, 1)] { for _ in 0..<times { game.fitNextMark(m, f) } }
+        game.noteKillstreakUpgrade(p, m)
+        if let mate = game.soldiers.first(where: { $0.squad == p.squad && $0 !== p }), let mm = game.mech(piloting: mate) { game.wreckMech(mm, by: nil) }
+        snap("station", pointing: "supply \(RoyaleShopItem.cleric.rawValue)")
+        snap("station_spear", pointing: "mech row \(Mech.Features.armor.rawValue)")
+        for (kind, label) in [(Mech.Kind.standard, "mech"), (.anvil, "anvil"), (.sylvara, "sylvara"), (.phasm, "phasm")] {
+            // The same for each other kind, stood in its place.
+            let mine = game.mech(piloting: p)
+            game.mechs.removeAll { $0 === mine }
+            p.mechID = nil
+            let other = Mech(id: 800 + Int(kind.rawValue), owner: p.id, squad: p.squad, at: at, yaw: 0, kind: kind)
+            other.dropT = 0
+            other.health = other.maxHealth
+            game.mechs.append(other)
+            game.boardMech(p, other)
+            other.embarkT = 1
+            other.tide = kind == .anvil
+            snap("station_\(label)")
+        }
+        // Out, with the squad standing, its streak past the tidemark.
+        k.picks[p.id] = .cleric
+        k.streak = [16, 3, 11, 7]
+        k.best = [16, 5, 11, 12]
+        k.marked = [p.squad]
+        k.riding = [2]
+        if let mine = game.mech(piloting: p) { game.wreckMech(mine, by: game.soldiers.first { $0.squad == 1 && $0.alive }) }
+        step(3)
+        snap("out", shop: false)
+        snap("out_garage")
+        for s in game.soldiers where s.squad == p.squad { if let mm = game.mech(piloting: s) { game.wreckMech(mm, by: game.soldiers.first { $0.squad == 1 && $0.alive }) } }
+        step(1)
+        snap("wiped", shop: false)
+        step(Killstreak.wipeRespawnTime - 0.8)
+        snap("back_on_the_tide", shop: false)
     }
 }

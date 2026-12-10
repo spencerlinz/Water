@@ -610,12 +610,13 @@ extension HUD {
         let frac = saturate(m.health / m.maxHealth)
         let hull = frac > 0.35 ? float4(1, 0.78, 0.3, 1) : float4(1, 0.35, 0.25, 0.75 + 0.25 * sin(pulse * 8))
         // SYLVARA comes with all the armour it will ever have.
-        let armored = m.features.contains(.armor) || m.spec.shop.isEmpty
-        ui.text(armored ? m.spec.name : "\(m.spec.name)  -  HALF ARMOR", x + 14, y + 8, size: 16, color: float4(1, 1, 1, 0.7))
+        let armored = m.has(.armor) || m.spec.shop.isEmpty
+        let named = m.spec.name + (armored ? "" : "  -  HALF ARMOR") + (m.tide ? "  -  ON THE TIDE" : "")
+        ui.text(named, x + 14, y + 8, size: 16, color: m.tide ? HUD.tideBlue : float4(1, 1, 1, 0.7))
         ui.text("\(Int(m.health.rounded(.up)))", x + 586, y + 4, size: 22, color: hull, align: .right)
         // The bar is the whole of what it could have: without the armour bought, half of it is hollow.
         let full: Float = 572
-        let have = full * m.maxHealth / m.spec.maxHealth
+        let have = full * m.maxHealth / Swift.max(m.spec.maxHealth, m.maxHealth)
         ui.rect(x + 14, y + 30, full, 12, float4(1, 1, 1, 0.06))
         ui.rect(x + 14, y + 30, have, 12, float4(1, 1, 1, 0.12))
         ui.rect(x + 14, y + 30, have * frac, 12, hull)
@@ -623,8 +624,11 @@ extension HUD {
         let slotW: Float = 143
         func slot(_ k: Int, _ f: Mech.Features, _ key: String, _ name: String, _ fill: Float, _ hot: Bool) {
             let sx = x + 14 + Float(k) * slotW
-            let owned = m.features.contains(f)
-            ui.text(owned ? "\(key)  \(name)" : name, sx, y + 50, size: 13, color: owned ? (hot ? float4(1, 0.4, 0.3, 1) : float4(1, 1, 1, 0.8)) : float4(1, 1, 1, 0.3))
+            let owned = m.has(f)
+            // Its mark, from the second on (`MechMarks.swift`).
+            let mk = m.mark(f)
+            let said = mk > 1 && name.count < 15 ? "\(name)  \(Mech.markNames[mk].dropFirst(3))" : name
+            ui.text(owned ? "\(key)  \(said)" : said, sx, y + 50, size: 13, color: owned ? (hot ? float4(1, 0.4, 0.3, 1) : float4(1, 1, 1, 0.8)) : float4(1, 1, 1, 0.3))
             if owned {
                 ui.rect(sx, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
                 ui.rect(sx, y + 68, (slotW - 14) * saturate(fill), 6, hot ? float4(1, 0.35, 0.25, 1) : fill >= 1 ? float4(0.45, 0.8, 1, 1) : float4(0.45, 0.8, 1, 0.5))
@@ -637,7 +641,7 @@ extension HUD {
             let low = !m.aloft && m.fuel < Mech.takeoffFuel
             slot(0, .boost, inputName(.jump), m.aloft ? (m.fuel < 0.2 ? "FLY  -  LOW" : "FLYING") : "FLY", m.fuel, low || (m.aloft && m.fuel < 0.2))
             let rifle = m.chargeT > 0 ? "CHARGING" : m.rocketCool > 0 ? "RELOADING" : "SNIPER"
-            let fill = m.chargeT > 0 ? m.chargeT / Mech.chargeTime : 1 - m.rocketCool / Mech.sniperReload
+            let fill = m.chargeT > 0 ? m.chargeT / m.chargeTime : 1 - m.rocketCool / Mech.sniperReload
             slot(1, .cannon, inputName(.fire), rifle, fill, false)
             let scoped = game.player?.scoped == true
             ui.text("\(inputName(.scope))  \(scoped ? "ZOOM 4x" : "ZOOM")", x + 14 + 2 * slotW, y + 50, size: 13, color: float4(1, 1, 1, 0.8))
@@ -664,26 +668,26 @@ extension HUD {
             // or its reload, the cluster grenades and the next one coming, and the cloak.
             let st = m.phasm
             let jump = st.blinkCool > 0 && m.clinging ? "WALL KICK" : "BLINK"
-            slot(0, .boost, inputName(.jump), jump, 1 - st.blinkCool / Mech.blinkCooldown, false)
+            slot(0, .boost, inputName(.jump), jump, 1 - st.blinkCool / m.blinkRest, false)
             let reloading = st.reloadT > 0
             slot(1, .cannon, inputName(.fire), reloading ? "RELOADING" : "PISTOL  \(st.ammo)",
-                 reloading ? 1 - st.reloadT / Mech.pistolReload : Float(st.ammo) / Float(Mech.pistolShots), false)
-            slot(2, .cluster, inputName(.grenade), m.features.contains(.cluster) ? "CLUSTER  \(st.clusters)" : "CLUSTER",
-                 st.clusters >= Mech.clusterCarry ? 1 : st.clusterT / Mech.clusterEvery, false)
-            let cloaks = m.features.contains(.cloak)
+                 reloading ? 1 - st.reloadT / m.pistolReload : Float(st.ammo) / Float(Mech.pistolShots), false)
+            slot(2, .cluster, inputName(.grenade), m.has(.cluster) ? "CLUSTER  \(st.clusters)" : "CLUSTER",
+                 st.clusters >= m.clusterCarry ? 1 : st.clusterT / m.clusterEvery, false)
+            let cloaks = m.has(.cloak)
             if cloaks {
                 let cloak = st.cloak >= 1 ? "CLOAKED" : st.cloak > 0 ? "CLOAKING" : st.cloakWait > 0 ? "SEEN" : "CLOAK"
                 let sx = x + 14 + 3 * slotW
                 ui.text(cloak, sx, y + 50, size: 13, color: st.cloak > 0 ? float4(0.6, 0.75, 1, 1) : float4(1, 1, 1, 0.8))
                 ui.rect(sx, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
-                let still = st.cloak > 0 ? st.cloak : st.cloakWait > 0 ? 0 : saturate(st.stillT / Mech.phasmStill)
+                let still = st.cloak > 0 ? st.cloak : st.cloakWait > 0 ? 0 : saturate(st.stillT / m.cloakStill)
                 ui.rect(sx, y + 68, (slotW - 14) * still, 6, float4(0.6, 0.75, 1, st.cloak > 0 ? 1 : 0.5))
             } else {
                 slot(3, .cloak, "", "CLOAK", 0, false)
             }
             // Cloaked, its next shot is a sneak attack.
-            if m.cloaked && st.stillT >= Mech.phasmStill {
-                ui.text("SNEAK ATTACK: FIRST SHOT x\(Int(Mech.sneakAttack))", W * 0.5, y - 44, size: 15, color: float4(0.6, 0.75, 1, 0.95), align: .center)
+            if m.cloaked && st.stillT >= m.cloakStill {
+                ui.text("SNEAK ATTACK: FIRST SHOT x\(Int(m.sneakTimes))", W * 0.5, y - 44, size: 15, color: float4(0.6, 0.75, 1, 0.95), align: .center)
             }
             let scoped = game.player?.scoped == true
             ui.text("\(inputName(.crouch)) CRAWL / CLIMB    \(inputName(.sprint)) + \(inputName(.crouch)) SLIDE    \(inputName(.reload)) \(cockpitReload("RELOAD"))    "
@@ -699,7 +703,7 @@ extension HUD {
             // The spear (in hand and ready, out to be called back, coming back, or waiting), the shield, the bubble.
             let spear: String, spearFill: Float
             switch m.spear.phase {
-            case .hand where m.spearCool > 0: spear = String(format: "SPEAR  %.0f", m.spearCool.rounded(.up)); spearFill = 1 - m.spearCool / Mech.spearCooldown
+            case .hand where m.spearCool > 0: spear = String(format: "SPEAR  %.0f", m.spearCool.rounded(.up)); spearFill = 1 - m.spearCool / m.spearRest
             case .hand: spear = "THROW SPEAR"; spearFill = 1
             case .out, .stuck: spear = "RECALL SPEAR"; spearFill = 1 - m.spear.t / Mech.spearAutoBack
             case .back: spear = "RETURNING"; spearFill = 0
@@ -714,8 +718,8 @@ extension HUD {
             let hp = m.bubbleHP >= 1000 ? String(format: "%.1fK", (m.bubbleHP / 100).rounded(.up) / 10) : String(format: "%.0f", m.bubbleHP.rounded(.up))
             let bubble = m.bubbleT > 0 ? String(format: "BUBBLE %@  %.0f", hp, m.bubbleT.rounded(.up))
                 : m.bubbleCool > 0 ? String(format: "BUBBLE  -  %.0f", m.bubbleCool.rounded(.up)) : "BUBBLE"
-            slot(3, .bubble, inputName(.grenade), bubble, m.bubbleT > 0 ? m.bubbleHP / Mech.bubbleHealth : 1 - m.bubbleCool / Mech.bubbleCooldown,
-                 m.bubbleT > 0 && m.bubbleHP < Mech.bubbleHealth * 0.25)
+            slot(3, .bubble, inputName(.grenade), bubble, m.bubbleT > 0 ? m.bubbleHP / m.bubbleHold : 1 - m.bubbleCool / m.bubbleRest,
+                 m.bubbleT > 0 && m.bubbleHP < m.bubbleHold * 0.25)
             ui.text("\(inputName(.fire)) AGAIN TO CALL THE SPEAR BACK    \(inputName(.sprint)) RUN\(climbOut)", W * 0.5, y - 20, size: 13,
                     color: float4(1, 1, 1, 0.5), align: .center)
             if m.embarkT < 1 {
@@ -723,19 +727,19 @@ extension HUD {
             }
             return
         }
-        slot(0, .boost, inputName(.jump), "DASH", m.dashes / m.spec.dashCharges, false)
+        slot(0, .boost, inputName(.jump), "DASH", m.dashes / Swift.max(m.dashCharges, 1), false)
         if m.isAnvil {
             // The plasma cannons' bar is how cool they are; venting, how far through it.
             let venting = m.venting > 0
             slot(1, .cannon, inputName(.fire), venting ? "VENTING" : "PLASMA", venting ? 1 - m.venting / Mech.ventTime : 1 - m.heat, venting || m.heat > 0.8)
-            slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / Mech.anvilRocketReload, false)
+            slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / m.rocketLoadTime, false)
             slot(3, .sword, swordKey, "PUNCH", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.swingCooldown, false)
             ui.text("\(inputName(.sprint)) RUN    \(inputName(.reload)) \(cockpitReload("VENT"))\(climbOut)    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13,
                     color: float4(1, 1, 1, 0.5), align: .center)
             drawAnvilGauges(ui, m)
         } else {
             slot(1, .cannon, inputName(.fire), "CANNON", m.overheated ? m.heat : 1 - m.heat, m.overheated)
-            slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / Mech.rocketReload, false)
+            slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / m.rocketLoadTime, false)
             slot(3, .sword, swordKey, "SWORD", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.swingCooldown, false)
             ui.text("\(inputName(.sprint)) RUN\(climbOut)    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
         }
@@ -760,7 +764,7 @@ extension HUD {
         let r = HUD.phasmChamber
         let R = HUD.phasmRing(fovY: comms.camera?.fovY ?? 74 * .pi / 180, height: ui.size.y)
         let reloading = st.reloadT > 0
-        let loaded = reloading ? Int((1 - st.reloadT / Mech.pistolReload) * Float(Mech.pistolShots)) : st.ammo
+        let loaded = reloading ? Int((1 - st.reloadT / m.pistolReload) * Float(Mech.pistolShots)) : st.ammo
         let brass = float4(1, 0.85, 0.5, reloading ? 0.6 : 0.95)
         let spin = reloading ? 0 : Swift.min(st.kick, 1)
         for k in 0..<Mech.pistolShots {
@@ -815,10 +819,10 @@ extension HUD {
             }
             return
         }
-        let t = saturate(m.chargeT / Mech.chargeTime)
+        let t = saturate(m.chargeT / m.chargeTime)
         ui.rect(cx - 61, cy + 33, 122, 8, float4(0, 0, 0, 0.45))
         ui.rect(cx - 60, cy + 34, 120 * t, 6, float4(1, 0.3 + 0.5 * (1 - t), 0.25, 0.95))
-        ui.text(String(format: "%.1f", Swift.max(0, Mech.chargeTime - m.chargeT)), cx, cy + 46, size: 14, color: float4(1, 0.5, 0.4, 0.9), align: .center)
+        ui.text(String(format: "%.1f", Swift.max(0, m.chargeTime - m.chargeT)), cx, cy + 46, size: 14, color: float4(1, 0.5, 0.4, 0.9), align: .center)
     }
 
     /// Through SYLVARA's scope (the sights key, 4x): a round lens in a dark housing, scan lines over it, a fine reticle
@@ -894,8 +898,8 @@ extension HUD {
         ui.text("DROP  NONE", right, top + 20, size: 12, color: cyan * float4(1, 1, 1, 0.7), align: .right)
         ui.text("BLAST  \(String(format: "%.1f", Mech.sniperBlast * 2)) M", right, top + 36, size: 12, color: cyan * float4(1, 1, 1, 0.7), align: .right)
         if m.chargeT > 0 {
-            let t = saturate(m.chargeT / Mech.chargeTime)
-            ui.text("CHARGING  \(String(format: "%.1f", Swift.max(0, Mech.chargeTime - m.chargeT)))", left, low, size: 14, color: red)
+            let t = saturate(m.chargeT / m.chargeTime)
+            ui.text("CHARGING  \(String(format: "%.1f", Swift.max(0, m.chargeTime - m.chargeT)))", left, low, size: 14, color: red)
             ui.rect(left, low + 20, 140, 5, float4(1, 1, 1, 0.12))
             ui.rect(left, low + 20, 140 * t, 5, red)
         } else if m.rocketCool > 0 {
@@ -1009,7 +1013,7 @@ extension HUD {
         for o in game.mechs where o.isSylvara && o !== m && o.chargeT > 0 {
             guard let shooter = o.pilot.flatMap({ game.soldier($0) }), game.isEnemy(shooter, pilot), let end = o.laserEnd,
                   game.blastDistance(m, end) < Mech.sniperBlast + 1 else { continue }
-            return (saturate(o.chargeT / Mech.chargeTime), o.pos)
+            return (saturate(o.chargeT / o.chargeTime), o.pos)
         }
         return nil
     }
@@ -1107,7 +1111,7 @@ extension HUD {
         for m in game.mechs where m.isSylvara && m.chargeT > 0 {
             // Its pilot's enemies (as the laser and the shot go: `sylvaraTrace`).
             guard let pilot = m.pilot.flatMap({ game.soldier($0) }), game.isEnemy(p, pilot), let end = m.laserEnd, length(end - (p.pos + float3(0, 0.9, 0))) < Mech.sniperBlast + 2.5 else { continue }
-            let t = saturate(m.chargeT / Mech.chargeTime)
+            let t = saturate(m.chargeT / m.chargeTime)
             let blink = 0.6 + 0.4 * sin(pulse * (8 + 20 * t))
             let cx = ui.size.x * 0.5, y = ui.size.y * 0.3
             let text = "TARGETED  -  MOVE!"
@@ -1124,7 +1128,7 @@ extension HUD {
     private func drawAnvilGauges(_ ui: UIBatch, _ m: Mech) {
         let cx = ui.size.x * 0.5, cy = ui.size.y * 0.5
         let barH: Float = 86, barW: Float = 7
-        if m.features.contains(.cannon) {
+        if m.has(.cannon) {
             let x = cx - 74, top = cy - barH * 0.5
             let heat = saturate(m.heat)
             let venting = m.venting > 0
@@ -1140,12 +1144,12 @@ extension HUD {
                 ui.text("\(inputName(.reload))  \(cockpitReload("VENT"))", cx, cy + 58, size: 14, color: float4(1, 0.7, 0.35, 0.85), align: .center)
             }
         }
-        if m.features.contains(.rockets) {
+        if m.has(.rockets) {
             let x = cx + 66, pip: Float = 10, gap: Float = 4
-            let loaded = m.rocketCool <= 0 ? Mech.anvilSalvo : m.salvoLeft
-            let rows = Mech.anvilSalvo / 2
+            let loaded = m.rocketCool <= 0 ? m.salvoSize : m.salvoLeft
+            let rows = (m.salvoSize + 1) / 2
             let top = cy - (Float(rows) * (pip + gap)) * 0.5
-            for k in 0..<Mech.anvilSalvo {
+            for k in 0..<m.salvoSize {
                 let px = x + Float(k % 2) * (pip + gap), py = top + Float(k / 2) * (pip + gap)
                 ui.rect(px - 1, py - 1, pip + 2, pip + 2, float4(0, 0, 0, 0.45))
                 ui.rect(px, py, pip, pip, k < loaded ? float4(1, 0.78, 0.3, 0.95) : float4(1, 1, 1, 0.12))

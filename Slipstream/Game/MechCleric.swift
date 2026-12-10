@@ -106,6 +106,10 @@ extension Mech {
     static let bubbleBattery: Float = 0.02
     static let bubbleHealth: Float = 10000
     static let bubbleForm: Float = 0.9
+    /// How long the ring of light where something struck it takes to spread and fade, as a hex wall's does, and how fast
+    /// it spreads (m/s).
+    static let bubblePingTime: Float = 1.2
+    static let bubblePingSpeed: Float = 11
     static let bubbleName = "GABRIEL bubble"
     static let shards = 12
 
@@ -116,16 +120,16 @@ extension Mech {
     }
 
     /// Whether the shield is whole: not broken into the bubble, nor its pieces still flying back.
-    var shieldWhole: Bool { bubbleT <= 0 && bubbleCool <= Mech.bubbleCooldown - Mech.bubbleForm }
+    var shieldWhole: Bool { bubbleT <= 0 && bubbleCool <= bubbleRest - Mech.bubbleForm }
 
     /// How far out its bubble's pieces are, 0 in the shield to 1 out round the bubble, flying out as it goes up and back
     /// as it ends.
     var bubbleOut: Float {
         if bubbleT > 0 {
-            let x = saturate((Mech.bubbleTime - bubbleT) / Mech.bubbleForm)
+            let x = saturate((bubbleLasts - bubbleT) / Mech.bubbleForm)
             return x * x * (3 - 2 * x)
         }
-        let back = Mech.bubbleCooldown - bubbleCool
+        let back = bubbleRest - bubbleCool
         guard bubbleCool > 0, back < Mech.bubbleForm else { return 0 }
         let x = 1 - saturate(back / Mech.bubbleForm)
         return x * x * (3 - 2 * x)
@@ -434,7 +438,7 @@ extension Game {
     func clericWeapons(_ s: Soldier, _ m: Mech, cmd: UserCmd, pose p: Mech.Pose, ready: Bool, dt: Float) {
         let press = cmd.fire && !m.fireHeld
         m.fireHeld = cmd.fire
-        if press && ready && m.features.contains(.cannon) {
+        if press && ready && m.has(.cannon) {
             switch m.spear.phase {
             case .hand:
                 if m.throwT <= 0 && m.jabT <= 0 && m.spearCool <= 0 && m.catchT >= Mech.catchTime {
@@ -454,7 +458,7 @@ extension Game {
             if m.throwT >= Mech.throwTime { m.throwT = 0 }
         }
         m.jabCool = Swift.max(0, m.jabCool - dt)
-        if (cmd.drop || cmd.selectSlot != nil || cmd.melee) && ready && m.features.contains(.sword) && m.spear.phase == .hand
+        if (cmd.drop || cmd.selectSlot != nil || cmd.melee) && ready && m.has(.sword) && m.spear.phase == .hand
             && m.throwT <= 0 && m.jabT <= 0 && m.jabCool <= 0 && m.catchT >= Mech.catchTime {
             m.jabT = dt
             onSound?(.mechSwing(m.pos + float3(0, m.spec.hipHeight, 0), own: s === player))
@@ -467,7 +471,7 @@ extension Game {
                 m.jabCool = Mech.jabRest
             }
         }
-        if cmd.grenade && ready && m.features.contains(.bubble) && m.bubbleT <= 0 && m.bubbleCool <= 0 { raiseBubble(m) }
+        if cmd.grenade && ready && m.has(.bubble) && m.bubbleT <= 0 && m.bubbleCool <= 0 { raiseBubble(m) }
     }
 
     // MARK: the spear
@@ -538,7 +542,7 @@ extension Game {
             let step = Mech.spearBackSpeed * dt
             if dist <= step + 0.5 || m.spear.t > 6 {
                 m.spear = ClericSpear()
-                m.spearCool = Mech.spearCooldown
+                m.spearCool = m.spearRest
                 m.catchT = 0
                 return
             }
@@ -568,6 +572,8 @@ extension Game {
         let len = length(b - a)
         guard len > 1e-4 else { return nil }
         let by = m.pilot.flatMap(soldier) ?? soldier(m.owner)
+        // An enemy cleric's bubble rings as it goes through.
+        if let b = bubbleWall(a, d, maxT: len, squad: m.squad) { bubbleStruck(b.cleric, at: a + d * b.t) }
         var along: Float = 0
         var count = 0
         while along < len && count < 24 {
@@ -647,7 +653,7 @@ extension Game {
             }
             guard let at = hit else { continue }
             m.spear.struckMechs.append(o.id)
-            damageMech(o, Mech.spearVsMech, by: s, at: at, from: a)
+            damageMech(o, Mech.spearVsMech * m.power(.cannon), by: s, at: at, from: a)
             effects.addPunch(at: at, dir: normalize(b - a))
             onSound?(.explosion(at))
         }
@@ -656,7 +662,7 @@ extension Game {
             let near = [v.chest, v.headCenter, v.pos + float3(0, 0.3, 0)].map { Game.segmentGap(a, b, $0, $0).dist }.min() ?? 99
             guard near < Mech.spearReach else { continue }
             m.spear.struckSoldiers.append(v.id)
-            var dmg = Mech.spearVsSoldier
+            var dmg = Mech.spearVsSoldier * m.power(.cannon)
             hurtByMech(v, &dmg, by: s, weapon: Mech.spearName, headshot: false)
             effects.addHitSmoke(at: v.chest, dir: normalize(b - a), headshot: false)
             onNetEvent?(.hitSmoke(pos: v.chest, dir: normalize(b - a), headshot: false))
@@ -688,7 +694,8 @@ extension Game {
 
     /// The jab, at its full reach: everyone and every mech straight ahead within it, and the wall its tip meets holed.
     func jabStrike(_ s: Soldier, _ m: Mech) {
-        meleeStrike(s, m, reach: Mech.jabReach, arc: Mech.jabArc, soldierDamage: Mech.jabVsSoldier, mechDamage: Mech.jabVsMech,
+        let k = m.power(.cannon)
+        meleeStrike(s, m, reach: Mech.jabReach, arc: Mech.jabArc, soldierDamage: Mech.jabVsSoldier * k, mechDamage: Mech.jabVsMech * k,
                     weapon: Mech.spearName)
         let p = pose(of: m)
         let a = p.spear.transformPoint(.zero)
@@ -703,9 +710,9 @@ extension Game {
 
     /// Its shield breaks into the bubble. On the host.
     func raiseBubble(_ m: Mech) {
-        m.bubbleT = Mech.bubbleTime
+        m.bubbleT = m.bubbleLasts
         m.bubbleTick = 1
-        m.bubbleHP = Mech.bubbleHealth
+        m.bubbleHP = m.bubbleHold
         m.guardUp = false
         effects.addLight(m.pos + float3(0, m.spec.hipHeight, 0), color: float3(3, 6, 14), radius: 40, life: 0.8)
         onSound?(.clericBubble(m.pos + float3(0, m.spec.hipHeight, 0), up: true))
@@ -742,7 +749,7 @@ extension Game {
         m.bubbleT = 0
         m.bubbleTick = 0
         m.bubbleHP = 0
-        m.bubbleCool = Mech.bubbleCooldown
+        m.bubbleCool = m.bubbleRest
         onSound?(.clericBubble(m.pos + float3(0, m.spec.hipHeight, 0), up: false))
     }
 
@@ -752,14 +759,25 @@ extension Game {
     func strikeBubble(_ c: Mech, _ amount: Float, at p: float3) -> Float {
         let held = Swift.min(amount, c.bubbleHP)
         c.bubbleHP -= held
-        let normal = normalize(p - c.pos)
-        effects.addImpact(at: p, normal: normal, metal: true)
-        onNetEvent?(.impact(pos: p, normal: normal, metal: true))
+        bubbleStruck(c, at: p)
         if c.bubbleHP <= 0 {
             effects.addLight(c.pos + float3(0, c.spec.hipHeight, 0), color: float3(6, 10, 20), radius: Mech.bubbleRadius * 1.5, life: 0.6)
             endBubble(c)
         }
         return amount - held
+    }
+
+    /// Something has struck a cleric's bubble at `p` on its face: as a hex wall does (`hexWallStruck`), it lights up there,
+    /// a ring of light spreading over it from the spot (`Presenter.addBubble`), and pings. On the host it is passed on.
+    func bubbleStruck(_ c: Mech, at p: float3, sendOn: Bool = true) {
+        let off = p - c.pos
+        let dir = length(off) > 0.1 ? normalize(off) : float3(0, 1, 0)
+        c.bubblePings.removeAll { time - $0.born > Mech.bubblePingTime }
+        // Several at once on one spot (a burst of pellets, a blast that reaches two in it) ring once.
+        if c.bubblePings.contains(where: { time - $0.born < 0.07 && dot($0.dir, dir) > 0.998 }) { return }
+        if c.bubblePings.count < 32 { c.bubblePings.append((dir, time)) }
+        onSound?(.wallPing(p))
+        if sendOn && role == .host { onNetEvent?(.bubblePing(mech: UInt8(truncatingIfNeeded: c.id), pos: p)) }
     }
 
     /// Whether a point is in a cleric's bubble.
@@ -770,14 +788,14 @@ extension Game {
         let by = m.pilot.flatMap(soldier) ?? soldier(m.owner)
         for o in mechs where o.landed && !o.wrecked && o.health > 0 && inBubble(m, o.pos + float3(0, Swift.min(o.spec.hipHeight, 8), 0)) {
             if o.squad == m.squad {
-                o.health = Swift.min(o.maxHealth, o.health + Mech.bubbleHeal)
+                o.health = Swift.min(o.maxHealth, o.health + m.bubbleHealRate)
             } else {
                 damageMech(o, Mech.bubbleHurt, by: by, at: o.pos + float3(0, o.spec.hipHeight, 0), field: true)
             }
         }
         for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && inBubble(m, v.chest) {
             if v.squad == m.squad && !v.kit.downed && !(by.map { isEnemy(v, $0) } ?? false) {
-                v.health = Swift.min(100, v.health + Mech.bubbleHeal)
+                v.health = Swift.min(100, v.health + m.bubbleHealRate)
                 if v.kit.suit { v.suitGuns.battery = Swift.min(1, v.suitGuns.battery + Mech.bubbleBattery) }
             } else if let by, isEnemy(v, by) {
                 var dmg = Mech.bubbleHurt
@@ -795,6 +813,8 @@ extension Game {
         let origin = attacker.map { a in mech(piloting: a).map { cockpit(of: $0, pose(of: $0)) } ?? a.eye } ?? src
         var left = amount
         for c in mechs where c.isCleric && c.bubbleT > 0 && c.squad == squad && inBubble(c, q) && !inBubble(c, origin) {
+            // What went off on its face it has taken already.
+            if c === bubbleSheltering { return 0 }
             let to = q - origin, len = length(to)
             let dir = len > 1e-3 ? to / len : float3(0, 1, 0)
             let face = raySphere(origin: origin, dir: dir, center: c.pos, r: Mech.bubbleRadius).map { origin + dir * $0 } ?? q
@@ -822,7 +842,7 @@ extension Game {
         c.jabT = UInt8(clamping: Int((m.jabT * 200).rounded(.up)))
         c.catchT = UInt8(clamping: Int((m.catchT * 200).rounded()))
         c.spearCool = UInt8(clamping: Int((m.spearCool * 10).rounded(.up)))
-        c.bubbleT = UInt8(clamping: Int((m.bubbleT * 10).rounded(.up)))
+        c.bubbleT = UInt8(clamping: Int((m.bubbleT * 7).rounded(.up)))
         c.bubbleCool = UInt8(clamping: Int((m.bubbleCool * 4).rounded(.up)))
         c.bubbleHP = UInt16(clamping: Int(m.bubbleHP.rounded(.up)))
         return c
@@ -853,7 +873,7 @@ extension Game {
         let caught = Float(c.catchT) / 200
         if caught < m.catchT - 0.1 || caught < Mech.catchTime && m.catchT >= Mech.catchTime { m.catchT = caught }
         m.spearCool = Float(c.spearCool) / 10
-        let bubble = Float(c.bubbleT) / 10
+        let bubble = Float(c.bubbleT) / 7
         if bubble > 0 && m.bubbleT <= 0 { onSound?(.clericBubble(m.pos + float3(0, m.spec.hipHeight, 0), up: true)) }
         if bubble == 0 && m.bubbleT > 0 {
             // Down before its time here: broken. (At its time, its own countdown here has already brought it down.)
@@ -878,7 +898,7 @@ extension Game {
             m.bubbleT = Swift.max(0, m.bubbleT - dt)
             if m.bubbleT == 0 {
                 m.bubbleHP = 0
-                m.bubbleCool = Mech.bubbleCooldown
+                m.bubbleCool = m.bubbleRest
                 onSound?(.clericBubble(m.pos + float3(0, m.spec.hipHeight, 0), up: false))
             }
         } else {

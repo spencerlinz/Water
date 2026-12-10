@@ -260,6 +260,12 @@ final class Mech {
     let squad: Int
     var pilot: Int?
     var features: Features = .starting
+    /// How far each feature bought has been taken, Mk I to III (`MechMarks.swift`), and whether it is on the tide in Mech
+    /// Killstreak (every line one mark higher, Mk IV the top).
+    var marks = Marks()
+    var tide = false
+    /// How long since it was last hurt: armour that seals itself starts after `sealAfter` (`Mech.seal`).
+    var sinceHit: Float = 99
     /// Where it stands (between its feet, on the ground) and how it is moving.
     var pos: float3
     var vel = float3.zero
@@ -270,7 +276,7 @@ final class Mech {
     var health: Float
     /// When (`Game.time`) a building last came down on it: it can't again for a while (`Game.collapseGrace`).
     var collapseHitAt: Float = -100
-    var maxHealth: Float { features.contains(.armor) ? spec.maxHealth : spec.baseHealth }
+    var maxHealth: Float { armorTop }
     /// Seconds of its fall from the sky still to go.
     var dropT: Float = Mech.dropTime
     /// Its walk: how far round the stride is, in radians.
@@ -373,6 +379,8 @@ final class Mech {
     var bubbleCool: Float = 0
     var bubbleTick: Float = 0
     var bubbleHP: Float = 0
+    /// Where something has struck its bubble lately (which way from its middle) and when (`Game.time`), to be drawn.
+    var bubblePings: [(dir: float3, born: Float)] = []
     var fireHeld = false
     /// On a client: whether the host's last word was that it was rolling.
     var rollHeard = false
@@ -404,14 +412,10 @@ final class Mech {
         pos = p
         self.yaw = yaw
         legYaw = yaw
-        health = spec.baseHealth
+        // What it comes with (`Mech.startingFeatures`): the rest is bought.
+        features = Mech.startingFeatures(kind)
+        health = features.contains(.armor) ? spec.maxHealth : spec.baseHealth
         dashes = spec.dashCharges
-        // SYLVARA comes whole: its rifle and its wings, nothing more to buy. The cleric comes with its spear and shield
-        // and all its armour: its bubble is bought after.
-        if kind == .sylvara { features = [.cannon, .boost] }
-        if kind == .cleric { features = [.armor, .cannon, .sword] }
-        // PHASM comes with its pistol, its blink and all its armour: its cloak and its cluster grenades are bought after.
-        if kind == .phasm { features = [.armor, .cannon, .boost] }
     }
 
     var landed: Bool { dropT <= 0 }
@@ -890,6 +894,8 @@ struct Projectile {
     var life: Float = 5
     /// The mech it homes on, if it was locked when it left.
     var target: Int?
+    /// How much harder than the first mark it hits: the mark of what fired it (`Mech.power`).
+    var power: Float = 1
 }
 
 extension Game {
@@ -1088,7 +1094,8 @@ extension Game {
                     if m.pos.y <= g { m.vel.y = 0 }
                 }
             }
-            m.dashes = Swift.min(m.spec.dashCharges, m.dashes + dt / m.spec.dashRecharge)
+            m.dashes = Swift.min(m.dashCharges, m.dashes + dt / m.dashRechargeTime)
+            if role != .client { m.seal(dt) }
             m.rocketCool = Swift.max(0, m.rocketCool - dt)
             if m.isAnvil { anvilIdle(m, dt) } else if m.isSylvara { sylvaraIdle(m, dt) } else if m.isCleric { clericIdle(m, dt) } else if m.isPhasm { phasmIdle(m, dt) } else if !m.firing { cool(m, dt) }
         }
@@ -1210,7 +1217,7 @@ extension Game {
             target = float2(m.vel.x, m.vel.z)
         }
         // Jump dashes, the way it is going (or straight ahead), while there is a charge, with the thrusters bought.
-        if !m.isSylvara && cmd.jump && !s.motion.jumpHeld && ready && m.features.contains(.boost) && m.dashes >= 1 && m.dashT <= 0 {
+        if !m.isSylvara && cmd.jump && !s.motion.jumpHeld && ready && m.has(.boost) && m.dashes >= 1 && m.dashT <= 0 {
             m.dashes -= 1
             m.dashT = sp.dashTime
             m.dashDir = length(wish) > 0.1 ? normalize(wish) : fwd
@@ -1265,7 +1272,7 @@ extension Game {
     /// The sword (the ANVIL's punch, a fist at a time), on the drop key or the swap key, or the knife's.
     private func mechSword(_ s: Soldier, _ m: Mech, cmd: UserCmd, ready: Bool, dt: Float) {
         m.swingCool = Swift.max(0, m.swingCool - dt)
-        if (cmd.drop || cmd.selectSlot != nil || cmd.melee) && ready && m.features.contains(.sword) && m.swingT <= 0 && m.swingCool <= 0 {
+        if (cmd.drop || cmd.selectSlot != nil || cmd.melee) && ready && m.has(.sword) && m.swingT <= 0 && m.swingCool <= 0 {
             m.swingT = dt
             if m.isAnvil { m.punchSide = 1 - m.punchSide }
             onSound?(.mechSwing(m.pos + float3(0, m.spec.hipHeight, 0), own: s === player))
@@ -1286,7 +1293,7 @@ extension Game {
     private func mechGuns(_ s: Soldier, _ m: Mech, cmd: UserCmd, pose p: Mech.Pose, ready: Bool, dt: Float) {
         // The cannon spins up while the trigger is held and fires once it is up to speed, until it is too hot.
         let wasShooting = m.firing && m.spin >= 1 && !m.overheated
-        m.firing = cmd.fire && ready && m.features.contains(.cannon)
+        m.firing = cmd.fire && ready && m.has(.cannon)
         m.spin = m.firing ? Swift.min(1, m.spin + dt / Mech.spinUp) : Swift.max(0, m.spin - dt / (Mech.spinUp * 2))
         m.barrels += m.spin * dt * 40
         if m.firing && m.spin >= 1 && !m.overheated {
@@ -1296,7 +1303,7 @@ extension Game {
             while m.gunCool <= 1e-4 {
                 m.gunCool += Mech.gunInterval
                 fireMechGun(s, m, p)
-                m.heat += Mech.heatPerShot
+                m.heat += Mech.heatPerShot * m.heatScale
                 if m.heat >= 1 {
                     m.overheated = true
                     break
@@ -1307,10 +1314,10 @@ extension Game {
             m.gunCool = Swift.max(0, m.gunCool - dt)
         }
         // A salvo of rockets on the grenade key or the sights key, a rocket at a time.
-        if (cmd.grenade || cmd.scopeToggle) && ready && m.features.contains(.rockets) && m.rocketCool <= 0 && m.salvoLeft == 0 {
-            m.salvoLeft = Mech.salvo
+        if (cmd.grenade || cmd.scopeToggle) && ready && m.has(.rockets) && m.rocketCool <= 0 && m.salvoLeft == 0 {
+            m.salvoLeft = m.salvoSize
             m.salvoT = 0
-            m.rocketCool = Mech.rocketReload
+            m.rocketCool = m.rocketLoadTime
         }
         if m.salvoLeft > 0 {
             m.salvoT -= dt
@@ -1331,7 +1338,9 @@ extension Game {
         effects.addGrenadeBlast(at: tip)
         onSound?(.mechStrike(tip, punch: false, own: s === player))
         if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - tip) / 40) * 0.6) }
-        meleeStrike(s, m, reach: Mech.swordReach, arc: Mech.swordArc, soldierDamage: Mech.swordDamage, mechDamage: Mech.swordVsMech, weapon: "Mech sword")
+        let k = m.power(.sword)
+        meleeStrike(s, m, reach: Mech.swordReach + m.bladeReach, arc: Mech.swordArc, soldierDamage: Mech.swordDamage * k, mechDamage: Mech.swordVsMech * k,
+                    weapon: "Mech sword")
         onNetEvent?(.grenadeBlast(id: UInt16.max, pos: tip, kind: .frag))
         // Cars in the way of the blade go up, and a wall it cuts into on the way down is hurt.
         blastCars(at: tip, reach: Mech.swordReach * 0.45, by: s)
@@ -1599,18 +1608,19 @@ extension Game {
         let side = normalize(cross(dir, float3(0, 1, 0)))
         let up = cross(side, dir)
         dir = normalize(dir + side * randf(-spread, spread) + up * randf(-spread, spread))
-        traceMechShot(s, m, from: muzzle, dir: dir, soldierDamage: Mech.gunDamage, mechDamage: Mech.gunVsMech, weapon: "Mech cannon")
+        let k = m.power(.cannon)
+        traceMechShot(s, m, from: muzzle, dir: dir, soldierDamage: Mech.gunDamage * k, mechDamage: Mech.gunVsMech * k, weapon: "Mech cannon")
         onSound?(.mechCannon(muzzle, own: s === player))
         noiseEvents.append((muzzle, s.team, 0))
     }
 
     /// A shell from a mech's cannon (PHASM's pistol round): the first thing in its way takes it.
     /// `falloff`: how much of the damage is left after so many metres. `lethalWithin`: someone on foot it hits that
-    /// close dies of it (`hurtByMech`). `stopAtBubbles`: an enemy cleric's bubble stops it at its edge (`bubbleWall`).
+    /// close dies of it (`hurtByMech`). An enemy cleric's bubble stops it at its edge (`bubbleWall`).
     func traceMechShot(_ s: Soldier, _ m: Mech, from o: float3, dir: float3, soldierDamage: Float, mechDamage: Float, weapon: String,
                        maxT: Float = 350, head: Float = Mech.gunHead, shotKind: WeaponKind = .machineGun, falloff: ((Float) -> Float)? = nil,
-                       lethalWithin: Float = 0, stopAtBubbles: Bool = false) {
-        let bubble = stopAtBubbles ? bubbleWall(o, dir, maxT: maxT, squad: s.squad) : nil
+                       lethalWithin: Float = 0) {
+        let bubble = bubbleWall(o, dir, maxT: maxT, squad: s.squad)
         let reach = bubble?.t ?? maxT
         let wall = world.shotCast(origin: o, dir: dir, maxT: reach)
         var best = wall?.t ?? reach
@@ -1638,8 +1648,8 @@ extension Game {
             return
         }
         let end = o + dir * best
-        // Stopped at the edge of a cleric's bubble, before anything else: a flash on the light there, and the bubble takes
-        // it (`strikeBubble`).
+        // Stopped at the edge of a cleric's bubble, before anything else: the bubble rings there and takes it
+        // (`strikeBubble`).
         if let b = bubble, wall == nil, victim == nil, struck == nil {
             let at = o + dir * b.t
             effects.addTracer(from: o, to: at)
@@ -1719,7 +1729,7 @@ extension Game {
         var dir = normalize(aim - muzzle)
         let side = normalize(cross(dir, float3(0, 1, 0)))
         dir = normalize(dir + side * randf(-0.02, 0.02) + float3(0, randf(-0.01, 0.015), 0))
-        projectiles.append(Projectile(pos: muzzle, vel: dir * Mech.rocketSpeed, shooter: s.id, mech: m.id))
+        projectiles.append(Projectile(pos: muzzle, vel: dir * Mech.rocketSpeed, shooter: s.id, mech: m.id, power: m.power(.rockets)))
         onSound?(.mechRocket(muzzle, own: s === player))
         onNetEvent?(.rocket(kind: 0, pos: muzzle, vel: dir * Mech.rocketSpeed, target: 255))
     }
@@ -1741,6 +1751,15 @@ extension Game {
             }
             for m in mechs where m.id != r.mech && m.landed {
                 if let d = mechHit(m, origin: r.pos, dir: dir, maxT: t ?? len) { t = d; struckWall = false }
+            }
+            // An enemy cleric's bubble: it goes off on its face, which takes it whole (those in it nothing more of it).
+            if let squad = soldier(r.shooter)?.squad, let b = bubbleWall(r.pos, dir, maxT: t ?? len, squad: squad) {
+                let at = r.pos + dir * Swift.max(b.t - 0.05, 0)
+                bubbleSheltering = b.cleric
+                strikeBubble(b.cleric, r.kind.blast.mech * r.power, at: at)
+                if r.kind == .plasma { plasmaImpact(r, at: at, dir: dir, wall: nil) } else { projectileBlast(r, at: at) }
+                bubbleSheltering = nil
+                continue
             }
             if let d = t {
                 if r.kind == .plasma {
@@ -1793,7 +1812,9 @@ extension Game {
         // The wall it went off against, and cars by it: before anyone is hurt, so the blast reaches through the hole.
         blastDestruction(at: p, wall: wall, kind: r.kind.rawValue, by: soldier(r.shooter))
         guard let owner = soldier(r.shooter) else { return }
-        let (R, soldierDamage, mechDamage) = r.kind.blast
+        var (R, soldierDamage, mechDamage) = r.kind.blast
+        soldierDamage *= r.power
+        mechDamage *= r.power
         let weapon = r.kind.weaponName
         // The one who fired it is caught in their own blast too, except the suit's rockets (fired from right up against
         // mechs) and the map's own people.
@@ -1846,6 +1867,7 @@ extension Game {
             if amount <= 0 { return }
         }
         m.health -= amount
+        m.sinceHit = 0
         m.noteHit(amount)
         if let pilot = m.pilot, pilot == player?.id { shake = Swift.max(shake, Mech.hitShake(amount)) }
         if let s, s === player {

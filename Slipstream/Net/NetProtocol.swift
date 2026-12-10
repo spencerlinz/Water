@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 79
+    static let version: UInt8 = 80
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -897,6 +897,8 @@ enum NetEvent: Equatable {
     /// hex left behind (tag 76).
     case wallPing(pos: float3)
     case hexBomb(pos: float3)
+    /// A cleric's bubble struck (`Game.bubbleStruck`), whose and where (tag 77).
+    case bubblePing(mech: UInt8, pos: float3)
 
     func encode(_ w: inout ByteWriter) {
         switch self {
@@ -1015,6 +1017,8 @@ enum NetEvent: Equatable {
             w.u8(75); w.vec(pos)
         case let .hexBomb(pos):
             w.u8(76); w.vec(pos)
+        case let .bubblePing(m, pos):
+            w.u8(77); w.u8(m); w.vec(pos)
         }
     }
 
@@ -1154,6 +1158,9 @@ enum NetEvent: Equatable {
             self = .wallPing(pos: r.vec())
         case 76:
             self = .hexBomb(pos: r.vec())
+        case 77:
+            let m = r.u8()
+            self = .bubblePing(mech: m, pos: r.vec())
         default: return nil
         }
         if !r.ok { return nil }
@@ -1606,7 +1613,7 @@ struct MechNet: Equatable {
     /// 1 firing (SYLVARA: charging), 2 too hot; 8 SYLVARA held up by its thrusters, 16 climbing, 32 rolling (64: to the
     /// right), 128 hovering.
     var flags: UInt8 = 0
-    /// Dashes in hundredths, heat and the climb in from 0 to 255, the rockets' reload in twentieths of a second.
+    /// Dashes in fiftieths, heat and the climb in from 0 to 255, the rockets' reload in twentieths of a second.
     var dashes: UInt8 = 0
     var heat: UInt8 = 0
     var embark: UInt8 = 0
@@ -1614,6 +1621,9 @@ struct MechNet: Equatable {
     /// What has been bought for it (`Mech.Features`), and how far through a sword stroke (or punch) it is, in 255ths.
     var features: UInt8 = 0
     var swing: UInt8 = 0
+    /// How far each of those has been taken (`Mech.Marks`), and whether it is on the tide (`Mech.tide`).
+    var marks: UInt16 = 0
+    var tide = false
     /// Which kind it is (`Mech.Kind`), and for the ANVIL, how long its plasma cannons have still to vent their heat, in
     /// fiftieths of a second (flag 4: its punch is thrown with the left fist). For SYLVARA, `vent` is how far its rifle
     /// has charged, in fiftieths of a second, `heat` its flight's fuel and `rocketCool` the rifle's reload.
@@ -1642,6 +1652,7 @@ struct MechNet: Equatable {
         w.u16(health); w.f32(dropT); w.f32(stride)
         w.u8(flags); w.u8(dashes); w.u8(heat); w.u8(embark); w.u8(rocketCool)
         w.u8(features); w.u8(swing)
+        w.u16(marks); w.u8(tide ? 1 : 0)
         w.u8(kind); w.u8(vent)
         w.u8(dashT); w.u8(dashDir); w.u8(rollT); w.u8(rollWait); w.u8(jumpTap)
         w.u8(states)
@@ -1658,6 +1669,7 @@ struct MechNet: Equatable {
         health = r.u16(); dropT = r.f32(); stride = r.f32()
         flags = r.u8(); dashes = r.u8(); heat = r.u8(); embark = r.u8(); rocketCool = r.u8()
         features = r.u8(); swing = r.u8()
+        marks = r.u16(); tide = r.u8() != 0
         kind = r.u8(); vent = r.u8()
         dashT = r.u8(); dashDir = r.u8(); rollT = r.u8(); rollWait = r.u8(); jumpTap = r.u8()
         states = r.u8()
@@ -1668,8 +1680,8 @@ struct MechNet: Equatable {
 
 /// A cleric's own (`MechCleric.swift`): its shield held up (flag 1) and how far raised, in 255ths; its spear's phase
 /// (`ClericSpear.Phase`), grip and the way its tip points (yaw and pitch in 10,000ths of a radian); how far through a
-/// throw, a jab and taking the spear back as it's caught (200ths of a second); the spear's wait and the bubble's time
-/// left (tenths of a second), and the bubble's wait (quarters); what the bubble can still take of what's fired into it.
+/// throw, a jab and taking the spear back as it's caught (200ths of a second); the spear's wait (tenths
+/// of a second), the bubble's time left (sevenths) and wait (quarters); what the bubble can still take of what's fired into it.
 struct ClericNet: Equatable {
     var flags: UInt8 = 0
     var guardK: UInt8 = 0

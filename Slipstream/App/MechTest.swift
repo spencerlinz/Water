@@ -223,15 +223,67 @@ enum MechTest {
         }
         // Each feature, bought for it at the station it stands over, from the cockpit.
         me.money = 20000
-        let featureRows = game.royaleShop(for: me).filter { $0.item.mechFeature != nil }
-        check("the station sells its pilot each feature it hasn't got, armor first", featureRows.map(\.item) == [.mechArmor, .mechRockets, .mechBoost, .mechSword]
+        let offered = game.royaleShop(for: me).filter { $0.item.mechFeature != nil }
+        let featureRows = offered.filter { $0.item.mechFeature.map { !mech.features.contains($0) } == true }
+        check("the station sells its pilot each feature it hasn't got, armor first, and its cannon's next mark",
+              featureRows.map(\.item) == [.mechArmor, .mechRockets, .mechBoost, .mechSword] && offered.filter { $0.item == .mechCannon }.map(\.name) == ["MECH CANNON MK II"]
               && featureRows.first?.price == 5000, featureRows.map { "\($0.name) $\($0.price)" }.joined(separator: ", "))
         var spent = 0
         for row in featureRows where game.buy(row.code, for: me) { spent += row.price }
         check("bought, it has them all, and the other half of its armor is on", mech.features == .all && mech.health == landedHealth + Mech.maxHealth - Mech.baseHealth
               && me.money == 20000 - spent && spent == 12500,
               "$\(spent), health \(Int(mech.health))")
-        check("nothing more to buy for it", !game.royaleShop(for: me).contains { $0.item.mechFeature != nil })
+        // The marks after it (`MechMarks.swift`): two more of each, each dearer and each doing more; then no more.
+        do {
+            let before = (gun: mech.power(.cannon), salvo: mech.salvoSize, dashes: mech.dashCharges, reach: mech.bladeReach, top: mech.maxHealth)
+            var prices: [Mech.Features: [Int]] = [:], dearer = true
+            for mark in 2...3 {
+                let rows = game.royaleShop(for: me).filter { $0.item.mechFeature != nil }
+                check("all five can go to \(Mech.markNames[mark])", rows.count == 5 && rows.allSatisfy { $0.name.hasSuffix(" " + Mech.markNames[mark]) },
+                      rows.map { "\($0.name) $\($0.price)" }.joined(separator: ", "))
+                for row in rows {
+                    me.money = row.price
+                    let bought = game.buy(row.code, for: me)
+                    let f = row.item.mechFeature!
+                    if !bought || me.money != 0 || mech.mark(f) != mark || row.price <= (prices[f]?.last ?? 0) { dearer = false }
+                    prices[f, default: []].append(row.price)
+                }
+            }
+            check("each at its price, the next dearer", dearer)
+            check("at Mk III: half as much armor again, harder hits, four more rockets, two more dashes, a longer blade",
+                  mech.maxHealth == before.top * 1.5 && mech.power(.cannon) == 1.65 && mech.salvoSize == before.salvo + 4 && mech.dashCharges == before.dashes + 2
+                    && mech.bladeReach == 6 && before.reach == 0 && mech.power(.sword) == 1.65 && mech.heatScale < 1 && mech.rocketLoadTime < Mech.rocketReload,
+                  "armor \(Int(mech.maxHealth)), salvo \(mech.salvoSize), dashes \(Int(mech.dashCharges))")
+            me.money = 30000
+            check("and nothing more to buy for it", !game.royaleShop(for: me).contains { $0.item.mechFeature != nil } && !game.buy(RoyaleShopItem.mechArmor.rawValue, for: me))
+            // Mk III armour seals itself, once it has gone unhit a while.
+            mech.health = mech.maxHealth * 0.5
+            mech.sinceHit = Mech.sealAfter - 0.5
+            let hurt = mech.health
+            step(0.4)
+            let still = mech.health
+            step(1.1)
+            check("its Mk III armor seals itself, \(Int(Mech.sealAfter)) s after it was last hit", still == hurt && mech.health > hurt + mech.maxHealth * 0.006,
+                  "\(Int(hurt)), \(Int(still)), then \(Int(mech.health)) of \(Int(mech.maxHealth))")
+            // On the tide, one more.
+            mech.tide = true
+            check("on the tide, Mk IV", mech.mark(.armor) == 4 && mech.maxHealth == before.top * 1.8 && mech.power(.cannon) == 2 && mech.salvoSize == before.salvo + 6)
+            mech.tide = false
+            // A rocket from it hits harder, and its mark crosses the network.
+            var n = MechNet()
+            n.marks = mech.marks.raw
+            n.tide = true
+            n.dashes = UInt8(clamping: Int(mech.dashCharges * 50))
+            var w = ByteWriter(kind: .snapshot)
+            n.encode(&w)
+            var r = ByteReader(w.data)
+            _ = (r.u32(), r.u8(), r.u8())
+            let there = MechNet(&r)
+            check("the marks and the tide cross the network", there == n && r.ok && Mech.Marks(raw: there.marks).of(.armor) == 3 && there.tide)
+            mech.marks = Mech.Marks()
+            mech.health = mech.maxHealth
+            mech.dashes = mech.dashCharges
+        }
 
         // Its battery: its armour back for as much as it has lost.
         do {

@@ -12,13 +12,24 @@ import simd
 //
 // The pick is changed with 1 to 5 (or the weapon key) at the start, while everyone stands still for
 // `openingTime`, and while waiting to come back. A wreck pays its wrecker as ever (`wreckMech`); what they then
-// buy for their mech at a station (a buy station's shop opens from the cockpit) comes back with them in that kind.
+// buy for their mech at a station (a buy station's shop opens from the cockpit) comes back with them in that kind, a
+// mark at a time (`MechMarks.swift`). Out, they can buy for the mech they'll come back in from where they watch
+// (`killstreakGarage`), and a squadmate at a station can buy them back in there and then.
+//
+// The tidemark: a squad whose streak reaches `Killstreak.tidemark` is owed something for it even if it never gets to
+// the goal. Wiped out after that, it comes back on the tide (`Mech.tide`): for that whole life every mech of theirs
+// has every upgrade of its kind a mark higher than was bought, Mk IV included. Reaching the tidemark again on the
+// tide, it has it again the life after.
 //
 // The host runs it all. A client is told the streaks, the opening's clock, who is waiting to come back and for how
 // long, and what each has picked (`KillstreakNet`).
 
 enum Killstreak {
     static let goal = 20
+    /// A streak this long and the squad comes back from its next wipe-out on the tide.
+    static let tidemark = 15
+    /// What buying a squadmate back at a station costs.
+    static let buyBackPrice = 2500
     /// The last of a squad down: all of them back together this long after, the streak at 0. (Until then the fallen
     /// wait, with no clock.)
     static let wipeRespawnTime: Float = 10
@@ -67,8 +78,17 @@ final class KillstreakState {
     /// On a client: the kind this player has picked that the host hasn't confirmed yet, and when it was last sent.
     var pendingPick: Mech.Kind?
     var pendingSentAt: Float = -10
-    /// On the host: the upgrades each has bought for each kind, by soldier id, to come back with.
-    var bought: [Int: [Mech.Kind: Mech.Features]] = [:]
+    /// The upgrades each has bought for each kind, by soldier id, to come back with. (On a client, only what those who
+    /// are out have for the kind they've picked, to show in the shop.)
+    var bought: [Int: [Mech.Kind: Mech.Loadout]] = [:]
+    /// The mech each who is out will come back in, as the shop shows it (`Game.killstreakGarage`): not on the map.
+    var garage: [Int: Mech] = [:]
+    /// The squads whose streak has reached the tidemark since they were last wiped out, and those on the tide now.
+    var marked: Set<Int> = []
+    var riding: Set<Int> = []
+    /// When each squad was last seen all together again after a wipe-out (a client is told of that and of their coming
+    /// back in no fixed order).
+    var regroupedAt: [Int: Float] = [:]
     /// The opening's seconds still to go: everyone stands still until it is over.
     var opening: Float = Killstreak.openingTime
     var winner: Int?
@@ -81,6 +101,10 @@ final class KillstreakState {
         best = Array(repeating: 0, count: squads)
         wipes = Array(repeating: 0, count: squads)
     }
+
+    /// Whether a squad's mechs come in on the tide the next time they come in: known for sure once it is wiped out, and
+    /// till then as things stand.
+    func tideNext(_ squad: Int) -> Bool { regrouping.contains(squad) ? riding.contains(squad) : marked.contains(squad) }
 
     func streak(of squad: Int) -> Int { squad >= 0 && squad < streak.count ? streak[squad] : 0 }
 
@@ -241,7 +265,7 @@ extension Game {
     }
 
     /// Puts someone in a mech of the kind they picked near `centre`, whole and with what they bought for that kind
-    /// before, and alive if they weren't. On the host.
+    /// before, and alive if they weren't (with their squad, or bought back by a squadmate at a station). On the host.
     @discardableResult
     func deployMech(_ s: Soldier, near centre: float3, _ k: KillstreakState) -> Mech? {
         let kind = k.picks[s.id] ?? .standard
@@ -286,8 +310,15 @@ extension Game {
         s.pitch = 0
         let m = Mech(id: freshMechID(), owner: s.id, squad: s.squad, at: at, yaw: yaw, kind: kind)
         m.dropT = 0
-        m.features.formUnion(k.bought[s.id]?[kind] ?? [])
+        if let l = k.bought[s.id]?[kind] {
+            m.features.formUnion(l.features)
+            m.marks = l.marks
+        }
+        // Bought back, they come in as their squad is; with the squad, as it comes back.
+        m.tide = k.riding.contains(s.squad)
         m.health = m.maxHealth
+        m.dashes = m.dashCharges
+        if m.isPhasm { m.phasm.clusters = m.clusterCarry }
         mechs.append(m)
         boardMech(s, m)
         // Ready at once: the opening holds everyone still anyway.
@@ -295,6 +326,7 @@ extension Game {
         s.anim.reset()
         s.brain?.reset()
         k.back[s.id] = nil
+        k.garage[s.id] = nil
         if wasDead {
             onNetEvent?(.respawn(soldier: UInt8(clamping: s.id)))
             killstreakBackIn(s)
@@ -332,10 +364,47 @@ extension Game {
         pay(s, Killstreak.wreckerPay(streak: s.streak), .streakKill)
     }
 
-    /// A feature bought at a station for their mech: kept, to come back with in that kind. On the host.
+    /// A feature (or its next mark) bought for their mech: kept, to come back with in that kind. On the host.
     func noteKillstreakUpgrade(_ s: Soldier, _ m: Mech) {
         guard let k = royale?.killstreak, m.owner == s.id else { return }
-        k.bought[s.id, default: [:]][m.kind] = m.features
+        k.bought[s.id, default: [:]][m.kind] = Mech.Loadout(features: m.features, marks: m.marks)
+    }
+
+    // MARK: buying while out
+
+    /// The mech someone who is out will come back in, as things stand: the kind they've picked, with what they've bought
+    /// for it, on the tide if their squad comes back on it. Nil for anyone still in, or with the match not on. It
+    /// stands nowhere: it's for the shop to show and sell upgrades for.
+    func killstreakGarage(_ s: Soldier) -> Mech? {
+        guard let k = royale?.killstreak, k.winner == nil, !matchOver, k.opening <= 0, !s.alive, !s.npc else { return nil }
+        let kind = k.pick(of: s, isPlayer: s === player)
+        let m: Mech
+        if let g = k.garage[s.id], g.kind == kind {
+            m = g
+        } else {
+            m = Mech(id: -1, owner: s.id, squad: s.squad, at: .zero, yaw: 0, kind: kind)
+            m.dropT = 0
+            k.garage[s.id] = m
+        }
+        let l = k.bought[s.id]?[kind]
+        m.features = Mech.startingFeatures(kind).union(l?.features ?? [])
+        m.marks = l?.marks ?? Mech.Marks()
+        m.tide = k.tideNext(s.squad)
+        m.health = m.maxHealth
+        return m
+    }
+
+    /// The mech the shop sells someone upgrades for: the one they pilot or own, or out in Mech Killstreak the one
+    /// they'll come back in.
+    func shopMech(_ s: Soldier) -> Mech? { killstreakGarage(s) ?? upgradeMech(s) }
+
+    /// A bot out in Mech Killstreak spends what it has before it comes back, as a person can: a mark or two, the
+    /// cheapest first. On the host.
+    private func killstreakBotShops(_ s: Soldier) {
+        for _ in 0..<2 {
+            guard let row = royaleShop(for: s).filter({ $0.item.mechFeature != nil && $0.price <= s.money }).min(by: { $0.price < $1.price }),
+                  royaleBuy(row.code, s) else { return }
+        }
     }
 
     // MARK: kills and deaths
@@ -346,6 +415,10 @@ extension Game {
         guard let r = royale, let k = r.killstreak, k.winner == nil, squad >= 0, squad < k.streak.count else { return }
         k.streak[squad] += 1
         k.best[squad] = Swift.max(k.best[squad], k.streak[squad])
+        if k.streak[squad] == Killstreak.tidemark && k.marked.insert(squad).inserted {
+            k.log.append(String(format: "%.0fs: squad %d reaches the tidemark", r.time, squad))
+            killstreakTidemark(squad)
+        }
         if k.streak[squad] >= Killstreak.goal { endKillstreak(winner: squad, r, k) }
     }
 
@@ -370,6 +443,13 @@ extension Game {
         if squad >= 0 && squad < k.streak.count {
             k.streak[squad] = 0
             k.wipes[squad] += 1
+            // Wiped out having reached the tidemark: they come back on the tide.
+            if k.marked.remove(squad) != nil {
+                k.riding.insert(squad)
+                k.log.append(String(format: "%.0fs: squad %d comes back on the tide", r.time, squad))
+            } else {
+                k.riding.remove(squad)
+            }
         }
         k.regrouping.insert(squad)
         for s in soldiers where s.squad == squad && !s.npc { k.back[s.id] = Killstreak.wipeRespawnTime }
@@ -390,6 +470,7 @@ extension Game {
         // Only a squad wiped out comes back, all of it at one place.
         var centres: [Int: float3] = [:]
         for s in due {
+            if !isHuman(s) { killstreakBotShops(s) }
             let c = centres[s.squad] ?? regroupSpawn(s.squad, k, r)
             centres[s.squad] = c
             deployMech(s, near: c, k)
@@ -433,14 +514,33 @@ extension Game {
 
     /// Someone is back in, on every Mac (a client from the `respawn` event): they and their squad are told.
     func killstreakBackIn(_ v: Soldier) {
-        guard let me = player, v.squad == me.squad else { return }
+        guard let me = player, v.squad == me.squad, let k = royale?.killstreak else { return }
+        // With the squad wiped out, or bought back by a squadmate while it still stood.
+        let wiped = k.regrouping.contains(v.squad) || time - (k.regroupedAt[v.squad] ?? -100) < 2 || royale?.solo == true
+        if !wiped {
+            royaleNotice = v === me
+                ? RoyaleNotice(title: "BOUGHT BACK", sub: "A squadmate paid to bring you back. The streak goes on.")
+                : RoyaleNotice(title: "\(v.name.uppercased()) IS BACK", sub: "Bought back at a station. The streak goes on.")
+            if v === me { onSound?(.roundStart) }
+            return
+        }
         if v === me {
             // Only a squad wiped out comes back, so the streak is at 0.
-            royaleNotice = RoyaleNotice(title: "BACK IN",
-                                        sub: royale?.solo == true ? "The streak starts again from 0. First to \(Killstreak.goal) in a row wins."
-                                            : "Your squad is back together. The streak starts again from 0.")
+            let fresh = royale?.solo == true ? "The streak starts again from 0. First to \(Killstreak.goal) in a row wins."
+                : "Your squad is back together. The streak starts again from 0."
+            royaleNotice = k.riding.contains(me.squad)
+                ? RoyaleNotice(title: "BACK IN ON THE TIDE", sub: "Every upgrade a mark higher this life, Mk IV included. \(fresh)")
+                : RoyaleNotice(title: "BACK IN", sub: fresh)
             onSound?(.roundStart)
         }
+    }
+
+    /// A squad's streak has reached the tidemark: the player is told, if it is theirs (on a client, from the snapshot).
+    func killstreakTidemark(_ squad: Int) {
+        guard let me = player, squad == me.squad, royale?.killstreak?.winner == nil else { return }
+        royaleNotice = RoyaleNotice(title: "TIDEMARK",
+                                    sub: "A streak of \(Killstreak.tidemark): if you're \(royale?.solo == true ? "wrecked" : "wiped out") before \(Killstreak.goal), you come back on the tide, every upgrade a mark higher.")
+        onSound?(.roundStart)
     }
 
     // MARK: online
@@ -455,7 +555,16 @@ extension Game {
         n.picks = people.map { UInt8(Killstreak.index(of: k.picks[$0.id] ?? .standard)) }
         // Tenths of a second, to 25 s; 0 for nobody waiting.
         n.back = people.map { s in k.back[s.id].map { UInt8(clamping: Int(($0 * 10).rounded(.up)) + 1) } ?? 0 }
-        n.regrouping = k.regrouping.reduce(0) { $1 < 32 ? $0 | (1 << UInt32($1)) : $0 }
+        func bits(_ s: Set<Int>) -> UInt32 { s.reduce(0) { $1 < 32 ? $0 | (1 << UInt32($1)) : $0 } }
+        n.regrouping = bits(k.regrouping)
+        n.marked = bits(k.marked)
+        n.riding = bits(k.riding)
+        // What each who is out has for the kind they've picked, for their shop.
+        for (i, s) in people.enumerated() where !s.alive && i < 255 {
+            let kind = k.picks[s.id] ?? .standard
+            guard let l = k.bought[s.id]?[kind] else { continue }
+            n.kits.append(KillstreakNet.Kit(person: UInt8(i), kind: kind.rawValue, features: l.features.rawValue, marks: l.marks.raw))
+        }
         return n
     }
 
@@ -473,7 +582,18 @@ extension Game {
             }
             if i < n.back.count { k.back[s.id] = n.back[i] == 0 ? nil : Float(Int(n.back[i]) - 1) / 10 }
         }
-        k.regrouping = Set((0..<32).filter { n.regrouping & (1 << UInt32($0)) != 0 })
+        func squads(_ b: UInt32) -> Set<Int> { Set((0..<32).filter { b & (1 << UInt32($0)) != 0 }) }
+        let regrouping = squads(n.regrouping), marked = squads(n.marked)
+        for squad in k.regrouping.subtracting(regrouping) { k.regroupedAt[squad] = time }
+        k.regrouping = regrouping
+        let reached = marked.subtracting(k.marked)
+        k.marked = marked
+        k.riding = squads(n.riding)
+        for squad in reached { killstreakTidemark(squad) }
+        for kit in n.kits where Int(kit.person) < people.count {
+            guard let kind = Mech.Kind(rawValue: kit.kind) else { continue }
+            k.bought[people[Int(kit.person)].id, default: [:]][kind] = Mech.Loadout(features: Mech.Features(rawValue: kit.features), marks: Mech.Marks(raw: kit.marks))
+        }
     }
 }
 
@@ -487,6 +607,17 @@ struct KillstreakNet: Equatable {
     var picks: [UInt8] = []
     var back: [UInt8] = []
     var regrouping: UInt32 = 0
+    /// The squads whose streak has reached the tidemark, and those on the tide, a bit each.
+    var marked: UInt32 = 0
+    var riding: UInt32 = 0
+    /// What someone who is out (by their place in roster order) has bought for the kind they've picked.
+    struct Kit: Equatable {
+        var person: UInt8
+        var kind: UInt8
+        var features: UInt8
+        var marks: UInt16
+    }
+    var kits: [Kit] = []
 
     func encode(_ w: inout ByteWriter) {
         w.f32(opening)
@@ -496,6 +627,10 @@ struct KillstreakNet: Equatable {
         for (i, v) in streak.prefix(255).enumerated() { w.u8(v); w.u8(i < best.count ? best[i] : 0) }
         w.u8(UInt8(clamping: picks.count))
         for (i, v) in picks.prefix(255).enumerated() { w.u8(v); w.u8(i < back.count ? back[i] : 0) }
+        w.u32(marked)
+        w.u32(riding)
+        w.u8(UInt8(clamping: kits.count))
+        for k in kits.prefix(255) { w.u8(k.person); w.u8(k.kind); w.u8(k.features); w.u16(k.marks) }
     }
 
     init() {}
@@ -506,5 +641,8 @@ struct KillstreakNet: Equatable {
         regrouping = r.u32()
         for _ in 0..<Int(r.u8()) { streak.append(r.u8()); best.append(r.u8()) }
         for _ in 0..<Int(r.u8()) { picks.append(r.u8()); back.append(r.u8()) }
+        marked = r.u32()
+        riding = r.u32()
+        for _ in 0..<Int(r.u8()) { kits.append(Kit(person: r.u8(), kind: r.u8(), features: r.u8(), marks: r.u16())) }
     }
 }

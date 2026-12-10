@@ -750,9 +750,10 @@ final class GameView: MTKView, MTKViewDelegate {
                 hud.showBuy = false
                 explosiveInput.reset()
                 inventoryScreen.open()
-            } else if let p = game.player, game.mech(piloting: p) != nil, !game.matchOver {
+            } else if let p = game.player, game.mech(piloting: p) != nil || game.killstreakGarage(p) != nil, !game.matchOver {
                 // Piloting there is no inventory to open; at a buy station, the key opens and closes its shop, from the
-                // cockpit, as Reload's tap does there.
+                // cockpit, as Reload's tap does there. Out in Mech Killstreak, it opens the upgrades for the mech they'll
+                // come back in, wherever they're watching from.
                 if hud.showBuy { hud.showBuy = false } else if game.canBuy(p) { openShop() }
             }
             return
@@ -5752,7 +5753,7 @@ final class GameView: MTKView, MTKViewDelegate {
                     }
                 }
                 ry += 42
-                ui.text("First to wreck \(Killstreak.goal) mechs in a row wins. Down, you wait for your squad; all down, all back at 0.", rightX, ry, size: 13, color: faint)
+                ui.text("First to wreck \(Killstreak.goal) mechs in a row wins. Down, a squadmate can buy you back; all down, all back at 0.", rightX, ry, size: 13, color: faint)
                 ry += 18
                 ui.text("No ring, no hexes, all of Austin. Buy stations work from the cockpit.", rightX, ry, size: 13, color: faint)
                 ry += 18
@@ -7891,6 +7892,30 @@ extension GameView {
             tap(kVK_ANSI_2)
             check("2: the ANVIL next time", k.picks[me.id] == .anvil)
             shot("killstreak_waiting")
+            // Upgrades bought from here: the inventory key opens the garage, 1 to 5 pick in it, a row's key buys, and it
+            // shuts as it opened.
+            me.money = 30_000
+            tap(inventory)
+            check("out, the inventory key opens the garage, on the mech picked", hud.showBuy && buyCenter.isOpen && buyCenter.showsMechUpgrades
+                  && game.shopMech(me)?.kind == .anvil)
+            shot("killstreak_garage")
+            tap(kVK_ANSI_5)
+            frame(2)
+            check("5 in there: PHASM instead, its upgrades shown", k.picks[me.id] == .phasm && hud.showBuy && game.shopMech(me)?.kind == .phasm && buyCenter.showsMechUpgrades)
+            tap(kVK_ANSI_2)
+            frame(2)
+            let wallet = me.money
+            if let at = buyCenter.rects["mech row \(Mech.Features.cannon.rawValue)"] {
+                mouseUI = float2(at.x + at.z * 0.5, at.y + at.w * 0.5) / renderer.ui.size
+                frame(1)
+                clicked = true
+                frame(2)
+            }
+            check("clicking the fists' line buys their next mark", game.shopMech(me)?.mark(.cannon) == 2 && me.money == wallet - 4500 && k.picks[me.id] == .anvil,
+                  "mk \(game.shopMech(me)?.mark(.cannon) ?? 0), $\(wallet - me.money)")
+            shot("killstreak_garage_bought")
+            tap(inventory)
+            check("and the key shuts it", !hud.showBuy)
             check("out while their squadmate stands, with no clock", !me.alive && k.back[me.id] == nil)
             // The rest of the squad wrecked: then they all come back, in 10 s.
             for mate in game.soldiers where mate.squad == me.squad && mate !== me && mate.alive {

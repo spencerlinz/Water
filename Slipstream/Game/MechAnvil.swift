@@ -174,7 +174,7 @@ extension Game {
     /// A pilot's plasma cannons and shoulder rockets: on the fire key the fists fire in turn while they're cool enough;
     /// Reload vents their heat early; a salvo of rockets on the grenade key or the sights key. On the host.
     func anvilWeapons(_ s: Soldier, _ m: Mech, cmd: UserCmd, pose p: Mech.Pose, ready: Bool, dt: Float) {
-        let plasma = m.features.contains(.cannon)
+        let plasma = m.has(.cannon)
         m.firing = cmd.fire && ready && plasma && m.venting <= 0
         if cmd.reload && ready && plasma && m.venting <= 0 && m.heat > 0.2 {
             startVent(m, full: false)
@@ -183,22 +183,22 @@ extension Game {
                 m.plasmaCool += Mech.plasmaInterval
                 firePlasma(s, m, p, side: m.plasmaSide)
                 m.plasmaSide = 1 - m.plasmaSide
-                m.heat = Swift.min(1, m.heat + Mech.plasmaHeat)
+                m.heat = Swift.min(1, m.heat + Mech.plasmaHeat * m.heatScale)
                 if m.heat >= 1 { startVent(m, full: true) }
             }
         }
         // A salvo, a rocket at a time from each box in turn.
-        if (cmd.grenade || cmd.scopeToggle) && ready && m.features.contains(.rockets) && m.rocketCool <= 0 && m.salvoLeft == 0 {
-            m.salvoLeft = Mech.anvilSalvo
+        if (cmd.grenade || cmd.scopeToggle) && ready && m.has(.rockets) && m.rocketCool <= 0 && m.salvoLeft == 0 {
+            m.salvoLeft = m.salvoSize
             m.salvoT = 0
-            m.rocketCool = Mech.anvilRocketReload
+            m.rocketCool = m.rocketLoadTime
         }
         if m.salvoLeft > 0 {
             m.salvoT -= dt
             if m.salvoT <= 0 {
                 m.salvoT = Mech.anvilSalvoGap
                 m.salvoLeft -= 1
-                let k = Mech.anvilSalvo - 1 - m.salvoLeft
+                let k = m.salvoSize - 1 - m.salvoLeft
                 let tube = Mech.salvoTubes[(k / 2) % Mech.salvoTubes.count]
                 let mouth = m.podTube(p, k % 2, tube)
                 fireRocket(s, m, p, from: mouth)
@@ -258,7 +258,7 @@ extension Game {
         let up = cross(across, dir)
         dir = normalize(dir + across * randf(-spread, spread) + up * randf(-spread, spread))
         let vel = dir * Mech.plasmaSpeed
-        projectiles.append(Projectile(kind: .plasma, pos: muzzle, vel: vel, shooter: s.id, mech: m.id, life: Mech.plasmaLife))
+        projectiles.append(Projectile(kind: .plasma, pos: muzzle, vel: vel, shooter: s.id, mech: m.id, life: Mech.plasmaLife, power: m.power(.cannon)))
         m.fistKick[side] = 1
         onSound?(.plasma(muzzle, own: s === player))
         noiseEvents.append((muzzle, s.team, 0))
@@ -282,7 +282,9 @@ extension Game {
         let owner = soldier(r.shooter)
         plasmaDestruction(at: p, wall: wall, by: owner)
         guard let owner else { return }
-        let (R, soldierDamage, mechDamage) = r.kind.blast
+        var (R, soldierDamage, mechDamage) = r.kind.blast
+        soldierDamage *= r.power
+        mechDamage *= r.power
         for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && isEnemy(v, owner) {
             let exposed = [v.chest, v.headCenter, v.pos + float3(0, 0.3, 0)].filter { world.lineOfSight(p, $0) }
             guard let d = exposed.map({ length($0 - p) }).min(), d < R else { continue }
@@ -330,7 +332,9 @@ extension Game {
     func punchStrike(_ s: Soldier, _ m: Mech) {
         let p = pose(of: m)
         let fist = m.fistMuzzle(p, m.punchSide)
-        meleeStrike(s, m, reach: Mech.punchReach, arc: Mech.punchArc, soldierDamage: Mech.punchDamage, mechDamage: Mech.punchVsMech, weapon: "Mech punch")
+        let k = m.power(.sword)
+        meleeStrike(s, m, reach: Mech.punchReach + m.bladeReach, arc: Mech.punchArc, soldierDamage: Mech.punchDamage * k, mechDamage: Mech.punchVsMech * k,
+                    weapon: "Mech punch")
         presentPunch(at: fist, mech: m)
         onNetEvent?(.mechPunch(mech: UInt8(truncatingIfNeeded: m.id), pos: fist))
         blastCars(at: fist, reach: 4, by: s)

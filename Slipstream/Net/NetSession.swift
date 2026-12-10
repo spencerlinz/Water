@@ -1764,7 +1764,7 @@ extension Game {
             }
             // Someone else's bullet, drawn on its way (`Bullets.swift`); this player's own is drawn as they fire.
             guard Int(id) != you, let s = soldier(id), let kind = WeaponKind(rawValue: Int(weapon)) else { return }
-            showBullet(kind, muzzle: muzzle, toward: end)
+            showBullet(kind, muzzle: muzzle, toward: end, squad: s.squad)
             // A mech's cannon has its own sound (`Audio.swift`).
             let pistol = s.mechID != nil && mech(piloting: s)?.isPhasm == true
             onSound?(pistol ? .shot(.fifty, muzzle, own: false) : s.mechID != nil ? .mechCannon(muzzle, own: false) : .shot(kind, s.pos, own: false))
@@ -1923,6 +1923,8 @@ extension Game {
             clientSylvaraShot(mech: Int(id), from: from, to: to, you: you)
         case let .wallPing(pos):
             hexWallStruck(at: pos, sendOn: false)
+        case let .bubblePing(id, pos):
+            if let c = mechs.first(where: { $0.id & 255 == Int(id) && $0.isCleric }) { bubbleStruck(c, at: pos, sendOn: false) }
         case let .hexBomb(pos):
             presentHexBomb(at: pos)
         case let .melee(id, swing):

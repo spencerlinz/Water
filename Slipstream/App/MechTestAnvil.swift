@@ -101,7 +101,7 @@ extension MechTest {
         check("with the money, an ANVIL is sold at a station, and comes down where it was called", me.money == 500 && m.owner == me.id && m.dropT > 0, "")
         let owned = game.royaleShop(for: me)
         check("while it stands, the station shows its features and not the first mech's, and another mech of any kind",
-              owned.filter { $0.item.mechFeature != nil }.map(\.item) == [.anvilArmor, .anvilRockets, .anvilBoost, .anvilPunch]
+              owned.filter { $0.item.mechFeature != nil }.map(\.item) == [.anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch]
                 && [RoyaleShopItem.mech, .anvil, .sylvara].allSatisfy { k in owned.first { $0.item == k }?.available == true },
               owned.filter { $0.item.mechKind != nil }.map(\.name).joined(separator: ", "))
         me.money = 50000
@@ -136,12 +136,22 @@ extension MechTest {
         }
         let landedHealth = m.health
         me.money = 20000
-        let featureRows = game.royaleShop(for: me).filter { $0.item.mechFeature != nil }
+        let featureRows = game.royaleShop(for: me).filter { $0.item.mechFeature.map { !m.features.contains($0) } == true }
         var spent = 0
         for row in featureRows where game.buy(row.code, for: me) { spent += row.price }
         check("bought from the cockpit a feature at a time, it has them all, and the other half of its armor is on: $13,500",
               m.features == .all && m.health == landedHealth + 8000 && spent == 13500 && me.money == 6500,
               featureRows.map { "\($0.name) $\($0.price)" }.joined(separator: ", ") + ", health \(Int(m.health))")
+        // Its marks (`MechMarks.swift`): the same again and again, then as it was.
+        do {
+            for _ in 0..<2 { for f in [Mech.Features.armor, .cannon, .rockets, .boost, .sword] { game.fitNextMark(m, f) } }
+            check("at Mk III it has 24,000 armor, its fists hit two thirds harder and run cooler, its punch reaches 6 m more",
+                  m.maxHealth == 24000 && m.health > 23000 && m.power(.cannon) == 1.65 && m.heatScale < 1 && m.bladeReach == 6 && m.salvoSize == Mech.anvilSalvo + 4
+                    && game.nextMark(m, .armor) == nil, "\(Int(m.health)) of \(Int(m.maxHealth))")
+            m.marks = Mech.Marks()
+            m.health = Swift.min(m.health, m.maxHealth)
+            m.dashes = Swift.min(m.dashes, m.dashCharges)
+        }
 
         // MARK: walking
 

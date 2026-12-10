@@ -401,8 +401,8 @@ extension Mech {
     var rocketKick: (right: Float, left: Float) {
         guard rocketCool > 0, !isSylvara else { return (0, 0) }
         let anvil = isAnvil
-        let since = (anvil ? Mech.anvilRocketReload : Mech.rocketReload) - rocketCool
-        let n = anvil ? Mech.anvilSalvo : Mech.salvo
+        let since = rocketLoadTime - rocketCool
+        let n = salvoSize
         let gap = anvil ? Mech.anvilSalvoGap : Mech.salvoGap
         guard since < Float(n) * gap + 0.4 else { return (0, 0) }
         var r: Float = 0, l: Float = 0

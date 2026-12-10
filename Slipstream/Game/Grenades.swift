@@ -207,6 +207,18 @@ extension Game {
         let distance = length(travel)
         guard distance > 1e-5 else { return }
         let dir = travel / distance
+        // An enemy cleric's bubble: it bounces off its face, which rings (PHASM's cluster splits on it).
+        if let owner = soldier(g.owner), let b = bubbleWall(g.pos, dir, maxT: distance + Game.grenadeRadius, squad: owner.squad) {
+            let p = g.pos + dir * b.t
+            let n = normalize(p - b.cleric.pos)
+            g.pos = p + n * (Game.grenadeRadius + 0.02)
+            let into = -dot(g.vel, n)
+            if into > 0 { g.vel = (g.vel + n * into * 1.5) * 0.7 }
+            if g.kind == .cluster { g.fuse = Swift.min(g.fuse, 0) }
+            if g.kind == .bomblet { g.fuse = Swift.min(g.fuse, Mech.bombletFuse) }
+            if role != .client { bubbleStruck(b.cleric, at: p) }
+            return
+        }
         // It bounces off what is drawn, as bullets strike it: not off the collision, which stands proud of the
         // picture in places (a trunk as the outline round it over a body's height, a prop wrapped in prisms, a dome as
         // the boxes that fill it) and faces only six ways.

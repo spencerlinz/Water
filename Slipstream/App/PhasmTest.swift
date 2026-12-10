@@ -159,9 +159,9 @@ enum PhasmTest {
         let boughtCloak = game.royaleBuy(RoyaleShopItem.phasmCloak.rawValue, me)
         let boughtCluster = game.royaleBuy(RoyaleShopItem.phasmCluster.rawValue, me)
         check("landed, its cloak is sold for $2,000 and its cluster grenades for $5,000, and bought",
-              extras.count == 2 && cloakRow?.price == 2000 && cloakRow?.code == 75 && clusterRow?.price == 5000 && clusterRow?.code == 76
+              extras.map(\.item) == [.phasmCloak, .phasmCluster, .phasmPistol, .phasmBlink, .phasmArmor] && cloakRow?.price == 2000 && cloakRow?.code == 75 && clusterRow?.price == 5000 && clusterRow?.code == 76
               && boughtCloak && boughtCluster && me.money == 100 && m.features.isSuperset(of: [.cloak, .cluster])
-              && !game.royaleShop(for: me).contains { $0.item.mechFeature != nil },
+              && game.royaleShop(for: me).filter { $0.item.mechFeature != nil }.allSatisfy { $0.name.hasSuffix("MK II") },
               extras.map { "\($0.name) $\($0.price)" }.joined(separator: ", ") + ", $\(me.money) left")
         put(me, m.pos + float3(cos(m.yaw), 0, -sin(m.yaw)) * (m.spec.radius + 1.5))
         var use = UserCmd(yaw: me.yaw, pitch: 0)

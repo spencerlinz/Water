@@ -104,10 +104,10 @@ extension MechTest {
         check("with the money, a SYLVARA is sold at a station, and comes down where it was called", me.money == 500 && m.owner == me.id && m.dropT > 0, "")
         me.money = 50000
         let owned = game.royaleShop(for: me)
-        check("it comes whole: while it stands, the station has nothing more to sell for it, but another mech of any kind",
-              !owned.contains { $0.item.mechFeature != nil } && [RoyaleShopItem.mech, .anvil, .sylvara].allSatisfy { k in owned.first { $0.item == k }?.available == true }
+        check("it comes whole: while it stands, the station sells only its next marks for it, and another mech of any kind",
+              owned.filter { $0.item.mechFeature != nil }.map(\.name) == ["SYLVARA RIFLE MK II", "SYLVARA WINGS MK II", "SYLVARA ARMOR MK II"] && [RoyaleShopItem.mech, .anvil, .sylvara].allSatisfy { k in owned.first { $0.item == k }?.available == true }
                 && !game.royaleBuy(RoyaleShopItem.mechArmor.rawValue, me),
-              owned.filter { $0.item.mechKind != nil }.map(\.name).joined(separator: ", "))
+              owned.filter { $0.item.mechKind != nil || $0.item.mechFeature != nil }.map(\.name).joined(separator: ", "))
         step(Mech.dropTime + 0.3)
 
         // MARK: climbing in
@@ -120,7 +120,7 @@ extension MechTest {
         check("Use beside it climbs in", me.mechID == m.id && m.pilot == me.id, "")
         step(m.spec.embarkTime)
         check("it has half the armor the first mech is dropped with (3,000), and its rifle and wings", m.health == Mech.baseHealth / 2
-              && m.maxHealth == 3000 && m.features == [.cannon, .boost], "health \(Int(m.health)) of \(Int(m.maxHealth))")
+              && m.maxHealth == 3000 && m.features == [.cannon, .boost, .armor], "health \(Int(m.health)) of \(Int(m.maxHealth))")
 
         // Open ground in front of it, to walk, fly and shoot over.
         let ground0 = game.mechGround(m.pos)

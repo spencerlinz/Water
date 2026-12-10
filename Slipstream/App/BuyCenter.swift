@@ -34,6 +34,11 @@ struct BuyCenterState {
     /// A second mech asked for once already, and when: it is bought on asking again soon after.
     var confirmCode: Int?
     var confirmAt: Float = -9
+    /// The mark of an upgrade last asked for (its code, which mark, and when), so as not to ask for the next by mistake
+    /// before the host has answered.
+    var askedCode: Int?
+    var askedMark = 0
+    var askedAt: Float = -9
     /// Where the pointer was as it opened, and whether it has moved since: until it does, what it happens to rest on
     /// doesn't take the panel (which opens on the player's own mech).
     var openMouse: float2?
@@ -158,8 +163,15 @@ final class BuyCenter {
                        status: $0.available ? nil : "-", enabled: $0.available && p.money >= $0.price, royaleItem: $0.item)
             }
             // Mech Killstreak sells no mechs: the one they pilot has a tile of its own, first, whose panel is its upgrades.
-            if game.killstreakMode, let m = game.upgradeMech(p), !m.spec.shop.isEmpty,
-               let item = [RoyaleShopItem.mech, .anvil, .sylvara, .cleric, .phasm].first(where: { $0.mechKind == m.kind }) {
+            let mechItems: [RoyaleShopItem] = [.mech, .anvil, .sylvara, .cleric, .phasm]
+            // Out, waiting to come back: the five mechs to come back in, the one picked showing its upgrades.
+            if let m = game.killstreakGarage(p) {
+                for (i, kind) in Killstreak.kinds.enumerated() {
+                    rows.append(BuyRow(code: Killstreak.pickCode + i, title: kind.spec.name,
+                                       note: "Pick it to come back in it, and to buy its upgrades.", price: nil,
+                                       status: kind == m.kind ? "CHOSEN" : "PICK", enabled: true, royaleItem: mechItems.first { $0.mechKind == kind }))
+                }
+            } else if game.killstreakMode, let m = game.upgradeMech(p), let item = mechItems.first(where: { $0.mechKind == m.kind }) {
                 rows.insert(BuyRow(code: item.rawValue, title: "YOUR \(m.spec.name)", note: "Its upgrades: yours again each time you come back in one.",
                                    price: nil, status: "YOURS", enabled: true, royaleItem: item), at: 0)
             }
@@ -343,6 +355,11 @@ final class BuyCenter {
             state.detail = row.code
             return
         }
+        // Out in Mech Killstreak, its tiles pick the mech to come back in, whose upgrades then show.
+        if game.killstreakGarage(game.player) != nil {
+            if game.buy(row.code) { state.detail = row.code }
+            return
+        }
         // A mech while one of theirs still stands: only on asking twice, so that going to its upgrades doesn't buy one.
         if let item = row.royaleItem, [RoyaleShopItem.mech, .anvil, .sylvara, .cleric, .phasm].contains(item), game.ownMech(game.player) != nil {
             if state.confirmCode != row.code || state.time - state.confirmAt > 3 {
@@ -421,7 +438,7 @@ final class BuyCenter {
         ui.rect(0, 0, W, H, float4(0.015, 0.02, 0.028, 0.9))
         ui.gradient(0, 0, W, 120, top: float4(0, 0, 0, 0.5), bottom: float4(0, 0, 0, 0))
 
-        let title = game.mode == .royale ? "BUY STATION" : game.mode == .territory ? "LOADOUT" : "ARMORY"
+        let title = game.killstreakGarage(p) != nil ? "GARAGE" : game.mode == .royale ? "BUY STATION" : game.mode == .territory ? "LOADOUT" : "ARMORY"
         ui.text(title, 48, 30, size: 34)
         ui.text("$\(p.money)", W - 48, 32, size: 32, color: money, align: .right)
         if game.mode == .territory {
@@ -457,7 +474,7 @@ final class BuyCenter {
         }
         let keys = usingController
             ? "Left stick to point, d-pad to step, \(InputCode.padName(.a)) to choose, \(InputCode.padName(.leftBumper)) and \(InputCode.padName(.rightBumper)) turn the page, \(InputCode.padName(.b)) to close"
-            : "Click to choose.  \(buyRows().count > 9 ? "1-9 and 0" : "1-\(buyRows().count)") buy supplies.  \(game.killstreakMode ? "" : "\(hud.inputName(.swap)) turns the page.  ")\(game.player.flatMap { game.mech(piloting: $0) } != nil ? "\(hud.inputName(.reload)), " : "")\(hud.inputName(.buy)) or Esc closes."
+            : "Click to choose.  \(buyRows().count > 9 ? "1-9 and 0" : "1-\(buyRows().count)") \(game.killstreakGarage(p) != nil ? "pick the mech" : "buy supplies").  \(game.killstreakMode ? "" : "\(hud.inputName(.swap)) turns the page.  ")\(game.player.flatMap { game.mech(piloting: $0) } != nil ? "\(hud.inputName(.reload)), " : "")\(hud.inputName(.buy)) or Esc closes."
         ui.text(keys, W * 0.5, H - 40, size: 14, color: float4(1, 1, 1, 0.5), align: .center)
     }
 
@@ -529,6 +546,9 @@ final class BuyCenter {
         if game.mode == .territory {
             let how = "Any class, any time: it is yours the next time you come back. Kills earn \(Game.killPoints), taking an area \(Game.capturePoints): an advance upgrades your class. Kills and areas taken pay money for the gunsmith."
             ui.text(how, W * 0.5, H - 70, size: 14, color: float4(1, 1, 1, 0.6), align: .center)
+        } else if game.killstreakGarage(p) != nil {
+            ui.text("What you buy goes on the mech you come back in, and stays yours for that kind. Reach a streak of \(Killstreak.tidemark) and your squad's next life has every upgrade a mark higher.",
+                    W * 0.5, H - 70, size: 14, color: float4(1, 1, 1, 0.6), align: .center)
         } else if game.killstreakMode {
             ui.text("Every enemy mech your squad wrecks pays each of you $1000, and the one who wrecked it $1000 more, $100 more again for each since they last died. What you buy for a mech comes back with that kind.",
                     W * 0.5, H - 70, size: 14, color: float4(1, 1, 1, 0.6), align: .center)
@@ -542,7 +562,7 @@ final class BuyCenter {
     /// the supply is a mech of its kind and it has upgrades.
     func upgradable(for row: BuyRow) -> Mech? {
         guard game.mode == .royale, let item = row.royaleItem, [RoyaleShopItem.mech, .anvil, .sylvara, .cleric, .phasm].contains(item),
-              let m = game.upgradeMech(game.player), m.kind == item.mechKind, !m.spec.shop.isEmpty else { return nil }
+              let m = game.shopMech(game.player), m.kind == item.mechKind else { return nil }
         return m
     }
 
@@ -550,6 +570,19 @@ final class BuyCenter {
     /// its fists, its rockets on its shoulders), the thrusters on its back, the blade (the ANVIL's punch) on the left.
     func mechPartPoint(_ f: Mech.Features, kind: Mech.Kind) -> (Mech.Pose) -> float3 {
         let k = Mech.size
+        switch (kind, f) {
+        case (.sylvara, .armor): return { $0.torso.transformPoint(float3(0, 0.6, -0.3) * k) }
+        case (.sylvara, .cannon): return { $0.armR.transformPoint(float3(-0.2, -0.1, -1.4) * k) }
+        case (.sylvara, .boost): return { $0.torso.transformPoint(float3(0.5, 0.95, 0.3) * k) }
+        case (.cleric, .armor): return { $0.torso.transformPoint(float3(0, -0.55, -0.5) * k) }
+        case (.cleric, .cannon): return { $0.spear.transformPoint(float3(0, 0, -1.5) * k) }
+        case (.phasm, .armor): return { $0.pelvis.transformPoint(float3(0, 0, -0.1) * k) }
+        case (.phasm, .cannon): return { p in p.phasm?.gun.transformPoint(Mech.phasmMuzzle * 0.5) ?? p.armR.transformPoint(float3(0, -0.4, -0.3) * k) }
+        case (.phasm, .cluster): return { $0.thigh[0].transformPoint(float3(0, -0.25, 0) * k) }
+        case (.phasm, .boost): return { $0.torso.transformPoint(float3(0, 1.0, -0.05) * k) }
+        case (.phasm, .cloak): return { $0.torso.transformPoint(float3(0.1, 0.65, 0.05) * k) }
+        default: break
+        }
         if kind == .anvil {
             switch f {
             case .armor: return { $0.torso.transformPoint(float3(0, 1.1, -0.55) * k) }
@@ -568,8 +601,10 @@ final class BuyCenter {
         }
     }
 
-    /// The player's own mech in the panel: pictured large with each upgrade marked on it where it goes, fitted or with
-    /// its price, and the same as a list under it. Pointing at a mark or a line says what it does; clicking it buys it.
+    /// The player's own mech in the panel (out in Mech Killstreak, the one they'll come back in): pictured large with
+    /// each upgrade marked on it where it goes, with its next mark's price or that it is all bought, and the same as a
+    /// list under it with how far each has gone (`MechMarks.swift`). Pointing at a mark or a line says what the next mark
+    /// does; clicking it buys it.
     private func drawMechDetail(_ ui: UIBatch, _ row: BuyRow, mech m: Mech, key: String, _ p: Soldier, x: Float, y: Float, w: Float, minH: Float, maxH: Float) {
         let sp = m.spec
         let h = maxH
@@ -577,8 +612,12 @@ final class BuyCenter {
         ui.rect(x, y, w, 3, gold)
         // The mech large at the top: its picture (twice as wide as tall, the mech in the middle of it, about a third of
         // its width tall) drawn so the mech fills the space, the empty sides of it past the panel.
-        let rowH: Float = 40
-        let areaH = simd_clamp(h - 140 - Float(sp.shop.count) * rowH - 60, 150, (w - 40) * 0.62)
+        let list = Mech.tracks(m.kind)
+        let garage = game.killstreakGarage(p) != nil
+        // Two lines of what each does, where there is the height for it.
+        let noteLines = h > 640 ? 2 : 1
+        let rowH: Float = noteLines == 2 ? 54 : 40
+        let areaH = simd_clamp(h - 150 - Float(list.count) * rowH - 60, 130, (w - 40) * 0.62)
         let iw = areaH * 3.05, ih = iw * 0.5
         let ix = x + w * 0.5 - iw * 0.5, iy = y + 10 + areaH * 0.5 - ih * 0.5
         ui.gradient(x + 1, y + 3, w - 2, areaH + 20, top: float4(1, 1, 1, 0.07), bottom: float4(1, 1, 1, 0))
@@ -587,17 +626,16 @@ final class BuyCenter {
         // Which upgrade is pointed at, on the mech or in the list, and which was clicked.
         var hot: Mech.Features?
         var chosen: Mech.Features?
-        let list = sp.shop
         let cx = x + w * 0.5
         // Each mark where its part is, and its label out in a column on that side, in the order the marks come down,
         // none on top of another.
         let lh: Float = 22
-        var marks: [(f: (feature: Mech.Features, price: Int, name: String, note: String), at: float2, label: String, lw: Float, left: Bool, ly: Float)] = []
+        var marks: [(f: Mech.Track, at: float2, label: String, lw: Float, left: Bool, ly: Float)] = []
         for f in list {
             let uv = presenter.mechShowcasePoint(m.kind, turn: BuyCenter.mechTurn, mechPartPoint(f.feature, kind: m.kind))
             let at = float2(ix + uv.x * iw, iy + uv.y * ih)
             let short = f.name.split(separator: " ").dropFirst().joined(separator: " ")
-            let label = m.features.contains(f.feature) ? "\(short)  FITTED" : "\(short)  $\(f.price)"
+            let label = game.markOffer(m, f).map { $0.mark == 1 ? "\(short)  $\($0.price)" : "\(short) \(Mech.markNames[$0.mark])  $\($0.price)" } ?? "\(short)  MK III"
             marks.append((f, at, label, ui.measure(label, size: 13) + 16, at.x < cx, at.y - lh * 0.5))
         }
         for left in [true, false] {
@@ -609,7 +647,7 @@ final class BuyCenter {
         }
         for mk in marks {
             let f = mk.f, at = mk.at, lw = mk.lw, ly = mk.ly
-            let fitted = m.features.contains(f.feature)
+            let fitted = game.markOffer(m, f) == nil
             let lx = mk.left ? x + 10 : x + w - 10 - lw
             let hl = hit(lx, ly, lw, lh, name: "mech label \(f.feature.rawValue)")
             let hm = hit(at.x - 16, at.y - 16, 32, 32, name: "mech part \(f.feature.rawValue)")
@@ -628,48 +666,68 @@ final class BuyCenter {
 
         // Its armour as it is.
         var ty = y + 24 + areaH
-        ui.text("YOUR \(sp.name)", x + 20, ty, size: 24)
+        ui.text(garage ? "COMING BACK IN: \(sp.name)" : "YOUR \(sp.name)", x + 20, ty, size: 24)
+        if m.tide { ui.text("ON THE TIDE: +1 MARK", x + w - 20, ty + 8, size: 14, color: HUD.tideBlue, align: .right) }
         ty += 34
         ui.text("ARMOR", x + 20, ty, size: 13, color: float4(1, 1, 1, 0.6))
         let bx = x + 150, bw = w - 150 - 120
         ui.rect(bx, ty + 5, bw, 7, float4(1, 1, 1, 0.1))
-        ui.rect(bx, ty + 5, bw * saturate(m.health / sp.maxHealth), 7, float4(0.95, 0.68, 0.25, 0.95))
+        ui.rect(bx, ty + 5, bw * saturate(m.health / Swift.max(sp.maxHealth, m.maxHealth)), 7, float4(0.95, 0.68, 0.25, 0.95))
         ui.text("\(Int(m.health.rounded())) / \(Int(m.maxHealth))", x + w - 20, ty, size: 13, color: float4(1, 1, 1, 0.85), align: .right)
         ty += 28
         ui.text("UPGRADES  -  CLICK ONE ON THE MECH OR HERE", x + 20, ty, size: 12, color: float4(1, 1, 1, 0.5))
         ty += 20
 
-        // The list: each upgrade, what it does, and its price or that it is fitted.
+        // The list: each upgrade, how far it has gone (a pip a mark; one more on the tide), what its next mark does and
+        // what that costs.
         for f in list {
-            let fitted = m.features.contains(f.feature)
+            let offer = game.markOffer(m, f)
+            let fitted = offer == nil
             let hr = hit(x + 12, ty, w - 24, rowH - 4, name: "mech row \(f.feature.rawValue)")
             let on = hr.hover || hr.focused || hot == f.feature
             if hr.hover || hr.focused { hot = f.feature }
             if hr.chosen { chosen = f.feature }
-            let canAfford = p.money >= f.price
+            let price = offer?.price ?? 0
+            let canAfford = p.money >= price
             ui.rect(x + 12, ty, w - 24, rowH - 4, fitted ? float4(0.35, 0.8, 0.4, 0.12) : float4(1, 1, 1, on ? 0.15 : 0.05))
             ui.rect(x + 12, ty, 3, rowH - 4, fitted ? float4(0.5, 1, 0.55, 0.9) : canAfford ? gold : float4(1, 1, 1, 0.25))
             if hr.focused { ui.frame(x + 10, ty - 2, w - 20, rowH, 2.5, float4(1, 1, 1, 0.95)) }
             ui.text(f.name, x + 24, ty + 4, size: 15, color: float4(1, 1, 1, fitted ? 0.8 : 1))
-            let note = wrap(f.note, width: w - 150, size: 12).first ?? ""
-            ui.text(note, x + 24, ty + 21, size: 12, color: float4(1, 1, 1, 0.6))
+            let bought = m.features.contains(f.feature) ? m.marks.of(f.feature) : 0
+            let px = x + 34 + ui.measure(f.name, size: 15)
+            for k in 1...(m.tide ? Mech.tideMark : Mech.topMark) {
+                let lit = k <= bought, lent = !lit && k <= m.mark(f.feature)
+                ui.rect(px + Float(k - 1) * 13, ty + 8, 10, 7, lit ? float4(0.6, 1, 0.6, 0.95) : lent ? HUD.tideBlue : float4(1, 1, 1, 0.16))
+            }
+            let says = offer.map { $0.mark == 1 ? $0.note : "\(Mech.markNames[$0.mark]): \($0.note)" }
+                ?? (m.tide ? "\(Mech.markNames[Mech.tideMark]) on the tide: \(f.tideNote)" : f.steps[Mech.topMark - 1].note)
+            for (i, line) in wrap(says, width: w - 130, size: 12).prefix(noteLines).enumerated() {
+                ui.text(line, x + 24, ty + 21 + Float(i) * 14, size: 12, color: float4(1, 1, 1, 0.6))
+            }
             if fitted {
-                ui.text("FITTED", x + w - 24, ty + 12, size: 15, color: float4(0.6, 1, 0.6, 0.95), align: .right)
+                ui.text("MK III", x + w - 24, ty + 12, size: 15, color: float4(0.6, 1, 0.6, 0.95), align: .right)
             } else {
-                ui.text("$\(f.price)", x + w - 24, ty + 10, size: 18, color: canAfford ? money : float4(1, 0.45, 0.4, 0.9), align: .right)
+                ui.text("$\(price)", x + w - 24, ty + 10, size: 18, color: canAfford ? money : float4(1, 0.45, 0.4, 0.9), align: .right)
             }
             ty += rowH
         }
         mechHot = hot
-        if let f = chosen, !m.features.contains(f) {
+        if let f = chosen, let t = list.first(where: { $0.feature == f }), let offer = game.markOffer(m, t) {
             let code = RoyaleShopItem.item(for: f, kind: m.kind).rawValue
-            let price = sp.shop.first { $0.feature == f }?.price ?? 0
-            if p.money < price {
+            let price = offer.price
+            // On a client the mark shown is the host's: a second click before its answer would buy the one after.
+            let asked = game.role == .client && state.askedCode == code && state.askedMark == offer.mark && state.time - state.askedAt < 1.5
+            if asked {
+                // Asked for already.
+            } else if p.money < price {
                 refuse("Not enough money.")
             } else if !m.landed {
                 refuse("Not till it has landed.")
             } else if game.buy(code) {
                 state.confirmCode = nil
+                state.askedCode = code
+                state.askedMark = offer.mark
+                state.askedAt = state.time
             }
         }
 
@@ -826,9 +884,9 @@ final class BuyCenter {
             case .suitCharge: return .icon(.battery)
             case .mobileStation, .plantStation: return BuyStation.drawn ? .model("buy_station") : .icon(.station)
             case .anvil, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch: return .mech(.anvil)
-            case .sylvara: return .mech(.sylvara)
-            case .cleric, .clericBubble: return .mech(.cleric)
-            case .phasm, .phasmCloak, .phasmCluster: return .mech(.phasm)
+            case .sylvara, .sylvaraRifle, .sylvaraWings, .sylvaraArmor: return .mech(.sylvara)
+            case .cleric, .clericBubble, .clericSpear, .clericArmor: return .mech(.cleric)
+            case .phasm, .phasmCloak, .phasmCluster, .phasmPistol, .phasmBlink, .phasmArmor: return .mech(.phasm)
             case .mech, .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword: return .mech(.standard)
             }
         }
@@ -901,7 +959,7 @@ final class BuyCenter {
                         BuyStat(name: "GUN", value: 1, text: item == .anvil ? "plasma fists" : "rotary cannon")]
             case .sylvara:
                 let sp = Mech.Spec.sylvara
-                return [BuyStat(name: "ARMOR", value: sp.maxHealth / Mech.mostArmor, text: "\(Int(sp.maxHealth)), no more to buy"),
+                return [BuyStat(name: "ARMOR", value: sp.maxHealth / Mech.mostArmor, text: "\(Int(sp.maxHealth))"),
                         BuyStat(name: "SPEED", value: sp.runSpeed / 20, text: String(format: "%.0f / %.0f m/s", sp.walkSpeed, sp.runSpeed)),
                         BuyStat(name: "FLIGHT", value: Mech.flightTime / 10, text: String(format: "%.0f s, then it drops", Mech.flightTime)),
                         BuyStat(name: "GUN", value: 1, text: "charged sniper: 2 s, 5-yard blast")]
@@ -918,7 +976,7 @@ final class BuyCenter {
                         BuyStat(name: "HOLDS", value: 1, text: "\(Int(Mech.bubbleHealth).formatted()) of what's fired in")]
             case .phasm:
                 let sp = Mech.Spec.phasm
-                return [BuyStat(name: "ARMOR", value: sp.maxHealth / Mech.mostArmor, text: "\(Int(sp.maxHealth)), no more to buy"),
+                return [BuyStat(name: "ARMOR", value: sp.maxHealth / Mech.mostArmor, text: "\(Int(sp.maxHealth))"),
                         BuyStat(name: "SPEED", value: sp.runSpeed / 20, text: String(format: "%.0f / %.0f m/s, the fastest", sp.walkSpeed, sp.runSpeed)),
                         BuyStat(name: "GUN", value: 1, text: "six-shot revolver, fires like a shotgun"),
                         BuyStat(name: "AFTER", value: 0.5, text: "cloak $2,000, cluster grenades $5,000")]

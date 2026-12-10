@@ -596,13 +596,13 @@ extension Game {
         let up = cross(side, d)
         var hit: (t: Float, n: float3)?
         for off in [float3.zero, side, -side, up, -up] {
-            if let h = phasmCast(c + off * 0.9, d, Mech.blinkReach), h.t < (hit?.t ?? .greatestFiniteMagnitude) { hit = h }
+            if let h = phasmCast(c + off * 0.9, d, m.blinkReach), h.t < (hit?.t ?? .greatestFiniteMagnitude) { hit = h }
         }
         // Its full reach with nothing in the way; else up to its own breadth short of what is.
-        let reach = hit.map { Swift.max(0, $0.t - m.spec.radius) } ?? Mech.blinkReach
+        let reach = hit.map { Swift.max(0, $0.t - m.spec.radius) } ?? m.blinkReach
         var to: float3
         let from = m.pos
-        if let h = hit, crouch, let on = phasmCast(c, d, Mech.blinkReach), phasmRoom(c + d * on.t, on.n) {
+        if let h = hit, crouch, let on = phasmCast(c, d, m.blinkReach), phasmRoom(c + d * on.t, on.n) {
             // Onto what stopped it.
             to = c + d * on.t
             m.phasm.normal = on.n
@@ -637,7 +637,7 @@ extension Game {
         m.phasm.blinkFrom = from
         m.phasm.blinkTo = to
         m.phasm.blinkT = Mech.blinkTime
-        m.phasm.blinkCool = Mech.blinkCooldown
+        m.phasm.blinkCool = m.blinkRest
         m.phasm.riftT = Mech.blinkTime + Mech.riftLinger
         m.phasm.busy = true
         m.phasm.stillT = 0
@@ -657,7 +657,7 @@ extension Game {
             m.phasm.stillT += dt
         }
         m.phasm.busy = false
-        let hidden = m.phasm.stillT >= Mech.phasmStill && m.features.contains(.cloak)
+        let hidden = m.phasm.stillT >= m.cloakStill && m.has(.cloak)
         let was = m.phasm.cloak
         m.phasm.cloak = hidden ? Swift.min(1, was + dt / Mech.phasmFadeOut) : Swift.max(0, was - dt / Mech.phasmFadeIn)
         if was == 0 && m.phasm.cloak > 0 { onSound?(.phasmCloak(m.pos + float3(0, 4, 0), on: true)) }
@@ -708,9 +708,9 @@ extension Game {
             m.phasm.reloadT = Swift.max(0, m.phasm.reloadT - dt)
             if m.phasm.reloadT == 0 && role != .client { m.phasm.ammo = Mech.pistolShots }
         }
-        if m.phasm.clusters < Mech.clusterCarry {
+        if m.phasm.clusters < m.clusterCarry {
             m.phasm.clusterT += dt
-            if m.phasm.clusterT >= Mech.clusterEvery {
+            if m.phasm.clusterT >= m.clusterEvery {
                 m.phasm.clusterT = 0
                 if role != .client { m.phasm.clusters += 1 }
             }
@@ -734,7 +734,7 @@ extension Game {
         if cmd.fire && free && m.phasm.reloadT <= 0 && m.phasm.fireCool <= 0 {
             if m.phasm.ammo > 0 {
                 // Out of the cloak: a sneak attack (the next shot isn't, the cloak gone and the stillness with it).
-                let sneak = m.cloaked && m.phasm.stillT >= Mech.phasmStill
+                let sneak = m.cloaked && m.phasm.stillT >= m.cloakStill
                 m.phasm.ammo -= 1
                 m.phasm.fireCool = Mech.pistolInterval
                 m.phasm.kick = 1
@@ -749,7 +749,7 @@ extension Game {
         }
         m.firing = cmd.fire && free
         // A cluster grenade: wound up over half a second, then thrown from the lower left hand.
-        if cmd.grenade && free && m.features.contains(.cluster) && m.phasm.clusters > 0 && m.phasm.throwT <= 0 && m.phasm.throwCool <= 0 {
+        if cmd.grenade && free && m.has(.cluster) && m.phasm.clusters > 0 && m.phasm.throwT <= 0 && m.phasm.throwCool <= 0 {
             m.phasm.throwT = Mech.clusterWindup
             phasmReveal(m)
             if s === player { onSound?(.grenadePin) }
@@ -802,7 +802,7 @@ extension Game {
     }
 
     private func phasmStartReload(_ s: Soldier, _ m: Mech) {
-        m.phasm.reloadT = Mech.pistolReload
+        m.phasm.reloadT = m.pistolReload
         onSound?(.reload(own: s === player))
     }
 
@@ -811,11 +811,10 @@ extension Game {
         // A shotgun's load from a revolver: each pellet its own way, doing less the further it goes; one that strikes
         // someone on foot up close kills them (`hurtByMech`'s `lethal`); none gets into an enemy cleric's bubble. Out of
         // the cloak, four times it all.
-        let pellet = Mech.pistolVsMech / Float(Mech.pellets) * (sneak ? Mech.sneakAttack : 1)
+        let pellet = Mech.pistolVsMech / Float(Mech.pellets) * (sneak ? m.sneakTimes : 1) * m.power(.cannon)
         for _ in 0..<Mech.pellets {
             traceMechShot(s, m, from: muzzle, dir: phasmShotDir(m, from: muzzle), soldierDamage: pellet, mechDamage: pellet, weapon: Mech.pistolName,
-                          maxT: Mech.pistolRange, head: 1, shotKind: .fifty, falloff: Mech.pelletFalloff, lethalWithin: Mech.pelletNear,
-                          stopAtBubbles: true)
+                          maxT: Mech.pistolRange, head: 1, shotKind: .fifty, falloff: Mech.pelletFalloff, lethalWithin: Mech.pelletNear)
         }
         onSound?(.shot(.fifty, muzzle, own: s === player))
         noiseEvents.append((muzzle, s.team, 0))

@@ -119,11 +119,13 @@ extension Game {
             x.kind = m.kind.rawValue
             // SYLVARA's charge and fuel go where the ANVIL's vent and heat do.
             x.vent = UInt8(clamping: Int(((m.isSylvara ? m.chargeT : m.venting) * 50).rounded(.up)))
-            x.dashes = UInt8(clamping: Int(m.dashes * 100))
+            x.dashes = UInt8(clamping: Int(m.dashes * 50))
             x.heat = UInt8(clamping: Int((m.isSylvara ? m.fuel : m.heat) * 255))
             x.embark = UInt8(clamping: Int(m.embarkT * 255))
             x.rocketCool = UInt8(clamping: Int(m.rocketCool * 20))
             x.features = m.features.rawValue
+            x.marks = m.marks.raw
+            x.tide = m.tide
             x.swing = UInt8(clamping: Int(m.swingT / Mech.swingTime * 255))
             x.dashT = UInt8(clamping: Int((m.dashT * 200).rounded(.up)))
             x.dashDir = UInt8(truncatingIfNeeded: Int((atan2(m.dashDir.y, m.dashDir.x) / (2 * .pi) * 256).rounded()))
@@ -202,7 +204,7 @@ extension Game {
                 let strideWas = m.stride
                 if abs(n.stride - m.stride) > 1.5 { m.stride = n.stride } else { m.stride += (n.stride - m.stride) * 0.3 }
                 carryFeet(m, strideFrom: strideWas)
-                m.dashes = Float(n.dashes) / 100
+                m.dashes = Float(n.dashes) / 50
                 m.embarkT = Float(n.embark) / 255
                 // A dash plays on here as the host's does (its lean and glide, `Mech.surge`).
                 let dash = Float(n.dashT) / 200
@@ -239,7 +241,7 @@ extension Game {
                 if n.vent == 0 {
                     m.chargeT = 0
                 } else if m.chargeT == 0 || abs(m.chargeT - charge) > 0.15 {
-                    if m.chargeT == 0 && charge < Mech.chargeTime * 0.5 { clientSylvaraCharge(m, you: player?.id ?? -1) }
+                    if m.chargeT == 0 && charge < m.chargeTime * 0.5 { clientSylvaraCharge(m, you: player?.id ?? -1) }
                     m.chargeT = charge
                 }
             } else {
@@ -250,6 +252,8 @@ extension Game {
             let cool = Float(n.rocketCool) / 20
             if cool == 0 || abs(cool - m.rocketCool) > 0.1 { m.rocketCool = cool }
             m.features = Mech.Features(rawValue: n.features)
+            m.marks.raw = n.marks
+            m.tide = n.tide
             if m.isCleric, let c = n.cleric { takeClericNet(m, c, own: own) }
             // A stroke plays on here from where the host has it.
             let swing = Float(n.swing) / 255 * Mech.swingTime
@@ -266,7 +270,7 @@ extension Game {
         m.vel = n.vel
         m.legYaw = n.legYaw
         m.stride = n.stride
-        m.dashes = Float(n.dashes) / 100
+        m.dashes = Float(n.dashes) / 50
         m.embarkT = Float(n.embark) / 255
         m.dashT = Float(n.dashT) / 200
         let turn = Float(n.dashDir) / 256 * 2 * .pi
@@ -335,7 +339,7 @@ extension Game {
                 anvilEffects(m, dt: dt)
             }
             if m.isSylvara {
-                if m.chargeT > 0 { m.chargeT = Swift.min(m.chargeT + dt, Mech.chargeTime - 0.001) }
+                if m.chargeT > 0 { m.chargeT = Swift.min(m.chargeT + dt, m.chargeTime - 0.001) }
                 if m.rollT > 0 && !own { m.rollT = m.rollT + dt < Mech.rollTime ? m.rollT + dt : 0 }
                 sylvaraEffects(m, dt: dt)
             }

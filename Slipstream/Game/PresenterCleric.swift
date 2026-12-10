@@ -114,7 +114,7 @@ extension Presenter {
         func hue(_ c: float4) -> float4 { float4(hue(float3(c.x, c.y, c.z)), c.w) }
         let c = m.shownPos
         let R = Mech.bubbleRadius * (0.35 + 0.65 * out)
-        let hp = m.bubbleT > 0 ? saturate(m.bubbleHP / Mech.bubbleHealth) : 1
+        let hp = m.bubbleT > 0 ? saturate(m.bubbleHP / m.bubbleHold) : 1
         let worn = (0.45 + 0.55 * hp) * (hp < 0.25 ? 0.55 + 0.45 * abs(sin(f.time * 23)) : 1)
         let fade = out * (m.bubbleT > 0 ? Swift.min(1, m.bubbleT / 0.6) : 0.6) * worn
         let shimmer = 0.85 + 0.15 * sin(f.time * 3)
@@ -146,6 +146,52 @@ extension Presenter {
             let r = 0.1 + (h * 0.37).truncatingRemainder(dividingBy: 1.35)
             let tw = 0.5 + 0.5 * sin(f.time * (1.5 + Float(j % 7) * 0.4) + h)
             addFlash(to: &f.particles, at: at(a, r), size: 0.35, right: right, up: up, color: hue(float4(0.6, 1.4, 3.5, 0)) * fade * tw)
+        }
+        // Where something has struck it, as a hex wall struck (`addHexWalls`): a ring of light spreading over it from the
+        // spot, its honeycomb lit round there for a moment, and a flash.
+        for ping in m.bubblePings {
+            let age = game.time - ping.born
+            guard age >= 0, age < Mech.bubblePingTime else { continue }
+            let n = ping.dir
+            let t1 = normalize(cross(abs(n.y) < 0.95 ? float3(0, 1, 0) : float3(1, 0, 0), n)), t2 = cross(n, t1)
+            /// So many metres over it from the spot, round at `a`; a little proud of it.
+            func on(_ a: Float, _ reach: Float) -> float3 {
+                let th = reach / R
+                return c + (n * cos(th) + (t1 * cos(a) + t2 * sin(a)) * sin(th)) * (R + 0.05)
+            }
+            let left = 1 - age / Mech.bubblePingTime
+            let k = left * left
+            let ring = hue(float3(0.55, 1.5, 3)) * k
+            let radius = 0.6 + age * Mech.bubblePingSpeed
+            let inner = Swift.max(0, radius - 0.8)
+            let sides = 40
+            for j in 0..<sides {
+                let a0 = Float(j) / Float(sides) * 2 * .pi, a1 = Float(j + 1) / Float(sides) * 2 * .pi
+                func pv(_ q: float3, _ b: Float) -> ParticleVertex {
+                    ParticleVertex(px: q.x, py: q.y, pz: q.z, u: 0.5, v: 0.5, mode: 3, r: ring.x * b, g: ring.y * b, b: ring.z * b, a: 0)
+                }
+                let v0 = pv(on(a0, inner), 0.25), v1 = pv(on(a0, radius), 1), v2 = pv(on(a1, radius), 1), v3 = pv(on(a1, inner), 0.25)
+                f.particles.append(contentsOf: [v0, v1, v2, v0, v2, v3])
+            }
+            // The honeycomb, laid on in metres from the spot, out to the ring and fading toward it.
+            let comb = hue(float3(0.3, 0.9, 1.9)) * (left * k)
+            let reach = Swift.min(radius, 8.5)
+            let sectors = 20, bands = 4
+            func cv(_ j: Int, _ b: Int) -> ParticleVertex {
+                let a = Float(j) / Float(sectors) * 2 * .pi, s = reach * Float(b) / Float(bands)
+                let q = on(a, s), lit = 1 - Float(b) / Float(bands)
+                return ParticleVertex(px: q.x, py: q.y, pz: q.z, u: s * cos(a), v: s * sin(a), mode: 4, r: comb.x * lit, g: comb.y * lit, b: comb.z * lit, a: 0)
+            }
+            for j in 0..<sectors {
+                for b in 0..<bands {
+                    let v0 = cv(j, b), v1 = cv(j, b + 1), v2 = cv(j + 1, b + 1), v3 = cv(j + 1, b)
+                    f.particles.append(contentsOf: [v0, v1, v2, v0, v2, v3])
+                }
+            }
+            if age < 0.15 {
+                addFlash(to: &f.particles, at: c + n * (R + 0.1), size: 2.2, right: right, up: up, color: hue(float4(1.2, 2.8, 6, 0)) * (1 - age / 0.15))
+                f.lights.append(DynamicLight(position: c + n * (R + 0.6), radius: 12, color: hue(float3(0.9, 2.4, 5))))
+            }
         }
         // Each second's pulse: a ring of light out over the ground from its feet to the edge.
         if m.bubbleT > 0 {

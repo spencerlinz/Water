@@ -49,6 +49,9 @@ enum RoyaleShopItem: Int, CaseIterable {
         case .clericBubble: return .bubble
         case .phasmCloak: return .cloak
         case .phasmCluster: return .cluster
+        case .sylvaraRifle, .clericSpear, .phasmPistol: return .cannon
+        case .sylvaraWings, .phasmBlink: return .boost
+        case .sylvaraArmor, .clericArmor, .phasmArmor: return .armor
         default: return nil
         }
     }
@@ -56,9 +59,9 @@ enum RoyaleShopItem: Int, CaseIterable {
         switch self {
         case .mech, .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword: return .standard
         case .anvil, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch: return .anvil
-        case .sylvara: return .sylvara
-        case .cleric, .clericBubble: return .cleric
-        case .phasm, .phasmCloak, .phasmCluster: return .phasm
+        case .sylvara, .sylvaraRifle, .sylvaraWings, .sylvaraArmor: return .sylvara
+        case .cleric, .clericBubble, .clericSpear, .clericArmor: return .cleric
+        case .phasm, .phasmCloak, .phasmCluster, .phasmPistol, .phasmBlink, .phasmArmor: return .phasm
         default: return nil
         }
     }
@@ -67,6 +70,18 @@ enum RoyaleShopItem: Int, CaseIterable {
         if f == .bubble { return .clericBubble }
         if f == .cloak { return .phasmCloak }
         if f == .cluster { return .phasmCluster }
+        // What a kind comes with, sold only as its marks (`MechMarks.swift`).
+        switch (kind, f) {
+        case (.sylvara, .cannon): return .sylvaraRifle
+        case (.sylvara, .boost): return .sylvaraWings
+        case (.sylvara, .armor): return .sylvaraArmor
+        case (.cleric, .cannon): return .clericSpear
+        case (.cleric, .armor): return .clericArmor
+        case (.phasm, .cannon): return .phasmPistol
+        case (.phasm, .boost): return .phasmBlink
+        case (.phasm, .armor): return .phasmArmor
+        default: break
+        }
         if kind == .anvil {
             return [Mech.Features.armor: RoyaleShopItem.anvilArmor, .cannon: .anvilPlasma, .rockets: .anvilRockets, .boost: .anvilBoost, .sword: .anvilPunch][f]!
         }
@@ -94,6 +109,8 @@ enum RoyaleShopItem: Int, CaseIterable {
     case cleric = 72, clericBubble = 73
     /// PHASM (`MechPhasm.swift`): its cloak and its cluster grenades bought after.
     case phasm = 74, phasmCloak = 75, phasmCluster = 76
+    /// The marks of what a kind comes with (`MechMarks.swift`).
+    case sylvaraRifle = 77, sylvaraWings, sylvaraArmor, clericSpear, clericArmor, phasmPistol, phasmBlink, phasmArmor
     /// A flashbang, one to a space in the inventory (`Inventory.swift`).
     case flash = 58
 
@@ -239,7 +256,10 @@ extension Game {
 
     func royaleCanBuy(_ s: Soldier) -> Bool {
         // From landing (the match is still in its dropship phase until the ship leaves) to the end.
-        guard let r = royale, r.phase != .ended, s.alive, !s.kit.downed, !s.kit.aboard else { return false }
+        guard let r = royale, r.phase != .ended else { return false }
+        // Mech Killstreak: out, from anywhere, for the mech they'll come back in (`killstreakGarage`).
+        if killstreakGarage(s) != nil { return true }
+        guard s.alive, !s.kit.downed, !s.kit.aboard else { return false }
         return buyStation(near: s) != nil
     }
 
@@ -305,11 +325,7 @@ extension Game {
         if royaleRules.mechs {
             // A mech of their own standing: its features, those not bought yet first (only its own kind's).
             // (The buy center shows these on the mech itself, `BuyCenter.drawMechDetail`.)
-            if let m = upgradeMech(s) {
-                for f in m.spec.shop where !m.features.contains(f.feature) {
-                    add(RoyaleShopItem.item(for: f.feature, kind: m.kind), f.name, f.price, f.note, m.landed)
-                }
-            }
+            if let m = upgradeMech(s) { rows += markRows(m) }
             // The mech they pilot, else their own: its armour charged back for what it has lost.
             if let m = batteryMech(s) {
                 let lost = 1 - m.health / m.maxHealth
@@ -332,7 +348,7 @@ extension Game {
             add(.anvil, Mech.Spec.anvil.name, Mech.Spec.anvil.price,
                 again + "Heavy and slow, its plasma fists fitted: armor to spare. Half armor; rockets and the rest after.", canBuyMech(s))
             add(.sylvara, Mech.Spec.sylvara.name, Mech.Spec.sylvara.price,
-                again + "Flies, then drops. A sniper that charges 2 s behind a laser: a 5-yard blast. Fragile; bought whole, no upgrades.",
+                again + "Flies, then drops. A sniper that charges 2 s behind a laser: a 5-yard blast. Fragile; bought whole, with marks to upgrade.",
                 canBuyMech(s))
             add(.cleric, Mech.Spec.cleric.name, Mech.Spec.cleric.price,
                 again + "LEGENDARY. The squad's tank and healer: 20,000 armor, the slowest of all. A spear it throws through buildings and calls back, a shield from its feet to its head. Bubble after.",
@@ -365,15 +381,29 @@ extension Game {
         return rows
     }
 
-    /// Mech Killstreak's shop: the upgrades for the mech they pilot not bought yet, and its battery.
+    /// Each line of upgrades a mech has with a mark still to buy: the next mark of it (`MechMarks.swift`).
+    private func markRows(_ m: Mech, note extra: String = "") -> [RoyaleShopRow] {
+        Mech.tracks(m.kind).compactMap { t in
+            guard let o = markOffer(m, t) else { return nil }
+            let item = RoyaleShopItem.item(for: t.feature, kind: m.kind)
+            return RoyaleShopRow(item: item, name: o.mark > 1 ? "\(t.name) \(Mech.markNames[o.mark])" : t.name, price: o.price,
+                                 note: o.note + extra, available: m.landed, code: item.rawValue)
+        }
+    }
+
+    /// Mech Killstreak's shop: squadmates to buy back, the next marks of the upgrades for the mech they pilot, and its
+    /// battery. Out, the upgrades of the mech they'll come back in (`killstreakGarage`), from anywhere.
     private func killstreakShop(for s: Soldier) -> [RoyaleShopRow] {
         var rows: [RoyaleShopRow] = []
+        let again = " Yours again each time you come back in it."
+        if let m = killstreakGarage(s) { return markRows(m, note: again) }
         guard let m = mech(piloting: s) else { return rows }
-        for f in m.spec.shop where !m.features.contains(f.feature) {
-            let item = RoyaleShopItem.item(for: f.feature, kind: m.kind)
-            rows.append(RoyaleShopRow(item: item, name: f.name, price: f.price, note: f.note + " Yours again each time you come back in it.",
-                                      available: m.landed, code: item.rawValue))
+        for (mate, code) in buyBackChoices(for: s) {
+            rows.append(RoyaleShopRow(item: .buyBack, name: "BUY BACK \(mate.name.uppercased())", price: Killstreak.buyBackPrice,
+                                      note: "Back in by this station now, in a \(royale?.killstreak?.pick(of: mate, isPlayer: mate === player).spec.name ?? "mech"), with their upgrades.",
+                                      available: m.landed, code: code))
         }
+        rows += markRows(m, note: again)
         let lost = 1 - m.health / m.maxHealth
         rows.append(RoyaleShopRow(item: .mechBattery, name: "MECH BATTERY", price: mechBatteryPrice(m),
                                   note: lost > 0.001 ? "Its armor full again: \(Int(m.health.rounded())) of \(Int(m.maxHealth)) now. You pay for what it has lost."
@@ -438,18 +468,23 @@ extension Game {
             m.sight = .sniper
             fitMods(s, slot: 0, m)
         case .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch,
-             .clericBubble, .phasmCloak, .phasmCluster:
-            guard let f = row.item.mechFeature, let m = upgradeMech(s), m.kind == row.item.mechKind, !m.features.contains(f) else { return false }
-            m.features.insert(f)
-            // The other half of its armour goes on whole.
-            if f == .armor { m.health += m.spec.maxHealth - m.spec.baseHealth }
+             .clericBubble, .phasmCloak, .phasmCluster, .sylvaraRifle, .sylvaraWings, .sylvaraArmor, .clericSpear, .clericArmor,
+             .phasmPistol, .phasmBlink, .phasmArmor:
+            // The next mark of it (`MechMarks.swift`).
+            guard let f = row.item.mechFeature, let m = killstreakGarage(s) ?? upgradeMech(s), m.kind == row.item.mechKind, nextMark(m, f) != nil else { return false }
+            fitNextMark(m, f)
             // Mech Killstreak: they come back with it, in this kind (`MechKillstreak.swift`).
             noteKillstreakUpgrade(s, m)
         case .buyBack:
             let members = squadMembers(s.squad)
             let i = code - Royale.buyBackCode
             guard i >= 0, i < members.count, let st = buyStation(near: s) else { return false }
-            buyBack(members[i], over: st, by: s)
+            if let k = royale?.killstreak {
+                // Mech Killstreak: back in by the station in their mech, the streak going on.
+                guard !members[i].alive, deployMech(members[i], near: st.pos, k) != nil else { return false }
+            } else {
+                buyBack(members[i], over: st, by: s)
+            }
         case .ammo:
             guard let g = s.ammoGun, !g.ownRounds else { return false }
             let a = AmmoType.of(g)

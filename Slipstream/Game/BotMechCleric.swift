@@ -62,7 +62,7 @@ extension BotBrain {
     /// Whether to put the bubble up now: bought and ready, and an enemy is in it, or a squadmate in it is hurt, or it is
     /// itself badly hurt in a fight.
     func clericWantsBubble(_ g: Game, _ m: Mech, foe: Soldier?) -> Bool {
-        guard m.features.contains(.bubble), m.bubbleT <= 0, m.bubbleCool <= 0 else { return false }
+        guard m.has(.bubble), m.bubbleT <= 0, m.bubbleCool <= 0 else { return false }
         let r = Mech.bubbleRadius * 0.85
         for v in g.soldiers where v.alive && v !== me && length(v.pos - m.pos) < r {
             let theirMech = g.mech(piloting: v)

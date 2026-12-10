@@ -371,6 +371,7 @@ enum PhasmVideo {
         cleric.dropT = 0
         cleric.pos.y = game.mechGround(cleric.pos + float3(0, 3, 0))
         cleric.bubbleT = Mech.bubbleTime - Mech.bubbleForm - 0.2
+        cleric.bubbleHP = Mech.bubbleHealth
         game.mechs.append(cleric)
         (m.phasm.ammo, m.phasm.reloadT, m.phasm.fireCool) = (Mech.pistolShots, 0, 0)
         var stopped: [Float] = []

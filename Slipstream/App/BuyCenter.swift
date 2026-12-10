@@ -913,8 +913,9 @@ final class BuyCenter {
                         BuyStat(name: "SHIELD", value: Mech.shieldBlock, text: "feet to head: 90% blocked")]
             case .clericBubble:
                 return [BuyStat(name: "BUBBLE", value: 1, text: String(format: "%.0f s, %.0f m across", Mech.bubbleTime, Mech.bubbleRadius * 2)),
-                        BuyStat(name: "HEALS", value: Mech.bubbleHeal / 250, text: "\(Int(Mech.bubbleHeal)) a second, your squad"),
-                        BuyStat(name: "HURTS", value: Mech.bubbleHurt / 250, text: "\(Int(Mech.bubbleHurt)) a second, enemies in it")]
+                        BuyStat(name: "HEALS", value: Mech.bubbleHeal / 250, text: "\(Int(Mech.bubbleHeal)) a second, you and your squad"),
+                        BuyStat(name: "HURTS", value: Mech.bubbleHurt / 250, text: "\(Int(Mech.bubbleHurt)) a second, enemies in it"),
+                        BuyStat(name: "HOLDS", value: 1, text: "\(Int(Mech.bubbleHealth).formatted()) of what's fired in")]
             case .phasm:
                 let sp = Mech.Spec.phasm
                 return [BuyStat(name: "ARMOR", value: sp.maxHealth / Mech.mostArmor, text: "\(Int(sp.maxHealth)), no more to buy"),

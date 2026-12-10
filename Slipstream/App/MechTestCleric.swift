@@ -39,6 +39,7 @@ extension MechTest {
             var c = ClericNet()
             c.flags = 1; c.guardK = 200; c.phase = ClericSpear.Phase.stuck.rawValue; c.spearAt = float3(10, 2, -300)
             c.spearYaw = 12000; c.spearPitch = -900; c.throwT = 30; c.jabT = 0; c.catchT = 255; c.spearCool = 40; c.bubbleT = 150; c.bubbleCool = 0
+            c.bubbleHP = 7400
             n.cleric = c
             n.features = Mech.Features([.armor, .cannon, .sword, .bubble]).rawValue
             var w = ByteWriter(kind: .snapshot)
@@ -442,8 +443,10 @@ extension MechTest {
         revive(outside)
         outside.brain = nil
         put(outside, m.pos - ahead * (Mech.bubbleRadius + 12))
+        m.health = 12000
         game.update(dt: dt, playerCmd: g0)
         let up = m.bubbleT > 0 && !m.shieldWhole
+        check("it goes up holding 10,000", m.bubbleHP == Mech.bubbleHealth, String(format: "%.0f", m.bubbleHP))
         step(5.05, cmd: UserCmd(yaw: m.yaw, pitch: 0))
         check("the grenade key puts it up: its shield breaks into its twelve pieces round it", up && Mech.shards == 12, "")
         check("each second, every enemy in it takes 200", abs(10000 - foeMech.health - 5 * Mech.bubbleHurt) < 1 && (!inside.alive || inside.kit.downed),
@@ -452,15 +455,24 @@ extension MechTest {
         check("and every squadmate in it is healed 200: mechs, those on foot, and a suit's battery 2%",
               abs(friend.health - 2000 - 5 * Mech.bubbleHeal) < 1 && mate.health == 100 && abs(suited.suitGuns.battery - 0.6) < 0.03,
               String(format: "mech %.0f, on foot %.0f, battery %.2f", friend.health, mate.health, suited.suitGuns.battery))
-        // Fired at from outside it, those in it take a tenth.
-        let shelterOut = game.bubbleShelter(squad: me.squad, at: mate.chest, from: outside, or: outside.pos)
-        let shelterIn = game.bubbleShelter(squad: me.squad, at: mate.chest, from: inside, or: inside.pos)
-        let fb = friend.health
-        game.damageMech(friend, 1000, by: outside, at: friend.pos + float3(0, friend.spec.hipHeight, 0), from: outside.eye)
-        check("fired at from outside it, those in it take a tenth; from inside it, all", abs(shelterOut - 0.1) < 1e-4 && shelterIn == 1
-              && abs(fb - friend.health - 100) < 0.5, String(format: "%.2f, %.2f; mech %.0f", shelterOut, shelterIn, fb - friend.health))
+        check("and itself: GABRIEL heals 200 a second in its own bubble", abs(m.health - 12000 - 5 * Mech.bubbleHeal) < 1,
+              String(format: "%.0f, from 12,000", m.health))
+        // Fired at from outside it, the bubble takes it all, and those in it nothing; from inside it, all of it reaches them.
+        let friendAt = friend.pos + float3(0, friend.spec.hipHeight, 0)
+        let fb = friend.health, hp0 = m.bubbleHP
+        game.damageMech(friend, 1000, by: outside, at: friendAt, from: outside.eye)
+        let tookOut = fb - friend.health, heldOut = hp0 - m.bubbleHP
+        let mh = mate.health
+        var shot: Float = 60
+        game.hurtByMech(mate, &shot, by: outside, weapon: "test", headshot: false)
+        let mateHeld = hp0 - 1000 - m.bubbleHP
+        let fbIn = friend.health
+        game.damageMech(friend, 300, by: inside, at: friendAt, from: inside.eye)
+        check("fired at from outside it, the bubble takes it all and those in it nothing; from inside it, all of it",
+              tookOut == 0 && abs(heldOut - 1000) < 0.5 && mate.health == mh && abs(mateHeld - 60) < 0.5 && abs(fbIn - friend.health - 300) < 0.5,
+              String(format: "mech took %.0f, bubble %.0f; on foot took %.0f, bubble %.0f; from inside %.0f", tookOut, heldOut, mh - mate.health, mateHeld, fbIn - friend.health))
         step(Mech.bubbleTime - 5.05 + 0.2, cmd: UserCmd(yaw: m.yaw, pitch: 0))
-        check("it lasts 20 seconds, healing 4,000 in all", m.bubbleT == 0 && abs(friend.health - (2000 + 4000 - 100)) < 1,
+        check("it lasts 20 seconds, healing 4,000 in all", m.bubbleT == 0 && abs(friend.health - (2000 + 4000 - 300)) < 1,
               String(format: "mech %.0f", friend.health))
         game.update(dt: dt, playerCmd: g0)
         check("then it waits a minute before it can go up again", m.bubbleT == 0 && m.bubbleCool > Mech.bubbleCooldown - 1, String(format: "%.0f s", m.bubbleCool))
@@ -475,6 +487,7 @@ extension MechTest {
             var held = UserCmd(yaw: m.yaw, pitch: 0)
             held.katanaGuard = true
             step(0.6, cmd: held)
+            game.damageMech(friend, 2500, by: outside, at: friend.pos + float3(0, friend.spec.hipHeight, 0), from: outside.eye)
             let saved = game.role
             let net = (game.royaleNet()?.mechs ?? []).map { n -> MechNet in
                 var x = n
@@ -490,11 +503,35 @@ extension MechTest {
             check("a client takes it in as the cleric, its bubble up as the host has it",
                   c?.isCleric == true && abs((c?.bubbleT ?? 0) - hostMech.bubbleT) < 0.15 && c?.features.contains(.bubble) == true,
                   String(format: "bubble %.1f / %.1f", c?.bubbleT ?? -1, hostMech.bubbleT))
+            check("and what the bubble can still take", c.map { abs($0.bubbleHP - hostMech.bubbleHP) < 1 } == true && hostMech.bubbleHP == Mech.bubbleHealth - 2500,
+                  String(format: "%.0f / %.0f", c?.bubbleHP ?? -1, hostMech.bubbleHP))
             game.clientStepMechs(dt: 0.5)
             check("and its bubble runs down there", c.map { abs($0.bubbleT - (hostMech.bubbleT - 0.5)) < 0.15 } == true, "")
+            // Broken on the host: the client brings it down at its word.
+            let broken = net.map { n -> MechNet in
+                var x = n
+                if x.id == UInt8(clamping: hostMech.id) { x.cleric?.bubbleT = 0; x.cleric?.bubbleHP = 0; x.cleric?.bubbleCool = UInt8(Mech.bubbleCooldown * 4) }
+                return x
+            }
+            game.applyMechNet(broken)
+            check("broken on the host, it comes down on a client at once", c.map { $0.bubbleT == 0 && $0.bubbleHP == 0 && $0.bubbleCool > Mech.bubbleCooldown - 1 } == true,
+                  String(format: "%.1f s up, %.0f, cooling %.0f", c?.bubbleT ?? -1, c?.bubbleHP ?? -1, c?.bubbleCool ?? -1))
             game.mechs = hostMechs
             game.role = saved
             me.mechID = hostMech.id
+        }
+        // Once it has taken 10,000 it breaks: down, a minute's wait, and what it couldn't hold gets through; then all does.
+        do {
+            let at = friend.pos + float3(0, friend.spec.hipHeight, 0)
+            let left = m.bubbleHP, fb = friend.health
+            game.damageMech(friend, left + 2000, by: outside, at: at, from: outside.eye)
+            let through = fb - friend.health
+            check("once it has taken 10,000 it breaks: down, a minute before it can go up again, and what it couldn't hold gets through",
+                  left > 0 && m.bubbleT == 0 && m.bubbleHP == 0 && m.bubbleCool > Mech.bubbleCooldown - 0.1 && abs(through - 2000) < 0.5,
+                  String(format: "held %.0f; %.1f s up, cooling %.0f; %.0f through", left, m.bubbleT, m.bubbleCool, through))
+            let fb2 = friend.health
+            game.damageMech(friend, 500, by: outside, at: at, from: outside.eye)
+            check("and after, all of what's fired reaches them", abs(fb2 - friend.health - 500) < 0.5, String(format: "%.0f", fb2 - friend.health))
         }
         game.mechs.removeAll { $0 === friend || $0 === foeMech }
         for s in [mate, suited, inside, outside] { revive(s) }

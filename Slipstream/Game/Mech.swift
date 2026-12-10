@@ -358,7 +358,8 @@ final class Mech {
     // The cleric's (`MechCleric.swift`): whether its pilot holds its shield up, and how far it is raised (0 at its side,
     // 1 in front); its spear (`ClericSpear`); how far through a jab it is and the wait after one (seconds); how far
     // through a throw (seconds, 0 for none) and the wait before the next; how long since it caught the spear back; its
-    // bubble's seconds left (0 for none), the wait before it can be put up again and the time to its next tick; and
+    // bubble's seconds left (0 for none), the wait before it can be put up again, the time to its next tick and what it
+    // can still take of what's fired into it (`bubbleHealth` as it goes up); and
     // whether Fire was held last step, so a press throws and the next recalls.
     var guardUp = false
     var guardK: Float = 0
@@ -371,6 +372,7 @@ final class Mech {
     var bubbleT: Float = 0
     var bubbleCool: Float = 0
     var bubbleTick: Float = 0
+    var bubbleHP: Float = 0
     var fireHeld = false
     /// On a client: whether the host's last word was that it was rolling.
     var rollHeard = false
@@ -1609,7 +1611,7 @@ extension Game {
                        maxT: Float = 350, head: Float = Mech.gunHead, shotKind: WeaponKind = .machineGun, falloff: ((Float) -> Float)? = nil,
                        lethalWithin: Float = 0, stopAtBubbles: Bool = false) {
         let bubble = stopAtBubbles ? bubbleWall(o, dir, maxT: maxT, squad: s.squad) : nil
-        let reach = bubble ?? maxT
+        let reach = bubble?.t ?? maxT
         let wall = world.shotCast(origin: o, dir: dir, maxT: reach)
         var best = wall?.t ?? reach
         var victim: Soldier?
@@ -1636,13 +1638,13 @@ extension Game {
             return
         }
         let end = o + dir * best
-        // Stopped at the edge of a cleric's bubble, before anything else: a flash on the light there, and nothing more.
+        // Stopped at the edge of a cleric's bubble, before anything else: a flash on the light there, and the bubble takes
+        // it (`strikeBubble`).
         if let b = bubble, wall == nil, victim == nil, struck == nil {
-            let at = o + dir * b
+            let at = o + dir * b.t
             effects.addTracer(from: o, to: at)
             onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(shotKind.rawValue), muzzle: o, end: at))
-            effects.addImpact(at: at, normal: -dir, metal: true)
-            onNetEvent?(.impact(pos: at, normal: -dir, metal: true))
+            strikeBubble(b.cleric, mechDamage * (falloff?(b.t) ?? 1), at: at)
             return
         }
         let k = falloff?(best) ?? 1
@@ -1663,11 +1665,11 @@ extension Game {
     }
 
     /// Where a ray from `o` first meets the edge of the bubble of a cleric not of `squad`, coming at it from outside, within
-    /// `maxT`: nothing gets in past that.
-    func bubbleWall(_ o: float3, _ d: float3, maxT: Float, squad: Int) -> Float? {
-        var best: Float?
+    /// `maxT`, and whose it is: nothing gets in past that.
+    func bubbleWall(_ o: float3, _ d: float3, maxT: Float, squad: Int) -> (t: Float, cleric: Mech)? {
+        var best: (t: Float, cleric: Mech)?
         for c in mechs where c.isCleric && c.bubbleT > 0 && c.squad != squad && !inBubble(c, o) {
-            if let t = raySphere(origin: o, dir: d, center: c.pos, r: Mech.bubbleRadius), t <= (best ?? maxT) { best = t }
+            if let t = raySphere(origin: o, dir: d, center: c.pos, r: Mech.bubbleRadius), t <= (best?.t ?? maxT) { best = (t, c) }
         }
         return best
     }
@@ -1677,8 +1679,10 @@ extension Game {
     /// pistol up close) kills with the one blow: through their shield or the suit's armour, and dead, not knocked down,
     /// whoever in their squad still stands; never in a cleric's bubble.
     func hurtByMech(_ v: Soldier, _ dmg: inout Float, by s: Soldier, weapon: String, headshot: Bool, field: Bool = false, lethal: Bool = false) {
-        let shelter = field ? 1 : bubbleShelter(squad: v.squad, at: v.chest, from: s, or: s.pos)
-        dmg *= shelter
+        let fired = dmg
+        if !field { dmg = bubbleTakes(dmg, squad: v.squad, at: v.chest, from: s, or: s.pos) }
+        let sheltered = dmg < fired
+        if sheltered && dmg <= 0 { return }
         v.lastHitFrom = s.pos
         v.hurtFlash = 1
         onNetEvent?(.hurt(victim: UInt8(clamping: v.id), from: s.pos))
@@ -1688,7 +1692,7 @@ extension Game {
             hitMarkerHead = headshot
             onSound?(.hitConfirm(headshot: headshot))
         }
-        if lethal && shelter >= 1 {
+        if lethal && !sheltered {
             // What it took: all they had left, the shield in front of it included.
             let shield = v.kit.suit ? v.suitGuns.shield : mode == .royale ? v.kit.shield : 0
             dmg = v.kit.downed ? Swift.max(v.kit.bleed, 0) : Swift.max(v.health, 0) + Swift.max(shield, 0)
@@ -1824,8 +1828,8 @@ extension Game {
 
     /// Takes damage, and is wrecked at none left: it throws its pilot clear, collapses and blows up (`wreckMech`).
     /// `from` is where a blow came from when that isn't `p` (a blade's swing). A cleric's shield takes most of what
-    /// strikes it or comes at it from in front of it, and a cleric's bubble most of what comes into it from enemies
-    /// outside (`MechCleric.swift`); `field` is the bubble's own harm, which neither stops.
+    /// strikes it or comes at it from in front of it, and a cleric's bubble what comes into it from enemies outside, while
+    /// it holds (`MechCleric.swift`); `field` is the bubble's own harm, which neither stops.
     func damageMech(_ m: Mech, _ amount: Float, by s: Soldier?, at p: float3, from: float3? = nil, field: Bool = false) {
         guard m.health > 0 else { return }
         // A pilot in god mode (`Cheats.swift`): their mech can't be hurt either.
@@ -1838,7 +1842,8 @@ extension Game {
         var amount = amount
         if !field {
             if m.isCleric { amount *= m.shieldPasses(pose(of: m), at: p, from: from) }
-            amount *= bubbleShelter(squad: m.squad, at: m.pos + float3(0, m.spec.hipHeight, 0), from: s, or: from ?? p)
+            amount = bubbleTakes(amount, squad: m.squad, at: m.pos + float3(0, m.spec.hipHeight, 0), from: s, or: from ?? p)
+            if amount <= 0 { return }
         }
         m.health -= amount
         m.noteHit(amount)

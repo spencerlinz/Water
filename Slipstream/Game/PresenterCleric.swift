@@ -106,14 +106,17 @@ extension Presenter {
 
     /// The bubble: a dome of faint light over the cleric (blue to its squad, red to its enemies), lines of it running
     /// round and up between its pieces, motes on it, and a ring of light going out across the ground with each second's
-    /// pulse.
+    /// pulse, and a glow up over each of the squad it heals as the ring reaches them (the cleric itself first). The more
+    /// it has taken of what's fired into it, the fainter it is; near breaking, it flickers.
     private func addBubble(_ f: RenderFrame, _ m: Mech, out: Float, enemy: Bool, right: float3, up: float3) {
         // Its blue, or that turned red.
         func hue(_ c: float3) -> float3 { enemy ? float3(c.z, c.y * 0.3, c.x * 0.6) : c }
         func hue(_ c: float4) -> float4 { float4(hue(float3(c.x, c.y, c.z)), c.w) }
         let c = m.shownPos
         let R = Mech.bubbleRadius * (0.35 + 0.65 * out)
-        let fade = out * (m.bubbleT > 0 ? Swift.min(1, m.bubbleT / 0.6) : 0.6)
+        let hp = m.bubbleT > 0 ? saturate(m.bubbleHP / Mech.bubbleHealth) : 1
+        let worn = (0.45 + 0.55 * hp) * (hp < 0.25 ? 0.55 + 0.45 * abs(sin(f.time * 23)) : 1)
+        let fade = out * (m.bubbleT > 0 ? Swift.min(1, m.bubbleT / 0.6) : 0.6) * worn
         let shimmer = 0.85 + 0.15 * sin(f.time * 3)
         let line = hue(float4(0.25, 0.65, 1.6, 0)) * fade * shimmer
         func at(_ around: Float, _ rise: Float) -> float3 { c + float3(cos(around) * cos(rise), sin(rise), sin(around) * cos(rise)) * R }
@@ -153,6 +156,36 @@ extension Presenter {
                 let a0 = Float(j) / Float(n) * 2 * .pi, a1 = Float(j + 1) / Float(n) * 2 * .pi
                 let p0 = c + float3(cos(a0) * pr, 0.4, sin(a0) * pr), p1 = c + float3(cos(a1) * pr, 0.4, sin(a1) * pr)
                 addBeamQuad(f, from: p0, to: p1, width: 0.3, color: hue(float4(0.5, 1.3, 3.2, 0)) * (1 - saturate(t * 1.4)) * fade)
+            }
+            // The heal, as the ring reaches each of the squad in it: a ring of light round them rising from their feet to
+            // over their head, and a light on them (not a glow in them: their own body would hide it).
+            func healGlow(feet q: float3, radius r: Float, height h: Float) {
+                // From when the ring reaches them, up at once and fading over half a second.
+                let dq = q - c
+                let since = t - length(float2(dq.x, dq.z)) / (Mech.bubbleRadius * 1.4)
+                let k = saturate(since / 0.04) * (1 - saturate(since / 0.5)) * out
+                guard k > 0.01 else { return }
+                let lift = saturate(since / 0.45)
+                let y = h * (0.05 + 1.05 * lift * (2 - lift))
+                let col = hue(float4(1.1, 2.4, 4.5, 0)) * k
+                let n = 24
+                for j in 0..<n {
+                    let a0 = Float(j) / Float(n) * 2 * .pi, a1 = Float(j + 1) / Float(n) * 2 * .pi
+                    addBeamQuad(f, from: q + float3(cos(a0) * r, y, sin(a0) * r), to: q + float3(cos(a1) * r, y, sin(a1) * r),
+                                width: Swift.max(0.08, r * 0.09), color: col)
+                    addBeamQuad(f, from: q + float3(cos(a0) * r, y * 0.6, sin(a0) * r), to: q + float3(cos(a1) * r, y * 0.6, sin(a1) * r),
+                                width: Swift.max(0.05, r * 0.05), color: col * 0.5)
+                }
+                addFlash(to: &f.particles, at: q + float3(0, y + r * 0.3, 0), size: r * 0.6, right: right, up: up, color: col)
+                f.lights.append(DynamicLight(position: q + float3(0, h * 0.5, 0), radius: Swift.max(4, h * 1.5), color: hue(float3(1.2, 2.6, 5)) * k))
+            }
+            for o in game.mechs where o.squad == m.squad && o.landed && !o.wrecked && o.health > 0
+                && length(o.shownPos - c) < Mech.bubbleRadius {
+                healGlow(feet: o.shownPos, radius: o.spec.radius * 1.6, height: o.spec.height)
+            }
+            for v in game.soldiers where v.alive && v.squad == m.squad && v.mechID == nil && !v.kit.aboard && !v.kit.downed
+                && length(v.chest - c) < Mech.bubbleRadius {
+                healGlow(feet: v.pos, radius: 0.65, height: v.height)
             }
         }
         f.lights.append(DynamicLight(position: c + float3(0, R * 0.5, 0), radius: R * 1.6, color: hue(float3(0.8, 1.8, 4.5)) * fade))

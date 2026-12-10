@@ -20,10 +20,12 @@ import simd
 //    Down at its side it still takes 90% of what strikes it.
 //  - Bought after ($15,000), its bubble (the grenade key): the shield breaks into its twelve pieces, which fly out round
 //    it and hold up a dome of light `bubbleRadius` round it for `bubbleTime` seconds, going with it. Its squad come and go
-//    in it freely. Each second it does 200 to every enemy in it (on foot or a mech) and heals every squadmate's mech in
-//    it by 200 and everyone of the squad on foot (an anti-mech suit's battery by 2% too), and it takes 90% off what
-//    enemies outside it fire at those in it. Then the pieces fly back into the shield, and the bubble needs
-//    `bubbleCooldown` seconds before it can go up again.
+//    in it freely. Each second it does 200 to every enemy in it (on foot or a mech) and heals itself, every squadmate's
+//    mech in it by 200 and everyone of the squad on foot (an anti-mech suit's battery by 2% too), a glow going over each
+//    as it does. Nothing enemies outside it fire at those in it gets through: the bubble takes it, `bubbleHealth` of it
+//    (10,000, the user's), and breaks when it has taken that, letting through what it couldn't hold. Then (or at the end
+//    of its time) the pieces fly back into the shield, and the bubble needs `bubbleCooldown` seconds before it can go up
+//    again.
 //
 // The host runs it; the others are told its shield, spear, jab, throw and bubble (`MechNet.cleric`) and draw them.
 
@@ -92,16 +94,17 @@ extension Mech {
     static let jabVsSoldier: Float = 120
     static let spearName = "GABRIEL spear"
 
-    // The bubble: how far it reaches (66 m across, the user's 1.5x of the first 22), how long it lasts, the wait after; each second, what it does to enemies in it and heals
-    // squadmates (and of a suit's battery); what it keeps out of what's fired into it; how long its pieces take to fly out
-    // into it (and back into the shield).
+    // The bubble: how far it reaches (66 m across, the user's 1.5x of the first 22), how long it lasts, the wait after; each
+    // second, what it does to enemies in it and heals squadmates (and of a suit's battery); how much of what's fired into
+    // it it takes before it breaks (the user's 10,000); how long its pieces take to fly out into it (and back into the
+    // shield).
     static let bubbleRadius: Float = 33
     static let bubbleTime: Float = 20
     static let bubbleCooldown: Float = 60
     static let bubbleHurt: Float = 200
     static let bubbleHeal: Float = 200
     static let bubbleBattery: Float = 0.02
-    static let bubbleShelter: Float = 0.9
+    static let bubbleHealth: Float = 10000
     static let bubbleForm: Float = 0.9
     static let bubbleName = "GABRIEL bubble"
     static let shards = 12
@@ -413,7 +416,7 @@ extension Mech.Spec {
         sway: 0.08, roll: 0.045, twist: 0.04, toeOut: 0.05, toeDip: 0, stompRadius: 2.4,
         viewUp: 2.9 * Mech.size, viewSide: 1.6 * Mech.size, viewBack: 10.5 * Mech.size, parts: "cleric_parts.json",
         shop: [(.bubble, Mech.bubblePrice, "GABRIEL BUBBLE",
-                "Its shield becomes a bubble for 20 s: 200 a second to enemies in it, heals your squad 200 a second.")])
+                "Its shield becomes a bubble for 20 s: 200 a second to enemies in it, heals you and your squad 200 a second, takes 10,000 of what's fired in.")])
 }
 
 extension Game {
@@ -702,6 +705,7 @@ extension Game {
     func raiseBubble(_ m: Mech) {
         m.bubbleT = Mech.bubbleTime
         m.bubbleTick = 1
+        m.bubbleHP = Mech.bubbleHealth
         m.guardUp = false
         effects.addLight(m.pos + float3(0, m.spec.hipHeight, 0), color: float3(3, 6, 14), radius: 40, life: 0.8)
         onSound?(.clericBubble(m.pos + float3(0, m.spec.hipHeight, 0), up: true))
@@ -726,15 +730,36 @@ extension Game {
                 m.bubbleTick += 1
                 bubbleTickNow(m)
             }
-            if m.bubbleT <= 0 {
-                m.bubbleT = 0
-                m.bubbleTick = 0
-                m.bubbleCool = Mech.bubbleCooldown
-                onSound?(.clericBubble(m.pos + float3(0, m.spec.hipHeight, 0), up: false))
-            }
+            if m.bubbleT <= 0 { endBubble(m) }
         } else {
             m.bubbleCool = Swift.max(0, m.bubbleCool - dt)
         }
+    }
+
+    /// Its bubble comes down, at the end of its time or broken: its pieces fly back into the shield, and it waits
+    /// `bubbleCooldown` before it can go up again. On the host.
+    func endBubble(_ m: Mech) {
+        m.bubbleT = 0
+        m.bubbleTick = 0
+        m.bubbleHP = 0
+        m.bubbleCool = Mech.bubbleCooldown
+        onSound?(.clericBubble(m.pos + float3(0, m.spec.hipHeight, 0), up: false))
+    }
+
+    /// Its bubble takes a blow of `amount` at `p` on its face: what it can still hold of it, and it breaks (a flash of
+    /// its light, and down) when it has taken all `bubbleHealth`. What it couldn't hold goes on. On the host.
+    @discardableResult
+    func strikeBubble(_ c: Mech, _ amount: Float, at p: float3) -> Float {
+        let held = Swift.min(amount, c.bubbleHP)
+        c.bubbleHP -= held
+        let normal = normalize(p - c.pos)
+        effects.addImpact(at: p, normal: normal, metal: true)
+        onNetEvent?(.impact(pos: p, normal: normal, metal: true))
+        if c.bubbleHP <= 0 {
+            effects.addLight(c.pos + float3(0, c.spec.hipHeight, 0), color: float3(6, 10, 20), radius: Mech.bubbleRadius * 1.5, life: 0.6)
+            endBubble(c)
+        }
+        return amount - held
     }
 
     /// Whether a point is in a cleric's bubble.
@@ -761,16 +786,22 @@ extension Game {
         }
     }
 
-    /// What reaches someone of `squad` at `q` of a blow from `attacker` (or from `src`): a tenth of it if they're in a
-    /// bubble of their squad's and it came from outside it, all of it otherwise.
-    func bubbleShelter(squad: Int, at q: float3, from attacker: Soldier?, or src: float3) -> Float {
-        guard mechs.contains(where: { $0.isCleric && $0.bubbleT > 0 }) else { return 1 }
-        if let a = attacker, a.squad == squad { return 1 }
+    /// What reaches someone of `squad` at `q` of a blow of `amount` from `attacker` (or from `src`): if they're in a
+    /// bubble of their squad's and it came from outside it, the bubble takes it where it comes through its face, and only
+    /// what it couldn't hold before it broke gets through; all of it otherwise. On the host.
+    func bubbleTakes(_ amount: Float, squad: Int, at q: float3, from attacker: Soldier?, or src: float3) -> Float {
+        guard amount > 0, mechs.contains(where: { $0.isCleric && $0.bubbleT > 0 }) else { return amount }
+        if let a = attacker, a.squad == squad { return amount }
         let origin = attacker.map { a in mech(piloting: a).map { cockpit(of: $0, pose(of: $0)) } ?? a.eye } ?? src
-        for c in mechs where c.isCleric && c.bubbleT > 0 && c.squad == squad {
-            if inBubble(c, q) && !inBubble(c, origin) { return 1 - Mech.bubbleShelter }
+        var left = amount
+        for c in mechs where c.isCleric && c.bubbleT > 0 && c.squad == squad && inBubble(c, q) && !inBubble(c, origin) {
+            let to = q - origin, len = length(to)
+            let dir = len > 1e-3 ? to / len : float3(0, 1, 0)
+            let face = raySphere(origin: origin, dir: dir, center: c.pos, r: Mech.bubbleRadius).map { origin + dir * $0 } ?? q
+            left = strikeBubble(c, left, at: face)
+            if left <= 0 { return 0 }
         }
-        return 1
+        return left
     }
 }
 
@@ -793,6 +824,7 @@ extension Game {
         c.spearCool = UInt8(clamping: Int((m.spearCool * 10).rounded(.up)))
         c.bubbleT = UInt8(clamping: Int((m.bubbleT * 10).rounded(.up)))
         c.bubbleCool = UInt8(clamping: Int((m.bubbleCool * 4).rounded(.up)))
+        c.bubbleHP = UInt16(clamping: Int(m.bubbleHP.rounded(.up)))
         return c
     }
 
@@ -823,7 +855,13 @@ extension Game {
         m.spearCool = Float(c.spearCool) / 10
         let bubble = Float(c.bubbleT) / 10
         if bubble > 0 && m.bubbleT <= 0 { onSound?(.clericBubble(m.pos + float3(0, m.spec.hipHeight, 0), up: true)) }
+        if bubble == 0 && m.bubbleT > 0 {
+            // Down before its time here: broken. (At its time, its own countdown here has already brought it down.)
+            if m.bubbleT > 0.5 { effects.addLight(m.pos + float3(0, m.spec.hipHeight, 0), color: float3(6, 10, 20), radius: Mech.bubbleRadius * 1.5, life: 0.6) }
+            onSound?(.clericBubble(m.pos + float3(0, m.spec.hipHeight, 0), up: false))
+        }
         if bubble == 0 || abs(bubble - m.bubbleT) > 0.3 { m.bubbleT = bubble }
+        m.bubbleHP = Float(c.bubbleHP)
         let cool = Float(c.bubbleCool) / 4
         if cool == 0 || abs(cool - m.bubbleCool) > 0.5 { m.bubbleCool = cool }
     }
@@ -839,6 +877,7 @@ extension Game {
         if m.bubbleT > 0 {
             m.bubbleT = Swift.max(0, m.bubbleT - dt)
             if m.bubbleT == 0 {
+                m.bubbleHP = 0
                 m.bubbleCool = Mech.bubbleCooldown
                 onSound?(.clericBubble(m.pos + float3(0, m.spec.hipHeight, 0), up: false))
             }

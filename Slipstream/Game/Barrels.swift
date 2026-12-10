@@ -548,7 +548,8 @@ extension Game {
         for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && (owner == nil || v === owner || isEnemy(v, owner!)) {
             let exposed = [v.chest, v.headCenter, v.pos + float3(0, 0.3, 0)].filter { world.lineOfSight(at, $0) }
             guard let d = exposed.map({ length($0 - at) }).min(), d < Game.barrelBlastRadius else { continue }
-            var damage = Game.barrelBlastDamage * pow(1 - d / Game.barrelBlastRadius, 1.3) * bubbleShelter(squad: v.squad, at: v.chest, from: owner, or: at)
+            var damage = bubbleTakes(Game.barrelBlastDamage * pow(1 - d / Game.barrelBlastRadius, 1.3), squad: v.squad, at: v.chest, from: owner, or: at)
+            if damage <= 0 { continue }
             if mode == .royale && v.kit.downed {
                 hurtDowned(v, damage, by: owner, weapon: Game.barrelWeapon, headshot: false, reward: WeaponDef.frag.killReward)
                 continue

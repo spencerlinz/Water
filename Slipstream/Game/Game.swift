@@ -1433,11 +1433,13 @@ final class Game {
             dmg = hit.damage
             fiftyKills = hit.kills
         }
-        // In a cleric's bubble, from outside it: a tenth of it (`MechCleric.swift`).
-        let shelter = bubbleShelter(squad: v.squad, at: v.chest, from: s, or: s.pos)
-        if shelter < 1 {
-            dmg *= shelter
+        // In a cleric's bubble, from outside it: the bubble takes it, and only what it couldn't hold gets through
+        // (`MechCleric.swift`).
+        let reaches = bubbleTakes(dmg, squad: v.squad, at: v.chest, from: s, or: s.pos)
+        if reaches < dmg {
+            dmg = reaches
             fiftyKills = false
+            if dmg <= 0 { return }
         }
         if mode == .royale && v.kit.downed {
             v.lastHitFrom = s.pos

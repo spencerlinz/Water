@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 78
+    static let version: UInt8 = 79
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -1669,7 +1669,7 @@ struct MechNet: Equatable {
 /// A cleric's own (`MechCleric.swift`): its shield held up (flag 1) and how far raised, in 255ths; its spear's phase
 /// (`ClericSpear.Phase`), grip and the way its tip points (yaw and pitch in 10,000ths of a radian); how far through a
 /// throw, a jab and taking the spear back as it's caught (200ths of a second); the spear's wait and the bubble's time
-/// left (tenths of a second), and the bubble's wait (quarters).
+/// left (tenths of a second), and the bubble's wait (quarters); what the bubble can still take of what's fired into it.
 struct ClericNet: Equatable {
     var flags: UInt8 = 0
     var guardK: UInt8 = 0
@@ -1683,11 +1683,12 @@ struct ClericNet: Equatable {
     var spearCool: UInt8 = 0
     var bubbleT: UInt8 = 0
     var bubbleCool: UInt8 = 0
+    var bubbleHP: UInt16 = 0
 
     func encode(_ w: inout ByteWriter) {
         w.u8(flags); w.u8(guardK); w.u8(phase)
         w.vec(spearAt); w.i16(spearYaw); w.i16(spearPitch)
-        w.u8(throwT); w.u8(jabT); w.u8(catchT); w.u8(spearCool); w.u8(bubbleT); w.u8(bubbleCool)
+        w.u8(throwT); w.u8(jabT); w.u8(catchT); w.u8(spearCool); w.u8(bubbleT); w.u8(bubbleCool); w.u16(bubbleHP)
     }
 
     init() {}
@@ -1695,7 +1696,7 @@ struct ClericNet: Equatable {
     init(_ r: inout ByteReader) {
         flags = r.u8(); guardK = r.u8(); phase = r.u8()
         spearAt = r.vec(); spearYaw = r.i16(); spearPitch = r.i16()
-        throwT = r.u8(); jabT = r.u8(); catchT = r.u8(); spearCool = r.u8(); bubbleT = r.u8(); bubbleCool = r.u8()
+        throwT = r.u8(); jabT = r.u8(); catchT = r.u8(); spearCool = r.u8(); bubbleT = r.u8(); bubbleCool = r.u8(); bubbleHP = r.u16()
     }
 }
 

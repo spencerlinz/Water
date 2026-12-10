@@ -500,7 +500,7 @@ enum PhasmTest {
         cleric.dropT = 0
         cleric.pos.y = game.mechGround(cleric.pos + float3(0, 3, 0))
         game.mechs.append(cleric)
-        let inBubble = shootFoe(12) { cleric.bubbleT = 5 }
+        let inBubble = shootFoe(12) { cleric.bubbleT = 5; cleric.bubbleHP = Mech.bubbleHealth }
         let edge = ends.map { length($0 - cleric.pos) }
         let atEdge = edge.count == Mech.pellets && edge.allSatisfy { abs($0 - Mech.bubbleRadius) < 0.3 }
         game.mechs.removeAll { $0 === cleric }

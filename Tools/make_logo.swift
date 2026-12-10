@@ -1,12 +1,13 @@
-// Makes Slipstream's app icon and the main menu's logo from pictures rendered by the game itself.
+// Makes Water's app icon and the main menu's logo from SYLVARA as Tools/blender/water_logo.py renders it: side on,
+// on black, water from its feet and back turning into the solid mech toward the front, the rifle solid.
 //
-//   Slipstream.app/Contents/MacOS/Slipstream --logo-shots <shots>
-//   swift Tools/make_logo.swift <shots> [<preview dir>]
+//   Slipstream.app/Contents/MacOS/Slipstream --logo-pose <renders>/pose.json
+//   Blender -b -P Tools/blender/water_logo.py -- Assets/models <renders>/pose.json <renders>
+//   swift Tools/make_logo.swift <renders> [<preview dir>]
 //
-// Run from the project root. The icon is the mech on Congress Avenue looking down at the camera, between the towers
-// (`icon_a.png`), in the macOS icon's rounded square; the small sizes are cropped in closer, to its hull. The logo is
-// the same mech cut out of the sky (`wide_a.png` against `wide_a_bare.png`, the same instant without it), standing
-// behind the name. They go into the asset catalog and `Assets/logo/slipstream_logo.png`.
+// Run from the project root. The icon is `icon.png` in the macOS icon's rounded square, black; the small sizes are
+// `close.png`, the hull and rifle. The logo is `logo.png` on a black ground that fades out at its edges, with WATER
+// under the rifle. They go into the asset catalog and `Assets/logo/water_logo.png`.
 
 import CoreGraphics
 import CoreImage
@@ -17,10 +18,10 @@ import UniformTypeIdentifiers
 
 let args = CommandLine.arguments
 guard args.count >= 2 else {
-    print("usage: swift Tools/make_logo.swift <shots dir> [<preview dir>]")
+    print("usage: swift Tools/make_logo.swift <renders dir> [<preview dir>]")
     exit(1)
 }
-let shots = URL(fileURLWithPath: args[1])
+let renders = URL(fileURLWithPath: args[1])
 let preview = args.count >= 3 ? URL(fileURLWithPath: args[2]) : nil
 let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
 let iconSet = root.appendingPathComponent("Slipstream/AppAssets.xcassets/AppIcon.appiconset")
@@ -93,103 +94,13 @@ func graded(_ img: CGImage, exposure: Double = 0.2, contrast: Double = 1.1, satu
     return context.createCGImage(ci, from: CGRect(x: 0, y: 0, width: img.width, height: img.height), format: .RGBA8, colorSpace: sRGB)!
 }
 
-// MARK: the cut-out
-
-/// The mech alone, out of the picture with it and the one without: where they differ is the mech. The largest piece
-/// that differs is kept (a little of the sky's glow round it changes too, and goes), holes in it are filled, and the
-/// colour at its edges has the sky behind taken back out.
-func cutOut(_ with: Picture, _ bare: Picture) -> Picture {
-    let w = with.w, h = with.h
-    var alpha = [Float](repeating: 0, count: w * h)
-    for i in 0..<(w * h) {
-        var d: Float = 0
-        for c in 0..<3 { d = max(d, abs(Float(with.px[i * 4 + c]) - Float(bare.px[i * 4 + c])) / 255) }
-        alpha[i] = smoothstep(0.035, 0.11, d)
-    }
-    // On a coarse grid: what is solidly mech, its largest piece, and that piece's holes.
-    let k = 4, gw = w / k, gh = h / k
-    var solid = [Bool](repeating: false, count: gw * gh)
-    for gy in 0..<gh {
-        for gx in 0..<gw {
-            var s: Float = 0
-            for y in 0..<k { for x in 0..<k { s += alpha[(gy * k + y) * w + gx * k + x] } }
-            solid[gy * gw + gx] = s / Float(k * k) > 0.5
-        }
-    }
-    var label = [Int](repeating: -1, count: gw * gh)
-    var sizes: [Int] = []
-    for start in 0..<(gw * gh) where solid[start] && label[start] < 0 {
-        let id = sizes.count
-        var stack = [start], n = 0
-        label[start] = id
-        while let c = stack.popLast() {
-            n += 1
-            let cx = c % gw, cy = c / gw
-            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                let x = cx + dx, y = cy + dy
-                guard x >= 0, y >= 0, x < gw, y < gh else { continue }
-                let j = y * gw + x
-                if solid[j] && label[j] < 0 {
-                    label[j] = id
-                    stack.append(j)
-                }
-            }
-        }
-        sizes.append(n)
-    }
-    guard let biggest = sizes.indices.max(by: { sizes[$0] < sizes[$1] }) else { return Picture(w: w, h: h) }
-    var keep = label.map { $0 == biggest }
-    // Holes: whatever isn't the mech and can't be reached from the picture's edge without crossing it.
-    var outside = [Bool](repeating: false, count: gw * gh)
-    var stack: [Int] = []
-    for x in 0..<gw { stack += [x, (gh - 1) * gw + x] }
-    for y in 0..<gh { stack += [y * gw, y * gw + gw - 1] }
-    while let c = stack.popLast() {
-        guard !outside[c], !keep[c] else { continue }
-        outside[c] = true
-        let cx = c % gw, cy = c / gw
-        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-            let x = cx + dx, y = cy + dy
-            if x >= 0, y >= 0, x < gw, y < gh { stack.append(y * gw + x) }
-        }
-    }
-    let hole = (0..<(gw * gh)).map { !outside[$0] && !keep[$0] }
-    for c in 0..<(gw * gh) where hole[c] { keep[c] = true }
-    // Grown by two cells, so the soft edge round the piece stays.
-    var near = keep
-    for _ in 0..<2 {
-        let was = near
-        for c in 0..<(gw * gh) where !was[c] {
-            let cx = c % gw, cy = c / gw
-            if (cx > 0 && was[c - 1]) || (cx < gw - 1 && was[c + 1]) || (cy > 0 && was[c - gw]) || (cy < gh - 1 && was[c + gw]) { near[c] = true }
-        }
-    }
-    var out = Picture(w: w, h: h)
-    for y in 0..<h {
-        for x in 0..<w {
-            let gx = min(x / k, gw - 1), gy = min(y / k, gh - 1)
-            let c = gy * gw + gx
-            guard near[c] else { continue }
-            let i = y * w + x
-            let a = hole[c] ? 1 : alpha[i]
-            guard a > 0.002 else { continue }
-            // The colour with the sky behind it taken out: with = a * mech + (1 - a) * sky.
-            for ch in 0..<3 {
-                let wv = Float(with.px[i * 4 + ch]) / 255, bv = Float(bare.px[i * 4 + ch]) / 255
-                let f = min(max((wv - (1 - a) * bv) / max(a, 0.05), 0), 1)
-                out.px[i * 4 + ch] = UInt8((f * a * 255).rounded())
-            }
-            out.px[i * 4 + 3] = UInt8((a * 255).rounded())
-        }
-    }
-    return out
-}
-
-/// The box round what isn't clear, in pixels from the top left.
-func bounds(_ p: Picture) -> CGRect {
+/// The box round what is lit in a picture on black (brighter than `floor`), in pixels from the top left.
+func lit(_ p: Picture, floor: Int = 14) -> CGRect {
     var x0 = p.w, y0 = p.h, x1 = 0, y1 = 0
     for y in 0..<p.h {
-        for x in 0..<p.w where p.px[(y * p.w + x) * 4 + 3] > 24 {
+        for x in 0..<p.w {
+            let i = (y * p.w + x) * 4
+            guard max(p.px[i], max(p.px[i + 1], p.px[i + 2])) > floor else { continue }
             x0 = min(x0, x); x1 = max(x1, x)
             y0 = min(y0, y); y1 = max(y1, y)
         }
@@ -223,7 +134,7 @@ func iconShape(_ s: CGFloat) -> CGPath {
     return CGPath(roundedRect: CGRect(x: 100 * k, y: 100 * k, width: 824 * k, height: 824 * k), cornerWidth: 185 * k, cornerHeight: 185 * k, transform: nil)
 }
 
-/// The icon `s` pixels across. `zoom` above 1 crops in on the picture's middle-top, to the hull, for the small sizes.
+/// The icon `s` pixels across: the picture filling the square, `zoom` above 1 cropping in round `focus`.
 func icon(_ picture: CGImage, size s: Int, zoom: CGFloat, focus: CGPoint) -> CGImage {
     let S = CGFloat(s)
     let ctx = canvas(s, s)
@@ -233,7 +144,7 @@ func icon(_ picture: CGImage, size s: Int, zoom: CGFloat, focus: CGPoint) -> CGI
     ctx.saveGState()
     ctx.setShadow(offset: CGSize(width: 0, height: -S * 0.012), blur: S * 0.03, color: color(0, 0, 0, 0.45))
     ctx.addPath(shape)
-    ctx.setFillColor(color(0.05, 0.06, 0.08))
+    ctx.setFillColor(color(0, 0, 0))
     ctx.fillPath()
     ctx.restoreGState()
 
@@ -246,8 +157,9 @@ func icon(_ picture: CGImage, size s: Int, zoom: CGFloat, focus: CGPoint) -> CGI
     let dw = pw * fit, dh = ph * fit
     var dx = box.midX - focus.x * dw
     var dy = box.midY - (1 - focus.y) * dh
-    dx = min(box.minX, max(box.maxX - dw, dx))
-    dy = min(box.minY, max(box.maxY - dh, dy))
+    // Kept over the whole square where it covers it; smaller, the black round it is the square's own.
+    if dw >= box.width { dx = min(box.minX, max(box.maxX - dw, dx)) }
+    if dh >= box.height { dy = min(box.minY, max(box.maxY - dh, dy)) }
     ctx.draw(picture, in: CGRect(x: dx, y: dy, width: dw, height: dh))
     // Darker toward the corners, a little, so the middle holds the eye.
     let glow = CGGradient(colorsSpace: sRGB, colors: [color(0, 0, 0, 0), color(0, 0, 0, 0.32)] as CFArray, locations: [0.55, 1])!
@@ -265,98 +177,102 @@ func icon(_ picture: CGImage, size s: Int, zoom: CGFloat, focus: CGPoint) -> CGI
 
 // MARK: the logo
 
-/// The name, with the mech standing behind it, cut out, its legs going into the dark under the letters. Transparent
-/// round it: it goes over the menu's backdrop.
-func logo(mech: Picture) -> CGImage {
+/// The lockup: SYLVARA on the left, its rifle reaching out over WATER on the right, BATTLE ROYALE under it, all on
+/// black that fades out toward the logo's edges, so it sits on whatever the menu shows behind.
+func logo(_ render: Picture) -> CGImage {
     let W = 2400, H = 1000
-    let ctx = canvas(W, H)
     let Wf = CGFloat(W), Hf = CGFloat(H)
 
-    // The mech from its guns to its knees, big, its top near the logo's top; its legs go on down behind the letters.
-    let b = bounds(mech)
-    let shown = CGRect(x: b.minX, y: b.minY, width: b.width, height: b.height * 0.64)
-    let s = Hf * 0.8 / shown.height
-    let mechRect = CGRect(x: Wf * 0.5 - shown.width * s * 0.5, y: Hf * 0.985 - shown.height * s, width: shown.width * s, height: shown.height * s)
+    // The mech and its reflection, as tall as the logo, toward the left.
+    let b = lit(render)
+    let s = Hf * 0.97 / b.height
+    let mechRect = CGRect(x: Wf * 0.07 - b.minX * s, y: Hf * 0.015 - (CGFloat(render.h) - b.maxY) * s,
+                          width: CGFloat(render.w) * s, height: CGFloat(render.h) * s)
     let layer = canvas(W, H)
-    // A soft shadow round it, so it stands off whatever the menu shows behind.
-    layer.saveGState()
-    let shade = CGGradient(colorsSpace: sRGB, colors: [color(0.01, 0.015, 0.02, 0.55), color(0.01, 0.015, 0.02, 0)] as CFArray, locations: [0.3, 1])!
-    layer.translateBy(x: mechRect.midX, y: mechRect.midY + mechRect.height * 0.12)
-    layer.scaleBy(x: 1, y: 0.62)
-    layer.drawRadialGradient(shade, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: mechRect.width * 0.68, options: [])
-    layer.restoreGState()
-    // The mech, cut out of the street it was rendered in.
-    layer.draw(graded(mech.image.cropping(to: shown)!, exposure: 0.3, contrast: 1.12, saturation: 1.12), in: mechRect)
-    // Under the letters it all fades out.
+    layer.setFillColor(color(0, 0, 0))
+    layer.fill(CGRect(x: 0, y: 0, width: Wf, height: Hf))
+    layer.draw(render.image, in: mechRect)
+    // Gone to nothing at the edges, so there is no box round it on the menu: solid but for a soft band round the outside.
+    let inset = CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: CGRect(x: 110, y: 90, width: Wf - 220, height: Hf - 180))
+        .clampedToExtent().cropped(to: CGRect(x: 110, y: 90, width: Wf - 220, height: Hf - 180))
+    let soft = inset.composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: CGRect(x: -200, y: -200, width: Wf + 400, height: Hf + 400)))
+        .applyingGaussianBlur(sigma: 55).cropped(to: CGRect(x: 0, y: 0, width: Wf, height: Hf))
+    let edge = CIContext(options: [.workingColorSpace: sRGB, .outputColorSpace: sRGB])
+        .createCGImage(soft, from: CGRect(x: 0, y: 0, width: Wf, height: Hf), format: .RGBA8, colorSpace: sRGB)!
     let fade = canvas(W, H)
-    let fg = CGGradient(colorsSpace: sRGB, colors: [color(1, 1, 1, 1), color(1, 1, 1, 0)] as CFArray, locations: [0, 1])!
-    fade.drawLinearGradient(fg, start: CGPoint(x: 0, y: Hf * 0.5), end: CGPoint(x: 0, y: Hf * 0.22), options: [.drawsBeforeStartLocation])
+    fade.draw(edge, in: CGRect(x: 0, y: 0, width: Wf, height: Hf))
+    let ctx = canvas(W, H)
     ctx.saveGState()
-    ctx.clip(to: CGRect(x: 0, y: 0, width: Wf, height: Hf), mask: maskFromAlpha(fade.makeImage()!))
+    ctx.clip(to: CGRect(x: 0, y: 0, width: Wf, height: Hf), mask: grey(fade.makeImage()!))
     ctx.draw(layer.makeImage()!, in: CGRect(x: 0, y: 0, width: Wf, height: Hf))
     ctx.restoreGState()
 
-    // The name.
-    let size: CGFloat = 330
-    let font = "HelveticaNeue-CondensedBlack"
-    let name = lettering("SLIPSTREAM", font: font, size: size, tracking: 0.03)
+    // The name, under the rifle, to the right of the mech's water.
+    let size: CGFloat = 300
+    let name = lettering("WATER", font: "HelveticaNeue-CondensedBlack", size: size, tracking: 0.05)
     let nb = name.boundingBoxOfPath
-    // Leaned forward, as if into the wind.
-    let lean = CGAffineTransform(a: 1, b: 0, c: 0.16, d: 1, tx: 0, ty: 0)
-    var place = lean.concatenating(CGAffineTransform(translationX: Wf * 0.5 - nb.midX - nb.midY * 0.16, y: Hf * 0.2 - nb.minY))
+    var place = CGAffineTransform(translationX: Wf * 0.665 - nb.midX, y: Hf * 0.31 - nb.minY)
     let letters = name.copy(using: &place)!
     let lb = letters.boundingBoxOfPath
-
-    // A dark haze behind the letters, so they read over the mech and over whatever the menu shows.
+    // Its reflection in the black water under it, faint and going.
     ctx.saveGState()
-    let haze = CGGradient(colorsSpace: sRGB, colors: [color(0.01, 0.015, 0.02, 0.62), color(0.01, 0.015, 0.02, 0)] as CFArray, locations: [0, 1])!
-    ctx.translateBy(x: lb.midX, y: lb.midY)
-    ctx.scaleBy(x: 1, y: 0.34)
-    ctx.drawRadialGradient(haze, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: lb.width * 0.62, options: [])
+    var flip = CGAffineTransform(translationX: 0, y: 2 * lb.minY - 10).scaledBy(x: 1, y: -1)
+    let mirrored = letters.copy(using: &flip)!
+    ctx.addPath(mirrored)
+    ctx.clip()
+    let below = CGGradient(colorsSpace: sRGB, colors: [color(0.55, 0.72, 0.85, 0.22), color(0.55, 0.72, 0.85, 0)] as CFArray, locations: [0, 1])!
+    ctx.drawLinearGradient(below, start: CGPoint(x: 0, y: lb.minY - 10), end: CGPoint(x: 0, y: lb.minY - 10 - lb.height * 0.6), options: [])
     ctx.restoreGState()
-
     // Shadow and a dark edge.
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 30, color: color(0, 0, 0, 0.75))
+    ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 26, color: color(0, 0, 0, 0.8))
     ctx.addPath(letters)
-    ctx.setLineWidth(18)
+    ctx.setLineWidth(12)
     ctx.setLineJoin(.round)
-    ctx.setStrokeColor(color(0.03, 0.035, 0.045, 1))
+    ctx.setStrokeColor(color(0.02, 0.03, 0.04, 1))
     ctx.strokePath()
     ctx.restoreGState()
-    // The fill: white at the top, a cool steel at the foot, as the towers' glass is.
+    // The fill: white at the top, going to the pale blue of the water at the foot.
     ctx.saveGState()
     ctx.addPath(letters)
     ctx.clip()
-    let steel = CGGradient(colorsSpace: sRGB, colors: [color(1, 1, 1), color(0.93, 0.95, 0.98), color(0.66, 0.73, 0.82)] as CFArray,
-                           locations: [0, 0.5, 1])!
-    ctx.drawLinearGradient(steel, start: CGPoint(x: 0, y: lb.maxY), end: CGPoint(x: 0, y: lb.minY), options: [])
+    let ice = CGGradient(colorsSpace: sRGB, colors: [color(1, 1, 1), color(0.93, 0.97, 1), color(0.58, 0.78, 0.92)] as CFArray,
+                         locations: [0, 0.45, 1])!
+    ctx.drawLinearGradient(ice, start: CGPoint(x: 0, y: lb.maxY), end: CGPoint(x: 0, y: lb.minY), options: [])
     ctx.restoreGState()
 
-    // Under it, gold: a rule either side of BATTLE ROYALE.
-    let gold = color(1, 0.8, 0.36, 1)
-    let sub = lettering("BATTLE ROYALE", font: "HelveticaNeue-CondensedBold", size: 62, tracking: 0.32)
+    // Under it, BATTLE ROYALE between two rules, in the water's blue.
+    let blue = color(0.62, 0.84, 1, 1)
+    let sub = lettering("BATTLE ROYALE", font: "HelveticaNeue-CondensedBold", size: 50, tracking: 0.32)
     let sb = sub.boundingBoxOfPath
-    var subPlace = CGAffineTransform(translationX: Wf * 0.5 - sb.midX, y: lb.minY - 44 - sb.maxY)
+    var subPlace = CGAffineTransform(translationX: lb.midX - sb.midX, y: lb.minY - 70 - sb.maxY)
     let subPath = sub.copy(using: &subPlace)!
     let spb = subPath.boundingBoxOfPath
     ctx.saveGState()
     ctx.setShadow(offset: CGSize(width: 0, height: -4), blur: 10, color: color(0, 0, 0, 0.8))
     ctx.addPath(subPath)
-    ctx.setFillColor(gold)
+    ctx.setFillColor(blue)
     ctx.fillPath()
-    let ruleY = spb.midY - 3
-    let ruleLen = lb.width * 0.5 - spb.width * 0.5 - 40
-    for x in [spb.minX - 34 - ruleLen, spb.maxX + 34] {
-        let rule = CGGradient(colorsSpace: sRGB, colors: (x < spb.minX ? [color(1, 0.8, 0.36, 0), gold] : [gold, color(1, 0.8, 0.36, 0)]) as CFArray,
+    let ruleY = spb.midY - 2
+    let ruleLen = max(40, lb.width * 0.5 - spb.width * 0.5 - 30)
+    for x in [spb.minX - 28 - ruleLen, spb.maxX + 28] {
+        let rule = CGGradient(colorsSpace: sRGB, colors: (x < spb.minX ? [color(0.62, 0.84, 1, 0), blue] : [blue, color(0.62, 0.84, 1, 0)]) as CFArray,
                               locations: [0, 1])!
         ctx.saveGState()
-        ctx.clip(to: CGRect(x: x, y: ruleY, width: ruleLen, height: 6))
+        ctx.clip(to: CGRect(x: x, y: ruleY, width: ruleLen, height: 4))
         ctx.drawLinearGradient(rule, start: CGPoint(x: x, y: 0), end: CGPoint(x: x + ruleLen, y: 0), options: [])
         ctx.restoreGState()
     }
     ctx.restoreGState()
     return ctx.makeImage()!
+}
+
+/// A greyscale mask from a picture's brightness, for `clip(to:mask:)`.
+func grey(_ img: CGImage) -> CGImage {
+    let g = CGContext(data: nil, width: img.width, height: img.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                      bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+    g.draw(img, in: CGRect(x: 0, y: 0, width: img.width, height: img.height))
+    return g.makeImage()!
 }
 
 /// A greyscale mask from a picture's alpha, for `clip(to:mask:)`.
@@ -378,40 +294,40 @@ func maskFromAlpha(_ img: CGImage) -> CGImage {
 
 // MARK: making them
 
-guard let iconShot = Picture(shots.appendingPathComponent("icon_a.png")),
-      let wide = Picture(shots.appendingPathComponent("wide_a.png")),
-      let wideBare = Picture(shots.appendingPathComponent("wide_a_bare.png")) else {
-    print("make_logo: icon_a.png, wide_a.png and wide_a_bare.png are needed in \(shots.path) (--logo-shots)")
+guard let iconRender = Picture(renders.appendingPathComponent("icon.png")), let closeRender = Picture(renders.appendingPathComponent("close.png")),
+      let logoRender = Picture(renders.appendingPathComponent("logo.png")) else {
+    print("make_logo: icon.png, close.png and logo.png are needed in \(renders.path) (Tools/blender/water_logo.py)")
     exit(1)
 }
 
-let iconPicture = graded(iconShot.image, exposure: 0.12, contrast: 1.1, saturation: 1.12)
 let sizes: [(name: String, px: Int)] = [
     ("icon_16x16@1x", 16), ("icon_16x16@2x", 32), ("icon_32x32@1x", 32), ("icon_32x32@2x", 64),
     ("icon_128x128@1x", 128), ("icon_128x128@2x", 256), ("icon_256x256@1x", 256), ("icon_256x256@2x", 512),
     ("icon_512x512@1x", 512), ("icon_512x512@2x", 1024),
 ]
+/// The icon at a size: small, the whole mech is too fine to read, so in close on its hull and rifle.
+/// Large, the whole mech in the square with a little room round it, the wings' tips to the muzzle.
+let whole = lit(iconRender, floor: 40)
+let wholeZoom = min(0.9 * CGFloat(iconRender.w) / whole.width, 0.9 * CGFloat(iconRender.h) / whole.height)
+let wholeFocus = CGPoint(x: whole.midX / CGFloat(iconRender.w), y: whole.midY / CGFloat(iconRender.h))
+func iconAt(_ px: Int) -> CGImage {
+    px <= 64 ? icon(closeRender.image, size: px, zoom: 1.0, focus: CGPoint(x: 0.5, y: 0.5))
+        : icon(iconRender.image, size: px, zoom: wholeZoom, focus: wholeFocus)
+}
 for (name, px) in sizes {
-    // Small, the whole street is a blur: in close on the hull instead.
-    let zoom: CGFloat = px <= 32 ? 1.75 : (px <= 64 ? 1.5 : 1.3)
-    let img = icon(iconPicture, size: px, zoom: zoom, focus: CGPoint(x: 0.5, y: px <= 64 ? 0.47 : 0.4))
-    save(img, iconSet.appendingPathComponent(name + ".png"))
+    save(iconAt(px), iconSet.appendingPathComponent(name + ".png"))
 }
 print("make_logo: icon written to \(iconSet.path)")
 
-let mech = cutOut(wide, wideBare)
-let logoImage = logo(mech: mech)
-save(logoImage, logoDir.appendingPathComponent("slipstream_logo.png"))
-print("make_logo: logo written to \(logoDir.path)/slipstream_logo.png")
+let logoImage = logo(logoRender)
+save(logoImage, logoDir.appendingPathComponent("water_logo.png"))
+print("make_logo: logo written to \(logoDir.path)/water_logo.png")
 
 if let preview {
-    save(mech.image, preview.appendingPathComponent("mech_cutout.png"))
-    save(icon(iconPicture, size: 1024, zoom: 1.3, focus: CGPoint(x: 0.5, y: 0.4)), preview.appendingPathComponent("icon_1024.png"))
-    save(icon(iconPicture, size: 64, zoom: 1.5, focus: CGPoint(x: 0.5, y: 0.47)), preview.appendingPathComponent("icon_64.png"))
-    save(icon(iconPicture, size: 32, zoom: 1.75, focus: CGPoint(x: 0.5, y: 0.47)), preview.appendingPathComponent("icon_32.png"))
+    for px in [1024, 128, 64, 32] { save(iconAt(px), preview.appendingPathComponent("icon_\(px).png")) }
     // The logo over a dark backdrop, as the menu has it.
     let ctx = canvas(2400, 1000)
-    ctx.setFillColor(color(0.06, 0.07, 0.09))
+    ctx.setFillColor(color(0.16, 0.18, 0.2))
     ctx.fill(CGRect(x: 0, y: 0, width: 2400, height: 1000))
     ctx.draw(logoImage, in: CGRect(x: 0, y: 0, width: 2400, height: 1000))
     save(ctx.makeImage()!, preview.appendingPathComponent("logo_on_dark.png"))

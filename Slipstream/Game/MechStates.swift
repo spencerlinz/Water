@@ -497,7 +497,7 @@ extension Game {
         var hit = false
         world.eachSolidIndex(x0: box.min.x, x1: box.max.x, z0: box.min.z, z1: box.max.z) { i in
             let s = world.solids[i]
-            guard !hit, world.solidTags[i] != SolidTag.tree, world.solidTags[i] != SolidTag.rubble, s.overlaps(box),
+            guard !hit, world.solidTags[i] != SolidTag.tree, world.solidTags[i] != SolidTag.rubble, world.solidTags[i] != SolidTag.piece, s.overlaps(box),
                   Swift.max(s.max.x - s.min.x, s.max.z - s.min.z) >= Mech.trample else { return }
             hit = true
         }

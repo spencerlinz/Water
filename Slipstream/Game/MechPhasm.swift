@@ -24,7 +24,9 @@ import simd
 //    anti-mech suit too), and does less and less past that. Nothing of it gets into an enemy cleric's bubble.
 //  - Its cluster grenades (Grenade), once bought: two, one back every 12 s, 1 s between throws; each splits after
 //    1.5 s, or on whatever it hits, into 24 bomblets that blanket the circle under it, 6 m round, and go off one after
-//    another 0.6 to 1 s after they land (`Grenades.swift`: `GrenadeKind.cluster`, `.bomblet`).
+//    another 0.6 to 1 s after they land (`Grenades.swift`: `GrenadeKind.cluster`, `.bomblet`). Each is a blast bigger
+//    than a mech's rocket: it kills anyone on foot near it and reaches 8 m, holes and brings down buildings as a mech's
+//    rocket does, and does up to 300 to a mech; all of them together wreck most of a mech they come down on.
 // It can shoot and throw while it clings to a wall: other arms hold on.
 //
 // The host runs it; the others are told everything about it (`MechNet.phasm`) and pose it the same.
@@ -133,9 +135,12 @@ extension Mech {
     static let bombletFuse: Float = 0.6
     /// The bomblets go off one after another, over this long after `bombletFuse`.
     static let bombletRoll: Float = 0.4
-    static let bombletRadius: Float = 4
-    static let bombletDamage: Float = 60
-    static let bombletVsMech: Float = 150
+    /// Each one's blast: how far it reaches, what it does to someone on foot beside it and to a mech it is against.
+    static let bombletRadius: Float = 8
+    static let bombletDamage: Float = 150
+    static let bombletVsMech: Float = 300
+    /// What it breaks as: a mech's rocket (holes, buildings, cars).
+    static let bombletBreaks = Projectile.Kind.mechRocket.rawValue
     static let clusterName = "PHASM cluster"
     // Insect mode: its speed on anything, how quickly it gets to it, how low the body goes (of its height standing), and
     // the size of what it can take hold of (anything bigger across than this, not a tree or a prop).
@@ -187,14 +192,14 @@ extension Mech.Spec {
         shop: [(.cloak, Mech.cloakPrice, "PHASM CLOAK",
                 "Hold still 3 s and it's all but gone; bots can't see it, nothing locks on. Its first shot out of it does 4x damage."),
                (.cluster, Mech.clusterPrice, "PHASM CLUSTER",
-                "Cluster grenades (G): each bursts into 24 bomblets that blanket the circle under it. Two carried, one back every 12 s.")])
+                "Cluster grenades (G): each bursts into 24 bomblets that blanket the circle under it, each a blast bigger than a mech's rocket. Two carried, one back every 12 s.")])
 }
 
 extension Game {
     // MARK: finding what it can hold
 
     /// Where a ray first meets something PHASM can take hold of: the ground, or anything big (a building's wall or
-    /// floor, a cliff, rubble), not a tree, a prop or a mech. Its distance and the way the face there faces.
+    /// floor, a cliff, rubble), not a tree, a prop, a piece out in the open that breaks under it, or a mech. Its distance and the way the face there faces.
     func phasmCast(_ o: float3, _ d: float3, _ maxT: Float) -> (t: Float, n: float3)? {
         var best: (t: Float, n: float3)? = world.terrain?.raycast(origin: o, dir: d, maxT: maxT).map { ($0.t, $0.normal) }
         var bestT = best?.t ?? maxT
@@ -203,7 +208,7 @@ extension Game {
         var bestI = -1
         world.eachSolidIndex(x0: Swift.min(o.x, e.x), x1: Swift.max(o.x, e.x), z0: Swift.min(o.z, e.z), z1: Swift.max(o.z, e.z)) { i in
             let tag = world.solidTags[i]
-            guard tag != SolidTag.tree, tag != SolidTag.prop else { return }
+            guard tag != SolidTag.tree, tag != SolidTag.prop, tag != SolidTag.piece else { return }
             let s = world.solids[i]
             let ext = s.max - s.min
             guard Swift.max(ext.x, Swift.max(ext.y, ext.z)) >= Mech.phasmGrip else { return }
@@ -237,7 +242,7 @@ extension Game {
         world.eachSolidIndex(x0: box.min.x, x1: box.max.x, z0: box.min.z, z1: box.max.z) { i in
             guard !hit else { return }
             let tag = world.solidTags[i]
-            guard tag != SolidTag.tree, tag != SolidTag.prop else { return }
+            guard tag != SolidTag.tree, tag != SolidTag.prop, tag != SolidTag.piece else { return }
             let s = world.solids[i]
             let ext = s.max - s.min
             guard Swift.max(ext.x, Swift.max(ext.y, ext.z)) >= Mech.phasmGrip, s.overlaps(box) else { return }
@@ -865,13 +870,14 @@ extension Game {
         effects.addLight(p, color: float3(8, 6, 4), radius: 4, life: 0.08)
     }
 
-    /// A bomblet goes off: a small blast that hurts the buildings as a frag does, soldiers within `bombletRadius` and
-    /// other squads' mechs. On the host.
+    /// A bomblet goes off: a blast bigger than a mech's rocket's (`presentBombletBlast`) that breaks what is round it as
+    /// one does (walls holed, buildings brought down, cars set off), and kills or hurts soldiers and other squads' mechs
+    /// out to `bombletRadius`. On the host.
     func bombletBlast(_ g: ThrownGrenade) {
-        presentGrenadeBlast(at: g.pos)
+        presentBombletBlast(at: g.pos, id: g.id)
         onNetEvent?(.grenadeBlast(id: g.id, pos: g.pos, kind: .bomblet))
         let owner = soldiers.first { $0.id == g.owner }
-        blastDestruction(at: g.pos, wall: nil, kind: WallHole.frag, by: owner)
+        blastDestruction(at: g.pos, wall: nil, kind: Mech.bombletBreaks, by: owner)
         guard let owner else { return }
         noiseEvents.append((g.pos, owner.team, 0))
         blastMechs(at: g.pos, by: owner, radius: Mech.bombletRadius, damage: Mech.bombletVsMech)
@@ -882,6 +888,29 @@ extension Game {
             var dmg = Mech.bombletDamage * pow(1 - d / Mech.bombletRadius, 1.2) * (v === owner ? 0.5 : 1)
             hurtByMech(v, &dmg, by: owner, weapon: Mech.clusterName, headshot: false)
         }
+    }
+
+    /// What a bomblet going off is seen and heard as, on the host and clients alike: a fireball bigger than a mech
+    /// rocket's, earth and burning pieces thrown up, a ring of dust, black smoke left hanging, a wide scorch, here and
+    /// there the ground left burning, and the shake of it out to 45 m. Every fourth booms (two dozen at once would take
+    /// every voice there is, and one after another they roll like thunder anyway).
+    func presentBombletBlast(at p: float3, id: UInt16) {
+        if id % 4 == 0 { onSound?(.explosion(p)) }
+        let under = world.raycast(origin: p + float3(0, 0.3, 0), dir: float3(0, -1, 0), maxT: 4)
+        effects.addBombletBlast(at: p, ground: under?.position.y)
+        if let g = under, g.t < 1.5 {
+            effects.addScorch(at: g.position, normal: g.normal, size: 2.6)
+            if id % 5 == 0 { effects.addFire(at: g.position + float3(0, 0.1, 0), size: 0.9, life: randf(6, 10)) }
+        }
+        // Blackening a wall it went off beside.
+        if map.city != nil {
+            var near: RayHit?
+            for d in [float3(1, 0, 0), float3(-1, 0, 0), float3(0, 0, 1), float3(0, 0, -1)] {
+                if let h = world.shotCast(origin: p + float3(0, 0.4, 0), dir: d, maxT: 1.5), h.t < (near?.t ?? .greatestFiniteMagnitude) { near = h }
+            }
+            if let h = near { effects.addScorch(at: h.position, normal: h.normal, size: 2.2) }
+        }
+        if let me = player, me.alive { shake = Swift.max(shake, 1.4 * saturate(1 - length(me.pos - p) / 45)) }
     }
 }
 

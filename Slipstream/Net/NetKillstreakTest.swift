@@ -94,16 +94,24 @@ enum NetKillstreakTest {
             check("the client's squad's streak reaches it", wait(3) { step(); return ck.streak(of: you.squad) == 1 },
                   ck.streak.map(String.init).joined(separator: " "))
             let mirror = clientGame.soldiers[foe.id]
-            check("and the wreck's pilot dead there, waiting to come back", wait(3) { step(); return !mirror.alive && (ck.back[foe.id] ?? 0) > 0 })
+            check("and the wreck's pilot dead there, out with no clock while its squad stands", wait(3) { step(); return !mirror.alive }
+                  && ck.back[foe.id] == nil && clientGame.soldiers.contains { $0.squad == foe.squad && $0.alive })
         }
 
-        // The client wrecked: it waits, its pick can change, and it comes back.
+        // The client wrecked: it's out while its squad stands, its pick can change, and it comes back with its squad.
         if let them = hostGame.soldiers.first(where: { $0.squad != remote.squad && $0.alive }), let mine = hostGame.mech(piloting: remote) {
             hostGame.wreckMech(mine, by: them)
-            check("wrecked, the client is dead and sees how long until it's back", wait(3) { step(); return !you.alive && (ck.back[you.id] ?? 0) > 0 },
-                  String(format: "%.1f s", ck.back[you.id] ?? -1))
+            check("wrecked, the client is dead, out with no clock while its squad stands", wait(3) { step(); return !you.alive }
+                  && ck.back[you.id] == nil && clientGame.soldiers.contains { $0.squad == you.squad && $0 !== you && $0.alive })
             check("and can pick again", clientGame.killstreakChoosing(you))
             clientGame.buy(Killstreak.pickCode + Killstreak.index(of: .phasm))
+            run(1)
+            check("still out a second later", !you.alive && !remote.alive)
+            for mate in hostGame.soldiers where mate.squad == remote.squad && mate !== remote && mate.alive {
+                if let mm = hostGame.mech(piloting: mate) { hostGame.wreckMech(mm, by: them) }
+            }
+            check("the rest of its squad wrecked: the client sees how long until they're all back", wait(3) { step(); return (ck.back[you.id] ?? 0) > 0 },
+                  String(format: "%.1f s", ck.back[you.id] ?? -1))
             let back = wait(Double(Killstreak.wipeRespawnTime) + 6) { step(); return you.alive && clientGame.mech(piloting: you) != nil }
             check("it comes back in, in its new pick", back && clientGame.mech(piloting: you)?.kind == .phasm && hostGame.mech(piloting: remote)?.kind == .phasm,
                   "\(clientGame.mech(piloting: you)?.spec.name ?? "none")")

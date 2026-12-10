@@ -588,7 +588,36 @@ enum MechTest {
             check("locals are easier to kill than anyone playing", Game.npcHealth < 100 && npcs.dropFirst(4).allSatisfy { !$0.alive || $0.health <= Game.npcHealth })
         }
 
-        // Wrecked: the pilot is thrown clear, it collapses where it stands, and a moment later it goes up.
+        // Wrecked: the pilot is thrown clear, it collapses where it stands, and a moment later it goes up. On open ground,
+        // with room for its hull to come down whichever way it goes: the fighting round it may have left a heap by it
+        // (cover broken, then the building behind it hit).
+        do {
+            let here = mech.pos
+            func level(_ q: float3) -> Bool {
+                let land = map.world.terrain?.height(q.x, q.z) ?? q.y
+                for k in 0..<12 {
+                    for d in [Float(0), 6, 12] {
+                        let a = Float(k) * .pi / 6
+                        let p = q + float3(cos(a), 0, sin(a)) * d
+                        let g = map.world.terrain?.height(p.x, p.z) ?? land
+                        if abs(g - land) > 0.8 || abs(game.mechGround(float3(p.x, land + 0.5, p.z)) - g) > 0.05 || game.mechBlocked(float3(p.x, g, p.z), mech.spec) { return false }
+                    }
+                }
+                return true
+            }
+            if !level(here), let open = Swift.stride(from: Float(10), through: 150, by: 10).lazy.flatMap({ d in
+                (0..<16).lazy.map { k -> float3 in
+                    let a = Float(k) * .pi / 8
+                    var q = here + float3(cos(a), 0, sin(a)) * d
+                    q.y = map.world.terrain?.height(q.x, q.z) ?? here.y
+                    return q
+                }
+            }).first(where: level) {
+                mech.pos = open
+                mech.vel = .zero
+                step(1)
+            }
+        }
         let standingHips = game.pose(of: mech).pelvis.translation.y - mech.pos.y
         game.damageMech(mech, mech.health + 1, by: shooter, at: mech.pos + float3(0, 3, 0))
         let left = mech.health

@@ -35,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let rect = NSRect(x: 0, y: 0, width: 1600, height: 900)
         window = NSWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "Slipstream"
+        window.title = "Water"
         window.collectionBehavior = [.fullScreenPrimary]
         window.delegate = self
         view = GameView(frame: rect, device: device)
@@ -110,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let appItem = NSMenuItem()
         main.addItem(appItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Quit Slipstream", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit Water", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         let viewItem = NSMenuItem()
         main.addItem(viewItem)
@@ -121,6 +121,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    /// A copy still called Slipstream on disk is called Water from here on (`UpdateClient.takeNewName`).
+    func applicationWillTerminate(_ notification: Notification) {
+        let here = Bundle.main.bundleURL.standardizedFileURL, me = NSRunningApplication.current
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+            .contains { $0 != me && $0.bundleURL?.standardizedFileURL == here }
+        _ = UpdateClient.takeNewName(here, build: BuildInfo.number, othersRunning: others)
+    }
 
     func windowDidResignKey(_ notification: Notification) {
         view?.windowLostFocus()
@@ -740,7 +748,7 @@ final class GameView: MTKView, MTKViewDelegate {
                 inventoryScreen.open()
             } else if let p = game.player, game.mech(piloting: p) != nil, !game.matchOver {
                 // Piloting there is no inventory to open; at a buy station, the key opens and closes its shop, from the
-                // cockpit. (Not Reload's tap: that vents or reloads, and the station is where a mech is bought.)
+                // cockpit, as Reload's tap does there.
                 if hud.showBuy { hud.showBuy = false } else if game.canBuy(p) { openShop() }
             }
             return
@@ -772,10 +780,15 @@ final class GameView: MTKView, MTKViewDelegate {
             return
         }
         if hud.showBuy {
+            // Piloting, Reload's tap shuts the shop it opened.
+            if action == .reload, let p = game.player, game.mech(piloting: p) != nil {
+                hud.showBuy = false
+                return
+            }
             buyCenter.key(Int(code), action: action)
             return
         }
-        // Mech Killstreak, at the start or waiting to come back: 1 to 5 pick the mech, the weapon key the next one along.
+        // Mech Killstreak, at the start or while out: 1 to 5 pick the mech, the weapon key the next one along.
         if let p = game.player, game.killstreakChoosing(p) {
             if let n = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5].firstIndex(of: Int(code)) {
                 pickKillstreakMech(n)
@@ -820,7 +833,14 @@ final class GameView: MTKView, MTKViewDelegate {
         switch action {
         // Reload's input uses what's in front of them instead, when there is something (decided on the press, before its
         // hold: `useOrWait`).
-        case .reload: reloadPressed = true
+        case .reload:
+            // Piloting by a buy station, in any battle royale: the tap opens its shop (and shuts it), as it does on foot.
+            // Held, it is the mech's as ever (climbing out, where anyone may).
+            if let p = game.player, p.alive, game.mech(piloting: p) != nil, game.canBuy(p), !game.matchOver {
+                if hud.showBuy { hud.showBuy = false } else { openShop() }
+            } else {
+                reloadPressed = true
+            }
         // The knife and the launcher come with the weapon's input, tapped twice and held.
         case .launcher: slotRequest = 5
         case .knife: slotRequest = 4
@@ -1313,6 +1333,11 @@ final class GameView: MTKView, MTKViewDelegate {
         if overlayOpen && [.dpadUp, .dpadDown, .dpadLeft, .dpadRight].contains(b) { padCursor = nil }
         if hud.showBuy {
             held.remove(code)
+            // Piloting, Reload's button shuts the shop it opened.
+            if controls.action(for: code) == .reload, let p = game.player, game.mech(piloting: p) != nil {
+                hud.showBuy = false
+                return
+            }
             buyCenter.pad(b)
             return
         }
@@ -1959,7 +1984,7 @@ final class GameView: MTKView, MTKViewDelegate {
         hud.talkers = talking.map { $0 < players.count ? players[$0].name : "Someone" }
         hud.talking = voice.mic == .live
         switch voice.mic {
-        case .blocked: hud.micNote = "Slipstream isn't allowed the microphone: System Settings > Privacy & Security > Microphone"
+        case .blocked: hud.micNote = "Water isn't allowed the microphone: System Settings > Privacy & Security > Microphone"
         case .missing: hud.micNote = "No microphone found"
         default: hud.micNote = ""
         }
@@ -2824,11 +2849,11 @@ final class GameView: MTKView, MTKViewDelegate {
         let bw: Float = 360, x = W * 0.5 - bw * 0.5
         var y = H * 0.44
         if let logo = Icons.logo {
-            // The name with the mech behind it, its foot just above the buttons, clear of the panels in the corners.
+            // The name with SYLVARA beside it, its foot just above the buttons, clear of the panels in the corners.
             let lw = Swift.min(800, W - 680), lh = lw / logo.aspect
             ui.icon(logo.texture, W * 0.5 - lw * 0.5, y - 18 - lh, lw, lh)
         } else {
-            ui.text("SLIPSTREAM", W * 0.5, H * 0.14, size: 130, color: float4(1, 0.96, 0.9, 1), align: .center)
+            ui.text("WATER", W * 0.5, H * 0.14, size: 130, color: float4(1, 0.96, 0.9, 1), align: .center)
             ui.text("BATTLE ROYALE", W * 0.5, H * 0.14 + 138, size: 20, color: float4(1, 0.78, 0.35, 1), align: .center)
         }
         if button(ui, "PLAY", x: x, y: y, w: bw, h: 62, selected: true, size: 34) { openSoloLobby() }
@@ -4734,21 +4759,21 @@ final class GameView: MTKView, MTKViewDelegate {
     /// how to get it for someone who hasn't. Short enough to read in a message, in the order it is needed.
     static func inviteText(link: String) -> String {
         """
-        Come play Slipstream with me.
+        Come play Water with me.
 
-        Already have Slipstream? Open the invitation attached to this message. It starts the game and puts you in my match.
+        Already have Water (it used to be called Slipstream)? Open the invitation attached to this message. It starts the game and puts you in my match.
         - If it says my game is newer than yours, press UPDATE FROM HOST. It fetches what has changed from me, restarts and rejoins. It takes a minute and you don't download anything yourself.
         - If it can't reach my game at all, your copy is from before that worked: get it again from the link below, once.
 
         New to it?
         1. \(link.isEmpty ? "Ask me for the game: I'll send it to you." : "Download it here: \(link)")
-        2. Unzip it if your Mac hasn't already, and drag Slipstream into your Applications folder. It has to be in Applications, or it can't update itself later.
+        2. Unzip it if your Mac hasn't already, and drag Water into your Applications folder. It has to be in Applications, or it can't update itself later.
         3. Open it. The first time, your Mac will refuse: go to System Settings > Privacy & Security, scroll down and click Open Anyway.
         4. Then open the invitation attached to this message.
         """
     }
 
-    /// Opens a message with an invitation attached: a small file that opens Slipstream on the friend's Mac and joins
+    /// Opens a message with an invitation attached: a small file that opens Water on the friend's Mac and joins
     /// this game. It carries the internet address if the host has looked it up, and the local one otherwise.
     private func inviteByMessage() {
         let port = mappedPort ?? netHost?.server.boundPort ?? NetConfig.defaultPort
@@ -4758,7 +4783,7 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         let address = host.contains(":") ? host : host + (port == NetConfig.defaultPort ? "" : ":\(port)")
         let safeName = playerName.filter { $0.isLetter || $0.isNumber || $0 == " " }
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Join \(safeName.isEmpty ? "my" : safeName + "'s") Slipstream game.slipinvite")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Join \(safeName.isEmpty ? "my" : safeName + "'s") Water game.slipinvite")
         try? "slipstream://join/\(address)\n".write(to: file, atomically: true, encoding: .utf8)
         // The download link can be changed without a rebuild: `defaults write com.spencerlinz.Slipstream downloadLink <url>`.
         let text = GameView.inviteText(link: UserDefaults.standard.string(forKey: "downloadLink") ?? GameView.downloadLink)
@@ -5209,7 +5234,7 @@ final class GameView: MTKView, MTKViewDelegate {
         if games.isEmpty {
             ui.rect(x, y, bw, 46, float4(1, 1, 1, 0.05))
             let blocked = browser?.trouble != nil
-            ui.text(blocked ? "Can't search: allow Slipstream in System Settings > Privacy > Local Network" : "Looking for games...",
+            ui.text(blocked ? "Can't search: allow Water in System Settings > Privacy > Local Network" : "Looking for games...",
                     W * 0.5, y + 12, size: blocked ? 15 : 18, color: blocked ? float4(1, 0.6, 0.4, 1) : float4(1, 1, 1, 0.55), align: .center)
             y += 54
         }
@@ -5262,7 +5287,7 @@ final class GameView: MTKView, MTKViewDelegate {
             if button(ui, "CANCEL", x: x, y: y + 150, w: 340, h: 44, size: 19) { leaveLobby() }
         case .ready:
             ui.text("STARTING AGAIN", W * 0.5, y, size: 54, align: .center)
-            ui.text(updateTrouble.isEmpty ? "The update is in. Slipstream is restarting." : updateTrouble, W * 0.5, y + 70, size: 19, color: label, align: .center)
+            ui.text(updateTrouble.isEmpty ? "The update is in. Water is restarting." : updateTrouble, W * 0.5, y + 70, size: 19, color: label, align: .center)
             if updateTrouble.isEmpty { finishUpdate(client) } else if button(ui, "LEAVE", x: x, y: y + 120, w: 340, h: 44, size: 19) { leaveLobby() }
         case let .refused(why), let .failed(why):
             // Said only while there is no game to be in: someone who is in the lobby can carry on.
@@ -5667,7 +5692,7 @@ final class GameView: MTKView, MTKViewDelegate {
                     }
                 }
                 ry += 42
-                ui.text("First squad to wreck \(Killstreak.goal) mechs in a row wins. Wiped out: all back in, the streak at 0.", rightX, ry, size: 13, color: faint)
+                ui.text("First to wreck \(Killstreak.goal) mechs in a row wins. Down, you wait for your squad; all down, all back at 0.", rightX, ry, size: 13, color: faint)
                 ry += 18
                 ui.text("No ring, no hexes, all of Austin. Buy stations work from the cockpit.", rightX, ry, size: 13, color: faint)
                 ry += 18
@@ -7485,6 +7510,24 @@ extension GameView {
             }
             game.boardMech(me, m)
             seconds(m.spec.embarkTime + 0.5)
+            // Out of the station's reach, where Reload's tap is the mech's own (by one, it opens the shop): the first spot
+            // out from its front, else round it, where the mech stands free with room ahead to dash.
+            let ahead = float3(-sin(m.yaw), 0, -cos(m.yaw))
+            func free(_ p: float3) -> Bool { !game.mechBlocked(p, m.spec) && !game.mechBlocked(p + ahead * 5, m.spec) }
+            search: for turn in stride(from: Float(0), to: 2 * .pi, by: .pi / 6) {
+                let dir = float3(sin(station.yaw + turn), 0, cos(station.yaw + turn))
+                for d in stride(from: Royale.mechStationReach + 6, through: Royale.mechStationReach + 45, by: 3) {
+                    let q = station.pos + dir * d
+                    let p = float3(q.x, game.mechGround(q + float3(0, 3, 0)), q.z)
+                    if free(p) {
+                        m.pos = p
+                        me.pos = p
+                        break search
+                    }
+                }
+            }
+            frame(2)
+            if game.canBuy(me) { print("\(m.spec.name): no free spot out of the station's reach") }
             return m
         }
 
@@ -7557,6 +7600,19 @@ extension GameView {
             }
             play(pad ? .controller : .keyboardMouse)
             setCapture(true)
+
+            // A mech by a station: Reload's tap opens its shop from the cockpit, on the mech's upgrades, and shuts it.
+            if let m = pilot(.mech) {
+                let back = float3(station.pos.x, 0, station.pos.z) + float3(sin(station.yaw), 0, cos(station.yaw)) * 8
+                m.pos = float3(back.x, game.mechGround(back + float3(0, 3, 0)), back.z)
+                me.pos = m.pos
+                frame(2)
+                ability("the mech", "shop, by a station", .reload, acts(.reload, pad: pad) { hud.showBuy }, "can buy \(game.canBuy(me))")
+                check("\(on): the shop opens on the mech's own upgrades", buyCenter.isOpen && buyCenter.showsMechUpgrades)
+                ability("the mech", "shop shut again", .reload, acts(.reload, pad: pad) { !hud.showBuy })
+                hud.showBuy = false
+                frame(2)
+            }
 
             // The first mech, all of it bought.
             if let m = pilot(.mech, then: [.mechRockets, .mechBoost, .mechSword]) {
@@ -7733,11 +7789,15 @@ extension GameView {
         frame(2)
         let reload = controls.keyboard["reload"] ?? kVK_ANSI_R
         let inventory = controls.keyboard["inventory"] ?? kVK_Tab
-        // Reload's tap is still the mech's there (PHASM's reloads its pistol), not the shop's.
+        // Reload's tap there opens the shop from the cockpit (PHASM's pistol isn't reloaded), and shuts it again.
         m.phasm.ammo = 2
         tap(reload)
         frame(2)
-        check("by a station, Reload's tap is still the mech's: PHASM reloads, no shop", !hud.showBuy && m.phasm.reloadT > 0 && me.mechID == m.id)
+        check("by a station, Reload's tap opens the shop from the cockpit", hud.showBuy && m.phasm.reloadT <= 0 && me.mechID == m.id)
+        check("on the mech's own upgrades, with nothing to click first", buyCenter.isOpen && buyCenter.showsMechUpgrades)
+        tap(reload)
+        frame(2)
+        check("and its tap again shuts it", !hud.showBuy)
         tap(inventory)
         check("the inventory key opens the shop, from the cockpit", hud.showBuy && me.mechID == m.id && me.alive)
         shot("killstreak_station_shop")
@@ -7759,6 +7819,9 @@ extension GameView {
         key(reload, down: false)
         frame(3)
         check("away from a station, Reload held never climbs out here", me.mechID == m.id && !hud.showBuy)
+        tap(reload)
+        frame(2)
+        check("and its tap there is the mech's: PHASM reloads, no shop", !hud.showBuy && m.phasm.reloadT > 0)
 
         // Wrecked: a number key picks the next one.
         if let them = game.soldiers.first(where: { $0.squad != me.squad && $0.alive }) {
@@ -7768,6 +7831,14 @@ extension GameView {
             tap(kVK_ANSI_2)
             check("2: the ANVIL next time", k.picks[me.id] == .anvil)
             shot("killstreak_waiting")
+            check("out while their squadmate stands, with no clock", !me.alive && k.back[me.id] == nil)
+            // The rest of the squad wrecked: then they all come back, in 10 s.
+            for mate in game.soldiers where mate.squad == me.squad && mate !== me && mate.alive {
+                if let mm = game.mech(piloting: mate) { game.wreckMech(mm, by: them) }
+            }
+            frame(30)
+            check("the squad wiped out: the clock starts", (k.back[me.id] ?? 0) > 0)
+            shot("killstreak_wiped")
             var n = 0
             while !me.alive && n < 60 * 12 {
                 frame()

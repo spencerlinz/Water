@@ -1836,6 +1836,11 @@ extension Game {
                 presentClusterPop(at: pos)
                 break
             }
+            // One of its bomblets: a blast of its own, bigger than a mech rocket's.
+            if kind == .bomblet {
+                presentBombletBlast(at: pos, id: id)
+                break
+            }
             // A sword's cut (a mech swinging one, close by) is heard as the blade striking, not a grenade.
             let sword = id == UInt16.max && !flash ? mechs.first { !$0.isAnvil && $0.swingT > 0.15
                 && length(float2($0.pos.x - pos.x, $0.pos.z - pos.z)) < Mech.swordReach + 4 } : nil

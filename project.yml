@@ -42,9 +42,7 @@ targets:
         # build.sh sets this to the time of the build.
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_OBJC_BRIDGING_HEADER: Slipstream/Engine/ShaderTypes.h
-        GENERATE_INFOPLIST_FILE: YES
+        # The app's whole Info.plist is Config/Info-Additions.plist: generated, it would be named Slipstream.
+        GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Config/Info-Additions.plist
-        INFOPLIST_KEY_NSPrincipalClass: NSApplication
-        INFOPLIST_KEY_CFBundleDisplayName: Slipstream
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.action-games

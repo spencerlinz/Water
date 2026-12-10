@@ -33,6 +33,45 @@ enum LogoShots {
         Framing(name: "wide_a", width: 3072, height: 1536, distance: 17, height0: 0.6, lookUp: 9, fov: 58),
     ]
 
+    /// `--logo-pose <file>`: SYLVARA standing still on the avenue as the game poses it, for the logo and icon
+    /// (`Tools/blender/water_logo.py`): each part's frame in game metres, Y up, facing -Z, the point under its hips at
+    /// the origin, column by column; and the scale the parts are drawn at.
+    static func pose(to path: String) -> Bool {
+        guard let st = TrailerStage() else {
+            print("logo: no Metal device")
+            return false
+        }
+        st.clear()
+        let at = st.at(0, -55)
+        st.game.mechSerial += 1
+        let m = Mech(id: st.game.mechSerial, owner: st.cast(0).id, squad: 0, at: at, yaw: 0, kind: .sylvara)
+        m.health = m.maxHealth
+        m.pos.y = st.game.mechGround(float3(at.x, st.ground(at) + 1, at.z))
+        m.dropT = 0
+        st.game.mechs.append(m)
+        for _ in 0..<240 { st.step(1 / 60) }
+        let p = st.game.pose(of: m)
+        let base = m.shownPos
+        func frame(_ x: float4x4) -> [Float] {
+            var x = x
+            x.columns.3 -= float4(base, 0)
+            return [x.columns.0, x.columns.1, x.columns.2, x.columns.3].flatMap { [$0.x, $0.y, $0.z, $0.w] }
+        }
+        let frames: [String: [Float]] = [
+            "pelvis": frame(p.pelvis), "torso": frame(p.torso), "arm_rifle": frame(p.armR), "arm_left": frame(p.armL),
+            "thigh_L": frame(p.thigh[0]), "thigh_R": frame(p.thigh[1]), "shin_L": frame(p.shin[0]), "shin_R": frame(p.shin[1]),
+            "foot_L": frame(p.foot[0]), "foot_R": frame(p.foot[1]), "wing_r": frame(p.wing[0]), "wing_l": frame(p.wing[1]),
+        ]
+        let ground = st.game.mechGround(base) - base.y
+        guard let data = try? JSONSerialization.data(withJSONObject: ["size": Mech.size, "ground": ground, "frames": frames], options: [.prettyPrinted, .sortedKeys]),
+              (try? data.write(to: URL(fileURLWithPath: path))) != nil else {
+            print("logo: couldn't write \(path)")
+            return false
+        }
+        print(String(format: "logo: SYLVARA's pose written to %@ (ground %.2f m under its base)", path, ground))
+        return true
+    }
+
     static func run(directory: String) {
         let out = URL(fileURLWithPath: directory)
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)

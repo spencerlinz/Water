@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 import simd
 
 /// `--killstreak-test`: Mech Killstreak without a window, on big Austin open (`MechKillstreak.swift`). The map and the
@@ -144,7 +145,7 @@ enum KillstreakTest {
         }
         let boughtFeatures = myMech.features
 
-        // A wreck: its pilot dies, the wrecker is paid, the squad's streak goes up; back in beside a squadmate.
+        // A wreck: its pilot dies, the wrecker is paid, the squad's streak goes up; the pilot out while their squad stands.
         func foe(of squad: Int, not: Int? = nil) -> Soldier? {
             people.first { $0.squad != squad && $0.squad != not && $0.alive && game.mech(piloting: $0) != nil }
         }
@@ -162,22 +163,20 @@ enum KillstreakTest {
               && Killstreak.wreckerPay(streak: 1) == 1000, "$\(me.money - 1000)")
         check("and each of their squad $1000", myMates.allSatisfy { $0.money == 1000 + Killstreak.squadPay }, myMates.map { "$\($0.money - 1000)" }.joined(separator: " "))
         check("and counts to their squad's streak", k.streak(of: me.squad) == 1 && k.best[me.squad] == 1)
-        check("the dead wait to come back, their squad still standing", abs((k.back[v.id] ?? 0) - Killstreak.respawnTime) < 0.01 && !k.regrouping.contains(v.squad))
+        let vMates = people.filter { $0.squad == v.squad && $0 !== v && $0.alive }
+        check("the dead stay out, with no clock, while their squad still stands", !v.alive && k.back[v.id] == nil && !k.regrouping.contains(v.squad)
+              && !vMates.isEmpty)
         var waited: Float = 0
-        while !v.alive && waited < Killstreak.respawnTime + 1 {
+        while waited < 12 && vMates.contains(where: { $0.alive }) {
             game.update(dt: dt, playerCmd: nil)
             waited += dt
         }
-        let mate = people.first { $0.squad == v.squad && $0 !== v && $0.alive }
-        check("back in after the wait, in a mech of their pick", v.alive && game.mech(piloting: v)?.kind == (k.picks[v.id] ?? .standard),
-              String(format: "%.1f s", waited))
-        if let mate, let mm = game.mech(piloting: mate), let back = game.mech(piloting: v) {
-            check("beside a squadmate", length(float2(back.pos.x - mm.pos.x, back.pos.z - mm.pos.z)) < 70,
-                  "\(Int(length(float2(back.pos.x - mm.pos.x, back.pos.z - mm.pos.z)))) m")
-        }
+        check("and are still out 12 s later", !v.alive && game.mech(piloting: v) == nil && k.back[v.id] == nil,
+              String(format: "%.1f s, %d of the squad standing", waited, vMates.filter(\.alive).count))
 
-        // A squad wiped out: all back together, away from everyone, the streak at 0.
-        let wipedSquad = (0..<4).first { $0 != me.squad && $0 != v.squad } ?? (me.squad + 1) % 4
+        // The rest of that squad wrecked: the squad wiped out, and all back together, the one already out with them,
+        // away from everyone, the streak at 0.
+        let wipedSquad = v.squad
         k.streak[wipedSquad] = 7
         k.best[wipedSquad] = 7
         let squadMechs = people.filter { $0.squad == wipedSquad }.compactMap { game.mech(piloting: $0) }
@@ -209,7 +208,15 @@ enum KillstreakTest {
             let money = me.money
             game.wreckMech(mine, by: them)
             check("the player dies with their mech, keeping their money", !me.alive && me.money == money)
-            check("and can pick again while they wait", game.killstreakChoosing(me))
+            check("and can pick again while they're out", game.killstreakChoosing(me))
+            let myMates = people.filter { $0.squad == me.squad && $0 !== me }
+            check("out with no clock while their squad stands", k.back[me.id] == nil && myMates.contains { $0.alive })
+            // The rest of the player's squad wrecked: the streak gone, and a clock for all of them.
+            let myStreak = k.streak(of: me.squad)
+            for m in myMates.compactMap({ game.mech(piloting: $0) }) { game.wreckMech(m, by: them) }
+            check("the last of the squad down: the streak back to 0, all back in 10 s", myStreak > 0 && k.streak(of: me.squad) == 0
+                  && myMates.allSatisfy { !$0.alive } && abs((k.back[me.id] ?? 0) - Killstreak.wipeRespawnTime) < 0.01,
+                  "a streak of \(myStreak) to \(k.streak(of: me.squad))")
             waited = 0
             while !me.alive && waited < Killstreak.wipeRespawnTime + 1 {
                 game.update(dt: dt, playerCmd: nil)
@@ -219,6 +226,56 @@ enum KillstreakTest {
             check("their run of kills starts again", me.streak == 0)
             check("back in the same kind with what they bought for it", me.alive && again?.kind == .phasm && again.map { $0.features.isSuperset(of: boughtFeatures) } == true,
                   "\(again?.features.rawValue ?? 0) of \(boughtFeatures.rawValue)")
+        }
+
+        // GABRIEL's dome bought, then its pilot out and back in one: the dome comes back with them, ready to go up again.
+        // Another kind they never bought for comes with none of it; GABRIEL again, the dome is still theirs.
+        func comeBack(in kind: Mech.Kind) -> Mech? {
+            guard k.winner == nil, let them = foe(of: me.squad) else { return nil }
+            if let mine = game.mech(piloting: me) { game.wreckMech(mine, by: them) }
+            game.buy(Killstreak.pickCode + Killstreak.index(of: kind))
+            for s in people where s.squad == me.squad { if let m = game.mech(piloting: s) { game.wreckMech(m, by: them) } }
+            var t: Float = 0
+            while !me.alive && t < Killstreak.wipeRespawnTime + 1 {
+                game.update(dt: dt, playerCmd: nil)
+                t += dt
+            }
+            return game.mech(piloting: me)
+        }
+        if let st = r.stations.first, let g = comeBack(in: .cleric) {
+            check("GABRIEL, never bought for: no dome yet", g.kind == .cleric && !g.features.contains(.bubble))
+            let spot = float3(st.pos.x + 10, game.mechGround(float3(st.pos.x + 10, st.pos.y + 3, st.pos.z)), st.pos.z)
+            g.pos = spot
+            me.pos = spot
+            me.money = 20_000
+            check("GABRIEL's dome bought at a station", game.buy(RoyaleShopItem.clericBubble.rawValue) && g.features.contains(.bubble))
+            // Used before it goes down: cooling.
+            game.raiseBubble(g)
+            g.bubbleT = 0
+            g.bubbleCool = Mech.bubbleCooldown
+            if let again = comeBack(in: .cleric) {
+                check("its pilot out and back in a GABRIEL: the dome with it", again.kind == .cleric && again.features.contains(.bubble),
+                      "\(again.spec.name), features \(again.features.rawValue)")
+                check("ready to go up again", again.bubbleT <= 0 && again.bubbleCool <= 0, String(format: "cooling %.0f s", again.bubbleCool))
+                game.raiseBubble(again)
+                check("and up it goes", again.bubbleT > 0)
+            } else {
+                check("back in a GABRIEL", false)
+            }
+            if let other = comeBack(in: .anvil) {
+                let fresh = Mech(id: -1, owner: me.id, squad: me.squad, at: other.pos, yaw: 0, kind: .anvil).features
+                check("back in an ANVIL instead, never bought for: none of its upgrades, nor the dome",
+                      other.kind == .anvil && other.features == fresh, "features \(other.features.rawValue), new \(fresh.rawValue)")
+            } else {
+                check("back in an ANVIL", false)
+            }
+            if let back = comeBack(in: .cleric) {
+                check("GABRIEL again: the dome still theirs", back.kind == .cleric && back.features.contains(.bubble))
+            } else {
+                check("back in a GABRIEL again", false)
+            }
+        } else {
+            check("a station, and the player back in a GABRIEL", false)
         }
 
         // The snapshot's part for it, there and back.
@@ -272,19 +329,95 @@ enum KillstreakTest {
             return d
         }
         let firstSpread = spread()
+        // Who comes back, and whether any did while a squadmate still stood.
+        var wasAlive = Dictionary(uniqueKeysWithValues: botGame.soldiers.map { ($0.id, $0.alive) })
+        var comebacks = 0, early = 0
         while simT < 240 && bk.best.max() ?? 0 < 2 && Date().timeIntervalSince(start) < 240 {
+            let standing = Set(botGame.soldiers.filter { $0.alive && !$0.npc }.map(\.squad))
             botGame.update(dt: dt, playerCmd: nil)
             simT += dt
             if Int(simT * 60) % 60 == 0 { closestEver = Swift.min(closestEver, spread()) }
+            for s in botGame.soldiers where !s.npc {
+                if s.alive && wasAlive[s.id] == false {
+                    comebacks += 1
+                    if standing.contains(s.squad) { early += 1 }
+                }
+                wasAlive[s.id] = s.alive
+            }
         }
         let deaths = botGame.soldiers.reduce(0) { $0 + $1.deaths }
         print(String(format: "bots: %.0f s played in %.0f s, streaks %@, %d deaths", simT, Date().timeIntervalSince(start),
                      bk.streak.map(String.init).joined(separator: " "), deaths))
         check("the bots close in on each other", closestEver < firstSpread * 0.5, "\(Int(firstSpread)) m to \(Int(closestEver)) m")
         check("and wreck each other's mechs", deaths > 0 && (bk.best.max() ?? 0) > 0)
-        check("and those wrecked come back", deaths == 0 || botGame.soldiers.filter { !$0.npc }.allSatisfy { $0.alive || bk.back[$0.id] != nil })
+        // Everyone is in, or out while a squadmate stands, or on the clock to come back with their squad.
+        let people2 = botGame.soldiers.filter { !$0.npc }
+        check("and those wrecked wait for their squad, or come back with it", deaths == 0 || people2.allSatisfy { s in
+            s.alive || bk.back[s.id] != nil || people2.contains { $0.squad == s.squad && $0.alive }
+        })
+        check("and none comes back while a squadmate stands", early == 0, "\(comebacks) back, \(early) of them early")
         for line in k.log + bk.log { print("  \(line)") }
         print(failures == 0 ? "killstreak test: all passed" : "killstreak test: \(failures) failed")
         return failures == 0
+    }
+}
+
+extension KillstreakTest {
+    /// `--killstreak-soak [minutes]`: a Mech Killstreak bot match on Austin, drawn every frame without a window, for
+    /// finding what grows over a match. Every 10 s of play it prints the memory the process uses, what is broken in
+    /// the city, the world stream's own counts and its slowest `prepare` since the last line. Saves nothing.
+    static func soak(minutes: Float) {
+        guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else {
+            print("no Metal device")
+            return
+        }
+        func footprintMB() -> Int {
+            var info = task_vm_info_data_t()
+            var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+            let kr = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+            }
+            return kr == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : -1
+        }
+        let map = GameMap(id: .austinKillstreak)
+        let items = MapBuilder.buildGeometry(map: map, renderer: renderer)
+        let game = Game(map: map)
+        game.playerAutopilot = true
+        game.setupRoyale(player: CharacterRoster.fallback, size: 3, players: 18, seed: 7, skill: 0.75)
+        let presenter = Presenter(game: game, renderer: renderer, staticItems: items)
+        let frame = RenderFrame()
+        let dt: Float = 1 / 60
+        var t: Float = 0, next: Float = 0, worstPrepare = 0.0
+        var frames = 0
+        let started = Date()
+        print("soak: \(minutes) min of Mech Killstreak, 18 bots, drawn every frame at 960x540")
+        print("  play   wall  memMB  holes shapes meshVerts fallen heapVerts revision solids  stream(MB built evicted) worstPrepareMs wreckedMechs")
+        while t <= minutes * 60 {
+            autoreleasepool {
+                game.update(dt: dt, playerCmd: nil)
+                presenter.buildFrame(frame, dt: dt)
+                renderer.ui.begin(size: float2(960, 540))
+                if let cb = renderer.render(frame: frame, width: 960, height: 540) {
+                    cb.commit()
+                    cb.waitUntilCompleted()
+                }
+            }
+            frames += 1
+            worstPrepare = Swift.max(worstPrepare, renderer.worldStream?.stats.prepareMs ?? 0)
+            if t >= next {
+                next += 10
+                let d = game.world.damage.current
+                let meshVerts = d.meshes.reduce(0) { $0 + $1.vertices.count }
+                let heapVerts = d.fallen.values.reduce(0) { $0 + $1.heap.vertices.count }
+                let st = renderer.worldStream?.stats
+                print(String(format: "  %4.0fs %5.0fs %6d  %5d %6d %9d %6d %9d %8d %6d  %6d %5d %7d  %8.1f %4d", t, Date().timeIntervalSince(started), footprintMB(),
+                             d.holes.count, d.shapes.count, meshVerts, d.fallen.count, heapVerts, d.revision, game.world.solids.count,
+                             (st?.bytes ?? 0) / 1_048_576, st?.built ?? 0, st?.evicted ?? 0, worstPrepare, game.mechs.filter(\.wrecked).count))
+                fflush(stdout)
+                worstPrepare = 0
+            }
+            t += dt
+        }
+        print(String(format: "soak done: %d frames in %.0f s", frames, Date().timeIntervalSince(started)))
     }
 }

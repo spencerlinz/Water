@@ -2,10 +2,34 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- The whole of it: Xcode would otherwise name the app after the product, Slipstream, which stays the name of
+	     the program inside it (`CFBundleExecutable`), the bundle id and the project. Players see Water. -->
+	<key>CFBundleName</key>
+	<string>Water</string>
+	<key>CFBundleDisplayName</key>
+	<string>Water</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.action-games</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Slipstream looks for and hosts multiplayer games on your local network.</string>
+	<string>Water looks for and hosts multiplayer games on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Slipstream sends your voice to your team while you hold the talk key in a multiplayer game.</string>
+	<string>Water sends your voice to your team while you hold the talk key in a multiplayer game.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_slipstream._udp</string>
@@ -27,7 +51,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>com.spencerlinz.slipstream.invite</string>
 			<key>UTTypeDescription</key>
-			<string>Slipstream game invitation</string>
+			<string>Water game invitation</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.data</string>
@@ -45,7 +69,7 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Slipstream game invitation</string>
+			<string>Water game invitation</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>

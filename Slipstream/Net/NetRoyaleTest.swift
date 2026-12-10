@@ -127,6 +127,8 @@ enum NetRoyaleTest {
         // comes down), and what it cost the host's upload in the 4 s after each.
         var towersFelled: [(b: Int32, at: Float, bytes: Int)] = []
         var overpass: (b: Int32, at: Float)?
+        // Things out in the open the host breaks: a dozen before the third player joins and a dozen after.
+        var piecesBroken: [(b: [Int32], at: Float)] = []
         var towerRates: [Double] = []
         // Against the host's upload in the 4 s before each (the second comes down with a third player in).
         var towerBefore: [Double] = []
@@ -256,6 +258,17 @@ enum NetRoyaleTest {
                     overpass = (Int32(bi), hr.time)
                     hostGame.bringDown(Int32(bi), byZ[z]!, by: -1)
                 }
+            }
+            if piecesBroken.count < 2 && hr.phase == .live && hr.time > (piecesBroken.isEmpty ? 144 : 153), let st = hostGame.map.city?.structure {
+                let down = hostGame.world.damage.current.down
+                let free = st.buildings.indices.filter { b in
+                    let bd = st.buildings[b]
+                    guard bd.piece, !down.contains(bd.foundation + 1) else { return false }
+                    return !hostGame.soldiers.contains { $0.alive && $0.pos.x > bd.x0 - 15 && $0.pos.x < bd.x1 + 15 && $0.pos.z > bd.z0 - 15 && $0.pos.z < bd.z1 + 15 }
+                }
+                let pick = stride(from: piecesBroken.count * 7, to: free.count, by: Swift.max(1, free.count / 12)).prefix(12).map { Int32(free[$0]) }
+                for b in pick { hostGame.bringDown(b, [st.buildings[Int(b)].foundation + 1], by: -1) }
+                piecesBroken.append((pick, hr.time))
             }
             if let t = towersFelled.last, towerRates.count < towersFelled.count, hr.time > t.at + 4 {
                 towerRates.append(Double(host.server.sentBytes - t.bytes) * 8 / 1000 / Double(hr.time - t.at))
@@ -407,6 +420,16 @@ enum NetRoyaleTest {
                   String(format: "%d spans of deck down at %.0f s, %d rubble vertices", spans.count, o.at, hostDamage.fallen[o.b]?.heap.vertices.count ?? 0))
         } else {
             check("a stretch of the overpass the host brings down comes down for the client and the one who joined part way", false, "never brought down")
+        }
+        if piecesBroken.count == 2, let st = hostGame.map.city?.structure {
+            let ids = piecesBroken.flatMap(\.b).map { st.buildings[Int($0)].foundation + 1 }
+            let riders = ids.flatMap { st.riderProps[$0] ?? [] }
+            func broke(_ d: CityDamage.State) -> Bool { ids.allSatisfy { d.down.contains($0) } && riders.allSatisfy { d.gone.contains($0) } }
+            check("things out in the open the host breaks, before and after the third player joined, break for the client and for them too, with what was on them",
+                  !ids.isEmpty && broke(hostDamage) && broke(clientDamage) && broke(lateDamage),
+                  String(format: "%d pieces at %.0f and %.0f s, %d props on them", ids.count, piecesBroken[0].at, piecesBroken[1].at, riders.count))
+        } else {
+            check("things out in the open the host breaks break for the client and the one who joined part way", false, "never broken")
         }
         check("bringing down a tower costs the host no more upload than before it",
               towerRates.count == 2 && towerBefore.count == 2 && zip(towerRates, towerBefore).allSatisfy { $0 < $1 * 1.25 + 40 },

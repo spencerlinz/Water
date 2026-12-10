@@ -62,6 +62,9 @@ if let i = arguments.firstIndex(of: "--logo-shots"), i + 1 < arguments.count {
     LogoShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--logo-pose"), i + 1 < arguments.count {
+    exit(LogoShots.pose(to: arguments[i + 1]) ? 0 : 1)
+}
 if let i = arguments.firstIndex(of: "--trailer-mux"), i + 1 < arguments.count {
     Trailer.mux(directory: arguments[i + 1])
     exit(0)
@@ -192,11 +195,18 @@ if let i = arguments.firstIndex(of: "--destruction-shots"), i + 1 < arguments.co
 if arguments.contains("--collapse-test") {
     exit(CollapseTest.run() ? 0 : 1)
 }
+if arguments.contains("--pieces-test") {
+    exit(PiecesTest.run() ? 0 : 1)
+}
 if arguments.contains("--float-test") {
     exit(FloatTest.run() ? 0 : 1)
 }
 if let i = arguments.firstIndex(of: "--collapse-shots"), i + 1 < arguments.count {
     CollapseShots.run(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--pieces-shots"), i + 1 < arguments.count {
+    PiecesShots.run(directory: arguments[i + 1])
     exit(0)
 }
 if let i = arguments.firstIndex(of: "--overpass-shots"), i + 1 < arguments.count {
@@ -212,6 +222,11 @@ if let i = arguments.firstIndex(of: "--killstreak-keys") {
     }
     let view = GameView(frame: NSRect(x: 0, y: 0, width: 1600, height: 900), device: device)
     exit(view.killstreakKeysTest(directory: arguments[i + 1]) ? 0 : 1)
+}
+if let i = arguments.firstIndex(of: "--killstreak-soak") {
+    let minutes = i + 1 < arguments.count ? Float(arguments[i + 1]) ?? 10 : 10
+    KillstreakTest.soak(minutes: minutes)
+    exit(0)
 }
 if arguments.contains("--killstreak-test") {
     exit(KillstreakTest.run() ? 0 : 1)

@@ -367,7 +367,8 @@ enum KitCover: DecorKit {
 
     // MARK: containers and dumpsters
 
-    private static let cW: Float = 2.44, cH: Float = 2.59
+    /// A container's width and height: a high cube's, 9 ft 6 in.
+    private static let cW: Float = 2.44, cH: Float = 2.9
 
     /// One closed shipping container, long side facing +v, between u0 and u1 and standing on y0.
     private static func containerBody(_ p: Placer, _ u0: Float, _ u1: Float, y0: Float, colour: Colour) {
@@ -377,7 +378,8 @@ enum KitCover: DecorKit {
         // The scanned container, in this colour, doors at the +u end; it collides as one block.
         let paint: [Colour: UInt8] = [.rust: 11, .blue: 6, .green: 7, .orange: 10, .grey: 2, .yellow: 9, .white: 1]
         if p.model("shipping_container", u0, u1, 0, cW, y: y0, height: cH, stretch: true, solid: false, paint: paint[colour] ?? 0) {
-            p.box(u0, u1, 0, cW, lo, y0 + cH, m, flags: CityBox.solid | CityBox.hidden)
+            // (In its paint: what it breaks into shows it, `GamePieces.swift`.)
+            p.box(u0, u1, 0, cW, lo, y0 + cH, m, tint: t, flags: CityBox.solid | CityBox.hidden)
             return
         }
         let frame: UInt8 = Paint.grey
@@ -403,26 +405,87 @@ enum KitCover: DecorKit {
         }
     }
 
-    /// A closed shipping container lying along u, long side facing +v, doors at the +u end. 2.44 x 2.59 m, 6.06 or 12.19 long
-    /// (`length` of 9 or more gives the long one). Tall cover; its roof (2.6 m) can be mantled onto.
+    /// One standing open on the ground, long side facing +v, between u0 and u1: its doors at the +u end swung right back
+    /// against its sides, its hold empty but for something worth having on the floor (a loot spot). Walls, roof and floor
+    /// are its own (it is walked into and shot through the doors), with the corrugation, the frame and the locking bars.
+    private static func containerHold(_ p: Placer, _ u0: Float, _ u1: Float, colour: Colour) {
+        let (m, t) = colour.look
+        let lo = base(p), nb = p.defaultFlags | CityBox.noBottom
+        let frame: UInt8 = Paint.grey
+        let wall: Float = 0.06, floorTop: Float = 0.16, roof0 = cH - 0.1
+        // The floor (hardwood, as they are), the bottom rails, the walls and the end, the roof and the top rails.
+        p.box(u0 + 0.14, u1 - 0.14, wall, cW - wall, lo, floorTop, .wood, tint: 0, flags: nb)
+        p.box(u0, u1, 0, cW, lo, 0.14, .steel, tint: frame, flags: nb)
+        for (a, c) in [(Float(0), wall), (cW - wall, cW)] {
+            p.box(u0, u1, a, c, 0.14, roof0, m, tint: t)
+        }
+        p.box(u0, u0 + wall, wall, cW - wall, 0.14, roof0, m, tint: t)
+        p.box(u0, u1, 0, cW, roof0, cH, m, tint: t)
+        p.box(u0, u1, -0.01, 0.06, cH - 0.12, cH + 0.01, .steel, tint: frame, solid: false)
+        p.box(u0, u1, cW - 0.06, cW + 0.01, cH - 0.12, cH + 0.01, .steel, tint: frame, solid: false)
+        // Corner posts, and the door frame at the open end: posts, header and sill.
+        for u in [u0, u1 - 0.14] {
+            p.box(u, u + 0.14, 0, 0.14, 0.14, roof0, .steel, tint: frame, solid: false)
+            p.box(u, u + 0.14, cW - 0.14, cW, 0.14, roof0, .steel, tint: frame, solid: false)
+        }
+        p.box(u1 - 0.14, u1, 0, cW, roof0 - 0.22, roof0, .steel, tint: frame, solid: false)
+        // Corrugation ribs on both long faces and across the end.
+        var u = u0 + 0.5
+        while u < u1 - 0.4 {
+            p.box(u, u + 0.06, cW, cW + 0.03, 0.14, roof0, .metal, tint: frame, solid: false)
+            p.box(u, u + 0.06, -0.03, 0, 0.14, roof0, .metal, tint: frame, solid: false)
+            u += 0.85
+        }
+        var v: Float = 0.4
+        while v < cW - 0.3 {
+            p.box(u0 - 0.03, u0, v, v + 0.06, 0.14, roof0, .metal, tint: frame, solid: false)
+            v += 0.5
+        }
+        // The two door leaves, each swung right round on its hinges at the open end to lie back along a side, and the
+        // two locking bars on each.
+        let leaf = cW / 2 - 0.02
+        for (a, c) in [(Float(-0.1), -0.025), (cW + 0.025, cW + 0.1)] {
+            p.box(u1 - leaf, u1, a, c, 0.16, roof0 - 0.05, m, tint: t)
+            let out = a < 0 ? a - 0.02 : c + 0.02
+            for k in [Float(0.3), 0.8] {
+                p.beam(float3(u1 - k, 0.24, out), float3(u1 - k, roof0 - 0.12, out), radius: 0.016, .steel, tint: Paint.light)
+            }
+        }
+        // Something in it: most often good, now and then better.
+        let w = p.world((u0 + u1) * 0.5, cW * 0.5, 0)
+        let roll = Int(abs(w.x * 7.31 + w.z * 3.17).rounded(.down)) % 5
+        p.lootInside((u0 + u1) * 0.5, cW * 0.5, y: floorTop, tier: roll == 0 ? 2 : 1)
+    }
+
+    /// A shipping container lying along u, long side facing +v, doors at the +u end. On the ground it is a 40 ft high
+    /// cube (12.19 x 2.44 x 2.9 m) standing open, with loot in it (`containerHold`); up on a roof or a floor, or where
+    /// it is something else (`open` false: a café's), closed, 6.06 or 12.19 long (`length` of 9 or more gives the long
+    /// one). Tall cover; its roof (2.9 m) can be mantled onto.
     @discardableResult
-    static func shippingContainer(_ p: Placer, length: Float = 6.06, colour: Colour = .rust, gap: Float = 0.45) -> Bool {
-        let hw: Float = (length >= 9 ? 12.19 : 6.06) / 2
-        guard p.reserve(-hw, hw, 0, cW, gap: gap) else { return false }
-        containerBody(p, -hw, hw, y0: 0, colour: colour)
+    static func shippingContainer(_ p: Placer, length: Float = 6.06, colour: Colour = .rust, open: Bool = true, gap: Float = 0.45) -> Bool {
+        let ground = open && base(p) < 0
+        let hw: Float = (ground || length >= 9 ? 12.19 : 6.06) / 2
+        guard p.reserve(-hw, hw, ground ? -0.15 : 0, ground ? cW + 0.15 : cW, gap: gap) else { return false }
+        if ground { containerHold(p, -hw, hw, colour: colour) } else { containerBody(p, -hw, hw, y0: 0, colour: colour) }
         return true
     }
 
     /// Two or three containers stacked, each shifted along u so the stack steps like stairs for climbers. Tall to very tall cover.
     @discardableResult
     static func containerStack(_ p: Placer, levels: Int = 2, length: Float = 6.06, colour: Colour = .rust, colour2: Colour = .blue, gap: Float = 0.45) -> Bool {
-        let n = max(2, min(levels, 3)), L: Float = length >= 9 ? 12.19 : 6.06
+        // (On the ground the long ones, the one at the bottom standing open with loot in it.)
+        let ground = base(p) < 0
+        let n = max(2, min(levels, 3)), L: Float = ground || length >= 9 ? 12.19 : 6.06
         let shifts: [Float] = [0, 1.6, 0.4]
         let u0 = -L / 2 - 0.8, u1 = L / 2 + 0.8
-        guard p.reserve(u0, u1, 0, cW, gap: gap) else { return false }
+        guard p.reserve(u0, u1, ground ? -0.15 : 0, ground ? cW + 0.15 : cW, gap: gap) else { return false }
         for i in 0..<n {
             let s = shifts[i]
-            containerBody(p, u0 + s, u0 + s + L, y0: Float(i) * cH, colour: i % 2 == 0 ? colour : colour2)
+            if i == 0 && ground {
+                containerHold(p, u0 + s, u0 + s + L, colour: colour)
+            } else {
+                containerBody(p, u0 + s, u0 + s + L, y0: Float(i) * cH, colour: i % 2 == 0 ? colour : colour2)
+            }
         }
         return true
     }
@@ -431,7 +494,7 @@ enum KitCover: DecorKit {
     /// two door leaves swung out as 1.2 m wings. Footprint 2.6 wide, length + 1.25 deep.
     @discardableResult
     static func containerOpen(_ p: Placer, length: Float = 6.06, colour: Colour = .rust, gap: Float = 0.45) -> Bool {
-        let L: Float = length >= 9 ? 12.19 : 6.06
+        let L: Float = base(p) < 0 || length >= 9 ? 12.19 : 6.06
         guard p.reserve(-1.3, 1.3, 0, L + 1.25, gap: gap) else { return false }
         let (m, t) = colour.look
         let lo = base(p), nb = p.defaultFlags | (p.interior ? 0 : CityBox.noBottom)
@@ -459,6 +522,10 @@ enum KitCover: DecorKit {
             for s in [Float(-1), 1] { p.box(s * 1.22 - (s < 0 ? 0.03 : 0), s * 1.22 + (s < 0 ? 0 : 0.03), v, v + 0.06, 0.14, cH - 0.1, .metal, tint: Paint.grey, solid: false) }
             v += 0.85
         }
+        // Something in it, at the back.
+        let w = p.world(0, L * 0.35, 0)
+        let roll = Int(abs(w.x * 7.31 + w.z * 3.17).rounded(.down)) % 5
+        p.lootInside(0, L * 0.35, y: 0.1, tier: roll == 0 ? 2 : 1)
         return true
     }
 
@@ -1136,10 +1203,11 @@ enum KitCover: DecorKit {
             case .waterBarrier: return (2.78, 0.5)
             case .drums: return (1.35, 0.6)
             case .cones: return (1.05, 0.5)
-            case .container: return (3.03, 2.44)
+            // (On the ground every container is a long one: `shippingContainer`.)
+            case .container: return (6.1, 2.44)
             case .containerLong: return (6.1, 2.44)
-            case .containerOpen: return (1.3, 7.31)
-            case .containerStack: return (3.83, 2.44)
+            case .containerOpen: return (1.3, 13.44)
+            case .containerStack: return (6.9, 2.44)
             case .dumpster, .dumpsterOpen: return (1.0, 1.3)
             case .skip: return (1.85, 1.85)
             case .trash: return (1.1, 1.3)
@@ -1180,8 +1248,10 @@ enum KitCover: DecorKit {
                 return 1.2
             case .carWreck: return 1.45
             case .crates, .blocksTall, .lowWallTall, .brokenWall, .carFlipped, .cratesBig: return 1.9
-            case .container, .containerLong, .containerOpen, .hoarding, .toilet, .office, .excavator, .hescoDouble: return 2.6
-            case .containerStack, .blastWall, .truckWreck: return 3.2
+            case .container, .containerLong, .containerOpen: return 2.9
+            case .hoarding, .toilet, .office, .excavator, .hescoDouble: return 2.6
+            case .blastWall, .truckWreck: return 3.2
+            case .containerStack: return 5.8
             case .scaffold, .scaffoldSheeted: return 5.0
             }
         }
@@ -1755,10 +1825,10 @@ enum KitCover: DecorKit {
         waterBarrier(slot("waterBarrier", 6.6, 1.6), count: 3)
         trafficDrums(slot("trafficDrums", 4, 1.6), count: 3)
         trafficCones(slot("trafficCones", 3.4, 1.4), count: 3)
-        shippingContainer(slot("shippingContainer", 7.2, 3.4), colour: .rust)
-        shippingContainer(slot("shippingContainer blue", 7.2, 3.4), colour: .blue)
-        containerOpen(slot("containerOpen", 4, 8.5), colour: .green)
-        containerStack(slot("containerStack", 8.8, 3.4), levels: 3)
+        shippingContainer(slot("shippingContainer", 13.4, 3.6), colour: .rust)
+        shippingContainer(slot("shippingContainer blue", 7.2, 3.4), colour: .blue, open: false)
+        containerOpen(slot("containerOpen", 4, 14.6), colour: .green)
+        containerStack(slot("containerStack", 15, 3.6), levels: 3)
         dumpster(slot("dumpster", 3, 2), colour: .green)
         dumpster(slot("dumpster open", 3, 2), colour: .blue, open: true)
         skip(slot("skip", 4.2, 2.6), colour: .orange)

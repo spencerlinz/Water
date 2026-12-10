@@ -403,6 +403,9 @@ final class World {
         shotProps[shot] = (box, pieces)
     }
 
+    /// What a solid is part of, settled once the city's structure is known (`CityModel.addCollision`).
+    func retag(_ i: Int, _ tag: UInt8) { solidTags[i] = tag }
+
     func addSolid(_ b: AABB, metal: Bool = false, tag: UInt8 = SolidTag.other) {
         solids.append(b)
         solidMetal.append(metal)
@@ -923,6 +926,10 @@ enum SolidTag {
     static let beam: UInt8 = 5
     /// What a building that came down left: its heap of rubble (`CollapseHeap`).
     static let rubble: UInt8 = 6
+    /// One of a city's boxes in a piece out in the open (a crate, a container, a boxcar: `StructurePieces.swift`). A mech
+    /// neither stands on one nor is stopped by it: it smashes it (`smashPieces`), on the host, and on every Mac walks on
+    /// as if it were already gone, so a joiner's mech is where the host's is before the news of it comes.
+    static let piece: UInt8 = 7
 }
 
 /// Fibonacci-spiral directions over the upper hemisphere, cosine weighted.

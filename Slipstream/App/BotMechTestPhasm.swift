@@ -54,7 +54,10 @@ extension BotMechTest {
         m.features.formUnion([.cloak, .cluster])
 
         // A tall building with open ground in front of it; the bot 22 m out from its wall, and a fight heard beyond it.
-        let site = PhasmTest.wallSite(game, near: [station.pos] + (game.royale?.stations.map(\.pos) ?? []), out: 22, clear: 40, tall: 16...40)
+        // Tall enough for it to wait on the wall itself, watching the street (`phasmAmbush` stops climbing 22 m up): on
+        // a lower one it goes over the top onto the roof, where the edge hides the street from it.
+        let site = PhasmTest.wallSite(game, near: [station.pos] + (game.royale?.stations.map(\.pos) ?? []), out: 22, clear: 40, tall: 25...40)
+            ?? PhasmTest.wallSite(game, near: [station.pos] + (game.royale?.stations.map(\.pos) ?? []), out: 22, clear: 40, tall: 16...40)
         guard let s = site else {
             check("a tall building with open ground in front of it, for the bot's PHASM to climb", false, "")
             return
@@ -66,8 +69,13 @@ extension BotMechTest {
         brain.aimYaw = m.yaw
         brain.target = nil
         brain.lastSeenPos = nil
+        // Put down here, its bot starts afresh: not still waiting on whatever it went up by the station.
+        brain.mechMind.phasm = PhasmMind()
         let beyond = s.wall - s.n * 40
         var highest: Float = 0, clung = false
+        // What it hears from the first frame: not whatever it heard before it was put here.
+        brain.heardPos = beyond
+        brain.heardAge = 0
         let tUp = step(30) {
             brain.heardPos = beyond
             brain.heardAge = 0

@@ -926,6 +926,7 @@ final class BuyCenter {
                         BuyStat(name: "SNEAK", value: 1, text: "first shot out of it: \(Int(Mech.sneakAttack))x damage")]
             case .phasmCluster:
                 return [BuyStat(name: "BOMBLETS", value: 1, text: "\(Mech.bomblets), blanketing \(Int(Mech.bombletSpread * 2)) m across"),
+                        BuyStat(name: "BLAST", value: 1, text: "each bigger than a mech rocket's, \(Int(Mech.bombletRadius)) m round"),
                         BuyStat(name: "CARRIED", value: Float(Mech.clusterCarry) / 3, text: "\(Mech.clusterCarry), one back every \(Int(Mech.clusterEvery)) s")]
             case .mechArmor, .anvilArmor:
                 guard let sp = mech else { return [] }

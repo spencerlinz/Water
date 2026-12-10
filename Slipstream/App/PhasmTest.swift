@@ -13,8 +13,9 @@ import simd
 /// in the anti-mech suit) and only hurts them 50 m off; nothing of it gets into their cleric's bubble, every pellet
 /// stopping at its edge. Cloaked, its first shot does four times the damage; the next, as ever. Four shots a second,
 /// six to the cylinder, and it reloads in 2.8 s. A cluster grenade splits into 24 bomblets that blanket the circle
-/// under it, the middle too, go off one after another and hurt what they land by, a wall included, and it has another
-/// back twelve seconds after. The blink goes 25 m along the aim in a quarter of a second, untouchable on
+/// under it, the middle too, and go off one after another: together they wreck most of a mech they come down on, one
+/// kills someone on foot beside it and hurts them 6 m off, and against a wall it blows a mech rocket's hole; it has
+/// another back twelve seconds after. The blink goes 25 m along the aim in a quarter of a second, untouchable on
 /// the way, stops short of a wall (clinging to it with Crouch held), and can't be used again for six seconds; on a wall
 /// meanwhile Jump kicks off it. Crouch while sprinting slides.
 enum PhasmTest {
@@ -545,7 +546,7 @@ enum PhasmTest {
         let groundSpot = float3(spot.x, game.mechGround(spot + float3(0, 3, 0)), spot.z)
         let victim = Mech(id: 201, owner: foe.id, squad: foe.squad, at: groundSpot + fwd(fieldYaw) * 3, yaw: 0, kind: .standard)
         victim.dropT = 0
-        victim.health = 6000
+        victim.health = 20000
         game.mechs.append(victim)
         put(foe, groundSpot - fwd(fieldYaw) * 2 + float3(cos(fieldYaw), 0, -sin(fieldYaw)) * 3)
         foe.kit.shield = 0
@@ -569,9 +570,9 @@ enum PhasmTest {
         check("it splits into 24 bomblets", most == Mech.bomblets, String(format: "%d after %.1f s", most, split))
         let gone = step(until: 5, aimAt(groundSpot)) { !game.thrownGrenades.contains { $0.kind == .bomblet } }
         let landed = spread.isEmpty ? 0 : spread.map { length(float2($0.x - groundSpot.x, $0.z - groundSpot.z)) }.max()!
-        check("which go off within a few seconds, hurting a mech where they land",
-              gone < 5 && victim.health < 6000,
-              String(format: "%.1f s, mech lost %.0f, split %.0f m from the mark", gone, 6000 - victim.health, landed))
+        check("which go off within a few seconds, hurting a mech near where they come down",
+              gone < 5 && victim.health < 20000,
+              String(format: "%.1f s, mech lost %.0f, split %.0f m from the mark", gone, 20000 - victim.health, landed))
         // One going off at someone's feet.
         put(foe, groundSpot + float3(30, 0, 0))
         foe.kit.shield = 0
@@ -579,11 +580,19 @@ enum PhasmTest {
         foe.health = 100
         game.thrownGrenades.append(ThrownGrenade(id: 901, owner: me.id, pos: foe.pos + float3(1, 0.05, 0), vel: .zero, fuse: 0.02, resting: true, kind: .bomblet))
         step(0.1, aimAt(groundSpot))
-        check("one going off by someone on foot hurts them", foe.health < 100 || foe.kit.downed || !foe.alive, String(format: "%.0f left", foe.health))
+        let killed = foe.kit.downed || !foe.alive
+        put(foe, groundSpot + float3(30, 0, 0))
+        foe.kit.shield = 0
+        foe.kit.plate = 0
+        foe.health = 100
+        game.thrownGrenades.append(ThrownGrenade(id: 902, owner: me.id, pos: foe.pos + float3(6, 0.05, 0), vel: .zero, fuse: 0.02, resting: true, kind: .bomblet))
+        step(0.1, aimAt(groundSpot))
+        check("one going off by someone on foot kills them, and 6 m off still hurts them", killed && foe.alive && foe.health < 100,
+              String(format: "%@; 6 m off %.0f left", killed ? "killed" : "not killed", foe.health))
         game.mechs.removeAll { $0 === victim }
         put(foe, fieldAt + fwd(fieldYaw) * 400)
         // Again onto open ground, nothing in the way: they blanket the circle, the middle too, nowhere within 4.5 m of
-        // their middle further than 2.5 m from one (each reaches 4 m), one after another.
+        // their middle further than 2.5 m from one (each reaches 8 m), one after another.
         var blasts: [(at: float2, frame: Int)] = []
         var frames = 0
         game.onNetEvent = { e in if case .grenadeBlast(_, let pos, let kind) = e, kind == .bomblet { blasts.append((float2(pos.x, pos.z), frames)) } }
@@ -610,6 +619,23 @@ enum PhasmTest {
               blasts.count == Mech.bomblets && worst < 2.5 && (outs.min() ?? 9) < 1.2 && over > 0.25,
               String(format: "%d went off over %.2f s, %.1f to %.1f m from their middle; nowhere within 4.5 m of it more than %.1f m from one",
                      blasts.count, over, outs.min() ?? -1, outs.max() ?? -1, worst))
+        // Once more, onto a mech standing where they came down: together they wreck most of one.
+        victim.pos = float3(middle.x, game.mechGround(float3(middle.x, groundSpot.y + 3, middle.y)), middle.y)
+        victim.health = 20000
+        game.mechs.append(victim)
+        game.thrownGrenades.removeAll()
+        (m.phasm.clusters, m.phasm.throwCool) = (1, 0)
+        step(0.3, aimAt(groundSpot))
+        step(dt, lob)
+        var seen = false
+        _ = step(until: 8, aimAt(groundSpot)) {
+            seen = seen || game.thrownGrenades.contains { $0.kind == .bomblet }
+            return seen && !game.thrownGrenades.contains { $0.kind == .bomblet || $0.kind == .cluster }
+        }
+        let wrecked = 20000 - victim.health
+        game.mechs.removeAll { $0 === victim }
+        check("and onto a mech standing where they come down, they do over 5,000 to it: a whole unarmoured mech's worth",
+              wrecked > 5000, String(format: "lost %.0f", wrecked))
         (m.phasm.clusters, m.phasm.clusterT) = (Mech.clusterCarry - 1, 0)
         step(Mech.clusterEvery + 0.2)
         check("another cluster grenade comes back twelve seconds later", m.phasm.clusters == Mech.clusterCarry, "\(m.phasm.clusters)")
@@ -631,9 +657,9 @@ enum PhasmTest {
                 let count = world.damage.current.holes.count
                 game.thrownGrenades.append(ThrownGrenade(id: 900, owner: me.id, pos: float3(p.x, g + 0.05, p.z), vel: .zero, fuse: 0.02, resting: true, kind: .bomblet))
                 step(0.1)
-                holed = world.damage.current.holes.count > count
+                holed = world.damage.current.holes.count > count && world.damage.current.holes.last?.weapon == Mech.bombletBreaks
             }
-            check("a bomblet going off against a building's wall holes it", holed, "\(tried) tried")
+            check("a bomblet going off against a building's wall blows a mech rocket's hole in it", holed, "\(tried) tried")
         }
 
         // MARK: the blink

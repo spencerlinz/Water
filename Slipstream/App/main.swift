@@ -77,6 +77,18 @@ if let i = arguments.firstIndex(of: "--mech-gait"), i + 1 < arguments.count {
     MechGait.run(directory: arguments[i + 1])
     exit(0)
 }
+if arguments.contains("--street-light-test") {
+    exit(StreetLightTest.run() ? 0 : 1)
+}
+if let i = arguments.firstIndex(of: "--street-light-shots") {
+    // (Without a folder it would go on to open the game.)
+    guard i + 1 < arguments.count else {
+        print("usage: --street-light-shots <dir>")
+        exit(1)
+    }
+    StreetLightShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if arguments.contains("--comms-test") {
     exit(CommsTest.run() ? 0 : 1)
 }

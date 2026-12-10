@@ -128,7 +128,8 @@ final class CityBuilder {
     }
 
     func beam(_ a: float3, _ b: float3, radius: Float, _ mat: CityMat, tint: UInt8 = 0, walk: WalkThrough? = nil) {
-        city.beams.append(CityBeam(a: a, b: b, radius: radius, mat: mat, tint: tint, walk: walk))
+        // (A street light's go with it: `StreetLights.swift`. Any other's part is found once the city is built.)
+        city.beams.append(CityBeam(a: a, b: b, radius: radius, mat: mat, tint: tint, walk: walk, part: PartID.isLight(structure.current) ? structure.current : 0))
     }
 
     func tree(_ x: Float, _ z: Float, kind: UInt8, scale: Float) {

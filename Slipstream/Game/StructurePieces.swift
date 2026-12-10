@@ -84,6 +84,9 @@ extension StructureRecorder {
             return (inside, up)
         }
 
+        // The street lights: each is one by itself, whatever it stands by (`StreetLights.swift`).
+        let foundLights = findLights(city) { byBuilding($0, margin: 0).inside }
+
         // The boxes that may be in a piece; and those left whole that are up off the ground, which a piece must not be
         // holding up (a pole on its base, a crate against a wall on top of others, a fixture's step).
         var cand: [Int] = []
@@ -383,6 +386,7 @@ extension StructureRecorder {
             aloneIds.append(id)
             endBuilding(roofTop: b.max.y)
         }
+        addLights(city, foundLights)
         // Paint on a piece, and rods across one (a container's locking bars), go with it.
         var painted = 0, rods = 0
         for i in attach {
@@ -405,8 +409,10 @@ extension StructureRecorder {
         var allRiders = riders
         for (n, q) in alone.enumerated() { allRiders[pieces.count + n] = [q.prop] }
         let tChain = Date()
-        let chained = addLooseRiders(city, pieces: pieces.map(\.bounds) + alone.map(\.bounds), ids: pieces.indices.map { pieceOf[$0]! } + aloneIds,
-                                     riders: allRiders)
+        // (And what hangs on a street light goes with that.)
+        let lit = lights.indices.filter { lights[$0].building >= 0 }
+        let chained = addLooseRiders(city, pieces: pieces.map(\.bounds) + alone.map(\.bounds) + lit.map { foundLights[$0].bounds },
+                                     ids: pieces.indices.map { pieceOf[$0]! } + aloneIds + lit.map { lights[$0].part }, riders: allRiders)
         if StructureRecorder.keepPieceStats { stats["loose things resting on a piece, through others"] = chained }
         let ridden = riders.values.reduce(0) { $0 + $1.count }
         let tEnd = Date()

@@ -166,8 +166,13 @@ final class RoyaleNav {
         // A heap of rubble (`CollapseHeap`) is walked over: the fine grid round a bot finds the way up it.
         let all = solids ?? Array(world.solids.indices)
         if forMechs {
-            // A tree it walks through, however thick its trunk (`Mech.mechBlocked`).
-            for i in all where world.solidTags[i] != SolidTag.tree && world.solidTags[i] != SolidTag.rubble { blockMech(world.solids[i]) }
+            // A tree it walks through, however thick its trunk (`Mech.mechBlocked`); and the arm of a traffic signal, which
+            // gives way to it (`GameStreetLights.swift`).
+            for i in all where world.solidTags[i] != SolidTag.tree && world.solidTags[i] != SolidTag.rubble {
+                let b = world.solids[i]
+                if world.solidTags[i] == SolidTag.piece && Swift.min(b.max.x - b.min.x, b.max.z - b.min.z) < 0.2 && b.max.y - b.min.y < 0.2 { continue }
+                blockMech(b)
+            }
             for p in world.prisms { blockMech(p.bounds) }
             // A square further round everything that blocks: the middle of an open square is then at least 4.5 m from
             // anything in the way, more than a mech's half-width.

@@ -572,6 +572,13 @@ final class AudioSystem {
         case let .pieceBreak(pos, kind, size):
             let name = kind == .wood ? "pieceWood" : kind == .metal ? "pieceMetal" : "pieceStone"
             placeMech(name, at: pos, volume: 0.55 + 0.45 * saturate(size), pool: .long, range: 160 + 240 * saturate(size), rate: 1.12 - 0.2 * saturate(size))
+        case let .streetLight(pos, kind, size):
+            // A building's creak, quicker and higher for a steel pole; and steel breaking, small and then flat on the road.
+            switch kind {
+            case .bend: placeMech("buildingGroan", at: pos, volume: 0.3 + 0.2 * size, pool: .long, range: 120, rate: 1.75 - 0.2 * size)
+            case .snap: placeMech("pieceMetal", at: pos, volume: 0.4 + 0.3 * size, pool: .long, range: 180, rate: 1.4 - 0.25 * size)
+            case .land: placeMech("pieceMetal", at: pos, volume: 0.35 + 0.35 * size, pool: .long, range: 200, rate: 1.1 - 0.2 * size)
+            }
         case let .mechKneel(pos, kind, rising, own):
             let name = rising ? "mechRise" : "mechKneel"
             if own { playOwnMech(buffers[name]!, volume: 0.3) } else { placeMech(name, at: pos, volume: 0.75, pool: .long, range: 180, rate: AudioSystem.kindPitch(kind)) }

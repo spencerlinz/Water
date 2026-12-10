@@ -114,6 +114,8 @@ struct StructureRecorder {
     /// drawn as if it were still the one box (`CityMesher`).
     var frames: [AABB] = []
     var partFrame: [UInt32: Int32] = [:]
+    /// The street lights (`StreetLights.swift`), as they come; each a piece of its own once the city is built.
+    var lights: [StreetLight] = []
     /// What the map puts up as a fixture, left whole: never a piece (`CityBuilder.fixture`).
     var keep: [AABB] = []
     /// The props that go with each piece, by its part's id; and those that are one by themselves, with their bounds and
@@ -210,6 +212,8 @@ final class CityStructure {
     /// The face each section of a tower was cut from (`StructureRecorder.frames`).
     private let frames: [AABB]
     private let partFrame: [UInt32: Int32]
+    /// The street lights (`StreetLights.swift`).
+    let lights: StreetLightField
     /// How much of a tower section is what it is built of (floors, columns, its skin), not the space in it.
     static let blockSolidity: Float = 0.15
     /// How much of a bridge's deck is concrete: box girders under a slab, not solid through.
@@ -239,6 +243,7 @@ final class CityStructure {
         buildings = recorder.buildings
         frames = recorder.frames
         partFrame = recorder.partFrame
+        lights = StreetLightField(recorder.lights, city: city)
         let empty = AABB(min: float3(repeating: .greatestFiniteMagnitude), max: float3(repeating: -.greatestFiniteMagnitude))
         var bounds = [AABB](repeating: empty, count: parts.count)
         var volume = [Float](repeating: 0, count: parts.count)

@@ -283,21 +283,23 @@ extension KitStreet {
     static func streetLamp(_ p: Placer, height h: Float = 6.5, arm: Float = 1.5, double: Bool = false, banner: UInt8? = nil) -> Bool {
         guard p.reserve(-0.25, 0.25, 0, 0.5) else { return false }
         let c: Float = 0.22
-        p.stCyl(0, c, 0.17, 0, 0.5, .graphite)
-        p.stCyl(0, c, 0.065, 0.5, h, .charcoal)
-        var arms: [Float] = [1]
-        if double { arms.append(-1) }
-        for s in arms {
-            let end = c + s * arm
-            p.stRod(0, h - 0.9, c, 0, h - 0.12, c + s * arm * 0.55, 0.022, .charcoal)
-            p.stBox(-0.035, 0.035, min(c, end), max(c, end), h - 0.17, h - 0.1, .charcoal, solid: false)
-            let v0 = s > 0 ? end - 0.55 : end - 0.15
-            p.stBox(-0.17, 0.17, v0, v0 + 0.7, h - 0.3, h - 0.17, .silver, solid: false)
-            p.stBox(-0.13, 0.13, v0 + 0.08, v0 + 0.62, h - 0.32, h - 0.3, .white, solid: false)
-        }
-        if let b = banner {
-            p.stRod(0, h - 1.9, c, 0, h - 1.9, c + 0.7, 0.012, .charcoal)
-            p.stBox(-0.012, 0.012, c + 0.1, c + 0.64, h - 3.4, h - 1.9, Paint(.linen, b), solid: false)
+        p.streetLight(.lamp, v: c, hinge: 0.5, height: h, arm: float2(0, arm)) {
+            p.stCyl(0, c, 0.17, 0, 0.5, .graphite)
+            p.stCyl(0, c, 0.065, 0.5, h, .charcoal)
+            var arms: [Float] = [1]
+            if double { arms.append(-1) }
+            for s in arms {
+                let end = c + s * arm
+                p.stRod(0, h - 0.9, c, 0, h - 0.12, c + s * arm * 0.55, 0.022, .charcoal)
+                p.stBox(-0.035, 0.035, min(c, end), max(c, end), h - 0.17, h - 0.1, .charcoal, solid: false)
+                let v0 = s > 0 ? end - 0.55 : end - 0.15
+                p.stBox(-0.17, 0.17, v0, v0 + 0.7, h - 0.3, h - 0.17, .silver, solid: false)
+                p.stBox(-0.13, 0.13, v0 + 0.08, v0 + 0.62, h - 0.32, h - 0.3, .white, solid: false)
+            }
+            if let b = banner {
+                p.stRod(0, h - 1.9, c, 0, h - 1.9, c + 0.7, 0.012, .charcoal)
+                p.stBox(-0.012, 0.012, c + 0.1, c + 0.64, h - 3.4, h - 1.9, Paint(.linen, b), solid: false)
+            }
         }
         return true
     }
@@ -307,18 +309,20 @@ extension KitStreet {
     static func lampPost(_ p: Placer, height h: Float = 3.8, branches: Int = 1) -> Bool {
         guard p.reserve(-0.3, 0.3, 0, 0.6) else { return false }
         let c: Float = 0.3
-        p.stCyl(0, c, 0.2, 0, 0.3, .charcoal)
-        p.stCyl(0, c, 0.13, 0.3, 0.85, .charcoal)
-        p.stCyl(0, c, 0.055, 0.85, h - 0.5, .charcoal)
-        p.stCyl(0, c, 0.09, h - 0.55, h - 0.45, .charcoal, solid: false)
-        p.stCyl(0, c, 0.15, h - 0.45, h - 0.12, .white, solid: false)
-        p.stCyl(0, c, 0.19, h - 0.12, h - 0.06, .charcoal, solid: false)
-        p.stBox(-0.12, 0.12, c - 0.12, c + 0.12, h - 0.06, h + 0.2, .charcoal, solid: false, shape: .cone)
-        if branches >= 3 {
-            p.stRod(-0.5, h - 0.85, c, 0.5, h - 0.85, c, 0.02, .charcoal)
-            for s: Float in [-1, 1] {
-                p.stCyl(s * 0.5, c, 0.1, h - 0.82, h - 0.55, .white, solid: false)
-                p.stBox(s * 0.5 - 0.12, s * 0.5 + 0.12, c - 0.12, c + 0.12, h - 0.55, h - 0.4, .charcoal, solid: false, shape: .cone)
+        p.streetLight(.post, v: c, hinge: 0.85, height: h, arm: branches >= 3 ? float2(0.5, 0) : .zero) {
+            p.stCyl(0, c, 0.2, 0, 0.3, .charcoal)
+            p.stCyl(0, c, 0.13, 0.3, 0.85, .charcoal)
+            p.stCyl(0, c, 0.055, 0.85, h - 0.5, .charcoal)
+            p.stCyl(0, c, 0.09, h - 0.55, h - 0.45, .charcoal, solid: false)
+            p.stCyl(0, c, 0.15, h - 0.45, h - 0.12, .white, solid: false)
+            p.stCyl(0, c, 0.19, h - 0.12, h - 0.06, .charcoal, solid: false)
+            p.stBox(-0.12, 0.12, c - 0.12, c + 0.12, h - 0.06, h + 0.2, .charcoal, solid: false, shape: .cone)
+            if branches >= 3 {
+                p.stRod(-0.5, h - 0.85, c, 0.5, h - 0.85, c, 0.02, .charcoal)
+                for s: Float in [-1, 1] {
+                    p.stCyl(s * 0.5, c, 0.1, h - 0.82, h - 0.55, .white, solid: false)
+                    p.stBox(s * 0.5 - 0.12, s * 0.5 + 0.12, c - 0.12, c + 0.12, h - 0.55, h - 0.4, .charcoal, solid: false, shape: .cone)
+                }
             }
         }
         return true
@@ -330,37 +334,39 @@ extension KitStreet {
     static func moonlightTower(_ p: Placer, height ht: Float = 16) -> Bool {
         let c: Float = 1.4
         guard p.reserve(-1.4, 1.4, 0, 2.8) else { return false }
-        let hb: Float = 1.1, htop: Float = 0.35
-        let steel = Paint.graphite
-        let corners: [(Float, Float)] = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
-        for (sx, sz) in corners {
-            p.stBox(sx * hb - 0.2, sx * hb + 0.2, c + sz * hb - 0.2, c + sz * hb + 0.2, 0, 0.8, .darkConcrete)
-            p.stRod(sx * hb, 0.8, c + sz * hb, sx * htop, ht, c + sz * htop, 0.05, steel)
-        }
-        let levels = 4
-        for i in 1...levels {
-            let f = Float(i) / Float(levels)
-            let y = ht * f, hf = hb + (htop - hb) * f
-            let yp = ht * (f - 1 / Float(levels)), hp = hb + (htop - hb) * (f - 1 / Float(levels))
-            for k in 0..<4 {
-                let (ax, az) = corners[k], (bx, bz) = corners[(k + 1) % 4]
-                p.stRod(ax * hf, y, c + az * hf, bx * hf, y, c + bz * hf, 0.025, steel)
-                // A diagonal brace on each face of the section.
-                if k % 2 == 0 {
-                    p.stRod(ax * hp, yp, c + az * hp, bx * hf, y, c + bz * hf, 0.02, steel)
-                } else {
-                    p.stRod(bx * hp, yp, c + bz * hp, ax * hf, y, c + az * hf, 0.02, steel)
+        p.streetLight(.tower, v: c, hinge: 0.8, height: ht) {
+            let hb: Float = 1.1, htop: Float = 0.35
+            let steel = Paint.graphite
+            let corners: [(Float, Float)] = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+            for (sx, sz) in corners {
+                p.stBox(sx * hb - 0.2, sx * hb + 0.2, c + sz * hb - 0.2, c + sz * hb + 0.2, 0, 0.8, .darkConcrete)
+                p.stRod(sx * hb, 0.8, c + sz * hb, sx * htop, ht, c + sz * htop, 0.05, steel)
+            }
+            let levels = 4
+            for i in 1...levels {
+                let f = Float(i) / Float(levels)
+                let y = ht * f, hf = hb + (htop - hb) * f
+                let yp = ht * (f - 1 / Float(levels)), hp = hb + (htop - hb) * (f - 1 / Float(levels))
+                for k in 0..<4 {
+                    let (ax, az) = corners[k], (bx, bz) = corners[(k + 1) % 4]
+                    p.stRod(ax * hf, y, c + az * hf, bx * hf, y, c + bz * hf, 0.025, steel)
+                    // A diagonal brace on each face of the section.
+                    if k % 2 == 0 {
+                        p.stRod(ax * hp, yp, c + az * hp, bx * hf, y, c + bz * hf, 0.02, steel)
+                    } else {
+                        p.stRod(bx * hp, yp, c + bz * hp, ax * hf, y, c + az * hf, 0.02, steel)
+                    }
                 }
             }
+            p.stRod(0, ht - 0.5, c, 0, ht + 2.4, c, 0.04, steel)
+            p.stCyl(0, c, 0.75, ht - 0.2, ht - 0.12, .charcoal, solid: false)
+            for k in 0..<6 {
+                let a = Float(k) * Float.pi / 3
+                let u = cos(a) * 0.6, v = c + sin(a) * 0.6
+                p.stBox(u - 0.14, u + 0.14, v - 0.14, v + 0.14, ht - 0.12, ht + 0.3, .white, solid: false)
+            }
+            p.stCyl(0, c, 0.35, ht + 0.3, ht + 0.4, .charcoal, solid: false)
         }
-        p.stRod(0, ht - 0.5, c, 0, ht + 2.4, c, 0.04, steel)
-        p.stCyl(0, c, 0.75, ht - 0.2, ht - 0.12, .charcoal, solid: false)
-        for k in 0..<6 {
-            let a = Float(k) * Float.pi / 3
-            let u = cos(a) * 0.6, v = c + sin(a) * 0.6
-            p.stBox(u - 0.14, u + 0.14, v - 0.14, v + 0.14, ht - 0.12, ht + 0.3, .white, solid: false)
-        }
-        p.stCyl(0, c, 0.35, ht + 0.3, ht + 0.4, .charcoal, solid: false)
         return true
     }
 
@@ -370,22 +376,24 @@ extension KitStreet {
     static func trafficLight(_ p: Placer, arm: Float = 5.0) -> Bool {
         guard p.reserve(-0.3, 0.3, 0, 0.6) else { return false }
         let c: Float = 0.26
-        p.stCyl(0, c, 0.2, 0, 0.4, .graphite)
-        p.stCyl(0, c, 0.09, 0.4, 6.0, .charcoal)
-        p.stCyl(0, c, 0.12, 6.0, 6.08, .graphite, solid: false)
-        p.stBox(-0.05, 0.05, c, c + arm, 5.5, 5.62, .charcoal, solid: false)
-        p.stRod(0, 4.9, c, 0, 5.55, c + arm * 0.4, 0.03, .charcoal)
-        let heads: [Float] = [c + arm * 0.45, c + arm - 0.5]
-        for v in heads {
-            p.stBox(-0.17, 0.17, v - 0.16, v + 0.16, 4.5, 5.5, .charcoal, solid: false)
-            p.stBox(-0.185, 0.185, v - 0.1, v + 0.1, 5.2, 5.4, .red, solid: false)
-            p.stBox(-0.185, 0.185, v - 0.1, v + 0.1, 4.95, 5.12, Paint(.linen, 33), solid: false)
-            p.stBox(-0.185, 0.185, v - 0.1, v + 0.1, 4.62, 4.84, Paint(.linen, 35), solid: false)
+        p.streetLight(.signal, v: c, hinge: 0.4, height: 6, arm: float2(0, arm)) {
+            p.stCyl(0, c, 0.2, 0, 0.4, .graphite)
+            p.stCyl(0, c, 0.09, 0.4, 6.0, .charcoal)
+            p.stCyl(0, c, 0.12, 6.0, 6.08, .graphite, solid: false)
+            p.stBox(-0.05, 0.05, c, c + arm, 5.5, 5.62, .charcoal, solid: false)
+            p.stRod(0, 4.9, c, 0, 5.55, c + arm * 0.4, 0.03, .charcoal)
+            let heads: [Float] = [c + arm * 0.45, c + arm - 0.5]
+            for v in heads {
+                p.stBox(-0.17, 0.17, v - 0.16, v + 0.16, 4.5, 5.5, .charcoal, solid: false)
+                p.stBox(-0.185, 0.185, v - 0.1, v + 0.1, 5.2, 5.4, .red, solid: false)
+                p.stBox(-0.185, 0.185, v - 0.1, v + 0.1, 4.95, 5.12, Paint(.linen, 33), solid: false)
+                p.stBox(-0.185, 0.185, v - 0.1, v + 0.1, 4.62, 4.84, Paint(.linen, 35), solid: false)
+            }
+            // Pedestrian signal and button on the street side of the pole.
+            p.stBox(-0.17, 0.17, c + 0.1, c + 0.2, 2.5, 2.9, .charcoal, solid: false)
+            p.stBox(-0.11, 0.11, c + 0.2, c + 0.21, 2.58, 2.82, .orange, solid: false)
+            p.stBox(-0.04, 0.04, c + 0.09, c + 0.14, 1.05, 1.2, .silver, solid: false)
         }
-        // Pedestrian signal and button on the street side of the pole.
-        p.stBox(-0.17, 0.17, c + 0.1, c + 0.2, 2.5, 2.9, .charcoal, solid: false)
-        p.stBox(-0.11, 0.11, c + 0.2, c + 0.21, 2.58, 2.82, .orange, solid: false)
-        p.stBox(-0.04, 0.04, c + 0.09, c + 0.14, 1.05, 1.2, .silver, solid: false)
         return true
     }
 
@@ -394,11 +402,13 @@ extension KitStreet {
     static func pedSignal(_ p: Placer) -> Bool {
         guard p.reserve(-0.25, 0.25, 0, 0.5) else { return false }
         let c: Float = 0.2
-        p.stCyl(0, c, 0.1, 0, 0.15, .graphite)
-        p.stCyl(0, c, 0.055, 0.15, 3.0, .charcoal)
-        p.stBox(-0.17, 0.17, c - 0.1, c + 0.1, 2.4, 2.85, .charcoal, solid: false)
-        p.stBox(-0.11, 0.11, c - 0.115, c + 0.115, 2.5, 2.74, .orange, solid: false)
-        p.stBox(-0.04, 0.04, c + 0.05, c + 0.1, 1.05, 1.2, .silver, solid: false)
+        p.streetLight(.walker, v: c, hinge: 0.15, height: 3) {
+            p.stCyl(0, c, 0.1, 0, 0.15, .graphite)
+            p.stCyl(0, c, 0.055, 0.15, 3.0, .charcoal)
+            p.stBox(-0.17, 0.17, c - 0.1, c + 0.1, 2.4, 2.85, .charcoal, solid: false)
+            p.stBox(-0.11, 0.11, c - 0.115, c + 0.115, 2.5, 2.74, .orange, solid: false)
+            p.stBox(-0.04, 0.04, c + 0.05, c + 0.1, 1.05, 1.2, .silver, solid: false)
+        }
         return true
     }
 

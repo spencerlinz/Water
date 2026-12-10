@@ -59,7 +59,8 @@ extension Game {
         var hit: [Int32] = []
         for b in s.buildings(near: AABB(min: lo, max: hi)) {
             let bd = s.buildings[Int(b)]
-            guard bd.piece else { continue }
+            // (A street light bends to it first: `GameStreetLights.swift`.)
+            guard bd.piece, s.lights.light(ofBuilding: b) == nil else { continue }
             let id = bd.foundation + 1
             guard !down.contains(id), !collapse.doomed.contains(id) else { continue }
             let pb = s.bounds(id)

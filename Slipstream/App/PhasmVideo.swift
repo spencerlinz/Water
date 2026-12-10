@@ -341,15 +341,24 @@ enum PhasmVideo {
         let feet = float3(grass.x, game.mechGround(grass + float3(0, 3, 0)), grass.z)
         // Wound up 0.5 s, the canister splits as it comes down, the bomblets go off 0.6 to 1 s after they land.
         let before = dummy.health
-        film("CLUSTER GRENADE  (G)  -  24 BOMBLETS OVER THE WHOLE CIRCLE", 5.4,
-             snaps: [(1.2, "cluster_thrown")] + (0..<9).map { (2.2 + Float($0) * 0.3, "from_above_\($0 + 1)") }, cmd: { t in
+        film("CLUSTER GRENADE  (G)  -  24 BOMBLETS, EACH BIGGER THAN A MECH ROCKET", 6,
+             snaps: [(1.2, "cluster_thrown")] + (0..<11).map { (2.2 + Float($0) * 0.3, "from_above_\($0 + 1)") }, cmd: { t in
             var c = aim(feet); c.grenade = t < dt * 0.5; return c
         }) { t in
             // From the side as it goes; from overhead as its bomblets come down over the circle and go off.
             t < 2.0 ? Camera(eye: fightMid + sideEye, at: fightMid - across * 6 + float3(0, 3, 0), fov: 55)
-                : Camera(eye: feet + float3(0, 24, 0) - n * 7, at: feet, fov: 55)
+                : Camera(eye: feet + float3(0, 36, 0) - n * 12, at: feet, fov: 60)
         }
         print(String(format: "cluster: the dummy mech %.0f -> %.0f", before, dummy.health))
+        // The other one, seen from the ground 35 m off.
+        let groundEye = clearest(feet, [-across * 35 + float3(0, 2.5, 0), -n * 35 + float3(0, 2.5, 0), n * 35 + float3(0, 2.5, 0),
+                                        across * 35 + float3(0, 2.5, 0), -across * 30 + float3(0, 8, 0), -n * 30 + float3(0, 8, 0)],
+                                 marks: [feet + float3(0, 1, 0), feet + float3(0, 6, 0)])
+        m.phasm.throwCool = 0
+        film("CLUSTER GRENADE  (G)  -  FROM THE GROUND", 7,
+             snaps: (0..<10).map { (2.6 + Float($0) * 0.3, "from_ground_\($0 + 1)") } + [(6.5, "from_ground_after")], cmd: { t in
+            var c = aim(feet); c.grenade = t < dt * 0.5; return c
+        }) { _ in Camera(eye: feet + groundEye, at: feet + float3(0, 6, 0), fov: 60) }
         // A cleric of the dummy's squad behind it, its bubble up round the dummy and PHASM well outside it (from inside,
         // a gun shoots what is in it): every pellet stops on its edge.
         let flat = { (p: float3) in float2(p.x, p.z) }

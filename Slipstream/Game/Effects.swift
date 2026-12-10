@@ -492,8 +492,67 @@ final class Effects {
         }
     }
 
-    func addScorch(at p: float3, normal: float3) {
-        addDecal(at: p, normal: normal, size: 0.8, color: float4(0, 0, 0, 0.6))
+    func addScorch(at p: float3, normal: float3, size: Float = 0.8) {
+        addDecal(at: p, normal: normal, size: size, color: float4(0, 0, 0, 0.6))
+    }
+
+    /// PHASM's bomblet going off (`MechPhasm.swift`), two dozen together over a circle: each a fireball bigger than a
+    /// mech rocket's, climbing as it burns, with tongues of fire shot up out of it (each dim enough that two dozen
+    /// together stay fire, not white); burning pieces, earth and stones flung high, plumes of dirt falling back, a ring
+    /// of dust racing out over the ground (`ground`, if it is close under it) and black smoke climbing out of it all
+    /// and hanging over the lot.
+    func addBombletBlast(at p: float3, ground: Float?) {
+        addLight(p + float3(0, 2, 0), color: float3(28, 15, 5), radius: 28, life: 0.55)
+        let floor = ground ?? (p.y - 3)
+        for i in 0..<44 {
+            let d = normalize(float3(randf(-1, 1), randf(0.1, 1.6), randf(-1, 1)))
+            let speed = i < 18 ? randf(0.5, 4) : randf(5, 15)
+            particles.append(Particle(pos: p + float3(0, 0.5, 0), vel: d * speed, life: randf(0.35, 0.9), maxLife: 0.9,
+                                      size: randf(0.7, 1.5), growth: 2.6, color: float4(2.4, 1.0, 0.24, 0), gravity: -8, drag: 3.0, floor: floor))
+        }
+        for _ in 0..<16 {
+            particles.append(Particle(pos: p + float3(0, 0.6, 0), vel: float3(randf(-2.5, 2.5), randf(14, 24), randf(-2.5, 2.5)),
+                                      life: randf(0.6, 1.1), maxLife: 1.1, size: randf(0.7, 1.4), growth: 2.0,
+                                      color: float4(2.6, 1.05, 0.22, 0), gravity: -3, drag: 2.0, floor: floor))
+        }
+        for _ in 0..<30 {
+            let d = normalize(float3(randf(-1, 1), randf(0.6, 2.2), randf(-1, 1)))
+            let life = randf(0.9, 2.0)
+            particles.append(Particle(pos: p + float3(0, 0.3, 0), vel: d * randf(10, 26), life: life, maxLife: life,
+                                      size: randf(0.04, 0.08), growth: -0.02, color: float4(3.6, 1.7, 0.45, 0), gravity: 9.8, drag: 0.6, floor: floor))
+        }
+        for _ in 0..<28 {
+            let d = normalize(float3(randf(-1, 1), randf(1.0, 3.0), randf(-1, 1)))
+            let dark = randf(0.04, 0.09)
+            let life = randf(1.6, 3.0)
+            particles.append(Particle(pos: p + float3(0, 0.2, 0), vel: d * randf(8, 20), life: life, maxLife: life * 0.35,
+                                      size: randf(0.06, 0.2), growth: 0, color: float4(dark, dark * 0.85, dark * 0.7, 1), gravity: 12, drag: 0.5,
+                                      floor: floor, solid: true))
+        }
+        for _ in 0..<12 {
+            let alpha = randf(0.55, 0.7)
+            let c = float3(0.16, 0.12, 0.08) * alpha
+            particles.append(Particle(pos: p + float3(randf(-0.6, 0.6), 0.4, randf(-0.6, 0.6)), vel: float3(randf(-2.5, 2.5), randf(9, 16), randf(-2.5, 2.5)),
+                                      life: randf(1.4, 2.4), maxLife: 2.4, size: randf(0.6, 1.2), growth: 1.4,
+                                      color: float4(c.x, c.y, c.z, alpha), gravity: 7, drag: 1.0, floor: floor))
+        }
+        if let g = ground {
+            for k in 0..<30 {
+                let a = Float(k) / 30 * 2 * .pi + randf(-0.1, 0.1)
+                let d = float3(cos(a), 0, sin(a))
+                let alpha = randf(0.22, 0.34)
+                let c = float3(0.26, 0.23, 0.19) * alpha
+                particles.append(Particle(pos: float3(p.x, g + 0.3, p.z) + d * 0.8, vel: d * randf(9, 18) + float3(0, randf(0.6, 2), 0),
+                                          life: randf(1.8, 3.4), maxLife: 3.4, size: randf(0.9, 1.7), growth: 2.0,
+                                          color: float4(c.x, c.y, c.z, alpha), gravity: -0.05, drag: 2.0, floor: g))
+            }
+        }
+        for _ in 0..<16 {
+            let grey = randf(0.025, 0.05)
+            particles.append(Particle(pos: p + float3(randf(-1, 1), 1.5, randf(-1, 1)), vel: float3(randf(-1.2, 1.2), randf(4, 9), randf(-1.2, 1.2)),
+                                      life: randf(5, 9), maxLife: 9, size: randf(1.2, 2.2), growth: 1.3,
+                                      color: float4(grey, grey * 0.94, grey * 0.88, 0.7), gravity: -0.4, drag: 0.7))
+        }
     }
 
     // MARK: the ANVIL's

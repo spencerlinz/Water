@@ -119,6 +119,14 @@ final class CityBuilder {
         return city.boxes.count - 1
     }
 
+    /// What `body` puts up is one of the map's fixtures (a zipline's pole, platform and steps, a jump tower): left whole,
+    /// never a piece that breaks (`StructurePieces.swift`).
+    func fixture(_ body: () -> Void) {
+        let n = city.boxes.count
+        body()
+        for b in city.boxes[n...] { structure.keep.append(b.aabb) }
+    }
+
     func beam(_ a: float3, _ b: float3, radius: Float, _ mat: CityMat, tint: UInt8 = 0, walk: WalkThrough? = nil) {
         city.beams.append(CityBeam(a: a, b: b, radius: radius, mat: mat, tint: tint, walk: walk))
     }

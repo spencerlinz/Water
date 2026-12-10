@@ -46,6 +46,8 @@ extension Game {
             pendingCarBlasts.removeAll { $0.t <= 0 }
             for b in due { blowCar(b.prop, by: b.by >= 0 ? soldier(b.by) : nil) }
         }
+        // What a mech walks into out in the open (`GamePieces.swift`).
+        for m in mechs where m.landed { smashPieces(m) }
         guard !city.cars.cars.isEmpty else { return }
         for m in mechs where m.landed { crushCars(under: m) }
     }
@@ -439,7 +441,7 @@ extension Game {
         let c = s.hole.center
         for i in targets.sorted() {
             let tag = world.solidTags[i]
-            guard tag == SolidTag.box || tag == SolidTag.facade || tag == SolidTag.beam else { continue }
+            guard tag == SolidTag.box || tag == SolidTag.facade || tag == SolidTag.beam || tag == SolidTag.piece else { continue }
             let b = world.solids[i]
             guard b.overlaps(r) else { continue }
             // How far in it reaches, behind the wall's outer face.

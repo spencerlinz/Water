@@ -171,7 +171,15 @@ enum BotMechTest {
         let rival = fighters.first { $0.squad != pilot.squad && $0.squad != me.squad && $0.squad != foe.squad }!
         // In it, the rival sits up in its cockpit: that is what the pilot has to see.
         let seat = Mech.Kind.standard.spec.hipHeight + Mech.Kind.standard.spec.waist + Mech.Kind.standard.spec.viewUp
-        if let spot = [95, 85, 105, 75, 115].lazy.compactMap({ open(from: m.pos, distance: Float($0), seeHeight: seat) }).first {
+        // Waded out into the lake on its walk, with nothing dry in sight to put a mech on: back on the street it set out
+        // from.
+        if map.world.waterLevel(m.pos.x, m.pos.z) != nil {
+            m.pos = start
+            m.vel = .zero
+            _ = step(0.5) { false }
+        }
+        // (Nearer or further where the streets it walked to leave nothing in sight at about a hundred metres.)
+        if let spot = [95, 85, 105, 75, 115, 65, 125, 55, 135].lazy.compactMap({ open(from: m.pos, distance: Float($0), seeHeight: seat) }).first {
             let theirs = Mech(id: 90, owner: rival.id, squad: rival.squad, at: spot, yaw: 0)
             theirs.dropT = 0
             theirs.pos.y = game.mechGround(spot + float3(0, 3, 0))
@@ -207,7 +215,8 @@ enum BotMechTest {
             rival.mechID = nil
             rival.alive = false
         } else {
-            check("open ground in sight of the mech to put an enemy mech on", false)
+            check("open ground in sight of the mech to put an enemy mech on", false,
+                  String(format: "the mech at (%.0f, %.1f, %.0f), the land there %.1f", m.pos.x, m.pos.y, m.pos.z, map.world.terrain?.height(m.pos.x, m.pos.z) ?? -1))
         }
 
         // A squadmate down with nobody else to help: it climbs out and gets them up, then back in.

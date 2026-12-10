@@ -617,7 +617,7 @@ extension Game {
             let s = world.solids[i]
             guard s.max.y <= top, s.max.x >= x0, s.min.x <= x1, s.max.z >= z0, s.min.z <= z1,
                   world.solidTags[i] == SolidTag.rubble || Swift.max(s.max.x - s.min.x, s.max.z - s.min.z) >= Mech.trample,
-                  world.solidTags[i] != SolidTag.tree else { return }
+                  world.solidTags[i] != SolidTag.tree, world.solidTags[i] != SolidTag.piece else { return }
             let inside = (xs .>= s.min.x) .& (xs .<= s.max.x) .& (zs .>= s.min.z) .& (zs .<= s.max.z)
             high.replace(with: simd_max(high, SIMD8<Float>(repeating: s.max.y)), where: inside)
         }

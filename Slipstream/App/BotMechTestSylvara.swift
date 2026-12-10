@@ -49,6 +49,12 @@ extension BotMechTest {
         }
         check("the bot climbs into its SYLVARA once it lands", true, String(format: "%.0f s", tBoard))
         _ = step(m.spec.embarkTime + 0.2)
+        // Standing when they come out, not still walking off somewhere: from 90 m its laser comes down onto them so
+        // shallow that its eye settling as it stops walks the end of it metres along the ground.
+        bot.brain = nil
+        _ = step(2) { length(float2(m.vel.x, m.vel.z)) < 0.05 }
+        _ = step(0.5)
+        bot.brain = brain
 
         // Someone standing in the open, 90 m off: it charges, holds the laser on them, and brings them down. In the open
         // from the bot's own eye up in the cockpit, from the middle of its view and from the rifle's muzzle, which is

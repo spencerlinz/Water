@@ -126,6 +126,9 @@ enum GameSound {
     /// and the roar of it, `size` 0 to 1 by how much.
     case buildingGroan(float3)
     case buildingCollapse(float3, size: Float)
+    /// Something out in the open breaking (`GamePieces.swift`): boards splintering, steel tearing, concrete cracking
+    /// apart; `size` 0 to 1 by how much of it there was.
+    case pieceBreak(float3, PieceSound, size: Float)
     /// The cleric's bubble going up (its shield breaking into it: a deep swell and a shimmer of bells), or coming down
     /// (`MechCleric.swift`).
     case clericBubble(float3, up: Bool)

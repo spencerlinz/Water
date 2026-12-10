@@ -194,7 +194,7 @@ extension Game {
     // MARK: finding what it can hold
 
     /// Where a ray first meets something PHASM can take hold of: the ground, or anything big (a building's wall or
-    /// floor, a cliff, rubble), not a tree, a prop or a mech. Its distance and the way the face there faces.
+    /// floor, a cliff, rubble), not a tree, a prop, a piece out in the open that breaks under it, or a mech. Its distance and the way the face there faces.
     func phasmCast(_ o: float3, _ d: float3, _ maxT: Float) -> (t: Float, n: float3)? {
         var best: (t: Float, n: float3)? = world.terrain?.raycast(origin: o, dir: d, maxT: maxT).map { ($0.t, $0.normal) }
         var bestT = best?.t ?? maxT
@@ -203,7 +203,7 @@ extension Game {
         var bestI = -1
         world.eachSolidIndex(x0: Swift.min(o.x, e.x), x1: Swift.max(o.x, e.x), z0: Swift.min(o.z, e.z), z1: Swift.max(o.z, e.z)) { i in
             let tag = world.solidTags[i]
-            guard tag != SolidTag.tree, tag != SolidTag.prop else { return }
+            guard tag != SolidTag.tree, tag != SolidTag.prop, tag != SolidTag.piece else { return }
             let s = world.solids[i]
             let ext = s.max - s.min
             guard Swift.max(ext.x, Swift.max(ext.y, ext.z)) >= Mech.phasmGrip else { return }
@@ -237,7 +237,7 @@ extension Game {
         world.eachSolidIndex(x0: box.min.x, x1: box.max.x, z0: box.min.z, z1: box.max.z) { i in
             guard !hit else { return }
             let tag = world.solidTags[i]
-            guard tag != SolidTag.tree, tag != SolidTag.prop else { return }
+            guard tag != SolidTag.tree, tag != SolidTag.prop, tag != SolidTag.piece else { return }
             let s = world.solids[i]
             let ext = s.max - s.min
             guard Swift.max(ext.x, Swift.max(ext.y, ext.z)) >= Mech.phasmGrip, s.overlaps(box) else { return }

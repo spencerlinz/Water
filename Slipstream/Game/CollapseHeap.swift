@@ -107,8 +107,10 @@ struct CollapseHeap {
     /// How far round a building its rubble can land: further from a taller one, whose walls fall further out and whose
     /// heap spreads wider.
     static func margin(_ b: StructureBuilding) -> Float {
-        // A bridge's spans come down flat, its columns round their feet.
+        // A bridge's spans come down flat, its columns round their feet; a piece out in the open leaves no heap, but its
+        // boards and panels fly a little way.
         if b.bridge { return 6 }
+        if b.piece { return 1.5 }
         // A tower's comes down from so high that it lands wide: a third of its height out, up to 45 m.
         if b.tower { return Swift.min(45, Swift.max(15, (b.roofTop - b.base) * 0.3)) }
         return Swift.min(12, Swift.max(4.5, Float(b.storeys) * 1.1))
@@ -118,6 +120,7 @@ struct CollapseHeap {
     static func make(_ s: CityStructure, building bi: Int32, down: PartBits, city: CityModel) -> CollapseHeap {
         var out = CollapseHeap()
         let b = s.buildings[Int(bi)]
+        guard !b.piece else { return out }
         let cell = HeapField.cell
         let margin = CollapseHeap.margin(b)
         var lo = float2(b.x0 - margin, b.z0 - margin), hi = float2(b.x1 + margin, b.z1 + margin)

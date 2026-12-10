@@ -65,6 +65,9 @@ struct DebrisChunk {
     var hub = float2.zero
     /// Whether it has landed hard and broken up already (it does once).
     var broke = false
+    /// How long it lies once it has landed before it fades: a building's a moment (its heap is what stays), a piece's
+    /// out in the open longer (it leaves none, `GamePieces.swift`).
+    var linger: Float = 2.6
 }
 
 /// What the game keeps of buildings coming down (`Game.collapse`).
@@ -159,6 +162,8 @@ extension Game {
         // An overpass is built to carry a highway: a column takes ten rockets or so, a span of its deck twenty-five.
         case .column: return 2400
         case .deck: return 5200
+        // (Out in the open: by how much of it there is, `pieceHealth`.)
+        case .piece: return 200
         }
     }
 
@@ -276,7 +281,7 @@ extension Game {
         for (id, d) in hits {
             let total = (collapse.hurt[id] ?? 0) + d
             collapse.hurt[id] = total
-            if total >= Game.partHealth(s.info(id).kind, s.material(id)) { broken.append(id) }
+            if total >= Game.health(of: id, in: s) { broken.append(id) }
         }
         guard !broken.isEmpty else { return }
         bringDown(b, broken, by: owner?.id ?? -1, carried: [:])
@@ -303,7 +308,8 @@ extension Game {
         let fresh = ids.filter { !before.contains($0) }
         guard !fresh.isEmpty else { return }
         if by >= 0 { collapse.breakers[b] = by }
-        crush(s, b, fresh, by: by)
+        // (Something out in the open breaking hurts nobody: whoever is on it drops.)
+        if !s.buildings[Int(b)].piece { crush(s, b, fresh, by: by) }
         let landed = applyBuildingDown(b, parts: fresh, animate: true)
         for id in fresh { collapse.doomed.remove(id) }
         guard !landed.isEmpty else { return }
@@ -847,6 +853,7 @@ extension Game {
     @discardableResult
     private func presentCollapse(_ s: CityStructure, _ b: Int32, _ fresh: [UInt32]) -> Float {
         guard let city = map.city else { return 0 }
+        if s.buildings[Int(b)].piece { return presentPieceBreak(s, b, fresh) }
         let boxesOf = s.boxes(of: b, in: city)
         let bd = s.buildings[Int(b)]
         var rng = SplitMix(UInt64(fresh[0]) &* 0x2545_F491_4F6C_DD1D &+ UInt64(fresh.count) &* 0x9E37_79B9)
@@ -1034,8 +1041,8 @@ extension Game {
             if c.rest > 0 {
                 c.rest += dt
                 // Lying a while, then gone into the heap and the dust.
-                if c.rest > 2.6 { c.scale -= dt / 1.2 }
-                if c.scale <= 0 || c.age > 9 {
+                if c.rest > c.linger { c.scale -= dt / 1.2 }
+                if c.scale <= 0 || c.age > c.linger + 6.4 {
                     collapse.debris.swapAt(i, collapse.debris.count - 1)
                     collapse.debris.removeLast()
                     continue
@@ -1067,7 +1074,7 @@ extension Game {
                         c.rest = 0.001
                     }
                 }
-                if c.age > 7 { c.rest = Swift.max(c.rest, 2.6) }
+                if c.age > 7 { c.rest = Swift.max(c.rest, c.linger) }
             }
             collapse.debris[i] = c
             i += 1

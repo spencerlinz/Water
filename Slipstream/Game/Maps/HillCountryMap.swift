@@ -81,7 +81,8 @@ final class HillCountryGenerator {
         trees()
         limestone()
         boulders()
-        movement()
+        // (Ziplines and jump towers are left whole: `StructurePieces.swift`.)
+        b.fixture { movement() }
         layout()
         let t4 = Date()
         city.finalize()

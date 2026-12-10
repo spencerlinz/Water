@@ -356,7 +356,7 @@ private final class SouthCongressPlan {
             if (lot.z1 - lot.z0) >= 15 {
                 let cz = (lot.z0 + lot.z1) / 2
                 let cx = (lot.x0 + lot.x1) / 2 + (west ? -1 : 1)
-                _ = KitCover.shippingContainer(ctx.outdoors(cx - 3, cz, turn: 0), length: 6.06, colour: [.blue, .orange, .green, .white][rng.int(4)])
+                _ = KitCover.shippingContainer(ctx.outdoors(cx - 3, cz, turn: 0), length: 6.06, colour: [.blue, .orange, .green, .white][rng.int(4)], open: false)
             }
             _ = KitStreet.hedgePlanter(ctx.outdoors((lot.x0 + lot.x1) / 2, lot.z0 + 1.5, turn: 0), length: 3)
             _ = KitStreet.hedgePlanter(ctx.outdoors((lot.x0 + lot.x1) / 2, lot.z1 - 1.5, turn: 2), length: 3)

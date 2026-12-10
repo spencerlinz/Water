@@ -58,9 +58,14 @@ extension Game {
             if let h = hx.board.hex(at: p), outer.contains(h), hx.board.contains(h, p, margin: 70) { spots[h].append(spot.position) }
         }
         var taken = [[float3]](repeating: [], count: HexBoard.count)
-        // The map's own people in a hex bombed from the start were never there.
+        // The map's own people in a hex bombed from the start, or off the board altogether (in a corner of the square
+        // it stands in, where the play moves them onto it), were never there.
         for s in soldiers where s.npc {
-            if let h = hx.board.hex(at: float2(s.pos.x, s.pos.z)), hx.flattened[h] { s.alive = false }
+            if let h = hx.board.hex(at: float2(s.pos.x, s.pos.z)) {
+                if hx.flattened[h] { s.alive = false }
+            } else {
+                s.alive = false
+            }
         }
         for sq in 0..<r.squadCount {
             let h = outer[sq % outer.count]
@@ -468,7 +473,7 @@ extension GameSound {
              let .sniperShot(p, _), let .knife(_, p, _), let .wallPing(p), let .jetPass(p), let .megaBlast(p),
              let .mechStep(p, _, _, _, _), let .mechLand(p, _, _, _), let .mechRocket(p, _), let .mechSwing(p, _),
              let .mechStrike(p, _, _), let .mechPowerDown(p, _), let .mechCollapse(p, _), let .mechKneel(p, _, _, _),
-             let .buildingGroan(p), let .buildingCollapse(p, _):
+             let .buildingGroan(p), let .buildingCollapse(p, _), let .pieceBreak(p, _, _):
             return p
         default:
             return nil

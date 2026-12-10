@@ -198,8 +198,10 @@ enum UpdateTest {
             try? Data("// an older shader".utf8).write(to: copy.appendingPathComponent("Contents/Resources/Shaders.msl"))
             if let picture = mine.files.first(where: { $0.path.hasSuffix(".jpg") }) { try? fm.removeItem(at: copy.appendingPathComponent(picture.path)) }
             try? Data("left over".utf8).write(to: copy.appendingPathComponent("Contents/Resources/leftover.txt"))
-            if let program = fm.contents(atPath: copy.appendingPathComponent("Contents/MacOS/Strike").path) {
-                try? (program + Data("x".utf8)).write(to: copy.appendingPathComponent("Contents/MacOS/Strike"))
+            // (The program is Slipstream's, whatever the app is called.)
+            let programPath = "Contents/MacOS/" + (Bundle.main.executableURL?.lastPathComponent ?? "Slipstream")
+            if let program = fm.contents(atPath: copy.appendingPathComponent(programPath).path) {
+                try? (program + Data("x".utf8)).write(to: copy.appendingPathComponent(programPath))
             }
             check("a spoiled copy of this app is not whole", !UpdateClient.sealHolds(copy) && UpdateClient.sealHolds(me))
             let real = update(from: me, build: own.build, store: UpdateStore.directory, to: copy, joinerBuild: own.build - 1, key: BuildInfo.publicKey, name: "real", loss: 0.02, checksSeal: true)
@@ -211,6 +213,34 @@ enum UpdateTest {
         } else {
             print("SKIP  this app has no signature of its own to test with (it is signed by build.sh)")
         }
+
+        // The new name ----------------------------------------------------------------------------
+        /// A copy called Slipstream of build 123, in `folder`, and what else is in there.
+        func oldCopy(_ folder: String, also: [String] = []) -> URL {
+            let at = root.appendingPathComponent("names/\(folder)", isDirectory: true)
+            try? fm.removeItem(at: at)
+            for other in also { try? fm.createDirectory(at: at.appendingPathComponent(other), withIntermediateDirectories: true) }
+            let app = at.appendingPathComponent(UpdateClient.oldName, isDirectory: true)
+            try? fm.createDirectory(at: app.appendingPathComponent("Contents/MacOS"), withIntermediateDirectories: true)
+            (["CFBundleVersion": "123"] as NSDictionary).write(to: app.appendingPathComponent("Contents/Info.plist"), atomically: true)
+            fm.createFile(atPath: app.appendingPathComponent("Contents/MacOS/Slipstream").path, contents: Data("program".utf8))
+            return app
+        }
+        let quitting = oldCopy("a/Applications")
+        let renamed = UpdateClient.takeNewName(quitting, build: 123, othersRunning: false)
+        check("quitting, a copy still called Slipstream in Applications is called Water from then on, all of it",
+              renamed?.lastPathComponent == UpdateClient.newName && !fm.fileExists(atPath: quitting.path)
+              && fm.contents(atPath: renamed!.appendingPathComponent("Contents/MacOS/Slipstream").path) == Data("program".utf8))
+        let swappedIn = oldCopy("b/Applications"), running = oldCopy("c/Applications"), built = oldCopy("d/Release")
+        let crowded = oldCopy("e/Applications", also: [UpdateClient.newName])
+        check("but not one an update has just put in its place, one another copy is running from, a build in the project, or with a Water beside it",
+              UpdateClient.takeNewName(swappedIn, build: 122, othersRunning: false) == nil && UpdateClient.takeNewName(running, build: 123, othersRunning: true) == nil
+              && UpdateClient.takeNewName(built, build: 123, othersRunning: false) == nil && UpdateClient.takeNewName(crowded, build: 123, othersRunning: false) == nil
+              && [swappedIn, running, built, crowded].allSatisfy { fm.fileExists(atPath: $0.appendingPathComponent("Contents/Info.plist").path) })
+        let named = oldCopy("f/Applications")
+        let water = named.deletingLastPathComponent().appendingPathComponent(UpdateClient.newName)
+        try? fm.moveItem(at: named, to: water)
+        check("and a copy already called Water stays as it is", UpdateClient.takeNewName(water, build: 123, othersRunning: false) == nil && fm.fileExists(atPath: water.path))
 
         print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
         return failures == 0

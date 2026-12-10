@@ -1,4 +1,19 @@
-# Slipstream
+# Water
+
+*Water was called Slipstream until December 2026. Players see Water everywhere: the app (`Water.app`), its menu bar and
+window, the main menu, permission prompts, invitations. Everything inside keeps the old name, so that saves, friends'
+copies and the network all carry on as they were: the project, target, scheme and source folder, the executable
+(`Contents/MacOS/Slipstream`), the command-line flags, the bundle id `com.spencerlinz.Slipstream` (settings and career),
+`~/Library/Application Support/Slipstream` (profiles, badges, diagnostics and the update key), the Bonjour type
+`_slipstream._udp`, the `slipstream://` invitation link and `.slipinvite` files, and the update signature's wording.
+The build comes out as `Slipstream.app`; a copy still called that in an Applications folder renames itself `Water.app`
+the first time it quits (`UpdateClient.takeNewName`), which is how friends' copies updated from a host get the new name.
+
+The logo and the app icon are SYLVARA side on against black, water from its feet and back turning into the solid mech
+toward its rifle: what the war is over and what it is fought with. To make them again: `Slipstream --logo-pose
+<dir>/pose.json` (its pose as the game stands it), `Blender -b -P Tools/blender/water_logo.py -- Assets/models
+<dir>/pose.json <dir>` (the renders, about two minutes), then `swift Tools/make_logo.swift <dir>` (the icon's sizes into
+the asset catalog, `Assets/logo/water_logo.png`).*
 
 A squad battle royale for macOS, written in Swift with a custom Metal renderer — the sister game to **Strike**. It
 reuses Strike's engine (renderer, GLTF asset loader, skinned characters and animation, guns, bots, networking) and adds
@@ -24,7 +39,8 @@ open build/dd/Build/Products/Release/Slipstream.app
 
 Needs Xcode and `xcodegen` (`brew install xcodegen`). `build.sh` signs every build with Slipstream's own update key,
 `~/Library/Application Support/Slipstream/update-signing.key`, made by `Tools/update_key.swift` on the first build
-(Strike's key is never used); its public half is in `Slipstream/Net/UpdatePublicKey.swift`. Keep a copy of the key:
+(Strike's key is never used); its public half is in `Slipstream/Net/UpdatePublicKey.swift`. To give a friend the game,
+zip a copy renamed `Water.app` (`ditto -c -k --keepParent Water.app Water.zip`). Keep a copy of the key:
 without it, friends' copies can no longer take your builds from inside the game. Settings and career are stored under Slipstream's own
 bundle id (`com.spencerlinz.Slipstream`), separate from Strike's. LAN games use UDP port 27787 and the Bonjour type
 `_slipstream._udp`, so Slipstream and Strike never see each other's games.

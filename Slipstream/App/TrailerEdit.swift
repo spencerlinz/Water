@@ -66,7 +66,7 @@ enum TrailerEdit {
         TrailerCut("slow_rocket", 204.356),
         TrailerCut("wreck", 206.611, take: 1),
         TrailerCut("dash_hero", 208.051, take: 1),
-        TrailerCut("hero_final", 209.606, title: .end("SLIPSTREAM", sub: "BATTLE ROYALE", from: 0.91)),
+        TrailerCut("hero_final", 209.606, title: .end("WATER", sub: "BATTLE ROYALE", from: 0.91)),
     ]
 
     /// Deep hits under the titles and the end card: when (music seconds), and how hard.

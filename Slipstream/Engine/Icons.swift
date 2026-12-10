@@ -21,8 +21,8 @@ final class Icons {
 
     static private(set) var shared: Icons?
 
-    /// The game's name with a mech behind it, for the main menu (`Tools/make_logo.swift`): nil if it isn't in the
-    /// assets, and the menu writes the name instead.
+    /// The game's name with SYLVARA beside it, turning from water, for the main menu (`Tools/make_logo.swift`): nil
+    /// if it isn't in the assets, and the menu writes the name instead.
     static private(set) var logo: Icon?
 
     private var icons: [String: Icon] = [:]
@@ -31,7 +31,7 @@ final class Icons {
     static func load(device: MTLDevice) {
         guard shared == nil else { return }
         shared = Icons(device: device, directory: AssetPath.root.appendingPathComponent("icons"))
-        logo = picture(AssetPath.root.appendingPathComponent("logo/slipstream_logo.png"), device: device)
+        logo = picture(AssetPath.root.appendingPathComponent("logo/water_logo.png"), device: device)
     }
 
     /// One picture on its own, with its mipmaps.

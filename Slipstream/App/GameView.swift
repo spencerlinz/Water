@@ -35,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let rect = NSRect(x: 0, y: 0, width: 1600, height: 900)
         window = NSWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "Slipstream"
+        window.title = "Water"
         window.collectionBehavior = [.fullScreenPrimary]
         window.delegate = self
         view = GameView(frame: rect, device: device)
@@ -110,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let appItem = NSMenuItem()
         main.addItem(appItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Quit Slipstream", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit Water", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         let viewItem = NSMenuItem()
         main.addItem(viewItem)
@@ -121,6 +121,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    /// A copy still called Slipstream on disk is called Water from here on (`UpdateClient.takeNewName`).
+    func applicationWillTerminate(_ notification: Notification) {
+        let here = Bundle.main.bundleURL.standardizedFileURL, me = NSRunningApplication.current
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+            .contains { $0 != me && $0.bundleURL?.standardizedFileURL == here }
+        _ = UpdateClient.takeNewName(here, build: BuildInfo.number, othersRunning: others)
+    }
 
     func windowDidResignKey(_ notification: Notification) {
         view?.windowLostFocus()
@@ -1976,7 +1984,7 @@ final class GameView: MTKView, MTKViewDelegate {
         hud.talkers = talking.map { $0 < players.count ? players[$0].name : "Someone" }
         hud.talking = voice.mic == .live
         switch voice.mic {
-        case .blocked: hud.micNote = "Slipstream isn't allowed the microphone: System Settings > Privacy & Security > Microphone"
+        case .blocked: hud.micNote = "Water isn't allowed the microphone: System Settings > Privacy & Security > Microphone"
         case .missing: hud.micNote = "No microphone found"
         default: hud.micNote = ""
         }
@@ -2841,11 +2849,11 @@ final class GameView: MTKView, MTKViewDelegate {
         let bw: Float = 360, x = W * 0.5 - bw * 0.5
         var y = H * 0.44
         if let logo = Icons.logo {
-            // The name with the mech behind it, its foot just above the buttons, clear of the panels in the corners.
+            // The name with SYLVARA beside it, its foot just above the buttons, clear of the panels in the corners.
             let lw = Swift.min(800, W - 680), lh = lw / logo.aspect
             ui.icon(logo.texture, W * 0.5 - lw * 0.5, y - 18 - lh, lw, lh)
         } else {
-            ui.text("SLIPSTREAM", W * 0.5, H * 0.14, size: 130, color: float4(1, 0.96, 0.9, 1), align: .center)
+            ui.text("WATER", W * 0.5, H * 0.14, size: 130, color: float4(1, 0.96, 0.9, 1), align: .center)
             ui.text("BATTLE ROYALE", W * 0.5, H * 0.14 + 138, size: 20, color: float4(1, 0.78, 0.35, 1), align: .center)
         }
         if button(ui, "PLAY", x: x, y: y, w: bw, h: 62, selected: true, size: 34) { openSoloLobby() }
@@ -4751,21 +4759,21 @@ final class GameView: MTKView, MTKViewDelegate {
     /// how to get it for someone who hasn't. Short enough to read in a message, in the order it is needed.
     static func inviteText(link: String) -> String {
         """
-        Come play Slipstream with me.
+        Come play Water with me.
 
-        Already have Slipstream? Open the invitation attached to this message. It starts the game and puts you in my match.
+        Already have Water (it used to be called Slipstream)? Open the invitation attached to this message. It starts the game and puts you in my match.
         - If it says my game is newer than yours, press UPDATE FROM HOST. It fetches what has changed from me, restarts and rejoins. It takes a minute and you don't download anything yourself.
         - If it can't reach my game at all, your copy is from before that worked: get it again from the link below, once.
 
         New to it?
         1. \(link.isEmpty ? "Ask me for the game: I'll send it to you." : "Download it here: \(link)")
-        2. Unzip it if your Mac hasn't already, and drag Slipstream into your Applications folder. It has to be in Applications, or it can't update itself later.
+        2. Unzip it if your Mac hasn't already, and drag Water into your Applications folder. It has to be in Applications, or it can't update itself later.
         3. Open it. The first time, your Mac will refuse: go to System Settings > Privacy & Security, scroll down and click Open Anyway.
         4. Then open the invitation attached to this message.
         """
     }
 
-    /// Opens a message with an invitation attached: a small file that opens Slipstream on the friend's Mac and joins
+    /// Opens a message with an invitation attached: a small file that opens Water on the friend's Mac and joins
     /// this game. It carries the internet address if the host has looked it up, and the local one otherwise.
     private func inviteByMessage() {
         let port = mappedPort ?? netHost?.server.boundPort ?? NetConfig.defaultPort
@@ -4775,7 +4783,7 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         let address = host.contains(":") ? host : host + (port == NetConfig.defaultPort ? "" : ":\(port)")
         let safeName = playerName.filter { $0.isLetter || $0.isNumber || $0 == " " }
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Join \(safeName.isEmpty ? "my" : safeName + "'s") Slipstream game.slipinvite")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Join \(safeName.isEmpty ? "my" : safeName + "'s") Water game.slipinvite")
         try? "slipstream://join/\(address)\n".write(to: file, atomically: true, encoding: .utf8)
         // The download link can be changed without a rebuild: `defaults write com.spencerlinz.Slipstream downloadLink <url>`.
         let text = GameView.inviteText(link: UserDefaults.standard.string(forKey: "downloadLink") ?? GameView.downloadLink)
@@ -5226,7 +5234,7 @@ final class GameView: MTKView, MTKViewDelegate {
         if games.isEmpty {
             ui.rect(x, y, bw, 46, float4(1, 1, 1, 0.05))
             let blocked = browser?.trouble != nil
-            ui.text(blocked ? "Can't search: allow Slipstream in System Settings > Privacy > Local Network" : "Looking for games...",
+            ui.text(blocked ? "Can't search: allow Water in System Settings > Privacy > Local Network" : "Looking for games...",
                     W * 0.5, y + 12, size: blocked ? 15 : 18, color: blocked ? float4(1, 0.6, 0.4, 1) : float4(1, 1, 1, 0.55), align: .center)
             y += 54
         }
@@ -5279,7 +5287,7 @@ final class GameView: MTKView, MTKViewDelegate {
             if button(ui, "CANCEL", x: x, y: y + 150, w: 340, h: 44, size: 19) { leaveLobby() }
         case .ready:
             ui.text("STARTING AGAIN", W * 0.5, y, size: 54, align: .center)
-            ui.text(updateTrouble.isEmpty ? "The update is in. Slipstream is restarting." : updateTrouble, W * 0.5, y + 70, size: 19, color: label, align: .center)
+            ui.text(updateTrouble.isEmpty ? "The update is in. Water is restarting." : updateTrouble, W * 0.5, y + 70, size: 19, color: label, align: .center)
             if updateTrouble.isEmpty { finishUpdate(client) } else if button(ui, "LEAVE", x: x, y: y + 120, w: 340, h: 44, size: 19) { leaveLobby() }
         case let .refused(why), let .failed(why):
             // Said only while there is no game to be in: someone who is in the lobby can carry on.

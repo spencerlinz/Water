@@ -62,6 +62,9 @@ if let i = arguments.firstIndex(of: "--logo-shots"), i + 1 < arguments.count {
     LogoShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--logo-pose"), i + 1 < arguments.count {
+    exit(LogoShots.pose(to: arguments[i + 1]) ? 0 : 1)
+}
 if let i = arguments.firstIndex(of: "--trailer-mux"), i + 1 < arguments.count {
     Trailer.mux(directory: arguments[i + 1])
     exit(0)

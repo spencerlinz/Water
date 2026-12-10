@@ -747,4 +747,20 @@ final class UpdateClient {
         open.arguments = ["-n", app.path] + (address.map { ["--args", "--join-after-update", $0] } ?? [])
         try? open.run()
     }
+
+    /// The game is called Water. A copy installed before the rename is still `Slipstream.app` on disk, and an update
+    /// from a host is swapped in under the name the old copy had; so when the game quits, it takes the new name itself.
+    /// Only a copy in an Applications folder (never a build in the project or a copy being made), still the build that
+    /// is quitting (not one an update has just swapped in under it), with no other copy running from it and nothing
+    /// called Water beside it. Moved whole within its folder, it keeps its place in the Dock. Where it went, if it did.
+    static let oldName = "Slipstream.app", newName = "Water.app"
+    static func takeNewName(_ bundle: URL, build: UInt32, othersRunning: Bool) -> URL? {
+        let folder = bundle.deletingLastPathComponent()
+        guard bundle.lastPathComponent == oldName, folder.lastPathComponent == "Applications", !othersRunning, build != 0,
+              let info = NSDictionary(contentsOf: bundle.appendingPathComponent("Contents/Info.plist")),
+              (info["CFBundleVersion"] as? String).flatMap(UInt32.init) == build else { return nil }
+        let to = folder.appendingPathComponent(newName, isDirectory: true)
+        guard !FileManager.default.fileExists(atPath: to.path), (try? FileManager.default.moveItem(at: bundle, to: to)) != nil else { return nil }
+        return to
+    }
 }

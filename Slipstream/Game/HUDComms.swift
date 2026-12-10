@@ -202,6 +202,14 @@ extension HUD {
             ui.rect(x0, y, barW * saturate(s.kit.bleed / 100), 3, float4(1, 0.3, 0.25, a))
             return
         }
+        // In a mech: the mech's armour, one thicker bar (the pilot's own shield and health don't move while it's hit).
+        if let m = game.mech(piloting: s) {
+            let frac = saturate(m.health / Swift.max(m.maxHealth, m.health, 1))
+            let color: float4 = frac < 0.3 ? float4(1, 0.35, 0.3, a) : float4(0.95, 0.95, 0.95, a)
+            ui.rect(x0, y, barW, 6, float4(1, 1, 1, 0.12 * a))
+            ui.rect(x0, y, barW * frac, 6, color)
+            return
+        }
         let shield: Float
         let shieldColor: float4
         if s.kit.suit {

@@ -1,0 +1,150 @@
+{
+ "menu": "fight_17_last_outfit.jpg",
+ "loading": [
+  {
+   "file": "fight_02_the_jump.jpg",
+   "title": "The jump",
+   "caption": "A hundred hands go out of the ship at fourteen hundred feet with a knife each."
+  },
+  {
+   "file": "fight_04_knife_only.jpg",
+   "title": "Knife only",
+   "caption": "Everyone starts with a knife and whatever they find."
+  },
+  {
+   "file": "fight_06_called_down.jpg",
+   "title": "Called down",
+   "caption": "A Rain is bought at a depot and called down from the sky."
+  },
+  {
+   "file": "fight_07_slide_and_vault.jpg",
+   "title": "Keeping up",
+   "caption": "Hands slide, vault and jump because that is what it takes to keep up with a Rain."
+  },
+  {
+   "file": "fight_11_edge_of_the_shadow.jpg",
+   "title": "The edge of the shadow",
+   "caption": "The ring is the storm's footprint, shrinking as the storm rains itself out."
+  },
+  {
+   "file": "fight_12_rocket_from_the_roof.jpg",
+   "title": "From the roof",
+   "caption": "Hands can hurt a Rain from the right roof with the right tube."
+  },
+  {
+   "file": "fight_14_building_comes_down_v2.jpg",
+   "title": "Nothing stands",
+   "caption": "Nothing in the city is cover for long once the Rains arrive."
+  },
+  {
+   "file": "fight_10_a_rain_burns_v2.jpg",
+   "title": "A Rain burns",
+   "caption": "Each one that burns is a county that will not see water again."
+  },
+  {
+   "file": "fight_17_last_outfit.jpg",
+   "title": "The last outfit",
+   "caption": "One outfit is left to lead the storm home."
+  },
+  {
+   "file": "makes_02_workhorse_hard_rain.jpg",
+   "title": "The workhorse",
+   "caption": "The workhorse brings a hard, straight rain, the kind that fills a tank in an hour."
+  },
+  {
+   "file": "makes_05_anvil_thunderhead_v2.jpg",
+   "title": "ANVIL",
+   "caption": "The ANVIL brings its own thunderhead."
+  },
+  {
+   "file": "makes_06_anvil_punch.jpg",
+   "title": "Fists",
+   "caption": "The ANVIL fights with its fists."
+  },
+  {
+   "file": "makes_08_sylvara_ice.jpg",
+   "title": "SYLVARA",
+   "caption": "SYLVARA brings ice from inside the cloud, and it is the only make that goes up to fetch it."
+  },
+  {
+   "file": "makes_12_cleric_wall.jpg",
+   "title": "The Cleric",
+   "caption": "A wall the rest of the outfit moves behind."
+  },
+  {
+   "file": "rain_01_rain_arrives.jpg",
+   "title": "A Rain",
+   "caption": "West of the Line the rain falls only where a Rain is standing."
+  },
+  {
+   "file": "rain_02_circle_from_above.jpg",
+   "title": "The circle",
+   "caption": "Under a Rain the rain lands in a circle a quarter mile across. Everything else is dry country."
+  },
+  {
+   "file": "rain_07_herd_follows.jpg",
+   "title": "Drovers",
+   "caption": "Pilots are called drovers because this is the job: the storm, the herd and the town all follow the Rain."
+  },
+  {
+   "file": "rain_11_porch_at_night.jpg",
+   "title": "The sound on the roof",
+   "caption": "Everyone sleeps better with the sound of it on the roof."
+  },
+  {
+   "file": "districts_14_school_in_the_rain.jpg",
+   "title": "A town with a Rain",
+   "caption": "A town with a Rain has fields, stock and a school. A town without one has about two years."
+  },
+  {
+   "file": "sky_04_dust_wall.jpg",
+   "title": "Dry country",
+   "caption": "What the dry country gets in place of rain."
+  },
+  {
+   "file": "austin_02_avenue_of_towers.jpg",
+   "title": "Downtown",
+   "caption": "Downtown is where the Rains meet, because the storm stands over it."
+  },
+  {
+   "file": "austin_04_bats_at_dusk.jpg",
+   "title": "Dusk",
+   "caption": "Something still lives in Austin, and every evening it leaves to look for water."
+  },
+  {
+   "file": "austin_15_hotel_lobby.jpg",
+   "title": "Indoors",
+   "caption": "Indoors, the fight is quiet rooms like this one."
+  },
+  {
+   "file": "austin_01_capitol.jpg",
+   "title": "The old capital",
+   "caption": "The old capital of the Republic, emptied in a single season."
+  },
+  {
+   "file": "people_15_scout_on_horseback.jpg",
+   "title": "Scouts",
+   "caption": "Outfits still scout on horseback, because a horse needs no fuel and smells water."
+  },
+  {
+   "file": "world_01_yokohama_dock_v2.jpg",
+   "title": "Yokohama",
+   "caption": "The frames leave Yokohama as irrigation equipment, with empty mounts."
+  },
+  {
+   "file": "districts_05_houston_docks.jpg",
+   "title": "Houston",
+   "caption": "The docks at Houston are where the frames and the weapons come in, paid for in crude."
+  },
+  {
+   "file": "history_16_the_first_war.jpg",
+   "title": "The first war",
+   "caption": "There have been three civil wars since the Republic fell, each over less water than the last."
+  },
+  {
+   "file": "legends_02_the_marfa_rain.jpg",
+   "title": "The Marfa Rain",
+   "caption": "Nineteen years ago a drover walked the biggest storm anyone had seen home to Marfa. The Rain is still out there."
+  }
+ ]
+}

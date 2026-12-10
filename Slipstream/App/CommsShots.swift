@@ -270,6 +270,22 @@ enum CommsShots {
         settle(1.5)
         snap("name_tags_distances")
 
+        // A squadmate in the squad's mech, its armour down to 40%: the tag's bar is the mech's, not the pilot's.
+        if let m = game.mechs.first {
+            m.pos = stand + f2 * Swift.min(30, len * 0.35) + r2 * 4
+            m.pos.y = game.mechGround(m.pos + float3(0, 3, 0))
+            game.boardMech(mates[1], m)
+            m.health = m.maxHealth * 0.4
+            print(String(format: "squadmate in the mech: %@, armour %.0f of %.0f", game.mech(piloting: mates[1]) === m ? "yes" : "NO",
+                         m.health, m.maxHealth))
+            settle(1.0)
+            // Looking up at it, so its tag clears the ring box.
+            look(me, at: m.shownPos + float3(0, Mech.height + 1.2, 0))
+            me.pitch = Swift.min(me.pitch, 0.12)
+            settle(0.3)
+            snap("name_tag_mech")
+        }
+
         // One behind a wall, one down, one in the open for comparison.
         // From the middle of the view outward: a wall 10-35 m off, someone a few metres behind it, out of sight.
         var behind: float3?

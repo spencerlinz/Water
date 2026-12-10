@@ -77,6 +77,14 @@ final class WorldStream {
     /// For chunks with holes blown in their walls (`CityDamage`): what is in a hole is left out, of the scene and of the
     /// shadows.
     private var pCityHoles, pCityShadowHoles: MTLRenderPipelineState?
+    /// The same four for a chunk with street lights in it that aren't standing as they were built (`StreetLightField`).
+    private var pCityLights, pCityShadowLights, pCityHolesLights, pCityShadowHolesLights: MTLRenderPipelineState?
+    /// How every street light that isn't is drawn, each chunk's together, as last taken from the city's (a few buffers
+    /// in turn, so one a frame still being drawn is using isn't written over); and the chunks they are in.
+    private var lightBuffers: [MTLBuffer] = []
+    private var lightTurn = 0
+    private var lightRevision = 0
+    private var lightChunks = Set<Int>()
     /// What has been destroyed, as last taken from `city.damage`: every hole's shape for the shaders, which holes each
     /// chunk has, and the holes' broken edges and rubble and the buildings' heaps in one buffer (`rimBuffer`).
     private var damageRevision = -1
@@ -293,6 +301,16 @@ final class WorldStream {
             d.fragmentFunction = lib.makeFunction(name: "hole_shadow_fs")
             d.depthAttachmentPixelFormat = .depth32Float
             pCityShadowHoles = try? device.makeRenderPipelineState(descriptor: d)
+        }
+        pCityLights = make("city_lights_vs", "city_fs")
+        pCityShadowLights = make("city_shadow_lights_vs", nil)
+        pCityHolesLights = make("city_lights_vs", "city_holes_fs")
+        do {
+            let d = MTLRenderPipelineDescriptor()
+            d.vertexFunction = lib.makeFunction(name: "city_shadow_holes_lights_vs")
+            d.fragmentFunction = lib.makeFunction(name: "hole_shadow_fs")
+            d.depthAttachmentPixelFormat = .depth32Float
+            pCityShadowHolesLights = try? device.makeRenderPipelineState(descriptor: d)
         }
         if pCityHoles == nil || pCityShadowHoles == nil { print("world stream: no pipelines for holes in walls; they won't be drawn") }
         return pCity != nil && pCityShadow != nil && pTerrain != nil && pTerrainShadow != nil && pWater != nil && pWaterSheet != nil && pInst != nil
@@ -731,6 +749,7 @@ final class WorldStream {
         eyeNow = eye
         collect()
         syncDamage()
+        syncLights()
         debrisDraw = debris.isEmpty ? nil : upload(debris).map { ($0.0, $0.1, debris.count) }
         stats.drawCalls = 0
         stats.triangles = 0
@@ -771,7 +790,8 @@ final class WorldStream {
                     if c.isEmpty { continue }
                     let d = distance(eye, c.bounds)
                     let desired = d < WorldStream.fullRange ? 0 : 1
-                    let visible = frustum.test(c.bounds)
+                    // (A street light lying down may reach out over the edge of its chunk.)
+                    let visible = frustum.test(lightChunks.contains(chunk) ? AABB(min: c.bounds.min - 8, max: c.bounds.max + 8) : c.bounds)
                     // Ask for what is in view first, then what is round about, for when the camera turns.
                     if visible {
                         want(chunkKey(chunk, desired), d)
@@ -969,13 +989,19 @@ final class WorldStream {
         syncHoles(st)
         // Buildings that have changed: what they reach is built again.
         var changed: [AABB] = []
+        // (A street light down is still in its chunk's mesh, and bent there: `syncLights`.)
+        let lights = city.structure?.lights
         for (b, f) in st.fallen where seenFallen[b]?.revision != f.revision {
+            if lights?.light(ofBuilding: b) != nil {
+                seenFallen[b] = (f.revision, f.bounds)
+                continue
+            }
             changed.append(f.bounds)
             if let old = seenFallen[b]?.bounds { changed.append(old) }
             seenFallen[b] = (f.revision, f.bounds)
         }
         for (b, seen) in seenFallen where st.fallen[b] == nil {
-            changed.append(seen.bounds)
+            if lights?.light(ofBuilding: b) == nil { changed.append(seen.bounds) }
             seenFallen[b] = nil
         }
         if !changed.isEmpty {
@@ -988,6 +1014,33 @@ final class WorldStream {
         for (b, f) in st.fallen where !f.heap.vertices.isEmpty { now[.heap(b)] = f.heap.vertices }
         syncRim(now)
         props?.applyDamage(wrecks: st.wrecks, gone: st.gone)
+    }
+
+    /// Takes in how the street lights that aren't as built are drawn, if that has changed.
+    private func syncLights() {
+        guard pCityLights != nil, pCityShadowLights != nil, let f = city.structure?.lights, let now = f.changes(since: lightRevision) else { return }
+        lightRevision = now.revision
+        lightChunks = now.chunks
+        guard !now.lights.isEmpty else { return }
+        let stride = MemoryLayout<StreetLightGPU>.stride
+        while lightBuffers.count < 4 {
+            guard let b = device.makeBuffer(length: Swift.max(f.places, 1) * stride, options: .storageModeShared) else {
+                lightChunks = []
+                return
+            }
+            lightBuffers.append(b)
+        }
+        lightTurn = (lightTurn + 1) % lightBuffers.count
+        let to = lightBuffers[lightTurn].contents()
+        memset(to, 0, f.places * stride)
+        for l in now.lights { to.storeBytes(of: l.pose, toByteOffset: l.place * stride, as: StreetLightGPU.self) }
+    }
+
+    /// Binds a chunk's street lights (`syncLights`) for the shaders that bend them, if any of them isn't as built.
+    private func bindLights(_ enc: MTLRenderCommandEncoder, _ d: Draw) -> Bool {
+        guard d.chunk >= 0, lightChunks.contains(d.chunk), let start = city.structure?.lights.start(ofChunk: d.chunk) else { return false }
+        enc.setVertexBuffer(lightBuffers[lightTurn], offset: start * MemoryLayout<StreetLightGPU>.stride, index: 14)
+        return true
     }
 
     /// The holes' shapes for the shaders and which chunks each reaches: only the new ones looked at, unless they have
@@ -1162,24 +1215,28 @@ final class WorldStream {
         }
         enc.setRenderPipelineState(pCityShadow)
         enc.setVertexBytes(&vp, length: MemoryLayout<float4x4>.stride, index: 1)
-        var holed = false
+        var using: MTLRenderPipelineState = pCityShadow
+        func use(_ p: MTLRenderPipelineState) {
+            if p !== using { enc.setRenderPipelineState(p) }
+            using = p
+        }
         for d in shadowDraws[cascade] where d.count > 0 {
+            // A chunk with street lights bent or down.
+            let bent = bindLights(enc, d)
             // A chunk drawn in full with holes in its walls: sunlight falls through them.
-            if d.lod == 0, let list = holeList(d, darken: false), let p = pCityShadowHoles, let hb = holeBuffer {
-                enc.setRenderPipelineState(p)
+            if d.lod == 0, let list = holeList(d, darken: false), let p = bent ? pCityShadowHolesLights : pCityShadowHoles, let hb = holeBuffer {
+                use(p)
                 enc.setFragmentBuffer(hb, offset: 0, index: 12)
                 list.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 13) }
-                holed = true
-            } else if holed {
-                enc.setRenderPipelineState(pCityShadow)
-                holed = false
+            } else {
+                use((bent ? pCityShadowLights : nil) ?? pCityShadow)
             }
             enc.setVertexBuffer(d.mesh.vb, offset: 0, index: 0)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: d.count, indexType: .uint32, indexBuffer: d.mesh.ib, indexBufferOffset: d.start * 4)
             stats.drawCalls += 1
             stats.triangles += d.count / 3
         }
-        if holed { enc.setRenderPipelineState(pCityShadow) }
+        use(pCityShadow)
         // The holes' broken edges and rubble, the heaps, and pieces falling.
         if let rim = rimBuffer, rimEnd > 0 {
             enc.setVertexBuffer(rim, offset: 0, index: 0)
@@ -1237,24 +1294,28 @@ final class WorldStream {
             enc.setCullMode(.back)
         }
         enc.setRenderPipelineState(pCity)
-        var holed = false
+        var using: MTLRenderPipelineState = pCity
+        func use(_ p: MTLRenderPipelineState) {
+            if p !== using { enc.setRenderPipelineState(p) }
+            using = p
+        }
         for d in sceneDraws where d.count > 0 {
+            // A chunk with street lights bent or down.
+            let bent = bindLights(enc, d)
             // A chunk with holes in its walls: left out of what is drawn in full, blackened on the outsides drawn from afar.
-            if let list = holeList(d, darken: d.lod != 0), let p = pCityHoles, let hb = holeBuffer {
-                enc.setRenderPipelineState(p)
+            if let list = holeList(d, darken: d.lod != 0), let p = bent ? pCityHolesLights : pCityHoles, let hb = holeBuffer {
+                use(p)
                 enc.setFragmentBuffer(hb, offset: 0, index: 12)
                 list.withUnsafeBytes { enc.setFragmentBytes($0.baseAddress!, length: $0.count, index: 13) }
-                holed = true
-            } else if holed {
-                enc.setRenderPipelineState(pCity)
-                holed = false
+            } else {
+                use((bent ? pCityLights : nil) ?? pCity)
             }
             enc.setVertexBuffer(d.mesh.vb, offset: 0, index: 0)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: d.count, indexType: .uint32, indexBuffer: d.mesh.ib, indexBufferOffset: d.start * 4)
             stats.drawCalls += 1
             stats.triangles += d.count / 3
         }
-        if holed { enc.setRenderPipelineState(pCity) }
+        use(pCity)
         // The holes' broken edges (seen from either side) and rubble, the heaps, and pieces falling.
         if let rim = rimBuffer, rimEnd > 0 {
             enc.setCullMode(.none)

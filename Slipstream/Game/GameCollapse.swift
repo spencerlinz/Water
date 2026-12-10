@@ -563,6 +563,12 @@ extension Game {
         }
         // Bullet marks and scorch on what is gone go with it.
         effects.removeDecals { p in gone.contains { Game.near($0, p, 0.12) } }
+        // A street light goes over whole, and lies there (`GameStreetLights.swift`).
+        if let k = s.lights.light(ofBuilding: b) {
+            lightDown(k, animate: animate)
+            return fresh
+        }
+        settleLights(reach, animate: animate)
         if animate {
             let fall = presentCollapse(s, b, fresh)
             collapse.pendingHeaps[b] = Swift.max(collapse.pendingHeaps[b] ?? 0, fall)
@@ -741,6 +747,7 @@ extension Game {
 
     /// A new match: every building whole.
     func resetCollapse() {
+        resetStreetLights()
         collapse = CollapseState()
         world.damage.change { st in
             st.down = PartBits()
@@ -771,6 +778,7 @@ extension Game {
 
     /// Each step on every Mac: the pieces in the air, dust sifting from what groans, and heaps landing.
     func updateCollapseEffects(dt: Float) {
+        updateStreetLights(dt: dt)
         if !collapse.pendingHeaps.isEmpty {
             var due: [Int32] = []
             for (b, t) in collapse.pendingHeaps {

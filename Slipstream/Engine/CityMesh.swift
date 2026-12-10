@@ -48,6 +48,12 @@ struct CityMesher {
         let down = damage?.down ?? PartBits()
         let fallen = damage?.fallen ?? [:]
         let structure = city.structure
+        // The street lights bend and lie down where they stand, in the shaders (`StreetLights.swift`): each vertex of one
+        // says which of the chunk's it is. (Far off, one that is down is left out like anything else.)
+        var lights: [UInt32: UInt32] = [:]
+        if lod != .far, let f = structure?.lights {
+            for (n, k) in f.inChunk(chunk).enumerated() { lights[f.all[Int(k)].part] = UInt32(n + 1) }
+        }
         func ruined(_ part: UInt32) -> Bool {
             guard !fallen.isEmpty, part != 0, let s = structure else { return false }
             let id = PartID.id(part)
@@ -55,7 +61,8 @@ struct CityMesher {
         }
         for i in c.boxes {
             let b = city.boxes[i]
-            if b.flags & CityBox.hidden != 0 || down.has(box: b.part) { continue }
+            let light = lights.isEmpty || b.part == 0 ? nil : lights[PartID.id(b.part)]
+            if b.flags & CityBox.hidden != 0 || (down.has(box: b.part) && light == nil) { continue }
             switch lod {
             case .full:
                 if b.flags & CityBox.shell != 0 { continue }
@@ -71,13 +78,20 @@ struct CityMesher {
                     if Swift.max(s.x, s.y, s.z) < 2.5 { continue }
                 }
             }
-            emit(b, into: &m, lod: lod)
+            if let light, let l = structure?.lights.light(ofPart: PartID.id(b.part)).map({ structure!.lights.all[Int($0)] }) {
+                emitLight(b, l, light, into: &m, lod: lod)
+            } else {
+                emit(b, into: &m, lod: lod)
+            }
         }
         if lod != .far {
             for i in c.beams {
                 let bm = city.beams[i]
-                if down.has(box: bm.part) { continue }
+                let light = lights.isEmpty || bm.part == 0 ? nil : lights[PartID.id(bm.part)]
+                if down.has(box: bm.part) && light == nil { continue }
+                let first = m.vertices.count
                 emitBeam(bm, into: &m)
+                if let light { for k in first..<m.vertices.count { m.vertices[k].info |= light << 24 } }
             }
         }
         m.treeStart = m.indices.count
@@ -330,6 +344,61 @@ struct CityMesher {
                  v(float3(mx.x, y0, mn.z), n, uv(mn.z, y0), ao: aoBottom, info: fi, fw: hw, fh: fH),
                  v(float3(mx.x, h.1, mn.z), n, uv(mn.z, h.1), ao: aoTop, info: fi, fw: hw, fh: fH),
                  v(float3(mx.x, h.2, mx.z), n, uv(mx.z, h.2), ao: aoTop, info: fi, fw: hw, fh: fH))
+        }
+    }
+
+    /// A box of a street light, the `light`th of its chunk's: what is over its joint is marked as that light's (its base
+    /// stays where it is), and its lamps' glass as glass, which goes dark.
+    private func emitLight(_ b: CityBox, _ l: StreetLight, _ light: UInt32, into m: inout CityMeshData, lod: CityLOD) {
+        let joint = l.joint.y - 0.02
+        let first = m.vertices.count
+        guard b.max.y > l.joint.y + 0.02 else {
+            emit(b, into: &m, lod: lod)
+            return
+        }
+        // Its pole, in lengths short enough to bend, and closed at its foot, where it may break off.
+        if b.shape == .cylinder && b.min.y < joint + 0.04 && b.max.y - b.min.y > 1.5 { emitPole(b, into: &m, lod: lod) } else { emit(b, into: &m, lod: lod) }
+        let lens = (b.mat == .limewash && b.tint == 0) || (l.kind == .signal || l.kind == .walker) && (b.mat == .wagon || b.mat == .linen)
+        for k in first..<m.vertices.count {
+            m.vertices[k].info |= light << 24
+            if lens { m.vertices[k].fw = -1 }
+        }
+    }
+
+    /// A pole standing on end: as any cylinder, but in rings, close together at its foot, that share their corners (there
+    /// are well over a thousand of them).
+    private func emitPole(_ b: CityBox, into m: inout CityMeshData, lod: CityLOD) {
+        let mn = b.min, mx = b.max
+        let segs = 12
+        let inf = info(b.mat, b.tint)
+        let c = float3((mn.x + mx.x) * 0.5, 0, (mn.z + mx.z) * 0.5)
+        let circ = Float.pi * (mx.x - mn.x)
+        var ys: [Float] = lod == .full ? [0, 0.12, 0.24, 0.36, 0.48, 0.6, 0.7, 0.8, 1.2, 2, 3.2, 4.6] : [0, 0.4, 0.8, 1.6]
+        ys = ys.map { $0 + mn.y }.filter { $0 < mx.y - 0.1 } + [mx.y]
+        let first = UInt32(m.vertices.count), across = UInt32(segs + 1)
+        for y in ys {
+            let ring = ringPoints(b, segs: segs, y: y, square: false)
+            for k in 0...segs {
+                let p = ring[k % segs]
+                m.vertices.append(v(p, normalize(float3(p.x - c.x, 0, p.z - c.z)), float2(circ * Float(k) / Float(segs), y - mn.y),
+                                    ao: y > mn.y ? 1 : 0.95, info: inf))
+            }
+        }
+        for r in 0..<UInt32(ys.count - 1) {
+            for k in 0..<UInt32(segs) {
+                let a = first + r * across + k, d = a + across
+                m.indices.append(contentsOf: [a, a + 1, d + 1, a, d + 1, d])
+            }
+        }
+        // Its ends.
+        for (y, up) in [(mn.y, Float(-1)), (mx.y, 1)] {
+            let base = UInt32(m.vertices.count)
+            for p in ringPoints(b, segs: segs, y: y, square: false) {
+                m.vertices.append(v(p, float3(0, up, 0), float2(p.x - mn.x, p.z - mn.z), ao: 1, info: inf))
+            }
+            for k in 1..<UInt32(segs - 1) {
+                m.indices.append(contentsOf: up > 0 ? [base, base + k, base + k + 1] : [base, base + k + 1, base + k])
+            }
         }
     }
 

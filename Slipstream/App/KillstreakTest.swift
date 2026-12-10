@@ -235,6 +235,8 @@ enum KillstreakTest {
             if let mine = game.mech(piloting: me) { game.wreckMech(mine, by: them) }
             game.buy(Killstreak.pickCode + Killstreak.index(of: kind))
             for s in people where s.squad == me.squad { if let m = game.mech(piloting: s) { game.wreckMech(m, by: them) } }
+            // (So many times over that those wrecks, and the bots' own, would win it for them.)
+            k.streak[them.squad] = 0
             var t: Float = 0
             while !me.alive && t < Killstreak.wipeRespawnTime + 1 {
                 game.update(dt: dt, playerCmd: nil)
@@ -420,7 +422,7 @@ enum KillstreakTest {
             game.wreckMech(lm, by: me)
         }
         check("a streak of \(Killstreak.goal) wins", k.winner == me.squad && r.winnerSquad == me.squad && game.matchOver && r.phase == .ended,
-              game.banner)
+              "\(game.banner), the streaks \(k.streak)")
         check("the winners first", people.filter { $0.squad == me.squad }.allSatisfy { $0.kit.placement == 1 })
         check("nobody can pick once it is won", !game.killstreakChoosing(me))
 

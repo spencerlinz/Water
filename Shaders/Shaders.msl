@@ -1295,6 +1295,83 @@ vertex CityOut city_vs(uint vid [[vertex_id]],
     return o;
 }
 
+// A street light bent over by a mech, or lying where it fell (GameStreetLights.swift): its pole curves over its joint
+// along a circle, and goes on straight from there, with all that is on it.
+static void bendLight(thread float3 &p, thread float3 &n, constant StreetLightGPU &l) {
+    float lean = l.at.w;
+    if (lean < 1e-3) return;
+    float3 q = p - l.foot.xyz;
+    float2 turn = l.way.zw;
+    q.xz = float2(q.x * turn.x - q.z * turn.y, q.x * turn.y + q.z * turn.x);
+    n.xz = float2(n.x * turn.x - n.z * turn.y, n.x * turn.y + n.z * turn.x);
+    float2 d = l.way.xy;
+    float along = dot(q.xz, d);
+    float2 across = q.xz - d * along;
+    float fold = max(l.foot.w, 0.01);
+    float t = lean * saturate(q.y / fold), over = max(q.y - fold, 0.0);
+    float x = fold / lean * (1.0 - cos(t)) + over * sin(lean) + along * cos(t);
+    float y = (q.y > 0.0 ? fold / lean * sin(t) : q.y) + over * cos(lean) - along * sin(t);
+    p = l.at.xyz + float3(d.x * x + across.x, y, d.y * x + across.y);
+    float nAlong = dot(n.xz, d);
+    float2 nAcross = n.xz - d * nAlong;
+    float nx = nAlong * cos(t) + n.y * sin(t), ny = n.y * cos(t) - nAlong * sin(t);
+    n = float3(d.x * nx + nAcross.x, ny, d.y * nx + nAcross.y);
+}
+
+// A chunk with street lights in it that aren't standing as they were built: `lights` are the chunk's own.
+vertex CityOut city_lights_vs(uint vid [[vertex_id]],
+                              constant CityVertex *verts [[buffer(0)]],
+                              constant FrameUniforms &frame [[buffer(1)]],
+                              constant StreetLightGPU *lights [[buffer(14)]]) {
+    constant CityVertex &v = verts[vid];
+    CityOut o;
+    float3 p = float3(v.px, v.py, v.pz), n = float3(v.nx, v.ny, v.nz);
+    o.info = v.info & 0xFFFFFFu;
+    uint which = v.info >> 24;
+    if (which > 0u) {
+        constant StreetLightGPU &l = lights[which - 1u];
+        bendLight(p, n, l);
+        // Its lamp dark: the charcoal of its pole.
+        if (l.look.x > 0.5 && v.fw < -0.5) o.info = uint(l.look.y);
+    }
+    float4 world = float4(hexCollapse(p, frame), 1.0);
+    o.position = frame.viewProj * world;
+    o.world = world.xyz;
+    o.normal = n;
+    o.uv = float2(v.u, v.v);
+    o.ao = v.ao;
+    o.facade = float2(v.fw, v.fh);
+    return o;
+}
+
+vertex float4 city_shadow_lights_vs(uint vid [[vertex_id]],
+                                    constant CityVertex *verts [[buffer(0)]],
+                                    constant matrix_float4x4 &lightVP [[buffer(1)]],
+                                    constant HexRuinUniforms &ruin [[buffer(9)]],
+                                    constant StreetLightGPU *lights [[buffer(14)]]) {
+    constant CityVertex &v = verts[vid];
+    float3 p = float3(v.px, v.py, v.pz), n = float3(0.0);
+    uint which = v.info >> 24;
+    if (which > 0u) bendLight(p, n, lights[which - 1u]);
+    return lightVP * float4(hexCollapse(p, ruin), 1.0);
+}
+
+vertex HoleShadowOut city_shadow_holes_lights_vs(uint vid [[vertex_id]],
+                                                 constant CityVertex *verts [[buffer(0)]],
+                                                 constant matrix_float4x4 &lightVP [[buffer(1)]],
+                                                 constant HexRuinUniforms &ruin [[buffer(9)]],
+                                                 constant StreetLightGPU *lights [[buffer(14)]]) {
+    constant CityVertex &v = verts[vid];
+    HoleShadowOut o;
+    float3 p = float3(v.px, v.py, v.pz), n = float3(v.nx, v.ny, v.nz);
+    uint which = v.info >> 24;
+    if (which > 0u) bendLight(p, n, lights[which - 1u]);
+    o.world = hexCollapse(p, ruin);
+    o.position = lightVP * float4(o.world, 1.0);
+    o.normal = n;
+    return o;
+}
+
 vertex float4 city_shadow_vs(uint vid [[vertex_id]],
                              constant CityVertex *verts [[buffer(0)]],
                              constant matrix_float4x4 &lightVP [[buffer(1)]],

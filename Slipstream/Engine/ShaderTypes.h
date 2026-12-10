@@ -80,9 +80,17 @@ typedef struct {
     float nx, ny, nz;
     float u, v;
     float ao;            // sky visibility, 0..1
-    uint32_t info;       // material | tint << 8 | facade << 16 | flags << 24
-    float fw, fh;        // facade: half the wall's width and the wall's height, metres
+    uint32_t info;       // material | tint << 8 | facade << 16 | which of its chunk's street lights it is of << 24 (0 none)
+    float fw, fh;        // facade: half the wall's width and the wall's height, metres (fw -1: a street light's lamp)
 } CityVertex;
+
+// A street light that isn't standing as it was built (GameStreetLights.swift): how the shaders bend it from there.
+typedef struct {
+    vector_float4 foot;  // xyz where it gives, as built; w the length of pole that bends, metres
+    vector_float4 at;    // xyz where that is now; w how far over it leans, radians (0: as built)
+    vector_float4 way;   // xy the way it leans, across (x and z); zw cosine and sine of how far it has turned about itself
+    vector_float4 look;  // x 1 with its lamp out, y what its lamp's glass then looks like (a vertex's info)
+} StreetLightGPU;
 
 // One square of ground drawn from the height map: its corner and size in metres.
 typedef struct {

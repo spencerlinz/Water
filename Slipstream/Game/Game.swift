@@ -129,6 +129,9 @@ enum GameSound {
     /// Something out in the open breaking (`GamePieces.swift`): boards splintering, steel tearing, concrete cracking
     /// apart; `size` 0 to 1 by how much of it there was.
     case pieceBreak(float3, PieceSound, size: Float)
+    /// A street light giving way to a mech (`GameStreetLights.swift`): its pole creaking as it bends, breaking, and
+    /// hitting the ground; `size` 0 to 1 by how tall it is.
+    case streetLight(float3, StreetLightSound, size: Float)
     /// The cleric's bubble going up (its shield breaking into it: a deep swell and a shimmer of bells), or coming down
     /// (`MechCleric.swift`).
     case clericBubble(float3, up: Bool)
@@ -183,6 +186,8 @@ final class Game {
     var pendingCarBlasts: [PendingCarBlast] = []
     /// Buildings coming down: what each part has taken, what is about to go, the pieces falling (`GameCollapse.swift`).
     var collapse = CollapseState()
+    /// Street lights bent by mechs or lying where they fell (`GameStreetLights.swift`).
+    var streetLights = StreetLightState()
     /// Rubble landed or a building's parts gone in this box: what bots find their way round has changed.
     var rubbleChanged: ((AABB) -> Void)?
     /// For `--destruction-test`, which looks at holes in walls on their own: blasts and blows don't hurt the parts of

@@ -650,6 +650,7 @@ extension Game {
         if let c = map.city { _ = c.cars }
         pendingCarBlasts.removeAll()
         effects.clearFires()
+        resetStreetLights()
         let s = world.damage.current
         let fallen = s.fallen.values.map { $0.bounds }
         for g in collapse.shapesGone.reversed() { world.moveProp(g.group, to: g.prisms) }

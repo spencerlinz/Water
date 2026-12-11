@@ -98,9 +98,9 @@ extension Presenter {
     func addMechs(_ f: RenderFrame) {
         let eye = f.eye
         let right = float3(view: f.yaw, axis: 0, pitch: f.pitch), up = float3(view: f.yaw, axis: 1, pitch: f.pitch)
-        for m in game.mechs where length(m.shownPos - eye) < 900 {
+        for m in mechShow ?? game.mechs where length(m.shownPos - eye) < Mech.sniperRange {
             // As posed, with the jolt of a hit and the kick of its guns (only to be seen).
-            let p = game.drawnPose(of: m)
+            let p = mechShow != nil ? m.pose { [unowned self] q in self.game.world.groundHeight(at: float3(q.x, m.pos.y + 3, q.z)) } : game.drawnPose(of: m)
             let at = m.shownPos + float3(0, 3, 0)
             let vis = game.world.skyVisibility(at: at, samples: lightSamples)
             let baked = float4(0.05, 0.05, 0.05, vis * 0.9 + 0.08)

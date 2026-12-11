@@ -1590,19 +1590,19 @@ final class AudioSystem {
             let rumble = Float(sin(2 * .pi * 48 * t) * exp(-t * 2.5)) * 0.25
             return Swift.max(-1, Swift.min(1, hiss + rumble))
         }
-        // SYLVARA's rifle charging: a whine climbing for two seconds over a hum, beeping faster and faster to the end.
+        // SYLVARA's rifle charging: a whine climbing for a second over a hum, beeping faster and faster to the end.
         var chargePhase: Double = 0, beepPhase: Double = 0
-        buffers["sniperCharge"] = make(2.05) { t, _ in
-            let x = Swift.min(t / 2.0, 1)
+        buffers["sniperCharge"] = make(1.05) { t, _ in
+            let x = Swift.min(t, 1)
             let f = 220 + 1500 * x * x
             chargePhase += 2 * .pi * f / AudioSystem.sampleRate
             let whine = Float(sin(chargePhase) + 0.3 * sin(chargePhase * 2.01)) * Float(0.18 + 0.22 * x)
             let hum = Float(sin(2 * .pi * 82 * t) * (0.5 + 0.5 * sin(2 * .pi * (3 + 9 * x) * t))) * 0.16
-            // Beeps: four a second at first, sixteen at the end.
-            beepPhase += (4 + 12 * x * x) / AudioSystem.sampleRate
+            // Beeps: five a second at first, eighteen at the end.
+            beepPhase += (5 + 13 * x * x) / AudioSystem.sampleRate
             let inBeep = beepPhase.truncatingRemainder(dividingBy: 1) < 0.35
             let beep = inBeep ? Float(sin(2 * .pi * 2350 * t)) * 0.16 : 0
-            let tail = Float(Swift.min(1, (2.05 - t) / 0.03))
+            let tail = Float(Swift.min(1, (1.05 - t) / 0.03))
             return Swift.max(-1, Swift.min(1, (whine + hum + beep) * tail))
         }
         // The shot: a hard crack, an electric snap, and a deep boom that rolls away.

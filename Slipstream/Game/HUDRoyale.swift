@@ -670,8 +670,14 @@ extension HUD {
             let jump = st.blinkCool > 0 && m.clinging ? "WALL KICK" : "BLINK"
             slot(0, .boost, inputName(.jump), jump, 1 - st.blinkCool / m.blinkRest, false)
             let reloading = st.reloadT > 0
-            slot(1, .cannon, inputName(.fire), reloading ? "RELOADING" : "PISTOL  \(st.ammo)",
-                 reloading ? 1 - st.reloadT / m.pistolReload : Float(st.ammo) / Float(Mech.pistolShots), false)
+            // The rounds in it, of all it holds; the bar a piece for each, the one going in filling.
+            let rounds = m.pistolRounds
+            let going = reloading ? 0.999 * saturate(1 - st.reloadT / m.pistolRoundTime) : 0
+            slot(1, .cannon, inputName(.fire), "\(reloading ? "LOADING" : "PISTOL")  \(st.ammo)/\(rounds)",
+                 (Float(st.ammo) + going) / Float(rounds), st.ammo == 0)
+            for k in 1..<rounds {
+                ui.rect(x + 14 + slotW + (slotW - 14) * Float(k) / Float(rounds) - 1, y + 68, 2, 6, float4(0, 0, 0, 0.8))
+            }
             slot(2, .cluster, inputName(.grenade), m.has(.cluster) ? "CLUSTER  \(st.clusters)" : "CLUSTER",
                  st.clusters >= m.clusterCarry ? 1 : st.clusterT / m.clusterEvery, false)
             let cloaks = m.has(.cloak)
@@ -748,12 +754,13 @@ extension HUD {
         }
     }
 
-    /// PHASM's reticle from the hip is the revolver's cylinder and nothing else: a chamber for each of its six rounds,
+    /// PHASM's reticle from the hip is the revolver's cylinder and nothing else: a chamber for each of its rounds (six,
+    /// then seven and eight as the gun gets bigger),
     /// in a ring round the middle of the screen, and the middle of the ring is where the shot goes. (Whenever it can
     /// fire, the middle of the view is exactly where it aims.) Its pellets spread `Mech.pelletSpread` round that from
     /// the hip, and the chambers sit just outside where they can land. The next round is at the top; a shot turns the cylinder
-    /// on a sixth as the gun's own does (`PresenterPhasm.swift`), and its chamber goes dark. Reloading, the chambers fill
-    /// again one by one; empty, it says how to reload. Down the sights it goes: the revolver's own sights are the aim
+    /// on one as the gun's own does (`PresenterPhasm.swift`), and its chamber goes dark. Reloading, the chambers fill
+    /// again one by one, the next one growing as it goes in, and the bright ones are there to be fired meanwhile; empty, it says how to reload. Down the sights it goes: the revolver's own sights are the aim
     /// there, and the panel's count says what is left.
     func drawPhasmReticle(_ ui: UIBatch, _ m: Mech) {
         let st = m.phasm
@@ -764,24 +771,28 @@ extension HUD {
         let r = HUD.phasmChamber
         let R = HUD.phasmRing(fovY: comms.camera?.fovY ?? 74 * .pi / 180, height: ui.size.y)
         let reloading = st.reloadT > 0
-        let loaded = reloading ? Int((1 - st.reloadT / m.pistolReload) * Float(Mech.pistolShots)) : st.ammo
-        let brass = float4(1, 0.85, 0.5, reloading ? 0.6 : 0.95)
-        let spin = reloading ? 0 : Swift.min(st.kick, 1)
-        for k in 0..<Mech.pistolShots {
-            let ang = (Float(k) + spin) / Float(Mech.pistolShots) * 2 * .pi - .pi / 2
+        let rounds = m.pistolRounds
+        let brass = float4(1, 0.85, 0.5, 0.95)
+        let spin = Swift.min(st.kick, 1)
+        for k in 0..<rounds {
+            let ang = (Float(k) + spin) / Float(rounds) * 2 * .pi - .pi / 2
             let q = c + float2(cos(ang), sin(ang)) * R
             ui.disc(q, r + 1.4, faded(float4(0, 0, 0, 0.5)), segments: 16)
-            if k < loaded {
+            if k < st.ammo {
                 ui.disc(q, r, faded(brass), segments: 16)
                 ui.disc(q, r * 0.38, faded(float4(0.55, 0.4, 0.2, brass.w)), segments: 10)
             } else {
                 // A spent chamber: dark, an empty ring.
                 ui.disc(q, r, faded(float4(1, 1, 1, 0.35)), segments: 16)
                 ui.disc(q, r - 1.3, faded(float4(0.08, 0.08, 0.08, 0.7)), segments: 16)
+                // The round going in.
+                if reloading && k == st.ammo {
+                    ui.disc(q, (r - 1.3) * saturate(1 - st.reloadT / m.pistolRoundTime), faded(float4(1, 0.85, 0.5, 0.6)), segments: 16)
+                }
             }
         }
         if reloading {
-            ui.text("RELOADING", c.x, c.y + R + 12, size: 12, color: faded(float4(1, 0.85, 0.5, 0.8)), align: .center)
+            ui.text(st.ammo == 0 ? "RELOADING" : "\(st.ammo) READY", c.x, c.y + R + 12, size: 12, color: faded(float4(1, 0.85, 0.5, 0.8)), align: .center)
         } else if st.ammo == 0 {
             ui.text("\(inputName(.reload))  \(cockpitReload("RELOAD"))", c.x, c.y + R + 12, size: 13,
                     color: faded(float4(1, 0.45, 0.3, 0.7 + 0.3 * sin(pulse * 8))), align: .center)
@@ -895,7 +906,7 @@ extension HUD {
         ui.text("SYLVARA  SV-01", left, top, size: 13, color: cyan)
         ui.text("ZOOM \(String(format: "%.1f", Mech.sylvaraZoom))x", left, top + 18, size: 13, color: cyan * float4(1, 1, 1, 0.7))
         ui.text("RNG  \(range) M", right, top, size: 15, color: ink, align: .right)
-        ui.text("DROP  NONE", right, top + 20, size: 12, color: cyan * float4(1, 1, 1, 0.7), align: .right)
+        ui.text("DAMAGE  \(Int((Mech.sniperFalloff(Float(range)) * 100).rounded()))%", right, top + 20, size: 12, color: cyan * float4(1, 1, 1, 0.7), align: .right)
         ui.text("BLAST  \(String(format: "%.1f", Mech.sniperBlast * 2)) M", right, top + 36, size: 12, color: cyan * float4(1, 1, 1, 0.7), align: .right)
         if m.chargeT > 0 {
             let t = saturate(m.chargeT / m.chargeTime)
@@ -941,7 +952,7 @@ extension HUD {
         }
         for s in hit.soldiers { bracket(s.pos, s.headCenter + float3(0, 0.2, 0), "KILL") }
         for o in hit.mechs {
-            bracket(o.shownPos, o.shownPos + float3(0, o.spec.height, 0), "-\(Int(Mech.sniperVsMech))")
+            bracket(o.shownPos, o.shownPos + float3(0, o.spec.height, 0), "-\(Int(Mech.sniperVsMech * m.power(.cannon) * Mech.sniperFalloff(Float(range))))")
         }
     }
 
@@ -1226,7 +1237,10 @@ extension HUD {
             ui.text(s.name.uppercased(), x, y, size: 24, color: shown.champions ? gold : float4(1, 1, 1, 1), align: .center)
             ui.text("\(s.kills) KILLS", x, y + 36, size: 17, align: .center)
             ui.text("\(Int(s.matchDamage)) DAMAGE", x, y + 60, size: 15, color: float4(1, 1, 1, 0.7), align: .center)
-            if !s.alive { ui.text("FELL", x, y + 84, size: 13, color: float4(1, 1, 1, 0.45), align: .center) }
+            if let k = game.royale?.killstreak {
+                // The mech standing over it.
+                if let m = k.last[s.id] { ui.text(m.kind.spec.name, x, y + 84, size: 15, color: HUD.killstreakOrange, align: .center) }
+            } else if !s.alive { ui.text("FELL", x, y + 84, size: 13, color: float4(1, 1, 1, 0.45), align: .center) }
         }
     }
 

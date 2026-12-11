@@ -81,6 +81,16 @@ final class KillstreakState {
     /// The upgrades each has bought for each kind, by soldier id, to come back with. (On a client, only what those who
     /// are out have for the kind they've picked, to show in the shop.)
     var bought: [Int: [Mech.Kind: Mech.Loadout]] = [:]
+    /// The mech each was last in, as it was, by soldier id: what stands on show at the end (`RoyaleShowcase`). Kept on
+    /// every Mac from what is on the map.
+    var last: [Int: LastMech] = [:]
+
+    struct LastMech {
+        var kind: Mech.Kind
+        var loadout: Mech.Loadout
+        var tide: Bool
+    }
+
     /// The mech each who is out will come back in, as the shop shows it (`Game.killstreakGarage`): not on the map.
     var garage: [Int: Mech] = [:]
     /// The squads whose streak has reached the tidemark since they were last wiped out, and those on the tide now.
@@ -318,7 +328,10 @@ extension Game {
         m.tide = k.riding.contains(s.squad)
         m.health = m.maxHealth
         m.dashes = m.dashCharges
-        if m.isPhasm { m.phasm.clusters = m.clusterCarry }
+        if m.isPhasm {
+            m.phasm.clusters = m.clusterCarry
+            m.phasm.ammo = m.pistolRounds
+        }
         mechs.append(m)
         boardMech(s, m)
         // Ready at once: the opening holds everyone still anyway.
@@ -458,6 +471,10 @@ extension Game {
     /// Each step: the opening's clock and, on the host, everyone whose wait is over back in.
     func updateKillstreak(_ r: RoyaleState, _ k: KillstreakState, dt: Float) {
         k.opening = Swift.max(0, k.opening - dt)
+        for m in mechs {
+            guard let p = m.pilot else { continue }
+            k.last[p] = KillstreakState.LastMech(kind: m.kind, loadout: Mech.Loadout(features: m.features, marks: m.marks), tide: m.tide)
+        }
         guard role != .client, k.winner == nil else { return }
         var due: [Soldier] = []
         for (id, t) in k.back {

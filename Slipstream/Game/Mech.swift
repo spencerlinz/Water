@@ -1570,7 +1570,7 @@ extension Game {
     /// Where a pilot is aiming: what the middle of their view meets.
     func mechAim(_ m: Mech) -> float3 {
         let v = Mech.view(of: m, yaw: m.yaw, pitch: m.pitch)
-        let far: Float = 400
+        let far: Float = m.isSylvara ? Mech.sniperRange : 400
         let hit = world.shotCast(origin: v.pivot, dir: v.forward, maxT: far)
         var best = hit?.t ?? far
         for t in soldiers where t.alive && t.mechID == nil && !t.kit.aboard {

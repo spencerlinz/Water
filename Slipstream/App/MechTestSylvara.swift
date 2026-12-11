@@ -347,7 +347,7 @@ extension MechTest {
         var lastLaser: float3?, landed: float3?
         var t: Float = dt
         let reloadBefore = m.rocketCool
-        while t < 2.6 {
+        while t < Mech.chargeTime + 0.6 {
             game.update(dt: dt, playerCmd: aimAt(at))
             t += dt
             if m.chargeT > 0, let e = m.laserEnd {
@@ -360,7 +360,7 @@ extension MechTest {
             }
         }
         let laserToShot = lastLaser.flatMap { a in landed.map { length(a - $0) } } ?? 99
-        check("Fire starts a two-second charge, its laser on where the shot lands", started && laserOn > Int(1.8 / dt) && laserToShot < 0.3
+        check("Fire starts a charge, its laser on where the shot lands", started && laserOn > Int(Mech.chargeTime * 0.9 / dt) && laserToShot < 0.3
               && length((landed ?? .zero) - mark) < 0.5, String(format: "laser on %d frames; the shot landed %.2f m from where the laser last was",
                                                                 laserOn, laserToShot))
         check("and it fires at the end of the charge, not before", abs(firedAt - Mech.chargeTime) < 0.05, String(format: "after %.2f s", firedAt))
@@ -383,7 +383,7 @@ extension MechTest {
         // Someone standing where the laser falls who moves away while it charges lives.
         revive(mover)
         put(mover, mark)
-        while m.chargeT > 0 && m.chargeT < 1 { game.update(dt: dt, playerCmd: aimAt(at)) }
+        while m.chargeT > 0 && m.chargeT < Mech.chargeTime * 0.5 { game.update(dt: dt, playerCmd: aimAt(at)) }
         put(mover, mark + side * 7)
         while m.chargeT > 0 { game.update(dt: dt, playerCmd: aimAt(at)) }
         step(0.2, cmd: aimAt(at))
@@ -413,6 +413,17 @@ extension MechTest {
         game.update(dt: dt, playerCmd: shoot)
         step(Mech.chargeTime + 0.1, cmd: aimAt(chest))
         check("a shot into another mech hurts it badly", hull - theirs.health > Mech.sniperVsMech * 0.8, String(format: "hull %.0f to %.0f", hull, theirs.health))
+        // Less the further off: half at a kilometre, and no less past it.
+        var took: [Float] = []
+        for range: Float in [0, 500, 1000, 1400] {
+            theirs.health = hull
+            game.sylvaraBlast(at: chest, dir: float3(0, 0, -1), wall: nil, by: me, range: range)
+            took.append(hull - theirs.health)
+        }
+        check("and less from further off: three quarters at 500 m, half at 1,000 and on", took[0] > 0 && abs(took[1] / took[0] - 0.75) < 0.01
+              && abs(took[2] / took[0] - 0.5) < 0.01 && abs(took[3] / took[0] - 0.5) < 0.01, "\(took.map { Int($0) })")
+        check("quicker shots, but less done in a minute of them than the old rifle's", Mech.chargeTime + Mech.sniperReload < 4.5 / 2 + 0.01
+              && Mech.sniperVsMech / (Mech.chargeTime + Mech.sniperReload) < 2200 / 4.5, "")
         game.mechs.removeAll { $0 === theirs }
         rival.mechID = nil
         rival.alive = false

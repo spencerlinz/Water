@@ -362,8 +362,70 @@ final class Presenter {
     private var lookSoldiers: [Int: String] = [:]
     static let lookCardIDBase = 310_000
 
+    /// A squad on show at a royale's end (nil to stop): its people, or in Mech Killstreak the mechs they were last in.
+    func showEnd(of squad: Int?) {
+        guard let squad else { return showSquad(nil) }
+        if let mechs = RoyaleShowcase.mechs(game, squad: squad), !mechs.isEmpty { showMechs(mechs) } else { showSquad(RoyaleShowcase.members(game, squad: squad)) }
+    }
+
+    /// A squad's mechs on show instead of its people, after Mech Killstreak (`showMechs`), and where the camera stands.
+    private(set) var mechShow: [Mech]?
+    private var mechShowDistance: Float {
+        let tallest = mechShow?.map(\.spec.height).max() ?? 15
+        // The tallest between the title over them and the names under, and the row across with its arms.
+        let high = (tallest + 1) / 0.6 / (2 * Presenter.showcaseTanHalfFov)
+        let wide = (Presenter.mechShowSpacing * Float((mechShow?.count ?? 1) - 1) * 0.5 + 8) / (Presenter.showcaseTanHalfFov * lineUpAspect)
+        return Swift.max(high, wide)
+    }
+    private static let mechShowSpacing: Float = 14
+    private func mechShowX(_ i: Int) -> Float { (Float(i) - Float((mechShow?.count ?? 1) - 1) * 0.5) * Presenter.mechShowSpacing }
+
+    /// Puts a squad's mechs on show in a row, each as its pilot last had it.
+    func showMechs(_ list: [KillstreakState.LastMech]) {
+        showcaseTime = 0
+        mechShow = list.prefix(3).enumerated().map { i, l in
+            let m = Mech(id: -10 - i, owner: -1, squad: -1, at: .zero, yaw: .pi, kind: l.kind)
+            m.dropT = 0
+            m.features = l.loadout.features
+            m.marks = l.loadout.marks
+            m.tide = l.tide
+            return m
+        }
+        showcaseOrigin = openMechStage(near: lineUpOrigin, depth: mechShowDistance)
+        for (i, m) in (mechShow ?? []).enumerated() {
+            m.pos = showcaseOrigin + float3(mechShowX(i), 0, 0)
+            m.pos.y = game.world.groundHeight(at: m.pos + float3(0, 3, 0))
+        }
+        squadShowcase = []
+    }
+
+    /// Open ground for a row of mechs and a camera `depth` in front of them, searched outward from `near`.
+    private func openMechStage(near: float3, depth: Float) -> float3 {
+        let w = game.world
+        for k in 0..<700 {
+            let a = Float(k) * 2.39996, d = sqrt(Float(k)) * 40
+            let x = near.x + cos(a) * d, z = near.z + sin(a) * d
+            let y = w.groundHeight(at: float3(x, 400, z))
+            guard w.waterLevel(x, z) == nil, abs(y - (w.terrain?.height(x, z) ?? y)) < 0.4 else { continue }
+            let p = float3(x, y, z)
+            var level = true
+            for o in [float2(-14, 0), float2(14, 0), float2(-14, 5), float2(14, 5), float2(0, 12), float2(0, depth)] {
+                let g = w.groundHeight(at: float3(x + o.x, y + 4, z + o.y))
+                if abs(g - y) > 1.2 || w.waterLevel(x + o.x, z + o.y) != nil { level = false; break }
+            }
+            guard level else { continue }
+            let clear = [AABB(min: p + float3(-21, 1.6, -7), max: p + float3(21, 22, 7)),
+                         AABB(min: p + float3(-16, 1.6, 7), max: p + float3(16, 16, depth * 0.5)),
+                         AABB(min: p + float3(-9, 1.6, depth * 0.5), max: p + float3(9, 9, depth + 2))]
+            if clear.contains(where: { w.overlaps($0) }) { continue }
+            return p
+        }
+        return openStage(near: near)
+    }
+
     /// Puts a squad on show (nil to stop): copies of them, in their characters, holding their main gun.
     func showSquad(_ members: [Soldier]?) {
+        mechShow = nil
         guard let members, !members.isEmpty else {
             squadShowcase = nil
             return
@@ -386,6 +448,7 @@ final class Presenter {
     /// The player's soldiers on show, three places across: each place's character id and the bandanas its soldier has
     /// given, or nil for a place left empty. The stage stays where it was found while the show goes on.
     func showSoldiers(_ places: [(character: String, bandanas: UInt8)?]) {
+        mechShow = nil
         if squadShowcase == nil {
             showcaseTime = 0
             showcaseOrigin = openStage(near: lineUpOrigin)
@@ -407,11 +470,17 @@ final class Presenter {
 
     /// Where a soldier on show stands on screen, as a fraction of the window's width.
     func showcaseScreenX(_ i: Int) -> Float {
-        0.5 + Presenter.showcaseX[min(i, 2)] / (Presenter.showcaseDistance * Presenter.showcaseTanHalfFov * lineUpAspect) * 0.5
+        if mechShow != nil { return 0.5 + mechShowX(i) / (mechShowDistance * Presenter.showcaseTanHalfFov * lineUpAspect) * 0.5 }
+        return 0.5 + Presenter.showcaseX[min(i, 2)] / (Presenter.showcaseDistance * Presenter.showcaseTanHalfFov * lineUpAspect) * 0.5
     }
 
     private func updateShowcase(dt: Float) {
         showcaseTime += dt
+        // Mechs: on their feet, each hull turning slowly to look about, the ones at the ends toward the middle.
+        for (i, m) in (mechShow ?? []).enumerated() {
+            m.yaw = .pi - mechShowX(i) * 0.012 + sin(showcaseTime * 0.6 + Float(i) * 2.1) * 0.14
+            m.legYaw = .pi - mechShowX(i) * 0.012
+        }
         guard let squad = squadShowcase else { return }
         for s in squad {
             // Its place, which an empty place before it doesn't move.
@@ -2133,6 +2202,18 @@ final class Presenter {
             scopeFov = targetFov
             firstPerson = false
             viewer = nil
+        } else if let mechs = mechShow, !mechs.isEmpty {
+            // From low down, looking up at them: the ground they stand on just over the names.
+            let far = mechShowDistance
+            let middle = 0.25 * 2 * far * Presenter.showcaseTanHalfFov
+            eye = showcaseOrigin + float3(0, 3.5, far)
+            eye.y = Swift.max(eye.y, game.world.groundHeight(at: eye + float3(0, 3, 0)) + 1.5)
+            yaw = 0
+            pitch = atan2(showcaseOrigin.y + middle - eye.y, far)
+            targetFov = 2 * atan(Presenter.showcaseTanHalfFov) * 180 / .pi
+            scopeFov = targetFov
+            firstPerson = false
+            viewer = nil
         } else if squadShowcase != nil {
             eye = showcaseOrigin + float3(0, 1.3, Presenter.showcaseDistance)
             yaw = 0
@@ -2385,7 +2466,8 @@ final class Presenter {
 
         addZombieLights(f)
         // Soldiers --------------------------------------------------------------------------
-        for s in shownSoldiers where s.mechID == nil {
+        // (In Mech Killstreak a pilot goes down with the mech: nobody's body lies by the wreck.)
+        for s in shownSoldiers where s.mechID == nil && (staged || s.alive || !game.killstreakMode) {
             // Soldiers walk through each other, and in a crowd the camera ends up inside a teammate's head. Enemies stay
             // visible however close they are: nobody should get shot by someone they can't see.
             let onTopOfCamera = firstPerson && s.team == viewer?.team && length(float2(s.pos.x - eye.x, s.pos.z - eye.z)) < 0.75

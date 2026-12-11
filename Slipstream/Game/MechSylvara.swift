@@ -10,10 +10,11 @@ import simd
 //  - It flies. Jump lifts it on its thrusters, its wings spreading; held, it climbs, let go, it glides slowly down, and
 //    Crouch drops it faster. The fuel lasts `flightTime` seconds of being up; when it runs out the thrusters cut and it
 //    falls. It fills again on the ground.
-//  - Its rifle charges for two seconds before each shot. While it charges, a laser runs from the rifle to where the
+//  - Its rifle charges for a second before each shot. While it charges, a laser runs from the rifle to where the
 //    shot will land, for everyone to see, with a ring on the ground the size of the blast: whoever is in it and doesn't
 //    move is hit. The shot lands where the laser was at the end: a blast five yards across (`sniperBlast`) that kills
-//    anyone on foot in it and hurts a mech badly. Then the rifle needs `sniperReload` seconds before it can charge again.
+//    anyone on foot in it and hurts a mech: less the further off, down to half at a kilometre. Then
+//    the rifle needs `sniperReload` seconds before it can charge again.
 //  - The sights key zooms its view four times.
 // It walks and runs as the first mech does, a little quicker, and stomps people the same.
 //
@@ -64,12 +65,14 @@ extension Mech {
     static let landSink: Float = 1.2
     // The rifle: seconds of charge, seconds before it charges again, how far it reaches, the blast (five yards across),
     // and what it does to soldiers anywhere in it and to a mech.
-    static let chargeTime: Float = 2
-    static let sniperReload: Float = 2.5
-    static let sniperRange: Float = 600
+    static let chargeTime: Float = 1
+    static let sniperReload: Float = 1.2
+    static let sniperRange: Float = 1500
     static let sniperBlast: Float = 2.3
     static let sniperDamage: Float = 1000
-    static let sniperVsMech: Float = 2200
+    static let sniperVsMech: Float = 800
+    /// What is left of a shot's damage this far from the muzzle: all of it up close, half at a kilometre and beyond.
+    static func sniperFalloff(_ distance: Float) -> Float { 1 - 0.5 * Swift.min(Swift.max(distance, 0) / 1000, 1) }
     static let sniperName = "SYLVARA rifle"
     /// It burns through this many walls on its way (a wall, a floor, a car's door), each up to `sniperPierce` thick, and
     /// lands on what is after them; not through the ground, nor anything thicker.
@@ -298,7 +301,7 @@ extension Game {
 
     // MARK: the rifle
 
-    /// The fire key starts a charge (when the rifle is ready); two seconds later it fires, wherever the laser is then.
+    /// The fire key starts a charge (when the rifle is ready); when it is full it fires, wherever the laser is then.
     /// On the host.
     func sylvaraWeapons(_ s: Soldier, _ m: Mech, cmd: UserCmd, pose p: Mech.Pose, ready: Bool, dt: Float) {
         if m.chargeT > 0 {
@@ -422,18 +425,18 @@ extension Game {
         let range = length(trace.point - muzzle)
         if let b = bubbleWall(muzzle, trace.dir, maxT: range + 0.2, squad: m.squad), b.t > range - 0.2 {
             bubbleSheltering = b.cleric
-            strikeBubble(b.cleric, Mech.sniperVsMech * m.power(.cannon), at: trace.point)
+            strikeBubble(b.cleric, Mech.sniperVsMech * m.power(.cannon) * Mech.sniperFalloff(range), at: trace.point)
         }
-        sylvaraBlast(at: trace.point, dir: trace.dir, wall: trace.wall, by: s)
+        sylvaraBlast(at: trace.point, dir: trace.dir, wall: trace.wall, by: s, range: range)
         bubbleSheltering = nil
     }
 
     /// The blast where a shot lands: the wall and cars there (as a mech rocket's), everyone on foot of another side in
     /// it and in sight of it killed outright, and other squads' mechs badly hurt. On the host.
-    func sylvaraBlast(at p: float3, dir: float3, wall: RayHit?, by owner: Soldier) {
+    func sylvaraBlast(at p: float3, dir: float3, wall: RayHit?, by owner: Soldier, range: Float) {
         blastDestruction(at: p, wall: wall, kind: Projectile.Kind.mechRocket.rawValue, by: owner)
         // The rifle's mark (`MechMarks.swift`).
-        let k = mech(piloting: owner).map { $0.isSylvara ? $0.power(.cannon) : 1 } ?? 1
+        let k = (mech(piloting: owner).map { $0.isSylvara ? $0.power(.cannon) : 1 } ?? 1) * Mech.sniperFalloff(range)
         for v in sylvaraCaught(at: p, dir: dir, by: owner) {
             var dmg = Mech.sniperDamage * k
             hurtByMech(v, &dmg, by: owner, weapon: Mech.sniperName, headshot: false)

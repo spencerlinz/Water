@@ -40,11 +40,13 @@ extension Game {
         let was = st
         let mine = pilotedByPlayer(m)
         let top = m.shownPos + float3(0, 4, 0)
-        if n.ammo < was.ammo {
-            st.turn += Float(was.ammo - n.ammo)
+        // (A round fired the moment it was loaded: no fewer, but it has just fired.)
+        if n.ammo < was.ammo || n.fireCool > was.fireCool + 0.12 {
+            st.turn += Float(Swift.max(was.ammo - n.ammo, 1))
             st.kick = 1
         }
         st.ammo = n.ammo
+        if mine && n.ammo > was.ammo && was.reloadT > 0 { onSound?(.dryFire) }
         if mine && n.reloadT > 0 && was.reloadT <= 0 { onSound?(.reload(own: true)) }
         st.clusters = n.clusters
         // Counted down here between the host's words (`phasmClientStep`), taken when they differ by much.

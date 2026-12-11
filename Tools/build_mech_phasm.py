@@ -23,6 +23,7 @@ separate rigid parts that the game puts together and turns about their joints.
                  hammer, trigger and guard, a plow-handle walnut grip with brass escutcheons, a long round barrel with a
                  full-length ejector-rod housing, a ramped front blade with a brass bead (the cylinder is drawn apart)
     cylinder     the revolver's big fluted cylinder, six loaded chambers, turned 60 degrees a shot by the game
+    cylinder_7   the same of seven chambers and of eight (cylinder_8), as the gun gets bigger
     cluster      the cluster grenade: a canister of bomblets packed round a core, between two end caps
     bomblet      one bomblet
 
@@ -721,14 +722,16 @@ def pistol():
     return m, pts
 
 
-def cylinder():
+def cylinder(holds=6):
     m = Mesh()
-    # A big fluted drum of six chambers about its own Z, chamfered front and back; a flute between every two chambers.
-    n = 48
-    th = np.arange(n) * 2 * np.pi / n
-    flutes = np.pi / 2 + np.pi / 6 + np.arange(6) * np.pi / 3
+    # More chambers, smaller ones, each still in line with the bore.
+    cr = {6: 1.0, 7: 0.9, 8: 0.78}[holds]
+    # A big fluted drum of six chambers (or more) about its own Z, chamfered front and back; a flute between every two chambers.
+    n = 8 * holds
+    th = np.pi / 2 + np.arange(n) * 2 * np.pi / n if holds != 6 else np.arange(n) * 2 * np.pi / n
+    flutes = np.pi / 2 + np.pi / holds + np.arange(holds) * 2 * np.pi / holds
     d = np.min(np.abs((th[:, None] - flutes[None] + np.pi) % (2 * np.pi) - np.pi), axis=1)
-    groove = np.where(d < np.radians(15), np.cos(d / np.radians(15) * np.pi / 2), 0.0)
+    groove = np.where(d < np.pi / 2 / holds, np.cos(d * holds), 0.0)
     rows = [(-CYL_HALF, CYL_R - 0.008, 0), (-CYL_HALF + 0.008, CYL_R, 0), (-0.1, CYL_R, 0), (-0.08, CYL_R, 1), (0.08, CYL_R, 1),
             (0.1, CYL_R, 0), (CYL_HALF - 0.008, CYL_R, 0), (CYL_HALF, CYL_R - 0.008, 0)]
     rings = []
@@ -738,13 +741,13 @@ def cylinder():
     sv.loft(m, rings, "blued", caps=(True, True))
     # The chambers, loaded: the top one in line with the bore. Their mouths in front, the bullets' noses in them; the
     # cartridges' brass rims behind.
-    for k in range(6):
-        a = math.pi / 2 + k * math.pi / 3
+    for k in range(holds):
+        a = math.pi / 2 + k * 2 * math.pi / holds
         c = np.array([math.cos(a) * CHAMBER_PITCH, math.sin(a) * CHAMBER_PITCH, 0.0])
         lathe(m, c + np.array([0, 0, -CYL_HALF + 0.002]), (0, 0, -1),
-              [(0, CHAMBER_R + 0.005), (0.004, CHAMBER_R), (0.004, 0.031), (0.006, 0.026), (0.009, 0.016), (0.0105, 0.0)],
+              [(0, CHAMBER_R * cr + 0.005 * cr), (0.004, CHAMBER_R * cr), (0.004, 0.031 * cr), (0.006, 0.026 * cr), (0.009, 0.016 * cr), (0.0105, 0.0)],
               ["blued", "dark", "lead", "lead", "lead"], 16, caps=False)
-        lathe(m, c + np.array([0, 0, CYL_HALF - 0.002]), (0, 0, 1), [(0, 0.047), (0.005, 0.047), (0.005, 0.014), (0.006, 0.014), (0.006, 0.0)],
+        lathe(m, c + np.array([0, 0, CYL_HALF - 0.002]), (0, 0, 1), [(0, 0.047 * cr), (0.005, 0.047 * cr), (0.005, 0.014), (0.006, 0.014), (0.006, 0.0)],
               ["brass", "brass", "brass", "lead"], 16, caps=False)
     lathe(m, (0, 0, -CYL_HALF + 0.002), (0, 0, -1), [(0, 0.024), (0.0025, 0.024), (0.0025, 0.0)], "dark", 12, caps=False)
     return m, {}
@@ -1027,6 +1030,8 @@ PARTS = [
     ("forearm_support", forearm_support, 1024, 1.78, 84),
     ("pistol", pistol, 2048, 1.6, 80),
     ("cylinder", cylinder, 1024, 1.9, 81),
+    ("cylinder_7", lambda: cylinder(7), 1024, 1.9, 85),
+    ("cylinder_8", lambda: cylinder(8), 1024, 1.9, 86),
     ("cluster", cluster, 512, 1.0, 82),
     ("bomblet", bomblet, 256, 0.5, 83),
 ]

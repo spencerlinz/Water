@@ -12,7 +12,8 @@ import simd
 /// less 55 m off; a pellet kills someone on foot up close (through a full shield with a squadmate still standing, and
 /// in the anti-mech suit) and only hurts them 50 m off; nothing of it gets into their cleric's bubble, every pellet
 /// stopping at its edge. Cloaked, its first shot does four times the damage; the next, as ever. Four shots a second,
-/// six to the cylinder, and it reloads in 2.8 s. A cluster grenade splits into 24 bomblets that blanket the circle
+/// six to the cylinder (seven and eight as the gun gets bigger), and it reloads in 2.8 s, a round at a time, firing what
+/// is in as it does. A cluster grenade splits into 24 bomblets that blanket the circle
 /// under it, the middle too, and go off one after another: together they wreck most of a mech they come down on, one
 /// kills someone on foot beside it and hurts them 6 m off, and against a wall it blows a mech rocket's hole; it has
 /// another back twelve seconds after. The blink goes 25 m along the aim in a quarter of a second, untouchable on
@@ -406,15 +407,48 @@ enum PhasmTest {
         step(1.0 - dt, shoot)
         let fired4 = shotsBefore - m.phasm.ammo
         step(1.0, shoot)
-        let emptied = m.phasm.ammo == 0 && m.phasm.reloadT > 0
+        let emptied = m.phasm.ammo <= 1 && m.phasm.reloadT > 0
         check("held, it fires four times a second, six to the cylinder, then reloads itself", (4...5).contains(fired4) && emptied,
               "\(fired4) in a second, then \(m.phasm.ammo) left reloading \(String(format: "%.1f", m.phasm.reloadT)) s")
-        let reloadLeft = m.phasm.reloadT
-        step(reloadLeft - 0.1, aimAt(hull))
-        let stillEmpty = m.phasm.ammo == 0
+        (m.phasm.ammo, m.phasm.reloadT, m.phasm.fireCool) = (0, 0, 0)
+        var refill = aimAt(hull)
+        refill.reload = true
+        step(dt, refill)
+        step(Mech.pistolReload * 0.5 + 0.1, aimAt(hull))
+        let half = m.phasm.ammo
+        step(Mech.pistolReload * 0.5 - 0.2, aimAt(hull))
+        let nearly = m.phasm.ammo
         step(0.2, aimAt(hull))
-        check("the reload takes 2.8 s, and fills all six", stillEmpty && m.phasm.ammo == Mech.pistolShots && reloadLeft > Mech.pistolReload - 1.1,
-              String(format: "%.1f s left when it ran dry", reloadLeft))
+        check("the reload takes 2.8 s, a round at a time, and fills all six", half == 3 && nearly == 5 && m.phasm.ammo == Mech.pistolShots && m.phasm.reloadT == 0,
+              "\(half) in halfway, \(nearly) just before the end, then \(m.phasm.ammo)")
+        // Two left, reloaded to four: four shots there and then.
+        (m.phasm.ammo, m.phasm.reloadT, m.phasm.fireCool) = (2, 0, 0)
+        step(dt, refill)
+        let four = step(until: 3, aimAt(hull)) { m.phasm.ammo == 4 }
+        let turned = m.phasm.turn
+        step(0.9, shoot)
+        check("reloading from two to four, it fires all four at once, and goes on reloading", Int(m.phasm.turn - turned) == 4 && m.phasm.ammo == 0
+              && m.phasm.reloadT > 0, String(format: "four in after %.1f s, %.0f fired, %d left", four, m.phasm.turn - turned, m.phasm.ammo))
+        // Fired as fast as they go in, it is no faster than a full cylinder emptied and filled.
+        let turnsBefore = m.phasm.turn
+        step(Mech.pistolReload + Mech.pistolInterval * 6, shoot)
+        check("fired as they go in, no more rounds than a full cylinder in the time", (5...7).contains(Int(m.phasm.turn - turnsBefore)), "\(Int(m.phasm.turn - turnsBefore))")
+        // Bigger: seven, then eight, the new chamber loaded.
+        let marksWere = m.marks
+        (m.phasm.ammo, m.phasm.reloadT) = (6, 0)
+        game.fitNextMark(m, .cannon)
+        let seven = (m.pistolRounds, m.phasm.ammo)
+        game.fitNextMark(m, .cannon)
+        let eight = (m.pistolRounds, m.phasm.ammo)
+        check("the bigger revolvers hold seven, then eight", seven == (7, 7) && eight == (8, 8), "\(seven), \(eight)")
+        m.phasm.ammo = 0
+        step(dt, refill)
+        step(m.pistolReload + 0.1, aimAt(hull))
+        check("and fill all eight", m.phasm.ammo == 8, "\(m.phasm.ammo)")
+        m.marks = marksWere
+        (m.phasm.ammo, m.phasm.reloadT, m.phasm.fireCool) = (Mech.pistolShots, 0, 0)
+        target.health = 6000
+        step(0.5, aimAt(hull))
         step(dt, shoot)
         step(0.1, aimAt(hull))
         let partial = m.phasm.ammo

@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 // PHASM as drawn (`MechPhasm.swift`, `Tools/build_mech_phasm.py`): its parts as posed, the pistol's cylinder turning a
-// sixth a shot, the muzzle's flash, the cloak (`Renderer`'s cloak pass, `cloak_fs`), and the rifts of a blink.
+// chamber a shot, the muzzle's flash, the cloak (`Renderer`'s cloak pass, `cloak_fs`), and the rifts of a blink.
 
 extension Presenter {
     /// PHASM: its parts as posed (nothing of it in a blink's rift), cloaked as much as it is; the rifts at either end of
@@ -40,10 +40,13 @@ extension Presenter {
                     addPiece(look, m, part, ph.fore[i], side: side, put)
                 }
                 addPiece(look, m, "pistol", ph.gun, put)
-                if look.parts["cylinder"] != nil, let at = pistol.points["cylinder"] {
-                    // A sixth of a turn a shot, quickly, as the hammer comes back.
+                // Its cylinder: six chambers, or seven or eight as the gun gets bigger.
+                let bored = m.pistolRounds == 6 ? "cylinder" : "cylinder_\(m.pistolRounds)"
+                let drum = look.parts[bored] != nil ? bored : "cylinder"
+                if look.parts[drum] != nil, let at = pistol.points["cylinder"] {
+                    // A chamber round a shot, quickly, as the hammer comes back.
                     let turn = st.turn - Swift.min(st.kick, 1)
-                    addPiece(look, m, "cylinder", ph.gun * float4x4(translation: m.phasmOnGun(at * k)) * float4x4(rotationZ: turn * .pi / 3)
+                    addPiece(look, m, drum, ph.gun * float4x4(translation: m.phasmOnGun(at * k)) * float4x4(rotationZ: turn * 2 * .pi / (drum == bored ? Float(m.pistolRounds) : 6))
                              * float4x4(scale: float3(repeating: m.pistolSize)), put)
                 }
                 addMarksPhasm(f, m, p, look, put: put, right: right, up: up)

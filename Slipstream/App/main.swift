@@ -264,6 +264,10 @@ if let i = arguments.firstIndex(of: "--killstreak-soak") {
     KillstreakTest.soak(minutes: minutes)
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--killstreak-end"), i + 1 < arguments.count, !arguments[i + 1].hasPrefix("-") {
+    KillstreakEndShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if arguments.contains("--killstreak-test") {
     exit(KillstreakTest.run() ? 0 : 1)
 }

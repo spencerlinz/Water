@@ -54,8 +54,8 @@ struct PhasmState: Equatable {
     var cloak: Float = 0
     var cloakWait: Float = 0
     var busy = false
-    // The pistol: rounds in the cylinder, seconds of reload left, until it can fire again; for drawing, its kick (1 just
-    // fired) and how far round the cylinder has turned (in sixths).
+    // The pistol: rounds in the cylinder, seconds till the next round is in while it reloads (0 when it isn't), until it can fire again; for drawing, its kick (1 just
+    // fired) and how far round the cylinder has turned (in chambers).
     var ammo = Mech.pistolShots
     var reloadT: Float = 0
     var fireCool: Float = 0
@@ -705,8 +705,20 @@ extension Game {
     /// What counts down the same on every Mac.
     func phasmTimers(_ m: Mech, _ dt: Float) {
         if m.phasm.reloadT > 0 {
-            m.phasm.reloadT = Swift.max(0, m.phasm.reloadT - dt)
-            if m.phasm.reloadT == 0 && role != .client { m.phasm.ammo = Mech.pistolShots }
+            // A round at a time, each ready to fire the moment it is in. (A client waits for the host to say it is.)
+            m.phasm.reloadT -= dt
+            if role == .client {
+                m.phasm.reloadT = Swift.max(m.phasm.reloadT, 0.001)
+            } else if m.phasm.reloadT <= 0 {
+                m.phasm.ammo += 1
+                m.phasm.reloadT = m.phasm.ammo < m.pistolRounds ? m.phasm.reloadT + m.pistolRoundTime : 0
+                if pilotedByPlayer(m) { onSound?(.dryFire) }
+            }
+        }
+        // (Off the tide, a smaller cylinder than it had.)
+        if role != .client && m.phasm.ammo >= m.pistolRounds {
+            m.phasm.ammo = m.pistolRounds
+            m.phasm.reloadT = 0
         }
         if m.phasm.clusters < m.clusterCarry {
             m.phasm.clusterT += dt
@@ -725,13 +737,14 @@ extension Game {
 
     // MARK: weapons
 
-    /// Its pilot's pistol and grenades: Fire shoots (again each `pistolInterval` while held), Reload reloads early,
+    /// Its pilot's pistol and grenades: Fire shoots (again each `pistolInterval` while held), Reload reloads early (it
+    /// goes on firing what is in the cylinder as it reloads),
     /// Grenade throws a cluster. Not from inside a rift. On the host.
     func phasmWeapons(_ s: Soldier, _ m: Mech, cmd: UserCmd, pose p: Mech.Pose, ready: Bool, dt: Float) {
         let free = ready && m.phasm.blinkT <= 0
         m.phasm.aiming = s.scoped
-        if cmd.reload && free && m.phasm.ammo < Mech.pistolShots && m.phasm.reloadT <= 0 { phasmStartReload(s, m) }
-        if cmd.fire && free && m.phasm.reloadT <= 0 && m.phasm.fireCool <= 0 {
+        if cmd.reload && free && m.phasm.ammo < m.pistolRounds && m.phasm.reloadT <= 0 { phasmStartReload(s, m) }
+        if cmd.fire && free && m.phasm.fireCool <= 0 {
             if m.phasm.ammo > 0 {
                 // Out of the cloak: a sneak attack (the next shot isn't, the cloak gone and the stillness with it).
                 let sneak = m.cloaked && m.phasm.stillT >= m.cloakStill
@@ -742,8 +755,14 @@ extension Game {
                 phasmFire(s, m, p, sneak: sneak)
                 phasmRecoil(m)
                 phasmReveal(m)
-                if m.phasm.ammo == 0 { phasmStartReload(s, m) }
-            } else {
+                if m.phasm.reloadT > 0 {
+                    // Fired as it reloads: it goes on reloading, the round going in begun again after the shot (so firing
+                    // each round as it goes in is no faster than emptying a full cylinder and filling it).
+                    m.phasm.reloadT = Mech.pistolInterval + m.pistolRoundTime
+                } else if m.phasm.ammo == 0 {
+                    phasmStartReload(s, m)
+                }
+            } else if m.phasm.reloadT <= 0 {
                 phasmStartReload(s, m)
             }
         }
@@ -802,7 +821,7 @@ extension Game {
     }
 
     private func phasmStartReload(_ s: Soldier, _ m: Mech) {
-        m.phasm.reloadT = m.pistolReload
+        m.phasm.reloadT = m.pistolRoundTime
         onSound?(.reload(own: s === player))
     }
 

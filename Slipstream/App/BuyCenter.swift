@@ -999,7 +999,7 @@ final class BuyCenter {
                 let sp = Mech.Spec.phasm
                 return [BuyStat(name: "ARMOR", value: sp.maxHealth / Mech.mostArmor, text: "\(Int(sp.maxHealth))"),
                         BuyStat(name: "SPEED", value: sp.runSpeed / 20, text: String(format: "%.0f / %.0f m/s, the fastest", sp.walkSpeed, sp.runSpeed)),
-                        BuyStat(name: "GUN", value: 1, text: "six-shot revolver, fires like a shotgun"),
+                        BuyStat(name: "GUN", value: 1, text: "six-shot revolver, like a shotgun"),
                         BuyStat(name: "AFTER", value: 0.5, text: "cloak $2,000, cluster grenades $5,000")]
             case .phasmCloak:
                 return [BuyStat(name: "CLOAK", value: 1, text: String(format: "%.0f s still, all but gone", Mech.phasmStill)),

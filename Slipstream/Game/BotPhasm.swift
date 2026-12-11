@@ -64,11 +64,12 @@ extension BotBrain {
                 cmd.grenade = true
                 mind.throwCool = randf(3, 6)
             }
+            // Reloading, it waits for a few rounds to be in before it fires them.
+            let empty = st.ammo == 0 || (st.reloadT > 0 && st.ammo < 3)
             // The pistol in its own time: as fast as it fires, whatever the cannon's bursts would be; a shotgun's load,
             // so only once they are close enough for it to tell.
-            cmd.fire = cmd.fire || (reaction <= 0 && d < Mech.pelletFar && st.reloadT <= 0 && st.ammo > 0 && st.blinkT <= 0
+            cmd.fire = cmd.fire || (reaction <= 0 && d < Mech.pelletFar && !empty && st.blinkT <= 0
                 && abs(wrapAngle(Mech.aim(at: t.chest, from: m, yaw: aimYaw).yaw - aimYaw)) < Swift.max(0.03, 2.5 / Swift.max(d, 1)))
-            let empty = st.ammo == 0 || st.reloadT > 0
             if (royaleMind.hurt > 2.0 || empty) && st.blinkCool <= 0 && st.blinkT <= 0 {
                 if m.clinging {
                     // Along the wall it holds, the way that takes it further from them, a little up; held on to.
@@ -102,7 +103,7 @@ extension BotBrain {
             return
         }
         cmd.grenade = false
-        if st.ammo < Mech.pistolShots && st.reloadT <= 0 { cmd.reload = true }
+        if st.ammo < m.pistolRounds && st.reloadT <= 0 { cmd.reload = true }
 
         switch mind.mode {
         case .hide:

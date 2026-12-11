@@ -1528,7 +1528,7 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         if shown?.squad != showcasedSquad || (shown == nil) != (presenter.squadShowcase == nil) {
             showcasedSquad = shown?.squad
-            presenter.showSquad(shown.map { RoyaleShowcase.members(game, squad: $0.squad) })
+            presenter.showEnd(of: shown?.squad)
         }
         let xs = (0..<3).map { presenter.showcaseScreenX($0) }
         hud.showcase = shown.map { (shown: $0, xs: xs) }

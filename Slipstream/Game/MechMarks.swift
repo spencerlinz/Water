@@ -150,9 +150,9 @@ extension Mech {
                       (4000, "Three carried, one back every 9 s."),
                       (6000, "Four carried, one back every 6 s."),
                       tide: "Five carried, one back every 5 s."),
-                track(.cannon, "PHASM PISTOL", (0, "Six shots that spread like a shotgun's: deadly close, weak far."),
-                      (3000, "30% more damage."),
-                      (4500, "65% more damage, reloaded in 2 s."),
+                track(.cannon, "PHASM PISTOL", (0, "Six shots that spread like a shotgun's; fires as it reloads."),
+                      (3000, "Seven shots, 30% more damage."),
+                      (4500, "Eight shots, 65% more damage, reloaded in 2 s."),
                       tide: "Double the damage, reloaded in 1.6 s."),
                 track(.boost, "PHASM BLINK", (0, "Into a rift and out 25 m on; again in 6 s."),
                       (2500, "Again in 4 s."),
@@ -228,6 +228,9 @@ extension Mech {
     var sneakTimes: Float { at(.cloak, [Mech.sneakAttack, Mech.sneakAttack, 5, 6, 7]) }
     var clusterCarry: Int { at(.cluster, [Mech.clusterCarry, Mech.clusterCarry, 3, 4, 5]) }
     var clusterEvery: Float { at(.cluster, [Mech.clusterEvery, Mech.clusterEvery, 9, 6, 5]) }
+    /// The revolver's chambers: six, then seven and eight as it gets bigger; and how long each round takes to go in.
+    var pistolRounds: Int { at(.cannon, [Mech.pistolShots, Mech.pistolShots, 7, 8, 8]) }
+    var pistolRoundTime: Float { pistolReload / Float(pistolRounds) }
     var pistolReload: Float { at(.cannon, [Mech.pistolReload, Mech.pistolReload, Mech.pistolReload, 2, 1.6]) }
     var blinkReach: Float { at(.boost, [Mech.blinkReach, Mech.blinkReach, Mech.blinkReach, 35, 40]) }
     var blinkRest: Float { at(.boost, [Mech.blinkCooldown, Mech.blinkCooldown, 4, 2.5, 1.8]) }
@@ -260,6 +263,7 @@ extension Game {
     /// The next mark of a feature put on: the feature itself at Mk I, else its mark up one. The armour put on whole at
     /// once (what it adds, added). On the host.
     func fitNextMark(_ m: Mech, _ f: Mech.Features) {
+        let rounds = m.pistolRounds
         let top = m.maxHealth
         if m.features.contains(f) {
             m.marks.set(f, m.marks.of(f) + 1)
@@ -270,6 +274,8 @@ extension Game {
         if f == .armor { m.health = Swift.min(m.maxHealth, m.health + Swift.max(0, m.maxHealth - top)) }
         // A shorter wait for the bubble, at once.
         if f == .bubble { m.bubbleCool = Swift.min(m.bubbleCool, Swift.max(0, m.bubbleRest - Mech.bubbleForm)) }
+        // A bigger cylinder, its new chambers loaded.
+        if f == .cannon, m.isPhasm { m.phasm.ammo += Swift.max(0, m.pistolRounds - rounds) }
         if f == .cluster, m.isPhasm { m.phasm.clusters = Swift.max(m.phasm.clusters, Swift.min(m.clusterCarry, m.phasm.clusters + 1)) }
     }
 }

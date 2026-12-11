@@ -453,10 +453,13 @@ extension Presenter {
         if m.aloft || m.speed > m.spec.runSpeed + 2 {
             let power: Float = m.thrust ? 1 : 0.55
             let flicker = 0.85 + 0.15 * sin(f.time * 47)
+            let boost = m.mark(.boost)
             func jet(_ at: float3, _ dir: float3, _ size: Float) {
                 addFlash(to: &f.particles, at: at, size: size * k * power * flicker, right: right, up: up, color: float4(2, 4.5, 10, 0))
                 addFlash(to: &f.particles, at: at + dir * size * 2.2 * k * power, size: size * 0.7 * k * power, right: right, up: up,
                          color: float4(0.8, 1.8, 5, 0))
+                // Stronger by its wings' mark: a longer tongue of flame.
+                if boost >= 2 { flame(f, at, dir, size * (0.7 + 0.15 * Float(boost)), power, boost >= Mech.tideMark, right, up) }
             }
             let back = normalize(p.torso.transformDir(float3(0, -0.75, 0.66)))
             for i in 0..<2 {

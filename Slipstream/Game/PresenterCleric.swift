@@ -41,14 +41,19 @@ extension Presenter {
                 addPiece(look, m, "shin", p.shin[i], side: i, put)
                 addPiece(look, m, "foot", p.foot[i], side: i, put)
             }
-            // The upper arms turned about their own length so that each pauldron is on the outside of its shoulder.
-            let torsoRight = normalize(p.torso.transformDir(float3(1, 0, 0)))
+            // The upper arms turned about their own length so that each pauldron is on the outside of its shoulder: across
+            // as the torso is, carried round with the arm as it swings out from hanging.
+            let torsoRight = normalize(p.torso.transformDir(float3(1, 0, 0))), torsoUp = normalize(p.torso.transformDir(float3(0, 1, 0)))
             func outward(_ arm: float4x4) -> float4x4 {
                 let y = normalize(arm.transformDir(float3(0, 1, 0)))
-                let x = torsoRight - y * dot(torsoRight, y)
-                guard length(x) > 0.25 else { return arm }
-                let nx = normalize(x)
-                return float4x4(columns: (float4(nx, 0), float4(y, 0), float4(cross(nx, y), 0), arm.columns.3))
+                let up = dot(y, torsoUp)
+                let w = simd_clamp((up + 0.8) / 0.5, 0, 1)
+                let swung = w > 0 ? simd_quatf(from: torsoUp, to: y).act(torsoRight) : torsoRight
+                var x = torsoRight + (swung - torsoRight) * w
+                x -= y * dot(x, y)
+                guard length(x) > 0.05 else { return arm }
+                x = normalize(x)
+                return float4x4(columns: (float4(x, 0), float4(y, 0), float4(cross(x, y), 0), arm.columns.3))
             }
             addPiece(look, m, "upper_arm_r", outward(p.armR), put)
             addPiece(look, m, "upper_arm_l", outward(p.armL), side: 1, put)

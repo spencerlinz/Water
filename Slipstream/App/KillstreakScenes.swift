@@ -118,9 +118,10 @@ extension TrailerStage {
     /// The dust of something huge coming down, rolling out along the ground from round it, a step at a time.
     func rollingDust(_ p: float3, round r: Float, count: Int = 7, speed: Float = 16) {
         for _ in 0..<count {
-            let a = randf(0, 2 * .pi), d = float3(cos(a), 0, sin(a)), g = randf(0.34, 0.5)
+            // (Its colour times how thick it is, as the particles have it.)
+            let a = randf(0, 2 * .pi), d = float3(cos(a), 0, sin(a)), g = randf(0.28, 0.4) * 0.34
             TrailerFX.particle(self, p + d * r * randf(0.5, 1) + float3(0, randf(0.5, 5), 0), vel: d * randf(0.4, 1) * speed + float3(0, randf(1, 6), 0),
-                               life: randf(4, 7.5), size: randf(4, 8), growth: randf(1.2, 2.2), color: float4(g, g * 0.92, g * 0.82, 0.3), gravity: -0.04, drag: 0.42)
+                               life: randf(4, 7.5), size: randf(4, 8), growth: randf(1.2, 2.2), color: float4(g, g * 0.92, g * 0.82, 0.34), gravity: -0.04, drag: 0.42)
         }
     }
 
@@ -683,7 +684,7 @@ enum KillstreakScenes {
                 m.features = l.features
                 m.marks = l.marks
                 m.health = m.maxHealth
-                st.kick(0.42, flash: 0.22)
+                st.kick(0.42, flash: 0.1)
                 st.cue("thud", 0.8)
                 st.cue("whoosh", 0.5)
                 let h = m.spec.height
@@ -696,12 +697,12 @@ enum KillstreakScenes {
             }
             let h = m.spec.height
             let a = sunSide + mixf(0.12, -0.2, time.u)
-            let back = (kind == .anvil ? 1.18 : 1) * mixf(1.8, 1.6, time.u)
+            let back = (kind == .anvil ? 1.18 : kind == .cleric ? 1.3 : 1) * mixf(1.8, 1.6, time.u)
             return cam(m.shownPos + float3(sin(a), 0, -cos(a)) * h * back + up * h * 0.22, m.shownPos + up * h * 0.53, 44)
         }, preroll: 0.4, still: 0.95)
     }
     static let upgrades: [TrailerScene] = [upgrade(.standard, "mk_mech", round: 0.7), upgrade(.anvil, "mk_anvil", round: -0.6), upgrade(.sylvara, "mk_sylvara", round: 2.3),
-                                           upgrade(.cleric, "mk_gabriel", round: -2.5), upgrade(.phasm, "mk_phasm", round: -2.2)]
+                                           upgrade(.cleric, "mk_gabriel", round: -0.6), upgrade(.phasm, "mk_phasm", round: -2.2)]
 
     private static func dome(_ st: TrailerStage) {
         let m = st.fighter("a", 0, .cleric, 0, 10, yaw: 0, mark: 3)

@@ -61,7 +61,7 @@ enum TrailerFX {
             let d = float3(cos(a), 0, sin(a))
             let g = randf(0.4, 0.52)
             particle(st, p + d * radius * randf(0.3, 0.7) + float3(0, randf(0.2, 1.0) * k, 0), vel: (d * randf(5, 15) + float3(0, randf(0.3, 2), 0)) * k,
-                     life: randf(1.2, 2.6), size: randf(1.0, 2.2) * k, growth: 0.9 * k, color: float4(g, g * 0.9, g * 0.78, 0.38), gravity: -0.1, drag: 1.8)
+                     life: randf(1.2, 2.6), size: randf(1.0, 2.2) * k, growth: 0.9 * k, color: float4(g, g * 0.9, g * 0.78, 1) * 0.38, gravity: -0.1, drag: 1.8)
         }
         for _ in 0..<Int(30 * k) {
             let a = randf(0, 2 * .pi)

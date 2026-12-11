@@ -303,7 +303,7 @@ extension Game {
             onNetEvent?(.rocket(kind: Projectile.Kind.localRocket.rawValue, pos: from, vel: r.vel, target: 255))
             s.anim.fireKick = 1
             s.anim.muzzleFlash = 0.08
-            onSound?(.shot(.marksman, s.pos, own: false))
+            onSound?(.shot(.rocketLauncher, s.pos, own: false))
             noiseEvents.append((s.pos, s.team, 0))
         }
         // Keeping on the move, as a mech's cannon would find someone standing still.

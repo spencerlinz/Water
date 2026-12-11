@@ -55,7 +55,7 @@ extension Game {
         s.anim.fireKick = 1
         s.anim.muzzleFlash = 0.08
         s.recoil.y += w.kick
-        onSound?(.shot(w.kind == .rocketLauncher ? .marksman : .heavyPistol, s.pos, own: s === player))
+        onSound?(.shot(w.kind, s.pos, own: s === player))
         noiseEvents.append((s.pos, s.team, 0))
         // A client only feels it: the host fires it and says where it goes.
         if role == .client { return }

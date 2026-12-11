@@ -127,6 +127,12 @@ enum Move {
     static let swimFloat: Float = 1.3
 
     static let stepHeight: Float = 0.46
+    /// Come down no faster than this, having walked off something and not jumped, is a step down (0.6 m).
+    static let stepDown: Float = 4.6
+    /// No faster than this, crouched or down the sights, feet make no sound.
+    static let quietSpeed: Float = 3.2
+    /// The shortest time (s) between one footfall heard and the next.
+    static let footGap: Float = 0.2
     /// A body stopped by something it only clips, by no more than this across (a corner, a sill, a pipe, a plinth, a
     /// tree's trunk, the jamb of a door it is a little off), glances off it as a round one would: it is pushed aside
     /// round the edge, as far as it was held back (at 45 degrees), and goes on with the speed it had. Half its width:
@@ -249,6 +255,7 @@ extension Game {
 
         let slices = Swift.max(1, Int((dt / Move.maxStep).rounded(.up)))
         let h = dt / Float(slices)
+        let from = s.pos.y, walking = s.onGround && s.motion.state == .ground
         for i in 0..<slices {
             moveSlice(s, cmd: cmd, dt: h, crouchPressed: i == 0 && crouchPressed, usePressed: i == 0 && usePressed,
                       grapplePressed: i == 0 && grapplePressed)
@@ -258,15 +265,14 @@ extension Game {
 
         // Footsteps
         let speed = length(float2(s.vel.x, s.vel.z))
-        if s.onGround && s.motion.state == .ground && speed > 3.2 && !replayingPrediction {
+        if !replayingPrediction { s.sinceFoot += dt }
+        if s.onGround && s.motion.state == .ground && speed > Move.quietSpeed && !replayingPrediction {
+            // Up onto something (a curb, a stair, a crate; not up a slope): the foot that takes them up is heard on it.
+            if walking && s.pos.y - from > 0.12 && s.pos.y > (world.terrain?.height(s.pos.x, s.pos.z) ?? 0) + 0.06 { footfall(s) }
             s.moveStepAccum += speed * dt
             if s.moveStepAccum > 2.3 {
                 s.moveStepAccum = 0
-                // The dead's footfalls are their own, made on every Mac from where they go (`ZombieNoise.swift`).
-                if s.zombie == nil {
-                    onSound?(.step(s.pos, own: s === player))
-                    onNetEvent?(.step(soldier: UInt8(s.id)))
-                }
+                footfall(s)
                 noiseEvents.append((s.pos, s.team, 2.2))
             }
         }
@@ -281,12 +287,22 @@ extension Game {
         if state == .ground || state == .zipline || state == .swim || state == .mantle { s.motion.airJumps = 0 }
         switch state {
         case .slide: moveSound(s, .slide)
-        case .mantle: moveSound(s, .mantle)
+        case .mantle:
+            // Up over something low is a step up, not a climb: feet coming down off one thing onto the next catch on it.
+            if s.motion.mantleTo.y - s.motion.mantleFrom.y > 0.6 { moveSound(s, .mantle) } else { footfall(s) }
         case .zipline: moveSound(s, .zip)
         case .swim: moveSound(s, .splash)
         case .ground where was == .air || was == .skydive:
             let fall = s.motion.landSpeed
-            if was == .skydive || fall > Move.hardLanding { moveSound(s, .hardLand) } else if fall > 2.5 { moveSound(s, .land) }
+            if was == .skydive || fall > Move.hardLanding {
+                moveSound(s, .hardLand)
+            } else if !s.motion.jumped && fall < Move.stepDown {
+                // Walked off something low: a step down onto whatever is there. (It used to be a jump's landing, a thud off
+                // anything higher than about 18 cm that the ground didn't catch them on.)
+                if length(float2(s.vel.x, s.vel.z)) > Move.quietSpeed { footfall(s) }
+            } else if fall > 2.5 {
+                moveSound(s, .land)
+            }
         default: break
         }
     }

@@ -1489,6 +1489,33 @@ final class GameView: MTKView, MTKViewDelegate {
         if !selfTesting { settings.save() }
     }
 
+    /// The weather the last match was played in, so chance makes the next one different.
+    private var lastWeather: Weather?
+
+    /// Puts the map, and the picture, under `weather` (nil: the map's own light).
+    private func applyWeather(_ weather: Weather?) {
+        game.map.setWeather(weather)
+        renderer.apply(environment: game.map.environment, area: game.map.playArea)
+    }
+
+    /// The weather for a match about to start, as the host picked it (`--weather` overrides it, for testing).
+    private func rollWeather(_ s: MatchSettings) {
+        var weather: Weather?
+        if let forced = Weather.forced {
+            weather = forced
+        } else {
+            switch s.weatherPick {
+            case .mapOwn: weather = nil
+            case .weather(let w): weather = w
+            case .random:
+                var rng = WeatherRandom(state: UInt64(truncatingIfNeeded: Int64(Date().timeIntervalSince1970 * 1000)))
+                weather = Weather.roll(avoiding: lastWeather, using: &rng)
+            }
+        }
+        if Weather.applies(to: game.map.id) { lastWeather = weather }
+        applyWeather(weather)
+    }
+
     /// Switches the whole game to another map.
     private func loadMap(_ id: MapID) {
         guard id != game.map.id else { return }
@@ -1579,6 +1606,7 @@ final class GameView: MTKView, MTKViewDelegate {
 
     private func beginPlaying(with settings: MatchSettings, skill: Float) {
         game.settings = settings
+        rollWeather(settings)
         gameMasterOutTime = 0
         if game.map.royale != nil {
             // The big maps are always a battle royale: the player and the bots chosen in the lobby, in squads of the
@@ -2239,6 +2267,12 @@ final class GameView: MTKView, MTKViewDelegate {
         } else {
             audio.setSmokeHiss(nil, dt: dt)
         }
+        // The weather: the rain all round (muffled under a roof), a storm's wind, and thunder after each flash.
+        let outdoors = screen == .playing || screen == .paused
+        let sky = game.map.environment
+        audio.setWeather(rain: outdoors ? sky.rain : 0, wind: outdoors && sky.lightning ? 1 : 0, sheltered: presenter.weather.sheltered, dt: dt)
+        if outdoors { presenter.weather.thunder.forEach { audio.thunder(distance: $0) } }
+        presenter.weather.thunder.removeAll()
         // A zombie night: the wind and crickets, the lodge's fire, the drone while a wave is on (`ZombieAudio.swift`).
         let zombieNight = (screen == .playing || screen == .paused) && game.zombieMode && game.royale?.zombies != nil
         audio.setZombieNight(on: zombieNight, fire: zombieNight ? game.zombieFirePosition : nil,
@@ -4916,6 +4950,7 @@ final class GameView: MTKView, MTKViewDelegate {
         updateTrouble = ""
         joinedAddress = nil
         c.onMapChange = { [weak self] id in self?.loadMap(id) }
+        c.onWeatherChange = { [weak self] w in self?.applyWeather(w) }
         c.onVoice = { [weak self] p in self?.voice.receive(p, now: CACurrentMediaTime()) }
         aimAssist.reset()
         c.start()
@@ -5017,6 +5052,7 @@ final class GameView: MTKView, MTKViewDelegate {
     private func startOnlineMatch(with s: MatchSettings, skill: Float) {
         guard let h = netHost else { return }
         game.settings = s
+        rollWeather(s)
         gameMasterOutTime = 0
         aimAssist.reset()
         h.hostName = playerName
@@ -5698,6 +5734,34 @@ final class GameView: MTKView, MTKViewDelegate {
         ry += 8
         ui.text("RULES", rightX, ry, size: 15, color: label)
         ry += 24
+        // The weather and time of day: the host's to pick, or to leave to chance (`Weather.swift`).
+        if Weather.applies(to: game.map.id) {
+            let all = WeatherPick.all
+            let pick = decides ? settings.weatherPick : WeatherPick(code: l?.weatherPick ?? WeatherPick.random.code)
+            let k = all.firstIndex(of: pick) ?? 0
+            let right = rightX + rightW
+            ui.text("WEATHER", rightX, ry + 8, size: 15, color: label)
+            ui.text(pick.title, decides ? right - 120 : right, ry + 8, size: 17, align: decides ? .center : .right)
+            if decides {
+                if button(ui, "<", x: right - 240, y: ry, w: 34, h: 34, size: 20) {
+                    settings.weatherPick = all[(k + all.count - 1) % all.count]
+                    saveSettings()
+                }
+                if button(ui, ">", x: right - 34, y: ry, w: 34, h: 34, size: 20) {
+                    settings.weatherPick = all[(k + 1) % all.count]
+                    saveSettings()
+                }
+            }
+            ry += 38
+            let line: String
+            switch pick {
+            case .weather(let w): line = w.blurb
+            case .mapOwn: line = "The light the map was made in"
+            case .random: line = game.map.weather.map { "Chosen when the match starts. Last: \($0.title.capitalized)" } ?? "Chosen when the match starts"
+            }
+            ui.text(line, rightX + 2, ry, size: 13, color: faint)
+            ry += 24
+        }
         func stepper(_ title: String, value: Int, shown: String? = nil, minus: String, plus: String, set: (Int) -> Void) {
             ui.text(title, rightX, ry + 8, size: 15, color: label)
             let right = rightX + rightW

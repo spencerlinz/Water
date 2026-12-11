@@ -6,6 +6,17 @@ setlinebuf(stdout)
 
 let arguments = CommandLine.arguments
 
+// `--weather <name>` (`Weather.key`: morning, midday, golden, night, overcast, rain, storm; or `own` for the map's own
+// light): every match is played in it, whatever the lobby says. For testing.
+if let i = arguments.firstIndex(of: "--weather"), i + 1 < arguments.count {
+    let name = arguments[i + 1]
+    if name == "own" {
+        Weather.forced = .some(nil)
+    } else if let w = Weather(key: name) {
+        Weather.forced = .some(w)
+    }
+}
+
 // Headless modes are used for automated checks: they need no window and exit when done.
 if arguments.contains("--sign-build") {
     // Run by build.sh on the build it has just made: signs it with this Mac's update key.
@@ -515,6 +526,13 @@ if arguments.contains("--frame-bench") {
 if let i = arguments.firstIndex(of: "--facade-shots"), i + 1 < arguments.count {
     FacadeShots.run(directory: arguments[i + 1])
     exit(0)
+}
+if let i = arguments.firstIndex(of: "--weather-shots"), i + 1 < arguments.count {
+    WeatherShots.run(directory: arguments[i + 1])
+    exit(0)
+}
+if arguments.contains("--weather-test") {
+    exit(WeatherShots.test() ? 0 : 1)
 }
 if let i = arguments.firstIndex(of: "--austin-shots"), i + 1 < arguments.count {
     FrameBench.shots(directory: arguments[i + 1])

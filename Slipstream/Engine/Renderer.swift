@@ -121,6 +121,11 @@ final class RenderFrame {
     /// Looking through a digital scope (`Sight.digitalScope`): the whole view is its screen (the HUD masks it to the
     /// eyepiece's round field), in place of `sightScreen`.
     var sightFullView = false
+    /// Lightning now (`Weather.swift`, `PresenterWeather`): xyz toward the strike, w how bright, 0 for none. For as
+    /// long as it flashes it is the sun: it lights the scene from there and casts its shadows.
+    var lightning = float4.zero
+    /// The lit street lights nearest the eye at night (`CITY_LAMPS` at most): where, how far each reaches, its colour.
+    var cityLamps: [(position: float3, radius: Float, color: float3)] = []
 
     func reset() {
         items.removeAll(keepingCapacity: true)
@@ -138,6 +143,8 @@ final class RenderFrame {
         smokes.removeAll(keepingCapacity: true)
         debris.removeAll(keepingCapacity: true)
         sightFullView = false
+        lightning = .zero
+        cityLamps.removeAll(keepingCapacity: true)
     }
 }
 
@@ -877,6 +884,13 @@ final class Renderer {
         ringIndex = (ringIndex + 1) % ring.count
         ringOffset = 0
 
+        // Lightning lights the scene from where it strikes, as the sun does, for as long as it flashes.
+        let sunAsSet = sunDirection
+        defer { sunDirection = sunAsSet }
+        let flash = Swift.max(f.lightning.w, 0)
+        let toward = float3(f.lightning.x, f.lightning.y, f.lightning.z)
+        if flash > 0, length(toward) > 0.01 { sunDirection = normalize(toward) }
+
         // Camera ---------------------------------------------------------------------
         let aspect = Float(hdr.width) / Float(hdr.height)
         let forward = viewForward(yaw: f.yaw, pitch: f.pitch)
@@ -922,10 +936,21 @@ final class Renderer {
         uniforms.vmShadow = vmShadow
         uniforms.cameraPos = f.eye
         uniforms.sunDir = sunDirection
-        uniforms.sunColor = environment.sunColor
-        uniforms.fogColor = environment.fogColor
+        uniforms.sunColor = environment.sunColor + float3(0.78, 0.84, 1.0) * (flash * 5)
+        uniforms.fogColor = environment.fogColor * (1 + flash * 1.6)
         uniforms.fogDensity = environment.fogDensity
-        uniforms.ambient = environment.ambient
+        uniforms.ambient = environment.ambient * (1 + flash * 1.6)
+        uniforms.weather = float4(environment.wet, environment.rain, environment.cityLights, flash)
+        if !f.cityLamps.isEmpty {
+            var pos = [float4](repeating: .zero, count: Int(CITY_LAMPS)), col = pos
+            for (k, l) in f.cityLamps.prefix(Int(CITY_LAMPS)).enumerated() {
+                pos[k] = float4(l.position, l.radius)
+                col[k] = float4(l.color, 0)
+            }
+            withUnsafeMutableBytes(of: &uniforms.lampPos) { $0.copyBytes(from: pos.withUnsafeBytes { Array($0) }) }
+            withUnsafeMutableBytes(of: &uniforms.lampColor) { $0.copyBytes(from: col.withUnsafeBytes { Array($0) }) }
+            uniforms.lampInfo = float4(Float(Swift.min(f.cityLamps.count, Int(CITY_LAMPS))), 0, 0, 0)
+        }
         uniforms.time = f.time
         uniforms.shadowParams = shadowParams
         uniforms.shadowDepthBias = shadowDepthBias

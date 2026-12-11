@@ -689,6 +689,8 @@ final class NetHost {
             l.matchId = matchId
             l.mapIndex = UInt8(MapID.allCases.firstIndex(of: game.map.id) ?? 0)
             l.randomMap = game.settings.randomMap
+            l.weather = game.map.weather?.rawValue ?? 0
+            l.weatherPick = game.settings.weather
             l.pointsToWin = UInt8(clamping: game.settings.pointsToWin)
             l.teamAllowance = UInt8(clamping: game.settings.teamAllowance)
             l.underdog = game.settings.underdogBonus
@@ -765,6 +767,8 @@ final class NetGameClient {
     var autopilot = false
     /// The host is on a different map: it must be loaded before play.
     var onMapChange: ((MapID) -> Void)?
+    /// The host's map is under other weather (nil: its own light).
+    var onWeatherChange: ((Weather?) -> Void)?
 
     private var lastHeard = CACurrentMediaTime()
     private var helloAccum: Float = 1
@@ -958,6 +962,9 @@ final class NetGameClient {
             if Int(l.mapIndex) < MapID.allCases.count, MapID.allCases[Int(l.mapIndex)] != game.map.id {
                 onMapChange?(MapID.allCases[Int(l.mapIndex)])
             }
+            // The host's weather, once on the host's map.
+            let weather = Weather(rawValue: l.weather)
+            if Weather.applies(to: game.map.id), weather != game.map.weather { onWeatherChange?(weather) }
             if state == .connecting { state = .lobby }
         case .snapshot:
             guard let s = SnapshotPacket(&r, previous: known) else { return }

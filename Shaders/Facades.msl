@@ -206,6 +206,16 @@ static float3 facadeReflection(float3 R, float rough, float seed, texture2d<floa
     return env;
 }
 
+// Whether a window is lit at night (`cl`, how much of the city's light is on): whole floors are, or nearly, and others
+// hardly at all, as an office tower or a block of flats is in the evening.
+static float facadeNightWindow(float k, float f, float bseed, float3 world, float cl) {
+    if (cl <= 0.0) return 0.0;
+    float building = floor(world.x / 61.0) * 3.7 + floor(world.z / 59.0) * 1.9 + bseed;
+    float floorOn = facadeHash(f * 3.71 + building * 1.3);
+    float chance = (0.06 + 0.8 * floorOn * floorOn * floorOn) * cl;
+    return step(1.0 - chance, facadeHash(k * 13.1 + f * 7.3 + building * 5.1));
+}
+
 // The room behind a window (interior mapping): a box `room` wide, `ceil` high and `depth` deep, the window's bottom
 // `sillH` above its floor and `offX` from its middle. `p` is the point on the glass in the window's frame (x right of
 // the room's middle, y up from the sill), `d` the view direction in that frame (z out of the wall).
@@ -381,6 +391,18 @@ static float4 facadeGlassShade(FacadeOut in, constant FrameUniforms &frame, cons
             cover = 0.55;
         }
     }
+    // At night some of the rooms behind are lit: their light in the glass, and through what hangs there.
+    float cl = frame.weather.z;
+    if (cl > 0.0 && outside) {
+        float on = step(0.86 - 0.4 * cl, facadeHash(seed * 2.7 + floor(in.world.y / 3.2) * 1.3));
+        float3 lamp = mix(float3(1.0, 0.7, 0.42), float3(0.82, 0.9, 1.0), step(0.7, facadeHash(seed * 5.9)));
+        inLight += lamp * on * cl * 0.9;
+        if (cover <= 0.0) {
+            cloth = lamp * 0.5 * (0.6 + 0.4 * (1.0 - in.uv.y));
+            cover = 0.7 * on * cl;
+            inLight = float3(1.0);
+        }
+    }
     if (cover > 0.0) {
         // Behind the glass: seen through what the glass reflects.
         color += cloth * inLight * (outside ? 1.0 : 0.8) * cover * (1.0 - alpha);
@@ -528,19 +550,33 @@ void facadeSurface(float3 world, float3 Ng, float2 uv, float2 facade, uint fac, 
         inside = glassTint * 0.06 * frame.ambient;
     } else if (near) {
         // The room behind, as dim as rooms are from outside by day; a few with their lights on.
+        // At night (and on a dark day, `frame.weather.z`) more of them, and they give their own light: warm lamps in
+        // most, an office's cold white in some.
+        float cl = frame.weather.z;
         float light = glassy ? step(0.82, facadeHash(cellSeed * 1.9)) : step(0.9, facadeHash(cellSeed * 2.9));
-        inside = facadeRoom(p, Vt, sp * 0.95, fh - 0.35, 4.0 + 5.0 * h, sill, cellSeed, light) * ambient * (glassy ? 0.4 * glassTint * 1.6 : 0.32);
+        light = max(light, facadeNightWindow(k, f, bseed, world, cl));
+        float3 room = facadeRoom(p, Vt, sp * 0.95, fh - 0.35, 4.0 + 5.0 * h, sill, cellSeed, light);
+        float3 lamp = mix(float3(1.0, 0.7, 0.42), float3(0.82, 0.9, 1.0), step(glassy ? 0.35 : 0.75, facadeHash(cellSeed * 5.3)));
+        float3 glow = lamp * light * cl * (glassy ? 0.3 : 0.38) * (0.45 + 0.55 * facadeHash(cellSeed * 8.1));
+        inside = room * ambient * (glassy ? 0.4 * glassTint * 1.6 : 0.32) + room * glow;
         // Blinds part way down, or curtains drawn to the sides.
         float look = facadeHash(cellSeed * 4.1);
         float qx = p.x / ww + 0.5, qy = p.y / wh;
         if (look < 0.28 && 1.0 - qy < 0.15 + 0.6 * facadeHash(cellSeed * 6.3)) {
-            inside = float3(0.72, 0.69, 0.62) * ambient * 0.7 * (0.85 + 0.15 * step(0.5, fract(qy * 30.0)));
+            inside = float3(0.72, 0.69, 0.62) * (ambient * 0.7 + glow * 1.6) * (0.85 + 0.15 * step(0.5, fract(qy * 30.0)));
         } else if (!glassy && look < 0.45 && (qx < 0.25 || qx > 0.75)) {
             float3 cloth = mix(float3(0.62, 0.54, 0.40), float3(0.40, 0.12, 0.10), step(0.5, h)) * mix(1.0, 0.55, step(0.75, h));
-            inside = cloth * ambient * 0.6 * (0.75 + 0.25 * sin(qx * 60.0));
+            inside = cloth * (ambient * 0.6 + glow * 1.4) * (0.75 + 0.25 * sin(qx * 60.0));
         }
     } else {
         inside = glassTint * (0.25 + 0.2 * h) * frame.ambient * (glassy ? 0.5 : 0.35);
+        // From afar at night: a scatter of lit windows.
+        float cl = frame.weather.z;
+        if (cl > 0.0) {
+            float on = facadeNightWindow(k, f, bseed, world, cl);
+            float3 lamp = mix(float3(1.0, 0.7, 0.42), float3(0.82, 0.9, 1.0), step(glassy ? 0.35 : 0.75, facadeHash(cellSeed * 5.3)));
+            inside += lamp * on * cl * (0.35 + 0.65 * facadeHash(cellSeed * 8.1)) * 0.42;
+        }
     }
     emit = inside * (1.0 - F);
     // Below the skyline the glass shows the buildings across the street, not the sky city_fs reflects.

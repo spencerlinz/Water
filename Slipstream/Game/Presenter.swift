@@ -2123,6 +2123,9 @@ final class Presenter {
 
     // MARK: frame
 
+    /// What the weather draws besides its light: rain, lightning, the street lights at night.
+    let weather = WeatherFX()
+
     func buildFrame(_ f: RenderFrame, dt: Float, cameraSoldierOverride: Soldier? = nil) {
         f.reset()
         f.time = game.time
@@ -2463,6 +2466,12 @@ final class Presenter {
             f.showcases.append(ShowcaseRequest(id: s.id, items: worn.items, skins: worn.skins))
         }
         f.exposure = game.map.environment.exposure
+        // The weather: rain, lightning and, at night, the street lights near the eye (`WeatherFX`).
+        let bent = game.streetLights.bent
+        weather.build(into: f, environment: game.map.environment, world: game.world, city: game.map.city, eye: f.eye, dt: dt) { k in
+            guard let b = bent[Int32(k)] else { return true }
+            return !b.out && b.flicker <= 0 && b.tilt < 0.1
+        }
 
         addZombieLights(f)
         // Soldiers --------------------------------------------------------------------------

@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 82
+    static let version: UInt8 = 83
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -332,6 +332,10 @@ struct LobbyPacket: Equatable {
     var loading = false
     var nextTitle = ""
     var nextDetail = ""
+    /// The weather the map is under now (`Weather`'s number, 0 for the map's own light), and what the host picked
+    /// (`WeatherPick.code`).
+    var weather: UInt8 = 0
+    var weatherPick: UInt8 = WeatherPick.random.code
     var players: [Player] = []
 
     /// People on each team, optionally leaving one of them out.
@@ -363,6 +367,8 @@ struct LobbyPacket: Equatable {
         w.bool(loading)
         w.string(nextTitle)
         w.string(nextDetail)
+        w.u8(weather)
+        w.u8(weatherPick)
         w.u8(UInt8(players.count))
         for p in players {
             w.string(p.name)
@@ -397,6 +403,8 @@ struct LobbyPacket: Equatable {
         loading = r.bool()
         nextTitle = r.string()
         nextDetail = r.string()
+        weather = r.u8()
+        weatherPick = r.u8()
         let n = Int(r.u8())
         for _ in 0..<n {
             let name = r.string(), id = r.string(), host = r.bool(), nomination = r.u8(), level = r.u16(), squad = r.u8(), input = Swift.min(r.u8(), 1)

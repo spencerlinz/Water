@@ -216,17 +216,12 @@ extension Presenter {
                                         baked: baked, tint: float4(0.5, 0.52, 0.55, 1) * tint))
             }
             if t > 0.3 && t < 0.62 {
-                let tip = hinge.transformPoint(float3(0, 0, -length))
-                let mid = hinge.transformPoint(float3(0, 0, -length * 0.6))
-                addFlash(to: &f.particles, at: tip, size: 0.55 * Mech.size, right: right, up: up, color: float4(9, 6, 3, 0))
-                addFlash(to: &f.particles, at: mid, size: 0.35 * Mech.size, right: right, up: up, color: float4(6, 4, 2, 0))
+                addSwordStreak(f, m, hinge: hinge, right: right, up: up)
             }
         }
         // The cannon's flash while it fires, on and off fifteen times a second.
         if m.cannonFlash(time: game.time) {
-            let tip = m.gunMuzzle(p)
-            addFlash(to: &f.particles, at: tip, size: 0.45 * Mech.size, right: right, up: up)
-            f.lights.append(DynamicLight(position: tip, radius: 20, color: float3(9, 6, 3)))
+            addCannonFlashStandard(f, m, p, right: right, up: up)
         }
         // Falling from the sky: burning underneath it.
         if !m.landed {
@@ -235,7 +230,7 @@ extension Presenter {
             f.lights.append(DynamicLight(position: under, radius: 25, color: float3(12, 7, 3)))
         }
         // Dashing: its thrusters.
-        if m.speed > Mech.runSpeed + 2 {
+        if m.speed > Mech.runSpeed + 2, !addJetsStandard(f, m, p, right: right, up: up) {
             let back = p.torso.transformPoint(float3(0, 1.0, 1.0) * Mech.size)
             addFlash(to: &f.particles, at: back, size: 0.9 * Mech.size, right: right, up: up, color: float4(3, 5, 9, 0))
         }

@@ -23,7 +23,7 @@ struct TrailerCut {
 
 /// Words on the screen, in the game's own type: slammed in over the picture, on black, or the end card.
 struct TitleCard {
-    enum Style { case slam, black, end }
+    enum Style { case slam, black, end, tag }
     var text: String
     var sub = ""
     var style = Style.slam
@@ -38,6 +38,10 @@ struct TitleCard {
     }
     static func black(_ text: String, sub: String = "", from: Float = 0, to: Float? = nil) -> TitleCard {
         TitleCard(text: text, sub: sub, style: .black, from: from, to: to)
+    }
+    /// Small, low on the left: where or when it is.
+    static func tag(_ text: String, sub: String = "", from: Float = 0, to: Float? = nil) -> TitleCard {
+        TitleCard(text: text, sub: sub, style: .tag, from: from, to: to)
     }
     static func end(_ text: String, sub: String = "", from: Float = 0) -> TitleCard {
         TitleCard(text: text, sub: sub, style: .end, from: from, to: nil)
@@ -56,8 +60,8 @@ enum TrailerTitles {
 
     /// From black at the start, and to black at the very end.
     static func fades(_ ui: UIBatch, music: Double) {
-        let inA = 1 - saturate(Float((music - TrailerEdit.musicStart) / TrailerEdit.fadeIn))
-        let outA = saturate(Float((music - (TrailerEdit.musicEnd - TrailerEdit.fadeOut)) / TrailerEdit.fadeOut))
+        let inA = 1 - saturate(Float((music - Trailer.program.start) / TrailerEdit.fadeIn))
+        let outA = saturate(Float((music - (Trailer.program.end - TrailerEdit.fadeOut)) / TrailerEdit.fadeOut))
         let a = Swift.max(inA * inA, outA)
         if a > 0.001 { ui.rect(0, 0, Trailer.ui.x, Trailer.ui.y, float4(0, 0, 0, a)) }
     }
@@ -73,6 +77,11 @@ enum TrailerTitles {
             slam(ui, card, k: k, left: left, size: 104, y: H * 0.5 - 62)
         case .slam:
             slam(ui, card, k: k, left: left, size: 112, y: H * card.height - 68)
+        case .tag:
+            let a = saturate(k / 0.2) * saturate(left / 0.06), y = H - barHeight - 96
+            ui.rect(40, y, 5, 64 * saturate(k / 0.15), float4(gold.x, gold.y, gold.z, a))
+            ui.text(card.text, 58, y - 2, size: 40, color: float4(1, 1, 1, a))
+            ui.text(card.sub, 58, y + 42, size: 19, color: float4(1, 1, 1, a * 0.8))
         case .end:
             // The picture darkens behind it, then goes.
             let dark = saturate(k / 0.5) * 0.55 + saturate((k - 1.6) / 1.4) * 0.45

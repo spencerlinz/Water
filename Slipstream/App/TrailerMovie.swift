@@ -11,6 +11,8 @@ final class TrailerMovie {
     private let adaptor: AVAssetWriterInputPixelBufferAdaptor
     private let fps: Int32
     private(set) var frames = 0
+    /// Done to the next frame's picture before it goes in.
+    var patch: ((CVPixelBuffer) -> Void)?
 
     init?(url: URL, width: Int, height: Int, fps: Int) {
         try? FileManager.default.removeItem(at: url)
@@ -57,6 +59,7 @@ final class TrailerMovie {
         if let base = CVPixelBufferGetBaseAddress(buffer) {
             tex.getBytes(base, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), from: MTLRegionMake2D(0, 0, tex.width, tex.height), mipmapLevel: 0)
         }
+        patch?(buffer)
         CVPixelBufferUnlockBaseAddress(buffer, [])
         CVBufferSetAttachment(buffer, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
         CVBufferSetAttachment(buffer, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
@@ -122,5 +125,51 @@ final class TrailerMovie {
         done.wait()
         if writer.status != .completed { print("trailer: mux failed: \(writer.error?.localizedDescription ?? "?")") }
         return writer.status == .completed
+    }
+}
+
+/// A film made before, read back a frame at a time.
+final class MovieFrames {
+    private let reader: AVAssetReader
+    private let output: AVAssetReaderTrackOutput
+    private var last: CVPixelBuffer?
+
+    init?(url: URL) {
+        let asset = AVURLAsset(url: url)
+        guard let track = asset.tracks(withMediaType: .video).first, let r = try? AVAssetReader(asset: asset) else { return nil }
+        reader = r
+        output = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        reader.add(output)
+        guard reader.startReading() else { return nil }
+    }
+
+    /// The next frame, or the last one over again when there are no more.
+    func next() -> CVPixelBuffer? {
+        if let s = output.copyNextSampleBuffer(), let b = CMSampleBufferGetImageBuffer(s) { last = b }
+        return last
+    }
+
+    /// Lays `a` over `b` from the left to `edge` of the way across, with a bright line where it ends.
+    static func lay(_ a: CVPixelBuffer, over b: CVPixelBuffer, to edge: Float) {
+        CVPixelBufferLockBaseAddress(a, .readOnly)
+        CVPixelBufferLockBaseAddress(b, [])
+        defer {
+            CVPixelBufferUnlockBaseAddress(b, [])
+            CVPixelBufferUnlockBaseAddress(a, .readOnly)
+        }
+        guard let pa = CVPixelBufferGetBaseAddress(a), let pb = CVPixelBufferGetBaseAddress(b) else { return }
+        let w = Swift.min(CVPixelBufferGetWidth(a), CVPixelBufferGetWidth(b)), h = Swift.min(CVPixelBufferGetHeight(a), CVPixelBufferGetHeight(b))
+        let ra = CVPixelBufferGetBytesPerRow(a), rb = CVPixelBufferGetBytesPerRow(b)
+        let x = Swift.min(Swift.max(Int(edge * Float(w)), 0), w)
+        for y in 0..<h {
+            memcpy(pb + y * rb, pa + y * ra, x * 4)
+            guard x > 0, x < w else { continue }
+            let row = (pb + y * rb).assumingMemoryBound(to: UInt8.self)
+            for k in Swift.max(0, x - 3)..<Swift.min(w, x + 3) {
+                row[k * 4] = 235
+                row[k * 4 + 1] = 245
+                row[k * 4 + 2] = 255
+            }
+        }
     }
 }

@@ -23,19 +23,23 @@ enum Trailer {
     /// `TRAILER_DEBUG=1`: where the first of the cast is, frame by frame, to set shots up by.
     static let debug = ProcessInfo.processInfo.environment["TRAILER_DEBUG"] != nil
 
+    /// What is being made: the trailer, or another film made the same way (`KillstreakFilm`).
+    static var program = TrailerProgram.trailer
+
     static func run(directory: String, stills: Bool) {
+        let program = Trailer.program
         let fps = RoyaleSim.arg("--fps").flatMap(Int.init) ?? 60
         let only = RoyaleSim.arg("--only").map { Set($0.split(separator: ",").map(String.init)) }
         let out = URL(fileURLWithPath: directory)
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        guard let stage = TrailerStage() else {
+        guard let stage = TrailerStage(program.map) else {
             print("trailer: no Metal device")
             return
         }
-        let scenes = Dictionary(uniqueKeysWithValues: TrailerScenes.all.map { ($0.name, $0) })
-        let edit = TrailerEdit.cuts
+        let scenes = Dictionary(uniqueKeysWithValues: program.scenes.map { ($0.name, $0) })
+        let edit = program.cuts
         for c in edit where scenes[c.scene] == nil { print("trailer: no scene called \(c.scene)") }
-        let start = TrailerEdit.musicStart, end = TrailerEdit.musicEnd
+        let start = program.start, end = program.end
         func frameAt(_ music: Double) -> Int { Int(((music - start) * Double(fps)).rounded()) }
         let total = frameAt(end)
         print(String(format: "trailer: %d cuts, %.1f s of the music from %.2f s, %d frames at %d fps%@", edit.count, end - start, start, total, fps,
@@ -51,6 +55,9 @@ enum Trailer {
         let samplesPerFrame = Int((AudioSystem.sampleRate / Double(fps)).rounded())
         let began = CACurrentMediaTime()
         var rendered = 0
+        if !stills, edit.contains(where: { c in scenes[c.scene]?.wipe != nil && (only == nil || only!.contains(c.scene)) }) {
+            program.before?(stage, out, fps)
+        }
 
         for (ci, cut) in edit.enumerated() {
             guard let scene = scenes[cut.scene] else { continue }
@@ -76,12 +83,12 @@ enum Trailer {
             for k in 0..<frames {
                 clock[k + 1] = clock[k] + scene.speed(Float(k) / Float(frames)) / Float(fps)
             }
-            let hits = TrailerMusic.hits.filter { $0.time >= cut.at && $0.time < cut.at + Double(length) && $0.strength >= 0.9 }
-                .map { Float($0.time - cut.at) }
+            let hits = TrailerMusic.hits.filter { $0.strength >= 0.9 }.compactMap { program.filmTime(ofMusic: $0.time) }
+                .filter { $0 >= cut.at && $0 < cut.at + Double(length) }.map { Float($0 - cut.at) }
             stage.shot = ShotInfo(name: scene.name, length: length, clock: clock, fps: Float(fps), hits: hits)
             stage.take = cut.take
             let t0 = CACurrentMediaTime()
-            stage.clear()
+            stage.clear(keepingEffects: scene.carriesOn)
             scene.setup(stage)
             // Played ahead of the first frame, silently.
             stage.game.onSound = nil
@@ -100,6 +107,8 @@ enum Trailer {
                 if let e = Trailer.heard(e, hud: hud) { audio.handle(e) }
             }
             let stillAt = Swift.min(frames - 1, Int(Float(frames) * scene.still))
+            // Over part of the picture, frames filmed before (`TrailerProgram.before`).
+            let under = stills ? nil : scene.wipe.flatMap { MovieFrames(url: out.appendingPathComponent("before_\($0.before).mov")) }
             var gameT: Float = 0
             for k in 0..<frames {
                 stage.now = Double(f0 + k) / Double(fps)
@@ -110,7 +119,9 @@ enum Trailer {
                 if capture {
                     stage.draw(scene, cut: cut, time: time, frameDt: fdt, firstOfShot: k == 0 || stills)
                     if let movie {
+                        if let under, let wipe = scene.wipe { movie.patch = under.next().map { b in { p in MovieFrames.lay(b, over: p, to: wipe.edge(time)) } } }
                         movie.append(stage.renderer, frame: f0 + k)
+                        movie.patch = nil
                     } else {
                         let name = String(format: "%02d_%@.jpg", ci + 1, cut.scene)
                         stage.renderer.savePNG(to: out.appendingPathComponent(name).path)
@@ -177,7 +188,7 @@ enum Trailer {
         let out = URL(fileURLWithPath: directory)
         let video = out.appendingPathComponent("video.mov")
         let mixed = out.appendingPathComponent("mix.wav")
-        let final = out.appendingPathComponent("slipstream_trailer.mp4")
+        let final = out.appendingPathComponent("\(program.file).mp4")
         guard TrailerSound.mix(sfx: out.appendingPathComponent("sfx.wav"), cues: out.appendingPathComponent("cues.txt"), to: mixed) else {
             print("trailer: couldn't mix the sound")
             return
@@ -285,6 +296,40 @@ struct TrailerScene {
     var still: Float = 0.5
     /// Letterboxed, as a cinematic shot is; the gameplay shots with the HUD are full frame.
     var letterbox = true
+    /// What was smoking, burning and falling in the shot before goes on in this one.
+    var carriesOn = false
+    /// Left of `edge` (a share of the picture's width), the same view as it was before: frames filmed at the start into
+    /// `before_<before>.mov`.
+    var wipe: (before: String, edge: (ShotTime) -> Float)?
+}
+
+/// A film made by the trailer's means: the map it is on, its cuts and scenes, and the music under it.
+struct TrailerProgram {
+    /// The finished film's name, without its extension.
+    var file: String
+    var map: MapID
+    /// When it starts and ends, on the clock its cuts are on.
+    var start: Double, end: Double
+    var cuts: [TrailerCut]
+    var scenes: [TrailerScene]
+    /// The music: stretches of the recording (from, for how long), each at its time on the cuts' clock.
+    var music: [(at: Double, from: Double, length: Double)]
+    /// Deep hits under the titles and the end card: when, and how hard.
+    var booms: [(Double, Float)]
+    /// Drawn over every picture: the frame's cut, and where in it.
+    var overlay: ((UIBatch, TrailerStage, TrailerScene, TrailerCut, ShotTime) -> Void)?
+    /// Filmed before the first cut, while the city is whole.
+    var before: ((TrailerStage, URL, Int) -> Void)?
+
+    /// When something in the recording is heard in the film, if it is.
+    func filmTime(ofMusic t: Double) -> Double? {
+        music.first { t >= $0.from && t < $0.from + $0.length }.map { $0.at + t - $0.from }
+    }
+
+    static let trailer = TrailerProgram(file: "slipstream_trailer", map: .austin, start: TrailerEdit.musicStart, end: TrailerEdit.musicEnd,
+                                        cuts: TrailerEdit.cuts, scenes: TrailerScenes.all,
+                                        music: [(TrailerEdit.musicStart, TrailerEdit.musicStart, TrailerEdit.musicEnd - TrailerEdit.musicStart)],
+                                        booms: TrailerEdit.booms)
 }
 
 /// Everything the scenes play with: one royale on Big Austin, kept for the whole trailer, its people put where each
@@ -301,6 +346,8 @@ final class TrailerStage {
     /// The menu's row the pointer is on (its shop code), and a click on it this frame.
     var buyPointing: Int?
     var buyClick = false
+    /// Or the part of the menu it is on, by its name there.
+    var buyArea: String?
     var shot = ShotInfo()
     /// Each soldier's input for this step, by id: those not in it are left to themselves.
     var commands: [Int: UserCmd] = [:]
@@ -328,10 +375,10 @@ final class TrailerStage {
     var r: RoyaleState { game.royale! }
     var me: Soldier { game.player! }
 
-    init?() {
+    init?(_ id: MapID = .austin) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return nil }
         self.renderer = renderer
-        map = GameMap(id: .austin)
+        map = GameMap(id: id)
         let items = MapBuilder.buildGeometry(map: map, renderer: renderer)
         // What bullets meet is made in the background; destruction needs it.
         let waited = Date()
@@ -347,14 +394,16 @@ final class TrailerStage {
         buyCenter = BuyCenter(game: game, hud: hud, presenter: presenter, renderer: renderer)
         game.directedCommand = { [unowned self] s in self.commands[s.id] }
         // The car and the wall the destruction shots use, picked before any shot has touched the city.
-        _ = carPlan()
-        _ = wallPlan()
+        if id == .austin {
+            _ = carPlan()
+            _ = wallPlan()
+        }
     }
 
     // MARK: setting the stage
 
     /// Before every shot: nobody on the map, nothing flying or burning, the ring out of the way, the ship gone.
-    func clear() {
+    func clear(keepingEffects: Bool = false) {
         simRandom.state = 11 &+ UInt64(shot.name.utf8.reduce(0) { $0 &* 31 &+ Int($1) } & 0xffff)
         commands.removeAll()
         boostBlasts = true
@@ -366,7 +415,7 @@ final class TrailerStage {
         flash = 0
         game.mechs.removeAll()
         game.projectiles.removeAll()
-        game.effects.clear()
+        if !keepingEffects { game.effects.clear() }
         game.thrownGrenades.removeAll()
         game.killFeed.removeAll()
         game.moneyToasts.removeAll()
@@ -379,9 +428,22 @@ final class TrailerStage {
         r.pace = 1
         r.stage = 0
         r.shrinking = false
-        r.stageT = r.stages[0].wait - 92
-        r.radius = 8000
-        r.nextRadius = 8000
+        if let first = r.stages.first {
+            r.stageT = first.wait - 92
+            r.radius = 8000
+            r.nextRadius = 8000
+        }
+        if let k = r.killstreak {
+            k.opening = 0
+            k.back.removeAll()
+            k.regrouping.removeAll()
+            k.winner = nil
+            r.phase = .live
+            r.winnerSquad = nil
+            game.matchOver = false
+            game.phase = .live
+            game.banner = ""
+        }
         presenter.ringGlow = 1
         for s in game.soldiers { offstage(s) }
         presenter.directedCamera = nil
@@ -389,9 +451,13 @@ final class TrailerStage {
         hud.showScoreboard = false
         buyPointing = nil
         buyClick = false
+        buyArea = nil
         buyCenter.sync(open: false, dt: 0)
         buyCenter.mouse = float2(-1, -1)
         presenter.showcases = []
+        presenter.modelShowcases = []
+        presenter.mechShowcases = []
+        presenter.suitShowcases = []
     }
 
     /// Out of the picture: aboard a ship nobody sees, far off, where nothing finds them.
@@ -460,9 +526,9 @@ final class TrailerStage {
 
     /// A mech standing at `p` (or falling to it), facing `yaw`, everything bought.
     @discardableResult
-    func mech(at p: float3, yaw: Float, squad: Int, owner: Int, features: Mech.Features = .all, dropping: Bool = false) -> Mech {
+    func mech(at p: float3, yaw: Float, squad: Int, owner: Int, features: Mech.Features = .all, dropping: Bool = false, kind: Mech.Kind = .standard) -> Mech {
         game.mechSerial += 1
-        let m = Mech(id: game.mechSerial, owner: owner, squad: squad, at: p, yaw: yaw)
+        let m = Mech(id: game.mechSerial, owner: owner, squad: squad, at: p, yaw: yaw, kind: kind)
         m.features = features
         m.health = m.maxHealth
         m.pos.y = game.mechGround(float3(p.x, ground(p) + 1, p.z))
@@ -499,7 +565,7 @@ final class TrailerStage {
     /// One step of the game. Whatever flying went off in it goes off bigger, and shakes the camera by how near it was.
     func step(_ dt: Float) {
         let before = game.projectiles
-        r.stageT = r.stages[0].wait - 92
+        if let first = r.stages.first { r.stageT = first.wait - 92 }
         r.shrinking = false
         game.update(dt: dt, playerCmd: nil)
         // Sounds the game doesn't make: rockets leaving, thrusters firing.
@@ -571,10 +637,13 @@ final class TrailerStage {
         }
         if hud.showBuy {
             buyCenter.sync(open: true, dt: 1 / shot.fps)
-            if let code = buyPointing, let r = buyCenter.rects["supply \(code)"] { buyCenter.mouse = float2(r.x + r.z * 0.6, r.y + r.w * 0.55) }
+            if let area = buyArea ?? buyPointing.map({ "supply \($0)" }), let r = buyCenter.rects[area] { buyCenter.mouse = float2(r.x + r.z * 0.6, r.y + r.w * 0.55) }
             buyCenter.clicked = buyClick
             buyClick = false
             presenter.showcases = buyCenter.showcases()
+            presenter.modelShowcases = buyCenter.modelShowcases()
+            presenter.mechShowcases = buyCenter.mechShowcases()
+            presenter.suitShowcases = buyCenter.suitShowcases()
         }
         presenter.buildFrame(frame, dt: frameDt)
         if scene.camera == nil && flash > 0 { frame.flash = float4(1, 0.97, 0.92, Swift.min(1, flash)) }
@@ -583,6 +652,7 @@ final class TrailerStage {
         if scene.hud { hud.draw(ui, dt: frameDt, cameraYaw: frame.yaw) }
         if hud.showBuy { buyCenter.draw(ui) }
         if scene.letterbox { TrailerTitles.letterbox(ui) }
+        Trailer.program.overlay?(ui, self, scene, cut, time)
         TrailerTitles.draw(ui, cut: cut, tau: time.tau, length: time.length)
         TrailerTitles.fades(ui, music: cut.at + Double(time.tau))
         renderWaitingForStream(settle: firstOfShot)
@@ -598,7 +668,7 @@ final class TrailerStage {
         }
     }
 
-    private func renderWaitingForStream(settle: Bool) {
+    func renderWaitingForStream(settle: Bool) {
         // On a cut the city round the new camera has to come in: a few seconds at most. Mid-shot, whatever the
         // camera has moved on to, before the frame is kept.
         let limit = settle ? 900 : 120

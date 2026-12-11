@@ -8,9 +8,25 @@ enum TrailerSound {
 
     /// Writes the mix as a 48 kHz stereo WAV. `sfx` is the game's sound, at the game's own rate, from the first frame.
     static func mix(sfx: URL, cues: URL, to out: URL) -> Bool {
-        let start = TrailerEdit.musicStart, end = TrailerEdit.musicEnd
+        let program = Trailer.program
+        let start = program.start, end = program.end
         let n = Int(((end - start) * rate).rounded())
-        guard var (l, r) = music(from: start, frames: n) else { return false }
+        var l = [Float](repeating: 0, count: n), r = [Float](repeating: 0, count: n)
+        for (i, piece) in program.music.enumerated() {
+            // Each stretch of it comes in as the one before goes, over a few hundredths of a second.
+            let over = i == 0 ? 0 : 0.03
+            let tail = i + 1 < program.music.count ? 0.03 : 0
+            let first = Int(((piece.at - start - over) * rate).rounded()), count = Int(((piece.length + over + tail) * rate).rounded())
+            guard let (pl, pr) = music(from: piece.from - over, frames: count) else { return false }
+            let fi = Int(over * 2 * rate), fo = Int(tail * 2 * rate)
+            for k in 0..<count where first + k >= 0 && first + k < n {
+                var g: Float = 1
+                if k < fi { g *= sin(Float(k) / Float(fi) * .pi / 2) }
+                if count - k <= fo { g *= sin(Float(count - k) / Float(fo) * .pi / 2) }
+                l[first + k] += pl[k] * g
+                r[first + k] += pr[k] * g
+            }
+        }
         // In from nothing, out to nothing.
         let fadeIn = Int(TrailerEdit.musicFadeIn * rate), fadeOut = Int(0.35 * rate)
         for i in 0..<Swift.min(fadeIn, n) {
@@ -43,7 +59,7 @@ enum TrailerSound {
             print("trailer: no game sound at \(sfx.path): music alone")
         }
         // A boom on each title card and the end.
-        for (t, level) in TrailerEdit.booms {
+        for (t, level) in program.booms {
             let at = Int(((t - start) * rate).rounded())
             boom(into: &l, &r, at: at, level: level)
         }

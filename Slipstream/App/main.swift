@@ -54,6 +54,22 @@ if let i = arguments.firstIndex(of: "--trailer"), i + 1 < arguments.count {
     Trailer.run(directory: arguments[i + 1], stills: false)
     exit(0)
 }
+for (flag, stills) in [("--killstreak-film", false), ("--killstreak-film-stills", true)] {
+    if let i = arguments.firstIndex(of: flag), i + 1 < arguments.count {
+        Trailer.program = KillstreakFilm.program
+        Trailer.run(directory: arguments[i + 1], stills: stills)
+        exit(0)
+    }
+}
+if let i = arguments.firstIndex(of: "--killstreak-film-mux"), i + 1 < arguments.count {
+    Trailer.program = KillstreakFilm.program
+    Trailer.mux(directory: arguments[i + 1])
+    exit(0)
+}
+if let i = arguments.firstIndex(of: "--killstreak-match"), i + 1 < arguments.count {
+    KillstreakFilm.match(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--trailer-stills"), i + 1 < arguments.count {
     Trailer.run(directory: arguments[i + 1], stills: true)
     exit(0)

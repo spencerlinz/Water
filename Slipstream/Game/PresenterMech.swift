@@ -342,11 +342,13 @@ extension Presenter {
         }
         for i in 0..<2 {
             let muzzle = m.fistMuzzle(p, i)
+            // (Bigger with each mark of the cannons.)
+            let big = 1 + 0.15 * Float(Swift.max(m.mark(.cannon) - 1, 0))
             // A shot: a hard blue-white flash at the fist, lighting what is round it.
             if m.fistKick[i] > 0.6 {
                 let a = (m.fistKick[i] - 0.6) / 0.4
-                addFlash(to: &f.particles, at: muzzle, size: 0.55 * k * a, right: right, up: up, color: float4(4, 7, 14, 0))
-                addFlash(to: &f.particles, at: muzzle, size: 0.25 * k * a, right: right, up: up, color: float4(9, 10, 12, 0))
+                addFlash(to: &f.particles, at: muzzle, size: 0.55 * k * a * big, right: right, up: up, color: float4(4, 7, 14, 0))
+                addFlash(to: &f.particles, at: muzzle, size: 0.25 * k * a * big, right: right, up: up, color: float4(9, 10, 12, 0))
                 f.lights.append(DynamicLight(position: muzzle, radius: 22, color: float3(4, 8, 18) * a))
             }
             // The heat: the emitters glow brighter as they heat, and flicker hot while venting.
@@ -369,8 +371,8 @@ extension Presenter {
             addFlash(to: &f.particles, at: under, size: 2.2 * k, right: right, up: up, color: float4(9, 5, 2, 0))
             f.lights.append(DynamicLight(position: under, radius: 25, color: float3(12, 7, 3)))
         }
-        // Dashing: its two thruster nozzles.
-        if m.speed > m.spec.runSpeed + 2 {
+        // Dashing: its two thruster nozzles; or, with thrusters bought, every one they have (`MarkLooksAnvil.swift`).
+        if m.speed > m.spec.runSpeed + 2, !anvilJets(f, m, p, right: right, up: up) {
             for s: Float in [-1, 1] {
                 let nozzle = p.torso.transformPoint(float3(s * 0.36, 0.78, 1.2) * k)
                 addFlash(to: &f.particles, at: nozzle, size: 0.7 * k, right: right, up: up, color: float4(3, 5, 9, 0))

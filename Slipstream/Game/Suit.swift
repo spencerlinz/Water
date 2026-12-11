@@ -104,7 +104,7 @@ enum Suit {
     static let shieldBars = 4
     static let shieldDelay: Float = 10
     static let shieldRefill: Float = 25
-    static let shieldBatteryCost: Float = 0.12
+    static let shieldBatteryCost: Float = 0.012
     static let rocketSpeed: Float = 70
     /// How fast a rocket turns onto the mech it drifts toward, in radians a second: gently (a launcher's lock turns at
     /// 2.4), and how far off the crosshair a mech may be to be the one.
@@ -117,13 +117,13 @@ enum Suit {
     static let rocketVsSoldier: Float = 40
     static let rocketName = "ROCKET PISTOL"
 
-    // The battery, 1 full: what each thing takes of it. A full one sprints for a minute and a half, or makes forty
-    // jumps, or fires about six hundred and sixty rounds, or fifty rockets.
-    static let sprintDrain: Float = 1 / 90
-    static let jumpDrain: Float = 0.025
-    static let airJumpDrain: Float = 0.04
-    static let uziDrain: Float = 0.0015
-    static let rocketDrain: Float = 0.02
+    // The battery, 1 full: what each thing takes of it. A full one sprints for fifteen minutes, or makes four
+    // hundred jumps, or fires about sixty-six hundred rounds, or five hundred rockets.
+    static let sprintDrain: Float = 1 / 900
+    static let jumpDrain: Float = 0.0025
+    static let airJumpDrain: Float = 0.004
+    static let uziDrain: Float = 0.00015
+    static let rocketDrain: Float = 0.002
     /// Flat: their speed on their feet, of anyone's.
     static let flatSpeed: Float = 0.5
     /// A full charge at a station, from flat: less as it is less run down (`suitChargePrice`).

@@ -311,12 +311,12 @@ enum SuitTest {
             rig.place(float3(0, 0, 60), yaw: north)
             rig.run(9) { _ in C.command(yaw: north, forward: 1, sprint: true) }
             let sprinted = 1 - me.suitGuns.battery
-            check("sprinting runs the battery down: a full one lasts a minute and a half", sprinted > 8 * Suit.sprintDrain && sprinted < 9.2 * Suit.sprintDrain,
+            check("sprinting runs the battery down: a full one lasts fifteen minutes", sprinted > 8 * Suit.sprintDrain && sprinted < 9.2 * Suit.sprintDrain,
                   "\(f(sprinted * 100))% in 9 s")
             me.suitGuns.battery = 1
             _ = C.jumpApex(rig)
             let jumped = 1 - me.suitGuns.battery
-            check("a jump takes a little of it", abs(jumped - Suit.jumpDrain) < 0.001, "\(f(jumped * 100))%")
+            check("a jump takes a little of it", abs(jumped - Suit.jumpDrain) < 0.0002, "\(f(jumped * 100))%")
             me.suitGuns.battery = 0
             let flat = measureSpeeds()
             let flatApex = C.jumpApex(rig)

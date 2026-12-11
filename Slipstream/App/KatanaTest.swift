@@ -337,7 +337,7 @@ enum KatanaTest {
         step(2.6)   // (four bars take 4 s; a little over, so a frame either way doesn't matter)
         check("suit armor: then its four bars come back by themselves, a bar a second, and health doesn't", half > 25 && half < 75
               && p.suitGuns.shield == Suit.shieldMax && p.health == hurt, String(format: "%.0f after 1.6 s, then %.0f; health %.0f", half, p.suitGuns.shield, p.health))
-        check("suit armor: coming back runs the battery down", abs((charged - p.suitGuns.battery) - Suit.shieldBatteryCost) < 0.01,
+        check("suit armor: coming back runs the battery down", abs((charged - p.suitGuns.battery) - Suit.shieldBatteryCost) < 0.001,
               String(format: "%.3f of it", charged - p.suitGuns.battery))
         p.suitGuns.shield = 30
         p.suitGuns.battery = 0

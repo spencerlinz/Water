@@ -70,8 +70,14 @@ extension Presenter {
                 let muzzle = m.phasmMuzzle(p)
                 let along = normalize(ph.gun.transformDir(float3(0, 0, -1)))
                 let n = (st.kick - 0.7) / 0.3
-                addFlash(to: &f.particles, at: muzzle + along * 0.4, size: 1.1 * n, right: right, up: up, color: float4(9, 5.5, 2.2, 0))
-                addFlash(to: &f.particles, at: muzzle + along * 1.4, size: 0.7 * n, right: right, up: up, color: float4(6, 3.2, 1.2, 0))
+                // A heavier gun's flash is bigger, and leaves the compensator past the muzzle it had.
+                let mark = m.mark(.cannon)
+                let big = 1 + 0.16 * Float(Swift.max(mark - 1, 0)), out = 0.08 * Mech.size * Float(Swift.min(mark, 3)) * 0.8
+                addFlash(to: &f.particles, at: muzzle + along * (0.4 + out), size: 1.1 * n * big, right: right, up: up, color: float4(9, 5.5, 2.2, 0))
+                addFlash(to: &f.particles, at: muzzle + along * (1.4 + out), size: 0.7 * n * big, right: right, up: up, color: float4(6, 3.2, 1.2, 0))
+                if mark >= Mech.tideMark {
+                    addFlash(to: &f.particles, at: muzzle + along * (2.2 + out), size: 0.9 * n, right: right, up: up, color: float4(0.3, 2.6, 7, 0))
+                }
                 f.lights.append(DynamicLight(position: muzzle + along * 0.6, radius: 14, color: float3(9, 5.5, 2.5) * n))
             }
         }

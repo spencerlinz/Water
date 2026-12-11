@@ -41,8 +41,17 @@ extension Presenter {
                 addPiece(look, m, "shin", p.shin[i], side: i, put)
                 addPiece(look, m, "foot", p.foot[i], side: i, put)
             }
-            addPiece(look, m, "upper_arm_r", p.armR, put)
-            addPiece(look, m, "upper_arm_l", p.armL, side: 1, put)
+            // The upper arms turned about their own length so that each pauldron is on the outside of its shoulder.
+            let torsoRight = normalize(p.torso.transformDir(float3(1, 0, 0)))
+            func outward(_ arm: float4x4) -> float4x4 {
+                let y = normalize(arm.transformDir(float3(0, 1, 0)))
+                let x = torsoRight - y * dot(torsoRight, y)
+                guard length(x) > 0.25 else { return arm }
+                let nx = normalize(x)
+                return float4x4(columns: (float4(nx, 0), float4(y, 0), float4(cross(nx, y), 0), arm.columns.3))
+            }
+            addPiece(look, m, "upper_arm_r", outward(p.armR), put)
+            addPiece(look, m, "upper_arm_l", outward(p.armL), side: 1, put)
             addPiece(look, m, "forearm_r", p.fore[0], put)
             addPiece(look, m, "forearm_l", p.fore[1], side: 1, put)
             addPiece(look, m, "tabard", p.tabard, put)

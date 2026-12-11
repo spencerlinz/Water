@@ -318,6 +318,9 @@ struct TrailerProgram {
     var booms: [(Double, Float)]
     /// Drawn over every picture: the frame's cut, and where in it.
     var overlay: ((UIBatch, TrailerStage, TrailerScene, TrailerCut, ShotTime) -> Void)?
+    /// How thick the haze is, if not the map's own; and whether the ziplines' cables are in the picture.
+    var haze: Float? = nil
+    var cables = true
     /// Filmed before the first cut, while the city is whole.
     var before: ((TrailerStage, URL, Int) -> Void)?
 
@@ -379,6 +382,11 @@ final class TrailerStage {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return nil }
         self.renderer = renderer
         map = GameMap(id: id)
+        if let haze = Trailer.program.haze { map.environment.fogDensity = haze }
+        if !Trailer.program.cables, let city = map.city {
+            // (Thinned to nothing, rather than taken out: what they are strung from knows them by their numbers.)
+            for i in city.beams.indices where city.beams[i].walk == .cable { city.beams[i].radius = 0.0005 }
+        }
         let items = MapBuilder.buildGeometry(map: map, renderer: renderer)
         // What bullets meet is made in the background; destruction needs it.
         let waited = Date()

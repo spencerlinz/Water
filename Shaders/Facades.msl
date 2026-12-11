@@ -210,13 +210,14 @@ static float3 facadeReflection(float3 R, float rough, float seed, texture2d<floa
 // `sillH` above its floor and `offX` from its middle. `p` is the point on the glass in the window's frame (x right of
 // the room's middle, y up from the sill), `d` the view direction in that frame (z out of the wall).
 static float3 facadeRoom(float2 p, float3 d, float room, float ceil, float depth, float sillH, float seed, float light) {
-    float3 o = float3(p.x, p.y + sillH, 0.0);
+    // (Inside it, whatever the window: from above the ceiling or past a wall, the way to them comes out behind.)
+    float3 o = float3(clamp(p.x, -room * 0.499, room * 0.499), clamp(p.y + sillH, 0.0, ceil - 0.01), 0.0);
     float3 dir = -d;   // into the building
     dir.z = min(dir.z, -0.02);
     float tx = dir.x > 0.0 ? (room * 0.5 - o.x) / dir.x : (-room * 0.5 - o.x) / min(dir.x, -1e-4);
     float ty = dir.y > 0.0 ? (ceil - o.y) / dir.y : (0.0 - o.y) / min(dir.y, -1e-4);
     float tz = (-depth - o.z) / dir.z;
-    float t = min(min(tx, ty), tz);
+    float t = max(min(min(tx, ty), tz), 0.0);
     float3 h = o + dir * t;
     float3 wall = float3(0.55, 0.52, 0.47) * (0.7 + 0.5 * facadeHash(seed * 3.1));
     float3 c;

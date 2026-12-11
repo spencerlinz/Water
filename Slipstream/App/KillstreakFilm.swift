@@ -26,7 +26,7 @@ enum KillstreakFilm {
         TrailerCut("look_up", 6.626),
         TrailerCut("overpass", 8.651),
         // They come down.
-        TrailerCut("arrive", 11.026, title: .slam("KILLSTREAK", sub: "FIRST SQUAD TO WRECK 20 IN A ROW", height: 0.3)),
+        TrailerCut("arrive", 11.026, title: .slam("KILLSTREAK", sub: "FIRST SQUAD TO WRECK 20 IN A ROW", height: 0.2)),
         TrailerCut("march", 14.111),
         TrailerCut("who_mech", 17.116, title: .slam("MECH", sub: "ROCKETS, CANNON, BLADE", height: 0.79)),
         TrailerCut("who_anvil", 19.781, title: .slam("ANVIL", sub: "PLASMA FISTS", height: 0.79)),
@@ -81,7 +81,7 @@ enum KillstreakFilm {
         file: "water_killstreak", map: .austinKillstreak, start: 0, end: m(musicEnd), cuts: cuts, scenes: KillstreakScenes.all,
         music: [(0, 0, joinAt), (joinAt, joinFrom, musicEnd - joinFrom)],
         booms: [(11.026, 0.6), (joinAt, 0.6), (m(148.896), 0.6), (m(169.051), 0.4), (m(183.616), 0.6), (m(188.261), 0.8), (m(200.591), 0.8), (m(202.461), 0.5), (m(210.516), 0.9)],
-        overlay: overlay, before: before)
+        overlay: overlay, haze: 0.00013, cables: false, before: before)
 
     // MARK: over the picture
 

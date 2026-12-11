@@ -87,6 +87,9 @@ final class NetHost {
     /// What the host plays with (`InputDevice`).
     var hostInput: UInt8 = 0
 
+    /// The most bytes of mechs a snapshot's first part carries when they are spread over several (`moreMechs`):
+    /// about six, leaving room for the events that only it carries.
+    static let firstPartMechs = 420
     static let snapshotInterval: Float = 1 / 30
     static let traceSnapshots = ProcessInfo.processInfo.environment["NR_SNAP"] != nil
     static let timeout: Double = 6
@@ -470,6 +473,16 @@ final class NetHost {
         game.fillNetState(&base)
         base.royale = game.royaleNet()
         let royale = base.royale != nil
+        // A Mech Royale with everyone in a mech has more of them than one Wi-Fi frame holds. Then the first part takes
+        // what it has room for (the player's own first: it is what their Mac plays their input on from), with every
+        // mech's number, and the rest go in parts of their own (`moreMechs`) after the soldiers.
+        let allMechs = base.royale?.mechs ?? []
+        let mechSizes = allMechs.map(\.encodedSize)
+        let spreadMechs = mechSizes.reduce(0, +) > NetHost.firstPartMechs
+        if spreadMechs {
+            base.royale?.roster = allMechs.map(\.id)
+            base.royale?.mechs = []
+        }
         // What each part carries besides soldiers and events: the header, the royale's state (with the mechs and suits
         // in the first part only) and, in the player's own part, how they move. The soldiers get what is left of one
         // Wi-Fi frame, or less.
@@ -512,6 +525,26 @@ final class NetHost {
                 clients[peer]?.sentTick[j] = tick
                 clients[peer]?.sentLife[j] = SnapshotThinning.life(states[j])
             }
+            var mechOrder = Array(allMechs.indices)
+            if spreadMechs, id < game.soldiers.count, let own = game.mech(piloting: game.soldiers[id]),
+               let k = allMechs.firstIndex(where: { Int($0.id) == own.id & 255 }) {
+                mechOrder.remove(at: k)
+                mechOrder.insert(k, at: 0)
+            }
+            var mechIndex = 0
+            /// The next of the mechs, up to `limit` bytes (at least one).
+            func nextMechs(_ limit: Int) -> (list: [MechNet], bytes: Int) {
+                var list: [MechNet] = [], bytes = 0
+                while mechIndex < mechOrder.count {
+                    let k = mechOrder[mechIndex]
+                    if bytes + mechSizes[k] > limit && !list.isEmpty { break }
+                    list.append(allMechs[k])
+                    bytes += mechSizes[k]
+                    mechIndex += 1
+                }
+                return (list, bytes)
+            }
+            let firstMechs = spreadMechs ? nextMechs(NetHost.firstPartMechs) : (list: [MechNet](), bytes: 0)
             var index = 0
             var first = true
             var traceParts = 0, traceBytes = 0
@@ -525,6 +558,8 @@ final class NetHost {
                 if !first {
                     p.royale = nil
                     p.royaleAhead = base.royale != nil
+                } else if spreadMechs {
+                    p.royale?.mechs = firstMechs.list
                 }
                 p.you = UInt8(id)
                 // What has been played, not what has arrived: the rest is still theirs to predict.
@@ -538,7 +573,7 @@ final class NetHost {
                 let backlog = first && royale ? log.unacknowledged(after: c.ackEvent).events.count : 0
                 // (Their own soldier, and their movement, are in a later part only when the first had no room for them.)
                 let carriesYou = !sparse || (index < chosen.count && chosen[index] == id)
-                let room = NetConfig.maxPacket - (first ? fixedFirst : carriesYou ? fixedRest : fixedBare)
+                let room = NetConfig.maxPacket - (first ? fixedFirst + firstMechs.bytes : carriesYou ? fixedRest : fixedBare)
                 let budget = Swift.min(royale ? (first ? (backlog > 24 ? 120 : 450) : 1250) : (first ? 600 : 1250), room)
                 var size = 0
                 var chunk: [SoldierState] = []
@@ -573,6 +608,25 @@ final class NetHost {
                 server.send(data, to: peer)
                 first = false
             } while index < chosen.count
+            // The mechs the first part had no room for, in parts with no soldiers (so none is the tick's last part).
+            while mechIndex < mechOrder.count {
+                var p = base
+                p.royale = nil
+                p.royaleAhead = true
+                p.you = UInt8(id)
+                p.ackCommand = id < game.soldiers.count ? Swift.min(game.soldiers[id].appliedCommand, c.lastCommand) : c.lastCommand
+                p.full = full
+                p.firstSoldier = 0
+                if sparse {
+                    p.indices = []
+                    p.sparseLast = false
+                }
+                p.moreMechs = nextMechs(NetConfig.maxPacket - fixedBare - 1).list
+                let data = p.encode()
+                traceParts += 1
+                traceBytes += data.count
+                server.send(data, to: peer)
+            }
         }
     }
 
@@ -1064,10 +1118,11 @@ final class NetGameClient {
         if let rn = s.royale {
             game.applyRoyaleNet(rn)
             // The player's own mech, once a tick, from the part that carries the mechs.
-            if rn.mechsHere && s.tick != mechReconciled {
-                mechReconciled = s.tick
-                reconcileMech(rn.mechs)
-            }
+            if rn.mechsHere && s.tick != mechReconciled && reconcileMech(rn.mechs) { mechReconciled = s.tick }
+        }
+        if let more = s.moreMechs, game.royale != nil {
+            game.applyMechNet(more, whole: false)
+            if s.tick != mechReconciled && reconcileMech(more) { mechReconciled = s.tick }
         }
         let unsure = pending.contains {
             $0.cmd.reload || $0.cmd.selectSlot != nil || $0.cmd.scopeToggle || $0.cmd.drop || $0.cmd.grenade || $0.cmd.flash || $0.cmd.smoke
@@ -1147,9 +1202,11 @@ final class NetGameClient {
 
     /// The player's own mech: put where the host has it, then the input the host hasn't played yet played on again from
     /// there, as `reconcile` does for them on foot. A small difference is eased away on screen (`Mech.visualOffset`).
-    private func reconcileMech(_ list: [MechNet]) {
+    /// Whether the player's own mech was in the list.
+    @discardableResult
+    private func reconcileMech(_ list: [MechNet]) -> Bool {
         guard let me = game.player, let m = game.mech(piloting: me), game.predictsMech(m),
-              let n = list.first(where: { Int($0.id) == m.id & 255 }) else { return }
+              let n = list.first(where: { Int($0.id) == m.id & 255 }) else { return false }
         let predicted = m.pos
         let yaw = me.yaw, pitch = me.pitch, scoped = me.scoped
         game.takeHostMovement(m, n)
@@ -1169,6 +1226,7 @@ final class NetGameClient {
         mechCorrectionCount += 1
         largestMechCorrection = Swift.max(largestMechCorrection, size)
         m.visualOffset = size < 6 ? m.visualOffset + error : .zero
+        return true
     }
 
     /// Puts everyone else where they were at the playhead: between the two snapshots either side of it, or, when the

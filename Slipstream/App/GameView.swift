@@ -7660,14 +7660,21 @@ extension GameView {
         // On foot, a frag in the bag: the grenade's key takes it in hand (`stepExplosive`), and Fire throws it.
         put(me, atStation)
         me.grenades = 1
+        setCapture(true)
         frame(2)
         tapGrenadeKey()
         seconds(0.8)
-        _ = mouseButton(0)
-        frame(20)
+        let inHand = me.grenadeInHand
+        let pressed = mouseButton(0)
+        var woundUp = false
+        for _ in 0..<20 {
+            frame()
+            woundUp = woundUp || me.throwAim
+        }
         keyReleased(InputCode.mouse(0))
         seconds(1)
-        check("on foot, the grenade's key takes a frag out and Fire throws it", me.grenades == 0, "\(me.grenades) left")
+        check("on foot, the grenade's key takes a frag out and Fire throws it", me.grenades == 0,
+              "\(me.grenades) left; in hand \(inHand), Fire \(pressed ? "pressed" : "not taken"), wound up \(woundUp), holding \(me.holding)")
 
         // GABRIEL with no bubble bought: the grenade's key puts nothing up, and throws no frag from the cockpit.
         if let m = pilot(.cleric) {

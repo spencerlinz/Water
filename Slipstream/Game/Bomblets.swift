@@ -26,6 +26,8 @@ extension Mech {
     static let bombletTread: Float = 0.9
     /// How far round they go onto a mech the canister was coming at: about as big as one, so most of them take.
     static let bombletOnMech: Float = 2.6
+    /// Coming down this near an enemy mech (at its feet, between its legs) is coming at it.
+    static let bombletNearMech: Float = 3
 }
 
 /// PHASM's bomblets: what the canister is coming at and how they fan out onto it, what they stick to, and mechs that
@@ -43,7 +45,20 @@ extension Game {
     /// What the canister will hit within `Mech.clusterAhead` of flight: in how long, where, facing which way, and
     /// whether it is a mech. Nil when it has further to go than that.
     func clusterComing(_ g: ThrownGrenade) -> (time: Float, at: float3, normal: float3, mech: Mech?)? {
-        flight(from: g.pos, vel: g.vel, squad: soldier(g.owner)?.squad ?? -1, mechs: true, maxTime: 4, maxLength: Mech.clusterAhead)
+        let squad = soldier(g.owner)?.squad ?? -1
+        guard var hit = flight(from: g.pos, vel: g.vel, squad: squad, mechs: true, maxTime: 4, maxLength: Mech.clusterAhead) else { return nil }
+        if hit.mech == nil, let m = mechNear(hit.at, squad: squad) {
+            hit.mech = m
+            hit.normal = -normalize(g.vel)
+        }
+        return hit
+    }
+
+    /// An enemy mech whose feet (or any of it) a cluster coming down here would land at (`Mech.bombletNearMech`).
+    func mechNear(_ p: float3, squad: Int) -> Mech? {
+        mechs.filter { m in
+            m.landed && !m.wrecked && m.squad != squad && length(float2(m.pos.x - p.x, m.pos.z - p.z)) < m.spec.radius + Mech.bombletNearMech + 2
+        }.map { ($0, blastDistance($0, p)) }.filter { $0.1 < Mech.bombletNearMech }.min { $0.1 < $1.1 }?.0
     }
 
     /// Flies something thrown from `p` at `v` until it hits: the world, an enemy cleric's bubble, or (`mechs`) an enemy
@@ -195,8 +210,9 @@ extension Game {
             path.points.append(start)
             let hit = flight(from: start, vel: vel, squad: m.squad, mechs: true, maxTime: Mech.clusterSplit) { path.points.append($0) }
             guard let hit else { return path }
-            path.end = (hit.at, hit.normal, hit.mech != nil)
-            path.ring = hit.mech != nil ? Mech.bombletOnMech : Mech.bombletSpread
+            let onMech = hit.mech != nil || mechNear(hit.at, squad: m.squad) != nil
+            path.end = (hit.at, hit.normal, onMech)
+            path.ring = onMech ? Mech.bombletOnMech : Mech.bombletSpread
             var left = Mech.clusterAhead
             for i in stride(from: path.points.count - 1, to: 0, by: -1) {
                 left -= length(path.points[i] - path.points[i - 1])

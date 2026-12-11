@@ -1236,6 +1236,8 @@ struct SnapshotPacket: Equatable {
     var sparseLast = false
     /// The royale's state went in this tick's first part, and is not repeated here.
     var royaleAhead = false
+    /// Mechs that didn't fit the first part (`RoyaleNet.roster`), in a part of their own.
+    var moreMechs: [MechNet]?
     /// Whose `soldiers[k]` is.
     func index(of k: Int) -> Int { indices.map { Int($0[k]) } ?? Int(firstSoldier) + k }
     /// The last part of its tick: what completes the picture the others are blended from.
@@ -1267,7 +1269,7 @@ struct SnapshotPacket: Equatable {
         w.u16(roundNumber)
         w.u8(scoreA)
         w.u8(scoreD)
-        w.u8((matchOver ? 1 : 0) | (bombPlanted ? 2 : 0) | (bombDropped ? 4 : 0) | (indices != nil ? 8 : 0) | (sparseLast ? 16 : 0) | (royaleAhead ? 32 : 0))
+        w.u8((matchOver ? 1 : 0) | (bombPlanted ? 2 : 0) | (bombDropped ? 4 : 0) | (indices != nil ? 8 : 0) | (sparseLast ? 16 : 0) | (royaleAhead ? 32 : 0) | (moreMechs != nil ? 64 : 0))
         w.vec(bombPos)
         w.f32(bombTimer)
         w.u8(bombSite)
@@ -1285,6 +1287,10 @@ struct SnapshotPacket: Equatable {
         royale?.encode(&w)
         w.bool(yourMotion != nil)
         yourMotion?.encode(&w)
+        if let moreMechs {
+            w.u8(UInt8(Swift.min(moreMechs.count, 255)))
+            for m in moreMechs.prefix(255) { m.encode(&w) }
+        }
         w.u32(firstEvent)
         // Whatever doesn't fit stays unacknowledged and goes out with the next snapshot.
         var body = Data()
@@ -1356,6 +1362,7 @@ struct SnapshotPacket: Equatable {
         }
         if r.bool() { royale = RoyaleNet(&r) }
         if r.bool() { yourMotion = Motion(&r) }
+        if bits & 64 != 0 { moreMechs = (0..<Int(r.u8())).map { _ in MechNet(&r) } }
         firstEvent = r.u32()
         let m = Int(r.u8())
         for _ in 0..<m {
@@ -1464,6 +1471,10 @@ struct RoyaleNet: Equatable {
     /// frame.
     var mechsHere = true
     var mechs: [MechNet] = []
+    /// When there are too many mechs for one part (a Mech Royale with everyone in one), `mechs` is only the first of
+    /// them and the rest follow in parts of their own (`SnapshotPacket.moreMechs`); this is every mech's number, so a
+    /// client knows which have gone. Nil: `mechs` is all of them.
+    var roster: [UInt8]?
     /// Anti-mech suits standing empty.
     var suits: [SuitNet] = []
     /// Mobile buy stations planted (`Game.plantStation`).
@@ -1489,6 +1500,8 @@ struct RoyaleNet: Equatable {
         if mechsHere {
             w.u8(UInt8(Swift.min(mechs.count, 254)))
             for m in mechs.prefix(254) { m.encode(&w) }
+            w.u8(roster.map { UInt8(Swift.min($0.count, 254)) } ?? 255)
+            for id in (roster ?? []).prefix(254) { w.u8(id) }
             w.u8(UInt8(clamping: suits.count))
             for s in suits.prefix(255) { s.encode(&w) }
             w.u8(UInt8(clamping: planted.count))
@@ -1520,6 +1533,8 @@ struct RoyaleNet: Equatable {
             mechsHere = false
         } else {
             for _ in 0..<mechCount { mechs.append(MechNet(&r)) }
+            let rosterCount = Int(r.u8())
+            if rosterCount != 255 { roster = (0..<rosterCount).map { _ in r.u8() } }
             for _ in 0..<Int(r.u8()) { suits.append(SuitNet(&r)) }
             for _ in 0..<Int(r.u8()) { planted.append(PlantedNet(&r)) }
         }
@@ -1682,6 +1697,14 @@ struct MechNet: Equatable {
     var cleric: ClericNet?
     /// PHASM's own (`PhasmNet.swift`): sent for that kind only.
     var phasm: PhasmState?
+
+    /// How many bytes it takes up.
+    var encodedSize: Int {
+        var w = ByteWriter(kind: .snapshot)
+        let header = w.count
+        encode(&w)
+        return w.count - header
+    }
 
     func encode(_ w: inout ByteWriter) {
         w.u8(id); w.u8(owner); w.u8(squad); w.u8(pilot)

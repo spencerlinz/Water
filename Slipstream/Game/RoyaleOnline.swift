@@ -177,9 +177,12 @@ extension Game {
     }
 
     /// On a client: the mechs as the host has them, eased toward between snapshots (`clientStepMechs`).
-    func applyMechNet(_ list: [MechNet]) {
-        let ids = Set(list.map { Int($0.id) })
-        mechs.removeAll { !ids.contains($0.id & 255) }
+    /// `whole` false: the list is only some of the host's mechs (`RoyaleNet.roster`), and the others stay.
+    func applyMechNet(_ list: [MechNet], whole: Bool = true) {
+        if whole {
+            let ids = Set(list.map { Int($0.id) })
+            mechs.removeAll { !ids.contains($0.id & 255) }
+        }
         for n in list {
             let m: Mech
             var seen = false
@@ -431,7 +434,13 @@ extension Game {
         r.squadsLeft = Int(n.squadsLeft)
         r.winnerSquad = n.winner >= 0 ? Int(n.winner) : nil
         if n.mechsHere {
-            applyMechNet(n.mechs)
+            if let roster = n.roster {
+                let ids = Set(roster.map { Int($0) })
+                mechs.removeAll { !ids.contains($0.id & 255) }
+                applyMechNet(n.mechs, whole: false)
+            } else {
+                applyMechNet(n.mechs)
+            }
             applySuitNet(n.suits)
             applyPlantedNet(n.planted)
         }

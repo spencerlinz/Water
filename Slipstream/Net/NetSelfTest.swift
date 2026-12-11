@@ -123,6 +123,31 @@ enum NetSelfTest {
             var r4 = ByteReader(first.encode())
             _ = r4.header()
             check("and one that isn't the last part says so", SnapshotPacket(&r4, previous: snap.soldiers)?.isLastPart == false)
+            // A big Mech Royale's mechs spread over a tick's parts: the first's roster of them all, and a part of
+            // mechs alone, cross whole, and the latter is not the tick's last part.
+            var spread = snap
+            spread.events = []
+            var rn = RoyaleNet()
+            var a = MechNet(), b = MechNet(), c = MechNet()
+            a.id = 3; b.id = 9; c.id = 12
+            b.kind = Mech.Kind.sylvara.rawValue; b.ultra = 40; b.ultraCool = 7; b.bound = 5; b.trance = 30
+            c.contestBy = 2; c.contest = 128; c.tide = true
+            rn.mechs = [a]
+            rn.roster = [3, 9, 12]
+            spread.royale = rn
+            var r5 = ByteReader(spread.encode())
+            _ = r5.header()
+            check("a snapshot's first part carries every mech's number when the mechs are spread", SnapshotPacket(&r5, previous: [])?.royale == rn)
+            var more = snap
+            more.events = []
+            more.soldiers = []
+            more.firstSoldier = 0
+            more.royaleAhead = true
+            more.moreMechs = [b, c]
+            var r6 = ByteReader(more.encode())
+            _ = r6.header()
+            let mp = SnapshotPacket(&r6, previous: snap.soldiers)
+            check("and a part of mechs alone crosses whole, and is not the last part", mp == more && mp?.isLastPart == false, "\(more.encode().count) bytes")
             check("a run from the first soldier still ends the tick when it reaches the last", delta.isLastPart && !{ var d = delta; d.soldiers.removeLast(); return d.isLastPart }())
         }
         do {

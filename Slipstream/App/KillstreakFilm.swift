@@ -54,7 +54,7 @@ enum KillstreakFilm {
         TrailerCut("mk_phasm", m(175.291)),
         TrailerCut("dome_out", m(176.846), title: .slam("HOLD THE LINE", height: 0.82)),
         TrailerCut("dome_in", m(178.876)),
-        TrailerCut("buy_back_mech", m(180.711), title: .slam("BUY THEM BACK", from: 1.4, height: 0.3)),
+        TrailerCut("buy_back_mech", m(180.711), title: .slam("BUY THEM BACK", from: 1.4, height: 0.18)),
         // The tide.
         TrailerCut("wiped", m(183.616), title: .slam("15", sub: "THE TIDEMARK", height: 0.3)),
         TrailerCut("tide", m(185.346), title: .slam("COME BACK STRONGER", height: 0.82)),

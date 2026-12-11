@@ -598,7 +598,7 @@ final class BuyCenter {
         case (.cleric, .armor): return { $0.torso.transformPoint(float3(0, -0.55, -0.5) * k) }
         case (.cleric, .cannon): return { $0.spear.transformPoint(float3(0, 0, -1.5) * k) }
         case (.phasm, .armor): return { $0.pelvis.transformPoint(float3(0, 0, -0.1) * k) }
-        case (.phasm, .cannon): return { p in p.phasm?.gun.transformPoint(Mech.phasmMuzzle * 0.5) ?? p.armR.transformPoint(float3(0, -0.4, -0.3) * k) }
+        case (.phasm, .cannon): return { p in p.phasm?.gun.transformPoint(float3(0, 0.4, -0.7) * k) ?? p.armR.transformPoint(float3(0, -0.4, -0.3) * k) }
         case (.phasm, .cluster): return { $0.thigh[0].transformPoint(float3(0, -0.25, 0) * k) }
         case (.phasm, .boost): return { $0.torso.transformPoint(float3(0, 1.0, -0.05) * k) }
         case (.phasm, .cloak): return { $0.torso.transformPoint(float3(0.1, 0.65, 0.05) * k) }

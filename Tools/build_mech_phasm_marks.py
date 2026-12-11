@@ -2,20 +2,20 @@
 """Makes what PHASM wears for its upgrades (Slipstream/Game/MechMarkLooks.swift): it molts. Each mark is an instar of the
 same insect, a thing nearer the wraith it is turning into.
 
-    armor    chitin: sharp overlapping scales shingled down its chest and thighs, spiked shoulders, then a cowl of scales
-             round the neck, horns, and a mantis's scythes off the elbows of its climbing arms
-    cannon   its revolver: a compensator, then a slab-sided shroud and vented rib, then a heavy octagonal barrel and a
-             bayonet
-    boost    solar wings off its back, a pair, then two, then three, veined in rift light; coils and spurs on its calves
-    cloak    feelers on its head, and a tattered shroud of hexagonal mesh in two tails behind, longer each mark
+    armor    thorns, longer each mark and in more places: shoulders and forearms; then its spine and knees; then a crown,
+             its elbows, shins and hips; then everywhere, a thorn bush down its back
+    cannon   its revolver, whole, bigger and bigger (`GUN_SIZE`, the game's `Mech.pistolSizes`): a compensator, then a
+             slab-sided shroud and vented rib, then a heavy barrel and a bayonet
+    boost    the rift's coil on its back, more rings each mark
+    cloak    feelers on its head, and two tattered strips of hexagonal mesh behind, longer each mark
     cluster  an abdomen: a tail from its hips whose segments are the grenades it carries, two to five
 
-At Mk IV (on the tide) all the rift's violet turns to lit water, and every scale is rimmed with it.
+At Mk IV (on the tide) all the rift's violet turns to lit water, and every thorn is wet steel with water in its point.
 
 Usage: python3 -I Tools/build_mech_phasm_marks.py <project root> [model ...]   (none named: all)
 Writes Assets/models/phasm_mk_* and Assets/models/phasm_marks.json. Metres,
-at the parts' scale, each model round the joint of the part it hangs on (the wings and the shroud round hinges of their
-own on the torso, `WING_HINGE` and `SHROUD_HINGE`, as MarkLooksPhasm.swift has them). Original work, CC0.
+at the parts' scale, each model round the joint of the part it hangs on (the shroud round a hinge of its
+own on the torso, `SHROUD_HINGE`, as MarkLooksPhasm.swift has it). Original work, CC0.
 """
 import json
 import math
@@ -36,7 +36,8 @@ bm.MATS["rift"] = (lin(40, 16, 70), 0.2, 0.0)
 bm.MATS["tide"] = (lin(8, 40, 70), 0.15, 0.0)
 # Wet dark steel, and a honed edge.
 bm.MATS["wet"] = (lin(26, 32, 42), 0.12, 0.85)
-bm.MATS["honed"] = (lin(104, 110, 122), 0.36, 1.0)
+bm.MATS["thorn"] = (lin(52, 54, 66), 0.34, 0.8)
+bm.MATS["honed"] = (lin(150, 156, 168), 0.38, 1.0)
 bm.MAT_NAMES[:] = list(bm.MATS)
 ba.GLOW["rift"] = np.array([0.085, 0.014, 0.27])
 ba.GLOW["tide"] = np.array([0.005, 0.085, 0.23])
@@ -59,7 +60,6 @@ def glow_maps(mesh, size, maps):
 
 ba.glow_maps = glow_maps
 
-WING_HINGE = np.array([0.0, 0.64, 0.17])
 SHROUD_HINGE = np.array([0.0, 0.40, 0.165])
 
 
@@ -158,122 +158,185 @@ def light(mark):
 
 # MARK: armour
 
+def thorn(m, root, d, L, mark, r=None, hook=(0, 0, 0)):
+    """A thorn out of `root` along `d`, `L` long, its tip pulled over by `hook`: honed at the point; on the tide wet
+    steel, water in the point."""
+    root, d = A(*root), unit(d)
+    # No two quite alike.
+    q = np.modf(np.sin(root @ A(127.1, 311.7, 74.7) + A(0.0, 1.7, 3.1, 4.9)) * 43758.5453)[0]
+    d = unit(d + 0.22 * q[:3])
+    L *= 1 + 0.16 * q[3]
+    r = 0.012 + 0.058 * L if r is None else r
+    b = root + d * L
+    hk = A(*hook)
+    if np.linalg.norm(hk) > 0:
+        b = b + unit(hk) * L * 0.22
+    a = root - d * 0.02
+    c = root + d * L * 0.55
+    base, tip = ("wet", "tide") if mark >= 4 else ("thorn", "honed")
+    cut = 0.64
+    def rings(ts):
+        out = []
+        for t in ts:
+            tan = unit((c - a) * (1 - t) + (b - c) * t)
+            x = unit(np.cross(tan, (0.21, 0.13, 1) if abs(tan[2]) < 0.8 else (0.2, 1, 0.1)))
+            k = r * (1 - t) ** 0.85
+            out.append(ph.ring(bez(a, c, b, t), x, np.cross(tan, x), k, k, 2, 2, 5))
+        return out
+    sv.loft(m, rings((0, 0.34, cut)), base, caps=(False, False))
+    sv.loft(m, rings((cut, 0.88, 1.0)), tip, caps=(False, False))
+    lathe(m, root - d * 0.012, d, [(0, r * 1.4), (0.02, r * 1.05)], "frame", 5, caps=False)
+
+
 def armor_torso(mark):
     m = Mesh()
-    g = "tide" if mark >= 4 else None
-    # The shoulders: spikes out and up over each, one, two, then three to a side, each lying under the last.
-    sp = {1: [(0.30, 0.86, 0.10, 0.085)], 2: [(0.40, 0.93, 0.13, 0.11), (0.35, 0.80, 0.16, 0.09)],
-          3: [(0.50, 1.00, 0.15, 0.13), (0.46, 0.85, 0.18, 0.11), (0.33, 1.02, 0.12, 0.10)],
-          4: [(0.60, 1.07, 0.17, 0.15), (0.56, 0.88, 0.20, 0.13), (0.40, 1.10, 0.13, 0.12)]}[mark]
+    rng = np.random.default_rng(5)
+    # Shoulders, at every mark: out, up and back.
+    L = {1: 0.22, 2: 0.29, 3: 0.37, 4: 0.46}[mark]
+    roots = [((0.19, 0.73, 0.02), (0.75, 0.75, 0.15), 1.0), ((0.145, 0.75, 0.06), (0.4, 0.95, 0.35), 0.8), ((0.185, 0.71, 0.085), (0.8, 0.35, 0.65), 0.85),
+             ((0.12, 0.77, -0.005), (0.45, 0.95, -0.2), 0.6), ((0.205, 0.715, -0.01), (0.95, 0.35, -0.25), 0.65)]
     for s in (-1, 1):
-        for k, (x, y, z, w) in enumerate(sp):
-            a = mx(s, (0.13, 0.735 - 0.012 * k, 0.03 + 0.035 * k))
-            b = mx(s, (x, y, z))
-            leaf(m, a, b, mx(s, (-0.35, 1, -0.35)), w, 0.022, ctrl=mx(s, (0.7 * x + 0.03, 0.735, 0.02 + 0.4 * z)), mat="solar" if k == 0 else "solar2",
-                 glow=g)
-    # The chest: scales shingled down it either side of the keel, their points standing off it.
-    if mark >= 2:
-        rows = {2: 2, 3: 3, 4: 3}[mark]
-        for r in range(rows):
-            y = 0.71 - 0.135 * r
-            zt = (-0.095, -0.135, -0.145)[r]
-            stand = 0.035 + 0.012 * mark
-            for s in (-1, 1):
-                leaf(m, mx(s, (0.045, y, zt + 0.012)), mx(s, (0.098, y - 0.22, -0.145 - stand + 0.02 * r)), mx(s, (0.4, 0.25, -1)), 0.105, 0.022,
-                     ctrl=mx(s, (0.085, y - 0.1, zt - 0.045)), glow=g)
-            leaf(m, (0, y - 0.015, zt - 0.02), (0, y - 0.2, -0.17 - stand), (0, 0.2, -1), 0.07, 0.024, ctrl=(0, y - 0.1, zt - 0.045),
-                 mat="solar", glow=g)
-        # The flank: ribs swept back round the waist.
-        for s in (-1, 1):
-            for k in range(mark - 1):
-                y = 0.335 - 0.07 * k
-                leaf(m, mx(s, (0.09 - 0.02 * k, y, -0.04)), mx(s, (0.16 + 0.012 * mark - 0.012 * k, y - 0.10, 0.10)), mx(s, (1, 0.2, -0.3)), 0.05, 0.016,
-                     ctrl=mx(s, (0.165 - 0.02 * k, y - 0.03, 0.0)), mat="solar")
-    # The cowl: a ruff of scales up round the back of the neck and out, below the head's top.
-    if mark >= 2:
-        tips = {2: [(0.15, 1.02, 0.20)], 3: [(0.15, 1.10, 0.22), (0.28, 1.05, 0.20)],
-                4: [(0.13, 1.17, 0.25), (0.25, 1.16, 0.24), (0.36, 1.06, 0.21)]}[mark]
-        for s in (-1, 1):
-            for k, t in enumerate(tips):
-                leaf(m, mx(s, (0.05 + 0.03 * k, 0.77 - 0.01 * k, 0.115 - 0.02 * k)), mx(s, t), mx(s, (0.5 + 0.2 * k, 0.1, 1)), 0.1, 0.02,
-                     ctrl=mx(s, (0.07 + 0.09 * k, 0.88, 0.19)), mat="solar" if k % 2 else "solar2", glow=g, under="solar2")
-    # Spines down its back.
-    if mark >= 3:
-        for k, y in enumerate((0.72, 0.6, 0.48, 0.36)):
-            leaf(m, (0, y, 0.165), (0, y - 0.04 + 0.02 * mark - 0.06, 0.25 + 0.02 * mark - 0.012 * k), (0, 1, 0.3), 0.05, 0.02, mat="frame",
-                 ctrl=(0, y + 0.02, 0.22), glow=g)
+        for root, d, k in roots[:{1: 3, 2: 4, 3: 5, 4: 5}[mark]]:
+            thorn(m, mx(s, root), mx(s, d), L * k, mark, hook=(0, 0.2, 0.6))
+    # The spine.
+    if mark == 2:
+        for k, y in enumerate((0.76, 0.69, 0.45, 0.37, 0.2)):
+            thorn(m, (0, y, (0.12, 0.15, 0.16, 0.12, 0.05)[k]), (0, 0.45, 1), (0.34, 0.32, 0.3, 0.26, 0.18)[k], mark, hook=(0, 1, 0))
+    elif mark >= 3:
+        rows = [(0.78, 0.11), (0.71, 0.15), (0.64, 0.16), (0.57, 0.16), (0.50, 0.155), (0.43, 0.145), (0.35, 0.11), (0.2, 0.055), (0.08, 0.045)]
+        if mark == 3:
+            rows = rows[:2] + rows[4:8]
+        for i, (y, z) in enumerate(rows):
+            narrow = y < 0.3
+            xs = (0,) if narrow and mark == 3 else (-0.03, 0.03) if narrow else (-0.06, 0, 0.06) if mark == 3 else (-0.115, -0.06, 0, 0.06, 0.115)
+            for x in xs:
+                if x == 0 and 0.53 < y < 0.69:
+                    continue        # the rift's coil
+                big = (0.40 if mark == 3 else 0.60) * (0.55 if narrow else 1) * (1 - 1.6 * abs(x))
+                d = A(x * (4.0 if narrow else 3.2) + rng.uniform(-0.05, 0.05), 0.55 - 0.35 * i / len(rows) + rng.uniform(-0.08, 0.08), 1)
+                thorn(m, (x, y + (0.02 if x else 0), z - abs(x) * 0.25), d, big * rng.uniform(0.85, 1.1), mark, hook=(0, 0.6, 0.1))
+    # The chest and the flanks, on the tide.
+    if mark >= 4:
+        for i, y in enumerate((0.70, 0.62, 0.54, 0.46, 0.38, 0.31)):
+            zf = (-0.07, -0.105, -0.13, -0.142, -0.135, -0.105)[i]
+            for x in ((-0.10, -0.045, 0.045, 0.10) if i < 5 else (-0.05, 0.05)):
+                thorn(m, (x, y, zf + abs(x) * 0.5), (x * 6, 0.45, -1), 0.17 - 0.012 * i, mark, hook=(0, 1, 0))
+            if 1 < i:
+                for s in (-1, 1):
+                    thorn(m, (s * (0.15 - 0.015 * (i - 2)), y - 0.04, 0.02), (s, 0.2, 0.55), 0.16, mark, hook=(0, 0.5, 0.5))
     return m
 
 
 def armor_head(mark):
+    """A crown of thorns."""
     m = Mesh()
-    g = "tide" if mark >= 4 else None
-    # Mandibles, from the cheeks round to a point under the snout.
+    n, L = {3: (9, 0.29), 4: (13, 0.40)}[mark]
+    rng = np.random.default_rng(9)
+    for k in range(n):
+        a = math.pi * (0.10 + 1.8 * k / (n - 1) + 0.0) + 0.0
+        sx, cz = math.sin(a), -math.cos(a)
+        # A ring tipped back: low on the brow, high behind.
+        root = (0.058 * sx, 0.345 + 0.012 * cz, 0.0 + 0.085 * cz)
+        d = (sx * 0.85, 0.85 + 0.1 * (k % 2), 0.35 + cz * 0.55)
+        thorn(m, root, d, L * (1.0 if k % 2 else 0.7) * rng.uniform(0.9, 1.1), mark, hook=(0, 0.5, 0.5))
     for s in (-1, 1):
-        leaf(m, mx(s, (0.06, 0.2, -0.04)), mx(s, (0.022, 0.1 - 0.01 * mark, -0.2 - 0.02 * mark)), mx(s, (1, -0.2, -0.3)), 0.05 + 0.005 * mark, 0.014,
-             ctrl=mx(s, (0.095, 0.14, -0.13)), mat="honed", glow=None)
-        # Horns swept up and back off the temples.
-        tip = {2: (0.12, 0.43, 0.26), 3: (0.19, 0.53, 0.32), 4: (0.24, 0.64, 0.36)}[mark]
-        leaf(m, mx(s, (0.05, 0.33, -0.02)), mx(s, tip), mx(s, (1, 0.35, -0.2)), 0.06 + 0.006 * mark, 0.022,
-             ctrl=mx(s, (tip[0] * 0.95, 0.36, 0.17)), mat="solar", glow=g)
-        if mark >= 3:
-            t2 = {3: (0.16, 0.30, 0.24), 4: (0.21, 0.34, 0.30)}[mark]
-            leaf(m, mx(s, (0.058, 0.26, 0.0)), mx(s, t2), mx(s, (1, 0.2, -0.3)), 0.055, 0.018, ctrl=mx(s, (t2[0], 0.24, 0.1)), glow=g)
-    # A keel over the brow.
-    leaf(m, (0, 0.375, 0.06), (0, 0.30, -0.2 - 0.012 * mark), (0, 1, -0.4), 0.07, 0.02, ctrl=(0, 0.405, -0.1), mat="solar2", glow=g)
-    if mark >= 4:
-        # A fin, as a fish's, low along the crown.
-        for k in range(3):
-            leaf(m, (0, 0.385, 0.0 + 0.04 * k), (0, 0.47 + 0.015 * k, 0.13 + 0.08 * k), (1, 0, 0), 0.045, 0.01, ctrl=(0, 0.43 + 0.01 * k, 0.02 + 0.05 * k),
-                 mat="wet", glow=g, rim=0.005)
+        # The jaw's.
+        for y, z, k in ((0.18, 0.02, 0.4), (0.25, 0.05, 0.5)) if mark >= 4 else ((0.2, 0.03, 0.5),):
+            thorn(m, (s * 0.05, y, z), (s * 0.7, 0.1, 1), L * k, mark, hook=(0, 0.3, 0.6))
+    return m
+
+
+def armor_forearm(mark):
+    """On all four forearms: raked back toward the elbow, clear of the side the arm folds onto and of the gun."""
+    m = Mesh()
+    L = {1: 0.15, 2: 0.18, 3: 0.22, 4: 0.26}[mark]
+    n = {1: 3, 2: 4, 3: 5, 4: 6}[mark]
+    for k in range(n):
+        y = -0.14 - 0.31 * k / (n - 1)
+        for s in (-1, 1):
+            thorn(m, (s * 0.04, y - 0.02 * (s > 0), -0.015), (s, 0.65, -0.35), L * (1 - 0.06 * k), mark, hook=(0, 1, 0))
+        if mark >= 3 or k % 2 == 0:
+            thorn(m, (0, y, -0.042), (0, 0.8, -1), L * 0.8, mark, hook=(0, 1, 0))
+    if mark >= 3:
+        # The elbow's: out past it.
+        E = {3: 0.34, 4: 0.48}[mark]
+        thorn(m, (0, -0.06, -0.03), (0, 1, -0.75), E, mark)
+        for s in (-1, 1):
+            thorn(m, (s * 0.034, -0.055, -0.01), (s * 0.75, 1, -0.35), E * 0.7, mark)
     return m
 
 
 def armor_thigh(mark):
+    """The knee's, on the end of the thigh; and on the tide all over it."""
     m = Mesh()
-    g = "tide" if mark >= 4 else None
-    n = mark
-    flare = 0.03 + 0.015 * mark
-    for k in range(n):
-        y = -0.1 - 0.46 * k / max(n - 1, 1) * (0.75 if n == 2 else 1)
-        zf = -0.1 + 0.03 * k / n
-        # Down the front, points forward; down the back, shorter.
-        leaf(m, (0, y, zf + 0.008), (0, y - 0.26, zf - flare - 0.03), (0, 0.25, -1), 0.14 - 0.012 * k, 0.026, ctrl=(0, y - 0.1, zf - 0.035), mat="solar",
-             glow=g if k % 2 == 0 else None)
-        if mark >= 3:
-            leaf(m, (0, y, 0.085 - 0.02 * k / n), (0, y - 0.2, 0.12 + flare * 0.7), (0, 0.25, 1), 0.1, 0.02, ctrl=(0, y - 0.1, 0.12))
-    # Either side of it, lying close (the other leg is near).
+    L = {2: 0.25, 3: 0.31, 4: 0.38}[mark]
+    thorn(m, (0, -0.71, -0.04), (0, 0.5, -1), L, mark, hook=(0, 1, 0.2))
     for s in (-1, 1):
-        leaf(m, mx(s, (0.06, -0.11, -0.01)), mx(s, (0.088, -0.4, 0.0)), mx(s, (1, 0, 0)), 0.11, 0.012, ctrl=mx(s, (0.09, -0.22, -0.01)))
+        thorn(m, (s * 0.04, -0.70, -0.025), (s * 0.7, 0.4, -0.9), L * 0.7, mark, hook=(0, 1, 0))
+    if mark >= 4:
+        for k in range(5):
+            y = -0.15 - 0.11 * k
+            thorn(m, (0, y, -0.085 + 0.006 * k), (0, 0.55, -1), 0.2 - 0.012 * k, mark, hook=(0, 1, 0))
+            for s in (-1, 1):
+                thorn(m, (s * 0.06, y - 0.04, -0.03), (s * 0.55, 0.6, -0.75), 0.16, mark, hook=(0, 1, 0))
+                thorn(m, (s * 0.05, y - 0.02, 0.05), (s * 0.45, 0.6, 1), 0.17, mark, hook=(0, 1, 0))
     return m
 
 
-
-
-def armor_scythe(mark):
-    """On the forearms of the climbing arms, which lie folded up its back: a mantis's scythe, back past the elbow on the
-    side away from the upper arm."""
+def armor_shin(mark):
     m = Mesh()
-    g = "tide" if mark >= 4 else None
-    tip = {2: (0, 0.22, -0.17), 3: (0, 0.38, -0.24), 4: (0, 0.50, -0.30)}[mark]
-    w = {2: 0.075, 3: 0.1, 4: 0.12}[mark]
-    leaf(m, (0, -0.46, -0.04), tip, (1, 0, 0), w, 0.015, ctrl=(0, -0.08, -0.17 - 0.015 * mark), mat="honed", prof=(0.5, 0.95, 1.0, 0.75, 0.0), glow=g,
-         under="honed", rim=0.007)
-    for k in range(2 * mark - 3):
-        y = -0.46 + 0.07 * k
-        leaf(m, (0, y, -0.045), (0, y + 0.03, -0.11 - 0.006 * mark), (0, 1, 0), 0.028, 0.012, mat="frame")
-    lathe(m, (0, -0.47, 0), (0, 1, 0), [(0, 0.052), (0.012, 0.056), (0.04, 0.056), (0.052, 0.052)], "frame", 10)
+    L = {3: 0.23, 4: 0.28}[mark]
+    n = {3: 3, 4: 5}[mark]
+    for k in range(n):
+        y = -0.24 - 0.4 * k / (n - 1)
+        q = 1 - 0.4 * k / (n - 1)
+        for s in (-1, 1):
+            # Down and back, so the knee can fold.
+            thorn(m, (s * 0.035 * q, y, 0.06 * q), (s * 0.6, -0.35, 1), L * (0.7 + 0.3 * q), mark, hook=(0, -0.2, 1))
+            if mark >= 4:
+                thorn(m, (s * 0.05 * q, y - 0.04, -0.015), (s, 0.4, -0.2), L * 0.6, mark, hook=(0, 1, 0))
+        thorn(m, (0, y - 0.03, -0.05 * q - 0.008), (0, 0.55, -1), L * 0.75, mark, hook=(0, 1, 0))
+    return m
+
+
+def armor_pelvis(mark):
+    """The hips': out over the thighs' joints."""
+    m = Mesh()
+    L = {3: 0.31, 4: 0.42}[mark]
+    for s in (-1, 1):
+        for root, d, k in (((0.10, 0.085, 0.0), (1, 0.45, 0.1), 1.0), ((0.095, 0.075, -0.045), (0.85, 0.4, -0.55), 0.8), ((0.095, 0.075, 0.045), (0.8, 0.4, 0.75), 0.9),
+                           ((0.06, 0.09, 0.06), (0.35, 0.5, 1), 0.8))[:mark]:
+            thorn(m, mx(s, root), mx(s, d), L * k, mark, hook=(0, 1, 0.2))
     return m
 
 
 # MARK: gun
 
+# How much bigger than stock it is at each mark (the game's `Mech.pistolSizes`, which says where its muzzle and sights
+# are): all of it ahead of and over the hand about `GUN_PIVOT` (`Mech.phasmGunPivot`); the grip and the trigger as they
+# were, in the hand.
+GUN_SIZE = {1: 1.2, 2: 1.45, 3: 1.75, 4: 2.1}
+GUN_PIVOT = A(0.0, 0.10, -0.06)
+
+
 def pistol(mark):
-    m = Mesh()
+    m, _ = ph.pistol()
+    ph_fit(m, mark)
+    k = GUN_SIZE[mark]
+    for ch in m.charts:
+        P = np.asarray(ch.pos, dtype=np.float64)
+        t = np.clip((P[:, 1] - 0.06) / 0.14, 0, 1)
+        w = (t * t * (3 - 2 * t))[:, None]
+        ch.pos = P * (1 - w) + (GUN_PIVOT + (P - GUN_PIVOT) * k) * w
+    return m
+
+
+def ph_fit(m, mark):
+    """What it has bolted on, at stock size."""
     by = ph.BORE_Y
     g = "tide" if mark >= 4 else None
-    end = {1: -1.36, 2: -1.40, 3: -1.45, 4: -1.49}[mark]
-    cr = {1: 0.076, 2: 0.096, 3: 0.118, 4: 0.126}[mark]
+    end = {1: -1.36, 2: -1.39, 3: -1.41, 4: -1.42}[mark]
+    cr = {1: 0.076, 2: 0.092, 3: 0.104, 4: 0.106}[mark]       # (under the sights' line)
     # The compensator: baffles standing off a throat, so light shows between them.
     nb = {1: 2, 2: 3, 3: 3, 4: 4}[mark]
     z0 = -1.285 if mark > 1 else -1.262
@@ -340,97 +403,28 @@ def pistol(mark):
                     sv.beam(m, p, A(s * 0.055, p[1] - 0.0, z + (0 if z > cz else -0.01)), 0.028, 0.02, "gunmetal", up=(0, 1, 0), bevel=0.004)
     # The bayonet under the muzzle: a long hooked blade.
     if mark >= 3:
-        L = {3: 1.60, 4: 1.70}[mark]
+        L = {3: 1.45, 4: 1.46}[mark]
         yb = {3: 0.232, 4: 0.225}[mark]
         box(m, -0.026, 0.026, yb - 0.045, yb + 0.02, -1.2, -0.98, "gunmetal", bevel=0.006)
-        leaf(m, (0, yb - 0.02, -1.0), (0, yb + 0.015, -L), (1, 0, 0), 0.11 + 0.015 * (mark - 3), 0.016, ctrl=(0, yb - 0.10, -1.34), mat="honed", under="honed",
+        leaf(m, (0, yb - 0.02, -1.0), (0, yb + 0.015, -L), (1, 0, 0), 0.11 + 0.015 * (mark - 3), 0.016, ctrl=(0, yb - 0.10, -1.25), mat="honed", under="honed",
              prof=(0.5, 0.9, 1.0, 0.8, 0.0), glow=g, rim=0.006)
-    return m
 
 
 # MARK: blink
 
-def wing(m, s, root, tip, drop, chord, n, g, spar=0.016, panels=5, bow=0.06, mark=1):
-    """One wing: a spar from `root` to `tip`, hung with panels of solar cells along its trailing side (toward `drop`), each
-    ending in a tooth, a vein of light between every two."""
-    a, b = mx(s, root), mx(s, tip)
-    d = mx(s, drop)
-    n = mx(s, n)
-    c = (a + b) / 2 + A(0, bow, 0) - mx(s, (bow * 0.8, 0, 0)) * 0.0
-    whip(m, [a, c, b], spar, spar * 0.35, "gunmetal", 6, 9)
-    tan = unit(b - a)
-    d = unit(d - tan * np.dot(d, tan) * 0.6)
-    nn = unit(np.cross(tan, d))
-    if np.dot(nn, n) < 0:
-        nn = -nn
-    def ch(t):
-        return chord * (0.55 + 1.1 * t) if t < 0.4 else chord * (0.99 - 1.2 * (t - 0.4))
-    for k in range(panels):
-        t0, t1 = 0.06 + 0.9 * k / panels, 0.06 + 0.9 * (k + 1) / panels
-        p0, p1 = bez(a, c, b, t0), bez(a, c, b, t1)
-        q0 = p0 + d * ch(t0) * 0.66 + tan * 0.012
-        q1 = p0 + (p1 - p0) * 1.0 + d * ch(t1) + tan * 0.05
-        slabpoly(m, [p0, p1, q1, q0], 0.009, "solar", nn)
-        # The vein on the panel's edge, both faces.
-        if g:
-            for sg in (-1, 1):
-                off = nn * sg * 0.0055
-                w = 0.008 if g == "rift" else 0.011
-                sv.beam(m, p0 + off + tan * 0.004, q0 + off + tan * 0.004, w, 0.003, g, up=nn * sg, bevel=0.0)
-        if g and mark >= 3:
-            for sg in (-1, 1):
-                o = nn * sg * (spar * 0.8) + d * 0.004
-                sv.beam(m, p0 + o, p1 + o, 0.006, 0.006, g, up=nn * sg, bevel=0.0)
-        sv.beam(m, p1, q1 + (q1 - p1) * 0.12, 0.012, 0.014, "frame", up=nn, bevel=0.0)
-
-
-WINGS = {
-    # (root, tip, trailing way, chord, panels): right-hand ones, on the torso.
-    1: [((0.07, 0.62, 0.185), (0.17, 1.00, 0.40), (0.1, -0.5, 1), 0.10, 3)],
-    2: [((0.07, 0.66, 0.18), (0.44, 1.16, 0.46), (0.5, -0.9, 0.5), 0.2, 4)],
-    3: [((0.07, 0.68, 0.18), (0.56, 1.36, 0.50), (0.6, -0.8, 0.5), 0.25, 5), ((0.07, 0.55, 0.19), (0.66, 0.92, 0.66), (0.3, -1, 0.4), 0.22, 4)],
-    4: [((0.07, 0.70, 0.18), (0.60, 1.52, 0.50), (0.6, -0.8, 0.5), 0.29, 6), ((0.07, 0.60, 0.19), (0.84, 1.13, 0.64), (0.3, -1, 0.4), 0.27, 6),
-        ((0.06, 0.48, 0.19), (0.66, 0.60, 0.78), (0.1, -1, 0.4), 0.23, 5)],
-}
-
-
-def boost_wings(mark):
+def boost_coil(mark):
+    """The rift's coil in the middle of its back: a ring of it more each mark."""
     m = Mesh()
     g = light(mark)
-    for root, tip, drop, chord, panels in WINGS[mark]:
-        for s in (-1, 1):
-            wing(m, s, root, tip, drop, chord, (0.3, 0.3, 1), g, spar=0.013 + 0.002 * mark, panels=panels, mark=mark)
-            joint = mx(s, root)
-            lathe(m, joint - A(s * 0.02, 0, 0.0), (s, 0, 0), [(0, 0.02 + 0.002 * mark), (0.05, 0.02 + 0.002 * mark)], "gunmetal", 10)
-    # The rift's coil they grow from, on its spine.
-    r = 0.045 + 0.006 * mark
-    c = A(0, 0.62, 0.16)
-    lathe(m, c, (0, 0.15, 1), [(0, r + 0.014), (0.03, r + 0.014), (0.045, r)], "frame", 12)
-    lathe(m, c + A(0, 0.005, 0.04), (0, 0.15, 1), [(0, r * 0.85), (0.008, r * 0.85), (0.016, r * 0.5), (0.016, 0)], [g, g, "gunmetal"], 12, caps=False)
-    for ch in m.charts:
-        ch.pos = ch.pos - WING_HINGE
-    return m
-
-
-def boost_shin(mark):
-    m = Mesh()
-    g = light(mark)
-    # Coils round the calf.
-    for k in range(min(mark, 3)):
-        y = -0.36 - 0.095 * k
-        r = 0.084 - 0.012 * k
-        zc = 0.005
-        lathe(m, (0, y, zc), (0, -1, 0), [(0, r * 0.9), (0.006, r + 0.006), (0.014, r + 0.006), (0.018, r), (0.03, r), (0.034, r + 0.006), (0.042, r + 0.006),
-                                          (0.048, r * 0.9)], ["frame", "frame", "frame", g, "frame", "frame", "frame"], 12)
-    # Spurs off the back of it, down and away from the thigh it folds against.
-    L0 = {1: 0.14, 2: 0.22, 3: 0.32, 4: 0.40}[mark]
-    for k in range(min(mark, 3)):
-        L = L0 * (1 - 0.27 * k)
-        y = -0.36 - 0.095 * k
-        for s in ((-1, 1) if mark >= 2 else (0,)):
-            a = A(s * 0.035, y - 0.024, 0.07 - 0.012 * k)
-            b = A(s * (0.06 + 0.012 * mark), y - 0.05 - L * 0.35, 0.09 + L)
-            leaf(m, a, b, (s * 0.8, 1, 0.2), 0.06 + 0.006 * mark, 0.018, ctrl=(a + b) / 2 + A(0, 0.045, 0), mat="solar", glow="tide" if mark >= 4 else None, rim=0.006)
+    r = 0.04 + 0.014 * mark
+    d = A(0, 0.12, 1)
+    c = A(0, 0.61, 0.15)
+    lathe(m, c, d, [(0, r + 0.016), (0.03, r + 0.016), (0.04, r + 0.004)], "frame", 14)
+    for k in range(mark):
+        q = r * (1 - 0.8 * k / 4)
+        z = 0.036 + 0.018 * k
+        lathe(m, c + unit(d) * z, d, [(0, q), (0.010, q), (0.013, q - 0.008), (0.017, q - 0.012)], [g, "frame", "gunmetal"], 14)
+    lathe(m, c + unit(d) * (0.036 + 0.018 * mark), d, [(0, r * 0.3), (0.012, r * 0.24), (0.02, 0)], g, 12, caps=False)
     return m
 
 
@@ -483,7 +477,7 @@ def cloak_shroud(mark):
     m = Mesh()
     g = light(mark)
     length = {1: 0.5, 2: 0.72, 3: 0.95, 4: 1.12}[mark]
-    cols = {1: 4, 2: 5, 3: 5, 4: 6}[mark]
+    cols = {1: 2, 2: 2, 3: 3, 4: 3}[mark]
     r = 0.03
     W = cols * 1.5 * r
     for s in (-1, 1):
@@ -558,14 +552,15 @@ ba.GLOW["eye2"] = np.array([0.25, 0.02, 0.01])
 # MARK: the list
 
 FITS = [
-    # name, maker, the part it hangs on (None: MarkLooksPhasm.swift places it), feature, marks, atlas sizes, ground, seed
-    ("torso", armor_torso, "torso", "armor", (1, 2, 3, 4), (256, 512, 1024, 1024), 1.78, 301),
-    ("head", armor_head, "head", "armor", (2, 3, 4), (512, 512, 512), 2.58, 302),
-    ("thigh", armor_thigh, "thigh", "armor", (2, 3, 4), (512, 512, 512), 1.64, 303),
-    ("scythe", armor_scythe, "forearm", "armor", (2, 3, 4), (256, 256, 512), 1.78, 304),
-    ("pistol", pistol, "pistol", "cannon", (1, 2, 3, 4), (512, 512, 1024, 1024), 1.6, 305),
-    ("wings", boost_wings, None, "boost", (1, 2, 3, 4), (512, 512, 1024, 1024), 1.78, 306),
-    ("shin", boost_shin, "shin", "boost", (1, 2, 3, 4), (256, 512, 512, 512), 0.86, 307),
+    # name, maker, the parts it hangs on (None: MarkLooksPhasm.swift places it), feature, marks, atlas sizes, ground, seed
+    ("torso", armor_torso, "torso", "armor", (1, 2, 3, 4), (256, 256, 512, 1024), 1.78, 301),
+    ("forearm", armor_forearm, ("forearm", "forearm_gun", "forearm_support"), "armor", (1, 2, 3, 4), (256, 256, 256, 512), 1.78, 304),
+    ("thigh", armor_thigh, "thigh", "armor", (2, 3, 4), (256, 256, 512), 1.64, 303),
+    ("head", armor_head, "head", "armor", (3, 4), (256, 512), 2.58, 302),
+    ("shin", armor_shin, "shin", "armor", (3, 4), (256, 512), 0.86, 307),
+    ("pelvis", armor_pelvis, "pelvis", "armor", (3, 4), (256, 256), 1.64, 311),
+    ("pistol", pistol, "pistol", "cannon", (1, 2, 3, 4), (1024, 1024, 1024, 1024), 1.6, 305),
+    ("coil", boost_coil, "torso", "boost", (1, 2, 3, 4), (256, 256, 256, 256), 1.78, 306),
     ("feelers", cloak_head, "head", "cloak", (1, 2, 3, 4), (256, 256, 256, 256), 2.58, 308),
     ("shroud", cloak_shroud, None, "cloak", (1, 2, 3, 4), (512, 512, 512, 512), 1.78, 309),
     ("tail", cluster_tail, "pelvis", "cluster", (1, 2, 3, 4), (512, 512, 512, 512), 1.64, 310),
@@ -583,7 +578,7 @@ def main():
             name = "%s_%d" % (base, mark)
             model = "phasm_mk_" + name
             if (only and name not in only and base not in only) and name in parts:
-                keep[name] = parts[name]
+                keep.update({k: v for k, v in parts.items() if v["model"] == model})
                 continue
             mesh = maker(mark)
             # Flat lights and the undersides of things need few texels: the rest has them.
@@ -595,14 +590,16 @@ def main():
             pivot, tris = ph.write(model, mesh, size, ground, seed + mark * 20)
             total += tris
             e = {"model": model, "pivot": bm.r3(pivot, 5)}
-            if base == "wings":
-                e["points"] = {"tip%d%s" % (k, "LR"[s > 0]): bm.r3(mx(s, w[1]) - WING_HINGE) for k, w in enumerate(WINGS[mark]) for s in (-1, 1)}
-            if on:
-                e["on"] = on
             e.update({"feature": feature, "from": mark})
             if mark != marks[-1]:
                 e["to"] = mark
-            keep[name] = e
+            if base == "pistol":
+                e["replaces"] = True
+            for k, at in enumerate(on if isinstance(on, tuple) else (on,)):
+                q = dict(e)
+                if at:
+                    q["on"] = at
+                keep[name if k == 0 else "%s_%d_%d" % (base, mark, k)] = q
     with open(path, "w") as f:
         f.write('{\n  "parts": {\n' + ",\n".join('    "%s": %s' % (k, json.dumps(v)) for k, v in keep.items()) + "\n  }\n}\n")
     print("%d triangles" % total)

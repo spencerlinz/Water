@@ -371,7 +371,7 @@ enum PhasmTest {
             if let ph = p.phasm {
                 let eye = ph.head.transformPoint(Mech.phasmEye)
                 let aim = viewForward(yaw: m.yaw, pitch: simd_clamp(m.pitch, -0.95, 0.75))
-                let rear = ph.gun.transformPoint(Mech.phasmSightRear)
+                let rear = ph.gun.transformPoint(m.phasmOnGun(Mech.phasmSightRear))
                 let ahead = dot(rear - eye, aim)
                 let offLine = length(rear - eye - aim * ahead)
                 let held = length(ph.wrist[2] - ph.gun.transformPoint(Mech.phasmSupport))

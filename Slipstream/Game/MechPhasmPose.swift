@@ -35,9 +35,10 @@ extension Mech {
         // rear sight just under the eye on the line of the aim. Kicking back and up with each shot.
         let kick = phasm.kick
         let a = phasm.ads * phasm.ads * (3 - 2 * phasm.ads)
-        let hip = t.transformPoint(float3(0.05, 0.5, -0.1) * Mech.size) + aim * (reach * (0.74 - 0.1 * kick)) + up * (0.25 * kick)
+        // (The bigger the gun, the lower it is held at the hip, so it stays down out of the view ahead.)
+        let hip = t.transformPoint(float3(0.05, 0.5 - 0.2 * (pistolSize - 1), -0.1) * Mech.size) + aim * (reach * (0.74 - 0.1 * kick)) + up * (0.25 * kick)
         let eye = ph.head.transformPoint(Mech.phasmEye)
-        let sight = Mech.phasmSightRear
+        let sight = phasmOnGun(Mech.phasmSightRear)
         let atEye = eye + aim * (Mech.phasmSightFromEye - 0.05 * Mech.size + sight.z - 0.08 * Mech.size * kick)
             - upAim * (sight.y - 0.06 * Mech.size + 0.03 * Mech.size) + upAim * (0.12 * Mech.size * kick)
         let gunWrist = hip + (atEye - hip) * a
@@ -66,7 +67,7 @@ extension Mech {
         if a > 0.01 {
             let mark = Mech.viewPivot(of: self, yaw: yaw) + viewForward(yaw: yaw, pitch: pitch) * phasm.aimDist
             var d = aim
-            for _ in 0..<2 { d = normalize(mark - phasmGun(wrist: ph.wrist[3], aim: d, up: up, flip: 0).transformPoint(Mech.phasmSightRear)) }
+            for _ in 0..<2 { d = normalize(mark - phasmGun(wrist: ph.wrist[3], aim: d, up: up, flip: 0).transformPoint(sight)) }
             if dot(d, aim) > cos(0.5) { gunAim = normalize(aim + (d - aim) * a) }
         }
         ph.gun = phasmGun(wrist: ph.wrist[3], aim: gunAim, up: up, flip: Mech.phasmFlip * kick * (1 - 0.5 * a))

@@ -806,8 +806,23 @@ extension Game {
         onSound?(.reload(own: s === player))
     }
 
-    private func phasmFire(_ s: Soldier, _ m: Mech, _ p: Mech.Pose, sneak: Bool) {
+    /// Where its shots start: the muzzle, unless what it aims at is nearer than that, or a wall is between (the barrel is
+    /// as long as a house is wide): then as far back along it as it takes, so nothing is too close to hit and nothing is
+    /// shot through a wall.
+    func phasmShotFrom(_ m: Mech, _ p: Mech.Pose) -> float3 {
         let muzzle = m.phasmMuzzle(p)
+        guard let gun = p.phasm?.gun else { return muzzle }
+        let breech = gun.transformPoint(m.phasmOnGun(float3(Mech.phasmMuzzle.x, Mech.phasmMuzzle.y, -0.25 * Mech.size)))
+        let length = simd_length(muzzle - breech), along = (muzzle - breech) / Swift.max(length, 0.01)
+        let near = dot(mechAim(m) - breech, along) - 1.5
+        let from = near < length ? breech + along * Swift.max(near, 0) : muzzle
+        if world.lineOfSight(breech, from) { return from }
+        let wall = world.shotCast(origin: breech, dir: along, maxT: length)?.t ?? 0
+        return breech + along * Swift.max(wall - 0.3, 0)
+    }
+
+    private func phasmFire(_ s: Soldier, _ m: Mech, _ p: Mech.Pose, sneak: Bool) {
+        let muzzle = phasmShotFrom(m, p)
         // A shotgun's load from a revolver: each pellet its own way, doing less the further it goes; one that strikes
         // someone on foot up close kills them (`hurtByMech`'s `lethal`); none gets into an enemy cleric's bubble. Out of
         // the cloak, four times it all.
@@ -937,8 +952,16 @@ extension Mech {
     static let phasmEye = float3(0, 0.2, -0.08) * size
     static let phasmSightFromEye: Float = 0.9 * size
 
+    /// How much bigger than stock the pistol is at each mark: all of it over and ahead of the hand, about this point on
+    /// it, the grip as it was (`Tools/build_mech_phasm_marks.py` has the same, `GUN_SIZE` and `GUN_PIVOT`).
+    static let pistolSizes: [Float] = [1, 1.2, 1.45, 1.75, 2.1]
+    static let phasmGunPivot = float3(0, 0.10, -0.06) * size
+    var pistolSize: Float { Mech.pistolSizes[Swift.min(Swift.max(mark(.cannon), 0), Mech.pistolSizes.count - 1)] }
+    /// Where a point on the stock pistol (over the hand) is on this one, in its own frame.
+    func phasmOnGun(_ at: float3) -> float3 { Mech.phasmGunPivot + (at - Mech.phasmGunPivot) * pistolSize }
+
     /// The pistol's muzzle, as posed.
-    func phasmMuzzle(_ p: Pose) -> float3 { (p.phasm?.gun ?? p.armR).transformPoint(Mech.phasmMuzzle) }
+    func phasmMuzzle(_ p: Pose) -> float3 { (p.phasm?.gun ?? p.armR).transformPoint(phasmOnGun(Mech.phasmMuzzle)) }
     /// Where a hand is (0 upper left, 1 upper right, 2 lower left, 3 lower right): its wrist.
     func phasmHand(_ p: Pose, _ i: Int) -> float3 { p.phasm?.wrist[i] ?? p.armL.translation }
 }

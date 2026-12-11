@@ -43,7 +43,8 @@ extension Presenter {
                 if look.parts["cylinder"] != nil, let at = pistol.points["cylinder"] {
                     // A sixth of a turn a shot, quickly, as the hammer comes back.
                     let turn = st.turn - Swift.min(st.kick, 1)
-                    addPiece(look, m, "cylinder", ph.gun * float4x4(translation: at * k) * float4x4(rotationZ: turn * .pi / 3), put)
+                    addPiece(look, m, "cylinder", ph.gun * float4x4(translation: m.phasmOnGun(at * k)) * float4x4(rotationZ: turn * .pi / 3)
+                             * float4x4(scale: float3(repeating: m.pistolSize)), put)
                 }
                 addMarksPhasm(f, m, p, look, put: put, right: right, up: up)
             } else {
@@ -72,7 +73,7 @@ extension Presenter {
                 let n = (st.kick - 0.7) / 0.3
                 // A heavier gun's flash is bigger, and leaves the compensator past the muzzle it had.
                 let mark = m.mark(.cannon)
-                let big = 1 + 0.16 * Float(Swift.max(mark - 1, 0)), out = 0.08 * Mech.size * Float(Swift.min(mark, 3)) * 0.8
+                let big = m.pistolSize, out = 0.035 * Mech.size * Float(Swift.min(mark, 3)) * big
                 addFlash(to: &f.particles, at: muzzle + along * (0.4 + out), size: 1.1 * n * big, right: right, up: up, color: float4(9, 5.5, 2.2, 0))
                 addFlash(to: &f.particles, at: muzzle + along * (1.4 + out), size: 0.7 * n * big, right: right, up: up, color: float4(6, 3.2, 1.2, 0))
                 if mark >= Mech.tideMark {

@@ -2207,7 +2207,8 @@ final class Presenter {
                 if let gun = p.phasm?.gun {
                     let along = normalize(gun.transformDir(float3(0, 0, -1)))
                     let over = normalize(gun.transformDir(float3(0, 1, 0)))
-                    let sights = gun.transformPoint(Mech.phasmSightRear) - along * (0.3 * Mech.size) + over * (0.01 * Mech.size)
+                    let sights = gun.transformPoint(m.phasmOnGun(Mech.phasmSightRear)) - along * (0.3 * Mech.size * m.pistolSize)
+                        + over * (0.01 * Mech.size * m.pistolSize)
                     eye = eye + (sights - eye) * a
                     // Down the sights onto the mark (the gun is turned so their line meets it), the view climbing with
                     // the muzzle as it kicks.

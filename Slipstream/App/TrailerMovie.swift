@@ -161,7 +161,9 @@ final class MovieFrames {
         let w = Swift.min(CVPixelBufferGetWidth(a), CVPixelBufferGetWidth(b)), h = Swift.min(CVPixelBufferGetHeight(a), CVPixelBufferGetHeight(b))
         let ra = CVPixelBufferGetBytesPerRow(a), rb = CVPixelBufferGetBytesPerRow(b)
         let x = Swift.min(Swift.max(Int(edge * Float(w)), 0), w)
-        for y in 0..<h {
+        // (Between the bars above and below.)
+        let bar = Int(Float(h) * TrailerTitles.barHeight / Trailer.ui.y)
+        for y in bar..<(h - bar) {
             memcpy(pb + y * rb, pa + y * ra, x * 4)
             guard x > 0, x < w else { continue }
             let row = (pb + y * rb).assumingMemoryBound(to: UInt8.self)

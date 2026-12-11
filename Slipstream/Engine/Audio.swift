@@ -3,7 +3,9 @@ import AudioToolbox
 import Foundation
 import simd
 
-/// Every sound in the game is synthesized at launch, so there are no audio assets to license.
+/// The game's sound: its effects, where they are heard from, and how loud. The effects are the project's own, so there is
+/// nothing to license: made ahead of time by `Tools/sfx` and kept as files (`SoundBank.swift`), or, those that aren't
+/// there, synthesized at launch.
 final class AudioSystem {
     let engine = AVAudioEngine()
     let environment = AVAudioEnvironmentNode()
@@ -57,7 +59,8 @@ final class AudioSystem {
     fileprivate var ownMech: [AVAudioPlayerNode] = []
     fileprivate var ownMechGain: [Float] = Array(repeating: 1, count: 8)
     fileprivate var ownMechEnds: [Double] = Array(repeating: -10, count: 8)
-    fileprivate var settleQuiet: AVAudioPCMBuffer?
+    /// A moment of silence, for the voices of one channel and those of two.
+    fileprivate var settleQuiet: [Bool: AVAudioPCMBuffer] = [:]
     /// Each mech sound by how far off it is heard from (`MechBand`), a few takes of each.
     fileprivate var mechBank: [String: [[AVAudioPCMBuffer]]] = [:]
     /// Mech sounds on their way here at the speed of sound.
@@ -66,6 +69,8 @@ final class AudioSystem {
     fileprivate var lastStep: [Int: Int] = [:]
     /// The player's own mech, while they pilot one: where its hull is, so what sounds on it is heard in the cockpit.
     fileprivate var ownHull: (pos: float3, radius: Float, height: Float)?
+    /// When the player's own mech was last heard walking through something.
+    private var lastUnderfoot: Double = -1
     /// The cockpit's loops (`setMechAmbience`): its reactor, its servos and its cannon spinning (each pitched by a
     /// varispeed), and the armour alarm; and the voices for SYLVARA's jets (the player's own first, in both ears; then
     /// the two nearest others, placed): each a low roar, a high one (pitched) and the wind.
@@ -106,15 +111,26 @@ final class AudioSystem {
     static let ownStepVolume: Float = 0.11
     static let otherStepVolume: Float = 0.28
 
-    private var shotSounds: [AVAudioPCMBuffer] = []
+    /// The player's own gun, by weapon: a few takes of each, in stereo.
+    private var shotSounds: [[AVAudioPCMBuffer]] = []
     private var steps: [AVAudioPCMBuffer] = []
-    private var buffers: [String: AVAudioPCMBuffer] = [:]
+    /// Each in one channel, to be placed in the world; what is heard in both ears is `inStereo` of it.
+    private let buffers = SoundTakes()
+    /// The stereo sound each of `buffers` is the one-channel mix of, or a copy of it in both ears, made as it is first played.
+    /// (With the one-channel one, which must last as long as it is the key.)
+    private var stereoOf: [ObjectIdentifier: (one: AVAudioPCMBuffer, two: AVAudioPCMBuffer)] = [:]
+    private let stereoFormat: AVAudioFormat
+    /// A sound of one channel comes out of the mixer this much quieter in each ear; one of two channels doesn't, so the
+    /// voices that play those are turned down by as much.
+    static let bothEars: Float = 0.7071
 
     /// With `offline`, nothing reaches the speakers: `measure` renders the mix to measure how loud it is.
     init(offline: Bool = false) {
         self.offline = offline
         format = AVAudioFormat(standardFormatWithSampleRate: AudioSystem.sampleRate, channels: 1)!
+        stereoFormat = AVAudioFormat(standardFormatWithSampleRate: AudioSystem.sampleRate, channels: 2)!
         buildSounds()
+        installRecordings()
         if offline, let stereo = AVAudioFormat(standardFormatWithSampleRate: AudioSystem.sampleRate, channels: 2) {
             try? engine.enableManualRenderingMode(.offline, format: stereo, maximumFrameCount: 4096)
         }
@@ -175,7 +191,7 @@ final class AudioSystem {
         for _ in 0..<12 {
             let n = AVAudioPlayerNode()
             engine.attach(n)
-            engine.connect(n, to: out, format: format)
+            engine.connect(n, to: out, format: stereoFormat)
             flat.append(n)
         }
         // A new voice is at full volume.
@@ -184,13 +200,14 @@ final class AudioSystem {
         func ownVoice() -> AVAudioPlayerNode {
             let n = AVAudioPlayerNode()
             engine.attach(n)
-            engine.connect(n, to: out, format: format)
+            engine.connect(n, to: out, format: stereoFormat)
             return n
         }
         // A rifle's tail outlasts the next few shots (and a mech cannon's round the next five).
         ownShots = (0..<6).map { _ in ownVoice() }
         ownCannon = (0..<6).map { _ in ownVoice() }
         buildZombieAudio()
+        installZombieRecordings()
         engine.attach(limiter)
         engine.attach(master)
         connectLimiter()
@@ -334,11 +351,11 @@ final class AudioSystem {
     /// change for a shot to wait on.
     private func tuneOwnGuns() {
         for n in ownShots {
-            n.volume = ownShotVolume
+            n.volume = ownShotVolume * AudioSystem.bothEars
             n.pan = 0
         }
         for n in ownCannon {
-            n.volume = AudioSystem.ownCannonVolume
+            n.volume = AudioSystem.ownCannonVolume * AudioSystem.bothEars
             n.pan = 0.2
         }
     }
@@ -407,10 +424,19 @@ final class AudioSystem {
         let k = free.first { !AudioSystem.unsettled(flatVolume[$0], volume) } ?? free.first
             ?? flat.indices.min { flatEnds[$0] < flatEnds[$1] }!
         let settle = AudioSystem.unsettled(flatVolume[k], volume)
-        flat[k].volume = volume
+        flat[k].volume = volume * AudioSystem.bothEars
         flatVolume[k] = volume
         flatEnds[k] = clock + Double(b.frameLength) / AudioSystem.sampleRate + (settle ? AudioSystem.settleTime : 0)
-        startSettled(flat[k], b, settle)
+        startSettled(flat[k], inStereo(b), settle)
+    }
+
+    /// A sound as the voices in both ears play it: its stereo version, or the same in each.
+    private func inStereo(_ b: AVAudioPCMBuffer) -> AVAudioPCMBuffer {
+        if b.format.channelCount == 2 { return b }
+        if let s = stereoOf[ObjectIdentifier(b)] { return s.two }
+        let s = b.inBothEars(stereoFormat)
+        stereoOf[ObjectIdentifier(b)] = (b, s)
+        return s
     }
 
     func handle(_ e: GameSound) {
@@ -418,10 +444,10 @@ final class AudioSystem {
         case .zombie, .zombieStep, .zombieClaw, .zombieWave:
             handleZombie(e)
         case let .shot(kind, pos, own):
-            let b = shotSounds[kind.rawValue]
-            if own { playOwnShot(b) } else { queueShot(kind, at: pos + float3(0, 1.4, 0)) }
-        case let .step(pos, own):
-            let b = steps.randomElement()!
+            let takes = shotSounds[kind.rawValue]
+            if own { playOwnShot(takes[buffers.fresh("gun.\(kind).own", of: takes.count)]) } else { queueShot(kind, at: pos + float3(0, 1.4, 0)) }
+        case let .step(pos, on, own):
+            let b = (on == .hard ? nil : buffers[on.sound]) ?? steps[buffers.fresh("step", of: steps.count)]
             if own { play2D(b, volume: AudioSystem.ownStepVolume) } else if inEarshot(pos, 25) { play3D(b, at: pos, volume: AudioSystem.otherStepVolume) }
         case let .impact(pos, metal):
             // On the player's own mech's hull: in the cockpit, not from where the camera is.
@@ -443,11 +469,13 @@ final class AudioSystem {
         case .plantComplete:
             play2D(buffers["armed"]!, volume: 0.55)
         case let .grenadeBlast(pos):
-            play3D(buffers["frag"]!, at: pos, volume: 1.0)
-            if inEarshot(pos, 20) { play2D(buffers["frag"]!, volume: 0.35) }
+            let b = buffers["frag"]!
+            play3D(b, at: pos, volume: 1.0)
+            if inEarshot(pos, 20) { play2D(b, volume: 0.35) }
         case let .flashBang(pos):
-            play3D(buffers["flashbang"]!, at: pos, volume: 1.0)
-            if inEarshot(pos, 24) { play2D(buffers["flashbang"]!, volume: 0.45) }
+            let b = buffers["flashbang"]!
+            play3D(b, at: pos, volume: 1.0)
+            if inEarshot(pos, 24) { play2D(b, volume: 0.45) }
         case let .earsRinging(amount):
             play2D(buffers["ring"]!, volume: 0.5 * amount)
         case .grenadePin:
@@ -455,11 +483,12 @@ final class AudioSystem {
         case let .smokePop(pos):
             play3D(buffers["smoke.pop"]!, at: pos, volume: 0.9)
         case let .explosion(pos):
-            play3D(buffers["boom"]!, at: pos, volume: 1.0)
+            let b = buffers["boom"]!
+            play3D(b, at: pos, volume: 1.0)
             // Close by, a blast is felt as much as heard, all round you: that goes by 40 m. Further off it is only
             // where it is, as loud as its distance leaves it (a car going up across the map is a far thud).
             let near = saturate(1 - length(pos - listener) / 40)
-            if near > 0 { play2D(buffers["boom"]!, volume: 0.6 * near * near) }
+            if near > 0 { play2D(b, volume: 0.6 * near * near) }
         case .defused:
             play2D(buffers["defused"]!, volume: 0.6)
         case .roundStart:
@@ -475,7 +504,7 @@ final class AudioSystem {
         case .fanfare:
             play2D(buffers["fanfare"]!, volume: 0.6)
         case .pickup:
-            play2D(buffers["dry"]!, volume: 0.6)
+            play2D(buffers["pickup"]!, volume: 0.6)
         case .knock:
             play2D(buffers["knock"]!, volume: 0.5)
         case .knockedDown:
@@ -490,7 +519,7 @@ final class AudioSystem {
             case .cancel: play2D(buffers["pingCancel"]!, volume: 0.3)
             }
         case let .plasma(pos, own):
-            if own { playOwnGun(buffers["ownPlasma"]!) } else if inEarshot(pos, 320) { play3D(buffers["plasma"]!, at: pos, volume: 1.0) }
+            if own { playOwnGun(inStereo(buffers["ownPlasma"]!)) } else if inEarshot(pos, 320) { play3D(buffers["plasma"]!, at: pos, volume: 1.0) }
         case let .plasmaHit(pos):
             if onOwnHull(pos) { playOwnMech(buffers["plasmaHit"]!, volume: AudioSystem.ownHullPlasma) } else if inEarshot(pos, 160) { play3D(buffers["plasmaHit"]!, at: pos, volume: 0.85) }
         case let .katana(kind, pos, own):
@@ -512,14 +541,14 @@ final class AudioSystem {
             if own { playOwnMech(buffers[name]!, volume: burst ? 0.5 : 0.35) } else { placeMech(name, at: pos, volume: burst ? 0.7 : 0.5, pool: .long, range: 400) }
         case let .phasmBlink(from, to, own):
             // Torn open where it goes in, and where it comes out (its pilot hears that one as their own).
-            if own { playOwnMech(buffers["phasmBlink"]!, volume: 0.55) } else { placeMech("phasmBlink", at: from, volume: 0.9, pool: .long, range: 220) }
-            if !own { placeMech("phasmBlink", at: to, volume: 0.9, pool: .long, range: 220) }
+            if own { playOwnMech(buffers["phasmBlink"]!, volume: 0.55) } else { placeMech("phasmBlink", at: from, volume: 0.4, pool: .long, range: 220) }
+            if !own { placeMech("phasmBlink", at: to, volume: 0.4, pool: .long, range: 220) }
         case let .phasmCloak(pos, on):
             // Only close by: it is meant to be missed.
             if inEarshot(pos, 30) { play3D(buffers["phasmCloak"]!, at: pos, volume: on ? 0.35 : 0.25) }
         case let .mechCannon(pos, own):
             // The pilot's own: on the voices of their own gunfire, a little to the right where the cannon is.
-            if own, let b = mechBank["cannon"]?[0].randomElement() { playOwnCannon(b) } else if !own { placeMech("cannon", at: pos, volume: 1.0, pool: .guns, range: 700) }
+            if own, let b = buffers["mech.cannon.own"] { playOwnCannon(inStereo(b)) } else if !own { placeMech("cannon", at: pos, volume: 1.0, pool: .guns, range: 700) }
         case let .vent(pos):
             if onOwnHull(pos) { playOwnMech(buffers["vent"]!, volume: AudioSystem.ownHullVent) } else if inEarshot(pos, 120) { play3D(buffers["vent"]!, at: pos, volume: 0.9) }
         case let .wallPing(pos):
@@ -527,17 +556,18 @@ final class AudioSystem {
         case let .jetPass(pos):
             if inEarshot(pos, 2500) { play3D(buffers["jet"]!, at: pos, volume: 1.0) }
         case let .megaBlast(pos):
-            play3D(buffers["megaboom"]!, at: pos, volume: 1.0)
+            let b = buffers["megaboom"]!
+            play3D(b, at: pos, volume: 1.0)
             // Felt as much as heard, all round you, a long way off.
             let near = saturate(1 - length(pos - listener) / 2500)
-            if near > 0 { play2D(buffers["megaboom"]!, volume: 0.75 * near) }
+            if near > 0 { play2D(b, volume: 0.75 * near) }
         case let .announce(line):
             announce(line.rawValue, lead: line.lead)
         case let .mechHit(damage, _):
             // A rattle of small arms, a clang (a round, a bolt), or a heavy blow (a rocket, a sword); the armour alarm is
             // a loop of its own (`setMechAmbience`).
             let tier = damage >= 400 ? 2 : damage >= 50 ? 1 : 0
-            if let b = mechBank["hullHit\(tier)"]?[0].randomElement() { playOwnMech(b, volume: AudioSystem.hullHitVolume[tier]) }
+            if let takes = mechBank["hullHit\(tier)"]?[0], !takes.isEmpty { let b = takes[buffers.fresh("hullHit\(tier)", of: takes.count)]; playOwnMech(b, volume: AudioSystem.hullHitVolume[tier]) }
         case .mechTargeted:
             playOwnMech(buffers["mechTargeted"]!, volume: 0.32)
         case let .mechStep(pos, kind, foot, strength, own):
@@ -571,13 +601,20 @@ final class AudioSystem {
             placeMech("buildingCrash", at: pos, volume: 0.65 + 0.35 * saturate(size), pool: .long, range: 1400, rate: 1.08 - 0.16 * saturate(size))
         case let .pieceBreak(pos, kind, size):
             let name = kind == .wood ? "pieceWood" : kind == .metal ? "pieceMetal" : "pieceStone"
-            placeMech(name, at: pos, volume: 0.55 + 0.45 * saturate(size), pool: .long, range: 160 + 240 * saturate(size), rate: 1.12 - 0.2 * saturate(size))
+            // Walked through by the player's own mech, it is underfoot and outside the hull; and several things broken at
+            // once are one crash, not each on top of the last.
+            let under = ownHull.map { length(pos - $0.pos) < $0.radius + 5 } ?? false
+            guard !under || clock - lastUnderfoot > 0.12 else { return }
+            if under { lastUnderfoot = clock }
+            placeMech(name, at: pos, volume: (0.55 + 0.45 * saturate(size)) * (under ? 0.45 : 1), pool: .long, range: 160 + 240 * saturate(size), rate: 1.12 - 0.2 * saturate(size))
         case let .streetLight(pos, kind, size):
             // A building's creak, quicker and higher for a steel pole; and steel breaking, small and then flat on the road.
+            // Quieter, too, from inside the mech that walks into it.
+            let k: Float = (ownHull.map { length(pos - $0.pos) < $0.radius + 8 } ?? false) ? 0.6 : 1
             switch kind {
-            case .bend: placeMech("buildingGroan", at: pos, volume: 0.3 + 0.2 * size, pool: .long, range: 120, rate: 1.75 - 0.2 * size)
-            case .snap: placeMech("pieceMetal", at: pos, volume: 0.4 + 0.3 * size, pool: .long, range: 180, rate: 1.4 - 0.25 * size)
-            case .land: placeMech("pieceMetal", at: pos, volume: 0.35 + 0.35 * size, pool: .long, range: 200, rate: 1.1 - 0.2 * size)
+            case .bend: placeMech("buildingGroan", at: pos, volume: k * (0.3 + 0.2 * size), pool: .long, range: 120, rate: 1.75 - 0.2 * size)
+            case .snap: placeMech("pieceMetal", at: pos, volume: k * (0.4 + 0.3 * size), pool: .long, range: 180, rate: 1.4 - 0.25 * size)
+            case .land: placeMech("pieceMetal", at: pos, volume: k * (0.35 + 0.35 * size), pool: .long, range: 200, rate: 1.1 - 0.2 * size)
             }
         case let .mechKneel(pos, kind, rising, own):
             let name = rising ? "mechRise" : "mechKneel"
@@ -651,7 +688,8 @@ final class AudioSystem {
     /// By weapon, band and variant.
     private var shotBank: [[[AVAudioPCMBuffer]]] = []
     private static let bandGain: [Float] = [1.0, 0.9, 1.3, 1.6]
-    private static let bandReverb: [Float] = [0.1, 0.05, 0, 0]
+    /// Next to none: each carries its own echo off the street, and a room's wash over that runs a fight's shots together.
+    private static let bandReverb: [Float] = [0.04, 0.02, 0, 0]
     private var pendingShots: [(at: Double, kind: WeaponKind, pos: float3)] = []
     private(set) var clock: Double = 0
     /// The level of the loudest shot heard lately, in dB, falling 15 dB a second.
@@ -709,7 +747,7 @@ final class AudioSystem {
         }
         guard let k = pick else { return }
         let variants = shotBank[kind.rawValue][band.rawValue]
-        let b = variants[Int.random(in: 0..<variants.count)]
+        let b = variants[buffers.fresh("gun.\(kind).\(band)", of: variants.count)]
         let n = shotVoices[k].node
         n.position = AVAudio3DPoint(x: p.x, y: p.y, z: p.z)
         n.reverbBlend = AudioSystem.bandReverb[band.rawValue]
@@ -769,6 +807,99 @@ final class AudioSystem {
 
     private func buildShotBank(_ guns: [GunVoice]) {
         shotBank = guns.map { g in ShotBand.allCases.map { band in (0..<3).map { _ in gunshot(g, band: band) } } }
+    }
+
+    // MARK: sounds made ahead of time
+
+    /// Puts the sounds that come as files (`SoundFiles`) in place of those made above. Every one of them is optional.
+    private func installRecordings() {
+        let files = SoundFiles.all
+        // Names that aren't a sound of `buffers` alone: guns, footsteps, and the mechs' by distance.
+        for (name, takes) in files where !name.hasPrefix("gun.") && !name.hasPrefix("mech.") && !name.hasPrefix("zombie.") && name != "step" { give(name, takes) }
+        if let t = files["step"] { steps = t.map { $0.inOneChannel(format) } }
+        for kind in WeaponKind.allCases {
+            // The launchers have none of their own made above: without files, they fire with the nearest gun's.
+            if kind.isLauncher {
+                let like: WeaponKind = kind == .rocketLauncher ? .marksman : .heavyPistol
+                shotSounds[kind.rawValue] = shotSounds[like.rawValue]
+                shotBank[kind.rawValue] = shotBank[like.rawValue]
+            }
+            if let t = files["gun.\(kind).own"] { shotSounds[kind.rawValue] = t.map { $0.inBothEars(stereoFormat) } }
+            for band in ShotBand.allCases {
+                if let t = files["gun.\(kind).\(band)"] { shotBank[kind.rawValue][band.rawValue] = t.map { $0.inOneChannel(format) } }
+            }
+        }
+        // A mech's sound close by, and from it, unless those come as files too, how it sounds a way off and far off.
+        for (file, takes) in files where file.hasPrefix("mech.") && file.hasSuffix(".near") {
+            let name = String(file.dropFirst(5).dropLast(5))
+            let near = takes.map { $0.inOneChannel(format) }
+            if buffers.takes[name] != nil { give(name, takes) }
+            guard let (mid, far, echo) = AudioSystem.distances(name) else {
+                mechBank[name] = [near]
+                continue
+            }
+            mechBank[name] = [near, near.map { dulled($0, cutoff: mid) }, near.map { dulled($0, cutoff: far, echo: echo) }]
+            for (k, band) in [(1, "mid"), (2, "far")] {
+                if let t = files["mech.\(name).\(band)"] { mechBank[name]?[k] = t.map { $0.inOneChannel(format) } }
+            }
+        }
+        // PHASM's blink, heard by others: it was looked for here and never made, so nobody heard one but its pilot.
+        if mechBank["phasmBlink"] == nil, let t = buffers.takes["phasmBlink"], let (mid, far, echo) = AudioSystem.distances("phasmBlink") {
+            mechBank["phasmBlink"] = [t, t.map { dulled($0, cutoff: mid) }, t.map { dulled($0, cutoff: far, echo: echo) }]
+        }
+        // SYLVARA's shot is one of `buffers` and the mechs' both.
+        if files["sniperShot"] != nil, let t = buffers.takes["sniperShot"], let (mid, far, echo) = AudioSystem.distances("sniperShot") {
+            mechBank["sniperShot"] = [t, t.map { dulled($0, cutoff: mid) }, t.map { dulled($0, cutoff: far, echo: echo) }]
+        }
+        if let own = files["mech.cannon.own"] { give("mech.cannon.own", own) } else if let near = mechBank["cannon"]?[0] { buffers.set("mech.cannon.own", near) }
+        if files["plasma"] != nil, let t = buffers.takes["plasma"] {
+            buffers.set("ownPlasma", t.map { p in
+                let own = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: p.frameLength)!
+                own.frameLength = p.frameLength
+                let k = AudioSystem.ownPlasmaVolume / ownShotVolume
+                for i in 0..<Int(p.frameLength) { own.floatChannelData![0][i] = p.floatChannelData![0][i] * k }
+                return own
+            })
+        }
+        if buffers.takes["pickup"] == nil { buffers.set("pickup", buffers.takes["dry"] ?? []) }
+    }
+
+    /// The dead's feet and claws (their voices are made in `ZombieAudio.swift`).
+    private func installZombieRecordings() {
+        func one(_ name: String) -> [AVAudioPCMBuffer]? { SoundFiles.all[name]?.map { $0.inOneChannel(format) } }
+        for kind in ZombieKind.allCases {
+            if let t = one("zombie.\(kind).step") { zombieKit.steps[kind.rawValue] = t }
+        }
+        if let t = one("zombie.drag") { zombieKit.drags = t }
+        if let t = one("zombie.claw") { zombieKit.claws = t }
+    }
+
+    /// Takes of a sound of `buffers`: in one channel for the world, their stereo kept for both ears.
+    private func give(_ name: String, _ takes: [AVAudioPCMBuffer]) {
+        buffers.set(name, takes.map { t in
+            let one = t.inOneChannel(format)
+            if t.format.channelCount == 2 { stereoOf[ObjectIdentifier(one)] = (one, t) }
+            return one
+        })
+    }
+
+    /// How a mech's sound dulls with distance: what is left of it (Hz) a way off and far off, and how much echo then. About
+    /// as those made here do (`buildMechBanks`, `buildCollapseSounds`); none for one only heard in the cockpit.
+    private static func distances(_ name: String) -> (mid: Double, far: Double, echo: Float)? {
+        switch name {
+        case _ where name.hasPrefix("step") || name.hasPrefix("land"): return (1300, 170, 0)
+        case _ where name.hasPrefix("hullHit"): return nil
+        case "cannon": return (1600, 350, 0)
+        case "mechDash", "jetIgnite": return (1800, 500, 0.35)
+        case "sniperShot": return (2200, 700, 0.4)
+        case "mechRocket": return (2400, 700, 0.35)
+        case "mechSwing": return (1500, 400, 0)
+        case "mechSword", "mechPunch": return (1800, 450, 0.35)
+        case "mechCollapse": return (1500, 350, 0.4)
+        case "buildingCrash", "buildingGroan": return (2000, 400, 0.45)
+        case "pieceWood", "pieceMetal", "pieceStone": return (2200, 500, 0.3)
+        default: return (1800, 500, 0.35)
+        }
     }
 
     // MARK: movement loops
@@ -1276,7 +1407,7 @@ final class AudioSystem {
             GunVoice(crack: 0.95, body: 0.85, bodyFreq: 118, tail: 0.5, tailDecay: 7.5, brightness: 0.68, length: 0.8),
             // Grenades aren't fired, but the list is indexed by weapon kind.
             GunVoice(crack: 0, body: 0, bodyFreq: 100, tail: 0, tailDecay: 10, brightness: 0.5, length: 0.1),
-            // The launchers make their own sounds (`Launchers.swift`): these only keep the list in step with the kinds.
+            // The launchers' come as files (`installRecordings`): these only keep the list in step with the kinds.
             GunVoice(crack: 0, body: 0, bodyFreq: 100, tail: 0, tailDecay: 10, brightness: 0.5, length: 0.1),
             GunVoice(crack: 0, body: 0, bodyFreq: 100, tail: 0, tailDecay: 10, brightness: 0.5, length: 0.1),
             // FAL: a full-power 7.62 NATO round, heavier than any of the 5.56s and the AK. A hard crack, a deep chest
@@ -1288,7 +1419,7 @@ final class AudioSystem {
         ]
         assert(guns.count == WeaponKind.allCases.count)
         // Your own gun, close up and in full.
-        shotSounds = guns.map { gunshot(duration: $0.length, crack: $0.crack, body: $0.body, bodyFreq: $0.bodyFreq, tail: $0.tail, tailDecay: $0.tailDecay, brightness: $0.brightness) }
+        shotSounds = guns.map { [gunshot(duration: $0.length, crack: $0.crack, body: $0.body, bodyFreq: $0.bodyFreq, tail: $0.tail, tailDecay: $0.tailDecay, brightness: $0.brightness).inBothEars(stereoFormat)] }
         buildShotBank(guns)
         for v in 0..<4 {
             var lp: Float = 0
@@ -1856,7 +1987,7 @@ extension AudioSystem {
         let band = AudioSystem.mechBand(d)
         let takes = bank[band.rawValue]
         guard !takes.isEmpty else { return }
-        let k = take.map { $0 % takes.count } ?? Int.random(in: 0..<takes.count)
+        let k = take.map { $0 % takes.count } ?? buffers.fresh("mech.\(name)", of: takes.count)
         let b = rate == 1 ? takes[k] : varied(takes[k], rate: rate)
         let play: () -> Void = { [weak self] in self?.startMech(b, at: p, volume: volume, pool: pool, band: band, charge: charge) }
         if d < 20 { play() } else { pendingMech.append((clock + Double(d / AudioSystem.speedOfSound), play)) }
@@ -1953,12 +2084,13 @@ extension AudioSystem {
             start(node, b)
             return
         }
-        if settleQuiet == nil {
-            settleQuiet = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(AudioSystem.settleFrames))
-            settleQuiet?.frameLength = AVAudioFrameCount(AudioSystem.settleFrames)
-            if let q = settleQuiet { for i in 0..<AudioSystem.settleFrames { q.floatChannelData![0][i] = 0 } }
+        let stereo = b.format.channelCount == 2
+        if settleQuiet[stereo] == nil, let q = AVAudioPCMBuffer(pcmFormat: b.format, frameCapacity: AVAudioFrameCount(AudioSystem.settleFrames)) {
+            q.frameLength = AVAudioFrameCount(AudioSystem.settleFrames)
+            for c in 0..<Int(b.format.channelCount) { q.floatChannelData![c].update(repeating: 0, count: AudioSystem.settleFrames) }
+            settleQuiet[stereo] = q
         }
-        guard let q = settleQuiet else { return start(node, b) }
+        guard let q = settleQuiet[stereo] else { return start(node, b) }
         node.scheduleBuffer(q, at: nil, options: .interrupts, completionHandler: nil)
         node.scheduleBuffer(b, at: nil, options: [], completionHandler: nil)
     }
@@ -2911,5 +3043,87 @@ extension AudioSystem {
             }, peak: 0.9)
         }
         mechBank["pieceStone"] = bands([stone(), stone(), stone()], mid: 1400, far: 350, echo: 0.3)
+    }
+}
+
+// MARK: - the sound report
+
+extension AudioSystem {
+    /// One sound as the game has it in memory: for `--sound-report` (`SoundReport.swift`).
+    struct Catalogued {
+        let name: String
+        /// Which of the report's families it is judged in.
+        let family: String
+        /// Plays over and over, so its end must meet its start.
+        let loop: Bool
+        let buffer: AVAudioPCMBuffer
+    }
+
+    /// Every sound there is, each take and each distance band of it.
+    func catalogue() -> [Catalogued] {
+        var out: [Catalogued] = []
+        let loopNames: Set<String> = ["smoke.hiss", "w.babble", "w.roar", "d.engine", "m.wind", "m.zipwhine", "m.scrape",
+                                      "c.reactor", "c.servo", "c.spin", "c.alarm", "j.low", "j.high"]
+        func add(_ name: String, _ family: String, _ b: AVAudioPCMBuffer, loop: Bool = false) {
+            out.append(Catalogued(name: name, family: family, loop: loop, buffer: b))
+        }
+        for kind in WeaponKind.allCases where kind.rawValue < shotSounds.count {
+            // A grenade isn't fired.
+            if kind == .frag { continue }
+            for (k, b) in shotSounds[kind.rawValue].enumerated() { add("gun.\(kind).own.\(k)", "guns", b) }
+            for band in ShotBand.allCases {
+                for (k, b) in shotBank[kind.rawValue][band.rawValue].enumerated() { add("gun.\(kind).\(band).\(k)", "guns far off", b) }
+            }
+        }
+        for (k, b) in steps.enumerated() { add("step.\(k)", "footsteps", b) }
+        // What a mech sound's near takes are: the bands further off are made from them.
+        for (name, bank) in mechBank {
+            for (band, takes) in bank.enumerated() {
+                for (k, b) in takes.enumerated() {
+                    let bandName = ["near", "mid", "far"][band]
+                    add("mech.\(name).\(bandName).\(k)", band == 0 ? AudioSystem.family(name) : AudioSystem.family(name) + " far off", b)
+                }
+            }
+        }
+        let banked = Set(mechBank.keys)
+        for (name, takes) in buffers.takes where !banked.contains(name) {
+            for (k, b) in takes.enumerated() {
+                add(takes.count > 1 ? "\(name).\(k)" : name, AudioSystem.family(name), stereoOf[ObjectIdentifier(b)]?.two ?? b, loop: loopNames.contains(name))
+            }
+        }
+        let z = zombieKit
+        for kind in ZombieKind.allCases {
+            for cry in [ZombieCry.groan, .snarl, .shriek, .death] {
+                for (k, b) in z.cries[kind.rawValue][cry.rawValue].enumerated() { add("zombie.\(kind).\(cry).\(k)", "zombies", b) }
+            }
+            for (k, b) in z.steps[kind.rawValue].enumerated() { add("zombie.\(kind).step.\(k)", "footsteps", b) }
+        }
+        for (k, b) in z.drags.enumerated() { add("zombie.drag.\(k)", "footsteps", b) }
+        for (k, b) in z.claws.enumerated() { add("zombie.claw.\(k)", "impacts", b) }
+        for (k, b) in z.owls.enumerated() { add("zombie.owl.\(k)", "ambience", b) }
+        for (name, b, loop) in [("horn", z.waveStart, false), ("wavedone", z.waveDone, false), ("night", z.bed, true), ("fire", z.fire, true), ("drone", z.drone, true)] {
+            if let b { add("zombie.\(name)", name == "wavedone" || name == "horn" ? "interface" : "ambience", b, loop: loop) }
+        }
+        return out.sorted { $0.name < $1.name }
+    }
+
+    private static func family(_ name: String) -> String {
+        if name.hasPrefix("step.") { return "footsteps" }
+        if name.hasPrefix("step") || name.hasPrefix("land") { return "mech feet" }
+        switch name {
+        case "cannon", "mech.cannon.own", "mechRocket", "plasma", "ownPlasma", "sniperShot", "sniperCharge", "mechSword", "mechPunch", "mechSwing": return "mech weapons"
+        case "boom", "frag", "megaboom", "flashbang", "plasmaHit", "smoke.pop": return "explosions"
+        case "buildingGroan", "buildingCrash", "pieceWood", "pieceMetal", "pieceStone", "mechCollapse": return "destruction"
+        case "tick", "ping", "thud", "wallPing", "k.flesh", "k.metal", "k.wall", "headshot", "katanaDeflect": return "impacts"
+        case "reload", "dry", "pickup", "pin": return "gun handling"
+        case "k.swing", "katanaDraw", "katanaSwing": return "blades"
+        case "smoke.hiss", "w.babble", "w.roar", "d.engine", "m.wind", "jet": return "ambience"
+        case "ring", "beep", "armed", "defused", "radio", "win", "lose", "sad", "buy", "fanfare", "confirm", "ding", "kill", "knock", "knockedDown",
+             "revived", "locking", "locked", "mechTargeted", "c.alarm": return "interface"
+        case _ where name.hasPrefix("ping"): return "interface"
+        case _ where name.hasPrefix("m."): return "movement"
+        case _ where name.hasPrefix("hullHit"): return "impacts"
+        default: return "mech body"
+        }
     }
 }

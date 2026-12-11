@@ -215,7 +215,7 @@ extension GameSound {
     var outside: GameSound {
         switch self {
         case let .shot(k, p, _): return .shot(k, p, own: false)
-        case let .step(p, _): return .step(p, own: false)
+        case let .step(p, on, _): return .step(p, on: on, own: false)
         case let .move(m, p, _): return .move(m, p, own: false)
         case let .plasma(p, _): return .plasma(p, own: false)
         case let .katana(k, p, _): return .katana(k, p, own: false)

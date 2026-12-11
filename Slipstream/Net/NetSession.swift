@@ -1812,7 +1812,7 @@ extension Game {
                 onSound?(.hitConfirm(headshot: headshot))
             }
         case let .step(id):
-            if Int(id) != you, let s = soldier(id) { onSound?(.step(s.pos, own: false)) }
+            if Int(id) != you, let s = soldier(id) { onSound?(.step(s.pos, on: footing(at: s.pos), own: false)) }
         case .reload:
             break
         case .planted:
@@ -1872,8 +1872,11 @@ extension Game {
                 let from = mechs.filter { $0.landed }.min { length($0.shownPos - pos) < length($1.shownPos - pos) }
                 let own = from.map { $0.pilot != nil && $0.pilot == you && length($0.shownPos - pos) < 30 } ?? false
                 onSound?(.mechRocket(pos, own: own))
-            } else {
-                onSound?(.grenadePin)
+            } else if k != .suitRocket {
+                // Someone's launcher, from where they fire it (a suit's is heard by its own event); the player heard
+                // their own as they fired it.
+                let mine = player.map { $0.alive && length($0.eye - pos) < 1.5 } ?? false
+                if !mine { onSound?(.shot(k == .grenade ? .grenadeLauncher : .rocketLauncher, pos - float3(0, 1.4, 0), own: false)) }
             }
             // Out of an ANVIL's shoulder box: its flash and smoke.
             if k == .mechRocket, mechs.contains(where: { $0.isAnvil && length($0.shownPos - pos) < 25 }), length(vel) > 1 {

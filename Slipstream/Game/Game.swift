@@ -26,7 +26,7 @@ struct KillEntry {
 /// Sound and combat events the audio layer and the bots react to.
 enum GameSound {
     case shot(WeaponKind, float3, own: Bool)
-    case step(float3, own: Bool)
+    case step(float3, on: Footing = .hard, own: Bool)
     case impact(float3, metal: Bool)
     case hit(float3)
     case hitConfirm(headshot: Bool)

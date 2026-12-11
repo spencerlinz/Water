@@ -648,6 +648,8 @@ final class Soldier {
     var crouch: Float = 0
     var wantsCrouch = false
     var moveStepAccum: Float = 0
+    /// Since a foot of theirs was last heard coming down (here: it isn't part of `Motion`, which goes to the other Macs).
+    var sinceFoot: Float = 10
     /// Sliding, mantling, ziplines, skydiving and the rest: see Movement.swift.
     var motion = Motion()
 

@@ -467,7 +467,7 @@ extension GameSound {
     /// Where it is, for one heard in the world.
     var position: float3? {
         switch self {
-        case let .shot(_, p, _), let .step(p, _), let .impact(p, _), let .hit(p), let .bombBeep(p), let .explosion(p),
+        case let .shot(_, p, _), let .step(p, _, _), let .impact(p, _), let .hit(p), let .bombBeep(p), let .explosion(p),
              let .grenadeBlast(p), let .flashBang(p), let .smokePop(p), let .move(_, p, _), let .plasma(p, _), let .katana(_, p, _),
              let .mechDash(p, _), let .sylvaraJet(p, _, _), let .mechCannon(p, _), let .plasmaHit(p), let .vent(p), let .sniperCharge(p, _),
              let .sniperShot(p, _), let .knife(_, p, _), let .wallPing(p), let .jetPass(p), let .megaBlast(p),

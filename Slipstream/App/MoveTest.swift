@@ -540,6 +540,15 @@ enum MoveTest {
             check("climbing Saltline's east roof leads off nowhere", east <= m.world.keepIn!.max.x + 0.01, "roof at \(f(roof)) m, furthest east \(f(east)) m")
         }
 
+        // MARK: what is heard
+        let over = SoundReport.walkingOver()
+        func count(_ l: [(Double, GameSound)], _ is_: (GameSound) -> Bool) -> Int { l.filter { is_($0.1) }.count }
+        func landing(_ e: GameSound) -> Bool { if case .move = e { return true } else { return false } }
+        let on = Set(over.now.compactMap { e -> Footing? in if case let .step(_, on, _) = e.1 { return on } else { return nil } })
+        check("walking over low things and stairs is heard as footsteps, on what they are: no landings, no climbs",
+              count(over.now, landing) == 0 && count(over.now) { !landing($0) } > 8 && on == Set(Footing.allCases),
+              "\(count(over.now) { !landing($0) }) steps, \(count(over.now, landing)) landings and climbs, on \(on.map { "\($0)" }.sorted().joined(separator: ", ")) (it was \(count(over.was) { !landing($0) }) and \(count(over.was, landing)))")
+
         // MARK: frame rates
         print("== The same at 30, 60 and 144 frames a second ==")
         var rows: [(String, [Float])] = []

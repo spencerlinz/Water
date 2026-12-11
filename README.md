@@ -575,6 +575,11 @@ to make the bots, movement and collision better.
 
 ### Hearing a fight
 
+The sound effects are made by `Tools/sfx/make.py` (one recipe to a sound, several takes of each) and kept in
+`Assets/audio/sfx/`, which `Engine/SoundBank.swift` loads; a sound with no file there is synthesized at launch as they all
+once were. Never the same take twice running. `--sound-report` and the sound critic (`Tools/sound_critic/`) score them.
+To change one, edit its recipe and run `python3.11 Tools/sfx/make.py <name>`; how loud it plays is in `Tools/sfx/levels.py`.
+
 Gunfire is mixed the way the big battle royales do it, so a busy match stays readable (`Engine/Audio.swift`):
 
 - Every gun has four sounds by distance: up close the full crack, body and a short tail; then a duller crack and
@@ -594,7 +599,7 @@ Gunfire is mixed the way the big battle royales do it, so a busy match stays rea
 - A blast is as loud as its distance leaves it: one across the map is a far thud, not one beside you (close by, within
   40 m, it is felt all round as well).
 - The mechs have their own sounds: a dash is a jet burst (an ignition crack, a roar of thrust and a deep thump), and the
-  cannon a deep pulse (a hard chirp dropping to a growl over a thump and a sub), chosen by ear from a few made to sample.
+  cannon a hard crack and bark over a thump, with the barrels and the arm they hang from ringing.
 
 Measured by `--gunfire-test`, before and after:
 
@@ -690,10 +695,12 @@ view widens slightly with speed, and the gun drops while sprinting and is lowere
 swimming. Other soldiers are drawn sliding (leaning back, lead leg out), mantling, hanging from a zip line and
 spread out in free fall. Bots sprint to anything more than 10 m away and mantle what's in their way.
 
-Movement has its own sounds, made in code like the rest: a scuff for a jump, a thump for a landing (heavier from a
-long fall or a skydive), grit as a slide starts, a slap for a wall kick, hands and a scrape for a mantle, the clack
-of a zip line, a whoomp from a jump pad and a splash. Other people's are heard where they are. Your own wind in free
-fall, the cable's whine on a zip line and the scrape under a slide rise and fall with your speed.
+Footsteps are heard on what they land on (road, metal, wood, rubble: `Game/Footing.swift`), and a step up onto
+something low or down off it is a footstep too; `--move-test` checks it. Movement has its own sounds, made like the
+rest: a scuff for a jump, a thump for a landing (heavier from a long fall or a skydive), grit as a slide starts, a
+slap for a wall kick, hands and a scrape for a mantle, the clack of a zip line, a whoomp from a jump pad and a splash.
+Other people's are heard where they are. Your own wind in free fall, the cable's whine on a zip line and the scrape
+under a slide rise and fall with your speed.
 
 **Edges.** Trees collide as their drawn trunks do (`Game/TreeTrunks.swift` reads each tree model and follows its
 stems), and bullets stop at the trunk up to its height. A body stopped by something it only clips, by up to 30 cm (a
@@ -1078,6 +1085,7 @@ None of these opens a window.
 | `Slipstream --anvil-shots <dir>` | The ANVIL dropping, beside the first mech, from all sides, walking and running (with frame strips), its plasma, rockets and punch, and a wall melted through |
 | `Slipstream --sylvara-shots <dir>` | SYLVARA at a station, beside the first mech, from all sides and close, the pilot's view and scope (and both under fire), walking (a frame strip), lifting off and flying, its laser on someone from the side, the cockpit and their own eyes, and the shot landing |
 | `Slipstream --mech-gait <dir>` | Each mech's moves measured as the game poses them (`<dir>/gait.txt`): walking, running and at half speed, starting and stopping, a quarter turn where it stands, strafing and swapping sides, a dash, an 8 m ledge, the drop from the sky, its sword or punch, its guns and being hit. For each: how far a planted foot slides, time at full reach, the knees' range, how low the hips go and where in the stride, steps a second, the hull's twist and sway, where each foot lands in the stride (`Mech.footfallPhase`) and the pilot's camera; with side and behind frame strips from cameras fixed to the ground, the footfalls pinned. Starting and stopping also give how fast a planted foot slides, when the first foot lifts, the steps after letting go and how square it stands at the end. On uneven ground built on the Proving Ground: up and down a 20° slope, across it, up and down a flight of steps and over a kerb, each giving how far a sole that is down goes into the ground under it or stands off it, how clear the swinging foot keeps of it, the knees, the hips over the ground and how far a planted foot slides. Limping at 25% and 10% of its armour: each foot's time down and alone, how low the hips go and how far the hull rolls with each. SYLVARA's barrel roll (how far its feet sweep, and how clear its legs keep of its arms, rifle and wings) and its rifle's kick (how far the hull's chest and the muzzle go, how far the rifle pitches up, how soon the kick is gone, and how far it braces over the charge). Then its states (`App/MechGaitStates.swift`, `<dir>/states.txt`; alone with `MECH_GAIT_ONLY=states`): each mech wrecked out of a walk (struck from ahead-left, behind, the right), kneeling empty, boarded and rising, left and kneeling again, dropped from the sky and kneeling, and breaking free of a pit walled 7 m high: hip and cockpit heights over time, the hull's lean and roll and which way it tips against the blow, foot slide, knees, the knees', hull's and arms' clearance over the ground, the cockpit's from the legs, and for the hop its peak, time in the air and frames inside a wall; with side and front strips (`<kind>_wreck_*`, `<kind>_kneel_*`, `<kind>_dropkneel_side`, `<kind>_pit_*`, the hop's path pinned) |
+| `Slipstream --sound-report <dir>` | Every sound in the game as WAVs (`App/SoundReport.swift`): each take as the game holds it (`sounds/`), each sound event through the mix (`heard/`), and a few seconds of play (`scenes/`). Then `python3.11 -I Tools/sound_critic/critic.py <dir> [--before <dir>] [--sheets]` scores them, worst first, in `<dir>/report.md` |
 | `Slipstream --mech-sound-report <dir>` | Every sound the mechs make rendered offline to WAVs (`App/MechSoundReport.swift`), with their levels in `levels.csv`: each alone as the pilot's own and another's at 15, 60 and 200 m, beside references (your rifle, a frag, a big blast), and scenes from the game on Big Austin, among them a mech wrecked (another's 60 m off, and your own), and another's rising as it is climbed into and kneeling as it is left |
 | `Slipstream --sylvara-video <dir>` | A film of SYLVARA (`<dir>/sylvara.mp4`, 1280x720 at 30 frames a second, written with AVFoundation): standing, walking, running, lifting off, flying, a barrel roll each way, hovering, landing, then through its scope onto someone down the street (the reticle red on them, the laser, the shot) and a shot from the side |
 | `Slipstream --hex-test` | Mech Royale: the board and its sides; the plan (two outer hexes to each inner one, the final three touching, each hex's rings closing toward its way out on dry ground, the same plan worked out by a client); the walls stopping shots, sight and the bots' paths, and a shot lighting one up; a whole 120-player match between bots in which nobody crosses a standing wall, nearly everyone gets through each move and is paid, the hexes left are bombed flat with nobody alive in them and nobody bombed out can be bought back, every bot getting its turn to search for a way within 2 s in each move; a lone bot crossing from 150 m out; and a lone bot from inside each hex's last circle getting through every way of both moves within the window the game gives |

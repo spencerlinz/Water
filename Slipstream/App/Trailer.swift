@@ -384,8 +384,12 @@ final class TrailerStage {
         map = GameMap(id: id)
         if let haze = Trailer.program.haze { map.environment.fogDensity = haze }
         if !Trailer.program.cables, let city = map.city {
-            // (Thinned to nothing, rather than taken out: what they are strung from knows them by their numbers.)
-            for i in city.beams.indices where city.beams[i].walk == .cable { city.beams[i].radius = 0.0005 }
+            // (Put out of sight, rather than taken out: what they are strung from knows them by their numbers.)
+            for i in city.beams.indices where city.beams[i].walk == .cable {
+                city.beams[i].a = float3(0, -300, 0)
+                city.beams[i].b = float3(0, -300.1, 0)
+                city.beams[i].radius = 0.001
+            }
         }
         let items = MapBuilder.buildGeometry(map: map, renderer: renderer)
         // What bullets meet is made in the background; destruction needs it.

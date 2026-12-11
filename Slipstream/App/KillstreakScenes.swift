@@ -324,16 +324,16 @@ enum KillstreakScenes {
         let first = lights.max { $0.foot.z < $1.foot.z }
         let lx = first?.foot.x ?? -14
         st.marks["lights"] = float3(lx, 0, first?.foot.z ?? -100)
-        st.fighter("a", 0, .anvil, 15.2, -58, yaw: 0)
-        st.fighter("b", 1, .standard, 2, -52, yaw: 0)
-        st.fighter("c", 2, .cleric, -9, -47, yaw: 0)
+        st.fighter("a", 0, .anvil, 14.2, -90, yaw: 0)
+        st.fighter("b", 1, .standard, 1, -82, yaw: 0)
+        st.fighter("c", 2, .cleric, -12, -84, yaw: 0)
         _ = lx
     }, direct: { st, t in
         for i in 0..<3 { st.face(i, 0, -0.02) { $0.forward = 1; $0.sprint = i != 2 || true } }
         for key in ["a", "b"] { if let m = st.m(key) { st.footfalls(m, key: key, from: st.frame.eye, strength: 0.45) } }
     }, camera: { st, time in
-        let eye = st.at(4, -122, up: 2.4) + float3(0, 0.3, -4) * time.u
-        return cam(eye, float3(8.5, eye.y + 6.5, -84), 58)
+        let eye = st.at(1, -152, up: 1.8) + float3(0, 0.3, -3) * time.u
+        return cam(eye, float3(4.5, eye.y + 6.2, -112), 56)
     }, preroll: 0.5, still: 0.5)
 
     // MARK: the five
@@ -361,7 +361,7 @@ enum KillstreakScenes {
 
     static let roster: [TrailerScene] = [
         rosterScene(.standard, "who_mech", round: 0.55, act: { st, t, m in
-            st.face(0, st.yaw(seenFrom: sunSide, round: 0.55) - 0.1 * t, 0.03) { $0.fire = t > 0.25; $0.grenade = t > 1.1 && t < 1.2 }
+            st.face(0, st.yaw(seenFrom: sunSide, round: 0.55) - 0.1 * t, 0.03) { $0.fire = t > 0.25; $0.grenade = t > 1.95 && t < 2.05 }
             if m.firing { st.kick(0.16) }
         }, camera: { _, time, m in
             let a = sunSide + mixf(0.16, -0.12, ease(time.u))
@@ -394,20 +394,14 @@ enum KillstreakScenes {
             let a = sunSide + mixf(0.12, -0.12, ease(time.u))
             return cam(m.pos + float3(sin(a), 0, -cos(a)) * 34 + up * 1.8, chest(m) - up * 1.6, 50)
         }),
-        rosterScene(.phasm, "who_phasm", round: 0, preroll: 0.6, at: (-3, 100), act: { st, t, m in
+        rosterScene(.phasm, "who_phasm", round: -0.3, preroll: 0.6, still: 0.7, at: (-3, 100), act: { st, t, m in
             // Out of nothing.
             m.phasm.cloak = t < 0.1 ? 1 : Swift.max(0, 1 - (t - 0.1) / 0.3)
             m.phasm.cloakWait = 10
-            st.face(0, 0, 0) {
-                $0.forward = 1
-                $0.sprint = true
-                $0.crouch = t > 0.3 && t < 0.9
-                $0.jump = t > 1.05 && t < 1.1
-            }
+            st.face(0, st.yaw(seenFrom: sunSide, round: -0.3), 0.03) { $0.fire = t > 0.95 && t < 1.0 }
         }, camera: { st, time, m in
-            let from = st.marks["from"] ?? m.pos
-            let eye = st.at(from.x + 8, from.z - 50, up: 1.5)
-            return cam(eye, m.shownPos + up * 5.5, 44)
+            let a = sunSide + mixf(0.1, -0.1, time.u)
+            return cam(m.pos + float3(sin(a), 0, -cos(a)) * 29 + up * 2.0, m.shownPos + up * 7, 48)
         }),
     ]
 
@@ -659,7 +653,7 @@ enum KillstreakScenes {
             }
             let h = m.spec.height
             let a = sunSide + mixf(0.2, -0.2, time.u)
-            let back = mixf(1.8, 1.6, time.u)
+            let back = (kind == .anvil ? 1.18 : 1) * mixf(1.8, 1.6, time.u)
             return cam(m.shownPos + float3(sin(a), 0, -cos(a)) * h * back + up * h * 0.22, m.shownPos + up * h * 0.53, 44)
         }, preroll: 0.4, still: 0.95)
     }
@@ -700,9 +694,9 @@ enum KillstreakScenes {
     /// At a station: a squadmate bought back, and there they stand.
     static let buyBack = TrailerScene(name: "buy_back_mech", setup: { st in
         let s = st.station(near: st.at(0, -60))
-        st.fighter("m", 0, .anvil, s.pos.x + 9, s.pos.z, yaw: .pi / 2, mark: 3)
+        st.fighter("m", 0, .anvil, s.pos.x - 5, s.pos.z - 8, yaw: .pi, mark: 3)
         let me = st.cast(0), mate = st.cast(1)
-        st.fighter("c", 2, .cleric, s.pos.x + 34, s.pos.z - 12, yaw: .pi / 2, mark: 2)
+        st.fighter("c", 2, .cleric, s.pos.x + 4, s.pos.z + 14, yaw: .pi, mark: 2)
         me.money = 2_600
         if let k = st.r.killstreak { for (i, v) in [13, 6, 9, 3, 8, 2, 5, 4].enumerated() where i < k.streak.count { k.streak[i] = v; k.best[i] = Swift.max(k.best[i], v) } }
         mate.kit.aboard = false
@@ -732,7 +726,7 @@ enum KillstreakScenes {
                 m.features = l.features
                 m.marks = l.marks
                 let d = ahead(me.yaw), r = rightOf(me.yaw)
-                m.pos = mine.pos + d * 17 - r * 9
+                m.pos = mine.pos + d * 21 + r * 8
                 m.pos.y = st.game.mechGround(m.pos + up * 3)
                 st.game.effects.addLight(m.pos + up * 8, color: float3(10, 20, 34), radius: 60, life: 0.8)
                 TrailerFX.dustRing(st, at: m.pos, radius: 4, count: 30)
@@ -865,16 +859,18 @@ enum KillstreakScenes {
             st.turn(3, "b", on: chest(a))
         }
         if a.swingT >= Mech.swingStrike && st.once("cut", t, at: -10) {
-            st.kick(1, flash: 1)
-            st.blow("b", by: 0)
+            st.kick(0.8, flash: 0.5)
+            st.cue("thud", 1)
+            st.values["cut"] = t
         }
+        if let cut = st.values["cut"], t > cut + 0.05, st.once("boom", t, at: -10) { st.blow("b", by: 0) }
     }, camera: { st, time in
         let mid = st.at(0, (st.values["z"] ?? -108) - 7)
         let a = mixf(0.66, 0.46, ease(time.u))
         var eye = mid + float3(sin(a), 0, -cos(a)) * 31
         eye.y = Swift.max(mid.y, st.game.mechGround(float3(eye.x, mid.y + 12, eye.z))) + 2
         return cam(eye, mid + up * 9, 52)
-    }, speed: { u in u < 0.5 ? 0.22 : mixf(0.22, 0.75, ease((u - 0.5) / 0.4)) }, preroll: 1.0, still: 0.55)
+    }, speed: { u in u < 0.47 ? 0.22 : u < 0.56 ? 0.8 : mixf(0.3, 0.7, ease((u - 0.56) / 0.3)) }, preroll: 1.0, still: 0.65)
 
     /// What is left: them, on top of it.
     static let hero = TrailerScene(name: "hero", setup: { st in
@@ -886,7 +882,7 @@ enum KillstreakScenes {
         st.face(0, st.yaw(seenFrom: sunSide, round: -0.4) + 0.1 * sin(t), 0.02)
     }, camera: { st, time in
         guard let m = st.m("a") else { return cam(st.at(0, -30, up: 5), st.at(0, -80, up: 8)) }
-        let a = sunSide + mixf(-0.1, 0.15, time.u)
+        let a = mixf(0.1, 0.22, time.u)
         var eye = m.pos + float3(sin(a) * 31, 0, -cos(a) * 31)
         eye.y = Swift.max(st.game.mechGround(float3(eye.x, m.pos.y + 14, eye.z)) + 1.6, m.pos.y - 2)
         return cam(eye, chest(m) + up * 1.5, 52)

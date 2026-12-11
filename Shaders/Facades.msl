@@ -550,6 +550,9 @@ void facadeSurface(float3 world, float3 Ng, float2 uv, float2 facade, uint fac, 
         float3 skyEnv = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) * 0.8 + 0.2, R.z))), level(rough * 8.0)).rgb;
         // As city_fs's sky reflection is (half grey): taking off the raw blue would leave the street yellow.
         skyEnv = mix(skyEnv, float3(facadeLum(skyEnv)), 0.45);
+        // And as it is looking down, where city_fs has the ground in it, not the sky (which taken off it would leave less
+        // than nothing: the purples and browns of glass seen from above).
+        skyEnv = mix(skyEnv, skyAmbient(float3(0.0, -1.0, 0.0), sky) * 0.55, smoothstep(0.04 + rough * 0.15, -0.2 - rough * 0.35, R.y));
         street = mix(street, float3(facadeLum(street)), 0.45);
         emit += max(street - skyEnv, float3(-1.0)) * F * frame.ambient;
     }

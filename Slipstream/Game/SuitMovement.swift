@@ -156,7 +156,8 @@ extension Game {
         if let m = mech, dist < Suit.mechRideReach || s.motion.hookRide > 0 || flungPast {
             s.motion.hookRide += dt
             let kickOff = s.motion.jumpBuffer > 0
-            if kickOff || s.motion.hookRide > Suit.mechRideTime {
+            // (Not while they are taking it: `Commandeer.swift`.)
+            if kickOff || s.motion.hookRide > Suit.mechRideTime && m.contestBy != s.id {
                 let away = flatLength > 0.1 ? -flat / flatLength : -look
                 letGo(s)
                 if kickOff {

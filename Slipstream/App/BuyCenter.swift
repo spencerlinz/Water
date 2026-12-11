@@ -595,6 +595,7 @@ final class BuyCenter {
         case (.sylvara, .armor): return { $0.torso.transformPoint(float3(0, 0.6, -0.3) * k) }
         case (.sylvara, .cannon): return { $0.armR.transformPoint(float3(-0.2, -0.1, -1.4) * k) }
         case (.sylvara, .boost): return { $0.torso.transformPoint(float3(0.5, 0.95, 0.3) * k) }
+        case (.sylvara, .ultra): return { $0.torso.transformPoint(float3(0, 1.2, -0.1) * k) }
         case (.cleric, .armor): return { $0.torso.transformPoint(float3(0, -0.55, -0.5) * k) }
         case (.cleric, .cannon): return { $0.spear.transformPoint(float3(0, 0, -1.5) * k) }
         case (.phasm, .armor): return { $0.pelvis.transformPoint(float3(0, 0, -0.1) * k) }
@@ -904,8 +905,8 @@ final class BuyCenter {
             case .mechBattery: return .model("mech_battery")
             case .suitCharge: return .icon(.battery)
             case .mobileStation, .plantStation: return BuyStation.drawn ? .model("buy_station") : .icon(.station)
-            case .anvil, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch: return .mech(.anvil)
-            case .sylvara, .sylvaraRifle, .sylvaraWings, .sylvaraArmor: return .mech(.sylvara)
+            case .anvil, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilSmash: return .mech(.anvil)
+            case .sylvara, .sylvaraRifle, .sylvaraWings, .sylvaraArmor, .sylvaraUltra: return .mech(.sylvara)
             case .cleric, .clericBubble, .clericSpear, .clericArmor: return .mech(.cleric)
             case .phasm, .phasmCloak, .phasmCluster, .phasmPistol, .phasmBlink, .phasmArmor: return .mech(.phasm)
             case .mech, .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword: return .mech(.standard)
@@ -1001,6 +1002,10 @@ final class BuyCenter {
                         BuyStat(name: "SPEED", value: sp.runSpeed / 20, text: String(format: "%.0f / %.0f m/s, the fastest", sp.walkSpeed, sp.runSpeed)),
                         BuyStat(name: "GUN", value: 1, text: "six-shot revolver, like a shotgun"),
                         BuyStat(name: "AFTER", value: 0.5, text: "cloak $2,000, cluster grenades $5,000")]
+            case .sylvaraUltra:
+                return [BuyStat(name: "CONTROL", value: 0.5, text: "12 s of an enemy mech, all its weapons"),
+                        BuyStat(name: "AGAIN", value: 0.5, text: "in 60 s"),
+                        BuyStat(name: "RISK", value: 1, text: "SYLVARA kneels helpless meanwhile")]
             case .phasmCloak:
                 return [BuyStat(name: "CLOAK", value: 1, text: String(format: "%.0f s still, all but gone", Mech.phasmStill)),
                         BuyStat(name: "SNEAK", value: 1, text: "first shot out of it: \(Int(Mech.sneakAttack))x damage")]

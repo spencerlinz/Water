@@ -13,7 +13,7 @@ import simd
 // Some bots (a third of them) would rather have the ANVIL (`MechAnvil.swift`), and save up the more for it. In one, a bot
 // fights closer: the plasma cannons in bursts it lets cool (venting them when they get too hot and nobody is in
 // sight), aimed ahead of whoever it fights by as far as they will move while a bolt flies, the shoulder rockets as the
-// first mech's, and its punch for anyone who comes close.
+// first mech's, and its ground smash for anyone who comes close.
 //
 // A sixth would rather have SYLVARA (`MechSylvara.swift`). In one, a bot keeps its distance, puts the rifle's laser on
 // whoever it fights (at their feet: the blast takes them anyway, and the ground stops the shot where a body might have
@@ -90,9 +90,9 @@ extension BotBrain {
         let anvil = m.isAnvil
         let sylvara = m.isSylvara
         let cleric = m.isCleric
-        // How far it can strike in front with the sword (the ANVIL's punch, the cleric's jab).
-        let melee: Float = anvil ? Mech.punchReach : cleric ? Mech.jabReach : Mech.swordReach
-        let meleeArc: Float = anvil ? Mech.punchArc : cleric ? Mech.jabArc : Mech.swordArc
+        // How far it can strike in front with the sword (the cleric's jab), or all round (the ANVIL's smash).
+        let melee: Float = anvil ? Mech.smashRadius * 0.8 : cleric ? Mech.jabReach : Mech.swordReach
+        let meleeArc: Float = anvil ? 10 : cleric ? Mech.jabArc : Mech.swordArc
         let me2 = float2(m.pos.x, m.pos.z)
         // SYLVARA keeps who it is charging at even if it loses sight of them for a moment (it aims where it last saw them).
         let foe: Soldier? = (hasLOS || (sylvara && m.chargeT > 0)) && target?.alive == true ? target : nil
@@ -262,6 +262,12 @@ extension BotBrain {
             } else if sylvara {
                 // A charge whenever the rifle is ready and the laser is on them; it holds the aim through it.
                 cmd.fire = onTarget && d < 450 && m.chargeT <= 0 && m.rocketCool <= 0
+                // On the ground with nobody shooting at it: the MK-Ultra Shot into a mech (`MindControl.swift`).
+                if m.has(.ultra), m.ultraCool <= 0, m.chargeT <= 0, !m.aloft, theirs != nil, onTarget, d < Mech.ultraRange * 0.7, royaleMind.hurt < 0.5,
+                   m.trance <= 0, mind.flyT <= 0 {
+                    cmd.grenade = true
+                    cmd.fire = false
+                }
             } else if anvil {
                 // The plasma cannons in bursts, resting before they're too hot to fire.
                 cmd.fire = onTarget && d < 200 && mind.burstOn && m.venting <= 0 && m.heat < 0.9 && m.has(.cannon)
@@ -279,7 +285,7 @@ extension BotBrain {
                 mind.strafeT = randf(1.5, 3)
                 mind.strafe = -mind.strafe
             }
-            // In reach of the sword (the punch), and in front: cut.
+            // In reach of the sword, and in front: cut. (Or of the smash, any way round.)
             let flatD = flat(t.pos)
             if sword && !cleric && mind.swordT <= 0 && m.swingT <= 0 && m.swingCool <= 0 && flatD < melee * 0.85
                 && abs(wrapAngle(atan2(-(t.pos.x - m.pos.x), -(t.pos.z - m.pos.z)) - m.yaw)) < meleeArc * 0.6 {
@@ -290,7 +296,7 @@ extension BotBrain {
                 move = goal == nil ? right * mind.strafe : normalize(move + right * mind.strafe * 0.4)
             }
             // SYLVARA stands its ground through a charge, to hold the laser on them.
-            if sylvara && m.chargeT > 0 { move = .zero }
+            if sylvara && (m.chargeT > 0 || m.ultraT > 0) { move = .zero }
             if sylvara {
                 // Being hurt: up and away for a while.
                 if royaleMind.hurt > 2.5 && !m.aloft && m.fuel > 0.6 && mind.flyPause <= 0 {
@@ -307,6 +313,12 @@ extension BotBrain {
                 cmd.jump = true
                 move = right * mind.strafe
             }
+        } else if let s = g.entranced(near: m, against: me) {
+            // A SYLVARA left kneeling, her mind away in someone's mech: shot while she can't do a thing about it.
+            let at = s.shownPos + float3(0, s.spec.hipHeight * 0.8, 0)
+            let want = Mech.aim(at: at, from: m, yaw: aimYaw)
+            turn(toYaw: want.yaw, toPitch: want.pitch, dt: dt, rate: aim.turnRate * 0.6)
+            cmd.fire = abs(wrapAngle(want.yaw - aimYaw)) < 0.04 && abs(want.pitch - aimPitch) < 0.05 && !m.overheated
         } else if length_squared(move) > 0.01 {
             // Looking where it's going, running when it's far, and dashing now and then on a long way.
             turn(toYaw: atan2(-move.x, -move.y), toPitch: -0.05, dt: dt, rate: 3)
@@ -320,7 +332,7 @@ extension BotBrain {
             turn(toYaw: Mech.aim(at: h, from: m, yaw: aimYaw).yaw, toPitch: -0.05, dt: dt, rate: 3)
         }
         // SYLVARA stuck on something: over it.
-        if sylvara && mind.unstickT > 0 && !m.aloft && m.fuel > 0.5 && mind.flyPause <= 0 {
+        if sylvara && mind.unstickT > 0 && !m.aloft && m.ultraT <= 0 && m.fuel > 0.5 && mind.flyPause <= 0 {
             mind.flyT = 1.4
             mind.flyPause = 6
         }
@@ -368,7 +380,7 @@ extension BotBrain {
         // What it hasn't got yet, then the next marks of what it has (`MechMarks.swift`), the lowest first. Those it
         // doesn't go far for.
         let order: [Mech.Features] = m.isCleric ? [.bubble, .armor, .cannon] : m.isPhasm ? [.cloak, .cluster, .cannon, .armor, .boost]
-            : m.isSylvara ? [.cannon, .armor, .boost] : [.cannon, .armor, .rockets, .boost, .sword]
+            : m.isSylvara ? [.ultra, .cannon, .armor, .boost] : [.cannon, .armor, .rockets, .boost, .sword]
         let tracks = Mech.tracks(m.kind)
         var next: (feature: Mech.Features, mark: Int, price: Int)?
         for f in order {
@@ -402,10 +414,27 @@ extension BotBrain {
             if mind.pathIndex < mind.path.count {
                 let w = mind.path[mind.pathIndex]
                 let d = float2(w.x, w.z) - me2
-                if length(d) > 0.5 { return normalize(d) }
+                if length(d) > 0.5 { return aroundMechs(g, m, normalize(d), to: goal) }
             }
         }
-        return to / dist
+        return aroundMechs(g, m, to / dist, to: goal)
+    }
+
+    /// The way it would go, turned aside for a mech standing in it (they are solid): round by its nearer side, or to
+    /// its own right of one dead ahead, so two meeting head on pass each other. Not for the one it is going to.
+    private func aroundMechs(_ g: Game, _ m: Mech, _ dir: float2, to goal: float3) -> float2 {
+        let me2 = float2(m.pos.x, m.pos.z)
+        for o in g.mechs where o !== m && o.landed && !o.wrecked && abs(o.pos.y - m.pos.y) < 10 {
+            let off = float2(o.pos.x, o.pos.z) - me2, l = length(off)
+            let reach = m.spec.radius + o.spec.radius
+            guard l > 0.1, l < reach + 5, dot(off / l, dir) > 0.4, length(float2(goal.x - o.pos.x, goal.z - o.pos.z)) > o.spec.radius + 10 else { continue }
+            // (Its right, as seen from above with x to the right and z toward the viewer, is its way turned clockwise.)
+            var aside = float2(-off.y, off.x) / l
+            let side = dot(aside, dir)
+            if side < -0.08 { aside = -aside }
+            return normalize(aside + dir * 0.35 - off / l * saturate((reach + 1.5 - l) / 2) * 0.5)
+        }
+        return dir
     }
 
     /// The nearest squadmate who is down, near enough to go to.
@@ -454,7 +483,8 @@ extension BotBrain {
             return (st, RoyaleShopItem.suitCharge.rawValue)
         }
         // The suit when there are enemy mechs about to fight and the money for it; otherwise a mech of its own.
-        let enemyMechs = g.mechs.contains { $0.squad != me.squad }
+        // (In Mech Royale, where there are always enemy mechs, one in five would rather have the suit and the rest a mech.)
+        let enemyMechs = g.mechs.contains { $0.squad != me.squad } && (!g.mechRoyale || me.id % 5 == 3)
         if g.royaleRules.mechs, enemyMechs, g.canBuySuit(me), g.ownMech(me) == nil, me.money >= Suit.price + keep,
            let st = nearestStation(g, within: 700) {
             return (st, RoyaleShopItem.antiMechSuit.rawValue)

@@ -351,7 +351,9 @@ extension Game {
         switch kind {
         case .flesh:
             effects.addHitSmoke(at: p, dir: dir, headshot: false)
+            effects.addMeleeSparks(at: p, dir: dir, size: 0.16)
         case .metal, .wall:
+            if kind == .metal { effects.addMeleeSparks(at: p, dir: dir, size: 0.35) }
             let n = length(dir) > 0.01 ? normalize(dir) : float3(0, 1, 0)
             for _ in 0..<(kind == .metal ? 12 : 5) {
                 let v = n * randf(0.8, 3) + float3(randf(-2, 2), randf(-0.5, 2.5), randf(-2, 2))

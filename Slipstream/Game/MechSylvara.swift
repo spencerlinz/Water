@@ -304,6 +304,8 @@ extension Game {
     /// The fire key starts a charge (when the rifle is ready); when it is full it fires, wherever the laser is then.
     /// On the host.
     func sylvaraWeapons(_ s: Soldier, _ m: Mech, cmd: UserCmd, pose p: Mech.Pose, ready: Bool, dt: Float) {
+        // The MK-Ultra Shot, on its knee (`MindControl.swift`).
+        if ultraStep(s, m, cmd: cmd, pose: p, ready: ready, dt: dt) { return }
         if m.chargeT > 0 {
             m.chargeT += dt
             if m.chargeT >= m.chargeTime {
@@ -322,6 +324,7 @@ extension Game {
     /// only to be seen.
     func sylvaraIdle(_ m: Mech, _ dt: Float) {
         if !m.aloft && m.pos.y <= mechGround(m.pos) + 0.05 { m.fuel = Swift.min(1, m.fuel + dt / m.flightRefill) }
+        m.ultraCool = Swift.max(0, m.ultraCool - dt)
         sylvaraEffects(m, dt: dt)
     }
 

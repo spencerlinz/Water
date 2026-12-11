@@ -1,27 +1,27 @@
 import simd
 
 /// The Anvil mech's upgrades as drawn (`MechMarkLooks.swift`), past the parts that hang on its own: the hammers its
-/// punch drives, its jets, and the light of the tide.
+/// smash drives, its jets, and the light of the tide.
 extension Presenter {
     func addMarksAnvil(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, _ look: MechLook, put: (Model, float4x4) -> Void, right: float3, up: float3) {
         let k = Mech.size
         let punch = m.mark(.sword), tide = m.mark(.armor) > Mech.topMark
         // The hammers under its fists, sliding on their rods out of the knuckle blocks: drawn back, then driven out, as
-        // the fist that punches comes round.
+        // the fists come down.
         if punch > 0, let hammer = look.loose["hammer_\(Swift.min(punch, Mech.topMark + 1))"] {
             for i in 0..<2 where hammer.on(m, side: i) {
                 var out: Float = 0
-                if m.swingT > 0, m.punchSide == i, punch > 1 {
+                if m.swingT > 0, punch > 1 {
                     func ease(_ x: Float) -> Float { let c = saturate(x); return c * c * (3 - 2 * c) }
-                    let t = m.swingT / Mech.swingTime
+                    let t = m.swingT / Mech.smashTime
                     let keep = 1 - ease((t - 0.66) / 0.3)
-                    out = (-0.06 * ease(t / 0.4) + (0.36 + 0.06 * Float(punch)) * ease((t - 0.42) / 0.1)) * keep
+                    out = (-0.06 * ease(t / 0.4) + (0.36 + 0.06 * Float(punch)) * ease((t - 0.43) / 0.07)) * keep
                 }
                 let kick = m.fistKick[i] * m.fistKick[i]
                 let frame = p.fore[i] * float4x4(translation: float3(0, 0, 0.14 * kick - out) * k)
                 put(hammer.part.model, hammer.part.matrix(frame))
                 // From Mk III its face comes down hot (on the tide, blue).
-                if out > 0.3, punch >= Mech.topMark, m.swingT < Mech.swingTime * 0.6 {
+                if out > 0.3, punch >= Mech.topMark, m.swingT < Mech.smashTime * 0.65 {
                     let face = frame.transformPoint(float3(0, -0.58, -1.7) * k)
                     let hot = punch > Mech.topMark ? float4(0.6, 4, 9, 0) : float4(9, 3.4, 0.7, 0)
                     addFlash(to: &f.particles, at: face, size: 0.28 * k, right: right, up: up, color: hot)

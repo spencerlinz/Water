@@ -114,7 +114,7 @@ extension Game {
             x.health = UInt16(clamping: Int(m.health.rounded(.up)))
             x.dropT = m.dropT
             x.stride = m.stride
-            x.flags = (m.firing ? 1 : 0) | (m.overheated ? 2 : 0) | (m.punchSide == 1 ? 4 : 0) | (m.aloft ? 8 : 0) | (m.thrust ? 16 : 0)
+            x.flags = (m.firing ? 1 : 0) | (m.overheated ? 2 : 0) | (m.aloft ? 8 : 0) | (m.thrust ? 16 : 0)
                 | (m.rollT > 0 ? 32 : 0) | (m.rollDir > 0 ? 64 : 0) | (m.hover ? 128 : 0)
             x.kind = m.kind.rawValue
             // SYLVARA's charge and fuel go where the ANVIL's vent and heat do.
@@ -126,13 +126,19 @@ extension Game {
             x.features = m.features.rawValue
             x.marks = m.marks.raw
             x.tide = m.tide
-            x.swing = UInt8(clamping: Int(m.swingT / Mech.swingTime * 255))
+            x.swing = UInt8(clamping: Int(m.swingT / m.swingLength * 255))
             x.dashT = UInt8(clamping: Int((m.dashT * 200).rounded(.up)))
             x.dashDir = UInt8(truncatingIfNeeded: Int((atan2(m.dashDir.y, m.dashDir.x) / (2 * .pi) * 256).rounded()))
             x.rollT = UInt8(clamping: Int((m.rollT * 200).rounded(.up)))
-            x.rollWait = UInt8(clamping: Int((m.rollWait * 200).rounded(.up)))
+            x.rollWait = UInt8(clamping: Int(m.isAnvil ? (m.swingCool * 25).rounded(.up) : (m.rollWait * 200).rounded(.up)))
             x.jumpTap = UInt8(clamping: Int((m.jumpTapT * 100).rounded()))
             x.states = statesByte(m)
+            x.bound = (m.captive ?? m.away).map { UInt8(clamping: $0) } ?? 255
+            x.trance = UInt8(clamping: Int((m.trance * 5).rounded(.up)))
+            x.contestBy = m.contestBy.map { UInt8(clamping: $0) } ?? 255
+            x.contest = UInt8(clamping: Int(saturate(m.contest) * 255))
+            x.ultra = UInt8(clamping: Int((m.ultraT * 100).rounded(.up)))
+            x.ultraCool = UInt8(clamping: Int((m.ultraCool * 4).rounded(.up)))
             if m.isCleric { x.cleric = clericNet(m) }
             if m.isPhasm { x.phasm = m.phasm }
             return x
@@ -188,6 +194,25 @@ extension Game {
             }
             m.netPos = n.pos
             m.pilot = n.pilot == 255 ? nil : Int(n.pilot)
+            m.owner = Int(n.owner)
+            m.squad = Int(n.squad)
+            let bound = n.bound == 255 ? nil : Int(n.bound)
+            m.captive = m.pilot != nil ? bound : nil
+            m.away = m.pilot == nil ? bound : nil
+            m.trance = Float(n.trance) / 5
+            m.contestBy = n.contestBy == 255 ? nil : Int(n.contestBy)
+            let contest = Float(n.contest) / 255
+            // Its pilot fighting them off: it bucks.
+            if m.contestBy != nil && contest < m.contest - 0.005 { m.noteHit(900) }
+            m.contest = contest
+            if m.isSylvara {
+                let ultra = Float(n.ultra) / 100
+                if n.ultra == 0 { m.ultraT = 0 } else if m.ultraT == 0 || abs(m.ultraT - ultra) > 0.15 {
+                    if m.ultraT == 0 { clientSylvaraCharge(m, you: player?.id ?? -1) }
+                    m.ultraT = ultra
+                }
+                m.ultraCool = Float(n.ultraCool) / 4
+            }
             m.dropT = n.dropT
             takeStates(m, n.states)
             // The player's own turns and moves here as they steer it, and is put where the host has it only with the
@@ -221,7 +246,6 @@ extension Game {
             m.health = health
             m.firing = n.flags & 1 != 0
             m.overheated = n.flags & 2 != 0
-            m.punchSide = n.flags & 4 != 0 ? 1 : 0
             if m.isSylvara {
                 if !own {
                     m.aloft = n.flags & 8 != 0
@@ -254,13 +278,17 @@ extension Game {
             m.features = Mech.Features(rawValue: n.features)
             m.marks.raw = n.marks
             m.tide = n.tide
+            if m.isAnvil { m.swingCool = Float(n.rollWait) / 25 }
             if m.isCleric, let c = n.cleric { takeClericNet(m, c, own: own) }
             // A stroke plays on here from where the host has it.
-            let swing = Float(n.swing) / 255 * Mech.swingTime
+            let swing = Float(n.swing) / 255 * m.swingLength
             if n.swing == 0 { m.swingT = 0 } else if m.swingT == 0 || abs(m.swingT - swing) > 0.15 { m.swingT = swing }
             if m.isPhasm, let ph = n.phasm { takePhasm(m, ph, own: own) }
         }
-        for s in soldiers { s.mechID = mechs.first { $0.pilot == s.id }?.id }
+        for s in soldiers {
+            s.captive = mechs.contains { $0.captive == s.id }
+            s.mechID = mechs.first { $0.pilot == s.id || $0.captive == s.id }?.id
+        }
     }
 
     /// On a client, for the player's own mech: everything about how it moves, exactly as the host has it, for their
@@ -299,6 +327,7 @@ extension Game {
     func clientStepMechs(dt: Float) {
         for m in mechs {
             if m.dropT > 0 { m.dropT = Swift.max(0, m.dropT - dt) }
+            m.trance = Swift.max(0, m.trance - dt)
             let own = predictsMech(m)
             m.visualOffset = own ? m.visualOffset * exp(-dt * 12) : .zero
             if !own {
@@ -333,13 +362,15 @@ extension Game {
             m.spin = m.firing ? Swift.min(1, m.spin + dt / Mech.spinUp) : Swift.max(0, m.spin - dt / (Mech.spinUp * 2))
             m.barrels += m.spin * dt * 40
             m.hurtFlash = Swift.max(0, m.hurtFlash - dt * 3)
-            if m.swingT > 0 { m.swingT = Swift.min(m.swingT + dt, Mech.swingTime - 0.001) }
+            if m.swingT > 0 { m.swingT = Swift.min(m.swingT + dt, m.swingLength - 0.001) }
             if m.isAnvil {
                 m.venting = Swift.max(0, m.venting - dt)
                 anvilEffects(m, dt: dt)
             }
             if m.isSylvara {
                 if m.chargeT > 0 { m.chargeT = Swift.min(m.chargeT + dt, m.chargeTime - 0.001) }
+                if m.ultraT > 0 { m.ultraT = Swift.min(m.ultraT + dt, Mech.ultraCharge - 0.001) }
+                m.ultraCool = Swift.max(0, m.ultraCool - dt)
                 if m.rollT > 0 && !own { m.rollT = m.rollT + dt < Mech.rollTime ? m.rollT + dt : 0 }
                 sylvaraEffects(m, dt: dt)
             }

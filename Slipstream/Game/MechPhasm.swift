@@ -74,6 +74,10 @@ struct PhasmState: Equatable {
     var clusterT: Float = 0
     var throwT: Float = 0
     var throwCool: Float = 0
+    // Its pilot has one in hand (Grenade), and is aiming it (Fire held): on their own Mac alone, for drawing.
+    var grenadeOut = false
+    var grenadeAim = false
+    var grenadeRaise: Float = 0
     // The blink: until it can again; seconds left in the rift (0 for none), from where to where; and for drawing, how
     // long the two rifts still hang there.
     var blinkCool: Float = 0
@@ -128,11 +132,11 @@ extension Mech {
     static let clusterCarry = 2
     static let clusterEvery: Float = 12
     static let clusterGap: Float = 1
-    static let clusterWindup: Float = 0.5
-    static let clusterSplit: Float = 1.5
+    static let clusterWindup: Float = 0.2
+    static let clusterSplit: Float = 10
     static let bomblets = 24
     static let bombletSpread: Float = 6
-    static let bombletFuse: Float = 0.6
+    static let bombletFuse: Float = 0.9
     /// The bomblets go off one after another, over this long after `bombletFuse`.
     static let bombletRoll: Float = 0.4
     /// Each one's blast: how far it reaches, what it does to someone on foot beside it and to a mech it is against.
@@ -192,7 +196,7 @@ extension Mech.Spec {
         shop: [(.cloak, Mech.cloakPrice, "PHASM CLOAK",
                 "Hold still 3 s and it's all but gone; bots can't see it, nothing locks on. Its first shot out of it does 4x damage."),
                (.cluster, Mech.clusterPrice, "PHASM CLUSTER",
-                "Cluster grenades (G): each bursts into 24 bomblets that blanket the circle under it, each a blast bigger than a mech's rocket. Two carried, one back every 12 s.")])
+                "Cluster grenades (G, then Fire): each splits 15 m short into 24 bomblets that stick to mechs, and to any that tread on one. Two carried, one back every 12 s.")])
 }
 
 extension Game {
@@ -767,7 +771,8 @@ extension Game {
             }
         }
         m.firing = cmd.fire && free
-        // A cluster grenade: wound up over half a second, then thrown from the lower left hand.
+        // A cluster grenade: thrown from the lower left hand, a moment after it is let go (its pilot winds it up and
+        // aims on their own Mac: `grenadeAim`).
         if cmd.grenade && free && m.has(.cluster) && m.phasm.clusters > 0 && m.phasm.throwT <= 0 && m.phasm.throwCool <= 0 {
             m.phasm.throwT = Mech.clusterWindup
             phasmReveal(m)
@@ -857,42 +862,34 @@ extension Game {
     /// A cluster grenade leaves the lower left hand: lobbed onto where the pilot aims if it reaches, else thrown as far
     /// as it goes that way.
     private func phasmThrow(_ s: Soldier, _ m: Mech, _ p: Mech.Pose) {
-        var start = m.phasmHand(p, 2)
-        let c = phasmCentre(m)
-        if !world.lineOfSight(c, start) { start = c }
-        let aim = mechAim(m)
-        var vel = Game.lobVelocity(from: start, to: aim)
-        if length(aim - start) < 2 { vel = viewForward(yaw: m.yaw, pitch: m.pitch + 0.3) * Game.throwSpeed }
-        vel += float3(m.vel.x, Swift.max(m.vel.y, 0), m.vel.z) * 0.3
+        let (start, vel) = clusterThrow(m, p)
         nextGrenadeId &+= 1
         thrownGrenades.append(ThrownGrenade(id: nextGrenadeId, owner: s.id, pos: start, vel: vel, fuse: GrenadeKind.cluster.fuse, kind: .cluster))
         onNetEvent?(.grenadeThrown(id: nextGrenadeId, owner: UInt8(clamping: s.id), pos: start, vel: vel, kind: .cluster))
         onSound?(.mechSwing(start, own: s === player))
     }
 
-    /// The canister splits: its bomblets thrown out over the whole circle under it, `bombletSpread` round, each to its
-    /// own share of it (a sunflower's seeds: each the golden angle round from the last, further out as the square root
-    /// of how many before it), so none of the circle goes without. On the host.
+    /// Where one thrown now would leave its hand, and how fast.
+    func clusterThrow(_ m: Mech, _ p: Mech.Pose) -> (start: float3, vel: float3) {
+        var start = m.phasmHand(p, 2)
+        let c = phasmCentre(m)
+        if !world.lineOfSight(c, start) { start = c }
+        let aim = mechAim(m)
+        var vel = Game.lobVelocity(from: start, to: aim, speed: Mech.clusterSpeed)
+        if length(aim - start) < 2 { vel = viewForward(yaw: m.yaw, pitch: m.pitch + 0.3) * Mech.clusterSpeed }
+        vel += float3(m.vel.x, Swift.max(m.vel.y, 0), m.vel.z) * 0.3
+        return (start, vel)
+    }
+
+    /// The canister splits: its bomblets fan out onto what it is coming at (`bombletThrows`). On the host.
     func clusterBurst(_ g: ThrownGrenade) {
         presentClusterPop(at: g.pos)
         onNetEvent?(.grenadeBlast(id: g.id, pos: g.pos, kind: .cluster))
-        let turn = randf(0, 2 * .pi)
-        let golden = Float.pi * (3 - Float(5).squareRoot())
-        // Each is thrown up a little and out as fast as it takes to come down as far out as it is to land, however
-        // high the canister split (each stays where it comes down: `Grenades.swift`); the whole of them drift on a
-        // little the way the canister was going.
-        let up: Float = 3.5, gravity = Game.grenadeGravity
-        let height = world.shotCast(origin: g.pos, dir: float3(0, -1, 0), maxT: 80)?.t ?? 0
-        let airborne = (up + (up * up + 2 * gravity * height).squareRoot()) / gravity
-        for k in 0..<Mech.bomblets {
-            let a = turn + Float(k) * golden + randf(-0.1, 0.1)
-            let out = float3(cos(a), 0, sin(a))
-            let far = ((Float(k) + 0.5) / Float(Mech.bomblets)).squareRoot()
-            let vel = out * (Mech.bombletSpread * far * randf(0.9, 1.1) / airborne) + float3(0, up, 0) + float3(g.vel.x, 0, g.vel.z) * 0.1
+        for vel in bombletThrows(g) {
             nextGrenadeId &+= 1
-            thrownGrenades.append(ThrownGrenade(id: nextGrenadeId, owner: g.owner, pos: g.pos + float3(0, 0.1, 0), vel: vel,
+            thrownGrenades.append(ThrownGrenade(id: nextGrenadeId, owner: g.owner, pos: g.pos, vel: vel,
                                                 fuse: GrenadeKind.bomblet.fuse, kind: .bomblet))
-            onNetEvent?(.grenadeThrown(id: nextGrenadeId, owner: UInt8(clamping: g.owner), pos: g.pos + float3(0, 0.1, 0), vel: vel, kind: .bomblet))
+            onNetEvent?(.grenadeThrown(id: nextGrenadeId, owner: UInt8(clamping: g.owner), pos: g.pos, vel: vel, kind: .bomblet))
         }
     }
 

@@ -456,21 +456,21 @@ enum AnvilShots {
         camera = nil
         play(1.5, cmd: UserCmd(yaw: open, pitch: 0.05))
 
-        // MARK: the punch
+        // MARK: the ground smash
 
-        let punchView = { () -> Camera in Camera(eye: m.pos + side() * sideSign * 26 + ahead() * 6 + float3(0, 7, 0), at: m.pos + ahead() * 5 + float3(0, 8, 0), fov: 50) }
-        play(0.4, cmd: UserCmd(yaw: open, pitch: 0), follow: punchView)
-        var punch = UserCmd(yaw: open, pitch: 0)
-        punch.drop = true
-        game.update(dt: 1 / 60, playerCmd: punch)
-        for (name, at) in [("punch_wound_up", Float(0.38)), ("punch_landing", 0.56), ("punch_held_out", 0.68)] {
-            m.swingT = Mech.swingTime * at
+        let smashView = { () -> Camera in Camera(eye: m.pos + side() * sideSign * 26 + ahead() * 6 + float3(0, 7, 0), at: m.pos + ahead() * 5 + float3(0, 8, 0), fov: 50) }
+        play(0.4, cmd: UserCmd(yaw: open, pitch: 0), follow: smashView)
+        var smash = UserCmd(yaw: open, pitch: 0)
+        smash.drop = true
+        game.update(dt: 1 / 60, playerCmd: smash)
+        for (name, at) in [("smash_wound_up", Float(0.38)), ("smash_coming_down", 0.46), ("smash_landed", 0.52), ("smash_held", 0.66)] {
+            m.swingT = Mech.smashTime * at
             snap(name)
         }
-        play(Mech.swingTime + Mech.swingCooldown, cmd: UserCmd(yaw: open, pitch: 0))
+        play(Mech.smashTime + Mech.smashRest, cmd: UserCmd(yaw: open, pitch: 0))
         camera = nil
-        game.update(dt: 1 / 60, playerCmd: punch)
-        m.swingT = Mech.swingTime * 0.56
-        snap("punch_pilot_view")
+        game.update(dt: 1 / 60, playerCmd: smash)
+        m.swingT = Mech.smashTime * 0.56
+        snap("smash_pilot_view")
     }
 }

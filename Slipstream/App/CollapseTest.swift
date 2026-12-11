@@ -841,9 +841,9 @@ enum CollapseTest {
         }
         game.resetDestruction()
 
-        // MARK: a mech's punch and sword
+        // MARK: a mech's smash and sword
 
-        // Piloted up against a building's brick wall and facing it, an ANVIL's punch hurts it, and a few bring a stretch of
+        // Piloted up against a building's brick wall and facing it, an ANVIL's smash hurts it, and a few bring a stretch of
         // it down; so does the first mech's sword.
         if let sm = me.mechID.flatMap({ id in game.mechs.first { $0.id == id } }) { game.leaveMech(me, sm, ejected: false) }
         game.mechs.removeAll { $0 === m }
@@ -863,7 +863,7 @@ enum CollapseTest {
                     wall = (id, b, at, n)
                 }
             }
-            let what = kind == .anvil ? "an ANVIL's punch" : "a mech's sword"
+            let what = kind == .anvil ? "an ANVIL's smash" : "a mech's sword"
             guard let w = wall else {
                 check("a brick wall for \(what)", false)
                 continue
@@ -900,15 +900,15 @@ enum CollapseTest {
                 var hit = look
                 hit.melee = true
                 tick(hit)
-                for _ in 0..<Int(((Mech.swingTime + Mech.swingCooldown) / dt).rounded()) + 3 {
+                for _ in 0..<Int(((a.swingLength + a.swingRest) / dt).rounded()) + 3 {
                     let before = a.swingT
                     tick(look)
                     // Where the blade or the fist is as the blow lands, against the wall's face (for the record).
-                    if blows == 0 && seen.isEmpty && before < Mech.swingStrike && a.swingT >= Mech.swingStrike {
+                    if blows == 0 && seen.isEmpty && before < a.swingLands && a.swingT >= a.swingLands {
                         let p = game.pose(of: a)
-                        let at = kind == .anvil ? a.fistMuzzle(p, a.punchSide) : a.blade(p).tip
+                        let at = kind == .anvil ? a.smashPoint(p) : a.blade(p).tip
                         let face = dot(at - w.at, -w.n)
-                        seen = String(format: "; as it lands, %@ %.1f m in past the wall's face, %.1f m up", kind == .anvil ? "the fist" : "the tip", face, at.y - a.pos.y)
+                        seen = String(format: "; as it lands, %@ %.1f m in past the wall's face, %.1f m up", kind == .anvil ? "the fists" : "the tip", face, at.y - a.pos.y)
                         if kind != .anvil, let cut = game.swordCut(a) {
                             seen += String(format: "; it cut into the wall %.1f m up", cut.y - a.pos.y)
                         }

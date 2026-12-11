@@ -223,6 +223,8 @@ final class GameView: MTKView, MTKViewDelegate {
     private var focus = 0
     private var dropPressed = false
     private var grenadePressed = false
+    /// Fire was down last frame, with a cluster grenade in PHASM's hand (`stepPhasmGrenade`).
+    private var clusterFireWas = false
     private var flashPressed = false
     private var smokePressed = false
     /// What the player has in hand and what they had before it, for the quick swap: 0 the main gun, 1 the sidearm,
@@ -828,8 +830,8 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         // Piloting a mech there is nothing to throw and no wheel to choose from (`stepExplosive` is off): the grenade's
         // input is the mech's own, on the press: GABRIEL's bubble, PHASM's cluster grenade, the rockets.
-        if action == .grenade, game.player.alive, game.mech(piloting: game.player) != nil {
-            grenadePressed = true
+        if action == .grenade, game.player.alive, let m = game.mech(piloting: game.player) {
+            if m.isPhasm { takeCluster(m) } else { grenadePressed = true }
             return
         }
         // The heal's, the grenade's and the ping's inputs are read each frame, for their wheels (`stepHeal`,
@@ -887,6 +889,10 @@ final class GameView: MTKView, MTKViewDelegate {
     /// Use pressed: a death box opened in the inventory, a buy station's shop, or the press sent on to the match (to pick
     /// up, revive, defuse, climb in, grab a zipline).
     private func useNow() {
+        if let p = game.player, game.mashes(p) {
+            usePressed = true
+            return
+        }
         // A death box: opened in the inventory, to take from.
         if game.hasInventory, let p = game.player, p.alive, !p.kit.downed, let i = game.royaleUseTarget(p), game.royale?.loot[i].type == .box {
             hud.showBuy = false
@@ -1673,7 +1679,57 @@ final class GameView: MTKView, MTKViewDelegate {
         return intent
     }
 
-    /// The grenade's input this frame: a tap throws the one selected at once (a launcher or the mobile station is used);
+    /// PHASM's grenade input: a cluster grenade taken in hand, or put away again.
+    private func takeCluster(_ m: Mech) {
+        if m.phasm.grenadeOut {
+            m.phasm.grenadeOut = false
+            m.phasm.grenadeAim = false
+        } else if !m.has(.cluster) {
+            hud.notice("BUY CLUSTER GRENADES AT A STATION")
+        } else if m.phasm.clusters <= 0 {
+            hud.notice("NEXT CLUSTER IN \(Int((m.clusterEvery - m.phasm.clusterT).rounded(.up))) s")
+        } else {
+            m.phasm.grenadeOut = true
+            clusterFireWas = isHeld(.fire)
+        }
+    }
+
+    /// A cluster grenade in PHASM's hand this frame: Fire held winds it up and shows its path (`Game.throwPath`), and let
+    /// go throws it; the sights' input calls that off. The pistol doesn't fire meanwhile.
+    private func stepPhasmGrenade(_ cmd: inout UserCmd, dt: Float) {
+        let p = game.player!
+        let mine = p.alive ? game.mech(piloting: p) : nil
+        for m in game.mechs where m.isPhasm {
+            if m !== mine || m.phasm.clusters <= 0 || overlayOpen || m.inRift {
+                m.phasm.grenadeOut = false
+                m.phasm.grenadeAim = false
+            }
+            if m === mine, m.phasm.grenadeOut {
+                if cmd.fire {
+                    if !clusterFireWas && m.phasm.throwCool <= 0 && m.phasm.throwT <= 0 {
+                        m.phasm.grenadeAim = true
+                        game.onSound?(.grenadePin)
+                    }
+                    if cmd.scopeToggle && m.phasm.grenadeAim {
+                        m.phasm.grenadeAim = false
+                        cmd.scopeToggle = false
+                    }
+                } else if m.phasm.grenadeAim {
+                    m.phasm.grenadeAim = false
+                    m.phasm.grenadeOut = false
+                    cmd.grenade = true
+                }
+                clusterFireWas = cmd.fire
+                cmd.fire = false
+            }
+            let raised: Float = m.phasm.grenadeAim ? 1 : m.phasm.grenadeOut ? 0.45 : 0
+            m.phasm.grenadeRaise += (raised - m.phasm.grenadeRaise) * Swift.min(1, dt * 14)
+            if m.phasm.grenadeRaise < 0.01 { m.phasm.grenadeRaise = 0 }
+        }
+    }
+
+    /// The grenade's input this frame: a tap takes the one selected in hand, or puts it away (Fire held then shows its
+    /// path, and let go throws it: `Game.weaponLogic`); a launcher or the mobile station is used;
     /// held, the wheel, while up, takes the mouse and the stick as the ping wheel does, and letting go on one selects it
     /// and takes it in hand.
     private func stepExplosive(dt: Float) {
@@ -1688,9 +1744,6 @@ final class GameView: MTKView, MTKViewDelegate {
         switch intent {
         case .use?:
             switch p.explosive {
-            case .frag?: grenadePressed = true
-            case .flash?: flashPressed = true
-            case .smoke?: smokePressed = true
             case let e?: useExplosive(e)
             case nil: hud.notice("NOTHING TO THROW")
             }
@@ -1873,6 +1926,9 @@ final class GameView: MTKView, MTKViewDelegate {
         katanaPressed = false
         cmd.roll = rollRequest
         rollRequest = 0
+        // A menu opened over a throw being aimed calls it off.
+        if overlayOpen && p.throwAim { cmd.scopeToggle = true }
+        stepPhasmGrenade(&cmd, dt: dt)
         lastPlayerCmd = cmd
         return cmd
     }
@@ -7297,8 +7353,17 @@ extension GameView {
         p.flashbangs = 0
         p.smokes = 0
         let thrownBefore = game.thrownGrenades.count
-        tapKey(kVK_ANSI_G, wait: 60)
-        check("G throws the grenade", p.grenades == 0 && game.thrownGrenades.count > thrownBefore, "frags \(p.grenades)")
+        tapKey(kVK_ANSI_G, wait: 30)
+        check("G takes the grenade out", p.grenades == 1 && p.grenadeInHand == GrenadeKind.frag.rawValue, "in hand \(p.grenadeInHand)")
+        tapKey(kVK_ANSI_G, wait: 30)
+        check("and puts it away again", p.grenades == 1 && p.grenadeInHand == 0, "in hand \(p.grenadeInHand)")
+        tapKey(kVK_ANSI_G, wait: 30)
+        _ = mouseButton(0)
+        frame(30)
+        check("Fire held draws its arm back and shows where it would go, and throws nothing yet", p.throwAim && p.grenades == 1 && game.throwPath() != nil, "frags \(p.grenades)")
+        keyReleased(InputCode.mouse(0))
+        frame(40)
+        check("and let go, it throws", p.grenades == 0 && game.thrownGrenades.count > thrownBefore && game.throwPath() == nil, "frags \(p.grenades)")
         // Aim on hold, on the keyboard too.
         p = quietRound()
         controls.holdAimOn = true
@@ -7592,13 +7657,17 @@ extension GameView {
             return m
         }
 
-        // On foot, a frag in the bag: the grenade's key still throws it (`stepExplosive`).
+        // On foot, a frag in the bag: the grenade's key takes it in hand (`stepExplosive`), and Fire throws it.
         put(me, atStation)
         me.grenades = 1
         frame(2)
         tapGrenadeKey()
-        seconds(1.2)
-        check("on foot, the grenade's key throws a frag", me.grenades == 0, "\(me.grenades) left")
+        seconds(0.8)
+        _ = mouseButton(0)
+        frame(20)
+        keyReleased(InputCode.mouse(0))
+        seconds(1)
+        check("on foot, the grenade's key takes a frag out and Fire throws it", me.grenades == 0, "\(me.grenades) left")
 
         // GABRIEL with no bubble bought: the grenade's key puts nothing up, and throws no frag from the cockpit.
         if let m = pilot(.cleric) {
@@ -7689,11 +7758,11 @@ extension GameView {
             }
 
             // ANVIL, all of it bought.
-            if let m = pilot(.anvil, then: [.anvilRockets, .anvilBoost, .anvilPunch]) {
+            if let m = pilot(.anvil, then: [.anvilRockets, .anvilBoost, .anvilSmash]) {
                 ability("ANVIL", "plasma", .fire, acts(.fire, pad: pad, hold: 0.4) { m.firing })
                 seconds(0.3)
                 ability("ANVIL", "rockets", .grenade, acts(.grenade, pad: pad) { m.salvoLeft > 0 || m.rocketCool > 0 })
-                ability("ANVIL", "punch", .melee, acts(.melee, pad: pad) { m.swingT > 0 })
+                ability("ANVIL", "ground smash", .melee, acts(.melee, pad: pad) { m.swingT > 0 })
                 m.heat = 0.6
                 ability("ANVIL", "vent", .reload, acts(.reload, pad: pad) { m.venting > 0 })
                 seconds(Mech.ventTime + 0.3)
@@ -7705,7 +7774,9 @@ extension GameView {
             }
 
             // SYLVARA.
-            if let m = pilot(.sylvara) {
+            if let m = pilot(.sylvara, then: [.sylvaraUltra]) {
+                ability("SYLVARA", "MK-Ultra Shot", .grenade, acts(.grenade, pad: pad) { m.ultraT > 0 }, String(format: "wait %.1f", m.ultraCool))
+                seconds(Mech.ultraCharge + 0.8)
                 ability("SYLVARA", "rifle", .fire, acts(.fire, pad: pad, hold: 0.3) { m.chargeT > 0 || m.rocketCool > 0 })
                 ability("SYLVARA", "scope", .scope, acts(.scope, pad: pad) { me.scoped })
                 if me.scoped { _ = acts(.scope, pad: pad) { !me.scoped } }
@@ -7744,7 +7815,9 @@ extension GameView {
                 seconds(Mech.pistolReload + 0.3)
                 ability("PHASM", "sights", .scope, acts(.scope, pad: pad) { m.phasm.aiming })
                 if me.scoped { _ = acts(.scope, pad: pad) { !me.scoped } }
-                ability("PHASM", "cluster grenade", .grenade, acts(.grenade, pad: pad) { m.phasm.throwT > 0 })
+                ability("PHASM", "cluster grenade taken out", .grenade, acts(.grenade, pad: pad) { m.phasm.grenadeOut })
+                let shots = m.phasm.ammo
+                ability("PHASM", "cluster grenade thrown", .fire, acts(.fire, pad: pad, hold: 0.4) { m.phasm.throwT > 0 } && m.phasm.ammo == shots, "\(shots - m.phasm.ammo) shots")
                 seconds(Mech.clusterWindup + 0.5)
                 ability("PHASM", "blink", .jump, acts(.jump, pad: pad) { m.phasm.blinkT > 0 || m.phasm.blinkCool > 0 })
                 seconds(1)

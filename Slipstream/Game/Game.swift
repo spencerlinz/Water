@@ -111,7 +111,7 @@ enum GameSound {
     case mechLand(float3, kind: Mech.Kind, strength: Float, own: Bool)
     /// A mech's rocket leaving its pod (`Mech.fireRocket`).
     case mechRocket(float3, own: Bool)
-    /// A sword stroke or a punch starting, and landing (`Mech.swordStrike`, `MechAnvil.presentPunch`).
+    /// A sword stroke or a punch starting, and landing (`Mech.swordStrike`, `MechAnvil.presentSmash`).
     case mechSwing(float3, own: Bool)
     case mechStrike(float3, punch: Bool, own: Bool)
     /// The player climbing into a mech (its hatch and its power coming up), and out (powering down).
@@ -1023,6 +1023,11 @@ final class Game {
                     if s === player && predictsMech(m) { mechPredict(s, m, cmd: cmd, dt: dt) }
                     return
                 }
+                // Someone else's mind has it (`MindControl.swift`): they can only look on, or bail out.
+                if m.captive == s.id {
+                    captiveRide(s, m, cmd: cmd)
+                    return
+                }
                 if s.kit.downed {
                     leaveMech(s, m, ejected: false)
                 } else {
@@ -1032,6 +1037,8 @@ final class Game {
             }
             // Something done in the inventory screen (on the host: a client hears of it in the snapshot).
             if let a = cmd.inv, role != .client { inventoryAction(a, by: s) }
+            // On an enemy mech's hull by the grapple: Use takes it (`Commandeer.swift`).
+            if s.kit.suit { commandeerStep(s, &cmd) }
             let before = royaleBefore(s, cmd: &cmd, dt: dt)
             if s.kit.downed {
                 downedCommand(&cmd)
@@ -1121,13 +1128,23 @@ final class Game {
 
         // The knife (`Knife.swift`): while it is out the hands are busy with it, and a reload waits.
         if meleeLogic(s, cmd: cmd, dt: dt) {
+            s.throwAim = false
             s.triggerHeld = cmd.fire
             return
         }
 
-        // A grenade taken in hand is thrown with the trigger, like firing a gun.
+        // A grenade taken in hand: the trigger held winds it up and shows where it would go (`throwPath`), and letting go
+        // throws it there. The sights' input calls it off.
         var throwing = cmd
-        if s.grenadeInHand != 0 && cmd.fire && !s.triggerHeld && s.drawT <= 0 {
+        if s.grenadeInHand == 0 || s.throwT > 0 {
+            s.throwAim = false
+        } else if cmd.fire && !s.triggerHeld {
+            s.throwAim = true
+            if s === player { onSound?(.grenadePin) }
+        }
+        if s.throwAim && cmd.scopeToggle { s.throwAim = false }
+        if s.throwAim && !cmd.fire {
+            s.throwAim = false
             switch GrenadeKind(rawValue: s.grenadeInHand) {
             case .frag?: throwing.grenade = true
             case .flash?: throwing.flash = true
@@ -1531,7 +1548,7 @@ final class Game {
             if v.zombie != nil {
                 zombieDown(v, by: s)
             } else if let s, !s.npc, mode == .royale {
-                pay(s, Game.npcPay, .local)
+                pay(s, Game.npcPay * (mechRoyale ? HexRules.wreckScale : 1), .local)
             }
             if mode == .royale { royaleDeath(v, by: s) }
             return
@@ -1549,7 +1566,7 @@ final class Game {
             }
             // (In Mech Killstreak the wreck is the kill, and paid as one: `wreckMech`.)
             if isEnemy(s, v) && royale?.killstreak == nil {
-                pay(s, mode == .royale ? Royale.killPay : mode == .territory ? Game.territoryKillPay : reward ?? s.weapon.killReward, .kill)
+                pay(s, mode == .royale ? royalePay(Royale.killPay) : mode == .territory ? Game.territoryKillPay : reward ?? s.weapon.killReward, .kill)
             }
             if s === player { onSound?(.kill) }
             killFeed.append(KillEntry(killer: s.name, killerTeam: s.team, victim: v.name, victimTeam: v.team, weapon: weapon, headshot: headshot))

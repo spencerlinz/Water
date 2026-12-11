@@ -36,9 +36,9 @@ extension MechTest {
             n.encode(&w)
             var r = ByteReader(w.data)
             _ = (r.u32(), r.u8(), r.u8())
-            check("the ANVIL's kind, venting and punching fist cross the network in a mech's state", MechNet(&r) == n && r.ok && NetProtocol.version > 41, "")
+            check("the ANVIL's kind and venting cross the network in a mech's state", MechNet(&r) == n && r.ok && NetProtocol.version > 41, "")
             let events: [NetEvent] = [.plasmaShot(mech: 9, side: 1, pos: float3(1, 2, 3), vel: float3(0, -4, -130)), .plasmaHit(pos: float3(4, 5, 6), normal: float3(0, 1, 0)),
-                                      .mechPunch(mech: 9, pos: float3(-7, 8, 9))]
+                                      .mechSmash(mech: 9, pos: float3(-7, 8, 9))]
             var ok = true
             var tags: [UInt8] = []
             for e in events {
@@ -101,7 +101,7 @@ extension MechTest {
         check("with the money, an ANVIL is sold at a station, and comes down where it was called", me.money == 500 && m.owner == me.id && m.dropT > 0, "")
         let owned = game.royaleShop(for: me)
         check("while it stands, the station shows its features and not the first mech's, and another mech of any kind",
-              owned.filter { $0.item.mechFeature != nil }.map(\.item) == [.anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch]
+              owned.filter { $0.item.mechFeature != nil }.map(\.item) == [.anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilSmash]
                 && [RoyaleShopItem.mech, .anvil, .sylvara].allSatisfy { k in owned.first { $0.item == k }?.available == true },
               owned.filter { $0.item.mechKind != nil }.map(\.name).joined(separator: ", "))
         me.money = 50000
@@ -347,32 +347,47 @@ extension MechTest {
         rival.mechID = nil
         rival.alive = false
 
-        // MARK: the punch
+        // MARK: the ground smash
 
         let front = fighters.last { $0 !== me && $0.squad != me.squad && $0 !== victim && $0 !== target && $0 !== rival }!
         let behind = fighters.last { $0 !== me && $0.squad != me.squad && $0 !== victim && $0 !== target && $0 !== rival && $0 !== front }!
+        let farOff = fighters.last { s in s !== me && s.squad != me.squad && ![victim, target, rival, front, behind].contains { $0 === s } }!
         let ahead = viewForward(yaw: m.yaw, pitch: 0)
-        for v in [front, behind] { revive(v); v.kit.plate = 3; v.kit.shield = 75 }
+        for v in [front, behind, farOff] { revive(v) }
+        for v in [front, behind] { v.kit.plate = 3; v.kit.shield = 75 }
         put(front, m.pos + ahead * 9)
-        put(behind, m.pos - ahead * 9)
-        var punch = UserCmd(yaw: m.yaw, pitch: 0)
-        punch.drop = true
-        game.update(dt: dt, playerCmd: punch)
+        put(behind, m.pos - ahead * 15)
+        put(farOff, m.pos - ahead * (Mech.smashRadius + 12))
+        // And a mech of another squad's beside it, out of its arms' reach.
+        game.mechSerial += 1
+        let beside = Mech(id: game.mechSerial, owner: rival.id, squad: rival.squad, at: m.pos + float3(cos(m.yaw), 0, -sin(m.yaw)) * 16, yaw: 0, kind: .standard)
+        beside.dropT = 0
+        beside.health = 12000
+        game.mechs.append(beside)
+        var smash = UserCmd(yaw: m.yaw, pitch: 0)
+        smash.drop = true
+        game.update(dt: dt, playerCmd: smash)
         let swung = m.swingT > 0
-        var reachOut: Float = 0
-        for _ in 0..<Int(Mech.swingTime / dt) {
+        var highest: Float = 0, lowest: Float = 100, fellAt: Float = 0
+        for f in 0..<Int(Mech.smashTime / dt) {
             game.update(dt: dt, playerCmd: UserCmd(yaw: m.yaw, pitch: 0))
-            let p = game.pose(of: m)
-            reachOut = Swift.max(reachOut, dot(m.fistMuzzle(p, m.punchSide) - m.pos, ahead))
+            let p = game.pose(of: m), y = m.smashPoint(p).y - m.pos.y
+            highest = Swift.max(highest, y)
+            lowest = Swift.min(lowest, y)
+            if fellAt == 0, !front.alive || front.kit.downed { fellAt = Float(f + 1) * dt }
         }
-        check("Drop punches, the fist driven straight out, and it knocks down someone in front, shield and all, not someone behind",
-              swung && (!front.alive || front.kit.downed) && behind.alive && !behind.kit.downed && reachOut > 7,
-              String(format: "front %.0f, behind %.0f; the fist reached %.1f m out", front.health, behind.health, reachOut))
-        let side1 = m.punchSide
-        step(Mech.swingCooldown + 0.1)
-        game.update(dt: dt, playerCmd: punch)
-        check("the next punch is thrown with the other fist", m.punchSide != side1 && m.swingT > 0, "")
-        step(Mech.swingTime + 0.2)
+        check("Drop smashes the ground: both fists over its head, then into the ground, and everyone round it goes down as they land, in front and behind, shield and all, but nobody past its reach",
+              swung && (!front.alive || front.kit.downed) && (!behind.alive || behind.kit.downed) && farOff.alive && !farOff.kit.downed
+                && highest > m.spec.hipHeight + 4 && lowest < 2.2 && abs(fellAt - Mech.smashStrike) < 0.15,
+              String(format: "front %.0f, behind %.0f, far off %.0f; its fists from %.1f m up to %.1f m; they fell %.2f s in", front.health, behind.health, farOff.health, highest, lowest, fellAt))
+        check("and a mech beside it is badly hurt", beside.health < 12000 - 1500, String(format: "%.0f off it", 12000 - beside.health))
+        game.mechs.removeAll { $0 === beside }
+        game.update(dt: dt, playerCmd: smash)
+        check("it can't smash again straight away", m.swingT <= 0 && m.swingCool > 3, String(format: "%.1f s to wait", m.swingCool))
+        step(Mech.smashRest + 0.2)
+        game.update(dt: dt, playerCmd: smash)
+        check("but it can after its rest", m.swingT > 0, "")
+        step(Mech.smashTime + 0.2)
 
         // MARK: stomping
 

@@ -1,0 +1,338 @@
+import Foundation
+import QuartzCore
+import simd
+
+/// `Slipstream --net-takeover`: mechs changing hands online, between two copies of the game in one process over real UDP on
+/// loopback (port 0, never the game's own) through a simulated bad link. The joining player's SYLVARA takes the host's
+/// mech with the MK-Ultra Shot: they steer it on their own Mac as they would their own, and its own pilot rides in it.
+/// Let go, each is back where they were. The other way, the joiner riding helpless in theirs. The joiner commandeers the
+/// host's mech with the anti-mech suit. And a cluster's bomblets stick to the same mech on both.
+enum NetTakeoverTest {
+    static func run() -> Bool {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+            print("\(ok ? "PASS" : "FAIL")  \(name) \(detail)")
+            if !ok { failures += 1 }
+        }
+        let hostGame = Game(map: GameMap(id: .austinCompact)), clientGame = Game(map: GameMap(id: .austinCompact))
+        hostGame.playerAutopilot = true
+        hostGame.royaleHexes = false
+        hostGame.settings.royaleSquadSize = 1
+        hostGame.settings.royaleBots = 3
+        let host = NetHost(game: hostGame, hostName: "Host", hostCharacter: "rook")
+        host.start(port: 0, advertise: false)
+        func wait(_ seconds: Double, _ body: () -> Bool) -> Bool {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end {
+                if body() { return true }
+                Thread.sleep(forTimeInterval: 0.002)
+            }
+            return false
+        }
+        check("host opens a port", wait(3) { host.server.boundPort != 0 })
+        host.server.simulatedDelay = 0.04
+        host.server.simulatedLoss = 0.05
+        let socket = NetClient(host: "127.0.0.1", port: host.server.boundPort)!
+        socket.simulatedDelay = 0.04
+        socket.simulatedLoss = 0.05
+        let client = NetGameClient(client: socket, game: clientGame, name: "Kid", characterId: "osei")
+        client.onMapChange = { print("unexpected map change to \($0)") }
+        client.start()
+
+        let dt: Float = 1 / 60
+        var cmd: UserCmd?
+        var hostCmd: UserCmd?
+        var frameAt = CACurrentMediaTime()
+        func step() {
+            host.pump()
+            if host.started { hostGame.update(dt: dt, playerCmd: hostCmd) }
+            host.flush(dt: dt)
+            client.tick(dt: dt, cmd: cmd)
+            frameAt += Double(dt)
+            let wait = frameAt - CACurrentMediaTime()
+            if wait > 0 { Thread.sleep(forTimeInterval: wait) } else { frameAt = CACurrentMediaTime() }
+        }
+        func play(_ seconds: Float, _ c: UserCmd? = nil) {
+            if let c { cmd = c }
+            for _ in 0..<Swift.max(1, Int((seconds / dt).rounded())) { step() }
+        }
+        check("client reaches the lobby", wait(5) {
+            step()
+            return client.state == .lobby && client.lobby.players.count == 2
+        })
+        host.beginMatch()
+        check("client enters the match", wait(8) {
+            step()
+            return client.state == .playing
+        })
+        guard let hr = hostGame.royale, let you = clientGame.player, you.id < hostGame.soldiers.count, let theirs = hostGame.player else {
+            check("both sides have a royale", false)
+            return false
+        }
+        let me = hostGame.soldiers[you.id]
+        hr.phase = .live
+        for s in hostGame.soldiers where s.kit.aboard {
+            s.kit.aboard = false
+            s.motion = Motion()
+            s.onGround = true
+        }
+        hostGame.playerAutopilot = false
+        func ground(_ p: float3) -> float3 { float3(p.x, hostGame.mechGround(p + float3(0, 3, 0)), p.z) }
+        // Open, level ground.
+        var field: (at: float3, yaw: Float)?
+        for st in hr.stations where field == nil {
+            for ring in [Float(20), 40, 70] where field == nil {
+                for k in 0..<12 where field == nil {
+                    let a = Float(k) * .pi / 6
+                    let p = ground(st.pos + float3(cos(a), 0, sin(a)) * ring)
+                    for j in 0..<8 where field == nil {
+                        let yaw = Float(j) * .pi / 4
+                        var ok = true
+                        var d: Float = -4
+                        while ok && d <= 60 {
+                            let q = ground(p + viewForward(yaw: yaw, pitch: 0) * d)
+                            ok = abs(q.y - p.y) < 1.5 && !hostGame.mechBlocked(q, .anvil)
+                            d += 3
+                        }
+                        if ok { field = (p, yaw) }
+                    }
+                }
+            }
+        }
+        guard let field else {
+            check("somewhere open", false)
+            return false
+        }
+        let ahead = viewForward(yaw: field.yaw, pitch: 0)
+        for (k, s) in hostGame.soldiers.enumerated() where s !== me && s !== theirs {
+            s.brain = nil
+            s.pos = ground(field.at + float3(400 + Float(k) * 20, 0, 400))
+        }
+        for s in [me, theirs] {
+            s.vel = .zero
+            s.motion = Motion()
+            s.health = 100
+        }
+        func mech(_ kind: Mech.Kind, of s: Soldier, at p: float3, yaw: Float) -> Mech {
+            hostGame.mechSerial += 1
+            let m = Mech(id: hostGame.mechSerial, owner: s.id, squad: s.squad, at: ground(p), yaw: yaw, kind: kind)
+            m.dropT = 0
+            m.features = Mech.Features(rawValue: 255)
+            m.health = m.maxHealth
+            hostGame.mechs.append(m)
+            s.yaw = yaw
+            hostGame.boardMech(s, m)
+            m.embarkT = 1
+            m.useHeld = false
+            return m
+        }
+        func hip(_ m: Mech) -> float3 { m.shownPos + float3(0, m.spec.hipHeight + m.spec.waist * 0.5, 0) }
+        func aim(_ m: Mech, at q: float3) -> UserCmd {
+            let want = Mech.aim(at: q, from: m, yaw: m.yaw)
+            return UserCmd(yaw: want.yaw, pitch: want.pitch)
+        }
+        func has(_ s: Soldier) -> Mech? { clientGame.mech(piloting: s) }
+
+        // MARK: the joiner's MK-Ultra Shot
+
+        let sylvara = mech(.sylvara, of: me, at: field.at, yaw: field.yaw)
+        let other = mech(.standard, of: theirs, at: field.at + ahead * 45, yaw: field.yaw + .pi)
+        hostCmd = UserCmd(yaw: field.yaw + .pi, pitch: 0)
+        cmd = UserCmd(yaw: field.yaw, pitch: 0)
+        _ = wait(4) {
+            step()
+            return has(you).map { clientGame.predictsMech($0) } == true && clientGame.mechs.count == 2
+        }
+        guard let mine = has(you), let seen = clientGame.mechs.first(where: { $0.id == other.id }) else {
+            check("the joiner is in their SYLVARA, the host's mech in sight", false)
+            return false
+        }
+        play(1, aim(mine, at: hip(seen)))
+        cmd = aim(mine, at: hip(seen))
+        play(0.5)
+        var fire = aim(mine, at: hip(seen))
+        fire.grenade = true
+        play(dt, fire)
+        cmd?.grenade = false
+        play(0.8)
+        check("the joiner's SYLVARA goes down to fire the MK-Ultra Shot, on the host and on their own Mac", sylvara.ultraT > 0 && mine.ultraT > 0 && mine.states.kneel > 0.5,
+              String(format: "%.2f and %.2f", sylvara.ultraT, mine.ultraT))
+        let took = wait(3) {
+            step()
+            return has(you)?.id == other.id
+        }
+        check("it takes the host's mech: theirs to steer on their own Mac, and the host's pilot rides along", took && me.mechID == other.id && other.captive == theirs.id && theirs.captive
+              && clientGame.predictsMech(seen) && clientGame.soldiers[theirs.id].captive && seen.squad == you.squad && seen.trance > 5 && mine.trance > 5 && mine.away == you.id,
+              "joiner in \(has(you)?.id ?? -1), on the host in \(me.mechID ?? -1)")
+        // Steered: at once, and the host agrees.
+        play(0.6, UserCmd(yaw: seen.yaw, pitch: 0))
+        var walk = UserCmd(yaw: wrapAngle(field.yaw + .pi / 2), pitch: 0)
+        walk.forward = 1
+        walk.sprint = true
+        let from = seen.pos
+        cmd = walk
+        step()
+        let first = length(seen.pos - from)
+        play(0.8)
+        check("it moves the moment they steer it, and the host has it where they do", first > 0.003 && length(seen.pos - from) > 2 && length(seen.pos - other.pos) < 2.5,
+              String(format: "%.3f m the first frame, %.1f m in all, %.2f m apart", first, length(seen.pos - from), length(seen.pos - other.pos)))
+        check("and its own pilot is carried along in it", length(theirs.pos - other.pos) < 20 && theirs.mechID == other.id, "")
+        var shot = UserCmd(yaw: seen.yaw, pitch: 0)
+        shot.fire = true
+        play(0.5, shot)
+        check("its guns fire for them", other.firing && other.heat > 0, "")
+        // Let go.
+        play(0.4, UserCmd(yaw: seen.yaw, pitch: 0))
+        var use = UserCmd(yaw: seen.yaw, pitch: 0)
+        use.use = true
+        play(0.1, use)
+        cmd = UserCmd(yaw: field.yaw, pitch: 0)
+        let back = wait(3) {
+            step()
+            return has(you)?.id == sylvara.id
+        }
+        play(0.5)
+        check("let go, they are back in SYLVARA, and the host in their own", back && me.mechID == sylvara.id && theirs.mechID == other.id && other.pilot == theirs.id && !theirs.captive
+              && clientGame.predictsMech(mine) && !clientGame.soldiers[theirs.id].captive && mine.ultraCool > 10 && seen.squad == theirs.squad,
+              String(format: "%.0f s to the next", mine.ultraCool))
+
+        // MARK: and the host's, of the joiner's
+
+        hostGame.mechs.removeAll()
+        me.mechID = nil
+        theirs.mechID = nil
+        let hers = mech(.sylvara, of: theirs, at: field.at, yaw: field.yaw)
+        let ours = mech(.standard, of: me, at: field.at + ahead * 40, yaw: field.yaw + .pi)
+        hostCmd = UserCmd(yaw: field.yaw, pitch: 0)
+        cmd = UserCmd(yaw: field.yaw + .pi, pitch: 0)
+        _ = wait(3) {
+            step()
+            return has(you)?.id == ours.id
+        }
+        play(0.5)
+        hostGame.beginMindControl(theirs, hers, ours)
+        let lost = wait(2) {
+            step()
+            return you.captive
+        }
+        hostCmd = UserCmd(yaw: field.yaw + .pi / 2, pitch: 0)
+        hostCmd?.forward = 1
+        play(2)
+        let carried = clientGame.mechs.first { $0.id == ours.id }
+        check("the joiner's mech taken by the host's, they ride in it on their own Mac and can't steer it", lost && has(you)?.id == ours.id && carried.map { !clientGame.predictsMech($0) } == true
+              && carried.map { length($0.pos - you.pos) < 20 } == true && length(ours.pos - (field.at + ahead * 40)) > 4,
+              String(format: "%.1f m from it, which went %.1f m", carried.map { length($0.pos - you.pos) } ?? -1, length(ours.pos - ground(field.at + ahead * 40))))
+        hostGame.endMindControl(hers)
+        hostCmd = UserCmd(yaw: field.yaw, pitch: 0)
+        let free = wait(2) {
+            step()
+            return !you.captive && has(you).map { clientGame.predictsMech($0) } == true
+        }
+        var stride = UserCmd(yaw: field.yaw, pitch: 0)
+        stride.forward = 1
+        play(0.8, UserCmd(yaw: field.yaw, pitch: 0))
+        let stood = carried?.pos ?? .zero
+        play(1, stride)
+        check("let go, it is theirs to steer again", free && carried.map { length($0.pos - stood) > 2 && length($0.pos - ours.pos) < 1.5 } == true, "")
+
+        // MARK: bomblets
+
+        do {
+            hostGame.mechs.removeAll()
+            me.mechID = nil
+            theirs.mechID = nil
+            let ph = mech(.phasm, of: theirs, at: field.at, yaw: field.yaw)
+            let mk = mech(.anvil, of: me, at: field.at + ahead * 40, yaw: field.yaw + .pi)
+            mk.health = 60000
+            hostCmd = aim(ph, at: hip(mk))
+            cmd = UserCmd(yaw: field.yaw + .pi, pitch: 0)
+            play(1)
+            hostCmd?.grenade = true
+            step()
+            hostCmd?.grenade = false
+            var most = 0, worst: Float = 0
+            _ = wait(4) {
+                step()
+                let here = clientGame.thrownGrenades.filter { $0.stuck?.mech == mk.id }
+                most = Swift.max(most, here.count)
+                for g in here {
+                    if let h = hostGame.thrownGrenades.first(where: { $0.id == g.id }), h.stuck != nil { worst = Swift.max(worst, length(h.pos - g.pos)) }
+                }
+                return most > 0 && clientGame.thrownGrenades.isEmpty
+            }
+            check("a cluster's bomblets stick to the joiner's mech on their own Mac as on the host", most >= 8 && worst < 1.5, String(format: "%d stuck, %.2f m apart at most", most, worst))
+        }
+
+        // MARK: commandeering
+
+        do {
+            hostGame.mechs.removeAll()
+            me.mechID = nil
+            theirs.mechID = nil
+            let target = mech(.standard, of: theirs, at: field.at + ahead * 30, yaw: field.yaw + .pi)
+            hostCmd = UserCmd(yaw: field.yaw + .pi, pitch: 0)
+            me.kit.suit = true
+            me.suitGuns = SuitGuns()
+            me.pos = ground(field.at)
+            me.vel = .zero
+            me.motion = Motion()
+            me.alive = true
+            me.health = 100
+            cmd = UserCmd(yaw: field.yaw, pitch: 0)
+            play(1.5)
+            func look() -> UserCmd {
+                let q = hip(target)
+                let to = q - clientGame.suitPivot(you)
+                return UserCmd(yaw: atan2(-to.x, -to.z), pitch: asin(simd_clamp(to.y / length(to), -1, 1)))
+            }
+            for _ in 0..<20 {
+                cmd = look()
+                step()
+            }
+            var hook = look()
+            hook.grapple = true
+            cmd = hook
+            step()
+            cmd = look()
+            let on = wait(5) {
+                step()
+                return you.motion.hookRide > 0.3 && me.motion.hookRide > 0.2
+            }
+            check("the joiner grapples up onto the host's mech", on, "hook \(you.motion.hook), \(me.motion.hook)")
+            check("and Use is for taking it", clientGame.hasUseTarget(you) && clientGame.mashes(you), "")
+            var t: Float = 0, contested = false, highest: Float = 0, rode = true
+            while t < 12 {
+                var c = look()
+                c.use = fmod(t * 7, 1) < 0.5
+                cmd = c
+                hostCmd?.use = fmod(t * 3, 1) < 0.5
+                step()
+                t += dt
+                if let here = clientGame.mechs.first(where: { $0.id == target.id }), here.contestBy == you.id {
+                    contested = true
+                    highest = Swift.max(highest, here.contest)
+                    if you.motion.hookRide <= 0 { rode = false }
+                }
+                if contested && target.contestBy == nil { break }
+            }
+            hostCmd?.use = false
+            cmd = UserCmd(yaw: field.yaw, pitch: 0)
+            play(0.8)
+            let here = clientGame.mechs.first { $0.id == target.id }
+            check("they fight for it, as their Mac shows, hanging on all the while", contested && highest > 0.6 && rode, String(format: "to %.2f in %.1f s", highest, t))
+            check("won, it is the joiner's on both: they steer it, and the host is out of it", target.pilot == me.id && target.owner == me.id && target.squad == me.squad && theirs.mechID == nil
+                  && has(you)?.id == target.id && here.map { clientGame.predictsMech($0) && $0.owner == you.id && $0.squad == you.squad } == true && clientGame.soldiers[theirs.id].mechID == nil,
+                  "host: pilot \(target.pilot ?? -1); joiner in \(has(you)?.id ?? -1)")
+            let at = here?.pos ?? .zero
+            var go = UserCmd(yaw: field.yaw + .pi / 2, pitch: 0)
+            go.forward = 1
+            play(1.2, go)
+            check("and walks off in it", here.map { length($0.pos - at) > 3 && length($0.pos - target.pos) < 1.5 } == true, "")
+        }
+        check("nothing the host sent was too big for a Wi-Fi frame", host.server.fragmentedSent == 0, "\(host.server.largestSent) bytes at most")
+        client.stop()
+        host.stop()
+        print(failures == 0 ? "All online takeover checks passed" : "\(failures) online takeover check(s) FAILED")
+        return failures == 0
+    }
+}

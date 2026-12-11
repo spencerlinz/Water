@@ -14,7 +14,9 @@ import simd
 //    Fire again calls it back: it flies to the hand through everything again. Every mech of another squad it goes
 //    through on the way out, and again on the way back, is hurt (not much), and so is everyone on foot it passes. It
 //    comes back on its own after `spearAutoBack` seconds, and can't be thrown again for `spearCooldown` after it's back.
-//  - The swap or melee key jabs with it, quickly: a long reach straight ahead.
+//  - The swap or melee key jabs with it, quickly: a long reach straight ahead. Each mark of the spear adds a move to
+//    follow it with, the key pressed again before the last is done: at Mk II a sweep right across its front, at Mk III
+//    an overhead chop into the ground after that, harder than either.
 //  - The sights key, held, raises the shield in front of it, braced behind it: it is as wide as the mech and from its
 //    feet to its head, and takes 90% of whatever strikes it or comes at it from in front of it. Held up, it can only walk.
 //    Down at its side it still takes 90% of what strikes it.
@@ -92,6 +94,22 @@ extension Mech {
     static let jabArc: Float = 0.3
     static let jabVsMech: Float = 500
     static let jabVsSoldier: Float = 120
+    /// A move of the spear's up close: how long it takes, when in it it strikes, and when the next may follow it; its
+    /// reach and how wide; and how hard it hits, against the jab.
+    struct SpearMove {
+        var time: Float, strike: Float, chain: Float
+        var reach: Float, arc: Float
+        var power: Float
+    }
+    /// The jab; the sweep that follows it (Mk II); and the chop that follows that (Mk III).
+    static let spearMoves = [
+        SpearMove(time: jabTime, strike: jabStrike, chain: 0.36, reach: jabReach, arc: jabArc, power: 1),
+        SpearMove(time: 0.56, strike: 0.2, chain: 0.36, reach: 20, arc: 1.25, power: 1.2),
+        SpearMove(time: 0.72, strike: 0.3, chain: 0.72, reach: 19, arc: 0.6, power: 1.8),
+    ]
+    /// How many of them in a row its spear's mark lets it make, and the one it is on (or would start with).
+    var comboMoves: Int { Swift.min(Swift.max(mark(.cannon), 1), Mech.spearMoves.count) }
+    var spearMove: SpearMove { Mech.spearMoves[Swift.min(Swift.max(jabStep, 0), Mech.spearMoves.count - 1)] }
     static let spearName = "GABRIEL spear"
 
     // The bubble: how far it reaches (66 m across, the user's 1.5x of the first 22), how long it lasts, the wait after; each
@@ -138,9 +156,9 @@ extension Mech {
     /// How far it leans into a jab (0–1), for its hips (`pose`).
     var clericLunge: Float {
         guard jabT > 0 else { return 0 }
-        let t = jabT / Mech.jabTime
+        let t = jabT / spearMove.time
         let ease = { (x: Float) -> Float in let c = saturate(x); return c * c * (3 - 2 * c) }
-        return 0.6 * ease((t - 0.15) / 0.3) * (1 - ease((t - 0.6) / 0.4))
+        return [0.6, 0.45, 0.95][jabStep] * ease((t - 0.15) / 0.3) * (1 - ease((t - 0.6) / 0.4))
     }
 
     /// The way it aims, as a direction.
@@ -159,13 +177,21 @@ extension Mech {
         let whip = tt > 0 ? ease((tt - 0.44) / 0.16) : 0
         let done = tt > 0 ? ease((tt - 0.62) / (Mech.throwTime - 0.62)) : 0
         // The jab: drawn back a little, thrust out, held, and back.
-        let jt = jabT / Mech.jabTime
-        let draw = jabT > 0 ? ease(jt / 0.2) * (1 - ease((jt - 0.2) / 0.22)) : 0
-        let thrust = jabT > 0 ? ease((jt - 0.2) / 0.25) * (1 - ease((jt - 0.62) / 0.38)) : 0
-        let turn = -Mech.guardTurn * g + (0.35 * wind - 0.55 * whip) * (1 - done) - 0.2 * thrust
+        let jt = jabT / spearMove.time
+        let jabbing = jabT > 0 && jabStep == 0, sweeping = jabT > 0 && jabStep == 1, chopping = jabT > 0 && jabStep == 2
+        let draw = jabbing ? ease(jt / 0.2) * (1 - ease((jt - 0.2) / 0.22)) : 0
+        let thrust = jabbing ? ease((jt - 0.2) / 0.25) * (1 - ease((jt - 0.62) / 0.38)) : 0
+        // The sweep: out to its right, across its front to its left, and home. The chop: up over its head, down into
+        // the ground in front, and home.
+        let cock = sweeping || chopping ? ease(jt / (sweeping ? 0.2 : 0.3)) : 0
+        let cut: Float = sweeping ? ease((jt - 0.2) / 0.32) : chopping ? pow(saturate((jt - 0.3) / 0.12), 2) : 0
+        let home = sweeping || chopping ? 1 - ease((jt - 0.7) / 0.3) : 0
+        let swing = sweeping ? (-0.5 * cock + 1.15 * cut) * home : 0
+        let bow = chopping ? (-0.2 * cock + 0.62 * cut) * home : 0
+        let turn = swing + -Mech.guardTurn * g + (0.35 * wind - 0.55 * whip) * (1 - done) - 0.2 * thrust
         p.torso = p.pelvis * float4x4(translation: float3(0, sp.waist, 0)) * float4x4(rotationZ: -upright)
             * float4x4(rotationY: yaw - legYaw + walkTwist + turn)
-            * float4x4(rotationX: -lean - bend - 0.1 * g - 0.12 * thrust + 0.08 * wind * (1 - whip))
+            * float4x4(rotationX: -lean - bend - 0.1 * g - 0.12 * thrust - bow + 0.08 * wind * (1 - whip))
         let up = float3(0, 1, 0)
         let aim = aimDir
         let flatFwd = float3(-sin(yaw), 0, -cos(yaw)), flatRight = float3(cos(yaw), 0, -sin(yaw))
@@ -187,7 +213,27 @@ extension Mech {
             hand += (rest - hand) * done
             // Levelled along the aim to be thrown; after, the empty hand.
             tipDir = normalize(tipDir + (aim - tipDir) * Swift.min(1, wind * 1.5))
-        } else if jabT > 0 {
+        } else if sweeping {
+            // Round it goes, levelled, from out on the right across to the left, as far out as the arm reaches.
+            let ang: Float = 1.35 - 2.2 * cut
+            let way = flatFwd * cos(ang) + flatRight * sin(ang)
+            let middle = shoulderR + (p.torso.transformPoint(float3(0, sp.shoulder.y, sp.shoulder.z)) - shoulderR) * (0.75 * cut)
+            let held = cock * home
+            hand = rest + (middle + way * (1.9 * k) - up * (0.45 * k) - rest) * held
+            let tip = normalize(way - up * 0.12)
+            tipDir = normalize(tipDir + (tip - tipDir) * held)
+        } else if chopping {
+            let high = shoulderR + up * (1.5 * k) - flatFwd * (0.5 * k)
+            let low = shoulderR + flatFwd * (1.9 * k) - up * (1.25 * k)
+            let held = cock * home
+            hand = rest + (high + (low - high) * cut - rest) * held
+            let over = normalize(up * 0.75 - flatFwd * 0.65), down = normalize(flatFwd - up * 0.42)
+            // (Over the top, not through itself.)
+            let a0 = atan2(over.y, dot(over, flatFwd)), a1 = atan2(down.y, dot(down, flatFwd))
+            let at = a0 + (a1 - a0) * cut
+            let tip = flatFwd * cos(at) + up * sin(at)
+            tipDir = normalize(tipDir + (tip - tipDir) * held)
+        } else if jabbing {
             let back = shoulderR - aim * (0.3 * k) - up * (1.0 * k) + torsoRight * (0.1 * k)
             let out = shoulderR + aim * (2.4 * k) - up * (0.35 * k)
             let level = ease(jt / 0.18) * (1 - ease((jt - 0.7) / 0.3))
@@ -458,16 +504,27 @@ extension Game {
             if m.throwT >= Mech.throwTime { m.throwT = 0 }
         }
         m.jabCool = Swift.max(0, m.jabCool - dt)
-        if (cmd.drop || cmd.selectSlot != nil || cmd.melee) && ready && m.has(.sword) && m.spear.phase == .hand
-            && m.throwT <= 0 && m.jabT <= 0 && m.jabCool <= 0 && m.catchT >= Mech.catchTime {
+        let strike = (cmd.drop || cmd.selectSlot != nil || cmd.melee) && ready && m.has(.sword)
+        if strike && m.spear.phase == .hand && m.throwT <= 0 && m.jabT <= 0 && m.jabCool <= 0 && m.catchT >= Mech.catchTime {
             m.jabT = dt
+            m.jabStep = 0
+            m.jabNext = false
             onSound?(.mechSwing(m.pos + float3(0, m.spec.hipHeight, 0), own: s === player))
         } else if m.jabT > 0 {
+            let move = m.spearMove
             let before = m.jabT
             m.jabT += dt
-            if before < Mech.jabStrike && m.jabT >= Mech.jabStrike { jabStrike(s, m) }
-            if m.jabT >= Mech.jabTime {
+            // Pressed again in the middle of a move: the next follows it.
+            if strike && m.jabStep + 1 < m.comboMoves { m.jabNext = true }
+            if before < move.strike && m.jabT >= move.strike { jabStrike(s, m) }
+            if m.jabNext && m.jabT >= move.chain {
+                m.jabT = dt
+                m.jabStep += 1
+                m.jabNext = false
+                onSound?(.mechSwing(m.pos + float3(0, m.spec.hipHeight, 0), own: s === player))
+            } else if m.jabT >= move.time {
                 m.jabT = 0
+                m.jabStep = 0
                 m.jabCool = Mech.jabRest
             }
         }
@@ -655,6 +712,7 @@ extension Game {
             m.spear.struckMechs.append(o.id)
             damageMech(o, Mech.spearVsMech * m.power(.cannon), by: s, at: at, from: a)
             effects.addPunch(at: at, dir: normalize(b - a))
+            meleeSparks(at: at, dir: a - b, size: 1)
             onSound?(.explosion(at))
         }
         guard let s else { return }
@@ -692,12 +750,29 @@ extension Game {
         return (length(c1 - c2), c1)
     }
 
-    /// The jab, at its full reach: everyone and every mech straight ahead within it, and the wall its tip meets holed.
+    /// A move of the spear's, as it strikes: everyone and every mech in front within its reach, and the wall its tip
+    /// meets holed (a building it sweeps or chops through hurt); the chop into the ground besides, with a shock to it.
     func jabStrike(_ s: Soldier, _ m: Mech) {
-        let k = m.power(.cannon)
-        meleeStrike(s, m, reach: Mech.jabReach, arc: Mech.jabArc, soldierDamage: Mech.jabVsSoldier * k, mechDamage: Mech.jabVsMech * k,
+        let move = m.spearMove
+        let k = m.power(.cannon) * move.power
+        meleeStrike(s, m, reach: move.reach, arc: move.arc, soldierDamage: Mech.jabVsSoldier * k, mechDamage: Mech.jabVsMech * k,
                     weapon: Mech.spearName)
         let p = pose(of: m)
+        if m.jabStep > 0 {
+            let tip = p.spear.transformPoint(float3(0, 0, -Mech.spearTip * Mech.size))
+            let hip = float3(m.pos.x, p.spear.transformPoint(.zero).y, m.pos.z)
+            if let at = structureAlong(hip, tip, within: 0.6) {
+                hurtStructure(at: at, damage: Game.swordVsStructure.damage * move.power, reach: 2, by: s)
+            }
+            blastCars(at: tip, reach: 5, by: s)
+            if m.jabStep == 2 {
+                var down = tip
+                down.y = mechGround(float3(tip.x, m.pos.y, tip.z)) + 0.2
+                meleeSparks(at: down, dir: float3(0, 1, 0), size: 1.2)
+                effects.addPunch(at: down, dir: float3(0, 0.3, 0))
+            }
+            return
+        }
         let a = p.spear.transformPoint(.zero)
         let d = normalize(p.spear.transformDir(float3(0, 0, -1)))
         let reach = Mech.spearTip * Mech.size + 1
@@ -728,6 +803,7 @@ extension Game {
             m.fireHeld = false
             m.throwT = 0
             m.jabT = 0
+            m.jabStep = 0
         }
         stepSpear(m, dt: dt)
         if m.bubbleT > 0 {
@@ -831,7 +907,7 @@ extension Game {
     /// What the others are told of a cleric. On the host.
     func clericNet(_ m: Mech) -> ClericNet {
         var c = ClericNet()
-        c.flags = m.guardUp ? 1 : 0
+        c.flags = (m.guardUp ? 1 : 0) | UInt8(m.jabStep & 3) << 1
         c.guardK = UInt8(clamping: Int((m.guardK * 255).rounded()))
         c.phase = m.spear.phase.rawValue
         c.spearAt = m.spear.at
@@ -869,6 +945,9 @@ extension Game {
             if host == 0 || v == 0 || abs(v - host) > gap { v = host }
         }
         take(&m.throwT, Float(c.throwT) / 200, by: 0.1)
+        let step = Swift.min(Int(c.flags >> 1 & 3), Mech.spearMoves.count - 1)
+        if step != m.jabStep { m.jabT = Float(c.jabT) / 200 }
+        m.jabStep = step
         take(&m.jabT, Float(c.jabT) / 200, by: 0.1)
         let caught = Float(c.catchT) / 200
         if caught < m.catchT - 0.1 || caught < Mech.catchTime && m.catchT >= Mech.catchTime { m.catchT = caught }
@@ -891,7 +970,7 @@ extension Game {
     func clericClientStep(_ m: Mech, dt: Float, own: Bool) {
         if !own { m.guardK = m.guardUp ? Swift.min(1, m.guardK + dt / Mech.guardTime) : Swift.max(0, m.guardK - dt / Mech.guardTime) }
         if m.throwT > 0 { m.throwT = m.throwT + dt < Mech.throwTime ? m.throwT + dt : 0 }
-        if m.jabT > 0 { m.jabT = m.jabT + dt < Mech.jabTime ? m.jabT + dt : 0 }
+        if m.jabT > 0 { m.jabT = m.jabT + dt < m.spearMove.time ? m.jabT + dt : 0 }
         m.catchT += dt
         m.spearCool = Swift.max(0, m.spearCool - dt)
         if m.bubbleT > 0 {

@@ -46,6 +46,12 @@ struct MoneyToast: Equatable {
 extension Game {
     static let startingMoney = 800
     static let maxMoney = 30000
+    /// The most anyone can hold in this match: more in Mech Royale, where a hex survived pays $20,000.
+    var moneyCap: Int { mechRoyale ? HexRules.maxMoney : Game.maxMoney }
+    /// Whether this is Mech Royale (and not zombies, killstreak or the battle royale).
+    var mechRoyale: Bool { royale?.hexes != nil }
+    /// What a kill, a knock or a wiped squad pays in the mode being played.
+    func royalePay(_ base: Int) -> Int { mechRoyale ? base * HexRules.killScale : base }
     /// Rounds a team must lose in a row for the underdog bonus, where the host has it on.
     static let underdogStreak = 3
 
@@ -69,7 +75,7 @@ extension Game {
     func pay(_ s: Soldier, _ amount: Int, _ reason: MoneyReason) {
         // With the underdog bonus their own money is put by, and what they earn joins it there.
         let have = s.bank ?? s.money
-        let earned = Swift.min(amount, Game.maxMoney - have)
+        let earned = Swift.min(amount, moneyCap - have)
         guard earned > 0 else { return }
         if s.bank != nil { s.bank = have + earned } else { s.money += earned }
         if s === player { addMoneyToast(earned, reason) }

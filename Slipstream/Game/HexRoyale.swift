@@ -17,7 +17,7 @@ import simd
 // it, ending anywhere in it. Then the rings go, the walls along each hex's way out come down, and there is the time it
 // takes to run from the far edge of the furthest last circle into the next hex, at a sprint with the heaviest gun,
 // plus 10 seconds, before they go back up. Whoever is left in an old hex when the walls rise is cut off, and the bombers come for
-// it; nobody bombed out can be bought back. Making it into the next hex pays $5,000. The second stage's hexes play
+// it; nobody bombed out can be bought back. Making it into the next hex pays $20,000. The second stage's hexes play
 // the same three rings, then feed the final three, whose walls between them stay down for good. One ring closes over
 // all three until nothing is left.
 //
@@ -55,7 +55,16 @@ enum HexRules {
     static let finalClose: Float = 330
     static let finalDamage: (from: Float, to: Float) = (10, 30)
     /// Paid to everyone who makes it out of a hex and into the next.
-    static let survivalPay = 5000
+    static let survivalPay = 20000
+    /// What everyone lands with, and the most anyone can hold: enough for a mech within a minute or two, and for a mech
+    /// and its upgrades from the second hex on. (The cap is as much as the wire's 16 bits carry.)
+    static let startMoney = 10000
+    static let maxMoney = 65000
+    /// What fighting and looking round pays here, against what it does in battle royale: a kill or a knock this many
+    /// times as much, a wreck and one of the map's people this many, and the cash lying about this many.
+    static let killScale = 6
+    static let wreckScale = 4
+    static let cashScale = 10
     /// The bombers: one huge bomb for each hex left behind, the hexes one after another this far apart. It brings the
     /// whole hex down under its flash and kills everyone still in it.
     static let bombGap: (Float, Float) = (0.8, 1.8)

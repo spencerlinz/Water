@@ -757,6 +757,8 @@ final class Soldier {
     var bank: Int?
     /// Time left in a throw: pin out, arm back. The grenade leaves the hand when this runs out.
     var throwT: Float = 0
+    /// A grenade in hand held wound up, the trigger down: its path is shown, and letting go throws it (`weaponLogic`).
+    var throwAim = false
     /// The knife's slash under way, if any (`Knife.swift`).
     var melee = MeleeState()
     /// The anti-mech suit's katana: out or not, and the cut under way (`Katana.swift`).
@@ -786,6 +788,10 @@ final class Soldier {
     /// How far the sights are up, 0 at the hip to 1 at the eye.
     var adsT: Float = 0
     var triggerHeld = false
+    /// Riding helpless in a mech of theirs someone else's mind has (`MindControl.swift`).
+    var captive = false
+    /// Use held, commandeering a mech (`Commandeer.swift`): each press counts once.
+    var mashHeld = false
 
     var hasBomb = false
     /// The `!god` cheat: nothing hurts them and their money doesn't run out (`Cheats.swift`).
@@ -1033,6 +1039,8 @@ final class Soldier {
         scoped = false
         adsT = 0
         triggerHeld = false
+        throwAim = false
+        captive = false
         lastHitFrom = nil
         hurtFlash = 0
         throwT = 0

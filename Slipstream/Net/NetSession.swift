@@ -1920,8 +1920,16 @@ extension Game {
                 projectiles.remove(at: k)
             }
             presentPlasmaHit(at: pos, normal: normal)
-        case let .mechPunch(id, pos):
-            presentPunch(at: pos, mech: mechs.first { $0.id & 255 == Int(id) })
+        case let .mechSmash(id, pos):
+            presentSmash(at: pos, mech: mechs.first { $0.id & 255 == Int(id) })
+        case let .ultraShot(id, from, to, took):
+            presentUltraShot(from: from, to: to, hit: took != 255, own: mechs.first { $0.id & 255 == Int(id) }?.pilot == you)
+        case let .commandeered(id, by, won):
+            if let m = mechs.first(where: { $0.id & 255 == Int(id) }) { presentCommandeer(m, by: soldier(by), won: won) }
+        case let .grenadeStuck(id, mech, shape, along, out):
+            clientStuck(id: id, mech: Int(mech), shape: Int(shape), along: along, out: out)
+        case let .meleeSparks(pos, dir, size):
+            presentMeleeSparks(at: pos, dir: dir, size: Float(size) / 100)
         case let .sylvaraShot(id, from, to):
             clientSylvaraShot(mech: Int(id), from: from, to: to, you: you)
         case let .wallPing(pos):

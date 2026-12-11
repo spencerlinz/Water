@@ -592,7 +592,7 @@ enum PhasmTest {
         step(dt, lob)
         step(Mech.clusterWindup + 0.05, aimAt(groundSpot))
         let canisters = game.thrownGrenades.filter { $0.kind == .cluster }.count
-        check("Grenade throws a cluster grenade after a half-second wind-up", canisters == 1 && m.phasm.clusters == Mech.clusterCarry - 1, "\(canisters)")
+        check("Grenade throws a cluster grenade after a short wind-up", canisters == 1 && m.phasm.clusters == Mech.clusterCarry - 1, "\(canisters)")
         var most = 0
         let split = step(until: 4, aimAt(groundSpot)) {
             most = Swift.max(most, game.thrownGrenades.filter { $0.kind == .bomblet }.count)
@@ -602,10 +602,10 @@ enum PhasmTest {
         most = Swift.max(most, game.thrownGrenades.filter { $0.kind == .bomblet }.count)
         let spread = game.thrownGrenades.filter { $0.kind == .bomblet }.map(\.pos)
         check("it splits into 24 bomblets", most == Mech.bomblets, String(format: "%d after %.1f s", most, split))
-        let gone = step(until: 5, aimAt(groundSpot)) { !game.thrownGrenades.contains { $0.kind == .bomblet } }
+        let gone = step(until: 9, aimAt(groundSpot)) { !game.thrownGrenades.contains { $0.kind == .bomblet } }
         let landed = spread.isEmpty ? 0 : spread.map { length(float2($0.x - groundSpot.x, $0.z - groundSpot.z)) }.max()!
         check("which go off within a few seconds, hurting a mech near where they come down",
-              gone < 5 && victim.health < 20000,
+              gone < 8 && victim.health < 20000,
               String(format: "%.1f s, mech lost %.0f, split %.0f m from the mark", gone, 20000 - victim.health, landed))
         // One going off at someone's feet.
         put(foe, groundSpot + float3(30, 0, 0))
@@ -634,7 +634,7 @@ enum PhasmTest {
         (m.phasm.clusters, m.phasm.throwCool) = (1, 0)
         step(0.3, aimAt(groundSpot))
         step(dt, lob)
-        _ = step(until: 8, aimAt(groundSpot)) {
+        _ = step(until: 12, aimAt(groundSpot)) {
             frames += 1
             return blasts.count >= Mech.bomblets && !game.thrownGrenades.contains { $0.kind == .bomblet || $0.kind == .cluster }
         }
@@ -662,7 +662,7 @@ enum PhasmTest {
         step(0.3, aimAt(groundSpot))
         step(dt, lob)
         var seen = false
-        _ = step(until: 8, aimAt(groundSpot)) {
+        _ = step(until: 12, aimAt(groundSpot)) {
             seen = seen || game.thrownGrenades.contains { $0.kind == .bomblet }
             return seen && !game.thrownGrenades.contains { $0.kind == .bomblet || $0.kind == .cluster }
         }

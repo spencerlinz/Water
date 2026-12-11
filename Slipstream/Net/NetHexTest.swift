@@ -116,9 +116,9 @@ enum NetHexTest {
                 }
                 _ = wait(2) {
                     step()
-                    return you.money >= moneyBefore + HexRules.survivalPay || !madeIt
+                    return you.money >= Swift.min(moneyBefore + HexRules.survivalPay, HexRules.maxMoney) || !madeIt
                 }
-                paid = you.money >= Swift.min(moneyBefore + HexRules.survivalPay, Game.maxMoney)
+                paid = you.money >= Swift.min(moneyBefore + HexRules.survivalPay, HexRules.maxMoney)
             }
         }
         // The last bomb's news is a moment on its way to the joiner.
@@ -134,7 +134,7 @@ enum NetHexTest {
         check("the joiner has the same bombers as the host", bombsMatched == true)
         check("and sees the bombs go off", explosions > 0, "\(explosions)")
         check("the hexes the bombs began on are brought down on the joiner too", (0..<19).allSatisfy { hx.struckAt[$0] < 0 || cx.struckAt[$0] >= 0 })
-        if madeIt { check("the joiner was paid $5,000 for getting through", paid, "\(moneyBefore) -> \(you.money)") }
+        if madeIt { check("the joiner was paid $20,000 for getting through", paid, "\(moneyBefore) -> \(you.money)") }
         client.stop()
         let sentMean = host.server.sentPackets > 0 ? Double(host.server.sentBytes) / Double(host.server.sentPackets) : 0
         check("nothing the host sends is too big for one Wi-Fi frame", host.server.fragmentedSent == 0,

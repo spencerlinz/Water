@@ -14,7 +14,8 @@ import simd
 //    ammunition but heat up; too hot, they lock and vent it all (Reload vents it sooner, at a time of the pilot's
 //    choosing).
 //  - Its shoulder boxes fire a salvo of six of the mech rockets, three from each.
-//  - In place of the sword it punches, a fist at a time, through anything in front of it.
+//  - In place of the sword it smashes the ground: both fists up over its head and down, and everything round it for
+//    twenty-odd metres goes: people, cars, lamp posts, walls, and the mechs of every other squad badly hurt.
 
 extension Mech {
     // The plasma cannons: a bolt every so often, from one fist and then the other; how fast and how far a bolt goes;
@@ -29,8 +30,8 @@ extension Mech {
     /// What a bolt does where it bursts: to soldiers within the splash (a direct hit in full, the splash's edge a third),
     /// and to a mech.
     static let plasmaSplash: Float = 2.6
-    static let plasmaDamage: Float = 48
-    static let plasmaVsMech: Float = 160
+    static let plasmaDamage: Float = 43.2
+    static let plasmaVsMech: Float = 144
     /// How close to a car a bolt sets it alight; how many to one spot of a wall, within how long, melt a hole through it
     /// (`WallHole.radius`).
     static let plasmaCarReach: Float = 1.2
@@ -41,11 +42,23 @@ extension Mech {
     static let anvilSalvo = 6
     static let anvilSalvoGap: Float = 0.11
     static let anvilRocketReload: Float = 9
-    // The punch: as the sword's stroke in its timing (`swingTime`, `swingStrike`), with its own reach and weight.
-    static let punchReach: Float = 13
-    static let punchArc: Float = 0.85
-    static let punchDamage: Float = 450
-    static let punchVsMech: Float = 3000
+    /// Its rockets' damage, against the first mech's.
+    static let anvilRocketPower: Float = 0.9
+    // The ground smash: how long it takes, when in it the fists come down, and how long till it can again; how far round
+    // the mech it reaches (and up, off the ground); and what it does at the middle (`smashEdge` of that at its edge) to
+    // whoever is on foot, to mechs and to buildings, and how hard it shoves mechs away.
+    static let smashTime: Float = 1.2
+    static let smashStrike: Float = 0.6
+    static let smashRest: Float = 6
+    static let smashRadius: Float = 22
+    static let smashUp: Float = 9
+    static let smashEdge: Float = 0.4
+    static let smashDamage: Float = 700
+    static let smashVsMech: Float = 3500
+    static let smashVsStructure: Float = 560
+    static let smashShove: Float = 16
+    /// How fast the shock runs out over the ground (the cars it sets off go in turn).
+    static let smashSpeed: Float = 60
     // The ANVIL's arms and boxes (`Assets/models/anvil_parts.json`, at the parts' size times `size`): from the shoulder to
     // the elbow (the upper arm is drawn hanging and turned out this far), from the elbow to the fist's muzzle, where each
     // box is mounted on the hull, and the middle of a box's face of tubes, a tube apart.
@@ -67,55 +80,57 @@ extension Mech {
         return p.pod[side].transformPoint(Mech.anvilTube + float3(col, row, 0) * Mech.anvilTubeStep)
     }
 
-    /// How far through a punch it is (nil outside one): the hull's twist into it, its bow and how far it drops, and each
-    /// arm's raise at the shoulder and bend at the elbow (right, then left). The fist that throws it is drawn back, then
-    /// driven straight out as the hull turns behind it; the other comes up to guard the face.
+    /// How far round it its smash reaches: further with each mark.
+    var smashRadius: Float { Mech.smashRadius + bladeReach }
+    /// A blow's length (the sword's stroke, the ANVIL's smash), when in it the blow lands, and the rest after it.
+    var swingLength: Float { isAnvil ? Mech.smashTime : Mech.swingTime }
+    var swingLands: Float { isAnvil ? Mech.smashStrike : Mech.swingStrike }
+    var swingRest: Float { isAnvil ? Mech.smashRest : Mech.swingCooldown }
+    /// Where its fists come down.
+    func smashPoint(_ p: Pose) -> float3 { (fistMuzzle(p, 0) + fistMuzzle(p, 1)) * 0.5 }
+
+    /// How far through a ground smash it is (nil outside one): the hull's bow, how far its hips drop, and the arms'
+    /// raise at the shoulder and bend at the elbow. Up on its toes and back, both fists over its head; then down, hull
+    /// and all, the fists into the ground in front of it; held there as the shock goes out; and up again.
     struct Blow {
-        var twist: Float = 0
         var bow: Float = 0
         var crouch: Float = 0
-        var raise = float2.zero
-        var elbow = float2.zero
+        var raise: Float = 0
+        var elbow: Float = 0
+        /// How far its arms have left off aiming for it, 0–1.
+        var given: Float = 0
     }
 
-    var punchPose: Blow? {
+    var smashPose: Blow? {
         guard swingT > 0 else { return nil }
-        let t = swingT / Mech.swingTime
+        let t = swingT / Mech.smashTime
         func ease(_ x: Float) -> Float { let c = saturate(x); return c * c * (3 - 2 * c) }
-        let wind = ease(t / 0.4)
-        let hit = ease((t - 0.4) / 0.16)
-        let keep = 1 - ease((t - 0.72) / 0.28)
-        let s: Float = punchSide == 0 ? 1 : -1
-        var b = Blow()
-        b.twist = s * (-0.3 * wind + 0.75 * hit) * keep
-        b.bow = (-0.06 * wind + 0.2 * hit) * keep
-        b.crouch = (0.08 * wind + 0.22 * hit) * keep * Mech.size
-        let throwRaise: Float = (-0.45 * wind + 2.0 * hit) * keep
-        let throwElbow: Float = (0.7 * wind - 2.15 * hit) * keep
-        let guardRaise: Float = 0.3 * wind * keep
-        let guardElbow: Float = 0.55 * wind * keep
-        b.raise = punchSide == 0 ? float2(throwRaise, guardRaise) : float2(guardRaise, throwRaise)
-        b.elbow = punchSide == 0 ? float2(throwElbow, guardElbow) : float2(guardElbow, throwElbow)
-        return b
+        let wind = ease(t / 0.36)
+        // Down hard, quicker and quicker, all the way as it lands.
+        let d = saturate((t - 0.41) / (Mech.smashStrike / Mech.smashTime - 0.41))
+        let hit = d * d
+        let up = 1 - ease((t - 0.68) / 0.32)
+        func mix(_ a: Float, _ b: Float) -> Float { (a * wind + (b - a * wind) * hit) * up }
+        return Blow(bow: mix(-0.24, 0.62), crouch: mix(-0.04, 0.98) * Mech.size, raise: mix(2.75, 1.0), elbow: mix(-1.15, -1.62), given: wind * up)
     }
 
     /// The hull, arms and rocket boxes, over hips already posed. The hull turns to where it aims, twisting a little with
-    /// each step (`twist`) and into a punch, leaning into a walk (`lean`) and a dash or over a landing (`bend`); the arms
+    /// each step (`twist`), bowing into a smash, leaning into a walk (`lean`) and a dash or over a landing (`bend`); the arms
     /// hang from the shoulders, turned out, their forearms raised level to point the fists' cannons where it aims,
     /// taking back the lean and all but the jolt of a landing (`settle`); the boxes tip up a little with the aim. Upright
     /// over hips rolled with a slope (`upright`, their roll).
     func anvilUpperBody(_ p: inout Pose, lean: Float, bend: Float, settle: Float, twist walkTwist: Float, upright: Float = 0) {
         let sp = spec
-        let blow = punchPose ?? Blow()
+        let blow = smashPose ?? Blow()
         p.torso = p.pelvis * float4x4(translation: float3(0, sp.waist, 0)) * float4x4(rotationZ: -upright)
-            * float4x4(rotationY: yaw - legYaw + walkTwist + blow.twist)
+            * float4x4(rotationY: yaw - legYaw + walkTwist)
             * float4x4(rotationX: -lean - bend - blow.bow)
-        let aimPitch = simd_clamp(pitch + lean, -0.95, 0.7) + bend + settle
+        let aimPitch = simd_clamp(pitch + lean, -0.95, 0.7) * (1 - blow.given) + bend + settle
         for i in 0..<2 {
             let side: Float = i == 0 ? 1 : -1
-            let arm = p.torso * float4x4(translation: sp.shoulder * float3(side, 1, 1)) * float4x4(rotationX: aimPitch + blow.raise[i])
+            let arm = p.torso * float4x4(translation: sp.shoulder * float3(side, 1, 1)) * float4x4(rotationX: aimPitch + blow.raise)
                 * float4x4(rotationZ: side * Mech.armSplay)
-            p.fore[i] = arm * float4x4(translation: Mech.anvilElbow) * float4x4(rotationZ: -side * Mech.armSplay) * float4x4(rotationX: blow.elbow[i])
+            p.fore[i] = arm * float4x4(translation: Mech.anvilElbow) * float4x4(rotationZ: -side * Mech.armSplay) * float4x4(rotationX: blow.elbow)
             if i == 0 { p.armR = arm } else { p.armL = arm }
             p.pod[i] = p.torso * float4x4(translation: Mech.anvilPod * float3(side, 1, 1)) * float4x4(rotationX: aimPitch * 0.35)
         }
@@ -164,7 +179,7 @@ extension Mech.Spec {
             (.cannon, 3500, "ANVIL PLASMA", "A plasma cannon in each fist. Heat, no ammo; Reload vents."),
             (.rockets, 3500, "ANVIL ROCKETS", "Shoulder boxes: a salvo of six rockets."),
             (.boost, 2000, "ANVIL BOOST", "Thrusters: Jump dashes, two charges."),
-            (.sword, 2000, "ANVIL PUNCH", "A hydraulic punch, a fist at a time."),
+            (.sword, 2000, "ANVIL SMASH", "Both fists into the ground: everything round it goes."),
         ])
 }
 
@@ -175,7 +190,7 @@ extension Game {
     /// Reload vents their heat early; a salvo of rockets on the grenade key or the sights key. On the host.
     func anvilWeapons(_ s: Soldier, _ m: Mech, cmd: UserCmd, pose p: Mech.Pose, ready: Bool, dt: Float) {
         let plasma = m.has(.cannon)
-        m.firing = cmd.fire && ready && plasma && m.venting <= 0
+        m.firing = cmd.fire && ready && plasma && m.venting <= 0 && m.swingT <= 0
         if cmd.reload && ready && plasma && m.venting <= 0 && m.heat > 0.2 {
             startVent(m, full: false)
         } else if m.firing {
@@ -327,29 +342,63 @@ extension Game {
         onSound?(.plasmaHit(p))
     }
 
-    /// The punch lands: everyone and every other squad's mech in front of it within its reach is struck, and a car by
-    /// the fist goes up.
-    func punchStrike(_ s: Soldier, _ m: Mech) {
+    /// The smash lands: the shock goes out all round it, over the ground. Everyone on foot it isn't on the side of and
+    /// every other squad's mech, as far out as it goes, is hurt, worst by the middle, and the mechs are shoved away; cars
+    /// go up one after another as it reaches them; and walls, lamp posts and whatever else stands in the street come
+    /// down. On the host.
+    func smashStrike(_ s: Soldier, _ m: Mech) {
         let p = pose(of: m)
-        let fist = m.fistMuzzle(p, m.punchSide)
-        let k = m.power(.sword)
-        meleeStrike(s, m, reach: Mech.punchReach + m.bladeReach, arc: Mech.punchArc, soldierDamage: Mech.punchDamage * k, mechDamage: Mech.punchVsMech * k,
-                    weapon: "Mech punch")
-        presentPunch(at: fist, mech: m)
-        onNetEvent?(.mechPunch(mech: UInt8(truncatingIfNeeded: m.id), pos: fist))
-        blastCars(at: fist, reach: 4, by: s)
-        let fwd = float3(-sin(m.yaw), 0, -cos(m.yaw))
-        blastCars(at: m.pos + fwd * Mech.punchReach * 0.6 + float3(0, 1, 0), reach: 3, by: s)
-        // A wall in front of the fist takes the blow.
-        hurtStructure(at: fist, damage: Game.punchVsStructure.damage, reach: Game.punchVsStructure.reach, by: s)
+        var at = m.smashPoint(p)
+        at.y = mechGround(float3(at.x, m.pos.y, at.z)) + 0.2
+        let R = m.smashRadius, k = m.power(.sword)
+        presentSmash(at: at, mech: m)
+        onNetEvent?(.mechSmash(mech: UInt8(truncatingIfNeeded: m.id), pos: at))
+        noiseEvents.append((at, s.team, 0))
+        let mid = float2(m.pos.x, m.pos.z)
+        func share(_ d: Float) -> Float { 1 - (1 - Mech.smashEdge) * saturate((d - R * 0.3) / (R * 0.7)) }
+        for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && isEnemy(v, s) {
+            let off = float2(v.pos.x, v.pos.z) - mid, d = length(off)
+            guard d < R, v.pos.y < m.pos.y + Mech.smashUp, v.pos.y > m.pos.y - 5 else { continue }
+            var dmg = Mech.smashDamage * k * share(d)
+            let dir = float3(off.x / Swift.max(d, 0.1), 0.8, off.y / Swift.max(d, 0.1))
+            hurtByMech(v, &dmg, by: s, weapon: "Mech smash", headshot: false)
+            effects.addHitSmoke(at: v.chest, dir: dir, headshot: false)
+            onNetEvent?(.hitSmoke(pos: v.chest, dir: dir, headshot: false))
+        }
+        for o in mechs where o !== m && o.landed && !o.wrecked && o.squad != m.squad {
+            let off = float2(o.pos.x, o.pos.z) - mid, l = length(off), d = Swift.max(0, l - o.spec.radius)
+            // (One in the air is over it.)
+            guard d < R, o.pos.y < m.pos.y + Mech.smashUp, o.pos.y > m.pos.y - Mech.smashUp else { continue }
+            let hip = float3(0, o.spec.hipHeight, 0)
+            let way = off / Swift.max(l, 0.1)
+            meleeSparks(at: o.pos + hip * 0.5 - float3(way.x, 0, way.y) * o.spec.radius, dir: float3(way.x, 0.7, way.y), size: 1)
+            let w = Mech.smashShove * share(d)
+            o.vel.x += way.x * w
+            o.vel.z += way.y * w
+            damageMech(o, Mech.smashVsMech * k * share(d), by: s, at: o.pos + hip, from: m.pos + hip)
+        }
+        guard role != .client else { return }
+        // The cars, each as the shock gets to it.
+        if let cars = map.city?.cars {
+            let state = world.damage.current
+            cars.near(m.pos, radius: R) { c in
+                let off = simd_max(simd_max(c.bounds.min - m.pos, m.pos - c.bounds.max), .zero)
+                let d = length(float2(off.x, off.z))
+                guard d < R, off.y < 5, state.wrecks[c.prop] == nil, !pendingCarBlasts.contains(where: { $0.prop == c.prop }) else { return }
+                pendingCarBlasts.append(PendingCarBlast(prop: c.prop, t: d / Mech.smashSpeed + 0.02, by: s.id))
+            }
+        }
+        // What is built: the street's furniture, and the walls round it.
+        if !barrels.isEmpty { blastBarrels(at: at, by: s) }
+        hurtStructure(at: m.pos + float3(0, 2, 0), damage: Mech.smashVsStructure * k, reach: R, by: s)
     }
 
-    /// Everything you see and hear of a punch landing, on the host and on clients alike.
-    func presentPunch(at p: float3, mech m: Mech?) {
-        let dir = m.map { float3(-sin($0.yaw), 0, -cos($0.yaw)) } ?? float3(0, 0, -1)
-        effects.addPunch(at: p, dir: dir)
+    /// Everything you see and hear of a smash landing, on the host and on clients alike.
+    func presentSmash(at p: float3, mech m: Mech?) {
+        effects.addSmash(at: p, radius: m?.smashRadius ?? Mech.smashRadius) { [unowned self] q in self.mechGround(float3(q.x, p.y + 2, q.z)) }
         let own = m.map { $0.pilot != nil && $0.pilot == player?.id } ?? false
+        onSound?(.explosion(p))
         onSound?(.mechStrike(p, punch: true, own: own))
-        if let me = player, me.alive { shake = Swift.max(shake, saturate(1 - length(me.pos - p) / 40) * 0.7) }
+        if let me = player, me.alive { shake = Swift.max(shake, saturate(1.15 - length(me.pos - p) / 70)) }
     }
 }

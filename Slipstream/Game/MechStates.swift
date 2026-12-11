@@ -228,9 +228,12 @@ extension Game {
         let was = m.states.kneel, seen = m.states.seen
         if !m.landed {
             m.states.kneel = 0
+        } else if m.ultraT > 0 {
+            // SYLVARA going down for the MK-Ultra Shot (`MindControl.swift`).
+            m.states.kneel = Swift.min(1, m.states.kneel + dt / (Mech.ultraCharge * 0.6))
         } else if m.pilot != nil {
-            // Rising as its pilot climbs in.
-            m.states.kneel = Swift.min(m.states.kneel, 1 - m.embarkT)
+            // Rising as its pilot climbs in (or up again from a shot that missed).
+            m.states.kneel = Swift.max(Swift.min(m.states.kneel, 1 - m.embarkT), m.isSylvara ? m.states.kneel - dt / 0.5 : 0)
         } else if !seen {
             m.states.kneel = 1
         } else if !m.hopping && m.landT > Mech.kneelAfterLanding && m.speed < 1.5 && !m.stepsRound && m.pos.y <= mechGround(m.pos) + 0.1 {
@@ -252,13 +255,24 @@ extension Game {
     /// away from `hit` (where the blow landed) if that can be told, and goes up `Mech.wreckTime` later
     /// (`finishWreck`). `now`: it goes up at once (a hex's bomb). On the host.
     func wreckMech(_ m: Mech, by s: Soldier?, from hit: float3? = nil, now: Bool = false) {
+        var s = s
         if m.states.wreckT < 0 {
             m.health = Swift.min(m.health, 0)
+            if role != .client {
+                // A mind in it, or its pilot's away in another: back where they belong first. Its own side bringing
+                // down one that was taken from them is whoever took it's doing.
+                if let sylvara = m.mindIn != nil ? m : sylvaraHolding(m) {
+                    let mind = sylvara.away.flatMap(soldier)
+                    endMindControl(sylvara)
+                    if sylvara !== m, let by = s, by.squad == m.squad { s = mind }
+                }
+                m.contestBy = nil
+            }
             let pilot = m.pilot.flatMap(soldier)
             if let pilot { leaveMech(pilot, m, ejected: true) }
             // (Mech Killstreak pays its own way for a wreck with someone in it: `payKillstreakWreck`.)
             let streakWreck = royale?.killstreak != nil && pilot != nil
-            if let s, s.squad != m.squad, !streakWreck { pay(s, 1000, .kill) }
+            if let s, s.squad != m.squad, !streakWreck { pay(s, 1000 * (mechRoyale ? HexRules.wreckScale : 1), .kill) }
             // Mech Killstreak: the pilot goes down with it, and an enemy's wreck counts to their squad's streak and
             // pays the squad.
             if streakWreck, role != .client, let pilot {

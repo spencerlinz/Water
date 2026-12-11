@@ -39,6 +39,8 @@ final class Effects {
         var a: float3
         var b: float3
         var life: Float
+        /// SYLVARA's MK-Ultra Shot: violet (`MindControl.swift`).
+        var mind = false
         static let time: Float = 0.45
     }
 
@@ -226,9 +228,10 @@ final class Effects {
         lights.append((DynamicLight(position: pos, radius: radius, color: color), life, life))
     }
 
-    func addBeam(from a: float3, to b: float3) {
+    func addBeam(from a: float3, to b: float3, mind: Bool = false) {
         if beams.count > 8 { beams.removeFirst() }
-        beams.append(Beam(a: a, b: b, life: Beam.time))
+        beams.append(Beam(a: a, b: b, life: Beam.time, mind: mind))
+        if mind { return }
         // Sparks of light hanging along it a moment, and the air lit round the muzzle.
         let d = b - a
         let n = Int(Swift.min(40, length(d) / 6))
@@ -644,6 +647,105 @@ final class Effects {
         }
     }
 
+    /// The ANVIL's smash landing: a flash at its fists; a wall of dust thrown out along the ground to `R` all round, a
+    /// thin hot ring racing ahead of it, earth and stones flung up out of the middle, cracks run out over the ground
+    /// and a haze hanging after. `ground` is the height of the ground by a point.
+    func addSmash(at p: float3, radius R: Float, ground: (float3) -> Float) {
+        addLight(p + float3(0, 2.5, 0), color: float3(40, 26, 12), radius: 34, life: 0.4)
+        for _ in 0..<40 {
+            let d = normalize(float3(randf(-1, 1), randf(0.1, 1.2), randf(-1, 1)))
+            particles.append(Particle(pos: p + float3(0, 0.4, 0), vel: d * randf(2, 9), life: randf(0.12, 0.3), maxLife: 0.3,
+                                      size: randf(0.5, 1.1), growth: 3, color: float4(4.5, 2.7, 1.0, 0), gravity: 0, drag: 5))
+        }
+        // The shock: hot and thin, then the dust, as far out as it reaches (a particle goes its speed over its drag).
+        let n = 320
+        for k in 0..<n {
+            let a = Float(k) / Float(n) * 2 * .pi + randf(-0.03, 0.03)
+            let d = float3(cos(a), 0, sin(a))
+            let floor = ground(p + d * (R * 0.5))
+            particles.append(Particle(pos: p + d * 1.5 + float3(0, 0.4, 0), vel: d * (R * 4.5), life: randf(0.22, 0.34), maxLife: 0.34,
+                                      size: randf(0.05, 0.11), growth: 0.35, color: float4(2.6, 1.45, 0.55, 0), gravity: 0, drag: 3.4, floor: floor))
+            if k % 4 != 0 { continue }
+            for j in 0..<3 {
+                let far = R * (0.42 + 0.29 * Float(j)) * randf(0.9, 1.08)
+                let alpha = randf(0.3, 0.5)
+                let c = float3(0.30, 0.265, 0.22) * alpha
+                // (Rising as it spreads, so the ground doesn't cut across it.)
+                particles.append(Particle(pos: p + d * 1.2 + float3(0, 0.8, 0), vel: d * (far * 2.4) + float3(0, randf(2, 5), 0),
+                                          life: randf(1.4, 2.8), maxLife: 2.8, size: randf(0.7, 1.3), growth: 1.1,
+                                          color: float4(c.x, c.y, c.z, alpha), gravity: -0.9, drag: 2.4, floor: ground(p + d * far)))
+            }
+        }
+        // Earth and stones, and sparks off the steel.
+        for _ in 0..<70 {
+            let d = normalize(float3(randf(-1, 1), randf(0.5, 2.2), randf(-1, 1)))
+            let dark = randf(0.05, 0.12), life = randf(1.2, 2.6)
+            particles.append(Particle(pos: p + float3(randf(-2, 2), 0.3, randf(-2, 2)), vel: d * randf(7, 21), life: life, maxLife: life * 0.35,
+                                      size: randf(0.06, 0.26), growth: 0, color: float4(dark, dark * 0.92, dark * 0.82, 1), gravity: 14, drag: 0.4,
+                                      floor: p.y, solid: true))
+        }
+        for _ in 0..<60 {
+            let d = normalize(float3(randf(-1, 1), randf(0.05, 0.9), randf(-1, 1)))
+            particles.append(Particle(pos: p + float3(0, 0.3, 0), vel: d * randf(12, 34), life: randf(0.25, 0.8), maxLife: 0.8,
+                                      size: 0.045, growth: -0.04, color: float4(5, 3.1, 1.1, 0), gravity: 9, drag: 1))
+        }
+        // Plumes thrown up in a ring half way out, as the shock goes under them.
+        for k in 0..<20 {
+            let a = Float(k) / 20 * 2 * .pi + randf(-0.1, 0.1), r = R * randf(0.3, 0.75)
+            var q = p + float3(cos(a), 0, sin(a)) * r
+            q.y = ground(q) + 0.2
+            let alpha = randf(0.4, 0.6)
+            let c = float3(0.24, 0.205, 0.16) * alpha
+            for _ in 0..<3 {
+                particles.append(Particle(pos: q + float3(randf(-0.5, 0.5), 0, randf(-0.5, 0.5)), vel: float3(randf(-1, 1), randf(5, 13), randf(-1, 1)),
+                                          life: randf(0.9, 1.9), maxLife: 1.9, size: randf(0.4, 0.9), growth: 1.6,
+                                          color: float4(c.x, c.y, c.z, alpha), gravity: 8, drag: 0.8, floor: q.y))
+            }
+        }
+        // The ground cracked: dark and jagged, out from under the fists.
+        addScorch(at: p, normal: float3(0, 1, 0), size: 2.4)
+        for k in 0..<9 {
+            var a = Float(k) / 9 * 2 * .pi + randf(-0.25, 0.25), r: Float = 1.8
+            let end = R * randf(0.35, 0.6)
+            while r < end {
+                var q = p + float3(cos(a), 0, sin(a)) * r
+                q.y = ground(q) + 0.02
+                addScorch(at: q, normal: float3(0, 1, 0), size: 0.65 * (1 - 0.7 * r / end))
+                r += 1.1
+                a += randf(-0.09, 0.09)
+            }
+        }
+    }
+
+    /// A blade, a fist or a spear biting into something: a hard white flash, a fan of long hot sparks thrown along
+    /// `dir` and bouncing down, and a ring of white-hot streaks across it. `size` 1 for a mech's blow, less for a hand's.
+    func addMeleeSparks(at p: float3, dir: float3, size: Float) {
+        let k = Swift.min(Swift.max(size, 0.1), 1.5)
+        let d0 = length_squared(dir) > 1e-4 ? normalize(dir) : float3(0, 1, 0)
+        addLight(p, color: float3(34, 25, 12) * k, radius: 3 + 19 * k, life: 0.14 + 0.14 * k)
+        for _ in 0..<Int(4 + 7 * k) {
+            let d = normalize(float3(randf(-1, 1), randf(-1, 1), randf(-1, 1)))
+            particles.append(Particle(pos: p, vel: d * randf(0.5, 3) * k, life: randf(0.08, 0.2), maxLife: 0.2,
+                                      size: randf(0.5, 1.0) * k, growth: 5 * k, color: float4(7, 5.6, 3.4, 0), gravity: 0, drag: 5))
+        }
+        for i in 0..<Int(14 + 86 * k) {
+            let spread = normalize(float3(randf(-1, 1), randf(-0.5, 1), randf(-1, 1)))
+            let d = normalize(d0 * (i % 3 == 0 ? randf(0.6, 1.6) : 0.15) + spread)
+            let life = randf(0.25, 1.0) * (0.4 + 0.6 * Swift.min(k, 1))
+            particles.append(Particle(pos: p, vel: d * randf(9, 32) * (0.35 + 0.65 * k), life: life, maxLife: life,
+                                      size: randf(0.04, 0.085) * (0.3 + 0.7 * k), growth: -0.03 * k,
+                                      color: i % 4 == 0 ? float4(6, 5.4, 4.4, 0) : float4(5.2, 2.9, 0.8, 0), gravity: 11, drag: 0.7))
+        }
+        let side = normalize(abs(d0.y) < 0.9 ? cross(d0, float3(0, 1, 0)) : cross(d0, float3(1, 0, 0))), over = cross(side, d0)
+        let n = Int(8 + 20 * k)
+        for j in 0..<n {
+            let a = Float(j) / Float(n) * 2 * .pi
+            let out = side * cos(a) + over * sin(a)
+            particles.append(Particle(pos: p + out * 0.3 * k, vel: out * (5 + 17 * k), life: 0.22, maxLife: 0.22,
+                                      size: 0.16 * k, growth: -0.4 * k, color: float4(7, 6, 4, 0), gravity: 0, drag: 2))
+        }
+    }
+
     /// Appends all visible effects as billboards.
     func build(into frame: RenderFrame, eye: float3, right: float3, up: float3) {
         func vert(_ p: float3, _ u: Float, _ v: Float, _ mode: Float, _ c: float4) -> ParticleVertex {
@@ -687,8 +789,8 @@ final class Effects {
             let k = saturate(t.life / Beam.time)
             // A wide soft glow, and a white-hot core that thins as it fades.
             side = side / l
-            quad(t.a + side * 0.32 * k, t.b + side * 0.32 * k, t.b - side * 0.32 * k, t.a - side * 0.32 * k, mode: 1, color: float4(1.2, 2.6, 7, 0) * k)
-            quad(t.a + side * 0.07, t.b + side * 0.07, t.b - side * 0.07, t.a - side * 0.07, mode: 1, color: float4(9, 11, 14, 0) * k * k)
+            quad(t.a + side * 0.32 * k, t.b + side * 0.32 * k, t.b - side * 0.32 * k, t.a - side * 0.32 * k, mode: 1, color: (t.mind ? float4(5, 1, 8, 0) : float4(1.2, 2.6, 7, 0)) * k)
+            quad(t.a + side * 0.07, t.b + side * 0.07, t.b - side * 0.07, t.a - side * 0.07, mode: 1, color: (t.mind ? float4(13, 8, 15, 0) : float4(9, 11, 14, 0)) * k * k)
         }
         for l in lights {
             var light = l.light

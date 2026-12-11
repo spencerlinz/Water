@@ -206,7 +206,7 @@ final class HUD {
         game.ageMoneyToasts(dt: dt)
         let p = game.player!
         if game.mode == .territory && p.flashbangs > flashbangsHeld {
-            careerBanner = ("FLASHBANG EARNED", "\(Game.streakForFlash) kills without dying. Hold \(inputName(.grenade)) to choose it; tap to throw.", 0)
+            careerBanner = ("FLASHBANG EARNED", "\(Game.streakForFlash) kills without dying. Hold \(inputName(.grenade)) to choose it; tap to take it in hand.", 0)
         }
         flashbangsHeld = p.flashbangs
         deadFor = p.alive ? 0 : deadFor + dt
@@ -777,10 +777,21 @@ final class HUD {
             return
         }
         let spread = game.currentSpread(p)
-        let gap = 4 + spread * 620
-        let len: Float = 8
-        let t: Float = 2
-        let col = float4(0.45, 1.0, 0.55, 0.95 * fade)
+        // In a mech with someone in reach of its blade, its fists or its spear: hot, with a ring round it.
+        let strike = game.mech(piloting: p).map { game.meleeInReach($0) } ?? false
+        let gap = 4 + spread * 620 + (strike ? 3 : 0)
+        let len: Float = strike ? 11 : 8
+        let t: Float = strike ? 3 : 2
+        let col = strike ? float4(1, 0.32, 0.12, fade) : float4(0.45, 1.0, 0.55, 0.95 * fade)
+        if strike {
+            let n = 40, ring = gap + len + 9
+            for i in 0..<n where i % 10 < 8 {
+                let a0 = Float(i) / Float(n) * 2 * .pi + .pi / 4 + 0.16, a1 = a0 + 2 * .pi / Float(n)
+                let u0 = float2(cos(a0), sin(a0)), u1 = float2(cos(a1), sin(a1)), c = float2(cx, cy)
+                ui.quad(c + u0 * ring, c + u1 * ring, c + u1 * (ring + 2.5), c + u0 * (ring + 2.5), color: float4(1, 0.32, 0.12, 0.85 * fade))
+            }
+            ui.text("STRIKE", cx, cy + ring + 8, size: 13, color: float4(1, 0.45, 0.2, 0.95 * fade), align: .center)
+        }
         let sh = float4(0, 0, 0, 0.55 * fade)
         for (a, c) in [(1 as Float, sh), (0, col)] {
             let o = a
@@ -1052,7 +1063,8 @@ final class HUD {
             let kind = GrenadeKind(rawValue: p.grenadeInHand) ?? .frag
             ui.text(kind.title, W - 292, y + 15, size: 18, color: float4(1, 1, 1, 0.75))
             ui.text("x\(p.carried(kind))", W - 40, y + 3, size: 42, align: .right)
-            ui.text("\(inputName(.fire)) to throw", W - 292, y - 22, size: 14, color: float4(1, 1, 1, 0.7))
+            ui.text(p.throwAim ? "Let go to throw    \(inputName(.scope)) to cancel" : "Hold \(inputName(.fire)) to aim, let go to throw",
+                    W - 292, y - 22, size: 14, color: float4(1, 1, 1, 0.7))
         } else if p.chargeInHand {
             // The charge in hand (`ChargeInHand.swift`): the trigger plants it, in a site.
             ui.text("THE CHARGE", W - 292, y + 15, size: 18, color: float4(1, 0.8, 0.35, 1))

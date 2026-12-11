@@ -2563,6 +2563,7 @@ final class Presenter {
                 : (weaponModels[WeaponKind.frag.rawValue], WeaponDef.frag.align)
             f.items.append(DrawItem(model: model, matrix: float4x4(translation: g.pos) * spin * align, baked: float4(0.08, 0.08, 0.08, vis * 0.9 + 0.05)))
         }
+        addThrowPath(f)
         addSmokes(f)
         // Buildings coming down: the pieces in the air (`GameCollapse.swift`).
         f.debris = game.collapseDebrisVertices()
@@ -2622,6 +2623,9 @@ final class Presenter {
         let a = v(p - r + u, 0, 0), b = v(p + r + u, 1, 0), c = v(p + r - u, 1, 1), d = v(p - r - u, 0, 1)
         list.append(contentsOf: [a, b, c, a, c, d])
     }
+
+    /// How far up a grenade held wound up is in the first-person hand.
+    private var throwRaise: Float = 0
 
     private func addViewModel(_ f: RenderFrame, soldier s: Soldier, dt frameDt: Float) {
         // Knocked down there's no gun in hand, and through the scope it's out of sight.
@@ -2764,8 +2768,10 @@ final class Presenter {
             }
         }
         // The throw: comes up from below to behind the ear, then drives forward out of the hand.
-        if s.throwT > 0 {
-            let t = 1 - s.throwT / Game.throwTime
+        // Wound up and aimed (`Soldier.throwAim`), it waits up there by the ear.
+        if s.throwT > 0 { throwRaise = 0 } else { throwRaise += ((s.throwAim ? 1 : 0) - throwRaise) * Swift.min(1, dt * 14) }
+        if s.throwT > 0 || throwRaise > 0.01 {
+            let t = s.throwT > 0 ? 1 - s.throwT / Game.throwTime : throwRaise * 0.6
             let raise = smoothstep(0, 0.6, t)
             let thrust = smoothstep(0.62, 1, t)
             // One already in hand is where it is: it only has to come up to the ear.

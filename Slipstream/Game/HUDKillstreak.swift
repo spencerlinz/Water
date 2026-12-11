@@ -130,7 +130,7 @@ extension HUD {
         var x = W * 0.5 - (n * w + (n - 1) * gap) * 0.5
         let notes: [Mech.Kind: String] = [
             .standard: "Rotary cannon, rockets, sword",
-            .anvil: "Heavy. Plasma fists, punch",
+            .anvil: "Heavy. Plasma fists, smash",
             .sylvara: "Flies. Charged sniper",
             .cleric: "20,000 armor. Spear, shield",
             .phasm: "Fastest. Cloak, pistol, climbs",

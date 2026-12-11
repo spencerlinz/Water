@@ -159,6 +159,10 @@ if let i = arguments.firstIndex(of: "--anvil-shots"), i + 1 < arguments.count {
     AnvilShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--takeover-shots"), i + 1 < arguments.count {
+    TakeoverShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--sylvara-shots"), i + 1 < arguments.count {
     SylvaraShots.run(directory: arguments[i + 1])
     exit(0)
@@ -192,6 +196,9 @@ if let i = arguments.firstIndex(of: "--melee-shots"), i + 1 < arguments.count {
 }
 if arguments.contains("--mech-test") {
     exit(MechTest.run() ? 0 : 1)
+}
+if arguments.contains("--takeover-test") {
+    exit(TakeoverTest.run() ? 0 : 1)
 }
 if arguments.contains("--phasm-test") {
     exit(PhasmTest.run() ? 0 : 1)
@@ -437,6 +444,9 @@ if arguments.contains("--net-hex") {
 }
 if arguments.contains("--net-lag") {
     exit(NetLagTest.run() ? 0 : 1)
+}
+if arguments.contains("--net-takeover") {
+    exit(NetTakeoverTest.run() ? 0 : 1)
 }
 if arguments.contains("--net-mech") {
     exit(NetMechTest.run() ? 0 : 1)

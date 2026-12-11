@@ -472,7 +472,7 @@ extension Game {
     func updateKillstreak(_ r: RoyaleState, _ k: KillstreakState, dt: Float) {
         k.opening = Swift.max(0, k.opening - dt)
         for m in mechs {
-            guard let p = m.pilot else { continue }
+            guard let p = m.pilot, m.trance <= 0 else { continue }
             k.last[p] = KillstreakState.LastMech(kind: m.kind, loadout: Mech.Loadout(features: m.features, marks: m.marks), tide: m.tide)
         }
         guard role != .client, k.winner == nil else { return }

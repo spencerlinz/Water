@@ -32,6 +32,8 @@ extension BotBrain {
             cmd.drop = true
             mind.swordT = 0.3
         }
+        // And on through the rest of its combo, while they're still there.
+        if jabNow && m.jabT > 0.1 && m.jabStep + 1 < m.comboMoves && !m.jabNext { cmd.drop = true }
         // The throw: a press, from range, when the spear is in hand and ready; into a mech always, someone on foot now
         // and then.
         let ready = m.spear.phase == .hand && m.spearCool <= 0 && m.throwT <= 0 && m.jabT <= 0 && m.catchT >= Mech.catchTime

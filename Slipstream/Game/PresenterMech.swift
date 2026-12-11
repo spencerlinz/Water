@@ -105,6 +105,7 @@ extension Presenter {
             let vis = game.world.skyVisibility(at: at, samples: lightSamples)
             let baked = float4(0.05, 0.05, 0.05, vis * 0.9 + 0.08)
             addMech(f, m, p, baked: baked, right: right, up: up)
+            addMindGlow(f, m, right: right, up: up)
         }
         for r in game.projectiles where length(r.pos - eye) < 600 {
             let dir = normalize(r.vel)
@@ -307,7 +308,7 @@ extension Presenter {
     }
 
     /// The ANVIL (`MechAnvil.swift`): its parts as posed, each fist kicking back along its forearm as it fires; the
-    /// cannons' flash and the glow of their heat; a hot streak off the fist that punches; fire under it as it falls, and
+    /// cannons' flash and the glow of their heat; a hot streak off the fists as they smash the ground; fire under it as it falls, and
     /// its thrusters as it dashes.
     private func addAnvil(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, put: (Model, float4x4) -> Void, right: float3, up: float3) {
         let k = Mech.size
@@ -357,12 +358,16 @@ extension Presenter {
                 addFlash(to: &f.particles, at: muzzle, size: 0.32 * k * glow, right: right, up: up, color: float4(0.7, 1.4, 4, 0) * glow)
             }
         }
-        // The punch: a hot streak off the fist as it drives home.
+        // The smash: its fists glow as they go up, and come down white hot.
         if m.swingT > 0 {
-            let t = m.swingT / Mech.swingTime
-            if t > 0.42 && t < 0.62 {
-                let tip = m.fistMuzzle(p, m.punchSide)
-                addFlash(to: &f.particles, at: tip, size: 0.5 * k, right: right, up: up, color: float4(7, 5, 3, 0))
+            let build = saturate(m.swingT / Mech.smashStrike), after = saturate((m.swingT - Mech.smashStrike) / 0.25)
+            let heat = build * build * (1 - after)
+            if heat > 0.05 {
+                for i in 0..<2 {
+                    let tip = m.fistMuzzle(p, i)
+                    addFlash(to: &f.particles, at: tip, size: (0.3 + 0.45 * heat) * k, right: right, up: up, color: float4(8, 4.2, 1.4, 0) * heat)
+                    f.lights.append(DynamicLight(position: tip, radius: 16, color: float3(14, 7, 2) * heat))
+                }
             }
         }
         // Falling from the sky: burning underneath it.

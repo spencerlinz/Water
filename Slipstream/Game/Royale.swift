@@ -469,7 +469,7 @@ extension Game {
 
     /// Whether two soldiers are on opposite sides: other squads in a royale match, the other team otherwise.
     @inline(__always) func isEnemy(_ a: Soldier, _ b: Soldier) -> Bool {
-        mode == .royale ? a.squad != b.squad && !(a.npc && b.npc) : a.team != b.team
+        mode == .royale ? a.squad != b.squad && !(a.npc && b.npc) && !a.captive && !b.captive : a.team != b.team
     }
 
     // MARK: setup
@@ -668,6 +668,7 @@ extension Game {
             // (No ship: the squad starts on the ground, or every squad in its mechs.)
         } else if royaleHexes, map.royale != nil {
             setupHexes(r)
+            for s in soldiers where !s.npc { s.money = HexRules.startMoney }
             if role != .client, let hx = r.hexes { hexDrop(r, hx) }
         } else {
             planDrops(r)
@@ -813,7 +814,7 @@ extension Game {
             }
             // Cash on some floors, more of it and more often at the busier places.
             if r.rng.float() < 0.12 + 0.06 * Float(tier), let q = beside(spots[0].position) {
-                r.addLoot(LootItem(type: .cash, count: (1 + r.rng.int(4)) * 50 + 50 * tier, pos: q))
+                r.addLoot(LootItem(type: .cash, count: ((1 + r.rng.int(4)) * 50 + 50 * tier) * (royaleHexes && !zombieMode && !killstreakMode ? HexRules.cashScale : 1), pos: q))
             }
         }
     }

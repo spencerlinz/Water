@@ -3,7 +3,7 @@ import simd
 
 // Money and buy stations, in a battle royale.
 //
-// Everyone starts with $1,000. Knocking an enemy down pays, finishing one pays more, and wiping out a squad pays
+// Everyone starts with $1,000 ($10,000 in Mech Royale, where everything pays more: `HexRules`). Knocking an enemy down pays, finishing one pays more, and wiping out a squad pays
 // whoever did it and their squad. A buy station stands in the open at each named place on the map: stand at one
 // and press Buy for the menu, then pay the gunsmith to work on a gun (`Upgrades.swift`), get a better shield plate,
 // recharge the shield, or buy heals, grenades and rounds.
@@ -14,7 +14,7 @@ import simd
 // have lost (`Game.priceForShare`).
 
 extension Royale {
-    /// What everyone has as a match starts, in either battle royale.
+    /// What everyone has as a match starts (Mech Royale: `HexRules.startMoney`).
     static let startMoney = 1000
     static let knockPay = 150
     static let killPay = 350
@@ -45,10 +45,11 @@ enum RoyaleShopItem: Int, CaseIterable {
         case .mechCannon, .anvilPlasma: return .cannon
         case .mechRockets, .anvilRockets: return .rockets
         case .mechBoost, .anvilBoost: return .boost
-        case .mechSword, .anvilPunch: return .sword
+        case .mechSword, .anvilSmash: return .sword
         case .clericBubble: return .bubble
         case .phasmCloak: return .cloak
         case .phasmCluster: return .cluster
+        case .sylvaraUltra: return .ultra
         case .sylvaraRifle, .clericSpear, .phasmPistol: return .cannon
         case .sylvaraWings, .phasmBlink: return .boost
         case .sylvaraArmor, .clericArmor, .phasmArmor: return .armor
@@ -58,8 +59,8 @@ enum RoyaleShopItem: Int, CaseIterable {
     var mechKind: Mech.Kind? {
         switch self {
         case .mech, .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword: return .standard
-        case .anvil, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch: return .anvil
-        case .sylvara, .sylvaraRifle, .sylvaraWings, .sylvaraArmor: return .sylvara
+        case .anvil, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilSmash: return .anvil
+        case .sylvara, .sylvaraRifle, .sylvaraWings, .sylvaraArmor, .sylvaraUltra: return .sylvara
         case .cleric, .clericBubble, .clericSpear, .clericArmor: return .cleric
         case .phasm, .phasmCloak, .phasmCluster, .phasmPistol, .phasmBlink, .phasmArmor: return .phasm
         default: return nil
@@ -69,7 +70,7 @@ enum RoyaleShopItem: Int, CaseIterable {
     static func item(for f: Mech.Features, kind: Mech.Kind = .standard) -> RoyaleShopItem {
         if f == .bubble { return .clericBubble }
         if f == .cloak { return .phasmCloak }
-        if f == .cluster { return .phasmCluster }
+        if f == .cluster { return kind == .sylvara ? .sylvaraUltra : .phasmCluster }
         // What a kind comes with, sold only as its marks (`MechMarks.swift`).
         switch (kind, f) {
         case (.sylvara, .cannon): return .sylvaraRifle
@@ -83,7 +84,7 @@ enum RoyaleShopItem: Int, CaseIterable {
         default: break
         }
         if kind == .anvil {
-            return [Mech.Features.armor: RoyaleShopItem.anvilArmor, .cannon: .anvilPlasma, .rockets: .anvilRockets, .boost: .anvilBoost, .sword: .anvilPunch][f]!
+            return [Mech.Features.armor: RoyaleShopItem.anvilArmor, .cannon: .anvilPlasma, .rockets: .anvilRockets, .boost: .anvilBoost, .sword: .anvilSmash][f]!
         }
         return [Mech.Features.armor: RoyaleShopItem.mechArmor, .cannon: .mechCannon, .rockets: .mechRockets, .boost: .mechBoost, .sword: .mechSword][f]!
     }
@@ -101,8 +102,8 @@ enum RoyaleShopItem: Int, CaseIterable {
     /// A smoke grenade (`Smoke.swift`).
     case smoke = 56
     /// The ANVIL (`MechAnvil.swift`), dropped in front of the station as a mech is, and what it is bought a feature at a
-    /// time: its armour, the plasma cannons in its fists, the rocket boxes on its shoulders, its thrusters and its punch.
-    case anvil = 60, anvilArmor, anvilPlasma, anvilRockets, anvilBoost, anvilPunch
+    /// time: its armour, the plasma cannons in its fists, the rocket boxes on its shoulders, its thrusters and its ground smash.
+    case anvil = 60, anvilArmor, anvilPlasma, anvilRockets, anvilBoost, anvilSmash
     /// SYLVARA (`MechSylvara.swift`): bought whole, with nothing to add to it after.
     case sylvara = 70
     /// GABRIEL, the cleric (`MechCleric.swift`): bought whole, its bubble bought after.
@@ -111,6 +112,8 @@ enum RoyaleShopItem: Int, CaseIterable {
     case phasm = 74, phasmCloak = 75, phasmCluster = 76
     /// The marks of what a kind comes with (`MechMarks.swift`).
     case sylvaraRifle = 77, sylvaraWings, sylvaraArmor, clericSpear, clericArmor, phasmPistol, phasmBlink, phasmArmor
+    /// SYLVARA's MK-Ultra Shot (`MindControl.swift`).
+    case sylvaraUltra = 85
     /// A flashbang, one to a space in the inventory (`Inventory.swift`).
     case flash = 58
 
@@ -268,15 +271,15 @@ extension Game {
     /// Pay for knocking an enemy down.
     func payKnock(_ by: Soldier?, _ v: Soldier) {
         guard let s = by, s !== v, isEnemy(s, v) else { return }
-        pay(s, Royale.knockPay, .knock)
+        pay(s, royalePay(Royale.knockPay), .knock)
     }
 
     /// A squad has just been wiped out by `by`: they and their squad are paid.
     /// Solo, every kill is a whole squad, and the kill pays for it already.
     func payWipe(_ by: Soldier?, squad: Int) {
         guard let s = by, s.squad != squad, royale?.solo != true else { return }
-        pay(s, Royale.wipePay, .squadWipe)
-        for m in soldiers where m !== s && m.squad == s.squad && m.alive { pay(m, Royale.wipeMatePay, .squadWipe) }
+        pay(s, royalePay(Royale.wipePay), .squadWipe)
+        for m in soldiers where m !== s && m.squad == s.squad && m.alive { pay(m, royalePay(Royale.wipeMatePay), .squadWipe) }
     }
 
     // MARK: buying
@@ -334,7 +337,7 @@ extension Game {
                     m.landed && lost > 0.001)
             }
             add(.antiMechSuit, "ANTI-MECH SUIT", Suit.price,
-                s.kit.suit ? "You're wearing it." : "1.5x speed, 3x jump, double jump, grapple. Uzi, rocket pistol and a laser katana (Q). Runs on a battery.",
+                s.kit.suit ? "You're wearing it." : "1.5x speed, 3x jump, double jump. Grapple onto a mech to commandeer it. Uzi, rocket pistol, laser katana (Q). Runs on a battery.",
                 canBuySuit(s))
             if s.kit.suit {
                 let left = Int((s.suitGuns.battery * 100).rounded())
@@ -467,9 +470,9 @@ extension Game {
             var m = s.mods[0]
             m.sight = .sniper
             fitMods(s, slot: 0, m)
-        case .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilPunch,
+        case .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilSmash,
              .clericBubble, .phasmCloak, .phasmCluster, .sylvaraRifle, .sylvaraWings, .sylvaraArmor, .clericSpear, .clericArmor,
-             .phasmPistol, .phasmBlink, .phasmArmor:
+             .phasmPistol, .phasmBlink, .phasmArmor, .sylvaraUltra:
             // The next mark of it (`MechMarks.swift`).
             guard let f = row.item.mechFeature, let m = killstreakGarage(s) ?? upgradeMech(s), m.kind == row.item.mechKind, nextMark(m, f) != nil else { return false }
             fitNextMark(m, f)

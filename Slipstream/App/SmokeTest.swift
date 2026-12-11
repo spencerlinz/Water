@@ -274,7 +274,7 @@ enum SmokeTest {
         game.update(dt: dt, playerCmd: cmd)
         for _ in 0..<40 { game.update(dt: dt, playerCmd: UserCmd(yaw: p.yaw, pitch: p.pitch)) }
         let thrown = game.thrownGrenades.first { $0.kind == .smoke }
-        check("the trigger throws it, and fires nothing", thrown != nil && p.smokes == 0 && game.statsShots == shotsBefore && p.grenadeInHand == 0 && p.grenades == 1,
+        check("the trigger let go throws it, and fires nothing", thrown != nil && p.smokes == 0 && game.statsShots == shotsBefore && p.grenadeInHand == 0 && p.grenades == 1,
               "\(game.thrownGrenades.count) flying, \(p.smokes) left")
         check("a smoke in the air is not a frag to run from", game.grenadeThreat(to: p) == nil)
         for _ in 0..<90 { game.update(dt: dt, playerCmd: UserCmd(yaw: p.yaw, pitch: p.pitch)) }

@@ -54,7 +54,8 @@ extension Mech {
     static func startingFeatures(_ kind: Kind) -> Features {
         switch kind {
         case .standard, .anvil: return .starting
-        // SYLVARA comes whole: its rifle, its wings and its armour (there is no more armour to buy it, only marks).
+        // SYLVARA comes whole: its rifle, its wings and its armour (there is no more armour to buy it, only marks); the
+        // MK-Ultra Shot is bought after.
         case .sylvara: return [.cannon, .boost, .armor]
         // The cleric comes with its spear and shield and all its armour: its bubble is bought after.
         case .cleric: return [.armor, .cannon, .sword]
@@ -104,12 +105,16 @@ extension Mech {
                       (4000, "Four charges, each back twice as fast."),
                       tide: "Five charges, back quicker still."),
                 track(.sword, blade.name, blade.step,
-                      (anvil ? 3000 : 3500, anvil ? "30% harder, 3 m more reach." : "A longer blade: 30% more damage, 3 m more reach."),
-                      (anvil ? 4500 : 5000, anvil ? "65% harder, 6 m more reach." : "An arc edge: 65% more damage, 6 m more reach."),
+                      (anvil ? 3000 : 3500, anvil ? "30% harder, out to 25 m." : "A longer blade: 30% more damage, 3 m more reach."),
+                      (anvil ? 4500 : 5000, anvil ? "65% harder, out to 28 m." : "An arc edge: 65% more damage, 6 m more reach."),
                       tide: "Double the damage, 9 m more reach."),
             ]
         case .sylvara:
             return [
+                track(.ultra, "MK-ULTRA SHOT", (8000, "On the ground, she kneels and fires her mind into an enemy mech: 12 s in control of it, SYLVARA left behind helpless. Again in 60 s."),
+                      (6000, "16 s in control; again in 50 s."),
+                      (9000, "20 s in control; again in 40 s."),
+                      tide: "26 s in control; again in 30 s."),
                 track(.cannon, "SYLVARA RIFLE", (0, "A sniper that charges 2 s behind a laser: a 5-yard blast."),
                       (5000, "Charges in 1.6 s; 30% more damage."),
                       (7500, "Charges in 1.25 s; 65% more damage."),
@@ -131,8 +136,8 @@ extension Mech {
                       (12000, "Holds 20,000; heals 400 a second; 30 s; ready again in 45 s."),
                       tide: "Holds 26,000; heals 500 a second; 35 s."),
                 track(.cannon, "GABRIEL SPEAR", (0, "Thrown through buildings and called back; jabs up close."),
-                      (4000, "30% more damage, ready to throw again in 11 s."),
-                      (6000, "65% more damage, ready again in 8 s."),
+                      (4000, "A two-move combo; 30% more damage; thrown again in 11 s."),
+                      (6000, "A three-move combo; 65% more damage; thrown again in 8 s."),
                       tide: "Double the damage, ready again in 6 s."),
                 track(.armor, "GABRIEL ARMOR", (0, "20,000: the toughest there is."),
                       (6000, "25,000 in all."),
@@ -209,10 +214,13 @@ extension Mech {
     /// Dash charges and how long each takes to come back (the first mech's and the ANVIL's thrusters).
     var dashCharges: Float { spec.dashCharges > 0 ? spec.dashCharges + Float(Swift.max(mark(.boost) - 1, 0)) : spec.dashCharges }
     var dashRechargeTime: Float { spec.dashRecharge * at(.boost, [1, 1, 1, 0.5, 0.4]) }
-    /// How much further the sword (the ANVIL's punch) reaches.
+    /// How much further the sword (the ANVIL's smash) reaches.
     var bladeReach: Float { at(.sword, [0, 0, 3, 6, 9]) }
     /// SYLVARA: how long its rifle charges, and how long its fuel lasts and takes to fill.
     var chargeTime: Float { Mech.chargeTime * at(.cannon, [1, 1, 0.8, 0.625, 0.5]) }
+    /// Its MK-Ultra Shot: how long it holds a mech, and how long till it can again.
+    var ultraTime: Float { at(.ultra, [12, 12, 16, 20, 26]) }
+    var ultraRest: Float { at(.ultra, [60, 60, 50, 40, 30]) }
     var flightTime: Float { at(.boost, [Mech.flightTime, Mech.flightTime, 10, 14, 18]) }
     var flightRefill: Float { Mech.flightRefill * at(.boost, [1, 1, 0.8, 0.65, 0.55]) }
     /// GABRIEL's bubble: how much it holds, how much it heals a second, how long it stays up and how long till it can

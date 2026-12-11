@@ -16,7 +16,7 @@ import simd
 //
 // There are three kinds (`Mech.Kind`), sold side by side: the first mech, all of the above; the ANVIL
 // (`MechAnvil.swift`), a heavier, slower brawler with a plasma cannon in each fist, rocket boxes on its shoulders and a
-// hydraulic punch; and SYLVARA (`MechSylvara.swift`), a slender winged sniper that flies for a while and fires a rifle
+// ground smash; and SYLVARA (`MechSylvara.swift`), a slender winged sniper that flies for a while and fires a rifle
 // that charges for two seconds behind a laser, sold whole for a high price with nothing more to buy, and half as tough
 // as the first. What differs between them is in their `Spec`; the static numbers below are the first mech's.
 
@@ -36,6 +36,8 @@ final class Mech {
         /// PHASM's cloak and its cluster grenades (`MechPhasm.swift`): bought apart, as the cleric's bubble is.
         static let cloak = Features(rawValue: 64)
         static let cluster = Features(rawValue: 128)
+        /// SYLVARA's MK-Ultra Shot (`MindControl.swift`): the same bit as PHASM's grenades, which no SYLVARA has.
+        static let ultra = cluster
         static let all: Features = [.armor, .cannon, .rockets, .boost, .sword]
         /// What every mech comes with: its main gun on the trigger (the first mech's rotary cannon, the ANVIL's plasma
         /// fists). Everything else is bought. (The gun keeps its line in the shops below, never shown while it's fitted.)
@@ -56,7 +58,7 @@ final class Mech {
     enum Kind: UInt8, CaseIterable {
         /// The first mech: the rotary cannon, the rocket pod and the sword.
         case standard = 0
-        /// The ANVIL (`MechAnvil.swift`): plasma fists, shoulder rockets and a punch.
+        /// The ANVIL (`MechAnvil.swift`): plasma fists, shoulder rockets and a ground smash.
         case anvil = 1
         /// SYLVARA (`MechSylvara.swift`): wings and a charged sniper rifle, bought whole.
         case sylvara = 2
@@ -256,8 +258,8 @@ final class Mech {
     let kind: Kind
     let spec: Spec
     /// Who bought it, and their squad, whose members may climb in.
-    let owner: Int
-    let squad: Int
+    var owner: Int
+    var squad: Int
     var pilot: Int?
     var features: Features = .starting
     /// How far each feature bought has been taken, Mk I to III (`MechMarks.swift`), and whether it is on the tide in Mech
@@ -297,7 +299,7 @@ final class Mech {
     var salvoLeft = 0
     var salvoT: Float = 0
     var embarkT: Float = 0
-    /// The sword (the ANVIL's punch): how far through a swing (0 for none), and until it can swing again.
+    /// The sword (the ANVIL's smash): how far through a swing (0 for none), and until it can swing again.
     var swingT: Float = 0
     var swingCool: Float = 0
     var hurtFlash: Float = 0
@@ -338,7 +340,6 @@ final class Mech {
     var plasmaSide = 0
     var plasmaCool: Float = 0
     var venting: Float = 0
-    var punchSide = 0
     var fistKick: [Float] = [0, 0]
     // SYLVARA's (`MechSylvara.swift`): its flight's fuel (1 full); whether its thrusters hold it up, and whether they're
     // lifting it (Jump held); how far through its rifle's charge it is (seconds, 0 for none); for drawing, how far its
@@ -372,6 +373,9 @@ final class Mech {
     var spear = ClericSpear()
     var jabT: Float = 0
     var jabCool: Float = 0
+    /// Which of the spear's moves that is (`Mech.spearMoves`), and whether another is to follow it.
+    var jabStep = 0
+    var jabNext = false
     var throwT: Float = 0
     var spearCool: Float = 0
     var catchT: Float = 9
@@ -384,6 +388,24 @@ final class Mech {
     var fireHeld = false
     /// On a client: whether the host's last word was that it was rolling.
     var rollHeard = false
+    // SYLVARA's MK-Ultra Shot (`MindControl.swift`): how far through its charge (seconds, 0 for none) and the wait till
+    // the next; which mech its pilot's mind is in (on the host), and while it is away, whose mind that is.
+    var ultraT: Float = 0
+    var ultraCool: Float = 0
+    var mindIn: Int?
+    var away: Int?
+    // And a mech taken with it: the pilot riding helpless in it, and whose side it was on (on the host). `trance` is
+    // the seconds left, of the mech taken and of the SYLVARA both.
+    var captive: Int?
+    var ownSquad: Int?
+    var trance: Float = 0
+    // Being commandeered (`Commandeer.swift`): by whom, how near they are to having it (1 theirs, 0 shaken off), and
+    // how long is left of the fight.
+    var contestBy: Int?
+    var contest: Float = 0
+    var contestLeft: Float = 0
+    var contestSpark: Float = 0
+    var mashT: (attack: Float, defend: Float) = (0, 0)
     /// PHASM's own (`MechPhasm.swift`): its cloak, insect mode and climbing, slide, pistol, grenades and blink.
     var phasm = PhasmState()
     // Stuck (`MechStuck.swift`): how long its pilot has pushed it without it getting anywhere from where it was
@@ -500,9 +522,9 @@ final class Mech {
         let g = gait(hang: hang)
         let stride = footStride
         let drop = Mech.bobDrop(stride, g.bob)
-        // The ANVIL drops into a punch, bending its knees; the first mech lunges into a sword's cut; SYLVARA braces to
+        // The ANVIL drops into a smash, bending its knees; the first mech lunges into a sword's cut; SYLVARA braces to
         // fire; dashing, it crouches low on its thrusters; limping, its hips dip as the bad leg takes the weight.
-        let blow = isAnvil ? punchPose : nil
+        let blow = isAnvil ? smashPose : nil
         // The cleric leans into a jab, and crouches behind its shield raised (`MechCleric.swift`).
         let lunge = isCleric ? clericLunge : swingLunge
         let braced = brace * (1 - hang)
@@ -922,7 +944,7 @@ extension Game {
     func mechToBoard(_ s: Soldier) -> Mech? {
         guard s.alive, !s.kit.downed, s.mechID == nil else { return nil }
         return mechs.first { m in
-            m.landed && m.pilot == nil && !m.wrecked && !m.hopping && (m.owner == s.id || m.squad == s.squad)
+            m.landed && m.pilot == nil && m.away == nil && !m.wrecked && !m.hopping && (m.owner == s.id || m.squad == s.squad)
                 && length(float2(m.pos.x - s.pos.x, m.pos.z - s.pos.z)) < m.spec.reach && abs(m.pos.y - s.pos.y) < 3
         }
     }
@@ -1104,6 +1126,8 @@ extension Game {
             if let s = soldier(m.pilot!), s.alive, s.mechID == m.id { continue }
             m.pilot = nil
         }
+        updateMindControl(dt: dt)
+        updateContests(dt: dt)
         updateRockets(dt: dt)
         // Cars its feet come down on.
         updateDestruction(dt: dt)
@@ -1136,6 +1160,21 @@ extension Game {
     /// rockets, and Use to climb out. On the host, for whoever pilots it.
     func mechSimulate(_ s: Soldier, _ m: Mech, cmd: UserCmd, dt: Float) {
         let ready = mechTakeAim(s, m, cmd: cmd, dt: dt)
+        // Someone on its hull taking it (`Commandeer.swift`): Use, again and again, throws them off; and it can do nothing
+        // else but stagger about.
+        if m.contestBy != nil {
+            if cmd.use && !m.useHeld { mash(m, attacker: false) }
+            m.useHeld = cmd.use
+            m.firing = false
+            mechMove(s, m, cmd: cmd, ready: ready, dt: dt)
+            return
+        }
+        // In a mech taken with the MK-Ultra Shot, Use lets it go.
+        if m.trance > 0, cmd.use, !m.useHeld, ready, let sylvara = sylvaraHolding(m) {
+            endMindControl(sylvara)
+            s.useWasHeld = true
+            return
+        }
         // Use again, once let go of, climbs out.
         // (Never in Mech Killstreak: a mech is all anyone has there.)
         if cmd.use && !m.useHeld && ready && m.dashT <= 0 && !(m.isSylvara && m.pos.y > mechGround(m.pos) + 1) && !phasmHeld(m) && royale?.killstreak == nil {
@@ -1190,8 +1229,18 @@ extension Game {
     /// How it moves for its pilot's input: walking, running, dashing (SYLVARA flying), the legs, the pilot carried in
     /// the cockpit and SYLVARA's scope. Everything of it a client predicts. Its pose as it now stands.
     @discardableResult
-    private func mechMove(_ s: Soldier, _ m: Mech, cmd: UserCmd, ready: Bool, dt: Float) -> Mech.Pose {
+    private func mechMove(_ s: Soldier, _ m: Mech, cmd given: UserCmd, ready: Bool, dt: Float) -> Mech.Pose {
         let sp = m.spec
+        var cmd = given
+        // SYLVARA down on one knee for the MK-Ultra Shot stays there; a mech being commandeered staggers.
+        if m.ultraT > 0 || m.contestBy != nil {
+            let slow: Float = m.ultraT > 0 ? 0 : 0.45
+            cmd.forward *= slow
+            cmd.strafe *= slow
+            cmd.jump = false
+            cmd.sprint = false
+            cmd.roll = 0
+        }
         // Where it wants to go, in the world.
         let fwd = float2(-sin(m.yaw), -cos(m.yaw)), right = float2(cos(m.yaw), -sin(m.yaw))
         var wish = fwd * cmd.forward + right * cmd.strafe
@@ -1202,7 +1251,9 @@ extension Game {
         var target = wish * (running ? sp.runSpeed : sp.walkSpeed) * (ready ? 1 : 0)
         // PHASM low on its limbs, climbing, sliding, in a blink (`MechPhasm.swift`); its pistol's shove fading.
         if m.isPhasm { phasmShoveStep(s, m, dt: dt) }
+        let before = m.pos
         if m.isPhasm && phasmMove(s, m, cmd: cmd, ready: ready, dt: dt) {
+            keepMechsApart(m, from: before, dt: dt)
             let p = pose(of: m)
             s.pos = cockpit(of: m, p) - float3(0, Body.standEye, 0)
             s.vel = m.vel
@@ -1228,6 +1279,8 @@ extension Game {
             m.dashT -= dt
             target = m.dashDir * sp.dashSpeed
         }
+        // Its fists coming down, the ANVIL plants its feet.
+        if m.isAnvil && m.swingT > 0 { target *= 0.2 }
         // PHASM shoved back by its pistol: as if it were walking that way too.
         if m.isPhasm { target += float2(m.phasm.shove.x, m.phasm.shove.z) }
         let accel: Float = m.dashT > 0 ? 200 : sp.accel
@@ -1239,6 +1292,7 @@ extension Game {
         m.vel.x = v.x
         m.vel.z = v.y
         moveMech(m, dt: dt)
+        keepMechsApart(m, from: before, dt: dt)
         // Pushed and getting nowhere: the way out (`MechStuck.swift`).
         noteStuck(m, cmd: cmd, wish: wish, ready: ready, dt: dt)
 
@@ -1269,22 +1323,21 @@ extension Game {
         return p
     }
 
-    /// The sword (the ANVIL's punch, a fist at a time), on the drop key or the swap key, or the knife's.
+    /// The sword (the ANVIL's ground smash), on the drop key or the swap key, or the knife's.
     private func mechSword(_ s: Soldier, _ m: Mech, cmd: UserCmd, ready: Bool, dt: Float) {
         m.swingCool = Swift.max(0, m.swingCool - dt)
         if (cmd.drop || cmd.selectSlot != nil || cmd.melee) && ready && m.has(.sword) && m.swingT <= 0 && m.swingCool <= 0 {
             m.swingT = dt
-            if m.isAnvil { m.punchSide = 1 - m.punchSide }
             onSound?(.mechSwing(m.pos + float3(0, m.spec.hipHeight, 0), own: s === player))
         } else if m.swingT > 0 {
             let before = m.swingT
             m.swingT += dt
-            if before < Mech.swingStrike && m.swingT >= Mech.swingStrike {
-                if m.isAnvil { punchStrike(s, m) } else { swordStrike(s, m) }
+            if before < m.swingLands && m.swingT >= m.swingLands {
+                if m.isAnvil { smashStrike(s, m) } else { swordStrike(s, m) }
             }
-            if m.swingT >= Mech.swingTime {
+            if m.swingT >= m.swingLength {
                 m.swingT = 0
-                m.swingCool = Mech.swingCooldown
+                m.swingCool = m.swingRest
             }
         }
     }
@@ -1363,26 +1416,66 @@ extension Game {
         return nil
     }
 
-    /// A blow lands (the sword's, the ANVIL's punch): everyone and every other squad's mech in front of it, within
+    /// A blow lands (the sword's): everyone and every other squad's mech in front of it, within
     /// `reach` and `arc` either side of where it faces, is struck.
     func meleeStrike(_ s: Soldier, _ m: Mech, reach: Float, arc: Float, soldierDamage: Float, mechDamage: Float, weapon: String) {
         let fwd = float2(-sin(m.yaw), -cos(m.yaw))
-        let at2 = float2(m.pos.x, m.pos.z)
-        func inCut(_ q: float3, extra: Float) -> Bool {
-            let d = float2(q.x, q.z) - at2
-            let l = length(d)
-            guard l < reach + extra, l > 1, q.y < m.pos.y + m.spec.height else { return l <= 1 }
-            return acos(simd_clamp(dot(d / l, fwd), -1, 1)) < arc
-        }
-        for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && isEnemy(v, s) && inCut(v.pos, extra: 0) {
+        for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && isEnemy(v, s) && inMelee(m, v.pos, wide: 0.8, reach: reach, arc: arc) {
             var dmg = soldierDamage
+            let blow = float3(fwd.x, 0.3, fwd.y)
             hurtByMech(v, &dmg, by: s, weapon: weapon, headshot: false)
-            effects.addHitSmoke(at: v.chest, dir: float3(fwd.x, 0.3, fwd.y), headshot: false)
-            onNetEvent?(.hitSmoke(pos: v.chest, dir: float3(fwd.x, 0.3, fwd.y), headshot: false))
+            effects.addHitSmoke(at: v.chest, dir: blow, headshot: false)
+            onNetEvent?(.hitSmoke(pos: v.chest, dir: blow, headshot: false))
+            meleeSparks(at: v.chest, dir: blow, size: 0.5)
         }
-        for o in mechs where o !== m && o.landed && o.squad != m.squad && inCut(o.pos, extra: o.spec.radius) {
+        for o in mechs where o !== m && o.landed && !o.wrecked && o.squad != m.squad && inMelee(m, o.pos, wide: o.spec.radius, reach: reach, arc: arc) {
+            let to = float2(o.pos.x - m.pos.x, o.pos.z - m.pos.z), l = Swift.max(length(to), 0.1)
+            // Sparks off the side of it that was struck, thrown back at whoever struck it.
+            let skin = o.pos + float3(0, o.spec.hipHeight + o.spec.waist + 0.3 * Mech.size, 0) - float3(to.x / l, 0, to.y / l) * (o.spec.radius * 0.75)
+            meleeSparks(at: skin, dir: float3(-to.x / l, 0.5, -to.y / l), size: 1)
             damageMech(o, mechDamage, by: s, at: o.pos + float3(0, o.spec.hipHeight, 0), from: m.pos + float3(0, m.spec.hipHeight, 0))
         }
+    }
+
+    /// Whether a body at `q`, `wide` from its middle to its side, is where a blow of mech `m`'s lands: no further than
+    /// `reach`, and within `arc` either side of where it faces, any part of it. There is no such thing as too close: up
+    /// against it, anything in front of it is.
+    func inMelee(_ m: Mech, _ q: float3, wide: Float, reach: Float, arc: Float) -> Bool {
+        let d = float2(q.x - m.pos.x, q.z - m.pos.z), l = length(d)
+        guard l < reach + wide, q.y < m.pos.y + m.spec.height else { return false }
+        guard l > 1 else { return true }
+        let off = acos(simd_clamp(dot(d / l, float2(-sin(m.yaw), -cos(m.yaw))), -1, 1))
+        if l < m.spec.radius + wide + 3 { return off < 1.5 }
+        return off < arc + asin(Swift.min(wide / l, 1))
+    }
+
+    /// Whether the next blow of a mech's own (the sword, the smash, the spear) would land on anyone: for the pilot's
+    /// crosshair, which changes colour (`HUD.drawCrosshair`).
+    func meleeInReach(_ m: Mech) -> Bool {
+        guard m.has(.sword), !m.isCleric || m.spear.phase == .hand else { return false }
+        let pilot = m.pilot.flatMap(soldier)
+        let reach: Float = m.isAnvil ? m.smashRadius : m.isCleric ? m.spearMove.reach : Mech.swordReach + m.bladeReach
+        let arc: Float = m.isAnvil ? 10 : m.isCleric ? m.spearMove.arc : Mech.swordArc
+        func lands(_ q: float3, _ wide: Float) -> Bool {
+            if m.isAnvil { return length(float2(q.x - m.pos.x, q.z - m.pos.z)) < reach + wide && abs(q.y - m.pos.y) < Mech.smashUp }
+            return inMelee(m, q, wide: wide, reach: reach, arc: arc)
+        }
+        for o in mechs where o !== m && o.landed && !o.wrecked && o.squad != m.squad && (!o.isPhasm || o.phasm.cloak < 0.5) && lands(o.pos, o.spec.radius) { return true }
+        guard let pilot else { return false }
+        return soldiers.contains { v in
+            v.alive && v.mechID == nil && !v.kit.aboard && abs(v.pos.x - m.pos.x) < 40 && abs(v.pos.z - m.pos.z) < 40 && isEnemy(v, pilot) && lands(v.pos, 0.8)
+        }
+    }
+
+    /// A blow landing, seen and heard here and on everyone's screen: sparks thrown along `dir`. `size` 1 is a mech's.
+    func meleeSparks(at p: float3, dir: float3, size: Float) {
+        presentMeleeSparks(at: p, dir: dir, size: size)
+        onNetEvent?(.meleeSparks(pos: p, dir: dir, size: UInt8(clamping: Int(size * 100))))
+    }
+
+    func presentMeleeSparks(at p: float3, dir: float3, size: Float) {
+        effects.addMeleeSparks(at: p, dir: dir, size: size)
+        if size >= 0.9 { onSound?(.mechStrike(p, punch: true, own: false)) } else { onSound?(.impact(p, metal: true)) }
     }
 
     /// Whoever a foot comes down on, moving, is crushed: the enemies of its pilot, and the map's own people.
@@ -1402,6 +1495,36 @@ extension Game {
                     var dmg: Float = 1000
                     hurtByMech(v, &dmg, by: s, weapon: "Mech stomp", headshot: false)
                 }
+            }
+        }
+    }
+
+    /// Mechs are solid: one that has moved (from `was`) into another, friend or enemy, is put back outside it, going on
+    /// round it if it can. One that is well inside another (they came down on the same spot) is let out over a moment.
+    func keepMechsApart(_ m: Mech, from was: float3, dt: Float) {
+        guard m.landed, !m.inRift else { return }
+        for o in mechs where o !== m && o.landed && !o.wrecked && !o.inRift {
+            let reach = m.spec.radius + o.spec.radius
+            let d = float2(m.pos.x - o.pos.x, m.pos.z - o.pos.z), l = length(d)
+            guard l < reach, m.pos.y < o.pos.y + o.spec.height * 0.9, o.pos.y < m.pos.y + m.spec.height * 0.9 else { continue }
+            let out = l > 0.05 ? d / l : float2(cos(m.yaw), -sin(m.yaw))
+            // Out by as much as it and the other went in, and a little more.
+            let push = Swift.min(reach - l, (m.speed + o.speed + 10) * dt)
+            var next = m.pos + float3(out.x, 0, out.y) * push
+            if let hx = royale?.hexes { hexKeepMech(m, &next, hx) }
+            let before = length(float2(was.x - o.pos.x, was.z - o.pos.z))
+            // (Hanging off a wall or a ceiling, PHASM is only stopped; so is one with a wall at its back.)
+            if phasmHeld(m) || mechBlocked(next, m.spec) {
+                if before > l { (m.pos.x, m.pos.z) = (was.x, was.z) }
+            } else {
+                m.pos.x = next.x
+                m.pos.z = next.z
+                m.pos.y = Swift.max(m.pos.y, mechGround(m.pos))
+            }
+            let inward = m.vel.x * out.x + m.vel.z * out.y
+            if inward < 0 {
+                m.vel.x -= out.x * inward
+                m.vel.z -= out.y * inward
             }
         }
     }
@@ -1729,7 +1852,7 @@ extension Game {
         var dir = normalize(aim - muzzle)
         let side = normalize(cross(dir, float3(0, 1, 0)))
         dir = normalize(dir + side * randf(-0.02, 0.02) + float3(0, randf(-0.01, 0.015), 0))
-        projectiles.append(Projectile(pos: muzzle, vel: dir * Mech.rocketSpeed, shooter: s.id, mech: m.id, power: m.power(.rockets)))
+        projectiles.append(Projectile(pos: muzzle, vel: dir * Mech.rocketSpeed, shooter: s.id, mech: m.id, power: m.power(.rockets) * (m.isAnvil ? Mech.anvilRocketPower : 1)))
         onSound?(.mechRocket(muzzle, own: s === player))
         onNetEvent?(.rocket(kind: 0, pos: muzzle, vel: dir * Mech.rocketSpeed, target: 255))
     }

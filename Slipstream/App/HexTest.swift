@@ -299,7 +299,7 @@ enum HexTest {
                 // Anyone paid other than they were owed, and why.
                 for (i, s) in game.soldiers.enumerated() where s.alive && !s.npc {
                     let inside = b.hex(at: float2(s.pos.x, s.pos.z)).map { hx.isMember($0) } == true
-                    let paid = hx.paidAtWalls[s.id] ?? 0, owed = inside ? Swift.min(HexRules.survivalPay, Game.maxMoney - money[i]) : 0
+                    let paid = hx.paidAtWalls[s.id] ?? 0, owed = inside ? Swift.min(HexRules.survivalPay, HexRules.maxMoney - money[i]) : 0
                     if paid != owed {
                         let was = placeBefore[i]
                         print("  paid \(paid), owed \(owed): \(s.name), money \(money[i]) -> \(s.money), bank \(s.bank.map(String.init) ?? "-"), in a hex played now \(inside)"
@@ -317,7 +317,7 @@ enum HexTest {
                 owedAtWalls.append(game.soldiers.indices.filter { i in
                     let s = game.soldiers[i]
                     return s.alive && !s.npc && b.hex(at: float2(s.pos.x, s.pos.z)).map { hx.isMember($0) } == true
-                }.reduce(0) { $0 + Swift.min(HexRules.survivalPay, Game.maxMoney - money[$1]) })
+                }.reduce(0) { $0 + Swift.min(HexRules.survivalPay, HexRules.maxMoney - money[$1]) })
                 // Who was cut off, and why.
                 for s in game.soldiers where s.alive && !s.npc {
                     guard let h = b.hex(at: float2(s.pos.x, s.pos.z)), hx.doomed[h] else { continue }
@@ -377,7 +377,7 @@ enum HexTest {
         }
         check("in each move every bot got its turn to find a way within 2 s", searchWaits.count == 2 && searchWaits.allSatisfy { $0 < 2 },
               searchWaits.map { String(format: "%.1f s", $0) }.joined(separator: ", "))
-        check("everyone through was paid $5,000 (or up to the most they can hold)", paidAtWalls.count == 2 && zip(paidAtWalls, owedAtWalls).allSatisfy { $0 >= $1 },
+        check("everyone through was paid $20,000 (or up to the most they can hold)", paidAtWalls.count == 2 && zip(paidAtWalls, owedAtWalls).allSatisfy { $0 >= $1 },
               "\(paidAtWalls) paid, \(owedAtWalls) owed, for \(through.map(\.made))")
         check("the hexes left behind were bombed flat", hx.flattened.filter { $0 }.count == 16, "\(hx.flattened.filter { $0 }.count) of 16")
         check("nobody is left alive in a hex bombed flat", aliveInFlattened == 0, "\(aliveInFlattened)")

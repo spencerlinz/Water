@@ -1871,7 +1871,10 @@ enum FeatureTest {
             var pull = UserCmd()
             pull.fire = true
             step(pull)
-            check("the trigger throws it, and no shot is fired", p.throwT > 0 && !p.throwingFlash && game.statsShots == quiet)
+            step(pull, frames: 20)
+            check("the trigger held shows where it would go, and throws nothing", p.throwAim && p.throwT == 0 && game.throwPath() != nil)
+            step(UserCmd())
+            check("let go, it throws, and no shot is fired", p.throwT > 0 && !p.throwingFlash && game.statsShots == quiet)
             step(UserCmd(), frames: 36)
             check("with another left, the next is in hand", p.grenades == 1 && p.grenadeInHand == 1 && game.thrownGrenades.count == 1 && !game.thrownGrenades[0].flash)
             step(UserCmd(), frames: 30)

@@ -73,7 +73,7 @@ extension Mech {
         ph.gun = phasmGun(wrist: ph.wrist[3], aim: gunAim, up: up, flip: Mech.phasmFlip * kick * (1 - 0.5 * a))
         // The other lower hand under the gun hand's fist, but to throw: wound back, thrown, and back onto the gun.
         do {
-            let k = phasm.throwT > 0 ? 1 - phasm.throwT / Mech.clusterWindup : 0
+            let k = Swift.max(phasm.throwT > 0 ? 1 - phasm.throwT / Mech.clusterWindup : 0, phasm.grenadeRaise * 0.75)
             let follow = saturate((phasm.throwCool - (Mech.clusterGap - 0.35)) / 0.35)
             let s = t.transformPoint(Mech.phasmShoulders[2] * Mech.size)
             let swing = sin(stride) * 0.4 * moving
@@ -208,8 +208,8 @@ extension Mech {
                 }
                 var tip = plant(home, offset: i == 0 ? 0 : 0.5)
                 // Winding up a throw, the lower left comes off the surface and back.
-                if i == 2 && phasm.throwT > 0 {
-                    let k = 1 - phasm.throwT / Mech.clusterWindup
+                if i == 2 && (phasm.throwT > 0 || phasm.grenadeRaise > 0) {
+                    let k = Swift.max(phasm.throwT > 0 ? 1 - phasm.throwT / Mech.clusterWindup : 0, phasm.grenadeRaise * 0.75)
                     tip += (s + n * 2.5 - f * 1.5 - tip) * (k * k * (3 - 2 * k))
                 }
                 // The wrist back from the claws' tips, off the surface a little.

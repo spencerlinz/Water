@@ -127,9 +127,11 @@ extension Presenter {
             f.items.append(DrawItem(model: unitCube, matrix: float4x4(translation: g.pos) * spin * float4x4(scale: float3(s, s * 1.4, s))
                                     * float4x4(translation: float3(0, 0, -0.5)), baked: baked, tint: float4(0.08, 0.09, 0.12, 1)))
         }
-        if g.kind == .bomblet && g.fuse <= Mech.bombletFuse && fmod(g.fuse, 0.2) > 0.1 {
+        // Lying in wait, its light winks once a second; stuck to a mech, or about to go off, fast.
+        let hot = g.stuck != nil || g.fuse <= Mech.bombletFuse
+        if g.kind == .bomblet && g.resting && (hot ? fmod(g.fuse, 0.2) > 0.1 : fmod(g.fuse + g.roll * 2, 1) > 0.8) {
             let right = float3(view: f.yaw, axis: 0, pitch: f.pitch), up = float3(view: f.yaw, axis: 1, pitch: f.pitch)
-            addFlash(to: &f.particles, at: g.pos + float3(0, 0.25, 0), size: 0.18, right: right, up: up, color: float4(6, 0.4, 0.2, 0))
+            addFlash(to: &f.particles, at: g.pos + float3(0, 0.25, 0), size: hot ? 0.3 : 0.2, right: right, up: up, color: float4(6, 0.4, 0.2, 0))
         }
     }
 }

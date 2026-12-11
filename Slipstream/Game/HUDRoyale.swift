@@ -120,7 +120,10 @@ extension HUD {
                 drawMechHits(ui, m, centre: float2(W * 0.5, H * 0.5), radius: 210, cameraYaw: cameraYaw)
                 drawMechAlerts(ui, m, y: H * 0.2)
                 drawStuckPrompt(ui, m, y: H * 0.6)
+                drawMindControl(ui, m)
+                drawContest(ui, m)
             } else {
+                if let m = game.canCommandeer(p) { drawContest(ui, m) }
                 drawInventoryKit(ui, p, dt: dt)
                 if !inventoryOpen && !drawRevivePrompt(ui, p) && !drawMechPrompt(ui, p) { drawLootPrompt(ui, r, p) }
             }
@@ -643,8 +646,11 @@ extension HUD {
             let rifle = m.chargeT > 0 ? "CHARGING" : m.rocketCool > 0 ? "RELOADING" : "SNIPER"
             let fill = m.chargeT > 0 ? m.chargeT / m.chargeTime : 1 - m.rocketCool / Mech.sniperReload
             slot(1, .cannon, inputName(.fire), rifle, fill, false)
+            // The MK-Ultra Shot (`MindControl.swift`): on the ground.
+            slot(2, .ultra, inputName(.grenade), m.ultraT > 0 ? "MK-ULTRA..." : "MK-ULTRA",
+                 m.ultraT > 0 ? m.ultraT / Mech.ultraCharge : 1 - m.ultraCool / Swift.max(m.ultraRest, 1), false)
             let scoped = game.player?.scoped == true
-            ui.text("\(inputName(.scope))  \(scoped ? "ZOOM 4x" : "ZOOM")", x + 14 + 2 * slotW, y + 50, size: 13, color: float4(1, 1, 1, 0.8))
+            ui.text("\(inputName(.scope))  \(scoped ? "ZOOM 4x" : "ZOOM")", x + 14 + 3 * slotW, y + 50, size: 13, color: float4(1, 1, 1, 0.8))
             if m.aloft {
                 // In the air: the rolls (on a controller, the bumpers), hovering, and down.
                 let left = inputName(usingController() ? .grenade : .swap)
@@ -679,7 +685,12 @@ extension HUD {
                 ui.rect(x + 14 + slotW + (slotW - 14) * Float(k) / Float(rounds) - 1, y + 68, 2, 6, float4(0, 0, 0, 0.8))
             }
             slot(2, .cluster, inputName(.grenade), m.has(.cluster) ? "CLUSTER  \(st.clusters)" : "CLUSTER",
-                 st.clusters >= m.clusterCarry ? 1 : st.clusterT / m.clusterEvery, false)
+                 st.clusters >= m.clusterCarry ? 1 : st.clusterT / m.clusterEvery, st.grenadeOut)
+            if st.grenadeOut {
+                ui.text(st.grenadeAim ? "LET GO TO THROW    \(inputName(.scope)) CANCEL"
+                            : "CLUSTER IN HAND    HOLD \(inputName(.fire)) TO AIM, LET GO TO THROW    \(inputName(.grenade)) PUT AWAY",
+                        W * 0.5, y - 68, size: 15, color: float4(1, 0.75, 0.35, 1), align: .center)
+            }
             let cloaks = m.has(.cloak)
             if cloaks {
                 let cloak = st.cloak >= 1 ? "CLOAKED" : st.cloak > 0 ? "CLOAKING" : st.cloakWait > 0 ? "SEEN" : "CLOAK"
@@ -715,7 +726,9 @@ extension HUD {
             case .back: spear = "RETURNING"; spearFill = 0
             }
             slot(0, .cannon, inputName(.fire), spear, spearFill, false)
-            slot(1, .sword, swordKey, "JAB", m.jabT > 0 ? 0 : 1 - m.jabCool / Mech.jabRest, false)
+            let moves = m.comboMoves
+            let combo = moves > 1 ? (m.jabT > 0 ? "COMBO  \(m.jabStep + 1)/\(moves)" : "COMBO x\(moves)") : "JAB"
+            slot(1, .sword, swordKey, combo, m.jabT > 0 ? Float(m.jabStep + 1) / Float(moves) : 1 - m.jabCool / Mech.jabRest, false)
             let shield = !m.shieldWhole ? "SHIELD  -  BUBBLE" : m.guardUp ? "SHIELD UP" : "SHIELD (HOLD)"
             ui.text("\(inputName(.scope))  \(shield)", x + 14 + 2 * slotW, y + 50, size: 13, color: float4(1, 1, 1, m.shieldWhole ? 0.8 : 0.35))
             ui.rect(x + 14 + 2 * slotW, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
@@ -739,7 +752,7 @@ extension HUD {
             let venting = m.venting > 0
             slot(1, .cannon, inputName(.fire), venting ? "VENTING" : "PLASMA", venting ? 1 - m.venting / Mech.ventTime : 1 - m.heat, venting || m.heat > 0.8)
             slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / m.rocketLoadTime, false)
-            slot(3, .sword, swordKey, "PUNCH", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.swingCooldown, false)
+            slot(3, .sword, swordKey, "SMASH", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.smashRest, false)
             ui.text("\(inputName(.sprint)) RUN    \(inputName(.reload)) \(cockpitReload("VENT"))\(climbOut)    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13,
                     color: float4(1, 1, 1, 0.5), align: .center)
             drawAnvilGauges(ui, m)
@@ -1332,7 +1345,9 @@ extension HUD {
         let y = at.y
         let red = float4(0.93, 0.2, 0.15, a)
         let size: Float = 13 * k
-        ui.text(m.pilot == nil ? "\(m.spec.name)  EMPTY" : m.spec.name, at.x, y - size - 4, size: size,
+        let named = m.away != nil ? "\(m.spec.name)  IN A TRANCE" : m.contestBy != nil ? "\(m.spec.name)  BEING COMMANDEERED"
+            : m.trance > 0 ? "\(m.spec.name)  MIND-CONTROLLED" : m.pilot == nil ? "\(m.spec.name)  EMPTY" : m.spec.name
+        ui.text(named, at.x, y - size - 4, size: size,
                 color: float4(1, 0.45, 0.38, a), align: .center)
         ui.rect(x0 - 1.5, y - 1.5, w + 3, h + 3, float4(0, 0, 0, 0.6 * a))
         ui.rect(x0, y, w, h, float4(0.22, 0.05, 0.04, 0.6 * a))

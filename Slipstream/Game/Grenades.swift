@@ -10,10 +10,12 @@ enum GrenadeKind: UInt8, CaseIterable {
     case flash
     /// Pops and pours out a cloud nobody sees through (`Smoke.swift`).
     case smoke
-    /// PHASM's cluster grenade (`MechPhasm.swift`): splits after `Mech.clusterSplit` or on what it hits into bomblets.
+    /// PHASM's cluster grenade (`MechPhasm.swift`): splits into bomblets `Mech.clusterAhead` short of what it is about to
+    /// hit (a mech, a wall, the ground), after `Mech.clusterSplit`, or on whatever it meets sooner.
     case cluster
-    /// One of them: stays where it first comes down on the ground (off a wall it bounces), and goes off
-    /// `Mech.bombletFuse` after, and up to `Mech.bombletRoll` more (one after another, by its number).
+    /// One of them (`Bomblets.swift`): sticks to whatever it first touches. On a wall or the ground it lies in wait for
+    /// `Mech.bombletLie`, and sticks to an enemy mech that treads on it; on a mech it goes off `Mech.bombletFuse` after;
+    /// either way up to `Mech.bombletRoll` more (one after another, by its number).
     case bomblet
 
     var fuse: Float {
@@ -22,7 +24,7 @@ enum GrenadeKind: UInt8, CaseIterable {
         case .flash: return Game.flashFuse
         case .smoke: return Game.smokeFuse
         case .cluster: return Mech.clusterSplit
-        case .bomblet: return 5
+        case .bomblet: return Mech.bombletLie + 5
         }
     }
 
@@ -49,6 +51,8 @@ struct ThrownGrenade {
     var spin: Float = 0
     var resting = false
     var kind = GrenadeKind.frag
+    /// A bomblet stuck to a mech, and where on it (`Bomblets.swift`).
+    var stuck: StuckTo?
     /// A flashbang: it blinds and deafens, and hurts nobody.
     var flash: Bool { kind == .flash }
 
@@ -86,6 +90,8 @@ extension Game {
     static let flashDeafTime: Float = 5
     /// Pulling the pin and winding up. The grenade leaves the hand at the end of this.
     static let throwTime: Float = 0.5
+    /// One held wound up in the hand (`Soldier.throwAim`) has only this much of it left to go when it is let go.
+    static let handThrowTime: Float = 0.2
     static let grenadeFuse: Float = 2.4
     static let throwSpeed: Float = 17
     static let grenadeGravity: Float = 12
@@ -108,11 +114,12 @@ extension Game {
     func updateThrow(_ s: Soldier, cmd: UserCmd, dt: Float) -> Bool {
         if let kind = Game.grenadeToThrow(s, cmd: cmd), s.throwT <= 0 && s.alive {
             s.throwing = kind
-            s.throwT = Game.throwTime
+            let wound = s.grenadeInHand == kind.rawValue
+            s.throwT = wound ? Game.handThrowTime : Game.throwTime
             s.reloadT = 0
             s.scoped = false
             s.drawT = 0
-            if s === player { onSound?(.grenadePin) }
+            if s === player && !wound { onSound?(.grenadePin) }
         }
         guard s.throwT > 0 else { return false }
         s.throwT -= dt
@@ -145,12 +152,7 @@ extension Game {
         case .cluster, .bomblet:
             return
         }
-        let dir = viewForward(yaw: s.yaw, pitch: s.pitch + 0.16)
-        let right = float3(cos(s.yaw), 0, -sin(s.yaw))
-        var start = s.eye + dir * 0.3 + right * 0.12 + float3(0, -0.05, 0)
-        // Standing against a wall: let go from the eye, so it can't start on the far side.
-        if !world.lineOfSight(s.eye, start) { start = s.eye }
-        var vel = dir * Game.throwSpeed + s.vel * 0.4
+        var (start, vel) = handThrow(s)
         if let target = s.grenadeTarget {
             vel = Game.lobVelocity(from: start, to: target, gentle: kind == .smoke)
             s.grenadeTarget = nil
@@ -160,16 +162,26 @@ extension Game {
         onNetEvent?(.grenadeThrown(id: nextGrenadeId, owner: UInt8(s.id), pos: start, vel: vel, kind: kind))
     }
 
+    /// Where a soldier's grenade would leave their hand now, and how fast: a little above where they look.
+    func handThrow(_ s: Soldier) -> (start: float3, vel: float3) {
+        let dir = viewForward(yaw: s.yaw, pitch: s.pitch + 0.16)
+        let right = float3(cos(s.yaw), 0, -sin(s.yaw))
+        var start = s.eye + dir * 0.3 + right * 0.12 + float3(0, -0.05, 0)
+        // Standing against a wall: let go from the eye, so it can't start on the far side.
+        if !world.lineOfSight(s.eye, start) { start = s.eye }
+        return (start, dir * Game.throwSpeed + s.vel * 0.4)
+    }
+
     /// The launch velocity on the low arc that lands on `b`, or the longest throw there is if it's out of range.
     /// `gentle`: no harder than it takes to land there on a high arc (a smoke a few steps off, which thrown flat and hard
     /// would skid on another ten metres).
-    static func lobVelocity(from a: float3, to b: float3, gentle: Bool = false) -> float3 {
+    static func lobVelocity(from a: float3, to b: float3, gentle: Bool = false, speed: Float = throwSpeed) -> float3 {
         let to = b - a
         let flat = float3(to.x, 0, to.z)
         let d = Swift.max(length(flat), 0.1)
         let g = grenadeGravity
-        var v = throwSpeed
-        if gentle && d - to.y > 0.5 { v = Swift.min(throwSpeed, (g * d * d / (d - to.y)).squareRoot() * 1.05) }
+        var v = speed
+        if gentle && d - to.y > 0.5 { v = Swift.min(speed, (g * d * d / (d - to.y)).squareRoot() * 1.05) }
         let disc = v * v * v * v - g * (g * d * d + 2 * to.y * v * v)
         let angle = disc >= 0 ? atan((v * v - sqrt(disc)) / (g * d)) : Float.pi / 4
         return flat / d * cos(angle) * v + float3(0, sin(angle) * v, 0)
@@ -187,7 +199,13 @@ extension Game {
         var expired: [ThrownGrenade] = []
         for i in thrownGrenades.indices {
             thrownGrenades[i].fuse -= dt
+            if thrownGrenades[i].kind == .bomblet { bombletStep(&thrownGrenades[i]) }
             if !thrownGrenades[i].resting { fly(&thrownGrenades[i], dt: dt) }
+            // PHASM's canister: far enough from the hand and near enough what it is about to hit, it splits.
+            if role != .client, thrownGrenades[i].kind == .cluster, thrownGrenades[i].fuse > 0,
+               thrownGrenades[i].fuse < Mech.clusterSplit - Mech.clusterArm, clusterComing(thrownGrenades[i]) != nil {
+                thrownGrenades[i].fuse = 0
+            }
             if thrownGrenades[i].fuse <= 0 { expired.append(thrownGrenades[i]) }
         }
         if role == .client {
@@ -222,22 +240,29 @@ extension Game {
         // It bounces off what is drawn, as bullets strike it: not off the collision, which stands proud of the
         // picture in places (a trunk as the outline round it over a body's height, a prop wrapped in prisms, a dome as
         // the boxes that fill it) and faces only six ways.
-        guard let hit = world.shotCast(origin: g.pos, dir: dir, maxT: distance + Game.grenadeRadius) else {
+        let struck = world.shotCast(origin: g.pos, dir: dir, maxT: distance + Game.grenadeRadius)
+        // PHASM's: an enemy mech in the way of one. A bomblet sticks to it, the canister splits on it.
+        if role != .client, g.kind == .bomblet || g.kind == .cluster, let owner = soldier(g.owner),
+           let (m, t) = mechInWay(g.pos, dir, maxT: struck?.t ?? (distance + Game.grenadeRadius), squad: owner.squad) {
+            g.pos += dir * t
+            if g.kind == .cluster { g.fuse = Swift.min(g.fuse, 0) } else { stick(&g, to: m) }
+            return
+        }
+        guard let hit = struck else {
             g.pos += travel
             if g.pos.y < world.bounds.min.y { g.fuse = Swift.min(g.fuse, 0) }
             return
         }
         g.pos = hit.position + hit.normal * Game.grenadeRadius
-        // PHASM's cluster splits on whatever it meets; a bomblet goes off a moment after it first comes down.
+        // PHASM's cluster splits on whatever it meets; a bomblet stays there.
         if g.kind == .cluster { g.fuse = Swift.min(g.fuse, 0) }
         if g.kind == .bomblet {
-            g.fuse = Swift.min(g.fuse, Mech.bombletFuse + Mech.bombletRoll * Float(g.id % 8) / 7)
-            // Down on the ground it stays where it fell, keeping its place in the blanket; off a wall it bounces.
-            if hit.normal.y > 0.5 {
-                g.vel = .zero
-                g.resting = true
-                return
-            }
+            // It sticks where it struck, wall or ground, and lies in wait.
+            g.fuse = Swift.min(g.fuse, Mech.bombletLie + g.roll)
+            g.pos = hit.position + hit.normal * 0.06
+            g.vel = .zero
+            g.resting = true
+            return
         }
         let into = -dot(g.vel, hit.normal)
         guard into > 0 else { return }

@@ -88,10 +88,10 @@ extension Presenter {
     func flame(_ f: RenderFrame, _ at: float3, _ dir: float3, _ size: Float, _ power: Float, _ wet: Bool, _ right: float3, _ up: float3) {
         let k = Mech.size
         let flicker = 0.85 + 0.15 * sin(f.time * 53 + at.x * 3)
-        let color = wet ? float4(0.15, 2.2, 4.2, 0) : float4(0.7, 2.0, 6, 0)
+        let color = wet ? float4(0.05, 0.7, 1.4, 0) : float4(0.25, 0.7, 2, 0)
         addFlash(to: &f.particles, at: at, size: size * k * power * flicker * 0.8, right: right, up: up, color: color * 1.4)
         let long = size * (4 + 4 * power) * k * flicker
-        addBeamQuad(f, from: at, to: at + dir * long * 0.5, width: size * 0.5 * k, color: color)
-        addBeamQuad(f, from: at + dir * long * 0.4, to: at + dir * long, width: size * 0.28 * k, color: color * 0.5)
+        addBeamQuad(f, from: at, to: at + dir * long * 0.5, width: size * 0.4 * k, color: color)
+        addBeamQuad(f, from: at + dir * long * 0.4, to: at + dir * long, width: size * 0.22 * k, color: color * 0.35)
     }
 }

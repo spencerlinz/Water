@@ -81,7 +81,8 @@ enum KillstreakFilm {
         file: "water_killstreak", map: .austinKillstreak, start: 0, end: m(musicEnd), cuts: cuts, scenes: KillstreakScenes.all,
         music: [(0, 0, joinAt), (joinAt, joinFrom, musicEnd - joinFrom)],
         booms: [(11.026, 0.6), (joinAt, 0.6), (m(148.896), 0.6), (m(169.051), 0.4), (m(183.616), 0.6), (m(188.261), 0.8), (m(200.591), 0.8), (m(202.461), 0.5), (m(210.516), 0.9)],
-        overlay: overlay, haze: 0.00013, cables: false, before: before)
+        rumbles: [(m(148.896), 2.9, 0.5), (m(151.861), 1.8, 0.4), (m(162.146), 3.2, 0.5), (m(188.261), 3.3, 0.6), (m(191.646), 3.6, 0.55)],
+        musicLevel: 0.74, sfxLevel: 2.7, driven: true, overlay: overlay, haze: 0.00013, cables: false, before: before)
 
     // MARK: over the picture
 

@@ -316,6 +316,11 @@ struct TrailerProgram {
     var music: [(at: Double, from: Double, length: Double)]
     /// Deep hits under the titles and the end card: when, and how hard.
     var booms: [(Double, Float)]
+    /// Buildings heard coming down: when, for how long, and how loud.
+    var rumbles: [(at: Double, length: Double, level: Float)] = []
+    /// How loud the music and the game's sounds are in the mix; `driven`, the game's are pushed up until their loudest
+    /// are rounded off, so the quiet ones are heard over the music.
+    var musicLevel = TrailerEdit.musicLevel, sfxLevel = TrailerEdit.sfxLevel, driven = false
     /// Drawn over every picture: the frame's cut, and where in it.
     var overlay: ((UIBatch, TrailerStage, TrailerScene, TrailerCut, ShotTime) -> Void)?
     /// How thick the haze is, if not the map's own; and whether the ziplines' cables are in the picture.

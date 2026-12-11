@@ -41,8 +41,8 @@ enum TrailerSound {
             r[n - 1 - i] *= g
         }
         for i in 0..<n {
-            l[i] *= TrailerEdit.musicLevel
-            r[i] *= TrailerEdit.musicLevel
+            l[i] *= program.musicLevel
+            r[i] *= program.musicLevel
         }
         // The game's sounds.
         if let (gl, gr, gRate) = read(sfx) {
@@ -52,8 +52,9 @@ enum TrailerSound {
                 let j = Int(x)
                 guard j + 1 < gl.count else { break }
                 let f = Float(x - Double(j))
-                l[i] += (gl[j] + (gl[j + 1] - gl[j]) * f) * TrailerEdit.sfxLevel
-                r[i] += (gr[j] + (gr[j + 1] - gr[j]) * f) * TrailerEdit.sfxLevel
+                let sl = (gl[j] + (gl[j + 1] - gl[j]) * f) * program.sfxLevel, sr = (gr[j] + (gr[j + 1] - gr[j]) * f) * program.sfxLevel
+                l[i] += program.driven ? tanh(sl) : sl
+                r[i] += program.driven ? tanh(sr) : sr
             }
         } else {
             print("trailer: no game sound at \(sfx.path): music alone")
@@ -62,6 +63,9 @@ enum TrailerSound {
         for (t, level) in program.booms {
             let at = Int(((t - start) * rate).rounded())
             boom(into: &l, &r, at: at, level: level)
+        }
+        for (k, b) in program.rumbles.enumerated() {
+            rumble(into: &l, &r, at: Int(((b.at - start) * rate).rounded()), length: b.length, level: b.level, seed: 77 + UInt32(k) * 991)
         }
         // What the game has no sound for: a mech's feet, rockets leaving, thrusters, hits.
         if let text = try? String(contentsOf: cues, encoding: .utf8) {
@@ -149,6 +153,56 @@ enum TrailerSound {
             let v = (sub * 0.9 + thump + crack) * level
             l[j] += v
             r[j] += v
+        }
+    }
+
+    /// A building coming down: a deep roar that swells as it goes, floors landing on one another in it, and the rubble's
+    /// clatter over it, dying away at the end.
+    private static func rumble(into l: inout [Float], _ r: inout [Float], at: Int, length: Double, level: Float, seed: UInt32) {
+        var s = seed | 1
+        func noise() -> Float {
+            s ^= s << 13; s ^= s >> 17; s ^= s << 5
+            return Float(s) / Float(UInt32.max) * 2 - 1
+        }
+        // A one-pole low-pass at `hz`.
+        func k(_ hz: Double) -> Float { Float(1 - exp(-2 * .pi * hz / rate)) }
+        let deep = k(70), mid = k(420), low = k(150), bright = k(2600), body = k(700)
+        // Two of everything, one for each ear.
+        var a = [Float](repeating: 0, count: 2), b = a, c = a, d = a, e = a, f = a
+        var knock = a, grit: [Float] = [0, 0], phase = 0.0, thump: Float = 0, nextFloor = 0.12
+        let tail = 1.6
+        for i in 0..<Int((length + tail) * rate) {
+            let j = at + i
+            guard j >= 0, j < l.count else { continue }
+            let t = Double(i) / rate
+            let x = Float(t / length)
+            var env = Swift.min(1, Float(t / 0.35)) * (0.55 + 0.45 * Swift.min(1, x * 1.4))
+            if t > length { env *= pow(Float(1 - (t - length) / tail), 2) }
+            // A floor lands: a thump, faster and faster.
+            if t > nextFloor, t < length {
+                thump = 1
+                phase = 0
+                nextFloor = t + Double(0.34 - 0.2 * Swift.min(1, x)) * Double(0.75 + 0.5 * abs(noise()))
+            }
+            thump *= 1 - Float(1 / (0.11 * rate))
+            phase += 2 * .pi * Double(34 + 46 * thump) / rate
+            let floor = Float(sin(phase)) * thump * 0.55
+            for q in 0..<2 {
+                let n = noise()
+                a[q] += (n - a[q]) * deep
+                b[q] += (a[q] - b[q]) * low
+                c[q] += (n - c[q]) * mid
+                d[q] += (c[q] - d[q]) * low
+                // Rubble: short knocks, at random, rounded off.
+                if abs(noise()) > 0.9994 { knock[q] = 0.4 + 0.6 * abs(noise()) }
+                knock[q] *= 1 - Float(1 / (0.012 * rate))
+                let m = noise()
+                e[q] += (m - e[q]) * bright
+                f[q] += (e[q] - f[q]) * body
+                grit[q] = (e[q] - f[q]) * knock[q]
+                let v = (b[q] * 13 + (c[q] - d[q]) * 0.9 + grit[q] * 0.9 + floor) * env * level
+                if q == 0 { l[j] += v } else { r[j] += v }
+            }
         }
     }
 

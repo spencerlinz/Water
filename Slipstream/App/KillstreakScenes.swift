@@ -240,7 +240,7 @@ enum KillstreakScenes {
     }
     private static var smoke: [(float3, Float)] = []
 
-    static let city = TrailerScene(name: "city", setup: { _ in }, camera: { _, time in cityCam(time.u * 0.8) }, sound: 0.3, still: 0.4)
+    static let city = TrailerScene(name: "city", setup: { _ in }, camera: { _, time in cityCam(time.u * 0.8) }, sound: 0.5, ambience: { _, _ in (0.3, nil) }, still: 0.4)
 
     /// The same, the glass tower on the shore coming down.
     static let cityFall = TrailerScene(name: "city_fall", setup: { st in
@@ -286,7 +286,7 @@ enum KillstreakScenes {
     /// Where the wipe has got to: all of it as it was, then across.
     static func wipeEdge(_ time: ShotTime) -> Float { 1 - ease((time.tau - time.length * 0.2) / (time.length * 0.5)) }
 
-    static let street = TrailerScene(name: "street", setup: { _ in }, camera: { st, time in streetCam(st, time.u) }, sound: 0.4, still: 0.4)
+    static let street = TrailerScene(name: "street", setup: { _ in }, camera: { st, time in streetCam(st, time.u) }, sound: 0.5, ambience: { _, _ in (0.2, nil) }, still: 0.4)
 
     /// The avenue half way through: one side of it down.
     static let streetRuin = TrailerScene(name: "street_ruin", setup: { st in
@@ -319,13 +319,13 @@ enum KillstreakScenes {
         let eye = st.at(-6, -8, up: 1.6)
         let a = mixf(0.15, 0.5, time.u)
         return cam(eye, eye + float3(sin(a) * 60, 78, -cos(a) * 75), 72, roll: mixf(-0.06, 0.04, time.u))
-    }, sound: 0.3)
+    }, sound: 0.5, ambience: { _, _ in (0.25, nil) })
 
     /// The highway on its columns.
     static let overpassWhole = TrailerScene(name: "overpass", setup: { _ in }, camera: { st, time in
         let eye = float3(648, 47, -196) + float3(-6, -1, 6) * time.u
         return cam(eye, float3(552, 25, -78), 50)
-    }, sound: 0.3)
+    }, sound: 0.5, ambience: { _, _ in (0.3, nil) })
 
     // MARK: they come down
 

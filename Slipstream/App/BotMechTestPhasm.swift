@@ -56,7 +56,8 @@ extension BotMechTest {
         // A tall building with open ground in front of it; the bot 22 m out from its wall, and a fight heard beyond it.
         // Tall enough for it to wait on the wall itself, watching the street (`phasmAmbush` stops climbing 22 m up): on
         // a lower one it goes over the top onto the roof, where the edge hides the street from it.
-        let site = PhasmTest.wallSite(game, near: [station.pos] + (game.royale?.stations.map(\.pos) ?? []), out: 22, clear: 40, tall: 25...40)
+        let site = PhasmTest.wallSite(game, near: [station.pos] + (game.royale?.stations.map(\.pos) ?? []), out: 22, clear: 40, tall: 30...60)
+            ?? PhasmTest.wallSite(game, near: [station.pos] + (game.royale?.stations.map(\.pos) ?? []), out: 22, clear: 40, tall: 25...40)
             ?? PhasmTest.wallSite(game, near: [station.pos] + (game.royale?.stations.map(\.pos) ?? []), out: 22, clear: 40, tall: 16...40)
         guard let s = site else {
             check("a tall building with open ground in front of it, for the bot's PHASM to climb", false, "")

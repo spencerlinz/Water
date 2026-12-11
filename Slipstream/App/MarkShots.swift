@@ -12,6 +12,7 @@ import simd
 ///  - `<kind>_lines.png`: each of its upgrades alone at Mk III, from in front and behind.
 ///  - `<kind>_run.png`: running at Mk IV, two strides of it from the side and behind, for plates through plates.
 ///  - `<kind>_big_3.png`, `_big_4.png`: Mk III and Mk IV large. `<kind>_dash.png`: at Mk IV, dashing or flying.
+///  - `<kind>_pilot.png`: what its pilot sees past it, as it comes and at Mk IV.
 /// With `MARK_SHOTS=quick` in the environment, only the first. Made quickly, with `SLIPSTREAM_ASSETS` pointing at a
 /// project's `Assets`, without a build.
 enum MarkShots {
@@ -70,13 +71,13 @@ enum MarkShots {
             }
         }
         /// The mech as it stands, from `turn` round from in front of it, `rise` up, in a picture this big.
-        func shoot(_ m: Mech, turn: Float, rise: Float = 0.12, width: Int, height: Int, close: Float = 1, label: String) -> [UInt8] {
+        func shoot(_ m: Mech, turn: Float, rise: Float = 0.12, width: Int, height: Int, close: Float = 1, pilot: Bool = false, label: String) -> [UInt8] {
             let h = m.spec.height * 1.12
             let yaw = m.yaw + turn
             let d = viewForward(yaw: yaw, pitch: 0)
             let target = m.shownPos + float3(0, h * 0.5, 0)
             let dist = h * 2.05 * close
-            presenter.directedCamera = DirectedCamera(eye: target + float3(d.x, rise, d.z) * dist, target: target, fov: 34)
+            presenter.directedCamera = pilot ? nil : DirectedCamera(eye: target + float3(d.x, rise, d.z) * dist, target: target, fov: 34)
             let keep = game.shake
             game.shake = 0
             presenter.buildFrame(frame, dt: 1e-4)
@@ -156,6 +157,17 @@ enum MarkShots {
                 let m = newMech(kind, .every(kind, at: mark), tide: tide)
                 step(0.6, still)
                 save([shoot(m, turn: 0.45, width: 1100, height: 1300, close: 0.95, label: "")], cols: 1, width: 1100, height: 1300, name: "\(name)_big_\(tide ? 4 : 3)")
+            }
+            do {
+                // What its pilot sees past it.
+                var tiles: [[UInt8]] = []
+                for (mark, tide) in [(0, false), (3, true)] {
+                    let m = newMech(kind, .every(kind, at: mark), tide: tide, yaw: .pi)
+                    step(0.6, turned)
+                    for _ in 0..<40 { presenter.buildFrame(frame, dt: dt) }
+                    tiles.append(shoot(m, turn: 0, width: 960, height: 540, pilot: true, label: "\(name): the pilot's view, \(tide ? "Mk IV" : "as it comes")"))
+                }
+                save(tiles, cols: 2, width: 960, height: 540, name: "\(name)_pilot")
             }
             do {
                 let m = newMech(kind, .every(kind, at: 3), tide: true)

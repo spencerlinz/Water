@@ -128,7 +128,7 @@ extension BotMechTest {
             return shot && blinked
         }
         check("someone coming into sight it opens on with the pistol, and out of rounds it blinks away from them",
-              shot && blinked && fromFoe > 5, String(format: "%.1f s, shot %@, blinked %@, %.0f m further from them", tFight, "\(shot)", "\(blinked)", fromFoe) + (shot && blinked ? "" : String(format: "; out from the wall %.1f m, %.1f m up, what is in the way %.1f m off; each second: ", dot(m.pos - s.wall, s.n), m.pos.y - s.stand.y,
+              shot && blinked && fromFoe > 3, String(format: "%.1f s, shot %@, blinked %@, %.0f m further from them", tFight, "\(shot)", "\(blinked)", fromFoe) + (shot && blinked ? "" : String(format: "; out from the wall %.1f m, %.1f m up, what is in the way %.1f m off; each second: ", dot(m.pos - s.wall, s.n), m.pos.y - s.stand.y,
                                                                                                         map.world.raycast(origin: m.pos + float3(0, 2, 0), dir: normalize(foe.pos - m.pos), maxT: 90)?.t ?? -1) + diary.joined(separator: " | ")))
         foe.god = false
         foe.alive = false

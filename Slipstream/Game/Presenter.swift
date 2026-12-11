@@ -1510,7 +1510,15 @@ final class Presenter {
     /// (`PresenterBarrels.swift`).
     var dentedBarrels: [Int: (model: Model, serial: Int, count: Int)] = [:]
     /// Mechs to picture, standing as bought (`mechShowcaseItems`).
-    var mechShowcases: [(id: String, kind: Mech.Kind, turn: Float)] = []
+    var mechShowcases: [MechShowcase] = []
+    /// A mech to picture: its picture's id, what kind it is and what it has been bought (nil: as it comes).
+    struct MechShowcase {
+        var id: String
+        var kind: Mech.Kind
+        var turn: Float
+        var loadout: Mech.Loadout?
+        var tide = false
+    }
     /// The anti-mech suit to picture, worn (`suitShowcase`).
     var suitShowcases: [(id: String, turn: Float)] = []
     /// While a soldier is posed for a picture: their feet stay on a level floor, not on the map's ground where they stand.
@@ -2366,7 +2374,7 @@ final class Presenter {
                                                                            baked: float4(0.04, 0.04, 0.04, 1))]))
         }
         for s in mechShowcases {
-            f.showcases.append(ShowcaseRequest(id: s.id, items: mechShowcaseItems(s.kind, turn: s.turn)))
+            f.showcases.append(ShowcaseRequest(id: s.id, items: mechShowcaseItems(s.kind, turn: s.turn, loadout: s.loadout, tide: s.tide)))
         }
         for s in suitShowcases {
             let worn = suitShowcase(turn: s.turn)

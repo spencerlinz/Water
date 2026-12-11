@@ -28,6 +28,9 @@ struct MechLook {
         var bracketHinge: float3
     }
     var sword: Sword?
+    /// What its upgrades' marks put on it, by the part they hang on, and what hangs on none (`MechMarkLooks.swift`).
+    var hung: [String: [Fitting]] = [:]
+    var loose: [String: Fitting] = [:]
 
     /// The parts each kind can't be drawn without.
     static func needed(_ kind: Mech.Kind) -> [String] {
@@ -75,6 +78,7 @@ struct MechLook {
         }
         guard needed(kind).allSatisfy({ parts[$0] != nil }) else { return nil }
         var look = MechLook(parts: parts)
+        (look.hung, look.loose) = fittings(models, kind)
         // The sword is the first mech's alone.
         guard kind == .standard else { return look }
         let swordFile = AssetPath.root.appendingPathComponent("models/mech_sword.json")
@@ -160,20 +164,20 @@ extension Presenter {
             addCleric(f, m, p, put: put, right: right, up: up)
             return
         }
-        if let look = mechLook, let pelvis = look.parts["pelvis"], let torso = look.parts["torso"], let thigh = look.parts["thigh"],
-           let shin = look.parts["shin"], let foot = look.parts["foot"], let gun = look.parts["arm_gun"], let pod = look.parts["arm_rockets"] {
-            put(pelvis.model, pelvis.matrix(p.pelvis))
-            put(torso.model, torso.matrix(p.torso))
+        if let look = mechLook, let gun = look.parts["arm_gun"] {
+            addPiece(look, m, "pelvis", p.pelvis, put)
+            addPiece(look, m, "torso", p.torso, put)
             for i in 0..<2 {
-                put(thigh.model, thigh.matrix(p.thigh[i]))
-                put(shin.model, shin.matrix(p.shin[i]))
-                put(foot.model, foot.matrix(p.foot[i]))
+                addPiece(look, m, "thigh", p.thigh[i], side: i, put)
+                addPiece(look, m, "shin", p.shin[i], side: i, put)
+                addPiece(look, m, "foot", p.foot[i], side: i, put)
             }
-            put(gun.model, gun.matrix(p.armR))
-            put(pod.model, pod.matrix(p.armL))
-            if let barrels = look.parts["barrels"], let mount = gun.points["barrels"] {
-                put(barrels.model, barrels.matrix(p.armR * float4x4(translation: mount * Mech.size) * float4x4(rotationZ: m.barrels)))
+            addPiece(look, m, "arm_gun", p.armR, put)
+            addPiece(look, m, "arm_rockets", p.armL, put)
+            if look.parts["barrels"] != nil, let mount = gun.points["barrels"] {
+                addPiece(look, m, "barrels", p.armR * float4x4(translation: mount * Mech.size) * float4x4(rotationZ: m.barrels), put)
             }
+            addMarksStandard(f, m, p, look, put: put, right: right, up: up)
         } else {
             // The parts not made yet: blocks the size of them.
             func block(_ frame: float4x4, _ centre: float3, _ size: float3) {
@@ -198,8 +202,12 @@ extension Presenter {
             let mount = mechLook?.sword?.mountOnArm ?? Mech.swordHinge
             let hinge = m.blade(p).hinge
             let length = Mech.swordLength
-            if let sword = mechLook?.sword {
-                put(sword.blade, hinge * float4x4(scale: float3(repeating: Mech.size)) * float4x4(translation: -sword.hinge))
+            if let look = mechLook, let sword = look.sword {
+                // (In place of it, or on it, what its marks put there: the hinge is their joint.)
+                if !(look.hung["sword"]?.contains { $0.replaces && $0.on(m, side: 1) } ?? false) {
+                    put(sword.blade, hinge * float4x4(scale: float3(repeating: Mech.size)) * float4x4(translation: -sword.hinge))
+                }
+                addPiece(look, m, "sword", hinge, side: 1, put)
                 if let bracket = sword.bracket {
                     put(bracket, p.armL * float4x4(translation: mount * Mech.size) * float4x4(scale: float3(repeating: Mech.size)) * float4x4(translation: -sword.bracketHinge))
                 }
@@ -233,11 +241,11 @@ extension Presenter {
         }
     }
 
-    /// A mech of this kind standing, as bought, by itself for a picture in the buy center: its parts fitted the way
-    /// `showcaseFit` fits one model, turned a little toward the camera.
-    func mechShowcaseItems(_ kind: Mech.Kind, turn: Float) -> [DrawItem] {
-        let (items, fit, _) = mechShowcaseScene(kind, turn: turn)
-        return items.map { item in
+    /// A mech of this kind standing, with what it has been bought, by itself for a picture in the buy center: its parts
+    /// fitted the way `showcaseFit` fits one model, turned a little toward the camera.
+    func mechShowcaseItems(_ kind: Mech.Kind, turn: Float, loadout: Mech.Loadout? = nil, tide: Bool = false) -> [DrawItem] {
+        let (_, fit, pose) = mechShowcaseScene(kind, turn: turn)
+        return mechShowcaseParts(kind, loadout ?? .every(kind, at: 0), tide: tide, pose).map { item in
             var v = item
             v.matrix = fit * item.matrix
             return v
@@ -260,18 +268,30 @@ extension Presenter {
         return part.matrix(frame).transformPoint(part.model.bounds.center)
     }
 
-    /// A mech of this kind standing as bought, its parts, and how they are fitted into a showcase's picture (kept, by
-    /// kind and turn: it is the same every time).
+    /// A mech's parts with what it has been bought, as it stands for its picture.
+    private func mechShowcaseParts(_ kind: Mech.Kind, _ loadout: Mech.Loadout, tide: Bool, _ pose: Mech.Pose?) -> [DrawItem] {
+        let m = Mech(id: -1, owner: -1, squad: -1, at: .zero, yaw: 0, kind: kind)
+        m.dropT = 0
+        m.features = loadout.features
+        m.marks = loadout.marks
+        m.tide = tide
+        let scratch = RenderFrame()
+        addMech(scratch, m, pose ?? m.pose { _ in 0 }, baked: float4(0.04, 0.04, 0.04, 1), right: float3(1, 0, 0), up: float3(0, 1, 0))
+        return scratch.items
+    }
+
+    /// A mech of this kind standing, its parts with all there is bought (the most room it takes: it is drawn the same
+    /// size whatever it has), and how they are fitted into a showcase's picture (kept, by kind and turn: it is the same
+    /// every time).
     private func mechShowcaseScene(_ kind: Mech.Kind, turn: Float) -> (items: [DrawItem], fit: float4x4, pose: Mech.Pose) {
         if let c = mechShowcaseCache[kind], c.turn == turn { return (c.items, c.fit, c.pose) }
         let m = Mech(id: -1, owner: -1, squad: -1, at: .zero, yaw: 0, kind: kind)
         m.dropT = 0
-        let scratch = RenderFrame()
         let pose = m.pose { _ in 0 }
-        addMech(scratch, m, pose, baked: float4(0.04, 0.04, 0.04, 1), right: float3(1, 0, 0), up: float3(0, 1, 0))
+        let items = mechShowcaseParts(kind, .every(kind, at: Mech.topMark), tide: true, pose)
         let r = float4x4(rotationX: 0.12) * float4x4(rotationY: turn)
         var low = float3(repeating: .greatestFiniteMagnitude), high = -low
-        for item in scratch.items {
+        for item in items {
             let b = item.model.bounds
             for x in [b.min.x, b.max.x] {
                 for y in [b.min.y, b.max.y] {
@@ -283,12 +303,12 @@ extension Presenter {
                 }
             }
         }
-        guard !scratch.items.isEmpty else { return ([], .identity, pose) }
+        guard !items.isEmpty else { return ([], .identity, pose) }
         let size = high - low
         let scale = Swift.min(0.9 / Swift.max(size.x, 0.001), 0.46 / Swift.max(size.y, 0.001))
         let fit = float4x4(scale: float3(repeating: scale)) * float4x4(translation: -(low + high) * 0.5) * r
-        mechShowcaseCache[kind] = (turn, scratch.items, fit, pose)
-        return (scratch.items, fit, pose)
+        mechShowcaseCache[kind] = (turn, items, fit, pose)
+        return (items, fit, pose)
     }
 
     /// The ANVIL (`MechAnvil.swift`): its parts as posed, each fist kicking back along its forearm as it fires; the
@@ -296,20 +316,19 @@ extension Presenter {
     /// its thrusters as it dashes.
     private func addAnvil(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, put: (Model, float4x4) -> Void, right: float3, up: float3) {
         let k = Mech.size
-        if let look = anvilLook, let pelvis = look.parts["pelvis"], let hull = look.parts["hull"], let thigh = look.parts["thigh"],
-           let shin = look.parts["shin"], let foot = look.parts["foot"], let arm = look.parts["upper_arm"], let fist = look.parts["fist"],
-           let pod = look.parts["pod"] {
-            put(pelvis.model, pelvis.matrix(p.pelvis))
-            put(hull.model, hull.matrix(p.torso))
+        if let look = anvilLook {
+            addPiece(look, m, "pelvis", p.pelvis, put)
+            addPiece(look, m, "hull", p.torso, put)
             for i in 0..<2 {
-                put(thigh.model, thigh.matrix(p.thigh[i]))
-                put(shin.model, shin.matrix(p.shin[i]))
-                put(foot.model, foot.matrix(p.foot[i]))
-                put(arm.model, arm.matrix(i == 0 ? p.armR : p.armL))
+                addPiece(look, m, "thigh", p.thigh[i], side: i, put)
+                addPiece(look, m, "shin", p.shin[i], side: i, put)
+                addPiece(look, m, "foot", p.foot[i], side: i, put)
+                addPiece(look, m, "upper_arm", i == 0 ? p.armR : p.armL, side: i, put)
                 let kick = m.fistKick[i] * m.fistKick[i]
-                put(fist.model, fist.matrix(p.fore[i] * float4x4(translation: float3(0, 0, 0.14 * kick * k))))
-                put(pod.model, pod.matrix(p.pod[i]))
+                addPiece(look, m, "fist", p.fore[i] * float4x4(translation: float3(0, 0, 0.14 * kick * k)), side: i, put)
+                addPiece(look, m, "pod", p.pod[i], side: i, put)
             }
+            addMarksAnvil(f, m, p, look, put: put, right: right, up: up)
         } else {
             // The parts not made yet: blocks the size of them.
             func block(_ frame: float4x4, _ centre: float3, _ size: float3) {
@@ -373,20 +392,19 @@ extension Presenter {
         // Through its own scope, its pilot sees past it.
         let hidden = hiddenMech == m.id
         if hidden {
-        } else if let look = sylvaraLook, let pelvis = look.parts["pelvis"], let torso = look.parts["torso"], let thigh = look.parts["thigh"],
-           let shin = look.parts["shin"], let foot = look.parts["foot"], let rifle = look.parts["arm_rifle"], let left = look.parts["arm_left"],
-           let wingR = look.parts["wing_r"], let wingL = look.parts["wing_l"] {
-            put(pelvis.model, pelvis.matrix(p.pelvis))
-            put(torso.model, torso.matrix(p.torso))
+        } else if let look = sylvaraLook {
+            addPiece(look, m, "pelvis", p.pelvis, put)
+            addPiece(look, m, "torso", p.torso, put)
             for i in 0..<2 {
-                put(thigh.model, thigh.matrix(p.thigh[i]))
-                put(shin.model, shin.matrix(p.shin[i]))
-                put(foot.model, foot.matrix(p.foot[i]))
+                addPiece(look, m, "thigh", p.thigh[i], side: i, put)
+                addPiece(look, m, "shin", p.shin[i], side: i, put)
+                addPiece(look, m, "foot", p.foot[i], side: i, put)
             }
-            put(rifle.model, rifle.matrix(p.armR))
-            put(left.model, left.matrix(p.armL))
-            put(wingR.model, wingR.matrix(p.wing[0]))
-            put(wingL.model, wingL.matrix(p.wing[1]))
+            addPiece(look, m, "arm_rifle", p.armR, put)
+            addPiece(look, m, "arm_left", p.armL, side: 1, put)
+            addPiece(look, m, "wing_r", p.wing[0], put)
+            addPiece(look, m, "wing_l", p.wing[1], side: 1, put)
+            addMarksSylvara(f, m, p, look, put: put, right: right, up: up)
         } else {
             // The parts not made yet: blocks the size of them.
             func block(_ frame: float4x4, _ centre: float3, _ size: float3) {

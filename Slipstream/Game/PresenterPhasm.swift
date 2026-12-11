@@ -22,31 +22,30 @@ extension Presenter {
             f.items.append(item)
         }
         if let ph = p.phasm, !ph.hidden {
-            if let look = phasmLook, let pelvis = look.parts["pelvis"], let torso = look.parts["torso"], let head = look.parts["head"],
-               let thigh = look.parts["thigh"], let shin = look.parts["shin"], let foot = look.parts["foot"],
-               let upper = look.parts["upper_arm"], let fore = look.parts["forearm"], let gunArm = look.parts["forearm_gun"],
-               let support = look.parts["forearm_support"] ?? look.parts["forearm"],
-               let pistol = look.parts["pistol"] {
-                put(pelvis.model, pelvis.matrix(p.pelvis))
-                put(torso.model, torso.matrix(p.torso))
-                put(head.model, head.matrix(ph.head))
+            if let look = phasmLook, let pistol = look.parts["pistol"] {
+                addPiece(look, m, "pelvis", p.pelvis, put)
+                addPiece(look, m, "torso", p.torso, put)
+                addPiece(look, m, "head", ph.head, put)
                 for i in 0..<2 {
-                    put(thigh.model, thigh.matrix(p.thigh[i]))
-                    put(shin.model, shin.matrix(p.shin[i]))
-                    put(foot.model, foot.matrix(p.foot[i]))
+                    addPiece(look, m, "thigh", p.thigh[i], side: i, put)
+                    addPiece(look, m, "shin", p.shin[i], side: i, put)
+                    addPiece(look, m, "foot", p.foot[i], side: i, put)
                 }
+                // Its arms: the upper right and left, then the lower left and right.
                 for i in 0..<4 {
-                    put(upper.model, upper.matrix(ph.upper[i]))
+                    let side = i == 0 || i == 3 ? 0 : 1
+                    addPiece(look, m, "upper_arm", ph.upper[i], side: side, put)
                     // The gun hand; the lower left cupped under it (and throwing); the upper two's claws.
-                    let part = i == 3 ? gunArm : i == 2 ? support : fore
-                    put(part.model, part.matrix(ph.fore[i]))
+                    let part = i == 3 ? "forearm_gun" : i == 2 && look.parts["forearm_support"] != nil ? "forearm_support" : "forearm"
+                    addPiece(look, m, part, ph.fore[i], side: side, put)
                 }
-                put(pistol.model, pistol.matrix(ph.gun))
-                if let cylinder = look.parts["cylinder"], let at = pistol.points["cylinder"] {
+                addPiece(look, m, "pistol", ph.gun, put)
+                if look.parts["cylinder"] != nil, let at = pistol.points["cylinder"] {
                     // A sixth of a turn a shot, quickly, as the hammer comes back.
                     let turn = st.turn - Swift.min(st.kick, 1)
-                    put(cylinder.model, cylinder.matrix(ph.gun * float4x4(translation: at * k) * float4x4(rotationZ: turn * .pi / 3)))
+                    addPiece(look, m, "cylinder", ph.gun * float4x4(translation: at * k) * float4x4(rotationZ: turn * .pi / 3), put)
                 }
+                addMarksPhasm(f, m, p, look, put: put, right: right, up: up)
             } else {
                 // The parts not made yet: blocks the size of them.
                 func block(_ frame: float4x4, _ centre: float3, _ size: float3) {

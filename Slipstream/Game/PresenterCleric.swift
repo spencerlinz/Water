@@ -33,29 +33,29 @@ extension Presenter {
             let inShield = p.shield * float4x4(translation: c * k)
             return Mech.blend(inShield, Mech.shardOut(i, centre: m.shownPos, time: f.time), out) * float4x4(translation: -c * k)
         }
-        if let look = clericLook, let pelvis = look.parts["pelvis"], let torso = look.parts["torso"], let thigh = look.parts["thigh"],
-           let shin = look.parts["shin"], let foot = look.parts["foot"], let upperR = look.parts["upper_arm_r"],
-           let upperL = look.parts["upper_arm_l"], let foreR = look.parts["forearm_r"], let foreL = look.parts["forearm_l"],
-           let spear = look.parts["spear"], let tabard = look.parts["tabard"], let cape = look.parts["cape"] {
-            put(pelvis.model, pelvis.matrix(p.pelvis))
-            put(torso.model, torso.matrix(p.torso))
+        if let look = clericLook {
+            addPiece(look, m, "pelvis", p.pelvis, put)
+            addPiece(look, m, "torso", p.torso, put)
             for i in 0..<2 {
-                put(thigh.model, thigh.matrix(p.thigh[i]))
-                put(shin.model, shin.matrix(p.shin[i]))
-                put(foot.model, foot.matrix(p.foot[i]))
+                addPiece(look, m, "thigh", p.thigh[i], side: i, put)
+                addPiece(look, m, "shin", p.shin[i], side: i, put)
+                addPiece(look, m, "foot", p.foot[i], side: i, put)
             }
-            put(upperR.model, upperR.matrix(p.armR))
-            put(upperL.model, upperL.matrix(p.armL))
-            put(foreR.model, foreR.matrix(p.fore[0]))
-            put(foreL.model, foreL.matrix(p.fore[1]))
-            put(tabard.model, tabard.matrix(p.tabard))
-            put(cape.model, cape.matrix(p.cape))
-            put(spear.model, spear.matrix(spearFrame))
+            addPiece(look, m, "upper_arm_r", p.armR, put)
+            addPiece(look, m, "upper_arm_l", p.armL, side: 1, put)
+            addPiece(look, m, "forearm_r", p.fore[0], put)
+            addPiece(look, m, "forearm_l", p.fore[1], side: 1, put)
+            addPiece(look, m, "tabard", p.tabard, put)
+            addPiece(look, m, "cape", p.cape, put)
+            addPiece(look, m, "spear", spearFrame, put)
             for i in 0..<Mech.shards {
-                guard let shard = look.parts[String(format: "shard%02d", i)] else { continue }
-                put(shard.model, shard.matrix(shardFrame(i, centre: shard.points["centre"] ?? .zero)))
-                if enemy && out > 0 { f.items[f.items.count - 1].redGlow = out }
+                let name = String(format: "shard%02d", i)
+                guard let shard = look.parts[name] else { continue }
+                let first = f.items.count
+                addPiece(look, m, name, shardFrame(i, centre: shard.points["centre"] ?? .zero), put)
+                if enemy && out > 0 { for j in first..<f.items.count { f.items[j].redGlow = out } }
             }
+            addMarksCleric(f, m, p, look, put: put, right: right, up: up)
         } else {
             // The parts not made yet: blocks the size of them.
             func block(_ frame: float4x4, _ centre: float3, _ size: float3) {

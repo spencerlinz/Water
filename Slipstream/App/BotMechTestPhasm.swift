@@ -95,7 +95,15 @@ extension BotMechTest {
             return
         }
         foe.brain = nil
-        put(foe, s.wall + s.n * 32)
+        // (Where it can see them from up there: no ledge or tree between.)
+        let along = float3(-s.n.z, 0, s.n.x)
+        let spots = [Float(32), 28, 36, 24, 42, 50, 60].flatMap { d in [Float(0), 6, -6, 12, -12, 20, -20, 30, -30].map { s.wall + s.n * d + along * $0 } }
+        put(foe, spots.first { q in
+            let g = map.world.groundHeight(at: q + float3(0, 2, 0), radius: 0.2)
+            let chest = float3(q.x, g + 1.2, q.z)
+            return abs(g - s.stand.y) < 2 && map.world.lineOfSight(m.pos + float3(0, 2, 0), chest) && map.world.lineOfSight(bot.eye, chest)
+                && map.world.foliage.cover(bot.eye, chest) < 0.05
+        } ?? spots[0])
         foe.kit = RoyaleKit()
         foe.health = 100
         // Kept standing, to see it through: its pistol kills with a shot.
@@ -103,7 +111,14 @@ extension BotMechTest {
         let rounds = m.phasm.ammo
         var shot = false, blinked = false
         var fromFoe: Float = length(m.pos - foe.pos)
+        var diary: [String] = []
+        var frame = 0
         let tFight = step(14) {
+            if frame % 60 == 0 {
+                diary.append(String(format: "%@ los %d clear %d tgt %d at %.0fm cloak %.1f", "\(brain.mechMind.phasm.mode)", brain.hasLOS ? 1 : 0,
+                                    map.world.lineOfSight(m.pos + float3(0, 2, 0), foe.pos + float3(0, 1.2, 0)) ? 1 : 0, brain.target?.id ?? -1, length(m.pos - foe.pos), m.phasm.cloak))
+            }
+            frame += 1
             if m.phasm.ammo < rounds { shot = true }
             if m.phasm.blinkT > 0 {
                 blinked = true
@@ -112,7 +127,8 @@ extension BotMechTest {
             return shot && blinked
         }
         check("someone coming into sight it opens on with the pistol, and out of rounds it blinks away from them",
-              shot && blinked && fromFoe > 5, String(format: "%.1f s, shot %@, blinked %@, %.0f m further from them", tFight, "\(shot)", "\(blinked)", fromFoe))
+              shot && blinked && fromFoe > 5, String(format: "%.1f s, shot %@, blinked %@, %.0f m further from them", tFight, "\(shot)", "\(blinked)", fromFoe) + (shot && blinked ? "" : String(format: "; out from the wall %.1f m, %.1f m up, what is in the way %.1f m off; each second: ", dot(m.pos - s.wall, s.n), m.pos.y - s.stand.y,
+                                                                                                        map.world.raycast(origin: m.pos + float3(0, 2, 0), dir: normalize(foe.pos - m.pos), maxT: 90)?.t ?? -1) + diary.joined(separator: " | ")))
         foe.god = false
         foe.alive = false
 

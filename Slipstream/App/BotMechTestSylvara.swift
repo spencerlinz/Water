@@ -111,6 +111,7 @@ extension BotMechTest {
         // and whether the laser was on a wall.
         var lastAim = float3.zero, lastLaser = float3.zero, lastWall = false
         var shots: [String] = []
+        var offs: [String] = []
         func local(_ o: float3) -> float3 { float3(dot(o, toward), dot(o, across), o.y) }
         let tDown = step(25) {
             if m.chargeT <= 0 && wasCharging {
@@ -134,7 +135,13 @@ extension BotMechTest {
                 lastWall = tr.wall != nil
                 charging += 1
             }
-            let on = m.laserEnd.map { length($0 - foe.pos) < Mech.sniperBlast } ?? false
+            // (On them: its blast there would take them in. Three quarters of a metre off is the luck of its aim as the charge
+            // began, not letting go of them.)
+            let on = m.laserEnd.map { length($0 - foe.pos) < Mech.sniperBlast + 0.75 } ?? false
+            if m.chargeT > 0, !on, let e = m.laserEnd, offs.count < 12, lastLasered % 1 == 0, lastFrames % 8 == 0 {
+                let o = local(e - foe.pos), a = local(game.mechAim(m) - foe.pos)
+                offs.append(String(format: "%.1fs laser (%.1f %.1f %.1f) aim (%.1f %.1f %.1f)", m.chargeT, o.x, o.y, o.z, a.x, a.y, a.z))
+            }
             if on { lasered += 1; lastLasered += 1 }
             if m.chargeT > 0 {
                 lastFrames += 1
@@ -155,7 +162,7 @@ extension BotMechTest {
               String(format: "%.1f s, %d charges, the laser on them %.1f s of the last (on from %.1f s, held %.0f%% from there), %.1f s of %.1f in all (them out of its sight %.1f s); health %.0f; at each shot, from their feet (beyond, aside, up): %@",
                      tDown, charges, Float(lastLasered) * dt, Float((firstOn ?? 0)) * dt, held > 0 ? Float(heldOn) / Float(held) * 100 : 0,
                      Float(lasered) * dt, Float(charging) * dt, Float(blind) * dt, foe.health,
-                     shots.joined(separator: ", ")))
+                     shots.joined(separator: ", ")) + (offs.isEmpty ? "" : "; off them: " + offs.joined(separator: " | ")))
         foe.alive = false
 
         bot.brain = nil

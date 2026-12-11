@@ -22,6 +22,8 @@ struct BuyCenterState {
     var picturesDrawn = false
     /// The supplies' pictures drawn since it opened, by id.
     var drawn = Set<String>()
+    /// What each mech's picture was last drawn with, by its id (`BuyCenter.mechShowcases`).
+    var mechDrawn: [String: String] = [:]
     /// The supply last pointed at, by code: what the detail panel shows.
     var detail: Int?
     /// A refusal to show for a moment: why something couldn't be had.
@@ -215,6 +217,7 @@ final class BuyCenter {
             state.open = open
             state.picturesDrawn = false
             state.drawn.removeAll()
+            state.mechDrawn.removeAll()
             state.hover = nil
             state.noticeAge = 9
             if open {
@@ -278,16 +281,34 @@ final class BuyCenter {
     /// How the mechs on sale are turned in their pictures.
     static let mechTurn: Float = .pi + 0.55
 
-    /// The mechs on sale, pictured from their own parts (`Presenter.mechShowcases`): those not drawn yet.
-    func mechShowcases() -> [(id: String, kind: Mech.Kind, turn: Float)] {
+    /// The mechs on sale, pictured from their own parts (`Presenter.mechShowcases`): those not drawn yet. The player's
+    /// own, large in its panel, with what it has been bought on it, and the upgrade pointed at as its next mark would
+    /// be: drawn again as that changes.
+    func mechShowcases() -> [Presenter.MechShowcase] {
         guard state.open, state.tab == .supplies else { return [] }
-        var out: [(id: String, kind: Mech.Kind, turn: Float)] = []
+        var out: [Presenter.MechShowcase] = []
+        func want(_ id: String, _ kind: Mech.Kind, _ loadout: Mech.Loadout?, tide: Bool) {
+            let drawn = "\(id) \(kind.rawValue) \(loadout?.features.rawValue ?? 0) \(loadout?.marks.raw ?? 0) \(tide)"
+            guard state.mechDrawn[id] != drawn else { return }
+            state.mechDrawn[id] = drawn
+            out.append(Presenter.MechShowcase(id: id, kind: kind, turn: BuyCenter.mechTurn, loadout: loadout, tide: tide))
+        }
+        let own = game.shopMech(game.player)
         for row in buyRows() {
             guard case let .mech(kind)? = picture(for: row) else { continue }
-            let id = "buy mech \(kind.rawValue)"
-            guard !state.drawn.contains(id) else { continue }
-            state.drawn.insert(id)
-            out.append((id, kind, BuyCenter.mechTurn))
+            // Its tile: theirs as they have it, or in Mech Killstreak as that kind would come for them.
+            if let own, own.kind == kind {
+                want("buy mech \(kind.rawValue)", kind, Mech.Loadout(features: own.features, marks: own.marks), tide: own.tide)
+            } else {
+                var l = Mech.Loadout(features: Mech.startingFeatures(kind))
+                if let b = game.royale?.killstreak?.bought[game.player.id]?[kind] { l = Mech.Loadout(features: l.features.union(b.features), marks: b.marks) }
+                want("buy mech \(kind.rawValue)", kind, l, tide: own?.tide ?? false && game.killstreakGarage(game.player) != nil)
+            }
+        }
+        if let own {
+            var l = Mech.Loadout(features: own.features, marks: own.marks)
+            if let f = mechHot, game.nextMark(own, f) != nil { l.fitNext(f) }
+            want("buy mech own", own.kind, l, tide: own.tide)
         }
         return out
     }
@@ -621,7 +642,7 @@ final class BuyCenter {
         let iw = areaH * 3.05, ih = iw * 0.5
         let ix = x + w * 0.5 - iw * 0.5, iy = y + 10 + areaH * 0.5 - ih * 0.5
         ui.gradient(x + 1, y + 3, w - 2, areaH + 20, top: float4(1, 1, 1, 0.07), bottom: float4(1, 1, 1, 0))
-        ui.image(renderer.showcaseTexture("buy mech \(m.kind.rawValue)"), ix, iy, iw, ih)
+        ui.image(renderer.showcaseTexture("buy mech own"), ix, iy, iw, ih)
 
         // Which upgrade is pointed at, on the mech or in the list, and which was clicked.
         var hot: Mech.Features?

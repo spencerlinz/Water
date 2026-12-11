@@ -159,15 +159,20 @@ extension TrailerStage {
         commands[cast(i).id] = c
     }
     /// The nearest place along the street to `z` for a mech to be filmed, from `reach` metres off at this bearing (0
-    /// north, turning east): in the sun from its knees to its head, no car under it, no tree or street light in the way.
-    func stand(near z: Float, bearing: Float, reach: Float, x xs: [Float] = [0, -4, 4], within: Float = 120, sunny: Bool = true, room: Float = 10) -> float3 {
+    /// north, turning east), and from as much as `swing` either side of it: in the sun from its knees to its head, no car
+    /// under it, no tree or street light in the way.
+    func stand(near z: Float, bearing: Float, swing: Float = 0, reach: Float, x xs: [Float] = [0, -4, 4, -8, 8], within: Float = 120, sunny: Bool = true,
+               room: Float = 10) -> float3 {
         let sun = normalize(map.environment.sunDirection)
         let trees = (map.city?.trees ?? []).filter { abs($0.position.x) < 90 && abs($0.position.z - z) < within + 60 }
         let down = world.damage.current.down
         let lights = structure.lights.all.filter { abs($0.foot.x) < 90 && abs($0.foot.z - z) < within + 60 && !down.contains($0.part) }
         let cars = (map.city?.cars.cars ?? []).filter { world.damage.current.wrecks[$0.prop] == nil }.map(\.bounds.center)
-        let way = float2(sin(bearing), -cos(bearing))
         func clear(_ x: Float, _ z: Float, _ sunny: Bool) -> Bool {
+            for b in swing > 0 ? [bearing - swing, bearing, bearing + swing] : [bearing] where !seen(x, z, float2(sin(b), -cos(b))) { return false }
+            return !sunny || ([3, 8, 13] as [Float]).allSatisfy { world.raycast(origin: at(x, z, up: $0), dir: sun, maxT: 420) == nil }
+        }
+        func seen(_ x: Float, _ z: Float, _ way: float2) -> Bool {
             let p = float2(x, z)
             func off(_ q: float3) -> Float {
                 let d = float2(q.x, q.z) - p
@@ -181,7 +186,7 @@ extension TrailerStage {
                 let to = at(x, z, up: h) - eye
                 if let hit = world.raycast(origin: eye, dir: normalize(to), maxT: length(to)), hit.t < length(to) - 1 { return false }
             }
-            return !sunny || ([3, 8, 13] as [Float]).allSatisfy { world.raycast(origin: at(x, z, up: $0), dir: sun, maxT: 420) == nil }
+            return true
         }
         for lit in sunny ? [true, false] : [false] {
             for d in stride(from: Float(0), through: within, by: 2) {
@@ -388,7 +393,7 @@ enum KillstreakScenes {
         TrailerScene(name: name, setup: { st in
             let m = st.fighter("m", 0, kind, p.x, p.z, yaw: st.yaw(seenFrom: sunSide, round: round), mark: 1)
             if sunny {
-                m.pos = st.stand(near: p.z, bearing: sunSide, reach: 32)
+                m.pos = st.stand(near: p.z, bearing: sunSide, swing: 0.16, reach: 36)
                 m.pos.y = st.game.mechGround(m.pos + up * 14)
             }
             st.marks["from"] = m.pos
@@ -429,8 +434,8 @@ enum KillstreakScenes {
             st.marks["eye"] = eye
             return cam(eye, m.pos + up * 5.5, 56, roll: 0.07)
         }),
-        rosterScene(.cleric, "who_gabriel", round: -0.35, preroll: 1.0, act: { st, t, m in
-            st.face(0, st.yaw(seenFrom: sunSide, round: -0.35), 0.04) { $0.katanaGuard = t < 0.8; $0.fire = t > 1.0 && t < 1.05 }
+        rosterScene(.cleric, "who_gabriel", round: 0.2, preroll: 1.0, act: { st, t, m in
+            st.face(0, st.yaw(seenFrom: sunSide, round: 0.2), 0.04) { $0.katanaGuard = t < 0.8; $0.fire = t > 1.0 && t < 1.05 }
             if st.once("throw", t, at: 1.05) { st.kick(0.5) }
         }, camera: { _, time, m in
             let a = sunSide + mixf(0.12, -0.12, ease(time.u))
@@ -438,12 +443,12 @@ enum KillstreakScenes {
         }),
         rosterScene(.phasm, "who_phasm", round: -0.3, preroll: 0.6, still: 0.7, at: (-3, 100), act: { st, t, m in
             // Out of nothing.
-            m.phasm.cloak = t < 0.1 ? 1 : Swift.max(0, 1 - (t - 0.1) / 0.3)
+            m.phasm.cloak = t < 0.35 ? 1 : Swift.max(0, 1 - (t - 0.35) / 0.45)
             m.phasm.cloakWait = 10
-            st.face(0, st.yaw(seenFrom: sunSide, round: -0.3), 0.03) { $0.fire = t > 0.95 && t < 1.0 }
+            st.face(0, st.yaw(seenFrom: sunSide, round: -0.3), 0.03) { $0.fire = t > 1.25 && t < 1.3 }
         }, camera: { st, time, m in
             let a = sunSide + mixf(0.1, -0.1, time.u)
-            return cam(m.pos + float3(sin(a), 0, -cos(a)) * 29 + up * 2.0, m.shownPos + up * 7, 48)
+            return cam(m.pos + float3(sin(a), 0, -cos(a)) * 23 + up * 2.0, m.shownPos + up * 7.2, 46)
         }),
     ]
 
@@ -660,7 +665,7 @@ enum KillstreakScenes {
     private static func upgrade(_ kind: Mech.Kind, _ name: String, round: Float) -> TrailerScene {
         func mark(_ tau: Float, _ length: Float) -> Int { Swift.min(3, Int(tau / length * 4)) }
         return TrailerScene(name: name, setup: { st in
-            let p = st.stand(near: -10, bearing: sunSide, reach: 34)
+            let p = st.stand(near: -10, bearing: sunSide, swing: 0.2, reach: kind == .cleric ? 42 : 34)
             let m = st.fighter("m", 0, kind, p.x, p.z, yaw: st.yaw(seenFrom: sunSide, round: round), mark: 0)
             m.health = m.maxHealth
             st.values["mk"] = 0
@@ -702,7 +707,7 @@ enum KillstreakScenes {
         }, preroll: 0.4, still: 0.95)
     }
     static let upgrades: [TrailerScene] = [upgrade(.standard, "mk_mech", round: 0.7), upgrade(.anvil, "mk_anvil", round: -0.6), upgrade(.sylvara, "mk_sylvara", round: 2.3),
-                                           upgrade(.cleric, "mk_gabriel", round: -0.6), upgrade(.phasm, "mk_phasm", round: -2.2)]
+                                           upgrade(.cleric, "mk_gabriel", round: 0.5), upgrade(.phasm, "mk_phasm", round: -2.2)]
 
     private static func dome(_ st: TrailerStage) {
         let m = st.fighter("a", 0, .cleric, 0, 10, yaw: 0, mark: 3)

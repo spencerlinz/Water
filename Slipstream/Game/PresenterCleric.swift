@@ -90,8 +90,11 @@ extension Presenter {
             let lead = m.spear.phase == .out ? fl.at + along * (Mech.spearTip * k) : fl.at - along * (Mech.spearButt * k)
             let travel = m.spear.phase == .out ? along : -along
             let flicker = 0.85 + 0.15 * sin(f.time * 60)
-            addBeamQuad(f, from: lead - travel * 22, to: lead, width: 0.35, color: float4(0.6, 1.4, 4, 0) * flicker)
-            addBeamQuad(f, from: lead - travel * 9, to: lead, width: 0.12, color: float4(3, 5, 9, 0) * flicker)
+            // Wider and longer with each of its marks; on the tide, the sea's blue.
+            let more = Float(Swift.max(m.mark(.cannon), 1) - 1)
+            let trail = m.mark(.cannon) == Mech.tideMark ? float4(0.15, 1.7, 3.6, 0) : float4(0.6, 1.4, 4, 0)
+            addBeamQuad(f, from: lead - travel * (22 + 7 * more), to: lead, width: 0.35 * (1 + 0.45 * more), color: trail * flicker)
+            addBeamQuad(f, from: lead - travel * (9 + 3 * more), to: lead, width: 0.12 * (1 + 0.3 * more), color: float4(3, 5, 9, 0) * flicker)
             let gem = fl.at + along * (Mech.spearGem * k)
             addFlash(to: &f.particles, at: gem, size: 1.6, right: right, up: up, color: float4(1, 2.2, 6, 0) * flicker)
             f.lights.append(DynamicLight(position: gem, radius: 20, color: float3(2, 4.5, 11)))
@@ -118,7 +121,10 @@ extension Presenter {
         let worn = (0.45 + 0.55 * hp) * (hp < 0.25 ? 0.55 + 0.45 * abs(sin(f.time * 23)) : 1)
         let fade = out * (m.bubbleT > 0 ? Swift.min(1, m.bubbleT / 0.6) : 0.6) * worn
         let shimmer = 0.85 + 0.15 * sin(f.time * 3)
-        let line = hue(float4(0.25, 0.65, 1.6, 0)) * fade * shimmer
+        let mark = m.mark(.bubble)
+        // Brighter with each of its marks; on the tide, the sea's blue.
+        let base = mark == Mech.tideMark ? float4(0.1, 0.85, 1.7, 0) : float4(0.25, 0.65, 1.6, 0) * (1 + 0.2 * Float(Swift.max(mark, 1) - 1))
+        let line = hue(base) * fade * shimmer
         func at(_ around: Float, _ rise: Float) -> float3 { c + float3(cos(around) * cos(rise), sin(rise), sin(around) * cos(rise)) * R }
         let spin = f.time * 0.22
         // Rings round it, low to high.
@@ -139,6 +145,7 @@ extension Presenter {
                 prev = q
             }
         }
+        addBubbleMarks(f, mark: mark, centre: c, radius: R, line: line)
         // Motes drifting over its face.
         for j in 0..<40 {
             let h = Float(j) * 12.9898

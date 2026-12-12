@@ -97,11 +97,11 @@ enum WeatherShots {
         settings.weatherPick = .weather(.storm)
         let saved = try? JSONEncoder().encode(settings)
         let loaded = saved.flatMap { try? JSONDecoder().decode(MatchSettings.self, from: $0) }
-        check("the host's pick is saved", loaded?.weatherPick == .weather(.storm))
+        check("the host's pick is not saved: the next session starts random", loaded != nil && loaded?.weatherPick == .random)
         if let data = saved, var json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            json.removeValue(forKey: "weather")
+            json["weather"] = Int(WeatherPick.weather(.rain).code)
             let old = (try? JSONSerialization.data(withJSONObject: json)).flatMap { try? JSONDecoder().decode(MatchSettings.self, from: $0) }
-            check("settings saved before the weather was leave it to chance", old?.weatherPick == .random)
+            check("a pick saved by an earlier build is forgotten too", old?.weatherPick == .random)
         }
         var lobby = LobbyPacket()
         lobby.hostName = "Host"

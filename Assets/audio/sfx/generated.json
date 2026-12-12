@@ -1,0 +1,112 @@
+{
+  "gun.autoShotgun.close": {
+    "by": "Claude",
+    "files": [
+      "gun.autoShotgun.close.0.caf",
+      "gun.autoShotgun.close.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single semi-automatic combat shotgun 12 gauge blast, punchy, someone else's gunshot twenty meters away outdoors, realistic firearm, video game sound effect",
+    "sound": "gun.autoShotgun"
+  },
+  "gun.autoShotgun.own": {
+    "by": "Claude",
+    "files": [
+      "gun.autoShotgun.own.0.caf",
+      "gun.autoShotgun.own.1.caf",
+      "gun.autoShotgun.own.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single semi-automatic combat shotgun 12 gauge blast, punchy, your own gunshot, realistic firearm, video game sound effect",
+    "sound": "gun.autoShotgun.own"
+  },
+  "gun.pistolShotgun.close": {
+    "by": "Claude",
+    "files": [
+      "gun.pistolShotgun.close.0.caf",
+      "gun.pistolShotgun.close.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single sawed-off double barrel 12 gauge shotgun pistol blast, someone else's gunshot twenty meters away outdoors, realistic firearm, video game sound effect",
+    "sound": "gun.pistolShotgun"
+  },
+  "gun.pistolShotgun.own": {
+    "by": "Claude",
+    "files": [
+      "gun.pistolShotgun.own.0.caf",
+      "gun.pistolShotgun.own.1.caf",
+      "gun.pistolShotgun.own.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single sawed-off double barrel 12 gauge shotgun pistol blast, loud and wide, your own gunshot, realistic firearm, video game sound effect",
+    "sound": "gun.pistolShotgun.own"
+  },
+  "gun.pumpShotgun.close": {
+    "by": "Claude",
+    "files": [
+      "gun.pumpShotgun.close.0.caf",
+      "gun.pumpShotgun.close.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single pump action 12 gauge shotgun blast, deep heavy boom, someone else's gunshot twenty meters away outdoors, realistic firearm, video game sound effect",
+    "sound": "gun.pumpShotgun"
+  },
+  "gun.pumpShotgun.own": {
+    "by": "Claude",
+    "files": [
+      "gun.pumpShotgun.own.0.caf",
+      "gun.pumpShotgun.own.1.caf",
+      "gun.pumpShotgun.own.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single pump action 12 gauge shotgun blast, deep heavy boom, your own gunshot, realistic firearm, video game sound effect",
+    "sound": "gun.pumpShotgun.own"
+  },
+  "lightClick": {
+    "by": "Claude",
+    "files": [
+      "lightClick.0.caf",
+      "lightClick.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single click of a weapon flashlight tail switch, tiny plastic click, video game sound effect",
+    "sound": "lightClick"
+  },
+  "pump": {
+    "by": "Claude",
+    "files": [
+      "pump.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "pump action shotgun racked once, forend slid back and forward, metallic clack-clack, gun handling, video game sound effect",
+    "sound": "pump"
+  },
+  "shellIn": {
+    "by": "Claude",
+    "files": [
+      "shellIn.0.caf",
+      "shellIn.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single shotgun shell pushed into the loading port, short metallic click, gun handling, video game sound effect",
+    "sound": "shellIn"
+  }
+}

@@ -2049,6 +2049,8 @@ enum Headless {
                 frame.eye = eye
                 frame.vmFovY = fov
                 if let mate = game.soldiers.first(where: { $0 !== p }) {
+                    // Your own light off, not shining in their face.
+                    p.mods[slot].lightOn = false
                     mate.alive = true
                     mate.brain = nil
                     mate.equip(kind, mag: def.magazine, reserve: 0, mods: all)

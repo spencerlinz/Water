@@ -93,19 +93,33 @@ extension BotMechTest {
             }
         }
         var foeAt: float3?, inSight: float3?
-        for d in [90, 80, 100, 70, 110] as [Float] where foeAt == nil {
-            for k in 0..<48 {
-                let ang = Float(k) / 48 * 2 * .pi
-                let q = ground(gunner.pos + float3(cos(ang), 0, sin(ang)) * d)
-                guard abs(q.y - gunner.pos.y) < 3, map.world.waterLevel(q.x, q.z) == nil else { continue }
-                let from = gunner.pos + float3(0, eyeUp, 0)
-                if [q + float3(0, eyeUp, 0), q + float3(0, 1.0, 0)].allSatisfy({ map.world.lineOfSight(from, $0) }) {
-                    if inSight == nil { inSight = q }
-                    if piecesBetween(gunner.pos, q).isEmpty {
-                        foeAt = q
-                        break
+        func search(from here: float3) {
+            for d in [90, 80, 100, 70, 110] as [Float] where foeAt == nil {
+                for k in 0..<48 {
+                    let ang = Float(k) / 48 * 2 * .pi
+                    let q = ground(here + float3(cos(ang), 0, sin(ang)) * d)
+                    guard abs(q.y - here.y) < 3, map.world.waterLevel(q.x, q.z) == nil else { continue }
+                    let from = here + float3(0, eyeUp, 0)
+                    if [q + float3(0, eyeUp, 0), q + float3(0, 1.0, 0)].allSatisfy({ map.world.lineOfSight(from, $0) }) {
+                        if inSight == nil { inSight = q }
+                        if piecesBetween(here, q).isEmpty {
+                            foeAt = q
+                            break
+                        }
                     }
                 }
+            }
+        }
+        search(from: gunner.pos)
+        // None in the open from where it stands (cover pieces on every line): it is taken, .50 and all, to the street in
+        // front of another station, until one is. (Where it wandered in the seconds before is no part of the test.)
+        for st in r.stations where foeAt == nil {
+            let here = ground(st.pos + float3(sin(st.yaw), 0, cos(st.yaw)) * 30)
+            guard map.world.waterLevel(here.x, here.z) == nil else { continue }
+            search(from: here)
+            if foeAt != nil {
+                put(gunner, here)
+                brain.reset()
             }
         }
         guard let at = foeAt ?? inSight else {

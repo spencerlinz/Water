@@ -199,9 +199,10 @@ struct WeaponDef {
                         left: WeaponDef.underneath(0.032))
         case .pistolShotgun:
             // A full curved grip, thicker than the P9's, the off hand cupped under it as on any handgun.
-            // Its grip curves down and back, a revolver's, but the hand takes it high, as a pistol's: the wrist stays
-            // straight behind the bore and the curve fills the palm.
-            return Grip(right: Hold(center: float3(-0.004, -0.002, 0), fingers: float3(0.97, -0.24, -0.06), thumb: float3(0.24, 0.97, 0), shape: .onThickGrip),
+            // Its grip curves down and back, a revolver's, but the hand takes it as the Desert Eagle's, square to the
+            // bore: the wrist stays straight behind it (in first person the forearm runs down out of sight, not up
+            // past the eye) and the curve fills the palm.
+            return Grip(right: Hold(center: float3(-0.008, -0.004, 0), fingers: float3(1.0, -0.035, -0.06), thumb: float3(0.035, 1.0, 0), shape: .onThickGrip),
                         left: WeaponDef.cuppedHand)
         case .pumpShotgun:
             // A polymer pistol grip leaning back 18 degrees; the off hand under the pump, which it works.

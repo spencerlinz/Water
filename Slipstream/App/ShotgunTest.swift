@@ -61,9 +61,26 @@ enum ShotgunTest {
             s.pos = float3(s.team == .attackers ? -40 : 40, 0, 35)
         }
         let p = game.player!
+        // Open ground on whatever map this is: nothing overhead or ahead, and level ground four metres on.
+        func ground(_ q: float3) -> float3 { float3(q.x, game.world.groundHeight(at: q + float3(0, 2, 0)), q.z) }
+        let spot: float3 = {
+            for r in stride(from: Float(0), through: 120, by: 6) {
+                for k in 0..<max(1, Int(r)) {
+                    let a = Float(k) / Float(max(1, Int(r))) * 2 * .pi
+                    let q = ground(float3(cos(a) * r, 0, 25 + sin(a) * r))
+                    let eye = q + float3(0, Body.standEye, 0)
+                    let there = ground(q + float3(0, 0, -4))
+                    guard abs(there.y - q.y) < 0.2, game.world.waterLevel(q.x, q.z) == nil,
+                          game.world.raycast(origin: eye, dir: viewForward(yaw: 0, pitch: 0.9), maxT: 120) == nil,
+                          game.world.lineOfSight(eye, there + float3(0, 1.2, 0)),
+                          game.world.lineOfSight(eye, eye + float3(0, 0, -12)) else { continue }
+                    return q
+                }
+            }
+            return ground(float3(0, 0, 25))
+        }()
         func reset() {
-            p.pos = float3(0, 0, 25)
-            p.pos.y = game.world.groundHeight(at: p.pos + float3(0, 2, 0))
+            p.pos = spot
             p.vel = .zero
             p.yaw = 0
             p.pitch = 0
@@ -97,7 +114,7 @@ enum ShotgunTest {
         victim.alive = true
         victim.health = 100
         victim.armor = 0
-        victim.pos = p.pos + float3(0, 0, -4)
+        victim.pos = ground(p.pos + float3(0, 0, -4))
         victim.vel = .zero
         p.equip(.pumpShotgun, mag: 6, reserve: 24)
         p.drawT = 0

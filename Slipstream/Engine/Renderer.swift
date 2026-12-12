@@ -158,6 +158,7 @@ final class RenderFrame {
         sightFullView = false
         lightning = .zero
         cityLamps.removeAll(keepingCapacity: true)
+        torches.removeAll(keepingCapacity: true)
     }
 }
 

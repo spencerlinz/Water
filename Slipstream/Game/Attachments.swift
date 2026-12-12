@@ -27,7 +27,8 @@ enum Attachments {
     static let lightColor = float3(46, 44, 40)
     /// The laser's colour and how far its beam is drawn.
     static let laserColor = float3(1.0, 0.08, 0.05)
-    static let laserRange: Float = 120
+    /// How far the laser's dot and beam reach: as far as anyone sees, near enough forever.
+    static let laserRange: Float = 3000
 
     /// The inputs named in the gunsmith, as they come.
     static let fireKeyName = "the attachment key (B)"

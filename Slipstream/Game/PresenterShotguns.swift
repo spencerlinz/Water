@@ -225,21 +225,50 @@ extension Presenter {
         let reach = game.world.raycast(origin: eye, dir: aim, maxT: Attachments.laserRange)
         let dot = reach.map { $0.position + $0.normal * 0.01 } ?? eye + aim * Attachments.laserRange
         let far = length(dot - f.eye)
-        addFlash(to: &f.particles, at: dot, size: 0.008 + far * 0.0016, right: camRight, up: camUp,
-                 color: float4(Attachments.laserColor * 9, 0))
-        if reach != nil { addFlash(to: &f.particles, at: dot, size: 0.03 + far * 0.004, right: camRight, up: camUp, color: float4(Attachments.laserColor * 0.8, 0)) }
-        // The beam: barely there in clear air. In first person only its first stretch from the emitter, in the view
-        // model's own pass (the gun there is drawn nearer than it really is).
-        if firstPerson {
-            let dir = normalize(place.transformDir(float3(1, 0, 0)))
-            addBeam(to: &f.vmParticles, from: emitter, to: emitter + dir * 0.8, width: 0.0012, eye: f.eye, color: float4(Attachments.laserColor * 0.9, 0))
-        } else {
-            addBeam(to: &f.particles, from: emitter, to: dot, width: 0.0035, eye: f.eye, color: float4(Attachments.laserColor * 0.5, 0))
+        // The dot, where it lands on something (into the open sky the beam just goes on).
+        if reach != nil {
+            addFlash(to: &f.particles, at: dot, size: 0.008 + far * 0.0016, right: camRight, up: camUp, color: float4(Attachments.laserColor * 9, 0))
+            addFlash(to: &f.particles, at: dot, size: 0.03 + far * 0.004, right: camRight, up: camUp, color: float4(Attachments.laserColor * 0.8, 0))
+        }
+        // The beam, from the emitter all the way to the dot (or out into the sky). In first person the gun is drawn in a
+        // pass of its own with a narrower field of view (`Renderer`, `vmFovY`): the beam starts at the world point seen
+        // exactly where the emitter is on screen, and the gun, drawn over the world, hides it where the gun is in front.
+        let start = firstPerson ? onScreenLikeTheGun(emitter, f) : emitter
+        addLaserBeam(to: &f.particles, from: start, to: dot, width: firstPerson ? 0.0011 : 0.003, eye: f.eye,
+                     color: float4(Attachments.laserColor * (firstPerson ? 1.4 : 0.9), 0))
+    }
+
+    /// The world point seen at the same place on screen as `p` drawn in the view model's pass: as far in front of the eye,
+    /// its offset from the middle of the view scaled from the view model's field of view to the world's.
+    func onScreenLikeTheGun(_ p: float3, _ f: RenderFrame) -> float3 {
+        let forward = viewForward(yaw: f.yaw, pitch: f.pitch)
+        let d = p - f.eye
+        let along = dot(d, forward)
+        let k = tan(f.fovY * 0.5) / tan(f.vmFovY * 0.5)
+        return f.eye + forward * along + (d - forward * along) * k
+    }
+
+    /// A laser's beam from `a` to `b`, in pieces each wider with its distance from the eye, so that however far it
+    /// goes it stays a fine line on screen (about a pixel) rather than fading to nothing.
+    func addLaserBeam(to list: inout [ParticleVertex], from a: float3, to b: float3, width: Float, eye: float3, color: float4) {
+        let len = length(b - a)
+        guard len > 0.01 else { return }
+        // Pieces in a growing series: short near the gun, long far off.
+        var t: Float = 0
+        var step = Swift.min(0.25, len)
+        while t < len {
+            let t1 = Swift.min(len, t + step)
+            let p0 = a + (b - a) * (t / len), p1 = a + (b - a) * (t1 / len)
+            let far = length((p0 + p1) * 0.5 - eye)
+            addBeam(to: &list, from: p0, to: p1, width: Swift.max(width, far * 0.0006), eye: eye, color: color, solid: true)
+            t = t1
+            step *= 1.6
         }
     }
 
     /// A thin glowing line from `a` to `b`, turned to face the eye (the tracer's shading).
-    func addBeam(to list: inout [ParticleVertex], from a: float3, to b: float3, width: Float, eye: float3, color: float4) {
+    /// `solid` draws it at full strength end to end, without the tracer's fade-in at its tail (a laser's pieces).
+    func addBeam(to list: inout [ParticleVertex], from a: float3, to b: float3, width: Float, eye: float3, color: float4, solid: Bool = false) {
         let d = b - a
         let len = length(d)
         guard len > 0.01 else { return }
@@ -249,7 +278,8 @@ extension Presenter {
         func v(_ p: float3, _ u: Float, _ w: Float) -> ParticleVertex {
             ParticleVertex(px: p.x, py: p.y, pz: p.z, u: u, v: w, mode: 1, r: color.x, g: color.y, b: color.z, a: color.w)
         }
-        let p0 = v(a + side, 0, 0), p1 = v(b + side, 1, 0), p2 = v(b - side, 1, 1), p3 = v(a - side, 0, 1)
+        let u0: Float = solid ? 1 : 0
+        let p0 = v(a + side, u0, 0), p1 = v(b + side, 1, 0), p2 = v(b - side, 1, 1), p3 = v(a - side, u0, 1)
         list.append(contentsOf: [p0, p1, p2, p0, p2, p3])
     }
 

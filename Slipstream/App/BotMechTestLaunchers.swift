@@ -141,9 +141,11 @@ extension BotMechTest {
         check("out of rockets, it goes back to its rifle", gunner.slot == 0 && gunner.mag[2] + gunner.kit.ammo[rocket] == 0,
               String(format: "%.1f s, slot %d", tBack, gunner.slot))
 
-        // A grenade launcher and six frags, closer in: it lobs them onto the mech.
+        // An underbarrel launcher on its AK and six frags, closer in: it lobs them onto the mech.
         gunner.remove(slot: 2)
-        gunner.equip(.grenadeLauncher, mag: 0, reserve: 0)
+        var underbarrel = GunMods()
+        underbarrel.underbarrel = 1
+        gunner.equip(.rifle, mag: 30, reserve: 90, mods: underbarrel)
         gunner.grenades = 6
         gunner.slot = 0
         gunner.drawT = 0
@@ -155,15 +157,15 @@ extension BotMechTest {
             let before = theirs.health
             var lobbed: Float?
             _ = step(15) {
-                if lobbed == nil && gunner.slot == 2 && gunner.launcher == .grenadeLauncher { lobbed = 0 }
+                if lobbed == nil && gunner.grenades < 6 { lobbed = 0 }
                 return theirs.health < before - 1350 || gunner.grenades == 0
             }
             _ = step(3)
-            check("with a grenade launcher, it lobs frags onto an enemy mech and hurts it",
+            check("with an underbarrel launcher, it lobs frags onto an enemy mech and hurts it",
                   lobbed != nil && gunner.grenades < 6 && theirs.health < before - 400,
                   String(format: "%d frags fired, hull %.0f to %.0f, %.0f m off", 6 - gunner.grenades, before, theirs.health, length(theirs.pos - gunner.pos)))
         } else {
-            check("open ground in sight of the mech for the grenade launcher", false, "")
+            check("open ground in sight of the mech for the underbarrel launcher", false, "")
         }
 
         // The mech gone, and its pilot on foot in front of the bot: the launcher goes away for the rifle.

@@ -1301,6 +1301,8 @@ extension UserCmd {
         smoke = b.contains(.smoke)
         grapple = b.contains(.grapple)
         melee = b.contains(.melee)
+        attachment = b.contains(.attachment)
+        lightSwitch = b.contains(.lightSwitch)
         katana = b.contains(.katana)
         katanaGuard = b.contains(.katanaGuard)
         roll = b.contains(.rollRight) ? 1 : b.contains(.rollLeft) ? -1 : 0
@@ -1336,6 +1338,8 @@ extension NetCommand {
         if c.smoke { b.insert(.smoke) }
         if c.grapple { b.insert(.grapple) }
         if c.melee { b.insert(.melee) }
+        if c.attachment { b.insert(.attachment) }
+        if c.lightSwitch { b.insert(.lightSwitch) }
         if c.katana { b.insert(.katana) }
         if c.katanaGuard { b.insert(.katanaGuard) }
         if c.roll < 0 { b.insert(.rollLeft) }

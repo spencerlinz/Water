@@ -36,6 +36,8 @@ enum LootType: Int, CaseIterable {
     /// things in it are loot like any other, with `LootItem.box` this one's index, and are taken from it in the inventory
     /// screen.
     case box
+    /// 12-gauge shells for the shotguns.
+    case shells
 
     var name: String {
         switch self {
@@ -58,6 +60,7 @@ enum LootType: Int, CaseIterable {
         case .smoke: return "Smoke grenade"
         case .station: return "Mobile buy station"
         case .box: return "Death box"
+        case .shells: return "Shotgun shells"
         }
     }
 
@@ -80,6 +83,7 @@ enum LootType: Int, CaseIterable {
         case .smoke: return float4(0.7, 0.75, 0.8, 1)
         case .station: return float4(0.45, 0.95, 0.4, 1)
         case .box: return float4(0.9, 0.75, 0.45, 1)
+        case .shells: return float4(0.95, 0.3, 0.25, 1)
         }
     }
 
@@ -96,6 +100,8 @@ enum AmmoType: Int {
     case light = 0, heavy, marksman
     /// The rocket launcher's. (The grenade launcher fires the frags its carrier has: it has no rounds of its own.)
     case rocket
+    /// The shotguns' 12-gauge shells.
+    case shells
 
     static func of(_ k: WeaponKind) -> AmmoType {
         switch k {
@@ -106,12 +112,13 @@ enum AmmoType: Int {
         // The .50's rounds are its own, in the gun (`WeaponKind.ownRounds`): this is only what its loot looks like.
         case .marksman, .fifty: return .marksman
         case .rocketLauncher, .grenadeLauncher: return .rocket
+        case .pistolShotgun, .pumpShotgun, .autoShotgun: return .shells
         }
     }
-    var loot: LootType { [LootType.lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets][rawValue] }
+    var loot: LootType { [LootType.lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets, .shells][rawValue] }
     /// How much one box of it found on the ground holds. How much can be carried is the inventory's to say
     /// (`BagItem.perSpace`, `Bag.room`).
-    var perBox: Int { [40, 36, 12, 2][rawValue] }
+    var perBox: Int { [40, 36, 12, 2, 16][rawValue] }
     var item: BagItem { BagItem.of(self) }
 }
 
@@ -140,8 +147,8 @@ struct RoyaleKit {
     }
     /// Rounds carried, by `AmmoType`: what the bag holds of each. Set, it is put in or taken out as far as the room goes.
     var ammo: [Int] {
-        get { [bag.count(.lightAmmo), bag.count(.heavyAmmo), bag.count(.marksmanAmmo), bag.count(.rockets)] }
-        set { for (k, n) in newValue.prefix(4).enumerated() { bag.set(BagItem.of(AmmoType(rawValue: k)!), n) } }
+        get { [bag.count(.lightAmmo), bag.count(.heavyAmmo), bag.count(.marksmanAmmo), bag.count(.rockets), bag.count(.shells)] }
+        set { for (k, n) in newValue.prefix(5).enumerated() { bag.set(BagItem.of(AmmoType(rawValue: k)!), n) } }
     }
     /// Heals carried, by `Consumable`, likewise.
     var consumables: [Int] {
@@ -213,6 +220,11 @@ extension WeaponDef {
         case .fal: return (23, 1.75)
         // The .50 goes through a full shield and kills (`FiftyCal.swift`): its own numbers everywhere.
         case .fifty: return (damage, headMultiplier)
+        // A pellet's. Every pellet of the pump's: 100, through most of a full shield up close; the AUTO-12's 70 a pull,
+        // the HOWDAH's 72 a barrel.
+        case .pistolShotgun: return (8, 1.25)
+        case .pumpShotgun: return (10, 1.25)
+        case .autoShotgun: return (7, 1.25)
         case .frag: return (damage, headMultiplier)
         case .rocketLauncher, .grenadeLauncher: return (0, 1)
         }
@@ -703,9 +715,9 @@ extension Game {
     private func scatterLoot(_ r: RoyaleState) {
         r.loot.removeAll()
         r.lootGrid.removeAll()
-        let longGuns: [WeaponKind] = [.smg, .rifle, .carbine, .smg, .rifle, .carbine, .marksman, .machineGun, .fal]
+        let longGuns: [WeaponKind] = [.smg, .rifle, .carbine, .smg, .rifle, .carbine, .marksman, .machineGun, .fal, .pumpShotgun, .autoShotgun]
         // Everyone lands with only the knife: the P9 is the handgun most often found.
-        let handguns: [WeaponKind] = [.pistol, .pistol, .heavyPistol]
+        let handguns: [WeaponKind] = [.pistol, .pistol, .heavyPistol, .pistolShotgun]
 
         // Every few marksman rifles, a .50 in its place, with no box of rounds: it has its own (`FiftyCal.lootEvery`).
         var marksmen = 0
@@ -727,7 +739,7 @@ extension Game {
             let roll = r.rng.float()
             switch roll {
             case ..<0.26:
-                let t = [AmmoType.light, .heavy, .heavy, .light, .marksman][r.rng.int(5)]
+                let t = [AmmoType.light, .heavy, .heavy, .light, .marksman, .shells][r.rng.int(6)]
                 item.type = t.loot
                 item.count = t.perBox
             case ..<0.42:
@@ -802,8 +814,10 @@ extension Game {
                 if roll < 0.035 + 0.015 * Float(tier), let q = beside(spots[0].position) {
                     r.addLoot(LootItem(type: .gun, gun: .rocketLauncher, pos: q))
                     r.addLoot(LootItem(type: .rockets, count: 2, pos: q + float3(0.5, 0, 0.3)))
-                } else if roll < 0.075 + 0.025 * Float(tier), let q = beside(spots[0].position) {
-                    r.addLoot(LootItem(type: .gun, gun: .grenadeLauncher, pos: q))
+                } else if roll < 0.075 + 0.025 * Float(tier) {
+                    // Where a grenade launcher once lay: it is retired (`Archive/grenade-launcher`). The draw is still made,
+                    // so the rest of the loot lies as it did.
+                    _ = beside(spots[0].position)
                 } else if roll < 0.14 + 0.03 * Float(tier), let q = beside(spots[spots.count - 1].position) {
                     r.addLoot(LootItem(type: .rockets, count: 2, pos: q))
                 }
@@ -1307,7 +1321,7 @@ extension Game {
                         mods: item.mods)
             }
             item.taken = true
-        case .lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets, .patch, .medpack, .cell, .battery, .frag, .flash, .smoke, .station:
+        case .lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets, .patch, .medpack, .cell, .battery, .frag, .flash, .smoke, .station, .shells:
             let b = BagItem(item.type)!
             if s.kit.bag.room(for: b) == 0 {
                 // No room: a stack goes down for it, if they asked (Use, or taking it from a box) and one would make room.

@@ -379,7 +379,7 @@ enum SuitTest {
         check("the main gun goes down at their feet", p.primary == nil && r.loot[lootBefore...].contains { $0.type == .gun && $0.gun == .rifle && length($0.pos - p.pos) < 1.5 })
         check("one suit at a time", !royale.royaleShop(for: p).first { $0.item == .antiMechSuit }!.available && !royale.royaleBuy(code, p))
         check("in it, no launcher or rounds to buy, and no gun picked up",
-              royale.royaleShop(for: p).filter { [.rocketLauncher, .grenadeLauncher, .ammo].contains($0.item) }.allSatisfy { !$0.available })
+              royale.royaleShop(for: p).filter { [.rocketLauncher, .ammo].contains($0.item) }.allSatisfy { !$0.available })
         do {
             let compact = Game(map: GameMap(id: .austinCompact))
             compact.setupRoyale(player: CharacterRoster.fallback, players: 12, seed: 3)

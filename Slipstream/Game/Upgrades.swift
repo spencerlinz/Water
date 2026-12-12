@@ -108,7 +108,8 @@ enum Sight: UInt8, CaseIterable {
         if self == .sniper { return w.kind == .fal }
         if self == .digitalScope { return w.kind == .fal || w.kind == .marksman }
         if w.kind == .fal { return self == .iron || self == .redDot2x || self == .redDot3x }
-        if w.kind == .marksman || w.kind == .fifty || w.kind == .frag { return self == .iron }
+        // (The HOWDAH has a rib and a bead, and the hammers stand where a sight would go.)
+        if w.kind == .marksman || w.kind == .fifty || w.kind == .frag || w.kind == .pistolShotgun { return self == .iron }
         if w.isHandgun { return self == .iron || self == .redDot || self == .digital }
         return true
     }
@@ -141,6 +142,24 @@ enum Sight: UInt8, CaseIterable {
 /// The parts of a gun the gunsmith works on.
 enum GunPart: Int, CaseIterable {
     case sight, magazine, barrel, stock
+    /// Fitted or not, one level each (`Attachments.swift`): a 40 mm grenade launcher under the barrel (the AK, the M4 and
+    /// the two long shotguns), and a weapon light (anything but the snipers and the FAL).
+    case underbarrel, light
+
+    /// The most a part goes to: the three levels of the work, one for something fitted.
+    var maxLevel: Int { self == .underbarrel || self == .light ? 1 : GunMods.maxLevel }
+
+    /// Whether this part can be worked on, on this gun. The sight is `Sight.fits`'s to say, one by one.
+    func fits(_ w: WeaponDef) -> Bool {
+        switch self {
+        case .sight: return Sight.allCases.contains { $0 != .iron && $0.fits(w) }
+        // Two shells is all the HOWDAH's two barrels hold.
+        case .magazine: return w.kind != .pistolShotgun
+        case .barrel, .stock: return true
+        case .underbarrel: return Attachments.takesLauncher(w)
+        case .light: return Attachments.takesLight(w)
+        }
+    }
 
     var title: String {
         switch self {
@@ -148,6 +167,8 @@ enum GunPart: Int, CaseIterable {
         case .magazine: return "MAGAZINE"
         case .barrel: return "BARREL"
         case .stock: return "GRIP & STOCK"
+        case .underbarrel: return "UNDERBARREL"
+        case .light: return "LIGHT"
         }
     }
 
@@ -162,7 +183,14 @@ enum GunPart: Int, CaseIterable {
         case .magazine: return "EXTENDED MAG \(roman)"
         case .barrel: return "MATCH BARREL \(roman)"
         case .stock: return "RECOIL KIT \(roman)"
+        case .underbarrel: return level > 0 ? "40MM LAUNCHER" : ""
+        case .light: return level > 0 ? "WEAPON LIGHT" : ""
         }
+    }
+
+    /// What a level is called on a gun: the recoil kit's third adds a laser, where the gun takes one.
+    func levelTitle(_ level: Int, on w: WeaponDef) -> String {
+        self == .stock && level >= Attachments.laserLevel && Attachments.takesLaser(w) ? "RECOIL KIT III + LASER" : levelTitle(level)
     }
 
     /// What a level of it does to a gun, in a few words.
@@ -174,7 +202,13 @@ enum GunPart: Int, CaseIterable {
         case .barrel:
             return "+\(Int((GunMods.damageScales[level] - 1) * 100 + 0.5))% damage"
         case .stock:
-            return "-\(Int((1 - GunMods.hipKick[level]) * 100 + 0.5))% recoil from the hip"
+            let kick = "-\(Int((1 - GunMods.hipKick[level]) * 100 + 0.5))% recoil from the hip"
+            guard level >= Attachments.laserLevel, Attachments.takesLaser(w) else { return kick }
+            return kick + ", and a laser: its dot where the shots go, \(Int((1 - Attachments.laserHipSpread) * 100 + 0.5))% tighter from the hip"
+        case .underbarrel:
+            return "Fires the frags you carry on \(Attachments.fireKeyName): lobbed, going off where they land"
+        case .light:
+            return "A beam that lights the way, on \(Attachments.lightKeyName) (held). Others see it too"
         }
     }
 
@@ -185,6 +219,9 @@ enum GunPart: Int, CaseIterable {
         case .magazine: return [0, 300, 650, 1100][level]
         case .barrel: return [0, 500, 1000, 1700][level]
         case .stock: return [0, 250, 550, 900][level]
+        // The grenade launcher's price as it was, carried on the gun now; a light is cheap.
+        case .underbarrel: return [0, 1400][Swift.min(level, 1)]
+        case .light: return [0, 250][Swift.min(level, 1)]
         }
     }
 }
@@ -195,6 +232,11 @@ struct GunMods: Equatable {
     var magazine = 0
     var barrel = 0
     var stock = 0
+    /// Fitted (1) or not: a 40 mm launcher under the barrel, a weapon light (`Attachments.swift`).
+    var underbarrel = 0
+    var light = 0
+    /// The light switched on. It goes with the gun, as the rest does.
+    var lightOn = false
 
     static let maxLevel = 3
     /// Damage at each barrel level, how much of the hip's kick is left at each stock level, and how much bigger the
@@ -209,6 +251,8 @@ struct GunMods: Equatable {
         case .magazine: return magazine
         case .barrel: return barrel
         case .stock: return stock
+        case .underbarrel: return underbarrel
+        case .light: return light
         }
     }
 
@@ -218,14 +262,20 @@ struct GunMods: Equatable {
         case .magazine: magazine = value
         case .barrel: barrel = value
         case .stock: stock = value
+        case .underbarrel: underbarrel = Swift.min(value, 1)
+        case .light:
+            light = Swift.min(value, 1)
+            if light == 0 { lightOn = false }
         }
     }
 
     var isPlain: Bool { self == GunMods() }
 
-    /// Sixteen bits for the network: the sight in the low three, then two each for the levels.
+    /// Sixteen bits for the network: the sight in the low three, then two each for the levels, then a bit each for the
+    /// launcher, the light, and the light being on.
     var packed: UInt16 {
         UInt16(sight.rawValue & 7) | UInt16(magazine & 3) << 3 | UInt16(barrel & 3) << 5 | UInt16(stock & 3) << 7
+            | UInt16(underbarrel & 1) << 9 | UInt16(light & 1) << 10 | (lightOn ? 1 << 11 : 0)
     }
 
     init() {}
@@ -235,6 +285,9 @@ struct GunMods: Equatable {
         magazine = Int(p >> 3 & 3)
         barrel = Int(p >> 5 & 3)
         stock = Int(p >> 7 & 3)
+        underbarrel = Int(p >> 9 & 1)
+        light = Int(p >> 10 & 1)
+        lightOn = light > 0 && p >> 11 & 1 != 0
     }
 }
 
@@ -251,7 +304,10 @@ extension WeaponDef {
         // The FAL's scope model is the scope and its side mount together, built where it sits on the gun: this is where
         // that model's origin (the middle of its footprint, the bottom of the clamp) goes.
         case .fal: return float3(0.0803, 0.0741, -0.0045)
-        case .marksman, .fifty, .frag, .rocketLauncher, .grenadeLauncher: return nil
+        // The shotguns' receiver rails, the middle of their tops.
+        case .pumpShotgun: return float3(0.1066, 0.1195, 0)
+        case .autoShotgun: return float3(0.1132, 0.1282, 0)
+        case .marksman, .fifty, .frag, .rocketLauncher, .grenadeLauncher, .pistolShotgun: return nil
         }
     }
 
@@ -391,13 +447,21 @@ extension Game {
     /// The code `buy` takes for a piece of work: on the gun in a slot (0 the main gun, 1 the sidearm; in a territory
     /// match 0 is the class's gun), a part, and the level it goes to (for a sight, the sight). They fit in a byte for
     /// the network.
-    static func modCode(slot: Int, part: GunPart, value: Int) -> Int { 100 + slot * 40 + part.rawValue * 8 + value }
+    /// Forty codes a slot: eight for each of the first four parts' values, then four each for the launcher's and the light's.
+    static func modCode(slot: Int, part: GunPart, value: Int) -> Int {
+        let at = part.rawValue < 4 ? part.rawValue * 8 + value : 32 + (part.rawValue - 4) * 4 + Swift.min(value, 3)
+        return 100 + slot * 40 + at
+    }
 
     static func decodeMod(_ code: Int) -> (slot: Int, part: GunPart, value: Int)? {
         guard code >= 100 && code < 180 else { return nil }
-        let c = code - 100
-        guard let part = GunPart(rawValue: c % 40 / 8) else { return nil }
-        return (c / 40, part, c % 8)
+        let c = code - 100, at = c % 40
+        if at >= 32 {
+            guard let part = GunPart(rawValue: 4 + (at - 32) / 4) else { return nil }
+            return (c / 40, part, (at - 32) % 4)
+        }
+        guard let part = GunPart(rawValue: at / 8) else { return nil }
+        return (c / 40, part, at % 8)
     }
 
     /// The gun the gunsmith would work on in a slot, and what has been done to it: in a territory match the gun of the
@@ -423,9 +487,11 @@ extension Game {
         }
         // A bigger magazine would come full: the .50's twelve rounds are all it gets (`FiftyCal.swift`).
         if part == .magazine && t.kind.ownRounds { return (0, "Its twelve rounds are all it gets.") }
+        if part == .magazine && t.kind == .pistolShotgun { return (0, "Two barrels, two shells.") }
+        guard part.fits(w) else { return (0, "Doesn't fit this gun.") }
         let have = t.mods.level(part)
         if value <= have { return (0, "Fitted.") }
-        if value > GunMods.maxLevel { return (0, "As good as it gets.") }
+        if value > part.maxLevel { return (0, "As good as it gets.") }
         let price = GunPart.price(part, level: value)
         if value > have + 1 { return (price, "Fit level \(value - 1) first.") }
         return (price, s.money < price ? "Not enough money." : nil)
@@ -471,7 +537,8 @@ extension Game {
             if t.mods.sight == .iron, let pick = Sight.allCases.filter({ $0 != .iron && $0.fits(w) }).randomElement() {
                 choices += [Game.modCode(slot: slot, part: .sight, value: Int(pick.rawValue))]
             }
-            for part in [GunPart.magazine, .barrel, .stock] where t.mods.level(part) < GunMods.maxLevel && !(part == .magazine && t.kind.ownRounds) {
+            for part in [GunPart.magazine, .barrel, .stock, .underbarrel, .light] where t.mods.level(part) < part.maxLevel && part.fits(w)
+                && !(part == .magazine && t.kind.ownRounds) {
                 choices.append(Game.modCode(slot: slot, part: part, value: t.mods.level(part) + 1))
             }
             guard let code = choices.randomElement(), let d = Game.decodeMod(code) else { return }

@@ -22,7 +22,7 @@ extension Game {
     static let godMoney = 50_000
 
     /// Every kind of gun `!all` puts down: everything a soldier can carry but the grenade.
-    static let cheatGuns: [WeaponKind] = WeaponDef.all.map(\.kind).filter { $0 != .frag }
+    static let cheatGuns: [WeaponKind] = WeaponDef.all.map(\.kind).filter { $0 != .frag && !$0.retired }
 
     /// Runs a cheat for `s`, offline or on the host. Returns what happened, to be said in chat.
     @discardableResult

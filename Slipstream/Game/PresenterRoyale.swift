@@ -77,6 +77,10 @@ extension Presenter {
                         optic.castsShadow = false
                         f.items.append(optic)
                     }
+                    for var a in attachmentItems(def, item.mods, at: lying, baked: light) {
+                        a.castsShadow = false
+                        f.items.append(a)
+                    }
                 } else if item.type == .tag {
                     // Two steel tags on their chain, flat on the ground, one a little over the other.
                     let base = float4x4(translation: item.pos + float3(0, 0.012, 0)) * float4x4(rotationY: spin)
@@ -300,6 +304,9 @@ struct LootLook {
         case .lightAmmo: return "loot_ammo_light"
         case .heavyAmmo: return "loot_ammo_heavy"
         case .marksmanAmmo: return "loot_ammo_marksman"
+        case .shells:
+            let made = FileManager.default.fileExists(atPath: AssetPath.root.appendingPathComponent("models/loot_ammo_shells/loot_ammo_shells.gltf").path)
+            return made ? "loot_ammo_shells" : "loot_ammo_light"
         case .plate1: return "loot_plate1"
         case .plate2: return "loot_plate2"
         case .plate3: return "loot_plate3"

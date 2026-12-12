@@ -47,6 +47,7 @@ extension HUD {
                 ui.text("\(mag)", W - 36 - sw, top - 42, size: 40, color: low ? float4(1, 0.45, 0.35, 1) : white, align: .right)
                 ui.text(wpn.name, W - 44 - sw - ui.measure("\(mag)", size: 40), top - 26, size: 17, color: float4(1, 1, 1, 0.8), align: .right)
                 if wpn.kind == .rocketLauncher { drawLock(ui, p) }
+                if let line = attachmentLine(p) { ui.text(line, W - 28, top - 64, size: 15, color: float4(1, 1, 1, 0.75), align: .right) }
             }
         }
         let bag = p.kit.bag
@@ -265,7 +266,7 @@ extension HUD {
 extension BagItem {
     var icon: String {
         ["ammo_light", "ammo_heavy", "ammo_marksman", "rockets", "patch_kit", "med_pack", "shield_cell", "shield_pack", "frag", "flashbang",
-         "smoke", "mobile_station"][rawValue]
+         "smoke", "mobile_station", "ammo_shells"][rawValue]
     }
 }
 
@@ -284,6 +285,9 @@ extension WeaponKind {
         case .grenadeLauncher: return "gun_grenade_launcher"
         case .fal: return "gun_fal"
         case .fifty: return "gun_fifty"
+        case .pistolShotgun: return "gun_pistol_shotgun"
+        case .pumpShotgun: return "gun_pump_shotgun"
+        case .autoShotgun: return "gun_auto_shotgun"
         }
     }
 }

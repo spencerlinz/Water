@@ -586,7 +586,7 @@ extension BotBrain {
 
     private func plainLootValue(_ item: LootItem, _ g: Game) -> Float {
         // In the suit, its own guns are all it has: no guns or rounds to pick up.
-        if me.kit.suit && [LootType.gun, .lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets].contains(item.type) { return 0 }
+        if me.kit.suit && [LootType.gun, .lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets, .shells].contains(item.type) { return 0 }
         switch item.type {
         case .gun:
             // A launcher, on a map with mechs, once it has a long gun: a short way round, after plates and a first gun.
@@ -606,8 +606,8 @@ extension BotBrain {
             // A FAL with its scope on is worth a rifle without one.
             if let p = me.primary, item.gun == .fal, item.mods.sight.isScope, gunRank(item.gun) == gunRank(p), !me.mods[0].sight.isScope { return 4 }
             return 0
-        case .lightAmmo, .heavyAmmo, .marksmanAmmo:
-            let a = item.type == .lightAmmo ? AmmoType.light : item.type == .heavyAmmo ? .heavy : .marksman
+        case .lightAmmo, .heavyAmmo, .marksmanAmmo, .shells:
+            let a = item.type == .lightAmmo ? AmmoType.light : item.type == .heavyAmmo ? .heavy : item.type == .shells ? .shells : .marksman
             // (The .50 takes none: its rounds are its own. `FiftyCal.swift`.)
             let uses = [me.primary, me.hasSidearm ? me.sidearm : nil].contains { $0.map { !$0.ownRounds && AmmoType.of($0) == a } ?? false }
             // For the sidearm alone it's hardly worth a detour: a long gun comes first. Two spaces of its rounds it wants,
@@ -635,7 +635,7 @@ extension BotBrain {
             return me.primary == nil ? 1.5 : 3
         case .frag:
             // With a grenade launcher every frag is another round for it.
-            if me.launcher == .grenadeLauncher { return me.grenades < 3 ? 4 : me.grenades < 6 ? 2 : 0 }
+            if me.usesRounds(.frag) { return me.grenades < 3 ? 4 : me.grenades < 6 ? 2 : 0 }
             return me.grenades < 3 ? 1.5 : 0
         case .flash, .smoke:
             // One to throw, while there's room to spare.
@@ -677,6 +677,9 @@ extension BotBrain {
         case .fifty: return 4
         case .carbine, .rifle, .fal: return 4
         case .machineGun: return 5
+        // Up close nothing beats them; the pump and the AUTO-12 sit with the rifles, the HOWDAH over the handguns.
+        case .pistolShotgun: return 2
+        case .pumpShotgun, .autoShotgun: return 4
         case .frag, .rocketLauncher, .grenadeLauncher: return 0
         }
     }

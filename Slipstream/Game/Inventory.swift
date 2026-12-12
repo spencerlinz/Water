@@ -19,16 +19,18 @@ import simd
 /// Something that takes a space, and how many of it fill one.
 enum BagItem: Int, CaseIterable {
     case lightAmmo = 0, heavyAmmo, marksmanAmmo, rockets, patch, medpack, cell, battery, frag, flash, smoke, station
+    /// 12-gauge shells, for the shotguns (`Shotguns.swift`).
+    case shells
 
     /// How many fill one space.
-    var perSpace: Int { [60, 60, 15, 4, 6, 2, 6, 2, 2, 1, 1, 1][rawValue] }
+    var perSpace: Int { [60, 60, 15, 4, 6, 2, 6, 2, 2, 1, 1, 1, 24][rawValue] }
     /// The most that may be carried at all, whatever the room: one mobile station at a time.
     var cap: Int { self == .station ? 1 : Int.max / 2 }
     /// How many "drop one" puts down: one of anything, a handful of rounds.
-    var dropStep: Int { self == .lightAmmo || self == .heavyAmmo ? 15 : self == .marksmanAmmo ? 5 : 1 }
+    var dropStep: Int { self == .lightAmmo || self == .heavyAmmo ? 15 : self == .marksmanAmmo || self == .shells ? 5 : 1 }
 
     var loot: LootType {
-        [LootType.lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets, .patch, .medpack, .cell, .battery, .frag, .flash, .smoke, .station][rawValue]
+        [LootType.lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets, .patch, .medpack, .cell, .battery, .frag, .flash, .smoke, .station, .shells][rawValue]
     }
 
     init?(_ t: LootType) {
@@ -36,10 +38,10 @@ enum BagItem: Int, CaseIterable {
         self = i
     }
 
-    static func of(_ a: AmmoType) -> BagItem { [BagItem.lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets][a.rawValue] }
+    static func of(_ a: AmmoType) -> BagItem { [BagItem.lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets, .shells][a.rawValue] }
     static func of(_ c: Consumable) -> BagItem { [BagItem.patch, .medpack, .cell, .battery][c.rawValue] }
 
-    var ammo: AmmoType? { rawValue <= 3 ? AmmoType(rawValue: rawValue) : nil }
+    var ammo: AmmoType? { rawValue <= 3 ? AmmoType(rawValue: rawValue) : self == .shells ? .shells : nil }
     var consumable: Consumable? { rawValue >= 4 && rawValue <= 7 ? Consumable(rawValue: rawValue - 4) : nil }
 
     var name: String {
@@ -56,6 +58,7 @@ enum BagItem: Int, CaseIterable {
         case .flash: return "FLASHBANG"
         case .smoke: return "SMOKE"
         case .station: return "MOBILE STATION"
+        case .shells: return "SHOTGUN SHELLS"
         }
     }
 
@@ -309,10 +312,11 @@ extension Soldier {
     /// The rounds a stack is for are fired by a gun they carry (a grenade launcher fires the frags).
     func usesRounds(_ i: BagItem) -> Bool {
         switch i {
-        case .lightAmmo, .heavyAmmo, .marksmanAmmo:
+        case .lightAmmo, .heavyAmmo, .marksmanAmmo, .shells:
             return [primary, hasSidearm ? sidearm : nil].contains { k in k.map { !$0.isLauncher && AmmoType.of($0) == i.ammo } ?? false }
         case .rockets: return launcher == .rocketLauncher
-        case .frag: return launcher == .grenadeLauncher
+        // An underbarrel launcher on either gun fires them (`Attachments.swift`).
+        case .frag: return mods[0].underbarrel > 0 || mods[1].underbarrel > 0
         default: return false
         }
     }
@@ -328,7 +332,7 @@ extension Game {
     func keepWorth(_ st: BagStack, _ s: Soldier, stacksOfIt: Int) -> Float {
         let extra = Float(Swift.max(0, stacksOfIt - 1)) * 0.6
         switch st.item {
-        case .lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets:
+        case .lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets, .shells:
             return s.usesRounds(st.item) ? 3.5 - extra : 0
         case .frag: return (s.usesRounds(.frag) ? 3.5 : 2.2) - extra
         case .flash, .smoke: return 2 - extra

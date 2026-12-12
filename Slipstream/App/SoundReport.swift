@@ -229,7 +229,7 @@ enum SoundReport {
         bursts += burst(.carbine, 0.8, 5, 0.085)
         bursts += burst(.carbine, 1.7, 14, 0.085)
         let over = walkingOver()
-        let guns: [WeaponKind] = [.pistol, .smg, .carbine, .rifle, .machineGun, .fal, .heavyPistol, .marksman, .fifty, .rocketLauncher, .grenadeLauncher]
+        let guns: [WeaponKind] = [.pistol, .smg, .carbine, .rifle, .machineGun, .fal, .heavyPistol, .marksman, .fifty, .rocketLauncher, .pistolShotgun, .pumpShotgun, .autoShotgun]
         return [
             Scene(name: "carbine", seconds: 4.2, events: bursts),
             Scene(name: "every-gun", seconds: 12.5, events: guns.enumerated().flatMap { burst($1, 0.1 + Double($0) * 1.1, 2, 0.42) }),

@@ -157,6 +157,9 @@ final class BuyCenter {
                 BuyRow(code: Game.smokeBuyCode, title: "SMOKE GRENADE", note: "Carry \(Game.maxSmokes). A cloud nobody sees through, but a digital sight does. Hold \(hud.inputName(.grenade)) to choose it.",
                        price: Game.smokePrice, status: p.smokes >= Game.maxSmokes ? "FULL" : nil,
                        enabled: p.smokes < Game.maxSmokes && p.money >= Game.smokePrice),
+                gun(13, .pistolShotgun, "Sidearm. A double-barrelled 12-gauge pistol: two shells, a step or two away."),
+                gun(14, .pumpShotgun, "12-gauge pump: 150 if every pellet lands. Loads a shell at a time."),
+                gun(15, .autoShotgun, "Automatic 12-gauge from an 8-round box. 70% of the pump a shot, four a second."),
             ]
         case .royale:
             // A mech's upgrades are bought on the mech itself, in the panel (`drawMechDetail`), not from the grid.
@@ -1193,14 +1196,17 @@ final class BuyCenter {
             : "Fitted on the rail; one at a time, and changing it is paid again."
         case .magazine: partNote = "More rounds in each magazine, and as many magazines."
         case .barrel: partNote = "A better barrel: more damage at every range."
-        case .stock: partNote = "A recoil kit: less kick from the hip. Aimed, the pattern stays the one you learned."
+        case .stock: partNote = Attachments.takesLaser(w) ? "A recoil kit: less kick from the hip. The third level adds a laser."
+            : "A recoil kit: less kick from the hip. Aimed, the pattern stays the one you learned."
+        case .underbarrel: partNote = "A 40 mm launcher under the barrel. It fires the frags you carry."
+        case .light: partNote = "A weapon light on the side rail. Hold the attachment key to switch it."
         }
         ui.text(partNote, px + ui.measure(part.title(on: w), size: 20) + 16, oy + 4, size: 14, color: float4(1, 1, 1, 0.6))
         var options: [(value: Int, title: String, note: String)] = []
         if part == .sight {
             for s in Sight.allCases where s.fits(w) { options.append((Int(s.rawValue), s.title(on: w), s.note(on: w))) }
         } else {
-            for level in 1...GunMods.maxLevel { options.append((level, part.levelTitle(level), part.effect(level, on: w))) }
+            for level in 1...part.maxLevel { options.append((level, part.levelTitle(level, on: w), part.effect(level, on: w))) }
         }
         let n = Float(options.count)
         let gap: Float = 12

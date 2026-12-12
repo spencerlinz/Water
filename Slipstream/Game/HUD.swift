@@ -1053,6 +1053,20 @@ final class HUD {
         }
     }
 
+    /// The gun in hand's attachments, in a line: the underbarrel launcher and what it has to fire, the light on or off,
+    /// with the input that works them. Nil with none, or nothing gun-like in hand.
+    func attachmentLine(_ p: Soldier) -> String? {
+        guard p.slot < 2, !p.knifeInHand, p.grenadeInHand == 0, !p.chargeInHand, !p.kit.suit else { return nil }
+        let w = p.weapon, m = p.mods[p.slot]
+        var parts: [String] = []
+        if m.hasLauncher(on: w) { parts.append("40MM  x\(p.grenades)" + (p.underbarrelCool > 0 ? "  ..." : "")) }
+        if m.hasLight(on: w) { parts.append(m.lightOn ? "LIGHT ON" : "LIGHT OFF") }
+        if m.hasLaser(on: w) { parts.append("LASER") }
+        guard !parts.isEmpty else { return nil }
+        let key = inputName(.attachment)
+        return (key == "-" ? "" : key + "  ") + parts.joined(separator: "   ")
+    }
+
     private func drawAmmo(_ ui: UIBatch) {
         let p = game.player!
         let W = ui.size.x, y = ui.size.y - 72
@@ -1074,8 +1088,10 @@ final class HUD {
         } else {
             // A gun the gunsmith has worked on says so, and how much.
             let m = game.mods(of: p, firing: w)
-            let work = m.magazine + m.barrel + m.stock + (m.sight == .iron ? 0 : 1)
+            let work = m.magazine + m.barrel + m.stock + m.underbarrel + m.light + (m.sight == .iron ? 0 : 1)
             ui.text(w.name + (work > 0 ? "  +\(work)" : ""), W - 292, y + 15, size: 18, color: work > 0 ? float4(1, 0.8, 0.45, 1) : float4(1, 1, 1, 0.75))
+            // Its attachments, and the key that works them (`Attachments.swift`).
+            if let line = attachmentLine(p) { ui.text(line, W - 292, y + 36, size: 13, color: float4(1, 1, 1, 0.7)) }
             let mag = p.mag[p.slot]
             let low = mag <= p.magazineSize / 4
             ui.text("\(mag)", W - 96, y + 3, size: 42, color: low ? float4(1, 0.4, 0.3, 1) : white, align: .right)
@@ -1171,8 +1187,8 @@ final class HUD {
         } else if game.canBuy && !showBuy {
             ui.text("Press \(inputName(.buy)) to buy", cx, ui.size.y - 118, size: 17, color: float4(0.6, 1, 0.6, 0.9), align: .center)
         }
-        if p.reloadT > 0 && p.weapon.kind.ownRounds && p.mag[p.slot] > 0 {
-            // The .50 loads a round at a time: firing stops it (`FiftyCal.swift`).
+        if p.reloadT > 0 && p.weapon.kind.loadsSingly && p.mag[p.slot] > 0 {
+            // The .50 and the pump load a round at a time: firing stops it (`Shotguns.swift`).
             ui.text("LOADING  -  \(inputName(.fire)) TO STOP", cx, ui.size.y * 0.56, size: 17, color: float4(1, 1, 1, 0.75), align: .center)
         } else if p.reloadT > 0 {
             ui.text("RELOADING", cx, ui.size.y * 0.56, size: 17, color: float4(1, 1, 1, 0.75), align: .center)

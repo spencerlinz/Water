@@ -301,6 +301,9 @@ final class GameView: MTKView, MTKViewDelegate {
     private var overlayOpen: Bool { hud.showBuy || inventoryScreen.isOpen || teamInventory.isOpen }
     /// The knife key, for the next command.
     private var meleePressed = false
+    /// The attachment's input tapped (the underbarrel launcher, or with none the light) and held (the light).
+    private var attachmentPressed = false
+    private var lightPressed = false
     private var katanaPressed = false
     /// Flying SYLVARA's barrel roll, for the next command: -1 left, 1 right.
     private var rollRequest = 0
@@ -870,6 +873,8 @@ final class GameView: MTKView, MTKViewDelegate {
                 dropPressed = true
             }
         case .use: useNow()
+        case .attachment: if game.player.alive { attachmentPressed = true }
+        case .lightSwitch: if game.player.alive { lightPressed = true }
         // Not while they are still falling: whoever dies shooting is still clicking.
         case .fire: if !game.player.alive && !presenter.falling { presenter.spectateNext() }
         // The knife (in the anti-mech suit, which has none, the grapple); dead, the spectate view, as V always did.
@@ -1950,6 +1955,10 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         cmd.melee = meleePressed
         meleePressed = false
+        cmd.attachment = attachmentPressed
+        cmd.lightSwitch = lightPressed
+        attachmentPressed = false
+        lightPressed = false
         cmd.katana = katanaPressed
         katanaPressed = false
         cmd.roll = rollRequest

@@ -163,6 +163,61 @@ extension BotBrain {
         return me.slot == 2 && me.reloadT > 0 && !urgent
     }
 
+    /// Fighting `t` (in the mech `m`, or on foot) with an underbarrel launcher on the gun in hand and frags to fire:
+    /// at a mech whenever it is in a lob's reach and not too close, at someone on foot past arm's length only now and
+    /// then. The gun is lifted to the lob's pitch, led ahead of a mech on the move, and the launcher fired once it is
+    /// there. True while it is doing that (the gun's own aim and fire wait).
+    func underbarrelFight(_ g: Game, _ t: Soldier, _ m: Mech?, dt: Float, cmd: inout UserCmd) -> Bool {
+        underbarrelWait -= dt
+        let w = me.weapon
+        guard !me.kit.suit, me.slot < 2, me.grenadeInHand == 0, !me.holdingKnife, me.mods[me.slot].hasLauncher(on: w), me.grenades > 0,
+              me.drawT <= 0, me.reloadT <= 0, reaction <= 0, !(g.royale != nil && royaleMind.ringUrgent) else {
+            underbarrelLob = 0
+            return false
+        }
+        var aimAt = m.map(BotBrain.hullPoint).map { $0 - float3(0, 0.3 * Mech.size, 0) } ?? t.pos + float3(0, 0.3, 0)
+        let base = aimAt
+        let flat = length(float2(aimAt.x - me.pos.x, aimAt.z - me.pos.z))
+        let closest: Float = m.map(BotBrain.launcherClosest) ?? 14
+        guard flat > closest, flat < BotBrain.grenadeReach, g.world.lineOfSight(me.eye, aimAt + float3(0, 0.5, 0)) else {
+            underbarrelLob = 0
+            return false
+        }
+        if underbarrelLob == 0 {
+            guard m != nil || underbarrelWait <= 0, me.underbarrelCool <= 0 else { return false }
+        }
+        var lob: Float?
+        let vel = m?.vel ?? t.vel
+        for _ in 0..<2 {
+            let to = aimAt - me.eye
+            let x = length(float2(to.x, to.z))
+            lob = BotBrain.lobPitch(x: x, y: to.y, speed: Launchers.grenadeSpeed)
+            guard let p = lob else { break }
+            let flight = x / Swift.max(Launchers.grenadeSpeed * cos(p), 1)
+            aimAt = base + float3(vel.x, 0, vel.z) * flight * 0.85
+        }
+        guard let p = lob else {
+            underbarrelLob = 0
+            return false
+        }
+        let to = aimAt - me.eye
+        let wantYaw = atan2(-to.x, -to.z) + aimErr.x * 0.25
+        // It leaves a little above the line of the sights (`fireUnderbarrel`).
+        let wantPitch = p - 0.04 * cos(p) + aimErr.y * 0.25
+        underbarrelLob += dt
+        if me.scoped { cmd.scopeToggle = true }
+        turn(toYaw: wantYaw, toPitch: wantPitch, dt: dt, rate: aim.turnRate)
+        if abs(wrapAngle(wantYaw - aimYaw)) < 0.03 && abs(wantPitch - aimPitch) < 0.03 {
+            cmd.attachment = true
+            underbarrelLob = 0
+            underbarrelWait = m != nil ? 0 : 7 + Float(me.id % 5)
+        } else if underbarrelLob > 1.5 {
+            underbarrelLob = 0
+            underbarrelWait = 4
+        }
+        return true
+    }
+
     /// The pitch that lobs something leaving at `speed` onto a point `x` off on the flat and `y` up (falling as a
     /// grenade does), on the flatter of the two arcs; nil if it can't get there.
     static func lobPitch(x: Float, y: Float, speed v: Float) -> Float? {

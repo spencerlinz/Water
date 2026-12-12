@@ -20,10 +20,23 @@ enum WeaponKind: Int, CaseIterable {
     /// The .50 cal: a heavy bolt-action anti-materiel rifle that kills anyone on foot with one hit. It carries its own
     /// twelve rounds and no more are found or sold: loaded one at a time, and they go with the gun (`FiftyCal.swift`).
     case fifty
+    /// The shotguns (`Shotguns.swift`): each pull fires a spread of pellets that fall off fast with range. The HOWDAH 12,
+    /// a double-barrelled pistol carried as a sidearm, two shells and then a reload; the R-12 pump, loaded a shell at a
+    /// time through its tube; and the AUTO-12, fed from an 8-round box, firing as fast as the trigger holds for about 70%
+    /// of the pump's damage a shot.
+    case pistolShotgun, pumpShotgun, autoShotgun
 
+    /// The grenade launcher is retired (archived in `Archive/grenade-launcher`): its kind stays, so that every other
+    /// kind keeps its number, but it is never found, sold, carried or fired. Its grenades go on in the underbarrel
+    /// launcher a gun can be fitted with (`Attachments.swift`).
     var isLauncher: Bool { self == .rocketLauncher || self == .grenadeLauncher }
+    var retired: Bool { self == .grenadeLauncher }
     /// Its rounds are its own, in the gun, and never come from a carried or bought supply (`FiftyCal.swift`).
     var ownRounds: Bool { self == .fifty }
+    var isShotgun: Bool { self == .pistolShotgun || self == .pumpShotgun || self == .autoShotgun }
+    /// Loaded a round at a time, any reload stopped by a pull of the trigger: the .50 through its port, the pump's tube
+    /// a shell at a time (`Game.singleLoadStep`).
+    var loadsSingly: Bool { self == .fifty || self == .pumpShotgun }
 }
 
 struct WeaponDef {
@@ -50,6 +63,10 @@ struct WeaponDef {
     var armorPen: Float = 0.55  // fraction of the damage that gets through armor
     /// A headshot kills outright, through a helmet and at any range.
     var headshotKills = false
+    /// How many pellets a shot fires, and how wide their cone is (radians from its middle to its edge): one, for
+    /// anything but a shotgun (`Shotguns.swift`).
+    var pellets = 1
+    var pelletSpread: Float = 0
 
     // Asset fit: the transform taking model space to weapon space (+X muzzle, +Y up, origin at grip)
     var modelScale: Float
@@ -123,7 +140,7 @@ struct WeaponDef {
     }
 
     /// One-handed in first person. A grenade counts: it is only ever held for the moment of a throw.
-    var isHandgun: Bool { kind == .pistol || kind == .heavyPistol || kind == .frag }
+    var isHandgun: Bool { kind == .pistol || kind == .heavyPistol || kind == .frag || kind == .pistolShotgun }
 
     /// The most the right wrist bends off the line of the hand in first person, in radians. A pistol's firing grip
     /// keeps it straight, the gun carrying on the line of the forearm.
@@ -180,6 +197,20 @@ struct WeaponDef {
             // A thick polymer pistol grip leaning back 18 degrees; the off hand flat under the wide slotted handguard.
             return Grip(right: Hold(center: float3(0.002, 0.008, 0), fingers: float3(0.951, -0.309, -0.18), thumb: float3(0.309, 0.951, 0), shape: .onThickGrip),
                         left: WeaponDef.underneath(0.032))
+        case .pistolShotgun:
+            // A full curved grip, thicker than the P9's, the off hand cupped under it as on any handgun.
+            // Its grip curves down and back, a revolver's, but the hand takes it high, as a pistol's: the wrist stays
+            // straight behind the bore and the curve fills the palm.
+            return Grip(right: Hold(center: float3(-0.004, -0.002, 0), fingers: float3(0.97, -0.24, -0.06), thumb: float3(0.24, 0.97, 0), shape: .onThickGrip),
+                        left: WeaponDef.cuppedHand)
+        case .pumpShotgun:
+            // A polymer pistol grip leaning back 18 degrees; the off hand under the pump, which it works.
+            return Grip(right: Hold(center: float3(0.0, 0.004, 0), fingers: float3(0.951, -0.309, -0.18), thumb: float3(0.309, 0.951, 0), shape: .onThickGrip),
+                        left: WeaponDef.underneath(0.03))
+        case .autoShotgun:
+            // Its grip leans back 20 degrees; the off hand under the bottom rail.
+            return Grip(right: Hold(center: float3(0.0, 0.004, 0), fingers: float3(0.94, -0.342, -0.18), thumb: float3(0.342, 0.94, 0), shape: .onThickGrip),
+                        left: WeaponDef.underneath(0.03))
         }
     }
 
@@ -294,6 +325,22 @@ struct WeaponDef {
             return Aim(time: 0.32, zoom: 1, spread: 1, moveSpread: 1, heat: 1, kick: 1,
                        pattern: .legs([(1, 0.08, 1.0)], loop: 1),
                        walk: 0.45, sight: float3(-0.0687, 0.1602, 0), eyeRelief: 0.09)
+        case .pistolShotgun:
+            // Down the twin barrels: one big flip a shot, the second barrel's on top of the first's.
+            return Aim(time: 0.17, zoom: 0.86, spread: 0.6, moveSpread: 0.5, heat: 0.5, kick: 1,
+                       pattern: .legs([(1, 0.12, 1.0), (1, 0.18, 1.0)], loop: 1),
+                       walk: 0.75, sight: WeaponDef.shotgunSights.pistol, eyeRelief: 0.42, sightRise: 0.0075)
+        case .pumpShotgun:
+            // A shove straight up each shot, and the pump brings it back down: what an aim tightens is the shot's own
+            // scatter (the pellets' cone is the barrel's).
+            return Aim(time: 0.24, zoom: 0.78, spread: 0.5, moveSpread: 0.5, heat: 0.5, kick: 1,
+                       pattern: .legs([(1, 0.05, 1.0)], loop: 1),
+                       walk: 0.6, sight: WeaponDef.shotgunSights.pump, eyeRelief: 0.2)
+        case .autoShotgun:
+            // Climbs hard and wanders right, then left, through the box.
+            return Aim(time: 0.27, zoom: 0.78, spread: 0.5, moveSpread: 0.5, heat: 0.4, kick: 0.9,
+                       pattern: .legs([(1, 0, 1.0), (3, 0.2, 0.9), (4, -0.3, 0.7)], loop: 4),
+                       walk: 0.58, sight: WeaponDef.shotgunSights.auto, eyeRelief: 0.2)
         case .frag:
             return Aim(time: 0.2, zoom: 1, spread: 1, moveSpread: 1, heat: 1, kick: 1, pattern: .legs([], loop: 1),
                        walk: 1, sight: .zero, eyeRelief: 0.3)
@@ -309,7 +356,8 @@ struct WeaponDef {
     /// The sight is a scope with its own view in place of the gun in hand.
     var hasScope: Bool { kind == .marksman || kind == .fifty || kind == .rocketLauncher }
 
-    static let all: [WeaponDef] = [pistol, rifle, marksman, carbine, smg, heavyPistol, machineGun, frag, rocketLauncher, grenadeLauncher, fal, fifty]
+    static let all: [WeaponDef] = [pistol, rifle, marksman, carbine, smg, heavyPistol, machineGun, frag, rocketLauncher, grenadeLauncher, fal, fifty,
+                                    pistolShotgun, pumpShotgun, autoShotgun]
     static func def(_ k: WeaponKind) -> WeaponDef { all[k.rawValue] }
 
     /// Each team's assault rifle: the AK for attackers, the M4 for defenders.
@@ -440,9 +488,10 @@ struct WeaponDef {
         support: float3(0.207, 0.008, 0),
         viewOffset: float3(0.2, -0.3, -0.3), viewYaw: 0.05, viewPitch: 0.02)
 
-    /// Six frags as fast as the trigger is pulled, lobbed and going off where they land.
+    /// Retired (`Archive/grenade-launcher`; the underbarrel launcher took its place): its kind is kept so the others'
+    /// raw values hold, drawn, if ever, as the rocket launcher (its own model is archived).
     static let grenadeLauncher = WeaponDef(
-        kind: .grenadeLauncher, name: "GRENADE LAUNCHER", model: "grenade_launcher",
+        kind: .grenadeLauncher, name: "GRENADE LAUNCHER", model: "rocket_launcher",
         damage: 0, headMultiplier: 1, rangeFalloff: 0,
         interval: 0.55, automatic: false, magazine: 6, reserve: 0,
         reloadTime: 3, drawTime: 0.8, price: 1400,
@@ -543,6 +592,10 @@ struct UserCmd {
     var ping: PingRequest? = nil
     /// The knife (pressed): a slash, or the next one after it (`Knife.swift`).
     var melee = false
+    /// The gun's attachment input tapped: its underbarrel launcher fired, or with none its light switched; and held: its
+    /// light switched on or off (`Attachments.swift`).
+    var attachment = false
+    var lightSwitch = false
     /// In the anti-mech suit: the katana drawn or put away (the swap key, pressed). See `Katana.swift`.
     var katana = false
     /// In the anti-mech suit with the katana out: on guard (the sights key, right click, held). See `Katana.swift`.
@@ -707,6 +760,8 @@ final class Soldier {
     /// What the gunsmith has done to each gun, by slot: the main gun, the sidearm, then the launcher (which has
     /// nothing done to it). It is the gun's, and goes where the gun goes (`Game.buyMod`).
     var mods = [GunMods(), GunMods(), GunMods()]
+    /// Seconds until the underbarrel launcher can fire again (`Attachments.swift`).
+    var underbarrelCool: Float = 0
     /// Territory: the work done on each class gun (`SoldierClass.choices`), fitted to it each time it is handed out.
     var classGunMods = [GunMods](repeating: GunMods(), count: SoldierClass.choices.count)
     var magazineSize: Int { magazineSize(of: slot) }
@@ -1065,4 +1120,63 @@ final class Soldier {
         reserve[2] = 0
         anim.reset()
     }
+
+}
+
+extension WeaponDef {
+    /// Each shotgun's sights in weapon space, the rear notch or aperture as high as the front bead's tip (measured from
+    /// the models, `Tools/build_shotguns.py`).
+    static let shotgunSights = (pistol: float3(0.1021, 0.0786, 0), pump: float3(0.0188, 0.123, 0), auto: float3(0.0152, 0.1452, 0))
+
+    /// The HOWDAH 12: a double-barrelled 12-gauge pistol, the sidearm's slot. Two shells, one a barrel, a trigger each,
+    /// then the barrels tip down to load two more. Nine pellets a barrel: everything in them at a step or two is 117,
+    /// more than a full life without armour. Its short barrels throw the widest cone of the three.
+    static let pistolShotgun = WeaponDef(
+        kind: .pistolShotgun, name: "HOWDAH 12", model: "pistol_shotgun",
+        damage: 13, headMultiplier: 1.5, rangeFalloff: 0.45,
+        interval: 0.22, automatic: false, magazine: 2, reserve: 16,
+        reloadTime: 2.1, drawTime: 0.5, price: 650,
+        spreadBase: 0.006, spreadMove: 0.02, heatPerShot: 0.01, heatMax: 0.02, kick: 0.055,
+        moveScale: 0.98, killReward: 600, armorPen: 0.5,
+        pellets: 9, pelletSpread: 0.062,
+        modelScale: 1.0,
+        modelRotation: .identity,
+        gripOffset: float3(-0.1486, 0.0618, 0),
+        muzzle: float3(0.3486, 0.0627, 0),
+        support: float3(0.0, -0.01, -0.035),
+        viewOffset: float3(0.1, -0.09, -0.34), viewYaw: 0.05, viewPitch: 0.04)
+
+    /// The R-12: a 12-gauge pump. Ten pellets of 00 buck at 15: 150 if every one lands. Racked each shot, six in the
+    /// tube and loaded a shell at a time (`Game.singleLoadStep`).
+    static let pumpShotgun = WeaponDef(
+        kind: .pumpShotgun, name: "R-12 PUMP", model: "pump_shotgun",
+        damage: 15, headMultiplier: 1.5, rangeFalloff: 0.35,
+        interval: 0.85, automatic: false, magazine: 6, reserve: 24,
+        reloadTime: Shotguns.pumpOpen + 6 * Shotguns.pumpPerShell + Shotguns.pumpClose, drawTime: 0.75, price: 1800,
+        spreadBase: 0.004, spreadMove: 0.03, heatPerShot: 0.0, heatMax: 0.0, kick: 0.045,
+        moveScale: 0.92, killReward: 900, armorPen: 0.5,
+        pellets: 10, pelletSpread: 0.045,
+        modelScale: 1.0,
+        modelRotation: .identity,
+        gripOffset: float3(-0.1893, 0.0561, 0),
+        muzzle: float3(0.6626, 0.092, 0),
+        support: float3(0.3786, 0.075, 0),
+        viewOffset: float3(0.165, -0.12, -0.34), viewYaw: 0.075, viewPitch: 0.02)
+
+    /// The AUTO-12: an automatic 12-gauge fed from an 8-round box, four shots a second. Ten pellets at 10.5: 105 if
+    /// every one lands, 70% of the pump's.
+    static let autoShotgun = WeaponDef(
+        kind: .autoShotgun, name: "AUTO-12", model: "auto_shotgun",
+        damage: 10.5, headMultiplier: 1.5, rangeFalloff: 0.38,
+        interval: 0.24, automatic: true, magazine: 8, reserve: 32,
+        reloadTime: 3.0, drawTime: 0.8, price: 3100,
+        spreadBase: 0.005, spreadMove: 0.035, heatPerShot: 0.006, heatMax: 0.02, kick: 0.03,
+        moveScale: 0.88, killReward: 600, armorPen: 0.5,
+        pellets: 10, pelletSpread: 0.052,
+        modelScale: 1.0,
+        modelRotation: .identity,
+        gripOffset: float3(-0.1845, 0.0708, 0.0055),
+        muzzle: float3(0.6452, 0.0897, 0),
+        support: float3(0.4282, 0.0747, 0),
+        viewOffset: float3(0.165, -0.12, -0.34), viewYaw: 0.075, viewPitch: 0.02)
 }

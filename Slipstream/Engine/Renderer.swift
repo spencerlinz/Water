@@ -78,6 +78,17 @@ struct DynamicLight {
     var color: float3
 }
 
+/// A light thrown one way, in a cone: a gun light.
+struct SpotLight {
+    var position: float3
+    var direction: float3
+    var range: Float
+    var color: float3
+    /// Cosines of the cone's edge and of where it is at full strength inside it.
+    var cosOuter: Float
+    var cosInner: Float
+}
+
 struct StencilDecal {
     var texture: MTLTexture
     var vertices: [ParticleVertex]
@@ -98,6 +109,8 @@ final class RenderFrame {
     var particles: [ParticleVertex] = []
     var vmParticles: [ParticleVertex] = []
     var lights: [DynamicLight] = []
+    /// Gun lights (`Game.torches`), any number: the renderer keeps those nearest the eye.
+    var torches: [SpotLight] = []
     var portraits: [PortraitRequest] = []
     var showcases: [ShowcaseRequest] = []
     var exposure: Float = 1
@@ -950,6 +963,19 @@ final class Renderer {
             withUnsafeMutableBytes(of: &uniforms.lampPos) { $0.copyBytes(from: pos.withUnsafeBytes { Array($0) }) }
             withUnsafeMutableBytes(of: &uniforms.lampColor) { $0.copyBytes(from: col.withUnsafeBytes { Array($0) }) }
             uniforms.lampInfo = float4(Float(Swift.min(f.cityLamps.count, Int(CITY_LAMPS))), 0, 0, 0)
+        }
+        if !f.torches.isEmpty {
+            var pos = [float4](repeating: .zero, count: Int(TORCHES)), dir = pos, col = pos
+            let near = f.torches.sorted { length($0.position - f.eye) < length($1.position - f.eye) }
+            for (k, t) in near.prefix(Int(TORCHES)).enumerated() {
+                pos[k] = float4(t.position, t.range)
+                dir[k] = float4(normalize(t.direction), t.cosOuter)
+                col[k] = float4(t.color, t.cosInner)
+            }
+            withUnsafeMutableBytes(of: &uniforms.torchPos) { $0.copyBytes(from: pos.withUnsafeBytes { Array($0) }) }
+            withUnsafeMutableBytes(of: &uniforms.torchDir) { $0.copyBytes(from: dir.withUnsafeBytes { Array($0) }) }
+            withUnsafeMutableBytes(of: &uniforms.torchColor) { $0.copyBytes(from: col.withUnsafeBytes { Array($0) }) }
+            uniforms.torchInfo = float4(Float(Swift.min(f.torches.count, Int(TORCHES))), 0, 0, 0)
         }
         uniforms.time = f.time
         uniforms.shadowParams = shadowParams

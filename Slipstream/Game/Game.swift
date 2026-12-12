@@ -35,6 +35,11 @@ enum GameSound {
     case headshotDeath
     case reload(own: Bool)
     case dryFire
+    /// A pump shotgun racked after a shot (`Shotguns.swift`); a shell going into the player's own gun; a weapon light
+    /// switched on or off (`Attachments.swift`).
+    case pump(float3, own: Bool)
+    case shellIn
+    case lightClick(float3, own: Bool)
     case bombBeep(float3)
     case plantComplete
     case explosion(float3)
@@ -612,6 +617,13 @@ final class Game {
                 // Now and then the FAL, with armour still to buy; the gunsmith below may scope it.
                 s.money -= WeaponDef.fal.price
                 s.give(.fal)
+            } else if s.money >= WeaponDef.autoShotgun.price + Game.armorPrice && Int.random(in: 0..<9) == 0 {
+                // Now and then a shotgun, for the close rooms: the AUTO-12 with money, else the pump.
+                s.money -= WeaponDef.autoShotgun.price
+                s.give(.autoShotgun)
+            } else if s.money >= WeaponDef.pumpShotgun.price && Int.random(in: 0..<9) == 0 {
+                s.money -= WeaponDef.pumpShotgun.price
+                s.give(.pumpShotgun)
             } else if s.money >= WeaponDef.machineGun.price + Game.armorPrice && Int.random(in: 0..<4) == 0 {
                 statsMachineGuns += 1
                 s.money -= WeaponDef.machineGun.price
@@ -629,7 +641,12 @@ final class Game {
         // otherwise, while they can: it is that or the knife.
         let spare = s.primary == nil ? 0 : Game.armorPrice
         let basic = !s.hasSidearm || s.sidearm == .pistol
-        if basic && s.money >= WeaponDef.heavyPistol.price + spare
+        if basic && s.money >= WeaponDef.pistolShotgun.price + spare && Int.random(in: 0..<8) == 0 {
+            // Now and then the HOWDAH: two shells for the corner.
+            s.money -= WeaponDef.pistolShotgun.price
+            dropForPurchase(of: .pistolShotgun, by: s)
+            s.give(.pistolShotgun, draw: s.primary == nil)
+        } else if basic && s.money >= WeaponDef.heavyPistol.price + spare
             && Int.random(in: 0..<(s.primary == nil ? 2 : 4)) == 0 {
             s.money -= WeaponDef.heavyPistol.price
             dropForPurchase(of: .heavyPistol, by: s)
@@ -705,10 +722,11 @@ final class Game {
             return true
         }
         switch item {
-        case 1, 2, 3, 4, 6, 9, 10, 11:
+        case 1, 2, 3, 4, 6, 9, 10, 11, 13, 14, 15:
             // Armor keeps 5, so that the keys people already know don't move; the FAL came later and is 9, the P9 (once
-            // everyone had one free) 10, the .50 11.
-            let kinds: [Int: WeaponKind] = [1: WeaponDef.teamRifle(p.team), 2: .smg, 3: .marksman, 4: .heavyPistol, 6: .machineGun, 9: .fal, 10: .pistol, 11: .fifty]
+            // everyone had one free) 10, the .50 11; the smoke took 12, and the shotguns 13 to 15 (`Shotguns.swift`).
+            let kinds: [Int: WeaponKind] = [1: WeaponDef.teamRifle(p.team), 2: .smg, 3: .marksman, 4: .heavyPistol, 6: .machineGun, 9: .fal, 10: .pistol, 11: .fifty,
+                                            13: .pistolShotgun, 14: .pumpShotgun, 15: .autoShotgun]
             let k = kinds[item]!
             let d = WeaponDef.def(k)
             let owned = d.isHandgun ? p.hasSidearm && p.sidearm == k : p.primary == k
@@ -1223,6 +1241,8 @@ final class Game {
 
         // Aim down the sights (or through the scope). Asked for while reloading, the sights come up when it's done.
         if cmd.scopeToggle { s.scoped.toggle() }
+        // The underbarrel launcher and the light (`Attachments.swift`).
+        attachmentLogic(s, cmd: cmd, dt: dt)
         // A launcher fires what it fires its own way (`Launchers.swift`).
         let held = s.weapon
         if held.kind.isLauncher {
@@ -1230,9 +1250,9 @@ final class Game {
             return
         }
 
-        // The .50 loads a round at a time, and a pull of the trigger can stop it (`FiftyCal.swift`).
-        if s.reloadT > 0 && held.kind.ownRounds {
-            fiftyReloadStep(s, cmd: cmd, dt: dt)
+        // The .50 and the pump load a round at a time, and a pull of the trigger can stop it (`Shotguns.swift`).
+        if s.reloadT > 0 && held.kind.loadsSingly {
+            singleLoadStep(s, cmd: cmd, dt: dt)
             s.triggerHeld = cmd.fire
             return
         }
@@ -1276,7 +1296,7 @@ final class Game {
 
     func startReload(_ s: Soldier) {
         // The .50's is as long as the rounds it will load.
-        s.reloadT = s.weapon.kind.ownRounds ? FiftyCal.reloadTime(s, rounds: FiftyCal.toLoad(s)) : s.reloadTime
+        s.reloadT = s.weapon.kind.loadsSingly ? s.singleLoadTime(rounds: s.singleLoadCount) : s.reloadTime
         // The scope comes off the eye to work the bolt and load; open sights come back up after the reload.
         if s.weapon.hasScope { s.scoped = false }
         onSound?(.reload(own: s === player))
@@ -1341,6 +1361,8 @@ final class Game {
         if !s.onGround { spread += w.spreadMove * 1.4 + (w.kind == .smg ? 0.008 : 0.03) }
         spread += s.heat * lerp(1, aim.heat, a)
         if s.crouch > 0.5 { spread *= aim.crouch }
+        // A laser on the gun puts its dot where the shots go: from the hip they bunch tighter round it (`Attachments.swift`).
+        if mods(of: s, firing: w).hasLaser(on: w) { spread *= lerp(Attachments.laserHipSpread, 1, a) }
         return spread
     }
 
@@ -1400,7 +1422,11 @@ final class Game {
             : s.eye + float3(0, -0.2, 0) + viewForward(yaw: s.yaw, pitch: s.pitch) * 0.8
         if role == .client {
             // A client draws its own at once; the host decides what it hits.
-            if s === player { spawnBullet(s, w, origin: origin, dir: dir, muzzle: muzzle, visual: true) }
+            if s === player {
+                for k in 0..<w.pellets {
+                    spawnBullet(s, w, origin: origin, dir: w.pelletDirection(dir, index: k, jitter: randf), muzzle: muzzle, visual: true, pellet: k)
+                }
+            }
             return
         }
         if let t = s.brain?.target {
@@ -1409,7 +1435,12 @@ final class Game {
         }
         onNetEvent?(.shot(soldier: UInt8(s.id), weapon: UInt8(w.kind.rawValue), muzzle: muzzle, end: muzzle + dir * 100))
         // It travels (`Bullets.swift`).
-        spawnBullet(s, w, origin: origin, dir: dir, muzzle: muzzle, visual: false, seenAt: s.remoteControlled ? s.seenAt : 0)
+        // A shotgun's pellets each go on their own way, round the shot's (`Shotguns.swift`).
+        for k in 0..<w.pellets {
+            spawnBullet(s, w, origin: origin, dir: w.pelletDirection(dir, index: k, jitter: randf), muzzle: muzzle, visual: false,
+                        seenAt: s.remoteControlled ? s.seenAt : 0, pellet: k)
+        }
+        if w.kind == .pumpShotgun { onSound?(.pump(s.pos, own: s === player)) }
     }
 
     /// zone: 0 head, 1 body and arms, 2 legs. Normally the pieces of the soldier as last drawn (`SoldierAnim.hitShapes`),
@@ -1447,7 +1478,7 @@ final class Game {
     func applyDamage(_ v: Soldier, from s: Soldier, weapon w: WeaponDef, zone: Int, distance: Float, dir: float3, barrel: Int? = nil) {
         // A royale has its own numbers: fights there are against health and a shield, and last longer.
         let royaleStats = mode == .royale ? w.royale : nil
-        var dmg = (royaleStats?.damage ?? w.damage) * GunMods.damageScales[barrel ?? mods(of: s, firing: w).barrel] * Swift.max(0.4, 1 - w.rangeFalloff * distance / 10)
+        var dmg = (royaleStats?.damage ?? w.damage) * GunMods.damageScales[barrel ?? mods(of: s, firing: w).barrel] * Game.rangeScale(w, distance: distance)
             * classDamage(s, firing: w)
         switch zone {
         case 0: dmg *= royaleStats?.head ?? w.headMultiplier

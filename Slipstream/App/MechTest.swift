@@ -537,14 +537,7 @@ enum MechTest {
             shooter.pitch = -0.9
             let flat = float3(-sin(shooter.yaw), 0, -cos(shooter.yaw))
             let spot = shooter.pos + flat * 0.9 + float3(0, 0.05, 0)
-            let rockets = shooter.kit.ammo[AmmoType.rocket.rawValue], loaded = shooter.mag[2]
-            r.addLoot(LootItem(type: .gun, gun: .grenadeLauncher, pos: spot))
-            let took = game.royaleUse(shooter)
-            check("picking up a grenade launcher swaps it for the rocket launcher, and keeps the rifle",
-                  took && shooter.launcher == .grenadeLauncher && shooter.primary == .rifle && shooter.slot == 2
-                  && r.loot.contains { !$0.taken && $0.type == .gun && $0.gun == .rocketLauncher && length($0.pos - spot) < 1.5 }
-                  && shooter.kit.ammo[AmmoType.rocket.rawValue] == rockets + loaded,
-                  "took \(took), launcher \(shooter.launcher.map { "\($0)" } ?? "-"), rockets \(rockets)+\(loaded) to \(shooter.kit.ammo[AmmoType.rocket.rawValue])")
+            _ = spot
             var st = shooter.netState(outfit: "rook")
             var w = ByteWriter(kind: .snapshot)
             st.mag2 = 4
@@ -554,7 +547,7 @@ enum MechTest {
             let back = SoldierState(&rd, full: false, previous: st)
             let copy = Soldier(id: 250, name: "copy", team: shooter.team, isPlayer: false)
             copy.applyNetState(back, isYou: false, keepWeaponState: false, firstOfRound: false)
-            check("the launcher and what it has loaded go to the other players", copy.launcher == .grenadeLauncher && copy.mag[2] == 4
+            check("the launcher and what it has loaded go to the other players", copy.launcher == .rocketLauncher && copy.mag[2] == 4
                   && copy.primary == .rifle && copy.slot == 2 && w.data.count - 6 == st.encodedSize(full: false), "\(w.data.count)")
         }
 
@@ -563,7 +556,7 @@ enum MechTest {
         check("enemy mechs get an armour bar and your own squad's don't",
               !hud.mechBarSubjects(for: me).contains { $0 === mech } && hud.mechBarSubjects(for: shooter).contains { $0 === mech })
 
-        // A grenade launcher fires the frags its carrier has, and they go off where they land.
+        // An underbarrel launcher fires the frags its carrier has, and they go off where they land.
         let lobber = fighters.first { $0 !== me && $0.squad != me.squad && $0 !== victim && $0 !== target && $0 !== shooter }!
         let mark = fighters.first { $0 !== me && $0.squad != lobber.squad && $0 !== victim && $0 !== target && $0 !== shooter && $0 !== lobber && $0.squad != me.squad }!
         lobber.alive = true
@@ -579,12 +572,14 @@ enum MechTest {
             let d = mark.chest - lobber.eye
             if abs(mark.pos.y - lobber.pos.y) < 0.3 && map.world.raycast(origin: lobber.eye, dir: normalize(d), maxT: length(d)) == nil { break }
         }
-        lobber.equip(.grenadeLauncher, mag: 0, reserve: 0)
+        var underbarrel = GunMods()
+        underbarrel.underbarrel = 1
+        lobber.equip(.rifle, mag: 30, reserve: 90, mods: underbarrel)
         lobber.grenades = 3
         lobber.drawT = 0
         let at = mark.pos - lobber.eye
         var lob = UserCmd(yaw: atan2(-at.x, -at.z), pitch: asin(at.y / length(at)))
-        lob.fire = true
+        lob.attachment = true
         game.simulate(lobber, cmd: &lob, dt: dt)
         let fired = game.projectiles.contains { $0.kind == .grenade && $0.shooter == lobber.id }
         for _ in 0..<Int(1.5 / dt) {
@@ -592,12 +587,13 @@ enum MechTest {
             game.simulate(lobber, cmd: &idle, dt: dt)
             game.update(dt: dt, playerCmd: UserCmd(yaw: mech.yaw, pitch: 0))
         }
-        check("the grenade launcher fires one of the frags carried, and it goes off where it lands", fired && lobber.grenades == 2
+        check("the AK's underbarrel launcher fires one of the frags carried, and it goes off where it lands", fired && lobber.grenades == 2
               && (mark.health < 100 || !mark.alive || mark.kit.downed), String(format: "%d frags left, mark at %.0f", lobber.grenades, mark.health))
 
         // At a station.
         let rows = game.royaleShop(for: me).map(\.item)
-        check("a station sells a mech, both launchers and rockets", [RoyaleShopItem.mech, .rocketLauncher, .rockets, .grenadeLauncher].allSatisfy(rows.contains))
+        check("a station sells a mech, the rocket launcher and rockets, and no grenade launcher",
+              [RoyaleShopItem.mech, .rocketLauncher, .rockets].allSatisfy(rows.contains) && !rows.contains(.grenadeLauncher))
 
         // Locals hate mechs: one in sight, they put their guns away for rocket launchers and fire at it.
         do {

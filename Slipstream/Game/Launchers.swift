@@ -8,8 +8,9 @@ import simd
 // enemy mech for `lockTime`, it locks on: the rocket then homes on that mech, turning hard enough to follow one that
 // walks or dashes. Unlocked, it flies straight, at anything. It hurts soldiers too, but it is a mech's worst fear.
 //
-// The grenade launcher fires the frag grenades its carrier has, lobbed on an arc and going off where they land, as
-// fast as the trigger is pulled: it has no rounds of its own, so every grenade picked up is another shot.
+// The grenade launcher is retired: its code and model are archived in `Archive/grenade-launcher`. What it fired, the
+// frags its carrier has lobbed on an arc, an underbarrel launcher on a gun fires now (`Attachments.swift`), with the
+// same speed and the same grenade (`grenadeSpeed`, `grenadeVsMech`).
 
 enum Launchers {
     /// Seconds held on a mech, sights up, to lock on; and how far off the middle of the view it may be.
@@ -44,8 +45,9 @@ extension Game {
             startReload(s)
             return
         }
-        guard pulled, s.cooldown <= 0, s.drawT <= 0 else { return }
-        let loaded = w.kind == .rocketLauncher ? s.mag[s.slot] > 0 : s.grenades > 0
+        // (Only the rocket launcher is still carried.)
+        guard w.kind == .rocketLauncher, pulled, s.cooldown <= 0, s.drawT <= 0 else { return }
+        let loaded = s.mag[s.slot] > 0
         guard loaded else {
             if s === player { onSound?(.dryFire) }
             s.cooldown = 0.3
@@ -62,24 +64,15 @@ extension Game {
         let dir = viewForward(yaw: s.yaw + s.recoil.x, pitch: s.pitch + s.recoil.y * 0.3)
         let right = normalize(cross(dir, float3(0, 1, 0)))
         let from = s.eye + dir * 0.7 + right * 0.12 - float3(0, 0.08, 0)
-        if w.kind == .rocketLauncher {
-            s.mag[s.slot] = 0
-            let locked = s.lockT >= Launchers.lockTime ? s.lockMech : nil
-            let r = Projectile(kind: .rocket, pos: from, vel: dir * Launchers.rocketSpeed, shooter: s.id, mech: -1,
-                               life: Projectile.Kind.rocket.life, target: locked)
-            projectiles.append(r)
-            onNetEvent?(.rocket(kind: Projectile.Kind.rocket.rawValue, pos: from, vel: r.vel, target: locked.map { UInt8(truncatingIfNeeded: $0) } ?? 255))
-            s.lockT = 0
-            // The next one goes in by itself, while there are any.
-            if s.kit.ammo[AmmoType.rocket.rawValue] > 0 { s.reloadT = s.reloadTime }
-        } else {
-            s.grenades -= 1
-            // A little lofted, as the sight is set for the middle distance.
-            let lob = normalize(dir + float3(0, 0.04, 0))
-            let r = Projectile(kind: .grenade, pos: from, vel: lob * Launchers.grenadeSpeed, shooter: s.id, mech: -1, life: Projectile.Kind.grenade.life)
-            projectiles.append(r)
-            onNetEvent?(.rocket(kind: Projectile.Kind.grenade.rawValue, pos: from, vel: r.vel, target: 255))
-        }
+        s.mag[s.slot] = 0
+        let locked = s.lockT >= Launchers.lockTime ? s.lockMech : nil
+        let r = Projectile(kind: .rocket, pos: from, vel: dir * Launchers.rocketSpeed, shooter: s.id, mech: -1,
+                           life: Projectile.Kind.rocket.life, target: locked)
+        projectiles.append(r)
+        onNetEvent?(.rocket(kind: Projectile.Kind.rocket.rawValue, pos: from, vel: r.vel, target: locked.map { UInt8(truncatingIfNeeded: $0) } ?? 255))
+        s.lockT = 0
+        // The next one goes in by itself, while there are any.
+        if s.kit.ammo[AmmoType.rocket.rawValue] > 0 { s.reloadT = s.reloadTime }
     }
 
     /// Locking a rocket launcher onto a mech: sights up and held on one of another squad's, in reach and in view.

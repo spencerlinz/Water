@@ -99,6 +99,10 @@ final class BotBrain {
     private var burstOn = true
     /// Seconds the rocket launcher's sights have been held on a mech without a lock (`BotLaunchers.swift`).
     var launcherAim: Float = 0
+    /// The underbarrel launcher (`Attachments.swift`): how long it has been lifting the gun to lob one, and how long
+    /// until it would try again at someone on foot.
+    var underbarrelLob: Float = 0
+    var underbarrelWait: Float = 0
     /// Low in a fight, or healing in sight of someone: where it is getting out of their sight, and until it looks again
     /// (`BotCare.swift`).
     var coverSpot: float3?
@@ -570,6 +574,8 @@ final class BotBrain {
         // With a launcher that has something to fire and the mech in its reach, that rather than the gun
         // (`BotLaunchers.swift`); with the launcher in hand and it not the thing for this, back to the gun.
         if let m = theirMech, launcherFight(g, t, m, cmd: &cmd, dt: dt, desiredMove: &desiredMove) { return }
+        // A frag lobbed from the gun's underbarrel launcher, at a mech or now and then at someone further off.
+        if underbarrelFight(g, t, theirMech, dt: dt, cmd: &cmd) { return }
         if me.slot == 2 && !me.kit.suit && me.grenadeInHand == 0 && me.has(slot: gunToGoBackTo) { cmd.selectSlot = gunToGoBackTo }
 
         // Aim for the upper chest; better bots favour the head sometimes.
@@ -699,6 +705,8 @@ final class BotBrain {
             case .fal: range = me.sight.isScope ? 140 : 110
             case .rifle, .carbine, .machineGun: range = 75
             case .smg: range = 38
+            case .pistolShotgun: range = 16
+            case .pumpShotgun, .autoShotgun: range = 24
             default: range = 30
             }
             if dist > range {
@@ -707,6 +715,11 @@ final class BotBrain {
                 cmd.crouch = false
                 desiredMove = followPath(to: t.pos, game: g, dt: dt)
             }
+        }
+        // A shotgun's pellets do next to nothing past a few tens of metres: held until they are closer.
+        if g.mode != .royale && w.kind.isShotgun && dist > 32 {
+            cmd.fire = false
+            cmd.firePressed = false
         }
         // Up close, the knife, when it is the better choice (`Knife.swift`).
         _ = knifeChoice(g, t, cmd: &cmd, desiredMove: &desiredMove)

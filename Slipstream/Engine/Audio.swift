@@ -464,6 +464,12 @@ final class AudioSystem {
             if own { play2D(buffers["reload"]!, volume: 0.5) }
         case .dryFire:
             play2D(buffers["dry"]!, volume: 0.5)
+        case let .pump(pos, own):
+            if own { play2D(buffers["pump"]!, volume: 0.55) } else if inEarshot(pos, 30) { play3D(buffers["pump"]!, at: pos + float3(0, 1.3, 0), volume: 0.5) }
+        case .shellIn:
+            play2D(buffers["shellIn"]!, volume: 0.4)
+        case let .lightClick(pos, own):
+            if own { play2D(buffers["lightClick"]!, volume: 0.5) } else if inEarshot(pos, 10) { play3D(buffers["lightClick"]!, at: pos + float3(0, 1.4, 0), volume: 0.35) }
         case let .bombBeep(pos):
             play3D(buffers["beep"]!, at: pos, volume: 1.0)
         case .plantComplete:
@@ -819,10 +825,9 @@ final class AudioSystem {
         if let t = files["step"] { steps = t.map { $0.inOneChannel(format) } }
         for kind in WeaponKind.allCases {
             // The launchers have none of their own made above: without files, they fire with the nearest gun's.
-            if kind.isLauncher {
-                let like: WeaponKind = kind == .rocketLauncher ? .marksman : .heavyPistol
-                shotSounds[kind.rawValue] = shotSounds[like.rawValue]
-                shotBank[kind.rawValue] = shotBank[like.rawValue]
+            if kind == .rocketLauncher {
+                shotSounds[kind.rawValue] = shotSounds[WeaponKind.marksman.rawValue]
+                shotBank[kind.rawValue] = shotBank[WeaponKind.marksman.rawValue]
             }
             if let t = files["gun.\(kind).own"] { shotSounds[kind.rawValue] = t.map { $0.inBothEars(stereoFormat) } }
             for band in ShotBand.allCases {
@@ -1560,15 +1565,26 @@ final class AudioSystem {
             GunVoice(crack: 0.95, body: 0.85, bodyFreq: 118, tail: 0.5, tailDecay: 7.5, brightness: 0.68, length: 0.8),
             // Grenades aren't fired, but the list is indexed by weapon kind.
             GunVoice(crack: 0, body: 0, bodyFreq: 100, tail: 0, tailDecay: 10, brightness: 0.5, length: 0.1),
-            // The launchers' come as files (`installRecordings`): these only keep the list in step with the kinds.
+            // The rocket launcher's comes as a file, or the marksman's (`installRecordings`): this only keeps the list in
+            // step with the kinds.
             GunVoice(crack: 0, body: 0, bodyFreq: 100, tail: 0, tailDecay: 10, brightness: 0.5, length: 0.1),
-            GunVoice(crack: 0, body: 0, bodyFreq: 100, tail: 0, tailDecay: 10, brightness: 0.5, length: 0.1),
+            // The grenade launcher's slot, retired, is the underbarrel launcher's now (`Attachments.swift`): a 40 mm round
+            // is a low hollow thump, hardly a crack at all, and a short rush of gas.
+            GunVoice(crack: 0.15, body: 1.0, bodyFreq: 105, tail: 0.25, tailDecay: 9, brightness: 0.22, length: 0.6),
             // FAL: a full-power 7.62 NATO round, heavier than any of the 5.56s and the AK. A hard crack, a deep chest
             // punch lower than the AK's, and a long rolling tail; short of the marksman rifle's boom only in its length.
             GunVoice(crack: 1.0, body: 1.15, bodyFreq: 76, tail: 0.95, tailDecay: 3.0, brightness: 0.7, length: 1.6),
             // .50 cal: the biggest round there is, through a muzzle brake. A hard, bright blast from the brake's ports,
             // a body lower than anything else and a long thunder of a tail.
             GunVoice(crack: 1.0, body: 1.3, bodyFreq: 56, tail: 1.0, tailDecay: 2.2, brightness: 0.85, length: 2.3),
+            // HOWDAH 12: a 12-gauge from barrels a hand long. All blast and flash, a flat slap with a big low thump
+            // and a short tail.
+            GunVoice(crack: 1.0, body: 1.2, bodyFreq: 70, tail: 0.6, tailDecay: 6, brightness: 0.62, length: 1.0),
+            // R-12 pump: the deep, round boom of a 12-gauge from a full barrel, darker than any rifle, rolling off.
+            GunVoice(crack: 0.75, body: 1.3, bodyFreq: 62, tail: 0.8, tailDecay: 4.0, brightness: 0.45, length: 1.4),
+            // AUTO-12: the same shell from a gas-operated gun with a brake: a little sharper, a shorter tail that
+            // stacks up when it runs.
+            GunVoice(crack: 0.9, body: 1.15, bodyFreq: 68, tail: 0.6, tailDecay: 6.0, brightness: 0.58, length: 1.0),
         ]
         assert(guns.count == WeaponKind.allCases.count)
         // Your own gun, close up and in full.
@@ -1786,6 +1802,19 @@ final class AudioSystem {
             click(t, at: 0.15, 900, 0.5) + click(t, at: 0.55, 520, 0.6) + click(t, at: 1.15, 1100, 0.5) + click(t, at: 1.28, 760, 0.7)
         }
         buffers["dry"] = make(0.08) { t, _ in click(t, at: 0, 2200, 0.7) }
+        // A pump racked (`Shotguns.pumpRackStart`): the forend slammed back, the empty hull ticking off, and run forward
+        // home with a heavier clack. A little after the shot, as the hand goes back.
+        var pumpLP: Float = 0
+        buffers["pump"] = make(0.62) { t, _ in
+            let n = Float.random(in: -1...1)
+            pumpLP += (n - pumpLP) * 0.25
+            let slide = (t > 0.2 && t < 0.3) || (t > 0.42 && t < 0.5) ? pumpLP * 0.12 : 0
+            return click(t, at: 0.2, 620, 0.75) + click(t, at: 0.235, 1900, 0.25) + click(t, at: 0.5, 430, 0.9) + click(t, at: 0.515, 980, 0.4) + slide
+        }
+        // A shell pushed into a tube or a barrel: a soft slide and a click.
+        buffers["shellIn"] = make(0.2) { t, _ in click(t, at: 0.02, 1300, 0.35) + click(t, at: 0.09, 700, 0.45) }
+        // A weapon light's tailcap pressed.
+        buffers["lightClick"] = make(0.06) { t, _ in click(t, at: 0, 3100, 0.45) + click(t, at: 0.018, 2400, 0.3) }
         buffers["beep"] = make(0.09) { t, _ in
             (sin(2 * .pi * 1760 * t) > 0 ? Float(0.5) : -0.5) * Float(exp(-t * 18))
         }

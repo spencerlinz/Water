@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 83
+    static let version: UInt8 = 84
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -194,6 +194,9 @@ struct NetCommand: Equatable {
         static let rollRight = Buttons(rawValue: 1 << 15)
         /// A smoke grenade thrown at once (`Smoke.swift`).
         static let smoke = Buttons(rawValue: 1 << 16)
+        /// The gun's attachment input, tapped and held (`Attachments.swift`).
+        static let attachment = Buttons(rawValue: 1 << 17)
+        static let lightSwitch = Buttons(rawValue: 1 << 18)
     }
 
     var seq: UInt32 = 0

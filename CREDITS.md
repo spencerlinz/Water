@@ -47,7 +47,7 @@ The MP5 (`Assets/models/mp5_smg/`), M249 (`Assets/models/m249_lmg/`) and frag gr
 The sights a gun can be fitted with at a buy station (`Assets/models/optic_*`: holographic, red dot, and
 the handgun's small red dot) are modelled and textured from scratch by `Tools/build_optics.py`, and are CC0.
 
-The battle royale's loot on the ground (`Assets/models/loot_*`: the ammo cans, the marksman cartridges, the three shield
+The battle royale's loot on the ground (`Assets/models/loot_*`: the ammo cans, the marksman cartridges, the box of shotgun shells, the three shield
 plates, the patch kit, the med pack, the shield cell, the shield pack and the cash) is modelled and textured from scratch by
 `Tools/build_loot.py`, and is CC0.
 
@@ -71,6 +71,18 @@ The two anti-mech shoulder weapons and their rounds (`Assets/models/rocket_launc
 `Assets/models/rocket_projectile/`, `Assets/models/launcher_grenade/`: an 84 mm recoilless launcher with its fire-control
 sight, a six-shot revolver 40 mm grenade launcher with its reflex sight, the rocket and the grenade in flight) are
 original work, modelled and textured from scratch by `Tools/build_launchers.py`, and are CC0.
+
+The shotguns and their shell (`Assets/models/pistol_shotgun/`, `Assets/models/pump_shotgun/`,
+`Assets/models/auto_shotgun/`, `Assets/models/shotgun_shell/`: a double-barrelled 12-gauge howdah-style break-action
+pistol with walnut furniture and its barrels as a part of their own for the reload, a pump-action with a tube magazine
+and its pump forend as a part of its own, an original select-fire automatic with a railed handguard and its box magazine
+as a part of its own, and a red 12-gauge shell) are original work, modelled and textured from scratch by
+`Tools/build_shotguns.py` (on the framework of `Tools/build_launchers.py`), and are CC0.
+
+The rail attachments (`Assets/models/ugl_launcher/`, `Assets/models/weapon_light/`, `Assets/models/weapon_light_pistol/`,
+`Assets/models/laser_module/`: an underbarrel 40 mm grenade launcher, a tube weapon light for a side rail, a compact
+pistol light and a laser aiming module, the lenses and the emitter each a material of its own) are original work,
+modelled and textured from scratch by `Tools/build_attachments.py`, and are CC0.
 
 The combat knife every soldier carries for the quick melee (`Assets/models/combat_knife/`, with
 `Assets/models/combat_knife.json` saying where its grip and point are): a 7-inch clip-point blade with a blackened finish,

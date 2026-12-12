@@ -342,6 +342,18 @@ fragment SmokeColors smoke_fs(SmokeOut in [[stage_in]],
             float od = smokeTowardSoft(c, p, dir, dist);
             light += frame.lightColor[j].rgb * (fall * smokeThrough(od, dot(rd, dir)) * lampK);
         }
+        // A gun light's beam through it: lit only inside the cone.
+        for (int j = 0; j < int(frame.torchInfo.x); ++j) {
+            float3 dl = frame.torchPos[j].xyz - p;
+            float dist = length(dl);
+            float fall = saturate(1.0 - dist / frame.torchPos[j].w);
+            if (fall <= 0.0) continue;
+            float3 dir = dl / max(dist, 0.01);
+            float cone = smoothstep(frame.torchDir[j].w, frame.torchColor[j].w, dot(-dir, frame.torchDir[j].xyz));
+            if (cone <= 0.0) continue;
+            float od = smokeTowardSoft(c, p, dir, dist);
+            light += frame.torchColor[j].rgb * (fall * fall * cone / (4.0 + dist * dist) * smokeThrough(od, dot(rd, dir)) * lampK);
+        }
         S += T * lost * light * SMOKE_ALBEDO;
         tSum += T * lost * t;
         wSum += T * lost;

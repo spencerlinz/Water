@@ -5,6 +5,7 @@ by its shape before its colour.
     light rounds     a small olive steel ammo can with an amber band
     heavy rounds     a big wide ammo can, darker, with two green bands
     marksman rounds  an open carton of long brass rifle cartridges, blue label
+    shells           an open box of twenty-five red 12-gauge shells standing crimp up, red label
     shield plate     a curved ceramic plate in a fabric cover, its binding and bars white (I), blue (II) or purple (III),
                      and thicker at each level
     patch kit        a vacuum-sealed field dressing with a gauze roll beside it
@@ -14,7 +15,7 @@ by its shape before its colour.
     cash             a strapped stack of greenish banknotes with a few loose ones fanned on top, built 1.6 times real
                      size so it is noticed on the ground
 
-Usage: python3 -I Tools/build_loot.py <project root>
+Usage: python3 -I Tools/build_loot.py <project root> [name ...]     (names like loot_ammo_shells; none: all of them)
 
 Each lies on the ground at y = 0, centred, its long side along X. Writes Assets/models/loot_<kind>/. Needs numpy and
 Pillow. Original work, dedicated to the public domain (CC0).
@@ -355,6 +356,62 @@ def cartridges():
     write("loot_ammo_marksman", m, a)
 
 
+# MARK: the shotgun shells
+
+SHELL_RED = lin(242, 77, 64)    # the shells' loot colour
+
+
+def shells():
+    """An open box of twenty-five 12-gauge shells: a card box with a red label round it, its lid folded back flat
+    beside it, the shells standing crimp up in five rows of five, a red hull and a brass head showing over the rim."""
+    m, a = Mesh(), Atlas()
+    card, label, inside, hull, crimp, brass = ((0, 0, 0.5, 0.5), (0.5, 0, 1, 0.5), (0, 0.5, 0.5, 1), (0.5, 0.5, 0.75, 0.75),
+                                               (0.75, 0.5, 1, 0.75), (0.5, 0.75, 1, 1))
+    a.fill(card, lin(232, 226, 210), 0.82, 0.0, grain=0.08, seed=41)
+    a.fill(label, lin(236, 232, 220), 0.8, 0.0, seed=42)
+    a.stripe(label, 0.0, 0.5, SHELL_RED, 0.7, 0.0)
+    a.stripe(label, 0.84, 0.92, SHELL_RED, 0.7, 0.0)
+    a.drawn((0.56, 0.30, 0.94, 0.42), lambda d, w, h: [d.rectangle([w * (0.04 + 0.12 * i), h * 0.2, w * (0.04 + 0.12 * i) + w * 0.08, h * 0.8], fill=255) for i in range(6)],
+            lin(40, 40, 46), 0.7, 0.0)
+    a.stripe(card, 0.0, 0.3, SHELL_RED, 0.7, 0.0)
+    a.fill(inside, lin(120, 112, 98), 0.9, 0.0, seed=43)
+    a.fill(hull, lin(168, 26, 22), 0.42, 0.0, grain=0.04, seed=44)
+    # The hull's fine ribs, along it.
+    x0, y0, x1, y1 = [int(round(v * SIZE)) for v in hull]
+    for x in range(x0, x1, 4):
+        a.colour[y0:y1, x:x + 1] *= 0.72
+    a.fill(crimp, lin(150, 24, 20), 0.5, 0.0, seed=45)
+    # The star crimp's six folds: the crimped end is turned with "round" across the region, so each fold is an upright line.
+    a.drawn(crimp, lambda d, w, h: [d.line([w * (k + 0.5) / 6, h * 0.3, w * (k + 0.5) / 6, h], fill=255, width=max(2, w // 40)) for k in range(6)],
+            lin(60, 10, 8), 0.6, 0.0)
+    a.fill(brass, lin(205, 160, 70), 0.3, 1.0, grain=0.03, blotch=0.12, seed=46)
+    L, W, H = 0.118, 0.118, 0.052
+
+    def box_uv(face, u, v):
+        if face == "+y":
+            return region_uv(inside)(u, v)
+        if face in ("+z", "-z", "+x", "-x"):
+            return region_uv(label)(u, 1 - v)
+        return region_uv(card)(u, v)
+
+    rbox(m, (0, H / 2, 0), (L, H, W), 0.002, box_uv)
+    # The lid, folded back flat on the ground beside the box.
+    rbox(m, (0, 0.0015, W / 2 + W * 0.47), (L, 0.003, W * 0.92), 0.001, lambda f, u, v: region_uv(card if f == "+y" else inside)(u, v))
+    # The shells: a red hull standing out of the box, its crimped end rounded over, a little brass showing at the rim.
+    r = 0.0102
+    for i in range(5):
+        for j in range(5):
+            x, z = -L / 2 + L * (i + 0.5) / 5, -W / 2 + W * (j + 0.5) / 5
+            base = H - 0.044
+            prof = [(0.0, r), (0.050, r), (0.0545, r * 0.93)]
+            lathe(m, prof, 12, region_uv(hull), rot_z(math.pi / 2) @ np.eye(4))
+            m.transform(len(m.p) - 13 * len(prof), translate(x, base, z))
+            top = [(0.0545, r * 0.93), (0.0555, r * 0.6), (0.0545, 0.0001)]
+            lathe(m, top, 12, region_uv(crimp), rot_z(math.pi / 2) @ np.eye(4))
+            m.transform(len(m.p) - 13 * len(top), translate(x, base, z))
+    write("loot_ammo_shells", m, a)
+
+
 # MARK: shield plates
 
 def plate(level, trim):
@@ -655,17 +712,24 @@ def cash():
 
 
 def main():
-    ammo_can("loot_ammo_light", 0.27, 0.095, 0.17, lin(72, 78, 52), [(0.08, 0.20)], AMBER, 1)
-    ammo_can("loot_ammo_heavy", 0.31, 0.155, 0.19, lin(58, 62, 44), [(0.06, 0.15), (0.20, 0.29)], TEAL, 9)
-    cartridges()
-    plate(1, lin(225, 225, 220))
-    plate(2, lin(80, 150, 255))
-    plate(3, lin(175, 95, 255))
-    patch_kit()
-    med_pack()
-    shield_cell()
-    shield_pack()
-    cash()
+    makers = [
+        ("loot_ammo_light", lambda: ammo_can("loot_ammo_light", 0.27, 0.095, 0.17, lin(72, 78, 52), [(0.08, 0.20)], AMBER, 1)),
+        ("loot_ammo_heavy", lambda: ammo_can("loot_ammo_heavy", 0.31, 0.155, 0.19, lin(58, 62, 44), [(0.06, 0.15), (0.20, 0.29)], TEAL, 9)),
+        ("loot_ammo_marksman", cartridges),
+        ("loot_plate1", lambda: plate(1, lin(225, 225, 220))),
+        ("loot_plate2", lambda: plate(2, lin(80, 150, 255))),
+        ("loot_plate3", lambda: plate(3, lin(175, 95, 255))),
+        ("loot_patch", patch_kit),
+        ("loot_medpack", med_pack),
+        ("loot_cell", shield_cell),
+        ("loot_battery", shield_pack),
+        ("loot_cash", cash),
+        ("loot_ammo_shells", shells),
+    ]
+    wanted = set(sys.argv[2:])
+    for name, make in makers:
+        if not wanted or name in wanted:
+            make()
 
 
 if __name__ == "__main__":

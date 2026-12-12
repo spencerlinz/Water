@@ -34,6 +34,8 @@ struct Bullet {
     /// A remote player's: the moment on the host's clock (ms) they saw everyone at as they fired. It is tested against
     /// everyone where they were then, and as it flies on, where they were that much later (`LagCompensation.swift`).
     var seenAt: Double = 0
+    /// Which of a shotgun's pellets it is (`Shotguns.swift`): 0 for any other gun's bullet.
+    var pellet = 0
 }
 
 extension WeaponDef {
@@ -49,6 +51,8 @@ extension WeaponDef {
         case .fal: return 760
         case .marksman: return 820
         case .fifty: return 880
+        // 00 buckshot leaves the muzzle at about 400 m/s, and slows quickly (`Shotguns.range`).
+        case .pistolShotgun, .pumpShotgun, .autoShotgun: return 400
         case .frag, .rocketLauncher, .grenadeLauncher: return 0
         }
     }
@@ -66,6 +70,7 @@ extension WeaponDef {
         case .fal: return (7.8, 9.5)                   // 7.62 NATO
         case .marksman: return (7.9, 9.6)              // 7.62x54R
         case .fifty: return (12.7, 42)                 // .50 BMG
+        case .pistolShotgun, .pumpShotgun, .autoShotgun: return Shotguns.pellet   // 00 buck, a pellet
         case .frag, .rocketLauncher, .grenadeLauncher: return (0, 0)
         }
     }
@@ -101,13 +106,14 @@ extension Game {
     }
 
     /// A shot leaves `origin` along `dir`. It is taken its first step at once.
-    func spawnBullet(_ s: Soldier, _ w: WeaponDef, origin: float3, dir: float3, muzzle: float3, visual: Bool, seenAt: Double = 0) {
+    func spawnBullet(_ s: Soldier, _ w: WeaponDef, origin: float3, dir: float3, muzzle: float3, visual: Bool, seenAt: Double = 0, pellet: Int = 0) {
         let speed = w.muzzleVelocity
         guard speed > 0 else { return }
         var b = Bullet(shooter: s.id, weapon: w.kind, mods: visual ? GunMods() : mods(of: s, firing: w), pos: origin, vel: dir * speed,
                        visual: visual, muzzle: muzzle)
         b.target = s.brain?.target?.id ?? -1
         b.seenAt = seenAt
+        b.pellet = pellet
         if stepBullet(&b, dt: Game.bulletFirstStep) { bullets.append(b) }
     }
 
@@ -120,9 +126,14 @@ extension Game {
             effects.addTracer(from: muzzle, to: end)
             return
         }
-        var b = Bullet(shooter: -1, weapon: kind, mods: GunMods(), pos: muzzle, vel: normalize(d) * speed, visual: true)
-        b.squad = squad
-        if stepBullet(&b, dt: Game.bulletFirstStep) { bullets.append(b) }
+        // A shotgun's shot is told once: its pellets are drawn here, round it (`Shotguns.swift`).
+        let w = WeaponDef.def(kind)
+        for k in 0..<w.pellets {
+            var b = Bullet(shooter: -1, weapon: kind, mods: GunMods(), pos: muzzle, vel: w.pelletDirection(normalize(d), index: k, jitter: randf) * speed, visual: true)
+            b.squad = squad
+            b.pellet = k
+            if stepBullet(&b, dt: Game.bulletFirstStep) { bullets.append(b) }
+        }
     }
 
     /// Each step: every bullet on its way.
@@ -197,7 +208,7 @@ extension Game {
         guard struck else {
             b.pos = end
             b.travelled += len
-            return b.age < Game.bulletLife && b.travelled < Game.bulletRange
+            return b.age < Game.bulletLife && b.travelled < (WeaponDef.def(b.weapon).pellets > 1 ? Shotguns.range : Game.bulletRange)
         }
         guard !b.visual, let s = shooter else { return false }
         let w = WeaponDef.def(b.weapon)
@@ -229,7 +240,9 @@ extension Game {
             onSound?(.impact(at, metal: h.isMetal))
             // A .50's round chips away at the wall it strikes (`GameCollapse.swift`).
             if w.kind == .fifty { strikeStructure(at: at - dir * 0.05, damage: Game.fiftyVsStructure, by: s) }
-            onNetEvent?(.impact(pos: at, normal: h.normal, metal: h.isMetal, size: UInt8(clamping: Int((w.holeSize * 1000).rounded()))))
+            if b.pellet % Shotguns.impactsEvery == 0 {
+                onNetEvent?(.impact(pos: at, normal: h.normal, metal: h.isMetal, size: UInt8(clamping: Int((w.holeSize * 1000).rounded()))))
+            }
             // A barrel takes it (`Barrels.swift`): dented, shoved and tipped by how heavy and fast the round is.
             if !barrels.isEmpty { shootBarrel(at: at, dir: dir, normal: h.normal, weapon: b.weapon, speed: length(b.vel), by: s) }
         }

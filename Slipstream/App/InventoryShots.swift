@@ -44,7 +44,7 @@ enum InventoryShots {
         for i in r.loot.indices where length(r.loot[i].pos - me.pos) < 12 { r.loot[i].taken = true }
         me.equip(.carbine, mag: 24, reserve: 0)
         me.equip(.pistol, mag: 9, reserve: 0)
-        me.equip(.grenadeLauncher, mag: 0, reserve: 0)
+        me.equip(.rocketLauncher, mag: 0, reserve: 0)
         me.mods[0].sight = .redDot2x
         me.mods[0].magazine = 2
         me.slot = 0
@@ -105,7 +105,7 @@ enum InventoryShots {
         pad = true
         snap("hud_controller")
         // The explosive wheel, held open and pointed at the grenade launcher.
-        wheel.showWheel(pointing: .grenadeLauncher)
+        wheel.showWheel(pointing: .rocketLauncher)
         snap("wheel_controller")
         pad = false
         wheel.showWheel(pointing: .flash)

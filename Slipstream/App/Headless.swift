@@ -1736,7 +1736,8 @@ enum Headless {
             p.pitch = 0
         }
         let guns: [(String, WeaponKind)] = [("ak", .rifle), ("m4", .carbine), ("mp5", .smg), ("m249", .machineGun), ("marksman", .marksman), ("pistol", .pistol), ("deagle", .heavyPistol), ("fal", .fal),
-                                            ("fifty", .fifty), ("rocket", .rocketLauncher), ("gl", .grenadeLauncher)]
+                                            ("fifty", .fifty), ("rocket", .rocketLauncher),
+                                            ("howdah", .pistolShotgun), ("pump", .pumpShotgun), ("auto12", .autoShotgun)]
         let only = CommandLine.arguments.firstIndex(of: "--guns").map { CommandLine.arguments[$0 + 1].split(separator: ",").map(String.init) }
 
         var triangles: [String: [float3]] = [:]
@@ -1999,6 +2000,74 @@ enum Headless {
                 settle(3)
                 shot("fp_\(name)_reload")
                 p.reloadT = 0
+            }
+            if def.kind.isShotgun {
+                // The pump worked after a shot; each one's loading, a moment at a time.
+                if kind == .pumpShotgun {
+                    p.cooldown = def.interval * (1 - (Shotguns.pumpRackStart + Shotguns.pumpRackEnd) * 0.5 + 0.06)
+                    settle(2)
+                    shot("fp_\(name)_rack", hud: false)
+                    p.cooldown = 0
+                }
+                p.mag[p.slot] = kind == .pistolShotgun ? 0 : 2
+                p.reserve[p.slot] = 20
+                for share in [Float(0.25), 0.55, 0.65] {
+                    p.reloadT = kind == .pumpShotgun ? p.singleLoadTime(rounds: 4) * (1 - share) : p.reloadTime * (1 - share)
+                    settle(2)
+                    shot("fp_\(name)_reload_\(Int(share * 100))", hud: false)
+                }
+                p.reloadT = 0
+                p.mag[p.slot] = def.magazine
+                settle()
+            }
+            if CommandLine.arguments.contains("--attachments") {
+                // Every attachment that fits it, the light on: from the eye at the hip and aimed, the hands up close, and
+                // another soldier holding it, seen from in front and from the side.
+                let slot = def.isHandgun ? 1 : 0
+                var all = GunMods()
+                all.underbarrel = Attachments.takesLauncher(def) ? 1 : 0
+                all.light = Attachments.takesLight(def) ? 1 : 0
+                all.lightOn = true
+                all.stock = Attachments.laserLevel
+                p.mods[slot] = all
+                p.grenades = 3
+                place(float3(-35.5, 0, -9.5), yaw: -0.25)
+                settle()
+                shot("att_\(name)")
+                p.scoped = true
+                p.adsT = 1
+                settle()
+                shot("att_\(name)_ads")
+                p.scoped = false
+                p.adsT = 0
+                settle()
+                let eye = frame.eye, fov = frame.vmFovY
+                frame.yaw = -0.3
+                frame.pitch = -0.32
+                frame.vmFovY = fov * 0.5
+                shot("att_\(name)_hands", hud: false)
+                frame.eye = eye
+                frame.vmFovY = fov
+                if let mate = game.soldiers.first(where: { $0 !== p }) {
+                    mate.alive = true
+                    mate.brain = nil
+                    mate.equip(kind, mag: def.magazine, reserve: 0, mods: all)
+                    mate.drawT = 0
+                    for (tag, turn) in [("front", Float(0.6)), ("side", 1.45)] {
+                        mate.pos = p.pos + viewForward(yaw: p.yaw, pitch: 0) * 1.5
+                        mate.yaw = p.yaw + .pi - turn
+                        mate.pitch = 0
+                        settle()
+                        // Without your own gun and arms in the way.
+                        frame.vmItems.removeAll()
+                        frame.vmSkins.removeAll()
+                        frame.vmParticles.removeAll()
+                        shot("tp_\(name)_\(tag)", hud: false)
+                    }
+                    mate.pos = float3(0, -50, 0)
+                }
+                p.mods[slot] = GunMods()
+                settle()
             }
         }
     }

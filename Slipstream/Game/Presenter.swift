@@ -998,7 +998,8 @@ final class Presenter {
             s.anim.knife = knifeArm(cut, aim: aim, firstPerson: false, pose: &pose, globals: &s.anim.globals)
         } else if skyW < 0.5 {
             holdWeapon(w, gun: gun, leftPole: float3(-0.3, -1, -0.8), rightPole: float3(-0.3, -1, 0.8),
-                       grasp: length_squared(s.pos - shownEye) < 30 * 30, pose: &pose, globals: &s.anim.globals)
+                       grasp: length_squared(s.pos - shownEye) < 30 * 30, leftOverride: supportOverride(w, game.mods(of: s, firing: w), forend: 0),
+                       pose: &pose, globals: &s.anim.globals)
             if cut.weight > 0 { s.anim.knife = knifeArm(cut, aim: knifeAim(s), firstPerson: false, pose: &pose, globals: &s.anim.globals) }
         } else {
             // Skydiving: the gun is put away and the arms spread, elbows bent, hands up by the head.
@@ -1185,7 +1186,7 @@ final class Presenter {
         // fist's underside, so from behind the gun the grip hand hides it. Not while it has gone to the magazine: it
         // goes with that (a full fit here would hold it under the fist while the magazine went out and in alone).
         let cupped = 1 - smoothstep(0, 1, away)
-        if (w.kind == .pistol || w.kind == .heavyPistol) && cupped > 0.001 {
+        if (w.kind == .pistol || w.kind == .heavyPistol || w.kind == .pistolShotgun) && cupped > 0.001 {
             let toWeapon = gun.inverse
             func palmCentre(_ hand: Int, _ middle: Int) -> float3 {
                 toWeapon.transformPoint(g[hand].translation + (g[middle].translation - g[hand].translation) * 0.55)
@@ -1752,6 +1753,12 @@ final class Presenter {
             }
             let shape = gunsmithShapes[kind]!
             return part == .magazine ? shape.magazine : shape.stock
+        case .underbarrel:
+            if let m = w.launcherMount { return w.mountMatrix(m).transformPoint(WeaponDef.launcherHold) }
+            return float3(w.support.x + 0.05, w.support.y - 0.06, 0)
+        case .light:
+            if let m = w.lightMount { return w.mountMatrix(m).transformPoint(w.lightLens * 0.5) }
+            return float3(w.support.x, w.support.y, 0.03)
         }
     }
     private var gunsmithShapes: [WeaponKind: (magazine: float3, stock: float3)] = [:]
@@ -2449,6 +2456,7 @@ final class Presenter {
             let baked = float4(0.04, 0.04, 0.04, 1)
             var items = [DrawItem(model: fitted(model, w, s.mods), matrix: at, baked: baked)]
             if let optic = opticItem(w, s.mods, at: at * w.align.inverse, baked: baked) { items.append(optic) }
+            items += attachmentItems(w, s.mods, at: at * w.align.inverse, baked: baked)
             f.showcases.append(ShowcaseRequest(id: s.id, items: items))
         }
         for s in modelShowcases {
@@ -2530,6 +2538,14 @@ final class Presenter {
                     optic.visibleInScene = !isViewer
                     f.items.append(optic)
                 }
+                if gunShown {
+                    for var item in attachmentItems(w, mods, at: root * gunMS, baked: baked) {
+                        item.visibleInScene = !isViewer
+                        f.items.append(item)
+                    }
+                    // Your own are drawn with the view model.
+                    if !isViewer { addGunLights(f, w, mods, at: root * gunMS, eye: s.eye, aim: s.forward, firstPerson: false) }
+                }
                 if let k = s.anim.knife {
                     f.items.append(DrawItem(model: knifeModel(s), matrix: root * k, baked: baked, visibleInScene: !isViewer))
                 }
@@ -2556,6 +2572,7 @@ final class Presenter {
             let lying = float4x4(translation: w.pos + float3(0, 0.045 + fall * fall * 0.7, 0)) * float4x4(rotationY: w.yaw) * float4x4(rotationX: .pi / 2)
             f.items.append(DrawItem(model: fitted(weaponModels[w.kind.rawValue], def, w.mods), matrix: lying * def.align, baked: light!))
             if let optic = opticItem(def, w.mods, at: lying, baked: light!) { f.items.append(optic) }
+            f.items += attachmentItems(def, w.mods, at: lying, baked: light!)
         }
         if worldWeaponLight.count > Game.maxWorldWeapons * 2 { worldWeaponLight.removeAll() }
 
@@ -2736,7 +2753,16 @@ final class Presenter {
             rollTilt += p[4] * fs.pose
             yawTilt += p[5] * fs.pose
         }
-        if s.reloadT > 0 && fifty == nil {
+        // The R-12's pump and the HOWDAH's barrels (`PresenterShotguns.swift`), and the gun in its own pose to load them.
+        let shotgun = ShotgunView.at(s, w)
+        if let sv = shotgun, sv.pose > 0 {
+            let p = w.kind == .pumpShotgun ? ShotgunView.pumpPose : ShotgunView.pistolPose
+            off += float3(p[0], p[1], p[2]) * sv.pose
+            pitchTilt += p[3] * sv.pose
+            rollTilt += p[4] * sv.pose
+            yawTilt += p[5] * sv.pose
+        }
+        if s.reloadT > 0 && fifty == nil && shotgun == nil {
             let total = s.reloadTime
             let t = 1 - s.reloadT / total
             let k = smoothstep(0, 0.15, t) * (1 - smoothstep(0.85, 1, t))
@@ -2859,6 +2885,13 @@ final class Presenter {
                 let middle = held.align.transformPoint((round.bounds.min + round.bounds.max) * 0.5)
                 f.vmItems.append(DrawItem(model: round, matrix: gunWorld * float4x4(translation: at - middle) * held.align, baked: baked))
             }
+        } else if let sv = shotgun, let parts = fiftyParts(model) {
+            // The pump's forend or the barrels on their own way, and the shells in hand.
+            f.vmItems.append(DrawItem(model: parts.body, matrix: gunWorld * held.align, baked: baked))
+            f.vmItems.append(DrawItem(model: parts.bolt, matrix: gunWorld * sv.partMatrix * held.align, baked: baked))
+            for sh in sv.shells {
+                f.vmItems.append(shellItem(base: sh.base, dir: sh.dir, at: sh.inBarrels ? gunWorld * sv.partMatrix : gunWorld, baked: baked))
+            }
         } else if let move = magazineMove, let parts = magazineParts(model, w) {
             // The magazine on its own way, out and in, the gun without it.
             f.vmItems.append(DrawItem(model: parts.body, matrix: gunWorld * held.align, baked: baked))
@@ -2867,6 +2900,11 @@ final class Presenter {
             f.vmItems.append(DrawItem(model: model, matrix: gunWorld * held.align, baked: baked))
         }
         if !bare && !charge, let optic = opticItem(w, mods, at: gunWorld, baked: baked) { f.vmItems.append(optic) }
+        if !bare && !charge {
+            let part = shotgun?.partMatrix ?? .identity
+            f.vmItems += attachmentItems(w, mods, at: gunWorld, baked: baked, part: part)
+            addGunLights(f, w, mods, at: gunWorld, part: part, eye: f.eye, aim: viewForward(yaw: f.yaw, pitch: f.pitch), firstPerson: true)
+        }
         // A digital sight's screen, on whenever it is in view: the renderer picks out the people seen in it.
         if !bare && !charge, mods.sight == .digital, Sight.digital.fits(w), let mount = w.opticMount(for: .digital) {
             let at = gunWorld * float4x4(translation: mount)
@@ -2905,12 +2943,15 @@ final class Presenter {
             ? (WeaponDef.Hold(center: (roundAt ?? RoundsReload.port + float3(0, 0.03, 0)) + float3(-0.01, 0.008, -0.022),
                               fingers: float3(0.5, -0.35, 0.8), thumb: float3(0, 1, 0.45), shape: .onThickGrip), roundHand)
             : nil
+        // Loading a shotgun, the off hand brings the shells.
+        let shotgunHold: (hold: WeaponDef.Hold, weight: Float)? = shotgun.flatMap { $0.hand > 0 ? ($0.hold, $0.hand) : nil }
         if bare {
             guardArm(wrist: KnifeSlash.viewGuard, pole: KnifeSlash.guardPole, aim: rigRoot.inverse * cam, pose: &vmPose, globals: &vmGlobals)
         } else {
             holdWeapon(w, gun: rigRoot.inverse * gunWorld, leftPole: w.viewLeftElbow, rightPole: w.viewRightElbow, firstPerson: true,
                        wristBend: w.isHandgun ? lerp(w.viewWristBend, w.kind == .pistol ? 0.75 : 0.6, e) : w.viewWristBend,
-                       leftOverride: magazineHold ?? roundHold ?? fifty.flatMap(FiftyReload.hold), pose: &vmPose, globals: &vmGlobals)
+                       leftOverride: magazineHold ?? roundHold ?? fifty.flatMap(FiftyReload.hold) ?? shotgunHold
+                        ?? supportOverride(w, mods, forend: shotgun?.forend ?? 0), pose: &vmPose, globals: &vmGlobals)
         }
         let knifeView = rigRoot.inverse * cam * float4x4(translation: knifeMotion)
         let knifeAt = cut.weight > 0 ? knifeArm(cut, aim: knifeView, firstPerson: true, pose: &vmPose, globals: &vmGlobals) : nil
@@ -2927,7 +2968,7 @@ final class Presenter {
             let hidden = float4x4(translation: vmGlobals[rig.spine2].translation + float3(-0.2, -0.3, 0)) * float4x4(scale: float3(repeating: 0.0001))
             // (Changing a pistol's magazine, the off hand is in it too.)
             // (The charge is held in both hands: `chargeInHandPlace`.)
-            let visibleArms = w.isHandgun && cut.weight <= 0 && magazineHand <= 0 && !charge ? rightArmMask : armMask
+            let visibleArms = w.isHandgun && cut.weight <= 0 && magazineHand <= 0 && (shotgun?.hand ?? 0) <= 0 && !charge ? rightArmMask : armMask
             for j in 0..<rig.jointCount {
                 vmPalette[j] = visibleArms[j] ? vmGlobals[j] * rig.invBind[j] : hidden * rig.invBind[j]
             }

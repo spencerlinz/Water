@@ -368,6 +368,29 @@ static float3 cityLampLight(float3 world, float3 N, float3 V, float NoV, float r
     return sum;
 }
 
+// Gun lights (`frame.torchPos`): a cone from the lens, soft at its edge, falling off with the square of the distance and
+// gone at its reach. No shadow: the reach is short enough that light through a wall stays a faint spill.
+static float3 torchLight(float3 world, float3 N, float3 V, float NoV, float rough, float3 F0, float3 diffuseColor, float spec,
+                         constant FrameUniforms &frame) {
+    float3 sum = 0.0;
+    int n = int(frame.torchInfo.x);
+    for (int k = 0; k < n; ++k) {
+        float3 d = frame.torchPos[k].xyz - world;
+        float d2 = dot(d, d);
+        float r = frame.torchPos[k].w;
+        if (d2 >= r * r) continue;
+        float3 L = d * rsqrt(max(d2, 1e-4));
+        float c = dot(-L, frame.torchDir[k].xyz);
+        float cone = smoothstep(frame.torchDir[k].w, frame.torchColor[k].w, c);
+        if (cone <= 0.0) continue;
+        float fall = 1.0 - d2 / (r * r);
+        // Softened close in, as a real beam is wider than its lens: a face a step away is lit hard, not burnt out.
+        fall = fall * fall / (d2 + 4.0);
+        sum += brdf(L, frame.torchColor[k].rgb * (fall * cone), N, V, NoV, max(rough, 0.08), F0, diffuseColor, spec);
+    }
+    return sum;
+}
+
 /// The anti-mech suit's glowing seams, at a point on the body as it was bound (x forward, y up, z right, in metres):
 /// a line down the outside of each leg, rings at the knees and the hips, and a band round each upper arm. How much of
 /// a seam is here, 0 to 1, soft at its edges.
@@ -669,6 +692,8 @@ fragment float4 scene_fs(SceneOut in [[stage_in]],
 
     // The street lights at night.
     if (frame.lampInfo.x > 0.0) color += cityLampLight(in.world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * ao;
+    // Gun lights.
+    if (frame.torchInfo.x > 0.0) color += torchLight(in.world, N, V, NoV, rough, F0, diffuseColor, spec, frame);
 
     // Dynamic lights
     for (int i = 0; i < frame.lightCount; ++i) {
@@ -1186,6 +1211,7 @@ static float3 shadeWorld(float3 albedo, float rough, float metal, float specular
     float shadow = shadowAt(world, geomN, frame.sunDir, camDist, frame, shadowMap);
     float3 color = brdf(frame.sunDir, frame.sunColor, N, V, NoV, rough, F0, diffuseColor, spec) * shadow;
     if (frame.lampInfo.x > 0.0) color += cityLampLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame) * occl;
+    if (frame.torchInfo.x > 0.0) color += torchLight(world, N, V, NoV, rough, F0, diffuseColor, spec, frame);
     float3 ambient = skyAmbient(N, sky) * frame.ambient;
     color += diffuseColor * ambient * skyVis * occl;
     float3 R = reflect(-V, N);

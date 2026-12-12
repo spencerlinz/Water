@@ -415,6 +415,9 @@ if let i = arguments.firstIndex(of: "--move-shots"), i + 1 < arguments.count {
 if arguments.contains("--aim-test") {
     exit(AimTest.run() ? 0 : 1)
 }
+if arguments.contains("--shotgun-test") {
+    exit(ShotgunTest.standalone() ? 0 : 1)
+}
 if arguments.contains("--feature-test") {
     exit(FeatureTest.run() ? 0 : 1)
 }

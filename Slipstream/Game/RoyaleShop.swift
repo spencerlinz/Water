@@ -30,7 +30,8 @@ enum RoyaleShopItem: Int, CaseIterable {
     case betterPlate = 32, rechargeShield, medpack, battery, frag, ammo
     /// A mech, dropped in front of the station (`Mech.swift`), on a map that has them.
     case mech
-    /// What fights one: a rocket launcher (loaded, with two rockets more), two rockets, a grenade launcher.
+    /// What fights one: a rocket launcher (loaded, with two rockets more), two rockets. (The grenade launcher, retired, keeps
+    /// its number and is never sold.)
     case rocketLauncher, rockets, grenadeLauncher
     /// A squadmate who is out, bought back (`RoyaleBuyBack.swift`). Each has a code of its own: `Royale.buyBackCode`
     /// and their place in the squad.
@@ -364,9 +365,8 @@ extension Game {
                 s.launcher == .rocketLauncher ? "You have one." : "Locks onto a mech, sights up. Comes with 3 rockets. Carried as well as your guns.",
                 s.launcher != .rocketLauncher && !s.kit.suit)
             add(.rockets, "ROCKETS x2", 500, fits(.rockets, 2) ? "Four to a space. \(rockets) carried." : full, fits(.rockets, 2))
-            add(.grenadeLauncher, "GRENADE LAUNCHER", WeaponDef.grenadeLauncher.price,
-                s.launcher == .grenadeLauncher ? "You have one." : "Fires the frags you carry. Carried as well as your guns.",
-                s.launcher != .grenadeLauncher && !s.kit.suit)
+            // (The grenade launcher is retired, archived in `Archive/grenade-launcher`: a gun's underbarrel launcher, from
+            // the gunsmith, fires the frags now. `Attachments.swift`.)
         }
         add(.mobileStation, "MOBILE BUY STATION", RoyaleShopItem.mobileStationPrice,
             s.kit.mobileStation ? "You're carrying one. Plant it from your explosive slot, away from a station."

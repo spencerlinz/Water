@@ -45,6 +45,11 @@ struct MagazineReload {
                                  box: AABB(min: float3(0.105, -0.11, -0.0125), max: float3(0.2, 0.085, 0.0105)),
                                  pivot: float3(0.146, 0.081, -0.0024), rock: 0, out: normalize(float3(0.05, -1, 0)),
                                  grip: float3(0.158, -0.02, -0.0024), fingers: float3(0.96, -0.05, 0.28), thumb: float3(0.05, 1, 0)),
+        // The AUTO-12's box, rocked forward off its front lug as the AK's is; a part of its own in the model.
+        .autoShotgun: MagazineReload(pose: [-0.06, 0.035, 0.04, 0.12, 0.3, 0.7],
+                                     box: AABB(min: .zero, max: .zero),
+                                     pivot: float3(0.1997, 0.0427, 0), rock: 0.45, out: normalize(float3(0.05, -1, 0)),
+                                     grip: float3(0.17, -0.035, 0), fingers: float3(0.96, -0.05, 0.28), thumb: float3(0.05, 1, 0)),
         // The MP5's curved one, down its curve and back up it.
         .smg: MagazineReload(pose: [-0.05, 0.03, 0.04, 0.1, 0.32, 0.6],
                              box: AABB(min: float3(0.09, -0.14, -0.016), max: float3(0.178, 0.04, 0.016)),
@@ -107,7 +112,11 @@ extension Presenter {
         let key = ObjectIdentifier(model)
         if let made = magazineSplits[key] { return made }
         let made: (body: Model, magazine: Model)?
-        if w.kind == .fal {
+        if w.kind == .autoShotgun {
+            // Its magazine is its model's last part.
+            made = fiftyParts(model).map { ($0.body, $0.bolt) }
+            return made
+        } else if w.kind == .fal {
             guard model.submeshes.count == 2 else { return nil }
             made = (Model(name: model.name + "@body", vertexBuffer: model.vertexBuffer, indexBuffer: model.indexBuffer,
                           submeshes: [model.submeshes[0]], bounds: model.bounds),

@@ -16,8 +16,8 @@ enum InventoryTest {
         // MARK: the pack on its own
 
         let sizes: [BagItem: Int] = [.lightAmmo: 60, .heavyAmmo: 60, .marksmanAmmo: 15, .rockets: 4, .patch: 6, .medpack: 2,
-                                     .cell: 6, .battery: 2, .frag: 2, .flash: 1, .smoke: 1, .station: 1]
-        check("each thing's stack in a space: rounds 60, sniper rounds 15, rockets 4, patches and cells 6, med packs and batteries 2, frags 2, flash and smoke 1",
+                                     .cell: 6, .battery: 2, .frag: 2, .flash: 1, .smoke: 1, .station: 1, .shells: 24]
+        check("each thing's stack in a space: rounds 60, sniper rounds 15, rockets 4, patches and cells 6, med packs and batteries 2, frags 2, flash and smoke 1, shells 24",
               BagItem.allCases.allSatisfy { sizes[$0] == $0.perSpace }, BagItem.allCases.map { "\($0.name) \($0.perSpace)" }.joined(separator: ", "))
         var bag = Bag()
         let went = bag.add(.lightAmmo, 1000)
@@ -221,20 +221,20 @@ enum InventoryTest {
         me.kit.bag.add(.station, 1)
         me.explosivePick = .frag
         check("the explosive slot: the one picked while carried, else the first carried", me.explosive == .flash && me.explosives == [.flash, .station])
-        me.equip(.grenadeLauncher, mag: 0, reserve: 0)
+        me.equip(.rocketLauncher, mag: 0, reserve: 0)
         me.kit.bag.add(.frag, 4)
-        check("a launcher sits in the explosive slot, taking no space", me.carries(.grenadeLauncher) && me.kit.bag.used == 4)
-        var take = UserCmd(yaw: me.yaw, pitch: me.pitch)
-        take.selectSlot = 5
-        step(dt, take)
+        check("a launcher sits in the explosive slot, taking no space", me.carries(.rocketLauncher) && me.kit.bag.used == 4)
+        // An underbarrel launcher on the main gun fires the frags in the pack.
+        var underbarrel = GunMods()
+        underbarrel.underbarrel = 1
+        me.equip(.carbine, mag: 30, reserve: 0, mods: underbarrel)
         step(1.2)
         let fragsBefore = me.kit.bag.count(.frag)
         var fire = UserCmd(yaw: me.yaw, pitch: 0.3)
-        fire.fire = true
-        fire.firePressed = true
+        fire.attachment = true
         step(dt, fire)
         step(1.5)
-        check("the grenade launcher fires the frags carried", me.kit.bag.count(.frag) < fragsBefore, "\(fragsBefore) to \(me.kit.bag.count(.frag)), holding \(me.holding)")
+        check("the underbarrel launcher fires the frags carried", me.kit.bag.count(.frag) < fragsBefore, "\(fragsBefore) to \(me.kit.bag.count(.frag)), holding \(me.holding)")
 
         // Death boxes.
         reset()
@@ -282,7 +282,7 @@ enum InventoryTest {
         host.kit.bag.add(.medpack, 3)
         host.kit.bag.add(.smoke, 1)
         host.healPick = .battery
-        host.explosivePick = .grenadeLauncher
+        host.explosivePick = .rocketLauncher
         let st = host.netState(outfit: "rook")
         var snap = SnapshotPacket()
         snap.full = true
@@ -301,7 +301,7 @@ enum InventoryTest {
         if let back = decoded?.soldiers.first, back != st { print("   decoded differently: bag \(back.bag.count) stacks, picks \(back.picks)") }
         let size: Int = snap.encode().count - emptySize
         check("a soldier's pack and picks go over the network and come back the same", seen.kit.bag.stacks == host.kit.bag.stacks
-              && seen.healPick == .battery && seen.explosivePick == .grenadeLauncher && size <= st.encodedSize(full: true),
+              && seen.healPick == .battery && seen.explosivePick == .rocketLauncher && size <= st.encodedSize(full: true),
               "\(seen.kit.bag.stacks.map { "\($0.item.name) \($0.count)" }), \(size) of \(st.encodedSize(full: true)) bytes")
         var mine = UserCmd()
         mine.inv = .take(loot: 1234)

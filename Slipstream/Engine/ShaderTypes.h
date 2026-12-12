@@ -5,6 +5,7 @@
 #define MAX_DYNAMIC_LIGHTS 6
 // The street lights nearest the eye that light the city at night (Game/Weather.swift, `Renderer.cityLamps`).
 #define CITY_LAMPS 24
+#define TORCHES 4
 #define HAIR_SEGMENTS 6
 
 typedef struct {
@@ -78,6 +79,13 @@ typedef struct {
     vector_float4 lampPos[CITY_LAMPS];
     vector_float4 lampColor[CITY_LAMPS];
     vector_float4 lampInfo;
+    // Gun lights (Game/Attachments.swift), nearest the eye first: a cone with no shadow. torchPos: xyz the lens, w how far
+    // it reaches; torchDir: xyz where it points, w the cosine of the cone's edge; torchColor: rgb, w the cosine inside
+    // which it is at full strength. `torchInfo.x` is how many.
+    vector_float4 torchPos[TORCHES];
+    vector_float4 torchDir[TORCHES];
+    vector_float4 torchColor[TORCHES];
+    vector_float4 torchInfo;
 } FrameUniforms;
 
 // ---------------------------------------------------------------- streamed world (WorldStream)

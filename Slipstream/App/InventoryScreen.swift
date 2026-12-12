@@ -437,12 +437,12 @@ final class InventoryScreen {
         let p = game.player!
         let note: String
         switch st.item {
-        case .lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets:
+        case .lightAmmo, .heavyAmmo, .marksmanAmmo, .rockets, .shells:
             note = p.usesRounds(st.item) ? "Rounds for a gun you carry." : "No gun you carry fires these."
         case .patch, .medpack, .cell, .battery:
             note = "\(hud.inputName(.healUse)) uses the heal in the healing slot."
         case .frag:
-            note = p.usesRounds(.frag) ? "Thrown, or fired by your grenade launcher." : "Thrown from the explosive slot."
+            note = p.usesRounds(.frag) ? "Thrown, or fired by your underbarrel launcher." : "Thrown from the explosive slot."
         case .flash, .smoke:
             note = "Thrown from the explosive slot."
         case .station:

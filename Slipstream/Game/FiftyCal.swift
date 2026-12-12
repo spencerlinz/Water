@@ -35,9 +35,7 @@ enum FiftyCal {
     }
 
     /// The rounds a reload starting now will load: as many as the gun has room for, out of what it has left.
-    static func toLoad(_ s: Soldier) -> Int {
-        Swift.max(0, Swift.min(s.magazineSize - s.mag[s.slot], s.reserve[s.slot]))
-    }
+    static func toLoad(_ s: Soldier) -> Int { s.singleLoadCount }
 
     /// The reload's whole length for `n` rounds.
     static func reloadTime(_ s: Soldier, rounds n: Int) -> Float {
@@ -77,28 +75,7 @@ extension Game {
     /// A reload under way on the .50, each step instead of the magazine's (`weaponLogic`). Every time the time left
     /// passes the end of a round's turn a round goes in, on the host; the bolt is drawn back before the first and run
     /// home after the last. A fresh pull of the trigger with a round in ends the loading there: the bolt closes.
-    func fiftyReloadStep(_ s: Soldier, cmd: UserCmd, dt: Float) {
-        let t = FiftyCal.timing(s)
-        if cmd.fire && !s.triggerHeld && s.mag[s.slot] > 0 && s.reloadT > t.close {
-            s.reloadT = t.close
-            return
-        }
-        let before = s.reloadT
-        s.reloadT = Swift.max(0, s.reloadT - dt)
-        guard role != .client else { return }
-        // The turns end at close, close + round, close + 2 rounds... from the end; the k'th from the end is a round's
-        // only while there are more than k still to load (the one above them all ends the bolt's opening).
-        var k = 0
-        while true {
-            let end = t.close + Float(k) * t.round
-            guard end < before else { break }
-            if s.reloadT <= end && k < FiftyCal.toLoad(s) {
-                s.mag[s.slot] += 1
-                s.reserve[s.slot] -= 1
-            }
-            k += 1
-        }
-    }
+    func fiftyReloadStep(_ s: Soldier, cmd: UserCmd, dt: Float) { singleLoadStep(s, cmd: cmd, dt: dt) }
 
     /// How a .50's hit lands on `v`, for `applyDamage`: the damage before any shield or armour, and whether nothing on
     /// foot lives through it.

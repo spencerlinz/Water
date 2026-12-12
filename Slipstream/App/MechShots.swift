@@ -201,10 +201,12 @@ enum MechShots {
             snap("rocket_flight")
             settle(1.2, cmd: aim)
             snap("rocket_hit")
-            me.equip(.grenadeLauncher, mag: 0, reserve: 0)
+            var launcher = GunMods()
+            launcher.underbarrel = 1
+            me.equip(.rifle, mag: 30, reserve: 90, mods: launcher)
             me.grenades = 6
             settle(1.2, cmd: aim)
-            snap("grenade_launcher")
+            snap("underbarrel_launcher")
         }
         // Cash on the ground at the player's feet.
         var at = me.pos + viewForward(yaw: me.yaw, pitch: 0) * 2.2

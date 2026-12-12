@@ -49,11 +49,6 @@
   "h": 71,
   "tint": false
  },
- "gun_grenade_launcher": {
-  "w": 384,
-  "h": 116,
-  "tint": false
- },
  "gun_heavy_pistol": {
   "w": 384,
   "h": 199,

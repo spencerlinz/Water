@@ -731,7 +731,9 @@ enum FeatureTest {
             mate.pos = g.worldWeapons.last!.pos
             g.handleWorldWeapons(mate, cmd: UserCmd())
             check("whoever picks it up has it", mate.primary == rifle && mate.mods[0] == worked, "\(mate.mods[0])")
-            // Living through the round keeps the gun as it is; dying loses it.
+            // Living through the round keeps the gun as it is; dying loses it. (With no money to spend on it as the round
+            // starts: a bot would have a launcher or a light put on it.)
+            mate.money = 0
             g.endRound(.eliminated(p.team))
             g.startRound()
             check("someone who lives through the round keeps their gun and its work", mate.primary == rifle && mate.mods[0] == worked && mate.mag[0] == mate.magazineSize(of: 0), "\(mate.mag)")
@@ -3066,6 +3068,8 @@ enum FeatureTest {
         BotSkillTest.run(check)
         // A team map's trees met as drawn (`TreeShotTest.swift`).
         TreeShotTest.run(check, renderer: renderer)
+        // The shotguns and the attachments (`ShotgunTest.swift`).
+        ShotgunTest.run(check, game: game)
         // What the announcer says in each kind of match (`AnnouncerTest.swift`).
         AnnouncerTest.run(check)
 

@@ -31,13 +31,18 @@ enum GameAction: String, CaseIterable, Codable {
     /// in hand), or Buy while there is buying to do. Held, the scoreboard.
     case inventory
     case talk, chat
+    /// The gun's attachments (`Attachments.swift`): tapped, the underbarrel grenade launcher fires (with none, the weapon
+    /// light goes on or off); held, the light.
+    case attachment
     /// No input of their own: use and buy on a row's tap, when there is something to use or buy; drop, the launcher
     /// and the scoreboard on a row's hold; the knife on its double tap.
     case use, drop, knife, launcher, buy, scores
+    /// The weapon light, on the attachment's hold.
+    case lightSwitch
 
     /// The controls screen's rows, in order.
     static let rows: [GameAction] = [.forward, .back, .left, .right, .jump, .crouch, .sprint, .fire, .scope, .reload, .swap, .melee,
-                                     .grenade, .healUse, .ping, .inventory, .talk, .chat]
+                                     .grenade, .attachment, .healUse, .ping, .inventory, .talk, .chat]
 
     enum Gesture { case tap, hold, twice }
 
@@ -50,6 +55,7 @@ enum GameAction: String, CaseIterable, Codable {
         case .launcher: return (.swap, .hold)
         case .buy: return (.inventory, .tap)
         case .scores: return (.inventory, .hold)
+        case .lightSwitch: return (.attachment, .hold)
         default: return nil
         }
     }
@@ -63,6 +69,7 @@ enum GameAction: String, CaseIterable, Codable {
         case .reload: return .drop
         case .swap: return .launcher
         case .inventory: return .scores
+        case .attachment: return .lightSwitch
         default: return nil
         }
     }
@@ -95,6 +102,8 @@ enum GameAction: String, CaseIterable, Codable {
         case .launcher: return "Launcher"
         case .buy: return "Buy"
         case .scores: return "Scoreboard"
+        case .attachment: return "Underbarrel / light"
+        case .lightSwitch: return "Weapon light"
         }
     }
 
@@ -107,6 +116,7 @@ enum GameAction: String, CaseIterable, Codable {
         case .healUse: return "Hold: choose one"
         case .ping: return "Twice: enemy  ·  hold: wheel"
         case .inventory: return "Buys while buying  ·  hold: scoreboard"
+        case .attachment: return "Fires the underbarrel launcher  ·  hold: the light"
         default: return nil
         }
     }
@@ -336,6 +346,7 @@ struct ControlSettings: Codable, Equatable {
         "grenade": kVK_ANSI_G, "healUse": kVK_ANSI_H, "ping": kVK_ANSI_Z,
         // Tab: tapped the inventory (Apex's), held the scoreboard (as it always was).
         "inventory": kVK_Tab, "talk": kVK_ANSI_C, "chat": kVK_ANSI_Y,
+        "attachment": kVK_ANSI_B,
     ]
 
     /// The keyboard as it came in layout 6, to tell keys nobody changed from ones they chose.
@@ -363,6 +374,7 @@ struct ControlSettings: Codable, Equatable {
         "reload": InputCode.pad(.x), "swap": InputCode.pad(.y),
         "ping": InputCode.pad(.rightBumper), "grenade": InputCode.pad(.leftBumper), "melee": InputCode.pad(.rightStick),
         "healUse": InputCode.pad(.dpadUp), "talk": InputCode.pad(.dpadDown), "inventory": InputCode.pad(.view),
+        "attachment": InputCode.pad(.dpadRight),
     ]
 
     /// The controller's buttons as they came in layout 6, to tell a map nobody changed from one they chose.

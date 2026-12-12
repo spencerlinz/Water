@@ -108,6 +108,10 @@ def main():
         print("made", r["files"][0])
         return
     if "--serve" in sys.argv:
+        # The replies alone go to stdout: anything the libraries print goes to stderr.
+        replies = os.fdopen(os.dup(1), "w", buffering=1)
+        os.dup2(2, 1)
+        sys.stdout = sys.stderr
         for line in sys.stdin:
             if not line.strip():
                 continue
@@ -117,7 +121,8 @@ def main():
                 import traceback
                 traceback.print_exc()
                 reply = {"error": f"{type(e).__name__}: {e}"}
-            print(json.dumps(reply), flush=True)
+            replies.write(json.dumps(reply) + "\n")
+            replies.flush()
         return
     print(__doc__)
 

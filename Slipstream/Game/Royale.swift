@@ -814,7 +814,7 @@ extension Game {
             }
             // Cash on some floors, more of it and more often at the busier places.
             if r.rng.float() < 0.12 + 0.06 * Float(tier), let q = beside(spots[0].position) {
-                r.addLoot(LootItem(type: .cash, count: ((1 + r.rng.int(4)) * 50 + 50 * tier) * (royaleHexes && !zombieMode && !killstreakMode ? HexRules.cashScale : 1), pos: q))
+                r.addLoot(LootItem(type: .cash, count: royaleHexes && !zombieMode && !killstreakMode ? HexRules.cashFound : (1 + r.rng.int(4)) * 50 + 50 * tier, pos: q))
             }
         }
     }

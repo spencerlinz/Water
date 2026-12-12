@@ -21,6 +21,11 @@ enum Shotguns {
     static let pumpOpen: Float = 0.4
     static let pumpPerShell: Float = 0.5
     static let pumpClose: Float = 0.45
+    /// The HOWDAH's: the lever over, the barrels let fall and the spent hulls thrown out, then a shell at a time into each
+    /// empty chamber, and the barrels snapped shut.
+    static let howdahOpen: Float = 0.55
+    static let howdahPerShell: Float = 0.45
+    static let howdahClose: Float = 0.35
     /// After each shot the pump is racked: back and forward again over this much of its interval (first person,
     /// `Presenter`), with its sound a moment after the shot (`Sound.pump`).
     static let pumpRackStart: Float = 0.25
@@ -66,6 +71,7 @@ extension Soldier {
     var singleLoadTiming: (open: Float, round: Float, close: Float) {
         let k: Float = veteran ? Career.veteranReload : 1
         if weapon.kind == .pumpShotgun { return (Shotguns.pumpOpen * k, Shotguns.pumpPerShell * k, Shotguns.pumpClose * k) }
+        if weapon.kind == .pistolShotgun { return (Shotguns.howdahOpen * k, Shotguns.howdahPerShell * k, Shotguns.howdahClose * k) }
         return (FiftyCal.open * k, FiftyCal.perRound * k, FiftyCal.close * k)
     }
 
@@ -91,6 +97,13 @@ extension Game {
         }
         let before = s.reloadT
         s.reloadT = Swift.max(0, s.reloadT - dt)
+        // A shell going home, heard by whoever is loading it, here and on every machine.
+        if s === player && s.weapon.kind.isShotgun {
+            let shells = s.singleLoadCount
+            if (0..<shells).contains(where: { k in let end = t.close + Float(k) * t.round; return before > end && s.reloadT <= end }) {
+                onSound?(.shellIn)
+            }
+        }
         guard role != .client else { return }
         // The turns end at close, close + round, close + 2 rounds... from the end; the k'th from the end is a round's
         // only while there are more than k still to load (the one above them all ends the opening).

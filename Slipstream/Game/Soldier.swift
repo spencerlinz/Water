@@ -35,8 +35,8 @@ enum WeaponKind: Int, CaseIterable {
     var ownRounds: Bool { self == .fifty }
     var isShotgun: Bool { self == .pistolShotgun || self == .pumpShotgun || self == .autoShotgun }
     /// Loaded a round at a time, any reload stopped by a pull of the trigger: the .50 through its port, the pump's tube
-    /// a shell at a time (`Game.singleLoadStep`).
-    var loadsSingly: Bool { self == .fifty || self == .pumpShotgun }
+    /// a shell at a time, the HOWDAH a shell into each chamber (`Game.singleLoadStep`).
+    var loadsSingly: Bool { self == .fifty || self == .pumpShotgun || self == .pistolShotgun }
 }
 
 struct WeaponDef {
@@ -1136,10 +1136,10 @@ extension WeaponDef {
         kind: .pistolShotgun, name: "HOWDAH 12", model: "pistol_shotgun",
         damage: 13, headMultiplier: 1.5, rangeFalloff: 0.45,
         interval: 0.22, automatic: false, magazine: 2, reserve: 16,
-        reloadTime: 2.1, drawTime: 0.5, price: 650,
+        reloadTime: Shotguns.howdahOpen + 2 * Shotguns.howdahPerShell + Shotguns.howdahClose, drawTime: 0.5, price: 650,
         spreadBase: 0.006, spreadMove: 0.02, heatPerShot: 0.01, heatMax: 0.02, kick: 0.055,
         moveScale: 0.98, killReward: 600, armorPen: 0.5,
-        pellets: 9, pelletSpread: 0.062,
+        pellets: 9, pelletSpread: 0.047,
         modelScale: 1.0,
         modelRotation: .identity,
         gripOffset: float3(-0.1486, 0.0618, 0),
@@ -1156,7 +1156,7 @@ extension WeaponDef {
         reloadTime: Shotguns.pumpOpen + 6 * Shotguns.pumpPerShell + Shotguns.pumpClose, drawTime: 0.75, price: 1800,
         spreadBase: 0.004, spreadMove: 0.03, heatPerShot: 0.0, heatMax: 0.0, kick: 0.045,
         moveScale: 0.92, killReward: 900, armorPen: 0.5,
-        pellets: 10, pelletSpread: 0.045,
+        pellets: 10, pelletSpread: 0.034,
         modelScale: 1.0,
         modelRotation: .identity,
         gripOffset: float3(-0.1893, 0.0561, 0),
@@ -1173,7 +1173,7 @@ extension WeaponDef {
         reloadTime: 3.0, drawTime: 0.8, price: 3100,
         spreadBase: 0.005, spreadMove: 0.035, heatPerShot: 0.006, heatMax: 0.02, kick: 0.03,
         moveScale: 0.88, killReward: 600, armorPen: 0.5,
-        pellets: 10, pelletSpread: 0.052,
+        pellets: 10, pelletSpread: 0.039,
         modelScale: 1.0,
         modelRotation: .identity,
         gripOffset: float3(-0.1845, 0.0708, 0.0055),

@@ -153,12 +153,36 @@ enum ShotgunTest {
         check("the pump loads a shell at a time: four into a tube of two, in the time four take",
               p.mag[0] == 6 && p.reserve[0] == 6 && abs(length - expected) < 0.01, String(format: "%d/%d in %.2f s", p.mag[0], p.reserve[0], length))
 
+        // The HOWDAH likewise: one shell into each empty chamber in turn, each heard going home; one fired, one goes in.
+        reset()
+        p.equip(.pistolShotgun, mag: 0, reserve: 6)
+        p.slot = 1
+        p.drawT = 0
+        let heard = game.onSound
+        var clicks = 0
+        game.onSound = { if case .shellIn = $0 { clicks += 1 }; heard?($0) }
+        game.startReload(p)
+        let twoTake = p.reloadT
+        var halfway = -1
+        run(Shotguns.howdahOpen + Shotguns.howdahPerShell + 0.05)
+        halfway = p.mag[1]
+        run(twoTake)
+        p.mag[1] = 1
+        game.startReload(p)
+        let one = p.reloadT
+        run(one + 0.1)
+        game.onSound = heard
+        check("the HOWDAH loads a shell at a time: one in, then the other, each heard; with one left, one goes in",
+              halfway == 1 && p.mag[1] == 2 && clicks == 3 && abs(twoTake - p.singleLoadTime(rounds: 2)) < 0.01 && abs(one - p.singleLoadTime(rounds: 1)) < 0.01,
+              String(format: "%d after the first turn, %d at the end, %d clicks, %.2f s and %.2f s", halfway, p.mag[1], clicks, twoTake, one))
+
         // Bought in a team match: the keys 13 to 15, the HOWDAH as the sidearm. In the buy zone, with the round's time.
         reset()
         p.pos = p.team == .defenders ? (game.map.defenderBuy.min + game.map.defenderBuy.max) * 0.5 : (game.map.attackerBuy.min + game.map.attackerBuy.max) * 0.5
         p.pos.y = game.world.groundHeight(at: p.pos + float3(0, 2, 0))
         game.timeLeft = Game.roundTime
         p.primary = nil
+        p.equip(.pistol, mag: WeaponDef.pistol.magazine, reserve: 0)
         let bought = game.buy(14, for: p) && p.primary == .pumpShotgun && game.buy(15, for: p) && p.primary == .autoShotgun
             && game.buy(13, for: p) && p.sidearm == .pistolShotgun && p.hasSidearm
         check("the shotguns are bought as 13 to 15, the HOWDAH as the sidearm", bought && p.money == 16000 - pump.price - auto.price - pistol.price,

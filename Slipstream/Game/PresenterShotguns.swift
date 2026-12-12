@@ -102,38 +102,55 @@ struct ShotgunView {
 
     private static func pistol(_ s: Soldier) -> ShotgunView {
         var v = ShotgunView()
-        let t = 1 - s.reloadT / Swift.max(s.reloadTime, 0.01)
-        v.pose = smoothstep(0, 0.14, t) * (1 - smoothstep(0.86, 1, t))
-        // The lever pushed over and the barrels let fall; shut again with a flick of the off hand.
-        v.barrels = smoothstep(0.08, 0.2, t) * (1 - smoothstep(0.78, 0.86, t))
-        // The spent pair lifted out by the extractor and shaken free, falling away behind.
-        if t > 0.16 && t < 0.34 {
-            let u = (t - 0.16) / 0.18
-            for c in chambers {
-                let out = float3(-0.025 - 0.12 * u * u, -0.18 * u * u, c.z * 2 * u)
-                v.shells.append((c + float3(-shellLength * 0.25, 0, 0) + out, float3(1, 0, 0), true))
+        let r = s.reloadT
+        let t = s.singleLoadTiming
+        let left = Float(s.singleLoadCount)
+        let loaded = Swift.min(s.mag[s.slot], chambers.count)
+        // Whatever is still in a chamber stays there, seated, while the barrels are down.
+        let seated = { (n: Int) in (0..<n).map { (chambers[$0], float3(1, 0, 0), true) } }
+        if r > t.close + left * t.round {
+            // The lever pushed over, the barrels let fall, and the extractor throwing the spent hulls out behind.
+            let u = saturate(1 - (r - t.close - left * t.round) / t.open)
+            v.pose = smoothstep(0, 0.35, u)
+            v.barrels = smoothstep(0.1, 0.45, u)
+            v.shells = seated(loaded)
+            if u > 0.42 && u < 0.85 {
+                let e = (u - 0.42) / 0.43
+                for c in chambers[loaded...] {
+                    let out = float3(-0.025 - 0.12 * e * e, -0.18 * e * e, c.z * 2 * e)
+                    v.shells.append((c + float3(-shellLength * 0.25, 0, 0) + out, float3(1, 0, 0), true))
+                }
             }
+            // The off hand away to the belt for the first shell.
+            v.hand = smoothstep(0.55, 1, u)
+            v.handAt = pouch
+        } else if r > t.close {
+            // One shell from the belt, up to the next empty chamber and pushed home; the hand back down for the next.
+            let k = ((r - t.close) / t.round).rounded(.up)
+            let u = (t.close + k * t.round - r) / t.round
+            let c = chambers[Swift.min(loaded, chambers.count - 1)]
+            let up = smoothstep(0.08, 0.55, u), push = smoothstep(0.55, 0.78, u)
+            let start = c + float3(-shellLength - 0.05, 0, 0)
+            let from = barrelsMatrix(1).inverse.transformPoint(pouch + float3(0, 0, c.z * 2))
+            let base = simd_mix(simd_mix(from, start, float3(repeating: up)), c, float3(repeating: push))
+            v.pose = 1
+            v.barrels = 1
+            v.shells = seated(loaded)
+            if u < 0.97 { v.shells.append((base, float3(1, 0, 0), true)) }
+            v.hand = 1
+            let held = barrelsMatrix(1).transformPoint(base * float3(1, 1, 0) + float3(-shellLength * 0.6, 0, 0))
+            v.handAt = u < 0.8 ? held : simd_mix(held, pouch, float3(repeating: smoothstep(0.8, 1, u)))
+        } else {
+            // Up under the barrels and flicked shut, and the gun back up to the eye.
+            let u = saturate(1 - r / t.close)
+            v.barrels = 1 - smoothstep(0.1, 0.5, u)
+            v.pose = 1 - smoothstep(0.45, 1, u)
+            v.shells = v.barrels > 0 ? seated(loaded) : []
+            v.hand = 1 - smoothstep(0.55, 0.95, u)
+            v.handAt = hinge + float3(0.06, -0.02, 0)
         }
-        // Two from the belt, up to the open chambers and pushed home together.
-        if t > 0.42 && t < 0.8 {
-            let up = smoothstep(0.42, 0.62, t), push = smoothstep(0.62, 0.74, t)
-            for c in chambers {
-                let start = c + float3(-shellLength - 0.05, 0, 0)
-                let inBarrels = simd_mix(start, c, float3(repeating: push))
-                let from = barrelsMatrix(1).inverse.transformPoint(pouch + float3(0, 0, c.z * 2))
-                let base = simd_mix(from, inBarrels, float3(repeating: up))
-                v.shells.append((base, float3(1, 0, 0), true))
-            }
-        }
-        // The hand away to the belt and back with them, then up under the barrels to shut them.
-        v.hand = smoothstep(0.3, 0.42, t) * (1 - smoothstep(0.86, 0.96, t))
-        let shells = barrelsMatrix(v.barrels).transformPoint(chambers[0] * float3(1, 1, 0) + float3(-shellLength * 0.6, 0, 0))
-        let lift = up(t)
-        v.handAt = t < 0.44 ? pouch : t < 0.76 ? simd_mix(pouch, shells, float3(repeating: lift)) : hinge + float3(0.06, -0.02, 0)
         return v
     }
-
-    private static func up(_ t: Float) -> Float { smoothstep(0.42, 0.62, t) }
 
     /// The off hand on a shell in hand: palm up under it, the thumb along it to push it home.
     var hold: WeaponDef.Hold {

@@ -357,7 +357,7 @@ class Generator:
             return {"state": "missing", "detail": "Not set up yet: run Tools/sound_editor/setup_generator.sh"}
         if self.proc and self.proc.poll() is None:
             return {"state": "ready", "detail": "Stable Audio 3 Small SFX, loaded"}
-        return {"state": "installed", "detail": "Stable Audio 3 Small SFX (loads on first use, about half a minute)"}
+        return {"state": "installed", "detail": "Stable Audio 3 Small SFX (loads on first use, a few seconds)"}
 
     def run(self, request):
         with self.lock:

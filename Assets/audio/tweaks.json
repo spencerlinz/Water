@@ -24,6 +24,12 @@
     "semitones": 0,
     "volume": 1
   },
+  "gun.fal": {
+    "volume": 1.5
+  },
+  "gun.fal.own": {
+    "volume": 1.5
+  },
   "gun.pistolShotgun": {
     "semitones": 0,
     "volume": 1

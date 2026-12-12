@@ -133,8 +133,8 @@ enum GunfireTest {
                      lifting - pulses, ownLifting - ownPulses, lifting - gliding))
 
         // The FAL's full-power 7.62 against the 5.56s and the AK's 7.62 short: one shot each from 15 m, as heard. The FAL
-        // has to be the heaviest: the most energy in its lows (under about 150 Hz), and the longest ring before it has
-        // fallen 35 dB.
+        // has to be the heaviest: the most energy in its lows (under about 150 Hz). Its ring (until it has fallen 35 dB)
+        // is printed but not held to: the user picked a FAL that cracks short, and made it louder (tweaks.json) for weight.
         func report(_ kind: WeaponKind) -> (lows: Double, ring: Double) {
             var lows = 0.0, ring = 0.0
             // Each shot is a fresh take with its own noise: ten of each, averaged, so one take's noise can't flip it.
@@ -154,12 +154,12 @@ enum GunfireTest {
         let fal = report(.fal), m4 = report(.carbine), saw = report(.machineGun), ak = report(.rifle)
         print(String(format: "      one shot at 15 m: lows FAL %.1f, M4 %.1f, M249 %.1f, AK %.1f dB; ringing FAL %.2f, M4 %.2f, M249 %.2f, AK %.2f s",
                      fal.lows, m4.lows, saw.lows, ak.lows, fal.ring, m4.ring, saw.ring, ak.ring))
-        check("the FAL's report is heavier than the 5.56 guns': more low end and a longer ring",
-              fal.lows > m4.lows + 3 && fal.lows > saw.lows + 2 && fal.ring > m4.ring && fal.ring > saw.ring,
+        check("the FAL's report is heavier than the 5.56 guns': more low end",
+              fal.lows > m4.lows + 3 && fal.lows > saw.lows + 2,
               String(format: "%+.1f dB over the M4, %+.1f over the M249", fal.lows - m4.lows, fal.lows - saw.lows))
-        // Against the AK the lows are close (both are deep); the FAL's full-power round rings on clearly longer.
-        check("and heavier than the AK's shorter round: as much low end, and a longer ring", fal.lows > ak.lows - 0.5 && fal.ring > ak.ring + 0.05,
-              String(format: "%+.1f dB, %+.2f s", fal.lows - ak.lows, fal.ring - ak.ring))
+        // Against the AK the lows are close (both are deep).
+        check("and as heavy as the AK's shorter round: as much low end", fal.lows > ak.lows - 0.5,
+              String(format: "%+.1f dB", fal.lows - ak.lows))
 
         // A royale's fights: two shooters each, in bursts, from all round. A fixed sequence, the same every run.
         var seed: UInt64 = 12345

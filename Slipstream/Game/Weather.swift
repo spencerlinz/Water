@@ -194,7 +194,7 @@ enum WeatherPick: Equatable {
         switch self {
         case .mapOwn: return "THE MAP'S OWN"
         case .weather(let w): return w.title
-        case .random: return "SURPRISE ME"
+        case .random: return "RANDOM"
         }
     }
 

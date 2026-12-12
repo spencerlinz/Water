@@ -137,7 +137,8 @@ struct MatchSettings: Codable, Equatable {
     static let royaleOnlineMax = 120
 
     var mapPick: MapPick { randomMap ? .random : .map(map) }
-    /// The weather and time of day the host wants (`WeatherPick.code`): chance unless set.
+    /// The weather and time of day the host wants for the next match (`WeatherPick.code`). Chance unless the host
+    /// picks one in the lobby, and back to chance once that match starts: never saved, so every session starts random.
     var weather: UInt8 = WeatherPick.random.code
     var weatherPick: WeatherPick {
         get { WeatherPick(code: weather) }
@@ -146,7 +147,7 @@ struct MatchSettings: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case map, bots, randomMap, pointsToWin, teamAllowance, underdogBonus, royaleBots, royaleSquadSize, gameMaster, zombieSquad, killstreakSquads,
-             killstreakMech, weather
+             killstreakMech
     }
 
     private static let key = "matchSettings"
@@ -190,7 +191,6 @@ extension MatchSettings {
         killstreakSquads = Swift.min(Swift.max(squads, Killstreak.squadsRange.lowerBound), Killstreak.squadsRange.upperBound)
         let mech = try c.decodeIfPresent(Int.self, forKey: .killstreakMech) ?? 0
         killstreakMech = Swift.min(Swift.max(mech, 0), Killstreak.kinds.count - 1)
-        weather = try c.decodeIfPresent(UInt8.self, forKey: .weather) ?? WeatherPick.random.code
     }
 
     /// Can someone join `team`, with `people` already on each side not counting them? Joining the smaller side is

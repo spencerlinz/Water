@@ -58,13 +58,13 @@ enum HexRules {
     static let survivalPay = 20000
     /// What everyone lands with, and the most anyone can hold: enough for a mech within a minute or two, and for a mech
     /// and its upgrades from the second hex on. (The cap is as much as the wire's 16 bits carry.)
-    static let startMoney = 10000
+    static let startMoney = 5000
     static let maxMoney = 65000
     /// What fighting and looking round pays here, against what it does in battle royale: a kill or a knock this many
-    /// times as much, a wreck and one of the map's people this many, and the cash lying about this many.
+    /// times as much, a wreck and one of the map's people this many; and each stack of cash lying about holds this much.
     static let killScale = 6
     static let wreckScale = 4
-    static let cashScale = 10
+    static let cashFound = 1000
     /// The bombers: one huge bomb for each hex left behind, the hexes one after another this far apart. It brings the
     /// whole hex down under its flash and kills everyone still in it.
     static let bombGap: (Float, Float) = (0.8, 1.8)

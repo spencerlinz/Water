@@ -26,6 +26,18 @@ It exports every sound from this checkout's last build (`./build.sh`; `Slipstrea
   that. A mech's footsteps need 6 takes (three for each foot). ANVIL's own plasma is made from "plasma" and has none of
   its own.
 
+### Prompting it
+
+- **Whole seconds only** (1, 2, 3…): asked for a fraction of a second, the model makes full-scale noise. The editor and
+  the generator round up to a whole second and cut the take to length.
+- **Ask for one**: "giant robot footstep, one heavy metal stomp" or "single 9mm pistol gunshot" gives one clean hit;
+  "footsteps" gives several. "hydraulics" turns a footstep into a steady machine drone.
+- The model puts a short sound anywhere in its clip: swapping in cuts the silence before it, so it plays at once.
+
+`autoswap.py` swaps many sounds at once from a plan of prompts, picking each sound's takes by measurement (cutting
+out the one strongest hit, then comparing its frequency balance and length with the old sound's). Its swaps are marked
+"by Claude": **Claude's swaps** in the editor lists them to review by ear.
+
 ## The AI generator
 
 `setup_generator.sh` installs Stability AI's **Stable Audio 3 Small SFX** to run on this Mac, all of it outside the repo

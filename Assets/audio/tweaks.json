@@ -12,6 +12,34 @@
     "semitones": 0,
     "volume": 0.5
   },
+  "d.engine": {
+    "semitones": 0,
+    "volume": 0.45
+  },
+  "gun.autoShotgun": {
+    "semitones": 0,
+    "volume": 1
+  },
+  "gun.autoShotgun.own": {
+    "semitones": 0,
+    "volume": 1
+  },
+  "gun.pistolShotgun": {
+    "semitones": 0,
+    "volume": 1
+  },
+  "gun.pistolShotgun.own": {
+    "semitones": 0,
+    "volume": 1
+  },
+  "gun.pumpShotgun": {
+    "semitones": 0,
+    "volume": 1
+  },
+  "gun.pumpShotgun.own": {
+    "semitones": 0,
+    "volume": 1
+  },
   "j.high": {
     "semitones": 0,
     "volume": 0.5
@@ -19,6 +47,10 @@
   "j.low": {
     "semitones": 0,
     "volume": 0.5
+  },
+  "lightClick": {
+    "semitones": 0,
+    "volume": 1
   },
   "mech.bubbleDown": {
     "semitones": 0,
@@ -148,12 +180,28 @@
     "semitones": 0,
     "volume": 0.5
   },
+  "pump": {
+    "semitones": 0,
+    "volume": 1
+  },
+  "shellIn": {
+    "semitones": 0,
+    "volume": 1
+  },
   "vent": {
     "semitones": 0,
     "volume": 0.5
   },
+  "w.roar": {
+    "semitones": 0,
+    "volume": 1.42
+  },
   "wx.rain": {
     "semitones": 0,
     "volume": 0.4
+  },
+  "zombie.rotter.step": {
+    "semitones": 0,
+    "volume": 1.28
   }
 }

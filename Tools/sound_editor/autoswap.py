@@ -116,8 +116,16 @@ def score(x, ref, loop):
 
 
 def main():
-    plan = json.load(open(sys.argv[1]))
-    only = set(sys.argv[2:])
+    args = sys.argv[1:]
+    suggest = 0
+    if "--suggest" in args:
+        i = args.index("--suggest")
+        suggest = int(args[i + 1])
+        del args[i:i + 2]
+    plan = json.load(open(args[0]))
+    only = set(args[1:])
+    if suggest:
+        return suggest_only(plan, only, suggest)
     m = server.manifest()
     by_group = {s["group"]: s for s in m["sounds"]}
     report = []
@@ -182,6 +190,71 @@ def main():
     server.export()
     with open(os.path.join(server.WORK, "autoswap-report.json"), "w") as fh:
         json.dump(report, fh, indent=1)
+
+
+def candidates(s, item, ref, out):
+    """`item["tries"]` takes for one plan entry, each cut and scored against `ref`: [(score, file, notes, prompt)]."""
+    rdur = len(ref) / RATE
+    tries = item.get("tries", 6)
+    seconds = item.get("seconds") or int(min(30, max(2, np.ceil(rdur * 1.3) if s["loop"] else np.ceil(rdur * 1.5 + 1))))
+    os.makedirs(out, exist_ok=True)
+    files = []
+    while len(files) < tries:
+        r = generate.generate({"prompt": item["prompt"], "negative": item.get("negative", "music, speech, voice, low quality"),
+                               "seconds": seconds, "count": min(4, tries - len(files)), "out": os.path.join(out, "batch")})
+        for f in r["files"]:
+            dst = os.path.join(out, f"{len(os.listdir(out))}.wav")
+            os.replace(f, dst)
+            files.append(dst)
+    r0, r1 = active(ref)
+    got = []
+    for f in files:
+        ch, sr, c = server.read_wav(f)
+        chans = [np.frombuffer(p, dtype=np.float32).copy() for p in c]
+        extra, pen = [], 0.0
+        if not s["loop"]:
+            chans, extra, pen = isolate(chans, max((r1 - r0) / RATE, 0.05))
+        prepared = server.prepared([server.array.array("f", c.tolist()) for c in chans], RATE, s["loop"], s["channels"])
+        x = np.mean([np.frombuffer(p, dtype=np.float32) for p in prepared], axis=0)
+        sc, why = score(x, ref, s["loop"])
+        cut = f[:-4] + ".ready.wav"
+        server.write_wav(cut, RATE, prepared)
+        got.append((sc - pen, cut, ", ".join([why] + extra), item["prompt"]))
+    return got
+
+
+def suggest_only(plan, only, keep):
+    """`--suggest N`: for each sound, candidates from all its plan entries (several prompts), the best N kept, ready to
+    play, in build/sound-editor/generated/<sound>-suggest for the editor to offer (nothing swapped). Scored against
+    the sound as it was first made (the backup), not a swap being replaced."""
+    import shutil
+    m = server.manifest()
+    by_group = {s["group"]: s for s in m["sounds"]}
+    groups = []
+    for item in plan:
+        if (not only or item["group"] in only) and item["group"] not in groups:
+            groups.append(item["group"])
+    for g in groups:
+        s = by_group[g]
+        first = next((t for t in s["takes"] if not t["far"]), s["takes"][0])
+        ref, _ = mono(os.path.join(server.WORK, first["file"]))
+        work = os.path.join(server.GENERATED, f"{g}-pool")
+        shutil.rmtree(work, ignore_errors=True)
+        pool = []
+        for n, item in enumerate(i for i in plan if i["group"] == g):
+            pool += candidates(s, item, ref, os.path.join(work, str(n)))
+        pool.sort(key=lambda t: -t[0])
+        out = os.path.join(server.GENERATED, f"{g}-suggest")
+        shutil.rmtree(out, ignore_errors=True)
+        os.makedirs(out)
+        listed = []
+        for k, (sc, f, why, prompt) in enumerate(pool[:keep]):
+            dst = os.path.join(out, f"{k}.wav")
+            shutil.copy(f, dst)
+            listed.append({"file": os.path.relpath(dst, server.WORK), "prompt": prompt, "score": round(sc, 2), "notes": why})
+        with open(os.path.join(out, "suggestions.json"), "w") as fh:
+            json.dump(listed, fh, indent=1)
+        print(f"{g}: {len(listed)} suggestions from {len(pool)} takes", flush=True)
 
 
 if __name__ == "__main__":

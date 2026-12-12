@@ -233,7 +233,7 @@ function takeOptions(s) {
 }
 function rowHTML(s) {
   const g = s.group, src = s.replaced ? `<span class="tag ai">AI swap${s.swappedBy && s.swappedBy !== "you" ? " · by " + s.swappedBy : ""}</span>` : s.fromFile ? `<span class="tag">file</span>` : `<span class="tag">synth</span>`;
-  const loop = s.loop ? `<span class="tag">loop</span>` : "";
+  const loop = (s.loop ? `<span class="tag">loop</span>` : "") + (s.suggestions?.length ? `<span class="tag ai">${s.suggestions.length} to try</span>` : "");
   const secs = Math.max(...s.takes.map(t => t.seconds));
   return `<div class="snd ${isChanged(g) ? "changed" : ""}" id="s-${g}">
     <button class="icon play" title="Play (click again to stop)">▶</button>
@@ -270,7 +270,8 @@ function panelHTML(s) {
     </div>
     ${gen}
     <div class="cands">${cands.map((c, i) => `<div class="cand ${c.picked ? "picked" : ""}"><button class="icon candplay" data-i="${i}" title="Play this one, with this row's volume and pitch">▶</button>
-      <label><input type="checkbox" class="pick" data-i="${i}" ${c.picked ? "checked" : ""}> take ${i + 1}</label></div>`).join("")}</div>
+      <label title="${(c.prompt || "").replace(/"/g, "&quot;")}"><input type="checkbox" class="pick" data-i="${i}" ${c.picked ? "checked" : ""}> take ${i + 1}</label></div>`).join("")}</div>
+    ${cands.some(c => c.prompt) ? `<div class="note">Made ready by Claude from several descriptions (hover a take for its own). Tick the ones you like.</div>` : ""}
     ${cands.length ? `<div class="ai-row"><button class="b primary use">Use the ticked ones in the game</button><span class="note">Ticked: ${cands.filter(c => c.picked).length}. Needs at least ${s.minTakes}.</span></div>` : ""}
     ${s.replaced ? `<div class="ai-row"><button class="b restore">Restore the original sound</button><span class="note">This sound has been swapped for an AI one.</span></div>` : ""}
     <div class="err"></div>
@@ -347,7 +348,12 @@ $("#list").addEventListener("click", async e => {
     }
     else if (b.classList.contains("reset")) { edits[g] = { volume: 1, semitones: 0 }; rerenderRow(g); retune(g); }
     else if (b.classList.contains("ab")) { play(s, { asMade: true }); }
-    else if (b.classList.contains("gen")) { openPanels.has(g) ? openPanels.delete(g) : openPanels.add(g); rerenderRow(g); }
+    else if (b.classList.contains("gen")) {
+      openPanels.has(g) ? openPanels.delete(g) : openPanels.add(g);
+      // Takes made ready ahead of time (autoswap.py --suggest), offered unticked.
+      if (!candidates[g]?.length && s.suggestions?.length) candidates[g] = s.suggestions.map(x => ({ file: x.file, picked: false, prompt: x.prompt }));
+      rerenderRow(g);
+    }
     else if (b.classList.contains("old")) { play(s, { loop: false }); }
     else if (b.classList.contains("candplay")) { play(s, { file: candidates[g][+b.dataset.i].file, loop: false }); }
     else if (b.classList.contains("make")) {

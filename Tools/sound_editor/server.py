@@ -259,6 +259,7 @@ def manifest():
         s["replaced"] = bool(f and os.path.exists(os.path.join(BACKUP, f[0], "meta.json")))
         s["swappedBy"] = made.get(f[0], {}).get("by", "you") if s["replaced"] else None
         s["minTakes"] = min_takes(s["group"])
+        s["suggestions"] = load_json(os.path.join(GENERATED, f"{s['group']}-suggest", "suggestions.json"), [])
     m["generator"] = generator_status()
     m["exportedAt"] = os.path.getmtime(os.path.join(EXPORT, "manifest.json")) if os.path.exists(os.path.join(EXPORT, "manifest.json")) else 0
     return m

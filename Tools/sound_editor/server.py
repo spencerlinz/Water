@@ -189,13 +189,34 @@ def prepared(chans, sr, loop, want_channels):
 
 # --- the game's sounds -------------------------------------------------------------------------------------------------
 
+INSTALLED = "/Applications/Water.app/Contents/MacOS/Slipstream"
+
+
+def knows_export(path):
+    """Whether a game binary has --sound-export: one that doesn't would start the real game instead. Looked for by
+    --sound-tweak-test, which came with it: Swift keeps a string as short as "--sound-export" inside the code, not as
+    text a search can find."""
+    try:
+        with open(path, "rb") as f:
+            return b"--sound-tweak-test" in f.read()
+    except OSError:
+        return False
+
+
+def game_binary():
+    """This checkout's build if it can export, else the installed game (it reads this checkout's Assets all the same)."""
+    for path in (BINARY, INSTALLED):
+        if knows_export(path):
+            return path
+    raise RuntimeError("No game build that can export sounds: run ./build.sh in the repo first.")
+
+
 def export():
     """Every sound as the game makes it, from this checkout's Assets, into build/sound-editor/export."""
-    if not os.path.exists(BINARY):
-        raise RuntimeError("No build yet: run ./build.sh in the repo first.")
+    binary = game_binary()
     os.makedirs(EXPORT, exist_ok=True)
     env = dict(os.environ, SLIPSTREAM_ASSETS=ASSETS)
-    r = subprocess.run([BINARY, "--sound-export", EXPORT], env=env, capture_output=True, text=True, timeout=600)
+    r = subprocess.run([binary, "--sound-export", EXPORT], env=env, capture_output=True, text=True, timeout=600)
     if r.returncode != 0 or not os.path.exists(os.path.join(EXPORT, "manifest.json")):
         raise RuntimeError("The sound export failed:\n" + r.stdout[-2000:] + r.stderr[-2000:])
     print(r.stdout.strip().splitlines()[-1] if r.stdout.strip() else "exported")

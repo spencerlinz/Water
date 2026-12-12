@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Water — Sound Editor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0d1418; --panel: #141e24; --row: #18242b; --row2: #1c2a32; --line: #26363f;
+    --text: #dce7ec; --dim: #8199a5; --accent: #4fb8d8; --warm: #e0a54a; --good: #6cc48a; --bad: #e06a5a;
+    font: 14px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); display: grid; grid-template-columns: 220px 1fr; height: 100vh; overflow: hidden; }
+  aside { background: var(--panel); border-right: 1px solid var(--line); padding: 16px 10px; overflow-y: auto; }
+  aside h1 { font-size: 17px; margin: 0 6px 2px; letter-spacing: .04em; }
+  aside .sub { color: var(--dim); font-size: 12px; margin: 0 6px 14px; }
+  aside button.cat { display: flex; justify-content: space-between; width: 100%; background: none; border: 0; color: var(--text);
+    padding: 6px 8px; border-radius: 6px; cursor: pointer; font: inherit; text-align: left; }
+  aside button.cat:hover { background: var(--row); }
+  aside button.cat.on { background: var(--row2); color: var(--accent); }
+  aside button.cat .n { color: var(--dim); font-variant-numeric: tabular-nums; }
+  main { display: flex; flex-direction: column; overflow: hidden; }
+  header { display: flex; gap: 10px; align-items: center; padding: 12px 18px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  header input[type=search] { flex: 1; min-width: 180px; background: var(--bg); border: 1px solid var(--line); color: var(--text); border-radius: 7px; padding: 7px 10px; font: inherit; }
+  button.b { background: var(--row2); color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 6px 11px; font: inherit; cursor: pointer; white-space: nowrap; }
+  button.b:hover { border-color: var(--accent); }
+  button.b.primary { background: var(--accent); color: #062029; border-color: var(--accent); font-weight: 600; }
+  button.b.primary:disabled { opacity: .45; cursor: default; }
+  button.b.on { border-color: var(--warm); color: var(--warm); }
+  .master { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 12px; }
+  #status { color: var(--dim); font-size: 12px; min-width: 120px; }
+  #list { overflow-y: auto; padding: 8px 18px 40px; }
+  h2.fam { font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--dim); margin: 18px 0 6px; }
+  .snd { display: grid; grid-template-columns: 34px 34px minmax(170px, 1.4fr) minmax(90px, 130px) minmax(120px, 1fr) minmax(120px, 1fr); gap: 10px; align-items: center;
+    background: var(--row); border: 1px solid transparent; border-radius: 8px; padding: 7px 10px; margin-bottom: 4px; }
+  .snd.changed { border-color: #3a5560; }
+  .snd.playing { border-color: var(--accent); }
+  .snd .name { overflow: hidden; }
+  .snd .name b { font-weight: 600; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .snd .name small { color: var(--dim); font-size: 11.5px; }
+  .tag { display: inline-block; font-size: 10.5px; padding: 0 5px; border-radius: 4px; margin-left: 4px; border: 1px solid var(--line); color: var(--dim); }
+  .tag.ai { color: var(--warm); border-color: #6a5330; }
+  .icon { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); background: var(--row2); color: var(--text); cursor: pointer; display: grid; place-items: center; font-size: 13px; padding: 0; }
+  .icon:hover { border-color: var(--accent); }
+  .icon.on { background: var(--accent); color: #062029; border-color: var(--accent); }
+  select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px; font: inherit; font-size: 12px; width: 100%; }
+  .slider { display: grid; grid-template-columns: 1fr 52px; align-items: center; gap: 6px; }
+  .slider label { grid-column: 1 / 3; font-size: 11px; color: var(--dim); display: flex; justify-content: space-between; }
+  .slider output { font-variant-numeric: tabular-nums; font-size: 12px; text-align: right; }
+  .slider.changed output { color: var(--warm); }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .acts { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+  .acts .b { padding: 2px 8px; font-size: 12px; }
+  .ai-panel { grid-column: 1 / -1; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-top: 4px; display: grid; gap: 8px; }
+  .ai-panel textarea { width: 100%; min-height: 54px; background: var(--row); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px; font: inherit; resize: vertical; }
+  .ai-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--dim); }
+  .ai-row input[type=number] { width: 64px; background: var(--row); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px; font: inherit; }
+  .cands { display: flex; flex-wrap: wrap; gap: 8px; }
+  .cand { display: flex; gap: 6px; align-items: center; background: var(--row); border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; font-size: 12.5px; }
+  .cand.picked { border-color: var(--warm); }
+  .note { color: var(--dim); font-size: 12px; }
+  .err { color: var(--bad); font-size: 12.5px; white-space: pre-wrap; }
+  .empty { color: var(--dim); padding: 30px 0; text-align: center; }
+  #toast { position: fixed; bottom: 18px; right: 18px; background: var(--row2); border: 1px solid var(--line); padding: 10px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 420px; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>WATER · SOUNDS</h1>
+  <div class="sub" id="totals">loading…</div>
+  <div id="cats"></div>
+</aside>
+<main>
+  <header>
+    <input type="search" id="q" placeholder="Find a sound (rain, mech step, cannon…)">
+    <button class="b" id="onlyChanged" title="Only the sounds you've changed">Changed only</button>
+    <button class="b" id="stopAll" title="Stop everything (Esc)">■ Stop all</button>
+    <span class="master">Listen <input type="range" id="master" min="0" max="1.5" step="0.01" value="0.8" style="width:90px"></span>
+    <span id="status"></span>
+    <button class="b" id="revert" title="Back to what tweaks.json says">Undo unsaved</button>
+    <button class="b primary" id="save" disabled>Save to game</button>
+  </header>
+  <div id="list"></div>
+</main>
+<div id="toast"></div>
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const ctx = new (window.AudioContext || window.webkitAudioContext)();
+const masterGain = ctx.createGain();
+masterGain.gain.value = 0.8;
+masterGain.connect(ctx.destination);
+
+let sounds = [];          // the manifest's sounds
+let saved = {};           // group -> {volume, semitones} as tweaks.json has it
+let edits = {};           // group -> {volume, semitones} as on the page
+let category = "all";
+let onlyChanged = false;
+let generator = { state: "missing" };
+let version = 0;          // bumped when the export changes, so audio is fetched afresh
+const buffers = new Map(); // url -> Promise<AudioBuffer>
+const players = new Map(); // group -> {source, gain, loop, timer}
+const openPanels = new Set();
+const candidates = {};    // group -> [{file, picked}]
+
+const pretty = {
+  "wx.rain": "Rain", "wx.wind": "Storm wind", "wx.thunder.near": "Thunder (near)", "wx.thunder.far": "Thunder (far)",
+  "c.reactor": "Cockpit reactor hum", "c.servo": "Cockpit servos", "c.spin": "Cannon spin-up", "c.alarm": "Low armour alarm",
+  "j.low": "SYLVARA jet (low)", "j.high": "SYLVARA jet (high)", "d.engine": "Dropship engine", "m.wind": "Free-fall wind",
+  "w.babble": "River babble", "w.roar": "Waterfall roar", "smoke.hiss": "Smoke hiss", "smoke.pop": "Smoke grenade pop",
+  "k.swing": "Knife swing", "k.flesh": "Knife hit (flesh)", "k.metal": "Knife hit (metal)", "k.wall": "Knife hit (wall)",
+  "ownPlasma": "ANVIL plasma (own)", "plasma": "ANVIL plasma", "plasmaHit": "Plasma hit", "megaboom": "Mega blast",
+  "mech.cannon.own": "Mech cannon (own)", "mech.sniperShot": "SYLVARA sniper shot", "mech.sniperCharge": "SYLVARA sniper charge",
+  "mech.bubbleUp": "CLERIC shield up", "mech.bubbleDown": "CLERIC shield down", "phasmCloak": "PHASM cloak", "mech.phasmBlink": "PHASM blink",
+};
+const kinds = ["Standard", "ANVIL", "SYLVARA", "PHASM", "CLERIC"];
+function title(g) {
+  if (pretty[g]) return pretty[g];
+  let m = g.match(/^mech\.(step|land)(\d)$/);
+  if (m) return `${kinds[+m[2]] || "Mech " + m[2]} ${m[1] === "step" ? "footstep" : "landing"}`;
+  m = g.match(/^gun\.(\w+)(\.own)?$/);
+  if (m) return `${words(m[1])} — ${m[2] ? "your own" : "someone else's"}`;
+  m = g.match(/^zombie\.(\w+)\.(\w+)$/);
+  if (m) return `Zombie ${m[1]} ${m[2]}`;
+  return words(g.replace(/^(mech|zombie|m|wx|c|j|k)\./, ""));
+}
+function words(s) { return s.replace(/([a-z])([A-Z0-9])/g, "$1 $2").replace(/[._]/g, " ").replace(/^./, c => c.toUpperCase()); }
+function suggestPrompt(s) {
+  const t = title(s.group).toLowerCase().replace(/ — /, ", ");
+  const fam = s.family;
+  const base = fam.startsWith("mech") ? `giant walking battle mech, ${t}, heavy steel and hydraulics` :
+    fam === "guns" ? `${t} gunshot, realistic firearm` : fam === "zombies" ? `${t}, undead creature vocal` : `${t}, ${fam}`;
+  return `${base}, video game sound effect, clean, isolated, no music`;
+}
+function cur(g) { return edits[g] || saved[g] || { volume: 1, semitones: 0 }; }
+function isChanged(g) { const a = cur(g), b = saved[g] || { volume: 1, semitones: 0 }; return a.volume !== b.volume || a.semitones !== b.semitones; }
+function isTweaked(g) { const a = cur(g); return a.volume !== 1 || a.semitones !== 0; }
+function dirtyCount() { return sounds.filter(s => isChanged(s.group)).length; }
+
+function toast(msg, ms = 2600) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), ms); }
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function take(url) {
+  const key = url + "?v=" + version;
+  if (!buffers.has(key)) buffers.set(key, fetch("/work/" + url + "?v=" + version).then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b)));
+  return buffers.get(key);
+}
+
+// --- playing --------------------------------------------------------------------------------------------------------
+function stop(g) {
+  const p = players.get(g);
+  if (!p) return;
+  clearTimeout(p.timer);
+  try { p.source.stop(); } catch {}
+  players.delete(g);
+  const row = document.getElementById("s-" + g); if (row) { row.classList.remove("playing"); $(".play", row).classList.remove("on"); $(".play", row).textContent = "▶"; }
+}
+function stopAll() { [...players.keys()].forEach(stop); }
+function pickTake(s, row) {
+  const sel = $(".take", row).value;
+  const pool = sel === "any" ? s.takes.filter(t => !t.far) : sel.startsWith("band:") ? s.takes.filter(t => bandOf(t) === sel.slice(5)) : [s.takes[+sel]];
+  return (pool.length ? pool : s.takes)[Math.floor(Math.random() * (pool.length || s.takes.length))];
+}
+async function play(s, opts = {}) {
+  const g = s.group, row = document.getElementById("s-" + g);
+  if (ctx.state === "suspended") await ctx.resume();
+  const looping = opts.loop ?? (players.get(g)?.loop || false);
+  stop(g);
+  const t = opts.file ? { file: opts.file } : pickTake(s, row);
+  const buf = await take(t.file);
+  const src = ctx.createBufferSource(); src.buffer = buf;
+  const gain = ctx.createGain();
+  const c = opts.asMade ? { volume: 1, semitones: 0 } : cur(g);
+  gain.gain.value = c.volume; src.playbackRate.value = Math.pow(2, c.semitones / 12);
+  src.connect(gain).connect(masterGain);
+  // A loop sound loops seamlessly; anything else plays again after a beat, a fresh take each time, as in the game.
+  src.loop = looping && s.loop && !opts.file;
+  const p = { source: src, gain, loop: looping, asMade: !!opts.asMade, file: opts.file };
+  players.set(g, p);
+  if (row) { row.classList.add("playing"); const b = $(".play", row); b.classList.add("on"); b.textContent = "■"; }
+  src.onended = () => {
+    if (players.get(g) !== p) return;
+    if (p.loop && !src.loop) { p.timer = setTimeout(() => players.get(g) === p && play(s, { loop: true, asMade: p.asMade, file: p.file }), 350); }
+    else stop(g);
+  };
+  src.start();
+}
+function retune(g) {
+  const p = players.get(g); if (!p || p.asMade) return;
+  const c = cur(g);
+  p.gain.gain.setTargetAtTime(c.volume, ctx.currentTime, 0.02);
+  p.source.playbackRate.setTargetAtTime(Math.pow(2, c.semitones / 12), ctx.currentTime, 0.02);
+}
+
+// --- the list -------------------------------------------------------------------------------------------------------
+function bandOf(t) { const m = t.name.match(/\.(near|mid|far|close|distant)\.\d+$/); return m ? m[1] : null; }
+function visible() {
+  const q = $("#q").value.trim().toLowerCase();
+  return sounds.filter(s => (category === "all" || s.family === category)
+    && (!onlyChanged || isChanged(s.group) || isTweaked(s.group))
+    && (!q || (s.group + " " + title(s.group) + " " + s.family).toLowerCase().includes(q)));
+}
+function renderCats() {
+  const fams = {}; sounds.forEach(s => fams[s.family] = (fams[s.family] || 0) + 1);
+  const order = Object.keys(fams).sort((a, b) => a.localeCompare(b));
+  $("#cats").innerHTML = [["all", sounds.length], ...order.map(f => [f, fams[f]])].map(([f, n]) =>
+    `<button class="cat ${f === category ? "on" : ""}" data-f="${f}"><span>${f === "all" ? "Everything" : words(f)}</span><span class="n">${n}</span></button>`).join("");
+  const takes = sounds.reduce((a, s) => a + s.takes.length, 0);
+  $("#totals").textContent = `${sounds.length} sounds · ${takes} takes`;
+}
+function sliderHTML(kind, s) {
+  const c = cur(s.group);
+  return kind === "vol"
+    ? `<div class="slider vol"><label><span>Volume</span><span>as made = 100%</span></label><input type="range" min="0" max="300" step="1" value="${Math.round(c.volume * 100)}"><output>${Math.round(c.volume * 100)}%</output></div>`
+    : `<div class="slider pitch"><label><span>Pitch</span><span>semitones</span></label><input type="range" min="-12" max="12" step="0.5" value="${c.semitones}"><output>${fmtSt(c.semitones)}</output></div>`;
+}
+function fmtSt(v) { return (v > 0 ? "+" : "") + v; }
+function takeOptions(s) {
+  const bands = [...new Set(s.takes.map(bandOf).filter(Boolean))];
+  let o = `<option value="any">${s.takes.filter(t => !t.far).length > 1 ? "Random take" : "Take 1"}</option>`;
+  if (bands.length > 1) o += bands.map(b => `<option value="band:${b}">${b === "near" || b === "close" ? "Close" : b === "mid" ? "A way off" : b === "far" ? "Far off" : "Very far"}</option>`).join("");
+  if (s.takes.length > 1) o += s.takes.map((t, i) => `<option value="${i}">${t.name.replace(s.group + ".", "")} · ${t.seconds.toFixed(1)}s</option>`).join("");
+  return o;
+}
+function rowHTML(s) {
+  const g = s.group, src = s.replaced ? `<span class="tag ai">AI swap</span>` : s.fromFile ? `<span class="tag">file</span>` : `<span class="tag">synth</span>`;
+  const loop = s.loop ? `<span class="tag">loop</span>` : "";
+  const secs = Math.max(...s.takes.map(t => t.seconds));
+  return `<div class="snd ${isChanged(g) ? "changed" : ""}" id="s-${g}">
+    <button class="icon play" title="Play (click again to stop)">▶</button>
+    <button class="icon loop ${players.get(g)?.loop ? "on" : ""}" title="Loop">⟳</button>
+    <div class="name"><b title="${g}">${title(g)}</b><small>${g} · ${s.takes.length} take${s.takes.length > 1 ? "s" : ""} · ${secs.toFixed(1)}s</small> ${src}${loop}
+      <div class="acts">
+        <button class="b reset" title="Back to as made (100%, 0)">Reset</button>
+        <button class="b ab" title="Hear it as made, with no volume or pitch change">As made</button>
+        ${s.replaceable ? `<button class="b gen ${openPanels.has(g) ? "on" : ""}" title="Make a new one with AI">✦ New with AI</button>` : ""}
+      </div>
+    </div>
+    <select class="take" title="Which take or distance">${takeOptions(s)}</select>
+    ${sliderHTML("vol", s)}
+    ${sliderHTML("pitch", s)}
+    ${openPanels.has(g) ? panelHTML(s) : ""}
+  </div>`;
+}
+function panelHTML(s) {
+  const g = s.group, cands = candidates[g] || [];
+  const secs = Math.min(30, Math.max(1, Math.ceil(Math.max(...s.takes.filter(t => !t.far).map(t => t.seconds)) * 2) / 2));
+  const count = Math.max(s.minTakes, Math.min(4, s.takes.filter(t => !t.far).length));
+  const gen = generator.state === "missing"
+    ? `<div class="note">The AI generator isn't set up on this Mac yet. ${generator.detail || ""}</div>` : "";
+  return `<div class="ai-panel">
+    <div class="note">Describe the new sound. The new takes come in as loud as the old one, and keep this row's volume and pitch.${s.minTakes > 1 ? ` This one needs ${s.minTakes} takes (left and right feet).` : ""}</div>
+    <textarea class="prompt">${(s._prompt ?? suggestPrompt(s)).replace(/</g, "&lt;")}</textarea>
+    <div class="ai-row">
+      Seconds <input type="number" class="secs" min="0.5" max="30" step="0.5" value="${s._secs ?? secs}">
+      Takes <input type="number" class="count" min="${s.minTakes}" max="8" step="1" value="${s._count ?? count}">
+      Avoid <input type="text" class="neg" value="${s._neg ?? "music, speech, voice, low quality"}" style="flex:1;min-width:140px;background:var(--row);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:inherit">
+      <button class="b primary make" ${generator.state === "missing" ? "disabled" : ""}>Generate</button>
+      <button class="b old" title="The sound the game has now">▶ Current</button>
+    </div>
+    ${gen}
+    <div class="cands">${cands.map((c, i) => `<div class="cand ${c.picked ? "picked" : ""}"><button class="icon candplay" data-i="${i}" title="Play this one, with this row's volume and pitch">▶</button>
+      <label><input type="checkbox" class="pick" data-i="${i}" ${c.picked ? "checked" : ""}> take ${i + 1}</label></div>`).join("")}</div>
+    ${cands.length ? `<div class="ai-row"><button class="b primary use">Use the ticked ones in the game</button><span class="note">Ticked: ${cands.filter(c => c.picked).length}. Needs at least ${s.minTakes}.</span></div>` : ""}
+    ${s.replaced ? `<div class="ai-row"><button class="b restore">Restore the original sound</button><span class="note">This sound has been swapped for an AI one.</span></div>` : ""}
+    <div class="err"></div>
+  </div>`;
+}
+function render() {
+  renderCats();
+  const vis = visible();
+  if (!vis.length) { $("#list").innerHTML = `<div class="empty">No sounds match.</div>`; return; }
+  const byFam = {}; vis.forEach(s => (byFam[s.family] ||= []).push(s));
+  $("#list").innerHTML = Object.keys(byFam).sort().map(f => `<h2 class="fam">${words(f)} · ${byFam[f].length}</h2>` + byFam[f].map(rowHTML).join("")).join("");
+  updateSave();
+}
+function rerenderRow(g) { const row = document.getElementById("s-" + g); const s = sounds.find(x => x.group === g); if (row && s) { row.outerHTML = rowHTML(s); updateSave(); } }
+function updateSave() {
+  const n = dirtyCount();
+  $("#save").disabled = n === 0;
+  $("#save").textContent = n ? `Save to game (${n})` : "Saved";
+}
+
+// --- events ---------------------------------------------------------------------------------------------------------
+$("#cats").addEventListener("click", e => { const b = e.target.closest(".cat"); if (b) { category = b.dataset.f; render(); } });
+$("#q").addEventListener("input", render);
+$("#onlyChanged").addEventListener("click", e => { onlyChanged = !onlyChanged; e.target.classList.toggle("on", onlyChanged); render(); });
+$("#stopAll").addEventListener("click", stopAll);
+document.addEventListener("keydown", e => { if (e.key === "Escape") stopAll(); });
+$("#master").addEventListener("input", e => masterGain.gain.setTargetAtTime(+e.target.value, ctx.currentTime, 0.02));
+$("#revert").addEventListener("click", () => { edits = {}; render(); sounds.forEach(s => retune(s.group)); toast("Back to what's saved"); });
+$("#save").addEventListener("click", async () => {
+  const all = {}; sounds.forEach(s => { const c = cur(s.group); if (c.volume !== 1 || c.semitones !== 0) all[s.group] = c; });
+  try {
+    const r = await api("/api/tweaks", { tweaks: all });
+    saved = JSON.parse(JSON.stringify(all)); edits = {};
+    render();
+    toast(`Saved ${r.saved} changed sounds to ${r.file}. They take effect in the next build.`, 4500);
+  } catch (err) { toast("Couldn't save: " + err.message, 5000); }
+});
+$("#list").addEventListener("input", e => {
+  const row = e.target.closest(".snd"); if (!row) return;
+  const g = row.id.slice(2), c = { ...cur(g) };
+  if (e.target.closest(".vol") && e.target.type === "range") { c.volume = +e.target.value / 100; $(".vol output", row).textContent = e.target.value + "%"; }
+  else if (e.target.closest(".pitch") && e.target.type === "range") { c.semitones = +e.target.value; $(".pitch output", row).textContent = fmtSt(c.semitones); }
+  else {
+    const s = sounds.find(x => x.group === g);
+    if (e.target.classList.contains("prompt")) s._prompt = e.target.value;
+    if (e.target.classList.contains("secs")) s._secs = e.target.value;
+    if (e.target.classList.contains("count")) s._count = e.target.value;
+    if (e.target.classList.contains("neg")) s._neg = e.target.value;
+    return;
+  }
+  edits[g] = c;
+  row.classList.toggle("changed", isChanged(g));
+  $(".vol", row).classList.toggle("changed", c.volume !== 1);
+  $(".pitch", row).classList.toggle("changed", c.semitones !== 0);
+  retune(g); updateSave();
+});
+$("#list").addEventListener("change", e => {
+  if (!e.target.classList.contains("pick")) return;
+  const g = e.target.closest(".snd").id.slice(2);
+  candidates[g][+e.target.dataset.i].picked = e.target.checked;
+  rerenderRow(g);
+});
+$("#list").addEventListener("click", async e => {
+  const row = e.target.closest(".snd"); if (!row) return;
+  const g = row.id.slice(2), s = sounds.find(x => x.group === g), err = $(".err", row);
+  const b = e.target.closest("button"); if (!b) return;
+  try {
+    if (b.classList.contains("play")) { players.has(g) ? stop(g) : play(s); }
+    else if (b.classList.contains("loop")) {
+      const p = players.get(g);
+      if (p) { p.loop = !p.loop; b.classList.toggle("on", p.loop); if (s.loop) p.source.loop = p.loop; }
+      else { b.classList.add("on"); play(s, { loop: true }); }
+    }
+    else if (b.classList.contains("reset")) { edits[g] = { volume: 1, semitones: 0 }; rerenderRow(g); retune(g); }
+    else if (b.classList.contains("ab")) { play(s, { asMade: true }); }
+    else if (b.classList.contains("gen")) { openPanels.has(g) ? openPanels.delete(g) : openPanels.add(g); rerenderRow(g); }
+    else if (b.classList.contains("old")) { play(s, { loop: false }); }
+    else if (b.classList.contains("candplay")) { play(s, { file: candidates[g][+b.dataset.i].file, loop: false }); }
+    else if (b.classList.contains("make")) {
+      b.disabled = true; b.textContent = "Generating…"; err.textContent = "";
+      const t0 = performance.now();
+      const r = await api("/api/generate", { group: g, prompt: $(".prompt", row).value, negative: $(".neg", row).value,
+        seconds: +$(".secs", row).value, count: +$(".count", row).value });
+      candidates[g] = r.files.map(f => ({ file: f, picked: true }));
+      generator.state = "ready";
+      rerenderRow(g);
+      toast(`${r.files.length} new take${r.files.length > 1 ? "s" : ""} in ${((performance.now() - t0) / 1000).toFixed(0)} s`);
+    }
+    else if (b.classList.contains("use")) {
+      const files = (candidates[g] || []).filter(c => c.picked).map(c => c.file);
+      if (files.length < s.minTakes) { err.textContent = `Tick at least ${s.minTakes}.`; return; }
+      b.disabled = true; b.textContent = "Swapping in…";
+      const r = await api("/api/replace", { group: g, files });
+      stop(g); candidates[g] = []; load(r.manifest);
+      toast(`${title(g)} swapped: ${r.added.length} new takes in Assets/audio/sfx. They take effect in the next build.`, 4500);
+    }
+    else if (b.classList.contains("restore")) {
+      b.disabled = true;
+      const r = await api("/api/restore", { group: g });
+      stop(g); load(r.manifest);
+      toast(`${title(g)} is back to its original sound`);
+    }
+  } catch (x) { if (err) err.textContent = x.message; rerenderRowLater(g, x.message); }
+});
+function rerenderRowLater(g, msg) { const row = document.getElementById("s-" + g); if (row) { $(".make", row) && ($(".make", row).disabled = false, $(".make", row).textContent = "Generate"); const e = $(".err", row); if (e) e.textContent = msg; } }
+
+function load(m) {
+  const keep = edits;
+  sounds = m.sounds;
+  generator = m.generator || generator;
+  version = m.exportedAt || Date.now();
+  saved = {}; sounds.forEach(s => { if (s.volume !== 1 || s.semitones !== 0) saved[s.group] = { volume: s.volume, semitones: s.semitones }; });
+  edits = keep;
+  render();
+}
+api("/api/manifest").then(load).catch(e => { $("#list").innerHTML = `<div class="empty err">Couldn't load the sounds: ${e.message}</div>`; });
+window.addEventListener("beforeunload", e => { if (dirtyCount()) { e.preventDefault(); e.returnValue = ""; } });
+</script>
+</body>
+</html>

@@ -208,6 +208,7 @@ final class AudioSystem {
         ownCannon = (0..<6).map { _ in ownVoice() }
         buildZombieAudio()
         installZombieRecordings()
+        applyTweaks()
         engine.attach(limiter)
         engine.attach(master)
         connectLimiter()
@@ -826,7 +827,13 @@ final class AudioSystem {
             }
             if let t = files["gun.\(kind).own"] { shotSounds[kind.rawValue] = t.map { $0.inBothEars(stereoFormat) } }
             for band in ShotBand.allCases {
-                if let t = files["gun.\(kind).\(band)"] { shotBank[kind.rawValue][band.rawValue] = t.map { $0.inOneChannel(format) } }
+                if let t = files["gun.\(kind).\(band)"] {
+                    shotBank[kind.rawValue][band.rawValue] = t.map { $0.inOneChannel(format) }
+                } else if band != .close, let close = files["gun.\(kind).close"] {
+                    // Only the close one made (the sound editor's replacement): further off, it is dulled from that.
+                    let (cutoff, echo): (Double, Float) = band == .mid ? (2600, 0.2) : band == .far ? (1100, 0.35) : (500, 0.45)
+                    shotBank[kind.rawValue][band.rawValue] = close.map { dulled($0.inOneChannel(format), cutoff: cutoff, echo: echo) }
+                }
             }
         }
         // A mech's sound close by, and from it, unless those come as files too, how it sounds a way off and far off.
@@ -872,6 +879,18 @@ final class AudioSystem {
         }
         if let t = one("zombie.drag") { zombieKit.drags = t }
         if let t = one("zombie.claw") { zombieKit.claws = t }
+        // Their voices and the night's sounds, made here unless one comes as a file (the sound editor's replacements).
+        for kind in ZombieKind.allCases where kind.rawValue < zombieKit.cries.count {
+            for cry in [ZombieCry.groan, .snarl, .shriek, .death] where cry.rawValue < zombieKit.cries[kind.rawValue].count {
+                if let t = one("zombie.\(kind).\(cry)") { zombieKit.cries[kind.rawValue][cry.rawValue] = t }
+            }
+        }
+        if let t = one("zombie.owl") { zombieKit.owls = t }
+        if let t = one("zombie.horn")?.first { zombieKit.waveStart = t }
+        if let t = one("zombie.wavedone")?.first { zombieKit.waveDone = t }
+        if let t = one("zombie.night")?.first { zombieKit.bed = t }
+        if let t = one("zombie.fire")?.first { zombieKit.fire = t }
+        if let t = one("zombie.drone")?.first { zombieKit.drone = t }
     }
 
     /// Takes of a sound of `buffers`: in one channel for the world, their stereo kept for both ears.
@@ -3203,9 +3222,11 @@ extension AudioSystem {
 // MARK: - the sound report
 
 extension AudioSystem {
-    /// One sound as the game has it in memory: for `--sound-report` (`SoundReport.swift`).
+    /// One sound as the game has it in memory: for `--sound-report` (`SoundReport.swift`) and `--sound-export`.
     struct Catalogued {
         let name: String
+        /// The sound this is a take or distance band of: what `Assets/audio/tweaks.json` and the sound editor call it.
+        let group: String
         /// Which of the report's families it is judged in.
         let family: String
         /// Plays over and over, so its end must meet its start.
@@ -3213,55 +3234,121 @@ extension AudioSystem {
         let buffer: AVAudioPCMBuffer
     }
 
+    /// The sounds that play over and over.
+    static let loopNames: Set<String> = ["smoke.hiss", "w.babble", "w.roar", "d.engine", "m.wind", "m.zipwhine", "m.scrape",
+                                         "c.reactor", "c.servo", "c.spin", "c.alarm", "j.low", "j.high", "wx.rain", "wx.wind",
+                                         "zombie.night", "zombie.fire", "zombie.drone"]
+
     /// Every sound there is, each take and each distance band of it.
     func catalogue() -> [Catalogued] {
         var out: [Catalogued] = []
-        let loopNames: Set<String> = ["smoke.hiss", "w.babble", "w.roar", "d.engine", "m.wind", "m.zipwhine", "m.scrape",
-                                      "c.reactor", "c.servo", "c.spin", "c.alarm", "j.low", "j.high"]
-        func add(_ name: String, _ family: String, _ b: AVAudioPCMBuffer, loop: Bool = false) {
-            out.append(Catalogued(name: name, family: family, loop: loop, buffer: b))
+        func add(_ name: String, _ group: String, _ family: String, _ b: AVAudioPCMBuffer) {
+            out.append(Catalogued(name: name, group: group, family: family, loop: AudioSystem.loopNames.contains(group), buffer: b))
         }
         for kind in WeaponKind.allCases where kind.rawValue < shotSounds.count {
             // A grenade isn't fired.
             if kind == .frag { continue }
-            for (k, b) in shotSounds[kind.rawValue].enumerated() { add("gun.\(kind).own.\(k)", "guns", b) }
+            for (k, b) in shotSounds[kind.rawValue].enumerated() { add("gun.\(kind).own.\(k)", "gun.\(kind).own", "guns", b) }
             for band in ShotBand.allCases {
-                for (k, b) in shotBank[kind.rawValue][band.rawValue].enumerated() { add("gun.\(kind).\(band).\(k)", "guns far off", b) }
+                for (k, b) in shotBank[kind.rawValue][band.rawValue].enumerated() { add("gun.\(kind).\(band).\(k)", "gun.\(kind)", "guns far off", b) }
             }
         }
-        for (k, b) in steps.enumerated() { add("step.\(k)", "footsteps", b) }
+        for (k, b) in steps.enumerated() { add("step.\(k)", "step", "footsteps", b) }
         // What a mech sound's near takes are: the bands further off are made from them.
         for (name, bank) in mechBank {
             for (band, takes) in bank.enumerated() {
                 for (k, b) in takes.enumerated() {
                     let bandName = ["near", "mid", "far"][band]
-                    add("mech.\(name).\(bandName).\(k)", band == 0 ? AudioSystem.family(name) : AudioSystem.family(name) + " far off", b)
+                    add("mech.\(name).\(bandName).\(k)", "mech.\(name)", band == 0 ? AudioSystem.family(name) : AudioSystem.family(name) + " far off", b)
                 }
             }
         }
         let banked = Set(mechBank.keys)
         for (name, takes) in buffers.takes where !banked.contains(name) {
             for (k, b) in takes.enumerated() {
-                add(takes.count > 1 ? "\(name).\(k)" : name, AudioSystem.family(name), stereoOf[ObjectIdentifier(b)]?.two ?? b, loop: loopNames.contains(name))
+                add(takes.count > 1 ? "\(name).\(k)" : name, name, AudioSystem.family(name), stereoOf[ObjectIdentifier(b)]?.two ?? b)
             }
         }
         let z = zombieKit
         for kind in ZombieKind.allCases {
             for cry in [ZombieCry.groan, .snarl, .shriek, .death] {
-                for (k, b) in z.cries[kind.rawValue][cry.rawValue].enumerated() { add("zombie.\(kind).\(cry).\(k)", "zombies", b) }
+                for (k, b) in z.cries[kind.rawValue][cry.rawValue].enumerated() { add("zombie.\(kind).\(cry).\(k)", "zombie.\(kind).\(cry)", "zombies", b) }
             }
-            for (k, b) in z.steps[kind.rawValue].enumerated() { add("zombie.\(kind).step.\(k)", "footsteps", b) }
+            for (k, b) in z.steps[kind.rawValue].enumerated() { add("zombie.\(kind).step.\(k)", "zombie.\(kind).step", "footsteps", b) }
         }
-        for (k, b) in z.drags.enumerated() { add("zombie.drag.\(k)", "footsteps", b) }
-        for (k, b) in z.claws.enumerated() { add("zombie.claw.\(k)", "impacts", b) }
-        for (k, b) in z.owls.enumerated() { add("zombie.owl.\(k)", "ambience", b) }
-        for (name, b, loop) in [("horn", z.waveStart, false), ("wavedone", z.waveDone, false), ("night", z.bed, true), ("fire", z.fire, true), ("drone", z.drone, true)] {
-            if let b { add("zombie.\(name)", name == "wavedone" || name == "horn" ? "interface" : "ambience", b, loop: loop) }
+        for (k, b) in z.drags.enumerated() { add("zombie.drag.\(k)", "zombie.drag", "footsteps", b) }
+        for (k, b) in z.claws.enumerated() { add("zombie.claw.\(k)", "zombie.claw", "impacts", b) }
+        for (k, b) in z.owls.enumerated() { add("zombie.owl.\(k)", "zombie.owl", "ambience", b) }
+        for (name, b) in [("horn", z.waveStart), ("wavedone", z.waveDone), ("night", z.bed), ("fire", z.fire), ("drone", z.drone)] {
+            if let b { add("zombie.\(name)", "zombie.\(name)", name == "wavedone" || name == "horn" ? "interface" : "ambience", b) }
         }
         return out.sorted { $0.name < $1.name }
     }
 
+    /// Every sound held, each made over by `f` (given what `catalogue` calls it and whether it loops), in place: the guns,
+    /// the footsteps, the mechs' at each distance, the rest, the stereo each of those is heard in close up, and the dead's.
+    /// A take two sounds share is made over once for each, so each keeps its own.
+    fileprivate func remake(_ f: (_ group: String, _ loop: Bool, AVAudioPCMBuffer) -> AVAudioPCMBuffer) {
+        // The sounds as they were, kept until the end, so no new buffer can take the place (and identity) of an old one.
+        var kept: [AVAudioPCMBuffer] = []
+        var made: [String: [ObjectIdentifier: AVAudioPCMBuffer]] = [:]
+        func one(_ group: String, _ b: AVAudioPCMBuffer) -> AVAudioPCMBuffer {
+            if let m = made[group]?[ObjectIdentifier(b)] { return m }
+            let m = f(group, AudioSystem.loopNames.contains(group), b)
+            kept.append(b)
+            made[group, default: [:]][ObjectIdentifier(b)] = m
+            return m
+        }
+        func all(_ group: String, _ t: [AVAudioPCMBuffer]) -> [AVAudioPCMBuffer] { t.map { one(group, $0) } }
+        for kind in WeaponKind.allCases where kind.rawValue < shotSounds.count {
+            shotSounds[kind.rawValue] = all("gun.\(kind).own", shotSounds[kind.rawValue])
+            if kind.rawValue < shotBank.count { shotBank[kind.rawValue] = shotBank[kind.rawValue].map { all("gun.\(kind)", $0) } }
+        }
+        steps = all("step", steps)
+        for (name, bank) in mechBank { mechBank[name] = bank.map { all("mech.\(name)", $0) } }
+        let banked = Set(mechBank.keys)
+        var stereo: [ObjectIdentifier: (one: AVAudioPCMBuffer, two: AVAudioPCMBuffer)] = [:]
+        for (name, takes) in buffers.takes {
+            let group = banked.contains(name) ? "mech.\(name)" : name
+            buffers.set(name, takes.map { b in
+                let n = one(group, b)
+                if let s = stereoOf[ObjectIdentifier(b)] { stereo[ObjectIdentifier(n)] = (n, n === b ? s.two : one(group, s.two)) }
+                return n
+            })
+        }
+        stereoOf = stereo
+        let z = zombieKit
+        for kind in ZombieKind.allCases where kind.rawValue < z.cries.count {
+            z.cries[kind.rawValue] = z.cries[kind.rawValue].enumerated().map { c, t in
+                all("zombie.\(kind).\(ZombieCry(rawValue: c).map { "\($0)" } ?? "\(c)")", t)
+            }
+            if kind.rawValue < z.steps.count { z.steps[kind.rawValue] = all("zombie.\(kind).step", z.steps[kind.rawValue]) }
+        }
+        z.drags = all("zombie.drag", z.drags)
+        z.claws = all("zombie.claw", z.claws)
+        z.owls = all("zombie.owl", z.owls)
+        z.waveStart = z.waveStart.map { one("zombie.horn", $0) }
+        z.waveDone = z.waveDone.map { one("zombie.wavedone", $0) }
+        z.bed = z.bed.map { one("zombie.night", $0) }
+        z.fire = z.fire.map { one("zombie.fire", $0) }
+        z.drone = z.drone.map { one("zombie.drone", $0) }
+        withExtendedLifetime(kept) {}
+    }
+
+    /// Each sound played as `Assets/audio/tweaks.json` has it (`SoundTweaks`): louder or quieter, higher or lower.
+    fileprivate func applyTweaks() {
+        guard SoundTweaks.enabled else { return }
+        applyTweaks(SoundTweaks.load())
+    }
+
+    /// The sounds made over by `tweaks`, by what `catalogue` calls them. Before the engine starts (or for a test).
+    func applyTweaks(_ tweaks: [String: SoundTweak]) {
+        guard !tweaks.isEmpty else { return }
+        remake { group, loop, b in tweaks[group].map { SoundTweaks.apply($0, to: b, loop: loop) } ?? b }
+    }
+
     private static func family(_ name: String) -> String {
+        if name.hasPrefix("wx.") { return "weather" }
         if name.hasPrefix("step.") { return "footsteps" }
         if name.hasPrefix("step") || name.hasPrefix("land") { return "mech feet" }
         switch name {

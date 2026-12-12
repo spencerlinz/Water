@@ -74,6 +74,16 @@ struct MapEnvironment {
     var fogColor = float3(0.72, 0.74, 0.76)
     var fogDensity: Float = 0.0028
     var exposure: Float = 1.0
+    /// The weather it is under (`Weather.swift`), nil for the map's own light.
+    var weather: Weather?
+    /// How wet everything out in the open is, 0 to 1: darker, shinier, puddles on the flat.
+    var wet: Float = 0
+    /// How hard it is raining, 0 to 1.
+    var rain: Float = 0
+    /// Lightning, and its thunder.
+    var lightning = false
+    /// How much of the city's own light is on, 0 to 1: lit windows from a little, the street lights from a half.
+    var cityLights: Float = 0
 }
 
 /// A map: its geometry plus everything the rules and bots need to know about it. A layout function (see
@@ -96,6 +106,8 @@ final class GameMap {
     var barrelShotMeshes: [Int: Int] = [:]
     let world = World()
     var environment = MapEnvironment()
+    /// The light its builder left, before any weather (`setWeather`).
+    var baseEnvironment: MapEnvironment?
 
     /// The ground rectangle the game takes place on. Navigation and the radar cover exactly this; y is ignored.
     var playArea = AABB(min: float3(-50, 0, -44), max: float3(50, 0, 44))

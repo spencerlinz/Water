@@ -3,6 +3,8 @@
 #include <simd/simd.h>
 
 #define MAX_DYNAMIC_LIGHTS 6
+// The street lights nearest the eye that light the city at night (Game/Weather.swift, `Renderer.cityLamps`).
+#define CITY_LAMPS 24
 #define HAIR_SEGMENTS 6
 
 typedef struct {
@@ -68,6 +70,14 @@ typedef struct {
     vector_float4 heightFog;
     // Mech Royale: what the bombers have brought down (`HexRuinUniforms`).
     HexRuinUniforms hexRuin;
+    // The weather (Game/Weather.swift): x how wet everything out in the open is, y how hard it rains, z how much of the
+    // city's own light is on (windows from a little, street lights from a half), w lightning this frame (0..1).
+    vector_float4 weather;
+    // The lit street lights nearest the eye, for the night: xyz the lamp, w how far its light reaches; rgb its colour.
+    // `lampInfo.x` is how many.
+    vector_float4 lampPos[CITY_LAMPS];
+    vector_float4 lampColor[CITY_LAMPS];
+    vector_float4 lampInfo;
 } FrameUniforms;
 
 // ---------------------------------------------------------------- streamed world (WorldStream)

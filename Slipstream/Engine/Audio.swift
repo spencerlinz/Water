@@ -245,7 +245,7 @@ final class AudioSystem {
             startLoops()
             let mechNodes = (mechLong + mechGuns + mechFeet).flatMap { [$0.node, $0.pan] } + ownMech + cockpitLoops
                 + jetVoices.flatMap { [$0.low, $0.high, $0.wind] }
-            (spatial + flat + ownShots + ownCannon + loops + waterLoops + smokeLoops + shipLoops + shotVoices.map(\.node) + panVoices + spatialPan + mechNodes + zombieKit.nodes).forEach { $0.play() }
+            (spatial + flat + ownShots + ownCannon + loops + waterLoops + weatherLoops + smokeLoops + shipLoops + shotVoices.map(\.node) + panVoices + spatialPan + mechNodes + zombieKit.nodes).forEach { $0.play() }
         } catch {
             running = false
             print("audio disabled: \(error)")
@@ -1126,6 +1126,147 @@ final class AudioSystem {
         }
     }
 
+    // MARK: weather
+
+    /// The rain falling all round, and a storm's wind (`Weather.swift`): always playing, at a volume set every frame.
+    private var weatherLoops: [AVAudioPlayerNode] = []
+    private var weatherLevels: [Float] = [0, 0]
+    /// Thunder on its way at the speed of sound: when it gets here, which, how loud.
+    private var pendingThunder: [(at: Double, near: Bool, volume: Float)] = []
+
+    /// How hard it rains and how hard a storm's wind blows where the listener is, 0 to 1 each; `sheltered` under a
+    /// roof, where the rain is a muffled drumming further off. Call once a frame.
+    func setWeather(rain: Float, wind: Float, sheltered: Bool, dt: Float) {
+        guard running else { return }
+        if weatherLoops.count == 2 {
+            for (i, target) in [rain * (sheltered ? 0.45 : 1), wind * (sheltered ? 0.5 : 1)].enumerated() {
+                weatherLevels[i] += (target - weatherLevels[i]) * Swift.min(1, 2 * dt)
+                weatherLoops[i].volume = weatherLevels[i] * [0.34, 0.26][i]
+            }
+        }
+        while let k = pendingThunder.firstIndex(where: { $0.at <= clock }) {
+            let t = pendingThunder.remove(at: k)
+            if let b = buffers[t.near ? "wx.thunder.near" : "wx.thunder.far"] { play2D(b, volume: t.volume) }
+        }
+    }
+
+    /// Lightning `distance` metres off: its thunder, heard as long after as sound takes to cross that, a crack and a
+    /// roar close by, a long low rumble from far off.
+    func thunder(distance: Float) {
+        guard running else { return }
+        let near = distance < 1300
+        let volume = Swift.min(1, 0.95 * sqrt(500 / Swift.max(distance, 250)))
+        pendingThunder.append((clock + Double(distance / 343), near, volume))
+        if pendingThunder.count > 6 { pendingThunder.removeFirst() }
+    }
+
+    /// The rain: a hiss of countless drops, a few close ones ticking out of it, and the low drumming of it on roofs and
+    /// the road further off. A storm's wind: deep gusts that swell and die. Thunder near (a crack that tears across the
+    /// sky, a boom, then the rolling) and far (the rolling only, slow to come in and low), three takes of each.
+    private func buildWeatherSounds() {
+        let sr = Float(AudioSystem.sampleRate)
+        func pole(_ hz: Float) -> Float { 1 - exp(-2 * .pi * hz / sr) }
+        var h1: Float = 0, h2: Float = 0, low: Float = 0, low2: Float = 0, swell: Float = 0
+        var drops: [(start: Double, freq: Double, amp: Float, decay: Double)] = []
+        var next = 0.0
+        while next < 8.6 {
+            drops.append((next, Double.random(in: 1400...5200), Float.random(in: 0.02...0.16) * (Float.random(in: 0...1) < 0.06 ? 3 : 1),
+                          Double.random(in: 180...520)))
+            next += Double.random(in: 0.001...0.012)
+        }
+        var cursor = 0
+        let aH = pole(5200), aH2 = pole(900), aL = pole(260), aL2 = pole(140)
+        buffers["wx.rain"] = seamless(8.0) { t in
+            let n = Float.random(in: -1...1)
+            h1 += (n - h1) * aH
+            h2 += (h1 - h2) * aH2
+            low += (n - low) * aL
+            low2 += (low - low2) * aL2
+            swell += (Float.random(in: -1...1) - swell) * 0.00025
+            var d: Float = 0
+            while cursor < drops.count && drops[cursor].start + 0.03 < t { cursor += 1 }
+            var k = cursor
+            while k < drops.count && drops[k].start <= t {
+                let e = drops[k], a = t - e.start
+                if a < 0.03 { d += e.amp * Float(sin(2 * .pi * e.freq * a) * exp(-a * e.decay)) }
+                k += 1
+            }
+            return Swift.max(-1, Swift.min(1, (h1 - h2) * 0.9 * (1 + 4 * swell) + low2 * 3.2 + d * 0.5))
+        }
+        var w1: Float = 0, w2: Float = 0, gust: Float = 0.5, gustTo: Float = 0.5
+        let aW = pole(320), aW2 = pole(90)
+        buffers["wx.wind"] = seamless(9.0) { t in
+            if Float.random(in: 0...1) < 0.00004 { gustTo = Float.random(in: 0.25...1) }
+            gust += (gustTo - gust) * 0.00003
+            let n = Float.random(in: -1...1)
+            w1 += (n - w1) * aW * (0.6 + gust)
+            w2 += (w1 - w2) * aW2
+            let whistle = Float(sin(2 * .pi * (210 + 60 * Double(gust)) * t)) * 0.015 * gust * gust
+            return Swift.max(-1, Swift.min(1, (w1 * 2.2 + w2 * 4) * gust + whistle))
+        }
+        func thunderTake(near: Bool) -> AVAudioPCMBuffer {
+            let seconds = near ? 9.5 : 11.5
+            // The rolls: the sound of each part of the bolt arriving in turn, the nearest first.
+            var rolls: [(at: Double, width: Double, amp: Float)] = []
+            var at = near ? 0.05 : Double.random(in: 0.3...0.8)
+            while at < seconds - 1.5 {
+                rolls.append((at, Double.random(in: 0.25...1.1), Float.random(in: 0.35...1) * Float(exp(-at / (near ? 2.6 : 3.6)))))
+                at += Double.random(in: 0.15...0.9) * (near ? 1 : 1.4)
+            }
+            // The crack: a tearing run of sharp bursts in the first few tenths of a second.
+            var cracks: [(at: Double, amp: Float)] = []
+            if near {
+                var c = 0.0
+                for k in 0..<Int.random(in: 8...15) {
+                    cracks.append((c, Float.random(in: 0.5...1) * Float(exp(-Double(k) * 0.18))))
+                    c += Double.random(in: 0.006...0.045)
+                }
+            }
+            var r1: Float = 0, r2: Float = 0, r3: Float = 0, m1: Float = 0, m2: Float = 0, c1: Float = 0, flutter: Float = 0
+            let aR = pole(near ? 160 : 95), aR2 = pole(near ? 110 : 70), aM = pole(near ? 900 : 420), aM2 = pole(180), aC = pole(2400)
+            let buffer = make(seconds) { t, _ in
+                let n = Float.random(in: -1...1)
+                r1 += (n - r1) * aR
+                r2 += (r1 - r2) * aR2
+                r3 += (r2 - r3) * aR2
+                m1 += (n - m1) * aM
+                m2 += (m1 - m2) * aM2
+                flutter += (Float.random(in: -1...1) - flutter) * 0.0012
+                var env: Float = 0
+                for r in rolls {
+                    let x = (t - r.at) / r.width
+                    if x > -3 && x < 4 { env += r.amp * Float(x < 0 ? exp(-x * x * 2) : exp(-x * 1.2)) }
+                }
+                env *= 1 + flutter * 12
+                // Comes in, at the start, as a swell from far off; close by, at once.
+                let onset = near ? 1 : Float(Swift.min(1, t / 0.9))
+                var v = (r3 * 34 + (m1 - m2) * (near ? 2.4 : 0.9)) * env * onset
+                if near {
+                    c1 += (n - c1) * aC
+                    let hi = n - c1
+                    var crack: Float = 0
+                    for c in cracks where t >= c.at && t < c.at + 0.08 {
+                        crack += c.amp * Float(exp(-(t - c.at) * 70))
+                    }
+                    // And the boom right after: the air's own shove, low and falling.
+                    let boom = Float(sin(2 * .pi * (55 * t - 18 * t * t)) * exp(-t * 3.5)) * (t < 1 ? 1 : 0)
+                    v += hi * crack * 1.6 + boom * 0.7 * Float(Swift.min(1, t / 0.04))
+                }
+                return v
+            }
+            // Peak to just under full.
+            let d = buffer.floatChannelData![0]
+            var peak: Float = 0
+            for i in 0..<Int(buffer.frameLength) { peak = Swift.max(peak, abs(d[i])) }
+            if peak > 0 {
+                for i in 0..<Int(buffer.frameLength) { d[i] = d[i] / peak * (near ? 0.95 : 0.8) }
+            }
+            return buffer
+        }
+        buffers.set("wx.thunder.near", (0..<3).map { _ in thunderTake(near: true) })
+        buffers.set("wx.thunder.far", (0..<3).map { _ in thunderTake(near: false) })
+    }
+
     // MARK: smoke
 
     /// A smoke grenade's canister hissing (`Smoke.swift`): one loop, placed at the loudest one near the listener and set
@@ -1189,6 +1330,18 @@ final class AudioSystem {
             outside.volume = 0
             outside.scheduleBuffer(b, at: nil, options: .loops, completionHandler: nil)
             shipLoops = [inside, outside]
+        }
+        if weatherLoops.isEmpty {
+            // The rain and a storm's wind: all round, the same in both ears.
+            for name in ["wx.rain", "wx.wind"] {
+                guard let b = buffers[name] else { continue }
+                let n = AVAudioPlayerNode()
+                engine.attach(n)
+                engine.connect(n, to: engine.mainMixerNode, format: format)
+                n.volume = 0
+                n.scheduleBuffer(b, at: nil, options: .loops, completionHandler: nil)
+                weatherLoops.append(n)
+            }
         }
         startMechLoops()
         startZombieLoops()
@@ -1931,6 +2084,7 @@ final class AudioSystem {
             return wind2 * 5 * gust
         }
         buildWaterSounds()
+        buildWeatherSounds()
         var whine: Float = 0
         buffers["m.zipwhine"] = make(2.0) { t, _ in
             whine += (Float.random(in: -1...1) - whine) * 0.5

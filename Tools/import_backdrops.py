@@ -9,9 +9,9 @@ drawn, 1280x720, scaled to fill the screen in the game) and Assets/backdrops/ind
 (`Backdrops.swift`). Pictures it can't find are left out and said so; the game shows whatever the index lists. Run it
 again when the list grows: pictures already there are kept, and ones no longer listed are removed.
 
---menu picks the menu's picture instead of the list's first choice: the game uses out/fight/fight_17_last_outfit.png,
-one of the list's alternates, because the logo's SYLVARA lands on open sky there (on the first choice it covers the
-machine's head).
+The main menu is not concept art any more: it is the game's own morning sky (the weather's `sky_morning.jpg`, clouds
+over a calm mirror of water), written here as menu_morning_sky.jpg and kept. --menu <file in the art folder> puts a
+picture of the art back behind the menu instead (before, the game used out/fight/fight_17_last_outfit.png).
 
 It never writes into the art folder: out/ is Grok Bot's record of what it drew.
 """
@@ -22,6 +22,19 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "Assets", "backdrops")
+
+
+SKY_MENU = "menu_morning_sky.jpg"
+
+
+def sky_menu():
+    """The menu's picture: the morning sky, the whole of it (the game fills the screen with its middle)."""
+    dst = os.path.join(OUT, SKY_MENU)
+    if not os.path.isfile(dst):
+        src = os.path.join(HERE, "..", "Assets", "textures", "sky_morning.jpg")
+        subprocess.run(["sips", "-z", "1600", "3200", "-s", "format", "jpeg", "-s", "formatOptions", "92", src,
+                        "--out", dst], check=True, stdout=subprocess.DEVNULL)
+    return SKY_MENU
 
 
 def main():
@@ -53,8 +66,11 @@ def main():
         return name
 
     index = {"menu": None, "loading": []}
-    if menu or picks.get("menu"):
-        index["menu"] = take(menu or picks["menu"]["file"])
+    if menu:
+        index["menu"] = take(menu)
+    else:
+        index["menu"] = sky_menu()
+        wanted[index["menu"]] = True
     for p in picks.get("loading", []):
         name = take(p["file"])
         if name:

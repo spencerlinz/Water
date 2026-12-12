@@ -2973,18 +2973,22 @@ final class GameView: MTKView, MTKViewDelegate {
     private func drawMainMenu(_ ui: UIBatch) {
         let W = ui.size.x, H = ui.size.y
         if let file = Backdrops.menu, let tex = Backdrops.texture(file, device: renderer.device) {
-            // The concept art behind it (`Backdrops`), a little darker for the buttons and the panels.
+            // The morning sky over calm water behind it (`Backdrops`), a touch darker for the buttons and the panels,
+            // and shaded deeper in the top left, where the logo's white name stands on it.
             ui.cover(tex)
-            ui.rect(0, 0, W, H, float4(0, 0, 0, 0.25))
+            ui.rect(0, 0, W, H, float4(0, 0, 0, 0.1))
+            ui.gradient(0, 0, W, H * 0.5, top: float4(0.01, 0.03, 0.07, 0.38), bottom: float4(0.01, 0.03, 0.07, 0))
         } else {
             ui.rect(0, 0, W, H, float4(0.02, 0.03, 0.04, 0.42))
         }
         let bw: Float = 360, x = W * 0.5 - bw * 0.5
         var y = H * 0.44
+        var logoFoot: Float = 26
         if let logo = Icons.logo {
-            // The name with SYLVARA beside it, its foot just above the buttons, clear of the panels in the corners.
-            let lw = Swift.min(800, W - 680), lh = lw / logo.aspect
-            ui.icon(logo.texture, W * 0.5 - lw * 0.5, y - 18 - lh, lw, lh)
+            // The name with the water SYLVARA beside it, in the top left corner.
+            let lw = Swift.min(620, W * 0.36), lh = lw / logo.aspect
+            ui.icon(logo.texture, 18, 12, lw, lh)
+            logoFoot = 12 + lh + 6
         } else {
             ui.text("WATER", W * 0.5, H * 0.14, size: 130, color: float4(1, 0.96, 0.9, 1), align: .center)
             ui.text("BATTLE ROYALE", W * 0.5, H * 0.14 + 138, size: 20, color: float4(1, 0.78, 0.35, 1), align: .center)
@@ -3001,7 +3005,7 @@ final class GameView: MTKView, MTKViewDelegate {
         if button(ui, packs > 0 ? "LOCKER: \(packs) PACK\(packs == 1 ? "" : "S") TO OPEN" : "LOCKER", x: x, y: y, w: bw, h: 44, selected: packs > 0, size: 20) { openLocker() }
         y += 52
         drawLevel(ui, x: W - 330, y: 26, w: 300)
-        drawZombieBest(ui, x: 30, y: 26, w: 300)
+        drawZombieBest(ui, x: 30, y: logoFoot + 10, w: 300)
         if button(ui, "SETTINGS AND CONTROLS", x: x, y: y, w: bw, h: 44, size: 20) { openSubmenu(.settings, from: .menu) }
         y += 52
         if button(ui, "QUIT GAME", x: x, y: y, w: bw, h: 40, size: 18) { NSApp.terminate(nil) }

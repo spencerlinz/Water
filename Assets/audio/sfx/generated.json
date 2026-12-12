@@ -1,0 +1,1664 @@
+{
+  "boom": {
+    "files": [
+      "boom.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "boom, explosions, video game sound effect, clean, isolated, no music",
+    "sound": "boom"
+  },
+  "c.reactor": {
+    "by": "Claude",
+    "files": [
+      "c.reactor.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "cockpit reactor hum, low steady machine drone, video game sound effect",
+    "sound": "c.reactor"
+  },
+  "c.servo": {
+    "by": "Claude",
+    "files": [
+      "c.servo.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "robot servo motors whirring steadily, video game sound effect",
+    "sound": "c.servo"
+  },
+  "c.spin": {
+    "by": "Claude",
+    "files": [
+      "c.spin.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "constant whir of a spinning rotary cannon barrel, continuous and even, video game sound effect",
+    "sound": "c.spin"
+  },
+  "d.engine": {
+    "files": [
+      "d.engine.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "airplane engine",
+    "sound": "d.engine"
+  },
+  "dry": {
+    "by": "Claude",
+    "files": [
+      "dry.0.caf",
+      "dry.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single gun dry fire click, empty magazine, video game sound effect",
+    "sound": "dry"
+  },
+  "flashbang": {
+    "files": [
+      "flashbang.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "flashbang, pop explosions, video game sound effect",
+    "sound": "flashbang"
+  },
+  "frag": {
+    "files": [
+      "frag.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "grenade explosion, video game sound effect,",
+    "sound": "frag"
+  },
+  "gun.carbine.close": {
+    "files": [
+      "gun.carbine.close.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "carbine, someone else's gunshot, realistic firearm, video game sound effect",
+    "sound": "gun.carbine"
+  },
+  "gun.carbine.own": {
+    "files": [
+      "gun.carbine.own.0.caf",
+      "gun.carbine.own.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "carbine, your own gunshot, realistic firearm, video game sound effect",
+    "sound": "gun.carbine.own"
+  },
+  "gun.fal.close": {
+    "files": [
+      "gun.fal.close.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "fal, someone else's gunshot, realistic firearm, video game sound effect, clean, isolated, no music",
+    "sound": "gun.fal"
+  },
+  "gun.fal.own": {
+    "files": [
+      "gun.fal.own.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "fal, your own gunshot, realistic firearm, video game sound effect, clean, isolated, no music",
+    "sound": "gun.fal.own"
+  },
+  "gun.fifty.close": {
+    "by": "Claude",
+    "files": [
+      "gun.fifty.close.0.caf",
+      "gun.fifty.close.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single .50 caliber anti-materiel sniper rifle, huge booming gunshot, someone else's gunshot twenty meters away outdoors, realistic firearm, video game sound effect",
+    "sound": "gun.fifty"
+  },
+  "gun.fifty.own": {
+    "by": "Claude",
+    "files": [
+      "gun.fifty.own.0.caf",
+      "gun.fifty.own.1.caf",
+      "gun.fifty.own.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single .50 caliber anti-materiel sniper rifle, huge booming gunshot, your own gunshot, realistic firearm, video game sound effect",
+    "sound": "gun.fifty.own"
+  },
+  "gun.grenadeLauncher.close": {
+    "by": "Claude",
+    "files": [
+      "gun.grenadeLauncher.close.0.caf",
+      "gun.grenadeLauncher.close.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single grenade launcher firing, hollow thump, someone else's gunshot twenty meters away outdoors, realistic firearm, video game sound effect",
+    "sound": "gun.grenadeLauncher"
+  },
+  "gun.grenadeLauncher.own": {
+    "by": "Claude",
+    "files": [
+      "gun.grenadeLauncher.own.0.caf",
+      "gun.grenadeLauncher.own.1.caf",
+      "gun.grenadeLauncher.own.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single grenade launcher firing, hollow thump, your own gunshot, realistic firearm, video game sound effect",
+    "sound": "gun.grenadeLauncher.own"
+  },
+  "gun.heavyPistol.close": {
+    "by": "Claude",
+    "files": [
+      "gun.heavyPistol.close.0.caf",
+      "gun.heavyPistol.close.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single magnum revolver gunshot, heavy pistol, someone else's gunshot twenty meters away outdoors, realistic firearm, video game sound effect",
+    "sound": "gun.heavyPistol"
+  },
+  "gun.heavyPistol.own": {
+    "by": "Claude",
+    "files": [
+      "gun.heavyPistol.own.0.caf",
+      "gun.heavyPistol.own.1.caf",
+      "gun.heavyPistol.own.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single magnum revolver gunshot, heavy pistol, your own gunshot, realistic firearm, video game sound effect",
+    "sound": "gun.heavyPistol.own"
+  },
+  "gun.machineGun.close": {
+    "by": "Claude",
+    "files": [
+      "gun.machineGun.close.0.caf",
+      "gun.machineGun.close.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single belt-fed machine gun single gunshot, someone else's gunshot twenty meters away outdoors, realistic firearm, video game sound effect",
+    "sound": "gun.machineGun"
+  },
+  "gun.machineGun.own": {
+    "by": "Claude",
+    "files": [
+      "gun.machineGun.own.0.caf",
+      "gun.machineGun.own.1.caf",
+      "gun.machineGun.own.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single belt-fed machine gun single gunshot, your own gunshot, realistic firearm, video game sound effect",
+    "sound": "gun.machineGun.own"
+  },
+  "gun.marksman.close": {
+    "by": "Claude",
+    "files": [
+      "gun.marksman.close.0.caf",
+      "gun.marksman.close.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single marksman rifle gunshot, crisp and powerful, someone else's gunshot twenty meters away outdoors, realistic firearm, video game sound effect",
+    "sound": "gun.marksman"
+  },
+  "gun.marksman.own": {
+    "by": "Claude",
+    "files": [
+      "gun.marksman.own.0.caf",
+      "gun.marksman.own.1.caf",
+      "gun.marksman.own.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single marksman rifle gunshot, crisp and powerful, your own gunshot, realistic firearm, video game sound effect",
+    "sound": "gun.marksman.own"
+  },
+  "gun.pistol.close": {
+    "by": "Claude",
+    "files": [
+      "gun.pistol.close.0.caf",
+      "gun.pistol.close.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single 9mm pistol gunshot, someone else's gunshot twenty meters away outdoors, realistic firearm, video game sound effect",
+    "sound": "gun.pistol"
+  },
+  "gun.pistol.own": {
+    "by": "Claude",
+    "files": [
+      "gun.pistol.own.0.caf",
+      "gun.pistol.own.1.caf",
+      "gun.pistol.own.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single 9mm pistol gunshot, your own gunshot, realistic firearm, video game sound effect",
+    "sound": "gun.pistol.own"
+  },
+  "gun.rifle.close": {
+    "by": "Claude",
+    "files": [
+      "gun.rifle.close.0.caf",
+      "gun.rifle.close.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single assault rifle gunshot, someone else's gunshot twenty meters away outdoors, realistic firearm, video game sound effect",
+    "sound": "gun.rifle"
+  },
+  "gun.rifle.own": {
+    "by": "Claude",
+    "files": [
+      "gun.rifle.own.0.caf",
+      "gun.rifle.own.1.caf",
+      "gun.rifle.own.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single assault rifle gunshot, your own gunshot, realistic firearm, video game sound effect",
+    "sound": "gun.rifle.own"
+  },
+  "gun.rocketLauncher.close": {
+    "by": "Claude",
+    "files": [
+      "gun.rocketLauncher.close.0.caf",
+      "gun.rocketLauncher.close.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single rocket launcher firing, whoosh of the rocket, someone else's gunshot twenty meters away outdoors, realistic firearm, video game sound effect",
+    "sound": "gun.rocketLauncher"
+  },
+  "gun.rocketLauncher.own": {
+    "by": "Claude",
+    "files": [
+      "gun.rocketLauncher.own.0.caf",
+      "gun.rocketLauncher.own.1.caf",
+      "gun.rocketLauncher.own.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single rocket launcher firing, whoosh of the rocket, your own gunshot, realistic firearm, video game sound effect",
+    "sound": "gun.rocketLauncher.own"
+  },
+  "gun.smg.close": {
+    "by": "Claude",
+    "files": [
+      "gun.smg.close.0.caf",
+      "gun.smg.close.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single submachine gun gunshot, small and snappy, someone else's gunshot twenty meters away outdoors, realistic firearm, video game sound effect",
+    "sound": "gun.smg"
+  },
+  "gun.smg.own": {
+    "by": "Claude",
+    "files": [
+      "gun.smg.own.0.caf",
+      "gun.smg.own.1.caf",
+      "gun.smg.own.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single submachine gun gunshot, small and snappy, your own gunshot, realistic firearm, video game sound effect",
+    "sound": "gun.smg.own"
+  },
+  "headshot": {
+    "by": "Claude",
+    "files": [
+      "headshot.0.caf",
+      "headshot.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single headshot, bullet hitting a helmet, sharp crack, video game sound effect",
+    "sound": "headshot"
+  },
+  "j.high": {
+    "by": "Claude",
+    "files": [
+      "j.high.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "jet thruster hiss, high steady, video game sound effect",
+    "sound": "j.high"
+  },
+  "j.low": {
+    "by": "Claude",
+    "files": [
+      "j.low.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "jet thruster roar, low steady rumble, video game sound effect",
+    "sound": "j.low"
+  },
+  "jet": {
+    "by": "Claude",
+    "files": [
+      "jet.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single fighter jet flying overhead, video game sound effect",
+    "sound": "jet"
+  },
+  "k.flesh": {
+    "by": "Claude",
+    "files": [
+      "k.flesh.0.caf",
+      "k.flesh.1.caf",
+      "k.flesh.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single knife stabbing flesh, video game sound effect",
+    "sound": "k.flesh"
+  },
+  "k.metal": {
+    "by": "Claude",
+    "files": [
+      "k.metal.0.caf",
+      "k.metal.1.caf",
+      "k.metal.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single knife hitting metal, clang, video game sound effect",
+    "sound": "k.metal"
+  },
+  "k.swing": {
+    "files": [
+      "k.swing.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "quick knife swing, blades, video game sound effect",
+    "sound": "k.swing"
+  },
+  "k.wall": {
+    "by": "Claude",
+    "files": [
+      "k.wall.0.caf",
+      "k.wall.1.caf",
+      "k.wall.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single knife hitting a concrete wall, scrape, video game sound effect",
+    "sound": "k.wall"
+  },
+  "katanaDeflect": {
+    "by": "Claude",
+    "files": [
+      "katanaDeflect.0.caf",
+      "katanaDeflect.1.caf",
+      "katanaDeflect.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single katana deflecting a bullet, metal ring, video game sound effect",
+    "sound": "katanaDeflect"
+  },
+  "katanaDraw": {
+    "files": [
+      "katanaDraw.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "laser katana draw, blades, video game sound effect,",
+    "sound": "katanaDraw"
+  },
+  "katanaSwing": {
+    "files": [
+      "katanaSwing.0.caf",
+      "katanaSwing.1.caf",
+      "katanaSwing.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "katana swing, blades, video game sound effect",
+    "sound": "katanaSwing"
+  },
+  "m.hardland": {
+    "by": "Claude",
+    "files": [
+      "m.hardland.0.caf",
+      "m.hardland.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single soldier landing hard from a height, boots and gear, video game sound effect",
+    "sound": "m.hardland"
+  },
+  "m.jump": {
+    "by": "Claude",
+    "files": [
+      "m.jump.0.caf",
+      "m.jump.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single soldier jumping, boots push off and gear rattle, video game sound effect",
+    "sound": "m.jump"
+  },
+  "m.kick": {
+    "by": "Claude",
+    "files": [
+      "m.kick.0.caf",
+      "m.kick.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single kick off a wall, boot thud, video game sound effect",
+    "sound": "m.kick"
+  },
+  "m.land": {
+    "by": "Claude",
+    "files": [
+      "m.land.0.caf",
+      "m.land.1.caf",
+      "m.land.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single soldier landing on the ground, boots, video game sound effect",
+    "sound": "m.land"
+  },
+  "m.launch": {
+    "by": "Claude",
+    "files": [
+      "m.launch.0.caf",
+      "m.launch.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single launch pad boost, whoosh into the air, video game sound effect",
+    "sound": "m.launch"
+  },
+  "m.mantle": {
+    "by": "Claude",
+    "files": [
+      "m.mantle.0.caf",
+      "m.mantle.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single climbing over a ledge, hands and gear, video game sound effect",
+    "sound": "m.mantle"
+  },
+  "m.scrape": {
+    "by": "Claude",
+    "files": [
+      "m.scrape.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "constant gritty scraping of boots sliding on gravel, continuous and even, video game sound effect",
+    "sound": "m.scrape"
+  },
+  "m.slide": {
+    "by": "Claude",
+    "files": [
+      "m.slide.0.caf",
+      "m.slide.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single soldier sliding on concrete, gritty scrape, video game sound effect",
+    "sound": "m.slide"
+  },
+  "m.splash": {
+    "by": "Claude",
+    "files": [
+      "m.splash.0.caf",
+      "m.splash.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single jumping into water, splash, video game sound effect",
+    "sound": "m.splash"
+  },
+  "m.wind": {
+    "by": "Claude",
+    "files": [
+      "m.wind.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "constant wind rushing past at high speed, skydiving, continuous steady whoosh, video game sound effect",
+    "sound": "m.wind"
+  },
+  "m.zip": {
+    "by": "Claude",
+    "files": [
+      "m.zip.0.caf",
+      "m.zip.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single zipline hook attaching, metal clink, video game sound effect",
+    "sound": "m.zip"
+  },
+  "m.zipwhine": {
+    "by": "Claude",
+    "files": [
+      "m.zipwhine.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "zipline pulley running on a cable, steady whine, video game sound effect",
+    "sound": "m.zipwhine"
+  },
+  "mech.bubbleDown.near": {
+    "by": "Claude",
+    "files": [
+      "mech.bubbleDown.near.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single energy shield powering down, video game sound effect",
+    "sound": "mech.bubbleDown"
+  },
+  "mech.bubbleUp.near": {
+    "by": "Claude",
+    "files": [
+      "mech.bubbleUp.near.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single energy shield powering up, one rising sci-fi hum, video game sound effect",
+    "sound": "mech.bubbleUp"
+  },
+  "mech.buildingCrash.near": {
+    "files": [
+      "mech.buildingCrash.near.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "skyscraper crumbles, destruction, game sound effects",
+    "sound": "mech.buildingCrash"
+  },
+  "mech.buildingGroan.near": {
+    "by": "Claude",
+    "files": [
+      "mech.buildingGroan.near.0.caf",
+      "mech.buildingGroan.near.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single building groaning before collapse, creaking steel and concrete, video game sound effect",
+    "sound": "mech.buildingGroan"
+  },
+  "mech.cannon.near": {
+    "by": "Claude",
+    "files": [
+      "mech.cannon.near.0.caf",
+      "mech.cannon.near.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single mech autocannon shot, heavy rapid cannon fire, video game sound effect",
+    "sound": "mech.cannon"
+  },
+  "mech.cannon.own": {
+    "by": "Claude",
+    "files": [
+      "mech.cannon.own.0.caf",
+      "mech.cannon.own.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single mech autocannon shot from the cockpit, heavy cannon fire, video game sound effect",
+    "sound": "mech.cannon.own"
+  },
+  "mech.hullHit0.near": {
+    "by": "Claude",
+    "files": [
+      "mech.hullHit0.near.0.caf",
+      "mech.hullHit0.near.1.caf",
+      "mech.hullHit0.near.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single bullet hitting thick steel armor, small ping, video game sound effect",
+    "sound": "mech.hullHit0"
+  },
+  "mech.hullHit1.near": {
+    "by": "Claude",
+    "files": [
+      "mech.hullHit1.near.0.caf",
+      "mech.hullHit1.near.1.caf",
+      "mech.hullHit1.near.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single heavy impact on steel armor, clang, video game sound effect",
+    "sound": "mech.hullHit1"
+  },
+  "mech.hullHit2.near": {
+    "by": "Claude",
+    "files": [
+      "mech.hullHit2.near.0.caf",
+      "mech.hullHit2.near.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single huge explosion impact on a robot's armor, heavy metal crash, video game sound effect",
+    "sound": "mech.hullHit2"
+  },
+  "mech.jetIgnite.near": {
+    "by": "Claude",
+    "files": [
+      "mech.jetIgnite.near.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single jet thrusters igniting, blast, video game sound effect",
+    "sound": "mech.jetIgnite"
+  },
+  "mech.land0.near": {
+    "by": "Claude",
+    "files": [
+      "mech.land0.near.0.caf",
+      "mech.land0.near.1.caf",
+      "mech.land0.near.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "giant robot landing from a jump, one huge metal impact on the ground, video game sound effect",
+    "sound": "mech.land0"
+  },
+  "mech.land1.near": {
+    "by": "Claude",
+    "files": [
+      "mech.land1.near.0.caf",
+      "mech.land1.near.1.caf",
+      "mech.land1.near.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "enormous heavy armored robot landing, one single huge metal impact on the ground, video game sound effect",
+    "sound": "mech.land1"
+  },
+  "mech.land2.near": {
+    "by": "Claude",
+    "files": [
+      "mech.land2.near.0.caf",
+      "mech.land2.near.1.caf",
+      "mech.land2.near.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "light agile robot landing from a jump, one huge metal impact on the ground, video game sound effect",
+    "sound": "mech.land2"
+  },
+  "mech.land3.near": {
+    "by": "Claude",
+    "files": [
+      "mech.land3.near.0.caf",
+      "mech.land3.near.1.caf",
+      "mech.land3.near.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "sleek stealth robot landing from a jump, one huge metal impact on the ground, video game sound effect",
+    "sound": "mech.land3"
+  },
+  "mech.land4.near": {
+    "by": "Claude",
+    "files": [
+      "mech.land4.near.0.caf",
+      "mech.land4.near.1.caf",
+      "mech.land4.near.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "massive heavy tank robot landing from a jump, one huge metal impact on the ground, video game sound effect",
+    "sound": "mech.land4"
+  },
+  "mech.mechCollapse.near": {
+    "files": [
+      "mech.mechCollapse.near.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "mech collapse, destruction, video game sound effect, clean, isolated, no music",
+    "sound": "mech.mechCollapse"
+  },
+  "mech.mechDash.near": {
+    "by": "Claude",
+    "files": [
+      "mech.mechDash.near.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single giant robot dash, thruster burst whoosh, video game sound effect",
+    "sound": "mech.mechDash"
+  },
+  "mech.mechKneel.near": {
+    "by": "Claude",
+    "files": [
+      "mech.mechKneel.near.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single giant robot kneeling down, hydraulics and servos, video game sound effect",
+    "sound": "mech.mechKneel"
+  },
+  "mech.mechPowerDown.near": {
+    "by": "Claude",
+    "files": [
+      "mech.mechPowerDown.near.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single giant robot powering down, servos winding down, video game sound effect",
+    "sound": "mech.mechPowerDown"
+  },
+  "mech.mechPunch.near": {
+    "by": "Claude",
+    "files": [
+      "mech.mechPunch.near.0.caf",
+      "mech.mechPunch.near.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single giant robot punch, huge metal fist impact, video game sound effect",
+    "sound": "mech.mechPunch"
+  },
+  "mech.mechRise.near": {
+    "by": "Claude",
+    "files": [
+      "mech.mechRise.near.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single giant robot standing up, hydraulics and servos, video game sound effect",
+    "sound": "mech.mechRise"
+  },
+  "mech.mechRocket.near": {
+    "by": "Claude",
+    "files": [
+      "mech.mechRocket.near.0.caf",
+      "mech.mechRocket.near.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single rocket launch from a mech, whoosh, video game sound effect",
+    "sound": "mech.mechRocket"
+  },
+  "mech.mechSwing.near": {
+    "by": "Claude",
+    "files": [
+      "mech.mechSwing.near.0.caf",
+      "mech.mechSwing.near.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single giant robot arm swing, heavy whoosh, video game sound effect",
+    "sound": "mech.mechSwing"
+  },
+  "mech.mechSword.near": {
+    "by": "Claude",
+    "files": [
+      "mech.mechSword.near.0.caf",
+      "mech.mechSword.near.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single giant robot sword slash, huge metal blade whoosh and clang, video game sound effect",
+    "sound": "mech.mechSword"
+  },
+  "mech.phasmBlink.near": {
+    "by": "Claude",
+    "files": [
+      "mech.phasmBlink.near.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single sci-fi teleport, short energy zap, video game sound effect",
+    "sound": "mech.phasmBlink"
+  },
+  "mech.pieceMetal.near": {
+    "files": [
+      "mech.pieceMetal.near.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "piece metal, destruction, video game sound effect, clean, isolated, no music",
+    "sound": "mech.pieceMetal"
+  },
+  "mech.pieceStone.near": {
+    "by": "Claude",
+    "files": [
+      "mech.pieceStone.near.0.caf",
+      "mech.pieceStone.near.1.caf",
+      "mech.pieceStone.near.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single chunk of concrete breaking off, rubble falling, video game sound effect",
+    "sound": "mech.pieceStone"
+  },
+  "mech.pieceWood.near": {
+    "files": [
+      "mech.pieceWood.near.0.caf",
+      "mech.pieceWood.near.1.caf",
+      "mech.pieceWood.near.2.caf",
+      "mech.pieceWood.near.3.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "piece wood, destruction, video game sound effect, clean, isolated, no music",
+    "sound": "mech.pieceWood"
+  },
+  "mech.sniperCharge.near": {
+    "by": "Claude",
+    "files": [
+      "mech.sniperCharge.near.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single railgun charging up, rising electric whine, video game sound effect",
+    "sound": "mech.sniperCharge"
+  },
+  "mech.step0.near": {
+    "by": "Claude",
+    "files": [
+      "mech.step0.near.0.caf",
+      "mech.step0.near.1.caf",
+      "mech.step0.near.2.caf",
+      "mech.step0.near.3.caf",
+      "mech.step0.near.4.caf",
+      "mech.step0.near.5.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "giant robot footstep, one heavy metal stomp, video game sound effect",
+    "sound": "mech.step0"
+  },
+  "mech.step1.near": {
+    "by": "Claude",
+    "files": [
+      "mech.step1.near.0.caf",
+      "mech.step1.near.1.caf",
+      "mech.step1.near.2.caf",
+      "mech.step1.near.3.caf",
+      "mech.step1.near.4.caf",
+      "mech.step1.near.5.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "enormous heavy armored robot footstep, one heavy metal stomp, video game sound effect",
+    "sound": "mech.step1"
+  },
+  "mech.step2.near": {
+    "by": "Claude",
+    "files": [
+      "mech.step2.near.0.caf",
+      "mech.step2.near.1.caf",
+      "mech.step2.near.2.caf",
+      "mech.step2.near.3.caf",
+      "mech.step2.near.4.caf",
+      "mech.step2.near.5.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "light agile robot footstep, one heavy metal stomp, video game sound effect",
+    "sound": "mech.step2"
+  },
+  "mech.step3.near": {
+    "by": "Claude",
+    "files": [
+      "mech.step3.near.0.caf",
+      "mech.step3.near.1.caf",
+      "mech.step3.near.2.caf",
+      "mech.step3.near.3.caf",
+      "mech.step3.near.4.caf",
+      "mech.step3.near.5.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "sleek stealth robot footstep, one heavy metal stomp, video game sound effect",
+    "sound": "mech.step3"
+  },
+  "mech.step4.near": {
+    "by": "Claude",
+    "files": [
+      "mech.step4.near.0.caf",
+      "mech.step4.near.1.caf",
+      "mech.step4.near.2.caf",
+      "mech.step4.near.3.caf",
+      "mech.step4.near.4.caf",
+      "mech.step4.near.5.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "massive heavy tank robot footstep, one heavy metal stomp, video game sound effect",
+    "sound": "mech.step4"
+  },
+  "mechBoard": {
+    "by": "Claude",
+    "files": [
+      "mechBoard.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single climbing into a robot cockpit, hatch closing and power up, video game sound effect",
+    "sound": "mechBoard"
+  },
+  "mechLeave": {
+    "by": "Claude",
+    "files": [
+      "mechLeave.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single robot cockpit hatch opening, hiss, video game sound effect",
+    "sound": "mechLeave"
+  },
+  "megaboom": {
+    "files": [
+      "megaboom.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "mega blast, explosions, video game sound effect, clean,",
+    "sound": "megaboom"
+  },
+  "phasmCloak": {
+    "by": "Claude",
+    "files": [
+      "phasmCloak.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single sci-fi cloaking device, shimmer, video game sound effect",
+    "sound": "phasmCloak"
+  },
+  "pickup": {
+    "files": [
+      "pickup.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "pickup gun handling, video game sound effect",
+    "sound": "pickup"
+  },
+  "pin": {
+    "files": [
+      "pin.0.caf",
+      "pin.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "pin, gun handling, video game sound effect, clean, isolated, no music",
+    "sound": "pin"
+  },
+  "ping": {
+    "by": "Claude",
+    "files": [
+      "ping.0.caf",
+      "ping.1.caf",
+      "ping.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single bullet ricochet off metal, ping, video game sound effect",
+    "sound": "ping"
+  },
+  "plasma": {
+    "by": "Claude",
+    "files": [
+      "plasma.0.caf",
+      "plasma.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single plasma blast fired, sci-fi energy weapon shot, video game sound effect",
+    "sound": "plasma"
+  },
+  "plasmaHit": {
+    "files": [
+      "plasmaHit.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "plasma hit, explosions, video game sound effect,",
+    "sound": "plasmaHit"
+  },
+  "reload": {
+    "files": [
+      "reload.0.caf",
+      "reload.1.caf",
+      "reload.2.caf",
+      "reload.3.caf",
+      "reload.4.caf",
+      "reload.5.caf",
+      "reload.6.caf",
+      "reload.7.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "reload, gun handling, video game sound effect",
+    "sound": "reload"
+  },
+  "smoke.hiss": {
+    "files": [
+      "smoke.hiss.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "smoke hiss, ambience, video game sound effect",
+    "sound": "smoke.hiss"
+  },
+  "smoke.pop": {
+    "files": [
+      "smoke.pop.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "smoke grenade pop,  video game sound effect",
+    "sound": "smoke.pop"
+  },
+  "sniperShot": {
+    "by": "Claude",
+    "files": [
+      "sniperShot.0.caf",
+      "sniperShot.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single mech railgun sniper shot, powerful energy crack, video game sound effect",
+    "sound": "mech.sniperShot"
+  },
+  "step": {
+    "files": [
+      "step.0.caf",
+      "step.1.caf",
+      "step.2.caf",
+      "step.3.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "step, footsteps, video game sound effect",
+    "sound": "step"
+  },
+  "step.metal": {
+    "files": [
+      "step.metal.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "step metal, footsteps, video game sound effect",
+    "sound": "step.metal"
+  },
+  "step.rubble": {
+    "files": [
+      "step.rubble.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "step rubble, footsteps, video game sound effect, clean, isolated, no music",
+    "sound": "step.rubble"
+  },
+  "step.wood": {
+    "by": "Claude",
+    "files": [
+      "step.wood.0.caf",
+      "step.wood.1.caf",
+      "step.wood.2.caf",
+      "step.wood.3.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single footstep on wooden floor, boots, video game sound effect",
+    "sound": "step.wood"
+  },
+  "thud": {
+    "by": "Claude",
+    "files": [
+      "thud.0.caf",
+      "thud.1.caf",
+      "thud.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single bullet hitting dirt, thud, video game sound effect",
+    "sound": "thud"
+  },
+  "tick": {
+    "by": "Claude",
+    "files": [
+      "tick.0.caf",
+      "tick.1.caf",
+      "tick.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single bullet hitting concrete, small crack, video game sound effect",
+    "sound": "tick"
+  },
+  "vent": {
+    "by": "Claude",
+    "files": [
+      "vent.0.caf",
+      "vent.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single steam venting, hot pressure release hiss, video game sound effect",
+    "sound": "vent"
+  },
+  "w.babble": {
+    "files": [
+      "w.babble.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "river babble, ambience, video game sound effect,",
+    "sound": "w.babble"
+  },
+  "w.roar": {
+    "files": [
+      "w.roar.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "loud waterfall, ambience, video game sound effect",
+    "sound": "w.roar"
+  },
+  "wallPing": {
+    "by": "Claude",
+    "files": [
+      "wallPing.0.caf",
+      "wallPing.1.caf",
+      "wallPing.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single bullet ricochet off a wall, whizz, video game sound effect",
+    "sound": "wallPing"
+  },
+  "wx.rain": {
+    "by": "Claude",
+    "files": [
+      "wx.rain.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "steady rain falling on a city street, video game sound effect",
+    "sound": "wx.rain"
+  },
+  "wx.thunder.far": {
+    "by": "Claude",
+    "files": [
+      "wx.thunder.far.0.caf",
+      "wx.thunder.far.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single distant thunder rolling, video game sound effect",
+    "sound": "wx.thunder.far"
+  },
+  "wx.thunder.near": {
+    "by": "Claude",
+    "files": [
+      "wx.thunder.near.0.caf",
+      "wx.thunder.near.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single close thunder clap and long rumble, video game sound effect",
+    "sound": "wx.thunder.near"
+  },
+  "wx.wind": {
+    "by": "Claude",
+    "files": [
+      "wx.wind.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "constant strong storm wind, continuous and even, video game sound effect",
+    "sound": "wx.wind"
+  },
+  "zombie.brute.death": {
+    "by": "Claude",
+    "files": [
+      "zombie.brute.death.0.caf",
+      "zombie.brute.death.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single huge brute zombie dying, monster vocal, video game sound effect",
+    "sound": "zombie.brute.death"
+  },
+  "zombie.brute.groan": {
+    "by": "Claude",
+    "files": [
+      "zombie.brute.groan.0.caf",
+      "zombie.brute.groan.1.caf",
+      "zombie.brute.groan.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single huge brute zombie groaning, monster vocal, video game sound effect",
+    "sound": "zombie.brute.groan"
+  },
+  "zombie.brute.shriek": {
+    "by": "Claude",
+    "files": [
+      "zombie.brute.shriek.0.caf",
+      "zombie.brute.shriek.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single huge brute zombie shrieking, monster vocal, video game sound effect",
+    "sound": "zombie.brute.shriek"
+  },
+  "zombie.brute.snarl": {
+    "by": "Claude",
+    "files": [
+      "zombie.brute.snarl.0.caf",
+      "zombie.brute.snarl.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single huge brute zombie snarling, monster vocal, video game sound effect",
+    "sound": "zombie.brute.snarl"
+  },
+  "zombie.brute.step": {
+    "files": [
+      "zombie.brute.step.0.caf",
+      "zombie.brute.step.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "heavy footsteps, video game sound effect",
+    "sound": "zombie.brute.step"
+  },
+  "zombie.claw": {
+    "by": "Claude",
+    "files": [
+      "zombie.claw.0.caf",
+      "zombie.claw.1.caf",
+      "zombie.claw.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single zombie claw scratch and hit, video game sound effect",
+    "sound": "zombie.claw"
+  },
+  "zombie.drag": {
+    "files": [
+      "zombie.drag.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "zombie dragging footstep, video game sound effect,",
+    "sound": "zombie.drag"
+  },
+  "zombie.drone": {
+    "by": "Claude",
+    "files": [
+      "zombie.drone.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "constant dark eerie ambient drone, continuous and even, no hits, video game sound effect",
+    "sound": "zombie.drone"
+  },
+  "zombie.fire": {
+    "by": "Claude",
+    "files": [
+      "zombie.fire.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "campfire crackling, steady, video game sound effect",
+    "sound": "zombie.fire"
+  },
+  "zombie.lurker.death": {
+    "by": "Claude",
+    "files": [
+      "zombie.lurker.death.0.caf",
+      "zombie.lurker.death.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single creepy lurking zombie dying, monster vocal, video game sound effect",
+    "sound": "zombie.lurker.death"
+  },
+  "zombie.lurker.groan": {
+    "by": "Claude",
+    "files": [
+      "zombie.lurker.groan.0.caf",
+      "zombie.lurker.groan.1.caf",
+      "zombie.lurker.groan.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single creepy lurking zombie groaning, monster vocal, video game sound effect",
+    "sound": "zombie.lurker.groan"
+  },
+  "zombie.lurker.shriek": {
+    "by": "Claude",
+    "files": [
+      "zombie.lurker.shriek.0.caf",
+      "zombie.lurker.shriek.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single creepy lurking zombie shrieking, monster vocal, video game sound effect",
+    "sound": "zombie.lurker.shriek"
+  },
+  "zombie.lurker.snarl": {
+    "by": "Claude",
+    "files": [
+      "zombie.lurker.snarl.0.caf",
+      "zombie.lurker.snarl.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single creepy lurking zombie snarling, monster vocal, video game sound effect",
+    "sound": "zombie.lurker.snarl"
+  },
+  "zombie.lurker.step": {
+    "files": [
+      "zombie.lurker.step.0.caf",
+      "zombie.lurker.step.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "lurker step, footsteps, video game sound effect",
+    "sound": "zombie.lurker.step"
+  },
+  "zombie.night": {
+    "by": "Claude",
+    "files": [
+      "zombie.night.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "night ambience, crickets and wind, steady, video game sound effect",
+    "sound": "zombie.night"
+  },
+  "zombie.owl": {
+    "files": [
+      "zombie.owl.0.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "owl woo woo",
+    "sound": "zombie.owl"
+  },
+  "zombie.rotter.death": {
+    "by": "Claude",
+    "files": [
+      "zombie.rotter.death.0.caf",
+      "zombie.rotter.death.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single rotting zombie dying, monster vocal, video game sound effect",
+    "sound": "zombie.rotter.death"
+  },
+  "zombie.rotter.groan": {
+    "by": "Claude",
+    "files": [
+      "zombie.rotter.groan.0.caf",
+      "zombie.rotter.groan.1.caf",
+      "zombie.rotter.groan.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single rotting zombie groaning, monster vocal, video game sound effect",
+    "sound": "zombie.rotter.groan"
+  },
+  "zombie.rotter.shriek": {
+    "by": "Claude",
+    "files": [
+      "zombie.rotter.shriek.0.caf",
+      "zombie.rotter.shriek.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single rotting zombie shrieking, monster vocal, video game sound effect",
+    "sound": "zombie.rotter.shriek"
+  },
+  "zombie.rotter.snarl": {
+    "by": "Claude",
+    "files": [
+      "zombie.rotter.snarl.0.caf",
+      "zombie.rotter.snarl.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single rotting zombie snarling, monster vocal, video game sound effect",
+    "sound": "zombie.rotter.snarl"
+  },
+  "zombie.rotter.step": {
+    "files": [
+      "zombie.rotter.step.0.caf",
+      "zombie.rotter.step.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "zombie step, footsteps, video game sound effect, clean, isolated, no music",
+    "sound": "zombie.rotter.step"
+  },
+  "zombie.runner.death": {
+    "by": "Claude",
+    "files": [
+      "zombie.runner.death.0.caf",
+      "zombie.runner.death.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single fast runner zombie dying, monster vocal, video game sound effect",
+    "sound": "zombie.runner.death"
+  },
+  "zombie.runner.groan": {
+    "by": "Claude",
+    "files": [
+      "zombie.runner.groan.0.caf",
+      "zombie.runner.groan.1.caf",
+      "zombie.runner.groan.2.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single fast runner zombie groaning, monster vocal, video game sound effect",
+    "sound": "zombie.runner.groan"
+  },
+  "zombie.runner.shriek": {
+    "by": "Claude",
+    "files": [
+      "zombie.runner.shriek.0.caf",
+      "zombie.runner.shriek.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single fast runner zombie shrieking, monster vocal, video game sound effect",
+    "sound": "zombie.runner.shriek"
+  },
+  "zombie.runner.snarl": {
+    "by": "Claude",
+    "files": [
+      "zombie.runner.snarl.0.caf",
+      "zombie.runner.snarl.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "single fast runner zombie snarling, monster vocal, video game sound effect",
+    "sound": "zombie.runner.snarl"
+  },
+  "zombie.runner.step": {
+    "files": [
+      "zombie.runner.step.0.caf",
+      "zombie.runner.step.1.caf"
+    ],
+    "licence": "Stability AI Community License",
+    "made": "2026-12-12",
+    "model": "stabilityai/stable-audio-3-small-sfx",
+    "prompt": "zombie runner step, footsteps, video game sound effect",
+    "sound": "zombie.runner.step"
+  }
+}

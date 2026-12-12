@@ -8,6 +8,7 @@ makes. Outside that venv nothing imports this.
 Every take is written as <out>/<k>.wav: 44.1 kHz stereo 32-bit float, as the game's sounds are.
 """
 import json
+import math
 import os
 import sys
 import time
@@ -70,7 +71,9 @@ def generate(req):
     m = load()
     count = int(req.get("count", 1))
     seconds = float(req.get("seconds", 3))
-    kw = dict(prompt=req["prompt"], duration=seconds)
+    # Asked for a fraction of a second (0.9 s, 1.2 s), the model makes full-scale noise: it is only ever asked for
+    # whole seconds (the next one up, 1 at least), and the take cut to the length wanted.
+    kw = dict(prompt=req["prompt"], duration=max(1, math.ceil(seconds - 1e-9)))
     if req.get("negative"):
         kw["negative_prompt"] = req["negative"]
     out = req["out"]

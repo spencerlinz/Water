@@ -94,6 +94,41 @@ def write_wav(path, sr, chans):
         f.write(b"data" + struct.pack("<I", len(body)) + body)
 
 
+def write_wav16(path, sr, chans):
+    """16-bit WAV (clipped at full scale)."""
+    n = len(chans[0]); ch = len(chans)
+    inter = array.array("h", bytes(2 * n * ch))
+    for c in range(ch):
+        inter[c::ch] = array.array("h", (max(-32767, min(32767, int(round(x * 32767)))) for x in chans[c]))
+    body = inter.tobytes()
+    with open(path, "wb") as f:
+        f.write(b"RIFF" + struct.pack("<I", 36 + len(body)) + b"WAVE")
+        f.write(b"fmt " + struct.pack("<IHHIIHH", 16, 1, ch, sr, sr * ch * 2, ch * 2, 16))
+        f.write(b"data" + struct.pack("<I", len(body)) + body)
+
+
+def store(stem, takes_chans, levels):
+    """A sound's takes into Assets/audio/sfx as the game's other files are: compressed (Apple Lossless, 16-bit), at
+    most full scale; how much louder they are played than that goes in levels.json (dB), as Tools/sfx/levels.py does."""
+    peak = max(max(max(abs(x) for x in c) for c in chans) for chans in takes_chans) or 1
+    scale = min(1.0, 0.98 / peak)
+    names = []
+    for k, chans in enumerate(takes_chans):
+        tmp = os.path.join(WORK, f"store-{k}.wav")
+        write_wav16(tmp, SAMPLE_RATE, [array.array("f", (x * scale for x in c)) for c in chans])
+        out = os.path.join(SFX, f"{stem}.{k}.caf")
+        r = subprocess.run(["afconvert", "-f", "caff", "-d", "alac", tmp, out], capture_output=True, text=True)
+        os.remove(tmp)
+        if r.returncode != 0:
+            raise RuntimeError("afconvert: " + r.stderr)
+        names.append(os.path.basename(out))
+    if scale < 1:
+        levels[stem] = round(-20 * math.log10(scale), 2)
+    else:
+        levels.pop(stem, None)
+    return names
+
+
 def loudness(chans):
     """How loud a sound is while it sounds: the RMS over the stretch above 1% of its peak (so a long tail or silence
     around it doesn't count)."""
@@ -131,6 +166,11 @@ def prepared(chans, sr, loop, want_channels):
             out.append(body)
         return out
     peak = max(max(abs(x) for x in c) for c in chans) or 1
+    # The silence the model leaves before the sound: gone, so it plays the moment the game asks (a few ms kept).
+    first = next((i for i in range(n) if any(abs(c[i]) > peak * 0.05 for c in chans)), 0)
+    start = max(0, first - int(0.004 * sr))
+    chans = [array.array("f", c[start:]) for c in chans]
+    n -= start
     end = n
     while end > 1 and all(abs(c[end - 1]) < peak * 0.001 for c in chans):
         end -= 1
@@ -204,6 +244,7 @@ def load_json(path, default):
 def manifest():
     m = load_json(os.path.join(EXPORT, "manifest.json"), {"sounds": []})
     tweaks = load_json(TWEAKS, {})
+    made = load_json(MADE, {})
     have = stems()
     for s in m["sounds"]:
         for t in s["takes"]:
@@ -216,6 +257,7 @@ def manifest():
         s["file"] = f[0] if f else None
         s["fromFile"] = bool(f and f[0] in have)
         s["replaced"] = bool(f and os.path.exists(os.path.join(BACKUP, f[0], "meta.json")))
+        s["swappedBy"] = made.get(f[0], {}).get("by", "you") if s["replaced"] else None
         s["minTakes"] = min_takes(s["group"])
     m["generator"] = generator_status()
     m["exportedAt"] = os.path.getmtime(os.path.join(EXPORT, "manifest.json")) if os.path.exists(os.path.join(EXPORT, "manifest.json")) else 0
@@ -239,7 +281,7 @@ def save_tweaks(tweaks):
 
 # --- swapping a sound for a generated one ------------------------------------------------------------------------------
 
-def replace(group, takes):
+def replace(group, takes, by=None):
     """Puts generated takes in as the sound's files (Assets/audio/sfx/<file>.<k>.caf), as loud as the old one was. The
     old files, and its level in levels.json, are kept in build/sound-editor/backup/<file> (the first time only, so
     Restore always goes back to the sound as it was before any swap)."""
@@ -278,20 +320,13 @@ def replace(group, takes):
                     os.remove(os.path.join(SFX, f))
     for n in [stem] + others:
         levels.pop(n, None)
-    added = []
-    for k, path in enumerate(takes):
+    ready = []
+    for path in takes:
         ch, sr, chans = read_wav(path)
         chans = prepared(chans, sr, s["loop"], s["channels"])
         g = target / (loudness(chans) or 1) if target > 0 else 1
-        chans = [array.array("f", (x * g for x in c)) for c in chans]
-        tmp = os.path.join(WORK, f"swap-{k}.wav")
-        write_wav(tmp, SAMPLE_RATE, chans)
-        out = os.path.join(SFX, f"{stem}.{k}.caf")
-        r = subprocess.run(["afconvert", "-f", "caff", "-d", f"LEF32@{SAMPLE_RATE}", tmp, out], capture_output=True, text=True)
-        os.remove(tmp)
-        if r.returncode != 0:
-            raise RuntimeError("afconvert: " + r.stderr)
-        added.append(os.path.basename(out))
+        ready.append([array.array("f", (x * g for x in c)) for c in chans])
+    added = store(stem, ready, levels)
     meta["added"] = added
     with open(meta_path, "w") as f:
         json.dump(meta, f, indent=2)
@@ -302,6 +337,8 @@ def replace(group, takes):
     made[stem] = {"sound": group, "files": added, "model": "stabilityai/stable-audio-3-small-sfx",
                   "licence": "Stability AI Community License", "made": time.strftime("%Y-%m-%d"),
                   "prompt": open(prompt_file).read().strip() if os.path.exists(prompt_file) else ""}
+    if by:
+        made[stem]["by"] = by
     write_json(MADE, made)
     export()
     return added
@@ -446,7 +483,7 @@ class Handler(BaseHTTPRequestHandler):
                     count = save_tweaks(req.get("tweaks", {}))
                 return self.send(200, {"saved": count, "file": os.path.relpath(TWEAKS, REPO)})
             if path == "/api/generate":
-                seconds = max(0.5, min(float(req.get("seconds", 3)), 30))
+                seconds = max(1, min(math.ceil(float(req.get("seconds", 3)) - 1e-9), 30))  # whole seconds only
                 count = max(1, min(int(req.get("count", 1)), 8))
                 files = generate(req["group"], str(req["prompt"])[:500], seconds, count, str(req.get("negative", ""))[:300])
                 return self.send(200, {"files": files})

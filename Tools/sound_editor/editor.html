@@ -76,6 +76,7 @@
   <header>
     <input type="search" id="q" placeholder="Find a sound (rain, mech step, cannon…)">
     <button class="b" id="onlyChanged" title="Only the sounds you've changed">Changed only</button>
+    <button class="b" id="onlyClaude" title="Only the sounds Claude swapped, to review">Claude's swaps</button>
     <button class="b" id="stopAll" title="Stop everything (Esc)">■ Stop all</button>
     <span class="master">Listen <input type="range" id="master" min="0" max="1.5" step="0.01" value="0.8" style="width:90px"></span>
     <span id="status"></span>
@@ -98,6 +99,7 @@ let saved = {};           // group -> {volume, semitones} as tweaks.json has it
 let edits = {};           // group -> {volume, semitones} as on the page
 let category = "all";
 let onlyChanged = false;
+let onlyClaude = false;
 let generator = { state: "missing" };
 let version = 0;          // bumped when the export changes, so audio is fetched afresh
 const buffers = new Map(); // url -> Promise<AudioBuffer>
@@ -204,6 +206,7 @@ function visible() {
   const q = $("#q").value.trim().toLowerCase();
   return sounds.filter(s => (category === "all" || s.family === category)
     && (!onlyChanged || isChanged(s.group) || isTweaked(s.group))
+    && (!onlyClaude || (s.replaced && s.swappedBy === "Claude"))
     && (!q || (s.group + " " + title(s.group) + " " + s.family).toLowerCase().includes(q)));
 }
 function renderCats() {
@@ -229,7 +232,7 @@ function takeOptions(s) {
   return o;
 }
 function rowHTML(s) {
-  const g = s.group, src = s.replaced ? `<span class="tag ai">AI swap</span>` : s.fromFile ? `<span class="tag">file</span>` : `<span class="tag">synth</span>`;
+  const g = s.group, src = s.replaced ? `<span class="tag ai">AI swap${s.swappedBy && s.swappedBy !== "you" ? " · by " + s.swappedBy : ""}</span>` : s.fromFile ? `<span class="tag">file</span>` : `<span class="tag">synth</span>`;
   const loop = s.loop ? `<span class="tag">loop</span>` : "";
   const secs = Math.max(...s.takes.map(t => t.seconds));
   return `<div class="snd ${isChanged(g) ? "changed" : ""}" id="s-${g}">
@@ -250,7 +253,8 @@ function rowHTML(s) {
 }
 function panelHTML(s) {
   const g = s.group, cands = candidates[g] || [];
-  const secs = Math.min(30, Math.max(1, Math.ceil(Math.max(...s.takes.filter(t => !t.far).map(t => t.seconds)) * 2) / 2));
+  // Whole seconds only: asked for a fraction of one, the model makes noise.
+  const secs = Math.min(30, Math.max(1, Math.ceil(Math.max(...s.takes.filter(t => !t.far).map(t => t.seconds)))));
   const count = Math.max(s.minTakes, Math.min(4, s.takes.filter(t => !t.far).length));
   const gen = generator.state === "missing"
     ? `<div class="note">The AI generator isn't set up on this Mac yet. ${generator.detail || ""}</div>` : "";
@@ -258,7 +262,7 @@ function panelHTML(s) {
     <div class="note">Describe the new sound. The new takes come in as loud as the old one, and keep this row's volume and pitch.${s.minTakes > 1 ? ` This one needs ${s.minTakes} takes (left and right feet).` : ""}</div>
     <textarea class="prompt">${(s._prompt ?? suggestPrompt(s)).replace(/</g, "&lt;")}</textarea>
     <div class="ai-row">
-      Seconds <input type="number" class="secs" min="0.5" max="30" step="0.5" value="${s._secs ?? secs}">
+      Seconds <input type="number" class="secs" min="1" max="30" step="1" value="${s._secs ?? secs}">
       Takes <input type="number" class="count" min="${s.minTakes}" max="8" step="1" value="${s._count ?? count}">
       Avoid <input type="text" class="neg" value="${s._neg ?? "music, speech, voice, low quality"}" style="flex:1;min-width:140px;background:var(--row);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:inherit">
       <button class="b primary make" ${generator.state === "missing" ? "disabled" : ""}>Generate</button>
@@ -291,6 +295,7 @@ function updateSave() {
 $("#cats").addEventListener("click", e => { const b = e.target.closest(".cat"); if (b) { category = b.dataset.f; render(); } });
 $("#q").addEventListener("input", render);
 $("#onlyChanged").addEventListener("click", e => { onlyChanged = !onlyChanged; e.target.classList.toggle("on", onlyChanged); render(); });
+$("#onlyClaude").addEventListener("click", e => { onlyClaude = !onlyClaude; e.target.classList.toggle("on", onlyClaude); render(); });
 $("#stopAll").addEventListener("click", stopAll);
 document.addEventListener("keydown", e => { if (e.key === "Escape") stopAll(); });
 $("#master").addEventListener("input", e => masterGain.gain.setTargetAtTime(+e.target.value, ctx.currentTime, 0.02));

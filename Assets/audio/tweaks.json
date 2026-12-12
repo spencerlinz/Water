@@ -12,6 +12,10 @@
     "semitones": 0,
     "volume": 0.5
   },
+  "d.engine": {
+    "semitones": 0,
+    "volume": 0.45
+  },
   "j.high": {
     "semitones": 0,
     "volume": 0.5
@@ -152,8 +156,16 @@
     "semitones": 0,
     "volume": 0.5
   },
+  "w.roar": {
+    "semitones": 0,
+    "volume": 1.42
+  },
   "wx.rain": {
     "semitones": 0,
     "volume": 0.4
+  },
+  "zombie.rotter.step": {
+    "semitones": 0,
+    "volume": 1.28
   }
 }

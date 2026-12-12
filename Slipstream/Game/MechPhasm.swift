@@ -9,8 +9,8 @@ import simd
 // It is $13,000 with its pistol, its blink and all its armour, 3,000 (SYLVARA's); its cloak ($2,000) and its cluster
 // grenades ($5,000) are bought after, at a station. It is the fastest mech (walk 15, run 26 m/s), and:
 //  - Its cloak bought, standing still for three seconds it cloaks, fading over 0.8 s to a shimmer you can barely tell
-//    is there. Moving, firing, throwing, sliding, blinking or any hit brings it back over 0.15 s; a hit also keeps it
-//    from cloaking again for two seconds. Its pilot and their squad see a ghost of it. Cloaked, bots don't see it and
+//    is there. Crawling on (Crouch held, low on its limbs) it stays gone. Walking, running, firing, throwing, sliding,
+//    blinking or any hit brings it back over 0.15 s; a hit also keeps it from cloaking again for two seconds. Its pilot and their squad see a ghost of it. Cloaked, bots don't see it and
 //    nothing locks on. Its first shot out of the cloak is a sneak attack: four times the damage.
 //  - Crouch drops it onto all six limbs (insect mode, 8 m/s), and whatever big thing it walks into it climbs: a wall, a
 //    cliff, the underside of an overhang, wrapping over edges onto the next face (`phasmCrawl`). Let go of Crouch on a
@@ -48,12 +48,13 @@ struct PhasmState: Equatable {
     var slideCool: Float = 0
     var crouchHeld = false
     // The cloak: how long it has been still, and where; how hidden it is (0 seen, 1 gone); seconds after a hit before it
-    // can start again; whether its pilot did something this step (moved, fired, threw).
+    // can start again; whether its pilot did something this step (moved, fired, threw), and whether it crawled.
     var stillT: Float = 0
     var stillAt = float3.zero
     var cloak: Float = 0
     var cloakWait: Float = 0
     var busy = false
+    var crept = false
     // The pistol: rounds in the cylinder, seconds till the next round is in while it reloads (0 when it isn't), until it can fire again; for drawing, its kick (1 just
     // fired) and how far round the cylinder has turned (in chambers).
     var ammo = Mech.pistolShots
@@ -194,7 +195,7 @@ extension Mech.Spec {
         sway: 0.03, roll: 0.03, twist: 0.06, toeOut: 0, toeDip: 0, stompRadius: 1.4,
         viewUp: 1.2 * Mech.size, viewSide: 0.85 * Mech.size, viewBack: 6.2 * Mech.size, parts: "phasm_parts.json",
         shop: [(.cloak, Mech.cloakPrice, "PHASM CLOAK",
-                "Hold still 3 s and it's all but gone; bots can't see it, nothing locks on. Its first shot out of it does 4x damage."),
+                "Hold still 3 s and it's all but gone, and crawling it stays gone; bots can't see it, nothing locks on. Its first shot out of it does 4x damage."),
                (.cluster, Mech.clusterPrice, "PHASM CLUSTER",
                 "Cluster grenades (G, then Fire): each splits 15 m short into 24 bomblets that stick to mechs, and to any that tread on one. Two carried, one back every 12 s.")])
 }
@@ -275,7 +276,8 @@ extension Game {
             s.motion.jumpHeld = cmd.jump
             m.phasm.crouchHeld = cmd.crouch
         }
-        if cmd.forward != 0 || cmd.strafe != 0 || cmd.jump { m.phasm.busy = true }
+        // Going anywhere gives it away, but crawling (`phasmCrawl` says, and `phasmCloakStep` judges).
+        if (cmd.forward != 0 || cmd.strafe != 0) && !(cmd.crouch && ready) || cmd.jump { m.phasm.busy = true }
         // In the rift: carried along the way, untouchable, until it comes out of the other.
         if m.phasm.blinkT > 0 {
             m.phasm.blinkT = Swift.max(0, m.phasm.blinkT - dt)
@@ -376,7 +378,7 @@ extension Game {
         m.vel = v
         let speed = length(v)
         if speed > 0.2 {
-            m.phasm.busy = true
+            m.phasm.crept = true
             phasmSurfaceStep(m, m.vel * dt)
         }
         // The body turns to the way it goes.
@@ -650,9 +652,14 @@ extension Game {
 
     // MARK: the cloak
 
-    /// Its cloak, each step on the host: still long enough, it goes; anything else brings it back.
+    /// Its cloak, each step on the host: still long enough, it goes; crawling on, it stays gone; anything else brings it
+    /// back. Crawling before it has gone counts as moving.
     func phasmCloakStep(_ m: Mech, dt: Float) {
         m.phasm.cloakWait = Swift.max(0, m.phasm.cloakWait - dt)
+        if m.phasm.crept {
+            if m.phasm.stillT >= m.cloakStill { m.phasm.stillAt = m.pos } else { m.phasm.busy = true }
+            m.phasm.crept = false
+        }
         let drifted = length(m.pos - m.phasm.stillAt) > Mech.phasmDrift
         if m.phasm.busy || drifted || m.phasm.cloakWait > 0 || m.phasm.blinkT > 0 || m.phasm.slideT > 0 || !m.landed || m.wrecked {
             m.phasm.stillT = 0

@@ -4,7 +4,8 @@ import simd
 /// `--phasm-test`: PHASM (`MechPhasm.swift`) on Big Austin, headless. Its state crosses the network; its parts file
 /// agrees with the game's numbers; a station sells it for $13,000, and its cloak ($2,000) and its cluster grenades
 /// ($5,000) once it has landed; it has 3,000 armour and is the fastest mech. Without the cloak bought it never cloaks,
-/// without the cluster grenades Grenade throws nothing. Its cloak bought, standing still three seconds it cloaks, and moving, firing, throwing, being hit or blinking brings it back (a hit
+/// without the cluster grenades Grenade throws nothing. Its cloak bought, standing still three seconds it cloaks, crawling
+/// on it stays cloaked (but crawling doesn't cloak it), and moving, firing, throwing, being hit or blinking brings it back (a hit
 /// keeps it from cloaking for two seconds more); cloaked, no rocket locks onto it and no bot sees it. Low on its limbs
 /// it climbs a building's wall and goes over the roof's edge onto the roof, and its pilot can't climb out on the wall;
 /// with its back or its right side to the wall, its pilot's view stays out of the building (a cleric's too).
@@ -291,6 +292,29 @@ enum PhasmTest {
         let back = cloakAgain()
         check("moving, firing, throwing or being hit brings it back in 0.15 s", moved && fired && threw && hit, "\(moved) \(fired) \(threw) \(hit)")
         check("after a hit it can't cloak for two seconds more", waited && back, "")
+        // Crouched, crawling on, it stays gone (its sneak attack too), and standing up where it stops; walking brings it
+        // back. Crawling before it has gone counts as moving, but crouched and still it cloaks.
+        let creptFrom = m.pos
+        step(0.3, cmd { $0.crouch = true })
+        step(1.2, cmd { $0.crouch = true; $0.forward = 1 })
+        let crept = distance(m.pos, creptFrom)
+        let creptOn = m.phasm.attached && crept > 5 && m.phasm.cloak == 1 && m.cloaked && m.phasm.stillT >= m.cloakStill
+        // Stopped, and up onto its feet.
+        step(0.4, cmd { $0.crouch = true })
+        step(0.5)
+        let stoodHidden = !m.phasm.attached && m.phasm.cloak == 1
+        step(Mech.phasmFadeIn + 0.05, cmd { $0.forward = 1 })
+        let walkedSeen = m.phasm.cloak == 0
+        check("crouched it crawls on cloaked, its sneak attack ready, and stands up cloaked; walking brings it back", creptOn && stoodHidden && walkedSeen,
+              String(format: "crawled %.1f m %@; stood %@; walked %@", crept, creptOn ? "cloaked" : "SEEN", stoodHidden ? "cloaked" : "SEEN", walkedSeen ? "seen" : "STILL CLOAKED"))
+        place(fieldAt, yaw: fieldYaw)
+        step(Mech.phasmStill * 0.6, cmd { $0.crouch = true; $0.forward = 1 })
+        step(Mech.phasmStill * 0.6, cmd { $0.crouch = true; $0.forward = -1 })
+        let creptSeen = m.phasm.cloak == 0 && m.phasm.attached
+        let lowStill = step(until: Mech.phasmStill + Mech.phasmFadeOut + 1, cmd { $0.crouch = true }) { m.phasm.cloak >= 1 }
+        check("crawling before it has cloaked, it doesn't; crouched and still, it does", creptSeen && lowStill < Mech.phasmStill + Mech.phasmFadeOut + 0.4,
+              String(format: "crawling %@; cloaked after %.2f s crouched and still", creptSeen ? "seen" : "hidden", lowStill))
+        step(0.3)
         m.phasm.blinkCool = 0
         step(dt, cmd { $0.jump = true })
         step(Mech.blinkTime + 0.05)

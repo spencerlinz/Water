@@ -8,7 +8,8 @@ import simd
 /// and written to `<dir>/phasm.mp4` (H.264, 1280x720, 30 frames a second, the game at its own speed), with stills of
 /// the moments that matter beside it (`<dir>/NN_name.png`) and a sheet of them all (`<dir>/strip.png`): standing, running
 /// down a street at a building, the slide, low on its limbs onto the building's wall, up it and over the edge onto the
-/// roof, still there until it cloaks (as someone else sees it, a shimmer; as its own side sees it, a ghost), a blink off
+/// roof, still there until it cloaks (as someone else sees it, a shimmer; as its own side sees it, a ghost), crawling
+/// along the roof cloaked (crouched, it stays cloaked), a blink off
 /// the roof out over the street, the pistol at a mech down the street (down the sights and from the hip through its
 /// pilot's eyes, with where each of those shots' pellets lands on the screen against the middle of the reticle printed),
 /// a sneak attack from the cloak through its pilot's eyes, a cluster grenade's 24 bomblets blanketing the ground round
@@ -222,6 +223,20 @@ enum PhasmVideo {
         }
         presenter.phasmSeenAsFoe = false
         film("CLOAKED  -  THROUGH ITS PILOT'S EYES", 1.6, snaps: [(1.0, "pilot_view")], cmd: { _ in still(fromWall, -0.25) }, cam: { _ in nil })
+        // Crouched, along the roof and back: it stays cloaked. As its own side sees it, then as an enemy does.
+        let crawlCam = { () -> Camera in Camera(eye: s.wall + edgeCam * 0.7 + float3(0, 2, 0), at: m.pos + float3(0, 1.5, 0), fov: 46) }
+        film("CROUCH AND CRAWL  -  IT STAYS CLOAKED", 2.6, snaps: [(0.3, "crouched_cloaked"), (1.3, "crawling_cloaked")], cmd: { t in
+            var c = still(fromWall, -0.25); c.crouch = true; c.strafe = t < 0.3 || t > 1.4 ? 0 : 1; return c
+        }, cam: { _ in crawlCam() })
+        presenter.phasmSeenAsFoe = true
+        film("CRAWLING, CLOAKED  -  AS AN ENEMY SEES IT", 2.4, snaps: [(0.7, "crawling_shimmer")], cmd: { t in
+            var c = still(fromWall, -0.25); c.crouch = true; c.strafe = t > 1.1 ? 0 : -1; return c
+        }, cam: { _ in crawlCam() })
+        presenter.phasmSeenAsFoe = false
+        film("CRAWLING, CLOAKED  -  THROUGH ITS PILOT'S EYES", 1.8, snaps: [(0.9, "crawling_pilot_view")], cmd: { t in
+            var c = still(fromWall, -0.25); c.crouch = t < 1.5; c.strafe = t > 0.2 && t < 1.2 ? 1 : 0; return c
+        }, cam: { _ in nil })
+        print(String(format: "after the crawl: cloak %.2f, still %.1f s", m.phasm.cloak, m.phasm.stillT))
         // A blink off the roof, out over the street, and the drop.
         let blinkFrom = m.pos
         let blinkMid = blinkFrom + n * 12 + float3(0, -3, 0)

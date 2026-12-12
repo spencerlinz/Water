@@ -186,6 +186,13 @@ if let i = arguments.firstIndex(of: "--sound-report"), i + 1 < arguments.count {
     SoundReport.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--sound-export"), i + 1 < arguments.count {
+    SoundExport.run(directory: arguments[i + 1])
+    exit(0)
+}
+if arguments.contains("--sound-tweak-test") {
+    exit(SoundTweakTest.run() ? 0 : 1)
+}
 if let i = arguments.firstIndex(of: "--sylvara-video"), i + 1 < arguments.count {
     SylvaraVideo.run(directory: arguments[i + 1])
     exit(0)

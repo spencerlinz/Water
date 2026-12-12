@@ -1503,8 +1503,10 @@ final class GameView: MTKView, MTKViewDelegate {
         renderer.apply(environment: game.map.environment, area: game.map.playArea)
     }
 
-    /// The weather for a match about to start, as the host picked it (`--weather` overrides it, for testing).
+    /// The weather for a match about to start, as the host picked it (`--weather` overrides it, for testing). The pick
+    /// is for this match only: the next one is left to chance again unless the host picks once more.
     private func rollWeather(_ s: MatchSettings) {
+        defer { settings.weatherPick = .random; game.settings.weatherPick = .random }
         var weather: Weather?
         if let forced = Weather.forced {
             weather = forced
@@ -5758,19 +5760,19 @@ final class GameView: MTKView, MTKViewDelegate {
             if decides {
                 if button(ui, "<", x: right - 240, y: ry, w: 34, h: 34, size: 20) {
                     settings.weatherPick = all[(k + all.count - 1) % all.count]
-                    saveSettings()
                 }
                 if button(ui, ">", x: right - 34, y: ry, w: 34, h: 34, size: 20) {
                     settings.weatherPick = all[(k + 1) % all.count]
-                    saveSettings()
                 }
             }
             ry += 38
             let line: String
             switch pick {
-            case .weather(let w): line = w.blurb
-            case .mapOwn: line = "The light the map was made in"
-            case .random: line = game.map.weather.map { "Chosen when the match starts. Last: \($0.title.capitalized)" } ?? "Chosen when the match starts"
+            case .weather(let w): line = w.blurb + (decides ? ". This match only" : "")
+            case .mapOwn: line = "The light the map was made in" + (decides ? ". This match only" : "")
+            case .random:
+                let last = game.map.weather.map { ". Last: \($0.title.capitalized)" } ?? ""
+                line = (decides ? "Random every match, unless you pick one" : "Random every match, unless the host picks one") + last
             }
             ui.text(line, rightX + 2, ry, size: 13, color: faint)
             ry += 24

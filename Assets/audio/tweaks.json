@@ -1,0 +1,159 @@
+{
+  "_about": "Per-sound volume (times as made) and pitch (semitones) the game applies when it starts. Written by the sound editor: Tools/sound_editor/open.sh. Names are the editor's (AudioSystem.Catalogued.group).",
+  "c.reactor": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "c.servo": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "c.spin": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "j.high": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "j.low": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.bubbleDown": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.bubbleUp": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.cannon": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.cannon.own": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.jetIgnite": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.land0": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.land1": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.land2": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.land3": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.land4": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.mechCollapse": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.mechDash": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.mechKneel": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.mechPowerDown": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.mechPunch": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.mechRise": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.mechRocket": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.mechSwing": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.mechSword": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.phasmBlink": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.sniperShot": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.step0": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.step1": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.step2": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.step3": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mech.step4": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mechBoard": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "mechLeave": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "ownPlasma": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "phasmCloak": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "plasma": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "plasmaHit": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "vent": {
+    "semitones": 0,
+    "volume": 0.5
+  },
+  "wx.rain": {
+    "semitones": 0,
+    "volume": 0.4
+  }
+}

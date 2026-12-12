@@ -287,7 +287,14 @@ enum HexTest {
                     crossings += 1
                     if h < 0 || !(openBefore[lastHex[s.id]][h] || hx.open(lastHex[s.id], h)) {
                         crossed += 1
-                        if crossed <= 5 { print("  crossed a standing wall: \(s.name) \(lastHex[s.id]) -> \(h) at \(s.pos)") }
+                        if crossed <= 5 {
+                            // What they were doing: in a mech or not (and the hex it is kept in), how they move, the hex
+                            // they are kept in, and whether they are down.
+                            let m = game.mech(piloting: s)
+                            print("  crossed a standing wall: \(s.name) \(lastHex[s.id]) -> \(h) at \(s.pos), kept in \(s.kit.hex), \(s.motion.state)"
+                                  + (s.kit.downed ? ", down" : "") + (s.kit.suit ? ", in the suit" : "")
+                                  + (m.map { ", in mech \($0.id) (\($0.kind)) kept in \(hx.mechHex[$0.id] ?? -1), at \($0.pos)" } ?? ""))
+                        }
                     }
                 }
                 lastHex[s.id] = s.alive ? h : -1

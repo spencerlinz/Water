@@ -1051,7 +1051,11 @@ final class Game {
             let heldUse = cmd.use
             let reviving = reviveStep(s, cmd: &cmd, dt: dt)
             move(s, cmd: cmd, dt: dt)
-            if !mechs.isEmpty { pushOutOfMechs(s) }
+            if !mechs.isEmpty {
+                pushOutOfMechs(s)
+                // Out of a mech's legs, but never through a hex's wall: the wall has the last word.
+                if let hx = royale?.hexes { hexKeep(s, hx) }
+            }
             if s.kit.using == nil && !reviving { weaponLogic(s, cmd: cmd, dt: dt) } else if s.knifeOut { s.melee = MeleeState() }
             let pressedUse = heldUse && !s.useWasHeld && !reviving
             s.useWasHeld = heldUse

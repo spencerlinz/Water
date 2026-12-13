@@ -824,6 +824,8 @@ final class Soldier {
     var katana = KatanaState()
     /// Where a bot means its next throw to land. A person's goes where they are looking.
     var grenadeTarget: float3?
+    /// The fuse their frags are thrown with: on what they first hit, or on time (`UserCmd.impactFuse`).
+    var impactFuse = false
     /// Whether they carry a sidearm. Without one `sidearm` only remembers the last; with no gun at all they have the knife
     /// in hand (`knifeOnly`).
     var hasSidearm = true
@@ -851,8 +853,6 @@ final class Soldier {
     var captive = false
     /// Use held, commandeering a mech (`Commandeer.swift`): each press counts once.
     var mashHeld = false
-    /// The fuse their frags are thrown with: on what they first hit, or on time (`UserCmd.impactFuse`).
-    var impactFuse = false
 
     var hasBomb = false
     /// The `!god` cheat: nothing hurts them and their money doesn't run out (`Cheats.swift`).

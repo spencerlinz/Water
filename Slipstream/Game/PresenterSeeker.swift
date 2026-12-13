@@ -7,6 +7,13 @@ extension Presenter {
     func addSeeker(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, put: (Model, float4x4) -> Void, right: float3, up: float3) {
         let k = Mech.size
         if let look = seekerLook {
+            // Each SEEKER grows its own vines: one of the growths of each part, by its id (the same on every screen).
+            func addPiece(_ look: MechLook, _ m: Mech, _ name: String, _ frame: float4x4, side: Int = 0, _ put: (Model, float4x4) -> Void) {
+                var n = 1
+                while look.parts["\(name)~\(n)"] != nil { n += 1 }
+                let pick = Int(UInt32(truncatingIfNeeded: (m.id &* 2_654_435_761) ^ (name.utf8.reduce(0) { $0 &* 31 &+ Int($1) })) % UInt32(n))
+                self.addPiece(look, m, pick == 0 ? name : "\(name)~\(pick)", frame, side: side, put)
+            }
             addPiece(look, m, "pelvis", p.pelvis, put)
             addPiece(look, m, "torso", p.torso, put)
             for i in 0..<2 {

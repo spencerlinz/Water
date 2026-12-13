@@ -192,9 +192,18 @@ C = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
 Ci = C.inverted()
 
 
+VARIANT = [0]   # which of a part's variant models to show (0: its own model)
+
+
+def model_of(name):
+    v = VARIANT[0]
+    variants = manifest[name].get("variants", [])
+    return variants[v - 1] if 0 < v <= len(variants) else manifest[name]["model"]
+
+
 def load(name):
     """Imports a part's glTF; returns its mesh objects (their matrices identity, the data Z-up)."""
-    model = manifest[name]["model"]
+    model = model_of(name)
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=os.path.join(models, model, model + ".gltf"))
     objs = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
@@ -218,12 +227,13 @@ placed = []
 
 
 def place(name, M):
-    if name not in cache:
-        cache[name] = load(name)
-        objs = cache[name]
+    key = (name, model_of(name))
+    if key not in cache:
+        cache[key] = load(name)
+        objs = cache[key]
     else:
         objs = []
-        for o in cache[name]:
+        for o in cache[key]:
             c = o.copy()
             scene.collection.objects.link(c)
             objs.append(c)
@@ -273,13 +283,14 @@ def shoot(view):
     print("wrote", scene.render.filepath)
 
 
-def build(claws="closed", reach=False, rock=None, only=None):
-    clear()
+def build(claws="closed", reach=False, rock=None, only=None, keep=False, at_x=0.0):
+    if not keep:
+        clear()
     F = pose(claws, reach)
     for name, key in BODY:
         if only and name not in only and key not in only:
             continue
-        place(name, F[key])
+        place(name, T((at_x, 0, 0)) @ F[key])
     if rock:
         place(rock, F["rock"])
     return F
@@ -289,8 +300,26 @@ def at(F, key, p=(0, 0, 0)):
     return (F[key] @ np.append(np.asarray(p, dtype=np.float64), 1))[:3] * K
 
 
-for view in views:
-    if view in ("front", "back", "side"):
+for shot in views:
+    # "vines_front" and the like: the same view, written under that name.
+    view = shot[len("vines_"):] if shot.startswith("vines_") else shot
+    shoot_ = shoot
+    shoot = lambda v, _s=shot, _f=shoot_: _f(_s)
+    if view == "close":
+        # A close look at the right leg and the right arm: what they are made of.
+        F = build("closed")
+        look(at(F, "thigh_R", (0, -1.4, 0)), -35, 8, 20)
+        shoot(view)
+    elif view == "variants":
+        # The four variants side by side.
+        clear()
+        for v in range(4):
+            VARIANT[0] = v
+            build("closed", keep=True, at_x=(v - 1.5) * 4.6)
+        VARIANT[0] = 0
+        look((0, 3.3 * K, 0), -12, 5, 115, lens=50)
+        shoot(view)
+    elif view in ("front", "back", "side"):
         build("closed")
         az = {"front": -30, "back": 150, "side": 90}[view]
         look((0, 3.3 * K, 0), az, 6, 66)
@@ -328,3 +357,4 @@ for view in views:
         place("rock_b", T((0.85, 0.62, 0)) @ rot_y(-0.5))
         look((0, 1.9, 0), -25, 14, 24)
         shoot(view)
+    shoot = shoot_

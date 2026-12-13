@@ -80,6 +80,17 @@ struct MechLook {
             parts[name] = Part(model: models.model(p.model), pivot: p.pivot, points: p.points)
         }
         guard needed(kind).allSatisfy({ parts[$0] != nil }) else { return nil }
+        // Other growths of a part (THE SEEKER's vines, seeded differently), the same joints and points: "thigh~1", "thigh~2"…
+        if let data = try? Data(contentsOf: AssetPath.root.appendingPathComponent("models/\(kind.spec.parts)")),
+           let list = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["parts"] as? [String: [String: Any]] {
+            for (name, p) in list {
+                guard let base = parts[name], let variants = p["variants"] as? [String] else { continue }
+                for (i, v) in variants.enumerated()
+                where FileManager.default.fileExists(atPath: AssetPath.root.appendingPathComponent("models/\(v)/\(v).gltf").path) {
+                    parts["\(name)~\(i + 1)"] = Part(model: models.model(v), pivot: base.pivot, points: base.points)
+                }
+            }
+        }
         var look = MechLook(parts: parts)
         (look.hung, look.loose) = fittings(models, kind)
         // The sword is the first mech's alone.

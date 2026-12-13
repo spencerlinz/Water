@@ -109,6 +109,11 @@ fin, beam, light, frame, tg = bs.fin, bs.beam, bs.light, bs.frame, bs.tg
 sheet, mframe, bulge, on_surface, spec_at = bc.sheet, bc.mframe, bc.bulge, bc.on_surface, bc.spec_at
 back_surface, ring_band, offset_convex = bc.back_surface, bc.ring_band, bc.offset_convex
 TAU = 2 * math.pi
+VAR = 0     # which variant is being built: every random choice of the vine-limb parts is seeded with it
+
+
+def vrng(seed):
+    return np.random.default_rng(seed + 7919 * VAR)
 
 # MARK: the body's numbers (the game's spec holds the same, times three)
 
@@ -254,12 +259,18 @@ def paint(mesh, size, dens, maps, ground, seed):
         bark = bark * (0.7 + 0.7 * ridge + 0.15 * fine)[:, None] * (1 - 0.7 * furrow)[:, None]
         crease = np.clip((0.75 - ao[sel]) * 2.2, 0, 1)[:, None]
         bark = bark * (1 - 0.5 * crease) + lin(40, 8, 8) * (0.5 * crease)
+        # Old growth: moss, dark green, on the upper sides and in patches, the bark showing through it.
+        up = np.clip(nrm[sel][:, 1].astype(np.float64), -1, 1)
+        moss = np.clip((bm.fbm(p, 2.2, 3, rng_seed + 63) * 0.7 + up * 0.55 - 0.05) * 1.6, 0, 0.75)
+        moss *= np.clip(0.6 + bm.vnoise(p, 45.0, rng_seed + 64), 0, 1)
+        moss = moss[:, None] * (M[sel] == "root")[:, None]
+        bark = bark * (1 - moss) + lin(20, 30, 12) * (0.8 + 0.4 * ridge)[:, None] * moss
         horn = lin(15, 12, 10) * (0.8 + 0.5 * np.clip(fine * 0.5 + 0.5, 0, 1))[:, None]
         is_horn = M[sel] == "horn"
         out = np.where(is_horn[:, None], horn, bark) * (0.4 + 0.6 * ao[sel])[:, None]
         col[sel] = out
         rough[sel] = np.where(is_horn, 0.42 + 0.12 * np.abs(fine),
-                              np.clip(0.86 + 0.1 * ridge - 0.55 * furrow - 0.3 * crease[:, 0], 0.22, 0.95))
+                              np.clip(0.86 + 0.1 * ridge - 0.55 * furrow - 0.3 * crease[:, 0] + 0.1 * moss[:, 0], 0.22, 0.95))
         metal[sel] = 0.0
 
     # Flesh: wet, nearly black, maroon and purple in its mottling, deep red in its folds, fine cords running along it.
@@ -742,6 +753,7 @@ def fibrous(P, fibre, seed, across, along):
 def swell(m, G, seed, amp, mat, fibre, cen, lumps=1.8):
     """Pushes a closed grid of rings (rows of unique points round an axis) in and out along its normals: long cords
     along `fibre` and broad lumps; then one smooth chart. `cen`: per row, the points the normals turn away from."""
+    seed = seed + 7919 * VAR
     dA = np.gradient(G, axis=0)
     dB = np.roll(G, -1, 1) - np.roll(G, 1, 1)
     N = np.cross(dA, dB)
@@ -896,6 +908,119 @@ def sinews(S, body, rng, y0, y1, count, r=(0.045, 0.075), twist=0.9, reach=0.8, 
              strands=strands if rng.random() < 0.5 else strands + 1)
 
 
+def tendril_tail(S, p, out, r, rng, mat="vine", length=None):
+    """A loose tendril leaving the bundle at p: out from it, drooping, curling at its end, tapering to nothing."""
+    out = unit(np.asarray(out, dtype=np.float64))
+    L = length or rng.uniform(0.15, 0.4)
+    side = unit(np.cross(out, [0, 1, 0]) + rng.normal(0, 0.3, 3)) * rng.choice([-1, 1])
+    pts = []
+    for s in np.linspace(0, 1, 6):
+        curl = math.sin(s * math.pi * 1.4)
+        pts.append(p + out * L * s * 0.5 + np.array([0, -L * 0.8 * s * s, 0]) + side * L * 0.4 * curl * s)
+    S.tube(np.array(pts), r * np.array([1.0, 0.8, 0.6, 0.4, 0.2, 0.03]), 4, roll=rng.uniform(0, 3), mat=mat)
+
+
+def vine_limb(m, S, rng, prof, count, seed, zc=0.0, twist=1.0, core=0.55, loose=0.22, wander=0.18, fork=0.2, burls=5,
+              thick=0.14, mid=0.3, sizes=1.0, over=0.1):
+    """A limb that is nothing but vines: `count` strands braided down it from joint to joint, round a thin dark core
+    hidden inside. `prof`: (y, radius) from the top joint down, the bundle's outer radius there. Every strand differs:
+    a few thick old trunks deep in the bundle, many thin ones over them; each with its own twist, weaving in and out;
+    some wander out and loop back, fork, or leave the bundle as a loose tendril; burls where the trunks cross."""
+    prof = sorted(prof, key=lambda r: r[0])
+    ys = np.array([r[0] for r in prof])
+    rs = np.array([r[1] for r in prof])
+    R_at = lambda y: np.interp(y, ys, rs)
+    y_bot, y_top = ys[0], ys[-1]
+    organ(m, [(y, r * core, r * core, r * core, zc) for y, r in prof], seed, n=10, rows=10, amp=0.02, caps=(0.5, 0.5))
+    trunks = []
+    for i in range(count):
+        x = rng.random()
+        if x < thick:
+            kind, r, sides, u0 = 0, rng.uniform(0.055, 0.085), 6, rng.uniform(0.4, 0.7)
+        elif x < thick + mid:
+            kind, r, sides, u0 = 1, rng.uniform(0.032, 0.05), 5, rng.uniform(0.6, 0.92)
+        else:
+            kind, r, sides, u0 = 2, rng.uniform(0.013, 0.028), 4, rng.uniform(0.78, 1.06)
+        r *= sizes
+        mat = "vine" if kind == 2 and rng.random() < 0.35 else "root"
+        ya = y_top + rng.uniform(-0.04, over)
+        yb = y_bot - rng.uniform(-0.08, over)
+        tail = kind > 0 and rng.random() < loose
+        t_end = rng.uniform(0.45, 0.92) if tail else 1.0
+        turns = (rng.normal(0, 0.35) + rng.choice([-1, 1]) * rng.uniform(0.25, 0.85)) * twist
+        arc = math.hypot(ya - yb, TAU * abs(turns) * rs.mean() * u0) * t_end
+        n = int(np.clip(arc / (0.14 if kind == 0 else 0.18), 6, 18))
+        t = np.linspace(0, t_end, n)
+        y = ya + (yb - ya) * t
+        phi = rng.uniform(0, TAU) + TAU * turns * t + smooth_noise(rng, n, 0.15, 1)[:, 0]
+        d = R_at(y) * u0 * (1 + 0.2 * np.sin(TAU * rng.uniform(1.5, 3.5) * t + rng.uniform(0, TAU)))
+        if kind > 0 and rng.random() < wander:
+            c, w = rng.uniform(0.2, 0.75), rng.uniform(0.06, 0.12)
+            d = d + rng.uniform(0.1, 0.25) * np.exp(-((t - c) / w) ** 2)
+        P = np.stack([np.sin(phi) * d, y, zc - np.cos(phi) * d], 1)
+        env = np.clip(np.minimum(t, t_end - t if not tail else 9) / 0.08, 0, 1)
+        Rr = r * (0.35 + 0.65 * env) * (1 + 0.12 * np.sin(t * 23 + rng.uniform(0, 6)))
+        S.tube(P, Rr, sides, roll=rng.uniform(0, TAU), mat=mat)
+        if tail:
+            outd = np.array([P[-1][0], 0.0, P[-1][2] - zc])
+            tendril_tail(S, P[-1], outd + rng.normal(0, 0.3, 3), Rr[-1], rng, mat)
+        if kind == 0:
+            trunks.append(P)
+        if kind < 2 and rng.random() < fork:
+            j = rng.integers(1, max(2, n - 4))
+            k = n - j
+            tt = np.linspace(0, 1, k)
+            sgn = rng.choice([-1, 1])
+            phi2 = phi[j:] + sgn * rng.uniform(0.35, 0.8) * np.sin(np.pi * np.minimum(tt * 1.4, 1)) ** 0.7
+            d2 = d[j:] * (1 + 0.15 * np.sin(np.pi * tt))
+            Q = np.stack([np.sin(phi2) * d2, y[j:], zc - np.cos(phi2) * d2], 1)
+            rq = r * 0.45 * (1 - 0.7 * tt)
+            if rng.random() < 0.5:
+                cut = max(3, int(k * rng.uniform(0.4, 0.8)))
+                S.tube(Q[:cut], rq[:cut], 4, roll=rng.uniform(0, 3), mat=mat)
+                tendril_tail(S, Q[cut - 1], Q[cut - 1] - np.array([0, Q[cut - 1][1], zc]), rq[cut - 1], rng, mat)
+            else:
+                S.tube(Q, rq, 4, roll=rng.uniform(0, 3), mat=mat)
+    # Burls where the old trunks cross.
+    for _ in range(burls if trunks else 0):
+        P = trunks[rng.integers(len(trunks))]
+        p = P[rng.integers(1, len(P) - 1)]
+        outd = unit(np.array([p[0], 0.0, p[2] - zc]) + 1e-6)
+        rb = rng.uniform(0.06, 0.11) * sizes
+        blob(m, p + outd * rb * 0.3, (rb * 0.8, rb * 1.3, rb), seed + 50 + _, axes=fibre_basis(outd), amp=0.02, mat="root",
+             nt=4, nphi=7, lumps=8)
+
+
+def wrap(S, body, rng, count, y0, y1, avoid=None, thick=0.3, span=(1.5, 3.5), turns_y=(-0.6, 0.6)):
+    """Vines wound over a body (a Body): arcs round it at random heights and slants, mostly thin, some old trunks;
+    `avoid(p)` true where they must not pass (they stop there)."""
+    for _ in range(count):
+        a0 = rng.uniform(0, TAU)
+        sp = rng.uniform(*span) * rng.choice([-1, 1])
+        ya = rng.uniform(y1, y0)
+        yb = ya + rng.uniform(*turns_y)
+        big = rng.random() < thick
+        r = rng.uniform(0.035, 0.06) if big else rng.uniform(0.014, 0.028)
+        pts = []
+        for t in np.linspace(0, 1, 14):
+            a = a0 + sp * t
+            p = body.project(np.array([math.sin(a) * 2.0, ya + (yb - ya) * t, -math.cos(a) * 2.0]), r * 0.7)
+            if avoid is not None and avoid(p):
+                if len(pts) >= 4:
+                    break
+                pts = []
+                continue
+            pts.append(p)
+        if len(pts) < 4:
+            continue
+        P = np.array(pts)
+        if big:
+            root(S, P, r * np.array([0.4, 1.0, 1.0, 0.4]), rng, knots=0.8, wiggle=0.15)
+        else:
+            S.tube(resample(smooth_path(P, 2), max(5, len(P)))[0], r * np.array([0.3] + [1.0] * (max(5, len(P)) - 2) + [0.3]),
+                   4, roll=rng.uniform(0, 3), mat="vine" if rng.random() < 0.4 else "root")
+
+
 def bolt(m, p, n, r=0.09):
     """A machine bolt showing through the growth: a flanged head with a ring of smaller bolts."""
     n = unit(np.asarray(n, dtype=np.float64))
@@ -970,7 +1095,7 @@ PEL = [(-0.46, 0.42, 0.36, 0.34, 0.0), (-0.28, 0.6, 0.48, 0.44, 0.0), (-0.05, 0.
 def pelvis():
     m = Mesh()
     S = Strands()
-    rng = np.random.default_rng(101)
+    rng = vrng(101)
     # A heavy knot of flesh at the hips, a burl of root over each hip joint, roots wound round it all.
     organ(m, PEL, 11, e=2.3, n=20, amp=0.06, caps=(0.6, 0.0))
     for s in (-1, 1):
@@ -979,13 +1104,14 @@ def pelvis():
     body = Body().shell(PEL, 2.3, 0.0)
     for s in (-1, 1):
         body.ell((s * 0.64, -0.02, 0), (0.3, 0.32, 0.33))
-    sinews(S, body, rng, 0.55, -0.4, 9, r=(0.05, 0.08), twist=2.0, reach=1.0)
+    sinews(S, body, rng, 0.55, -0.4, 7, r=(0.05, 0.08), twist=2.0, reach=1.0)
+    wrap(S, body, rng, 12, 0.5, -0.4)
     # Vines hanging over the hips, from the belt.
     hang = Body().shell([(r[0], r[1], r[2], r[3], 0.0) for r in PEL], 2.3, 0.08)
     for s in (-1, 1):
         hang.ell((s * 0.7, -0.05, 0), (0.36, 0.4, 0.42))
     roots = []
-    for _ in range(16):
+    for _ in range(12):
         a = rng.uniform(0.6, 5.7)
         roots.append(hang.project(np.array([math.sin(a) * 0.9, rng.uniform(0.15, 0.35), -math.cos(a) * 0.8]), 0.0))
     grow_mane(S, hang, roots, rng, -1.15, kinds_for(len(roots), rng, 0.25, 0.04), lengths=(0.5, 1.4), off0=0.03)
@@ -1085,7 +1211,7 @@ def chest_robot(m, S, rng):
 def torso():
     m = Mesh()
     S = Strands()
-    rng = np.random.default_rng(202)
+    rng = vrng(202)
     # The body: a hunched mass of dark flesh, the hood over the machine at its top, knots at the shoulders.
     organ(m, TORSO_FLESH, 21, e=TORSO_E[0], n=30, amp=0.09, caps=(0.4, 0.5))
     # Over the machine's head no dome but a nest: uneven burls crowded behind and above it, roots looped round it.
@@ -1145,8 +1271,7 @@ def torso():
     for s in (-1, 1):
         groups += [
             (2, 0.085, [(s * 1.2, 1.78, -0.05), (s * 0.98, 1.56, -0.5), (s * 0.66, 1.32, -0.7), (s * 0.28, 1.18, -0.78)]),
-            (3, 0.075, [(s * 0.6, 1.36, -0.75), (s * 0.5, 0.85, -0.85), (s * 0.36, 0.1, -0.55)]),
-            (2, 0.07, [(s * 0.15, 1.3, -0.78), (s * 0.18, 0.7, -0.85), (s * 0.12, 0.05, -0.55)]),
+            (2, 0.075, [(s * 0.6, 1.36, -0.75), (s * 0.5, 0.85, -0.85), (s * 0.36, 0.1, -0.55)]),
             (2, 0.08, [(s * 1.15, 1.4, -0.15), (s * 0.95, 0.8, -0.55), (s * 0.5, 0.05, -0.5)]),
             (1, 0.075, [(s * 0.95, 2.0, 0.5), (s * 1.1, 1.3, 0.6), (s * 0.65, 0.2, 0.5)]),
             (1, 0.07, [(s * 0.3, 2.25, 0.5), (s * 0.4, 1.3, 0.85), (s * 0.22, 0.1, 0.5)]),
@@ -1159,6 +1284,8 @@ def torso():
             rr = r * rng.uniform(0.8, 1.15)
             P = on_body(shell, jit, rr * 0.3, 14)
             root(S, P, rr * np.array([0.35, 0.85, 1.0, 1.0, 0.85, 0.35]), rng, knots=0.7, strands=1)
+    # Vines wound all over it, old trunks and thin new growth, everywhere but across the machine's face.
+    wrap(S, shell, rng, 20, 2.2, 0.0, avoid=lambda p: abs(p[0]) < 0.66 and p[1] > 1.34 and p[2] < -0.2)
     # The mane: strands from the hood's crown, sides and back, the hump and the shoulders, falling over the body; a few
     # locks at the sides of the machine's face, never over its eyes.
     body = torso_body()
@@ -1187,7 +1314,7 @@ def torso():
         return np.array([r.choice([-1, 1]) * r.uniform(0.6, 0.72), r.uniform(2.2, 2.4), -0.42])
 
     flare = (np.array([0.0, 0.0, 0.0]), 0.05)
-    for gen, count, lengths, ymin, vines in ((gen_hood, 16, (1.2, 2.8), -1.0, 0.1), (gen_back, 20, (1.6, 3.2), -1.0, 0.12),
+    for gen, count, lengths, ymin, vines in ((gen_hood, 16, (1.2, 2.8), -1.0, 0.1), (gen_back, 17, (1.6, 3.2), -1.0, 0.12),
                                              (gen_front, 16, (1.4, 2.8), -1.0, 0.12), (gen_side, 6, (0.8, 1.6), 0.6, 0.0)):
         roots = sample_roots(body, gen, count, rng)
         grow_mane(S, body, roots, rng, ymin, kinds_for(count, rng, vines, 0.0), flare=flare, lengths=lengths,
@@ -1228,53 +1355,41 @@ def hang(S, body, rng, y0, y1, count, ymin, lengths=(0.3, 0.9), reach=0.5):
     grow_mane(S, body, roots, rng, ymin, kinds_for(len(roots), rng, 0.3, 0.0), lengths=lengths, off0=0.05, layers=0.04)
 
 
-THIGH_F = [(-0.05, 0.34, 0.34, 0.32), (-0.35, 0.44, 0.45, 0.4), (-0.8, 0.45, 0.46, 0.4), (-1.15, 0.38, 0.38, 0.33),
-           (-1.45, 0.28, 0.28, 0.25)]
-
-
 def thigh():
     m = Mesh()
     S = Strands()
-    rng = np.random.default_rng(303)
-    organ(m, THIGH_F, 31, n=20, amp=0.08, caps=(0.6, 0.4))
-    blob(m, (0, 0.0, 0.0), (0.3, 0.34, 0.34), 32, amp=0.04, mat="root", nt=7, nphi=12)
-    body = Body().shell(THIGH_F, 2.2, 0.0)
-    sinews(S, body, rng, -0.02, -1.55, 10, r=(0.05, 0.08), twist=1.0, reach=0.7)
-    gnarl(m, S, rng, (0.28, -0.72, -0.26), 0.2, 35, (0.6, 0, -1), count=2, roots=1)
+    rng = vrng(303)
+    # A bundle of vines from the hip to the knee, a knot of root at the hip.
+    blob(m, (0, 0.0, 0.0), (0.22, 0.26, 0.26), 32, amp=0.03, mat="root", nt=6, nphi=10)
+    vine_limb(m, S, rng, [(0.08, 0.3), (-0.35, 0.42), (-0.85, 0.43), (-1.25, 0.35), (-1.62, 0.28)], 26, 31)
+    gnarl(m, S, rng, (0.3, -0.7, -0.26) * np.array([rng.choice([-1, 1]), 1, 1]), 0.17, 35, (0.6, 0, -1), count=2)
     # The knee: the machine shows through, a bolt each side and a cable over the joint.
     for s in (-1, 1):
-        bolt(m, (s * 0.27, -THIGH, 0.0), (s, 0, 0), 0.08)
-    ba.hose(m, (0.33, -1.2, 0.12), (0.42, -1.42, 0.16), (0.4, -1.64, 0.14), (0.3, -1.82, 0.08), 0.03, 4)
-    drape_body = Body().shell(THIGH_F, 2.2, 0.08).cap((0, 0, 0), (0, -1.6, 0), 0.3)
-    hang(S, drape_body, rng, -0.1, -0.5, 14, -1.5, (0.4, 1.0))
+        bolt(m, (s * 0.34, -THIGH, 0.0), (s, 0, 0), 0.08)
+    ba.hose(m, (0.38, -1.2, 0.12), (0.46, -1.42, 0.16), (0.44, -1.64, 0.14), (0.34, -1.82, 0.08), 0.03, 4)
+    drape_body = Body().cap((0, 0, 0), (0, -1.6, 0), 0.46, 0.34)
+    hang(S, drape_body, rng, -0.1, -0.5, 8, -1.5, (0.4, 1.0))
     S.flush(m)
     return m, {"knee": [0, -THIGH, 0]}
-
-
-SHIN_F = [(-0.12, 0.3, 0.32, 0.32), (-0.45, 0.37, 0.4, 0.4), (-0.85, 0.35, 0.37, 0.37), (-1.25, 0.29, 0.31, 0.29),
-          (-1.55, 0.24, 0.26, 0.23)]
 
 
 def shin():
     m = Mesh()
     S = Strands()
-    rng = np.random.default_rng(404)
-    organ(m, SHIN_F, 41, n=20, amp=0.08, caps=(0.5, 0.5))
-    c = np.array([0.0, 0.0, -0.1])
-    gnarl(m, S, rng, c + (0.05, 0, 0), 0.32, 42, (0.3, 0.2, -1), count=3)
-    body = Body().shell(SHIN_F, 2.2, 0.0).ell(c, (0.34, 0.33, 0.36))
-    sinews(S, body, rng, -0.1, -1.62, 9, r=(0.05, 0.075), twist=0.9, reach=0.6)
-    gnarl(m, S, rng, (-0.24, -0.95, -0.22), 0.17, 45, (-0.6, 0, -1), count=2, roots=1)
-    drape_body = Body().shell(SHIN_F, 2.2, 0.08).ell(c, (0.42, 0.42, 0.44))
-    hang(S, drape_body, rng, -0.15, -0.6, 10, -1.62, (0.3, 0.9))
+    rng = vrng(404)
+    gnarl(m, S, rng, (0.03, 0.0, -0.12), 0.27, 42, (0.2, 0.2, -1), count=3)
+    vine_limb(m, S, rng, [(0.1, 0.3), (-0.4, 0.38), (-0.9, 0.36), (-1.3, 0.3), (-1.66, 0.25)], 22, 41)
+    drape_body = Body().cap((0, 0, 0), (0, -1.6, 0), 0.42, 0.3)
+    hang(S, drape_body, rng, -0.15, -0.6, 6, -1.62, (0.3, 0.9))
     S.flush(m)
     return m, {"ankle": [0, -SHIN, 0]}
+
 
 
 def foot():
     m = Mesh()
     S = Strands()
-    rng = np.random.default_rng(505)
+    rng = vrng(505)
     # The ankle knot, a flat swollen mass over the ground, and gnarled toes of root clawing forward; a heel root.
     blob(m, (0, 0.0, 0.0), (0.26, 0.28, 0.28), 51, amp=0.04, mat="root", nt=7, nphi=12)
     blob(m, (0, -0.16, -0.22), (0.18, 0.44, 0.56), 52, amp=0.035, nt=8, nphi=16, fibre=(0, 0, 1))
@@ -1282,7 +1397,18 @@ def foot():
     for k, (x, zt, rt) in enumerate(((-0.44, -0.98, 0.1), (-0.15, -1.12, 0.115), (0.15, -1.12, 0.115), (0.44, -0.98, 0.1))):
         ctrl = [(x * 0.25, -0.02, -0.15), (x * 0.65, -0.12, -0.5), (x * 0.95, g + rt * 1.1, -0.78), (x * 1.05, g + rt * 0.9, zt + 0.12)]
         P = resample(smooth_path(resample(np.array(ctrl), 10)[0], 2), 10)[0]
+        P[1:-1] += rng.normal(0, 0.025, (len(P) - 2, 3)) * np.array([1, 0.3, 1])
         root(S, P, rt * np.array([0.8, 1.15, 1.0, 0.85]), rng, knots=1.0, wiggle=0.15, strands=1)
+        # Thin vines twisting round the toe.
+        T_, N_, B_ = pt_frames(P)
+        sarc = np.linspace(0, 1, len(P))
+        for j in range(1 + (k % 2)):
+            ph = rng.uniform(0, TAU) + TAU * sarc * rng.uniform(1.5, 3.0) * rng.choice([-1, 1])
+            off = (np.cos(ph)[:, None] * N_ + np.sin(ph)[:, None] * B_) * rt * 1.05
+            Q = P + off
+            Q[:, 1] = np.maximum(Q[:, 1], g + 0.015)
+            S.tube(Q, rng.uniform(0.014, 0.022) * np.sin(np.linspace(0.3, np.pi - 0.3, len(P))), 4, roll=rng.uniform(0, 3),
+                   mat="vine" if j else "root")
         # The claw at its end, hooked down into the ground.
         e = P[-1]
         d = unit(P[-1] - P[-3])
@@ -1298,9 +1424,11 @@ def foot():
     for s in (-1, 1):
         ctrl = [(s * 0.2, -0.05, 0.0), (s * 0.48, -0.2, 0.05), (s * 0.62, g + 0.05, 0.2)]
         root(S, resample(smooth_path(resample(np.array(ctrl), 8)[0], 2), 8)[0], np.array([0.07, 0.06, 0.03]), rng, knots=0.8)
-    # Rootlets creeping out over the ground.
+    # Vines wound over the ankle and the mass of the foot; rootlets creeping out over the ground.
+    wrap(S, Body().ell((0, -0.16, -0.22), (0.44, 0.18, 0.56)).ell((0, 0.0, 0.0), (0.26, 0.28, 0.28)), rng, 8, 0.15, -0.22,
+         thick=0.25, turns_y=(-0.2, 0.2))
     body = Body().ell((0, -0.15, -0.2), (0.48, 0.22, 0.62)).cap((0, 0.1, 0), (0, -0.2, 0), 0.3).floor(g)
-    for k in range(12):
+    for k in range(8):
         a = rng.uniform(0, TAU)
         root_ = body.project(np.array([math.sin(a) * 0.3, 0.1, math.cos(a) * 0.3 - 0.05]))
         P, _ = drape(body, root_, rng.uniform(0.6, 1.2), 0.02, rng, stiff=0.7, ymin=g - 0.01,
@@ -1314,25 +1442,18 @@ def foot():
     return m, {"sole": [0, -ANKLE, 0]}
 
 
-UPPER_F = [(-0.2, 0.3, 0.3, 0.3), (-0.55, 0.34, 0.35, 0.35), (-0.9, 0.33, 0.34, 0.34), (-1.25, 0.28, 0.29, 0.29),
-           (-1.5, 0.25, 0.26, 0.26)]
-
-
 def upper_arm(s):
     m = Mesh()
     S = Strands()
-    rng = np.random.default_rng(606 if s > 0 else 607)
-    # A great burl of root for a shoulder, the arm a swollen mass of flesh under root muscle, a bolt at the elbow.
+    rng = vrng(606 if s > 0 else 607)
+    # A cluster of burls for a shoulder, the arm a bundle of vines down to the elbow, a bolt there.
     c = np.array([s * 0.08, 0.04, 0.0])
-    gnarl(m, S, rng, c, 0.5, 61 + 10 * s, (s, 0.8, 0), count=5, roots=2)
-    organ(m, UPPER_F, 63 + s, n=20, amp=0.08, caps=(0.55, 0.0))
-    body = Body().shell(UPPER_F, 2.2, 0.0).ell(c, (0.46, 0.5, 0.5))
-    sinews(S, body, rng, 0.0, -1.6, 8, r=(0.05, 0.08), twist=0.9, reach=0.7)
-    gnarl(m, S, rng, (s * 0.26, -0.85, -0.2), 0.2, 65 + s, (s, 0, -0.6), count=2, roots=1)
-    bolt(m, (s * 0.26, -UPPER, 0.0), (s, 0, 0), 0.085)
-    ba.hose(m, (-s * 0.12, -1.18, 0.26), (-s * 0.18, -1.45, 0.34), (-s * 0.14, -1.66, 0.3), (-s * 0.06, -1.82, 0.2), 0.03, 4)
-    # Vines over the shoulder, hanging down the arm.
-    drape_body = Body().ell(c, (0.58, 0.6, 0.6)).cap((0, -0.4, 0), (0, -1.6, 0), 0.4, 0.34).cap((0, -1.5, -0.1), (0, -3.2, -0.3), 0.44)
+    gnarl(m, S, rng, c, 0.42, 61 + 10 * s, (s, 0.8, 0), count=4)
+    vine_limb(m, S, rng, [(0.38, 0.28), (0.05, 0.47), (-0.5, 0.36), (-1.0, 0.34), (-1.58, 0.27)], 25, 63 + s)
+    bolt(m, (s * 0.34, -UPPER, 0.0), (s, 0, 0), 0.085)
+    ba.hose(m, (-s * 0.16, -1.18, 0.32), (-s * 0.22, -1.45, 0.4), (-s * 0.18, -1.66, 0.36), (-s * 0.08, -1.82, 0.24), 0.03, 4)
+    # Long hair over the shoulder, hanging down the arm and spreading as it falls, so the mass widens like a cone.
+    drape_body = Body().ell(c, (0.6, 0.62, 0.62)).cap((0, -0.4, 0), (0, -1.6, 0), 0.46, 0.38).cap((0, -1.5, -0.1), (0, -3.2, -0.3), 0.44)
 
     def gen(r):
         a = r.uniform(-2.6, 2.6)
@@ -1340,44 +1461,38 @@ def upper_arm(s):
         d = np.array([s * math.sin(t) * abs(math.cos(a)) * 0.8 + s * 0.2, math.cos(t), math.sin(t) * math.sin(a)])
         return c + unit(d) * 0.9
 
-    roots = sample_roots(drape_body, gen, 19, rng)
-    # Long, and spreading outward as they fall, so the mass widens down to the fists like a cone.
+    roots = sample_roots(drape_body, gen, 11, rng)
     grow_mane(S, drape_body, roots, rng, -2.7, kinds_for(len(roots), rng, 0.12, 0.03), lengths=(1.4, 3.0), off0=0.05,
               layers=0.1, flare=(np.array([-s * 0.8, 0, 0]), 0.07), widths=(0.05, 0.1))
     S.flush(m)
     return m, {"elbow": [0, -UPPER, 0]}
 
 
-FORE_L = [(-0.1, 0.25, 0.26, 0.26), (-0.45, 0.31, 0.32, 0.32), (-0.85, 0.34, 0.35, 0.34), (-1.2, 0.3, 0.31, 0.3)]
-
-
 def forearm_l():
     m = Mesh()
     S = Strands()
-    rng = np.random.default_rng(707)
-    blob(m, (0, 0, 0), (0.26, 0.27, 0.27), 71, amp=0.035, mat="root", nt=7, nphi=12)
-    organ(m, FORE_L, 72, n=20, amp=0.08, caps=(0.5, 0.0))
-    # The fist: a huge knotted club of root and wood, burls on its striking end, broken root stubs for knuckles.
+    rng = vrng(707)
+    blob(m, (0, 0, 0), (0.24, 0.25, 0.25), 71, amp=0.035, mat="root", nt=6, nphi=10)
+    # The fist: the bundle swells into a huge knotted club of vines over a core of root, burls on its striking end,
+    # broken root stubs for knuckles.
+    blob(m, (0, -1.6, 0), (0.24, 0.3, 0.3), 73, amp=0.04, mat="root", nt=6, nphi=12, lumps=3.5)
+    vine_limb(m, S, rng, [(0.08, 0.25), (-0.5, 0.31), (-1.0, 0.34), (-1.3, 0.4), (-1.58, 0.44), (-1.8, 0.36), (-1.92, 0.16)],
+              25, 72, twist=1.2, over=0.04, burls=6)
     club_c = np.array([0.0, -1.58, 0.0])
-    blob(m, club_c, (0.3, 0.38, 0.38), 73, amp=0.075, mat="root", nt=10, nphi=18, lumps=3.5)
-    burls = []
-    for k in range(7):
-        a = TAU * (k + rng.uniform(-0.25, 0.25)) / 7
+    for k in range(6):
+        a = TAU * (k + rng.uniform(-0.25, 0.25)) / 6
         y = rng.uniform(-1.82, -1.66)
         d = unit(np.array([math.sin(a), (y - club_c[1]) * 1.6, -math.cos(a)]))
-        cb = club_c + d * np.array([0.33, 0.25, 0.33])
-        rb = rng.uniform(0.1, 0.14)
-        burls.append((cb, rb))
-        blob(m, cb, (rb, rb * 0.9, rb), 74 + k, axes=fibre_basis(d), amp=0.025, mat="root", nt=5, nphi=9, lumps=6)
-    body = Body().shell(FORE_L, 2.2, 0.0).ell(club_c, (0.38, 0.3, 0.38))
-    sinews(S, body, rng, -0.05, -1.75, 8, r=(0.05, 0.08), twist=1.4, reach=0.7)
+        rb = rng.uniform(0.09, 0.13)
+        blob(m, club_c + d * np.array([0.36, 0.26, 0.36]), (rb, rb * 0.9, rb), 74 + k, axes=fibre_basis(d), amp=0.025,
+             mat="root", nt=4, nphi=8, lumps=6)
     for k in range(5):
         a = TAU * k / 5 + rng.uniform(-0.3, 0.3)
         x, z = math.sin(a) * 0.16, -math.cos(a) * 0.16
         base = np.array([x, -1.8, z])
         tip = np.array([x * 1.5, -1.9 - rng.uniform(0, 0.03), z * 1.5]) + rng.normal(0, 0.015, 3)
         S.tube(np.array([base, (base + tip) / 2, tip]), np.array([0.075, 0.06, 0.045]), 6, roll=rng.uniform(0, 3), mat="root")
-    hang(S, Body().shell(FORE_L, 2.2, 0.08), rng, -0.1, -0.5, 10, -1.5, (0.3, 0.8))
+    hang(S, Body().cap((0, 0, 0), (0, -1.2, 0), 0.36, 0.42), rng, -0.1, -0.5, 6, -1.5, (0.3, 0.8))
     S.flush(m)
     return m, {"grip": [0, -GRIP_L, 0], "knuckle": [0, -KNUCKLE, 0]}
 
@@ -1476,9 +1591,9 @@ FORE_R = [(-0.1, 0.25, 0.26, 0.26), (-0.45, 0.3, 0.31, 0.31), (-0.8, 0.34, 0.35,
 def forearm_r():
     m = Mesh()
     S = Strands()
-    rng = np.random.default_rng(909)
-    blob(m, (0, 0, 0), (0.26, 0.27, 0.27), 91, amp=0.035, mat="root", nt=7, nphi=12)
-    organ(m, FORE_R, 92, n=20, amp=0.08, caps=(0.5, 0.0))
+    rng = vrng(909)
+    blob(m, (0, 0, 0), (0.24, 0.25, 0.25), 91, amp=0.035, mat="root", nt=6, nphi=10)
+    vine_limb(m, S, rng, [(0.08, 0.25), (-0.5, 0.31), (-0.9, 0.36), (-1.06, 0.44)], 22, 92, over=0.04)
     # The metal cuff at the wrist, its three hinges: the machine the talons are bolted to.
     y = -WRIST
     lathe(m, (0, -1.04, 0), (0, -1, 0), [(0, 0.44), (0.06, 0.5), (0.24, 0.5), (0.27, 0.46), (0.27, 0.3)],
@@ -1498,12 +1613,11 @@ def forearm_r():
         P = on_body(body, ctrl, 0.03, 9)
         P = np.concatenate([P, bm.apply(R3, np.array([[0, -1.02, 0.56], [0, -1.12, 0.57], [0, -1.18, 0.52]]))])
         root(S, P, np.array([0.04, 0.07, 0.075, 0.07, 0.065, 0.05]), rng, knots=0.8, wiggle=0.1)
-    sinews(S, body, rng, -0.05, -1.05, 9, r=(0.05, 0.075), twist=1.0, reach=0.6)
     for k in range(2):
         a0 = k * 2.4 + 0.5
         pts = [(math.sin(a0 + t * 1.6) * 0.53, -1.0 - 0.3 * t, -math.cos(a0 + t * 1.6) * 0.53) for t in np.linspace(0, 1, 8)]
         root(S, np.array(pts), np.array([0.02, 0.035, 0.035, 0.02]), rng, knots=0.5, wiggle=0.1, sides=5)
-    hang(S, Body().shell(FORE_R, 2.2, 0.08), rng, -0.1, -0.45, 10, -1.15, (0.4, 1.0))
+    hang(S, Body().cap((0, 0, 0), (0, -1.0, 0), 0.36, 0.44), rng, -0.1, -0.45, 6, -1.15, (0.4, 1.0))
     S.flush(m)
     return m, {"wrist": [0, -WRIST, 0], "hold": [0, -HOLD, 0], "ring": [0, 0, RING_R], "angles": claw_angles()}
 
@@ -1552,7 +1666,7 @@ def curtain(width_top, width_bot, length, path_z, count, seed, ropes=3, vines=0.
 def vines_front():
     def z(x, t):
         return 0.22 * (x / 1.0) ** 2 * max(0.0, 1 - t * 1.5) + 0.04 * t
-    m = curtain(2.0, 2.2, 2.4, z, 30, 1001, ropes=2, rise_max=0.35)
+    m = curtain(2.0, 2.2, 2.4, z, 26, 1001, ropes=2, rise_max=0.35)
     return m, {"bottom": [0, -2.4, 0]}
 
 
@@ -1562,7 +1676,7 @@ def vines_back():
         over = 0.16 * min(1.0, -y / 0.5) ** 0.7     # out over the hump, then straight down
         wrap = -0.4 * (x / 1.3) ** 2 * max(0.0, 1 - t / 0.25)
         return over + wrap + 0.03 * t
-    m = curtain(2.6, 3.4, 4.4, z, 42, 1002, ropes=3, wmin=0.06, wmax=0.12, rise_max=0.25, top_r=0.035)
+    m = curtain(2.6, 3.4, 4.4, z, 36, 1002, ropes=3, wmin=0.06, wmax=0.12, rise_max=0.25, top_r=0.035)
     return m, {"bottom": [0, -4.4, 0]}
 
 
@@ -1847,7 +1961,24 @@ def model_name(part):
     return "seeker_" + part
 
 
+# The parts built four times over, each from its own seed: the game picks one of each per mech, so no two Seekers
+# look quite alike. All four share the first's pivot and points: each is given the same bounds (a speck of a triangle
+# at two opposite corners of the box round all four), which is what the loader centres a model by.
+VARIANTS = 4
+VARIANT_PARTS = ("pelvis", "torso", "thigh", "shin", "foot", "upper_arm_r", "upper_arm_l", "forearm_r", "forearm_l")
+MECH = {"pelvis": 1, "torso": 1, "thigh": 2, "shin": 2, "foot": 2, "upper_arm_r": 1, "upper_arm_l": 1, "forearm_r": 1,
+        "forearm_l": 1, "claw": 3, "vines_front": 1, "vines_back": 1}
+
+
+def anchor(mesh, lo, hi):
+    e = 0.002
+    for c, sg in ((np.asarray(lo, dtype=np.float64), 1.0), (np.asarray(hi, dtype=np.float64), -1.0)):
+        pos = np.array([c, c + sg * np.array([e, 0, 0]), c + sg * np.array([0, e, 0])])
+        mesh.add("root", pos, np.tile([0.0, 0.0, sg], (3, 1)), pos[:, :2], [[0, 1, 2]], [], "band", tg())
+
+
 def main():
+    global VAR
     only = set(sys.argv[2:])
     manifest_path = os.path.join(ROOT, "Assets", "models", "seeker_parts.json")
     parts = {}
@@ -1858,33 +1989,51 @@ def main():
     for name, maker, size, ground, seed in PARTS:
         if only and name not in only:
             continue
-        mesh, points = maker()
         if os.environ.get("SEEKER_DRAFT"):
             size = max(size // 4, 512)
-        pivot, tris = ba.write(model_name(name), mesh, size, ground, seed)
-        total += tris
-        counts[name] = tris
+        nv = VARIANTS if name in VARIANT_PARTS else 1
+        built = []
+        for v in range(nv):
+            VAR = v
+            built.append(maker())
+        VAR = 0
+        if nv > 1:
+            P = np.concatenate([ch.pos for mesh, _ in built for ch in mesh.charts])
+            for mesh, points in built:
+                anchor(mesh, P.min(0), P.max(0))
+                assert json.dumps(points) == json.dumps(built[0][1]), name
+        pivots, names = [], []
+        for v, (mesh, points) in enumerate(built):
+            model = model_name(name) + ("_v%d" % v if v else "")
+            pivot, tris = ba.write(model, mesh, size, ground, seed + 1000 * v)
+            pivots.append(pivot)
+            names.append(model)
+            counts[(name, v)] = tris
+            total += tris
+        assert all(np.allclose(q, pivots[0], atol=1e-5) for q in pivots), (name, pivots)
         pts = {}
-        for k, v in points.items():
+        for k, v in built[0][1].items():
             pts[k] = [round(float(x), 4) + 0.0 for x in v]
-        parts[name] = {"model": model_name(name), "pivot": bm.r3(pivot, 5), "points": pts}
+        parts[name] = {"model": names[0], "pivot": bm.r3(pivots[0], 5), "points": pts}
+        if nv > 1:
+            parts[name]["variants"] = names[1:]
     ordered = {name: parts[name] for name, *_ in PARTS if name in parts}
     lines = []
     for k, (name, entry) in enumerate(ordered.items()):
         pts = ", ".join('"%s": %s' % (pn, json.dumps(pv)) for pn, pv in entry["points"].items())
-        lines.append('    "%s": {"model": "%s", "pivot": %s,\n%s"points": {%s}}%s' % (
-            name, entry["model"], json.dumps(entry["pivot"]), " " * (10 + len(name)), pts, "," if k < len(ordered) - 1 else ""))
+        var = (",\n%s\"variants\": %s" % (" " * (10 + len(name)), json.dumps(entry["variants"]))) if "variants" in entry else ""
+        lines.append('    "%s": {"model": "%s", "pivot": %s,\n%s"points": {%s}%s}%s' % (
+            name, entry["model"], json.dumps(entry["pivot"]), " " * (10 + len(name)), pts, var,
+            "," if k < len(ordered) - 1 else ""))
     os.makedirs(os.path.dirname(manifest_path), exist_ok=True)
     with open(manifest_path, "w") as f:
         f.write('{\n  "parts": {\n' + "\n".join(lines) + "\n  }\n}\n")
     json.load(open(manifest_path))
-    print("%d triangles in all (each part once)" % total)
-    if all(k in counts for k in ("pelvis", "torso", "thigh", "shin", "foot", "upper_arm_r", "upper_arm_l", "forearm_r",
-                                 "forearm_l", "claw", "vines_front", "vines_back")):
-        mech = (counts["pelvis"] + counts["torso"] + 2 * (counts["thigh"] + counts["shin"] + counts["foot"]) +
-                counts["upper_arm_r"] + counts["upper_arm_l"] + counts["forearm_r"] + counts["forearm_l"] + 3 * counts["claw"] +
-                counts["vines_front"] + counts["vines_back"])
-        print("%d triangles in the whole mech as drawn (legs twice, the claw three times)" % mech)
+    print("%d triangles in all (every model once)" % total)
+    if all((k, 0) in counts for k in MECH):
+        for v in range(VARIANTS):
+            mech = sum(n * counts.get((k, v), counts[(k, 0)]) for k, n in MECH.items())
+            print("variant %d: %d triangles in the whole mech as drawn (legs twice, the claw three times)" % (v, mech))
 
 
 if __name__ == "__main__":

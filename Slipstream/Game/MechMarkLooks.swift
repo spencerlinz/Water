@@ -86,7 +86,8 @@ extension Presenter {
     /// place). `side` is 0 for the right of a pair, 1 for the left.
     func addPiece(_ look: MechLook, _ m: Mech, _ name: String, _ frame: float4x4, side: Int = 0, _ put: (Model, float4x4) -> Void) {
         var bare = true
-        if let list = look.hung[name] {
+        // (A growth of a part, "thigh~2", hangs what the part does.)
+        if let list = look.hung[name.split(separator: "~").first.map(String.init) ?? name] {
             for fit in list where fit.on(m, side: side) {
                 put(fit.part.model, fit.part.matrix(frame))
                 if fit.replaces { bare = false }

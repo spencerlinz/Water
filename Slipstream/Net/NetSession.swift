@@ -1920,6 +1920,31 @@ extension Game {
                 presentSmoke(id: id, owner: thrown?.owner ?? -1, at: pos, spin: thrown?.spin ?? 0)
                 break
             }
+            // THE SEEKER's: a boulder landing (the one in the air here stops being drawn), breaking up, or dust.
+            if id == Game.rockLandID || id == Game.rockLandBrickID {
+                presentRockLanding(at: pos, brick: id == Game.rockLandBrickID)
+                if let k = projectiles.indices.filter({ projectiles[$0].kind.isBoulder })
+                    .min(by: { length(projectiles[$0].pos - pos) < length(projectiles[$1].pos - pos) }), length(projectiles[k].pos - pos) < 20 {
+                    projectiles.remove(at: k)
+                }
+                break
+            }
+            if id == Game.rockBreakID {
+                rockBurst(at: pos, dir: float3(0, 1, 0), brick: false, big: false)
+                break
+            }
+            if id == Game.lumpID || id == Game.lumpBrickID {
+                addLump(at: pos, brick: id == Game.lumpBrickID)
+                break
+            }
+            if id == Game.lumpTakenID {
+                lumpTaken(at: pos)
+                break
+            }
+            if id == Game.rockDustID {
+                rockBurst(at: pos, dir: float3(0, 1, 0), brick: Game.brickAt(pos), big: false)
+                break
+            }
             // PHASM's cluster splitting: a pop, its bomblets told of as they're thrown.
             if kind == .cluster {
                 presentClusterPop(at: pos)

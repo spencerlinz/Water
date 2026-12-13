@@ -594,6 +594,200 @@ enum NetMechTest {
             }
         }
 
+        // THE SEEKER for the joiner (`MechSeeker.swift`): Fire tears up a lump (in its claw on both), Fire again throws
+        // it (it flies on the joiner's Mac where the host has it, and is gone from both where it lands); walking, it
+        // leaves its vines on both; its grasp holds an enemy on the host, and the joiner's Mac knows who it holds. Then
+        // the joiner on foot, held in the host's SEEKER's vines: rooted on their own Mac too, and mashing Jump tears
+        // them free on the host.
+        do {
+            me.alive = true
+            var found: Mech?
+            var lane: Float = 0
+            for st in hr.stations where found == nil {
+                me.pos = ground(st.pos + float3(sin(st.yaw), 0, cos(st.yaw)) * 1.5)
+                me.vel = .zero
+                guard me.mechID == nil, let m = hostGame.callMech(for: me, kind: .seeker) else { continue }
+                m.features.insert(.grasp)
+                if let yaw = (0..<24).map({ Float($0) * .pi / 12 }).first(where: { room(m.pos, viewForward(yaw: $0, pitch: 0), 70) }) {
+                    lane = yaw
+                    found = m
+                } else {
+                    hostGame.mechs.removeAll { $0 === m }
+                }
+            }
+            if let sk = found {
+                sk.dropT = 0
+                sk.yaw = lane
+                sk.legYaw = lane
+                hostGame.boardMech(me, sk)
+                sk.embarkT = 1
+                sk.useHeld = false
+                let plain = UserCmd(yaw: lane, pitch: -0.1)
+                cmd = plain
+                _ = wait(3) {
+                    step()
+                    return clientGame.mech(piloting: you).map { $0.isSeeker && clientGame.predictsMech($0) } ?? false
+                }
+                if let mine = clientGame.mech(piloting: you), mine.isSeeker {
+                    play(0.5, plain)
+                    var fire = plain
+                    fire.fire = true
+                    play(dt, fire)
+                    play(Mech.tearTime + 0.3, plain)
+                    let idle = sk.seeker.rock == 0 && mine.seeker.rock == 0
+                    // Debris left lying in front of it (as a punch leaves it): there on the joiner's Mac too.
+                    hostGame.dropLump(at: sk.pos + viewForward(yaw: lane, pitch: 0) * 9, brick: true)
+                    let seenThere = wait(2) {
+                        step()
+                        return clientGame.lumpsInReach(mine) == 1
+                    }
+                    check("with no debris in reach the joiner's Fire does nothing; debris left lying shows on their Mac, in reach",
+                          idle && seenThere, "")
+                    play(0.3, plain)
+                    play(dt, fire)
+                    let torn = wait(4) {
+                        cmd = plain
+                        step()
+                        return sk.seeker.rock == 2 && mine.seeker.rock == 2
+                    }
+                    play(0.3, plain)
+                    check("then their Fire picks it up: in the SEEKER's claw on the host and on their own Mac, gone from the ground on both",
+                          torn && hostGame.collapse.lumps.isEmpty && clientGame.collapse.lumps.isEmpty,
+                          "host \(sk.seeker.rock), joiner \(mine.seeker.rock); lying \(hostGame.collapse.lumps.count) and \(clientGame.collapse.lumps.count)")
+                    play(0.4, plain)
+                    // At the ground 50 m or so ahead.
+                    var aimFar = UserCmd(yaw: lane, pitch: -0.22)
+                    cmd = aimFar
+                    play(0.3)
+                    aimFar.fire = true
+                    play(dt, aimFar)
+                    aimFar.fire = false
+                    var flying = false, apart: Float = 99
+                    _ = wait(4) {
+                        cmd = aimFar
+                        step()
+                        if let h = hostGame.projectiles.first(where: { $0.kind.isBoulder }), let j = clientGame.projectiles.first(where: { $0.kind.isBoulder }) {
+                            flying = true
+                            apart = Swift.min(apart, length(h.pos - j.pos))
+                        }
+                        return flying && !hostGame.projectiles.contains { $0.kind.isBoulder }
+                    }
+                    play(0.5, plain)
+                    check("Fire again throws it: it flies on the joiner's Mac where the host has it, and lands gone from both",
+                          flying && apart < 6 && sk.seeker.rock == 0 && mine.seeker.rock == 0 && !clientGame.projectiles.contains { $0.kind.isBoulder },
+                          String(format: "%.1f m apart at closest; in the claw %d and %d; %d still flying there", apart, Int(sk.seeker.rock), Int(mine.seeker.rock),
+                                 clientGame.projectiles.filter { $0.kind.isBoulder }.count))
+                    var walk = plain
+                    walk.forward = 1
+                    sk.seeker.trail.removeAll()
+                    mine.seeker.trail.removeAll()
+                    play(4, walk)
+                    play(0.5, plain)
+                    let pairs = mine.seeker.trail.map { p in sk.seeker.trail.map { length($0.at - p.at) }.min() ?? 99 }
+                    check("walking, it leaves its vines behind it on both, in the same places",
+                          sk.seeker.trail.count >= 4 && mine.seeker.trail.count >= 4 && (pairs.max() ?? 99) < Mech.trailEvery + 0.5,
+                          String(format: "%d on the host, %d on the joiner's Mac, %.1f m apart at most", sk.seeker.trail.count, mine.seeker.trail.count, pairs.max() ?? -1))
+                    // An enemy bot in front of it, held.
+                    let bot = hostGame.soldiers.first { $0 !== me && !$0.isPlayer && !$0.npc && $0.squad != me.squad }
+                    if let bot {
+                        bot.alive = true
+                        bot.health = 100
+                        bot.kit = RoyaleKit()
+                        bot.brain = nil
+                        bot.pos = ground(sk.pos + viewForward(yaw: lane, pitch: 0) * 16)
+                        bot.vel = .zero
+                        play(0.5, plain)
+                        var grasp = plain
+                        grasp.grenade = true
+                        play(dt, grasp)
+                        let held = wait(3) {
+                            cmd = plain
+                            step()
+                            return clientGame.soldiers.first(where: { $0.id == bot.id })?.vinedBy == mine.id && mine.seeker.graspT > 0
+                        }
+                        check("its grasp holds an enemy on the host, and the joiner's Mac knows who it holds",
+                              held && bot.vinedBy == sk.id && sk.seeker.held.contains(bot.id), "")
+                        bot.pos = ground(sk.pos + float3(300, 0, 300))
+                    } else {
+                        check("an enemy bot to hold", false, "")
+                    }
+                    var out = plain
+                    out.use = true
+                    play(0.2, out)
+                    play(0.5, plain)
+                } else {
+                    check("the joiner is in their SEEKER, on their own Mac too", false, "")
+                }
+                hostGame.mechs.removeAll { $0 === sk }
+                play(0.3)
+            } else {
+                check("a SEEKER comes down at a station with room", false, "")
+            }
+
+            // The joiner on foot, in the host's SEEKER's vines.
+            if let pilot = hostGame.player, me.mechID == nil {
+                hostGame.playerAutopilot = false
+                pilot.alive = true
+                pilot.kit = RoyaleKit()
+                me.alive = true
+                me.health = 100
+                me.kit = RoyaleKit()
+                let at = hostGame.mechGround(me.pos + float3(0, 3, 0))
+                let toward = normalize(float3(1, 0, 0.3))
+                let spot = float3(me.pos.x, at, me.pos.z) - toward * 18
+                pilot.pos = spot
+                let hs = Mech(id: hostGame.mechSerial + 1, owner: pilot.id, squad: pilot.squad, at: spot, yaw: atan2(-toward.x, -toward.z), kind: .seeker)
+                hostGame.mechSerial += 1
+                hs.dropT = 0
+                hs.pos.y = hostGame.mechGround(spot + float3(0, 3, 0))
+                hs.features.insert(.grasp)
+                hostGame.mechs.append(hs)
+                hostGame.boardMech(pilot, hs)
+                hs.embarkT = 1
+                hs.useHeld = false
+                hostCmd = UserCmd(yaw: hs.yaw, pitch: 0)
+                cmd = UserCmd(yaw: 0, pitch: 0)
+                play(1)
+                var g = UserCmd(yaw: hs.yaw, pitch: 0)
+                g.grenade = true
+                hostCmd = g
+                play(dt)
+                hostCmd = UserCmd(yaw: hs.yaw, pitch: 0)
+                let caught = wait(3) {
+                    step()
+                    return you.vinedBy != nil
+                }
+                let from = you.pos
+                var run = UserCmd(yaw: 0, pitch: 0)
+                run.forward = 1
+                run.sprint = true
+                play(1, run)
+                let moved = length(float2(you.pos.x - from.x, you.pos.z - from.z))
+                check("held in the host's SEEKER's vines, the joiner is rooted where they stand, on their own Mac too",
+                      caught && me.vinedBy == hs.id && moved < 0.4, String(format: "moved %.2f m trying to run", moved))
+                var presses = 0
+                let freed = wait(8) {
+                    var c = UserCmd(yaw: 0, pitch: 0)
+                    c.jump = presses % 6 < 3
+                    cmd = c
+                    step()
+                    presses += 1
+                    return me.vinedBy == nil
+                }
+                play(0.5, UserCmd(yaw: 0, pitch: 0))
+                check("mashing Jump tears them free on the host, and their own Mac lets them go", freed && you.vinedBy == nil && hs.seeker.graspT > 0,
+                      String(format: "%d presses, %.1f s", presses / 6, Float(presses) * dt))
+                var out = UserCmd(yaw: hs.yaw, pitch: 0)
+                out.use = true
+                hostCmd = out
+                play(0.2)
+                hostCmd = nil
+                hostGame.mechs.removeAll { $0 === hs }
+                hostGame.playerAutopilot = true
+                play(0.3)
+            }
+        }
+
         // A bot's launcher in hand on the host is in its hand on the joiner's Mac too, and so is the rifle its brain puts
         // the launcher away for (`BotLaunchers.swift`). Any bot on its feet, where it stands: the host sends everyone.
         let bots = hostGame.soldiers.filter { !$0.npc && !$0.isPlayer && !$0.remoteControlled && $0.alive && !$0.kit.downed && $0.mechID == nil && !$0.kit.suit }

@@ -42,6 +42,9 @@ struct MechLook {
             return ["pelvis", "torso", "thigh", "shin", "foot", "upper_arm_r", "upper_arm_l", "forearm_r", "forearm_l", "spear", "tabard",
                     "cape"] + (0..<Mech.shards).map { String(format: "shard%02d", $0) }
         case .phasm: return ["pelvis", "torso", "head", "thigh", "shin", "foot", "upper_arm", "forearm", "forearm_gun", "pistol"]
+        case .seeker:
+            return ["pelvis", "torso", "thigh", "shin", "foot", "upper_arm_r", "upper_arm_l", "forearm_r", "forearm_l", "claw",
+                    "vines_front", "vines_back", "rock", "rock_b"]
         }
     }
 
@@ -163,6 +166,10 @@ extension Presenter {
         }
         if m.isCleric {
             addCleric(f, m, p, put: put, right: right, up: up)
+            return
+        }
+        if m.isSeeker {
+            addSeeker(f, m, p, put: put, right: right, up: up)
             return
         }
         if let look = mechLook, let gun = look.parts["arm_gun"] {

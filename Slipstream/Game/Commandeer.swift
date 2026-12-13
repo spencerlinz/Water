@@ -27,7 +27,7 @@ extension Mech {
         case .phasm, .sylvara: return (0.6, 0.06, 0.022)
         case .standard: return (0.45, 0.045, 0.042)
         case .anvil: return (0.35, 0.04, 0.048)
-        case .cleric: return (0.35, 0.038, 0.05)
+        case .cleric, .seeker: return (0.35, 0.038, 0.05)
         }
     }
     /// How hard that is, said to whoever is about to try.
@@ -35,7 +35,7 @@ extension Mech {
         switch kind {
         case .phasm, .sylvara: return "EASY"
         case .standard: return "EVEN"
-        case .anvil, .cleric: return "HARD"
+        case .anvil, .cleric, .seeker: return "HARD"
         }
     }
 }

@@ -43,6 +43,7 @@ extension Mech.Spec {
         case .anvil: return (0.64 * Mech.size, 0.64 * Mech.size, 0.545 * Mech.size)
         case .sylvara: return (0.52 * Mech.size, 0.34 * Mech.size, 0.13 * Mech.size)
         case .cleric: return (0.9 * Mech.size, 0.6 * Mech.size, 0.42 * Mech.size)
+        case .seeker: return (0.95 * Mech.size, 0.62 * Mech.size, 0.48 * Mech.size)
         case .phasm: return (0.34 * Mech.size, 0.1 * Mech.size, 0.07 * Mech.size)
         }
     }
@@ -58,6 +59,7 @@ extension Mech.Spec {
         case .anvil: return 0.05 * Mech.size
         case .sylvara: return 0.025 * Mech.size
         case .cleric: return 0.06 * Mech.size
+        case .seeker: return 0.07 * Mech.size
         case .phasm: return 0.02 * Mech.size
         }
     }

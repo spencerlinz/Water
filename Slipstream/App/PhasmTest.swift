@@ -299,6 +299,17 @@ enum PhasmTest {
         step(1.2, cmd { $0.crouch = true; $0.forward = 1 })
         let crept = distance(m.pos, creptFrom)
         let creptOn = m.phasm.attached && crept > 5 && m.phasm.cloak == 1 && m.cloaked && m.phasm.stillT >= m.cloakStill
+        // Down low, a bot aims into its body, not over its back where its hull would be standing.
+        do {
+            let low = game.pose(of: m)
+            let body = m.shapes(low)[0]
+            let aim = BotBrain.hullPoint(m, game)
+            let t = simd_clamp(dot(aim - body.a, body.b - body.a) / Swift.max(length_squared(body.b - body.a), 1e-4), 0, 1)
+            let off = length(aim - (body.a + (body.b - body.a) * t))
+            let standing = m.shownPos.y + m.spec.hipHeight + m.spec.waist + 0.6 * Mech.size
+            check("crouched, a bot aims into its body, well below where its hull is standing", off < body.r && aim.y < standing - 1,
+                  String(format: "%.2f m from the middle of its body (%.2f thick), %.1f m below", off, body.r, standing - aim.y))
+        }
         // Stopped, and up onto its feet.
         step(0.4, cmd { $0.crouch = true })
         step(0.5)
@@ -329,7 +340,7 @@ enum PhasmTest {
         for d in [Float(70), 55, 40, 30, 85] where !clearView {
             for x in [Float(0), 8, -8] where !clearView {
                 put(foe, fieldAt + fwd(fieldYaw) * d + side * x)
-                clearView = world.canSee(foe.eye, BotBrain.hullPoint(m))
+                clearView = world.canSee(foe.eye, BotBrain.hullPoint(m, game))
             }
         }
         let toMech = m.pos + float3(0, m.spec.hipHeight + m.spec.waist, 0) - foe.eye

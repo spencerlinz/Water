@@ -1,0 +1,131 @@
+import Foundation
+import simd
+
+extension Presenter {
+    /// THE SEEKER (`MechSeeker.swift`): its parts as posed, its claws opening and closing round a boulder, its red eyes; the
+    /// trail of black vines behind it, and the vines holding whoever its grasp has.
+    func addSeeker(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, put: (Model, float4x4) -> Void, right: float3, up: float3) {
+        let k = Mech.size
+        if let look = seekerLook {
+            addPiece(look, m, "pelvis", p.pelvis, put)
+            addPiece(look, m, "torso", p.torso, put)
+            for i in 0..<2 {
+                addPiece(look, m, "thigh", p.thigh[i], side: i, put)
+                addPiece(look, m, "shin", p.shin[i], side: i, put)
+                addPiece(look, m, "foot", p.foot[i], side: i, put)
+            }
+            addPiece(look, m, "upper_arm_r", p.armR, put)
+            addPiece(look, m, "upper_arm_l", p.armL, side: 1, put)
+            addPiece(look, m, "forearm_r", p.fore[0], put)
+            addPiece(look, m, "forearm_l", p.fore[1], side: 1, put)
+            for c in 0..<3 { addPiece(look, m, "claw", p.claws[c], put) }
+            addPiece(look, m, "vines_front", p.tabard, put)
+            addPiece(look, m, "vines_back", p.cape, put)
+            if m.seeker.rock != 0 { addPiece(look, m, m.seeker.rock == 2 ? "rock_b" : "rock", p.spear, put) }
+        } else {
+            // The parts not made yet: blocks the size of them.
+            func block(_ frame: float4x4, _ centre: float3, _ size: float3) {
+                put(unitCube, frame * float4x4(translation: centre * k) * float4x4(scale: size * k) * float4x4(translation: float3(0, 0, -0.5)))
+            }
+            block(p.pelvis, float3(0, 0.1, 0.3), float3(1.5, 0.7, 0.7))
+            block(p.torso, float3(0, 1.1, 0.5), float3(2.6, 2.0, 1.2))
+            block(p.torso, float3(0, 2.2, -0.2), float3(0.9, 0.9, 0.9))
+            for i in 0..<2 {
+                block(p.thigh[i], float3(0, -0.78, 0.3), float3(0.7, 1.55, 0.6))
+                block(p.shin[i], float3(0, -0.8, 0.3), float3(0.6, 1.6, 0.6))
+                block(p.foot[i], float3(0, -0.2, -0.3), float3(0.7, 0.35, 1.3))
+                block(i == 0 ? p.armR : p.armL, float3(0, -0.75, 0.3), float3(0.6, 1.5, 0.6))
+                block(p.fore[i], float3(0, -0.8, 0.25), float3(0.5, 1.5, 0.5))
+            }
+            for c in 0..<3 { block(p.claws[c], float3(0, -0.55, 0.1), float3(0.15, 1.1, 0.2)) }
+            block(p.tabard, float3(0, -1.2, 0.05), float3(1.8, 2.4, 0.1))
+            block(p.cape, float3(0, -2.2, 0.05), float3(3.0, 4.4, 0.1))
+            if m.seeker.rock != 0 { block(p.spear, float3(0, 0, 0.6), float3(1.2, 1.0, 1.2)) }
+        }
+        // Its eyes: two red lights through the vines.
+        if !m.wrecked {
+            let glow = 0.85 + 0.15 * sin(f.time * 2.3 + Float(m.id))
+            for side: Float in [-1, 1] {
+                let eye = p.torso.transformPoint((Mech.Spec.seeker.cockpit / k + float3(0.24 * side, 0, 0.06)) * k)
+                addFlash(to: &f.particles, at: eye, size: 0.9, right: right, up: up, color: float4(6, 0.35, 0.2, 0) * glow)
+            }
+            f.lights.append(DynamicLight(position: p.torso.transformPoint(Mech.Spec.seeker.cockpit + float3(0, 0, -1.2)), radius: 9,
+                                         color: float3(5, 0.3, 0.2) * glow))
+        }
+        addSeekerTrail(f, m, put: put)
+        addSeekerGrasp(f, m, p, put: put, right: right, up: up)
+        // The debris lying about to pick up: drawn once, with the first SEEKER.
+        if m === game.mechs.first(where: { $0.isSeeker }) { addSeekerLumps(f, m, put: put) }
+    }
+
+    /// The pieces of debris lying about that a SEEKER can pick up (`Game.dropLump`), half sunk where they fell.
+    func addSeekerLumps(_ f: RenderFrame, _ m: Mech, put: (Model, float4x4) -> Void) {
+        let k = Mech.size
+        for l in game.collapse.lumps where length(l.at - f.eye) < 300 && game.time - l.born < Mech.lumpLife {
+            let frame = float4x4(translation: l.at + float3(0, 0.3 * k, 0)) * float4x4(rotationY: l.turn) * float4x4(rotationX: 0.3)
+            if let look = seekerLook {
+                addPiece(look, m, l.brick ? "rock_b" : "rock", frame, put)
+            } else {
+                put(unitCube, frame * float4x4(scale: float3(1.2, 0.8, 1.2) * k) * float4x4(translation: float3(0, 0, -0.5)))
+            }
+        }
+    }
+
+    /// Its trail: patches of black vines on the ground where it walked, sinking away as they die.
+    func addSeekerTrail(_ f: RenderFrame, _ m: Mech, put: (Model, float4x4) -> Void) {
+        guard let part = seekerLook?.parts["trail"], !m.seeker.trail.isEmpty else { return }
+        let eye = f.eye
+        for patch in m.seeker.trail where length(patch.at - eye) < 260 {
+            let age = game.time - patch.born
+            // Growing out as it is laid, withering away at the end.
+            let grow = saturate(age / 0.8), wither = saturate((Mech.trailLife - age) / 2.5)
+            let s = patch.size * (0.4 + 0.6 * grow) * (0.5 + 0.5 * wither)
+            let frame = float4x4(translation: patch.at + float3(0, 0.03 - 0.12 * (1 - wither), 0)) * float4x4(rotationY: patch.turn)
+                * float4x4(scale: float3(s, 1, s))
+            put(part.model, part.matrix(frame))
+        }
+    }
+
+    /// Whoever its grasp holds: a vine from the ground at its feet out to each, wound round them.
+    func addSeekerGrasp(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, put: (Model, float4x4) -> Void, right: float3, up: float3) {
+        guard m.seeker.graspT > 0 else { return }
+        let look = seekerLook
+        let k = Mech.size
+        // Out of the ground just in front of its feet.
+        let fwd = float3(-sin(m.yaw), 0, -cos(m.yaw))
+        var root = m.shownPos + fwd * (0.8 * k)
+        root.y = game.world.groundHeight(at: root, radius: 0.5)
+        let rise = saturate(m.seeker.graspUp > 0 ? m.seeker.graspUp / Mech.graspGrow : 1)
+        func vine(to target: float3, thick: Float) {
+            let d = target - root
+            let len = length(d)
+            guard len > 0.5 else { return }
+            let reach = len * rise
+            let y = d / len
+            let side = normalize(cross(y, abs(y.y) > 0.95 ? float3(1, 0, 0) : float3(0, 1, 0)))
+            let z = cross(side, y)
+            let frame = float4x4(columns: (float4(side * thick, 0), float4(y * (reach / (10 * k)), 0), float4(z * thick, 0), float4(root, 1)))
+            if let part = look?.parts["tendril"] {
+                put(part.model, frame * float4x4(scale: float3(repeating: k)) * float4x4(translation: -part.pivot))
+            } else {
+                put(unitCube, frame * float4x4(translation: float3(0, 5 * k, 0)) * float4x4(scale: float3(0.4, 10 * k, 0.4)) * float4x4(translation: float3(0, 0, -0.5)))
+            }
+        }
+        for id in m.seeker.held {
+            guard let v = game.soldier(id), v.alive else { continue }
+            vine(to: v.pos + float3(0, 0.9, 0), thick: 1)
+            guard rise >= 1 else { continue }
+            if let part = look?.parts["coil"] {
+                let wobble = float4x4(rotationY: f.time * 0.6 + Float(id))
+                put(part.model, float4x4(translation: v.pos) * wobble * float4x4(scale: float3(repeating: k)) * float4x4(translation: -part.pivot))
+            }
+        }
+        for id in m.seeker.heldMechs {
+            guard let o = game.mech(id) else { continue }
+            for i in 0..<2 {
+                let shin = game.drawnPose(of: o).shin[i]
+                vine(to: shin.transformPoint(float3(0, -0.5 * k, 0)), thick: 2.4)
+            }
+        }
+    }
+}

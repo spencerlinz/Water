@@ -31,6 +31,7 @@ extension Game {
         case Projectile.Kind.rocket.rawValue: return 2.0
         case Projectile.Kind.grenade.rawValue: return 1.6
         case Projectile.Kind.plasma.rawValue: return Mech.plasmaCarReach
+        case Projectile.Kind.boulder.rawValue, Projectile.Kind.boulderBrick.rawValue: return 3.5
         default: return 1.3
         }
     }

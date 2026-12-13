@@ -61,6 +61,9 @@ extension Mech {
         case .cleric: return [.armor, .cannon, .sword]
         // PHASM comes with its pistol, its blink and all its armour: its cloak and its cluster grenades are bought after.
         case .phasm: return [.armor, .cannon, .boost]
+        // THE SEEKER comes with its claw (`cannon`: its boulders), its fist (`sword`) and all its armour: its grasp is
+        // bought after.
+        case .seeker: return [.armor, .cannon, .sword]
         }
     }
 
@@ -167,6 +170,26 @@ extension Mech {
                       (3500, "A quarter more armor."),
                       (5500, "Half as much again, and it seals itself once it has gone \(Int(Mech.sealAfter)) s unhit."),
                       tide: "80% more armor, sealing faster."),
+            ]
+        case .seeker:
+            let grasp = shop(.grasp)
+            return [
+                track(.grasp, grasp.name, grasp.step,
+                      (7000, "Holds 10 s, out to 37 m; grows back in 35 s."),
+                      (10000, "Holds 12 s, out to 41 m; grows back in 30 s."),
+                      tide: "Holds 14 s, out to 45 m; grows back in 25 s."),
+                track(.cannon, "SEEKER CLAW", (0, "Picks up the debris its fists make and pitches it: 2,200 where it lands."),
+                      (4500, "Boulders 30% harder."),
+                      (6500, "Boulders 65% harder."),
+                      tide: "Double the damage."),
+                track(.sword, "SEEKER FIST", (0, "A punch that breaks buildings in; a shove that brings small ones down whole."),
+                      (4000, "Fist and shove 30% harder."),
+                      (6000, "Fist and shove 65% harder."),
+                      tide: "Double the damage."),
+                track(.armor, "SEEKER ARMOR", (0, "20,000, and its vines grow back over the damage."),
+                      (6000, "25,000 in all."),
+                      (9000, "30,000 in all, and its metal seals itself too once it has gone \(Int(Mech.sealAfter)) s unhit."),
+                      tide: "36,000 in all, sealing faster."),
             ]
         }
     }

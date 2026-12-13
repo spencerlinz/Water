@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 85
+    static let version: UInt8 = 86
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -1712,6 +1712,8 @@ struct MechNet: Equatable {
     var cleric: ClericNet?
     /// PHASM's own (`PhasmNet.swift`): sent for that kind only.
     var phasm: PhasmState?
+    /// THE SEEKER's own (`MechSeeker.swift`): sent for that kind only.
+    var seeker: SeekerNet?
 
     /// How many bytes it takes up.
     var encodedSize: Int {
@@ -1739,6 +1741,7 @@ struct MechNet: Equatable {
         if shot { w.u8(ultra); w.u8(ultraCool) }
         if kind == Mech.Kind.cleric.rawValue { (cleric ?? ClericNet()).encode(&w) }
         if kind == Mech.Kind.phasm.rawValue { (phasm ?? PhasmState()).encode(&w) }
+        if kind == Mech.Kind.seeker.rawValue { (seeker ?? SeekerNet()).encode(&w) }
     }
 
     init() {}
@@ -1761,6 +1764,7 @@ struct MechNet: Equatable {
         if more & 8 != 0 { ultra = r.u8(); ultraCool = r.u8() }
         if kind == Mech.Kind.phasm.rawValue { phasm = PhasmState(&r) }
         if kind == Mech.Kind.cleric.rawValue { cleric = ClericNet(&r) }
+        if kind == Mech.Kind.seeker.rawValue { seeker = SeekerNet(&r) }
     }
 }
 

@@ -69,7 +69,7 @@ extension BotBrain {
 
         // Where to aim: the middle of the hull for a rocket (the lock does the rest); for a grenade, the pitch that lobs
         // it there, ahead of where the mech is going by as long as it flies.
-        let hull = BotBrain.hullPoint(m)
+        let hull = BotBrain.hullPoint(m, g)
         var wantYaw: Float
         var wantPitch: Float
         var inReach = true
@@ -175,7 +175,7 @@ extension BotBrain {
             underbarrelLob = 0
             return false
         }
-        var aimAt = m.map(BotBrain.hullPoint).map { $0 - float3(0, 0.3 * Mech.size, 0) } ?? t.pos + float3(0, 0.3, 0)
+        var aimAt = m.map { mm in BotBrain.hullPoint(mm, g) - float3(0, mm.isPhasm && (mm.phasm.low > 0.05 || mm.phasm.attached) ? 0 : 0.3 * Mech.size, 0) } ?? t.pos + float3(0, 0.3, 0)
         let base = aimAt
         let flat = length(float2(aimAt.x - me.pos.x, aimAt.z - me.pos.z))
         let closest: Float = m.map(BotBrain.launcherClosest) ?? 14

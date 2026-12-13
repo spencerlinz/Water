@@ -177,6 +177,7 @@ final class Presenter {
     /// shows it as another squad sees it.
     var bubbleSide: Int?
     lazy var phasmLook = MechLook.load(renderer.models, kind: .phasm)
+    lazy var seekerLook = MechLook.load(renderer.models, kind: .seeker)
     /// The anti-mech suit's parts (`PresenterSuit.swift`), whatever of them has been made.
     lazy var suitLook = SuitLook.load(renderer.models, rig: rig, weaponModels: weaponModels)
     /// The knife's model and the fist that holds it (`PresenterKnife.swift`), worked out once.

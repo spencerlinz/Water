@@ -134,6 +134,7 @@ extension HUD {
             .sylvara: "Flies. Charged sniper",
             .cleric: "20,000 armor. Spear, shield",
             .phasm: "Fastest. Cloak, pistol, climbs",
+            .seeker: "20,000. Punches, throws buildings, vines",
         ]
         for (i, kind) in Killstreak.kinds.enumerated() {
             let on = kind == picked

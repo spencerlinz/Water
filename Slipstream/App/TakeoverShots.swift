@@ -20,6 +20,8 @@ enum TakeoverShots {
         let hud = HUD(game: game)
         hud.inputName = { InputCode.label(ControlSettings().keyboardCode($0)) }
         let frame = RenderFrame()
+        // What the player sees while their own mech is SYLVARA's (`HijackFeed`), on the shots' clock.
+        let feed = HijackFeed(device: device)
         guard let r = game.royale, let me = game.player, let ws = renderer.worldStream else { return }
         let world = map.world
         for s in game.soldiers where s.kit.aboard { game.leaveShip(s, r) }
@@ -33,6 +35,13 @@ enum TakeoverShots {
         func render() {
             presenter.directedCamera = camera.map { DirectedCamera(eye: $0.eye, target: $0.at, fov: $0.fov) }
             presenter.buildFrame(frame, dt: dt)
+            if hud.hijacked {
+                feed.step(dt: dt)
+                hud.feed = feed.texture
+            } else {
+                feed.stop()
+                hud.feed = nil
+            }
             renderer.ui.begin(size: float2(Float(W), Float(H)))
             if camera == nil { hud.draw(renderer.ui, dt: dt, cameraYaw: frame.yaw) }
             if let cb = renderer.render(frame: frame, width: W, height: H) {
@@ -243,9 +252,32 @@ enum TakeoverShots {
         let theirs = mech(.sylvara, of: foe, at: field.at + ahead * 50, yaw: field.yaw + .pi)
         let mine = mech(.standard, of: me, at: field.at, yaw: field.yaw)
         play(0.4, UserCmd(yaw: field.yaw, pitch: 0))
+        let mate = game.soldiers.first { !$0.npc && $0.squad == me.squad && $0 !== me }
+        if let mate { put(mate, field.at + right * 14 + ahead * 6) }
+        hud.chatShown = true
+        game.addChat(name: mate?.name ?? "Mate", team: me.team, text: "said before: this one shows")
+        play(0.4, UserCmd(yaw: field.yaw, pitch: 0))
+        snap("my_mech_before")
         game.beginMindControl(foe, theirs, mine)
         play(0.8, UserCmd(yaw: field.yaw, pitch: 0))
         snap("my_mech_taken")
+        // Their squad talks meanwhile: none of it reaches them.
+        game.addChat(name: mate?.name ?? "Mate", team: me.team, text: "said while hijacked: never shown")
+        if let mate { game.addPing(Ping(id: 9100, owner: mate.id, kind: .enemy, pos: field.at + ahead * 30, target: -1, label: "", life: PingKind.enemy.life)) }
+        play(2.5, UserCmd(yaw: field.yaw, pitch: 0))
+        snap("my_mech_taken_feed_later")
+        play(4.5, UserCmd(yaw: field.yaw + 0.8, pitch: 0))
+        snap("my_mech_taken_next_clip")
+        // SYLVARA's pilot, in it: what it sees.
+        let wasFor = game.player
+        game.player = foe
+        play(0.1, UserCmd(yaw: field.yaw, pitch: 0))
+        snap("sylvara_pilot_sees_from_it")
+        game.player = wasFor
+        game.endMindControl(theirs)
+        play(0.5, UserCmd(yaw: field.yaw, pitch: 0))
+        snap("my_mech_back")
+        hud.chatShown = false
 
         // MARK: commandeering
 

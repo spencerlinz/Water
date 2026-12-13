@@ -13,9 +13,12 @@ extension HUD {
         guard let r = game.royale, let p = game.player else { return }
         let W = ui.size.x, H = ui.size.y
         watchMechHits(p, dt: dt)
+        // Their mech SYLVARA's, their headset shows her feed, not the world: nothing is drawn onto the world over it.
+        let hijacked = self.hijacked
+        if hijacked { drawHijackedFeed(ui) }
 
-        drawCommsUnder(ui, dt: dt)
-        drawMechBars(ui, dt: dt)
+        drawCommsUnder(ui, dt: dt, hijacked: hijacked)
+        if !hijacked { drawMechBars(ui, dt: dt) }
         // Through SYLVARA's scope, the scope is the crosshair (`drawSylvaraScope`).
         let sylvaraScope = p.scoped && game.mech(piloting: p)?.isSylvara == true
         if p.alive, sylvaraScope, let m = game.mech(piloting: p) {
@@ -108,7 +111,7 @@ extension HUD {
         }
 
         noteDeaths(r, p)
-        if p.alive && !p.kit.aboard { drawMechParking(ui, r, p) }
+        if p.alive && !p.kit.aboard && !hijacked { drawMechParking(ui, r, p) }
         drawRoyaleMinimap(ui, r, p)
         drawKillFeedBelowMap(ui)
         if p.alive && !p.kit.aboard {
@@ -119,9 +122,11 @@ extension HUD {
                 drawMech(ui, m)
                 drawMechHits(ui, m, centre: float2(W * 0.5, H * 0.5), radius: 210, cameraYaw: cameraYaw)
                 drawMechAlerts(ui, m, y: H * 0.2)
-                drawStuckPrompt(ui, m, y: H * 0.6)
-                drawMindControl(ui, m)
-                drawContest(ui, m)
+                if !hijacked {
+                    drawStuckPrompt(ui, m, y: H * 0.6)
+                    drawMindControl(ui, m)
+                    drawContest(ui, m)
+                }
             } else {
                 // On a hull in the suit, or on foot by a mech to fight for (`Commandeer.swift`).
                 let fight = game.canCommandeer(p) ?? game.hatchToFight(p)
@@ -131,8 +136,10 @@ extension HUD {
             }
         }
         if p.alive && !p.kit.aboard {
-            drawSylvaraWarning(ui, p)
-            drawAimedMate(ui, p)
+            if !hijacked {
+                drawSylvaraWarning(ui, p)
+                drawAimedMate(ui, p)
+            }
             drawMoney(ui, p)
             if game.royaleCanBuy(p) && !showBuy && !inventoryOpen {
                 // Use opens it (Reload's input).
@@ -154,7 +161,7 @@ extension HUD {
                 ui.text(text, cx, y + (ok ? 6 : 8), size: ok ? 18 : 15, color: float4(1, 1, 1, ok ? 1 : 0.6), align: .center)
             }
         }
-        drawCommsOver(ui, dt: dt, cameraYaw: cameraYaw)
+        drawCommsOver(ui, dt: dt, cameraYaw: cameraYaw, hijacked: hijacked)
         if p.alive {
             drawExplosiveWheel(ui, p)
             drawHealWheel(ui, p)

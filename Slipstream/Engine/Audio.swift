@@ -1085,6 +1085,35 @@ final class AudioSystem {
         }
     }
 
+    // MARK: SYLVARA's feed
+
+    /// The sound of the clip SYLVARA's feed is showing (`HijackFeed`), in both ears, where the squad's voices would be.
+    private var feedNode: AVAudioPlayerNode?
+    private var feedFormat: AVAudioFormat?
+    static let feedVolume: Float = 0.5
+
+    /// A clip's sound from its start, for as long as its picture runs (`seconds`): nil stops it.
+    func playFeed(_ url: URL?, seconds: Double) {
+        guard running else { return }
+        feedNode?.stop()
+        guard let url, let file = try? AVAudioFile(forReading: url) else { return }
+        let format = file.processingFormat
+        if feedNode == nil || feedFormat != format {
+            if let old = feedNode { engine.detach(old) }
+            let n = AVAudioPlayerNode()
+            engine.attach(n)
+            engine.connect(n, to: engine.mainMixerNode, format: format)
+            n.volume = AudioSystem.feedVolume
+            feedNode = n
+            feedFormat = format
+        }
+        guard let n = feedNode else { return }
+        // Some clips' sound runs on, silent, past their picture's end.
+        let frames = Swift.min(file.length, AVAudioFramePosition(Swift.max(seconds, 0.1) * format.sampleRate))
+        n.scheduleSegment(file, startingFrame: 0, frameCount: AVAudioFrameCount(frames), at: nil)
+        n.play()
+    }
+
     // MARK: the lobby
 
     /// The music in the menus and the lobby (`Assets/audio/lobby_music.*`), turned well down under everything else. It

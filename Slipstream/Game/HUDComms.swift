@@ -120,9 +120,10 @@ extension HUD {
     // MARK: drawing
 
     /// Under the rest of the HUD: name tags, then ping markers.
-    func drawCommsUnder(_ ui: UIBatch, dt: Float) {
+    /// `hijacked`: SYLVARA's feed is on the screen instead of the world (`drawHijackedFeed`): nothing is put on it.
+    func drawCommsUnder(_ ui: UIBatch, dt: Float, hijacked: Bool = false) {
         comms.clock += dt
-        guard let p = game.player, let v = commsView(ui) else { return }
+        guard !hijacked, let p = game.player, let v = commsView(ui) else { return }
         drawNameTags(ui, v, viewer: p)
         let seen = game.pings(seenBy: p)
         for ping in seen where ping.kind.hasMarker {
@@ -133,10 +134,12 @@ extension HUD {
 
     /// Over the rest of the HUD: the compass, the callouts, and the ping wheel when it is up. Without the camera the
     /// compass goes by the yaw it is given, from the player.
-    func drawCommsOver(_ ui: UIBatch, dt: Float, cameraYaw: Float) {
+    /// Hijacked (`drawHijackedFeed`), the compass stays, as the rest of the HUD does, but no callout reaches them.
+    func drawCommsOver(_ ui: UIBatch, dt: Float, cameraYaw: Float, hijacked: Bool = false) {
         guard let p = game.player else { return }
         let v = commsView(ui) ?? CommsView(eye: p.viewEye, yaw: cameraYaw, pitch: 0, roll: 0, fovY: 74 * .pi / 180, size: ui.size)
         drawCompass(ui, v, viewer: p, top: game.isRoyale ? HUD.compassTopRoyale : HUD.compassTopTeams)
+        guard !hijacked else { return }
         drawCallouts(ui)
         if let input = comms.pingInput, input.wheelOpen, p.alive { drawPingWheel(ui, input, owner: p) }
     }

@@ -6,6 +6,8 @@ struct ChatLine: Equatable {
     var team: Team
     var text: String
     var age: Float = 0
+    /// Said while this player's mech was SYLVARA's (`HUD.hijacked`): it never reached them, then or later.
+    var unheard = false
 
     static let maxLength = 120
     /// How long a line stays up during a match when chat isn't open, and how long it then takes to fade.
@@ -52,7 +54,9 @@ extension Game {
     private static let maxChatLines = 40
 
     func addChat(name: String, team: Team, text: String) {
-        chatLines.append(ChatLine(name: name, team: team, text: text))
+        // SYLVARA has the player's headset: what anyone says doesn't get through.
+        let cut = player.map { $0.alive && $0.captive && mech(piloting: $0)?.captive == $0.id } ?? false
+        chatLines.append(ChatLine(name: name, team: team, text: text, unheard: cut))
         if chatLines.count > Game.maxChatLines { chatLines.removeFirst() }
     }
 

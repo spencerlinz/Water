@@ -53,6 +53,8 @@ final class HUD {
     var lastRoyaleTime: Float = 0
     /// There's a chat to show: playing online, with it switched on.
     var chatShown = false
+    /// The frame of SYLVARA's feed on show, while the player's mech is hers (`drawHijackedFeed`).
+    var feed: MTLTexture?
     /// What the player is typing, while they are.
     var chatDraft: String?
     private var chatRaise: Float = 0
@@ -309,7 +311,7 @@ final class HUD {
         let size: Float = 15, rowH: Float = 20
         var y = bottom
         var rows = 0
-        for line in game.chatLines.reversed() {
+        for line in game.chatLines.reversed() where !line.unheard {
             let a = everything ? 1 : saturate((ChatLine.showTime + ChatLine.fadeTime - line.age) / ChatLine.fadeTime)
             if a <= 0 { break }
             let name = line.name + ": "
@@ -1383,7 +1385,10 @@ final class HUD {
     func drawKillFeed(_ ui: UIBatch) {
         var y: Float = 20
         let right = ui.size.x - 20
+        let hijacked = self.hijacked
         for e in game.killFeed {
+            // Whose mech it took is the one player not told.
+            if hijacked && e.weapon == Mech.ultraName && e.victim == game.player?.name { continue }
             let a = saturate((7 - e.age) * 2)
             let tag = e.knock ? (e.headshot ? "  ^HS^ DOWN  " : "  DOWN  ") : e.headshot ? "  ^HS^ " : "  > "
             // A knife is drawn, not named.

@@ -218,10 +218,54 @@ enum NetTakeoverTest {
         hostCmd = UserCmd(yaw: field.yaw + .pi / 2, pitch: 0)
         hostCmd?.forward = 1
         play(2)
+        // A word each way between the two, made squadmates for it (voices go only to a squad): how many got through.
+        func voices() -> (out: Int, in: Int) {
+            var heardByHost = 0, heardByClient = 0
+            host.onVoice = { _ in heardByHost += 1 }
+            client.onVoice = { _ in heardByClient += 1 }
+            let squad = me.squad
+            me.squad = theirs.squad
+            for k in 0..<5 {
+                client.sendVoice(VoicePacket(seq: UInt16(k), opus: Data([1, 2, 3, UInt8(k)])))
+                host.sendVoice(VoicePacket(seq: UInt16(k), opus: Data([4, 5, 6, UInt8(k)])))
+                host.pump()
+                client.tick(dt: 0, cmd: nil)
+            }
+            _ = wait(0.6) {
+                host.pump()
+                client.tick(dt: 0, cmd: nil)
+                return heardByHost > 0 && heardByClient > 0
+            }
+            me.squad = squad
+            host.onVoice = nil
+            client.onVoice = nil
+            return (heardByHost, heardByClient)
+        }
         let carried = clientGame.mechs.first { $0.id == ours.id }
         check("the joiner's mech taken by the host's, they ride in it on their own Mac and can't steer it", lost && has(you)?.id == ours.id && carried.map { !clientGame.predictsMech($0) } == true
               && carried.map { length($0.pos - you.pos) < 20 } == true && length(ours.pos - (field.at + ahead * 40)) > 4,
               String(format: "%.1f m from it, which went %.1f m", carried.map { length($0.pos - you.pos) } ?? -1, length(ours.pos - ground(field.at + ahead * 40))))
+        // Her feed in their headset: nothing they say or press gets out, and nothing their squad says gets in.
+        let hijackedThere = { (h: HUD) -> Bool in h.hijacked }
+        check("their own Mac knows: the HUD shows them SYLVARA's feed, and the input is theirs no longer", hijackedThere(HUD(game: clientGame)) && !hijackedThere(HUD(game: hostGame)), "")
+        let (heardThere, heardHere) = voices()
+        check("no voice from them reaches their squad, nor theirs them", heardThere == 0 && heardHere == 0, "\(heardThere) out, \(heardHere) in")
+        client.say("can anyone hear me")
+        host.say("where are you")
+        play(1)
+        let saidOut = hostGame.chatLines.contains { $0.text == "can anyone hear me" }
+        let toldThem = clientGame.chatLines.first { $0.text == "where are you" }
+        check("what they type is said to nobody, and what is said doesn't reach them, then or later", !saidOut && toldThem?.unheard == true
+              && hostGame.chatLines.first { $0.text == "where are you" }?.unheard == false, "out \(saidOut), in \(toldThem.map { "\($0.unheard ? "unheard" : "heard")" } ?? "never")")
+        let pickBefore = me.healPick
+        var press = UserCmd(yaw: field.yaw, pitch: 0)
+        press.use = true
+        press.inv = .pick(heal: pickBefore == .medpack ? Consumable.patch.rawValue : Consumable.medpack.rawValue, explosive: me.explosivePick.rawValue)
+        press.fire = true
+        play(0.3, press)
+        cmd = UserCmd(yaw: field.yaw + .pi, pitch: 0)
+        play(0.3)
+        check("Use doesn't get them out, nor anything from the inventory go through", me.mechID == ours.id && me.captive && you.captive && me.healPick == pickBefore, "")
         hostGame.endMindControl(hers)
         hostCmd = UserCmd(yaw: field.yaw, pitch: 0)
         let free = wait(2) {
@@ -234,6 +278,10 @@ enum NetTakeoverTest {
         let stood = carried?.pos ?? .zero
         play(1, stride)
         check("let go, it is theirs to steer again", free && carried.map { length($0.pos - stood) > 2 && length($0.pos - ours.pos) < 1.5 } == true, "")
+        let (outAgain, inAgain) = voices()
+        client.say("back again")
+        play(1)
+        check("and they talk and hear their squad again, and type to everyone", outAgain > 0 && inAgain > 0 && hostGame.chatLines.contains { $0.text == "back again" }, "\(outAgain) out, \(inAgain) in")
 
         // MARK: bomblets
 

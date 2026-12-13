@@ -299,6 +299,11 @@ final class GameView: MTKView, MTKViewDelegate {
     private var invQueue: [InvAction] = []
     /// The buy menu or the inventory is over the match: the pointer is free and the view holds still.
     private var overlayOpen: Bool { hud.showBuy || inventoryScreen.isOpen || teamInventory.isOpen }
+    /// SYLVARA's mind has the player's mech (`MindControl.swift`), and her feed is in their headset: they watch it, and
+    /// nothing they press does anything (but the pause menu). No chat, no voice, no inventory, no map, no pings.
+    private var hijacked: Bool { inMatch && hud.hijacked }
+    /// What they watch meanwhile (`HijackFeed`).
+    private lazy var hijackFeed = HijackFeed(device: renderer.device)
     /// The knife key, for the next command.
     private var meleePressed = false
     /// The attachment's input tapped (the underbarrel launcher, or with none the light) and held (the light).
@@ -741,7 +746,7 @@ final class GameView: MTKView, MTKViewDelegate {
 
     /// An input went down during play. Inputs that act once per press are handled here; held ones in playerCmd.
     private func inputPressed(_ code: Int) {
-        if chatInput != nil { return }
+        if chatInput != nil || hijacked { return }
         let action = controls.action(for: code)
         if action == .chat {
             openChat(key: code)
@@ -894,6 +899,7 @@ final class GameView: MTKView, MTKViewDelegate {
     /// Use pressed: a death box opened in the inventory, a buy station's shop, or the press sent on to the match (to pick
     /// up, revive, defuse, climb in, grab a zipline).
     private func useNow() {
+        if hijacked { return }
         if let p = game.player, game.mashes(p) {
             usePressed = true
             return
@@ -993,7 +999,7 @@ final class GameView: MTKView, MTKViewDelegate {
 
     /// The chat key or Return: the box opens, and hidden chat shows again (pressing it is asking for chat).
     private func openChat(key: Int) {
-        guard chatPossible, chatInput == nil else { return }
+        guard chatPossible, chatInput == nil, !hijacked else { return }
         if !chatVisible { setChatVisible(true) }
         chatInput = ""
         chatOpenKey = key
@@ -1061,6 +1067,7 @@ final class GameView: MTKView, MTKViewDelegate {
     /// keeps using it); one whose row does something else tapped twice or held waits to see which, as a controller
     /// button does (`padPressed`).
     private func keyPressed(_ code: Int) {
+        if hijacked { return }
         let action = controls.action(for: code)
         if action == .reload, !overlayOpen, chatInput == nil, let p = game.player, game.hasUseTarget(p) {
             useVia = code
@@ -1704,7 +1711,7 @@ final class GameView: MTKView, MTKViewDelegate {
         let middleFree = held.contains(middle) && controls.action(for: middle) == nil
         // (Flying SYLVARA on a controller: RB rolls instead.)
         let rolling = padPlays && game.player.alive && game.mech(piloting: game.player).map { $0.isSylvara && $0.aloft } == true
-        let down = !overlayOpen && game.player.alive && !rolling && (isHeld(.ping) || middleFree)
+        let down = !overlayOpen && !hijacked && game.player.alive && !rolling && (isHeld(.ping) || middleFree)
         let stick = float2(padLook.x, -padLook.y) * (900 * dt)
         let intent = pingInput.step(down: down, look: mouseDelta + stick, dt: dt)
         if pingInput.wheelOpen {
@@ -1769,7 +1776,7 @@ final class GameView: MTKView, MTKViewDelegate {
     /// and takes it in hand.
     private func stepExplosive(dt: Float) {
         let p = game.player!
-        let down = !overlayOpen && p.alive && !p.kit.downed && !p.kit.aboard && game.mech(piloting: p) == nil && isHeld(.grenade)
+        let down = !overlayOpen && !hijacked && p.alive && !p.kit.downed && !p.kit.aboard && game.mech(piloting: p) == nil && isHeld(.grenade)
         let stick = float2(padLook.x, -padLook.y) * (900 * dt)
         let intent = explosiveInput.step(down: down, look: mouseDelta + stick, dt: dt)
         if explosiveInput.wheelOpen {
@@ -1798,7 +1805,7 @@ final class GameView: MTKView, MTKViewDelegate {
     /// explosive's does, and letting go on one puts it in the slot and uses it.
     private func stepHeal(dt: Float) {
         let p = game.player!
-        let down = game.hasInventory && !overlayOpen && p.alive && !p.kit.downed && !p.kit.aboard && game.mech(piloting: p) == nil && isHeld(.healUse)
+        let down = game.hasInventory && !overlayOpen && !hijacked && p.alive && !p.kit.downed && !p.kit.aboard && game.mech(piloting: p) == nil && isHeld(.healUse)
         let stick = float2(padLook.x, -padLook.y) * (900 * dt)
         let intent = healInput.step(down: down, look: mouseDelta + stick, dt: dt)
         if healInput.wheelOpen {
@@ -2022,9 +2029,12 @@ final class GameView: MTKView, MTKViewDelegate {
             // The player stands still with their last aim while the cards are up, like everyone else.
             // Likewise while they're typing.
             if game.highlightAge != nil || chatInput != nil { cmd = UserCmd(yaw: cmd.yaw, pitch: cmd.pitch) }
+            // Hijacked, nothing gets through but where they look, and whatever was open closes as SYLVARA takes it.
+            if hijacked { cmd = UserCmd(yaw: cmd.yaw, pitch: cmd.pitch) }
             stepGame(dt: dt, cmd: cmd)
+            if hijacked { closeForHijack() }
             rumbleForHurt()
-            hud.showScoreboard = isHeld(.scores)
+            hud.showScoreboard = isHeld(.scores) && !hijacked
             if !game.canBuy { hud.showBuy = false }
             // Joining a territory match starts with choosing a class.
             if game.mode == .territory && game.phase == .freeze {
@@ -2072,14 +2082,14 @@ final class GameView: MTKView, MTKViewDelegate {
             return
         }
         voice.enabled = controls.voiceOn
-        let wants = controls.voiceOn && isHeld(.talk) && chatInput == nil && !editingName && capturing == nil
+        let wants = controls.voiceOn && isHeld(.talk) && chatInput == nil && !editingName && capturing == nil && !hijacked
         voice.setTalking(wants, now: now)
         for p in voice.takeOutgoing() {
             netHost?.sendVoice(p)
             netClient?.sendVoice(p)
         }
         voice.update(now: now)
-        talking = voice.talkers(now: now).map { Int($0) }
+        talking = hijacked ? [] : voice.talkers(now: now).map { Int($0) }
         let players = lobbyPlayers
         hud.talkers = talking.map { $0 < players.count ? players[$0].name : "Someone" }
         hud.talking = voice.mic == .live
@@ -2087,6 +2097,37 @@ final class GameView: MTKView, MTKViewDelegate {
         case .blocked: hud.micNote = "Water isn't allowed the microphone: System Settings > Privacy & Security > Microphone"
         case .missing: hud.micNote = "No microphone found"
         default: hud.micNote = ""
+        }
+    }
+
+    /// Someone's voice from the host: not in a headset SYLVARA has (the host doesn't send it, but one already on its way
+    /// as she took it is dropped too).
+    private func hearVoice(_ p: VoicePacket) {
+        guard !hijacked else { return }
+        voice.receive(p, now: CACurrentMediaTime())
+    }
+
+    /// SYLVARA takes the player's headset: chat, the inventory, the shop and any wheel close, and stay closed.
+    private func closeForHijack() {
+        chatInput = nil
+        if inventoryScreen.isOpen { inventoryScreen.close() }
+        if teamInventory.isOpen { teamInventory.close() }
+        hud.showBuy = false
+        explosiveInput.reset()
+        healInput.reset()
+        pingInput.reset()
+    }
+
+    /// Hijacked, her feed plays on (its sound in their ears instead of the squad's); otherwise it is put away.
+    private func stepHijackFeed(dt: Float) {
+        if hijacked {
+            if hijackFeed.onClip == nil { hijackFeed.onClip = { [weak self] url, seconds in self?.audio.playFeed(url, seconds: seconds) } }
+            hijackFeed.step(dt: dt)
+            hud.feed = hijackFeed.texture
+        } else if hijackFeed.playing || hud.feed != nil {
+            hijackFeed.stop()
+            audio.playFeed(nil, seconds: 0)
+            hud.feed = nil
         }
     }
 
@@ -2288,6 +2329,8 @@ final class GameView: MTKView, MTKViewDelegate {
         let zombieNight = (screen == .playing || screen == .paused) && game.zombieMode && game.royale?.zombies != nil
         audio.setZombieNight(on: zombieNight, fire: zombieNight ? game.zombieFirePosition : nil,
                              wave: game.royale?.zombies?.phase == .wave, dt: dt)
+
+        stepHijackFeed(dt: dt)
 
         let w = Int(sizePx.width), h = Int(sizePx.height)
         guard w > 0, h > 0 else { return }
@@ -4966,7 +5009,7 @@ final class GameView: MTKView, MTKViewDelegate {
         joinedAddress = nil
         c.onMapChange = { [weak self] id in self?.loadMap(id) }
         c.onWeatherChange = { [weak self] w in self?.applyWeather(w) }
-        c.onVoice = { [weak self] p in self?.voice.receive(p, now: CACurrentMediaTime()) }
+        c.onVoice = { [weak self] p in self?.hearVoice(p) }
         aimAssist.reset()
         c.start()
         netClient = c
@@ -4986,7 +5029,7 @@ final class GameView: MTKView, MTKViewDelegate {
         h.hostLevel = career.rank
         // `--no-advertise` keeps automated runs off Bonjour.
         h.start(port: testPort ?? NetConfig.defaultPort, advertise: !CommandLine.arguments.contains("--no-advertise"))
-        h.onVoice = { [weak self] p in self?.voice.receive(p, now: CACurrentMediaTime()) }
+        h.onVoice = { [weak self] p in self?.hearVoice(p) }
         netHost = h
         game.settings = settings
         lastResult = ("", nil)
@@ -5028,7 +5071,7 @@ final class GameView: MTKView, MTKViewDelegate {
         h.hostInput = UInt8(chosenInput.rawValue)
         h.hostLevel = career.rank
         h.start(port: testPort ?? NetConfig.defaultPort, advertise: !CommandLine.arguments.contains("--no-advertise"))
-        h.onVoice = { [weak self] p in self?.voice.receive(p, now: CACurrentMediaTime()) }
+        h.onVoice = { [weak self] p in self?.hearVoice(p) }
         netHost = h
         h.gameMaster = gameMasterMatch
         h.adoptMatch()

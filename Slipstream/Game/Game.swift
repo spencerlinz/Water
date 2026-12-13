@@ -1053,7 +1053,7 @@ final class Game {
                     if s === player && predictsMech(m) { mechPredict(s, m, cmd: cmd, dt: dt) }
                     return
                 }
-                // Someone else's mind has it (`MindControl.swift`): they can only look on, or bail out.
+                // Someone else's mind has it (`MindControl.swift`): they ride along, helpless.
                 if m.captive == s.id {
                     captiveRide(s, m, cmd: cmd)
                     return

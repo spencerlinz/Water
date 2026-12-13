@@ -265,7 +265,8 @@ extension Game {
                 comms.pings.removeAll { $0.id == oldest.id }
             }
         }
-        guard let me = player, let owner = soldier(ping.owner), sharesComms(me, owner) else { return }
+        // Not to one whose headset SYLVARA has (`HUD.hijacked`): they neither read nor hear it.
+        guard let me = player, let owner = soldier(ping.owner), sharesComms(me, owner), !(me.alive && me.captive) else { return }
         comms.callouts.append(PingCallout(owner: owner.id, name: owner.name, text: ping.callout, enemy: ping.kind.isEnemy, kind: ping.kind))
         if comms.callouts.count > SquadComms.maxCallouts { comms.callouts.removeFirst(comms.callouts.count - SquadComms.maxCallouts) }
         onSound?(.ping(ping.kind.isEnemy ? .enemy : ping.kind == .onMyWay ? .reply : .location))

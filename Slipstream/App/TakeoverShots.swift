@@ -126,6 +126,8 @@ enum TakeoverShots {
             game.mechs.removeAll()
             game.thrownGrenades.removeAll()
             for s in [me, foe] {
+                s.boarding = nil
+                s.boardCool = 0
                 s.mechID = nil
                 s.captive = false
                 s.kit = RoyaleKit()
@@ -290,6 +292,68 @@ enum TakeoverShots {
         snap("being_commandeered")
         held.contestBy = nil
 
+        // MARK: boarding on foot
+
+        let other = game.soldiers.first { !$0.npc && $0.squad != me.squad && $0.squad != foe.squad }!
+        func eyeOn(_ q: float3) -> UserCmd {
+            let to = q - me.eye
+            return UserCmd(yaw: atan2(-to.x, -to.z), pitch: asin(simd_clamp(to.y / length(to), -1, 1)))
+        }
+        func mashing(_ frames: Int, _ q: float3, rate: Int = 8) {
+            for k in 0..<frames {
+                var c = eyeOn(q)
+                c.use = k % rate < rate / 2
+                play(dt, c)
+            }
+        }
+        clean()
+        let lone = mech(.standard, of: foe, at: field.at + ahead * 12, yaw: field.yaw + .pi * 0.75)
+        game.leaveMech(foe, lone, ejected: false)
+        put(foe, field.at + right * 300)
+        let flank = float3(cos(lone.yaw), 0, -sin(lone.yaw))
+        put(me, lone.pos + flank * (lone.spec.radius + 1.5) - ahead * 2)
+        put(other, field.at + right * 320)
+        play(0.4, eyeOn(hip(lone)))
+        snap("board_empty_prompt")
+        mashing(18, hip(lone))
+        snap("boarding_empty")
+        // Someone else comes to fight them for it.
+        put(other, lone.pos - flank * (lone.spec.radius + 1.5))
+        other.yaw = atan2(-(lone.pos.x - other.pos.x), -(lone.pos.z - other.pos.z))
+        mashing(6, hip(lone), rate: 12)
+        snap("boarding_fought_for")
+        camera = (lone.pos + right * 14 - ahead * 9 + float3(0, lone.spec.height + 2, 0), lone.pos + float3(0, lone.spec.height * 0.75, 0), 50)
+        for k in 0..<4 {
+            mashing(10, hip(lone), rate: 12)
+            snap("boarding_fought_for_seen_\(k)")
+        }
+        camera = nil
+        mashing(720, hip(lone), rate: 12)
+        snap("boarded_after_the_fight")
+        // An enemy in it: from above its hips.
+        clean()
+        let walker = mech(.standard, of: foe, at: field.at + ahead * 14, yaw: field.yaw + .pi * 0.75)
+        walker.health = 90000
+        put(other, field.at + right * 320)
+        let side = float3(cos(walker.yaw), 0, -sin(walker.yaw))
+        put(me, walker.pos + side * (walker.spec.radius + 1.2))
+        play(0.3, eyeOn(hip(walker)))
+        snap("manned_from_the_ground_no_prompt")
+        me.pos = walker.pos + side * (walker.spec.radius + 1.2) + float3(0, walker.spec.hipHeight - 0.6, 0)
+        me.vel = .zero
+        me.onGround = false
+        play(dt, eyeOn(hip(walker) + float3(0, 2, 0)))
+        snap("manned_above_hips_prompt")
+        foe.remoteControlled = true
+        mashing(40, hip(walker) + float3(0, 2, 0))
+        snap("commandeering_on_foot")
+        camera = (walker.pos + right * 14 - ahead * 9 + float3(0, walker.spec.height + 2, 0), walker.pos + float3(0, walker.spec.height * 0.75, 0), 50)
+        mashing(8, hip(walker) + float3(0, 2, 0))
+        snap("commandeering_on_foot_seen")
+        camera = nil
+        foe.remoteControlled = false
+        for s in [other] { put(s, field.at + right * 320) }
+
         // MARK: blows
 
         clean()
@@ -332,3 +396,4 @@ enum TakeoverShots {
         snap("spear_strike_own_view")
     }
 }
+

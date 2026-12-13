@@ -22,14 +22,14 @@ enum TakeoverTest {
         do {
             var n = MechNet()
             n.id = 11; n.kind = Mech.Kind.sylvara.rawValue; n.owner = 4; n.squad = 2; n.pilot = 9
-            n.bound = 17; n.trance = 60; n.contestBy = 3; n.contest = 130; n.ultra = 80; n.ultraCool = 200
+            n.bound = 17; n.trance = 60; n.contestBy = 3; n.contest = 130; n.contestRival = 6; n.ultra = 80; n.ultraCool = 200
             var w = ByteWriter(kind: .snapshot)
             n.encode(&w)
             var r = ByteReader(w.data)
             _ = (r.u32(), r.u8(), r.u8())
             check("who has whose mech crosses the network in its state", MechNet(&r) == n && r.ok && r.remaining == 0)
             let events: [NetEvent] = [.ultraShot(mech: 3, from: float3(1, 2, 3), to: float3(4, 5, 6), took: 9), .commandeered(mech: 7, by: 12, won: true),
-                                      .commandeered(mech: 7, by: 12, won: false), .grenadeStuck(id: 700, mech: 4, shape: 6, along: 0.25, out: float3(0, 1, 0.5))]
+                                      .commandeered(mech: 7, by: 12, won: false), .commandeered(mech: 7, by: 12, won: true, back: true), .grenadeStuck(id: 700, mech: 4, shape: 6, along: 0.25, out: float3(0, 1, 0.5))]
             var ok = true
             for e in events {
                 var ew = ByteWriter(kind: .snapshot)
@@ -144,6 +144,10 @@ enum TakeoverTest {
                 s.throwT = 0
                 s.scoped = false
                 s.useWasHeld = false
+                s.boarding = nil
+                s.boardCool = 0
+                s.mashHeld = false
+                s.brain = nil
             }
             for (i, s) in [foe, ally, mate, third].enumerated() { put(s, field.at + right * (200 + Float(i) * 5)) }
             game.timeLeft = 1000
@@ -603,6 +607,137 @@ enum TakeoverTest {
                       enemy && r.began && mine.pilot == mate.id && mine.squad == me.squad && !mate.captive && foe.mechID == s.id && me.mechID == nil, "")
             } else { check("onto its hull", false) }
         }
+
+        // MARK: boarding on foot
+
+        /// Someone's mech, left standing empty, its owner gone off.
+        func empty(_ kind: Mech.Kind, of owner: Soldier, at p: float3? = nil) -> Mech {
+            let m = mech(kind, of: owner, at: p ?? field.at + ahead * 40, yaw: field.yaw + .pi)
+            game.leaveMech(owner, m, ejected: false)
+            put(owner, field.at + right * 260)
+            return m
+        }
+        /// The player on foot hitting Use so many times a second (trying to walk off all the while), with `tick` before
+        /// each step: whether they got in, how long it took, whether it began, and how far they moved from where they
+        /// held on.
+        func mashOnFoot(_ m: Mech, rate: Float, seconds: Float = 14, _ tick: ((Float) -> Void)? = nil) -> (won: Bool, time: Float, began: Bool, drift: Float) {
+            var t: Float = 0, began = false, drift: Float = 0
+            var held: float3?
+            while t < seconds {
+                var c = UserCmd(yaw: me.yaw, pitch: me.pitch)
+                c.use = fmod(t * rate, 1) < 0.5
+                c.forward = 1
+                tick?(t)
+                game.update(dt: dt, playerCmd: c)
+                t += dt
+                if m.contestBy == me.id || m.contestRival == me.id {
+                    began = true
+                    // Measured in its own frame: where on it they hold.
+                    let d = me.pos - m.pos
+                    let local = float3(dot(d, float3(cos(m.yaw), 0, -sin(m.yaw))), d.y, dot(d, viewForward(yaw: m.yaw, pitch: 0)))
+                    if let h = held { drift = Swift.max(drift, length(local - h)) } else { held = local }
+                }
+                if began && m.contestBy == nil { break }
+            }
+            return (m.pilot == me.id, t, began, drift)
+        }
+        func side(_ m: Mech) -> float3 { float3(cos(m.yaw), 0, -sin(m.yaw)) }
+        // An enemy's mech standing empty, from the ground beside its leg.
+        do {
+            clean()
+            let m = empty(.standard, of: foe)
+            put(me, m.pos + side(m) * (m.spec.radius + 1))
+            check("beside an enemy's empty mech, on foot, Use is for taking it", game.hatchToFight(me) === m && game.mashes(me) && game.mechToBoard(me) == nil, "")
+            let r = mashOnFoot(m, rate: 8)
+            check("alone, hitting Use, they are in it in a second or two, holding on meanwhile, and it's theirs", r.won && r.time < 2.5 && r.drift < 0.3 && m.owner == me.id && m.squad == me.squad && me.boarding == nil,
+                  "\(f(r.time)) s, moved \(f(r.drift, 2)) m")
+        }
+        // From its top, as off a roof.
+        do {
+            clean()
+            let m = empty(.anvil, of: foe)
+            me.pos = m.pos + float3(0, m.spec.height + 0.3, 0)
+            me.vel = .zero
+            me.onGround = false
+            let reach = game.hatchToFight(me) === m
+            let r = mashOnFoot(m, rate: 8)
+            check("an empty one can be taken from any height on it: from its top", reach && r.won, "\(f(r.time)) s")
+        }
+        // A squadmate's, standing empty: in at once, as before.
+        do {
+            clean()
+            let m = empty(.standard, of: mate)
+            put(me, m.pos + side(m) * (m.spec.radius + 1))
+            var c = UserCmd(yaw: me.yaw, pitch: me.pitch)
+            c.use = true
+            step(dt, c)
+            step(dt)
+            check("a squadmate's empty mech is still climbed into at once", me.mechID == m.id && m.owner == mate.id, "")
+        }
+        // Two of them at it: a third squad's mech standing empty, the player taking it, an enemy bot pressing against them.
+        for (rate, wins) in [(Float(10), true), (2, false)] {
+            clean()
+            let m = empty(.standard, of: third)
+            put(me, m.pos + side(m) * (m.spec.radius + 1))
+            var rivalled = false, mateCould = false
+            let r = mashOnFoot(m, rate: rate) { _ in
+                guard m.contestBy == me.id else { return }
+                if ally.boarding == nil && m.contestRival == nil && ally.boardCool <= 0 {
+                    put(ally, m.pos - side(m) * (m.spec.radius + 1))
+                    put(mate, m.pos + ahead * (m.spec.radius + 1))
+                }
+                if m.contestRival == ally.id { rivalled = true }
+                if game.hatchToFight(mate) != nil { mateCould = true }
+            }
+            check("two on foot fight for an empty mech, \(Int(rate)) presses a second against a bot's: \(wins ? "the player has it" : "the bot has it")",
+                  r.began && rivalled && r.won == wins && (wins ? m.owner == me.id && ally.mechID == nil && ally.boardCool > 4 : m.pilot == ally.id && m.owner == ally.id && me.mechID == nil && me.boardCool > 4),
+                  "\(f(r.time)) s")
+            if wins { check("a squadmate of the one taking it can't fight them for it", !mateCould, "") }
+        }
+        // An enemy in it: only from above its hips.
+        for (rate, theirs, wins) in [(Float(10), Float(5), true), (4, 9, false)] {
+            clean()
+            let m = mech(.standard, of: foe, at: field.at + ahead * 40, yaw: field.yaw + .pi)
+            m.health = 90000
+            put(me, m.pos + side(m) * (m.spec.radius + 1))
+            let below = game.hatchToFight(me) == nil
+            // Up beside its body, at the top of a jump off something.
+            me.pos = m.pos + side(m) * (m.spec.radius + 1) + float3(0, m.spec.hipHeight - 0.6, 0)
+            me.vel = .zero
+            me.onGround = false
+            let above = game.hatchToFight(me) === m
+            foe.remoteControlled = true
+            let at = m.pos
+            let r = mashOnFoot(m, rate: rate) { t in
+                var d = UserCmd(yaw: m.yaw, pitch: 0)
+                d.use = fmod(t * theirs, 1) < 0.5
+                d.forward = 1
+                d.fire = true
+                if m.contestBy == me.id, m.pilot == foe.id { game.mechSimulate(foe, m, cmd: d, dt: dt) }
+            }
+            foe.remoteControlled = false
+            if wins {
+                check("on foot, from the ground below its hips, a manned mech can't be fought for", below, "")
+                check("above its hips, it can, and holding on they go wherever it does", above && r.began && r.drift < 0.3 && length(m.pos - at) > 1,
+                      "moved \(f(r.drift, 2)) m on it, it \(f(length(m.pos - at))) m")
+                check("\(Int(rate)) presses a second to its pilot's \(Int(theirs)): taken, its pilot out", r.won && m.owner == me.id && foe.mechID == nil && foe.alive, "\(f(r.time)) s")
+            } else {
+                check("\(Int(rate)) presses a second to its pilot's \(Int(theirs)): thrown off, with a wait before trying again", above && r.began && !r.won && m.pilot == foe.id
+                      && me.mechID == nil && me.boarding == nil && me.boardCool > 4 && game.hatchToFight(me) == nil, "\(f(r.time)) s")
+            }
+        }
+        // A bot goes and takes an enemy's mech it finds standing empty.
+        do {
+            clean()
+            let m = empty(.standard, of: foe)
+            put(me, field.at + right * 300)
+            put(third, m.pos - ahead * 30 + right * 4)
+            third.brain = BotBrain(soldier: third)
+            let t = step(until: 25) { third.mechID == m.id }
+            check("a bot on foot goes and takes an enemy's mech left standing empty", third.mechID == m.id && m.owner == third.id, "\(f(t)) s")
+            third.brain = nil
+        }
+
         print(failures == 0 ? "All takeover checks passed" : "\(failures) takeover check(s) FAILED")
         return failures == 0
     }

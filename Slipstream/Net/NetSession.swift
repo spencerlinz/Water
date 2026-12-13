@@ -1993,8 +1993,10 @@ extension Game {
             presentSmash(at: pos, mech: mechs.first { $0.id & 255 == Int(id) })
         case let .ultraShot(id, from, to, took):
             presentUltraShot(from: from, to: to, hit: took != 255, own: mechs.first { $0.id & 255 == Int(id) }?.pilot == you)
-        case let .commandeered(id, by, won):
-            if let m = mechs.first(where: { $0.id & 255 == Int(id) }) { presentCommandeer(m, by: soldier(by), won: won) }
+        case let .commandeered(id, by, won, back):
+            if let m = mechs.first(where: { $0.id & 255 == Int(id) }) { presentCommandeer(m, by: soldier(by), won: won, back: back) }
+            // Thrown off: a wait before trying again, as on the host.
+            if !won, Int(by) == you, let p = player, p.boarding != nil { p.boardCool = Mech.contestThrown }
         case let .grenadeStuck(id, mech, shape, along, out):
             clientStuck(id: id, mech: Int(mech), shape: Int(shape), along: along, out: out)
         case let .meleeSparks(pos, dir, size):

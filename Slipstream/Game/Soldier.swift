@@ -848,6 +848,11 @@ final class Soldier {
     var captive = false
     /// Use held, commandeering a mech (`Commandeer.swift`): each press counts once.
     var mashHeld = false
+    /// On foot, holding on to a mech they are fighting for (`Commandeer.swift`): its number, where on it they hold, in its
+    /// own frame (right, up, forward), and the wait after being thrown off one before they can try again.
+    var boarding: Int?
+    var boardAt = float3()
+    var boardCool: Float = 0
 
     var hasBomb = false
     /// The `!god` cheat: nothing hurts them and their money doesn't run out (`Cheats.swift`).

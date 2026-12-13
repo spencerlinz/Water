@@ -908,7 +908,7 @@ final class GameView: MTKView, MTKViewDelegate {
         }
         // At a buy station with nothing else to use: its shop (a controller has no Buy button of its own).
         if game.hasInventory, let p = game.player, p.alive, !p.kit.downed, game.canBuy, game.royaleUseTarget(p) == nil,
-           game.reviveTarget(p) == nil, game.mechToBoard(p) == nil {
+           game.reviveTarget(p) == nil, game.mechToBoard(p) == nil, !game.mashes(p) {
             hud.showBuy = true
             return
         }

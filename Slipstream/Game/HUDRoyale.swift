@@ -123,9 +123,11 @@ extension HUD {
                 drawMindControl(ui, m)
                 drawContest(ui, m)
             } else {
-                if let m = game.canCommandeer(p) { drawContest(ui, m) }
+                // On a hull in the suit, or on foot by a mech to fight for (`Commandeer.swift`).
+                let fight = game.canCommandeer(p) ?? game.hatchToFight(p)
+                if let m = fight { drawContest(ui, m) }
                 drawInventoryKit(ui, p, dt: dt)
-                if !inventoryOpen && !drawRevivePrompt(ui, p) && !drawMechPrompt(ui, p) { drawLootPrompt(ui, r, p) }
+                if !inventoryOpen && fight == nil && !drawRevivePrompt(ui, p) && !drawMechPrompt(ui, p) { drawLootPrompt(ui, r, p) }
             }
         }
         if p.alive && !p.kit.aboard {

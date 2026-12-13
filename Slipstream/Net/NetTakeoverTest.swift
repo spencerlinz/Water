@@ -329,6 +329,66 @@ enum NetTakeoverTest {
             play(1.2, go)
             check("and walks off in it", here.map { length($0.pos - at) > 3 && length($0.pos - target.pos) < 1.5 } == true, "")
         }
+
+        // MARK: boarding on foot
+
+        // The host leaves their mech standing empty; the joiner, on foot beside its leg, takes it, the host pressing
+        // against them, slower.
+        do {
+            hostGame.mechs.removeAll()
+            me.mechID = nil
+            theirs.mechID = nil
+            me.kit.suit = false
+            me.motion = Motion()
+            theirs.motion = Motion()
+            // (Thrown off the last one, fighting the suit for it: no wait carried into this.)
+            for s in [me, theirs] { s.boardCool = 0 }
+            let target = mech(.standard, of: theirs, at: field.at + ahead * 30, yaw: field.yaw + .pi)
+            hostCmd = UserCmd(yaw: field.yaw + .pi, pitch: 0)
+            play(0.5)
+            hostGame.leaveMech(theirs, target, ejected: false)
+            theirs.pos = ground(field.at - ahead * 30)
+            let side = float3(cos(target.yaw), 0, -sin(target.yaw))
+            me.pos = ground(target.pos + side * (target.spec.radius + 1))
+            me.vel = .zero
+            me.health = 100
+            cmd = UserCmd(yaw: field.yaw, pitch: 0)
+            play(1.2)
+            check("on foot beside the empty mech, the joiner's Use is for taking it", clientGame.mashes(you) && clientGame.hatchToFight(you)?.id == target.id, "")
+            var t: Float = 0, contested = false, rivalled = false, hostRivalled = false, highest: Float = 0, drift: Float = 0
+            var held: float3?
+            while t < 12 {
+                var c = UserCmd(yaw: field.yaw, pitch: 0)
+                c.use = fmod(t * 8, 1) < 0.5
+                // (Trying to walk off meanwhile: holding on, they can't.)
+                c.forward = 1
+                cmd = c
+                if contested, theirs.boarding == nil && hostGame.hatchToFight(theirs) == nil {
+                    // The host, on foot, comes to fight them for it.
+                    theirs.pos = ground(target.pos - side * (target.spec.radius + 1))
+                    theirs.vel = .zero
+                }
+                hostCmd?.use = fmod(t * 3, 1) < 0.5
+                step()
+                t += dt
+                if let here = clientGame.mechs.first(where: { $0.id == target.id }), here.contestBy == you.id {
+                    contested = true
+                    highest = Swift.max(highest, here.contest)
+                    if here.contestRival == theirs.id { rivalled = true }
+                    if let h = held { drift = Swift.max(drift, length(you.pos - h)) } else { held = you.pos }
+                }
+                if target.contestRival == theirs.id { hostRivalled = true }
+                if contested && target.contestBy == nil { break }
+            }
+            hostCmd?.use = false
+            cmd = UserCmd(yaw: field.yaw, pitch: 0)
+            play(0.8)
+            check("they fight for it on foot, the host pressing against them, as the joiner's Mac shows, and the joiner holds on", contested && rivalled && highest > 0.6 && drift < 1,
+                  String(format: "to %.2f in %.1f s, moved %.2f m", highest, t, drift) + (hostRivalled ? "; the host pressed against them" : "; the host never joined"))
+            check("won, the joiner pilots it on both, and it's theirs", target.pilot == me.id && target.owner == me.id && has(you)?.id == target.id && theirs.mechID == nil
+                  && theirs.boarding == nil && you.boarding == nil, "host: pilot \(target.pilot ?? -1)")
+        }
+
         check("nothing the host sent was too big for a Wi-Fi frame", host.server.fragmentedSent == 0, "\(host.server.largestSent) bytes at most")
         client.stop()
         host.stop()

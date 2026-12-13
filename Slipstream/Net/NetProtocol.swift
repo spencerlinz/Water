@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 84
+    static let version: UInt8 = 85
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -901,7 +901,7 @@ enum NetEvent: Equatable {
     /// SYLVARA's MK-Ultra Shot, from where to where, and the mech it took (255 none), tag 80; a mech commandeered by
     /// someone (won), or they were shaken off it, tag 81.
     case ultraShot(mech: UInt8, from: float3, to: float3, took: UInt8)
-    case commandeered(mech: UInt8, by: UInt8, won: Bool)
+    case commandeered(mech: UInt8, by: UInt8, won: Bool, back: Bool = false)
     /// One of PHASM's bomblets stuck to a mech, and where on it (`StuckTo`), tag 79.
     case grenadeStuck(id: UInt16, mech: UInt8, shape: UInt8, along: Float, out: float3)
     /// The knife (`Knife.swift`): someone started a slash (`MeleeState.code`: backhand, chained), tag 65; and where a
@@ -1044,8 +1044,8 @@ enum NetEvent: Equatable {
             w.u8(79); w.u16(id); w.u8(mech); w.u8(shape); w.f32(along); w.vec(out)
         case let .ultraShot(mech, from, to, took):
             w.u8(80); w.u8(mech); w.vec(from); w.vec(to); w.u8(took)
-        case let .commandeered(mech, by, won):
-            w.u8(81); w.u8(mech); w.u8(by); w.u8(won ? 1 : 0)
+        case let .commandeered(mech, by, won, back):
+            w.u8(81); w.u8(mech); w.u8(by); w.u8(won ? back ? 2 : 1 : 0)
         }
     }
 
@@ -1198,8 +1198,8 @@ enum NetEvent: Equatable {
             let m = r.u8(), a = r.vec(), b = r.vec()
             self = .ultraShot(mech: m, from: a, to: b, took: r.u8())
         case 81:
-            let m = r.u8(), by = r.u8()
-            self = .commandeered(mech: m, by: by, won: r.u8() != 0)
+            let m = r.u8(), by = r.u8(), won = r.u8()
+            self = .commandeered(mech: m, by: by, won: won != 0, back: won == 2)
         default: return nil
         }
         if !r.ok { return nil }
@@ -1701,6 +1701,8 @@ struct MechNet: Equatable {
     var trance: UInt8 = 0
     var contestBy: UInt8 = 255
     var contest: UInt8 = 0
+    /// Whoever on foot is fighting them for one standing empty (255 nobody).
+    var contestRival: UInt8 = 255
     /// SYLVARA's MK-Ultra Shot: its charge (hundredths of a second) and wait (quarters).
     var ultra: UInt8 = 0
     var ultraCool: UInt8 = 0
@@ -1731,7 +1733,7 @@ struct MechNet: Equatable {
         w.u8(dashT); w.u8(dashDir); w.u8(rollT); w.u8(rollWait); w.u8(jumpTap)
         w.u8(states)
         if mind { w.u8(bound); w.u8(trance) }
-        if fight { w.u8(contestBy); w.u8(contest) }
+        if fight { w.u8(contestBy); w.u8(contest); w.u8(contestRival) }
         if shot { w.u8(ultra); w.u8(ultraCool) }
         if kind == Mech.Kind.cleric.rawValue { (cleric ?? ClericNet()).encode(&w) }
         if kind == Mech.Kind.phasm.rawValue { (phasm ?? PhasmState()).encode(&w) }
@@ -1753,7 +1755,7 @@ struct MechNet: Equatable {
         dashT = r.u8(); dashDir = r.u8(); rollT = r.u8(); rollWait = r.u8(); jumpTap = r.u8()
         states = r.u8()
         if more & 2 != 0 { bound = r.u8(); trance = r.u8() }
-        if more & 4 != 0 { contestBy = r.u8(); contest = r.u8() }
+        if more & 4 != 0 { contestBy = r.u8(); contest = r.u8(); contestRival = r.u8() }
         if more & 8 != 0 { ultra = r.u8(); ultraCool = r.u8() }
         if kind == Mech.Kind.phasm.rawValue { phasm = PhasmState(&r) }
         if kind == Mech.Kind.cleric.rawValue { cleric = ClericNet(&r) }

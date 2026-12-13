@@ -136,6 +136,7 @@ extension Game {
             x.bound = (m.captive ?? m.away).map { UInt8(clamping: $0) } ?? 255
             x.trance = UInt8(clamping: Int((m.trance * 5).rounded(.up)))
             x.contestBy = m.contestBy.map { UInt8(clamping: $0) } ?? 255
+            x.contestRival = m.contestRival.map { UInt8(clamping: $0) } ?? 255
             x.contest = UInt8(clamping: Int(saturate(m.contest) * 255))
             x.ultra = UInt8(clamping: Int((m.ultraT * 100).rounded(.up)))
             x.ultraCool = UInt8(clamping: Int((m.ultraCool * 4).rounded(.up)))
@@ -204,10 +205,16 @@ extension Game {
             m.away = m.pilot == nil ? bound : nil
             m.trance = Float(n.trance) / 5
             m.contestBy = n.contestBy == 255 ? nil : Int(n.contestBy)
+            m.contestRival = n.contestRival == 255 ? nil : Int(n.contestRival)
             let contest = Float(n.contest) / 255
             // Its pilot fighting them off: it bucks.
-            if m.contestBy != nil && contest < m.contest - 0.005 { m.noteHit(900) }
+            if m.contestBy != nil && m.pilot != nil && contest < m.contest - 0.005 { m.noteHit(900) }
             m.contest = contest
+            // On foot, fighting for it: they hold on to it here as the host has them do; and let go when it is over.
+            if let p = player, p.motion.hook == .none {
+                let mine = m.contestBy == p.id || m.contestRival == p.id
+                if mine && p.boarding == nil { holdOn(p, m) } else if !mine && p.boarding == m.id { p.boarding = nil }
+            }
             if m.isSylvara {
                 let ultra = Float(n.ultra) / 100
                 if n.ultra == 0 { m.ultraT = 0 } else if m.ultraT == 0 || abs(m.ultraT - ultra) > 0.15 {

@@ -506,6 +506,17 @@ extension BotBrain {
     /// Which mech it saves for: the ANVIL (a third), SYLVARA (a sixth), the cleric (a sixth), PHASM (a twelfth), or the first.
     var mechChoice: Mech.Kind { wantsAnvil ? .anvil : me.id % 6 == 2 ? .sylvara : me.id % 6 == 5 ? .cleric : me.id % 12 == 9 ? .phasm : .standard }
 
+    /// An enemy's mech standing empty within a run of it, on the ground it stands on, that nobody of its squad is
+    /// already taking.
+    func emptyMechToTake(_ g: Game) -> Mech? {
+        guard me.mechID == nil, me.boardCool <= 0, g.royale?.killstreak == nil else { return nil }
+        return g.mechs.filter { m in
+            g.boardable(m) && m.pilot == nil && m.squad != me.squad && abs(m.pos.y - me.pos.y) < 4
+                && length(float2(m.pos.x - me.pos.x, m.pos.z - me.pos.z)) < 90
+                && (m.contestBy == nil || m.contestBy == me.id || m.contestRival == me.id || m.contestRival == nil && g.soldier(m.contestBy!)?.squad != me.squad)
+        }.min { length($0.pos - me.pos) < length($1.pos - me.pos) }
+    }
+
     private func nearestStation(_ g: Game, within reach: Float) -> BuyStation? {
         g.royale?.stations.filter { length(float2($0.pos.x - me.pos.x, $0.pos.z - me.pos.z)) < reach }
             .min { length($0.pos - me.pos) < length($1.pos - me.pos) }
@@ -531,6 +542,17 @@ extension BotBrain {
         if let m = g.ownMech(me), !m.landed {
             note("mech-wait", dt)
             return (nil, m.shownPos, true)
+        }
+        // An enemy's mech left standing empty near: it goes and takes it (`Commandeer.swift`), or fights whoever is.
+        if let m = emptyMechToTake(g) {
+            if g.hatchToFight(me) === m || me.boarding == m.id {
+                cmd.use = mind.usePulse
+                note("mech-take", dt)
+                return (nil, m.pos + float3(0, m.spec.hipHeight, 0), true)
+            }
+            note("mech-take-walk", dt)
+            mind.exactGoal = false
+            return (m.pos, nil, false)
         }
         // A squadmate out with their tag lying where they fell: the nearest of the squad goes and picks it up, giving up
         // after half a minute if it can't get to it.

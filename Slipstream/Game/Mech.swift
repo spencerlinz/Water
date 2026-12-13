@@ -402,6 +402,9 @@ final class Mech {
     // Being commandeered (`Commandeer.swift`): by whom, how near they are to having it (1 theirs, 0 shaken off), and
     // how long is left of the fight.
     var contestBy: Int?
+    /// Someone else on foot fighting them for it while it stands empty (`Commandeer.swift`): they press against them, as a
+    /// pilot would, and win it for themselves.
+    var contestRival: Int?
     var contest: Float = 0
     var contestLeft: Float = 0
     var contestSpark: Float = 0
@@ -944,7 +947,7 @@ extension Game {
     func mechToBoard(_ s: Soldier) -> Mech? {
         guard s.alive, !s.kit.downed, s.mechID == nil else { return nil }
         return mechs.first { m in
-            m.landed && m.pilot == nil && m.away == nil && !m.wrecked && !m.hopping && (m.owner == s.id || m.squad == s.squad)
+            m.landed && m.pilot == nil && m.away == nil && !m.wrecked && !m.hopping && m.contestBy == nil && (m.owner == s.id || m.squad == s.squad)
                 && length(float2(m.pos.x - s.pos.x, m.pos.z - s.pos.z)) < m.spec.reach && abs(m.pos.y - s.pos.y) < 3
         }
     }

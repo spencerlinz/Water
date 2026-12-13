@@ -1055,8 +1055,8 @@ final class Game {
             }
             // Something done in the inventory screen (on the host: a client hears of it in the snapshot).
             if let a = cmd.inv, role != .client { inventoryAction(a, by: s) }
-            // On an enemy mech's hull by the grapple: Use takes it (`Commandeer.swift`).
-            if s.kit.suit { commandeerStep(s, &cmd) }
+            // On an enemy mech's hull by the grapple, or on foot by a mech: Use fights for it (`Commandeer.swift`).
+            boardStep(s, &cmd)
             let before = royaleBefore(s, cmd: &cmd, dt: dt)
             if s.kit.downed {
                 downedCommand(&cmd)
@@ -1073,6 +1073,8 @@ final class Game {
                 pushOutOfMechs(s)
                 // Out of a mech's legs, but never through a hex's wall: the wall has the last word.
                 if let hx = royale?.hexes { hexKeep(s, hx) }
+                // Holding on to one they are fighting for, wherever it goes.
+                keepHoldingOn(s)
             }
             if s.kit.using == nil && !reviving { weaponLogic(s, cmd: cmd, dt: dt) } else if s.knifeOut { s.melee = MeleeState() }
             let pressedUse = heldUse && !s.useWasHeld && !reviving

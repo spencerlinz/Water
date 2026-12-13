@@ -606,6 +606,53 @@ extension MechTest {
         game.mechs.removeAll { $0 === friend || $0 === foeMech }
         for s in [mate, suited, inside, outside] { revive(s) }
         step(0.5)
+
+        // MARK: every mark bought, and on the tide
+
+        for tide in [false, true] {
+            m.features = [.armor, .cannon, .sword, .bubble]
+            for f in [Mech.Features.armor, .cannon, .bubble] { m.marks.set(f, Mech.topMark) }
+            m.tide = tide
+            m.spear = ClericSpear()
+            m.spearCool = 0
+            m.throwT = 0
+            m.jabT = 0
+            m.jabCool = 0
+            m.bubbleT = 0
+            m.bubbleCool = 0
+            m.catchT = 9
+            step(0.5, cmd: UserCmd(yaw: m.yaw, pitch: 0))
+            let said = tide ? "on the tide" : "at Mk III"
+            var fire = UserCmd(yaw: m.yaw, pitch: 0)
+            fire.fire = true
+            game.update(dt: dt, playerCmd: fire)
+            step(0.6, cmd: UserCmd(yaw: m.yaw, pitch: 0))
+            check("with every mark bought (\(said)), Fire still throws the spear", me.mechID == m.id && m.spear.phase != .hand,
+                  "piloting \(me.mechID == m.id), spear \(m.spear.phase), cooling \(m.spearCool), throw \(m.throwT), catch \(m.catchT)")
+            game.update(dt: dt, playerCmd: fire)
+            step(6.5, cmd: UserCmd(yaw: m.yaw, pitch: 0))
+            m.spearCool = 0
+            step(0.5, cmd: UserCmd(yaw: m.yaw, pitch: 0))
+            var jab = UserCmd(yaw: m.yaw, pitch: 0)
+            jab.melee = true
+            game.update(dt: dt, playerCmd: jab)
+            check("and the melee key still jabs with it (\(said))", m.jabT > 0, "spear \(m.spear.phase), jab cool \(m.jabCool), catch \(m.catchT)")
+            step(1.5, cmd: UserCmd(yaw: m.yaw, pitch: 0))
+            // With its bubble up, too.
+            var g = UserCmd(yaw: m.yaw, pitch: 0)
+            g.grenade = true
+            game.update(dt: dt, playerCmd: g)
+            step(0.3, cmd: UserCmd(yaw: m.yaw, pitch: 0))
+            game.update(dt: dt, playerCmd: fire)
+            step(0.6, cmd: UserCmd(yaw: m.yaw, pitch: 0))
+            check("and with its bubble up (\(said)), Fire throws it", m.bubbleT > 0 && m.spear.phase != .hand,
+                  "bubble \(m.bubbleT), spear \(m.spear.phase), cooling \(m.spearCool)")
+            game.update(dt: dt, playerCmd: fire)
+            step(6.5, cmd: UserCmd(yaw: m.yaw, pitch: 0))
+        }
+        m.tide = false
+        m.marks = Mech.Marks()
+        m.features = [.armor, .cannon, .sword]
     }
 
     /// Somewhere well away from the station, to put someone out of the way.

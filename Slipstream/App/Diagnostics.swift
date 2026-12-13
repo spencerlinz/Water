@@ -17,9 +17,18 @@ import simd
 ///   anything drawn);
 /// - `hitch`: a frame over 50 ms, with how much was going on;
 /// - `buy`: money spent, and what the player then carries;
+/// - `mech`, once a second while the player pilots one: its kind, the mark of each of its lines, its armour, and the
+///   state of its weapons (GABRIEL's spear, jab, bubble and shield; the others' heat and cooldowns), and anything that
+///   stops it acting (still climbing in, someone fighting for its hatch, SYLVARA's mind in it);
+/// - `ignored`: a weapon button pressed in a mech (Fire, the jab or swap key, the grenade key) that did nothing within
+///   a second, with every reason the game has for it at the moment of the press and the mech's state then;
 /// - `end`: the score, and every soldier's kills, deaths and damage, bot or person, and the match's own counts (shots,
 ///   hits, knocks, revives, where bots got stuck most).
 final class MatchRecorder {
+    /// The files kept: the newest this many, none older than `keepDays`. Older ones go as a new match opens.
+    static let keepFiles = 200
+    static let keepDays: Double = 30
+
     static var folder: URL {
         if let f = folderOverride { return f }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -45,6 +54,10 @@ final class MatchRecorder {
     private var hitchesThisMinute = 0
     private var minuteT: Float = 0
     private var ended = false
+    /// Weapon buttons pressed in a mech, watched for a second to see if they did anything (`ignored`).
+    private struct Press { let what: String; var left: Float; let sign: String; var acted: Bool; let why: [String]; let state: [String: Any] }
+    private var presses: [Press] = []
+    private var held: (fire: Bool, grenade: Bool) = (false, false)
 
     /// Each frame, while the setting is on.
     func frame(game: Game, playing: Bool, cmd: UserCmd?, rawDt: Float, online: String, network: [String: Any]?) {
@@ -127,6 +140,9 @@ final class MatchRecorder {
             blockedFor = 0
         }
 
+        // In a mech: each weapon button pressed, and whether it did anything.
+        watchMech(game: game, p: p, cmd: cmd, rawDt: rawDt, online: online)
+
         // Once a second, a sample.
         sampleT += rawDt
         if sampleT >= 1 {
@@ -143,6 +159,11 @@ final class MatchRecorder {
             if let r = game.royale { line["ring"] = r.stage; line["squadsLeft"] = Set(game.soldiers.filter(\.alive).map(\.squad)).count }
             if let n = network { line["net"] = n }
             write(line)
+            if p.alive, let m = game.mech(piloting: p) {
+                var ml = MatchRecorder.mechState(game, p, m)
+                ml["type"] = "mech"
+                write(ml)
+            }
             frames.removeAll(keepingCapacity: true)
             shots = 0
             hits = 0
@@ -164,7 +185,9 @@ final class MatchRecorder {
         wasAlive = game.player?.alive ?? false
         lastHealth = game.player?.health ?? 100
         lastMoney = game.player?.money ?? 0
+        presses.removeAll()
         try? FileManager.default.createDirectory(at: MatchRecorder.folder, withIntermediateDirectories: true)
+        MatchRecorder.prune()
         let stamp = DateFormatter()
         stamp.dateFormat = "yyyy-MM-dd_HHmmss"
         let name = "\(stamp.string(from: Date()))_\(game.map.id.rawValue)_\(game.mode).jsonl"
@@ -188,6 +211,135 @@ final class MatchRecorder {
         try? handle?.close()
         handle = nil
         key = nil
+    }
+
+    /// Old files away: past the newest `keepFiles`, or older than `keepDays`. Only the recorder's own `.jsonl` files.
+    static func prune(now: Date = Date()) {
+        let fm = FileManager.default
+        guard let urls = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+        let files = urls.filter { $0.pathExtension == "jsonl" }.map { url -> (URL, Date) in
+            (url, (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
+        }.sorted { $0.1 > $1.1 }
+        for (i, f) in files.enumerated() where i >= keepFiles || now.timeIntervalSince(f.1) > keepDays * 86400 {
+            try? fm.removeItem(at: f.0)
+        }
+    }
+
+    // MARK: mechs
+
+    /// Pressed this frame: Fire, the jab or swap key, the grenade key (held ones counted as they go down). Each is
+    /// watched for a second; if the mech did nothing in it, an `ignored` line goes down with why, as the press found it.
+    private func watchMech(game: Game, p: Soldier, cmd: UserCmd?, rawDt: Float, online: String) {
+        let c = cmd ?? UserCmd(yaw: 0, pitch: 0)
+        let m = p.alive ? game.mech(piloting: p) : nil
+        if let m {
+            let sign = MatchRecorder.acting(m)
+            for i in presses.indices where presses[i].sign != sign { presses[i].acted = true }
+            var pressed: [String] = []
+            if c.fire && !held.fire { pressed.append("fire") }
+            if c.melee || c.drop || c.selectSlot != nil { pressed.append("strike") }
+            if c.grenade && !held.grenade { pressed.append("grenade") }
+            for what in pressed where !presses.contains(where: { $0.what == what }) {
+                var state = MatchRecorder.mechState(game, p, m)
+                state["online"] = online
+                presses.append(Press(what: what, left: 1, sign: sign, acted: false, why: MatchRecorder.blocks(game, p, m, what), state: state))
+            }
+        } else {
+            presses.removeAll()
+        }
+        held = (c.fire, c.grenade)
+        for i in presses.indices { presses[i].left -= rawDt }
+        for press in presses where press.left <= 0 && !press.acted {
+            var line = press.state
+            line["type"] = "ignored"
+            line["button"] = press.what
+            line["why"] = press.why.isEmpty ? ["none the recorder knows of"] : press.why
+            write(line)
+        }
+        presses.removeAll { $0.left <= 0 }
+    }
+
+    /// What a mech is doing with its weapons, as one string: any change after a press means the press did something.
+    static func acting(_ m: Mech) -> String {
+        "\(m.spear.phase) \(m.throwT > 0) \(m.jabT > 0) \(m.jabStep) \(m.bubbleT > 0) \(m.firing) \(m.swingT > 0) \(m.salvoLeft) "
+            + "\(m.rocketCool > 0) \(m.plasmaCool > 0) \(m.chargeT > 0) \(m.dashT > 0)"
+    }
+
+    /// Why a button pressed in a mech might do nothing now: every reason the game has, as it checks them.
+    static func blocks(_ game: Game, _ p: Soldier, _ m: Mech, _ what: String) -> [String] {
+        var why: [String] = []
+        if m.dropT > 0 { why.append("still coming down") }
+        if m.embarkT < 1 { why.append(String(format: "still climbing in (%.0f%%)", m.embarkT * 100)) }
+        if m.contestBy != nil { why.append("someone on its hull is fighting for the hatch") }
+        if m.captive == p.id { why.append("SYLVARA's mind has it") }
+        if m.wrecked { why.append("wrecked") }
+        switch what {
+        case "fire":
+            if !m.has(.cannon) { why.append("its main weapon isn't fitted") }
+            if m.isCleric {
+                switch m.spear.phase {
+                case .hand: break
+                case .back: why.append("the spear is on its way back")
+                case .out, .stuck: break
+                }
+                if m.spear.phase == .hand {
+                    if m.spearCool > 0 { why.append(String(format: "the spear can't be thrown for %.1f s", m.spearCool)) }
+                    if m.throwT > 0 { why.append("already throwing") }
+                    if m.jabT > 0 { why.append("in the middle of a jab") }
+                    if m.catchT < Mech.catchTime { why.append("still catching the spear") }
+                }
+            } else if m.overheated {
+                why.append("overheated")
+            }
+        case "strike":
+            if m.isCleric {
+                if !m.has(.sword) { why.append("it has no jab (no sword feature)") }
+                if m.spear.phase != .hand { why.append("the spear isn't in hand (\(m.spear.phase))") }
+                if m.throwT > 0 { why.append("in the middle of a throw") }
+                if m.jabCool > 0 { why.append(String(format: "resting after a jab, %.2f s", m.jabCool)) }
+                if m.catchT < Mech.catchTime { why.append("still catching the spear") }
+            } else if !m.has(.sword) && !m.isAnvil {
+                why.append("no sword bought")
+            }
+        case "grenade":
+            if m.isCleric {
+                if !m.has(.bubble) { why.append("no bubble bought") }
+                if m.bubbleT > 0 { why.append("the bubble is already up") }
+                if m.bubbleCool > 0 { why.append(String(format: "the bubble can't go up for %.0f s", m.bubbleCool)) }
+            }
+        default: break
+        }
+        return why
+    }
+
+    /// A mech as the player has it: its kind, each line's mark, its armour and its weapons' state.
+    static func mechState(_ game: Game, _ p: Soldier, _ m: Mech) -> [String: Any] {
+        var marks: [String: Int] = [:]
+        for t in Mech.tracks(m.kind) { marks[t.name] = m.mark(t.feature) }
+        var l: [String: Any] = [
+            "kind": "\(m.kind)", "marks": marks, "features": Int(m.features.rawValue), "tide": m.tide,
+            "health": Int(m.health), "maxHealth": Int(m.maxHealth), "embark": (m.embarkT * 100).rounded() / 100,
+            "pos": [(m.pos.x * 100).rounded() / 100, (m.pos.y * 100).rounded() / 100, (m.pos.z * 100).rounded() / 100],
+            "role": "\(game.role)",
+        ]
+        if m.contestBy != nil { l["contestBy"] = m.contestBy! }
+        if let c = m.captive { l["captive"] = c == p.id ? "you" : "\(c)" }
+        if m.isCleric {
+            l["spear"] = "\(m.spear.phase)"
+            l["spearCool"] = (m.spearCool * 10).rounded() / 10
+            l["throwT"] = (m.throwT * 100).rounded() / 100
+            l["jabT"] = (m.jabT * 100).rounded() / 100
+            l["jabCool"] = (m.jabCool * 100).rounded() / 100
+            l["catchT"] = (Swift.min(m.catchT, 9) * 100).rounded() / 100
+            l["bubbleT"] = (m.bubbleT * 10).rounded() / 10
+            l["bubbleCool"] = (m.bubbleCool * 10).rounded() / 10
+            l["shieldUp"] = m.guardUp
+        } else {
+            l["heat"] = (m.heat * 100).rounded() / 100
+            l["overheated"] = m.overheated
+            l["rocketCool"] = (m.rocketCool * 10).rounded() / 10
+        }
+        return l
     }
 
     private func writeEnd(game: Game, reason: String) {

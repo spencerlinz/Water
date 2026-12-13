@@ -164,7 +164,8 @@ final class GameView: MTKView, MTKViewDelegate {
     private static let chatKey = "chatVisible"
     /// Diagnostics (`Diagnostics.swift`): every match written down for going over afterwards.
     private static let diagnosticsKey = "diagnostics"
-    private var diagnosticsOn = UserDefaults.standard.bool(forKey: GameView.diagnosticsKey)
+    /// On unless turned off: a match that goes wrong is written down without anyone having had to ask first.
+    private var diagnosticsOn = UserDefaults.standard.object(forKey: GameView.diagnosticsKey) as? Bool ?? true
     private let recorder = MatchRecorder()
     /// The player's command this frame, for the recorder to see what they were trying to do.
     private var lastPlayerCmd: UserCmd?

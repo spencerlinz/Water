@@ -5,7 +5,7 @@ import simd
 // on one knee for `ultraCharge`, then fires her pilot's mind along their aim. If it meets an enemy mech, they have it:
 // they pilot it as their own (its guns, its armour, everything bought for it), on their own squad's side, so it is their
 // squad's friend and its own squad's enemy for as long as it lasts. Its pilot rides along in it with nothing to do but
-// watch, or bail out. Meanwhile SYLVARA kneels where she was left, empty and helpless; anyone can shoot her, and
+// watch, none the wiser: their headset shows them water instead (`HijackFeed`). Meanwhile SYLVARA kneels where she was left, empty and helpless; anyone can shoot her, and
 // wrecking her ends it (and throws her pilot out). It ends as well when the time is up, when they let it go (Use), or
 // when the mech it holds is wrecked: then they are back in her. Each mark holds longer and comes back sooner.
 
@@ -191,23 +191,17 @@ extension Game {
         }
     }
 
-    /// The one whose mech it is, while someone else's mind has it: they ride in it and look about. Use bails out. On the
-    /// host.
+    /// The one whose mech it is, while someone else's mind has it: they ride in it, helpless, none the wiser. Their
+    /// headset shows them water (`HUD.drawHijackedFeed`), and nothing they press does anything, not even getting out:
+    /// it is over when SYLVARA's time is up, when she lets go, or when one of the two is wrecked. On the host.
     func captiveRide(_ s: Soldier, _ m: Mech, cmd: UserCmd) {
         let p = pose(of: m)
         s.pos = cockpit(of: m, p) - float3(0, Body.standEye, 0)
         s.vel = m.vel
         s.onGround = true
         s.scoped = false
-        let pressed = cmd.use && !s.useWasHeld
+        // Held through it, Use doesn't climb out the moment it ends.
         s.useWasHeld = cmd.use
-        guard pressed, royale?.killstreak == nil else { return }
-        m.captive = nil
-        s.captive = false
-        s.mechID = nil
-        s.pos = cockpit(of: m, p) + float3(0, 1.5, 0)
-        s.vel = float3(0, 14, 0) + float3(sin(m.yaw), 0, cos(m.yaw)) * 6
-        s.onGround = false
     }
 
     /// An enemy's SYLVARA left kneeling, in a mech's sight, for a bot with nobody else to shoot.
@@ -293,9 +287,39 @@ extension Presenter {
 }
 
 extension HUD {
-    /// In a mech that is someone else's mind's, or theirs to have: whose, how long is left, and how their own is doing.
+    /// SYLVARA's mind has this player's mech, and with it their headset: what they see is her feed (`HijackFeed`), not
+    /// the mech's. They are told nothing; the HUD carries on as ever over it, and they can do nothing, say nothing to
+    /// their squad and hear none of it (`GameView.hijacked`, `NetHost.relayVoice`, `Game.addPing`, `Game.addChat`).
+    var hijacked: Bool {
+        guard let p = game.player, p.alive, p.captive, let m = game.mech(piloting: p) else { return false }
+        return m.captive == p.id
+    }
+
+    /// The feed, over the whole screen and under everything else on it: cut to fill it, never stretched. Black until
+    /// its first frame.
+    func drawHijackedFeed(_ ui: UIBatch) {
+        let W = ui.size.x, H = ui.size.y
+        ui.rect(0, 0, W, H, float4(0, 0, 0, 1))
+        guard let t = feed else { return }
+        let picture = Float(t.width) / Float(Swift.max(t.height, 1)), screen = W / H
+        // The part of the picture shown: all of its height on a wider picture, all of its width on a taller one.
+        var u = float2(0, 1), v = float2(0, 1)
+        if picture > screen {
+            let keep = screen / picture
+            u = float2(0.5 - keep * 0.5, 0.5 + keep * 0.5)
+        } else {
+            let keep = picture / screen
+            v = float2(0.5 - keep * 0.5, 0.5 + keep * 0.5)
+        }
+        let a = (at: float2(0, 0), uv: float2(u.x, v.x)), b = (at: float2(W, 0), uv: float2(u.y, v.x))
+        let c = (at: float2(W, H), uv: float2(u.y, v.y)), d = (at: float2(0, H), uv: float2(u.x, v.y))
+        ui.image(t, triangles: [a, b, c, a, c, d], displayColours: true)
+    }
+
+    /// In a mech that is someone else's mind's: how long is left, and how their own is doing. Its own pilot is shown
+    /// nothing of it (`drawHijackedFeed`).
     func drawMindControl(_ ui: UIBatch, _ m: Mech) {
-        guard m.trance > 0, let me = game.player else { return }
+        guard m.trance > 0, let me = game.player, m.captive != me.id else { return }
         let W = ui.size.x, H = ui.size.y
         let violet = float4(0.8, 0.45, 1, 1)
         // The edges of the view, violet.
@@ -310,11 +334,6 @@ extension HUD {
         }
         let cx = W * 0.5, y: Float = H * 0.14
         let left = String(format: "%.1f", m.trance)
-        if m.captive == me.id {
-            ui.text("MK-ULTRA:  YOUR \(m.spec.name) IS UNDER THEIR CONTROL", cx, y, size: 26, color: violet, align: .center)
-            ui.text("\(left) s    SOMEBODY WRECK THEIR SYLVARA\(game.royale?.killstreak != nil ? "" : "    \(inputName(.drop)) BAIL OUT")", cx, y + 34, size: 16, color: float4(1, 1, 1, 0.8), align: .center)
-            return
-        }
         guard m.pilot == me.id else { return }
         ui.text("MK-ULTRA:  CONTROLLING \(m.spec.name)   \(left) s", cx, y, size: 26, color: violet, align: .center)
         // What is left of SYLVARA, kneeling where they left her.

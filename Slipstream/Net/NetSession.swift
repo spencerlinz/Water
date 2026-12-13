@@ -300,7 +300,8 @@ final class NetHost {
                     c.chatSaid = say.seq
                     let team = c.soldier.flatMap { $0 < game.soldiers.count ? game.soldiers[$0].team : nil }
                         ?? CharacterRoster.character(id: c.characterId)?.team ?? .attackers
-                    post(name: c.name, team: team, text: say.text)
+                    // Taken, but said to nobody, from a headset SYLVARA has (`hijacked`).
+                    if !hijacked(peer) { post(name: c.name, team: team, text: say.text) }
                 }
             }
             clients[peer] = c
@@ -338,10 +339,27 @@ final class NetHost {
         return game.royale != nil ? 100 + soldier.squad : soldier.team.rawValue
     }
 
-    /// Passes someone's voice on: to their own side in a match, to everyone in the lobby. Never back to them.
+    /// The host's player (nil) or a client, in a match, whose mech SYLVARA's mind has (`MindControl.swift`): her feed
+    /// is in their headset, so nobody hears them and they hear nobody.
+    func hijacked(_ peer: Int?) -> Bool {
+        guard started else { return false }
+        let s: Soldier?
+        if let peer = peer {
+            s = clients[peer]?.soldier.flatMap { $0 < game.soldiers.count ? game.soldiers[$0] : nil }
+        } else {
+            s = game.player
+        }
+        guard let s, s.alive, s.captive, let m = game.mech(piloting: s) else { return false }
+        return m.captive == s.id
+    }
+
+    /// Passes someone's voice on: to their own side in a match, to everyone in the lobby. Never back to them, and never
+    /// to or from a headset SYLVARA has.
     private func relayVoice(_ p: VoicePacket, from: Int?) {
+        guard !hijacked(from) else { return }
         let team = voiceTeam(from)
         func hears(_ listener: Int?) -> Bool {
+            if hijacked(listener) { return false }
             guard started, let team = team, let theirs = voiceTeam(listener) else { return true }
             return theirs == team
         }

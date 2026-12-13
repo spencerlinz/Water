@@ -469,15 +469,61 @@ enum TakeoverTest {
             _ = step(until: 2, aim(s, at: hip(u))) { me.mechID == u.id }
             let held = me.mechID == u.id
             step(0.5, UserCmd(yaw: u.yaw, pitch: 0))
-            // Its pilot bails out meanwhile.
+            // Its pilot tries to get out meanwhile, and can't.
             game.captiveRide(foe, u, cmd: UserCmd())
             var bail = UserCmd()
             bail.use = true
             game.captiveRide(foe, u, cmd: bail)
-            check("its own pilot can bail out of it", held && foe.mechID == nil && !foe.captive && u.pilot == me.id, "")
+            game.captiveRide(foe, u, cmd: UserCmd())
+            game.captiveRide(foe, u, cmd: bail)
+            check("its own pilot can't get out of it", held && foe.mechID == u.id && foe.captive && u.captive == foe.id && u.pilot == me.id, "")
             game.damageMech(s, 99999, by: ally, at: hip(s), from: hip(a))
             step(0.3)
-            check("SYLVARA wrecked, it is over, and her pilot is out of both", me.mechID == nil && u.pilot == nil && u.squad == foe.squad && u.trance == 0, "in \(me.mechID ?? -1)")
+            check("SYLVARA wrecked, it is over: her pilot is out of both, and it is its own pilot's again", me.mechID == nil && u.pilot == foe.id && foe.mechID == u.id && !foe.captive
+                  && u.squad == foe.squad && u.trance == 0, "in \(me.mechID ?? -1), its pilot \(u.pilot ?? -1)")
+        }
+        // The player's own taken: SYLVARA's feed in their headset, and no way out of it.
+        do {
+            clean()
+            let hers = mech(.sylvara, of: foe, at: field.at + ahead * 50, yaw: field.yaw + .pi)
+            let mine = mech(.standard, of: me, at: field.at, yaw: field.yaw)
+            put(mate, field.at + right * 12)
+            step(0.3, UserCmd(yaw: field.yaw, pitch: 0))
+            let hud = HUD(game: game)
+            let before = hud.hijacked
+            game.beginMindControl(foe, hers, mine)
+            step(0.3, UserCmd(yaw: field.yaw, pitch: 0))
+            check("taken, the HUD shows them her feed (not before)", !before && hud.hijacked && me.captive && me.mechID == mine.id, "")
+            let callouts = game.comms.callouts.count
+            game.addPing(Ping(id: 9001, owner: mate.id, kind: .enemy, pos: field.at + ahead * 20, target: -1, label: "", life: PingKind.enemy.life))
+            check("a squadmate's ping neither reads nor sounds in it", game.comms.callouts.count == callouts, "")
+            game.addChat(name: mate.name, team: mate.team, text: "you there?")
+            check("nor does anything said in chat, then or after", game.chatLines.last?.unheard == true, "")
+            // Everything pressed at once: nothing comes of it.
+            let pick = me.healPick, slot = me.holding
+            var all = UserCmd(yaw: field.yaw + 1, pitch: 0.2)
+            all.use = true
+            all.fire = true
+            all.grenade = true
+            all.jump = true
+            all.forward = 1
+            all.drop = true
+            all.heal = Consumable.medpack.rawValue
+            all.selectSlot = 1
+            all.inv = .pick(heal: pick == .medpack ? Consumable.patch.rawValue : Consumable.medpack.rawValue, explosive: me.explosivePick.rawValue)
+            let at = mine.pos
+            for k in 0..<60 {
+                all.use = k % 10 < 5
+                step(dt, all)
+            }
+            check("and nothing they press does anything: not Use to get out, not the inventory, not the mech", me.mechID == mine.id && me.captive && mine.captive == me.id
+                  && me.healPick == pick && me.holding == slot && length(mine.pos - at) < 0.5 && !mine.firing && mine.pilot == foe.id, "moved \(f(length(mine.pos - at), 2)) m")
+            game.endMindControl(hers)
+            step(0.2, UserCmd(yaw: field.yaw, pitch: 0))
+            game.addChat(name: mate.name, team: mate.team, text: "there you are")
+            game.addPing(Ping(id: 9002, owner: mate.id, kind: .enemy, pos: field.at + ahead * 20, target: -1, label: "", life: PingKind.enemy.life))
+            check("let go, it is theirs again, and the squad is heard again", !hud.hijacked && me.mechID == mine.id && mine.pilot == me.id && game.chatLines.last?.unheard == false
+                  && game.comms.callouts.count == callouts + 1, "")
         }
         // A miss.
         do {

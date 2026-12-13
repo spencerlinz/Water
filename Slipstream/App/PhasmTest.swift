@@ -425,7 +425,10 @@ enum PhasmTest {
         shoot.fire = true
         step(dt, shoot)
         step(0.1, aimAt(hull))
-        check("up close a shot does 500 to a mech, every pellet striking", target.health == 6000 - Mech.pistolVsMech && m.phasm.ammo == Mech.pistolShots - 1,
+        // (Facing away, it is struck in the back: a weak spot, `Game.hitZone`.)
+        let toward = normalize(float3(m.pos.x - target.pos.x, 0, m.pos.z - target.pos.z))
+        let zone = game.hitZone(target, at: hull + toward * target.spec.radius, from: m.pos + float3(0, m.spec.hipHeight, 0)).scale
+        check("up close a shot does 500 to a mech, every pellet striking (times \(zone) where it lands)", abs(6000 - target.health - Mech.pistolVsMech * zone) < 1 && m.phasm.ammo == Mech.pistolShots - 1,
               "\(Int(6000 - target.health)), \(m.phasm.ammo) left")
         let shotsBefore = m.phasm.ammo
         step(1.0 - dt, shoot)
@@ -494,7 +497,7 @@ enum PhasmTest {
         step(0.1, aimAt(hull))
         let nextHit = 6000 - target.health - sneakHit
         check("cloaked, its first shot is a sneak attack: four times the damage, 2,000 to a mech up close; the next, 500",
-              sneakHit == Mech.pistolVsMech * Mech.sneakAttack && nextHit == Mech.pistolVsMech && seenAfter,
+              abs(sneakHit - Mech.pistolVsMech * Mech.sneakAttack * zone) < 1 && abs(nextHit - Mech.pistolVsMech * zone) < 1 && seenAfter,
               String(format: "cloaked in %.1f s, then %.0f, then %.0f", cloakT, sneakHit, nextHit))
         game.mechs.removeAll { $0 === target }
         // 55 m off, much less: its pellets fall off with distance.
@@ -515,7 +518,7 @@ enum PhasmTest {
         game.mechs.removeAll { $0 === farOff }
         // Every pellet strikes the near side of its hull, 46 to 49 m from the muzzle as it happens to stand: about 0.4 of
         // the whole shot, either side of it. Under half is much less than up close.
-        check("55 m off, a shot does much less to it: the pellets fall off with distance", farDamage > 0 && farDamage < Mech.pistolVsMech * 0.5,
+        check("55 m off, a shot does much less to it: the pellets fall off with distance", farDamage > 0 && farDamage < Mech.pistolVsMech * 0.5 * zone,
               "\(Int(farDamage))")
 
         // Someone on foot a pellet strikes up close dies of it, whatever they wear: a full shield, with a squadmate still

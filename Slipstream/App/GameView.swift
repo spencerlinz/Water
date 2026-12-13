@@ -1940,6 +1940,7 @@ final class GameView: MTKView, MTKViewDelegate {
         cmd.drop = dropPressed
         dropPressed = false
         cmd.grenade = grenadePressed
+        cmd.impactFuse = controls.grenadeImpact
         grenadePressed = false
         cmd.flash = flashPressed
         flashPressed = false
@@ -3550,6 +3551,12 @@ final class GameView: MTKView, MTKViewDelegate {
         // Aiming down the sights: a press up and a press down, or up only while it's held.
         if button(ui, "AIM: \(controls.holdAim ? "HOLD" : "TOGGLE")", x: midX, y: my, w: midW, h: 32, size: 15) {
             controls.holdAimOn = controls.holdAim ? nil : true
+            saveControls()
+        }
+        my += 40
+        // Frags on a timer, or going off on what they hit: better against mechs.
+        if button(ui, "GRENADES: \(controls.grenadeImpact ? "ON CONTACT" : "TIMED")", x: midX, y: my, w: midW, h: 32, size: 15) {
+            controls.grenadeImpactOn = controls.grenadeImpact ? nil : true
             saveControls()
         }
         my += 40

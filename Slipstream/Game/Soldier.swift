@@ -579,6 +579,9 @@ struct UserCmd {
     var selectSlot: Int? = nil
     var drop = false
     var grenade = false
+    /// The player's grenade setting (`ControlSettings.grenadeImpact`): their frags go off on what they first hit, not on
+    /// the fuse. Sent with every command, so the host throws theirs as they set it.
+    var impactFuse = false
     /// Throw a flashbang, or with none a smoke. The grenade button throws one too, once there is no frag left to throw.
     var flash = false
     /// Throw a smoke grenade (`Smoke.swift`).
@@ -848,6 +851,8 @@ final class Soldier {
     var captive = false
     /// Use held, commandeering a mech (`Commandeer.swift`): each press counts once.
     var mashHeld = false
+    /// The fuse their frags are thrown with: on what they first hit, or on time (`UserCmd.impactFuse`).
+    var impactFuse = false
 
     var hasBomb = false
     /// The `!god` cheat: nothing hurts them and their money doesn't run out (`Cheats.swift`).

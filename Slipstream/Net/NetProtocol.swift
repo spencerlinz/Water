@@ -197,6 +197,8 @@ struct NetCommand: Equatable {
         /// The gun's attachment input, tapped and held (`Attachments.swift`).
         static let attachment = Buttons(rawValue: 1 << 17)
         static let lightSwitch = Buttons(rawValue: 1 << 18)
+        /// Their frags go off on what they hit (`UserCmd.impactFuse`).
+        static let impactFuse = Buttons(rawValue: 1 << 19)
     }
 
     var seq: UInt32 = 0

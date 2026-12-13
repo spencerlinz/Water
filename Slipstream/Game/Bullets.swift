@@ -224,7 +224,7 @@ extension Game {
             let royaleStats = mode == .royale ? w.royale : nil
             // (The .50's own number: it is made for this. `FiftyCal.swift`.)
             let base = w.kind == .fifty ? FiftyCal.vsMech : (royaleStats?.damage ?? w.damage) * Mech.smallArms
-            damageMech(m, base * GunMods.damageScales[b.mods.barrel], by: s, at: end)
+            damageMech(m, base * GunMods.damageScales[b.mods.barrel], by: s, at: end, from: end - dir * 2, zoned: true)
             onSound?(.impact(end, metal: true))
         } else if let v = victim {
             applyDamage(v, from: s, weapon: w, zone: zone, distance: distance, dir: dir, barrel: b.mods.barrel)

@@ -710,7 +710,7 @@ extension Game {
             }
             guard let at = hit else { continue }
             m.spear.struckMechs.append(o.id)
-            damageMech(o, Mech.spearVsMech * m.power(.cannon), by: s, at: at, from: a)
+            damageMech(o, Mech.spearVsMech * m.power(.cannon), by: s, at: at, from: a, zoned: true)
             effects.addPunch(at: at, dir: normalize(b - a))
             meleeSparks(at: at, dir: a - b, size: 1)
             onSound?(.explosion(at))

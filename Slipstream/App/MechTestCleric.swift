@@ -248,8 +248,11 @@ extension MechTest {
             out += dt
         }
         let afterOut = theirs.health
+        // (Where on it the spear struck: `Game.hitZone`.)
+        let toward = normalize(float3(m.pos.x - theirs.pos.x, 0, m.pos.z - theirs.pos.z))
+        let spearZone = game.hitZone(theirs, at: theirChest + toward * theirs.spec.radius, from: m.pos + float3(0, m.spec.hipHeight, 0)).scale
         check("Fire throws the spear, and it goes through an enemy mech, hurting it (not much)", m.spear.phase != .hand
-              && abs(12000 - afterOut - Mech.spearVsMech) < 1, String(format: "%.0f off it, spear %.0f m out", 12000 - afterOut, m.spear.flown))
+              && abs(12000 - afterOut - Mech.spearVsMech * spearZone) < 1, String(format: "%.0f off it (times %.1f where it struck), spear %.0f m out", 12000 - afterOut, spearZone, m.spear.flown))
         // Fire again: it comes back, through them again.
         step(0.3, cmd: aimAt(theirChest))
         var recall = aimAt(theirChest)

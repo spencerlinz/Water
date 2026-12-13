@@ -1315,6 +1315,7 @@ extension UserCmd {
         scopeToggle = b.contains(.scope)
         drop = b.contains(.drop)
         grenade = b.contains(.grenade)
+        impactFuse = b.contains(.impactFuse)
         flash = b.contains(.flash)
         smoke = b.contains(.smoke)
         grapple = b.contains(.grapple)
@@ -1352,6 +1353,7 @@ extension NetCommand {
         if c.scopeToggle { b.insert(.scope) }
         if c.drop { b.insert(.drop) }
         if c.grenade { b.insert(.grenade) }
+        if c.impactFuse { b.insert(.impactFuse) }
         if c.flash { b.insert(.flash) }
         if c.smoke { b.insert(.smoke) }
         if c.grapple { b.insert(.grapple) }

@@ -579,6 +579,9 @@ struct UserCmd {
     var selectSlot: Int? = nil
     var drop = false
     var grenade = false
+    /// The player's grenade setting (`ControlSettings.grenadeImpact`): their frags go off on what they first hit, not on
+    /// the fuse. Sent with every command, so the host throws theirs as they set it.
+    var impactFuse = false
     /// Throw a flashbang, or with none a smoke. The grenade button throws one too, once there is no frag left to throw.
     var flash = false
     /// Throw a smoke grenade (`Smoke.swift`).
@@ -821,6 +824,8 @@ final class Soldier {
     var katana = KatanaState()
     /// Where a bot means its next throw to land. A person's goes where they are looking.
     var grenadeTarget: float3?
+    /// The fuse their frags are thrown with: on what they first hit, or on time (`UserCmd.impactFuse`).
+    var impactFuse = false
     /// Whether they carry a sidearm. Without one `sidearm` only remembers the last; with no gun at all they have the knife
     /// in hand (`knifeOnly`).
     var hasSidearm = true

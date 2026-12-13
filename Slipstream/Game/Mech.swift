@@ -237,7 +237,22 @@ final class Mech {
     static let rocketDamage: Float = 110
     static let rocketVsMech: Float = 900
     /// A frag grenade going off against it.
+    /// Where on it a hit at one point landed (`Game.hitZone`), and what that does to the damage.
+    enum Zone {
+        case weak, normal, tough
+        var scale: Float {
+            switch self {
+            case .weak: return 1.5
+            case .normal: return 1
+            case .tough: return 0.5
+            }
+        }
+        /// How near its cockpit, in the parts' own metres, counts as the cockpit.
+        static let cockpitReach: Float = 0.75
+    }
     static let fragVsMech: Float = 300
+    /// A frag set to go off on contact, hitting a mech square: what it does to that one (in place of the blast's).
+    static let fragDirect: Float = 1000
     // The sword: raised, brought down and across in front, then back; what it reaches, and what it does.
     static let swingTime: Float = 0.75
     static let swingStrike: Float = 0.42
@@ -1788,7 +1803,7 @@ extension Game {
         effects.addTracer(from: o, to: end)
         onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(shotKind.rawValue), muzzle: o, end: end))
         if let other = struck {
-            damageMech(other, mechDamage * k, by: s, at: end)
+            damageMech(other, mechDamage * k, by: s, at: end, from: end - dir * 2, zoned: true)
         } else if let v = victim {
             var dmg = soldierDamage * k * (zone == 0 ? head : zone == 2 ? 0.8 : 1)
             hurtByMech(v, &dmg, by: s, weapon: weapon, headshot: zone == 0, lethal: best <= lethalWithin)
@@ -1957,8 +1972,8 @@ extension Game {
     // MARK: damage
 
     /// Mechs of other squads caught in a blast: hurt by how close it was to their body.
-    func blastMechs(at p: float3, by owner: Soldier, radius: Float, damage: Float) {
-        for m in mechs where m.landed && m.squad != owner.squad {
+    func blastMechs(at p: float3, by owner: Soldier, radius: Float, damage: Float, sparing: Int? = nil) {
+        for m in mechs where m.landed && m.squad != owner.squad && m.id != sparing {
             let d = blastDistance(m, p)
             if d < radius { damageMech(m, damage * (1 - 0.6 * d / radius), by: owner, at: p) }
         }
@@ -1973,11 +1988,29 @@ extension Game {
         }.min() ?? .greatestFiniteMagnitude
     }
 
+    /// Where on a mech something struck it, for how much that hurts (`Mech.Zone`): its cockpit and head, and its back
+    /// above the hips (where its works are) are weak; its legs, below the hips, are tough; the rest is plain armour.
+    func hitZone(_ m: Mech, at p: float3, from: float3?) -> Mech.Zone {
+        let pose = pose(of: m)
+        let hips = m.shownPos.y + m.spec.hipHeight
+        if length(p - m.cockpit(pose)) < Mech.Zone.cockpitReach * Mech.size { return .weak }
+        if p.y < hips - 0.15 * m.spec.hipHeight { return .tough }
+        // The back: struck from behind it, on the half of it facing away.
+        let fwd = float3(-sin(m.yaw), 0, -cos(m.yaw))
+        var out = p - m.shownPos
+        out.y = 0
+        let came = (from ?? p) - m.shownPos
+        if length(out) > 0.1, dot(normalize(out), fwd) < -0.35, dot(float3(came.x, 0, came.z), fwd) < 0 { return .weak }
+        return .normal
+    }
+
     /// Takes damage, and is wrecked at none left: it throws its pilot clear, collapses and blows up (`wreckMech`).
     /// `from` is where a blow came from when that isn't `p` (a blade's swing). A cleric's shield takes most of what
     /// strikes it or comes at it from in front of it, and a cleric's bubble what comes into it from enemies outside, while
     /// it holds (`MechCleric.swift`); `field` is the bubble's own harm, which neither stops.
-    func damageMech(_ m: Mech, _ amount: Float, by s: Soldier?, at p: float3, from: float3? = nil, field: Bool = false) {
+    /// `zoned`: a hit at one point (a bullet, a blade, a spear), which hurts by where on it it struck (`hitZone`); a
+    /// blast or a crush does not.
+    func damageMech(_ m: Mech, _ amount: Float, by s: Soldier?, at p: float3, from: float3? = nil, field: Bool = false, zoned: Bool = false) {
         guard m.health > 0 else { return }
         // A pilot in god mode (`Cheats.swift`): their mech can't be hurt either.
         if let pilot = m.pilot.flatMap(soldier), pilot.god { return }
@@ -1987,8 +2020,15 @@ extension Game {
             phasmHit(m)
         }
         var amount = amount
+        var zone = Mech.Zone.normal
         if !field {
-            if m.isCleric { amount *= m.shieldPasses(pose(of: m), at: p, from: from) }
+            // GABRIEL's shield: up or down, what strikes it does a tenth (`Mech.shieldBlock`), wherever it is.
+            let shield = m.isCleric ? m.shieldPasses(pose(of: m), at: p, from: from) : 1
+            amount *= shield
+            if zoned && shield >= 1 {
+                zone = hitZone(m, at: p, from: from)
+                amount *= zone.scale
+            }
             amount = bubbleTakes(amount, squad: m.squad, at: m.pos + float3(0, m.spec.hipHeight, 0), from: s, or: from ?? p)
             if amount <= 0 { return }
         }
@@ -1996,12 +2036,14 @@ extension Game {
         m.sinceHit = 0
         m.noteHit(amount)
         if let pilot = m.pilot, pilot == player?.id { shake = Swift.max(shake, Mech.hitShake(amount)) }
+        // A weak spot struck shows and sounds as a headshot does.
+        let weak = zone == .weak
         if let s, s === player {
             hitMarker = 0.22
-            hitMarkerHead = false
-            onSound?(.hitConfirm(headshot: false))
+            hitMarkerHead = weak
+            onSound?(.hitConfirm(headshot: weak))
         }
-        if let s { onNetEvent?(.hitConfirm(shooter: UInt8(clamping: s.id), headshot: false)) }
+        if let s { onNetEvent?(.hitConfirm(shooter: UInt8(clamping: s.id), headshot: weak)) }
         effects.addImpact(at: p, normal: normalize(p - (m.pos + float3(0, 3, 0))), metal: true)
         onNetEvent?(.impact(pos: p, normal: float3(0, 1, 0), metal: true))
         if let pilot = m.pilot.flatMap(soldier) { pilot.lastHitFrom = s?.pos ?? p; pilot.hurtFlash = Swift.max(pilot.hurtFlash, 0.4) }

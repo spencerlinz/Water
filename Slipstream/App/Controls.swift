@@ -321,6 +321,10 @@ struct ControlSettings: Codable, Equatable {
     /// down. Optional so that settings saved before it existed still load.
     var holdAimOn: Bool?
     var holdAim: Bool { holdAimOn == true }
+    /// Frags go off on what they first hit (a mech they hit square takes `Mech.fragDirect`), instead of on a timer.
+    /// Optional so that settings saved before it existed still load.
+    var grenadeImpactOn: Bool?
+    var grenadeImpact: Bool { grenadeImpactOn == true }
     /// The sticks' dead zones, as a share of their travel: how far each is pushed before it counts.
     var moveDeadZoneValue: Float?
     var lookDeadZoneValue: Float?

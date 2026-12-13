@@ -53,6 +53,11 @@ struct ThrownGrenade {
     var kind = GrenadeKind.frag
     /// A bomblet stuck to a mech, and where on it (`Bomblets.swift`).
     var stuck: StuckTo?
+    /// A frag set to go off on what it first hits (`ControlSettings.grenadeImpact`), how long it has flown (it arms
+    /// clear of the hand), and the mech it struck square, if it did: that one takes `Mech.fragDirect`. On the host.
+    var impact = false
+    var flown: Float = 0
+    var direct: Int?
     /// A flashbang: it blinds and deafens, and hurts nobody.
     var flash: Bool { kind == .flash }
 
@@ -93,6 +98,10 @@ extension Game {
     /// One held wound up in the hand (`Soldier.throwAim`) has only this much of it left to go when it is let go.
     static let handThrowTime: Float = 0.2
     static let grenadeFuse: Float = 2.4
+    /// A frag set to go off on contact: how long it flies before it is armed (clear of the hand), and how long it can go
+    /// without hitting anything before it goes off anyway.
+    static let impactArm: Float = 0.08
+    static let impactFuseLimit: Float = 6
     static let throwSpeed: Float = 17
     static let grenadeGravity: Float = 12
     static let grenadeRadius: Float = 0.032
@@ -121,6 +130,7 @@ extension Game {
             s.drawT = 0
             if s === player && !wound { onSound?(.grenadePin) }
         }
+        if isHuman(s) { s.impactFuse = cmd.impactFuse }
         guard s.throwT > 0 else { return false }
         s.throwT -= dt
         if s.throwT <= 0 {
@@ -153,12 +163,18 @@ extension Game {
             return
         }
         var (start, vel) = handThrow(s)
+        // A bot's goes off on contact when there is an enemy mech by what it throws at.
+        let aimedAt = s.grenadeTarget ?? s.pos
+        let impact = kind == .frag && (isHuman(s) ? s.impactFuse
+            : mechs.contains { $0.landed && !$0.wrecked && $0.squad != s.squad && length($0.pos - aimedAt) < 25 })
         if let target = s.grenadeTarget {
             vel = Game.lobVelocity(from: start, to: target, gentle: kind == .smoke)
             s.grenadeTarget = nil
         }
         nextGrenadeId &+= 1
-        thrownGrenades.append(ThrownGrenade(id: nextGrenadeId, owner: s.id, pos: start, vel: vel, fuse: kind.fuse, kind: kind))
+        var g = ThrownGrenade(id: nextGrenadeId, owner: s.id, pos: start, vel: vel, fuse: impact ? Game.impactFuseLimit : kind.fuse, kind: kind)
+        g.impact = impact
+        thrownGrenades.append(g)
         onNetEvent?(.grenadeThrown(id: nextGrenadeId, owner: UInt8(s.id), pos: start, vel: vel, kind: kind))
     }
 
@@ -241,6 +257,29 @@ extension Game {
         // picture in places (a trunk as the outline round it over a body's height, a prop wrapped in prisms, a dome as
         // the boxes that fill it) and faces only six ways.
         let struck = world.shotCast(origin: g.pos, dir: dir, maxT: distance + Game.grenadeRadius)
+        g.flown += dt
+        let armed = g.impact && g.flown > Game.impactArm
+        // A frag meets an enemy mech: set to go off on contact, it does, square on it; otherwise it bounces off its hull.
+        if role != .client, g.kind == .frag, let owner = soldier(g.owner),
+           let (m, t) = mechInWay(g.pos, dir, maxT: struck?.t ?? (distance + Game.grenadeRadius), squad: owner.squad) {
+            g.pos += dir * t
+            if armed {
+                g.direct = m.id
+                g.fuse = Swift.min(g.fuse, 0)
+                return
+            }
+            let axis = m.shownPos + float3(0, simd_clamp(g.pos.y - m.shownPos.y, 0, m.spec.height), 0)
+            var n = g.pos - axis
+            n.y = 0
+            n = length(n) > 0.01 ? normalize(n) : -dir
+            g.pos += n * 0.08
+            let into = -dot(g.vel, n)
+            if into > 0 {
+                g.vel = (g.vel + n * into * 1.42) * 0.6
+                onSound?(.impact(g.pos, metal: true))
+            }
+            return
+        }
         // PHASM's: an enemy mech in the way of one. A bomblet sticks to it, the canister splits on it.
         if role != .client, g.kind == .bomblet || g.kind == .cluster, let owner = soldier(g.owner),
            let (m, t) = mechInWay(g.pos, dir, maxT: struck?.t ?? (distance + Game.grenadeRadius), squad: owner.squad) {
@@ -254,6 +293,11 @@ extension Game {
             return
         }
         g.pos = hit.position + hit.normal * Game.grenadeRadius
+        // Set to go off on contact: it does, on whatever it meets.
+        if armed && role != .client {
+            g.fuse = Swift.min(g.fuse, 0)
+            return
+        }
         // PHASM's cluster splits on whatever it meets; a bomblet stays there.
         if g.kind == .cluster { g.fuse = Swift.min(g.fuse, 0) }
         if g.kind == .bomblet {
@@ -346,7 +390,9 @@ extension Game {
         blastDestruction(at: g.pos, wall: nil, kind: WallHole.frag, by: soldiers.first(where: { $0.id == g.owner }))
         guard let owner = soldiers.first(where: { $0.id == g.owner }) else { return }
         noiseEvents.append((g.pos, owner.team, 0))
-        blastMechs(at: g.pos, by: owner, radius: Game.blastRadius * 1.2, damage: Mech.fragVsMech)
+        // Struck square, a mech takes the whole of it; the blast reaches the others.
+        if let id = g.direct, let m = mechs.first(where: { $0.id == id }) { damageMech(m, Mech.fragDirect, by: owner, at: g.pos) }
+        blastMechs(at: g.pos, by: owner, radius: Game.blastRadius * 1.2, damage: Mech.fragVsMech, sparing: g.direct)
         let from = g.pos + float3(0, 0.15, 0)
         // It hurts enemies and whoever threw it. Teammates are safe, as they are from bullets.
         for v in soldiers where v.alive && (v === owner || v.team != owner.team) {

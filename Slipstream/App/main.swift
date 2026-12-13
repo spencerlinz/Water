@@ -215,6 +215,9 @@ if let i = arguments.firstIndex(of: "--melee-shots"), i + 1 < arguments.count {
 if arguments.contains("--mech-test") {
     exit(MechTest.run() ? 0 : 1)
 }
+if arguments.contains("--mech-zones-test") {
+    exit(MechZonesTest.run() ? 0 : 1)
+}
 if arguments.contains("--takeover-test") {
     exit(TakeoverTest.run() ? 0 : 1)
 }

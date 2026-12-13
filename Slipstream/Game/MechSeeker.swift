@@ -42,7 +42,7 @@ extension Mech {
     static let seekerHold: Float = 1.95
     static let seekerRing: Float = 0.42
     /// The claws' turn (radians, about their hinges): splayed open, closed on a boulder, closed into the bud.
-    static var seekerClawAngles = float3(-0.62, -0.2731, 0.30)
+    static var seekerClawAngles = float3(-0.62, -0.2185, 0.30)
     /// The hinges of the vines hanging down its front and its back, on its torso, and how long each hangs.
     static let seekerVineFront = float3(0, 0.3, -0.8)
     static let seekerVineBack = float3(0, 2.1, 0.7)

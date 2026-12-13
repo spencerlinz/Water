@@ -701,6 +701,26 @@ enum MechTest {
         // The fourth, GABRIEL, the cleric (`MechTestCleric.swift`).
         clericChecks(game: game, map: map, me: me, fighters: fighters, station: station, check: check)
 
+        // Game Master goes from a Mech Royale straight to a Territory on the same game: nothing of the royale's mechs
+        // comes along, not even one still falling in (it hung in the sky, drawn, where the royale had it).
+        do {
+            let falling = Mech(id: 90, owner: me.id, squad: me.squad, at: me.pos + float3(0, 40, 0), yaw: 0, kind: .cleric)
+            falling.dropT = Mech.dropTime
+            game.mechs.append(falling)
+            me.mechID = falling.id
+            game.emptySuits.removeAll()
+            game.load(map: GameMap(id: .timberfall))
+            check("a new map brings none of the last match's mechs", game.mechs.isEmpty && me.mechID == nil, "\(game.mechs.count) left")
+            let late = Mech(id: 91, owner: me.id, squad: me.squad, at: me.pos + float3(0, 40, 0), yaw: 0, kind: .cleric)
+            game.mechs.append(late)
+            game.royale = nil
+            game.setupTeams(player: CharacterRoster.fallback, name: "Tester")
+            game.startMatch()
+            for _ in 0..<120 { game.update(dt: dt, playerCmd: nil) }
+            check("a Territory after a Mech Royale has no mech in it, falling or standing", game.mechs.isEmpty && game.soldiers.allSatisfy { $0.mechID == nil },
+                  "\(game.mechs.count) mechs")
+        }
+
         print(failures == 0 ? "ALL MECH CHECKS PASSED" : "\(failures) FAILED")
         return failures == 0
     }

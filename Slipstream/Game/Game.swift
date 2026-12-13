@@ -362,9 +362,18 @@ final class Game {
     }
 
     private func droppedOnLoad() {
+        clearMechsLeftOver()
         effects.clear()
         noiseEvents.removeAll()
         killFeed.removeAll()
+    }
+
+    /// The mechs, empty suits and plasma scorch of a match gone by.
+    func clearMechsLeftOver() {
+        mechs.removeAll()
+        emptySuits.removeAll()
+        plasmaMarks.removeAll()
+        for s in soldiers { s.mechID = nil }
     }
 
     private func buildSpawnPlaces() {
@@ -460,6 +469,9 @@ final class Game {
         roundNumber = 0
         // Red barrels are one use a match, not a round: back for a new match.
         resetBarrels()
+        // A royale places its own mechs; any other match has none, whatever the last one left (Game Master goes
+        // straight from a Mech Royale to a Territory, a mech still dropping in would hang in the sky).
+        if royale == nil { clearMechsLeftOver() }
         for s in soldiers {
             s.money = Game.startingMoney
             s.kills = 0

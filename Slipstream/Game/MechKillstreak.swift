@@ -10,7 +10,7 @@ import simd
 // the last of the squad goes down, the streak goes back to 0 and they all come back together `wipeRespawnTime`
 // later, somewhere away from everyone else.
 //
-// The pick is changed with 1 to 5 (or the weapon key) at the start, while everyone stands still for
+// The pick is changed with 1 to 6 (or the weapon key) at the start, while everyone stands still for
 // `openingTime`, and while waiting to come back. A wreck pays its wrecker as ever (`wreckMech`); what they then
 // buy for their mech at a station (a buy station's shop opens from the cockpit) comes back with them in that kind, a
 // mark at a time (`MechMarks.swift`). Out, they can buy for the mech they'll come back in from where they watch
@@ -35,7 +35,7 @@ enum Killstreak {
     static let wipeRespawnTime: Float = 10
     /// At the start everyone stands still in their mech this long, to pick another.
     static let openingTime: Float = 10
-    /// The picks, in the order of the keys 1 to 5.
+    /// The picks, in the order of the keys 1 to 6 (`GameView.killstreakPickKeys`).
     static let kinds: [Mech.Kind] = [.standard, .anvil, .sylvara, .cleric, .phasm, .seeker]
     /// The buy code (`Game.buy`) that picks a kind: this plus its place in `kinds`. How a client tells the host.
     static let pickCode = 240

@@ -121,7 +121,7 @@ extension HUD {
         if game.killstreakChoosing(p) { drawMechPicker(ui, k, p, y: H * 0.62) }
     }
 
-    /// The five mechs in a row, the one picked lit, with the key for each.
+    /// The six mechs in a row, the one picked lit, with the key for each.
     private func drawMechPicker(_ ui: UIBatch, _ k: KillstreakState, _ p: Soldier, y: Float) {
         let W = ui.size.x
         let picked = k.pick(of: p, isPlayer: true)

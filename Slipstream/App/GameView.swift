@@ -804,9 +804,10 @@ final class GameView: MTKView, MTKViewDelegate {
             buyCenter.key(Int(code), action: action)
             return
         }
-        // Mech Killstreak, at the start or while out: 1 to 5 pick the mech, the weapon key the next one along.
+        // Mech Killstreak, at the start or while out: the number keys pick the mech (1 to 6, one for each in
+        // `Killstreak.kinds`), the weapon key the next one along.
         if let p = game.player, game.killstreakChoosing(p) {
-            if let n = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5].firstIndex(of: Int(code)) {
+            if let n = GameView.killstreakPickKeys.firstIndex(of: Int(code)) {
                 pickKillstreakMech(n)
                 return
             }
@@ -923,6 +924,10 @@ final class GameView: MTKView, MTKViewDelegate {
     }
 
     /// Mech Killstreak: the mech to come in next (`Killstreak.kinds`), kept for the next match too.
+    /// The keys that pick in Mech Killstreak's picker: one number key for each mech in `Killstreak.kinds`, in order.
+    static let killstreakPickKeys = Array([kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8,
+                                           kVK_ANSI_9].prefix(Killstreak.kinds.count))
+
     private func pickKillstreakMech(_ i: Int) {
         settings.killstreakMech = i
         saveSettings()
@@ -5929,7 +5934,7 @@ final class GameView: MTKView, MTKViewDelegate {
             }
             ry += 42
             if kind == .mechKillstreak {
-                // Everyone's own: the mech they start in (changed in the match with 1 to 5 while they wait).
+                // Everyone's own: the mech they start in (changed in the match with 1 to 6 while they wait).
                 ui.text("YOUR MECH", rightX, ry + 8, size: 15, color: label)
                 let bw: Float = (rightW - 100) / Float(Killstreak.kinds.count) - 4
                 for (i, k) in Killstreak.kinds.enumerated() {
@@ -8027,7 +8032,7 @@ extension GameView {
         pickKind(.mechKillstreak)
         frame(2)
         check("the lobby has Mech Killstreak, on its own Austin", settings.map == .austinKillstreak && buttonRects["MECH KILLSTREAK"] != nil)
-        check("and the mech to start in, all five", Killstreak.kinds.allSatisfy { buttonRects[$0.spec.name] != nil })
+        check("and the mech to start in, all six", Killstreak.kinds.allSatisfy { buttonRects[$0.spec.name] != nil })
         shot("killstreak_lobby")
         pickInput(.keyboardMouse)
         startFromLobby()
@@ -8045,6 +8050,16 @@ extension GameView {
         tap(controls.keyboard["swap"] ?? kVK_ANSI_Q, frames: 2)
         frame(30)
         check("the weapon key: the next one along, PHASM", game.mech(piloting: me)?.kind == .phasm, game.mech(piloting: me)?.spec.name ?? "none")
+        check("a number key for every mech in the picker", GameView.killstreakPickKeys.count == Killstreak.kinds.count)
+        tap(kVK_ANSI_6)
+        check("6 in the opening: THE SEEKER, at once", game.mech(piloting: me)?.kind == .seeker && settings.killstreakMech == Killstreak.index(of: .seeker),
+              game.mech(piloting: me)?.spec.name ?? "none")
+        shot("killstreak_opening_seeker")
+        tap(controls.keyboard["swap"] ?? kVK_ANSI_Q, frames: 2)
+        frame(30)
+        check("the weapon key after the last: round to the first", game.mech(piloting: me)?.kind == .standard, game.mech(piloting: me)?.spec.name ?? "none")
+        tap(kVK_ANSI_5)
+        check("5: PHASM again", game.mech(piloting: me)?.kind == .phasm)
         k.opening = 0.05
         frame(6)
         check("the opening over, the picker gone", !game.killstreakChoosing(me))
@@ -8102,7 +8117,7 @@ extension GameView {
             tap(kVK_ANSI_2)
             check("2: the ANVIL next time", k.picks[me.id] == .anvil)
             shot("killstreak_waiting")
-            // Upgrades bought from here: the inventory key opens the garage, 1 to 5 pick in it, a row's key buys, and it
+            // Upgrades bought from here: the inventory key opens the garage, the number keys pick in it, a row's key buys, and it
             // shuts as it opened.
             me.money = 30_000
             tap(inventory)

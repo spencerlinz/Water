@@ -25,10 +25,10 @@ extension BotBrain {
         }
         // Debris in reach: picked up, then thrown at them from range. None: a wall in front of it punched for some.
         if !close && !busy && !st.fireHeld && m.has(.cannon) {
-            if st.rock == 0 { cmd.fire = g.lumpInReach(m) != nil }
+            if st.rock == 0 { cmd.fire = g.debrisInReach(m) }
             else if onTarget && d > 18 && d < 190 { cmd.fire = true }
         }
-        if st.rock == 0 && !busy && st.punchCool <= 0 && m.has(.sword) && mind.swordT <= 0 && g.lumpInReach(m) == nil {
+        if st.rock == 0 && !busy && st.punchCool <= 0 && m.has(.sword) && mind.swordT <= 0 && !g.debrisInReach(m) {
             let fwd = g.aimFlat(m), at = m.pos + float3(0, 2 * Mech.size, 0)
             if g.structureAlong(at, at + fwd * Mech.punchReach * 0.8, within: 0.5) != nil {
                 cmd.drop = true
@@ -54,9 +54,14 @@ extension BotBrain {
     /// Where to go for something to throw, with nothing in its claw: the nearest debris lying within 60 m; else in on
     /// them, to punch.
     func seekerAmmoGoal(_ g: Game, _ m: Mech, foe: Soldier) -> float3? {
-        guard m.seeker.rock == 0, m.seeker.tearT <= 0, g.lumpInReach(m) == nil else { return nil }
+        guard m.seeker.rock == 0, m.seeker.tearT <= 0, !g.debrisInReach(m) else { return nil }
         let near = g.collapse.lumps.filter { g.time - $0.born < Mech.lumpLife && length($0.at - m.pos) < 60 }
             .min { length($0.at - m.pos) < length($1.at - m.pos) }
-        return near?.at ?? foe.pos
+        // Or the nearest heap of rubble where a building came down.
+        let heap = g.world.damage.current.fallen.values.filter { !$0.field.isEmpty }
+            .map { ($0.field.bounds.min + $0.field.bounds.max) * 0.5 }
+            .filter { length(float2($0.x - m.pos.x, $0.z - m.pos.z)) < 60 }
+            .min { length($0 - m.pos) < length($1 - m.pos) }
+        return near?.at ?? heap ?? foe.pos
     }
 }

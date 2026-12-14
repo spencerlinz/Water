@@ -77,6 +77,8 @@ extension Mech {
     /// Debris lying about to pick up: how long it lies there, and the most at once.
     static let lumpLife: Float = 150
     static let lumpsMost = 80
+    /// How deep rubble must be for its claw to pull a chunk out of it.
+    static let rubbleDeep: Float = 0.5
     // Throwing it: wound back over the shoulder, let go at `rockRelease`, followed through to `rockThrowTime`; how fast it
     // leaves the hand.
     static let rockThrowTime: Float = 0.95
@@ -534,8 +536,8 @@ extension Game {
     /// Fire with the claw empty: it reaches for the nearest piece of debris within its reach, if there is one (none:
     /// nothing happens; the HUD says so). On the host.
     func beginTear(_ s: Soldier, _ m: Mech, _ p: Mech.Pose) {
-        guard let i = lumpInReach(m) else { return }
-        m.seeker.tearAt = collapse.lumps[i].at
+        guard let at = lumpInReach(m).map({ collapse.lumps[$0].at }) ?? rubbleInReach(m) else { return }
+        m.seeker.tearAt = at
         m.seeker.tearWall = false
         m.seeker.tearT = 1e-3
         onSound?(.mechSwing(m.pos + float3(0, m.spec.hipHeight, 0), own: s === player))
@@ -544,10 +546,15 @@ extension Game {
     /// The claws close on the piece it reached for: it comes up in the claw, if it is still there. On the host.
     func tearOut(_ s: Soldier?, _ m: Mech) {
         let at = m.seeker.tearAt
-        guard let i = collapse.lumps.indices.min(by: { length(collapse.lumps[$0].at - at) < length(collapse.lumps[$1].at - at) }),
-              length(collapse.lumps[i].at - at) < 3 else { return }
-        let brick = collapse.lumps[i].brick
-        takeLump(i)
+        let brick: Bool
+        if let i = collapse.lumps.indices.min(by: { length(collapse.lumps[$0].at - at) < length(collapse.lumps[$1].at - at) }),
+           length(collapse.lumps[i].at - at) < 3 {
+            brick = collapse.lumps[i].brick
+            takeLump(i)
+        } else if Game.rubbleDepth(world.damage.current.fallen.values, at: at) > Mech.rubbleDeep {
+            // A chunk pulled out of a heap of rubble: there is always more.
+            brick = Game.brickAt(at)
+        } else { return }
         m.seeker.rock = brick ? 2 : 1
         m.seeker.swings = Mech.rockSwings
         rockDust(at: at, dir: float3(0, 1, 0))
@@ -563,11 +570,59 @@ extension Game {
         for (i, l) in collapse.lumps.enumerated() where time - l.born < Mech.lumpLife {
             let off = float3(l.at.x - m.pos.x, 0, l.at.z - m.pos.z)
             let d = length(off)
-            guard d <= Mech.tearReach, abs(l.at.y - m.pos.y) < 8, d < 2 || dot(off / d, fwd) > -0.3 else { continue }
+            guard d <= Mech.tearReach, Game.clawHeight(l.at.y - m.pos.y), d < 2 || dot(off / d, fwd) > -0.3 else { continue }
             if best == nil || d < best!.d { best = (i, d) }
         }
         return best?.i
     }
+
+    /// Whether `dy` (debris less the mech's feet) is in its claw's reach: down off a heap it stands on, or up on one.
+    static func clawHeight(_ dy: Float) -> Bool { dy > -14 && dy < 8 }
+
+    /// A heap of rubble its claw can reach (where a building came down, whenever it did, a SEEKER in the match or not):
+    /// the nearest point of it, at its top, under its feet or in front of it or beside it. A heap never runs out.
+    func rubbleInReach(_ m: Mech) -> float3? {
+        let heaps = world.damage.current.fallen.values.filter { f in
+            !f.field.isEmpty && f.field.bounds.min.x < m.pos.x + Mech.tearReach && f.field.bounds.max.x > m.pos.x - Mech.tearReach
+                && f.field.bounds.min.z < m.pos.z + Mech.tearReach && f.field.bounds.max.z > m.pos.z - Mech.tearReach
+        }
+        guard !heaps.isEmpty else { return nil }
+        let fwd = aimFlat(m)
+        let side = float3(-fwd.z, 0, fwd.x)
+        for r: Float in [0, 3, 6, 9, 12, 15, Mech.tearReach] {
+            var best: (p: float3, d: Float)?
+            for a in stride(from: Float(-2.2), through: 2.2, by: r < 1 ? 10 : 0.35) {
+                let off = r < 1 ? float3(0, 0, 0) : (fwd * cos(a) + side * sin(a)) * r
+                let p = float3(m.pos.x + off.x, m.pos.y, m.pos.z + off.z)
+                guard let top = Game.rubbleTopIn(heaps, at: p, below: m.pos.y + 8), Game.clawHeight(top - m.pos.y),
+                      Game.rubbleDepth(heaps, at: float3(p.x, top, p.z)) > Mech.rubbleDeep else { continue }
+                let d = abs(a)
+                if best == nil || d < best!.d { best = (float3(p.x, top, p.z), d) }
+            }
+            if let b = best { return b.p }
+        }
+        return nil
+    }
+
+    /// The top of the rubble at `p` in any of `heaps`, the highest at or under `y`.
+    static func rubbleTopIn<S: Sequence>(_ heaps: S, at p: float3, below y: Float) -> Float? where S.Element == CityDamage.FallenBuilding {
+        var best: Float?
+        for f in heaps { if let t = rubbleTop(f.field, at: p, below: y), best == nil || t > best! { best = t } }
+        return best
+    }
+
+    /// How deep the rubble is at `p` (its top at about `p.y`) in any of `heaps`: 0 where there is none.
+    static func rubbleDepth<S: Sequence>(_ heaps: S, at p: float3) -> Float where S.Element == CityDamage.FallenBuilding {
+        var deep: Float = 0
+        for f in heaps {
+            guard !f.field.isEmpty, let c = f.field.index(p.x, p.z) else { continue }
+            for l in f.field.layers where !l.floor[c].isNaN && abs(l.top[c] - p.y) < 1.5 { deep = Swift.max(deep, l.top[c] - l.floor[c]) }
+        }
+        return deep
+    }
+
+    /// Whether there is anything its claw can pick up: debris lying in reach, or a heap of rubble.
+    func debrisInReach(_ m: Mech) -> Bool { lumpInReach(m) != nil || rubbleInReach(m) != nil }
 
     /// How many pieces of debris its claw can reach (the HUD's count).
     func lumpsInReach(_ m: Mech) -> Int {
@@ -575,7 +630,7 @@ extension Game {
         return collapse.lumps.filter { l in
             let off = float3(l.at.x - m.pos.x, 0, l.at.z - m.pos.z)
             let d = length(off)
-            return time - l.born < Mech.lumpLife && d <= Mech.tearReach && abs(l.at.y - m.pos.y) < 8 && (d < 2 || dot(off / d, fwd) > -0.3)
+            return time - l.born < Mech.lumpLife && d <= Mech.tearReach && Game.clawHeight(l.at.y - m.pos.y) && (d < 2 || dot(off / d, fwd) > -0.3)
         }.count
     }
 

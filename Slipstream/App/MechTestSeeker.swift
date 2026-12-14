@@ -204,6 +204,45 @@ extension MechTest {
             press({ $0.fire = true }, then: Mech.tearTime + 0.1)
             check("Fire with debris in reach picks a piece up: in the claw, and gone from the ground",
                   m.seeker.rock != 0 && game.collapse.lumps.count == lying - 1 && m.seeker.swings == Mech.rockSwings, "rock \(m.seeker.rock)")
+
+            // MARK: the claw: rubble
+
+            // The heap where the building came down, with no debris lying about (as if it fell before there was a
+            // SEEKER): stood on top of it, Fire pulls chunk after chunk out of it.
+            let heaps = game.world.damage.current.fallen.values.filter { !$0.field.isEmpty }
+            var peak: float3?
+            for f in heaps {
+                let fd = f.field
+                for k in 0..<fd.nz { for i in 0..<fd.nx {
+                    let c = k * fd.nx + i
+                    for l in fd.layers where !l.floor[c].isNaN && l.top[c] - l.floor[c] > 1 && l.top[c] > (peak?.y ?? -1e9) {
+                        peak = float3(fd.x0 + (Float(i) + 0.5) * HeapField.cell, l.top[c], fd.z0 + (Float(k) + 0.5) * HeapField.cell)
+                    }
+                } }
+            }
+            if let top = peak {
+                game.collapse.lumps.removeAll()
+                m.seeker.rock = 0
+                stand(m, at: top + float3(0, 2, 0))
+                step(0.5, cmd: UserCmd(yaw: m.yaw, pitch: 0))
+                let raised = m.pos.y - game.mechGround(w.from + float3(0, 3, 0))
+                var pulled = 0
+                for _ in 0..<3 {
+                    m.seeker.rock = 0
+                    press({ $0.fire = true }, then: Mech.tearTime + 0.1)
+                    if m.seeker.rock != 0 && game.collapse.lumps.isEmpty { pulled += 1 }
+                }
+                check("stood on a heap of rubble with no debris lying about, Fire pulls chunk after chunk out of it",
+                      pulled == 3 && game.rubbleInReach(m) != nil, String(format: "%d of 3, standing %.1f m up on it", pulled, raised))
+                // And the debris below, from up on the heap.
+                let below = float3(m.pos.x, m.pos.y - 9, m.pos.z) + viewForward(yaw: m.yaw, pitch: 0) * 8
+                game.collapse.lumps = [SeekerLump(at: below, brick: false, born: game.time, turn: 0)]
+                check("and from up on it, debris lying 9 m below is in reach", game.lumpsInReach(m) == 1, "")
+                game.collapse.lumps.removeAll()
+            } else {
+                check("a heap of rubble where the building came down", false, "\(heaps.count) heaps")
+            }
+            m.seeker.rock = 0
         } else {
             check("a building's wall to punch", false, "")
         }

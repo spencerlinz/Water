@@ -740,10 +740,11 @@ extension HUD {
             // something for some.
             let st = m.seeker
             let lumps = game.lumpsInReach(m)
+            let heap = lumps == 0 && st.rock == 0 && st.tearT <= 0 && game.rubbleInReach(m) != nil
             let claw = st.tearT > 0 ? "PICKING UP..." : st.throwT > 0 ? "THROWING" : st.rock != 0 ? "THROW DEBRIS"
-                : lumps > 0 ? "PICK UP DEBRIS  \(lumps)" : "NO DEBRIS"
-            slot(0, .cannon, inputName(.fire), claw, st.tearT > 0 ? st.tearT / Mech.tearTime : st.rock != 0 || lumps > 0 ? 1 : 0, false)
-            if st.rock == 0 && st.tearT <= 0 && lumps == 0 {
+                : lumps > 0 ? "PICK UP DEBRIS  \(lumps)" : heap ? "PICK UP RUBBLE" : "NO DEBRIS"
+            slot(0, .cannon, inputName(.fire), claw, st.tearT > 0 ? st.tearT / Mech.tearTime : st.rock != 0 || lumps > 0 || heap ? 1 : 0, false)
+            if st.rock == 0 && st.tearT <= 0 && lumps == 0 && !heap {
                 ui.text("NO DEBRIS IN REACH - PUNCH OR SHOVE A BUILDING FOR SOME", W * 0.5, y - 40, size: 13,
                         color: float4(1, 0.75, 0.4, 0.85), align: .center)
             }

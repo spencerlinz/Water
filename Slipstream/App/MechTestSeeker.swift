@@ -243,6 +243,24 @@ extension MechTest {
                 check("a heap of rubble where the building came down", false, "\(heaps.count) heaps")
             }
             m.seeker.rock = 0
+
+            func fin(_ v: float3) -> Bool { v.x.isFinite && v.y.isFinite && v.z.isFinite }
+            // Pressed into the wall, its shoulder inside it: the punch's line has no length (once a NaN way that
+            // crashed the game in the ground's raycast).
+            let facing = m.yaw
+            for into: Float in [0, 0.5, 2, 4] {
+                m.pos = float3(w.at.x, w.from.y, w.at.z) - w.n * into
+                m.vel = .zero
+                face(atan2(w.n.x, w.n.z))
+                press({ $0.melee = true }, then: Mech.punchTime + Mech.punchRest + 0.05)
+                press({ $0.scopeToggle = true }, then: Mech.shoveTime + 0.2)
+                m.seeker.shoveCool = 0
+            }
+            check("punching and shoving from inside a wall it is pressed into breaks nothing, and nothing goes NaN",
+                  fin(m.pos) && m.health.isFinite && game.collapse.lumps.allSatisfy { fin($0.at) }, "")
+            stand(m, at: w.from)
+            face(facing)
+            m.seeker.punchCool = 0; m.seeker.shoveCool = 0
         } else {
             check("a building's wall to punch", false, "")
         }
@@ -277,6 +295,8 @@ extension MechTest {
         check("Fire again throws it: it flies, comes down on an enemy mech 60 m off, and hurts it badly",
               flew && m.seeker.rock == 0 && thrown > Mech.rockBlast.mech * 0.5, String(format: "%.0f off it in %.1f s", thrown, t))
         game.mechs.removeAll { $0 === theirs }
+        // (The throw followed through: a straight throw lands before its arm comes down.)
+        step(Mech.rockThrowTime, cmd: UserCmd(yaw: m.yaw, pitch: 0))
 
         // MARK: the throw, at someone on foot
 
@@ -292,6 +312,8 @@ extension MechTest {
               String(format: "health %.0f", rival.health))
         revive(rival)
         put(rival, seekerParking(station))
+
+        step(Mech.rockThrowTime, cmd: UserCmd(yaw: m.yaw, pitch: 0))
 
         // MARK: swung
 
@@ -434,6 +456,43 @@ extension MechTest {
                 revive(s)
                 put(s, seekerParking(station) + float3(Float(s.id) * 3, 0, 0))
             }
+        }
+
+        // MARK: the throw's path
+
+        do {
+            // Let go straight at the crosshair's point, fast.
+            m.seeker.rock = 1
+            let from = m.seekerHold(game.pose(of: m))
+            let aimed = game.mechAim(m)
+            let before = game.projectiles.count
+            game.throwRock(me, m)
+            let thrown = game.projectiles.count > before ? game.projectiles.last : nil
+            let along = thrown.map { dot(normalize($0.vel), normalize(aimed - from)) } ?? 0
+            check("the debris is thrown straight at the crosshair's point, fast, with no lob", along > 0.9999 && abs((thrown.map { length($0.vel) } ?? 0) - Mech.rockSpeed) < 1,
+                  String(format: "%.5f along the aim, %.0f m/s", along, thrown.map { length($0.vel) } ?? 0))
+            game.projectiles.removeAll()
+            // Up in the clear, thrown level: how far below the line it is at 40 m and at 150 m.
+            func drop(at range: Float) -> Float {
+                let start = float3(m.pos.x, 900, m.pos.z)
+                var r = Projectile(pos: start, vel: float3(Mech.rockSpeed, 0, 0), shooter: me.id, mech: m.id, power: 1)
+                r.kind = .boulder
+                r.life = r.kind.life
+                game.projectiles = [r]
+                var low: Float = 0
+                for _ in 0..<600 {
+                    game.royale?.phase = .live
+                    game.update(dt: dt, playerCmd: UserCmd(yaw: m.yaw, pitch: 0))
+                    guard let q = game.projectiles.first else { break }
+                    if q.pos.x - start.x >= range { low = start.y - q.pos.y; break }
+                }
+                game.projectiles.removeAll()
+                return low
+            }
+            let near = drop(at: 40), far = drop(at: 150)
+            check("it lands on the crosshair at short range, and only a little low far off: hold over a long throw",
+                  near < 0.35 && far > 1.5 && far < 4.5, String(format: "%.2f m low at 40 m, %.2f m at 150 m", near, far))
+            m.seeker.rock = 0
         }
 
         // MARK: a client takes it in

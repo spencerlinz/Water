@@ -59,6 +59,8 @@ final class Terrain {
 
     /// The ground's height anywhere. Off the edge of the grid it carries on level from the edge.
     @inline(__always) func height(_ x: Float, _ z: Float) -> Float {
+        // (A NaN or infinite place would trap turned to an index: the ground at the grid's corner instead.)
+        guard x.isFinite && z.isFinite else { return heights.first ?? 0 }
         let fx = Swift.min(Swift.max((x - minX) / cell, 0), Float(nx - 1) - 0.0001)
         let fz = Swift.min(Swift.max((z - minZ) / cell, 0), Float(nz - 1) - 0.0001)
         let ix = Int(fx), iz = Int(fz)
@@ -82,6 +84,7 @@ final class Terrain {
 
     /// Where a ray first goes under the ground, within `maxT`. One that starts under it has met it already.
     func raycast(origin o: float3, dir d: float3, maxT: Float) -> (t: Float, normal: float3)? {
+        guard o.x.isFinite && o.y.isFinite && o.z.isFinite && d.x.isFinite && d.y.isFinite && d.z.isFinite && maxT.isFinite else { return nil }
         var t0: Float = 0, t1 = maxT
         // Nothing is hit above the highest ground: skip to where the ray comes down to that, stop where it climbs past.
         if o.y > maxHeight {

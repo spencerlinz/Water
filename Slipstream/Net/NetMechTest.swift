@@ -674,7 +674,7 @@ enum NetMechTest {
                     }
                     play(0.5, plain)
                     check("Fire again throws it: it flies on the joiner's Mac where the host has it, and lands gone from both",
-                          flying && apart < 6 && sk.seeker.rock == 0 && mine.seeker.rock == 0 && !clientGame.projectiles.contains { $0.kind.isBoulder },
+                          flying && apart < Mech.rockSpeed * 0.08 && sk.seeker.rock == 0 && mine.seeker.rock == 0 && !clientGame.projectiles.contains { $0.kind.isBoulder },
                           String(format: "%.1f m apart at closest; in the claw %d and %d; %d still flying there", apart, Int(sk.seeker.rock), Int(mine.seeker.rock),
                                  clientGame.projectiles.filter { $0.kind.isBoulder }.count))
                     var walk = plain

@@ -649,7 +649,7 @@ def drape(body, root, length, off, rng, step=0.05, ymin=-9.0, stiff=0.6, flare=N
     g = np.array([0.0, -1.0, 0.0])
     # Off at first along the surface, down its slope, lifted a little off it.
     tang = g - n0 * np.dot(g, n0)
-    d = unit(start) if start is not None else unit((unit(tang) if np.linalg.norm(tang) > 1e-3 else g) + n0 * 0.35)
+    d = unit(start) if start is not None else unit((unit(tang) if np.linalg.norm(tang) > 1e-3 else g) + n0 * 0.08)
     run = 0.0
     while run < length:
         push = np.zeros(3)
@@ -677,8 +677,8 @@ def drape(body, root, length, off, rng, step=0.05, ymin=-9.0, stiff=0.6, flare=N
     return np.array(pts), np.array(faces)
 
 
-def grow_mane(S, body, roots, rng, ymin, kinds, flare=None, off0=0.04, layers=0.07, lengths=(0.8, 2.6), stiff=0.6,
-              widths=(0.05, 0.1)):
+def grow_mane(S, body, roots, rng, ymin, kinds, flare=None, off0=0.02, layers=0.03, lengths=(0.5, 1.6), stiff=0.45,
+              widths=(0.03, 0.065)):
     """Strands from each root in `roots` (points on the body), of the kinds given per root ('h' hair, 'v' vine,
     'r' rope), layered at different heights off the body."""
     for root, kind in zip(roots, kinds):
@@ -689,13 +689,13 @@ def grow_mane(S, body, roots, rng, ymin, kinds, flare=None, off0=0.04, layers=0.
             if len(P) > 3:
                 hair(S, P, widths[0] * 0.45 + (widths[1] - widths[0] * 0.45) * rng.random() ** 1.6, rng, face=F, ymin=ymin)
         elif kind == "v":
-            r = rng.uniform(0.018, 0.03)
+            r = rng.uniform(0.012, 0.02)
             P, _ = drape(body, root, L, off0 + r + rng.uniform(0, layers * 0.6), rng, ymin=ymin + rng.uniform(0, 0.3),
                          stiff=stiff, flare=flare)
             if len(P) > 3:
                 vine(S, P, r, rng)
         else:
-            r = rng.uniform(0.045, 0.065)
+            r = rng.uniform(0.03, 0.042)
             P, _ = drape(body, root, L, off0 + r * 0.8, rng, ymin=ymin + rng.uniform(0, 0.2), stiff=stiff, flare=flare)
             if len(P) > 3:
                 rope(S, P, r, rng)
@@ -1107,14 +1107,14 @@ def pelvis():
     sinews(S, body, rng, 0.55, -0.4, 7, r=(0.05, 0.08), twist=2.0, reach=1.0)
     wrap(S, body, rng, 12, 0.5, -0.4)
     # Vines hanging over the hips, from the belt.
-    hang = Body().shell([(r[0], r[1], r[2], r[3], 0.0) for r in PEL], 2.3, 0.08)
+    hang = Body().shell([(r[0], r[1], r[2], r[3], 0.0) for r in PEL], 2.3, 0.1)
     for s in (-1, 1):
         hang.ell((s * 0.7, -0.05, 0), (0.36, 0.4, 0.42))
     roots = []
     for _ in range(12):
         a = rng.uniform(0.6, 5.7)
         roots.append(hang.project(np.array([math.sin(a) * 0.9, rng.uniform(0.15, 0.35), -math.cos(a) * 0.8]), 0.0))
-    grow_mane(S, hang, roots, rng, -1.15, kinds_for(len(roots), rng, 0.25, 0.04), lengths=(0.5, 1.4), off0=0.03)
+    grow_mane(S, hang, roots, rng, -0.9, kinds_for(len(roots), rng, 0.25, 0.04), lengths=(0.3, 0.8))
     S.flush(m)
     return m, {"hipL": [-HIP_HALF, 0, 0], "hipR": [HIP_HALF, 0, 0], "waist": [0, WAIST, 0]}
 
@@ -1130,8 +1130,8 @@ HOOD_R = np.array([0.62, 0.25, 0.52])
 TORSO_FLESH = [(-0.2, 0.56, 0.44, 0.4, 0.0)] + TORSO[:-2] + [(2.26, 0.6, 0.28, 0.5, 0.09)]   # its crown left to the nest
 
 
-def torso_body(grow=0.08):
-    b = Body().shell(TORSO, TORSO_E[0], grow)
+def torso_body(grow=0.04):
+    b = Body().shell(TORSO, TORSO_E[0], grow + 0.04)
     b.ell(HOOD_C, HOOD_R + grow)
     b.ell(RB_C, RB_R + 0.04)
     b.ell((0, 1.66, -0.52), (0.42, 0.22, 0.2))
@@ -1313,18 +1313,17 @@ def torso():
     def gen_side(r):
         return np.array([r.choice([-1, 1]) * r.uniform(0.6, 0.72), r.uniform(2.2, 2.4), -0.42])
 
-    flare = (np.array([0.0, 0.0, 0.0]), 0.05)
-    for gen, count, lengths, ymin, vines in ((gen_hood, 16, (1.2, 2.8), -1.0, 0.1), (gen_back, 17, (1.6, 3.2), -1.0, 0.12),
-                                             (gen_front, 16, (1.4, 2.8), -1.0, 0.12), (gen_side, 6, (0.8, 1.6), 0.6, 0.0)):
+    flare = None
+    for gen, count, lengths, ymin, vines in ((gen_hood, 16, (0.7, 1.6), -0.2, 0.1), (gen_back, 17, (0.9, 1.9), -0.3, 0.12),
+                                             (gen_front, 16, (0.8, 1.6), -0.2, 0.12), (gen_side, 6, (0.5, 0.9), 1.2, 0.0)):
         roots = sample_roots(body, gen, count, rng)
-        grow_mane(S, body, roots, rng, ymin, kinds_for(count, rng, vines, 0.0), flare=flare, lengths=lengths,
-                  off0=0.05, layers=0.06 if gen is gen_hood else 0.12)
+        grow_mane(S, body, roots, rng, ymin, kinds_for(count, rng, vines, 0.0), flare=flare, lengths=lengths)
     # Thick ropes over the shoulders, front and back; vines wound across the belly and back, shoulder to hip.
     for s in (-1, 1):
         for z0 in (0.55,):
             root_ = body.project(np.array([s * 0.95, 2.3, z0]))
-            P, _ = drape(body, root_, 3.0, 0.1, rng, ymin=-0.9, stiff=0.85, flare=flare)
-            rope(S, P, 0.06, rng)
+            P, _ = drape(body, root_, 1.7, 0.05, rng, ymin=-0.3, stiff=0.5)
+            rope(S, P, 0.04, rng)
     for k in range(3):
         s = 1 if k % 2 else -1
         front = k < 2
@@ -1350,9 +1349,10 @@ def torso():
 
 
 def hang(S, body, rng, y0, y1, count, ymin, lengths=(0.3, 0.9), reach=0.5):
+    lengths = np.asarray(lengths)
     roots = sample_roots(body, lambda r: np.array([math.sin(a := r.uniform(0, TAU)) * reach, r.uniform(y1, y0),
                                                    math.cos(a) * reach]), count, rng)
-    grow_mane(S, body, roots, rng, ymin, kinds_for(len(roots), rng, 0.3, 0.0), lengths=lengths, off0=0.05, layers=0.04)
+    grow_mane(S, body, roots, rng, ymin, kinds_for(len(roots), rng, 0.3, 0.0), lengths=lengths * 0.6, widths=(0.025, 0.05))
 
 
 def thigh():
@@ -1452,8 +1452,8 @@ def upper_arm(s):
     vine_limb(m, S, rng, [(0.38, 0.28), (0.05, 0.47), (-0.5, 0.36), (-1.0, 0.34), (-1.58, 0.27)], 25, 63 + s)
     bolt(m, (s * 0.34, -UPPER, 0.0), (s, 0, 0), 0.085)
     ba.hose(m, (-s * 0.16, -1.18, 0.32), (-s * 0.22, -1.45, 0.4), (-s * 0.18, -1.66, 0.36), (-s * 0.08, -1.82, 0.24), 0.03, 4)
-    # Long hair over the shoulder, hanging down the arm and spreading as it falls, so the mass widens like a cone.
-    drape_body = Body().ell(c, (0.6, 0.62, 0.62)).cap((0, -0.4, 0), (0, -1.6, 0), 0.46, 0.38).cap((0, -1.5, -0.1), (0, -3.2, -0.3), 0.44)
+    # Hair over the shoulder, lying close down the arm.
+    drape_body = Body().ell(c, (0.56, 0.56, 0.56)).cap((0, -0.2, 0), (0, -1.6, 0), 0.52, 0.36)
 
     def gen(r):
         a = r.uniform(-2.6, 2.6)
@@ -1462,8 +1462,7 @@ def upper_arm(s):
         return c + unit(d) * 0.9
 
     roots = sample_roots(drape_body, gen, 11, rng)
-    grow_mane(S, drape_body, roots, rng, -2.7, kinds_for(len(roots), rng, 0.12, 0.03), lengths=(1.4, 3.0), off0=0.05,
-              layers=0.1, flare=(np.array([-s * 0.8, 0, 0]), 0.07), widths=(0.05, 0.1))
+    grow_mane(S, drape_body, roots, rng, -1.55, kinds_for(len(roots), rng, 0.12, 0.03), lengths=(0.7, 1.5))
     S.flush(m)
     return m, {"elbow": [0, -UPPER, 0]}
 
@@ -1656,27 +1655,29 @@ def curtain(width_top, width_bot, length, path_z, count, seed, ropes=3, vines=0.
             hair(S, P, wmin * 0.45 + (wmax - wmin * 0.45) * rng.random() ** 1.6, rng, face=face, flat=rng.uniform(0.25, 0.45),
                  ymin=-length)
         elif kind == "v":
-            vine(S, P, rng.uniform(0.018, 0.03), rng, thorns=0.4)
+            vine(S, P, rng.uniform(0.012, 0.02), rng, thorns=0.4)
         else:
-            rope(S, P, rng.uniform(0.045, 0.065), rng)
+            rope(S, P, rng.uniform(0.03, 0.042), rng)
     S.flush(m)
     return m
 
 
 def vines_front():
     def z(x, t):
-        return 0.22 * (x / 1.0) ** 2 * max(0.0, 1 - t * 1.5) + 0.04 * t
-    m = curtain(2.0, 2.2, 2.4, z, 26, 1001, ropes=2, rise_max=0.35)
+        # Back against the belly and the hips under it (+Z), curving round the sides at the top.
+        return 0.2 * (x / 1.0) ** 2 * max(0.0, 1 - t * 1.5) + 0.24 * min(1.0, t / 0.45)
+    m = curtain(1.9, 2.0, 1.5, z, 24, 1001, ropes=2, wmin=0.035, wmax=0.07, rise_max=0.3, top_r=0.035)
     return m, {"bottom": [0, -2.4, 0]}
 
 
 def vines_back():
     def z(x, t):
-        y = -t * 4.4
-        over = 0.16 * min(1.0, -y / 0.5) ** 0.7     # out over the hump, then straight down
+        y = -t * 2.8
+        over = 0.1 * min(1.0, -y / 0.5) ** 0.7      # over the hump, down the back
         wrap = -0.4 * (x / 1.3) ** 2 * max(0.0, 1 - t / 0.25)
-        return over + wrap + 0.03 * t
-    m = curtain(2.6, 3.4, 4.4, z, 36, 1002, ropes=3, wmin=0.06, wmax=0.12, rise_max=0.25, top_r=0.035)
+        tuck = -0.25 * min(1.0, max(0.0, (-y - 1.9) / 0.6))   # in under the torso, against the hips
+        return over + wrap + tuck
+    m = curtain(2.5, 2.7, 2.8, z, 34, 1002, ropes=3, wmin=0.04, wmax=0.08, rise_max=0.25, top_r=0.03)
     return m, {"bottom": [0, -4.4, 0]}
 
 

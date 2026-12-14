@@ -83,7 +83,8 @@ extension Mech {
     // leaves the hand.
     static let rockThrowTime: Float = 0.95
     static let rockRelease: Float = 0.58
-    static let rockSpeed: Float = 85
+    /// Thrown like a beast: fast and straight where it's aimed, dropping like a rifle bullet (3 m by 150 m off).
+    static let rockSpeed: Float = 150 * (Body.gravity / (2 * 3)).squareRoot()
     /// Its blast where it lands: how far, what it does to someone on foot and to a mech at the middle (`Projectile.Kind.boulder`).
     static let rockBlast: (radius: Float, soldier: Float, mech: Float) = (9, 220, 2200)
     static let rockVsStructure: (damage: Float, reach: Float) = (800, 4.5)
@@ -210,7 +211,7 @@ extension Mech {
         if s.tearT > 0 {
             let reach = s.tearAt
             let to = reach - shoulderR
-            let out = shoulderR + normalize(to) * Swift.min(length(to), (Mech.seekerUpperArm + Mech.seekerHold) * k * 0.97)
+            let out = shoulderR + Game.unit(to, or: flatFwd) * Swift.min(length(to), (Mech.seekerUpperArm + Mech.seekerHold) * k * 0.97)
             let carry = shoulderR + torsoRight * (0.35 * k) - up * (0.55 * k) + flatFwd * (1.4 * k)
             handR += (out - handR) * tear
             if s.tearT > 0.75 { handR += (carry - handR) * ease((s.tearT - 0.75) / 0.4) }
@@ -276,7 +277,7 @@ extension Mech {
         }
         p.tabard = Mech.frame(at: hinge, back: -legFwd, up: up) * float4x4(rotationX: Swift.min(front, 1.2))
         let backAt = p.torso.transformPoint(Mech.seekerVineBack * k)
-        let flatBack = normalize(float3(torsoBack.x, 0, torsoBack.z))
+        let flatBack = Game.unit(float3(torsoBack.x, 0, torsoBack.z), or: -flatFwd)
         var behind = 0.08 + 0.18 * saturate(speed / sp.runSpeed)
         for i in 0..<2 {
             for q in [p.knee[i], p.ankle[i], (p.hip[i] + p.knee[i]) * 0.5] {
@@ -490,6 +491,13 @@ extension Game {
     /// The flat way it faces.
     func aimFlat(_ m: Mech) -> float3 { float3(-sin(m.yaw), 0, -cos(m.yaw)) }
 
+    /// `v` made a unit long; `or` where it is too short to have a way (a point inside a wall gives a line of no length,
+    /// and a NaN way crashed the ground's raycast).
+    static func unit(_ v: float3, or fallback: float3) -> float3 {
+        let l = length(v)
+        return l > 1e-3 && l.isFinite ? v / l : fallback
+    }
+
     /// A blow from `a` to `b` (its shoulder to past its fist): the building it meets there broken in (a hole, the parts
     /// round it hurt, cars by it blown up), and the dust and stone of it. Nothing met: a shock in the air.
     /// It stands taller than most of what it punches: the blow's line from its shoulder, else the same reach in front of
@@ -506,7 +514,7 @@ extension Game {
             blastCars(at: b, reach: 4, by: s)
             return
         }
-        let d = normalize(at - from)
+        let d = Game.unit(at - from, or: fwd)
         let hit = world.shotCast(origin: at - d * 2, dir: d, maxT: 5)
         blastWall(at: hit?.position ?? at, hit: hit, kind: WallHole.fist)
         hurtStructure(at: at, damage: blow.damage * power, reach: blow.reach, by: s)
@@ -665,13 +673,14 @@ extension Game {
         collapse.lumps.remove(at: i)
     }
 
-    /// Let go of at the top of the throw: from the claw, where its pilot aims, lobbed to come down there (straight at it
-    /// if it's near, as high as it must if it's far). On the host.
+    /// Let go of at the top of the throw: from the claw, straight at where its pilot aims, fast, gravity dropping it a
+    /// little over a long way (a rifle bullet's drop: hold over for a long throw). On the host.
     func throwRock(_ s: Soldier, _ m: Mech) {
         guard m.seeker.rock != 0 else { return }
         let from = m.seekerHold(pose(of: m))
         let to = mechAim(m)
-        let vel = Game.lob(from: from, to: to, speed: Mech.rockSpeed)
+        // Straight at the crosshair's point (no lob): what drops it is gravity alone, a little over a long way.
+        let vel = Game.unit(to - from, or: viewForward(yaw: s.yaw, pitch: s.pitch)) * Mech.rockSpeed
         let kind = m.seeker.rock
         m.seeker.rock = 0
         m.seeker.swings = 0
@@ -819,7 +828,7 @@ extension Game {
         // Mechs in front shoved back.
         for o in mechs where o !== m && o.landed && !o.wrecked && o.squad != m.squad && inMelee(m, o.pos, wide: o.spec.radius, reach: Mech.shoveReach + 2, arc: 0.7) {
             damageMech(o, Mech.shoveVsMech * power, by: s, at: o.pos + float3(0, o.spec.hipHeight, 0), from: m.pos + float3(0, m.spec.hipHeight, 0))
-            let away = normalize(float3(o.pos.x - m.pos.x, 0, o.pos.z - m.pos.z) + fwd * 0.5)
+            let away = Game.unit(float3(o.pos.x - m.pos.x, 0, o.pos.z - m.pos.z) + fwd * 0.5, or: fwd)
             o.vel += away * 16
             // And shoved back where it stands, empty or not, if there is room.
             for d: Float in [5, 3, 1.5] {

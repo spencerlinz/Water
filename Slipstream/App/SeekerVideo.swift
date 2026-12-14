@@ -189,6 +189,13 @@ enum SeekerVideo {
             return Camera(eye: m.pos + d * 38 + float3(0, 9, 0), at: m.pos + float3(0, H2, 0), fov: 50)
         }
         film("", 0.1, snap: (0, "back"), cmd: level) { _ in Camera(eye: m.pos - dir * 36 + across * 8 + float3(0, 10, 0), at: m.pos + float3(0, H2, 0), fov: 50) }
+        // Close on the vines that hang off it, from the side and from in front.
+        film("ITS VINES HANG CLOSE", 0.1, snap: (0, "vines_side"), cmd: level) { _ in
+            Camera(eye: m.pos + across * 17 + dir * 4 + float3(0, H2 * 1.3, 0), at: m.pos + float3(0, H2 * 1.15, 0), fov: 50)
+        }
+        film("ITS VINES HANG CLOSE", 0.1, snap: (0, "vines_front"), cmd: level) { _ in
+            Camera(eye: m.pos + dir * 16 + across * 5 + float3(0, H2 * 1.4, 0), at: m.pos + float3(0, H2 * 1.2, 0), fov: 50)
+        }
         // Walking: the vines it leaves behind it.
         let path = (0...4).map { m.pos + dir * Float($0) * 8 }
         let sides = [across * 40 + dir * 6 + float3(0, 9, 0), -across * 40 + dir * 6 + float3(0, 9, 0), across * 40 + float3(0, 22, 0),
@@ -238,18 +245,47 @@ enum SeekerVideo {
             let back = wy + .pi
             film("", 1.2, cmd: { _ in UserCmd(yaw: back, pitch: 0.05) }, cam: { _ in cam() })
             let bd = viewForward(yaw: back, pitch: 0)
-            let landing = m.pos + bd * 70
-            let midThrow = m.pos + bd * 35
-            let throwCam = clearest(midThrow, [wx * 50 + float3(0, 22, 0), -wx * 50 + float3(0, 22, 0), -bd * 55 + wx * 12 + float3(0, 30, 0),
-                                               wx * 30 + float3(0, 55, 0), float3(0, 80, 0) - bd * 20],
-                                    marks: [m.pos + float3(0, H2, 0), landing + float3(0, 2, 0), midThrow + float3(0, 15, 0)])
-            film("THROW IT  (LEFT CLICK AGAIN)", 3.2, snap: (0.62, "throw"), cmd: { t in var c = UserCmd(yaw: back, pitch: 0.05); c.fire = tap(t); return c }) { _ in
-                Camera(eye: midThrow + throwCam, at: midThrow + float3(0, 8, 0), fov: 64)
+            // Thrown straight down the street: the camera behind its shoulder, then riding beside the chunk as it tumbles,
+            // stills as it goes; then where it came down.
+            caption = "THROW IT  (LEFT CLICK AGAIN)  -  STRAIGHT, LIKE A BULLET"
+            var tt: Float = 0
+            var n = 0, shots = 0
+            var next: Float = 0.5
+            var last: float3?
+            var flewOut = false
+            let shoulder = m.pos - bd * 22 + wx * 9 + float3(0, H2 * 1.6, 0)
+            while tt < 2.6 && !(flewOut && game.projectiles.isEmpty && tt > next + 0.4) {
+                var c = UserCmd(yaw: back, pitch: -0.02)
+                c.fire = tap(tt)
+                game.update(dt: dt, playerCmd: c)
+                if let r = game.projectiles.first(where: { $0.kind.isBoulder }) {
+                    flewOut = true
+                    last = r.pos
+                    let d = normalize(r.vel), side = normalize(cross(d, float3(0, 1, 0)))
+                    camera = Camera(eye: r.pos - d * 7 + side * 4 + float3(0, 2, 0), at: r.pos + d * 3, fov: 55)
+                } else if !flewOut {
+                    camera = Camera(eye: shoulder, at: m.pos + bd * 60 + float3(0, H2, 0), fov: 58)
+                }
+                if n % 2 == 0 {
+                    render()
+                    record()
+                    if tt >= next && shots < 6 {
+                        still("throw_\(shots)")
+                        shots += 1
+                        next += flewOut ? 0.03 : 0.12
+                    }
+                } else {
+                    presenter.buildFrame(frame, dt: dt)
+                }
+                tt += dt
+                n += 1
             }
-            let landCam = clearest(landing, [wx * 26 + float3(0, 10, 0), -wx * 26 + float3(0, 10, 0), -bd * 26 + float3(0, 14, 0), float3(0, 40, 0) - bd * 10],
-                                   marks: [landing + float3(0, 1, 0)])
-            film("", 0.1, snap: (0, "landing"), cmd: { _ in UserCmd(yaw: back, pitch: 0.05) }) { _ in
-                Camera(eye: landing + landCam, at: landing, fov: 55)
+            if let landing = last {
+                let landCam = clearest(landing, [wx * 26 + float3(0, 10, 0), -wx * 26 + float3(0, 10, 0), -bd * 26 + float3(0, 14, 0), float3(0, 40, 0) - bd * 10],
+                                       marks: [landing + float3(0, 1, 0)])
+                film("", 0.5, snap: (0.1, "landing"), cmd: { _ in UserCmd(yaw: back, pitch: 0) }) { _ in
+                    Camera(eye: landing + landCam, at: landing, fov: 55)
+                }
             }
             // The shove, into the wall it punched.
             m.yaw = wy

@@ -129,6 +129,18 @@ extension Presenter {
             }
             let side = normalize(cross(dir, abs(dir.y) > 0.95 ? float3(1, 0, 0) : float3(0, 1, 0)))
             let upv = cross(side, dir)
+            // A SEEKER's thrown debris: the chunk it picked up, tumbling end over end; no flame, no light.
+            if r.kind.isBoulder {
+                let flown = r.kind.life - r.life
+                let spin = float4x4(simd_quatf(angle: flown * 7 + Float(r.shooter), axis: side)) * float4x4(rotationY: flown * 2.3 + Float(r.mech))
+                if let part = seekerLook?.parts[r.kind == .boulderBrick ? "rock_b" : "rock"] {
+                    f.items.append(DrawItem(model: part.model, matrix: part.matrix(float4x4(translation: r.pos) * spin), baked: float4(0.05, 0.05, 0.05, 0.9)))
+                } else {
+                    f.items.append(DrawItem(model: unitCube, matrix: float4x4(translation: r.pos) * spin * float4x4(scale: float3(1.2, 0.9, 1.1) * Mech.size)
+                                            * float4x4(translation: float3(0, 0, -0.5)), baked: float4(0.05, 0.05, 0.05, 0.9)))
+                }
+                continue
+            }
             // The round itself, nose first (`Tools/build_launchers.py`: nose along +X, on its axis this high).
             let grenade = r.kind == .grenade
             var model = renderer.models.model(grenade ? "launcher_grenade" : "rocket_projectile")

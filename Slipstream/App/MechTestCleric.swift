@@ -81,7 +81,8 @@ extension MechTest {
 
         // MARK: its size and speed
 
-        let others = Mech.Kind.allCases.filter { $0 != .cleric }
+        // (THE SEEKER, as big and as slow, aside: `MechTestSeeker.swift`.)
+        let others = Mech.Kind.allCases.filter { $0 != .cleric && $0 != .seeker }
         let tallest = others.map(\.spec.height).max() ?? 1
         let slowest = others.map(\.spec.runSpeed).min() ?? 0
         let walkers = others.map(\.spec.walkSpeed).min() ?? 0

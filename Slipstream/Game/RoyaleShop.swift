@@ -47,13 +47,14 @@ enum RoyaleShopItem: Int, CaseIterable {
         case .mechRockets, .anvilRockets: return .rockets
         case .mechBoost, .anvilBoost: return .boost
         case .mechSword, .anvilSmash: return .sword
-        case .clericBubble: return .bubble
+        case .clericBubble, .seekerGrasp: return .bubble
         case .phasmCloak: return .cloak
         case .phasmCluster: return .cluster
         case .sylvaraUltra: return .ultra
-        case .sylvaraRifle, .clericSpear, .phasmPistol: return .cannon
+        case .sylvaraRifle, .clericSpear, .phasmPistol, .seekerClaw: return .cannon
+        case .seekerFist: return .sword
         case .sylvaraWings, .phasmBlink: return .boost
-        case .sylvaraArmor, .clericArmor, .phasmArmor: return .armor
+        case .sylvaraArmor, .clericArmor, .phasmArmor, .seekerArmor: return .armor
         default: return nil
         }
     }
@@ -64,12 +65,13 @@ enum RoyaleShopItem: Int, CaseIterable {
         case .sylvara, .sylvaraRifle, .sylvaraWings, .sylvaraArmor, .sylvaraUltra: return .sylvara
         case .cleric, .clericBubble, .clericSpear, .clericArmor: return .cleric
         case .phasm, .phasmCloak, .phasmCluster, .phasmPistol, .phasmBlink, .phasmArmor: return .phasm
+        case .seeker, .seekerGrasp, .seekerClaw, .seekerFist, .seekerArmor: return .seeker
         default: return nil
         }
     }
 
     static func item(for f: Mech.Features, kind: Mech.Kind = .standard) -> RoyaleShopItem {
-        if f == .bubble { return .clericBubble }
+        if f == .bubble { return kind == .seeker ? .seekerGrasp : .clericBubble }
         if f == .cloak { return .phasmCloak }
         if f == .cluster { return kind == .sylvara ? .sylvaraUltra : .phasmCluster }
         // What a kind comes with, sold only as its marks (`MechMarks.swift`).
@@ -82,6 +84,9 @@ enum RoyaleShopItem: Int, CaseIterable {
         case (.phasm, .cannon): return .phasmPistol
         case (.phasm, .boost): return .phasmBlink
         case (.phasm, .armor): return .phasmArmor
+        case (.seeker, .cannon): return .seekerClaw
+        case (.seeker, .sword): return .seekerFist
+        case (.seeker, .armor): return .seekerArmor
         default: break
         }
         if kind == .anvil {
@@ -115,6 +120,8 @@ enum RoyaleShopItem: Int, CaseIterable {
     case sylvaraRifle = 77, sylvaraWings, sylvaraArmor, clericSpear, clericArmor, phasmPistol, phasmBlink, phasmArmor
     /// SYLVARA's MK-Ultra Shot (`MindControl.swift`).
     case sylvaraUltra = 85
+    /// THE SEEKER (`MechSeeker.swift`), bought whole; its grasp bought after; the marks of its claw, its fist and its armour.
+    case seeker = 86, seekerGrasp = 87, seekerClaw = 88, seekerFist = 89, seekerArmor = 90
     /// A flashbang, one to a space in the inventory (`Inventory.swift`).
     case flash = 58
 
@@ -360,6 +367,9 @@ extension Game {
             add(.phasm, Mech.Spec.phasm.name, Mech.Spec.phasm.price,
                 again + "The fastest. Climbs anything (crouch), blinks (jump). A six-shot revolver that fires like a shotgun: deadly close, weak far. Fragile. Its cloak and cluster grenades after.",
                 canBuyMech(s))
+            add(.seeker, Mech.Spec.seeker.name, Mech.Spec.seeker.price,
+                again + "A vine-grown giant, slow as GABRIEL: 20,000 armor that grows back. Punches buildings in, shoves small ones down, throws the debris it makes. Its trail poisons. Grasp after.",
+                canBuyMech(s))
             let rockets = s.kit.ammo[AmmoType.rocket.rawValue]
             add(.rocketLauncher, "ROCKET LAUNCHER", WeaponDef.rocketLauncher.price,
                 s.launcher == .rocketLauncher ? "You have one." : "Locks onto a mech, sights up. Comes with 3 rockets. Carried as well as your guns.",
@@ -433,7 +443,7 @@ extension Game {
             guard s.kit.bag.add(.flash, 1) == 1 else { return false }
         case .smoke:
             guard s.kit.bag.add(.smoke, 1) == 1 else { return false }
-        case .mech, .anvil, .sylvara, .cleric, .phasm:
+        case .mech, .anvil, .sylvara, .cleric, .phasm, .seeker:
             guard callMech(for: s, kind: row.item.mechKind ?? .standard) != nil else { return false }
         case .antiMechSuit:
             wearSuit(s)
@@ -472,7 +482,7 @@ extension Game {
             fitMods(s, slot: 0, m)
         case .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword, .anvilArmor, .anvilPlasma, .anvilRockets, .anvilBoost, .anvilSmash,
              .clericBubble, .phasmCloak, .phasmCluster, .sylvaraRifle, .sylvaraWings, .sylvaraArmor, .clericSpear, .clericArmor,
-             .phasmPistol, .phasmBlink, .phasmArmor, .sylvaraUltra:
+             .phasmPistol, .phasmBlink, .phasmArmor, .sylvaraUltra, .seekerGrasp, .seekerClaw, .seekerFist, .seekerArmor:
             // The next mark of it (`MechMarks.swift`).
             guard let f = row.item.mechFeature, let m = killstreakGarage(s) ?? upgradeMech(s), m.kind == row.item.mechKind, nextMark(m, f) != nil else { return false }
             fitNextMark(m, f)

@@ -185,7 +185,7 @@ enum KatanaTest {
         // On its hull, held there by the hook: cut after cut, the ground's combo, for as long as they keep cutting.
         do {
             // Out on the street, the grapple fired at its hull, reeled in until they ride it.
-            let hull = BotBrain.hullPoint(mech)
+            let hull = BotBrain.hullPoint(mech, g)
             var side = spot - mech.pos
             side.y = 0
             side = length(side) > 0.1 ? normalize(side) : float3(0, 0, 1)

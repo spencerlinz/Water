@@ -1069,6 +1069,8 @@ final class Game {
             if let a = cmd.inv, role != .client { inventoryAction(a, by: s) }
             // On an enemy mech's hull by the grapple, or on foot by a mech: Use fights for it (`Commandeer.swift`).
             boardStep(s, &cmd)
+            // Held in a SEEKER's vines (`MechSeeker.swift`): rooted where they stand, Jump to tear free.
+            vineHold(s, &cmd, dt: dt)
             let before = royaleBefore(s, cmd: &cmd, dt: dt)
             if s.kit.downed {
                 downedCommand(&cmd)

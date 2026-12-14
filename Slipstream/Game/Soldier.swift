@@ -858,6 +858,11 @@ final class Soldier {
     var boarding: Int?
     var boardAt = float3()
     var boardCool: Float = 0
+    /// Held fast by THE SEEKER's vines (`MechSeeker.swift`): the mech that holds them, and how near they are to tearing
+    /// free (Jump, again and again: 1 is free).
+    var vinedBy: Int?
+    var vineFree: Float = 0
+    var vineJumpHeld = false
 
     var hasBomb = false
     /// The `!god` cheat: nothing hurts them and their money doesn't run out (`Cheats.swift`).

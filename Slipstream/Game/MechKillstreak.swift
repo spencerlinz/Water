@@ -36,7 +36,7 @@ enum Killstreak {
     /// At the start everyone stands still in their mech this long, to pick another.
     static let openingTime: Float = 10
     /// The picks, in the order of the keys 1 to 5.
-    static let kinds: [Mech.Kind] = [.standard, .anvil, .sylvara, .cleric, .phasm]
+    static let kinds: [Mech.Kind] = [.standard, .anvil, .sylvara, .cleric, .phasm, .seeker]
     /// The buy code (`Game.buy`) that picks a kind: this plus its place in `kinds`. How a client tells the host.
     static let pickCode = 240
     /// How many squads a match may have (the lobby's choice).
@@ -194,7 +194,7 @@ extension Game {
     /// A kind a bot likes: mostly the all-rounders, now and then one of the others.
     private func botMechPick(_ s: Soldier) -> Mech.Kind {
         let roll = Float(UInt(bitPattern: (s.id + 7) &* 2654435761) % 1000) / 1000
-        return roll < 0.3 ? .standard : roll < 0.52 ? .anvil : roll < 0.68 ? .cleric : roll < 0.84 ? .phasm : .sylvara
+        return roll < 0.27 ? .standard : roll < 0.46 ? .anvil : roll < 0.6 ? .cleric : roll < 0.74 ? .seeker : roll < 0.87 ? .phasm : .sylvara
     }
 
     /// Open mech ground over the map, on a grid, away from water and out of the buildings.

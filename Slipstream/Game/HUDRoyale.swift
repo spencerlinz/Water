@@ -597,7 +597,16 @@ extension HUD {
     private func drawMechPrompt(_ ui: UIBatch, _ p: Soldier) -> Bool {
         let cx = ui.size.x * 0.5, y = ui.size.y * 0.58
         let text: String
-        if let m = game.mechToBoard(p) {
+        if let id = p.vinedBy, game.mech(id) != nil {
+            // Held in a SEEKER's vines (`MechSeeker.swift`): how near they are to tearing free.
+            text = "HELD BY VINES  -  MASH \(inputName(.jump)) TO TEAR FREE  \(Int((saturate(p.vineFree) * 100).rounded()))%"
+            let w = ui.measure(text, size: 20) + 34
+            ui.rect(cx - w * 0.5, y, w, 34, dim)
+            ui.rect(cx - w * 0.5, y, 4, 34, float4(0.9, 0.15, 0.12, 1))
+            ui.rect(cx - w * 0.5, y + 31, w * saturate(p.vineFree), 3, float4(0.9, 0.15, 0.12, 1))
+            ui.text(text, cx, y + 6, size: 20, color: float4(1, 0.8, 0.75, 1), align: .center)
+            return true
+        } else if let m = game.mechToBoard(p) {
             text = "\(inputName(.use))  PILOT \(m.spec.name)"
         } else if let suit = game.suitToEnter(p) {
             text = "\(inputName(.use))  CLIMB INTO THE SUIT  -  BATTERY \(Int((suit.guns.battery * 100).rounded()))%"
@@ -720,6 +729,38 @@ extension HUD {
                     + "\(inputName(.scope)) \(scoped ? "AIMED: TIGHTER" : "AIM DOWN SIGHTS")\(cloaks ? "    HOLD STILL TO CLOAK, CRAWL TO STAY HIDDEN" : "")\(climbOut)",
                     W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
             drawPhasmReticle(ui, m)
+            if m.embarkT < 1 {
+                ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+            }
+            return
+        }
+        if m.isSeeker {
+            // THE SEEKER (`MechSeeker.swift`): its claw (pick up a piece of debris in reach, or throw the one it holds),
+            // its fist (or the debris swung), the shove, the grasp. No debris in reach: the claw says so, and to punch
+            // something for some.
+            let st = m.seeker
+            let lumps = game.lumpsInReach(m)
+            let claw = st.tearT > 0 ? "PICKING UP..." : st.throwT > 0 ? "THROWING" : st.rock != 0 ? "THROW DEBRIS"
+                : lumps > 0 ? "PICK UP DEBRIS  \(lumps)" : "NO DEBRIS"
+            slot(0, .cannon, inputName(.fire), claw, st.tearT > 0 ? st.tearT / Mech.tearTime : st.rock != 0 || lumps > 0 ? 1 : 0, false)
+            if st.rock == 0 && st.tearT <= 0 && lumps == 0 {
+                ui.text("NO DEBRIS IN REACH - PUNCH OR SHOVE A BUILDING FOR SOME", W * 0.5, y - 40, size: 13,
+                        color: float4(1, 0.75, 0.4, 0.85), align: .center)
+            }
+            let fist = st.rock != 0 ? "SWING  \(st.swings)" : "FIST"
+            let hitting = st.punchT > 0 || st.swingT > 0
+            slot(1, .sword, swordKey, fist, hitting ? 0 : 1 - st.punchCool / Mech.punchRest, false)
+            let shove = st.shoveCool > 0 ? String(format: "SHOVE  %.0f", st.shoveCool.rounded(.up)) : "SHOVE"
+            ui.text("\(inputName(.scope))  \(shove)", x + 14 + 2 * slotW, y + 50, size: 13, color: float4(1, 1, 1, 0.8))
+            ui.rect(x + 14 + 2 * slotW, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
+            ui.rect(x + 14 + 2 * slotW, y + 68, (slotW - 14) * (st.shoveT > 0 ? 0 : 1 - st.shoveCool / Mech.shoveCooldown), 6, float4(0.45, 0.8, 1, 0.8))
+            let held = st.held.count + st.heldMechs.count
+            let grasp = st.graspT > 0 ? String(format: "HOLDING %d  %.0f", held, st.graspT.rounded(.up))
+                : st.graspCool > 0 ? String(format: "GRASP  -  %.0f", st.graspCool.rounded(.up)) : "GRASP"
+            slot(3, .grasp, inputName(.grenade), grasp, st.graspT > 0 ? st.graspT / m.graspLasts : 1 - st.graspCool / m.graspRest, false)
+            let inTrail = game.soldiers.contains { v in v.alive && v.mechID == nil && m.pilot.flatMap(game.soldier).map { game.isEnemy(v, $0) } == true && game.inTrail(m, v.pos) }
+            ui.text("\(inputName(.sprint)) RUN    YOUR TRAIL POISONS ENEMIES ON FOOT\(inTrail ? " (SOMEONE'S IN IT)" : "")\(climbOut)", W * 0.5, y - 20, size: 13,
+                    color: float4(1, 1, 1, 0.5), align: .center)
             if m.embarkT < 1 {
                 ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
             }

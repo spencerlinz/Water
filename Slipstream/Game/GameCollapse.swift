@@ -87,6 +87,8 @@ struct CollapseState {
     /// Who last brought down part of each building (host): the rubble burying anyone is theirs.
     var breakers: [Int32: Int] = [:]
     var debris: [DebrisChunk] = []
+    /// Pieces of it lying about that a SEEKER can pick up (`MechSeeker.swift`).
+    var lumps: [SeekerLump] = []
     /// The landmarks' shapes taken away with the part they were up on (`CityStructure.riderShapes`), as they were.
     var shapesGone: [(group: Int, prisms: [Prism])] = []
     /// Goes up with each stage: each its own look.
@@ -198,6 +200,7 @@ extension Game {
         case WallHole.frag: return (90, 2.2)
         case WallHole.laser: return (110, 0.9)
         case WallHole.spear: return (240, 1.8)
+        case Projectile.Kind.boulder.rawValue, Projectile.Kind.boulderBrick.rawValue: return Mech.rockVsStructure
         default: return nil
         }
     }
@@ -313,6 +316,11 @@ extension Game {
         let landed = applyBuildingDown(b, parts: fresh, animate: true)
         for id in fresh { collapse.doomed.remove(id) }
         guard !landed.isEmpty else { return }
+        // Pieces of it left lying about where they came down, for a SEEKER to throw.
+        for (n, id) in landed.prefix(12).enumerated() where n % 3 == 0 {
+            let r = s.bounds(id)
+            if r.min.x <= r.max.x { dropLump(at: (r.min + r.max) * 0.5, brick: Game.brickAt(r.min)) }
+        }
         let down = world.damage.current.down
         collapse.count &+= 1
         var rng = SplitMix(UInt64(UInt32(bitPattern: b)) &* 0x9E37_79B9_7F4A_7C15 &+ collapse.count)

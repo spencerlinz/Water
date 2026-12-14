@@ -2506,7 +2506,7 @@ extension AudioSystem {
     // MARK: making them
 
     /// A wreck's and kneeling's sounds pitched by the mech: the ANVIL lower, SYLVARA higher.
-    fileprivate static func kindPitch(_ k: Mech.Kind) -> Float { k == .anvil ? 0.85 : k == .sylvara ? 1.15 : k == .cleric ? 0.78 : k == .phasm ? 1.25 : 1 }
+    fileprivate static func kindPitch(_ k: Mech.Kind) -> Float { k == .anvil ? 0.85 : k == .sylvara ? 1.15 : k == .cleric ? 0.78 : k == .phasm ? 1.25 : k == .seeker ? 0.72 : 1 }
 
     fileprivate static func coef(_ hz: Double) -> Float { Float(1 - exp(-2 * .pi * hz / AudioSystem.sampleRate)) }
     fileprivate static func env(_ t: Double, _ attack: Double, _ decay: Double) -> Float {
@@ -2659,6 +2659,9 @@ extension AudioSystem {
             // PHASM: lighter again, a quick high knock of its narrow foot and the click of its claws.
             .phasm: FootVoice(thudFrom: 125, thudTo: 60, thudDecay: 16, partials: [620, 980, 1480, 2150, 3000], ringDecay: 16, ring: 0.12,
                               hissLow: 3500, hissHigh: 9000, hiss: 0.04, debris: 0.25, rumbleHz: 190, rumble: 0.4, rumbleDecay: 7, length: 0.55),
+            // THE SEEKER: as deep as GABRIEL's, duller (its feet are grown over), more grit and ground under it.
+            .seeker: FootVoice(thudFrom: 58, thudTo: 26, thudDecay: 5.5, partials: [150, 245, 380, 560, 840], ringDecay: 9, ring: 0.07,
+                               hissLow: 900, hissHigh: 2600, hiss: 0.16, debris: 1.1, rumbleHz: 95, rumble: 1.6, rumbleDecay: 2.6, length: 1.25),
         ]
         for (kind, v) in feet {
             let steps = (0..<6).map { _ in footfall(v, landing: false) }

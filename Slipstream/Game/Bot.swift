@@ -377,7 +377,7 @@ final class BotBrain {
             if !isCurrent && facing < (me.mechID != nil ? -0.6 : 0.28) && dist > 3.5 && !mechForSuit && !mechForLauncher { continue }
             // Someone in a mech is seen by its hull as much as by their place up in its cockpit, which an awning or a
             // roof's edge can hide while the rest of a machine fifteen metres tall stands in plain view.
-            let hull = e.mechID.flatMap { game.mech($0) }.map(BotBrain.hullPoint)
+            let hull = e.mechID.flatMap { game.mech($0) }.map { BotBrain.hullPoint($0, game) }
             if world(game).canSee(eye, e.headCenter) || world(game).canSee(eye, e.chest) || hull.map({ world(game).canSee(eye, $0) }) == true {
                 // Someone still on their feet is the danger; a downed enemy is finished off when nobody else is about.
                 // A newb keeps to whoever it first went for; a sharp one goes for whoever is weakest.
@@ -420,7 +420,15 @@ final class BotBrain {
     static let sprintFrom: [Float] = [25, 10, 6]
 
     /// The middle of a mech's hull: where a bot looks for it and aims at it.
-    static func hullPoint(_ m: Mech) -> float3 { m.shownPos + float3(0, m.spec.hipHeight + m.spec.waist + 0.6 * Mech.size, 0) }
+    static func hullPoint(_ m: Mech, _ g: Game) -> float3 {
+        // PHASM down low (crouched, crawling, on a wall): the middle of its body where it is posed, not where its hull
+        // would be standing (the shots went over its back).
+        if m.isPhasm && (m.phasm.low > 0.05 || m.phasm.attached) {
+            let p = g.pose(of: m)
+            return (p.pelvis.translation + p.torso.transformPoint(Mech.phasmNeck * Mech.size)) * 0.5
+        }
+        return m.shownPos + float3(0, m.spec.hipHeight + m.spec.waist + 0.6 * Mech.size, 0)
+    }
 
     // MARK: objective logic
 
@@ -580,7 +588,7 @@ final class BotBrain {
 
         // Aim for the upper chest; better bots favour the head sometimes.
         let head = skillAim.headshotEvery > 0 && (me.id + Int(g.time * 0.5)) % skillAim.headshotEvery == 0
-        let aimPoint = theirMech.map(BotBrain.hullPoint) ?? (head ? t.headCenter : t.chest)
+        let aimPoint = theirMech.map { BotBrain.hullPoint($0, g) } ?? (head ? t.headCenter : t.chest)
         // A bullet takes time to get there and drops past its zero (`Bullets.swift`): a moving target is led, a far one
         // held over, the better bots nearer right.
         var aimAt = aimPoint

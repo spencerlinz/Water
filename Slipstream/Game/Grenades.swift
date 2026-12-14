@@ -440,6 +440,16 @@ extension Game {
 
     /// What a heavy rocket going off is sent as (`NetEvent.grenadeBlast`'s id): `UInt16.max` is any other projectile's.
     static let heavyBlastID = UInt16.max - 1
+    /// THE SEEKER's (`MechSeeker.swift`), told as blasts with no grenade: a boulder landing (concrete, brick), one breaking
+    /// up in its claw, and the dust of a wall it struck or tore into.
+    static let rockLandID = UInt16.max - 2
+    static let rockLandBrickID = UInt16.max - 3
+    static let rockBreakID = UInt16.max - 4
+    static let rockDustID = UInt16.max - 5
+    /// A piece of debris left lying for a SEEKER to pick up (concrete, brick), and one picked up (`MechSeeker.swift`).
+    static let lumpID = UInt16.max - 6
+    static let lumpBrickID = UInt16.max - 7
+    static let lumpTakenID = UInt16.max - 8
 
     /// A launcher's or a mech's rocket going off, on the host and on clients alike: a grenade's blast and scorch, a
     /// fireball twice its size, burning pieces and a ring of dust thrown out, and a deep boom felt close by.

@@ -90,8 +90,9 @@ extension BotBrain {
         let anvil = m.isAnvil
         let sylvara = m.isSylvara
         let cleric = m.isCleric
+        let seeker = m.isSeeker
         // How far it can strike in front with the sword (the cleric's jab), or all round (the ANVIL's smash).
-        let melee: Float = anvil ? Mech.smashRadius * 0.8 : cleric ? Mech.jabReach : Mech.swordReach
+        let melee: Float = anvil ? Mech.smashRadius * 0.8 : cleric ? Mech.jabReach : seeker ? Mech.punchReach : Mech.swordReach
         let meleeArc: Float = anvil ? 10 : cleric ? Mech.jabArc : Mech.swordArc
         let me2 = float2(m.pos.x, m.pos.z)
         // SYLVARA keeps who it is charging at even if it loses sight of them for a moment (it aims where it last saw them).
@@ -121,6 +122,8 @@ extension BotBrain {
                 cmd.use = mind.usePulse
             }
         }
+        // THE SEEKER with nothing to throw: to debris lying near, or in on them to punch (`BotMechSeeker.swift`).
+        if goal == nil, seeker, let t = foe, let q = seekerAmmoGoal(g, m, foe: t), flat(q) > Mech.punchReach * 0.6 { goal = q }
         if goal == nil, let t = foe {
             let d = flat(t.pos)
             let theirMech = t.mechID != nil
@@ -132,10 +135,13 @@ extension BotBrain {
             } else if !guns {
                 // The sword or its feet: right up to them.
                 if d > 5 { goal = t.pos }
-            } else if d > (anvil ? 70 : sylvara ? 240 : cleric ? 120 : 110) {
+            } else if seeker && d < 45 && d > Mech.punchReach * 0.6 {
+                // THE SEEKER, near enough: in on them, for the fist.
+                goal = t.pos
+            } else if d > (anvil ? 70 : sylvara ? 240 : cleric ? 120 : seeker ? 90 : 110) {
                 // In range: the ANVIL, a brawler, wants to be closer; SYLVARA, a sniper, stays well back.
                 goal = t.pos
-            } else if d < (anvil ? 16 : sylvara ? 45 : cleric ? 10 : 26) && !(sword && d < melee) {
+            } else if !seeker && d < (anvil ? 16 : sylvara ? 45 : cleric ? 10 : 26) && !(sword && d < melee) {
                 let away = float2(m.pos.x - t.pos.x, m.pos.z - t.pos.z)
                 let dir = length(away) > 0.1 ? normalize(away) : float2(1, 0)
                 goal = m.pos + float3(dir.x, 0, dir.y) * 30
@@ -203,7 +209,7 @@ extension BotBrain {
         if let t = foe {
             // On a mech, its hull; on someone on foot, their chest.
             let theirs = g.mech(piloting: t)
-            var point = theirs.map { $0.shownPos + float3(0, $0.spec.hipHeight + $0.spec.waist + 0.9 * Mech.size, 0) } ?? t.chest
+            var point = theirs.map { $0.isPhasm ? BotBrain.hullPoint($0, g) : $0.shownPos + float3(0, $0.spec.hipHeight + $0.spec.waist + 0.9 * Mech.size, 0) } ?? t.chest
             // SYLVARA's blast takes in whoever it lands by: at the feet of someone on foot.
             // Through a charge it has lost sight of them in, at where it last saw them.
             if sylvara && theirs == nil { point = (hasLOS ? t.pos : lastSeenPos ?? t.pos) + float3(0, 0.3, 0) }
@@ -257,7 +263,9 @@ extension BotBrain {
                 mind.burstOn.toggle()
                 mind.burstT = mind.burstOn ? randf(2.0, 3.5) : randf(0.4, 0.8)
             }
-            if cleric {
+            if seeker {
+                seekerFight(g, m, foe: t, mech: theirs, d: d, onTarget: onTarget, cmd: &cmd, mind: &mind)
+            } else if cleric {
                 clericFight(g, m, foe: t, mech: theirs, d: d, onTarget: onTarget, cmd: &cmd, mind: &mind)
             } else if sylvara {
                 // A charge whenever the rifle is ready and the laser is on them; it holds the aim through it.
@@ -287,12 +295,12 @@ extension BotBrain {
             }
             // In reach of the sword, and in front: cut. (Or of the smash, any way round.)
             let flatD = flat(t.pos)
-            if sword && !cleric && mind.swordT <= 0 && m.swingT <= 0 && m.swingCool <= 0 && flatD < melee * 0.85
+            if sword && !cleric && !seeker && mind.swordT <= 0 && m.swingT <= 0 && m.swingCool <= 0 && flatD < melee * 0.85
                 && abs(wrapAngle(atan2(-(t.pos.x - m.pos.x), -(t.pos.z - m.pos.z)) - m.yaw)) < meleeArc * 0.6 {
                 cmd.drop = true
                 mind.swordT = 0.3
             }
-            if guns {
+            if guns && !seeker {
                 move = goal == nil ? right * mind.strafe : normalize(move + right * mind.strafe * 0.4)
             }
             // SYLVARA stands its ground through a charge, to hold the laser on them.
@@ -337,6 +345,7 @@ extension BotBrain {
             mind.flyPause = 6
         }
         if sylvara && mind.flyT > 0 && m.fuel > 0.05 { cmd.jump = true }
+        if seeker && foe == nil && seekerWantsGrasp(g, m) { cmd.grenade = true }
         if cleric {
             clericSpearBack(m, foe: foe, cmd: &cmd, mind: &mind, dt: dt)
             if clericWantsBubble(g, m, foe: foe) { cmd.grenade = true }
@@ -379,7 +388,7 @@ extension BotBrain {
         let keep = g.killstreakMode ? (out.isEmpty ? 0 : Killstreak.buyBackPrice) : g.buyBackOpen && !out.isEmpty ? Royale.buyBackPrice : 0
         // What it hasn't got yet, then the next marks of what it has (`MechMarks.swift`), the lowest first. Those it
         // doesn't go far for.
-        let order: [Mech.Features] = m.isCleric ? [.bubble, .armor, .cannon] : m.isPhasm ? [.cloak, .cluster, .cannon, .armor, .boost]
+        let order: [Mech.Features] = m.isCleric ? [.bubble, .armor, .cannon] : m.isSeeker ? [.grasp, .armor, .sword, .cannon] : m.isPhasm ? [.cloak, .cluster, .cannon, .armor, .boost]
             : m.isSylvara ? [.ultra, .cannon, .armor, .boost] : [.cannon, .armor, .rockets, .boost, .sword]
         let tracks = Mech.tracks(m.kind)
         var next: (feature: Mech.Features, mark: Int, price: Int)?
@@ -493,7 +502,7 @@ extension BotBrain {
         // first.
         let kind = mechChoice
         if g.royaleRules.mechs, !me.kit.suit, g.canBuyMech(me), g.ownMech(me) == nil, me.mechID == nil, me.money >= kind.spec.price + keep, let st = nearestStation(g, within: 700) {
-            let item: RoyaleShopItem = kind == .anvil ? .anvil : kind == .sylvara ? .sylvara : kind == .cleric ? .cleric : kind == .phasm ? .phasm : .mech
+            let item: RoyaleShopItem = kind == .anvil ? .anvil : kind == .sylvara ? .sylvara : kind == .cleric ? .cleric : kind == .phasm ? .phasm : kind == .seeker ? .seeker : .mech
             return (st, item.rawValue)
         }
         // A launcher or rockets for it, with an enemy mech near (`BotLaunchers.swift`); or a scope for its FAL
@@ -504,7 +513,7 @@ extension BotBrain {
     /// Whether this bot would rather have the ANVIL than the first mech: a third of them, by their number.
     var wantsAnvil: Bool { me.id % 3 == 1 }
     /// Which mech it saves for: the ANVIL (a third), SYLVARA (a sixth), the cleric (a sixth), PHASM (a twelfth), or the first.
-    var mechChoice: Mech.Kind { wantsAnvil ? .anvil : me.id % 6 == 2 ? .sylvara : me.id % 6 == 5 ? .cleric : me.id % 12 == 9 ? .phasm : .standard }
+    var mechChoice: Mech.Kind { wantsAnvil ? .anvil : me.id % 6 == 2 ? .sylvara : me.id % 6 == 5 ? .cleric : me.id % 12 == 9 ? .phasm : me.id % 12 == 0 ? .seeker : .standard }
 
     /// An enemy's mech standing empty within a run of it, on the ground it stands on, that nobody of its squad is
     /// already taking.

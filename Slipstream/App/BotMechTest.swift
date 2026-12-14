@@ -268,7 +268,7 @@ enum BotMechTest {
                                      asin(to.y / length(to)), "\(suited.moveState)", suited.kit.suit ? 1 : 0, suited.knifeOnly ? 1 : 0, suited.slot,
                                      suited.katana.drawn ? 1 : 0, suited.katana.drawT, suited.suitGuns.rockets, suited.motion.hook == .none ? 0 : 1, b.royaleMind.mode)
                               + String(format: ", sees pilot %d/%d hull %d", game.world.canSee(suited.eye, pilot.headCenter) ? 1 : 0,
-                                       game.world.canSee(suited.eye, pilot.chest) ? 1 : 0, game.world.canSee(suited.eye, BotBrain.hullPoint(m)) ? 1 : 0))
+                                       game.world.canSee(suited.eye, pilot.chest) ? 1 : 0, game.world.canSee(suited.eye, BotBrain.hullPoint(m, game)) ? 1 : 0))
                     }
                     return m.health < hull - 2000
                 }
@@ -296,6 +296,10 @@ enum BotMechTest {
         game.mechs.removeAll()
         for s in fighters { s.brain = nil }
         clericBots(game: game, map: map, me: me, fighters: fighters, station: station, parking: parking, check: check)
+        // And THE SEEKER (`BotMechTestSeeker.swift`).
+        game.mechs.removeAll()
+        for s in fighters { s.brain = nil }
+        seekerBots(game: game, map: map, me: me, fighters: fighters, station: station, parking: parking, check: check)
         // And bots on foot with the rocket and grenade launchers (`BotMechTestLaunchers.swift`).
         game.mechs.removeAll()
         for s in fighters { s.brain = nil }

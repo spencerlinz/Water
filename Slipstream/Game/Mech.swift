@@ -66,6 +66,9 @@ final class Mech {
         case cleric = 3
         /// PHASM (`MechPhasm.swift`): the stealth climber, six limbs, a cloak, a big pistol and a blink, bought whole.
         case phasm = 4
+        /// THE SEEKER (`MechSeeker.swift`): a vine-grown giant that punches buildings in, tears pieces out of them and
+        /// throws them, poisons the ground it walks on and holds enemies in its vines; bought whole.
+        case seeker = 5
 
         var spec: Spec {
             switch self {
@@ -74,6 +77,7 @@ final class Mech {
             case .sylvara: return Spec.sylvara
             case .cleric: return Spec.cleric
             case .phasm: return Spec.phasm
+            case .seeker: return Spec.seeker
             }
         }
     }
@@ -426,6 +430,9 @@ final class Mech {
     var mashT: (attack: Float, defend: Float) = (0, 0)
     /// PHASM's own (`MechPhasm.swift`): its cloak, insect mode and climbing, slide, pistol, grenades and blink.
     var phasm = PhasmState()
+    /// THE SEEKER's own (`MechSeeker.swift`); and for any mech, the SEEKER whose vines hold it (slowed, kept down).
+    var seeker = SeekerState()
+    var vinedBy: Int?
     // Stuck (`MechStuck.swift`): how long its pilot has pushed it without it getting anywhere from where it was
     // (`stuckAt`), and how long they have held Crouch since to break free.
     var stuckT: Float = 0
@@ -504,6 +511,9 @@ final class Mech {
         var cape = float4x4.identity
         /// PHASM's head, four arms and pistol (`MechPhasmPose.swift`).
         var phasm: PhasmPose?
+        /// THE SEEKER's three claws at their hinges round its right wrist (`MechSeeker.swift`; its held boulder is `spear`,
+        /// the vines down its front and back `tabard` and `cape`).
+        var claws = [float4x4](repeating: .identity, count: 3)
     }
 
     func pose(ground: (float3) -> Float) -> Pose {
@@ -716,6 +726,10 @@ final class Mech {
             clericUpperBody(&p, lean: walkLean, bend: bend, settle: settle, twist: walkTwist, upright: slopeRoll)
             return p
         }
+        if isSeeker {
+            seekerUpperBody(&p, lean: walkLean, bend: bend, settle: settle, twist: walkTwist, upright: slopeRoll)
+            return p
+        }
         let lean = walkLean + Mech.flyLean * fly
         // A sword stroke: the body winds back, then turns through the cut; the left arm goes up and comes down across.
         let cut = swingPose
@@ -781,11 +795,11 @@ final class Mech {
     /// fist and the middle of its right rocket box, SYLVARA's rifle.
     func cockpit(_ p: Pose) -> float3 { p.torso.transformPoint(spec.cockpit) }
     func gunMuzzle(_ p: Pose) -> float3 {
-        isPhasm ? phasmMuzzle(p) : isCleric ? p.spear.transformPoint(.zero)
+        isPhasm ? phasmMuzzle(p) : isCleric || isSeeker ? p.spear.transformPoint(.zero)
             : isAnvil ? fistMuzzle(p, 0) : isSylvara ? p.armR.transformPoint(Mech.sylvaraMuzzle) : p.armR.transformPoint(Mech.gunMuzzle)
     }
     func rocketMuzzle(_ p: Pose) -> float3 {
-        isPhasm ? phasmMuzzle(p) : isCleric ? p.spear.transformPoint(.zero)
+        isPhasm ? phasmMuzzle(p) : isCleric || isSeeker ? p.spear.transformPoint(.zero)
             : isAnvil ? podTube(p, 0, 4) : isSylvara ? p.armR.transformPoint(Mech.sylvaraMuzzle) : p.armL.transformPoint(Mech.rocketMuzzle)
     }
 
@@ -803,6 +817,7 @@ final class Mech {
         if isAnvil { return anvilShapes(p) }
         if isSylvara { return sylvaraShapes(p) }
         if isCleric { return clericShapes(p) }
+        if isSeeker { return seekerShapes(p) }
         if isPhasm { return phasmShapes(p) }
         let k = Mech.size
         var out: [(float3, float3, Float)] = [
@@ -895,6 +910,8 @@ struct Projectile {
         case localRocket = 4
         /// A bolt from one of the ANVIL's plasma cannons (`MechAnvil.swift`): no round, only light, quick and straight.
         case plasma = 5
+        /// A boulder THE SEEKER tore out of a building and threw (`MechSeeker.swift`): concrete, or brick.
+        case boulder = 6, boulderBrick = 7
 
         /// What it does going off: to soldiers within `radius` (most at the middle), and to a mech.
         var blast: (radius: Float, soldier: Float, mech: Float) {
@@ -905,6 +922,7 @@ struct Projectile {
             case .suitRocket: return (Suit.rocketBlast, Suit.rocketVsSoldier, Suit.rocketVsMech)
             case .localRocket: return (5.5, 90, Game.npcRocketVsMech)
             case .plasma: return (Mech.plasmaSplash, Mech.plasmaDamage, Mech.plasmaVsMech)
+            case .boulder, .boulderBrick: return Mech.rockBlast
             }
         }
         /// How fast it turns onto the mech it homes on, in radians a second.
@@ -916,14 +934,16 @@ struct Projectile {
             case .grenade: return "GRENADE LAUNCHER"
             case .suitRocket: return Suit.rocketName
             case .plasma: return "Plasma cannon"
+            case .boulder, .boulderBrick: return Mech.rockName
             }
         }
         /// The launcher's rocket, the locals' and a mech's: the heavy ones, that go off with a bigger blast
         /// (`Game.presentRocketBlast`).
         var heavy: Bool { self == .rocket || self == .localRocket || self == .mechRocket }
         /// How hard it falls, as a share of everything else's.
-        var gravity: Float { self == .grenade ? 1 : 0 }
-        var life: Float { self == .grenade ? 6 : self == .plasma ? Mech.plasmaLife : 5 }
+        var gravity: Float { self == .grenade || isBoulder ? 1 : 0 }
+        var life: Float { self == .grenade ? 6 : self == .plasma ? Mech.plasmaLife : isBoulder ? 14 : 5 }
+        var isBoulder: Bool { self == .boulder || self == .boulderBrick }
     }
 
     var kind: Kind = .mechRocket
@@ -1137,7 +1157,7 @@ extension Game {
             m.dashes = Swift.min(m.dashCharges, m.dashes + dt / m.dashRechargeTime)
             if role != .client { m.seal(dt) }
             m.rocketCool = Swift.max(0, m.rocketCool - dt)
-            if m.isAnvil { anvilIdle(m, dt) } else if m.isSylvara { sylvaraIdle(m, dt) } else if m.isCleric { clericIdle(m, dt) } else if m.isPhasm { phasmIdle(m, dt) } else if !m.firing { cool(m, dt) }
+            if m.isAnvil { anvilIdle(m, dt) } else if m.isSylvara { sylvaraIdle(m, dt) } else if m.isCleric { clericIdle(m, dt) } else if m.isSeeker { seekerIdle(m, dt) } else if m.isPhasm { phasmIdle(m, dt) } else if !m.firing { cool(m, dt) }
         }
         // A pilot who has gone (died, left the game) leaves it standing empty.
         for m in mechs where m.pilot != nil {
@@ -1216,6 +1236,10 @@ extension Game {
             // The spear, the shield and the bubble (`MechCleric.swift`): its jab in place of the sword.
             clericWeapons(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
             return
+        } else if m.isSeeker {
+            // The fist, the claw and its boulders, the shove and the grasp (`MechSeeker.swift`).
+            seekerWeapons(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
+            return
         } else if m.isPhasm {
             // The pistol and the cluster grenades (`MechPhasm.swift`).
             phasmWeapons(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
@@ -1267,6 +1291,12 @@ extension Game {
         if m.isCleric { clericGuard(m, held: cmd.katanaGuard && ready, dt: dt) }
         let running = cmd.sprint && cmd.forward > 0.3 && !(m.isCleric && m.guardUp)
         var target = wish * (running ? sp.runSpeed : sp.walkSpeed) * (ready ? 1 : 0)
+        // Held in a SEEKER's vines: a crawl, no dash, no flight (`MechSeeker.swift`).
+        let vined = m.vinedBy.flatMap { mech($0) }.map { $0.seeker.graspT > 0 && !$0.wrecked } ?? false
+        if vined {
+            target *= Mech.graspSlow
+            cmd.jump = false
+        }
         // PHASM low on its limbs, climbing, sliding, in a blink (`MechPhasm.swift`); its pistol's shove fading.
         if m.isPhasm { phasmShoveStep(s, m, dt: dt) }
         let before = m.pos
@@ -1943,7 +1973,10 @@ extension Game {
     /// One going off: soldiers and mechs round it hurt by how close they are, if nothing solid is between.
     func projectileBlast(_ r: Projectile, at p: float3, wall: RayHit? = nil) {
         if Mech.debug { print(String(format: "blast %d from %d at (%.1f %.1f %.1f), %.1f m from where it was fired", r.kind.rawValue, r.shooter, p.x, p.y, p.z, length(p - (soldier(r.shooter)?.eye ?? p)))) }
-        if r.kind.heavy {
+        if r.kind.isBoulder {
+            presentRockLanding(at: p, brick: r.kind == .boulderBrick)
+            onNetEvent?(.grenadeBlast(id: r.kind == .boulderBrick ? Game.rockLandBrickID : Game.rockLandID, pos: p, kind: .frag))
+        } else if r.kind.heavy {
             presentRocketBlast(at: p)
             onNetEvent?(.grenadeBlast(id: Game.heavyBlastID, pos: p, kind: .frag))
         } else {

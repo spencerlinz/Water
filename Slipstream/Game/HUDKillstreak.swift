@@ -156,7 +156,7 @@ extension HUD {
     }
 
     /// The match won: every squad by its streak at the end, with its best and its wipes, the player's own lit, and the
-    /// player's squad's kills.
+    /// player's squad's kills, deaths and damage.
     func drawKillstreakResults(_ ui: UIBatch, _ k: KillstreakState, _ p: Soldier) {
         let W = ui.size.x, H = ui.size.y
         let squads = k.streak.indices.sorted { a, b in (a == k.winner ? 1 : 0, k.streak[a], k.best[a]) > (b == k.winner ? 1 : 0, k.streak[b], k.best[b]) }
@@ -181,7 +181,7 @@ extension HUD {
         ly += 18
         for s in mates {
             ui.text(s.name, x + 24, ly, size: 16, color: s === p ? HUD.killstreakOrange : float4(1, 1, 1, 0.85))
-            ui.text("\(s.kills) kills   \(s.deaths) deaths", x + w - 24, ly, size: 16, color: float4(1, 1, 1, 0.75), align: .right)
+            ui.text("\(s.kills) kills   \(s.deaths) deaths   \(Int(s.matchDamage)) damage", x + w - 24, ly, size: 16, color: float4(1, 1, 1, 0.75), align: .right)
             ly += 24
         }
     }

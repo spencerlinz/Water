@@ -111,7 +111,7 @@ extension Game {
             x.yaw = m.yaw
             x.pitch = m.pitch
             x.legYaw = m.legYaw
-            x.health = UInt16(clamping: Int(m.health.rounded(.up)))
+            x.health = UInt16(clamping: Int((m.health / 2).rounded(.up)))
             x.dropT = m.dropT
             x.stride = m.stride
             x.flags = (m.firing ? 1 : 0) | (m.overheated ? 2 : 0) | (m.aloft ? 8 : 0) | (m.thrust ? 16 : 0)
@@ -140,6 +140,10 @@ extension Game {
             x.contest = UInt8(clamping: Int(saturate(m.contest) * 255))
             x.ultra = UInt8(clamping: Int((m.ultraT * 100).rounded(.up)))
             x.ultraCool = UInt8(clamping: Int((m.ultraCool * 4).rounded(.up)))
+            x.round = m.round.rawValue
+            x.mendCool = UInt8(clamping: Int((m.mendCool * 4).rounded(.up)))
+            x.surgeCool = UInt8(clamping: Int((m.surgeCool * 4).rounded(.up)))
+            x.surge = UInt8(clamping: Int((m.surgeT * 20).rounded(.up)))
             if m.isCleric { x.cleric = clericNet(m) }
             if m.isPhasm { x.phasm = m.phasm }
             if m.isSeeker { x.seeker = seekerNet(m) }
@@ -223,7 +227,12 @@ extension Game {
                     m.ultraT = ultra
                 }
                 m.ultraCool = Float(n.ultraCool) / 4
+                m.round = Mech.Round(rawValue: n.round) ?? .standard
+                m.mendCool = Float(n.mendCool) / 4
+                m.surgeCool = Float(n.surgeCool) / 4
             }
+            // A surge round in it: the host's word on how long is left, once it has said it began (`clientRound`).
+            if n.surge == 0 { m.surgeT = 0 } else if m.surgeT > 0 { m.surgeT = Float(n.surge) / 20 }
             m.dropT = n.dropT
             takeStates(m, n.states)
             // The player's own turns and moves here as they steer it, and is put where the host has it only with the
@@ -249,7 +258,7 @@ extension Game {
                 m.dashDir = float2(cos(turn), sin(turn))
             }
             // Hit since the host last said: its glint and jolt as hard as the blow, and its pilot's view shaken.
-            let health = Float(n.health)
+            let health = Float(n.health) * 2
             if seen && health < m.health - 0.5 {
                 m.noteHit(m.health - health)
                 if let me = player, m.pilot == me.id { shake = Swift.max(shake, Mech.hitShake(m.health - health)) }
@@ -337,6 +346,7 @@ extension Game {
     /// On a client, each frame: mechs move on at the speed they were going, eased onto where the host has them (all
     /// but the player's own, which moves as they steer it); their guns spin; rockets fly on until they meet something.
     func clientStepMechs(dt: Float) {
+        surgeOnFootEffects(dt: dt)
         for m in mechs {
             if m.dropT > 0 { m.dropT = Swift.max(0, m.dropT - dt) }
             m.trance = Swift.max(0, m.trance - dt)
@@ -374,6 +384,7 @@ extension Game {
             m.spin = m.firing ? Swift.min(1, m.spin + dt / Mech.spinUp) : Swift.max(0, m.spin - dt / (Mech.spinUp * 2))
             m.barrels += m.spin * dt * 40
             m.hurtFlash = Swift.max(0, m.hurtFlash - dt * 3)
+            surgeEffects(m, dt: dt)
             if m.swingT > 0 { m.swingT = Swift.min(m.swingT + dt, m.swingLength - 0.001) }
             if m.isAnvil {
                 m.venting = Swift.max(0, m.venting - dt)
@@ -383,6 +394,8 @@ extension Game {
                 if m.chargeT > 0 { m.chargeT = Swift.min(m.chargeT + dt, m.chargeTime - 0.001) }
                 if m.ultraT > 0 { m.ultraT = Swift.min(m.ultraT + dt, Mech.ultraCharge - 0.001) }
                 m.ultraCool = Swift.max(0, m.ultraCool - dt)
+                m.mendCool = Swift.max(0, m.mendCool - dt)
+                m.surgeCool = Swift.max(0, m.surgeCool - dt)
                 if m.rollT > 0 && !own { m.rollT = m.rollT + dt < Mech.rollTime ? m.rollT + dt : 0 }
                 sylvaraEffects(m, dt: dt)
             }

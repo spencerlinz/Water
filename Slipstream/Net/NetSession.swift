@@ -2038,6 +2038,8 @@ extension Game {
             presentSmash(at: pos, mech: mechs.first { $0.id & 255 == Int(id) })
         case let .ultraShot(id, from, to, took):
             presentUltraShot(from: from, to: to, hit: took != 255, own: mechs.first { $0.id & 255 == Int(id) }?.pilot == you)
+        case let .sylvaraRound(id, round, from, to, target, soldier):
+            clientRound(mech: Int(id), round: round, from: from, to: to, target: Int(target), soldier: Int(soldier), you: you)
         case let .commandeered(id, by, won, back):
             if let m = mechs.first(where: { $0.id & 255 == Int(id) }) { presentCommandeer(m, by: soldier(by), won: won, back: back) }
             // Thrown off: a wait before trying again, as on the host.

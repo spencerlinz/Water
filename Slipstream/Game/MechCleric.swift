@@ -864,7 +864,8 @@ extension Game {
         let by = m.pilot.flatMap(soldier) ?? soldier(m.owner)
         for o in mechs where o.landed && !o.wrecked && o.health > 0 && inBubble(m, o.pos + float3(0, Swift.min(o.spec.hipHeight, 8), 0)) {
             if o.squad == m.squad {
-                o.health = Swift.min(o.maxHealth, o.health + m.bubbleHealRate)
+                // Its armour only: never more than full, and a SYLVARA's mend shield over it left as it is.
+                if o.health < o.maxHealth { o.health = Swift.min(o.maxHealth, o.health + m.bubbleHealRate) }
             } else {
                 damageMech(o, Mech.bubbleHurt, by: by, at: o.pos + float3(0, o.spec.hipHeight, 0), field: true)
             }

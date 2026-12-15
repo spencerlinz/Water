@@ -114,10 +114,10 @@ extension Mech {
             ]
         case .sylvara:
             return [
-                track(.ultra, "MK-ULTRA SHOT", (8000, "On the ground, she kneels and fires her mind into an enemy mech: 12 s in control of it, SYLVARA left behind helpless. Again in 60 s."),
-                      (6000, "16 s in control; again in 50 s."),
-                      (9000, "20 s in control; again in 40 s."),
-                      tide: "26 s in control; again in 30 s."),
+                track(.ultra, "SPECIAL ROUNDS", (8000, "MK-ULTRA round: on the ground, she kneels and fires her mind into an enemy mech, 12 s in control of it, SYLVARA left behind helpless. Again in 60 s."),
+                      (6000, "MEND round: whatever mech it strikes, friend or foe, gets 10,000 armour back, past full into a shield. Again in \(Int(Mech.mendRest)) s."),
+                      (9000, "SURGE round: electricity through an enemy, half of all its armour over 5 s, whoever it is. Again in \(Int(Mech.surgeRest)) s."),
+                      tide: "Every round ready again in half the time."),
                 track(.cannon, "SYLVARA RIFLE", (0, "A sniper that charges 2 s behind a laser: a 5-yard blast."),
                       (5000, "Charges in 1.6 s; 30% more damage."),
                       (7500, "Charges in 1.25 s; 65% more damage."),
@@ -241,9 +241,13 @@ extension Mech {
     var bladeReach: Float { at(.sword, [0, 0, 3, 6, 9]) }
     /// SYLVARA: how long its rifle charges, and how long its fuel lasts and takes to fill.
     var chargeTime: Float { Mech.chargeTime * at(.cannon, [1, 1, 0.8, 0.625, 0.5]) }
-    /// Its MK-Ultra Shot: how long it holds a mech, and how long till it can again.
-    var ultraTime: Float { at(.ultra, [12, 12, 16, 20, 26]) }
-    var ultraRest: Float { at(.ultra, [60, 60, 50, 40, 30]) }
+    /// Its special rounds (`SylvaraRounds.swift`), each mark a new kind: MK-Ultra, then the mend, then the surge; on the
+    /// tide, all of them back in half the time. The MK-Ultra Shot: how long it holds a mech, and how long till it can again.
+    var ultraTime: Float { 12 }
+    var ultraRest: Float { 60 * roundWaits }
+    var roundWaits: Float { at(.ultra, [1, 1, 1, 1, 0.5]) }
+    var mendRest: Float { Mech.mendRest * roundWaits }
+    var surgeRest: Float { Mech.surgeRest * roundWaits }
     var flightTime: Float { at(.boost, [Mech.flightTime, Mech.flightTime, 10, 14, 18]) }
     var flightRefill: Float { Mech.flightRefill * at(.boost, [1, 1, 0.8, 0.65, 0.55]) }
     /// GABRIEL's bubble: how much it holds, how much it heals a second, how long it stays up and how long till it can
@@ -302,7 +306,7 @@ extension Game {
             m.features.insert(f)
             m.marks.set(f, 1)
         }
-        if f == .armor { m.health = Swift.min(m.maxHealth, m.health + Swift.max(0, m.maxHealth - top)) }
+        if f == .armor { m.health = Swift.max(m.health, Swift.min(m.maxHealth, m.health + Swift.max(0, m.maxHealth - top))) }
         // A shorter wait for the bubble, at once.
         if f == .bubble { m.bubbleCool = Swift.min(m.bubbleCool, Swift.max(0, m.bubbleRest - Mech.bubbleForm)) }
         // A bigger cylinder, its new chambers loaded.

@@ -148,6 +148,8 @@ enum NetRole {
 
 final class Game {
     var role = NetRole.offline
+    /// Soldiers on foot with a SYLVARA surge round's electricity in them (`SylvaraRounds.swift`), by id.
+    var surged: [Int: SurgeOnFoot] = [:]
     /// Everything other machines need to hear about (host only).
     var onNetEvent: ((NetEvent) -> Void)?
     /// The local player earned experience toward their level: on a host or alone straight from the match, on a

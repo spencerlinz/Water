@@ -451,7 +451,7 @@ extension Game {
             s.suitGuns.battery = 1
         case .mechBattery:
             guard let m = batteryMech(s), m.landed else { return false }
-            m.health = m.maxHealth
+            m.health = Swift.max(m.health, m.maxHealth)
         case .mobileStation:
             guard !s.kit.mobileStation, s.kit.bag.add(.station, 1) == 1 else { return false }
         case .plantStation:

@@ -410,10 +410,11 @@ extension HUD {
                 ui.text("\(arrows[k]) \(Int(dist)) m", 282, y + 7, size: 14, color: float4(1, 0.45, 0.4, 1))
             } else if s.alive, let m = game.mech(piloting: s) {
                 // In a mech: the mech's armour, the one bar that moves when it's hit, with its kind beside the name.
-                let frac = saturate(m.health / Swift.max(m.maxHealth, m.health, 1))
+                let frac = saturate(m.health / Swift.max(m.maxHealth, 1))
                 // (Under the name: beside it, a long name ran into it.)
                 ui.text(m.spec.name, 48, y + 19, size: 10, color: float4(1, 1, 1, 0.55))
                 bar(ui, 150, y + 7, 110, 15, frac, frac < 0.3 ? float4(1, 0.35, 0.3, 1) : float4(0.92, 0.92, 0.92, 1), 1)
+                drawOvershield(ui, m, x: 150, y: y + 7, w: 110, h: 15)
             } else if s.alive {
                 if s.kit.suit {
                     bar(ui, 150, y + 7, 110, 6, s.suitGuns.shield / Suit.shieldMax, HUD.suitCyan, 1)
@@ -656,13 +657,20 @@ extension HUD {
         let armored = m.has(.armor) || m.spec.shop.isEmpty
         let named = m.spec.name + (armored ? "" : "  -  HALF ARMOR") + (m.tide ? "  -  ON THE TIDE" : "")
         ui.text(named, x + 14, y + 8, size: 16, color: m.tide ? HUD.tideBlue : float4(1, 1, 1, 0.7))
-        ui.text("\(Int(m.health.rounded(.up)))", x + 586, y + 4, size: 22, color: hull, align: .right)
+        let armour = "\(Int(Swift.min(m.health, m.maxHealth).rounded(.up)))"
+        ui.text(armour, x + 586, y + 4, size: 22, color: hull, align: .right)
+        // A mend shield over it (`SylvaraRounds.swift`): its own number, in mint, before the armour's.
+        if m.overshield > 0 {
+            ui.text("+\(Int(m.overshield.rounded(.up))) SHIELD", x + 586 - ui.measure(armour, size: 22) - 10, y + 9, size: 14,
+                    color: HUD.shieldMint, align: .right)
+        }
         // The bar is the whole of what it could have: without the armour bought, half of it is hollow.
         let full: Float = 572
         let have = full * m.maxHealth / Swift.max(m.spec.maxHealth, m.maxHealth)
         ui.rect(x + 14, y + 30, full, 12, float4(1, 1, 1, 0.06))
         ui.rect(x + 14, y + 30, have, 12, float4(1, 1, 1, 0.12))
         ui.rect(x + 14, y + 30, have * frac, 12, hull)
+        drawOvershield(ui, m, x: x + 14, y: y + 30, w: have, h: 12)
         // Four slots: each feature, its key, and how ready it is.
         let slotW: Float = 143
         func slot(_ k: Int, _ f: Mech.Features, _ key: String, _ name: String, _ fill: Float, _ hot: Bool) {
@@ -689,9 +697,8 @@ extension HUD {
             let rifle = m.chargeT > 0 ? "CHARGING" : m.rocketCool > 0 ? "RELOADING" : "SNIPER"
             let fill = m.chargeT > 0 ? m.chargeT / m.chargeTime : 1 - m.rocketCool / Mech.sniperReload
             slot(1, .cannon, inputName(.fire), rifle, fill, false)
-            // The MK-Ultra Shot (`MindControl.swift`): on the ground.
-            slot(2, .ultra, inputName(.grenade), m.ultraT > 0 ? "MK-ULTRA..." : "MK-ULTRA",
-                 m.ultraT > 0 ? m.ultraT / Mech.ultraCharge : 1 - m.ultraCool / Swift.max(m.ultraRest, 1), false)
+            // Its special rounds (`SylvaraRounds.swift`): MK-Ultra (on the ground), mend and surge.
+            drawRoundSlot(ui, m, x: x + 14 + 2 * slotW, y: y, w: slotW - 14)
             let scoped = game.player?.scoped == true
             ui.text("\(inputName(.scope))  \(scoped ? "ZOOM 4x" : "ZOOM")", x + 14 + 3 * slotW, y + 50, size: 13, color: float4(1, 1, 1, 0.8))
             if m.aloft {
@@ -934,10 +941,13 @@ extension HUD {
         let c = float2(W * 0.5, H * 0.5)
         let R = H * 0.44
         let hit = game.sylvaraWouldHit(m)
-        let on = !hit.soldiers.isEmpty || !hit.mechs.isEmpty
+        // A mend or surge round loaded (`SylvaraRounds.swift`): what it would strike, in its colour, in place of the blast.
+        let special = m.round == .mend || m.round == .surge
+        let struck = special ? game.roundTrace(m, game.pose(of: m), m.round) : nil
+        let on = struck.map { $0.mech != nil || $0.soldier != nil } ?? (!hit.soldiers.isEmpty || !hit.mechs.isEmpty)
         let beat = 0.75 + 0.25 * sin(pulse * 10)
         let cyan = float4(0.35, 0.9, 1, 0.9)
-        let red = float4(1, 0.25, 0.2, 0.95 * beat)
+        let red = special ? m.round.color * float4(1, 1, 1, 0.95 * beat) : float4(1, 0.25, 0.2, 0.95 * beat)
         let ink = on ? red : cyan
         func at(_ r: Float, _ a: Float) -> float2 { c + float2(cos(a), sin(a)) * r }
         // The housing round the lens.
@@ -990,13 +1000,24 @@ extension HUD {
         ui.disc(c, 1.5, ink)
         // What it would do, read out inside the rim.
         let muzzle = m.gunMuzzle(game.pose(of: m))
-        let range = Int(length(hit.point - muzzle).rounded())
+        let range = Int(length((struck?.point ?? hit.point) - muzzle).rounded())
         let left = c.x - R * 0.62, right = c.x + R * 0.62, top = c.y - R * 0.62, low = c.y + R * 0.55
         ui.text("SYLVARA  SV-01", left, top, size: 13, color: cyan)
         ui.text("ZOOM \(String(format: "%.1f", Mech.sylvaraZoom))x", left, top + 18, size: 13, color: cyan * float4(1, 1, 1, 0.7))
         ui.text("RNG  \(range) M", right, top, size: 15, color: ink, align: .right)
         ui.text("DAMAGE  \(Int((Mech.sniperFalloff(Float(range)) * 100).rounded()))%", right, top + 20, size: 12, color: cyan * float4(1, 1, 1, 0.7), align: .right)
         ui.text("BLAST  \(String(format: "%.1f", Mech.sniperBlast * 2)) M", right, top + 36, size: 12, color: cyan * float4(1, 1, 1, 0.7), align: .right)
+        // The round in the chamber, and the key for the next.
+        ui.text("ROUND  \(m.round.name)", right, top + 56, size: 14, color: m.round == .standard ? cyan : m.round.color, align: .right)
+        ui.text("\(inputName(.grenade))  NEXT ROUND", right, top + 74, size: 11, color: cyan * float4(1, 1, 1, 0.6), align: .right)
+        // Square on a weak spot with the standard round: half as much again.
+        if m.round == .standard {
+            let tr = game.sylvaraTrace(m, game.pose(of: m))
+            if let o = tr.mech, game.sylvaraWeak(o, point: tr.point, dir: tr.dir, from: muzzle) {
+                ui.text("WEAK SPOT  x\(String(format: "%.1f", Mech.sniperWeak))", c.x, c.y + 62, size: 15,
+                        color: float4(1, 0.6, 0.2, 0.95 * beat), align: .center)
+            }
+        }
         if m.chargeT > 0 {
             let t = saturate(m.chargeT / m.chargeTime)
             ui.text("CHARGING  \(String(format: "%.1f", Swift.max(0, m.chargeTime - m.chargeT)))", left, low, size: 14, color: red)
@@ -1010,12 +1031,35 @@ extension HUD {
             ui.text("READY  -  \(inputName(.fire)) CHARGE", left, low, size: 14, color: cyan)
         }
         if on {
-            let what = hit.mechs.isEmpty ? (hit.soldiers.count > 1 ? "\(hit.soldiers.count) TARGETS" : "TARGET") : "MECH"
+            let what = special ? (struck?.mech != nil ? "MECH" : "TARGET")
+                : hit.mechs.isEmpty ? (hit.soldiers.count > 1 ? "\(hit.soldiers.count) TARGETS" : "TARGET") : "MECH"
             ui.text(what, c.x, c.y + 40, size: 16, color: red, align: .center)
             ui.text("ON THE SHOT", right, low, size: 14, color: red, align: .right)
         }
-        // Where it would land: the blast's reach on the ground there, and brackets round each one it would catch.
         guard let view = commsView(ui) else { return }
+        drawWeakSpots(ui, m, view: view)
+        if let struck {
+            // A mend or surge round: brackets round what it would strike, and what it would do.
+            func box(_ a3: float3, _ b3: float3, _ label: String) {
+                let a = view.project(a3), b = view.project(b3)
+                guard a.front && b.front else { return }
+                let h = Swift.max(abs(a.pos.y - b.pos.y), 18), w = h * 0.55
+                let mid = (a.pos + b.pos) * 0.5, arm = Swift.min(w, h) * 0.3
+                for (sx, sy) in [(Float(-1), Float(-1)), (1, -1), (1, 1), (-1, 1)] {
+                    let x = mid.x + sx * w * 0.5, y = mid.y + sy * h * 0.5
+                    ui.rect(sx < 0 ? x : x - arm, y - 1, arm, 2, red)
+                    ui.rect(x - 1, sy < 0 ? y : y - arm, 2, arm, red)
+                }
+                ui.text(label, mid.x, mid.y - h * 0.5 - 16, size: 11, color: red, align: .center)
+            }
+            if let o = struck.mech {
+                let label = m.round == .mend ? "+\(Int(Mech.mendHeal))" : "-\(Int(o.maxHealth * Mech.surgeShare)) IN \(Int(Mech.surgeTime)) S"
+                box(o.shownPos, o.shownPos + float3(0, o.spec.height, 0), label)
+            }
+            if let s = struck.soldier { box(s.pos, s.headCenter + float3(0, 0.2, 0), m.round == .mend ? "HEAL" : "SURGE") }
+            return
+        }
+        // Where it would land: the blast's reach on the ground there, and brackets round each one it would catch.
         var ring: [float2] = []
         for i in 0...32 {
             let a = Float(i) / 32 * 2 * .pi
@@ -1040,8 +1084,11 @@ extension HUD {
             ui.text(label, mid.x, mid.y - h * 0.5 - 16, size: 11, color: red, align: .center)
         }
         for s in hit.soldiers { bracket(s.pos, s.headCenter + float3(0, 0.2, 0), "KILL") }
+        let square = game.sylvaraTrace(m, game.pose(of: m))
         for o in hit.mechs {
-            bracket(o.shownPos, o.shownPos + float3(0, o.spec.height, 0), "-\(Int(Mech.sniperVsMech * m.power(.cannon) * Mech.sniperFalloff(Float(range))))")
+            let weak = square.mech === o && game.sylvaraWeak(o, point: square.point, dir: square.dir, from: muzzle)
+            let dmg = Mech.sniperVsMech * m.power(.cannon) * Mech.sniperFalloff(Float(range)) * (weak ? Mech.sniperWeak : 1)
+            bracket(o.shownPos, o.shownPos + float3(0, o.spec.height, 0), "-\(Int(dmg))")
         }
     }
 
@@ -1200,9 +1247,11 @@ extension HUD {
         let w: Float = 200, x = c.x - w * 0.5, y = c.y + R * 0.8
         let hit = (mechHits.map(\.age).min() ?? 9) < 0.2
         let col: float4 = hit ? float4(1, 1, 1, 1) : frac > 0.35 ? float4(1, 0.78, 0.3, 0.9) : float4(1, 0.35, 0.25, 0.75 + 0.25 * sin(pulse * 8))
-        ui.text("ARMOR  \(Int(m.health.rounded(.up)))", c.x, y - 22, size: 15, color: col, align: .center)
+        let shield = m.overshield > 0 ? "  +\(Int(m.overshield.rounded(.up)))" : ""
+        ui.text("ARMOR  \(Int(Swift.min(m.health, m.maxHealth).rounded(.up)))\(shield)", c.x, y - 22, size: 15, color: col, align: .center)
         ui.rect(x, y, w, 6, float4(1, 1, 1, 0.15))
         ui.rect(x, y, w * frac, 6, col)
+        drawOvershield(ui, m, x: x, y: y, w: w, h: 6)
     }
 
     /// On foot, with a SYLVARA's laser on you (where its shot will land is in reach of you): move!
@@ -1416,7 +1465,7 @@ extension HUD {
     private func drawMechBar(_ ui: UIBatch, _ m: Mech, at: float2, dist: Float, shown: Float) {
         let k: Float = 1 - 0.45 * saturate((dist - 25) / 300)
         let a: Float = dist < 200 ? 1 : Swift.max(0.55, 1 - (dist - 200) / 600)
-        let full = Swift.max(m.maxHealth, m.health, 1)
+        let full = Swift.max(m.maxHealth, 1)
         let w: Float = 132 * k
         let h: Float = Swift.max(4, 8 * k)
         let x0 = at.x - w * 0.5
@@ -1431,6 +1480,7 @@ extension HUD {
         ui.rect(x0, y, w, h, float4(0.22, 0.05, 0.04, 0.6 * a))
         ui.rect(x0, y, w * saturate(shown / full), h, float4(1, 0.95, 0.9, 0.85 * a))
         ui.rect(x0, y, w * saturate(m.health / full), h, red)
+        drawOvershield(ui, m, x: x0, y: y, w: w, h: h, alpha: a)
         // A mark every thousand (two thousand on the heaviest), where they don't crowd.
         let step: Float = full > 24000 ? 2000 : 1000
         if w * step / full >= 5 {

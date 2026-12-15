@@ -7951,7 +7951,9 @@ extension GameView {
 
             // SYLVARA.
             if let m = pilot(.sylvara, then: [.sylvaraUltra]) {
-                ability("SYLVARA", "MK-Ultra Shot", .grenade, acts(.grenade, pad: pad) { m.ultraT > 0 }, String(format: "wait %.1f", m.ultraCool))
+                // Its special rounds: the load key puts the MK-Ultra round in (the first in turn), and Fire fires it.
+                ability("SYLVARA", "load the MK-Ultra round", .grenade, acts(.grenade, pad: pad) { m.round == .ultra }, String(format: "wait %.1f", m.ultraCool))
+                ability("SYLVARA", "MK-Ultra Shot", .fire, acts(.fire, pad: pad) { m.ultraT > 0 }, m.round.name)
                 seconds(Mech.ultraCharge + 0.8)
                 ability("SYLVARA", "rifle", .fire, acts(.fire, pad: pad, hold: 0.3) { m.chargeT > 0 || m.rocketCool > 0 })
                 ability("SYLVARA", "scope", .scope, acts(.scope, pad: pad) { me.scoped })

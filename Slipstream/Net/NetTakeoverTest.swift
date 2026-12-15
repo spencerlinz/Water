@@ -150,8 +150,10 @@ enum NetTakeoverTest {
         play(1, aim(mine, at: hip(seen)))
         cmd = aim(mine, at: hip(seen))
         play(0.5)
+        // The MK-Ultra round loaded (the grenade's input) and fired (`SylvaraRounds.swift`).
         var fire = aim(mine, at: hip(seen))
         fire.grenade = true
+        fire.fire = true
         play(dt, fire)
         cmd?.grenade = false
         play(0.8)

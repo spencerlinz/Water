@@ -216,6 +216,7 @@ extension Game {
         m.firing = false
         m.chargeT = 0
         m.ultraT = 0
+        m.round = .standard
         m.salvoLeft = 0
         m.guardUp = false
         m.swingT = 0

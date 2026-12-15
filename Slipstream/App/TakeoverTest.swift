@@ -370,30 +370,39 @@ enum TakeoverTest {
             let a = mech(.standard, of: ally, at: field.at + ahead * 50 + right * 30, yaw: field.yaw + .pi)
             let b = mech(.standard, of: mate, at: field.at + ahead * 30 - right * 30, yaw: field.yaw)
             func look() -> UserCmd { aim(s, at: hip(t)) }
+            // Only the MK-Ultra round in turn (`SylvaraRounds.swift`): its mend and surge rounds kept waiting.
+            s.mendCool = 999
+            s.surgeCool = 999
             step(0.2, look())
-            func fire() -> UserCmd { var c = look(); c.grenade = true; return c }
-            step(dt, fire())
-            check("without it bought, SYLVARA has no MK-Ultra Shot", s.ultraT == 0, "")
+            // The MK-Ultra round loaded (the grenade's input) and fired at once.
+            func fire() -> UserCmd { var c = look(); c.grenade = true; c.fire = true; return c }
+            step(dt, { var c = look(); c.grenade = true; return c }())
+            check("without it bought, SYLVARA has no MK-Ultra Shot: the load key loads nothing", s.ultraT == 0 && s.round == .standard, "")
             // Bought, at a station: its price, and its marks.
             let shop = Mech.tracks(.sylvara).first { $0.feature == .ultra }
             check("it is sold for SYLVARA at $8,000, and two marks more", shop?.steps.map { $0.price } == [8000, 6000, 9000] && RoyaleShopItem.item(for: .ultra, kind: .sylvara) == .sylvaraUltra,
                   "\((shop?.steps ?? []).map { $0.price })")
             s.features.insert(.ultra)
-            var times: [String] = []
-            var longer = true
-            var last: (Float, Float) = (0, 1000)
+            // Each mark more is a new kind of round (`SylvaraRounds.swift`), not more of the MK-Ultra Shot.
+            var kinds: [String] = []
+            var same = true
+            s.mendCool = 0
+            s.surgeCool = 0
             for k in 1...3 {
                 s.marks.set(.ultra, k)
-                longer = longer && (k == 1 || s.ultraTime > last.0 && s.ultraRest < last.1)
-                last = (s.ultraTime, s.ultraRest)
-                times.append("\(Int(s.ultraTime)) s every \(Int(s.ultraRest))")
+                same = same && s.ultraTime == 12 && s.ultraRest == 60
+                kinds.append(Mech.Round.allCases.filter { game.roundReady(s, $0) }.map(\.name).joined(separator: "+"))
             }
-            check("each mark holds a mech longer and comes back sooner", longer, times.joined(separator: ", "))
+            check("each mark more gives her a new kind of special round: MK-Ultra, then mend, then surge; the MK-Ultra Shot stays as it was",
+                  same && kinds == ["STANDARD+MK-ULTRA", "STANDARD+MK-ULTRA+MEND", "STANDARD+MK-ULTRA+MEND+SURGE"], kinds.joined(separator: ", "))
             s.marks = Mech.Marks()
+            s.mendCool = 999
+            s.surgeCool = 999
 
             // She kneels, rooted, and can be hurt.
             let stood = game.pose(of: s).pelvis.translation.y - s.pos.y
             let from = s.pos
+            step(dt, look())
             step(dt, fire())
             var walk = look()
             walk.forward = 1
@@ -442,7 +451,8 @@ enum TakeoverTest {
                 s.ultraCool = 0
                 s.health = s.maxHealth
                 t.health = t.maxHealth
-                step(1, look())
+                // (Fire with no round ready to load fires her standard round: its charge and reload over first.)
+                step(Mech.chargeTime + Mech.sniperReload + 0.5, look())
                 step(dt, fire())
                 _ = step(until: 2, look()) { me.mechID == t.id }
                 return me.mechID == t.id
@@ -469,6 +479,7 @@ enum TakeoverTest {
             step(2, aim(s, at: hip(u)))
             var go = aim(s, at: hip(u))
             go.grenade = true
+            go.fire = true
             step(dt, go)
             _ = step(until: 2, aim(s, at: hip(u))) { me.mechID == u.id }
             let held = me.mechID == u.id
@@ -534,8 +545,11 @@ enum TakeoverTest {
             clean()
             let s = mech(.sylvara, of: me, at: field.at, yaw: field.yaw)
             var c = UserCmd(yaw: field.yaw, pitch: 0.3)
+            s.mendCool = 999
+            s.surgeCool = 999
             step(0.2, c)
             c.grenade = true
+            c.fire = true
             step(dt, c)
             step(Mech.ultraCharge + 0.2, UserCmd(yaw: field.yaw, pitch: 0.3))
             check("fired at nothing, it can be tried again soon", me.mechID == s.id && s.ultraCool > 5 && s.ultraCool <= Mech.ultraMiss, "\(f(s.ultraCool)) s")

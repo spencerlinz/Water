@@ -1,8 +1,9 @@
 import Foundation
 import simd
 
-// SYLVARA's MK-Ultra Shot, bought at a station (`Mech.Features.ultra`). On the ground, the grenade's input puts her down
-// on one knee for `ultraCharge`, then fires her pilot's mind along their aim. If it meets an enemy mech, they have it:
+// SYLVARA's MK-Ultra Shot, bought at a station (`Mech.Features.ultra`): one of her special rounds (`SylvaraRounds.swift`),
+// loaded with the grenade's input. Fired on the ground, it puts her down on one knee for `ultraCharge`, then fires her
+// pilot's mind along their aim. If it meets an enemy mech, they have it:
 // they pilot it as their own (its guns, its armour, everything bought for it), on their own squad's side, so it is their
 // squad's friend and its own squad's enemy for as long as it lasts. Its pilot rides along in it with nothing to do but
 // watch, none the wiser: their headset shows them water instead (`HijackFeed`). Meanwhile SYLVARA kneels where she was left, empty and helpless; anyone can shoot her, and
@@ -33,8 +34,10 @@ extension Game {
             }
             return true
         }
-        // (Not from a mech that is itself held by one.)
-        guard cmd.grenade, ready, m.has(.ultra), m.ultraCool <= 0, m.trance <= 0, m.chargeT <= 0, !m.aloft, m.pos.y <= mechGround(m.pos) + 0.3 else { return false }
+        // Loaded as a special round (`SylvaraRounds.swift`), and fired; not from a mech that is itself held by one.
+        guard cmd.fire, m.round == .ultra, ready, m.has(.ultra), m.ultraCool <= 0, m.trance <= 0, m.chargeT <= 0, m.rocketCool <= 0, !m.aloft,
+              m.pos.y <= mechGround(m.pos) + 0.3 else { return false }
+        m.round = .standard
         m.ultraT = dt
         onSound?(.sniperCharge(m.gunMuzzle(p), own: s === player))
         return true

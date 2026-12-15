@@ -298,6 +298,9 @@ final class Mech {
     /// When (`Game.time`) a building last came down on it: it can't again for a while (`Game.collapseGrace`).
     var collapseHitAt: Float = -100
     var maxHealth: Float { armorTop }
+    /// What it has over its full armour, from SYLVARA's mend round (`SylvaraRounds.swift`): a shield that goes first,
+    /// up to as much again as its armour.
+    var overshield: Float { Swift.max(0, health - maxHealth) }
     /// Seconds of its fall from the sky still to go.
     var dropT: Float = Mech.dropTime
     /// Its walk: how far round the stride is, in radians.
@@ -418,6 +421,20 @@ final class Mech {
     var captive: Int?
     var ownSquad: Int?
     var trance: Float = 0
+    // SYLVARA's special rounds (`SylvaraRounds.swift`): the one in its chamber, and how long till the mend and the surge
+    // can be loaded again. (The MK-Ultra round's wait is `ultraCool`.)
+    var round: Mech.Round = .standard
+    /// Whether its pilot held the load key (the grenade's) last step: a round is loaded as it goes down, not while held.
+    var loadHeld = false
+    var mendCool: Float = 0
+    var surgeCool: Float = 0
+    /// A surge round's electricity in it (on any mech): seconds of it left, and on the host, what each of its ticks does,
+    /// how many are left, the time to the next and whose round it was.
+    var surgeT: Float = 0
+    var surgeTicks = 0
+    var surgeTick: Float = 0
+    var surgeHurt: Float = 0
+    var surgeBy: Int?
     // Being commandeered (`Commandeer.swift`): by whom, how near they are to having it (1 theirs, 0 shaken off), and
     // how long is left of the fight.
     var contestBy: Int?
@@ -974,7 +991,7 @@ extension Game {
     func batteryMech(_ s: Soldier) -> Mech? { mech(piloting: s) ?? ownMech(s) }
     /// Its armour charged full: `RoyaleShopItem.mechBatteryShare` of what it costs, for as much as it has lost.
     func mechBatteryPrice(_ m: Mech) -> Int {
-        Game.priceForShare(Int(Float(m.spec.price) * RoyaleShopItem.mechBatteryShare), of: 1 - m.health / Swift.max(m.maxHealth, 1))
+        Game.priceForShare(Int(Float(m.spec.price) * RoyaleShopItem.mechBatteryShare), of: Swift.max(0, 1 - m.health / Swift.max(m.maxHealth, 1)))
     }
 
     /// The mech a soldier could climb into from where they are: their own or their squad's, landed and empty (not
@@ -1122,8 +1139,10 @@ extension Game {
 
     /// Mechs falling, burning and firing their rockets: everything about them but their pilots' input. On the host.
     func updateMechs(dt: Float) {
+        surgeOnFootEffects(dt: dt)
         for m in mechs {
             m.hurtFlash = Swift.max(0, m.hurtFlash - dt * 3)
+            surgeEffects(m, dt: dt)
             // A step up eases away as it is drawn (a client eases its own mech's in `clientStepMechs`).
             m.visualOffset *= exp(-dt * 12)
             fitView(m, dt: dt)
@@ -1165,6 +1184,7 @@ extension Game {
             m.pilot = nil
         }
         updateMindControl(dt: dt)
+        updateSurges(dt: dt)
         updateContests(dt: dt)
         updateRockets(dt: dt)
         // Cars its feet come down on.
@@ -2043,7 +2063,8 @@ extension Game {
     /// it holds (`MechCleric.swift`); `field` is the bubble's own harm, which neither stops.
     /// `zoned`: a hit at one point (a bullet, a blade, a spear), which hurts by where on it it struck (`hitZone`); a
     /// blast or a crush does not.
-    func damageMech(_ m: Mech, _ amount: Float, by s: Soldier?, at p: float3, from: float3? = nil, field: Bool = false, zoned: Bool = false) {
+    func damageMech(_ m: Mech, _ amount: Float, by s: Soldier?, at p: float3, from: float3? = nil, field: Bool = false, zoned: Bool = false,
+                    weakSpot: Bool = false) {
         guard m.health > 0 else { return }
         // A pilot in god mode (`Cheats.swift`): their mech can't be hurt either.
         if let pilot = m.pilot.flatMap(soldier), pilot.god { return }
@@ -2053,7 +2074,8 @@ extension Game {
             phasmHit(m)
         }
         var amount = amount
-        var zone = Mech.Zone.normal
+        // `weakSpot`: a weak spot struck, already counted in `amount` (SYLVARA's rifle), shown as one.
+        var zone = weakSpot ? Mech.Zone.weak : Mech.Zone.normal
         if !field {
             // GABRIEL's shield: up or down, what strikes it does a tenth (`Mech.shieldBlock`), wherever it is.
             let shield = m.isCleric ? m.shieldPasses(pose(of: m), at: p, from: from) : 1

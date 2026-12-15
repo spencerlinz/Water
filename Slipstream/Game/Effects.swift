@@ -41,6 +41,8 @@ final class Effects {
         var life: Float
         /// SYLVARA's MK-Ultra Shot: violet (`MindControl.swift`).
         var mind = false
+        /// SYLVARA's special rounds (`SylvaraRounds.swift`): the glow round the beam and its core, in their colour.
+        var tint: (glow: float4, core: float4)?
         static let time: Float = 0.45
     }
 
@@ -228,10 +230,10 @@ final class Effects {
         lights.append((DynamicLight(position: pos, radius: radius, color: color), life, life))
     }
 
-    func addBeam(from a: float3, to b: float3, mind: Bool = false) {
+    func addBeam(from a: float3, to b: float3, mind: Bool = false, tint: (glow: float4, core: float4)? = nil) {
         if beams.count > 8 { beams.removeFirst() }
-        beams.append(Beam(a: a, b: b, life: Beam.time, mind: mind))
-        if mind { return }
+        beams.append(Beam(a: a, b: b, life: Beam.time, mind: mind, tint: tint))
+        if mind || tint != nil { return }
         // Sparks of light hanging along it a moment, and the air lit round the muzzle.
         let d = b - a
         let n = Int(Swift.min(40, length(d) / 6))
@@ -789,8 +791,8 @@ final class Effects {
             let k = saturate(t.life / Beam.time)
             // A wide soft glow, and a white-hot core that thins as it fades.
             side = side / l
-            quad(t.a + side * 0.32 * k, t.b + side * 0.32 * k, t.b - side * 0.32 * k, t.a - side * 0.32 * k, mode: 1, color: (t.mind ? float4(5, 1, 8, 0) : float4(1.2, 2.6, 7, 0)) * k)
-            quad(t.a + side * 0.07, t.b + side * 0.07, t.b - side * 0.07, t.a - side * 0.07, mode: 1, color: (t.mind ? float4(13, 8, 15, 0) : float4(9, 11, 14, 0)) * k * k)
+            quad(t.a + side * 0.32 * k, t.b + side * 0.32 * k, t.b - side * 0.32 * k, t.a - side * 0.32 * k, mode: 1, color: (t.tint?.glow ?? (t.mind ? float4(5, 1, 8, 0) : float4(1.2, 2.6, 7, 0))) * k)
+            quad(t.a + side * 0.07, t.b + side * 0.07, t.b - side * 0.07, t.a - side * 0.07, mode: 1, color: (t.tint?.core ?? (t.mind ? float4(13, 8, 15, 0) : float4(9, 11, 14, 0))) * k * k)
         }
         for l in lights {
             var light = l.light

@@ -67,12 +67,14 @@ extension Mech {
     // and what it does to soldiers anywhere in it and to a mech.
     static let chargeTime: Float = 1
     static let sniperReload: Float = 1.2
-    static let sniperRange: Float = 1500
+    static let sniperRange: Float = 2000
     static let sniperBlast: Float = 2.3
-    static let sniperDamage: Float = 1000
-    static let sniperVsMech: Float = 800
-    /// What is left of a shot's damage this far from the muzzle: all of it up close, half at a kilometre and beyond.
-    static func sniperFalloff(_ distance: Float) -> Float { 1 - 0.5 * Swift.min(Swift.max(distance, 0) / 1000, 1) }
+    static let sniperDamage: Float = 1150
+    static let sniperVsMech: Float = 920
+    /// What is left of a shot's damage this far from the muzzle: all of it up close, falling to half at `sniperFalls`
+    /// and beyond.
+    static let sniperFalls: Float = 1333
+    static func sniperFalloff(_ distance: Float) -> Float { 1 - 0.5 * Swift.min(Swift.max(distance, 0) / sniperFalls, 1) }
     static let sniperName = "SYLVARA rifle"
     /// It burns through this many walls on its way (a wall, a floor, a car's door), each up to `sniperPierce` thick, and
     /// lands on what is after them; not through the ground, nor anything thicker.
@@ -304,15 +306,20 @@ extension Game {
     /// The fire key starts a charge (when the rifle is ready); when it is full it fires, wherever the laser is then.
     /// On the host.
     func sylvaraWeapons(_ s: Soldier, _ m: Mech, cmd: UserCmd, pose p: Mech.Pose, ready: Bool, dt: Float) {
-        // The MK-Ultra Shot, on its knee (`MindControl.swift`).
+        // A special round loaded (`SylvaraRounds.swift`); the MK-Ultra round fired on its knee (`MindControl.swift`).
+        sylvaraLoad(s, m, cmd: cmd, ready: ready)
         if ultraStep(s, m, cmd: cmd, pose: p, ready: ready, dt: dt) { return }
         if m.chargeT > 0 {
             m.chargeT += dt
             if m.chargeT >= m.chargeTime {
                 m.chargeT = 0
                 m.rocketCool = Mech.sniperReload
-                fireSylvara(s, m, p)
+                if m.round == .standard { fireSylvara(s, m, p) } else { fireRound(s, m, p, m.round) }
             }
+        } else if m.round == .ultra {
+            // Loaded with the MK-Ultra round, in the air: it can't be fired till she's down.
+            m.firing = false
+            return
         } else if cmd.fire && ready && m.rocketCool <= 0 {
             m.chargeT = dt
             onSound?(.sniperCharge(m.gunMuzzle(p), own: s === player))
@@ -325,6 +332,8 @@ extension Game {
     func sylvaraIdle(_ m: Mech, _ dt: Float) {
         if !m.aloft && m.pos.y <= mechGround(m.pos) + 0.05 { m.fuel = Swift.min(1, m.fuel + dt / m.flightRefill) }
         m.ultraCool = Swift.max(0, m.ultraCool - dt)
+        m.mendCool = Swift.max(0, m.mendCool - dt)
+        m.surgeCool = Swift.max(0, m.surgeCool - dt)
         sylvaraEffects(m, dt: dt)
     }
 
@@ -340,13 +349,13 @@ extension Game {
         m.jetT = Swift.max(0, m.jetT - dt)
         // Coming down onto the ground, its knees give, as every mech's do (`Game.noteLanding`, `landingDip`); its held
         // jets are a loop the audio follows (`setMechAmbience`), not a sound played here.
-        m.laserEnd = m.chargeT > 0 && m.landed ? sylvaraTrace(m, pose(of: m)).point : nil
+        m.laserEnd = m.chargeT > 0 && m.landed ? (m.round == .standard ? sylvaraTrace(m, pose(of: m)).point : roundTrace(m, pose(of: m), m.round).point) : nil
     }
 
     /// Where a shot from it would land now: from the muzzle toward where its pilot aims (`mechAim`), through up to
     /// `Mech.sniperWalls` walls, to the next wall, enemy on foot or other squad's mech in the way. What the laser shows,
     /// and where the shot goes; `pierced` are where it went into the walls it burnt through (`t` from the muzzle).
-    func sylvaraTrace(_ m: Mech, _ p: Mech.Pose) -> (point: float3, dir: float3, wall: RayHit?, pierced: [RayHit]) {
+    func sylvaraTrace(_ m: Mech, _ p: Mech.Pose) -> (point: float3, dir: float3, wall: RayHit?, pierced: [RayHit], mech: Mech?) {
         let muzzle = m.gunMuzzle(p)
         let shooter = m.pilot.flatMap(soldier)
         let dir = normalize(mechAim(m) - muzzle + float3(0, 1e-4, 0))
@@ -367,24 +376,28 @@ extension Game {
         }
         var best = wall?.t ?? Mech.sniperRange
         var struck = wall
+        var hull: Mech?
         for t in soldiers where t.alive && t.mechID == nil && !t.kit.aboard && (shooter.map({ isEnemy(t, $0) }) ?? true) {
             if let (d, _) = hitTest(t, origin: muzzle, dir: dir, maxT: best) {
                 best = d
                 struck = nil
+                hull = nil
             }
         }
         for o in mechs where o !== m && o.landed && o.squad != m.squad {
             if let d = mechHit(o, origin: muzzle, dir: dir, maxT: best) {
                 best = d
                 struck = nil
+                hull = o
             }
         }
         // An enemy cleric's bubble stops it on its face.
         if let b = bubbleWall(muzzle, dir, maxT: best, squad: m.squad) {
             best = b.t
             struck = nil
+            hull = nil
         }
-        return (muzzle + dir * best, dir, struck, pierced.filter { $0.t < best })
+        return (muzzle + dir * best, dir, struck, pierced.filter { $0.t < best }, hull)
     }
 
     /// How far a shot going `dir` goes through what it struck at `p` before it is out the other side: the first point
@@ -430,13 +443,15 @@ extension Game {
             bubbleSheltering = b.cleric
             strikeBubble(b.cleric, Mech.sniperVsMech * m.power(.cannon) * Mech.sniperFalloff(range), at: trace.point)
         }
-        sylvaraBlast(at: trace.point, dir: trace.dir, wall: trace.wall, by: s, range: range)
+        // Straight onto a mech's weak spot (`hitZone`): half as much again to it.
+        let weak = trace.mech.flatMap { sylvaraWeak($0, point: trace.point, dir: trace.dir, from: muzzle) ? $0 : nil }
+        sylvaraBlast(at: trace.point, dir: trace.dir, wall: trace.wall, by: s, range: range, weak: weak)
         bubbleSheltering = nil
     }
 
     /// The blast where a shot lands: the wall and cars there (as a mech rocket's), everyone on foot of another side in
     /// it and in sight of it killed outright, and other squads' mechs badly hurt. On the host.
-    func sylvaraBlast(at p: float3, dir: float3, wall: RayHit?, by owner: Soldier, range: Float) {
+    func sylvaraBlast(at p: float3, dir: float3, wall: RayHit?, by owner: Soldier, range: Float, weak: Mech? = nil) {
         blastDestruction(at: p, wall: wall, kind: Projectile.Kind.mechRocket.rawValue, by: owner)
         // The rifle's mark (`MechMarks.swift`).
         let k = (mech(piloting: owner).map { $0.isSylvara ? $0.power(.cannon) : 1 } ?? 1) * Mech.sniperFalloff(range)
@@ -444,7 +459,10 @@ extension Game {
             var dmg = Mech.sniperDamage * k
             hurtByMech(v, &dmg, by: owner, weapon: Mech.sniperName, headshot: false)
         }
-        blastMechs(at: p, by: owner, radius: Mech.sniperBlast, damage: Mech.sniperVsMech * k)
+        if let weak, weak.squad != owner.squad {
+            damageMech(weak, Mech.sniperVsMech * k * Mech.sniperWeak, by: owner, at: p, weakSpot: true)
+        }
+        blastMechs(at: p, by: owner, radius: Mech.sniperBlast, damage: Mech.sniperVsMech * k, sparing: weak?.id)
     }
 
     /// Those on foot a blast at `p` takes: its owner's enemies with a part of them in reach and in sight of it, seen from

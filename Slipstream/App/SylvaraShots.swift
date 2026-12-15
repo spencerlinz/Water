@@ -240,6 +240,41 @@ enum SylvaraShots {
         play(1 / 60, cmd: scope)
         play(0.5, cmd: UserCmd(yaw: open, pitch: -0.05))
         snap("pilot_view_scoped")
+        // Its special rounds through the scope (`SylvaraRounds.swift`): an enemy mech down the street, its weak spot ringed,
+        // the shot square on it; then the mend and surge rounds loaded; then her own armour with a mend shield over it.
+        if let enemy = game.soldiers.first(where: { $0 !== me && $0.squad != me.squad && !$0.npc }) {
+            let them = Mech(id: 71, owner: enemy.id, squad: enemy.squad, at: m.pos + dir * 90, yaw: open + .pi)
+            them.dropT = 0
+            them.pos.y = game.mechGround(them.pos + float3(0, 3, 0))
+            game.mechs.append(them)
+            m.features.insert(.ultra)
+            m.marks.set(.ultra, 3)
+            let head = Mech.aim(at: them.cockpit(game.pose(of: them)), from: m, yaw: open)
+            let onIt = UserCmd(yaw: head.yaw, pitch: head.pitch)
+            play(0.8, cmd: onIt)
+            snap("scope_weak_spot")
+            m.round = .mend
+            play(0.2, cmd: onIt)
+            snap("scope_mend_round")
+            m.round = .surge
+            play(0.2, cmd: onIt)
+            snap("scope_surge_round")
+            m.round = .standard
+            game.surge(them, by: me)
+            camera = Camera(eye: them.pos - dir * 22 + across * 10 + float3(0, 6, 0), at: them.pos + float3(0, 6, 0), fov: 50)
+            play(1.1, cmd: onIt)
+            snap("surge_arcs")
+            camera = nil
+            them.surgeT = 0
+            game.mechs.removeAll { $0 === them }
+            m.health = m.maxHealth * 1.6
+            play(0.2, cmd: UserCmd(yaw: open, pitch: -0.05))
+            snap("pilot_view_scoped_shield")
+            m.health = m.maxHealth
+            m.features.remove(.ultra)
+            m.marks = Mech.Marks()
+            play(0.2, cmd: UserCmd(yaw: open, pitch: -0.05))
+        }
         // Under fire through the scope: hit from the left, then from behind, with a rocket locking on from the right; then
         // the same out of it.
         if let shooter = game.soldiers.first(where: { $0 !== me && $0.squad != me.squad && !$0.npc }) {

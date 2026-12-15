@@ -48,6 +48,24 @@ extension MechTest {
             var er = ByteReader(ew.data)
             _ = (er.u32(), er.u8(), er.u8())
             check("and its shot, as event 74", NetEvent(&er) == e && er.remaining == 0 && tag == 74, "tag \(tag)")
+            // Its special rounds (`SylvaraRounds.swift`): the one loaded, the waits, a surge's time left, and its armour with
+            // a mend shield over GABRIEL's tide armour, all of it.
+            var rn = MechNet()
+            rn.id = 11; rn.kind = Mech.Kind.sylvara.rawValue; rn.round = Mech.Round.surge.rawValue; rn.mendCool = 90; rn.surgeCool = 140; rn.surge = 61
+            rn.health = UInt16(clamping: Int(72000 / 2))
+            var rw = ByteWriter(kind: .snapshot)
+            rn.encode(&rw)
+            var rr = ByteReader(rw.data)
+            _ = (rr.u32(), rr.u8(), rr.u8())
+            check("its loaded round, the waits and a surge cross the network, and 72,000 of armour fits", MechNet(&rr) == rn && rr.ok, "")
+            let re = NetEvent.sylvaraRound(mech: 11, round: Mech.Round.mend.rawValue, from: float3(1, 20, 3), to: float3(-40, 2, -300), target: 7, soldier: 255)
+            var rew = ByteWriter(kind: .snapshot)
+            let rhead = rew.count
+            re.encode(&rew)
+            let rtag = rew.data[rew.data.startIndex + rhead]
+            var rer = ByteReader(rew.data)
+            _ = (rer.u32(), rer.u8(), rer.u8())
+            check("and a mend or surge round fired, as event 82", NetEvent(&rer) == re && rer.remaining == 0 && rtag == 82, "tag \(rtag)")
             func sent(_ roll: Int) -> Int {
                 var c = UserCmd()
                 c.roll = roll
@@ -104,8 +122,8 @@ extension MechTest {
         check("with the money, a SYLVARA is sold at a station, and comes down where it was called", me.money == 500 && m.owner == me.id && m.dropT > 0, "")
         me.money = 50000
         let owned = game.royaleShop(for: me)
-        check("it comes whole: while it stands, the station sells the MK-Ultra Shot and its next marks for it, and another mech of any kind",
-              owned.filter { $0.item.mechFeature != nil }.map(\.name) == ["MK-ULTRA SHOT", "SYLVARA RIFLE MK II", "SYLVARA WINGS MK II", "SYLVARA ARMOR MK II"] && [RoyaleShopItem.mech, .anvil, .sylvara].allSatisfy { k in owned.first { $0.item == k }?.available == true }
+        check("it comes whole: while it stands, the station sells its special rounds and its next marks for it, and another mech of any kind",
+              owned.filter { $0.item.mechFeature != nil }.map(\.name) == ["SPECIAL ROUNDS", "SYLVARA RIFLE MK II", "SYLVARA WINGS MK II", "SYLVARA ARMOR MK II"] && [RoyaleShopItem.mech, .anvil, .sylvara].allSatisfy { k in owned.first { $0.item == k }?.available == true }
                 && !game.royaleBuy(RoyaleShopItem.mechArmor.rawValue, me),
               owned.filter { $0.item.mechKind != nil || $0.item.mechFeature != nil }.map(\.name).joined(separator: ", "))
         step(Mech.dropTime + 0.3)
@@ -415,15 +433,84 @@ extension MechTest {
         check("a shot into another mech hurts it badly", hull - theirs.health > Mech.sniperVsMech * 0.8, String(format: "hull %.0f to %.0f", hull, theirs.health))
         // Less the further off: half at a kilometre, and no less past it.
         var took: [Float] = []
-        for range: Float in [0, 500, 1000, 1400] {
+        for range: Float in [0, Mech.sniperFalls / 2, Mech.sniperFalls, Mech.sniperFalls + 400] {
             theirs.health = hull
             game.sylvaraBlast(at: chest, dir: float3(0, 0, -1), wall: nil, by: me, range: range)
             took.append(hull - theirs.health)
         }
-        check("and less from further off: three quarters at 500 m, half at 1,000 and on", took[0] > 0 && abs(took[1] / took[0] - 0.75) < 0.01
+        check("and less from further off, a third further than it was: three quarters at 667 m, half at 1,333 and on", took[0] > 0 && abs(took[1] / took[0] - 0.75) < 0.01
               && abs(took[2] / took[0] - 0.5) < 0.01 && abs(took[3] / took[0] - 0.5) < 0.01, "\(took.map { Int($0) })")
         check("quicker shots, but less done in a minute of them than the old rifle's", Mech.chargeTime + Mech.sniperReload < 4.5 / 2 + 0.01
               && Mech.sniperVsMech / (Mech.chargeTime + Mech.sniperReload) < 2200 / 4.5, "")
+        check("15% harder than it was, and it reaches 2,000 m", Mech.sniperVsMech == 920 && Mech.sniperDamage == 1150 && Mech.sniperRange == 2000, "")
+
+        // A weak spot (its cockpit): half as much again as its chest.
+        step(Mech.sniperReload)
+        func shot(at point: float3, from start: Float? = nil) -> Float {
+            theirs.health = start ?? hull
+            var c = aimAt(point)
+            c.fire = true
+            game.update(dt: dt, playerCmd: c)
+            step(Mech.chargeTime + 0.1, cmd: aimAt(point))
+            let lost = hull - theirs.health
+            step(Mech.sniperReload)
+            return lost
+        }
+        // (At its hips, well clear of its cockpit.)
+        let plain = shot(at: theirs.pos + float3(0, theirs.spec.hipHeight * 0.9, 0))
+        let head = theirs.cockpit(game.pose(of: theirs))
+        game.update(dt: dt, playerCmd: aimAt(head))
+        let seen = game.sylvaraTrace(m, game.pose(of: m))
+        let why = "trace \(seen.mech?.id ?? -1), \(String(format: "%.2f", length(seen.point - head))) m from the cockpit, \(seen.mech.map { game.hitZone($0, at: seen.point, from: m.gunMuzzle(game.pose(of: m))) } .map { "\($0)" } ?? "-")"
+        let weak = shot(at: head)
+        check("struck on a weak spot, a mech takes half as much again", plain > 0 && abs(weak / plain - Mech.sniperWeak) < 0.06, "\(Int(plain)) then \(Int(weak)); \(why)")
+
+        // MARK: special rounds
+
+        // (Its pilot out of it, so it stands still and shoots nobody while the rounds play out.)
+        game.leaveMech(rival, theirs, ejected: false)
+        // All three bought (`Mech.Features.ultra` at its third mark), the MK-Ultra waiting: the load key (the grenade's)
+        // puts the next ready round in, the mend.
+        m.features.insert(.ultra)
+        m.marks.set(.ultra, 3)
+        m.ultraCool = 999
+        func load() {
+            var c = aimAt(chest)
+            c.grenade = true
+            game.update(dt: dt, playerCmd: c)
+            game.update(dt: dt, playerCmd: aimAt(chest))
+        }
+        load()
+        check("the load key puts the mend round in (the MK-Ultra waiting)", m.round == .mend, m.round.name)
+        let low = theirs.maxHealth - 2000
+        _ = shot(at: chest, from: low)
+        check("a mend round heals the mech it strikes by 10,000, even an enemy's, past its armour into a shield",
+              abs(theirs.health - Swift.min(low + Mech.mendHeal, theirs.maxHealth * 2)) < 1 && theirs.overshield > 0 && m.round == .standard && m.mendCool > Mech.mendRest - 3,
+              String(format: "%.0f to %.0f, shield %.0f", low, theirs.health, theirs.overshield))
+        theirs.health = theirs.maxHealth * 1.9
+        game.mend(theirs)
+        check("its shield is never more than its armour again", theirs.health == theirs.maxHealth * 2, String(format: "%.0f", theirs.health))
+        let shielded = theirs.health
+        game.damageMech(theirs, 500, by: me, at: chest)
+        check("hit, the shield goes first", theirs.health == shielded - 500 && theirs.overshield > 0, "")
+        load()
+        check("not again till it is ready: the next press puts the surge in", m.round == .surge, m.round.name)
+        theirs.health = theirs.maxHealth
+        var c = aimAt(chest)
+        c.fire = true
+        game.update(dt: dt, playerCmd: c)
+        step(Mech.chargeTime + 0.05, cmd: aimAt(chest))
+        let surged = theirs.surgeT > 0
+        step(2.6, cmd: aimAt(chest))
+        let soFar = theirs.maxHealth - theirs.health
+        step(3, cmd: aimAt(chest))
+        let all = theirs.maxHealth - theirs.health
+        check("a surge round puts half a mech's armour through it, a tenth a second for five seconds",
+              surged && abs(soFar - theirs.maxHealth * 0.2) < 2 && abs(all - theirs.maxHealth * Mech.surgeShare) < 2 && theirs.surgeT == 0,
+              String(format: "%.0f after 2.6 s, %.0f in all, of %.0f", soFar, all, theirs.maxHealth))
+        load()
+        check("with all three waiting, the load key leaves the standard round in", m.round == .standard, m.round.name)
+        m.ultraCool = 0
         game.mechs.removeAll { $0 === theirs }
         rival.mechID = nil
         rival.alive = false

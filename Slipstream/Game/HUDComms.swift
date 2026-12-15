@@ -207,10 +207,11 @@ extension HUD {
         }
         // In a mech: the mech's armour, one thicker bar (the pilot's own shield and health don't move while it's hit).
         if let m = game.mech(piloting: s) {
-            let frac = saturate(m.health / Swift.max(m.maxHealth, m.health, 1))
+            let frac = saturate(m.health / Swift.max(m.maxHealth, 1))
             let color: float4 = frac < 0.3 ? float4(1, 0.35, 0.3, a) : float4(0.95, 0.95, 0.95, a)
             ui.rect(x0, y, barW, 6, float4(1, 1, 1, 0.12 * a))
             ui.rect(x0, y, barW * frac, 6, color)
+            drawOvershield(ui, m, x: x0, y: y, w: barW, h: 6, alpha: a)
             return
         }
         let shield: Float

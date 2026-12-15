@@ -270,11 +270,14 @@ extension BotBrain {
             } else if sylvara {
                 // A charge whenever the rifle is ready and the laser is on them; it holds the aim through it.
                 cmd.fire = onTarget && d < 450 && m.chargeT <= 0 && m.rocketCool <= 0
-                // On the ground with nobody shooting at it: the MK-Ultra Shot into a mech (`MindControl.swift`).
-                if m.has(.ultra), m.ultraCool <= 0, m.chargeT <= 0, !m.aloft, theirs != nil, onTarget, d < Mech.ultraRange * 0.7, royaleMind.hurt < 0.5,
-                   m.trance <= 0, mind.flyT <= 0 {
-                    cmd.grenade = true
-                    cmd.fire = false
+                // On the ground with nobody shooting at it: the MK-Ultra round into a mech (`MindControl.swift`), loaded
+                // and fired; otherwise a surge round for a mech when it's ready (`SylvaraRounds.swift`).
+                if m.has(.ultra), m.ultraCool <= 0, m.chargeT <= 0, m.rocketCool <= 0, !m.aloft, theirs != nil, onTarget, d < Mech.ultraRange * 0.7,
+                   royaleMind.hurt < 0.5, m.trance <= 0, mind.flyT <= 0 {
+                    m.round = .ultra
+                    cmd.fire = true
+                } else if m.chargeT <= 0 {
+                    m.round = theirs != nil && g.roundReady(m, .surge) ? .surge : .standard
                 }
             } else if anvil {
                 // The plasma cannons in bursts, resting before they're too hot to fire.

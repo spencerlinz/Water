@@ -30,9 +30,9 @@ enum SuitShots {
         var showHUD = true
         func draw() {
             presenter.buildFrame(frame, dt: dt, cameraSoldierOverride: watcher)
-            renderer.ui.begin(size: float2(1600, 900))
+            renderer.ui.begin(size: UIAudit.ui(1600, 900))
             if showHUD { hud.draw(renderer.ui, dt: dt, cameraYaw: frame.yaw) }
-            if let cb = renderer.render(frame: frame, width: 1600, height: 900) {
+            if let cb = renderer.render(frame: frame, width: UIAudit.pixels(1600, 900).w, height: UIAudit.pixels(1600, 900).h) {
                 cb.commit()
                 cb.waitUntilCompleted()
             }

@@ -41,9 +41,9 @@ enum KillstreakEndShots {
                 for _ in 0..<90 { presenter.buildFrame(frame, dt: 1 / 60) }
                 // (A few frames for the city round the stage to stream in.)
                 for _ in 0..<12 {
-                    renderer.ui.begin(size: float2(1600, 900))
+                    renderer.ui.begin(size: UIAudit.ui(1600, 900))
                     hud.draw(renderer.ui, dt: 1 / 60, cameraYaw: frame.yaw)
-                    if let cb = renderer.render(frame: frame, width: 1600, height: 900) {
+                    if let cb = renderer.render(frame: frame, width: UIAudit.pixels(1600, 900).w, height: UIAudit.pixels(1600, 900).h) {
                         cb.commit()
                         cb.waitUntilCompleted()
                     }

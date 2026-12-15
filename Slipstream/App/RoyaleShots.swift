@@ -26,9 +26,9 @@ enum RoyaleShots {
         func snap(_ name: String, map showMap: Bool = false) {
             hud.showScoreboard = showMap
             presenter.buildFrame(frame, dt: 1 / 60)
-            renderer.ui.begin(size: float2(1600, 900))
+            renderer.ui.begin(size: UIAudit.ui(1600, 900))
             hud.draw(renderer.ui, dt: 1 / 60, cameraYaw: frame.yaw)
-            if let cb = renderer.render(frame: frame, width: 1600, height: 900) {
+            if let cb = renderer.render(frame: frame, width: UIAudit.pixels(1600, 900).w, height: UIAudit.pixels(1600, 900).h) {
                 cb.commit()
                 cb.waitUntilCompleted()
             }
@@ -217,7 +217,7 @@ enum MatchBench {
             game.update(dt: 1 / 60, playerCmd: nil)
             if !p.alive && (watched == nil || !watched!.alive) { watched = game.soldiers.first { $0.alive } }
             presenter.buildFrame(frame, dt: 1 / 60, cameraSoldierOverride: p.alive ? nil : watched)
-            renderer.ui.begin(size: float2(1600, 900))
+            renderer.ui.begin(size: UIAudit.ui(1600, 900))
             hud.draw(renderer.ui, dt: 1 / 60, cameraYaw: frame.yaw)
             guard let cb = renderer.render(frame: frame, width: w, height: h) else { continue }
             let t1 = CACurrentMediaTime()
@@ -291,7 +291,7 @@ enum DropshipShots {
                 frame.vmSkins.removeAll()
                 frame.vmParticles.removeAll()
             }
-            if let cb = renderer.render(frame: frame, width: 1600, height: 900) {
+            if let cb = renderer.render(frame: frame, width: UIAudit.pixels(1600, 900).w, height: UIAudit.pixels(1600, 900).h) {
                 cb.commit()
                 cb.waitUntilCompleted()
             }

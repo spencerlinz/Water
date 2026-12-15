@@ -475,7 +475,8 @@ final class BuyCenter {
         let tabs: [(BuyCenterState.Tab, String)] = game.killstreakMode ? [(.supplies, "MECH")]
             : [(.supplies, game.mode == .territory ? "CLASSES" : "SUPPLIES"), (.gunsmith, "GUNSMITH")]
         let tw: Float = 210, th: Float = 46
-        var tx = W * 0.5 - tw - 6
+        // Centred, however many there are (one in Mech Killstreak).
+        var tx = W * 0.5 - (Float(tabs.count) * tw + Float(tabs.count - 1) * 12) * 0.5
         for (tab, label) in tabs {
             let h = hit(tx, 26, tw, th, name: "tab " + label)
             let on = state.tab == tab
@@ -534,7 +535,10 @@ final class BuyCenter {
             if h.focused || shown { ui.frame(x - 1.5, y - 1.5, cw + 3, ch + 3, 1.5, float4(1, 1, 1, h.focused ? 0.95 : 0.35)) }
             let key = BuyCenter.keyLabel(i)
             if !key.isEmpty { ui.text(key, x + 14, y + 8, size: 20, color: float4(1, 0.8, 0.35, a)) }
-            ui.text(row.title, key.isEmpty ? x + 16 : x + 38, y + 10, size: 15, color: float4(1, 1, 1, a))
+            // A long title (a class fully upgraded, a buy back with a long name) is drawn smaller to stay in the tile.
+            let titleX = key.isEmpty ? x + 16 : x + 38
+            let ts = ui.fit(row.title, size: 15, width: x + cw - 10 - titleX)
+            ui.text(row.title, titleX, y + 10 + (15 - ts) * 0.5, size: ts, color: float4(1, 1, 1, a))
             // The thing itself, as large as the tile lets it be, over a soft floor.
             let picH = Swift.max(30, ch - 70)
             let picW = Swift.min(cw - 24, picH * 2)
@@ -776,7 +780,7 @@ final class BuyCenter {
             return
         }
         let picW = w - 40
-        let note = Array(wrap(row.note, width: w - 40, size: 15).prefix(3))
+        let note = Array(wrap(row.note, width: w - 40, size: 15).prefix(4))
         let numbers = stats(for: row)
         let needed = 28 + picW * 0.5 + 36 + Float(note.count) * 20 + 12 + Float(numbers.count) * 24 + 24 + 56
         let h = Swift.min(maxH, Swift.max(minH, needed))
@@ -795,10 +799,12 @@ final class BuyCenter {
         ty += 12
         for stat in numbers {
             ui.text(stat.name, x + 20, ty, size: 13, color: float4(1, 1, 1, 0.6))
-            let bx = x + 150, bw = w - 150 - 120
+            // A long figure (a mech's weapons in words) takes room from its bar, never runs over it.
+            let ss = ui.fit(stat.text, size: 13, width: w - 150 - 20 - 16 - 40)
+            let bx = x + 150, bw = Swift.min(w - 150 - 120, w - 150 - 20 - 16 - ui.measure(stat.text, size: ss))
             ui.rect(bx, ty + 5, bw, 7, float4(1, 1, 1, 0.1))
             ui.rect(bx, ty + 5, bw * saturate(stat.value), 7, float4(0.95, 0.68, 0.25, 0.95))
-            ui.text(stat.text, x + w - 20, ty, size: 13, color: float4(1, 1, 1, 0.85), align: .right)
+            ui.text(stat.text, x + w - 20, ty + (13 - ss) * 0.5, size: ss, color: float4(1, 1, 1, 0.85), align: .right)
             ty += 24
         }
         // The price, and how to have it.
@@ -1243,9 +1249,17 @@ final class BuyCenter {
             ui.rect(x, cy, cw, ch, fitted ? float4(0.35, 0.8, 0.4, 0.16) : float4(1, 1, 1, h.hover && canBuy ? 0.16 : 0.06))
             ui.rect(x, cy, cw, 3, fitted ? float4(0.5, 1, 0.55, 0.9) : canBuy ? gold : float4(1, 1, 1, 0.2))
             if h.focused { ui.frame(x - 2, cy - 2, cw + 4, ch + 4, 2.5, float4(1, 1, 1, 0.95)) }
-            ui.text(o.title, x + 14, cy + 14, size: 18, color: float4(1, 1, 1, a))
-            for (k, line) in wrap(o.note, width: cw - 28, size: 13).prefix(3).enumerated() {
-                ui.text(line, x + 14, cy + 42 + Float(k) * 17, size: 13, color: float4(1, 1, 1, 0.65 * a))
+            ui.text(o.title, x + 14, cy + 14, size: ui.fit(o.title, size: 18, width: cw - 28), color: float4(1, 1, 1, a))
+            // The note in the lines there are over the price, smaller if it needs more of them.
+            let room = Swift.max(1, Int((ch - 87) / 17) + 1)
+            var ns: Float = 13
+            var noteLines = wrap(o.note, width: cw - 28, size: ns)
+            while noteLines.count > room && ns > 11 {
+                ns -= 1
+                noteLines = wrap(o.note, width: cw - 28, size: ns)
+            }
+            for (k, line) in noteLines.prefix(room).enumerated() {
+                ui.text(line, x + 14, cy + 42 + Float(k) * 17, size: ns, color: float4(1, 1, 1, 0.65 * a))
             }
             let foot: String, footColor: float4
             if fitted {
@@ -1255,7 +1269,8 @@ final class BuyCenter {
             } else {
                 foot = offer.price == 0 ? "FREE" : "$\(offer.price)"; footColor = canBuy ? money : float4(1, 0.45, 0.4, 0.9)
             }
-            ui.text(foot, x + cw - 14, cy + ch - 30, size: 20, color: footColor, align: .right)
+            let fs = ui.fit(foot, size: 20, width: cw - 28)
+            ui.text(foot, x + cw - 14, cy + ch - 30 + (20 - fs) * 0.5, size: fs, color: footColor, align: .right)
             if h.chosen {
                 if canBuy {
                     game.buy(Game.modCode(slot: state.slot, part: part, value: o.value))

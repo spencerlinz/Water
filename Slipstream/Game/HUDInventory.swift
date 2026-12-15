@@ -28,8 +28,11 @@ extension HUD {
             drawGunSlot(ui, p, slot: 0, x: x0, y: y)
             drawGunSlot(ui, p, slot: 1, x: x0 + (w + gap), y: y)
         }
-        drawExplosiveSlot(ui, p, x: x0 + 2 * (w + gap), y: y)
-        drawHealSlot(ui, p, x: x0 + 3 * (w + gap), y: y)
+        // In the suit its panel takes the right-hand end: the explosive and healing slots move into the guns' places.
+        let ex = suit ? x0 : x0 + 2 * (w + gap)
+        drawExplosiveSlot(ui, p, x: ex, y: y)
+        drawHealSlot(ui, p, x: ex + w + gap, y: y)
+        rightStackTop = Swift.min(rightStackTop, suit ? H - 240 : y - 96)
 
         // Over the slots: the gun in hand's rounds, large, on the right; on the left the knife and the inventory's keys.
         let top = y - 10
@@ -64,11 +67,14 @@ extension HUD {
             n.age += dt
             slotNotice = n.age < 2.4 ? n : nil
             let a = saturate((2.4 - n.age) * 2)
-            ui.text(n.text, x0 + (W - 24 - x0) * 0.5, top - 74, size: 15, color: float4(1, 0.6, 0.45, a), align: .center)
+            // Over the slots, or in the suit over the two it has (its panel is on the right).
+            let nx = suit ? ex + w + gap * 0.5 : x0 + (W - 24 - x0) * 0.5
+            ui.text(n.text, nx, suit ? y - 30 : top - 84, size: 15, color: float4(1, 0.6, 0.45, a), align: .center)
         }
         // A heal being used: how far along.
         if let c = p.kit.using {
-            let cx = W * 0.5, by = H * 0.62
+            // Under the prompts at H * 0.58 to 0.64 (loot, revive, a mech to fight for, the buy station).
+            let cx = W * 0.5, by = H * 0.74
             ui.text("USING \(c.name.uppercased())", cx, by - 26, size: 18, align: .center)
             ui.rect(cx - 130, by, 260, 10, dim)
             ui.rect(cx - 128, by + 2, 256 * saturate(p.kit.useT / c.useTime), 6, c.heals > 0 ? float4(0.45, 1, 0.5, 1) : float4(0.4, 0.7, 1, 1))

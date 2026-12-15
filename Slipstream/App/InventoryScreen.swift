@@ -244,7 +244,9 @@ final class InventoryScreen {
                 let mods = p.mods[slot]
                 let sight = mods.sight == .iron ? "" : mods.sight.title
                 let parts = [sight] + GunPart.allCases.dropFirst().compactMap { mods.level($0) > 0 ? "\($0.title) \(mods.level($0))" : nil }
-                ui.text(parts.filter { !$0.isEmpty }.joined(separator: "   "), x + 14, y + 62, size: 12, color: faint(0.55))
+                // A gun with everything on it is drawn smaller to stay in its card.
+                let worked = parts.filter { !$0.isEmpty }.joined(separator: "   ")
+                ui.text(worked, x + 14, y + 62, size: ui.fit(worked, size: 12, width: w - 28), color: faint(0.55))
                 let rounds = AmmoType.of(k)
                 ui.text("\(p.mag[slot])", x + w - 74, y + 30, size: 26, align: .right)
                 ui.text("/ \(k.ownRounds ? p.reserve[slot] : p.kit.bag.count(rounds.item))", x + w - 68, y + 38, size: 15, color: faint(0.65))
@@ -465,10 +467,13 @@ final class InventoryScreen {
         let owner = game.soldiers.first { $0.id == r.loot[b].count }
         ui.text("\((owner?.name ?? "A").uppercased())'S BOX", x, y + 4, size: 15, color: gold)
         ui.text("What you drop goes in it", x + w, y + 6, size: 12, color: faint(0.5), align: .right)
-        let rowH: Float = 46
+        // Every row in the room there is, thinner for a full box, so nothing in it is out of sight.
+        let contents = game.boxContents(b)
+        let rowH = Swift.max(24, Swift.min(46, (bottom - y - 30) / Float(Swift.max(contents.count, 1)) - 6))
+        let short = rowH < 38
         var ry = y + 30
-        for i in game.boxContents(b) {
-            guard ry + rowH < bottom else { break }
+        for i in contents {
+            guard ry + rowH < bottom + 1 else { break }
             let item = r.loot[i]
             let h = hit(x, ry, w, rowH, name: "box \(i)")
             if h.focused { focusedLoot = i }
@@ -477,10 +482,15 @@ final class InventoryScreen {
             if h.focused { ui.frame(x - 1.5, ry - 1.5, w + 3, rowH + 3, 1.5, faint(0.95)) }
             let iw: Float = item.type == .gun ? 76 : 44
             let tx = ui.icon(item.icon, x + 12, ry + 6, iw, rowH - 12, color: item.type.color) ? x + 20 + iw : x + 14
-            ui.text(name(of: item), tx, ry + 7, size: 16)
             let (note, ok) = takeNote(item, p)
-            ui.text(note, tx, ry + 27, size: 11, color: ok ? faint(0.5) : float4(1, 0.6, 0.45, 0.85))
-            if item.count > 1 && item.type.walkOver { ui.text("x\(item.count)", x + w - 12, ry + 12, size: 18, color: faint(0.85), align: .right) }
+            if short {
+                // A thin row: the name alone (the note is said on a click that can't take it).
+                ui.text(name(of: item), tx, ry + (rowH - 16 * 1.15) * 0.5, size: 16)
+            } else {
+                ui.text(name(of: item), tx, ry + 7, size: 16)
+                ui.text(note, tx, ry + 27, size: 11, color: ok ? faint(0.5) : float4(1, 0.6, 0.45, 0.85))
+            }
+            if item.count > 1 && item.type.walkOver { ui.text("x\(item.count)", x + w - 12, ry + (rowH - 18 * 1.15) * 0.5, size: 18, color: faint(0.85), align: .right) }
             if h.chosen {
                 if ok { send(.take(loot: i)) } else { refuse(note) }
             }

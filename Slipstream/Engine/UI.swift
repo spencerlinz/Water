@@ -208,6 +208,7 @@ final class UIBatch {
         imageRuns.removeAll(keepingCapacity: true)
         opacity = 1
         clearTransform()
+        if UIAudit.reporting { UIAudit.runs.removeAll(keepingCapacity: true) }
     }
 
     /// Everything drawn next is scaled about `center`, turned about it by `angle` (radians, clockwise on the screen)
@@ -282,6 +283,8 @@ final class UIBatch {
     }
 
     func rect(_ x: Float, _ y: Float, _ w: Float, _ h: Float, _ color: float4) {
+        // For `--overlap-report`: a dark sheet over the whole screen puts what was under it out of the way.
+        if UIAudit.reporting, x <= 0, y <= 0, x + w >= size.x, y + h >= size.y, color.w * opacity >= 0.6 { UIAudit.runs.removeAll() }
         quad(float2(x, y), float2(x + w, y), float2(x + w, y + h), float2(x, y + h), color: color)
     }
 
@@ -316,6 +319,11 @@ final class UIBatch {
         return w
     }
 
+    /// The size to draw `s` at, no bigger than `size`, for it to be at most `width` wide.
+    func fit(_ s: String, size: Float, width: Float) -> Float {
+        Swift.min(size, size * width / Swift.max(measure(s, size: size), 1))
+    }
+
     enum Align { case left, center, right }
 
     func text(_ s: String, _ x: Float, _ y: Float, size: Float, color: float4 = float4(1, 1, 1, 1),
@@ -337,6 +345,12 @@ final class UIBatch {
         case .right: pen -= measure(s, size: size)
         }
         let baseline = y + atlas.ascent * k
+        // For `--overlap-report`: where the letters of a text that can be seen land.
+        let audit = UIAudit.reporting && !isShadow && color.w * opacity > 0.08
+        var inkLo = float2(repeating: .greatestFiniteMagnitude), inkHi = -inkLo
+        defer {
+            if audit, inkHi.x > inkLo.x { UIAudit.runs.append(.init(text: s, lo: inkLo, hi: inkHi, size: size * length(turn * float2(0, 1)))) }
+        }
         for b in s.utf8 {
             guard let g = atlas.glyphs[b] else { continue }
             if b != 32 {
@@ -344,6 +358,12 @@ final class UIBatch {
                 let y0 = baseline - g.bearing.y * k
                 let x1 = x0 + g.size.x * k
                 let y1 = y0 + g.size.y * k
+                if audit {
+                    for c in [place(float2(x0, y0)), place(float2(x1, y1)), place(float2(x0, y1)), place(float2(x1, y0))] {
+                        inkLo = simd_min(inkLo, c)
+                        inkHi = simd_max(inkHi, c)
+                    }
+                }
                 if let face = FontAtlas.padSymbolColor(b), let disc = atlas.glyphs[FontAtlas.padDisc], let rim = atlas.glyphs[FontAtlas.padRim] {
                     let button = isShadow ? color : float4(0.06, 0.07, 0.09, color.w * 0.92)
                     quad(float2(x0, y0), float2(x1, y0), float2(x1, y1), float2(x0, y1), color: button, uv0: disc.uv0, uv1: disc.uv1)

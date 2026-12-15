@@ -70,6 +70,14 @@ final class HUD {
     private var worstSounded = false
     /// Name tags, ping markers, the compass and the ping wheel (`HUDComms.swift`).
     var comms = HUDComms()
+    /// The top of what is drawn up the bottom right this frame (the guns carried, the inventory's slots, the suit's
+    /// panel): experience just earned goes above it (`drawCareer`).
+    var rightStackTop: Float = 0
+    /// The match has something to say across the middle this frame (a round's banner, a notice, the mech picker): a
+    /// level reached and a badge wait for it to go, up to `careerWaitMax` seconds of it.
+    var centreBusy = false
+    private var careerWait: Float = 0
+    static let careerWaitMax: Float = 12
 
     init(game: Game) {
         self.game = game
@@ -182,13 +190,17 @@ final class HUD {
         let gold = float3(1, 0.8, 0.45)
         for i in careerLines.indices { careerLines[i].age += dt }
         careerLines.removeAll { $0.age > 2.6 }
-        var y = H - 132
+        var y = Swift.min(H - 132, rightStackTop - 30)
         for line in careerLines.reversed() {
             let a = saturate((2.6 - line.age) * 3) * saturate(line.age * 10)
             ui.text(line.text, W - 26, y, size: 16, color: float4(gold, a), align: .right)
             y -= 22
         }
         drawTop(ui, dt: dt)
+        // How long the middle has been taken, without a break, while they wait.
+        let waiting = careerBanner != nil || !badgeQueue.isEmpty
+        careerWait = waiting && centreBusy ? careerWait + dt : 0
+        if centreBusy && careerWait < HUD.careerWaitMax { return }
         drawBadge(ui, dt: dt)
         guard var banner = careerBanner else { return }
         banner.age += dt
@@ -204,6 +216,8 @@ final class HUD {
 
     func draw(_ ui: UIBatch, dt: Float, cameraYaw: Float) {
         defer { drawCareer(ui, dt: dt) }
+        rightStackTop = ui.size.y - 110
+        centreBusy = false
         pulse += dt
         game.ageMoneyToasts(dt: dt)
         let p = game.player!
@@ -276,20 +290,27 @@ final class HUD {
     /// Bottom left, just above your money and whatever you've just earned.
     func drawGameChat(_ ui: UIBatch, dt: Float) {
         guard chatShown else { return }
-        chatRaise += (Float(game.moneyToasts.count) * 31 - chatRaise) * saturate(dt * 10)
+        // The scoreboard, the full map and the round's highlight cards take the middle, over where the chat runs: it
+        // waits for them unless the player is typing.
+        if chatDraft == nil && (showScoreboard || game.highlightAge != nil) { return }
+        // (A royale's money and what was just paid are top right, under the minimap: nothing to rise over here.)
+        chatRaise += ((game.isRoyale ? 0 : Float(game.moneyToasts.count) * 31) - chatRaise) * saturate(dt * 10)
         let w = Swift.min(480, ui.size.x * 0.4)
         var y = ui.size.y - 112 - chatRaise
-        // In a royale the squad's list is down there: above it.
-        if game.isRoyale, let p = game.player {
-            let mates = game.soldiers.filter { $0.squad == p.squad && $0 !== p }.count
-            if mates > 0 { y = Swift.min(y, ui.size.y - 150 - Float(mates - 1) * 34 - 10) }
+        // In a royale the squad's list is down there: above it. Above the mech picker, and the callouts, too.
+        if let top = squadListTop(ui) { y = Swift.min(y, top - 10) }
+        if let p = game.player, let k = game.royale?.killstreak, k.winner == nil, !game.matchOver, game.killstreakChoosing(p) {
+            y = Swift.min(y, ui.size.y * 0.62 - 10)
         }
+        if let box = calloutBox(ui), box.y < y { y = Swift.min(y, box.y - 6) }
         if let draft = chatDraft {
             y -= 30
             drawChatInput(ui, draft, x: 24, y: y, w: w, h: 28)
             y -= 4
         }
-        drawChatLines(ui, x: 24, bottom: y, width: w, maxRows: chatDraft == nil ? 6 : 10, everything: chatDraft != nil, backing: true)
+        // As many rows as fit under the voices' list at the top left.
+        let room = Swift.max(2, Int((y - 250) / 20))
+        drawChatLines(ui, x: 24, bottom: y, width: w, maxRows: Swift.min(chatDraft == nil ? 6 : 10, room), everything: chatDraft != nil, backing: true)
     }
 
     func drawChatInput(_ ui: UIBatch, _ draft: String, x: Float, y: Float, w: Float, h: Float) {
@@ -1093,7 +1114,8 @@ final class HUD {
             let work = m.magazine + m.barrel + m.stock + m.underbarrel + m.light + (m.sight == .iron ? 0 : 1)
             ui.text(w.name + (work > 0 ? "  +\(work)" : ""), W - 292, y + 15, size: 18, color: work > 0 ? float4(1, 0.8, 0.45, 1) : float4(1, 1, 1, 0.75))
             // Its attachments, and the key that works them (`Attachments.swift`).
-            if let line = attachmentLine(p) { ui.text(line, W - 292, y + 36, size: 13, color: float4(1, 1, 1, 0.7)) }
+            // (Over the box, where the mag count can't cover it.)
+            if let line = attachmentLine(p) { ui.text(line, W - 28, y - 22, size: 13, color: float4(1, 1, 1, 0.7), align: .right) }
             let mag = p.mag[p.slot]
             let low = mag <= p.magazineSize / 4
             ui.text("\(mag)", W - 96, y + 3, size: 42, color: low ? float4(1, 0.4, 0.3, 1) : white, align: .right)
@@ -1116,7 +1138,9 @@ final class HUD {
         if p.smokes > 0 { carried.append((thrown == .smoke ? inputName(.grenade) : "-", "SMOKE x\(p.smokes)", 6)) }
         if let l = p.launcher { carried.append((launcherKey, WeaponDef.def(l).name, 5)) }
         // Under the knife's line saying how to get a gun, when that is all there is.
-        var iy = y - 28 - (p.knifeInHand ? 24 : 0)
+        // Over the line the knife, a grenade, the charge or the attachments put above the box.
+        let lineOver = p.knifeInHand || p.grenadeInHand != 0 || p.chargeInHand || attachmentLine(p) != nil
+        var iy = y - 28 - (lineOver ? 24 : 0)
         for item in carried.reversed() {
             let key = item.key
             ui.text("\(key == "-" ? "" : key + "  ")\(item.name)", W - 28, iy, size: 15, color: float4(1, 1, 1, item.held == p.holding ? 0.95 : 0.45), align: .right)
@@ -1126,7 +1150,9 @@ final class HUD {
             // In the inventory until it's wanted: the inventory's input.
             let key = inputName(.inventory)
             ui.text("\(key)  THE CHARGE", W - 28, iy, size: 16, color: float4(1, 0.7, 0.2, p.chargeInHand ? 1 : 0.85), align: .right)
+            iy -= 22
         }
+        rightStackTop = Swift.min(rightStackTop, iy + 22)
     }
 
     /// Only the knife: its name and picture where the gun's rounds would be, and how to get a gun.
@@ -1417,6 +1443,7 @@ final class HUD {
 
     func drawBanner(_ ui: UIBatch) {
         guard !game.banner.isEmpty else { return }
+        centreBusy = true
         let cx = ui.size.x * 0.5, y = ui.size.y * 0.24
         ui.rect(0, y - 8, ui.size.x, 84, float4(0, 0, 0, 0.45))
         ui.text(game.banner, cx, y, size: 46, color: game.bannerColor, align: .center)
@@ -1464,7 +1491,7 @@ final class HUD {
         }
         let where_ = going.map { game.map.areas[$0].name } ?? "NOWHERE: YOUR TEAM HOLDS NOTHING"
         ui.text("Coming back at \(where_) as \(p.wantedClass.title) with the \(WeaponDef.def(p.classGun).name)", ui.size.x / 2, oy + h + 22, size: 18, color: white, align: .center)
-        ui.text("Press an area's number to come back there   ·   \(inputName(.buy)) to change class", ui.size.x / 2, oy + h + 44, size: 15, color: float4(1, 1, 1, 0.65), align: .center)
+        ui.text("Press an area's number to come back there   -   \(inputName(.buy)) to change class", ui.size.x / 2, oy + h + 44, size: 15, color: float4(1, 1, 1, 0.65), align: .center)
     }
 
     func drawScoreboard(_ ui: UIBatch) {

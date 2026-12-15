@@ -332,7 +332,8 @@ extension HUD {
             ui.rect(0, o, W, w, c)
             ui.rect(0, H - o - w, W, w, c)
         }
-        let cx = W * 0.5, y: Float = H * 0.14
+        // Clear of the compass's bearing over it.
+        let cx = W * 0.5, y: Float = H * 0.15
         let left = String(format: "%.1f", m.trance)
         guard m.pilot == me.id else { return }
         ui.text("MK-ULTRA:  CONTROLLING \(m.spec.name)   \(left) s", cx, y, size: 26, color: violet, align: .center)

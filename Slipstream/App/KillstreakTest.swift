@@ -157,6 +157,22 @@ enum KillstreakTest {
         let myMates = people.filter { $0.squad == me.squad && $0 !== me }
         for s in [me] + myMates { s.money = 1000 }
         me.streak = 0
+        // Damage done to an enemy's mech counts as damage done (the end screen's, and online the client's), only what
+        // came off it; a squadmate's doesn't.
+        let dealtBefore = me.matchDamage
+        game.damageMech(vm, 500, by: me, at: vm.pos + float3(0, vm.spec.hipHeight, 0), field: true)
+        let dealt = me.matchDamage - dealtBefore
+        if let mate = myMates.first, let mm = game.mech(piloting: mate) {
+            let hp = mm.health
+            game.damageMech(mm, 100, by: me, at: mm.pos + float3(0, mm.spec.hipHeight, 0), field: true)
+            mm.health = hp
+        }
+        check("damage done to an enemy's mech counts toward the match, a squadmate's not", abs(dealt - 500) < 0.01 && abs(me.matchDamage - dealtBefore - 500) < 0.01,
+              String(format: "%.0f to the enemy counted, %.0f in all", dealt, me.matchDamage - dealtBefore))
+        let leftOnIt = vm.health
+        game.damageMech(vm, leftOnIt + 50_000, by: me, at: vm.pos + float3(0, vm.spec.hipHeight, 0), field: true)
+        check("and a blow that wrecks one counts what it had left, not the overkill", abs(me.matchDamage - dealtBefore - 500 - leftOnIt) < 1 && vm.health <= 0,
+              String(format: "%.0f counted for %.0f left", me.matchDamage - dealtBefore - 500, leftOnIt))
         game.wreckMech(vm, by: me)
         check("a wreck kills its pilot", !v.alive && v.mechID == nil)
         check("pays the one who did it the squad's $1000 and their own $1000", me.money == 1000 + Killstreak.squadPay + Killstreak.wreckerPay(streak: 1)
@@ -413,6 +429,9 @@ enum KillstreakTest {
         game.applyKillstreakNet(decoded, other)
         check("and gives a client the same streaks and picks", other.streak == k.streak && other.best == k.best
               && people.allSatisfy { other.picks[$0.id] == k.picks[$0.id] })
+        check("and each one's damage done, to the ten", me.matchDamage > 500 && net.damage.count == people.count
+              && zip(people, net.damage).allSatisfy { s, d in abs(Float(d) * 10 - s.matchDamage) <= 5 },
+              String(format: "the player's %.0f sent as %d tens", me.matchDamage, net.damage.first.map(Int.init) ?? -1))
         check("and who is on the tide, or will be, and what those out have bought", other.marked == k.marked && other.riding == k.riding && !net.kits.isEmpty
               && other.bought[me.id]?[k.picks[me.id] ?? .standard] == k.bought[me.id]?[k.picks[me.id] ?? .standard], "\(net.kits.count) out with something bought")
 

@@ -572,6 +572,8 @@ extension Game {
         n.picks = people.map { UInt8(Killstreak.index(of: k.picks[$0.id] ?? .standard)) }
         // Tenths of a second, to 25 s; 0 for nobody waiting.
         n.back = people.map { s in k.back[s.id].map { UInt8(clamping: Int(($0 * 10).rounded(.up)) + 1) } ?? 0 }
+        // Damage done this match, in tens (the host alone counts it: `damageMech`, `hurtByMech`).
+        n.damage = people.map { UInt16(clamping: Int(($0.matchDamage / 10).rounded())) }
         func bits(_ s: Set<Int>) -> UInt32 { s.reduce(0) { $1 < 32 ? $0 | (1 << UInt32($1)) : $0 } }
         n.regrouping = bits(k.regrouping)
         n.marked = bits(k.marked)
@@ -598,6 +600,7 @@ extension Game {
                 if s === player && k.pendingPick == kind { k.pendingPick = nil }
             }
             if i < n.back.count { k.back[s.id] = n.back[i] == 0 ? nil : Float(Int(n.back[i]) - 1) / 10 }
+            if i < n.damage.count { s.matchDamage = Float(n.damage[i]) * 10 }
         }
         func squads(_ b: UInt32) -> Set<Int> { Set((0..<32).filter { b & (1 << UInt32($0)) != 0 }) }
         let regrouping = squads(n.regrouping), marked = squads(n.marked)
@@ -615,7 +618,8 @@ extension Game {
 }
 
 /// Mech Killstreak as the host has it (`KillstreakState`): the opening's clock, each squad's streak and best, the
-/// winner, and for each soldier in the match (in roster order) their pick and how long until they're back.
+/// winner, and for each soldier in the match (in roster order) their pick, how long until they're back and the damage
+/// they've done.
 struct KillstreakNet: Equatable {
     var opening: Float = 0
     var streak: [UInt8] = []
@@ -623,6 +627,8 @@ struct KillstreakNet: Equatable {
     var winner: Int8 = -1
     var picks: [UInt8] = []
     var back: [UInt8] = []
+    /// Each one's damage done this match, in tens.
+    var damage: [UInt16] = []
     var regrouping: UInt32 = 0
     /// The squads whose streak has reached the tidemark, and those on the tide, a bit each.
     var marked: UInt32 = 0
@@ -643,7 +649,7 @@ struct KillstreakNet: Equatable {
         w.u8(UInt8(clamping: streak.count))
         for (i, v) in streak.prefix(255).enumerated() { w.u8(v); w.u8(i < best.count ? best[i] : 0) }
         w.u8(UInt8(clamping: picks.count))
-        for (i, v) in picks.prefix(255).enumerated() { w.u8(v); w.u8(i < back.count ? back[i] : 0) }
+        for (i, v) in picks.prefix(255).enumerated() { w.u8(v); w.u8(i < back.count ? back[i] : 0); w.u16(i < damage.count ? damage[i] : 0) }
         w.u32(marked)
         w.u32(riding)
         w.u8(UInt8(clamping: kits.count))
@@ -657,7 +663,7 @@ struct KillstreakNet: Equatable {
         winner = r.i8()
         regrouping = r.u32()
         for _ in 0..<Int(r.u8()) { streak.append(r.u8()); best.append(r.u8()) }
-        for _ in 0..<Int(r.u8()) { picks.append(r.u8()); back.append(r.u8()) }
+        for _ in 0..<Int(r.u8()) { picks.append(r.u8()); back.append(r.u8()); damage.append(r.u16()) }
         marked = r.u32()
         riding = r.u32()
         for _ in 0..<Int(r.u8()) { kits.append(Kit(person: r.u8(), kind: r.u8(), features: r.u8(), marks: r.u16())) }

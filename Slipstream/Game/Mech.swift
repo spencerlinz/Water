@@ -2065,12 +2065,16 @@ extension Game {
             amount = bubbleTakes(amount, squad: m.squad, at: m.pos + float3(0, m.spec.hipHeight, 0), from: s, or: from ?? p)
             if amount <= 0 { return }
         }
+        let had = m.health
         m.health -= amount
         m.sinceHit = 0
         m.noteHit(amount)
         if let pilot = m.pilot, pilot == player?.id { shake = Swift.max(shake, Mech.hitShake(amount)) }
         // A weak spot struck shows and sounds as a headshot does.
         let weak = zone == .weak
+        // Mech Killstreak is fought mech against mech: what came off an enemy's counts as damage done, for its end
+        // screen and its stage. (Elsewhere a mech's thousands would swamp the damage done to people, and its badges.)
+        if let s, royale?.killstreak != nil, s.squad != m.squad { s.credit(damage: Swift.min(amount, Swift.max(had, 0)), headshot: weak) }
         if let s, s === player {
             hitMarker = 0.22
             hitMarkerHead = weak

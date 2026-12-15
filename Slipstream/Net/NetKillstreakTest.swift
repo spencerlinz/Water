@@ -90,6 +90,11 @@ enum NetKillstreakTest {
 
         // A wreck by the client: its squad's streak.
         if let foe = hostGame.soldiers.first(where: { $0.squad != remote.squad && $0.alive }), let fm = hostGame.mech(piloting: foe) {
+            // The client's damage to it: counted on the host, shown on the client's own screen.
+            hostGame.damageMech(fm, 1234, by: remote, at: fm.pos + float3(0, fm.spec.hipHeight, 0), field: true)
+            check("damage the client does to an enemy mech reaches its screen", remote.matchDamage >= 1234
+                  && wait(3) { step(); return abs(you.matchDamage - remote.matchDamage) <= 5 },
+                  String(format: "%.0f on the host, %.0f on the client", remote.matchDamage, you.matchDamage))
             hostGame.wreckMech(fm, by: remote)
             check("the client's squad's streak reaches it", wait(3) { step(); return ck.streak(of: you.squad) == 1 },
                   ck.streak.map(String.init).joined(separator: " "))

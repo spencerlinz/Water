@@ -74,13 +74,13 @@ enum InventoryShots {
                 screen.update(dt: dt)
                 hud.inventoryOpen = showScreen && screen.isOpen
                 presenter.buildFrame(frame, dt: dt)
-                renderer.ui.begin(size: float2(1600, 900))
+                renderer.ui.begin(size: UIAudit.ui(1600, 900))
                 hud.draw(renderer.ui, dt: dt, cameraYaw: frame.yaw)
                 if showScreen {
                     screen.usingController = pad
                     screen.draw(renderer.ui)
                 }
-                if let cb = renderer.render(frame: frame, width: 1600, height: 900) {
+                if let cb = renderer.render(frame: frame, width: UIAudit.pixels(1600, 900).w, height: UIAudit.pixels(1600, 900).h) {
                     cb.commit()
                     cb.waitUntilCompleted()
                 }

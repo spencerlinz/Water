@@ -108,8 +108,9 @@ extension HUD {
         ui.rect(x + 100, y + 10, 140 * saturate(b), 8, barColor)
         ui.text(flat ? "FLAT" : "\(Int((b * 100).rounded()))%", x + w - 14, y + 6, size: 14, color: flat || low ? barColor : white, align: .right)
         if flat {
-            ui.text("BATTERY FLAT  -  RECHARGE AT A STATION ($\(Suit.chargePrice / 1000),000)", W * 0.5, H * 0.66, size: 16, color: barColor,
-                    align: .center)
+            // Over the panel: in the middle it would be under the buy station's prompt, where it's charged.
+            ui.text("BATTERY FLAT  -  RECHARGE AT A STATION ($\(Suit.chargePrice / 1000),000)", x + w - 14, top - 40, size: 16, color: barColor,
+                    align: .right)
         }
         ui.text("\(inputName(.drop))  STEP OUT", x + w - 14, top - 18, size: 12, color: faint, align: .right)
 

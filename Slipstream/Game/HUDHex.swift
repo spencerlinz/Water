@@ -27,6 +27,7 @@ extension HUD {
         if let h = here, hx.doomed[h] {
             ui.gradient(0, 0, W, H * 0.16, top: float4(0.9, 0.12, 0.05, 0.4), bottom: float4(0, 0, 0, 0))
             ui.gradient(0, H * 0.84, W, H * 0.16, top: float4(0, 0, 0, 0), bottom: float4(0.9, 0.12, 0.05, 0.4))
+            centreBusy = true
             ui.text("CUT OFF", W * 0.5, H * 0.36, size: 42, color: float4(1, 0.32, 0.22, a), align: .center)
             ui.text("The walls are up and the bombers are coming for this hex. Nobody bombed out is bought back.",
                     W * 0.5, H * 0.36 + 50, size: 17, color: float4(1, 1, 1, 0.85), align: .center)

@@ -2376,8 +2376,9 @@ final class GameView: MTKView, MTKViewDelegate {
                 let left = Int(ceil(Swift.max(GameView.gameMasterOutWait - gameMasterOutTime, 0)))
                 let who = game.royale?.solo == true ? "YOU'RE OUT" : "YOUR SQUAD IS OUT"
                 let note = "\(who), #\(game.player.kit.placement).  NEXT MATCH IN \(left)  -  press Enter to go now"
-                ui.rect(0, ui.size.y - 66, ui.size.x, 40, float4(0, 0, 0, 0.55))
-                ui.text(note, ui.size.x * 0.5, ui.size.y - 58, size: 20, color: float4(1, 0.82, 0.35, 1), align: .center)
+                // Over the spectating box at the foot of the screen (`HUD.drawSpectating`).
+                ui.rect(0, ui.size.y - 140, ui.size.x, 40, float4(0, 0, 0, 0.55))
+                ui.text(note, ui.size.x * 0.5, ui.size.y - 132, size: 20, color: float4(1, 0.82, 0.35, 1), align: .center)
             }
             let pointer = usingController ? padCursor : nil
             buyCenter.mouse = mouseUI * ui.size
@@ -2439,7 +2440,7 @@ final class GameView: MTKView, MTKViewDelegate {
     func lobbyShots(directory: String) {
         selfTesting = true
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        offscreenSize = CGSize(width: 1920, height: 1080)
+        offscreenSize = CGSize(width: UIAudit.pixels(1920, 1080).w, height: UIAudit.pixels(1920, 1080).h)
         screen = .lobby
         presenter.showMenuCamera = true
         let shots: [(String, () -> Void)] = [
@@ -2513,7 +2514,7 @@ final class GameView: MTKView, MTKViewDelegate {
     func creatorShots(directory: String) {
         selfTesting = true
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        offscreenSize = CGSize(width: 1920, height: 1080)
+        offscreenSize = CGSize(width: UIAudit.pixels(1920, 1080).w, height: UIAudit.pixels(1920, 1080).h)
         returnTo = .menu
         screen = .soldiers
         openCreator()
@@ -2558,7 +2559,7 @@ final class GameView: MTKView, MTKViewDelegate {
         selfTesting = true
         let frames = directory + "/frames"
         try? FileManager.default.createDirectory(atPath: frames, withIntermediateDirectories: true)
-        offscreenSize = CGSize(width: 1920, height: 1080)
+        offscreenSize = CGSize(width: UIAudit.pixels(1920, 1080).w, height: UIAudit.pixels(1920, 1080).h)
         fixedFrameTime = 1.0 / 30
         hideCreatorControls = true
         presenter.creatorCentered = true
@@ -2632,7 +2633,7 @@ final class GameView: MTKView, MTKViewDelegate {
         selfTesting = true
         let frames = directory + "/frames"
         try? FileManager.default.createDirectory(atPath: frames, withIntermediateDirectories: true)
-        offscreenSize = CGSize(width: 1920, height: 1080)
+        offscreenSize = CGSize(width: UIAudit.pixels(1920, 1080).w, height: UIAudit.pixels(1920, 1080).h)
         let dt: Float = 1.0 / 30
         fixedFrameTime = dt
         hideCreatorControls = true
@@ -3203,7 +3204,12 @@ final class GameView: MTKView, MTKViewDelegate {
             }
             shown += 1
         }
-        if shown < b.names.count { line += "  +\(b.names.count - shown) more" }
+        if shown < b.names.count {
+            let more = "  +\(b.names.count - shown) more"
+            // The names were fitted to the width: the last of them gives way to how many more there are.
+            while !line.isEmpty && ui.measure(line + more, size: 15) > w, let cut = line.lastIndex(of: " ") { line = String(line[..<cut]) }
+            line += more
+        }
         lines.append(line)
         ui.rect(x - 14, y - 10, w + 28, 88 + Float(lines.count) * 20, float4(0.03, 0.04, 0.05, 0.6))
         ui.text("BEST ZOMBIE NIGHT", x, y, size: 15, color: green)
@@ -3264,16 +3270,19 @@ final class GameView: MTKView, MTKViewDelegate {
         let p = career.progress
         ui.rect(x - 14, y - 10, w + 28, career.veteran ? 112 : 92, MenuPalette.slate)
         let stars = career.stars > 0 ? "  " + String(repeating: FontAtlas.starText, count: Swift.min(career.stars, 5)) : ""
-        ui.text("LEVEL \(career.level)" + stars, x, y, size: 30, color: gold)
-        ui.text("\(p.into) / \(p.of) XP", x + w, y + 10, size: 15, color: float4(1, 1, 1, 0.75), align: .right)
+        let head = "LEVEL \(career.level)" + stars
+        // The stars can make it long: it gives way to the experience on its right.
+        let xp = "\(p.into) / \(p.of) XP"
+        ui.text(head, x, y, size: ui.fit(head, size: 30, width: w - ui.measure(xp, size: 15) - 16), color: gold)
+        ui.text(xp, x + w, y + 10, size: 15, color: float4(1, 1, 1, 0.75), align: .right)
         ui.rect(x, y + 40, w, 8, float4(1, 1, 1, 0.14))
         ui.rect(x, y + 40, w * Float(p.into) / Float(Swift.max(p.of, 1)), 8, gold)
         let note = packsNote ?? career.nextGoldLevel.map { "A pack every level. Next gold pack at level \($0)" } ?? "A pack every level, while there are finishes left"
         ui.text(note, x, y + 56, size: 14, color: packsNote != nil ? gold : float4(1, 1, 1, 0.6))
         if career.veteran {
             let give = career.bandanasToGive
-            ui.text(give > 0 ? "A red bandana to give: choose who in CHARACTER" : "Reached level 100: faster reloads, \(career.bandanas.count) red bandana\(career.bandanas.count == 1 ? "" : "s") given",
-                    x, y + 76, size: 14, color: float4(1, 0.35, 0.3, 0.95))
+            let line = give > 0 ? "A red bandana to give: choose who in CHARACTER" : "Reached level 100: faster reloads, \(career.bandanas.count) red bandana\(career.bandanas.count == 1 ? "" : "s") given"
+            ui.text(line, x, y + 76, size: ui.fit(line, size: 14, width: w), color: float4(1, 0.35, 0.3, 0.95))
         }
     }
 
@@ -3672,7 +3681,8 @@ final class GameView: MTKView, MTKViewDelegate {
         for action in actions {
             if let more = action.more {
                 ui.text(action.title, tableX, ty + row * 0.5 - 2 - textSize * 1.1, size: textSize)
-                ui.text(more, tableX, ty + row * 0.5 - 1, size: Swift.min(12, textSize * 0.78), color: faint)
+                // Kept left of its key's button.
+                ui.text(more, tableX, ty + row * 0.5 - 1, size: ui.fit(more, size: Swift.min(12, textSize * 0.78), width: actionW - 8), color: faint)
             } else {
                 ui.text(action.title, tableX, ty + (row - 3 - textSize * 1.15) * 0.5, size: textSize)
             }
@@ -5105,7 +5115,9 @@ final class GameView: MTKView, MTKViewDelegate {
         let shown = port == NetConfig.defaultPort ? "" : ":\(port)"
         let addr = lanAddresses.prefix(2).map { $0 + shown }.joined(separator: "  or  ")
         if button(ui, "INVITE BY MESSAGE", x: x + w - 190, y: y - 4, w: 186, h: 24, size: 13) { inviteByMessage() }
-        ui.text("On your network, friends can find this game in their list, or type \(addr.isEmpty ? "(no network found)" : addr)", x, y, size: 14, color: gold)
+        // Left of the button.
+        let near = "On your network, friends can find this game in their list, or type \(addr.isEmpty ? "(no network found)" : addr)"
+        ui.text(near, x, y, size: ui.fit(near, size: 14, width: w - 200), color: gold)
         if let mapped = mappedPort, !internetAddress.isEmpty {
             ui.text("Anywhere else they type \(internetAddress)\(mapped == NetConfig.defaultPort ? "" : ":\(mapped)"): your router has opened the way in", x, y + 24, size: 14, color: gold)
         } else if internetAddress.isEmpty {
@@ -5470,7 +5482,8 @@ final class GameView: MTKView, MTKViewDelegate {
             y += 54
         }
         y += 20
-        ui.text("OR TYPE THE HOST'S ADDRESS: THIS WORKS OVER THE INTERNET TOO", x, y, size: 16, color: float4(1, 1, 1, 0.7))
+        let typeIt = "OR TYPE THE HOST'S ADDRESS: THIS WORKS OVER THE INTERNET TOO"
+        ui.text(typeIt, x, y, size: ui.fit(typeIt, size: 16, width: bw), color: float4(1, 1, 1, 0.7))
         y += 26
         ui.rect(x, y, bw - 110, 46, float4(1, 1, 1, 0.1))
         let cursor = Int(CACurrentMediaTime() * 2) % 2 == 0 ? "|" : ""
@@ -5478,8 +5491,10 @@ final class GameView: MTKView, MTKViewDelegate {
         if button(ui, "JOIN", x: x + bw - 100, y: y, w: 100, h: 46, size: 20) { joinTyped() }
         y += 70
         let half = (bw - 8) / 2
-        if button(ui, "SOLDIER: \(playerName.uppercased())", x: x, y: y, w: half, h: 44, size: 17) { openSoldiers(from: .multiplayer) }
-        if button(ui, "NAME: \(playerName.uppercased())", x: x + half + 8, y: y, w: half, h: 44, size: 17) { openSubmenu(.settings, from: .multiplayer) }
+        // A long name is drawn smaller to stay in its half.
+        let soldierLabel = "SOLDIER: \(playerName.uppercased())", nameLabel = "NAME: \(playerName.uppercased())"
+        if button(ui, soldierLabel, x: x, y: y, w: half, h: 44, size: ui.fit(soldierLabel, size: 17, width: half - 20)) { openSoldiers(from: .multiplayer) }
+        if button(ui, nameLabel, x: x + half + 8, y: y, w: half, h: 44, size: ui.fit(nameLabel, size: 17, width: half - 20)) { openSubmenu(.settings, from: .multiplayer) }
         y += 56
         if button(ui, "BACK", x: x, y: y, w: bw, h: 44, size: 19) { leaveMultiplayerMenu() }
     }
@@ -5567,7 +5582,8 @@ final class GameView: MTKView, MTKViewDelegate {
         let title = !isOnline ? "NEW GAME" : decides ? "YOUR GAME" : "\(l?.hostName ?? "")'S GAME"
         ui.text(title.uppercased(), W * 0.5, 14, size: 42, align: .center)
         if netHost?.updates.isSending(now: CACurrentMediaTime()) == true {
-            ui.text("Sending this build to someone who is joining with an older one", W * 0.5, 84, size: 15, color: gold, align: .center)
+            // Top right, clear of the last game's result and the tiles.
+            ui.text("Sending this build to someone who is joining with an older one", W - 24, 22, size: 15, color: gold, align: .right)
         }
         let result = decides ? lastResult.text : l?.lastResult ?? ""
         if !result.isEmpty {
@@ -5667,9 +5683,11 @@ final class GameView: MTKView, MTKViewDelegate {
                 var y = listTop
                 for (i, p) in players.enumerated() where (CharacterRoster.character(id: p.characterId)?.team ?? .attackers) == team {
                     ui.rect(x, y, colW, rowH - 2, i == you ? float4(c.x * 0.4, c.y * 0.4, c.z * 0.4, 0.9) : float4(1, 1, 1, 0.08))
-                    ui.text(p.name + (p.isHost && isOnline ? "  (host)" : ""), x + 10, y + (rowH - 2 - textSize * 1.15) * 0.5, size: textSize)
-                    // Their level, in the middle of the row.
-                    ui.text(Career.label(p.level), x + colW * 0.56, y + (rowH - 2 - textSize * 0.9) * 0.5, size: textSize * 0.76, color: float4(1, 0.8, 0.45, 0.9))
+                    // The name, to the level; the level, clear of the input tag and the look on the right.
+                    let shownName = p.name + (p.isHost && isOnline ? "  (host)" : "")
+                    let ns = ui.fit(shownName, size: textSize, width: colW * 0.44 - 18)
+                    ui.text(shownName, x + 10, y + (rowH - 2 - ns * 1.15) * 0.5, size: ns)
+                    ui.text(Career.label(p.level), x + colW * 0.44, y + (rowH - 2 - textSize * 0.9) * 0.5, size: textSize * 0.76, color: float4(1, 0.8, 0.45, 0.9))
                     // A green dot beside whoever is talking.
                     if talking.contains(i) || (i == you && hud.talking) {
                         ui.disc(float2(x - 9, y + (rowH - 2) * 0.5), 5, float4(0.45, 1, 0.5, 1))
@@ -5802,10 +5820,9 @@ final class GameView: MTKView, MTKViewDelegate {
             ry += 58
         }
 
-        // The rules: only those this kind of match has.
-        ry += 8
-        ui.text("RULES", rightX, ry, size: 15, color: label)
-        ry += 24
+        // The rules: only those this kind of match has. (No heading: with Charge's four maps and the weather, the rules
+        // must fit over the soldier's button at the foot.)
+        ry += 6
         // The weather and time of day: the host's to pick, or to leave to chance (`Weather.swift`).
         if Weather.applies(to: game.map.id) {
             let all = WeatherPick.all
@@ -5832,7 +5849,7 @@ final class GameView: MTKView, MTKViewDelegate {
                 line = (decides ? "Random every match, unless you pick one" : "Random every match, unless the host picks one") + last
             }
             ui.text(line, rightX + 2, ry, size: 13, color: faint)
-            ry += 24
+            ry += 22
         }
         func stepper(_ title: String, value: Int, shown: String? = nil, minus: String, plus: String, set: (Int) -> Void) {
             ui.text(title, rightX, ry + 8, size: 15, color: label)
@@ -5853,27 +5870,30 @@ final class GameView: MTKView, MTKViewDelegate {
                 settings.pointsToWin = Swift.min(Swift.max(v, MatchSettings.pointsRange.lowerBound), MatchSettings.pointsRange.upperBound)
                 saveSettings()
             }
+            // Charge's underdog bonus shares the bots' row: half each.
+            let half = kind == .charge ? rightW * 0.5 - 4 : rightW
             if decides {
-                if button(ui, "BOTS: \(bots[0]) + \(bots[1])", x: rightX, y: ry, w: rightW, h: 36, size: 17) { openSubmenu(.bots, from: .lobby) }
+                if button(ui, "BOTS: \(bots[0]) + \(bots[1])", x: rightX, y: ry, w: half, h: 36, size: 17) { openSubmenu(.bots, from: .lobby) }
             } else {
                 ui.text("BOTS", rightX, ry + 8, size: 15, color: label)
-                ui.text("\(bots[0]) + \(bots[1])", rightX + rightW, ry + 4, size: 20, align: .right)
+                ui.text("\(bots[0]) + \(bots[1])", rightX + half, ry + 4, size: 20, align: .right)
             }
-            ry += 42
             if kind == .charge {
                 // The underdog bonus: the host's to turn on.
                 let underdog = decides ? settings.underdogBonus : l?.underdog ?? false
+                let ux = rightX + rightW - half
                 if decides {
-                    if button(ui, "UNDERDOG BONUS: \(underdog ? "ON" : "OFF")", x: rightX, y: ry, w: 200, h: 32, selected: underdog, size: 15) {
+                    if button(ui, "UNDERDOG BONUS: \(underdog ? "ON" : "OFF")", x: ux, y: ry, w: half, h: 36, selected: underdog, size: 15) {
                         settings.underdogBonus.toggle()
                         saveSettings()
                     }
                 } else {
-                    ui.text("UNDERDOG BONUS: \(underdog ? "ON" : "OFF")", rightX, ry + 8, size: 15, color: underdog ? gold : label)
+                    ui.text("UNDERDOG BONUS: \(underdog ? "ON" : "OFF")", rightX + rightW, ry + 8, size: 15, color: underdog ? gold : label, align: .right)
                 }
-                ui.text("Lose 3 in a row: $\(Game.maxMoney) for a round.", rightX + 210, ry + 9, size: 13, color: faint)
-                ry += 40
+                ui.text("Lose 3 in a row: $\(Game.maxMoney) for a round.", rightX + rightW, ry + 39, size: 12, color: faint, align: .right)
+                ry += 16
             }
+            ry += 42
             if isOnline {
                 stepper("UNEVEN TEAMS ALLOWED", value: decides ? settings.teamAllowance : Int(l?.teamAllowance ?? 2), minus: " - ", plus: " + ") { v in
                     settings.teamAllowance = Swift.min(Swift.max(v, MatchSettings.allowanceRange.lowerBound), MatchSettings.allowanceRange.upperBound)
@@ -5945,7 +5965,9 @@ final class GameView: MTKView, MTKViewDelegate {
                     }
                 }
                 ry += 42
-                ui.text("First to wreck \(Killstreak.goal) mechs in a row wins. Down, a squadmate can buy you back; all down, all back at 0.", rightX, ry, size: 13, color: faint)
+                ui.text("First to wreck \(Killstreak.goal) mechs in a row wins.", rightX, ry, size: 13, color: faint)
+                ry += 18
+                ui.text("Down, a squadmate can buy you back; all down, all back at 0.", rightX, ry, size: 13, color: faint)
                 ry += 18
                 ui.text("No ring, no hexes, all of Austin. Buy stations work from the cockpit.", rightX, ry, size: 13, color: faint)
                 ry += 18
@@ -5995,15 +6017,17 @@ final class GameView: MTKView, MTKViewDelegate {
         if selected { ui.frame(x, y, w, h, 2, float4(color.x, color.y, color.z, 1)) }
         if focused { ui.frame(x - 2, y - 2, w + 4, h + 4, 2.5, float4(1, 1, 1, 0.95)) }
         let ink: float4 = selected ? float4(1, 1, 1, 1) : float4(1, 1, 1, enabled ? 0.8 : 0.45)
-        ui.text(name, x + 14, y + 16, size: 22, color: ink)
-        // The line, wrapped to the tile.
-        var lineY: Float = y + 46
+        // A long name (MECH KILLSTREAK) is drawn smaller to fit.
+        let ns = Swift.min(22, 22 * (w - 28) / Swift.max(ui.measure(name, size: 22), 1))
+        ui.text(name, x + 14, y + 16 + (22 - ns) * 0.5, size: ns, color: ink)
+        // The line, wrapped to the tile: three lines fit in it.
+        var lineY: Float = y + 42
         var current = ""
         for word in line.split(separator: " ") {
             let tryLine = current.isEmpty ? String(word) : current + " " + word
             if ui.measure(tryLine, size: 13) > w - 28 && !current.isEmpty {
                 ui.text(current, x + 14, lineY, size: 13, color: float4(1, 1, 1, selected ? 0.8 : 0.55))
-                lineY += 17
+                lineY += 16
                 current = String(word)
             } else {
                 current = tryLine
@@ -6063,7 +6087,8 @@ final class GameView: MTKView, MTKViewDelegate {
         let rowH: Float = 44
         // The squads people are in, and one empty one after them to move to; as many as there's room for.
         let wanted = (placed.max() ?? 0) + 2
-        let shown = Swift.min(room.count, Swift.max(wanted, 2), Swift.max(Int((bottom - top) / rowH), 1))
+        // (Room under them for the line saying how to move.)
+        let shown = Swift.min(room.count, Swift.max(wanted, 2), Swift.max(Int((bottom - top - 20) / rowH), 1))
         let mine = you < placed.count ? placed[you] : -1
         let m = mouseUI * ui.size
         let slotX = x + 118, slotW = (w - 118) / Float(size)
@@ -6082,7 +6107,8 @@ final class GameView: MTKView, MTKViewDelegate {
                 } else if slot < members.count {
                     let p = players[members[slot]]
                     ui.rect(sx + 3, y + 5, slotW - 6, rowH - 14, members[slot] == you ? MenuPalette.water : float4(1, 1, 1, 0.14))
-                    ui.text(p.name + (p.isHost ? " (host)" : ""), sx + 10, y + 11, size: 16)
+                    let shownName = p.name + (p.isHost ? " (host)" : "")
+                    ui.text(shownName, sx + 10, y + 11, size: ui.fit(shownName, size: 16, width: Swift.max(slotW - 96, 40)))
                     inputTag(ui, p, right: sx + slotW - 26, y: y + 12, size: 10)
                     if talking.contains(members[slot]) || (members[slot] == you && hud.talking) {
                         ui.disc(float2(sx + slotW - 14, y + (rowH - 4) * 0.5), 5, float4(0.45, 1, 0.5, 1))
@@ -6149,11 +6175,17 @@ final class GameView: MTKView, MTKViewDelegate {
 
     private func drawPauseMenu(_ ui: UIBatch) {
         let W = ui.size.x, H = ui.size.y
-        ui.rect(0, 0, W, H, float4(0, 0, 0, 0.55))
+        // As dark as the settings' sheet: the HUD under it (its banners, the mech picker) is only the background.
+        ui.rect(0, 0, W, H, float4(0, 0, 0, 0.72))
         ui.text("PAUSED", W * 0.5, H * 0.28, size: 70, align: .center)
         let bw: Float = 320, x = W * 0.5 - bw * 0.5
         let padNote = padLost || (inMatch && chosenInput == .controller && controller.connected && padWasLost)
         var y = H * (game.role == .client ? 0.45 : 0.4) + (padNote ? 64 : 0)
+        // The whole stack (the buttons, then the sensitivity and the frame rate under them) ends over the invite panel
+        // when hosting, and on the screen.
+        let host = game.role != .client
+        let stack: Float = 66 + (netClient == nil && netHost == nil ? 56 : 0) + (host ? 112 + (gameMasterPlaying != nil ? 56 : 0) : 0) + 56 + 62 + 96
+        y = Swift.min(y, (netHost != nil ? H - 104 : H - 8) - stack)
         if padLost {
             // The controller this match is played on was unplugged: it waits for it.
             ui.text("CONTROLLER DISCONNECTED", W * 0.5, H * 0.28 + 84, size: 26, color: float4(1, 0.6, 0.35, 1), align: .center)
@@ -6617,7 +6649,8 @@ extension GameView {
         ui.text("Your soldiers keep their own level, gun finishes, record and badges. Any character can be worn by the one you play as.",
                 W * 0.5, H * 0.035 + 56, size: 17, color: float4(1, 1, 1, 0.8), align: .center, shadow: true)
         let entries = characterEntries
-        let cardW = W * 0.165, cardH: Float = 204
+        // No wider than the figures are apart (fixed in the scene), so the cards never overlap on a wide screen.
+        let cardW = Swift.min(W * 0.165, H * 0.29), cardH: Float = 204
         let by = H - 66, rowY = by - 58
         let top = Swift.min(H * 0.64, rowY - 36 - cardH)
         soldierCards.removeAll()
@@ -6863,7 +6896,7 @@ extension GameView {
         let savedMouse = defaults.object(forKey: GameView.sensitivityKey) as? Float
         selfTesting = true
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        offscreenSize = CGSize(width: 1920, height: 1080)
+        offscreenSize = CGSize(width: UIAudit.pixels(1920, 1080).w, height: UIAudit.pixels(1920, 1080).h)
         fixedFrameTime = 1 / 60
         controls = ControlSettings()
         sensitivity = 0.0021
@@ -7994,7 +8027,7 @@ extension GameView {
         }
         selfTesting = true
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        offscreenSize = CGSize(width: 1920, height: 1080)
+        offscreenSize = CGSize(width: UIAudit.pixels(1920, 1080).w, height: UIAudit.pixels(1920, 1080).h)
         fixedFrameTime = 1 / 60
         controls = ControlSettings()
         controller.simulated = PadState()
@@ -8161,5 +8194,91 @@ extension GameView {
         }
         print(failures == 0 ? "All Mech Killstreak key checks passed" : "\(failures) Mech Killstreak key check(s) FAILED")
         return failures == 0
+    }
+}
+
+extension GameView {
+    /// `--ui-tour <dir>`: every menu, and each kind of match's HUD as it opens and again as busy as it gets (kill feed,
+    /// chat, experience, a badge, a level, voices, the scoreboard, the pause menu), drawn offscreen, to look for UI drawn
+    /// over other UI. With `--shot-size WxH` and `--overlap-report` (`UIAudit`). Nothing is saved: it plays as the
+    /// self-test does.
+    func uiTour(directory: String) {
+        selfTesting = true
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        offscreenSize = CGSize(width: UIAudit.pixels(1920, 1080).w, height: UIAudit.pixels(1920, 1080).h)
+        fixedFrameTime = 1 / 60
+        controls = ControlSettings()
+        controller.simulated = PadState()
+        audio.muted = true
+        settings = MatchSettings()
+        loadMap(settings.map)
+        game.settings = settings
+        func frame(_ n: Int = 1) { for _ in 0..<n { draw(in: self) } }
+        func shot(_ name: String) {
+            frame(3)
+            renderer.savePNG(to: "\(directory)/\(name).png")
+        }
+        presenter.showMenuCamera = true
+        screen = .menu
+        shot("menu")
+        openSubmenu(.soldiers, from: .menu)
+        shot("soldiers")
+        screen = .multiplayer
+        shot("multiplayer")
+        openSubmenu(.bots, from: .menu)
+        shot("bots")
+        openSubmenu(.settings, from: .menu)
+        settingsDevice = .keyboardMouse
+        shot("settings_keyboard")
+        settingsDevice = .controller
+        shot("settings_controller")
+        settingsDevice = nil
+        openLocker()
+        shot("locker")
+        let longNames = ["Bartholomew_X", "Gavin", "Spencer", "Maximiliano", "Alex", "Sam"]
+        for kind in GameKind.allCases {
+            let tag = "\(kind)".lowercased()
+            openSoloLobby()
+            pickKind(kind)
+            pickInput(.keyboardMouse)
+            shot("lobby_\(tag)")
+            startFromLobby()
+            frame(4)
+            guard screen == .playing else {
+                print("\(tag): the match didn't start (\(screen))")
+                continue
+            }
+            frame(150)
+            shot("hud_\(tag)")
+            // As busy as a moment gets.
+            for i in 0..<6 {
+                game.killFeed.append(KillEntry(killer: longNames[i], killerTeam: i % 2 == 0 ? .attackers : .defenders,
+                                               victim: longNames[(i + 3) % 6], victimTeam: i % 2 == 0 ? .defenders : .attackers,
+                                               weapon: ["rifle", "shotgun", "grenade", "katana", "sniper", "smg"][i], headshot: i % 3 == 0))
+            }
+            hud.chatShown = true
+            for (i, line) in ["anyone got ammo", "mech coming from the north side of the river", "on my way", "gg"].enumerated() {
+                game.chatLines.append(ChatLine(name: longNames[i], team: i % 2 == 0 ? .attackers : .defenders, text: line))
+            }
+            for r in [CareerReason.kill, .headshot, .capture, .roundWon, .kill] { hud.showCareer(r) }
+            hud.showLevel(31, note: "NEW FINISH UNLOCKED")
+            if let b = Badge.all.max(by: { $0.how.count < $1.how.count }) { hud.showBadge(b) }
+            hud.talkers = ["Maximiliano", "Gavin"]
+            hud.slotNotice = ("Inventory full: drop something first", 0)
+            frame(20)
+            shot("hud_\(tag)_busy")
+            hud.showScoreboard = true
+            shot("hud_\(tag)_scores")
+            hud.showScoreboard = false
+            screen = .paused
+            shot("pause_\(tag)")
+            openSubmenu(.settings, from: .paused)
+            shot("settings_in_\(tag)")
+            screen = .playing
+            hud.talkers = []
+            hud.slotNotice = nil
+            returnToLobby()
+            frame(2)
+        }
     }
 }

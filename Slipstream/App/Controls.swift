@@ -110,13 +110,13 @@ enum GameAction: String, CaseIterable, Codable {
     /// What else a row's input does, under its title on the controls screen.
     var more: String? {
         switch self {
-        case .reload: return "Picks up, revives, defuses  ·  hold: drop"
-        case .swap: return "Twice: knife  ·  hold: launcher"
-        case .grenade: return "Throws  ·  hold: choose one"
+        case .reload: return "Picks up, revives, defuses  -  hold: drop"
+        case .swap: return "Twice: knife  -  hold: launcher"
+        case .grenade: return "Throws  -  hold: choose one"
         case .healUse: return "Hold: choose one"
-        case .ping: return "Twice: enemy  ·  hold: wheel"
-        case .inventory: return "Buys while buying  ·  hold: scoreboard"
-        case .attachment: return "Fires the underbarrel launcher  ·  hold: the light"
+        case .ping: return "Twice: enemy  -  hold: wheel"
+        case .inventory: return "Buys while buying  -  hold: scoreboard"
+        case .attachment: return "Fires the underbarrel launcher  -  hold: the light"
         default: return nil
         }
     }

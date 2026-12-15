@@ -91,7 +91,9 @@ extension HUD {
         if var n = game.royaleNotice {
             n.age += dt
             game.royaleNotice = n.age < Royale.noticeTime ? n : nil
-            let a = saturate((Royale.noticeTime - n.age) * 2) * saturate(n.age * 6)
+            centreBusy = true
+            // Under the match's own banner (the night over, the match won) it isn't said: it would be drawn in its place.
+            let a = game.banner.isEmpty ? saturate((Royale.noticeTime - n.age) * 2) * saturate(n.age * 6) : 0
             ui.text(n.title, W * 0.5, H * 0.24, size: 32, color: float4(0.55, 1, 0.6, a), align: .center)
             ui.text(n.sub, W * 0.5, H * 0.24 + 38, size: 16, color: float4(1, 1, 1, 0.85 * a), align: .center)
         }
@@ -121,7 +123,8 @@ extension HUD {
             } else if let m = game.mech(piloting: p) {
                 drawMech(ui, m)
                 drawMechHits(ui, m, centre: float2(W * 0.5, H * 0.5), radius: 210, cameraYaw: cameraYaw)
-                drawMechAlerts(ui, m, y: H * 0.2)
+                // Under the MK-Ultra block while flying another's mech with it (`MindControl.swift`).
+                drawMechAlerts(ui, m, y: m.trance > 0 && m.pilot == p.id ? H * 0.15 + 96 : H * 0.2)
                 if !hijacked {
                     drawStuckPrompt(ui, m, y: H * 0.6)
                     drawMindControl(ui, m)
@@ -141,7 +144,8 @@ extension HUD {
                 drawAimedMate(ui, p)
             }
             drawMoney(ui, p)
-            if game.royaleCanBuy(p) && !showBuy && !inventoryOpen {
+            // (Not while a mech parked by it is to be fought for: that prompt is there.)
+            if game.royaleCanBuy(p) && !showBuy && !inventoryOpen && (game.mech(piloting: p) != nil || (game.canCommandeer(p) ?? game.hatchToFight(p)) == nil) {
                 // Use opens it (Reload's input).
                 let text = "\(inputName(.use))  BUY STATION"
                 let w = ui.measure(text, size: 18) + 40
@@ -180,8 +184,11 @@ extension HUD {
     }
 
     private func drawKillFeedBelowMap(_ ui: UIBatch) {
-        // The feed sits under the minimap on the right.
-        ui.setTransform(scale: float2(1, 1), about: .zero, offset: float2(0, 250))
+        // The feed sits under the minimap on the right, and under the money and what was just paid when they show
+        // (`drawMoney`), which are in the same column.
+        let p = game.player!
+        let money: Float = p.alive && !p.kit.aboard ? 44 + 27 * Float(game.moneyToasts.count) : 0
+        ui.setTransform(scale: float2(1, 1), about: .zero, offset: float2(0, 250 + money))
         drawKillFeed(ui)
         ui.clearTransform()
     }
@@ -330,7 +337,11 @@ extension HUD {
         drawRings(ui, r, at: at, scale: scale, clip: (ox, oy, side, side), fill: true)
         for poi in r.layout.pois {
             let q = at(float2(poi.center.x, poi.center.z))
-            ui.text(poi.name.uppercased(), q.x, q.y - (small ? 19 : 26), size: small ? 11 : 15, color: poi.tier >= 2 ? float4(1, 0.8, 0.45, 0.95) : float4(1, 1, 1, 0.8), align: .center)
+            // A name by the map's edge is kept inside it.
+            let name = poi.name.uppercased(), size: Float = small ? 11 : 15
+            let half = ui.measure(name, size: size) * 0.5
+            let nx = Swift.min(Swift.max(q.x, ox + half + 3), ox + side - half - 3)
+            ui.text(name, nx, q.y - (small ? 19 : 26), size: size, color: poi.tier >= 2 ? float4(1, 0.8, 0.45, 0.95) : float4(1, 1, 1, 0.8), align: .center)
         }
         for st in r.stations { stationIcon(ui, at(float2(st.pos.x, st.pos.z)), small: small) }
         drawDeathMarks(ui, r, at: at, clip: (ox, oy, side, side), labels: !small)
@@ -360,6 +371,15 @@ extension HUD {
     }
 
     // MARK: squad and vitals
+
+    /// In a royale, the top of the squad's list down the left (`drawSquadAndVitals`, `drawSquadRows`), for what goes over it.
+    func squadListTop(_ ui: UIBatch) -> Float? {
+        guard game.isRoyale, let p = game.player, p.alive, !p.kit.aboard else { return nil }
+        let mates = game.soldiers.filter { $0.squad == p.squad && $0 !== p && !$0.npc }.count
+        if mates > 6 { return ui.size.y - 121 - Float(mates - 1) * 21 }
+        let rows = game.soldiers.filter { $0.squad == p.squad && $0 !== p }.count
+        return rows > 0 ? ui.size.y - 150 - Float(rows - 1) * 34 : nil
+    }
 
     private func drawSquadAndVitals(_ ui: UIBatch, _ r: RoyaleState, _ p: Soldier, cameraYaw: Float) {
         let H = ui.size.y
@@ -391,7 +411,8 @@ extension HUD {
             } else if s.alive, let m = game.mech(piloting: s) {
                 // In a mech: the mech's armour, the one bar that moves when it's hit, with its kind beside the name.
                 let frac = saturate(m.health / Swift.max(m.maxHealth, m.health, 1))
-                ui.text(m.spec.name, 145, y + 9, size: 10, color: float4(1, 1, 1, 0.55), align: .right)
+                // (Under the name: beside it, a long name ran into it.)
+                ui.text(m.spec.name, 48, y + 19, size: 10, color: float4(1, 1, 1, 0.55))
                 bar(ui, 150, y + 7, 110, 15, frac, frac < 0.3 ? float4(1, 0.35, 0.3, 1) : float4(0.92, 0.92, 0.92, 1), 1)
             } else if s.alive {
                 if s.kit.suit {
@@ -403,8 +424,9 @@ extension HUD {
             } else if game.buyBackOpen {
                 // Out: with their dog tag, a station can bring them back.
                 let mine = game.holdsTag(p, of: s), held = mine || game.soldiers.contains { $0.squad == p.squad && $0.alive && game.holdsTag($0, of: s) }
-                ui.text(mine ? "OUT  -  YOU HAVE THEIR TAG: BUY BACK $\(Royale.buyBackPrice)" : held ? "OUT  -  A SQUADMATE HAS THEIR TAG" : "OUT  -  PICK UP THEIR TAG",
-                        150, y + 8, size: 11, color: mine ? float4(1, 0.82, 0.35, 0.95) : float4(0.6, 1, 0.65, 0.75))
+                // Short, to stay in the row.
+                let out = mine ? "OUT - TAG: BUY BACK $\(Royale.buyBackPrice)" : held ? "OUT - A MATE HAS THE TAG" : "OUT - PICK UP THE TAG"
+                ui.text(out, 150, y + 8, size: Swift.min(11, 11 * 120 / Swift.max(ui.measure(out, size: 11), 1)), color: mine ? float4(1, 0.82, 0.35, 0.95) : float4(0.6, 1, 0.65, 0.75))
             }
             y -= 34
         }
@@ -649,7 +671,10 @@ extension HUD {
             // Its mark, from the second on (`MechMarks.swift`).
             let mk = m.mark(f)
             let said = mk > 1 && name.count < 15 ? "\(name)  \(Mech.markNames[mk].dropFirst(3))" : name
-            ui.text(owned ? "\(key)  \(said)" : said, sx, y + 50, size: 13, color: owned ? (hot ? float4(1, 0.4, 0.3, 1) : float4(1, 1, 1, 0.8)) : float4(1, 1, 1, 0.3))
+            // A long one (a mouse button's name, a long weapon) is drawn smaller to stay in its slot.
+            let label = owned ? "\(key)  \(said)" : said
+            let ls = Swift.min(13, 13 * (slotW - 10) / Swift.max(ui.measure(label, size: 13), 1))
+            ui.text(label, sx, y + 50 + (13 - ls) * 0.5, size: ls, color: owned ? (hot ? float4(1, 0.4, 0.3, 1) : float4(1, 1, 1, 0.8)) : float4(1, 1, 1, 0.3))
             if owned {
                 ui.rect(sx, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
                 ui.rect(sx, y + 68, (slotW - 14) * saturate(fill), 6, hot ? float4(1, 0.35, 0.25, 1) : fill >= 1 ? float4(0.45, 0.8, 1, 1) : float4(0.45, 0.8, 1, 0.5))
@@ -1188,7 +1213,9 @@ extension HUD {
             guard let pilot = m.pilot.flatMap({ game.soldier($0) }), game.isEnemy(p, pilot), let end = m.laserEnd, length(end - (p.pos + float3(0, 0.9, 0))) < Mech.sniperBlast + 2.5 else { continue }
             let t = saturate(m.chargeT / m.chargeTime)
             let blink = 0.6 + 0.4 * sin(pulse * (8 + 20 * t))
-            let cx = ui.size.x * 0.5, y = ui.size.y * 0.3
+            // Under "OUTSIDE THE RING" when that is said too.
+            let ring = game.royale.map { $0.outside(p.pos) && !p.kit.aboard } ?? false
+            let cx = ui.size.x * 0.5, y = ui.size.y * 0.3 + (ring ? 40 : 0)
             let text = "TARGETED  -  MOVE!"
             let w = ui.measure(text, size: 26) + 48
             ui.rect(cx - w * 0.5, y, w, 44, float4(0.35, 0, 0, 0.55 * blink))

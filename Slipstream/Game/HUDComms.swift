@@ -338,8 +338,13 @@ extension HUD {
             let w: Float = 34 + ui.measure(line.name + ": ", size: 16) + ui.measure(line.text, size: 16) + 12
             widest = Swift.max(widest, w)
         }
-        let top: Float = ui.size.y * 0.62 - Float(lines.count) * 26
+        let top: Float = calloutBottom(ui) - Float(lines.count) * 26
         return float4(20, top, 20 + widest, top + Float(lines.count) * 26)
+    }
+
+    /// Where the callouts end: over the squad's list when that is tall (zombie mode's fifteen).
+    func calloutBottom(_ ui: UIBatch) -> Float {
+        Swift.min(ui.size.y * 0.62, (squadListTop(ui) ?? ui.size.y) - 10)
     }
 
     /// A ring, as a band of short lines.
@@ -551,7 +556,7 @@ extension HUD {
     private func drawCallouts(_ ui: UIBatch) {
         let lines = game.comms.callouts.suffix(4)
         guard !lines.isEmpty else { return }
-        var y: Float = ui.size.y * 0.62 - Float(lines.count) * 26
+        var y: Float = calloutBottom(ui) - Float(lines.count) * 26
         for line in lines {
             let a: Float = saturate((PingCallout.showTime + PingCallout.fadeTime - line.age) / PingCallout.fadeTime) * saturate(line.age * 8)
             let owner = game.soldier(line.owner)

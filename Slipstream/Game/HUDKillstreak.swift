@@ -83,12 +83,16 @@ extension HUD {
     func drawKillstreakPrompt(_ ui: UIBatch, _ k: KillstreakState, _ p: Soldier) {
         let W = ui.size.x, H = ui.size.y
         guard k.winner == nil, !game.matchOver, !showBuy else { return }
+        if k.opening > 0 || !p.alive { centreBusy = true }
         if k.opening > 0 {
             ui.text("PICK YOUR MECH", W * 0.5, H * 0.3, size: 34, color: HUD.killstreakOrange, align: .center)
-            ui.text("Wreck \(Killstreak.goal) enemy mechs before your whole squad goes down. Buy the fallen back at a station; lose everyone and the streak goes back to 0.",
+            // Two lines, narrow enough to stay clear of the kill feed on the right.
+            ui.text("Wreck \(Killstreak.goal) enemy mechs before your whole squad goes down.",
                     W * 0.5, H * 0.3 + 42, size: 16, color: float4(1, 1, 1, 0.85), align: .center)
+            ui.text("Buy the fallen back at a station; lose everyone and the streak goes back to 0.",
+                    W * 0.5, H * 0.3 + 64, size: 16, color: float4(1, 1, 1, 0.85), align: .center)
             ui.text("Reach a streak of \(Killstreak.tidemark) and it isn't all lost: your next life is on the tide, every upgrade a mark higher.",
-                    W * 0.5, H * 0.3 + 66, size: 16, color: HUD.tideBlue, align: .center)
+                    W * 0.5, H * 0.3 + 90, size: 16, color: HUD.tideBlue, align: .center)
         } else if !p.alive {
             let left = k.back[p.id] ?? 0
             // Out for as long as a squadmate stands; the clock starts only when the last of them is down.
@@ -134,7 +138,7 @@ extension HUD {
             .sylvara: "Flies. Charged sniper",
             .cleric: "20,000 armor. Spear, shield",
             .phasm: "Fastest. Cloak, pistol, climbs",
-            .seeker: "20,000. Punches, throws buildings, vines",
+            .seeker: "20,000. Punches, throws, vines",
         ]
         for (i, kind) in Killstreak.kinds.enumerated() {
             let on = kind == picked
@@ -142,11 +146,12 @@ extension HUD {
             if on { ui.frame(x, y, w, 74, 2.5, HUD.killstreakOrange) }
             ui.text("\(i + 1)", x + 10, y + 8, size: 15, color: float4(1, 1, 1, 0.55))
             ui.text(kind.spec.name, x + w * 0.5, y + 10, size: 22, color: on ? HUD.killstreakOrange : white, align: .center)
-            ui.text(notes[kind] ?? "", x + w * 0.5, y + 44, size: 12, color: float4(1, 1, 1, on ? 0.9 : 0.6), align: .center)
+            let note = notes[kind] ?? ""
+            ui.text(note, x + w * 0.5, y + 44, size: Swift.min(12, 12 * (w - 12) / Swift.max(ui.measure(note, size: 12), 1)), color: float4(1, 1, 1, on ? 0.9 : 0.6), align: .center)
             x += w + gap
         }
         let when = k.opening > 0 ? "now" : "when you come back in"
-        ui.text("1 - 5 or \(inputName(.swap)) to change. You'll be in it \(when).", W * 0.5, y + 84, size: 14, color: float4(1, 1, 1, 0.7),
+        ui.text("1 - \(Killstreak.kinds.count) or \(inputName(.swap)) to change. You'll be in it \(when).", W * 0.5, y + 84, size: 14, color: float4(1, 1, 1, 0.7),
                 align: .center)
     }
 
@@ -159,7 +164,10 @@ extension HUD {
         let mates = game.soldiers.filter { $0.squad == p.squad && !$0.npc }
         let w: Float = 600, x = (W - w) * 0.5, y = H * 0.56
         ui.rect(x, y, w, 64 + Float(shown.count) * 24 + 18 + Float(mates.count) * 24, float4(0.03, 0.04, 0.05, 0.85))
-        ui.text("STREAK AT THE END   BEST   WIPED OUT", x + w - 24, y + 16, size: 13, color: float4(1, 1, 1, 0.55), align: .right)
+        // Each heading over its own column.
+        for (head, hx) in [("STREAK AT THE END", x + w - 330), ("BEST", x + w - 150), ("WIPED OUT", x + w - 24)] {
+            ui.text(head, hx, y + 16, size: 13, color: float4(1, 1, 1, 0.55), align: .right)
+        }
         var ly = y + 44
         for (place, sq) in shown.enumerated() {
             let mine = sq == p.squad

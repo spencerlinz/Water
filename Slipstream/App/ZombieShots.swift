@@ -29,9 +29,9 @@ enum ZombieShots {
         var shot = 0
         func snap(_ name: String, hud showHUD: Bool = true, dt: Float = 1 / 60) {
             presenter.buildFrame(frame, dt: dt)
-            renderer.ui.begin(size: float2(1600, 900))
+            renderer.ui.begin(size: UIAudit.ui(1600, 900))
             if showHUD { hud.draw(renderer.ui, dt: 1 / 60, cameraYaw: frame.yaw) }
-            if let cb = renderer.render(frame: frame, width: 1600, height: 900) {
+            if let cb = renderer.render(frame: frame, width: UIAudit.pixels(1600, 900).w, height: UIAudit.pixels(1600, 900).h) {
                 cb.commit()
                 cb.waitUntilCompleted()
             }

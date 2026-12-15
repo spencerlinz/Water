@@ -66,7 +66,7 @@ enum SoldierClass: Int, CaseIterable {
         case .fifty: short = ".50"
         default: short = WeaponDef.def(gun).name
         }
-        return c.title + " · " + short
+        return c.title + " - " + short
     }
 
     static func note(for gun: WeaponKind) -> String {

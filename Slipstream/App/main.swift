@@ -358,6 +358,17 @@ if let i = arguments.firstIndex(of: "--mech-input-test") {
     let view = GameView(frame: NSRect(x: 0, y: 0, width: 1600, height: 900), device: device)
     exit(view.mechInputTest(directory: arguments[i + 1]) ? 0 : 1)
 }
+// Every menu and each kind of match's HUD, offscreen, to look for UI drawn over other UI (`GameView.uiTour`); with
+// `--shot-size WxH` and `--overlap-report` (`UIAudit`). Needs a folder; without one it says so and stops.
+if let i = arguments.firstIndex(of: "--ui-tour") {
+    guard i + 1 < arguments.count, !arguments[i + 1].hasPrefix("-"), let device = MTLCreateSystemDefaultDevice() else {
+        print("--ui-tour needs a folder for its pictures, e.g. --ui-tour /tmp/ui-tour")
+        exit(1)
+    }
+    let view = GameView(frame: NSRect(x: 0, y: 0, width: 1600, height: 900), device: device)
+    view.uiTour(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--creator-shots"), i + 1 < arguments.count, let device = MTLCreateSystemDefaultDevice() {
     let view = GameView(frame: NSRect(x: 0, y: 0, width: 1600, height: 900), device: device)
     view.creatorShots(directory: arguments[i + 1])

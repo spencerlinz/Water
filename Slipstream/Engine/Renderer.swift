@@ -1704,5 +1704,6 @@ final class Renderer {
             CGImageDestinationAddImage(dest, img, jpeg ? [kCGImageDestinationLossyCompressionQuality: 0.93] as CFDictionary : nil)
             CGImageDestinationFinalize(dest)
         }
+        UIAudit.report(for: path, size: ui.size)
     }
 }

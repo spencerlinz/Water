@@ -29,7 +29,7 @@ enum TakeoverShots {
         for s in game.soldiers where s !== me { s.brain = nil; s.pos = float3(5000, 0, 5000); if s.npc { s.alive = false } }
         me.brain = nil
         let dt: Float = 1 / 60
-        let W = 1600, H = 900
+        let (W, H) = UIAudit.pixels(1600, 900)
         var shot = 0
         var camera: (eye: float3, at: float3, fov: Float)?
         func render() {
@@ -42,7 +42,7 @@ enum TakeoverShots {
                 feed.stop()
                 hud.feed = nil
             }
-            renderer.ui.begin(size: float2(Float(W), Float(H)))
+            renderer.ui.begin(size: UIAudit.ui(1600, 900))
             if camera == nil { hud.draw(renderer.ui, dt: dt, cameraYaw: frame.yaw) }
             if let cb = renderer.render(frame: frame, width: W, height: H) {
                 cb.commit()

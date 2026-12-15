@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 import simd
 
 /// `--inventory-test`: the battle royale inventory (`Inventory.swift`). How much goes in a space; twelve spaces and no
@@ -267,6 +268,82 @@ enum InventoryTest {
         me.kit.bag.add(.patch, 6)
         game.inventoryAction(.dropStack(space: me.kit.bag.stacks.firstIndex { $0.item == .patch }!, item: .patch, box: b), by: me)
         check("dropped with the box open, it goes into the box", game.boxContents(b).contains { r.loot[$0].type == .patch })
+
+        // MARK: the screen, dragged with the mouse
+
+        // A stack dragged off the pack is dropped as DROP ALL drops it: the same action, so online it goes to the host in
+        // the input. Let go over the pack or the slots, or pressed and let go where it began, nothing drops.
+        if let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() {
+            let ui = UIBatch(atlas: FontAtlas(device: device, queue: queue))
+            let screen = InventoryScreen(game: game, hud: HUD(game: game))
+            var sent: [InvAction] = []
+            screen.send = { sent.append($0) }
+            func frame(_ m: float2, down: Bool = false, held: Bool) {
+                screen.update(dt: dt)
+                ui.begin(size: float2(1600, 900))
+                screen.mouse = m
+                screen.clicked = down
+                screen.mouseHeld = held
+                screen.draw(ui)
+            }
+            func centre(_ name: String) -> float2 {
+                guard let rc = screen.rects[name] else { return float2(-1, -1) }
+                return float2(rc.x + rc.z * 0.5, rc.y + rc.w * 0.5)
+            }
+            // Pressed on a space, moved to `to` in a few steps with the button held, and let go there.
+            func dragged(_ space: Int, to: float2) -> (sent: [InvAction], seen: BagItem?) {
+                sent = []
+                let from = centre("space \(space)")
+                frame(from, down: true, held: true)
+                var seen: BagItem?
+                for k in 1...6 {
+                    frame(from + (to - from) * Float(k) / 6, held: true)
+                    seen = seen ?? screen.dragging
+                }
+                frame(to, held: false)
+                return (sent, seen)
+            }
+            me.kit.bag.clear()
+            me.kit.bag.add(.heavyAmmo, 60)
+            me.kit.bag.add(.patch, 6)
+            me.kit.bag.add(.frag, 2)
+            screen.open()
+            frame(float2(-1, -1), held: false)
+            let patchAt = centre("space 1")
+            frame(patchAt, down: true, held: false)
+            let chose = screen.selected
+            frame(patchAt, down: true, held: false)
+            check("a space clicked is chosen, clicked again let go, and nothing drops", chose == 1 && screen.selected == nil && sent.isEmpty,
+                  "chosen \(String(describing: chose)), then \(String(describing: screen.selected))")
+            let onPack = dragged(1, to: centre("space 6"))
+            check("a stack dragged and let go over the pack isn't dropped", onPack.seen == .patch && onPack.sent.isEmpty && me.kit.bag.count(.patch) == 6,
+                  "dragging \(String(describing: onPack.seen)), sent \(onPack.sent)")
+            let onSlots = dragged(1, to: centre("heal 0"))
+            check("nor let go over the slots", onSlots.seen == .patch && onSlots.sent.isEmpty, "sent \(onSlots.sent)")
+            let away = float2(1400, 450)
+            let off = dragged(1, to: away)
+            check("a stack dragged off the pack is dropped whole", off.sent == [.dropStack(space: 1, item: .patch, box: nil)], "sent \(off.sent)")
+            // Online: the action goes to the host in the input, and the host drops it.
+            var cmd = UserCmd()
+            cmd.inv = off.sent.first
+            var input = InputPacket()
+            input.commands = [NetCommand(cmd, dt: dt, seq: 7)]
+            var rd = ByteReader(input.encode())
+            _ = rd.header()
+            let lootCount = r.loot.count
+            if let a = InputPacket(&rd)?.commands.first.map({ UserCmd($0) })?.inv { game.inventoryAction(a, by: me) }
+            check("dragged off online, the host drops the stack at their feet", me.kit.bag.count(.patch) == 0 && r.loot.count == lootCount + 1
+                  && r.loot.last?.type == .patch && r.loot.last?.count == 6 && r.loot.last?.box == -1, "\(me.kit.bag.count(.patch)) patch kits left")
+            screen.open(box: b)
+            frame(float2(-1, -1), held: false)
+            let frags = me.kit.bag.stacks.firstIndex { $0.item == .frag } ?? 0
+            let into = dragged(frags, to: away)
+            if let a = into.sent.first { game.inventoryAction(a, by: me) }
+            check("with a death box open, a stack dragged off the pack goes into the box", into.sent == [.dropStack(space: frags, item: .frag, box: b)]
+                  && me.kit.bag.count(.frag) == 0 && game.boxContents(b).contains { r.loot[$0].type == .frag }, "sent \(into.sent)")
+        } else {
+            check("the screen, dragged with the mouse (needs a Metal device)", false)
+        }
         let far = game.soldiers[2]
         far.pos = ground(r.loot[b].pos + float3(30, 0, 0))
         check("out of reach, nothing comes out of it", !game.inventoryAction(.take(loot: game.boxContents(b)[0]), by: far))

@@ -2388,6 +2388,7 @@ final class GameView: MTKView, MTKViewDelegate {
             buyCenter.draw(ui)
             inventoryScreen.mouse = mouseUI * ui.size
             inventoryScreen.clicked = clicked
+            inventoryScreen.mouseHeld = mouseHeld
             inventoryScreen.usingController = usingController
             inventoryScreen.pointer = pointer
             inventoryScreen.draw(ui)

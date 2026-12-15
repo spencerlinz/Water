@@ -154,6 +154,16 @@ enum InventoryShots {
         snap("screen_mouse", frames: 4) { k in
             if k == 2, let rc = screen.rects["button 0"] { screen.mouse = float2(rc.x + rc.z * 0.5, rc.y + rc.w * 0.5) }
         }
+        // With the mouse, the frags dragged off the pack and held over the floor beside it.
+        screen.open()
+        snap("screen_drag", frames: 5) { k in
+            guard k >= 1, let rc = screen.rects["space 7"] else { return }
+            let from = float2(rc.x + rc.z * 0.5, rc.y + rc.w * 0.5)
+            screen.mouse = from + float2(130, 14) * Float(k - 1)
+            screen.clicked = k == 1
+            screen.mouseHeld = true
+        }
+        screen.mouseHeld = false
         // With a controller and the death box open beside the pack, the focus on what's in it.
         pad = true
         screen.open(box: box)

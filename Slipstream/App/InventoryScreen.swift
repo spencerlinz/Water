@@ -5,7 +5,7 @@ import simd
 /// The inventory (a battle royale's, Mech Royale's and zombie mode's), over the match while it goes on: the four slots
 /// on the left (primary, secondary, explosive, healing) with the plate worn, the twelve spaces of the pack in the middle,
 /// and a death box being looked through on the right. With the mouse: click a space, then drop it, drop some or split
-/// it; click what's in a box to take it; click an explosive or a heal to put it in its slot. With a controller: the
+/// it, or drag it off the pack to drop it (`dragFrame`); click what's in a box to take it; click an explosive or a heal to put it in its slot. With a controller: the
 /// d-pad or the left stick moves, A chooses, X drops the stack, Y drops some, RB splits, B closes.
 ///
 /// Nothing here changes the pack itself: what is done is sent to the host (`InvAction`, done by `Game.inventoryAction`),
@@ -15,6 +15,8 @@ final class InventoryScreen {
     private let hud: HUD
     var mouse = float2(-1, -1)
     var clicked = false
+    /// Whether the mouse's button is down, for dragging a stack off the pack to drop it.
+    var mouseHeld = false
     var usingController = false
     var activate = false
     /// The controller's pointer, moved by the left stick (`GameView.padCursor`): what it is over has the focus, and A
@@ -43,6 +45,23 @@ final class InventoryScreen {
     private var noticeAge: Float = 9
     private var time: Float = 0
 
+    /// A space of the pack pressed with the mouse: a click if let go where it was, a drag once moved. A drag let go off
+    /// the pack (anywhere but the pack and the slots beside it) drops the whole stack, as DROP ALL does: at the player's
+    /// feet, or into the death box open.
+    private struct Drag {
+        var space: Int
+        var item: BagItem
+        var from: float2
+        var moving = false
+        /// Chosen already when pressed: a click lets it go.
+        var wasSelected: Bool
+    }
+    private var drag: Drag?
+    /// How far the mouse goes, held, before a press is a drag.
+    static let dragStart: Float = 8
+    /// What is being dragged, once it moves (for tests and pictures).
+    var dragging: BagItem? { drag?.moving == true ? drag?.item : nil }
+
     init(game: Game, hud: HUD) {
         self.game = game
         self.hud = hud
@@ -53,6 +72,7 @@ final class InventoryScreen {
         isOpen = true
         self.box = box
         selected = nil
+        drag = nil
         focus = 0
         noticeAge = 9
         time = 0
@@ -68,6 +88,7 @@ final class InventoryScreen {
         isOpen = false
         box = nil
         selected = nil
+        drag = nil
     }
 
     /// Once a frame before drawing: closes it when the player can no longer use it, and the box when it's out of reach
@@ -217,8 +238,9 @@ final class InventoryScreen {
         let keys = usingController
             ? "Left stick to point   D-pad to step   \(InputCode.padName(.a)) choose   \(InputCode.padName(.x)) drop the stack   \(InputCode.padName(.y)) drop some   "
                 + "\(InputCode.padName(.rightBumper)) split   \(InputCode.padName(.b)) close"
-            : "Click a space, then drop or split it.  Click what's in a box to take it.  \(hud.inputName(.drop)) drops the space chosen.  \(hud.inputName(.inventory)) or Esc closes."
+            : "Click a space, then drop or split it, or drag it off the backpack to drop it.  Click what's in a box to take it.  \(hud.inputName(.drop)) drops the space chosen.  \(hud.inputName(.inventory)) or Esc closes."
         ui.text(keys, W * 0.5, H - 40, size: 14, color: faint(0.5), align: .center)
+        dragFrame(ui, p, slots: float4(48, top, leftW, H - top))
     }
 
     // MARK: the four slots
@@ -402,7 +424,9 @@ final class InventoryScreen {
                         selected = k
                     }
                 } else {
-                    selected = selected == k ? nil : k
+                    // Chosen as it's pressed; let go where it was, a second click lets it go; moved, it's dragged.
+                    drag = Drag(space: k, item: st.item, from: mouse, wasSelected: selected == k)
+                    selected = k
                 }
             }
         }
@@ -520,6 +544,64 @@ final class InventoryScreen {
             return (p.kit.plate > 0 ? "Swaps for your level \(p.kit.plate) plate" : "Worn", true)
         default:
             return ("", true)
+        }
+    }
+
+    // MARK: dragging a stack off the pack
+
+    /// Once a frame, after the rest is drawn: follows a stack being dragged and draws it under the pointer. When the
+    /// button is let go, drops the stack if it's off the pack and the slots (`InvAction.dropStack`, as DROP ALL, so online
+    /// it goes to the host the same way), or, for a press let go where it began, lets a space chosen already go.
+    private func dragFrame(_ ui: UIBatch, _ p: Soldier, slots: float4) {
+        guard var d = drag else { return }
+        let stacks = p.kit.bag.stacks
+        // The stack now: in the space it was in, or wherever it is if the pack moved round meanwhile.
+        let at = d.space < stacks.count && stacks[d.space].item == d.item ? d.space : stacks.firstIndex { $0.item == d.item }
+        guard !usingController, let k = at else {
+            drag = nil
+            return
+        }
+        d.space = k
+        if !d.moving && length(mouse - d.from) >= InventoryScreen.dragStart { d.moving = true }
+        let off = d.moving && offPack(mouse, slots: slots)
+        if mouseHeld {
+            drag = d
+            if d.moving { drawDragged(ui, stacks[k], from: k, off: off) }
+            return
+        }
+        drag = nil
+        if !d.moving {
+            if d.wasSelected { selected = nil }
+        } else if off {
+            send(.dropStack(space: k, item: d.item, box: box))
+            selected = nil
+        }
+    }
+
+    /// Whether a point is off the pack: not over its spaces (or just round them), nor over the slots.
+    private func offPack(_ m: float2, slots: float4) -> Bool {
+        func inside(_ r: float4, pad: Float = 0) -> Bool {
+            m.x >= r.x - pad && m.x <= r.x + r.z + pad && m.y >= r.y - pad && m.y <= r.y + r.w + pad
+        }
+        if inside(slots) { return false }
+        guard let a = rects["space 0"], let b = rects["space \(Bag.spaces - 1)"] else { return true }
+        return !inside(float4(a.x, a.y, b.x + b.z - a.x, b.y + b.w - a.y), pad: 12)
+    }
+
+    /// The stack under the pointer, its space left faint, and what letting go there does.
+    private func drawDragged(_ ui: UIBatch, _ st: BagStack, from k: Int, off: Bool) {
+        if let r = rects["space \(k)"] { ui.rect(r.x, r.y, r.z, r.w, float4(0.015, 0.02, 0.028, 0.6)) }
+        let w: Float = 156, h: Float = 58
+        let x = Swift.min(mouse.x + 14, ui.size.x - w - 4), y = Swift.min(mouse.y + 12, ui.size.y - h - 26)
+        ui.rect(x, y, w, h, float4(0.07, 0.08, 0.1, 0.94))
+        ui.rect(x, y, 4, h, st.item.color)
+        ui.icon(st.item.icon, x + w * 0.45, y + 6, w * 0.55 - 8, h - 12, color: st.item.color)
+        ui.text(st.item.name, x + 12, y + 7, size: 11, color: faint(0.85))
+        ui.text("\(st.count)", x + 12, y + 22, size: 26)
+        if off {
+            let orange = float4(0.9, 0.6, 0.18, 1)
+            ui.frame(x - 1.5, y - 1.5, w + 3, h + 3, 1.5, orange)
+            ui.text(box == nil ? "LET GO TO DROP" : "LET GO TO PUT IN THE BOX", x, y + h + 6, size: 12, color: orange)
         }
     }
 }

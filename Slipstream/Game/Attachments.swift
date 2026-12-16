@@ -27,6 +27,10 @@ enum Attachments {
     static let lightColor = float3(46, 44, 40)
     /// The laser's colour and how far its beam is drawn.
     static let laserColor = float3(1.0, 0.08, 0.05)
+    /// How far (radians) the barrel may point off the shots' way before the laser leaves the shots for the barrel: under
+    /// `x` the dot is where the shots go (a gun at the hip, angled in a little), over `y` the beam goes straight out of the
+    /// barrel (running, reloading), and between, part of each (`Presenter.addGunLights`).
+    static let laserFollowsBarrel = float2(0.12, 0.26)
     /// How far the laser's dot and beam reach: as far as anyone sees, near enough forever.
     static let laserRange: Float = 3000
 

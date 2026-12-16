@@ -198,7 +198,9 @@ struct Bag: Equatable {
     }
 }
 
-/// What the explosive slot can hold. A launcher is carried in the slot itself; the rest are in the spaces.
+/// What the explosive slot can hold. A rocket launcher is carried in the slot itself; the rest are in the spaces. The
+/// grenade launcher is the one under the barrel of the gun in hand (`Attachments.swift`): picked, the explosive's input
+/// fires it, as the attachment input does, with the frags carried.
 enum Explosive: Int, CaseIterable {
     case frag = 0, flash, smoke, rocketLauncher, grenadeLauncher, station
 
@@ -279,6 +281,8 @@ enum InvAction: Equatable {
 extension Soldier {
     /// Whether the explosive slot has this to offer.
     func carries(_ e: Explosive) -> Bool {
+        // The grenade launcher is the underbarrel one, there while the gun in hand has one fitted (it fires the frags).
+        if e == .grenadeLauncher { return slot < 2 && mods[slot].hasLauncher(on: weapon) }
         if let l = e.launcher { return launcher == l }
         return e.item.map { kit.bag.count($0) > 0 } ?? false
     }

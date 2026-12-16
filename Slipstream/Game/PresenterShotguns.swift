@@ -222,19 +222,37 @@ extension Presenter {
         guard mods.hasLaser(on: w), let m = w.laserMount else { return }
         let place = weapon * w.mountMatrix(m)
         let emitter = place.transformPoint(WeaponDef.laserEmitter)
-        let reach = game.world.raycast(origin: eye, dir: aim, maxT: Attachments.laserRange)
-        let dot = reach.map { $0.position + $0.normal * 0.01 } ?? eye + aim * Attachments.laserRange
-        let far = length(dot - f.eye)
-        // The dot, where it lands on something (into the open sky the beam just goes on).
-        if reach != nil {
-            addFlash(to: &f.particles, at: dot, size: 0.008 + far * 0.0016, right: camRight, up: camUp, color: float4(Attachments.laserColor * 9, 0))
-            addFlash(to: &f.particles, at: dot, size: 0.03 + far * 0.004, right: camRight, up: camUp, color: float4(Attachments.laserColor * 0.8, 0))
-        }
-        // The beam, from the emitter all the way to the dot (or out into the sky). In first person the gun is drawn in a
-        // pass of its own with a narrower field of view (`Renderer`, `vmFovY`): the beam starts at the world point seen
-        // exactly where the emitter is on screen, and the gun, drawn over the world, hides it where the gun is in front.
+        // In first person the gun is drawn in a pass of its own with a narrower field of view (`Renderer`, `vmFovY`): the
+        // beam starts at the world point seen exactly where the emitter is on screen, and the gun, drawn over the world,
+        // hides it where the gun is in front. The barrel's way is taken the same way, from a point a metre down it.
         let start = firstPerson ? onScreenLikeTheGun(emitter, f) : emitter
-        addLaserBeam(to: &f.particles, from: start, to: dot, width: firstPerson ? 0.0011 : 0.003, eye: f.eye,
+        let ahead = emitter + normalize(place.transformDir(float3(1, 0, 0)))
+        let barrel = normalize((firstPerson ? onScreenLikeTheGun(ahead, f) : ahead) - start)
+        // With the gun up, the dot is where the shots go. Turned away from that (run, reloaded, drawn, put away), the
+        // beam goes straight out of the barrel instead, so it never bends from the gun to the sights: a few degrees
+        // off (a gun held at the hip) still aims at the shots, past `laserFollowsBarrel` it is all the barrel's.
+        var spot = game.world.raycast(origin: eye, dir: aim, maxT: Attachments.laserRange).map { $0.position + $0.normal * 0.01 }
+        let toShots = normalize((spot ?? eye + aim * Attachments.laserRange) - start)
+        let follow = smoothstep(Attachments.laserFollowsBarrel.x, Attachments.laserFollowsBarrel.y, acos(simd_clamp(dot(barrel, toShots), -1, 1)))
+        laserOff = (acos(simd_clamp(dot(barrel, toShots), -1, 1)), follow)
+        if follow > 0 {
+            let way = normalize(toShots + (barrel - toShots) * follow)
+            spot = game.world.raycast(origin: start, dir: way, maxT: Attachments.laserRange).map { $0.position + $0.normal * 0.01 }
+            if spot == nil {
+                addLaserBeam(to: &f.particles, from: start, to: start + way * Attachments.laserRange, width: firstPerson ? 0.0011 : 0.003, eye: f.eye,
+                             color: float4(Attachments.laserColor * (firstPerson ? 1.4 : 0.9), 0))
+                return
+            }
+        }
+        let end = spot ?? eye + aim * Attachments.laserRange
+        let far = length(end - f.eye)
+        // The dot, where it lands on something (into the open sky the beam just goes on).
+        if spot != nil {
+            addFlash(to: &f.particles, at: end, size: 0.008 + far * 0.0016, right: camRight, up: camUp, color: float4(Attachments.laserColor * 9, 0))
+            addFlash(to: &f.particles, at: end, size: 0.03 + far * 0.004, right: camRight, up: camUp, color: float4(Attachments.laserColor * 0.8, 0))
+        }
+        // The beam, from the emitter all the way to the dot (or out into the sky).
+        addLaserBeam(to: &f.particles, from: start, to: end, width: firstPerson ? 0.0011 : 0.003, eye: f.eye,
                      color: float4(Attachments.laserColor * (firstPerson ? 1.4 : 0.9), 0))
     }
 

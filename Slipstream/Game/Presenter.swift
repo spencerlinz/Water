@@ -220,6 +220,9 @@ final class Presenter {
     /// The sprint pose of the gun in first person, eased in and out, and how far it is put away (mantling, ziplines,
     /// skydiving, swimming).
     private var sprintPose: Float = 0
+    /// How far (radians) the last laser drawn had its barrel off the shots' way, and how much it followed the barrel
+    /// (`addGunLights`): for `--laser-shots`.
+    var laserOff: (angle: Float, follow: Float) = (0, 0)
     private var stowPose: Float = 0
     private var slidePose: Float = 0
     /// How far the first-person sights are up at the eye, 0 at the hip: the view's own, eased like the soldier's.

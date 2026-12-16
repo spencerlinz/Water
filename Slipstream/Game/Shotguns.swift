@@ -5,9 +5,9 @@ import simd
 ///
 /// - HOWDAH 12 (`pistolShotgun`): a double-barrelled 12-gauge pistol, carried as the sidearm. Two shells, one a barrel,
 ///   then the barrels tip down and two more go in.
-/// - R-12 PUMP (`pumpShotgun`): ten pellets at 15, 150 if every one lands. Six in the tube, loaded a shell at a time
+/// - R-12 PUMP (`pumpShotgun`): ten pellets at 45, 450 if every one lands. Six in the tube, loaded a shell at a time
 ///   (`Game.singleLoadStep`, as the .50 loads its rounds): a pull of the trigger with a shell in stops the loading.
-/// - AUTO-12 (`autoShotgun`): automatic from an 8-round box, ten pellets at 10.5, 70% of the pump's damage a shot.
+/// - AUTO-12 (`autoShotgun`): automatic from an 8-round box, ten pellets at 31.5, 70% of the pump's damage a shot.
 ///
 /// Each pull fires `WeaponDef.pellets` pellets in a cone `pelletSpread` wide round where an ordinary shot would go,
 /// each a bullet of its own (`Bullets.swift`) that the host tests and hurts with on its own. Pellets lose damage fast

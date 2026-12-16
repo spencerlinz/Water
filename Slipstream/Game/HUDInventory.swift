@@ -134,7 +134,7 @@ extension HUD {
             ui.text("NONE", x + 10, y + 30, size: 15, color: float4(1, 1, 1, 0.3))
             return
         }
-        let pic = slotIcon(ui, e.icon, color: e.color, x: x, y: y, wide: e == .rocketLauncher || e == .grenadeLauncher, alpha: inHand ? 1 : 0.85)
+        let pic = slotIcon(ui, e.icon, color: e.color, x: x, y: y, wide: e == .rocketLauncher, alpha: inHand ? 1 : 0.85)
         ui.text(fit(ui, e.name, size: 15, width: HUD.slotW - 20 - pic), x + 10, y + 25, size: 15, color: float4(1, 1, 1, inHand ? 1 : 0.85))
         let count: String
         switch e {
@@ -302,7 +302,7 @@ extension Explosive {
     var icon: String {
         switch self {
         case .rocketLauncher: return WeaponKind.rocketLauncher.icon
-        case .grenadeLauncher: return WeaponKind.grenadeLauncher.icon
+        case .grenadeLauncher: return BagItem.frag.icon
         default: return item!.icon
         }
     }

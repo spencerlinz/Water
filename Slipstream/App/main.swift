@@ -138,6 +138,10 @@ if let i = arguments.firstIndex(of: "--sight-shots"), i + 1 < arguments.count {
     SightShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--laser-shots"), i + 1 < arguments.count {
+    LaserShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--reload-shots"), i + 1 < arguments.count {
     ReloadShots.run(directory: arguments[i + 1])
     exit(0)

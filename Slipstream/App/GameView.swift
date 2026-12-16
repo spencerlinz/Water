@@ -1843,7 +1843,9 @@ final class GameView: MTKView, MTKViewDelegate {
         case .flash: slotRequest = p.grenadeInHand == 2 ? back : 3
         // A smoke in hand (`Smoke.swift`).
         case .smoke: slotRequest = p.grenadeInHand == 3 ? back : 6
-        case .rocketLauncher, .grenadeLauncher: slotRequest = p.holding == 5 ? back : 5
+        case .rocketLauncher: slotRequest = p.holding == 5 ? back : 5
+        // The underbarrel launcher fires straight from the gun in hand, as its attachment input does.
+        case .grenadeLauncher: attachmentPressed = true
         case .station:
             if !game.plantFromBuyKey() { hud.notice("FIND LEVEL OPEN GROUND TO PLANT THE MOBILE STATION") }
         }

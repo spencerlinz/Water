@@ -32,8 +32,8 @@ enum ShotgunTest {
 
         // What every pellet adds up to.
         let pumpAll = pump.damage * Float(pump.pellets), autoAll = auto.damage * Float(auto.pellets)
-        check("the pump does 150 if every pellet lands, the AUTO-12 70% of that, and the HOWDAH holds two",
-              abs(pumpAll - 150) < 0.01 && abs(autoAll / pumpAll - 0.7) < 0.01 && pistol.magazine == 2 && pistol.pellets > 1,
+        check("the pump does 450 if every pellet lands, the AUTO-12 70% of that, and the HOWDAH holds two",
+              abs(pumpAll - 450) < 0.01 && abs(autoAll / pumpAll - 0.7) < 0.01 && pistol.magazine == 2 && pistol.pellets > 1,
               String(format: "%.0f, %.1f, %d", pumpAll, autoAll, pistol.magazine))
 
         // The pattern: one pellet down the middle, the rest in rings inside the spread, no two the same.
@@ -263,6 +263,8 @@ enum ShotgunTest {
         game.simulate(p, cmd: &b, dt: dt)
         check("the attachment key fires the underbarrel launcher: one frag a pull, not faster than it loads",
               game.projectiles.count == lobs + 1 && game.projectiles.last?.kind == .grenade && p.grenades == 1)
+        check("the explosives menu offers the grenade launcher while the gun in hand has one",
+              p.carries(.grenadeLauncher) && p.explosives.contains(.grenadeLauncher))
         var hold = UserCmd(yaw: p.yaw, pitch: p.pitch)
         hold.lightSwitch = true
         game.simulate(p, cmd: &hold, dt: dt)
@@ -276,6 +278,7 @@ enum ShotgunTest {
         tap.attachment = true
         game.simulate(p, cmd: &tap, dt: dt)
         check("on a gun with no launcher a tap does it", p.mods[0].lightOn)
+        check("and not on a gun without one", !p.carries(.grenadeLauncher))
         check("the network is a version on from before the shotguns", NetProtocol.version >= 84)
 
         // A royale: shells and shotguns about, no grenade launcher.

@@ -158,8 +158,8 @@ final class BuyCenter {
                        price: Game.smokePrice, status: p.smokes >= Game.maxSmokes ? "FULL" : nil,
                        enabled: p.smokes < Game.maxSmokes && p.money >= Game.smokePrice),
                 gun(13, .pistolShotgun, "Sidearm. A double-barrelled 12-gauge pistol: two shells, a step or two away."),
-                gun(14, .pumpShotgun, "12-gauge pump: 450 if every pellet lands. Loads a shell at a time."),
-                gun(15, .autoShotgun, "Automatic 12-gauge from an 8-round box. 70% of the pump a shot, four a second."),
+                gun(14, .pumpShotgun, "12-gauge pump: 540 if every pellet lands. Loads a shell at a time."),
+                gun(15, .autoShotgun, "Automatic 12-gauge from an 8-round box. 60% of the pump a shot, four a second."),
             ]
         case .royale:
             // A mech's upgrades are bought on the mech itself, in the panel (`drawMechDetail`), not from the grid.

@@ -22,7 +22,7 @@ enum WeaponKind: Int, CaseIterable {
     case fifty
     /// The shotguns (`Shotguns.swift`): each pull fires a spread of pellets that fall off fast with range. The HOWDAH 12,
     /// a double-barrelled pistol carried as a sidearm, two shells and then a reload; the R-12 pump, loaded a shell at a
-    /// time through its tube; and the AUTO-12, fed from an 8-round box, firing as fast as the trigger holds for about 70%
+    /// time through its tube; and the AUTO-12, fed from an 8-round box, firing as fast as the trigger holds for about 60%
     /// of the pump's damage a shot.
     case pistolShotgun, pumpShotgun, autoShotgun
 
@@ -1145,16 +1145,17 @@ extension WeaponDef {
     static let shotgunSights = (pistol: float3(0.1021, 0.0786, 0), pump: float3(0.0188, 0.123, 0), auto: float3(0.0152, 0.1452, 0))
 
     /// The HOWDAH 12: a double-barrelled 12-gauge pistol, the sidearm's slot. Two shells, one a barrel, a trigger each,
-    /// then the barrels tip down to load two more. Nine pellets a barrel at 39: everything in them at a step or two is
-    /// 351, three lives without armour. Its short barrels throw the widest cone of the three.
+    /// then the barrels tip down to load two more. Nine pellets a barrel at 46.8: everything in them is 421, four lives
+    /// without armour. Its pellets fly in a tight knot, the narrowest cone of the three, so a barrel lands whole a
+    /// long way further than the others' do.
     static let pistolShotgun = WeaponDef(
         kind: .pistolShotgun, name: "HOWDAH 12", model: "pistol_shotgun",
-        damage: 39, headMultiplier: 1.5, rangeFalloff: 0.45,
+        damage: 46.8, headMultiplier: 1.5, rangeFalloff: 0.45,
         interval: 0.22, automatic: false, magazine: 2, reserve: 16,
         reloadTime: Shotguns.howdahOpen + 2 * Shotguns.howdahPerShell + Shotguns.howdahClose, drawTime: 0.5, price: 650,
         spreadBase: 0.006, spreadMove: 0.02, heatPerShot: 0.01, heatMax: 0.02, kick: 0.055,
         moveScale: 0.98, killReward: 600, armorPen: 0.5,
-        pellets: 9, pelletSpread: 0.047,
+        pellets: 9, pelletSpread: 0.012,
         modelScale: 1.0,
         modelRotation: .identity,
         gripOffset: float3(-0.1486, 0.0618, 0),
@@ -1162,12 +1163,12 @@ extension WeaponDef {
         support: float3(0.0, -0.01, -0.035),
         viewOffset: float3(0.1, -0.09, -0.34), viewYaw: 0.05, viewPitch: 0.04)
 
-    /// The R-12: a 12-gauge pump. Ten pellets of 00 buck at 45: 450 if every one lands. Racked each shot, six in the
+    /// The R-12: a 12-gauge pump. Ten pellets of 00 buck at 54: 540 if every one lands. Racked each shot, six in the
     /// tube and loaded a shell at a time (`Game.singleLoadStep`).
     static let pumpShotgun = WeaponDef(
         kind: .pumpShotgun, name: "R-12 PUMP", model: "pump_shotgun",
-        damage: 45, headMultiplier: 1.5, rangeFalloff: 0.35,
-        interval: 0.85, automatic: false, magazine: 6, reserve: 24,
+        damage: 54, headMultiplier: 1.5, rangeFalloff: 0.35,
+        interval: 1.05, automatic: false, magazine: 6, reserve: 24,
         reloadTime: Shotguns.pumpOpen + 6 * Shotguns.pumpPerShell + Shotguns.pumpClose, drawTime: 0.75, price: 1800,
         spreadBase: 0.004, spreadMove: 0.03, heatPerShot: 0.0, heatMax: 0.0, kick: 0.045,
         moveScale: 0.92, killReward: 900, armorPen: 0.5,
@@ -1180,7 +1181,7 @@ extension WeaponDef {
         viewOffset: float3(0.165, -0.12, -0.34), viewYaw: 0.075, viewPitch: 0.02)
 
     /// The AUTO-12: an automatic 12-gauge fed from an 8-round box, four shots a second. Ten pellets at 31.5: 315 if
-    /// every one lands, 70% of the pump's.
+    /// every one lands, 58% of the pump's.
     static let autoShotgun = WeaponDef(
         kind: .autoShotgun, name: "AUTO-12", model: "auto_shotgun",
         damage: 31.5, headMultiplier: 1.5, rangeFalloff: 0.38,

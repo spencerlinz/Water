@@ -32,8 +32,8 @@ enum ShotgunTest {
 
         // What every pellet adds up to.
         let pumpAll = pump.damage * Float(pump.pellets), autoAll = auto.damage * Float(auto.pellets)
-        check("the pump does 450 if every pellet lands, the AUTO-12 70% of that, and the HOWDAH holds two",
-              abs(pumpAll - 450) < 0.01 && abs(autoAll / pumpAll - 0.7) < 0.01 && pistol.magazine == 2 && pistol.pellets > 1,
+        check("the pump does 540 if every pellet lands, the AUTO-12 58% of that, and the HOWDAH holds two",
+              abs(pumpAll - 540) < 0.01 && abs(autoAll / pumpAll - 0.583) < 0.01 && pistol.magazine == 2 && pistol.pellets > 1,
               String(format: "%.0f, %.1f, %d", pumpAll, autoAll, pistol.magazine))
 
         // The pattern: one pellet down the middle, the rest in rings inside the spread, no two the same.

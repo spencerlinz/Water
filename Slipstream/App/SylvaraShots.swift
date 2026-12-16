@@ -260,6 +260,18 @@ enum SylvaraShots {
             play(0.2, cmd: onIt)
             snap("scope_surge_round")
             m.round = .standard
+            // The rounds' icons, unscoped: the mend loaded, the MK-Ultra a third back, the surge two thirds.
+            play(1 / 60, cmd: scope)
+            m.round = .mend
+            m.ultraCool = m.ultraRest * 0.66
+            m.surgeCool = m.surgeRest * 0.33
+            play(0.3, cmd: onIt)
+            snap("round_icons")
+            m.round = .standard
+            m.ultraCool = 0
+            m.surgeCool = 0
+            play(1 / 60, cmd: scope)
+            play(0.3, cmd: onIt)
             game.surge(them, by: me)
             camera = Camera(eye: them.pos - dir * 22 + across * 10 + float3(0, 6, 0), at: them.pos + float3(0, 6, 0), fov: 50)
             play(1.1, cmd: onIt)

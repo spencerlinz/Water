@@ -657,6 +657,10 @@ extension HUD {
         let armored = m.has(.armor) || m.spec.shop.isEmpty
         let named = m.spec.name + (armored ? "" : "  -  HALF ARMOR") + (m.tide ? "  -  ON THE TIDE" : "")
         ui.text(named, x + 14, y + 8, size: 16, color: m.tide ? HUD.tideBlue : float4(1, 1, 1, 0.7))
+        // SYLVARA's special round, when one is in, beside her name (`roundStatus`).
+        if m.isSylvara, let loaded = roundStatus(m) {
+            ui.text(loaded, x + 24 + ui.measure(named, size: 16), y + 10, size: 13, color: m.round == .standard ? float4(0.8, 0.45, 1, 1) : m.round.color)
+        }
         let armour = "\(Int(Swift.min(m.health, m.maxHealth).rounded(.up)))"
         ui.text(armour, x + 586, y + 4, size: 22, color: hull, align: .right)
         // A mend shield over it (`SylvaraRounds.swift`): its own number, in mint, before the armour's.
@@ -706,7 +710,7 @@ extension HUD {
                 let left = inputName(usingController() ? .grenade : .swap)
                 let right = inputName(usingController() ? .ping : .use)
                 let jump = inputName(.jump)
-                let hover = m.hover ? "HOVERING  -  \(jump) CLIMB" : "\(jump) TWICE HOVER    \(jump) HOLD TO CLIMB"
+                let hover = "\(m.hover ? "HOVERING    " : "")\(jump) HOLD TO CLIMB    \(jump) TWICE STOP FLYING"
                 ui.text("\(left) / \(right) ROLL    \(hover)    \(inputName(.crouch)) DIVE",
                         W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
             } else {

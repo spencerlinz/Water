@@ -93,6 +93,13 @@ extension Game {
     func sylvaraLoad(_ s: Soldier, _ m: Mech, cmd: UserCmd, ready: Bool) {
         let press = cmd.grenade && !m.loadHeld
         m.loadHeld = cmd.grenade
+        // The weapon's input (on the ground: up there it rolls her) takes a loaded round back out, still ready, and the
+        // standard round goes back in. Not through a charge.
+        if cmd.selectSlot != nil, ready, m.round != .standard, !m.aloft, m.chargeT <= 0, m.ultraT <= 0, m.trance <= 0 {
+            m.round = .standard
+            onSound?(.reload(own: s === player))
+            return
+        }
         guard press, ready, m.chargeT <= 0, m.ultraT <= 0, m.trance <= 0, !(m.aloft && cmd.roll != 0) else { return }
         let order = Mech.Round.allCases
         var k = order.firstIndex(of: m.round) ?? 0
@@ -361,19 +368,26 @@ extension HUD {
         ui.rect(x + w * f - 1, y, 1, h, HUD.shieldMint * float4(1, 1, 1, 0.8 * a))
     }
 
-    /// SYLVARA's rounds, in its panel's third slot: the load key and the round in the chamber, and under it the three
-    /// special rounds in turn (MK-Ultra, mend, surge), each filling as its wait runs down, the loaded one outlined.
+    /// What's loaded, for the mech panel's top line: the round in, and how to take it out; nil with the standard round.
+    func roundStatus(_ m: Mech) -> String? {
+        if m.ultraT > 0 { return "MK-ULTRA..." }
+        guard m.round != .standard else { return nil }
+        if m.round == .ultra && m.aloft { return "MK-ULTRA LOADED  -  LAND TO FIRE" }
+        return "\(m.round.name) LOADED  -  \(inputName(.swap)) UNLOAD"
+    }
+
+    /// The special rounds' slot: the grenade's key, then an icon for each round, dim while it recharges and filling with
+    /// its colour from the bottom as it does; full and bright when it is ready; ringed in white when it is loaded. One
+    /// not bought yet is a faint outline.
     func drawRoundSlot(_ ui: UIBatch, _ m: Mech, x sx: Float, y: Float, w: Float) {
-        let r = m.round
-        var name = r == .standard ? "LOAD ROUND" : "\(r.name) LOADED"
-        if m.ultraT > 0 { name = "MK-ULTRA..." } else if r == .ultra && m.aloft { name = "MK-ULTRA - LAND" }
-        let label = "\(inputName(.grenade))  \(name)"
-        let ls = Swift.min(13, 13 * (w + 4) / Swift.max(ui.measure(label, size: 13), 1))
-        ui.text(label, sx, y + 50 + (13 - ls) * 0.5, size: ls, color: r == .standard ? float4(1, 1, 1, 0.8) : r.color)
-        let gap: Float = 4
-        let pw = (w - gap * 2) / 3
+        let key = inputName(.grenade)
+        let side: Float = 30, gap: Float = 6
+        let keyW = Swift.max(0, w - 3 * side - 2 * gap - 4)
+        let ks = Swift.min(13, 13 * keyW / Swift.max(ui.measure(key, size: 13), 1))
+        ui.text(key, sx, y + 46 + (side - ks) * 0.5, size: ks, color: float4(1, 1, 1, 0.8))
+        let ix0 = sx + w - 3 * side - 2 * gap
         for (k, kind) in [Mech.Round.ultra, .mend, .surge].enumerated() {
-            let px = sx + Float(k) * (pw + gap)
+            let ix = ix0 + Float(k) * (side + gap), iy = y + 46
             let owned = m.mark(.ultra) >= (kind == .ultra ? 1 : kind == .mend ? 2 : 3)
             let fill: Float
             switch kind {
@@ -381,10 +395,68 @@ extension HUD {
             case .mend: fill = 1 - m.mendCool / m.mendRest
             default: fill = 1 - m.surgeCool / m.surgeRest
             }
-            if r == kind { ui.rect(px - 1, y + 67, pw + 2, 8, float4(1, 1, 1, 0.9)) }
-            ui.rect(px, y + 68, pw, 6, float4(0, 0, 0, 0.6))
-            ui.rect(px, y + 68, pw, 6, float4(1, 1, 1, owned ? 0.15 : 0.05))
-            if owned { ui.rect(px, y + 68, pw * saturate(fill), 6, kind.color * float4(1, 1, 1, fill >= 1 ? 1 : 0.45)) }
+            drawRoundIcon(ui, kind, ix, iy, side, fill: owned ? saturate(fill) : 0, owned: owned, loaded: m.round == kind)
+        }
+    }
+
+    /// One round's icon in a square: the picture `round_<kind>` (`Assets/icons`), or, till there is one, the shape drawn.
+    func drawRoundIcon(_ ui: UIBatch, _ kind: Mech.Round, _ x: Float, _ y: Float, _ side: Float, fill: Float, owned: Bool, loaded: Bool) {
+        let c = kind.color
+        let ready = owned && fill >= 1
+        if loaded { ui.frame(x - 3, y - 3, side + 6, side + 6, 2, float4(1, 1, 1, 0.95)) }
+        ui.rect(x, y, side, side, float4(0, 0, 0, 0.55))
+        if !owned {
+            ui.frame(x, y, side, side, 1, float4(1, 1, 1, 0.12))
+            drawRoundShape(ui, kind, x, y, side, float4(1, 1, 1, 0.12))
+            return
+        }
+        let name = "round_\(kind == .ultra ? "ultra" : kind == .mend ? "mend" : "surge")"
+        if let ic = Icons.shared?.icon(name) {
+            var iw = side, ih = side / ic.aspect
+            if ih > side { ih = side; iw = side * ic.aspect }
+            let ox = x + (side - iw) * 0.5, oy = y + (side - ih) * 0.5
+            let lit = ic.tinted ? c : float4(1, 1, 1, 1)
+            if ready {
+                ui.icon(ic.texture, ox, oy, iw, ih, tint: lit)
+            } else {
+                // All of it dim, then the part recharged (from the bottom) in full.
+                ui.icon(ic.texture, ox, oy, iw, ih, tint: ic.tinted ? float4(c.x, c.y, c.z, 0.22) : float4(0.3, 0.3, 0.3, 0.55))
+                let top = oy + ih * (1 - fill), v0 = 1 - fill
+                ui.image(ic.texture, triangles: [
+                    (float2(ox, top), float2(0, v0)), (float2(ox + iw, top), float2(1, v0)), (float2(ox + iw, oy + ih), float2(1, 1)),
+                    (float2(ox, top), float2(0, v0)), (float2(ox + iw, oy + ih), float2(1, 1)), (float2(ox, oy + ih), float2(0, 1)),
+                ], tint: lit * float4(1, 1, 1, 0.85), displayColours: true)
+            }
+        } else {
+            // The colour rises behind the shape as it recharges.
+            ui.rect(x, y + side * (1 - fill), side, side * fill, c * float4(1, 1, 1, ready ? 0.3 : 0.22))
+            drawRoundShape(ui, kind, x, y, side, ready ? c : float4(1, 1, 1, 0.35))
+        }
+        ui.frame(x, y, side, side, 1, ready ? c * float4(1, 1, 1, 0.9) : float4(1, 1, 1, 0.15))
+    }
+
+    /// The stand-in shapes: an eye with a spiral iris (MK-Ultra), a cross (mend), a lightning bolt (surge).
+    private func drawRoundShape(_ ui: UIBatch, _ kind: Mech.Round, _ x: Float, _ y: Float, _ s: Float, _ col: float4) {
+        let cx = x + s * 0.5, cy = y + s * 0.5
+        switch kind {
+        case .ultra:
+            let n = 14
+            for i in 0..<n {
+                let a0 = Float(i) / Float(n) * .pi, a1 = Float(i + 1) / Float(n) * .pi
+                func lid(_ a: Float, _ up: Float) -> float2 { float2(cx - cos(a) * s * 0.38, cy - up * sin(a) * s * 0.22) }
+                ui.line(lid(a0, 1), lid(a1, 1), 2, col)
+                ui.line(lid(a0, -1), lid(a1, -1), 2, col)
+            }
+            ui.disc(float2(cx, cy), s * 0.12, col)
+            ui.disc(float2(cx, cy), s * 0.05, float4(0, 0, 0, 0.8))
+        case .mend:
+            ui.rect(cx - s * 0.09, cy - s * 0.3, s * 0.18, s * 0.6, col)
+            ui.rect(cx - s * 0.3, cy - s * 0.09, s * 0.6, s * 0.18, col)
+        default:
+            let pts: [float2] = [float2(0.58, 0.12), float2(0.32, 0.52), float2(0.52, 0.52), float2(0.4, 0.88), float2(0.7, 0.42), float2(0.5, 0.42), float2(0.62, 0.12)]
+            for i in 0..<(pts.count - 1) {
+                ui.line(float2(x, y) + pts[i] * s, float2(x, y) + pts[i + 1] * s, 2.5, col)
+            }
         }
     }
 

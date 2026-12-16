@@ -164,11 +164,11 @@ extension MechTest {
         step(0.1, cmd: use)
         step(0.1, cmd: climb)
         check("it can't be climbed out of in the air", me.mechID == m.id, "")
-        // Let go: it stops climbing, then glides slowly down.
+        // Let go: it stops climbing and holds its height, as in a creative mode.
         step(1)
         let glideFrom = m.pos.y
         step(1)
-        check("let go, it glides slowly down", m.aloft && glideFrom - m.pos.y > 1.5 && glideFrom - m.pos.y < 4, String(format: "%.1f m down in a second", glideFrom - m.pos.y))
+        check("let go, it holds its height", m.aloft && abs(glideFrom - m.pos.y) < 0.3, String(format: "%.1f m down in a second", glideFrom - m.pos.y))
         // Held up till the fuel is gone: then it falls.
         var cut = false
         while game.time - liftedAt < 12 && !cut {
@@ -279,32 +279,37 @@ extension MechTest {
         step(Mech.rollTime)
         moved = dot(m.pos - from, sideways)
         check("then to the left", moved < -24 && moved > -34, String(format: "%.1f m", moved))
-        // Jump twice, quickly: it hovers, holding its height and hardly drifting, for a steady shot.
+        // Let go of everything up there: it hovers, holding its height and hardly drifting, for a steady shot.
         m.fuel = 1
         var tap = UserCmd(yaw: m.yaw, pitch: 0)
         tap.jump = true
-        step(0.05, cmd: tap)
-        step(0.1)
-        step(0.05, cmd: tap)
+        step(0.4, cmd: tap)
         step(1)
+        let hoverY = m.pos.y
+        step(1)
+        check("with nothing held up there it hovers: it holds its height", m.aloft && m.hover && m.thrust && abs(m.pos.y - hoverY) < 0.5,
+              String(format: "%.2f m off its height", m.pos.y - hoverY))
         var drift = UserCmd(yaw: m.yaw, pitch: 0)
         drift.forward = 1
-        let hoverY = m.pos.y
         step(1.5, cmd: drift)
-        check("Jump twice quickly hovers: it holds its height and hardly drifts", m.aloft && m.hover && m.thrust && abs(m.pos.y - hoverY) < 0.5
-              && m.speed <= Mech.hoverDrift + 0.2, String(format: "%.2f m off its height, %.1f m/s", m.pos.y - hoverY, m.speed))
-        step(dt, cmd: drift)
+        check("and flying forward it keeps its height too, at full speed", m.aloft && !m.hover && abs(m.pos.y - hoverY) < 0.5 && m.speed > Mech.hoverDrift + 1,
+              String(format: "%.2f m off its height, %.1f m/s", m.pos.y - hoverY, m.speed))
         step(0.6, cmd: tap)
-        check("Jump again and it flies on, climbing", m.aloft && !m.hover && m.vel.y > 3, String(format: "%.1f m/s up", m.vel.y))
+        check("Jump held climbs", m.aloft && m.vel.y > 3, String(format: "%.1f m/s up", m.vel.y))
+        // Jump twice quickly, as in a creative mode: flying off, and it falls.
         step(0.2)
         step(0.05, cmd: tap)
         step(0.1)
         step(0.05, cmd: tap)
-        let rehovered = m.hover
+        let off = !m.aloft
+        step(1)
+        check("Jump twice quickly stops it flying: it falls", off && !m.aloft && m.vel.y < -3, String(format: "%@, %.1f m/s", off ? "off" : "still flying", m.vel.y))
+        step(0.05, cmd: tap)
+        check("and Jump lifts it again", m.aloft, "")
         var down = UserCmd(yaw: m.yaw, pitch: 0)
         down.crouch = true
-        step(dt, cmd: down)
-        check("and Crouch takes it out of a hover too", rehovered && !m.hover, "")
+        step(0.8, cmd: down)
+        check("Crouch takes it down, out of any hover", m.aloft && !m.hover && m.vel.y < -3, String(format: "%.1f m/s", m.vel.y))
         step(3, cmd: down)
         m.fuel = 1
         _ = ground0
@@ -482,6 +487,13 @@ extension MechTest {
         }
         load()
         check("the load key puts the mend round in (the MK-Ultra waiting)", m.round == .mend, m.round.name)
+        // The weapon's key (Q) takes it back out, still ready; the load key puts it back.
+        var unload = aimAt(chest)
+        unload.selectSlot = 1
+        game.update(dt: dt, playerCmd: unload)
+        game.update(dt: dt, playerCmd: aimAt(chest))
+        check("the weapon's key takes a loaded round back out, still ready", m.round == .standard && m.mendCool <= 0, m.round.name)
+        load()
         let low = theirs.maxHealth - 2000
         _ = shot(at: chest, from: low)
         check("a mend round heals the mech it strikes by 10,000, even an enemy's, past its armour into a shield",

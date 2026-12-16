@@ -348,6 +348,8 @@ extension BotBrain {
             mind.flyPause = 6
         }
         if sylvara && mind.flyT > 0 && m.fuel > 0.05 { cmd.jump = true }
+        // Done climbing: down again (she holds her height with nothing pressed), but not through a charge.
+        if sylvara && m.aloft && mind.flyT <= 0 && m.chargeT <= 0 && m.ultraT <= 0 { cmd.crouch = true }
         if seeker && foe == nil && seekerWantsGrasp(g, m) { cmd.grenade = true }
         if cleric {
             clericSpearBack(m, foe: foe, cmd: &cmd, mind: &mind, dt: dt)

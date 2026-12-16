@@ -29,7 +29,6 @@ extension Mech {
     static let flightRefill: Float = 8
     static let takeoffFuel: Float = 0.25
     static let climbSpeed: Float = 11
-    static let glideSink: Float = 2.5
     static let diveSpeed: Float = 14
     static let climbAccel: Float = 18
     static let flySpeed: Float = 22
@@ -217,9 +216,9 @@ extension Mech.Spec {
 extension Game {
     // MARK: flight
 
-    /// Its pilot's input in the air: Jump lifts it off (with fuel enough) and, held, climbs; let go, it glides down,
-    /// faster on Crouch; it flies where they steer. Jump twice quickly hovers (once more, or Crouch, and it flies on);
-    /// swap and Use roll it to the left and the right. Sets its velocity, all three ways. On the host, and on a client
+    /// Its pilot's input in the air: Jump lifts it off (with fuel enough) and, held, climbs; Crouch dives; with neither
+    /// it holds its height (and, going nowhere, hovers); it flies where they steer. Jump twice quickly and it stops
+    /// flying, as in a creative mode; swap and Use roll it to the left and the right. Sets its velocity, all three ways. On the host, and on a client
     /// for its own pilot (`mechPredict`), where what is played on again is not heard again.
     func sylvaraFlight(_ s: Soldier, _ m: Mech, cmd: UserCmd, wish: float2, running: Bool, ready: Bool, dt: Float) {
         let sp = m.spec
@@ -237,11 +236,17 @@ extension Game {
             }
             m.jumpTapT = 0
         } else if m.aloft && tap {
-            // A second press soon after the first hovers; a press while hovering flies on.
-            m.hover = !m.hover && m.jumpTapT < Mech.doubleTap
-            m.jumpTapT = 0
+            if m.jumpTapT < Mech.doubleTap {
+                // Jump twice quickly, as in a creative mode: flying off. The thrusters cut and she falls; Jump lifts her
+                // again, with the fuel for it.
+                m.aloft = false
+                m.rollT = 0
+                if !replayingPrediction { onSound?(.vent(m.pos + float3(0, sp.hipHeight + sp.waist, 0))) }
+                m.jumpTapT = 9
+            } else {
+                m.jumpTapT = 0
+            }
         }
-        if cmd.crouch { m.hover = false }
         if m.aloft {
             m.fuel -= dt / m.flightTime
             if m.fuel <= 0 {
@@ -251,7 +256,8 @@ extension Game {
                 if !replayingPrediction { onSound?(.vent(m.pos + float3(0, sp.hipHeight + sp.waist, 0))) }
             }
         }
-        if !m.aloft { m.hover = false }
+        // Up there with neither Jump nor Crouch held and going nowhere, she hovers: held where she is, for a steady shot.
+        m.hover = m.aloft && !cmd.jump && !cmd.crouch && length_squared(wish) < 0.01
         m.thrust = m.aloft && (cmd.jump || m.hover)
         // A barrel roll, in the air, with the fuel for it.
         m.rollWait = Swift.max(0, m.rollWait - dt)
@@ -286,8 +292,8 @@ extension Game {
         m.vel.x = v.x
         m.vel.z = v.y
         guard m.aloft else { return }
-        // Up and down: hovering, held where it is.
-        var want: Float = m.hover ? 0 : cmd.jump ? Mech.climbSpeed : cmd.crouch ? -Mech.diveSpeed : -Mech.glideSink
+        // Up and down: Jump climbs, Crouch dives, and with neither she holds her height.
+        var want: Float = cmd.jump ? Mech.climbSpeed : cmd.crouch ? -Mech.diveSpeed : 0
         if height > Mech.ceiling { want = Swift.min(want, 0) }
         let dv = want - m.vel.y
         m.vel.y += simd_clamp(dv, -Mech.climbAccel * dt, Mech.climbAccel * dt)

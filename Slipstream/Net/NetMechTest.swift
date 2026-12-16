@@ -253,13 +253,8 @@ enum NetMechTest {
             play(0.6)
             check("as far as the host takes it, and where the host has it", side > 22 && length(mine.pos - mech.pos) < 0.5,
                   String(format: "%.1f m across, %.2f m from the host's", side, length(mine.pos - mech.pos)))
-            var tap = UserCmd(yaw: mine.yaw, pitch: 0)
-            tap.jump = true
-            play(dt, tap)
-            play(dt * 4, UserCmd(yaw: mine.yaw, pitch: 0))
-            play(dt, tap)
             play(1, UserCmd(yaw: mine.yaw, pitch: 0))
-            check("a double tap of Jump hovers it, here and on the host", mine.hover && mech.hover, "\(mine.hover) \(mech.hover)")
+            check("with nothing held it hovers, here and on the host", mine.hover && mech.hover, "\(mine.hover) \(mech.hover)")
             var dive = UserCmd(yaw: mine.yaw, pitch: 0)
             dive.crouch = true
             _ = wait(12) {

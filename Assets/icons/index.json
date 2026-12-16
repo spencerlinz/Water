@@ -124,6 +124,21 @@
   "h": 384,
   "tint": false
  },
+ "round_mend": {
+  "w": 192,
+  "h": 174,
+  "tint": false
+ },
+ "round_surge": {
+  "w": 192,
+  "h": 175,
+  "tint": false
+ },
+ "round_ultra": {
+  "w": 192,
+  "h": 175,
+  "tint": false
+ },
  "shield_cell": {
   "w": 384,
   "h": 118,

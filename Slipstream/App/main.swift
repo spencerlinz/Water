@@ -123,6 +123,14 @@ if let i = arguments.firstIndex(of: "--street-light-shots") {
 if arguments.contains("--comms-test") {
     exit(CommsTest.run() ? 0 : 1)
 }
+// The always-on server (`DedicatedServer`): no window, hosts until stopped. Started by the login agent
+// (`Tools/water-server`), which looks for this flag in the game before running it, so an older game is never opened by it.
+if arguments.contains("--dedicated-server") {
+    DedicatedServer.run()
+}
+if arguments.contains("--server-test") {
+    exit(DedicatedServerTest.run() ? 0 : 1)
+}
 if arguments.contains("--diagnostics-test") {
     exit(DiagnosticsTest.run() ? 0 : 1)
 }

@@ -100,9 +100,9 @@ final class NetHost {
         self.hostCharacter = hostCharacter
     }
 
-    func start(port: UInt16 = NetConfig.defaultPort, advertise: Bool) {
+    func start(port: UInt16 = NetConfig.defaultPort, advertise: Bool, exclusive: Bool = false) {
         updates.prepare()
-        server.start(port: port, advertise: advertise ? hostName : nil)
+        server.start(port: port, advertise: advertise ? hostName : nil, exclusive: exclusive)
     }
 
     /// Everyone in the lobby, host first.

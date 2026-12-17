@@ -5081,7 +5081,20 @@ final class GameView: MTKView, MTKViewDelegate {
             self.mappedPort = ext.port
             self.internetAddressNote = ""
         }
-        portMapper.start(port: h.server.boundPort)
+        mapWhenOpen(h, tries: 50)
+    }
+
+    /// The port is known only once it is open, a moment after the host starts. Asked before then, the router would be
+    /// asked for port 0, which only tells the address and lets nobody in.
+    private func mapWhenOpen(_ h: NetHost, tries: Int) {
+        guard netHost === h else { return }
+        let port = h.server.boundPort
+        if port != 0 {
+            portMapper.start(port: port)
+            return
+        }
+        guard tries > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.mapWhenOpen(h, tries: tries - 1) }
     }
 
     /// Opens what is being played to friends: the lobby becomes this Mac's game, or a match already going on carries on

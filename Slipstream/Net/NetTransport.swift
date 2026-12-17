@@ -65,9 +65,12 @@ final class NetServer {
     private(set) var failure: String?
 
     /// With `advertise` nil the server stays off Bonjour (and so needs no Local Network permission on loopback).
-    func start(port requested: UInt16 = NetConfig.defaultPort, advertise name: String?) {
+    /// `exclusive` keeps the port to this one alone (the always-on server, `DedicatedServer`): a game hosted on this Mac
+    /// as well finds it taken and goes on any other port. Without it, a port already taken that way is given up for
+    /// any other, and `boundPort` says which.
+    func start(port requested: UInt16 = NetConfig.defaultPort, advertise name: String?, exclusive: Bool = false) {
         let params = NWParameters.udp
-        params.allowLocalEndpointReuse = true
+        params.allowLocalEndpointReuse = !exclusive
         let l: NWListener
         if let p = NWEndpoint.Port(rawValue: requested), let made = try? NWListener(using: params, on: p) {
             l = made
@@ -89,6 +92,12 @@ final class NetServer {
                 self.lock.unlock()
             case .failed(let e):
                 print("net: listener failed \(e)")
+                if !exclusive, requested != 0, case .posix(let code) = e, code == .EADDRINUSE {
+                    // Someone has the port to themselves (the always-on server): any other will do.
+                    l?.cancel()
+                    self.start(port: 0, advertise: name)
+                    return
+                }
                 self.lock.lock()
                 self.failure = "\(e)"
                 self.lock.unlock()
@@ -112,6 +121,13 @@ final class NetServer {
         lock.lock()
         defer { lock.unlock() }
         return port
+    }
+
+    /// Why the port couldn't be opened, if it couldn't.
+    var openFailure: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return failure
     }
 
     private func accept(_ c: NWConnection) {

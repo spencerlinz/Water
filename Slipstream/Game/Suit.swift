@@ -490,7 +490,7 @@ extension Game {
         effects.addTracer(from: o, to: end)
         onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(WeaponKind.smg.rawValue), muzzle: o, end: end))
         if let m = struck {
-            damageMech(m, w.royale.damage * Mech.smallArms, by: s, at: end, from: end - dir * 2, zoned: true)
+            damageMech(m, w.royale.damage * Mech.smallArms, by: s, at: end, from: end - dir * 2, zoned: true, parry: true)
             onSound?(.impact(end, metal: true))
         } else if let v = victim {
             applyDamage(v, from: s, weapon: w, zone: zone, distance: best, dir: dir)

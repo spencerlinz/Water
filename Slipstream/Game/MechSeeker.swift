@@ -831,7 +831,7 @@ extension Game {
         }
         // Mechs in front shoved back.
         for o in mechs where o !== m && o.landed && !o.wrecked && o.squad != m.squad && inMelee(m, o.pos, wide: o.spec.radius, reach: Mech.shoveReach + 2, arc: 0.7) {
-            damageMech(o, Mech.shoveVsMech * power, by: s, at: o.pos + float3(0, o.spec.hipHeight, 0), from: m.pos + float3(0, m.spec.hipHeight, 0))
+            damageMech(o, Mech.shoveVsMech * power, by: s, at: o.pos + float3(0, o.spec.hipHeight, 0), from: m.pos + float3(0, m.spec.hipHeight, 0), parry: true)
             let away = Game.unit(float3(o.pos.x - m.pos.x, 0, o.pos.z - m.pos.z) + fwd * 0.5, or: fwd)
             o.vel += away * 16
             // And shoved back where it stands, empty or not, if there is room.

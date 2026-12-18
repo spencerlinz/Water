@@ -466,9 +466,9 @@ extension Game {
             hurtByMech(v, &dmg, by: owner, weapon: Mech.sniperName, headshot: false)
         }
         if let weak, weak.squad != owner.squad {
-            damageMech(weak, Mech.sniperVsMech * k * Mech.sniperWeak, by: owner, at: p, weakSpot: true)
+            damageMech(weak, Mech.sniperVsMech * k * Mech.sniperWeak, by: owner, at: p, weakSpot: true, parry: true)
         }
-        blastMechs(at: p, by: owner, radius: Mech.sniperBlast, damage: Mech.sniperVsMech * k, sparing: weak?.id)
+        blastMechs(at: p, by: owner, radius: Mech.sniperBlast, damage: Mech.sniperVsMech * k, sparing: weak?.id, parry: true)
     }
 
     /// Those on foot a blast at `p` takes: its owner's enemies with a part of them in reach and in sight of it, seen from

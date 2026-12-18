@@ -1947,7 +1947,7 @@ final class GameView: MTKView, MTKViewDelegate {
         cmd.scopeToggle = scopePressed
         // Right click held in the suit: the katana on guard (it does nothing else while the katana is out). Held piloting the
         // cleric: its shield up (`MechCleric.swift`).
-        cmd.katanaGuard = (game.player.kit.suit || game.mech(piloting: game.player)?.isCleric == true) && isHeld(.scope)
+        cmd.katanaGuard = (game.player.kit.suit || game.mech(piloting: game.player).map { $0.isCleric || $0.isRaijin } == true) && isHeld(.scope)
         scopePressed = false
         noteHeld()
         cmd.selectSlot = slotRequest

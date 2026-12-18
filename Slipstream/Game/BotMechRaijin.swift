@@ -20,7 +20,7 @@ extension BotBrain {
         }
         // Behind it, near: spin and stab.
         if !busy && st.moveT <= 0 && st.stabCool <= 0 && raijinBehind(g, m) {
-            cmd.scopeToggle = true
+            cmd.melee = true
             return
         }
         // In front and in reach: the combo, pressed again and again to chain it (it lets go between presses).
@@ -32,7 +32,7 @@ extension BotBrain {
         if !busy && st.moveT <= 0 && flatD > 30 && flatD < 55 && st.slideCool <= 0 && off < 0.4 {
             cmd.sprint = true
             cmd.forward = 1
-            cmd.crouch = !st.crouchHeld
+            cmd.crouch = st.slideT > 0 || (!st.crouchHeld && m.speed > Mech.raijinSlideMin)
         }
     }
 

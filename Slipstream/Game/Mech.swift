@@ -1529,7 +1529,7 @@ extension Game {
             // Sparks off the side of it that was struck, thrown back at whoever struck it.
             let skin = o.pos + float3(0, o.spec.hipHeight + o.spec.waist + 0.3 * Mech.size, 0) - float3(to.x / l, 0, to.y / l) * (o.spec.radius * 0.75)
             meleeSparks(at: skin, dir: float3(-to.x / l, 0.5, -to.y / l), size: 1)
-            damageMech(o, mechDamage, by: s, at: o.pos + float3(0, o.spec.hipHeight, 0), from: m.pos + float3(0, m.spec.hipHeight, 0))
+            damageMech(o, mechDamage, by: s, at: o.pos + float3(0, o.spec.hipHeight, 0), from: m.pos + float3(0, m.spec.hipHeight, 0), parry: true)
             struck = true
         }
         return struck
@@ -1883,7 +1883,7 @@ extension Game {
         effects.addTracer(from: o, to: end)
         onNetEvent?(.shot(soldier: UInt8(clamping: s.id), weapon: UInt8(shotKind.rawValue), muzzle: o, end: end))
         if let other = struck {
-            damageMech(other, mechDamage * k, by: s, at: end, from: end - dir * 2, zoned: true)
+            damageMech(other, mechDamage * k, by: s, at: end, from: end - dir * 2, zoned: true, parry: true)
         } else if let v = victim {
             var dmg = soldierDamage * k * (zone == 0 ? head : zone == 2 ? 0.8 : 1)
             hurtByMech(v, &dmg, by: s, weapon: weapon, headshot: zone == 0, lethal: best <= lethalWithin)
@@ -2049,16 +2049,17 @@ extension Game {
             var dmg = soldierDamage * pow(1 - d / R, 1.2) * (v === owner ? 0.5 : 1)
             hurtByMech(v, &dmg, by: owner, weapon: weapon, headshot: false)
         }
-        blastMechs(at: p, by: owner, radius: R, damage: mechDamage)
+        blastMechs(at: p, by: owner, radius: R, damage: mechDamage, parry: r.kind == .plasma)
     }
 
     // MARK: damage
 
     /// Mechs of other squads caught in a blast: hurt by how close it was to their body.
-    func blastMechs(at p: float3, by owner: Soldier, radius: Float, damage: Float, sparing: Int? = nil) {
+    /// `parry`: a plasma bolt's or SYLVARA's shot's, which a RAIJIN on guard turns half of.
+    func blastMechs(at p: float3, by owner: Soldier, radius: Float, damage: Float, sparing: Int? = nil, parry: Bool = false) {
         for m in mechs where m.landed && m.squad != owner.squad && m.id != sparing {
             let d = blastDistance(m, p)
-            if d < radius { damageMech(m, damage * (1 - 0.6 * d / radius), by: owner, at: p) }
+            if d < radius { damageMech(m, damage * (1 - 0.6 * d / radius), by: owner, at: p, parry: parry) }
         }
     }
 
@@ -2092,9 +2093,10 @@ extension Game {
     /// strikes it or comes at it from in front of it, and a cleric's bubble what comes into it from enemies outside, while
     /// it holds (`MechCleric.swift`); `field` is the bubble's own harm, which neither stops.
     /// `zoned`: a hit at one point (a bullet, a blade, a spear), which hurts by where on it it struck (`hitZone`); a
-    /// blast or a crush does not.
+    /// blast or a crush does not. `parry`: a blow a sword can turn (a bullet, a blade or a blow, a plasma bolt,
+    /// SYLVARA's shot), which a RAIJIN on guard takes half of (`raijinParry`).
     func damageMech(_ m: Mech, _ amount: Float, by s: Soldier?, at p: float3, from: float3? = nil, field: Bool = false, zoned: Bool = false,
-                    weakSpot: Bool = false) {
+                    weakSpot: Bool = false, parry: Bool = false) {
         guard m.health > 0 else { return }
         // A pilot in god mode (`Cheats.swift`): their mech can't be hurt either.
         if let pilot = m.pilot.flatMap(soldier), pilot.god { return }
@@ -2110,6 +2112,7 @@ extension Game {
             // GABRIEL's shield: up or down, what strikes it does a tenth (`Mech.shieldBlock`), wherever it is.
             let shield = m.isCleric ? m.shieldPasses(pose(of: m), at: p, from: from) : 1
             amount *= shield
+            if m.isRaijin { amount = raijinParry(m, amount, parry: parry) }
             if zoned && shield >= 1 {
                 zone = hitZone(m, at: p, from: from)
                 amount *= zone.scale

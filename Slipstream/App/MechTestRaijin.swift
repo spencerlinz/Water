@@ -231,10 +231,14 @@ extension MechTest {
             stand(m, at: open)
             face(yaw0)
             step(0.5, cmd: cmd())
-            // Someone off to its left and ahead, out of its cuts' reach: the leap goes for them.
+            // Someone off to its left and ahead, out of its cuts' reach: the leap goes for them. A mech in front for
+            // the first four to strike (a combo goes on only while it strikes someone), well clear of where it lands.
             revive(rival)
             put(rival, m.pos + fwd * 22 - right * 12)
             let target = rival.pos
+            let block = enemyMech(102, .seeker, at: m.pos + fwd * 11, yaw: yaw0 + .pi)
+            block.health = 1e7
+            defer { game.mechs.removeAll { $0 === block } }
             var steps: [Int] = []
             var top: Float = 0
             for _ in 0..<Int(5 / dt) {
@@ -244,6 +248,13 @@ extension MechTest {
                 game.update(dt: dt, playerCmd: c)
                 rival.pos = target
                 rival.vel = .zero
+                // Kept in front of it while it cuts; gone once the fourth has struck, before the leap picks its mark.
+                if m.raijin.step < 3 || (m.raijin.step == 3 && !m.raijin.landed) {
+                    block.pos = float3(m.pos.x, block.pos.y, m.pos.z) + fwd * 11
+                    block.vel = .zero
+                } else {
+                    game.mechs.removeAll { $0 === block }
+                }
                 top = Swift.max(top, m.pos.y - game.mechGround(m.pos))
                 if m.raijin.moveT > 0 && steps.last != m.raijin.step { steps.append(m.raijin.step) }
                 if steps.count >= 5 && m.raijin.moveT <= 0 { break }
@@ -281,7 +292,7 @@ extension MechTest {
             step(2.02, cmd: UserCmd(yaw: a.yaw, pitch: a.pitch))
             let took = 20000 - o.health
             check("charged, the grenade key fires the beam", firing, "")
-            check("2,000 every half a second to a mech in it", took >= 4 * Mech.beamDamage && took <= 5 * Mech.beamDamage + 1
+            check("400 every tenth of a second (2,000 a half second) to a mech in it", took >= 19 * Mech.beamDamage && took <= 21 * Mech.beamDamage + 1
                   && took.truncatingRemainder(dividingBy: Mech.beamDamage) < 1, String(format: "%.0f in 2 s", took))
             check("and nothing it does charges it again", m.raijin.charge < 1, String(format: "%.2f", m.raijin.charge))
             step(m.beamTime - 2, cmd: UserCmd(yaw: a.yaw, pitch: a.pitch))
@@ -345,7 +356,7 @@ extension MechTest {
             let o = enemyMech(103, .seeker, at: m.pos - fwd * 9, yaw: yaw0)
             o.health = 20000
             m.health = 2000
-            press({ $0.scopeToggle = true }, then: Mech.stabStrike + 0.05)
+            press({ $0.melee = true }, then: Mech.stabStrike + 0.05)
             let stuck = m.raijin.pinned == o.id + 1000 && m.raijin.pinT > 0
             check("the sights key spins it round and stabs the mech behind it, stuck on the blade", stuck, "pinned \(m.raijin.pinned)")
             let at = o.pos
@@ -364,7 +375,7 @@ extension MechTest {
             revive(rival)
             put(rival, m.pos - fwd * 8)
             m.health = 2000
-            press({ $0.scopeToggle = true }, then: Mech.stabStrike + 0.05)
+            press({ $0.melee = true }, then: Mech.stabStrike + 0.05)
             let pinned = rival.pinnedBy == m.id
             var walk = UserCmd(yaw: rival.yaw, pitch: 0)
             walk.forward = 1
@@ -388,13 +399,77 @@ extension MechTest {
                 g.guardUp = true
                 g.guardK = 1
                 game.royale?.phase = .live
-                game.update(dt: dt, playerCmd: cmd { if i == 0 { $0.scopeToggle = true } })
+                game.update(dt: dt, playerCmd: cmd { if i == 0 { $0.melee = true } })
             }
             check("GABRIEL's shield turns the stab aside: nothing stuck, nothing drained", m.raijin.pinned < 0 && g.health == had2,
                   "pinned \(m.raijin.pinned), \(Int(had2 - g.health)) off it; shield whole \(g.shieldWhole), guard \(g.guardK), "
                   + "passes \(g.shieldPasses(game.pose(of: g), at: g.pos + float3(0, g.spec.hipHeight, 0), from: m.pos + float3(0, m.spec.hipHeight, 0)))")
             game.mechs.removeAll { $0 === g }
             step(Mech.stabTime, cmd: cmd())
+        }
+
+        // MARK: a combo that meets no one, and the guard
+
+        do {
+            stand(m, at: open)
+            face(yaw0)
+            step(Mech.comboRest + 0.2, cmd: cmd())
+            var steps: [Int] = []
+            for _ in 0..<Int(2 / dt) {
+                let press = m.raijin.moveT <= 0 || m.raijin.moveT > 0.1
+                var c = cmd()
+                c.fire = press && !m.raijin.fireHeld && steps.count < 3
+                game.royale?.phase = .live
+                game.update(dt: dt, playerCmd: c)
+                if m.raijin.moveT > 0 && (steps.last != m.raijin.step || m.raijin.moveT < dt * 1.5) { steps.append(m.raijin.step) }
+            }
+            check("a cut that strikes no one is never followed: only ever the first move", !steps.isEmpty && steps.allSatisfy { $0 == 0 },
+                  "\(steps)")
+
+            step(0.4, cmd: cmd { $0.katanaGuard = true })
+            let up = m.raijin.guardK
+            m.health = 8000
+            game.damageMech(m, 1000, by: rival, at: m.pos + float3(0, m.spec.hipHeight, 0), zoned: false, parry: true)
+            let parried = 8000 - m.health
+            m.health = 8000
+            game.damageMech(m, 1000, by: rival, at: m.pos + float3(0, m.spec.hipHeight, 0))
+            let blast = 8000 - m.health
+            check("the sights key held puts it on guard: half of a bullet or a blade turned, none of a blast", up >= 1
+                  && abs(parried - 500) < 1 && abs(blast - 1000) < 1, String(format: "guard %.2f, %.0f and %.0f of 1000", up, parried, blast))
+            step(0.4, cmd: cmd())
+            m.health = 8000
+            game.damageMech(m, 1000, by: rival, at: m.pos + float3(0, m.spec.hipHeight, 0), parry: true)
+            check("and off guard, all of it", abs(8000 - m.health - 1000) < 1, String(format: "%.0f", 8000 - m.health))
+            m.health = m.maxHealth
+        }
+
+        // MARK: a cut through a building
+
+        // (The nearest building still whole, of a few storeys: not one the beam has been through.)
+        let downNow = game.world.damage.current.down
+        if let city = game.map.city?.structure, !game.buildingsStand,
+           let b = city.buildings.indices.filter({ i in
+               let bd = city.buildings[i]
+               return !bd.piece && bd.parts.count >= 12 && bd.bounds.max.y - bd.bounds.min.y > 9 && !bd.parts.contains { downNow.contains($0) }
+                   && length(bd.bounds.center - open) < 600
+           }).min(by: { length(city.buildings[$0].bounds.center - open) < length(city.buildings[$1].bounds.center - open) }) {
+            let box = city.buildings[b].bounds
+            let c = box.center
+            var away = float3(open.x - c.x, 0, open.z - c.z)
+            away = length(away) > 0.1 ? normalize(away) : float3(1, 0, 0)
+            let half = Swift.max(box.max.x - box.min.x, box.max.z - box.min.z) * 0.5
+            let spot = float3(c.x, 0, c.z) + away * (half + m.spec.radius + 4)
+            stand(m, at: float3(spot.x, game.mechGround(spot), spot.z))
+            face(atan2(away.x, away.z))
+            let before = game.world.damage.current.down.count
+            m.raijin.step = 0
+            game.raijinStrike(me, m)
+            step(3, cmd: cmd())
+            let after = game.world.damage.current.down.count
+            let whole = city.buildings[b].parts.count
+            check("one cut breaks the building in front of it: its ground storey cut through, and what stood on it after", after >= before + whole / 3,
+                  "\(after - before) of its \(whole) parts down")
+            stand(m, at: open)
         }
 
         // MARK: the slide and the jump
@@ -416,6 +491,37 @@ extension MechTest {
             }
             check("Sprint and Crouch slide it, faster than it runs", m.raijin.slideT > 0 || fastest > m.spec.runSpeed + 4,
                   String(format: "%.0f m/s against %.0f", fastest, m.spec.runSpeed))
+            step(1.5, cmd: cmd())
+            // As on foot, with sprint on toggle (Crouch turns it off): the speed is what starts it, pushed on, and it
+            // runs on while Crouch is held, slowing, and stops when it's let go.
+            stand(m, at: open)
+            face(yaw0)
+            step(0.3, cmd: cmd())
+            step(1.2, cmd: cmd { $0.forward = 1; $0.sprint = true })
+            let held = cmd { $0.forward = 1; $0.crouch = true }
+            var pushed: Float = 0, sliding: Float = 0
+            for _ in 0..<Int(0.9 / dt) {
+                game.royale?.phase = .live
+                game.update(dt: dt, playerCmd: held)
+                pushed = Swift.max(pushed, m.speed)
+                if m.raijin.slideT > 0 { sliding += dt }
+            }
+            let late = m.speed
+            check("the slide works as on foot: Crouch at speed (sprint off), pushed on, and on while it's held, slowing",
+                  pushed >= Mech.raijinSlideBoost - 0.5 && sliding > 0.8 && late < pushed - 3,
+                  String(format: "%.0f m/s, %.2f s on, %.0f m/s by then", pushed, sliding, late))
+            step(dt * 2, cmd: cmd { $0.forward = 1 })
+            check("and Crouch let go ends it", m.raijin.slideT <= 0, "")
+            stand(m, at: open)
+            step(0.3, cmd: cmd())
+            step(1.2, cmd: cmd { $0.forward = 1; $0.sprint = true })
+            step(0.25, cmd: held)
+            let into = m.speed
+            game.royale?.phase = .live
+            game.update(dt: dt, playerCmd: cmd { $0.crouch = true; $0.jump = true })
+            step(0.3, cmd: cmd())
+            check("a jump out of a slide keeps its speed", m.pos.y > game.mechGround(m.pos) + 1 && m.speed > into * 0.85,
+                  String(format: "%.0f m/s into it, %.0f in the air", into, m.speed))
             step(1.5, cmd: cmd())
             stand(m, at: open)
             step(0.3, cmd: cmd())

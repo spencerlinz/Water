@@ -32,17 +32,18 @@ extension HUD {
         let combo = st.moveT > 0 ? "COMBO  \(st.step + 1)/\(moves)" : "COMBO x\(moves)"
         slot(0, icon: "raijin_combo", .combo, inputName(.fire), combo, st.moveT > 0 ? Float(st.step + 1) / Float(moves) : 1 - st.comboCool / Mech.comboRest)
         let stab = st.pinT > 0 ? "DRAINING" : st.stabCool > 0 ? String(format: "STAB  %.0f", st.stabCool.rounded(.up)) : "SPIN STAB"
-        slot(1, icon: "raijin_stab", nil, inputName(.scope), stab, st.pinT > 0 ? 1 - st.pinT / Mech.drainTime : 1 - st.stabCool / Mech.stabRest, hot: st.pinT > 0)
+        slot(1, icon: "raijin_stab", nil, inputName(.melee), stab, st.pinT > 0 ? 1 - st.pinT / Mech.drainTime : 1 - st.stabCool / Mech.stabRest, hot: st.pinT > 0)
         let core = st.laserT > 0 ? String(format: "BEAM  %.0f", (m.beamTime - st.laserT).rounded(.up))
             : st.charge >= 1 ? "CORE READY" : "CORE  \(Int(st.charge * 100))%"
         slot(2, icon: "raijin_core", .cannon, inputName(.grenade), core, st.charge, hot: st.charge >= 1 || st.laserT > 0)
         let slide = st.slideT > 0 ? "SLIDING" : "SLIDE"
-        slot(3, icon: "raijin_blade", .sword, "\(inputName(.sprint))+\(inputName(.crouch))", slide,
-             st.slideCool > 0 ? 1 - st.slideCool / (Mech.raijinSlideCool + Mech.raijinSlideTime) : 1)
+        let guardOrSlide = st.guardK > 0 ? "ON GUARD" : slide
+        slot(3, icon: "raijin_blade", .sword, st.guardK > 0 ? inputName(.scope) : inputName(.crouch), guardOrSlide,
+             st.guardK > 0 ? st.guardK : st.slideCool > 0 ? 1 - st.slideCool / Mech.raijinSlideCool : 1, hot: st.guardK >= 1)
         if st.charge >= 1 && st.laserT <= 0 {
             ui.text("CORE CHARGED - \(inputName(.grenade)) TO FIRE THE BEAM", W * 0.5, y - 44, size: 15, color: float4(0.6, 0.9, 1, 0.95), align: .center)
         }
-        ui.text("\(inputName(.fire)) AGAIN TO CHAIN    \(inputName(.jump)) JUMP    DAMAGE TO MECHS CHARGES THE CORE\(climbOut)",
+        ui.text("\(inputName(.fire)) AGAIN TO CHAIN    \(inputName(.jump)) JUMP    \(inputName(.scope)) GUARD    DAMAGE TO MECHS CHARGES THE CORE\(climbOut)",
                 W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
     }
 }

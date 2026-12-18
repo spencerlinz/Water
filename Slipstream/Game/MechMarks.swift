@@ -175,7 +175,7 @@ extension Mech {
             ]
         case .raijin:
             return [
-                track(.cannon, "RAIJIN CORE", (0, "Damage to mechs charges the ring in its chest; charged, a beam for 8 s: 2,000 every half second, through buildings."),
+                track(.cannon, "RAIJIN CORE", (0, "Damage to mechs charges the ring in its chest; charged, a beam for 8 s: 400 every tenth of a second, through buildings."),
                       (6000, "The beam lasts 10 s."),
                       (9000, "The beam lasts 12 s."),
                       tide: "The beam lasts 14 s."),

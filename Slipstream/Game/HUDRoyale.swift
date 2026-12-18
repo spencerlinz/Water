@@ -1427,11 +1427,13 @@ struct MechBar {
     var checked: Float
 }
 
-// Enemy mechs' armour: a bar over each other squad's mech in sight, its kind over it ("EMPTY" with no one in it), red
+// Enemy mechs' armour: a bar over each other squad's mech in sight and fairly near (`mechBarRange`), its kind over it ("EMPTY" with no one in it), red
 // on dark, marked every thousand, with what it has just lost draining away in white. Smaller and fainter with
 // distance, never through walls, and none over the mech being looked out of.
 extension HUD {
-    static let mechBarRange: Float = 520
+    /// Bars only on mechs this near; they fade out over the last `mechBarFade` of it.
+    static let mechBarRange: Float = 150
+    static let mechBarFade: Float = 40
 
     /// The mechs that get a bar for this viewer: every other squad's that has landed, piloted or standing empty.
     func mechBarSubjects(for viewer: Soldier) -> [Mech] {
@@ -1475,8 +1477,8 @@ extension HUD {
     }
 
     private func drawMechBar(_ ui: UIBatch, _ m: Mech, at: float2, dist: Float, shown: Float) {
-        let k: Float = 1 - 0.45 * saturate((dist - 25) / 300)
-        let a: Float = dist < 200 ? 1 : Swift.max(0.55, 1 - (dist - 200) / 600)
+        let k: Float = 1 - 0.3 * saturate((dist - 25) / 125)
+        let a: Float = 1 - saturate((dist - HUD.mechBarRange + HUD.mechBarFade) / HUD.mechBarFade)
         let full = Swift.max(m.maxHealth, 1)
         let w: Float = 132 * k
         let h: Float = Swift.max(4, 8 * k)

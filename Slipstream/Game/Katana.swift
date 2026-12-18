@@ -329,7 +329,7 @@ extension Game {
                 katanaDamage(t, from: s, at: at, spin: strike == .spin)
             } else if let m = mech, !hitMechs.contains(m.id) {
                 hitMechs.insert(m.id)
-                damageMech(m, strike == .spin ? Katana.spinVsMech : Katana.vsMech, by: s, at: at, from: s.pos, zoned: true)
+                damageMech(m, strike == .spin ? Katana.spinVsMech : Katana.vsMech, by: s, at: at, from: s.pos, zoned: true, parry: true)
                 knifeEffect(at: at, dir: -dir, kind: .metal)
             } else if who == nil, mech == nil, wallT < Katana.reach, struckWall == nil {
                 struckWall = (at, -dir)

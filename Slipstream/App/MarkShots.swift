@@ -131,6 +131,29 @@ enum MarkShots {
             func tile(_ label: String) { tiles.append(shoot(m, turn: 0.6, width: 420, height: 500, close: 1.05, label: label)) }
             step(0.8, UserCmd(yaw: 0, pitch: 0))
             tile("standing")
+            // On its feet: a walk, a run, a slide out of the run (Crouch held), a tile every 0.12 s; then on guard.
+            func moving(_ label: String, _ seconds: Float, _ set: (inout UserCmd) -> Void) {
+                var c = UserCmd(yaw: 0, pitch: 0)
+                set(&c)
+                var t: Float = 0, n = 0
+                while t < seconds {
+                    frameStep(c)
+                    t += dt
+                    if Int(t / 0.12) > n { n += 1; if t > seconds - 0.5 { tile(n == Int(seconds / 0.12) - 3 ? label : "") } }
+                }
+            }
+            moving("walk", 1.5) { $0.forward = 1 }
+            moving("run", 1.5) { $0.forward = 1; $0.sprint = true }
+            moving("slide", 0.6) { $0.forward = 1; $0.crouch = true }
+            step(1.2, UserCmd(yaw: 0, pitch: 0))
+            moving("guard", 0.6) { $0.katanaGuard = true }
+            step(0.4, UserCmd(yaw: 0, pitch: 0))
+            // Something to cut, in front: a combo goes on only while it strikes someone.
+            let foe = Mech(id: 900, owner: -1, squad: me.squad + 7, at: m.pos + float3(0, 0, -14), yaw: .pi, kind: .standard)
+            foe.dropT = 0
+            foe.pos.y = game.mechGround(foe.pos)
+            foe.health = 1e7
+            game.mechs.append(foe)
             // The combo: Fire again each time a move is cutting; a tile every 0.15 s.
             var t: Float = 0, n = 0
             while t < 4.2 {
@@ -144,10 +167,11 @@ enum MarkShots {
                 }
                 if n > 5 && m.raijin.moveT <= 0 && m.raijin.step == 0 && t > 3 { break }
             }
+            game.mechs.removeAll { $0 === foe }
             step(0.6, UserCmd(yaw: 0, pitch: 0))
             // The stab, behind it.
             var stab = UserCmd(yaw: 0, pitch: 0)
-            stab.scopeToggle = true
+            stab.melee = true
             frameStep(stab)
             for i in 0..<5 { step(0.1, UserCmd(yaw: 0, pitch: 0)); tile(i == 0 ? "stab" : "") }
             step(Mech.stabRest + 0.5, UserCmd(yaw: 0, pitch: 0))

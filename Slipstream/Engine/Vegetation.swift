@@ -126,6 +126,9 @@ final class Vegetation {
     static let impFrom: Float = 135, impBand: Float = 20
     /// In the wide shadow cascade impostors take over much sooner: a tree's shade far off needs no leaves.
     static let shadowImpFrom: Float = 50
+    /// The graphics slider's (`GraphicsQuality.treeDetail`): all three distances above times this.
+    var treeDetail: Float = 1
+    private var shadowImpNear: Float = Vegetation.shadowImpFrom
 
     init?(device: MTLDevice, queue: MTLCommandQueue, library: MTLLibrary, textures: TextureLibrary, city: CityModel,
           propNames: [String], propBounds: [AABB]) {
@@ -637,7 +640,9 @@ final class Vegetation {
         let f = length(float3(viewProj.columns.0.y, viewProj.columns.1.y, viewProj.columns.2.y))
         let zoom = simd_clamp(1.0 / (f * tan(Float(74.0 * .pi / 180) * 0.5)), 0.15, 1.0)
         frame.eyeTime = float4(eye, time)
-        frame.imp = float4(Vegetation.impFrom, Vegetation.impFrom + Vegetation.impBand, Float(Vegetation.frames), zoom)
+        let lod1From = Vegetation.lod1From * treeDetail, impFrom = Vegetation.impFrom * treeDetail
+        shadowImpNear = Vegetation.shadowImpFrom * treeDetail
+        frame.imp = float4(impFrom, impFrom + Vegetation.impBand, Float(Vegetation.frames), zoom)
         func visible(_ c: float3, _ r: Float) -> Bool {
             for p in planes {
                 let l = length(float3(p.x, p.y, p.z))
@@ -657,7 +662,7 @@ final class Vegetation {
         let reach0 = cascadeReach.first ?? 60
         let reach1 = cascadeReach.count > 1 ? cascadeReach[1] : 400
         // Trees.
-        let maxRange = (Vegetation.impFrom + Vegetation.impBand) * 1.7 / zoom
+        let maxRange = (impFrom + Vegetation.impBand) * 1.7 / zoom
         let cps = city.chunksPerSide
         let cx0 = Swift.max(0, Int(((eye.x - maxRange + city.half) / CityModel.chunkSize).rounded(.down)))
         let cx1 = Swift.min(cps - 1, Int(((eye.x + maxRange + city.half) / CityModel.chunkSize).rounded(.down)))
@@ -675,8 +680,8 @@ final class Vegetation {
                         let sf = sizeFactor(m, t.scale)
                         let d = length(t.position - eye) * zoom / sf
                         let isBush = m.impostorLayer < 0
-                        let f01 = smoothstep(Vegetation.lod1From, Vegetation.lod1From + Vegetation.lod1Band, d)
-                        let far = isBush ? smoothstep(150, 170, d) : smoothstep(Vegetation.impFrom, Vegetation.impFrom + Vegetation.impBand, d)
+                        let f01 = smoothstep(lod1From, lod1From + Vegetation.lod1Band, d)
+                        let far = isBush ? smoothstep(150, 170, d) : smoothstep(impFrom, impFrom + Vegetation.impBand, d)
                         if far >= 1 { continue }
                         let h = m.lod0.height * t.scale
                         let r = Swift.max(h * 0.6, m.lod0.viewRadius * t.scale)
@@ -693,7 +698,7 @@ final class Vegetation {
                         }
                         // Shadows from the light mesh: its leaves throw nearly the same shade as the full one's. In the
                         // wide cascade, only close by: past that the impostors throw it.
-                        let sFar = isBush ? far : smoothstep(Vegetation.shadowImpFrom, Vegetation.shadowImpFrom + 10, d)
+                        let sFar = isBush ? far : smoothstep(shadowImpNear, shadowImpNear + 10, d)
                         if dist < reach0 + r { shadow0[mi * 2 + 1].append(inst(t.position, t.yaw, t.scale, isBush ? far : 0, 2, 1, phase)) }
                         if dist < reach1 + r && sFar < 1 { shadow1[mi * 2 + 1].append(inst(t.position, t.yaw, t.scale, sFar, 2, 1, phase)) }
                     }
@@ -810,8 +815,8 @@ final class Vegetation {
         let row2 = float3(lightVP.columns.0.z, lightVP.columns.1.z, lightVP.columns.2.z)
         var vf = frame
         vf.lightDir = float4(-normalize(row2), 1)
-        vf.imp.x = Vegetation.shadowImpFrom
-        vf.imp.y = Vegetation.shadowImpFrom + 10
+        vf.imp.x = shadowImpNear
+        vf.imp.y = shadowImpNear + 10
         enc.setRenderPipelineState(pVegShadow)
         enc.setVertexBytes(&vp, length: MemoryLayout<float4x4>.stride, index: 1)
         enc.setVertexBytes(&vf, length: MemoryLayout<VegFrameGPU>.stride, index: 5)

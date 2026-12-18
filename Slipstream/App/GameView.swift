@@ -55,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 view.runSelfTest(directory: dir)
             }
         } else {
+            view.useSavedGraphics()
             NSApp.activate(ignoringOtherApps: true)
             // The game fills the screen unless the player has chosen to have it in a window.
             if fullScreenTest { view.startFightForMeasuring() }
@@ -484,6 +485,9 @@ final class GameView: MTKView, MTKViewDelegate {
     init(frame: NSRect, device: MTLDevice) {
         guard let r = Renderer(device: device) else { fatalError("Renderer failed to initialize") }
         renderer = r
+        // Offscreen tests and benchmarks draw at the top step unless told otherwise; the game itself at the player's
+        // (`useSavedGraphics`).
+        r.quality = .preset(GraphicsQuality.forced ?? GraphicsQuality.top)
         settings = MatchSettings.load()
         let map = GameMap(id: settings.map)
         // Geometry first: it registers the prop colliders that the nav grid must know about.
@@ -1157,6 +1161,23 @@ final class GameView: MTKView, MTKViewDelegate {
         if !selfTesting { UserDefaults.standard.set(presenter.fieldOfView, forKey: GameView.fieldOfViewKey) }
     }
 
+    /// The graphics slider's step, 0 (FASTER) to `GraphicsQuality.top` (BETTER QUALITY, the game as it always looked).
+    private var graphicsStep: Int { renderer.quality.step }
+
+    /// The game in its window: the step the player chose, or this Mac's own until they do (`GraphicsQuality.saved`).
+    func useSavedGraphics() {
+        guard let d = device else { return }
+        renderer.quality = .preset(GraphicsQuality.forced ?? GraphicsQuality.saved(device: d))
+    }
+
+    /// Takes effect on the next frame; kept unless a self test set it.
+    private func setGraphicsStep(_ step: Int) {
+        let s = Swift.min(Swift.max(step, 0), GraphicsQuality.top)
+        guard s != graphicsStep else { return }
+        renderer.quality = .preset(s)
+        if !selfTesting { GraphicsQuality.save(s) }
+    }
+
     private func setSensitivity(_ value: Float) {
         let r = GameView.sensitivityRange
         sensitivity = Swift.min(Swift.max(value, r.lowerBound), r.upperBound)
@@ -1216,6 +1237,7 @@ final class GameView: MTKView, MTKViewDelegate {
         mouseHeld = false
         draggingSlider = false
         draggingAdsSlider = false
+        draggingGraphics = false
     }
 
     override func rightMouseDown(with e: NSEvent) {
@@ -3590,6 +3612,8 @@ final class GameView: MTKView, MTKViewDelegate {
         if button(ui, "NARROWER", x: midX, y: my, w: halfMid, h: 32, size: 16) { setFieldOfView(fov - 2) }
         if button(ui, "WIDER", x: midX + halfMid + 8, y: my, w: halfMid, h: 32, size: 16) { setFieldOfView(fov + 2) }
         my += 48
+        graphicsSlider(ui, x: midX, y: my, w: midW)
+        my += 70
         // Hold, toggle or auto, in turn.
         let sprintMode = controls.autoSprint ? "AUTO" : controls.toggleSprint ? "TOGGLE" : "HOLD"
         if button(ui, "SPRINT: \(sprintMode)", x: midX, y: my, w: midW, h: 32, size: 15) {
@@ -3707,6 +3731,41 @@ final class GameView: MTKView, MTKViewDelegate {
             ty += row
         }
         if button(ui, "BACK", x: W * 0.5 - 150, y: H - 44, w: 300, h: 36, size: 19) { handleEscape() }
+    }
+
+    /// Dragging along the graphics slider.
+    private var draggingGraphics = false
+
+    /// GRAPHICS: five steps from FASTER to BETTER QUALITY, lit up to the one chosen. Clicked or dragged along with the
+    /// mouse; with a controller, moved along and a step picked. It changes the picture from the next frame.
+    private func graphicsSlider(_ ui: UIBatch, x: Float, y: Float, w: Float) {
+        let n = GraphicsQuality.steps
+        let gap: Float = 6, h: Float = 24, trackY = y + 21
+        let bw = (w - gap * Float(n - 1)) / Float(n)
+        let m = mouseUI * ui.size
+        let faint = float4(1, 1, 1, 0.5)
+        ui.text("GRAPHICS", x, y, size: 15, color: float4(1, 1, 1, 0.7))
+        let overTrack = m.x >= x - 4 && m.x <= x + w + 4 && m.y >= trackY - 8 && m.y <= trackY + h + 8
+        if clicked && overTrack && !usingController { draggingGraphics = true }
+        if draggingGraphics && mouseHeld {
+            setGraphicsStep(Int(((m.x - x + gap * 0.5) / (bw + gap)).rounded(.down)))
+        }
+        for i in 0..<n {
+            let bx = x + Float(i) * (bw + gap)
+            if selfTesting { buttonRects["GRAPHICS \(i + 1)"] = float4(bx, trackY, bw, h) }
+            let focused = usingController && menuItems.count == focus
+            menuItems.append(float4(bx, trackY, bw, h))
+            let hover = !usingController && m.x >= bx && m.x <= bx + bw && m.y >= trackY && m.y <= trackY + h
+            if (hover && clicked) || (focused && padActivate) { setGraphicsStep(i) }
+            let on = i <= graphicsStep
+            ui.rect(bx, trackY, bw, h, on ? MenuPalette.water : hover ? MenuPalette.slateHover : MenuPalette.slate)
+            if i == graphicsStep { ui.rect(bx, trackY, bw, 2, MenuPalette.waterEdge) }
+            if hover && on { ui.rect(bx, trackY, bw, h, float4(1, 1, 1, 0.1)) }
+            if hover && !on { ui.rect(bx, trackY, 3, h, MenuPalette.waterEdge) }
+            if focused { ui.frame(bx - 2, trackY - 2, bw + 4, h + 4, 2.5, MenuPalette.waterEdge) }
+        }
+        ui.text("FASTER", x, trackY + h + 5, size: 12, color: faint)
+        ui.text("BETTER QUALITY", x + w, trackY + h + 5, size: 12, color: faint, align: .right)
     }
 
     /// The mouse's turn when aimed, on the same scale as the look sensitivity's.
@@ -7631,6 +7690,49 @@ extension GameView {
         settingsDevice = .keyboardMouse
         shot("settings_keyboard")
         check("aim is on toggle unless chosen, and the setting is there to choose", !controls.holdAim && buttonRects["AIM: TOGGLE"] != nil)
+        // The graphics slider: a test draws at the top step; a step clicked is drawn from the next frame, and not saved.
+        let savedGraphics = defaults.object(forKey: GraphicsQuality.key) as? Int
+        check("the graphics slider is there, five steps, at the test's step",
+              (1...GraphicsQuality.steps).allSatisfy { buttonRects["GRAPHICS \($0)"] != nil } && graphicsStep == (GraphicsQuality.forced ?? GraphicsQuality.top))
+        func clickStep(_ n: Int) {
+            guard let r = buttonRects["GRAPHICS \(n)"] else { return }
+            mouseUI = float2(r.x + r.z * 0.5, r.y + r.w * 0.5) / renderer.ui.size
+            clicked = true
+            frame(1)
+        }
+        clickStep(1)
+        check("FASTER's end takes the lowest step at once", renderer.quality == .preset(0), "step \(graphicsStep)")
+        shot("settings_graphics_faster")
+        clickStep(3)
+        check("a step between", renderer.quality == .preset(2), "step \(graphicsStep)")
+        clickStep(GraphicsQuality.steps)
+        check("BETTER QUALITY's end the top step", renderer.quality == .best, "step \(graphicsStep)")
+        let best = GraphicsQuality.best
+        check("the top step is the game as it always looked", best.renderScale == 1 && best.shadowSize == 4096 && best.shadowDistance == 1
+              && best.ambientOcclusion && best.treeDetail == 1)
+        check("each step down draws no more than the one above",
+              (1..<GraphicsQuality.steps).allSatisfy { i in
+                  let lo = GraphicsQuality.preset(i - 1), hi = GraphicsQuality.preset(i)
+                  return lo.renderScale < hi.renderScale && lo.shadowSize <= hi.shadowSize && lo.shadowDistance <= hi.shadowDistance
+                      && lo.treeDetail <= hi.treeDetail && (!lo.ambientOcclusion || hi.ambientOcclusion)
+              })
+        check("the M1, M1 Pro and M1 Max start lower; every other Mac at the top",
+              GraphicsQuality.defaultStep(gpuName: "Apple M1") == 1 && GraphicsQuality.defaultStep(gpuName: "Apple M1 Pro") == 2
+              && GraphicsQuality.defaultStep(gpuName: "Apple M1 Max") == 3 && GraphicsQuality.defaultStep(gpuName: "Apple M1 Ultra") == GraphicsQuality.top
+              && GraphicsQuality.defaultStep(gpuName: "Apple M2") == GraphicsQuality.top && GraphicsQuality.defaultStep(gpuName: "Apple M3 Ultra") == GraphicsQuality.top)
+        // In a scratch store of settings, never the player's own: the Mac's step until they choose, then theirs for good.
+        let scratchName = "com.spencerlinz.Slipstream.graphics-test-\(getpid())"
+        if let scratch = UserDefaults(suiteName: scratchName) {
+            let device = renderer.device
+            let mine = GraphicsQuality.defaultStep(gpuName: device.name)
+            let before = GraphicsQuality.saved(device: device, defaults: scratch)
+            GraphicsQuality.save(mine == 0 ? 1 : 0, defaults: scratch)
+            let after = GraphicsQuality.saved(device: device, defaults: scratch)
+            scratch.removePersistentDomain(forName: scratchName)
+            check("until the player chooses, this Mac's own step; once they have, theirs", before == mine && after == (mine == 0 ? 1 : 0),
+                  "\(device.name): \(before), then \(after)")
+        }
+        check("the test's clicks didn't save a graphics step", defaults.object(forKey: GraphicsQuality.key) as? Int == savedGraphics)
         // A PlayStation controller: its buttons by their own names, the face buttons drawn as their symbols.
         controller.simulatedStyle = .dualSense
         frame(1)

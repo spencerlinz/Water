@@ -8,7 +8,7 @@ import simd
 extension PhasmState {
     func encode(_ w: inout ByteWriter) {
         var bits: UInt8 = 0
-        for (i, b) in [insect, attached, crouchHeld, aiming].enumerated() where b { bits |= 1 << UInt8(i) }
+        for (i, b) in [insect, attached, crouchHeld, aiming, pistol].enumerated() where b { bits |= 1 << UInt8(i) }
         w.u8(bits)
         w.vec(normal); w.vec(heading); w.vec(blinkFrom); w.vec(blinkTo); w.vec(shove)
         for f in [regrip, slideT, slideCool, stillT, cloak, cloakWait, reloadT, fireCool, clusterT, throwT, throwCool,
@@ -19,7 +19,7 @@ extension PhasmState {
     init(_ r: inout ByteReader) {
         self.init()
         let bits = r.u8()
-        insect = bits & 1 != 0; attached = bits & 2 != 0; crouchHeld = bits & 4 != 0; aiming = bits & 8 != 0
+        insect = bits & 1 != 0; attached = bits & 2 != 0; crouchHeld = bits & 4 != 0; aiming = bits & 8 != 0; pistol = bits & 16 != 0
         normal = r.vec(); heading = r.vec(); blinkFrom = r.vec(); blinkTo = r.vec(); shove = r.vec()
         regrip = r.f32(); slideT = r.f32(); slideCool = r.f32(); stillT = r.f32(); cloak = r.f32(); cloakWait = r.f32()
         reloadT = r.f32(); fireCool = r.f32(); clusterT = r.f32(); throwT = r.f32(); throwCool = r.f32()
@@ -49,6 +49,9 @@ extension Game {
         if mine && n.ammo > was.ammo && was.reloadT > 0 { onSound?(.dryFire) }
         if mine && n.reloadT > 0 && was.reloadT <= 0 { onSound?(.reload(own: true)) }
         st.clusters = n.clusters
+        // The pistol or the shotgun: the host's word, for everyone (its own pilot hears it change).
+        if mine && n.pistol != was.pistol { onSound?(.pickup) }
+        st.pistol = n.pistol
         // Counted down here between the host's words (`phasmClientStep`), taken when they differ by much.
         func near(_ a: inout Float, _ b: Float) { if b == 0 || abs(a - b) > 0.1 { a = b } }
         near(&st.reloadT, n.reloadT)

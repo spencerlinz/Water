@@ -18,10 +18,14 @@ import simd
 //  - Jump blinks: into a rift and out of another 25 m along the aim, 0.25 s later, untouchable meanwhile, stopped short
 //    by what is in the way (and, with Crouch held, clinging to it); 6 s before it can again. On a wall while it comes
 //    back, Jump kicks it off the wall instead.
-//  - Its pistol (Fire), a revolver that fires like a shotgun: six shots, 0.25 s apart, 2.8 s to reload all six (Reload
-//    early). Each is eight pellets spread over 2.9 degrees from the hip, half that aimed: 500 to a mech when all of
-//    them strike within 20 m, falling to 15% of that by 60 m; a pellet kills someone on foot within 20 m (the
-//    anti-mech suit too), and does less and less past that. Nothing of it gets into an enemy cleric's bubble.
+//  - Its revolver (Fire): six shots, 0.25 s apart, 2.8 s to reload all six (Reload early). Its pilot picks what it
+//    fires with the swap key (`PhasmState.pistol`), the cylinder shared, `gunSwap` seconds to change:
+//     - the shotgun: each shot eight pellets spread over 2.9 degrees from the hip, half that aimed: 500 to a mech when
+//       all of them strike within 20 m, falling to 15% of that by 60 m; a pellet kills someone on foot within 20 m (the
+//       anti-mech suit too), and does less and less past that;
+//     - the pistol: each shot one slug, 60% of that (300), reaching as far as SYLVARA's rifle and falling off as it does
+//       (half by 1,333 m); a little spread from the hip, none aimed.
+//    Nothing of either gets into an enemy cleric's bubble.
 //  - Its cluster grenades (Grenade), once bought: two, one back every 12 s, 1 s between throws; each splits after
 //    1.5 s, or on whatever it hits, into 24 bomblets that blanket the circle under it, 6 m round, and go off one after
 //    another 0.6 to 1 s after they land (`Grenades.swift`: `GrenadeKind.cluster`, `.bomblet`). Each is a blast bigger
@@ -58,6 +62,8 @@ struct PhasmState: Equatable {
     // The pistol: rounds in the cylinder, seconds till the next round is in while it reloads (0 when it isn't), until it can fire again; for drawing, its kick (1 just
     // fired) and how far round the cylinder has turned (in chambers).
     var ammo = Mech.pistolShots
+    /// What it fires: the pistol's one long-reaching slug, or (false) the shotgun's pellets. Its pilot's pick (swap).
+    var pistol = false
     var reloadT: Float = 0
     var fireCool: Float = 0
     var kick: Float = 0
@@ -128,6 +134,14 @@ extension Mech {
     static let pistolShoveFade: Float = 6
     static let pistolShoveAir: Float = 0.7
     static let pistolName = "PHASM pistol"
+    static let shotgunName = "PHASM shotgun"
+    /// The pistol's slug: this much of a whole shotgun shot's damage, as far as SYLVARA's rifle reaches and falling off
+    /// as its shot does; its spread from the hip (radians, round the aim), none down the sights.
+    static let slugShare: Float = 0.6
+    static let slugRange: Float = sniperRange
+    static let slugSpread: Float = 0.012
+    /// Seconds to change from one to the other, before it can fire.
+    static let gunSwap: Float = 0.4
     // Cluster grenades: carried, seconds for one to come back, seconds between throws, the wind-up; the canister's
     // split; the bomblets (how many, how far out, their fuse once down, and what each does).
     static let clusterCarry = 2
@@ -755,6 +769,12 @@ extension Game {
     func phasmWeapons(_ s: Soldier, _ m: Mech, cmd: UserCmd, pose p: Mech.Pose, ready: Bool, dt: Float) {
         let free = ready && m.phasm.blinkT <= 0
         m.phasm.aiming = s.scoped
+        // The swap key picks the pistol (1) or the shotgun (0); a moment to change over.
+        if let slot = cmd.selectSlot, slot == 0 || slot == 1, ready, (slot == 1) != m.phasm.pistol {
+            m.phasm.pistol = slot == 1
+            m.phasm.fireCool = Swift.max(m.phasm.fireCool, Mech.gunSwap)
+            if s === player { onSound?(.pickup) }
+        }
         if cmd.reload && free && m.phasm.ammo < m.pistolRounds && m.phasm.reloadT <= 0 { phasmStartReload(s, m) }
         if cmd.fire && free && m.phasm.fireCool <= 0 {
             if m.phasm.ammo > 0 {
@@ -799,12 +819,14 @@ extension Game {
     }
 
     /// Which way a pellet from `muzzle` goes: anywhere evenly within `Mech.pelletSpread` round what the pilot aims at
-    /// from the hip, `Mech.pelletAimed` of that down the sights.
+    /// from the hip, `Mech.pelletAimed` of that down the sights. The pistol's slug: within `Mech.slugSpread` from the hip,
+    /// dead on down the sights.
     func phasmShotDir(_ m: Mech, from muzzle: float3) -> float3 {
         let dir = normalize(mechAim(m) - muzzle)
         let side = normalize(cross(dir, abs(dir.y) > 0.98 ? float3(1, 0, 0) : float3(0, 1, 0)))
         let up = cross(side, dir)
-        let r = Mech.pelletSpread * (m.phasm.aiming ? Mech.pelletAimed : 1) * sqrt(randf(0, 1))
+        let spread = m.phasm.pistol ? (m.phasm.aiming ? 0 : Mech.slugSpread) : Mech.pelletSpread * (m.phasm.aiming ? Mech.pelletAimed : 1)
+        let r = spread * sqrt(randf(0, 1))
         let a = randf(0, 2 * .pi)
         return normalize(dir + side * (r * cos(a)) + up * (r * sin(a)))
     }
@@ -858,9 +880,19 @@ extension Game {
         // A shotgun's load from a revolver: each pellet its own way, doing less the further it goes; one that strikes
         // someone on foot up close kills them (`hurtByMech`'s `lethal`); none gets into an enemy cleric's bubble. Out of
         // the cloak, four times it all.
-        let pellet = Mech.pistolVsMech / Float(Mech.pellets) * (sneak ? m.sneakTimes : 1) * m.power(.cannon)
+        let whole = Mech.pistolVsMech * (sneak ? m.sneakTimes : 1) * m.power(.cannon)
+        if m.phasm.pistol {
+            // The pistol: one slug, as far as SYLVARA's rifle reaches.
+            let slug = whole * Mech.slugShare
+            traceMechShot(s, m, from: muzzle, dir: phasmShotDir(m, from: muzzle), soldierDamage: slug, mechDamage: slug, weapon: Mech.pistolName,
+                          maxT: Mech.slugRange, head: 1, shotKind: .fifty, falloff: Mech.sniperFalloff)
+            onSound?(.shot(.fifty, muzzle, own: s === player))
+            noiseEvents.append((muzzle, s.team, 0))
+            return
+        }
+        let pellet = whole / Float(Mech.pellets)
         for _ in 0..<Mech.pellets {
-            traceMechShot(s, m, from: muzzle, dir: phasmShotDir(m, from: muzzle), soldierDamage: pellet, mechDamage: pellet, weapon: Mech.pistolName,
+            traceMechShot(s, m, from: muzzle, dir: phasmShotDir(m, from: muzzle), soldierDamage: pellet, mechDamage: pellet, weapon: Mech.shotgunName,
                           maxT: Mech.pistolRange, head: 1, shotKind: .fifty, falloff: Mech.pelletFalloff, lethalWithin: Mech.pelletNear)
         }
         onSound?(.shot(.fifty, muzzle, own: s === player))

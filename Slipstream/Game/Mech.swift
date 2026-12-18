@@ -496,6 +496,13 @@ final class Mech {
 
     /// Where it is drawn and shot at while it falls.
     var shownPos: float3 { pos + visualOffset + float3(0, dropLift, 0) }
+    /// Just over the top of it as drawn, `over` metres up, for what hangs over it (a squadmate's name tag, an enemy's
+    /// armour bar): its own height, PHASM's lower as it goes down on its limbs, out from the wall it holds.
+    func shownTop(over: Float) -> float3 {
+        guard isPhasm else { return shownPos + float3(0, spec.height + over, 0) }
+        let n = phasm.low > 0.01 ? phasm.shownNormal : float3(0, 1, 0)
+        return shownPos + n * (spec.height * (1 - 0.6 * phasm.low) + over)
+    }
 
     /// How far above the ground it still is, falling from the sky: slowing as its retros fire, but still coming down at
     /// about 25 m/s as it hits.
@@ -1791,7 +1798,8 @@ extension Game {
     /// Where a pilot is aiming: what the middle of their view meets.
     func mechAim(_ m: Mech) -> float3 {
         let v = Mech.view(of: m, yaw: m.yaw, pitch: m.pitch)
-        let far: Float = m.isSylvara ? Mech.sniperRange : 400
+        // As far as its gun reaches: SYLVARA's rifle and PHASM's pistol a long way.
+        let far: Float = m.isSylvara ? Mech.sniperRange : m.isPhasm && m.phasm.pistol ? Mech.slugRange : 400
         let hit = world.shotCast(origin: v.pivot, dir: v.forward, maxT: far)
         var best = hit?.t ?? far
         for t in soldiers where t.alive && t.mechID == nil && !t.kit.aboard {

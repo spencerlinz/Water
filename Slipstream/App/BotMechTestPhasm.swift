@@ -114,12 +114,18 @@ extension BotMechTest {
         var fromFoe: Float = length(m.pos - foe.pos)
         var diary: [String] = []
         var frame = 0
+        var lastAmmo = m.phasm.ammo, farShotgun = 0
         let tFight = step(14) {
             if frame % 60 == 0 {
                 diary.append(String(format: "%@ los %d clear %d tgt %d at %.0fm cloak %.1f", "\(brain.mechMind.phasm.mode)", brain.hasLOS ? 1 : 0,
                                     map.world.lineOfSight(m.pos + float3(0, 2, 0), foe.pos + float3(0, 1.2, 0)) ? 1 : 0, brain.target?.id ?? -1, length(m.pos - foe.pos), m.phasm.cloak))
             }
             frame += 1
+            if m.phasm.ammo < lastAmmo {
+                // Each shot: the shotgun only in its reach.
+                if !m.phasm.pistol && length(m.pos - foe.pos) > BotBrain.phasmShotgunReach + 3 { farShotgun += 1 }
+            }
+            lastAmmo = m.phasm.ammo
             if m.phasm.ammo < rounds { shot = true }
             if m.phasm.blinkT > 0 {
                 blinked = true
@@ -130,6 +136,41 @@ extension BotMechTest {
         check("someone coming into sight it opens on with the pistol, and out of rounds it blinks away from them",
               shot && blinked && fromFoe > 3, String(format: "%.1f s, shot %@, blinked %@, %.0f m further from them", tFight, "\(shot)", "\(blinked)", fromFoe) + (shot && blinked ? "" : String(format: "; out from the wall %.1f m, %.1f m up, what is in the way %.1f m off; each second: ", dot(m.pos - s.wall, s.n), m.pos.y - s.stand.y,
                                                                                                         map.world.raycast(origin: m.pos + float3(0, 2, 0), dir: normalize(foe.pos - m.pos), maxT: 90)?.t ?? -1) + diary.joined(separator: " | ")))
+        check("it never fires the shotgun at someone out of its reach", farShotgun == 0, "\(farShotgun) shots too far")
+        // Someone a long way off, in sight: the pistol, not the shotgun (which would do nothing there).
+        let farSpots = [Float(150), 120, 180, 100, 220, 80].flatMap { d in (0..<24).map { i -> float3 in
+            let a = Float(i) / 24 * 2 * .pi
+            return float3(m.pos.x + cos(a) * d, m.pos.y, m.pos.z + sin(a) * d)
+        } }
+        var seenSpots = 0, clearSpots = 0
+        func chestAt(_ q: float3) -> float3 { float3(q.x, map.world.groundHeight(at: float3(q.x, 400, q.z), radius: 0.2) + 1.2, q.z) }
+        if let far = farSpots.first(where: { q in
+            let chest = chestAt(q)
+            guard map.world.lineOfSight(bot.eye, chest) else { return false }
+            seenSpots += 1
+            guard map.world.foliage.cover(bot.eye, chest) < 0.05 else { return false }
+            clearSpots += 1
+            return true
+        }).map(chestAt) {
+            let far = far - float3(0, 1.2, 0)
+            put(foe, far)
+            foe.alive = true
+            foe.health = 100
+            (m.phasm.ammo, m.phasm.reloadT, m.phasm.blinkCool) = (m.pistolRounds, 0, 0)
+            brain.royaleMind.hurt = 0
+            var pistolShots = 0, shotgunShots = 0
+            lastAmmo = m.phasm.ammo
+            let tFar = step(10) {
+                if m.phasm.ammo < lastAmmo { if m.phasm.pistol { pistolShots += 1 } else { shotgunShots += 1 } }
+                lastAmmo = m.phasm.ammo
+                return pistolShots >= 2
+            }
+            check("someone \(Int(length(foe.pos - m.pos))) m off it changes to the pistol and shoots; never the shotgun",
+                  pistolShots >= 2 && shotgunShots == 0, String(format: "%.1f s, %d pistol, %d shotgun shots", tFar, pistolShots, shotgunShots))
+        } else {
+            check("someone a long way off in its sight, to shoot with the pistol", false,
+                  "no clear spot 80 to 220 m out: \(seenSpots) of \(farSpots.count) in its line of sight, \(clearSpots) of those clear of leaves; it is \(Int(m.pos.y - s.stand.y)) m up, at \(Int(m.pos.x)), \(Int(m.pos.z))")
+        }
         foe.god = false
         foe.alive = false
 

@@ -532,6 +532,66 @@ enum PhasmTest {
         check("55 m off, a shot does much less to it: the pellets fall off with distance", farDamage > 0 && farDamage < Mech.pistolVsMech * 0.5 * zone,
               "\(Int(farDamage))")
 
+        // The swap key changes the shotgun for the pistol: a moment before it fires, then one slug, 60% of a whole shot,
+        // dead on down the sights; 300 m off a mech it has lost only a little (SYLVARA's falloff), where pellets do next to
+        // nothing. The swap key again, the shotgun.
+        place(fieldAt, yaw: fieldYaw)
+        (m.phasm.ammo, m.phasm.reloadT, m.phasm.fireCool) = (Mech.pistolShots, 0, 0)
+        step(dt, cmd { $0.selectSlot = 1 })
+        let swapped = m.phasm.pistol && m.phasm.fireCool > Mech.gunSwap - 0.05
+        do {
+            let muzzle = m.phasmMuzzle(game.pose(of: m))
+            let exact = normalize(game.mechAim(m) - muzzle)
+            func most() -> Float { (0..<300).map { _ in acos(Swift.min(1, dot(game.phasmShotDir(m, from: muzzle), exact))) }.max()! }
+            let was = m.phasm.aiming
+            m.phasm.aiming = false
+            let hip = most()
+            m.phasm.aiming = true
+            let aimed = most()
+            m.phasm.aiming = was
+            check("the swap key changes to the pistol, a moment before it fires; its slug spreads a little from the hip, none aimed",
+                  swapped && hip < Mech.slugSpread * 1.01 && hip > Mech.slugSpread * 0.5 && aimed < 0.001,
+                  String(format: "pistol %@, hip %.2f°, aimed %.3f°", m.phasm.pistol ? "yes" : "no", hip * 180 / .pi, aimed * 180 / .pi))
+        }
+        func pistolAt(_ metres: Float, id: Int) -> (damage: Float, zone: Float, end: String) {
+            place(fieldAt, yaw: fieldYaw)
+            let far = Mech(id: id, owner: foe.id, squad: foe.squad, at: fieldAt + fwd(fieldYaw) * metres, yaw: fieldYaw + .pi, kind: .standard)
+            far.dropT = 0
+            far.health = 6000
+            far.pos.y = game.mechGround(far.pos + float3(0, 3, 0))
+            game.mechs.append(far)
+            defer { game.mechs.removeAll { $0 === far } }
+            let aimHull = far.pos + float3(0, far.spec.hipHeight + far.spec.waist + 0.5 * k, 0)
+            // (`place` starts it afresh, on the shotgun.)
+            m.phasm.pistol = true
+            (m.phasm.ammo, m.phasm.reloadT, m.phasm.fireCool) = (Mech.pistolShots, 0, 0)
+            step(0.6, aimAt(aimHull))
+            var fire = aimAt(aimHull)
+            fire.fire = true
+            // Where the slug went: the zone of the mech it struck there.
+            var end: float3?
+            let was = game.onNetEvent
+            game.onNetEvent = { e in if case .shot(_, _, _, let to) = e { end = to } }
+            step(dt, fire)
+            game.onNetEvent = was
+            step(0.1, aimAt(aimHull))
+            let z = end.map { game.hitZone(far, at: $0, from: m.pos + float3(0, m.spec.hipHeight, 0)).scale } ?? 1
+            let said = end.map { String(format: "%.0f m out, %.1f m off its hull's aim point", length($0 - m.pos), length($0 - aimHull)) } ?? "no shot"
+            return (6000 - far.health, z, said)
+        }
+        let slug = Mech.pistolVsMech * Mech.slugShare
+        let close = pistolAt(15, id: 205)
+        check("up close the pistol's slug does 60% of a whole shotgun shot: 300", abs(close.damage - slug * close.zone) < slug * 0.02 * close.zone,
+              "\(Int(close.damage)) (times \(close.zone)), \(close.end)")
+        let distant = pistolAt(300, id: 206)
+        let expect = slug * distant.zone * Mech.sniperFalloff(300)
+        check("300 m off, the slug still does nearly all of it, falling off as SYLVARA's shot does", abs(distant.damage - expect) < expect * 0.03,
+              String(format: "%.0f, %.0f expected; ", distant.damage, expect) + distant.end)
+        let wasPistol = m.phasm.pistol
+        step(dt, cmd { $0.selectSlot = 0 })
+        step(Mech.gunSwap + 0.05)
+        check("the swap key again: the shotgun", wasPistol && !m.phasm.pistol, "")
+
         // Someone on foot a pellet strikes up close dies of it, whatever they wear: a full shield, with a squadmate still
         // on their feet (anything else would only knock them down); in the anti-mech suit, its armour full. In their own
         // squad's cleric's bubble nothing of it reaches them: every pellet stops at its edge. 50 m off, a pellet only hurts.

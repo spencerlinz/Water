@@ -104,6 +104,16 @@
   "h": 286,
   "tint": false
  },
+ "phasm_bullet": {
+  "w": 59,
+  "h": 192,
+  "tint": false
+ },
+ "phasm_shell": {
+  "w": 87,
+  "h": 192,
+  "tint": false
+ },
  "plate_1": {
   "w": 303,
   "h": 384,

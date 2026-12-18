@@ -151,7 +151,7 @@ extension HUD {
         for s in nameTagSubjects(for: viewer) {
             var head = s.headCenter + float3(0, 0.42, 0)
             if let m = game.mech(piloting: s) {
-                head = m.shownPos + float3(0, Mech.height + 1.2, 0)
+                head = m.shownTop(over: 1.2)
             } else if s.kit.suit {
                 head.y += 0.35
             }

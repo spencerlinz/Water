@@ -865,9 +865,16 @@ final class GameView: MTKView, MTKViewDelegate {
         // The knife and the launcher come with the weapon's input, tapped twice and held.
         case .launcher: slotRequest = 5
         case .knife: slotRequest = 4
-        // In the anti-mech suit there is nothing to swap to: the key draws the katana, or puts it away.
+        // In the anti-mech suit there is nothing to swap to: the key draws the katana, or puts it away. In PHASM it picks
+        // the revolver's other load: the pistol (1) or the shotgun (0).
         case .swap:
-            if game.player.kit.suit { katanaPressed = true } else { slotRequest = game.player.switchTarget }
+            if game.player.kit.suit {
+                katanaPressed = true
+            } else if game.player.alive, let m = game.mech(piloting: game.player), m.isPhasm {
+                slotRequest = m.phasm.pistol ? 0 : 1
+            } else {
+                slotRequest = game.player.switchTarget
+            }
         case .scope:
             sprintDropsAim = false
             if game.player.alive {

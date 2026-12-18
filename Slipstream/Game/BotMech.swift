@@ -286,9 +286,10 @@ extension BotBrain {
                 // The plasma cannons in bursts, resting before they're too hot to fire.
                 cmd.fire = onTarget && d < 200 && mind.burstOn && m.venting <= 0 && m.heat < 0.9 && m.has(.cannon)
                 if m.heat >= 0.9 { mind.burstOn = false; mind.burstT = randf(0.6, 1.0) }
-            } else {
+            } else if !m.isPhasm {
                 cmd.fire = onTarget && d < 260 && mind.burstOn && !m.overheated && m.heat < 0.85 && m.has(.cannon)
             }
+            // (PHASM's revolver is its own: `phasmAmbush` pulls its trigger, only in its reach.)
             // Rockets: into a mech whenever they're loaded, into people now and then.
             if onTarget && !raijin && m.has(.rockets) && m.rocketCool <= 0 && m.salvoLeft == 0 && mind.rocketT <= 0 && d > 18 && d < 220 {
                 mind.rocketT = randf(1.5, 3)

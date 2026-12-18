@@ -3,8 +3,9 @@ import simd
 
 // Bots in PHASM (`MechPhasm.swift`): the ambusher. It gets about and fights as any mech bot does (`mechThink`), with
 // this over it: hearing a fight or having lost sight of someone, it finds a tall wall near the way to them, goes low and
-// climbs it, and waits there, still, until it cloaks. Whoever comes into sight it opens on with the pistol once they
-// are in its reach (a shotgun's, `Mech.pelletFar`), and a cluster grenade if they are in throwing range. Hurt, or out of rounds, it blinks away from them, then keeps still to
+// climbs it, and waits there, still, until it cloaks. Whoever comes into sight it opens on with the revolver once they
+// are in its reach: the shotgun close (`phasmShotgunReach`), the pistol further off (`phasmPistolReach`), changing
+// over as they come and go; and a cluster grenade if they are in throwing range. Hurt, or out of rounds, it blinks away from them, then keeps still to
 // cloak again; on the ground, it goes on to the next wall. A wait with nothing coming it gives up, crawling back down.
 
 /// What a bot in PHASM is up to, over what any mech bot is (`MechMind.phasm`).
@@ -23,6 +24,13 @@ struct PhasmMind {
 }
 
 extension BotBrain {
+    /// Bots in PHASM fire the shotgun within this (m), where most of its pellets still count, and change to it
+    /// within `phasmToShotgun`; past `phasmToPistol` they change to the pistol, and fire it within `phasmPistolReach`.
+    static let phasmShotgunReach: Float = 40
+    static let phasmToShotgun: Float = 32
+    static let phasmToPistol: Float = 45
+    static let phasmPistolReach: Float = 450
+
     /// The ambusher over a mech bot's own moves and aim (`mechThink`), changing `cmd` where it does something else.
     func phasmAmbush(_ g: Game, _ m: Mech, _ cmd: inout UserCmd, foe: Soldier?, dt: Float) {
         var mind = mechMind.phasm
@@ -66,10 +74,14 @@ extension BotBrain {
             }
             // Reloading, it waits for a few rounds to be in before it fires them.
             let empty = st.ammo == 0 || (st.reloadT > 0 && st.ammo < 3)
-            // The pistol in its own time: as fast as it fires, whatever the cannon's bursts would be; a shotgun's load,
-            // so only once they are close enough for it to tell.
-            cmd.fire = cmd.fire || (reaction <= 0 && d < Mech.pelletFar && !empty && st.blinkT <= 0
-                && abs(wrapAngle(Mech.aim(at: t.chest, from: m, yaw: aimYaw).yaw - aimYaw)) < Swift.max(0.03, 2.5 / Swift.max(d, 1)))
+            // The shotgun close, the pistol further off; changed over with some room between, so it doesn't dither.
+            if !st.pistol && d > BotBrain.phasmToPistol { cmd.selectSlot = 1 }
+            if st.pistol && d < BotBrain.phasmToShotgun { cmd.selectSlot = 0 }
+            // The revolver in its own time: as fast as it fires, whatever the cannon's bursts would be; only in the reach
+            // of what is loaded.
+            let reach = st.pistol ? BotBrain.phasmPistolReach : BotBrain.phasmShotgunReach
+            cmd.fire = reaction <= 0 && d < reach && !empty && st.blinkT <= 0
+                && abs(wrapAngle(Mech.aim(at: t.chest, from: m, yaw: aimYaw).yaw - aimYaw)) < Swift.max(0.012, 2.5 / Swift.max(d, 1))
             if (royaleMind.hurt > 2.0 || empty) && st.blinkCool <= 0 && st.blinkT <= 0 {
                 if m.clinging {
                     // Along the wall it holds, the way that takes it further from them, a little up; held on to.

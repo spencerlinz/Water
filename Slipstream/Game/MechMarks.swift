@@ -141,9 +141,9 @@ extension Mech {
                       (12000, "Holds 20,000; heals 400 a second; 30 s; ready again in 45 s."),
                       tide: "Holds 26,000; heals 500 a second; 35 s."),
                 track(.cannon, "GABRIEL SPEAR", (0, "Thrown through buildings and called back; jabs up close."),
-                      (4000, "A two-move combo; 30% more damage; thrown again in 11 s."),
-                      (6000, "A three-move combo; 65% more damage; thrown again in 8 s."),
-                      tide: "Double the damage, ready again in 6 s."),
+                      (4000, "A two-move combo; 30% more damage; thrown again in 5.5 s."),
+                      (6000, "A three-move combo; 65% more damage; thrown again in 4 s."),
+                      tide: "Double the damage, ready again in 3 s."),
                 track(.armor, "GABRIEL ARMOR", (0, "20,000: the toughest there is."),
                       (6000, "25,000 in all."),
                       (9000, "30,000 in all, and it seals itself once it has gone \(Int(Mech.sealAfter)) s unhit."),
@@ -160,7 +160,7 @@ extension Mech {
                       (4000, "Three carried, one back every 9 s."),
                       (6000, "Four carried, one back every 6 s."),
                       tide: "Five carried, one back every 5 s."),
-                track(.cannon, "PHASM PISTOL", (0, "Six shots that spread like a shotgun's; fires as it reloads."),
+                track(.cannon, "PHASM PISTOL", (0, "Six shots: a shotgun's spread, or a pistol's long reach (swap); fires as it reloads."),
                       (3000, "Seven shots, 30% more damage."),
                       (4500, "Eight shots, 65% more damage, reloaded in 2 s."),
                       tide: "Double the damage, reloaded in 1.6 s."),
@@ -179,10 +179,10 @@ extension Mech {
                       (6000, "Or the charge fires a beam: 8 s, 400 every tenth of a second, through buildings."),
                       (9000, "The beam lasts 10 s."),
                       tide: "The beam lasts 12 s."),
-                track(.combo, "RAIJIN COMBO", (0, "Three moves: down, a slam from the air, a cut right."),
-                      (4500, "Four: a cut back left."),
-                      (7000, "Five: and a leap onto the nearest enemy, slashing down."),
-                      tide: "Five, harder."),
+                track(.combo, "RAIJIN COMBO", (0, "Three moves: down, a cut left, a cut right."),
+                      (4500, "Four: down into a crouch."),
+                      (7000, "Six: an upswing into the air, and a smash down."),
+                      tide: "Six, harder."),
                 track(.sword, "RAIJIN BLADE", (0, "A lightning katana."),
                       (4000, "30% more damage."),
                       (6000, "65% more damage."),
@@ -277,7 +277,7 @@ extension Mech {
     var bubbleHealRate: Float { at(.bubble, [Mech.bubbleHeal, Mech.bubbleHeal, 300, 400, 500]) }
     var bubbleLasts: Float { at(.bubble, [Mech.bubbleTime, Mech.bubbleTime, 25, 30, 35]) }
     var bubbleRest: Float { at(.bubble, [Mech.bubbleCooldown, Mech.bubbleCooldown, Mech.bubbleCooldown, 45, 40]) }
-    var spearRest: Float { at(.cannon, [Mech.spearCooldown, Mech.spearCooldown, 11, 8, 6]) }
+    var spearRest: Float { at(.cannon, [Mech.spearCooldown, Mech.spearCooldown, 5.5, 4, 3]) }
     /// PHASM: how long it holds still to be gone, and how hard its first shot out hits; cluster grenades carried and
     /// how often one comes back; its pistol's reload; its blink's reach and rest.
     var cloakStill: Float { at(.cloak, [Mech.phasmStill, Mech.phasmStill, 2, 1.2, 0.6]) }

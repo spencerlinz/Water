@@ -280,7 +280,7 @@ enum CommsShots {
                          m.health, m.maxHealth))
             settle(1.0)
             // Looking up at it, so its tag clears the ring box.
-            look(me, at: m.shownPos + float3(0, Mech.height + 1.2, 0))
+            look(me, at: m.shownTop(over: 1.2))
             me.pitch = Swift.min(me.pitch, 0.12)
             settle(0.3)
             snap("name_tag_mech")

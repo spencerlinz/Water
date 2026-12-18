@@ -5,9 +5,9 @@ import simd
 /// - its state crosses the network, and its parts file agrees with the game's numbers;
 /// - it is between SYLVARA's height and the first mech's, with 8,000 armour;
 /// - a station sells it for $18,000, with its four lines at Mk I;
-/// - Fire, again and again, cuts a combo of three: down, a jump snapped up and slammed down, and a cut where it stands,
-///   hurting the mech in front of it. At Mk III, five, the last a leap that homes in on the nearest enemy and comes down
-///   on them;
+/// - Fire, again and again, cuts a combo of three where it stands: down, left and right, hurting the mech in front of it.
+///   At Mk III, six: those, down into a crouch, an upswing that snaps it into the air, and a smash down all round where
+///   it lands;
 /// - damage to mechs charges its core, and nothing else does;
 /// - charged, the grenade key fires the beam: 2,000 every half second to a mech in it, a building in its way torn through,
 ///   spent after 8 s;
@@ -48,7 +48,6 @@ extension MechTest {
             n.id = 15; n.kind = Mech.Kind.raijin.rawValue; n.health = 8000
             var r = RaijinNet()
             r.step = 3; r.moveT = 41; r.healT = 37; r.laserT = 612; r.voidT = 317; r.voidCool = 141; r.charge = 200; r.flash = 9; r.guardK = 140
-            r.leapTo = float3(3, 2, -90)
             n.raijin = r
             n.features = Mech.Features([.armor, .cannon, .combo, .sword]).rawValue
             var w = ByteWriter(kind: .snapshot)
@@ -187,16 +186,15 @@ extension MechTest {
                 game.royale?.phase = .live
                 game.update(dt: dt, playerCmd: c)
                 rose = Swift.max(rose, m.pos.y - game.mechGround(m.pos))
-                if m.raijin.step == 1 && m.raijin.moveT > 0 && m.pos.y > game.mechGround(m.pos) + 0.3 { aloft += dt }
+                if m.raijin.moveT > 0 && m.pos.y > game.mechGround(m.pos) + 0.3 { aloft += dt }
                 if m.raijin.moveT > 0 && steps.last != m.raijin.step { steps.append(m.raijin.step) }
                 // Back where it was, the mech it fights kept in front of it.
                 if steps.count >= 3 && m.raijin.moveT <= 0 { break }
             }
-            let slid = dot(m.pos - from, right)
+            let slid = length(float2(m.pos.x - from.x, m.pos.z - from.z))
             check("Fire, again and again, chains three moves at Mk I and no more", steps == [0, 1, 2], "\(steps)")
-            check("the second snaps it up off the ground and slams it back down, quick", rose > Mech.hopHeight * 0.7 && aloft < 0.45,
-                  String(format: "%.1f m up, %.2f s off the ground", rose, aloft))
-            check("the third cuts where it stands, moving it nowhere", abs(slid) < 2.5, String(format: "%.1f m to its right", slid))
+            check("down, left and right: all cut where it stands, on the ground", abs(slid) < 2.5 && rose < 0.5 && aloft == 0,
+                  String(format: "%.1f m moved, %.1f m up", slid, rose))
             let dealt = before - o.health
             check("its cuts hurt the mech in front of it", dealt >= Mech.raijinVsMech * 2, String(format: "%.0f", dealt))
             check("and every bit of that charges its core", abs(m.raijin.charge - dealt / Mech.coreCharge) < 0.01,
@@ -221,25 +219,29 @@ extension MechTest {
             step(Mech.comboRest + 0.1, cmd: cmd())
         }
 
-        // MARK: the leap
+        // MARK: the upswing and the smash
 
         do {
             game.fitNextMark(m, .combo)
             game.fitNextMark(m, .combo)
-            check("its COMBO at Mk III: five moves", m.comboLength == 5, "\(m.comboLength)")
+            check("its COMBO at Mk III: six moves", m.comboLength == 6, "\(m.comboLength)")
             stand(m, at: open)
             face(yaw0)
             step(0.5, cmd: cmd())
-            // Someone off to its left and ahead, out of its cuts' reach: the leap goes for them. A mech in front for
-            // the first four to strike (a combo goes on only while it strikes someone), well clear of where it lands.
-            revive(rival)
-            put(rival, m.pos + fwd * 22 - right * 12)
-            let target = rival.pos
+            // A mech in front for the cuts to strike (a combo goes on only while it strikes someone), and someone on foot
+            // just behind it, out of every cut's way but in the smash's, all round where it lands.
             let block = enemyMech(102, .seeker, at: m.pos + fwd * 11, yaw: yaw0 + .pi)
             block.health = 1e7
             defer { game.mechs.removeAll { $0 === block } }
+            revive(rival)
+            put(rival, m.pos - fwd * 4.5)
+            let target = rival.pos
+            var hitBefore: Float = 100
+            let from = m.pos
             var steps: [Int] = []
-            var top: Float = 0
+            var top: Float = 0, aloft: Float = 0, rest: Float = 0
+            var crouched: Float = 0
+            var smashShook = false
             for _ in 0..<Int(5 / dt) {
                 var c = cmd()
                 c.fire = !m.raijin.fireHeld && (m.raijin.moveT <= 0 || m.raijin.moveT > 0.1)
@@ -247,23 +249,26 @@ extension MechTest {
                 game.update(dt: dt, playerCmd: c)
                 rival.pos = target
                 rival.vel = .zero
-                // Kept in front of it while it cuts; gone once the fourth has struck, before the leap picks its mark.
-                if m.raijin.step < 3 || (m.raijin.step == 3 && !m.raijin.landed) {
-                    block.pos = float3(m.pos.x, block.pos.y, m.pos.z) + fwd * 11
-                    block.vel = .zero
-                } else {
-                    game.mechs.removeAll { $0 === block }
-                }
-                top = Swift.max(top, m.pos.y - game.mechGround(m.pos))
+                block.pos = float3(m.pos.x, block.pos.y, m.pos.z) + fwd * 11
+                block.vel = .zero
+                let up = m.pos.y - game.mechGround(m.pos)
+                top = Swift.max(top, up)
+                if m.raijin.moveT > 0 && up > 0.3 { aloft += dt }
+                if m.raijin.moveT > 0 && m.raijin.step < 4 && up > 0.3 { rest += dt }
+                if m.raijin.step == 3 && m.raijin.moveT > 0 { crouched = Swift.max(crouched, m.raijinLow) }
+                if m.raijin.step < 5 { hitBefore = rival.health }
+                if m.raijin.step == 5 && m.raijin.slammed { smashShook = true }
                 if m.raijin.moveT > 0 && steps.last != m.raijin.step { steps.append(m.raijin.step) }
-                if steps.count >= 5 && m.raijin.moveT <= 0 { break }
+                if steps.count >= 6 && m.raijin.moveT <= 0 { break }
             }
-            let landed = length(float2(m.pos.x - target.x, m.pos.z - target.z))
-            check("at Mk III it chains all five", steps == [0, 1, 2, 3, 4], "\(steps)")
-            check("the fifth leaps high", top > 4, String(format: "%.1f m", top))
-            check("and comes down on the nearest enemy, homing in on them", landed < m.spec.radius + Mech.leapBlast,
-                  String(format: "%.1f m from them", landed))
-            check("its blade coming down where it lands", !rival.alive || rival.health < 100, String(format: "%.0f", rival.health))
+            let moved = length(float2(m.pos.x - from.x, m.pos.z - from.z))
+            check("at Mk III it chains all six: down, left, right, down, the upswing and the smash", steps == [0, 1, 2, 3, 4, 5], "\(steps)")
+            check("the first four keep it on the ground, the fourth down into a crouch", rest == 0 && crouched > 0.6,
+                  String(format: "%.2f s off the ground, %.2f low", rest, crouched))
+            check("the upswing snaps it up and the smash slams it back down, quick", top > Mech.hopHeight * 0.7 && aloft < 0.7,
+                  String(format: "%.1f m up, %.2f s off the ground", top, aloft))
+            check("and the smash comes down where it stands, all round it", smashShook && moved < 3 && hitBefore >= 100 && (!rival.alive || rival.health < 100),
+                  String(format: "moved %.1f m; behind it they had %.0f before the smash, %.0f after", moved, hitBefore, rival.health))
             revive(rival)
             put(rival, raijinParking(station))
         }

@@ -40,6 +40,9 @@ enum FrameBench {
         print(String(format: "load: map %.2fs, collision grid %.2fs (map + collision %.2fs); renderer setup %.2fs; %d solids",
                      t1 - t0, t2 - t1, t2 - t0, t3 - t2, map.world.solids.count))
         print("GPU: \(device.name)")
+        // `--quality <step>`: drawn at that step of the graphics slider (`GraphicsQuality`), else the top.
+        renderer.quality = .preset(GraphicsQuality.forced ?? GraphicsQuality.top)
+        print("graphics step \(renderer.quality.step) of \(GraphicsQuality.top)")
         return (renderer, map)
     }
 
@@ -67,9 +70,151 @@ enum FrameBench {
 
     static func run() {
         guard let (renderer, map) = setUp(), let ws = renderer.worldStream else { return }
-        let g = { (x: Float, z: Float) -> Float in map.terrain?.height(x, z) ?? 0 }
         let frame = RenderFrame()
         frame.time = 0
+        let segments = segments(map)
+
+        for (w, h) in [(1920, 1080), (2560, 1440)] {
+            print("\n== \(w)x\(h) ==")
+            // Start from the dropship's first view, settled, as a match would.
+            let (e0, y0, p0) = segments[0].camera(0)
+            frame.eye = e0
+            frame.yaw = y0
+            frame.pitch = p0
+            settle(renderer, frame, width: w, height: h)
+            print("segment          frames  CPU p50/p95/p99/max ms     GPU p50/p95/p99/max ms     frame p50/p95/p99/max ms   chunks  regions  draws(avg/max)  tris avg/max (k)  MB    fallback/frame  prepare max ms  waits")
+            for seg in segments {
+                let r = runSegment(renderer, ws, frame, seg, width: w, height: h)
+                print(String(format: "%-16@ %6d  %@  %@  %@  %6d  %7d  %5d/%5d  %7d/%7d  %5.0f  %8.2f  %8.2f  %5d",
+                             seg.name as NSString, seg.frames, pct(r.cpu), pct(r.gpu), pct(Array(r.interval.dropFirst())), r.chunks, r.regions, r.avgDraw,
+                             r.maxDraw, r.avgTri / 1000, r.maxTri / 1000, Double(r.bytes) / 1048576, Double(r.fallbacks) / Double(seg.frames),
+                             r.prepareMax, r.waits))
+            }
+            print(String(format: "chunks built %d, evicted %d", ws.stats.built, ws.stats.evicted))
+        }
+    }
+
+    static func pct(_ v: [Double]) -> String {
+        let s = v.sorted()
+        guard !s.isEmpty else { return "  -  " }
+        func at(_ p: Double) -> Double { s[Swift.min(s.count - 1, Int(Double(s.count) * p))] }
+        return String(format: "%5.2f/%5.2f/%5.2f/%6.2f", at(0.5), at(0.95), at(0.99), s.last ?? 0)
+    }
+
+    struct SegmentResult {
+        var cpu: [Double] = [], gpu: [Double] = [], interval: [Double] = []
+        var chunks = 0, regions = 0, bytes = 0, fallbacks = 0, waits = 0, prepareMax = 0.0
+        var avgDraw = 0, maxDraw = 0, avgTri = 0, maxTri = 0
+    }
+
+    /// Flies one segment, a frame after another as fast as they go (three in flight, as in the game).
+    static func runSegment(_ renderer: Renderer, _ ws: WorldStream, _ frame: RenderFrame, _ seg: Segment, width w: Int, height h: Int) -> SegmentResult {
+        var r = SegmentResult()
+        var gpu = [Double](repeating: 0, count: seg.frames)
+        var draws: [Int] = [], tris: [Int] = []
+        let gpuLock = NSLock()
+        var last = CACurrentMediaTime()
+        var lastCB: MTLCommandBuffer?
+        for i in 0..<seg.frames {
+            let (eye, yaw, pitch) = seg.camera(i)
+            frame.eye = eye
+            frame.yaw = yaw
+            frame.pitch = pitch
+            frame.time += 1 / 60
+            renderer.ui.begin(size: float2(Float(w), Float(h)))
+            guard let cb = renderer.render(frame: frame, width: w, height: h) else { continue }
+            let index = i
+            cb.addCompletedHandler { c in
+                gpuLock.lock()
+                gpu[index] = (c.gpuEndTime - c.gpuStartTime) * 1000
+                gpuLock.unlock()
+            }
+            cb.commit()
+            let now = CACurrentMediaTime()
+            r.cpu.append((now - renderer.frameBuildStart) * 1000)
+            r.interval.append((now - last) * 1000)
+            last = now
+            lastCB = cb
+            let s = ws.stats
+            draws.append(s.drawCalls)
+            tris.append(s.triangles)
+            r.chunks = Swift.max(r.chunks, s.chunksResident)
+            r.regions = Swift.max(r.regions, s.regionsResident)
+            r.bytes = Swift.max(r.bytes, s.bytes)
+            r.fallbacks += s.fallbacks
+            r.prepareMax = Swift.max(r.prepareMax, s.prepareMs)
+            r.waits += s.waits
+        }
+        lastCB?.waitUntilCompleted()
+        gpuLock.lock()
+        r.gpu = gpu
+        gpuLock.unlock()
+        r.avgDraw = draws.reduce(0, +) / Swift.max(draws.count, 1)
+        r.maxDraw = draws.max() ?? 0
+        r.avgTri = tris.reduce(0, +) / Swift.max(tris.count, 1)
+        r.maxTri = tris.max() ?? 0
+        return r
+    }
+
+    // MARK: --quality-bench
+
+    /// `--quality-bench [WxH]`: the graphics slider's steps against each other, offscreen, at 2560x1600 (an M1 MacBook
+    /// Air's screen; an M1 Pro's is drawn at 2560 wide too) unless told another size. The street-level run and the
+    /// dropship line are cut into blocks of 120 frames, and every step flies each block in turn (starting from a
+    /// different step each time), so anything else on the GPU for a while falls on all the steps alike. The first frames
+    /// after a change of step are left out. Then each step's GPU frame times, and its share of the top step's.
+    static func qualityRun() {
+        guard let (renderer, map) = setUp(), let ws = renderer.worldStream else { return }
+        var w = 2560, h = 1600
+        let a = CommandLine.arguments
+        if let i = a.firstIndex(of: "--quality-bench"), i + 1 < a.count {
+            let parts = a[i + 1].split(separator: "x").compactMap { Int($0) }
+            if parts.count == 2 { (w, h) = (parts[0], parts[1]) }
+        }
+        let frame = RenderFrame()
+        frame.time = 0
+        let all = segments(map)
+        let chosen = [all[2], all[0]]
+        let block = 120, skip = 12
+        let n = GraphicsQuality.steps
+        var gpu = [[[Double]]](repeating: [[Double]](repeating: [], count: chosen.count), count: n)
+        var tris = [[[Int]]](repeating: [[Int]](repeating: [], count: chosen.count), count: n)
+        print("\n== graphics steps at \(w)x\(h), blocks of \(block) frames ==")
+        var turn = 0
+        for (k, seg) in chosen.enumerated() {
+            for b in stride(from: 0, to: seg.frames, by: block) {
+                let count = Swift.min(block, seg.frames - b)
+                for j in 0..<n {
+                    let step = (turn + j) % n
+                    renderer.quality = .preset(step)
+                    let (e0, y0, p0) = seg.camera(b)
+                    frame.eye = e0
+                    frame.yaw = y0
+                    frame.pitch = p0
+                    settle(renderer, frame, width: w, height: h, maxFrames: 120)
+                    let part = Segment(name: seg.name, frames: count) { i in seg.camera(b + i) }
+                    let r = runSegment(renderer, ws, frame, part, width: w, height: h)
+                    gpu[step][k] += r.gpu.dropFirst(skip)
+                    tris[step][k].append(r.avgTri)
+                }
+                turn += 1
+            }
+        }
+        func at(_ v: [Double], _ p: Double) -> Double { v.isEmpty ? 0 : v[Swift.min(v.count - 1, Int(Double(v.count) * p))] }
+        print("step  segment           GPU p25/p50/p95 ms         p50 of top  p95 of top  tris avg (k)")
+        for step in stride(from: n - 1, through: 0, by: -1) {
+            for (k, seg) in chosen.enumerated() {
+                let s = gpu[step][k].sorted(), t = gpu[n - 1][k].sorted()
+                let tri = tris[step][k].reduce(0, +) / Swift.max(tris[step][k].count, 1)
+                print(String(format: "%4d  %-16@  %6.2f/%6.2f/%6.2f   %8.0f%%  %8.0f%%  %10d", step, seg.name as NSString, at(s, 0.25), at(s, 0.5), at(s, 0.95),
+                             at(s, 0.5) / Swift.max(at(t, 0.5), 1e-6) * 100, at(s, 0.95) / Swift.max(at(t, 0.95), 1e-6) * 100, tri / 1000))
+            }
+        }
+    }
+
+    /// The scripted flights over the big map.
+    static func segments(_ map: GameMap) -> [Segment] {
+        let g = { (x: Float, z: Float) -> Float in map.terrain?.height(x, z) ?? 0 }
 
         // Hill Country is 1.3 km a side, not 4: its own path over the same kinds of ground.
         let hill = map.id == .hillCountry
@@ -132,67 +277,7 @@ enum FrameBench {
         let rooftop = Segment(name: hill ? "mesa top" : "rooftop", frames: 360) { i in
             (float3(roofAt.x, roofTop, roofAt.y), Float(i) / 360 * 2 * .pi, -0.12)
         }
-        let segments = [dropship, skydive, street, rooftop]
-
-        for (w, h) in [(1920, 1080), (2560, 1440)] {
-            print("\n== \(w)x\(h) ==")
-            // Start from the dropship's first view, settled, as a match would.
-            let (e0, y0, p0) = segments[0].camera(0)
-            frame.eye = e0
-            frame.yaw = y0
-            frame.pitch = p0
-            settle(renderer, frame, width: w, height: h)
-            print("segment          frames  CPU p50/p95/p99/max ms     GPU p50/p95/p99/max ms     frame p50/p95/p99/max ms   chunks  regions  draws(avg/max)  tris avg/max (k)  MB    fallback/frame  prepare max ms  waits")
-            for seg in segments {
-                var cpu: [Double] = [], gpu = [Double](repeating: 0, count: seg.frames), interval: [Double] = []
-                var draws: [Int] = [], tris: [Int] = [], chunks = 0, regions = 0, bytes = 0, fallbacks = 0, prepareMax = 0.0, waits = 0
-                let gpuLock = NSLock()
-                var last = CACurrentMediaTime()
-                var lastCB: MTLCommandBuffer?
-                for i in 0..<seg.frames {
-                    let (eye, yaw, pitch) = seg.camera(i)
-                    frame.eye = eye
-                    frame.yaw = yaw
-                    frame.pitch = pitch
-                    frame.time += 1 / 60
-                    renderer.ui.begin(size: float2(Float(w), Float(h)))
-                    guard let cb = renderer.render(frame: frame, width: w, height: h) else { continue }
-                    let index = i
-                    cb.addCompletedHandler { c in
-                        gpuLock.lock()
-                        gpu[index] = (c.gpuEndTime - c.gpuStartTime) * 1000
-                        gpuLock.unlock()
-                    }
-                    cb.commit()
-                    let now = CACurrentMediaTime()
-                    cpu.append((now - renderer.frameBuildStart) * 1000)
-                    interval.append((now - last) * 1000)
-                    last = now
-                    lastCB = cb
-                    let s = ws.stats
-                    draws.append(s.drawCalls)
-                    tris.append(s.triangles)
-                    chunks = Swift.max(chunks, s.chunksResident)
-                    regions = Swift.max(regions, s.regionsResident)
-                    bytes = Swift.max(bytes, s.bytes)
-                    fallbacks += s.fallbacks
-                    prepareMax = Swift.max(prepareMax, s.prepareMs)
-                    waits += s.waits
-                }
-                lastCB?.waitUntilCompleted()
-                func pct(_ v: [Double]) -> String {
-                    let s = v.sorted()
-                    func at(_ p: Double) -> Double { s[Swift.min(s.count - 1, Int(Double(s.count) * p))] }
-                    return String(format: "%5.2f/%5.2f/%5.2f/%6.2f", at(0.5), at(0.95), at(0.99), s.last ?? 0)
-                }
-                let avgDraw = draws.reduce(0, +) / Swift.max(draws.count, 1), avgTri = tris.reduce(0, +) / Swift.max(tris.count, 1)
-                print(String(format: "%-16@ %6d  %@  %@  %@  %6d  %7d  %5d/%5d  %7d/%7d  %5.0f  %8.2f  %8.2f  %5d",
-                             seg.name as NSString, seg.frames, pct(cpu), pct(gpu), pct(Array(interval.dropFirst())), chunks, regions, avgDraw,
-                             draws.max() ?? 0, avgTri / 1000, (tris.max() ?? 0) / 1000, Double(bytes) / 1048576, Double(fallbacks) / Double(seg.frames),
-                             prepareMax, waits))
-            }
-            print(String(format: "chunks built %d, evicted %d", ws.stats.built, ws.stats.evicted))
-        }
+        return [dropship, skydive, street, rooftop]
     }
 
     // MARK: --austin-shots

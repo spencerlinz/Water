@@ -177,8 +177,20 @@ final class Renderer {
     let ui: UIBatch
     let rig: HumanRig
 
-    private let shadowSize = 4096
-    private let shadowTexture: MTLTexture
+    /// The graphics slider's step (`GraphicsQuality`): changed between frames, it takes effect on the next.
+    var quality = GraphicsQuality.best {
+        didSet {
+            guard quality != oldValue else { return }
+            if quality.shadowSize != shadowSize {
+                shadowSize = quality.shadowSize
+                shadowTexture = Renderer.makeShadowTexture(device: device, size: shadowSize)
+            }
+            // The scene's pictures are made again at the new size on the next frame.
+            targetSize = (0, 0)
+        }
+    }
+    private var shadowSize = GraphicsQuality.best.shadowSize
+    private var shadowTexture: MTLTexture
     /// The first-person gun and arms' own shadow map: a little over a metre across, so the gun shades the hands.
     private let vmShadowSize = 2048
     private let vmShadowTexture: MTLTexture
@@ -255,15 +267,7 @@ final class Renderer {
         rig = r
         skyTexture = textures.load(AssetPath.root.appendingPathComponent("textures/sky.jpg"), srgb: true)
 
-        let sd = MTLTextureDescriptor()
-        sd.textureType = .type2DArray
-        sd.pixelFormat = .depth32Float
-        sd.width = shadowSize
-        sd.height = shadowSize
-        sd.arrayLength = 2
-        sd.usage = [.renderTarget, .shaderRead]
-        sd.storageMode = .private
-        shadowTexture = device.makeTexture(descriptor: sd)!
+        shadowTexture = Renderer.makeShadowTexture(device: device, size: GraphicsQuality.best.shadowSize)
         let vd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: vmShadowSize, height: vmShadowSize, mipmapped: false)
         vd.usage = [.renderTarget, .shaderRead]
         vd.storageMode = .private
@@ -286,6 +290,19 @@ final class Renderer {
         }
         guard buildPipelines() else { return nil }
         Icons.load(device: device)
+    }
+
+    /// The sun's two shadow cascades, one slice each.
+    private static func makeShadowTexture(device: MTLDevice, size: Int) -> MTLTexture {
+        let sd = MTLTextureDescriptor()
+        sd.textureType = .type2DArray
+        sd.pixelFormat = .depth32Float
+        sd.width = size
+        sd.height = size
+        sd.arrayLength = 2
+        sd.usage = [.renderTarget, .shaderRead]
+        sd.storageMode = .private
+        return device.makeTexture(descriptor: sd)!
     }
 
     private func buildPipelines() -> Bool {
@@ -452,7 +469,8 @@ final class Renderer {
     private func ensureTargets(width: Int, height: Int) {
         if targetSize.w == width && targetSize.h == height { return }
         targetSize = (width, height)
-        let scale: Float = width > 2880 ? 2560 / Float(width) : 1
+        // Past 2880 wide it is drawn at 2560, and smaller again on the lower graphics steps; the HUD stays sharp (`final`).
+        let scale: Float = (width > 2880 ? 2560 / Float(width) : 1) * quality.renderScale
         let w = Swift.max(Int(Float(width) * scale), 16), h = Swift.max(Int(Float(height) * scale), 16)
 
         func tex(_ f: MTLPixelFormat, _ w: Int, _ h: Int, shared: Bool = false) -> MTLTexture {
@@ -920,23 +938,26 @@ final class Renderer {
 
         var c0 = cascadeMatrix(center: f.eye + float3(forward.x, 0, forward.z) * 12, radius: 30)
         var c1 = cascadeMatrix(center: mapCenter, radius: mapRadius)
-        var shadowParams = float4(26, 0.02, 0.06, 0)
+        // The normal offsets against acne are a texel or so: bigger on a coarser map.
+        let texelScale = Float(GraphicsQuality.best.shadowSize) / Float(shadowSize)
+        var shadowParams = float4(26, 0.02 * texelScale, 0.06 * texelScale, 0)
         var shadowDepthBias = float2(0.0004, 0.0004)
         var cascadeReach: [Float] = [60, 400]
         if let ws = worldStream {
             // Cascades that follow the camera: a sharp one for the first thirty metres, a wide one past it that
             // reaches further the higher the eye is above the ground.
             let groundBelow = ws.city.heightAt(f.eye.x, f.eye.z)
-            let far1 = simd_clamp((f.eye.y - groundBelow) * 2.2 + 320, 380, 1700)
+            let far1 = simd_clamp((f.eye.y - groundBelow) * 2.2 + 320, 380, 1700) * quality.shadowDistance
             let r0: Float = 34, r1 = far1 * 0.62
             let back0: Float = 260, back1 = r1 + 450
             c0 = streamCascade(center: f.eye + forward * 15, radius: r0, back: back0)
             c1 = streamCascade(center: f.eye + forward * far1 * 0.48, radius: r1, back: back1)
             let texel1 = r1 * 2 / Float(shadowSize)
-            shadowParams = float4(29, 0.03, texel1 * 1.6, 0)
+            shadowParams = float4(29, 0.03 * texelScale, texel1 * 1.6, 0)
             shadowDepthBias = float2(0.06 / (back0 * 2), (0.25 + texel1) / (back1 * 2))
             cascadeReach = [r0 + 40, r1 + 200]
             ws.debris = f.debris
+            ws.vegetation?.treeDetail = quality.treeDetail
             ws.prepare(eye: f.eye, viewProj: viewProj, cascades: [c0, c1], cascadeReach: cascadeReach, time: f.time)
         }
         let hasViewModel = !f.vmItems.isEmpty || !f.vmSkins.isEmpty
@@ -1470,7 +1491,7 @@ final class Renderer {
         post.vignette = 0.45
         post.flash = f.flash
         post.bloomStrength = 0.32
-        post.aoStrength = f.aoStrength
+        post.aoStrength = quality.ambientOcclusion ? f.aoStrength : 0
         post.damage = f.damage
         if let q = sightQuad {
             post.sightA = float4(q[0].x, q[0].y, q[1].x, q[1].y)
@@ -1493,8 +1514,11 @@ final class Renderer {
             e.endEncoding()
         }
 
-        fullscreen(aoRaw, pSSAO, texel: float2(1 / Float(depth.width), 1 / Float(depth.height))) { $0.setFragmentTexture(depth, index: 0) }
-        fullscreen(aoBlur, pSSAOBlur, texel: float2(1 / Float(aoRaw.width), 1 / Float(aoRaw.height))) { $0.setFragmentTexture(aoRaw, index: 0) }
+        // Without ambient occlusion its strength is 0: the composite leaves it out, whatever `aoBlur` holds.
+        if quality.ambientOcclusion {
+            fullscreen(aoRaw, pSSAO, texel: float2(1 / Float(depth.width), 1 / Float(depth.height))) { $0.setFragmentTexture(depth, index: 0) }
+            fullscreen(aoBlur, pSSAOBlur, texel: float2(1 / Float(aoRaw.width), 1 / Float(aoRaw.height))) { $0.setFragmentTexture(aoRaw, index: 0) }
+        }
 
         var source: MTLTexture = hdr
         for (i, level) in bloom.enumerated() {

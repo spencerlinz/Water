@@ -563,6 +563,10 @@ if arguments.contains("--frame-bench") {
     FrameBench.run()
     exit(0)
 }
+if arguments.contains("--quality-bench") {
+    FrameBench.qualityRun()
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--facade-shots"), i + 1 < arguments.count {
     FacadeShots.run(directory: arguments[i + 1])
     exit(0)

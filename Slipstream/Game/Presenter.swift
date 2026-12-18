@@ -2150,6 +2150,8 @@ final class Presenter {
 
         let player = game.player!
         var viewer: Soldier? = player
+        // The mech whose pilot the view is with (theirs, or one being watched): `viewer` is nil for it.
+        var cockpit: Mech?
         var firstPerson = player.alive
         if let c = cameraSoldierOverride { viewer = c; firstPerson = c.alive }
 
@@ -2265,6 +2267,7 @@ final class Presenter {
             // Watching someone who pilots one is the same view as theirs ("through their eyes" is never from inside the
             // hull, with the gun they had on foot); over their shoulder, the same from further back.
             let theirs = pilot === player || spectateView == .firstPerson
+            cockpit = m
             let pilotYaw = pilot.anim.drawnPos == nil ? pilot.yaw : pilot.anim.drawnYaw
             let pilotPitch = pilot.anim.drawnPos == nil ? pilot.pitch : pilot.anim.drawnPitch
             let v = Mech.view(of: m, yaw: pilotYaw, pitch: pilotPitch)
@@ -2492,7 +2495,7 @@ final class Presenter {
 
         addZombieLights(f)
         // Looking out of the void, there's nobody.
-        let seer = directedCamera == nil ? viewer?.mechID.flatMap(game.mech) : nil
+        let seer = directedCamera == nil ? cockpit ?? viewer?.mechID.flatMap(game.mech) : nil
         voidSeer = seer?.inVoid == true ? seer : nil
         voidLook += ((voidSeer != nil ? 1 : 0) - voidLook) * Swift.min(1, dt * (voidSeer != nil ? 9 : 5))
         if voidLook < 0.002 { voidLook = 0 }

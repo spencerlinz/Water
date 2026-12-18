@@ -5,7 +5,7 @@ import simd
 /// - its state crosses the network, and its parts file agrees with the game's numbers;
 /// - it is between SYLVARA's height and the first mech's, with 8,000 armour;
 /// - a station sells it for $18,000, with its four lines at Mk I;
-/// - Fire, again and again, cuts a combo of three: down, up off the ground, and a slide a mech's length to its right,
+/// - Fire, again and again, cuts a combo of three: down, a jump snapped up and slammed down, and a cut where it stands,
 ///   hurting the mech in front of it. At Mk III, five, the last a leap that homes in on the nearest enemy and comes down
 ///   on them;
 /// - damage to mechs charges its core, and nothing else does;
@@ -177,7 +177,7 @@ extension MechTest {
             face(yaw0)
             let before = o.health
             let from = m.pos
-            var rose: Float = 0
+            var rose: Float = 0, aloft: Float = 0
             var steps: [Int] = []
             // Pressed again each time a move is cutting, as a player chains it.
             for _ in 0..<Int(3 / dt) {
@@ -187,15 +187,16 @@ extension MechTest {
                 game.royale?.phase = .live
                 game.update(dt: dt, playerCmd: c)
                 rose = Swift.max(rose, m.pos.y - game.mechGround(m.pos))
+                if m.raijin.step == 1 && m.raijin.moveT > 0 && m.pos.y > game.mechGround(m.pos) + 0.3 { aloft += dt }
                 if m.raijin.moveT > 0 && steps.last != m.raijin.step { steps.append(m.raijin.step) }
                 // Back where it was, the mech it fights kept in front of it.
                 if steps.count >= 3 && m.raijin.moveT <= 0 { break }
             }
             let slid = dot(m.pos - from, right)
             check("Fire, again and again, chains three moves at Mk I and no more", steps == [0, 1, 2], "\(steps)")
-            check("the second throws it up off the ground", rose > 1.5, String(format: "%.1f m up", rose))
-            check("the third slides it a mech's length to its right", slid > Mech.raijinSlide * 0.7 && slid < Mech.raijinSlide * 1.5,
-                  String(format: "%.1f m", slid))
+            check("the second snaps it up off the ground and slams it back down, quick", rose > Mech.hopHeight * 0.7 && aloft < 0.45,
+                  String(format: "%.1f m up, %.2f s off the ground", rose, aloft))
+            check("the third cuts where it stands, moving it nowhere", abs(slid) < 2.5, String(format: "%.1f m to its right", slid))
             let dealt = before - o.health
             check("its cuts hurt the mech in front of it", dealt >= Mech.raijinVsMech * 2, String(format: "%.0f", dealt))
             check("and every bit of that charges its core", abs(m.raijin.charge - dealt / Mech.coreCharge) < 0.01,
@@ -304,7 +305,21 @@ extension MechTest {
             game.royale?.phase = .live
             game.update(dt: dt, playerCmd: fire)
             let firing = m.raijin.laserT > 0
-            step(2.02, cmd: UserCmd(yaw: a.yaw, pitch: a.pitch))
+            // Held on target, as a hand on the mouse holds it: its recoil throws the view about each step (up, and
+            // left and right), and the beam goes where the view looks.
+            var climbed: Float = 0, left: Float = 0, right: Float = 0, offView: Float = 0
+            for _ in 0..<Int(2.02 / dt) {
+                game.royale?.phase = .live
+                game.update(dt: dt, playerCmd: UserCmd(yaw: a.yaw, pitch: a.pitch))
+                climbed += Swift.max(me.pitch - a.pitch, 0)
+                let aside = wrapAngle(a.yaw - me.yaw)
+                left = Swift.min(left, aside); right = Swift.max(right, aside)
+                let (from, to) = game.beamLine(m)
+                offView = Swift.max(offView, acos(simd_clamp(dot(normalize(to - from), normalize(game.mechAim(m) - from)), -1, 1)))
+            }
+            check("its recoil kicks its pilot's view, up and to both sides, for the hand to hold", climbed > 0 && left < -1e-4 && right > 1e-4,
+                  String(format: "up %.4f in all, aside %.4f to %.4f rad", climbed, left, right))
+            check("and the beam goes where the view looks", offView < 0.001, String(format: "%.4f rad off", offView))
             let took = 20000 - o.health
             check("charged, the grenade key fires the beam", firing, "")
             check("400 every tenth of a second (2,000 a half second) to a mech in it", took >= 19 * Mech.beamDamage && took <= 21 * Mech.beamDamage + 1
@@ -412,6 +427,16 @@ extension MechTest {
             away = length(away) > 0.1 ? normalize(away) : float3(1, 0, 0)
             let half = Swift.max(box.max.x - box.min.x, box.max.z - box.min.z) * 0.5
             let spot = float3(c.x, 0, c.z) + away * (half + m.spec.radius + 4)
+            // Out of the blade's reach, nothing.
+            let far = spot + away * 8
+            stand(m, at: float3(far.x, game.mechGround(far), far.z))
+            face(atan2(away.x, away.z))
+            let untouched = game.world.damage.current.down.count
+            m.raijin.step = 0
+            game.raijinStrike(me, m)
+            step(1.5, cmd: cmd())
+            check("a cut that doesn't reach a building leaves it standing", game.world.damage.current.down.count == untouched,
+                  "\(game.world.damage.current.down.count - untouched) parts down")
             stand(m, at: float3(spot.x, game.mechGround(spot), spot.z))
             face(atan2(away.x, away.z))
             let before = game.world.damage.current.down.count
@@ -438,7 +463,8 @@ extension MechTest {
             step(1.2, cmd: run)
             let running = m.speed
             // Running hard, the katana in its right hand alone, its point dragging along the ground.
-            var heights: [Float] = [], hands: Float = 0
+            var heights: [Float] = [], hands: Float = 0, bent: Float = 0, outs: [Float] = []
+            var elbows: [Float] = [], swing: [(hand: Float, foot: Float)] = []
             for _ in 0..<Int(0.8 / dt) {
                 game.royale?.phase = .live
                 game.update(dt: dt, playerCmd: run)
@@ -446,10 +472,42 @@ extension MechTest {
                 let tip = m.katana(game.pose(of: m)).tip
                 heights.append(tip.y - game.mechGround(tip))
                 hands = Swift.max(hands, m.raijinHold.twoHands)
+                // Arm and blade one line: the bend from the shoulder's line to the blade's, and how far out from its
+                // side the line leans, seen from behind (out to its right against straight down).
+                let p = game.pose(of: m), blade = m.katana(p)
+                let shoulder = p.armR.transformPoint(.zero)
+                let fistR = p.fore[0].transformPoint(float3(0, -Mech.raijinForearm * Mech.size, 0))
+                let arm = normalize(blade.tip - shoulder), sword = normalize(blade.tip - blade.grip)
+                // (From the shoulder to the fist, against the blade: the elbow and the wrist both.)
+                bent = Swift.max(bent, acos(simd_clamp(dot(normalize(fistR - shoulder), sword), -1, 1)))
+                let right = float3(cos(m.yaw), 0, -sin(m.yaw))
+                outs.append(atan2(dot(arm, right), -arm.y))
+                // The left arm: its elbow's bend, and how far forward its fist is against how far forward its foot is.
+                let upperL = normalize(p.armL.transformDir(float3(0, -1, 0))), foreL = normalize(p.fore[1].transformDir(float3(0, -1, 0)))
+                elbows.append(acos(simd_clamp(dot(upperL, foreL), -1, 1)) * 180 / .pi)
+                let ahead = float3(-sin(m.yaw), 0, -cos(m.yaw))
+                let fistL = p.fore[1].transformPoint(float3(0, -Mech.raijinForearm * Mech.size, 0))
+                swing.append((dot(fistL - p.armL.transformPoint(.zero), ahead), dot(p.foot[0].transformPoint(.zero) - m.pos, ahead)))
             }
             heights.sort()
             if heights.isEmpty { heights = [99] }
             let tipLow = heights[heights.count / 10], tipMid = heights[heights.count / 2], tipHigh = heights[heights.count * 9 / 10]
+            outs.sort()
+            let out = outs.isEmpty ? 0 : outs[outs.count / 2] * 180 / .pi
+            check("its arm and the katana one straight line, out 30° from its side", bent < 0.2 && abs(out - 30) < 8,
+                  String(format: "%.0f° out, bent %.0f° at most", out, bent * 180 / .pi))
+            elbows.sort()
+            let elbow = elbows.isEmpty ? 0 : elbows[elbows.count / 2]
+            func corr(_ xs: [(hand: Float, foot: Float)]) -> Float {
+                guard xs.count > 2 else { return 0 }
+                let n = Float(xs.count), mh = xs.map(\.hand).reduce(0, +) / n, mf = xs.map(\.foot).reduce(0, +) / n
+                let c = xs.map { ($0.hand - mh) * ($0.foot - mf) }.reduce(0, +)
+                let vh = xs.map { ($0.hand - mh) * ($0.hand - mh) }.reduce(0, +), vf = xs.map { ($0.foot - mf) * ($0.foot - mf) }.reduce(0, +)
+                return c / Swift.max((vh * vf).squareRoot(), 1e-6)
+            }
+            let against = corr(swing)
+            check("its left arm runs: the elbow square, the fist swinging forward as the left foot goes back", abs(elbow - 90) < 15 && against < -0.5,
+                  String(format: "elbow %.0f°, fist against foot %.2f", elbow, against))
             check("sprinting, it holds the katana in one hand, its point dragging along the ground",
                   hands < 0.1 && tipLow > -0.6 && tipHigh < 0.6,
                   String(format: "the point %.2f / %.2f / %.2f m off the ground (10%%, half, 90%%; %.2f at most)", tipLow, tipMid, tipHigh, heights.last ?? 0))

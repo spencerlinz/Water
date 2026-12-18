@@ -88,6 +88,10 @@ enum GameSound {
     case mechCannon(float3, own: Bool)
     /// PHASM (`MechPhasm.swift`): its blink, torn open where it goes in and where it comes out; its cloak going on or off.
     case phasmBlink(float3, float3, own: Bool)
+    /// RAIJIN (`MechRaijin.swift`): into the void (a suck of air and a thunderclap) or out of it (a crack and a rising
+    /// shimmer); its beam firing (a thunderous blast), and its crackling hum, again every couple of seconds it lasts.
+    case raijinVoid(float3, into: Bool, own: Bool)
+    case raijinBeam(float3, start: Bool, own: Bool)
     case phasmCloak(float3, on: Bool)
     case plasmaHit(float3)
     case vent(float3)

@@ -550,6 +550,12 @@ final class AudioSystem {
             // Torn open where it goes in, and where it comes out (its pilot hears that one as their own).
             if own { playOwnMech(buffers["phasmBlink"]!, volume: 0.55) } else { placeMech("phasmBlink", at: from, volume: 0.4, pool: .long, range: 220) }
             if !own { placeMech("phasmBlink", at: to, volume: 0.4, pool: .long, range: 220) }
+        case let .raijinVoid(pos, into, own):
+            let name = into ? "raijinVoidIn" : "raijinVoidOut"
+            if own { playOwnMech(buffers[name]!, volume: 0.8) } else { placeMech(name, at: pos, volume: 0.75, pool: .long, range: 320) }
+        case let .raijinBeam(pos, start, own):
+            let name = start ? "raijinBeamStart" : "raijinBeamHum"
+            if own { playOwnMech(buffers[name]!, volume: start ? 0.9 : 0.5) } else { placeMech(name, at: pos, volume: start ? 1 : 0.6, pool: .long, range: start ? 900 : 450) }
         case let .phasmCloak(pos, on):
             // Only close by: it is meant to be missed.
             if inEarshot(pos, 30) { play3D(buffers["phasmCloak"]!, at: pos, volume: on ? 0.35 : 0.25) }
@@ -2772,6 +2778,71 @@ extension AudioSystem {
             mechBank["sniperCharge"] = [[b], [matched(mid, to: mid, by: 1.6)], [matched(far, to: far, by: 1.6)]]
         }
         if let b = buffers["sniperShot"] { mechBank["sniperShot"] = bands([b], mid: 2200, far: 700, echo: 0.4) }
+
+        // RAIJIN, the thunder god's mech (`MechRaijin.swift`). Into the void: the air sucked in, swelling, then a
+        // thunderclap as it tears and a falling shimmer; out of it: an electric crack, a buzz, a shimmer rising.
+        func rc(_ hz: Double) -> Float { Float(1 - exp(-2 * .pi * hz / AudioSystem.sampleRate)) }
+        func renv(_ t: Double, _ a: Double, _ d: Double) -> Float { Float(Swift.min(t / a, 1) * exp(-Swift.max(t - a, 0) * d)) }
+        func rsoft(_ x: Float, _ k: Float) -> Float { tanh(x * k) / tanh(k) }
+        var viLP: Float = 0, viLP2: Float = 0, viBoom: Double = 0, viShim: Double = 0
+        buffers["raijinVoidIn"] = normalized(make(1.4) { t, _ in
+            let n = Float.random(in: -1...1)
+            let x = Swift.min(t / 0.32, 1)
+            viLP += (n - viLP) * rc(200 + 3800 * x * x)
+            let suck = viLP * Float(x * x) * (t < 0.32 ? 1 : Float(exp(-(t - 0.32) * 30))) * 1.4
+            let k = Swift.max(t - 0.32, 0), hit: Float = t >= 0.32 ? 1 : 0
+            viLP2 += (n - viLP2) * rc(900 * exp(-k * 3) + 120)
+            let crack = (n * renv(k, 0.001, 40) * 0.9 + viLP2 * renv(k, 0.005, 3.2) * 1.6) * hit
+            viBoom += 2 * .pi * (55 - 25 * Swift.min(k / 0.6, 1)) / AudioSystem.sampleRate
+            let boom = Float(sin(viBoom)) * renv(k, 0.01, 2.6) * 0.9 * hit
+            viShim += 2 * .pi * (1300 * exp(-k * 2.5) + 260) / AudioSystem.sampleRate
+            let shim = Float(sin(viShim) + 0.5 * sin(viShim * 1.5)) * renv(k, 0.02, 3) * 0.22 * hit
+            return rsoft(suck + crack + boom + shim, 1.5)
+        }, peak: 0.85)
+        var voBuzz: Double = 0, voShim: Double = 0, voLP: Float = 0
+        buffers["raijinVoidOut"] = normalized(make(1.0) { t, _ in
+            let n = Float.random(in: -1...1)
+            voLP += (n - voLP) * rc(2500 * exp(-t * 6) + 200)
+            let crack = n * renv(t, 0.0008, 60) + voLP * renv(t, 0.003, 7) * 1.2
+            voBuzz += 2 * .pi * 140 / AudioSystem.sampleRate
+            let buzz = Float(sin(voBuzz) > 0 ? 1 : -1) * renv(t, 0.002, 9) * 0.25
+            voShim += 2 * .pi * (350 + 1500 * Swift.min(t / 0.5, 1)) / AudioSystem.sampleRate
+            let shim = Float(sin(voShim)) * renv(t, 0.05, 5) * 0.2
+            let thump = Float(sin(2 * .pi * 60 * t)) * renv(t, 0.004, 10) * 0.8
+            return rsoft(crack + buzz + shim + thump, 1.5)
+        }, peak: 0.85)
+        // Its beam: thunder breaking as it fires, an electric roar; then while it lasts, a crackling hum (two seconds,
+        // faded at both ends so one laid over the last carries on).
+        var bsLP: Float = 0, bsLP2: Float = 0, bsRoar: Double = 0, bsBoom: Double = 0
+        buffers["raijinBeamStart"] = normalized(make(2.4) { t, _ in
+            let n = Float.random(in: -1...1)
+            bsLP += (n - bsLP) * rc(1400 * exp(-t * 1.5) + 150)
+            bsLP2 += (bsLP - bsLP2) * rc(90)
+            let crack = n * renv(t, 0.001, 30) * 0.9 + bsLP * renv(t, 0.01, 1.6) * 1.3 + bsLP2 * renv(t, 0.05, 1.2) * 2.5
+            bsBoom += 2 * .pi * (48 - 20 * Swift.min(t / 1.2, 1)) / AudioSystem.sampleRate
+            let boom = Float(sin(bsBoom)) * renv(t, 0.01, 1.4)
+            bsRoar += 2 * .pi * (110 + 30 * sin(2 * .pi * 7 * t)) / AudioSystem.sampleRate
+            let roar = Float(sin(bsRoar) + 0.5 * sin(bsRoar * 2) + 0.33 * sin(bsRoar * 3)) * renv(t, 0.08, 1.1) * 0.35
+            return rsoft(crack + boom + roar, 1.8)
+        }, peak: 0.9)
+        var bhPh: Double = 0, bhLP: Float = 0
+        buffers["raijinBeamHum"] = normalized(make(2.0) { t, _ in
+            let n = Float.random(in: -1...1)
+            bhPh += 2 * .pi * (98 + 4 * sin(2 * .pi * 0.7 * t)) / AudioSystem.sampleRate
+            var saw: Float = 0
+            for h in 1...7 { saw += Float(sin(bhPh * Double(h))) / Float(h) }
+            let tremolo = Float(0.75 + 0.25 * sin(2 * .pi * 23 * t))
+            bhLP += (n - bhLP) * rc(3000)
+            // Crackle: sparse snaps of noise.
+            let snap: Float = Float.random(in: 0...1) < 0.0009 ? 6 : 0
+            let crackle = bhLP * (0.25 + snap)
+            let fade = Float(Swift.min(t / 0.15, 1) * Swift.min((2.0 - t) / 0.15, 1))
+            return rsoft((saw * 0.35 * tremolo + crackle * 0.4) * fade, 1.4)
+        }, peak: 0.7)
+        for (name, mid, far, echo) in [("raijinVoidIn", 1800.0, 500.0, Float(0.35)), ("raijinVoidOut", 2000, 500, 0.3),
+                                       ("raijinBeamStart", 2000, 600, 0.45), ("raijinBeamHum", 1500, 400, 0)] {
+            if let b = buffers[name] { mechBank[name] = bands([b], mid: mid, far: far, echo: echo) }
+        }
 
         // A rocket leaving its pod: a pop, a whoomp swelling as it lights, and the motor's roar going away with a crackle.
         var rh: Float = 0, rr: Float = 0, rr2: Float = 0, rph = 0.0

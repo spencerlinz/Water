@@ -154,7 +154,8 @@ enum MarkShots {
             tiles.append(shoot(m, turn: .pi * 0.8, width: 420, height: 500, close: 1.05, label: "run, behind"))
             moving("void", 0.9) { $0.forward = 1; $0.sprint = true; $0.crouch = true }
             // And as its pilot sees it from in there.
-            presenter.voidLook = 1
+            // (A frame's worth of time first, for the look to come on as it would.)
+            presenter.buildFrame(frame, dt: 1)
             tiles.append(shoot(m, turn: 0, width: 420, height: 500, pilot: true, label: "void, its pilot's view"))
             presenter.voidLook = 0
             step(Mech.raijinVoidTime + 0.5, UserCmd(yaw: 0, pitch: 0))

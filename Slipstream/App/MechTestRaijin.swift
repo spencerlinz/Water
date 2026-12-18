@@ -36,7 +36,6 @@ extension MechTest {
             s.health = 100
             s.kit = RoyaleKit()
             s.vinedBy = nil
-            s.pinnedBy = nil
         }
         func stand(_ who: Mech, at p: float3) {
             who.pos = float3(p.x, game.mechGround(p + float3(0, 3, 0)), p.z)
@@ -49,15 +48,15 @@ extension MechTest {
             var n = MechNet()
             n.id = 15; n.kind = Mech.Kind.raijin.rawValue; n.health = 8000
             var r = RaijinNet()
-            r.step = 3; r.moveT = 41; r.slideT = 0; r.stabT = 12; r.pinT = 150; r.laserT = 612; r.charge = 200; r.stabCool = 33
-            r.pinned = 1004; r.leapTo = float3(3, 2, -90); r.slideDir = float2(0.6, -0.8)
+            r.step = 3; r.moveT = 41; r.slideT = 0; r.healT = 37; r.laserT = 612; r.charge = 200; r.flash = 9; r.guardK = 140
+            r.leapTo = float3(3, 2, -90); r.slideDir = float2(0.6, -0.8)
             n.raijin = r
             n.features = Mech.Features([.armor, .cannon, .combo, .sword]).rawValue
             var w = ByteWriter(kind: .snapshot)
             n.encode(&w)
             var rd = ByteReader(w.data)
             _ = (rd.u32(), rd.u8(), rd.u8())
-            check("RAIJIN's combo, slide, stab, drain, beam and charge cross the network in a mech's state",
+            check("RAIJIN's combo, slide, guard, healing, beam and charge cross the network in a mech's state",
                   MechNet(&rd) == n && rd.ok && rd.remaining == 0, "")
         }
 
@@ -277,7 +276,24 @@ extension MechTest {
             step(Mech.comboRest + 0.2, cmd: cmd())
             m.raijin.charge = 0.99
             press({ $0.grenade = true }, then: 0.1)
-            check("its core not quite charged: the grenade key fires nothing", m.raijin.laserT == 0, "")
+            check("its core not quite charged: the grenade key fires nothing", m.raijin.laserT == 0 && m.raijin.healT == 0, "")
+            // As it comes (CORE Mk I) the charge only heals it, whichever key; the beam comes with the first upgrade.
+            check("it comes with CORE Mk I, and no beam", m.mark(.cannon) == 1 && !m.raijinLaser, "Mk \(m.mark(.cannon))")
+            m.health = 3000
+            m.raijin.charge = 1
+            press({ $0.grenade = true }, then: Mech.raijinHealTime * 0.5)
+            let halfway = m.health
+            step(Mech.raijinHealTime * 0.5 + 0.1, cmd: cmd())
+            check("charged at CORE Mk I, the grenade key heals it whole instead, over a moment; no beam",
+                  m.raijin.laserT == 0 && abs(halfway - 5500) < 400 && m.health == m.maxHealth && m.raijin.charge == 0,
+                  String(format: "%.0f halfway, %.0f of %.0f after", halfway, m.health, m.maxHealth))
+            game.fitNextMark(m, .cannon)
+            m.health = 3000
+            m.raijin.charge = 1
+            press({ $0.melee = true }, then: Mech.raijinHealTime + 0.1)
+            check("at CORE Mk II the melee key still heals it whole", m.raijin.laserT == 0 && m.health == m.maxHealth && m.raijin.charge == 0,
+                  String(format: "%.0f", m.health))
+            check("and it has its beam", m.raijinLaser && m.beamTime == 8, String(format: "%.0f s", m.beamTime))
             let o = enemyMech(102, .seeker, at: m.pos + fwd * 70, yaw: yaw0 + .pi)
             o.health = 20000
             m.raijin.charge = 1
@@ -344,68 +360,6 @@ extension MechTest {
             m.raijin.charge = 0
         } else {
             check("a building to fire the beam through", false, "none found")
-        }
-
-        // MARK: the stab
-
-        do {
-            stand(m, at: open)
-            face(yaw0)
-            step(0.4, cmd: cmd())
-            // A SEEKER behind it, 20,000 armour: the drain heals RAIJIN whole.
-            let o = enemyMech(103, .seeker, at: m.pos - fwd * 9, yaw: yaw0)
-            o.health = 20000
-            m.health = 2000
-            press({ $0.melee = true }, then: Mech.stabStrike + 0.05)
-            let stuck = m.raijin.pinned == o.id + 1000 && m.raijin.pinT > 0
-            check("the sights key spins it round and stabs the mech behind it, stuck on the blade", stuck, "pinned \(m.raijin.pinned)")
-            let at = o.pos
-            step(Mech.drainTime + 0.1, cmd: cmd())
-            let drained = 20000 - Mech.stabVsMech - o.health
-            check("drained 33% of all its armour, in three ticks", abs(drained - 0.33 * o.maxHealth) < 1,
-                  String(format: "%.0f of %.0f", drained, o.maxHealth))
-            check("held where it was meanwhile", length(o.pos - at) < 0.5, String(format: "%.1f m", length(o.pos - at)))
-            check("and every bit of it healing RAIJIN: a SEEKER's worth heals it whole", m.health == m.maxHealth,
-                  String(format: "%.0f of %.0f", m.health, m.maxHealth))
-            check("then it lets go, and waits", m.raijin.pinT == 0 && m.raijin.pinned < 0 && m.raijin.stabCool > 0, "")
-            game.mechs.removeAll { $0 === o }
-
-            // Someone on foot: 11 of their 100 a tick.
-            step(m.raijin.stabCool + 0.1, cmd: cmd())
-            revive(rival)
-            put(rival, m.pos - fwd * 8)
-            m.health = 2000
-            press({ $0.melee = true }, then: Mech.stabStrike + 0.05)
-            let pinned = rival.pinnedBy == m.id
-            var walk = UserCmd(yaw: rival.yaw, pitch: 0)
-            walk.forward = 1
-            game.raijinPin(rival, &walk)
-            check("someone on foot behind it is stuck too, and can't walk away", pinned && walk.forward == 0, "")
-            let had = rival.health
-            step(Mech.drainTime + 0.1, cmd: cmd())
-            check("drained 11 a tick, three times, into RAIJIN", abs(had - rival.health - 33) < 0.5 && abs(m.health - 2033) < 0.5,
-                  String(format: "they lost %.0f, it has %.0f", had - rival.health, m.health))
-            check("and let go", rival.pinnedBy == nil, "")
-            revive(rival)
-            put(rival, raijinParking(station))
-
-            // GABRIEL behind it, turned to face it (facing the way RAIJIN does, from behind it), its shield between them:
-            // the stab glances off.
-            step(m.raijin.stabCool + 0.1, cmd: cmd())
-            let g = enemyMech(104, .cleric, at: m.pos - fwd * 11, yaw: yaw0)
-            let had2 = g.health
-            // Held up as its pilot would hold it (with nobody in it, it would come down).
-            for i in 0..<Int((Mech.stabStrike + 0.05) / dt) + 1 {
-                g.guardUp = true
-                g.guardK = 1
-                game.royale?.phase = .live
-                game.update(dt: dt, playerCmd: cmd { if i == 0 { $0.melee = true } })
-            }
-            check("GABRIEL's shield turns the stab aside: nothing stuck, nothing drained", m.raijin.pinned < 0 && g.health == had2,
-                  "pinned \(m.raijin.pinned), \(Int(had2 - g.health)) off it; shield whole \(g.shieldWhole), guard \(g.guardK), "
-                  + "passes \(g.shieldPasses(game.pose(of: g), at: g.pos + float3(0, g.spec.hipHeight, 0), from: m.pos + float3(0, m.spec.hipHeight, 0)))")
-            game.mechs.removeAll { $0 === g }
-            step(Mech.stabTime, cmd: cmd())
         }
 
         // MARK: a combo that meets no one, and the guard

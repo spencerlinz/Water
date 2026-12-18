@@ -2,8 +2,9 @@ import Foundation
 import simd
 
 extension HUD {
-    /// RAIJIN's slots (`MechRaijin.swift`) in the mech panel: the combo, the stab, the core and the slide, each with its
+    /// RAIJIN's slots (`MechRaijin.swift`) in the mech panel: the combo, the heal, the beam and the slide, each with its
     /// icon (`Assets/icons/raijin_*`), its key, and how ready it is; the core's charge, and the beam's time while it fires.
+    /// Before CORE Mk II there's no beam: its slot says when it comes.
     func drawRaijinSlots(_ ui: UIBatch, _ m: Mech, x: Float, y: Float, slotW: Float, swordKey: String, climbOut: String) {
         let W = ui.size.x
         let st = m.raijin
@@ -31,17 +32,26 @@ extension HUD {
         let moves = m.comboLength
         let combo = st.moveT > 0 ? "COMBO  \(st.step + 1)/\(moves)" : "COMBO x\(moves)"
         slot(0, icon: "raijin_combo", .combo, inputName(.fire), combo, st.moveT > 0 ? Float(st.step + 1) / Float(moves) : 1 - st.comboCool / Mech.comboRest)
-        let stab = st.pinT > 0 ? "DRAINING" : st.stabCool > 0 ? String(format: "STAB  %.0f", st.stabCool.rounded(.up)) : "SPIN STAB"
-        slot(1, icon: "raijin_stab", nil, inputName(.melee), stab, st.pinT > 0 ? 1 - st.pinT / Mech.drainTime : 1 - st.stabCool / Mech.stabRest, hot: st.pinT > 0)
-        let core = st.laserT > 0 ? String(format: "BEAM  %.0f", (m.beamTime - st.laserT).rounded(.up))
-            : st.charge >= 1 ? "CORE READY" : "CORE  \(Int(st.charge * 100))%"
-        slot(2, icon: "raijin_core", .cannon, inputName(.grenade), core, st.charge, hot: st.charge >= 1 || st.laserT > 0)
+        let charged = st.charge >= 1 && st.laserT <= 0 && st.healT <= 0
+        let heal = st.healT > 0 ? "HEALING" : charged ? "HEAL READY" : "HEAL  \(Int(st.charge * 100))%"
+        slot(1, icon: "raijin_armor", nil, inputName(.melee), heal, st.healT > 0 ? st.healT / Mech.raijinHealTime : st.charge,
+             hot: charged || st.healT > 0)
+        if m.raijinLaser {
+            let beam = st.laserT > 0 ? String(format: "BEAM  %.0f", (m.beamTime - st.laserT).rounded(.up))
+                : charged ? "BEAM READY" : "BEAM  \(Int(st.charge * 100))%"
+            slot(2, icon: "raijin_core", .cannon, inputName(.grenade), beam, st.laserT > 0 ? 1 - st.laserT / m.beamTime : st.charge,
+                 hot: charged || st.laserT > 0)
+        } else {
+            slot(2, icon: "raijin_core", nil, "-", "BEAM AT CORE MK II", 0)
+        }
         let slide = st.slideT > 0 ? "SLIDING" : "SLIDE"
         let guardOrSlide = st.guardK > 0 ? "ON GUARD" : slide
         slot(3, icon: "raijin_blade", .sword, st.guardK > 0 ? inputName(.scope) : inputName(.crouch), guardOrSlide,
              st.guardK > 0 ? st.guardK : st.slideCool > 0 ? 1 - st.slideCool / Mech.raijinSlideCool : 1, hot: st.guardK >= 1)
-        if st.charge >= 1 && st.laserT <= 0 {
-            ui.text("CORE CHARGED - \(inputName(.grenade)) TO FIRE THE BEAM", W * 0.5, y - 44, size: 15, color: float4(0.6, 0.9, 1, 0.95), align: .center)
+        if charged {
+            let say = m.raijinLaser ? "CORE CHARGED - \(inputName(.melee)) TO HEAL, \(inputName(.grenade)) TO FIRE THE BEAM"
+                : "CORE CHARGED - \(inputName(.melee)) TO HEAL"
+            ui.text(say, W * 0.5, y - 44, size: 15, color: float4(0.6, 0.9, 1, 0.95), align: .center)
         }
         ui.text("\(inputName(.fire)) AGAIN TO CHAIN    \(inputName(.jump)) JUMP    \(inputName(.scope)) GUARD    DAMAGE TO MECHS CHARGES THE CORE\(climbOut)",
                 W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)

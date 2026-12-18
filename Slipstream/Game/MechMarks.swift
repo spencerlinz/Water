@@ -175,10 +175,10 @@ extension Mech {
             ]
         case .raijin:
             return [
-                track(.cannon, "RAIJIN CORE", (0, "Damage to mechs charges the ring in its chest; charged, a beam for 8 s: 400 every tenth of a second, through buildings."),
-                      (6000, "The beam lasts 10 s."),
-                      (9000, "The beam lasts 12 s."),
-                      tide: "The beam lasts 14 s."),
+                track(.cannon, "RAIJIN CORE", (0, "Damage to mechs charges the ring in its chest; charged, Melee heals it whole."),
+                      (6000, "Or the charge fires a beam: 8 s, 400 every tenth of a second, through buildings."),
+                      (9000, "The beam lasts 10 s."),
+                      tide: "The beam lasts 12 s."),
                 track(.combo, "RAIJIN COMBO", (0, "Three moves: down, up, a slide right."),
                       (4500, "Four: another slide right."),
                       (7000, "Five: and a leap onto the nearest enemy, slashing down."),

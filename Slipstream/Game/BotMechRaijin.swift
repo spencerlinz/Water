@@ -2,8 +2,8 @@ import Foundation
 import simd
 
 // A bot in RAIJIN (`MechRaijin.swift`): it runs in on whoever it fights, sliding in from a distance; up close and in
-// front it cuts its whole combo; whoever is behind it gets the spin and the stab; and once its core is charged, an enemy
-// mech in its sights gets the beam.
+// front it cuts its whole combo; and once its core is charged it heals itself when it's hurt, or, if it has the beam and
+// isn't, an enemy mech in its sights gets the beam.
 
 extension BotBrain {
     /// The fight, every tick it has someone in sight.
@@ -12,15 +12,15 @@ extension BotBrain {
         let flatD = length(float2(t.pos.x - m.pos.x, t.pos.z - m.pos.z))
         let off = abs(wrapAngle(atan2(-(t.pos.x - m.pos.x), -(t.pos.z - m.pos.z)) - m.yaw))
         let wide = theirs?.spec.radius ?? 0
-        let busy = st.stabT > 0 || st.pinT > 0 || st.laserT > 0
-        // The beam: charged, and a mech in its sights (or a few of them on foot near together).
-        if st.charge >= 1 && !busy && onTarget && d < 260 && (theirs != nil || g.raijinCrowd(m, near: t.pos) >= 3) {
-            cmd.grenade = true
+        let busy = st.healT > 0 || st.laserT > 0
+        // Charged and badly hurt (or charged with no beam to fire, and hurt at all): heal.
+        if st.charge >= 1 && !busy && (m.health < m.maxHealth * 0.45 || (!m.raijinLaser && m.health < m.maxHealth * 0.8)) {
+            cmd.melee = true
             return
         }
-        // Behind it, near: spin and stab.
-        if !busy && st.moveT <= 0 && st.stabCool <= 0 && raijinBehind(g, m) {
-            cmd.melee = true
+        // The beam: charged, and a mech in its sights (or a few of them on foot near together).
+        if st.charge >= 1 && !busy && m.raijinLaser && onTarget && d < 260 && (theirs != nil || g.raijinCrowd(m, near: t.pos) >= 3) {
+            cmd.grenade = true
             return
         }
         // In front and in reach: the combo, pressed again and again to chain it (it lets go between presses).
@@ -34,19 +34,6 @@ extension BotBrain {
             cmd.forward = 1
             cmd.crouch = st.slideT > 0 || (!st.crouchHeld && m.speed > Mech.raijinSlideMin)
         }
-    }
-
-    /// Whether an enemy is behind it, within the stab's reach.
-    func raijinBehind(_ g: Game, _ m: Mech) -> Bool {
-        let back = float2(sin(m.yaw), cos(m.yaw))
-        func behind(_ q: float3, _ wide: Float) -> Bool {
-            let d = float2(q.x - m.pos.x, q.z - m.pos.z), l = length(d)
-            guard l < Mech.stabReach * 0.85 + wide, l > 0.5 else { return false }
-            return dot(d / l, back) > cos(Mech.stabArc * 0.8)
-        }
-        for o in g.mechs where o !== m && o.landed && !o.wrecked && o.squad != m.squad && behind(o.pos, o.spec.radius) { return true }
-        for v in g.soldiers where v.alive && v.mechID == nil && !v.kit.aboard && v.squad != m.squad && behind(v.pos, 0.8) { return true }
-        return false
     }
 }
 

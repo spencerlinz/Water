@@ -56,14 +56,14 @@ extension Presenter {
         addFlash(to: &f.particles, at: core, size: (0.5 + 0.5 * st.charge) * k, right: right, up: up, color: float4(1, 4, 12, 0) * lit)
         f.lights.append(DynamicLight(position: core + p.torso.transformDir(float3(0, 0, -1)) * 2, radius: 6 + 14 * st.charge,
                                      color: float3(1.5, 4, 12) * lit))
-        // The katana: cold steel, until it strikes something; then lightning bursts along it and dies away (green as it
-        // drains someone).
+        // The katana: cold steel, until it strikes something; then lightning bursts along it and dies away (and runs
+        // along it the while it heals).
         let (grip, tip) = m.katana(p)
         let blade = tip - grip, bladeLen = length(blade)
-        let draining = st.pinT > 0
-        let burn = draining ? 1 : saturate(st.flash / Mech.bladeFlash)
+        let healing = st.healT > 0
+        let burn = healing ? 1 : saturate(st.flash / Mech.bladeFlash)
         if burn > 0 {
-            let color = draining ? float4(1.5, 10, 4, 0) : float4(1.2, 4, 12, 0) * (1.6 * burn * burn)
+            let color = healing ? float4(0.5, 3, 2, 0) : float4(1.2, 4, 12, 0) * (1.6 * burn * burn)
             let beat = floor(f.time * 24)
             func jag(_ j: Int) -> float3 {
                 let a = sin(beat * 12.9 + Float(j) * 78.2 + Float(m.id)) * 43758.5, b = sin(beat * 39.3 + Float(j) * 11.1) * 24634.6
@@ -81,16 +81,19 @@ extension Presenter {
                     from = to
                 }
             }
-            if !draining { addFlash(to: &f.particles, at: tip, size: 0.35 * k * burn, right: right, up: up, color: color) }
+            if !healing { addFlash(to: &f.particles, at: tip, size: 0.35 * k * burn, right: right, up: up, color: color) }
             f.lights.append(DynamicLight(position: grip + blade * 0.6, radius: 16 * burn, color: float3(color.x, color.y, color.z) * 0.6))
         }
-        // The drain: light up the blade into it.
-        if draining {
+        // Healing: light running down the upheld blade into it, and its ring blazing.
+        if healing {
             let flow = f.time * 3 - floor(f.time * 3)
             for j in 0..<3 {
                 let t = 1 - (flow + Float(j) / 3).truncatingRemainder(dividingBy: 1)
-                addFlash(to: &f.particles, at: grip + blade * t, size: 0.4 * k, right: right, up: up, color: float4(1, 9, 3, 0))
+                addFlash(to: &f.particles, at: grip + blade * t, size: 0.22 * k, right: right, up: up, color: float4(0.6, 4, 2.5, 0))
             }
+            let swell = sin(.pi * saturate(st.healT / Mech.raijinHealTime))
+            addFlash(to: &f.particles, at: core, size: (0.3 + 0.3 * swell) * k, right: right, up: up, color: float4(0.6, 3.5, 2.8, 0) * (0.5 + swell))
+            f.lights.append(DynamicLight(position: core, radius: 8 + 10 * swell, color: float3(0.8, 4, 3) * (0.4 + 0.6 * swell)))
         }
         // The beam.
         if st.laserT > 0 {

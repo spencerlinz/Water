@@ -1033,8 +1033,8 @@ final class BuyCenter {
                 return [BuyStat(name: "ARMOR", value: sp.maxHealth / Mech.mostArmor, text: "\(Int(sp.maxHealth)), more samurai with each mark"),
                         BuyStat(name: "SPEED", value: sp.runSpeed / 20, text: String(format: "%.0f / %.0f m/s; slides and jumps", sp.walkSpeed, sp.runSpeed)),
                         BuyStat(name: "COMBO", value: 0.6, text: "3 moves to start, 5 at Mk III: the last a homing leap"),
-                        BuyStat(name: "STAB", value: Mech.drainShare * Float(Mech.drainTicks), text: "spins, stabs behind, drains 33% of their health into its own"),
-                        BuyStat(name: "BEAM", value: 1, text: "charged by damage to mechs: 2,000 a half second, through buildings")]
+                        BuyStat(name: "GUARD", value: Mech.guardBlock, text: "sights key: half of bullets, blades and bolts turned"),
+                        BuyStat(name: "CORE", value: 1, text: "charged by damage to mechs: heals it whole; a beam from CORE Mk II")]
             case .seekerGrasp:
                 return [BuyStat(name: "GRASP", value: 1, text: String(format: "every enemy within %.0f m held %.0f s", Mech.graspRadius, Mech.graspTime)),
                         BuyStat(name: "ON FOOT", value: 1, text: "can't move; poisoned; mash Jump to tear free"),

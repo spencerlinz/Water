@@ -169,12 +169,13 @@ enum MarkShots {
             }
             game.mechs.removeAll { $0 === foe }
             step(0.6, UserCmd(yaw: 0, pitch: 0))
-            // The stab, behind it.
-            var stab = UserCmd(yaw: 0, pitch: 0)
-            stab.melee = true
-            frameStep(stab)
-            for i in 0..<5 { step(0.1, UserCmd(yaw: 0, pitch: 0)); tile(i == 0 ? "stab" : "") }
-            step(Mech.stabRest + 0.5, UserCmd(yaw: 0, pitch: 0))
+            // Healing: the charge spent on itself.
+            m.raijin.charge = 1
+            var heal = UserCmd(yaw: 0, pitch: 0)
+            heal.melee = true
+            frameStep(heal)
+            for i in 0..<4 { step(0.3, UserCmd(yaw: 0, pitch: 0)); tile(i == 0 ? "heal" : "") }
+            step(0.5, UserCmd(yaw: 0, pitch: 0))
             // The beam.
             m.raijin.charge = 1
             var fire = UserCmd(yaw: 0, pitch: 0)

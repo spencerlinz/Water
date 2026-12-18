@@ -360,9 +360,11 @@ final class BotBrain {
         // From a mech's cockpit, high over the street, further.
         // At night in zombie mode, not so far.
         let sightRange: Float = game.mode == .royale ? (me.mechID != nil ? 220 : game.royale?.zombies != nil ? 85 : 150) : 52
-        for e in game.soldiers where e.alive && game.isEnemy(e, me) && !e.kit.aboard && me.blind < 0.6 {
-            // In a cloaked PHASM (`MechPhasm.swift`): not there to be seen.
-            if let id = e.mechID, game.mech(id)?.cloaked == true { continue }
+        // In the void (a RAIJIN's, `MechRaijin.swift`), it sees no one.
+        let inVoid = me.mechID.flatMap(game.mech)?.inRift == true
+        for e in game.soldiers where e.alive && game.isEnemy(e, me) && !e.kit.aboard && me.blind < 0.6 && !inVoid {
+            // In a cloaked PHASM (`MechPhasm.swift`), or gone into a rift or the void: not there to be seen.
+            if let id = e.mechID, let em = game.mech(id), em.cloaked || em.inRift { continue }
             let to = e.chest - eye
             let dist = length(to)
             if dist > sightRange { continue }

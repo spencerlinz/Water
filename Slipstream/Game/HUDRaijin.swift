@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 extension HUD {
-    /// RAIJIN's slots (`MechRaijin.swift`) in the mech panel: the combo, the heal, the beam and the slide, each with its
+    /// RAIJIN's slots (`MechRaijin.swift`) in the mech panel: the combo, the heal, the beam and the void, each with its
     /// icon (`Assets/icons/raijin_*`), its key, and how ready it is; the core's charge, and the beam's time while it fires.
     /// Before CORE Mk II there's no beam: its slot says when it comes.
     func drawRaijinSlots(_ ui: UIBatch, _ m: Mech, x: Float, y: Float, slotW: Float, swordKey: String, climbOut: String) {
@@ -44,16 +44,23 @@ extension HUD {
         } else {
             slot(2, icon: "raijin_core", nil, "-", "BEAM AT CORE MK II", 0)
         }
-        let slide = st.slideT > 0 ? "SLIDING" : "SLIDE"
-        let guardOrSlide = st.guardK > 0 ? "ON GUARD" : slide
-        slot(3, icon: "raijin_blade", .sword, st.guardK > 0 ? inputName(.scope) : inputName(.crouch), guardOrSlide,
-             st.guardK > 0 ? st.guardK : st.slideCool > 0 ? 1 - st.slideCool / Mech.raijinSlideCool : 1, hot: st.guardK >= 1)
+        // The void: in it, the time left; out, how near it is to going again. The guard shows here while it's up.
+        let inVoid = st.voidT > 0
+        let left = Mech.raijinVoidOpen + Mech.raijinVoidTime - st.voidT
+        let void = inVoid ? String(format: "VOID  %.0f", left.rounded(.up)) : st.voidCool > 0 ? String(format: "VOID  %.0f", st.voidCool.rounded(.up)) : "VOID"
+        slot(3, icon: "raijin_blade", .sword, st.guardK > 0 ? inputName(.scope) : inputName(.crouch), st.guardK > 0 ? "ON GUARD" : void,
+             st.guardK > 0 ? st.guardK : inVoid ? left / (Mech.raijinVoidOpen + Mech.raijinVoidTime) : 1 - st.voidCool / Mech.raijinVoidCool,
+             hot: st.guardK >= 1 || inVoid)
+        if inVoid {
+            ui.text("IN THE VOID - UNSEEN, UNTOUCHABLE, AND YOU CAN'T STRIKE    \(inputName(.crouch)) TO COME OUT", W * 0.5, y - 68, size: 15,
+                    color: float4(0.75, 0.6, 1, 0.95), align: .center)
+        }
         if charged {
             let say = m.raijinLaser ? "CORE CHARGED - \(inputName(.melee)) TO HEAL, \(inputName(.grenade)) TO FIRE THE BEAM"
                 : "CORE CHARGED - \(inputName(.melee)) TO HEAL"
             ui.text(say, W * 0.5, y - 44, size: 15, color: float4(0.6, 0.9, 1, 0.95), align: .center)
         }
-        ui.text("\(inputName(.fire)) AGAIN TO CHAIN    \(inputName(.jump)) JUMP    \(inputName(.scope)) GUARD    DAMAGE TO MECHS CHARGES THE CORE\(climbOut)",
+        ui.text("\(inputName(.fire)) AGAIN TO CHAIN    \(inputName(.jump)) JUMP    \(inputName(.crouch)) VOID    \(inputName(.scope)) GUARD    DAMAGE TO MECHS CHARGES THE CORE\(climbOut)",
                 W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
     }
 }

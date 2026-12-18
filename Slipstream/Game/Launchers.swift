@@ -94,7 +94,7 @@ extension Game {
     func lockable(_ s: Soldier) -> Mech? {
         let fwd = viewForward(yaw: s.yaw, pitch: s.pitch)
         var best: (m: Mech, off: Float)?
-        for m in mechs where m.landed && !m.wrecked && m.squad != s.squad && !m.cloaked {
+        for m in mechs where m.landed && !m.wrecked && m.squad != s.squad && !m.cloaked && !m.inRift {
             let centre = m.pos + float3(0, m.spec.hipHeight + m.spec.waist, 0)
             let to = centre - s.eye
             let d = length(to)

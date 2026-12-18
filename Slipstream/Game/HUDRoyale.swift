@@ -771,7 +771,7 @@ extension HUD {
             return
         }
         if m.isRaijin {
-            // RAIJIN (`MechRaijin.swift`, `HUDRaijin.swift`): the combo, the stab, the core, the slide.
+            // RAIJIN (`MechRaijin.swift`, `HUDRaijin.swift`): the combo, the heal, the core, the void.
             drawRaijinSlots(ui, m, x: x, y: y, slotW: slotW, swordKey: swordKey, climbOut: climbOut)
             if m.embarkT < 1 {
                 ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
@@ -1437,7 +1437,9 @@ extension HUD {
 
     /// The mechs that get a bar for this viewer: every other squad's that has landed, piloted or standing empty.
     func mechBarSubjects(for viewer: Soldier) -> [Mech] {
-        game.mechs.filter { $0.landed && $0.squad != viewer.squad && $0.health > 0 && !$0.cloaked && !$0.inRift }
+        // From a RAIJIN's void, nobody's there.
+        if viewer.mechID.flatMap(game.mech)?.inVoid == true { return [] }
+        return game.mechs.filter { $0.landed && $0.squad != viewer.squad && $0.health > 0 && !$0.cloaked && !$0.inRift }
     }
 
     func drawMechBars(_ ui: UIBatch, dt: Float) {

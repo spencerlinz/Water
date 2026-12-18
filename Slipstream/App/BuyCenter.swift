@@ -1031,7 +1031,7 @@ final class BuyCenter {
             case .raijin:
                 let sp = Mech.Spec.raijin
                 return [BuyStat(name: "ARMOR", value: sp.maxHealth / Mech.mostArmor, text: "\(Int(sp.maxHealth)), more samurai with each mark"),
-                        BuyStat(name: "SPEED", value: sp.runSpeed / 20, text: String(format: "%.0f / %.0f m/s; slides and jumps", sp.walkSpeed, sp.runSpeed)),
+                        BuyStat(name: "SPEED", value: sp.runSpeed / 20, text: String(format: "%.0f / %.0f m/s; jumps, and goes into the void", sp.walkSpeed, sp.runSpeed)),
                         BuyStat(name: "COMBO", value: 0.6, text: "3 moves to start, 5 at Mk III: the last a homing leap"),
                         BuyStat(name: "GUARD", value: Mech.guardBlock, text: "sights key: half of bullets, blades and bolts turned"),
                         BuyStat(name: "CORE", value: 1, text: "charged by damage to mechs: heals it whole; a beam from CORE Mk II")]

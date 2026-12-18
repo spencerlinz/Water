@@ -1,9 +1,9 @@
 import Foundation
 import simd
 
-// A bot in RAIJIN (`MechRaijin.swift`): it runs in on whoever it fights, sliding in from a distance; up close and in
+// A bot in RAIJIN (`MechRaijin.swift`): it runs in on whoever it fights, through the void from a distance; up close and in
 // front it cuts its whole combo; and once its core is charged it heals itself when it's hurt, or, if it has the beam and
-// isn't, an enemy mech in its sights gets the beam.
+// isn't, an enemy mech in its sights gets the beam. Badly hurt with nothing to heal it, it goes into the void to get away.
 
 extension BotBrain {
     /// The fight, every tick it has someone in sight.
@@ -12,7 +12,15 @@ extension BotBrain {
         let flatD = length(float2(t.pos.x - m.pos.x, t.pos.z - m.pos.z))
         let off = abs(wrapAngle(atan2(-(t.pos.x - m.pos.x), -(t.pos.z - m.pos.z)) - m.yaw))
         let wide = theirs?.spec.radius ?? 0
-        let busy = st.healT > 0 || st.laserT > 0
+        let busy = st.healT > 0 || st.laserT > 0 || st.voidT > 0
+        let voidReady = st.voidT <= 0 && st.voidCool <= 0 && st.moveT <= 0 && !st.crouchHeld
+        // Badly hurt, uncharged: into the void, and away.
+        if !busy && voidReady && st.charge < 1 && m.health < m.maxHealth * 0.3 {
+            cmd.crouch = true
+            cmd.sprint = true
+            cmd.forward = -1
+            return
+        }
         // Charged and badly hurt (or charged with no beam to fire, and hurt at all): heal.
         if st.charge >= 1 && !busy && (m.health < m.maxHealth * 0.45 || (!m.raijinLaser && m.health < m.maxHealth * 0.8)) {
             cmd.melee = true
@@ -28,11 +36,11 @@ extension BotBrain {
         if !busy && flatD < reach * 0.9 && off < 0.6 && st.comboCool <= 0 {
             cmd.fire = !st.fireHeld
         }
-        // Far: run, and slide the last of the way in.
-        if !busy && st.moveT <= 0 && flatD > 30 && flatD < 55 && st.slideCool <= 0 && off < 0.4 {
+        // Far: run in, through the void for the last of the way, unseen.
+        if !busy && st.moveT <= 0 && flatD > 45 && flatD < 110 && off < 0.4 {
             cmd.sprint = true
             cmd.forward = 1
-            cmd.crouch = st.slideT > 0 || (!st.crouchHeld && m.speed > Mech.raijinSlideMin)
+            cmd.crouch = voidReady
         }
     }
 }

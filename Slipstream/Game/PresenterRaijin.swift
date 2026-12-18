@@ -112,3 +112,71 @@ extension Presenter {
         }
     }
 }
+
+extension Presenter {
+    /// Sprinting, RAIJIN's katana point drags along the ground: sparks thrown off behind it, and their light.
+    func addKatanaDrag(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, right: float3, up: float3) {
+        guard m.raijinSprint > 0.6, m.speed > m.spec.walkSpeed + 4, m.landed else { return }
+        let tip = m.katana(p).tip
+        let g = game.world.groundHeight(at: tip + float3(0, 1.5, 0), radius: 0.2)
+        guard tip.y - g < 0.7 else { return }
+        let at = float3(tip.x, Swift.max(tip.y, g) + 0.05, tip.z)
+        let back = -float3(-sin(m.yaw), 0, -cos(m.yaw))
+        for j in 0..<10 {
+            let h = Float(j)
+            func hash(_ x: Float) -> Float { let s = sin(x * 12.9898 + h * 78.233 + f.time * 61.7) * 43758.5453; return s - floor(s) }
+            let fly = hash(1)
+            let q = at + back * (fly * 2.2) + float3(0, 0.15 + 0.9 * fly * (1 - fly) * 2, 0) + right * ((hash(2) - 0.5) * 0.9)
+            addFlash(to: &f.particles, at: q, size: 0.05 + 0.08 * (1 - fly), right: right, up: up,
+                     color: float4(7, 3.4 + 2 * hash(3), 0.9, 0) * (1 - fly * 0.7))
+        }
+        addFlash(to: &f.particles, at: at, size: 0.35, right: right, up: up, color: float4(5, 2.6, 1, 0))
+        f.lights.append(DynamicLight(position: at + float3(0, 0.4, 0), radius: 6, color: float3(5, 2.4, 0.7)))
+    }
+}
+
+extension Presenter {
+    /// Where a RAIJIN tore into the void and where it came out: a tall dark tear edged with violet lightning, open at
+    /// once and closing over `Mech.raijinTearTime`, for everyone to see.
+    func addVoidTears(_ f: RenderFrame, _ m: Mech, right: float3, up: float3) {
+        let st = m.raijin
+        let h = m.spec.height * 0.6
+        for (base, at) in [(st.tearIn, st.tearInAt), (st.tearOut, st.tearOutAt)] {
+            let age = game.time - at
+            guard age >= 0, age < Mech.raijinTearTime else { continue }
+            let open = Swift.min(1, age / 0.06) * Swift.min(1, (Mech.raijinTearTime - age) / 0.45)
+            let c = base + float3(0, h * 0.55, 0)
+            // A tall slit torn in the air, its edges crackling violet.
+            let n = 26
+            for side in [Float(-1), 1] {
+                for j in 0..<n {
+                    let t = (Float(j) + 0.5) / Float(n)
+                    let jag = 0.25 * sin(t * 37 + side * 5 + f.time * 31) * sin(t * 11 + f.time * 17)
+                    let q = c + right * (side * (sin(.pi * t) * 0.9 + jag) * open) + up * ((t - 0.5) * h * 1.1 * open)
+                    addFlash(to: &f.particles, at: q, size: 0.22 * open, right: right, up: up, color: float4(2.2, 1.1, 8, 0))
+                }
+            }
+            addFlash(to: &f.particles, at: c, size: 1.8 * open, right: right * 0.8, up: up * h * 0.3, color: float4(0.01, 0, 0.04, 0.9 * open))
+            addFlash(to: &f.particles, at: c, size: 1.0 * open, right: right * 0.8, up: up * h * 0.3, color: float4(0.3, 0.1, 1.4, 0.2 * open))
+            f.lights.append(DynamicLight(position: c, radius: 18 * open, color: float3(1.6, 1, 6) * open))
+        }
+    }
+
+    /// Looking out of the void: motes of violet light streaming past, as the world goes by in it.
+    func addVoidView(_ f: RenderFrame, _ k: Float) {
+        let fwd = viewForward(yaw: f.yaw, pitch: f.pitch)
+        let right = float3(view: f.yaw, axis: 0, pitch: f.pitch), up = float3(view: f.yaw, axis: 1, pitch: f.pitch)
+        for i in 0..<48 {
+            let h = Float(i)
+            func hash(_ x: Float) -> Float { let s = sin(x * 12.9898 + h * 78.233) * 43758.5453; return s - floor(s) }
+            // Each from far ahead to behind the eye in a second and a half, then round again.
+            let life = fmod(f.time / 1.5 + hash(1), 1)
+            let along = 26 - 30 * life
+            let side = (hash(2) - 0.5) * 22, lift = (hash(3) - 0.5) * 12
+            let at = f.eye + fwd * along + right * side + up * lift
+            let fade = k * Swift.min(1, life * 4) * Swift.min(1, (1 - life) * 4)
+            addFlash(to: &f.particles, at: at, size: 0.05 + 0.07 * hash(4), right: right, up: up,
+                     color: float4(0.9, 0.5, 3.2, 0) * fade)
+        }
+    }
+}

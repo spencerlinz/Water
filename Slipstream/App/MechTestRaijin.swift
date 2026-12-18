@@ -11,9 +11,8 @@ import simd
 /// - damage to mechs charges its core, and nothing else does;
 /// - charged, the grenade key fires the beam: 2,000 every half second to a mech in it, a building in its way torn through,
 ///   spent after 8 s;
-/// - the sights key spins it round and stabs whoever is behind it: stuck, drained 11% of all their health a second for 3 s,
-///   all of it healing RAIJIN (a SEEKER's worth heals it whole); GABRIEL's shield turns it aside;
-/// - Sprint and Crouch slide it faster than it runs; Jump jumps it.
+/// - the sights key holds it on guard, turning half of what its blade can; charged, Melee heals it whole;
+/// - Crouch takes it into the void: unseen, untouchable, quicker, unable to strike, for 4 s or until Crouch again; Jump jumps it.
 extension MechTest {
     static func raijinChecks(game: Game, map: GameMap, me: Soldier, fighters: [Soldier], station: BuyStation, check: (String, Bool, String) -> Void) {
         let dt: Float = 1 / 60
@@ -48,15 +47,15 @@ extension MechTest {
             var n = MechNet()
             n.id = 15; n.kind = Mech.Kind.raijin.rawValue; n.health = 8000
             var r = RaijinNet()
-            r.step = 3; r.moveT = 41; r.slideT = 0; r.healT = 37; r.laserT = 612; r.charge = 200; r.flash = 9; r.guardK = 140
-            r.leapTo = float3(3, 2, -90); r.slideDir = float2(0.6, -0.8)
+            r.step = 3; r.moveT = 41; r.healT = 37; r.laserT = 612; r.voidT = 317; r.voidCool = 141; r.charge = 200; r.flash = 9; r.guardK = 140
+            r.leapTo = float3(3, 2, -90)
             n.raijin = r
             n.features = Mech.Features([.armor, .cannon, .combo, .sword]).rawValue
             var w = ByteWriter(kind: .snapshot)
             n.encode(&w)
             var rd = ByteReader(w.data)
             _ = (rd.u32(), rd.u8(), rd.u8())
-            check("RAIJIN's combo, slide, guard, healing, beam and charge cross the network in a mech's state",
+            check("RAIJIN's combo, void, guard, healing, beam and charge cross the network in a mech's state",
                   MechNet(&rd) == n && rd.ok && rd.remaining == 0, "")
         }
 
@@ -426,57 +425,71 @@ extension MechTest {
             stand(m, at: open)
         }
 
-        // MARK: the slide and the jump
+        // MARK: the void and the jump
 
         do {
             stand(m, at: open)
             face(yaw0)
+            m.raijin.voidCool = 0
+            m.raijin.charge = 0
             step(0.3, cmd: cmd())
-            var run = cmd { $0.forward = 1; $0.sprint = true }
+            let foe = enemyMech(105, .seeker, at: m.pos + fwd * 40, yaw: yaw0 + .pi)
+            let run = cmd { $0.forward = 1; $0.sprint = true }
             step(1.2, cmd: run)
-            run.crouch = true
+            let running = m.speed
+            // Running hard, the katana in its right hand alone, its point dragging along the ground.
+            var heights: [Float] = [], hands: Float = 0
+            for _ in 0..<Int(0.8 / dt) {
+                game.royale?.phase = .live
+                game.update(dt: dt, playerCmd: run)
+                guard m.speed > m.spec.walkSpeed + 6 else { continue }
+                let tip = m.katana(game.pose(of: m)).tip
+                heights.append(tip.y - game.mechGround(tip))
+                hands = Swift.max(hands, m.raijinHold.twoHands)
+            }
+            heights.sort()
+            if heights.isEmpty { heights = [99] }
+            let tipLow = heights[heights.count / 10], tipMid = heights[heights.count / 2], tipHigh = heights[heights.count * 9 / 10]
+            check("sprinting, it holds the katana in one hand, its point dragging along the ground",
+                  hands < 0.1 && tipLow > -0.6 && tipHigh < 0.6,
+                  String(format: "the point %.2f / %.2f / %.2f m off the ground (10%%, half, 90%%; %.2f at most)", tipLow, tipMid, tipHigh, heights.last ?? 0))
             game.royale?.phase = .live
-            game.update(dt: dt, playerCmd: run)
+            game.update(dt: dt, playerCmd: cmd { $0.forward = 1; $0.sprint = true; $0.crouch = true })
+            step(Mech.raijinVoidOpen * 0.5, cmd: run)
+            let tearing = m.raijin.voidT > 0 && !m.inRift
+            let hp0 = m.health
+            game.damageMech(m, 500, by: rival, at: m.pos + float3(0, m.spec.hipHeight, 0))
+            check("Crouch tears open the void: a moment first, when it can still be hit",
+                  tearing && m.health < hp0, String(format: "%.2f s in, %.0f taken", m.raijin.voidT, hp0 - m.health))
+            m.health = m.maxHealth
+            step(Mech.raijinVoidOpen, cmd: run)
             var fastest: Float = 0
-            for _ in 0..<Int(0.4 / dt) {
+            for _ in 0..<Int(1.0 / dt) {
                 game.royale?.phase = .live
                 game.update(dt: dt, playerCmd: run)
                 fastest = Swift.max(fastest, m.speed)
             }
-            check("Sprint and Crouch slide it, faster than it runs", m.raijin.slideT > 0 || fastest > m.spec.runSpeed + 4,
-                  String(format: "%.0f m/s against %.0f", fastest, m.spec.runSpeed))
-            step(1.5, cmd: cmd())
-            // As on foot, with sprint on toggle (Crouch turns it off): the speed is what starts it, pushed on, and it
-            // runs on while Crouch is held, slowing, and stops when it's let go.
-            stand(m, at: open)
-            face(yaw0)
-            step(0.3, cmd: cmd())
-            step(1.2, cmd: cmd { $0.forward = 1; $0.sprint = true })
-            let held = cmd { $0.forward = 1; $0.crouch = true }
-            var pushed: Float = 0, sliding: Float = 0
-            for _ in 0..<Int(0.9 / dt) {
-                game.royale?.phase = .live
-                game.update(dt: dt, playerCmd: held)
-                pushed = Swift.max(pushed, m.speed)
-                if m.raijin.slideT > 0 { sliding += dt }
-            }
-            let late = m.speed
-            check("the slide works as on foot: Crouch at speed (sprint off), pushed on, and on while it's held, slowing",
-                  pushed >= Mech.raijinSlideBoost - 0.5 && sliding > 0.8 && late < pushed - 3,
-                  String(format: "%.0f m/s, %.2f s on, %.0f m/s by then", pushed, sliding, late))
-            step(dt * 2, cmd: cmd { $0.forward = 1 })
-            check("and Crouch let go ends it", m.raijin.slideT <= 0, "")
-            stand(m, at: open)
-            step(0.3, cmd: cmd())
-            step(1.2, cmd: cmd { $0.forward = 1; $0.sprint = true })
-            step(0.25, cmd: held)
-            let into = m.speed
-            game.royale?.phase = .live
-            game.update(dt: dt, playerCmd: cmd { $0.crouch = true; $0.jump = true })
-            step(0.3, cmd: cmd())
-            check("a jump out of a slide keeps its speed", m.pos.y > game.mechGround(m.pos) + 1 && m.speed > into * 0.85,
-                  String(format: "%.0f m/s into it, %.0f in the air", into, m.speed))
-            step(1.5, cmd: cmd())
+            check("then it is in the void, quicker than it runs", m.inVoid && m.inRift && fastest > running * 1.25,
+                  String(format: "%.0f m/s against %.0f", fastest, running))
+            let mid = m.pos + float3(0, m.spec.height * 0.5, 0)
+            game.damageMech(m, 3000, by: rival, at: mid)
+            let missed = game.mechHit(m, origin: mid + fwd * 30, dir: -fwd, maxT: 60) == nil
+            check("nothing reaches it there, and no shot finds it", m.health == m.maxHealth && missed, String(format: "%.0f", m.health))
+            let theirs = foe.health
+            press({ $0.fire = true }, then: 0.6)
+            check("and it can't strike: Fire does nothing", m.raijin.moveT <= 0 && foe.health == theirs, "")
+            step(Mech.raijinVoidTime, cmd: run)
+            check("it comes out after 4 s, and must wait to go again", m.raijin.voidT <= 0 && !m.inRift
+                  && m.raijin.voidCool > Mech.raijinVoidCool - 3, String(format: "%.1f s to wait", m.raijin.voidCool))
+            press({ $0.crouch = true }, then: 0.4)
+            check("Crouch does nothing while it waits", m.raijin.voidT <= 0, "")
+            m.raijin.voidCool = 0
+            press({ $0.crouch = true }, then: Mech.raijinVoidOpen + Mech.raijinVoidMin + 0.1)
+            let inside = m.inVoid
+            press({ $0.crouch = true }, then: 0.1)
+            check("and Crouch again brings it out early", inside && m.raijin.voidT <= 0 && m.raijin.voidCool > Mech.raijinVoidCool - 1, "")
+            game.mechs.removeAll { $0 === foe }
+            step(0.5, cmd: cmd())
             stand(m, at: open)
             step(0.3, cmd: cmd())
             var high: Float = 0

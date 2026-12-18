@@ -115,6 +115,8 @@ final class RenderFrame {
     var showcases: [ShowcaseRequest] = []
     var exposure: Float = 1
     var flash = float4(0, 0, 0, 0)
+    /// Seen from a RAIJIN's void (`Presenter.voidLook`): the world washed violet and dim, lit at its edges. 0 for not.
+    var voidLook: Float = 0
     var damage: Float = 0
     var time: Float = 0
     var aoStrength: Float = 0.8
@@ -141,6 +143,7 @@ final class RenderFrame {
     var cityLamps: [(position: float3, radius: Float, color: float3)] = []
 
     func reset() {
+        voidLook = 0
         items.removeAll(keepingCapacity: true)
         skins.removeAll(keepingCapacity: true)
         vmItems.removeAll(keepingCapacity: true)
@@ -1493,6 +1496,7 @@ final class Renderer {
         post.bloomStrength = 0.32
         post.aoStrength = quality.ambientOcclusion ? f.aoStrength : 0
         post.damage = f.damage
+        post.voidLook = f.voidLook
         if let q = sightQuad {
             post.sightA = float4(q[0].x, q[0].y, q[1].x, q[1].y)
             post.sightB = float4(q[2].x, q[2].y, q[3].x, q[3].y)

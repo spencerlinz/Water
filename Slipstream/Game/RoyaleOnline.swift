@@ -404,7 +404,7 @@ extension Game {
             if m.isCleric { clericClientStep(m, dt: dt, own: own) }
             if m.isPhasm { phasmClientStep(m, own: own, dt: dt) }
             if m.isSeeker { seekerClientStep(m, dt: dt) }
-            if m.isRaijin { raijinClientStep(m, dt: dt) }
+            if m.isRaijin { raijinClientStep(m, own: own, dt: dt) }
             mechFootfalls(m, strideBefore: m.heard.stride)
             mechClientSounds(m, own: own)
         }

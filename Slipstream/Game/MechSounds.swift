@@ -80,6 +80,8 @@ extension Game {
         guard k > was else { return }
         m.heard.step = k
         guard !replayingPrediction, m.landed, m.speed > 0.6, !m.aloft, m.pos.y <= mechGround(m.pos) + 0.3 else { return }
+        // A RAIJIN in the void walks without a sound, for all but its pilot.
+        if m.inVoid && m.pilot != player?.id { return }
         let foot = ((k % 2) + 2) % 2
         let ankle = pose(of: m).ankle[foot]
         let at = float3(ankle.x, mechGround(float3(ankle.x, m.pos.y, ankle.z)), ankle.z)

@@ -201,6 +201,10 @@ final class Presenter {
     /// The mech whose body isn't drawn this frame: the player's SYLVARA while they look through its scope, from its
     /// eyepiece (its laser and the rest still are).
     var hiddenMech: Int?
+    /// The mech whose eyes the view is through, when it is a RAIJIN in the void (`MechRaijin.swift`): nobody else is drawn
+    /// for it, and the world is drawn as from the void. How far that look is on (eased, 0–1).
+    var voidSeer: Mech?
+    var voidLook: Float = 0
     /// How brightly the ring's wall glows: the trailer turns it up so it reads in daylight. 1 in the game.
     var ringGlow: Float = 1
     static let fieldOfViewRange: ClosedRange<Float> = 50...90
@@ -2487,9 +2491,14 @@ final class Presenter {
         }
 
         addZombieLights(f)
+        // Looking out of the void, there's nobody.
+        let seer = directedCamera == nil ? viewer?.mechID.flatMap(game.mech) : nil
+        voidSeer = seer?.inVoid == true ? seer : nil
+        voidLook += ((voidSeer != nil ? 1 : 0) - voidLook) * Swift.min(1, dt * (voidSeer != nil ? 9 : 5))
+        if voidLook < 0.002 { voidLook = 0 }
         // Soldiers --------------------------------------------------------------------------
         // (In Mech Killstreak a pilot goes down with the mech: nobody's body lies by the wreck.)
-        for s in shownSoldiers where s.mechID == nil && (staged || s.alive || !game.killstreakMode) {
+        for s in shownSoldiers where s.mechID == nil && (staged || s.alive || !game.killstreakMode) && voidSeer == nil {
             // Soldiers walk through each other, and in a crowd the camera ends up inside a teammate's head. Enemies stay
             // visible however close they are: nobody should get shot by someone they can't see.
             let onTopOfCamera = firstPerson && s.team == viewer?.team && length(float2(s.pos.x - eye.x, s.pos.z - eye.z)) < 0.75
@@ -2641,6 +2650,8 @@ final class Presenter {
             f.damage = 0
             f.flash = c.flash
         }
+        f.voidLook = voidLook
+        if voidLook > 0 { addVoidView(f, voidLook) }
         addRoyale(f)
         addMechs(f)
     }

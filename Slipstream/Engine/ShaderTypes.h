@@ -228,7 +228,7 @@ typedef struct {
     float bloomStrength;
     float aoStrength;
     float damage;  // red edge amount
-    float pad;
+    float voidLook; // seen from a RAIJIN's void (Game/MechRaijin.swift): 0 not, 1 wholly
     // A digital sight's screen (Game/Upgrades.swift `Sight.digital`), where the people in it are picked out: its corners
     // on the picture (0..1, y down), in order round it, two to a vector; and x how far it is on (0 off), y, z, w unused.
     vector_float4 sightA;

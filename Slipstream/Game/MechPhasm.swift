@@ -176,7 +176,8 @@ extension Mech {
     /// Hidden from its enemies: no bot sees it, nothing locks onto it, no marker shows it.
     var cloaked: Bool { isPhasm && phasm.cloak > 0.5 }
     /// In a blink's rift: nowhere to be hit.
-    var inRift: Bool { isPhasm && phasm.blinkT > 0 }
+    /// In a blink's rift, or a RAIJIN in the void (`MechRaijin.swift`): nowhere, for anyone to see, strike or aim at.
+    var inRift: Bool { isPhasm && phasm.blinkT > 0 || inVoid }
     /// On a wall, a cliff or under something: anything it couldn't stand on.
     var clinging: Bool { isPhasm && phasm.attached && phasm.normal.y < 0.7 }
 }

@@ -1120,6 +1120,13 @@ fragment float4 composite_fs(SkyOut in [[stage_in]],
 
     float2 q = uv * 2.0 - 1.0;
     float edge = dot(q, q);
+    // From the void: the world drained to a dim violet, brighter where it was bright, lit violet round the edges.
+    if (post.voidLook > 0.001) {
+        float l = dot(c, float3(0.299, 0.587, 0.114));
+        float3 v = float3(0.5, 0.34, 1.0) * pow(l, 2.0) * 0.95 + float3(0.02, 0.0, 0.05);
+        v += float3(0.4, 0.1, 0.9) * saturate(edge * edge * 0.4);
+        c = mix(c, v, post.voidLook * 0.9);
+    }
     c *= 1.0 - post.vignette * edge * edge * 0.5;
     c = mix(c, float3(0.65, 0.02, 0.0), post.damage * saturate(edge * edge * 0.55));
     c = mix(c, post.flash.rgb, post.flash.a);

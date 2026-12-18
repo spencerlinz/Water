@@ -131,7 +131,8 @@ enum MarkShots {
             func tile(_ label: String) { tiles.append(shoot(m, turn: 0.6, width: 420, height: 500, close: 1.05, label: label)) }
             step(0.8, UserCmd(yaw: 0, pitch: 0))
             tile("standing")
-            // On its feet: a walk, a run, a slide out of the run (Crouch held), a tile every 0.12 s; then on guard.
+            // On its feet: a walk, a run (the katana in one hand), into the void out of the run (Crouch), a tile every 0.12 s;
+            // then, out of it, on guard.
             func moving(_ label: String, _ seconds: Float, _ set: (inout UserCmd) -> Void) {
                 var c = UserCmd(yaw: 0, pitch: 0)
                 set(&c)
@@ -144,8 +145,19 @@ enum MarkShots {
             }
             moving("walk", 1.5) { $0.forward = 1 }
             moving("run", 1.5) { $0.forward = 1; $0.sprint = true }
-            moving("slide", 0.6) { $0.forward = 1; $0.crouch = true }
-            step(1.2, UserCmd(yaw: 0, pitch: 0))
+            // The run from its side and from behind, the katana dragging.
+            var running = UserCmd(yaw: 0, pitch: 0)
+            running.forward = 1; running.sprint = true
+            frameStep(running)
+            tiles.append(shoot(m, turn: .pi / 2, width: 420, height: 500, close: 1.05, label: "run, side"))
+            frameStep(running)
+            tiles.append(shoot(m, turn: .pi * 0.8, width: 420, height: 500, close: 1.05, label: "run, behind"))
+            moving("void", 0.9) { $0.forward = 1; $0.sprint = true; $0.crouch = true }
+            // And as its pilot sees it from in there.
+            presenter.voidLook = 1
+            tiles.append(shoot(m, turn: 0, width: 420, height: 500, pilot: true, label: "void, its pilot's view"))
+            presenter.voidLook = 0
+            step(Mech.raijinVoidTime + 0.5, UserCmd(yaw: 0, pitch: 0))
             moving("guard", 0.6) { $0.katanaGuard = true }
             step(0.4, UserCmd(yaw: 0, pitch: 0))
             // Something to cut, in front: a combo goes on only while it strikes someone.

@@ -8,7 +8,9 @@ import simd
 //   to start (the COMBO line's Mk I), four at Mk II, five at Mk III, each bouncing it about: down low, up off the ground,
 //   a slide to its right a mech's length, another, and last a leap into the air onto the nearest enemy, homing on them
 //   as it comes down, the katana slashing down where it lands.
-// - Crouch at speed: a slide, as on foot. Jump: a jump (mechs don't jump; this one does).
+// - Crouch: into the void, as Wraith goes. A moment to tear it open (it can still be hit), then 4 s in another world:
+//   35% quicker than its run, out of everyone's sight and reach, and they out of its (it sees no one, and can't strike).
+//   Crouch again brings it out early. 18 s before it can go again. Jump: a jump (mechs don't jump; this one does).
 // - The sights key held: on guard, the katana across it, half of a bullet, a blade or a blow, a plasma bolt or SYLVARA's
 //   shot turned (not a rocket's or a grenade's blast, the ANVIL's smash or a beam).
 // - Its core, the ring in its chest, charges with the damage it does to other mechs (kills count for nothing, people on
@@ -88,22 +90,23 @@ extension Mech {
 
     /// How many moves its COMBO line lets it make, and the move it is on.
     var comboLength: Int { Swift.min(Swift.max(2 + mark(.rockets), 3), Mech.raijinMoves.count) }
+    /// In the void, past its opening: not to be seen, struck or targeted (`inRift`), nor to see or strike anyone.
+    var inVoid: Bool { isRaijin && raijin.voidT >= Mech.raijinVoidOpen }
     var raijinMove: RaijinMove { Mech.raijinMoves[Swift.min(Swift.max(raijin.step, 0), Mech.raijinMoves.count - 1)] }
 
     // MARK: moving
 
-    /// Its slide, as someone on foot slides (`Move`), at its size (about three times theirs): Crouch with speed starts
-    /// one, pushed to `raijinSlideBoost` once every `raijinSlideCool`; it runs on while Crouch is held, slowing as theirs
-    /// does (a slope's pull along it too), steered a little, and ends below `raijinSlideEnd`. A jump out of it keeps its
-    /// speed.
-    static let raijinSlideMin: Float = 20
-    static let raijinSlideBoost: Float = 42
-    static let raijinSlideCool: Float = 2
-    static let raijinSlideEnd: Float = 9
-    static let raijinSlideMax: Float = 54
-    static let raijinSlideDrag: Float = 3.4
-    static let raijinSlideFriction: Float = 0.6
-    static let raijinSlideSteer = (accel: Float(19), cap: Float(3.2))
+    /// Into the void (Crouch), as Wraith goes: `raijinVoidOpen` to tear it open (when it can still be hit), then
+    /// `raijinVoidTime` in another world at `raijinVoidSpeed` times its run, out of everyone's sight and reach and they
+    /// out of its; Crouch again brings it out early (once it has been in `raijinVoidMin`). Then `raijinVoidCool` before
+    /// it can go again.
+    static let raijinVoidOpen: Float = 0.25
+    static let raijinVoidTime: Float = 4
+    static let raijinVoidMin: Float = 0.5
+    static let raijinVoidCool: Float = 18
+    static let raijinVoidSpeed: Float = 1.35
+    /// How long the tears it goes in and comes out by stay open, for all to see.
+    static let raijinTearTime: Float = 0.9
     /// In the air (`Move.airAccel`, `Move.airWishCap` at its size): its speed kept, the stick only turning it.
     static let raijinAir = (accel: Float(45), cap: Float(3.8))
     static let raijinJump: Float = 16
@@ -148,7 +151,7 @@ extension Mech {
     /// The way the beam goes, and where it starts: out of the ring in its chest toward where its pilot aims.
     func corePoint(_ p: Pose) -> float3 { p.torso.transformPoint(Mech.raijinCore * Mech.size) }
 
-    /// How low it is into a move or a slide (of the parts' size), for its hips (`bipedPose`).
+    /// How low it is into a move (of the parts' size), for its hips (`bipedPose`).
     var raijinLow: Float {
         let st = raijin
         func ease(_ x: Float) -> Float { let c = saturate(x); return c * c * (3 - 2 * c) }
@@ -162,7 +165,6 @@ extension Mech {
                 low = land > 0 ? raijinMove.low * (1 - ease(land)) : 0.15 * ease(st.moveT / Mech.leapStart)
             }
         }
-        low = Swift.max(low, 0.45 * ease(st.slideK))
         if st.laserT > 0 { low = Swift.max(low, 0.12) }
         return low
     }
@@ -199,6 +201,18 @@ extension Mech {
     /// Firing the core: the katana held out low to the right, out of the beam's way.
     static let beamHold = Hold(az: 1.05, el: -0.5, dist: 1.05, tipAz: 0.9, tipEl: -0.8)
 
+    /// Running hard: the katana in its right hand alone, low at its side, the blade pointed down and out behind, its
+    /// point dragging along the ground; the left hand off it, swinging with the stride.
+    static let sprintHold = Hold(az: 0.9, el: -1.4, dist: 1.75, tipAz: 1.9, tipEl: -0.72)
+    /// How far into its one-handed run it is: by how much quicker than a walk it's going, on its feet with nothing
+    /// else in hand (0–1).
+    var raijinSprint: Float {
+        let st = raijin
+        guard st.moveT <= 0, st.healT <= 0, st.laserT <= 0 else { return 0 }
+        let c = saturate((speed - spec.walkSpeed - 2) / Swift.max(spec.runSpeed - spec.walkSpeed - 4, 1))
+        return c * c * (3 - 2 * c) * (1 - saturate(st.guardK * 3))
+    }
+
     /// The katana's hold now, and how much the left hand is on it.
     var raijinHold: (hold: Hold, twoHands: Float) {
         let st = raijin
@@ -221,7 +235,9 @@ extension Mech {
         }
         // Two hands on the handle throughout, as the suit has it.
         if st.laserT > 0 { return (Mech.beamHold, 1) }
-        return (Hold.mix(Mech.restHold, Mech.guardHold, ease(st.guardK)), 1)
+        let held = Hold.mix(Mech.restHold, Mech.guardHold, ease(st.guardK))
+        let run = raijinSprint
+        return run > 0 ? (Hold.mix(held, Mech.sprintHold, run), 1 - run) : (held, 1)
     }
 
     /// Its upper body as posed: the torso turned into each cut, the katana in both hands
@@ -232,11 +248,11 @@ extension Mech {
         let st = raijin
         // Into a cut it turns with the blade.
         let turn = st.moveT > 0 ? 0.35 * hold.tipAz * Swift.min(1, two) : 0
-        let bow: Float = st.moveT > 0 && st.step == 4 ? -0.25 * sin(.pi * saturate(st.moveT / raijinMove.time)) : 0
-        let slideLean: Float = -0.18 * st.slideK
+        // The leap's slash bows it; running hard, it leans into the run.
+        let bow: Float = (st.moveT > 0 && st.step == 4 ? -0.25 * sin(.pi * saturate(st.moveT / raijinMove.time)) : 0) - 0.14 * raijinSprint
         p.torso = p.pelvis * float4x4(translation: float3(0, sp.waist, 0)) * float4x4(rotationZ: -upright)
             * float4x4(rotationY: yaw - legYaw + walkTwist + turn)
-            * float4x4(rotationX: -lean - bend + bow + slideLean - 0.08 * Swift.max(two, 0) * cos(hold.tipEl))
+            * float4x4(rotationX: -lean - bend + bow - 0.08 * Swift.max(two, 0) * cos(hold.tipEl))
         let up = float3(0, 1, 0)
         let torsoRight = normalize(p.torso.transformDir(float3(1, 0, 0)))
         let torsoBack = normalize(p.torso.transformDir(float3(0, 0, 1)))
@@ -246,7 +262,10 @@ extension Mech {
 
         // Aim the blade a little with the pilot's pitch, as it cuts and as it rests.
         let tilt = simd_clamp(pitch, -0.6, 0.5) * 0.5
-        let grip = middle + normalize(p.torso.transformDir(Mech.way(hold.az, hold.el + tilt))) * (hold.dist * k)
+        // Running one-handed, the arms swing with the stride: the sword hand back as the right leg comes forward.
+        let torsoFwd = -torsoBack
+        let pump = raijinSprint * sin(stride)
+        let grip = middle + normalize(p.torso.transformDir(Mech.way(hold.az, hold.el + tilt))) * (hold.dist * k) - torsoFwd * (0.3 * k * pump)
         let tipDir = normalize(p.torso.transformDir(Mech.way(hold.tipAz, hold.tipEl + tilt)))
         let handR = grip + tipDir * (-Mech.katanaRightHand * k)
         // The handle runs through the fist square to the forearm, and the wrist bends toward the little finger (up to
@@ -268,11 +287,26 @@ extension Mech {
         // The katana in the right fist, its grip a little up the handle from the fist, tipped by the wrist.
         p.spear = foreR * float4x4(translation: float3(0, -fore, 0)) * float4x4(rotationX: -wrist)
             * float4x4(translation: float3(0, 0, -Mech.katanaRightHand * k))
+        // Running hard, the wrist turns the blade down and out behind it, so its point drags along the ground under
+        // its feet (a little into it): the way the hold gives, flat, tipped down as far as the blade's length needs.
+        let run = raijinSprint
+        if run > 0.01 {
+            let at = p.spear.transformPoint(.zero)
+            let length = Mech.katanaTip * k
+            let drop = simd_clamp(at.y - pos.y + 0.1, 0, length * 0.95)
+            var out = float3(tipDir.x, 0, tipDir.z)
+            out = simd.length(out) > 1e-3 ? normalize(out) : torsoBack
+            let drag = normalize(out * (length * length - drop * drop).squareRoot() + float3(0, -drop, 0))
+            let was = normalize(p.spear.transformDir(float3(0, 0, -1)))
+            let way = normalize(was + (drag - was) * run)
+            p.spear = Mech.frame(at: at, back: -way, up: p.spear.transformDir(float3(0, 1, 0)))
+        }
         // The left hand on the handle below the right (when both hold it), else by its side.
         let held = p.spear.transformPoint(float3(0, 0, Mech.katanaLeftHand * k))
-        let side = p.torso.transformPoint(float3(-1.0, -0.55, -0.12) * k)
+        // By its side; running, pumping: forward and up as the right leg goes back, back as it comes forward.
+        let side = p.torso.transformPoint(float3(-1.0, -0.55, -0.12) * k) + torsoFwd * (0.55 * k * pump) + up * (0.3 * k * abs(pump))
         let handL = side + (held - side) * saturate(two)
-        let handleL = normalize(-tipDir * saturate(two) + (-torsoBack * 0.9 - torsoRight * 0.3) * (1 - saturate(two)))
+        let handleL = normalize(-tipDir * saturate(two) + (-torsoBack * 0.9 - torsoRight * 0.3 + up * 0.5 * raijinSprint) * (1 - saturate(two)))
         let (armL, foreL) = Mech.clericSquareArm(shoulder: shoulderL, hand: handL, handle: handleL, upper: upper, fore: fore,
                                                  pole: normalize(torsoBack * 0.6 - torsoRight * 0.7 - up * 0.3))
         p.armL = armL
@@ -331,7 +365,7 @@ extension Mech.Features {
     static let combo = rockets
 }
 
-/// A RAIJIN's own state (`MechRaijin.swift`): its combo, slide and guard, and its core.
+/// A RAIJIN's own state (`MechRaijin.swift`): its combo, the void and its guard, and its core.
 struct RaijinState: Equatable {
     /// The combo: the move it is on (0 the first), seconds into it (0 for none); whether Fire was pressed for the next
     /// while it cut; the rest after a combo; whether Fire was held last step.
@@ -347,15 +381,16 @@ struct RaijinState: Equatable {
     var leapOn = -1
     /// Whether the move under way has struck anyone: the next follows only if it did.
     var landed = false
-    /// The slide: seconds into it (0 for none), which way it set out, and until it next gets its push; how low it is
-    /// for it (0–1, eased, for its pose); whether Crouch was held, and Jump; whether it was in the air last step.
-    var slideT: Float = 0
-    var slideDir = float2(0, -1)
-    var slideCool: Float = 0
-    var slideK: Float = 0
+    /// The void: seconds since it began to tear it open (0 for not in it), and until it can go again; where it went in
+    /// and came out, and when (`Game.time`), for the tears; whether Crouch was held, and Jump.
+    var voidT: Float = 0
+    var voidCool: Float = 0
+    var tearIn = float3.zero
+    var tearOut = float3.zero
+    var tearInAt: Float = -100
+    var tearOutAt: Float = -100
     var crouchHeld = false
     var jumpHeld = false
-    var aloft = false
     /// On guard: how far the katana is up across it (0–1).
     var guardK: Float = 0
     /// The blade's light: it's cold steel until it strikes something, then burns for a moment (seconds left).
@@ -376,7 +411,8 @@ extension Game {
         let press = cmd.fire && !m.raijin.fireHeld
         m.raijin.fireHeld = cmd.fire
         let st = m.raijin
-        let busy = st.laserT > 0 || st.healT > 0
+        // In the void (and tearing it open) it can do nothing to anyone.
+        let busy = st.laserT > 0 || st.healT > 0 || st.voidT > 0
         if press && ready && !busy {
             if st.moveT <= 0 {
                 if st.comboCool <= 0 { startMove(s, m, 0) }
@@ -385,7 +421,7 @@ extension Game {
             }
         }
         // On guard while the sights key is held, out of every move.
-        let guarding = cmd.katanaGuard && ready && !busy && st.moveT <= 0 && st.slideT <= 0
+        let guarding = cmd.katanaGuard && ready && !busy && st.moveT <= 0
         m.raijin.guardK = guarding ? Swift.min(1, st.guardK + dt / Mech.raijinGuardTime) : Swift.max(0, st.guardK - dt / Mech.raijinGuardTime)
         // The charge, spent as its pilot chooses: the melee key heals it; the grenade key fires the beam once it has one
         // (CORE Mk II), and heals it until then.
@@ -401,7 +437,6 @@ extension Game {
         m.raijin.moveT = 1e-4
         m.raijin.queued = false
         m.raijin.landed = false
-        m.raijin.slideT = 0
         let mv = m.raijinMove
         if mv.hop > 0 {
             m.pos.y += 0.1
@@ -463,7 +498,6 @@ extension Game {
             }
         }
         m.raijin.comboCool = Swift.max(0, m.raijin.comboCool - dt)
-        m.raijin.slideCool = Swift.max(0, m.raijin.slideCool - dt)
         m.raijin.flash = Swift.max(0, m.raijin.flash - dt)
         if m.raijin.laserT > 0 { beam(by, m, dt: dt) }
         if m.raijin.healT > 0 { healing(m, dt: dt) }
@@ -582,7 +616,6 @@ extension Game {
         m.raijin.laserT = 1e-4
         m.raijin.tickT = Mech.beamTick
         m.raijin.moveT = 0
-        m.raijin.slideT = 0
         let c = m.corePoint(pose(of: m))
         effects.addLight(c, color: float3(6, 14, 30), radius: 60, life: 0.8)
         onSound?(.explosion(c))
@@ -593,7 +626,6 @@ extension Game {
         m.raijin.healT = 1e-4
         m.raijin.charge = 0
         m.raijin.moveT = 0
-        m.raijin.slideT = 0
         let c = m.corePoint(pose(of: m))
         effects.addLight(c, color: float3(1.5, 7, 6), radius: 22, life: Mech.raijinHealTime)
         onSound?(.sniperCharge(c, own: s === player))
@@ -687,7 +719,7 @@ extension Game {
 
     // MARK: moving (host and the pilot's own Mac)
 
-    /// How its moves, its slide, its jump and the beam move it: the speed it's after (in place of a walk's), and how hard
+    /// How its moves, the void, its jump and the beam move it: the speed it's after (in place of a walk's), and how hard
     /// it gets there. Nil when it walks as any mech does.
     func raijinMotion(_ s: Soldier, _ m: Mech, cmd: UserCmd, wish: float2, running: Bool, ready: Bool, dt: Float) -> (target: float2, accel: Float)? {
         let sp = m.spec
@@ -697,30 +729,29 @@ extension Game {
         var horizontal = float2(m.vel.x, m.vel.z)
         let speed = length(horizontal)
         let busy = st.moveT > 0 || st.healT > 0 || st.laserT > 0
-        // Jump, on the ground (out of a slide too, keeping its speed), out of a move.
+        // Jump, on the ground (in the void too), out of a move.
         if cmd.jump && !st.jumpHeld && ready && onGround && !busy {
             m.pos.y += 0.1
             m.vel.y = Mech.raijinJump
-            m.raijin.slideT = 0
-            if !replayingPrediction { onSound?(.mechDash(m.pos + float3(0, Mech.size * 2, 0), own: s === player)) }
+                if !replayingPrediction { onSound?(.mechDash(m.pos + float3(0, Mech.size * 2, 0), own: s === player)) }
         }
         m.raijin.jumpHeld = cmd.jump
-        // Crouch with speed (pressed, or held as it lands): a slide, as on foot.
-        let landing = st.aloft && onGround
-        if (cmd.crouch && !st.crouchHeld || landing && cmd.crouch) && ready && onGround && !busy && st.slideT <= 0
-            && speed >= (landing ? Mech.raijinSlideMin * 0.8 : Mech.raijinSlideMin) {
-            m.raijin.slideT = 1e-4
-            m.raijin.slideDir = horizontal / speed
-            if st.slideCool <= 0 {
-                horizontal *= Swift.max(speed, Mech.raijinSlideBoost) / speed
-                m.raijin.slideCool = Mech.raijinSlideCool
-            }
-            if !replayingPrediction { onSound?(.mechDash(m.pos + float3(0, Mech.size, 0), own: s === player)) }
-        }
+        // Crouch: into the void, when it may; in it, out again early.
+        let press = cmd.crouch && !st.crouchHeld
         m.raijin.crouchHeld = cmd.crouch
-        m.raijin.aloft = !onGround
-        m.raijin.slideCool = Swift.max(0, m.raijin.slideCool - dt)
-        m.raijin.slideK += ((m.raijin.slideT > 0 ? 1 : 0) - m.raijin.slideK) * Swift.min(1, dt * 9)
+        let before = st.voidT
+        if press && ready && st.voidT <= 0 && st.voidCool <= 0 && !busy {
+            m.raijin.voidT = 1e-4
+            m.raijin.guardK = 0
+        } else if st.voidT > 0 {
+            m.raijin.voidT += dt
+            if press && st.voidT >= Mech.raijinVoidOpen + Mech.raijinVoidMin || m.raijin.voidT >= Mech.raijinVoidOpen + Mech.raijinVoidTime || !ready {
+                endVoid(m)
+            }
+        } else {
+            m.raijin.voidCool = Swift.max(0, st.voidCool - dt)
+        }
+        voidEdges(m, before: before, own: s === player)
         // Healing, it stands.
         if st.healT > 0 { return (.zero, 300) }
         if st.moveT > 0 {
@@ -749,26 +780,10 @@ extension Game {
             }
             return (wish * sp.walkSpeed * 0.3, sp.accel)
         }
-        // The slide: on while Crouch is held and it has speed, slowing as a slide on foot does.
-        if m.raijin.slideT > 0 {
-            if !cmd.crouch || !onGround || length(horizontal) < Mech.raijinSlideEnd {
-                m.raijin.slideT = 0
-            } else {
-                m.raijin.slideT += dt
-                var pull = float2.zero
-                if let terrain = world.terrain, m.pos.y < terrain.height(m.pos.x, m.pos.z) + 0.1 {
-                    let n = terrain.normal(m.pos.x, m.pos.z)
-                    pull = float2(n.x, n.z) * n.y * Body.gravity
-                }
-                let v = length(horizontal), downhill = v > 1e-3 ? dot(pull, horizontal / v) : 0
-                let k = Mech.raijinSlideFriction * (1 - 0.75 * saturate(downhill / 2.5))
-                horizontal += pull * dt
-                let v2 = length(horizontal)
-                if v2 > 1e-3 { horizontal *= Swift.max(v2 - (Mech.raijinSlideDrag + k * v2) * dt, 0) / v2 }
-                horizontal = Game.raijinAccelerate(horizontal, wish, cap: Mech.raijinSlideSteer.cap, accel: Mech.raijinSlideSteer.accel * dt)
-                if length(horizontal) > Mech.raijinSlideMax { horizontal = normalize(horizontal) * Mech.raijinSlideMax }
-                return (horizontal, 1e5)
-            }
+        // In the void: quicker than it runs, on the ground; tearing it open, slowed.
+        if m.raijin.voidT > 0 && (onGround || m.vel.y == 0) {
+            let open = m.raijin.voidT < Mech.raijinVoidOpen
+            return (wish * sp.runSpeed * (open ? 0.5 : Mech.raijinVoidSpeed), sp.accel * 1.6)
         }
         // In the air: what speed it has kept, the stick turning it a little.
         if !onGround && m.vel.y != 0 {
@@ -782,6 +797,29 @@ extension Game {
         }
         if st.guardK > 0 { return (wish * sp.walkSpeed * (1 - (1 - Mech.guardWalk) * st.guardK), sp.accel) }
         return nil
+    }
+
+    /// Out of the void, and the wait begins before it can go again.
+    func endVoid(_ m: Mech) {
+        m.raijin.voidT = 0
+        m.raijin.voidCool = Mech.raijinVoidCool
+    }
+
+    /// Into the void or out of it (`before`, its time in it before this step): the tear where it went in or came out, a
+    /// sound. Everywhere it's seen to happen, not again as a step is played over.
+    func voidEdges(_ m: Mech, before: Float, own: Bool) {
+        guard !replayingPrediction else { return }
+        let now = m.raijin.voidT
+        let at = m.pos + float3(0, m.spec.height * 0.45, 0)
+        if before <= 0 && now > 0 {
+            m.raijin.tearIn = m.pos
+            m.raijin.tearInAt = time
+            onSound?(.phasmBlink(at, at, own: own))
+        } else if before > 0 && now <= 0 {
+            m.raijin.tearOut = m.pos
+            m.raijin.tearOutAt = time
+            onSound?(.phasmBlink(at, at, own: own))
+        }
     }
 
     /// Quake's accelerate, flat: speed added along `wish` (the stick), only up to `cap` along it, at most `accel` now.
@@ -810,8 +848,13 @@ extension Game {
         if m.raijin.moveT > 0 || m.raijin.healT > 0 || m.raijin.laserT > 0 { raijinMoves(nil, m, dt: dt) }
         m.raijin.comboCool = Swift.max(0, m.raijin.comboCool - dt)
         if m.raijin.moveT <= 0 { m.raijin.flash = Swift.max(0, m.raijin.flash - dt) }
-        m.raijin.slideT = 0
-        m.raijin.slideK = Swift.max(0, m.raijin.slideK - dt * 9)
+        // Left, it comes out of the void.
+        if m.raijin.voidT > 0 {
+            let before = m.raijin.voidT
+            endVoid(m)
+            voidEdges(m, before: before, own: false)
+        }
+        m.raijin.voidCool = Swift.max(0, m.raijin.voidCool - dt)
         m.raijin.guardK = Swift.max(0, m.raijin.guardK - dt / Mech.raijinGuardTime)
     }
 }
@@ -825,13 +868,14 @@ extension Game {
         let s = m.raijin
         func t(_ x: Float) -> UInt8 { UInt8(clamping: Int((x * 100).rounded(.up))) }
         n.step = UInt8(clamping: s.step)
-        n.moveT = t(s.moveT); n.slideT = t(s.slideT); n.healT = t(s.healT)
+        n.moveT = t(s.moveT); n.healT = t(s.healT)
+        n.voidT = UInt16(clamping: Int((s.voidT * 100).rounded(.up)))
+        n.voidCool = UInt8(clamping: Int((s.voidCool * 10).rounded(.up)))
         n.laserT = UInt16(clamping: Int((s.laserT * 100).rounded(.up)))
         n.charge = UInt8(clamping: Int((s.charge * 255).rounded()))
         n.flash = t(s.flash)
         n.guardK = UInt8(clamping: Int((s.guardK * 255).rounded()))
         n.leapTo = s.leapTo
-        n.slideDir = s.slideDir
         return n
     }
 
@@ -844,7 +888,12 @@ extension Game {
         }
         if Int(n.step) != s.step { s.moveT = 0 }
         s.step = Int(n.step)
-        take(&s.moveT, n.moveT); take(&s.slideT, n.slideT); take(&s.healT, n.healT)
+        take(&s.moveT, n.moveT); take(&s.healT, n.healT)
+        let before = s.voidT
+        let void = Float(n.voidT) / 100
+        if n.voidT == 0 || s.voidT == 0 || abs(s.voidT - void) > 0.2 { s.voidT = void }
+        let cool = Float(n.voidCool) / 10
+        if abs(s.voidCool - cool) > 0.3 { s.voidCool = cool }
         let laser = Float(n.laserT) / 100
         if n.laserT == 0 || s.laserT == 0 || abs(s.laserT - laser) > 0.2 { s.laserT = laser }
         s.charge = Float(n.charge) / 255
@@ -852,54 +901,59 @@ extension Game {
         // A strike the host saw lights the blade here too.
         if n.flash > 0 && Float(n.flash) / 100 > s.flash + 0.1 { s.flash = Float(n.flash) / 100 }
         s.leapTo = n.leapTo
-        s.slideDir = n.slideDir
         m.raijin = s
+        voidEdges(m, before: before, own: m.pilot != nil && m.pilot == player?.id)
     }
 
     /// On a client, each frame: a RAIJIN's moves play on until the host's word.
-    func raijinClientStep(_ m: Mech, dt: Float) {
+    func raijinClientStep(_ m: Mech, own: Bool, dt: Float) {
         func run(_ v: inout Float, _ end: Float) { if v > 0 { v = v + dt < end ? v + dt : 0 } }
         run(&m.raijin.moveT, m.raijinMove.time)
-        if m.raijin.slideT > 0 { m.raijin.slideT += dt }
+        // Its own pilot's Mac plays its void out as it moves it (`raijinMotion`); everyone else's, here.
+        if !own {
+            let before = m.raijin.voidT
+            run(&m.raijin.voidT, Mech.raijinVoidOpen + Mech.raijinVoidTime)
+            if before > 0 && m.raijin.voidT <= 0 { m.raijin.voidCool = Mech.raijinVoidCool }
+            if m.raijin.voidT <= 0 { m.raijin.voidCool = Swift.max(0, m.raijin.voidCool - dt) }
+            voidEdges(m, before: before, own: false)
+        }
         if m.raijin.laserT > 0, let pilot = m.pilot, pilot == player?.id { shake = Swift.max(shake, 0.22) }
-        m.raijin.slideK += ((m.raijin.slideT > 0 ? 1 : 0) - m.raijin.slideK) * Swift.min(1, dt * 9)
         run(&m.raijin.healT, Mech.raijinHealTime)
         run(&m.raijin.laserT, m.beamTime)
         m.raijin.flash = Swift.max(0, m.raijin.flash - dt)
     }
 }
 
-/// A RAIJIN's own over the network (`MechNet.raijin`): its combo's move and how far into it, its slide, its healing
-/// (hundredths of a second), the beam's time (hundredths), its core's charge (255ths), its blade's light after a strike
-/// (hundredths), how far its guard is up (255ths), where its leap comes down and which way it slides.
+/// A RAIJIN's own over the network (`MechNet.raijin`): its combo's move and how far into it, its healing (hundredths of
+/// a second), the beam's time and the void's (hundredths), until it can go into the void again (tenths), its core's
+/// charge (255ths), its blade's light after a strike (hundredths), how far its guard is up (255ths), where its leap
+/// comes down.
 struct RaijinNet: Equatable {
     var step: UInt8 = 0
     var moveT: UInt8 = 0
-    var slideT: UInt8 = 0
     var healT: UInt8 = 0
     var laserT: UInt16 = 0
+    var voidT: UInt16 = 0
+    var voidCool: UInt8 = 0
     var charge: UInt8 = 0
     var flash: UInt8 = 0
     var guardK: UInt8 = 0
     var leapTo = float3.zero
-    var slideDir = float2(0, -1)
 
     func encode(_ w: inout ByteWriter) {
-        w.u8(step); w.u8(moveT); w.u8(slideT); w.u8(healT)
-        w.u16(laserT)
+        w.u8(step); w.u8(moveT); w.u8(healT)
+        w.u16(laserT); w.u16(voidT); w.u8(voidCool)
         w.u8(charge); w.u8(flash); w.u8(guardK)
         w.vec(leapTo)
-        w.f32(slideDir.x); w.f32(slideDir.y)
     }
 
     init() {}
 
     init(_ r: inout ByteReader) {
-        step = r.u8(); moveT = r.u8(); slideT = r.u8(); healT = r.u8()
-        laserT = r.u16()
+        step = r.u8(); moveT = r.u8(); healT = r.u8()
+        laserT = r.u16(); voidT = r.u16(); voidCool = r.u8()
         charge = r.u8(); flash = r.u8(); guardK = r.u8()
         leapTo = r.vec()
-        slideDir = float2(r.f32(), r.f32())
     }
 }
 

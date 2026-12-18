@@ -584,7 +584,7 @@ final class Mech {
         let onBad = lame > 0 ? pow(Swift.max(0, sin(stride - Mech.footfallPhase) * badSide), 2) * lame : 0
         var low = drop + g.sink + (blow?.crouch ?? 0) + dip * sp.landDrop + 0.18 * Mech.size * sf + 0.08 * Mech.size * braced
             + 0.2 * Mech.size * lunge + Mech.limpDip * sp.hipHeight * onBad + (isCleric ? Mech.clericBrace * Mech.size * guardEase : 0)
-        // RAIJIN down into a move or a slide (`MechRaijin.swift`).
+        // RAIJIN down into a move (`MechRaijin.swift`).
         if isRaijin { low += raijinLow * Mech.size }
 
         // The feet first: each that is down where it came down (`footAt`), on the ground under it with its sole to the
@@ -1367,7 +1367,7 @@ extension Game {
         }
         // Its fists coming down, the ANVIL plants its feet.
         if m.isAnvil && m.swingT > 0 { target *= 0.2 }
-        // RAIJIN: its combo, its slide, its jump and its stab move it their own way (`MechRaijin.swift`).
+        // RAIJIN: its combo, the void, its jump and its beam move it their own way (`MechRaijin.swift`).
         var raijinAccel: Float?
         if m.isRaijin, let r = raijinMotion(s, m, cmd: cmd, wish: wish, running: running, ready: ready, dt: dt) {
             target = vined ? r.target * Mech.graspSlow : r.target
@@ -1578,7 +1578,7 @@ extension Game {
 
     /// Whoever a foot comes down on, moving, is crushed: the enemies of its pilot, and the map's own people.
     private func stomp(_ s: Soldier, _ m: Mech, _ p: Mech.Pose) {
-        guard m.speed > 1.5 else { return }
+        guard m.speed > 1.5, !m.inRift else { return }
         let sp = m.spec
         for i in 0..<2 {
             let foot = p.ankle[i]
@@ -2100,11 +2100,9 @@ extension Game {
         guard m.health > 0 else { return }
         // A pilot in god mode (`Cheats.swift`): their mech can't be hurt either.
         if let pilot = m.pilot.flatMap(soldier), pilot.god { return }
-        // PHASM: nothing reaches it in a rift; a hit shows it.
-        if m.isPhasm {
-            if m.inRift { return }
-            phasmHit(m)
-        }
+        // In a rift (PHASM's blink, RAIJIN's void) nothing reaches it; a hit shows a PHASM.
+        if m.inRift { return }
+        if m.isPhasm { phasmHit(m) }
         var amount = amount
         // `weakSpot`: a weak spot struck, already counted in `amount` (SYLVARA's rifle), shown as one.
         var zone = weakSpot ? Mech.Zone.weak : Mech.Zone.normal

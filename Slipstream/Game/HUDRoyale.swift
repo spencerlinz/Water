@@ -770,6 +770,14 @@ extension HUD {
             }
             return
         }
+        if m.isRaijin {
+            // RAIJIN (`MechRaijin.swift`, `HUDRaijin.swift`): the combo, the stab, the core, the slide.
+            drawRaijinSlots(ui, m, x: x, y: y, slotW: slotW, swordKey: swordKey, climbOut: climbOut)
+            if m.embarkT < 1 {
+                ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+            }
+            return
+        }
         if m.isSeeker {
             // THE SEEKER (`MechSeeker.swift`): its claw (pick up a piece of debris in reach, or throw the one it holds),
             // its fist (or the debris swung), the shove, the grasp. No debris in reach: the claw says so, and to punch

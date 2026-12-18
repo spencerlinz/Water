@@ -137,12 +137,12 @@ def main():
             img.save(os.path.join(a.out, name + ".png"), optimize=True)
             index[name] = {"w": img.width, "h": img.height, "tint": ink}
     # Icons this script made before that are no longer in the set go (only those its last index.json listed). SYLVARA's
-    # round icons (round_*) are Tools/import_round_icons.py's, and stay.
+    # round icons (round_*) are Tools/import_round_icons.py's and RAIJIN's (raijin_*) Tools/import_raijin_icons.py's, and stay.
     old_index = os.path.join(a.out, "index.json")
     if os.path.exists(old_index):
         for name, entry in json.load(open(old_index)).items():
             f = os.path.join(a.out, name + ".png")
-            if name.startswith("round_"):
+            if name.startswith(("round_", "raijin_")):
                 index[name] = entry
             elif name not in index and os.path.exists(f):
                 os.remove(f)

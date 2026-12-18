@@ -34,7 +34,7 @@ enum MarkShots {
             s.brain = nil
             if s !== me { s.pos = float3(0, -60, 0) }
         }
-        let names: [Mech.Kind: String] = [.standard: "standard", .anvil: "anvil", .sylvara: "sylvara", .cleric: "cleric", .phasm: "phasm"]
+        let names: [Mech.Kind: String] = [.standard: "standard", .anvil: "anvil", .sylvara: "sylvara", .cleric: "cleric", .phasm: "phasm", .seeker: "seeker", .raijin: "raijin"]
         let kinds = Mech.Kind.allCases.filter { k in only.isEmpty || only.contains { $0 == names[k] || $0 == "\(k.rawValue)" } }
         guard !kinds.isEmpty else { print("--mech-marks: no such kind: \(only.joined(separator: " "))"); return }
 
@@ -117,6 +117,49 @@ enum MarkShots {
             print("saved \(path)")
         }
 
+        /// RAIJIN (`MechRaijin.swift`) through its moves at Mk III, from in front and to its right: standing, the whole
+        /// combo (Fire pressed again as each cuts), the stab, and the core's beam. `raijin_moves.png`, a frame a tile.
+        func raijinMoves() {
+            let m = newMech(.raijin, .every(.raijin, at: 3), tide: false)
+            var tiles: [[UInt8]] = []
+            func frameStep(_ c: UserCmd) {
+                game.mechSimulate(me, m, cmd: c, dt: dt)
+                game.updateMechs(dt: dt)
+                game.effects.update(dt: dt)
+                game.time += dt
+            }
+            func tile(_ label: String) { tiles.append(shoot(m, turn: 0.6, width: 420, height: 500, close: 1.05, label: label)) }
+            step(0.8, UserCmd(yaw: 0, pitch: 0))
+            tile("standing")
+            // The combo: Fire again each time a move is cutting; a tile every 0.15 s.
+            var t: Float = 0, n = 0
+            while t < 4.2 {
+                var c = UserCmd(yaw: 0, pitch: 0)
+                c.fire = !m.raijin.fireHeld && (m.raijin.moveT <= 0 || m.raijin.moveT > 0.1) && n < 40
+                frameStep(c)
+                t += dt
+                if Int(t / 0.15) > n {
+                    n += 1
+                    tile(m.raijin.moveT > 0 ? "combo \(m.raijin.step + 1)" : "")
+                }
+                if n > 5 && m.raijin.moveT <= 0 && m.raijin.step == 0 && t > 3 { break }
+            }
+            step(0.6, UserCmd(yaw: 0, pitch: 0))
+            // The stab, behind it.
+            var stab = UserCmd(yaw: 0, pitch: 0)
+            stab.scopeToggle = true
+            frameStep(stab)
+            for i in 0..<5 { step(0.1, UserCmd(yaw: 0, pitch: 0)); tile(i == 0 ? "stab" : "") }
+            step(Mech.stabRest + 0.5, UserCmd(yaw: 0, pitch: 0))
+            // The beam.
+            m.raijin.charge = 1
+            var fire = UserCmd(yaw: 0, pitch: 0)
+            fire.grenade = true
+            frameStep(fire)
+            for i in 0..<3 { step(0.3, UserCmd(yaw: 0, pitch: 0)); tile(i == 0 ? "beam" : "") }
+            save(tiles, cols: 8, width: 420, height: 500, name: "raijin_moves")
+        }
+
         let still = UserCmd(yaw: 0, pitch: 0)
         /// Its back to the sun, for pictures of its back.
         let turned = UserCmd(yaw: .pi, pitch: 0)
@@ -136,6 +179,7 @@ enum MarkShots {
                 }
                 save(rows.flatMap { $0 }, cols: levels.count, width: 560, height: 620, name: "\(name)_marks")
             }
+            if kind == .raijin { raijinMoves() }
             if quick { continue }
             do {
                 let tracks = Mech.tracks(kind)

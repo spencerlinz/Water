@@ -64,6 +64,8 @@ extension Mech {
         // THE SEEKER comes with its claw (`cannon`: its boulders), its fist (`sword`) and all its armour: its grasp is
         // bought after.
         case .seeker: return [.armor, .cannon, .sword]
+        // RAIJIN comes with all four of its lines at Mk I: its core (`cannon`), its combo, its blade (`sword`) and its armour.
+        case .raijin: return [.armor, .cannon, .combo, .sword]
         }
     }
 
@@ -170,6 +172,25 @@ extension Mech {
                       (3500, "A quarter more armor."),
                       (5500, "Half as much again, and it seals itself once it has gone \(Int(Mech.sealAfter)) s unhit."),
                       tide: "80% more armor, sealing faster."),
+            ]
+        case .raijin:
+            return [
+                track(.cannon, "RAIJIN CORE", (0, "Damage to mechs charges the ring in its chest; charged, a beam for 8 s: 2,000 every half second, through buildings."),
+                      (6000, "The beam lasts 10 s."),
+                      (9000, "The beam lasts 12 s."),
+                      tide: "The beam lasts 14 s."),
+                track(.combo, "RAIJIN COMBO", (0, "Three moves: down, up, a slide right."),
+                      (4500, "Four: another slide right."),
+                      (7000, "Five: and a leap onto the nearest enemy, slashing down."),
+                      tide: "Five, harder."),
+                track(.sword, "RAIJIN BLADE", (0, "A lightning katana."),
+                      (4000, "30% more damage."),
+                      (6000, "65% more damage."),
+                      tide: "Double the damage."),
+                track(.armor, "RAIJIN ARMOR", (0, "8,000: lean, cables bare."),
+                      (5000, "10,000 in all: shoulder plates, a war mask."),
+                      (7500, "12,000 in all, a full samurai's armour, and it seals itself once it has gone \(Int(Mech.sealAfter)) s unhit."),
+                      tide: "14,400 in all, sealing faster."),
             ]
         case .seeker:
             let grasp = shop(.grasp)

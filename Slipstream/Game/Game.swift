@@ -1073,6 +1073,8 @@ final class Game {
             boardStep(s, &cmd)
             // Held in a SEEKER's vines (`MechSeeker.swift`): rooted where they stand, Jump to tear free.
             vineHold(s, &cmd, dt: dt)
+            // Stuck on a RAIJIN's katana (`MechRaijin.swift`): rooted until it lets go.
+            raijinPin(s, &cmd)
             let before = royaleBefore(s, cmd: &cmd, dt: dt)
             if s.kit.downed {
                 downedCommand(&cmd)

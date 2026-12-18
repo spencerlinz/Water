@@ -119,6 +119,31 @@
   "h": 384,
   "tint": false
  },
+ "raijin_armor": {
+  "w": 192,
+  "h": 148,
+  "tint": false
+ },
+ "raijin_blade": {
+  "w": 192,
+  "h": 148,
+  "tint": false
+ },
+ "raijin_combo": {
+  "w": 192,
+  "h": 149,
+  "tint": false
+ },
+ "raijin_core": {
+  "w": 192,
+  "h": 148,
+  "tint": false
+ },
+ "raijin_stab": {
+  "w": 192,
+  "h": 148,
+  "tint": false
+ },
  "rockets": {
   "w": 267,
   "h": 384,

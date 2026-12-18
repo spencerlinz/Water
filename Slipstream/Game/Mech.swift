@@ -69,6 +69,9 @@ final class Mech {
         /// THE SEEKER (`MechSeeker.swift`): a vine-grown giant that punches buildings in, tears pieces out of them and
         /// throws them, poisons the ground it walks on and holds enemies in its vines; bought whole.
         case seeker = 5
+        /// RAIJIN (`MechRaijin.swift`): a quick samurai with a lightning katana, a combo that bounces it about, a spin
+        /// that stabs and drains whoever is behind it, and a beam out of its chest charged by the damage it does to mechs.
+        case raijin = 6
 
         var spec: Spec {
             switch self {
@@ -78,6 +81,7 @@ final class Mech {
             case .cleric: return Spec.cleric
             case .phasm: return Spec.phasm
             case .seeker: return Spec.seeker
+            case .raijin: return Spec.raijin
             }
         }
     }
@@ -450,6 +454,8 @@ final class Mech {
     /// THE SEEKER's own (`MechSeeker.swift`); and for any mech, the SEEKER whose vines hold it (slowed, kept down).
     var seeker = SeekerState()
     var vinedBy: Int?
+    /// RAIJIN's own (`MechRaijin.swift`).
+    var raijin = RaijinState()
     // Stuck (`MechStuck.swift`): how long its pilot has pushed it without it getting anywhere from where it was
     // (`stuckAt`), and how long they have held Crouch since to break free.
     var stuckT: Float = 0
@@ -576,8 +582,10 @@ final class Mech {
         let lame = limp * moving * (1 - sf)
         let badSide: Float = badLeg == 0 ? 1 : -1
         let onBad = lame > 0 ? pow(Swift.max(0, sin(stride - Mech.footfallPhase) * badSide), 2) * lame : 0
-        let low = drop + g.sink + (blow?.crouch ?? 0) + dip * sp.landDrop + 0.18 * Mech.size * sf + 0.08 * Mech.size * braced
+        var low = drop + g.sink + (blow?.crouch ?? 0) + dip * sp.landDrop + 0.18 * Mech.size * sf + 0.08 * Mech.size * braced
             + 0.2 * Mech.size * lunge + Mech.limpDip * sp.hipHeight * onBad + (isCleric ? Mech.clericBrace * Mech.size * guardEase : 0)
+        // RAIJIN down into a move or a slide (`MechRaijin.swift`).
+        if isRaijin { low += raijinLow * Mech.size }
 
         // The feet first: each that is down where it came down (`footAt`), on the ground under it with its sole to the
         // lie of the land; each swinging from where it lifted to where its stride puts it down, clear of the ground
@@ -635,7 +643,8 @@ final class Mech {
                 standing = foot.y + lift
             }
             level[i] = float3(plan.at.x, base.y + sp.ankle + lift, plan.at.z)
-            foot += (base + right * (side * (sp.hipHalf + sp.footOut * Mech.size)) - fwd * (0.4 * Mech.size) - foot) * hang
+            let hung: float3 = base + right * (side * (sp.hipHalf + sp.footOut * Mech.size)) - fwd * (0.4 * Mech.size)
+            foot += (hung - foot) * hang
             foot.y = standing + (base.y + 0.15 * Mech.size - standing) * hang
             n = normalize(n + (up - n) * Swift.max(hang, fly))
             if fly > 0 {
@@ -747,6 +756,10 @@ final class Mech {
             seekerUpperBody(&p, lean: walkLean, bend: bend, settle: settle, twist: walkTwist, upright: slopeRoll)
             return p
         }
+        if isRaijin {
+            raijinUpperBody(&p, lean: walkLean, bend: bend, settle: settle, twist: walkTwist, upright: slopeRoll)
+            return p
+        }
         let lean = walkLean + Mech.flyLean * fly
         // A sword stroke: the body winds back, then turns through the cut; the left arm goes up and comes down across.
         let cut = swingPose
@@ -812,11 +825,11 @@ final class Mech {
     /// fist and the middle of its right rocket box, SYLVARA's rifle.
     func cockpit(_ p: Pose) -> float3 { p.torso.transformPoint(spec.cockpit) }
     func gunMuzzle(_ p: Pose) -> float3 {
-        isPhasm ? phasmMuzzle(p) : isCleric || isSeeker ? p.spear.transformPoint(.zero)
+        isPhasm ? phasmMuzzle(p) : isRaijin ? corePoint(p) : isCleric || isSeeker ? p.spear.transformPoint(.zero)
             : isAnvil ? fistMuzzle(p, 0) : isSylvara ? p.armR.transformPoint(Mech.sylvaraMuzzle) : p.armR.transformPoint(Mech.gunMuzzle)
     }
     func rocketMuzzle(_ p: Pose) -> float3 {
-        isPhasm ? phasmMuzzle(p) : isCleric || isSeeker ? p.spear.transformPoint(.zero)
+        isPhasm ? phasmMuzzle(p) : isRaijin ? corePoint(p) : isCleric || isSeeker ? p.spear.transformPoint(.zero)
             : isAnvil ? podTube(p, 0, 4) : isSylvara ? p.armR.transformPoint(Mech.sylvaraMuzzle) : p.armL.transformPoint(Mech.rocketMuzzle)
     }
 
@@ -835,6 +848,7 @@ final class Mech {
         if isSylvara { return sylvaraShapes(p) }
         if isCleric { return clericShapes(p) }
         if isSeeker { return seekerShapes(p) }
+        if isRaijin { return raijinShapes(p) }
         if isPhasm { return phasmShapes(p) }
         let k = Mech.size
         var out: [(float3, float3, Float)] = [
@@ -1176,7 +1190,7 @@ extension Game {
             m.dashes = Swift.min(m.dashCharges, m.dashes + dt / m.dashRechargeTime)
             if role != .client { m.seal(dt) }
             m.rocketCool = Swift.max(0, m.rocketCool - dt)
-            if m.isAnvil { anvilIdle(m, dt) } else if m.isSylvara { sylvaraIdle(m, dt) } else if m.isCleric { clericIdle(m, dt) } else if m.isSeeker { seekerIdle(m, dt) } else if m.isPhasm { phasmIdle(m, dt) } else if !m.firing { cool(m, dt) }
+            if m.isAnvil { anvilIdle(m, dt) } else if m.isSylvara { sylvaraIdle(m, dt) } else if m.isCleric { clericIdle(m, dt) } else if m.isSeeker { seekerIdle(m, dt) } else if m.isPhasm { phasmIdle(m, dt) } else if m.isRaijin { raijinIdle(m, dt) } else if !m.firing { cool(m, dt) }
         }
         // A pilot who has gone (died, left the game) leaves it standing empty.
         for m in mechs where m.pilot != nil {
@@ -1259,6 +1273,10 @@ extension Game {
         } else if m.isSeeker {
             // The fist, the claw and its boulders, the shove and the grasp (`MechSeeker.swift`).
             seekerWeapons(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
+            return
+        } else if m.isRaijin {
+            // The katana's combo, the spin and stab, and the core's beam (`MechRaijin.swift`).
+            raijinWeapons(s, m, cmd: cmd, pose: p, ready: ready, dt: dt)
             return
         } else if m.isPhasm {
             // The pistol and the cluster grenades (`MechPhasm.swift`).
@@ -1349,9 +1367,15 @@ extension Game {
         }
         // Its fists coming down, the ANVIL plants its feet.
         if m.isAnvil && m.swingT > 0 { target *= 0.2 }
+        // RAIJIN: its combo, its slide, its jump and its stab move it their own way (`MechRaijin.swift`).
+        var raijinAccel: Float?
+        if m.isRaijin, let r = raijinMotion(s, m, cmd: cmd, wish: wish, running: running, ready: ready, dt: dt) {
+            target = vined ? r.target * Mech.graspSlow : r.target
+            raijinAccel = r.accel
+        }
         // PHASM shoved back by its pistol: as if it were walking that way too.
         if m.isPhasm { target += float2(m.phasm.shove.x, m.phasm.shove.z) }
-        let accel: Float = m.dashT > 0 ? 200 : sp.accel
+        let accel: Float = raijinAccel ?? (m.dashT > 0 ? 200 : sp.accel)
         let speedWas = m.speed
         var v = float2(m.vel.x, m.vel.z)
         let dv = target - v
@@ -1486,9 +1510,13 @@ extension Game {
 
     /// A blow lands (the sword's): everyone and every other squad's mech in front of it, within
     /// `reach` and `arc` either side of where it faces, is struck.
-    func meleeStrike(_ s: Soldier, _ m: Mech, reach: Float, arc: Float, soldierDamage: Float, mechDamage: Float, weapon: String) {
+    /// Whether it struck anyone.
+    @discardableResult
+    func meleeStrike(_ s: Soldier, _ m: Mech, reach: Float, arc: Float, soldierDamage: Float, mechDamage: Float, weapon: String) -> Bool {
         let fwd = float2(-sin(m.yaw), -cos(m.yaw))
+        var struck = false
         for v in soldiers where v.alive && v.mechID == nil && !v.kit.aboard && isEnemy(v, s) && inMelee(m, v.pos, wide: 0.8, reach: reach, arc: arc) {
+            struck = true
             var dmg = soldierDamage
             let blow = float3(fwd.x, 0.3, fwd.y)
             hurtByMech(v, &dmg, by: s, weapon: weapon, headshot: false)
@@ -1502,7 +1530,9 @@ extension Game {
             let skin = o.pos + float3(0, o.spec.hipHeight + o.spec.waist + 0.3 * Mech.size, 0) - float3(to.x / l, 0, to.y / l) * (o.spec.radius * 0.75)
             meleeSparks(at: skin, dir: float3(-to.x / l, 0.5, -to.y / l), size: 1)
             damageMech(o, mechDamage, by: s, at: o.pos + float3(0, o.spec.hipHeight, 0), from: m.pos + float3(0, m.spec.hipHeight, 0))
+            struck = true
         }
+        return struck
     }
 
     /// Whether a body at `q`, `wide` from its middle to its side, is where a blow of mech `m`'s lands: no further than
@@ -2090,6 +2120,8 @@ extension Game {
         let had = m.health
         m.health -= amount
         m.sinceHit = 0
+        // What a RAIJIN does to another mech charges its core (`MechRaijin.swift`).
+        if role != .client { chargeCore(by: s, Swift.min(amount, Swift.max(had, 0)), on: m) }
         m.noteHit(amount)
         if let pilot = m.pilot, pilot == player?.id { shake = Swift.max(shake, Mech.hitShake(amount)) }
         // A weak spot struck shows and sounds as a headshot does.

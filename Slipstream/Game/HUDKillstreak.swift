@@ -139,6 +139,7 @@ extension HUD {
             .cleric: "20,000 armor. Spear, shield",
             .phasm: "Fastest. Cloak, pistol, climbs",
             .seeker: "20,000. Punches, throws, vines",
+            .raijin: "Quick. Katana combo, stab, beam",
         ]
         for (i, kind) in Killstreak.kinds.enumerated() {
             let on = kind == picked

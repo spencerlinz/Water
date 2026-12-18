@@ -1,0 +1,23 @@
+{
+  "parts": {
+    "horns_1": {"model": "raijin_mk_horns_1", "pivot": [0.0, -1.68766, 0.33721], "on": "torso", "feature": "armor", "from": 1, "to": 2},
+    "sode_r_1": {"model": "raijin_mk_sode_r_1", "pivot": [0.00733, 0.51196, -0.20242], "on": "upper_arm_r", "feature": "armor", "from": 1, "to": 1},
+    "sode_l_1": {"model": "raijin_mk_sode_l_1", "pivot": [-0.00733, 0.51196, -0.20242], "on": "upper_arm_l", "feature": "armor", "from": 1, "to": 1},
+    "sode_r_2": {"model": "raijin_mk_sode_r_2", "pivot": [0.01745, 0.62696, -0.20076], "on": "upper_arm_r", "feature": "armor", "from": 2, "to": 9},
+    "sode_l_2": {"model": "raijin_mk_sode_l_2", "pivot": [-0.01745, 0.62696, -0.20076], "on": "upper_arm_l", "feature": "armor", "from": 2, "to": 9},
+    "kusazuri_r_1": {"model": "raijin_mk_kusazuri_r_1", "pivot": [0.03367, 0.51736, 0.19711], "on": "thigh", "side": "right", "feature": "armor", "from": 1, "to": 2},
+    "kusazuri_l_1": {"model": "raijin_mk_kusazuri_l_1", "pivot": [-0.03367, 0.51736, 0.19711], "on": "thigh", "side": "left", "feature": "armor", "from": 1, "to": 2},
+    "kusazuri_r_3": {"model": "raijin_mk_kusazuri_r_3", "pivot": [0.02274, 0.69768, 0.19319], "on": "thigh", "side": "right", "feature": "armor", "from": 3, "to": 3},
+    "kusazuri_r_4": {"model": "raijin_mk_kusazuri_r_4", "pivot": [0.02274, 0.69768, 0.19319], "on": "thigh", "side": "right", "feature": "armor", "from": 4, "to": 9},
+    "kusazuri_l_3": {"model": "raijin_mk_kusazuri_l_3", "pivot": [-0.02274, 0.69768, 0.19319], "on": "thigh", "side": "left", "feature": "armor", "from": 3, "to": 3},
+    "kusazuri_l_4": {"model": "raijin_mk_kusazuri_l_4", "pivot": [-0.02274, 0.69768, 0.19319], "on": "thigh", "side": "left", "feature": "armor", "from": 4, "to": 9},
+    "menpo_2": {"model": "raijin_mk_menpo_2", "pivot": [0.0, -1.20341, 0.33069], "on": "torso", "feature": "armor", "from": 2, "to": 9},
+    "haidate_2": {"model": "raijin_mk_haidate_2", "pivot": [0.0, 0.68376, 0.14666], "on": "thigh", "feature": "armor", "from": 2, "to": 9},
+    "kabuto_3": {"model": "raijin_mk_kabuto_3", "pivot": [0.0, -1.35077, 0.00362], "on": "torso", "feature": "armor", "from": 3, "to": 3},
+    "kabuto_4": {"model": "raijin_mk_kabuto_4", "pivot": [0.0, -1.35077, 0.00362], "on": "torso", "feature": "armor", "from": 4, "to": 9},
+    "do_3": {"model": "raijin_mk_do_3", "pivot": [0.0, -0.06771, 0.08362], "on": "torso", "feature": "armor", "from": 3, "to": 3},
+    "do_4": {"model": "raijin_mk_do_4", "pivot": [0.0, -0.06771, 0.08362], "on": "torso", "feature": "armor", "from": 4, "to": 9},
+    "sashimono_3": {"model": "raijin_mk_sashimono_3", "pivot": [-0.215, -1.12, -0.42], "on": "torso", "feature": "armor", "from": 3, "to": 3},
+    "sashimono_4": {"model": "raijin_mk_sashimono_4", "pivot": [-0.215, -1.12, -0.42], "on": "torso", "feature": "armor", "from": 4, "to": 9}
+  }
+}

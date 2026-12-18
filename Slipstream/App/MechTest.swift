@@ -702,6 +702,8 @@ enum MechTest {
         clericChecks(game: game, map: map, me: me, fighters: fighters, station: station, check: check)
         // The fifth, THE SEEKER (`MechTestSeeker.swift`).
         seekerChecks(game: game, map: map, me: me, fighters: fighters, station: station, check: check)
+        // The sixth, RAIJIN (`MechTestRaijin.swift`).
+        raijinChecks(game: game, map: map, me: me, fighters: fighters, station: station, check: check)
 
         // Game Master goes from a Mech Royale straight to a Territory on the same game: nothing of the royale's mechs
         // comes along, not even one still falling in (it hung in the sky, drawn, where the royale had it).

@@ -85,7 +85,8 @@ enum BotMechTest {
         let front = float3(sin(station.yaw), 0, cos(station.yaw))
 
         // A bot with the money buys a mech and climbs in.
-        let pilot = fighters.first { $0.squad != me.squad }!
+        // One that saves for the first mech (the others save for theirs: `BotMechTestAnvil.swift` and on).
+        let pilot = fighters.first { $0.squad != me.squad && BotBrain(soldier: $0).mechChoice == .standard }!
         let mates = fighters.filter { $0.squad == pilot.squad && $0 !== pilot }
         pilot.brain = BotBrain(soldier: pilot)
         put(pilot, station.pos + front * 30)

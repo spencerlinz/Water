@@ -147,6 +147,7 @@ extension Game {
             if m.isCleric { x.cleric = clericNet(m) }
             if m.isPhasm { x.phasm = m.phasm }
             if m.isSeeker { x.seeker = seekerNet(m) }
+            if m.isRaijin { x.raijin = raijinNet(m) }
             return x
         }
         n.suits = emptySuits.map { e in
@@ -305,6 +306,7 @@ extension Game {
             if n.swing == 0 { m.swingT = 0 } else if m.swingT == 0 || abs(m.swingT - swing) > 0.15 { m.swingT = swing }
             if m.isPhasm, let ph = n.phasm { takePhasm(m, ph, own: own) }
             if m.isSeeker, let sk = n.seeker { takeSeekerNet(m, sk) }
+            if m.isRaijin, let rj = n.raijin { takeRaijinNet(m, rj) }
         }
         for s in soldiers {
             s.captive = mechs.contains { $0.captive == s.id }
@@ -402,6 +404,7 @@ extension Game {
             if m.isCleric { clericClientStep(m, dt: dt, own: own) }
             if m.isPhasm { phasmClientStep(m, own: own, dt: dt) }
             if m.isSeeker { seekerClientStep(m, dt: dt) }
+            if m.isRaijin { raijinClientStep(m, dt: dt) }
             mechFootfalls(m, strideBefore: m.heard.stride)
             mechClientSounds(m, own: own)
         }

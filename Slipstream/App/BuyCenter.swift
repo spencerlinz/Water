@@ -168,7 +168,7 @@ final class BuyCenter {
                        status: $0.available ? nil : "-", enabled: $0.available && p.money >= $0.price, royaleItem: $0.item)
             }
             // Mech Killstreak sells no mechs: the one they pilot has a tile of its own, first, whose panel is its upgrades.
-            let mechItems: [RoyaleShopItem] = [.mech, .anvil, .sylvara, .cleric, .phasm, .seeker]
+            let mechItems: [RoyaleShopItem] = [.mech, .anvil, .sylvara, .cleric, .phasm, .seeker, .raijin]
             // Out, waiting to come back: the five mechs to come back in, the one picked showing its upgrades.
             if let m = game.killstreakGarage(p) {
                 for (i, kind) in Killstreak.kinds.enumerated() {
@@ -385,7 +385,7 @@ final class BuyCenter {
             return
         }
         // A mech while one of theirs still stands: only on asking twice, so that going to its upgrades doesn't buy one.
-        if let item = row.royaleItem, [RoyaleShopItem.mech, .anvil, .sylvara, .cleric, .phasm, .seeker].contains(item), game.ownMech(game.player) != nil {
+        if let item = row.royaleItem, [RoyaleShopItem.mech, .anvil, .sylvara, .cleric, .phasm, .seeker, .raijin].contains(item), game.ownMech(game.player) != nil {
             if state.confirmCode != row.code || state.time - state.confirmAt > 3 {
                 state.confirmCode = row.code
                 state.confirmAt = state.time
@@ -589,7 +589,7 @@ final class BuyCenter {
     /// The player's own mech a supply's panel shows to upgrade: theirs (the one they pilot, else the last bought), when
     /// the supply is a mech of its kind and it has upgrades.
     func upgradable(for row: BuyRow) -> Mech? {
-        guard game.mode == .royale, let item = row.royaleItem, [RoyaleShopItem.mech, .anvil, .sylvara, .cleric, .phasm, .seeker].contains(item),
+        guard game.mode == .royale, let item = row.royaleItem, [RoyaleShopItem.mech, .anvil, .sylvara, .cleric, .phasm, .seeker, .raijin].contains(item),
               let m = game.shopMech(game.player), m.kind == item.mechKind else { return nil }
         return m
     }
@@ -614,6 +614,10 @@ final class BuyCenter {
         case (.seeker, .cannon): return { $0.spear.transformPoint(.zero) }
         case (.seeker, .sword): return { $0.fore[1].transformPoint(float3(0, -1.6, 0) * k) }
         case (.seeker, .grasp): return { $0.torso.transformPoint(float3(0, 1.8, 0.6) * k) }
+        case (.raijin, .armor): return { $0.torso.transformPoint(float3(0, 1.2, -0.2) * k) }
+        case (.raijin, .cannon): return { $0.torso.transformPoint(Mech.raijinCore * k) }
+        case (.raijin, .combo): return { $0.fore[1].transformPoint(float3(0, -0.8, 0) * k) }
+        case (.raijin, .sword): return { $0.spear.transformPoint(float3(0, 0, -1.6) * k) }
         default: break
         }
         if kind == .anvil {
@@ -923,6 +927,7 @@ final class BuyCenter {
             case .cleric, .clericBubble, .clericSpear, .clericArmor: return .mech(.cleric)
             case .phasm, .phasmCloak, .phasmCluster, .phasmPistol, .phasmBlink, .phasmArmor: return .mech(.phasm)
             case .seeker, .seekerGrasp, .seekerClaw, .seekerFist, .seekerArmor: return .mech(.seeker)
+            case .raijin, .raijinCore, .raijinCombo, .raijinBlade, .raijinArmor: return .mech(.raijin)
             case .mech, .mechArmor, .mechCannon, .mechRockets, .mechBoost, .mechSword: return .mech(.standard)
             }
         }
@@ -1023,6 +1028,13 @@ final class BuyCenter {
                         BuyStat(name: "BOULDER", value: Mech.rockBlast.mech / 2500, text: "debris picked up, thrown: \(Int(Mech.rockBlast.mech)) to a mech"),
                         BuyStat(name: "FIST", value: Mech.punchVsMech / 2500, text: "breaks buildings; shove brings small ones down"),
                         BuyStat(name: "TRAIL", value: 0.5, text: "vines that poison enemies on foot")]
+            case .raijin:
+                let sp = Mech.Spec.raijin
+                return [BuyStat(name: "ARMOR", value: sp.maxHealth / Mech.mostArmor, text: "\(Int(sp.maxHealth)), more samurai with each mark"),
+                        BuyStat(name: "SPEED", value: sp.runSpeed / 20, text: String(format: "%.0f / %.0f m/s; slides and jumps", sp.walkSpeed, sp.runSpeed)),
+                        BuyStat(name: "COMBO", value: 0.6, text: "3 moves to start, 5 at Mk III: the last a homing leap"),
+                        BuyStat(name: "STAB", value: Mech.drainShare * Float(Mech.drainTicks), text: "spins, stabs behind, drains 33% of their health into its own"),
+                        BuyStat(name: "BEAM", value: 1, text: "charged by damage to mechs: 2,000 a half second, through buildings")]
             case .seekerGrasp:
                 return [BuyStat(name: "GRASP", value: 1, text: String(format: "every enemy within %.0f m held %.0f s", Mech.graspRadius, Mech.graspTime)),
                         BuyStat(name: "ON FOOT", value: 1, text: "can't move; poisoned; mash Jump to tear free"),

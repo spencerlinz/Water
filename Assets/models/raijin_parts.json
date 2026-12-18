@@ -1,0 +1,28 @@
+{
+  "parts": {
+    "pelvis": {"model": "raijin_pelvis", "pivot": [0.0, 0.13224, -0.01],
+                "points": {"hipR": [0.42, 0.0, 0.0], "hipL": [-0.42, 0.0, 0.0], "waist": [0.0, 0.3, 0.0], "tabard": [0.0, 0.22, -0.28], "cape": [0.0, 0.22, 0.3]}},
+    "torso": {"model": "raijin_torso", "pivot": [0.0, 0.02, 0.05416],
+               "points": {"shoulderR": [0.86, 1.2, 0.0], "shoulderL": [-0.86, 1.2, 0.0], "eye": [0.0, 1.55, -0.3], "core": [0.0, 0.78, -0.05]}},
+    "thigh": {"model": "raijin_thigh", "pivot": [0.0, 1.135, 0.02284],
+               "points": {"knee": [0.0, -1.05, 0.0]}},
+    "shin": {"model": "raijin_shin", "pivot": [0.0, 1.15, 0.076],
+              "points": {"ankle": [0.0, -1.08, 0.0]}},
+    "foot": {"model": "raijin_foot", "pivot": [0.0, 0.22, 0.16544],
+              "points": {"sole": [0.0, -0.22, 0.0]}},
+    "upper_arm_r": {"model": "raijin_upper_arm_r", "pivot": [0.0, 0.995, 0.0],
+                     "points": {"elbow": [0.0, -0.92, 0.0]}},
+    "upper_arm_l": {"model": "raijin_upper_arm_l", "pivot": [0.0, 0.995, 0.0],
+                     "points": {"elbow": [0.0, -0.92, 0.0]}},
+    "forearm_r": {"model": "raijin_forearm_r", "pivot": [-0.00752, 0.95556, 0.03024],
+                   "points": {"grip": [0.0, -0.85, 0.0]}},
+    "forearm_l": {"model": "raijin_forearm_l", "pivot": [0.0081, 0.95556, 0.03024],
+                   "points": {"grip": [0.0, -0.85, 0.0]}},
+    "katana": {"model": "raijin_katana", "pivot": [0.0, 0.166, 1.0],
+                "points": {"tip": [0.0, 0.0, -2.5], "tsuba": [0.0, 0.0, -0.32], "pommel": [0.0, 0.0, 0.5]}},
+    "tabard": {"model": "raijin_tabard", "pivot": [0.0, 0.11484, 0.01647],
+                "points": {"bottom": [0.0, -1.0, 0.0]}},
+    "cape": {"model": "raijin_cape", "pivot": [0.0, 0.145, -0.02217],
+              "points": {"bottom": [0.0, -0.95, 0.0]}}
+  }
+}

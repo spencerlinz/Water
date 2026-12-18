@@ -128,6 +128,7 @@ extension Mech {
         case .sylvara: return [0, 1, 2, 8, 9, 13, 14]
         case .cleric, .seeker: return [0, 1, 2, 3]
         case .phasm: return [0, 1, 2]
+        case .raijin: return [0, 1, 2]
         }
     }
     var armShapes: [[Int]] {
@@ -137,6 +138,7 @@ extension Mech {
         case .sylvara: return [[3, 4, 5], [6, 7]]
         case .cleric, .seeker: return [[4, 5], [9, 10]]
         case .phasm: return [[16, 17, 3], [14, 15]]
+        case .raijin: return [[3, 4], [8, 9]]
         }
     }
     /// On its hull, where smoke comes off it and where its thrusters are (in its torso's frame).
@@ -147,6 +149,7 @@ extension Mech {
         case .sylvara: return float3(0, 1.0, 0.15) * Mech.size
         case .cleric: return float3(0, 1.4, 0.5) * Mech.size
         case .seeker: return float3(0, 1.5, 0.6) * Mech.size
+        case .raijin: return float3(0, 1.1, 0.3) * Mech.size
         case .phasm: return float3(0, 0.6, 0.12) * Mech.size
         }
     }
@@ -157,6 +160,7 @@ extension Mech {
         case .sylvara: return [Mech.sylvaraNozzle, Mech.sylvaraNozzle * float3(-1, 1, 1)]
         case .cleric: return [float3(0.45, 1.3, 0.62) * Mech.size, float3(-0.45, 1.3, 0.62) * Mech.size]
         case .seeker: return [float3(0.5, 1.3, 0.75) * Mech.size, float3(-0.5, 1.3, 0.75) * Mech.size]
+        case .raijin: return [float3(0.3, 1.0, 0.35) * Mech.size, float3(-0.3, 1.0, 0.35) * Mech.size]
         case .phasm: return [float3(0, 0.45, 0.15) * Mech.size]
         }
     }

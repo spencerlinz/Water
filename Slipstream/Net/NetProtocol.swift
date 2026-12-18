@@ -9,7 +9,7 @@ import simd
 /// stalls TCP suffers on Wi-Fi.
 enum NetProtocol {
     static let magic: UInt32 = 0x4B525453 // "STRK"
-    static let version: UInt8 = 87
+    static let version: UInt8 = 88
     static let maxPlayers = 32
 
     enum Kind: UInt8 {
@@ -1729,6 +1729,8 @@ struct MechNet: Equatable {
     var phasm: PhasmState?
     /// THE SEEKER's own (`MechSeeker.swift`): sent for that kind only.
     var seeker: SeekerNet?
+    /// RAIJIN's own (`MechRaijin.swift`): sent for that kind only.
+    var raijin: RaijinNet?
 
     /// How many bytes it takes up.
     var encodedSize: Int {
@@ -1759,6 +1761,7 @@ struct MechNet: Equatable {
         if kind == Mech.Kind.cleric.rawValue { (cleric ?? ClericNet()).encode(&w) }
         if kind == Mech.Kind.phasm.rawValue { (phasm ?? PhasmState()).encode(&w) }
         if kind == Mech.Kind.seeker.rawValue { (seeker ?? SeekerNet()).encode(&w) }
+        if kind == Mech.Kind.raijin.rawValue { (raijin ?? RaijinNet()).encode(&w) }
     }
 
     init() {}
@@ -1783,6 +1786,7 @@ struct MechNet: Equatable {
         if kind == Mech.Kind.phasm.rawValue { phasm = PhasmState(&r) }
         if kind == Mech.Kind.cleric.rawValue { cleric = ClericNet(&r) }
         if kind == Mech.Kind.seeker.rawValue { seeker = SeekerNet(&r) }
+        if kind == Mech.Kind.raijin.rawValue { raijin = RaijinNet(&r) }
     }
 }
 

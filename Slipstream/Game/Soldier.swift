@@ -861,6 +861,8 @@ final class Soldier {
     /// Held fast by THE SEEKER's vines (`MechSeeker.swift`): the mech that holds them, and how near they are to tearing
     /// free (Jump, again and again: 1 is free).
     var vinedBy: Int?
+    /// Stuck on a RAIJIN's katana, the mech's id (`MechRaijin.swift`): held where they are until it lets go.
+    var pinnedBy: Int?
     var vineFree: Float = 0
     var vineJumpHeld = false
 

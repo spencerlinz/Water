@@ -45,6 +45,8 @@ struct MechLook {
         case .seeker:
             return ["pelvis", "torso", "thigh", "shin", "foot", "upper_arm_r", "upper_arm_l", "forearm_r", "forearm_l", "claw",
                     "vines_front", "vines_back", "rock", "rock_b"]
+        case .raijin:
+            return ["pelvis", "torso", "thigh", "shin", "foot", "upper_arm_r", "upper_arm_l", "forearm_r", "forearm_l", "katana", "tabard", "cape"]
         }
     }
 
@@ -193,6 +195,10 @@ extension Presenter {
         }
         if m.isSeeker {
             addSeeker(f, m, p, put: put, right: right, up: up)
+            return
+        }
+        if m.isRaijin {
+            addRaijin(f, m, p, put: put, right: right, up: up)
             return
         }
         if let look = mechLook, let gun = look.parts["arm_gun"] {

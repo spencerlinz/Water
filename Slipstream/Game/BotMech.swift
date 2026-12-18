@@ -85,14 +85,15 @@ extension BotBrain {
         mind.flyPause -= dt
         mind.dodgeT -= dt
         royaleMind.hurt -= dt
-        let guns = m.has(.cannon) || m.has(.rockets)
+        let raijin = m.isRaijin
+        let guns = (m.has(.cannon) || m.has(.rockets)) && !raijin
         let sword = m.has(.sword)
         let anvil = m.isAnvil
         let sylvara = m.isSylvara
         let cleric = m.isCleric
         let seeker = m.isSeeker
         // How far it can strike in front with the sword (the cleric's jab), or all round (the ANVIL's smash).
-        let melee: Float = anvil ? Mech.smashRadius * 0.8 : cleric ? Mech.jabReach : seeker ? Mech.punchReach : Mech.swordReach
+        let melee: Float = anvil ? Mech.smashRadius * 0.8 : cleric ? Mech.jabReach : seeker ? Mech.punchReach : raijin ? Mech.raijinMoves[0].reach : Mech.swordReach
         let meleeArc: Float = anvil ? 10 : cleric ? Mech.jabArc : Mech.swordArc
         let me2 = float2(m.pos.x, m.pos.z)
         // SYLVARA keeps who it is charging at even if it loses sight of them for a moment (it aims where it last saw them).
@@ -265,6 +266,8 @@ extension BotBrain {
             }
             if seeker {
                 seekerFight(g, m, foe: t, mech: theirs, d: d, onTarget: onTarget, cmd: &cmd, mind: &mind)
+            } else if raijin {
+                raijinFight(g, m, foe: t, mech: theirs, d: d, onTarget: onTarget, cmd: &cmd, mind: &mind)
             } else if cleric {
                 clericFight(g, m, foe: t, mech: theirs, d: d, onTarget: onTarget, cmd: &cmd, mind: &mind)
             } else if sylvara {
@@ -287,7 +290,7 @@ extension BotBrain {
                 cmd.fire = onTarget && d < 260 && mind.burstOn && !m.overheated && m.heat < 0.85 && m.has(.cannon)
             }
             // Rockets: into a mech whenever they're loaded, into people now and then.
-            if onTarget && m.has(.rockets) && m.rocketCool <= 0 && m.salvoLeft == 0 && mind.rocketT <= 0 && d > 18 && d < 220 {
+            if onTarget && !raijin && m.has(.rockets) && m.rocketCool <= 0 && m.salvoLeft == 0 && mind.rocketT <= 0 && d > 18 && d < 220 {
                 mind.rocketT = randf(1.5, 3)
                 if t.mechID != nil || Int.random(in: 0..<3, using: &simRandom) == 0 { cmd.grenade = true }
             }
@@ -298,7 +301,7 @@ extension BotBrain {
             }
             // In reach of the sword, and in front: cut. (Or of the smash, any way round.)
             let flatD = flat(t.pos)
-            if sword && !cleric && !seeker && mind.swordT <= 0 && m.swingT <= 0 && m.swingCool <= 0 && flatD < melee * 0.85
+            if sword && !cleric && !seeker && !raijin && mind.swordT <= 0 && m.swingT <= 0 && m.swingCool <= 0 && flatD < melee * 0.85
                 && abs(wrapAngle(atan2(-(t.pos.x - m.pos.x), -(t.pos.z - m.pos.z)) - m.yaw)) < meleeArc * 0.6 {
                 cmd.drop = true
                 mind.swordT = 0.3
@@ -393,7 +396,7 @@ extension BotBrain {
         let keep = g.killstreakMode ? (out.isEmpty ? 0 : Killstreak.buyBackPrice) : g.buyBackOpen && !out.isEmpty ? Royale.buyBackPrice : 0
         // What it hasn't got yet, then the next marks of what it has (`MechMarks.swift`), the lowest first. Those it
         // doesn't go far for.
-        let order: [Mech.Features] = m.isCleric ? [.bubble, .armor, .cannon] : m.isSeeker ? [.grasp, .armor, .sword, .cannon] : m.isPhasm ? [.cloak, .cluster, .cannon, .armor, .boost]
+        let order: [Mech.Features] = m.isCleric ? [.bubble, .armor, .cannon] : m.isSeeker ? [.grasp, .armor, .sword, .cannon] : m.isRaijin ? [.combo, .armor, .sword, .cannon] : m.isPhasm ? [.cloak, .cluster, .cannon, .armor, .boost]
             : m.isSylvara ? [.ultra, .cannon, .armor, .boost] : [.cannon, .armor, .rockets, .boost, .sword]
         let tracks = Mech.tracks(m.kind)
         var next: (feature: Mech.Features, mark: Int, price: Int)?
@@ -507,7 +510,7 @@ extension BotBrain {
         // first.
         let kind = mechChoice
         if g.royaleRules.mechs, !me.kit.suit, g.canBuyMech(me), g.ownMech(me) == nil, me.mechID == nil, me.money >= kind.spec.price + keep, let st = nearestStation(g, within: 700) {
-            let item: RoyaleShopItem = kind == .anvil ? .anvil : kind == .sylvara ? .sylvara : kind == .cleric ? .cleric : kind == .phasm ? .phasm : kind == .seeker ? .seeker : .mech
+            let item: RoyaleShopItem = kind == .anvil ? .anvil : kind == .sylvara ? .sylvara : kind == .cleric ? .cleric : kind == .phasm ? .phasm : kind == .seeker ? .seeker : kind == .raijin ? .raijin : .mech
             return (st, item.rawValue)
         }
         // A launcher or rockets for it, with an enemy mech near (`BotLaunchers.swift`); or a scope for its FAL
@@ -518,7 +521,7 @@ extension BotBrain {
     /// Whether this bot would rather have the ANVIL than the first mech: a third of them, by their number.
     var wantsAnvil: Bool { me.id % 3 == 1 }
     /// Which mech it saves for: the ANVIL (a third), SYLVARA (a sixth), the cleric (a sixth), PHASM (a twelfth), or the first.
-    var mechChoice: Mech.Kind { wantsAnvil ? .anvil : me.id % 6 == 2 ? .sylvara : me.id % 6 == 5 ? .cleric : me.id % 12 == 9 ? .phasm : me.id % 12 == 0 ? .seeker : .standard }
+    var mechChoice: Mech.Kind { wantsAnvil ? .anvil : me.id % 6 == 2 ? .sylvara : me.id % 6 == 5 ? .cleric : me.id % 12 == 9 ? .phasm : me.id % 12 == 0 ? .seeker : me.id % 12 == 3 ? .raijin : .standard }
 
     /// An enemy's mech standing empty within a run of it, on the ground it stands on, that nobody of its squad is
     /// already taking.

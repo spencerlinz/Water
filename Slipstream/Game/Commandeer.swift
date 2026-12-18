@@ -24,7 +24,7 @@ extension Mech {
     /// Where a fight for it starts (1 won), and what each press is worth to the suit and to the pilot.
     var contestOdds: (start: Float, attack: Float, defend: Float) {
         switch kind {
-        case .phasm, .sylvara: return (0.6, 0.06, 0.022)
+        case .phasm, .sylvara, .raijin: return (0.6, 0.06, 0.022)
         case .standard: return (0.45, 0.045, 0.042)
         case .anvil: return (0.35, 0.04, 0.048)
         case .cleric, .seeker: return (0.35, 0.038, 0.05)
@@ -33,7 +33,7 @@ extension Mech {
     /// How hard that is, said to whoever is about to try.
     var contestSaid: String {
         switch kind {
-        case .phasm, .sylvara: return "EASY"
+        case .phasm, .sylvara, .raijin: return "EASY"
         case .standard: return "EVEN"
         case .anvil, .cleric, .seeker: return "HARD"
         }

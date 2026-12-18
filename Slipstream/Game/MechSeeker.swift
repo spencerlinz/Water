@@ -243,8 +243,12 @@ extension Mech {
         if call > 0 {
             // Both arms flung out and up as its vines burst from the ground.
             let rise = ease(call * 3) * (1 - ease((call - 0.6) / 0.4))
-            handR += (shoulderR + torsoRight * (2.2 * k) + up * (0.8 * k) + flatFwd * (0.5 * k) - handR) * rise * (s.rock == 0 ? 1 : 0.3)
-            handL += (shoulderL - torsoRight * (2.2 * k) + up * (0.8 * k) + flatFwd * (0.5 * k) - handL) * rise
+            let lift: float3 = up * (0.8 * k) + flatFwd * (0.5 * k)
+            let outR: float3 = shoulderR + torsoRight * (2.2 * k) + lift
+            let outL: float3 = shoulderL - torsoRight * (2.2 * k) + lift
+            let held: Float = s.rock == 0 ? 1 : 0.3
+            handR += (outR - handR) * (rise * held)
+            handL += (outL - handL) * rise
         }
         let poleR = normalize(torsoBack * 0.8 + torsoRight * 0.6 - up * 0.2)
         let poleL = normalize(torsoBack * 0.8 - torsoRight * 0.6 - up * 0.2)

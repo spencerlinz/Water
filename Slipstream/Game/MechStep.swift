@@ -44,6 +44,7 @@ extension Mech.Spec {
         case .sylvara: return (0.52 * Mech.size, 0.34 * Mech.size, 0.13 * Mech.size)
         case .cleric: return (0.9 * Mech.size, 0.6 * Mech.size, 0.42 * Mech.size)
         case .seeker: return (0.95 * Mech.size, 0.62 * Mech.size, 0.48 * Mech.size)
+        case .raijin: return (0.6 * Mech.size, 0.36 * Mech.size, 0.22 * Mech.size)
         case .phasm: return (0.34 * Mech.size, 0.1 * Mech.size, 0.07 * Mech.size)
         }
     }
@@ -60,6 +61,7 @@ extension Mech.Spec {
         case .sylvara: return 0.025 * Mech.size
         case .cleric: return 0.06 * Mech.size
         case .seeker: return 0.07 * Mech.size
+        case .raijin: return 0.03 * Mech.size
         case .phasm: return 0.02 * Mech.size
         }
     }

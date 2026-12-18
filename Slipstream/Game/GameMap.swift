@@ -327,7 +327,9 @@ final class GameMap {
             let steps = Swift.max(Int(length(c - b).rounded(.up)), 1)
             for k in 0..<steps {
                 let t = Float(k) / Float(steps)
-                let p0 = b * 2, p1 = (c - a) * t, p2 = (a * 2 - b * 5 + c * 4 - d) * (t * t), p3 = (b * 3 - a - c * 3 + d) * (t * t * t)
+                let p0 = b * 2, p1 = (c - a) * t
+                let q2 = a * 2 - b * 5, q3 = b * 3 - a
+                let p2 = (q2 + c * 4 - d) * (t * t), p3 = (q3 - c * 3 + d) * (t * t * t)
                 line.append((p0 + p1 + p2 + p3) * 0.5)
             }
         }

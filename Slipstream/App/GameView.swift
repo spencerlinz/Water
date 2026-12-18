@@ -5012,6 +5012,18 @@ final class GameView: MTKView, MTKViewDelegate {
         }
     }
 
+    /// Multiplayer's JOIN WATER SERVER: on the same network as it, the server as Bonjour finds it; anywhere else, at its
+    /// address on the internet (remembered, so a game that updates from it comes back to it).
+    private func joinWaterServer() {
+        if let near = browser?.games.first(where: { $0.name == NetConfig.serverName }) {
+            join(NetClient(endpoint: near.endpoint))
+            return
+        }
+        guard let c = NetClient(host: NetConfig.serverAddress, port: NetConfig.defaultPort) else { return }
+        join(c)
+        joinedAddress = NetConfig.serverAddress
+    }
+
     private func joinTyped() {
         let parts = typedAddress.split(separator: ":")
         guard let host = parts.first.map(String.init), !host.isEmpty else { return }
@@ -5478,19 +5490,23 @@ final class GameView: MTKView, MTKViewDelegate {
         if !netMessage.isEmpty {
             ui.text(netMessage, W * 0.5, y - 26, size: 18, color: float4(1, 0.55, 0.4, 1), align: .center)
         }
-        if button(ui, "HOST A GAME", x: x, y: y, w: bw, h: 58, selected: true, size: 28) { hostGame() }
-        y += 80
+        // The always-on server first: where everyone plays, and where an older game is offered the update.
+        if button(ui, "JOIN WATER SERVER", x: x, y: y, w: bw, h: 58, selected: true, size: 28) { joinWaterServer() }
+        y += 66
+        if button(ui, "HOST A GAME", x: x, y: y, w: bw, h: 46, size: 22) { hostGame() }
+        y += 66
         ui.text("GAMES ON YOUR NETWORK", x, y, size: 16, color: float4(1, 1, 1, 0.7))
         y += 26
-        let games = browser?.games ?? []
+        let games = (browser?.games ?? []).filter { $0.name != NetConfig.serverName }
         if games.isEmpty {
             ui.rect(x, y, bw, 46, float4(1, 1, 1, 0.05))
             let blocked = browser?.trouble != nil
-            ui.text(blocked ? "Can't search: allow Water in System Settings > Privacy > Local Network" : "Looking for games...",
+            let onlyServer = browser?.games.isEmpty == false
+            ui.text(blocked ? "Can't search: allow Water in System Settings > Privacy > Local Network" : onlyServer ? "No other games" : "Looking for games...",
                     W * 0.5, y + 12, size: blocked ? 15 : 18, color: blocked ? float4(1, 0.6, 0.4, 1) : float4(1, 1, 1, 0.55), align: .center)
             y += 54
         }
-        for g in games.prefix(5) {
+        for g in games.prefix(4) {
             if button(ui, "JOIN  \(g.name)", x: x, y: y, w: bw, h: 46, size: 21) {
                 join(NetClient(endpoint: g.endpoint))
             }

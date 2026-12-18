@@ -23,7 +23,7 @@ final class DedicatedServer {
         var advertise = true
         /// Asks the router to let people in from the internet (`PortMapper`). Never in tests.
         var mapPort = true
-        var name = "WATER SERVER"
+        var name = NetConfig.serverName
         /// The least time the loading screen is up between matches, as `GameView.loadingShortest`.
         var loadingShortest: Float = 1.5
         /// How long after everyone playing is out of a royale the next match comes, as `GameView.gameMasterOutWait`.

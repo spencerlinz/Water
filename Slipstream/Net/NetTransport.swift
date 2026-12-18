@@ -7,6 +7,10 @@ import QuartzCore
 enum NetConfig {
     static let serviceType = "_slipstream._udp"
     static let defaultPort: UInt16 = 27787
+    /// Water's always-on server (`DedicatedServer`): its name on Bonjour, and where it is from the internet (the maker's
+    /// connection, its router forwarding `defaultPort`). Multiplayer's JOIN WATER SERVER goes there.
+    static let serverName = "WATER SERVER"
+    static let serverAddress = "70.114.160.185"
     static let maxPacket = 1400
     /// The most a UDP datagram can carry in one Wi-Fi or Ethernet frame (1,500 bytes less the IP and UDP headers). One
     /// bigger goes in pieces, and losing any piece loses all of it.

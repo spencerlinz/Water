@@ -36,6 +36,20 @@ struct MechHUDStyle {
         brackets: float4(0.42, 1, 0.55, 0.7),
         stripes: float4(1, 0.78, 0.1, 0.85),
         hint: float4(0.62, 1, 0.7, 0.55))
+
+    /// PHASM: its cab's screens are the cold blue of its cloak's lamp (`INK` in `Tools/build_mech_phasm.py`), on the
+    /// blue-black of its panels; the amber of its weapons pod for the armour; thin corner brackets like its displays'
+    /// bezels, and no stripes (it is the quiet one). Its revolver and reticle are in the same blue, the rounds brass.
+    static let phasm = MechHUDStyle(
+        panel: float4(0.015, 0.035, 0.06, 0.55),
+        name: float4(0.42, 0.85, 1, 0.92),
+        label: float4(0.62, 0.9, 1, 0.85),
+        hull: float4(1, 0.6, 0.14, 1),
+        ready: float4(0.3, 0.82, 1, 1),
+        filling: float4(0.3, 0.82, 1, 0.42),
+        brackets: float4(0.42, 0.85, 1, 0.6),
+        stripes: nil,
+        hint: float4(0.62, 0.9, 1, 0.55))
 }
 
 extension HUD {
@@ -43,6 +57,7 @@ extension HUD {
     func mechStyle(_ m: Mech) -> MechHUDStyle {
         switch m.kind {
         case .standard: return .standard
+        case .phasm: return .phasm
         default: return .plain
         }
     }

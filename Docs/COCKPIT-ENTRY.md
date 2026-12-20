@@ -235,6 +235,27 @@ scale, as in the first mech's (a grip is about 12 cm).
 - The displays and lamps use build_mech.py's glow helpers (`_glow_quad`, `_label`; `glow_map`). PHASM's own `write`
   adds their light to the emissive texture under its own glow.
 
+### Getting out
+
+Use in the seat plays the way in backward: the hatch drops, it kneels and bows, and the claw takes the pilot out
+over the sill and sets them down where it took them. Three things are not simply reversed (`phasmBoardingState`,
+under `Mech.leaving`):
+- **Facing:** they keep their back to it all the way down, instead of turning round to face it.
+- **The walk:** as the talons open, they walk about 2.2 m on out (`Mech.phasmStepOff`), ahead and over to its left,
+  from under its gun. They stay where they were set down if that would take them into a wall or off a ledge.
+  `leavingFeet` stands them where the walk ends.
+- **The gun:** it stays held down until they are clear (`Mech.phasmLeaveGunUp`). Played straight backward, it swung
+  up through them where they stood under its muzzle.
+
+### Its panel
+
+PHASM's screens and its panel in the game share one ink: the cold blue of its cloak's lamp (`INK` in
+`build_mech_phasm.py`, `MechHUDStyle.phasm`), on the blue-black of its panels. The first mech's green is not used.
+- **Armour bar:** the amber of its weapons pod. Red still means damage and mint the shield.
+- **Trim:** thin corner brackets like its displays' bezels. It has no stripes, being the quiet one.
+- **Revolver slot and reticle:** in the same blue, with brass for the rounds.
+- **Cloaked:** the cloak slot lights white-blue, like the lamp on its drive lever.
+
 ### The marks
 
 The thorns on the shoulders, spine and flanks are all behind or beside the cab and don't move. At Mk IV (the tide):
@@ -248,9 +269,10 @@ The shroud and the coil are on its back, and the feelers and crown are on its he
 
 ### Checking it
 
-- `--phasm-test` checks the cab's parts, the eye, the hinge and the talons against what the game uses, and the sights.
+- `--phasm-test` checks the cab's parts, the eye, the hinge and the talons against what the game uses, and the sights;
+  and climbing out: the hatch open, held high, back turned, set down and walked on out, then back in.
 - `--phasm-cockpit-shots <dir>` films boarding from the eye and from outside, the views from the cab (seated, looking
   down at the desk and up, sights, cloaked, low), and every mark shut and open. It prints how close the claw holds the pilot to its grip and how long
-  the rams get. `PHASM_SHOTS=eye,views,out,marks` picks only some of them.
+  the rams get. It also films climbing out, from outside and from the eye (`leave_*`). `PHASM_SHOTS=eye,views,out,leave,marks` picks only some of them.
 - `Tools/blender/preview_cockpit_phasm.py` shows the cab in Blender in seconds (`--mark N`, views closed, half, open,
   eye, eyedesk, eyeright, eyeup, side and others; `--size 1280 720` matches the game's view from the seat).

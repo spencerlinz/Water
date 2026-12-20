@@ -86,7 +86,11 @@ extension BotMechTest {
         }
         check("hearing a fight beyond a building, a bot in PHASM goes up its wall and waits there",
               clung && highest > 12 && brain.mechMind.phasm.mode == .wait,
-              String(format: "%.0f s, %.0f m up, mode %@", tUp, highest, "\(brain.mechMind.phasm.mode)"))
+              String(format: "%.0f s, %.0f m up, mode %@", tUp, highest, "\(brain.mechMind.phasm.mode)")
+                + (clung && highest > 12 ? "" : String(format: "; in it %d, climbing in %.2f, leaving %d, low %.1f, moved %.1f m, %.1f m/s, facing %.2f rad off square to the wall",
+                    bot.mechID == m.id ? 1 : 0, m.embarkT, m.leaving ? 1 : 0, m.phasm.low, length(m.pos - s.stand), m.speed, abs(wrapAngle(brain.aimYaw - atan2(s.n.x, s.n.z))))
+                    + String(format: "; making for %.1f m off on a wall %.2f rad from this one's", length(brain.mechMind.phasm.wallAt - m.pos),
+                             acos(simd_clamp(dot(brain.mechMind.phasm.wallNormal, s.n), -1, 1)))))
         let tCloak = step(8) { m.cloaked }
         check("and keeps still there until it cloaks", m.cloaked && m.phasm.attached, String(format: "%.1f s", tCloak))
 
@@ -96,15 +100,36 @@ extension BotMechTest {
             return
         }
         foe.brain = nil
-        // (Where it can see them from up there: no ledge or tree between.)
-        let along = float3(-s.n.z, 0, s.n.x)
-        let spots = [Float(32), 28, 36, 24, 42, 50, 60].flatMap { d in [Float(0), 6, -6, 12, -12, 20, -20, 30, -30].map { s.wall + s.n * d + along * $0 } }
-        put(foe, spots.first { q in
-            let g = map.world.groundHeight(at: q + float3(0, 2, 0), radius: 0.2)
+        // (Where it can see them from where it waits: no ledge or tree between. Out from the wall it is on, from under
+        // where it is, not where it was put: it may have gone along the wall, or up another, before it settled. Failing
+        // that, anywhere round it on open ground it sees.)
+        var out = m.clinging ? float3(m.phasm.normal.x, 0, m.phasm.normal.z) : s.n
+        out = length(out) > 0.3 ? normalize(out) : s.n
+        let along = float3(-out.z, 0, out.x)
+        // (The ground as the street's, not an awning or ledge under it: as `PhasmTest.wallSite` finds it.)
+        func groundAt(_ q: float3) -> Float { game.mechGround(float3(q.x, (world.terrain?.height(q.x, q.z) ?? 0) + 2, q.z)) }
+        let foot = float3(m.pos.x, 0, m.pos.z) + out * 3
+        let under = float3(foot.x, groundAt(foot), foot.z)
+        let ahead = [Float(32), 28, 36, 24, 42, 20, 50, 60, 70].flatMap { d in
+            [Float(0), 6, -6, 12, -12, 20, -20, 30, -30, 40, -40].map { under + out * d + along * $0 } }
+        let about = [Float(30), 22, 40, 50, 60].flatMap { d in (0..<24).map { i -> float3 in
+            let a = Float(i) / 24 * 2 * .pi
+            return under + float3(cos(a), 0, sin(a)) * d
+        } }
+        func clearAt(_ q: float3) -> Bool {
+            let g = groundAt(q)
             let chest = float3(q.x, g + 1.2, q.z)
-            return abs(g - s.stand.y) < 2 && map.world.lineOfSight(m.pos + float3(0, 2, 0), chest) && map.world.lineOfSight(bot.eye, chest)
+            return abs(g - under.y) < 3 && map.world.waterLevel(q.x, q.z) == nil
+                && map.world.lineOfSight(m.pos + out * 2.5, chest) && map.world.lineOfSight(bot.eye, chest)
                 && map.world.foliage.cover(bot.eye, chest) < 0.05
-        } ?? spots[0])
+        }
+        guard let spot = ahead.first(where: clearAt) ?? about.first(where: clearAt) else {
+            check("someone to come into its sight: open ground it sees", false,
+                  String(format: "none 20 to 70 m from it; it is %.0f m up, %.0f m from where it was put, its eye %.1f m out from it", m.pos.y - under.y,
+                         length(float2(m.pos.x - s.stand.x, m.pos.z - s.stand.z)), dot(bot.eye - m.pos, out)))
+            return
+        }
+        put(foe, spot)
         foe.kit = RoyaleKit()
         foe.health = 100
         // Kept standing, to see it through: its pistol kills with a shot.

@@ -736,7 +736,7 @@ extension HUD {
             // The rounds in it, of all it holds; the bar a piece for each, the one going in filling.
             let rounds = m.pistolRounds
             let going = reloading ? 0.999 * saturate(1 - st.reloadT / m.pistolRoundTime) : 0
-            drawPhasmRevolver(ui, m, x: x + 14 + slotW, y: y, w: slotW - 14, rounds: rounds, fill: (Float(st.ammo) + going) / Float(rounds))
+            drawPhasmRevolver(ui, m, look, x: x + 14 + slotW, y: y, w: slotW - 14, rounds: rounds, fill: (Float(st.ammo) + going) / Float(rounds))
             slot(2, .cluster, inputName(.grenade), m.has(.cluster) ? "CLUSTER  \(st.clusters)" : "CLUSTER",
                  st.clusters >= m.clusterCarry ? 1 : st.clusterT / m.clusterEvery, st.grenadeOut)
             if st.grenadeOut {
@@ -748,22 +748,23 @@ extension HUD {
             if cloaks {
                 let cloak = st.cloak >= 1 ? "CLOAKED" : st.cloak > 0 ? "CLOAKING" : st.cloakWait > 0 ? "SEEN" : "CLOAK"
                 let sx = x + 14 + 3 * slotW
-                ui.text(cloak, sx, y + 50, size: 13, color: st.cloak > 0 ? float4(0.6, 0.75, 1, 1) : float4(1, 1, 1, 0.8))
+                // (Cloaked, lit white-blue, as its cloak's lamp in the cab.)
+                ui.text(cloak, sx, y + 50, size: 13, color: st.cloak > 0 ? float4(0.85, 0.97, 1, 1) : look.label)
                 ui.rect(sx, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
                 let still = st.cloak > 0 ? st.cloak : st.cloakWait > 0 ? 0 : saturate(st.stillT / m.cloakStill)
-                ui.rect(sx, y + 68, (slotW - 14) * still, 6, float4(0.6, 0.75, 1, st.cloak > 0 ? 1 : 0.5))
+                ui.rect(sx, y + 68, (slotW - 14) * still, 6, st.cloak > 0 ? float4(0.85, 0.97, 1, 1) : look.filling)
             } else {
                 slot(3, .cloak, "", "CLOAK", 0, false)
             }
             // Cloaked, its next shot is a sneak attack.
             if m.cloaked && st.stillT >= m.cloakStill {
-                ui.text("SNEAK ATTACK: FIRST SHOT x\(Int(m.sneakTimes))", W * 0.5, y - 44, size: 15, color: float4(0.6, 0.75, 1, 0.95), align: .center)
+                ui.text("SNEAK ATTACK: FIRST SHOT x\(Int(m.sneakTimes))", W * 0.5, y - 44, size: 15, color: float4(0.85, 0.97, 1, 0.95), align: .center)
             }
             let scoped = game.player?.scoped == true
             ui.text("\(inputName(.crouch)) CRAWL / CLIMB    \(inputName(.sprint)) + \(inputName(.crouch)) SLIDE    \(inputName(.reload)) \(cockpitReload("RELOAD"))    "
                     + "\(inputName(.scope)) \(scoped ? "AIMED: TIGHTER" : "AIM DOWN SIGHTS")\(cloaks ? "    HOLD STILL TO CLOAK, CRAWL TO STAY HIDDEN" : "")\(climbOut)",
-                    W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
-            drawPhasmReticle(ui, m)
+                    W * 0.5, y - 20, size: 13, color: look.hint, align: .center)
+            drawPhasmReticle(ui, m, look)
             if m.embarkT < 1 {
                 ui.text(m.leaving ? "CLIMBING OUT" : "CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
             }
@@ -869,7 +870,7 @@ extension HUD {
     /// on one as the gun's own does (`PresenterPhasm.swift`), and its chamber goes dark. Reloading, the chambers fill
     /// again one by one, the next one growing as it goes in, and the bright ones are there to be fired meanwhile; empty, it says how to reload. Down the sights it goes: the revolver's own sights are the aim
     /// there, and the panel's count says what is left.
-    func drawPhasmReticle(_ ui: UIBatch, _ m: Mech) {
+    func drawPhasmReticle(_ ui: UIBatch, _ m: Mech, _ look: MechHUDStyle = .phasm) {
         let st = m.phasm
         let show = 1 - smoothstep(0.25, 0.75, saturate(st.ads))
         guard show > 0.01 else { return }
@@ -879,19 +880,22 @@ extension HUD {
         let R = HUD.phasmRing(fovY: comms.camera?.fovY ?? 74 * .pi / 180, height: ui.size.y)
         let reloading = st.reloadT > 0
         let rounds = m.pistolRounds
+        // Drawn as its cab's screens draw: each chamber ringed in its blue on blue-black, the rounds in it brass.
         let brass = float4(1, 0.85, 0.5, 0.95)
+        let ink = look.ready
         let spin = Swift.min(st.kick, 1)
         for k in 0..<rounds {
             let ang = (Float(k) + spin) / Float(rounds) * 2 * .pi - .pi / 2
             let q = c + float2(cos(ang), sin(ang)) * R
-            ui.disc(q, r + 1.4, faded(float4(0, 0, 0, 0.5)), segments: 16)
+            ui.disc(q, r + 2.2, faded(float4(ink.x, ink.y, ink.z, 0.75)), segments: 18)
+            ui.disc(q, r + 1.0, faded(float4(look.panel.x, look.panel.y, look.panel.z, 0.85)), segments: 18)
             if k < st.ammo {
                 ui.disc(q, r, faded(brass), segments: 16)
                 ui.disc(q, r * 0.38, faded(float4(0.55, 0.4, 0.2, brass.w)), segments: 10)
             } else {
-                // A spent chamber: dark, an empty ring.
-                ui.disc(q, r, faded(float4(1, 1, 1, 0.35)), segments: 16)
-                ui.disc(q, r - 1.3, faded(float4(0.08, 0.08, 0.08, 0.7)), segments: 16)
+                // A spent chamber: dark, a dim ring of its blue.
+                ui.disc(q, r, faded(float4(ink.x, ink.y, ink.z, 0.3)), segments: 16)
+                ui.disc(q, r - 1.3, faded(float4(look.panel.x, look.panel.y, look.panel.z, 0.85)), segments: 16)
                 // The round going in.
                 if reloading && k == st.ammo {
                     ui.disc(q, (r - 1.3) * saturate(1 - st.reloadT / m.pistolRoundTime), faded(float4(1, 0.85, 0.5, 0.6)), segments: 16)
@@ -899,7 +903,7 @@ extension HUD {
             }
         }
         if reloading {
-            ui.text(st.ammo == 0 ? "RELOADING" : "\(st.ammo) READY", c.x, c.y + R + 12, size: 12, color: faded(float4(1, 0.85, 0.5, 0.8)), align: .center)
+            ui.text(st.ammo == 0 ? "RELOADING" : "\(st.ammo) READY", c.x, c.y + R + 12, size: 12, color: faded(look.label), align: .center)
         } else if st.ammo == 0 {
             ui.text("\(inputName(.reload))  \(cockpitReload("RELOAD"))", c.x, c.y + R + 12, size: 13,
                     color: faded(float4(1, 0.45, 0.3, 0.7 + 0.3 * sin(pulse * 8))), align: .center)
@@ -1512,14 +1516,15 @@ extension HUD {
     /// PHASM's revolver slot: a switcher of its two loads, the shotgun's shell and the pistol's bullet
     /// (`Assets/icons/phasm_shell`, `phasm_bullet`), the one in it lit and the other dim, the swap key's name under them;
     /// beside them which it is and its rounds, the bar a piece for each, the one going in filling.
-    func drawPhasmRevolver(_ ui: UIBatch, _ m: Mech, x sx: Float, y: Float, w: Float, rounds: Int, fill: Float) {
+    func drawPhasmRevolver(_ ui: UIBatch, _ m: Mech, _ look: MechHUDStyle = .phasm, x sx: Float, y: Float, w: Float, rounds: Int, fill: Float) {
         let st = m.phasm
         let side: Float = 22, gap: Float = 3
-        let blue = float4(0.45, 0.8, 1, 1)
+        // In its panel's blue (`MechHUDStyle.phasm`).
+        let blue = look.ready
         for (i, load) in [(pistol: false, icon: "phasm_shell", short: "SG"), (pistol: true, icon: "phasm_bullet", short: "P")].enumerated() {
             let bx = sx + Float(i) * (side + gap), by = y + 46
             let on = st.pistol == load.pistol
-            ui.rect(bx, by, side, side, on ? float4(0.2, 0.5, 0.8, 0.55) : float4(0, 0, 0, 0.45))
+            ui.rect(bx, by, side, side, on ? float4(blue.x * 0.4, blue.y * 0.4, blue.z * 0.55, 0.6) : float4(look.panel.x, look.panel.y, look.panel.z, 0.6))
             if on {
                 // A frame round the one loaded.
                 for (fx, fy, fw, fh) in [(bx, by, side, 1), (bx, by + side - 1, side, 1), (bx, by, 1, side), (bx + side - 1, by, 1, side)] as [(Float, Float, Float, Float)] {
@@ -1537,15 +1542,15 @@ extension HUD {
             }
         }
         let both = 2 * side + gap
-        ui.text("\(inputName(.swap)) SWITCH", sx + both * 0.5, y + 70, size: 8, color: float4(1, 1, 1, 0.5), align: .center)
+        ui.text("\(inputName(.swap)) SWITCH", sx + both * 0.5, y + 70, size: 8, color: look.hint, align: .center)
         // Which load, and its rounds.
         let lx = sx + both + 6, lw = w - both - 6
         let label = "\(st.reloadT > 0 ? "LOADING" : st.pistol ? "PISTOL" : "SHOTGUN")  \(st.ammo)/\(rounds)"
         let ls = Swift.min(12, 12 * lw / Swift.max(ui.measure(label, size: 12), 1))
         let empty = st.ammo == 0
-        ui.text(label, lx, y + 50 + (12 - ls) * 0.5, size: ls, color: empty ? float4(1, 0.4, 0.3, 1) : float4(1, 1, 1, 0.8))
+        ui.text(label, lx, y + 50 + (12 - ls) * 0.5, size: ls, color: empty ? float4(1, 0.4, 0.3, 1) : look.label)
         ui.rect(lx, y + 68, lw, 6, float4(1, 1, 1, 0.15))
-        ui.rect(lx, y + 68, lw * saturate(fill), 6, empty ? float4(1, 0.35, 0.25, 1) : fill >= 1 ? blue : float4(0.45, 0.8, 1, 0.5))
+        ui.rect(lx, y + 68, lw * saturate(fill), 6, empty ? float4(1, 0.35, 0.25, 1) : fill >= 1 ? blue : look.filling)
         for k in 1..<rounds {
             ui.rect(lx + lw * Float(k) / Float(rounds) - 1, y + 68, 2, 6, float4(0, 0, 0, 0.8))
         }

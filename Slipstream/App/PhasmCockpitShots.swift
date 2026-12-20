@@ -5,7 +5,8 @@ import simd
 /// `--phasm-cockpit-shots <dir>`: climbing into PHASM (`MechBoardingPhasm.swift`), rendered with no window, as
 /// `--cockpit-shots` does the first mech's: the same boarding through the pilot's eyes and from outside; the view from
 /// the cab ahead, down its sights, cloaked and low on its limbs; and every mark of its upgrades, the hatch shut and
-/// open, from outside and from the cab. Prints how near its claw comes to its pilot's chest, and its rams' lengths.
+/// open, from outside and from the cab; and climbing out again (Use in the seat), from outside and through their eyes.
+/// Prints how near its claw comes to its pilot's chest, and its rams' lengths.
 enum PhasmCockpitShots {
     static func run(directory: String) {
         guard let device = MTLCreateSystemDefaultDevice(), let renderer = Renderer(device: device) else { return }
@@ -162,7 +163,41 @@ enum PhasmCockpitShots {
             }
             presenter.directedCamera = nil
         }
-        // (`PHASM_SHOTS`: only some of them: eye, views, out, marks.)
+        /// Climbing out from the seat (Use): the way in played backward, through the pilot's eyes or from outside, a
+        /// frame at each of `stops` as `embarkT` comes down past it; then standing out in front of it.
+        func leave(_ outside: Bool, stops: [Float]) {
+            if m.pilot != me.id || m.embarkT < 1 { board(false, stops: [1.0]) }
+            play(me, game, render, seconds: 0.5)
+            var use = UserCmd(yaw: me.yaw, pitch: me.pitch)
+            use.use = true
+            game.update(dt: 1 / 60, playerCmd: use)
+            var next = 0, frames = 0
+            while (m.leaving || me.mechID != nil) && frames < 900 {
+                frames += 1
+                let p = game.pose(of: m)
+                if outside {
+                    // In front of it and out to its left (the way they walk off), its hull's way, not its legs'.
+                    var f = p.torso.transformDir(float3(0, 0, -1))
+                    f.y = 0
+                    f = normalize(f)
+                    let lt = normalize(cross(float3(0, 1, 0), f))
+                    let chest = p.torso.transformPoint(float3(0, 0.45, -0.1) * k)
+                    presenter.directedCamera = DirectedCamera(eye: chest + f * 8 + lt * 6 + float3(0, 0.5, 0),
+                                                              target: chest + f * 2 - float3(0, 2.2, 0), fov: 55)
+                }
+                game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: me.yaw, pitch: me.pitch))
+                if next < stops.count, m.embarkT <= stops[next] {
+                    snap((outside ? "leave_out_" : "leave_eye_") + String(format: "%03d", Int(stops[next] * 100)))
+                    next += 1
+                } else {
+                    render()
+                }
+            }
+            play(me, game, render, seconds: 0.6)
+            snap(outside ? "leave_out_done" : "leave_eye_done")
+            presenter.directedCamera = nil
+        }
+        // (`PHASM_SHOTS`: only some of them: eye, views, out, leave, marks.)
         let only = ProcessInfo.processInfo.environment["PHASM_SHOTS"].map { Set($0.split(separator: ",").map(String.init)) }
         func wanted(_ s: String) -> Bool { only?.contains(s) ?? true }
         let stops: [Float] = [0.02, 0.14, 0.21, 0.26, 0.34, 0.42, 0.5, 0.56, 0.6, 0.65, 0.72, 0.8, 0.9, 1.0]
@@ -195,6 +230,11 @@ enum PhasmCockpitShots {
             play(me, game, render, seconds: 0.5)
         }
         if wanted("out") { board(true, stops: stops) }
+        if wanted("leave") {
+            let back: [Float] = [0.9, 0.7, 0.6, 0.5, 0.4, 0.3, 0.22, 0.16, 0.1, 0.04]
+            leave(true, stops: back)
+            leave(false, stops: back)
+        }
         // Every mark of its upgrades (the last on the tide): shut, and the hatch open with the claw lifting, from out in
         // front; and from the cab, looking ahead. For anything an upgrade hangs on it running into the hatch, its rams or
         // the claw, or into the view.

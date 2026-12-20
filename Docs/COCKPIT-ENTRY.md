@@ -128,21 +128,46 @@ pilot rides in its chest. The numbers are in the parts' units (×3 in the world)
   about 0.45 m behind the glass. The floor is a plate across the chest at y 0.33, with rubber treads.
 - **View.** From the seat, as for the first mech, the view is 16° wider up and down. You can look almost straight up,
   and about 65° to each side before the canopy's frame. Looking level, the glass runs down to about 39° below your
-  line of sight. The binnacle's top edge is about 26° down, just above where the game's HUD starts (31°), so it hides
-  only the strip of glass between 26° and 31°. The rifle's scope and receiver fill the right third of the view, the way
-  a rifle you hold does; the left and the middle are clear.
+  line of sight. Looking ahead, the binnacle's top is about 77% of the way down the screen, in its bottom quarter, and
+  the rest of the view is clear.
+- **The rifle, carried low.** Held up on its aim, SYLVARA's rifle has its scope beside its head and its barrel running
+  out just right of your crosshair. A rifle held along your line of sight always runs into the middle of the view, so
+  lowering it a little doesn't help. So with a pilot aboard, SYLVARA carries it low (`SylvaraCarry.swift`):
+  - Both arms turn 52° down at the shoulders (`Mech.sylvaraCarryDown`), so the muzzle points at the ground ahead, below
+    your view.
+  - Both shoulders sit on one sideways line, so turning both arms about it keeps the left hand on the rifle's fore-end.
+  - It brings the rifle up to its shoulder in 0.2 s to shoot: through a charge, for the MK-Ultra Shot, and for 0.5 s
+    after a shot.
+  - When you look through the scope, the rifle comes up at once, because the scope's eyepiece is on the rifle.
+  - It goes back down over 0.6 s.
+  - Empty, or while you climb in or out, it holds the rifle as before.
+  - The shot always flies from the muzzle to where you aim, so the carry changes nothing it hits.
+  - `MechState.rifleUp` is worked out on every Mac from what each already knows (the charge, the reload, the scope).
+- **Measured** with `--seat-views`, looking ahead, as a share of the screen that is cab, before and after:
+
+  | | whole screen | centre box (20–80%) | top two-thirds | top of the dash |
+  |---|---|---|---|---|
+  | before | 43% | 47% | 22% | about 61% of the way down |
+  | after | 18.9% | 2.2% | 0.0% | 77% |
+
+  Looking down, the whole binnacle and both side displays are in view.
 
 ### Inside the cab
 
 What you see from the seat (`dash` rides on the canopy, `cockpit` stays put; both in `Tools/build_mech_sylvara.py`):
 
 - **The binnacle**, as on a motorbike. It hangs from the canopy's lower bar on two struts, under the glass and between
-  the grips, and is turned to face your eye. A cowl over its top shades the screens. When the canopy swings up, the
-  binnacle goes with it, out of the way in: as you stoop in under it, it clears you by about 0.3 m. Shut, it is
-  2 cm behind the glass and 4 cm in front of the grips. On its face, from the top:
-  - a row of seven warning lamps, with a master caution lamp at each end (amber left, red right);
+  the grips, and is turned to face your eye. Its centre is at (0, 0.640, −0.222). It is set low and forward, and its
+  top stops just above the gauges, so that looking ahead its top is in the bottom quarter of the view. The cowl it used
+  to have over its top, and the lamps along its top edge, stood up into the view, so the cowl is gone and the lamps are
+  along the bottom.
+
+  When the canopy swings up, the binnacle goes with it, out of the way in: as you stoop in under it, it clears you by
+  about 0.3 m. Shut, it is about 6 cm in front of the grips (0.018 units, at the closest through the canopy's whole
+  swing). On its face:
   - the main display, with soft keys round it, showing the ground ahead as radar;
-  - two round gauges on each side of it.
+  - two round gauges on each side of it;
+  - along the bottom, a row of nine warning lamps, the end ones the master cautions (amber left, red right).
 - **A display either side of the binnacle**, on struts from the canopy's lower bar, turned to you: the drive on the
   left (green), the rifle on the right (amber), three lamps under each. SYLVARA turns its whole body to aim, so you
   can't look sideways inside the cab, and its side pillars are outside the view. These sit at the view's lower corners

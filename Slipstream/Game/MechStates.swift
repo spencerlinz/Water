@@ -48,6 +48,8 @@ struct MechState {
     /// Seconds left in which its landing is braked by its jets (through a hop and a moment after, for a client that
     /// sees it touch down a little after the host says it is down).
     var braked: Float = 0
+    /// SYLVARA's rifle: 1 up at its shoulder on its aim, 0 carried low and out of its pilot's view (`SylvaraCarry.swift`).
+    var rifleUp: Float = 1
 }
 
 /// A hop on a mech's thrusters (`breakFree`): from where it stands to `to`, over the top of an arc `peak` high (in the
@@ -190,6 +192,7 @@ extension Game {
             return true
         }
         kneelOn(m, dt: dt)
+        if m.isSylvara { sylvaraCarryOn(m, dt: dt) }
         lowArmourSmoke(m, dt: dt)
         // Through a hop its jets brake its fall, so it lands firmly (`noteLanding`), not as if dropped from the top.
         if m.hopping { m.states.braked = 0.5 }

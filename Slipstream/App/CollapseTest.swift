@@ -811,6 +811,8 @@ enum CollapseTest {
                 m.yaw = atan2(o.x, o.z)
                 let target = c - o * (half + 30)
                 for _ in 0..<30 { tick(aimAt(target)) }
+                // Traced from where the rifle will be when it fires: up at its shoulder, not carried low (`SylvaraCarry.swift`).
+                m.states.rifleUp = 1
                 let tr = game.sylvaraTrace(m, game.pose(of: m))
                 if tr.pierced.count == Mech.sniperWalls, tr.wall != nil,
                    tr.pierced.allSatisfy({ game.planHole(at: $0.position, normal: $0.normal, kind: WallHole.laser) != nil }) {

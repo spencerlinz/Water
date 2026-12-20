@@ -94,7 +94,13 @@ extension MechTest {
         // MARK: buying
 
         guard let r = game.royale else { return }
-        _ = r
+        // Its checks kill people (with its spear, in its bubble). Checks run before these, other mechs' in one game, may
+        // have left a single other squad standing, and a kill here would then end the match, after which nothing about a
+        // mech steps (`updateRoyale`): its spear would hang where it was called back, and its bubble and waits stand still.
+        // So the match can't end while they run; after, it has the squads it really has left.
+        r.phase = .live
+        r.squadsLeft = r.squadCount + 1000
+        defer { r.squadsLeft = Set(game.soldiers.filter { !$0.npc && $0.alive }.map(\.squad)).count }
         game.mechs.removeAll()
         game.projectiles.removeAll()
         for s in game.soldiers where s.npc { s.alive = false }

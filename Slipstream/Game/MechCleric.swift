@@ -39,11 +39,14 @@ extension Mech {
     static let clericUpperArm: Float = 1.35
     static let clericForearm: Float = 1.3
     /// The right hand at rest, by its side with the forearm forward (from its waist, the parts' size).
-    static let clericRestHand = float3(1.45, 0.45, -1.3)
+    static let clericRestHand = float3(1.5, 0.45, -1.15)
     /// The shield at rest: the left elbow this way from the shoulder (in the torso's frame), the forearm turned in from
     /// straight ahead this far (radians), the shield along it at its front left, its face turned out.
     static let clericRestElbow = float3(-0.15, -1.3, -0.3)
     static let clericRestTurn: Float = 0.25
+    /// And the forearm down from level this far (radians): the shield carried low, tipped forward along its arm, its
+    /// crest under the pilot's line of sight out of the visor and its point trailing behind the left leg.
+    static let clericRestDrop: Float = 0.75
     /// The shield raised: its handle this far right of the middle of it, as it aims.
     static let clericRaisedAcross: Float = 0.05
     /// Behind its shield it crouches this much (of the parts' size) and turns its left shoulder forward this far.
@@ -204,7 +207,8 @@ extension Mech {
         // Behind the shield, the spear hand comes in a little, behind its edge.
         let rest = p.torso.transformPoint((Mech.clericRestHand - float3(0.15 * g, 0, 0)) * k)
         var hand = rest
-        var tipDir = normalize(up + flatFwd * 0.06)
+        // Upright, leaning a little out to its right (clear of the pilot's view out of the visor).
+        var tipDir = normalize(up + flatFwd * 0.02 + torsoRight * 0.1)
         if tt > 0 {
             let back = shoulderR + up * (0.95 * k) - aim * (1.1 * k) + torsoRight * (0.15 * k)
             let out = shoulderR + aim * (2.3 * k) - up * (0.5 * k)
@@ -257,9 +261,11 @@ extension Mech {
         // back of the hand looks): at rest, the upper arm hanging and the forearm turned in at its front left; raised, in
         // front of it as it aims, its point just off the ground, as far out as the arm puts it.
         let elbowRest = shoulderL + normalize(p.torso.transformDir(Mech.clericRestElbow)) * upper
-        let across = p.torso.transformDir(float3(sin(Mech.clericRestTurn), 0, -cos(Mech.clericRestTurn)))
-        let restRot = Mech.frame(at: .zero, back: cross(normalize(across), normalize(p.torso.transformDir(float3(0, 1, 0)))),
-                                 up: p.torso.transformDir(float3(0, 1, 0)))
+        let drop = Mech.clericRestDrop
+        let across = p.torso.transformDir(float3(sin(Mech.clericRestTurn) * cos(drop), -sin(drop), -cos(Mech.clericRestTurn) * cos(drop)))
+        let torsoUp = normalize(p.torso.transformDir(float3(0, 1, 0)))
+        let along = normalize(across)
+        let restRot = Mech.frame(at: .zero, back: cross(along, torsoUp), up: torsoUp - along * dot(torsoUp, along))
         var restShield = restRot
         restShield.columns.3 = float4(elbowRest + normalize(across) * fore, 1)
         let base = shownPos

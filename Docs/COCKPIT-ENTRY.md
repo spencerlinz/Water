@@ -677,8 +677,14 @@ hands are on two grips ahead of their knees.
 
 ### From the seat
 
-The view is the window with its frame: the brow panel's lamps across the top, the visor's sill below, and the grips'
-tops at the bottom corners. The glass is not drawn for its own pilot. Spear, jab, shield and bubble all work from the
+The pilot rides with their face close to the glass (eye at z −0.39, 7 cm of the parts' size behind it), leaning in
+over the chest pad; the saddle and pads moved forward under them. The window's frame is then past the edges of the
+view: up 48°, down 52°, and 86° to each side, outside the 80° × 112° seat view looking ahead. At rest GABRIEL carries
+its shield low, the forearm 43° down and the shield tipped forward along it (`clericRestDrop`), so its crest is under
+the line of sight. The spear leans a little out to the right. Measured with `--seat-views`, looking ahead: 0% of the
+top two-thirds and 0% of the centre is cab, down from 31% and 28%. The brow panel and grips are now over and behind
+the pilot's head, so they're seen on the way in rather than from the seat. Looking up shows the brow's edge, and
+looking down the white chest below the window. The glass is not drawn for its own pilot. Spear, jab, shield and bubble all work from the
 seat as before.
 
 Its panel (`MechHUDStyle.cleric`, `HUDMechStyle.swift`) matches the cab. The labels and ready bars are the cyan of

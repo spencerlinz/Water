@@ -193,6 +193,8 @@ final class Presenter {
     /// bottom, the way Battlefield measures it. The gun in hand has its own, so it stays the same size whatever this is.
     var fieldOfView: Float = Presenter.defaultFieldOfView
     static let defaultFieldOfView: Float = 64
+    /// How much wider (degrees, up and down) a pilot sees from their seat than on foot.
+    static let cockpitWiden: Float = 16
     /// A camera placed from outside, in place of every view the game picks itself: the trailer's (`--trailer`). Nobody
     /// is looked out of, so everyone is drawn whole; the game's own shake, hurt tint and flash are left off. Nil in play.
     var directedCamera: DirectedCamera?
@@ -2349,6 +2351,8 @@ final class Presenter {
             // (No hands of their own held up in front of them: they're at the sticks.)
             firstPerson = false
             speedFov = damp(speedFov, saturate((m.speed - 9) / 20) * 8, 5, dt)
+            // From the seat, wider: the cab's glass wraps round the pilot, and a narrow view out of it felt like a tube.
+            if theirs { targetFov = Swift.min(100, targetFov + Presenter.cockpitWiden) }
             targetFov += speedFov
             // SYLVARA's scope (the sights key): four times closer, from its eyepiece, looking straight at where the shot
             // would land, so the middle of the reticle is the shot; SYLVARA itself out of the way.

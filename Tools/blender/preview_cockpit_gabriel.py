@@ -209,6 +209,8 @@ TORSO = T((0, 4.09, 0))
 def build(theta, glass=True, mark=0, torso=TORSO):
     clear()
     put("torso", torso)
+    if "cockpit" in manifest:
+        put("cockpit", torso)
     V = torso @ T(HINGE) @ rx(-theta)
     put("visor", V)
     if glass:
@@ -246,10 +248,13 @@ for view in views:
     elif view == "openfront":
         build(OPEN)
         look(world((0, 2.2, -0.3)), 15, 22, 7)
-    elif view == "seat":
+    elif view.startswith("seat"):
+        # From the eye, ahead ("seat"), or pitched up or down ("seatup", "seatdown"), at the game's seat view (80 degrees
+        # high on a 16:9 picture).
         build(0, glass=False)
         eye = world(P("torso", "eye"))
-        look_from(eye, eye + np.array([0, -0.05, -1.0]), 14)
+        tilt = {"seat": 0.0, "seatup": 0.6, "seatdown": -0.6}.get(view, 0.0)
+        look_from(eye, eye + np.array([0, math.sin(tilt), -math.cos(tilt)]), 12)
     elif view.startswith("hand"):
         # The right forearm hanging, its fist shut (left) and open (right), seen from its outside.
         clear()

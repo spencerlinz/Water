@@ -533,8 +533,8 @@ VISOR_T = 0.03
 # The hinge's pin, along X under the visor's bottom edge; how far the visor opens about it.
 HINGE = np.array([0.0, 2.074, -0.428])
 VISOR_OPEN = math.radians(95)
-# The pilot's eyes in the seat: just behind the window, at its middle.
-SEAT_EYE = np.array([0.0, 2.25, -0.385])
+# The pilot's eyes in the seat: at the window's middle, far enough behind it that the window has a frame round it.
+SEAT_EYE = np.array([0.0, 2.245, -0.28])
 # The rams: each sleeve's eye on a clevis on the side wall, high and back; each rod's eye on a lug inside the visor.
 RAM_BASE = np.array([0.255, 2.235, -0.06])
 RAM_LUG = (0.19, 2.13)
@@ -602,49 +602,16 @@ def inner_sheet(m, f, poly, lift, thick, mat, nu=6, nv=4):
     plate(m, G, thick, mat, G.reshape(-1, 3).mean(0) - n * 3.0)
 
 
-def screen(m, c, toward, w, h):
-    """A screen in a dark bezel at `c`, turned to `toward` (the pilot's eyes), lit blue."""
-    face = unit(np.asarray(toward, dtype=np.float64) - c)
-    side = unit(np.cross((0, 1, 0), face))
-    up = unit(np.cross(face, side))
-    bm.obox(m, c, (side, up, face), (w / 2 + 0.008, h / 2 + 0.008, 0.008), "frame", bevel=0.003)
-    bm.obox(m, c + face * 0.008, (side, up, face), (w / 2, h / 2, 0.002), "visor", bevel=0.0)
-    for k in range(3):
-        a = c + face * 0.0105 + up * (h * (0.25 - 0.22 * k)) - side * (w * 0.4)
-        light(m, a, a + side * (w * (0.5 - 0.15 * k)), 0.004, face, "glow")
-
-
 def cab(m, hf):
-    """Inside the helm: the floor on the collar's top, the seat, a console and stick each side, the screens, the visor's
-    fixed hinge knuckles on the chin, its latches' keepers under the brow and its rams' clevises on the side walls; and
-    outside, the bevor over the chin below the visor."""
-    e = SEAT_EYE
+    """The helm's own fittings: the floor on the collar's top, the visor's fixed hinge knuckles on the chin, its
+    latches' keepers under the brow and its rams' clevises on the side walls; and outside, the bevor over the chin below
+    the visor. (The seat, the controls and the instruments are their own part, `cockpit`.)"""
     # The floor: a plate of chequered steel just over the collar's cap, inside the helm's lining.
     at = spec_at(HEAD)
     hw, f, b, zc = at(SILL_Y + 0.004)
     ring = sring((0, 0, zc), (1, 0, 0), (0, 0, -1), hw - HELM_T - 0.01, (f - HELM_T - 0.01, b - HELM_T - 0.01), HEAD_E1, HEAD_E2, 32)
     M = frame((0, SILL_Y + 0.006, 0), (1, 0, 0), (0, 0, -1))
     fin(m, [(p[0], -p[2]) for p in ring], M, 0.012, "frame", bevel=0.003)
-    # The seat, low and leaning forward: a pan on a pedestal, a back and a head pad, a harness bar each side.
-    box(m, -0.07, 0.07, SILL_Y, SILL_Y + 0.04, -0.26, -0.12, "frame", bevel=0.01)
-    box(m, -0.11, 0.11, SILL_Y + 0.04, SILL_Y + 0.065, -0.29, -0.11, "rubber", bevel=0.012)
-    lean = unit((0, 1, 0.3))
-    behind = unit(np.cross((1, 0, 0), lean))
-    bm.obox(m, (0, 2.19, -0.135), ((1, 0, 0), lean, behind), (0.1, 0.075, 0.018), "rubber", bevel=0.01)
-    bm.obox(m, (0, 2.19, -0.115), ((1, 0, 0), lean, behind), (0.108, 0.08, 0.012), "frame", bevel=0.006)
-    bm.obox(m, (0, 2.29, -0.17), ((1, 0, 0), lean, behind), (0.05, 0.03, 0.02), "rubber", bevel=0.01)
-    for sx in (-1, 1):
-        cylinder(m, (sx * 0.09, 2.26, -0.16), (sx * 0.09, 2.21, -0.27), 0.008, "chrome", 8)
-        # A console beside the knees, its stick, and a screen on the side wall turned to the eyes.
-        box(m, sx * 0.13, sx * 0.21, SILL_Y, SILL_Y + 0.07, -0.33, -0.13, "frame", bevel=0.01)
-        base = np.array([sx * 0.17, SILL_Y + 0.07, -0.27])
-        lathe(m, base, (0, 1, 0), [(0, 0.022), (0.01, 0.022), (0.01, 0.008)], "rubber", 12)
-        cylinder(m, base, base + (0, 0.06, -0.015), 0.007, "chrome", 8)
-        cylinder(m, base + (0, 0.05, -0.012), base + (0, 0.1, -0.03), 0.013, "rubber", 10)
-        light(m, (sx * 0.15, SILL_Y + 0.071, -0.2), (sx * 0.19, SILL_Y + 0.071, -0.2), 0.012, (0, 1, 0), "glow")
-        screen(m, np.array([sx * 0.255, 2.23, -0.3]), e, 0.09, 0.07)
-    # A strip of screen over the window, inside the brow.
-    screen(m, np.array([0.0, 2.36, -0.395]), e, 0.2, 0.035)
     # The hinge on the chin: three fixed knuckles (outer pair and middle) on blocks bolted to the chin, the pin through
     # all five; the visor's two between them.
     for x0, x1 in ((-0.21, -0.14), (-0.045, 0.045), (0.14, 0.21)):
@@ -666,6 +633,153 @@ def cab(m, hf):
             box(m, c[0] - 0.012, c[0] + 0.03 * sx, c[1] - 0.022, c[1] + 0.022, c[2] + dz - 0.006, c[2] + dz + 0.006, "frame", bevel=0.003)
         cylinder(m, c + (0, 0, -0.03), c + (0, 0, 0.03), 0.007, "chrome", 8)
         cylinder(m, c + (sx * 0.02, 0.0, 0.03), (sx * 0.2, 2.2, 0.2), 0.008, "rubber", 8)
+
+
+# MARK: the cockpit
+#
+# What the pilot sees and handles (`Docs/COCKPIT-ENTRY.md`, "GABRIEL"). The helm is low, so its pilot rides as on a
+# racing motorcycle: knees down on pads, hips on a saddle, chest on a pad, leaning well forward with their eyes at the
+# window's middle and their hands on two grips ahead of their knees. Nothing rides on the visor (it is the step in):
+# the instruments are fixed to the helm: a panel under the brow over the window, switches on the grips' consoles, and
+# a panel overhead. Every display and lamp carries its own light (build_mech.py's "glow" tag), so this part is written by
+# build_mech.py's `write`.
+
+FLOOR_Y = SILL_Y + 0.012
+CEILING_Y = 2.43
+RIDER_GRIPS = {1: np.array([0.12, 2.165, -0.355]), -1: np.array([-0.12, 2.165, -0.355])}
+
+
+def _facing(at, toward):
+    R, U, N = bm._axes_facing(np.asarray(toward, dtype=np.float64) - np.asarray(at, dtype=np.float64))
+    return (np.asarray(at, dtype=np.float64), R, U, N)
+
+
+def _grip(m, sx):
+    """A hand grip on its column, the top raked forward: on the right the spear's (a hat switch, the throw button under
+    the thumb, the red jab trigger under the forefinger); on the left the shield's (a paddle along its front the
+    fingers pull to raise it, and the bubble's button on top under a hinged guard)."""
+    g = RIDER_GRIPS[sx]
+    base = np.array([g[0], FLOOR_Y, g[2] + 0.02])
+    # The column, from a console on the floor, through a rubber boot at its top. On the console's top, outboard of the
+    # column: the grip's switches and their lamps (on the left the bubble's arming switch under its guard).
+    box(m, base[0] - 0.03, base[0] + 0.03, FLOOR_Y, FLOOR_Y + 0.03, base[2] - 0.035, base[2] + 0.035, "panel", bevel=0.008)
+    box(m, base[0] + sx * 0.025, base[0] + sx * 0.075, FLOOR_Y, FLOOR_Y + 0.026, base[2] - 0.02, base[2] + 0.09, "panel", bevel=0.008)
+    deck = (np.array([base[0] + sx * 0.05, FLOOR_Y + 0.026, base[2] + 0.035]), np.array([-1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0]),
+            np.array([0.0, 1.0, 0.0]))
+    if sx < 0:
+        deck = (deck[0], np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, -1.0]), np.array([0.0, 1.0, 0.0]))
+    for k, x in enumerate((-0.012, 0.012)):
+        bm._toggle(m, deck, x, 0.02 * sx, 1, guard=(sx < 0 and k == 0))
+        bm._lamp(m, deck, x, -0.008 * sx, 0.007, 0.0045, (bm.AMBER if sx < 0 else bm.ALARM) if k == 0 else bm.CYAN, 1.0 if k else 0.2)
+    bm._knob(m, deck, 0.0, -0.035 * sx, 0.009)
+    bm._label(m, deck, 0.0, 0.045 * sx, "BUBBLE" if sx < 0 else "SPEAR", 0.0075)
+    top = np.array([g[0], FLOOR_Y + 0.03, base[2]])
+    lathe(m, top, (0, 1, 0), [(0, 0.022), (0.006, 0.021), (0.012, 0.015), (0.016, 0.009), (0.019, 0.006)], "rubber", 14)
+    gax = unit(np.array([0.0, 1.0, -0.35]))
+    neck = g - gax * 0.022
+    cylinder(m, top + (0, 0.01, 0), neck, 0.005, "chrome", 10)
+    fwd = np.cross((1, 0, 0), gax)
+    obox(m, g, ((1, 0, 0), gax, fwd), (0.0095, 0.022, 0.011), "rubber", bevel=0.007)
+    obox(m, g + gax * 0.024, ((1, 0, 0), gax, fwd), (0.0105, 0.004, 0.012), "frame", bevel=0.003)
+    if sx > 0:
+        hat = g + gax * 0.028 - fwd * 0.003
+        lathe(m, hat, gax, [(0, 0.004), (0.004, 0.004), (0.006, 0.0025)], "frame", 8)
+        cylinder(m, g + gax * 0.018 + (-0.0105, 0, 0) - fwd * 0.004, g + gax * 0.018 + (-0.014, 0, 0) - fwd * 0.004, 0.0035, "frame", 8)
+        obox(m, g + fwd * 0.012 + gax * 0.008, ((1, 0, 0), gax, fwd), (0.0045, 0.007, 0.003), "red", bevel=0.0015)
+    else:
+        obox(m, g + fwd * 0.016 - gax * 0.002, ((1, 0, 0), gax, fwd), (0.0085, 0.016, 0.0025), "frame", bevel=0.0015)
+        cap = g + gax * 0.028
+        cylinder(m, cap, cap + gax * 0.004, 0.0055, "red", 10)
+        for gx in (-0.008, 0.008):
+            obox(m, cap + (gx, 0, 0) + gax * 0.004, ((1, 0, 0), gax, fwd), (0.0012, 0.004, 0.008), "frame", bevel=0.0008,
+                 tags={"hazard": True})
+
+
+def cockpit():
+    """The cab's fittings: the saddle, the knee and chest pads and harness, the two grips on their consoles, the brow
+    panel and the overhead panel. In the torso's frame; it doesn't move."""
+    m = Mesh()
+    e = SEAT_EYE
+    # The saddle, its knee pads in front and low, the chest pad the rider leans on, on posts from the floor.
+    box(m, -0.02, 0.02, FLOOR_Y, 2.14, -0.075, -0.035, "frame", bevel=0.006)
+    box(m, -0.075, 0.075, 2.14, 2.162, -0.105, 0.0, "rubber", bevel=0.012)
+    for sx in (-1, 1):
+        box(m, sx * 0.045, sx * 0.105, FLOOR_Y, FLOOR_Y + 0.012, -0.235, -0.17, "rubber", bevel=0.005)
+        bm._strut(m, (sx * 0.075, FLOOR_Y + 0.006, -0.16), (sx * 0.075, FLOOR_Y + 0.006, -0.05), 0.02, 0.005, "rubber", side=(1, 0, 0))
+    chest = np.array([0.0, 2.168, -0.19])
+    pad_up = unit(np.array([0.0, 0.948, 0.32]))
+    along = unit(np.array([0.0, 0.32, -0.948]))
+    obox(m, chest, ((1, 0, 0), along, pad_up), (0.07, 0.05, 0.012), "rubber", bevel=0.01)
+    obox(m, chest - pad_up * 0.016, ((1, 0, 0), along, pad_up), (0.06, 0.042, 0.005), "frame", bevel=0.003)
+    box(m, -0.014, 0.014, FLOOR_Y, chest[1] - 0.015, chest[2] - 0.014, chest[2] + 0.014, "frame", bevel=0.004)
+    # The harness: two straps lying over the chest pad, and the buckle on the right.
+    for sx in (-1, 1):
+        bm._strut(m, chest + pad_up * 0.013 + (sx * 0.05, 0, 0) - along * 0.05, chest + pad_up * 0.013 + (sx * 0.035, 0, 0) + along * 0.045,
+                  0.011, 0.0015, "rubber", side=(1, 0, 0))
+    obox(m, chest + pad_up * 0.016 + (0.04, 0, 0), ((1, 0, 0), along, pad_up), (0.012, 0.016, 0.003), "chrome", bevel=0.0015)
+    # The pull-ring at the saddle's nose that blows the visor off and throws the rider out.
+    obox(m, (0, 2.135, -0.11), ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0.03, 0.008, 0.006), "frame", bevel=0.003, tags={"hazard": True})
+    _grip(m, 1)
+    _grip(m, -1)
+
+    # Under the brow, over the window: a panel in three faces round the helm's curve, each turned to the eye, hung low
+    # enough that its lamps along the bottom frame the top of the view. The middle: the attitude display between two
+    # stacks of lamps, the row of warning lamps under it; the wings, out past the visor's latch keepers: the master
+    # caution (amber) on the left over the shield's display, the master warning (red) on the right over the spear's.
+    # (Only up here and down at the grips is there anything to see: from the seat, the hull turns with the pilot's look,
+    # so the side walls never come round into view.)
+    mid = _facing((0.0, 2.352, -0.386), e)
+    bm.obox(m, bm._on(mid, 0, 0, -0.012), mid[1:], (0.118, 0.042, 0.012), "panel", bevel=0.006)
+    bm._mfd(m, mid, 0.0, 0.017, 0.062, 0.018, "attitude", bm.CYAN, 31)
+    for sx in (-1, 1):
+        for j, (ink, lv) in enumerate(((bm.CYAN, 1.0), (bm.PHOSPHOR, 1.0), (bm.AMBER, 0.15))):
+            bm._lamp(m, mid, sx * 0.1, 0.03 - j * 0.017, 0.009, 0.0055, ink, lv)
+    inks = [bm.PHOSPHOR, bm.CYAN, bm.PHOSPHOR, bm.AMBER, bm.PHOSPHOR, bm.CYAN, bm.PHOSPHOR]
+    levels = [1, 1, 0.15, 1, 1, 0.12, 1]
+    for k, (ink, lv) in enumerate(zip(inks, levels)):
+        bm._lamp(m, mid, -0.066 + 0.022 * k, -0.031, 0.008, 0.005, ink, lv)
+    for sx in (-1, 1):
+        w = _facing((sx * 0.19, 2.36, -0.325), e)
+        bm.obox(m, bm._on(w, 0, 0, -0.012), w[1:], (0.042, 0.042, 0.012), "panel", bevel=0.006)
+        bm._label(m, w, 0.0, 0.033, "SHIELD" if sx < 0 else "SPEAR", 0.0085)
+        bm._glow_quad(m, w, 0.0, 0.006, 0.032, 0.018, 0.004, {"kind": "status" if sx < 0 else "engine", "ink": bm.CYAN, "seed": 33 + sx})
+        bm._lamp(m, w, 0.0, -0.026, 0.026, 0.008, bm.AMBER if sx < 0 else bm.ALARM, 0.25)
+
+    # The lining round the cab's upper walls, from over the rams to the headliner, all round but the face (the wings'
+    # bosses are behind it).
+    at = spec_at(HEAD)
+    rings = []
+    for y in (2.28, CEILING_Y + 0.004):
+        hw, f, b, zc = at(y)
+        ring = sring((0, y, zc), (1, 0, 0), (0, 0, -1), hw - HELM_T - 0.012, (f - HELM_T - 0.012, b - HELM_T - 0.012), HEAD_E1, HEAD_E2,
+                     HELM_N)
+        rings.append(np.concatenate([ring, ring[:1]]))
+    cols = list(range(FRONT_COL + 9, HELM_N + 1)) + list(range(1, FRONT_COL - 9 + 1))
+    plate(m, np.array(rings)[:, cols], 0.008, "frame", HELM_MIDDLE)
+    # The headliner: a flat ceiling across the helm under its crown (the crest's and the wings' roots are over it).
+    hw, f, b, zc = spec_at(HEAD)(CEILING_Y)
+    ring = sring((0, 0, zc), (1, 0, 0), (0, 0, -1), hw - HELM_T - 0.004, (f - HELM_T - 0.004, b - HELM_T - 0.004), HEAD_E1, HEAD_E2, 32)
+    fin(m, [(p[0], -p[2]) for p in ring], frame((0, CEILING_Y + 0.008, 0), (1, 0, 0), (0, 0, -1)), 0.016, "frame", bevel=0.003)
+    # Overhead, on the headliner: rows of circuit breakers, a dome lamp, and the visor's manual release handle (if the
+    # rams lose pressure, pulling it unpins the latches and the visor falls open on its own weight).
+    over = (np.array([0.0, CEILING_Y - 0.03, -0.2]), np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0]), np.array([0.0, -1.0, 0.0]))
+    box(m, -0.17, 0.17, CEILING_Y - 0.03, CEILING_Y, -0.32, -0.04, "panel", bevel=0.008)
+    for j in range(3):
+        for i in range(7):
+            at = bm._on(over, -0.12 + i * 0.04, -0.07 + j * 0.035)
+            cylinder(m, at, at + over[3] * 0.012, 0.0065, "dark", 8)
+            cylinder(m, at + over[3] * 0.012, at + over[3] * 0.016, 0.0085, "rubber", 8)
+    lathe(m, bm._on(over, 0.0, 0.08), over[3], [(0, 0.026), (0.006, 0.026), (0.006, 0.021)], "frame", 18, ref=over[2])
+    ring = [bm._on(over, 0.021 * math.cos(a), 0.08 + 0.021 * math.sin(a), 0.004) for a in np.linspace(0, 2 * np.pi, 18, endpoint=False)]
+    polygon(m, ring, "screen", over[3], tags={"glow": {"kind": "lamp", "c": bm._on(over, 0, 0.08, 0.004), "r": over[1], "u": over[2],
+                                                        "w": 0.021, "h": 0.021, "ink": bm.WHITE, "level": 0.5}, "bolts": False})
+    bm._label(m, over, 0.0, -0.1, "VISOR RELEASE", 0.009)
+    handle = bm._on(over, 0.0, -0.125, 0.03)
+    for sx in (-1, 1):
+        cylinder(m, handle + (sx * 0.035, 0.03, 0), handle + (sx * 0.035, 0, 0), 0.005, "chrome", 8)
+    obox(m, handle, ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0.05, 0.009, 0.011), "frame", bevel=0.004, tags={"hazard": True})
+    return m, {}
+
 
 
 def visor_block(G, rows, cols):
@@ -705,21 +819,24 @@ def visor():
     fi = inner_at(hf, VISOR_T + 0.003)
     inner_sheet(m, fi, [(-0.17, SILL_Y + 0.012), (0.17, SILL_Y + 0.012), (0.2, WIN_Y[0] - 0.01), (-0.2, WIN_Y[0] - 0.01)],
                 0.0, 0.008, "frame")
+    def along_face(x0, x1, y, lift, w, mat, pieces=10):
+        """A strip across the visor's inside at height `y`, in short pieces so it keeps to the curve."""
+        xs = np.linspace(x0, x1, pieces + 1)
+        for a, b in zip(xs[:-1], xs[1:]):
+            pa, na = fi(a, y)
+            pb, nb = fi(b, y)
+            light(m, pa + na * lift, pb + nb * lift, w, (na + nb) / 2, mat)
+
     for k in range(4):
-        y = SILL_Y + 0.025 + 0.018 * k
-        p, n = fi(-0.15, y)
-        q, _ = fi(0.15, y)
-        light(m, p + n * 0.008, q + n * 0.008, 0.006, n, "rubber")
+        along_face(-0.15, 0.15, SILL_Y + 0.025 + 0.018 * k, 0.008, 0.006, "rubber", 6)
     # The seal round its edges inside, and the latch bolts in its top corners.
     p, n = fi(0.0, BROW_Y - 0.008)
     for x in (-0.15, 0.15):
         p, n = fi(x, BROW_Y - 0.01)
         bm.obox(m, p + n * 0.016, ((1, 0, 0), (0, 1, 0), n), (0.022, 0.012, 0.014), "frame", bevel=0.004)
         bm.obox(m, p + n * 0.016 + (0, 0.014, 0), ((1, 0, 0), (0, 1, 0), n), (0.01, 0.008, 0.008), "chrome", bevel=0.002)
-    for a, c in (((-0.22, WIN_Y[1]), (0.22, WIN_Y[1])), ((-0.2, WIN_Y[0]), (0.2, WIN_Y[0]))):
-        pa, na = fi(*a)
-        pc, nc = fi(*c)
-        light(m, pa + na * 0.004, pc + nc * 0.004, 0.01, na, "rubber")
+    along_face(-0.22, 0.22, WIN_Y[1], 0.004, 0.01, "rubber", 12)
+    along_face(-0.2, 0.2, WIN_Y[0], 0.004, 0.01, "rubber", 12)
     # The lugs inside each side the rams' rods are pinned to.
     lugs = {}
     for sx, key in ((1, "lugR"), (-1, "lugL")):
@@ -823,18 +940,20 @@ def torso():
     hf = on_surface(hat, hnorm)
     helm_shell(m)
     cab(m, hf)
-    sheet(m, hf, [(-0.3, 2.34), (0.3, 2.34), (0.27, 2.41), (0.0, 2.45), (-0.27, 2.41)], 0.02, 0.035, "gold", nu=6, nv=3)
+    # (Its facets fine enough round the brow that none cuts in through the shell into the cab.)
+    sheet(m, hf, [(-0.3, 2.34), (0.3, 2.34), (0.27, 2.41), (0.0, 2.45), (-0.27, 2.41)], 0.02, 0.035, "gold", nu=18, nv=3)
     # The crest over the top, brow to nape, in gold.
     M = frame((0, 0, 0), (0, 0, -1), (0, 1, 0))
-    fin(m, [(0.44, 2.4), (0.37, 2.66), (0.14, 2.84), (-0.12, 2.87), (-0.32, 2.72), (-0.3, 2.5), (0.2, 2.36)], M, 0.06, "gold",
+    # (Its foot is over the cab's headliner, `CEILING_Y`, not down through the cab.)
+    fin(m, [(0.45, 2.43), (0.37, 2.66), (0.14, 2.84), (-0.12, 2.87), (-0.32, 2.72), (-0.3, 2.5), (0.2, 2.445)], M, 0.06, "gold",
         bevel=0.014)
-    # The wings, up and back from the temples.
+    # The wings, up and back from the temples (their roots at the helm's outside, not through into the cab).
     for s in (-1, 1):
-        root = np.array([s * 0.31, 2.4, -0.04])
+        root = np.array([s * 0.355, 2.4, -0.04])
         feathers(m, root, (s * 0.42, 0.9, 0.3), (s * 0.1, -0.15, 1.0), None,
                  [0.98, 0.9, 0.78, 0.64, 0.5], [0.0, 0.26, 0.52, 0.8, 1.08], 0.17, 0.032, bevel=0.008)
         # A gold boss where they meet the helm.
-        lathe(m, (s * 0.31, 2.4, -0.06), (s, 0, 0), [(0, 0.09), (0.03, 0.08), (0.05, 0.0)], "gold", 12, caps=False)
+        lathe(m, (s * 0.315, 2.4, -0.06), (s, 0, 0), [(0, 0.09), (0.05, 0.08), (0.075, 0.0)], "gold", 12, caps=False)
     # A blue T at the back of the helm.
     bat, bnorm = back_surface(HEAD, HEAD_E1, HEAD_E2)
     for a, b in (((-0.12, 2.44), (0.12, 2.44)), ((0.0, 2.44), (0.0, 2.24))):
@@ -1408,6 +1527,7 @@ PARTS = [
     ("fingertips_r", lambda: hand_part("tips", TIP_JOINT), 512, 4.54, 84),
     ("thumb_r", lambda: hand_part("thumb", THUMB_ROOT), 256, 4.54, 85),
     ("visor", visor, 1024, 6.16, 86),
+    ("cockpit", cockpit, 2048, 6.16, 92),
     ("visor_glass", visor_glass, 256, 6.16, 87),
     ("ram_body", ram_body, 256, 6.3, 88),
     ("ram_rod", ram_rod, 256, 6.3, 89),
@@ -1434,7 +1554,8 @@ def main():
         mesh, points = maker()
         if os.environ.get("CLERIC_DRAFT"):
             size = max(size // 4, 512)
-        pivot, tris = ba.write(model_name(name), mesh, size, ground, seed)
+        # (The cockpit's displays and lamps draw their own pictures: build_mech.py's writer, which reads the "glow" tags.)
+        pivot, tris = (bm.write if name == "cockpit" else ba.write)(model_name(name), mesh, size, ground, seed)
         total += tris
         parts[name] = {"model": model_name(name), "pivot": bm.r3(pivot, 5), "points": {k: bm.r3(v) for k, v in points.items()}}
     ordered = {name: parts[name] for name, *_ in PARTS if name in parts}

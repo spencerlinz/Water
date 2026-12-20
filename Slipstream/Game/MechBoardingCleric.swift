@@ -19,8 +19,8 @@ extension Mech {
     /// on a kneeling hull it lies about level).
     static let gabrielHinge = float3(0, 2.074, -0.428)
     static let gabrielVisorOpen: Float = 82 * .pi / 180
-    /// The pilot's eyes in its seat (`SEAT_EYE`): just behind the window in the visor.
-    static let gabrielSeat = float3(0, 2.25, -0.385)
+    /// The pilot's eyes in its seat (`SEAT_EYE`): at the window's middle, far enough behind it that the window has a frame.
+    static let gabrielSeat = float3(0, 2.245, -0.28)
     /// The right fist's joints, in the forearm's frame: the wrist it bends at (to keep its grip upright round a pilot or
     /// a planted haft however steeply its forearm comes down), its fingers' knuckles, their middle joints, the thumb's
     /// root; how far each turns open; how far the wrist bends at most.
@@ -338,6 +338,8 @@ extension Presenter {
         let boarding = Game.boarding(m) ? game.boardingState(m, game.pose(of: m, boarding: false)).boarding : nil
         let visor = Game.gabrielVisorFrame(p, angle: Game.gabrielVisorAngle(m))
         addPiece(look, m, "visor", visor, put)
+        // The saddle, the grips and the instruments (`Tools/build_mech_cleric.py`, `cockpit`), fixed in the helm.
+        addPiece(look, m, "cockpit", p.torso, put)
         if glassHidden != m.id { addPiece(look, m, "visor_glass", visor, put) }
         if let base = look.parts["torso"]?.points, let body = look.parts["ram_body"], let rod = look.parts["ram_rod"] {
             let lugs = visorPart.points

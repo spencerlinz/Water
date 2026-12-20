@@ -138,8 +138,7 @@ moment you press to the moment it stands (`MechBoardingCleric.swift`, models in 
 - The helm is a shell 7 cm thick round a cab about 0.8 m tall at the door: the top of the collar is its
   floor. Its face, from the chin (6.24 m above the waist) to the brow (7.0 m), and 45° round each side of the front,
   is cut out: that is the door.
-- Inside: one seat on a pedestal, leaning back, with a head pad and harness bars; a console and a stick on each side
-  with a glow strip and a side screen; a screen overhead. The pilot's eyes are 26 cm behind the window, level with it.
+- Inside (`cockpit` in `Tools/build_mech_cleric.py`, fixed in the helm), see "Inside GABRIEL's cab" below.
 
 ### The visor (the door) and its hinge
 
@@ -191,10 +190,44 @@ moment you press to the moment it stands (`MechBoardingCleric.swift`, models in 
 If its spear is out (thrown or stuck) there is nothing to plant: its hand comes from its side and goes back to it.
 A hijacker, already up on it, starts at 0.92: in, the visor shutting, the spear coming up, in about 0.4 s.
 
+### Inside GABRIEL's cab
+
+The helm is low (the cab is about 1 m from floor to headliner), so its pilot doesn't sit: they ride it like a racing
+motorcycle. Their knees are down on two pads, their hips on a saddle and their chest on a pad, and they lean well
+forward. Their eyes are at the window's middle, 40 cm behind the glass, so the window has a frame round it. Their
+hands are on two grips ahead of their knees.
+
+- **Nothing rides on the visor.** Its inside is the step you walk in on, so every instrument is fixed to the helm.
+  From the seat the hull turns with the pilot's look, so the side walls never come round into view. The instruments
+  are where looking up or down finds them:
+  - **Under the brow, over the window:** a panel in three faces following the helm's curve, each turned to the eye. It
+    hangs low enough that its row of warning lamps frames the top of the view. In the middle is the attitude display,
+    between two stacks of lamps. The wings sit out past the visor's latch keepers, which you see between the faces:
+    on the left, the master caution (amber) under the shield's display; on the right, the master warning (red) under
+    the spear's. The panel is clear of the visor as it swings, and 9 cm over the pilot's head as they duck in.
+  - **The grips:** each is on a column through a rubber boot, from a small console on the floor with two switches, their
+    lamps, a knob and a label.
+    - The right grip is the spear: a hat switch, the throw button under the thumb, and the red jab trigger under the
+      forefinger.
+    - The left grip is the shield: a paddle along its front that the fingers pull to raise it, and the bubble's button
+      on top under a hinged guard. Its console has the bubble's arming switch under a striped guard.
+    - The grips are 24 cm apart at the columns, so you climb in between them.
+  - **Overhead, on the headliner:** rows of circuit breakers, a dome lamp, and the visor's manual release, striped. If
+    the rams lose pressure, pulling it unpins the latches and the visor falls open under its own weight.
+- **The harness and escape:** two straps over the chest pad with the buckle on the right, and a striped pull-ring at
+  the saddle's nose that blows the visor off and throws the rider out.
+- **The headliner** closes the cab under the crown, and a lining runs round the upper walls. The crest's foot stands
+  on the headliner, the wings' roots now start at the helm's outside, and the gold brow plate has fine enough facets
+  that none cuts in through the shell. Before, all three came through into the cab, which the old seat, close to the
+  glass, never showed.
+- Displays and lamps glow from build_mech.py's "glow" tag (blue for GABRIEL, amber and red for the cautions), so this
+  part is written by build_mech.py's `write`.
+
 ### From the seat
 
-The window band fills the view; the sill is just below it and the brow just above. The glass is not drawn for its
-own pilot. Spear, jab, shield and bubble all work from the seat as before.
+The view is the window with its frame: the brow panel's lamps across the top, the visor's sill below, and the grips'
+tops at the bottom corners. The glass is not drawn for its own pilot. Spear, jab, shield and bubble all work from the
+seat as before.
 
 ### Upgrades
 

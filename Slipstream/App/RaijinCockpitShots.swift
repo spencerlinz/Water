@@ -95,26 +95,7 @@ enum RaijinCockpitShots {
             game.boardMech(me, m)
             var next = 0
             while m.embarkT < 1 || next < stops.count {
-                // Looking at its face as it comes, at its hand, up at the cab, then out ahead.
-                let u = m.embarkT
-                let p = game.pose(of: m)
-                let head = p.torso.transformPoint(float3(0, 1.5, -0.3) * k)
-                let eye = frame.eye
-                let toward = u < 0.6 ? (u < 0.27 ? p.fore[1].transformPoint(float3(0, -0.6, 0) * k) : head)
-                    : eye + float3(-sin(m.yaw), -0.08, -cos(m.yaw))
-                let d = normalize(toward - eye)
-                let yaw = atan2(-d.x, -d.z), pitch = asin(simd_clamp(d.y, -1, 1))
-                let (tf, tr) = axes(p)
-                if view == "out" {
-                    // In front of it and out to its left, low: the left arm, its hand, the katana and the cab in view.
-                    presenter.directedCamera = DirectedCamera(eye: m.pos + tf * 17 - tr * 11 + float3(0, 3, 0),
-                                                              target: m.pos + tf * 3 - tr * 2 + float3(0, 5.5, 0), fov: 60)
-                } else if view == "head" {
-                    // Close on its head from its left and a little in front, a little over it.
-                    let h = p.torso.transformPoint(float3(0, 1.6, -0.2) * k)
-                    presenter.directedCamera = DirectedCamera(eye: h + tf * 3.5 - tr * 6.5 + float3(0, 1.5, 0), target: h, fov: 55)
-                }
-                game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: yaw, pitch: pitch))
+                game.update(dt: 1 / 60, playerCmd: aim(view))
                 if next < stops.count, m.embarkT >= stops[next] || m.embarkT >= 1 {
                     snap(view + "_" + String(format: "%03d", Int(stops[next] * 100)))
                     next += 1
@@ -123,6 +104,49 @@ enum RaijinCockpitShots {
                 }
             }
             presenter.directedCamera = nil
+        }
+        /// Use in the seat: the way in played backward, to the ground and clear of it, shot at `stops` (going down).
+        func leave(_ view: String, stops: [Float]) {
+            var use = UserCmd(yaw: me.yaw, pitch: me.pitch)
+            use.use = true
+            game.update(dt: 1 / 60, playerCmd: use)
+            var next = 0, t = 0
+            while (me.mechID != nil || next < stops.count) && t < 900 {
+                t += 1
+                game.update(dt: 1 / 60, playerCmd: aim(view))
+                if next < stops.count, m.embarkT <= stops[next] || me.mechID == nil {
+                    snap(view + "_leave_" + String(format: "%03d", Int(stops[next] * 100)))
+                    next += 1
+                } else {
+                    render()
+                }
+            }
+            play(me, game, render, seconds: 0.6)
+            snap(view + "_leave_done")
+            presenter.directedCamera = nil
+        }
+        /// Where the eye looks (and, for the outside views, where the camera is) at this moment of the way in or out:
+        /// at its face as it comes, at its hand, up at the cab, then out ahead.
+        func aim(_ view: String) -> UserCmd {
+            let u = m.embarkT
+            let p = game.pose(of: m)
+            let head = p.torso.transformPoint(float3(0, 1.5, -0.3) * k)
+            let eye = frame.eye
+            let toward = u < 0.6 ? (u < 0.27 ? p.fore[1].transformPoint(float3(0, -0.6, 0) * k) : head)
+                : eye + float3(-sin(m.yaw), -0.08, -cos(m.yaw))
+            let d = normalize(toward - eye)
+            let yaw = atan2(-d.x, -d.z), pitch = asin(simd_clamp(d.y, -1, 1))
+            let (tf, tr) = axes(p)
+            if view == "out" {
+                // In front of it and out to its left, low: the left arm, its hand, the katana and the cab in view.
+                presenter.directedCamera = DirectedCamera(eye: m.pos + tf * 17 - tr * 11 + float3(0, 3, 0),
+                                                          target: m.pos + tf * 3 - tr * 2 + float3(0, 5.5, 0), fov: 60)
+            } else if view == "head" {
+                // Close on its head from its left and a little in front, a little over it.
+                let h = p.torso.transformPoint(float3(0, 1.6, -0.2) * k)
+                presenter.directedCamera = DirectedCamera(eye: h + tf * 3.5 - tr * 6.5 + float3(0, 1.5, 0), target: h, fov: 55)
+            }
+            return UserCmd(yaw: yaw, pitch: pitch)
         }
         // Where the hand comes down and goes, against where it's meant to be.
         m.pilot = me.id
@@ -146,7 +170,10 @@ enum RaijinCockpitShots {
         board("eye", stops: stops)
         play(me, game, render, seconds: 1)
         snap("eye_seated")
+        let down: [Float] = [0.95, 0.85, 0.75, 0.68, 0.6, 0.52, 0.45, 0.35, 0.25, 0.19, 0.12, 0.05]
+        leave("eye", stops: down)
         board("out", stops: stops)
+        leave("out", stops: down)
         board("head", stops: [0.3, 0.38, 0.45, 0.52, 0.58, 0.63, 0.68, 0.74, 0.8, 0.88, 0.95])
         // Every mark of its armour (the last on the tide): shut, open with its pilot in hand over the seat, and from the
         // seat. For anything an upgrade hangs on it running into the bowl, the face, the rams or the hand, or in the view.

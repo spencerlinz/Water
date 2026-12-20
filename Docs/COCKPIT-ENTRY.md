@@ -470,6 +470,31 @@ already coming down, so it takes about half a second.
 - In its resting hold, the katana's blade rises thin through the middle of the view, the way a held weapon does.
 - RAIJIN's eyes (the blue in its slits) go with its face, and aren't drawn for you either.
 
+### Getting out
+
+Use in the seat plays all of this backward, over 0.8 of the time (3.7 s):
+1. It kneels, and the katana goes out to one hand again. The hand leaves the hilt and comes in over the seat.
+2. The bowl lifts off its latches and the face drops. The pilot stands up out of the seat into the hand, which closes
+   round their waist.
+3. It carries them out over the desk, lowers them in front of its left shoulder and lets go.
+4. Played straight backward, the pilot would end up standing in the hand's spot, facing the mech. Instead they turn
+   their back on it (`raijinTurnAway`, 20% to 14%) and walk 2.2 m clear, out the way the hand reached
+   (`raijinWalkAway`, 15% to 2%). That is where `leavingFeet` stands them.
+
+While it climbs out, it kneels back down at RAIJIN's own moment of rising (`boardRiseAt`), not the first mech's.
+
+### The panel
+
+`MechHUDStyle.raijin` (`HUDMechStyle.swift`):
+- a lacquer-black backing;
+- its name, armour number and corner brackets in brass;
+- slot labels and ready bars in the cyan its displays and lamps glow (`INK`).
+
+It has no stripes along the top: from the seat, they ran under the hint line like an underline.
+
+Its own slots (`drawRaijinSlots`) take the same look, with a brass line under each icon. Red still means damage, and
+the void's violet and the core's bright cyan still carry their meaning.
+
 ### The marks
 
 The armour marks are in `Tools/build_mech_raijin_marks.py`. Each hangs on the part it moves with:

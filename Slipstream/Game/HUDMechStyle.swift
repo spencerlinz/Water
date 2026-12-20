@@ -36,6 +36,19 @@ struct MechHUDStyle {
         brackets: float4(0.42, 1, 0.55, 0.7),
         stripes: float4(1, 0.78, 0.1, 0.85),
         hint: float4(0.62, 1, 0.7, 0.55))
+
+    /// RAIJIN: its helmet's cab. A lacquer-black backing; its name, armour and corner brackets in the brass of its
+    /// fittings; and labels and ready bars in the cyan its displays and lamps glow (`INK` in `build_mech_raijin.py`).
+    /// No stripes along the top: from the seat they ran under the hint line like an underline.
+    static let raijin = MechHUDStyle(
+        panel: float4(0.035, 0.03, 0.025, 0.6),
+        name: float4(0.95, 0.78, 0.45, 0.95),
+        label: float4(0.62, 0.88, 1, 0.88),
+        hull: float4(1, 0.74, 0.32, 1),
+        ready: float4(0.3, 0.82, 1, 1),
+        filling: float4(0.3, 0.82, 1, 0.45),
+        brackets: float4(0.86, 0.68, 0.38, 0.8),
+        hint: float4(0.62, 0.88, 1, 0.55))
 }
 
 extension HUD {
@@ -43,6 +56,7 @@ extension HUD {
     func mechStyle(_ m: Mech) -> MechHUDStyle {
         switch m.kind {
         case .standard: return .standard
+        case .raijin: return .raijin
         default: return .plain
         }
     }

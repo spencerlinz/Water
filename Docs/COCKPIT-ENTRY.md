@@ -84,10 +84,37 @@ stepping over the sill. In this version you can't be shot while climbing in.
 ## From the seat
 
 Once you're in, the camera is at the seat's eye point and moves with the hull's sway and the guns' kick. The visor's
-glass isn't drawn for the person inside it, so you see out past the rim and the two mullions, with the dash at the bottom
-of the view. The armour marks that cover the visor (the hood from Mk II and the shutters from Mk III) are mounted on
+glass isn't drawn for the person inside it, so you see out past the rim and the two mullions, with the instrument desk at the
+bottom of the view. The armour marks that cover the visor (the hood from Mk II and the shutters from Mk III) are mounted on
 the visor, so they swing up with it. The cheeks stay on the cab's side walls. Aiming starts from the cockpit too, so
 what's in the middle of your view is what you hit.
+
+## Inside the cab
+
+From the seat, the view is 16 degrees wider (up and down) than on foot (`Presenter.cockpitWiden`), and the visor's two
+mullions sit thin and well out to each side, so the middle pane is wide.
+
+- **The instrument desk rides on the visor.** It hangs from the visor's lower bar on two brackets, just under the
+  glass's lower edge as you see it, and leans back to face your eye. When the visor opens, the desk swings up and out
+  with it, so the way in over the sill is clear. When the visor shuts, the two connectors at the desk's foot dock onto
+  two sockets in the floor, which is where its power and data come from. On the desk, from the top:
+  - a glare shield up to the glass, with a rubber lip;
+  - a row of warning lamps, with the two master caution lamps either side;
+  - three displays in bezels with soft keys: attitude on the left, radar in the middle, map on the right;
+  - two pairs of dials between the displays;
+  - the arming switches under their hazard-striped guards at the left end ("MASTER ARM": GUN, RKT, JET);
+  - a keypad and knobs at the right end.
+- **What stays put** (`cockpit`):
+  - the seat, on two rails: split cushions, bolsters, a back in three pads, and a winged headrest. The lap belt lies
+    unbuckled, and the striped pull-ring under the seat's front edge blows the visor off and fires the seat;
+  - a console either side of the seat. Each has a small display at its front, angled at your eye (engine on the left,
+    weapons on the right), with switches and knobs behind;
+  - the stick on the right: a rubber boot, and a hand-sized grip with a hat switch, a button and a red trigger;
+  - the throttle on the left: two levers in a slotted quadrant;
+  - overhead, behind the hinge: rows of circuit breakers, a dome lamp, and the visor's manual release handle.
+- The displays and lamps carry their own light: a "glow" tag on a face in `Tools/build_mech.py` (`glow_map`) draws
+  their picture into the part's emissive texture. Other mechs' cockpits use the same helpers (`_mfd`, `_lamp`,
+  `_dial_model`, `_toggle`, `_knob`, `_keypad`, `_label`).
 
 ## The other mechs
 

@@ -27,6 +27,10 @@
     "hand": {"model": "mech_hand", "pivot": [0.0, 0.457, -0.06472],
               "points": {"chest": [0.0, -0.27, 0.0], "fingerR0": [0.13, -0.2, 0.08], "fingerR1": [0.13, -0.38, 0.08], "thumb": [-0.13, -0.29, 0.08]}},
     "finger": {"model": "mech_finger", "pivot": [0.08051, 0.032, 0.10136],
-                "points": {}}
+                "points": {}},
+    "cockpit": {"model": "mech_cockpit", "pivot": [0.0, -1.235, 0.42832],
+                 "points": {}},
+    "dash": {"model": "mech_dash", "pivot": [0.0, 0.65401, 0.19609],
+              "points": {}}
   }
 }

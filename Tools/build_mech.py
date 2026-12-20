@@ -93,6 +93,9 @@ MATS = {
     "dark":     (lin(13, 13, 12), 0.92, 0.0),      # recesses, the insides of tubes and nozzles
     "gunmetal": (lin(52, 54, 58), 0.32, 0.9),      # barrels
     "warhead":  (lin(132, 126, 98), 0.5, 0.1),     # rocket noses
+    "screen":   (lin(7, 10, 10), 0.06, 0.0),       # the cab's displays and lamps, lit by their own glow
+    "panel":    (lin(46, 48, 50), 0.74, 0.1),      # the cab's consoles: flat dark grey, white lettering
+    "red":      (lin(138, 30, 24), 0.5, 0.0),      # fire bottle, emergency handles
 }
 MAT_NAMES = list(MATS)
 PAINTED = ("paint", "paint2")
@@ -542,6 +545,11 @@ GLYPHS = {
     "O": "01110 10001 10001 10001 10001 10001 01110", "P": "11110 10001 10001 11110 10000 10000 10000",
     "R": "11110 10001 10001 11110 10100 10010 10001", "S": "01111 10000 10000 01110 00001 00001 11110",
     "T": "11111 00100 00100 00100 00100 00100 00100", "U": "10001 10001 10001 10001 10001 10001 01110",
+    "B": "11110 10001 10001 11110 10001 10001 11110", "C": "01111 10000 10000 10000 10000 10000 01111",
+    "F": "11111 10000 10000 11110 10000 10000 10000", "H": "10001 10001 10001 11111 10001 10001 10001",
+    "K": "10001 10010 10100 11000 10100 10010 10001", "L": "10000 10000 10000 10000 10000 10000 11111",
+    "V": "10001 10001 10001 10001 10001 01010 00100", "W": "10001 10001 10001 10101 10101 11011 10001",
+    "X": "10001 10001 01010 00100 01010 10001 10001", "Y": "10001 10001 01010 00100 00100 00100 00100",
     "-": "00000 00000 00000 11111 00000 00000 00000", " ": "00000 00000 00000 00000 00000 00000 00000",
 }
 
@@ -588,7 +596,7 @@ def paint(mesh, size, dens, maps, ground, seed):
     metal = np.array([MATS[k][2] for k in MAT_NAMES])[mat_id].copy()
     painted = np.isin(mat_id, [MAT_NAMES.index(k) for k in PAINTED])
     is_frame = mat_id == MAT_NAMES.index("frame")
-    is_glass = np.isin(mat_id, [MAT_NAMES.index("glass"), MAT_NAMES.index("lens")])
+    is_glass = np.isin(mat_id, [MAT_NAMES.index("glass"), MAT_NAMES.index("lens"), MAT_NAMES.index("screen")])
     is_chrome = mat_id == MAT_NAMES.index("chrome")
 
     broad = fbm(p, 1.6, 3, seed + 1)
@@ -730,7 +738,7 @@ def paint(mesh, size, dens, maps, ground, seed):
                     cu, cv = at @ uax, at @ vax
                     for (u0, v0, u1, v1) in stencil_rects(spec["text"], cu, cv, spec["h"], spec.get("aspect", 0.75)):
                         (x0, y0), (x1, y1) = to_px(u0, v1), to_px(u1, v0)
-                        dr.rectangle([x0, y0, x1 - 1, y1 - 1], fill=255)
+                        dr.rectangle([x0, y0, max(x0, x1 - 1), max(y0, y1 - 1)], fill=255)
                     used = True
                 spec = ch.tags.get("emblem")
                 if spec and spec.get("colour", "light") == colour_key:
@@ -836,12 +844,160 @@ def dilate(arrays, covered, steps=PAD + 3):
     return arrays
 
 
+# MARK: glow
+#
+# The cab's displays and lamps draw their own light. A chart tagged "glow" carries where its picture sits in space (a
+# centre `c`, unit axes `r` across and `u` up, half sizes `w` and `h`), what it shows (`kind`) and in what colour; the
+# picture is drawn in those coordinates, so it reads the right way up whatever the atlas did to the chart.
+
+GLOW_STRENGTH = 2.2
+PHOSPHOR = np.array([0.22, 1.0, 0.42])
+AMBER = np.array([1.0, 0.58, 0.1])
+CYAN = np.array([0.3, 0.82, 1.0])
+ALARM = np.array([1.0, 0.12, 0.06])
+WHITE = np.array([0.85, 0.9, 0.85])
+
+
+def _line(d, w):
+    return np.clip(1 - np.abs(d) / w, 0, 1)
+
+
+def _screen(kind, s, t, aspect, seed, ink):
+    """One display's picture over (s, t), each 0 to 1 across and up; `aspect` its width over height."""
+    rng = np.random.default_rng(seed)
+    x, y = (s - 0.5) * aspect, t - 0.5
+    lit = np.zeros(len(s))
+    dim = 0.05 + 0.02 * (np.floor(t * 120) % 2)                       # the dark glass, faint scan lines
+    # A frame just inside the edge, and the soft keys' labels along both sides, as short bars.
+    edge = np.minimum(np.minimum(s, 1 - s) * aspect, np.minimum(t, 1 - t))
+    lit = np.maximum(lit, 0.5 * _line(edge - 0.045, 0.006))
+    for side in (0.08, 0.92):
+        for k in range(5):
+            tc = 0.18 + 0.16 * k
+            bar = (np.abs(s - side) * aspect < 0.035 * (0.6 + 0.4 * rng.random())) & (np.abs(t - tc) < 0.018)
+            lit = np.maximum(lit, 0.75 * bar)
+    inner = (s > 0.15) & (s < 0.85) & (t > 0.08) & (t < 0.92)
+    if kind == "radar":
+        cx, cy = 0.0, -0.4
+        dx, dy = x - cx, y - cy
+        r = np.hypot(dx, dy)
+        ang = np.arctan2(dx, dy)
+        fan = (np.abs(ang) < 1.05) & (r < 0.86)
+        for R in (0.28, 0.56, 0.84):
+            lit = np.maximum(lit, 0.55 * _line(r - R, 0.006) * fan)
+        for A in np.radians([-60, -30, 0, 30, 60]):
+            lit = np.maximum(lit, 0.3 * _line(r * np.sin(ang - A), 0.004) * fan)
+        sweep = 0.35
+        behind = np.mod(sweep - ang, 2 * np.pi)
+        lit = np.maximum(lit, 0.45 * np.exp(-behind * 3.5) * fan)
+        for _ in range(6):
+            br, ba = rng.uniform(0.2, 0.8), rng.uniform(-0.9, 0.9)
+            bx, by = cx + br * np.sin(ba), cy + br * np.cos(ba)
+            lit = np.maximum(lit, np.exp(-((x - bx) ** 2 + (y - by) ** 2) / 0.0004))
+    elif kind == "status":
+        # Lines of readouts on the left, as blocks of characters; bar gauges on the right.
+        for j in range(9):
+            tc = 0.84 - 0.083 * j
+            row = np.abs(t - tc) < 0.022
+            cell = np.floor((s - 0.17) * 46)
+            n = rng.integers(6, 15)
+            on = (cell >= 0) & (cell < n) & (np.mod(cell, 6) != 5)
+            jitter = rng.random(64) > 0.12
+            on &= jitter[np.clip(cell, 0, 63).astype(int)]
+            lit = np.maximum(lit, 0.85 * (row & on & ((s - 0.17) * 46 % 1 < 0.78)))
+        for k in range(4):
+            sc = 0.6 + 0.075 * k
+            hgt = rng.uniform(0.3, 0.8)
+            box = (np.abs(s - sc) < 0.022) & (t > 0.12) & (t < 0.12 + 0.72 * hgt)
+            out = (np.abs(s - sc) < 0.026) & (t > 0.1) & (t < 0.86) & ~((np.abs(s - sc) < 0.02) & (t > 0.11) & (t < 0.85))
+            lit = np.maximum(lit, np.maximum(0.9 * box, 0.4 * out))
+    elif kind == "map":
+        v = np.sin(9 * x + 2.2 * np.sin(5 * y + seed)) + np.cos(7 * y - 1.7 * np.sin(4 * x))
+        lit = np.maximum(lit, 0.32 * _line(np.mod(v * 2.5, 1) - 0.5, 0.06) * inner)
+        grid = np.minimum(np.abs(np.mod(x * 8, 1) - 0.5), np.abs(np.mod(y * 8, 1) - 0.5))
+        lit = np.maximum(lit, 0.18 * (grid > 0.47) * inner)
+        pts = [(-0.5, -0.35), (-0.15, -0.1), (0.1, 0.05), (0.4, 0.3)]
+        for (ax, ay), (bx, by) in zip(pts[:-1], pts[1:]):
+            e = np.array([bx - ax, by - ay])
+            L = np.hypot(*e)
+            tt = np.clip(((x - ax) * e[0] + (y - ay) * e[1]) / L ** 2, 0, 1)
+            lit = np.maximum(lit, 0.9 * _line(np.hypot(x - ax - tt * e[0], y - ay - tt * e[1]), 0.008))
+        tri = (y > -0.06) & (y < 0.06) & (np.abs(x) < (0.06 - y) * 0.5)
+        lit = np.maximum(lit, 1.0 * tri)
+    elif kind == "attitude":
+        roll = 0.12
+        h = y * np.cos(roll) - x * np.sin(roll)
+        sky = (h > 0) & inner
+        base = np.where(sky, 0.14, 0.07)[:, None] * np.where(sky[:, None], CYAN, AMBER)
+        lit = np.maximum(lit, 1.0 * _line(h, 0.006) * inner)
+        for k in (-2, -1, 1, 2):
+            rung = _line(h - 0.1 * k, 0.004) * (np.abs(x * np.cos(roll) + y * np.sin(roll)) < 0.12) * inner
+            lit = np.maximum(lit, 0.7 * rung)
+        cross = (_line(y, 0.006) * (np.abs(x) < 0.16) * (np.abs(x) > 0.05)) + _line(np.hypot(x, y) - 0.02, 0.005)
+        out = np.clip(dim + lit, 0, 1)[:, None] * ink[None] + base
+        return np.maximum(out, np.clip(cross, 0, 1)[:, None] * AMBER[None])
+    elif kind == "engine":
+        for k, cx in enumerate((-0.27, 0.27)):
+            dx, dy = x - cx, y + 0.05
+            r, ang = np.hypot(dx, dy), np.arctan2(dx, dy)
+            arc = _line(r - 0.2, 0.008) * (np.abs(ang) < 2.2)
+            ticks = _line(r - 0.17, 0.03) * (np.abs(np.mod(ang * 6 / np.pi, 1) - 0.5) > 0.42) * (np.abs(ang) < 2.2)
+            a0 = -2.2 + 4.4 * (0.55 + 0.2 * k)
+            needle = _line(r * np.sin(ang - a0), 0.007) * (r < 0.19) * (np.cos(ang - a0) > 0)
+            lit = np.maximum.reduce([lit, 0.8 * arc, 0.6 * ticks, 1.0 * needle])
+        bar = (np.abs(y + 0.36) < 0.03) & (np.abs(x) < 0.45) & (x < -0.45 + 0.9 * 0.62)
+        lit = np.maximum(lit, 0.8 * bar)
+    return np.clip(dim + lit, 0, 1.2)[:, None] * ink[None]
+
+
+def _dial(s, t, seed, ink):
+    rng = np.random.default_rng(seed)
+    x, y = s - 0.5, t - 0.5
+    r, ang = np.hypot(x, y), np.arctan2(x, y)
+    face = r < 0.5
+    ticks = (np.abs(np.mod(ang * 12 / np.pi, 1) - 0.5) > 0.4) & (r > 0.36) & (r < 0.45) & (np.abs(ang) < 2.4)
+    a0 = rng.uniform(-1.8, 1.8)
+    needle = _line(r * np.sin(ang - a0), 0.02) * (r < 0.42) * (np.cos(ang - a0) > 0)
+    hub = r < 0.06
+    lit = np.maximum.reduce([0.08 * face, 0.8 * ticks, 1.0 * needle, 0.6 * hub])
+    return lit[:, None] * ink[None]
+
+
+def glow_map(mesh, maps):
+    """The light of every chart tagged "glow", over the atlas; None if none."""
+    cid, pos = maps[0], maps[1]
+    if not any("glow" in ch.tags for ch in mesh.charts):
+        return None
+    out = np.zeros(cid.shape + (3,), np.float64)
+    for k, ch in enumerate(mesh.charts):
+        g = ch.tags.get("glow")
+        if not g:
+            continue
+        sel = cid == k
+        if not sel.any():
+            continue
+        P = pos[sel].astype(np.float64) - np.asarray(g["c"], dtype=np.float64)
+        s = (P @ np.asarray(g["r"])) / g["w"] * 0.5 + 0.5
+        t = (P @ np.asarray(g["u"])) / g["h"] * 0.5 + 0.5
+        ink = np.asarray(g.get("ink", PHOSPHOR), dtype=np.float64)
+        kind = g["kind"]
+        if kind == "lamp":
+            r = np.hypot(s - 0.5, t - 0.5)
+            out[sel] = (g.get("level", 1.0) * (0.75 + 0.25 * np.clip(1 - 2 * r, 0, 1)))[:, None] * ink[None]
+        elif kind == "dial":
+            out[sel] = _dial(s, t, g.get("seed", 0), ink)
+        else:
+            out[sel] = _screen(kind, s, t, g["w"] / g["h"], g.get("seed", 0), ink)
+    return out
+
+
 def write(name, mesh, size, ground, seed):
     folder = os.path.join(ROOT, "Assets", "models", name)
     os.makedirs(folder, exist_ok=True)
     dens = layout(mesh, size)
     maps = raster_uv(mesh, size)
     col, rough, metal, ao, covered = paint(mesh, size, dens, maps, ground, seed)
+    glow = glow_map(mesh, maps)
     col, rough, metal, ao = dilate([col, rough, metal, ao], covered)
     Image.fromarray((np.clip(col, 0, 1) ** (1 / 2.2) * 255 + 0.5).astype(np.uint8)).save(os.path.join(folder, name + "_albedo.jpg"), quality=92)
     orm = np.stack([np.clip(0.25 + 0.75 * ao, 0, 1), rough, metal], -1)
@@ -872,6 +1028,15 @@ def write(name, mesh, size, ground, seed):
         "bufferViews": [{"buffer": 0, "byteOffset": sum(sizes[:k]), "byteLength": sizes[k]} for k in range(4)],
         "buffers": [{"uri": name + ".bin", "byteLength": len(blob)}],
     }
+    if glow is not None:
+        # Displays and lamps: glTF's emissive texture, times KHR_materials_emissive_strength, which the engine adds on
+        # top of the lit colour.
+        Image.fromarray((np.clip(glow, 0, 1) ** (1 / 2.2) * 255 + 0.5).astype(np.uint8)).save(os.path.join(folder, name + "_emissive.png"))
+        g["materials"][0].update({"emissiveTexture": {"index": 2}, "emissiveFactor": [1.0, 1.0, 1.0],
+                                  "extensions": {"KHR_materials_emissive_strength": {"emissiveStrength": GLOW_STRENGTH}}})
+        g["textures"].append({"source": 2})
+        g["images"].append({"uri": name + "_emissive.png"})
+        g["extensionsUsed"] = ["KHR_materials_emissive_strength"]
     json.dump(g, open(os.path.join(folder, name + ".gltf"), "w"), separators=(",", ":"))
     # Where the loader will put the pivot: it moves the model's XZ middle to the origin and its lowest point to y = 0,
     # working in 32-bit floats from the vertices as written.
@@ -903,6 +1068,8 @@ def shift(mesh, d):
                 t["at"] = tuple(np.asarray(t["at"]) - d)
         if "emblem" in ch.tags:
             ch.tags["emblem"] = dict(ch.tags["emblem"], at=tuple(np.asarray(ch.tags["emblem"]["at"]) - d))
+        if "glow" in ch.tags:
+            ch.tags["glow"] = dict(ch.tags["glow"], c=np.asarray(ch.tags["glow"]["c"]) - d)
     return mesh
 
 
@@ -920,6 +1087,9 @@ CANOPY_F0 = 0.12
 RAM_BASE = np.array([0.69, 1.28, -0.3])
 RAM_LUG = (0.69, 0.65, -0.06)
 SEAT_EYE = np.array([0.0, 1.55, -0.36])
+# The visor's two mullions, from the middle (x of their inner and outer edges): thin, and out past the pilot's straight
+# ahead, so the middle pane is wide.
+MULLION = (0.325, 0.345)
 # The hand under the gun arm's front collar (`arm_gun`, `hand`, `finger`) that lifts the pilot in: the pin it hangs
 # from, in the arm's frame; where a pilot's chest is held in it, from that pin; its fingers' hinges.
 GRAB = np.array([0.42, -0.85, -0.92])
@@ -1004,32 +1174,9 @@ def torso():
         box(m, x0 + 0.02, x1 - 0.02, HINGE[1] - 0.01, HINGE[1] + 0.03, HINGE[2] + 0.0, HINGE[2] + 0.12, "frame", bevel=0.008)
     cylinder(m, HINGE + (-0.77, 0, 0), HINGE + (0.77, 0, 0), 0.012, "chrome", 10)
 
-    # Inside: a floor plate, the seat, a console each side with its stick, the dash under the glass with its screens,
-    # and the visor rams' mountings, each fed by a hose from the back wall.
-    box(m, -0.9, 0.9, 1.22, 1.235, -0.72, 0.72, "frame", bevel=0.004)
-    e = SEAT_EYE
-    box(m, -0.15, 0.15, 1.235, 1.27, e[2] - 0.27, e[2] + 0.05, "frame", bevel=0.01)
-    box(m, -0.14, 0.14, 1.27, 1.295, e[2] - 0.25, e[2] + 0.04, "rubber", bevel=0.012)
-    lean = unit((0, 1, 0.14))
-    behind = unit((0, -0.14, 1))
-    obox(m, (0, 1.44, e[2] + 0.07), ((1, 0, 0), lean, behind), (0.145, 0.15, 0.022), "rubber", bevel=0.012)
-    obox(m, (0, 1.44, e[2] + 0.11), ((1, 0, 0), lean, behind), (0.155, 0.16, 0.02), "frame", bevel=0.01)
-    obox(m, (0, 1.62, e[2] + 0.1), ((1, 0, 0), lean, behind), (0.08, 0.05, 0.03), "rubber", bevel=0.015)
-    for sx in (-1, 1):
-        box(m, sx * 0.2, sx * 0.33, 1.235, 1.36, e[2] - 0.24, e[2] + 0.04, "frame", bevel=0.012)
-        base = np.array([sx * 0.265, 1.36, e[2] - 0.13])
-        lathe(m, base, (0, 1, 0), [(0, 0.035), (0.015, 0.035), (0.015, 0.012)], "rubber", 12)
-        cylinder(m, base, base + (0, 0.08, -0.025), 0.011, "chrome", 8)
-        cylinder(m, base + (0, 0.07, -0.022), base + (0, 0.13, -0.04), 0.019, "rubber", 10)
-    dash_top = [(-0.6, 1.33, -0.84), (0.6, 1.33, -0.84), (0.6, 1.36, -0.7), (-0.6, 1.36, -0.7)]
-    taper(m, "z", -0.86, -0.68, (-0.62, 0.62, 1.235, 1.33), (-0.6, 0.6, 1.235, 1.36), "frame", bevel=0.012)
-    toward = unit(SEAT_EYE - np.array([0, 1.36, -0.75]))
-    for x in (-0.34, 0.0, 0.34):
-        c = np.array([x, 1.37, -0.75]) + toward * 0.005
-        side = unit(np.cross((0, 1, 0), toward))
-        upv = unit(np.cross(toward, side))
-        obox(m, c, (side, upv, toward), (0.11, 0.06, 0.008), "frame", bevel=0.004)
-        obox(m, c + toward * 0.008, (side, upv, toward), (0.095, 0.05, 0.003), "lens", bevel=0.001)
+    # Inside (`cockpit`, `dash` have the rest, at a finer texture): the floor plate, and the visor rams' mountings,
+    # each fed by a hose from the back wall.
+    box(m, -0.9, 0.9, 1.22, 1.235, -0.74, 0.72, "frame", bevel=0.004)
     for sx in (-1, 1):
         b = RAM_BASE * (sx, 1, 1)
         box(m, b[0] - 0.05, b[0] + 0.05, 1.235, b[1] - 0.01, b[2] - 0.06, b[2] + 0.06, "frame", bevel=0.01)
@@ -1100,7 +1247,7 @@ def canopy():
     f0, f1 = 0.2, 0.84
     x = CANOPY_X
     # Its frame: a rim round it, two mullions between the panes, its lower bar with the latch tongues behind it.
-    bars = [(-x, -0.66, CANOPY_F0, 1.0), (0.66, x, CANOPY_F0, 1.0), (-0.25, -0.21, f0, f1), (0.21, 0.25, f0, f1),
+    bars = [(-x, -0.66, CANOPY_F0, 1.0), (0.66, x, CANOPY_F0, 1.0), (-MULLION[1], -MULLION[0], f0, f1), (MULLION[0], MULLION[1], f0, f1),
             (-0.66, 0.66, CANOPY_F0, f0)]
     for x0, x1, g0, g1 in bars:
         slab(m, [on_rake(x0, g0), on_rake(x1, g0), on_rake(x1, g1), on_rake(x0, g1)], 0.055, "frame", RAKE_OUT, bevel=0.012,
@@ -1132,9 +1279,266 @@ def canopy_glass():
     """The visor's three panes, by themselves: its pilot looks through them, so for them they are not drawn."""
     m = Mesh()
     f0, f1 = 0.2, 0.84
-    for x0, x1 in [(-0.66, -0.25), (-0.21, 0.21), (0.25, 0.66)]:
+    for x0, x1 in [(-0.66, -MULLION[1]), (-MULLION[0], MULLION[0]), (MULLION[1], 0.66)]:
         slab(m, [on_rake(x0, f0), on_rake(x1, f0), on_rake(x1, f1), on_rake(x0, f1)], 0.02, "glass", RAKE_OUT, bevel=0.006)
     return shift(m, HINGE), {}
+
+
+# MARK: the cab's inside
+#
+# What the pilot sees from the seat (`Docs/COCKPIT-ENTRY.md`). The instrument desk rides on the visor (`dash`): hung
+# from the visor's lower bar on two brackets, it swings up and out with it, so the way in over the sill is clear, and
+# docks onto two connectors in the floor as the visor shuts. The seat, the side consoles with the stick and the
+# throttle, and the overhead panel stay put (`cockpit`).
+
+def _axes_facing(n):
+    """Across, up and out for a face whose outward normal is `n`, read the right way up from in front of it."""
+    n = unit(n)
+    up = np.array([0.0, 1.0, 0.0]) if abs(n[1]) < 0.95 else np.array([0.0, 0.0, 1.0])
+    u = unit(up - n * np.dot(up, n))
+    return np.cross(u, n), u, n
+
+
+def _on(F, x, v, n=0.0):
+    c, R, U, N = F
+    return c + R * x + U * v + N * n
+
+
+def _label(m, F, x, v, text, h):
+    """A white stencilled label on a face, on a plate a hair proud of it."""
+    c, R, U, N = F
+    w = len(text) * 6 * (h / 7) * 0.75 / 2 + h * 0.4
+    at = _on(F, x, v, 0.0018)
+    pts = [at - R * w - U * h * 0.8, at + R * w - U * h * 0.8, at + R * w + U * h * 0.8, at - R * w + U * h * 0.8]
+    polygon(m, pts, "panel", N, tags={"stencil": [{"text": text, "at": tuple(at), "h": h, "aspect": 0.75}], "bolts": False})
+
+
+def _glow_quad(m, F, x, v, hw, hh, n, glow):
+    c, R, U, N = F
+    at = _on(F, x, v, n)
+    pts = [at - R * hw - U * hh, at + R * hw - U * hh, at + R * hw + U * hh, at - R * hw + U * hh]
+    polygon(m, pts, "screen", N, tags={"glow": dict(glow, c=at, r=R, u=U, w=hw, h=hh), "bolts": False})
+
+
+def _mfd(m, F, x, v, hw, hh, kind, ink, seed):
+    """A display in a bezel: soft keys down both sides and along the top, a rocker at each bottom corner."""
+    c, R, U, N = F
+    bw, bt, d = 0.024, 0.018, 0.006
+    ax = (R, U, N)
+    for sv in (-1, 1):
+        obox(m, _on(F, x, v + sv * (hh + bt / 2), d), ax, (hw + bw, bt / 2, d), "panel", bevel=0.003)
+    for sx in (-1, 1):
+        obox(m, _on(F, x + sx * (hw + bw / 2), v, d), ax, (bw / 2, hh, d), "panel", bevel=0.003)
+        for k in range(5):
+            obox(m, _on(F, x + sx * (hw + bw / 2), v - hh * 0.72 + k * hh * 0.36, 2 * d + 0.002), ax, (0.0068, 0.0062, 0.0025),
+                 "rubber", bevel=0.0015)
+        cylinder(m, _on(F, x + sx * (hw + bw * 0.5), v - hh - bt / 2, 2 * d), _on(F, x + sx * (hw + bw * 0.5), v - hh - bt / 2, 2 * d + 0.008),
+                 0.006, "rubber", 10)
+    for k in range(4):
+        obox(m, _on(F, x - hw * 0.66 + k * hw * 0.44, v + hh + bt / 2, 2 * d + 0.002), ax, (0.0075, 0.005, 0.0025), "rubber", bevel=0.0015)
+    obox(m, _on(F, x, v, 0.002), ax, (hw + 0.002, hh + 0.002, 0.002), "dark", bevel=0.0005)
+    _glow_quad(m, F, x, v, hw, hh, 0.0045, {"kind": kind, "ink": ink, "seed": seed})
+
+
+def _dial_model(m, F, x, v, r, ink, seed):
+    c, R, U, N = F
+    at = _on(F, x, v)
+    lathe(m, at, N, [(0, r + 0.006), (0.008, r + 0.006), (0.008, r + 0.001)], "frame", 20, ref=U)
+    ring = [at + N * 0.004 + R * (r * math.cos(a)) + U * (r * math.sin(a)) for a in np.linspace(0, 2 * np.pi, 20, endpoint=False)]
+    polygon(m, ring, "screen", N, tags={"glow": {"kind": "dial", "c": at + N * 0.004, "r": R, "u": U, "w": r, "h": r, "ink": ink, "seed": seed},
+                                        "bolts": False})
+
+
+def _lamp(m, F, x, v, hw, hh, ink, level=1.0):
+    obox(m, _on(F, x, v, 0.004), F[1:], (hw + 0.003, hh + 0.003, 0.004), "panel", bevel=0.0015)
+    _glow_quad(m, F, x, v, hw, hh, 0.0085, {"kind": "lamp", "ink": ink, "level": level})
+
+
+def _toggle(m, F, x, v, up=1, guard=False):
+    c, R, U, N = F
+    at = _on(F, x, v)
+    lathe(m, at, N, [(0, 0.0075), (0.004, 0.0075), (0.004, 0.0045), (0.007, 0.0045)], "chrome", 6, ref=U)
+    cylinder(m, at + N * 0.006, at + N * 0.028 + U * (0.009 * up), 0.0022, "chrome", 8)
+    if guard:
+        for sx in (-1, 1):
+            obox(m, _on(F, x + sx * 0.012, v, 0.012), F[1:], (0.0015, 0.012, 0.012), "frame", bevel=0.001, tags={"hazard": True})
+
+
+def _knob(m, F, x, v, r=0.013):
+    at = _on(F, x, v)
+    lathe(m, at, F[3], [(0, r + 0.003), (0.004, r + 0.003), (0.004, r), (0.017, r * 0.85)], "rubber", 14, ref=F[2])
+    obox(m, _on(F, x, v + r * 0.5, 0.0175), F[1:], (0.0015, r * 0.45, 0.0006), "chrome", bevel=0.0003)
+
+
+def _keypad(m, F, x, v, cols=3, rows=4, pitch=0.021):
+    for i in range(cols):
+        for j in range(rows):
+            obox(m, _on(F, x + (i - (cols - 1) / 2) * pitch, v + ((rows - 1) / 2 - j) * pitch, 0.004), F[1:], (0.0085, 0.0075, 0.004),
+                 "rubber", bevel=0.002)
+
+
+def _strut(m, a, b, half_w, half_t, mat, side=(1.0, 0.0, 0.0)):
+    a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+    along = unit(b - a)
+    s = unit(np.asarray(side) - along * np.dot(side, along))
+    obox(m, (a + b) / 2, (along, s, np.cross(along, s)), (np.linalg.norm(b - a) / 2, half_w, half_t), mat, bevel=0.004)
+
+
+# The desk's face, in the torso's frame with the visor shut: its top edge just under the glass's lower edge as the
+# pilot sees it, its foot by the floor; it leans back to face the pilot's eye.
+DESK_TOP = np.array([0.0, 1.378, -0.748])
+DESK_FOOT = np.array([0.0, 1.262, -0.66])
+DESK_HALF_W = 0.56
+
+
+def dash():
+    """The instrument desk, on the visor: built where it sits shut, then moved to turn about the visor's hinge."""
+    m = Mesh()
+    U = unit(DESK_TOP - DESK_FOOT)
+    R = np.array([1.0, 0.0, 0.0])
+    N = np.cross(R, U)
+    D = (DESK_TOP + DESK_FOOT) / 2
+    hh = np.linalg.norm(DESK_TOP - DESK_FOOT) / 2
+    F = (D, R, U, N)
+    # The desk's body and the housing behind it, hung on two brackets from the visor's lower bar.
+    obox(m, D - N * 0.022, (R, U, N), (DESK_HALF_W, hh, 0.022), "panel", bevel=0.008)
+    obox(m, D - N * 0.06 + U * 0.01, (R, U, N), (DESK_HALF_W - 0.03, hh * 0.85, 0.02), "frame", bevel=0.008)
+    for sx in (-1, 1):
+        a = D + R * (sx * 0.46) - N * 0.075 + U * 0.02
+        b = on_rake(sx * 0.46, 0.15, -0.055)
+        _strut(m, a, b, 0.03, 0.012, "frame", side=U)
+        cylinder(m, b + R * (-0.04 * sx), b + R * (0.04 * sx), 0.014, "chrome", 10)
+        # The docking connector at each end of its foot, which meets the floor's as the visor shuts.
+        foot = D + R * (sx * 0.5) - U * (hh + 0.01) - N * 0.02
+        obox(m, foot, (R, U, N), (0.03, 0.012, 0.02), "frame", bevel=0.004)
+        for px in (-0.012, 0.0, 0.012):
+            cylinder(m, foot + R * px - U * 0.01, foot + R * px - U * 0.024, 0.0035, "chrome", 6)
+    # The glare shield over it, up to the visor's lower bar, with a rubber lip along its edge.
+    back_y, front = DESK_TOP + U * 0.008 + N * 0.006, on_rake(0, 0.2, -0.05)
+    hood = [np.array([-0.58, back_y[1], back_y[2]]), np.array([0.58, back_y[1], back_y[2]]),
+            np.array([0.58, front[1], front[2]]), np.array([-0.58, front[1], front[2]])]
+    slab(m, hood, 0.012, "panel", (0, 1, 0), bevel=0.004, tags={"bolts": False})
+    cylinder(m, (-0.58, back_y[1] + 0.006, back_y[2]), (0.58, back_y[1] + 0.006, back_y[2]), 0.007, "rubber", 10)
+    # Along the top of the face: the warning lamps, and the two master caution lamps either side.
+    inks = [PHOSPHOR, PHOSPHOR, AMBER, PHOSPHOR, CYAN, PHOSPHOR, AMBER, PHOSPHOR, PHOSPHOR, ALARM]
+    levels = [1, 1, 1, 0.15, 1, 1, 0.12, 1, 0.15, 0.1]
+    for k, (ink, lv) in enumerate(zip(inks, levels)):
+        _lamp(m, F, -0.2 + 0.0444 * k, hh - 0.013, 0.017, 0.0065, ink, lv)
+    _lamp(m, F, -0.3, hh - 0.013, 0.03, 0.008, AMBER, 0.2)
+    _lamp(m, F, 0.3, hh - 0.013, 0.03, 0.008, ALARM, 0.15)
+    # Three displays, two pairs of dials between them.
+    _mfd(m, F, 0.0, -0.014, 0.085, 0.038, "radar", PHOSPHOR, 3)
+    _mfd(m, F, -0.27, -0.016, 0.072, 0.036, "attitude", PHOSPHOR, 4)
+    _mfd(m, F, 0.27, -0.016, 0.072, 0.036, "map", PHOSPHOR, 5)
+    for sx in (-1, 1):
+        _dial_model(m, F, sx * 0.139, 0.016, 0.019, WHITE, 10 + sx)
+        _dial_model(m, F, sx * 0.139, -0.035, 0.019, AMBER, 13 + sx)
+    # The outer ends: arming switches under their guards on the left, a keypad and a knob on the right.
+    _label(m, F, -0.47, hh - 0.014, "MASTER ARM", 0.011)
+    for i, x in enumerate((-0.51, -0.47, -0.43)):
+        _toggle(m, F, x, 0.02, 1, guard=True)
+        _label(m, F, x, -0.004, ["GUN", "RKT", "JET"][i], 0.01)
+    for i, x in enumerate((-0.51, -0.47, -0.43)):
+        _toggle(m, F, x, -0.035, -1 if i == 1 else 1)
+    _knob(m, F, -0.38, -0.04, 0.011)
+    _label(m, F, 0.47, hh - 0.014, "DATA", 0.011)
+    _keypad(m, F, 0.455, -0.012)
+    _knob(m, F, 0.525, 0.03, 0.012)
+    _knob(m, F, 0.525, -0.035, 0.012)
+    _label(m, F, 0.0, -hh + 0.007, "27 VISOR SEALED", 0.01)
+    return shift(m, HINGE), {}
+
+
+def cockpit():
+    """What stays in the cab: the floor, the seat, the side consoles with the stick and the throttle, the overhead."""
+    m = Mesh()
+    e = SEAT_EYE
+    for z in np.linspace(-0.72, -0.64, 4):
+        box(m, -0.26, 0.26, 1.235, 1.241, z - 0.008, z + 0.008, "rubber", bevel=0.002)
+    for sx in (-1, 1):
+        box(m, sx * 0.5 - 0.04, sx * 0.5 + 0.04, 1.235, 1.252, -0.72, -0.62, "frame", bevel=0.004)
+    # The seat: its frame on two rails, split cushions, bolsters, a raked back in three pads, and the headrest.
+    box(m, -0.15, 0.15, 1.235, 1.27, e[2] - 0.27, e[2] + 0.05, "frame", bevel=0.01)
+    for sx in (-1, 1):
+        cylinder(m, (sx * 0.11, 1.245, e[2] - 0.3), (sx * 0.11, 1.245, e[2] + 0.1), 0.009, "chrome", 8)
+        box(m, sx * 0.128, sx * 0.158, 1.27, 1.33, e[2] - 0.25, e[2] + 0.03, "rubber", bevel=0.012)
+    box(m, -0.125, 0.125, 1.27, 1.298, e[2] - 0.25, e[2] - 0.115, "rubber", bevel=0.012)
+    box(m, -0.125, 0.125, 1.27, 1.296, e[2] - 0.105, e[2] + 0.035, "rubber", bevel=0.012)
+    lean = unit((0, 1, 0.14))
+    behind = unit((0, -0.14, 1))
+    obox(m, (0, 1.45, e[2] + 0.12), ((1, 0, 0), lean, behind), (0.16, 0.17, 0.02), "frame", bevel=0.01)
+    for k, y in enumerate((1.34, 1.44, 1.54)):
+        obox(m, (0, y, e[2] + 0.08 + (y - 1.34) * 0.14), ((1, 0, 0), lean, behind), (0.14, 0.045, 0.022), "rubber", bevel=0.014)
+    for sx in (-1, 1):
+        obox(m, (sx * 0.15, 1.44, e[2] + 0.09), ((1, 0, 0), lean, behind), (0.02, 0.15, 0.035), "rubber", bevel=0.012)
+    obox(m, (0, 1.64, e[2] + 0.1), ((1, 0, 0), lean, behind), (0.085, 0.05, 0.03), "rubber", bevel=0.015)
+    for sx in (-1, 1):
+        obox(m, (sx * 0.075, 1.64, e[2] + 0.07), ((1, 0, 0), lean, behind), (0.012, 0.05, 0.03), "rubber", bevel=0.008)
+    # Its harness, unbuckled: the lap belt's halves lying on the cushion, the buckle on the right.
+    for sx in (-1, 1):
+        _strut(m, (sx * 0.13, 1.302, e[2] - 0.05), (sx * 0.05, 1.302, e[2] - 0.2), 0.016, 0.002, "rubber", side=(0, 0, 1))
+    obox(m, (0.045, 1.305, e[2] - 0.21), ((1, 0, 0), (0, 0, 1), (0, 1, 0)), (0.02, 0.014, 0.004), "chrome", bevel=0.002)
+    # The pull-ring under the seat's front edge that blows the visor off and fires the seat.
+    obox(m, (0, 1.258, e[2] - 0.278), ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0.05, 0.01, 0.008), "frame", bevel=0.003, tags={"hazard": True})
+
+    # The side consoles, each with a sloped display at its front facing the pilot.
+    for sx in (-1, 1):
+        box(m, sx * 0.17, sx * 0.32, 1.235, 1.37, -0.69, -0.3, "panel", bevel=0.012)
+        top = (np.array([sx * 0.245, 1.37, -0.5]), np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, -1.0]), np.array([0.0, 1.0, 0.0]))
+        pod_at = np.array([sx * 0.245, 1.405, -0.655])
+        R, U, N = _axes_facing(e - pod_at)
+        obox(m, pod_at - N * 0.02, (R, U, N), (0.07, 0.05, 0.02), "panel", bevel=0.006)
+        box(m, sx * 0.2, sx * 0.29, 1.36, 1.39, -0.69, -0.62, "frame", bevel=0.006)
+        P = (pod_at, R, U, N)
+        _glow_quad(m, P, 0.0, 0.006, 0.052, 0.032, 0.002, {"kind": "status" if sx > 0 else "engine", "ink": AMBER if sx > 0 else PHOSPHOR,
+                                                           "seed": 20 + sx})
+        for k in range(4):
+            obox(m, _on(P, -0.04 + k * 0.027, -0.04, 0.004), (R, U, N), (0.0085, 0.0055, 0.003), "rubber", bevel=0.0015)
+        # Behind the controls: a row of switches, a knob or two and a label.
+        for k in range(4):
+            _toggle(m, top, -0.045 + k * 0.03, -0.14, 1 if k % 2 else -1)
+        _knob(m, top, -0.03, -0.075)
+        _knob(m, top, 0.035, -0.075)
+        _label(m, top, 0.0, -0.17, "WEAPONS" if sx > 0 else "THROTTLE", 0.012)
+    # The stick, on the right (a man's hand on it: the grip about 12 cm): its rubber boot, the shaft, and a grip with a
+    # hat switch, a button and the trigger.
+    base = np.array([0.245, 1.37, -0.55])
+    lathe(m, base, (0, 1, 0), [(0, 0.026), (0.008, 0.025), (0.014, 0.019), (0.019, 0.012), (0.022, 0.008)], "rubber", 14)
+    tip = base + np.array([0.0, 0.04, -0.006])
+    cylinder(m, base + (0, 0.015, 0), tip, 0.005, "chrome", 10)
+    gax = unit(np.array([0.0, 1.0, -0.15]))
+    fwd = np.cross((1, 0, 0), gax)
+    grip = tip + gax * 0.022
+    obox(m, grip, ((1, 0, 0), gax, fwd), (0.0095, 0.022, 0.011), "rubber", bevel=0.007)
+    hat = grip + gax * 0.022 + fwd * -0.003
+    lathe(m, hat, gax, [(0, 0.004), (0.004, 0.004), (0.006, 0.0025)], "frame", 8)
+    obox(m, grip - fwd * 0.012 + gax * 0.006, ((1, 0, 0), gax, fwd), (0.0045, 0.007, 0.003), "frame", bevel=0.0015)
+    cylinder(m, grip + gax * 0.012 + np.array([-0.0095, 0, 0]), grip + gax * 0.012 + np.array([-0.0125, 0, 0]), 0.0028, "red", 8)
+    # The throttle, on the left: a slotted quadrant and two levers with T-handles.
+    for dx in (-0.022, 0.022):
+        box(m, -0.245 + dx - 0.007, -0.245 + dx + 0.007, 1.37, 1.382, -0.61, -0.47, "frame", bevel=0.003)
+    for k, (x, z) in enumerate(((-0.252, -0.55), (-0.238, -0.535))):
+        a = np.array([x, 1.372, z])
+        b = a + np.array([0.0, 0.042, -0.016])
+        cylinder(m, a, b, 0.0035, "chrome", 8)
+        cylinder(m, b + np.array([-0.012, 0, 0]), b + np.array([0.012, 0, 0]), 0.0055, "rubber", 10)
+    # Overhead, under the roof behind the hinge: circuit breakers in rows, a dome lamp, and the visor's manual release.
+    box(m, -0.26, 0.26, 1.82, 1.86, -0.47, -0.12, "panel", bevel=0.008)
+    over = (np.array([0.0, 1.82, -0.3]), np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0]), np.array([0.0, -1.0, 0.0]))
+    for j in range(3):
+        for i in range(8):
+            at = _on(over, -0.19 + i * 0.054, -0.12 + j * 0.05)
+            cylinder(m, at, at + over[3] * 0.012, 0.0065, "dark", 8)
+            cylinder(m, at + over[3] * 0.012, at + over[3] * 0.016, 0.0085, "rubber", 8)
+    lathe(m, _on(over, 0.0, 0.13), over[3], [(0, 0.032), (0.006, 0.032), (0.006, 0.026)], "frame", 18, ref=over[2])
+    ring = [_on(over, 0.026 * math.cos(a), 0.13 + 0.026 * math.sin(a), 0.004) for a in np.linspace(0, 2 * np.pi, 18, endpoint=False)]
+    polygon(m, ring, "screen", over[3], tags={"glow": {"kind": "lamp", "c": _on(over, 0, 0.13, 0.004), "r": over[1], "u": over[2], "w": 0.026,
+                                                        "h": 0.026, "ink": WHITE, "level": 0.5}, "bolts": False})
+    handle = np.array([0.0, 1.78, -0.49])
+    for sx in (-1, 1):
+        cylinder(m, handle + (sx * 0.04, 0.04, 0), handle + (sx * 0.04, 0, 0), 0.005, "chrome", 8)
+    obox(m, handle, ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0.055, 0.01, 0.012), "frame", bevel=0.004, tags={"hazard": True})
+    return m, {}
 
 
 def ram_body():
@@ -1382,6 +1786,8 @@ PARTS = [
     ("ram_rod", ram_rod, 256, 4.6, 22),
     ("hand", hand, 512, 4.0, 23),
     ("finger", finger, 256, 4.0, 24),
+    ("cockpit", cockpit, 2048, 3.15, 25),
+    ("dash", dash, 2048, 4.95, 26),
 ]
 
 

@@ -2044,6 +2044,11 @@ extension Game {
             if let m = mechs.first(where: { $0.id & 255 == Int(id) }) { presentCommandeer(m, by: soldier(by), won: won, back: back) }
             // Thrown off: a wait before trying again, as on the host.
             if !won, Int(by) == you, let p = player, p.boarding != nil { p.boardCool = Mech.contestThrown }
+            // Thrown out of their own: a wait before climbing into one again, as on the host.
+            if won, Int(by) != you, let p = player, let m = mechs.first(where: { $0.id & 255 == Int(id) }),
+               m.pilot == p.id || p.mechID == m.id {
+                p.boardCool = Swift.max(p.boardCool, Mech.kickedOutWait)
+            }
         case let .grenadeStuck(id, mech, shape, along, out):
             clientStuck(id: id, mech: Int(mech), shape: Int(shape), along: along, out: out)
         case let .meleeSparks(pos, dir, size):

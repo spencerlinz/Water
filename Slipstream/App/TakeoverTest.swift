@@ -618,6 +618,10 @@ enum TakeoverTest {
             if r.won && wins && kind == .sylvara || r.won && kind == .anvil {
                 check("won, it is theirs: the pilot out of it, and on its new side", r.m.owner == me.id && r.m.squad == me.squad && me.mechID == r.m.id && foe.mechID == nil && foe.alive && me.motion.hook == .none, "")
             }
+            if r.won && kind == .anvil {
+                check("and its pilot, thrown out, waits 5 s before they can climb into a mech or fight for it back",
+                      foe.boardCool > Mech.kickedOutWait - 0.5 && game.mechToBoard(foe) == nil && game.hatchInReach(foe) == nil, "\(f(foe.boardCool)) s")
+            }
             if !r.won && kind == .anvil {
                 check("lost, they are flung off, and the grapple has to wait", me.mechID == nil && me.motion.hook == .none && me.motion.grappleCool > 4 && r.m.pilot == foe.id && length(me.vel) > 5, "")
             }

@@ -214,6 +214,8 @@ final class Mech {
     static let embarkTime: Float = 4.2
     /// Climbing out takes this much of the time climbing in does.
     static let leaveTimeScale: Float = 0.8
+    /// The longest any mech takes to climb out of (for waiting on one in tests).
+    static var longestLeave: Float { (Kind.allCases.map { $0.spec.embarkTime }.max() ?? embarkTime) * leaveTimeScale }
 
     // The body, standing straight (`mech_parts.json` has the drawn parts' own numbers).
     static let hipHeight: Float = 2.72 * size
@@ -226,8 +228,9 @@ final class Mech {
     /// From the right shoulder to the cannon's muzzle, and from the left to the rocket pod's.
     static let gunMuzzle = float3(0.42, -0.55, -1.9) * size
     static let rocketMuzzle = float3(-0.57, -0.62, -0.9) * size
-    /// From the waist: where the pilot sits and looks out, in the seat in its cab (`Tools/build_mech.py`'s `SEAT_EYE`).
-    static let cockpit = float3(0, 1.55, -0.36) * size
+    /// From the waist: where the pilot looks out, in its cab: sitting forward, up to the glass, from the seat at
+    /// `Tools/build_mech.py`'s `SEAT_EYE` (0, 1.55, -0.36), so the dash sits low and the frame out to the sides.
+    static let cockpit = float3(0, 1.6, -0.5) * size
     /// The weak spot in its front, where a shot gets at the cockpit: its visor, before the seat.
     static let visorWeakSpot = float3(0, 1.45, -0.55) * size
 
@@ -1036,7 +1039,7 @@ extension Game {
     /// The mech a soldier could climb into from where they are: their own or their squad's, landed and empty (not
     /// wrecked, not in a hop).
     func mechToBoard(_ s: Soldier) -> Mech? {
-        guard s.alive, !s.kit.downed, s.mechID == nil else { return nil }
+        guard s.alive, !s.kit.downed, s.mechID == nil, s.boardCool <= 0 else { return nil }
         return mechs.first { m in
             m.landed && m.pilot == nil && m.away == nil && !m.wrecked && !m.hopping && m.contestBy == nil && (m.owner == s.id || m.squad == s.squad)
                 && length(float2(m.pos.x - s.pos.x, m.pos.z - s.pos.z)) < m.spec.reach && abs(m.pos.y - s.pos.y) < 3

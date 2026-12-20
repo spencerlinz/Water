@@ -167,9 +167,9 @@ extension Mech.Spec {
     static let anvil = Mech.Spec(
         kind: .anvil, name: "ANVIL", price: 12000, maxHealth: 16000, baseHealth: 8000,
         radius: 1.4 * Mech.size, height: 5.0 * Mech.size, walkSpeed: 9, runSpeed: 15, dashSpeed: 34, dashTime: 0.45, dashCharges: 2,
-        dashRecharge: 5, accel: 20, reach: 1.4 * Mech.size + 3, embarkTime: 1.1,
+        dashRecharge: 5, accel: 20, reach: 1.4 * Mech.size + 3, embarkTime: Mech.embarkTime,
         hipHeight: 2.12 * Mech.size, hipHalf: 0.88 * Mech.size, thigh: 1.0 * Mech.size, shin: 0.95 * Mech.size, ankle: 0.32 * Mech.size,
-        waist: 0.5 * Mech.size, shoulder: float3(1.12, 1.0, 0) * Mech.size, cockpit: float3(0, 1.3, -0.3) * Mech.size,
+        waist: 0.5 * Mech.size, shoulder: float3(1.12, 1.0, 0) * Mech.size, cockpit: float3(0, 1.44, -0.3) * Mech.size,
         thighR: 0.4 * Mech.size, shinR: 0.36 * Mech.size, footR: 0.55 * Mech.size,
         strideBase: 0.5, strideGain: 0.03, bob: 0.12, lean: 0.04, liftBase: 0.2, liftGain: 0.015, footOut: 0.08,
         sway: 0.09, roll: 0.05, twist: 0.06, toeOut: 0.14, toeDip: 0.35, stompRadius: 2.1,

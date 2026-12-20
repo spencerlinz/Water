@@ -14,7 +14,7 @@ extension Mech {
     /// Whether it climbs in by a hand, a claw or its own way (each mech's `MechBoarding<Name>.swift`), rather than the
     /// quick climb.
     var boardsByHand: Bool { Mech.boardsByHandKinds.contains(kind) }
-    static let boardsByHandKinds: Set<Kind> = [.standard, .sylvara, .phasm, .raijin, .cleric]
+    static let boardsByHandKinds: Set<Kind> = [.standard, .anvil, .sylvara, .cleric, .phasm, .seeker, .raijin]
 
     // Each mech's moments (combined here, one switch each, on `claude/first-person-all`).
     /// From this it stands up, and its hull comes round to where its pilot looks (`MechStates.kneelOn`, `mechTakeAim`).
@@ -195,6 +195,7 @@ extension Game {
         if m.kind == .raijin { return raijinBoardingState(m, p0, from: from) }
         if m.isCleric { return gabrielBoardingState(m, p0, from: from) }
         if m.isSeeker { return seekerBoardingState(m, p0, from: from) }
+        if m.isAnvil { return anvilBoardingState(m, p0, from: from) }
         let u = m.embarkT
         let k = Mech.size
         let up = float3(0, 1, 0)

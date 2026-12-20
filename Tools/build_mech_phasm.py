@@ -546,6 +546,9 @@ COLLAR_Y = 0.735                                 # the underside of the neck's c
 DESK_TOP = np.array([0.0, 0.522, -0.119])        # its forward edge, just under the sill, against the hatch's lining
 DESK_UP = unit(np.array([0.0, 0.35, -0.94]))      # "up" on its displays: forward, as the pilot looks down at it
 DESK_HALF = (0.072, 0.024)                       # half its width and depth
+# PHASM's screens: the cold blue of its cloak's lamp, not the first mech's green (its panel in the game is in the same
+# ink: `MechHUDStyle.phasm`). Amber for what wants watching, red for alarm, as ever.
+INK = bm.CYAN
 
 
 def _bezel_display(m, F, x, v, hw, hh, kind, ink, seed, keys=3):
@@ -605,16 +608,16 @@ def hatch_dash():
     lip = DESK_TOP + N * 0.004
     bm.cylinder(m, lip - R * hw, lip + R * hw, 0.0035, "rubber", 8)
     # Along the forward edge, a row of warning lamps; the master caution at either end.
-    inks = [bm.PHOSPHOR, bm.PHOSPHOR, bm.AMBER, bm.PHOSPHOR, bm.CYAN, bm.PHOSPHOR, bm.PHOSPHOR, bm.ALARM]
+    inks = [INK, INK, bm.AMBER, INK, bm.PHOSPHOR, INK, INK, bm.ALARM]
     levels = [1, 1, 0.15, 1, 1, 0.15, 1, 0.1]
     for k, (ink, lv) in enumerate(zip(inks, levels)):
         bm._glow_quad(m, F, -0.035 + 0.01 * k, hh - 0.0055, 0.0038, 0.0022, 0.0012, {"kind": "lamp", "ink": ink, "level": lv})
     for sx, ink in ((-1, bm.AMBER), (1, bm.ALARM)):
         bm._glow_quad(m, F, sx * 0.057, hh - 0.0055, 0.008, 0.0028, 0.0012, {"kind": "lamp", "ink": ink, "level": 0.2})
     # Three displays: attitude, radar in the middle, map.
-    _bezel_display(m, F, 0.0, -0.004, 0.026, 0.0125, "radar", bm.PHOSPHOR, 31)
-    _bezel_display(m, F, -0.053, -0.004, 0.0135, 0.0105, "attitude", bm.PHOSPHOR, 32, keys=2)
-    _bezel_display(m, F, 0.053, -0.004, 0.0135, 0.0105, "map", bm.PHOSPHOR, 33, keys=2)
+    _bezel_display(m, F, 0.0, -0.004, 0.026, 0.0125, "radar", INK, 31)
+    _bezel_display(m, F, -0.053, -0.004, 0.0135, 0.0105, "attitude", INK, 32, keys=2)
+    _bezel_display(m, F, 0.053, -0.004, 0.0135, 0.0105, "map", INK, 33, keys=2)
     bm._label(m, F, 0.0, -hh + 0.0035, "HATCH SEALED", 0.0034)
     return bm.shift(m, HINGE), {}
 
@@ -650,7 +653,7 @@ def cab():
         P = (pod, R_, U_, N_)
         bm.obox(m, pod - N_ * 0.008, (R_, U_, N_), (0.021, 0.016, 0.008), "panel", bevel=0.003)
         bm.cylinder(m, pod - N_ * 0.012 - U_ * 0.01, np.array([s * 0.11, 0.492, 0.0]), 0.004, "frame", 8)
-        _bezel_display(m, P, 0.0, 0.002, 0.0145, 0.0095, "status" if s > 0 else "engine", bm.AMBER if s > 0 else bm.PHOSPHOR,
+        _bezel_display(m, P, 0.0, 0.002, 0.0145, 0.0095, "status" if s > 0 else "engine", bm.AMBER if s > 0 else INK,
                        34 + s, keys=3)
         # Between the pod and the grip: two switches, a knob, a label.
         for k in range(2):

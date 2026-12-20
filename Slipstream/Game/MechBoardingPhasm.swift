@@ -8,6 +8,9 @@ import simd
 /// the chest. The hatch drops open as it straightens and lifts them up before the opening; it backs them down into the
 /// cab, lets go and folds its arm away; the hatch comes up and latches, and it stands. All of it is `embarkT` (0 to 1
 /// over its `embarkTime`), so every machine sees the same moment of it, as the first mech's (`MechBoarding.swift`).
+/// Climbing out is the same played backward (`embarkT` back down, `Mech.leaving`): the claw takes them out of the cab
+/// and sets them down in front of it, and they walk on out, their back to it and away from under its gun, as it lets go
+/// and straightens; its gun comes up only once they are clear.
 ///
 /// Its parts' numbers are the drawn parts' (`HINGE`, `HATCH_OPEN`, `CAB_EYE`, `RAM_BASE`, `HORN`, `TALONS`), in the
 /// parts' units (times `Mech.size` in the world).
@@ -28,6 +31,11 @@ extension Mech {
     /// they kneel inside.
     static let phasmHeldChest = float3(0, 0.9, -0.34)
     static let phasmCabChest = float3(0, 0.57, -0.02)
+    /// Climbing out, set down where they were taken, they walk this far on out (metres) as it lets go: ahead, and over
+    /// to its left, from under its gun (held out on its right); and the gun stays down until they are clear.
+    static let phasmStepOff: Float = 2.2
+    static let phasmStepOffLeft: Float = 0.8
+    static let phasmLeaveGunUp: (Float, Float) = (0.0, 0.05)
 
     // Bowing over to reach the ground: the hull further over, the hips a little, and down by this much of its legs.
     static let phasmBowHull: Float = 0.42
@@ -149,7 +157,8 @@ extension Game {
 
         // The gun held down out to its right, muzzle low and back, and the other lower hand hanging: out of the way of
         // the claw and the pilot in front of it.
-        let down = ease(phase(u, Mech.phasmBoardGunDown)) * (1 - ease(phase(u, Mech.phasmBoardGunUp)))
+        // (Climbing out, the gun stays down until its pilot has walked clear: they stop under it.)
+        let down = ease(phase(u, m.leaving ? Mech.phasmLeaveGunUp : Mech.phasmBoardGunDown)) * (1 - ease(phase(u, Mech.phasmBoardGunUp)))
         if down > 1e-4 {
             let sR = p.torso.transformPoint(Mech.phasmShoulders[3] * k), sL = p.torso.transformPoint(Mech.phasmShoulders[2] * k)
             let lowWrist = sR + (side * 0.3 - up * 0.5 + fwd * 0.05) * k
@@ -227,10 +236,19 @@ extension Game {
         p.armR = ph.upper[3]
 
         // The pilot: walking up facing it, turning their back to it, held, set down inside. Their eyes over their chest.
+        // Climbing out, they keep their back to it, set down, and walk on out the way they face.
         let toward = atan2(fwd.x, fwd.z), away = atan2(-fwd.x, -fwd.z)
-        b.bodyYaw = toward + wrapAngle(away - toward) * ease(phase(u, Mech.phasmBoardFace))
+        let outward = normalize(fwd - side * Mech.phasmStepOffLeft)
+        b.bodyYaw = m.leaving ? atan2(-outward.x, -outward.z) : toward + wrapAngle(away - toward) * ease(phase(u, Mech.phasmBoardFace))
         if u < Mech.phasmBoardGrip.0 {
-            let start = from ?? (spot + up * standEye)
+            var start = from ?? (spot + up * standEye)
+            if m.leaving {
+                // (Not into a wall or off a ledge: then they stay where it set them down.)
+                var off = spot + outward * Mech.phasmStepOff
+                off.y = groundY(off)
+                let blocked = world.overlaps(AABB(min: float3(off.x - 0.3, off.y + 0.1, off.z - 0.3), max: float3(off.x + 0.3, off.y + 1.75, off.z + 0.3)))
+                start = (abs(off.y - spot.y) > 0.6 || blocked ? spot : off) + up * standEye
+            }
             let t = ease(phase(u, Mech.phasmBoardWalk))
             var eye = start + (spot + up * standEye - start) * t
             eye.y += 0.04 * sin(t * .pi * 6)

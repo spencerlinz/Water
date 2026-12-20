@@ -172,9 +172,17 @@ extension BotBrain {
                 cmd.strafe = 0
                 setMode(.wait)
             } else {
-                cmd.crouch = dist < 7
                 let dir = dist > 0.1 ? to / dist : float2(0, -1)
-                aimYaw = atan2(-dir.x, -dir.y)
+                // First to just in front of where it made for (it knows there is room to go up there), then low and
+                // square on into the wall: it goes up a wall it walks into, not one it slides along at a slant.
+                var n2 = float2(mind.wallNormal.x, mind.wallNormal.z)
+                n2 = length(n2) > 0.1 ? normalize(n2) : -dir
+                let fromFace = -dot(to, n2), aside = abs(to.x * n2.y - to.y * n2.x)
+                let lined = aside < 2.5 && fromFace < 10
+                let front = to + n2 * 6
+                let toFront = length(front) > 0.1 ? normalize(front) : dir
+                cmd.crouch = lined && fromFace < 7
+                aimYaw = lined ? atan2(n2.x, n2.y) : atan2(-toFront.x, -toFront.y)
                 cmd.yaw = aimYaw
                 cmd.pitch = 0
                 cmd.forward = 1
@@ -210,9 +218,9 @@ extension BotBrain {
             let dir = float3(cos(a), 0, sin(a))
             guard let h = g.phasmCast(from, dir, 60), abs(h.n.y) < 0.3, h.t > 4 else { continue }
             let at = from + dir * h.t
-            // Tall enough: the same wall 14 m up.
+            // Tall enough: the same wall 14 m up. And room at its foot to go up onto it (nothing stood against it).
             let up = at + h.n * 0.6 + float3(0, 14, 0)
-            guard let top = g.phasmCast(up, -h.n, 2.0), abs(top.n.y) < 0.3 else { continue }
+            guard let top = g.phasmCast(up, -h.n, 2.0), abs(top.n.y) < 0.3, g.phasmRoom(float3(at.x, m.pos.y + 1.2, at.z), h.n) else { continue }
             // Nearer the way to them is better, and nearer is better.
             let d = h.t + abs(Float(k - 4)) * 6
             if best.map({ d < $0.d }) ?? true { best = (at, h.n, d) }

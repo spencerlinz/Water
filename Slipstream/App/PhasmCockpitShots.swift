@@ -178,6 +178,11 @@ enum PhasmCockpitShots {
             snap("eye_seated")
         }
         if wanted("views") {
+            // Looking down at the desk and the consoles, and up at the release handle, as far as the game lets them.
+            let level = me.pitch
+            hold("eye_down") { me.pitch = -0.95 }
+            hold("eye_up") { me.pitch = 0.75 }
+            me.pitch = level
             hold("eye_sights") { m.phasm.ads = 1; m.phasm.aiming = true }
             m.phasm.ads = 0
             m.phasm.aiming = false

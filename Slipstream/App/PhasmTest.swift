@@ -88,7 +88,7 @@ enum PhasmTest {
             // Its cab (`MechBoardingPhasm.swift`): the pilot's eye, the hatch's hinge, the claw's talons where the game turns them.
             let talons = zip(["talonR", "talonL", "thumb"], Mech.phasmTalonRoots).allSatisfy { name, at in near(parts["forearm_bare"]?.points[name], at * k) }
             check("its cab's parts are made, the pilot's eye, the hatch's hinge and the claw's talons where the game has them",
-                  ["hatch", "hatch_glass", "hatch_ram_body", "hatch_ram_rod", "talon", "talon_left", "talon_thumb"].allSatisfy { parts[$0] != nil }
+                  ["hatch", "hatch_glass", "hatch_ram_body", "hatch_ram_rod", "hatch_dash", "cab", "talon", "talon_left", "talon_thumb"].allSatisfy { parts[$0] != nil }
                     && near(parts["torso"]?.points["eye"], Mech.phasmCabEye * k) && s.cockpit == Mech.phasmCabEye * k
                     && near(parts["torso"]?.points["hatchHinge"], Mech.phasmHatchHinge * k) && talons, "")
         } else {

@@ -3,7 +3,8 @@ stand-in for its pilot kneeling in it: shut, half open and open from outside, fr
 mark's fittings on. For checking the parts without building the game.
 
 Usage: Blender -b -P Tools/blender/preview_cockpit_phasm.py -- <models folder> <out folder> [view ...] [--mark N] [--size W H]
-Views: closed, half, open, top, eye, eyedown, eyeleft, back, side (none named: all).
+Views: closed, half, open, top, eye, eyedown, eyeleft, eyedesk, eyeright, eyeup, back, side (none named: all).
+The eye views are at the game's view from the seat (80 degrees up and down at 16:9: give --size 1280 720).
 """
 import json
 import math
@@ -191,6 +192,9 @@ def build(theta, glass=True, rider=True):
     place("head", HEAD)
     hatch = TORSO @ T(HINGE) @ rx(-theta)
     place("hatch", hatch)
+    for extra, M in (("cab", TORSO), ("hatch_dash", hatch)):
+        if extra in manifest:
+            place(extra, M)
     if glass:
         place("hatch_glass", hatch)
     for b, h in zip(BASES, HORNS):
@@ -230,10 +234,11 @@ for view in views:
     elif view == "back":
         build(OPEN)
         look(head_c, 160, 20, 8)
-    elif view in ("eye", "eyedown", "eyeleft"):
+    elif view in ("eye", "eyedown", "eyeleft", "eyedesk", "eyeright", "eyeup"):
         build(0, glass=False, rider=False)
         eye = wp(TORSO, EYE)
-        d = {"eye": (0, 0, -1), "eyedown": (0, -0.5, -1), "eyeleft": (-1, -0.2, -0.6)}[view]
+        d = {"eye": (0, 0, -1), "eyedown": (0, -0.5, -1), "eyeleft": (-1, -0.2, -0.6), "eyedesk": (0, -2.2, -0.9),
+             "eyeright": (1, -1.1, -0.25), "eyeup": (0, 1, 0.3)}[view]
         look_from(eye, eye + np.array(d), 12)
     scene.render.filepath = os.path.join(out, "%s_mk%d.png" % (view, mark))
     bpy.ops.render.render(write_still=True)

@@ -258,6 +258,9 @@ extension Presenter {
         let k = Mech.size
         let hatch = Game.phasmHatchFrame(p, angle: Game.phasmHatchAngle(m))
         addPiece(look, m, "hatch", hatch, put)
+        // The inside: the consoles, grips, saddle and overhead stay put; the desk under the sill rides on the hatch.
+        addPiece(look, m, "cab", p.torso, put)
+        addPiece(look, m, "hatch_dash", hatch, put)
         if glassHidden != m.id { addPiece(look, m, "hatch_glass", hatch, put) }
         if let horns = look.parts["hatch"]?.points, let at = look.parts["torso"]?.points, let body = look.parts["hatch_ram_body"],
            let rod = look.parts["hatch_ram_rod"] {

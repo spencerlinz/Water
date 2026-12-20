@@ -191,6 +191,33 @@ Hijacking (`Commandeer.swift`) starts at 90%: you're already in, the hatch is sh
   they see). It eases there as PHASM drops (`Mech.pilotEye`). The weak spot (`hitZone`) stays at the cab, where you are.
 - **Cloak** works as before.
 
+### Inside the cab
+
+The glass runs down past the pilot's knees in front, so nothing stands in the view ahead (the seat view is 16 degrees
+wider here too, `Presenter.cockpitWiden`). The instruments are where a pilot glances: down, and to the sides. At human
+scale, as in the first mech's (a grip is about 12 cm).
+
+- **The desk rides on the hatch** (`hatch_dash`). It sits under the sill, against the hatch's lining, tilted up to
+  face your eye, on two brackets. Its cable loom runs down the lining and through the hinge's hollow pin, so the desk
+  swings down and out with the hatch and nothing crosses the way in. On it, from the front edge:
+  - a rubber lip under the sill's bar, against the glare off the glass;
+  - a row of warning lamps, with the master caution lamps at either end;
+  - three displays in thin bezels with soft keys: attitude on the left, radar in the middle, map on the right;
+  - "HATCH SEALED" stencilled along its foot.
+- **What stays put** (`cab`):
+  - the knee mat, ribbed, and the saddle on its post;
+  - the back pad, with its harness straps;
+  - a console along each wall. At its back, a display on a pod turned to your eye (drive on the left, weapons on the
+    right). In front of that: two switches, a knob and a label;
+  - the stick on the right: a rubber boot, and a hand-sized grip with a hat switch, a thumb button and a red trigger;
+  - the drive lever on the left, in a slotted quadrant (forward to walk). Under the left thumb: the cloak button with
+    its cyan lamp, and the blink button;
+  - overhead, on the underside of the neck's collar (the ceiling over your head): two rows of breakers, a dome lamp,
+    and the hatch's manual release. That is a striped T-handle on two rods up to the latches' keepers: pull it and
+    the latches let go.
+- The displays and lamps use build_mech.py's glow helpers (`_glow_quad`, `_label`; `glow_map`). PHASM's own `write`
+  adds their light to the emissive texture under its own glow.
+
 ### The marks
 
 The thorns on the shoulders, spine and flanks are all behind or beside the cab and don't move. At Mk IV (the tide):
@@ -205,8 +232,8 @@ The shroud and the coil are on its back, and the feelers and crown are on its he
 ### Checking it
 
 - `--phasm-test` checks the cab's parts, the eye, the hinge and the talons against what the game uses, and the sights.
-- `--phasm-cockpit-shots <dir>` films boarding from the eye and from outside, the views from the cab (seated, sights,
-  cloaked, low), and every mark shut and open. It prints how close the claw holds the pilot to its grip and how long
+- `--phasm-cockpit-shots <dir>` films boarding from the eye and from outside, the views from the cab (seated, looking
+  down at the desk and up, sights, cloaked, low), and every mark shut and open. It prints how close the claw holds the pilot to its grip and how long
   the rams get. `PHASM_SHOTS=eye,views,out,marks` picks only some of them.
 - `Tools/blender/preview_cockpit_phasm.py` shows the cab in Blender in seconds (`--mark N`, views closed, half, open,
-  eye, side and others).
+  eye, eyedesk, eyeright, eyeup, side and others; `--size 1280 720` matches the game's view from the seat).

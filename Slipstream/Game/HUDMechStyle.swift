@@ -18,6 +18,8 @@ struct MechHUDStyle {
     /// The trim: nothing, corner brackets, and hazard stripes along its top.
     var brackets: float4?
     var stripes: float4?
+    /// Thorned vines along its top and down its ends (THE SEEKER: `HUDSeeker.swift`).
+    var vines: float4?
     /// The hints above the panel.
     var hint = float4(1, 1, 1, 0.5)
 
@@ -49,6 +51,18 @@ struct MechHUDStyle {
         filling: float4(0.3, 0.82, 1, 0.45),
         brackets: float4(0.86, 0.68, 0.38, 0.8),
         hint: float4(0.62, 0.88, 1, 0.55))
+    /// THE SEEKER: its cab's red. Its name in the blood red of its eyes and its radar, pale-red labels and ready bars
+    /// like its dials, the ember of its other dial for the armour, on near-black red; and its vines along the top.
+    /// (Damage stays the house red, which pulses; its own red is darker and still.)
+    static let seeker = MechHUDStyle(
+        panel: float4(0.06, 0.015, 0.012, 0.6),
+        name: float4(1, 0.2, 0.12, 0.95),
+        label: float4(1, 0.66, 0.56, 0.9),
+        hull: float4(1, 0.5, 0.14, 1),
+        ready: float4(1, 0.6, 0.48, 1),
+        filling: float4(1, 0.6, 0.48, 0.42),
+        vines: float4(0.7, 0.1, 0.06, 0.95),
+        hint: float4(1, 0.72, 0.64, 0.55))
 }
 
 extension HUD {
@@ -57,6 +71,7 @@ extension HUD {
         switch m.kind {
         case .standard: return .standard
         case .raijin: return .raijin
+        case .seeker: return .seeker
         default: return .plain
         }
     }
@@ -76,5 +91,6 @@ extension HUD {
             let x0 = x + w * 0.5 - (Float(n) * (bw + gap) - gap) * 0.5
             for i in 0..<n { ui.rect(x0 + Float(i) * (bw + gap), y - bh - 3, bw, bh, c) }
         }
+        if let c = st.vines { drawSeekerVines(ui, c, x: x, y: y, w: w, h: h) }
     }
 }

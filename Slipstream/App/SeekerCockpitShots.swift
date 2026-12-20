@@ -157,6 +157,57 @@ enum SeekerCockpitShots {
             }
         }
         if only.isEmpty || only.contains("out") { board(true, stops: stops) }
+        // Climbing out: Use in the seat, and the way in plays backward. Through the pilot's eyes and from outside.
+        func leave(_ outside: Bool, stops: [Float]) {
+            reset()
+            game.boardMech(me, m)
+            m.embarkT = 1
+            m.states.kneel = 0
+            presenter.boardFrom = nil
+            for _ in 0..<60 { game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: m.yaw, pitch: -0.05)); render() }
+            settle()
+            var use = UserCmd(yaw: m.yaw, pitch: -0.05)
+            use.use = true
+            game.update(dt: 1 / 60, playerCmd: use)
+            var next = 0
+            while me.mechID != nil || next < stops.count {
+                let u = m.embarkT
+                let p = game.pose(of: m)
+                let claw = p.fore[0].transformPoint(float3(0, -1.6, 0) * k)
+                let eye = frame.eye
+                let fwd = float3(-sin(m.yaw), 0, -cos(m.yaw))
+                // Out ahead from the seat, down at the step and the ground as they come out, at the talons coming for
+                // them, and back at it once down.
+                let toward = u > 0.74 ? eye + fwd + float3(0, -0.1, 0) : u > 0.6 ? eye + fwd + float3(0, -0.7, 0)
+                    : u > 0.27 ? eye + fwd * 0.6 + float3(0, -0.8, 0) : u > 0.02 ? claw : m.pos + float3(0, 8, 0)
+                let d = normalize(toward - eye)
+                let yaw = atan2(-d.x, -d.z), pitch = asin(simd_clamp(d.y, -1, 1))
+                if outside {
+                    let fwd = float3(-sin(m.legYaw), 0, -cos(m.legYaw)), right = float3(cos(m.legYaw), 0, -sin(m.legYaw))
+                    presenter.directedCamera = DirectedCamera(eye: m.pos + fwd * 30 + right * 18 + float3(0, 6, 0),
+                                                              target: m.pos + fwd * 5 + right * 3 + float3(0, 8, 0), fov: 50)
+                }
+                game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: yaw, pitch: pitch))
+                if next < stops.count, m.embarkT <= stops[next] || me.mechID == nil {
+                    snap((outside ? "leave_out_" : "leave_eye_") + String(format: "%03d", Int(stops[next] * 100)))
+                    next += 1
+                } else {
+                    render()
+                }
+            }
+            presenter.directedCamera = nil
+            if !outside {
+                play(me, game, render, seconds: 0.5)
+                snap("leave_eye_down")
+            }
+            print(String(format: "out: %.1f m from it, %.2f m off the ground", length(float2(me.pos.x - m.pos.x, me.pos.z - m.pos.z)),
+                         me.pos.y - world.groundHeight(at: me.pos + float3(0, 3, 0), radius: 0.3)))
+        }
+        if only.contains("leave") {
+            let back: [Float] = [0.97, 0.85, 0.78, 0.72, 0.66, 0.6, 0.55, 0.45, 0.35, 0.27, 0.22, 0.12, 0.0]
+            leave(false, stops: back)
+            leave(true, stops: back)
+        }
         // Close on its cab: shut, opening, open; from in front and from its right side.
         let fwd = float3(-sin(m.legYaw), 0, -cos(m.legYaw)), right = float3(cos(m.legYaw), 0, -sin(m.legYaw))
         func cab(_ name: String, u: Float, side: Bool = false, close: Float = 1, across: Bool = false) {

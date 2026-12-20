@@ -707,6 +707,28 @@ turn, aiming and the hijack at 0.9 are the shared ones (`boardsByHand`):
 | 76–90% | The hatch swings up shut. The bolts shoot home at 90–94%. |
 | 72–100% | It stands up and turns to where you're looking. |
 
+### Getting out
+
+Use in the seat plays the way in backward (the shared `startLeaving`), over 0.8 of its time, about 3.4 s. The bolts
+draw back and its face drops open. You rise out of the seat, duck out under the brow and crouch on the step. The talons
+close round your chest, lift you off and swing you down and out to the ground in front of its right shoulder, about
+11 m from its middle. The face swings shut behind you as you go down. The talons let go, and the arm goes back to its
+bud as you stand. `leavingFeet` is the shared hand-mech one: where the talons first came down for you. The way in
+reads as well backward, with nothing to change. It doesn't turn its hull while you leave; you face it to look back.
+
+### Its panel
+
+THE SEEKER's own panel at the foot of the screen takes its cab's look (`MechHUDStyle.seeker`, `HUD.mechStyle`):
+- its name in the blood red of its eyes and radar;
+- pale-red labels and ready bars like its dials, including the shove's slot;
+- the ember of its other dial for the armour bar and the warning above the panel;
+- a near-black red backing;
+- for trim, two vines twisting along the panel's top edge, one near-black and one red, thorned, drooping a way down each
+  end (`HUD.drawSeekerVines` in `HUDSeeker.swift`, a `vines` colour in the style).
+
+Damage stays the house red, which pulses; its own red is darker and still. From the seat the backing is see-through,
+and the labels still read over its radar and over a bright street.
+
 ### From the seat
 
 The camera is at the seat eye, with the shared 16° wider view. The window glass isn't drawn for the person inside, and
@@ -860,3 +882,5 @@ The upgrades hang on the hull and arms as before. What changed for the cab:
 Every mark clears the canopy, the hinge and the grab, shut, open and at every angle between: the whole sweep was
 checked against the hull's fixed parts and the marks in 10° steps. From the seat, nothing any mark carries is in the
 view ahead or looking up.
+`--seeker-cockpit-shots <dir>` films all of it. `SEEKER_SHOTS` can pick `eye`, `out`, `cab`, `pilot` or `marks`, and
+`leave` for the way out (only when asked for).

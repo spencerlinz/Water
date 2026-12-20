@@ -61,6 +61,11 @@ extension Mech {
     static let raijinSwordAside: (Float, Float) = (0.0, 0.12)
     static let raijinReach: (Float, Float) = (0.04, 0.19)
     static let raijinWalk: (Float, Float) = (0.03, 0.2)
+    /// Climbing out, once the hand has set them down: they turn from it (`raijinTurnAway`), then walk this far clear
+    /// of it (metres), out the way its hand reached (`raijinWalkAway`).
+    static let raijinTurnAway: (Float, Float) = (0.14, 0.2)
+    static let raijinWalkAway: (Float, Float) = (0.02, 0.15)
+    static let raijinWalkOut: Float = 2.2
     static let raijinHandOpens: (Float, Float) = (0.08, 0.17)
     static let raijinGrip: (Float, Float) = (0.2, 0.26)
     static let raijinLift: (Float, Float) = (0.27, 0.55)
@@ -243,8 +248,18 @@ extension Game {
         b.bodyYaw = hullYaw + .pi * E(P(u, Mech.raijinTurn))
         let held = hand.translation - up * Mech.raijinGripHeight
         if u < Mech.raijinGrip.0 {
-            let start = from ?? (spot + up * standEye)
-            let t = E(P(u, Mech.raijinWalk))
+            var start = from ?? (spot + up * standEye)
+            var walk = Mech.raijinWalk
+            if from == nil && m.leaving {
+                // Climbing out (the way in backward): set down, they turn their back on it and walk clear of its hand,
+                // out the way it reached; `leavingFeet` stands them where this ends.
+                var out = spot + normalize(fwd + left * Mech.raijinReachLeft) * Mech.raijinWalkOut
+                out.y = world.groundHeight(at: out + up * 4, radius: 0.3)
+                start = out + up * standEye
+                walk = Mech.raijinWalkAway
+                b.bodyYaw = hullYaw + .pi * (1 - E(P(u, Mech.raijinTurnAway)))
+            }
+            let t = E(P(u, walk))
             var eye = start + (spot + up * standEye - start) * t
             eye.y += 0.04 * sin(t * .pi * 6)
             b.eye = eye

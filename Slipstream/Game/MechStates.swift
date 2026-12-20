@@ -239,7 +239,7 @@ extension Game {
             m.states.kneel = Swift.min(1, m.states.kneel + dt / (Mech.ultraCharge * 0.6))
         } else if m.pilot != nil && m.leaving {
             // Down again as its pilot climbs out, as it rose when they climbed in.
-            let down = m.boardsByHand ? 1 - smoothstep(Mech.boardRise, 1, m.embarkT) : 1 - m.embarkT
+            let down = m.boardsByHand ? 1 - smoothstep(m.boardRiseAt, 1, m.embarkT) : 1 - m.embarkT
             m.states.kneel = Swift.max(m.states.kneel, down)
         } else if m.pilot != nil && m.boardsByHand && m.embarkT < 1 {
             // Down while its hand lifts its pilot in; up as they sit.

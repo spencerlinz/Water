@@ -8,12 +8,15 @@ extension HUD {
     func drawRaijinSlots(_ ui: UIBatch, _ m: Mech, x: Float, y: Float, slotW: Float, swordKey: String, climbOut: String) {
         let W = ui.size.x
         let st = m.raijin
-        let blue = float4(0.45, 0.8, 1, 1)
+        // Its cab's look (`HUDMechStyle.raijin`): cyan labels and bars like its displays, brass round each icon.
+        let look = mechStyle(m)
+        let brass = look.brackets ?? look.name
         func slot(_ k: Int, icon: String, _ f: Mech.Features?, _ key: String, _ name: String, _ fill: Float, hot: Bool = false) {
             let sx = x + 14 + Float(k) * slotW
             let side: Float = 28
             let ready = fill >= 1
             ui.rect(sx, y + 46, side, side, float4(0, 0, 0, 0.45))
+            ui.rect(sx, y + 46 + side, side, 1.5, float4(brass.x, brass.y, brass.z, brass.w * (ready || hot ? 1 : 0.5)))
             if let ic = Icons.shared?.icon(icon) {
                 var iw = side, ih = side / ic.aspect
                 if ih > side { ih = side; iw = side * ic.aspect }
@@ -25,9 +28,9 @@ extension HUD {
             let label = "\(key)  \(said)"
             let lw = slotW - 14 - side - 6
             let ls = Swift.min(12, 12 * lw / Swift.max(ui.measure(label, size: 12), 1))
-            ui.text(label, sx + side + 6, y + 50 + (12 - ls) * 0.5, size: ls, color: hot ? float4(0.6, 0.9, 1, 1) : float4(1, 1, 1, 0.8))
+            ui.text(label, sx + side + 6, y + 50 + (12 - ls) * 0.5, size: ls, color: hot ? float4(0.8, 0.97, 1, 1) : look.label)
             ui.rect(sx + side + 6, y + 68, lw, 6, float4(1, 1, 1, 0.15))
-            ui.rect(sx + side + 6, y + 68, lw * saturate(fill), 6, hot ? float4(0.7, 0.95, 1, 1) : ready ? blue : float4(0.45, 0.8, 1, 0.5))
+            ui.rect(sx + side + 6, y + 68, lw * saturate(fill), 6, hot ? float4(0.75, 0.96, 1, 1) : ready ? look.ready : look.filling)
         }
         let moves = m.comboLength
         let combo = st.moveT > 0 ? "COMBO  \(st.step + 1)/\(moves)" : "COMBO x\(moves)"
@@ -61,6 +64,6 @@ extension HUD {
             ui.text(say, W * 0.5, y - 44, size: 15, color: float4(0.6, 0.9, 1, 0.95), align: .center)
         }
         ui.text("\(inputName(.fire)) AGAIN TO CHAIN    \(inputName(.jump)) JUMP    \(inputName(.crouch)) VOID    \(inputName(.scope)) GUARD    DAMAGE TO MECHS CHARGES THE CORE\(climbOut)",
-                W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
+                W * 0.5, y - 20, size: 13, color: look.hint, align: .center)
     }
 }

@@ -18,6 +18,7 @@ extension Presenter {
             addPiece(look, m, "upper_arm_l", p.armL, side: 1, put)
             addPiece(look, m, "forearm_r", p.fore[0], put)
             addPiece(look, m, "forearm_l", p.fore[1], side: 1, put)
+            addRaijinCab(look, m, p, put)
             addPiece(look, m, "katana", p.spear, put)
             addPiece(look, m, "tabard", p.tabard, put)
             addPiece(look, m, "cape", p.cape, put)
@@ -43,9 +44,8 @@ extension Presenter {
         guard !m.wrecked else { return }
         let st = m.raijin
         let glow = 0.85 + 0.15 * sin(f.time * 2.7 + Float(m.id))
-        // Its eyes: a faint, steady blue in the slits, not a glare.
-        for side: Float in [-1, 1] {
-            let eye = p.torso.transformPoint(float3(0.11 * side, 1.58, -0.36) * k)
+        // Its eyes: a faint, steady blue in the slits, not a glare (wherever its face is).
+        for eye in raijinEyes(m, p) {
             addFlash(to: &f.particles, at: eye, size: 0.18, right: right, up: up, color: float4(0.08, 0.3, 0.9, 0) * glow)
         }
         // The ring: dim, filling with light as it charges, throbbing when it's full.

@@ -2330,7 +2330,7 @@ final class Presenter {
                     eye = p.torso.transformPoint(m.spec.cockpit) + float3(0, feel.up * 0.35, 0) - v.forward * (feel.back * 0.15)
                 }
                 // Inside the cab, they look through the visor's glass, not at it.
-                if m.boardsByHand && (boarding?.eye == nil || m.embarkT > Mech.boardStepIn.0 + 0.04) { glassHidden = m.id }
+                if m.boardsByHand && (boarding?.eye == nil || m.embarkT > m.boardInsideAt) { glassHidden = m.id }
                 // Their own body, walking up and in its hand, casts a shadow and no more.
                 ownEyes = true
                 viewer = pilot

@@ -122,7 +122,116 @@ Each mech gets in its own way:
 
 - **If it has arms, it picks you up** and puts you in, with its own hands, or with a hand like the first mech's where
   its arms are guns. ANVIL, the cleric, RAIJIN, THE SEEKER and PHASM are this kind. Each needs a cab and visor of its
-  own first.
+  own first; RAIJIN has its own (below).
 - **If it has no arms, it lowers itself** all the way down, with its cab open, so you can step or jump in.
 - Until a mech has its own way in, it keeps the old quick climb, and you see out from its cockpit point with its hull
   drawn around you.
+
+## RAIJIN
+
+RAIJIN holds its katana in both hands, so it has hands to lift you with: its left lets go of the hilt and picks you up.
+Its cab is its helmet. The numbers below are in the parts' units (×3 in the world), in its torso's frame, as in
+`Tools/build_mech_raijin.py` and `Game/MechBoardingRaijin.swift`.
+
+### The cab
+
+- **Where.** Inside the kabuto, at the top of the chest. The pilot's eyes are at (0, 1.52, −0.17), the seat's cushion
+  at 1.26, and their feet go into a footwell behind the gorget, the fixed collar of plate under the chin.
+- **No glass.** The face is armour. Cameras behind the eye slits feed displays that line the inside of the face, the
+  cheek guards and the front of the bowl. From the seat you see their picture, which the game draws by not drawing
+  the face and the bowl (and the marks hung on them) for the pilot inside. The bowl's lining stays drawn, with a
+  dark bezel and a thin line of light along its front edge where the displays end.
+- **Inside** (`cockpit`, `lid_in`):
+  - a low desk ahead, under a glare shield with a line of light along it, with lamps, three displays (radar, attitude,
+    map), dials, guarded toggles, a keypad and a RAIJIN plate;
+  - the seat, with bolsters, a back in pads, a headrest, a harness and a hazard-striped pull-ring;
+  - a console either side (status display and WEAPON switches on the right, engine display and DRIVE switches on the
+    left), the stick on the right with a red trigger, and the throttle on the left;
+  - overhead, in the bowl's lining behind your head: breakers, a dome lamp, and the striped manual release for the
+    bowl ("LID").
+
+### How it opens: a clamshell
+
+The helmet opens in two halves. The bowl tips up and back, and the face drops forward and down.
+
+- **The bowl** (`lid`: the kabuto's bowl, its brim and the horns' holder) is hinged at the nape, at (0, 1.66, 0.25). It
+  opens 50°.
+  - **Knuckles.** Three fixed knuckles (x 0, ±0.085) stand on a bracket over the shikoro's top lame, and the bowl's two
+    (x ±0.0425) sit between them, with a chrome pin through all five. The shikoro (the neck guard) and the
+    fukigaeshi are fixed to the torso, so only the bowl moves.
+  - **Rams.** Two rams inside the cab push it open. Each sleeve is pinned to a clevis on the cab's floor beside the
+    seat, at (±0.14, 1.25, 0.06), and each rod's eye to a lug under the bowl's rim, at (±0.2, 1.572, −0.1) shut. Shut,
+    a ram is about 0.37 long; open, about 0.63. The sleeve and the rod are 0.35 each.
+- **The face** (`face`: the skull plate with its slits, ridge and slats, and the two cheek guards) is hinged under the
+  chin, on the front of the gorget, at (0, 1.29, −0.36). It drops forward 105° and hangs in front of the chest.
+  - **Actuators.** There's no room under the chin for rams (the footwell is behind it, the chest below). So the hinge
+    turns itself: two rotary actuators (x ±0.065) are bolted to the gorget between the face's three knuckles (x 0,
+    ±0.128), with their hoses running back through the gorget and a chrome pin through all five.
+  - **Why it drops.** With only the bowl open, its brim still hangs over the cab. To get someone in upright, their
+    feet would have to clear the face's top (1.6) while their head stayed under the brim (about 2.05): a 0.45 gap for
+    a person 0.6 tall. With the face down, they come in from the front at the height of the desk.
+  - **Clearing the desk.** Below the desk's top, the face plate stops short of the desk's front (`FACE_BACK`), so it
+    swings clear of the desk as it drops.
+- **Latches.** Two tongues under the front of the bowl's brim (x ±0.06) hook two pins in blocks on top of the face. So
+  the bowl lifts off them first (30–42% of the boarding), and the face drops after it (36–50%). Shutting goes the other
+  way: the face comes up first (77–86%), then the bowl comes down and its tongues hook the pins (85–95%), locking both
+  halves together.
+
+### The hand that lifts you
+
+- **The katana.** While it boards, RAIJIN holds the katana in its right hand alone, out low to its right with the point
+  up and out (`raijinBoardHold`). The left hand comes off the hilt.
+- **A wrist.** RAIJIN's fists close round a handle square to the forearm. To hold a person upright, the forearm would
+  have to be level, which a knelt shoulder 4 m up can't do. So the left hand (`hand_l`: palm, guard, knuckle bar) turns
+  on a wrist at the fist's middle: a fork on the end of the forearm, with a pin through the palm. It turns the hand so
+  you stay upright while the forearm reaches down at you.
+- **Fingers.** Four fingers (`finger_l`) each turn on the knuckle bar, and the thumb (`thumb_l`) lifts on its root.
+  They open wide to take you and close round your waist, 1 m up from your feet. That keeps your eyes well above its
+  fist.
+- **Reaching.** It kneels, then bows deep (its hull 36° further forward, its hips 16°, and its body 0.6 m lower), and reaches out to
+  the left with the arm straight. The elbow goes up and out over you. Carrying you in, the elbow goes out to the left,
+  forward and up, so the forearm comes in level over the cheek and under the open bowl.
+
+### Getting in, step by step
+
+The whole thing takes 4.6 s of `embarkT`, which every machine shares:
+
+| Part of 4.6 s | What happens |
+|---|---|
+| 0–20% | It kneels, turns toward you and bows. The katana goes out to its right, and the left hand comes off the hilt and reaches down to you, opening. You walk to the spot in front of its left shoulder. |
+| 20–26% | The fingers and thumb close round your waist. |
+| 27–55% | It straightens, lifting you up and across to before its face. You turn to face the way it faces. The bowl lifts off its latch pins and tips back (30–42%), and the face drops forward (36–50%). |
+| 55–66% | It carries you in: over the desk with your head under the brim, then down over the seat. |
+| 66–70% | It lets you go, your feet a little above the cushion. |
+| 69–77% | You sit down into the seat. |
+| 71–86% | The arm goes back, and the hand closes on the hilt again as the katana comes back to both hands (76–90%). |
+| 77–95% | The face comes up, then the bowl comes down onto it and latches. |
+| 84–100% | It stands up and turns to where you're looking. |
+
+Taking a RAIJIN by force (`Commandeer.swift`) skips the lifting: it starts at 90%, you're in the seat, and the bowl is
+already coming down, so it takes about half a second.
+
+### From the seat
+
+- The camera is at the eye point. The face and the bowl aren't drawn for you, so you see out over the desk's glare
+  shield, which takes up the bottom of the view. The bowl lining's bezel runs overhead.
+- In its resting hold, the katana's blade rises thin through the middle of the view, the way a held weapon does.
+- RAIJIN's eyes (the blue in its slits) go with its face, and aren't drawn for you either.
+
+### The marks
+
+The armour marks are in `Tools/build_mech_raijin_marks.py`. Each hangs on the part it moves with:
+
+- **Mk I.** The horns are on the bowl, so they tip back with it. The sode hang on the arms and the kusazuri on the
+  thighs.
+- **Mk II.** The menpo is on the face, and drops with it. Its mask is only as wide as the face plate under it. It has
+  no throat lames: the gorget is the throat guard, and lames on the face would grind on the gorget and on Mk III's do
+  as the face drops. The haidate are on the thighs.
+- **Mk III.** The kabuto is split in two:
+  - `kabuto_lid` (the bigger bowl, brim, tall horns and maedate) is on the bowl;
+  - `kabuto` (the shikoro and fukigaeshi) stays on the torso. The shikoro's top lame sits a little under the bowl's
+    rim (1.6), so the bowl's back clears it as it tips.
+
+  The do is on the torso. The sashimono's pole stands further back (z 0.66), so the tallest horns clear the flag by
+  0.08 with the bowl open.
+- **Mk IV** (on the tide) is the Mk III pieces in gilt, and clears the same way.

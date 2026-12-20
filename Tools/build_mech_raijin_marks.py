@@ -5,7 +5,7 @@ looks. Each mark is parts of its own that the game hangs on the mech's (Slipstre
     armour   Mk I (it comes with it), as in the concept: big crescent kuwagata on its kabuto with a small crest
              spike between them, big layered sode hanging off both shoulders, and a kusazuri panel hanging outside each
              thigh (on the thigh, so it moves with the leg). Mk II: longer, wider sode with a crest on each, a menpo
-             over its face (a nose, bronze whiskers, a throat guard) and haidate down the front of its thighs. Mk III:
+             over its face (a nose, bronze whiskers) and haidate down the front of its thighs. Mk III:
              a bigger kabuto (twelve ribs, four lames of shikoro, big fukigaeshi), taller gold horns and a maedate
              between them, a lightning bolt in a ring; a do over its chest (plates laced round the open ring, a
              breastplate, lames round its waist); longer kusazuri; a sashimono banner on a pole at its back. Mk IV, on
@@ -73,13 +73,15 @@ def kamon(m, c, axis, R, k, thick=0.014):
 # MARK: Mk I: horns, sode, kusazuri (the concept)
 
 def horns(k):
+    """On the bowl, so they go up and back with it when the cab opens (built where they sit shut, then moved to the
+    bowl's hinge)."""
     m = Mesh()
     # The holder from the brow of the bowl out to the horns' roots, a small crest spike standing on it.
     beam(m, (0, 1.735, -0.29), (0, 1.74, -0.375), 0.12, 0.07, gold(k), up=(0, 1, 0), bevel=0.012)
     spike(m, (0, 1.76, -0.375), (0, 1.9, -0.36), 0.06, 0.02, (0, 0, 1), gold(k), bevel=0.0, back=0.5)
     for s in (-1, 1):
         crescent(m, (s * 0.1, 1.92, -0.33), 0.19, -1.95, 1.3, s, 0.055, 0.02, gold(k), tilt=0.2, n=16)
-    return m
+    return bm.shift(m, br.LID_HINGE)
 
 
 def arm_frame(s):
@@ -167,35 +169,29 @@ def kusazuri(k, s, lames=5, length=0.92, half=0.175, flare=0.06):
 # MARK: Mk II: longer sode, menpo, haidate
 
 def menpo(k):
-    """A face mask over the lower face (the eyes left clear): a nose, bronze whiskers, a dark mouth, and a throat guard
-    of three lames under the chin."""
+    """A face mask over the lower face (the eyes left clear): a nose, bronze whiskers, a dark mouth. (No throat guard
+    of its own: the gorget under the chin is one, and the mask drops forward with the face, the gorget stays.)"""
     m = Mesh()
     hat, hnorm = surface(br.HEAD, br.HEAD_E1, br.HEAD_E2)
     hf = on_surface(hat, hnorm)
-    mask = [(-0.045, 1.33), (0.045, 1.33), (0.085, 1.4), (0.088, 1.515), (-0.088, 1.515), (-0.085, 1.4)]
+    # (As wide as the face plate under it, which stops short of the desk inside: `br.face_reach`.)
+    mask = [(-0.03, 1.33), (0.03, 1.33), (0.055, 1.4), (0.068, 1.45), (0.088, 1.47), (0.088, 1.515), (-0.088, 1.515),
+            (-0.088, 1.47), (-0.068, 1.45), (-0.055, 1.4)]
     gsheet(m, hf, mask, 0.024, 0.028, "paint", trim=0.012, nu=7, nv=6, tags={"engrave": True})
     p0, n0 = hat(0, 1.5), hnorm(0, 1.5)
     p1, n1 = hat(0, 1.44), hnorm(0, 1.44)
     beam(m, p0 + n0 * 0.06, p1 + n1 * 0.09, 0.04, 0.05, "paint", up=(n0 + n1) / 2, bevel=0.01)
     for s in (-1, 1):
         a, na = hat(s * 0.02, 1.43), hnorm(s * 0.02, 1.43)
-        b, nb = hat(s * 0.08, 1.4), hnorm(s * 0.08, 1.4)
+        b, nb = hat(s * 0.052, 1.405), hnorm(s * 0.052, 1.405)
         spike(m, a + na * 0.065, b + nb * 0.08 + np.array([s * 0.06, -0.05, -0.02]), 0.045, 0.014, na, gold(k), bevel=0.0,
-              back=0.3)
+              back=0.1)
     for y in (1.385, 1.365):
         a, na = hat(-0.035, y), hnorm(-0.035, y)
         b, nb = hat(0.035, y), hnorm(0.035, y)
         light(m, a + na * 0.058, b + nb * 0.058, 0.009, na, "frame")
-    c = np.array([0.0, 0.0, -0.09])
-    for i in range(3):
-        y = 1.355 - 0.045 * i
-        G = revolve((0, y, c[2]), (0, -1, 0), (0, 0, -1), [(0, 0.15 + 0.014 * i), (0.055, 0.17 + 0.014 * i)], -1.0, 1.0, 11)
-        plate(m, G, 0.018, "paint", (0, y + 0.3, c[2]), tags={"bolts": False})
-        if i == 2:
-            G = revolve((0, y, c[2]), (0, -1, 0), (0, 0, -1), [(0.04, 0.186 + 0.014 * i - 0.01), (0.055, 0.184 + 0.014 * i)],
-                        -1.02, 1.02, 11)
-            plate(m, G, 0.014, gold(k), (0, y + 0.3, c[2]))
-    return m
+    # (On the face, so it drops forward with it: built where it sits shut, then moved to the face's hinge.)
+    return bm.shift(m, br.FACE_HINGE)
 
 
 def haidate(k):
@@ -222,8 +218,24 @@ def haidate(k):
 # MARK: Mk III: kabuto, do, longer kusazuri, sashimono
 
 def kabuto(k):
-    """A bigger kabuto over the first: twelve ribs, a taller spike, a wider brim, four lames of shikoro edged in gold,
-    big fukigaeshi with the crest, tall gold kuwagata and a maedate between them."""
+    """A bigger kabuto over the first, its fixed half: four lames of shikoro edged in gold and big fukigaeshi with the
+    crest (the bowl, its brim and horns are kabuto_lid, which goes up with the cab's lid)."""
+    m = Mesh()
+    c = np.array([0.0, 1.625, -0.08])
+    # (Its top lame a little under the bowl's rim, so the rim's back clears it as the bowl tips up on its hinge.)
+    br.shikoro(m, c, [(1.6, 0.308, 0.07, 0.067), (1.565, 0.36, 0.075, 0.075), (1.505, 0.42, 0.075, 0.08),
+                      (1.445, 0.48, 0.08, 0.09)], front_gap=0.95, gold_edge=True, edge_mat=gold(k))
+    for s in (-1, 1):
+        at = np.array([s * 0.43, 1.55, -0.3])
+        br.fukigaeshi(m, at, s, 0.16, 0.16, trim=0.022)
+        out = unit((s * 1.0, 0.12, -0.6))
+        kamon(m, at + out * 0.03, out, 0.05, k)
+    return m
+
+
+def kabuto_lid(k):
+    """The bigger kabuto's bowl (twelve ribs, a taller spike), its wider brim, tall gold kuwagata and a maedate between
+    them: on the cab's lid, so they go up and back with it (built where they sit shut, then moved to its hinge)."""
     m = Mesh()
     c = np.array([0.0, 1.625, -0.08])
     br.bowl(m, c, (0.245, 0.315, 0.285), br.BOWL_T, ribs=12, rib_mat=gold(k), spike_h=0.13, rim_mat=gold(k))
@@ -231,20 +243,13 @@ def kabuto(k):
     plate(m, G, 0.022, "paint", (0, 2.0, c[2]))
     G = revolve((0, 1.63, c[2]), (0, 1, 0), (0, 0, -1), [(-0.012, 0.395), (-0.019, 0.418)], -1.12, 1.12, 13)
     plate(m, G, 0.018, gold(k), (0, 2.0, c[2]))
-    br.shikoro(m, c, [(1.625, 0.3, 0.075, 0.07), (1.565, 0.36, 0.075, 0.075), (1.505, 0.42, 0.075, 0.08),
-                      (1.445, 0.48, 0.08, 0.09)], front_gap=0.95, gold_edge=True, edge_mat=gold(k))
-    for s in (-1, 1):
-        at = np.array([s * 0.43, 1.55, -0.3])
-        br.fukigaeshi(m, at, s, 0.16, 0.16, trim=0.022)
-        out = unit((s * 1.0, 0.12, -0.6))
-        kamon(m, at + out * 0.03, out, 0.05, k)
     beam(m, (0, 1.73, -0.34), (0, 1.735, -0.43), 0.16, 0.08, gold(k), up=(0, 1, 0), bevel=0.014)
     R = 0.36 + 0.04 * (k >= 4)
     for s in (-1, 1):
         crescent(m, (s * 0.12, 1.73 + R * 0.93, -0.34), R, -1.95, 1.3, s, 0.064, 0.018, gold(k), tilt=0.2, n=16)
     beam(m, (0, 1.75, -0.425), (0, 1.86, -0.425), 0.04, 0.03, gold(k), up=(0, 0, -1), bevel=0.006)
     kamon(m, (0, 1.95, -0.425), (0, 0, -1), 0.09, k, thick=0.02)
-    return m
+    return bm.shift(m, br.LID_HINGE)
 
 
 def ring_segments(m, k, back=False):
@@ -306,7 +311,8 @@ def sashimono(k):
     """A banner on a pole at its back: a bracket above the ring (the ring left clear through), the pole, a crossbar at
     the top, the flag hanging from it with a gold border and the crest."""
     m = Mesh()
-    zp = 0.56
+    # (Far enough back that the tallest horns clear the flag when the cab's lid is open.)
+    zp = 0.66
     for y in (1.18, 1.36):
         beam(m, (0, y, 0.24), (0, y, zp), 0.07, 0.05, "frame", up=(0, 1, 0), bevel=0.012)
         lathe(m, (0, y - 0.03, zp), (0, 1, 0), [(0, 0.04), (0.06, 0.04)], gold(k), 12)
@@ -330,7 +336,7 @@ def sashimono(k):
 
 PARTS = [
     # name, maker, marks (with the last mark each is drawn to), atlas, height of the joint standing, seed, its manifest
-    ("horns_%d", horns, ((1, 2),), 512, 2.6, 401, {"on": "torso", "feature": "armor"}),
+    ("horns_%d", horns, ((1, 2),), 512, 4.6, 401, {"on": "lid", "feature": "armor"}),
     ("sode_r_%d", lambda k: sode(k, 1), ((1, 1),), 1024, 3.8, 403, {"on": "upper_arm_r", "feature": "armor"}),
     ("sode_l_%d", lambda k: sode(k, -1), ((1, 1),), 1024, 3.8, 405, {"on": "upper_arm_l", "feature": "armor"}),
     ("sode_r_%d", lambda k: sode(k, 1, lames=6, half=0.16), ((2, 9),), 1024, 3.8, 407, {"on": "upper_arm_r", "feature": "armor"}),
@@ -341,9 +347,10 @@ PARTS = [
      {"on": "thigh", "side": "right", "feature": "armor"}),
     ("kusazuri_l_%d", lambda k: kusazuri(k, -1, lames=6, length=1.1), ((3, 3), (4, 9)), 512, 2.3, 417,
      {"on": "thigh", "side": "left", "feature": "armor"}),
-    ("menpo_%d", menpo, ((2, 9),), 512, 2.6, 419, {"on": "torso", "feature": "armor"}),
+    ("menpo_%d", menpo, ((2, 9),), 512, 2.6, 419, {"on": "face", "feature": "armor"}),
     ("haidate_%d", haidate, ((2, 9),), 512, 2.3, 421, {"on": "thigh", "feature": "armor"}),
     ("kabuto_%d", kabuto, ((3, 3), (4, 9)), 1024, 2.6, 423, {"on": "torso", "feature": "armor"}),
+    ("kabuto_lid_%d", kabuto_lid, ((3, 3), (4, 9)), 1024, 4.6, 429, {"on": "lid", "feature": "armor"}),
     ("do_%d", do, ((3, 3), (4, 9)), 1024, 2.6, 425, {"on": "torso", "feature": "armor"}),
     ("sashimono_%d", sashimono, ((3, 3), (4, 9)), 512, 2.6, 427, {"on": "torso", "feature": "armor"}),
 ]

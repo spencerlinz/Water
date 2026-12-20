@@ -239,8 +239,8 @@ extension Game {
             m.states.kneel = Swift.min(1, m.states.kneel + dt / (Mech.ultraCharge * 0.6))
         } else if m.pilot != nil && m.boardsByHand && m.embarkT < 1 {
             // Down while its hand lifts its pilot in; up as they sit.
-            m.states.kneel = m.embarkT < Mech.boardRise ? Swift.min(1, m.states.kneel + dt / Mech.kneelTime)
-                : Swift.min(m.states.kneel, 1 - smoothstep(Mech.boardRise, 1, m.embarkT))
+            m.states.kneel = m.embarkT < m.boardRiseAt ? Swift.min(1, m.states.kneel + dt / Mech.kneelTime)
+                : Swift.min(m.states.kneel, 1 - smoothstep(m.boardRiseAt, 1, m.embarkT))
         } else if m.pilot != nil {
             // Rising as its pilot climbs in (or up again from a shot that missed).
             m.states.kneel = Swift.max(Swift.min(m.states.kneel, 1 - m.embarkT), m.isSylvara ? m.states.kneel - dt / 0.5 : 0)
@@ -723,6 +723,12 @@ extension Game {
             let down = arm * float4x4(rotationX: -d)
             out.fore[i] = down * arm.rigidInverse * out.fore[i]
             if i == 0 { out.armR = down } else { out.armL = down }
+        }
+        // RAIJIN's katana goes with the fist that holds it, its skirts with its hips.
+        if m.isRaijin {
+            out.spear = out.fore[0] * p.fore[0].inverse * p.spear
+            out.tabard = a * p.tabard
+            out.cape = a * p.cape
         }
         return Game.movedLegs(out, p, m, a)
     }

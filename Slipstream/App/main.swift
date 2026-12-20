@@ -182,6 +182,10 @@ if let i = arguments.firstIndex(of: "--sylvara-cockpit-shots"), i + 1 < argument
     SylvaraCockpitShots.run(directory: arguments[i + 1])
     exit(0)
 }
+if let i = arguments.firstIndex(of: "--seat-views"), i + 1 < arguments.count {
+    SeatViews.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--cockpit-shots"), i + 1 < arguments.count {
     CockpitShots.run(directory: arguments[i + 1])
     exit(0)

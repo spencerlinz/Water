@@ -180,6 +180,7 @@ extension Presenter {
     /// One mech as posed: its parts, and the flashes and lights of what it is doing. Also how the buy center pictures
     /// one (`mechShowcaseItems`).
     func addMech(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, baked: float4, right: float3, up: float3) {
+        if skipMech == m.id { return }
         // Hit: a moment's glint of hot metal.
         let tint = float4(1 + m.hurtFlash * 0.6, 1 + m.hurtFlash * 0.25, 1, 1)
         func put(_ model: Model, _ matrix: float4x4) {

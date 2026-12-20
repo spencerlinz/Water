@@ -345,7 +345,8 @@ extension Game {
             m.squad = s.squad
         }
         boardMech(s, m)
-        m.embarkT = 0.4
+        // Already up on it: straight down into the seat (no hand to lift them), the visor shutting over them.
+        m.embarkT = m.boardsByHand ? 0.9 : 0.4
         if enemy { pay(s, 1000 * (mechRoyale ? HexRules.wreckScale : 1), .kill) }
     }
 

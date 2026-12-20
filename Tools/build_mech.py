@@ -3,11 +3,17 @@
 that the game puts together and turns about their joints.
 
     pelvis       the hip block: the two hip axles, the waist bearing the torso turns on, armour skirts front and back
-    torso        the cockpit hull: a sloped, glazed visor, a roof hatch, shoulder sockets, a jet pack and vents
+    torso        the cockpit hull: a cab open at its raked front, with a seat, sticks and a dash inside; a roof hatch,
+                 shoulder sockets, a jet pack and vents; the visor's hinge and rams' mountings; the crane's root
+    canopy       the visor that closes the cab: its frame and brow, hinged under the roof; `canopy_glass` its panes
+    ram_body     a ram that opens the visor, its sleeve; `ram_rod` its rod
+    hand         the hand under the gun arm's collar that lifts the pilot in: its wrist, palm and knuckles; `finger` one of
+                 its fingers (two on its outer side, the thumb the same turned over)
     thigh        hip knuckle, armoured thigh, side pistons and the knee fork
     shin         knee knuckle and cap, the front greave, pistons behind, the ankle knuckle
     foot         ankle lugs, an armoured foot, two toes and a heel spur on a rubber sole
-    arm_gun      the right arm: shoulder, pauldron and a rotary chaingun forearm with its ammo drum and feed
+    arm_gun      the right arm: shoulder, pauldron and a rotary chaingun forearm with its ammo drum and feed, and the
+                 clevis under its collar that the hand hangs from
     barrels      the chaingun's six barrels, alone, so they can be spun
     arm_rockets  the left arm: shoulder, pauldron and a rocket pod with a grid of tubes in its face
 
@@ -883,6 +889,55 @@ def r3(v, digits=4):
     return [round(float(x), digits) + 0.0 for x in v]
 
 
+def shift(mesh, d):
+    """Moves a part built where it sits on the torso to its own joint (`d` the joint, taken off): the canopy and what
+    hangs on it are built in the torso's frame, where they are easiest to fit, and turn about the hinge."""
+    d = np.asarray(d, dtype=np.float64)
+    for ch in mesh.charts:
+        ch.pos = ch.pos - d
+        if ch.frame is not None:
+            c, u, v = ch.frame
+            ch.frame = (c - d, u, v)
+        for k in ("stencil",):
+            for t in ch.tags.get(k, []):
+                t["at"] = tuple(np.asarray(t["at"]) - d)
+        if "emblem" in ch.tags:
+            ch.tags["emblem"] = dict(ch.tags["emblem"], at=tuple(np.asarray(ch.tags["emblem"]["at"]) - d))
+    return mesh
+
+
+# The cab and its visor (`torso`, `canopy`, `Docs/COCKPIT-ENTRY.md`). The front of the cab is raked back from the
+# chest's top edge (y 1.22, z -0.9) to the roof's (y 1.86, z -0.56); the visor fills it but for a fixed strip along
+# the sill and down each side, and turns up and out about a hinge under the roof's front edge, pushed by a ram either
+# side inside the cab.
+RAKE_UP = unit((0, 0.64, 0.34))
+RAKE_OUT = unit((0, 0.34, -0.64))
+RAKE_BASE = np.array([0.0, 1.22, -0.9])
+RAKE_LEN = math.hypot(0.64, 0.34)
+HINGE = np.array([0.0, 1.875, -0.535])
+CANOPY_X = 0.765
+CANOPY_F0 = 0.12
+RAM_BASE = np.array([0.69, 1.28, -0.3])
+RAM_LUG = (0.69, 0.65, -0.06)
+SEAT_EYE = np.array([0.0, 1.55, -0.36])
+# The hand under the gun arm's front collar (`arm_gun`, `hand`, `finger`) that lifts the pilot in: the pin it hangs
+# from, in the arm's frame; where a pilot's chest is held in it, from that pin; its fingers' hinges.
+GRAB = np.array([0.42, -0.85, -0.92])
+HAND_CHEST = np.array([0.0, -0.27, 0.0])
+FINGER_R = [np.array([0.13, -0.2, 0.08]), np.array([0.13, -0.38, 0.08])]
+THUMB = np.array([-0.13, -0.29, 0.08])
+
+
+def on_rake(x, f, lift=0.0):
+    """A point on the cab's raked front: `x` across, `f` of the way up it, `lift` out of it."""
+    return RAKE_BASE + RAKE_UP * (f * RAKE_LEN) + np.array([x, 0.0, 0.0]) + RAKE_OUT * lift
+
+
+def front_half(f):
+    """How wide the cab's front is, each side of the middle, `f` of the way up the rake."""
+    return 0.98 - 0.14 * f
+
+
 def pelvis():
     m = Mesh()
     # The hip block: wider at the top, where the waist bearing sits.
@@ -921,34 +976,67 @@ def torso():
     # The chest: a straight box, the number on its flanks behind the shoulder sockets.
     hull(m, 0.76, 1.22, (0.98, 1.12, -0.9, 0.8), (0.98, 1.12, -0.9, 0.8), "paint", bevel=0.04,
          face_tags={"+x": side_mark(1), "-x": side_mark(-1)})
-    # The visor section: its front raked back, glazed across the middle.
-    hull(m, 1.22, 1.86, (0.98, 1.12, -0.9, 0.8), (0.84, 1.02, -0.56, 0.76), "paint", bevel=0.04)
+    # The cab: walls each side and behind, the roof block over it and its front open for the visor (`canopy`).
+    for sx in (-1, 1):
+        q = [(sx * 0.98, 1.22, -0.9), (sx * 1.12, 1.22, 0.8), (sx * 1.02, 1.86, 0.76), (sx * 0.84, 1.86, -0.56)]
+        slab(m, q, 0.06, "paint", (-sx, 0, 0), bevel=0.02)
+    slab(m, [(-1.12, 1.22, 0.8), (1.12, 1.22, 0.8), (1.02, 1.86, 0.76), (-1.02, 1.86, 0.76)], 0.06, "paint", (0, 0, -1), bevel=0.02)
     hull(m, 1.86, 1.97, (0.84, 1.02, -0.56, 0.76), (0.78, 0.95, -0.49, 0.7), "paint2", bevel=0.03)
-    # The raked front's plane: from (y 1.22, z -0.9) up to (y 1.86, z -0.56).
-    up = unit((0, 0.64, 0.34))
-    out = unit((0, 0.34, -0.64))
-    base = np.array([0, 1.22, -0.9])
+    # What stays of the raked front: a strip down each side of the visor, and the sill across under it, striped.
+    for sx in (-1, 1):
+        q = [on_rake(sx * CANOPY_X, 0), on_rake(sx * front_half(0), 0), on_rake(sx * front_half(1), 1), on_rake(sx * CANOPY_X, 1)]
+        slab(m, q, 0.07, "paint", -RAKE_OUT, bevel=0.012)
+        c = on_rake(sx * 0.875, 0.45, 0.05)
+        obox(m, c, ((1, 0, 0), RAKE_UP, RAKE_OUT), (0.05, 0.08, 0.05), "frame", bevel=0.012)
+        lathe(m, c + RAKE_OUT * 0.05, RAKE_OUT, [(0, 0.04), (0.012, 0.04)], "lens", 14)
+    w0, w1 = front_half(0), front_half(CANOPY_F0)
+    slab(m, [on_rake(-w0, 0), on_rake(w0, 0), on_rake(w1, CANOPY_F0), on_rake(-w1, CANOPY_F0)], 0.09, "paint2", -RAKE_OUT, bevel=0.01,
+         tags={"hazard": True})
+    # The sill's tread, where the pilot steps over: a chequered steel plate on its top, and the two latches the
+    # visor's tongues drop into, each with its bolt.
+    box(m, -0.62, 0.62, 1.22, 1.245, -0.86, -0.74, "frame", bevel=0.006)
+    for x in (-0.45, 0.45):
+        box(m, x - 0.05, x + 0.05, 1.22, 1.29, -0.8, -0.72, "frame", bevel=0.01)
+        cylinder(m, (x - 0.06, 1.265, -0.76), (x + 0.06, 1.265, -0.76), 0.016, "chrome", 10)
+    # The hinge's fixed knuckles under the roof's front edge, and its pin.
+    for x0, x1 in ((-0.74, -0.5), (-0.12, 0.12), (0.5, 0.74)):
+        cylinder(m, HINGE + (x0, 0, 0), HINGE + (x1, 0, 0), 0.03, "frame", 14)
+        box(m, x0 + 0.02, x1 - 0.02, HINGE[1] - 0.01, HINGE[1] + 0.03, HINGE[2] + 0.0, HINGE[2] + 0.12, "frame", bevel=0.008)
+    cylinder(m, HINGE + (-0.77, 0, 0), HINGE + (0.77, 0, 0), 0.012, "chrome", 10)
 
-    def on_rake(x, f, lift=0.0):
-        return base + up * (f * np.linalg.norm((0.64, 0.34))) + np.array([x, 0, 0]) + out * lift
-
-    # Glass in three panes behind a frame, the middle one widest.
-    f0, f1 = 0.2, 0.84
-    panes = [(-0.66, -0.25), (-0.21, 0.21), (0.25, 0.66)]
-    for x0, x1 in panes:
-        slab(m, [on_rake(x0, f0), on_rake(x1, f0), on_rake(x1, f1), on_rake(x0, f1)], 0.02, "glass", out, bevel=0.006)
-    frame_bars = [(-0.72, -0.66, f0 - 0.06, f1 + 0.06), (0.66, 0.72, f0 - 0.06, f1 + 0.06), (-0.25, -0.21, f0, f1), (0.21, 0.25, f0, f1),
-                  (-0.72, 0.72, f1, f1 + 0.07), (-0.72, 0.72, f0 - 0.08, f0)]
-    for x0, x1, g0, g1 in frame_bars:
-        slab(m, [on_rake(x0, g0), on_rake(x1, g0), on_rake(x1, g1), on_rake(x0, g1)], 0.055, "frame", out, bevel=0.012,
-             tags={"bolts": False})
-    # A brow over the visor, and lamps either side of it.
-    slab(m, [on_rake(-0.78, f1 + 0.07), on_rake(0.78, f1 + 0.07), on_rake(0.74, 1.0), on_rake(-0.74, 1.0)], 0.07, "paint2", out,
-         bevel=0.02)
-    for s in (-1, 1):
-        c = on_rake(s * 0.81, 0.45, 0.05)
-        obox(m, c, ((1, 0, 0), up, out), (0.09, 0.08, 0.05), "frame", bevel=0.012)
-        lathe(m, c + out * 0.05, out, [(0, 0.05), (0.012, 0.05)], "lens", 14)
+    # Inside: a floor plate, the seat, a console each side with its stick, the dash under the glass with its screens,
+    # and the visor rams' mountings, each fed by a hose from the back wall.
+    box(m, -0.9, 0.9, 1.22, 1.235, -0.72, 0.72, "frame", bevel=0.004)
+    e = SEAT_EYE
+    box(m, -0.15, 0.15, 1.235, 1.27, e[2] - 0.27, e[2] + 0.05, "frame", bevel=0.01)
+    box(m, -0.14, 0.14, 1.27, 1.295, e[2] - 0.25, e[2] + 0.04, "rubber", bevel=0.012)
+    lean = unit((0, 1, 0.14))
+    behind = unit((0, -0.14, 1))
+    obox(m, (0, 1.44, e[2] + 0.07), ((1, 0, 0), lean, behind), (0.145, 0.15, 0.022), "rubber", bevel=0.012)
+    obox(m, (0, 1.44, e[2] + 0.11), ((1, 0, 0), lean, behind), (0.155, 0.16, 0.02), "frame", bevel=0.01)
+    obox(m, (0, 1.62, e[2] + 0.1), ((1, 0, 0), lean, behind), (0.08, 0.05, 0.03), "rubber", bevel=0.015)
+    for sx in (-1, 1):
+        box(m, sx * 0.2, sx * 0.33, 1.235, 1.36, e[2] - 0.24, e[2] + 0.04, "frame", bevel=0.012)
+        base = np.array([sx * 0.265, 1.36, e[2] - 0.13])
+        lathe(m, base, (0, 1, 0), [(0, 0.035), (0.015, 0.035), (0.015, 0.012)], "rubber", 12)
+        cylinder(m, base, base + (0, 0.08, -0.025), 0.011, "chrome", 8)
+        cylinder(m, base + (0, 0.07, -0.022), base + (0, 0.13, -0.04), 0.019, "rubber", 10)
+    dash_top = [(-0.6, 1.33, -0.84), (0.6, 1.33, -0.84), (0.6, 1.36, -0.7), (-0.6, 1.36, -0.7)]
+    taper(m, "z", -0.86, -0.68, (-0.62, 0.62, 1.235, 1.33), (-0.6, 0.6, 1.235, 1.36), "frame", bevel=0.012)
+    toward = unit(SEAT_EYE - np.array([0, 1.36, -0.75]))
+    for x in (-0.34, 0.0, 0.34):
+        c = np.array([x, 1.37, -0.75]) + toward * 0.005
+        side = unit(np.cross((0, 1, 0), toward))
+        upv = unit(np.cross(toward, side))
+        obox(m, c, (side, upv, toward), (0.11, 0.06, 0.008), "frame", bevel=0.004)
+        obox(m, c + toward * 0.008, (side, upv, toward), (0.095, 0.05, 0.003), "lens", bevel=0.001)
+    for sx in (-1, 1):
+        b = RAM_BASE * (sx, 1, 1)
+        box(m, b[0] - 0.05, b[0] + 0.05, 1.235, b[1] - 0.01, b[2] - 0.06, b[2] + 0.06, "frame", bevel=0.01)
+        for dx in (-0.035, 0.035):
+            box(m, b[0] + dx - 0.008, b[0] + dx + 0.008, b[1] - 0.04, b[1] + 0.04, b[2] - 0.035, b[2] + 0.035, "frame", bevel=0.004)
+        cylinder(m, b + (-0.045, 0, 0), b + (0.045, 0, 0), 0.012, "chrome", 8)
+        cylinder(m, b + (0, -0.02, 0.05), (b[0], 1.25, 0.72), 0.012, "rubber", 8)
     # Front glacis plates on the chest, a hazard band under them, a number and the unit's badge.
     for s in (-1, 1):
         tags = {"stencil": [{"text": "27", "at": (-0.5, 0.97, -0.96), "h": 0.2, "aspect": 0.62}]} if s < 0 else \
@@ -1001,8 +1089,102 @@ def torso():
     for s in (-1, 1):
         vent(m, (s * 0.76, 1.05, 0.98), (0, 0, -s), (0, 1, 0), (s, 0, 0), 0.3, 0.42, 5)
     back = (exits[0] + exits[1]) / 2
-    points = {"shoulderL": [-1.25, 1.35, 0], "shoulderR": [1.25, 1.35, 0], "eye": [0, 1.45, -0.55], "back": r3(back)}
+    points = {"shoulderL": [-1.25, 1.35, 0], "shoulderR": [1.25, 1.35, 0], "eye": r3(SEAT_EYE), "back": r3(back),
+              "hinge": r3(HINGE), "ramR": r3(RAM_BASE), "ramL": r3(RAM_BASE * (-1, 1, 1))}
     return m, points
+
+
+def canopy():
+    """The visor: built where it sits closed, then moved to turn about its hinge."""
+    m = Mesh()
+    f0, f1 = 0.2, 0.84
+    x = CANOPY_X
+    # Its frame: a rim round it, two mullions between the panes, its lower bar with the latch tongues behind it.
+    bars = [(-x, -0.66, CANOPY_F0, 1.0), (0.66, x, CANOPY_F0, 1.0), (-0.25, -0.21, f0, f1), (0.21, 0.25, f0, f1),
+            (-0.66, 0.66, CANOPY_F0, f0)]
+    for x0, x1, g0, g1 in bars:
+        slab(m, [on_rake(x0, g0), on_rake(x1, g0), on_rake(x1, g1), on_rake(x0, g1)], 0.055, "frame", RAKE_OUT, bevel=0.012,
+             tags={"bolts": False})
+    # The rim's inner lip, the seal it closes onto.
+    for x0, x1, g0, g1 in ((-x, x, CANOPY_F0, CANOPY_F0 + 0.04), (-x, -x + 0.05, CANOPY_F0, 1.0), (x - 0.05, x, CANOPY_F0, 1.0)):
+        slab(m, [on_rake(x0, g0), on_rake(x1, g0), on_rake(x1, g1), on_rake(x0, g1)], 0.03, "rubber", -RAKE_OUT, bevel=0.006)
+    for xt in (-0.45, 0.45):
+        obox(m, on_rake(xt, CANOPY_F0 + 0.02, -0.05), ((1, 0, 0), RAKE_UP, RAKE_OUT), (0.03, 0.03, 0.03), "chrome", bevel=0.008)
+    # A brow over the glass, up to the hinge, and its knuckles between the roof's.
+    slab(m, [on_rake(-x, f1), on_rake(x, f1), on_rake(x - 0.02, 1.0), on_rake(-x + 0.02, 1.0)], 0.07, "paint2", RAKE_OUT, bevel=0.02)
+    for x0, x1 in ((-0.48, -0.14), (0.14, 0.48)):
+        cylinder(m, HINGE + (x0, 0, 0), HINGE + (x1, 0, 0), 0.03, "frame", 14)
+        top = on_rake((x0 + x1) / 2, 0.96, 0.05)
+        obox(m, (HINGE + top) / 2 + (0, 0, 0), ((1, 0, 0), unit(HINGE - top), RAKE_OUT), ((x1 - x0) / 2 - 0.02, np.linalg.norm(HINGE - top) / 2 + 0.02, 0.022),
+             "frame", bevel=0.008)
+    # A lug behind each side of the rim for a ram's rod, braced to the rim.
+    for sx in (-1, 1):
+        lug = on_rake(sx * RAM_LUG[0], RAM_LUG[1], RAM_LUG[2])
+        obox(m, lug, ((1, 0, 0), RAKE_UP, RAKE_OUT), (0.03, 0.05, 0.03), "frame", bevel=0.008)
+        rim = on_rake(sx * 0.71, RAM_LUG[1], 0.0)
+        obox(m, (lug + rim) / 2, (unit(rim - lug), RAKE_UP, np.cross(unit(rim - lug), RAKE_UP)), (np.linalg.norm(rim - lug) / 2 + 0.02, 0.06, 0.012),
+             "frame", bevel=0.005)
+    lugs = {"lugR": r3(on_rake(RAM_LUG[0], RAM_LUG[1], RAM_LUG[2]) - HINGE), "lugL": r3(on_rake(-RAM_LUG[0], RAM_LUG[1], RAM_LUG[2]) - HINGE)}
+    return shift(m, HINGE), lugs
+
+
+def canopy_glass():
+    """The visor's three panes, by themselves: its pilot looks through them, so for them they are not drawn."""
+    m = Mesh()
+    f0, f1 = 0.2, 0.84
+    for x0, x1 in [(-0.66, -0.25), (-0.21, 0.21), (0.25, 0.66)]:
+        slab(m, [on_rake(x0, f0), on_rake(x1, f0), on_rake(x1, f1), on_rake(x0, f1)], 0.02, "glass", RAKE_OUT, bevel=0.006)
+    return shift(m, HINGE), {}
+
+
+def ram_body():
+    """A visor ram's sleeve, from the eye it turns on at its base (the origin) out along -Z: closed, its rod is all but
+    in it; open, a little of the rod is still inside."""
+    m = Mesh()
+    cylinder(m, (-0.03, 0, 0), (0.03, 0, 0), 0.028, "frame", 12)
+    lathe(m, (0, 0, -0.02), (0, 0, -1), [(0, 0.02), (0.02, 0.03), (0.36, 0.03), (0.36, 0.036), (0.4, 0.036), (0.4, 0.02)], "frame", 14)
+    cylinder(m, (0, 0.03, -0.06), (0, 0.03, -0.33), 0.008, "rubber", 6)
+    return m, {"end": [0, 0, -0.4]}
+
+
+def ram_rod():
+    """A visor ram's rod, from its eye on the visor's lug (the origin) out along -Z, into the sleeve."""
+    m = Mesh()
+    cylinder(m, (-0.025, 0, 0), (0.025, 0, 0), 0.022, "frame", 12)
+    lathe(m, (0, 0, -0.015), (0, 0, -1), [(0, 0.016), (0.44, 0.016)], "chrome", 12)
+    return m, {"end": [0, 0, -0.44]}
+
+
+def hand():
+    """The hand that lifts a pilot into the cab, from the pin it hangs from under the gun's collar (the origin), kept
+    upright: a wrist block, a palm that goes against the pilot's back (+Z), and the knuckles its fingers turn on."""
+    m = Mesh()
+    cylinder(m, (-0.055, 0, 0), (0.055, 0, 0), 0.035, "frame", 14)
+    box(m, -0.05, 0.05, -0.13, -0.01, 0.0, 0.12, "frame", bevel=0.012)
+    piston(m, (0, -0.03, 0.13), (0, -0.2, 0.15), 0.02, 0.01)
+    taper(m, "z", 0.09, 0.135, (-0.135, 0.135, -0.46, -0.1), (-0.125, 0.125, -0.45, -0.11), "paint", bevel=0.015,
+          face_tags={"+z": {"hazard": True}})
+    box(m, -0.1, 0.1, -0.44, -0.12, 0.075, 0.09, "rubber", bevel=0.008)
+    for c in FINGER_R + [THUMB]:
+        cylinder(m, c + (0, -0.05, 0), c + (0, 0.05, 0), 0.028, "frame", 12)
+    return m, {"chest": r3(HAND_CHEST), "fingerR0": r3(FINGER_R[0]), "fingerR1": r3(FINGER_R[1]), "thumb": r3(THUMB)}
+
+
+def finger():
+    """One finger, from its hinge (the origin; it turns about Y): out along -Z and curling round toward -X, three
+    jointed links with rubber pads on their insides. Closed (as built) it wraps the front of a pilot's chest."""
+    m = Mesh()
+    pts = [np.array(v) for v in ((0, 0, 0), (0, 0, -0.1), (-0.05, 0, -0.17), (-0.12, 0, -0.19), (-0.17, 0, -0.15))]
+    for k in range(len(pts) - 1):
+        a, b = pts[k], pts[k + 1]
+        along = unit(b - a)
+        side = np.cross((0, 1, 0), along)
+        obox(m, (a + b) / 2, (side, (0, 1, 0), along), (0.022, 0.032 - 0.004 * k, np.linalg.norm(b - a) / 2 + 0.012), "frame",
+             bevel=0.008)
+        obox(m, (a + b) / 2 - side * 0.022, (side, (0, 1, 0), along), (0.006, 0.024, np.linalg.norm(b - a) / 2 - 0.005), "rubber",
+             bevel=0.003)
+        cylinder(m, b + (0, -0.03, 0), b + (0, 0.03, 0), 0.02, "frame", 10)
+    return m, {}
 
 
 def thigh():
@@ -1128,7 +1310,12 @@ def arm_gun():
     lathe(m, (ax_x, ax_y, -0.9), (0, 0, -1), [(0, 0.21), (0.05, 0.24), (0.17, 0.24), (0.2, 0.21)], ["frame", "paint", "frame"], 28)
     lathe(m, (ax_x, ax_y, -0.96), (0, 0, -1), [(0, 0.236), (0, 0.244), (0.08, 0.244), (0.08, 0.236), (0, 0.236)], "paint", 28,
           caps=False, tags={"hazard": True})
-    points = {"muzzle": [ax_x, ax_y, -1.9], "barrels": [ax_x, ax_y, -1.1]}
+    # The clevis under the collar the boarding hand hangs from, and its pin.
+    for dx in (-0.065, 0.065):
+        box(m, GRAB[0] + dx - 0.012, GRAB[0] + dx + 0.012, GRAB[1] - 0.04, -0.76, GRAB[2] - 0.05, GRAB[2] + 0.05, "frame", bevel=0.006)
+    box(m, GRAB[0] - 0.08, GRAB[0] + 0.08, -0.79, -0.75, GRAB[2] - 0.07, GRAB[2] + 0.07, "frame", bevel=0.01)
+    cylinder(m, GRAB + (-0.08, 0, 0), GRAB + (0.08, 0, 0), 0.016, "chrome", 10)
+    points = {"muzzle": [ax_x, ax_y, -1.9], "barrels": [ax_x, ax_y, -1.1], "grab": r3(GRAB)}
     return m, points
 
 
@@ -1189,6 +1376,12 @@ PARTS = [
     ("arm_gun", arm_gun, 1024, 4.5, 16),
     ("arm_rockets", arm_rockets, 1024, 4.5, 17),
     ("barrels", barrels, 1024, 3.95, 18),
+    ("canopy", canopy, 1024, 4.95, 19),
+    ("canopy_glass", canopy_glass, 256, 4.95, 20),
+    ("ram_body", ram_body, 256, 4.5, 21),
+    ("ram_rod", ram_rod, 256, 4.6, 22),
+    ("hand", hand, 512, 4.0, 23),
+    ("finger", finger, 256, 4.0, 24),
 ]
 
 

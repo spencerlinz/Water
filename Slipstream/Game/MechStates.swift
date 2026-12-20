@@ -237,6 +237,10 @@ extension Game {
         } else if m.ultraT > 0 {
             // SYLVARA going down for the MK-Ultra Shot (`MindControl.swift`).
             m.states.kneel = Swift.min(1, m.states.kneel + dt / (Mech.ultraCharge * 0.6))
+        } else if m.pilot != nil && m.boardsByHand && m.embarkT < 1 {
+            // Down while its hand lifts its pilot in; up as they sit.
+            m.states.kneel = m.embarkT < Mech.boardRise ? Swift.min(1, m.states.kneel + dt / Mech.kneelTime)
+                : Swift.min(m.states.kneel, 1 - smoothstep(Mech.boardRise, 1, m.embarkT))
         } else if m.pilot != nil {
             // Rising as its pilot climbs in (or up again from a shot that missed).
             m.states.kneel = Swift.max(Swift.min(m.states.kneel, 1 - m.embarkT), m.isSylvara ? m.states.kneel - dt / 0.5 : 0)

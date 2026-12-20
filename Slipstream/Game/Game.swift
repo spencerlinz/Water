@@ -243,6 +243,8 @@ final class Game {
     let effects = Effects()
     var soldiers: [Soldier] = []
     var player: Soldier!
+    /// Whether `--try-cockpit`'s mech has been put down this match (`MechBoarding.swift`).
+    var triedCockpit = false
     /// The outfit each soldier wears, indexed by soldier id.
     var characterIDs: [String] = []
 
@@ -890,6 +892,7 @@ final class Game {
 
     func update(dt: Float, playerCmd: UserCmd?) {
         time += dt
+        tryCockpit()
         updateBullets(dt: dt)
         updateBarrels(dt: dt)
         for s in soldiers where s.blind > 0 || s.deaf > 0 {

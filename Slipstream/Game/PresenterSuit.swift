@@ -131,7 +131,7 @@ extension Presenter {
 
     /// Over the suit's right shoulder, from behind, pulled in where a wall is in the way: its view turns about the
     /// pivot the game aims from (`Game.suitPivot`), so the middle of the picture is where its guns converge.
-    func suitCamera(_ v: Soldier, dt: Float) -> float3 {
+    func suitCamera(_ v: Soldier, dt: Float, ownEyes: Bool = true) -> float3 {
         var pivot = game.suitPivot(v, at: v.pos + v.visualOffset)
         // Up a step or onto a ledge the view eases rather than jumps, as the first-person eye does.
         if let y = suitPivotY, abs(pivot.y - y) < 0.8, v.onGround {
@@ -140,7 +140,16 @@ extension Presenter {
         } else {
             suitPivotY = pivot.y
         }
+        // Through their own eyes.
+        if ownEyes { return pivot }
         let fwd = viewForward(yaw: v.yaw, pitch: v.pitch)
+        // Watched over their shoulder: up and out to the right of their eyes (as far as the wall beside them lets it).
+        let side = float3(cos(v.yaw), 0, -sin(v.yaw)) * Suit.watchSide + float3(0, Suit.watchLift, 0)
+        if let h = game.world.raycast(origin: pivot, dir: normalize(side), maxT: length(side) + 0.25) {
+            pivot += normalize(side) * Swift.max(h.t - 0.25, 0)
+        } else {
+            pivot += side
+        }
         // Further back the faster they go.
         let want = Suit.cameraBack + 0.9 * saturate((length(v.vel) - 8) / 20)
         var back = want
@@ -302,6 +311,8 @@ extension Presenter {
         // Its lights dim with its battery, on anyone's suit (`suitGlow`).
         let charge = Presenter.suitGlow(s)
         for p in look.pieces[fit] ?? [] {
+            // Seen from inside the helmet, the helmet isn't drawn (`headless`).
+            if headless == s.id && headJoints.contains(p.joint) { continue }
             var item = DrawItem(model: p.model, matrix: carried(p.joint) * p.place, baked: baked, visibleInScene: !isViewer)
             item.glow = 0.04 + 0.96 * charge
             f.items.append(item)

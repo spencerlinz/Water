@@ -3,7 +3,7 @@
     "pelvis": {"model": "mech_pelvis", "pivot": [0.0, 0.48, 0.0],
                 "points": {"hipL": [-0.55, 0.0, 0.0], "hipR": [0.55, 0.0, 0.0], "waist": [0.0, 0.35, 0.0]}},
     "torso": {"model": "mech_torso", "pivot": [0.0, 0.0, -0.25562],
-               "points": {"shoulderL": [-1.25, 1.35, 0.0], "shoulderR": [1.25, 1.35, 0.0], "eye": [0.0, 1.45, -0.55], "back": [0.0, 0.5058, 1.3604]}},
+               "points": {"shoulderL": [-1.25, 1.35, 0.0], "shoulderR": [1.25, 1.35, 0.0], "eye": [0.0, 1.55, -0.36], "back": [0.0, 0.5058, 1.3604], "hinge": [0.0, 1.875, -0.535], "ramR": [0.69, 1.28, -0.3], "ramL": [-0.69, 1.28, -0.3]}},
     "thigh": {"model": "mech_thigh", "pivot": [0.0, 1.47, 0.03255],
                "points": {"knee": [0.0, -1.25, 0.0]}},
     "shin": {"model": "mech_shin", "pivot": [0.0, 1.45, 0.04378],
@@ -11,10 +11,22 @@
     "foot": {"model": "mech_foot", "pivot": [0.0, 0.25, 0.17],
               "points": {"sole": [0.0, -0.25, 0.0]}},
     "arm_gun": {"model": "mech_arm_gun", "pivot": [-0.465, 0.91, 0.335],
-                 "points": {"muzzle": [0.42, -0.55, -1.9], "barrels": [0.42, -0.55, -1.1]}},
+                 "points": {"muzzle": [0.42, -0.55, -1.9], "barrels": [0.42, -0.55, -1.1], "grab": [0.42, -0.85, -0.92]}},
     "arm_rockets": {"model": "mech_arm_rockets", "pivot": [0.45, 0.98, 0.2426],
                      "points": {"muzzle": [-0.57, -0.62, -0.9]}},
     "barrels": {"model": "mech_barrels", "pivot": [0.0, 0.19, 0.4],
-                 "points": {}}
+                 "points": {}},
+    "canopy": {"model": "mech_canopy", "pivot": [0.0, 0.62567, 0.16857],
+                "points": {"lugR": [0.69, -0.2671, -0.091], "lugL": [-0.69, -0.2671, -0.091]}},
+    "canopy_glass": {"model": "mech_canopy_glass", "pivot": [0.0, 0.52419, 0.19703],
+                      "points": {}},
+    "ram_body": {"model": "mech_ram_body", "pivot": [0.0, 0.0351, 0.196],
+                  "points": {"end": [0.0, 0.0, -0.4]}},
+    "ram_rod": {"model": "mech_ram_rod", "pivot": [0.0, 0.022, 0.2165],
+                 "points": {"end": [0.0, 0.0, -0.44]}},
+    "hand": {"model": "mech_hand", "pivot": [0.0, 0.457, -0.06472],
+              "points": {"chest": [0.0, -0.27, 0.0], "fingerR0": [0.13, -0.2, 0.08], "fingerR1": [0.13, -0.38, 0.08], "thumb": [-0.13, -0.29, 0.08]}},
+    "finger": {"model": "mech_finger", "pivot": [0.08051, 0.032, 0.10136],
+                "points": {}}
   }
 }

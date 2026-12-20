@@ -454,6 +454,9 @@ extension MechTest {
         outside.brain = nil
         put(outside, m.pos - ahead * (Mech.bubbleRadius + 12))
         m.health = 12000
+        // Kept going: its first second may finish off the last enemy squad left (how many are, by now, is up to how the
+        // bots' own fights went), and a match that's over stops.
+        game.royale?.squadsLeft = Swift.max(game.royale?.squadsLeft ?? 0, 6)
         game.update(dt: dt, playerCmd: g0)
         let up = m.bubbleT > 0 && !m.shieldWhole
         check("it goes up holding 10,000", m.bubbleHP == Mech.bubbleHealth, String(format: "%.0f", m.bubbleHP))

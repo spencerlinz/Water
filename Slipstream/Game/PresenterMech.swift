@@ -218,6 +218,7 @@ extension Presenter {
             }
             addPiece(look, m, "arm_gun", p.armR, put)
             addPiece(look, m, "arm_rockets", p.armL, put)
+            addCab(look, m, p, put)
             if look.parts["barrels"] != nil, let mount = gun.points["barrels"] {
                 addPiece(look, m, "barrels", p.armR * float4x4(translation: mount * Mech.size) * float4x4(rotationZ: m.barrels), put)
             }

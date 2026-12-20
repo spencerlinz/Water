@@ -201,6 +201,26 @@ final class Presenter {
     /// The mech whose body isn't drawn this frame: the player's SYLVARA while they look through its scope, from its
     /// eyepiece (its laser and the rest still are).
     var hiddenMech: Int?
+    /// The mech whose visor's glass isn't drawn this frame: the one the view is from inside of (`MechBoarding.swift`).
+    var glassHidden: Int?
+    /// Where the player's eyes were last on foot, and where they were as they began climbing into a mech (by its id):
+    /// the start of the walk to its crane.
+    var lastFootEye: float3?
+    var boardFrom: (mech: Int, eye: float3?)?
+    /// Whose body is drawn without its head this frame: someone in the anti-mech suit looked out of (their arms and guns
+    /// are in view, drawn on their own body).
+    var headless: Int?
+    /// The joints of the head (and the hair and anything else under it), for drawing a body without it.
+    lazy var headJoints: Set<Int> = {
+        var set: Set<Int> = [rig.head]
+        for j in 0..<rig.jointCount {
+            var p = rig.parents[j]
+            while p >= 0 { if p == rig.head { set.insert(j); break }; p = rig.parents[p] }
+        }
+        return set
+    }()
+    /// Pilots being lifted into their mechs, where their bodies stand this frame (by soldier id).
+    var boardingRoots: [Int: float4x4] = [:]
     /// The mech whose eyes the view is through, when it is a RAIJIN in the void (`MechRaijin.swift`): nobody else is drawn
     /// for it, and the world is drawn as from the void. How far that look is on (eased, 0–1).
     var voidSeer: Mech?
@@ -1922,6 +1942,7 @@ final class Presenter {
     }
 
     func rootMatrix(_ s: Soldier) -> float4x4 {
+        if s.mechID != nil, let at = boardingRoots[s.id] { return at }
         if let at = s.anim.drawnPos { return float4x4(translation: at) * float4x4(rotationY: s.anim.drawnYaw + .pi / 2) }
         // (The katana's spin turns the whole body round under the blade.)
         let spin = s.kit.suit ? s.katana.spinTurn : 0
@@ -2174,6 +2195,19 @@ final class Presenter {
 
         // Camera ------------------------------------------------------------------------
         hiddenMech = nil
+        glassHidden = nil
+        headless = nil
+        if player.alive && player.mechID == nil { lastFootEye = player.viewEye }
+        // Pilots being lifted in, drawn where they are: walking up, in its hand, stepping over the sill.
+        boardingRoots.removeAll(keepingCapacity: true)
+        for m in game.mechs where Game.boarding(m) {
+            guard let id = m.pilot, let s = game.soldiers.first(where: { $0.id == id }) else { continue }
+            let from = s === player && boardFrom?.mech == m.id ? boardFrom?.eye : nil
+            let b = game.boardingState(m, game.pose(of: m, boarding: false), from: from).boarding
+            if let feet = b.feet {
+                boardingRoots[id] = float4x4(translation: feet) * float4x4(rotationY: b.bodyYaw + .pi / 2)
+            }
+        }
         var watching: Soldier?
         if player.alive {
             deathCamT = 0
@@ -2263,32 +2297,57 @@ final class Presenter {
             viewer = nil
         } else if let pilot = cameraSoldierOverride == nil ? (player.alive ? player : watching) : nil, pilot.alive,
                   let m = game.mech(piloting: pilot) {
-            // Piloting a mech: from behind and above it, over its shoulder, pulled in where something is in the way.
-            // Watching someone who pilots one is the same view as theirs ("through their eyes" is never from inside the
-            // hull, with the gun they had on foot); over their shoulder, the same from further back.
+            // Piloting a mech: from its cockpit, looking out through its visor (`MechBoarding.swift`), or on the way in, from
+            // their own eyes as its crane lifts them. Watching someone who pilots one through their eyes is the same;
+            // over their shoulder, from behind and above it, pulled in where something is in the way.
             let theirs = pilot === player || spectateView == .firstPerson
             cockpit = m
             let pilotYaw = pilot.anim.drawnPos == nil ? pilot.yaw : pilot.anim.drawnYaw
             let pilotPitch = pilot.anim.drawnPos == nil ? pilot.pitch : pilot.anim.drawnPitch
             let v = Mech.view(of: m, yaw: pilotYaw, pitch: pilotPitch)
             // Its weight: a little of the hips' rise and fall, a dip at each footfall, dropping back behind a dash, the
-            // guns' kick. The eye only moves up and down and along the view, so turning back onto where the guns aim
-            // is in pitch alone.
+            // guns' kick.
             let feel = mechFeel(m, dt: dt)
-            // Pulled in where something drawn is behind, as close as it needs: never inside a building.
-            let back = game.mechEyeBack(pivot: v.pivot, forward: v.forward,
-                                        back: length(v.eye - v.pivot) * (theirs ? 1 : Presenter.watchedMechPullBack) + feel.back)
-            eye = v.pivot - v.forward * back + float3(0, feel.up, 0)
-            // Pulled right in (a wall behind it and one at its shoulder), inside its own hull: the hull isn't drawn.
-            if back < m.spec.radius * 3, !(m.isPhasm && m.phasm.ads > 0.01), m.holds(eye, game.pose(of: m), margin: 0.3) { hiddenMech = m.id }
             yaw = pilotYaw
             pitch = pilotPitch
-            if abs(feel.up) > 1e-4 || abs(feel.back) > 1e-4 {
-                let aim = v.pivot + v.forward * Swift.max(8, length(game.mechAim(m) - v.pivot))
-                pitch = asin(simd_clamp(normalize(aim - eye).y, -1, 1))
+            if theirs {
+                var p = game.pose(of: m)
+                var boarding: MechBoarding?
+                if Game.boarding(m) {
+                    if boardFrom?.mech != m.id { boardFrom = (m.id, pilot === player ? lastFootEye : nil) }
+                    let state = game.boardingState(m, game.pose(of: m, boarding: false), from: boardFrom?.eye)
+                    p = state.pose
+                    boarding = state.boarding
+                } else if boardFrom?.mech == m.id {
+                    boardFrom = nil
+                }
+                if let e = boarding?.eye {
+                    eye = e
+                } else {
+                    // In the seat: the hull's sway is the eye's, and a little of the guns' kick.
+                    eye = p.torso.transformPoint(m.spec.cockpit) + float3(0, feel.up * 0.35, 0) - v.forward * (feel.back * 0.15)
+                }
+                // Inside the cab, they look through the visor's glass, not at it.
+                if m.boardsByHand && (boarding?.eye == nil || m.embarkT > Mech.boardStepIn.0 + 0.04) { glassHidden = m.id }
+                // Their own body, walking up and in its hand, casts a shadow and no more.
+                ownEyes = true
+                viewer = pilot
+            } else {
+                let w = Mech.chaseView(of: m, yaw: pilotYaw, pitch: pilotPitch)
+                // Pulled in where something drawn is behind, as close as it needs: never inside a building.
+                let back = game.mechEyeBack(pivot: w.pivot, forward: w.forward,
+                                            back: length(w.eye - w.pivot) * Presenter.watchedMechPullBack + feel.back)
+                eye = w.pivot - w.forward * back + float3(0, feel.up, 0)
+                // Pulled right in (a wall behind it and one at its shoulder), inside its own hull: the hull isn't drawn.
+                if back < m.spec.radius * 3, m.holds(eye, game.pose(of: m), margin: 0.3) { hiddenMech = m.id }
+                if abs(feel.up) > 1e-4 || abs(feel.back) > 1e-4 {
+                    let aim = w.pivot + w.forward * Swift.max(8, length(game.mechAim(m) - w.pivot))
+                    pitch = asin(simd_clamp(normalize(aim - eye).y, -1, 1))
+                }
+                viewer = nil
             }
+            // (No hands of their own held up in front of them: they're at the sticks.)
             firstPerson = false
-            viewer = nil
             speedFov = damp(speedFov, saturate((m.speed - 9) / 20) * 8, 5, dt)
             targetFov += speedFov
             // SYLVARA's scope (the sights key): four times closer, from its eyepiece, looking straight at where the shot
@@ -2324,8 +2383,11 @@ final class Presenter {
                 targetFov += (zoomed - targetFov) * a
             }
         } else if let v = viewer, firstPerson, v.alive, v.kit.suit, !v.kit.aboard, v.mechID == nil {
-            // In the anti-mech suit: over its right shoulder (the player, or someone watched), further back the faster.
-            eye = suitCamera(v, dt: dt)
+            // In the anti-mech suit: through their own eyes, their own arms and guns in front of them, their head not
+            // drawn. Watched over their shoulder (a spectator's third person), from behind and up, further back the faster.
+            let theirs = v === player || spectateView == .firstPerson
+            eye = suitCamera(v, dt: dt, ownEyes: theirs)
+            if theirs { headless = v.id }
             yaw = v.yaw
             pitch = v.pitch
             firstPerson = false
@@ -2501,7 +2563,7 @@ final class Presenter {
         if voidLook < 0.002 { voidLook = 0 }
         // Soldiers --------------------------------------------------------------------------
         // (In Mech Killstreak a pilot goes down with the mech: nobody's body lies by the wreck.)
-        for s in shownSoldiers where s.mechID == nil && (staged || s.alive || !game.killstreakMode) && voidSeer == nil {
+        for s in shownSoldiers where (s.mechID == nil || boardingRoots[s.id] != nil) && (staged || s.alive || !game.killstreakMode) && voidSeer == nil {
             // Soldiers walk through each other, and in a crowd the camera ends up inside a teammate's head. Enemies stay
             // visible however close they are: nobody should get shot by someone they can't see.
             let onTopOfCamera = firstPerson && s.team == viewer?.team && length(float2(s.pos.x - eye.x, s.pos.z - eye.z)) < 0.75
@@ -2521,6 +2583,13 @@ final class Presenter {
                 skin.suitGlow = Presenter.suitGlow(s)
             }
             if let hc = skin.outfit.hairChain, let chain = swingHair(s, hc, root: root, dt: dt) { skin.hairChain = chain }
+            // Looked out of from inside the suit's helmet: the head and all on it drawn shrunk to a point.
+            if headless == s.id, s.anim.globals.count > rig.head {
+                let at = float4(s.anim.globals[rig.head].translation, 1)
+                for j in headJoints where j < skin.palette.count { skin.palette[j] = float4x4(columns: (.zero, .zero, .zero, at)) }
+                skin.dualQuaternion = false
+                skin.hairChain = []
+            }
             // In a royale your squadmates have a faint teal outline, so you know them at a glance in a fight.
             if game.mode == .royale, let v = viewer, s !== v, s.squad == v.squad, s.alive {
                 skin.rim = float4(0.018, 0.055, 0.05, 1)

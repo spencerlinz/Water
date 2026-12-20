@@ -77,6 +77,9 @@ enum Suit {
     static let pivotHeight: Float = Body.standEye
     static let pivotCrouch: Float = Body.crouchEye
     static let pivotSide: Float = 0
+    /// From the drawn head's joint to its eyes: ahead, and up.
+    static let eyesAhead: Float = 0.11
+    static let eyesUp: Float = 0.08
     /// Watching someone in the suit over their shoulder: how far behind, and how far up and out to the right of their eyes.
     static let cameraBack: Float = 3.0
     static let watchLift: Float = 0.25

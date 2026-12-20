@@ -209,6 +209,30 @@ enum MechTest {
         // (Less a little if it came down on a car, which blows up under it.)
         check("it comes with half its armor and its cannon, nothing else", mech.health > Mech.baseHealth - 400 && mech.health <= Mech.baseHealth
               && mech.maxHealth == Mech.baseHealth && mech.features == .starting, "health \(Int(mech.health))")
+        // Climbing out: the way in played backward (`MechBoarding.swift`), and down on their feet before it; then in again.
+        do {
+            step(0.2)
+            var out = UserCmd(yaw: me.yaw, pitch: 0)
+            out.use = true
+            step(0.1, cmd: out)
+            check("Use in the seat begins climbing out: still its pilot while it lets them down", mech.leaving && mech.pilot == me.id && me.mechID == mech.id)
+            var opened: Float = 0, knelt: Float = 0
+            for _ in 0..<Int(Mech.embarkTime * Mech.leaveTimeScale * 0.9 * 60) {
+                step(1.0 / 60)
+                opened = Swift.max(opened, Game.canopyAngle(mech))
+                knelt = Swift.max(knelt, mech.states.kneel)
+            }
+            step(Mech.embarkTime * Mech.leaveTimeScale * 0.1 + 0.4)
+            let ground = map.world.groundHeight(at: me.pos + float3(0, 3, 0), radius: 0.3)
+            let apart = length(float2(me.pos.x - mech.pos.x, me.pos.z - mech.pos.z))
+            check("on the way out its visor opens and it kneels; then they stand on the ground in front of it, out", opened > 1 && knelt > 0.9
+                  && me.mechID == nil && mech.pilot == nil && !mech.leaving && me.alive && abs(me.pos.y - ground) < 0.3 && apart > Mech.radius && apart < Mech.radius + 8,
+                  String(format: "visor %.2f, kneel %.2f, %.1f m from it, %.2f m off the ground", opened, knelt, apart, me.pos.y - ground))
+            step(0.2)
+            step(0.1, cmd: use)
+            step(Mech.embarkTime + 0.2)
+            check("and Use climbs back in", me.mechID == mech.id && mech.pilot == me.id && mech.embarkT >= 1)
+        }
         let landedHealth = mech.health
         do {
             var bare = UserCmd(yaw: mech.yaw, pitch: 0)

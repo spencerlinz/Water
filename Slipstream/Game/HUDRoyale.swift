@@ -239,14 +239,14 @@ extension HUD {
         let center = p.kit.aboard ? r.shipPos : p.pos
         let scale = size / span
         func at(_ q: float2) -> float2 { float2(ox + size * 0.5 + (q.x - center.x) * scale, oy + size * 0.5 + (q.y - center.z) * scale) }
-        ui.rect(ox, oy, size, size, float4(0.05, 0.07, 0.09, 0.72))
+        ui.rect(ox, oy, size, size, float4(0.05, 0.07, 0.09, seeThrough ? 0.25 : 0.72))
         if let pic = mapPicture() {
             // The 700 m round the player, cut from the map picture.
             let L = r.layout.playable
             let mapSpan = Swift.max(L.max.x - L.min.x, L.max.z - L.min.z)
             let u0 = float2((center.x - span * 0.5 - L.min.x) / mapSpan, (center.z - span * 0.5 - L.min.z) / mapSpan)
             let u1 = u0 + float2(repeating: span / mapSpan)
-            ui.image(pic, ox, oy, size, size, tint: float4(1, 1, 1, 0.92), uv0: u0, uv1: u1)
+            ui.image(pic, ox, oy, size, size, tint: float4(1, 1, 1, seeThrough ? 0.5 : 0.92), uv0: u0, uv1: u1)
         }
         ui.frame(ox, oy, size, size, 1.5, float4(1, 1, 1, 0.25))
         drawRings(ui, r, at: at, scale: scale, clip: (ox, oy, size, size))
@@ -650,13 +650,16 @@ extension HUD {
     private func drawMech(_ ui: UIBatch, _ m: Mech) {
         let W = ui.size.x, H = ui.size.y
         let x = W * 0.5 - 300, y = H - 100
-        ui.rect(x, y, 600, 82, dim)
+        // Its own look, matched to its cab (`HUDMechStyle.swift`).
+        let look = mechStyle(m)
+        ui.rect(x, y, 600, 82, float4(look.panel.x, look.panel.y, look.panel.z, seeThrough ? Swift.min(look.panel.w, 0.25) : look.panel.w))
+        drawMechTrim(ui, look, x: x, y: y, w: 600, h: 82)
         let frac = saturate(m.health / m.maxHealth)
-        let hull = frac > 0.35 ? float4(1, 0.78, 0.3, 1) : float4(1, 0.35, 0.25, 0.75 + 0.25 * sin(pulse * 8))
+        let hull = frac > 0.35 ? look.hull : float4(1, 0.35, 0.25, 0.75 + 0.25 * sin(pulse * 8))
         // SYLVARA comes with all the armour it will ever have.
         let armored = m.has(.armor) || m.spec.shop.isEmpty
         let named = m.spec.name + (armored ? "" : "  -  HALF ARMOR") + (m.tide ? "  -  ON THE TIDE" : "")
-        ui.text(named, x + 14, y + 8, size: 16, color: m.tide ? HUD.tideBlue : float4(1, 1, 1, 0.7))
+        ui.text(named, x + 14, y + 8, size: 16, color: m.tide ? HUD.tideBlue : look.name)
         // SYLVARA's special round, when one is in, beside her name (`roundStatus`).
         if m.isSylvara, let loaded = roundStatus(m) {
             ui.text(loaded, x + 24 + ui.measure(named, size: 16), y + 10, size: 13, color: m.round == .standard ? float4(0.8, 0.45, 1, 1) : m.round.color)
@@ -686,10 +689,10 @@ extension HUD {
             // A long one (a mouse button's name, a long weapon) is drawn smaller to stay in its slot.
             let label = owned ? "\(key)  \(said)" : said
             let ls = Swift.min(13, 13 * (slotW - 10) / Swift.max(ui.measure(label, size: 13), 1))
-            ui.text(label, sx, y + 50 + (13 - ls) * 0.5, size: ls, color: owned ? (hot ? float4(1, 0.4, 0.3, 1) : float4(1, 1, 1, 0.8)) : float4(1, 1, 1, 0.3))
+            ui.text(label, sx, y + 50 + (13 - ls) * 0.5, size: ls, color: owned ? (hot ? float4(1, 0.4, 0.3, 1) : look.label) : float4(1, 1, 1, 0.3))
             if owned {
                 ui.rect(sx, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
-                ui.rect(sx, y + 68, (slotW - 14) * saturate(fill), 6, hot ? float4(1, 0.35, 0.25, 1) : fill >= 1 ? float4(0.45, 0.8, 1, 1) : float4(0.45, 0.8, 1, 0.5))
+                ui.rect(sx, y + 68, (slotW - 14) * saturate(fill), 6, hot ? float4(1, 0.35, 0.25, 1) : fill >= 1 ? look.ready : look.filling)
             } else {
                 ui.text("BUY AT A STATION", sx, y + 66, size: 9, color: float4(1, 1, 1, 0.3))
             }
@@ -719,7 +722,7 @@ extension HUD {
             }
             drawSylvaraCharge(ui, m)
             if m.embarkT < 1 {
-                ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+                ui.text(m.leaving ? "CLIMBING OUT" : "CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
             }
             return
         }
@@ -762,7 +765,7 @@ extension HUD {
                     W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
             drawPhasmReticle(ui, m)
             if m.embarkT < 1 {
-                ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+                ui.text(m.leaving ? "CLIMBING OUT" : "CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
             }
             return
         }
@@ -770,7 +773,7 @@ extension HUD {
             // RAIJIN (`MechRaijin.swift`, `HUDRaijin.swift`): the combo, the heal, the core, the void.
             drawRaijinSlots(ui, m, x: x, y: y, slotW: slotW, swordKey: swordKey, climbOut: climbOut)
             if m.embarkT < 1 {
-                ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+                ui.text(m.leaving ? "CLIMBING OUT" : "CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
             }
             return
         }
@@ -803,7 +806,7 @@ extension HUD {
             ui.text("\(inputName(.sprint)) RUN    YOUR TRAIL POISONS ENEMIES ON FOOT\(inTrail ? " (SOMEONE'S IN IT)" : "")\(climbOut)", W * 0.5, y - 20, size: 13,
                     color: float4(1, 1, 1, 0.5), align: .center)
             if m.embarkT < 1 {
-                ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+                ui.text(m.leaving ? "CLIMBING OUT" : "CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
             }
             return
         }
@@ -833,7 +836,7 @@ extension HUD {
             ui.text("\(inputName(.fire)) AGAIN TO CALL THE SPEAR BACK    \(inputName(.sprint)) RUN\(climbOut)", W * 0.5, y - 20, size: 13,
                     color: float4(1, 1, 1, 0.5), align: .center)
             if m.embarkT < 1 {
-                ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+                ui.text(m.leaving ? "CLIMBING OUT" : "CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
             }
             return
         }
@@ -851,10 +854,10 @@ extension HUD {
             slot(1, .cannon, inputName(.fire), "CANNON", m.overheated ? m.heat : 1 - m.heat, m.overheated)
             slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / m.rocketLoadTime, false)
             slot(3, .sword, swordKey, "SWORD", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.swingCooldown, false)
-            ui.text("\(inputName(.sprint)) RUN\(climbOut)    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
+            ui.text("\(inputName(.sprint)) RUN\(climbOut)    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13, color: look.hint, align: .center)
         }
         if m.embarkT < 1 {
-            ui.text("CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+            ui.text(m.leaving ? "CLIMBING OUT" : "CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
         }
     }
 

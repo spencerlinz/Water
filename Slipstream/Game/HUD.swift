@@ -62,7 +62,13 @@ final class HUD {
     private var cueTime: Float = 0
     private var dropMessage: (text: String, time: Float) = ("", 0)
     let white = float4(1, 1, 1, 1)
-    let dim = float4(0.04, 0.05, 0.06, 0.55)
+    /// Panels' backing: fainter from a mech's seat or the anti-mech suit, where what is through the glass matters most.
+    var dim: float4 { float4(0.04, 0.05, 0.06, seeThrough ? 0.22 : 0.55) }
+    /// Whether the player looks out of a mech's cab or the suit's visor: the panels round the edges let the view through.
+    var seeThrough: Bool {
+        guard let p = game.player, p.alive else { return false }
+        return p.mechID != nil || p.kit.suit
+    }
     var pulse: Float = 0
     /// Seconds the player has been dead, counted here so that it is the same on a host and on a client.
     private var deadFor: Float = 0
@@ -214,8 +220,20 @@ final class HUD {
         ui.text(banner.sub, W * 0.5, H * 0.2 + 72, size: 19, color: float4(1, 1, 1, 0.9 * a), align: .center)
     }
 
+    /// The first-person test branch's build, by when it was built, faint in the top left corner.
+    static let buildTag: String = {
+        let f = DateFormatter()
+        f.dateFormat = "MMM d  HH:mm"
+        let built = BuildInfo.number > 0 ? f.string(from: Date(timeIntervalSince1970: TimeInterval(BuildInfo.number))).uppercased() : "DEV"
+        return "FIRST-PERSON TEST  -  BUILT \(built)"
+    }()
+
+    private func drawBuildTag(_ ui: UIBatch) {
+        ui.text(HUD.buildTag, 12, 8, size: 11, color: float4(1, 1, 1, 0.45))
+    }
+
     func draw(_ ui: UIBatch, dt: Float, cameraYaw: Float) {
-        defer { drawCareer(ui, dt: dt) }
+        defer { drawCareer(ui, dt: dt); drawBuildTag(ui) }
         rightStackTop = ui.size.y - 110
         centreBusy = false
         pulse += dt

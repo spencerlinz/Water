@@ -228,8 +228,9 @@ final class Mech {
     /// From the right shoulder to the cannon's muzzle, and from the left to the rocket pod's.
     static let gunMuzzle = float3(0.42, -0.55, -1.9) * size
     static let rocketMuzzle = float3(-0.57, -0.62, -0.9) * size
-    /// From the waist: where the pilot sits and looks out, in the seat in its cab (`Tools/build_mech.py`'s `SEAT_EYE`).
-    static let cockpit = float3(0, 1.55, -0.36) * size
+    /// From the waist: where the pilot looks out, in its cab: sitting forward, up to the glass, from the seat at
+    /// `Tools/build_mech.py`'s `SEAT_EYE` (0, 1.55, -0.36), so the dash sits low and the frame out to the sides.
+    static let cockpit = float3(0, 1.6, -0.5) * size
     /// The weak spot in its front, where a shot gets at the cockpit: its visor, before the seat.
     static let visorWeakSpot = float3(0, 1.45, -0.55) * size
 

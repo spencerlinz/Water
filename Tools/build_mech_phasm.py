@@ -9,7 +9,13 @@ separate rigid parts that the game puts together and turns about their joints.
     pelvis       a narrow faceted hip block, the hip knuckles and the waist bearing
     torso        a thin segmented spine for a waist, a faceted thorax swept to a keel in front with a hunched carapace of
                  plates behind, four shoulder sockets (an upper pair for climbing, a lower pair for the gun and
-                 grenades), small angular pauldrons and the neck collar
+                 grenades), small angular pauldrons and the neck collar; inside the thorax its pilot's cab (lined walls,
+                 floor, knee mat and saddle, consoles and grips, a back pad), the hatch's fixed hinge knuckles, its rams'
+                 lugs and the latches' keepers (Docs/COCKPIT-ENTRY.md, under PHASM)
+    hatch        the thorax's front, hinged along its bottom edge: an armour band with two V plates, the window's frame,
+                 its hinge knuckles, two horns for the rams under the hinge, two latch tongues at the top
+    hatch_glass  the hatch's glass brow, by itself (its pilot looks out through it)
+    hatch_ram_body, hatch_ram_rod   a hatch ram's sleeve and rod, each from its own eye
     head         a short segmented neck and a small, narrow, elongated faceted helm swept back to a crest, a dark visor
                  slit with two faint eye glints
     thigh        the hip knuckle, a long thin faceted shell with a plate down its front and a ram behind, the knee knuckle
@@ -17,6 +23,8 @@ separate rigid parts that the game puts together and turns about their joints.
     foot         ankle lugs and a long pointed claw of a foot, two shorter toes splayed either side, a heel spur
     upper_arm    the shoulder knuckle, a long thin faceted shell, the elbow knuckle
     forearm      a pointed elbow guard, a long thin faceted shell, the wrist and a long open three-talon claw
+    forearm_bare the same without its talons, and each talon by itself round its knuckle (talon, talon_left,
+                 talon_thumb): the upper right claw, whose talons close round its pilot as it lifts them in
     forearm_gun  the same forearm, its hand closed into a fist round the revolver's grip
     forearm_support  the same forearm ending in an open cupped hand, palm up, that cradles the gun fist from below
     pistol       a huge single-action six-shooter in worn blued steel: frame with top strap, rear-sight notch, cocked
@@ -307,10 +315,239 @@ def pelvis():
     return m, {"hipL": [-HIP_HALF, 0, 0], "hipR": [HIP_HALF, 0, 0], "waist": [0, WAIST, 0]}
 
 
+# MARK: the cab (Docs/COCKPIT-ENTRY.md, under PHASM)
+
+# The thorax, bottom to top: (y, half width, front depth, back depth, z of its middle). It is its cab: its pilot kneels
+# inside it, on a saddle between their heels, their eyes at CAB_EYE behind a glass brow, and gets in through its front,
+# which is a hatch hinged along its bottom edge (on the ring at HATCH_FROM, flat across its front for the hinge) that
+# drops forward and down like an airstair. The hatch is the two front facets either side of the keel on every band from
+# HATCH_FROM up to the top: armour below, glass from GLASS_FROM up, with no bar down the keel's crease to look past.
 CHEST = [(0.25, 0.085, 0.07, 0.07, 0.0), (0.31, 0.13, 0.11, 0.1, -0.01), (0.42, 0.163, 0.128, 0.12, -0.015),
-         (0.54, 0.176, 0.124, 0.14, -0.005), (0.64, 0.166, 0.1, 0.15, 0.01), (0.72, 0.128, 0.074, 0.13, 0.02),
-         (0.785, 0.065, 0.045, 0.07, 0.02)]
+         (0.54, 0.178, 0.13, 0.14, -0.005), (0.64, 0.172, 0.13, 0.15, 0.01), (0.72, 0.142, 0.105, 0.13, 0.02),
+         (0.785, 0.085, 0.072, 0.07, 0.02)]
 CHEST_E1, CHEST_E2 = (2.3, 2.3), (2.4, 2.4)
+HATCH_FROM = 2
+GLASS_FROM = 3
+HATCH_Z = -0.122
+# The hatch's hinge (along X), and how far it opens (the game's `Mech.phasmHatchHinge`, `Mech.phasmHatchOpen`).
+HINGE = np.array([0.0, CHEST[HATCH_FROM][0], HATCH_Z])
+HATCH_OPEN = math.radians(96)
+# Where its pilot's eyes are, kneeling (the game's `spec.cockpit`), and the rest of them, for fitting the cab round them:
+# knees on a pad, shins back along the floor, sat back on a saddle, leaning a little forward, hands on two grips.
+CAB_EYE = (0.0, 0.665, -0.05)
+FLOOR_Y = 0.35
+RIDER_KNEE = (0.045, 0.365, -0.08)
+RIDER_ANKLE = (0.045, 0.365, 0.055)
+RIDER_HIP = (0.0, 0.43, 0.035)
+RIDER_SHOULDER = (0.0, 0.59, 0.0)
+GRIP_AT = (0.1, 0.5, -0.085)
+# Its drive: two rams low inside the side walls, from lugs on the walls to horns under the hinge at either end of the
+# hatch (turning with it, so the rams push it open); its two latches at the top, tongues on the hatch's top edge going
+# up into keepers under the lid.
+RAM_X = 0.105
+HORN = (-0.045, 0.03)      # (y, z) from the hinge, shut
+RAM_BASE = (0.29, -0.02)   # (y, z)
+LATCH_X = 0.03
+LINING = 0.012
+
+
+def chest_rings(inset=0.0):
+    """The thorax's rings (with the same small irregularities every time), `inset` in; the hinge's ring flat in front."""
+    spec = [(y, w - inset, f - inset, b - inset, zc) for y, w, f, b, zc in CHEST]
+    R = np.asarray(shell(spec, n=8, e1=CHEST_E1, e2=CHEST_E2))
+    rng = np.random.default_rng(3)
+    jit = rng.uniform(-0.003, 0.003, (len(R) - 2, 8, 3))
+    for i in range(1, len(R) - 1):
+        for j in range(8):
+            if not (HATCH_FROM <= i and j in (1, 2, 3)):
+                R[i, j] += jit[i - 1, j]
+    for j in (1, 2, 3):
+        R[HATCH_FROM, j, 2] = HATCH_Z + inset
+    return R
+
+
+def on_hatch(i, j):
+    return i >= HATCH_FROM and j in (1, 2)
+
+
+def glass_at(i, j):
+    return i >= GLASS_FROM and j in (1, 2)
+
+
+def panels(m, R, keep, mat, inward=False):
+    """The rings' facets for which keep(band, facet), facing out (as `facets` makes them) or in (a lining)."""
+    cen = R.mean(1)
+    for i in range(len(R) - 1):
+        mid = (cen[i] + cen[i + 1]) / 2
+        for j in range(R.shape[1]):
+            if not keep(i, j):
+                continue
+            k = (j + 1) % R.shape[1]
+            pts = []
+            for q in (R[i, j], R[i, k], R[i + 1, k], R[i + 1, j]):
+                if not pts or np.linalg.norm(q - pts[-1]) > 1e-7:
+                    pts.append(q)
+            if len(pts) > 1 and np.linalg.norm(pts[0] - pts[-1]) < 1e-7:
+                pts.pop()
+            if len(pts) < 3:
+                continue
+            c = np.mean(pts, 0)
+            out = (mid - c) if inward else (c - mid)
+            mt = mat(i, j) if callable(mat) else mat
+            nrm = bm.newell(np.asarray(pts))
+            if np.linalg.norm(nrm) < 1e-12:
+                continue
+            if len(pts) == 4 and abs(np.dot(pts[1] - pts[0], unit(nrm))) > 0.003:
+                polygon(m, [pts[0], pts[1], pts[2]], mt, out, "face")
+                polygon(m, [pts[0], pts[2], pts[3]], mt, out, "face")
+            else:
+                polygon(m, pts, mt, out, "face")
+
+
+def ring_at(R, y):
+    """The rings' outline at height y, between the two either side."""
+    ys = R[:, 0, 1]
+    i = int(np.clip(np.searchsorted(ys, y) - 1, 0, len(ys) - 2))
+    f = (y - ys[i]) / (ys[i + 1] - ys[i])
+    return R[i] + (R[i + 1] - R[i]) * f
+
+
+def jambs(m, R, Rin, mat):
+    """The opening's edges, the wall's thickness round it: up either side, the sill along the bottom, the lid's edge."""
+    top = len(R) - 1
+    for side in (1, 3):
+        for i in range(HATCH_FROM, top):
+            q = [R[i, side], R[i + 1, side], Rin[i + 1, side], Rin[i, side]]
+            polygon(m, q, mat, np.array([0, 0, -0.5]) - (R[i, side] - R[i, 2]), "face")
+    for i, face in ((HATCH_FROM, (0, 1, 0)), (top, (0, -1, 0))):
+        for a, b in ((1, 2), (2, 3)):
+            polygon(m, [R[i, a], R[i, b], Rin[i, b], Rin[i, a]], mat, face, "face")
+
+
+def horn_at(angle):
+    """A horn's eye (y, z) with the hatch open `angle`."""
+    dy, dz = HORN
+    c, s = math.cos(angle), math.sin(angle)
+    return HINGE[1] + dy * c + dz * s, HINGE[2] - dy * s + dz * c
+
+
+def cab_inside(m):
+    """What its pilot has round them: the walls lined, a floor, a pad for their knees and a saddle, a console each side
+    with a grip, a back pad; the hinge's fixed knuckles, the rams' lugs and the keepers the latches go up into."""
+    R = chest_rings()
+    Rin = chest_rings(LINING)
+    panels(m, Rin, lambda i, j: 1 <= i and not on_hatch(i, j), "frame", inward=True)
+    polygon(m, Rin[-1], "frame", (0, -1, 0), "face")
+    jambs(m, R, Rin, "gunmetal")
+    floor = ring_at(Rin, FLOOR_Y)
+    polygon(m, floor, "gunmetal", (0, 1, 0), "face")
+    # The mat under the knees and shins; the saddle on its post.
+    box(m, -0.085, 0.085, FLOOR_Y, FLOOR_Y + 0.012, -0.105, 0.075, "rubber", bevel=0.004)
+    hx, hy, hz = RIDER_HIP
+    bm.cylinder(m, (0, FLOOR_Y, hz + 0.01), (0, hy - 0.03, hz + 0.01), 0.012, "gunmetal", 10)
+    box(m, -0.04, 0.04, hy - 0.035, hy - 0.016, hz - 0.03, hz + 0.04, "rubber", bevel=0.006)
+    # The consoles along the walls, a screen on each, and the grips standing out of them.
+    gx, gy, gz = GRIP_AT
+    for s in (-1, 1):
+        box(m, *ba.span(s * 0.09, s * 0.128), 0.465, 0.492, -0.095, 0.02, "frame", bevel=0.004)
+        plate(m, (s * 0.108, 0.493, -0.035), (0, 1, 0), (0, 0, -1), [(-0.012, -0.04), (0.012, -0.04), (0.012, 0.04), (-0.012, 0.04)],
+              0.002, "dark", bevel=0.001)
+        bm.cylinder(m, (s * gx * 1.02, 0.492, gz + 0.012), (s * gx, gy + 0.04, gz - 0.01), 0.008, "gunmetal", 8)
+        bm.cylinder(m, (s * gx, gy, gz - 0.002), (s * gx, gy + 0.045, gz - 0.012), 0.0115, "rubber", 10)
+    # A pad behind the shoulders to lean back on, on two struts from the back wall.
+    sx, sy, sz = RIDER_SHOULDER
+    box(m, -0.06, 0.06, sy - 0.07, sy + 0.01, sz + 0.05, sz + 0.065, "rubber", bevel=0.005)
+    for s in (-1, 1):
+        bm.cylinder(m, (s * 0.04, sy - 0.03, sz + 0.064), (s * 0.04, sy - 0.03, sz + 0.12), 0.006, "gunmetal", 8)
+    # The hinge's fixed knuckles, between and outside the hatch's.
+    for x0, x1 in ((-0.112, -0.09), (-0.03, 0.03), (0.09, 0.112)):
+        joint(m, (0.5 * (x0 + x1), HINGE[1], HINGE[2]), (1, 0, 0), 0.011, x1 - x0, mat="frame", sides=12, bolts=False)
+    # A lug on each wall for a ram's base.
+    for s in (-1, 1):
+        by, bz = RAM_BASE
+        box(m, *ba.span(s * (RAM_X + 0.01), s * (RAM_X + 0.03)), by - 0.015, by + 0.015, bz - 0.015, bz + 0.015, "frame", bevel=0.003)
+        bm.cylinder(m, (s * (RAM_X + 0.01), by, bz), (s * (RAM_X - 0.008), by, bz), 0.007, "gunmetal", 8)
+    # The keepers under the lid's front edge.
+    for s in (-1, 1):
+        top = R[-1]
+        z = top[2, 2] * 0.35 + top[3, 2] * 0.65 + 0.016
+        box(m, *ba.span(s * (LATCH_X - 0.011), s * (LATCH_X + 0.011)), CHEST[-1][0] - 0.03, CHEST[-1][0] - LINING, z - 0.012, z + 0.012,
+            "gunmetal", bevel=0.003)
+
+
+def hatch_panels(m, glass):
+    """The hatch where it sits shut, in the torso's frame: its armour (lined inside) or its glass."""
+    R = chest_rings()
+    if glass:
+        panels(m, R, glass_at, "glass")
+        return
+    panels(m, R, lambda i, j: on_hatch(i, j) and not glass_at(i, j), "solar")
+    panels(m, chest_rings(LINING), lambda i, j: on_hatch(i, j) and not glass_at(i, j), "frame", inward=True)
+    # The window's frame: up either side, across under the glass, along the top; a bar inside on the sill of the glass.
+    top = len(R) - 1
+    for side in (1, 3):
+        for i in range(HATCH_FROM, top):
+            a, b = R[i, side], R[i + 1, side]
+            out = unit(np.array([np.sign(a[0]) * 0.6, 0, -1.0]))
+            sv.beam(m, a + out * 0.002, b + out * 0.002, 0.016, 0.012, "frame", up=out, bevel=0.003)
+    for i in (GLASS_FROM, top):
+        for a, b in ((1, 2), (2, 3)):
+            pa, pb = R[i, a], R[i, b]
+            sv.beam(m, pa, pb, 0.014 if i == top else 0.012, 0.012, "frame", up=(0, 0.3, -1), bevel=0.003)
+    # Its knuckles on the hinge, and its two horns reaching back under it to the rams' rods.
+    for x0, x1 in ((-0.09, -0.03), (0.03, 0.09)):
+        joint(m, (0.5 * (x0 + x1), HINGE[1], HINGE[2]), (1, 0, 0), 0.012, x1 - x0 - 0.002, mat="gunmetal", sides=12, bolts=False)
+    hy, hz = horn_at(0)
+    for s in (-1, 1):
+        x = s * RAM_X
+        sv.beam(m, (x, HINGE[1] + 0.008, HINGE[2] + 0.004), (x, hy, hz), 0.012, 0.022, "frame", up=(0, -0.6, -1), bevel=0.003)
+        bm.cylinder(m, (x - 0.009, hy, hz), (x + 0.009, hy, hz), 0.011, "gunmetal", 10)
+        sv.beam(m, (x, HINGE[1] + 0.008, HINGE[2] + 0.004), (s * 0.07, HINGE[1] + 0.008, HINGE[2] + 0.004), 0.014, 0.014, "frame",
+                up=(0, 0, -1), bevel=0.003)
+    # The latches' tongues on its top edge, inside.
+    for s in (-1, 1):
+        top_r = R[-1]
+        z = top_r[2, 2] * 0.35 + top_r[3, 2] * 0.65 + 0.016
+        box(m, *ba.span(s * (LATCH_X - 0.007), s * (LATCH_X + 0.007)), CHEST[-1][0] - 0.06, CHEST[-1][0] - 0.03, z - 0.007, z + 0.007,
+            "chrome", bevel=0.002)
+    # The plates making a V over its front, below the glass (the hatch's armour).
+    at, normal = sv.surface(CHEST, CHEST_E1, CHEST_E2)
+    for s in (-1, 1):
+        M, sx = sv.on(at, normal, s * 0.06, 0.48, 0.012, (s, 0, 0))
+        sv.fin(m, sv.mirror([(-0.04, 0.045), (0.045, 0.05), (0.055, -0.01), (0.005, -0.055), (-0.035, -0.03)], sx), M, 0.016, "solar2",
+               bevel=0.004)
+
+
+def hatch():
+    """The hatch, built where it sits shut and moved to turn about its hinge."""
+    m = Mesh()
+    hatch_panels(m, False)
+    hy, hz = horn_at(0)
+    return bm.shift(m, HINGE), {"hornR": [RAM_X, hy - HINGE[1], hz - HINGE[2]], "hornL": [-RAM_X, hy - HINGE[1], hz - HINGE[2]]}
+
+
+def hatch_glass():
+    """The hatch's glass, by itself: its pilot looks out through it."""
+    m = Mesh()
+    hatch_panels(m, True)
+    return bm.shift(m, HINGE), {}
+
+
+def hatch_ram_body():
+    """A hatch ram's sleeve, from the eye it turns on at its lug (the origin) out along -Z."""
+    m = Mesh()
+    bm.cylinder(m, (-0.008, 0, 0), (0.008, 0, 0), 0.009, "frame", 10)
+    lathe(m, (0, 0, -0.006), (0, 0, -1), [(0, 0.007), (0.006, 0.0105), (0.077, 0.0105), (0.077, 0.0125), (0.085, 0.0125), (0.085, 0.006)],
+          "gunmetal", 10)
+    return m, {"end": [0, 0, -0.085]}
+
+
+def hatch_ram_rod():
+    """A hatch ram's rod, from its eye on the hatch's horn (the origin) out along -Z, into the sleeve."""
+    m = Mesh()
+    bm.cylinder(m, (-0.007, 0, 0), (0.007, 0, 0), 0.008, "frame", 10)
+    lathe(m, (0, 0, -0.005), (0, 0, -1), [(0, 0.0055), (0.105, 0.0055)], "chrome", 10)
+    return m, {"end": [0, 0, -0.105]}
 
 
 def torso():
@@ -324,7 +561,12 @@ def torso():
     for s in (-1, 1):
         ram(m, (s * 0.062, 0.275, 0.03), (s * 0.05, 0.02, 0.025), 0.01)
     # The thorax: narrow at the bottom, broad and hunched at the shoulders, a keel down the front and a ridge behind.
-    facets(m, shell(CHEST, n=8, e1=CHEST_E1, e2=CHEST_E2), "solar", jitter=0.003, seed=3)
+    # (Its front from the hinge up is the hatch, `hatch`; inside it is the cab, `cab_inside`.)
+    R = chest_rings()
+    panels(m, R, lambda i, j: not on_hatch(i, j), "solar")
+    polygon(m, R[0], "solar", (0, -1, 0), "face")
+    polygon(m, R[-1], "solar", (0, 1, 0), "face")
+    cab_inside(m)
     at, normal = sv.surface(CHEST, CHEST_E1, CHEST_E2)
     # The carapace behind: a long angular plate either side of the spine and a ridge down it; over the shoulder blades
     # plates rising toward the upper shoulders.
@@ -335,12 +577,9 @@ def torso():
               sv.mirror([(-0.065, 0.045), (0.07, 0.06), (0.09, -0.03), (0.01, -0.08), (-0.075, -0.035)], s), 0.018, "solar2")
     for y0, y1, h in ((0.36, 0.5, 0.03), (0.52, 0.66, 0.035), (0.68, 0.75, 0.028)):
         sv.beam(m, (0, y0, 0.145 + h * 0.2), (0, y1, 0.14 + h * 0.2), 0.016, h * 1.4, "frame", up=(0, 0.1, 1), bevel=0.004)
-    # In front: a big plate either side of the keel, making a V over the chest, and smaller ones under them.
+    # In front, under the hatch (whose own plates carry the V up over it): a smaller plate either side of the keel.
     for s in (-1, 1):
-        M, sx = sv.on(at, normal, s * 0.08, 0.55, 0.012, (s, 0, 0))
-        sv.fin(m, sv.mirror([(-0.06, 0.09), (0.07, 0.11), (0.085, -0.02), (0.01, -0.12), (-0.055, -0.06)], sx), M, 0.018, "solar2",
-               bevel=0.005)
-        M, sx = sv.on(at, normal, s * 0.1, 0.37, 0.01, (s, 0, 0))
+        M, sx = sv.on(at, normal, s * 0.1, 0.355, 0.01, (s, 0, 0))
         sv.fin(m, sv.mirror([(-0.045, 0.05), (0.055, 0.06), (0.045, -0.055), (-0.04, -0.04)], sx), M, 0.014, "solar2", bevel=0.005)
     # The shoulders: a yoke out to each upper socket (the climbing arms), a boss for each lower one under it (the gun
     # and the grenades), a small angular pauldron sloping over each yoke.
@@ -363,7 +602,9 @@ def torso():
         plate(m, (s * 0.085, 0.79, 0.075), (s * 0.75, 0.25, 0.6), (s * 0.1, 1, -0.2),
               sv.mirror([(-0.04, 0.075), (0.035, 0.065), (0.05, -0.04), (-0.01, -0.085), (-0.05, -0.03)], s), 0.016, "solar2")
     pts = {"shoulderUL": [-SHOULDER_U[0], SHOULDER_U[1], SHOULDER_U[2]], "shoulderUR": list(SHOULDER_U),
-           "shoulderLL": [-SHOULDER_L[0], SHOULDER_L[1], SHOULDER_L[2]], "shoulderLR": list(SHOULDER_L), "neck": [0, NECK, 0]}
+           "shoulderLL": [-SHOULDER_L[0], SHOULDER_L[1], SHOULDER_L[2]], "shoulderLR": list(SHOULDER_L), "neck": [0, NECK, 0],
+           "eye": list(CAB_EYE), "hatchHinge": list(HINGE), "ramR": [RAM_X, RAM_BASE[0], RAM_BASE[1]],
+           "ramL": [-RAM_X, RAM_BASE[0], RAM_BASE[1]]}
     return m, pts
 
 
@@ -510,18 +751,47 @@ def talon(m, base, d1, d2, l1, l2, w):
                     e1=(1.5, 1.5), e2=(1.5, 1.5), front=(0, 0, -1)), "frame", caps=(True, False))
 
 
-def forearm():
-    m = Mesh()
-    forearm_shell(m)
-    # The hand: a small faceted palm and three long talons, two in front and a thumb behind, open to grip.
+# The claw's three talons: where each turns on the palm (in the forearm's frame), the way its two segments go, and how
+# long they are. The two in front, and the thumb behind. Upper right, it is the hand that lifts the pilot in
+# (`forearm_bare`, `talon`, `talon_left`, `talon_thumb`): the talons close round their chest, the front two curling
+# back toward the thumb and the thumb forward.
+TALONS = [((0.022, -FOREARM - 0.07, -0.012), (0.08, -1, -0.32), (0.04, -0.75, -0.75), 0.08, 0.075),
+          ((-0.022, -FOREARM - 0.07, -0.012), (-0.08, -1, -0.32), (-0.04, -0.75, -0.75), 0.08, 0.075),
+          ((0.0, -FOREARM - 0.06, 0.022), (0, -0.9, 0.55), (0, -0.85, -0.2), 0.065, 0.06)]
+
+
+def palm(m):
     w0 = -FOREARM
     facets(m, along((0, w0 - 0.01, 0), (0, w0 - 0.075, -0.005),
                     [(0, 0.028, 0.026, 0.026), (0.5, 0.04, 0.032, 0.03), (1.0, 0.034, 0.026, 0.024)], n=8, e1=(1.6, 1.6), e2=(1.6, 1.6)),
            "solar")
-    for x, z, sx, l1, l2 in ((-0.022, -0.012, -0.2, 0.08, 0.075), (0.022, -0.012, 0.2, 0.08, 0.075)):
-        talon(m, (x, w0 - 0.07, z), (sx * 0.4, -1, -0.32), (sx * 0.2, -0.75, -0.75), l1, l2, 0.011)
-    talon(m, (0, w0 - 0.06, 0.022), (0, -0.9, 0.55), (0, -0.85, -0.2), 0.065, 0.06, 0.011)
+
+
+def forearm():
+    m = Mesh()
+    forearm_shell(m)
+    # The hand: a small faceted palm and three long talons, two in front and a thumb behind, open to grip.
+    palm(m)
+    for base, d1, d2, l1, l2 in TALONS:
+        talon(m, base, d1, d2, l1, l2, 0.011)
     return m, {"wrist": [0, -FOREARM, 0], "tip": [0, -CLAW_TIP, 0]}
+
+
+def forearm_bare():
+    """The forearm with its palm but not its talons, which are drawn turning on it as it grips."""
+    m = Mesh()
+    forearm_shell(m)
+    palm(m)
+    return m, {"wrist": [0, -FOREARM, 0], "talonR": list(TALONS[0][0]), "talonL": list(TALONS[1][0]), "thumb": list(TALONS[2][0])}
+
+
+def one_talon(k):
+    """A talon by itself, round where it turns on the palm, with the knuckle it turns on."""
+    m = Mesh()
+    base, d1, d2, l1, l2 = TALONS[k]
+    talon(m, (0, 0, 0), d1, d2, l1, l2, 0.011)
+    lathe(m, (-0.014, 0, 0), (1, 0, 0), [(0, 0.009), (0.028, 0.009)], "gunmetal", 8)
+    return m, {}
 
 
 def grip_z(y):
@@ -1020,12 +1290,20 @@ PARTS = [
     # name, maker, atlas size, world height of the pivot standing (for dust low down), seed
     ("pelvis", pelvis, 1024, 1.64, 71),
     ("torso", torso, 2048, 1.78, 72),
+    ("hatch", hatch, 1024, 1.9, 92),
+    ("hatch_glass", hatch_glass, 512, 1.9, 93),
+    ("hatch_ram_body", hatch_ram_body, 256, 1.6, 94),
+    ("hatch_ram_rod", hatch_ram_rod, 256, 1.6, 95),
     ("head", head, 1024, 2.58, 73),
     ("thigh", thigh, 1024, 1.64, 74),
     ("shin", shin, 1024, 0.86, 75),
     ("foot", foot, 1024, 0.1, 76),
     ("upper_arm", upper_arm, 1024, 2.44, 77),
     ("forearm", forearm, 1024, 1.78, 78),
+    ("forearm_bare", forearm_bare, 1024, 1.78, 87),
+    ("talon", lambda: one_talon(0), 256, 1.78, 88),
+    ("talon_left", lambda: one_talon(1), 256, 1.78, 89),
+    ("talon_thumb", lambda: one_talon(2), 256, 1.78, 90),
     ("forearm_gun", forearm_gun, 1024, 1.78, 79),
     ("forearm_support", forearm_support, 1024, 1.78, 84),
     ("pistol", pistol, 2048, 1.6, 80),

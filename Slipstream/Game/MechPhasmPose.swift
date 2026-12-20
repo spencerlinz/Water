@@ -35,9 +35,10 @@ extension Mech {
         // rear sight just under the eye on the line of the aim. Kicking back and up with each shot.
         let kick = phasm.kick
         let a = phasm.ads * phasm.ads * (3 - 2 * phasm.ads)
-        // (The bigger the gun, the lower it is held at the hip, so it stays down out of the view ahead.)
-        let hip = t.transformPoint(float3(0.05, 0.5 - 0.2 * (pistolSize - 1), -0.1) * Mech.size) + aim * (reach * (0.74 - 0.1 * kick)) + up * (0.25 * kick)
-        let eye = ph.head.transformPoint(Mech.phasmEye)
+        // (Low enough that its top stays under its pilot's view ahead from the cab, `Mech.phasmCabEye`: the bigger the
+        // gun, the lower.)
+        let hip = t.transformPoint(float3(0.05, 0.135 - 0.36 * (pistolSize - 1), -0.1) * Mech.size) + aim * (reach * (0.74 - 0.1 * kick)) + up * (0.25 * kick)
+        let eye = t.transformPoint(sp.cockpit)
         let sight = phasmOnGun(Mech.phasmSightRear)
         let atEye = eye + aim * (Mech.phasmSightFromEye - 0.05 * Mech.size + sight.z - 0.08 * Mech.size * kick)
             - upAim * (sight.y - 0.06 * Mech.size + 0.03 * Mech.size) + upAim * (0.12 * Mech.size * kick)

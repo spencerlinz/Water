@@ -11,8 +11,8 @@ import simd
 /// Its parts' numbers are the drawn parts' (`Tools/build_mech.py`: `HINGE`, `GRAB`, `HAND_CHEST`, the fingers' hinges,
 /// the sill), in the parts' units (times `Mech.size` in the world).
 extension Mech {
-    /// Whether it climbs in this way: the first mech.
-    var boardsByHand: Bool { kind == .standard }
+    /// Whether it climbs in this way: the first mech, and PHASM's claw (`MechBoardingPhasm.swift`).
+    var boardsByHand: Bool { kind == .standard || kind == .phasm }
 
     // The parts (parts' units): the visor's hinge in the torso's frame; the hand's pin in the gun arm's; where a held
     // pilot's chest is, and its fingers' hinges, in the hand's.
@@ -85,6 +85,7 @@ extension Game {
     /// The visor's angle: opening while the pilot comes up, shut again once they sit; shut with nobody coming.
     static func canopyAngle(_ m: Mech) -> Float {
         guard boarding(m) else { return 0 }
+        if m.isPhasm { return phasmHatchAngle(m) }
         let u = m.embarkT
         return Mech.canopyOpen * ease(phase(u, Mech.canopyOpening)) * (1 - ease(phase(u, Mech.canopyClosing)))
     }
@@ -132,6 +133,7 @@ extension Game {
     /// Its pose and everything of its boarding at the moment it is at, from its pose as it kneels (`basePose`).
     /// `from`: where the pilot's eyes were as they began (nil, not known here: they start where the hand comes down).
     func boardingState(_ m: Mech, _ p0: Mech.Pose, from: float3? = nil) -> (pose: Mech.Pose, boarding: MechBoarding) {
+        if m.isPhasm { return phasmBoardingState(m, p0, from: from) }
         var b = MechBoarding()
         guard Game.boarding(m) else { return (p0, b) }
         let u = m.embarkT

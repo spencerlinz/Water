@@ -85,6 +85,12 @@ enum PhasmTest {
                 && near(parts["pistol"]?.points["muzzle"], Mech.phasmMuzzle) && near(parts["pistol"]?.points["support"], Mech.phasmSupport)
                 && near(parts["pistol"]?.points["sight_rear"], Mech.phasmSightRear) && near(parts["head"]?.points["eye"], Mech.phasmEye)
             check("PHASM's parts are all made, and their joints and muzzle are where the game poses them", have && joints, "\(parts.count) parts")
+            // Its cab (`MechBoardingPhasm.swift`): the pilot's eye, the hatch's hinge, the claw's talons where the game turns them.
+            let talons = zip(["talonR", "talonL", "thumb"], Mech.phasmTalonRoots).allSatisfy { name, at in near(parts["forearm_bare"]?.points[name], at * k) }
+            check("its cab's parts are made, the pilot's eye, the hatch's hinge and the claw's talons where the game has them",
+                  ["hatch", "hatch_glass", "hatch_ram_body", "hatch_ram_rod", "talon", "talon_left", "talon_thumb"].allSatisfy { parts[$0] != nil }
+                    && near(parts["torso"]?.points["eye"], Mech.phasmCabEye * k) && s.cockpit == Mech.phasmCabEye * k
+                    && near(parts["torso"]?.points["hatchHinge"], Mech.phasmHatchHinge * k) && talons, "")
         } else {
             check("PHASM's parts file is there", false, "")
         }
@@ -405,7 +411,7 @@ enum PhasmTest {
         do {
             let p = game.pose(of: m)
             if let ph = p.phasm {
-                let eye = ph.head.transformPoint(Mech.phasmEye)
+                let eye = p.torso.transformPoint(m.spec.cockpit)
                 let aim = viewForward(yaw: m.yaw, pitch: simd_clamp(m.pitch, -0.95, 0.75))
                 let rear = ph.gun.transformPoint(m.phasmOnGun(Mech.phasmSightRear))
                 let ahead = dot(rear - eye, aim)

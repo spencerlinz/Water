@@ -4,7 +4,7 @@
                 "points": {"hipL": [-0.7, 0.0, 0.0], "hipR": [0.7, 0.0, 0.0], "waist": [0.0, 0.5, 0.0]},
                 "variants": ["seeker_pelvis_v1", "seeker_pelvis_v2", "seeker_pelvis_v3"]},
     "torso": {"model": "seeker_torso", "pivot": [0.02033, 0.43913, -0.05623],
-               "points": {"shoulderL": [-1.6, 1.7, 0.15], "shoulderR": [1.6, 1.7, 0.15], "eye": [0.0, 2.1, -0.75], "vineFront": [0.0, 0.3, -0.8], "vineBack": [0.0, 2.1, 0.7], "eyeL": [-0.24, 2.1, -0.6959], "eyeR": [0.24, 2.1, -0.6959]},
+               "points": {"shoulderL": [-1.6, 1.7, 0.15], "shoulderR": [1.6, 1.7, 0.15], "eye": [0.0, 2.09, -0.5], "vineFront": [0.0, 0.3, -0.8], "vineBack": [0.0, 2.1, 0.7], "eyeL": [-0.24, 2.1, -0.6959], "eyeR": [0.24, 2.1, -0.6959]},
                "variants": ["seeker_torso_v1", "seeker_torso_v2", "seeker_torso_v3"]},
     "thigh": {"model": "seeker_thigh", "pivot": [-0.05066, 1.84139, 0.01701],
                "points": {"knee": [0.0, -1.55, 0.0]},
@@ -42,6 +42,20 @@
     "coil": {"model": "seeker_coil", "pivot": [0.0254, 0.17635, 0.02238],
               "points": {"top": [0.0, 0.6, 0.0]}},
     "trail": {"model": "seeker_trail", "pivot": [-0.08553, -9e-05, -0.12237],
-               "points": {}}
+               "points": {}},
+    "hatch": {"model": "seeker_hatch", "pivot": [0.0, 0.022, -0.04803],
+               "points": {"lugR": [0.15, 0.08, 0.1175], "lugL": [-0.15, 0.08, 0.1175], "eyeL": [-0.24, 0.25, -0.0509], "eyeR": [0.24, 0.25, -0.0509], "boltR": [0.124, 0.3127, 0.0508], "boltL": [-0.124, 0.3127, 0.0508]}},
+    "hatch_glass": {"model": "seeker_hatch_glass", "pivot": [0.0, -0.20034, 0.00883],
+                     "points": {}},
+    "latch_bolt": {"model": "seeker_latch_bolt", "pivot": [0.0, 0.0, 0.0],
+                    "points": {}},
+    "ram_body": {"model": "seeker_ram_body", "pivot": [0.0, 0.02827, 0.11],
+                  "points": {"end": [0.0, 0.0, -0.225]}},
+    "ram_rod": {"model": "seeker_ram_rod", "pivot": [0.0, 0.016, 0.118],
+                 "points": {"end": [0.0, 0.0, -0.24]}},
+    "hatch_dash": {"model": "seeker_hatch_dash", "pivot": [0.00067, -0.13737, -0.02334],
+                    "points": {}},
+    "cab": {"model": "seeker_cab", "pivot": [-0.00188, -1.8334, 0.48586],
+             "points": {}}
   }
 }

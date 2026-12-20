@@ -71,6 +71,13 @@ extension MechTest {
                 && nearRaw(parts["forearm_r"]?.points["wrist"], float3(0, -Mech.seekerWrist, 0))
             check("THE SEEKER's parts are all made, and their joints are where the game poses them", missing.isEmpty && joints,
                   missing.isEmpty ? "\(parts.count) parts" : "missing \(missing.joined(separator: ", "))")
+            // Its cab (`MechBoardingSeeker.swift`): the eyes on the hatch where the game draws their glow, the seat's eye
+            // behind the window, and the hatch, shut, closing on the head it was cut from.
+            let hatch = parts["hatch"]?.points
+            let eyes = nearRaw(hatch?["eyeR"], Mech.seekerEye(1) - Mech.seekerHinge) && nearRaw(hatch?["eyeL"], Mech.seekerEye(-1) - Mech.seekerHinge)
+            check("THE SEEKER's eyes are on its hatch, and its pilot's eye is behind the window, in the head",
+                  eyes && hatch?["lugR"] != nil && hatch?["boltR"] != nil && abs(Mech.seekerSeatEye.z - (-0.5)) < 0.05,
+                  "eyeR \(hatch?["eyeR"].map { "\($0)" } ?? "none")")
         } else {
             check("THE SEEKER's parts file is there", false, "")
         }

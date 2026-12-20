@@ -604,3 +604,131 @@ Every mark (Mk 0 to IV, and the tide) was filmed shut, open and with the pilot g
 When GABRIEL kneels (to be boarded, or standing empty), its shield, which is taller than the kneel is deep, is stood on
 its point on the ground at its left. It tips out only as far as the arm needs to keep hold of the handle, and the arm
 is put to it (`Game.clericShieldDown`). Carried down with the hull, it would go into the ground.
+## THE SEEKER
+
+THE SEEKER has arms (a vine-wrapped right arm with three talons round the wrist, and a fist), so it **picks you up
+with its talons** and puts you in through its face. The numbers below use its own parts' units, ×3 in the world, in its
+torso's frame. They match `Tools/build_mech_seeker.py` (`cab_fixed`, `hatch`, `latch_bolt`, `ram_body`, `ram_rod`) and
+`Game/MechBoardingSeeker.swift`.
+
+### The cab
+
+The cab is the old robot's head, lodged in the top of the chest: an ellipsoid with its centre at (0, 2.1, −0.4), 0.36
+up, 0.3 across and 0.29 deep. Its crown, back and sides are a fixed shell, 0.035 thick and lined inside. Its face is the
+hatch.
+
+- **Seat.** The pilot sits low, with their eyes at (0, 2.09, −0.5), 0.15 behind the window (45 cm). There's a pan and
+  a back with a headrest on a spine bar, and a console at each hip. Their legs go down a footwell (a squircle tube with
+  a rubber floor at y 1.52) into the chest box below the head.
+- **Collar.** Below the head, a collar ring joins the shell to the chest. The hinge is on the front of the collar.
+
+### The hatch (its face) and its hinge
+
+The whole face is one rigid hatch: shell plates round a curved window, gunmetal visor plates, the two goggles (whose
+lenses are its red eyes), and the grille. It is **hinged at the chin**, along X at (0, 1.85, −0.645), on the front of
+the collar. It **drops forward 95°**, like a jaw.
+
+- **Why the chin.** Lying open, the hatch's inside becomes the step. The chin band inside it has a rubber tread, under
+  the instrument dash, about 0.3 m deep in the world, and the talons set you down on it, the dash just past your toes.
+  A hinge at the top would hang the face over the opening, which the brow and the crown vines already crowd. A side
+  hinge would swing the goggles into the shoulders.
+- **Knuckles.** Three fixed knuckles on the collar (at x −0.17…−0.11, ±0.025 and 0.11…0.17) alternate with two on the
+  hatch (±0.035…0.1), with brackets behind them. A chrome pin runs through all five.
+- **Travel.** It opens 95°. Its outer face then points down and forward, and its inner face is a dish lying almost
+  level, with the tread at the bottom of the dish.
+
+### Rams
+
+Two hydraulic rams inside the head drive the hatch. Each sleeve is pinned to a clevis on the shell behind the pilot's
+shoulders, at (±0.18, 2.0, −0.32). Each rod's eye is pinned to a lug on the hatch's inner face at (±0.15, 1.93), just
+inside the window's lower corners.
+
+- **Stroke.** Shut, each ram is about 0.245 long; at 95° it's about 0.38. The sleeve is 0.225 and the rod 0.24, so the
+  rod is still inside the sleeve at full stroke.
+- **Leverage.** The lugs sit 0.08 above the pin and 0.12 behind it (inside). Each ram pushes forward and down on its
+  lug, a line that passes above the pin, so it tips the hatch over its hinge from the start. Then it lets it down and
+  holds it open against its own weight.
+- **Room.** The rams run beside the pilot's head, outboard of the headrest, and clear of the window's view.
+
+### Latches
+
+Two latch bolts slide up out of guides in the hatch's top rail (at x ±0.124) into keepers behind the brow band. They're
+separate parts (`latch_bolt`), so they move on their own. Each throws 0.04. They draw back before the hatch moves and
+shoot home after it shuts, so the hatch never swings with a bolt out. (A swing check of the hatch's points against
+the fixed shell, from 0° to 95°, shows the bolts as its only contact. That's why they slide, and why they draw back first.)
+
+### The talons that lift you
+
+The right arm reaches down on its own IK (`Mech.seekerArm`). Its three talons open (−0.62 at their hinge ring) and
+close on the pilot's chest from in front, under the arms, to a turn of 0.24. That puts their tips 1.0 below the wrist
+ring, round a chest. The hold is checked every frame: the pilot's chest sits exactly at the talons' grip (0.00 m off)
+from the grip to the release.
+
+### Getting in, step by step
+
+The whole thing takes the same 4.2 s of `embarkT` as the first mech (it used to be a 1.3 s climb). The kneel, the hull
+turn, aiming and the hijack at 0.9 are the shared ones (`boardsByHand`):
+
+| Part of 4.2 s | What happens |
+|---|---|
+| 0–20% | It kneels and bows (hull 17°, hips 5°, hips down 6% of its hip height). The arm reaches down in front of its right shoulder, and the talons open. You walk to the spot. |
+| 20–27% | The talons close round your chest. |
+| 25–29% | The latch bolts draw back. |
+| 28–56% | The arm lifts you, up first, then across to the face, while it straightens. The hatch drops open on its rams (29–48%). |
+| 50–60% | You draw your knees up, and it sets you down crouching on the tread of the open hatch. |
+| 56–61% | The talons open. |
+| 60–74% | You duck in under the brow and drop into the seat, feet down the footwell. |
+| 64–84% | The arm swings back and the talons close into their bud. |
+| 76–90% | The hatch swings up shut. The bolts shoot home at 90–94%. |
+| 72–100% | It stands up and turns to where you're looking. |
+
+### From the seat
+
+The camera is at the seat eye, with the shared 16° wider view. The window glass isn't drawn for the person inside, and
+neither are its own eyes' flashes or their light (they sit on the goggles either side of the window, and they'd fill
+the view and flood the cab red). You look out through a window about 76° wide, from 36° up to 14° down. The brow band
+is above it, a lamp panel either side, and the dash below it, which shows over the HUD.
+
+### Inside the cab
+
+THE SEEKER's cab is the old robot's head, and the creature has grown into it. Its instruments glow the red of its eyes,
+with an ember orange and a pale red for the dials, not a soldier's green. Its black vines have crept in over the ends
+of the dash, down the lamp panels and over the consoles, rooted in the shell. The panels are the robot's dark iron.
+The head is small, so everything sits close: the dash is about 0.4 m from your eye.
+
+- **On the hatch, going out with it** (`hatch_dash`):
+  - **The dash.** Under the window, whose foot is raised to make room (T 1.704, y 2.05). It leans back to face your
+    eye, with a rubber lip along its top against the glass. It holds:
+    - a radar in a narrow bezel with soft keys;
+    - a pale dial and an ember dial;
+    - a row of warning lamps across the top on either side;
+    - three switches at each end, the left-hand one under a striped guard.
+  - **Its foot.** Lying open, the dash is the edge of the step, just past the tread.
+  - **The lamp panels.** One either side of the window, turned to face your eye. Each has a master caution lamp over
+    four lamps, and a dial below.
+- **What stays put** (`cab`):
+  - **The consoles.** One at each hip. Each has a small display turned up to you (two gauges and a bar on the left,
+    readouts on the right), switches and a knob.
+  - **The stick, on the right.** A rubber boot and a grip a hand high (about 12 cm), wrapped in root, with a hat
+    switch, a button and a red trigger.
+  - **The throttle, on the left.** Two levers in a slotted quadrant, with horn T-handles.
+  - **Overhead, in the brow between the latches' keepers.** Two rows of breakers, an ember dome lamp, and the hatch's
+    red manual release ("HATCH"). It bleeds the rams and draws the bolts, so the hatch falls open under its own weight.
+- **The glow.** The same as the first mech's: the "glow" tags drawn by `build_mech.py`'s `glow_map`, through compact
+  helpers in `build_mech_seeker.py` (`small_mfd`, `small_dial`, `small_lamp`, `small_toggle`). Its own textures are
+  2048 px, so the displays are sharp.
+- **Clearance.** Nothing of the dash or the consoles touches anything fixed as the hatch swings. Nothing pokes through
+  the shell. The consoles stand behind where the hatch's lower sides pass.
+
+### Upgrades and growths
+
+- **Marks.** THE SEEKER's upgrades (its grasp Mk II–IV and the tide, its claw and fist, its armour) change only numbers:
+  hold time, reach, damage, health and sealing. It has no marks script and no drawn mark armour, so no mark changes its
+  shape. All five (Mk I–IV and the tide) were filmed shut and open.
+- **Growths.** What does change its shape is the way its vines grow, one of four per mech id (`_v1`–`_v3` beside the
+  plain parts). Every growth of the torso drops any strand that would cross the hatch's swing, the opening or the view
+  (`Strands.drop_inside(hatch_clear)`). All four were filmed shut, open, from the side and from the seat.
+- **Kneeling.** THE SEEKER's front and back vines (`tabard`, `cape`), its talons and a held boulder now go with its hull
+  when it kneels or bows (`Game.movedPose`). Before this, the back vines stood up behind its head while it knelt.
+
+`--seeker-cockpit-shots <dir>` films all of it. `SEEKER_SHOTS` can pick `eye`, `out`, `cab`, `pilot` or `marks`.

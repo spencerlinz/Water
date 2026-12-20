@@ -104,6 +104,8 @@ struct MechBoarding {
     var feet: float3?
     var eye: float3?
     var bodyYaw: Float = 0
+    /// How far they crouch (THE SEEKER's low door: `MechBoardingSeeker.swift`).
+    var crouch: Float = 0
 }
 
 extension Game {
@@ -192,6 +194,7 @@ extension Game {
         if m.kind == .sylvara { let s = sylvaraBoardingState(m, p0, from: from); return (s.pose, s.boarding) }
         if m.kind == .raijin { return raijinBoardingState(m, p0, from: from) }
         if m.isCleric { return gabrielBoardingState(m, p0, from: from) }
+        if m.isSeeker { return seekerBoardingState(m, p0, from: from) }
         let u = m.embarkT
         let k = Mech.size
         let up = float3(0, 1, 0)

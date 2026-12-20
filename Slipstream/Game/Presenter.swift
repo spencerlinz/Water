@@ -2209,6 +2209,7 @@ final class Presenter {
             if let feet = b.feet {
                 boardingRoots[id] = float4x4(translation: feet) * float4x4(rotationY: b.bodyYaw + .pi / 2)
             }
+            if m.isSeeker { s.crouch = b.crouch }
         }
         var watching: Soldier?
         if player.alive {

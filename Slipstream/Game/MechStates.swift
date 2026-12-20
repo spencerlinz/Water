@@ -745,6 +745,15 @@ extension Game {
             out.tabard = a * p.tabard
             out.cape = a * p.cape
         }
+        // THE SEEKER's vines down its front and back go with its hull; its claws and the boulder they hold with its
+        // right forearm (`MechSeeker.swift`).
+        if m.isSeeker {
+            out.tabard = u * p.tabard
+            out.cape = u * p.cape
+            let hand = out.fore[0] * p.fore[0].inverse
+            out.spear = hand * p.spear
+            for c in 0..<3 { out.claws[c] = hand * p.claws[c] }
+        }
         return Game.movedLegs(out, p, m, a)
     }
 

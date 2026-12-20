@@ -75,6 +75,20 @@ struct MechHUDStyle {
         filling: float4(0.3, 0.82, 1, 0.45),
         brackets: float4(0.5, 0.86, 1, 0.7),
         hint: float4(0.68, 0.9, 1, 0.55))
+    /// GABRIEL: its cab's blue displays (`Tools/build_mech_cleric.py`, `cockpit`: the CYAN ink) for the labels and ready
+    /// bars, on a backing of its dark steel with a little blue in it; the gold of its trim for the armour and for the
+    /// corner brackets, like the gold edging every plate of it. No stripes: its release handle is the only striped
+    /// thing in its cab.
+    static let cleric = MechHUDStyle(
+        panel: float4(0.02, 0.04, 0.07, 0.55),
+        name: float4(0.82, 0.93, 1, 0.92),
+        label: float4(0.58, 0.88, 1, 0.88),
+        hull: float4(1, 0.8, 0.36, 1),
+        ready: float4(0.3, 0.82, 1, 1),
+        filling: float4(0.3, 0.82, 1, 0.45),
+        brackets: float4(1, 0.8, 0.36, 0.75),
+        stripes: nil,
+        hint: float4(0.65, 0.88, 1, 0.58))
 }
 
 extension HUD {
@@ -85,6 +99,7 @@ extension HUD {
         case .raijin: return .raijin
         case .seeker: return .seeker
         case .sylvara: return .sylvara
+        case .cleric: return .cleric
         default: return .plain
         }
     }

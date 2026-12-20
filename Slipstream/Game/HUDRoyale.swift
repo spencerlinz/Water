@@ -826,9 +826,10 @@ extension HUD {
             let combo = moves > 1 ? (m.jabT > 0 ? "COMBO  \(m.jabStep + 1)/\(moves)" : "COMBO x\(moves)") : "JAB"
             slot(1, .sword, swordKey, combo, m.jabT > 0 ? Float(m.jabStep + 1) / Float(moves) : 1 - m.jabCool / Mech.jabRest, false)
             let shield = !m.shieldWhole ? "SHIELD  -  BUBBLE" : m.guardUp ? "SHIELD UP" : "SHIELD (HOLD)"
-            ui.text("\(inputName(.scope))  \(shield)", x + 14 + 2 * slotW, y + 50, size: 13, color: float4(1, 1, 1, m.shieldWhole ? 0.8 : 0.35))
+            ui.text("\(inputName(.scope))  \(shield)", x + 14 + 2 * slotW, y + 50, size: 13, color: m.shieldWhole ? look.label : float4(1, 1, 1, 0.35))
             ui.rect(x + 14 + 2 * slotW, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
-            ui.rect(x + 14 + 2 * slotW, y + 68, (slotW - 14) * m.guardEase, 6, float4(0.45, 0.8, 1, 0.5 + 0.5 * m.guardEase))
+            ui.rect(x + 14 + 2 * slotW, y + 68, (slotW - 14) * m.guardEase, 6,
+                    float4(look.ready.x, look.ready.y, look.ready.z, 0.5 + 0.5 * m.guardEase))
             // Up: what it can still take of what's fired into it (the bar; red near breaking) and its seconds left.
             let hp = m.bubbleHP >= 1000 ? String(format: "%.1fK", (m.bubbleHP / 100).rounded(.up) / 10) : String(format: "%.0f", m.bubbleHP.rounded(.up))
             let bubble = m.bubbleT > 0 ? String(format: "BUBBLE %@  %.0f", hp, m.bubbleT.rounded(.up))
@@ -836,7 +837,7 @@ extension HUD {
             slot(3, .bubble, inputName(.grenade), bubble, m.bubbleT > 0 ? m.bubbleHP / m.bubbleHold : 1 - m.bubbleCool / m.bubbleRest,
                  m.bubbleT > 0 && m.bubbleHP < m.bubbleHold * 0.25)
             ui.text("\(inputName(.fire)) AGAIN TO CALL THE SPEAR BACK    \(inputName(.sprint)) RUN\(climbOut)", W * 0.5, y - 20, size: 13,
-                    color: float4(1, 1, 1, 0.5), align: .center)
+                    color: look.hint, align: .center)
             if m.embarkT < 1 {
                 ui.text(m.leaving ? "CLIMBING OUT" : "CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
             }

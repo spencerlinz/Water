@@ -188,6 +188,8 @@ if let i = arguments.firstIndex(of: "--raijin-cockpit-shots"), i + 1 < arguments
 }
 if let i = arguments.firstIndex(of: "--seeker-cockpit-shots"), i + 1 < arguments.count {
     SeekerCockpitShots.run(directory: arguments[i + 1])
+    exit(0)
+}
 if let i = arguments.firstIndex(of: "--anvil-cockpit-shots"), i + 1 < arguments.count {
     AnvilCockpitShots.run(directory: arguments[i + 1])
     exit(0)

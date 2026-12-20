@@ -246,8 +246,8 @@ The upgrade marks that cover the chest hang on the part they cover, so they move
 Each mech gets in its own way:
 
 - **If it has arms, it picks you up** and puts you in, with its own hands, or with a hand like the first mech's where
-  its arms are guns. SYLVARA does now (above). ANVIL, the cleric, RAIJIN, THE SEEKER and PHASM are this kind. Each
-  needs a cab and visor of its own first.
+  its arms are guns. On this combined branch all six do: SYLVARA (above), then PHASM, RAIJIN, GABRIEL, THE SEEKER
+  and ANVIL (below), each with its own cab and visor.
 - **If it has no arms, it lowers itself** all the way down, with its cab open, so you can step or jump in.
 - Until a mech has its own way in, it keeps the old quick climb, and you see out from its cockpit point with its hull
   drawn around you.

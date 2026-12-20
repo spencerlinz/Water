@@ -6,6 +6,7 @@ import simd
 /// same boarding twice: once through the pilot's eyes (walking up, onto its palm, lifted to its chest, across its deck
 /// and in, the beak shutting, looking out), once from outside, in front of it and to its left. Then seated, through
 /// its scope from the seat, from beside it at the moments that matter, and every mark of its upgrades shut and open.
+/// Climbing out too, the way in played backward: through the pilot's eyes and from outside.
 /// Prints how near its hand comes to where it is meant to be, for checking the reach.
 enum SylvaraCockpitShots {
     static func run(directory: String) {
@@ -166,6 +167,43 @@ enum SylvaraCockpitShots {
             }
             presenter.directedCamera = nil
         }
+        /// Climbing out from the seat (`Game.startLeaving`): Use, and the way in played backward, snapped as `embarkT` runs
+        /// down past each stop, then once they stand; through their eyes (looking down at the deck, the palm, the ground
+        /// they come down to, then back up at it) or from `camera`.
+        func leave(_ camera: DirectedCamera?, tag: String, stops: [Float]) {
+            var use = UserCmd(yaw: me.yaw, pitch: 0)
+            use.use = true
+            game.update(dt: 1 / 60, playerCmd: use)
+            var next = 0
+            var t = 0
+            while me.mechID != nil && t < 600 {
+                let u = m.embarkT
+                let p = game.pose(of: m)
+                let s = game.sylvaraBoardingState(m, game.pose(of: m, boarding: false), from: nil)
+                let eye = frame.eye
+                let toward: float3
+                if u > 0.72 { toward = p.torso.transformPoint(float3(-0.2, 0.3, -0.7) * k) }
+                else if u > 0.3 { toward = s.arm.hand.translation + float3(0, -0.5, 0) }
+                else { toward = (s.boarding.feet ?? eye) + float3(-sin(m.yaw), 0, -cos(m.yaw)) * 4 }
+                let d = normalize(toward - eye)
+                presenter.directedCamera = camera
+                game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: atan2(-d.x, -d.z), pitch: asin(simd_clamp(d.y, -1, 1))))
+                if next < stops.count, m.embarkT <= stops[next] {
+                    snap(tag + String(format: "%03d", Int(stops[next] * 100)))
+                    next += 1
+                } else {
+                    render()
+                }
+                t += 1
+            }
+            let back = normalize(m.pos + float3(0, 6, 0) - me.viewEye)
+            play(me, game, render, seconds: 0.4, cmd: UserCmd(yaw: atan2(-back.x, -back.z), pitch: asin(simd_clamp(back.y, -1, 1))))
+            snap(tag + "stood")
+            presenter.directedCamera = nil
+            print(String(format: "\(tag)stood %.2f m from it, %.2f m off the ground", length(float2(me.pos.x - m.pos.x, me.pos.z - m.pos.z)),
+                         me.pos.y - world.groundHeight(at: me.pos + float3(0, 3, 0), radius: 0.3)))
+        }
+        let outStops: [Float] = [0.92, 0.84, 0.76, 0.7, 0.64, 0.56, 0.44, 0.32, 0.24, 0.2, 0.1, 0.02]
         let stops: [Float] = [0.02, 0.1, 0.18, 0.23, 0.28, 0.36, 0.44, 0.52, 0.58, 0.63, 0.7, 0.75, 0.82, 0.9, 1.0]
         board(nil, tag: "eye_", stops: stops)
         play(me, game, render, seconds: 1, cmd: UserCmd(yaw: 0, pitch: 0))
@@ -187,10 +225,15 @@ enum SylvaraCockpitShots {
         play(me, game, render, seconds: 1 / 60, cmd: scope)
         play(me, game, render, seconds: 0.5, cmd: UserCmd(yaw: 0, pitch: 0))
         snap("eye_unscoped")
+        leave(nil, tag: "eyeout_", stops: outStops)
         // From outside: in front and to its left, where its hand comes down; then from its left side.
         let up = float3(0, 1, 0)
         board({ f, r, _ in DirectedCamera(eye: m.pos + f * 13 - r * 9 + up * 3.5, target: m.pos + f * 3 - r * 2 + up * 3.8, fov: 55) },
               tag: "out_", stops: stops)
+        do {
+            let f = float3(-sin(m.yaw), 0, -cos(m.yaw)), r = float3(cos(m.yaw), 0, -sin(m.yaw))
+            leave(DirectedCamera(eye: m.pos + f * 13 - r * 9 + up * 3.5, target: m.pos + f * 3 - r * 2 + up * 3.8, fov: 55), tag: "leave_", stops: outStops)
+        }
         board({ f, r, _ in DirectedCamera(eye: m.pos - r * 15 + f * 3 + up * 4, target: m.pos + f * 2 + up * 4, fov: 55) },
               tag: "side_", stops: [0.1, 0.18, 0.23, 0.3, 0.44, 0.58, 0.63, 0.7, 0.8, 0.9])
         // Close on its hand as it takes the pilot on, from the side.

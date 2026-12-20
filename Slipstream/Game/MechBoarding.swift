@@ -129,6 +129,7 @@ extension Game {
 
     /// Where a mech's way out leaves its pilot standing (nil: beside it, wherever there is room). Each way in says.
     func leavingFeet(_ m: Mech) -> float3? {
+        // Lifted in by hand (the first mech, SYLVARA: `sylvaraBoardingState`): where the way out sets them down, at its end.
         if m.boardsByHand { return boardingState(m, pose(of: m, boarding: false)).boarding.feet }
         return nil
     }

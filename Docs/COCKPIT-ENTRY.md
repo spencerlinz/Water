@@ -229,6 +229,38 @@ The whole thing takes 5 s of `embarkT`:
 
 The rifle isn't used while it has you in hand. A hijacker (`Commandeer.swift`) skips most of this and starts at 90%.
 
+### Getting out
+
+Use in the seat (on the ground) plays the table above backward over 4 s (`Mech.leaveTimeScale` of its 5 s):
+
+1. It kneels (100–80%), and the canopy and deck open (94–79%).
+2. The hand comes off the rifle to the deck's edge (86–68%) as you climb out of the seat onto the deck (78–67%).
+3. You step across onto the palm (67–60%), and it bows and lowers you to the ground (58–31%).
+4. The fingers fold down flat, and you step off the side of the palm (27–20%).
+5. The hand goes back to the rifle, and it straightens (18–0%).
+
+Played backward, the pilot's facing reads better than on the way in. You face the way it does throughout, so going out
+you walk forward: out of the seat and onto the palm.
+
+The last step is the one change from a straight reverse. Stepping back over the fingertips to where the way in began
+would put you 5.9 m from it, past its 5.6 m reach, so Use couldn't climb straight back in. You step off the palm's side
+instead, the side away from its knee, 0.9 m from where you stood on the palm (`Mech.sylvaraStepOff`). That keeps you
+about as close as the palm is.
+
+The kneel follows SYLVARA's own late rise (`m.boardRiseAt`, 80%, in `MechStates.kneelOn`). It is fully down before the
+cab opens, so the hand and deck meet where they did on the way in.
+
+`leavingFeet` gives that spot, and the pilot is left standing there.
+
+`MechTestSylvara` checks all of this:
+- the cab opens;
+- you are on the deck and the palm level with it;
+- it kneels throughout;
+- the palm comes down to the ground;
+- your feet never jump (the palm lifting you moves you about 0.3 m in a frame at its quickest; the check allows 0.45 m);
+- you stand on the ground where the last frame left you, within its reach;
+- Use climbs back in.
+
 ### Upgrades
 
 The upgrade marks that cover the chest hang on the part they cover, so they move with it:
@@ -240,6 +272,19 @@ The upgrade marks that cover the chest hang on the part they cover, so they move
 - **The canopy's lames** (Mk II up) run down each side of its frame, beside the glass, and Mk III up adds a beaked brow
   over its top (`canopy_2`–`canopy_4`, on `canopy`). They swing up with it. None cross the glass.
 - The gorget, wings, pinions and rifle marks don't touch the leaves, their rams or the hand at any mark, open or shut.
+
+### Its panel
+
+SYLVARA's panel (`MechHUDStyle.sylvara`, with its own pieces in `HUDSylvara.swift`) takes its colours from the binnacle:
+- **Cyan**, from its radar display, its scope and the glow along its hull: the name, the slot labels and the ready bars.
+- **Night blue**: the backing.
+- **Amber**, from its rifle's display and gauges: the armour bar. It still turns red when low.
+- **Corner brackets** in cyan.
+- **A range scale** along the top edge, ticked every 10 points and longer every 50, like the rim of its scope.
+- **The zoom slot** gets a four-step bar (1x to 4x) that lights up when scoped.
+- **The hints above the panel** and the reload bar under the crosshair are cyan too.
+
+The mint mend shield, the red of damage and the rounds' own colours are unchanged.
 
 ## The other mechs
 

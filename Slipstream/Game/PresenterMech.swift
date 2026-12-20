@@ -359,6 +359,7 @@ extension Presenter {
         if let look = anvilLook {
             addPiece(look, m, "pelvis", p.pelvis, put)
             addPiece(look, m, "hull", p.torso, put)
+            addAnvilCab(look, m, p, put)
             for i in 0..<2 {
                 addPiece(look, m, "thigh", p.thigh[i], side: i, put)
                 addPiece(look, m, "shin", p.shin[i], side: i, put)

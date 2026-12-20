@@ -120,6 +120,35 @@ extension MechTest {
         step(0.1, cmd: use)
         step(0.1)
         check("Use beside it climbs in", me.mechID == m.id && m.pilot == me.id, "")
+        // Lifted in by the grab off its right fist (`MechBoardingAnvil.swift`): the canopy swings up and back, they are
+        // held up at the sill, clear of the fist all the way, set in the seat, and the canopy comes down again.
+        do {
+            var widest: Float = 0, highest: Float = -9, nearest: Float = 9, heldAt: Float = 9, nearestAt: (Float, Float) = (0, 0)
+            let ground = m.pos.y
+            while m.embarkT < 1 && Game.boarding(m) {
+                step(dt)
+                let p = game.pose(of: m)
+                let b = game.boardingState(m, game.pose(of: m, boarding: false)).boarding
+                widest = Swift.max(widest, Game.anvilCanopyAngle(m))
+                guard let feet = b.feet else { continue }
+                highest = Swift.max(highest, feet.y - ground)
+                if m.embarkT > 0.56 && m.embarkT < 0.6 { heldAt = Swift.min(heldAt, length(feet - p.torso.transformPoint(Mech.anvilHeld * k))) }
+                // Their body (feet to head) against the fist's block and the forearm.
+                for h in stride(from: Float(0.1), through: 1.8, by: 0.1) {
+                    let q = p.fore[0].inverse.transformPoint(feet + float3(0, h, 0)) / k
+                    let r = (q.x * q.x + q.y * q.y).squareRoot()
+                    let gap: Float = q.z < -0.6 && q.z > -1.25 ? (r - 0.4) * k : q.z <= -0.1 && q.z >= -0.6 ? (r - 0.25) * k : 9
+                    if gap < nearest { nearest = gap; nearestAt = (m.embarkT, h) }
+                }
+            }
+            step(0.1)
+            let seat = game.cockpit(of: m, game.pose(of: m))
+            check("it lifts them in with its grab: the canopy swings up and back 150°, they're held over the sill, clear of its fist, and seated with the canopy shut",
+                  widest > Mech.anvilCanopyOpen - 0.01 && highest > 6 && heldAt < 0.05 && nearest > 0 && Game.anvilCanopyAngle(m) == 0
+                    && length(me.eye - seat) < 0.3,
+                  String(format: "canopy %.0f°, feet %.1f m up, %.2f m from the sill, %.2f m from the fist at nearest (at %.2f, %.1f m up them), %.2f m from the seat",
+                         widest * 180 / .pi, highest, heldAt, nearest, nearestAt.0, nearestAt.1, length(me.eye - seat)))
+        }
         step(m.spec.embarkTime)
         check("it comes with half its armor (8,000) and its plasma fists, nothing else", m.health > 7600 && m.health <= 8000 && m.maxHealth == 8000 && m.features == .starting,
               "health \(Int(m.health))")

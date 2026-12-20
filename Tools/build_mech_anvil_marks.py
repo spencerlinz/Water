@@ -175,11 +175,40 @@ def anvil_jaw(m, L):
         channel(m, (-w * 0.8, 0.372, zf + 0.036), (w * 0.8, 0.372, zf + 0.036), (0, -0.5, -1), 0.034, L.glow, rail=0.012, height=0.02)
 
 
+def crest(m, ths, hs, L):
+    """A blade standing along the spine (at `ths`, `hs` high), lit at its root; on the tide, a fin."""
+    c = DOME_C
+    for a in range(len(ths) - 1):
+        p = [c + (DOME_R + 0.08 + h) * sphere_dir(np.float64(t), np.float64(math.pi / 2)) for t, h in ((ths[a], 0), (ths[a + 1], 0), (ths[a + 1], hs[a + 1]), (ths[a], hs[a]))]
+        if max(hs[a], hs[a + 1]) < 0.02:
+            continue
+        p[2] = p[2] + unit(p[2] - c) * 0.012
+        p[3] = p[3] + unit(p[3] - c) * 0.012
+        fin(m, p, 0.05, L.dark, bevel=0.008)
+
+
+def canopy_marks(k):
+    """On the canopy, and up and over with it: the roll cage's hoops round it and its spine down the crown, from the
+    hoops back, over and behind its pilot's head (the first hoop is 70° up from their eyes), out of their view ahead; from Mk III the crest on the spine. The hoops end above the canopy's
+    bottom rails, inside the line of the cheeks and the collar plates, which they swing past. Built where they sit shut,
+    then moved to the hinge as the canopy is."""
+    L, m = Look(k), Mesh()
+    lo = A.CANOPY_PH[0] + 0.3
+    for th in (1.2, 1.52) if k == 2 else (1.2, 1.38, 1.56):
+        rib(m, DOME_C, DOME_R + 0.02, [(th, p) for p in np.linspace(lo, math.pi - lo, 8)], 0.075, 0.07, L.dark, 0.012)
+    ths = np.linspace(1.2, A.BOW_TH - 0.06, 5)
+    rib(m, DOME_C, DOME_R + 0.02, [(t, math.pi / 2) for t in ths], 0.16, 0.085, L.main, 0.016)
+    if k >= 3:
+        crest(m, ths, [0.0, 0.09, 0.12, 0.1, 0.0] if k == 3 else [0.0, 0.14, 0.2, 0.22, 0.0], L)
+    return bm.shift(m, A.HINGE), {}
+
+
 def hull_marks(k):
     L, m = Look(k), Mesh()
     # The brow, a heavy visor over the eyes.
     d = 1.0 + 0.03 * k
-    taper(m, "y", 0.925, 1.09, (-0.6, 0.6, -d, -0.8), (-0.64, 0.64, -0.92, -0.74), L.dark, bevel=0.03)
+    # (Its top under the canopy's hub, which lifts off it.)
+    taper(m, "y", 0.925, 1.06, (-0.6, 0.6, -d, -0.8), (-0.64, 0.64, -0.92, -0.74), L.dark, bevel=0.03)
     for s in (-1, 1):
         # Outer eye guards, down from the brow.
         hexa(m, [(s * 0.5, 0.52, -0.86), (s * 0.66, 0.6, -0.8), (s * 0.5, 0.95, -0.86), (s * 0.66, 0.95, -0.8),
@@ -202,22 +231,12 @@ def hull_marks(k):
         rivets(m, (-0.55, 0.32, -0.825), (0.55, 0.32, -0.825), 7, (0, -0.35, -1), 0.03)
         return m, {}
     anvil_jaw(m, L)
-    # The roll cage over the canopy: a spine, and hoops.
-    for th in (0.95, 1.4) if k == 2 else (0.8, 1.15, 1.5):
-        rib(m, DOME_C, DOME_R + 0.02, [(th, p) for p in np.linspace(0.12, math.pi - 0.12, 8)], 0.075, 0.07, L.dark, 0.012)
-    ths = np.linspace(0.5, 2.2, 8)
+    # The roll cage is on the canopy (`canopy_marks`), and swings up with it; behind the hinge, the spine runs on down the
+    # armoured back, and from Mk III the crest with it.
+    ths = np.linspace(A.ROLL_TH + 0.12, 2.3, 4)
     rib(m, DOME_C, DOME_R + 0.02, [(t, math.pi / 2) for t in ths], 0.16, 0.085, L.main, 0.016)
     if k >= 3:
-        # The crest: a blade along the spine, lit at its root; on the tide, a fin.
-        hs = np.array([0.0, 0.06, 0.1, 0.12, 0.13, 0.13, 0.11, 0.0]) if k == 3 else np.array([0.0, 0.06, 0.12, 0.17, 0.21, 0.24, 0.24, 0.0])
-        c = DOME_C
-        for a in range(7):
-            p = [c + (DOME_R + 0.08 + h) * sphere_dir(np.float64(t), np.float64(math.pi / 2)) for t, h in ((ths[a], 0), (ths[a + 1], 0), (ths[a + 1], hs[a + 1]), (ths[a], hs[a]))]
-            if max(hs[a], hs[a + 1]) < 0.02:
-                continue
-            p[2] = p[2] + unit(p[2] - c) * 0.012
-            p[3] = p[3] + unit(p[3] - c) * 0.012
-            fin(m, p, 0.05, L.dark, bevel=0.008)
+        crest(m, ths, [0.0, 0.1, 0.08, 0.0] if k == 3 else [0.0, 0.18, 0.14, 0.0], L)
         for s in (-1, 1):
             # The collar: tall plates guarding the canopy's sides.
             q = [(s * 0.7, 1.46, -0.52), (s * 0.7, 1.46, 0.3), (s * 0.7, 1.66, 0.3), (s * 0.7, 1.76, -0.2)]
@@ -532,6 +551,8 @@ SIDES = (("r", 1, "right"), ("l", -1, "left"))
 for k in (1, 2, 3, 4):
     to = None if k == 4 else k
     part("hull_%d" % k, lambda k=k: hull_marks(k), 1024 if k > 1 else 512, 2.62, 130 + k, "hull", "armor", k, to)
+    if k > 1:
+        part("canopy_%d" % k, lambda k=k: canopy_marks(k), 512, 4.5, 135 + k, "canopy", "armor", k, to)
     for tag, s, side in SIDES:
         part("pauldron_%d%s" % (k, tag), lambda k=k, s=s: pauldron(k, s), 512, 3.62, 140 + k, "upper_arm", "armor", k, to, side)
     part("hammer_%d" % k, lambda k=k: hammer(k), 512, 2.8, 150 + k, None, "sword", k, to)

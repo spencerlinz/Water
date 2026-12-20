@@ -94,8 +94,112 @@ what's in the middle of your view is what you hit.
 Each mech gets in its own way:
 
 - **If it has arms, it picks you up** and puts you in, with its own hands, or with a hand like the first mech's where
-  its arms are guns. ANVIL, the cleric, RAIJIN, THE SEEKER and PHASM are this kind. Each needs a cab and visor of its
-  own first.
+  its arms are guns. ANVIL (below), the cleric, RAIJIN, THE SEEKER and PHASM are this kind. Each needs a cab and visor
+  of its own first.
 - **If it has no arms, it lowers itself** all the way down, with its cab open, so you can step or jump in.
 - Until a mech has its own way in, it keeps the old quick climb, and you see out from its cockpit point with its hull
   drawn around you.
+
+## ANVIL
+
+ANVIL's cab is the glass dome on top of its hull. Its fists are plasma cannons, so like the first mech it carries a
+small grab for lifting its pilot. Numbers are in its parts' units (×3 in the world), in the hull's frame, and match
+`Tools/build_mech_anvil.py`, `Tools/build_mech_anvil_marks.py` and `Game/MechBoardingAnvil.swift`. Film it with
+`--anvil-cockpit-shots <dir>` (add `--near-only`, `--out-only`, `--marks-only` or `--no-marks` for part of it, or
+`--numbers` for the pilot's clearance from the fist without pictures).
+
+### The cab
+
+- **Seat.** The pilot's eyes are at (0, 1.44, −0.3), in the middle of the dome, which is a sphere of radius 0.66
+  round (0, 1.12, −0.15). Side consoles with a stick each, a dash of three screens angled at the eye, a floor at 1.05,
+  and a sill ring round the inside. An inner lining covers the armoured back behind the seat.
+- **What stays put.** A glazed band 24° wide runs up each side of the dome from the deck (the coaming), with a rail
+  along its top that the canopy closes onto. Behind, a roll bar crosses the dome, and behind that is the armoured
+  back.
+
+### The canopy and its hinge
+
+The canopy is the dome's front and top: everything between the two coaming rails, from the front of the sill back to
+the roll bar. It is **hinged at the top of the roll bar**, at (0, 1.885, −0.04), across the mech, and it opens **150°
+up and back over the top**, coming to rest lying on the armoured back.
+
+- **Why there.** A front hinge would leave the canopy standing where the arm brings the pilot in. Side hinges would
+  swing it into the rocket boxes on the shoulders. Hinged behind, it clears the whole front of the dome for the step
+  in, and at 150° it sits behind the hinge (z −0.26 to 0.35), out of the way of the fist working in front of the
+  cab. Even half open, nothing it carries touches the coaming, the cheeks or the shoulder collars: it is 1.27 wide and
+  the cheeks start outside it.
+- **A frameless bubble.** The glass is one blown piece between the two bottom rails; laminated polycarbonate needs no
+  ribs at this size. So nothing crosses the pilot's view ahead: only the rails low on each side, meeting at a small hub
+  in front, low in the view.
+- **Frame.** The two rails meet at the hub in front. A rear bow ties them together behind and seals against the roll
+  bar. A knuckle on the hinge pin carries two arms down to the bow, at x ±0.18.
+
+### Rotary actuators
+
+Rams can't drive a 150° swing: a ram would go over centre before 120°, and there's no room for one under a bubble.
+So the hinge's fixed half on the roll bar has two **helical rotary actuators**, one in each outer hinge block (x
+±0.29 to ±0.43), turning the pin directly. Hydraulic hoses run from each block down into the deck. A rotary actuator
+gives the same torque all the way round, and either one alone can hold the canopy open.
+
+### Latches
+
+- **Front.** A tongue under the hub drops into a keeper bolted to the front of the deck, at (0, 1.0–1.075,
+  −0.87 to −0.76).
+- **Sides.** A tongue under each bottom rail, part way back, hooks into a latch block on the coaming.
+
+The canopy is down and latched by 93% of the way through.
+
+### The grab
+
+The grab rides on the right fist's lower outer face, folded flat between the cannon's cooling coils, clear of its
+armour plates.
+
+- **Mount.** A swivel at (0.369, −0.144, −1.05) in the fist's frame.
+- **Link.** A link 0.15 long hangs from the swivel to the hand's wrist pin, with a small ram.
+- **Hand.** A padded palm with a striped back. Two fingers and a thumb wrap round the pilot's chest from behind.
+- **How it hangs.** Swung down, it hangs plumb from the swivel whichever way the fist faces, so the arm only has to
+  put the swivel in the right place.
+- **No new joints in the arm.** The arm reaches with what it already has: the shoulder's ball and the elbow. The
+  whole arm also swings round the line from its shoulder to the swivel (which leaves the swivel where it is). That
+  turns the fist so the face the grab hangs from points down and a little toward the hull. The fist then rides above
+  the pilot and out past them, and they step back into the cab away from it. Their body stays clear of the fist the whole
+  way: about 0.4 m for most of the lift, and 0.17 m at closest, held at the sill. Stepping in, they duck under it.
+- **Stowed.** It folds back flat on the face, fingers closed.
+
+### Getting in, step by step
+
+The whole thing takes 4.2 s of `embarkT`, the same moments as the first mech:
+
+| Part of 4.2 s | What happens |
+|---|---|
+| 0–20% | It kneels, turns toward you and bows: hull about 22°, hips 6°, hips down 0.76 m. The right arm reaches out ahead of its right shoulder. The grab swings off the fist and hangs, opens (6–16%), and comes down onto you from 1.5 m above. You walk to the spot, about 6.7 m in front of its middle. |
+| 20–27% | The fingers close round your chest. |
+| 24–50% | The canopy swings up and back on its actuators. |
+| 28–56% | It straightens as the arm lifts you, up first and then across to the front of the dome. You end up held over the sill at its right, 8 m up. |
+| 56–61% | The fingers open. |
+| 60–74% | You step down over the sill into the cab, ducking under the fist, and sit down into the seat. |
+| 61–70% | The arm backs the fist up and away (2 m up and 2.2 m out). |
+| 70–88% | The arm swings home. The grab folds back onto the fist by 78%. |
+| 76–93% | The canopy comes down and latches. |
+| 72–100% | It stands up and turns to where you're looking. |
+
+A hijack (`Commandeer.swift`) starts at 90%, so it takes 0.42 s, as before.
+
+### Marks
+
+The upgrades hang on the hull and arms as before. What changed for the cab:
+
+- **Mk 0.** No change: no armour on the cab.
+- **Mk I.** The brow over the eyes (on every mark from here) now stops at 1.06, not 1.09, under the canopy's hub,
+  which lifts off it.
+- **Mk II.** The roll cage moved onto the canopy (`canopy_2`). It swings up and over with it: two hoops and a spine
+  down the crown. The hoops end above the bottom rails, inside the cheeks (x ±0.54), so they pass between the collar
+  plates. They start at 1.2 rad from the front (70° up from the pilot's eyes), above and behind their head even when
+  they look up. Behind the hinge, the spine carries on down the armoured back, on the hull.
+- **Mk III.** Three hoops, and the crest split in two: one blade on the canopy's spine, one on the back's. The
+  collar plates stay at x ±0.7; the canopy (±0.63) swings between them.
+- **Mk IV / the tide.** As Mk III, with a taller crest.
+
+Every mark clears the canopy, the hinge and the grab, shut, open and at every angle between: the whole sweep was
+checked against the hull's fixed parts and the marks in 10° steps. From the seat, nothing any mark carries is in the
+view ahead or looking up.

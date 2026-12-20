@@ -89,6 +89,20 @@ struct MechHUDStyle {
         brackets: float4(1, 0.8, 0.36, 0.75),
         stripes: nil,
         hint: float4(0.65, 0.88, 1, 0.58))
+    /// ANVIL: its cab and its own glow. A warm charcoal backing like its plates; its name and labels in the amber of
+    /// its eyes and its desk's caution lamps; the armour in the amber of its desk's lower dials; ready bars in the
+    /// electric blue of its plasma emitters; corners in its oxide-red livery. (No stripes: along the top they run
+    /// under the hint line.)
+    static let anvil = MechHUDStyle(
+        panel: float4(0.06, 0.04, 0.035, 0.55),
+        name: float4(1, 0.64, 0.22, 0.95),
+        label: float4(1, 0.84, 0.62, 0.88),
+        hull: float4(1, 0.58, 0.1, 1),
+        ready: float4(0.4, 0.72, 1, 1),
+        filling: float4(0.4, 0.72, 1, 0.45),
+        brackets: float4(0.88, 0.42, 0.3, 0.8),
+        stripes: nil,
+        hint: float4(1, 0.86, 0.68, 0.55))
 }
 
 extension HUD {
@@ -100,6 +114,7 @@ extension HUD {
         case .seeker: return .seeker
         case .sylvara: return .sylvara
         case .cleric: return .cleric
+        case .anvil: return .anvil
         default: return .plain
         }
     }

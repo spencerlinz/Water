@@ -855,8 +855,8 @@ extension HUD {
             slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / m.rocketLoadTime, false)
             slot(3, .sword, swordKey, "SMASH", m.swingT > 0 ? 0 : 1 - m.swingCool / Mech.smashRest, false)
             ui.text("\(inputName(.sprint)) RUN    \(inputName(.reload)) \(cockpitReload("VENT"))\(climbOut)    WALK ON PEOPLE TO CRUSH THEM", W * 0.5, y - 20, size: 13,
-                    color: float4(1, 1, 1, 0.5), align: .center)
-            drawAnvilGauges(ui, m)
+                    color: look.hint, align: .center)
+            drawAnvilGauges(ui, m, look)
         } else {
             slot(1, .cannon, inputName(.fire), "CANNON", m.overheated ? m.heat : 1 - m.heat, m.overheated)
             slot(2, .rockets, inputName(.grenade), "ROCKETS", 1 - m.rocketCool / m.rocketLoadTime, false)
@@ -1293,19 +1293,21 @@ extension HUD {
     }
 
     /// Beside the crosshair, in an ANVIL: the plasma cannons' heat on the left, filling from blue through orange to red,
-    /// and the shoulder rockets on the right, a pip a rocket, with the reload under them.
-    private func drawAnvilGauges(_ ui: UIBatch, _ m: Mech) {
+    /// and the shoulder rockets on the right, a pip a rocket, with the reload under them. In its panel's style (`look`):
+    /// cool plasma in its emitters' blue, the rockets in its amber.
+    private func drawAnvilGauges(_ ui: UIBatch, _ m: Mech, _ look: MechHUDStyle) {
         let cx = ui.size.x * 0.5, cy = ui.size.y * 0.5
         let barH: Float = 86, barW: Float = 7
         if m.has(.cannon) {
             let x = cx - 74, top = cy - barH * 0.5
             let heat = saturate(m.heat)
             let venting = m.venting > 0
-            let warm: float4 = heat < 0.55 ? float4(0.45, 0.75, 1, 0.9) : heat < 0.8 ? float4(1, 0.72, 0.3, 0.95) : float4(1, 0.32, 0.25, 1)
+            let warm: float4 = heat < 0.55 ? float4(look.ready.x, look.ready.y, look.ready.z, 0.9) : heat < 0.8 ? float4(look.hull.x, look.hull.y, look.hull.z, 0.95)
+                : float4(1, 0.32, 0.25, 1)
             ui.rect(x - 1, top - 1, barW + 2, barH + 2, float4(0, 0, 0, 0.45))
             ui.rect(x, top, barW, barH, float4(1, 1, 1, 0.12))
             ui.rect(x, top + barH * (1 - heat), barW, barH * heat, venting ? float4(1, 0.35, 0.25, 0.55 + 0.45 * sin(pulse * 10)) : warm)
-            ui.text("HEAT", x + barW * 0.5, top + barH + 6, size: 11, color: float4(1, 1, 1, 0.55), align: .center)
+            ui.text("HEAT", x + barW * 0.5, top + barH + 6, size: 11, color: float4(look.label.x, look.label.y, look.label.z, 0.6), align: .center)
             if venting {
                 ui.text(m.overheated ? "OVERHEATED  -  VENTING" : "VENTING", cx, cy + 58, size: 16,
                         color: float4(1, 0.45, 0.3, 0.7 + 0.3 * sin(pulse * 10)), align: .center)
@@ -1321,15 +1323,15 @@ extension HUD {
             for k in 0..<m.salvoSize {
                 let px = x + Float(k % 2) * (pip + gap), py = top + Float(k / 2) * (pip + gap)
                 ui.rect(px - 1, py - 1, pip + 2, pip + 2, float4(0, 0, 0, 0.45))
-                ui.rect(px, py, pip, pip, k < loaded ? float4(1, 0.78, 0.3, 0.95) : float4(1, 1, 1, 0.12))
+                ui.rect(px, py, pip, pip, k < loaded ? float4(look.name.x, look.name.y, look.name.z, 0.95) : float4(1, 1, 1, 0.12))
             }
             let below = top + Float(rows) * (pip + gap) + 2
             if m.rocketCool > 0 {
                 let w = pip * 2 + gap
                 ui.rect(x, below, w, 4, float4(1, 1, 1, 0.12))
-                ui.rect(x, below, w * saturate(1 - m.rocketCool / Mech.anvilRocketReload), 4, float4(0.45, 0.8, 1, 0.8))
+                ui.rect(x, below, w * saturate(1 - m.rocketCool / Mech.anvilRocketReload), 4, float4(look.ready.x, look.ready.y, look.ready.z, 0.8))
             }
-            ui.text("RKT", x + pip + gap * 0.5, below + 8, size: 11, color: float4(1, 1, 1, 0.55), align: .center)
+            ui.text("RKT", x + pip + gap * 0.5, below + 8, size: 11, color: float4(look.label.x, look.label.y, look.label.z, 0.6), align: .center)
         }
     }
 

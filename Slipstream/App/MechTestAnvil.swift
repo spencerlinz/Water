@@ -152,6 +152,48 @@ extension MechTest {
         step(m.spec.embarkTime)
         check("it comes with half its armor (8,000) and its plasma fists, nothing else", m.health > 7600 && m.health <= 8000 && m.maxHealth == 8000 && m.features == .starting,
               "health \(Int(m.health))")
+        // Climbing out: the way in played backward. The canopy swings up, they step up out of the seat onto the sill,
+        // the grab comes back down round them, lifts them out clear of the fist and sets them on the ground in front of
+        // it; then they climb in again.
+        do {
+            var out = UserCmd(yaw: me.yaw, pitch: 0)
+            out.use = true
+            step(0.1, cmd: out)
+            check("Use in the seat begins climbing out: still its pilot while it lets them down", m.leaving && m.pilot == me.id && me.mechID == m.id, "")
+            var widest: Float = 0, highest: Float = -9, nearest: Float = 9, knelt: Float = 0
+            let ground = m.pos.y
+            while m.leaving && m.pilot == me.id {
+                step(dt)
+                guard Game.boarding(m) else { continue }
+                let p = game.pose(of: m)
+                let b = game.boardingState(m, game.pose(of: m, boarding: false)).boarding
+                widest = Swift.max(widest, Game.anvilCanopyAngle(m))
+                knelt = Swift.max(knelt, m.states.kneel)
+                guard let feet = b.feet else { continue }
+                highest = Swift.max(highest, feet.y - ground)
+                for h in stride(from: Float(0.1), through: 1.8, by: 0.1) {
+                    let q = p.fore[0].inverse.transformPoint(feet + float3(0, h, 0)) / k
+                    let r = (q.x * q.x + q.y * q.y).squareRoot()
+                    nearest = Swift.min(nearest, q.z < -0.6 && q.z > -1.25 ? (r - 0.4) * k : q.z <= -0.1 && q.z >= -0.6 ? (r - 0.25) * k : 9)
+                }
+            }
+            step(0.3)
+            let g = map.world.groundHeight(at: me.pos + float3(0, 3, 0), radius: 0.3)
+            let fwd = float3(-sin(m.yaw), 0, -cos(m.yaw))
+            let rel = float2(me.pos.x - m.pos.x, me.pos.z - m.pos.z)
+            let apart = length(rel), ahead = dot(rel, float2(fwd.x, fwd.z))
+            check("on the way out its canopy swings open, it kneels, its grab lifts them out clear of its fist, and they stand on the ground in front of it",
+                  widest > Mech.anvilCanopyOpen - 0.01 && knelt > 0.9 && highest > 6 && nearest > 0 && me.mechID == nil && m.pilot == nil && !m.leaving
+                    && me.alive && abs(me.pos.y - g) < 0.3 && apart > m.spec.radius && apart < m.spec.radius + 14 && ahead > 0,
+                  String(format: "canopy %.0f°, kneel %.2f, feet %.1f m up, %.2f m from the fist at nearest, %.1f m from it (%.1f m ahead), %.2f m off the ground",
+                         widest * 180 / .pi, knelt, highest, nearest, apart, ahead, me.pos.y - g))
+            var back = UserCmd(yaw: me.yaw, pitch: 0)
+            back.use = true
+            step(0.1, cmd: back)
+            step(0.1)
+            step(m.spec.embarkTime + 0.3)
+            check("and Use there climbs in again", me.mechID == m.id && m.pilot == me.id && m.embarkT >= 1 && !m.leaving, "")
+        }
         do {
             var bare = UserCmd(yaw: m.yaw, pitch: 0)
             bare.fire = true

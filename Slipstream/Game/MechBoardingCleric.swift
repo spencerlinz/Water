@@ -19,8 +19,9 @@ extension Mech {
     /// on a kneeling hull it lies about level).
     static let gabrielHinge = float3(0, 2.074, -0.428)
     static let gabrielVisorOpen: Float = 82 * .pi / 180
-    /// The pilot's eyes in its seat (`SEAT_EYE`): at the window's middle, far enough behind it that the window has a frame.
-    static let gabrielSeat = float3(0, 2.245, -0.28)
+    /// The pilot's eyes in its seat (`SEAT_EYE`): at the window's middle, close behind the glass, so the window's frame
+    /// is out past the edges of the view looking ahead (`--seat-views`).
+    static let gabrielSeat = float3(0, 2.245, -0.39)
     /// The right fist's joints, in the forearm's frame: the wrist it bends at (to keep its grip upright round a pilot or
     /// a planted haft however steeply its forearm comes down), its fingers' knuckles, their middle joints, the thumb's
     /// root; how far each turns open; how far the wrist bends at most.

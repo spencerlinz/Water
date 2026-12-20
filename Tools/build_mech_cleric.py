@@ -533,8 +533,12 @@ VISOR_T = 0.03
 # The hinge's pin, along X under the visor's bottom edge; how far the visor opens about it.
 HINGE = np.array([0.0, 2.074, -0.428])
 VISOR_OPEN = math.radians(95)
-# The pilot's eyes in the seat: at the window's middle, far enough behind it that the window has a frame round it.
-SEAT_EYE = np.array([0.0, 2.245, -0.28])
+# The pilot's eyes in the seat: at the window's middle, close behind the glass (7 cm of the parts' size), so that its
+# frame is out past the edges of the pilot's view looking ahead (`--seat-views`): nothing of the cab in front of them.
+SEAT_EYE = np.array([0.0, 2.245, -0.39])
+# How far forward the saddle and the pads are, from where they were with the eyes further back: under the rider leaning
+# in to the glass.
+RIDE = -0.08
 # The rams: each sleeve's eye on a clevis on the side wall, high and back; each rod's eye on a lug inside the visor.
 RAM_BASE = np.array([0.255, 2.235, -0.06])
 RAM_LUG = (0.19, 2.13)
@@ -701,12 +705,13 @@ def cockpit():
     m = Mesh()
     e = SEAT_EYE
     # The saddle, its knee pads in front and low, the chest pad the rider leans on, on posts from the floor.
-    box(m, -0.02, 0.02, FLOOR_Y, 2.14, -0.075, -0.035, "frame", bevel=0.006)
-    box(m, -0.075, 0.075, 2.14, 2.162, -0.105, 0.0, "rubber", bevel=0.012)
+    r = RIDE
+    box(m, -0.02, 0.02, FLOOR_Y, 2.14, -0.075 + r, -0.035 + r, "frame", bevel=0.006)
+    box(m, -0.075, 0.075, 2.14, 2.162, -0.105 + r, 0.0 + r, "rubber", bevel=0.012)
     for sx in (-1, 1):
-        box(m, sx * 0.045, sx * 0.105, FLOOR_Y, FLOOR_Y + 0.012, -0.235, -0.17, "rubber", bevel=0.005)
-        bm._strut(m, (sx * 0.075, FLOOR_Y + 0.006, -0.16), (sx * 0.075, FLOOR_Y + 0.006, -0.05), 0.02, 0.005, "rubber", side=(1, 0, 0))
-    chest = np.array([0.0, 2.168, -0.19])
+        box(m, sx * 0.045, sx * 0.105, FLOOR_Y, FLOOR_Y + 0.012, -0.235 + r, -0.17 + r, "rubber", bevel=0.005)
+        bm._strut(m, (sx * 0.075, FLOOR_Y + 0.006, -0.16 + r), (sx * 0.075, FLOOR_Y + 0.006, -0.05 + r), 0.02, 0.005, "rubber", side=(1, 0, 0))
+    chest = np.array([0.0, 2.168, -0.19 + r])
     pad_up = unit(np.array([0.0, 0.948, 0.32]))
     along = unit(np.array([0.0, 0.32, -0.948]))
     obox(m, chest, ((1, 0, 0), along, pad_up), (0.07, 0.05, 0.012), "rubber", bevel=0.01)
@@ -718,7 +723,7 @@ def cockpit():
                   0.011, 0.0015, "rubber", side=(1, 0, 0))
     obox(m, chest + pad_up * 0.016 + (0.04, 0, 0), ((1, 0, 0), along, pad_up), (0.012, 0.016, 0.003), "chrome", bevel=0.0015)
     # The pull-ring at the saddle's nose that blows the visor off and throws the rider out.
-    obox(m, (0, 2.135, -0.11), ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0.03, 0.008, 0.006), "frame", bevel=0.003, tags={"hazard": True})
+    obox(m, (0, 2.135, -0.11 + r), ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0.03, 0.008, 0.006), "frame", bevel=0.003, tags={"hazard": True})
     _grip(m, 1)
     _grip(m, -1)
 

@@ -9,6 +9,9 @@ import simd
 /// the deck's edge; they step across onto the deck and duck in under the canopy into the seat, riding forward as on a
 /// motorcycle; the hand goes back to the rifle, the deck comes up, the canopy down onto it and both latch, and it
 /// stands. All of it is `embarkT` (0 to 1 over its `embarkTime`), so every machine sees the same moment of it.
+/// Climbing out is the same played backward (`embarkT` back down to 0, `Game.startLeaving`): out of the seat onto the
+/// deck, across onto the palm and down to the ground; then off the palm's side (not back over its fingertips, which
+/// would leave them out of its reach), where `Game.leavingFeet` leaves them, to climb straight back in if they like.
 ///
 /// Its numbers are the drawn parts' (`Tools/build_mech_sylvara.py`: `CANOPY_HINGE`, `DECK_HINGE`, the rams, the left
 /// arm's elbow and wrist, the palm's `stand`, the fingers' hinges), in the parts' units (times `Mech.size`).
@@ -44,6 +47,8 @@ extension Mech {
     /// Where the palm comes down: out from its left shoulder (along the ground) this far, this much to its left.
     static let sylvaraReachOut: Float = 0.62
     static let sylvaraReachLeft: Float = 0.45
+    /// Climbing out: how far from where they stand on the palm they step off its side (`Game.leavingFeet`).
+    static let sylvaraStepOff: Float = 0.3
     /// The rifle held aside while it has a pilot in hand: out to its right, and down below level.
     static let sylvaraRifleOut: Float = 0.5
     static let sylvaraRifleDown: Float = 0.75
@@ -256,9 +261,16 @@ extension Game {
         let onPalm = hand.transformPoint(Mech.sylvaraStand * k)
         let lowStand = lowHand.transformPoint(Mech.sylvaraStand * k)
         let before = lowHand.transformPoint((Mech.sylvaraStand + float3(0.48, 0, 0)) * k)
+        // Climbing out, they step off the palm's side, the one away from its knee, not back over its fingertips: that
+        // would leave them beyond its reach (`spec.reach`), and Use would no longer climb straight back in.
+        var off = before
+        if m.leaving {
+            let across = Game.flat(float3(lowHand.columns.2.x, 0, lowHand.columns.2.z))
+            off = lowStand + (dot(across, fwd) >= 0 ? across : -across) * (Mech.sylvaraStepOff * k)
+        }
         let seat = p.torso.transformPoint(m.spec.cockpit)
         if u < Mech.sylvaraStepOn.0 {
-            var stand = before
+            var stand = off
             stand.y = world.groundHeight(at: stand + float3(0, 4, 0), radius: 0.3)
             let start = from ?? (stand + up * standEye)
             let t = Game.ease(Game.phase(u, Mech.sylvaraWalk))
@@ -267,8 +279,8 @@ extension Game {
             b.eye = eye
             b.feet = eye - up * standEye
         } else if u < Mech.sylvaraStepOn.1 {
-            // A stride over the open fingers and up onto the palm.
-            var from = before
+            // A stride over the open fingers and up onto the palm (or, going out, off its side).
+            var from = off
             from.y = world.groundHeight(at: from + float3(0, 4, 0), radius: 0.3)
             let t = Game.ease(Game.phase(u, Mech.sylvaraStepOn))
             let feet = from + (lowStand - from) * t + up * (0.12 * k * sin(t * .pi))

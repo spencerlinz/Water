@@ -379,12 +379,12 @@ extension HUD {
     /// The special rounds' slot: the grenade's key, then an icon for each round, dim while it recharges and filling with
     /// its colour from the bottom as it does; full and bright when it is ready; ringed in white when it is loaded. One
     /// not bought yet is a faint outline.
-    func drawRoundSlot(_ ui: UIBatch, _ m: Mech, x sx: Float, y: Float, w: Float) {
+    func drawRoundSlot(_ ui: UIBatch, _ m: Mech, x sx: Float, y: Float, w: Float, key ink: float4 = float4(1, 1, 1, 0.8)) {
         let key = inputName(.grenade)
         let side: Float = 30, gap: Float = 6
         let keyW = Swift.max(0, w - 3 * side - 2 * gap - 4)
         let ks = Swift.min(13, 13 * keyW / Swift.max(ui.measure(key, size: 13), 1))
-        ui.text(key, sx, y + 46 + (side - ks) * 0.5, size: ks, color: float4(1, 1, 1, 0.8))
+        ui.text(key, sx, y + 46 + (side - ks) * 0.5, size: ks, color: ink)
         let ix0 = sx + w - 3 * side - 2 * gap
         for (k, kind) in [Mech.Round.ultra, .mend, .surge].enumerated() {
             let ix = ix0 + Float(k) * (side + gap), iy = y + 46

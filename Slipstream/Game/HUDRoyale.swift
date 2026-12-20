@@ -705,9 +705,10 @@ extension HUD {
             let fill = m.chargeT > 0 ? m.chargeT / m.chargeTime : 1 - m.rocketCool / Mech.sniperReload
             slot(1, .cannon, inputName(.fire), rifle, fill, false)
             // Its special rounds (`SylvaraRounds.swift`): MK-Ultra (on the ground), mend and surge.
-            drawRoundSlot(ui, m, x: x + 14 + 2 * slotW, y: y, w: slotW - 14)
+            drawRoundSlot(ui, m, x: x + 14 + 2 * slotW, y: y, w: slotW - 14, key: look.label)
             let scoped = game.player?.scoped == true
-            ui.text("\(inputName(.scope))  \(scoped ? "ZOOM 4x" : "ZOOM")", x + 14 + 3 * slotW, y + 50, size: 13, color: float4(1, 1, 1, 0.8))
+            ui.text("\(inputName(.scope))  \(scoped ? "ZOOM 4x" : "ZOOM")", x + 14 + 3 * slotW, y + 50, size: 13, color: look.label)
+            drawSylvaraTrim(ui, look, x: x, y: y, w: 600, zoom: x + 14 + 3 * slotW, slotW: slotW - 14, scoped: scoped)
             if m.aloft {
                 // In the air: the rolls (on a controller, the bumpers), hovering, and down.
                 let left = inputName(usingController() ? .grenade : .swap)
@@ -715,10 +716,10 @@ extension HUD {
                 let jump = inputName(.jump)
                 let hover = "\(m.hover ? "HOVERING    " : "")\(jump) HOLD TO CLIMB    \(jump) TWICE STOP FLYING"
                 ui.text("\(left) / \(right) ROLL    \(hover)    \(inputName(.crouch)) DIVE",
-                        W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
+                        W * 0.5, y - 20, size: 13, color: look.hint, align: .center)
             } else {
                 ui.text("\(inputName(.jump)) LIFT OFF, HOLD TO CLIMB    \(inputName(.crouch)) DIVE    \(inputName(.sprint)) RUN\(climbOut)\(game.royale?.killstreak != nil ? "" : " (ON THE GROUND)")",
-                        W * 0.5, y - 20, size: 13, color: float4(1, 1, 1, 0.5), align: .center)
+                        W * 0.5, y - 20, size: 13, color: look.hint, align: .center)
             }
             drawSylvaraCharge(ui, m)
             if m.embarkT < 1 {
@@ -933,7 +934,7 @@ extension HUD {
         guard m.chargeT > 0 else {
             if m.rocketCool > 0 {
                 ui.rect(cx - 40, cy + 34, 80, 4, float4(1, 1, 1, 0.12))
-                ui.rect(cx - 40, cy + 34, 80 * saturate(1 - m.rocketCool / Mech.sniperReload), 4, float4(0.45, 0.8, 1, 0.7))
+                ui.rect(cx - 40, cy + 34, 80 * saturate(1 - m.rocketCool / Mech.sniperReload), 4, mechStyle(m).ready * float4(1, 1, 1, 0.7))
             }
             return
         }

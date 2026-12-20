@@ -36,6 +36,19 @@ struct MechHUDStyle {
         brackets: float4(0.42, 1, 0.55, 0.7),
         stripes: float4(1, 0.78, 0.1, 0.85),
         hint: float4(0.62, 1, 0.7, 0.55))
+
+    /// SYLVARA: its cab's binnacle (`Tools/build_mech_sylvara.py`, `dash`). The cyan of its radar, its scope and the glow
+    /// along its hull for the labels and ready bars, on a night-blue backing; the amber of its rifle's display and gauges
+    /// for the armour; corner brackets, and along the top a range scale like its scope's rim (`drawSylvaraTrim`).
+    static let sylvara = MechHUDStyle(
+        panel: float4(0.02, 0.04, 0.07, 0.55),
+        name: float4(0.5, 0.86, 1, 0.92),
+        label: float4(0.68, 0.9, 1, 0.85),
+        hull: float4(1, 0.58, 0.1, 1),
+        ready: float4(0.3, 0.82, 1, 1),
+        filling: float4(0.3, 0.82, 1, 0.45),
+        brackets: float4(0.5, 0.86, 1, 0.7),
+        hint: float4(0.68, 0.9, 1, 0.55))
 }
 
 extension HUD {
@@ -43,6 +56,7 @@ extension HUD {
     func mechStyle(_ m: Mech) -> MechHUDStyle {
         switch m.kind {
         case .standard: return .standard
+        case .sylvara: return .sylvara
         default: return .plain
         }
     }

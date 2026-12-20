@@ -171,6 +171,67 @@ extension MechTest {
         check("it has half the armor the first mech is dropped with (3,000), and its rifle and wings", m.health == Mech.baseHealth / 2
               && m.maxHealth == 3000 && m.features == [.cannon, .boost, .armor], "health \(Int(m.health)) of \(Int(m.maxHealth))")
 
+        // MARK: climbing out
+
+        // Use in the seat: the way in played backward (`Game.startLeaving`): the cab opens, they step out onto the deck
+        // and across onto its palm, it lowers them to the ground and they step off the palm's side; they stand where
+        // that left them, still in its reach; and Use climbs straight back in.
+        do {
+            step(0.2)
+            step(0.1, cmd: use)
+            check("Use in the seat begins climbing out: still its pilot while it lets them down", m.leaving && m.pilot == me.id && me.mechID == m.id, "")
+            var outDeck = false, outPalm = false, outLow: Float = .infinity, knelt: Float = 1, lastFeet: float3?, leap: Float = 0
+            var t: Float = 0
+            while m.leaving && t < m.spec.embarkTime {
+                let u = m.embarkT
+                let st = game.sylvaraBoardingState(m, game.pose(of: m, boarding: false), from: nil)
+                let palm = st.arm.hand.transformPoint(Mech.sylvaraStand * k)
+                if u > 0.59 && u < 0.61 {
+                    let leaves = Game.sylvaraLeaves(m)
+                    let tread = Game.sylvaraDeckFrame(st.pose, angle: leaves.deck).transformPoint(Mech.sylvaraTread * k)
+                    outDeck = leaves.canopy > Mech.sylvaraCanopyOpen * 0.95 && leaves.deck > Mech.sylvaraDeckOpen * 0.95
+                        && abs(palm.y - tread.y) < 0.1 && st.boarding.feet.map { length($0 - palm) < 0.3 } == true
+                }
+                if u > 0.29 && u < 0.31, let feet = st.boarding.feet { outPalm = length(feet - palm) < 0.3 }
+                if u > 0.19 && u < 0.21 { outLow = palm.y - game.world.groundHeight(at: palm + float3(0, 4, 0), radius: 0.3) }
+                // Down on its knees from before the cab opens till they are out (as it rose only once they sat).
+                if u < m.boardRiseAt { knelt = Swift.min(knelt, m.states.kneel) }
+                // Their feet never jump: the way out is one walk, the same in every frame. (Its palm lifting them moves
+                // them up to about 0.3 m a frame at its quickest; a jump would be metres.)
+                if let f = st.boarding.feet {
+                    if let l = lastFeet { leap = Swift.max(leap, length(f - l)) }
+                    lastFeet = f
+                } else {
+                    lastFeet = nil
+                }
+                step(dt)
+                t += dt
+            }
+            step(0.2)
+            let ground = game.world.groundHeight(at: me.pos + float3(0, 3, 0), radius: 0.3)
+            let apart = length(float2(me.pos.x - m.pos.x, me.pos.z - m.pos.z))
+            check("on the way out the cab opens, they step out onto the deck and its palm, level with it",
+                  outDeck && outPalm, "")
+            check("it kneels through it, and lays them down on the ground, never a jump", knelt > 0.95 && outLow < 1 && leap < 0.45,
+                  String(format: "kneel %.2f, palm %.2f m off the ground, %.2f m in a frame", knelt, outLow, leap))
+            check("they stand on the ground off its palm, where the way out left them, out, the cab shut again",
+                  me.mechID == nil && m.pilot == nil && !m.leaving && me.alive && abs(me.pos.y - ground) < 0.3
+                  && lastFeet.map { length(float2($0.x - me.pos.x, $0.z - me.pos.z)) < 0.3 } == true
+                  && apart > m.spec.radius && Game.sylvaraLeaves(m).canopy == 0 && Game.sylvaraLeaves(m).deck == 0,
+                  String(format: "%.1f m from it, %.2f m off the ground", apart, me.pos.y - ground))
+            check("still in its reach, to climb back in", apart < m.spec.reach, String(format: "%.1f m of %.1f", apart, m.spec.reach))
+            step(0.2)
+            step(0.1, cmd: use)
+            var back: Float = 0
+            while m.embarkT < 1 && back < m.spec.embarkTime + 1 {
+                step(dt)
+                back += dt
+            }
+            step(0.2)
+            check("and Use climbs straight back in", me.mechID == m.id && m.pilot == me.id && m.embarkT >= 1 && !m.leaving,
+                  String(format: "after %.1f s", back))
+        }
+
         // Open ground in front of it, to walk, fly and shoot over.
         let ground0 = game.mechGround(m.pos)
         var walk = UserCmd(yaw: m.yaw, pitch: 0)

@@ -14,7 +14,7 @@ extension Mech {
     /// Whether it climbs in by a hand, a claw or its own way (each mech's `MechBoarding<Name>.swift`), rather than the
     /// quick climb.
     var boardsByHand: Bool { Mech.boardsByHandKinds.contains(kind) }
-    static let boardsByHandKinds: Set<Kind> = [.standard, .sylvara, .phasm, .raijin]
+    static let boardsByHandKinds: Set<Kind> = [.standard, .sylvara, .phasm, .raijin, .cleric]
 
     // Each mech's moments (combined here, one switch each, on `claude/first-person-all`).
     /// From this it stands up, and its hull comes round to where its pilot looks (`MechStates.kneelOn`, `mechTakeAim`).
@@ -22,6 +22,7 @@ extension Mech {
         switch kind {
         case .sylvara: return 0.8
         case .raijin: return Mech.raijinRise
+        case .cleric: return Mech.gabrielRise
         default: return Mech.boardRise
         }
     }
@@ -29,6 +30,7 @@ extension Mech {
         switch kind {
         case .sylvara: return 0.8
         case .raijin: return Mech.raijinRise
+        case .cleric: return Mech.gabrielTurn
         default: return Mech.boardTurn
         }
     }
@@ -38,6 +40,7 @@ extension Mech {
         case .sylvara: return Mech.sylvaraDuckIn.0
         case .phasm: return Mech.phasmBoardIn.0 + 0.06
         case .raijin: return Mech.raijinSit.1 - 0.02
+        case .cleric: return Mech.gabrielStepIn.0 + 0.06
         default: return Mech.boardStepIn.0 + 0.04
         }
     }
@@ -135,6 +138,7 @@ extension Game {
     static func canopyAngle(_ m: Mech) -> Float {
         guard boarding(m) else { return 0 }
         if m.isPhasm { return phasmHatchAngle(m) }
+        if m.isCleric { return gabrielVisorAngle(m) }
         let u = m.embarkT
         return Mech.canopyOpen * ease(phase(u, Mech.canopyOpening)) * (1 - ease(phase(u, Mech.canopyClosing)))
     }
@@ -187,6 +191,7 @@ extension Game {
         guard Game.boarding(m) else { return (p0, b) }
         if m.kind == .sylvara { let s = sylvaraBoardingState(m, p0, from: from); return (s.pose, s.boarding) }
         if m.kind == .raijin { return raijinBoardingState(m, p0, from: from) }
+        if m.isCleric { return gabrielBoardingState(m, p0, from: from) }
         let u = m.embarkT
         let k = Mech.size
         let up = float3(0, 1, 0)

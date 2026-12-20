@@ -300,22 +300,29 @@ enum BotMechTest {
         // And THE SEEKER (`BotMechTestSeeker.swift`).
         game.mechs.removeAll()
         for s in fighters { s.brain = nil }
+        // Each from here on with its own draws, not what the mechs before it happened to leave (GABRIEL's climb in takes
+        // seconds, and a second more anywhere above would otherwise change every one below).
+        simRandom.state = 301
         seekerBots(game: game, map: map, me: me, fighters: fighters, station: station, parking: parking, check: check)
         // And bots on foot with the rocket and grenade launchers (`BotMechTestLaunchers.swift`).
         game.mechs.removeAll()
         for s in fighters { s.brain = nil }
+        simRandom.state = 302
         launcherBots(game: game, map: map, me: me, fighters: fighters, station: station, parking: parking, check: check)
         // And bots healing first, and looking over the bodies of the fallen (`BotMechTestCare.swift`).
         game.mechs.removeAll()
         for s in fighters { s.brain = nil }
+        simRandom.state = 303
         careBots(game: game, map: map, me: me, fighters: fighters, station: station, parking: parking, check: check)
         // And a bot with the .50 (`BotMechTestFifty.swift`).
         game.mechs.removeAll()
         for s in fighters { s.brain = nil }
+        simRandom.state = 304
         fiftyBots(game: game, map: map, me: me, fighters: fighters, station: station, parking: parking, check: check)
         // And PHASM (`BotMechTestPhasm.swift`).
         game.mechs.removeAll()
         for s in fighters { s.brain = nil }
+        simRandom.state = 305
         phasmBots(game: game, map: map, me: me, fighters: fighters, station: station, parking: parking, check: check)
 
         // Buying back: the player, at a station, a squadmate who is out.

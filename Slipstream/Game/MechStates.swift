@@ -578,6 +578,7 @@ extension Game {
         let kneel = st.kneel > 0 ? smoothstep(0, 1, st.kneel) : 0
         let t = st.wreckT
         guard kneel > 0 || t >= 0 else { return }
+        let standing = p
         let sp = m.spec
         let h = sp.hipHeight
         let up = float3(0, 1, 0)
@@ -648,6 +649,7 @@ extension Game {
         guard t >= 0 else {
             let arms = hang(kneelArms, clear: margin) { Game.movedPose(p, m, shift: kneelShift, hips: kneelHips, hull: kneelHull, droop: $0) }
             p = Game.movedPose(p, m, shift: kneelShift, hips: kneelHips, hull: kneelHull, droop: arms)
+            Game.clericShieldDown(&p, m, from: standing, ground: ground)
             return
         }
 
@@ -685,6 +687,7 @@ extension Game {
         let over = most(tipK) { fits(build(low, $0, droop: (kneelArms, kneelArms))) }
         let arms = hang(kneelArms + droop, clear: margin * 0.5) { build(low, over, droop: $0) }
         p = build(low, over, droop: arms)
+        Game.clericShieldDown(&p, m, from: standing, ground: ground)
     }
 
     /// `p` with its hips moved (`shift`) and the pelvis turned about them (`hips`), the hull turned again about its
@@ -706,6 +709,12 @@ extension Game {
             out.pod[i] = u * p.pod[i]
             out.wing[i] = u * p.wing[i]
         }
+        // What GABRIEL, the SEEKER and RAIJIN carry: the spear in the right hand and the shield on the left forearm with
+        // the hull, the tabard with the hips, the cape with the hull.
+        out.spear = u * p.spear
+        out.shield = u * p.shield
+        out.tabard = a * p.tabard
+        out.cape = u * p.cape
         // PHASM's head, arms and pistol go with its hull (not let down: its arms are long enough to hang already).
         if var ph = p.phasm {
             ph.head = u * ph.head
@@ -725,7 +734,9 @@ extension Game {
             guard abs(d) > 1e-5 else { continue }
             let arm = i == 0 ? out.armR : out.armL
             let down = arm * float4x4(rotationX: -d)
-            out.fore[i] = down * arm.rigidInverse * out.fore[i]
+            let turn = down * arm.rigidInverse
+            out.fore[i] = turn * out.fore[i]
+            if i == 0 { out.spear = turn * out.spear } else { out.shield = turn * out.shield }
             if i == 0 { out.armR = down } else { out.armL = down }
         }
         // RAIJIN's katana goes with the fist that holds it, its skirts with its hips.

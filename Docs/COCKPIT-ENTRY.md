@@ -487,3 +487,120 @@ The armour marks are in `Tools/build_mech_raijin_marks.py`. Each hangs on the pa
   The do is on the torso. The sashimono's pole stands further back (z 0.66), so the tallest horns clear the flag by
   0.08 with the bowl open.
 - **Mk IV** (on the tide) is the Mk III pieces in gilt, and clears the same way.
+## GABRIEL
+
+GABRIEL (the cleric) has arms, so it picks you up. Its cab is its helm: the face is a door. It takes 5.2 s from the
+moment you press to the moment it stands (`MechBoardingCleric.swift`, models in `Tools/build_mech_cleric.py`: `cab`,
+`visor`, `ram_body`, `ram_rod`, `hand_part`). Lengths below are in metres on the mech (three times the model's units).
+
+### The cab in the helm
+
+- The helm is a shell 7 cm thick round a cab about 0.8 m tall at the door: the top of the collar is its
+  floor. Its face, from the chin (6.24 m above the waist) to the brow (7.0 m), and 45° round each side of the front,
+  is cut out: that is the door.
+- Inside (`cockpit` in `Tools/build_mech_cleric.py`, fixed in the helm), see "Inside GABRIEL's cab" below.
+
+### The visor (the door) and its hinge
+
+- The visor is the whole face: the mask, the eye slit, the cheek plates and a window band 0.47 m tall. It is hinged
+  along the **chin**, across the helm, on three fixed knuckles on the bevor with two knuckles on the visor between
+  them and a chrome pin through all five.
+- It swings **out and down**, like a drawbridge, 82°. On a kneeling GABRIEL (tipped forward about 15°) that leaves it
+  lying about level, with tread strips on its inside face: it is the step you walk in on.
+- Shut, it sits 1 cm proud of the helm all round, on a rubber seal strip.
+
+### Rams
+
+- Two rams, one each side, inside the helm's cheeks. The sleeve's eye is on a clevis on the side wall behind the
+  opening (0.77 m out from the middle, 6.7 m up, 0.18 m back); the rod's eye is on a lug inside the visor near its top.
+- 0.94 m long shut, 1.33 m open. Sleeve and rod are 0.81 m each, so the rod never leaves the sleeve. They push the
+  visor open and pull it shut, and hold it at any angle between.
+
+### Latches
+
+- Two bolts on the visor's top edge slide up into keepers under the brow. They are drawn back before it opens and
+  shot again once it is shut and sealed.
+
+### The hand that lifts you
+
+- The right hand holds the spear, so it has to let go of it first. The fist is a palm on a wrist, four fingers in two
+  links (knuckles and middle joints, each on a pin through all four) and a thumb. The gold-edged guard over the back
+  of the hand rides on the fingers' first links.
+- **The wrist bends** (a drum on a pin across the end of the gauntlet, up to 75° either way). Without it, a fist round
+  something upright needs its forearm level, and GABRIEL's elbow can't come within 5 m of the ground. With it, the
+  forearm comes down steeply and the palm turns, so the fist closes round you level, at your hips, with your head
+  clear above it.
+
+### Getting in, step by step
+
+| When (share of 5.2 s) | What happens |
+|---|---|
+| 0 – 0.13 | It kneels, its hull turned to you, and plants its spear upright in the ground to its right, butt first. Its shield stands on its point at its left. |
+| 0.12 – 0.17 | Its fingers open and let go of the spear. |
+| 0.10 – 0.30 | It bows deep, its hand coming over and down to you. You walk to where it comes down, in front of its right knee. |
+| 0.30 – 0.35 | The fingers close round your hips. |
+| 0.34 – 0.54 | The latches draw back and the rams swing the visor out and down, flat. |
+| 0.36 – 0.60 | It straightens, lifting you up and across to its face, and holds you just past the end of the open visor, at its height. |
+| 0.60 – 0.64 | The fingers open part way and let you go. |
+| 0.63 – 0.79 | You stride onto the visor, duck under the brow (the opening is under a metre high) and sit down. |
+| 0.65 – 0.84 | Its hand goes back to the spear and closes on the haft. |
+| 0.80 – 0.93 | The visor swings up shut and latches. |
+| 0.80 – 1 | Its hull turns to where you look; it lifts the spear and stands. |
+
+If its spear is out (thrown or stuck) there is nothing to plant: its hand comes from its side and goes back to it.
+A hijacker, already up on it, starts at 0.92: in, the visor shutting, the spear coming up, in about 0.4 s.
+
+### Inside GABRIEL's cab
+
+The helm is low (the cab is about 1 m from floor to headliner), so its pilot doesn't sit: they ride it like a racing
+motorcycle. Their knees are down on two pads, their hips on a saddle and their chest on a pad, and they lean well
+forward. Their eyes are at the window's middle, 40 cm behind the glass, so the window has a frame round it. Their
+hands are on two grips ahead of their knees.
+
+- **Nothing rides on the visor.** Its inside is the step you walk in on, so every instrument is fixed to the helm.
+  From the seat the hull turns with the pilot's look, so the side walls never come round into view. The instruments
+  are where looking up or down finds them:
+  - **Under the brow, over the window:** a panel in three faces following the helm's curve, each turned to the eye. It
+    hangs low enough that its row of warning lamps frames the top of the view. In the middle is the attitude display,
+    between two stacks of lamps. The wings sit out past the visor's latch keepers, which you see between the faces:
+    on the left, the master caution (amber) under the shield's display; on the right, the master warning (red) under
+    the spear's. The panel is clear of the visor as it swings, and 9 cm over the pilot's head as they duck in.
+  - **The grips:** each is on a column through a rubber boot, from a small console on the floor with two switches, their
+    lamps, a knob and a label.
+    - The right grip is the spear: a hat switch, the throw button under the thumb, and the red jab trigger under the
+      forefinger.
+    - The left grip is the shield: a paddle along its front that the fingers pull to raise it, and the bubble's button
+      on top under a hinged guard. Its console has the bubble's arming switch under a striped guard.
+    - The grips are 24 cm apart at the columns, so you climb in between them.
+  - **Overhead, on the headliner:** rows of circuit breakers, a dome lamp, and the visor's manual release, striped. If
+    the rams lose pressure, pulling it unpins the latches and the visor falls open under its own weight.
+- **The harness and escape:** two straps over the chest pad with the buckle on the right, and a striped pull-ring at
+  the saddle's nose that blows the visor off and throws the rider out.
+- **The headliner** closes the cab under the crown, and a lining runs round the upper walls. The crest's foot stands
+  on the headliner, the wings' roots now start at the helm's outside, and the gold brow plate has fine enough facets
+  that none cuts in through the shell. Before, all three came through into the cab, which the old seat, close to the
+  glass, never showed.
+- Displays and lamps glow from build_mech.py's "glow" tag (blue for GABRIEL, amber and red for the cautions), so this
+  part is written by build_mech.py's `write`.
+
+### From the seat
+
+The view is the window with its frame: the brow panel's lamps across the top, the visor's sill below, and the grips'
+tops at the bottom corners. The glass is not drawn for its own pilot. Spear, jab, shield and bubble all work from the
+seat as before.
+
+### Upgrades
+
+Every mark (Mk 0 to IV, and the tide) was filmed shut, open and with the pilot going in (`--gabriel-cockpit-shots`):
+
+- The gorgets (Mk I to IV) are cut down under the chin (front edge 5.85 m up) so the visor swings down past them.
+- The Mk III/IV brow plate sits closer and thinner over the brow (3 cm out, 6 cm thick), so it stays clear of the hand
+  holding you in front of the visor.
+- The Mk II–IV back-of-hand plate is moved off the forearm onto the fingers (`fingers_r_N`), so it turns with them.
+- Pauldrons, the halo, the reliquary and the spear marks don't touch the visor, the rams or the hand's path.
+
+### Kneeling with the shield
+
+When GABRIEL kneels (to be boarded, or standing empty), its shield, which is taller than the kneel is deep, is stood on
+its point on the ground at its left. It tips out only as far as the arm needs to keep hold of the handle, and the arm
+is put to it (`Game.clericShieldDown`). Carried down with the hull, it would go into the ground.

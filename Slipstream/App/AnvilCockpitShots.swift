@@ -141,6 +141,56 @@ enum AnvilCockpitShots {
             }
             presenter.directedCamera = nil
         }
+        // Climbing out from the seat (Use there): the way in played backward, through their eyes or from outside, as it
+        // runs down past `stops`; then once more where it left them, looking back at it.
+        func leave(_ outside: Bool, stops: [Float]) {
+            game.startLeaving(me, m)
+            var next = 0
+            while m.pilot == me.id {
+                let u = m.embarkT
+                let p = game.pose(of: m)
+                let eye = frame.eye
+                var level = p.torso.translation - eye
+                level.y = 0
+                let toward = u > 0.6 ? eye + float3(-sin(m.yaw), -0.15, -cos(m.yaw))
+                    : u > 0.28 ? eye + normalize(level) + float3(0, 0.1, 0) : p.torso.transformPoint(float3(0, 0.6, 0) * k)
+                let d = normalize(toward - eye)
+                let yaw = atan2(-d.x, -d.z), pitch = asin(simd_clamp(d.y, -1, 1))
+                if outside {
+                    var fwd = p.torso.transformDir(float3(0, 0, -1))
+                    fwd.y = 0
+                    fwd = normalize(fwd)
+                    let right = float3(-fwd.z, 0, fwd.x)
+                    presenter.directedCamera = DirectedCamera(eye: m.pos + fwd * 25 - right * 13 + float3(0, 6, 0),
+                                                              target: m.pos + fwd * 5 + right * 1.5 + float3(0, 5, 0), fov: 50)
+                }
+                game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: yaw, pitch: pitch))
+                if next < stops.count, m.embarkT <= stops[next] {
+                    snap((outside ? "leave_out_" : "leave_eye_") + String(format: "%03d", Int(stops[next] * 100)))
+                    next += 1
+                } else {
+                    render()
+                }
+            }
+            let look = m.pos + float3(0, 7, 0) - me.viewEye
+            me.yaw = atan2(-look.x, -look.z)
+            me.pitch = asin(normalize(look).y)
+            for _ in 0..<30 { game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: me.yaw, pitch: me.pitch)); render() }
+            snap(outside ? "leave_out_done" : "leave_eye_done")
+            presenter.directedCamera = nil
+            print(String(format: "out: standing %.1f m from it, %.1f m ahead of it", length(float2(me.pos.x - m.pos.x, me.pos.z - m.pos.z)),
+                         dot(float2(me.pos.x - m.pos.x, me.pos.z - m.pos.z), float2(-sin(m.yaw), -cos(m.yaw)))))
+        }
+        let leaveStops: [Float] = [0.9, 0.8, 0.72, 0.66, 0.62, 0.58, 0.5, 0.4, 0.28, 0.2, 0.14, 0.06]
+        if args.contains("--leave-only") {
+            board(false, stops: [1.0])
+            play(me, game, render, seconds: 0.5)
+            leave(false, stops: leaveStops)
+            board(true, stops: [1.0])
+            play(me, game, render, seconds: 0.5)
+            leave(true, stops: leaveStops)
+            return
+        }
         // Where the grab comes down and goes up, against where it's meant to be.
         m.pilot = me.id
         m.states.kneel = 1

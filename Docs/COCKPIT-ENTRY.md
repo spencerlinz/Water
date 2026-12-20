@@ -264,6 +264,32 @@ The whole thing takes 4.2 s of `embarkT`, the same moments as the first mech:
 
 A hijack (`Commandeer.swift`) starts at 90%, so it takes 0.42 s, as before.
 
+### Getting out
+
+Use in the seat plays the table above backward over 3.4 s (`Mech.leaveTimeScale`):
+- its hull stays facing as it is while it kneels and bows, and the canopy swings up;
+- the arm comes out from home and down from above and in front;
+- you stand up out of the seat and step up onto the sill, ducking under the fist as it settles beside you;
+- the fingers close round your chest, and it lifts you out and down to the ground in front of its right shoulder;
+- the fingers open, and the grab rises away and folds back onto the fist.
+
+You stand where it set you down: about 4.5 m ahead of it and 5.6 m from its middle (`leavingFeet`, the hand-mech case,
+at the first moment of the way in). Being let down is as clear of the fist as being lifted in, since it is the same
+path. Nothing needed changing for it to read right backward. The walk to where the grab comes down is left out (there
+is nowhere to walk back to), so you are let down where you stand.
+
+### The panel from the seat
+
+`MechHUDStyle.anvil` (`HUDMechStyle.swift`) takes its colours from the cab and the ANVIL's own glow:
+- a warm charcoal backing, like its plates;
+- its name and lit labels in the amber of its eyes and its desk's caution lamps;
+- the armour bar in the amber of the desk's lower dials;
+- the ready bars in the electric blue of its plasma emitters;
+- corner brackets in its oxide-red livery.
+
+It has no stripes along the top, because the shared trim puts them right under the hint line. Beside the crosshair, the
+heat gauge runs from emitter blue through amber to red, and the rocket pips are amber, with labels to match.
+
 ### Marks
 
 The upgrades hang on the hull and arms as before. What changed for the cab:

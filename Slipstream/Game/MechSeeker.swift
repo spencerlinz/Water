@@ -1128,9 +1128,9 @@ extension Mech.Spec {
     static let seeker = Mech.Spec(
         kind: .seeker, name: "SEEKER", price: 20000, maxHealth: 20000, baseHealth: 20000,
         radius: 1.6 * Mech.size, height: 6.7 * Mech.size, walkSpeed: 6.5, runSpeed: 10, dashSpeed: 0, dashTime: 0, dashCharges: 0,
-        dashRecharge: 1, accel: 11, reach: 1.6 * Mech.size + 3, embarkTime: 1.3,
+        dashRecharge: 1, accel: 11, reach: 1.6 * Mech.size + 3, embarkTime: Mech.embarkTime,
         hipHeight: 3.36 * Mech.size, hipHalf: 0.7 * Mech.size, thigh: 1.55 * Mech.size, shin: 1.6 * Mech.size, ankle: 0.33 * Mech.size,
-        waist: 0.5 * Mech.size, shoulder: float3(1.6, 1.7, 0.15) * Mech.size, cockpit: float3(0, 2.1, -0.75) * Mech.size,
+        waist: 0.5 * Mech.size, shoulder: float3(1.6, 1.7, 0.15) * Mech.size, cockpit: Mech.seekerSeatEye * Mech.size,
         thighR: 0.52 * Mech.size, shinR: 0.46 * Mech.size, footR: 0.58 * Mech.size,
         strideBase: 0.68, strideGain: 0.04, bob: 0.16, lean: 0.06, liftBase: 0.26, liftGain: 0.02, footOut: 0.08,
         sway: 0.11, roll: 0.055, twist: 0.05, toeOut: 0.06, toeDip: 0, stompRadius: 2.6,

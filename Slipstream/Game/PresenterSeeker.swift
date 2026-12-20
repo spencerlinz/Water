@@ -6,6 +6,8 @@ extension Presenter {
     /// trail of black vines behind it, and the vines holding whoever its grasp has.
     func addSeeker(_ f: RenderFrame, _ m: Mech, _ p: Mech.Pose, put: (Model, float4x4) -> Void, right: float3, up: float3) {
         let k = Mech.size
+        // Its face, the hatch of its cab (`MechBoardingSeeker.swift`): its eyes are on it, and go down with it.
+        var hatch: float4x4?
         if let look = seekerLook {
             // Each SEEKER grows its own vines: one of the growths of each part, by its id (the same on every screen).
             func addPiece(_ look: MechLook, _ m: Mech, _ name: String, _ frame: float4x4, side: Int = 0, _ put: (Model, float4x4) -> Void) {
@@ -29,6 +31,7 @@ extension Presenter {
             addPiece(look, m, "vines_front", p.tabard, put)
             addPiece(look, m, "vines_back", p.cape, put)
             if m.seeker.rock != 0 { addPiece(look, m, m.seeker.rock == 2 ? "rock_b" : "rock", p.spear, put) }
+            hatch = addSeekerCab(look, m, p, put)
         } else {
             // The parts not made yet: blocks the size of them.
             func block(_ frame: float4x4, _ centre: float3, _ size: float3) {
@@ -50,13 +53,16 @@ extension Presenter {
             if m.seeker.rock != 0 { block(p.spear, float3(0, 0, 0.6), float3(1.2, 1.0, 1.2)) }
         }
         // Its eyes: two red lights through the vines.
-        if !m.wrecked {
+        if !m.wrecked && !Presenter.seekerEyesDark {
             let glow = 0.85 + 0.15 * sin(f.time * 2.3 + Float(m.id))
-            for side: Float in [-1, 1] {
-                let eye = p.torso.transformPoint((Mech.Spec.seeker.cockpit / k + float3(0.24 * side, 0, 0.06)) * k)
+            let face = hatch ?? Game.seekerHatchFrame(p, angle: 0)
+            // (Not in its own pilot's view: they look out between them, and the flashes would fill it.)
+            for side: Float in [-1, 1] where glassHidden != m.id {
+                // (Just in front of each lens, as the face is turned.)
+                let eye = face.transformPoint((Mech.seekerEye(side) - Mech.seekerHinge + float3(0, 0, -0.01)) * k)
                 addFlash(to: &f.particles, at: eye, size: 0.9, right: right, up: up, color: float4(6, 0.35, 0.2, 0) * glow)
             }
-            f.lights.append(DynamicLight(position: p.torso.transformPoint(Mech.Spec.seeker.cockpit + float3(0, 0, -1.2)), radius: 9,
+            f.lights.append(DynamicLight(position: face.transformPoint((float3(0, 2.1, -1.1) - Mech.seekerHinge) * k), radius: 9,
                                          color: float3(5, 0.3, 0.2) * glow))
         }
         addSeekerTrail(f, m, put: put)

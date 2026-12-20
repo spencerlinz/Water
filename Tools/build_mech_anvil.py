@@ -9,13 +9,17 @@ first mech (Tools/build_mech.py), as separate rigid parts that the game puts tog
     hull       the cockpit hull: a heavy box with a chin below; a face plate with two round sensor eyes; the dome's
                fixed parts (a glazed coaming band each side, the roll bar and the armoured back behind it, the latch
                keeper at the front and a latch block each side, the canopy hinge's fixed half on the roll bar with its
-               two rotary actuators and their hoses) and the cab inside it (seat, side consoles with sticks, a dash of
-               three screens, the floor); shoulder sockets, brackets for the rocket boxes, an engine housing with
+               two rotary actuators and their hoses), the cab's floor and lining; shoulder sockets, brackets for the rocket boxes, an engine housing with
                louvres and two thruster nozzles on the back, and steam vents on the upper deck
     canopy     the dome's opening front, a frameless bubble: its two bottom rails meeting at a hub in front (the hub's
                latch tongue, and one under each rail), the rear bow, and the knuckle on the hinge pin with two arms down
                to the bow; built at its hinge, which it swings up and back over the roll bar on (`canopy_glass`, its
                glass, apart, so its pilot isn't shown it)
+    cockpit    the cab's insides that stay put, at a person's scale: the seat (pedestal, cushions, back, headrest,
+               harness, the pull-ring), a console each side with a display, switches, knobs and labels, the stick on
+               the right and the throttle on the left, two pedals; its displays glow (`bm.glow_map`)
+    dash       the instrument desk, hung from the canopy's hub and rails and swinging with it: glare shield, warning
+               lamps, the radar display, four dials, guarded switches and knobs
     grab_*     the small hand that lifts the pilot in, on the right fist's lower outer face (the fists hold cannons):
                the swivel's mount, the link it hangs from, the hand (wrist, a padded palm, a striped back) and a
                finger (two fingers and a thumb)
@@ -340,34 +344,11 @@ def hull_part():
         hose(m, HINGE + (s * 0.4, -0.02, 0.05), HINGE + (s * 0.42, 0.0, 0.25), (s * 0.45, 1.6, 0.32), (s * 0.42, 1.47, 0.32), 0.014, 6)
     cylinder(m, HINGE + (-0.45, 0, 0), HINGE + (0.45, 0, 0), 0.018, "chrome", 10)
 
-    # Inside the cab: the sill ring's inner wall, a tread plate floor, the seat, a console each side with its stick,
-    # a low dash ahead with three screens, and the armoured shell's lining behind (the canopy's glass is not drawn for
-    # its own pilot, so the cab must be whole inside).
+    # Inside the cab: the sill ring's inner wall, the floor, and the armoured shell's lining behind (the canopy's glass
+    # is not drawn for its own pilot, so the cab must be whole inside). What's in it is `cockpit`, and `dash` on the
+    # canopy.
     lathe(m, (0, 1.02, -0.15), (0, 1, 0), [(0.0, 0.62), (0.1, 0.62)], "frame", 32, caps=False, inside=True)
     lathe(m, (0, FLOOR - 0.012, -0.15), (0, 1, 0), [(0, 0.615), (0.012, 0.615)], "frame", 32)
-    e = SEAT_EYE
-    box(m, -0.13, 0.13, FLOOR, 1.15, e[2] - 0.08, e[2] + 0.12, "frame", bevel=0.012)
-    box(m, -0.14, 0.14, 1.15, 1.185, e[2] - 0.2, e[2] + 0.1, "rubber", bevel=0.014)
-    lean = unit((0, 1, 0.16))
-    behind = unit((0, -0.16, 1))
-    obox(m, (0, 1.34, e[2] + 0.12), ((1, 0, 0), lean, behind), (0.145, 0.15, 0.022), "rubber", bevel=0.012)
-    obox(m, (0, 1.34, e[2] + 0.16), ((1, 0, 0), lean, behind), (0.155, 0.16, 0.02), "frame", bevel=0.01)
-    obox(m, (0, 1.52, e[2] + 0.15), ((1, 0, 0), lean, behind), (0.08, 0.05, 0.03), "rubber", bevel=0.015)
-    for sx in (-1, 1):
-        box(m, sx * 0.19, sx * 0.32, FLOOR, 1.2, e[2] - 0.24, e[2] + 0.08, "frame", bevel=0.012)
-        base = np.array([sx * 0.255, 1.2, e[2] - 0.12])
-        lathe(m, base, (0, 1, 0), [(0, 0.035), (0.015, 0.035), (0.015, 0.012)], "rubber", 12)
-        cylinder(m, base, base + (0, 0.08, -0.025), 0.011, "chrome", 8)
-        cylinder(m, base + (0, 0.07, -0.022), base + (0, 0.13, -0.04), 0.019, "rubber", 10)
-    taper(m, "z", -0.6, -0.47, (-0.38, 0.38, FLOOR, 1.18), (-0.34, 0.34, FLOOR, 1.22), "frame", bevel=0.014)
-    toward = unit(SEAT_EYE - np.array([0, 1.22, -0.53]))
-    for x in (-0.22, 0.0, 0.22):
-        c = np.array([x, 1.235, -0.53]) + toward * 0.005
-        c[2] += abs(x) * 0.25
-        side = unit(np.cross((0, 1, 0), toward))
-        upv = unit(np.cross(toward, side))
-        obox(m, c, (side, upv, toward), (0.095, 0.055, 0.008), "frame", bevel=0.004)
-        obox(m, c + toward * 0.008, (side, upv, toward), (0.082, 0.045, 0.003), "lens", bevel=0.001)
     sphere_patch(m, DOME_C, DOME_R - 0.012, GLASS_END - 0.02, math.pi - 0.05, 0, math.pi, "frame", 5, 14, inside=True)
     # Shoulder sockets: the arms' bearings in the flanks.
     for s in (-1, 1):
@@ -438,6 +419,185 @@ def canopy_glass():
     for a, b in zip(ribs[:-1], ribs[1:]):
         sphere_patch(m, DOME_C, DOME_R, 0.07, CANOPY_END, a, b, "glass", 9, max(2, int((b - a) / 0.2)))
     return bm.shift(m, HINGE), {}
+
+
+# MARK: the cab's insides
+#
+# At a person's scale (1 unit is 3 m: a hand's grip is about 0.04). From the first mech's cab (build_mech.py's
+# `cockpit` and `dash`), with its helpers: the displays and lamps carry a "glow" tag that `bm.glow_map` draws their
+# picture from. The instrument desk hangs from the canopy's hub and the front of its rails, so it swings up and away
+# with it and the way in over the sill is clear; its power and data come through contacts in the hub's latch tongue,
+# made as the latch closes. The seat, the side consoles with the stick and the throttle, and the pedals stay put.
+
+_mfd, _lamp, _toggle, _knob, _keypad = bm._mfd, bm._lamp, bm._toggle, bm._knob, bm._keypad
+_label, _glow_quad, _axes_facing, _on, _strut = bm._label, bm._glow_quad, bm._axes_facing, bm._on, bm._strut
+PHOSPHOR, AMBER, CYAN, ALARM, WHITE = bm.PHOSPHOR, bm.AMBER, bm.CYAN, bm.ALARM, bm.WHITE
+
+def _dial_model(m, F, x, v, r, ink, seed):
+    """A round gauge: `bm._dial_model`, but its bezel an open ring (that one's end cap closes over the glowing face)."""
+    c, R, U, N = F
+    at = _on(F, x, v)
+    lathe(m, at, N, [(0, r + 0.006), (0.008, r + 0.006), (0.008, r + 0.001), (0.002, r + 0.001)], "frame", 20, ref=U, caps=False)
+    ring = [at + N * 0.004 + R * (r * math.cos(a)) + U * (r * math.sin(a)) for a in np.linspace(0, 2 * np.pi, 20, endpoint=False)]
+    polygon(m, ring, "screen", N, tags={"glow": {"kind": "dial", "c": at + N * 0.004, "r": R, "u": U, "w": r, "h": r, "ink": ink, "seed": seed},
+                                        "bolts": False})
+
+
+# The desk's face with the canopy shut: its top 16 degrees below the pilot's level gaze, just under the glass, its
+# foot ahead of their shins; it leans back to face their eye. The dome narrows fast toward its front, so the desk is
+# narrow: one display, with dials, lamps and switches round it; the other displays are on the consoles.
+DESK_TOP = np.array([0.0, 1.322, -0.71])
+DESK_FOOT = np.array([0.0, 1.2, -0.64])
+DESK_HALF_W = 0.2
+
+
+def dash():
+    """The instrument desk, on the canopy: built where it sits shut, then moved to turn about the canopy's hinge."""
+    m = Mesh()
+    U = unit(DESK_TOP - DESK_FOOT)
+    R = np.array([1.0, 0.0, 0.0])
+    N = np.cross(R, U)
+    D = (DESK_TOP + DESK_FOOT) / 2
+    hh = np.linalg.norm(DESK_TOP - DESK_FOOT) / 2
+    F = (D, R, U, N)
+    # Its body and the housing behind it.
+    obox(m, D - N * 0.02, (R, U, N), (DESK_HALF_W, hh, 0.02), "panel", bevel=0.007)
+    obox(m, D - N * 0.052 + U * 0.006, (R, U, N), (DESK_HALF_W - 0.025, hh * 0.85, 0.014), "frame", bevel=0.006)
+    # Hung on three brackets: one down to the hub, one forward to the front of each bottom rail.
+    hub = DOME_C + (DOME_R - 0.03) * sphere_dir(np.float64(0), np.float64(0))
+    _strut(m, D - N * 0.06 - U * hh * 0.6, hub + (0, 0.02, 0), 0.022, 0.01, "frame", side=R)
+    for ph in CANOPY_PH:
+        rail, _ = on_dome(DOME_R - 0.035, 0.33, ph)
+        back = D - N * 0.055 + U * hh * 0.7 + R * (np.sign(rail[0]) * (DESK_HALF_W - 0.04))
+        _strut(m, back, rail, 0.014, 0.008, "frame", side=U)
+        cylinder(m, rail - R * 0.018, rail + R * 0.018, 0.009, "chrome", 8)
+    # The glare shield over it, forward toward the glass, with a rubber lip along its back edge.
+    b0 = DESK_TOP + U * 0.006 + N * 0.004
+    fz, fy = -0.742, b0[1] + 0.006
+    shield = [np.array([-DESK_HALF_W, b0[1], b0[2]]), np.array([DESK_HALF_W, b0[1], b0[2]]),
+              np.array([0.13, fy, fz]), np.array([-0.13, fy, fz])]
+    slab(m, shield, 0.008, "panel", (0, 1, 0), bevel=0.003, tags={"bolts": False})
+    cylinder(m, (-DESK_HALF_W, b0[1] + 0.005, b0[2]), (DESK_HALF_W, b0[1] + 0.005, b0[2]), 0.005, "rubber", 10)
+    # Along its top: the warning lamps, and the two master cautions at the ends.
+    inks = [PHOSPHOR, PHOSPHOR, AMBER, CYAN, PHOSPHOR, AMBER, PHOSPHOR, ALARM]
+    levels = [1, 1, 0.15, 1, 1, 1, 0.15, 0.1]
+    for k, (ink, lv) in enumerate(zip(inks, levels)):
+        _lamp(m, F, -0.122 + 0.035 * k, hh - 0.012, 0.0135, 0.0055, ink, lv)
+    _lamp(m, F, -0.172, hh - 0.012, 0.018, 0.0075, AMBER, 0.2)
+    _lamp(m, F, 0.172, hh - 0.012, 0.018, 0.0075, ALARM, 0.12)
+    # The radar in the middle; a pair of dials either side of it.
+    _mfd(m, F, 0.0, -0.012, 0.062, 0.034, "radar", PHOSPHOR, 7)
+    for sx in (-1, 1):
+        _dial_model(m, F, sx * 0.116, 0.012, 0.016, WHITE, 30 + sx)
+        _dial_model(m, F, sx * 0.116, -0.034, 0.016, AMBER, 33 + sx)
+    # The outer ends: the canopy's switches under guards on the left (its seal and its jettison), two knobs on the right.
+    _toggle(m, F, -0.172, 0.012, 1, guard=True)
+    _toggle(m, F, -0.172, -0.032, -1, guard=True)
+    _knob(m, F, 0.172, 0.014, 0.01)
+    _knob(m, F, 0.172, -0.032, 0.01)
+    _label(m, F, -0.172, 0.036, "CANOPY", 0.008)
+    return bm.shift(m, HINGE), {}
+
+
+def cockpit():
+    """What stays in the cab: the seat, a console each side (with the stick on the right and the throttle on the
+    left), and the pedals."""
+    m = Mesh()
+    e = SEAT_EYE
+    # Tread strips on the floor ahead of the seat, and two pedals in the footwell on their hinges.
+    for z in np.linspace(-0.74, -0.5, 6):
+        box(m, -0.13, 0.13, FLOOR, FLOOR + 0.005, z - 0.007, z + 0.007, "rubber", bevel=0.002)
+    for sx in (-1, 1):
+        cylinder(m, (sx * 0.06 - 0.02, FLOOR + 0.012, -0.55), (sx * 0.06 + 0.02, FLOOR + 0.012, -0.55), 0.007, "chrome", 8)
+        ped = unit((0, 0.45, -1))
+        obox(m, (sx * 0.06, FLOOR + 0.03, -0.585), ((1, 0, 0), ped, np.cross((1, 0, 0), ped)), (0.018, 0.042, 0.005), "frame", bevel=0.003)
+        obox(m, (sx * 0.06, FLOOR + 0.03, -0.585) + np.cross((1, 0, 0), ped) * 0.006, ((1, 0, 0), ped, np.cross((1, 0, 0), ped)),
+             (0.015, 0.036, 0.002), "rubber", bevel=0.001)
+    # The seat: its pedestal on two rails, split cushions between bolsters, a back in two pads, and a winged
+    # headrest; the harness lying open; the striped pull-ring between the knees that blows the canopy off and fires it.
+    for sx in (-1, 1):
+        cylinder(m, (sx * 0.075, FLOOR + 0.008, -0.46), (sx * 0.075, FLOOR + 0.008, -0.1), 0.007, "chrome", 8)
+    box(m, -0.085, 0.085, FLOOR + 0.012, 1.112, -0.4, -0.2, "frame", bevel=0.008)
+    box(m, -0.12, 0.12, 1.112, 1.135, -0.41, -0.19, "frame", bevel=0.008)
+    box(m, -0.1, 0.1, 1.135, 1.168, -0.4, -0.31, "rubber", bevel=0.01)
+    box(m, -0.1, 0.1, 1.135, 1.172, -0.305, -0.21, "rubber", bevel=0.01)
+    for sx in (-1, 1):
+        box(m, sx * 0.1, sx * 0.125, 1.13, 1.19, -0.4, -0.2, "rubber", bevel=0.01)
+    lean = unit((0, 1, 0.18))
+    behind = unit((0, -0.18, 1))
+    obox(m, (0, 1.31, -0.16), ((1, 0, 0), lean, behind), (0.115, 0.135, 0.014), "frame", bevel=0.008)
+    for y in (1.255, 1.355):
+        obox(m, (0, y, -0.185 + (y - 1.255) * 0.18), ((1, 0, 0), lean, behind), (0.092, 0.046, 0.014), "rubber", bevel=0.01)
+    for sx in (-1, 1):
+        obox(m, (sx * 0.105, 1.3, -0.18), ((1, 0, 0), lean, behind), (0.014, 0.1, 0.024), "rubber", bevel=0.008)
+    # The headrest, on two posts up from the back, just behind the pilot's head.
+    for sx in (-1, 1):
+        cylinder(m, (sx * 0.03, 1.43, -0.155), (sx * 0.03, 1.47, -0.16), 0.0045, "chrome", 8)
+    obox(m, (0, 1.475, -0.2), ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0.055, 0.032, 0.012), "rubber", bevel=0.009)
+    for sx in (-1, 1):
+        obox(m, (sx * 0.055, 1.475, -0.215), ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0.008, 0.03, 0.018), "rubber", bevel=0.006)
+    # The harness: shoulder straps down from the back's top, the lap belt's halves on the cushion, the buckle.
+    for sx in (-1, 1):
+        _strut(m, (sx * 0.045, 1.43, -0.175), (sx * 0.075, 1.25, -0.21), 0.011, 0.0015, "rubber", side=(1, 0, 0))
+        _strut(m, (sx * 0.1, 1.175, -0.23), (sx * 0.035, 1.175, -0.33), 0.011, 0.0015, "rubber", side=(0, 1, 0))
+    obox(m, (0.03, 1.177, -0.34), ((1, 0, 0), (0, 0, 1), (0, 1, 0)), (0.013, 0.01, 0.003), "chrome", bevel=0.0015)
+    obox(m, (0, 1.155, -0.412), ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0.03, 0.006, 0.005), "frame", bevel=0.002, tags={"hazard": True})
+
+    # The side consoles, at the armrests' height, each with a display at its front facing the pilot.
+    for sx in (-1, 1):
+        x0, x1 = sorted((sx * 0.145, sx * 0.28))
+        box(m, x0, x1, FLOOR, 1.255, -0.49, -0.17, "panel", bevel=0.01)
+        box(m, x0 + 0.01, x1 - 0.01, 1.255, 1.262, -0.36, -0.2, "rubber", bevel=0.004)
+        top = (np.array([sx * 0.2125, 1.255, -0.33]), np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, -1.0]), np.array([0.0, 1.0, 0.0]))
+        pod_at = np.array([sx * 0.215, 1.335, -0.495])
+        R, U, N = _axes_facing(e - pod_at)
+        obox(m, pod_at - N * 0.016, (R, U, N), (0.058, 0.042, 0.016), "panel", bevel=0.005)
+        box(m, sx * 0.2125 - 0.04, sx * 0.2125 + 0.04, 1.25, 1.31, -0.49, -0.455, "frame", bevel=0.005)
+        P = (pod_at, R, U, N)
+        _mfd(m, P, 0.0, 0.004, 0.034, 0.024, "map" if sx > 0 else "attitude", PHOSPHOR, 40 + sx)
+        # Switches, knobs and a label behind the hand.
+        for k in range(3):
+            _toggle(m, top, -0.035 + k * 0.035, 0.12, 1 if k % 2 else -1)
+        _knob(m, top, -0.03, 0.075, 0.011)
+        _knob(m, top, 0.03, 0.075, 0.011)
+        _label(m, top, 0.0, 0.155, "WEAPONS" if sx > 0 else "THROTTLE", 0.011)
+    # The right console's rear: plasma arming switches under guards, the vent button, a keypad.
+    rt = (np.array([0.2125, 1.255, -0.33]), np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, -1.0]), np.array([0.0, 1.0, 0.0]))
+    _label(m, rt, 0.0, -0.115, "PLASMA ARM", 0.009)
+    for i, x in enumerate((-0.035, 0.0, 0.035)):
+        _toggle(m, rt, x, -0.14, 1, guard=True)
+    lathe(m, _on(rt, 0.045, -0.06), rt[3], [(0, 0.014), (0.006, 0.014), (0.006, 0.01), (0.011, 0.009)], ["frame", "frame", "red"], 14, ref=rt[2])
+    _keypad(m, rt, -0.02, -0.06, 3, 3, 0.019)
+    # The left console's rear: the breakers.
+    lt = (np.array([-0.2125, 1.255, -0.33]), np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, -1.0]), np.array([0.0, 1.0, 0.0]))
+    _label(m, lt, 0.0, -0.115, "BREAKERS", 0.009)
+    for j in range(2):
+        for i in range(5):
+            at = _on(lt, -0.048 + i * 0.024, -0.135 + j * 0.03)
+            cylinder(m, at, at + lt[3] * 0.01, 0.0055, "dark", 8)
+            cylinder(m, at + lt[3] * 0.01, at + lt[3] * 0.014, 0.0072, "rubber", 8)
+    # The stick on the right (a hand's grip, about 12 cm): its rubber boot, the shaft, and a grip with a hat switch,
+    # a button and the trigger.
+    base = np.array([0.2125, 1.262, -0.43])
+    lathe(m, base, (0, 1, 0), [(0, 0.024), (0.008, 0.023), (0.013, 0.017), (0.018, 0.011), (0.021, 0.007)], "rubber", 14)
+    tip = base + np.array([0.0, 0.038, -0.005])
+    cylinder(m, base + (0, 0.014, 0), tip, 0.0048, "chrome", 10)
+    gax = unit(np.array([0.0, 1.0, -0.15]))
+    fwd = np.cross((1, 0, 0), gax)
+    grip = tip + gax * 0.021
+    obox(m, grip, ((1, 0, 0), gax, fwd), (0.0092, 0.021, 0.0105), "rubber", bevel=0.0065)
+    lathe(m, grip + gax * 0.021 - fwd * 0.003, gax, [(0, 0.004), (0.004, 0.004), (0.006, 0.0025)], "frame", 8)
+    obox(m, grip - fwd * 0.0115 + gax * 0.006, ((1, 0, 0), gax, fwd), (0.0043, 0.0068, 0.003), "frame", bevel=0.0014)
+    cylinder(m, grip + gax * 0.012 + np.array([-0.0092, 0, 0]), grip + gax * 0.012 + np.array([-0.0122, 0, 0]), 0.0027, "red", 8)
+    # The throttle on the left: a slotted quadrant and two levers with T-handles.
+    for dx in (-0.02, 0.02):
+        box(m, -0.2125 + dx - 0.006, -0.2125 + dx + 0.006, 1.255, 1.266, -0.48, -0.36, "frame", bevel=0.003)
+    for x, z in ((-0.219, -0.43), (-0.206, -0.415)):
+        a = np.array([x, 1.258, z])
+        b = a + np.array([0.0, 0.04, -0.015])
+        cylinder(m, a, b, 0.0034, "chrome", 8)
+        cylinder(m, b + np.array([-0.011, 0, 0]), b + np.array([0.011, 0, 0]), 0.0052, "rubber", 10)
+    return m, {}
 
 
 # The grab that lifts the pilot in (`grab_mount`, `grab_link`, `grab`, `grab_finger`), on the right fist only: it folds
@@ -759,6 +919,12 @@ def write(name, mesh, size, ground, seed):
     maps = bm.raster_uv(mesh, size)
     col, rough, metal, ao, covered = bm.paint(mesh, size, dens, maps, ground, seed)
     glow, lit = glow_maps(mesh, size, maps)
+    # The cab's displays and lamps (`bm.glow_map`), at the first mech's brightness under this script's strength.
+    tagged = bm.glow_map(mesh, maps)
+    if tagged is not None:
+        on = np.isin(maps[0], [k for k, ch in enumerate(mesh.charts) if "glow" in ch.tags])
+        glow[on] = tagged[on] * (bm.GLOW_STRENGTH / EMISSIVE_STRENGTH)
+        lit |= on
     # What glows keeps its own bright colour under the grime.
     if lit.any():
         base = np.array([bm.MATS[k][0] for k in bm.MAT_NAMES])
@@ -835,6 +1001,8 @@ PARTS = [
     ("grab_link", grab_link, 256, 2.0, 42),
     ("grab", grab, 512, 1.8, 43),
     ("grab_finger", grab_finger, 256, 1.6, 44),
+    ("cockpit", cockpit, 2048, 3.15, 45),
+    ("dash", dash, 2048, 4.5, 46),
 ]
 
 

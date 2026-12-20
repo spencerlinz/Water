@@ -138,11 +138,46 @@ small grab for lifting its pilot. Numbers are in its parts' units (×3 in the wo
 ### The cab
 
 - **Seat.** The pilot's eyes are at (0, 1.44, −0.3), in the middle of the dome, which is a sphere of radius 0.66
-  round (0, 1.12, −0.15). Side consoles with a stick each, a dash of three screens angled at the eye, a floor at 1.05,
-  and a sill ring round the inside. An inner lining covers the armoured back behind the seat.
+  round (0, 1.12, −0.15). There is a floor at 1.05 and a sill ring round the inside. An inner lining covers the
+  armoured back behind the seat. What's in the cab is under "Inside the cab", below.
 - **What stays put.** A glazed band 24° wide runs up each side of the dome from the deck (the coaming), with a rail
   along its top that the canopy closes onto. Behind, a roll bar crosses the dome, and behind that is the armoured
   back.
+
+### Inside the cab
+
+Everything here is at a person's scale (1 unit = 3 m, so a hand's grip is about 0.04). It uses the first mech's
+helpers (see "Inside the cab" above). The dome narrows quickly toward its front, so the desk is narrower than the
+first mech's: one display on the desk, and the other two on the side consoles.
+
+- **The instrument desk rides on the canopy** (`dash`). It hangs from the canopy's hub on one bracket, and from the
+  front of each bottom rail on two more. It leans back to face your eye, with its top 16° below a level gaze, just
+  under the glass. When the canopy swings up and back, the desk goes with it, out of the way in. Its power and data
+  come through contacts in the hub's latch tongue, which make contact as the latch closes. On the desk:
+  - a glare shield with a rubber lip;
+  - a row of warning lamps, with an amber and a red master caution at either end;
+  - the radar, in a bezel with soft keys;
+  - four dials, a white one and an amber one either side of the radar;
+  - at the left end, the canopy's two switches under hazard-striped guards: seal, and jettison;
+  - at the right end, two knobs.
+- **What stays put** (`cockpit`):
+  - the seat, on a pedestal on two rails: split cushions between bolsters, a back in two pads, and a winged headrest
+    on two posts. The shoulder straps and lap belt lie open. A striped pull-ring between the knees blows the canopy
+    off and fires the seat;
+  - two pedals in the footwell on tread strips;
+  - a console either side at armrest height. Each has a display at its front, raised and angled at your eye so it
+    sits above the game's HUD (attitude on the left, map on the right). Behind each display are switches, two knobs
+    and a label;
+  - on the right console, behind your hand: the plasma arming switches under guards, a red vent button and a keypad;
+  - on the left console: a block of breakers;
+  - the stick on the right: a rubber boot, and a grip about 12 cm long with a hat switch, a button and a red trigger;
+  - the throttle on the left: two levers with T-handles in a slotted quadrant.
+- **Glow.** `Tools/build_mech_anvil.py` writes the tagged faces' light (`bm.glow_map`) into the same emissive texture as
+  the eyes and emitters, scaled to the first mech's brightness. Its dials use their own `_dial_model`, whose bezel is
+  an open ring: in `build_mech.py`'s version, `lathe` caps the bezel's outer end, and that cap covers the glowing face.
+- **Clearance.** Shut, the desk is 0.1 from the seat and consoles; once the canopy is 10° open, it is 0.2 clear. It
+  stays inside the glass (0.655 from the dome's centre, against 0.66). From the seat, with the wider view, the desk
+  and both side displays are above the HUD band at the bottom of the screen.
 
 ### The canopy and its hinge
 

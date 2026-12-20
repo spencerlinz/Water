@@ -27,6 +27,10 @@
     "grab": {"model": "anvil_grab", "pivot": [0.0, 0.21288, -0.0065],
               "points": {"chest": [0.0, -0.125, -0.055], "finger0": [0.095, -0.085, -0.006], "finger1": [0.095, -0.165, -0.006], "thumb": [-0.095, -0.125, -0.006]}},
     "grab_finger": {"model": "anvil_grab_finger", "pivot": [0.04168, 0.02, 0.05804],
-                     "points": {}}
+                     "points": {}},
+    "cockpit": {"model": "anvil_cockpit", "pivot": [0.0, -1.05, 0.4235],
+                 "points": {}},
+    "dash": {"model": "anvil_dash", "pivot": [0.0, 0.75067, 0.6655],
+              "points": {}}
   }
 }

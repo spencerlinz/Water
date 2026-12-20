@@ -247,6 +247,9 @@ extension Presenter {
         let boarding = Game.boarding(m) ? game.boardingState(m, game.pose(of: m, boarding: false)).boarding : nil
         let canopy = Game.anvilCanopyFrame(p, angle: Game.anvilCanopyAngle(m))
         addPiece(look, m, "canopy", canopy, put)
+        // The inside: what stays put, and the instrument desk, which hangs from the canopy and swings up with it.
+        addPiece(look, m, "cockpit", p.torso, put)
+        addPiece(look, m, "dash", canopy, put)
         if glassHidden != m.id, let glass = look.parts["canopy_glass"] { put(glass.model, glass.matrix(canopy)) }
         guard let mount = look.parts["grab_mount"], let link = look.parts["grab_link"], let palm = look.parts["grab"],
               let finger = look.parts["grab_finger"] else { return }

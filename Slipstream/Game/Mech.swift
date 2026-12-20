@@ -214,6 +214,8 @@ final class Mech {
     static let embarkTime: Float = 4.2
     /// Climbing out takes this much of the time climbing in does.
     static let leaveTimeScale: Float = 0.8
+    /// The longest any mech takes to climb out of (for waiting on one in tests).
+    static var longestLeave: Float { (Kind.allCases.map { $0.spec.embarkTime }.max() ?? embarkTime) * leaveTimeScale }
 
     // The body, standing straight (`mech_parts.json` has the drawn parts' own numbers).
     static let hipHeight: Float = 2.72 * size

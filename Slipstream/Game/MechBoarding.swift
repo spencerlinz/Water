@@ -14,19 +14,21 @@ extension Mech {
     /// Whether it climbs in by a hand, a claw or its own way (each mech's `MechBoarding<Name>.swift`), rather than the
     /// quick climb.
     var boardsByHand: Bool { Mech.boardsByHandKinds.contains(kind) }
-    static let boardsByHandKinds: Set<Kind> = [.standard, .sylvara, .phasm]
+    static let boardsByHandKinds: Set<Kind> = [.standard, .sylvara, .phasm, .raijin]
 
     // Each mech's moments (combined here, one switch each, on `claude/first-person-all`).
     /// From this it stands up, and its hull comes round to where its pilot looks (`MechStates.kneelOn`, `mechTakeAim`).
     var boardRiseAt: Float {
         switch kind {
         case .sylvara: return 0.8
+        case .raijin: return Mech.raijinRise
         default: return Mech.boardRise
         }
     }
     var boardTurnAt: Float {
         switch kind {
         case .sylvara: return 0.8
+        case .raijin: return Mech.raijinRise
         default: return Mech.boardTurn
         }
     }
@@ -35,6 +37,7 @@ extension Mech {
         switch kind {
         case .sylvara: return Mech.sylvaraDuckIn.0
         case .phasm: return Mech.phasmBoardIn.0 + 0.06
+        case .raijin: return Mech.raijinSit.1 - 0.02
         default: return Mech.boardStepIn.0 + 0.04
         }
     }
@@ -183,6 +186,7 @@ extension Game {
         var b = MechBoarding()
         guard Game.boarding(m) else { return (p0, b) }
         if m.kind == .sylvara { let s = sylvaraBoardingState(m, p0, from: from); return (s.pose, s.boarding) }
+        if m.kind == .raijin { return raijinBoardingState(m, p0, from: from) }
         let u = m.embarkT
         let k = Mech.size
         let up = float3(0, 1, 0)

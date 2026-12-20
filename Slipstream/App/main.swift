@@ -180,6 +180,8 @@ if let i = arguments.firstIndex(of: "--fal-shots"), i + 1 < arguments.count {
 }
 if let i = arguments.firstIndex(of: "--sylvara-cockpit-shots"), i + 1 < arguments.count {
     SylvaraCockpitShots.run(directory: arguments[i + 1])
+if let i = arguments.firstIndex(of: "--raijin-cockpit-shots"), i + 1 < arguments.count {
+    RaijinCockpitShots.run(directory: arguments[i + 1])
     exit(0)
 }
 if let i = arguments.firstIndex(of: "--cockpit-shots"), i + 1 < arguments.count {

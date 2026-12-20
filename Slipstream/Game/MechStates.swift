@@ -728,6 +728,12 @@ extension Game {
             out.fore[i] = down * arm.rigidInverse * out.fore[i]
             if i == 0 { out.armR = down } else { out.armL = down }
         }
+        // RAIJIN's katana goes with the fist that holds it, its skirts with its hips.
+        if m.isRaijin {
+            out.spear = out.fore[0] * p.fore[0].inverse * p.spear
+            out.tabard = a * p.tabard
+            out.cape = a * p.cape
+        }
         return Game.movedLegs(out, p, m, a)
     }
 

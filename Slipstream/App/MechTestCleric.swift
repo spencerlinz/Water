@@ -131,6 +131,44 @@ extension MechTest {
         step(m.spec.embarkTime)
         check("it has all 20,000 of its armour, its spear and its shield", m.health == 20000 && m.maxHealth == 20000
               && m.features == [.armor, .cannon, .sword], "health \(Int(m.health)) of \(Int(m.maxHealth))")
+
+        // MARK: climbing out (the way in played backward)
+
+        do {
+            step(0.2)
+            var out = UserCmd(yaw: me.yaw, pitch: 0)
+            out.use = true
+            step(0.1, cmd: out)
+            check("Use in the seat begins climbing out: still its pilot while it lets them down", m.leaving && m.pilot == me.id && me.mechID == m.id, "")
+            var opened: Float = 0, knelt: Float = 0, held = false, carried: Float = 0
+            let start = m.embarkT
+            for _ in 0..<Int(m.spec.embarkTime * Mech.leaveTimeScale * start * 0.97 * 60) {
+                step(1.0 / 60)
+                opened = Swift.max(opened, Game.canopyAngle(m))
+                knelt = Swift.max(knelt, m.states.kneel)
+                // In its hand on the way down: their feet in its fist's grip, coming down from by its face.
+                if m.embarkT > Mech.gabrielGrip.1 && m.embarkT < Mech.gabrielRelease.0 {
+                    let b = game.boardingState(m, game.pose(of: m, boarding: false)).boarding
+                    if let feet = b.feet, let fist = b.hand?.translation, abs(fist.y - feet.y - Mech.gabrielWaist) < 0.05 {
+                        held = true
+                        carried = Swift.max(carried, feet.y - m.pos.y)
+                    }
+                }
+            }
+            step(m.spec.embarkTime * Mech.leaveTimeScale * 0.05 + 0.5)
+            let ground = map.world.groundHeight(at: me.pos + float3(0, 3, 0), radius: 0.3)
+            let apart = length(float2(me.pos.x - m.pos.x, me.pos.z - m.pos.z))
+            check("on the way out it kneels and its visor opens, its hand carries them down from its face, and they stand on the ground before it, out",
+                  opened > 1.3 && knelt > 0.9 && held && carried > 4 && me.mechID == nil && m.pilot == nil && !m.leaving && me.alive
+                  && abs(me.pos.y - ground) < 0.3 && apart > 2 && apart < m.spec.radius + 10,
+                  String(format: "visor %.2f, kneel %.2f, held %@ from %.1f m up, %.1f m from it, %.2f m off the ground", opened, knelt, held ? "yes" : "no",
+                         carried, apart, me.pos.y - ground))
+            check("its spear is back in its hand", m.spear.phase == .hand, "")
+            step(0.2)
+            step(0.1, cmd: use)
+            step(m.spec.embarkTime + 0.3)
+            check("and Use climbs back in", me.mechID == m.id && m.pilot == me.id && m.embarkT >= 1 && !m.leaving, String(format: "%.2f in", m.embarkT))
+        }
         let standing = game.pose(of: m)
         let top = m.shapes(standing).map { Swift.max($0.a.y, $0.b.y) + $0.r }.max() ?? 0
         check("standing, it is as tall as it says", abs(top - m.pos.y - m.spec.height) < m.spec.height * 0.08,

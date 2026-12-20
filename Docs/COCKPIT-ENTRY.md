@@ -246,6 +246,21 @@ The view is the window with its frame: the brow panel's lamps across the top, th
 tops at the bottom corners. The glass is not drawn for its own pilot. Spear, jab, shield and bubble all work from the
 seat as before.
 
+Its panel (`MechHUDStyle.cleric`, `HUDMechStyle.swift`) matches the cab. The labels and ready bars are the cyan of
+its displays, and the backing is its dark steel with a little blue in it. The armour bar and the corner brackets are
+the gold of its trim. It has no stripes, because the overhead release handle is the only striped thing in the cab.
+The shield slot's label and bar use the same cyan, and so does the hint line. Red still means damage, and mint still
+means the overshield.
+
+### Getting out
+
+Use in the seat plays the way in backward. It kneels and sets its spear down; the visor swings open on its rams. The
+pilot comes up out of the seat, over the sill and back onto the visor lying open, and steps off it into the open hand.
+The hand carries them down from its face, past the planted spear, and sets them on their feet about 8 m in front of it
+(`leavingFeet`, through the hand-boarding case: where its hand comes down for a pilot). It takes its spear back, the visor closes, and it stands up empty.
+Kneeling while leaving follows GABRIEL's own rise point (`boardRiseAt`, 0.84), not the first mech's. Its reach to climb
+in is 1.4 × 3 + 4.5 m, so a pilot it has just set down can climb straight back in.
+
 ### Upgrades
 
 Every mark (Mk 0 to IV, and the tide) was filmed shut, open and with the pilot going in (`--gabriel-cockpit-shots`):

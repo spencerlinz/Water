@@ -454,11 +454,11 @@ struct ClericSpear: Equatable {
 
 extension Mech.Spec {
     /// GABRIEL: a third taller than the first mech, the toughest and the slowest of all, bought whole with its spear and
-    /// shield; its bubble bought after.
+    /// shield; its bubble bought after. Its reach to climb in covers where its hand sets a pilot down on the way out.
     static let cleric = Mech.Spec(
         kind: .cleric, name: "GABRIEL", price: 20000, maxHealth: 20000, baseHealth: 20000,
         radius: 1.4 * Mech.size, height: 6.8 * Mech.size, walkSpeed: 7, runSpeed: 11, dashSpeed: 0, dashTime: 0, dashCharges: 0,
-        dashRecharge: 1, accel: 13, reach: 1.4 * Mech.size + 3, embarkTime: 5.2,
+        dashRecharge: 1, accel: 13, reach: 1.4 * Mech.size + 4.5, embarkTime: 5.2,
         hipHeight: 3.62 * Mech.size, hipHalf: 0.66 * Mech.size, thigh: 1.66 * Mech.size, shin: 1.73 * Mech.size, ankle: 0.33 * Mech.size,
         waist: 0.47 * Mech.size, shoulder: float3(1.42, 1.8, 0) * Mech.size, cockpit: Mech.gabrielSeat * Mech.size,
         thighR: 0.5 * Mech.size, shinR: 0.44 * Mech.size, footR: 0.55 * Mech.size,

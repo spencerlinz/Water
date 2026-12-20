@@ -119,6 +119,46 @@ enum CockpitShotsGabriel {
             }
             presenter.directedCamera = nil
         }
+        // Climbing out from the seat (Use): the way in played backward (`MechBoarding.swift`, `startLeaving`), looked at
+        // the same way, filmed at `stops` as `embarkT` comes down past each; the last once they stand outside.
+        func leave(_ outside: Bool, stops: [Float]) {
+            var cmd = UserCmd(yaw: me.yaw, pitch: me.pitch)
+            cmd.use = true
+            for _ in 0..<6 { game.update(dt: 1 / 60, playerCmd: cmd); render() }
+            var next = 0
+            var frames = 0
+            while next < stops.count && frames < 60 * 12 {
+                frames += 1
+                let u = m.embarkT
+                let p = game.pose(of: m)
+                let eye = frame.eye
+                let hand = p.fore[0].transformPoint(float3(0, -Mech.clericForearm * k, 0))
+                let toward = u < 0.29 ? hand : u < 0.79 ? helm(p) : eye + float3(-sin(m.yaw), -0.05, -cos(m.yaw))
+                let d = length(toward - eye) > 0.3 ? normalize(toward - eye) : float3(-sin(m.yaw), 0, -cos(m.yaw))
+                let yaw = atan2(-d.x, -d.z), pitch = asin(simd_clamp(d.y, -1, 1))
+                if outside {
+                    let h = helm(p)
+                    let hf = Game.gabrielFlatForward(p), hr = cross(hf, float3(0, 1, 0))
+                    presenter.directedCamera = u < 0.42
+                        ? DirectedCamera(eye: m.pos + fwd * 16 + right * 26 + float3(0, 6, 0), target: m.pos + fwd * 6 + float3(0, 6, 0), fov: 50)
+                        : DirectedCamera(eye: h + hf * 12 - hr * 3 + float3(0, 7, 0), target: h + hf * 2 - float3(0, 0.5, 0), fov: 50)
+                }
+                game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: yaw, pitch: pitch))
+                let out = me.mechID == nil
+                if (out && stops[next] <= 0) || (!out && m.embarkT <= stops[next] && stops[next] > 0) {
+                    if out { for _ in 0..<20 { game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: yaw, pitch: pitch)); render() } }
+                    snap((outside ? "outleave_" : "eyeleave_") + String(format: "%03d", Int(stops[next] * 100)))
+                    next += 1
+                } else {
+                    render()
+                }
+            }
+            print(String(format: "  climbed out: %@, %.1f m from it, %.2f m off the ground", me.mechID == nil ? "yes" : "no",
+                         length(float2(me.pos.x - m.pos.x, me.pos.z - m.pos.z)),
+                         me.pos.y - world.groundHeight(at: me.pos + float3(0, 3, 0), radius: 0.3)))
+            presenter.directedCamera = nil
+        }
+        let leaveStops: [Float] = [0.9, 0.82, 0.76, 0.7, 0.66, 0.62, 0.52, 0.42, 0.33, 0.27, 0.18, 0.08, 0]
         // Where its hand and the pilot are, against where they're meant to be.
         m.pilot = me.id
         m.states.kneel = 1
@@ -153,7 +193,12 @@ enum CockpitShotsGabriel {
             for _ in 0..<30 { game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: yaw0 + dy, pitch: pitch)); render() }
             snap("eye_seated_" + name)
         }
+        for _ in 0..<30 { game.update(dt: 1 / 60, playerCmd: UserCmd(yaw: yaw0, pitch: 0)); render() }
+        leave(false, stops: leaveStops)
         board(true, stops: stops)
+        play(me, game, render, seconds: 1)
+        leave(true, stops: leaveStops)
+        board(true, stops: [1.0])
         // Every mark of its upgrades (the last on the tide): shut, and the visor open with the hand out lifting, close on
         // its helm from its front right. For anything an upgrade hangs on it running into the visor, its rams or its hand.
         for mark in 0...4 {

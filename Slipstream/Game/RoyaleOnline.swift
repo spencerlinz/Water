@@ -114,7 +114,7 @@ extension Game {
             x.health = UInt16(clamping: Int((m.health / 2).rounded(.up)))
             x.dropT = m.dropT
             x.stride = m.stride
-            x.flags = (m.firing ? 1 : 0) | (m.overheated ? 2 : 0) | (m.aloft ? 8 : 0) | (m.thrust ? 16 : 0)
+            x.flags = (m.firing ? 1 : 0) | (m.overheated ? 2 : 0) | (m.leaving ? 4 : 0) | (m.aloft ? 8 : 0) | (m.thrust ? 16 : 0)
                 | (m.rollT > 0 ? 32 : 0) | (m.rollDir > 0 ? 64 : 0) | (m.hover ? 128 : 0)
             x.kind = m.kind.rawValue
             // SYLVARA's charge and fuel go where the ANVIL's vent and heat do.
@@ -267,6 +267,7 @@ extension Game {
             m.health = health
             m.firing = n.flags & 1 != 0
             m.overheated = n.flags & 2 != 0
+            m.leaving = n.flags & 4 != 0
             if m.isSylvara {
                 if !own {
                     m.aloft = n.flags & 8 != 0

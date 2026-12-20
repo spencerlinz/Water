@@ -140,8 +140,19 @@ extension Presenter {
         } else {
             suitPivotY = pivot.y
         }
-        // Through their own eyes.
-        if ownEyes { return pivot }
+        // Through their own eyes, never inside their own body: as far forward as the drawn head and its eyes (the pose
+        // last drawn), which a crouch carries forward over the knees and down.
+        if ownEyes {
+            if v.anim.globals.count > rig.head {
+                let head = rootMatrix(v).transformPoint(v.anim.globals[rig.head].translation)
+                let ahead = float3(-sin(v.yaw), 0, -cos(v.yaw))
+                let eyes = head + ahead * Suit.eyesAhead + float3(0, Suit.eyesUp, 0)
+                let along = dot(eyes - pivot, ahead)
+                if along > 0 { pivot += ahead * along }
+                pivot.y = Swift.max(pivot.y, eyes.y - 0.04)
+            }
+            return pivot
+        }
         let fwd = viewForward(yaw: v.yaw, pitch: v.pitch)
         // Watched over their shoulder: up and out to the right of their eyes (as far as the wall beside them lets it).
         let side = float3(cos(v.yaw), 0, -sin(v.yaw)) * Suit.watchSide + float3(0, Suit.watchLift, 0)
@@ -179,23 +190,28 @@ extension Presenter {
             // Mirrored for the left hand: the same grip from the other side.
             let mirror = float3(1, 1, left ? -1 : 1)
             let hold = WeaponDef.Hold(center: gun.hold.center * mirror, fingers: gun.hold.fingers * mirror, thumb: gun.hold.thumb, shape: gun.hold.shape)
-            // The gun's turn: along the aim, toed in, and kicked up a moment after it fires (the uzi's is small and quick).
+            // The gun's turn: along the aim, square (not toed in), and kicked up a moment after it fires (the uzi's is
+            // small and quick).
             let kick = left ? kicks.left * 0.05 : kicks.right * 0.3
-            let turn = float4x4(rotationY: left ? -0.045 : 0.045) * float4x4(rotationZ: pitch + kick)
+            let turn = float4x4(rotationZ: pitch + kick)
             let fingers = turn.transformDir(hold.fingers), thumb = turn.transformDir(hold.thumb)
             let forearm = a.straightForearm(hand: hand, middle: middle, index: index, pinky: pinky, fingers: fingers, thumbSide: thumb)
             let shoulder = g[upper].translation
             let upperLength = length(g[lower].translation - shoulder)
             let foreLength = length(g[hand].translation - g[lower].translation)
-            // The elbow a little out to the side and down off the straight line.
-            var bend = float3(0, -0.8, left ? -0.6 : 0.6)
-            bend -= forearm * dot(bend, forearm)
+            // Each arm straight out ahead of its own shoulder along the aim, the guns a shoulder's width apart; the
+            // elbow just off locked, pointing down.
+            let ahead = turn.transformDir(float3(1, 0, 0))
+            var bend = float3(0, -1, left ? -0.2 : 0.2)
+            bend -= ahead * dot(bend, ahead)
             bend = length(bend) > 1e-4 ? normalize(bend) : float3(0, -1, 0)
-            let upperDir = normalize(forearm * cos(Presenter.suitElbowBend) + bend * sin(Presenter.suitElbowBend))
-            let elbow = shoulder + upperDir * upperLength
-            var wrist = elbow + forearm * foreLength
+            // (A touch below the aim, so the guns sit under the middle of the view rather than across it.)
+            let under = turn.transformDir(float3(0, 1, 0))
+            let reachDir = ahead * cos(Presenter.suitArmsDown) - under * sin(Presenter.suitArmsDown)
+            var wrist = shoulder + reachDir * ((upperLength + foreLength) * Presenter.suitReach)
             // A shot pushes the hand back along the arm.
-            wrist -= forearm * (left ? kicks.left * 0.012 : kicks.right * 0.05)
+            wrist -= ahead * (left ? kicks.left * 0.012 : kicks.right * 0.05)
+            _ = forearm
             let frame = float4x4(translation: wrist - turn.transformDir(hold.wrist(leftHand: left))) * turn
             a.solveTwoBone(upper: upper, lower: lower, end: hand, target: wrist, pole: bend, pose: &pose, globals: &g)
             a.orientHand(hand: hand, middle: middle, index: index, pinky: pinky, fingers: fingers, thumbSide: thumb, pose: &pose, globals: &g)
@@ -206,8 +222,10 @@ extension Presenter {
         return frames
     }
 
-    /// How far the elbows are bent off straight with the guns out, in radians.
-    static let suitElbowBend: Float = 0.38
+    /// How far out the hands are held, of the arm's whole length: just short of locked.
+    static let suitReach: Float = 0.95
+    /// How far below the aim the arms point, in radians.
+    static let suitArmsDown: Float = 0.12
 
     // MARK: its picture
 

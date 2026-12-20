@@ -454,7 +454,7 @@ extension HUD {
         let span = HUD.compassSpan
         let ppd: Float = (w * 0.5 - 10) / span
         let heading = HUD.compassBearing(yaw: v.yaw)
-        ui.rect(x0, y0, w, h, float4(0.03, 0.04, 0.05, 0.62))
+        ui.rect(x0, y0, w, h, float4(0.03, 0.04, 0.05, seeThrough ? 0.22 : 0.62))
         ui.rect(x0, y0 + h - 1, w, 1, float4(1, 1, 1, 0.18))
         for deg in stride(from: 0, to: 360, by: 5) {
             let off = HUD.compassOffset(bearing: Float(deg), heading: heading)

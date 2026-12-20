@@ -127,6 +127,23 @@ Each mech gets in its own way:
 - Until a mech has its own way in, it keeps the old quick climb, and you see out from its cockpit point with its hull
   drawn around you.
 
+## Getting out
+
+Use in the seat plays the way in backward (`startLeaving`, `MechBoarding.swift`). `Mech.leaving` is set, and `embarkT`
+runs from 1 back down to 0 over `spec.embarkTime * Mech.leaveTimeScale`. Everything drawn from `embarkT` (the bow, the
+visor, the hand, the pilot's eye, the kneel) reverses with it. At 0, `finishLeaving` stands the pilot where
+`leavingFeet` says (for the first mech, where its hand sets them down), or beside the mech if that spot is blocked.
+`leaving` goes to clients as bit 4 of the mech's flags. Ejection, being downed, wrecks and the killstreak modes still
+leave at once.
+
+## The panel from the seat
+
+Each mech's own panel takes its look from its cab: `MechHUDStyle` in `HUDMechStyle.swift`, chosen by `HUD.mechStyle`.
+The first mech has phosphor-green labels and ready bars like its screens, the amber of its status pod for its armour,
+corner brackets, and hazard stripes like its visor release. From a mech's seat or the anti-mech suit, the panels round
+the edges (the banner, the compass, the minimap, the mech's own panel) are fainter, so the view comes through
+(`HUD.seeThrough`).
+
 ## ANVIL
 
 ANVIL's cab is the glass dome on top of its hull. Its fists are plasma cannons, so like the first mech it carries a

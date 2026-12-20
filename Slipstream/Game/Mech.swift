@@ -212,6 +212,8 @@ final class Mech {
     static let reach: Float = 1.3 * size + 3
     /// Seconds climbing in: lifted up to the cab on its crane (`MechBoarding.swift`).
     static let embarkTime: Float = 4.2
+    /// Climbing out takes this much of the time climbing in does.
+    static let leaveTimeScale: Float = 0.8
 
     // The body, standing straight (`mech_parts.json` has the drawn parts' own numbers).
     static let hipHeight: Float = 2.72 * size
@@ -327,6 +329,8 @@ final class Mech {
     var salvoLeft = 0
     var salvoT: Float = 0
     var embarkT: Float = 0
+    /// Climbing out: the way in played backward, `embarkT` running down to 0 (`MechBoarding.swift`), and then out.
+    var leaving = false
     /// The sword (the ANVIL's smash): how far through a swing (0 for none), and until it can swing again.
     var swingT: Float = 0
     var swingCool: Float = 0
@@ -1083,6 +1087,7 @@ extension Game {
     func boardMech(_ s: Soldier, _ m: Mech) {
         m.pilot = s.id
         m.embarkT = 0
+        m.leaving = false
         m.useHeld = true
         m.yaw = s.yaw
         // Lifted in by its arm: its hull turns to them, as far as it can over its knees, to reach down in front of them.
@@ -1101,11 +1106,13 @@ extension Game {
     }
 
     /// Gets out, beside it, or thrown up and clear when it is wrecked.
-    func leaveMech(_ s: Soldier, _ m: Mech, ejected: Bool) {
+    func leaveMech(_ s: Soldier, _ m: Mech, ejected: Bool, at feet: float3? = nil) {
+        let climbedOut = m.leaving
         m.pilot = nil
         m.firing = false
+        m.leaving = false
         s.mechID = nil
-        if s === player && !ejected { onSound?(.mechLeave(m.kind)) }
+        if s === player && !ejected && !climbedOut { onSound?(.mechLeave(m.kind)) }
         // Out of SYLVARA's scope too: still scoped, they would be aiming down their own sights on foot, and no sprint.
         s.scoped = false
         let p = pose(of: m)
@@ -1115,6 +1122,15 @@ extension Game {
             s.vel = float3(0, 16, 0) - right * 2 + float3(-sin(m.yaw), 0, -cos(m.yaw)) * 3
             s.onGround = false
             return
+        }
+        // Where the way out set them down, if there is room to stand there.
+        if let q = feet {
+            let g = world.groundHeight(at: q + float3(0, 3.5, 0), radius: 0.3)
+            if !world.overlaps(AABB(min: float3(q.x - 0.3, g + 0.1, q.z - 0.3), max: float3(q.x + 0.3, g + 1.75, q.z + 0.3))) {
+                s.pos = float3(q.x, g, q.z)
+                s.vel = .zero
+                return
+            }
         }
         // Beside it, on whichever side there is room.
         for side in [float3](arrayLiteral: right, -right, float3(sin(m.yaw), 0, cos(m.yaw)), float3(-sin(m.yaw), 0, -cos(m.yaw))) {
@@ -1262,6 +1278,17 @@ extension Game {
     /// rockets, and Use to climb out. On the host, for whoever pilots it.
     func mechSimulate(_ s: Soldier, _ m: Mech, cmd: UserCmd, dt: Float) {
         let ready = mechTakeAim(s, m, cmd: cmd, dt: dt)
+        // Climbing out (`MechBoarding.swift`): it does nothing else until they are down, and then they are out.
+        if m.leaving {
+            m.firing = false
+            m.useHeld = cmd.use
+            if m.embarkT <= 0 {
+                finishLeaving(s, m)
+            } else {
+                mechMove(s, m, cmd: cmd, ready: false, dt: dt)
+            }
+            return
+        }
         // Someone on its hull taking it (`Commandeer.swift`): Use, again and again, throws them off; and it can do nothing
         // else but stagger about.
         if m.contestBy != nil {
@@ -1280,7 +1307,7 @@ extension Game {
         // Use again, once let go of, climbs out.
         // (Never in Mech Killstreak: a mech is all anyone has there.)
         if cmd.use && !m.useHeld && ready && m.dashT <= 0 && !(m.isSylvara && m.pos.y > mechGround(m.pos) + 1) && !phasmHeld(m) && royale?.killstreak == nil {
-            leaveMech(s, m, ejected: false)
+            startLeaving(s, m)
             s.useWasHeld = true
             return
         }
@@ -1328,6 +1355,14 @@ extension Game {
 
     /// Where the pilot aims is where it aims; and how far its pilot is through climbing in. Whether it is ready to go.
     private func mechTakeAim(_ s: Soldier, _ m: Mech, cmd: UserCmd, dt: Float) -> Bool {
+        if m.leaving {
+            // Climbing out: its hull stays where it is while the way in plays backward; they look about as they go.
+            m.pitch = 0
+            s.yaw = cmd.yaw
+            s.pitch = cmd.pitch
+            m.embarkT = Swift.max(0, m.embarkT - dt / (m.spec.embarkTime * Mech.leaveTimeScale))
+            return false
+        }
         if m.boardsByHand && m.embarkT < 1 {
             // Climbing in: its hull stays turned where the crane came down until they sit, then comes round to where
             // they look.

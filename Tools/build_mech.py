@@ -1343,7 +1343,8 @@ def _mfd(m, F, x, v, hw, hh, kind, ink, seed):
 def _dial_model(m, F, x, v, r, ink, seed):
     c, R, U, N = F
     at = _on(F, x, v)
-    lathe(m, at, N, [(0, r + 0.006), (0.008, r + 0.006), (0.008, r + 0.001)], "frame", 20, ref=U)
+    # Open, or its cap would close over the face (a dark disc).
+    lathe(m, at, N, [(0, r + 0.006), (0.008, r + 0.006), (0.008, r + 0.001)], "frame", 20, caps=False, ref=U)
     ring = [at + N * 0.004 + R * (r * math.cos(a)) + U * (r * math.sin(a)) for a in np.linspace(0, 2 * np.pi, 20, endpoint=False)]
     polygon(m, ring, "screen", N, tags={"glow": {"kind": "dial", "c": at + N * 0.004, "r": R, "u": U, "w": r, "h": r, "ink": ink, "seed": seed},
                                         "bolts": False})

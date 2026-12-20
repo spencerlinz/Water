@@ -788,6 +788,7 @@ final class Mech {
         p.armL = p.torso * float4x4(translation: sp.shoulder * float3(-1, 1, 1)) * float4x4(rotationY: cut.sweep - walkTwist)
             * float4x4(rotationX: aimPitch + cut.raise)
         if isSylvara {
+            sylvaraCarry(&p, twist: walkTwist)
             sylvaraWings(&p)
             if rollT > 0 { sylvaraRoll(&p) }
         }

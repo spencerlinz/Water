@@ -282,6 +282,38 @@ enum SylvaraCockpitShots {
             snap("mk\(mark)_seat")
         }
         presenter.directedCamera = nil
+        // Its rifle carried low with a pilot aboard (`SylvaraCarry.swift`), from in front and to its left; brought up for
+        // a charge, from there and from the seat.
+        m.features = Mech.Loadout.every(.sylvara, at: 0).features
+        m.marks = Mech.Loadout.every(.sylvara, at: 0).marks
+        m.tide = false
+        m.pilot = me.id
+        me.mechID = m.id
+        m.embarkT = 1
+        m.states.kneel = 0
+        play(me, game, render, seconds: 1.2, cmd: UserCmd(yaw: m.yaw, pitch: 0))
+        do {
+            let f = float3(-sin(m.yaw), 0, -cos(m.yaw)), r = float3(cos(m.yaw), 0, -sin(m.yaw))
+            let outside = DirectedCamera(eye: m.pos + f * 16 - r * 10 + up * 5, target: m.pos + f * 2 + up * 5, fov: 55)
+            presenter.directedCamera = outside
+            settle()
+            snap("carry_low")
+            presenter.directedCamera = nil
+            snap("carry_low_seat")
+            var fire = UserCmd(yaw: m.yaw, pitch: 0)
+            fire.fire = true
+            fire.firePressed = true
+            play(me, game, render, seconds: 1 / 60, cmd: fire)
+            fire.firePressed = false
+            play(me, game, render, seconds: 0.5, cmd: fire)
+            snap("carry_charging_seat")
+            presenter.directedCamera = outside
+            render()
+            snap("carry_charging")
+            presenter.directedCamera = nil
+            play(me, game, render, seconds: 2.5, cmd: UserCmd(yaw: m.yaw, pitch: 0))
+            snap("carry_after_shot_seat")
+        }
     }
 
     private static func play(_ me: Soldier, _ game: Game, _ render: () -> Void, seconds: Float, cmd: UserCmd) {

@@ -697,8 +697,9 @@ def _glow_with_screens(mesh, size, maps):
 ba.glow_maps = _glow_with_screens
 
 # The binnacle's face, with the canopy shut: under the glass's lower edge as the pilot sees it, between the grips,
-# turned to face their eye.
-BINNACLE = np.array([0.0, 0.652, -0.212])
+# turned to face their eye. Low enough that, looking ahead, its top is in the bottom fifth of the view (about 82% of
+# the way down); forward enough to leave about 6 cm over the pilot's hands on the grips.
+BINNACLE = np.array([0.0, 0.640, -0.222])
 BINNACLE_HALF = (0.105, 0.05)
 GRIPS = 0.085, 0.6, -0.15
 
@@ -727,24 +728,23 @@ def dash():
     F = _facing(BINNACLE, SEAT_EYE)
     c, R, U, N = F
     hw, hh = BINNACLE_HALF
-    # Its body, a cowl over the top that shades the screens, and the two brackets it hangs by from the canopy's lower bar.
-    obox(m, c - N * 0.02, (R, U, N), (hw, hh, 0.02), "panel", bevel=0.008)
-    obox(m, c - N * 0.045 - U * 0.006, (R, U, N), (hw - 0.012, hh - 0.01, 0.016), "frame", bevel=0.008)
-    cowl = [c + U * hh - R * (hw + 0.004), c + U * hh + R * (hw + 0.004), c + U * (hh + 0.006) + R * hw + N * 0.022,
-            c + U * (hh + 0.006) - R * hw + N * 0.022]
-    bm.slab(m, cowl, 0.006, "frame", U, bevel=0.002, tags={"bolts": False})
+    # Its body and the two brackets it hangs by from the canopy's lower bar. (No cowl over the top: it stood up into the
+    # pilot's view.)
+    # Its top no higher than the gauges need (`TOP_IN` off the full height), so it stays low in the pilot's view.
+    TOP_IN = 0.012
+    obox(m, c - N * 0.02 - U * (TOP_IN / 2), (R, U, N), (hw, hh - TOP_IN / 2, 0.02), "panel", bevel=0.008)
+    obox(m, c - N * 0.045 - U * (0.006 + TOP_IN / 2), (R, U, N), (hw - 0.012, hh - 0.01 - TOP_IN / 2, 0.016), "frame", bevel=0.008)
     for sx in (-1, 1):
         a = c + R * (sx * 0.07) - N * 0.05
         bar = chest_pt(math.pi / 2 - sx * 0.27, CAB_SEAM + 0.02, -0.03)
         bm._strut(m, a, bar, 0.014, 0.008, "frame", side=(1, 0, 0))
         cylinder(m, bar + (-0.012, 0, 0), bar + (0.012, 0, 0), 0.007, "chrome", 8)
-    # Along the top: the warning lamps, a master caution lamp at each end.
-    inks = [bm.PHOSPHOR, bm.CYAN, bm.PHOSPHOR, bm.AMBER, bm.PHOSPHOR, bm.CYAN, bm.PHOSPHOR]
-    levels = [1, 1, 0.15, 1, 1, 0.12, 1]
+    # Along the bottom, under the radar: the warning lamps, a master caution lamp at each end. (Along the top, they and
+    # their glow stood up into the pilot's view ahead.)
+    inks = [bm.AMBER, bm.PHOSPHOR, bm.CYAN, bm.PHOSPHOR, bm.AMBER, bm.PHOSPHOR, bm.CYAN, bm.PHOSPHOR, bm.ALARM]
+    levels = [0.2, 1, 1, 0.15, 1, 1, 0.12, 1, 0.15]
     for k, (ink, lv) in enumerate(zip(inks, levels)):
-        bm._lamp(m, F, -0.054 + 0.018 * k, hh - 0.009, 0.0072, 0.0038, ink, lv)
-    bm._lamp(m, F, -0.085, hh - 0.009, 0.012, 0.0045, bm.AMBER, 0.2)
-    bm._lamp(m, F, 0.085, hh - 0.009, 0.012, 0.0045, bm.ALARM, 0.15)
+        bm._lamp(m, F, -0.064 + 0.016 * k, -hh + 0.007, 0.0062, 0.0034, ink, lv)
     # The main display (the ground ahead, as radar), a dial each side of it, a keypad and knob under them.
     bm._mfd(m, F, 0.0, -0.006, 0.042, 0.024, "radar", bm.CYAN, 31)
     for sx in (-1, 1):

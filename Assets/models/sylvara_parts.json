@@ -36,7 +36,7 @@
                    "points": {"end": [0.0, 0.0, -0.15]}},
     "cockpit": {"model": "sylvara_cockpit", "pivot": [0.0, -0.49814, 0.05811],
                  "points": {}},
-    "dash": {"model": "sylvara_dash", "pivot": [0.0, 0.3259, 0.07975],
+    "dash": {"model": "sylvara_dash", "pivot": [0.0, 0.33796, 0.08042],
               "points": {}},
     "wing_r": {"model": "sylvara_wing_r", "pivot": [-0.43283, 0.26807, -0.31853],
                 "points": {"tip": [0.961, 0.6622, 0.6562], "jet": [0.08, -0.2301, 0.1561]}},

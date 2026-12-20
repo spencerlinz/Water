@@ -140,9 +140,9 @@ The cab is the old robot's head, lodged in the top of the chest: an ellipsoid wi
 up, 0.3 across and 0.29 deep. Its crown, back and sides are a fixed shell, 0.035 thick and lined inside. Its face is the
 hatch.
 
-- **Seat.** The pilot sits low, with their eyes at (0, 2.09, −0.55), 0.1 behind the window. There's a pan and a back
-  with a headrest on a spine bar, and side consoles at x ±0.15, each with a stick. Their legs go down a footwell
-  (a squircle tube with a rubber floor at y 1.52) into the chest box below the head.
+- **Seat.** The pilot sits low, with their eyes at (0, 2.09, −0.5), 0.15 behind the window (45 cm). There's a pan and
+  a back with a headrest on a spine bar, and a console at each hip. Their legs go down a footwell (a squircle tube with
+  a rubber floor at y 1.52) into the chest box below the head.
 - **Collar.** Below the head, a collar ring joins the shell to the chest. The hinge is on the front of the collar.
 
 ### The hatch (its face) and its hinge
@@ -151,8 +151,8 @@ The whole face is one rigid hatch: shell plates round a curved window, gunmetal 
 lenses are its red eyes), and the grille. It is **hinged at the chin**, along X at (0, 1.85, −0.645), on the front of
 the collar. It **drops forward 95°**, like a jaw.
 
-- **Why the chin.** Lying open, the hatch's inside becomes the step. The chin band inside it has a rubber tread, just
-  below the window, about 0.3 m deep in the world, and the talons set you down on it. A hinge at the top would hang the
+- **Why the chin.** Lying open, the hatch's inside becomes the step. The chin band inside it has a rubber tread, under
+  the instrument dash, about 0.3 m deep in the world, and the talons set you down on it, the dash just past your toes. A hinge at the top would hang the
   face over the opening, which the brow and the crown vines already crowd. A side hinge would swing the goggles into the
   shoulders.
 - **Knuckles.** Three fixed knuckles on the collar (at x −0.17…−0.11, ±0.025 and 0.11…0.17) alternate with two on the
@@ -207,10 +207,41 @@ turn, aiming and the hijack at 0.9 are the shared ones (`boardsByHand`):
 
 ### From the seat
 
-The camera is at the seat eye. The window glass isn't drawn for the person inside, and neither are its own eyes'
-flashes (they sit on the goggles either side of the window, and they'd fill the view). You look out through a window
-about 100° wide and 90° tall, framed by the backs of the goggles at the sides, the brow band above and the chin band
-below. Its eyes' light still falls on the street.
+The camera is at the seat eye, with the shared 16° wider view. The window glass isn't drawn for the person inside, and
+neither are its own eyes' flashes or their light (they sit on the goggles either side of the window, and they'd fill
+the view and flood the cab red). You look out through a window about 76° wide, from 36° up to 14° down. The brow band
+is above it, a lamp panel either side, and the dash below it, which shows over the HUD.
+
+### Inside the cab
+
+THE SEEKER's cab is the old robot's head, and the creature has grown into it. Its instruments glow the red of its eyes,
+with an ember orange and a pale red for the dials, not a soldier's green. Its black vines have crept in over the ends
+of the dash, down the lamp panels and over the consoles, rooted in the shell. The panels are the robot's dark iron.
+The head is small, so everything sits close: the dash is about 0.4 m from your eye.
+
+- **On the hatch, going out with it** (`hatch_dash`):
+  - **The dash.** Under the window, whose foot is raised to make room (T 1.704, y 2.05). It leans back to face your
+    eye, with a rubber lip along its top against the glass. It holds:
+    - a radar in a narrow bezel with soft keys;
+    - a pale dial and an ember dial;
+    - a row of warning lamps across the top on either side;
+    - three switches at each end, the left-hand one under a striped guard.
+  - **Its foot.** Lying open, the dash is the edge of the step, just past the tread.
+  - **The lamp panels.** One either side of the window, turned to face your eye. Each has a master caution lamp over
+    four lamps, and a dial below.
+- **What stays put** (`cab`):
+  - **The consoles.** One at each hip. Each has a small display turned up to you (two gauges and a bar on the left,
+    readouts on the right), switches and a knob.
+  - **The stick, on the right.** A rubber boot and a grip a hand high (about 12 cm), wrapped in root, with a hat
+    switch, a button and a red trigger.
+  - **The throttle, on the left.** Two levers in a slotted quadrant, with horn T-handles.
+  - **Overhead, in the brow between the latches' keepers.** Two rows of breakers, an ember dome lamp, and the hatch's
+    red manual release ("HATCH"). It bleeds the rams and draws the bolts, so the hatch falls open under its own weight.
+- **The glow.** The same as the first mech's: the "glow" tags drawn by `build_mech.py`'s `glow_map`, through compact
+  helpers in `build_mech_seeker.py` (`small_mfd`, `small_dial`, `small_lamp`, `small_toggle`). Its own textures are
+  2048 px, so the displays are sharp.
+- **Clearance.** Nothing of the dash or the consoles touches anything fixed as the hatch swings. Nothing pokes through
+  the shell. The consoles stand behind where the hatch's lower sides pass.
 
 ### Upgrades and growths
 

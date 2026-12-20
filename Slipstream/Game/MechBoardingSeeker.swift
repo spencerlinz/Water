@@ -12,7 +12,7 @@ import simd
 /// Numbers are the parts' (times `Mech.size` in the world), in the torso's frame unless said.
 extension Mech {
     /// The pilot's eyes in the seat (`SEAT_EYE`), just behind the window: its cockpit (`spec.cockpit`).
-    static let seekerSeatEye = float3(0, 2.09, -0.55)
+    static let seekerSeatEye = float3(0, 2.09, -0.5)
     /// The hatch's hinge pin (`HINGE_S`), along X at the front of the collar under the robot's head.
     static let seekerHinge = float3(0, 1.85, -0.645)
     /// How far it drops open: a little past level, so its step tips toward the cab.
@@ -221,13 +221,18 @@ extension Presenter {
     /// For looking at its cab's works close (`--seeker-cockpit-shots`): its eyes' glow left out.
     static var seekerEyesDark = false
 
-    /// THE SEEKER's cab and the gear that works it: its face (the hatch) on its hinge, its window (not drawn for the one
-    /// looking out through it), the two latch bolts in its top rail, and the two rams that swing it.
+    /// THE SEEKER's cab and the gear that works it: its face (the hatch) on its hinge with the instruments inside it,
+    /// its window (not drawn for the one looking out through it), the controls that stay put, the two latch bolts in its
+    /// top rail, and the two rams that swing it.
     func addSeekerCab(_ look: MechLook, _ m: Mech, _ p: Mech.Pose, _ put: (Model, float4x4) -> Void) -> float4x4? {
         guard look.parts["hatch"] != nil else { return nil }
         let k = Mech.size
         let hatch = Game.seekerHatchFrame(p, angle: Game.seekerHatchAngle(m))
         addPiece(look, m, "hatch", hatch, put)
+        // Inside: the dash and the lamp panels on the hatch, going out with it; the consoles, stick, throttle and the
+        // overhead panel, which stay put.
+        addPiece(look, m, "hatch_dash", hatch, put)
+        addPiece(look, m, "cab", p.torso, put)
         if glassHidden != m.id { addPiece(look, m, "hatch_glass", hatch, put) }
         if let pts = look.parts["hatch"]?.points {
             let latched = Game.seekerLatched(m)

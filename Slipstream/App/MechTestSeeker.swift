@@ -76,7 +76,7 @@ extension MechTest {
             let hatch = parts["hatch"]?.points
             let eyes = nearRaw(hatch?["eyeR"], Mech.seekerEye(1) - Mech.seekerHinge) && nearRaw(hatch?["eyeL"], Mech.seekerEye(-1) - Mech.seekerHinge)
             check("THE SEEKER's eyes are on its hatch, and its pilot's eye is behind the window, in the head",
-                  eyes && hatch?["lugR"] != nil && hatch?["boltR"] != nil && abs(Mech.seekerSeatEye.z - (-0.55)) < 0.05,
+                  eyes && hatch?["lugR"] != nil && hatch?["boltR"] != nil && abs(Mech.seekerSeatEye.z - (-0.5)) < 0.05,
                   "eyeR \(hatch?["eyeR"].map { "\($0)" } ?? "none")")
         } else {
             check("THE SEEKER's parts file is there", false, "")

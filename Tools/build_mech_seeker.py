@@ -82,6 +82,9 @@ bm.MATS.update({
     "rebar":    (lin(92, 58, 40), 0.72, 0.5),
     "brick":    (lin(128, 60, 42), 0.86, 0.0),
     "wood":     (lin(196, 192, 182), 0.62, 0.0),   # the window frame, painted
+    "screen":   (lin(7, 10, 10), 0.06, 0.0),        # the cab's displays and lamps, lit by their own glow
+    "panel":    (lin(30, 30, 31), 0.62, 0.4),       # the cab's consoles: the robot's dark iron
+    "red":      (lin(138, 30, 24), 0.5, 0.0),       # the hatch's manual release
 })
 bm.MAT_NAMES[:] = list(bm.MATS)
 bm.PRIMER = lin(78, 42, 24)     # chipped through the coating: rust first
@@ -96,6 +99,22 @@ ba.GLOW.update({
     "ember": np.array([0.07, 0.0, 0.0]),
 })
 ba.EMISSIVE_STRENGTH = 4.0
+_glow_by_material = ba.glow_maps
+
+
+def _glow_maps(mesh, size, maps):
+    """The eyes' and embers' glow by material, and the cab's displays and lamps (charts tagged "glow", drawn by
+    build_mech.py's glow_map) as bright as the first mech's, under this file's stronger emissive."""
+    glow, lit = _glow_by_material(mesh, size, maps)
+    shown = bm.glow_map(mesh, maps)
+    if shown is not None:
+        tagged = np.isin(maps[0], [k for k, ch in enumerate(mesh.charts) if "glow" in ch.tags])
+        glow[tagged] = shown[tagged] * (bm.GLOW_STRENGTH / ba.EMISSIVE_STRENGTH)
+        lit = lit | tagged
+    return glow, lit
+
+
+ba.glow_maps = _glow_maps
 
 Mesh = bm.Mesh
 taper, box, lathe, cylinder, polygon, obox = bm.taper, bm.box, bm.lathe, bm.cylinder, bm.polygon, bm.obox
@@ -123,7 +142,7 @@ THIGH = 1.55
 SHIN = 1.6
 ANKLE = 0.33
 SHOULDER = (1.6, 1.7, 0.15)
-EYE = (0.0, 2.09, -0.55)    # the pilot's eyes in the seat in the robot's head (the game's cockpit point; `SEAT_EYE`)
+EYE = (0.0, 2.09, -0.5)     # the pilot's eyes in the seat in the robot's head (the game's cockpit point; `SEAT_EYE`)
 EYE_DX = 0.24
 VINE_FRONT = (0.0, 0.3, -0.8)
 VINE_BACK = (0.0, 2.1, 0.7)
@@ -1209,7 +1228,8 @@ HEAD_AXES = ((0, 1, 0), (1, 0, 0), (0, 0, -1))
 SHELL = 0.035                 # the head's shell, and the hatch's
 HT0, HT1 = 1.2, 2.3           # the hatch from the brow band's lower edge (T from the head's top) down to the chin
 HP = 1.05                     # its sides, round from the front either way (P, about the head's up axis)
-WT0, WT1, WP = 1.30, 1.90, 0.42   # the window in it
+WT0, WT1, WP = 1.30, 1.704, 0.42  # the window in it (its foot just over the instrument dash inside)
+TREAD_T = 1.96                # the rubber tread inside the chin, from here down: the step
 HINGE_S = np.array([0.0, 1.85, -0.645])    # the hatch's hinge pin, along X, at the front of the collar
 SEAT_EYE = np.array(EYE)                 # the pilot's eyes, seated
 RAM_BASE = np.array([0.18, 2.0, -0.32])   # each ram's clevis on the head's inside wall (x mirrored)
@@ -1299,9 +1319,6 @@ def cab_fixed(m):
     bm.obox(m, (0, 1.98, -0.385), ((1, 0, 0), unit((0, 1, 0.1)), unit((0, -0.1, 1))), (0.1, 0.16, 0.018), "rubber", bevel=0.012)
     bm.obox(m, (0, 2.1, -0.44), ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0.055, 0.045, 0.018), "rubber", bevel=0.012)
     bm.box(m, -0.012, 0.012, 1.8, 2.08, -0.42, -0.4, "frame", bevel=0.004)
-    for sx in (-1, 1):
-        bm.obox(m, (sx * 0.15, 1.88, -0.43), ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0.04, 0.03, 0.06), "frame", bevel=0.01)
-        cylinder(m, (sx * 0.15, 1.91, -0.46), (sx * 0.15, 1.98, -0.48), 0.012, "rubber", 8)
     # The hinge: three knuckles on brackets at the front of the collar, a chrome pin through them and the hatch's two.
     for x0, x1 in ((-0.17, -0.11), (-0.025, 0.025), (0.11, 0.17)):
         cylinder(m, HINGE_S + (x0, 0, 0), HINGE_S + (x1, 0, 0), 0.022, "frame", 12)
@@ -1321,6 +1338,203 @@ def cab_fixed(m):
         bm.obox(m, k, ((1, 0, 0), (0, 1, 0), (0, 0, 1)), (0.03, 0.022, 0.02), "frame", bevel=0.006)
 
 
+# MARK: the cab's instruments (Docs/COCKPIT-ENTRY.md, "Inside the cab" and THE SEEKER)
+#
+# The head is small: the pilot's eye is a hand's breadth behind the window. What they need to see rides on the hatch,
+# in front of them, and goes out with it: a dash under the window (its foot raised to make room, the dash just above
+# the game's HUD), and a lamp panel either side of the glass. What their hands need stays put: a console at each hip
+# (the stick on the right, the throttle on the left), and overhead, in the brow, breakers, a dome lamp and the hatch's
+# manual release.
+# Its instruments glow the red of its eyes (and an ember orange, and a pale red for the dials): the creature's light,
+# not a soldier's green.
+BLOOD = np.array([1.0, 0.07, 0.04])
+EMBER = np.array([1.0, 0.33, 0.07])
+PALE = np.array([1.0, 0.5, 0.4])
+_on, _axes_facing = bm._on, bm._axes_facing
+DASH_TOP = np.array([0.0, 2.05, -0.648])
+DASH_FOOT = np.array([0.0, 2.01, -0.613])
+DASH_HALF_W = 0.092
+
+
+def small_mfd(m, F, x, v, hw, hh, kind, ink, seed, keys=3):
+    """A display in a narrow bezel, a few soft keys down each side (build_mech.py's `_mfd`, cut down to fit the head)."""
+    c, R, U, N = F
+    bw, d = 0.007, 0.004
+    ax = (R, U, N)
+    for sv in (-1, 1):
+        obox(m, _on(F, x, v + sv * (hh + bw / 2), d), ax, (hw + bw, bw / 2, d), "panel", bevel=0.0015)
+    for sx in (-1, 1):
+        obox(m, _on(F, x + sx * (hw + bw / 2), v, d), ax, (bw / 2, hh, d), "panel", bevel=0.0015)
+        for k in range(keys):
+            obox(m, _on(F, x + sx * (hw + bw / 2), v - hh * 0.6 + k * hh * 1.2 / max(keys - 1, 1), 2 * d + 0.0012), ax,
+                 (0.0026, 0.0024, 0.0012), "rubber", bevel=0.0007)
+    obox(m, _on(F, x, v, 0.0012), ax, (hw + 0.001, hh + 0.001, 0.0012), "dark", bevel=0.0003)
+    bm._glow_quad(m, F, x, v, hw, hh, 0.0028, {"kind": kind, "ink": ink, "seed": seed})
+
+
+def small_dial(m, F, x, v, r, ink, seed):
+    c, R, U, N = F
+    at = _on(F, x, v)
+    # (Open at its top: a cap there would cover the face.)
+    lathe(m, at, N, [(0, r + 0.003), (0.004, r + 0.003), (0.004, r + 0.0006)], "frame", 18, ref=U, caps=False)
+    ring = [at + N * 0.0025 + R * (r * math.cos(a)) + U * (r * math.sin(a)) for a in np.linspace(0, 2 * np.pi, 18, endpoint=False)]
+    polygon(m, ring, "screen", N, tags={"glow": {"kind": "dial", "c": at + N * 0.0025, "r": R, "u": U, "w": r, "h": r, "ink": ink,
+                                                  "seed": seed}, "bolts": False})
+
+
+def small_lamp(m, F, x, v, hw, hh, ink, level=1.0):
+    obox(m, _on(F, x, v, 0.0025), F[1:], (hw + 0.0018, hh + 0.0018, 0.0025), "panel", bevel=0.0008)
+    bm._glow_quad(m, F, x, v, hw, hh, 0.0052, {"kind": "lamp", "ink": ink, "level": level})
+
+
+def small_toggle(m, F, x, v, up=1, guard=False):
+    c, R, U, N = F
+    at = _on(F, x, v)
+    lathe(m, at, N, [(0, 0.005), (0.003, 0.005), (0.003, 0.003), (0.005, 0.003)], "chrome", 6, ref=U)
+    cylinder(m, at + N * 0.004, at + N * 0.017 + U * (0.006 * up), 0.0015, "chrome", 6)
+    if guard:
+        for sx in (-1, 1):
+            obox(m, _on(F, x + sx * 0.008, v, 0.008), F[1:], (0.001, 0.008, 0.008), "frame", bevel=0.0006, tags={"hazard": True})
+
+
+def hatch_instruments(m):
+    """The dash under the window and the lamp panels either side of it, on the hatch's inside, built where they sit
+    shut (in the torso's frame, before the hatch is moved to its hinge)."""
+    U = unit(DASH_TOP - DASH_FOOT)
+    R = np.array([1.0, 0.0, 0.0])
+    N = np.cross(R, U)
+    D = (DASH_TOP + DASH_FOOT) / 2
+    hh = np.linalg.norm(DASH_TOP - DASH_FOOT) / 2
+    F = (D, R, U, N)
+    # Its body back to the shell, narrower behind, where the head curves in; a rubber lip along its top against the glass.
+    obox(m, D - N * 0.008, (R, U, N), (DASH_HALF_W, hh, 0.008), "panel", bevel=0.003)
+    obox(m, D - N * 0.022 - U * 0.004, (R, U, N), (DASH_HALF_W - 0.03, hh * 0.8, 0.008), "frame", bevel=0.003)
+    cylinder(m, DASH_TOP + N * 0.001 + (-DASH_HALF_W, 0, 0), DASH_TOP + N * 0.001 + (DASH_HALF_W, 0, 0), 0.0035, "rubber", 8)
+    # The radar in the middle; either side a dial over a row of switches, warning lamps along the top.
+    small_mfd(m, F, 0.0, 0.0045, 0.03, 0.0165, "radar", BLOOD, 31)
+    for sx in (-1, 1):
+        small_dial(m, F, sx * 0.07, 0.003, 0.0115, PALE if sx < 0 else EMBER, 32 + sx)
+        for k in range(3):
+            small_toggle(m, F, sx * (0.052 + 0.014 * k), -0.018, 1 if k != 1 else -1, guard=(sx < 0 and k == 0))
+    inks = [BLOOD, EMBER, BLOOD, BLOOD]
+    levels = [1, 0.15, 0.6, 1]
+    for sx in (-1, 1):
+        for k in range(4):
+            small_lamp(m, F, sx * (0.048 + 0.011 * k), 0.0195, 0.0042, 0.0026, inks[k] if sx < 0 else inks[3 - k],
+                       levels[k] if sx < 0 else levels[3 - k])
+    # Either side of the window, a narrow panel facing the pilot: the master caution over its lamps, a dial below.
+    for sx in (-1, 1):
+        y = 2.115
+        T = math.acos((y - RB_C[1]) / RB_R[0])
+        p = head_pt(T, FRONT - sx * 0.55, -SHELL - 0.004)
+        Rc, Uc, Nc = _axes_facing(SEAT_EYE - p)
+        P = (p, Rc, Uc, Nc)
+        obox(m, p - Nc * 0.003, (Rc, Uc, Nc), (0.019, 0.045, 0.006), "panel", bevel=0.003)
+        small_lamp(m, P, 0.0, 0.032, 0.009, 0.004, BLOOD, 0.25)
+        for k in range(4):
+            small_lamp(m, P, 0.0, 0.018 - 0.009 * k, 0.0065, 0.0024, [BLOOD, EMBER, BLOOD, BLOOD][k] if sx > 0 else
+                       [BLOOD, BLOOD, EMBER, BLOOD][k], [1, 0.12, 0.7, 0.12][k] if sx > 0 else [0.7, 1, 0.12, 1][k])
+        small_dial(m, P, 0.0, -0.034, 0.011, PALE if sx > 0 else EMBER, 40 + sx)
+    # Its vines have grown in after it: over the ends of the dash from the window's lower corners, and down the outer
+    # edge of each lamp panel, rooted in the shell.
+    S = Strands()
+    rng = vrng(311)
+    for sx in (-1, 1):
+        vine(S, [np.array([sx * 0.125, 2.062, inner_z(0.125, 2.062) + 0.004]), _on(F, sx * 0.094, 0.022, 0.012),
+                 _on(F, sx * 0.09, -0.004, 0.013), _on(F, sx * 0.084, -0.024, 0.011),
+                 np.array([sx * 0.07, 1.99, inner_z(0.07, 1.99) + 0.004])], 0.0065, rng, thorns=0.3, wiggle=0.3, sides=5)
+        y = 2.115
+        p = head_pt(math.acos((y - RB_C[1]) / RB_R[0]), FRONT - sx * 0.55, -SHELL - 0.004)
+        Rc, Uc, Nc = _axes_facing(SEAT_EYE - p)
+        out = Rc if np.dot(Rc, (sx, 0, 0)) > 0 else -Rc
+        vine(S, [p + Uc * 0.07 + out * 0.03 - Nc * 0.004, p + Uc * 0.04 + out * 0.024 + Nc * 0.008,
+                 p + out * 0.025 + Nc * 0.01, p - Uc * 0.045 + out * 0.023 + Nc * 0.007, p - Uc * 0.075 + out * 0.03 - Nc * 0.004],
+             0.006, rng, thorns=0.3, wiggle=0.3, sides=5)
+    S.flush(m)
+
+
+def cab_controls(m):
+    """The consoles at the pilot's hips, the stick on the right and the throttle on the left, each with switches and a
+    small display at its front end turned up to the pilot; and the panel overhead, in the brow."""
+    e = SEAT_EYE
+    for sx in (-1, 1):
+        bm.box(m, sx * 0.11, sx * 0.19, 1.84, 1.91, -0.46, -0.34, "panel", bevel=0.008)
+        top = (np.array([sx * 0.15, 1.91, -0.4]), np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, -1.0]), np.array([0.0, 1.0, 0.0]))
+        pod_at = np.array([sx * 0.15, 1.925, -0.455])
+        Rp, Up, Np = _axes_facing(e - pod_at)
+        obox(m, pod_at - Np * 0.008, (Rp, Up, Np), (0.034, 0.024, 0.008), "panel", bevel=0.003)
+        bm.box(m, sx * 0.125, sx * 0.175, 1.905, 1.925, -0.46, -0.44, "frame", bevel=0.003)
+        small_mfd(m, (pod_at, Rp, Up, Np), 0.0, 0.0, 0.024, 0.0155, "status" if sx > 0 else "engine",
+                  EMBER if sx > 0 else BLOOD, 50 + sx, keys=2)
+        for k in range(3):
+            small_toggle(m, top, -0.02 + k * 0.02, -0.05, 1 if k % 2 else -1)
+        bm._knob(m, top, 0.022, -0.028, 0.008)
+    # The stick, on the right: a rubber boot, the shaft and a grip a hand high (about 12 cm), hat, button and trigger.
+    base = np.array([0.15, 1.91, -0.41])
+    lathe(m, base, (0, 1, 0), [(0, 0.02), (0.006, 0.019), (0.011, 0.014), (0.015, 0.009), (0.017, 0.006)], "rubber", 12)
+    tip = base + np.array([0.0, 0.034, -0.005])
+    cylinder(m, base + (0, 0.012, 0), tip, 0.0045, "chrome", 8)
+    gax = unit(np.array([0.0, 1.0, -0.15]))
+    fwd = np.cross((1, 0, 0), gax)
+    grip = tip + gax * 0.02
+    obox(m, grip, ((1, 0, 0), gax, fwd), (0.009, 0.02, 0.0105), "root", bevel=0.0065)
+    lathe(m, grip + gax * 0.02 - fwd * 0.003, gax, [(0, 0.0038), (0.0038, 0.0038), (0.0056, 0.0024)], "frame", 8)
+    obox(m, grip - fwd * 0.0115 + gax * 0.005, ((1, 0, 0), gax, fwd), (0.0042, 0.0065, 0.0028), "frame", bevel=0.0014)
+    cylinder(m, grip + gax * 0.011 + np.array([-0.009, 0, 0]), grip + gax * 0.011 + np.array([-0.012, 0, 0]), 0.0026, "red", 8)
+    # The throttle, on the left: a slotted quadrant and two levers with T-handles.
+    for dx in (-0.016, 0.016):
+        bm.box(m, -0.15 + dx - 0.005, -0.15 + dx + 0.005, 1.91, 1.919, -0.445, -0.375, "frame", bevel=0.002)
+    for x, z in ((-0.156, -0.425), (-0.144, -0.415)):
+        a = np.array([x, 1.912, z])
+        b = a + np.array([0.0, 0.036, -0.012])
+        cylinder(m, a, b, 0.003, "chrome", 8)
+        cylinder(m, b + np.array([-0.009, 0, 0]), b + np.array([0.009, 0, 0]), 0.0048, "horn", 10)
+    # Overhead, in the brow between the latches' keepers: breakers, the dome lamp, and the hatch's manual release (it
+    # bleeds the rams and draws the bolts; the hatch falls open on its own weight).
+    T = 0.98
+    c = head_pt(T, FRONT, -SHELL - 0.016)
+    Ro, Uo, No = _axes_facing(SEAT_EYE - c)
+    over = (c, Ro, Uo, No)
+    obox(m, c - No * 0.004, (Ro, Uo, No), (0.07, 0.034, 0.006), "panel", bevel=0.003)
+    for j in range(2):
+        for i in range(6):
+            at = _on(over, -0.05 + i * 0.02, -0.022 + j * 0.015)
+            cylinder(m, at, at + No * 0.007, 0.0042, "dark", 8)
+            cylinder(m, at + No * 0.007, at + No * 0.0095, 0.0055, "rubber", 8)
+    lathe(m, _on(over, -0.045, 0.017), No, [(0, 0.012), (0.003, 0.012), (0.003, 0.0095)], "frame", 14, ref=Uo)
+    ring = [_on(over, -0.045 + 0.0095 * math.cos(a), 0.017 + 0.0095 * math.sin(a), 0.0025) for a in np.linspace(0, 2 * np.pi, 14, endpoint=False)]
+    polygon(m, ring, "screen", No, tags={"glow": {"kind": "lamp", "c": _on(over, -0.045, 0.017, 0.0025), "r": Ro, "u": Uo, "w": 0.0095,
+                                                   "h": 0.0095, "ink": EMBER, "level": 0.45}, "bolts": False})
+    h = _on(over, 0.03, 0.018, 0.0)
+    for sx in (-1, 1):
+        cylinder(m, h + Ro * (sx * 0.018), h + Ro * (sx * 0.018) + No * 0.016, 0.0028, "chrome", 6)
+    obox(m, h + No * 0.016, (Ro, Uo, No), (0.024, 0.005, 0.004), "red", bevel=0.002, tags={"hazard": True})
+    bm._label(m, over, 0.03, 0.004, "HATCH", 0.0045)
+    # Its vines in here too: down the back wall over each console's outer edge to the floor, and along the overhead.
+    S = Strands()
+    rng = vrng(312)
+    for sx in (-1, 1):
+        vine(S, [np.array([sx * 0.2, 2.02, -0.36]), np.array([sx * 0.195, 1.93, -0.37]), np.array([sx * 0.192, 1.918, -0.41]),
+                 np.array([sx * 0.19, 1.9, -0.45]), np.array([sx * 0.17, 1.83, -0.47])], 0.008, rng, thorns=0.3, wiggle=0.35, sides=5)
+    vine(S, [head_pt(0.6, FRONT + 0.4, -SHELL - 0.004), _on(over, 0.078, 0.03, 0.004), _on(over, 0.08, -0.01, 0.006),
+             _on(over, 0.076, -0.036, 0.004), head_pt(1.12, FRONT - 0.2, -SHELL - 0.006)], 0.006, rng, thorns=0.2, wiggle=0.3, sides=5)
+    S.flush(m)
+
+
+def hatch_dash():
+    """The instruments on the hatch's inside (their own part, for a finer atlas than the hatch's), turning with it."""
+    m = Mesh()
+    hatch_instruments(m)
+    return bm.shift(m, HINGE_S), {}
+
+
+def cab():
+    """The controls that stay in the cab (their own part, for a finer atlas than the torso's)."""
+    m = Mesh()
+    cab_controls(m)
+    return m, {}
+
+
 def hatch():
     """The face, the hatch: built where it sits shut, in the torso's frame, then moved to turn about its hinge. Its
     shell (the head's own curve, from the brow band to the chin), a window between the goggle eyes, the visor plates
@@ -1336,6 +1550,8 @@ def hatch():
     for sg in (-1, 1):
         a, b = sorted((FRONT + sg * (WP + 0.04), FRONT + sg * (HP - 0.03)))
         plate(m, head_grid(1.24, 1.96, a, b, 6, 8, 0.012), 0.022, "gunmetal", RB_C)
+    # (And under the window, over the dash inside, down to the grille: the visor goes on across.)
+    plate(m, head_grid(WT1 + 0.05, 1.96, FRONT - WP - 0.04, FRONT + WP + 0.04, 3, 8, 0.012), 0.022, "gunmetal", RB_C)
     for t0, t1, p0, p1 in ((WT0 - 0.05, WT0, -WP - 0.04, WP + 0.04), (WT1, WT1 + 0.05, -WP - 0.04, WP + 0.04),
                            (WT0, WT1, WP, WP + 0.04), (WT0, WT1, -WP - 0.04, -WP)):
         plate(m, head_grid(t0, t1, FRONT + p0, FRONT + p1, 4, 6, 0.01), 0.028, "frame", RB_C)
@@ -1354,7 +1570,7 @@ def hatch():
         pb, nb = face_surface(x, 1.95)
         light(m, pa + na * 0.034, pb + nb * 0.034, 0.016, (na + nb) / 2, "dark")
     # Inside the chin: a rubber tread, the step it becomes lying open.
-    G = head_grid(WT1 + 0.06, HT1 - 0.03, FRONT - 0.55, FRONT + 0.55, 4, 9, -SHELL - 0.01)
+    G = head_grid(TREAD_T, HT1 - 0.03, FRONT - 0.55, FRONT + 0.55, 4, 9, -SHELL - 0.01)
     plate(m, G, 0.01, "rubber", RB_C + np.array([0, 0, -3.0]))
     # The rams' lugs on its inner face, a web to the shell behind each.
     lugs = {}
@@ -2175,6 +2391,8 @@ PARTS = [
     ("latch_bolt", latch_bolt, 256, 5.6, 142),
     ("ram_body", ram_body, 512, 5.6, 140),
     ("ram_rod", ram_rod, 512, 5.6, 141),
+    ("hatch_dash", hatch_dash, 2048, 5.6, 143),
+    ("cab", cab, 2048, 5.6, 144),
 ]
 
 

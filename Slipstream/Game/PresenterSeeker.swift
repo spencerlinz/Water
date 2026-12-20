@@ -62,8 +62,11 @@ extension Presenter {
                 let eye = face.transformPoint((Mech.seekerEye(side) - Mech.seekerHinge + float3(0, 0, -0.01)) * k)
                 addFlash(to: &f.particles, at: eye, size: 0.9, right: right, up: up, color: float4(6, 0.35, 0.2, 0) * glow)
             }
-            f.lights.append(DynamicLight(position: face.transformPoint((float3(0, 2.1, -1.1) - Mech.seekerHinge) * k), radius: 9,
-                                         color: float3(5, 0.3, 0.2) * glow))
+            // (Nor their light, which would flood the cab red from in front: the pilot's displays light it.)
+            if glassHidden != m.id {
+                f.lights.append(DynamicLight(position: face.transformPoint((float3(0, 2.1, -1.1) - Mech.seekerHinge) * k), radius: 9,
+                                             color: float3(5, 0.3, 0.2) * glow))
+            }
         }
         addSeekerTrail(f, m, put: put)
         addSeekerGrasp(f, m, p, put: put, right: right, up: up)

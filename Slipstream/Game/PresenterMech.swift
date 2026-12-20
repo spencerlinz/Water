@@ -44,7 +44,7 @@ struct MechLook {
         case .phasm: return ["pelvis", "torso", "head", "thigh", "shin", "foot", "upper_arm", "forearm", "forearm_gun", "pistol"]
         case .seeker:
             return ["pelvis", "torso", "thigh", "shin", "foot", "upper_arm_r", "upper_arm_l", "forearm_r", "forearm_l", "claw",
-                    "vines_front", "vines_back", "rock", "rock_b", "hatch", "hatch_glass", "latch_bolt", "ram_body", "ram_rod"]
+                    "vines_front", "vines_back", "rock", "rock_b", "hatch", "hatch_glass", "hatch_dash", "cab", "latch_bolt", "ram_body", "ram_rod"]
         case .raijin:
             return ["pelvis", "torso", "thigh", "shin", "foot", "upper_arm_r", "upper_arm_l", "forearm_r", "forearm_l", "katana", "tabard", "cape"]
         }

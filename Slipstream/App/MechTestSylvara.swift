@@ -85,7 +85,8 @@ extension MechTest {
             func near(_ a: float3?, _ b: float3) -> Bool { a.map { length($0 - b / k) < 1e-3 } ?? false }
             let have = MechLook.needed(.sylvara).allSatisfy { parts[$0] != nil }
             let joints = near(parts["pelvis"]?.points["hipR"], float3(s.hipHalf, 0, 0)) && near(parts["pelvis"]?.points["waist"], float3(0, s.waist, 0))
-                && near(parts["torso"]?.points["shoulderR"], s.shoulder) && near(parts["torso"]?.points["eye"], s.cockpit)
+                && near(parts["torso"]?.points["shoulderR"], s.shoulder) && near(parts["torso"]?.points["seat"], s.cockpit)
+                && near(parts["torso"]?.points["eye"], Mech.sylvaraWeakSpot)
                 && near(parts["torso"]?.points["wingR"], Mech.sylvaraWingRoot) && near(parts["thigh"]?.points["knee"], float3(0, -s.thigh, 0))
                 && near(parts["shin"]?.points["ankle"], float3(0, -s.shin, 0)) && near(parts["foot"]?.points["sole"], float3(0, -s.ankle, 0))
                 && near(parts["arm_rifle"]?.points["muzzle"], Mech.sylvaraMuzzle) && near(parts["arm_rifle"]?.points["laser"], Mech.sylvaraLaser)
@@ -93,6 +94,15 @@ extension MechTest {
                 && near(parts["wing_r"]?.points["jet"], Mech.sylvaraWingJet)
                 && near(parts["wing_l"]?.points["jet"], Mech.sylvaraWingJet * float3(-1, 1, 1))
             check("SYLVARA's parts are all made, and their joints, muzzle and laser are where the game poses them", have && joints, "\(parts.count) parts")
+            // Its cab and its left arm (`MechBoardingSylvara.swift`): the leaves' hinges, the arm's elbow and wrist, the
+            // palm and the fingers' knuckles, where the game turns them.
+            let arm = near(parts["arm_left"]?.points["elbow"], Mech.sylvaraElbow * k) && near(parts["arm_left"]?.points["wrist"], Mech.sylvaraWrist * k)
+                && near(parts["fore_left"]?.points["wrist"], (Mech.sylvaraWrist - Mech.sylvaraElbow) * k)
+                && near(parts["hand_left"]?.points["stand"], Mech.sylvaraStand * k)
+                && (0..<3).allSatisfy { near(parts["hand_left"]?.points["finger\($0)"], Mech.sylvaraFingers[$0] * k) }
+            let cab = near(parts["torso"]?.points["canopyHinge"], Mech.sylvaraCanopyHinge * k) && near(parts["torso"]?.points["deckHinge"], Mech.sylvaraDeckHinge * k)
+                && near(parts["deck"]?.points["tread"], Mech.sylvaraTread * k)
+            check("its cab's hinges and its left arm's joints are where the game turns them", arm && cab, "")
             check("and its thrusters' nozzles are where the game lights them", jets, "")
         } else {
             check("SYLVARA's parts file is there", false, "")
@@ -136,7 +146,28 @@ extension MechTest {
         step(0.1, cmd: use)
         step(0.1)
         check("Use beside it climbs in", me.mechID == m.id && m.pilot == me.id, "")
-        step(m.spec.embarkTime)
+        // Its free left hand lifts them in (`MechBoardingSylvara.swift`): down flat on the ground in front of it, them
+        // onto its palm, up level with its chest's deck as the canopy swings up and the deck drops, and in to the seat.
+        var palmLow: Float = .infinity, onPalm = false, atDeck = false, opened = false
+        while m.embarkT < 1 {
+            let u = m.embarkT
+            let st = game.sylvaraBoardingState(m, game.pose(of: m, boarding: false), from: nil)
+            let palm = st.arm.hand.transformPoint(Mech.sylvaraStand * k)
+            if u > 0.19 && u < 0.21 { palmLow = palm.y - game.world.groundHeight(at: palm + float3(0, 4, 0), radius: 0.3) }
+            if u > 0.29 && u < 0.31, let feet = st.boarding.feet { onPalm = length(feet - palm) < 0.3 }
+            if u > 0.59 && u < 0.6 {
+                let leaves = Game.sylvaraLeaves(m)
+                let tread = Game.sylvaraDeckFrame(st.pose, angle: leaves.deck).transformPoint(Mech.sylvaraTread * k)
+                atDeck = abs(palm.y - tread.y) < 0.1 && length(palm - tread) < 1.5 && st.boarding.feet.map { length($0 - palm) < 0.3 } == true
+                opened = leaves.canopy > Mech.sylvaraCanopyOpen * 0.95 && leaves.deck > Mech.sylvaraDeckOpen * 0.95
+            }
+            step(dt)
+        }
+        check("its left hand comes down flat on the ground for them, and they step onto its palm", palmLow < 1 && onPalm,
+              String(format: "palm %.2f m off the ground", palmLow))
+        check("it lifts them level with its deck, the canopy up and the deck down flat", atDeck && opened, "")
+        check("and they sit in its chest, the cab shut, looking out from its seat", length(me.eye - game.cockpit(of: m, game.pose(of: m))) < 0.3
+              && Game.sylvaraLeaves(m).canopy == 0 && Game.sylvaraLeaves(m).deck == 0, "")
         check("it has half the armor the first mech is dropped with (3,000), and its rifle and wings", m.health == Mech.baseHealth / 2
               && m.maxHealth == 3000 && m.features == [.cannon, .boost, .armor], "health \(Int(m.health)) of \(Int(m.maxHealth))")
 

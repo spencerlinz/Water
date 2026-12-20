@@ -1331,7 +1331,7 @@ extension Game {
         if m.boardsByHand && m.embarkT < 1 {
             // Climbing in: its hull stays turned where the crane came down until they sit, then comes round to where
             // they look.
-            if m.embarkT >= Mech.boardTurn {
+            if m.embarkT >= m.boardTurnAt {
                 let left = Swift.max(1 - m.embarkT, 1e-3) * m.spec.embarkTime
                 m.yaw += wrapAngle(cmd.yaw - m.yaw) * Swift.min(1, dt / left)
             }
@@ -2118,8 +2118,8 @@ extension Game {
     func hitZone(_ m: Mech, at p: float3, from: float3?) -> Mech.Zone {
         let pose = pose(of: m)
         let hips = m.shownPos.y + m.spec.hipHeight
-        // (The first mech's is its visor, in front of its seat.)
-        let weak = m.kind == .standard ? pose.torso.transformPoint(Mech.visorWeakSpot) : m.cockpit(pose)
+        // (The first mech's is its visor, in front of its seat; SYLVARA's its head, over its seat in its chest.)
+        let weak = m.weakSpot(pose)
         if length(p - weak) < Mech.Zone.cockpitReach * Mech.size { return .weak }
         if p.y < hips - 0.15 * m.spec.hipHeight { return .tough }
         // The back: struck from behind it, on the half of it facing away.

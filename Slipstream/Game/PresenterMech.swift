@@ -37,7 +37,8 @@ struct MechLook {
         switch kind {
         case .standard: return ["pelvis", "torso", "thigh", "shin", "foot", "arm_gun", "arm_rockets"]
         case .anvil: return ["pelvis", "hull", "thigh", "shin", "foot", "upper_arm", "fist", "pod"]
-        case .sylvara: return ["pelvis", "torso", "thigh", "shin", "foot", "arm_rifle", "arm_left", "wing_r", "wing_l"]
+        case .sylvara: return ["pelvis", "torso", "thigh", "shin", "foot", "arm_rifle", "arm_left", "wing_r", "wing_l", "fore_left", "hand_left",
+                               "finger_left", "canopy", "canopy_glass", "deck", "ram_body", "ram_rod", "ram_body_s", "ram_rod_s"]
         case .cleric:
             return ["pelvis", "torso", "thigh", "shin", "foot", "upper_arm_r", "upper_arm_l", "forearm_r", "forearm_l", "spear", "tabard",
                     "cape"] + (0..<Mech.shards).map { String(format: "shard%02d", $0) }
@@ -448,6 +449,7 @@ extension Presenter {
             }
             addPiece(look, m, "arm_rifle", p.armR, put)
             addPiece(look, m, "arm_left", p.armL, side: 1, put)
+            addSylvaraCab(look, m, p, put)
             addPiece(look, m, "wing_r", p.wing[0], put)
             addPiece(look, m, "wing_l", p.wing[1], side: 1, put)
             addMarksSylvara(f, m, p, look, put: put, right: right, up: up)

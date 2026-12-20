@@ -826,16 +826,23 @@ enum CollapseTest {
             fire.fire = true
             tick(fire)
             var t: Float = dt
+            // The line it fires down, as it fires (held on the same mark through the charge, it can still come a
+            // fraction of a degree off the line first traced, and on a building's far side meet another wall).
+            var fired = sh.pierced
             while t < Mech.chargeTime + 0.4 {
+                let traced = game.sylvaraTrace(m, game.pose(of: m)).pierced, before = world.damage.current.holes.count
                 tick(aimAt(sh.target))
+                if world.damage.current.holes.count > before { fired = traced }
                 t += dt
             }
             let holes = Array(world.damage.current.holes.dropFirst(holesBefore))
-            let each = sh.pierced.allSatisfy { h in holes.contains { length($0.center - h.position) < 1.2 } }
+            let each = fired.count == Mech.sniperWalls && fired.allSatisfy { h in holes.contains { length($0.center - h.position) < 1.2 } }
             check("SYLVARA's shot burns through three walls, a hole in each, and the fourth stops it",
                   each && holes.count >= Mech.sniperWalls && !game.collapse.hurt.isEmpty,
-                  String(format: "%d holes, walls %@ m away; %d parts of buildings hurt", holes.count,
-                         sh.pierced.map { String(format: "%.0f", $0.t) }.joined(separator: ", "), game.collapse.hurt.count))
+                  String(format: "%d holes, walls %@ m away (holes %@ m from where it burnt through); %d parts of buildings hurt", holes.count,
+                         fired.map { String(format: "%.0f", $0.t) }.joined(separator: ", "),
+                         fired.map { h in String(format: "%.1f", holes.map { length($0.center - h.position) }.min() ?? -1) }.joined(separator: ", "),
+                         game.collapse.hurt.count))
         } else {
             check("a building to shoot SYLVARA's laser through", false, "\(tried) tried")
         }

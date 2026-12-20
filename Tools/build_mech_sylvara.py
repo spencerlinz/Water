@@ -80,7 +80,7 @@ bm.GLYPHS.update({
     "L": "10000 10000 10000 10000 10000 10000 11111",
 })
 
-taper, box, lathe, cylinder, polygon = bm.taper, bm.box, bm.lathe, bm.cylinder, bm.polygon
+taper, box, lathe, cylinder, polygon, obox = bm.taper, bm.box, bm.lathe, bm.cylinder, bm.polygon, bm.obox
 Mesh = bm.Mesh
 
 # MARK: the body's numbers (the game's `Mech.Spec.sylvara` and `MechSylvara.swift` hold the same, times three)
@@ -438,32 +438,303 @@ HEAD = [(0.92, 0.065, 0.085, 0.06, -0.01), (0.97, 0.1, 0.13, 0.1, 0.0), (1.04, 0
 HEAD_E1, HEAD_E2 = (1.7, 2.2), (2.4, 2.2)
 
 
+# MARK: the cab (`Docs/COCKPIT-ENTRY.md`, `Slipstream/Game/MechBoardingSylvara.swift`)
+#
+# The pilot rides in the chest, leaning forward as on a racing motorbike, their eyes right behind the glass. The front of
+# the chest opens like a beak: the upper leaf (`canopy`, glass in a frame) turns up about a hinge across the throat, and
+# the lower (`deck`) drops forward about a hinge across the bottom of the ribs, to lie flat, a step to stand on. A pair of
+# short rams drives each leaf. The leaves meet across the chest at `CAB_SEAM`, and latch to each other there.
+
+CAB_N = 32
+CAB_J0, CAB_J1 = 4, 12
+CAB_ROWS = [0.12, 0.24, 0.38, 0.46, 0.54, 0.6, 0.66, 0.72, 0.77, 0.81, 0.85, 0.9]
+CAB_Y0, CAB_SEAM, CAB_Y1 = 0.38, 0.6, 0.9
+CANOPY_HINGE = np.array([0.0, 0.908, -0.118])
+DECK_HINGE = np.array([0.0, 0.372, -0.234])
+SEAT_EYE = np.array([0.0, 0.76, -0.1])
+CAB_FLOOR = 0.33
+# The rams: each one's base on the hull and its rod's lug on the leaf (the right's; the left's their mirror). The canopy's
+# bases are pinned to the wing mounts' frames above the pilot's shoulders; the deck's in the jambs of the opening.
+CANOPY_RAM = (np.array([0.1, 0.8, 0.105]), np.array([0.1, 0.848, -0.122]))
+DECK_RAM = (np.array([0.18, 0.6, -0.12]), np.array([0.18, 0.432, -0.192]))
+# The latch tongues on the canopy's lower bar, and their keepers on the deck's top edge.
+CAB_LATCH_X = 0.12
+
+
+def chest_spec(y):
+    """The chest's section at `y` (half width, front, back), straight between its rings, as the loft is."""
+    ys = [r[0] for r in CHEST]
+    k = int(np.clip(np.searchsorted(ys, y) - 1, 0, len(ys) - 2))
+    f = (y - ys[k]) / (ys[k + 1] - ys[k])
+    return [a + (b - a) * f for a, b in zip(CHEST[k][1:4], CHEST[k + 1][1:4])]
+
+
+def chest_pt(th, y, lift=0.0):
+    """The point of the chest's shell at angle `th` round it (pi/2 the keel in front) and height `y`, `lift` out."""
+    w, fr, bk = chest_spec(y)
+    (fx, fy), (bx, by) = pair(CHEST_E1), pair(CHEST_E2)
+    co, si = math.cos(th), math.sin(th)
+    ex, ey = (fx, fy) if si >= 0 else (bx, by)
+    x = math.copysign(abs(co) ** (2 / ex), co) * w
+    z = -math.copysign(abs(si) ** (2 / ey), si) * (fr if si >= 0 else bk)
+    p = np.array([x, y, z])
+    if lift:
+        e = 1e-3
+        a = chest_pt(th + e, y) - chest_pt(th - e, y)
+        b = chest_pt(th, y + e) - chest_pt(th, y - e)
+        n = unit(np.cross(a, b))
+        if np.dot(n, p - np.array([0, y, 0])) < 0:
+            n = -n
+        p = p + n * lift
+    return p
+
+
+def chest_rings():
+    return [sring((0, y, 0), (1, 0, 0), (0, 0, -1), sp[0], (sp[1], sp[2]), CHEST_E1, CHEST_E2, CAB_N)
+            for y, sp in ((y, chest_spec(y)) for y in CAB_ROWS)]
+
+
+TH0, TH1 = 2 * math.pi * CAB_J0 / CAB_N, 2 * math.pi * CAB_J1 / CAB_N
+
+
+def leaf_grid(th0, th1, y0, y1, nt=12, ny=8, lift=0.0):
+    return np.array([[chest_pt(t, y, lift) for t in np.linspace(th1, th0, nt)] for y in np.linspace(y0, y1, ny)])
+
+
+def cab_hardware(m):
+    """What is fixed to the hull for the cab: the hinges' knuckles, the rams' mountings, the floor, the saddle and the
+    pads, the grips, the side consoles."""
+    # The canopy's hinge across the throat: three fixed knuckles (between the canopy's two), on blocks off the chest's top.
+    h = CANOPY_HINGE
+    for x0, x1 in ((-0.1, -0.072), (-0.022, 0.022), (0.072, 0.1)):
+        cylinder(m, h + (x0, 0, 0), h + (x1, 0, 0), 0.016, "frame", 12)
+        box(m, x0, x1, h[1] - 0.006, CAB_Y1 + 0.004, h[2] + 0.0, h[2] + 0.05, "frame", bevel=0.005, tags=tg())
+    cylinder(m, h + (-0.104, 0, 0), h + (0.104, 0, 0), 0.006, "chrome", 8)
+    # The deck's hinge across the bottom of the ribs: fixed knuckles in the middle and at each end, on blocks.
+    d = DECK_HINGE
+    for x0, x1 in ((-0.165, -0.13), (-0.025, 0.025), (0.13, 0.165)):
+        cylinder(m, d + (x0, 0, 0), d + (x1, 0, 0), 0.017, "frame", 12)
+        box(m, x0, x1, d[1] - 0.05, d[1] + 0.004, d[2] + 0.006, d[2] + 0.06, "frame", bevel=0.006, tags=tg())
+    cylinder(m, d + (-0.17, 0, 0), d + (0.17, 0, 0), 0.006, "chrome", 8)
+    # The latches' keepers' strike plates on the jambs, and the seal round the opening.
+    for s in (-1, 1):
+        for th, y in ((TH0 if s > 0 else TH1, CAB_SEAM),):
+            c = chest_pt(th, y, -0.012)
+            box(m, c[0] - 0.012, c[0] + 0.012, y - 0.03, y + 0.03, c[2] - 0.006, c[2] + 0.03, "frame", bevel=0.004, tags=tg())
+    # The rams' mountings: a clevis on each wing mount for the canopy's, one in each jamb for the deck's.
+    for s in (-1, 1):
+        for base, out in ((CANOPY_RAM[0], (0, 0, 1)), (DECK_RAM[0], (s, 0, 0))):
+            b = base * (s, 1, 1)
+            for dx in (-0.024, 0.024):
+                box(m, b[0] + dx - 0.006, b[0] + dx + 0.006, b[1] - 0.025, b[1] + 0.025, b[2] - 0.025, b[2] + 0.025, "frame", bevel=0.003,
+                    tags=tg())
+            cylinder(m, b + (-0.032, 0, 0), b + (0.032, 0, 0), 0.008, "chrome", 8)
+            beam(m, b, b + np.array(out, dtype=np.float64) * 0.06, 0.06, 0.05, "frame", up=(0, 1, 0), bevel=0.006)
+    # The floor, a plate across the chest at the cab's foot.
+    w, fr, bk = chest_spec(CAB_FLOOR)
+    ring = sring((0, CAB_FLOOR, 0), (1, 0, 0), (0, 0, -1), w - 0.025, (fr - 0.025, bk - 0.025), CHEST_E1, CHEST_E2, 24)
+    polygon(m, ring, "frame", (0, 1, 0), "face", tg())
+    for z in np.linspace(-0.12, 0.1, 5):
+        box(m, -0.12, 0.12, CAB_FLOOR, CAB_FLOOR + 0.004, z - 0.006, z + 0.006, "rubber", bevel=0.001, tags=tg())
+    # The saddle, a pad the pilot's chest rests on as they lean forward over it, and the pads for their knees.
+    box(m, -0.035, 0.035, CAB_FLOOR, 0.45, 0.05, 0.17, "frame", bevel=0.01, tags=tg())
+    obox(m, (0, 0.47, 0.11), ((1, 0, 0), (0, 1, 0.1), (0, -0.1, 1)), (0.06, 0.022, 0.07), "rubber", bevel=0.012)
+    lean = unit((0, 0.55, -0.83))
+    obox(m, (0, 0.6, -0.02), ((1, 0, 0), unit(np.cross(lean, (1, 0, 0))), lean), (0.05, 0.018, 0.06), "rubber", bevel=0.012)
+    beam(m, (0, 0.45, 0.04), (0, 0.585, -0.005), 0.03, 0.03, "frame", up=(0, 0, -1), bevel=0.006)
+    for s in (-1, 1):
+        obox(m, (s * 0.07, 0.4, -0.06), ((1, 0, 0), (0, 0.5, -0.86), (0, 0.86, 0.5)), (0.03, 0.05, 0.015), "rubber", bevel=0.008)
+        # Footrests behind.
+        box(m, s * 0.05, s * 0.11, CAB_FLOOR + 0.02, CAB_FLOOR + 0.035, 0.12, 0.2, "frame", bevel=0.004, tags=tg())
+    # A console each side, its top raked toward the pilot, and the grip on a stalk out of its front.
+    for s in (-1, 1):
+        x0, x1 = s * 0.14, s * 0.21
+        taper(m, "y", CAB_FLOOR, 0.52, (*ba.span(x0, x1), -0.12, 0.1), (*ba.span(x0, x1), -0.1, 0.06), "frame", bevel=0.01, tags=tg())
+        g = np.array([s * 0.085, 0.6, -0.15])
+        beam(m, np.array([s * 0.16, 0.52, -0.08]), g + np.array([s * 0.02, -0.01, 0.01]), 0.016, 0.016, "frame", up=(0, 1, 0), bevel=0.004)
+        cylinder(m, g + (s * 0.03, 0, 0), g - (s * 0.03, 0, 0), 0.012, "rubber", 10)
+        lathe(m, g - np.array([s * 0.032, 0, 0]), (-s, 0, 0), [(0, 0.016), (0.006, 0.016), (0.006, 0.0)], "frame", 10)
+        # (Screens on its top, dark until the cockpit's own detail pass.)
+        top = np.array([s * 0.175, 0.53, -0.02])
+        obox(m, top, ((1, 0, 0), unit((0, 0.96, 0.27)), unit((0, -0.27, 0.96))), (0.028, 0.004, 0.07), "lens", bevel=0.002)
+
+
+def canopy():
+    """The canopy: the upper leaf, in its frame, built where it sits shut and moved to turn about its hinge. The glass
+    is `canopy_glass`."""
+    m = Mesh()
+    inset = 0.11
+    tg0, tg1 = TH0 + inset, TH1 - inset
+    gy0, gy1 = CAB_SEAM + 0.03, CAB_Y1 - 0.045
+    inside = (0, 0.75, 0.05)
+    # The frame round the glass: down each side, along the bottom (the bar that closes on the deck), across the top.
+    plate(m, leaf_grid(tg0 - 0.002, TH0, CAB_SEAM, CAB_Y1, 3, 10, 0.004), 0.02, "paint", inside, tags={"cuts": []})
+    plate(m, leaf_grid(TH1, tg1 + 0.002, CAB_SEAM, CAB_Y1, 3, 10, 0.004), 0.02, "paint", inside)
+    plate(m, leaf_grid(tg0, tg1, CAB_SEAM, gy0, 10, 2, 0.004), 0.024, "paint2", inside)
+    plate(m, leaf_grid(tg0, tg1, gy1, CAB_Y1, 10, 3, 0.004), 0.02, "paint", inside)
+    # A raised rim round the glass, dark.
+    for a, b in ((leaf_grid(tg0, tg1, gy0, gy0, 10, 1, 0.012)[0], None), (leaf_grid(tg0, tg1, gy1, gy1, 10, 1, 0.012)[0], None)):
+        for p, q in zip(a[:-1], a[1:]):
+            beam(m, p, q, 0.012, 0.01, "frame", up=unit(p - np.array([0, p[1], 0.05])), bevel=0.002)
+    for th in (tg0, tg1):
+        col = [chest_pt(th, y, 0.012) for y in np.linspace(gy0, gy1, 6)]
+        for p, q in zip(col[:-1], col[1:]):
+            beam(m, p, q, 0.012, 0.01, "frame", up=unit(p - np.array([0, p[1], 0.05])), bevel=0.002)
+    # A light down each side of the frame.
+    for th in (TH0 + 0.05, TH1 - 0.05):
+        a, b = chest_pt(th, 0.66, 0.026), chest_pt(th, 0.8, 0.026)
+        light(m, a, b, 0.01, unit(a - np.array([0, a[1], 0.05])))
+    # The latch tongues behind the lower bar, hooking down into their keepers on the deck.
+    for s in (-1, 1):
+        c = chest_pt(math.pi / 2 - s * 0.32, CAB_SEAM + 0.012, -0.03)
+        box(m, c[0] - 0.02, c[0] + 0.02, CAB_SEAM - 0.012, CAB_SEAM + 0.03, c[2] - 0.008, c[2] + 0.012, "chrome", bevel=0.004, tags=tg())
+    # Its two knuckles on the hinge, each on an arm down into the frame.
+    h = CANOPY_HINGE
+    for s in (-1, 1):
+        x0, x1 = s * 0.026, s * 0.068
+        cylinder(m, h + (min(x0, x1), 0, 0), h + (max(x0, x1), 0, 0), 0.016, "frame", 12)
+        top = chest_pt(math.pi / 2 - s * 0.35, CAB_Y1 - 0.02, 0.0)
+        beam(m, h + np.array([s * 0.047, 0, 0]), np.array([s * 0.047, top[1] - 0.02, top[2] + 0.005]), 0.036, 0.02, "frame", up=(0, 0, -1),
+             bevel=0.005)
+    # The rams' lugs on its inside, braced to the frame.
+    for s in (-1, 1):
+        lug = CANOPY_RAM[1] * (s, 1, 1)
+        cylinder(m, lug + (-0.02, 0, 0), lug + (0.02, 0, 0), 0.012, "frame", 10)
+        rim = chest_pt(TH0 if s > 0 else TH1, lug[1], -0.01)
+        beam(m, lug, rim, 0.02, 0.016, "frame", up=(0, 1, 0), bevel=0.004)
+    lugs = {"lugR": bm.r3(CANOPY_RAM[1] - h), "lugL": bm.r3(CANOPY_RAM[1] * (-1, 1, 1) - h)}
+    return bm.shift(m, h), lugs
+
+
+def canopy_glass():
+    """The canopy's glass, by itself: its pilot looks through it, so for them it is not drawn."""
+    m = Mesh()
+    inset = 0.11
+    plate(m, leaf_grid(TH0 + inset - 0.01, TH1 - inset + 0.01, CAB_SEAM + 0.025, CAB_Y1 - 0.04, 12, 8, -0.002), 0.012, "glass", (0, 0.75, 0.05))
+    return bm.shift(m, CANOPY_HINGE), {}
+
+
+def deck():
+    """The deck: the lower leaf, built where it sits shut and moved to turn about its hinge. Shut, its outside is the
+    chest's keel; let down, it lies flat on its two rams, and its inside, a flat tread, is the step the pilot stands on."""
+    m = Mesh()
+    inside = (0, 0.5, 0.05)
+    plate(m, leaf_grid(TH0, TH1, CAB_Y0, CAB_SEAM, 12, 6), 0.02, "paint", inside,
+          tags={"cuts": [((0, 0.5, 0), (0, 1, 0.3))]})
+    # A grey panel down its keel, a light either side of it making a V.
+    for s in (-1, 1):
+        a, b = chest_pt(math.pi / 2 - s * 0.12, 0.44, 0.024), chest_pt(math.pi / 2 - s * 0.42, 0.56, 0.024)
+        light(m, a, b, 0.011, unit(a - np.array([0, a[1], 0.05])))
+    plate(m, leaf_grid(math.pi / 2 - 0.08, math.pi / 2 + 0.08, 0.41, 0.58, 4, 5, 0.012), 0.012, "paint2", inside)
+    # The tread across its inside: chequered steel, a striped lip along its top edge (the front edge, let down).
+    zt = -0.132
+    xs = [chest_pt(TH0, y)[0] - 0.02 for y in (CAB_Y0 + 0.01, CAB_SEAM - 0.01)]
+    taper(m, "y", CAB_Y0 + 0.008, CAB_SEAM - 0.008, (-xs[0], xs[0], zt - 0.012, zt), (-xs[1], xs[1], zt - 0.012, zt), "frame", bevel=0.004,
+          tags=tg())
+    for y in np.linspace(CAB_Y0 + 0.04, CAB_SEAM - 0.05, 6):
+        box(m, -0.12, 0.12, y - 0.007, y + 0.007, zt, zt + 0.004, "rubber", bevel=0.001, tags=tg())
+    box(m, -xs[1], xs[1], CAB_SEAM - 0.03, CAB_SEAM - 0.008, zt - 0.008, zt + 0.006, "paint2", bevel=0.003, tags=tg(hazard=True))
+    # Its sides, closing the space between the shell and the tread.
+    for s in (-1, 1):
+        th = TH0 if s > 0 else TH1
+        pts = [chest_pt(th, y, -0.02) for y in np.linspace(CAB_Y0 + 0.008, CAB_SEAM - 0.008, 4)]
+        quad = [pts[0], pts[-1], np.array([s * xs[1], CAB_SEAM - 0.008, zt]), np.array([s * xs[0], CAB_Y0 + 0.008, zt])]
+        polygon(m, quad, "frame", (s, 0, 0), "face", tg())
+    # The latches' keepers along its top edge, the seal the canopy closes onto.
+    for s in (-1, 1):
+        c = chest_pt(math.pi / 2 - s * 0.32, CAB_SEAM - 0.01, -0.03)
+        box(m, c[0] - 0.026, c[0] + 0.026, CAB_SEAM - 0.04, CAB_SEAM - 0.004, c[2] - 0.01, c[2] + 0.02, "frame", bevel=0.004, tags=tg())
+        cylinder(m, c + (-0.022, -0.016, 0.004), c + (0.022, -0.016, 0.004), 0.006, "chrome", 8)
+    # Its two knuckles on the hinge, between the hull's three, on arms up into the shell.
+    d = DECK_HINGE
+    for s in (-1, 1):
+        x0, x1 = s * 0.03, s * 0.125
+        cylinder(m, d + (min(x0, x1), 0, 0), d + (max(x0, x1), 0, 0), 0.017, "frame", 12)
+        bot = chest_pt(math.pi / 2 - s * 0.3, CAB_Y0 + 0.02, -0.005)
+        beam(m, d + np.array([s * 0.077, 0, 0]), np.array([s * 0.077, bot[1] + 0.02, bot[2] + 0.01]), 0.08, 0.022, "frame", up=(0, 0, -1),
+             bevel=0.005)
+    # The rams' lugs on its sides, by the hinge.
+    for s in (-1, 1):
+        lug = DECK_RAM[1] * (s, 1, 1)
+        cylinder(m, lug + (-0.018, 0, 0), lug + (0.018, 0, 0), 0.013, "frame", 10)
+        beam(m, lug, np.array([s * (xs[0] - 0.01), lug[1], zt - 0.006]), 0.024, 0.02, "frame", up=(0, 1, 0), bevel=0.004)
+    lugs = {"lugR": bm.r3(DECK_RAM[1] - d), "lugL": bm.r3(DECK_RAM[1] * (-1, 1, 1) - d),
+            "tread": bm.r3(np.array([0, (CAB_Y0 + CAB_SEAM) / 2, zt]) - d)}
+    return bm.shift(m, d), lugs
+
+
+def ram(sleeve, rod, r):
+    """A ram's sleeve (from the eye it turns on at its base, the origin, out along -Z) and its rod (from its eye on the
+    lug, out along -Z into the sleeve)."""
+    b = Mesh()
+    cylinder(b, (-0.02, 0, 0), (0.02, 0, 0), r * 0.9, "frame", 10)
+    lathe(b, (0, 0, -0.012), (0, 0, -1), [(0, r * 0.7), (0.014, r), (sleeve - 0.02, r), (sleeve - 0.02, r * 1.18), (sleeve, r * 1.18),
+                                         (sleeve, r * 0.62)], "frame", 12)
+    cylinder(b, (0, r, -0.03), (0, r, -sleeve + 0.03), 0.004, "rubber", 6)
+    d = Mesh()
+    cylinder(d, (-0.016, 0, 0), (0.016, 0, 0), r * 0.75, "frame", 10)
+    lathe(d, (0, 0, -0.01), (0, 0, -1), [(0, r * 0.5), (rod, r * 0.5)], "chrome", 10)
+    return (b, {"end": [0, 0, -sleeve]}), (d, {"end": [0, 0, -rod]})
+
+
+# MARK: the left arm and its hand (`Slipstream/Game/MechBoardingSylvara.swift`)
+#
+# The left arm bends at the elbow and the wrist, so that it can steady the rifle and also reach down for its pilot. The
+# hand's palm is broad enough to stand on; its three fingers turn about the palm's outer edge, curled up the rifle's side
+# as it steadies it, flat to take its pilot on, half up as a rail to hold them.
+
+ARM_L_UPPER, ARM_L_FORE = 0.64, 0.72
+HAND_X = RIFLE_X + 2 * SHOULDER[0]
+PALM = (HAND_X - 0.17, HAND_X + 0.11, RIFLE_Y - 0.175, RIFLE_Y - 0.125, SUPPORT_Z - 0.235, SUPPORT_Z + 0.015)
+PALM_MID = (PALM[4] + PALM[5]) / 2
+WRIST = np.array([PALM[0] - 0.02, RIFLE_Y - 0.15, PALM_MID])
+FINGER_Z = [PALM_MID + 0.08, PALM_MID, PALM_MID - 0.08]
+FINGER_LEN = 0.19
+STAND = np.array([(PALM[0] + PALM[1]) / 2, PALM[3], (PALM[4] + PALM[5]) / 2])
+
+
+def left_elbow():
+    return ik(np.array([0.0, -0.05, 0.0]), WRIST, ARM_L_UPPER, ARM_L_FORE, (-1, -0.7, 0.25))
+
+
 def torso():
     m = Mesh()
     # The waist: grey, in bands.
     loft(m, shell_y(ABDOMEN, e1=(2.2, 2.2), e2=(2.4, 2.4), n=20), "paint2",
          tags={"cuts": [((0, 0.02, 0), (0, 1, 0)), ((0, 0.1, 0), (0, 1, 0))]})
-    # The chest: swept to a keel in front, narrow at the bottom, a panel line across it.
+    # The chest: swept to a keel in front, narrow at the bottom, a panel line across it. Its front is open from the
+    # bottom of the ribs to the throat for the cab's two leaves (`canopy`, `deck`): what stays is the shell round them,
+    # its edge thick where they close on it.
     at, normal = surface(CHEST, CHEST_E1, CHEST_E2)
-    loft(m, shell_y(CHEST, e1=CHEST_E1, e2=CHEST_E2, n=28), "paint2", tags={"cuts": [((0, 0.47, 0), (0, 1, 0.5))]})
-    # A plate over each side of the chest, the two making a V, a light along the bottom of each; a pointed one below
-    # them with the core in it, down over the waist.
+    R = chest_rings()
+    lo = [i for i, y in enumerate(CAB_ROWS) if y <= CAB_Y0 + 1e-6]
+    loft(m, [R[i] for i in lo], "paint2", caps=(True, False), rims=(True, False))
+    band = [i for i, y in enumerate(CAB_ROWS) if y >= CAB_Y0 - 1e-6]
+    cols = list(range(CAB_J1, CAB_N)) + list(range(0, CAB_J0 + 1))
+    G = np.array([[R[i][j] for j in cols] for i in band])
+    plate(m, G, 0.018, "paint2", (0, 0.6, 0.02), tags={"cuts": [((0, 0.47, 0), (0, 1, 0.5))]})
+    top = R[-1]
+    polygon(m, top, "paint2", (0, 1, 0), "cap", tg())
+    polygon(m, top * (0.97, 1, 0.97) + np.array([0, -0.006, 0.0]), "frame", (0, -1, 0), "cap", tg())
+    # A plate either side of the opening, sweeping down to a point under it, a light along each: the two making the V
+    # the chest's plates always made, now framing the cab.
     for s in (-1, 1):
-        M, sx = on(at, normal, s * 0.19, 0.63, 0.02, (s, 0, 0))
-        fin(m, mirror([(-0.17, 0.2), (0.17, 0.2), (0.22, 0.02), (0.06, -0.18), (-0.17, -0.08)], sx), M, 0.04, "paint",
-            bevel=0.014, tags={"cuts": [((0, 0.07, 0), (0, 1, 0))]})
+        M, sx = on(at, normal, s * 0.3, 0.62, 0.012, (s, 0, 0), yhint=(-s * 0.25, 1, 0))
+        fin(m, mirror([(-0.055, 0.2), (0.07, 0.22), (0.08, 0.0), (0.0, -0.2), (-0.06, -0.12)], sx), M, 0.034, "paint",
+            bevel=0.012, tags={"cuts": [((0, 0.07, 0), (0, 1, 0))]})
         # The plate over the side of the ribs, under the arm.
         M2, sx2 = on(at, normal, s * 0.3, 0.4, 0.012, (s, 0, 0))
         fin(m, mirror([(-0.06, 0.1), (0.07, 0.12), (0.06, -0.1), (-0.04, -0.08)], sx2), M2, 0.03, "paint", bevel=0.01)
-        n = normal(s * 0.2, 0.5)
-        a, b = at(s * 0.07, 0.49) + n * 0.035, at(s * 0.25, 0.56) + n * 0.035
-        light(m, a, b, 0.013, n)
-    M, _ = on(at, normal, 0.0, 0.36, 0.02, (1, 0, 0))
-    fin(m, [(-0.12, 0.12), (0.12, 0.12), (0.1, -0.06), (0, -0.25), (-0.1, -0.06)], M, 0.036, "paint2", bevel=0.01)
-    core = M[:3, 3] + M[:3, 2] * 0.02 + M[:3, 1] * 0.04
-    lathe(m, core, M[:3, 2], [(0, 0.04), (0.006, 0.04), (0.016, 0.0)], "glow", 4, caps=False, tags={"glow_core": True})
-    # The collar: the neck, dark, and a guard rising each side of it.
-    lathe(m, (0, 0.84, 0.01), (0, 1, 0), [(0, 0.11), (0.05, 0.09), (0.1, 0.075), (0.15, 0.07)], "frame", 18)
+        n = normal(s * 0.3, 0.62)
+        light(m, at(s * 0.27, 0.48) + n * 0.03, at(s * 0.31, 0.74) + n * 0.03, 0.012, n)
+    # The core, in a pointed plate under the cab, down over the waist.
+    M, _ = on(at, normal, 0.0, 0.27, 0.02, (1, 0, 0))
+    fin(m, [(-0.1, 0.09), (0.1, 0.09), (0.085, -0.04), (0, -0.19), (-0.085, -0.04)], M, 0.036, "paint2", bevel=0.01)
+    core = M[:3, 3] + M[:3, 2] * 0.02 + M[:3, 1] * 0.02
+    lathe(m, core, M[:3, 2], [(0, 0.035), (0.006, 0.035), (0.016, 0.0)], "glow", 4, caps=False, tags={"glow_core": True})
+    cab_hardware(m)
+    # The collar: the neck, dark (from the top of the cab), and a guard rising each side of it.
+    lathe(m, (0, CAB_ROWS[-1] - 0.004, 0.01), (0, 1, 0), [(0, 0.1), (0.03, 0.09), (0.09, 0.075), (0.11, 0.07)], "frame", 18)
     for s in (-1, 1):
         M = frame((s * 0.15, 0.9, 0.0), (0, 0, -1), (s * 0.3, 1, 0))
         fin(m, [(-0.11, -0.06), (0.1, -0.06), (0.08, 0.05), (-0.07, 0.1)], M, 0.03, "paint2", bevel=0.008)
@@ -513,7 +784,7 @@ def torso():
         box(m, *ba.span(s * 0.1, s * 0.3), 0.77, 0.91, 0.12, 0.2, "frame", bevel=0.015, tags=tg())
     points = {"shoulderL": [-SHOULDER[0], SHOULDER[1], SHOULDER[2]], "shoulderR": list(SHOULDER), "eye": list(EYE),
               "back": [0, NOZZLE[1], NOZZLE[2]], "nozzleR": list(NOZZLE), "wingL": [-WING_ROOT[0], WING_ROOT[1], WING_ROOT[2]],
-              "wingR": list(WING_ROOT)}
+              "wingR": list(WING_ROOT), "seat": list(SEAT_EYE), "canopyHinge": list(CANOPY_HINGE), "deckHinge": list(DECK_HINGE)}
     return m, points
 
 
@@ -723,18 +994,76 @@ def rifle(m, ax, ay):
 
 
 def arm_left():
+    """The left upper arm: pauldron, the arm to the elbow and its knuckle. (The forearm, `fore_left`, turns at the elbow;
+    the hand, `hand_left`, at the wrist.)"""
     m = Mesh()
     s = -1
     pauldron(m, s)
-    hx = RIFLE_X + 2 * SHOULDER[0]
-    hand = np.array([hx, RIFLE_Y - 0.14, SUPPORT_Z])
-    arm(m, s, hand + np.array([-0.06, -0.03, 0.06]), 0.55, 0.62, (-1, -0.6, 0.2))
-    # The hand, cupped under the receiver.
-    box(m, hx - 0.07, hx + 0.07, RIFLE_Y - 0.17, RIFLE_Y - 0.1, SUPPORT_Z - 0.08, SUPPORT_Z + 0.07, "frame", bevel=0.018, tags=tg())
-    for k in range(3):
-        z = SUPPORT_Z - 0.05 + k * 0.045
-        box(m, hx + 0.05, hx + 0.08, RIFLE_Y - 0.12, RIFLE_Y - 0.03, z - 0.017, z + 0.017, "frame", bevel=0.006, tags=tg())
-    return m, {"hand": bm.r3(hand)}
+    sh = np.array([0.0, -0.05, 0.0])
+    elbow = left_elbow()
+    d1 = unit(elbow - sh)
+    beam(m, sh, elbow, 0.11, 0.11, "frame", up=(0, 0, -1))
+    side = unit(np.cross(d1, (0, 0, -1)))
+    up = np.cross(side, d1)
+    la = np.linalg.norm(elbow - sh)
+    rings = [sring(sh + d1 * f * la, side, up, r, r, 2.2, 2.2, 10) for f, r in ((0.14, 0.08), (0.32, 0.098), (0.7, 0.092), (0.9, 0.075))]
+    loft(m, rings, "paint", facet=True)
+    d2 = unit(WRIST - elbow)
+    axis = unit(np.cross(d1, d2))
+    lathe(m, elbow - axis * 0.08, axis, [(0, 0.074), (0.16, 0.074)], "frame", 16, cap_tags={"boltcircle": (0.045, 6)})
+    return m, {"elbow": bm.r3(elbow), "wrist": bm.r3(WRIST), "hand": bm.r3(STAND)}
+
+
+def fore_left():
+    """The left forearm, from the elbow (the origin) to the wrist, as it sits steadying the rifle: its shell, a guard
+    swept back past the elbow, a light, and the wrist's ball."""
+    m = Mesh()
+    elbow = left_elbow()
+    d1 = unit(elbow - np.array([0.0, -0.05, 0.0]))
+    d2 = unit(WRIST - elbow)
+    L2 = np.linalg.norm(WRIST - elbow)
+    side2 = unit(np.cross(d2, (0, 1, 0)))
+    up2 = np.cross(side2, d2)
+    rings = [sring(elbow + d2 * f * L2, side2, up2, w, (h, h * 0.9), (1.6, 1.6), (2.0, 2.0), 10)
+             for f, w, h in ((0.08, 0.07, 0.07), (0.3, 0.105, 0.1), (0.66, 0.098, 0.09), (0.9, 0.075, 0.07))]
+    loft(m, rings, "paint", facet=True, tags={"cuts": [(elbow + d2 * 0.5 * L2, d2), (elbow + d2 * 0.78 * L2, d2), (elbow, side2)]})
+    beam(m, elbow, WRIST, 0.09, 0.09, "frame", up=up2)
+    spike(m, elbow + d2 * 0.3 * L2 + side2 * 0.09, elbow - d2 * 0.16 + side2 * 0.05, 0.1, 0.024, side2, "paint2", back=0.6)
+    light(m, elbow + d2 * 0.42 * L2 + up2 * 0.097, elbow + d2 * 0.6 * L2 + up2 * 0.093, 0.011, up2)
+    lathe(m, WRIST - d2 * 0.04, d2, [(0, 0.06), (0.03, 0.066), (0.05, 0.05), (0.075, 0.0)], "frame", 14, caps=False)
+    return bm.shift(m, elbow), {"wrist": bm.r3(WRIST - elbow)}
+
+
+def hand_left():
+    """The left hand, from the wrist (the origin): a broad palm, palm up under the rifle's receiver as it steadies it,
+    its top a rubber tread to stand on, and the knuckles its fingers turn on along its outer edge."""
+    m = Mesh()
+    x0, x1, y0, y1, z0, z1 = PALM
+    w = WRIST
+    # The wrist's cup round the forearm's ball, and the palm's back block.
+    box(m, w[0] - 0.02, x0 + 0.05, y0 - 0.005, y1 - 0.005, z0 + 0.03, z1 - 0.03, "frame", bevel=0.014, tags=tg())
+    taper(m, "y", y0 - 0.012, y1 - 0.012, (x0, x1, z0, z1), (x0 + 0.006, x1 - 0.006, z0 + 0.006, z1 - 0.006), "paint", bevel=0.012, tags=tg())
+    box(m, x0 + 0.02, x1 - 0.02, y1 - 0.012, y1, z0 + 0.02, z1 - 0.02, "rubber", bevel=0.004, tags=tg())
+    box(m, x0 + 0.03, x1 - 0.03, y0 - 0.02, y0 - 0.008, z0 + 0.04, z1 - 0.04, "paint2", bevel=0.005, tags=tg())
+    light(m, (x0 + 0.04, y0 + 0.01, z0 - 0.002), (x1 - 0.05, y0 + 0.01, z0 - 0.002), 0.01, (0, 0, -1))
+    for z in FINGER_Z:
+        cylinder(m, (x1, y1 - 0.02, z - 0.024), (x1, y1 - 0.02, z + 0.024), 0.02, "frame", 12)
+    pts = {"stand": bm.r3(STAND - w)}
+    for k, z in enumerate(FINGER_Z):
+        pts["finger%d" % k] = bm.r3(np.array([x1, y1 - 0.02, z]) - w)
+    return bm.shift(m, w), pts
+
+
+def finger_left():
+    """One finger, from its knuckle (the origin; it turns about Z): out along +X, laid flat (as built), in two links
+    with a pad along the top of each."""
+    m = Mesh()
+    for a, b, h in ((0.0, 0.085, 0.036), (0.09, FINGER_LEN, 0.03)):
+        box(m, a + 0.01, b, -0.022, -0.022 + h, -0.021, 0.021, "frame", bevel=0.008, tags=tg())
+        box(m, a + 0.018, b - 0.008, -0.022 + h, -0.016 + h, -0.016, 0.016, "rubber", bevel=0.003, tags=tg())
+    cylinder(m, (0.088, -0.004, -0.019), (0.088, -0.004, 0.019), 0.016, "frame", 10)
+    box(m, FINGER_LEN - 0.03, FINGER_LEN - 0.004, -0.01, 0.0, -0.022, 0.022, "paint", bevel=0.004, tags=tg())
+    return m, {}
 
 
 # The blades of a wing, spread: (direction out from where it's fixed, for the right wing; length; width; where along the
@@ -803,6 +1132,16 @@ PARTS = [
     ("foot", foot, 1024, 0.22, 55),
     ("arm_rifle", arm_rifle, 2048, 2.88, 56),
     ("arm_left", arm_left, 1024, 2.88, 57),
+    ("fore_left", fore_left, 512, 2.6, 60),
+    ("hand_left", hand_left, 512, 2.5, 61),
+    ("finger_left", finger_left, 256, 2.5, 62),
+    ("canopy", canopy, 1024, 2.9, 63),
+    ("canopy_glass", canopy_glass, 256, 2.9, 64),
+    ("deck", deck, 512, 2.7, 65),
+    ("ram_body", lambda: ram(0.2, 0.17, 0.018)[0], 256, 2.8, 66),
+    ("ram_rod", lambda: ram(0.2, 0.17, 0.018)[1], 256, 2.8, 67),
+    ("ram_body_s", lambda: ram(0.16, 0.15, 0.016)[0], 256, 2.6, 68),
+    ("ram_rod_s", lambda: ram(0.16, 0.15, 0.016)[1], 256, 2.6, 69),
     ("wing_r", lambda: wing(1), 1024, 3.02, 58),
     ("wing_l", lambda: wing(-1), 1024, 3.02, 59),
 ]

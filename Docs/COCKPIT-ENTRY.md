@@ -89,13 +89,109 @@ of the view. The armour marks that cover the visor (the hood from Mk II and the 
 the visor, so they swing up with it. The cheeks stay on the cab's side walls. Aiming starts from the cockpit too, so
 what's in the middle of your view is what you hit.
 
+## SYLVARA
+
+SYLVARA (`Game/MechBoardingSylvara.swift`, the cab in `Tools/build_mech_sylvara.py`) is the sniper: slim, a third
+shorter than the first mech, with its rifle held in front of its right chest. Its head is too small for a person, so the
+pilot rides in its chest. The numbers are in the parts' units (×3 in the world), in the torso's frame, as above.
+
+### The cab
+
+- **Seat.** The pilot rides leaning forward, the way you ride a racing motorbike: chest on a padded rest, knees on two
+  pads, feet on rests behind, a grip in each hand on a stalk out of the side consoles. Their eyes are at (0, 0.76, −0.1),
+  about 0.6 m behind the glass. The floor is a plate across the chest at y 0.33, with rubber treads.
+- **View.** From the seat you can look almost straight up, about 40° down over the deck, and about 65° to each side
+  before the canopy's frame. The rifle's scope and receiver fill the right third of the view, the way a rifle you hold
+  does; the left and the middle are clear.
+- **Head.** The head still sits on top of the cab. It holds the sensors, so it's still where SYLVARA is weak
+  (`Mech.sylvaraWeakSpot`), not the pilot below it. That keeps the game's weak spot where it always was.
+
+### The beak: two leaves
+
+The front of the chest opens like a beak, in two leaves that meet across the chest at y 0.6:
+
+- **Canopy (upper leaf).** The glass, in a frame with fluted side plates and running lights. It is **hinged at the top**,
+  across the throat at (0, 0.908, −0.118), and swings up and forward 100°, so it ends up as a brow over the opening. Two
+  fixed knuckles on blocks off the chest's top, a third in the middle, and two on the canopy between them, all on one
+  chrome pin.
+- **Deck (lower leaf).** The armour over the ribs. It is **hinged at the bottom**, across the foot of the opening at
+  (0, 0.372, −0.234), and drops forward 90° until it lies flat. Its inside is a tread with rubber strips and a hazard-
+  striped lip, so open it is a step to stand on, its top at y 0.474. Fixed knuckles at the middle and each end, two on the
+  deck between them, one pin.
+- **Why two leaves.** One leaf hinged at the top would have to swing far out to clear the pilot's knees, right where the
+  rifle is. One hinged at the bottom would leave no roof over the seat. Two short leaves each swing a small arc, and
+  together they give a step and a brow.
+
+### Rams
+
+Each leaf has two short rams, one each side:
+
+- **Canopy rams.** Pinned to clevises on the wing mounts' frames, above and behind the pilot's shoulders, at
+  (±0.1, 0.8, 0.105); the rods' eyes go to lugs on the back of the canopy's frame. Shut, each is 0.232 long; open, 0.307.
+  The sleeve is 0.2 and the rod 0.17, so at full stroke 0.06 of rod is still in the sleeve.
+- **Deck rams.** Pinned in the jambs of the opening at (±0.18, 0.6, −0.12), the rods to lugs on the deck's sides. Shut,
+  0.183; open, 0.255. Sleeve 0.16, rod 0.15, 0.055 still in the sleeve at full stroke. Open, they also hold the deck
+  level as a step.
+- **Pairs.** Two on each leaf, so one failing still holds it.
+
+### Latches
+
+Two latch tongues hang behind the canopy's lower bar at x ±0.12. They hook down into two keepers on the deck's top
+edge, so the leaves lock to each other, not to the hull. Strike plates on the jambs take the load. The deck closes
+first, then the canopy comes down onto it and latches.
+
+### The hand that lifts you
+
+SYLVARA's right hand holds the rifle, but its left hand only steadies it, so that is the hand that lifts you.
+
+- **A jointed arm.** Its left arm bends at an elbow and a wrist (upper arm 0.667, forearm 0.72). Holding the rifle, the
+  whole arm is as it was: the hand under the receiver, the fingers curled up its side.
+- **The palm.** Broad enough to stand on (0.28 × 0.25, about 0.84 × 0.75 m), its top a rubber tread, with three fingers
+  on its outer edge that turn about one hinge line: curled 1.6 rad round the receiver, flat on the ground to take you
+  on, up 1.2 rad as a rail behind you. The wrist is on the palm's inner edge, so the hand lies on along the forearm
+  the way it does under the rifle.
+- **Reach.** Even kneeling, its shoulder is nearly 5 m up and the arm reaches about 4 m, so it sinks lower than it kneels
+  and bows right over (hips and hull together, about 50° more) to lay the palm on the ground. Where the ground is lower
+  than it can reach, the palm stops short and you step up onto it.
+
+### Getting in, step by step
+
+The whole thing takes 5 s of `embarkT`:
+
+| Part of 5 s | What happens |
+|---|---|
+| 0–18% | It turns to you, sinks and bows right over. The rifle swings out to its right, muzzle down, out of the way. The left hand lets go of the rifle, reaches down and lies flat on the ground in front of its left knee, fingers open. You walk to the fingertips. |
+| 20–27% | You step over the fingers onto the palm. |
+| 26–31% | The fingers come up behind you as a rail. |
+| 31–58% | It straightens and lifts you: up first, then across to the front of its chest. The canopy swings up (34–50%), then the deck drops flat (44–57%). The palm stops level with the deck, its edge against the deck's. |
+| 60–67% | You step across onto the deck, stooping under the canopy. |
+| 67–78% | You duck in and settle into the seat. |
+| 68–86% | The arm goes back and the hand takes hold of the rifle again. The rifle swings back to where it aims (72–86%). |
+| 79–88% | The deck comes up. |
+| 84–94% | The canopy comes down onto it and latches. |
+| 80–100% | It stands up and turns to where you're looking. |
+
+The rifle isn't used while it has you in hand. A hijacker (`Commandeer.swift`) skips most of this and starts at 90%.
+
+### Upgrades
+
+The upgrade marks that cover the chest hang on the part they cover, so they move with it:
+
+- **The torso's plate** (Mk II up) now covers only the lower ribs, below the deck's hinge. It used to cover the whole
+  chest, where the beak is.
+- **The deck's plate** (Mk II up) is a fluted plate on the deck's outside, with a glow boss (`deck_2`–`deck_4`, on
+  `deck`). It drops with the deck.
+- **The canopy's lames** (Mk II up) run down each side of its frame, beside the glass, and Mk III up adds a beaked brow
+  over its top (`canopy_2`–`canopy_4`, on `canopy`). They swing up with it. None cross the glass.
+- The gorget, wings, pinions and rifle marks don't touch the leaves, their rams or the hand at any mark, open or shut.
+
 ## The other mechs
 
 Each mech gets in its own way:
 
 - **If it has arms, it picks you up** and puts you in, with its own hands, or with a hand like the first mech's where
-  its arms are guns. ANVIL, the cleric, RAIJIN, THE SEEKER and PHASM are this kind. Each needs a cab and visor of its
-  own first.
+  its arms are guns. SYLVARA does now (above). ANVIL, the cleric, RAIJIN, THE SEEKER and PHASM are this kind. Each
+  needs a cab and visor of its own first.
 - **If it has no arms, it lowers itself** all the way down, with its cab open, so you can step or jump in.
 - Until a mech has its own way in, it keeps the old quick climb, and you see out from its cockpit point with its hull
   drawn around you.

@@ -789,24 +789,25 @@ extension HUD {
             slot(0, .cannon, inputName(.fire), claw, st.tearT > 0 ? st.tearT / Mech.tearTime : st.rock != 0 || lumps > 0 || heap ? 1 : 0, false)
             if st.rock == 0 && st.tearT <= 0 && lumps == 0 && !heap {
                 ui.text("NO DEBRIS IN REACH - PUNCH OR SHOVE A BUILDING FOR SOME", W * 0.5, y - 40, size: 13,
-                        color: float4(1, 0.75, 0.4, 0.85), align: .center)
+                        color: look.hull * float4(1, 1, 1, 0.85), align: .center)
             }
             let fist = st.rock != 0 ? "SWING  \(st.swings)" : "FIST"
             let hitting = st.punchT > 0 || st.swingT > 0
             slot(1, .sword, swordKey, fist, hitting ? 0 : 1 - st.punchCool / Mech.punchRest, false)
             let shove = st.shoveCool > 0 ? String(format: "SHOVE  %.0f", st.shoveCool.rounded(.up)) : "SHOVE"
-            ui.text("\(inputName(.scope))  \(shove)", x + 14 + 2 * slotW, y + 50, size: 13, color: float4(1, 1, 1, 0.8))
+            ui.text("\(inputName(.scope))  \(shove)", x + 14 + 2 * slotW, y + 50, size: 13, color: look.label)
             ui.rect(x + 14 + 2 * slotW, y + 68, slotW - 14, 6, float4(1, 1, 1, 0.15))
-            ui.rect(x + 14 + 2 * slotW, y + 68, (slotW - 14) * (st.shoveT > 0 ? 0 : 1 - st.shoveCool / Mech.shoveCooldown), 6, float4(0.45, 0.8, 1, 0.8))
+            let shoved = st.shoveT > 0 ? 0 : 1 - st.shoveCool / Mech.shoveCooldown
+            ui.rect(x + 14 + 2 * slotW, y + 68, (slotW - 14) * shoved, 6, shoved >= 1 ? look.ready : look.filling)
             let held = st.held.count + st.heldMechs.count
             let grasp = st.graspT > 0 ? String(format: "HOLDING %d  %.0f", held, st.graspT.rounded(.up))
                 : st.graspCool > 0 ? String(format: "GRASP  -  %.0f", st.graspCool.rounded(.up)) : "GRASP"
             slot(3, .grasp, inputName(.grenade), grasp, st.graspT > 0 ? st.graspT / m.graspLasts : 1 - st.graspCool / m.graspRest, false)
             let inTrail = game.soldiers.contains { v in v.alive && v.mechID == nil && m.pilot.flatMap(game.soldier).map { game.isEnemy(v, $0) } == true && game.inTrail(m, v.pos) }
             ui.text("\(inputName(.sprint)) RUN    YOUR TRAIL POISONS ENEMIES ON FOOT\(inTrail ? " (SOMEONE'S IN IT)" : "")\(climbOut)", W * 0.5, y - 20, size: 13,
-                    color: float4(1, 1, 1, 0.5), align: .center)
+                    color: look.hint, align: .center)
             if m.embarkT < 1 {
-                ui.text(m.leaving ? "CLIMBING OUT" : "CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: float4(1, 0.85, 0.35, 1), align: .center)
+                ui.text(m.leaving ? "CLIMBING OUT" : "CLIMBING IN", W * 0.5, H * 0.6, size: 20, color: look.label, align: .center)
             }
             return
         }

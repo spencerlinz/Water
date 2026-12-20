@@ -203,6 +203,8 @@ final class Presenter {
     /// The mech whose body isn't drawn this frame: the player's SYLVARA while they look through its scope, from its
     /// eyepiece (its laser and the rest still are).
     var hiddenMech: Int?
+    /// For `--seat-views`: a mech not drawn at all, to see what its pilot would see without it.
+    var skipMech: Int?
     /// The mech whose visor's glass isn't drawn this frame: the one the view is from inside of (`MechBoarding.swift`).
     var glassHidden: Int?
     /// Where the player's eyes were last on foot, and where they were as they began climbing into a mech (by its id):

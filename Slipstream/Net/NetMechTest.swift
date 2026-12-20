@@ -380,7 +380,7 @@ enum NetMechTest {
             hostCmd = out
             play(0.2)
             hostCmd = nil
-            play(Mech.embarkTime * Mech.leaveTimeScale + 0.3)
+            play(Mech.longestLeave + 0.3)
 
             // Left standing empty, it kneels on the joiner's Mac as on the host (`MechStates.swift`); wrecked from in
             // front, it comes down the same way on both, and goes up on both.
@@ -490,7 +490,7 @@ enum NetMechTest {
             var out = plain
             out.use = true
             play(0.2, out)
-            play(Mech.embarkTime * Mech.leaveTimeScale + 0.3, plain)
+            play(Mech.longestLeave + 0.3, plain)
             hostGame.mechs.removeAll { $0 === cl }
             play(0.3)
         }
@@ -582,7 +582,7 @@ enum NetMechTest {
                     var out = UserCmd(yaw: lane, pitch: 0)
                     out.use = true
                     play(0.2, out)
-                    play(Mech.embarkTime * Mech.leaveTimeScale + 0.5, UserCmd(yaw: lane, pitch: 0))
+                    play(Mech.longestLeave + 0.5, UserCmd(yaw: lane, pitch: 0))
                 } else {
                     check("the joiner is in their PHASM, on their own Mac too", false, "")
                 }
@@ -711,7 +711,7 @@ enum NetMechTest {
                     var out = plain
                     out.use = true
                     play(0.2, out)
-                    play(Mech.embarkTime * Mech.leaveTimeScale + 0.3, plain)
+                    play(Mech.longestLeave + 0.3, plain)
                 } else {
                     check("the joiner is in their SEEKER, on their own Mac too", false, "")
                 }
@@ -779,7 +779,7 @@ enum NetMechTest {
                 hostCmd = out
                 play(0.2)
                 hostCmd = nil
-                play(Mech.embarkTime * Mech.leaveTimeScale + 0.3)
+                play(Mech.longestLeave + 0.3)
                 hostGame.mechs.removeAll { $0 === hs }
                 hostGame.playerAutopilot = true
                 play(0.3)

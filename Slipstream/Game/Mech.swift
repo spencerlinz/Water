@@ -214,6 +214,8 @@ final class Mech {
     static let embarkTime: Float = 4.2
     /// Climbing out takes this much of the time climbing in does.
     static let leaveTimeScale: Float = 0.8
+    /// The longest any mech takes to climb out of (for waiting on one in tests).
+    static var longestLeave: Float { (Kind.allCases.map { $0.spec.embarkTime }.max() ?? embarkTime) * leaveTimeScale }
 
     // The body, standing straight (`mech_parts.json` has the drawn parts' own numbers).
     static let hipHeight: Float = 2.72 * size
@@ -1036,7 +1038,7 @@ extension Game {
     /// The mech a soldier could climb into from where they are: their own or their squad's, landed and empty (not
     /// wrecked, not in a hop).
     func mechToBoard(_ s: Soldier) -> Mech? {
-        guard s.alive, !s.kit.downed, s.mechID == nil else { return nil }
+        guard s.alive, !s.kit.downed, s.mechID == nil, s.boardCool <= 0 else { return nil }
         return mechs.first { m in
             m.landed && m.pilot == nil && m.away == nil && !m.wrecked && !m.hopping && m.contestBy == nil && (m.owner == s.id || m.squad == s.squad)
                 && length(float2(m.pos.x - s.pos.x, m.pos.z - s.pos.z)) < m.spec.reach && abs(m.pos.y - s.pos.y) < 3

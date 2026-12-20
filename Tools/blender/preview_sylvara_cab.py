@@ -4,7 +4,7 @@ from the seat, and with each mark's armour. For checking the parts without build
 
 Usage: Blender -b -P Tools/blender/preview_sylvara_cab.py -- <models folder> <out folder> [view ...] [--size W H]
        [--marks <marks models folder>]
-Views: shut, open, side, half, seat, seatopen, mk2, mk3, mk4, mk2open, mk3open, mk4open, hand (none named: all).
+Views: shut, open, side, half, seat, seatopen, seatdown, seatleft, seatright, seatup, dials, mk2, mk3, mk4, mk2open, mk3open, mk4open, hand (none named: all).
 """
 import json
 import math
@@ -225,6 +225,9 @@ def build(canopy=0.0, deck=0.0, glass=True, mark=0, curl=1.6, arms=True):
     can = TORSO @ T(P("torso", "canopyHinge")) @ rx(canopy)
     dk = TORSO @ T(P("torso", "deckHinge")) @ rx(-deck)
     place("canopy", can)
+    for part, frame in (("dash", can), ("cockpit", TORSO)):
+        if part in manifest:
+            place(part, frame)
     if glass:
         place("canopy_glass", can)
     place("deck", dk)
@@ -278,10 +281,14 @@ for view in views:
     elif view == "half":
         build(CANOPY_OPEN * 0.5, DECK_OPEN * 0.5)
         look(chest, -35, 10, 11)
-    elif view in ("seat", "seatopen"):
+    elif view in ("seat", "seatopen", "seatdown", "seatleft", "seatright", "seatup", "dials", "grips"):
         build(CANOPY_OPEN if view == "seatopen" else 0, DECK_OPEN if view == "seatopen" else 0, glass=False)
         eye = pt(TORSO, P("torso", "seat"))
-        look_from(eye, eye + np.array([0, -0.02, -1.0]), 14)
+        # The game's view from the seat: 64 + 16 degrees up and down (`Presenter.cockpitWiden`).
+        lens = 12 / math.tan(math.radians(40))
+        yaw, pitch = {"seatdown": (0, -25), "seatleft": (40, -8), "seatright": (-40, -8), "seatup": (0, 40), "dials": (0, -45), "grips": (0, -62)}.get(view, (0, -1))
+        a, e = math.radians(yaw), math.radians(pitch)
+        look_from(eye, eye + np.array([-math.sin(a) * math.cos(e), math.sin(e), -math.cos(a) * math.cos(e)]), 30 if view == "dials" else 20 if view == "grips" else lens)
     elif view == "hand":
         build()
         look(pt(TORSO, (0.1, 0.5, -0.9)), 60, 25, 6)

@@ -125,10 +125,40 @@ pilot rides in its chest. The numbers are in the parts' units (×3 in the world)
 
 - **Seat.** The pilot rides leaning forward, the way you ride a racing motorbike: chest on a padded rest, knees on two
   pads, feet on rests behind, a grip in each hand on a stalk out of the side consoles. Their eyes are at (0, 0.76, −0.1),
-  about 0.6 m behind the glass. The floor is a plate across the chest at y 0.33, with rubber treads.
-- **View.** From the seat you can look almost straight up, about 40° down over the deck, and about 65° to each side
-  before the canopy's frame. The rifle's scope and receiver fill the right third of the view, the way a rifle you hold
-  does; the left and the middle are clear.
+  about 0.45 m behind the glass. The floor is a plate across the chest at y 0.33, with rubber treads.
+- **View.** From the seat, as for the first mech, the view is 16° wider up and down. You can look almost straight up,
+  and about 65° to each side before the canopy's frame. Looking level, the glass runs down to about 39° below your
+  line of sight. The binnacle's top edge is about 26° down, just above where the game's HUD starts (31°), so it hides
+  only the strip of glass between 26° and 31°. The rifle's scope and receiver fill the right third of the view, the way
+  a rifle you hold does; the left and the middle are clear.
+
+### Inside the cab
+
+What you see from the seat (`dash` rides on the canopy, `cockpit` stays put; both in `Tools/build_mech_sylvara.py`):
+
+- **The binnacle**, as on a motorbike. It hangs from the canopy's lower bar on two struts, under the glass and between
+  the grips, and is turned to face your eye. A cowl over its top shades the screens. When the canopy swings up, the
+  binnacle goes with it, out of the way in: as you stoop in under it, it clears you by about 0.3 m. Shut, it is
+  2 cm behind the glass and 4 cm in front of the grips. On its face, from the top:
+  - a row of seven warning lamps, with a master caution lamp at each end (amber left, red right);
+  - the main display, with soft keys round it, showing the ground ahead as radar;
+  - two round gauges on each side of it.
+- **A display either side of the binnacle**, on struts from the canopy's lower bar, turned to you: the drive on the
+  left (green), the rifle on the right (amber), three lamps under each. SYLVARA turns its whole body to aim, so you
+  can't look sideways inside the cab, and its side pillars are outside the view. These sit at the view's lower corners
+  instead, and come into view as you look down.
+- **The grips**, handlebar style, about 13 cm long and 4 cm across (in parts units, 0.044 by 0.013):
+  - The right grip is the stick. It has a gimbal in a rubber boot at the stalk's end, a hat switch under your thumb, a
+    button beside it, and the trigger, a red lever in front of the grip under your forefinger.
+  - The left grip is the throttle, a twist grip. Its collar carries two thumb buttons (boost and jump), and a lever in
+    front of it works the jets.
+- **The side consoles** (down by your knees): each has a small screen on a pod at its front, raked up toward you
+  (engine on the left, weapons status on the right), with three switches, two knobs and a label behind it. The arming
+  switches, on the right, sit under hazard-striped guards.
+- **Overhead**, under the canopy's top frame by its hinge: the canopy's manual release, a hazard-striped T-handle.
+- The screens, lamps and gauges glow by the first mech's method (build_mech.py's `glow` tag and `glow_map`), added to
+  SYLVARA's own glow map at the first mech's strength. SYLVARA draws its gauges with its own `_dial`, because
+  build_mech.py's `_dial_model` closes its bezel over the face (`lathe`'s caps).
 - **Head.** The head still sits on top of the cab. It holds the sensors, so it's still where SYLVARA is weak
   (`Mech.sylvaraWeakSpot`), not the pilot below it. That keeps the game's weak spot where it always was.
 

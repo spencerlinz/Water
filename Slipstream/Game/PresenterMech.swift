@@ -38,7 +38,7 @@ struct MechLook {
         case .standard: return ["pelvis", "torso", "thigh", "shin", "foot", "arm_gun", "arm_rockets"]
         case .anvil: return ["pelvis", "hull", "thigh", "shin", "foot", "upper_arm", "fist", "pod"]
         case .sylvara: return ["pelvis", "torso", "thigh", "shin", "foot", "arm_rifle", "arm_left", "wing_r", "wing_l", "fore_left", "hand_left",
-                               "finger_left", "canopy", "canopy_glass", "deck", "ram_body", "ram_rod", "ram_body_s", "ram_rod_s"]
+                               "finger_left", "canopy", "canopy_glass", "deck", "ram_body", "ram_rod", "ram_body_s", "ram_rod_s", "cockpit", "dash"]
         case .cleric:
             return ["pelvis", "torso", "thigh", "shin", "foot", "upper_arm_r", "upper_arm_l", "forearm_r", "forearm_l", "spear", "tabard",
                     "cape"] + (0..<Mech.shards).map { String(format: "shard%02d", $0) }

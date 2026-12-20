@@ -309,6 +309,10 @@ extension Presenter {
         let canopy = Game.sylvaraCanopyFrame(p, angle: leaves.canopy)
         let deck = Game.sylvaraDeckFrame(p, angle: leaves.deck)
         addPiece(look, m, "canopy", canopy, put)
+        // The inside: the grips and consoles' switches, which stay put, and the binnacle and pillar displays, which ride
+        // up and out on the canopy.
+        addPiece(look, m, "cockpit", p.torso, put)
+        addPiece(look, m, "dash", canopy, put)
         if glassHidden != m.id { addPiece(look, m, "canopy_glass", canopy, put) }
         addPiece(look, m, "deck", deck, put)
         let up = p.torso.transformDir(float3(0, 1, 0))

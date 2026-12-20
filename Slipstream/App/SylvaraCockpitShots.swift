@@ -170,6 +170,8 @@ enum SylvaraCockpitShots {
         board(nil, tag: "eye_", stops: stops)
         play(me, game, render, seconds: 1, cmd: UserCmd(yaw: 0, pitch: 0))
         snap("eye_seated")
+        play(me, game, render, seconds: 0.5, cmd: UserCmd(yaw: 0, pitch: -0.25))
+        snap("eye_seated_glance")
         play(me, game, render, seconds: 0.5, cmd: UserCmd(yaw: 0, pitch: -0.5))
         snap("eye_seated_down")
         play(me, game, render, seconds: 0.5, cmd: UserCmd(yaw: 0.9, pitch: 0))

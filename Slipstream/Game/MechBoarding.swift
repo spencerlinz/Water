@@ -12,7 +12,7 @@ import simd
 /// the sill), in the parts' units (times `Mech.size` in the world).
 extension Mech {
     /// Whether it climbs in this way: the first mech.
-    var boardsByHand: Bool { kind == .standard }
+    var boardsByHand: Bool { kind == .standard || kind == .cleric }
 
     // The parts (parts' units): the visor's hinge in the torso's frame; the hand's pin in the gun arm's; where a held
     // pilot's chest is, and its fingers' hinges, in the hand's.
@@ -85,6 +85,7 @@ extension Game {
     /// The visor's angle: opening while the pilot comes up, shut again once they sit; shut with nobody coming.
     static func canopyAngle(_ m: Mech) -> Float {
         guard boarding(m) else { return 0 }
+        if m.isCleric { return gabrielVisorAngle(m) }
         let u = m.embarkT
         return Mech.canopyOpen * ease(phase(u, Mech.canopyOpening)) * (1 - ease(phase(u, Mech.canopyClosing)))
     }
@@ -134,6 +135,7 @@ extension Game {
     func boardingState(_ m: Mech, _ p0: Mech.Pose, from: float3? = nil) -> (pose: Mech.Pose, boarding: MechBoarding) {
         var b = MechBoarding()
         guard Game.boarding(m) else { return (p0, b) }
+        if m.isCleric { return gabrielBoardingState(m, p0, from: from) }
         let u = m.embarkT
         let k = Mech.size
         let up = float3(0, 1, 0)

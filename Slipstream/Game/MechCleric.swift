@@ -458,9 +458,9 @@ extension Mech.Spec {
     static let cleric = Mech.Spec(
         kind: .cleric, name: "GABRIEL", price: 20000, maxHealth: 20000, baseHealth: 20000,
         radius: 1.4 * Mech.size, height: 6.8 * Mech.size, walkSpeed: 7, runSpeed: 11, dashSpeed: 0, dashTime: 0, dashCharges: 0,
-        dashRecharge: 1, accel: 13, reach: 1.4 * Mech.size + 3, embarkTime: 1.3,
+        dashRecharge: 1, accel: 13, reach: 1.4 * Mech.size + 3, embarkTime: 5.2,
         hipHeight: 3.62 * Mech.size, hipHalf: 0.66 * Mech.size, thigh: 1.66 * Mech.size, shin: 1.73 * Mech.size, ankle: 0.33 * Mech.size,
-        waist: 0.47 * Mech.size, shoulder: float3(1.42, 1.8, 0) * Mech.size, cockpit: float3(0, 2.2, -0.45) * Mech.size,
+        waist: 0.47 * Mech.size, shoulder: float3(1.42, 1.8, 0) * Mech.size, cockpit: Mech.gabrielSeat * Mech.size,
         thighR: 0.5 * Mech.size, shinR: 0.44 * Mech.size, footR: 0.55 * Mech.size,
         strideBase: 0.72, strideGain: 0.04, bob: 0.13, lean: 0.03, liftBase: 0.3, liftGain: 0.02, footOut: 0.07,
         sway: 0.08, roll: 0.045, twist: 0.04, toeOut: 0.05, toeDip: 0, stompRadius: 2.4,

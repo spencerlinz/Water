@@ -1331,7 +1331,7 @@ extension Game {
         if m.boardsByHand && m.embarkT < 1 {
             // Climbing in: its hull stays turned where the crane came down until they sit, then comes round to where
             // they look.
-            if m.embarkT >= Mech.boardTurn {
+            if m.embarkT >= m.boardTurnAt {
                 let left = Swift.max(1 - m.embarkT, 1e-3) * m.spec.embarkTime
                 m.yaw += wrapAngle(cmd.yaw - m.yaw) * Swift.min(1, dt / left)
             }

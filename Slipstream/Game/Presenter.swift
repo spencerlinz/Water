@@ -2327,7 +2327,7 @@ final class Presenter {
                     eye = e
                 } else {
                     // In the seat: the hull's sway is the eye's, and a little of the guns' kick.
-                    eye = p.torso.transformPoint(m.spec.cockpit) + float3(0, feel.up * 0.35, 0) - v.forward * (feel.back * 0.15)
+                    eye = m.pilotEye(p) + float3(0, feel.up * 0.35, 0) - v.forward * (feel.back * 0.15)
                 }
                 // Inside the cab, they look through the visor's glass, not at it.
                 if m.boardsByHand && (boarding?.eye == nil || m.embarkT > m.boardInsideAt) { glassHidden = m.id }
@@ -2365,17 +2365,14 @@ final class Presenter {
                 pitch = asin(simd_clamp(d.y, -1, 1))
                 hiddenMech = m.id
             }
-            // PHASM's sights: as the revolver comes up to its eye, from just behind and over the rear sight, looking
-            // down them at where the shot will land (aimed, exactly there), twice as close.
+            // PHASM's sights: the revolver comes up before the cab's glass, its rear sight just under its pilot's eye on
+            // the line of the aim; they lean in a little, looking down the sights at where the shot will land (aimed,
+            // exactly there), twice as close.
             if m.isPhasm && theirs && m.phasm.ads > 0.01 {
                 let a = m.phasm.ads * m.phasm.ads * (3 - 2 * m.phasm.ads)
                 let p = game.pose(of: m)
-                if let gun = p.phasm?.gun {
-                    let along = normalize(gun.transformDir(float3(0, 0, -1)))
-                    let over = normalize(gun.transformDir(float3(0, 1, 0)))
-                    let sights = gun.transformPoint(m.phasmOnGun(Mech.phasmSightRear)) - along * (0.3 * Mech.size * m.pistolSize)
-                        + over * (0.01 * Mech.size * m.pistolSize)
-                    eye = eye + (sights - eye) * a
+                if p.phasm != nil {
+                    eye = eye + v.forward * (0.03 * Mech.size * a)
                     // Down the sights onto the mark (the gun is turned so their line meets it), the view climbing with
                     // the muzzle as it kicks.
                     let d = normalize(v.pivot + v.forward * m.phasm.aimDist - eye + float3(0, 1e-4, 0))

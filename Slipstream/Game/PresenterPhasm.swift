@@ -25,6 +25,7 @@ extension Presenter {
             if let look = phasmLook, let pistol = look.parts["pistol"] {
                 addPiece(look, m, "pelvis", p.pelvis, put)
                 addPiece(look, m, "torso", p.torso, put)
+                addPhasmCab(look, m, p, put)
                 addPiece(look, m, "head", ph.head, put)
                 for i in 0..<2 {
                     addPiece(look, m, "thigh", p.thigh[i], side: i, put)
@@ -36,6 +37,8 @@ extension Presenter {
                     let side = i == 0 || i == 3 ? 0 : 1
                     addPiece(look, m, "upper_arm", ph.upper[i], side: side, put)
                     // The gun hand; the lower left cupped under it (and throwing); the upper two's claws.
+                    // (The upper right's claw, that lifts its pilot in, with talons that close: `addPhasmClaw`.)
+                    if i == 1 && addPhasmClaw(look, m, ph.fore[i], put) { continue }
                     let part = i == 3 ? "forearm_gun" : i == 2 && look.parts["forearm_support"] != nil ? "forearm_support" : "forearm"
                     addPiece(look, m, part, ph.fore[i], side: side, put)
                 }

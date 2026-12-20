@@ -268,3 +268,114 @@ The first mech has phosphor-green labels and ready bars like its screens, the am
 corner brackets, and hazard stripes like its visor release. From a mech's seat or the anti-mech suit, the panels round
 the edges (the banner, the compass, the minimap, the mech's own panel) are fainter, so the view comes through
 (`HUD.seeThrough`).
+
+## PHASM
+
+PHASM is a thin insect about 9 m tall. Its head is a sensor pod, too small to hold a person. Its thorax is about 1.05 m
+wide, 0.8 m deep and 1.6 m tall, so that is where the cab goes (`Tools/build_mech_phasm.py`, under "the cab";
+`Slipstream/Game/MechBoardingPhasm.swift`).
+
+### The cab
+
+- **The pilot kneels.** They kneel on a rubber mat, sit back on a small saddle between their heels, and lean a little
+  forward. Their hands rest on two grips standing out of the side consoles, and a padded bar behind their shoulders
+  takes their weight in a hard turn. Their eye (`CAB_EYE`, the game's `spec.cockpit`) is about 20 cm behind the glass,
+  with 7 cm of headroom under the neck's collar.
+- **The front of the thorax is the hatch.** It is the two front facets either side of the keel, from the ring at y 0.42
+  up to the lid. The lower band is armour and carries the two V plates. The upper three bands are glass. The glass
+  wraps round to about 77° either side of straight ahead and to 60° below it. There is no frame bar down the keel's
+  crease, so nothing blocks the middle of the view.
+- **The hinge** runs across the bottom of the hatch. That ring of the thorax is flat in front so the hinge line is
+  straight. There are two knuckles on the hatch and three on the body, alternating.
+- **How it opens.** The hatch drops 96° forward and down, like an airstair. Open, it is a tray in front of the opening.
+  The opening is about 0.75 m wide and 1.1 m tall.
+- **Drive.** Each end of the hatch has a short horn reaching back under the hinge, inside the side walls. Each horn has
+  a ram pushing on it from a lug lower on the wall, beside the pilot's knees. Closed, each ram is 0.111 parts long; open,
+  0.175 (sleeve 0.085 and rod 0.105, so 15 mm of rod stays in the sleeve). The rams push to open.
+- **Latches.** There are two chrome tongues on the top edge of the hatch. They slide up into keepers under the lid's
+  front edge as it shuts.
+- **Its own pilot doesn't see the glass** (`glassHidden`): it isn't drawn for the person looking out through it.
+
+### The claw
+
+The upper right arm lifts the pilot in. Its claw is drawn as a bare forearm plus three talons (`forearm_bare`, `talon`,
+`talon_left`, `talon_thumb`), each turning on its own knuckle on the palm. The two front talons curl back and the thumb
+curls forward, closing round a chest (0.38 rad) or opening wide (−0.32). The arm itself needs no new joints. It is the
+same two-bone arm PHASM always uses: elbow up and out over the pilot while it reaches down, and out in front while it
+puts them in.
+
+### Getting in, step by step
+
+The whole thing takes 4.0 s of `embarkT`:
+
+| Part of 4.0 s | What happens |
+|---|---|
+| 0–12% | The gun goes down, held out to the right with the muzzle low and back. The other lower hand hangs. |
+| 0–20% | It kneels, turns toward you and bows over (hull about 24°). The claw reaches down over you and opens. You walk up in front of its right shoulder, then turn your back to it (15–22%). |
+| 20–27% | The talons close round your chest. |
+| 22–42% | The hatch drops open. |
+| 28–52% | It straightens and lifts you, up first and then across, until you are just in front of the opening, over the open hatch. |
+| 52–64% | It ducks you under the lid's edge and backs you down into the cab, facing out. You kneel. |
+| 60–64% | The talons open. |
+| 64–82% | The arm folds back against its back. |
+| 70–86% | The hatch comes up and latches. |
+| 72–100% | It stands, turns to where you're looking, and raises the gun again (80–96%). |
+
+Hijacking (`Commandeer.swift`) starts at 90%: you're already in, the hatch is shut, and it is getting up.
+
+### From the cab
+
+- **Hip carry.** The revolver is held low enough that its top stays under the view ahead. The bigger the gun (by
+  mark), the lower it is held.
+- **Sights.** The sights key brings it up in front of the glass, with its rear sight just under your eye on the line of
+  the aim. You lean in a little, and the view zooms in twice as close (`Mech.phasmZoom`), as before.
+- **Low on its limbs.** The chest faces the ground, so the view comes from the head's eyes instead (the cab shows what
+  they see). It eases there as PHASM drops (`Mech.pilotEye`). The weak spot (`hitZone`) stays at the cab, where you are.
+- **Cloak** works as before.
+
+### Inside the cab
+
+The glass runs down past the pilot's knees in front, so nothing stands in the view ahead (the seat view is 16 degrees
+wider here too, `Presenter.cockpitWiden`). The instruments are where a pilot glances: down, and to the sides. At human
+scale, as in the first mech's (a grip is about 12 cm).
+
+- **The desk rides on the hatch** (`hatch_dash`). It sits under the sill, against the hatch's lining, tilted up to
+  face your eye, on two brackets. Its cable loom runs down the lining and through the hinge's hollow pin, so the desk
+  swings down and out with the hatch and nothing crosses the way in. On it, from the front edge:
+  - a rubber lip under the sill's bar, against the glare off the glass;
+  - a row of warning lamps, with the master caution lamps at either end;
+  - three displays in thin bezels with soft keys: attitude on the left, radar in the middle, map on the right;
+  - "HATCH SEALED" stencilled along its foot.
+- **What stays put** (`cab`):
+  - the knee mat, ribbed, and the saddle on its post;
+  - the back pad, with its harness straps;
+  - a console along each wall. At its back, a display on a pod turned to your eye (drive on the left, weapons on the
+    right). In front of that: two switches, a knob and a label;
+  - the stick on the right: a rubber boot, and a hand-sized grip with a hat switch, a thumb button and a red trigger;
+  - the drive lever on the left, in a slotted quadrant (forward to walk). Under the left thumb: the cloak button with
+    its cyan lamp, and the blink button;
+  - overhead, on the underside of the neck's collar (the ceiling over your head): two rows of breakers, a dome lamp,
+    and the hatch's manual release. That is a striped T-handle on two rods up to the latches' keepers: pull it and
+    the latches let go.
+- The displays and lamps use build_mech.py's glow helpers (`_glow_quad`, `_label`; `glow_map`). PHASM's own `write`
+  adds their light to the emissive texture under its own glow.
+
+### The marks
+
+The thorns on the shoulders, spine and flanks are all behind or beside the cab and don't move. At Mk IV (the tide):
+
+- None of the chest thorns are on the glass any more.
+- The thorns on the hatch's armour band are mounted on the hatch (`armor_hatch`, "on": hatch), so they swing down with
+  it. They are raked down, under the view.
+- Three pairs of thorns run up either side of the window instead, raked outward.
+
+The shroud and the coil are on its back, and the feelers and crown are on its head, so none of them touch the hatch.
+
+### Checking it
+
+- `--phasm-test` checks the cab's parts, the eye, the hinge and the talons against what the game uses, and the sights.
+- `--phasm-cockpit-shots <dir>` films boarding from the eye and from outside, the views from the cab (seated, looking
+  down at the desk and up, sights, cloaked, low), and every mark shut and open. It prints how close the claw holds the pilot to its grip and how long
+  the rams get. `PHASM_SHOTS=eye,views,out,marks` picks only some of them.
+- `Tools/blender/preview_cockpit_phasm.py` shows the cab in Blender in seconds (`--mark N`, views closed, half, open,
+  eye, eyedesk, eyeright, eyeup, side and others; `--size 1280 720` matches the game's view from the seat).

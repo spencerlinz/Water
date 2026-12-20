@@ -11,8 +11,33 @@ import simd
 /// Its parts' numbers are the drawn parts' (`Tools/build_mech.py`: `HINGE`, `GRAB`, `HAND_CHEST`, the fingers' hinges,
 /// the sill), in the parts' units (times `Mech.size` in the world).
 extension Mech {
-    /// Whether it climbs in this way: the first mech, and SYLVARA with its free left hand (`MechBoardingSylvara.swift`).
-    var boardsByHand: Bool { kind == .standard || kind == .sylvara }
+    /// Whether it climbs in by a hand, a claw or its own way (each mech's `MechBoarding<Name>.swift`), rather than the
+    /// quick climb.
+    var boardsByHand: Bool { Mech.boardsByHandKinds.contains(kind) }
+    static let boardsByHandKinds: Set<Kind> = [.standard, .sylvara, .phasm]
+
+    // Each mech's moments (combined here, one switch each, on `claude/first-person-all`).
+    /// From this it stands up, and its hull comes round to where its pilot looks (`MechStates.kneelOn`, `mechTakeAim`).
+    var boardRiseAt: Float {
+        switch kind {
+        case .sylvara: return 0.8
+        default: return Mech.boardRise
+        }
+    }
+    var boardTurnAt: Float {
+        switch kind {
+        case .sylvara: return 0.8
+        default: return Mech.boardTurn
+        }
+    }
+    /// From this its pilot looks out through its glass, not at it (`Presenter.glassHidden`).
+    var boardInsideAt: Float {
+        switch kind {
+        case .sylvara: return Mech.sylvaraDuckIn.0
+        case .phasm: return Mech.phasmBoardIn.0 + 0.06
+        default: return Mech.boardStepIn.0 + 0.04
+        }
+    }
 
     // The parts (parts' units): the visor's hinge in the torso's frame; the hand's pin in the gun arm's; where a held
     // pilot's chest is, and its fingers' hinges, in the hand's.
@@ -106,6 +131,7 @@ extension Game {
     /// The visor's angle: opening while the pilot comes up, shut again once they sit; shut with nobody coming.
     static func canopyAngle(_ m: Mech) -> Float {
         guard boarding(m) else { return 0 }
+        if m.isPhasm { return phasmHatchAngle(m) }
         let u = m.embarkT
         return Mech.canopyOpen * ease(phase(u, Mech.canopyOpening)) * (1 - ease(phase(u, Mech.canopyClosing)))
     }
@@ -153,6 +179,7 @@ extension Game {
     /// Its pose and everything of its boarding at the moment it is at, from its pose as it kneels (`basePose`).
     /// `from`: where the pilot's eyes were as they began (nil, not known here: they start where the hand comes down).
     func boardingState(_ m: Mech, _ p0: Mech.Pose, from: float3? = nil) -> (pose: Mech.Pose, boarding: MechBoarding) {
+        if m.isPhasm { return phasmBoardingState(m, p0, from: from) }
         var b = MechBoarding()
         guard Game.boarding(m) else { return (p0, b) }
         if m.kind == .sylvara { let s = sylvaraBoardingState(m, p0, from: from); return (s.pose, s.boarding) }

@@ -215,16 +215,35 @@ def armor_torso(mark):
                 big = (0.40 if mark == 3 else 0.60) * (0.55 if narrow else 1) * (1 - 1.6 * abs(x))
                 d = A(x * (4.0 if narrow else 3.2) + rng.uniform(-0.05, 0.05), 0.55 - 0.35 * i / len(rows) + rng.uniform(-0.08, 0.08), 1)
                 thorn(m, (x, y + (0.02 if x else 0), z - abs(x) * 0.25), d, big * rng.uniform(0.85, 1.1), mark, hook=(0, 0.6, 0.1))
-    # The chest and the flanks, on the tide.
+    # The chest and the flanks, on the tide: none on the hatch's glass, which its pilot looks out through (those on the
+    # hatch's armour are on the hatch, `armor_hatch`); up either side of the window instead, raked out and forward.
     if mark >= 4:
-        for i, y in enumerate((0.70, 0.62, 0.54, 0.46, 0.38, 0.31)):
-            zf = (-0.07, -0.105, -0.13, -0.142, -0.135, -0.105)[i]
-            for x in ((-0.10, -0.045, 0.045, 0.10) if i < 5 else (-0.05, 0.05)):
-                thorn(m, (x, y, zf + abs(x) * 0.5), (x * 6, 0.45, -1), 0.17 - 0.012 * i, mark, hook=(0, 1, 0))
-            if 1 < i:
-                for s in (-1, 1):
-                    thorn(m, (s * (0.15 - 0.015 * (i - 2)), y - 0.04, 0.02), (s, 0.2, 0.55), 0.16, mark, hook=(0, 0.5, 0.5))
+        for i, y in enumerate((0.54, 0.46, 0.38, 0.31)):
+            if y < ph.HINGE[1]:
+                for x in ((-0.10, -0.045, 0.045, 0.10) if i < 3 else (-0.05, 0.05)):
+                    thorn(m, chest_root(x, y), (x * 6, 0.45, -1), 0.17 - 0.012 * (i + 2), mark, hook=(0, 1, 0))
+            for s in (-1, 1):
+                thorn(m, (s * (0.15 - 0.015 * i), y - 0.04, 0.02), (s, 0.2, 0.55), 0.16, mark, hook=(0, 0.5, 0.5))
+        for y in (0.58, 0.65, 0.72):
+            for s in (-1, 1):
+                x = s * (0.155 if y < 0.7 else 0.125)
+                thorn(m, chest_root(x, y), (s * 1.0, 0.45, -0.55), 0.15, mark, hook=(0, 1, 0))
     return m
+
+
+def chest_root(x, y):
+    """A point a little into the thorax's face at (x, y), where a thorn goes in."""
+    at, normal = sv.surface(ph.CHEST, ph.CHEST_E1, ph.CHEST_E2)
+    return tuple(at(x, y) - normal(x, y) * 0.006)
+
+
+def armor_hatch(mark):
+    """The tide's thorns on the hatch's armour, below its glass, round its hinge as it turns: raked down, under its
+    pilot's view."""
+    m = Mesh()
+    for x in (-0.10, -0.045, 0.045, 0.10):
+        thorn(m, chest_root(x, 0.475), (x * 5, -0.3, -1), 0.158, mark, hook=(0, 0.2, 0))
+    return bm.shift(m, ph.HINGE)
 
 
 def armor_head(mark):
@@ -554,6 +573,7 @@ ba.GLOW["eye2"] = np.array([0.25, 0.02, 0.01])
 FITS = [
     # name, maker, the parts it hangs on (None: MarkLooksPhasm.swift places it), feature, marks, atlas sizes, ground, seed
     ("torso", armor_torso, "torso", "armor", (1, 2, 3, 4), (256, 256, 512, 1024), 1.78, 301),
+    ("hatch", armor_hatch, "hatch", "armor", (4,), (256,), 1.9, 312),
     ("forearm", armor_forearm, ("forearm", "forearm_gun", "forearm_support"), "armor", (1, 2, 3, 4), (256, 256, 256, 512), 1.78, 304),
     ("thigh", armor_thigh, "thigh", "armor", (2, 3, 4), (256, 256, 512), 1.64, 303),
     ("head", armor_head, "head", "armor", (3, 4), (256, 512), 2.58, 302),

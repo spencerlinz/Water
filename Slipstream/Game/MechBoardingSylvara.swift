@@ -66,12 +66,7 @@ extension Mech {
     static let sylvaraDeckClosing: (Float, Float) = (0.79, 0.88)
     static let sylvaraCanopyClosing: (Float, Float) = (0.84, 0.94)
 
-    /// From this it stands up, and its hull comes round to where its pilot looks (`MechStates.kneelOn`,
-    /// `mechTakeAim`): the first mech's moments, or SYLVARA's, its pilot seated later.
-    var boardRiseAt: Float { kind == .sylvara ? 0.8 : Mech.boardRise }
-    var boardTurnAt: Float { kind == .sylvara ? 0.8 : Mech.boardTurn }
-    /// From this its pilot looks out through its glass, not at it.
-    var boardInsideAt: Float { kind == .sylvara ? Mech.sylvaraDuckIn.0 : Mech.boardStepIn.0 + 0.04 }
+    // (Its moments to rise, turn and look out from: `MechBoarding.swift`'s hooks.)
 
     /// Where SYLVARA is weak, or another mech: its cockpit, or the first mech's visor.
     func weakSpot(_ p: Pose) -> float3 {

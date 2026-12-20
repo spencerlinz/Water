@@ -81,6 +81,27 @@ extension Game {
     private static func ease(_ t: Float) -> Float { let c = saturate(t); return c * c * (3 - 2 * c) }
     private static func phase(_ u: Float, _ p: (Float, Float)) -> Float { saturate((u - p.0) / (p.1 - p.0)) }
 
+    /// Use, in the seat: climbing out begins, the way in played backward (`embarkT` back down to 0), and they are out where
+    /// it puts them down (`finishLeaving`).
+    func startLeaving(_ s: Soldier, _ m: Mech) {
+        m.leaving = true
+        m.embarkT = Swift.min(m.embarkT, 1)
+        m.firing = false
+        s.scoped = false
+        if s === player { onSound?(.mechLeave(m.kind)) }
+    }
+
+    /// The way out has played through: they stand where it set them down.
+    func finishLeaving(_ s: Soldier, _ m: Mech) {
+        leaveMech(s, m, ejected: false, at: leavingFeet(m))
+    }
+
+    /// Where a mech's way out leaves its pilot standing (nil: beside it, wherever there is room). Each way in says.
+    func leavingFeet(_ m: Mech) -> float3? {
+        if m.boardsByHand { return boardingState(m, pose(of: m, boarding: false)).boarding.feet }
+        return nil
+    }
+
     /// Whether a mech is being climbed into by hand now.
     static func boarding(_ m: Mech) -> Bool { m.boardsByHand && m.pilot != nil && m.embarkT < 1 }
 

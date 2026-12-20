@@ -127,6 +127,23 @@ Each mech gets in its own way:
 - Until a mech has its own way in, it keeps the old quick climb, and you see out from its cockpit point with its hull
   drawn around you.
 
+## Getting out
+
+Use in the seat plays the way in backward (`startLeaving`, `MechBoarding.swift`). `Mech.leaving` is set, and `embarkT`
+runs from 1 back down to 0 over `spec.embarkTime * Mech.leaveTimeScale`. Everything drawn from `embarkT` (the bow, the
+visor, the hand, the pilot's eye, the kneel) reverses with it. At 0, `finishLeaving` stands the pilot where
+`leavingFeet` says (for the first mech, where its hand sets them down), or beside the mech if that spot is blocked.
+`leaving` goes to clients as bit 4 of the mech's flags. Ejection, being downed, wrecks and the killstreak modes still
+leave at once.
+
+## The panel from the seat
+
+Each mech's own panel takes its look from its cab: `MechHUDStyle` in `HUDMechStyle.swift`, chosen by `HUD.mechStyle`.
+The first mech has phosphor-green labels and ready bars like its screens, the amber of its status pod for its armour,
+corner brackets, and hazard stripes like its visor release. From a mech's seat or the anti-mech suit, the panels round
+the edges (the banner, the compass, the minimap, the mech's own panel) are fainter, so the view comes through
+(`HUD.seeThrough`).
+
 ## THE SEEKER
 
 THE SEEKER has arms (a vine-wrapped right arm with three talons round the wrist, and a fist), so it **picks you up
@@ -152,9 +169,9 @@ lenses are its red eyes), and the grille. It is **hinged at the chin**, along X 
 the collar. It **drops forward 95°**, like a jaw.
 
 - **Why the chin.** Lying open, the hatch's inside becomes the step. The chin band inside it has a rubber tread, under
-  the instrument dash, about 0.3 m deep in the world, and the talons set you down on it, the dash just past your toes. A hinge at the top would hang the
-  face over the opening, which the brow and the crown vines already crowd. A side hinge would swing the goggles into the
-  shoulders.
+  the instrument dash, about 0.3 m deep in the world, and the talons set you down on it, the dash just past your toes.
+  A hinge at the top would hang the face over the opening, which the brow and the crown vines already crowd. A side
+  hinge would swing the goggles into the shoulders.
 - **Knuckles.** Three fixed knuckles on the collar (at x −0.17…−0.11, ±0.025 and 0.11…0.17) alternate with two on the
   hatch (±0.035…0.1), with brackets behind them. A chrome pin runs through all five.
 - **Travel.** It opens 95°. Its outer face then points down and forward, and its inner face is a dish lying almost

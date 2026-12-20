@@ -2317,7 +2317,7 @@ final class Presenter {
                 var p = game.pose(of: m)
                 var boarding: MechBoarding?
                 if Game.boarding(m) {
-                    if boardFrom?.mech != m.id { boardFrom = (m.id, pilot === player ? lastFootEye : nil) }
+                    if boardFrom?.mech != m.id { boardFrom = (m.id, pilot === player && !m.leaving ? lastFootEye : nil) }
                     let state = game.boardingState(m, game.pose(of: m, boarding: false), from: boardFrom?.eye)
                     p = state.pose
                     boarding = state.boarding

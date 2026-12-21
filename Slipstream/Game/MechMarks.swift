@@ -277,7 +277,7 @@ extension Mech {
     var bubbleHealRate: Float { at(.bubble, [Mech.bubbleHeal, Mech.bubbleHeal, 300, 400, 500]) }
     var bubbleLasts: Float { at(.bubble, [Mech.bubbleTime, Mech.bubbleTime, 25, 30, 35]) }
     var bubbleRest: Float { at(.bubble, [Mech.bubbleCooldown, Mech.bubbleCooldown, Mech.bubbleCooldown, 45, 40]) }
-    var spearRest: Float { at(.cannon, [Mech.spearCooldown, Mech.spearCooldown, 5.5, 4, 3]) }
+    var spearRest: Float { at(.cannon, [Mech.spearCooldown, Mech.spearCooldown, 6, 4, 3]) }
     /// PHASM: how long it holds still to be gone, and how hard its first shot out hits; cluster grenades carried and
     /// how often one comes back; its pistol's reload; its blink's reach and rest.
     var cloakStill: Float { at(.cloak, [Mech.phasmStill, Mech.phasmStill, 2, 1.2, 0.6]) }

@@ -304,7 +304,6 @@ final class SkyDome {
         u.skyDisc = disc
         u.hazeAway = float4(hazeAway * lift, look.f("blue", 1))
         u.hazeSun = float4(hazeSun * lift, look.f("hazeTight", 0.7))
-        u.fogColor = (hazeAway + hazeSun * SkyDome.lobe(0.3, look.f("hazeTight", 0.7))) * lift
         let w = wind * clock
         u.cloudWind = float4(w.x, bake.layer.x, w.y, look.f("shade", 0))
         u.cloudCover = bake.cover

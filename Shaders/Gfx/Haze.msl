@@ -78,7 +78,17 @@ static float3 hazeThrough(float depth, constant FrameUniforms &frame) {
     return exp(-depth * float3(1.0 - 0.22 * b, 1.0, 1.0 + 0.35 * b));
 }
 
+// The light of the haze between the eye and a thing `dist` off along `dir`. For 300 metres it is as bright as the map's own fog
+// (`fogColor`) whichever way one looks, only tinted as the sky is: with the depth above, what veils somebody within a rifle's
+// range is what always did, on every map and every graphics step. Past that it goes over to the sky's own light.
+static float3 hazeAt(float3 dir, float dist, constant FrameUniforms &frame) {
+    float3 light = hazeLight(dir, frame);
+    const float3 lum = float3(0.3, 0.6, 0.1);
+    float same = dot(frame.fogColor, lum) / max(dot(light, lum), 1e-4);
+    return light * mix(same, 1.0, smoothstep(300.0, 1000.0, dist));
+}
+
 static float3 applyFog(float3 color, float3 world, float camDist, constant FrameUniforms &frame) {
     float3 T = hazeThrough(hazeDepth(world, camDist, frame), frame);
-    return color * T + hazeLight((world - frame.cameraPos) / max(camDist, 1e-3), frame) * (1.0 - T);
+    return color * T + hazeAt((world - frame.cameraPos) / max(camDist, 1e-3), camDist, frame) * (1.0 - T);
 }

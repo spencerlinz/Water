@@ -1049,11 +1049,12 @@ recipe in `Assets/skies.json` named after the environment's `skyFile` (edit it a
   wind and shift as you move, and a new picture of them is made a tile at a time and faded in every minute or so. The same
   sky, as a dome, is what lights and reflects in everything (`skyAmbient`).
 - **Haze** (`Shaders/Gfx/Haze.msl`) takes the sky's own colour in the direction looked. Its first 300 m count exactly as
-  they always have, on every graphics step, so nobody is easier or harder to see; past that it thins with distance.
+  they always have and are as bright as the map's own fog (`fogColor`), on every graphics step, so nobody is easier or
+  harder to see; past that it thins with distance.
 - **The far country** past the map's edge is fields, woods, towns and ranges of hills, drawn from the same function on the
   last of the terrain (`FarGround.msl`) and in the sky's pass beyond it.
-- At the top two steps clouds also cast drifting shadows (`cloudShade`) and light shafts fan out round the sun
-  (`SunShafts.msl`). `WATER_SKY_REPORT=1` prints each sky's brightness and how long it took.
+- At the top two steps clouds also cast drifting shadows (`cloudShade`) and light shafts fan out round the sun, over
+  what is past 300 m only (`SunShafts.msl`). `WATER_SKY_REPORT=1` prints each sky's brightness and how long it took.
 
 ### Vegetation
 

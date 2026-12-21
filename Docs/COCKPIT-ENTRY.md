@@ -154,9 +154,10 @@ small grab for lifting its pilot. Numbers are in its parts' units (×3 in the wo
 
 ### The cab
 
-- **Seat.** The pilot's eyes are at (0, 1.44, −0.3), in the middle of the dome, which is a sphere of radius 0.66
+- **Seat.** The pilot's eyes are at (0, 1.56, −0.3), above the middle of the dome, which is a sphere of radius 0.66
   round (0, 1.12, −0.15). There is a floor at 1.05 and a sill ring round the inside. An inner lining covers the
-  armoured back behind the seat. What's in the cab is under "Inside the cab", below.
+  armoured back behind the seat. What's in the cab is under "Inside the cab", below; why the eye is that high is
+  under "Seeing out".
 - **What stays put.** A glazed band 24° wide runs up each side of the dome from the deck (the coaming), with a rail
   along its top that the canopy closes onto. Behind, a roll bar crosses the dome, and behind that is the armoured
   back.
@@ -181,7 +182,7 @@ first mech's: one display on the desk, and the other two on the side consoles.
   - the seat, on a pedestal on two rails: split cushions between bolsters, a back in two pads, and a winged headrest
     on two posts. The shoulder straps and lap belt lie open. A striped pull-ring between the knees blows the canopy
     off and fires the seat;
-  - two pedals in the footwell on tread strips;
+  - two pedals on tread strips, on a footrest raised 0.06 off the floor;
   - a console either side at armrest height. Each has a display at its front, raised and angled at your eye so it
     sits above the game's HUD (attitude on the left, map on the right). Behind each display are switches, two knobs
     and a label;
@@ -192,9 +193,29 @@ first mech's: one display on the desk, and the other two on the side consoles.
 - **Glow.** `Tools/build_mech_anvil.py` writes the tagged faces' light (`bm.glow_map`) into the same emissive texture as
   the eyes and emitters, scaled to the first mech's brightness. Its dials use their own `_dial_model`, whose bezel is
   an open ring: in `build_mech.py`'s version, `lathe` caps the bezel's outer end, and that cap covers the glowing face.
-- **Clearance.** Shut, the desk is 0.1 from the seat and consoles; once the canopy is 10° open, it is 0.2 clear. It
-  stays inside the glass (0.655 from the dome's centre, against 0.66). From the seat, with the wider view, the desk
-  and both side displays are above the HUD band at the bottom of the screen.
+- **Clearance.** Shut, the desk's foot is 0.064 (19 cm) above the pedals' toes, its nearest to anything that stays
+  put; once the canopy is 10° open, it is 0.19 clear. It stays inside the glass (0.655 from the dome's centre, against
+  0.66).
+
+### Seeing out
+
+The seat, its consoles and everything on them stand 0.12 (36 cm) up off the floor on risers (`CAB_LIFT`), and the
+footrest 0.06 (`FOOT_LIFT`). This is the design eye point: the pilot sits high in the dome, so the sill, the
+canopy's bottom rails and the desk all drop into the bottom of the view. The consoles and their displays rise with
+the seat, so they stay at the same height for the pilot's arms and eye. The pilot's eye is 0.27 above the cushion (81
+cm), and the canopy and its glass are still at least 0.2 (62 cm) from their eyes; shut, its bottom rails pass 0.07
+from the side displays' housings.
+
+Looking ahead, measured with `--seat-views` (the cab's pixels against the same frame without the mech):
+
+| | whole screen | centre box (20–80%) | top two-thirds | the desk's top, across the middle third |
+|---|---|---|---|---|
+| before (eye at 1.44) | 33.5% | 25% | 4.4% | 39% up the screen |
+| now (eye at 1.56) | 25.5% | 6.1% | 1.3% | 22% up the screen |
+
+Looking ahead, the desk's lamp row shows just above the HUD's panel. The radar, dials and switches are under it, and
+looking down shows the whole desk. The side displays stay beside the view's lower corners, at the pilot's eye
+height relative to the seat as before.
 
 ### The canopy and its hinge
 

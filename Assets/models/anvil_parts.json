@@ -3,7 +3,7 @@
     "pelvis": {"model": "anvil_pelvis", "pivot": [0.0, 0.42, 0.0],
                 "points": {"hipL": [-0.88, 0.0, 0.0], "hipR": [0.88, 0.0, 0.0], "waist": [0.0, 0.5, 0.0]}},
     "hull": {"model": "anvil_hull", "pivot": [0.0, 0.02, -0.12985],
-              "points": {"shoulderL": [-1.12, 1.0, 0.0], "shoulderR": [1.12, 1.0, 0.0], "podL": [-1.18, 1.52, 0.1], "podR": [1.18, 1.52, 0.1], "eye": [0.0, 1.44, -0.3], "back": [0.0, 0.9, 0.85], "ventL": [-0.6, 1.25, 0.78], "ventR": [0.6, 1.25, 0.78], "hinge": [0.0, 1.885, -0.04]}},
+              "points": {"shoulderL": [-1.12, 1.0, 0.0], "shoulderR": [1.12, 1.0, 0.0], "podL": [-1.18, 1.52, 0.1], "podR": [1.18, 1.52, 0.1], "eye": [0.0, 1.56, -0.3], "back": [0.0, 0.9, 0.85], "ventL": [-0.6, 1.25, 0.78], "ventR": [0.6, 1.25, 0.78], "hinge": [0.0, 1.885, -0.04]}},
     "thigh": {"model": "anvil_thigh", "pivot": [0.0, 1.27, -0.0158],
                "points": {"knee": [0.0, -1.0, 0.0]}},
     "shin": {"model": "anvil_shin", "pivot": [0.0, 1.1, 0.00354],
@@ -28,7 +28,7 @@
               "points": {"chest": [0.0, -0.125, -0.055], "finger0": [0.095, -0.085, -0.006], "finger1": [0.095, -0.165, -0.006], "thumb": [-0.095, -0.125, -0.006]}},
     "grab_finger": {"model": "anvil_grab_finger", "pivot": [0.04168, 0.02, 0.05804],
                      "points": {}},
-    "cockpit": {"model": "anvil_cockpit", "pivot": [0.0, -1.05, 0.4235],
+    "cockpit": {"model": "anvil_cockpit", "pivot": [0.0, -1.05, 0.395],
                  "points": {}},
     "dash": {"model": "anvil_dash", "pivot": [0.0, 0.75067, 0.6655],
               "points": {}}

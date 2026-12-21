@@ -259,9 +259,13 @@ ROLL_TH = 1.80
 # The hinge's axis, along X over the seam between the canopy's rear bow and the roll bar; the canopy turns about it.
 HINGE = np.array([0.0, 1.885, -0.04])
 CANOPY_OPEN = math.radians(150)
-# Where the pilot's eyes are, sitting in the seat; the cab's floor.
-SEAT_EYE = np.array([0.0, 1.44, -0.3])
+# The cab's floor; how far its seat, consoles and footrest stand up off it; where the pilot's eyes are, sitting in the
+# seat. Set high, at the design eye point, so the sill, the canopy's rails and the desk all sit in the bottom quarter
+# of their view ahead (Docs/COCKPIT-ENTRY.md, "ANVIL", "Seeing out").
 FLOOR = 1.05
+CAB_LIFT = 0.12
+FOOT_LIFT = 0.06
+SEAT_EYE = np.array([0.0, 1.44 + CAB_LIFT, -0.3])
 # The latches: a tongue under the canopy's hub into a keeper on the hull's front lip, and one on each of its bottom
 # rails into a block on the coaming's top rail.
 LATCH_TH = 1.1
@@ -503,15 +507,17 @@ def cockpit():
     """What stays in the cab: the seat, a console each side (with the stick on the right and the throttle on the
     left), and the pedals."""
     m = Mesh()
-    e = SEAT_EYE
-    # Tread strips on the floor ahead of the seat, and two pedals in the footwell on their hinges.
-    for z in np.linspace(-0.74, -0.5, 6):
-        box(m, -0.13, 0.13, FLOOR, FLOOR + 0.005, z - 0.007, z + 0.007, "rubber", bevel=0.002)
+    e = SEAT_EYE - (0, CAB_LIFT, 0)   # built at the floor, then stood up on its risers
+    # Tread strips on the footrest ahead of the seat, and two pedals on it on their hinges. The footrest stands lower
+    # than the rest (`FOOT_LIFT`), so the pilot's toes stay clear of the desk's foot with the canopy shut.
+    fl = FLOOR - CAB_LIFT + FOOT_LIFT
+    for z in np.linspace(-0.68, -0.5, 5):
+        box(m, -0.13, 0.13, fl, fl + 0.005, z - 0.007, z + 0.007, "rubber", bevel=0.002)
     for sx in (-1, 1):
-        cylinder(m, (sx * 0.06 - 0.02, FLOOR + 0.012, -0.55), (sx * 0.06 + 0.02, FLOOR + 0.012, -0.55), 0.007, "chrome", 8)
+        cylinder(m, (sx * 0.06 - 0.02, fl + 0.012, -0.525), (sx * 0.06 + 0.02, fl + 0.012, -0.525), 0.007, "chrome", 8)
         ped = unit((0, 0.45, -1))
-        obox(m, (sx * 0.06, FLOOR + 0.03, -0.585), ((1, 0, 0), ped, np.cross((1, 0, 0), ped)), (0.018, 0.042, 0.005), "frame", bevel=0.003)
-        obox(m, (sx * 0.06, FLOOR + 0.03, -0.585) + np.cross((1, 0, 0), ped) * 0.006, ((1, 0, 0), ped, np.cross((1, 0, 0), ped)),
+        obox(m, (sx * 0.06, fl + 0.03, -0.56), ((1, 0, 0), ped, np.cross((1, 0, 0), ped)), (0.018, 0.042, 0.005), "frame", bevel=0.003)
+        obox(m, (sx * 0.06, fl + 0.03, -0.56) + np.cross((1, 0, 0), ped) * 0.006, ((1, 0, 0), ped, np.cross((1, 0, 0), ped)),
              (0.015, 0.036, 0.002), "rubber", bevel=0.001)
     # The seat: its pedestal on two rails, split cushions between bolsters, a back in two pads, and a winged
     # headrest; the harness lying open; the striped pull-ring between the knees that blows the canopy off and fires it.
@@ -597,6 +603,14 @@ def cockpit():
         b = a + np.array([0.0, 0.04, -0.015])
         cylinder(m, a, b, 0.0034, "chrome", 8)
         cylinder(m, b + np.array([-0.011, 0, 0]), b + np.array([0.011, 0, 0]), 0.0052, "rubber", 10)
+    # All of it stands `CAB_LIFT` up on risers off the floor: a riser under the seat's rails and the consoles' plinths;
+    # the footrest in the footwell, `FOOT_LIFT` up.
+    m = bm.shift(m, (0, -CAB_LIFT, 0))
+    box(m, -0.135, 0.135, FLOOR, FLOOR + FOOT_LIFT, -0.7, -0.46, "frame", bevel=0.01)
+    box(m, -0.11, 0.11, FLOOR, FLOOR + CAB_LIFT, -0.47, -0.09, "frame", bevel=0.01)
+    for sx in (-1, 1):
+        x0, x1 = sorted((sx * 0.15, sx * 0.275))
+        box(m, x0, x1, FLOOR, FLOOR + CAB_LIFT + 0.004, -0.485, -0.175, "frame", bevel=0.008)
     return m, {}
 
 

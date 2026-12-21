@@ -52,6 +52,8 @@ extension Mech {
     /// Behind its shield it crouches this much (of the parts' size) and turns its left shoulder forward this far.
     static let clericBrace: Float = 0.5
     static let guardTurn: Float = 0.3
+    /// And leans forward into it this far (radians).
+    static let guardLean: Float = 0.1
     /// Seconds to raise the shield or lower it.
     static let guardTime: Float = 0.35
     /// The hinges of its tabard (on its hips) and its cape (on its back), and how long each hangs.
@@ -194,7 +196,7 @@ extension Mech {
         let turn = swing + -Mech.guardTurn * g + (0.35 * wind - 0.55 * whip) * (1 - done) - 0.2 * thrust
         p.torso = p.pelvis * float4x4(translation: float3(0, sp.waist, 0)) * float4x4(rotationZ: -upright)
             * float4x4(rotationY: yaw - legYaw + walkTwist + turn)
-            * float4x4(rotationX: -lean - bend - 0.1 * g - 0.12 * thrust - bow + 0.08 * wind * (1 - whip))
+            * float4x4(rotationX: -lean - bend - Mech.guardLean * g - 0.12 * thrust - bow + 0.08 * wind * (1 - whip))
         let up = float3(0, 1, 0)
         let aim = aimDir
         let flatFwd = float3(-sin(yaw), 0, -cos(yaw)), flatRight = float3(cos(yaw), 0, -sin(yaw))

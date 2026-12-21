@@ -1,0 +1,168 @@
+// After the scene is drawn: ambient occlusion from its depth (horizon-based, "ground truth"), the sun's contact shadows
+// for what is too small for the shadow map, both at half size, smoothed with an eye to depth, then laid over the picture:
+// the occlusion only on the light from the sky and round about, the contact shadows only on the sun's.
+
+static float lpDepth(texture2d<float> depth, float2 uv) { return depth.sample(pointClamp, uv, level(0.0)).r; }
+
+static float3 lpPos(float2 uv, float d, constant LightPassUniforms &lp) {
+    float z = lp.lens.x / max(d, 1e-7);
+    return float3((uv.x * 2.0 - 1.0) * z / lp.lens.y, (1.0 - uv.y * 2.0) * z / lp.lens.z, -z);
+}
+
+static float2 lpUV(float3 p, constant LightPassUniforms &lp) {
+    float z = max(-p.z, 1e-4);
+    return float2(p.x * lp.lens.y / z * 0.5 + 0.5, 0.5 - p.y * lp.lens.z / z * 0.5);
+}
+
+static float3 lpNormal(float2 uv, float3 P, float d, texture2d<float> depth, constant LightPassUniforms &lp) {
+    float2 tx = lp.size.zw;
+    float dR = lpDepth(depth, uv + float2(tx.x, 0)), dL = lpDepth(depth, uv - float2(tx.x, 0));
+    float dU = lpDepth(depth, uv - float2(0, tx.y)), dD = lpDepth(depth, uv + float2(0, tx.y));
+    // The nearer in depth of the two either side is on the same surface.
+    float3 dx = abs(dR - d) < abs(dL - d) ? lpPos(uv + float2(tx.x, 0), dR, lp) - P : P - lpPos(uv - float2(tx.x, 0), dL, lp);
+    float3 dy = abs(dU - d) < abs(dD - d) ? lpPos(uv - float2(0, tx.y), dU, lp) - P : P - lpPos(uv + float2(0, tx.y), dD, lp);
+    float3 N = normalize(cross(dx, dy));
+    return dot(N, P) > 0.0 ? -N : N;
+}
+
+fragment float4 light_ao_fs(SkyOut in [[stage_in]],
+                            constant PostUniforms &post [[buffer(0)]],
+                            constant LightPassUniforms &lp [[buffer(1)]],
+                            texture2d<float> depth [[texture(0)]]) {
+    int2 px = int2(in.position.xy);
+    float2 uv = (float2(px * 2) + 0.5) * lp.size.zw;
+    float d = lpDepth(depth, uv);
+    if (d < 1e-6) return float4(1.0, 1.0, 1e5, 1.0);
+    if (d > 0.55) {
+        // The gun in hand: its own small scale, as before.
+        float3 vp = vmViewPos(uv, d, post);
+        return float4(vmOcclusion(uv, d, in.position.xy, post, depth), 1.0, -vp.z, 1.0);
+    }
+    float3 P = lpPos(uv, d, lp);
+    float z = -P.z;
+    if (z > 900.0) return float4(1.0, 1.0, z, 1.0);
+    float3 N = lpNormal(uv, P, d, depth, lp);
+    float3 V = normalize(-P);
+    // Off the surface a hair, more the further away (the depth's own steps).
+    P += N * (0.002 + z * 0.0006);
+
+    // Sixteen different turns over each four by four pixels, which the smoothing then averages.
+    float turn = float((((px.x + px.y) & 3) << 2) + (px.x & 3)) / 16.0;
+    float step0 = float((px.y - px.x) & 3) / 4.0;
+    int slices = int(lp.look.x), steps = int(lp.look.y);
+    float R = max(lp.look.z, z * 0.03);
+    float rv = min(R * lp.lens.z * 0.5 / z, 0.22);
+    float aspect = lp.size.y / lp.size.x;
+    float sum = 0.0;
+    for (int s = 0; s < slices; ++s) {
+        float phi = (float(s) + turn) * M_PI_F / float(slices);
+        float2 dir = float2(cos(phi), sin(phi));
+        float3 dirV = float3(dir, 0.0);
+        float3 ortho = dirV - V * dot(dirV, V);
+        float3 axis = normalize(cross(ortho, V));
+        float3 projN = N - axis * dot(N, axis);
+        float len = max(length(projN), 1e-4);
+        float n = sign(dot(ortho, projN)) * acos(saturate(dot(projN, V) / len));
+        float low[2] = {cos(n + M_PI_2_F), cos(n - M_PI_2_F)};
+        float h[2] = {low[0], low[1]};
+        for (int k = 0; k < steps; ++k) {
+            float t = (float(k) + step0 + 0.15) / float(steps);
+            // Closer together near by: one sweep takes in both the crease and the wall a stride away.
+            float2 off = float2(dir.x * aspect, -dir.y) * (t * t * rv);
+            off += float2(dir.x, -dir.y) * lp.size.zw * 1.4;
+            for (int side = 0; side < 2; ++side) {
+                float sd = lpDepth(depth, side == 0 ? uv + off : uv - off);
+                if (sd > 0.55) continue;
+                float3 v = lpPos(side == 0 ? uv + off : uv - off, sd, lp) - P;
+                float dist = length(v);
+                float w = saturate((1.0 - dist / R) * 1.6);
+                h[side] = max(h[side], mix(low[side], dot(v, V) / max(dist, 1e-4), w));
+            }
+        }
+        float h0 = -acos(clamp(h[1], -1.0, 1.0)), h1 = acos(clamp(h[0], -1.0, 1.0));
+        h0 = n + max(h0 - n, -M_PI_2_F);
+        h1 = n + min(h1 - n, M_PI_2_F);
+        float cn = cos(n), sn = sin(n);
+        sum += len * ((cn + 2.0 * h0 * sn - cos(2.0 * h0 - n)) + (cn + 2.0 * h1 * sn - cos(2.0 * h1 - n))) * 0.25;
+    }
+    float ao = saturate(sum / float(slices));
+
+    // Toward the sun a few tens of centimetres: does anything drawn stand in the way?
+    float contact = 1.0;
+    float near = 1.0 - smoothstep(28.0, 45.0, z);
+    if (lp.sun.w * near > 0.01 && dot(N, lp.sun.xyz) > 0.03) {
+        float reach = 0.10 + 0.022 * min(z, 20.0);
+        const int walk = 9;
+        for (int k = 0; k < walk; ++k) {
+            float t = (float(k) + 0.3 + step0 * 0.7) / float(walk);
+            float3 q = P + lp.sun.xyz * (reach * t);
+            float2 quv = lpUV(q, lp);
+            if (any(quv < 0.0) || any(quv > 1.0)) break;
+            float sd = lpDepth(depth, quv);
+            if (sd > 0.55) continue;
+            float behind = -q.z - lp.lens.x / max(sd, 1e-7);
+            if (behind > 0.006 + z * 0.0012 && behind < 0.08 + reach * 0.5) {
+                contact = mix(1.0, smoothstep(0.55, 1.0, t), lp.sun.w * near);
+                break;
+            }
+        }
+    }
+    return float4(ao, contact, z, 1.0);
+}
+
+fragment float4 light_blur_fs(SkyOut in [[stage_in]], texture2d<float> src [[texture(0)]]) {
+    int2 px = int2(in.position.xy);
+    int2 last = int2(src.get_width(), src.get_height()) - 1;
+    float4 c = src.read(uint2(px));
+    float2 sum = 0.0;
+    float total = 0.0;
+    float allow = 1.0 / (0.03 + c.z * 0.02);
+    for (int y = -2; y <= 1; ++y) {
+        for (int x = -2; x <= 1; ++x) {
+            float4 s = src.read(uint2(clamp(px + int2(x, y), int2(0), last)));
+            float w = saturate(1.0 - abs(s.z - c.z) * allow) + 1e-4;
+            sum += s.xy * w;
+            total += w;
+        }
+    }
+    return float4(sum / total, c.z, 1.0);
+}
+
+// Over the scene, in place: its own colour read back from the tile, its alpha how much of its light is ambient.
+fragment float4 light_apply_fs(SkyOut in [[stage_in]],
+                               float4 dst [[color(0)]],
+                               constant LightPassUniforms &lp [[buffer(1)]],
+                               texture2d<float> light [[texture(0)]],
+                               texture2d<float> depth [[texture(1)]],
+                               texture2d<float> smoke [[texture(2)]]) {
+    float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
+    float d = lpDepth(depth, uv);
+    if (d < 1e-6) return dst;
+    float z = d > 0.55 ? 0.02 / max((d - 0.55) / 0.45, 1e-5) : lp.lens.x / d;
+    // The four half-size pixels round this one, by how near they are, across and in depth.
+    float2 h = in.position.xy * 0.5 - 0.25;
+    int2 b = int2(floor(h - 0.25));
+    float2 f = saturate(h - 0.25 - float2(b));
+    int2 last = int2(light.get_width(), light.get_height()) - 1;
+    float allow = 1.0 / (0.03 + z * 0.02);
+    float2 sum = 0.0;
+    float total = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        int2 o = int2(k & 1, k >> 1);
+        float4 s = light.read(uint2(clamp(b + o, int2(0), last)));
+        float w = (o.x ? f.x : 1.0 - f.x) * (o.y ? f.y : 1.0 - f.y) + 0.02;
+        w *= saturate(1.0 - abs(s.z - z) * allow) + 1e-3;
+        sum += s.xy * w;
+        total += w;
+    }
+    float2 l = sum / total;
+    float clear = 1.0 - smoke.sample(linearClamp, uv).r;
+    float ao = mix(1.0, l.x, lp.look.w * clear);
+    float contact = mix(1.0, l.y, clear);
+    float share = saturate(dst.a);
+    // Light off pale and coloured things finds its way back into a corner, tinted by them.
+    float top = max(max(dst.r, dst.g), max(dst.b, 1e-4));
+    float3 a = dst.rgb / top * 0.5;
+    float3 many = max(float3(ao), ((ao * (2.0404 * a - 0.3324) + (-4.7951 * a + 0.6417)) * ao + (2.7552 * a + 0.6903)) * ao);
+    return float4(dst.rgb * (many * share + contact * (1.0 - share)), dst.a);
+}

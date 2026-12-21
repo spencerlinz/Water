@@ -1,0 +1,76 @@
+// The sun's shadows at the two top graphics steps: sharp where a thing touches what it shades and softer the further the
+// shade falls (percentage-closer soft shadows), over three cascades: the close one, a middle one (`frame.shadowMid`,
+// slice 2) and the wide one. `shadowAt` (Shaders.msl) hands over to `sunShadow` there.
+
+// A pattern that is different from each pixel to the next and evens out over a few: turns the taps below.
+static float lightNoise(float3 world, constant FrameUniforms &frame) {
+    float4 c = frame.viewProj * float4(world, 1.0);
+    float2 px = floor((c.xy / max(c.w, 1e-5) * 0.5 + 0.5) * frame.lightInfo.xy);
+    return fract(52.9829189 * fract(dot(px, float2(0.06711056, 0.00583715))));
+}
+
+// One cascade. `push` metres out along the normal, `bias` in the map's depth, `search` metres round to look for what is
+// in the way (and the softest edge there is). `edge`: how near the map's own edge the point is, 1 on it.
+static float sunShadowIn(float3 world, float3 n, int slice, constant matrix_float4x4 &M, float push, float bias, float search,
+                         float noise, int taps, depth2d_array<float> map, thread float &edge) {
+    float3 s = (M * float4(world + n * push, 1.0)).xyz;
+    float2 uv = s.xy * float2(0.5, -0.5) + 0.5;
+    edge = max(abs(s.x), abs(s.y));
+    if (edge >= 1.0) return 1.0;
+    float3 rx = float3(M[0][0], M[1][0], M[2][0]), ry = float3(M[0][1], M[1][1], M[2][1]), rz = float3(M[0][2], M[1][2], M[2][2]);
+    float perM = length(rx) * 0.5;       // of the map's width, to a metre
+    float deep = length(rz);             // of its depth, to a metre
+    float texel = 1.0 / (float(map.get_width()) * perM);   // metres
+    // The surface's own slope in the map, so taps to the side are held against the surface there, not against its depth here.
+    float3 nl = float3(dot(n, rx) / (perM * 2.0), dot(n, ry) / length(ry), dot(n, rz) / deep);
+    float2 slope = nl.z < -0.08 ? clamp(-nl.xy / nl.z, -5.0, 5.0) : float2(0.0);
+    slope *= deep;
+    float z = s.z - bias;
+    // Turned from tap to tap by the golden angle.
+    const float2x2 golden = float2x2(float2(-0.7373688, 0.6754903), float2(-0.6754903, -0.7373688));
+    float a = noise * 6.2831853;
+    float2 start = float2(cos(a), sin(a));
+
+    float reach = max(search, texel * 2.0);
+    const int looks = 10;
+    float2 dir = start;
+    float sum = 0.0, found = 0.0;
+    for (int i = 0; i < looks; ++i) {
+        float2 m = dir * (sqrt((float(i) + 0.5) / float(looks)) * reach);
+        float d = map.sample(pointClamp, uv + float2(m.x, -m.y) * perM, slice, level(0.0));
+        float at = z + dot(slope, m);
+        if (d < at) { sum += at - d; found += 1.0; }
+        dir = golden * dir;
+    }
+    if (found < 0.5) return 1.0;
+    // Nothing gets through anywhere round here.
+    if (found > float(looks) - 0.5) return 0.0;
+    // How far off what is in the way is, along the light: the sun's half width (a little generous, as haze makes it).
+    float off = sum / found / deep;
+    float r = clamp(off * 0.0085, texel * 1.1, reach);
+    dir = start;
+    float lit = 0.0;
+    for (int i = 0; i < taps; ++i) {
+        float2 m = dir * (sqrt((float(i) + 0.5) / float(taps)) * r);
+        lit += map.sample_compare(shadowSampler, uv + float2(m.x, -m.y) * perM, slice, z + dot(slope, m));
+        dir = golden * dir;
+    }
+    return lit / float(taps);
+}
+
+static float sunShadow(float3 world, float3 n, float camDist, constant FrameUniforms &frame, depth2d_array<float> map) {
+    float noise = lightNoise(world, frame);
+    int taps = frame.gfx.x > 3.5 ? 16 : 10;
+    float edge;
+    // From one cascade to the next over a few metres, mixed pixel by pixel.
+    float d = camDist + (noise - 0.5) * 3.0;
+    if (d < frame.shadowParams.x) {
+        return sunShadowIn(world, n, 0, frame.shadow[0], frame.shadowParams.y, frame.shadowDepthBias.x, 0.3, noise, taps, map, edge);
+    }
+    if (frame.shadowMidParams.w > 0.5 && camDist + (noise - 0.5) * 14.0 < frame.shadowMidParams.x) {
+        return sunShadowIn(world, n, 2, frame.shadowMid, frame.shadowMidParams.y, frame.shadowMidParams.z, 0.6, noise, taps, map, edge);
+    }
+    float lit = sunShadowIn(world, n, 1, frame.shadow[1], frame.shadowParams.z, frame.shadowDepthBias.y, 0.9, noise, taps, map, edge);
+    if (frame.heightFog.z > 0.5) lit = mix(lit, 1.0, smoothstep(0.82, 0.99, edge));
+    return lit;
+}

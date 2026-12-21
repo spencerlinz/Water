@@ -180,7 +180,7 @@ static float4 facadeOpaque(FacadeOut in, constant FrameUniforms &frame, constant
         scorch(albedo, rough, specular, soot);
         metal *= 1.0 - soot;
     }
-    return float4(shadeWorld(albedo, rough, metal, specular, arm.r, in.ao, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+    return shadeWorldLit(albedo, rough, metal, specular, arm.r, in.ao, N, Ng, in.world, frame, sky, shadowMap);
 }
 
 // ------------------------------------------------------------------ glass

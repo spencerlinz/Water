@@ -70,6 +70,8 @@ final class WorldStream {
     private var normalArr: MTLTexture!
     private var armArr: MTLTexture!
     private var uniforms: MTLBuffer!
+    /// What the ground is made of and how high it lies, for the sunlight it throws back (LightField.swift).
+    var lightGround: (cover: MTLTexture, heights: MTLTexture, uniforms: MTLBuffer, albedo: MTLTexture) { (coverTex, heightTex, uniforms, albedoArr) }
     private var gridVB: MTLBuffer!
     private var gridIB: MTLBuffer!
     private var gridIndexCount = 0
@@ -756,7 +758,7 @@ final class WorldStream {
         stats.fallbacks = 0
         stats.instances = 0
         sceneDraws.removeAll(keepingCapacity: true)
-        shadowDraws = [[], []]
+        shadowDraws = cascades.map { _ in [] }
         fullChunks.removeAll(keepingCapacity: true)
         let frustum = Frustum(viewProj)
         let cps = city.chunksPerSide
@@ -826,10 +828,10 @@ final class WorldStream {
         }
 
         // Shadow casters: the chunks whose boxes fall in each cascade.
-        var shadowTreeChunks: [[Int]] = [[], []]
-        for (ci, m) in cascades.enumerated() where ci < 2 {
+        var shadowTreeChunks: [[Int]] = cascades.map { _ in [] }
+        for (ci, m) in cascades.enumerated() {
             let reach = cascadeReach[ci]
-            let fine = ci == 0
+            let fine = ci != 1
             for chunk in 0..<(cps * cps) {
                 let c = city.chunks[chunk]
                 if c.isEmpty { continue }
@@ -901,7 +903,7 @@ final class WorldStream {
 
         // Instances of trees and props.
         sceneInstances = gatherInstances(treeChunks: treeChunks, propChunks: propChunks, eye: eye, frustum: frustum)
-        shadowInstances = [0, 1].map { ci in gatherInstances(treeChunks: shadowTreeChunks[ci], propChunks: ci == 0 ? propChunks : [], eye: eye, frustum: nil) }
+        shadowInstances = cascades.indices.map { ci in gatherInstances(treeChunks: shadowTreeChunks[ci], propChunks: ci == 0 ? propChunks : [], eye: eye, frustum: nil) }
         props?.prepare(eye: eye, viewProj: viewProj)
         vegetation?.prepare(eye: eye, viewProj: viewProj, planes: frustum.planes, cascadeReach: cascadeReach, time: time)
 
@@ -1198,6 +1200,12 @@ final class WorldStream {
     /// are brought down by, as they are in the picture.
     var hexRuin = HexRuinUniforms()
 
+    /// The trees round about from straight above, apart from all else (LightField.swift).
+    func encodeOverheadTrees(_ enc: MTLRenderCommandEncoder, lightVP: float4x4) {
+        bindGround(enc)
+        vegetation?.encodeShadow(enc, cascade: 3, lightVP: lightVP)
+    }
+
     func encodeShadow(_ enc: MTLRenderCommandEncoder, cascade: Int, lightVP: float4x4) {
         var vp = lightVP
         var ruin = hexRuin
@@ -1252,9 +1260,9 @@ final class WorldStream {
         }
         facades?.encodeShadow(enc, cascade: cascade, lightVP: lightVP)
         bindGround(enc)
-        if cascade == 0, let props {
+        if cascade == 0 || cascade == 2, let props {
             enc.setVertexBytes(&vp, length: MemoryLayout<float4x4>.stride, index: 1)
-            props.encodeShadow(enc)
+            props.encodeShadow(enc, middle: cascade == 2)
         }
         enc.setRenderPipelineState(pInstShadow)
         for batch in shadowInstances[cascade] {
@@ -1267,7 +1275,7 @@ final class WorldStream {
                 stats.triangles += sub.indexCount / 3 * batch.count
             }
         }
-        vegetation?.encodeShadow(enc, cascade: cascade, lightVP: lightVP)
+        if cascade != 3 { vegetation?.encodeShadow(enc, cascade: cascade, lightVP: lightVP) }
     }
 
     /// Draws the ground, the city and the near trees and props. The frame uniforms (buffer 1), sky (texture 3) and

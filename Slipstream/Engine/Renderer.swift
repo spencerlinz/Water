@@ -257,6 +257,8 @@ final class Renderer {
     /// The big map, drawn in streamed chunks (`WorldStream`) instead of one static buffer.
     private(set) var worldStream: WorldStream?
     private var library: MTLLibrary?
+    /// The sky's light, sunlight off what is round about, ambient occlusion and contact shadows (LightField.swift).
+    private var light: LightField?
 
     init?(device: MTLDevice) {
         self.device = device
@@ -295,14 +297,14 @@ final class Renderer {
         Icons.load(device: device)
     }
 
-    /// The sun's two shadow cascades, one slice each.
+    /// The sun's shadow cascades, a slice each: the close one, the wide one, and at the top two steps one between them.
     private static func makeShadowTexture(device: MTLDevice, size: Int) -> MTLTexture {
         let sd = MTLTextureDescriptor()
         sd.textureType = .type2DArray
         sd.pixelFormat = .depth32Float
         sd.width = size
         sd.height = size
-        sd.arrayLength = 2
+        sd.arrayLength = size >= 4096 ? 3 : 2
         sd.usage = [.renderTarget, .shaderRead]
         sd.storageMode = .private
         return device.makeTexture(descriptor: sd)!
@@ -357,6 +359,7 @@ final class Renderer {
             return false
         }
         library = lib
+        light = LightField(device: device, queue: queue, library: lib)
         func fn(_ n: String) -> MTLFunction { lib.makeFunction(name: n)! }
         func make(_ vs: String, _ fs: String?, color: MTLPixelFormat?, depth: Bool, blend: Bool = false) -> MTLRenderPipelineState? {
             let d = MTLRenderPipelineDescriptor()
@@ -561,6 +564,7 @@ final class Renderer {
             uniforms.ambient = 0.62 * (0.6 + 0.4 * p.light)
             uniforms.fogDensity = 0
             uniforms.gfx.x = Float(GraphicsQuality.top)
+            light?.fill(&uniforms, sky: skyTexture, size: float2(1200, 1200), sunlitGround: 0.25)
             // Light in the team's colour from behind on one side, white on the other, to lift them off the card.
             var lightPos = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
             var lightCol = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
@@ -684,6 +688,7 @@ final class Renderer {
             uniforms.ambient = 0.85
             uniforms.fogDensity = 0
             uniforms.gfx.x = Float(GraphicsQuality.top)
+            light?.fill(&uniforms, sky: skyTexture, size: float2(1200, 1200), sunlitGround: 0.25)
             var lightPos = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
             var lightCol = [float4](repeating: .zero, count: Int(MAX_DYNAMIC_LIGHTS))
             lightPos[0] = float4(-1.2, 0.7, -1.0, 6)
@@ -963,11 +968,17 @@ final class Renderer {
         var shadowParams = float4(26, 0.02 * texelScale, 0.06 * texelScale, 0)
         var shadowDepthBias = float2(0.0004, 0.0004)
         var cascadeReach: [Float] = [60, 400]
+        var cMid: float4x4?
+        var shadowMid = float4.zero
+        var overhead: float4x4?
+        if worldStream == nil, quality.step >= 3 { overhead = light?.overheadPass(eye: f.eye) }
         if let ws = worldStream {
             // Cascades that follow the camera: a sharp one for the first thirty metres, a wide one past it that
             // reaches further the higher the eye is above the ground.
             let groundBelow = ws.city.heightAt(f.eye.x, f.eye.z)
-            let far1 = simd_clamp((f.eye.y - groundBelow) * 2.2 + 320, 380, 1700) * quality.shadowDistance
+            var far1 = simd_clamp((f.eye.y - groundBelow) * 2.2 + 320, 380, 1700) * quality.shadowDistance
+            // At the top two steps the wide one reaches twice as far, and a middle one keeps what is nearer sharp.
+            if quality.step >= 3 { far1 *= far1 < 900 ? 2.2 : 1.5 }
             let r0: Float = 34, r1 = far1 * 0.62
             let back0: Float = 260, back1 = r1 + 450
             c0 = streamCascade(center: f.eye + forward * 15, radius: r0, back: back0)
@@ -976,9 +987,17 @@ final class Renderer {
             shadowParams = float4(29, 0.03 * texelScale, texel1 * 1.6, 0)
             shadowDepthBias = float2(0.06 / (back0 * 2), (0.25 + texel1) / (back1 * 2))
             cascadeReach = [r0 + 40, r1 + 200]
+            if quality.step >= 3 {
+                let rm: Float = 92, backM: Float = 320
+                cMid = streamCascade(center: f.eye + forward * 58, radius: rm, back: backM)
+                shadowMid = float4(108, 0.07, 0.12 / (backM * 2), 1)
+                cascadeReach.append(rm + 90)
+            }
             ws.debris = f.debris
+            // (The volume of light round the eye needs what stands there from above, now and then.)
+            if quality.step >= 3 { overhead = light?.overheadPass(eye: f.eye) }
             ws.vegetation?.treeDetail = quality.treeDetail
-            ws.prepare(eye: f.eye, viewProj: viewProj, cascades: [c0, c1], cascadeReach: cascadeReach, time: f.time)
+            ws.prepare(eye: f.eye, viewProj: viewProj, cascades: [c0, c1] + (cMid.map { [$0] } ?? []) + (overhead.map { [$0] } ?? []), cascadeReach: cascadeReach + (overhead == nil ? [] : [190]), time: f.time)
         }
         let hasViewModel = !f.vmItems.isEmpty || !f.vmSkins.isEmpty
         let vmShadow = viewModelShadowMatrix(f, forward: forward)
@@ -991,12 +1010,15 @@ final class Renderer {
         uniforms.vmShadow = vmShadow
         uniforms.cameraPos = f.eye
         uniforms.sunDir = sunDirection
-        uniforms.sunColor = environment.sunColor + float3(0.78, 0.84, 1.0) * (flash * 5)
+        uniforms.sunColor = LightField.sun(environment.sunColor) + float3(0.78, 0.84, 1.0) * (flash * 5)
         uniforms.fogColor = environment.fogColor * (1 + flash * 1.6)
         uniforms.fogDensity = environment.fogDensity
         uniforms.ambient = environment.ambient * (1 + flash * 1.6)
         uniforms.weather = float4(environment.wet, environment.rain, environment.cityLights, flash)
         uniforms.gfx = float4(Float(quality.step), 0, 0, 0)
+        light?.fill(&uniforms, sky: skyTexture, size: float2(Float(hdr.width), Float(hdr.height)))
+        uniforms.shadowMid = cMid ?? .identity
+        uniforms.shadowMidParams = shadowMid
         if !f.cityLamps.isEmpty {
             var pos = [float4](repeating: .zero, count: Int(CITY_LAMPS)), col = pos
             for (k, l) in f.cityLamps.prefix(Int(CITY_LAMPS)).enumerated() {
@@ -1059,7 +1081,7 @@ final class Renderer {
         for s in f.vmSkins { vmSkinBuffers.append(s.dualQuaternion ? upload(Renderer.dualQuaternions(s.palette)) : upload(s.palette)) }
 
         // Shadow cascades ------------------------------------------------------------
-        for (slice, matrix) in [c0, c1].enumerated() {
+        for (slice, matrix) in ([c0, c1] + (cMid.map { [$0] } ?? [])).enumerated() {
             let rp = MTLRenderPassDescriptor()
             rp.depthAttachment.texture = shadowTexture
             rp.depthAttachment.slice = slice
@@ -1096,7 +1118,7 @@ final class Renderer {
                 drawMesh(enc, model: item.model, depthOnly: true)
             }
             // The close-up cascade only reaches so far, and a far-off soldier's shadow can't be seen in the wide one.
-            let shadowReach: Float = slice == 0 ? 50 : 75
+            let shadowReach: Float = slice == 0 ? 50 : (slice == 1 ? 75 : 120)
             for (i, s) in f.skins.enumerated() where s.castsShadow && length(s.matrix.translation - f.eye) < shadowReach {
                 enc.setRenderPipelineState(s.dualQuaternion ? pShadowSkinDQ : pShadowSkin)
                 // Only the hair's vertices bend (the rest follow nothing: `lg` is 0), so the whole outfit can take the chain.
@@ -1114,6 +1136,42 @@ final class Renderer {
                 }
             }
             enc.endEncoding()
+        }
+
+        if let m = overhead, let target = light?.overhead {
+            for slice in 0..<2 {
+                let rp = MTLRenderPassDescriptor()
+                rp.depthAttachment.texture = target
+                rp.depthAttachment.slice = slice
+                rp.depthAttachment.loadAction = .clear
+                rp.depthAttachment.clearDepth = 1
+                rp.depthAttachment.storeAction = .store
+                guard let enc = cb.makeRenderCommandEncoder(descriptor: rp) else { continue }
+                enc.label = "overhead"
+                enc.setDepthStencilState(dsShadow)
+                enc.setCullMode(.none)
+                var lightVP = m
+                enc.setVertexBytes(&lightVP, length: MemoryLayout<float4x4>.stride, index: 1)
+                if let ws = worldStream {
+                    if slice == 0 { ws.encodeShadow(enc, cascade: 3, lightVP: m) } else { ws.encodeOverheadTrees(enc, lightVP: m) }
+                    enc.endEncoding()
+                    continue
+                }
+                enc.setRenderPipelineState(pShadow)
+                if slice == 0, let vb = mapVB, let ib = mapIB {
+                    var u = DrawUniforms(model: .identity, tint: .one, baked: .zero, metallic: 1, roughness: 1, useBaked: 0, normalStrength: 1, alphaCut: 0,
+                                         specular: 1, viewModel: 0, subsurface: 0, rim: .zero, hair: .zero, hairChain: .zero)
+                    enc.setVertexBytes(&u, length: MemoryLayout<DrawUniforms>.stride, index: 2)
+                    enc.setVertexBuffer(vb, offset: 0, index: 0)
+                    for c in mapChunks {
+                        enc.drawIndexedPrimitives(type: .triangle, indexCount: c.indexCount, indexType: .uint32, indexBuffer: ib, indexBufferOffset: c.indexStart * 4)
+                    }
+                }
+                enc.endEncoding()
+            }
+        }
+        if quality.step >= 3, dot(uniforms.sunColor, float3(0.3, 0.6, 0.1)) > 0.05 {
+            light?.encodeBounce(cb, uniforms: &uniforms, shadow: shadowTexture, eye: f.eye, world: worldStream, flash: flash > 0)
         }
 
         // The first-person gun and arms, from the sun, into their own map ---------------
@@ -1172,6 +1230,7 @@ final class Renderer {
         rp.depthAttachment.storeAction = .store
         guard var enc = cb.makeRenderCommandEncoder(descriptor: rp) else { return cb }
         enc.label = "scene"
+        light?.use(enc)
         enc.setFrontFacing(.counterClockwise)
         enc.setCullMode(.back)
         enc.setDepthStencilState(dsWrite)
@@ -1314,6 +1373,7 @@ final class Renderer {
                 guard let next = cb.makeRenderCommandEncoder(descriptor: again) else { return cb }
                 enc = next
                 enc.label = "water"
+                light?.use(enc)
                 enc.setFrontFacing(.counterClockwise)
                 enc.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
                 enc.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
@@ -1353,6 +1413,7 @@ final class Renderer {
             guard let next = cb.makeRenderCommandEncoder(descriptor: again) else { return cb }
             enc = next
             enc.label = "cloak"
+            light?.use(enc)
             enc.setFrontFacing(.counterClockwise)
             enc.setCullMode(.back)
             enc.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 1)
@@ -1462,6 +1523,7 @@ final class Renderer {
                 guard let next = cb.makeRenderCommandEncoder(descriptor: again) else { return cb }
                 enc = next
                 enc.label = "view model"
+                light?.use(enc)
                 // The clouds over the scene, drawn at half size and smoothed back up.
                 enc.setRenderPipelineState(apply)
                 enc.setDepthStencilState(dsAlways)
@@ -1537,7 +1599,11 @@ final class Renderer {
         }
 
         // Without ambient occlusion its strength is 0: the composite leaves it out, whatever `aoBlur` holds.
-        if quality.ambientOcclusion {
+        // (`LightField` lays its own over the scene here, on the light it belongs to; then the composite has none to add.)
+        if quality.ambientOcclusion, light?.encodeOcclusion(cb, scene: hdr, depth: depth, smoke: smokeDrawn ? smokeCover : noSmoke, post: post, view: view, near: near,
+                                                             sunDir: sunDirection, sunColor: uniforms.sunColor, strength: Swift.min(f.aoStrength * 1.25, 1), step: quality.step) == true {
+            post.aoStrength = 0
+        } else if quality.ambientOcclusion {
             fullscreen(aoRaw, pSSAO, texel: float2(1 / Float(depth.width), 1 / Float(depth.height))) { $0.setFragmentTexture(depth, index: 0) }
             fullscreen(aoBlur, pSSAOBlur, texel: float2(1 / Float(aoRaw.width), 1 / Float(aoRaw.height))) { $0.setFragmentTexture(aoRaw, index: 0) }
         }

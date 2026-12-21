@@ -142,7 +142,8 @@ fragment void veg_shadow_fs(VegOut in [[stage_in]],
 
 // Light on foliage: the sun wrapped a little round the crown, the sun through the leaves when they are between it
 // and the eye, the sky, and the haze.
-static float3 shadeFoliage(float3 albedo, float3 N, float3 world, float ao, float translucency, float rough,
+// (`shadeFoliageLit`: with, in its alpha, how much of the light is ambient, for `light_apply_fs`.)
+static float4 shadeFoliageLit(float3 albedo, float3 N, float3 world, float ao, float translucency, float rough,
                            constant FrameUniforms &frame, texture2d<float> sky, depth2d_array<float> shadowMap, float3 shadowPos) {
     float3 toCam = frame.cameraPos - world;
     float camDist = length(toCam);
@@ -157,9 +158,17 @@ static float3 shadeFoliage(float3 albedo, float3 N, float3 world, float ao, floa
     // Through the leaves: strongest looking toward the sun.
     float back = pow(saturate(dot(-V, L)), 4.0) * 0.9 + saturate(-NoL) * 0.35;
     color += albedo * albedo * 2.2 * frame.sunColor * back * translucency * shadow * mix(0.4, 1.0, ao) / M_PI_F;
-    float3 ambient = skyAmbient(N, sky) * frame.ambient;
-    color += albedo * ambient * ao;
-    return applyFog(color, world, camDist, frame);
+    // The sky, and sunlight off the ground: into the crown from every side, so also a little of what falls on its far side.
+    Bounce b = bounceAt(world, N, frame);
+    float3 indirect = albedo * ((skyLight(N, frame) * 0.75 + skyLight(-N, frame) * 0.25) * frame.ambient * mix(1.0, skyReaches(b, float3(0.0, 1.0, 0.0), 1.0), 0.6) * ao + bounceLight(b, N, ao, frame) * mix(0.5, 1.0, ao));
+    color += indirect;
+    float share = indirectShare(indirect, color, 1.0 - fogAmount(world, camDist, frame), frame);
+    return float4(applyFog(color, world, camDist, frame), share);
+}
+
+static float3 shadeFoliage(float3 albedo, float3 N, float3 world, float ao, float translucency, float rough,
+                           constant FrameUniforms &frame, texture2d<float> sky, depth2d_array<float> shadowMap, float3 shadowPos) {
+    return shadeFoliageLit(albedo, N, world, ao, translucency, rough, frame, sky, shadowMap, shadowPos).rgb;
 }
 
 fragment float4 veg_fs(VegOut in [[stage_in]], bool front [[front_facing]],
@@ -183,7 +192,7 @@ fragment float4 veg_fs(VegOut in [[stage_in]], bool front [[front_facing]],
         // Crown-shaped normals, with a little of the leaves' own relief.
         float3 ts = normalTex.sample(linearRepeat, in.uv).xyz * 2.0 - 1.0;
         float3 N = perturb(Ng, in.world, in.uv, ts, 0.35 * mat.normalStrength);
-        return float4(shadeFoliage(base.rgb, N, in.world, in.ao, mat.translucency, 0.5, frame, sky, shadowMap, in.world + Ng * 0.05), 1.0);
+        return shadeFoliageLit(base.rgb, N, in.world, in.ao, mat.translucency, 0.5, frame, sky, shadowMap, in.world + Ng * 0.05);
     }
     if (mat.twoSided > 0.5 && !front) Ng = -Ng;
     float3 N = Ng;
@@ -200,7 +209,7 @@ fragment float4 veg_fs(VegOut in [[stage_in]], bool front [[front_facing]],
         N = perturb(Ng, in.world, in.uv, ts, mat.normalStrength);
     }
     float rough = mat.kind == 2.0 ? 0.85 : 0.9;
-    return float4(shadeWorld(base.rgb, rough, 0.0, 0.5, 1.0, in.ao, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+    return shadeWorldLit(base.rgb, rough, 0.0, 0.5, 1.0, in.ao, N, Ng, in.world, frame, sky, shadowMap);
 }
 
 // ------------------------------------------------------------------------------- impostor baking
@@ -400,7 +409,7 @@ fragment float4 imp_fs(ImpOut in [[stage_in]],
     float c = cos(in.yawSky.x), sn = sin(in.yawSky.x);
     float3 N = normalize(float3(c * nl.x + sn * nl.z, nl.y, -sn * nl.x + c * nl.z));
     float3 sp = in.shadowPos + frame.sunDir * length(in.world - in.shadowPos) * 0.6;
-    return float4(shadeFoliage(albedo, N, in.world, ao * in.yawSky.y, 0.45, 0.55, frame, sky, shadowMap, sp), 1.0);
+    return shadeFoliageLit(albedo, N, in.world, ao * in.yawSky.y, 0.45, 0.55, frame, sky, shadowMap, sp);
 }
 
 // ----------------------------------------------------------------------------------------- grass
@@ -525,5 +534,5 @@ fragment float4 grass_fs(GrassOut in [[stage_in]],
     float3 N = normalize(float3(0.0, 1.0, 0.0) * 0.75 + cn * 0.25);
     float height = 1.0 - in.uv.y;
     float ao = mix(0.7, 1.0, height) * mix(0.6, 1.0, in.sky);
-    return float4(shadeFoliage(base.rgb * in.tint, N, in.world, ao, 0.6, 0.6, frame, sky, shadowMap, in.world + float3(0.0, 0.1, 0.0)), 1.0);
+    return shadeFoliageLit(base.rgb * in.tint, N, in.world, ao, 0.6, 0.6, frame, sky, shadowMap, in.world + float3(0.0, 0.1, 0.0));
 }

@@ -102,7 +102,7 @@ static float4 propShade(PropOut in, constant FrameUniforms &frame, constant Prop
         float3 ts = float3(xy, sqrt(saturate(1.0 - dot(xy, xy))));
         N = perturb(Ng, in.world, in.uv, ts, draw.normalStrength);
     }
-    return float4(shadeWorld(base.rgb, rough, metal, specular, arm.r, in.skyVis, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+    return shadeWorldLit(base.rgb, rough, metal, specular, arm.r, in.skyVis, N, Ng, in.world, frame, sky, shadowMap);
 }
 
 fragment float4 prop_fs(PropOut in [[stage_in]], bool front [[front_facing]],

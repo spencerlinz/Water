@@ -89,7 +89,50 @@ typedef struct {
     // The graphics slider's step in x, 0 (faster) to 4 (the full picture): shaders skip their costliest work under a step
     // (`GraphicsQuality.swift`). y, z, w: unused.
     vector_float4 gfx;
+    // Light (Engine/LightField.swift, Shaders/Gfx/Light*.msl). The middle shadow cascade (the shadow map's slice 2, drawn
+    // at the top two steps): its matrix, and x how far from the eye it serves, y its push along the normal, z its depth
+    // bias, w 1 if there is one.
+    matrix_float4x4 shadowMid;
+    vector_float4 shadowMidParams;
+    // The sky's light by direction, and what the ground gives back of it (`skyLight`): nine harmonics folded into seven.
+    vector_float4 skySH[7];
+    // Sunlight off open ground, as a radiance; w how much of what is round a point is taken to be sunlit where it isn't known.
+    vector_float4 groundSun;
+    // The volume of sunlight off what is round the eye (`bounceAt`): its middle, w 1 if there is one; half its size, w the
+    // size of a cell. And x, y the picture's size in pixels.
+    vector_float4 bounceBox;
+    vector_float4 bounceSize;
+    vector_float4 lightInfo;
+#ifdef __METAL_VERSION__
+    metal::texture3d<float> bounceWay;
+    metal::texture3d<float> bounceTint;
+    metal::texture3d<float> skyOpen;
+#else
+    uint64_t bounceWay;
+    uint64_t bounceTint;
+    uint64_t skyOpen;
+#endif
 } FrameUniforms;
+
+// What works out that volume (Shaders/Gfx/LightBounce.msl).
+typedef struct {
+    matrix_float4x4 wide;     // the wide shadow cascade
+    vector_float4 centre;     // the middle of the small picture of what is sunlit; w the volume's cell, metres
+    vector_float4 side;       // across that picture; w metres to a texel of it
+    vector_float4 up;         // up it; w how far to the side the lie of a surface is told from, metres
+    vector_float4 sunDir;     // w turns the taps from one time to the next
+    vector_int4 cell;         // the volume's lowest cell; w which eighth of it is worked out this frame
+    matrix_float4x4 overhead; // what stands round the eye, seen from straight above
+    vector_float4 city;       // x 1 on a streamed map (the ground's own colours), z how much of the last answer is kept
+} BounceUniforms;
+
+// Ambient occlusion and contact shadows over the finished scene (Shaders/Gfx/LightPass.msl).
+typedef struct {
+    vector_float4 lens;       // x the near plane, y and z the projection's scale across and up
+    vector_float4 size;       // the picture's size in pixels, and one over it
+    vector_float4 sun;        // toward the sun as the eye sees it; w how strong contact shadows are
+    vector_float4 look;       // x slices, y steps, z how far occlusion reaches (m), w how strong it is
+} LightPassUniforms;
 
 // ---------------------------------------------------------------- streamed world (WorldStream)
 

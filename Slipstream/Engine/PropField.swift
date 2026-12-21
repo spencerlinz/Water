@@ -91,6 +91,7 @@ final class PropField {
     private var solid: [[[Instance]]] = []
     private var fading: [[[Instance]]] = []
     private var shadow: [[[Instance]]] = []
+    private var middle: [[[Instance]]] = []
     private struct Batch {
         let kind: Int
         let lod: Int
@@ -101,6 +102,9 @@ final class PropField {
     }
     private var sceneBatches: [Batch] = []
     private var shadowBatches: [Batch] = []
+    /// Those that throw a shadow into the middle cascade: anything of a size, out to where it ends.
+    private var middleBatches: [Batch] = []
+    static let middleReach: Float = 115
     private var ring: [MTLBuffer] = []
     private var ringOffset = 0
     private var frame = 0
@@ -126,6 +130,7 @@ final class PropField {
         solid = kinds.map { k in k.lods.map { _ in [] } }
         fading = solid
         shadow = solid
+        middle = solid
         let tris = kinds.reduce(0) { $0 + $1.lods.reduce(0) { $0 + $1.submeshes.reduce(0) { $0 + $1.indexCount / 3 } } }
         print(String(format: "props: %d placed, %d models (%d triangles in all levels), loaded in %.2f s",
                      city.props.count, kinds.count, tris, Date().timeIntervalSince(t0)))
@@ -246,6 +251,7 @@ final class PropField {
                 solid[k][l].removeAll(keepingCapacity: true)
                 fading[k][l].removeAll(keepingCapacity: true)
                 shadow[k][l].removeAll(keepingCapacity: true)
+                middle[k][l].removeAll(keepingCapacity: true)
             }
         }
         let planes = PropField.planes(viewProj)
@@ -275,7 +281,7 @@ final class PropField {
                     let dc = length(simd_max(simd_max(b.min - eye, eye - b.max), .zero))
                     if dc > cellReach[c] { continue }
                     let inView = visible(b)
-                    if !inView && dc > PropField.shadowReach { continue }
+                    if !inView && dc > PropField.middleReach { continue }
                     for j in s..<e {
                         let p = placed[Int(order[j])]
                         if p.gone { continue }
@@ -285,7 +291,8 @@ final class PropField {
                         let r = kind.radius * p.scale
                         let shadowNear = d < (p.interior ? PropField.shadowReachIndoors : PropField.shadowReach)
                         let seen = inView && visible(p.center, r)
-                        if !seen && !shadowNear { continue }
+                        let shadowMiddle = !p.interior && d > 24 && d < PropField.middleReach && r > 0.5
+                        if !seen && !shadowNear && !shadowMiddle { continue }
                         // Level, and how far into a cross-fade band.
                         let lodCount = kind.lods.count
                         var lod = 0, blend: Float = 0
@@ -324,16 +331,19 @@ final class PropField {
                             shadow[k][sl].append(inst(1))
                             shadows += 1
                         }
+                        if shadowMiddle { middle[k][Swift.min(lodCount - 1, Swift.max(lod, 1))].append(inst(1)) }
                     }
                 }
             }
         }
         sceneBatches.removeAll(keepingCapacity: true)
         shadowBatches.removeAll(keepingCapacity: true)
+        middleBatches.removeAll(keepingCapacity: true)
         for k in kinds.indices {
             for l in solid[k].indices {
                 if let (b, o) = upload(solid[k][l]) { sceneBatches.append(Batch(kind: k, lod: l, buffer: b, offset: o, count: solid[k][l].count, fade: false)) }
                 if let (b, o) = upload(fading[k][l]) { sceneBatches.append(Batch(kind: k, lod: l, buffer: b, offset: o, count: fading[k][l].count, fade: true)) }
+                if let (b, o) = upload(middle[k][l]) { middleBatches.append(Batch(kind: k, lod: l, buffer: b, offset: o, count: middle[k][l].count, fade: false)) }
                 if let (b, o) = upload(shadow[k][l]) { shadowBatches.append(Batch(kind: k, lod: l, buffer: b, offset: o, count: shadow[k][l].count, fade: false)) }
             }
         }
@@ -385,10 +395,12 @@ final class PropField {
     }
 
     /// Into the close shadow cascade (the light's matrix is bound at buffer 1).
-    func encodeShadow(_ enc: MTLRenderCommandEncoder) {
-        stats.drawCalls = 0
-        stats.triangles = 0
-        for batch in shadowBatches {
+    func encodeShadow(_ enc: MTLRenderCommandEncoder, middle: Bool = false) {
+        if !middle {
+            stats.drawCalls = 0
+            stats.triangles = 0
+        }
+        for batch in middle ? middleBatches : shadowBatches {
             let kind = kinds[batch.kind]
             let model = kind.lods[batch.lod]
             enc.setVertexBuffer(model.vertexBuffer, offset: 0, index: 0)

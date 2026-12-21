@@ -1,0 +1,108 @@
+// The light that isn't the sun's: the sky by direction (spherical harmonics of the sky's own picture, `frame.skySH`), and
+// sunlight thrown back up by the ground and walls round about (a volume of it round the eye at the top steps,
+// `LightBounce.msl`; a plain guess elsewhere).
+
+// The sky's light, and what the ground gives back of it, on a surface facing `n`: as a radiance, so a surface shows
+// albedo times this.
+static float3 skyLight(float3 n, constant FrameUniforms &frame) {
+    float4 v = float4(n, 1.0);
+    float4 q = float4(n.x * n.y, n.y * n.z, n.z * n.z, n.z * n.x);
+    float3 c;
+    c.r = dot(frame.skySH[0], v) + dot(frame.skySH[3], q);
+    c.g = dot(frame.skySH[1], v) + dot(frame.skySH[4], q);
+    c.b = dot(frame.skySH[2], v) + dot(frame.skySH[5], q);
+    c += frame.skySH[6].rgb * (n.x * n.x - n.y * n.y);
+    return max(c, 0.0);
+}
+
+// Sunlight off what is round a point, kept so it can be asked for more than one direction.
+struct Bounce {
+    float4 way;      // xyz where it comes from, weighted; w how much in all
+    float3 tint;
+    float4 open;     // of the sky's half of the world, how much is seen (w, 1 all of it) and which way it lies (xyz)
+    float known;     // 1 inside the volume, 0 where it is only guessed at
+};
+
+static Bounce bounceAt(float3 world, float3 n, constant FrameUniforms &frame) {
+    Bounce b;
+    b.way = 0.0;
+    b.tint = 1.0;
+    b.known = 0.0;
+    b.open = float4(0.0, 0.5, 0.0, 1.0);
+    if (frame.bounceBox.w < 0.5) return b;
+    float3 e = abs(world - frame.bounceBox.xyz) / (frame.bounceSize.xyz - frame.bounceSize.w * 1.5);
+    float far = max(max(e.x, e.y), e.z);
+    if (far >= 1.0) return b;
+    constexpr sampler wrap(address::repeat, filter::linear);
+    float3 uv = (world + n * (frame.bounceSize.w * 0.8)) / (frame.bounceSize.xyz * 2.0);
+    // (It is let go of a cell and a half in from the volume's own edge, so nothing is read across the wrap.)
+    b.way = frame.bounceWay.sample(wrap, uv, level(0.0));
+    b.tint = frame.bounceTint.sample(wrap, uv, level(0.0)).rgb;
+    b.open = frame.skyOpen.sample(wrap, uv, level(0.0));
+    b.known = 1.0 - smoothstep(0.82, 1.0, far);
+    return b;
+}
+
+static float3 bounceLight(thread const Bounce &b, float3 n, float vis, constant FrameUniforms &frame) {
+    float3 guess = frame.groundSun.rgb * ((0.5 - 0.5 * n.y) * frame.groundSun.w * vis);
+    if (b.known <= 0.0) return guess;
+    float e = max(b.way.w * 0.25 + dot(b.way.xyz, n) * 0.5, 0.0);
+    return mix(guess, frame.sunColor * b.tint * e, b.known);
+}
+
+// How much of the sky's light reaches a surface facing `n`: what stands round about (the volume) or what was worked out
+// for the thing itself when it was built (`vis`), whichever hides more.
+static float skyReaches(thread const Bounce &b, float3 n, float vis) {
+    if (b.known <= 0.0) return vis;
+    float open = (b.open.w * 0.25 + dot(b.open.xyz, n) * 0.5 + 0.04) / (0.29 + 0.25 * n.y);
+    // What faces down has the sky's light only off the ground, as much as falls on that.
+    float below = (b.open.w * 0.25 + b.open.y * 0.5 + 0.04) / 0.54;
+    open = clamp(mix(open, below, saturate(-n.y * 1.5)), 0.0, 1.15);
+    return mix(vis, min(open, vis * 1.15), b.known);
+}
+
+// How much of a reflection what hides the sky hides too: less of it the shinier the surface.
+static float specularVisibility(float NoV, float ao, float rough) {
+    return saturate(pow(NoV + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao);
+}
+
+// All the light on a surface that isn't the sun's or a lamp's: diffuse, and the sky and the ground mirrored in it.
+// `grey`: how much of the sky's blue its reflection loses, for want of any scenery in it. `warm`: a colour the light on it
+// is drawn toward (rgb) and how far (a), for skin and for the gun in hand.
+static float3 indirectLight(float3 diffuseColor, float3 F0, float spec, float rough, float occl, float skyVis, float3 N, float3 geomN,
+                            float3 V, float NoV, float3 world, float grey, float4 warm, constant FrameUniforms &frame, texture2d<float> sky) {
+    Bounce b = bounceAt(world, geomN, frame);
+    float reaches = skyReaches(b, N, skyVis);
+    float3 light = skyLight(N, frame) * (frame.ambient * reaches) + bounceLight(b, N, skyVis, frame);
+    // Indoors, what has been round the room and lost its direction and its blue.
+    float3 all = float3(frame.skySH[0].w, frame.skySH[1].w, frame.skySH[2].w);
+    light += mix(all, float3(dot(all, float3(0.3, 0.6, 0.1))), 0.6) * float3(1.04, 1.0, 0.94) * (frame.ambient * 0.13 * saturate(1.0 - reaches));
+    light = mix(light, dot(light, float3(0.3, 0.6, 0.1)) * warm.rgb, warm.a);
+    if (frame.lightInfo.z > 0.5) {
+        if (frame.lightInfo.z < 1.5) return float3(reaches * 0.5);
+        if (frame.lightInfo.z < 2.5) return bounceLight(b, N, skyVis, frame);
+        if (frame.lightInfo.z < 3.5) return light * 0.5;
+    }
+    float3 color = diffuseColor * light * occl;
+    // The reflection: the sky above the horizon, below it the ground, as the sky and the sun light it.
+    float3 R = reflect(-V, N);
+    float3 up = sky.sample(linearClamp, equirect(normalize(float3(R.x, abs(R.y) * 0.8 + 0.2 * rough + 0.02, R.z))), level(rough * 8.0)).rgb * frame.ambient;
+    up = mix(up, float3(dot(up, float3(0.3, 0.6, 0.1))), grey);
+    float3 down = skyLight(float3(0.0, -1.0, 0.0), frame) * (frame.ambient * max(skyVis, 0.3)) + bounceLight(b, R, skyVis, frame);
+    float below = smoothstep(0.04 + rough * 0.25, -0.12 - rough * 0.4, R.y);
+    float vis = specularVisibility(NoV, saturate(min(skyReaches(b, normalize(N + R), skyVis), 1.0) * occl), rough);
+    // A reflection that would have to come through the surface itself (a bump leaning over).
+    float through = saturate(1.0 + 1.3 * dot(R, geomN));
+    float3 env = mix(up * vis, down * occl, below) * (through * through);
+    float4 r = rough * float4(-1.0, -0.0275, -0.572, 0.022) + float4(1.0, 0.0425, 1.04, -0.04);
+    float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
+    float2 ab = float2(-1.04, 1.04) * a004 + r.zw;
+    return color + env * (F0 * ab.x + ab.y * spec);
+}
+
+// How much of a pixel's light is this kind, for the occlusion and contact shadows laid over the picture afterwards
+// (`light_apply_fs`): goes in the picture's alpha. `all` is before the haze, `keep` how much of it the haze leaves.
+static float indirectShare(float3 indirect, float3 all, float keep, constant FrameUniforms &frame) {
+    const float3 l = float3(0.3, 0.6, 0.1);
+    return saturate(dot(indirect, l) * keep / max(dot(all, l) * keep + dot(frame.fogColor, l) * (1.0 - keep), 1e-5));
+}

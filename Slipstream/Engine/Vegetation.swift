@@ -723,6 +723,7 @@ final class Vegetation {
                                 let i = inst(s.position, s.yaw, s.scale, far, f01, 1, phase)
                                 if inView { scene[Int(s.model) * 2 + 1].append(i); meshCount += 1 }
                                 if big && d < reach0 { shadow0[Int(s.model) * 2 + 1].append(i) }
+                                if big && cascadeReach.count > 2 && d < 120 { shadow1[Int(s.model) * 2 + 1].append(i) }
                             }
                         }
                     }
@@ -821,8 +822,9 @@ final class Vegetation {
         enc.setVertexBytes(&vp, length: MemoryLayout<float4x4>.stride, index: 1)
         enc.setVertexBytes(&vf, length: MemoryLayout<VegFrameGPU>.stride, index: 5)
         if Vegetation.off.contains("shadows") { return }
-        if cascade < shadowBatches.count { drawBatches(enc, shadowBatches[cascade], shadow: true) }
-        if cascade == 1, let ib = impInstances, let layers = impLayers, let alb = impAlbedo {
+        // (The middle cascade takes what the wide one does.)
+        drawBatches(enc, shadowBatches[Swift.min(cascade, 1)], shadow: true)
+        if cascade >= 1, let ib = impInstances, let layers = impLayers, let alb = impAlbedo {
             enc.setRenderPipelineState(pImpShadow)
             enc.setCullMode(.none)
             enc.setVertexBuffer(ib, offset: 0, index: 4)

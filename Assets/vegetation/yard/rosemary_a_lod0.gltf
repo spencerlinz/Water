@@ -1,0 +1,169 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream vegetation tools"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "rosemary_a_lod0"
+  }
+ ],
+ "meshes": [
+  {
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2,
+      "_AO": 3,
+      "_WIND": 4
+     },
+     "indices": 5,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "yard",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.6,
+    "baseColorTexture": {
+     "index": 0
+    }
+   },
+   "extras": {
+    "kind": "leaf",
+    "roughness": 0.6,
+    "translucency": 0.45,
+    "alphaCutoff": 0.42
+   },
+   "normalTexture": {
+    "index": 1
+   },
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.42
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  }
+ ],
+ "images": [
+  {
+   "uri": "../textures/leaf_yard_diff.png"
+  },
+  {
+   "uri": "../textures/leaf_yard_nor.jpg"
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 459264,
+   "uri": "rosemary_a_lod0.bin"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 96384,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 96384,
+   "byteLength": 96384,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 192768,
+   "byteLength": 64256,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 257024,
+   "byteLength": 32128,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 289152,
+   "byteLength": 96384,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 385536,
+   "byteLength": 73728,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 8032,
+   "type": "VEC3",
+   "min": [
+    -1.860762119293213,
+    0.0847589299082756,
+    -1.7929154634475708
+   ],
+   "max": [
+    1.7106508016586304,
+    2.3283541202545166,
+    1.7343430519104004
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 8032,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 8032,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 8032,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 8032,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5125,
+   "count": 18432,
+   "type": "SCALAR"
+  }
+ ]
+}

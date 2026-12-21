@@ -53,6 +53,8 @@ final class GrassField {
     private var leafFrame = FrameGPU()
     private(set) var blades = 0
     private(set) var triangles = 0
+    /// Wildflowers, reeds, weeds, fallen leaves and the rest of what is small (Plants.swift).
+    private(set) var plants: PlantField?
 
     init?(device: MTLDevice, library: MTLLibrary, city: CityModel) {
         self.device = device
@@ -90,6 +92,7 @@ final class GrassField {
         for b in 0..<UInt16(GrassField.blockBlades) { idx += [b * 4, b * 4 + 1, b * 4 + 2, b * 4 + 1, b * 4 + 3, b * 4 + 2] }
         leafIndices = device.makeBuffer(bytes: idx, length: idx.count * 2, options: .storageModeShared)
         collectBodies()
+        plants = PlantField(device: device, library: library, city: city)
     }
 
     /// The city's clipped hedges, round bushes and pot plants: everything it builds of leaves (`CityMat.lawn`; the ground
@@ -98,7 +101,7 @@ final class GrassField {
         for b in city.boxes where b.mat == .lawn && b.flags & CityBox.hidden == 0 {
             guard b.shape == .box || b.shape == .dome || b.shape == .cylinder else { continue }
             let e = (b.max - b.min) * 0.5, c = b.center
-            guard e.y > 0.06, Swift.max(e.x, e.z) > 0.09, Swift.max(e.x, e.y, e.z) < 12 else { continue }
+            guard e.y > 0.03, Swift.max(e.x, e.z) > 0.09, Swift.max(e.x, e.y, e.z) < 12 else { continue }
             if e.x > 0.75, e.z > 0.75, b.min.y - city.heightAt(c.x, c.z) > 1.9, b.min.y - city.heightAt(c.x, c.z) < 5 { continue }
             let dome = b.shape == .dome
             let half = dome ? float3(e.x, e.y * 2, e.z) : e
@@ -208,6 +211,7 @@ final class GrassField {
             DispatchQueue.concurrentPerform(iterations: m) { j in
                 for i in 0..<m {
                     let k = j * m + i
+                    var lies = litter[k]
                     let x = city.coverOrigin.x + Float(i) * 2 + 1, z = city.coverOrigin.y + Float(j) * 2 + 1
                     let wild = 1 - smoothstep(0.015, 0.16, urban[k])
                     // Bluebonnets and the rest come up in drifts, out in the open, away from the mower.
@@ -219,10 +223,14 @@ final class GrassField {
                         let kind = Noise.fbm(x / 130, z / 130, octaves: 2, seed: 917) + 0.08
                         flowers *= smoothstep(0, 0.06, abs(kind)) * (kind > 0 ? 1 : -0.8)
                     }
+                    // The cedar brakes' floor is needles and leaves everywhere, deeper in the hollows.
+                    if city.cover[(j * 2) * n + i * 2] == GroundType.forest.rawValue {
+                        lies = Swift.max(lies, 0.42 + 0.35 * Noise.fbm(x / 6, z / 6, octaves: 2, seed: 921))
+                    }
                     p[k * 4] = UInt8(stand[k] * 255)
                     p[k * 4 + 1] = UInt8(wild * 255)
                     p[k * 4 + 2] = UInt8(127.5 + flowers * 127)
-                    p[k * 4 + 3] = UInt8(litter[k] * 255)
+                    p[k * 4 + 3] = UInt8(simd_clamp(lies, 0, 1) * 255)
                 }
             }
         }
@@ -253,7 +261,8 @@ final class GrassField {
     }
 
     /// Takes in what was worked out off the render thread.
-    func upload(mask m: [UInt8], field f: [UInt8]) {
+    func upload(mask m: [UInt8], field f: [UInt8], weeds: [Int32: [float3]]) {
+        plants?.take(field: f, weeds: weeds)
         let n = city.coverSize
         let md = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: n, height: n, mipmapped: false)
         md.usage = .shaderRead
@@ -325,7 +334,7 @@ final class GrassField {
         leafDraw = nil
         guard bodyBuffer != nil else { return }
         let share = GrassField.perStep[Swift.min(Swift.max(step, 0), 4)]
-        let full: Float = 1700 * share, near: Float = 4.5, far = GrassField.leafFar
+        let full: Float = 2700 * share, near: Float = 3.6, far = GrassField.leafFar
         leafFrame.density = float4(full, near, 1 / share, pixel)
         leafFrame.reach = float4(GrassField.leafNear, far, zoom, 4)
         leafFrame.wind = float4(0.8, 0.6, 1, time)
@@ -370,14 +379,16 @@ final class GrassField {
             enc.drawIndexedPrimitives(type: .triangle, indexCount: GrassField.blockBlades * 6, indexType: .uint16, indexBuffer: leafIndices, indexBufferOffset: 0,
                                       instanceCount: l.count)
         }
-        guard !draws.isEmpty, let mask, let field else { return }
-        enc.setRenderPipelineState(pBlade)
-        enc.setCullMode(.none)
+        guard let mask, let field else { return }
         enc.setVertexBuffer(cityUniforms, offset: 0, index: 3)
         enc.setVertexTexture(heights, index: 0)
         enc.setVertexTexture(sky, index: 3)
         enc.setVertexTexture(shadowMap, index: 4)
         enc.setVertexTexture(cover, index: 6)
+        enc.setVertexBytes(&frame, length: MemoryLayout<FrameGPU>.stride, index: 5)
+        plants?.encode(enc)
+        enc.setRenderPipelineState(pBlade)
+        enc.setCullMode(.none)
         enc.setVertexTexture(mask, index: 8)
         enc.setVertexTexture(field, index: 14)
         for d in draws {

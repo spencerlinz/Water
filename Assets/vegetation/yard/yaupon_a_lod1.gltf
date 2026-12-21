@@ -1,0 +1,169 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream vegetation tools"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "yaupon_a_lod1"
+  }
+ ],
+ "meshes": [
+  {
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2,
+      "_AO": 3,
+      "_WIND": 4
+     },
+     "indices": 5,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "yard",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.6,
+    "baseColorTexture": {
+     "index": 0
+    }
+   },
+   "extras": {
+    "kind": "leaf",
+    "roughness": 0.6,
+    "translucency": 0.45,
+    "alphaCutoff": 0.42
+   },
+   "normalTexture": {
+    "index": 1
+   },
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.42
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  },
+  {
+   "source": 1
+  }
+ ],
+ "images": [
+  {
+   "uri": "../textures/leaf_yard_diff.png"
+  },
+  {
+   "uri": "../textures/leaf_yard_nor.jpg"
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 115584,
+   "uri": "yaupon_a_lod1.bin"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 24696,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 24696,
+   "byteLength": 24696,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 49392,
+   "byteLength": 16464,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 65856,
+   "byteLength": 8232,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 74088,
+   "byteLength": 24696,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 98784,
+   "byteLength": 16800,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2058,
+   "type": "VEC3",
+   "min": [
+    -1.8573540449142456,
+    0.009999999776482582,
+    -1.7989561557769775
+   ],
+   "max": [
+    1.9493905305862427,
+    2.5824646949768066,
+    1.807238221168518
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2058,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2058,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 2058,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 2058,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5125,
+   "count": 4200,
+   "type": "SCALAR"
+  }
+ ]
+}

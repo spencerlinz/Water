@@ -418,3 +418,4 @@ static float groundHeight(float2 xz, constant CityUniforms &city, texture2d<floa
 
 #include "Gfx/Grass.msl"
 #include "Gfx/Leaves.msl"
+#include "Gfx/Plants.msl"

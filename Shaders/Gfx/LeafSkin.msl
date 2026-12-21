@@ -10,6 +10,12 @@ static float3 leafTone(uint tint) {
     return float3(0.052, 0.086, 0.024);
 }
 
+static float2 leafHash(int2 c, uint salt) {
+    uint h = uint(c.x) * 0x8da6b343u ^ uint(c.y) * 0xd8163841u ^ salt * 0xcb1ab31fu;
+    h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12; h *= 0x297a2d39u; h ^= h >> 15;
+    return float2(float(h & 0xFFFFu), float(h >> 16)) / 65536.0;
+}
+
 static void leafSkin(thread float3 &albedo, thread float3 &N, thread float &rough, thread float &occl, thread float &specular,
                      float3 world, float3 Ng, uint tint, constant FrameUniforms &frame) {
     float3 a = abs(Ng);
@@ -24,24 +30,30 @@ static void leafSkin(thread float3 &albedo, thread float3 &N, thread float &roug
     if (sharp > 0.0) {
         float2 g = p / 0.042;
         float2 c = floor(g);
-        float best = 9.0;
-        float2 id = c;
-        float2 off = 0.0;
+        // Leaf over leaf, each a pointed oval turned its own way: of those over a point, the one on top.
+        float top = 0.0, fold = 0.0, h = 0.0;
+        float2 lean = 0.0;
         for (int j = -1; j <= 1; ++j) {
             for (int i = -1; i <= 1; ++i) {
-                float2 q = c + float2(i, j);
-                float2 at = q + float2(weatherHash(q), weatherHash(q + 17.3)) - g;
-                float d = dot(at, at);
-                if (d < best) { best = d; id = q; off = at; }
+                int2 q = int2(c) + int2(i, j);
+                float2 r = leafHash(q, 1u), k = leafHash(q, 2u);
+                float2 at = g - float2(q) - r;
+                float2 d = float2(cos(k.x * 6.2832), sin(k.x * 6.2832));
+                float u = dot(at, d) / 0.88, v = (at.x * d.y - at.y * d.x) / 0.46;
+                float in_ = 1.0 - u * u - abs(v);
+                float high = in_ > 0.0 ? 0.2 + k.y + 0.25 * in_ : 0.0;
+                if (high > top) {
+                    top = high;
+                    h = fract(k.y * 7.7 + r.x);
+                    fold = abs(v) < 0.09 ? 0.25 : 0.0;
+                    lean = (leafHash(q, 3u) - 0.5) * 1.5 + float2(d.y, -d.x) * (v < 0.0 ? -0.35 : 0.35);
+                }
             }
         }
-        float h = weatherHash(id + 5.1);
-        float gap = smoothstep(0.75, 0.25, sqrt(best));
-        col *= mix(1.0, mix(0.12, 1.0, gap) * mix(0.6, 1.5, h), sharp);
+        col *= mix(1.0, top > 0.0 ? mix(0.42, 1.25, saturate(top * 0.8)) * mix(0.72, 1.32, h) * (1.0 + fold) : 0.10, sharp);
         float3 u = a.y > 0.7 ? float3(1, 0, 0) : float3(0, 1, 0);
         float3 t1 = normalize(cross(u, Ng)), t2 = cross(Ng, t1);
-        float2 lean = float2(weatherHash(id + 2.2), weatherHash(id + 9.7)) - 0.5;
-        N = normalize(Ng + (t1 * lean.x + t2 * lean.y) * 1.3 * sharp + (t1 * off.x + t2 * off.y) * 0.4 * sharp);
+        N = normalize(Ng + (t1 * lean.x + t2 * lean.y) * 0.8 * sharp);
     } else {
         N = Ng;
     }

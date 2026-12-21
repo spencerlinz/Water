@@ -40,6 +40,8 @@ final class Vegetation {
     /// For each `TreeSpecies`, the models it may be drawn with (a missing species falls back to another).
     private var speciesModels: [[Int]] = []
     private var yardShrubs: [Int] = [], wildShrubs: [Int] = [], smallPlants: [Int] = []
+    /// The bush props' names, and the shrubs drawn in their place, as large.
+    private var brush: [String: Int] = [:]
     /// Prop model index (the city's) to vegetation model, for the limestone drawn in place of props.
     private(set) var propModel: [Int: Int] = [:]
 
@@ -89,6 +91,7 @@ final class Vegetation {
     private let lock = NSLock()
     private var pendingMask: [UInt8]?
     private var pendingField: [UInt8]?
+    private var pendingWeeds: [Int32: [float3]] = [:]
     private var pendingScatter: [[Scatter]]?
 
     // Per frame.
@@ -160,9 +163,11 @@ final class Vegetation {
             let (mask, built) = self.buildGrassMask(propBounds: propBounds)
             let sc = self.buildScatter(mask: mask, built: built)
             let field = GrassField.buildField(city: city, mask: mask, built: built)
+            let weeds = PlantField.findWeeds(city: city, built: built)
             self.lock.lock()
             self.pendingMask = mask
             self.pendingField = field
+            self.pendingWeeds = weeds
             self.pendingScatter = sc
             self.lock.unlock()
             print(String(format: "vegetation: grass mask and %d plants in %.2fs (mask %.0f MB)", sc.reduce(0) { $0 + $1.count },
@@ -271,7 +276,10 @@ final class Vegetation {
                 break
             }
         }
-        yardShrubs = speciesModels[Int(TreeSpecies.bush.rawValue)]
+        // Yaupon, sage, rosemary, lantana, agaves (Tools/build_yard_shrubs.py).
+        for e in scans["yard"] as? [[String: Any]] ?? [] { if let i = add(e, wind: 0.05) { yardShrubs.append(i) } }
+        if yardShrubs.isEmpty { yardShrubs = speciesModels[Int(TreeSpecies.bush.rawValue)] }
+        for (name, e) in scans["brush"] as? [String: Any] ?? [:] { if let e = e as? [String: Any], let i = add(e, wind: 0.05) { brush[name] = i } }
         for e in scans["shrubs"] as? [[String: Any]] ?? [] { if let i = add(e, wind: 0.08) { wildShrubs.append(i) } }
         for e in scans["small"] as? [[String: Any]] ?? [] { if let i = add(e, wind: 0.04) { smallPlants.append(i) } }
         // Limestone in place of the boulder props (same sizes, so their collision still fits) and the new ledges.
@@ -438,6 +446,7 @@ final class Vegetation {
     static func rockPropNames() -> Set<String> {
         guard let rocks = VegetationLoader.manifest("scans.json")?["rocks"] as? [String: Any] else { return [] }
         var names = Set(rocks.keys)
+        names.formUnion((VegetationLoader.manifest("scans.json")?["brush"] as? [String: Any] ?? [:]).keys)
         for (old, new) in ["fr_rock_a": "ls_rock_a", "fr_rock_b": "ls_rock_b", "fr_rock_c": "ls_rock_c"] where names.contains(new) { names.insert(old) }
         return names
     }
@@ -545,7 +554,10 @@ final class Vegetation {
         var out = [[Scatter]](repeating: [], count: city.chunksPerSide * city.chunksPerSide)
         func put(_ x: Float, _ z: Float, _ list: [Int], _ salt: UInt64, scale: ClosedRange<Float>, range: Float) {
             guard !list.isEmpty else { return }
-            let u = PlaceHash.unit(x, z, salt), v = PlaceHash.unit(x, z, salt &+ 1), w = PlaceHash.unit(x, z, salt &+ 2)
+            var u = PlaceHash.unit(x, z, salt)
+            let v = PlaceHash.unit(x, z, salt &+ 1), w = PlaceHash.unit(x, z, salt &+ 2)
+            // Somebody planted a yard: mostly one kind along a house, another next door.
+            if u < 0.75, list.count > 4 { u = PlaceHash.unit((x / 11).rounded(.down), (z / 11).rounded(.down), 47) }
             let m = list[Swift.min(list.count - 1, Int(u * Float(list.count)))]
             // Down to the lowest ground under it, so on a slope it doesn't stand clear of the downhill side.
             let y = city.lowestGround(x, z, radius: 0.5) - 0.06
@@ -582,6 +594,10 @@ final class Vegetation {
                     put(x, z, roll > 0.9993 ? wildShrubs : smallPlants, 80, scale: 0.9...1.6, range: roll > 0.9993 ? 200 : 45)
                 }
             }
+        }
+        for p in city.props {
+            guard let m = brush[city.propModels[Int(p.model)]] else { continue }
+            out[city.chunkIndex(p.position.x, p.position.z)].append(Scatter(position: p.position, yaw: p.yaw, scale: p.scale, model: Int32(m), range: 200))
         }
         // Under trees in the city: a shrub or two in their shade.
         for t in city.trees where t.kind != TreeSpecies.bush.rawValue {
@@ -631,10 +647,12 @@ final class Vegetation {
         if let m = pendingMask, let sc = pendingScatter, let f = pendingField {
             pendingMask = nil
             pendingField = nil
+            let weeds = pendingWeeds
+            pendingWeeds = [:]
             pendingScatter = nil
             lock.unlock()
             scatter = sc
-            grass?.upload(mask: m, field: f)
+            grass?.upload(mask: m, field: f, weeds: weeds)
             ready = true
         } else {
             lock.unlock()
@@ -762,6 +780,7 @@ final class Vegetation {
         stats.meshInstances = meshCount
         grass?.prepare(eye: eye, zoom: zoom, time: time, step: grassStep, pixel: 2 / (f * grassPicture), visible: visible, upload: { self.upload($0) })
         grass?.prepareLeaves(eye: eye, zoom: zoom, time: time, step: grassStep, pixel: 2 / (f * grassPicture), visible: visible, upload: { self.upload($0) })
+        grass?.plants?.prepare(eye: eye, zoom: zoom, step: grassStep, visible: visible, buffer: { self.alloc($0) })
         stats.grassBlades = grass?.blades ?? 0
         stats.impostors = impCount
     }
@@ -838,7 +857,7 @@ final class Vegetation {
         if let grass, !Vegetation.off.contains("grass") {
             grass.encode(enc, cityUniforms: cityUniforms, heights: heights, cover: cover, sky: skyTexture, shadowMap: shadowTexture)
             stats.drawCalls += 3
-            stats.triangles += grass.triangles
+            stats.triangles += grass.triangles + (grass.plants?.triangles ?? 0)
         }
         enc.setCullMode(.back)
     }

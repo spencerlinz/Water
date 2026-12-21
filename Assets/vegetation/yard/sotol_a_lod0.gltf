@@ -1,0 +1,160 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Slipstream vegetation tools"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "sotol_a_lod0"
+  }
+ ],
+ "meshes": [
+  {
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2,
+      "_AO": 3,
+      "_WIND": 4
+     },
+     "indices": 5,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "agave",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.6,
+    "baseColorTexture": {
+     "index": 0
+    }
+   },
+   "extras": {
+    "kind": "leaf",
+    "roughness": 0.6,
+    "translucency": 0.15,
+    "alphaCutoff": 0.1
+   },
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.1
+  }
+ ],
+ "textures": [
+  {
+   "source": 0
+  }
+ ],
+ "images": [
+  {
+   "uri": "../textures/leaf_agave_diff.jpg"
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 431520,
+   "uri": "sotol_a_lod0.bin"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 83520,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 83520,
+   "byteLength": 83520,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 167040,
+   "byteLength": 55680,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 222720,
+   "byteLength": 27840,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 250560,
+   "byteLength": 83520,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 334080,
+   "byteLength": 97440,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 6960,
+   "type": "VEC3",
+   "min": [
+    -1.7998111248016357,
+    0.014999999664723873,
+    -1.7430843114852905
+   ],
+   "max": [
+    1.7599997520446777,
+    1.6481666564941406,
+    1.7768142223358154
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 6960,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 6960,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 6960,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 6960,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5125,
+   "count": 24360,
+   "type": "SCALAR"
+  }
+ ]
+}

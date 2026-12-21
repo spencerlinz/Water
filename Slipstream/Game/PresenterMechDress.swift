@@ -154,7 +154,7 @@ extension Presenter {
         func has(_ words: String...) -> Bool { words.contains { name.contains($0) } }
         let own: [Mech.Kind: (String, MechCoat)] = [.standard: ("mech_", .standard), .anvil: ("anvil_", .anvil), .sylvara: ("sylvara_", .sylvara),
                                                     .cleric: ("cleric_", .gabriel), .phasm: ("phasm_", .phasm), .seeker: ("seeker_", .seeker), .raijin: ("raijin_", .raijin)]
-        if let (prefix, coat) = own[kind], name.hasPrefix(prefix), !has("_rock", "_trail", "_tendril", "_coil", "_shard", "_bomblet", "_cluster") {
+        if let (prefix, coat) = own[kind], name.hasPrefix(prefix), !has("seeker_rock", "_trail", "_tendril", "seeker_coil", "_bomblet", "_cluster") {
             d.coat = coat.rawValue
             if has("_glass") {
                 d.coat = MechCoat.glass.rawValue

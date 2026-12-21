@@ -25,8 +25,8 @@ static float farWoods(float2 p) {
 
 // The colour of the land at a point of it seen from `dist` away: woods in crowns, pasture and ploughland with hedges and
 // farm roads between, a town here and there. What is finer than a pixel at that distance goes to its average.
-static float3 farCountry(float2 p, float dist) {
-    float px = dist * 0.0013;                       // about a pixel, in metres on the ground
+static float3 farCountry(float2 p, float dist, float down) {
+    float px = dist * 0.0011 / sqrt(clamp(down, 0.03, 1.0));   // about a pixel, in metres on the ground, longer seen aslant
     // Fields: a grid turned as the county roads run, each block cut in two or three.
     float2 r = float2(p.x * 0.956 - p.y * 0.292, p.x * 0.292 + p.y * 0.956);
     r += 26.0 * (float2(skyNoise(p / 700.0, 81u), skyNoise(p / 700.0, 82u)) - 0.5);
@@ -119,7 +119,7 @@ static float farLand(float3 eye, float3 d, constant FrameUniforms &frame, consta
             float2 q = eye.xz + d.xz * t;
             float y = eye.y + d.y * t;
             float n = farRidge(0.0, q, k);
-            float tall = s.hills.x * (0.55 + 0.32 * float(k));
+            float tall = s.hills.x * (0.6 + 0.42 * float(k)) * (1.15 - 0.75 * dd.x);   // the hill country lies to the west
             float top = ground + tall * (n * 1.9 - 0.45) - R * R / 1.27e7;
             if (y < top) {
                 // Lit by which way its side faces.
@@ -150,14 +150,14 @@ static float3 starField(float3 d) {
         int2 i = int2(floor(c));
         uint seed = uint(200 + face * 7 + layer * 31);
         float lot = skyHash(i, seed);
-        if (lot < (layer == 0 ? 0.80 : 0.72)) continue;
+        if (lot < (layer == 0 ? 0.93 : 0.80)) continue;
         float2 at = 0.2 + 0.6 * float2(skyHash(i, seed + 1u), skyHash(i, seed + 2u));
         float2 off = (c - float2(i) - at) / cells;
         float bright = skyHash(i, seed + 3u);
-        bright = layer == 0 ? 0.25 + 3.2 * bright * bright * bright * bright * bright : 0.05 + 0.22 * bright * bright;
+        bright = layer == 0 ? 0.15 + 3.6 * bright * bright * bright * bright * bright : 0.03 + 0.2 * bright * bright * bright;
         float size = 0.00075;
         float w = fwidth(q.x) + fwidth(q.y);
-        size = max(size, 0.42 * min(w, 0.004));
+        size = max(size, 0.55 * min(w, 0.004));
         float g = exp(-dot(off, off) / (size * size)) * (0.00075 * 0.00075) / (size * size) * 2.4;
         float warm = skyHash(i, seed + 4u);
         sum += bright * g * mix(float3(0.72, 0.84, 1.15), float3(1.15, 0.92, 0.72), warm * warm);
@@ -206,7 +206,7 @@ fragment float4 sky_fs(SkyOut in [[stage_in]],
     float2 at; float slope;
     float land = s.look.w > 0.5 ? farLand(eye, d, frame, s, at, slope) : -1.0;
     if (land > 0.0) {
-        float3 albedo = farCountry(at, land);
+        float3 albedo = farCountry(at, land, max(-d.y, 0.02));
         if (slope != 0.0) albedo = mix(albedo, float3(0.050, 0.060, 0.030), 0.6);
         float3 toward = frame.skySun.xyz;
         float3 n = normalize(float3(0.0, 1.0, 0.0) + float3(-d.z, 0.0, d.x) * -slope);
@@ -247,9 +247,7 @@ fragment float4 sky_fs(SkyOut in [[stage_in]],
         }
         c = c * cl.a + cl.rgb;
         // The haze over the land, thinning up the sky: all there is of it right at the horizon.
-        float depth = frame.heightFog.z > 0.5
-            ? frame.heightFog.x * frame.heightFog.w * exp(-frame.heightFog.y * eye.y) / (frame.heightFog.y * max(d.y, 1e-3))
-            : s.glow.w / max(d.y, 1e-3);
+        float depth = s.glow.w / max(d.y, 1e-3) * (frame.heightFog.z > 0.5 ? exp(-frame.heightFog.y * eye.y) : 1.0);
         float3 T = hazeThrough(depth, frame);
         c = c * T + haze * (1.0 - T);
     }

@@ -1554,6 +1554,8 @@ final class Renderer {
             fullscreen(aoBlur, pSSAOBlur, texel: float2(1 / Float(aoRaw.width), 1 / Float(aoRaw.height))) { $0.setFragmentTexture(aoRaw, index: 0) }
         }
 
+        skyDome?.shafts(cb, over: hdr, depth: depth, eye: f.eye, viewProj: viewProj, step: quality.step)
+
         var source: MTLTexture = hdr
         for (i, level) in bloom.enumerated() {
             var threshold: Float = i == 0 ? 1.2 : 0

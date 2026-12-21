@@ -55,7 +55,8 @@ static float3 airThrough(float3 p, float3 sun, float4 air) {
 }
 
 // The air's light along a ray from the ground, with an estimate of the light that has bounced about in it more than once.
-static float3 airLight(float3 d, float3 sun, float4 air, float3 light, float albedo, float3 many, thread float3 &T) {
+// `low`: the sun as the air has it, lower than it stands (its light gone redder) where a look wants that.
+static float3 airLight(float3 d, float3 sun, float3 low, float4 air, float3 light, float3 many, thread float3 &T) {
     float3 p = float3(0.0, AIR_GROUND + 60.0, 0.0);
     float t = airSphere(p, d, AIR_TOP);
     float c = dot(d, sun);
@@ -71,13 +72,23 @@ static float3 airLight(float3 d, float3 sun, float4 air, float3 light, float alb
         float3 q = p + d * (last + dt * 0.5);
         last = e;
         AirAt a = airAt(max(length(q) - AIR_GROUND, 0.0), air);
-        float3 S = airThrough(q, sun, air);
+        float3 S = airThrough(q, low, air);
         float3 scat = (a.ray * pr + a.mie * pm) * S * light + (a.ray + a.mie) * many * light;
         float3 step = exp(-a.lost * dt);
         L += T * scat * (1.0 - step) / max(a.lost, 1e-9);
         T *= step;
     }
     return L;
+}
+
+static float3 airLow(constant SkyBakeParams &b) {
+    float k = b.sunLight.w > 0.0 ? b.sunLight.w : 1.0;
+    return normalize(float3(b.sunDir.x, b.sunDir.y * k, b.sunDir.z));
+}
+
+// The sky overhead brighter than it is beside the horizon, as a picture's exposure has it (`airGlow.w` times straight up).
+static float airLift(constant SkyBakeParams &b, float up) {
+    return mix(1.0, max(b.airGlow.w, 1.0), sqrt(saturate(up)));
 }
 
 // The light the air passes about inside itself, from every side: its second bounce and on, as if even all round.
@@ -119,7 +130,7 @@ static float3 airMany(float3 sun, float4 air, float albedo) {
 // Worked out once, into the probe's last place: everything after it reads it from there.
 kernel void sky_many_kernel(constant SkyBakeParams &b [[buffer(0)]], device float4 *probe [[buffer(1)]],
                             uint i [[thread_position_in_grid]]) {
-    probe[20] = float4(airMany(b.sunDir.xyz, b.air, b.sunDir.w), 1.0);
+    probe[20] = float4(airMany(airLow(b), b.air, b.sunDir.w), 1.0);
 }
 
 kernel void sky_air_kernel(texture2d<float, access::write> out [[texture(0)]],
@@ -131,7 +142,7 @@ kernel void sky_air_kernel(texture2d<float, access::write> out [[texture(0)]],
     d = normalize(float3(d.x, max(d.y, 0.004), d.z));
     float3 many = probe[20].rgb;
     float3 T;
-    float3 L = airLight(d, b.sunDir.xyz, b.air, b.sunLight.rgb, b.sunDir.w, many, T);
+    float3 L = airLight(d, b.sunDir.xyz, airLow(b), b.air, b.sunLight.rgb, many, T) * airLift(b, d.y);
     L += b.airGlow.rgb * (1.0 + 0.6 * exp(-d.y * 5.0));
     L += b.cityGlow.rgb * exp(-d.y * b.cityGlow.w);
     out.write(float4(min(L, 60.0), 1.0), id);
@@ -154,13 +165,13 @@ kernel void sky_probe_kernel(constant SkyBakeParams &b [[buffer(0)]],
     } else if (i == 17u) {
         d = normalize(float3(-s.x, 0.9, -s.y));
     } else if (i == 18u) {
-        probe[i] = float4(airThrough(float3(0.0, AIR_GROUND + b.layer.x, 0.0), b.sunDir.xyz, b.air) * b.sunLight.rgb, 1.0);
+        probe[i] = float4(airThrough(float3(0.0, AIR_GROUND + b.layer.x, 0.0), airLow(b), b.air) * b.sunLight.rgb, 1.0);
         return;
     } else {
-        probe[i] = float4(airThrough(float3(0.0, AIR_GROUND + 100.0, 0.0), b.sunDir.xyz, b.air) * b.sunLight.rgb, 1.0);
+        probe[i] = float4(airThrough(float3(0.0, AIR_GROUND + 100.0, 0.0), airLow(b), b.air) * b.sunLight.rgb, 1.0);
         return;
     }
-    float3 L = airLight(d, b.sunDir.xyz, b.air, b.sunLight.rgb, b.sunDir.w, many, T);
+    float3 L = airLight(d, b.sunDir.xyz, airLow(b), b.air, b.sunLight.rgb, many, T) * airLift(b, d.y);
     L += b.airGlow.rgb * (1.0 + 0.6 * exp(-d.y * 5.0)) + b.cityGlow.rgb * exp(-d.y * b.cityGlow.w);
     probe[i] = float4(L, 1.0);
 }
@@ -214,8 +225,9 @@ kernel void sky_noise_kernel(texture3d<float, access::write> out [[texture(0)]],
 
 constexpr sampler cloudSampler(address::repeat, filter::linear, mip_filter::linear);
 
-// How thick the cloud is at `p` (metres; the wind's drift taken off), `h` of the way up its layer.
-static float cloudAt(float3 p, float h, float lod, bool fine, constant SkyBakeParams &b, texture3d<float> noise) {
+// How thick the cloud is at `p` (metres; the wind's drift taken off), `h` of the way up its layer. `fine`: 2 in full, 1 with
+// its detail guessed at, 0 only whether there may be any (never none where there is some).
+static float cloudAt(float3 p, float h, float lod, int fine, constant SkyBakeParams &b, texture3d<float> noise) {
     if (h <= 0.0 || h >= 1.0) return 0.0;
     float heap = b.layer.w;
     float field = cloudField(p.xz, b.cover);
@@ -229,15 +241,23 @@ static float cloudAt(float3 p, float h, float lod, bool fine, constant SkyBakePa
     float n = noise.sample(cloudSampler, q / b.shape.x, level(max(lod, 0.0))).r;
     float want = cov * shape;
     float v = saturate((n - (1.0 - want)) / max(want, 0.02)) ;
-    v = mix(v, saturate(n * 0.55 + 0.45) * want, (1.0 - heap) * 0.75);
+    // A sheet: thick and thin places run into each other, with few clean gaps.
+    v = mix(v, smoothstep(0.12, 0.82, n * 0.75 + 0.35 * (field - 0.3)) * want, (1.0 - heap) * 0.85);
     if (v <= 0.0) return 0.0;
-    if (fine) {
+    if (fine == 0) return v;
+    if (fine == 2) {
         float dtl = noise.sample(cloudSampler, q / b.shape.y + float3(0.3, 0.1, 0.7), level(max(lod + log2(b.shape.x / b.shape.y), 0.0))).g;
+        float tiny = noise.sample(cloudSampler, q.zxy / (b.shape.y * 0.31) + float3(0.6, 0.4, 0.2), level(max(lod + log2(b.shape.x / (b.shape.y * 0.31)), 0.0))).g;
+        dtl = dtl * 0.68 + tiny * 0.32;
         // Wisps at the bottom, cauliflower at the top.
-        dtl = mix(dtl, 1.0 - dtl, saturate(h * 5.0) * 0.8 + 0.1);
-        float bite = dtl * b.shape.z * (1.0 - 0.6 * v);
+        dtl = mix(dtl, 1.0 - dtl, saturate(h * 5.0) * 0.85 + 0.1);
+        float bite = dtl * b.shape.z;
         v = saturate((v - bite) / (1.0 - bite));
+    } else {
+        v = saturate(v - b.shape.z * 0.4);
     }
+    // Heaps are solid to their edges; a sheet is not.
+    v = saturate(v * mix(1.2, 3.2, heap));
     return v * b.layer.z;
 }
 
@@ -263,48 +283,61 @@ kernel void sky_cloud_kernel(texture2d<float, access::write> out [[texture(0)]],
     float T = 1.0, far = 0.0, weight = 0.0;
 
     if (t0 < 120000.0 && b.layer.z > 0.0) {
-        int N = int(mix(float(b.tile.w) * 2.0, float(b.tile.w), saturate(d.y * 2.5)));
-        float dt = (t1 - t0) / float(N);
+        // Strides through clear air; where there is cloud, a stride back and small steps through it.
+        float stride = (t1 - t0) / mix(float(b.tile.w) * 1.6, float(b.tile.w) * 0.6, saturate(d.y * 2.5));
+        float dt = stride * 0.2;
         float jitter = fract(52.9829189 * fract(dot(float2(id), float2(0.06711056, 0.00583715))));
         float inv = 1.0 / (top - base);
+        float su = (top - base) * 0.12;
         // Three orders of scattering: each spreads wider, is dimmer and gets further in.
         float phase[3];
         for (int k = 0; k < 3; ++k) {
             float g = pow(0.55, float(k));
             phase[k] = mix(hg(c, 0.78 * g), hg(c, -0.22 * g), 0.32);
         }
-        for (int i = 0; i < N; ++i) {
-            float t = t0 + (float(i) + jitter) * dt;
+        float t = t0 + jitter * dt;
+        bool inside = false;
+        int empty = 0;
+        for (int i = 0; i < 700 && t < t1; ++i) {
             float alt = d.y * t + t * t * (1.0 - d.y * d.y) / (2.0 * R);
             float h = (alt - base) * inv;
             float3 p = float3(d.x * t + b.origin.x, alt, d.z * t + b.origin.z);
             float lod = log2(max(t * 0.0009 / (b.shape.x / 128.0), 1e-3));
-            float s = cloudAt(p, h, lod, true, b, noise);
-            if (s <= 0.0) continue;
+            if (!inside) {
+                if (cloudAt(p, h, lod, 0, b, noise) > 0.0) { inside = true; empty = 0; t = max(t - stride + dt, t0 + jitter * dt); }
+                else t += stride;
+                continue;
+            }
+            float s = cloudAt(p, h, lod, 2, b, noise);
+            if (s <= 0.0) {
+                if (++empty > 7) inside = false;
+                t += dt;
+                continue;
+            }
+            empty = 0;
             // The sun's way in.
-            float od = 0.0, step = (top - base) * 0.035, go = 0.0;
+            float od = 0.0, step = (top - base) * 0.03, go = 0.0;
             for (int k = 0; k < 6; ++k) {
                 go += step;
                 float3 q = p + sun * go;
                 float hq = (alt + sun.y * go - base) * inv;
-                od += cloudAt(q, hq, lod + float(k) * 0.5, k < 2, b, noise) * step;
+                od += cloudAt(q, hq, lod + float(k) * 0.4, k < 3 ? 2 : 1, b, noise) * step;
                 step *= 1.75;
                 if (hq > 1.0) break;
             }
-            // And the sky's, from above.
-            float su = (top - base) * 0.12;
-            float up = cloudAt(p + float3(0.0, su, 0.0), h + su * inv, lod + 1.0, false, b, noise) * su
-                     + cloudAt(p + float3(0.0, su * 2.8, 0.0), h + su * 2.8 * inv, lod + 1.5, false, b, noise) * su * 2.6;
+            // The sky's, from above; and what comes up from the ground, kept off by what hangs lower.
+            float up = cloudAt(p + float3(0.0, su, 0.0), h + su * inv, lod + 1.0, 1, b, noise) * su
+                     + cloudAt(p + float3(0.0, su * 2.8, 0.0), h + su * 2.8 * inv, lod + 1.5, 1, b, noise) * su * 2.6;
+            float dn = cloudAt(p - float3(0.0, su * 0.35, 0.0), h - su * 0.35 * inv, lod, 2, b, noise) * su * 0.5;
             float3 S = float3(0.0);
             float a = 1.0, e = 1.0;
             for (int k = 0; k < 3; ++k) {
                 S += a * phase[k] * exp(-od * e);
-                a *= b.cloudGround.w; e *= 0.32;
+                a *= b.cloudGround.w; e *= 0.30;
             }
-            S *= sunE * M_PI_F;
-            // Thin edges facing the light scatter less than the thick of it does.
+            S *= sunE * 2.2;
             float3 amb = b.cloudSky.rgb * exp(-up * b.cloudSky.w) * (0.35 + 0.65 * saturate(h))
-                       + b.cloudGround.rgb * (1.0 - 0.75 * saturate(h));
+                       + b.cloudGround.rgb * exp(-dn * 0.5 - 1.4 * saturate(h));
             S += amb;
             float keep = exp(-s * dt);
             L += T * S * (1.0 - keep);
@@ -312,6 +345,7 @@ kernel void sky_cloud_kernel(texture2d<float, access::write> out [[texture(0)]],
             weight += T * (1.0 - keep);
             T *= keep;
             if (T < 0.004) { T = 0.0; break; }
+            t += dt;
         }
     }
     // High ice cloud behind: drawn out by the wind up there.
@@ -322,10 +356,20 @@ kernel void sky_cloud_kernel(texture2d<float, access::write> out [[texture(0)]],
         float2 q = float2(p.x * 0.91 + p.y * 0.41, -p.x * 0.41 + p.y * 0.91);
         float2 bend = float2(skyNoise(q / 9.0, 501u), skyNoise(q / 9.0 + 5.0, 502u)) - 0.5;
         q += bend * 9.0 * b.far.y;
-        float n = 0.45 * skyNoise(q / float2(21.0, 5.2), 503u) + 0.27 * skyNoise(q / float2(9.0, 1.7), 504u)
-                + 0.17 * skyNoise(q / float2(4.1, 0.62), 505u) + 0.11 * skyNoise(q / float2(1.7, 0.24), 506u);
-        float patches = smoothstep(0.35, 0.7, skyNoise(p / 26.0, 507u));
-        float a = smoothstep(0.42, 0.86, n * (0.65 + 0.5 * patches)) * b.shape.w;
+        q += (float2(skyNoise(q / 2.6, 508u), skyNoise(q / 2.6 + 3.0, 509u)) - 0.5) * 0.7;
+        float n = 0.46 * skyNoise(q / float2(17.0, 7.0), 503u) + 0.27 * skyNoise(q / float2(7.4, 2.6), 504u)
+                + 0.17 * skyNoise(q / float2(3.4, 1.0), 505u) + 0.10 * skyNoise(q / float2(1.5, 0.42), 506u);
+        float patches = smoothstep(0.38, 0.72, skyNoise(p / 23.0, 507u));
+        float a = smoothstep(0.40, 0.95, n * (0.55 + 0.6 * patches));
+        // Or a mackerel sky: a sheet of it broken into small rippled cells.
+        if (b.far.w > 0.0) {
+            float3 r = float3(q.x / 5.2, 0.37, q.y / 3.6);
+            float cell = noise.sample(cloudSampler, r, level(max(log2(t * 0.0009 / 34.0), 0.0))).g;
+            cell = cell * 0.7 + 0.3 * noise.sample(cloudSampler, r.zyx * 2.3, level(max(log2(t * 0.0009 / 15.0), 0.0))).g;
+            float sheet = smoothstep(0.40, 0.72, skyNoise(p / 15.0, 511u) * 0.65 + skyNoise(p / 5.0, 512u) * 0.35);
+            a = max(a * (1.0 - b.far.w), smoothstep(0.42, 0.80, cell) * sheet * b.far.w * 1.4);
+        }
+        a = saturate(a) * b.shape.w;
         float ph = mix(hg(c, 0.72), 1.0 / (4.0 * M_PI_F), 0.45) * M_PI_F * 1.5;
         float3 col = sunE * ph + b.cloudSky.rgb * 0.9;
         float Ta = exp(-t * b.far.x * 0.4);
@@ -361,6 +405,7 @@ fragment float4 sky_dome_fs(SkyOut in [[stage_in]],
     c = c * cl.a + min(cl.rgb, float3(4.0));
     float3 haze = b.hazeAway.rgb + b.hazeSun.rgb * hazeLobe(dot(u, b.sunDir.xyz), b.hazeSun.w);
     c = mix(haze, c, 1.0 - exp(-max(d.y, 0.0) * 16.0));
+    c *= 1.0 + b.origin.w * float3(0.85, 1.0, 1.15);
     if (d.y < 0.0) c = mix(haze, b.cloudGround.rgb * 0.5 + haze * 0.18, smoothstep(0.0, -0.22, d.y));
     return float4(c, 1.0);
 }

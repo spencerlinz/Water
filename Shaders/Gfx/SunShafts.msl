@@ -1,0 +1,45 @@
+// Light shafts: the sky's brightness round the sun, where nothing stands in front of it, smeared outward from the sun over a
+// quarter-size picture and added back faintly in the haze's colour (`SkyDome.shafts`). Whatever cuts the sun off (a tower, a
+// cloud, leaves) leaves its shadow in the air. Only at the top two graphics steps, by day.
+
+struct ShaftUniforms {
+    float4 sun;      // xy where it is on the picture (0..1, y down), z width over height, w how strong
+    float4 color;    // rgb
+};
+
+fragment float shaft_mask_fs(SkyOut in [[stage_in]], constant ShaftUniforms &u [[buffer(0)]],
+                             texture2d<float> scene [[texture(0)]], depth2d<float> depth [[texture(1)]]) {
+    float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
+    float2 off = (uv - u.sun.xy) * float2(u.sun.z, 1.0);
+    float near = exp(-dot(off, off) * 5.0);
+    float2 t = 0.5 / float2(depth.get_width(), depth.get_height()) * 2.0;
+    float open = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        float2 o = float2((k & 1) ? t.x : -t.x, (k & 2) ? t.y : -t.y);
+        open += depth.sample(pointClamp, uv + o) <= 0.0 ? 0.25 : 0.0;
+    }
+    if (open <= 0.0) return 0.0;
+    float3 c = scene.sample(linearClamp, uv).rgb;
+    return min(max(dot(c, float3(0.3, 0.6, 0.1)) - 0.35, 0.0), 2.5) * near * open;
+}
+
+fragment float shaft_blur_fs(SkyOut in [[stage_in]], constant ShaftUniforms &u [[buffer(0)]], constant float &reach [[buffer(1)]],
+                             texture2d<float> src [[texture(0)]]) {
+    float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
+    float2 step = (u.sun.xy - uv) * reach / 12.0;
+    float sum = 0.0, total = 0.0, w = 1.0;
+    for (int k = 0; k < 12; ++k) {
+        float2 p = uv + step * float(k);
+        float inside = all(p >= 0.0) && all(p <= 1.0) ? 1.0 : 0.0;
+        sum += src.sample(linearClamp, p, level(0.0)).r * w * inside;
+        total += w;
+        w *= 0.93;
+    }
+    return sum / total;
+}
+
+fragment float4 shaft_add_fs(SkyOut in [[stage_in]], constant ShaftUniforms &u [[buffer(0)]], texture2d<float> src [[texture(0)]]) {
+    float2 uv = float2(in.ndc.x, -in.ndc.y) * 0.5 + 0.5;
+    float s = src.sample(linearClamp, uv).r;
+    return float4(u.color.rgb * s * u.sun.w, 0.0);
+}

@@ -115,12 +115,13 @@ typedef struct {
     vector_float4 layer;        // the clouds: x their base and y their top (metres), z how thick (per metre), w 0 a sheet to 1 heaps
     vector_float4 cover;        // as FrameUniforms.cloudCover
     vector_float4 shape;        // x metres to a repeat of the billows, y of the fine detail, z how much that eats, w cirrus
-    vector_float4 origin;       // xz where it is seen from (metres), with the wind's drift taken off; y how far they have changed
-    vector_float4 cloudSky;     // rgb the sky's light on their tops, w how fast it is lost going down into them (per metre)
+    vector_float4 origin;       // xz where it is seen from (metres), with the wind's drift taken off; y how far they have changed; w how much
+                                // brighter the dome is than the sky seen (0 as it is)
+    vector_float4 cloudSky;     // rgb the sky's light on their tops, w how fast it is lost going down into them
     vector_float4 cloudGround;  // rgb the light on their undersides, w how much of the sun's light they pass about inside
     vector_float4 hazeAway;     // as FrameUniforms
     vector_float4 hazeSun;
-    vector_float4 far;          // x how much of a cloud's light the air takes per metre, y curl of the cirrus, z, w unused
+    vector_float4 far;          // x how much of a cloud's light the air takes per metre, y curl of the cirrus, z how far to the clear sky's instead, w a mackerel sky
     vector_uint4 tile;          // x, y the corner of the tile being made, z texels across the whole, w steps along a ray
 } SkyBakeParams;
 
@@ -131,7 +132,7 @@ typedef struct {
     vector_float4 shiftB;
     vector_float4 look;         // x how much of B, y stars, z the far land's height (metres), w 1 where there is far land
     vector_float4 hills;        // x how high the far hills are (metres), yz the map's middle, w how far from it the land drawn ends
-    vector_float4 glow;         // rgb the light of far towns at night, w the haze over the sky of a small map
+    vector_float4 glow;         // rgb the light of far towns at night, w how deep the haze is looking straight up through it
 } SkyDrawUniforms;
 
 // ---------------------------------------------------------------- streamed world (WorldStream)

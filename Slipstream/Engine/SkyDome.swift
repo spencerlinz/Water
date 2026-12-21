@@ -26,6 +26,9 @@ final class SkyDome {
     private let queue: MTLCommandQueue
     private let kMany, kProbe, kAir, kNoise, kCloud: MTLComputePipelineState
     private let pDome: MTLRenderPipelineState
+    /// The light shafts' three passes (Shaders/Gfx/SunShafts.msl), and the two quarter-size pictures they work in.
+    private let pShafts: [MTLRenderPipelineState]
+    private var shaftPictures: [MTLTexture] = []
     private let probe: MTLBuffer
     private let looks: [String: Look]
     private var noise: MTLTexture?
@@ -75,6 +78,21 @@ final class SkyDome {
         r.fragmentFunction = library.makeFunction(name: "sky_dome_fs")
         r.colorAttachments[0].pixelFormat = .rgb9e5Float
         do { pDome = try device.makeRenderPipelineState(descriptor: r) } catch { print("sky: dome: \(error)"); return nil }
+        pShafts = [("shaft_mask_fs", MTLPixelFormat.r16Float), ("shaft_blur_fs", .r16Float), ("shaft_add_fs", .rgba16Float)].compactMap { name, format in
+            let r = MTLRenderPipelineDescriptor()
+            r.vertexFunction = library.makeFunction(name: "fullscreen_vs")
+            r.fragmentFunction = library.makeFunction(name: name)
+            let a = r.colorAttachments[0]!
+            a.pixelFormat = format
+            if format == .rgba16Float {
+                a.isBlendingEnabled = true
+                a.sourceRGBBlendFactor = .one
+                a.destinationRGBBlendFactor = .one
+                a.sourceAlphaBlendFactor = .zero
+                a.destinationAlphaBlendFactor = .one
+            }
+            return try? device.makeRenderPipelineState(descriptor: r)
+        }
         var looks: [String: Look] = [:]
         if let data = try? Data(contentsOf: AssetPath.root.appendingPathComponent("skies.json")),
            let all = (try? JSONSerialization.jsonObject(with: data)) as? [String: [String: Any]] {
@@ -142,7 +160,7 @@ final class SkyDome {
         bake.layer = look.f4("layer", float4(1200, 2600, 0.02, 1))
         bake.cover = look.f4("cover", float4(0.55, 0.16, 3600, 1))
         bake.shape = look.f4("shape", float4(2600, 520, 0.35, 0.4))
-        bake.far = float4(look.f("cloudAir", 0.00003), look.f("curl", 0.5), look.f("clear", 0.6), 0)
+        bake.far = float4(look.f("cloudAir", 0.00003), look.f("curl", 0.5), look.f("clear", 0.6), look.f("ripple", 0))
 
         if noise == nil {
             let d = MTLTextureDescriptor()
@@ -231,7 +249,7 @@ final class SkyDome {
         pictures[i].time = time
         pictures[i].origin = float2(eye.x, eye.z)
         let o = pictures[i].origin - wind * time
-        bake.origin = float4(o.x, time * look.f("change", 1.2), o.y, 0)
+        bake.origin = float4(o.x, time * look.f("change", 1.2), o.y, look.f("lift", 0))
     }
 
     // MARK: every frame
@@ -307,11 +325,51 @@ final class SkyDome {
         let k = fade * fade * (3 - 2 * fade)
         s.look = float4(k, look.f("stars", 0), far?.ground ?? 0, far == nil ? 0 : 1)
         s.hills = float4(far?.hills ?? 0, far?.middle.x ?? 0, far?.middle.y ?? 0, far?.reach ?? 0)
-        s.glow = float4(look.rgb("farGlow") ?? .zero, look.f("smallHaze", 0.012))
+        s.glow = float4(look.rgb("farGlow") ?? .zero, look.f("skyHaze", 0.03))
         enc.setFragmentBytes(&s, length: MemoryLayout<SkyDrawUniforms>.stride, index: 6)
         enc.setFragmentTexture(air, index: 10)
         enc.setFragmentTexture(pictures[shown].texture, index: 11)
         enc.setFragmentTexture(pictures[1 - shown].texture, index: 12)
+    }
+
+    /// Light shafts round the sun, laid over the scene before the picture is finished. Only with the sun in or near the
+    /// picture, at the top two steps.
+    func shafts(_ cb: MTLCommandBuffer, over scene: MTLTexture, depth: MTLTexture, eye: float3, viewProj: float4x4, step quality: Int) {
+        let strength = look.f("shafts", 0)
+        guard strength > 0, quality >= 3, pShafts.count == 3 else { return }
+        let p = viewProj * float4(eye + normalize(environment.sunDirection) * 1000, 1)
+        guard p.w > 0 else { return }
+        let at = float2(p.x, p.y) / p.w
+        let fade = 1 - smoothstep(1, 1.6, Swift.max(abs(at.x), abs(at.y)))
+        guard fade > 0.01 else { return }
+        let w = Swift.max(scene.width / 4, 1), h = Swift.max(scene.height / 4, 1)
+        if shaftPictures.first?.width != w || shaftPictures.first?.height != h {
+            shaftPictures = (0..<2).compactMap { _ in texture(.r16Float, w, h, usage: [.shaderRead, .renderTarget]) }
+        }
+        guard shaftPictures.count == 2 else { return }
+        // sun: where it is on the picture, its shape, how strong; then the light's colour.
+        let color = hazeSun / Swift.max(hazeSun.x, hazeSun.y, hazeSun.z, 1e-3)
+        var u = [float4(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5, Float(w) / Float(h), strength * fade), float4(color, 0)]
+        func pass(_ k: Int, _ target: MTLTexture, _ source: MTLTexture, load: MTLLoadAction = .dontCare, reach: Float = 0) {
+            let rp = MTLRenderPassDescriptor()
+            rp.colorAttachments[0].texture = target
+            rp.colorAttachments[0].loadAction = load
+            rp.colorAttachments[0].storeAction = .store
+            guard let e = cb.makeRenderCommandEncoder(descriptor: rp) else { return }
+            e.label = "light shafts"
+            e.setRenderPipelineState(pShafts[k])
+            e.setFragmentBytes(&u, length: MemoryLayout<float4>.stride * 2, index: 0)
+            var r = reach
+            e.setFragmentBytes(&r, length: 4, index: 1)
+            e.setFragmentTexture(source, index: 0)
+            e.setFragmentTexture(depth, index: 1)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            e.endEncoding()
+        }
+        pass(0, shaftPictures[0], scene)
+        pass(1, shaftPictures[1], shaftPictures[0], reach: 0.75)
+        pass(1, shaftPictures[0], shaftPictures[1], reach: 0.09)
+        pass(2, scene, shaftPictures[0], load: .load)
     }
 
     // MARK: checking it

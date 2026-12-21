@@ -797,6 +797,7 @@ vertex SkyOut fullscreen_vs(uint vid [[vertex_id]]) {
 
 #include "Gfx/Sky.msl"
 #include "Gfx/SkyBake.msl"
+#include "Gfx/SunShafts.msl"
 
 // -------------------------------------------------------------- particles
 

@@ -12,7 +12,7 @@ import simd
 /// Numbers are the parts' (times `Mech.size` in the world), in the torso's frame unless said.
 extension Mech {
     /// The pilot's eyes in the seat (`SEAT_EYE`), just behind the window: its cockpit (`spec.cockpit`).
-    static let seekerSeatEye = float3(0, 2.09, -0.5)
+    static let seekerSeatEye = float3(0, 2.11, -0.62)
     /// The hatch's hinge pin (`HINGE_S`), along X at the front of the collar under the robot's head.
     static let seekerHinge = float3(0, 1.85, -0.645)
     /// How far it drops open: a little past level, so its step tips toward the cab.

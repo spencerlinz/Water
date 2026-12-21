@@ -755,15 +755,17 @@ The cab is the old robot's head, lodged in the top of the chest: an ellipsoid wi
 up, 0.3 across and 0.29 deep. Its crown, back and sides are a fixed shell, 0.035 thick and lined inside. Its face is the
 hatch.
 
-- **Seat.** The pilot sits low, with their eyes at (0, 2.09, −0.5), 0.15 behind the window (45 cm). There's a pan and
-  a back with a headrest on a spine bar, and a console at each hip. Their legs go down a footwell (a squircle tube with
+- **Seat.** The pilot sits up at the glass, with their eyes at (0, 2.11, −0.62), about 0.035 behind its inner face
+  (10 cm), like a gunner's in a nose turret. There's a pan and a back with a headrest on a spine bar, and a low
+  control rail at each hip. Their legs go down a footwell (a squircle tube with
   a rubber floor at y 1.52) into the chest box below the head.
 - **Collar.** Below the head, a collar ring joins the shell to the chest. The hinge is on the front of the collar.
 
 ### The hatch (its face) and its hinge
 
 The whole face is one rigid hatch: shell plates round a curved window, gunmetal visor plates, the two goggles (whose
-lenses are its red eyes), and the grille. It is **hinged at the chin**, along X at (0, 1.85, −0.645), on the front of
+lenses are its red eyes), and the grille. Its chin, below the window, narrows to a jaw (`jaw_grid`): its lower
+corners are fixed shell, so they don't sweep through the cab as it swings. It is **hinged at the chin**, along X at (0, 1.85, −0.645), on the front of
 the collar. It **drops forward 95°**, like a jaw.
 
 - **Why the chin.** Lying open, the hatch's inside becomes the step. The chin band inside it has a rubber tread, under
@@ -779,7 +781,7 @@ the collar. It **drops forward 95°**, like a jaw.
 
 Two hydraulic rams inside the head drive the hatch. Each sleeve is pinned to a clevis on the shell behind the pilot's
 shoulders, at (±0.18, 2.0, −0.32). Each rod's eye is pinned to a lug on the hatch's inner face at (±0.15, 1.93), just
-inside the window's lower corners.
+inside the window's lower corners. (They were at ±0.15; out to ±0.16 to clear the rails.)
 
 - **Stroke.** Shut, each ram is about 0.245 long; at 95° it's about 0.38. The sleeve is 0.225 and the rod 0.24, so the
   rod is still inside the sleeve at full stroke.
@@ -846,15 +848,28 @@ and the labels still read over its radar and over a bright street.
 
 The camera is at the seat eye, with the shared 16° wider view. The window glass isn't drawn for the person inside, and
 neither are its own eyes' flashes or their light (they sit on the goggles either side of the window, and they'd fill
-the view and flood the cab red). You look out through a window about 76° wide, from 36° up to 14° down. The brow band
-is above it, a lamp panel either side, and the dash below it, which shows over the HUD.
+the view and flood the cab red).
+
+**The view out.** The seat was moved up to the glass so the window fills the view, as a visor does, not a porthole.
+Looking ahead, nothing of the cab is in view; the brow shows only when you look up, and the sill and dash when you
+look down. To get there:
+- the eye went forward 0.12 (−0.5 → −0.62) and up 0.02 (2.09 → 2.11), with the seat and its controls;
+- the window's top went up (T 1.30 → 1.25);
+- the goggles shrank to 0.85 of their size and their sockets are shallow, so their backs don't stand into the view at
+  the window's upper corners;
+- the side lamp panels turn to a point a hand behind the eye, not to the eye (they'd stand edge-on, so close);
+- the hip consoles' displays went; the stick and throttle sit on low rails inboard of the rams' lugs.
+
+Measured from the seat (`--seat-views`, `seat_report.py`): the cab covered 79% of the screen ahead, 74% of its top
+two-thirds and 43% of its centre. Now it covers 0%, 0% and 0%, with the dash below the frame. Looking up it's 20%
+(the brow), looking down 18% (the sill), left and right 0%.
 
 ### Inside the cab
 
 THE SEEKER's cab is the old robot's head, and the creature has grown into it. Its instruments glow the red of its eyes,
 with an ember orange and a pale red for the dials, not a soldier's green. Its black vines have crept in over the ends
 of the dash, down the lamp panels and over the consoles, rooted in the shell. The panels are the robot's dark iron.
-The head is small, so everything sits close: the dash is about 0.4 m from your eye.
+The head is small, so everything sits close: the dash is under your chin, seen when you look down.
 
 - **On the hatch, going out with it** (`hatch_dash`):
   - **The dash.** Under the window, whose foot is raised to make room (T 1.704, y 2.05). It leans back to face your
@@ -867,10 +882,10 @@ The head is small, so everything sits close: the dash is about 0.4 m from your e
   - **The lamp panels.** One either side of the window, turned to face your eye. Each has a master caution lamp over
     four lamps, and a dial below.
 - **What stays put** (`cab`):
-  - **The consoles.** One at each hip. Each has a small display turned up to you (two gauges and a bar on the left,
-    readouts on the right), switches and a knob.
-  - **The stick, on the right.** A rubber boot and a grip a hand high (about 12 cm), wrapped in root, with a hat
-    switch, a button and a red trigger.
+  - **The rails.** One low at each hip, inboard of the rams' lugs, each with three switches and a knob, a vine
+    run down it from the shell.
+  - **The stick, on the right.** A small rubber boot and a grip, wrapped in root, with a hat switch, a button and a
+    red trigger.
   - **The throttle, on the left.** Two levers in a slotted quadrant, with horn T-handles.
   - **Overhead, in the brow between the latches' keepers.** Two rows of breakers, an ember dome lamp, and the hatch's
     red manual release ("HATCH"). It bleeds the rams and draws the bolts, so the hatch falls open under its own weight.
@@ -878,7 +893,8 @@ The head is small, so everything sits close: the dash is about 0.4 m from your e
   helpers in `build_mech_seeker.py` (`small_mfd`, `small_dial`, `small_lamp`, `small_toggle`). Its own textures are
   2048 px, so the displays are sharp.
 - **Clearance.** Nothing of the dash or the consoles touches anything fixed as the hatch swings. Nothing pokes through
-  the shell. The consoles stand behind where the hatch's lower sides pass.
+  the shell. The rails stand behind where the hatch's jaw passes; the only touches in its swing are at the seam
+in its first 8°, where the hatch's top meets the brow.
 
 ### Upgrades and growths
 
@@ -1057,4 +1073,4 @@ Every mark clears the canopy, the hinge and the grab, shut, open and at every an
 checked against the hull's fixed parts and the marks in 10° steps. From the seat, nothing any mark carries is in the
 view ahead or looking up.
 `--seeker-cockpit-shots <dir>` films all of it. `SEEKER_SHOTS` can pick `eye`, `out`, `cab`, `pilot` or `marks`, and
-`leave` for the way out (only when asked for).
+`leave` for the way out or `seat` for the hatch shutting seen from the seat (only when asked for).

@@ -747,13 +747,24 @@ extension Game {
             let along = dot(p.knee[i] - p.hip[i], line) / Swift.max(dot(line, line), 1e-6)
             var bend = p.knee[i] - (p.hip[i] + line * along)
             let turn = m.legYaw + m.footTurn[i]
-            bend = length(bend) > 1e-3 ? normalize(bend) : float3(-sin(turn), 0, -cos(turn))
             var side = float3(p.thigh[i].columns.0.x, p.thigh[i].columns.0.y, p.thigh[i].columns.0.z)
             if length(side) < 1e-4 { side = float3(cos(turn), 0, -sin(turn)) }
+            side = normalize(side)
+            bend = length(bend) > 1e-3 ? normalize(bend) : float3(-sin(turn), 0, -cos(turn))
             if length(ankle - hip) > reach {
                 let to = hip + normalize(ankle - hip) * reach
                 out.foot[i] = float4x4(translation: to - ankle) * out.foot[i]
                 ankle = to
+            }
+            // The knee goes square to the line from the hip to the ankle, in the leg's own plane, on the side it bent to
+            // (up, where the line lies along the way it bent). Not by what is left of the bend off that line: falling
+            // forward, the hip goes out ahead of the ankle, nearly along the bend, and what was left was the little of
+            // it each Mac has its own (from where it keeps the feet), swinging the knee about by half a metre.
+            var square = cross(side, ankle - hip)
+            if length(square) > 1e-4 {
+                square = normalize(square)
+                if dot(square, bend + float3(0, 0.3, 0)) < 0 { square = -square }
+                bend = square
             }
             let knee = Mech.knee(hip: hip, ankle: ankle, forward: bend, thigh: sp.thigh, shin: sp.shin)
             out.hip[i] = hip

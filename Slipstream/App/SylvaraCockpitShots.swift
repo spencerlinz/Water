@@ -314,6 +314,23 @@ enum SylvaraCockpitShots {
             play(me, game, render, seconds: 2.5, cmd: UserCmd(yaw: m.yaw, pitch: 0))
             snap("carry_after_shot_seat")
         }
+        // Left empty, it kneels; wrecked from in front, it comes down (`MechStates.applyStates`): from its left side and
+        // from in front and to its left, as it falls and as it lies.
+        game.leaveMech(me, m, ejected: true, at: m.pos + float3(cos(m.yaw), 0, -sin(m.yaw)) * 14)
+        play(me, game, render, seconds: Mech.kneelTime + 0.8, cmd: UserCmd(yaw: m.yaw, pitch: 0))
+        do {
+            let f = float3(-sin(m.legYaw), 0, -cos(m.legYaw)), r = float3(cos(m.legYaw), 0, -sin(m.legYaw))
+            let views = [("side", DirectedCamera(eye: m.pos - r * 18 + up * 4, target: m.pos + up * 3, fov: 55)),
+                         ("front", DirectedCamera(eye: m.pos + f * 16 - r * 9 + up * 5, target: m.pos + up * 3, fov: 55))]
+            for (name, cam) in views { presenter.directedCamera = cam; settle(); snap("wreck_knelt_" + name) }
+            game.damageMech(m, m.health + 1, by: nil, at: m.pos + f * m.spec.radius + float3(0, m.spec.hipHeight, 0))
+            var t: Float = 0
+            for stop in [Float(0.5), 1.17] {
+                while m.states.wreckT >= 0 && m.states.wreckT < stop && t < 3 { play(me, game, render, seconds: 1 / 60, cmd: UserCmd(yaw: m.legYaw, pitch: 0)); t += 1 / 60 }
+                for (name, cam) in views { presenter.directedCamera = cam; render(); snap(String(format: "wreck_%03d_", Int(stop * 100)) + name) }
+            }
+        }
+        presenter.directedCamera = nil
     }
 
     private static func play(_ me: Soldier, _ game: Game, _ render: () -> Void, seconds: Float, cmd: UserCmd) {

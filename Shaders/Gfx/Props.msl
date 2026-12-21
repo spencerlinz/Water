@@ -308,7 +308,8 @@ static float4 propShade(PropOut in, constant FrameUniforms &frame, constant Prop
     bool painted = draw.paint > 0.5;
     float gloss = 1.0;
     float grey = dot(base.rgb, float3(0.3, 0.6, 0.1));
-    if (painted) base.rgb *= in.paint.rgb;
+    // (Rust and bare spots in a painted thing's picture keep their own colour: they aren't grey.)
+    if (painted) base.rgb *= mix(in.paint.rgb, float3(1.0), kind == 0 ? smoothstep(0.35, 0.65, 1.0 - base.b / max(base.r, 1e-3)) : 0.0);
     base.rgb *= in.tint.rgb;
     float3 arm = armTex.sample(linearRepeat, in.uv).rgb;
     float rough = clamp(arm.g * draw.roughness, 0.06, 1.0);

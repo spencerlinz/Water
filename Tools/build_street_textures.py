@@ -101,19 +101,19 @@ def pine(n=1024):
         push += np.sign(dy) * r * 1.6 * np.exp(-(d / (r * 3.2)) ** 2)
         knots = np.maximum(knots, smooth(r * 1.15, r * 0.7, d))
     v = v - push
-    rings = v * 34 + noise(n, 0.35, 0.035, 8) * 0.35
+    rings = v * 46 + noise(n, 0.35, 0.035, 8) * 0.35
     f = rings - np.floor(rings)
     late = smooth(0.35, 0.93, f) * smooth(1.0, 0.95, f)       # the dark band each summer's end leaves
     fibre = noise(n, 0.05, 0.0016, 11) * 0.6 + noise(n, 0.12, 0.004, 12) * 0.4
     tone = noise(n, 0.4, 0.03, 13)
-    pale, dark = np.array([0.735, 0.585, 0.405]), np.array([0.52, 0.355, 0.205])
+    pale, dark = np.array([0.665, 0.545, 0.395]), np.array([0.475, 0.350, 0.225])
     c = mix(pale, dark, np.clip(late * 0.75 + 0.10 * tone + 0.07 * fibre, 0, 1))
     c = mix(c, np.array([0.27, 0.165, 0.10]), knots * 0.85)
     # Weathered: greyed in patches, stained along the grain, dirt in the pores.
     grey = smooth(-0.6, 1.6, noise(n, 0.18, 0.09, 21) + 0.35 * fibre)
-    c = mix(c, c.mean(-1, keepdims=True) * np.array([1.0, 0.965, 0.90]), grey * 0.62)
+    c = mix(c, c.mean(-1, keepdims=True) * np.array([1.0, 0.965, 0.90]), grey * 0.7)
     stain = smooth(0.9, 2.4, noise(n, 0.16, 0.012, 22) + 0.3 * noise(n, 0.03, 0.01, 23))
-    c = c * (1 - 0.45 * stain[..., None])
+    c = c * (1 - 0.26 * stain[..., None])
     checks = smooth(2.35, 2.9, noise(n, 0.075, 0.0011, 24) + 0.35 * noise(n, 0.2, 0.05, 25))
     c = c * (1 - 0.72 * checks[..., None]) * (1 + 0.045 * fibre[..., None])
     h = -late * 0.35 + fibre * 0.22 - checks * 2.6 - knots * 0.5
@@ -130,8 +130,8 @@ def coat(n=1024):
     run = smooth(0.5, 2.2, noise(n, 0.008, 0.16, 33) + 0.5 * noise(n, 0.03, 0.3, 34))
     c = c * (1 - 0.16 * run[..., None] * np.array([0.85, 1.0, 1.15]))
     field = fbm(n, 0.045, 5, 35) + 0.55 * noise(n, 0.3, 0.3, 36)
-    chip = smooth(2.45, 2.6, field)
-    ring = smooth(2.1, 2.5, field) * (1 - chip)
+    chip = smooth(2.95, 3.1, field)
+    ring = smooth(2.6, 3.0, field) * (1 - chip)
     bleed = np.zeros((n, n))
     for k in range(1, 90, 3):
         bleed = np.maximum(bleed, np.roll(chip, k, 0) * (1 - k / 90) ** 1.5)

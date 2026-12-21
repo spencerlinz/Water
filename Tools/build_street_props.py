@@ -27,6 +27,8 @@ MATS = {
     "coat": ("coat_paint_d", "coat_n", "coat_arm", False, False),
     "plastic": ("plastic_paint_d", "plastic_n", "plastic_arm", True, False),
     "black": ("plastic_paint_d", "plastic_n", "plastic_arm", False, False),
+    "siding": ("plastic_paint_d", "pine_n", "pine_arm", True, False),
+    "trim": ("plastic_paint_d", "pine_n", "pine_arm", False, False),
     "steel": ("steel_d", "steel_n", "steel_arm", False, False),
     "rubber": ("rubber_d", "rubber_n", "rubber_arm", False, False),
     "brick": ("brick_d", "brick_n", "brick_arm", False, False),
@@ -39,7 +41,7 @@ MATS = {
     "glass": ("plastic_paint_d", None, "gloss_arm", False, False),
     "marks": ("marks_d", None, "plastic_arm", False, True),
 }
-GRAIN = {"wood"}
+GRAIN = {"wood", "siding", "trim"}
 
 
 def lin(h):
@@ -188,7 +190,7 @@ class Model:
                     nn = (hi if e else lo)[i]
                     am = (a[s] + a[s + 1]) / 2 if flat else an
                     v.append((np.array([math.sin(an) * r, y, math.cos(an) * r]), np.array([math.sin(am) * nn[0], nn[1], math.cos(am) * nn[0]]),
-                              np.array([an * rmax, -run[i + e]]), 0 if wear is None else wear[i + e]))
+                              np.array([run[i + e], an * rmax] if mat in GRAIN else [an * rmax, -run[i + e]]), 0 if wear is None else wear[i + e]))
                 for t in ((0, 1, 2), (0, 2, 3)):
                     P.append([v[q][0] for q in t]); N.append([v[q][1] for q in t]); U.append([v[q][2] for q in t]); W.append([v[q][3] for q in t])
         with self.at(*c):
@@ -259,7 +261,7 @@ class Model:
                 for i in range(1, k - 1):
                     t = (0, i, i + 1)
                     P.append([v3(poly[q], h) for q in t]); N.append([n] * 3)
-                    U.append([(poly[q][0] + off[0], -poly[q][1] + off[1]) for q in t])
+                    U.append([(poly[q][1] + off[0], -poly[q][0] + off[1]) if axis == 0 else (poly[q][0] + off[0], -poly[q][1] + off[1]) for q in t])
         self.add(mat, P, N, U, col, wear)
         if shade:
             a, b = v3(poly.min(0), min(lo, hi)), v3(poly.max(0), max(lo, hi))
@@ -443,9 +445,8 @@ def crate_b(m):
         for s in (-1, 1):
             m.bent([(s * 0.505, 0.72, -0.11), (s * 0.53, 0.655, -0.07), (s * 0.535, 0.645, 0.0), (s * 0.53, 0.655, 0.07), (s * 0.505, 0.72, 0.11)], 0.011, "wood", lin("e2d3ae"), 6)
     pale = lin("d9d7c4")
-    m.mark(3, 0, 0.235, 0.725, 0.4712, 0.27, col=pale)
-    m.mark(0, 1, -0.235, 0.725, 0.4712, 0.24, col=pale)
-    m.mark(0, 0, 0.235, 0.725, -0.4712, 0.2, face="-z", col=pale)
+    m.mark(3, 0, 0, 0.72, 0.4712, 0.42, 0.30, col=pale)
+    m.mark(0, 1, 0.0, 0.725, -0.4712, 0.32, face="-z", col=pale)
     m.mark(1, 1, 0.4712, 0.725, 0.22, 0.26, face="x", col=pale)
 
 
@@ -751,17 +752,17 @@ def boards(m, x0, x1, y0, y1, z, n, mat, col, horizontal=True, t=0.018, lap=0.35
 def shed(m, w=1.2, d=2.0):
     """A garden shed, 2.4 by 2: lapped siding, white corners, shingles, a braced double door, a window."""
     m.box(-w - 0.05, w + 0.05, 0, 0.09, 0, d + 0.09, "concrete", WHITE * 0.85, b=0.01)
-    m.box(-w + 0.02, w - 0.02, 0.09, 2.1, 0.02, d - 0.02, "paint", WHITE * 0.7, b=0)
+    m.box(-w + 0.02, w - 0.02, 0.09, 2.1, 0.02, d - 0.02, "siding", WHITE * 0.7, b=0)
     trim = lin("eeece4")
     for k, (cx, cz, half) in enumerate([(0, d / 2, w), (0, d / 2, d / 2), (0, d / 2, w), (0, d / 2, d / 2)]):
         with m.at(cx, 0, cz, ry=90 * k):
             z = (d / 2 if k % 2 == 0 else w) - 0.02
-            boards(m, -half + 0.01, half - 0.01, 0.09, 2.12, z, 12, "paint", WHITE)
+            boards(m, -half + 0.01, half - 0.01, 0.09, 2.12, z, 12, "siding", WHITE)
             for s in (-1, 1):
-                m.box(s * half, s * (half - 0.09), 0.09, 2.12, z + 0.012, z + 0.032, "coat", trim, b=0.004)
+                m.box(s * half, s * (half - 0.09), 0.09, 2.12, z + 0.012, z + 0.032, "trim", trim, b=0.004)
     # Gables and the roof: two slopes of shingles in courses, a ridge cap, white barge boards.
     for x, s in ((-w, -1), (w, 1)):
-        m.prism([(2.1, 0), (2.1, d), (2.70, d / 2 + 0.05)], x - 0.012, x + 0.012, 0, "paint", WHITE * 0.96)
+        m.prism([(2.1, 0), (2.1, d), (2.70, d / 2 + 0.05)], x - 0.012, x + 0.012, 0, "siding", WHITE * 0.96)
     run, rise = d / 2 + 0.16, 0.65
     ang = math.degrees(math.atan2(rise, run))
     L = math.hypot(rise, run)
@@ -775,27 +776,27 @@ def shed(m, w=1.2, d=2.0):
                     with m.at(0, -0.012, a, rx=1.6 if n > 1 else 0):
                         m.box(-w - 0.13, w + 0.13, 0, 0.012, 0, L / n * 1.06, "shingle", WHITE, b=0.003, shade=False)
                 for x in (-w - 0.135, w + 0.115):
-                    m.box(x, x + 0.02, -0.12, 0.0, 0, L, "coat", trim, b=0.003)
+                    m.box(x, x + 0.02, -0.12, 0.0, 0, L, "trim", trim, b=0.003)
     m.box(-w - 0.13, w + 0.13, 2.735, 2.76, d / 2 - 0.04, d / 2 + 0.14, "shingle", WHITE * 0.85, b=0.008)
     # Door leaves: planks, a Z of braces, strap hinges, a hasp.
     z = d + 0.012
-    m.box(-0.70, 0.70, 1.98, 2.07, z, z + 0.03, "coat", trim, b=0.004)
+    m.box(-0.70, 0.70, 1.98, 2.07, z, z + 0.03, "trim", trim, b=0.004)
     for s in (-1, 1):
-        m.box(s * 0.70, s * 0.62, 0.09, 1.98, z, z + 0.03, "coat", trim, b=0.004)
-        boards(m, min(s * 0.006, s * 0.615), max(s * 0.006, s * 0.615), 0.11, 1.97, z, 5, "paint", WHITE * 0.82, horizontal=False)
+        m.box(s * 0.70, s * 0.62, 0.09, 1.98, z, z + 0.03, "trim", trim, b=0.004)
+        boards(m, min(s * 0.006, s * 0.615), max(s * 0.006, s * 0.615), 0.11, 1.97, z, 5, "siding", WHITE * 0.82, horizontal=False)
         for y in (0.22, 1.72):
-            m.box(s * 0.02, s * 0.6, y, y + 0.1, z + 0.018, z + 0.036, "coat", trim, b=0.003)
+            m.box(s * 0.02, s * 0.6, y, y + 0.1, z + 0.018, z + 0.036, "trim", trim, b=0.003)
         with m.at(s * 0.31, 1.02, z + 0.026, rz=s * 67):
-            m.box(-0.73, 0.73, -0.045, 0.045, -0.008, 0.008, "coat", trim, b=0.003)
+            m.box(-0.73, 0.73, -0.045, 0.045, -0.008, 0.008, "trim", trim, b=0.003)
         for y in (0.27, 1.77):
             m.box(s * 0.28, s * 0.66, y - 0.018, y + 0.018, z + 0.036, z + 0.041, "steel", BLACK * 3, b=0.001, shade=False)
     m.box(-0.05, 0.05, 0.98, 1.02, z + 0.036, z + 0.05, "steel", STEEL * 0.5, b=0.003)
     # A window in the right-hand wall.
     with m.at(w - 0.02, 1.52, d / 2, ry=90):
-        m.box(-0.42, 0.42, -0.34, 0.34, 0.02, 0.05, "coat", trim, b=0.004)
+        m.box(-0.42, 0.42, -0.34, 0.34, 0.02, 0.05, "trim", trim, b=0.004)
         m.box(-0.35, 0.35, -0.27, 0.27, 0.045, 0.053, "glass", lin("232b2e"), b=0, shade=False)
-        m.box(-0.012, 0.012, -0.27, 0.27, 0.05, 0.062, "coat", trim, b=0.002)
-        m.box(-0.35, 0.35, -0.012, 0.012, 0.05, 0.062, "coat", trim, b=0.002)
+        m.box(-0.012, 0.012, -0.27, 0.27, 0.05, 0.062, "trim", trim, b=0.002)
+        m.box(-0.35, 0.35, -0.012, 0.012, 0.05, 0.062, "trim", trim, b=0.002)
 
 
 def metal_shed(m, w=0.9, d=1.2):
@@ -875,6 +876,7 @@ def wheelie(m):
             for s in (-1, 1):
                 slab(s * 0.17 - 0.012, s * 0.17 + 0.012, 0.12, 0.88, 0.318, 0.327, WHITE)
             slab(-0.12, 0.12, 0.55, 0.74, 0.318, 0.322, WHITE * 0.92)
+        m.box(-0.27, 0.27, 0.94, 1.02, -0.30, 0.30, "black", BLACK * 0.6, b=0, shade=False)
         # Lid: a shallow dome with a lip, hinged on a bar behind.
         lid = [(-0.335, 1.0), (0.355, 0.985), (0.36, 1.01), (0.30, 1.045), (0.05, 1.068), (-0.28, 1.058), (-0.335, 1.03)]
         m.prism([(y, z) for z, y in lid], -0.305, 0.305, 0, "plastic", WHITE * 0.96, crease=40, wear=0.2)
@@ -920,12 +922,12 @@ def tyre(m):
              (r + 0.012, 0.188), (r, 0.17), (r + 0.008, 0.165), (0.262, 0.16), (0.298, 0.13), (0.298, 0.07), (0.262, 0.04), (r + 0.008, 0.035), (r, 0.03)],
             40, "rubber", WHITE * 0.9, crease=50, shade=False)
     if m.lod == 0:
-        n = 44
+        n = 60
         for i in range(n):
             with m.at(ry=360 * i / n):
                 for s in (-1, 1):
                     with m.at(0, 0.1 + s * 0.026, R, rz=s * 24):
-                        m.box(-0.0145, 0.0145, -0.021, 0.021, -0.004, 0.005, "rubber", WHITE * 0.75, b=0.002, shade=False)
+                        m.box(-0.0115, 0.0115, -0.022, 0.022, -0.004, 0.003, "rubber", WHITE * 0.75, b=0.002, shade=False)
     for k in range(12):
         with m.at(ry=30 * k):
             m.shade((-0.07, 0.01, 0.215), (0.07, 0.19, 0.31))
@@ -1397,19 +1399,19 @@ def picket(m, half=1.5):
     """Three metres of white picket fence."""
     white = lin("f1efe8")
     for s in (-1, 1):
-        m.box(s * half, s * (half - 0.09), 0, 1.14, 0.0, 0.09, "coat", white, b=0.006)
-        m.prism([(1.14, -0.012), (1.14, 0.102), (1.17, 0.102), (1.21, 0.045), (1.17, -0.012)], min(s * (half + 0.012), s * (half - 0.102)), max(s * (half + 0.012), s * (half - 0.102)), 0, "coat", white)
+        m.box(s * half, s * (half - 0.09), 0, 1.14, 0.0, 0.09, "trim", white, b=0.006)
+        m.prism([(1.14, -0.012), (1.14, 0.102), (1.17, 0.102), (1.21, 0.045), (1.17, -0.012)], min(s * (half + 0.012), s * (half - 0.102)), max(s * (half + 0.012), s * (half - 0.102)), 0, "trim", white)
     for y in (0.20, 0.80):
-        m.box(-half + 0.09, half - 0.09, y, y + 0.08, 0.02, 0.055, "coat", white * 0.95, b=0.004)
+        m.box(-half + 0.09, half - 0.09, y, y + 0.08, 0.02, 0.055, "trim", white * 0.95, b=0.004)
     n = 20
     for i in range(n):
         x = -half + 0.09 + (i + 0.5) * (2 * half - 0.18) / n
         dy = (m.rng.random() - 0.5) * 0.01
         c = white * (0.93 + 0.09 * m.rng.random())
         if m.lod == 2:
-            m.box(x - 0.036, x + 0.036, 0.05, 0.99, 0.055, 0.073, "coat", c, b=0)
+            m.box(x - 0.036, x + 0.036, 0.05, 0.99, 0.055, 0.073, "trim", c, b=0)
         else:
-            m.prism([(x - 0.037, 0.05 + dy), (x + 0.037, 0.05 + dy), (x + 0.037, 0.94 + dy), (x, 1.02 + dy), (x - 0.037, 0.94 + dy)], 0.055, 0.074, 2, "coat", c, crease=10, wear=0.1)
+            m.prism([(x - 0.037, 0.05 + dy), (x + 0.037, 0.05 + dy), (x + 0.037, 0.94 + dy), (x, 1.02 + dy), (x - 0.037, 0.94 + dy)], 0.055, 0.074, 2, "trim", c, crease=10, wear=0.1)
 
 
 def birdbath(m):
@@ -1429,7 +1431,7 @@ def hoop(m):
     m.cyl(0.045, 0.3, 3.25, "steel", BLACK * 2.6, (0, 0, 0.26), 14)
     m.rod((0, 3.2, 0.26), (0, 3.62, 0.92), 0.028, "steel", BLACK * 2.6, 10, shade=True)
     m.rod((0, 2.75, 0.26), (0, 3.12, 0.92), 0.028, "steel", BLACK * 2.6, 10, shade=True)
-    m.box(-0.9, 0.9, 2.9, 3.95, 0.945, 0.97, "coat", lin("eceeee"), b=0.004)
+    m.box(-0.9, 0.9, 2.9, 3.95, 0.945, 0.97, "black", lin("eceeee"), b=0.004)
     e = lin("22262b")
     for y in (2.9, 3.92):
         m.box(-0.915, 0.915, y - 0.015, y + 0.035, 0.935, 0.98, "steel", e * 6, b=0.005)
@@ -1437,11 +1439,11 @@ def hoop(m):
         m.box(x - 0.02, x + 0.02, 2.9, 3.95, 0.935, 0.98, "steel", e * 6, b=0.005)
     o = lin("d9481c")
     for x0, x1, y0, y1 in ((-0.3, 0.3, 3.45, 3.495), (-0.3, 0.3, 3.05, 3.095), (-0.3, -0.255, 3.05, 3.495), (0.255, 0.3, 3.05, 3.495)):
-        m.box(x0, x1, y0, y1, 0.97, 0.972, "coat", o, b=0, shade=False)
-    m.box(-0.09, 0.09, 2.97, 3.10, 0.97, 0.995, "coat", o, b=0.004)
+        m.box(x0, x1, y0, y1, 0.97, 0.972, "black", o, b=0, shade=False)
+    m.box(-0.09, 0.09, 2.97, 3.10, 0.97, 0.995, "black", o, b=0.004)
     n = 24 if m.lod == 0 else 12
     c = [(0.228 * math.sin(2 * math.pi * i / n), 3.05, 1.225 + 0.228 * math.cos(2 * math.pi * i / n)) for i in range(n + 1)]
-    m.bent(c, 0.009, "coat", o, 6 if m.lod == 0 else 4)
+    m.bent(c, 0.009, "black", o, 6 if m.lod == 0 else 4)
     if m.lod < 2:                                                     # the net: crossed cords, drawing in
         k = 12
         lv = [(3.045, 0.225), (2.93, 0.185), (2.81, 0.145), (2.70, 0.125), (2.60, 0.135)]
@@ -1455,12 +1457,12 @@ def lounger(m):
     """A slatted pool lounger with a cushion, its back raised, head at z 0; 0.66 by 1.95."""
     f = lin("e9e4da")
     for x in (-0.3, 0.3):
-        m.box(x - 0.02, x + 0.02, 0.24, 0.29, 0.03, 1.93, "coat", f, b=0.006)
+        m.box(x - 0.02, x + 0.02, 0.24, 0.29, 0.03, 1.93, "trim", f, b=0.006)
         for z in (0.16, 1.78):
-            m.box(x - 0.02, x + 0.02, 0, 0.25, z - 0.025, z + 0.025, "coat", f, b=0.006)
+            m.box(x - 0.02, x + 0.02, 0, 0.25, z - 0.025, z + 0.025, "trim", f, b=0.006)
     for i in range(12 if m.lod < 2 else 1):
         z = 0.72 + i * 0.1 if m.lod < 2 else 0.72
-        m.box(-0.3, 0.3, 0.27, 0.288, z, z + (0.075 if m.lod < 2 else 1.2), "coat", f * 0.95, b=0.004, shade=False)
+        m.box(-0.3, 0.3, 0.27, 0.288, z, z + (0.075 if m.lod < 2 else 1.2), "trim", f * 0.95, b=0.004, shade=False)
     m.shade((-0.3, 0.26, 0.7), (0.3, 0.29, 1.92))
 
     def pad(z0, z1, y, t=0.07):
@@ -1469,8 +1471,8 @@ def lounger(m):
     pad(0.70, 1.30, 0.29); pad(1.305, 1.91, 0.29)
     with m.at(0, 0.29, 0.71, rx=36):
         for x in (-0.3, 0.3):
-            m.box(x - 0.02, x + 0.02, -0.03, 0.01, -0.72, 0.0, "coat", f, b=0.006)
-        m.box(-0.3, 0.3, -0.018, 0, -0.72, 0, "coat", f * 0.8, b=0.002)
+            m.box(x - 0.02, x + 0.02, -0.03, 0.01, -0.72, 0.0, "trim", f, b=0.006)
+        m.box(-0.3, 0.3, -0.018, 0, -0.72, 0, "trim", f * 0.8, b=0.002)
         pad(-0.72, -0.005, 0.0)
         with m.at(0, 0.075, -0.6):
             m.prism([(0, -0.10), (0, 0.10), (0.05, 0.085), (0.06, 0.0), (0.05, -0.085)], -0.24, 0.24, 0, "canvas", WHITE * 0.92, crease=60)

@@ -1,0 +1,554 @@
+// ---------------------------------------------------------------- model props (Engine/PropField.swift)
+// Cars, street furniture, cover and the rest of what stands about. Lit by `shadeWorld` like the rest of the world, with
+// what each material needs over it: a car's clear coat and the cabin behind its glass, dust and rain on it, wear on the
+// edges of things and dirt at their feet, and what fire leaves of a wreck.
+
+// One copy of a prop: the rows of its 3x4 transform, then x: fade, y: sky visibility, z: paint (RGB in 8 bits each, the
+// top 8 bits 1 for a flat colour to 255 for a metallic one, 0 for none), w: 1 if it stands on the ground, plus 2 if it is
+// a burnt-out wreck, plus 4 if its vertices carry their own colour and wear (`PropGLTF`).
+// A fade of 1 is fully drawn; 0 < f < 1 keeps that share of the pixels (fading out), -1 < f < 0 keeps the other share
+// (fading in), so two levels of detail cross-fading at f and f - 1 cover each pixel exactly once.
+struct PropInstance {
+    float4 r0, r1, r2;
+    float4 extra;
+};
+
+struct PropDraw {
+    float metallic, roughness, normalStrength, alphaCut;
+    float specular, paint;
+    float kind;      // `PropField.Surface`: 0 anything, 1 a vehicle's body, 2 its glass, 3 its lamps, 4 its wheels
+    float weather;   // 0 kept indoors, 1 out in the open: how much dirt and tint a thing takes
+    float4 cabinLo;  // a vehicle: the inside of its cabin, in its own metres (front +z); w the height of its window sills
+    float4 cabinHi;  // w how many rows of seats
+};
+
+struct PropOut {
+    float4 position [[position]];
+    float3 world;
+    float3 normal;
+    float2 uv;
+    float3 local;              // where on the prop, in its own axes, metres
+    float4 tint;               // rgb the vertex's own colour, a how much of an edge it is on
+    float ao;
+    float3 eye [[flat]];       // the camera in the prop's own axes, metres
+    float fade [[flat]];
+    float skyVis [[flat]];
+    float4 paint [[flat]];     // rgb, a: 0 flat to 1 metallic
+    float burnt [[flat]];
+    float seed [[flat]];
+};
+
+static float propHash(float3 p) {
+    p = fract(p * float3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
+
+static float propNoise(float3 x) {
+    float3 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(propHash(i), propHash(i + float3(1, 0, 0)), f.x), mix(propHash(i + float3(0, 1, 0)), propHash(i + float3(1, 1, 0)), f.x), f.y),
+               mix(mix(propHash(i + float3(0, 0, 1)), propHash(i + float3(1, 0, 1)), f.x), mix(propHash(i + float3(0, 1, 1)), propHash(i + float3(1, 1, 1)), f.x), f.y), f.z);
+}
+
+// A burnt-out car as it stands: the roof and the lids sagged where the heat softened them, down on its rims. `p` in the
+// model's own metres. The shadows bend it the same.
+static float3 propWreck(float3 p, float seed) {
+    float roof = smoothstep(0.75, 1.35, p.y);
+    float n = propNoise(float3(p.x * 1.4, seed * 31.0, p.z * 1.4));
+    float n2 = propNoise(float3(p.x * 4.0, p.y * 4.0 + seed * 9.0, p.z * 4.0));
+    p.y -= roof * (0.05 + 0.20 * n * n) + smoothstep(0.35, 0.8, p.y) * 0.05 * n2;
+    p.x += (n2 - 0.5) * 0.05 * smoothstep(0.3, 0.7, p.y);
+    p.y -= 0.07 * smoothstep(0.1, 0.4, p.y);
+    return p;
+}
+
+static float propSeed(PropInstance m) { return fract(sin(dot(float2(m.r0.w, m.r2.w), float2(12.9898, 78.233))) * 43758.5453); }
+
+vertex PropOut prop_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                       constant Vertex *verts [[buffer(0)]],
+                       constant FrameUniforms &frame [[buffer(1)]],
+                       constant PropInstance *inst [[buffer(4)]],
+                       constant GroundLOD &gl [[buffer(7)]],
+                       texture2d<float> lodSizes [[texture(10)]],
+                       texture2d<float> lodHeights [[texture(11)]]) {
+    constant Vertex &v = verts[vid];
+    PropInstance m = inst[iid];
+    int bits = int(m.extra.w + 0.5);
+    float seed = propSeed(m);
+    float3 at = float3(v.px, v.py, v.pz);
+    if ((bits & 2) != 0) at = propWreck(at, seed);
+    float4 p = float4(at, 1.0);
+    float3 world = float3(dot(m.r0, p), dot(m.r1, p), dot(m.r2, p));
+    // A prop standing on the ground (extra.w) stands on it as drawn.
+    float lift = 0.0;
+    if ((bits & 1) != 0) lift = groundShift(float2(m.r0.w, m.r2.w), gl, lodSizes, lodHeights);
+    world.y += lift;
+    // Mech Royale: brought down and burnt where the bombers have been.
+    float ruin = hexRuin(world, frame);
+    world = hexCollapse(world, frame);
+    float3 n = float3(v.nx, v.ny, v.nz);
+    // Rows of the inverse transpose for a scale that differs by axis (a stretched fence panel).
+    float3 c0 = float3(m.r0.x, m.r1.x, m.r2.x), c1 = float3(m.r0.y, m.r1.y, m.r2.y), c2 = float3(m.r0.z, m.r1.z, m.r2.z);
+    float3 l2 = max(float3(dot(c0, c0), dot(c1, c1), dot(c2, c2)), 1e-8);
+    float3 nw = c0 * (n.x / l2.x) + c1 * (n.y / l2.y) + c2 * (n.z / l2.z);
+    PropOut o;
+    o.position = frame.viewProj * float4(world, 1.0);
+    o.world = world;
+    o.normal = nw;
+    o.uv = float2(v.u, v.v);
+    float3 size = sqrt(l2);
+    o.local = at * size;
+    float3 toEye = frame.cameraPos - float3(m.r0.w, m.r1.w + lift, m.r2.w);
+    o.eye = float3(dot(toEye, c0), dot(toEye, c1), dot(toEye, c2)) / size;
+    // (`PropGLTF` packs a vertex's colour, and in `ao` how much of an edge it is over how open to the sky.)
+    bool packed = (bits & 4) != 0;
+    o.tint = packed ? float4(v.lr, v.lg, v.lb, floor(v.ao) / 63.0) : float4(1.0, 1.0, 1.0, 0.0);
+    o.ao = packed ? fract(v.ao) / 0.999 : v.ao;
+    o.fade = m.extra.x;
+    o.skyVis = m.extra.y;
+    uchar4 c = as_type<uchar4>(m.extra.z);
+    o.paint = c.a > 0 ? float4(pow(float3(c.rgb) / 255.0, 2.2), (float(c.a) - 1.0) / 254.0) : float4(1.0, 1.0, 1.0, 0.0);
+    o.burnt = (bits & 2) != 0 || ruin > 0.5 ? 1.0 : 0.0;
+    o.seed = seed;
+    return o;
+}
+
+// A 4 x 4 ordered dither, from the pixel's position.
+static float propDither(float2 px) {
+    const float bayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+    uint2 q = uint2(px) & 3u;
+    return (bayer[q.y * 4u + q.x] + 0.5) / 16.0;
+}
+
+// What a polished panel or a window mirrors: the sky, the street or the trees round the horizon as soft dark shapes, and
+// the ground.
+static float3 propMirror(float3 R, float rough, float seed, texture2d<float> sky) {
+    float3 up = sky.sample(linearClamp, equirect(normalize(float3(R.x, max(R.y, 0.03), R.z))), level(rough * 8.0 + 0.6)).rgb;
+    float az = atan2(R.x, R.z);
+    float a = az * 4.0 + seed * 40.0, b = az * 13.0 + seed * 17.0;
+    float skyline = 0.05 + 0.24 * facadeNoise1(a) * facadeNoise1(a * 0.37 + 3.0) + 0.05 * facadeNoise1(b);
+    float3 low = sky.sample(linearClamp, equirect(normalize(float3(R.x, 0.2, R.z))), level(6.0)).rgb;
+    float3 street = facadeLum(low) * mix(float3(0.17, 0.19, 0.18), float3(0.40, 0.37, 0.33), facadeNoise1(b * 0.5 + 9.0));
+    float3 ground = skyAmbient(float3(0.0, -1.0, 0.0), sky) * 0.32;
+    float soft = 0.025 + rough * 0.6;
+    float3 c = mix(street, up, smoothstep(skyline - soft, skyline + soft, R.y));
+    return mix(ground, c, smoothstep(-0.10 - soft, 0.02, R.y));
+}
+
+// A clear coat (paint's lacquer, glass, a lamp's lens) over `under`, a colour already lit and hazed: it mirrors the sky
+// and the street by Fresnel, and the sun as a hard small glint.
+static float3 propCoat(float3 under, float3 world, float3 N, float3 Ng, float f0, float coat, float rough, float skyVis, float seed,
+                       constant FrameUniforms &frame, texture2d<float> sky, depth2d_array<float> shadowMap) {
+    float3 toCam = frame.cameraPos - world;
+    float camDist = length(toCam);
+    float3 V = toCam / max(camDist, 1e-4);
+    float NoV = clamp(dot(N, V), 1e-3, 1.0);
+    float F = (f0 + (1.0 - f0) * pow(1.0 - NoV, 5.0)) * coat;
+    float3 env = propMirror(reflect(-V, N), rough, seed, sky) * frame.ambient * max(skyVis, 0.3);
+    float3 glint = brdf(frame.sunDir, frame.sunColor, N, V, NoV, rough, float3(f0), float3(0.0), 1.0) * coat;
+    if (max(glint.r, max(glint.g, glint.b)) > 0.02) glint *= shadowAt(world, Ng, frame.sunDir, camDist, frame, shadowMap);
+    float haze = fogAmount(world, camDist, frame);
+    return under * (1.0 - F) + frame.fogColor * (haze * F) + (env * F + min(glint, 40.0)) * (1.0 - haze);
+}
+
+// ---- the inside of a car, seen through its glass
+
+// One row of two seats, their backs leaning at `z` (the foot of the backs), found by where the ray meets their front and
+// back faces and their sides. `best` is the nearest hit so far.
+static void propSeats(float3 o, float3 d, float z, float half2, float yb, float yt, bool bench, thread float &best, thread float3 &n, thread float &part) {
+    const float lean = 0.24;
+    for (int k = 0; k < 2; ++k) {
+        float zp = z + (k == 0 ? 0.0 : -0.11);
+        float den = d.z + lean * d.y;
+        float t = (zp - lean * (o.y - yb) - o.z) / (abs(den) < 1e-4 ? 1e-4 : den);
+        if (t <= 0.0 || t >= best) continue;
+        float3 h = o + d * t;
+        float x = abs(h.x) - half2;
+        // The back, its shoulders rounded, and the headrest over it.
+        float w = bench ? 0.31 : 0.235;
+        float2 q = abs(float2(x, h.y - (yb + yt) * 0.5)) - float2(w, (yt - yb) * 0.5) + 0.09;
+        float back = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.09;
+        float2 r = abs(float2(x, h.y - yt - 0.115)) - float2(0.125, 0.075) + 0.05;
+        float rest = length(max(r, 0.0)) + min(max(r.x, r.y), 0.0) - 0.05;
+        if (back < 0.0 || rest < 0.0) {
+            best = t;
+            // (Bolsters: the sides of the back stand forward of its middle.)
+            float bolster = back < 0.0 ? smoothstep(w * 0.45, w, abs(x)) * sign(x) : 0.0;
+            n = normalize(float3(-bolster * 0.7, 0.24, k == 0 ? 1.0 : -1.0));
+            part = back < 0.0 ? (abs(abs(x) - w * 0.55) < 0.008 ? 0.6 : 1.0) : 0.85;
+        }
+    }
+    // The sides of the nearer seat and of the far one.
+    float s = d.x > 0.0 ? 1.0 : -1.0;
+    for (int k = 0; k < 2; ++k) {
+        float xp = (k == 0 ? -s * (half2 + 0.225) : s * (half2 - 0.225));
+        float t = (xp - o.x) / (abs(d.x) < 1e-4 ? 1e-4 * s : d.x);
+        if (t <= 0.0 || t >= best) continue;
+        float3 h = o + d * t;
+        float zl = h.z - (z - 0.055 - lean * (h.y - yb));
+        bool back = h.y > yb && h.y < yt && abs(zl) < 0.065;
+        bool cushion = h.y > yb - 0.1 && h.y < yb + 0.12 && zl > 0.0 && zl < 0.52;
+        if (back || cushion) {
+            best = t;
+            n = float3(-s, 0.1, 0.0);
+            part = 0.8;
+        }
+    }
+    // The cushions from above.
+    float t = (yb + 0.12 - o.y) / (d.y > -1e-4 ? -1e-4 : d.y);
+    if (d.y < -1e-3 && t > 0.0 && t < best) {
+        float3 h = o + d * t;
+        if (h.z > z && h.z < z + 0.52 && abs(abs(h.x) - half2) < (bench ? 0.31 : 0.24)) {
+            best = t;
+            n = float3(0.0, 1.0, 0.0);
+            part = 0.95;
+        }
+    }
+}
+
+// The cabin behind a point `o` on the glass, looking along `d` (both in the car's own axes, metres; +z its nose): seats,
+// dashboard and wheel, the lining and the doors, and out through the windows on the other side. `worldDir` is `d` in the
+// world, for what is seen out of them.
+static float3 propCabin(float3 o, float3 d, float3 worldDir, constant PropDraw &draw, float seed, bool burnt, float3 light, float3 lightUp,
+                        texture2d<float> sky, float ambient) {
+    float3 lo = draw.cabinLo.xyz, hi = draw.cabinHi.xyz;
+    float sill = draw.cabinLo.w;
+    int rows = int(draw.cabinHi.w + 0.5);
+    o = clamp(o, lo + 0.01, hi - 0.01);
+    float3 inv = 1.0 / select(d, float3(1e-4), abs(d) < 1e-4);
+    float3 t3 = (select(lo, hi, d > 0.0) - o) * inv;
+    float t = min(t3.x, min(t3.y, t3.z));
+    float3 h = o + d * t;
+
+    // Trim by the car: charcoal, black, grey, tan or brown.
+    float pick = fract(seed * 7.31);
+    float3 cloth = pick < 0.35 ? float3(0.045, 0.045, 0.05) : pick < 0.6 ? float3(0.022, 0.022, 0.024) : pick < 0.78 ? float3(0.16, 0.155, 0.15)
+                 : pick < 0.92 ? float3(0.27, 0.20, 0.135) : float3(0.12, 0.055, 0.03);
+    float3 plastic = mix(float3(0.03, 0.03, 0.033), cloth * 0.7, 0.4);
+    if (burnt) { cloth = float3(0.05, 0.026, 0.014); plastic = float3(0.012, 0.011, 0.010); }
+
+    float3 c;
+    float3 n;
+    bool out = false;
+    if (t == t3.y) {
+        c = d.y > 0.0 ? mix(float3(0.34, 0.33, 0.31), cloth, 0.25) : float3(0.02);
+        if (burnt) c = plastic;
+        n = float3(0.0, -sign(d.y), 0.0);
+    } else {
+        bool side = t == t3.x;
+        n = side ? float3(-sign(d.x), 0.0, 0.0) : float3(0.0, 0.0, -sign(d.z));
+        // Between the windows, the pillars: behind the front seats, and every so often after that.
+        float pz = hi.z - 1.02 - (h.z > hi.z - 1.1 ? 0.0 : 0.0);
+        float post = side ? abs(fract((pz - h.z) / 0.98 + 0.5) - 0.5) * 0.98 : hi.x - abs(h.x);
+        bool open = h.y > sill + 0.02 && h.y < hi.y - 0.05 && post > 0.045;
+        if (rows <= 1 && !side && d.z < 0.0) open = false;    // a van's or a lorry's cab: a wall behind the seats
+        out = open;
+        c = open ? float3(0.0) : mix(plastic, cloth, h.y > sill ? 0.0 : 0.5) * (abs(h.y - sill + 0.06) < 0.012 ? 0.4 : 1.0);
+    }
+
+    float best = t;
+    float part = -1.0;
+    float3 sn = n;
+    float yb = lo.y + 0.32, yt = sill + 0.10;
+    float first = hi.z - 1.42;
+    if (rows <= 1) first = max(first, lo.z + 0.16);
+    const float pitch = 0.86;
+    int from = clamp(int((first - o.z) / pitch - (d.z > 0.0 ? 2.5 : 0.5)), 0, max(rows - 4, 0));
+    for (int i = from; i < min(rows, from + 4); ++i) {
+        float z = max(first - float(i) * pitch, lo.z + 0.14);
+        propSeats(o, d, z, 0.37, yb, yt, i > 0 && rows <= 3, best, sn, part);
+    }
+    if (part >= 0.0) {
+        c = cloth * part;
+        n = sn;
+        out = false;
+    }
+    if (rows > 0) {
+        // The dashboard: a deep shelf under the windscreen, its hood over the dials; and the shelf behind the back seat.
+        float yd = sill - 0.015;
+        if (d.y < -1e-3) {
+            float td = (yd - o.y) / d.y;
+            float3 q = o + d * td;
+            if (td > 0.0 && td < best && q.z > hi.z - 0.66) { best = td; c = plastic * 1.1; n = float3(0, 1, 0); out = false; }
+            if (td > 0.0 && td < best && q.z < lo.z + 0.34 && rows > 1) { best = td; c = mix(plastic, cloth, 0.6); n = float3(0, 1, 0); out = false; }
+        }
+        if (d.z > 1e-3) {
+            float td = (hi.z - 0.66 - o.z) / d.z;
+            float3 q = o + d * td;
+            if (td > 0.0 && td < best && q.y < yd) { best = td; c = plastic * (abs(q.y - yd + 0.10) < 0.035 && abs(q.x) < 0.14 ? 0.3 : 0.9); n = float3(0, 0.2, -1); out = false; }
+        }
+        // The wheel, on the left.
+        float3 wn = float3(0.0, 0.42, -0.907);
+        float3 wc = float3(0.37, sill + 0.015, hi.z - 0.84);
+        float tw = dot(wc - o, wn) / (abs(dot(d, wn)) < 1e-3 ? 1e-3 : dot(d, wn));
+        if (tw > 0.0 && tw < best) {
+            float3 q = o + d * tw - wc;
+            float r = length(q);
+            bool spoke = r < 0.18 && (abs(q.x) < 0.02 ? q.y < 0.0 : abs(dot(q, float3(0.0, 0.907, 0.42))) < 0.018);
+            if (abs(r - 0.18) < 0.014 || r < 0.06 || spoke) { best = tw; c = plastic * 0.8; n = wn; out = false; }
+        }
+    }
+    if (out) {
+        // Daylight through the far windows, twice tinted.
+        return burnt ? propMirror(worldDir, 0.4, seed, sky) * ambient * 0.8 : propMirror(worldDir, 0.3, seed, sky) * ambient * 0.42;
+    }
+    // Lit by the windows: brighter what faces up and what is high in the cabin.
+    float3 hp = o + d * best;
+    float high = saturate((hp.y - lo.y) / max(sill - lo.y, 0.1));
+    float facing = 0.45 + 0.55 * saturate(n.y * 0.6 + 0.4);
+    return c * (light * facing + lightUp * saturate(n.y) * 0.35) * mix(0.18, 1.0, high * high);
+}
+
+static float4 propShade(PropOut in, constant FrameUniforms &frame, constant PropDraw &draw,
+                        texture2d<float> albedoTex, texture2d<float> normalTex, texture2d<float> armTex,
+                        texture2d<float> sky, depth2d_array<float> shadowMap, bool front) {
+    float4 base = albedoTex.sample(linearRepeat, in.uv);
+    int kind = int(draw.kind + 0.5);
+    bool painted = draw.paint > 0.5;
+    float gloss = 1.0;
+    float grey = dot(base.rgb, float3(0.3, 0.6, 0.1));
+    if (painted) base.rgb *= in.paint.rgb;
+    base.rgb *= in.tint.rgb;
+    float3 arm = armTex.sample(linearRepeat, in.uv).rgb;
+    float rough = clamp(arm.g * draw.roughness, 0.06, 1.0);
+    float metal = clamp(arm.b * draw.metallic, 0.0, 1.0);
+    float specular = draw.specular;
+    float occl = arm.r * in.ao;
+    float3 Ng = normalize(in.normal);
+    if (!front) Ng = -Ng;
+    float3 N = Ng;
+    if (draw.normalStrength > 0.0) {
+        // Two channels stored (BC5): z rebuilt.
+        float2 xy = normalTex.sample(linearRepeat, in.uv).xy * 2.0 - 1.0;
+        float3 ts = float3(xy, sqrt(saturate(1.0 - dot(xy, xy))));
+        N = perturb(Ng, in.world, in.uv, ts, draw.normalStrength);
+    }
+    float camDist = length(frame.cameraPos - in.world);
+    bool rich = frame.gfx.x > 2.5;      // the two top steps of the graphics slider
+    bool near = rich && camDist < 70.0;
+    float3 p = in.local;
+    float outdoors = draw.weather * smoothstep(0.5, 0.75, in.skyVis);
+
+    if (in.burnt > 0.5) {
+        // Burnt out: the paint gone to soot and grey ash with rust already through it, worst where the fire was hottest
+        // (the top), some of the old colour left low down, and nothing shines.
+        float n = facadeNoise2(in.world.xz * 2.1 + in.world.y * 1.7);
+        float n2 = facadeNoise2(in.world.xz * 7.0 + in.world.y * 5.0 + 7.0);
+        float n3 = rich ? propNoise(p * 26.0 + in.seed * 50.0) : n2;
+        float high = smoothstep(0.35, 1.1, p.y + (n - 0.5) * 0.5);
+        float3 soot = float3(0.020, 0.018, 0.017) * (0.7 + 0.9 * grey) * (0.7 + 0.6 * n3);
+        float3 rust = mix(float3(0.17, 0.066, 0.026), float3(0.26, 0.125, 0.055), n3) * (0.55 + 0.6 * n2);
+        float3 ash = float3(0.24, 0.225, 0.21) * (0.55 + 0.5 * n3);
+        float3 left = base.rgb * 0.35 + float3(0.02, 0.012, 0.008);
+        bool shell = kind == 1 || kind == 0;
+        base.rgb = mix(soot, rust, smoothstep(0.38, 0.62, n * 0.6 + n2 * 0.25 + n3 * 0.15 + high * 0.12) * (shell ? 0.95 : 0.35));
+        base.rgb = mix(base.rgb, ash, smoothstep(0.62, 0.82, n2 * 0.7 + n3 * 0.3) * high * 0.75);
+        if (shell) base.rgb = mix(base.rgb, left, smoothstep(0.55, 0.75, n3 * 0.35 + (1.0 - n) * 0.65) * (1.0 - high) * 0.8);
+        rough = 0.93;
+        metal = 0.0;
+        specular = 0.35;
+        occl = mix(occl, 1.0, 0.3) * (0.75 + 0.25 * n3);
+        if (kind == 2 && near) {
+            // No glass left: the cabin, burnt to its frames.
+            float3 dir = normalize(p - in.eye);
+            float3 up = skyAmbient(float3(0, 1, 0), sky) * frame.ambient * in.skyVis;
+            float3 c = propCabin(p, dir, normalize(in.world - frame.cameraPos), draw, in.seed, true, up * 0.35, frame.sunColor * 0.03, sky, frame.ambient);
+            return float4(applyFog(c, in.world, camDist, frame), 1.0);
+        }
+        return float4(shadeWorld(base.rgb, rough, metal, specular, occl, in.skyVis, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+    }
+
+    if (kind == 0) {
+        if (!rich) return float4(shadeWorld(base.rgb, rough, metal, specular, occl, in.skyVis, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+        // Each copy its own: a little lighter or darker, warmer or cooler than the next.
+        float s1 = in.seed - 0.5, s2 = fract(in.seed * 17.3) - 0.5;
+        base.rgb *= 1.0 + s1 * 0.26 * draw.weather;
+        base.rgb *= 1.0 + float3(0.07, 0.0, -0.08) * s2 * draw.weather;
+        if (camDist < 60.0) {
+            float n = propNoise(p * 5.0 + in.seed * 40.0), n2 = propNoise(p * 23.0 + in.seed * 90.0);
+            // Edges knocked bare: bright metal under paint, pale wood, chipped concrete.
+            float edge = smoothstep(0.35, 0.75, in.tint.a + (n2 - 0.5) * 0.5 + (n - 0.5) * 0.35);
+            base.rgb = mix(base.rgb, base.rgb * 1.35 + 0.035, edge * 0.55 * draw.weather);
+            rough = mix(rough, min(rough, 0.55), edge * 0.4 * step(0.4, metal));
+            // Dirt splashed up from the ground, and streaked down from the top.
+            float splash = smoothstep(0.42, 0.0, p.y + (n - 0.5) * 0.3) * 0.75;
+            float film = (n * 0.6 + n2 * 0.4) * 0.25;
+            float dirt = saturate(splash * (0.45 + 0.55 * n2) + film) * outdoors;
+            base.rgb = mix(base.rgb, float3(0.115, 0.095, 0.07), dirt * 0.6);
+            rough = clamp(rough * (0.88 + 0.28 * n2) + dirt * 0.15, 0.06, 1.0);
+            metal *= 1.0 - dirt * 0.6;
+        }
+        // Dark where it meets the ground, and under it.
+        occl *= mix(1.0, 0.55 + 0.45 * smoothstep(0.0, 0.16, p.y), draw.weather);
+        return float4(shadeWorld(base.rgb, rough, metal, specular, occl, in.skyVis, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+    }
+
+    // ---- a vehicle
+
+    // Kept clean or not washed in months, by the car: a film all over, thick low down and behind the wheels.
+    float dirty = in.seed * in.seed * 0.85 + 0.12;
+    float wet = frame.weather.x * outdoors;
+    float n = 0.5, n2 = 0.5;
+    if (near) {
+        n = propNoise(p * 2.6 + in.seed * 40.0);
+        n2 = propNoise(p * 17.0 + in.seed * 90.0);
+    }
+    float low = smoothstep(0.85, 0.12, p.y + (n - 0.5) * 0.45);
+    float dust = saturate(dirty * (0.12 + 1.0 * low + 0.30 * saturate(Ng.y) * n) * (0.55 + 0.9 * n2)) * outdoors * (1.0 - 0.7 * wet);
+    const float3 dustColor = float3(0.27, 0.225, 0.165);
+    // Under it, and in the arches, no sky.
+    float under = mix(0.18, 1.0, smoothstep(0.02, 0.55, p.y)) ;
+    occl *= mix(under, 1.0, saturate(Ng.y * 1.5 + 0.55));
+
+    if (!rich) return float4(shadeWorld(base.rgb, rough, metal, specular, occl, in.skyVis, N, Ng, in.world, frame, sky, shadowMap), 1.0);
+
+    // Drops standing on it in the rain, a few millimetres across.
+    float3 Nc = Ng;
+    if (wet > 0.05 && camDist < 9.0 && Ng.y > -0.2) {
+        float3 a = abs(Ng);
+        float2 q = (a.y > a.x && a.y > a.z ? p.xz : a.x > a.z ? p.yz : p.xy) * 95.0;
+        float2 g = floor(q);
+        float h1 = hash21(g + in.seed * 100.0), h2 = hash21(g + 57.0);
+        float2 dq = fract(q) - 0.5 - (float2(h1, h2) - 0.5) * 0.45;
+        float r = 0.14 + 0.24 * fract(h1 * 7.7), l = length(dq);
+        if (l < r && h2 < 0.8 * wet) {
+            float3 e = a.y > a.x && a.y > a.z ? float3(dq.x, 0.0, dq.y) : a.x > a.z ? float3(0.0, dq.x, dq.y) : float3(dq.x, dq.y, 0.0);
+            // (The car's axes back to the world's, by the way the eye was brought into them.)
+            Nc = normalize(Ng + e / r * 0.75 * (1.0 - camDist / 9.0));
+        }
+    }
+
+    if (kind == 2) {
+        // Glass: the cabin through its tint, and the street mirrored in it.
+        float3 up = skyAmbient(float3(0, 1, 0), sky) * frame.ambient * in.skyVis;
+        float3 c;
+        float far = smoothstep(45.0, 70.0, camDist);
+        float3 flat = up * 0.035 + propMirror(normalize(in.world - frame.cameraPos), 0.5, in.seed, sky) * frame.ambient * 0.08;
+        if (far < 1.0) {
+            float3 dir = normalize(p - in.eye);
+            c = propCabin(p, dir, normalize(in.world - frame.cameraPos), draw, in.seed, false, up * 0.62, frame.sunColor * 0.05, sky, frame.ambient);
+            // Rear windows are tinted darker than a windscreen.
+            float t = p.z > draw.cabinHi.z - 1.0 ? 0.80 : mix(0.38, 0.68, fract(in.seed * 5.7));
+            c *= t * float3(0.93, 1.0, 0.97);
+            c = mix(c, flat, far);
+        } else {
+            c = flat;
+        }
+        // Dust on it, wiped in two arcs where the wipers go.
+        float film = dust * 0.35 + dirty * 0.05 * outdoors * (0.6 + 0.8 * n2);
+        c = mix(c, dustColor * (up * 0.55 + frame.sunColor * 0.12), saturate(film));
+        // The rubber round it: darker at the edge of the opening is in the body's own picture.
+        float haze = fogAmount(in.world, camDist, frame);
+        c = mix(c, frame.fogColor, haze);
+        return float4(propCoat(c, in.world, Nc, Ng, 0.075, 1.0 - film * 0.6, 0.035, in.skyVis, in.seed, frame, sky, shadowMap), 1.0);
+    }
+
+    if (kind == 3) {
+        // Lamps: a lens over a bright reflector.
+        float3 lit = shadeWorld(base.rgb * 1.15, 0.30, 0.35, 1.0, 1.0, in.skyVis, N, Ng, in.world, frame, sky, shadowMap);
+        return float4(propCoat(lit, in.world, Nc, Ng, 0.05, 1.0 - dust * 0.6, 0.05, in.skyVis, in.seed, frame, sky, shadowMap), 1.0);
+    }
+
+    bool rubber = kind == 4 && grey < 0.045;
+    // Paint shines; black trim, rubber and the insides of the arches don't.
+    float paintwork = 0.0;
+    if (kind == 1) {
+        paintwork = painted ? smoothstep(0.30, 0.65, grey) : 1.0 - smoothstep(0.35, 0.6, arm.g);
+        float trim = 1.0 - smoothstep(0.03, 0.14, grey);
+        rough = mix(rough, 0.62, trim * (1.0 - paintwork));
+    } else {
+        rough = rubber ? 0.88 : max(rough, 0.32);
+        if (rubber) { base.rgb = float3(0.018, 0.018, 0.019) * (0.8 + 0.5 * n2); metal = 0.0; specular = 0.5; }
+    }
+    if (paintwork > 0.0) {
+        float flake = painted ? in.paint.a : 0.25;
+        // Metallic paint: its flakes lie flat, so it is bright head on and falls away to a darker shade at a glance; close
+        // to, single flakes catch the light.
+        float NoV = saturate(dot(Ng, normalize(frame.cameraPos - in.world)));
+        base.rgb *= mix(1.0, mix(0.52, 1.22, NoV * NoV), flake * paintwork);
+        if (flake > 0.1 && camDist < 7.0) {
+            float3 cell = floor(p * 900.0);
+            float s = propHash(cell + floor(in.seed * 100.0));
+            base.rgb *= 1.0 + flake * paintwork * (1.0 - camDist / 7.0) * (s > 0.93 ? 1.6 : s * 0.25 - 0.12);
+        }
+        rough = mix(rough, mix(0.55, 0.38, flake), paintwork);
+        metal = mix(metal, 0.55 * flake, paintwork);
+        specular = mix(specular, 0.35, paintwork);
+    }
+    base.rgb = mix(base.rgb, dustColor, dust * (rubber ? 0.45 : 0.62));
+    rough = mix(rough, 0.92, dust * 0.8);
+    metal *= 1.0 - dust;
+    float3 lit = shadeWorld(base.rgb, rough, metal, specular, occl, in.skyVis, N, Ng, in.world, frame, sky, shadowMap);
+    float coat = paintwork * (1.0 - dust * 0.85);
+    if (coat > 0.02) {
+        // The lacquer's faint orange peel keeps the mirror from being perfect.
+        if (camDist < 14.0 && all(Nc == Ng)) {
+            float3 e = float3(propNoise(p * 60.0), propNoise(p * 60.0 + 19.0), propNoise(p * 60.0 + 41.0)) - 0.5;
+            Nc = normalize(Ng + e * 0.022 * (1.0 - camDist / 14.0));
+        }
+        lit = propCoat(lit, in.world, Nc, Ng, 0.045, coat * occl, mix(0.05, 0.16, dirty * n2), in.skyVis, in.seed, frame, sky, shadowMap);
+    }
+    return float4(lit, 1.0);
+}
+
+fragment float4 prop_fs(PropOut in [[stage_in]], bool front [[front_facing]],
+                        constant FrameUniforms &frame [[buffer(1)]],
+                        constant PropDraw &draw [[buffer(2)]],
+                        texture2d<float> albedoTex [[texture(0)]],
+                        texture2d<float> normalTex [[texture(1)]],
+                        texture2d<float> armTex [[texture(2)]],
+                        texture2d<float> sky [[texture(3)]],
+                        depth2d_array<float> shadowMap [[texture(4)]]) {
+    return propShade(in, frame, draw, albedoTex, normalTex, armTex, sky, shadowMap, front);
+}
+
+// The same, for props fading in or out and for alpha-tested materials (wire mesh): pixels are dropped.
+fragment float4 prop_fade_fs(PropOut in [[stage_in]], bool front [[front_facing]],
+                             constant FrameUniforms &frame [[buffer(1)]],
+                             constant PropDraw &draw [[buffer(2)]],
+                             texture2d<float> albedoTex [[texture(0)]],
+                             texture2d<float> normalTex [[texture(1)]],
+                             texture2d<float> armTex [[texture(2)]],
+                             texture2d<float> sky [[texture(3)]],
+                             depth2d_array<float> shadowMap [[texture(4)]]) {
+    float n = propDither(in.position.xy);
+    if (in.fade >= 0.0 ? n >= in.fade : n < 1.0 + in.fade) discard_fragment();
+    if (draw.alphaCut > 0.0 && albedoTex.sample(linearRepeat, in.uv).a < draw.alphaCut) discard_fragment();
+    return propShade(in, frame, draw, albedoTex, normalTex, armTex, sky, shadowMap, front);
+}
+
+struct PropShadowOut {
+    float4 position [[position]];
+    float2 uv;
+};
+
+vertex PropShadowOut prop_shadow_vs(uint vid [[vertex_id]], uint iid [[instance_id]],
+                                    constant Vertex *verts [[buffer(0)]],
+                                    constant matrix_float4x4 &lightVP [[buffer(1)]],
+                                    constant PropInstance *inst [[buffer(4)]],
+                                    constant GroundLOD &gl [[buffer(7)]],
+                                    constant HexRuinUniforms &ruin [[buffer(9)]],
+                                    texture2d<float> lodSizes [[texture(10)]],
+                                    texture2d<float> lodHeights [[texture(11)]]) {
+    constant Vertex &v = verts[vid];
+    PropInstance m = inst[iid];
+    int bits = int(m.extra.w + 0.5);
+    float3 at = float3(v.px, v.py, v.pz);
+    if ((bits & 2) != 0) at = propWreck(at, propSeed(m));
+    float4 p = float4(at, 1.0);
+    float3 world = float3(dot(m.r0, p), dot(m.r1, p), dot(m.r2, p));
+    if ((bits & 1) != 0) world.y += groundShift(float2(m.r0.w, m.r2.w), gl, lodSizes, lodHeights);
+    world = hexCollapse(world, ruin);
+    PropShadowOut o;
+    o.position = lightVP * float4(world, 1.0);
+    o.uv = float2(v.u, v.v);
+    return o;
+}
+
+// Wire mesh casts the shadow of its wires, not of a sheet.
+fragment void prop_shadow_cut_fs(PropShadowOut in [[stage_in]],
+                                 constant PropDraw &draw [[buffer(2)]],
+                                 texture2d<float> albedoTex [[texture(0)]]) {
+    if (albedoTex.sample(linearRepeat, in.uv).a < draw.alphaCut) discard_fragment();
+}

@@ -978,6 +978,7 @@ final class Renderer {
             cascadeReach = [r0 + 40, r1 + 200]
             ws.debris = f.debris
             ws.vegetation?.treeDetail = quality.treeDetail
+            ws.props?.step = quality.step
             ws.prepare(eye: f.eye, viewProj: viewProj, cascades: [c0, c1], cascadeReach: cascadeReach, time: f.time)
         }
         let hasViewModel = !f.vmItems.isEmpty || !f.vmSkins.isEmpty

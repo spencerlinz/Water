@@ -65,7 +65,7 @@ struct CityMesher {
             if b.flags & CityBox.hidden != 0 || (down.has(box: b.part) && light == nil) { continue }
             switch lod {
             case .full:
-                if b.flags & CityBox.shell != 0 { continue }
+                if b.flags & CityBox.shell != 0 || b.dress != 0 { continue }
             case .shell, .far:
                 if b.flags & CityBox.shell != 0 && ruined(b.part) { continue }
                 let standing = b.flags & CityBox.detail != 0 && b.flags & CityBox.interior == 0 && !PartID.isRider(b.part) && ruined(b.part)
@@ -89,6 +89,7 @@ struct CityMesher {
                 let bm = city.beams[i]
                 let light = lights.isEmpty || bm.part == 0 ? nil : lights[PartID.id(bm.part)]
                 if down.has(box: bm.part) && light == nil { continue }
+                if lod == .full && bm.dress != 0 { continue }
                 let first = m.vertices.count
                 emitBeam(bm, into: &m)
                 if let light { for k in first..<m.vertices.count { m.vertices[k].info |= light << 24 } }
